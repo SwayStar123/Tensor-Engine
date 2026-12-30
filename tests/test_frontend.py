@@ -19,7 +19,7 @@ import torch.nn.utils.parametrize as parametrize
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine import ADAM, MUON, SGD, format_table, Mono, Sphere, derive, derive_for, lint, parameterize
-from tensor_engine import roles, rule_memo, solve
+from tensor_engine import certificate, core, roles, rule_memo, solve
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine import init_law
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, resolve, sqrt_softplus
@@ -1747,6 +1747,16 @@ def test_module_conformance_compares_the_live_graph_of_a_module_with_an_unused_h
     dead = {"aux.weight", "norm.weight", "norm.bias"}
     assert dead == set(result.unstepped) and result["width"]
     assert not dead & {c.name for c in result["width"]}
+
+
+@pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
+def test_an_unused_heads_step_coefficients_are_reported_uncertified():
+    """An unreached parameter gets `coef` lines with no scale: the core reports each uncertified, never absent."""
+    graph = _trace_head(True).graph
+    _, emitted = certificate.emit(lambda: derive_for(graph, ADAM), ADAM)
+    for report in certificate.check(emitted):
+        assert all(report.step_blockers[kind, "aux.weight"] == ("unstated coefficient", True)
+                   for kind in certificate.STEP_KINDS)
 
 
 def test_traced_module_with_an_unused_head_keeps_the_head_out_of_the_optimizer_and_the_multipliers():

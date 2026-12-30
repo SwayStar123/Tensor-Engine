@@ -215,6 +215,8 @@ structure Own where
   lower : Bool := false
   /-- The core decides the op's init coherence (`Core/Coherence.lean`): its replay reads its sums CLT. -/
   coherent : Bool := false
+  /-- The core decides the op's `depth` read: its stream's declared depth (`Core/DepthRead.lean`). -/
+  depth : Bool := false
   /-- The core decides the op's score-value overlap and collision floor (`Core/Overlap.lean`): the replay reads them. -/
   overlap : Bool := false
   /-- The core decides the op's average over a width-free count has its values' scale (`Overlap.averages`): both sides
@@ -226,22 +228,43 @@ structure Own where
   averaged : Bool := false
   /-- The decided-read families the check accepts (`Cert.acceptsDecided`): such a read is noted, never charged. -/
   accepts : String → Bool := fun _ => false
+  /-- The core shows the op's writes mean zero given the earlier blocks (`Core/DepthTie.lean`). -/
+  meanZero : Bool := false
+  /-- The core decides the op's lookup read share from its bound counts (`Cert.readShare`): the replay reads it. -/
+  readShare : Bool := false
 
 /-- Init coherence read where the core does not decide the op's (`Assumptions.init_coherent`: the engine's entry, or
     unset, which the engine resolves itself and no line may pass off as every sum incoherent). -/
 def Own.coherenceDecided (own : Own) : Option String :=
   if own.coherent then none else some "init coherence (Assumptions.init_coherent)"
 
-/-- The reading an averaged count read coherent rests on (`provenance.AVERAGED_READING`, `Generated.rests`). -/
-def averagedReading : String := s!"init_coherent={averagedCount}"
+/-- The claim reading an average coherent (`claims.COHERENT_SUM`), credited on `coherent averages`. -/
+def averagedReading : String := "coherent_sum"
 
 /-- Op `out`'s `Assumptions.init_coherent` entry is its averaged count alone, and it sums no coordinate: the
     coherent (Cauchy-Schwarz) reading of the average, attained on its stated premise (`averagedReading`). -/
 def averagedPremised (a : Assumptions) (out : String) (sums : Bool) : Bool :=
   !sums && (a.initCoherent.bind (·.lookup out)).any fun dims => dims.map (·.1) == [averagedCount]
 
+/-- The update-built change channels, whose untied depth reading is the assumption's (`Assumptions.depth_coherence`;
+    so is `deviation`'s, no change channel, whose depth reads stay refused). -/
+def builtChannels : List String := ["shared", "local", "prop_grown"]
+
+/-- A depth tying read the core decides: the engine reads the writes untied where the core shows them mean zero
+    (`Own.meanZero`), or, for `depth_how` (`how`), a built channel whose reading is the same tied or not. A `depth_how`
+    read is decided only in a built channel or `prop`, where it names its premise (`DepthTie.readings`). -/
+def Env.tieDecided (env : Env) (own : Own) (how : Bool) : Option String :=
+  let ch := env.ctx.channel
+  let dc := env.ctx.assumptions.depthCoherence
+  let built := builtChannels.contains ch
+  let same := built && depthCoherencePolicy ch true dc == depthCoherencePolicy ch false dc
+  if !how && own.meanZero && !env.flag .depthTied ||
+      how && (built || ch == "prop") && (own.meanZero && !env.flag .depthTied || same) then none
+  else some "depth tying (Assumptions.depth_tied)"
+
 def Var.decided (env : Env) (own : Own) : Var → Option String
-  | .readShare => some "read_share (overlap.read_share)"
+  | .readShare => if own.readShare then none else
+    some "read_share (vocabulary.read_share: not decided from the bound counts and a stated id law)"
   | .hiddenDiagonal => some "hidden_diagonal (keymask.hidden_diagonal)"
   | .stackDepth => some "stack_depth (depth_stack.stack_depth, vocabulary.earliest)"
   | .rank => if own.rank then none else
@@ -253,8 +276,8 @@ def Var.decided (env : Env) (own : Own) : Var → Option String
   | .coherentSize => own.coherenceDecided
   | _ => none
 
-def Attr.decided : Attr → Option String
-  | .depth => some "depth (vocabulary.earliest)"
+def Attr.decided (own : Own) : Attr → Option String
+  | .depth => if own.depth then none else some "depth (vocabulary.earliest)"
   | _ => none
 
 /-- An update structure the core decides is not the engine's; one set in `st` without an `xf` line is. -/
@@ -264,7 +287,7 @@ def StrVar.decided (env : Env) (own : Own) : StrVar → Option String
         some "update structure (the optimizer's, rules.param_structure)" else none
     | none => none
   | .activationAlignment => if own.aa then some "activation alignment (Assumptions.activation_alignments)" else none
-  | .depthHow => some "depth tying (Assumptions.depth_tied)"
+  | .depthHow => env.tieDecided own true
   | _ => none
 
 def Flag.decided (env : Env) (own : Own) : Flag → Option String
@@ -275,7 +298,7 @@ def Flag.decided (env : Env) (own : Own) : Flag → Option String
   | .initCoherent => own.coherenceDecided
   | .coherentAverage =>
     if own.averaged || (own.fixedAverage.isSome && !env.flag .coherentAverage) then none else own.coherenceDecided
-  | .depthTied => some "depth tying (Assumptions.depth_tied)"
+  | .depthTied => env.tieDecided own false
   | .copyCommon => if env.ctx.assumptions.copyCommon.isSome then some "copy common part (Assumptions.copy_common)"
     else none
   | _ => none
@@ -351,7 +374,7 @@ mutual
     result depends on (`Env.shareFree`) is not decided anywhere. -/
 def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List String
   | .var v => (v.decided env own).toList
-  | .attr a => a.decided.toList
+  | .attr a => (a.decided own).toList
   | .input _ | .change _ | .item _ _ | .unit | .none | .fail _ | .ref _ => []
   | .sum a b | .cat a b | .seq a b => a.decided env own mono ++ b.decided env own mono
   | .ite (.flag .floorBound) a b =>
@@ -526,6 +549,33 @@ def branchesAgree (env : Env) (a b : Expr) : Bool :=
     | .ok xs, .ok ys => xs == ys
     | _, _ => false
 
+/-- A reference can carry claims from a binding that `Expr.claims` cannot see at the use. -/
+def Expr.isRef : Expr → Bool
+  | .ref _ => true
+  | _ => false
+
+def Expr.blocksMean : Expr → Bool
+  | .var .broadcastMean => true
+  | e => e.isRef || e.effect
+
+/-- An erasable operand must be self-contained and commute with substitution (`eval_subst`). -/
+def Expr.meanOperand (e : Expr) : Bool := e.substFrag && !e.has Expr.blocksMean
+
+/-- Equal canonical singletons: a relative mean at most 1 (or absent) cannot raise the independent term.
+    `meanFree_every` covers table replacement at fixed `gs`; the other gradient scale rechecks this guard. -/
+def meanFree (env : Env) (t b : Expr) : Bool :=
+  t.meanOperand && b.meanOperand &&
+    match (eval env t).run' {}, (eval env b).run' {}, (broadcastMeanOf env.op env.ctx.assumptions).run' {} with
+    | .ok [x], .ok [y], .ok m => x == y && x == Exp.normalize x && m.all (·.le Exp.one)
+    | _, _, _ => false
+
+/-- Keep the raw reads of the agreeing alternative, except a redundant shift under the total absence test. -/
+def agreeingReads (env : Env) (own : Own) (takesA : Bool) (c : Cond) (a b : Expr) : List String :=
+  match takesA, c, b with
+  | true, .absent (.var .broadcastMean), .maxOf (.cat (.sum t (.var .broadcastMean)) y) =>
+    if a.meanOperand && meanFree env t y then t.decided env own ++ y.decided env own else b.decided env own
+  | _, _, _ => (if takesA then b else a).decided env own
+
 mutual
 /-- `e` with each branch an evaluation in `env` takes chosen (`ite`, `case`, `orElse`), decided by the model's own
     `holds`, `eval` and `Env.str`, so that `linear`, `claims` and `decided` see only what that evaluation reads; the
@@ -542,13 +592,14 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
     if !c.linear tainted then throw "a branch condition compares an unknown"
     noteClaims env c.claims
     let takesA ← holds env c
-    let other := if takesA then b else a
-    -- a decided choice between branches that agree is no read; the other's own reads and claims stay (unless the
-    -- read is accepted: noting it is then the weaker charge)
+    -- A decided choice between agreeing branches is no read. Where accepted, noting it is the weaker charge.
     let read := c.decided env own
-    if !read.isEmpty && !read.all (own.accepts ∘ label) && branchesAgree env a b then
-      noteDecided (other.decided env own)
-      noteClaims env other.claims
+    -- A discarded reference's binding would be invisible to the fixed-path claim check.
+    if !read.isEmpty && !read.all (own.accepts ∘ label) && !(if takesA then b else a).has Expr.isRef &&
+        branchesAgree env a b then
+      noteDecided (agreeingReads env own takesA c a b)
+      -- a term no result keeps reads the claims of the branches it takes, as a kept one does
+      noteClaims env (← if takesA then b.specialize env own tainted else a.specialize env own tainted).claims
     else noteDecided read
     if takesA then a.specialize env own tainted else b.specialize env own tainted
   | .case s cs => do
@@ -575,14 +626,28 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
   | .regime a b s w => return .regime (← a.specialize env own tainted) (← b.specialize env own tainted) s w
   | .scale c n t b => return .scale c n t (← b.specialize env own tainted)
   | .times b r => return .times (← b.specialize env own tainted) r
+  | .maxOf (.cat (.sum t (.var .broadcastMean)) b) => do
+    let b' ← b.specialize env own tainted
+    let t' ← t.specialize env own tainted
+    if meanFree env t b then
+      noteClaims env t'.claims
+      noteDecided (t.decided env own)
+      return .maxOf b'
+    return .maxOf (.cat (.sum t' (.var .broadcastMean)) b')
   | .maxOf b => return .maxOf (← b.specialize env own tainted)
   | .prune b => do
     -- Selecting only kept terms can erase a run that emitted all its results to another channel.
     if b.has Expr.effect then liftM (throw "a prune over effects" : RuleM Unit)
-    let b ← b.specialize env own tainted
-    if !b.tainted tainted then return .prune b
-    let ts ← eval env b
-    return (pruneKept ts).foldr (fun i e => .cat (.term b i (some ts.length)) e) .none
+    let b' ← b.specialize env own tainted
+    if !b'.tainted tainted then return .prune b'
+    let ts ← eval env b'
+    let kept := pruneKept ts
+    -- Without a surviving projection nothing else records the body's reads or claims.
+    if kept.isEmpty then
+      if b.has Expr.isRef then throw "an empty prune may discard a binding's claims"
+      noteDecided (b'.decided env own)
+      noteClaims env b'.claims
+    return kept.foldr (fun i e => .cat (.term b' i (some ts.length)) e) .none
   | .term b i n => return .term (← b.specialize env own tainted) i n
   | .need b w => return .need (← b.specialize env own tainted) w
   | .emit ch b => return .emit ch (← b.specialize env own tainted)

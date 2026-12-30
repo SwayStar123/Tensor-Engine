@@ -2363,7 +2363,7 @@ def _regimes(d: Derivation, scale: GradientScale) -> tuple:
     """The backward regimes ``d``'s gradients read at ``scale`` state (none at its own)."""
     if scale == d.assumptions.gradient_scale:
         return ()
-    return backward_regimes_at(d.graph, d.assumptions, d.scales, scale, d.params).flat
+    return backward_regimes_at(d.graph, d.assumptions, d.scales, scale, d.params, solve_axes=d.solve_axes).flat
 
 
 # the rows read off the first gradient: undetermined where its init reading does not settle (`gradient_reading`)

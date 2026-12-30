@@ -586,6 +586,8 @@ class Derivation(DesiderataReport):
     desiderata_built: tuple[Desideratum, ...] = field(default=(), repr=False, compare=False)
     pruning: Pruning | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
+    # Coordinate axes in the LP rows, including those introduced by non-graph inputs.
+    solve_axes: frozenset[str] = field(default_factory=frozenset, repr=False)
     certificates: tuple[SolveCertificate | SearchCertificate, ...] = field(default=(), repr=False, compare=False)
     certification: tuple[str, ...] = ()
     unsettled: tuple[str, ...] = ()     # why fixed points were not reached (each also an issue); empty: settled
@@ -1801,13 +1803,18 @@ def _read_premises(graph: Graph, d: Derivation, assumptions: Assumptions) -> Non
 
 def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ...]:
     """The ops' decided obligations (`Primitive.decided`, and the readings `measurable` certifies), one per name and
-    outcome, their reasons joined."""
+    outcome, their reasons joined and their ops united (every op if one names none)."""
     facts = measurable.analyse(graph)
     reasons: dict[tuple[str, Decision], set[str]] = {}
+    scopes: dict[tuple[str, Decision], set[str] | None] = {}
     for op in graph.ops:
         for item in primitives.of(op).decided(op, assumptions) + measurable.decided(op, facts, assumptions):
-            reasons.setdefault((item.name, item.outcome), set()).add(item.reason)
-    return tuple(Decided(name, outcome, "; ".join(sorted(why))) for (name, outcome), why in sorted(reasons.items()))
+            key = (item.name, item.outcome)
+            reasons.setdefault(key, set()).add(item.reason)
+            scope = scopes.setdefault(key, set())
+            scopes[key] = None if scope is None or not item.at else scope | set(item.at)
+    return tuple(Decided(name, outcome, "; ".join(sorted(why)), at=tuple(sorted(scopes[name, outcome] or ())))
+                 for (name, outcome), why in sorted(reasons.items()))
 
 
 def unattained_below(d: Derivation, name: str) -> bool:
@@ -3153,7 +3160,7 @@ def _op_rows_logging(d: Derivation, assumptions: Assumptions) -> dict[tuple[int,
     its backward's per input gradient and its parameter's own gradient reading's (`provenance._gradient_flow`), where
     the loss gradient reaches it and a trained parameter lies upstream of the input (`provenance.backward_regimes`)."""
     from .provenance import _gradient_flow      # cycle: provenance imports solve
-    flows, own_readings, _, live, upstream = _gradient_flow(d.graph, assumptions, d.scales)
+    flows, own_readings, _, live, upstream = _gradient_flow(d.graph, assumptions, d.scales, solve_axes=d.solve_axes)
     out: dict[tuple[int, tuple[str, str]], dict[str, Stated]] = {}
 
     def add(op, row, regimes):
@@ -4244,7 +4251,8 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
             sizes[name] = r.eps_gradient or training_gradient(d, other, name)   # None: neither derived
         else:       # an envelope where readings cross: `Transform.eps`, the rules, their export and range read one
             sizes[name] = mono_min(readings)
-    regimes = backward_regimes_at(d.graph, other.assumptions, other.scales, scale, names).merged({})
+    regimes = backward_regimes_at(d.graph, other.assumptions, other.scales, scale, names,
+                                  solve_axes=d.solve_axes).merged({})
     at_scale = replace(other.assumptions, gradient_scale=scale)
     own: dict[str, tuple[Stated, ...]] = {}
     for op in d.graph.ops:
@@ -4491,7 +4499,7 @@ def _premised_gradients(d: Derivation) -> set[str]:
     sum rests on them and they are stated on the coefficient, so a comparison of readings decided under them holds
     under the coefficient's own premises."""
     graph = d.graph
-    return {name for name, stated in gradient_premises(graph, d.assumptions, d.scales).items()
+    return {name for name, stated in gradient_premises(graph, d.assumptions, d.scales, solve_axes=d.solve_axes).items()
             if set(stated) - {SUM_TERM_MOMENTS}} | nonlinear_gradients(graph, d.assumptions, d.scales)
 
 
@@ -4510,7 +4518,7 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
         return
     run = orders(d, optimizer, damping=False, peak=peaks)
     d.param_stated = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.INIT,
-                                         peaks).merged(d.param_stated)
+                                         peaks, solve_axes=d.solve_axes).merged(d.param_stated)
     premised = _premised_gradients(d)
     for name, peak in peaks.items():
         r = d.params[name]
@@ -4582,7 +4590,7 @@ def _finished_for(d: Derivation, optimizer, starts_given: bool) -> Derivation:
         peaked = [name for name, r in d.params.items()
                   if r.mu is not None and r.grad is not None and optimizer.sized_by_peak(r.param, r.geometry)]
         d.param_stated = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.TRAINING,
-                                             peaked).merged(d.param_stated)
+                                             peaked, solve_axes=d.solve_axes).merged(d.param_stated)
         premised = _premised_gradients(d)
         for name, r in d.params.items():
             if r.mu is None or r.grad is None or not optimizer.sized_by_peak(r.param, r.geometry):
@@ -4693,13 +4701,17 @@ def _deduplicate(d: Derivation, by_param: dict[str, tuple[Stated, ...]]) -> None
 
 
 def _decide_product_scales(d: Derivation, added: frozenset[str] | None = None) -> None:
-    """The product scale certificates' records (`backward_scale.decided`), an undecided one only where its regime is
+    """The product scale certificates' records (`backward_scale.records`), an undecided one only where its regime is
     stated; ``added``: the regimes stated since they were recorded (`eps_sized_for`), whose undecided ones alone are
     added."""
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
     stated = {s.name for s in d.stated}
     with scoped(zero_set(d)):       # the derive's own zero set, as `_gradient_flow` read it
-        found = backward_scale.decided(d.graph, d.assumptions)
+        found, premises = backward_scale.records(d.graph, d.assumptions, d.scales, solve_axes=d.solve_axes)
+    if premises and added is None:
+        d.stated = tuple(dict.fromkeys((*d.stated, *(s for ps in premises.values() for s in ps))))
+        d.op_stated = {**d.op_stated, **{use: tuple(dict.fromkeys(d.op_stated.get(use, ()) + ps))
+                                         for use, ps in premises.items()}}
     undecided = [o for o in found if o.outcome is Decision.UNDECIDED]
     d.decided += (tuple(o for o in undecided if o.name in added) if added is not None
                   else tuple(o for o in found if o.outcome is not Decision.UNDECIDED or o.name in stated))
@@ -4760,7 +4772,8 @@ def _decide_grown_operators(d: Derivation, bounded: set[str]) -> None:
 
 
 def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reason: str) -> None:
-    """Record ``obligation`` decided with ``outcome`` (`Derivation.decided`), joining the reasons of one outcome."""
+    """Record ``obligation`` decided with ``outcome`` (`Derivation.decided`) at every op, joining the reasons of one
+    outcome."""
     ray = obligation.ray if isinstance(obligation, Decided) else None
     same = [o for o in d.decided if o.name == obligation.name and o.outcome is outcome and o.ray == ray]
     rest = tuple(o for o in d.decided if o not in same)
@@ -5417,7 +5430,7 @@ def _row_steps(d: Derivation, optimizer) -> parts.RowBlockSteps:
 def _returned_premises(graph: Graph, d: Derivation, steps: parts.RowBlockSteps) -> None:
     """What ``d``'s returned rules rest on by parameter: their backward regimes, ``steps``' and the uses' premises, the
     held and joint-ray statements (`_held_stated`), and the auxiliary losses'."""
-    regimes = backward_regimes(graph, d.assumptions, d.scales)      # beside `_solve`'s
+    regimes = backward_regimes(graph, d.assumptions, d.scales, solve_axes=d.solve_axes)
     solved = d.param_stated          # in graph order, not the order the solve first stated a parameter
     d.param_stated = {name: regimes.get(name, ()) + solved.get(name, ())
                       for name in dict.fromkeys([*graph.params, *regimes, *solved]) if name in regimes or name in solved}
@@ -6923,6 +6936,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     build = desiderata_build()
     derivation.desiderata_built, derivation.pruning = build.desiderata, build.pruning
     derivation.carried_reads, derivation.met = build.carried_reads, build.met
+    derivation.solve_axes = frozenset(axes)
     if not couplings:
         return derivation
     derivation.ray_limits = limits
@@ -7044,7 +7058,9 @@ def evaluated_copy(d: Derivation, graph: Graph, assumptions: Assumptions, copies
     from .provenance import zero_set     # cycle: provenance imports solve
     scales = {name: s for name, s in aliased(d.scales, copies.params).items() if name in graph.params}
     with _scoped(zero_set(d)):
-        return _evaluated(graph, scales, assumptions, aliased(d.evaluated_factors, copies.tensors))
+        evaluated = _evaluated(graph, scales, assumptions, aliased(d.evaluated_factors, copies.tensors))
+        evaluated.solve_axes = d.solve_axes
+        return evaluated
 
 
 PIECE_STEP = Fraction(1, 8)
@@ -8397,7 +8413,7 @@ def _moment_decisions(contexts: list) -> tuple[Decided, ...]:
     for ctx in contexts:
         for premise, out in ctx.moment_decisions:
             found[premise].add(out)
-    return tuple(Decided(name, Decision.DERIVED, f"{', '.join(sorted(ops))}: `Cert.moment`")
+    return tuple(Decided(name, Decision.DERIVED, f"{', '.join(sorted(ops))}: `Cert.moment`", at=tuple(sorted(ops)))
                  for name, ops in sorted(found.items()))
 
 

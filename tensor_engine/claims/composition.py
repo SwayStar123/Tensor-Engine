@@ -175,6 +175,7 @@ RESIDUAL_DEPTH_BOUND = Claim(
     = (N ^ ({c0_factor} * φ + {c0_depth} * D + {c0_branch} * β + {c0_stream} * ς)) ^ 2
 """,
     rests=(PER_LAYER_BUFFERS_DIFFER, WRITES_MEAN_ZERO_OVER_DEPTH),
+    flip_shown=(PER_LAYER_BUFFERS_DIFFER, WRITES_MEAN_ZERO_OVER_DEPTH),
 )
 
 RESIDUAL_STREAM_FILTRATION = Claim(

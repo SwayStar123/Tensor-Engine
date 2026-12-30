@@ -22,13 +22,14 @@ from __future__ import annotations
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT,
                            ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_SCORE_SCALE, ATTAINED_STEP_ACTION,
-                           ATTAINED_TRAINING_GRADIENT_SUM, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                           ATTAINED_TRAINING_GRADIENT_SUM, BOUNDED_RADIAL_SHARE, COEFFICIENT_GRADIENT_INDEPENDENCE,
                            CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
                            INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS,
-                           OFFSET_MEAN_KEPT, REPEATED_SELECTION, ROW_SPACE_SHARE, SPREAD_ATTENTION_BEYOND_SAMPLE,
+                           OFFSET_MEAN_KEPT, PRODUCT_CHANGE_MOMENTS, REPEATED_SELECTION, ROW_SPACE_SHARE,
+                           SPREAD_ATTENTION_BEYOND_SAMPLE,
                            SPREAD_MEMBERS, SPREAD_MEMBERS_DERIVATIVE, SUM_SEPARATION, SYMMETRIC_ACT_INPUT, Stated,
                            UPDATE_INPUT_ALIGNMENT,
-                           VALUES_GRADIENT_INDEPENDENCE)
+                           VALUES_GRADIENT_INDEPENDENCE, floor_attained)
 from .act_lower import (ACT_BACKWARD_LOWER, ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_GELU_TANH_LOWER,
                         ACT_HARDSWISH_LOWER, ACT_RELU6_LOWER, ACT_SILU_LOWER)
 from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
@@ -719,7 +720,27 @@ def _keeps_input_scale(op, init) -> bool:
     return keeps_input_scale(op, init.assumptions)
 
 
+def _unit_entries(op, init) -> bool:
+    """An rms statistic, or a layer one over a growing group (one entry centres to 0), as the core's `unitEntries`."""
+    powers = [p for _, p in op.attrs["over"].size.powers]
+    return op.attrs["norm_kind"] == "rms" or (op.attrs["norm_kind"] == "layer" and any(p > 0 for p in powers)
+                                              and all(p >= 0 for p in powers))
+
+
+_NORM_BACKWARD = {('norm', 'backward', f'{kind}_norm_backward', 0, role): share
+                  for kind, share in (('l2', BOUNDED_RADIAL_SHARE.name), ('rms', BOUNDED_RADIAL_SHARE.name),
+                                      ('layer', 'bounded centred share'))
+                  for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD}
+
+# a norm's own gain update y dG: scale mu where y's entries have unit mean square (an rms or layer statistic above its
+# floor; a unit-L2 entry is D^-1/2 of it), mu + x0 on the floor where y = x / sqrt(eps + ms) is x's own scale (rms: an
+# uncentred x; a layer statistic's centred x can be smaller)
+NORM_OWN_UPDATE = {('norm', 'delta', 'passthrough', 0, 'mu'): {"unit mean-square entries": _unit_entries},
+                   ('norm', 'delta', 'passthrough', 0, 'mu+x0'): {
+                       "uncentred entries": lambda op, init: op.attrs["norm_kind"] == "rms"}}
+
 STRUCTURAL = {
+    **NORM_OWN_UPDATE,
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
@@ -1235,6 +1256,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: a pretrained norm gain's accumulated update: " + GROWN_STEPS,
     **{('norm', 'forward', 'rms_norm_output', 0, role): 'lower: rms_norm_output_lower'
        for role in ('1', 'sigma', 'x0', 'sigma+x0')},
+    # rms: ms(change) >= ms(perp x dx) / (ms(x + dx) + eps) (`NormEntries.rmsnorm_change_perp`); attained would also
+    # need a tangential share of dx and a gain floor, which the engine's stream does not provide
     **{('norm', 'delta', claim, 0, role):
        ('upper_only: the change gain + dx at the floor (a divisor sqrt(eps)) is attained where the moment is below '
         'eps; above it only by the tangential part of dx')
@@ -1251,8 +1274,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('norm', 'delta', 'l2_norm_output', 0, 'sigma'):
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
-    **{('norm', 'delta', 'passthrough', 0, role): "upper_only: the gain's own update: " + OWN_STEP
-       for role in ('mu', 'mu+x0')},
+    # the gain's own update y dG on the normalised entries y (`Proofs/Core/NormEntries.lean`), as gain_delta's x dw: a tie
+    # with the gain acting on the entries' change is the sum's (stated); its further premises: `ROW_RESTS`
+    **{key: TIES_CONDITIONAL for key in NORM_OWN_UPDATE},
     # the floor-bound update dG x / sqrt(eps) has scale mu + x; the rule's nominal mu omits an l2 entry's D^-1/2
     ('norm', 'delta', 'l2_norm_output', 0, 'mu+x0'):
         'upper_only: over-estimates by size / 2 (the vector length times the nominal mu, not the unit-L2 entries)',
@@ -1270,10 +1294,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          'to the input (a rotation by Theta(1))'),
     # the init lower bounds need a pairwise uncorrelated cotangent, which the graph does not establish: attained only
     # under the stated share, read by the exact-in-exponent claim itself
-    **{('norm', 'backward', f'{kind}_norm_backward', 0, role): f'conditional: {kind}_norm_backward given {shares}'
-       for kind, shares in (('l2', 'bounded radial share'), ('rms', 'bounded radial share'),
-                            ('layer', 'bounded centred share'))
-       for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
+    **{key: f'conditional: {key[2]} given {share}' for key, share in _NORM_BACKWARD.items()},
     # an l2 norm's floor-bound branch reads the vector length size / 2 (`defn.normalise.ROOT`)
     **{('norm', 'backward', 'l2_norm_output', 0, role): 'exact' for role in ('in0: g+sigma', 'in0: g')},
     # x: the normalised entries, x / sqrt(eps) on the floor-bound branch (role x0)
@@ -1507,6 +1528,17 @@ READINGS = {key: (reading,) for key, reading in {
     **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
     **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS, **SPREAD_ATTENTION_READINGS,
     **OFFSET_FORWARD_READINGS, SCATTER_KEY: REPEATED_SELECTION}.items()} | OWN_UPDATE_READINGS
+
+
+# premises the core requires on a row (`attainment._rests`) beyond its `given` and READINGS, stated by their own
+# rules: a shared gain's update can sit where its entries are small (`PRODUCT_CHANGE_MOMENTS`), a sampled share needs
+# its remainder past the sample, and a floor is compared per row, not at the mean moment (`floor_attained`)
+_FLOOR_GRADIENT = floor_attained("gradient", "")
+ROW_RESTS = {**{key: (PRODUCT_CHANGE_MOMENTS.name, floor_attained("output", "").remainder.name)
+                for key in NORM_OWN_UPDATE},
+             **{key: (*((BOUNDED_RADIAL_SHARE.remainder.name,) if share == BOUNDED_RADIAL_SHARE.name else ()),
+                      _FLOOR_GRADIENT.name, _FLOOR_GRADIENT.remainder.name)
+                for key, share in _NORM_BACKWARD.items()}}
 
 
 def add_readings(extra: dict) -> None:

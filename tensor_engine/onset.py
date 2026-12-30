@@ -1551,7 +1551,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     if aligned:
         readings.append((read, GradientScale.TRAINING))
     for assumptions, scale in readings:
-        regimes = provenance.backward_regimes_at(graph, assumptions, scales, scale, trained)
+        regimes = provenance.backward_regimes_at(graph, assumptions, scales, scale, trained,
+                                                 solve_axes=derivation.solve_axes)
         out.stated = regimes.added_to(out.stated)
     last = max((k for flags in (on.update, on.grad, on.change) for k in flags.values() if k is not None), default=1)
     fixed_start = max(1, last)
