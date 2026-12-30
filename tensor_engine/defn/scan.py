@@ -1,4 +1,4 @@
-"""Rank-one writes and a bilinear read of a recurrent state, with optional decay and erasure."""
+"""Recurrent writes: translations and rank-one updates with bilinear readout."""
 from dataclasses import dataclass
 
 from .. import claims as claim_registry, coordinates
@@ -13,6 +13,77 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
 from . import evidence, term
 from .memo import fact, term_for
 from .rules import JointCapture, Transfer
+
+
+def additive(t):
+    """Lift a pointwise write into a stream. The state has no stream binding.
+
+    At each coordinate check both body results against the same translation on independent
+    state and write ports (Term.Canonical.equivalent_sound: value and VJP). From state zero
+    induction gives the prefix map on writes, hence its transpose on cotangents.
+    """
+    from types import SimpleNamespace
+    from .. import core
+    from ..exponents import ONE
+    from .canonical import number
+    from .reads import valued
+
+    positions = [i for i, l in enumerate(t.labels) if l.sort == term.POSITION]
+    slots = (t.state, *t.at)
+    if (not core.available() or t.reverse or t.memory != ONE or not positions or not t.args
+            or len(t.args) != len(t.at) or len(set(slots)) != len(slots)
+            or any(a.labels != t.labels for a in t.args)):
+        return None
+    axis = positions[0]
+    row = t.labels[:axis] + t.labels[axis + 1:]
+    if (any(type(x) is not term.Slot or x.labels != row for x in slots)
+            or t.next.labels != row or t.out.labels != row):
+        return None
+
+    streams = dict(zip(t.at, t.args))
+    # Put even an implicit unit carry in the core's exact rational scale normal form.
+    state = term.co("mul", term.Input((), 0), term.Const((), 1))
+    local = {t.state: state}
+    intern, writes = {}, {}
+
+    def port(x):
+        if x in local:
+            return local[x]
+        return writes.setdefault(streams[x], term.Input((), len(writes) + 1))
+
+    step = term.walk(t.next)
+    if not set(t.at) <= set(step):
+        return None
+    for x in dict.fromkeys((*step, *term.walk(t.out))):
+        if x in streams or x in local:
+            continue
+        if number(x) is not None:
+            streams[x] = local[x] = x
+        elif type(x) is term.Co and x.attr is None and x.fn and x.args:
+            if all(a in streams for a in x.args):
+                args = tuple(streams[a] for a in x.args)
+                streams[x] = intern.setdefault((x.fn, args), term.co(x.fn, *args))
+            else:
+                local[x] = term.co(x.fn, *map(port, x.args))
+        else:
+            return None
+
+    outputs = tuple(map(port, (t.next, t.out)))
+    if len(writes) != 1:
+        return None
+    (write, w), = writes.items()
+    if write.labels != t.labels:
+        return None
+    scalar = SimpleNamespace(dims=())
+    op = SimpleNamespace(inputs=(scalar, scalar), output=scalar)
+
+    def wire(y):
+        return valued(op, term.Defn(y), "")[0]
+
+    target = wire(term.co("add", state, w))
+    if all(core.equivalent(wire(y), target) for y in set(outputs)):
+        return axis, write
+    return None
 
 
 @dataclass(frozen=True)

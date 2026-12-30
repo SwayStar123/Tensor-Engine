@@ -32,6 +32,12 @@ def _rms(x, variant):
 
 def _pair(g, xs, case):
     x, *rest = [t.Input((t.B, t.P, *t.features(a.dims)), i) for i, a in enumerate(xs)]
+    if case == "prefix_write":
+        def step(s, a):
+            y = co("add", co("tanh", a), co("mul", s, c(1)))
+            return y, y
+        return (t.recurrence((x,), (t.B, *x.labels[2:]), x.labels, Mono(), step, "memory"),
+                lambda: g.scan(g.act(xs[0], "tanh", "probe_0"), "probe", "sum", 1))
     if case.startswith("rms"):
         return _rms(x, case), lambda: g.norm(xs[0], "probe", gain=False, eps=1e-6)
     if case.startswith("linear"):
@@ -100,7 +106,7 @@ def _coefficients(case, define):
 @pytest.mark.parametrize("case", [
     "rms_user", "rms_div", "rms_eps_first", "rms_xx", "rms_inverse_first",
     "half_mul", "half_div", "half_left", "residual_ab", "residual_ba", "linear_transpose", "linear_weight_first",
-    "quarter_skip", "half_gain", "nested",
+    "quarter_skip", "half_gain", "nested", "prefix_write",
 ])
 def test_coefficients(case):
     assert _coefficients(case, True) == _coefficients(case, False)

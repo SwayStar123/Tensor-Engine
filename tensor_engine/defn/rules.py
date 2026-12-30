@@ -477,7 +477,11 @@ def _instruction(t, visit, local, region):
         case term.Co():
             return _coordinate(t, visit, local, region)
         case term.Rec():
-            from .scan import rank_one, unroll
+            from .scan import additive, rank_one, unroll
+            if not local and (prefix := additive(t)):
+                axis, write = prefix
+                return Reading(t, (visit(write),), lambda g, n, k, x: g.scan(x, n, "sum", axis),
+                               expansion=term.prefix(write, "sum", axis))
             transition = rank_one(t)
             require(transition, t, "a differentiated transition bound for this recurrence")
             return Reading(t, tuple(map(visit, t.args)), program.unroll(t, transition), summary(unroll, 0),

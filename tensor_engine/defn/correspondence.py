@@ -50,14 +50,21 @@ def _metadata(x):
 
 def agrees(cell, actual, op):
     """Match the emitted term to the source with a consistent alpha-renaming at this instruction."""
-    source = cell.source
+    source = cell.expansion or cell.source
     if isinstance(source, (term.Ein, term.Red)) and "base_factor" not in op.attrs:
         actual = _checked_unscaled(actual, op)
     labels, inverse, slots = {}, {}, {}
     seen = set()
 
     def axis(a, b):
-        if not _axis(a, b):
+        # A fresh reduction row has the extent of its source axis, which is itself renamed.
+        expected = b
+        if (cell.expansion is not None and isinstance(a.extent, term.Label)
+                and isinstance(b, term.Label) and isinstance(b.extent, term.Label)):
+            if not axis(a.extent, b.extent):
+                return False
+            expected = replace(b, extent=a.extent)
+        if not _axis(a, expected):
             return False
         # Each concatenated part has its own bound axis, even for equal-length slices.
         if not (isinstance(actual, term.Move) and isinstance(actual.ix, term.Cat) and a in actual.ix.axes):

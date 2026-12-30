@@ -46,6 +46,7 @@ class Reading:
     materialize: bool = False
     carriers: frozenset = frozenset()
     domain: Callable | None = None
+    expansion: term.Term | None = None  # proved equivalent at the cut; keep source for the enclosing wire
 
     @property
     def source(self):

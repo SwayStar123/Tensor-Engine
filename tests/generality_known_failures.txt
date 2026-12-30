@@ -1,5 +1,4 @@
 abs_max: Co(max)[b, p, d]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
-cumsum_mixer: Rec[b, p, d]: need a differentiated transition bound for this recurrence
 mean_abs_norm: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 powermean4: Co(mul)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 rms_pool: Co(sqrt)[b, d]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget

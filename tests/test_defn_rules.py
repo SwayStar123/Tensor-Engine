@@ -41,6 +41,29 @@ def test_clamping_a_shifted_root_cannot_drop_the_shift(root):
         graph.define(t.Defn(out), inputs, "shifted")
 
 
+def test_only_unit_carry_and_an_inclusive_read_can_use_the_prefix_rule(monkeypatch):
+    from tensor_engine import core
+    graph, inputs, x = _repeated()
+    state = (t.B, *x.labels[2:])
+
+    def bind(step):
+        rec = t.recurrence((x,), state, x.labels, Mono(), step, "memory")
+        return graph.define(t.Defn(rec), inputs, "prefix")
+
+    def both(y):
+        return y, y
+
+    for step in (lambda s, a: both(t.co("add", t.co("mul", t.Const((), 2.), s), a)),
+                 lambda s, a: both(t.co("mul", s, a)),
+                 lambda s, a: (t.co("add", s, a), s)):
+        with pytest.raises(DerivationError, match="transition"):
+            bind(step)
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError, match="transition"):
+        bind(lambda s, a: both(t.co("add", a, s)))
+    assert not graph.ops
+
+
 def test_reverse_scan_is_not_a_forward_prefix():
     from dataclasses import replace
     from tensor_engine.primitives.delta_rule import _expression

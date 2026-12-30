@@ -601,6 +601,17 @@ def children(x: Term, bodies: bool = True, auxiliary: bool = False) -> tuple[Ter
     return (*below, x.next, x.out) if bodies and isinstance(x, Rec) else below
 
 
+def prefix(x: Term, fn: str, axis: int) -> Red:
+    """The inclusive prefix reduction along one physical axis."""
+    labels = x.labels
+    source = labels[axis]
+    row = Label("row", source.sort, source.dim, extent=source)
+    prefix = pred(("<=", source, row))
+    neutral = Const((), 0. if fn == "sum" else 1.)
+    selected = Co((*labels[:axis], row, *labels[axis:]), "where", (prefix, x, neutral))
+    return red(fn, (source,), selected, "prefix" if fn == "sum" else None, axes=(axis,))
+
+
 def softmax(x: Term, along: Label, name="denominator", sink=None) -> Co:
     """Normalise exponentials, optionally with one more logit in the denominator."""
     shift = red("max", (along,), x)

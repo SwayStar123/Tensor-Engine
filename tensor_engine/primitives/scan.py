@@ -122,13 +122,7 @@ class Scan(Primitive):
     def defn(self, op):
         axis, fn = op.attrs["axis"], op.attrs["fn"]
         labels = term.laid_out(op.inputs[0], term.features(op.inputs[0].dims), layout=op.inputs[0].physical_layout, counted=True)
-        source = labels[axis]
-        row = term.Label("row", source.sort, source.dim, extent=source)
-        prefix = term.pred(("<=", source, row))
-        x = term.Input(labels, 0)
-        neutral = term.Const((), 0. if fn == "sum" else 1.)
-        selected = term.Co((*labels[:axis], row, *labels[axis:]), "where", (prefix, x, neutral))
-        out = term.red(fn, (source,), selected, "prefix" if fn == "sum" else None, axes=(axis,))
+        out = term.prefix(term.Input(labels, 0), fn, axis)
         return term.Defn(out, lambda xs, w, ctx: getattr(xs[0], "cum" + fn)(axis))
 
     def limit(self, op, model, xs, layer, name):
