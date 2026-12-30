@@ -1,6 +1,6 @@
 /- The rule model's shared gains (`rules.sum_gains`, `aligned_gain`, `update_gains`, `propagation_gain`,
-   `_effective_count`, `_prune`), read by the forward, change and backward rules; proved equal to the helpers Python
-   evaluates (`Proofs/RuleCheck/Helpers.lean`). Lean core only. -/
+   `_effective_count`, `_prune`), read by the forward, change and backward rules; the gains are proved equal to the
+   helpers Python evaluates (`Proofs/RuleCheck/Helpers.lean`). Lean core only. -/
 import TensorEngine.Rules.Claims.AlignedUpdateAction
 import TensorEngine.Rules.Claims.EquicorrelatedSum
 import TensorEngine.Rules.Claims.FlatUpdateAction

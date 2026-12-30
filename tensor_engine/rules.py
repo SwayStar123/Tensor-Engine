@@ -18,11 +18,11 @@ Forward and delta rules return a list of terms whose max is the output scale.
 They are generic over `Affine` (while building the linear program) and `Mono`
 (when evaluating a solution). Constraints and assumptions go through `ctx`.
 
-The rule bodies live in the primitives; this module keeps what they share (`ParamScales`, the channels, the
-sum and update gains, whose expressions are `rulelang.helpers`, the term helpers). Rules read claims and these helpers through module globals at call
-time, so tests can patch a claim in every module that holds it (`tests/patching.py`): every claim the rules
-read is readable from here by name (`primitives.CLAIMS_USED`; a primitive's from the registry, so adding one needs
-no edit here).
+The rule bodies live in the primitives; this module keeps what they share (`ParamScales`, the channels, the sum and
+update gains, whose expressions are `rulelang.helpers`, the term helpers). Rules read claims and these helpers through
+module globals at call time, so tests can patch a claim in every module that holds it (`tests/patching.py`): every
+claim the rules read is readable from here by name (`primitives.CLAIMS_USED`; a primitive's from the registry, so
+adding one needs no edit here).
 """
 from __future__ import annotations
 

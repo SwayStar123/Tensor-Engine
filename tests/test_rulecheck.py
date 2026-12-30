@@ -188,9 +188,10 @@ def test_model_reads_the_claims_rules_py_reads():
     """Every claim rules.py imports is in the generated file, and the Lean model uses each of the claims the kinds it
     models read (by the same Python name), so neither reads a claim the other ignores."""
     imported = _modelled_claims()
+    modules = claim_modules()
     generated = {name for name, value in vars(claims).items()
                  if isinstance(value, claims.Claim) and name.isupper()
-                 and CLAIMS_TARGET / f"{claim_module(value.name)}.lean" in claim_modules()}
+                 and CLAIMS_TARGET / f"{claim_module(value.name)}.lean" in modules}
     assert imported <= generated
     model = model_source()
     used = {name for name in generated if re.search(rf"\b{name}\b", model)}

@@ -1,6 +1,7 @@
-/- The hand-written gains and readers of the rule model (`Rules/Gains.lean`, `Rules/Read.lean`) are the engine's own:
-   each equals what `Rules/GenHelpers.lean` generates from the Python source (`rulelang/helpers.py`, which `rules.py`
-   evaluates; `rules.depth_coherence`, `rules.acting_routes`), so a change to either alone fails the build. -/
+/- `sumGains`, `updateGains(Part)`, `propagationGain(Part)`, `depthCoherencePolicy` and `actingRoutes` equal what
+   `Rules/GenHelpers.lean` generates from the Python source (`rulelang/helpers.py`, which `rules.py` evaluates;
+   `rules.depth_coherence`, `rules.acting_routes`), so a change to either alone fails the build. The language's own
+   operations (`effectiveCount`, `prune`) and the context readers stay one implementation per interpreter. -/
 import TensorEngine.Rules.GenHelpers
 
 namespace TensorEngine.Rules
