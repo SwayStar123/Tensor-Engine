@@ -14,11 +14,11 @@ def Guards (p : Program) (env : Env) (v : Values) : Prop :=
       (n.op = .co "div" → ∀ y, v (n.args.getD 1 st.size) (some y) → y ≠ 0) ∧
       (n.op = .co "rsqrt" → ∀ y, v (n.args.getD 0 st.size) (some y) → 0 < y)
 
-theorem guards_sound {p : Program} {env v K} (run : Executes K env p.nodes v) :
-    Guards p env v := by
-  intro pre n post eq st ok
-  have model : Models st v := facts_sound (K := K) (fun l a r h => run l a (r ++ n :: post)
-    (by simp [eq,h]))
+/-- A node's guard over any facts modelling the values: its division's divisor is nonzero, its root's operand
+    positive. -/
+theorem own_guard {env st v} {n : Node} (model : Models st v) (ok : (transfer env st n).safe = true) :
+    (n.op = .co "div" → ∀ y, v (n.args.getD 1 st.size) (some y) → y ≠ 0) ∧
+    (n.op = .co "rsqrt" → ∀ y, v (n.args.getD 0 st.size) (some y) → 0 < y) := by
   constructor
   · intro hn y hy
     simp only [transfer, hn] at ok
@@ -26,6 +26,20 @@ theorem guards_sound {p : Program} {env v K} (run : Executes K env p.nodes v) :
   · intro hn y hy
     simp only [transfer, hn] at ok
     exact rsqrt_sound (model_sign model hy) ok
+
+theorem prefix_models {p : Program} {env v K} (run : Executes K env p.nodes v) {pre n post}
+    (eq : p.nodes = pre ++ n :: post) : Models (facts env pre) v :=
+  facts_sound (K := K) (fun l a r h => run l a (r ++ n :: post) (by simp [eq,h]))
+
+theorem guards_sound {p : Program} {env v K} (run : Executes K env p.nodes v) :
+    Guards p env v :=
+  fun _ _ _ eq ok => own_guard (prefix_models run eq) ok
+
+theorem models_bare {st : Array Fact} {v : Values} (h : Models st v) : Models (st.map Fact.bare) v := by
+  intro i y hy
+  have c := h i y hy
+  unfold atNode at c ⊢
+  cases e : st[i]? <;> simp_all [Fact.bare]
 
 /-- At every node but `skip`, each value of a division's divisor is nonzero and each of a reciprocal root's operand
     positive: the divisor guard's meaning, for the whole program and not only its root. -/
@@ -57,28 +71,52 @@ theorem facts_at (env : Env) (pre post : List Node) (n : Node) :
   simp
 
 /-- `divisorsSafe`: every division and reciprocal root but the skipped division is guarded in every execution. -/
+theorem extract_facts (env : Env) (ns : List Node) {i : Nat} (h : i ≤ ns.length) :
+    (facts env ns).extract 0 i = facts env (ns.take i) := by
+  apply Array.ext_getElem?
+  intro j
+  rw [Array.getElem?_extract, facts_size]
+  by_cases lt : j < i
+  · have whole : ns = ns.take i ++ ns.drop i := (List.take_append_drop i ns).symm
+    rw [if_pos (by omega), Nat.zero_add]
+    conv_lhs => rw [whole]
+    exact facts_prefix env _ _ (by simp; omega)
+  · rw [if_neg (by omega)]
+    symm
+    apply Array.getElem?_eq_none
+    rw [facts_size]
+    simp
+    omega
+
 theorem divisorsSafe_sound {p : Program} {K env v skip} (run : Executes K env p.nodes v)
-    (ok : divisorsSafe (facts env p.nodes) p.nodes skip = true) : Divisions p v skip := by
+    (ok : divisorsSafe env (facts env p.nodes) p.nodes skip = true) : Divisions p v (skip.map Prod.fst) := by
   intro pre n post eq ne
   have mem : (n, pre.length) ∈ p.nodes.zipIdx := List.mem_zipIdx_iff_getElem?.mpr (by simp [eq])
   have h := List.all_eq_true.mp ok _ mem
   simp only at h
-  rw [eq, facts_at] at h
-  have size : (facts env pre).size = pre.length := facts_size env pre
-  rcases Bool.or_eq_true_iff.mp h with h | rest
-  · rcases Bool.or_eq_true_iff.mp h with safe | weight
-    · have g := guards_sound run pre n post eq safe
-      simp only [size] at g
-      exact g
-    · obtain ⟨div, at_⟩ := Bool.and_eq_true_iff.mp weight
-      refine ⟨fun _ => absurd (beq_iff_eq.mp at_) ne, fun hr => ?_⟩
-      simp [hr, Op.isDiv] at div
-  · obtain ⟨⟨div, root⟩, _⟩ := Bool.and_eq_true_iff.mp rest |>.imp_left Bool.and_eq_true_iff.mp
-    constructor
-    · intro hd
-      simp [hd, Op.isDiv] at div
-    · intro hr
-      simp [hr, Op.isRsqrt] at root
+  rcases Bool.or_eq_true_iff.mp h with own | rest
+  · have st : (facts env p.nodes).extract 0 pre.length = facts env pre := by
+      rw [extract_facts env _ (by simp [eq])]
+      simp [eq]
+    rw [st] at own
+    have g := own_guard (models_bare (prefix_models run eq)) own
+    simp only [Array.size_map, facts_size] at g
+    exact g
+  · cases skip with
+    | none => simp at rest
+    | some ws =>
+      obtain ⟨w, s⟩ := ws
+      simp only at rest
+      rcases Bool.or_eq_true_iff.mp rest with weight | other
+      · obtain ⟨_, at_⟩ := Bool.and_eq_true_iff.mp weight
+        exact absurd (by simp [beq_iff_eq.mp at_]) ne
+      · simp only [Bool.and_eq_true, Bool.not_eq_true'] at other
+        obtain ⟨⟨⟨div, root⟩, -⟩, -⟩ := other
+        constructor
+        · intro hd
+          simp [hd, Op.isDiv] at div
+        · intro hr
+          simp [hr, Op.isRsqrt] at root
 
 /-- Node `a` is read by `w`, or is `w`. -/
 inductive Feeds (ns : List Node) (w : Nat) : Nat → Prop
@@ -129,50 +167,34 @@ theorem ancestors_feeds {ns : List Node} {w j : Nat} (h : (ancestors ns w).getD 
     obtain ⟨n, i⟩ := p
     exact List.mem_zipIdx_iff_getElem?.mp hp) _ init j h
 
-/-- Node `i`'s failure comes from `w`'s computation, through operands that precede their consumer. -/
-inductive Inherits (ns : List Node) (st : Array Fact) (w : Nat) : Nat → Prop
-  | feeds {a} : Feeds ns w a → Inherits ns st w a
-  | arg {i n a} : ns[i]? = some n → a ∈ n.args → a < i → (atNode st a).safe = false → Inherits ns st w a →
-      Inherits ns st w i
+/-- Node `i`'s own guard: its transfer over the facts before it, their failures forgotten. -/
+def Own (e : Env) (ns : List Node) (i : Nat) : Prop :=
+  ∃ n, ns[i]? = some n ∧ (transfer e ((facts e (ns.take i)).map Fact.bare) n).safe = true
 
-/-- Under `divisorsSafe`, every node's fact is safe or inherits its failure from the skipped weight's computation. -/
-theorem divisorsSafe_inherits {st : Array Fact} {ns : List Node} {skip : Option Nat}
-    (ok : divisorsSafe st ns skip = true) :
-    ∀ i < ns.length, (atNode st i).safe = true ∨ ∃ w, skip = some w ∧ Inherits ns st w i := by
-  intro i
-  induction i using Nat.strong_induction_on with
-  | _ i ih =>
-    intro lt
-    have mem : (ns[i], i) ∈ ns.zipIdx := List.mem_zipIdx_iff_getElem?.mpr (by simp)
-    have h := List.all_eq_true.mp ok _ mem
-    simp only at h
-    rcases Bool.or_eq_true_iff.mp h with h | rest
-    · rcases Bool.or_eq_true_iff.mp h with safe | weight
-      · exact .inl safe
-      · exact .inr ⟨i, beq_iff_eq.mp (Bool.and_eq_true_iff.mp weight).2, .feeds .weight⟩
-    · by_cases safe : (atNode st i).safe = true
-      · exact .inl safe
-      rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp rest).2 with row | ha
-      · cases skip with
-        | none => simp [Array.getD_eq_getD_getElem?] at row
-        | some w => exact .inr ⟨w, rfl, .feeds (ancestors_feeds (by simpa using row))⟩
-      obtain ⟨a, mem, ha⟩ := List.any_eq_true.mp ha
-      obtain ⟨before, bad⟩ := Bool.and_eq_true_iff.mp ha
-      have before := of_decide_eq_true before
-      have bad : (atNode st a).safe = false := by simpa using bad
-      rcases ih a before (before.trans lt) with s | ⟨w, sk, inh⟩
-      · simp [s] at bad
-      · exact .inr ⟨w, sk, .arg (by simp [lt]) mem before bad inh⟩
+/-- Every node passes its own guard, but a row weight `w` and the nodes after its scores `s` that it reads. -/
+def Contained (e : Env) (ns : List Node) (skip : Option (Nat × Nat)) : Prop :=
+  ∀ i < ns.length, Own e ns i ∨ ∃ w s, skip = some (w, s) ∧ (i = w ∨ s < i ∧ Feeds ns w i)
 
-/-- Every node's fact is safe, or its failure comes from the computation of the row weight at `skip`. -/
-def Contained (e : Env) (ns : List Node) (skip : Option Nat) : Prop :=
-  ∀ i < ns.length, (atNode (facts e ns) i).safe ∨ ∃ w, skip = some w ∧ Inherits ns (facts e ns) w i
+theorem contained_of {e ns skip} (ok : divisorsSafe e (facts e ns) ns skip = true) : Contained e ns skip := by
+  intro i lt
+  have mem : (ns[i], i) ∈ ns.zipIdx := List.mem_zipIdx_iff_getElem?.mpr (by simp)
+  have h := List.all_eq_true.mp ok _ mem
+  simp only at h
+  rcases Bool.or_eq_true_iff.mp h with own | rest
+  · rw [extract_facts e ns lt.le] at own
+    exact .inl ⟨_, by simp [lt], own⟩
+  · cases skip with
+    | none => simp at rest
+    | some ws =>
+      obtain ⟨w, s⟩ := ws
+      simp only at rest
+      rcases Bool.or_eq_true_iff.mp rest with weight | other
+      · exact .inr ⟨w, s, rfl, .inl (beq_iff_eq.mp (Bool.and_eq_true_iff.mp weight).2).symm⟩
+      · simp only [Bool.and_eq_true, decide_eq_true_eq] at other
+        exact .inr ⟨w, s, rfl, .inr ⟨other.1.2, ancestors_feeds (by simpa using other.2)⟩⟩
 
-theorem contained_of {e ns skip} (ok : divisorsSafe (facts e ns) ns skip = true) : Contained e ns skip :=
-  divisorsSafe_inherits ok
-
-theorem Contained.any {e ns} (h : Contained e ns none) (skip : Option Nat) : Contained e ns skip :=
-  fun i lt => (h i lt).imp_right fun ⟨_, no, _⟩ => nomatch no
+theorem Contained.any {e ns} (h : Contained e ns none) (skip : Option (Nat × Nat)) : Contained e ns skip :=
+  fun i lt => (h i lt).imp_right fun ⟨_, _, no, _⟩ => nomatch no
 
 /-- A row's denominator entry: the sum of exp (z - m) over its row's real logits z, m their maximum, under the
     kernel's exponential (nonnegative, one at zero). `present` is the evidence that the row has a real logit. -/

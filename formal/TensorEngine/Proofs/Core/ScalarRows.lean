@@ -708,14 +708,15 @@ private theorem window_row {p : Program} {r s k} (shape : window? p = some (r,s,
   · simp at shape
 
 /-- A successful guard identifies the row it certifies (no independently assumed match is needed); each of its rows'
-    exponentials has a positive sum; and under the zero flags every node's own failure but the weight's is excluded
-    (`Contained`), every division but the weight's is guarded, and the weight divides by a sum over one of its rows. -/
+    exponentials has a positive sum; and under the zero flags every node passes its own guard but the weight's
+    computation after its scores (`Contained`), every division but the weight's is guarded, and the weight divides by
+    a positive denominator. -/
 theorem windowGuard_sound {zeros : List Bool} {p : Program} {w : Windows} (ok : windowGuard zeros w p = some true) :
     ∃ r s k, window? p = some (r,s,k) ∧
     (∀ (run : WindowRun p w s k) (exp : ℝ → ℝ), (∀ t, 0 ≤ exp t) → exp 0 = 1 →
       let xs := run.row.filterMap id
       ∃ m ∈ xs, (∀ x ∈ xs, x ≤ m) ∧ 0 < (xs.map (fun x => exp (x-m))).sum) ∧
-    Contained { precision := .exact, zeros } p.nodes (some r) ∧
+    Contained { precision := .exact, zeros } p.nodes (some (r, s)) ∧
     ∀ K v, Executes K { precision := .exact, zeros } p.nodes v →
       (∀ x d, p.nodes.toArray[r]? = some ⟨.co "div", [x, d]⟩ → ∀ y, v d (some y) →
         ∃ run : WindowRun p w s k, Nonempty (RowSum (run.row.filterMap id ≠ []) y)) →

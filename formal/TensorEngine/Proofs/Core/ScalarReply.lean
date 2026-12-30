@@ -147,13 +147,13 @@ theorem anyDominated_iff (e : Env) (ns : List Node) :
 /-- Every exposed field: the guarded range (including signs and bounds), placement,
     and the normalization flags of the final scalar instruction. A row quotient
     contributes its own interval, never a norm certificate. `safe` guards every division in the program and every
-    other node's own failure;
+    node's own guard but its row weight's computation;
     `dominated` holds exactly when some clamp or reciprocal root is set by its epsilon. -/
 structure Correct {p e m b} (r : Interpretation p e m b) (a : Summary) : Prop where
   allNodes : Models (facts e p.nodes) r.values
   guards : Guards p e r.values
   divisions : a.value.safe → Divisions p r.values none
-  nodes : a.value.safe → Contained e p.nodes (some (weightOf p.nodes.toArray))
+  nodes : a.value.safe → Contained e p.nodes (rowSkip p.nodes.toArray p.labels)
   output : ∀ x, r.values (p.nodes.length-1) x → Contains a.value.range x
   placed : a.entries → p.arity = 1 ∧ AffineEntry (r.cells (p.nodes.length-1))
   origins : Carries (Origin e p.nodes) a.value
@@ -186,8 +186,9 @@ theorem analyze_sound {p e m b} (r : Interpretation p e m b) :
       by simp,⟨by simp [rowFact],dom.mp⟩,by simp [rowFact],dom,?_⟩
     · intro safe
       obtain ⟨row, ok⟩ := Bool.and_eq_true_iff.mp safe
-      exact divisions_of_row r (divisorsSafe_sound r.exec ok) (normalized_weight eq)
-        (.inl (by simpa [rowFact] using row))
+      have d := divisorsSafe_sound r.exec ok
+      simp only [rowSkip, normalized_weight eq, Option.map_some] at d
+      exact divisions_of_row r d (normalized_weight eq) (.inl (by simpa [rowFact] using row))
     rw [eq]
     refine ⟨rfl,rfl,?_⟩
     intro x hx safe
@@ -204,7 +205,7 @@ theorem analyze_sound {p e m b} (r : Interpretation p e m b) :
     have backed : Carries (Origin e p.nodes) ((facts e p.nodes).back?.getD top) := by
       rw [Array.back?_eq_getElem?, facts_size]
       exact signals_sound e p.nodes _
-    have whole : ∀ t : Fact, t.safe && divisorsSafe (facts e p.nodes) p.nodes none →
+    have whole : ∀ t : Fact, t.safe && divisorsSafe e (facts e p.nodes) p.nodes none →
         Divisions p r.values none := fun _ ok => divisorsSafe_sound r.exec (Bool.and_eq_true_iff.mp ok).2
     have spelled : ((facts e p.nodes).back?.getD top).form = .normalized →
         Spells p.nodes (p.nodes.length-1) .normalized := fun f =>
@@ -218,23 +219,25 @@ theorem analyze_sound {p e m b} (r : Interpretation p e m b) :
           simp only [Bool.and_eq_true] at safe
           have w : weightOf p.nodes.toArray = weights := by simp [weightOf, last]
           rw [← w] at row safe
-          refine divisions_of_row r (divisorsSafe_sound r.exec safe.2) row (.inr fun z hz => ?_)
+          refine divisions_of_row r (by simpa using divisorsSafe_sound r.exec safe.2) row (.inr fun z hz => ?_)
           rintro rfl
           have c := h _ _ hz
           simp only [Contains, safe.1.1.1.2] at c
           exact Bool.noConfusion c
         · exact whole _
       · exact whole _
-    · have whole : ∀ t : Fact, t.safe && divisorsSafe (facts e p.nodes) p.nodes none →
-          Contained e p.nodes (some (weightOf p.nodes.toArray)) :=
+    · have whole : ∀ t : Fact, t.safe && divisorsSafe e (facts e p.nodes) p.nodes none →
+          Contained e p.nodes (rowSkip p.nodes.toArray p.labels) :=
         fun _ ok => (contained_of (Bool.and_eq_true_iff.mp ok).2).any _
       split
       · rename_i weights data last
         split
-        · intro safe
+        · rename_i scores k' sink' row
+          intro safe
           simp only [Bool.and_eq_true] at safe
           have w : weightOf p.nodes.toArray = weights := by simp [weightOf, last]
-          rw [w]
+          have skip : rowSkip p.nodes.toArray p.labels = some (weights, scores) := by simp [rowSkip, w, row]
+          rw [skip]
           exact contained_of safe.2
         · exact whole _
       · exact whole _

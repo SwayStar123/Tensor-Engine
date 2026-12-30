@@ -103,10 +103,12 @@ def test_a_normaliser_set_by_its_eps_is_dominated_anywhere_in_the_program():
         assert _reply("1 1", program)[2] == "1" and _reply("1 0", program)[2] == "0"
 
 
-@pytest.mark.parametrize("zeros, data, safe", [("3 0 0 1", "co div 2 6 7", "0"), ("3 0 0 0", "co div 2 6 7", "1"),
-                                               ("3 0 0 0", "co reciprocal 1 6", "0")])
+@pytest.mark.parametrize("zeros, data, safe", [
+    ("3 0 0 1", "co div 2 6 7", "0"), ("3 0 0 0", "co div 2 6 7", "1"), ("3 0 0 0", "co reciprocal 1 6", "0"),
+    ("3 0 0 0", "co reciprocal 1 2", "0"), ("3 0 0 0", "co log 1 5", "0"), ("3 0 0 0", "co reciprocal 1 4", "0")])
 def test_a_weighted_window_guards_its_data_under_the_zero_flags(zeros, data, safe):
-    """`scalar.window`'s answer is the whole guard: the data dividing by a zero input, or a reciprocal, is unsafe."""
+    """`scalar.window`'s answer is every node's own guard: the data dividing by a zero input, a reciprocal (of an input,
+    of x - max x or of the row sum) or the log of the weight is unsafe, even read from the row's computation."""
     kq, q = "2 0 1", "1 1"
     program = _program(3, 2, [*_WINDOW[:8], data, *_WINDOW[9:]], [kq, q, kq, kq, q, kq, kq, kq, kq, kq, q])
     assert core.request(f"scalar.window {zeros} {program} 3 0 0 0 0 11 {' '.join(['0'] * 11)}") == f"ok {safe}"

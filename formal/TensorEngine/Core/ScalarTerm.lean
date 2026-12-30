@@ -184,12 +184,17 @@ def ancestors (ns : List Node) (w : Nat) : Array Bool :=
   ns.zipIdx.foldr (fun (n, i) acc => if acc.getD i false then n.args.foldl (·.setIfInBounds · true) acc else acc)
     ((Array.replicate ns.length false).setIfInBounds w true)
 
-/-- Every node is safe or inherits an earlier operand's failure, but the computation of the division at `skip` (a row
-    weight, guarded by its row). A division or reciprocal root never inherits, and only the weight is exempt of them. -/
-def divisorsSafe (st : Array Fact) (ns : List Node) (skip : Option Nat) : Bool :=
-  let row := skip.map (ancestors ns) |>.getD #[]
-  ns.zipIdx.all fun (n, i) => (atNode st i).safe || (n.op.isDiv && skip == some i) ||
-    (!n.op.isDiv && !n.op.isRsqrt && (row.getD i false || n.args.any fun a => decide (a < i) && !(atNode st a).safe))
+/-- A fact with its failure forgotten: a transfer over these reads only its node's own guard. -/
+def Fact.bare (f : Fact) : Fact := { f with safe := true }
+
+/-- Every node passes its own guard (`st` is the program's facts), but the computation of a row weight `w` after its
+    scores `s` (`skip`), guarded by its row. A division or reciprocal root is exempt only as the weight itself. -/
+def divisorsSafe (env : Env) (st : Array Fact) (ns : List Node) (skip : Option (Nat × Nat)) : Bool :=
+  let row := skip.map (ancestors ns ·.1) |>.getD #[]
+  ns.zipIdx.all fun (n, i) => (transfer env ((st.extract 0 i).map Fact.bare) n).safe ||
+    match skip with
+    | some (w, s) => (n.op.isDiv && w == i) || (!n.op.isDiv && !n.op.isRsqrt && decide (s < i) && row.getD i false)
+    | none => false
 
 /-- Some node is set by its epsilon (`normFloor`'s or `reciprocalRoot`'s `dominated`). -/
 def anyDominated (st : Array Fact) : Bool := st.any (·.dominated)

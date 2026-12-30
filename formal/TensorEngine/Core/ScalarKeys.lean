@@ -412,7 +412,11 @@ def weightOf (ns : Array Node) : Nat :=
   | some ⟨.ein, [i, _]⟩ => i
   | _ => ns.size - 1
 
-/-- Safe: every division and reciprocal root is guarded (`divisorsSafe`), a row weight's by its row. Dominated: some
+/-- A row weight and its scores, if the program ends in a normalised row or a weighted sum of one. -/
+def rowSkip (ns : Array Node) (ls : Array (List Nat)) : Option (Nat × Nat) :=
+  (normalizedRow ns ls (weightOf ns)).map fun r => (weightOf ns, r.1)
+
+/-- Safe: every node passes its own guard (`divisorsSafe`), a row weight's computation by its row. Dominated: some
     node anywhere is set by its epsilon. -/
 def analyze (p : Program) (env : Env) (masked empty : Bool) : Summary :=
   let ns := p.nodes.toArray
@@ -420,7 +424,7 @@ def analyze (p : Program) (env : Env) (masked empty : Bool) : Summary :=
   let dominated := anyDominated st
   if let some (_, _, sink) := normalized ns p.labels then
     let row := rowFact sink masked empty
-    ⟨{ row with safe := row.safe && divisorsSafe st p.nodes (some (weightOf ns)), dominated }, false⟩
+    ⟨{ row with safe := row.safe && divisorsSafe env st p.nodes (rowSkip ns p.labels), dominated }, false⟩
   else
     let root := st.back?.getD top
     let result := match ns.back? with
@@ -430,10 +434,10 @@ def analyze (p : Program) (env : Env) (masked empty : Bool) : Summary :=
           let logits := atNode st scores
           let values := atNode st data
           let ok := logits.safe && logits.range.finite && values.safe && values.range.finite &&
-            divisorsSafe st p.nodes (some weights)
+            divisorsSafe env st p.nodes (some (weights, scores))
           { root with safe := ok, range := unknown }
-        | none => { root with safe := root.safe && divisorsSafe st p.nodes none }
-      | _ => { root with safe := root.safe && divisorsSafe st p.nodes none }
+        | none => { root with safe := root.safe && divisorsSafe env st p.nodes none }
+      | _ => { root with safe := root.safe && divisorsSafe env st p.nodes none }
     ⟨{ result with dominated }, keeps p.arity p.labels p.nodes⟩
 
 /-- The same label can survive a layout step, or a new column label

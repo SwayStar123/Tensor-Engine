@@ -100,7 +100,8 @@ def windowMap (w : Windows) (n : Node) : Bool :=
 def finiteWindows (w : Windows) (ns : List Node) : Array Bool :=
   ns.foldl (fun st n => st.push (windowMap w n && n.args.all (fun a => st[a]?.getD false))) #[]
 
-/-- The row is witnessed and every division but the weight is guarded under the inputs' zero flags. -/
+/-- The row is witnessed and, under the inputs' zero flags, every node passes its own guard but the weight's
+    computation (`divisorsSafe`). -/
 def windowSafe (zeros : List Bool) (w : Windows) (p : Program) (weight scores axis : Nat) : Bool :=
   let ns := p.nodes.toArray
   let finite := finiteWindows w p.nodes
@@ -112,7 +113,8 @@ def windowSafe (zeros : List Bool) (w : Windows) (p : Program) (weight scores ax
         | _ => false)) &&
       w.pieces.any fun (c,k,a) => c == scores && k == axis && get a
     | _ => false
-  divisorsSafe (facts { precision := .exact, zeros } p.nodes) p.nodes (some weight) && (get scores || joined)
+  let env : Env := { precision := .exact, zeros }
+  divisorsSafe env (facts env p.nodes) p.nodes (some (weight, scores)) && (get scores || joined)
 
 /-- A reduction of pointwise weighted values. Do not treat the inner quotient
     as the output or give the mixture the range of its weights. -/
