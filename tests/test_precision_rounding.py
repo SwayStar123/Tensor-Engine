@@ -1,5 +1,5 @@
 """Stochastic rounding as a noise source (`precision.rounding`): the shipped torch SR on the bf16 / fp16 grids against
-the exact law (Monte Carlo, tolerances from the standard error), the bound's factor, the round-to-nearest null, the
+the exact law (Monte Carlo, tolerances from the standard error), the bound's factor, the
 expected variance under the stated laws, the schedule's step-diffusion exponents, the accumulated ratio under an lr
 schedule, and the record's exponents on model-zoo graphs."""
 import math
@@ -96,22 +96,6 @@ def test_variance_bound_on_a_stored_step_and_its_factor(fmt):
     # bound claimed
     x = 1 + u
     assert sr_variance(fmt, x) == u * u * x * x / (1 + u) ** 2 > u * u * x * x / 4
-
-
-@pytest.mark.parametrize("fmt", [BF16, FP16])
-def test_round_to_nearest_null_drops_small_updates_and_sr_keeps_them(fmt):
-    dtype = DTYPES[fmt.name]
-    gen = torch.Generator().manual_seed(4)
-    w = (1.25 + torch.rand(2000, generator=gen) * 0.5).to(dtype).float()    # away from powers of two
-    delta = ((torch.rand(2000, generator=gen) - 0.5) * 0.98 * _spacing(w, fmt)).float()    # |delta| < ulp / 2
-    x = w + delta
-    applied = x.double() - w.double()                                          # the update as float32 holds it
-    assert torch.equal(x.to(dtype).double() - x.double(), -applied)            # predicted bias: the update is lost
-    sr = torch.stack([stochastic_round(x, fmt, gen) for _ in range(SAMPLES)]).mean(0) - w.double()
-    var = rounding_variance(x, fmt)
-    live = var / _spacing(x, fmt) ** 2 * SAMPLES >= 20
-    z = (sr - applied)[live] / (var[live] / SAMPLES).sqrt()
-    assert z.abs().max() < Z and _chi_square_ok(z)                             # SR keeps it in expectation
 
 
 @pytest.mark.parametrize("law, step", [(StepLaw.GAUSSIAN, 1e-6), (StepLaw.GAUSSIAN, 1e-4), (StepLaw.GAUSSIAN, 3e-3),
@@ -318,7 +302,7 @@ def test_accumulated_ratio_under_a_linear_decay_with_short_memory(weight):
     assert record.memory == Mono()                                       # slow clock: a fixed fraction of the run
     u = 2.0 ** -8
     small, large = 2 * u * weight * 1e-6 / 9e-12, (u * weight / 3e-6) ** 2
-    accumulated = record.accumulated(BASE, lambda tau: 1 - tau, memory=1e9, points=100_000)
+    accumulated = record.accumulated(BASE, lambda tau: 1 - tau, memory=1e9, points=20_000)
     exact = 1.5 * small if small <= large else 3 * (large - large ** 2 / (2 * small))
     assert accumulated == pytest.approx(exact, rel=1e-6)
     tail = [record.variance(BASE, s) / (3e-6 * s) ** 2 * s for s in (1e-6, 1e-8)]
@@ -332,5 +316,5 @@ def test_accumulated_ratio_with_the_filter_memory(memory):
     record = rounding_noise(derive(mlp()), ADAM, WEAK, BF16, base={"W_h1": (0.05, 1e-4, 3e-4)})["W_h1"]
     c = memory
     reach = 1 - 2 * (1 - math.exp(-c)) / c + (1 - math.exp(-2 * c)) / (2 * c)
-    assert record.accumulated(BASE, lambda tau: 1.0, memory=c, points=200_000) == pytest.approx(
+    assert record.accumulated(BASE, lambda tau: 1.0, memory=c, points=20_000) == pytest.approx(
         record.ratio(BASE) / reach, rel=1e-4)

@@ -26,9 +26,7 @@ import TensorEngine.Core.Chart
 import TensorEngine.Core.ContextReads
 import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Degree
-import TensorEngine.Core.Fold
 import TensorEngine.Core.InitMoment
-import TensorEngine.Core.MehlerApi
 import TensorEngine.Core.Memory
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse

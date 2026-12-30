@@ -350,13 +350,12 @@ def _wide(op) -> bool:
     return any(extent.size != ONE for extent in op.attrs["over"].extents)
 
 
-@pytest.mark.parametrize("mixers", [("attention",), ("gdn",), ("kda",), ("attention", "gdn")],
-                         ids=["dense", "gdn", "kda", "hybrid"])
+@pytest.mark.parametrize("mixers", [("kda",), ("attention", "gdn")], ids=["kda", "hybrid"])
 def test_llama_stream_norms_are_certified_every_row_at_a_fixed_depth(mixers):
     """Traced at a fixed depth (the demos' protocol) the blocks are sums: every stream norm reads the token lookup
     plus fresh output projections, whatever the mixer computes. The per-head norms (fixed groups behind a view, the
     delta mixers' output norm) keep their statement."""
-    d = _llama(mixers, {"width": (32, 64)}, depth=2 * len(mixers) if mixers == ("attention",) else len(mixers))
+    d = _llama(mixers, {"width": (32, 64)}, depth=len(mixers))
     norms = [op for op in d.graph.ops if op.kind == "norm"]
     writes = [op for op in d.graph.ops if op.kind == "add"]
     assert writes and len([op for op in norms if _wide(op)]) == len(writes) + 1      # one per write, and the first

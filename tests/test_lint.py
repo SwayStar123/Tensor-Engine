@@ -41,7 +41,7 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 
 def test_imposed_depth_scaling_conflicts_and_is_lazy():
     """alpha = 1/2 imposed on a deep transformer: stability makes non-laziness infeasible on the depth rays, so the
-    blocks do not learn (change L^-1/2 per step) and the softmax reads scores that vanish like L^-1/2; conflicts rank
+    blocks' own updates are L^-1/2 and the softmax reads scores that vanish like L^-1/2; conflicts rank
     above vanishing reads, which rank above lazy tensors."""
     found = lint(deep_transformer(branch_scale=Mono.of(depth=Fraction(-1, 2))), ADAM, sizes={"d_model": 16})
     kinds = [f.kind for f in found]
@@ -54,8 +54,14 @@ def test_imposed_depth_scaling_conflicts_and_is_lazy():
     (vanishing,) = [f for f in found if f.kind == "vanishing"]
     assert vanishing.reason == "softmax 'probs' reads its input 'scores' below its own O(1) scale"
     assert vanishing.scaling == "the read is L^(-1/2), vanishing on the ray depth=1"
-    (lazy,) = [f for f in found if f.kind == "lazy"]
-    assert lazy.scaling == "changes like L^(-1/2) per step" and {"W_up", "W_down", "W_v"} <= set(lazy.params)
+    # The stream passes a unit inherited change through the maps. Only their own updates are
+    # depth-limited. The softmax probabilities also have a small total change (their scores vanish).
+    lazy = {f.scaling: f for f in found if f.kind == "lazy"}
+    assert set(lazy) == {"changes like L^(-1/2) per step", "own update L^(-1/2) per step with budget 1"}
+    total = lazy["changes like L^(-1/2) per step"]
+    assert total.params == ("k_norm", "q_norm") and total.reason.startswith("probs ")
+    own = lazy["own update L^(-1/2) per step with budget 1"]
+    assert {"W_up", "W_down", "W_v"} <= set(own.params) and "own update" in own.reason
 
 
 def _fading(graph, **kwargs):
@@ -86,12 +92,17 @@ def _deep_fading_derivation(tied):
 
 
 def test_a_tensor_with_no_attained_change_is_not_shown_to_learn():
-    """An attained-compared tensor with no attained change (`Derivation.lazy`'s None) is named not shown to learn,
-    not given a change scale."""
+    """An absent change witness leaves the comparison open, not proved lazy."""
     d = derive_for(mlp(), ADAM)
+    for witness in (None, Mono.of(width=-1)):
+        point = dataclasses.replace(d, attained_own={**d.attained_own, "W_h1": witness})
+        (open_own,) = linting._lazy(point.graph, point)
+        assert not point.lazy() and open_own.kind == "undetermined" and open_own.params == ("W_h1",)
+        assert "own" in open_own.reason and ("no attained" if witness is None else str(witness)) in open_own.scaling
     d = dataclasses.replace(d, attained_own={**d.attained_own, "W_h1": None},
                             attained_delta={**d.attained_delta, "W_h1": None})
     (found,) = linting._lazy(d.graph, d)
+    assert not d.lazy() and found.kind == "undetermined"
     assert (found.params, found.scaling) == (("W_h1",), "no attained change per step")
     assert found.reason == "W_h1 are not shown to learn: no part of their per-step change is attained"
 
@@ -505,20 +516,6 @@ def rounding_bounds(model, inputs: tuple) -> tuple[float, float]:
         exact = model(*inputs)
         error = ((single(*(x.float() for x in inputs)).double() - exact).abs().max() / exact.abs().max()).item()
     return cancelled(error), MARGIN * error
-
-
-@pytest.mark.parametrize("bias, key_readout", [(True, False), (False, False), (True, True)])
-def test_fused_key_bias_slice_is_redundant(bias, key_readout):
-    """The key third of a fused query / key / value bias is redundant (a shift along the keys of the scores), reported
-    with its slice, below the gauge; silent without the bias or when the loss also reads the keys (`test_liveness`:
-    autograd agrees)."""
-    found = lint(fused_attention_graph(bias, key_readout), sizes=FUSED)
-    reason, *rest = INVARIANT_SLICE
-    redundant = ([("redundant", ("b_qkv",), reason.format("fused [4-7]", "softmax 'probs'@0"), *rest)]
-                 if bias and not key_readout else [])
-    assert [(f.kind, f.params, f.reason, f.scaling, f.fix) for f in found[1:]] == redundant
-    assert [f.assumes for f in found[1:]] == [(EXACT_CANCELLATION,)] * len(redundant)   # an exact softmax shift
-    assert [(f.kind, f.params) for f in found[:1]] == [("gauge", ("W_in", "W_qkv"))]
 
 
 def test_dead_by_structure_and_by_invariance():
@@ -1136,7 +1133,7 @@ def test_a_softmax_router_is_starved_only_under_normalised_weights(normalize):
     assert starved.params == ("W_down", "W_gate", *(("W_router",) if normalize else ()), "W_up")
 
 
-@pytest.mark.parametrize("graph", [routed_experts_graph(True), deep_transformer()], ids=["k/N fixed", "dense"])
+@pytest.mark.parametrize("graph", [routed_experts_graph(True), mlp()], ids=["k/N fixed", "dense"])
 def test_constant_or_dense_exposure_is_not_starved(graph):
     """k growing with N keeps the exposure a constant 3/8 (an O(1) factor the rules carry, not a starvation), and a
     dense graph has full exposure: neither `starved` nor `exposure`, with or without training."""
@@ -1177,12 +1174,13 @@ def test_fixed_position_table_runs_at_its_traced_length():
 
 def test_a_stated_order_selection_is_a_finding_naming_its_parameters():
     """A relu-separated tie no rescaling or automorphism relates is reported as a selection on U and W; the symmetric
-    tie (an automorphism) is not a finding."""
+    tie (an automorphism: with its own loss the coupled sum does not read the scores, which transpose under the
+    exchange) is not a finding."""
     from tests.test_op_order import pair
     (found,) = [f for f in lint(pair("contract", coupled=True, relu=True), ADAM) if f.kind == "selection"]
-    assert found.params == ("U", "W") and found.reason.startswith("order selection: U, W: ")
+    assert found.params == ("U", "W") and found.reason.startswith("order selection (at U, W): ")
     assert [a.name for a in found.assumes] == ["order selection"]
-    symmetric = lint(pair("contract", coupled=True), ADAM)
+    symmetric = lint(pair("contract", coupled=True, separate=True), ADAM)
     assert not [f for f in symmetric if f.kind == "selection" or any(
         a.name in (solve.ORDER_SELECTION, solve.ORDER_UNCHECKED, solve.SYMMETRIC_POINT) for a in f.assumes)]
 
@@ -1199,8 +1197,8 @@ def test_an_order_the_probe_cannot_check_is_an_unchecked_finding(monkeypatch):
 
     monkeypatch.setattr(solve, "_solve_axis", budgeted)
     (found,) = [f for f in lint(pair("contract"), ADAM) if f.kind == "unchecked"]
-    assert found.params == ("U", "W") and "order choice unchecked: U, W: " in found.reason
-    assert "case split" in found.reason
+    assert found.params == ("U", "W") and found.reason.startswith("order choice unchecked (at U, W): ")
+    assert "(U, W: a probe on width: the case split" in found.reason
 
 
 class ReluMlp(nn.Module):

@@ -2,7 +2,6 @@
 from dataclasses import replace
 from fractions import Fraction
 
-import numpy as np
 import pytest
 import torch
 
@@ -14,11 +13,8 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.primitives import of
 from tensor_engine.primitives.scan import PREFIX_PRODUCT_ROWS
 from tensor_engine.rules import Assumptions
-from tests import bands
 
-SCALES = (8, 32, 128)       # N: the input's entries have size N^e
 EXTENT = 4                  # the scanned positions (fixed)
-SEED_SETS = 16              # independent draws of every measured slope: its band is read from their spread
 E = Fraction(-1, 2)
 T = Mono.of(seq=1)
 
@@ -37,23 +33,6 @@ class _Context:
         self.required.append((expr, bound))
 
 
-def _slope(measure):
-    return float(np.polyfit(np.log(SCALES), np.log([measure(n) for n in SCALES]), 1)[0])
-
-
-def _slopes(measure):
-    """One slope per seed set of ``measure(n, seed_set)``."""
-    return np.array([_slope(lambda n: measure(n, seed_set)) for seed_set in range(SEED_SETS)])
-
-
-def _agree(slopes, expected, tests):
-    assert abs(slopes.mean() - float(expected)) <= bands.mean(slopes, tests)
-
-
-def _rms(x):
-    return x.square().mean().sqrt().item()
-
-
 def _prefix(fn):
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
@@ -65,13 +44,15 @@ def _run(op, x):
     return of(op).run(op, [x], None, None)
 
 
-def _entries(n, e=E, seed_set=0):
-    generator = torch.Generator().manual_seed(n + 10_000 * seed_set)
-    return torch.randn(4096, EXTENT, 4, generator=generator) * n ** float(e)
+def _entries(seed):
+    generator = torch.Generator().manual_seed(seed)
+    return torch.randn(16, EXTENT, 4, generator=generator, dtype=torch.float64)
 
 
 def test_fixed_prefix_sum_rules():
-    """Over a fixed extent the forward, change and gradient of a prefix sum follow their inputs' exponents."""
+    """Over a fixed extent the forward, change and gradient of a prefix sum follow their inputs' exponents: entries of
+    size N^E give an output exactly N^E times the unit one (the gradient's rule is the transpose's, linear in the
+    cotangent for any op)."""
     op = _prefix("sum")
     assert rules.summed_dims(op) == (Dim(SUMMED, Mono()),)
     x = Mono.of(seq=E)
@@ -79,29 +60,27 @@ def test_fixed_prefix_sum_rules():
     assert rules.delta(op, [Mono()], [x], None, _Context()) == [x]
     for scale in GradientScale:
         assert rules.backward(op, [Mono()], x, None, None, replace(Assumptions(), gradient_scale=scale)) == [x]
-
-    def gradient(n, seed_set):
-        inputs = torch.randn(4096, EXTENT, 4, requires_grad=True)
-        return _rms(torch.autograd.grad(_run(op, inputs), inputs, _entries(n, seed_set=seed_set))[0])
-
-    for measure in (lambda n, seed_set: _rms(_run(op, _entries(n, seed_set=seed_set))), gradient):
-        _agree(_slopes(measure), E, tests=2)
+    for n in (8, 128):
+        size = n ** float(E)
+        torch.testing.assert_close(_run(op, size * _entries(1)), size * _run(op, _entries(1)))
 
 
 def test_fixed_prefix_product_rows():
-    """Factors of size N^e, independent: row q of their prefix product has size N^((q+1)e). Row 0 attains the rule's
-    forward N^e, every later row is below it for e < 0: an upper bound (attained for Theta(1) factors), so the
+    """Factors of size N^e: row q of their prefix product is exactly N^((q+1)e) times the unit one. Row 0 attains the
+    rule's forward N^e, every later row is below it for e < 0: an upper bound (attained for Theta(1) factors), so the
     forward is not classified as attained and the per-row reading is stated. The input is read against an O(1)
     reference."""
     op = _prefix("prod")
+    orders = torch.arange(1, EXTENT + 1, dtype=torch.float64)[None, :, None]
     for e in (E, Fraction(-1, 4)):
         ctx = _Context()
         (forward,) = rules.forward(op, [Mono.of(seq=e)], None, ctx)
         assert ctx.reads == [(0, "input", True)] and ctx.required == [(Mono.of(seq=e), Mono())]
-        rows = [_slopes(lambda n, seed_set: _rms(_run(op, _entries(n, e, seed_set))[:, q])) for q in range(EXTENT)]
-        for q, slopes in enumerate(rows):
-            _agree(slopes, (q + 1) * e, tests=2 * (EXTENT + 1))
-        _agree(rows[0], forward.get("seq"), tests=2 * (EXTENT + 1))
+        assert forward.get("seq") == e
+        for n in (8, 128):
+            size = n ** float(e)
+            scaled, unit = _run(op, size * _entries(1)), _run(op, _entries(1))
+            torch.testing.assert_close(scaled, size ** orders * unit, rtol=1e-12, atol=0)
     total = _prefix("sum")
     assert PREFIX_PRODUCT_ROWS in of(op).stated(op) and PREFIX_PRODUCT_ROWS not in of(total).stated(total)
     assert attains("scan", "forward", "passthrough", 0, "prod: x0")[0] == "upper_only"

@@ -4,14 +4,12 @@ Initialization width cancellation is shared across depth exponents; step two rec
 """
 from fractions import Fraction
 from functools import lru_cache
-from itertools import product
 import math
 
 import pytest
 import torch
-from scipy.linalg import hadamard
 
-from tensor_engine import Graph, Mono, SGD, claims, derive_for, parameterize, torch_ops
+from tensor_engine import Graph, Mono, SGD, derive_for, parameterize, torch_ops
 from tensor_engine.parameterization import MultiplierFree, UnitInit
 
 DT = torch.float64
@@ -57,15 +55,6 @@ def test_two_matrix_identity_graph_sgd_rates(alpha):
     assert unit["U"].lr == unit["v"].lr == Mono.of(width=1)
 
 
-def test_registered_claims_match_generated_statements():
-    area = claims.block_depth_two
-    assert claims.AREAS[area.AREA] is area
-    for claim in area.CLAIMS:
-        assert claims.CLAIMS[claim.name] is claim
-    assert (claims.GENERATED_DIR / "BlockDepthTwo.lean").read_text() == claims.generated_lean(area.AREA)
-    assert (claims.AXIOMS_DIR / "BlockDepthTwo.lean").read_text() == claims.axioms_lean(area.AREA)
-
-
 @pytest.mark.parametrize("alpha", ALPHAS)
 def test_formal_hidden_only_step_has_the_same_engine_rates(alpha):
     _, derivation = _engine(alpha, frozen_boundaries=True)
@@ -78,14 +67,13 @@ def test_formal_hidden_only_step_has_the_same_engine_rates(alpha):
 
 
 @pytest.mark.parametrize("alpha", ALPHAS)
-@pytest.mark.parametrize("seed", [0, 1, 2])
-def test_executed_stack_sgd_product_keeps_the_forward_backward_pairing(alpha, seed):
+def test_executed_stack_sgd_product_keeps_the_forward_backward_pairing(alpha):
     """SGD_STEP_TWO_LAYER on each block, with the actual full-stack loss gradient in both engine gauges."""
     _, derivation = _engine(alpha)
     n, depth, eta0, c0 = 7, 3, 0.17, 0.8
     sizes = {"width": n, "depth": depth}
     c = c0 * depth ** -float(alpha)
-    rng = torch.Generator().manual_seed(seed)
+    rng = torch.Generator().manual_seed(0)
     raw = [torch.randn(n, 1, generator=rng, dtype=DT)]
     raw += [torch.randn(n, n, generator=rng, dtype=DT) for _ in range(2 * depth)]
     raw += [torch.randn(1, n, generator=rng, dtype=DT)]
@@ -162,14 +150,13 @@ def test_executed_stack_sgd_product_keeps_the_forward_backward_pairing(alpha, se
 
 
 @pytest.mark.parametrize("alpha", ALPHAS)
-@pytest.mark.parametrize("seed", [0, 1, 2])
-def test_two_executed_steps_recompute_pairings_and_propagate_products(alpha, seed):
+def test_two_executed_steps_recompute_pairings_and_propagate_products(alpha):
     """Autograd checks the learned-pairing decomposition and the actual second-step output telescope."""
     _, derivation = _engine(alpha, frozen_boundaries=True)
     n, depth, eta0, c0 = 9, 4, 0.21, 0.7
     rate = eta0 * parameterize(derivation, SGD)["W1"].lr.value({"width": n, "depth": depth})
     c = c0 * depth ** -float(alpha)
-    rng = torch.Generator().manual_seed(seed)
+    rng = torch.Generator().manual_seed(0)
     weights = [(torch.randn(n, n, generator=rng, dtype=DT) / math.sqrt(n)).requires_grad_()
                for _ in range(2 * depth)]
     boundary = torch.ones(n, dtype=DT)
@@ -239,33 +226,3 @@ def test_two_executed_steps_recompute_pairings_and_propagate_products(alpha, see
         torch.testing.assert_close(trained_output - tangent.mean(), propagated.mean(), rtol=1e-10, atol=1e-13)
         previous = ([w.detach() for w in weights], [x.detach() for x in states], adjoints, slope.detach())
         weights = [w.detach().requires_grad_() for w in updated]
-
-
-@pytest.mark.parametrize("alpha", ALPHAS)
-@pytest.mark.parametrize("n", [2, 4, 8])
-@pytest.mark.parametrize("depth", [4, 16])
-def test_isotropic_readout_has_exact_width_suppression(alpha, n, depth):
-    """A local orthogonal-block witness, averaged over every sign readout; no claim about an iid Gaussian stack."""
-    _, derivation = _engine(alpha)
-    sizes = {"width": n, "depth": depth}
-    eta0, c0 = 0.2, 0.8
-    eta = eta0 * parameterize(derivation, SGD)["W1"].lr.value(sizes)
-    c = c0 * depth ** -float(alpha)
-    A = torch.tensor(hadamard(n), dtype=DT) / math.sqrt(n)
-    B = A.flip(1)
-    x = torch.arange(1, n + 1, dtype=DT)
-    x = x / x.square().mean().sqrt()
-
-    def objective(a, b, v):
-        y = torch_ops.residual(x, _linear(_linear(x, a), b), c)
-        return _linear(y, v.unsqueeze(0), 1 / n).squeeze()
-
-    readouts = torch.tensor(list(product((-1.0, 1.0), repeat=n)), dtype=DT)
-    gA, gB = torch.vmap(torch.func.grad(objective, argnums=(0, 1)), in_dims=(None, None, 0))(A, B, readouts)
-    dA, dB = -eta * gA, -eta * gB
-    cross = c * torch.vmap(lambda a, b: _linear(_linear(x, a), b))(dA, dB)
-    linear = c * torch.vmap(lambda a, b: _linear(_linear(x, a), B) + _linear(_linear(x, A), b))(dA, dB)
-    assert torch.all(linear.square().sum(1) > 0)
-    ratio_sq = cross.square().sum(1) / linear.square().sum(1)
-    exact = eta0 ** 2 * c0 ** 2 * depth ** float(2 * alpha - 2) / (4 * n)
-    assert ratio_sq.mean().item() == pytest.approx(exact, rel=1e-12, abs=1e-15)

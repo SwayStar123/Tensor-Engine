@@ -39,7 +39,7 @@ from .primitives import of
 from .primitives.base import PARAM
 from .roles import blocks
 from .sde import Undetermined
-from .errors import DerivationError
+from .errors import CertificateValidationError, DerivationError
 from .solve import Unbounded, derive_for
 
 Form = dict[str, Fraction]          # a log-scale: parameter -> coefficient of its log-factor
@@ -224,8 +224,12 @@ def placements(derivation, optimizer, ignored: Iterable[str] = ()) -> Placed | N
     scale trade: the parameterization's own gauge). A tied parameter whose uses all carry multipliers keeps one fixed,
     each in turn, its difference moved onto its uses; the choices that find placements must agree (`Placed.undecided`:
     those the analysis could not decide). A freed graph the solve leaves unbounded finds none, and one the engine
-    refuses (`DerivationError`) or more than `MAX_HELD_COMBINATIONS` held-use choices are
-    undecided."""
+    refuses (`DerivationError`), an unsettled derivation on either side or more than `MAX_HELD_COMBINATIONS`
+    held-use choices are undecided. A failed certificate is an error, not a refusal."""
+    try:
+        derivation._require_comparison_point()
+    except DerivationError as error:
+        return NoPlacement(str(error), False)
     graph = derivation.graph
     ops = graph.canonical_ops()
     uses: dict[str, list[Op]] = {}
@@ -263,6 +267,9 @@ def _placed(derivation, optimizer, fixed: dict[str, Mono], traded: dict[str, lis
             op.attrs.update(factor=None, free_axes=None)
     try:
         free = derive_for(freed, optimizer, derivation.assumptions, *derivation.derived_with)
+        free._require_comparison_point()    # no factors or regimes on an excluded graph or a last iterate
+    except CertificateValidationError:
+        raise
     except Unbounded as error:      # with these uses held, a multiplier trades with a scale: no parameterization
         return NoPlacement(f"holding {sorted(kept)} fixed: {error}", True)
     except DerivationError as error:

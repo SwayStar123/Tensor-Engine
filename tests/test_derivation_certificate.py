@@ -117,6 +117,16 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
     refused = _members(planted, frozenset(), drop=(member,))
     assert not refused.reads and all(f"needs {member}," in w for w in refused.verdicts.values()), refused.verdicts
 
+    # Plant: the scores' contraction marked zero (its term replaced by `zero=1`, as `_members` marks op 0; init
+    # coherence, which the core decides from the term, accepted) has no exact init form and attains no change, so the
+    # member premise it stood in for is needed: every verdict the member changes then names it.
+    planted = replace(e, text="\n".join(re.sub(r"prog=\S+", "zero=1", line) if line.startswith("op 5 ") else line
+                                        for line in e.text.splitlines()))
+    kept, refused = (_members(planted, frozenset({"init coherence"}), drop=drop) for drop in ((), (member,)))
+    changed = [v for v, w in refused.verdicts.items() if w != kept.verdicts[v]]
+    assert not refused.reads and changed, refused.verdicts
+    assert all(f"needs {member}," in refused.verdicts[v] for v in changed), refused.verdicts
+
 
 @needs_core
 def test_nothing_reads_an_exact_minimum_and_a_relabelled_variable_certifies_nothing():
@@ -336,7 +346,7 @@ def test_only_an_undecided_record_leaves_its_stated_premise_undecided():
     record (refuted) emits one, which the core reads over the statement."""
     d = SimpleNamespace(decided=(Decided("p", Decision.UNDECIDED, "no certificate"), Decided("q", Decision.FAILED, "x"),
                                  Decided("r", Decision.DERIVED, "y")), lazy=lambda: ())
-    assert [name for name, *_ in certificate._decisions(d, [])] == ["q", "r"]
+    assert [name for name, *_ in certificate._decisions(d, {})] == ["q", "r"]
 
 
 @needs_core
@@ -356,7 +366,7 @@ def test_a_decision_withdraws_its_premises_statement_only_at_the_ops_it_names():
     def decided(at: tuple[str, ...]):
         items = (Decided(_NONCANCELLING, Decision.DERIVED, "`y`", at=at),)
         return report(e.text.split("\n") + [certificate.decided_line(*item) for item in
-                                            certificate._decisions(SimpleNamespace(decided=items, lazy=lambda: ()), [])])
+                                            certificate._decisions(SimpleNamespace(decided=items, lazy=lambda: ()), {})])
 
     clean = report(e.text.split("\n"))
     unstated = report([line for line in e.text.split("\n") if line != statement])
@@ -509,6 +519,30 @@ def test_exact_inputs_need_their_direct_route_or_sum_premises(crop):
 
 
 @needs_core
+def test_an_entirely_dropped_non_lazy_change_needs_a_permit():
+    """The lower replay of SiLU drops the sole change, not the total-change obligation."""
+    from tensor_engine.rulecheck_fields import token
+
+    g = Graph()
+    n = g.dim("n", width=1)
+    x = g.linear(g.input("x", g.dim("in")), n, "map")
+    a = g.add(g.scale(x, Mono.of(depth=-1), "scaled"), g.input("y", n, encoding="dense"), "add")
+    g.loss(g.linear(g.act(a, "silu", "act"), g.dim("out"), "out"))
+    d, es = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=("non_lazy",))))
+    member, target = assumptions.non_lazy_tensor("act").name, Var("mu", "map")
+    assert d.desiderata_at({"width": 1})[member] == "open"
+    assert d.desiderata_at({"depth": 1})[member] == "failed"
+    i, = (k for k, e in enumerate(es) if "axis width" in e.text.splitlines())
+    line = f"stated {token(member)} on {token('width:1')}"
+    assert all(line in e.text.splitlines() for e in es)
+    changed = [certificate.rebound(e, e.text.replace(line, f"stated {token(member)} on -").splitlines()) for e in es]
+    licensed, withheld = (certificate.check(chain)[i] for chain in (es, changed))
+    assert licensed.verdicts[target] == "certified" and "act" not in licensed.covered
+    assert (member in licensed.reads[target][1], target not in withheld.values) == (True, True)
+    assert member in withheld.verdicts[target]
+
+
+@needs_core
 def test_an_inherited_only_norm_needs_its_non_lazy_member():
     _, es = certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM, Assumptions(desiderata=("non_lazy",))))
     member = assumptions.non_lazy_tensor("ln").name
@@ -518,6 +552,22 @@ def test_an_inherited_only_norm_needs_its_non_lazy_member():
     assert member not in residual
     known = _members(es[0], accept, add=residual)
     assert known.reads and all(member in ps for _, ps in known.reads.values())
+    # The same projection protocol applies to a non-lazy member: a disjoint
+    # refutation preserves the need to report it; an applicable one is not waivable.
+    axis = next(line.split()[1] for line in es[0].text.splitlines() if line.startswith("axis "))
+    here, other = certificate.token(axis + ":1"), certificate.token("|" + axis + ":1")
+    key = certificate.token(member)
+
+    def scoped(permit, failure):
+        text = es[0].text.replace(f"stated {key}\n", f"stated {key} on {permit}\n")
+        lines = [*text.splitlines(), *(f"stated {certificate.token(p)}" for p in residual),
+                 f"decided {key} {certificate.token('failed:' + failure)}"]
+        return plants._checked(lines, accept, rebound=True, of=lambda: es[0])
+
+    on = scoped(here, other)
+    assert on.reads and all(member in ps for _, ps in on.reads.values())
+    off = scoped(other, here)
+    assert not off.reads and any(f"{member} failed" in w for w in off.verdicts.values())
     missing = _members(es[0], accept, drop=(member,), add=residual)
     assert not missing.reads and any("inherited change only" in w and member in w for w in missing.verdicts.values())
 
@@ -599,8 +649,11 @@ def test_a_failed_non_lazy_member_cannot_pass_as_a_constant():
     # A separator in an axis name must not transfer its failure to width.
     other = token("|width:1")
     assert not any(f"{member} failed" in w for w in scoped(other).verdicts.values())
-    for scope in (other + "|" + token("width:1"), other + "|", "%XX", token("bad")):
-        assert any(f"{member} failed" in w for w in scoped(scope).verdicts.values())
+    here = scoped(other + "|" + token("width:1"))
+    assert any(f"{member} failed" in w for w in here.verdicts.values())
+    for scope in (other + "|", "%XX", token("bad")):
+        with pytest.raises(core.CoreError, match="invalid member"):
+            scoped(scope)
 
 
 @needs_core

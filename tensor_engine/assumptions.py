@@ -525,8 +525,8 @@ def _sites(pairs) -> dict:
 
 
 def attained_change_uncancelled(uses) -> Stated:
-    """Readings of an attained change (a read, or a tensor found non-lazy) whose unattained part is not shown smaller
-    on every axis (`solve.unattained_below`, `Derivation.unattained_delta`); ``uses``: (tensor, how it is read)."""
+    """Readings of an attained change (a read, or a tensor found non-lazy) beside an unattained remainder
+    (`Derivation.unattained_delta`); ``uses``: (tensor, how it is read)."""
     return Stated("attained change not cancelled",
                   "Each reading takes the attained part of a change as a lower bound of the whole, whose unattained "
                   "part (a claim, update or input part, or the blocks' writes beside a stream start's change) is not "
@@ -2978,8 +2978,8 @@ def nondegenerate_read(tensor: str, op: str, index: int | None, what: str) -> St
 
 def non_lazy_tensor(tensor: str) -> Stated:
     return per_op("non-lazy tensor", tensor,
-                  "Each listed tensor changes under its own parameters' updates at least as much as its budget "
-                  "requires; not derived here.")
+                  "Each listed tensor's total change reaches its init scale capped at 1. Where its own update "
+                  "is compared, that update times its budget also reaches this scale; not derived here.")
 
 
 @dataclass(frozen=True)
@@ -3056,10 +3056,12 @@ class Assumptions:
         loss invariances and otherwise state a Theta(1) loss/data mean (`provenance.broadcast_parameter_means`).
     desiderata: the requirements the solver enforces on top of stability, a subset of `DESIDERATA`: "nondegenerate"
         (a tensor read by a saturating op has trained scale Theta(1)) and "non_lazy" (no computed tensor outside a
-        residual stream is lazy). If the upstream-first solution violates a requirement, the solver attempts to
-        enforce all requested requirements together. If that attempt fails or its evaluated solution still violates
-        a requirement, it keeps the upstream-first solution and reports the unmet requirements; it does not minimize
-        violations or prioritize requirements. ``()`` is the pure upstream-first order.
+        residual stream is lazy). Where the order meets the necessary bounds, witness shortages are open:
+        the order is kept without enforcing a stronger solution. An upper failure can trigger enforcement.
+        `Derivation.open_rays` records skipped or unsuccessful searches with sufficient upper bounds;
+        `Derivation.desiderata_at` checks the actual members on a ray, including at supplied scales.
+        Conditional members remain in `stated`. A conflict requires infeasibility even allowing
+        upper-only paths and names any unchecked coverage assumption. ``()`` is the pure upstream-first order.
         ``Derivation.unmet()["coupled"]`` reports sampled coupled rays where joint enforcement failed, even if
         the individual axes meet the requirements; stability checks remain in ``Derivation.issues``.
     init_coherent: per op read coherent at init along some dim, its output tensor and those dims' names. A summed dim

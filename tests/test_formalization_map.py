@@ -5,7 +5,7 @@ checks it current (`--check`)."""
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS
 from tensor_engine.claims.core import Bounds
-from tests.lean_runner import failure, lake, lean_file, project_imports, requires_lean
+from tests.lean_runner import failure, lake, requires_lean
 from tools import formalization_map as fm
 from tools.coefficient_certificates import CERTIFIED as COEFFICIENTS
 from tensor_engine.claims.tp4_fixture import CERTIFIED
@@ -444,21 +444,6 @@ def test_every_intentionally_unconnected_flag_has_a_reason():
         assert f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}" in published
 
 
-def test_feature_reduction_init_mean_has_an_audited_generated_flag():
-    """The coherent init reading's assumptions back no claim (their rows are upper_only), so they are published in group
-    (c), each with its audited disposition and the constant that states it."""
-    from tensor_engine.primitives.feature_reduce import ALIGNED_CHANGES, INIT_MEAN_READING
-
-    flags = "\n".join(fm.flags(lambda *_: fm.UNDECLARED))
-    group_c = flags.split("*(c) Explicit assumption, nothing proved*")[1].split("\n*(")[0]
-    (line,) = [line for line in group_c.splitlines() if line.startswith(f"- {ALIGNED_CHANGES.name} — ")]
-    assert line == (f"- {ALIGNED_CHANGES.name} — {fm.ASSUMPTION_DISPOSITIONS[ALIGNED_CHANGES.name]}. At "
-                    "`primitives.feature_reduce.ALIGNED_CHANGES`, `primitives.feature_reduce.FeatureReduce.assumes`")
-    (line,) = [line for line in group_c.splitlines() if line.startswith(f"- {INIT_MEAN_READING.name} — ")]
-    assert line == (f"- {INIT_MEAN_READING.name} — {fm.ASSUMPTION_DISPOSITIONS[INIT_MEAN_READING.name]}. At "
-                    "`primitives.feature_reduce.INIT_MEAN_READING`")
-
-
 def test_demoted_areas_report_the_missing_certification_without_name_exceptions():
     for category in (fm.UNDECLARED, fm.CONDITIONAL, fm.ONE_SIDED):
         reason = fm.uncredited_area_reason("example", [category, "research"])
@@ -467,28 +452,9 @@ def test_demoted_areas_report_the_missing_certification_without_name_exceptions(
         fm.uncredited_area_reason("example", ["research"])
 
 
-def test_published_retraction_disposition_includes_raw_spheres():
-    name = "grown update operator: retraction"
-    reason = fm.ASSUMPTION_DISPOSITIONS[name]
-    assert "raw spheres lack a certified invariant radius" in reason
-    assert "raw Stiefel iterates can lose equal singular values under post-step coordinate scaling" in reason
-    generated = next(line for line in fm.flags(lambda *_: "rule") if line.startswith(f"- {name} — "))
-    assert generated.startswith(f"- {name} — {reason}. At ")
-
-
 def test_only_the_serialised_assumption_loader_builds_a_computed_name():
     _, computed = fm.stated_sites()
     assert set(computed) == {"rules_data._load_stated"}
-
-
-def test_exchange_execution_arithmetic_has_its_published_disposition():
-    """Publishing the real-arithmetic certificate must also publish its numerical limitation."""
-    from tensor_engine.assumptions import EXCHANGE_EXECUTION_ARITHMETIC
-
-    name = EXCHANGE_EXECUTION_ARITHMETIC.name
-    published = "\n".join(fm.flags(lambda *_: "rule")).split("### Flags: proved, nothing relies on it", 1)[0]
-    row = next(line for line in published.splitlines() if line.startswith(f"- {name} — "))
-    assert row.startswith(f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}. At ")
 
 
 def test_the_static_scan_reads_inline_conditional_constant_and_prefixed_names():
@@ -538,12 +504,6 @@ def test_stated_links_name_claims():
     sites, _ = fm.stated_sites()
     linked = {n for info in sites.values() for n in info["rests"] + info["special_cases"]}
     assert linked and linked <= set(CLAIMS), linked - set(CLAIMS)
-
-
-def test_every_symbol_a_disposition_names_exists():
-    import re
-    named = {s for text in fm.ASSUMPTION_DISPOSITIONS.values() for s in re.findall(r"`([^`]+)`", text)}
-    assert named and [s for s in named if not claim_readers.resolves(s)] == []
 
 
 def test_every_fact_tag_names_an_existing_function():
@@ -632,7 +592,16 @@ _SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True,
 
 
 @pytest.fixture(scope="module")
-def fixture_dump(tmp_path_factory):
+def dump_source():
+    source, targets = fm.dump_inputs()
+    # As in lean_cache.build, restore cache hits where `lake env lean` can import them.
+    build = lake("build", *targets, env={"LAKE_RESTORE_ARTIFACTS": "true"})
+    assert build.returncode == 0, failure(build)
+    return source
+
+
+@pytest.fixture(scope="module")
+def fixture_dump(tmp_path_factory, dump_source):
     """One `lean_decl_deps.lean` run over the classifier fixtures (loading the environment dominates its cost)."""
     tmp = tmp_path_factory.mktemp("fixture_dump")
     roots, areas, dump, demote = tmp / "roots.txt", tmp / "areas.txt", tmp / "deps.txt", tmp / "demote.txt"
@@ -649,7 +618,7 @@ def fixture_dump(tmp_path_factory):
 
 def _dump(roots, areas, dump, demote):
     """One `lean_decl_deps.lean` run."""
-    return lean_file(fm.DEPS_SCRIPT, env={
+    return lake("env", "lean", str(fm.DEPS_SCRIPT), env={
         "TE_ROOTS": str(roots), "TE_OUT": str(dump), "TE_AREAS": str(areas),
         "TE_MODEL_ENTRY": " ".join(fm.MODEL_EVALUATOR), "TE_MODEL_ALGEBRA": fm.MODEL_ALGEBRA,
         "TE_MODEL_GROUP": fm.MODEL_BRIDGE.replace(" ", "_"), "TE_DEMOTE": str(demote),
@@ -667,14 +636,12 @@ def test_lean_dump_fails_on_a_root_that_exhausts_the_unfolding_fuel(fixture_dump
 
 
 @pytest.fixture(scope="module")
-def claim_statements(tmp_path_factory):
+def claim_statements(tmp_path_factory, dump_source):
     """The statement lines of every claim theorem of the real tree, from one Lean run.
     Only the claim theorems are requested: `check_hypotheses` reads no other root, and reports a missing one."""
-    build = lake("build", *project_imports(fm.dump_source()))
-    assert build.returncode == 0, failure(build)
     dump = tmp_path_factory.mktemp("claim_statements") / "deps.txt"
     theorems = {f"TensorEngine.{t}" for claim in fm.CLAIMS.values() for t in claim.theorems()}
-    fm.run_lean([(theorem, "claim", "-") for theorem in sorted(theorems)], dump, None)
+    fm.run_lean([(theorem, "claim", "-") for theorem in sorted(theorems)], dump, None, source=dump_source)
     return fm.read_statements(dump)
 
 

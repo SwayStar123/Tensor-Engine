@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.ChainBudget
 import TensorEngine.Proofs.SinkhornSensitivity.HessianBase
-import TensorEngine.Proofs.SinkhornSensitivity.HessianStep
 import TensorEngine.Proofs.SinkhornSensitivity.HessianCross
+import TensorEngine.Proofs.SinkhornSensitivity.HessianStep
 /-! Uniform second-derivative bounds for all executed Sinkhorn potential iterates. -/
 
 namespace TensorEngine.SinkhornSensitivity

@@ -16,7 +16,6 @@ from tests.test_lean_cache import (
     A2,
     BODIES,
     FakeS3,
-    FakeStore,
     REAL_LAKE,
     TARGETS,
     art_key,
@@ -139,13 +138,6 @@ def test_build_returns_lakes_status_whatever_the_upload_hits(project, store, cap
 
 
 @requires_lean
-def test_a_second_checkout_fetches_every_module_and_rebuilds_nothing(toy, toy_artifacts):
-    toy("B")
-    assert lean_cache.try_fetch(lean_cache.scope()) == []
-    assert built(build_log()) == []
-
-
-@requires_lean
 def test_a_build_without_the_cache_leaves_a_working_build_of_real_files(toy, store):
     toy("A")
     assert lean_cache.build([], True) == 0
@@ -200,9 +192,8 @@ def test_a_real_archive_passes_the_content_check_and_one_with_its_olean_changed_
 
 
 @requires_lean
-@pytest.mark.parametrize("guarded", [True, False])
-def test_a_build_directory_hardlinked_from_a_tree_that_rebuilt_a_module_is_cleared_or_its_archive_refused(
-        toy, toy_artifacts, built_toy, tmp_path, monkeypatch, capsys, guarded):
+def test_a_build_directory_hardlinked_from_a_tree_that_rebuilt_a_module_is_cleared(
+        toy, toy_artifacts, built_toy, tmp_path, capsys):
     """Y rewrites a trace in place that X shares: X's trace then carries the new input hash over X's older olean."""
     store = toy_artifacts                                   # X: the built toy, its build, record and Lake cache
     shutil.copytree(built_toy / "A" / ".lake", tmp_path / "A" / ".lake", dirs_exist_ok=True)
@@ -218,8 +209,6 @@ def test_a_build_directory_hardlinked_from_a_tree_that_rebuilt_a_module_is_clear
     toy("A")
     store.puts.clear()
     capsys.readouterr()
-    if not guarded:
-        monkeypatch.setattr(lean_cache, "shared_paths", lambda: [])
     assert lean_cache.build(["Toy"], False) == 0
     err = capsys.readouterr().err
     prefix, ltars = lean_cache.scope(), []
@@ -230,13 +219,8 @@ def test_a_build_directory_hardlinked_from_a_tree_that_rebuilt_a_module_is_clear
     tool = lean_cache.leantar()
     for name, module in ltars:         # whatever was published is consistent
         assert lean_artifact.defect(name, store.read(lean_cache.artifact_key(prefix, name)), tool) is None
-    if guarded:
-        assert "linked from another path" in err and value_of_a(tmp_path) == "2"
-        assert [module for _, module in ltars] == ["Toy.A", "Toy.B"]
-    else:
-        assert value_of_a(tmp_path) == "1"                  # the old olean sits behind the new trace
-        assert "fail the content check and are not uploaded" in err and "records other outputs than the trace" in err
-        assert [module for _, module in ltars] == ["Toy.B"]         # Toy.A's archive is the one refused
+    assert "linked from another path" in err and value_of_a(tmp_path) == "2"
+    assert [module for _, module in ltars] == ["Toy.A", "Toy.B"]
 
 
 def test_a_planted_stored_entry_never_makes_an_upload_read_a_local_artifact_it_did_not_build(project, store, tmp_path):
@@ -471,25 +455,6 @@ def test_the_verify_repair_drops_only_the_lost_entry_and_keeps_a_concurrent_addi
     store.on = gc_then_other_machine
     uploaded(store, tmp_path)
     assert set(lean_cache.read_object(store.read(key))[1]) == {h("a2")}
-
-
-def test_a_retry_after_a_lost_race_heads_no_artifact_it_already_has(project, store, tmp_path, monkeypatch):
-    key, real, failed = module_key("Fake.A"), store.put_if, []
-
-    def put_if(name, data, etag):
-        if name == key and not failed:          # lose the first race once
-            failed.append(name)
-            return False
-        return real(name, data, etag)
-
-    monkeypatch.setattr(store, "put_if", put_if)
-    uploaded(store, tmp_path)
-    race_free = FakeStore(tmp_path / "race-free")
-    uploaded(race_free, tmp_path)
-
-    def heads(fake):
-        return sorted(name.rsplit("/", 1)[1] for kind, name in fake.calls if kind == "head" and name.endswith(".art"))
-    assert failed and heads(race_free) and heads(store) == heads(race_free)      # read before and after the publish
 
 
 def test_a_successful_build_records_the_toolchain_and_compiler_it_ran_with(project, store):

@@ -71,13 +71,20 @@ def prepare (c : Cert) : Cert × Lift :=
 /-- The certificate of `prepare`. -/
 def ready (c : Cert) : Cert := (prepare c).1
 
+/-- Bind scopes even between solves that do not use product pins. -/
+def checkedChain (cs : List (Cert × Lift)) : Except String (List Solved) :=
+  if !cs.all (fun p => validRecords p.1) then .error "invalid member record"
+  else if cs.head?.all fun first => cs.all (fun p => obligations p.1 == obligations first.1) then
+    .ok (chain cs)
+  else .error "different premise records across solves"
+
 /-- One request for a derivation. Both directions separate consecutive solves with a `solve` line. -/
 def answer (text : String) (whatIf : List String := []) : Except String String := do
   if let some f := whatIf.find? fun f => f.isEmpty || refusedFamilies.contains f then
     throw s!"cert-whatif: no what-if accepts family '{f}'"
   let cs ← (text.splitOn "\nsolve\n").mapM fun block => do
     pure (prepare { (← parse block) with whatIf })
-  return "\nsolve\n".intercalate ((chain cs).map fun s => "\n".intercalate (report s))
+  return "\nsolve\n".intercalate ((← checkedChain cs).map fun s => "\n".intercalate (report s))
 
 /-- Per solve (separated as in `answer`), its `relaxedRows`: `<bound> <form> <why>` in the certificate's spelling. -/
 def relaxedAnswer (text : String) : Except String String := do

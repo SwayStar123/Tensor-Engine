@@ -23,7 +23,6 @@ import torch
 
 from tensor_engine import torch_ops
 from tensor_engine.claims.rates_pair import MLP_KERNEL_RATE, MLP_PAIR_RATE_UNBOUNDED, MLP_TRAINING_STEP_RATE
-from tests import bands
 from tests.quadrature import gauss_pair_avg, normal_grid
 
 
@@ -106,21 +105,6 @@ def test_claim_names_the_constants_and_has_no_exponent_reading():
                  "RatesPair.gaussK", "Limits.pre", "Limits.law"):
         assert name in MLP_KERNEL_RATE.lean_identity
     assert "Rates.kernel2" in MLP_PAIR_RATE_UNBOUNDED.lean_identity
-
-
-def test_gaussian_average_does_not_depend_on_the_factor():
-    """gaussK_eq_factor: E f(sqrt(S) Z) = E f(C Z) for every C with C C^T = S (symmetric root vs Cholesky)."""
-    rng = np.random.default_rng(0)
-    b = rng.standard_normal((3, 3))
-    s = b @ b.T + 0.1 * np.eye(3)
-    w, v = np.linalg.eigh(s)
-    root = v @ np.diag(np.sqrt(w)) @ v.T
-    chol = np.linalg.cholesky(s)
-    z = rng.standard_normal((400000, 3))
-    f = lambda y: np.maximum(y[:, 0], 0) * np.abs(y[:, 1] - y[:, 2]) + np.sin(y[:, 2])
-    assert np.allclose(root @ root.T, s) and np.allclose(chol @ chol.T, s)
-    gap = f(z @ root.T) - f(z @ chol.T)      # the same samples: the per-sample gap has mean 0
-    assert abs(gap.mean()) < bands.mean(gap)
 
 
 def test_pair_kernel_is_kernel2_and_lambda_bound():

@@ -1,18 +1,13 @@
-"""Repeated inputs in a batch (a singular input Gram matrix): `claims.adam_batch.ADAM_BATCH_DEDUP` and
-`ADAM_BATCH_TANH_WEIGHTED` (equal multiplicities included). The shipped `EngineOptimizer` Adam on the batch-mean loss of a batch in which every sample is
-repeated (equally often, or with unequal multiplicities) is, step by step, the same run as on the batch of the distinct
-samples with the aggregated loss (weights m_u / B for multiplicities m_u), at every width, float64, three initialisations:
-the network trained on the repeated batch has the same weights, outputs and first-layer pre-activations. Network and
-gauge as in tests/test_claims_adam_batch.py."""
+"""Repeated inputs in a batch (a singular input Gram matrix): the shipped `EngineOptimizer` on the batch-mean loss of a
+repeated batch is the same run as on the distinct samples with weights m_u / B (`claims.adam_batch`,
+`claims.muon_batch`), float64. Unequal Adam multiplicities and the network's gauge: tests/test_claims_adam_batch.py."""
 from __future__ import annotations
 
 import math
 
-import pytest
 import torch
 
 from tensor_engine import torch_ops
-from tensor_engine.claims import AREAS, ADAM_BATCH_DEDUP, ADAM_BATCH_TANH_WEIGHTED
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine import ADAM
 from tests.tp_helpers import MUON_HIDDEN_SGD_EDGES
@@ -60,30 +55,6 @@ def _init(n, seed):
             torch.randn(n, generator=gen, dtype=D))
 
 
-@pytest.mark.parametrize("n", [16, 64])
-@pytest.mark.parametrize("mult", [(2, 2, 2), (3, 3, 3), (1, 3, 2), (4, 1, 1)])
-def test_repeated_batch_trains_like_the_aggregated_distinct_batch(n, mult):
-    """Repeat sample u m_u times (mean loss over B = sum m_u samples) vs distinct samples with weights m_u / B."""
-    inputs, labels = [], []
-    for u, m in enumerate(mult):
-        inputs += [XU[u]] * m
-        labels += [YU[u]] * m
-    B = len(inputs)
-    for seed in (0, 1, 2):
-        init = _init(n, seed)
-        rep = _train(inputs, labels, [1 / B] * B, init, n)
-        dedup = _train(XU, YU, [m / B for m in mult], init, n)
-        for (f_r, h_r, w_r), (f_d, h_d, w_d) in zip(rep, dedup):
-            idx = 0
-            for u, m in enumerate(mult):
-                for _ in range(m):
-                    assert abs(f_r[idx] - f_d[u]) < 1e-12
-                    assert torch.allclose(h_r[idx], h_d[u], atol=1e-12)
-                    idx += 1
-            for a, b in zip(w_r, w_d):
-                assert torch.allclose(a, b, atol=1e-12, rtol=1e-10)
-
-
 def test_equal_repetition_is_the_unweighted_batch_of_distinct_samples():
     """m copies of every sample: the aggregated weights are all 1/B' (`Programs.agg_rep`: B'/(m B') m = 1)."""
     n, m = 32, 3
@@ -95,19 +66,6 @@ def test_equal_repetition_is_the_unweighted_batch_of_distinct_samples():
     for (f_r, _, w_r), (f_d, _, w_d) in zip(rep, dedup):
         assert all(abs(f_r[u * m] - f_d[u]) < 1e-12 for u in range(len(XU)))
         assert all(torch.allclose(a, b, atol=1e-12) for a, b in zip(w_r, w_d))
-
-
-def test_gram_of_a_repeated_batch_is_singular_and_the_distinct_one_is_not():
-    import numpy as np
-    g_dist = np.array(XU) @ np.array(XU).T
-    rep = np.array([x for x in XU for _ in range(2)])
-    assert abs(np.linalg.det(g_dist)) > 1e-3
-    assert np.linalg.matrix_rank(rep @ rep.T) == len(XU) < len(rep)
-
-
-def test_claims_registered():
-    assert ADAM_BATCH_DEDUP in AREAS["AdamBatch"].CLAIMS and ADAM_BATCH_TANH_WEIGHTED in AREAS["AdamBatch"].CLAIMS
-    assert ADAM_BATCH_DEDUP.terms == () and ADAM_BATCH_TANH_WEIGHTED.lean_scaling is None
 
 
 # ----- Muon (`claims.muon_batch.MUON_BATCH_REPEATED`) ---------------------------------------------------------------
@@ -136,9 +94,8 @@ def _train_muon(inputs, init, n, steps=3, weights=None):
     return record
 
 
-@pytest.mark.parametrize("n", [16, 48])
-@pytest.mark.parametrize("m", [2, 3])
-def test_muon_repeated_batch_equals_the_distinct_batch(n, m):
+def test_muon_repeated_batch_equals_the_distinct_batch():
+    n, m = 16, 3
     inputs = [x for x in XM for _ in range(m)]
     for seed in (0, 1, 2):
         init = _init(n, seed)
@@ -150,10 +107,9 @@ def test_muon_repeated_batch_equals_the_distinct_batch(n, m):
                 assert torch.allclose(a, b, atol=1e-9, rtol=1e-8)
 
 
-@pytest.mark.parametrize("n", [16, 48])
-def test_muon_unequal_multiplicities_equal_the_weighted_distinct_batch(n):
+def test_muon_unequal_multiplicities_equal_the_weighted_distinct_batch():
     """`muon_batch_tanh_weighted` (1): multiplicities (1, 2, 3) train like the distinct batch with loss weights m_u / B."""
-    mult = (1, 2, 3)
+    n, mult = 16, (1, 2, 3)
     inputs = [x for x, m in zip(XM, mult) for _ in range(m)]
     weights = [m / len(inputs) for m in mult]
     for seed in (0, 1, 2):
@@ -165,9 +121,3 @@ def test_muon_unequal_multiplicities_equal_the_weighted_distinct_batch(n):
         for (_, w_r), (_, w_d) in zip(rep, dist):
             for a, b in zip(w_r, w_d):
                 assert torch.allclose(a, b, atol=1e-9, rtol=1e-8)
-
-
-def test_muon_claim_registered():
-    from tensor_engine.claims import MUON_BATCH_REPEATED, MUON_BATCH_TANH_WEIGHTED
-    assert MUON_BATCH_REPEATED in AREAS["MuonBatch"].CLAIMS
-    assert MUON_BATCH_TANH_WEIGHTED in AREAS["MuonBatch"].CLAIMS

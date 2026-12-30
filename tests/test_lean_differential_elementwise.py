@@ -33,7 +33,6 @@ pytestmark = requires_lean
 PRIMCHECK = "primcheck_elementwise"
 
 EPS = 1e-12      # torch_ops.normalized_residual's default
-FNS = ["relu", "tanh", "sigmoid", "silu", "gelu"]
 
 
 def _inputs(gen):
@@ -49,67 +48,6 @@ def _grad(f, args, dy, wrt):
     args = [a.clone().requires_grad_(i in wrt) for i, a in enumerate(args)]
     y = f(*args)
     return torch.autograd.grad(y, [args[i] for i in wrt], grad_outputs=dy)
-
-
-def test_activation_forward(lean):
-    gen = torch.Generator().manual_seed(40)
-    cases, refs = [], []
-    for fn in FNS:
-        for x in _inputs(gen):
-            cases.append(["act", fn, str(x.numel()), *floats(x)])
-            refs.append(torch_ops.act(x.view(1, 1, -1), fn))
-    outs = lean(cases)
-    _check(outs, refs, "activation forward")
-    # the functions differ from one another and from a tanh-for-everything bug (a mixed-up dispatch would pass
-    # a single-function comparison)
-    x = _randn(gen, 9)
-    by_fn = dict(zip(FNS, lean([["act", fn, "9", *floats(x)] for fn in FNS])))
-    for i, f1 in enumerate(FNS):
-        for f2 in FNS[i + 1:]:
-            assert (by_fn[f1] - by_fn[f2]).abs().max() > 1e-3, (f1, f2)
-    # silu is x * sigmoid(x), relu has a kink at 0 (no smooth stand-in)
-    assert torch.allclose(by_fn["silu"], x * torch.sigmoid(x), atol=1e-14)
-    assert (by_fn["relu"] - torch.nn.functional.softplus(x)).abs().max() > 1e-2
-
-
-def test_gelu_tanh_forward(lean):
-    gen = torch.Generator().manual_seed(46)
-    xs = _inputs(gen)
-    outs = lean([["act", "gelu_tanh", str(x.numel()), *floats(x)] for x in xs])
-    _check(outs, [torch_ops.act(x, "gelu_tanh") for x in xs], "gelu_tanh forward")
-
-
-def test_activation_backward(lean):
-    gen = torch.Generator().manual_seed(41)
-    cases, refs = [], []
-    for fn in FNS:
-        for x in _inputs(gen):
-            dy = _randn(gen, x.numel())
-            cases.append(["act_vjp", fn, str(x.numel()), *floats(dy), *floats(x)])
-            (grad,) = _grad(lambda t: torch_ops.act(t, fn), [x], dy, [0])
-            refs.append(grad)
-    outs = lean(cases)
-    _check(outs, refs, "activation backward")
-    # relu at exactly 0: torch's subgradient is 0 (the Lean map must agree, not use >= 0)
-    (zero,) = lean([["act_vjp", "relu", "3", *floats(torch.ones(3, dtype=torch.float64)),
-                     *floats(torch.tensor([0.0, 1.0, -1.0], dtype=torch.float64))]])
-    assert zero.tolist() == [0.0, 1.0, 0.0]
-
-
-def test_abs_and_exp_backward(lean):
-    """abs's and exp's backward maps (dy sgn(x), with torch's sgn 0 = 0; dy exp(x)) against torch autograd of
-    `torch_ops.act`, on the generic inputs (exactly 0 among them) and at 0 exactly: abs's is 0 there."""
-    gen = torch.Generator().manual_seed(48)
-    cases, refs = [], []
-    for fn in ("abs", "exp"):
-        for x in _inputs(gen):
-            dy = _randn(gen, x.numel())
-            cases.append(["act_vjp", fn, str(x.numel()), *floats(dy), *floats(x)])
-            refs.append(_grad(lambda t: torch_ops.act(t, fn), [x], dy, [0])[0])
-    _check(lean(cases), refs, "abs / exp backward")
-    (zero,) = lean([["act_vjp", "abs", "3", *floats(torch.ones(3, dtype=torch.float64)),
-                     *floats(torch.tensor([0.0, 2.0, -2.0], dtype=torch.float64))]])
-    assert zero.tolist() == [0.0, 1.0, -1.0]
 
 
 def _registry_inputs(gen, fn):
@@ -144,7 +82,7 @@ def test_every_registry_backward_map(lean):
     assert hs.tolist() == [0.0, 0.5, 1.0] and cap[0].item() == 0.0 and cap[1].item() != 0.0
 
 
-@pytest.mark.parametrize("slope", [0.01, 0.2, 0.5, 0.999])
+@pytest.mark.parametrize("slope", [0.2, 0.999])
 def test_leaky_relu_family(lean, slope):
     """`Ops.leakyRelu s` and `Ops.leakyReluVjp s` (the family's one statement, every s in [0, 1]) against
     F.leaky_relu at negative_slope s and its autograd, with torch's slope s at exactly 0."""

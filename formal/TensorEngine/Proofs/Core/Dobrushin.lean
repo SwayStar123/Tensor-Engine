@@ -6,7 +6,6 @@ import TensorEngine.Core.Dobrushin
 import TensorEngine.Proofs.Core.Elementary
 import TensorEngine.Proofs.Core.Memory
 import TensorEngine.Proofs.Dobrushin
-import TensorEngine.OpsReal
 import TensorEngine.Proofs.StreamMix
 
 namespace TensorEngine.Core.Dobrushin

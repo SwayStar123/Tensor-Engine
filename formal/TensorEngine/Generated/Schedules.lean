@@ -77,7 +77,7 @@ def sde_fixed_integrated_covariance_identity : Prop :=
   (∀ (A γ b s v r : ℝ),
     2 * (A + γ - ((1 : ℝ) * b + ((1 : ℝ) / 2) * v + γ) + r) -
       ((2 : ℝ) * r + (-2 : ℝ) * b + (2 : ℝ) * s + (-1 : ℝ) * v) = 2 * (A - s)) ∧
-  ∀ (φ : ℝ → ℝ → ℝ) (p a b : ℝ), (∀ t, 0 < t → φ (t * a) (t * b) = t ^ p * φ a b) →
+  ∀ (φ : ℝ → ℝ → ℝ) (p a b : ℝ) (hp_centred_fixed_memory_response_law : ∀ t, 0 < t → φ (t * a) (t * b) = t ^ p * φ a b),
     HasDerivAt (fun x => φ ((1 + x) * a) ((1 + x) * b)) (p * φ a b) 0
 
 /-- Exponent reading of `sde_fixed_integrated_covariance_identity` (coefficients generated from the engine). -/

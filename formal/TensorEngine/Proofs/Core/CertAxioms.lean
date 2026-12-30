@@ -16,19 +16,29 @@ import TensorEngine.Proofs.Core.TokenLimit
 
 namespace TensorEngine.Core.Cert
 
+#print axioms projectedTerms_sound
+#print axioms errors_none
+#print axioms scopeKeys_sound
+#print axioms singleMode_iff
+#print axioms scopedRecord_iff
+#print axioms validRecords_sound
+#print axioms memberStatus_iff
+#print axioms conditionalRow_sound
+#print axioms imposed
+#print axioms dropped_named
 #print axioms column_guard
 #print axioms viewed_order
 #print axioms divisorAverage_extra
 #print axioms blocksWitness_sound
 #print axioms pair_rms
 #print axioms rotated_projection
-#print axioms errors_none
 #print axioms TensorEngine.Core.DepthRead.decide_spec
 #print axioms fieldsOf_depth
 #print axioms certified
 #print axioms nondegenerate_met
 #print axioms named_reported
 #print axioms named_reported_ub
+#print axioms checkedChain_records
 #print axioms chain_sound
 #print axioms relax_implied
 #print axioms justified_holds

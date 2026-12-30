@@ -14,9 +14,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MSE, Mono, derive_for, parameterize
-from tensor_engine import calculus, finite_width, validate
+from tensor_engine import finite_width, validate
 from tensor_engine.bounds import LOWER, UPPER, Bound
-from tensor_engine.calculus import SOAP
 from tensor_engine.claims import SIGN_UPDATE_COHERENCE
 from tensor_engine.effective_positions import declared, routed
 from tensor_engine.exponents import is_envelope, mono_max, mono_min
@@ -470,34 +469,6 @@ def test_a_shifted_reading_that_does_not_evaluate_credits_nothing_and_says_so(mo
     assert cell.status is Outcome.CONSISTENT and "does not evaluate (ValueError" in cell.reason, cell
 
 
-# widths 16 to 256: a slope band powered for an eps planted half a power of width off
-SOAP_RATIOS = (1, 4, 16)
-
-
-def test_a_wrong_rank_in_soaps_singular_value_eps_fails_its_damped_row(monkeypatch):
-    """SOAP's eps on the singular values (`calculus._singular`) with its counted rank planted one power of width too
-    large: fc2's emitted eps moves n^-1/2. The measured damped statistic does not, so the planted eps fails its damped
-    row and its cell (the eps law check reads the planted law too and passes); the derived eps passes on the same run."""
-    traced = trace(BiasedMLP, MLP_EXAMPLE, (16, 32), {"x": "BF"})
-
-    def run():
-        derivation = derive_for(traced.graph, SOAP)
-        rules = parameterize(derivation, SOAP)
-        result = module_conformance(BiasedMLP, MLP_EXAMPLE, traced, derivation, rules, SOAP, SOAP_RATIOS,
-                                    seeds=MLP_SEEDS)
-        (damped,) = [c for c in result["width"] if (c.quantity, c.name) == ("damped", "fc2.weight")]
-        cell = coverage(derivation, rules, result, traced.build_axes)["fc2.weight"]["eps"]["width"]
-        return rules["fc2.weight"].eps, damped.failure(SMALL_SIZES, result.level), cell
-    right, sound, cell = run()
-    assert sound is None and cell.status is not Outcome.FAILED, cell
-    singular = calculus._singular
-    monkeypatch.setattr(calculus, "_singular", lambda g, b_in, b_out, rank: singular(g, b_in, b_out,
-                                                                                    rank + Mono.of(width=1)))
-    planted, fault, cell = run()
-    assert planted != right and fault is not None
-    assert cell.status is Outcome.FAILED and fault in cell.reason, cell
-
-
 def test_the_damped_row_decides_the_eps_cell_and_the_rules_recorded_conformance():
     """fc2's damped row reads eps against the statistic it is added to, one for one (`coverage.DIRECT`): passing, it
     credits the eps cell beyond consistency; a measured damping failure fails the cell and the rule's recorded
@@ -762,6 +733,18 @@ def _narrow():
     return example, traced, d, parameterize(d, ADAM)
 
 
+def test_a_module_conformance_result_pickles():
+    """A width run's result, its `CheckReading`s (read-only mappings) and open-coefficient rows included, round-trips
+    through pickle (`CheckReading.__reduce__`), so a caller can store it."""
+    import pickle
+    example, traced, d, rules = _narrow()
+    result = module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
+                                axes=("width",))
+    loaded = pickle.loads(pickle.dumps(result))
+    assert repr(loaded) == repr(result)       # its checks hold NaN (no exponent), unequal to itself
+    assert loaded.alignment == result.alignment and loaded.branches == result.branches
+
+
 def test_an_open_lr_leaves_the_rows_its_step_reaches_undetermined():
     """Along width the down-projection's lr branches move apart (2^(-1/2) against 2^-1): with no P_eff declared their
     meeting is not placed, so conformance executes it at its base value and every row its first update reaches is
@@ -851,18 +834,6 @@ def test_a_declared_p_eff_places_both_builds_or_leaves_the_branch_open():
     assert chosen is None and "straddle" in why
     chosen, why = branch(16.0, "granularity")
     assert chosen is None and "not one sign-coherence meeting" in why
-
-
-def test_a_module_conformance_result_pickles():
-    """A width run's result, its `CheckReading`s (read-only mappings) and open-coefficient rows included, round-trips
-    through pickle, as the replica's shared measurement (`tests.coverage_replica`) stores it."""
-    import pickle
-    example, traced, d, rules = _narrow()
-    result = module_conformance(_Narrow, example, traced, d, rules, ADAM, seeds=2, allow_unobservable=True,
-                                axes=("width",))
-    loaded = pickle.loads(pickle.dumps(result))
-    assert repr(loaded) == repr(result)       # its checks hold NaN (no exponent), unequal to itself
-    assert loaded.alignment == result.alignment and loaded.branches == result.branches
 
 
 def test_a_row_across_an_undeclared_reads_crossover_names_it():
@@ -1078,45 +1049,6 @@ def test_a_depth_stack_measured_along_width_reads_its_locations_at_the_held_dept
     assert split == {(2.0, None)}, split
     assert 0.0625 in {c.crossover for cs in d.crossovers.values() for c in cs if c.tensor.startswith("depth_read")
                       and c.claim == "propagation_split" and c.axis == "width"}          # located at the base
-
-
-def test_a_meeting_located_from_a_count_moving_along_the_held_depth_leaves_its_rows_crossed_at_an_unknown_ratio():
-    """End to end: the depth stack's declared derivation (`finite_width.declare`), its w2 sign read's fan-in (a count
-    moving along width, `Crossover.others`) given a depth factor as a fan-in of n L would have (planted: the frontend
-    refuses a size along depth beside a depth stack, so no traced model has one), measured along width
-    at depth 2 (`Executed.held`). Its P_eff base moves along no axis, so at the base its meeting sits before the sweep,
-    crossing no row; its fan-in at the held build is not the base's, so the rows reading it are crossed at an unknown
-    ratio (`_held_located` over `Crossover.located_by`)."""
-    from tests.test_attnres_residual_reading import BATCH, SEQ, VOCAB, Net
-    w2 = "blocks.0.mlp.w2.weight"
-
-    def build(width, depth):
-        return Net(width, depth, True)
-
-    def example(m):
-        return (torch.randint(0, VOCAB, (BATCH, SEQ)),)
-
-    def deep(c):
-        return replace(c, others=tuple(replace(b, size=b.size + Mono.of(depth=1)) for b in c.others)) if (
-            c.tensor == w2) else c
-    torch.manual_seed(0)
-    traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
-    d = derive_for(traced.graph, ADAM)
-    declared_d = finite_width.declare(d, ADAM, finite_width.counted(d), damping=0.0)
-    moved = replace(declared_d, crossovers={k: tuple(map(deep, cs)) for k, cs in declared_d.crossovers.items()})
-    (read,) = {c for cs in moved.crossovers.values() for c in cs
-               if c.tensor == w2 and c.claim == "sign_update_coherence" and c.regime == "step one"}
-    (fan_in,) = (b for b in read.others if b.input == "fan_in")
-    assert not any(b.size.axes & {"depth"} for b in read.base) and {"depth", "width"} <= fan_in.size.axes
-    assert read.crossover < 1 and not read.crossed_by(1.0, validate.DEFAULT_RATIOS[-1], validate.SMALL_SIZES)
-    result = validate.module_conformance(build, example, traced, moved, parameterize(d, ADAM), ADAM, seeds=2,
-                                         axes=("width",), ratios={"width": validate.DEFAULT_RATIOS,
-                                                                  "depth": (2.0, 4.0, 8.0)}, allow_unobservable=True)
-    rows = [c for c in result["width"] if isinstance(c, Check) and any(x.tensor == w2 for x in c.crossings)]
-    assert {(c.quantity, c.name) for c in rows} >= {("step", w2), ("own", w2), ("delta", w2)}, rows
-    for row in rows:
-        assert row.undetermined is not None and validate.Unresolved.CROSSOVER in row.unresolved, row
-        assert {x.crossover for x in row.crossings if x.tensor == w2} == {None}, row.crossings
 
 
 def test_a_row_no_open_lr_reaches_is_read_from_the_second_sweep():

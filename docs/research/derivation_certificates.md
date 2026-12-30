@@ -72,12 +72,19 @@ LP's rows (divisor scales, attainment witnesses, regime reads) are not gated.
 
 ## Desiderata
 
-The engine states each open member separately. A failure is a `FAILED` decision, not a premise.
-For non-laziness, unqualified `failed` means structural failure (an absorbed change) on every solve.
-Otherwise the same `decided` line in every solve binds `failed:` followed by the failing projections'
-individually percent-encoded rate vectors separated by `|` (`lazy_along`; `-` for no failing projection in the chain).
-A matching vector or malformed scope is refused. These lines are trusted. The checker
-reports the member premises a solve uses with every certified step (`named_reported`), not all those stated.
+One record per member, shared by every solve (`checkedChain_records`). `stated n` permits fallback only
+without a decision. A site disclosure `stated n out` never permits it, even on a sampled face. The alternative
+`stated n on w|…` permits only those directions (`-`: none), and requires one `decided n how` whose decoded
+`how` is `failed:w|…`. A scoped failure can also stand alone or accompany a site disclosure. Unqualified
+`failed` is structural; `failed:-` is invalid. The checker validates all scoped keys, including unused ones,
+against enabled non-stream members or declared regime reads. It rejects mixed statement modes and duplicate or
+overlapping directions. A failure on this ray blocks even independent coverage.
+
+Each `w` is one percent-encoded canonical nonempty monomial of positive rational rates. Positive multiples
+match, without rescaling the LP. Axis atoms in scopes and `axis` lines exclude C0 controls, space, DEL,
+line separators (NEL, LS, PS) and `$,:`; axis lines use single spaces and no padding. These records are trusted inputs, not
+attainment evidence. Certified steps and bounds carry the member premises actually used
+(`named_reported`, `named_reported_ub`).
 
 * Non-lazy (`Desired`): each op outside a stream needs a complete change alternative for each forward term.
   A covered op's rows are imposed, even when missed. Coverage requires own change and attained calls and
@@ -86,11 +93,15 @@ reports the member premises a solve uses with every certified step (`named_repor
   need coverage and a single alternative, no member premise (a covered op's rows are imposed without one), and are credited
   against the claims their replays read (`Replayed.used`, `usedExpr`), not the call's whole rule body; that this list
   holds every claim a row rests on is stated, not mechanised. An empty set of alternatives
-  is allowed only with no change terms and no failure on this solve (`LazyMember`).
+  needs the premise unless the own change is empty, nothing was dropped and `noChange` rules out inherited
+  and carried changes (`LazyMember`).
 * Nondegenerate (`nondegenerate_met`): every op has a recipe forward call. `regimeReads` takes the saturating
   reads and `Generated.desideratumReads` from the specialized rules, resolving named slots before substitution.
-  For a forward read with an exact attained operand, impose `operand + gain ≥ 0` even when missed. Otherwise
-  (including delta reads), the attained scale at `x*` must meet that threshold or the read must have its own
+  Impose `operand + gain ≥ 0` for an exact forward read. If the init misses and only the update path is
+  missing, the read's own licensed premise may accompany a met trained arm instead: every rebuilt arm must
+  match the certificate disjunction (`conditionalRow_sound`). This checks a choice in the certificate, not
+  provenance from the Python search: `disj` is not digest-bound and this match never licenses a dual split.
+  Without exact forms (including delta reads), the attained scale at `x*` must meet the threshold or the read needs its
   premise, `nondegenerate read at <operand> (<slot>, <role>) at <output>`. The operand and role are escaped;
   the slot is `input i` or `parameter`. No assumed change counts as a forward witness.
 

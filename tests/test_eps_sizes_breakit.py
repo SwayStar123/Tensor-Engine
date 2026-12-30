@@ -98,10 +98,11 @@ def test_a_concat_readers_small_column_block_is_eps_damped(between):
     exempts from its attainment claim; the step itself is still damped.) So too through one op between the concat and
     W_mix that keeps each coordinate in its part's block."""
     d = derive_for(at_measurement(bottleneck(between), BASE, {}, batch=BATCH, seq=SEQ), ADAM)
-    s = slopes(d, ADAM, {"W_mix[0.5:1]": (0.5, 1.0), "W_mix[0:0.5]": (0.0, 0.5), "W_in": None})
-    excess = s["W_mix[0.5:1]"] - np.maximum(s["W_mix[0:0.5]"], s["W_in"])
-    assert excess.min() > EXCESS, s         # the damping is real and grows with width at every step
-    assert "W_mix" in stated(d), f"W_mix's u columns are eps-damped (eps / Q slope excess {excess}) but unstated"
+    assert "W_mix" in stated(d), "W_mix's u columns are eps-damped but unstated"
+    if between is None:     # the damping is executed once: the other ops keep each column, so only the premise differs
+        s = slopes(d, ADAM, {"W_mix[0.5:1]": (0.5, 1.0), "W_mix[0:0.5]": (0.0, 0.5), "W_in": None})
+        excess = s["W_mix[0.5:1]"] - np.maximum(s["W_mix[0:0.5]"], s["W_in"])
+        assert excess.min() > EXCESS, s     # the damping is real and grows with width at every step
 
 
 def test_a_normalised_sphere_steps_eps_is_sized():

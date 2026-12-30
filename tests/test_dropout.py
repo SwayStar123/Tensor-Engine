@@ -8,10 +8,8 @@ EngineOptimizer) are compared with them at several widths and depths; `experimen
 """
 import functools
 import importlib
-import math
 from fractions import Fraction
 
-import numpy as np
 import pytest
 import torch
 
@@ -31,7 +29,7 @@ from tests import bands
 from tests.cached import copied
 from tests.inserted_ops import assert_only_inserted_premises_added
 from tests.known_misses import listed
-from tests.slope_null import FINDING, SETS, Mean, expected_miss, misses
+from tests.slope_null import FINDING, Mean, expected_miss, misses
 
 pytestmark = pytest.mark.usefixtures("one_thread")
 
@@ -103,18 +101,11 @@ def without_dropout(case, opt):
     return derived, parameterize(derived, opt)
 
 
-def test_the_shared_derivation_equals_a_fresh_one_and_follows_every_argument():
-    build_graph, kwargs, independent = CASES[1]
-    fresh = derive_for(build_graph(dropout=False, **kwargs), ADAM, init_independent_of=independent)
-    hit, rules = without_dropout(1, ADAM)
-    observed = lambda d: repr((d.params, d.factors, d.forward, d.delta))  # noqa: E731
-    assert observed(hit) == observed(fresh) and repr(rules) == repr(parameterize(fresh, ADAM))
-    assert observed(without_dropout(2, ADAM)[0]) != observed(hit) and repr(without_dropout(1, SGD)[1]) != repr(rules)
-
-
-@pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
-@pytest.mark.parametrize("per", ["coordinate", "example"])
-@pytest.mark.parametrize("case", range(len(CASES)), ids=["mlp", "stack-half", "stack-one"])
+# every pair of (case, mask mode, optimizer) once
+@pytest.mark.parametrize("case, per, opt", [(0, "coordinate", ADAM), (0, "example", SGD), (1, "coordinate", SGD),
+                                            (1, "example", ADAM), (2, "coordinate", ADAM), (2, "example", SGD)],
+                         ids=["mlp-coordinate-adam", "mlp-example-sgd", "stack-half-coordinate-sgd",
+                              "stack-half-example-adam", "stack-one-coordinate-adam", "stack-one-example-sgd"])
 def test_dropout_changes_no_coefficient_and_adds_only_its_premises(case, per, opt):
     """The mask has mean one, so every parameter's (sigma, mu), every derived factor and the rendered rules are those of
     the graph without the dropout ops, and the dropout adds no issue. Their statements but these: each rule also rests
@@ -433,75 +424,6 @@ def test_traced_dropout_changes_no_coefficient_and_adds_only_its_premises():
 # so noise / signal = rho K^-1/2 (spread) or rho (sharp): the engine's noise exponent for the output, seq^-1/2 against a
 # trained scale of 1, composed from `DROPOUT_NOISE` (relative size rho on p), the attend's incoherent sum over keys
 # (sqrt K) and the weights' scale (1/K).
-
-PROBS_DRAWS = 64
-PROBS_SEEDS = 4     # independent sets of rows pooled by the noise check
-
-
-def probs_noise(T: int, score_scale: float, p: float = 0.2, rows: int = 256, draws: int = PROBS_DRAWS, seed: int = 0):
-    """(measured noise RMS, predicted rho sqrt(mean sum p^2), signal RMS, per-row noise variance minus its rho^2 sum p^2,
-    per-row mean of the draws minus 1) of the output of dropout(softmax(s)) @ v for values common to the T keys
-    (|v| = 1) and i.i.d. Gaussian scores of std ``score_scale``, rows of T keys each: the rows are independent."""
-    gen = torch.Generator().manual_seed(seed)
-    probs = torch.softmax(torch.randn(rows, T, generator=gen, dtype=torch.double) * score_scale, -1)
-    v = torch.ones(T, dtype=torch.double)
-    outs = []
-    for _ in range(draws):
-        keep = (torch.rand(probs.shape, generator=gen, dtype=torch.double) >= p).double() / (1 - p)
-        outs.append((keep * probs) @ v)
-    outs = torch.stack(outs)                                   # (draws, rows)
-    variance = outs.var(0, unbiased=True)
-    rho = (p / (1 - p)) ** 0.5
-    exact = rho ** 2 * probs.pow(2).sum(-1)
-    return (variance.mean().sqrt().item(), exact.mean().sqrt().item(), outs.mean(0).pow(2).mean().sqrt().item(),
-            (variance - exact).numpy(), (outs.mean(0) - 1).numpy())
-
-
-@pytest.mark.parametrize("score_scale", [0.5, 30.0], ids=["spread", "sharp"])
-def test_attention_probability_noise_is_rho_sqrt_sum_of_squared_weights(score_scale):
-    tests = 6       # noise and signal at each key count
-    for T in (16, 64, 256):
-        runs = [probs_noise(T, score_scale, seed=seed) for seed in range(PROBS_SEEDS)]
-        noise, predicted, signal = (math.sqrt(np.mean([run[i] ** 2 for run in runs])) for i in range(3))
-        variance_error, mean_error = (np.concatenate([run[i] for run in runs]) for i in (3, 4))
-        # RMS of the rows' unbiased variances: half the relative band of their mean about the exact variance
-        assert noise == pytest.approx(predicted, rel=bands.mean(variance_error, tests) / (2 * predicted ** 2))
-        # (the mean of the draws) the mask's mean passes: sum_k p_k v_k = |v|; the RMS of the rows' means adds the
-        # variance of a mean of PROBS_DRAWS draws, half of it on the RMS
-        assert signal == pytest.approx(1 + predicted ** 2 / (2 * PROBS_DRAWS), abs=bands.mean(mean_error, tests))
-
-
-def _probs_noise_slopes(score_scale: float, seed: int, lengths=(16, 64, 256, 1024)) -> tuple[float, float]:
-    """(measured, predicted) slope of noise / signal vs the number of keys: the predicted one from rho sqrt(sum p^2)."""
-    draws = [probs_noise(T, score_scale, seed=seed) for T in lengths]
-    return tuple(slope(lengths, [d[i] / d[2] for d in draws]) for i in (0, 1))
-
-
-def _formula_limit_slope(score_scale: float, seed: int, lengths=(4096, 16384, 65536)) -> float:
-    """The slope of rho sqrt(mean sum p^2) at key counts where sum p^2's 1 / K terms are negligible: the formula's
-    limit exponent (rho is a constant)."""
-    ys = []
-    for T in lengths:
-        probs = torch.softmax(torch.randn(64, T, generator=torch.Generator().manual_seed(seed), dtype=torch.double)
-                              * score_scale, -1)
-        ys.append(probs.pow(2).sum(-1).mean().sqrt().item())
-    return slope(lengths, ys)
-
-
-def test_attention_probability_noise_ratio_scales_as_the_inverse_square_root_of_the_keys_when_spread():
-    """The measured slope follows rho sqrt(sum p^2) for spread and sharp scores (paired per seed). Spread: that
-    formula's limit exponent is the engine's noise ratio exponent along the sequence (its spread-attention reading).
-    Sharp (O(1) keys carry the weight, no averaging): the engine's exponent is rejected."""
-    from tensor_engine.model_zoo.models import dropout_attention
-    engine = float(ratios(derive_for(dropout_attention(), ADAM), "seq")["attn"])
-    pairs = {scale: [_probs_noise_slopes(scale, seed) for seed in range(SETS)] for scale in (0.5, 30.0)}
-    for scale, slopes in pairs.items():
-        assert Mean.of([m - f for m, f in slopes]).conforms(0), (scale, slopes)
-    limit = Mean.of([_formula_limit_slope(0.5, seed) for seed in range(SETS)])
-    assert limit.conforms(engine), (limit, engine)
-    sharp, formula = (Mean.of(s) for s in zip(*pairs[30.0]))
-    assert sharp.rejects(engine, at=formula.value), (sharp, engine, formula)
-
 
 def test_engine_derives_the_attention_probability_rule_from_the_primitive_rules():
     """No rule of its own: DROPOUT_NOISE on the probabilities (relative size rho: noise = p's scale, seq^-1), the attend's

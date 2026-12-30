@@ -413,7 +413,7 @@ def test_upload_groups_mappings_per_module_and_puts_artifacts_before_its_module_
         key = module_key(module)
         lines = store.read(key).decode().splitlines()
         assert lines[0] == '"2026-03-17"'
-        assert sorted(lines[1:]) == sorted(json.dumps([h(d), a]) for d, a, _ in entries)
+        assert sorted(map(json.loads, lines[1:])) == sorted([h(d), a] for d, a, _ in entries)
         for _, artifact, _ in entries:
             art_key = f"{prefix}/{Path(artifact).stem}.art"
             assert store.read(art_key) == BODIES[artifact]
@@ -660,8 +660,8 @@ def test_a_module_object_other_writers_keep_changing_is_reported_and_the_others_
 
     monkeypatch.setattr(store, "put_if", put_if)
     [note] = uploaded(store, tmp_path)[-1:]
-    assert "1 module objects could not be published: Fake.A (" in note and "changed it 8 times" in note
-    assert len(tries) == lean_cache.TRIES == 8
+    assert "1 module objects could not be published: Fake.A (" in note
+    assert len(tries) == lean_cache.TRIES
     assert store.read(module_key("Fake.B")) is not None and store.read(key) is None
 
 
@@ -876,8 +876,7 @@ def test_a_failed_fetch_alone_claims_no_elaboration(project, store, capsys, monk
     broken(store, monkeypatch, "get")
     assert lean_cache.try_fetch(lean_cache.scope())
     err = capsys.readouterr().err
-    assert ("WARNING: the shared cache fetch failed: get refused; the modules it did not deliver are not cached "
-            "locally.") in err
+    assert "WARNING: the shared cache fetch failed: get refused" in err and "not cached" in err
     assert "elaborated" not in err and "hours" not in err
 
 

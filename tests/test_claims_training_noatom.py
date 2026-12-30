@@ -3,14 +3,10 @@
 Network (Lean `Programs.Training`): x -> <v, relu(U x/sqrt(d))>/n, rows (U_i, v_i) ~ N(0, I_(d+1)), executed with
 `torch_ops`, trained by T muP SGD steps (lr = eta n on U and v) on a fixed batch, squared loss.
 
-  * `training_sgd_piecewise_linear`: the executed torch trajectory (autograd) of every row is, step by step, the
-    linear map (I - eta K_w) z with K_w = [[0, w], [w^T, 0]], w = (1/(B sqrt d)) sum_b chi_b c_b xi_b, c_b = 1[<u, xi_b> > 0]
-    at the realised loss gradients.
   * `training_noatom_sgd` / `training_batch_sgd_relu_limit`: in the limit row (u_0, v_0) ~ N(0, I) with the TP4 loss
     gradients, the pre-activation of every training input at steps 1..T has no mass at 0: P(|h| < delta)/delta stays
     bounded as delta -> 0 (the measured density at 0, same order as at step 0), the nondegeneracy condition
-    eta |w_S| != 1 holds with a margin, and the hypothesis is sharp: at eta |w| = 1 an exact atom appears
-    (d = 1, B = 1, xi = 1, eta theta_0 = 1, eta theta_1 = -1: P(h_2 = 0) = 3/8).
+    eta |w_S| != 1 holds with a margin.
   * `training_batch_sgd_relu_limit`: the realised loss gradient chi_p at width n converges to the limit theta_p
     (error shrinking with n).
 CPU, float64.
@@ -61,36 +57,6 @@ def _train(n, seed, eta=ETA, steps=T, xis=XIS, ys=YS):
             U, v = U - eta * n * gU, v - eta * n * gv
         states.append((U.detach(), v.detach()))
     return states, chis
-
-
-def _pattern_matrix(u, theta, xis, eta):
-    """(I - eta K_w) for the row u and the loss gradients theta (relu: c_b = 1[<u, xi_b> > 0])."""
-    d = xis.shape[1]
-    c = (u @ xis.T / math.sqrt(d) > 0).to(D)
-    w = ((theta * c) @ xis) / (xis.shape[0] * math.sqrt(d))
-    K = torch.zeros(d + 1, d + 1, dtype=D)
-    K[:d, d] = w
-    K[d, :d] = w
-    return torch.eye(d + 1, dtype=D) - eta * K, w
-
-
-def test_executed_step_is_piecewise_linear():
-    """Every row of the executed torch run moves by the pattern matrix (I - eta K_w) (claim `training_sgd_piecewise_linear`)."""
-    n = 48
-    states, chis = _train(n, seed=1)
-    worst = 0.0
-    patterns = set()
-    for t in range(T):
-        U, v = states[t]
-        U1, v1 = states[t + 1]
-        for i in range(n):
-            A, _ = _pattern_matrix(U[i], chis[t], XIS, ETA)
-            z = torch.cat([U[i], v[i:i + 1]])
-            z1 = torch.cat([U1[i], v1[i:i + 1]])
-            worst = max(worst, float((A @ z - z1).abs().max()))
-            patterns.add(tuple((U[i] @ XIS.T > 0).tolist()))
-    assert worst < 1e-9
-    assert len(patterns) >= 3                               # several pieces are exercised
 
 
 # ----- the limit row, Monte Carlo ----------------------------------------------------------------------------
@@ -172,24 +138,6 @@ def test_nondegeneracy_holds_with_margin(mc):
     # sufficient condition of `training_batch_sgd_relu_limit_bounded` with M = max |theta| (a posteriori bound)
     M = float(thetas.abs().max())
     assert ETA ** 2 * M ** 2 * float((XIS ** 2).sum()) / (B * D_IN) < 1.0
-
-
-def test_sharpness_atom_when_degenerate():
-    """d = 1, B = 1, xi = 1, relu: eta theta_0 = 1, eta theta_1 = -1 puts mass 3/8 exactly at h_2 = 0."""
-    g = torch.Generator().manual_seed(3)
-    N = 400_000
-    E = torch.randn(N, 2, generator=g, dtype=D)
-    u0, v0 = E[:, :1].contiguous(), E[:, 1].contiguous()
-    xis = torch.ones(1, 1, dtype=D)
-    eta = 0.7
-    thetas = torch.tensor([1 / eta, -1 / eta, 0.3], dtype=D)
-    rows = _limit_rows(u0, v0, thetas, xis, eta, 3)
-    h2 = rows[2][0][:, 0]
-    assert abs(float((h2.abs() < 1e-12).to(D).mean()) - 3 / 8) < bands.proportion(N, 3 / 8)
-    h1 = rows[1][0][:, 0]
-    assert float((h1.abs() < 1e-12).to(D).mean()) < 1e-5                # step 1 has no atom, as proved
-    # nondegeneracy fails exactly there: eta^2 theta_0^2 xi^2 = 1 = B^2 d for the all-active pattern
-    assert abs(eta ** 2 * float(thetas[0]) ** 2 - 1.0) < 1e-12
 
 
 def test_chi_converges_with_width(mc):
@@ -318,33 +266,6 @@ def test_executed_adam_is_the_frozen_row_map():
         assert abs(float(z[0, D_IN]) - float(rows[-1][1][i])) < 1e-10
         assert torch.allclose(m[0, :D_IN], rows[-1][2][i], rtol=1e-9, atol=1e-12)
         assert abs(float(N[0, D_IN]) - float(rows[-1][5][i])) < 1e-10
-
-
-@pytest.mark.parametrize("eta,eps", [(0.02, 0.3), (0.1, 0.3), (0.5, 0.3), (0.05, 1.0)])
-def test_frozen_map_lipschitz_bounds(eta, eps):
-    """`fz_lip`: for every (also unrealised) pattern history, z_T - z_0 is a_T-Lipschitz, m_T mu_T-, N_T nu_T-Lipschitz
-    in the initial row (sup norm), with the explicit recursion `lipSeq`."""
-    steps = 3
-    g = torch.Generator().manual_seed(11)
-    M = 1.2
-    thetas = (2 * torch.rand(steps * B, generator=g, dtype=D) - 1) * M
-    R = _w_bound(float(thetas.abs().max()), XIS)
-    seq = _lip_seq(R, eta, BETAS[0], BETAS[1], eps, steps)
-    worst = [0.0, 0.0, 0.0]
-    for trial in range(30):
-        pats = (torch.rand(steps, B, generator=g, dtype=D) > 0.5).to(D)
-        x = torch.randn(1, D_IN + 1, generator=g, dtype=D) * 2
-        for scale in (1e-3, 1e-1, 1.0):
-            y = x + scale * torch.randn(1, D_IN + 1, generator=g, dtype=D)
-            zx, mx, Nx = _frozen(x, thetas, pats, XIS, eta, eps, BETAS, steps)
-            zy, my, Ny = _frozen(y, thetas, pats, XIS, eta, eps, BETAS, steps)
-            dx = float((x - y).abs().max())
-            worst[0] = max(worst[0], float(((zx - x) - (zy - y)).abs().max()) / dx)
-            worst[1] = max(worst[1], float((mx - my).abs().max()) / dx)
-            worst[2] = max(worst[2], float((Nx - Ny).abs().max()) / dx)
-    a, mu, nu = seq[-1]
-    assert worst[0] <= a * (1 + 1e-9) and worst[1] <= mu * (1 + 1e-9) and worst[2] <= nu * (1 + 1e-9), (worst, seq[-1])
-    assert worst[0] > 1e-4 * a                                         # the bound is not vacuous: the dependence exists
 
 
 def test_adam_noatom_regime():

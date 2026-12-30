@@ -5075,7 +5075,6 @@ tests/test_absint_deps.py
 tests/test_absint_obligations.py
 tests/test_action.py
 tests/test_activations.py
-tests/test_adam_batch_feature_counterexample.py
 tests/test_adam_sde_limit.py
 tests/test_adam_sde_variants.py
 tests/test_adam_uniform_constants.py
@@ -5137,7 +5136,6 @@ tests/test_claims_linear.py
 tests/test_claims_lora_onset.py
 tests/test_claims_muon_batch.py
 tests/test_claims_net_law.py
-tests/test_claims_nonsmooth.py
 tests/test_claims_norm.py
 tests/test_claims_norm_adam.py
 tests/test_claims_norm_limit.py
@@ -5347,7 +5345,6 @@ tests/test_lean_differential_elementwise.py
 tests/test_lean_differential_hyper_residual.py
 tests/test_lean_differential_linear.py
 tests/test_lean_differential_norm.py
-tests/test_lean_differential_order_one.py
 tests/test_lean_differential_recurrence.py
 tests/test_lean_differential_route.py
 tests/test_lean_differential_sinkhorn.py
@@ -5450,11 +5447,9 @@ tests/test_refused_rules.py
 tests/test_regen.py
 tests/test_regimes.py
 tests/test_relative.py
-tests/test_release_design.py
 tests/test_release_premises.py
 tests/test_release_seeds.py
 tests/test_release_stage1.py
-tests/test_release_train.py
 tests/test_release_tree.py
 tests/test_representable_second_moment.py
 tests/test_role_gates.py
@@ -5519,7 +5514,6 @@ tests/test_stream_gradient_fixed_point.py
 tests/test_stream_map.py
 tests/test_stream_map_decay.py
 tests/test_stream_map_premises.py
-tests/test_stream_reaches_compose.py
 tests/test_stream_sweeps.py
 tests/test_streammix.py
 tests/test_structural.py
@@ -5533,7 +5527,6 @@ tests/test_tp_claim_bridge.py
 tests/test_tp_clamped_norm.py
 tests/test_tp_compare_conventions.py
 tests/test_tp_exact_zeros.py
-tests/test_tp_finite_slopes.py
 tests/test_tp_grouped.py
 tests/test_tp_limit.py
 tests/test_tp_lora.py

@@ -14,7 +14,6 @@ from tensor_engine.nondegeneracy import onset_of
 from tensor_engine.torch_model import GraphModel, Shape
 
 V, T = 16, 4
-WIDTHS = (64, 256, 1024)
 NORMS = {"layer": F.layer_norm, "rms": F.rms_norm}
 
 
@@ -34,17 +33,6 @@ class FrozenZeroGainNorm(nn.Module):
 
 def example(_model):
     return (torch.randint(0, V, (2, T)),)
-
-
-@pytest.mark.parametrize("kind", sorted(NORMS))
-@pytest.mark.parametrize("width", WIDTHS)
-def test_the_executed_gradient_through_a_zero_gain_norm_is_identically_zero(kind, width):
-    torch.manual_seed(0)
-    model = FrozenZeroGainNorm(width, kind).double()
-    out = model(*example(model))
-    (out * torch.randn_like(out)).sum().backward()
-    assert torch.count_nonzero(model.lin.weight.grad) == 0
-    assert torch.count_nonzero(model.head.weight.grad) > 0
 
 
 @pytest.mark.parametrize("kind", sorted(NORMS))

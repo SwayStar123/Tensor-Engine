@@ -293,19 +293,25 @@ def test_base_eps_is_required_where_the_rule_scales_eps():
 
 
 def test_absolute_batch_and_duration_targets_apply_sde_factors():
+    """The base values are those at ``reference``, a build off the traced one: each coefficient, the betas by their
+    complements, moves by its rule's ratio from there."""
     base = {"batch": 8, "tokens": 1_000}
     t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"}, scale_bases=base, objective=CROSS_ENTROPY)
     rules = parameterize(derive_for(t.graph, ADAM), ADAM, training=MATCHED_SCALE)
-    model = MLP(64)
-    scale = {"width": 64, "batch": 32, "tokens": 8_000}
+    model = MLP(128)
+    reference = {"width": 64, "batch": 16, "tokens": 2_000}
+    scale = {"width": 128, "batch": 64, "tokens": 16_000}
     ratios = {"width": 2, "batch": 4, "tokens": 8}
     groups = t.param_groups(model, rules, scale, base_lr=0.2, base_eps=1e-6, base_weight_decay=0.3,
-                            base_betas=(0.9, 0.99), reference=t.bases, stock=True)
+                            base_betas=(0.9, 0.99), reference=reference, stock=True)
     for group in groups:
         rule = rules[t.engine_name(group["name"])]
         assert group["lr"] == pytest.approx(0.2 * rule.lr.value(ratios))
         assert group["eps"] == pytest.approx(1e-6 * rule.eps.value(ratios))
         assert group["weight_decay"] == pytest.approx(0.3 * rule.weight_decay.value(ratios))
+        complements = [rule.one_minus_beta1.value(ratios), rule.one_minus_beta2.value(ratios)]
+        assert 1 not in complements
+        assert group["betas"] == pytest.approx((1 - 0.1 * complements[0], 1 - 0.01 * complements[1]))
 
 
 def test_target_scale_rejects_missing_and_unknown_axes():

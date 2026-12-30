@@ -32,8 +32,7 @@ CONFLICT = ("the stated desiderata conflict with stability (no stable parameteri
 SCORES = ("b_q is O(1) at init; b_q changes by O(1) per step; b_k is O(1) at init; b_k changes by O(1) per step, "
           "with desiderata: scores_alibi's own change is not below its init scale; Dshared[scores] attains one of its "
           "terms; Dlocal[scores] attains one of its terms")
-# The canonical conflict (rows, then desiderata) of each stability conflict (the same under every optimizer); the
-# stream rows are its grown-map change, read coherently over depth
+# The stream rows bound its grown-map change, read coherently over depth.
 STREAM = "stream stream's grown-map change is O(1) per step"
 GROWN = "grown-map change of stream stream"
 CONFLICT_ROWS = {
@@ -58,16 +57,41 @@ CONFLICT_ROWS = {
             f"term of Dlocal[drop]; {GROWN}, with desiderata: ln's own change is not below its init scale, under the "
             "pinned values of sigma[W_down], sigma[W_up], sigma[ln]"),
     },
+    # L coherent writes at L^-1/2 cap W's change at L^-1/2, below its imposed unit depth scale.
+    "prenorm_tanh_stack": {
+        "depth=1": (
+            f"{STREAM}; term of F[ln]; term of F[a]; term of Dshared[W]; {GROWN}, with desiderata: residual op 'res' "
+            "has imposed scale on input 1 (parameter 'W'); W's own change is not below its init scale"),
+        "depth=1, width=1": (
+            f"{STREAM}; term of F[ln]; term of F[a]; term of Dshared[W]; {GROWN}, with desiderata: W's own change is "
+            "not below its init scale, under the pinned values of sigma[W]"),
+    },
 }
-CONFLICTS = {f"model_zoo/{model}/{optimizer}": {ray: CONFLICT.format(witness) for ray, witness in rays.items()}
-             for model, rays in CONFLICT_ROWS.items() for optimizer in OPTIMIZERS}
+CONFLICTS = {model: {ray: CONFLICT.format(witness) for ray, witness in rays.items()}
+             for model, rays in CONFLICT_ROWS.items()}
+# Q/K normalization leaves the coherent change possible but not witnessed. W_pre0's gradient through
+# Sinkhorn is upper-only on replay. Neither is a violation of the all-terms bound.
+OPEN = {
+    "transformer_qk_norm": ("width=1",),
+    "deep_transformer_fixed_heads": ("depth=1, width=1", "width=1"),
+    "deep_transformer_gqa_fixed_heads": ("depth=1, width=1", "width=1"),
+    "multi_stream": ("width=1",),
+    # Wt and Wf have unit-relative own upper bounds. Their n^-1/2 relative
+    # witnesses do not force the shared init down from n^-1/2 to n^-1.
+    "tied_roundtrip": ("width=1",),
+}
 
 
 def test_shipped_derivation_desiderata_outcomes_are_stable():
     """Freeze the manifest, enforced axes, coupled rays, fallback reasons and stability conflicts."""
     outcomes = scan(jobs=3)
     assert set(outcomes) == EXPECTED_LABELS
-    expected = {label: {"enforced": {}, "coupled_unmet": {}, "conflicts": {}} for label in EXPECTED_LABELS}
-    for label, rays in CONFLICTS.items():
-        expected[label]["conflicts"] = rays
+    expected = {label: {"enforced": {}, "open_rays": (), "coupled_unmet": {}, "conflicts": {}}
+                for label in EXPECTED_LABELS}
+    # These outcomes are optimizer-independent, so each model's expected rows are shared.
+    for optimizer in OPTIMIZERS:
+        for model, rays in CONFLICTS.items():
+            expected[f"model_zoo/{model}/{optimizer}"]["conflicts"] = rays
+        for model, rays in OPEN.items():
+            expected[f"model_zoo/{model}/{optimizer}"]["open_rays"] = rays
     assert outcomes == expected

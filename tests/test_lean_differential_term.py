@@ -15,7 +15,7 @@ from tensor_engine.defn.run import _Interpreter, _Value
 from tensor_engine.graph import DENSE, Graph
 from tensor_engine.primitives import of
 from tests.defn_corpus import ADVERSARIAL, corpus, drawn, graph
-from tests.lean_runner import TOL, decode, floats, run_exe, build_exe, requires_lean
+from tests.lean_runner import TOL, decode, floats, record, run_exe, build_exe, requires_lean
 from tests.lipschitz_harness import build
 from tests.test_defn import KINDS
 
@@ -44,6 +44,7 @@ EXCLUDED = {
     "scalar_maps/hardswish": "not evaluable: co hardswish",
     "scalar_maps/leaky_relu(fixed)": "not evaluable: co leaky_relu@0.125",
     "scalar_maps/relu6": "not evaluable: co relu6",
+    "scans/prefix1": "not evaluable: slot",
     "scans/product": "not evaluable: red",
     "sink_window/window": "not evaluable: pred",
     "tables/scale_False": "not evaluable: table",
@@ -106,15 +107,17 @@ def _run(op, defn, xs, w, ctx, env=None):
 
 
 def _extents(interp, nodes, labels):
-    """Each wire label's extent: the size of its axis on every node holding it (one axis each)."""
+    """Each wire label's extent: the size of its axis on every node holding it (one axis each, or none: extent 1)."""
     seen = {}
     for t in nodes:
         v = interp.value(t)
         for lab, n in v.axes:
-            if n != 1:
+            if n > 1:
                 raise Excluded(f"label {lab.name} holds {n} axes")
-        for (lab, _), size in zip(v.axes, v.tensor.shape, strict=True):
-            seen.setdefault(lab, set()).add(size)
+        shape = iter(v.tensor.shape)
+        for lab, n in v.axes:      # a label holding no axis (an empty run) has the one coordinate of extent 1
+            seen.setdefault(lab, set()).add(next(shape) if n else 1)
+        assert next(shape, None) is None, f"{t}: a dimension no label holds"
     if any(len(sizes) > 1 for sizes in seen.values()):
         raise Excluded("a label broadcast from a singleton")
 
@@ -184,6 +187,7 @@ def evaluate(ops):
     cases = [r for r in results if isinstance(r, Case)]
     for case, line in zip(cases, run_exe(exe, [" ".join(c.tokens) for c in cases])):
         assert not line.startswith("error"), (case.kind, case.name, line)
+        case.answer = line
         case.got = decode(line) if line else torch.zeros(0, dtype=torch.float64)
     return results
 
@@ -198,10 +202,10 @@ def compare(case, nan=False):
 
 
 # A greedy set cover of the corpus graphs: together they hold every construct and primitive kind `CONSTRUCTS` pins,
-# and a grouped statistic (the rest of the corpus repeats them: a boundary spot check, not a census).
+# a grouped statistic, and empty position runs on a dim lead and traced layer norm.
 CASES = ("add_broadcast", "conformance_pointwise", "conformance_sinkhorn", "conformance_stop_gradient",
-         "coordinatewise", "mlp", "moves", "parallel_block", "per_head", "rotary", "route_bias", "scalar_maps", "scans",
-         "sink_window", "tables", "traced_group_norm")
+         "coordinatewise", "linear_dim_lead", "mlp", "moves", "parallel_block", "per_head", "rotary", "route_bias",
+         "scalar_maps", "scans", "sink_window", "tables", "traced_group_norm", "traced_layer_norm")
 
 
 def _depth_reading():
@@ -439,6 +443,8 @@ def test_a_hand_built_case_has_the_interpreters_values_and_autograds_cotangents(
     (result,) = evaluate([HAND[name]()])
     assert isinstance(result, Case), result
     compare(result)
+    # Replay only the small hand-built edge cases, not the corpus queries.
+    record(PRIMCHECK, " ".join(result.tokens), result.answer)
 
 
 def test_a_max_over_an_empty_box_is_an_error():

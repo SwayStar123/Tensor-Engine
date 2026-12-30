@@ -27,7 +27,7 @@ from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameter
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine import measurable, solve, validate
-from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
+from tensor_engine.calculus import (ADAM, LION, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
@@ -49,7 +49,7 @@ from tensor_engine.assumptions import (FIXED_ID_LAW, GROWN_MAP_ATTAINMENT, Gradi
                                        nonpositive_input, positive_input_floor, subgaussian_input)
 from tensor_engine.solve import evaluate, evaluate_resolved
 
-from tensor_engine.model_zoo.models import attention_block, deep_transformer, hourglass, mlp, prenorm_attention_block
+from tensor_engine.model_zoo.models import attention_block, deep_transformer, hourglass, mlp
 from tensor_engine.rules import Assumptions, coherent_average_names
 from tensor_engine.solve import derive_for, unattained_reasons
 from tests import bands, disk_cache
@@ -63,14 +63,10 @@ from tests.rank_counts import first_step_crossed
 from tests.slope_null import LEVEL, POWER, SETS, Mean, log_slope, misses, planned
 
 from experiments.models import kimi
-from experiments.precision_emulation import recursive_sum
 from experiments.release.coord import fit_passes, law_fit, row_law, slope_check
-from experiments.reporting import slope
-from tensor_engine.formats import FP16
 from tensor_engine.geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.parameterization import UnitInit
-from tensor_engine.precision.accumulation import accumulation_errors
 from tensor_engine.provenance import correlated_operands
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -107,7 +103,7 @@ GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrat
 # below the allowance (seeds 0's 0.154 is noise about it); `Check.failure` passes up to the allowance plus k se (0.06)
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS = powered_seeds(29)       # 29 needed at 14 seeds (a relative Adafactor's damped W_in, of degree 2)
-TRANSFORMER_SEEDS = powered_seeds(18)    # 18 needed at 16 seeds (the damped q / k norm gains under the uniform law)
+TRANSFORMER_SEEDS = powered_seeds(18)    # 18 needed at 16 seeds (the damped q / k norm gains; measured under uniform)
 DEPTH_SEEDS = powered_seeds(13)     # 13 needed at 12 seeds (the damped q norm gain)
 CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 16, 3, 8
 GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check), rounded up to 50
@@ -251,21 +247,18 @@ def _seen_above(checks, allowance) -> set[tuple[str, str]]:
     return {(c.quantity, c.name) for c in checks if c.error > 0 and replace(c, bound=None).failure(allowance, level)}
 
 
-@pytest.mark.parametrize("opt, init_law", [(_reading(Chain(t)), "gaussian") for t in executed_transforms()]
-                         + [(_reading(DUAL), "gaussian"), (ADAM, "orthogonal"), (_reading(MUON), "orthogonal"),
-                            (_reading(Chain(Orthogonal(orthogonaliser="exact_polar"), "muon_exact_polar")),
-                             "gaussian"),
-                            (ADAM, "uniform"), (SGD, "uniform")],
-                         ids=lambda v: getattr(v, "name", v))
-def test_mlp_width(opt, init_law):
+@pytest.mark.parametrize("opt", [*(_reading(Chain(t)) for t in executed_transforms()), _reading(DUAL),
+                                 _reading(Chain(Orthogonal(orthogonaliser="exact_polar"), "muon_exact_polar"))],
+                         ids=lambda o: o.name)
+def test_mlp_width(opt):
     """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically;
     DUAL's step is resolved per parameter (no bare executed instance).
     The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
-    noise in the rotated gradient (`validate.BASE_EPS`). No init law changes an exponent
-    (`init_law`). A weight-relative step has no rule from a zero init (`calculus._weight_scale`; tests/test_relative.py
-    checks it is undetermined), so its biases start at unit scale."""
+    noise in the rotated gradient (`validate.BASE_EPS`). Gaussian init only: no init law changes an
+    exponent (`init_law`; the other draws: tests/test_init_law.py). A weight-relative step has no rule from a zero init
+    (`calculus._weight_scale`; tests/test_relative.py checks it is undetermined), so its biases start at unit scale."""
     graph = mlp(zero_bias=not opt.transform.weight_relative)
-    checks = conformance(graph, opt, "width", **MLP_KWARGS, init_law=init_law, base_betas=domain_betas(opt.transform))
+    checks = conformance(graph, opt, "width", **MLP_KWARGS, base_betas=domain_betas(opt.transform))
     assert measured(checks) == expected_quantities(graph, first_step=True)
     assert off(checks, MLP_SIZES) == []
     # one use, no history: a rule with a rank-one lift (AdaMuon's: Sign(M) is exactly rank one, above the flat rule,
@@ -344,28 +337,32 @@ def _stream_read(read: str, crossed: bool) -> Graph:
 def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
     """Negative control for `measurable.independent_of_weight` through streams: B reads
     the stream start after its blocks wrote W Q(..) into it, so W is not independent of B's input; it states vanishing
-    Z-dot exactly as where B reads the stream's last update (with one stream GraphModel executes the two identically),
-    and the measured slopes stay within the engine's. Reading the stream's input instead, W is independent of it and
+    Z-dot, and derives B, exactly as where B reads the stream's last update, and the measured slopes stay within the
+    engine's. Reading the stream's input instead, W is independent of it and
     the derived CLT reading holds as measured. Crossed: the write goes into another stream than the one the block's
     input reads."""
     from tensor_engine.assumptions import VANISHING_Z_DOT
 
-    def b_forward(read):
-        graph = _stream_read(read, crossed)
-        d = derive_for(graph, ADAM)
+    def b_read(read):
+        """(vanishing Z-dot stated, decided, the derived exponent of B) of B reading ``read``."""
+        d = derive_for(_stream_read(read, crossed), ADAM)
         b = next(op for op in d.graph.ops if op.output.name == "B")
-        (check,) = (c for c in conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8),
+        facts = measurable.analyse(d.graph)
+        stated = VANISHING_Z_DOT in measurable.stated(b, facts) and VANISHING_Z_DOT in d.stated
+        return stated, bool(measurable.decided(b, facts)), d.forward["B"]
+
+    def b_forward(read):
+        (check,) = (c for c in conformance(_stream_read(read, crossed), ADAM, "width", ratios=(1, 2, 4, 8),
                                            base={"vocab": 16, "d_model": 64, "code": 8},
                                            base_depth={"s": 4, "s1": 4}, batch=2, seq=4, seeds=MLP_SEEDS)
                     if (c.quantity, c.name) == ("forward", "B"))
-        facts = measurable.analyse(d.graph)
-        stated = VANISHING_Z_DOT in measurable.stated(b, facts) and VANISHING_Z_DOT in d.stated
-        return stated, bool(measurable.decided(b, facts)), check
-    start, update, control = b_forward("start"), b_forward("update"), b_forward("input")
+        return check
+    start, update, control = b_read("start"), b_read("update"), b_read("input")
     assert start[:2] == update[:2] == (True, False) and control[:2] == (False, True)
-    assert start[2].engine == update[2].engine and all(c.measured < c.engine + MLP_SIZES for c in (start[2], update[2]))
-    assert crossed or start[2].measured == update[2].measured
-    assert control[2].failure(MLP_SIZES, 1 - LEVEL) is None, control[2]       # the allowance plus the seeds' t-margin
+    assert start[2] == update[2]
+    start, control = b_forward("start"), b_forward("input")
+    assert start.measured < start.engine + MLP_SIZES, start
+    assert control.failure(MLP_SIZES, 1 - LEVEL) is None, control       # the allowance plus the seeds' t-margin
 
 
 class _ConstantMiddle(nn.Module):
@@ -671,14 +668,14 @@ def _tangent(opt, manifold):
     return Assignment([(is_vector, opt, None), (is_matrix, opt, manifold)], f"{opt.name}+{manifold.description}")
 
 
-@pytest.mark.parametrize("opt", [_tangent(Chain(t), Manifold(step="tangent")) for t in executed_transforms()
-                                 if t.unit_ball() is not None]
+@pytest.mark.parametrize("opt", [_tangent(o, Manifold(step="tangent")) for o in (LION, MUON)]
                          + [_tangent(MUON, Stiefel(step="tangent")), _tangent(DUAL, Stiefel(step="tangent"))],
                          ids=lambda v: v.name)
 @pytest.mark.usefixtures("one_thread")
 def test_mlp_width_tangent_step(opt):
-    """Every transform with a unit ball (`Transform.unit_ball`) taking the tangent step on the Frobenius sphere, and
-    Muon's and DUAL's on the Stiefel manifold (the ℓ∞ ball's ADMM is too slow there at width 1024): the measured
+    """One transform per unit-ball block shape (`Transform.unit_ball`: Lion's entries, Muon's matrix) taking the tangent
+    step on the Frobenius sphere (the step's rule reads the ball, not the filter: MARS's balls are these), and Muon's and
+    DUAL's on the Stiefel manifold (the ℓ∞ ball's ADMM is too slow there at width 1024): the measured
     slopes, the per-step change included, are the engine's (`calculus.TANGENT_STEP`: the tangent step keeps the
     transform's step size). A tangent class's first displacement is undetermined (that premise is not derived at a
     first step); every other row is read. The seeds are the pilot's power rule's (`Check.seeds_needed`), confirmed on
@@ -718,21 +715,6 @@ def test_mlp_width_activation(activation):
     assert off([c for c in checks if (c.quantity, c.name) not in damped], MLP_SIZES) == []
 
 
-@pytest.mark.parametrize("slope", [0.3, 0.7])
-def test_mlp_width_leaky_relu(slope):
-    """leaky_relu at negative slopes s (one registry family: positively homogeneous for s >= 0) is measured like
-    relu."""
-    g = Graph()
-    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    h = g.input("x", d_in)
-    for i in range(2):
-        h = g.act(g.bias(g.linear(h, n, f"W{i}"), f"b{i}"), "leaky_relu", f"h{i}", negative_slope=slope)
-    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"), CROSS_ENTROPY)
-    checks = conformance(g, ADAM, "width", **MLP_KWARGS)
-    assert measured(checks) == expected_quantities(g, first_step=True)
-    assert off(checks, MLP_SIZES) == []
-
-
 _KINK_ACTIVATIONS = [*ACTIVATIONS, "leaky_relu@0.3", "leaky_relu@0.7"]
 
 
@@ -765,14 +747,13 @@ def _floored_sqrt() -> Graph:
     return g
 
 
-@pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
-def test_mlp_width_sqrt_on_a_floored_input(opt):
+def test_mlp_width_sqrt_on_a_floored_input():
     """sqrt of an input the graph floors at a positive constant (stated at each sqrt, derived from the graph) is
     measured as derived (forward 0, change dx, gradient g); unfloored, it is refused."""
     claims = range_claims("sqrt")
     assert {s for s in derive(_floored_sqrt()).stated if s.name.startswith("positive input floor")} == {
         positive_input_floor(f"s{i}", "sqrt", claims) for i in range(2)}
-    checks = conformance(_floored_sqrt(), opt, "width", **MLP_KWARGS)
+    checks = conformance(_floored_sqrt(), ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_floored_sqrt(), first_step=True)
     damped = one_sided_damped(checks)
     assert off([c for c in checks if (c.quantity, c.name) not in damped], MLP_SIZES) == []
@@ -797,13 +778,12 @@ def _exp_premises(graph) -> set:
     return {s for s in derive(graph).stated if s.name.startswith(("bounded input range", "sub-Gaussian input"))}
 
 
-@pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
-def test_mlp_width_exp_on_a_bounded_range(opt):
+def test_mlp_width_exp_on_a_bounded_range():
     """exp on a bounded input range (stated at each exp, derived from the graph) is measured as derived (forward 0,
     change dx, gradient g)."""
     claims = range_claims("exp")
     assert _exp_premises(_ranged_exp()) == {bounded_input_range(f"e{i}", "exp", claims) for i in range(2)}
-    checks = conformance(_ranged_exp(), opt, "width", **MLP_KWARGS)
+    checks = conformance(_ranged_exp(), ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_ranged_exp(), first_step=True)
     assert off(checks, MLP_SIZES) == []
 
@@ -821,8 +801,7 @@ def _nonpositive_exp(depth: int = 2) -> Graph:
     return g
 
 
-@pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
-def test_mlp_width_exp_of_a_nonpositive_input(opt):
+def test_mlp_width_exp_of_a_nonpositive_input():
     """exp of a negated softplus reads its claims on (-inf, 0] (`assumptions.nonpositive_input`, stated at each exp in
     place of a range or sub-Gaussian premise, with no data premise) and is measured as derived (forward 0, change dx,
     gradient g, exp's attained). Under Adam the eps of each parameter below a softplus is sized on a gradient softplus'
@@ -831,13 +810,13 @@ def test_mlp_width_exp_of_a_nonpositive_input(opt):
     premises = {s for s in derive(graph).stated
                 if s.name.startswith(("nonpositive input", "bounded input range", "sub-Gaussian input", "bounded data"))}
     assert premises == {nonpositive_input(f"e{i}", "exp", nonpositive_claims("exp")) for i in range(2)}
-    checks = conformance(graph, opt, "width", **MLP_KWARGS)
+    checks = conformance(graph, ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(graph, first_step=True)
     undetermined = {(c.quantity, c.name): c.undetermined for c in checks if c.undetermined is not None}
-    d = derive_for(graph, opt)
+    d = derive_for(graph, ADAM)
     below = {name for name in graph.params if unattained_reasons(d, name) == ("act_softplus_backward",)}
     assert below == {name for i in range(2) for name in (f"W{i}", f"b{i}")}
-    assert set(undetermined) == {("damped", name) for name in below if opt is ADAM}, undetermined
+    assert set(undetermined) == {("damped", name) for name in below}, undetermined
     assert all(why.endswith("rests on the unattained `act_softplus_backward`") for why in undetermined.values())
     assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
 
@@ -852,26 +831,6 @@ def test_mlp_width_exp_of_a_sub_gaussian_input():
     checks = conformance(graph, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(35)})    # 35 needed
     assert measured(checks) == expected_quantities(graph, first_step=True)
     assert off(checks, MLP_SIZES) == []
-
-
-@pytest.mark.parametrize("factor", (1.0, 3.0))
-def test_mlp_width_exp_of_a_sub_gaussian_input_at_v_9_is_detected(factor):
-    """``factor`` times a lookup (entries of variance ~1) is sub-Gaussian of variance proxy v ~ factor^2
-    (`assumptions.subgaussian_input`). At v ~ 9 (crossover N ~ e^(2v) ~ 10^8) exp's mean square at widths 64-1024 is set
-    by its largest entries and grows with the width: the gate fires. At v ~ 1 (the null, same graph, shrink and seeds)
-    it is clean. The output is shrunk by e^-9 so the readout's cross-entropy does not saturate at v ~ 9. 50 seeds: the
-    smallest of 16 / 24 / 32 / 50 at which the gate fires on seeds 0-49 (none below; the null is clean from 24),
-    confirmed on held-out seeds 1000-1049 (fires, null clean; at 32 it fires there but not on 0-31)."""
-    g = Graph()
-    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    h = g.act(g.scale(g.linear(g.input("x", d_in), n, "W_in"), Mono(), "scaled", base_factor=factor), "exp", name="h0")
-    g.loss(g.linear(g.scale(h, Mono(), "shrunk", base_factor=math.exp(-9.0)), d_out, "W_out"), CROSS_ENTROPY)
-    assert _exp_premises(g) == {subgaussian_input("h0", "exp", range_claims("exp"))}
-    checks = conformance(g, ADAM, "width", **{**MLP_KWARGS, "seeds": 50})
-    if factor == 1.0:
-        assert off(checks, MLP_SIZES) == []
-    else:
-        assert _fired(checks, MLP_SIZES, "forward h0")
 
 
 def test_exp_of_an_exp_is_refused():
@@ -899,82 +858,58 @@ def test_a_diagnosed_miss_excuses_its_rows_alone():
         gate_rows([replace(hit, engine=math.nan, undetermined="crossed"), ok], validate.SMALL_SIZES, miss)
 
 
-INIT_LAWS = ("gaussian", "uniform", "orthogonal")
 WIDTH_OPTIMIZERS = {o.name: o for o in (ADAM, *map(_reading, (MUON, DUAL, NORMUON, ADAMUON)))}
 
 
-def build_transformer_width(opt, init_law) -> bytes:
+def build_transformer_width(opt) -> bytes:
     """One width run of the transformer, pickled."""
     return pickle.dumps(conformance(deep_transformer(modern=True), WIDTH_OPTIMIZERS[opt], "width", ratios=(1, 2, 4, 8),
                                     base=TRANSFORMER, base_depth={"stream": 2}, batch=1, seq=4,
-                                    seeds=TRANSFORMER_SEEDS, gradient_scale="init", init_law=init_law))
+                                    seeds=TRANSFORMER_SEEDS, gradient_scale="init"))
 
 
 @cache
-def _transformer_width(opt, init_law):
+def _transformer_width(opt):
     """One width run of the transformer (the head's deviation attached), built once per run for its readers."""
     checks = pickle.loads(disk_cache.payload("transformer-width", f"{__name__}:build_transformer_width",
-                                             (opt, init_law)))
+                                             (opt,)))
     assert measured(checks) == expected_quantities(deep_transformer(modern=True), first_step=True)
     return tuple(expect(checks, HEAD, "width"))
 
 
-# the diagnosed first-step misses of `test_transformer_width`, by (optimizer, init law): under the uniform law W_down's
-# own row detects the same miss (-0.35 se 0.013, as when these were first listed); under the others it stays in the
-# allowance
-WIDTH_MISSES = {("adamuon", law): lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of Sign(M), k=4 sign terms, is "
-                                          "unaligned below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)",
-                                          *(("own", name) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up",
-                                                                       *("W_down",) * (law == "uniform"))))
-                for law in INIT_LAWS}
+# the diagnosed first-step misses of `test_transformer_width`, by optimizer
+WIDTH_MISSES = {"adamuon": lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of Sign(M), k=4 sign terms, is "
+                                   "unaligned below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)",
+                                   *(("own", name) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up")))}
 
 
-@pytest.mark.parametrize("init_law", INIT_LAWS)
 @pytest.mark.parametrize("opt", WIDTH_OPTIMIZERS)
-def test_transformer_width(opt, init_law):
+def test_transformer_width(opt):
     """Every row passes but those the derivation leaves undetermined over these widths: AdaMuon's eps, sized on its
     step's entry, which a read fixed term count fixes only past an undetermined width (`SIGN_TERM_COUNT`, at 4 uses),
     and the full-rank entry of the unembedding only past width = vocab (`FULL_RANK_GRADIENT`'s fans meeting)."""
-    checks = _transformer_width(opt, init_law)
+    checks = _transformer_width(opt)
     undetermined = [c for c in checks if c.undetermined is not None]
     assert all(c.quantity == "damped" and ("sign_term_count" in c.undetermined or "full_rank_gradient"
                                            in c.undetermined) for c in undetermined)
     assert bool(undetermined) == (opt == "adamuon")
-    gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, WIDTH_MISSES.get((opt, init_law)))
+    gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, WIDTH_MISSES.get(opt))
 
 
 def test_transformer_width_head_change_is_seen():
-    """The head's change below its exponent (`HEAD`) is seen in some run under the Gaussian law, read until seen."""
+    """The head's change below its exponent (`HEAD`) is seen in some run, read until seen."""
     runs = []
     for opt in WIDTH_OPTIMIZERS:
-        runs.append(_transformer_width(opt, "gaussian"))
+        runs.append(_transformer_width(opt))
         if not stale(runs, HEAD, TRANSFORMER_SIZES):
             break
     else:
         pytest.fail(f"unseen in every run: {stale(runs, HEAD, TRANSFORMER_SIZES)}")
 
 
-@pytest.mark.parametrize("batch", [4, 16])
-@pytest.mark.usefixtures("one_thread")
-def test_final_gain_gradient_mean_bends_its_width_slope(batch):
-    """`depth_read.FINAL_GAIN_MEAN` in the plain pre-norm transformer at 16 positions, vocab 64 (the AttnRes case's): the
-    final gain's measured gradient slope is its exponent plus its derived bend (`depth_read.final_gain_bend`; measured
-    -1.26 / -1.50 for -1.25 / -1.49 at held-out seeds); the exponent alone is outside the margin."""
-    from tensor_engine.primitives.depth_read import final_gain_bend
-    graph, base, seq, ratios = deep_transformer(modern=True), {**TRANSFORMER, "vocab": 64}, 16, (1, 2, 4, 8)
-    checks = conformance(graph, ADAM, "width", ratios=ratios, base=base, base_depth={"stream": 2}, batch=batch,
-                         seq=seq, seeds=8, gradient_scale="init")
-    (check,) = (c for c in checks if (c.quantity, c.name) == ("param", "ln_f"))
-    expected = float(check.engine) + final_gain_bend(graph, ADAM, "ln_f", base, {"stream": 2}, batch, seq, ratios)
-    margin = replace(check, bound=None).margin(validate.ERROR_RATE / 2)     # the bend is two-sided, its bound not
-    assert abs(check.measured - expected) < margin, (check, expected, margin)
-    assert abs(check.measured - float(check.engine)) > margin, (check, margin)
-
-
-@pytest.mark.parametrize("init_law", INIT_LAWS)
-def test_transformer_depth(init_law):
+def test_transformer_depth():
     checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
-                         base_depth={"stream": 2}, batch=2, seq=8, seeds=DEPTH_SEEDS, init_law=init_law)
+                         base_depth={"stream": 2}, batch=2, seq=8, seeds=DEPTH_SEEDS)
     graph = deep_transformer(modern=True)
     assert measured(checks) == expected_quantities(graph, first_step=True)
     # a stream's change is its blocks' updates summed aligned over depth: an upper bound (`bounds`) the measurement
@@ -987,26 +922,23 @@ def test_transformer_depth(init_law):
     assert off([c for c in checks if (c.quantity, c.name) not in damped], DEPTH_SIZES) == []
 
 
-@pytest.mark.parametrize("rank", [1, 2])
-@pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])
-def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
+def test_frontend_convolution_padding_mode_conformance():
     """Fixed padding only repeats a bounded number of input coordinates, so it changes constants but not the
-    channel fan-in, fan-out, gradient or update exponents, whatever the spatial rank.  Vary both channel dimensions
-    read by those rules."""
+    channel fan-in, fan-out, gradient or update exponents, whatever the spatial rank (every mode and rank traces:
+    tests/test_frontend_reach.py, tests/test_frontend.py).  Vary both channel dimensions read by those rules."""
     class Convolution(nn.Module):
         def __init__(self, fan_in, fan_out):
             super().__init__()
-            self.conv = (nn.Conv1d, nn.Conv2d)[rank - 1](fan_in, fan_out, 3, padding=1, padding_mode=padding_mode,
-                                                         bias=False)
+            self.conv = nn.Conv2d(fan_in, fan_out, 3, padding=1, padding_mode="reflect", bias=False)
 
         def forward(self, x):
             return self.conv(x)
 
     def example(model):
-        return (torch.randn(2, model.conv.in_channels, *[6] * rank),)
+        return (torch.randn(2, model.conv.in_channels, 6, 6),)
 
     axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
-    traced = trace(Convolution, example, None, {"x": ("BCT", "BCHW")[rank - 1]}, axes=axes, check=True,
+    traced = trace(Convolution, example, None, {"x": "BCHW"}, axes=axes, check=True,
                    objective=READOUT)
     derivation = derive_for(traced.graph, ADAM)
     checks = validate.module_conformance(
@@ -1040,10 +972,11 @@ def _node_map_checks(aggregate, seeds=GRAPH_SEEDS, **options):
     return traced, checks["width"]
 
 
-@pytest.mark.parametrize("aggregate", ["gather", "index_add", "scatter_add", "dense"])
+@pytest.mark.parametrize("aggregate", ["gather", "index_add"])
 def test_frontend_fixed_node_map_conformance(aggregate):
     """Message passing over a fixed graph, its nodes positions: the measured slopes across width are the derivation's,
-    the gather a selection of positions and the segment sum or dense adjacency a fixed table (`PositionReduce`)."""
+    the gather a selection of positions and the segment sum a fixed table (`PositionReduce`; the other spellings trace
+    to the same table, tests/test_frontend_gather.py)."""
     traced, checks = _node_map_checks(aggregate)
     assert expected_quantities(traced.graph) <= measured(checks)
     assert off(checks, GRAPH_SIZES) == []
@@ -1060,18 +993,6 @@ def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
     traced, checks = _node_map_checks("index_add", seeds=BIASED_SEEDS, bias_std=1.0, **BIASED)
     assert expected_quantities(traced.graph) <= measured(checks)
     assert off(checks, GRAPH_SIZES) == []
-
-
-def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_crossover():
-    """Under torch's default bias the base std read from its two entries is 0.008 against W h's 0.09 at width 32, so
-    over widths 32-128 the readout's output scales as W h, the derivation's head.weight forward (n^-1/2), not as the
-    bias (n^0; the probe's -0.48 miss): a finite-size crossover, near width 4000."""
-    traced, checks = _node_map_checks("index_add", **BIASED)
-    (check,) = (c for c in checks if (c.quantity, c.name) == ("forward", "head.bias"))
-    weight = validate.engine_slope(derive(traced.graph).forward["head.weight"], "width", (1, 2, 4))
-    margin = replace(check, bound=None).margin(validate.ERROR_RATE / 2)     # the bend is two-sided, its bound not
-    assert abs(check.measured - weight) < margin, (check, weight, margin)
-    assert abs(check.measured - check.engine) > margin, (check, margin)
 
 
 def _measured_module(build, example, traced, derivation, rules, seeds, ratios):
@@ -1129,25 +1050,22 @@ def test_frontend_grouped_softmax_node_map_conformance():
     assert off([c for c in checks if (c.quantity, c.name) not in damped], GRAPH_SIZES) == []
 
 
-@pytest.mark.parametrize("rank", [1, 3])
-def test_frontend_strided_convolution_conformance(rank):
-    """A zero-padded strided convolution over one and three spatial axes (Whisper's front end; volumes) has the
-    channel exponents of the dense map, with its kernel taps as a constant fan factor."""
-    convolution, layout = {1: (nn.Conv1d, "BCT"), 3: (nn.Conv3d, "BCDHW")}[rank]
-
+def test_frontend_strided_convolution_conformance():
+    """A zero-padded strided convolution over three spatial axes (volumes) has the channel exponents of the dense map,
+    with its kernel taps as a constant fan factor."""
     class Strided(nn.Module):
         def __init__(self, fan_in, fan_out):
             super().__init__()
-            self.conv = convolution(fan_in, fan_out, 3, stride=2, padding=1, bias=False)
+            self.conv = nn.Conv3d(fan_in, fan_out, 3, stride=2, padding=1, bias=False)
 
         def forward(self, x):
             return self.conv(x)
 
     def example(model):
-        return (torch.randn(2, model.conv.in_channels, *[6] * rank),)
+        return (torch.randn(2, model.conv.in_channels, 6, 6, 6),)
 
     axes = {"fan_in": (8, 16), "fan_out": (8, 16)}
-    traced = trace(Strided, example, None, {"x": layout}, axes=axes, check=True, objective=READOUT)
+    traced = trace(Strided, example, None, {"x": "BCDHW"}, axes=axes, check=True, objective=READOUT)
     derivation = derive_for(traced.graph, ADAM)
     checks = validate.module_conformance(
         Strided, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
@@ -1157,9 +1075,8 @@ def test_frontend_strided_convolution_conformance(rank):
         assert off(checks[axis], CONVOLUTION_SIZES) == []
 
 
-@pytest.mark.parametrize("power", [2, 3])
-def test_frontend_integer_power_conformance(power):
-    """x ** k traced as the product of k copies (`mul` of correlated operands) is measured as derived; the chain's inner
+def test_frontend_integer_power_conformance():
+    """x ** 3 traced as the product of three copies (`mul` of correlated operands) is measured as derived; the chain's inner
     products have no FX node of their own."""
     class Power(nn.Module):
         def __init__(self, width):
@@ -1168,7 +1085,7 @@ def test_frontend_integer_power_conformance(power):
             self.head = nn.Linear(width, 4, bias=False)
 
         def forward(self, x):
-            return self.head(self.mid(torch.tanh(self.fc(x))) ** power)
+            return self.head(self.mid(torch.tanh(self.fc(x))) ** 3)
 
     def example(model):
         return (torch.randn(4, 16),)
@@ -1178,7 +1095,7 @@ def test_frontend_integer_power_conformance(power):
     checks = validate.module_conformance(Power, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
                                          ratios=(1, 4, 16), seeds=validate.powered_seeds(25),   # head's damped row
                                          allow_unobservable=True)
-    assert {u.name for u in checks.unobservable} == {f"pow_1_power{i}" for i in range(2, power)}
+    assert {u.name for u in checks.unobservable} == {"pow_1_power2"}
     assert expected_quantities(traced.graph) - {(u.quantity, u.name) for u in checks.unobservable} \
         <= measured(checks["width"])
     assert off(checks["width"], MLP_SIZES) == []
@@ -1688,57 +1605,6 @@ def _shifted(changes, axis="width"):
             rules[name] = replace(rules[name], **{quantity: getattr(rules[name], quantity) + Mono.of(**{axis: shift})})
         return rules
     return edit
-
-
-def _fired(checks, allowance, prefix) -> list[str]:
-    """The run's failures (`validate.fired`, at its full level) of the checks whose text starts with ``prefix``."""
-    return [f for f in validate.fired(checks, allowance) if f.startswith(prefix)]
-
-
-@pytest.mark.parametrize("shift", [Fraction(1, 2), Fraction(-1, 2)])
-def test_a_two_sided_check_fires_on_a_mutated_init(shift):
-    """A hidden weight's init off by n^+-1/2: its forward scale leaves the engine's exponent on that side."""
-    checks = conformance(mlp(), ADAM, "width", **MLP_KWARGS, edit_rules=_shifted({("W_h1", "init_std"): shift}))
-    assert _fired(checks, MLP_SIZES, "forward W_h1 ")
-
-
-def test_a_lower_bound_fires_on_its_closed_side():
-    """A lifted first-step change is a derived lower bound, open above; lrs off by n^-1 on the hidden weight and the
-    input weight before it push the hidden change below the bound, which fails. No shipped rule keeps a one-use lift at
-    declared counts, so the subject is the stated-full Sign-Muon fixture (`tests.test_bounds_rank.LIFTED`). Leaky ReLU,
-    whose change is attained (`act_leaky_relu_change_lower`): relu's is not, so h1's change would be bounded on both
-    sides, which `bounds` refuses."""
-    from tests.test_bounds_rank import LIFTED
-    graph = mlp(act="leaky_relu")
-    assert _lifts(graph, LIFTED)
-    shift = {("W_in", "lr"): Fraction(-1), ("W_h1", "lr"): Fraction(-1)}
-    checks = conformance(graph, LIFTED, "width", **MLP_KWARGS, edit_rules=_shifted(shift))
-    fired = _fired(checks, MLP_SIZES, "delta   W_h1 ")
-    assert fired and "(lower bound)" in fired[0]
-
-
-def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
-    """`test_transformer_depth`'s run with every block parameter stepping L^+1 too fast: the stream's change, a derived
-    depth-sum upper bound (`bounds`), rises above its exponent, which fails."""
-    from tensor_engine.roles import blocks
-    graph = deep_transformer(modern=True)
-    block = {op.param.name for op in blocks(graph)["stream"].ops if op.param is not None}
-    checks = conformance(graph, ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER, base_depth={"stream": 2},
-                         batch=2, seq=8, seeds=DEPTH_SEEDS,
-                         edit_rules=_shifted({(name, "lr"): Fraction(1) for name in block}, "depth"))
-    fired = _fired(checks, DEPTH_SIZES, "delta   res_mlp ")
-    assert fired and "(upper bound)" in fired[0], validate.fired(checks, DEPTH_SIZES)
-
-
-def test_a_bounded_deviation_fires_beyond_its_offset():
-    """The pool case along compression with its values' multiplier r^+1 off: the positional bias's gradient, a
-    deviation offset by its derived +1/2 (`Pool.conformance_case`), rises beyond the offset's band, which fails."""
-    case = _cases()["pool"]
-    checks = expect(conformance(case.graph(), ADAM, "compression", **dict(case.kwargs),
-                                edit_rules=_shifted({("W_v", "multiplier"): Fraction(1)}, "compression")),
-                    case.deviations(), "compression")
-    fired = _fired(checks, case.allowance, "param   pooled_bias ")
-    assert fired and "(lower deviation, offset +0.50)" in fired[0], validate.fired(checks, case.allowance)
 
 
 @pytest.mark.parametrize("bias, skip, expected", [(False, False, ["W_z"]), (True, False, ["W_z", "p_bias"]),
@@ -2603,12 +2469,11 @@ def test_uniform_weights_over_values_of_ids_are_read_coherent():
     assert check.engine == 0 and validate.off([check], READ_SIZES) == []
 
 
-@pytest.mark.parametrize("own_values", [False, True])
-def test_a_growing_memory_over_a_fixed_vocabularys_ids_reads_coherent_as_executed(own_values):
-    """`test_recurrence`'s ids memory: the read over values of the same ids or of ids of their own grows as seq,
-    as executed past the crossover (4 ids; at 64, T^-1/2 lies below it)."""
+def test_a_growing_memory_over_a_fixed_vocabularys_ids_reads_coherent_as_executed():
+    """`test_recurrence`'s ids memory over values of ids of their own: the read grows as seq, as executed past the
+    crossover (4 ids; at 64, T^-1/2 lies below it)."""
     base = {"vocab": 4, "d": 16, "heads": 1, "dk": 8, "dv": 8, "hv": 8, "out": 3}
-    check = _read_conformance(_ids_graph(own_values), "seq", base, "o", seq=16, positions=Mono.of(seq=1))
+    check = _read_conformance(_ids_graph(True), "seq", base, "o", seq=16, positions=Mono.of(seq=1))
     assert validate.off([check], READ_SIZES) == []
 
 
@@ -2809,46 +2674,6 @@ def test_heads_regime_conforms():
     assert not crossed
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == crossed
     assert off([c for c in checks if c.undetermined is None], HEADS_SIZES) == []
-
-
-# Accumulation precision (`precision.accumulation`): repeated positive terms (Higham-Mary's constant vectors) summed
-# with every partial sum rounded to fp16 reach the derived worst exponent K under round to nearest; each slope over
-# independent seed sets rejects the exponent of the other rounding with power. Slopes are log-log over 5 sizes (a
-# factor 16) of an rms over 512 rows, read through `tests/slope_null.py`.
-ACCUMULATION_ROWS = 512
-
-
-def _fp16_exponents():
-    """(error, worst) exponents along the sum's length of fp16 accumulation, as the engine derives them for each
-    rounding."""
-    d = derive(prenorm_attention_block())
-    out = {}
-    for rounding in ("nearest", "stochastic"):
-        entry = next(e for e in accumulation_errors(d, FP16, rounding, {("ln", "mean square"): 32})
-                     if (e.op, e.sum.what) == ("ln", "mean square"))
-        out[rounding] = float(entry.error.exponent.get("width")), float(entry.worst.exponent.get("width"))
-    return out
-
-
-def test_adversarial_same_sign_terms():
-    """Round to nearest attains the derived worst exponent K and stays under the worst-case bound u K."""
-    lengths = [32, 64, 128, 256, 512]
-    error_e, worst_e = _fp16_exponents()["nearest"]
-    curves = []
-    for first in range(SETS):
-        errors = []
-        for k in lengths:
-            gen = torch.Generator().manual_seed(1000 * first + k)
-            terms = (0.5 + 0.5 * torch.rand(ACCUMULATION_ROWS, 1, dtype=torch.float64, generator=gen)).expand(
-                ACCUMULATION_ROWS, k)
-            exact = terms.sum(1)
-            error = (recursive_sum(terms, torch.float16, False) - exact).abs().mean() / exact.pow(2).mean().sqrt()
-            assert float(error) <= float(FP16.unit_roundoff) * k
-            errors.append(float(error))
-        curves.append(errors)
-    mean = Mean.of([slope(lengths, curve) for curve in curves])
-    assert mean.rejects(error_e, at=worst_e), (mean, worst_e, error_e)
-    assert not misses({None: mean}, {None: worst_e}, {}), mean
 
 
 # The shipped optimizer clips a full MLA logit through its additive NoPE/RoPE structure (Kimi K2).

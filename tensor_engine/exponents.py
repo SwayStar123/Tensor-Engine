@@ -13,6 +13,7 @@ from functools import lru_cache, reduce, wraps
 from math import gcd, lcm
 from itertools import product
 from operator import attrgetter
+from urllib.parse import quote
 from typing import Annotated, Collection, Iterable, Mapping, Union
 
 from . import certified
@@ -647,7 +648,8 @@ def ray_label(rates: Mapping[str, Fraction]) -> str:
     scale = lcm(*(r.denominator for r in rates.values()))
     ints = {a: int(r * scale) for a, r in rates.items() if r}
     common = gcd(*ints.values())
-    return ", ".join(f"{a}={x // common}" for a, x in sorted(ints.items()))
+    # Delimiters in an axis label cannot alias a different ray's support.
+    return ", ".join(f"{quote(a, safe='')}={x // common}" for a, x in sorted(ints.items()))
 
 
 def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:

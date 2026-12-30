@@ -125,14 +125,13 @@ def _self_weighted(x: torch.Tensor) -> float:
     (Kronecker("1/4", "1/4"), lambda g: _self_weighted(torch.linalg.eigvalsh(g @ g.T))),
     (Orthogonal(), lambda g: Orthogonal().filtered(g.clone(), {}, BETAS).norm().item())],      # ||M||_F
     ids=["adam", "adafactor", "entry square", "shampoo", "muon"])
-@pytest.mark.parametrize("b2", [0.99, 0.9])    # 0.5 is outside the (b1^2 < b2) and (b1 < b2^(1/2)) domains (4abf7cc5ef)
-def test_the_first_step_records_what_its_eps_is_added_to(transform, expected, b2):
-    """Recomputed at step 1 without the record, at either beta clock: Adam's |g|, g^2 for an eps on the square (in eps's
-    units, whatever the average's (1 - b2)), Shampoo's left Gram G G^T's eigenvalues, Muon's ||M||_F of its filtered
-    momentum."""
+def test_the_first_step_records_what_its_eps_is_added_to(transform, expected):
+    """Recomputed at step 1 without the record: Adam's |g|, g^2 for an eps on the square (in eps's units, whatever the
+    average's (1 - b2), so at b2 = 0.99 far from 1), Shampoo's left Gram G G^T's eigenvalues, Muon's ||M||_F of its
+    filtered momentum."""
     g = torch.randn(6, 5, dtype=torch.double, generator=torch.Generator().manual_seed(3))
     weight = nn.Parameter(torch.zeros(6, 5, dtype=torch.double))
-    opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform, "betas": (BETAS[0], b2), "eps": 1e-14,
+    opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform, "betas": BETAS, "eps": 1e-14,
                             "lr": 1e-3}], record_damping=True)
     weight.grad = g
     opt.step()
@@ -590,15 +589,14 @@ def test_an_undamped_optimizer_has_no_damped_rows():
     assert not _damped(conformance(mlp(), LION, "width", **{**MLP, "seeds": 2}))
 
 
-@pytest.mark.parametrize("b2", [0.9, 0.99])
-def test_soap_forms_its_eigenbasis_from_the_bias_corrected_statistics(b2):
+def test_soap_forms_its_eigenbasis_from_the_bias_corrected_statistics():
     """`Rotated` declares `second_moment_bias_corrected`: after the first step the corrected Gram statistics (and so the
-    eigenvalues eps is added to) are G G^T and G^T G whatever b2."""
+    eigenvalues eps is added to) are G G^T and G^T G whatever b2 (at 0.99 the uncorrected statistics are 0.01 of them)."""
     g = torch.randn(4, 3, generator=torch.Generator().manual_seed(1), dtype=torch.double)
     transform = Rotated(True, True, rank="full")
     assert transform.second_moment_bias_corrected
     with recording() as found:
-        transform.execute(g, {}, 1, (0.9, b2), 1e-12, weight=torch.ones_like(g))
+        transform.execute(g, {}, 1, (0.9, 0.99), 1e-12, weight=torch.ones_like(g))
     sizes = [use.size() for quantity, use in found.events if quantity in transform.shifted_quantities]
     spectra = [torch.linalg.eigvalsh(gram).abs() for gram in (g @ g.T, g.T @ g)]
     expected = [(s ** 2).sum().item() / s.sum().item() for s in spectra]

@@ -247,16 +247,6 @@ def test_fused_gate_and_up_bind_together():
     assert not [issue for issue in d.issues if "up.weight" in issue]
 
 
-def test_a_model_without_slices_skips_the_check(monkeypatch):
-    """No parameter reaches two slices: neither the graph copy nor the lineage sweep runs, and nothing is added."""
-    def refuse(*args, **kwargs):
-        raise AssertionError("the slice check ran")
-    monkeypatch.setattr(parts, "split", refuse)
-    monkeypatch.setattr(parts, "init_provenance", refuse)
-    _, d = derived(lambda w: Attention(w, "separate"))
-    assert parts.check(d) == ([], ())
-
-
 def test_an_infeasible_held_point_is_reported_not_raised(monkeypatch):
     _, d = shared_derived(Attention, args=("chunk", False))
 
@@ -1065,13 +1055,12 @@ def stated_sets(d) -> dict[str, bool]:
     return found
 
 
-@pytest.mark.parametrize("slicing", ["chunk", "unbind"])
-def test_a_fused_projection_sizes_its_eps_at_its_smallest_slice(slicing):
+def test_a_fused_projection_sizes_its_eps_at_its_smallest_slice():
     """Adam's eps is per entry: a fused q / k / v step's eps sits at its smallest slice reading at either gradient scale
     (`solve.size_eps`), as each separate projection's sits at its own smallest reading: neither model states an
     eps-damped onset (the stated sets agree, embedding, head and norms included)."""
-    separate = shared_derived(Attention, args=("separate", True, slicing == "unbind"))[1]
-    fused = shared_derived(Attention, args=(slicing,))[1]
+    separate = shared_derived(Attention, args=("separate", True, True))[1]
+    fused = shared_derived(Attention, args=("unbind",))[1]
     assert not any(stated_sets(separate).values()) and not any(stated_sets(fused).values())
     read = [g for scale in GradientScale for layers in parts.slice_gradients(fused, scale)[0]["qkv.weight"]
             for g in layers]

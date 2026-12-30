@@ -7,8 +7,6 @@ Numerical validation (float64, CPU) of what the new Lean theorems state:
     the learning-rate hypotheses of `PNGainAdam`;
   * the absorption identity A (g * u) = (A diag g) u, exact, and the gain of the absorbed layer
     ms(k W0 diag(d) v) <= k^2 ||W0||^2 (n/m) max|d|^2 ms v (`gains_absorb`);
-  * the executed stack with learned gains trained by Adam: the stream change is Theta(1)
-    (tests/test_claims_trained_stack.py);
   * the engine's gain-graph evaluation dominates, per tensor and channel, the gain-free one the theorems bound the
     absorbed network by, strictly only at the gain's own change (0 in the absorbed network).
 """

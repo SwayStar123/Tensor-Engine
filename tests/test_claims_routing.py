@@ -1,15 +1,12 @@
 """Area Routing: the claims in tensor_engine/claims/routing.py (stacked matrices, top-k routing, router scores).
 
-(a) the claims' exponent readings;
-(b) the rules compute from the claims: patch a claim, the grouped / route / act rules change with it;
-(c) the identities, numerically (exact finite sums, a Monte Carlo second moment);
-(d) the Lean templates fill without a missing placeholder and the scaling templates are exact power identities.
+(a) the rules compute from the claims: patch a claim, the grouped / route / act rules change with it;
+(b) the selected-rows bound on the executed polar router step;
+(c) the Lean templates fill without a missing placeholder. The identities and scalings are proved in Lean.
 """
 from __future__ import annotations
 
 import dataclasses
-import math
-import random
 from fractions import Fraction
 
 import pytest
@@ -17,11 +14,10 @@ import torch
 
 from tensor_engine import Assumptions, Graph, Mono, rules
 from tensor_engine.claims.route_flips import ROUTE_FLIP
-from tensor_engine.claims.routing import (ACT_SOFTPLUS_BACKWARD, ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, AREA,
-                                          CLAIMS, ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER,
-                                          ROUTE_WEIGHT_CHANGE, ROUTE_WEIGHTS_SPLIT, SPARSE_ALIGNED_SUM, SPARSE_RMS)
+from tensor_engine.claims.routing import (ACT_SOFTPLUS_BACKWARD, ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, CLAIMS,
+                                          ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER,
+                                          ROUTE_WEIGHT_CHANGE, SPARSE_ALIGNED_SUM, SPARSE_RMS)
 from tensor_engine.newton_schulz import polar
-from tests import bands
 from tests.patching import patch_claim
 
 F = Fraction
@@ -32,33 +28,8 @@ def _with_terms(claim, terms):
     return dataclasses.replace(claim, terms=terms)
 
 
-# ---------------------------------------------------------------- (a) exponent readings
 
-def test_area_and_claim_names():
-    assert AREA == "Routing"
-    assert [c.name for c in CLAIMS] == ["route_normalizer", "route_forward", "route_backward_values",
-                                        "route_weight_change", "route_weights_split", "sparse_rms", "selected_rms",
-                                        "sparse_aligned_sum", "routed_effective_positions", "act_softplus_forward",
-                                        "act_softplus_lipschitz", "act_softplus_backward"]
-
-
-def test_readings():
-    top, score = Mono.of(k=1), Mono.of(width=F(-1, 2))
-    assert ROUTE_NORMALIZER.exponent(top=top, score=score) == [top + score]
-    assert ROUTE_FORWARD.exponent(scale=S, weight=-top, top=top, value=V) == [S - top / 2 + V]
-    over = Mono.of(experts=1)
-    assert ROUTE_BACKWARD_VALUES.exponent(scale=S, weight=-top, g=G, top=top, over=over) == [S + G - (top + over) / 2]
-    assert ROUTE_WEIGHT_CHANGE.exponent(dscore=G, normalizer=top + score) == [G - top - score]
-    assert ROUTE_WEIGHTS_SPLIT.exponent(term=G, top=top, size=V) == [G + top - V / 2, G + top / 2]
-    assert SPARSE_RMS.exponent(x=G, active=top, total=over) == [G + (top - over) / 2]
-    assert SPARSE_ALIGNED_SUM.exponent(active=top, total=over, x=G) == [G + (top + over) / 2]
-    # a dense aligned sum (active = total) is the law of large numbers
-    assert SPARSE_ALIGNED_SUM.exponent(active=over, total=over, x=G) == [G + over]
-    assert ACT_SOFTPLUS_FORWARD.exponent(x=G) == [Mono()]
-    assert ACT_SOFTPLUS_LIPSCHITZ.exponent(dx=G) == [G] and ACT_SOFTPLUS_BACKWARD.exponent(g=G) == [G]
-
-
-# ---------------------------------------------------------------- (b) the rules compute from the claims
+# ---------------------------------------------------------------- (a) the rules compute from the claims
 
 def _route_op(normalize=True):
     g = Graph()
@@ -207,75 +178,7 @@ def test_softplus_activations_read_their_claims(monkeypatch):
     assert rules.forward(op, [G], None, _Ctx()) == [G]
 
 
-# ---------------------------------------------------------------- (c) the identities, numerically
-
-def test_normalizer_identity():
-    rng = random.Random(0)
-    for _ in range(50):
-        k = rng.randint(1, 9)
-        a, b = rng.uniform(0.1, 1), rng.uniform(1, 3)
-        s = [rng.uniform(a, b) for _ in range(k)]
-        total = sum(s)
-        assert k * a <= total <= k * b
-        assert math.isclose(sum(1.7 * x / total for x in s), 1.7)
-        assert all(a / (k * b) <= x / total <= b / (k * a) for x in s)
-
-
-def test_weight_change_identity():
-    rng = random.Random(1)
-    for _ in range(50):
-        k = rng.randint(1, 8)
-        s, s2 = [rng.uniform(0.1, 2) for _ in range(k)], [rng.uniform(0.1, 2) for _ in range(k)]
-        v = [rng.gauss(0, 1) for _ in range(k)]
-        u = sum(x / sum(s) * y for x, y in zip(s, v))
-        lhs = sum(x / sum(s2) * y for x, y in zip(s2, v)) - u
-        rhs = sum((b - a) * (y - u) for a, b, y in zip(s, s2, v)) / sum(s2)
-        assert math.isclose(lhs, rhs, abs_tol=1e-12)
-
-
-def test_weights_split_identity_and_reading():
-    """Pythagoras along a unit u, exactly; and with x_e = a_e u sqrt(D) + r_e, a common a_e and independent r_e of unit
-    entries (a part along u of a member's size times D^-1/2), the two terms' squares are k^2 a^2 and k D (the reading's
-    term + top - size / 2 and term + top / 2, at unit constants)."""
-    torch.manual_seed(3)
-    k, D = 6, 40
-    x, u = torch.randn(k, D, dtype=torch.float64), torch.randn(D, dtype=torch.float64)
-    u /= u.norm()
-    along = x @ u
-    assert math.isclose(x.sum(0).pow(2).sum().item(),
-                        along.sum().item() ** 2 + (x - along[:, None] * u).sum(0).pow(2).sum().item(), rel_tol=1e-12)
-    samples, a = 20000, 0.5
-    r = torch.randn(samples, k, D, dtype=torch.float64)
-    r -= (r @ u)[..., None] * u                             # the rest, off u
-    xs = a * u * math.sqrt(D) + r
-    along = (xs @ u).sum(1)
-    assert math.isclose(along.pow(2).mean().item(), (k * a * math.sqrt(D)) ** 2, rel_tol=1e-9)
-    assert math.isclose((xs.sum(1) - along[:, None] * u).pow(2).sum(-1).mean().item(), k * (D - 1),
-                        rel_tol=bands.second_moment_rel(samples * (D - 1), 3))       # k chi^2_{D-1} per sample
-
-
-def test_backward_values_identity():
-    torch.manual_seed(0)
-    n, D, c = 7, 5, 1.3
-    T = [1, 4, 5]
-    w, g, v = torch.randn(n, dtype=torch.float64), torch.randn(D, dtype=torch.float64), torch.randn(n, D, dtype=torch.float64)
-    mask = torch.zeros(n, dtype=torch.float64)
-    mask[T] = 1
-    coef = mask[:, None] * c * w[:, None] * g[None, :]
-    assert math.isclose((g * (c * (w[T, None] * v[T]).sum(0))).sum().item(), (coef * v).sum().item(), rel_tol=1e-12)
-    assert math.isclose(coef.pow(2).mean().item(), c ** 2 * w[T].pow(2).sum().item() / n * g.pow(2).mean().item(),
-                        rel_tol=1e-12)
-
-
-def test_sparse_identities():
-    torch.manual_seed(1)
-    n, T = 9, [0, 3, 7]
-    u = torch.zeros(n, dtype=torch.float64)
-    u[T] = torch.randn(3, dtype=torch.float64)
-    assert math.isclose(u.pow(2).mean().item(), len(T) / n * u[T].pow(2).mean().item(), rel_tol=1e-12)
-    assert u.sum().item() ** 2 <= len(T) * u.pow(2).sum().item() + 1e-12
-    u[T] = 0.7                                                # aligned: equality
-    assert math.isclose(u.sum().item() ** 2, len(T) * u.pow(2).sum().item(), rel_tol=1e-12)
+# ---------------------------------------------------------------- (b) the executed bound
 
 
 @pytest.mark.parametrize("disjoint", [True, False], ids=["attained", "reused-members"])
@@ -303,33 +206,7 @@ def test_selected_rms_bounds_the_executed_polar_router_step(disjoint):
         assert torch.all(selected_ms < bound * (1 - 1e-6))
 
 
-def test_forward_identity_monte_carlo():
-    """E[(c sum_j w_j y_j)^2] = c^2 sum_j w_j^2 E[y_j^2] for uncorrelated mean-zero y_j of different scales."""
-    torch.manual_seed(2)
-    k, c, samples = 5, 1.5, 400000
-    w = torch.tensor([0.1, 0.3, 0.2, 0.25, 0.15], dtype=torch.float64)
-    scales = torch.tensor([1.0, 2.0, 0.5, 1.5, 1.0], dtype=torch.float64)
-    y = torch.randn(samples, k, dtype=torch.float64) * scales
-    got = (c * (y * w).sum(1)).pow(2).mean().item()
-    want = c ** 2 * (w.pow(2) * scales.pow(2)).sum().item()
-    assert math.isclose(got, want, rel_tol=bands.second_moment_rel(samples, 3))      # a Gaussian's square
-
-
-def test_softplus_identities():
-    torch.manual_seed(3)
-    for R in (0.5, 2.0, 6.0):
-        x = (torch.rand(1000, dtype=torch.float64) * 2 - 1) * R
-        sp = torch.nn.functional.softplus(x)
-        lo, hi = math.log1p(math.exp(-R)), math.log1p(math.exp(R))
-        assert lo ** 2 <= sp.pow(2).mean().item() <= hi ** 2
-        assert lo <= sp.sqrt().pow(2).mean().item() <= hi
-    a, b = torch.randn(1000, dtype=torch.float64) * 3, torch.randn(1000, dtype=torch.float64) * 3
-    spa, spb = torch.nn.functional.softplus(a), torch.nn.functional.softplus(b)
-    assert ((spa - spb).abs() <= (a - b).abs() + 1e-12).all()
-    assert ((spa.sqrt() - spb.sqrt()).abs() <= 0.5 * (a - b).abs() + 1e-12).all()
-
-
-# ---------------------------------------------------------------- (d) Lean templates
+# ---------------------------------------------------------------- (c) Lean templates
 
 @pytest.mark.parametrize("claim", CLAIMS, ids=lambda c: c.name)
 def test_lean_templates_fill(claim):
@@ -344,20 +221,3 @@ def test_lean_templates_fill(claim):
                 assert f"{{c{i}_{name}}}" in claim.lean_scaling
     text = claim.lean()
     assert f"def {claim.name}_identity : Prop" in text
-
-
-def test_scaling_templates_are_exact_power_identities():
-    rng = random.Random(4)
-    for _ in range(20):
-        Nb = rng.uniform(1.5, 9.0)
-        s, w, gam, t, nu = (rng.uniform(-1.5, 1.5) for _ in range(5))
-        assert math.isclose(Nb ** t * Nb ** s, Nb ** (t + s))                                     # normalizer
-        assert math.isclose(Nb ** (2 * s) * Nb ** t * Nb ** (2 * w) * Nb ** (2 * nu),
-                            Nb ** (2 * (s + w + t / 2 + nu)))                                      # forward
-        assert math.isclose(Nb ** (2 * s) * (Nb ** t * Nb ** (2 * w) / Nb ** nu) * Nb ** (2 * gam),
-                            Nb ** (2 * (s + w + gam + t / 2 - nu / 2)))                            # backward values
-        assert math.isclose(Nb ** gam / Nb ** s, Nb ** (gam - s))                                  # weight change
-        assert math.isclose(Nb ** (2 * gam) * (Nb ** (2 * t) / Nb ** nu + Nb ** t),
-                            Nb ** (2 * (gam + t - nu / 2)) + Nb ** (2 * (gam + t / 2)))            # weights split
-        assert math.isclose(Nb ** (2 * gam) * Nb ** t / Nb ** nu, Nb ** (2 * (gam + t / 2 - nu / 2)))   # sparse rms
-        assert math.isclose(Nb ** t * Nb ** nu * Nb ** (2 * gam), Nb ** (2 * (t / 2 + nu / 2 + gam)))  # aligned

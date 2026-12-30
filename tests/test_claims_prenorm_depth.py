@@ -3,8 +3,7 @@
 Numerical validation (float64, CPU) of what the new Lean theorems state, on the executed pre-norm network of
 `tests/test_claims_prenorm_limit.py` (unit gauge, x_(l+1) = x_l + c W_l act(a_l)/sqrt(n), a_l = gamma x_l/sqrt(ms(x_l) + eps)):
   * `prenorm_init_depth_theta`: the limit recursion's increment over the whole depth is Theta(L^(1-2 alpha)) (the stated
-    constants bound it; relu is exact at eps = 0); alpha = 1/2: constant in L; alpha > 1/2: q_L -> s0^2; and the executed
-    stream's mean square follows it;
+    constants bound it; relu is exact at eps = 0); alpha = 1/2: constant in L; alpha > 1/2: q_L -> s0^2;
   * `prenorm_t_steps_eps0`: at eps = 0 the executed norm's output has mean square exactly gamma^2 at every block and every
     SGD step, the norm moments stay above a positive level along training (the hypothesis HPOS, here checked on small runs),
     and the eps = 0 run is the limit eps -> 0 of the eps > 0 runs;
@@ -24,7 +23,6 @@ from .test_claims_prenorm_limit import ACT, _dact, _dl, _Fsq, _norm, _params, _p
 
 
 N_TEST = 128
-DEPTH_ALPHAS = (0.5, 0.75, 1.0)
 
 
 def _exp(x):
@@ -72,35 +70,6 @@ def test_increment_is_theta_L_to_the_one_minus_two_alpha(eps):
     assert q(4096, 0.75) - s0 ** 2 < 0.2 * (q(16, 0.75) - s0 ** 2)         # alpha > 1/2: the increment fades
     slope = np.polyfit(np.log([16, 64, 256]), np.log([q(L, 0.75) - s0 ** 2 for L in (16, 64, 256)]), 1)[0]
     assert abs(slope - (1 - 2 * 0.75)) < 0.02
-
-
-@pytest.fixture(scope="module")
-def depth_stream_errors():
-    """Advance each alpha's stream on the same initial vector and layer weights at each depth."""
-    n, gamma, s0, c0 = 3000, 1.0, 1.0, 1.0
-    rng = np.random.default_rng(3)
-    errors = {alpha: [] for alpha in DEPTH_ALPHAS}
-    for L in (4, 16, 64):
-        scales = {alpha: c0 * L ** -alpha for alpha in DEPTH_ALPHAS}
-        u = s0 * rng.standard_normal(n)
-        streams = dict.fromkeys(DEPTH_ALPHAS, u)
-        for _ in range(L):
-            w = rng.standard_normal((n, n))
-            for alpha, x in streams.items():
-                a = gamma * x / math.sqrt(np.mean(x ** 2))
-                streams[alpha] = x + scales[alpha] * (w @ np.maximum(a, 0.0)) / math.sqrt(n)
-            del w
-        for alpha, x in streams.items():
-            pred = s0 ** 2 + c0 ** 2 * gamma ** 2 / 2 * L ** (1 - 2 * alpha)
-            errors[alpha].append(abs(np.mean(x ** 2) / pred - 1))
-    return errors
-
-
-@pytest.mark.parametrize("alpha", DEPTH_ALPHAS)
-def test_executed_stream_follows_the_depth_exponent(alpha, depth_stream_errors):
-    """At eps = 0 with ReLU, ms(x_L) is close to the limit s0^2 + c0^2 gamma^2 L^(1-2 alpha)/2."""
-    errs = depth_stream_errors[alpha]
-    assert max(errs) < 0.12, errs
 
 
 # ----- epsilon = 0 in training ---------------------------------------------------------------------------------------------

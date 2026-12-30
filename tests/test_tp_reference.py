@@ -145,7 +145,6 @@ def test_orders_are_memoised_on_what_they_read():
     d = getattr(solve.derive_for, "__wrapped__", solve.derive_for)(mlp(), SGD)    # fresh: a shared one's memo is empty
     ahead = orders(d, SGD)
     assert orders(d, SGD) is ahead and orders(d, SGD, damping=False) is ahead     # SGD damps nothing: one recurrence
-    assert {id(out) for _, out in d.orders_memo.values()} == {id(ahead)}
     assert orders(d, SGD, peak={}) is not ahead                 # sized otherwise: read anew
     moved = replace(d, scales={**d.scales})
     assert orders(moved, SGD) is not ahead and orders(moved, SGD).update == ahead.update

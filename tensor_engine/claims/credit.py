@@ -87,6 +87,7 @@ BRIDGES = {
     'grouped_member_sum': 'conditional',
     'hyper_depth_bound': 'one-sided',
     'hyper_depth_sum_coherent': 'rule',
+    'hyper_deviation_sum': 'conditional',
     'hyper_stream_deviation': 'conditional',
     'independent_update_action': 'conditional',
     'key_position_null': 'rule',

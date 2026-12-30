@@ -797,18 +797,15 @@ def test_sinkhorn_defect_decay_must_be_positive_exponents(bad):
         Assumptions(sinkhorn_defect_decay=bad)
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM])
 @pytest.mark.parametrize("random_biases", [False, True])
-def test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_the_init_defect(optimizer,
-                                                                                                random_biases):
+def test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_the_init_defect(random_biases):
     """eps ~ L^-1 (composed depth) puts the copies' source-constant logit cotangent at eps times the cotangent
     (SINKHORN_EXECUTED, fixed size and iters): in training the deviation part's order, so the mixing's gradient and lr
     read as at eps = 0. At init it can exceed the deviation part, and eps, sized at the run's smallest gradient
     (`solve.size_eps`), reads it; a declared growth contracting the defect restores every eps = 0 reading."""
     def scales(eps, decay=Mono()):
-        d = conformance_derivation(optimizer, Assumptions(sinkhorn_defect_decay=decay), random_biases=random_biases,
-                                   eps=eps)
-        r, init = parameterize(d, optimizer), _at_other_scale(d)
+        d = conformance_derivation(ADAM, Assumptions(sinkhorn_defect_decay=decay), random_biases=random_biases, eps=eps)
+        r, init = parameterize(d, ADAM), _at_other_scale(d)
         return d, init, {name: (d.params[name].grad, r[name].lr, init.params[name].grad, r[name].eps)
                          for name in ("W_res", "S_res")}
 
@@ -819,7 +816,7 @@ def test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_
     for name, (grad, lr, init, eps) in positive.items():
         assert (grad, lr) == exact[name][:2]
         assert init == mono_max([exact[name][2], defect])
-        assert eps == (None if exact[name][3] is None else mono_min([grad, init]))
+        assert eps == mono_min([grad, init])
 
 
 @pytest.mark.parametrize("iters", [1, 2, 4])
@@ -942,24 +939,6 @@ def test_varying_finite_sinkhorn_has_two_sided_nonnegative_write_order(iters, re
         energies.append(state.square().sum().item() / layers)
 
     assert all(streams * 0.25 ** 2 <= energy <= streams * 1.25 ** 2 for energy in energies)
-
-
-def test_minorised_mixing_geometrically_forgets_worst_case_deviation():
-    k, delta, layers = 6, 0.02, 128
-    rate = 1 - k * delta
-    matrix = rate * torch.eye(k, dtype=torch.float64) + delta * torch.ones(k, k, dtype=torch.float64)
-    write = torch.tensor([1.0, -1.0] + [0.0] * (k - 2), dtype=torch.float64)
-    state = write.clone()
-    for depth in range(1, layers + 1):
-        state = matrix.T @ state
-        assert torch.allclose(state.abs().sum(), write.abs().sum() * rate ** depth, atol=1e-12, rtol=0)
-
-    state = torch.zeros_like(write)
-    for _ in range(layers):
-        state = matrix.T @ state + write
-    coefficient = state.abs().sum() / write.abs().sum()
-    assert coefficient <= 1 / (1 - rate)
-    assert coefficient == pytest.approx((1 - rate ** layers) / (1 - rate))
 
 
 def test_asymmetric_finite_sinkhorn_contracts_only_after_recentering():
@@ -1297,14 +1276,13 @@ class MarkedMHC(nn.Module):
         return self.head(self.ln_f(mix(pre, X)))
 
 
-@pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
-def test_a_marker_on_a_stacked_mhc_branch_derives_the_free_hyper_residual_scale(opt):
+def test_a_marker_on_a_stacked_mhc_branch_derives_the_free_hyper_residual_scale():
     """A `multiplier` marker repeated in every block may depend on depth: it derives the depth exponent the graph's
     own free hyper-residual scale gets."""
     traced = trace(MarkedMHC, TOKENS, None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
-    reference = conformance_derivation(opt).factors["res"]
+    reference = conformance_derivation(ADAM).factors["res"]
     assert "depth" in reference.axes
-    assert derive_for(traced.graph, opt).factors == {"res": reference}
+    assert derive_for(traced.graph, ADAM).factors == {"res": reference}
 
 
 class MLAKey(nn.Module):

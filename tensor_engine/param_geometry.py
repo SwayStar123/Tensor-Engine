@@ -59,6 +59,7 @@ class LookupLaw:
     share: Callable[[Mono, Mono], Mono]
     collision: Callable[[Mono, Mono], Collision | None]
     stated: Callable[[Mono, Mono], tuple[Stated, ...]]
+    distinct_share: bool  # the certificate reads a falling share under distinct uses (`Lookup.readShare`)
 
 
 def _token_law(size: Mono, uses: Mono) -> tuple[Stated, ...]:
@@ -102,8 +103,9 @@ def _position_collision(size: Mono, uses: Mono) -> Collision | None:
 # 1 / size of the uses and two share it with chance 1 / size (size: the ids reached, `lookup_ids`); a position index
 # `_position_share` and `_position_collision`
 LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size,
-                                       lambda size, uses: Collision(-size, _token_law(size, uses)), _token_law),
-                    POSITION_INDEX: LookupLaw(_position_share, _position_collision, _position_law)}
+                                       lambda size, uses: Collision(-size, _token_law(size, uses)), _token_law,
+                                       distinct_share=False),
+                    POSITION_INDEX: LookupLaw(_position_share, _position_collision, _position_law, distinct_share=True)}
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
 

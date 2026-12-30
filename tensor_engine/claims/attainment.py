@@ -897,10 +897,10 @@ def readings_lean() -> str:
             ",\n".join(f"  ({_string(n)}, {_strings(gates)})" for n, gates in decided) + "\n]\n\n"
             "/-- The premise under which a lower replay of a change may keep its attained terms only. -/\n"
             f"def noncancellingChange : String := {_string(NONCANCELLING_CHANGE_TERMS.name)}\n\n"
-            "/-- `param_geometry.LOOKUP_ENCODINGS`: each column-lookup encoding and whether two uses of one example\n"
-            "    never hold one id (its `collision` None). -/\n"
+            "/-- `param_geometry.LOOKUP_ENCODINGS`: each column-lookup encoding and whether its falling share\n"
+            "    relies on distinct uses (`Lookup.readShare`). -/\n"
             "def lookupLaws : List (String × Bool) := [" + ", ".join(
-                f"({_string(e)}, {str(law.collision is None).lower()})" for e, law in LOOKUP_ENCODINGS.items()) + "]\n\n"
+                f"({_string(e)}, {str(law.distinct_share).lower()})" for e, law in LOOKUP_ENCODINGS.items()) + "]\n\n"
             "/-- The claim a lookup's `read_share` reads (`rulelang.vocabulary.read_share`), and the premise its falling share\n"
             "    of shared ids rests on (`Lookup.needsLaw`). -/\n"
             f"def lookupRows : String := {_string(LINEAR_LOOKUP_ROWS.name)}\n\n"
