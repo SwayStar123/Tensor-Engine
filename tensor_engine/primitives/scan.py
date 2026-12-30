@@ -10,7 +10,7 @@ from ..assumptions import Stated
 from ..exponents import ONE, is_mono
 from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
-from ..index_maps import IndexMap, Map
+from ..index_maps import IndexMap, Map, at_least
 from ..defn import term
 from .base import (first_order, NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples,
                    own_first, passes, rescaled, restricted)
@@ -45,7 +45,8 @@ GROWING_PRODUCT = ("a product of a growing number of O(1) factors is no power la
 
 @dataclass(frozen=True)
 class _Ordered:
-    """Dimension-free slot references survive graph comparison and index-space substitution."""
+    """Each result is one instruction directly on slots, as checked by translation.
+    Dimension-free slot references survive graph comparison and index-space substitution."""
     instructions: tuple[tuple[str, tuple[int, ...]], ...]
 
     @classmethod
@@ -67,8 +68,12 @@ def _check(program, fn, axis, labels):
 
     if not core.available():
         raise DerivationError(f"{core.UNAVAILABLE.name}: cannot certify an ordered scan")
+    # A counted literal has scale ONE even at zero. Inferred lengths are checked by the unroller.
+    position = labels[axis]
+    if position.count != ONE or position.extent != "infer" and not at_least(position.extent, 1):
+        raise DerivationError("ordered scan requires a physical layout with a nonempty fixed position axis")
     if (fn != "sum" or type(program) is not term.Rec or len(program.args) != 1
-            or labels[axis].count != ONE or len(labels) != len(program.labels)
+            or len(labels) != len(program.labels)
             or not all(_axis(a, b) for a, b in zip(labels, program.labels))):
         raise DerivationError("ordered scan requires a fixed position sum")
     port, = program.args

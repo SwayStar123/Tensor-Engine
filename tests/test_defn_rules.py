@@ -153,6 +153,16 @@ def test_a_prefix_needs_a_fixed_physical_extent_even_after_a_slice():
         with pytest.raises(DerivationError, match="physical layout"):
             graph.define(t.Defn(rec), [y], "prefix")
 
+    # A gather fixes the exact length; zero and two have the same count exponent.
+    empty = graph.slice(h, h.dims, "none", position_index=(1, ()))
+    pair = graph.slice(h, h.dims, "pair", position_index=(1, (0, 0)))
+    for build, name in ((lambda x, n: graph.define(t.Defn(rec), [x], n), "defined"),
+                        (lambda x, n: graph.scan(x, n, "sum", 1, program=rec), "direct")):
+        with pytest.raises(DerivationError, match="physical layout"):
+            build(empty, name)
+        assert name not in graph.tensors
+        assert build(pair, name).physical_layout == ("batch", 2, d)
+
 
 def test_a_translation_preserves_recurrent_rounding_in_both_directions():
     import torch
@@ -219,6 +229,8 @@ def _ordered(graph, h, name):
 def test_ordered_prefixes_preserve_the_symmetric_exponents_of_two_coupled_arms():
     from tensor_engine import ADAM, derive_for, parameterize
     from tensor_engine.objectives import CROSS_ENTROPY
+    from tensor_engine.parameterization import COEFFICIENTS
+    from tests.test_generality import output_scales
 
     def coefficients(scan, reverse=False):
         g = Graph()
@@ -229,11 +241,14 @@ def test_ordered_prefixes_preserve_the_symmetric_exponents_of_two_coupled_arms()
         y = g.contract(a, b, over=d, name="s")
         g.loss(g.linear(g.add(a, b, "sum"), k, "S"), CROSS_ENTROPY)
         g.loss(y, CROSS_ENTROPY)
-        rules = parameterize(derive_for(g, ADAM), ADAM)
-        return [(rules[n].init_std, rules[n].lr) for n in ("U", "W")]
+        result = derive_for(g, ADAM)
+        rules = parameterize(result, ADAM)
+        values = {n: tuple(getattr(rule, field) for field in COEFFICIENTS) for n, rule in rules.items()}
+        return values, [output_scales(result, x) for x in (u, w)]
 
     reference = coefficients(lambda g, x, n: g.scan(x, n, "sum", 1))
-    assert reference[0] == reference[1]
+    values, scales = reference
+    assert values["U"] == values["W"] and scales[0] == scales[1]
     assert coefficients(_ordered) == coefficients(_ordered, True) == reference
 
 
