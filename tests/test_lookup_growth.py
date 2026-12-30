@@ -79,20 +79,21 @@ def test_growing_one_hot_dim_derives_like_a_fixed_one(opt):
 def test_growing_position_table_and_tied_head(opt):
     """A zero-init position-index table over a growing dim reads as one entry too (no n^-1/2 anywhere); a tied head
     makes the matrix a dense use as well, but the lookup's own init is still Theta(1). The embedding's rule carries the
-    premises of the sum's change row its change crosses (`sum_change_readings`), which its plain rule's own change
-    replay already states, and over-carries W_h's forward ones and the kink flag (no law crosses the zero-init summand:
-    `onset._singular_kinks`)."""
+    premises of the sum's change row its change crosses (`sum_change_readings`: the signed sum's noncancellation, which
+    the plain embedding, adding nothing, does not state), and over-carries W_h's forward ones, the kink flag (no law
+    crosses the zero-init summand: `onset._singular_kinks`) and the sum's init separation (its summand is zero there)."""
     d, positions = _rules(lookup_mlp(positions=True), opt)
     _, plain = _rules(lookup_mlp(), opt)
     assert replace(positions["embed"], assumes=()) == replace(plain["embed"], assumes=())
     assert set(plain["embed"].assumes) <= set(positions["embed"].assumes)
     carried, plain_carried = ({s.name for s in r["embed"].assumes} for r in (positions, plain))
     readings = sum_change_readings(d, "embed+pos")
-    flag = OVER_CARRIES[("position table", "embed", "kink")][0]
+    flag = set().union(*(OVER_CARRIES[("position table", "embed", why)][0] for why in ("kink", "init sum")))
     assert flag <= carried - plain_carried
-    # the plain embedding's own change replay already states the sum's readings (Cert.lowerReplay): none is gained
-    assert readings <= plain_carried
-    assert_carriers(carried - plain_carried - flag, set(), ("position table", "embed"))
+    # the sum's change row rests on SUM_SEPARATION since 06cdb37 (signed sums' lower bound, `noncancel_correlated`):
+    # the sum's own premise, which the embedding's change crosses and the plain embedding has no sum to state
+    assert readings == {"signed sum separation"} and not readings & plain_carried
+    assert_carriers(carried - plain_carried - flag, readings, ("position table", "embed"))
     assert positions["pos_embed"].init_std is None
     assert positions["pos_embed"].lr == plain["embed"].lr
     assert d.forward["pos_embed"] == d.delta["pos_embed"] == ONE

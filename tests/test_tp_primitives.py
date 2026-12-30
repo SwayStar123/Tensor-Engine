@@ -1695,6 +1695,11 @@ def test_fixed_table_values_and_broadcast_vjps(kind, divide, rsqrt, storage, bro
     else:
         attrs.update(buffer="table", physical_rank=3, buffer_order=(0, 1, 2))
         buffers = {"table": table}
+    if storage == "buffer" and divide:
+        # a divisor loaded at each scale has no entries to certify at every execution precision (`bounds.known_scale`)
+        with pytest.raises(DerivationError, match="need a certified nonzero denominator for the executed table"):
+            _buffer_limit_model(kind, attrs, buffers=buffers)
+        return
     model, op = _buffer_limit_model(kind, attrs, buffers=buffers)
     gen = torch.Generator().manual_seed(41)
     value = Series()
@@ -1937,7 +1942,6 @@ def test_fixed_buffer_training_matches_graph_model(optimizer, positions):
     selection = (("getitem", (slice(None, ("input", "x", 1)),)), ("unsqueeze", (0,)))
     for node in (scaled, shifted):
         node.producer.attrs.update(buffer="table", table_selection=selection)
-    scaled.producer.attrs["table_divide"] = True
     graph.loss(graph.linear(shifted, graph.dim("out"), "readout"), CROSS_ENTROPY)
     base = {"in": 4, "hidden": 6, "out": 3}
     buffers = {"omega": torch.tensor([0.8, 0.3, 0.02], dtype=torch.float64),
