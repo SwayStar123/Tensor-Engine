@@ -3318,10 +3318,21 @@ def _first(graph, kind: str) -> int:
     return next(i for i, op in enumerate(graph.ops) if op.kind == kind)
 
 
-def _line_edit(kind: str, head: str, change):
-    """An edit of the first ``kind`` op's line starting ``head`` (`op` or `wit`) through ``change(op, line)``."""
+def _shared_dim(graph) -> int:
+    """The first op whose term holds two labels on one dim."""
+    return next(i for i, op in enumerate(graph.ops) if (v := term_witness.valued(op)) is not None and
+                len([lab.dim for lab in v[1] if lab.dim is not None]) > len({lab.dim for lab in v[1] if lab.dim}))
+
+
+def _pick(kind):
+    """The op a plant edits: the first of ``kind``, or ``kind`` itself where it picks."""
+    return kind if callable(kind) else lambda graph: _first(graph, kind)
+
+
+def _line_edit(kind, head: str, change):
+    """An edit of the picked op's line starting ``head`` (`op` or `wit`) through ``change(op, line)``."""
     def edit(graph, line):
-        i = _first(graph, kind)
+        i = _pick(kind)(graph)
         return change(graph.ops[i], line) if line.startswith(f"{head} {i} ") else line
     return edit
 
@@ -3398,7 +3409,7 @@ TERM_PLANTS = {
                 "prog", DIFFERS),
     "output": (_line_edit("act", "wit", _raw("y", _moved)), "act", "vt", DIFFERS),
     "extent below 2": (_line_edit("act", "wit", _raw("ve", _batch_one)), "act", "vt", "a label of extent below 2"),
-    "dims not apart": (_line_edit("linear", "wit", _raw("ve", _same_dim_apart)), "linear", "vt",
+    "dims not apart": (_line_edit(_shared_dim, "wit", _raw("ve", _same_dim_apart)), _shared_dim, "vt",
                        "its extents do not tell its dims apart"),
     "no witness": (_dropped, "act", "vt", "no witness"),
     "two witnesses": (_doubled, "act", "vt", "two witnesses"),
@@ -3432,7 +3443,7 @@ def test_a_term_its_witness_does_not_bind_is_unbound_with_its_reason(plant):
     that break the term's labels, an untied factor leaf or a broken input floor leaves that op's term (or program)
     unbound with its reason; every other op stays bound."""
     edit, kind, key, reason = TERM_PLANTS[plant]
-    i = _first(_emitted()[0].graph, kind)
+    i = _pick(kind)(_emitted()[0].graph)
     bound = _bound_terms(edit)
     assert bound[key][i] == reason
     assert set(bound[key].values()) - {reason} == {"ok"} and list(bound[key].values()).count(reason) == 1
