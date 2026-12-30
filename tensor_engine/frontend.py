@@ -2602,11 +2602,10 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
         return
     held = {name: p.detach().clone() for name, p in zero.items()}
     generator = torch.Generator().manual_seed(CHECK_SEED)
-    try:
-        with torch.no_grad():
-            for p in zero.values():
-                drawn = torch.randn(p.shape, generator=generator, dtype=p.dtype).to(p.device)
-                p.copy_(torch.where(p == 0, drawn / math.sqrt(p.shape[-1] if p.ndim else 1), p))
+    try:      # through ``.data``: views of a parameter the module holds (taken under no_grad) stay valid
+        for p in zero.values():
+            drawn = torch.randn(p.shape, generator=generator, dtype=p.dtype).to(p.device)
+            p.data.copy_(torch.where(p.data == 0, drawn / math.sqrt(p.shape[-1] if p.ndim else 1), p.data))
         try:
             _check_graph_at(traced, model, inputs, gm, _exact_record(gm, inputs), ratios)
         except FrontendError as error:
@@ -2614,9 +2613,8 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
                                 "forward holds a gradient the trace does not see (e.g. torch.no_grad() or a custom "
                                 "autograd.Function backward) behind them") from error
     finally:
-        with torch.no_grad():
-            for name, p in zero.items():
-                p.copy_(held[name])
+        for name, p in zero.items():
+            p.data.copy_(held[name])
 
 
 def _check_graph_at(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphModule,
@@ -9253,9 +9251,7 @@ class _Builder:
             raise FrontendError(f"{n.name}: dividing a constant by a tensor (a reciprocal) is not supported")
         self.reject_runtime_literal(n.args[k], n.name)
         cs = c if isinstance(c, tuple) else self.literal(n, k)    # as each build traced it
-        if not divide and any(v == 0 for v in cs):
-            if not all(v == 0 for v in cs):
-                raise FrontendError(f"{n.name}: a constant multiplier zero in some builds only has no power law")
+        if not divide and all(v == 0 for v in cs):      # zero in some builds only: no power law (`factor`)
             return replace(x, tensor=self.g.zero(x.tensor, n.name))     # exactly zero, as a zero fixed table
         if divide:
             cs = tuple(1 / v for v in cs)
