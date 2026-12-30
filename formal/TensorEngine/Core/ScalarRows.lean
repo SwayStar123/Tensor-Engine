@@ -122,6 +122,16 @@ def broadcastReply (users : List Broadcast) (varies : List Nat) : Broadcast × B
 def fixedSlices (xs : List (Rat × List Rat)) : Bool :=
   xs.all fun (a,line) => line.all (· == a)
 
+def freshSources : List Nat → Array Bool → Bool
+  | [], _ => true
+  | i :: is, seen =>
+    if seen[i]?.getD true then false else freshSources is (seen.setIfInBounds i true)
+
+/-- The score is vertex 0; each activation or trainable-parameter incidence has a
+    separate edge into its consumer, including repeated uses by that same consumer. -/
+def singlePaths (edges : List (Nat × Nat)) :=
+  freshSources (0 :: edges.map Prod.fst) (Array.replicate (edges.length + 1) false)
+
 /-- A nonempty piece concatenated along a particular axis. The encoder binds these
     indices to Cat, and the padding indices to moves inserting negative infinity. -/
 structure Windows where

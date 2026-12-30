@@ -125,6 +125,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.window_cap
 #print axioms Scalar.released_sound
 #print axioms Scalar.softmax_safe
+#print axioms Scalar.singlePaths_sound
 #print axioms Scalar.fixedSlices_iff
 #print axioms Scalar.broadcastReply_sound
 #print axioms Scalar.sourceAt_sound

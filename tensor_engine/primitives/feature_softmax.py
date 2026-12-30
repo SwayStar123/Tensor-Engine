@@ -446,21 +446,32 @@ def block(graph, x, name, row):
 
 
 def _check_joint_paths(x):
-    """The row law reads each change separately. Even affine paths of a tied shift can cancel.
-    Share the upstream parameter sets as bitsets over the current graph revision."""
-    known, indices = table("score paths"), table("score parameter numbers")
-    for step in _upstream(x, known):
-        used = 0
-        if step.param is not None and step.param.trainable:
-            key = step.param.name
-            used = 1 << indices.setdefault(key, len(indices))
-        for t in step.inputs:
-            incoming = known.get(t.producer, 0)
-            if used & incoming:
-                raise DerivationError(f"{x.name}: need joint broadcast incidence for a parameter reaching "
-                                      "the scores by more than one path")
-            used |= incoming
-        known[step] = used
+    """No joint law for shifts reaching a row by multiple paths. Each input occurrence
+    is an edge, including two ports of the same consumer (singlePaths_sound)."""
+    from ..defn.scalar import _list
+    known = table("single score paths")
+    if x.producer is None or x.producer in known:
+        return
+    steps = _upstream(x)
+    ids = {x.producer: 0}
+
+    def vertex(source):
+        return ids.setdefault(source, len(ids))
+
+    def edges():
+        for step in steps:
+            target = vertex(step)
+            if step.param is not None and step.param.trainable:
+                yield f"{vertex(step.param.name)} {target}"
+            for t in step.inputs:
+                if t.producer is not None:
+                    yield f"{vertex(t.producer)} {target}"
+
+    if core.ask("scalar.paths " + _list(edges())) != "1":
+        raise DerivationError(f"{x.name}: need joint broadcast incidence for score paths sharing "
+                              "an intermediate or parameter")
+    # Edge uniqueness also holds in every upstream subgraph.
+    known.update(dict.fromkeys(steps))
 
 
 @dependent

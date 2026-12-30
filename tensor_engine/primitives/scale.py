@@ -86,6 +86,8 @@ class Scale(Primitive):
         # a shift s becomes s * c: the same at every position where c is, constant along the keys where c is one scalar
         kinds = {POSITION} if position_map(op).rows == 1 else set()
         shifts = additive_shifts(out) if self.scalar_function(op) == () else passes(out, kinds)
+        if ANY not in out and broadcasts(out) and not bounds.known_scale(op, term_for(self, op).out):
+            raise DerivationError(f"{op.output.name}: broadcast transport needs a certified nonzero multiplier")
         if ANY not in out and broadcasts(out) and not broadcasts(shifts):
             # A multiplier reading only permitted coordinates takes every admitted shift to another.
             support = _table_support(op, term_for(self, op))

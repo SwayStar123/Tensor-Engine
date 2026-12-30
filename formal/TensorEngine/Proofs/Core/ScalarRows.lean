@@ -582,6 +582,67 @@ private theorem shift_sound {r : RowSite} {size e m d sink} {varies : List Nat} 
   simp_rw [same, Real.exp_add, ← Finset.sum_mul]
   rw [mul_div_mul_right _ _ (Real.exp_ne_zero (-shift)),mul_div_mul_right _ _ (Real.exp_ne_zero (offset j))]
 
+private theorem freshSources_nodup {xs seen} (ok : freshSources xs seen) :
+    xs.Nodup ∧ ∀ x ∈ xs, seen[x]?.getD true = false := by
+  induction xs generalizing seen with
+  | nil => simp
+  | cons i xs ih =>
+    simp only [freshSources] at ok
+    split at ok
+    · contradiction
+    rename_i fresh
+    obtain ⟨distinct,rest⟩ := ih ok
+    have absent : i ∉ xs := by
+      intro hi
+      have h := rest i hi
+      simp [Array.getElem?_setIfInBounds] at h
+      split at h <;> contradiction
+    refine ⟨List.nodup_cons.mpr ⟨absent,distinct⟩,?_⟩
+    intro x h
+    rcases List.mem_cons.mp h with rfl | m
+    · exact Bool.eq_false_iff.mpr fresh
+    simpa [Array.getElem?_setIfInBounds, show i ≠ x from fun e => absent (e ▸ m),
+      show x ≠ i from fun e => absent (e ▸ m)] using rest x m
+
+/-- An edge chain terminating at the score. -/
+inductive ScorePath (edges : List (Nat × Nat)) : Nat → List Nat → Prop
+  | done : ScorePath edges 0 []
+  | via {i j tail} : (i,j) ∈ edges → ScorePath edges j tail → ScorePath edges i (j :: tail)
+
+private theorem next_unique {edges : List (Nat × Nat)} {i j k}
+    (nd : (edges.map Prod.fst).Nodup) (a : (i,j) ∈ edges) (b : (i,k) ∈ edges) :
+    j = k := by
+  induction edges with
+  | nil => contradiction
+  | cons head tail ih =>
+    obtain ⟨absent,rest⟩ := List.nodup_cons.mp nd
+    rcases List.mem_cons.mp a with ha | ha <;> rcases List.mem_cons.mp b with hb | hb
+    · exact (Prod.mk.inj (ha.trans hb.symm)).2
+    · subst head
+      exact False.elim (absent (List.mem_map.mpr ⟨_,hb,rfl⟩))
+    · subst head
+      exact False.elim (absent (List.mem_map.mpr ⟨_,ha,rfl⟩))
+    exact ih rest ha hb
+
+/-- No input is read twice by one consumer, and every parameter has at most one
+    sequence of consumers leading to the score. No inference about nonzero values. -/
+theorem singlePaths_sound {edges} (ok : singlePaths edges) :
+    (edges.map Prod.fst).Nodup ∧ ∀ i a b, ScorePath edges i a → ScorePath edges i b → a = b := by
+  obtain ⟨zero,nd⟩ := List.nodup_cons.mp (freshSources_nodup ok).1
+  refine ⟨nd,?_⟩
+  intro i a b left right
+  induction left generalizing b with
+  | done =>
+    cases right with
+    | done => rfl
+    | via e _ => exact False.elim (zero (List.mem_map.mpr ⟨_,e,rfl⟩))
+  | via e _ ih =>
+    cases right with
+    | done => exact False.elim (zero (List.mem_map.mpr ⟨_,e,rfl⟩))
+    | via f rest =>
+      cases next_unique nd e f
+      exact congrArg (_ :: ·) (ih _ rest)
+
 theorem fixedSlices_iff (xs : List (Rat × List Rat)) :
     fixedSlices xs ↔ ∀ a line, (a,line) ∈ xs → ∀ x ∈ line, x = a := by
   simp [fixedSlices,List.all_eq_true]
