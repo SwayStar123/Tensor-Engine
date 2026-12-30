@@ -212,14 +212,21 @@ def _centred(graph: Graph) -> dict[Op, int]:
         return {}
 
     def rule(op, copies):
-        return copy.constant_slots(op, terms[op], [copies[t.name] for t in op.inputs])
+        ins = [copies[t.name] for t in op.inputs]
+        zeros = [s.zero for s in ins]
+        if (shift := shifts.get(op)) is not None and core.available() and copy.covered(shift.axes, ins[shift.i].exact):
+            zeros[shift.i] = True
+        # A structural zero is constant everywhere, including when added back to a live operand.
+        if terms[op] is not None and of(op).forward_zero(op, zeros, False if op.param else None):
+            return copy.Slots(frozenset(copy.slots(op.output, terms[op].out.labels).values()), zero=True)
+        return copy.constant_slots(op, terms[op], ins)
 
     def common(x, prev, start, ops):
         return x.common(prev[start.output.name], *(prev[r.output.name] for r in ops))
 
     # Each stream slot may lose exactness and acquire the packed and split warnings.
     height = max(len(t.dims) + len(t.placement or t.physical_layout or ()) for t in graph.tensors.values())
-    copies = forward_sweep(graph, rule, lambda name: copy.Slots(), common, height=max(1, 3 * height))
+    copies = forward_sweep(graph, rule, lambda name: copy.Slots(), common, height=1 + 3 * height)
     return centred_copies(shifts, copies)
 
 

@@ -121,8 +121,8 @@ KINDS = get_args(Kind)
 
 
 def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple, tuple]:
-    """The input labels in executed axis order (a run of position axes the reduction names is one label; without its
-    rank, or without a layout, where a trailing reduction's recorded rank is unused, one absorbing run of the rest),
+    """The input labels in executed axis order (one per named position axis; for trailing reductions
+    without a recorded layout, one absorbing run of positions),
     the labels the statistic reduces and one label per executed axis. The kernel reduces exactly the reduction's
     executed axes (`Reduction.executed`): a named axis that does not hold its extent refuses, as does a recorded rank
     the layout does not fit."""
@@ -145,28 +145,14 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     scales = {a: e.scale for e, a in zip(reduction.extents, axes) if isinstance(e, Count) and e.expr != "batch"}
     batch = next((e.scale for e in reduction.extents if isinstance(e, Count) and e.expr == "batch"), None)
     b = term.Label("b", term.BATCH, count=batch)
-    groups: list[list[int]] = []
-    for a in sorted(scales):
-        if groups and a == groups[-1][-1] + 1:
-            groups[-1].append(a)
-        else:
-            groups.append([a])
-
-    def run(g):
-        # A recorded fixed position run also witnesses nonempty reduction support for the divisor guard.
-        fixed = layout is not None and len(layout) == rank and all(type(layout[k]) is int for k in g)
-        extent = math.prod(layout[k] for k in g) if fixed else "infer"
-        return term.Label(f"p{g[0]}", term.POSITION, count=sum((scales[k] for k in g), ONE),
-                          width=len(g), extent=extent)
-
-    runs = {}
-    for g in groups:
-        runs.update(dict.fromkeys(g, run(g)))
 
     def position(k: int) -> "term.Label":
-        return runs.get(k) or term.Label(f"p{k}", term.POSITION, width=1)
-    entries = _entries(x, reduction, channel, name, features, b, position, rank, axes)
-    order = tuple(lab for k, lab in enumerate(entries) if k == 0 or lab != entries[k - 1])
+        # Never fuse separately indexed positions. A recorded count also witnesses nonempty support.
+        fixed = layout is not None and len(layout) == rank and type(layout[k]) is int
+        return term.Label(f"p{k}", term.POSITION, count=scales.get(k), width=1,
+                          extent=layout[k] if fixed else "infer")
+
+    order = entries = _entries(x, reduction, channel, name, features, b, position, rank, axes)
     if reduction.axes is None:
         generic = term.laid_out(x, features, b, layout=layout)  # one position run absorbs any extra axes
         if sum(lab.sort == term.POSITION and lab.dim is None for lab in generic) <= 1:
@@ -242,7 +228,7 @@ def _gain_labels(dims: tuple, channel: int | None, name: str, order: tuple, entr
 
 
 def _shift(x, xs, reduction, entries):
-    """Use every executed coordinate, even when the arithmetic binds a whole run under one label."""
+    """Only coordinates that can change within one executed statistic need a copy proof."""
     from ..index_maps import at_least
 
     slots = copy.slots(x, xs.labels)

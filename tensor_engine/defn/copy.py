@@ -21,11 +21,13 @@ class Slots(NamedTuple):
     exact: frozenset = frozenset()
     packed: frozenset = frozenset()  # a varying digit and copies in one axis
     split: frozenset = frozenset()   # a split may expose the copies
+    zero: bool = False
 
     def common(self, *others):
         return Slots(self.exact.intersection(*(s.exact for s in others)),
                      self.packed.union(*(s.packed for s in others)),
-                     self.split.union(*(s.split for s in others)))
+                     self.split.union(*(s.split for s in others)),
+                     self.zero and all(s.zero for s in others))
 
 
 def _axes(labels):

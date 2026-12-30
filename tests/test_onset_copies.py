@@ -37,6 +37,8 @@ def _expand(x, n):
 
 @pytest.mark.parametrize("move,over,width,live", [
     pytest.param(_expand, int, None, False, id="expand"),
+    pytest.param(lambda x, n: _expand(x, 4) + x * nn.functional.layer_norm(_expand(x, 4), (4,)),
+                 lambda n: 4, None, False, id="zero-add"),
     pytest.param(lambda x, n: _expand(x, n) + x[..., 1:2], int, None, False, id="broadcast"),
     pytest.param(lambda x, n: x[..., :1].repeat(1, 1, n), int, None, False, id="repeat"),
     pytest.param(lambda x, n: x[..., :1].repeat_interleave(n, dim=-1), int, None, False, id="interleave"),
@@ -156,7 +158,8 @@ def test_shift_only_removes_the_covered_origin():
 
 
 @pytest.mark.parametrize("ids,live", [([0, 0, 0], False), ([0, 0, 1], True)])
-def test_gather_on_both_axes_of_a_position_run(ids, live):
+@pytest.mark.parametrize("rms", [False, True])
+def test_gather_on_both_axes_of_a_position_run(ids, live, rms):
     from tensor_engine.primitives import of
 
     g = Graph()
@@ -166,14 +169,21 @@ def test_gather_on_both_axes_of_a_position_run(ids, live):
     a = g.slice(x, (d,), "a", position_index=(1, [0, 0]))
     b = g.slice(a, (d,), "b", position_index=(2, ids))
     axes = Reduction.of(g, (Count(g.counts.seq, 2), Count(g.counts.seq, 3)), "h", ((1, 2), 4))
+    if rms:
+        b = g.norm(b, "r", gain=False, over=axes, kind="rms", eps=1 / 16)
     h = g.norm(b, "h", gain=False, over=axes, kind="layer")
     g.loss(g.linear(h, g.dim("out"), "head"), CROSS_ENTROPY)
     assert of(h.producer).defn(h.producer).origins == (0,)
     data = torch.arange(48.).reshape(2, 2, 3, 4)
     selected = data[:, [0, 0]][:, :, ids]
-    centred = nn.functional.layer_norm(selected.permute(0, 3, 1, 2), (2, 3))
+    u = selected.permute(0, 3, 1, 2)
+    if rms:
+        u = nn.functional.rms_norm(u, (2, 3), eps=1 / 16)
+    centred = nn.functional.layer_norm(u, (2, 3))
     assert bool(centred.count_nonzero()) == live
-    assert onset(g, strict=False).update == {"head": 1 if live else None}
+    result = onset(g, strict=False)
+    assert result.nonzero["h"] == (0 if live else None)
+    assert result.update == {"head": 1 if live else None}
 
 
 @pytest.mark.parametrize("repeat", [True, False])
