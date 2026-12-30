@@ -27,7 +27,7 @@ class MomentRatio(Primitive):
     def conformance_case(self):
         from ..validate import ConformanceCase, SMALL_SIZES
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, optimizers=("adam",),
-                               kwargs=(("base", {"in": 16, "d": 32, "out": 8}),))
+                               kwargs=(("base", {"in": 16, "d": 32, "out": 8}), ("ratios", (2, 8, 32)), ("seeds", 16)))
 
 
 def build(graph, x, name, local):
