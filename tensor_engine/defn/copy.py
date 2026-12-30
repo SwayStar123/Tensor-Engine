@@ -180,7 +180,9 @@ def support(op, out, labels, copies=(), shared=False, axis=None, digits=()):
                     refs = [visit(a, l) for l in src]
                     if inserts:
                         refs.append(emit("?"))
-                    return regroup(refs, True, True)
+                    # A strided window can expose pre-existing pieces, but each tap advances
+                    # with the window. It does not pack a repeated digit into that axis.
+                    return regroup(refs, True, not isinstance(ix, term.Aff))
                 return "?" if inserts else apply((a, l) for l in src)
         if isinstance(t, term.Red) and t.first is not None:
             return apply(((t.arg, lab), (t.first, lab)))
