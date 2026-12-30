@@ -185,11 +185,13 @@ def test_a_stale_or_missing_map_runs_the_whole_suite(repo, tmp_path_factory, mon
 
 def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path):
     """Two units running the same function each record its file (one sysmon session per unit), a module fixture's
-    files reach its users, and a unit hitting a cache another filled records what filling it executed."""
+    files reach its users, and a unit hitting a cache another filled records what filling it executed; a dead
+    `weakref.proxy` on the heap (whose ``__class__`` raises) does not stop the recorder."""
     suite = tmp_path / "suite"
     suite.mkdir()
     (suite / "memo.py").write_text("import functools\nfrom tests import slope_null\n\n"
-                                   "slope = functools.cache(slope_null.log_slope)\n")
+                                   "slope = functools.cache(slope_null.log_slope)\n"
+                                   "import weakref\n\n\nclass Gone:\n    pass\n\n\ndead = weakref.proxy(Gone())\n")
     shared = ("import pytest\nfrom tests import schedule\n\n\n@pytest.fixture(scope='module')\ndef table():\n"
               "    from tests import child_process\n    return child_process.cores()\n\n\n")
     shared += "from memo import slope\n\n\n"

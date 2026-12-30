@@ -161,9 +161,10 @@ def _pop() -> None:
 
 
 def _tally() -> dict[int, tuple[int, int]]:
-    """Each repository `functools` cache (`tests.cached` too, the machinery's aside): its hits and misses."""
+    """Each repository `functools` cache (`tests.cached` too, the machinery's aside): its hits and misses. Matched by
+    exact type, never `isinstance`: that looks up ``__class__`` on every heap object (a dead `weakref.proxy` raises)."""
     return {id(item): (info.hits, info.misses) for item in gc.get_objects()
-            if isinstance(item, functools._lru_cache_wrapper) and getattr(item, "__module__", "").split(".", 1)[0] in OWN
+            if type(item) is functools._lru_cache_wrapper and getattr(item, "__module__", "").split(".", 1)[0] in OWN
             and item.__module__ not in MACHINERY for info in [item.cache_info()]}
 
 
