@@ -142,7 +142,7 @@ def ready (c : Cert) : Cert := (prepare c).1.withOptim
 /-- The keys the wire's solve `c` binds by a check on witness data (`Trust.Reading.bound`), with its optimizer
     bindings: each op's `vt` and `prog` its kernel's witness binds (`TermBind`), at its output, and each parameter's
     `xf` (at its descriptor's `st` token) and `sx` its optimizer witness binds (`Optim.bindings`). -/
-def witnessed (c : Cert) : List (String × String) × List (String × Option String × Option String) :=
+def witnessBound (c : Cert) : List (String × String) × List (String × Option String × Option String) :=
   let ops := fun (key : String) (bs : List (Nat × Option String)) => bs.filterMap fun (i, why) =>
     if why.isNone then c.ops[i]?.map (·.out, key) else none
   let optim := Optim.bindings c
@@ -151,7 +151,7 @@ def witnessed (c : Cert) : List (String × String) × List (String × Option Str
    optim)
 
 /-- One request for a derivation. Both directions separate consecutive solves with a `solve` line. Each solve is read
-    as sent once, to find what its witnesses bind (`witnessed`); the strict solves read each other trusted or unbound
+    as sent once, to find what its witnesses bind (`witnessBound`); the strict solves read each other trusted or unbound
     key at its safe value (`Trust.Reading`); where that changed one, the wire's solves name it at each coefficient only
     the wire's values certify (`substituted`). -/
 def answer (text : String) (whatIf : List String := []) : Except String String := do
@@ -160,7 +160,7 @@ def answer (text : String) (whatIf : List String := []) : Except String String :
   let blocks := text.splitOn "\nsolve\n"
   let wires ← blocks.mapM fun block => do
     let c ← parse block ⟨false, whatIf, []⟩
-    pure (c, witnessed c)
+    pure (c, witnessBound c)
   let solves := fun (substitute : Bool) => do
     pure (chain (← (blocks.zip wires).mapM fun (block, w, bound, optim) => do
       let c ← if substitute then parse block ⟨true, whatIf, bound⟩ else pure w
