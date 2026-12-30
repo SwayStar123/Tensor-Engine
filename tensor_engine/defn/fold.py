@@ -124,10 +124,11 @@ def state_projection(op, defn, i, premise):
     source = op.inputs[i]
     if source.producer is None or source.producer.stream_role is None:
         return None
-    modes, start = [], source.producer
-    while start.stream_role == "update":
-        modes.append(update(of(start), start).mode)
-        start = start.inputs[start.stream_input].producer
+    modes, node = [], source.producer
+    while node.stream_role == "update":
+        modes.append(update(of(node), node).mode)
+        node = node.inputs[node.stream_input].producer
+    start = node
     if not of(start).keeps_writes:
         return None
     wire, _ = valued(op, defn, "fold.history")

@@ -691,11 +691,15 @@ def test_c2_refuses_a_mapped_generator_against_itself():
     ("separable 0 1 1 1 0 2", "error expected a flag 0 or 1, got '2'"),
     ("separable 0 0 7", "error trailing input"),
     ("separable 0 1 1 1", "error unexpected end of input"),
+    # `Protocol.whole`: the transport, fold, equivalent, step.leaf and param.support queries refuse trailing input
+    ("separate 2 2 0 1 7", "error trailing input"),
+    ("transport.fixes 1 1 1 1 7", "error trailing input"),
 ], ids=["c2_kept_input", "c2_zero_denominator", "c2_trailing", "c2_malformed", "c2_past_the_program",
         "c2_past_the_cap", "tie_bad_flag", "tie_trailing", "tie_truncated", "separable_feedback_own",
-        "separable_bad_flag", "separable_trailing", "separable_truncated"])
+        "separable_bad_flag", "separable_trailing", "separable_truncated", "separate_trailing", "fixes_trailing"])
 def test_the_core_replies_where_no_theorem_pins_the_reply(request_, reply):
-    """The core's refusals of malformed C2, `tie` and `separable` requests, and `separable`'s fixed point."""
+    """The core's refusals of malformed C2, `tie`, `separable`, `separate` and `transport.fixes` requests, and
+    `separable`'s fixed point."""
     assert core.request(request_) == reply
 
 
@@ -707,3 +711,34 @@ def test_the_core_replies_where_no_theorem_pins_the_reply(request_, reply):
 ], ids=["missing_label", "self_edge", "forward_edge", "duplicate_input"])
 def test_malformed_term_reads_never_return_a_map(request_):
     assert core.request("reads.term " + request_) == "error malformed term DAG"
+
+
+def test_equivalence_reads_a_parameter_leaf_only_at_node_zero():
+    """`Canonical.equivalent_sound` supplies leaves by node: a parameter leaf at another node could be another weight
+    in each wire, so it is refused; `reads._wire` with axes puts the one weight first."""
+    from types import SimpleNamespace
+
+    from tensor_engine.defn import term
+    from tensor_engine.defn.reads import valued
+
+    x = term.Input((), 0)
+    port = SimpleNamespace(dims=())
+    op = SimpleNamespace(inputs=(port,), output=port)
+    first, later = (valued(op, term.Defn(term.co("mul", *args)), "")[0]
+                    for args in ((term.Param(()), x), (x, term.Param(()))))
+    assert core.equivalent(first, first)
+    assert not core.equivalent(later, later)
+
+
+def test_a_product_law_is_decided_only_on_a_well_formed_graph():
+    """`Product.decide_sound` concludes `wellFormed`: two ops writing one output decide nothing, even with no unknown
+    parameter for `Analysis.fresh` to check."""
+    from tensor_engine import certificate
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    x, y = g.input("x", d, encoding=DENSE), g.input("y", d, encoding=DENSE)
+    g.loss(g.contract(x, y, over=d, name="s", scale=None))
+    line, = certificate.overlap_lines(g, frozenset())
+    assert core.product_laws(line) == {"s"}
+    assert core.product_laws(line + "\n" + line.replace("op 0", "op 1", 1)) == frozenset()

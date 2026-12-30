@@ -36,6 +36,11 @@ def test_a_memoryless_second_moment_cannot_support_a_first_moment_with_memory():
     assert adam(0.9, 0.0) == core.StepBound("unsupported", lag=1)
 
 
+def test_a_second_moment_skipping_lag_zero_gets_no_unsupported_verdict():
+    """`stepBound_unsupported_unbounded` needs b_0 > 0, which a lag-0 support failure lacks: undecided, no refusal."""
+    assert core.step_bound((0.9, 0.99), Filter.ema(B1), Filter((0.0, 1.0))).verdict == "undecided"
+
+
 def test_memoryless_filters_give_the_unit_constant():
     """beta1 = beta2 = 0 is the sign-like step (one weight each), bounded with constant 1."""
     assert adam(0.0, 0.0) == core.StepBound("bounded", constant=Fraction(1))

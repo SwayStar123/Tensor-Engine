@@ -69,18 +69,21 @@ def topMagnitude (ts : List (Rat × Rat)) : Rat :=
   | some t => magnitude t.2
   | none => 0
 
+/-- Lag `k` unsupported, claimed only where the denominator weighs lag 0 (`stepBound_unsupported_unbounded`). -/
+def unsupported (b : RFilter) (k : Nat) : StepBound := if b.weight 0 == 0 then .undecided else .unsupported k
+
 /-- The verdict on normalised filters. -/
 def verdict (a b : RFilter) : StepBound :=
   let K := max a.heads.length b.heads.length
   if !b.positive then .undecided else
   match (List.range K).find? fun k => a.weight k != 0 && b.weight k == 0 with
-  | some k => .unsupported k
+  | some k => unsupported b k
   | none =>
     if a.tails.isEmpty then .bounded (partialRatio a b K) else
     match peak (·.2) b.tails with
     | none =>
       match (List.range a.tails.length).find? fun i => a.weight (K + i) != 0 with
-      | some i => .unsupported (K + i)
+      | some i => unsupported b (K + i)
       | none => .undecided
     | some top =>
       if topMagnitude a.tails ^ 2 < top.2 then .bounded (partialRatio a b K + tailRatio a K top)

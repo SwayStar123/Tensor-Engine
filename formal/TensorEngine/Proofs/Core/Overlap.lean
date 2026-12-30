@@ -192,7 +192,7 @@ theorem gram_sound {a : Analysis} {s : Shared} {e : Exp} (h : gram a ops cs s = 
     (∃ ls c, lookupsAt a ops cs s.input = some ls ∧ maxCollision (ls.filterMap (·.1)) = some c ∧
         ((s.over.neg.le (c.getD s.over.neg) = true ∧ e = (c.getD s.over.neg).smul (1 / 2)) ∨
           ((c.getD s.over.neg).le s.over.neg = true ∧ e = s.over.neg.smul (1 / 2)))) ∨
-    (e = Exp.one ∧ ∃ x, source ops cs ops.length s.input = some x ∧ fixedInput ops x = true) := by
+    (e = Exp.one ∧ a.valid = true ∧ ∃ x, source ops cs ops.length s.input = some x ∧ fixedInput ops x = true) := by
   unfold gram at h
   split at h
   · rename_i ls hls
@@ -203,7 +203,8 @@ theorem gram_sound {a : Analysis} {s : Shared} {e : Exp} (h : gram a ops cs s = 
       split at h
       · rename_i hf
         cases h
-        exact .inr ⟨rfl, x, hx, hf⟩
+        simp only [Bool.and_eq_true] at hf
+        exact .inr ⟨rfl, hf.1, x, hx, hf.2⟩
       · cases h
     · cases h
 
