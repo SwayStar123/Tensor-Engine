@@ -46,12 +46,26 @@ def _unbound_frames(graph):
     """A missing extent cannot license a period. A conflicting frame cannot license any projection."""
     from .layout import source_layout
 
+    from ..graph import Dim, exact_count
+    from .pointwise import singleton_extent
+
+    def conflict(x, claimed):
+        actual = x.physical_layout
+        if claimed is None or actual == claimed:
+            return False
+        if actual is None or len(actual) != len(claimed):
+            return True
+        # A symbolic position may have different count expressions on two paths. Neither
+        # a dimension, an exact size nor a singleton assertion can be changed this way.
+        def fixed(a):
+            return isinstance(a, Dim) or exact_count(a) is not None or singleton_extent(a)
+        return any(a != b and (fixed(a) or fixed(b)) for a, b in zip(actual, claimed))
+
     missing, conflicting = set(), set()
     for op in graph.ops:
         if op.output.physical_layout is None or any(x in missing for x in op.inputs):
             missing.add(op.output)
-        if any(x in conflicting or (claimed := source_layout(op, i)) is not None and claimed != x.physical_layout
-               for i, x in enumerate(op.inputs)):
+        if any(x in conflicting or conflict(x, source_layout(op, i)) for i, x in enumerate(op.inputs)):
             conflicting.add(op.output)
     return missing, conflicting
 
@@ -125,53 +139,23 @@ class Cancelled(NamedTuple):
 
 
 def _boundaries(graph):
-    """Index Fold state chains once. Only reached states seed implicit next-layer reads.
-    Inside a repeated span the executor also repeats producers feeding a stream-dependent op.
-    Track the outer endpoints of active spans (conservative for overlapping streams), then
-    propagate their earliest start upstream once. No per-stream graph searches."""
-    starts, ends, updates = {}, {}, defaultdict(list)
-    for i, op in enumerate(graph.ops):
-        if op.stream_role == "start":
-            starts[op.output] = i
-        elif op.stream_role == "update":
-            start = starts[op.inputs[op.stream_input]]
-            starts[op.output] = start
-            root = graph.ops[start].output
-            ends[root] = i
-            updates[root].append(op.output)
+    """Use the executor's actual block and input bindings. A late read of the start reads the final state."""
+    from .. import roles
+    blocks = roles.bounded_blocks(graph)
+    if blocks is None:
+        return None
     roots = set(graph.loss_inputs)
-    if not ends:
-        return roots, set()
-    pending, seen = list(roots), set()
-    while pending:
-        t = pending.pop()
-        if t in seen:
-            continue
-        seen.add(t)
-        if t in updates:
-            roots.update(updates[t])
-            pending.extend(updates[t])
-        if t.producer is not None:
-            pending.extend(t.producer.inputs)
-
-    spans, earliest = {}, {}
-    for i, op in enumerate(graph.ops):
-        lo, hi = i, ends.get(op.output, -1)
-        for t in op.inputs:
-            if t in spans and i <= spans[t][1]:
-                lo, hi = min(lo, spans[t][0]), max(hi, spans[t][1])
-        if hi >= i:
-            spans[op.output] = lo, hi
-            earliest[op.output] = lo
-    inside = set()
-    for i in reversed(range(len(graph.ops))):
-        op = graph.ops[i]
-        lo = earliest.get(op.output, i)
-        if lo < i:
-            inside.add(op)
-            for t in op.inputs:
-                earliest[t] = min(earliest.get(t, lo), lo)
-    return roots, inside
+    if not blocks:
+        return roots, {}
+    owners = {op: name for name, block in blocks.items() for op in block.ops}
+    if len(owners) != sum(len(b.ops) for b in blocks.values()):
+        return None  # one op executed under multiple independent clocks
+    starts = {b.stream.producer: name for name, b in blocks.items()}
+    if starts.keys() & owners.keys():
+        return None
+    active = roles.execution_upstream(roots, blocks, owners | starts)
+    roots.update(b.output for b in blocks.values() if b.output.producer in active)
+    return roots, owners
 
 
 def _query(graph, cut):
@@ -180,7 +164,10 @@ def _query(graph, cut):
     nodes, slots, ranks = [], {}, {}
     uses, params = defaultdict(list), defaultdict(list)
     storage = defaultdict(list)
-    roots, inside = _boundaries(graph)
+    bindings = _boundaries(graph)
+    if bindings is None:
+        return Cancelled(frozenset(), frozenset(), frozenset())
+    roots, inside = bindings
     unbound, conflicting = _unbound_frames(graph)
     dim_ids = {None: 0}
 

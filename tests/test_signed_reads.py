@@ -596,8 +596,9 @@ def test_a_repeated_read_is_not_a_single_small_competitor(factor):
         assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in d.param_stated["W"])
 
 
+@pytest.mark.parametrize("split", [True, False])
 @pytest.mark.parametrize("reverse_first, shift", [(True, 3), (False, 3), (True, 1)])
-def test_mixed_permutations_preserve_unaffected_periods(reverse_first, shift):
+def test_mixed_permutations_preserve_unaffected_periods(reverse_first, shift, split):
     from tensor_engine import Graph
     from tensor_engine.primitives import of
 
@@ -607,11 +608,14 @@ def test_mixed_permutations_preserve_unaffected_periods(reverse_first, shift):
     x.layout = ("batch", 4, d)
     z = g.bias(x, "b", zero_init=False)
     transform = ("roll", (None, shift), (1, -1)) if reverse_first else ("roll", (shift, None), (-1, 1))
-    moved = g.spatial_transform(z, "moved", transform, input_shape=x.layout)
-    g.loss(g.add(z, g.scale(moved, Mono(), base_factor=-1)), MSE)
+    moves = [("roll", (s,), (k,)) for s, k in zip(*transform[1:])] if split else [transform]
     bias = torch.arange(3., requires_grad=True)
     a = torch.randn(1, 4, 3) + bias
-    b = of(moved.producer).run(moved.producer, [a], None, None)
+    moved, b = z, a
+    for i, move in enumerate(moves):
+        moved = g.spatial_transform(moved, f"move{i}", move, input_shape=x.layout)
+        b = of(moved.producer).run(moved.producer, [b], None, None)
+    g.loss(g.add(z, g.scale(moved, Mono(), base_factor=-1)), MSE)
     grad, = torch.autograd.grad(a - b, bias, cotangent(a))
     assert bool(grad.any()) == (shift == 1)
     result = derive_for(g, ADAM)
@@ -686,3 +690,31 @@ def test_fresh_bias_is_not_an_odd_input_pullback():
     init = Assumptions(gradient_scale="init")
     for result in (derive(g, init), derive_for(g, ADAM, init)):
         assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in result.param_stated["W"])
+
+
+def test_overlapping_stream_windows_repeat_side_computations_not_diagnostic_seeds():
+    from tensor_engine import Graph
+    from tensor_engine.defn.signed_reads import cancelled
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x, v, y, z = (g.input(k, d, encoding="dense") for k in ("x", "v", "y", "z"))
+    a = g.stream(y, "a", Mono.of(depth=1))
+    b = g.stream(z, "b", Mono.of(depth=1))
+    side = g.scale(x, Mono(), "side", base_factor=2)
+    other = g.scale(v, Mono(), "other", base_factor=3)
+    live = g.residual(a, side, "live", scale=Mono())
+    diagnostic = g.residual(b, other, "diagnostic", scale=Mono())
+    g.return_inputs.append(diagnostic)
+    direct = g.add(live, g.scale(x, Mono(), "negative", base_factor=-2))
+    diff = g.add(v, g.scale(v, Mono(), "opposite", base_factor=-1))
+    g.loss(g.add(direct, diff), MSE)
+    model = GraphModel(g, None, {}, Shape({"d": 3}, {"depth": 1.}, {"a": 2, "b": 3}))
+    inputs = {t.name: torch.randn(1, 2, 3, requires_grad=True) for t in (x, v, y, z)}
+    (out,), tape = model(None, inputs=inputs, record=True)
+    gx, gv = torch.autograd.grad(out.sum(), (inputs["x"], inputs["v"]))
+    assert len(tape["side"]) == 2 and len(tape["other"]) == 3
+    assert (gx == 2).all() and not gv.any()
+    dead = cancelled(g).tensors
+    assert x not in dead and v in dead
