@@ -32,6 +32,17 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Rules
 
+/-- A successful projection separates degree from gain, with no third coordinate. -/
+theorem gain_coordinates {c : Cert} {k q : Rat} {t : Exp} (h : c.gain k t = some q) :
+    c.axis ≠ gradAxis ∧ t.get gradAxis = k ∧ t.get c.axis = q ∧
+      ∀ a ∈ t.axes, a = gradAxis ∨ a = c.axis := by
+  unfold Cert.gain at h
+  split at h
+  · next ok =>
+    simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq, List.all_eq_true, Bool.or_eq_true] at ok
+    exact ⟨ok.1.1, ok.1.2, Option.some.inj h, ok.2⟩
+  · cases h
+
 /-- A certified coefficient was stated at the derived value, lists only settled variables and has no uncredited
     claim. -/
 theorem coefVerdict_sound {c : Cert} {settled : List Nat} {refusal : Nat → Rejection} {stated : Option Rat}

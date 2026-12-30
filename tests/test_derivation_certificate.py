@@ -2141,6 +2141,20 @@ def test_step_coefficients_certify_at_the_rendered_rules_or_name_their_first_rej
 
 
 @needs_core
+def test_bias_pullback_adds_no_power_on_a_renamed_axis():
+    """The readout bias passes the unit seed unchanged; the readout input is also unit."""
+    _, e = _stepped()
+    key = "grad", "W_out"
+    assert e.steps[key] == 0
+    renamed = certificate.rebound(e, e.text.replace("width", "#g").splitlines())
+    forged = replace(renamed, steps=e.steps | {key: Fraction(1)},
+                     text=renamed.text.replace("coef grad W_out 0", "coef grad W_out 1"))
+    clean, bad = certificate.check([renamed, forged])
+    assert clean.steps[key] == "certified"
+    assert bad.step_blockers[key] == ("step value", False)
+
+
+@needs_core
 def test_a_counted_gradient_rests_on_its_terms_moments_at_every_count():
     """Two terms of a counted gradient sum can cancel whatever the count (a norm gain broadcast over
     two rows), so a broadcast parameter's gradient rests on `sum term moments` at every count

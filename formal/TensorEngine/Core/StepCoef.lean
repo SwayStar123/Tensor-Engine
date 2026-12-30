@@ -28,8 +28,9 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Rules
 
-/-- The stand-in axis of an op's output gradient in a backward replay. -/
-def gradAxis : String := "#g"
+/-- The formal gradient degree. A colon cannot occur in a monomial key (Protocol.parseMono);
+    gain also rejects a colliding axis header even on a constant-only solve. -/
+def gradAxis : String := ":g"
 
 /-- A coefficient the checker does not rebuild: a limitation, never a refutation (an open family). -/
 def unbuilt (why : String) : Rejection := ⟨"not implemented", why⟩
@@ -50,7 +51,9 @@ def scaleAt (c : Cert) (ss : Scales) (t : String) : Checked Exp :=
 
 /-- `t`'s exponent along the axis where it is the output gradient to the power `k` times a gain along it. -/
 def Cert.gain (c : Cert) (k : Rat) (t : Exp) : Option Rat :=
-  if t.get gradAxis == k && t.axes.all (fun a => a == gradAxis || a == c.axis) then some (t.get c.axis) else none
+  if c.axis != gradAxis && t.get gradAxis == k && t.axes.all (fun a => a == gradAxis || a == c.axis) then
+    some (t.get c.axis)
+  else none
 
 /-- A rule expression's terms in `env`, the claims they read and the premises they rest on: every branch fixed by a
     bound field or a fact the core decides, every claim's premises stated (`restsOn`) and every reading attained

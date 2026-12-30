@@ -995,6 +995,7 @@ end TensorEngine.Core.MaxPlus
 
 namespace TensorEngine.Core.Cert
 
+#print axioms gain_coordinates
 #print axioms coefVerdict_sound
 #print axioms Derived.uncredited_sound
 #print axioms coefLines_rejected
