@@ -1,5 +1,5 @@
 """P479: moment-free VarDim obstructions and population pivot bounds."""
-from .core import Bounds, Claim, claim_exports
+from .core import Claim, claim_exports
 
 AREA = "DyckTower"
 LEAN_PROOF = "DyckTower.Claims"
@@ -29,7 +29,7 @@ VARDIM_BOREL_TOWER = Claim(
     statement=("At ρ = 1, the iterated-log margin forces failure with probability ≥ c > 0 on a clean path: the linear "
                "or 1{u≠0} test misses its population centre (`realLimit`) by ≥ 1 on the executed program at iid "
                "Gaussian init. The constant c comes from crude ½ caps; the paper gives P(bad) → 1."),
-    bounds=Bounds.LOWER,
+    credit=True,
     terms=(),
     lean_identity=_TREE + """ {R δ : ℝ}, 0 ≤ R → 0 < δ →
   ∃ c : ℝ≥0∞, 0 < c ∧ ∃ N : ℕ, ∀ n : PosProfile C, N ≤ minDim n.1 →
@@ -48,7 +48,7 @@ VARDIM_BOREL_SLICE = Claim(
     used_by=_USE,
     statement=("Widths (m, m·3(⌊log₂ m⌋+1)): M_T² ≍ log ν, so log(1+M_T) = o(log ν) and polynomial gates track "
                "(by P479 Corollary (i), paper only), yet the Borel window after the two-use slice fails with probability ≥ c."),
-    bounds=Bounds.LOWER,
+    credit=True,
     terms=(),
     lean_identity="""
 open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs in
@@ -68,7 +68,7 @@ VARDIM_TOWER_WINDOW = Claim(
     used_by=_USE,
     statement=("Recursive evaluation-width caps suffice once the last expected-hit bound is at most 1/2, which "
                "forces failure with probability ≥ c > 0."),
-    bounds=Bounds.LOWER,
+    credit=True,
     terms=(),
     lean_identity=_TREE + """ {R t : ℝ}, 0 ≤ R → 1 < t →
   ∃ c : ℝ≥0∞, 0 < c ∧ ∃ N : ℕ, ∀ n : PosProfile C, N ≤ minDim n.1 →
@@ -82,12 +82,12 @@ VARDIM_SHIFTED_VARIANCE = Claim(
     name="vardim_shifted_variance",
     used_by=_USE,
     statement="The top Hermite term gives a shift-independent Gaussian variance floor.",
-    bounds=Bounds.LOWER,
+    credit=True,
     terms=(),
     lean_identity="""
 open Polynomial in
 ∀ {m : ℕ}, 0 < m → ∀ p : ℝ[X], p.natDegree ≤ m → ∀ b q : ℝ, 0 < q →
-  (p.coeff m)^2 * m.factorial * q^m ≤ variance (fun x => p.eval (b + √q * x)) (gaussianReal 0 1)
+  (p.coeff m)^2 * m.factorial * q^m ≤ ⟪variance (fun x => p.eval (b + √q * x)) (gaussianReal 0 1)⟫
 """,
 )
 
@@ -95,7 +95,7 @@ VARDIM_POLYNOMIAL_PIVOT_FLOOR = Claim(
     name="vardim_polynomial_pivot_floor",
     used_by=_USE,
     statement=("Polynomial gates before K, all nonzero (no zero pivots, which P479 Lemma 2(2′)(a) allows), on a simple graph have a common pivot floor at all ratios."),
-    bounds=Bounds.LOWER,
+    credit=True,
     terms=(),
     lean_identity=_PROGRAM + """
   (∀ j < K, Leading (fun u => P.gate j u 0)) →
@@ -112,7 +112,7 @@ VARDIM_BOREL_PIVOT_FLOOR = Claim(
                "Lemma 2(1)'s Stein bound is assumed, not proved; Λ is free, not 1+max_T M_T, so "
                "1/π_n ≤ T_K(Λ_n) is not established."),
     conditional_on=("P479 Lemma 2(1) prefix Stein estimate for the chosen Λ",),
-    bounds=Bounds.UPPER,
+    credit=True,
     terms=(),
     lean_identity=_PROGRAM + """
   (∀ j < K, ¬ (fun u => P.gate j u 0) =ᵐ[stdPi j] 0) →

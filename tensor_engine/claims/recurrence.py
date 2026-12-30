@@ -51,7 +51,7 @@ from __future__ import annotations
 
 from ..assumptions import (ATTAINED_ALIGNMENT, ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, ATTAINED_MEMORY_SUM,
                           ATTAINED_SCAN_GRADIENT, ATTAINED_TRAINING_GRADIENT_SUM, CONTRACTION_PREMISE, EFFECTIVE_MEMORY)
-from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .core import F, Claim, PROBABILITY, claim_exports
 from .positivity import Typed
 
 AREA = "Recurrence"
@@ -64,7 +64,7 @@ _STEP = "α t i * S t i j - e * β t * k t i * ∑ l, k t l * (α t l * S t l j)
 
 DELTA_RULE_UNROLL = Claim(
     name="delta_rule_unroll",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the delta_rule primitive's forward (the read as a contraction over the key channels and a sum over the "
              "memory's positions) and delta (each input's change replaces it in that product)"),
     statement=("The gated delta-rule scan as executed (`torch_ops.delta_rule`): S_0 = 0, S_{t+1}[i, j] = "
@@ -103,7 +103,7 @@ DELTA_RULE_UNROLL = Claim(
 
 DELTA_RULE_CONTRACTION = Claim(
     name="delta_rule_contraction",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the delta_rule primitive's forward (with erasure: the requirement beta ||k||^2 = O(1) that keeps the "
              "transition a contraction; without it the state can grow exponentially along k)"),
     statement=("The delta rule's transition on one state column, y -> y - e beta k (k . y) after the decay y = alpha "
@@ -140,7 +140,7 @@ DELTA_RULE_CONTRACTION = Claim(
 
 DELTA_RULE_STATE_BOUND = Claim(
     name="delta_rule_state_bound",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the delta_rule primitive's backward (the state's scale: memory x write, in the gradients that read the "
              "state: the query's, the erasure paths', the decay's)"),
     statement=("Any recurrence S_{t+1} = A_t(S_t) + w_t from S_0 = 0 in a normed space whose maps contract by a, "
@@ -170,7 +170,7 @@ DELTA_RULE_STATE_BOUND = Claim(
 
 DELTA_RULE_READOUT_MOMENT = Claim(
     name="delta_rule_readout_moment",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the delta_rule primitive's sum over the memory's positions (forward at init: CLT, or (1) where scores "
              "and values meet, `Assumptions.init_coherent`, its averaged count; delta, and backward at the training "
              "scale: aligned)"),
@@ -265,7 +265,7 @@ DELTA_RULE_SELF_READ = Claim(
 
 DELTA_RULE_BACKWARD_QUERY = Claim(
     name="delta_rule_backward_query",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="the delta_rule primitive's backward (the query's gradient)",
     statement=("The read o = S^T q as executed has the query gradient dq = S do: the derivative at 0 of "
                "t -> sum_j do_j sum_i (q_i + t u_i) S_ij is sum_i (S do)_i u_i (any S, q, u, do); and with the "
@@ -292,7 +292,7 @@ DELTA_RULE_BACKWARD_QUERY = Claim(
 
 DELTA_RULE_BACKWARD_VALUE = Claim(
     name="delta_rule_backward_value",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="the delta_rule primitive's backward (the value's gradient)",
     statement=("With the read unrolled (`delta_rule_unroll`), o_t[j] = sum_s c_ts v_s[j] with the scores c_ts = "
                "beta_s (q_t . Phi(t, s + 1) k_s) (zero for s >= t), the value gradient is dv_s[j] = sum_t c_ts "
@@ -317,7 +317,7 @@ DELTA_RULE_BACKWARD_VALUE = Claim(
 
 DELTA_RULE_BACKWARD_KEY = Claim(
     name="delta_rule_backward_key",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="the delta_rule primitive's backward (the key's gradient: write path, and erasure path when e = 1)",
     statement=("One step of the scan as executed, F(k)[i, j] = alpha_i S_ij - e beta k_i sum_l k_l alpha_l S_lj + "
                "beta k_i v_j (S the previous state), paired with the state gradient G (the adjoint recurrence G_s = "
@@ -360,7 +360,7 @@ DELTA_RULE_BACKWARD_KEY = Claim(
 
 DELTA_RULE_BACKWARD_BETA = Claim(
     name="delta_rule_backward_beta",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="the delta_rule primitive's backward (the write strength's gradient: write path, and erasure path)",
     statement=("One step of the scan, F(beta) = alpha (.) S - e beta k (k^T (alpha (.) S)) + beta k v^T, is affine in "
                "beta: the derivative at 0 of t -> sum_ij G_ij F(beta + t)_ij is sum_ij G_ij (k_i v_j - e k_i sum_l "
@@ -397,7 +397,7 @@ DELTA_RULE_BACKWARD_BETA = Claim(
 
 DELTA_RULE_BACKWARD_DECAY = Claim(
     name="delta_rule_backward_decay",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="the delta_rule primitive's backward (the decay's gradient: per channel, or summed for a scalar gate)",
     statement=("One step of the scan is linear in the decay alpha: the derivative at 0 of t -> sum_ij G_ij "
                "F(alpha + t u)_ij is sum_i u_i sum_j S_ij (G_ij - e beta k_i sum_l k_l G_lj): the per-channel decay "
@@ -500,7 +500,7 @@ DELTA_RULE_DECAY_WEIGHTS = Claim(
 
 SHORTCONV_WINDOW = Claim(
     name="shortconv_window",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the shortconv primitive's forward (y_t = sum_{j<K} w_j x_{t-j}: the window of past inputs), backward "
              "(the transposed convolution dx_s = sum_{j<K} w_j g_{s+j}: the window of later output gradients) and "
              "delta (a change of the input or of the weights through the same window)"),
@@ -610,7 +610,7 @@ DELTA_RULE_STATE_CAP = Claim(
 
 BOUNDED_DECAY_FORWARD = Claim(
     name="bounded_decay_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below "
              "supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings)"),
     statement=("The gate as executed (`Ops.boundedDecay`: min(exp(-5 sigmoid(x)), 1 - 2^-24), the shipped g_min = -5 "
@@ -620,7 +620,7 @@ BOUNDED_DECAY_FORWARD = Claim(
                "`activations.Float32Contraction`)."),
     terms=((),),
     lean_identity="""
-(∀ x : ℝ, Real.exp (-5) ≤ Ops.boundedDecay x ∧ Ops.boundedDecay x ≤ 1) ∧
+(∀ x : ℝ, Real.exp (-5) ≤ ⟪Ops.boundedDecay x⟫ ∧ ⟪Ops.boundedDecay x⟫ ≤ 1) ∧
 ∀ (gmin : ℝ), ∀ (hf_decay_log_floor : gmin ≤ 0), ∀ x : ℝ,
   Real.exp gmin ≤ Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ∧
   Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ≤ 1 ∧

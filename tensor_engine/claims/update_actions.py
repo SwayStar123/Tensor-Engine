@@ -21,7 +21,7 @@ No rule computes from these claims (terms = ()): they validate the engine's `upd
 """
 from __future__ import annotations
 
-from .core import ADAM_BETAS, ADAM_BOUND_BETAS, BetaPowerStep, Bounds, PROBABILITY, Claim, claim_exports
+from .core import ADAM_BETAS, ADAM_BOUND_BETAS, BetaPowerStep, PROBABILITY, Claim, claim_exports
 from ..assumptions import FLAT_SPECTRUM
 
 AREA = "UpdateActions"
@@ -66,7 +66,7 @@ _STEPS = (
 
 BOUNDED_MATRIX_ACTION = Claim(
     name="bounded_matrix_action",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("every actions lemma below (`Rules.Actions.actions_of_opBound`): the deterministic content of the update "
              "structures' actions; the optimizers differ only in which bound they supply"),
     statement=("Deterministic, every matrix W : m x n and vector u, no independence or distribution: (a) "
@@ -95,7 +95,7 @@ BOUNDED_MATRIX_ACTION = Claim(
 
 MUON_OPERATOR_NORM = Claim(
     name="muon_operator_norm",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("`muon_actions` (the flat structure's action, calculus.Orthogonal / rules.update_gains 'flat'); "
              "`newton_schulz_band` (the lower band, which needs an SVD of the input and its smallest normalised "
              "singular value) is complemented by this upper bound for every input"),
@@ -227,7 +227,7 @@ ADAM_CLOCK_BOUND = Claim(
 
 STEP_BOUND = Claim(
     name="step_bound",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the executed step bounds (`adam_clock_bound`) and the "
              "refusals of unbounded steps of gradient degree 0 (`check_betas`; Kronecker at e != 1/2 is "
              "`power_direction_bound`'s): one Cauchy-Schwarz constant for any step dividing a linear filter of the "
@@ -359,7 +359,7 @@ SIGN_GAUSSIAN_MODEL = Claim(
 
 UPDATE_GAINS_COVER = Claim(
     name="update_gains_cover",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("rules.update_gains ('aligned', 'sign', 'flat'): the scales Gq the actions are derived with have the scale "
              "of the engine's gains, so `Rules.Actions.ActionsField` can be instantiated at the rule's `gs`"),
     statement=("For a fan-in n of order at most N^fi (`SizeUpper`: n <= c N^fi for N >= 1 with a constant c > 0; sizes are integers, never exact powers) and the engine's gains `gs` of "
@@ -381,7 +381,7 @@ UPDATE_GAINS_COVER = Claim(
 ADAM_ACTIONS = Claim(
     name="adam_actions",
     conditional_on=("independence across positions and weak correlation in a trained network",),
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("`LinLayer.Claims.actions` for Adam / sign-like updates (rules.update_gains 'aligned' or 'sign' with bounded "
              "positions; `update_gains_cover`)"),
     statement=(_LAYER + _STEPS + "Adam: u_s = `adamDir b1 b2 eps (g_ij) s` per entry on that entry's gradient "
@@ -411,7 +411,7 @@ ADAM_ACTIONS = Claim(
 SIGN_COHERENT_ACTIONS = Claim(
     name="sign_coherent_actions",
     conditional_on=("independence across positions and weak correlation in a trained network",),
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("`LinLayer.Claims.actions` for the 'sign' structure with positions P > 1 (rules.update_gains 'sign': gain "
              "n^2/P + n)"),
     statement=(_LAYER + "Hypotheses: `LayerCtx`; |dW_ij| <= bmu and |G_ij| <= bG for every draw, bmu <= bG; P(N) > 0; "
@@ -429,7 +429,7 @@ SIGN_COHERENT_ACTIONS = Claim(
 
 MUON_ACTIONS = Claim(
     name="muon_actions",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("`LinLayer.Claims.actions` for the 'flat' structure (Muon, calculus.Orthogonal; rules.update_gains 'flat', "
              "including the rank cap `Orthogonal(rank=R)` and the exact rank `assumptions.ExactRank`)"),
     statement=(_LAYER + _STEPS + "Muon: u_s = `Ops.orthogonalise ks eps d_s` of ANY matrices d_s (in the optimizer the Nesterov "
@@ -452,7 +452,7 @@ MUON_ACTIONS = Claim(
 
 SGD_ACTIONS = Claim(
     name="sgd_actions",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("`LinLayer.Claims.actions` for SGD (rules.update_gains 'aligned'): what the engine's aligned gain needs"),
     statement=(_LAYER + _STEPS + "SGD with momentum b in [0, 1]: u_s = `sgdBuf b (g_ij) s`, the momentum buffer of the "
                "entry's gradient history (claims.SGD_MOMENTUM), so the step is lr times a LINEAR function of the gradients "

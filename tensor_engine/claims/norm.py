@@ -11,7 +11,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proof
 from __future__ import annotations
 
 from ..assumptions import NONZERO_NORM_ROWS
-from .core import Bounds, F, Claim, claim_exports
+from .core import F, Claim, claim_exports
 
 AREA = "Norm"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Norm.lean`, `Ops/NormResidual.lean`)
@@ -20,7 +20,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.NormResidual", "TensorEngine.
 
 RMS_NORM_OUTPUT = Claim(
     name="rms_norm_output",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.forward / rules.delta (norm: output scale, and the saturation bound of its change)",
     statement=("RMSNorm as executed (`Ops.rmsnormGain`: x_i / sqrt(ms + eps) * g, ms = mean_j x_j^2, eps >= 0 "
                "inside the square root; torch_ops uses eps = 1e-12) with a uniform gain g (as at init, where "
@@ -35,7 +35,7 @@ RMS_NORM_OUTPUT = Claim(
 ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ eps),
   Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x)
       = g ^ 2 * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)) ∧
-    Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2
+    ⟪Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x)⟫ ≤ g ^ 2
 """,
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N →
@@ -81,7 +81,7 @@ RMS_NORM_OUTPUT_NONUNIFORM = Claim(
 RMS_NORM_BACKWARD = Claim(
     name="rms_norm_backward",
     rests=(NONZERO_NORM_ROWS,),
-    bounds=Bounds.UPPER,
+    credit=True,
     unattained="backward attainment needs two entries per statistic (defn.contract_premises.unattained_inputs)",
     used_by="rules.backward (norm, rms kind: gradient = gain times the output gradient over the input RMS)",
     statement=("The backward map of RMSNorm as executed (`Ops.rmsnormVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) "
@@ -158,7 +158,7 @@ RMS_NORM_BACKWARD_ADJOINT = Claim(
 LAYER_NORM_BACKWARD = Claim(
     name="layer_norm_backward",
     rests=(NONZERO_NORM_ROWS,),
-    bounds=Bounds.UPPER,
+    credit=True,
     unattained="backward attainment needs three centred entries per statistic (defn.contract_premises.unattained_inputs)",
     used_by="rules.backward (norm, centred (layer) kind: gradient = gain times the output gradient over the centred RMS)",
     statement=("The backward map of a centred norm (LayerNorm; the same formula per BatchNorm / GroupNorm statistic) "
@@ -217,7 +217,7 @@ LAYER_NORM_BACKWARD_ADJOINT = Claim(
 
 L2_NORM_OUTPUT = Claim(
     name="l2_norm_output",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="defn.normalise.L2_SHIFT (norm_kind l2: forward, delta, backward, param_activation)",
     statement=("The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g, S = sum_j x_j^2, "
                "eps >= 0 inside the square root; torch_ops.norm(kind='l2'), eps = 1e-12) with a uniform gain "
@@ -232,7 +232,7 @@ L2_NORM_OUTPUT = Claim(
 ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ eps),
   ∑ i, (Ops.l2normGain eps (fun _ => g) x i) ^ 2
       = g ^ 2 * (Ops.sumSq n x / (Ops.sumSq n x + eps)) ∧
-    ∑ i, (Ops.l2normGain eps (fun _ => g) x i) ^ 2 ≤ g ^ 2 ∧
+    ⟪∑ i, (Ops.l2normGain eps (fun _ => g) x i) ^ 2⟫ ≤ g ^ 2 ∧
     Ops.meanSquare n (Ops.l2normGain eps (fun _ => g) x)
       = g ^ 2 * (Ops.sumSq n x / (Ops.sumSq n x + eps)) / n
 """,
@@ -245,7 +245,7 @@ L2_NORM_OUTPUT = Claim(
 L2_NORM_BACKWARD = Claim(
     name="l2_norm_backward",
     rests=(NONZERO_NORM_ROWS,),
-    bounds=Bounds.UPPER,
+    credit=True,
     unattained="backward attainment needs two entries per statistic (defn.contract_premises.unattained_inputs)",
     used_by="rules.backward (norm, l2 kind: g + gain + L2_SHIFT - x)",
     statement=("The backward map of the unit-L2 norm as executed (`Ops.l2normVjp`: dx_i = u_i / r - x_i "
@@ -309,7 +309,7 @@ L2_NORM_BACKWARD_ADJOINT = Claim(
 
 NORMALIZED_RESIDUAL_FORWARD = Claim(
     name="normalized_residual_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.forward (residual, normalized: [ONE]: renormalised to unit RMS after every block)",
     statement=("The nGPT residual as executed (`Ops.normResidual` = torch_ops.normalized_residual: "
                "h_i = x_i + factor step_i (branch_i - x_i), then h * rsqrt(mean(h^2) + eps), eps >= 0 inside "
@@ -329,7 +329,7 @@ NORMALIZED_RESIDUAL_FORWARD = Claim(
   Ops.meanSquare n (Ops.normResidual eps factor step x br)
       = Ops.meanSquare n (Ops.normResidualMix factor step x br)
         / (Ops.meanSquare n (Ops.normResidualMix factor step x br) + eps) ∧
-  Ops.meanSquare n (Ops.normResidual eps factor step x br) ≤ 1
+  ⟪Ops.meanSquare n (Ops.normResidual eps factor step x br)⟫ ≤ 1
 """,
     lean_scaling="""
 ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
@@ -338,7 +338,7 @@ NORMALIZED_RESIDUAL_FORWARD = Claim(
 
 NORMALIZED_RESIDUAL_BACKWARD = Claim(
     name="normalized_residual_backward",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="rules.backward (residual, normalized: [g, g + factor + step]) and rules.param_activation (the step)",
     statement=("The backward maps of the nGPT residual as executed (`Ops.normResidualVjpX / Branch / Step`, = what "
                "torch autograd of `torch_ops.normalized_residual` w.r.t. x, branch and step computes, checked by "

@@ -13,7 +13,7 @@ from ..assumptions import (ACT_CHANGE_IN_RANGE, ACT_GRADIENT_INDEPENDENCE, ATTAI
                            NONCANCELLING_CHANGE_TERMS, ORTHOGONAL_ADDENDS, PER_LAYER_BUFFERS_DIFFER, PRODUCT_CHANGE_MOMENTS,
                            RELU_CHANGE_UNMASKED, REPEATED_SELECTION, REPRESENTATIVE_SELECTION, SYMMETRIC_ACT_INPUT,
                            UNCORRELATED_COPY_GRADIENTS, WRITES_MEAN_ZERO_OVER_DEPTH)
-from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, LowerCredit, PROBABILITY, claim_exports
+from .core import Claim, F, GRADIENT_INDEPENDENCE, LowerCredit, PROBABILITY, claim_exports
 
 AREA = "Elementwise"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Elementwise.lean`; abs, exp, leaky
@@ -31,7 +31,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ACT_RELU_FORWARD = Claim(
     name="act_relu_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.forward (act, relu: output scale = input scale)",
     statement=("ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). It is positively "
                "homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by "
@@ -79,7 +79,7 @@ ACT_GELU_EXACT = Claim(
 
 ACT_BOUNDED_FORWARD = Claim(
     name="act_bounded_forward",
-    bounds=Bounds.UPPER,
+    credit=True,
     terms_kind="bound",
     used_by=("rules.forward (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that the input be "
              "O(1))"),
@@ -129,7 +129,7 @@ ACT_BOUNDED_FORWARD = Claim(
 
 ACT_SIGMOID_FORWARD = Claim(
     name="act_sigmoid_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="primitives.act.Act.rule_set (the forward rule of sigmoid, `Activation.forward_claim`)",
     statement=("The sigmoid as executed (`Ops.sigmoid`: 1 / (1 + exp(-x))) is strictly between 0 and 1 and, per "
                "entry, sigmoid(z) >= 1 / (1 + exp|z|); so for a vector with every entry bounded by R (and "
@@ -144,10 +144,10 @@ ACT_SIGMOID_FORWARD = Claim(
     lean_identity="""
 (∀ z : ℝ, 0 < Ops.sigmoid z ∧ Ops.sigmoid z < 1 ∧ 1 / (1 + Real.exp |z|) ≤ Ops.sigmoid z) ∧
   (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
-    1 / (1 + Real.exp R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.sigmoid (x i)) ∧
-    Ops.meanSquare n (fun i => Ops.sigmoid (x i)) ≤ 1) ∧
+    1 / (1 + Real.exp R) ^ 2 ≤ ⟪Ops.meanSquare n (fun i => Ops.sigmoid (x i))⟫ ∧
+    ⟪Ops.meanSquare n (fun i => Ops.sigmoid (x i))⟫ ≤ 1) ∧
   ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), Ops.meanSquare n x ≤ M →
-    (1 / (1 + Real.exp (Real.sqrt (2 * M + 1)))) ^ 2 / 2 ≤ Ops.meanSquare n (fun i => Ops.sigmoid (x i))
+    (1 / (1 + Real.exp (Real.sqrt (2 * M + 1)))) ^ 2 / 2 ≤ ⟪Ops.meanSquare n (fun i => Ops.sigmoid (x i))⟫
 """,
     lean_scaling="""
 ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
@@ -156,7 +156,7 @@ ACT_SIGMOID_FORWARD = Claim(
 
 ACT_HARDSIGMOID_FORWARD = Claim(
     name="act_hardsigmoid_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("rules.forward (act, hardsigmoid: a nonzero bounded output has exponent zero); the symmetric-law lower "
              "bound is the per-entry step of the 'symmetric activation input' reading, discharged where "
              "`measurable.symmetric_input` certifies the input"),
@@ -173,7 +173,7 @@ ACT_HARDSIGMOID_FORWARD = Claim(
   Ops.hardSigmoid (0 : ℝ) = 1 / 2 ∧
   ∀ (μ : Measure ℝ) (hd_probability_space : IsProbabilityMeasure μ)
     (hp_symmetric_activation_input : μ.map (fun z => -z) = μ),
-    1 / 4 ≤ ∫ z, (Ops.hardSigmoid z) ^ 2 ∂μ ∧ ∫ z, (Ops.hardSigmoid z) ^ 2 ∂μ ≤ 1
+    1 / 4 ≤ ⟪∫ z, (Ops.hardSigmoid z) ^ 2 ∂μ⟫ ∧ ⟪∫ z, (Ops.hardSigmoid z) ^ 2 ∂μ⟫ ≤ 1
 """,
     lean_scaling="""
 ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
@@ -183,7 +183,7 @@ ACT_HARDSIGMOID_FORWARD = Claim(
 
 ACT_ABS_FORWARD = Claim(
     name="act_abs_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.forward (act, abs: output scale = input scale)",
     statement=("abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). It is positively homogeneous, |c "
                "z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor "
@@ -193,7 +193,7 @@ ACT_ABS_FORWARD = Claim(
     terms=((("x", F(1)),),),
     lean_identity="""
 (∀ (c z : ℝ) (hd_nonnegative_rescaling : 0 ≤ c), Ops.absAct (c * z) = c * Ops.absAct z) ∧
-  ∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2
+  ∀ z : ℝ, ⟪Ops.absAct z ^ 2⟫ = z ^ 2
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
@@ -203,7 +203,7 @@ ACT_ABS_FORWARD = Claim(
 
 ACT_LEAKY_RELU_FORWARD = Claim(
     name="act_leaky_relu_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs "
              "(activations.Parameter)"),
     statement=("Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). "
@@ -216,7 +216,7 @@ ACT_LEAKY_RELU_FORWARD = Claim(
     lean_identity="""
 (∀ s : ℝ, ∀ (c z : ℝ) (hd_nonnegative_rescaling : 0 ≤ c), Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
   ∀ (s : ℝ) (hf_leaky_slope : 0 ≤ s)
-    (hf_leaky_slope : s ≤ 1), ∀ z : ℝ, s ^ 2 * z ^ 2 ≤ Ops.leakyRelu s z ^ 2 ∧ Ops.leakyRelu s z ^ 2 ≤ z ^ 2
+    (hf_leaky_slope : s ≤ 1), ∀ z : ℝ, s ^ 2 * z ^ 2 ≤ ⟪Ops.leakyRelu s z ^ 2⟫ ∧ ⟪Ops.leakyRelu s z ^ 2⟫ ≤ z ^ 2
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
@@ -225,7 +225,7 @@ ACT_LEAKY_RELU_FORWARD = Claim(
 
 ACT_EXP_FORWARD = Claim(
     name="act_exp_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.forward (act, exp: a nonzero output on a bounded input range has exponent zero)",
     statement=("exp as executed (`Ops.Scalar.exp` = Real.exp; torch.exp) is positive with exp 0 = 1 and, per entry, "
                "e^-R <= exp z <= e^R for |z| <= R; so for a vector with every entry bounded by R (n > 0): e^(-2R) <= "
@@ -236,8 +236,8 @@ ACT_EXP_FORWARD = Claim(
     lean_identity="""
 Ops.Scalar.exp (0 : ℝ) = 1 ∧ (∀ z : ℝ, 0 < Ops.Scalar.exp z) ∧
   ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
-    Real.exp (-R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ∧
-    Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ≤ Real.exp R ^ 2
+    Real.exp (-R) ^ 2 ≤ ⟪Ops.meanSquare n (fun i => Ops.Scalar.exp (x i))⟫ ∧
+    ⟪Ops.meanSquare n (fun i => Ops.Scalar.exp (x i))⟫ ≤ Real.exp R ^ 2
 """,
     lean_scaling="""
 ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
@@ -246,7 +246,7 @@ Ops.Scalar.exp (0 : ℝ) = 1 ∧ (∀ z : ℝ, 0 < Ops.Scalar.exp z) ∧
 
 ACT_EXP_LIPSCHITZ = Claim(
     name="act_exp_lipschitz",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.delta (act, exp: the output's change is bounded by the input's on a bounded range)",
     statement=("exp is e^R-Lipschitz on [-R, R]: |exp a - exp b| <= e^R |a - b| for |a|, |b| <= R (the mean value "
                "theorem, exp' = exp <= e^R there), and |exp a - exp b| >= e^-R |a - b| (exp' >= e^-R). Hence for a "
@@ -257,8 +257,8 @@ ACT_EXP_LIPSCHITZ = Claim(
     lean_identity="""
 ∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ), (∀ i, |x i| ≤ R ∧ |x i + d i| ≤ R) →
   Real.exp (-R) ^ 2 * Ops.meanSquare n d
-      ≤ Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i)) ∧
-    Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i))
+      ≤ ⟪Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i))⟫ ∧
+    ⟪Ops.meanSquare n (fun i => Ops.Scalar.exp (x i + d i) - Ops.Scalar.exp (x i))⟫
       ≤ Real.exp R ^ 2 * Ops.meanSquare n d
 """,
     lean_scaling="""
@@ -268,7 +268,7 @@ ACT_EXP_LIPSCHITZ = Claim(
 
 ACT_EXP_BACKWARD = Claim(
     name="act_exp_backward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.backward (act, exp: the input's gradient is the output's times exp of the input)",
     statement=("The derivative of exp is exp (HasDerivAt), so its executed backward `Ops.expVjp` (torch's dy * exp(x)) "
                "is dy * exp x, and exp x is at most e^R on |x| <= R. So for every entry of x in the range: e^(-2R) "
@@ -278,8 +278,8 @@ ACT_EXP_BACKWARD = Claim(
     lean_identity="""
 (∀ z : ℝ, HasDerivAt Real.exp (Real.exp z) z) ∧ (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
   ∀ (n : ℕ) (R : ℝ) (dy x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
-    Real.exp (-R) ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ∧
-      Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
+    Real.exp (-R) ^ 2 * Ops.meanSquare n dy ≤ ⟪Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i))⟫ ∧
+      ⟪Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i))⟫ ≤ Real.exp R ^ 2 * Ops.meanSquare n dy
 """,
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
@@ -293,7 +293,7 @@ _PER_ENTRY_LAW = "∀ {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω) [hd_pro
 # E e^(lambda x) <= e^(lambda^2 v / 2) at the fixed lambda each reading needs
 ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
     name="act_exp_subgaussian_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.forward (act, exp on a sub-Gaussian input: exponent zero)",
     statement=("exp as executed (`Ops.Scalar.exp`) of a real random variable x with E e^(2x) <= e^(2v) and "
                "E e^(-2x) <= e^(2v) (the sub-Gaussian MGF bound at lambda = 2 and -2, proxy v) and E|x| finite: "
@@ -307,8 +307,8 @@ ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
   (hr_integrable : Integrable x P) (hr_integrable : Integrable (fun ω => Real.exp (2 * x ω)) P)
   (hr_integrable : Integrable (fun ω => Real.exp (-2 * x ω)) P),
   mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
-    -v ≤ ∫ ω, x ω ∂P ∧ Real.exp (2 * ∫ ω, x ω ∂P) ≤ ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
-      ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ≤ Real.exp (2 * v)
+    -v ≤ ∫ ω, x ω ∂P ∧ Real.exp (2 * ∫ ω, x ω ∂P) ≤ ⟪∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P⟫ ∧
+      ⟪∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P⟫ ≤ Real.exp (2 * v)
 """,
     lean_scaling="""
 ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
@@ -318,7 +318,7 @@ ACT_EXP_SUBGAUSSIAN_FORWARD = Claim(
 ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
     name="act_exp_subgaussian_change",
     rests=(EXP_CHANGE_MOMENTS,),
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.delta (act, exp on a sub-Gaussian input: the output's change has the input change's exponent)",
     statement=("For real random variables x (the input) and d (its change) with E e^(4x), E e^(-4x), "
                "E e^(4(x + d)), E e^(-4(x + d)) all <= e^(8v) (the MGF bound at lambda = 4 and -4 for the input and "
@@ -341,7 +341,7 @@ ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
   mgf x P (-4) ≤ Real.exp (8 * v) → ∀ (hp_exp_change_moments : mgf (fun ω => x ω + d ω) P (-4) ≤ Real.exp (8 * v)),
   ∀ (hp_exp_change_moments : 0 ≤ k) (hp_exp_change_moments : ∫ ω, d ω ^ 4 ∂P ≤ k ^ 2 * (∫ ω, d ω ^ 2 ∂P) ^ 2),
     Integrable (fun ω => (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2) P ∧
-    ∫ ω, (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2 ∂P ≤ 4 * k * Real.exp (4 * v) * ∫ ω, d ω ^ 2 ∂P ∧
+    ⟪∫ ω, (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2 ∂P⟫ ≤ 4 * k * Real.exp (4 * v) * ∫ ω, d ω ^ 2 ∂P ∧
     ∫ ω, d ω ^ 2 ∂P
       ≤ 2 * k * Real.exp (4 * v) * ∫ ω, (Ops.Scalar.exp (x ω + d ω) - Ops.Scalar.exp (x ω)) ^ 2 ∂P
 """,
@@ -352,7 +352,7 @@ ACT_EXP_SUBGAUSSIAN_CHANGE = Claim(
 
 ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
     name="act_exp_subgaussian_backward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.backward (act, exp on a sub-Gaussian input: the input's gradient has the output gradient's scale)",
     statement=("exp's executed backward `Ops.expVjp` (dy exp x) on a square-integrable output gradient g "
                "independent of the input x, "
@@ -367,10 +367,10 @@ ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
   (hr_integrable : Integrable (fun ω => Real.exp (2 * x ω)) P)
   (hr_integrable : Integrable (fun ω => Real.exp (-2 * x ω)) P),
   mgf x P 2 ≤ Real.exp (2 * v) → mgf x P (-2) ≤ Real.exp (2 * v) →
-    ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
+    ⟪∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P⟫ = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
     -v ≤ ∫ ω, x ω ∂P ∧
-    Real.exp (2 * ∫ ω, x ω ∂P) * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ∧
-    ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P ≤ Real.exp (2 * v) * ∫ ω, g ω ^ 2 ∂P
+    Real.exp (2 * ∫ ω, x ω ∂P) * ∫ ω, g ω ^ 2 ∂P ≤ ⟪∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P⟫ ∧
+    ⟪∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P⟫ ≤ Real.exp (2 * v) * ∫ ω, g ω ^ 2 ∂P
 """,
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
@@ -381,7 +381,7 @@ ACT_EXP_SUBGAUSSIAN_BACKWARD = Claim(
 # exp on a nonpositive input (`assumptions.nonpositive_input`): exp' = exp <= 1 there, at every step
 ACT_EXP_NONPOSITIVE_FORWARD = Claim(
     name="act_exp_nonpositive_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.forward (act, exp on a nonpositive input: exponent zero)",
     statement=("exp as executed (`Ops.Scalar.exp` = Real.exp) maps z <= 0 into (0, 1], so ms(exp x) <= 1 for every "
                "vector of nonpositive entries. From the mean square alone (what the rule reads: an input of exponent "
@@ -394,8 +394,8 @@ ACT_EXP_NONPOSITIVE_FORWARD = Claim(
 (∀ (z : ℝ) (hf_nonpositive_input : z ≤ 0), 0 < Ops.Scalar.exp z ∧ Ops.Scalar.exp z ≤ 1) ∧
   ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n)
     (hf_nonpositive_input : ∀ i, x i ≤ 0), Ops.meanSquare n x ≤ M →
-    Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 ≤ Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ∧
-    Ops.meanSquare n (fun i => Ops.Scalar.exp (x i)) ≤ 1
+    Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 ≤ ⟪Ops.meanSquare n (fun i => Ops.Scalar.exp (x i))⟫ ∧
+    ⟪Ops.meanSquare n (fun i => Ops.Scalar.exp (x i))⟫ ≤ 1
 """,
     lean_scaling="""
 ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
@@ -404,7 +404,7 @@ ACT_EXP_NONPOSITIVE_FORWARD = Claim(
 
 ACT_EXP_NONPOSITIVE_CHANGE = Claim(
     name="act_exp_nonpositive_change",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="rules.delta (act, exp on a nonpositive input: the output's change is at most the input's)",
     statement=("exp is 1-Lipschitz on (-inf, 0]: |exp a - exp b| <= |a - b| for a, b <= 0 (exp a - exp b = "
                "exp b (e^(a-b) - 1) <= (a - b) exp a for b <= a, and exp a <= 1). So for a change d keeping every "
@@ -422,7 +422,7 @@ ACT_EXP_NONPOSITIVE_CHANGE = Claim(
 
 ACT_EXP_NONPOSITIVE_BACKWARD = Claim(
     name="act_exp_nonpositive_backward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.backward (act, exp on a nonpositive input: the input's gradient has the output gradient's scale)",
     statement=("exp's executed backward `Ops.expVjp` (torch's dy * exp(x)) is dy exp x, and 0 < exp x <= 1 on "
                "x <= 0, so ms(expVjp(dy, x)) <= ms(dy) for every input of nonpositive entries (deterministic, over a "
@@ -437,13 +437,13 @@ ACT_EXP_NONPOSITIVE_BACKWARD = Claim(
     lean_identity=("""
 (∀ dy z : ℝ, Ops.expVjp dy z = dy * Real.exp z) ∧
   (∀ (n : ℕ) (dy x : Fin n → ℝ) (hf_nonpositive_input : ∀ i, x i ≤ 0),
-    Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i)) ≤ Ops.meanSquare n dy) ∧
+    ⟪Ops.meanSquare n (fun i => Ops.expVjp (dy i) (x i))⟫ ≤ Ops.meanSquare n dy) ∧
   """ + _PER_ENTRY_LAW + """ (g x : Ω → ℝ) (M : ℝ)
     (hp_activation_gradient_independence : IndepFun g x P) (hr_memlp_two : MemLp g 2 P)
     (hr_measurable : AEMeasurable x P) (hf_nonpositive_input : ∀ ω, x ω ≤ 0)
     (hr_integrable : Integrable (fun ω => x ω ^ 2) P), ∫ ω, x ω ^ 2 ∂P ≤ M →
-      ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
-      Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 * ∫ ω, g ω ^ 2 ∂P ≤ ∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P
+      ⟪∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P⟫ = (∫ ω, g ω ^ 2 ∂P) * ∫ ω, Ops.Scalar.exp (x ω) ^ 2 ∂P ∧
+      Real.exp (-Real.sqrt (2 * M + 1)) ^ 2 / 2 * ∫ ω, g ω ^ 2 ∂P ≤ ⟪∫ ω, Ops.expVjp (g ω) (x ω) ^ 2 ∂P⟫
 """),
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
@@ -453,7 +453,7 @@ ACT_EXP_NONPOSITIVE_BACKWARD = Claim(
 
 ACT_SQRT_FORWARD = Claim(
     name="act_sqrt_forward",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="rules.forward (act, sqrt: a nonzero output of an input floored at m > 0 has exponent zero)",
     statement=("sqrt as executed (`Ops.sqrtAct`: torch.sqrt) squares back to its nonnegative input, so ms(sqrt x) = "
                "mean(x); for a vector with every entry at least m > 0 (n > 0): m <= ms(sqrt x) and ms(sqrt x)^2 = "
@@ -475,7 +475,7 @@ ACT_SQRT_FORWARD = Claim(
 
 ACT_SQRT_LIPSCHITZ = Claim(
     name="act_sqrt_lipschitz",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="rules.delta (act, sqrt: the output's change is bounded by the input's on an input floored at m > 0)",
     statement=("sqrt is 1 / (2 sqrt m)-Lipschitz on [m, inf), m > 0: |sqrt a - sqrt b| = |a - b| / (sqrt a + sqrt b) "
                "<= |a - b| / (2 sqrt m). Hence for a change d keeping every entry at least m: ms(sqrt(x + d) - sqrt x) "
@@ -495,7 +495,7 @@ ACT_SQRT_LIPSCHITZ = Claim(
 
 ACT_SQRT_BACKWARD = Claim(
     name="act_sqrt_backward",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="rules.backward (act, sqrt: the input's gradient is the output's over 2 sqrt x, on an input floored at m)",
     statement=("The derivative of sqrt at x > 0 is 1 / (2 sqrt x) (HasDerivAt), which its executed backward "
                "`Ops.sqrtVjp` (torch's dy / (2 sqrt x)) multiplies the gradient by, at most 1 / (2 sqrt m) on [m, "
@@ -580,7 +580,7 @@ ACT_BACKWARD_CONSTANTS = (
 
 ACT_BACKWARD = Claim(
     name="act_backward",
-    bounds=Bounds.UPPER,
+    credit=True,
     terms_kind="bound",
     used_by="rules.backward (act: gradient scale = the output gradient's)",
     statement=("The backward maps of the activations as executed (torch autograd of `torch_ops.act`, checked by "
@@ -659,7 +659,7 @@ ACT_LIPSCHITZ_CONSTANTS = (
 
 ACT_LIPSCHITZ = Claim(
     name="act_lipschitz",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("rules.delta (act: the change of the output is bounded by the change of the input); "
              "defn.queries.instruction (act: the Lipschitz constant L that min_width gives mlp_init_rate)"),
     statement=("The activations as executed are Lipschitz: |act(a) - act(b)| <= c |a - b| with c the constants "
@@ -716,7 +716,7 @@ _ACTIVE = "(fun i => if 0 ≤ x i ∧ 0 ≤ x i + d i then d i else 0)"
 
 ACT_RELU_CHANGE = Claim(
     name="act_relu_change",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("rules.delta (act, relu: the output's change is the input's within constants, on a change relu does not "
              "mask, `assumptions.RELU_CHANGE_UNMASKED`); defn.queries.instruction (its Lipschitz constant)"),
     statement=("ReLU as executed (`Ops.relu` = max(x, 0)). Pairing: relu(u) - relu(-u) = u, so Delta(x, d) - "
@@ -738,13 +738,13 @@ ACT_RELU_CHANGE = Claim(
   (∀ a b : ℝ, |Ops.relu a - Ops.relu b| ≤ {{k_lipschitz_relu}} * |a - b|) ∧
   (∀ (μ : Measure (ℝ × ℝ)) (hp_relu_change_unmasked : μ.map (fun p => (-p.1, -p.2)) = μ)
     (hr_integrable : Integrable (fun p : ℝ × ℝ => p.2 ^ 2) μ),
-    {{k_relu_pairing_floor}} * ∫ p, p.2 ^ 2 ∂μ ≤ ∫ p, {_RELU_DELTA} ^ 2 ∂μ ∧
-      ∫ p, {_RELU_DELTA} ^ 2 ∂μ ≤ {{k_lipschitz_relu}} ^ 2 * ∫ p, p.2 ^ 2 ∂μ) ∧
+    {{k_relu_pairing_floor}} * ∫ p, p.2 ^ 2 ∂μ ≤ ⟪∫ p, {_RELU_DELTA} ^ 2 ∂μ⟫ ∧
+      ⟪∫ p, {_RELU_DELTA} ^ 2 ∂μ⟫ ≤ {{k_lipschitz_relu}} ^ 2 * ∫ p, p.2 ^ 2 ∂μ) ∧
   ∀ (n : ℕ) (x d : Fin n → ℝ),
     Ops.meanSquare n d ≤ 2 * (Ops.meanSquare n {_RELU_CHANGE} +
         Ops.meanSquare n (fun i => Ops.relu (-x i + -d i) - Ops.relu (-x i))) ∧
-      Ops.meanSquare n {_ACTIVE} ≤ Ops.meanSquare n {_RELU_CHANGE} ∧
-      Ops.meanSquare n {_RELU_CHANGE} ≤ {{k_lipschitz_relu}} ^ 2 * Ops.meanSquare n d
+      Ops.meanSquare n {_ACTIVE} ≤ ⟪Ops.meanSquare n {_RELU_CHANGE}⟫ ∧
+      ⟪Ops.meanSquare n {_RELU_CHANGE}⟫ ≤ {{k_lipschitz_relu}} ^ 2 * Ops.meanSquare n d
 """,
     lean_scaling=f"""
 ∀ (N δ : ℝ), 0 < N →
@@ -766,7 +766,7 @@ _IN_RANGE = "(fun i => if |x i| ≤ R ∧ |x i + d i| ≤ R then d i else 0)"
 
 ACT_SATURATING_CHANGE = Claim(
     name="act_saturating_change",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("rules.delta (act, tanh and sigmoid: the output's change is the input's within constants, on a change "
              "that keeps a share of its mass in a bounded range, `assumptions.ACT_CHANGE_IN_RANGE`); "
              "defn.queries.instruction (their Lipschitz constants)"),
@@ -792,12 +792,12 @@ ACT_SATURATING_CHANGE = Claim(
       Ops.sigmoid R * (1 - Ops.sigmoid R) * |a - b| ≤ |Ops.sigmoid a - Ops.sigmoid b|) ∧
   ∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ),
     (1 - Ops.tanhAct R ^ 2) ^ 2 * Ops.meanSquare n {_IN_RANGE}
-        ≤ Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i)) ∧
-      Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i))
+        ≤ ⟪Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i))⟫ ∧
+      ⟪Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i))⟫
         ≤ {{k_lipschitz_tanh}} ^ 2 * Ops.meanSquare n d ∧
     (Ops.sigmoid R * (1 - Ops.sigmoid R)) ^ 2 * Ops.meanSquare n {_IN_RANGE}
-        ≤ Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i)) ∧
-      Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i))
+        ≤ ⟪Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i))⟫ ∧
+      ⟪Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i))⟫
         ≤ {{k_lipschitz_sigmoid}} ^ 2 * Ops.meanSquare n d
 """,
     lean_scaling=f"""
@@ -820,7 +820,7 @@ ACT_SATURATING_CHANGE = Claim(
 MUL_FORWARD = Claim(
     name="mul_forward",
     rests=(INDEPENDENT_FACTORS,),
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.forward (mul: [a + b])",
     statement=("The elementwise product as executed (`Ops.mulElem`: a * b) of two independent random entries "
                "X, Y (both with finite second moment): E[(XY)^2] = E[X^2] E[Y^2]. No mean-zero assumption "
@@ -841,7 +841,7 @@ MUL_FORWARD = Claim(
   (hr_memlp_two : MemLp X 2 volume)
   (hr_memlp_two : MemLp Y 2 volume)
   (hp_independent_product_factors : IndepFun X Y volume),
-  (∫ ω : Ω, (Ops.mulElem (X ω) (Y ω)) ^ 2) = (∫ ω : Ω, (X ω) ^ 2) * ∫ ω : Ω, (Y ω) ^ 2
+  (⟪∫ ω : Ω, (Ops.mulElem (X ω) (Y ω)) ^ 2⟫) = (∫ ω : Ω, (X ω) ^ 2) * ∫ ω : Ω, (Y ω) ^ 2
 """,
     lean_scaling="""
 ∀ (N α β : ℝ), 0 < N →
@@ -869,7 +869,7 @@ MUL_BACKWARD_ADJOINT = Claim(
 
 MUL_BACKWARD = Claim(
     name="mul_backward",
-    bounds=Bounds.EXACT,
+    credit=True,
     conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by="rules.backward (mul: [g + b, g + a])",
     statement=("The gradient w.r.t. one factor of a product as executed (`Ops.mulElem dy other`, see "
@@ -884,7 +884,7 @@ MUL_BACKWARD = Claim(
   (hr_memlp_two : MemLp DY 2 volume)
   (hr_memlp_two : MemLp B 2 volume)
   (hp_gradient_independence_the_init_weights_independent_of_the_changes_reaching_them_gia_ : IndepFun DY B volume),
-  ∫ ω, (Ops.mulElem (DY ω) (B ω)) ^ 2 = (∫ ω, (DY ω) ^ 2) * ∫ ω, (B ω) ^ 2
+  ⟪∫ ω, (Ops.mulElem (DY ω) (B ω)) ^ 2⟫ = (∫ ω, (DY ω) ^ 2) * ∫ ω, (B ω) ^ 2
 """,
     lean_scaling="""
 ∀ (N γ β : ℝ), 0 < N →
@@ -894,7 +894,7 @@ MUL_BACKWARD = Claim(
 
 MUL_DELTA = Claim(
     name="mul_delta",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the change of a product (mul, and the bilinear ops contract / attend / mix / route / pool with their "
              "sum gain)"),
     statement=("The change of a product as executed (`Ops.mulElem`) when its factors change by da, db: "
@@ -961,7 +961,7 @@ MUL_DELTA = Claim(
 
 ADD_FORWARD = Claim(
     name="add_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.forward (bias: [x, b]; add: [a, b]; offset: [x, 1])",
     statement=("The sum of two tensors as executed (`Ops.biasAdd`: x + b; the `add` op; `Ops.offsetBy` for a "
                "constant): for random entries X, Y with finite second moments that are orthogonal, "
@@ -980,9 +980,9 @@ ADD_FORWARD = Claim(
   (X Y : Ω → ℝ) (c : ℝ),
   (∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume),
     ∀ (hp_orthogonal_addends : ∫ ω, X ω * Y ω = 0),
-    ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 = (∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ∧
+    ⟪∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2⟫ = (∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ∧
   (∀ (hr_memlp_two : MemLp X 2 volume), ∀ (hp_orthogonal_addends : ∫ ω, X ω = 0),
-    ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + c ^ 2)
+    ⟪∫ ω, (Ops.offsetBy (X ω) c) ^ 2⟫ = (∫ ω, (X ω) ^ 2) + c ^ 2)
 """,
     lean_scaling="""
 ∀ (N α β : ℝ), 0 < N →
@@ -993,7 +993,7 @@ ADD_FORWARD = Claim(
 
 ADD_BOUND = Claim(
     name="add_bound",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="rules.delta (bias, add, offset: the change of a sum is the sum of the changes)",
     statement=("For any two tensors, with no assumption on their relation (so also for changes, which are "
                "correlated by construction): (x + y)^2 <= 2 (x^2 + y^2) per entry and "
@@ -1027,7 +1027,7 @@ ADD_BOUND = Claim(
 
 ADD_BACKWARD = Claim(
     name="add_backward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.backward (bias / add / offset, and the stream input of a residual: [g])",
     statement=("The backward map of a sum as executed (`Ops.biasAdd`) passes the gradient through unchanged to "
                "both summands: the derivative at t = 0 of t -> sum_i dy_i (x_i + t v_i + y_i) is sum_i dy_i v_i, "
@@ -1049,7 +1049,7 @@ ADD_BACKWARD = Claim(
 
 GAIN_FORWARD = Claim(
     name="gain_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.forward (gain: [sigma + x]; scale: [x + factor])",
     statement=("A learned gain as executed (`Ops.gainMul`: x_i * w_i, `torch_ops.gain`; the `scale` op is the "
                "case of one fixed multiplier c, `Ops.scaleBy`): ms(x w) = (sum_i w_i^2 x_i^2) / n exactly, so "
@@ -1065,9 +1065,9 @@ GAIN_FORWARD = Claim(
   Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i)) = (∑ i, w i ^ 2 * x i ^ 2) / n ∧
   (∀ c : ℝ, Ops.meanSquare n (fun i => Ops.scaleBy (x i) c) = c ^ 2 * Ops.meanSquare n x) ∧
   (∀ (hp_multiplier_scale_bounds : ∀ i, lo ≤ w i ^ 2),
-    lo * Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i))) ∧
+    lo * Ops.meanSquare n x ≤ ⟪Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i))⟫) ∧
   (∀ (hp_multiplier_scale_bounds : ∀ i, w i ^ 2 ≤ hi),
-    Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i)) ≤ hi * Ops.meanSquare n x)
+    ⟪Ops.meanSquare n (fun i => Ops.gainMul (x i) (w i))⟫ ≤ hi * Ops.meanSquare n x)
 """,
     lean_scaling="""
 ∀ (N σ ξ : ℝ), 0 < N →
@@ -1078,7 +1078,7 @@ GAIN_FORWARD = Claim(
 
 GAIN_BACKWARD = Claim(
     name="gain_backward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.backward (gain: [g + sigma]; scale: [g + factor])",
     statement=("The backward map of a gain w.r.t. its input as executed (`Ops.gainVjpX dy w`: dy_i * w_i; "
                "what torch autograd of `torch_ops.gain` computes) is the vector-Jacobian product: the "
@@ -1096,9 +1096,9 @@ GAIN_BACKWARD = Claim(
     Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i)) = (∑ i, dy i ^ 2 * w i ^ 2) / n ∧
     (∀ c : ℝ, Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) c) = c ^ 2 * Ops.meanSquare n dy) ∧
     (∀ (hp_multiplier_scale_bounds : ∀ i, lo ≤ w i ^ 2),
-      lo * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i))) ∧
+      lo * Ops.meanSquare n dy ≤ ⟪Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i))⟫) ∧
     (∀ (hp_multiplier_scale_bounds : ∀ i, w i ^ 2 ≤ hi),
-      Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i)) ≤ hi * Ops.meanSquare n dy)
+      ⟪Ops.meanSquare n (fun i => Ops.gainVjpX (dy i) (w i))⟫ ≤ hi * Ops.meanSquare n dy)
 """,
     lean_scaling="""
 ∀ (N γ σ : ℝ), 0 < N →
@@ -1109,7 +1109,7 @@ GAIN_BACKWARD = Claim(
 
 GAIN_DELTA = Claim(
     name="gain_delta",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="rules.delta (gain: [sigma + dx, mu + x, grown + dx])",
     statement=("The change of a gain's output as executed (`Ops.gainMul`: x * w) when the input changes by dx and "
                "the gain by dw: (x + dx)(w + dw) - x w = dx w + x dw + dx dw, exactly; for vectors "
@@ -1170,7 +1170,7 @@ BROADCAST_BACKWARD_ADJOINT = Claim(
 
 BROADCAST_BACKWARD_SUM = Claim(
     name="broadcast_backward_sum",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.param_activation (bias, norm) and rules.backward (expand)",
     statement=("The gradient of a bias broadcast over K rows (`Ops.biasVjpB`) or of a feature repeated K times "
                "(`Ops.expandVjp`) is the sum over the K incoming gradient entries dy_c = m + xi_c (xi_c mean zero, "
@@ -1196,8 +1196,8 @@ BROADCAST_BACKWARD_SUM = Claim(
   (hr_memlp_two : ∀ c, MemLp (ξ c) 2 volume)
   (hp_uncorrelated_copy_gradients : ∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0)
   (hp_uncorrelated_copy_gradients : ∀ c, ∫ ω, ξ c ω = 0),
-  ∫ ω, (Ops.biasVjpB (fun c _ => m + ξ c ω) j) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + ∑ c, ∫ ω, (ξ c ω) ^ 2 ∧
-  ∫ ω, (Ops.expandVjp (fun _ c => m + ξ c ω) j) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + ∑ c, ∫ ω, (ξ c ω) ^ 2
+  ⟪∫ ω, (Ops.biasVjpB (fun c _ => m + ξ c ω) j) ^ 2⟫ = (K : ℝ) ^ 2 * m ^ 2 + ∑ c, ∫ ω, (ξ c ω) ^ 2 ∧
+  ⟪∫ ω, (Ops.expandVjp (fun _ c => m + ξ c ω) j) ^ 2⟫ = (K : ℝ) ^ 2 * m ^ 2 + ∑ c, ∫ ω, (ξ c ω) ^ 2
 """,
     lean_scaling="""
 ∀ (N k μ σ : ℝ), 0 < N →
@@ -1210,7 +1210,7 @@ BROADCAST_BACKWARD_SUM = Claim(
 # This sum reads the supplied x and dy scales; any normalisation regime belongs to their producers.
 GAIN_PARAM_GRADIENT = Claim(
     name="gain_param_gradient",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="rules.param_activation (gain, lerp weight, normalized-residual step)",
     statement=("The gradient of a gain vector broadcast over K rows (`Ops.gainVjpW dy x j = sum_c dy_cj x_cj`) for "
                "incoming gradient entries dy_c = m + xi_c (xi_c mean zero, of finite second moment "
@@ -1247,7 +1247,7 @@ GAIN_PARAM_GRADIENT = Claim(
 
 RESIDUAL_FORWARD = Claim(
     name="residual_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.forward (residual: branches summed over depth stay within the stream's scale at init)",
     statement=("A stream x0 through L residual blocks as executed (`Ops.residualStack`: L applications of "
                "`Ops.residualAdd`, h <- h + factor * branch_l, = torch_ops.residual L times) whose branches b_l "
@@ -1284,7 +1284,7 @@ RESIDUAL_FORWARD = Claim(
   (hr_memlp_two : ∀ l, MemLp (b l) 2 volume),
   (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
   ∀ (hp_writes_mean_zero_over_depth : ∀ l, ∫ ω, b l ω = 0),
-  ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + a ^ 2 * ∑ l, ∫ ω, (b l ω) ^ 2
+  ⟪∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2⟫ = x0 ^ 2 + a ^ 2 * ∑ l, ∫ ω, (b l ω) ^ 2
 """,
     lean_scaling="""
 ∀ (N ς k κ β : ℝ), 0 < N →
@@ -1296,7 +1296,7 @@ RESIDUAL_FORWARD = Claim(
 
 RESIDUAL_BACKWARD = Claim(
     name="residual_backward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.backward (residual: [g, g + factor]; normalized: factor + step)",
     statement=("The backward map of a residual add as executed (`Ops.residualAdd`: x + factor * branch): "
                "the gradient w.r.t. the stream is dy (exactly the add's backward) and w.r.t. the branch "
@@ -1310,7 +1310,7 @@ RESIDUAL_BACKWARD = Claim(
   HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.residualAdd (x i + t * v i) (br i) a) (∑ i, dy i * v i) 0 ∧
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.residualAdd (x i) (br i + t * w i) a)
       (∑ i, Ops.scaleBy (dy i) a * w i) 0 ∧
-    Ops.meanSquare n (fun i => Ops.scaleBy (dy i) a) = a ^ 2 * Ops.meanSquare n dy
+    ⟪Ops.meanSquare n (fun i => Ops.scaleBy (dy i) a)⟫ = a ^ 2 * Ops.meanSquare n dy
 """,
     lean_scaling="""
 ∀ (N γ κ : ℝ), 0 < N →
@@ -1322,7 +1322,7 @@ RESIDUAL_BACKWARD = Claim(
 
 LERP_FORWARD = Claim(
     name="lerp_forward",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="AbsInt.lerp_kindSound and RuleCheck.fwdHyp_lerp_of_claim",
     statement=("`torch.lerp` as executed (`Ops.lerpMix`: ATen's two-branch formula start + w (end - start) for "
                "|w| < 1/2, end - (end - start)(1 - w) otherwise) equals a + w (b - a) exactly, for every weight. "
@@ -1343,7 +1343,7 @@ LERP_FORWARD = Claim(
 
 LERP_BACKWARD = Claim(
     name="lerp_backward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="RuleCheck.bwdHyp_lerp_of_claim and the execution VJP",
     statement=("The backward maps of `torch.lerp` as executed (`Ops.lerpVjpA dy w` = dy (1 - w) to the start, "
                "`Ops.lerpVjpB dy w` = dy w to the end, `Ops.lerpVjpW dy a b` = dy (b - a) to the weight; torch "
@@ -1369,7 +1369,7 @@ LERP_BACKWARD = Claim(
 
 LERP_DELTA = Claim(
     name="lerp_delta",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="AbsInt.lerp_step_kindSound and AbsInt.lerpDet_step_kindSound",
     statement=("The change of `torch.lerp` as executed (`Ops.lerpMix`) when start, end and weight change by da, "
                "db, dw: lerp(a + da, b + db, w + dw) - lerp(a, b, w) = (1 - w) da + w db + dw (b - a) + "
@@ -1394,7 +1394,7 @@ LERP_DELTA = Claim(
 
 RESHAPE_FORWARD = Claim(
     name="reshape_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.forward / rules.delta (a reshape or permutation, `Reshape` without `slice`: [x] / [dx])",
     statement=("A reshape or permutation of the entries as executed (`Ops.reindex sigma x`: entry i is x[sigma i]) "
                "is a bijection sigma, so the mean square is exactly the input's: [x]. The bijection is the executed "
@@ -1405,7 +1405,7 @@ RESHAPE_FORWARD = Claim(
     terms=((("x", F(1)),),),
     lean_identity="""
 ∀ (m n : ℕ) (σ : Fin m → Fin n) (x : Fin n → ℝ)
-  (hd_reshape : Function.Bijective σ), Ops.meanSquare m (Ops.reindex σ x) = Ops.meanSquare n x
+  (hd_reshape : Function.Bijective σ), ⟪Ops.meanSquare m (Ops.reindex σ x)⟫ = Ops.meanSquare n x
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →
@@ -1415,7 +1415,7 @@ RESHAPE_FORWARD = Claim(
 
 RESHAPE_BACKWARD_SCATTER = Claim(
     name="reshape_backward_scatter",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.backward (a reshape or permutation, a bijection: the output gradient scattered back, unchanged)",
     statement=("The backward of an injective selection of m output entries from n input entries scatters each "
                "output gradient into its selected input and is zero elsewhere. Consequently n times the input "
@@ -1426,7 +1426,7 @@ RESHAPE_BACKWARD_SCATTER = Claim(
     terms=((('g', F(1)), ('output_size', F(1, 2)), ('input_size', F(-1, 2))),),
     lean_identity="""
 ∀ (m n : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ) (hp_injective_selection : Function.Injective σ),
-  (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = (m : ℝ) * Ops.meanSquare m dy
+  ⟪(n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy)⟫ = (m : ℝ) * Ops.meanSquare m dy
 """,
     lean_scaling="""
 ∀ (N γ output_size input_size : ℝ), 0 < N →
@@ -1438,7 +1438,7 @@ RESHAPE_BACKWARD_SCATTER = Claim(
 
 SELECT_FORWARD = Claim(
     name="select_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("rules.forward / rules.delta (a selection, `Reshape` with `slice`: a feature slice, an index select, a "
              "position gather) and the concat backward (each part's slice of g): [x] / [dx]"),
     statement=("A selection of entries as executed (`Ops.reindex sigma x` for any sigma: entry i is x[sigma i]) has "
@@ -1463,7 +1463,7 @@ SELECT_FORWARD = Claim(
 
 SELECT_BACKWARD_SCATTER = Claim(
     name="select_backward_scatter",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.backward (a selection, `Reshape` with `slice`: scatter-add the output gradient into the input)",
     statement=("The backward of a selection of m output entries from n input entries scatter-adds each output "
                "gradient into its selected input: n ms(dx) = sum_j (sum_{i: sigma i = j} dy_i)^2. For an injective "
@@ -1479,9 +1479,9 @@ SELECT_BACKWARD_SCATTER = Claim(
 ∀ (m n : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ),
   (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = ∑ j, (∑ i ∈ Finset.univ.filter (fun i => σ i = j), dy i) ^ 2 ∧
   (∀ (hp_injective_selection : Function.Injective σ),
-    (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) = (m : ℝ) * Ops.meanSquare m dy) ∧
+    ⟪(n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy)⟫ = (m : ℝ) * Ops.meanSquare m dy) ∧
   ∀ r : ℕ, Serves.upper (∀ (hp_repeated_selection : ∀ j, (Finset.univ.filter (fun i => σ i = j)).card ≤ r),
-    (n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy) ≤ (r : ℝ) * ((m : ℝ) * Ops.meanSquare m dy))
+    ⟪(n : ℝ) * Ops.meanSquare n (Ops.scatter σ dy)⟫ ≤ (r : ℝ) * ((m : ℝ) * Ops.meanSquare m dy))
 """,
     lean_scaling="""
 ∀ (N γ output_size input_size : ℝ), 0 < N →
@@ -1493,7 +1493,7 @@ SELECT_BACKWARD_SCATTER = Claim(
 
 CONCAT_FORWARD = Claim(
     name="concat_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the concat primitive's rule set: forward / delta (per part, scale + (size - total) / 2, the max over the "
              "parts; total = the largest part's size) and the training term of its backward. A positions concat's "
              "parts all have the output's feature dims (size = total), so each reads its own scale: no position "
@@ -1515,15 +1515,15 @@ CONCAT_FORWARD = Claim(
     term_constants=(F(1), F(1)),          # each part's share of the total (m + n) ms(cat), exactly
     lean_identity="""
 (∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),
-  ((m : ℝ) + n) * Ops.meanSquare (m + n) (Ops.concat2 a b) = m * Ops.meanSquare m a + n * Ops.meanSquare n b) ∧
+  ⟪((m : ℝ) + n) * Ops.meanSquare (m + n) (Ops.concat2 a b)⟫ = m * Ops.meanSquare m a + n * Ops.meanSquare n b) ∧
 (∀ (k : ℕ) (n : Fin k → ℕ) (a : (i : Fin k) → Fin (n i) → ℝ),
   Ops.concatSize k n = ∑ i, n i ∧
-  (Ops.concatSize k n : ℝ) * Ops.meanSquare (Ops.concatSize k n) (Ops.concatParts k n a)
+  ⟪(Ops.concatSize k n : ℝ) * Ops.meanSquare (Ops.concatSize k n) (Ops.concatParts k n a)⟫
     = ∑ i, (n i : ℝ) * Ops.meanSquare (n i) (a i) ∧
   (∀ i, (n i : ℝ) / (Finset.univ.sup n : ℕ) * Ops.meanSquare (n i) (a i)
     ≤ k * Ops.meanSquare (Ops.concatSize k n) (Ops.concatParts k n a)) ∧
   (∀ (s : ℝ) (hd_concat_max : ∀ i, (n i : ℝ) / (Finset.univ.sup n : ℕ) * Ops.meanSquare (n i) (a i) ≤ s),
-    Ops.meanSquare (Ops.concatSize k n) (Ops.concatParts k n a) ≤ k * s))
+    ⟪Ops.meanSquare (Ops.concatSize k n) (Ops.concatParts k n a)⟫ ≤ k * s))
 """,
     lean_scaling="""
 ∀ (N α β sa sb t : ℝ), 0 < N →
@@ -1534,7 +1534,7 @@ CONCAT_FORWARD = Claim(
 
 EXPAND_FORWARD = Claim(
     name="expand_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.forward / rules.delta (expand: [x], repeated features keep their scale)",
     statement=("A feature vector repeated K times per feature as executed (`Ops.expandCopies` = "
                "torch.repeat_interleave; the key/value heads shared by several query heads in grouped-query "
@@ -1545,7 +1545,7 @@ EXPAND_FORWARD = Claim(
     terms=((("x", F(1)),),),
     lean_identity="""
 ∀ (n K : ℕ) (x : Fin n → ℝ),
-  ∑ j, ∑ c, (Ops.expandCopies K x j c) ^ 2 = (K : ℝ) * ∑ j, x j ^ 2 ∧
+  ⟪∑ j, ∑ c, (Ops.expandCopies K x j c) ^ 2⟫ = (K : ℝ) * ∑ j, x j ^ 2 ∧
   (∀ (hr_at_least_one_term : 0 < K), (∑ j, ∑ c, (Ops.expandCopies K x j c) ^ 2) / ((n : ℝ) * K) = Ops.meanSquare n x)
 """,
     lean_scaling="""

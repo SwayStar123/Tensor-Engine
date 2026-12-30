@@ -14,7 +14,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Calculus.lean`; p
 `formal/TensorEngine/Proofs/Calculus.lean`."""
 from __future__ import annotations
 
-from .core import ADAM_BETAS, ADAM_BOUND_BETAS, B2_RANGE, Bounds, F, Claim, beta_hypotheses, claim_exports  # noqa: F401
+from .core import ADAM_BETAS, ADAM_BOUND_BETAS, B2_RANGE, F, Claim, beta_hypotheses, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 from ..assumptions import (ATTAINED_STEP_MAGNITUDE, EIGENBASIS_DIAGONAL_GRADIENT, FLAT_GRADIENT_SPECTRUM,
                           FLAT_SPECTRUM, NONZERO_SIGN_ARGUMENTS, SPECTRUM_SIZED_EPS)
@@ -50,7 +50,7 @@ def _pair(a: str, b: str) -> str:
 
 ENTRY_FROBENIUS = Claim(
     name="entry_frobenius",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the exponent of ||G||_F: calculus.Orthogonal.eps, calculus._frobenius (Kronecker._lam), "
              "calculus.Grafted.eps, dual.Dual.eps, calculus._singular, calculus._check_spectral_cap, update_norms"),
     statement=("Any block G in R^(m x n) (any rank) whose entries have RMS rho, sum_ij G_ij^2 = m n rho^2, has "
@@ -59,7 +59,7 @@ ENTRY_FROBENIUS = Claim(
     terms=((("entry", F(1)), ("fan_in", F(1, 2)), ("fan_out", F(1, 2))),),
     lean_identity="""
 ∀ (m n : ℕ) (G : Fin m → Fin n → ℝ) (ρ : ℝ) (hd_entry_rms : ∑ i, ∑ j, G i j ^ 2 = m * n * ρ ^ 2),
-  Real.sqrt (∑ i, ∑ j, G i j ^ 2) = Real.sqrt (m * n) * |ρ|
+  ⟪Real.sqrt (∑ i, ∑ j, G i j ^ 2)⟫ = Real.sqrt (m * n) * |ρ|
 """,
     lean_scaling="""
 ∀ (N g fi fo : ℝ), 0 < N →
@@ -74,7 +74,7 @@ _DELTA, _LO, _HI, _GROWTH = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo"
 
 SPECTRAL_ENTRY_SCALE = Claim(
     name="spectral_entry_scale",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("calculus.Orthogonal.entry (Muon: U V^T, singular values 1, rank r = min(R, fan_in, fan_out) with R the "
              "rank of the orthogonalised gradient: 'full' R >= every fan, 'one' R = 1, or a Mono), "
              "dual.Dual.entry (singular values `dual_step`'s), "
@@ -118,9 +118,9 @@ SPECTRAL_ENTRY_SCALE = Claim(
 (∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (σ : Fin r → ℝ)
   (hd_singular_value_decomposition : Matrix.transpose U * U = 1)
   (hd_singular_value_decomposition : Matrix.transpose V * V = 1),
-  (∑ i, ∑ j, (U * Matrix.diagonal σ * Matrix.transpose V) i j ^ 2 = ∑ k, σ k ^ 2) ∧
+  (⟪∑ i, ∑ j, (U * Matrix.diagonal σ * Matrix.transpose V) i j ^ 2⟫ = ∑ k, σ k ^ 2) ∧
   (∀ (s : ℝ) (hp_flat_gradient_spectrum : ∀ k, σ k = s),
-    ∑ i, ∑ j, (U * Matrix.diagonal σ * Matrix.transpose V) i j ^ 2 = r * s ^ 2)) ∧
+    ⟪∑ i, ∑ j, (U * Matrix.diagonal σ * Matrix.transpose V) i j ^ 2⟫ = r * s ^ 2)) ∧
 (∀ (k : ℕ) (t : ℝ), 0 ≤ t → t ≤ 1 →
   min ({k_growth} ^ k * t) {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
     (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ min (3.4445 ^ k * t) {k_hi}) ∧
@@ -153,7 +153,7 @@ SPECTRAL_ENTRY_SCALE = Claim(
 DUAL_STEP = Claim(
     name="dual_step",
     conditional_on=("a norm that is the max over independent blocks",),
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("dual.Dual.entry (steepest descent in each parameter's derived norm, `param_geometry.ParamNorm`: the "
              "singular values of its unit-norm step, which `spectral_entry_scale` turns into the entry scale)"),
     statement=("A block from R^n (RMS norm) to R^m (RMS norm) has operator norm sqrt(n / m) ||W||_op. Let G = U "
@@ -231,7 +231,7 @@ def _damped_lines(line: str, inner: str) -> str:
 
 MAX_NORM_STEP = Claim(
     name="max_norm_step",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("max_norm.bound (an upper bound on the ratio of two use norms of a parameter: the use governing their "
              "max, `max_norm.governing` along the scaling axes and `max_norm.plan` at the executed sizes), "
              "max_norm.rescaled (the own step rescaled into every use's ball, which `max_norm.step` takes per group), "
@@ -506,7 +506,7 @@ FLAT_SINGULAR_VALUE = Claim(
 
 GRAM_EIGENVALUE = Claim(
     name="gram_eigenvalue",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="calculus.Kronecker._lam, calculus.Kronecker.eps (Shampoo's L = G G^T, R = G^T G have eigenvalues sigma^2)",
     statement=("For G = U diag(sigma) V^T with orthonormal columns in U and V, the Gram matrices act as "
                "(G G^T) U = U diag(sigma^2) and (G^T G) V = V diag(sigma^2) (exact): on the range of G the "
@@ -568,7 +568,7 @@ KRONECKER_RANK_ONE = Claim(
 
 KRONECKER_SINGULAR_MAP = Claim(
     name="kronecker_singular_map",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="calculus.Kronecker.entry (full rank: Q maps every singular value s to s^(1 - 2e), e = e_left + e_right)",
     statement=("For G = U diag(sigma) V^T with orthonormal columns in U and V and all sigma_k > 0, define the "
                "matrix powers on the range of L = G G^T = U diag(sigma^2) U^T and R = G^T G spectrally: "
@@ -599,7 +599,7 @@ KRONECKER_SINGULAR_MAP = Claim(
 
 ADAM_STEP_BOUND = Claim(
     name="adam_step_bound",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("calculus.Elementwise.entry (the damped Adam family, any second-moment estimator: entries O(1), exponent 0) "
              "and calculus.Elementwise.also_reads (the step a wrapper scales without reading its entry)"),
     statement=("The executed Adam step u_t = (m_t / (1 - b1^t)) / (sqrt(v_t / (1 - b2^t)) + eps) with zero-initialised "
@@ -631,7 +631,7 @@ ADAM_STEP_BOUND = Claim(
 (∀ (b1 b2 ε : ℝ) {_beta_hypotheses(ADAM_BETAS)} (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (g m v : ℕ → ℝ) {_adam_moments('g', 'm', 'v')},
     ∀ n : ℕ,
-      |m (n + 1) / (1 - b1 ^ (n + 1))| / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)
+      ⟪|m (n + 1) / (1 - b1 ^ (n + 1))| / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)⟫
         ≤ (1 - b1) / (1 - b1 ^ (n + 1)) * Real.sqrt ((1 - b2 ^ (n + 1)) / (1 - b2))
             * ∑ k ∈ Finset.range (n + 1), (b1 / Real.sqrt b2) ^ k) ∧
 (∀ (b1 b2 : ℝ) (hf_optimizer_betas : 0 ≤ b1), 0 < b2 → ∀ (hf_optimizer_betas : b2 < 1), b1 ^ 2 < b2 → ∀ n : ℕ,
@@ -644,8 +644,8 @@ ADAM_STEP_BOUND = Claim(
 ∀ (b1 b2 ε : ℝ) {_beta_hypotheses(ADAM_BETAS)} (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (g m v : ℕ → ℝ) {_adam_moments('g', 'm', 'v')},
     ∀ (gmin gmax : ℝ), 0 < gmin → (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
-      gmin / (gmax + ε) ≤ m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) ∧
-        m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) ≤ gmax / (gmin + ε)
+      gmin / (gmax + ε) ≤ ⟪m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)⟫ ∧
+        ⟪m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)⟫ ≤ gmax / (gmin + ε)
 """,
     lean_scaling=f"""
 ∀ (b1 b2 ε : ℝ), {ADAM_BETAS} →
@@ -662,7 +662,7 @@ ADAM_STEP_BOUND = Claim(
 
 SHAMPOO_STEP_BOUND = Claim(
     name="shampoo_step_bound",
-    bounds=Bounds.UPPER,
+    credit=True,
     conditional_on=("gradients diagonal in a common basis (the only slice proved; the general-matrix bound is checked "
                     "on the executed step, tests/test_claims_calculus.py, and open in Lean: docs/todo.md)",),
     used_by="calculus.Kronecker.also_reads (Shampoo's beta domain: the step's moments are Adam's)",
@@ -693,7 +693,7 @@ SHAMPOO_STEP_BOUND = Claim(
 
 SIGN_STEP = Claim(
     name="sign_step",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("calculus.Elementwise.entry (sign descent / Lion, undamped: entries are exactly +-1 off zero, exponent 0 "
              "under `sign arguments nonzero`)"),
     statement=("sign(x) has absolute value exactly 1 for x != 0 (and 0 at 0), and sign(c x) = sign(x) for c > 0 "
@@ -702,7 +702,7 @@ SIGN_STEP = Claim(
                "every gradient by c = N^gamma leaves the step unchanged (entry exponent 0, no damping)."),
     terms=((("grad", F(0)),),),
     lean_identity="""
-(∀ (x : ℝ) (hp_sign_arguments_nonzero : x ≠ 0), |((SignType.sign x : SignType) : ℝ)| = 1) ∧
+(∀ (x : ℝ) (hp_sign_arguments_nonzero : x ≠ 0), ⟪|((SignType.sign x : SignType) : ℝ)|⟫ = 1) ∧
 (∀ (x c : ℝ) (hd_positive_rescaling : 0 < c), SignType.sign (c * x) = SignType.sign x)
 """,
     lean_scaling="""
@@ -721,7 +721,7 @@ SIGN_STEP = Claim(
 
 SGD_MOMENTUM = Claim(
     name="sgd_momentum",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="calculus.Identity.entry (SGD: Q(G) = G, entry g; the update is homogeneous of degree 1 in the gradient)",
     statement=("The executed SGD momentum buffer m_{t+1} = b m_t + g_t (zero-initialised) is the exact weighted "
                "sum m_t = sum_{j<t} b^(t-1-j) g_j, so the update is linear: scaling every gradient by "
@@ -745,7 +745,7 @@ SGD_MOMENTUM = Claim(
 
 ADAM_DAMPING = Claim(
     name="adam_damping",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("calculus.Elementwise.eps (Adam, Adam-mini: eps is added to sqrt(v), exponent = gradient's; Adafactor: "
              "eps1 added to g^2, twice that)"),
     statement=("The quantity Adam's eps is added to, sqrt(v_t/(1 - b2^t)) with the executed zero-initialised "
@@ -809,7 +809,7 @@ ADAM_DAMPING = Claim(
 
 ORTHOGONAL_DAMPING = Claim(
     name="orthogonal_damping",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("calculus.Orthogonal.eps (Muon: x = G / (||G||_F + eps) before Newton-Schulz, "
              "`torch_optim.orthogonalise`), calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F), "
              "dual.Dual.eps (each block's G / (||G||_F + eps))"),
@@ -855,7 +855,7 @@ KRONECKER_DAMPING = Claim(
 
 GRAFT_NORM = Claim(
     name="graft_norm",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="calculus.Grafted.entry (Q1#Q2: the step has the direction of Q2 and the Frobenius norm of Q1)",
     statement=("Grafting rescales the direction B = Q2(G) to the Frobenius norm of A = Q1(G): the step "
                "S = (||A||_F / ||B||_F) B has ||S||_F = ||A||_F exactly wherever it executes (B != 0, or A = 0 with "
@@ -868,7 +868,7 @@ GRAFT_NORM = Claim(
     terms=((("norm_entry", F(1)),),),
     lean_identity="""
 ∀ (m n : ℕ) (A B : Fin m → Fin n → ℝ) (hf_graft_direction : (∑ i, ∑ j, B i j ^ 2 ≠ 0 ∨ ∑ i, ∑ j, A i j ^ 2 = 0)),
-  Real.sqrt (∑ i, ∑ j, (Real.sqrt (∑ i', ∑ j', A i' j' ^ 2) / Real.sqrt (∑ i', ∑ j', B i' j' ^ 2) * B i j) ^ 2)
+  ⟪Real.sqrt (∑ i, ∑ j, (Real.sqrt (∑ i', ∑ j', A i' j' ^ 2) / Real.sqrt (∑ i', ∑ j', B i' j' ^ 2) * B i j) ^ 2)⟫
     = Real.sqrt (∑ i, ∑ j, A i j ^ 2)
 """,
     lean_scaling="""

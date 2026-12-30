@@ -5,7 +5,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Steps.lean`; proo
 from __future__ import annotations
 
 from ..assumptions import SMOOTH_ZDOT_INPUT
-from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
+from .core import Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 
 AREA = "Steps"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Basic.Real.Sign",
@@ -313,7 +313,7 @@ TRANSPOSE_REUSE_SPECTRAL = Claim(
 
 TRANSPOSE_REUSE_STEIN = Claim(
     name="transpose_reuse_stein",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("solve._zdot_own (an op with no own rule carrying a weight's own component as TP's Z-dot term: a use of "
              "W after its other side, `provenance.init_provenance`'s Z-dot sites): the coefficient of the fed vector u in the "
              "use's output, read on exponents with x's component along W's rows at its `solve._own_component` scale"),

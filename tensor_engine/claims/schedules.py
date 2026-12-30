@@ -8,7 +8,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Schedules.lean`; 
 `formal/TensorEngine/Proofs/Schedules.lean`."""
 from __future__ import annotations
 
-from .core import Bounds, Claim, F, PROBABILITY, claim_exports
+from .core import Claim, F, PROBABILITY, claim_exports
 from ..assumptions import (AT_LEAST_ONE_STEP, BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, DECAY_EQUILIBRIUM, FILTERED_RMS,
                           PER_SAMPLE_NOISE, STEP_DIFFUSION_RESPONSE)
 
@@ -18,7 +18,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 SDE_STEPS = Claim(
     name="sde_steps",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step)",
     statement=("The number of optimizer steps K for a budget of D training tokens at B tokens per step is "
                "K = D / B (definition of the batch axis). Lean: for D >= B > 0 the executed ceil(D / B) lies between "
@@ -27,7 +27,7 @@ SDE_STEPS = Claim(
     lean_identity="""
 (∀ (B D : ℝ), ∀ (hr_at_least_one_term : 0 < B), D / B * B = D) ∧
 ∀ (B D : ℝ), ∀ (hr_at_least_one_term : 0 < B),
-  ∀ (hp_at_least_one_full_step : B ≤ D), D / B ≤ (⌈D / B⌉ : ℝ) ∧ (⌈D / B⌉ : ℝ) ≤ 2 * (D / B)
+  ∀ (hp_at_least_one_full_step : B ≤ D), D / B ≤ ⟪(⌈D / B⌉ : ℝ)⟫ ∧ ⟪(⌈D / B⌉ : ℝ)⟫ ≤ 2 * (D / B)
 """,
     lean_scaling="""
 ∀ (N b d : ℝ), 0 < N → N ^ d / N ^ b = N ^ ({c0_tokens} * d + {c0_batch} * b)
@@ -61,7 +61,7 @@ SDE_GRADIENT_NOISE = Claim(
 
 SDE_MOMENT_CANDIDATE = Claim(
     name="sde_moment_candidate",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="sde.TrainingScale.moments (noise candidate = sigma / sqrt(axis size))",
     statement=("Averaging independent, identically scaled centred noise over n observations divides its root "
                "second moment by sqrt(n). Exponent reading: candidate = source - axis / 2. The independence "
@@ -140,7 +140,7 @@ SDE_HORIZON_RESPONSE = Claim(
                "alone. Joint matching also requires 2 m - Gamma = h. A derived joint match adds (gamma_D - matched) "
                "times the parameter's tokens scale, with gamma_D asserted and matched the tokens power of the "
                "baseline lr plus the output first grade times the filter gain, minus Delta."),
-    bounds=Bounds.EXACT,
+    credit=True,
     terms=((("horizon", F(1)), ("response", F(-1)), ("displacement", F(1)), ("duration_shift", F(1))),),
     lean_identity="""
 (∀ (lr K m dl : ℝ),
@@ -205,7 +205,7 @@ SDE_FILTERED_NOISE = Claim(
 
 SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
     name="sde_fixed_integrated_covariance",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("core.schedule (Gamma = 2 (r - b + s) - v: b the dominant moment, s the step's noise, v the exponent of "
              "the readout filter's squared-weight ratio)"),
     statement=("Algebra of the stated covariance law (delta method at the readout's typical state): the readout's "
@@ -272,7 +272,7 @@ def _filter_dc_gain(constants, *, a: float, c: float, r: float) -> float:
 
 SDE_STEP_DIFFUSION = Claim(
     name="sde_step_diffusion",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its "
              "lifetime)"),
     statement=("Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `linear_filter.Filter.geometric`) carries one input to "
@@ -394,7 +394,7 @@ GRADIENT_NOISE_SCALE = Claim(
 
 WEIGHT_DECAY_EQUILIBRIUM = Claim(
     name="weight_decay_equilibrium",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("calculus.Optimizer.weight_decay (coupled weight decay, "
              "wd = 2 ratio - lr, ratio = step / radius: the decay whose "
              "equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown "
@@ -459,7 +459,7 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
 (∀ (η U r0 wd : ℝ), 0 < η → 0 < U → 0 < r0 → η * U < r0 →
   ∀ (hd_equilibrium_solution : wd = (1 - Real.sqrt (1 - (η * U / r0) ^ 2)) / η),
   η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2) = r0 ^ 2 ∧
-  (η * U / r0) ^ 2 / 2 ≤ η * wd ∧ η * wd ≤ (η * U / r0) ^ 2 ∧ 0 < η * wd ∧ η * wd < 2) ∧
+  (η * U / r0) ^ 2 / 2 ≤ ⟪η * wd⟫ ∧ ⟪η * wd⟫ ≤ (η * U / r0) ^ 2 ∧ 0 < η * wd ∧ η * wd < 2) ∧
 (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (W u : E) (η wd r : ℝ),
   0 ≤ η * wd → η * wd < 1 →
   (r / ‖W - η • (u + wd • W)‖) • (W - η • (u + wd • W))

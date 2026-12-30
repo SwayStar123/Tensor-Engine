@@ -6,7 +6,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Sums.lean`; proof
 uncorrelated terms that the Linear and Attention proofs use)."""
 from __future__ import annotations
 
-from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .core import F, Claim, PROBABILITY, claim_exports
 from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR,
                            ATTAINED_SCAN_GRADIENT, ATTAINED_STEP_ACTION, ATTAINED_TRAINING_GRADIENT_SUM,
                            INDEPENDENT_POSITIONS, LAYER_NORM_UNCORRELATED)
@@ -45,7 +45,7 @@ SUM_OF_MEAN_PLUS_NOISE = Claim(
 
 EQUICORRELATED_SUM = Claim(
     name="equicorrelated_sum",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("rules.effective_sum_gains (every sum's gain: rules.sum_gains, and primitives.base.weight_gradient at "
              "its P_eff) and rules._effective_count (K_eff: aligned, independent or a fraction beta: K_eff = K^beta)"),
     statement=("Coherence model of a sum (the engine's K_eff): K terms X_j in L^2 (any joint law) with average second "
@@ -79,9 +79,9 @@ EQUICORRELATED_SUM = Claim(
   (hd_off_diagonal_average : ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (K : ℝ) * ((K : ℝ) - 1) * c),
   ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 = (K : ℝ) * v + (K : ℝ) * ((K : ℝ) - 1) * c ∧
   (K : ℝ) * ((K : ℝ) - 1) * c ≤ (K : ℝ) * ((K : ℝ) - 1) * v ∧
-  Serves.upper (∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 ≤ (K : ℝ) * v + (K : ℝ) ^ 2 * max c 0) ∧
+  Serves.upper (⟪∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2⟫ ≤ (K : ℝ) * v + (K : ℝ) ^ 2 * max c 0) ∧
   Serves.lower (∀ (hp_summed_terms_not_anticorrelated : 0 ≤ c) (hf_correlation_at_most_second_moment : c ≤ v),
-    ((K : ℝ) * v + (K : ℝ) ^ 2 * c) / 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2) ∧
+    ((K : ℝ) * v + (K : ℝ) ^ 2 * c) / 2 ≤ ⟪∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2⟫) ∧
   (K : ℝ) + (K : ℝ) * ((K : ℝ) - 1) * (K : ℝ) ^ (-{k_aligned_fraction}) = (K : ℝ) ^ 2 ∧
   ∀ (hr_at_least_one_term : 1 ≤ K),
     ((K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-{k_independent_fraction})) / 2 ≤ (K : ℝ) ∧

@@ -7,7 +7,7 @@ from __future__ import annotations
 from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, BACKWARD_ALIGNMENT, OWN_ROW, RANDOM_BACKWARD_INDEPENDENCE,
                            RANDOM_FORWARD_INDEPENDENCE, UNBUILT_CHANGE_INDEPENDENCE, UNCORRELATED_COPY_GRADIENTS,
                            VANISHING_Z_DOT)
-from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .core import F, Claim, PROBABILITY, claim_exports
 
 AREA = "Linear"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -16,7 +16,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 LINEAR_INIT_FORWARD = Claim(
     name="linear_init_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("rules.forward (linear, random init). The engine leaves row-input independence and vanishing Z-dot "
              "stated; selecting the noncoherent branch does not discharge either premise. rules.propagation_gain (a "
              "change no part of which is built through W^T: a noise channel's, a declared or derived share of None) "
@@ -40,7 +40,7 @@ LINEAR_INIT_FORWARD = Claim(
   (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
   (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
   ∀ (hp_random_forward_independence : IndepFun (fun ω j => W i j ω) (fun ω j => x j ω) volume),
-  ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => x j ω) i) ^ 2
+  ⟪∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => x j ω) i) ^ 2⟫
     = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (x j ω) ^ 2)
 """,
     lean_scaling="""
@@ -58,7 +58,7 @@ def _coherent_mean_square(constants, *, k: float, c: float, n: int, s: float, m4
 
 LINEAR_INIT_COHERENT = Claim(
     name="linear_init_coherent",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("rules.forward (linear, random init, a contraction coherent at init: the input carries the weights' "
              "own row, e.g. a tied unembedding acting on a stream holding its token's embedding; "
              "`provenance.init_coherence`). The reading is the largest entry (the input token's logit), at the own "
@@ -111,7 +111,7 @@ LINEAR_INIT_COHERENT = Claim(
 
 LINEAR_LOOKUP = Claim(
     name="linear_lookup",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("primitives.linear.read_fans (linear whose input is a one-hot graph input, `param_geometry.is_lookup_input`: a "
              "column lookup, e.g. an embedding or a position table): its sum over fan-in has ONE nonzero term, so every "
              "rule that sums over the fan-in (init, update, grown part) reads it at fan-in 1; a whole-matrix reading (the "
@@ -140,7 +140,7 @@ LINEAR_LOOKUP = Claim(
     constants=(("fan_in", F(0)),),
     lean_identity="""
 ∀ (m n : ℕ) (k : ℝ) (W dW : Fin m → Fin n → ℝ) (a : Fin m → ℝ) (J : Fin n),
-  (∑ j, (Pi.single J (1 : ℝ) : Fin n → ℝ) j ^ 2) = 1 ∧
+  (⟪∑ j, (Pi.single J (1 : ℝ) : Fin n → ℝ) j ^ 2⟫) = 1 ∧
   (∑ j, (Pi.single J (1 : ℝ) : Fin n → ℝ) j ^ 2) / (n : ℝ) = 1 / (n : ℝ) ∧
   ∀ i : Fin m,
     Ops.linear k W (Pi.single J (1 : ℝ)) i = k * W i J ∧
@@ -160,7 +160,7 @@ LINEAR_LOOKUP = Claim(
 
 LINEAR_LOOKUP_ROWS = Claim(
     name="linear_lookup_rows",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("rulelang.vocabulary.read_share (a lookup row's mean-loss gradient over one use's: the `read_share` the "
              "lookup's `PARAM_ACTIVATION` adds)"),
     statement=("The executed weight VJP (`Ops.linearWeightVjp`) of a lookup read by U uses of one example, use u "
@@ -223,7 +223,7 @@ LINEAR_BACKWARD_ADJOINT = Claim(
 
 LINEAR_BACKWARD_RANDOM = Claim(
     name="linear_backward_random",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.backward (linear, random part: CLT over fan_out)",
     statement=("The gradient w.r.t. the input of a random linear map (`Ops.linearT`: (linearT k W g)_j = "
                "(sum_i g_i W_ij) * k, the executed backward). Hypotheses (exactly what the proof uses): column "
@@ -245,7 +245,7 @@ LINEAR_BACKWARD_RANDOM = Claim(
   (∀ i i', i ≠ i' → ∫ ω, W i j ω * W i' j ω = 0) →
   (∀ i, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
   IndepFun (fun ω i => W i j ω) (fun ω i => g i ω) →
-  ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) (fun i => g i ω) j) ^ 2
+  ⟪∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) (fun i => g i ω) j) ^ 2⟫
     = k ^ 2 * (s ^ 2 * ∑ i, ∫ ω, (g i ω) ^ 2)
 """,
     lean_scaling="""
@@ -259,7 +259,7 @@ LINEAR_BACKWARD_RANDOM = Claim(
 
 LINEAR_BACKWARD_ALIGNED = Claim(
     name="linear_backward_aligned",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.backward (linear, grown part with aligned update structure: acts on g like an update on x)",
     statement=("The gradient through the accumulated (grown) part of a weight, modelled as the rank-one "
                "'aligned' matrix W_ij = a_i x_j built from an input direction x and an output direction a "
@@ -288,7 +288,7 @@ LINEAR_BACKWARD_ALIGNED = Claim(
 
 LINEAR_ZERO_INIT_GROWN = Claim(
     name="linear_zero_init_grown",
-    bounds=Bounds.EXACT,
+    credit=True,
     conditional_on=("the accumulated update has one update's structure and a stated size",),
     used_by=("rules.forward (linear, zero init: the grown weight acts on the input like an update, "
              "p.grown + update gain + x + factor)"),
@@ -339,13 +339,13 @@ LINEAR_ZERO_INIT_GROWN = Claim(
   (∀ (u : Fin T → Fin m → ℝ) (v : Fin T → Fin n → ℝ),
     (∑ i', (Ops.linear k (fun i'' j => ∑ s, u s i'' * v s j) x i') ^ 2
         = ∑ s, ∑ t, (k * ∑ j, v s j * x j) * (k * ∑ j, v t j * x j) * ∑ i', u s i' * u t i') ∧
-    (∑ i', (Ops.linear k (fun i'' j => ∑ s, u s i'' * v s j) x i') ^ 2
+    (⟪∑ i', (Ops.linear k (fun i'' j => ∑ s, u s i'' * v s j) x i') ^ 2⟫
         ≤ (∑ s, |k * ∑ j, v s j * x j| * Real.sqrt (∑ i', u s i' ^ 2)) ^ 2) ∧
     ((∀ s t, s ≠ t → ∑ i', u s i' * u t i' = 0) →
-      ∑ i', (Ops.linear k (fun i'' j => ∑ s, u s i'' * v s j) x i') ^ 2
+      ⟪∑ i', (Ops.linear k (fun i'' j => ∑ s, u s i'' * v s j) x i') ^ 2⟫
         = ∑ s, (k * ∑ j, v s j * x j) ^ 2 * ∑ i', u s i' ^ 2) ∧
     (∀ u0 : Fin m → ℝ, (∀ s, u s = u0) →
-      ∑ i', (Ops.linear k (fun i'' j => ∑ s, u s i'' * v s j) x i') ^ 2
+      ⟪∑ i', (Ops.linear k (fun i'' j => ∑ s, u s i'' * v s j) x i') ^ 2⟫
         = (∑ s, k * ∑ j, v s j * x j) ^ 2 * ∑ i', u0 i' ^ 2)) ∧
   (∀ (u : Fin T → Fin m → ℝ) (v : Fin n → ℝ),
     Ops.linear k (fun i' j => ∑ s, u s i' * v j) x i = k * ((∑ s, u s i) * ∑ j, v j * x j)) ∧
@@ -357,7 +357,7 @@ LINEAR_ZERO_INIT_GROWN = Claim(
   (T : ℕ) (c : Fin T → ℝ) (μ σ : ℝ) (ξ : Fin T → Ω → ℝ),
   ∀ (hr_memlp_two : ∀ s, MemLp (ξ s) 2 volume), (∀ s t, s ≠ t → ∫ ω, ξ s ω * ξ t ω = 0) → (∀ s, ∫ ω, ξ s ω = 0) →
   (∀ s, ∫ ω, (ξ s ω) ^ 2 = σ ^ 2) →
-  ∫ ω, (∑ s, c s * (μ + ξ s ω)) ^ 2 = (∑ s, c s) ^ 2 * μ ^ 2 + (∑ s, c s ^ 2) * σ ^ 2
+  ⟪∫ ω, (∑ s, c s * (μ + ξ s ω)) ^ 2⟫ = (∑ s, c s) ^ 2 * μ ^ 2 + (∑ s, c s ^ 2) * σ ^ 2
 """,
     lean_scaling="""
 ∀ (N f α ξ κ : ℝ), 0 < N →
@@ -369,7 +369,7 @@ LINEAR_ZERO_INIT_GROWN = Claim(
 
 GROUPED_MEMBER_SUM = Claim(
     name="grouped_member_sum",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.backward (grouped, broadcast input: its gradient summed over the members)",
     statement=("The input gradient of a broadcast group (y_c = W_c x per member, `grouped`) sums each member's "
                "executed backward, dx_j = sum_c (linearT k W_c g_c)_j (`Ops.linearT`), over all G members. With "
@@ -391,7 +391,7 @@ GROUPED_MEMBER_SUM = Claim(
   ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ)
       * (Ops.linearT k (fun i j' => W c' i j' ω) (fun i => g c' i ω) j - μ) = 0),
   (∀ c, ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) = 0) →
-  ∫ ω, (∑ c, Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j) ^ 2
+  ⟪∫ ω, (∑ c, Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j) ^ 2⟫
     = (G : ℝ) ^ 2 * μ ^ 2 + ∑ c, ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) ^ 2
 """,
     lean_scaling="""

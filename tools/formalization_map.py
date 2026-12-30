@@ -31,8 +31,8 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 7. ``conditional``: would take a bridge above, but rests on hypotheses no use discharges (declared, or an
    undischarged `Stated` in its ``rests`` or serving as its regime: `conditions`) or a degenerate
    witness.
-8. ``undeclared``: would take an engine bridge, but declares no ``bounds`` and its Lean statements do not show it
-   total (below).
+8. ``undeclared``: would take an engine bridge, but is not credited (`Claim.credit`) and its Lean statements do not
+   show it total (below).
 9. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
    comparison (`tp/compare.py`) checks against the engine's exponents: validation, not the engine.
 10. ``serves demoted``: a claim whose proof, via use, serves only demoted (one-sided, conditional, undeclared) roots.
@@ -44,7 +44,7 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 15. ``research``: a claim nothing reads or cites.
 16. ``unreached``: declarations no root uses.
 
-A claim without declared ``bounds`` is ``undeclared``, outside the engine bridges, unless Lean finds it *total*
+An uncredited claim is ``undeclared``, outside the engine bridges, unless Lean finds it *total*
 (`not_total`, from the dump's `hypothesis` / `conclusion` lines): no theorem of the claim assumes anything of its
 inputs, and each concludes only equations, equivalences or derivatives (`EXACT_HEADS`). Total means no input is
 restricted, not that the conclusion pins the engine's reading (Lean's junk values, `x / 0`, make some equations hold
@@ -53,8 +53,8 @@ proof (`Subtype`, a project structure with a `Prop` field, a library type outsid
 on a term), or an index binder (`i : Fin n`, `i : ι`) the conclusions never use (it only assumes an index exists). An equation of predicates or sets, or an equivalence
 with a side that is not itself total, is no exact conclusion. The one allowed hypothesis is, in the scaling theorem, a
 closed lower bound (`0 < N`) on the scale (the first binder of its first telescope) when the conclusions use it only
-as the base of real powers: the engine never supplies it and every large width satisfies it. A total claim is read as
-exact. An exact claim, declared or total, qualifies only when every attainment premise linked through
+as the base of real powers: the engine never supplies it and every large width satisfies it. A total claim is credited
+with the side its marked statement concludes (`claims/sides.py`). An exact claim qualifies only when every attainment premise linked through
 ``rests`` or its own conditions (`lean_credit.own_conditions`) is discharged.
 
 A claim's bridge is its own category (who reads it, upgraded to ``rule model`` by its statement), or, credited *via
@@ -151,7 +151,7 @@ BRIDGE_TEXT = {
     "certificate": "generated per-name certificate + test comparing it with the engine (Solver: exact; Coefficients: measured bound)",
     "one-sided": "would verify the engine, but concludes only an upper or lower bound",
     "conditional": "would verify the engine, but rests on hypotheses training breaks or a degenerate witness",
-    "undeclared": "would verify the engine, but has no declared bounds",
+    "undeclared": "would verify the engine, but is not credited",
     "TP": "TP comparison (`tp/compare.py`): validation tooling, not the engine",
     "serves demoted": "its proof serves only demoted engine roots (one-sided, conditional or undeclared)",
     "unresolved": "engine code reads it into a store the static reader loses: no credit, not a mention",
@@ -1670,8 +1670,8 @@ def not_total(claim, statements) -> tuple[str, str] | None:
 
 
 def total_claims(statements) -> frozenset[str]:
-    """The claims without declared ``bounds`` that Lean's statements show exact on every input (`not_total`)."""
-    return frozenset(c.name for c in CLAIMS.values() if c.bounds is None and not_total(c, statements) is None)
+    """The uncredited claims (`Claim.credit`) that Lean's statements show exact on every input (`not_total`)."""
+    return frozenset(c.name for c in CLAIMS.values() if not c.credit and not_total(c, statements) is None)
 
 
 # A claim hypothesis maps by its binder's prefix: `hp_<key>` a premise the claim declares (`tag_key`), else a tag below.
@@ -2243,7 +2243,7 @@ def report(deps_file: Path | None = None) -> tuple[str, frozenset[str]]:
     deps = read_deps(deps_file)
     model_roots = read_model_roots(deps_file)
     if mismatched := sidedness_mismatches(read_one_sided_roots(deps_file)):
-        raise SystemExit(f"Lean finds these claims' conclusions one-sided; declare `bounds`: {mismatched}")
+        raise SystemExit(f"Lean finds these claims' conclusions one-sided; credit them unmarked: {mismatched}")
     lines = line_categories(deps)
     areas = file_areas()
     readers, mentions = claim_reads(), claim_readers.mentions()

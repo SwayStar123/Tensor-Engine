@@ -4,7 +4,7 @@ Lean proofs are under `formal/TensorEngine/Proofs/TrainedStack/`; exclusions are
 """
 from __future__ import annotations
 
-from .core import Bounds, Claim, DEPTH_SUM, DRAW_INDEPENDENT_HISTORY, History, claim_exports  # noqa: F401
+from .core import Claim, DEPTH_SUM, DRAW_INDEPENDENT_HISTORY, History, claim_exports  # noqa: F401
 from .trained_deep import _GAUSS, _SCOPE, _SCOPE_GAIN, _SEMANTICS, _UNION, _W
 
 AREA = "TrainedStack"
@@ -159,7 +159,7 @@ _HDEPTH_NOTCOV = "that HDEPTH holds for a given gradient-based run (a hypothesis
 
 MUON_STEP_OPBOUND = Claim(
     name="muon_step_opbound",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the update response of the Muon / orthogonalised transform on a layer whose step is a learning rate times "
              "`Ops.orthogonalise` of any matrix (`UpdateActions`): the step and the grown part act on arbitrary vectors with "
              "the flat operator-norm gain"),
@@ -182,7 +182,7 @@ MUON_STEP_OPBOUND = Claim(
 
 PRENORM_MUON_TRAINED_ALPHA_ONE = Claim(
     name="prenorm_muon_trained_alpha_one",
-    bounds=Bounds.UPPER,
+    credit=True,
     witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the derived pre-norm residual stack with Muon (orthogonalised steps) at alpha = 1 "
              "(`PreNorm.ops`): upper bounds of the Muon-trained stack's channel model (`PNNet`), which equal Adam's"),
@@ -208,7 +208,7 @@ PRENORM_MUON_TRAINED_ALPHA_ONE = Claim(
 
 PRENORM_MUON_TRAINED_ALPHA_HALF = Claim(
     name="prenorm_muon_trained_alpha_half",
-    bounds=Bounds.UPPER,
+    credit=True,
     conditional_on=(DEPTH_SUM,),
     witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the pre-norm residual stack with Muon at alpha = 1/2 (`PreNorm.opsHalf`, imposed Depth-muP): "
@@ -231,7 +231,7 @@ PRENORM_MUON_TRAINED_ALPHA_HALF = Claim(
 
 PRENORM_MUON_TRAINED_ALPHA_HALF_SYM = Claim(
     name="prenorm_muon_trained_alpha_half_sym",
-    bounds=Bounds.UPPER,
+    credit=True,
     conditional_on=(DRAW_INDEPENDENT_HISTORY,),
     witness=History.DRAW_INDEPENDENT,
     used_by=("a sufficient condition (deterministic histories) for the HDEPTH and HORTH premises of "
@@ -250,7 +250,7 @@ PRENORM_MUON_TRAINED_ALPHA_HALF_SYM = Claim(
 
 PRENORM_MUON_TRAINED_NONVACUOUS = Claim(
     name="prenorm_muon_trained_nonvacuous",
-    bounds=Bounds.UPPER,
+    credit=True,
     witness=History.DRAW_INDEPENDENT,
     used_by=("the satisfiability of the hypotheses of `prenorm_muon_trained_alpha_one` and `prenorm_muon_trained_alpha_half_sym` "
              "on a growing width-and-depth ray"),
@@ -354,7 +354,7 @@ _HALF_ABS = _HALF_CONCL.replace("(M.q", "(" + _ABS + ".q")
 
 PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE = Claim(
     name="prenorm_gain_adam_trained_alpha_one",
-    bounds=Bounds.UPPER,
+    credit=True,
     witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the derived pre-norm residual stack WITH learned RMS-norm gains (`prenorm_mlp_stack(gain=True, "
              "final_gain=True)`) under Adam at alpha = 1: upper bounds of the absorbed-gain channel model (`PNNet.absorb`, second-order "
@@ -374,7 +374,7 @@ PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE = Claim(
 
 PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF = Claim(
     name="prenorm_gain_adam_trained_alpha_half",
-    bounds=Bounds.UPPER,
+    credit=True,
     conditional_on=(DEPTH_SUM,),
     witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the pre-norm residual stack with learned RMS-norm gains under Adam at alpha = 1/2 "
@@ -393,7 +393,7 @@ PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF = Claim(
 
 PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM = Claim(
     name="prenorm_gain_adam_trained_alpha_half_sym",
-    bounds=Bounds.UPPER,
+    credit=True,
     conditional_on=(DRAW_INDEPENDENT_HISTORY,),
     witness=History.DRAW_INDEPENDENT,
     used_by=("a sufficient condition (deterministic histories) for the HDEPTH and HORTH premises of "
@@ -418,7 +418,7 @@ _BINDERS_MIX = _STACK_BINDERS.replace("{history}", _MUON_HISTORY + """
 
 PRENORM_GAIN_MUON_TRAINED = Claim(
     name="prenorm_gain_muon_trained",
-    bounds=Bounds.UPPER,
+    credit=True,
     conditional_on=(DRAW_INDEPENDENT_HISTORY,),
     witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the pre-norm residual stack with learned RMS-norm gains when the matrices are trained by Muon "
@@ -458,7 +458,7 @@ _UNION_W = """(∀ N : ℝ, volume (Rules.TrainedDeep.PNEvent {W}.Lb {W}.Ze {W}.
 
 PRENORM_GAIN_TRAINED_NONVACUOUS = Claim(
     name="prenorm_gain_trained_nonvacuous",
-    bounds=Bounds.UPPER,
+    credit=True,
     witness=History.DRAW_INDEPENDENT,
     used_by=("the satisfiability of the hypotheses of `prenorm_gain_adam_trained_alpha_one`, `prenorm_gain_adam_trained_alpha_half_sym` "
              "and `prenorm_gain_muon_trained` on a growing width-and-depth ray, with NONZERO gain histories"),
@@ -514,7 +514,7 @@ _GF = f"({_W}.gainHist b1 b2 ε t c 0)"
 
 PRENORM_HDEPTH_TRAINED_NONVACUOUS = Claim(
     name="prenorm_hdepth_trained_nonvacuous",
-    bounds=Bounds.UPPER,
+    credit=True,
     witness=History.DRAW_INDEPENDENT,
     used_by=("the satisfiability of the hypotheses of `prenorm_muon_trained_alpha_half`, "
              "`prenorm_gain_adam_trained_alpha_half` and the HDEPTH statement of `prenorm_gain_muon_trained` on a "
@@ -579,7 +579,7 @@ _SUB = (
 
 SUBSTACK_STREAM_BOUND = Claim(
     name="substack_stream_bound",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the depth recursion of the residual rules (the sweep's stream loop) for a stack whose blocks are "
              "ARBITRARY sublayers (attention, MLP, ...) with the coherent reading of the propagated change over depth "
              "(the tied reading of the stated depth-coherence policy, the worst case, exact at alpha = 1)"),
@@ -645,7 +645,7 @@ _ATTN = (
 
 ATTENTION_SCORE_FEATURES = Claim(
     name="attention_score_features",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the attention sublayer's bounds (`attention_sublayer_bounds`) for plain attention and for QK-norm "
              "(`deep_transformer(qk_norm=True)`): the constants ρ and μ of the two score feature maps"),
     statement=("Deterministic, global. (1) The identity is a score feature map with ρ = 1 and step μ = 0. (2) QK-NORM "
@@ -664,7 +664,7 @@ ATTENTION_SCORE_FEATURES = Claim(
 
 ATTENTION_SUBLAYER_BOUNDS = Claim(
     name="attention_sublayer_bounds",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the depth recursion of the residual rules for a stack with causal pre-norm attention (plain or QK-norm) and a "
              "fixed head count: the sublayer supplies the four bounds of `substack_stream_bound` with constants independent of "
              "sequence length and depth, and of width when ν = |κ| n stays bounded (the engine's score multiplier n^-1 at a "
@@ -696,7 +696,7 @@ ATTENTION_SUBLAYER_BOUNDS = Claim(
 
 MLP_SUBLAYER_BOUNDS = Claim(
     name="mlp_sublayer_bounds",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the depth recursion of the residual rules for the MLP sublayer of a pre-norm transformer "
              "(`deep_transformer`'s ln_mlp, W_up, gelu, W_down), as an EXACT sublayer: the trained network's executed change, "
              "not the engine's channel model"),
@@ -726,7 +726,7 @@ _TF = (
 
 PRENORM_TRANSFORMER_TRAINED_ALPHA_ONE = Claim(
     name="prenorm_transformer_trained_alpha_one",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("solve.evaluate on `deep_transformer(scale_heads=False)` (plain or QK-norm attention, fixed head count, gelu "
              "MLP) at alpha = 1 under Adam with the engine's weight decay: the engine's exponents (score factor n^-1, residual "
              "L^-1, block init n^-1/2, lr n^-1 and decay n, gains' lr and decay 1) keep the trained network's residual stream "
@@ -900,7 +900,7 @@ _OWN = """(∀ j ≤ 2 * Lb N, Mt.kres N ^ 2 * Rules.TrainedDeep.mxs T (n N) (Ru
 PRENORM_TRANSFORMER_ALPHA_HALF_TRAINED = Claim(
     name="prenorm_transformer_alpha_half_trained",
     conditional_on=("bounded own-channel sums and a prefix bound on the propagated channel",),
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("solve.evaluate on `deep_transformer(scale_heads=False)` at imposed alpha = 1/2 under AdamW: the two "
              "hypotheses the engine's independent reading of untied propagated changes (`rules.depth_coherence`) must "
              "deliver for the executed network (measured as `K_P` and `c2` in experiments/attention_coherence.py)"),
@@ -949,7 +949,7 @@ _HW = f"{_TW}.netHalf H b1 b2 ε t c w qk φ g"
 
 PRENORM_TRANSFORMER_ALPHA_HALF_CONDITIONAL_BOUND = Claim(
     name="prenorm_transformer_alpha_half_conditional_bound",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the conditional displacement bound for an alpha = 1/2 transformer witness on a ray where width and "
              "depth grow, for AdamW on any gradients"),
     statement=("The witness transformer of `prenorm_transformer_hypotheses_satisfiable` with the branch multiplier "
@@ -980,7 +980,7 @@ _SP_CONCL = """
 
 PRENORM_STREAM_INIT_PART_ONE = Claim(
     name="prenorm_stream_init_part_one",
-    bounds=Bounds.UPPER,
+    credit=True,
     conditional_on=(DRAW_INDEPENDENT_HISTORY,),
     witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the derived pre-norm residual stack with Adam or Muon at alpha = 1 (`PreNorm.vals`): the "

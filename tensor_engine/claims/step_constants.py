@@ -49,7 +49,7 @@ from typing import Callable
 
 from ..assumptions import FIRST_STEP_COHERENCE_RATIOS
 from .._scalar import exact_ratio, finite_real, integer_count
-from .core import PROBABILITY, Bounds, Claim, _computed, claim_exports
+from .core import PROBABILITY, Claim, _computed, claim_exports
 
 AREA = "StepConstants"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.Ops.Attention",
@@ -96,7 +96,7 @@ _USED_BY_SIDE = "tensor_engine.step_constants (the first-step gains and function
 
 STEP_GAUSSIAN_ATOMS = ConstClaim(
     name="step_gaussian_atoms",
-    bounds=Bounds.EXACT,    # v != 0: the constant is read at v = 1
+    credit=True,    # v != 0: the constant is read at v = 1
     conditional_on=("Gaussian coordinates: the engine's tensors read as Gaussian at their predicted second moments "
                     "(`tensor_engine.step_constants` assumption (1))",),
     used_by=_USED_BY_SIDE + ": the sign step's constant E|Z| = sqrt(2/pi)",
@@ -108,7 +108,7 @@ STEP_GAUSSIAN_ATOMS = ConstClaim(
     terms=(),
     exact=(("sign_mean", SIGN_MEAN),),
     lean_identity="""
-(∀ v : NNReal, v ≠ 0 → ∫ z, |z| ∂(gaussianReal 0 v) = {k_sign_mean} * Real.sqrt v) ∧
+(∀ v : NNReal, v ≠ 0 → ⟪∫ z, |z| ∂(gaussianReal 0 v)⟫ = {k_sign_mean} * Real.sqrt v) ∧
 (∀ v : NNReal, ∫ z, z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ)) ∧
 (∀ v : NNReal, v ≠ 0 → ∫ z, z * Real.sign z ∂(gaussianReal 0 v) = {k_sign_mean} * Real.sqrt v) ∧
 (∀ v : NNReal, v ≠ 0 → ∀ᵐ z ∂(gaussianReal 0 v), Real.sign z ^ 2 = 1)
@@ -135,11 +135,11 @@ STEP_FIRST_ORDER_GAIN = ConstClaim(
                "proved by exact rational arithmetic. (Muon's momentum at step 1 only rescales G by 1 + mu, which the "
                "normalisation removes at eps = 0.)"),
     terms=(),
-    bounds=Bounds.EXACT,
+    credit=True,
     lean_identity="""
 (∀ (m n : ℕ) (k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ),
-  (∑ i, ∑ j, (k * (δ i * x j)) * (k * (δ i * x j)) = k ^ 2 * (∑ i, δ i ^ 2) * ∑ j, x j ^ 2) ∧
-  (∑ i, ∑ j, (k * (δ i * x j)) * Real.sign (k * (δ i * x j)) = |k| * (∑ i, |δ i|) * ∑ j, |x j|) ∧
+  (⟪∑ i, ∑ j, (k * (δ i * x j)) * (k * (δ i * x j))⟫ = k ^ 2 * (∑ i, δ i ^ 2) * ∑ j, x j ^ 2) ∧
+  (⟪∑ i, ∑ j, (k * (δ i * x j)) * Real.sign (k * (δ i * x j))⟫ = |k| * (∑ i, |δ i|) * ∑ j, |x j|) ∧
   ∑ i, ∑ j, Real.sign (k * (δ i * x j)) ^ 2
       = (if k = 0 then (0 : ℝ) else 1)
         * ((∑ i, if δ i = 0 then (0 : ℝ) else 1) * ∑ j, if x j = 0 then (0 : ℝ) else 1)) ∧
@@ -153,8 +153,8 @@ STEP_FIRST_ORDER_GAIN = ConstClaim(
         = ((fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[steps]
               ((|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2))
                 / ((|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2)) + eps))) ^ 2)) ∧
-(({k_ns_lo} : ℝ) ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[5] 1 ∧
-  (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[5] 1 ≤ {k_ns_hi})
+(({k_ns_lo} : ℝ) ≤ ⟪(fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[5] 1⟫ ∧
+  ⟪(fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[5] 1⟫ ≤ {k_ns_hi})
 """,
     constants=(*_NS_COEFFICIENTS, ("ns_lo", NS_FIVE_STEPS_ENCLOSURE[0]), ("ns_hi", NS_FIVE_STEPS_ENCLOSURE[1])),
 )
@@ -502,7 +502,7 @@ QUINTIC_DIVIDED_DIFFERENCE = ConstClaim(
     terms=(),
     constants=_NS_COEFFICIENTS,
     evaluator=quintic_divided_difference,
-    bounds=Bounds.EXACT,
+    credit=True,
     lean_identity=f"""
 (∀ (a b c : ℝ) (p : ℝ → ℝ), ∀ (hd_quintic_iteration : ∀ x, p x = {_POLYNOMIAL}),
   ∀ (D C : ℕ → ℝ → ℝ → ℝ), ∀ (hd_quintic_iteration : ∀ s t, D 0 s t = {_DIVIDED_START} ∧ C 0 s t = {_COMPANION_START}),

@@ -13,6 +13,9 @@ from typing import Any, Callable, Mapping
 from ..assumptions import DEPTH_COHERENCE, SUM_TERM_MOMENTS, Premise, Stated
 from ..exponents import ONE, ZERO, Envelope, Mono, cached_hash, exact_key, sweeping
 from . import rests as premises_table
+from . import sides
+from .credit import TOTAL
+from .kinds import KINDS
 
 F = Fraction
 
@@ -504,9 +507,9 @@ class Claim:
     ``term_constants``: how the terms add (None: constants not derived); a template's ``{t<i>}`` is term i's constant,
     so a Lean statement that fixes them reads them from here.
     ``crossover`` reads these.
-    ``bounds``: what its Lean conclusion pins (None: undeclared, no engine credit; EXACT: an identity or two-sided
-    bound; a "bound" ``terms_kind`` is UPPER, a "lower" one LOWER, read as that bound; any other one-sided claim is
-    read as exact on one side only); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
+    ``credit``: the engine may credit the claim; ``bounds`` is then the side its Lean statement pins, derived from the
+    quantity its template marks (`sides`: `kinds.KINDS`, derived and checked by Lean; None: uncredited); a "bound" ``terms_kind``
+    is UPPER, a "lower" one LOWER; ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
     training) that no `rests` names; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
     ``lower``: a lower bound of the claim's own, proved on top of its ``bounds`` under the stated premises it names
@@ -542,7 +545,7 @@ class Claim:
     # (constant, the terms it belongs to): a rule reading the constant reads those terms (`attainment.Symbolic`;
     # undeclared: every term)
     constant_terms: tuple[tuple[str, tuple[int, ...]], ...] = ()
-    bounds: Bounds | None = None
+    credit: bool = False
     conditional_on: tuple[str, ...] = ()
     witness: History | None = None
     discharges: tuple[str, ...] = ()
@@ -570,9 +573,8 @@ class Claim:
         if any(not isinstance(c, (int, Fraction, Enclosure)) for c in self.term_constants or ()):
             raise TypeError(f"claim {self.name}: term constants are exact rationals or enclosures, not "
                             f"{self.term_constants}")
-        sided = TERMS_BOUNDS.get(self.terms_kind)
-        if sided is not None and self.bounds is not sided:
-            raise ValueError(f"claim {self.name}: terms_kind {self.terms_kind!r} declares bounds={sided}")
+        if self.terms_kind in TERMS_BOUNDS and not self.credit:
+            raise ValueError(f"claim {self.name}: a {self.terms_kind!r} terms_kind is read as a bound: credit it")
         if circular := sorted(set(self.discharges) & self.premises):
             raise ValueError(f"claim {self.name}: cannot discharge {circular}, a premise of its own reading")
 
@@ -588,6 +590,12 @@ class Claim:
                 out.add(item.name)
                 todo += (child for child, _ in item.entails)
         return frozenset(out)
+
+    @property
+    def bounds(self) -> Bounds | None:
+        if not (self.credit or self.name in TOTAL):
+            return None
+        return Bounds(KINDS.get(f"{self.name}_identity", "upper"))
 
     @property
     def one_sided(self) -> bool:
@@ -696,7 +704,7 @@ class Claim:
                                             ("Mentioned, not read, by", mentions()))
                        if self.name in found)
         out = (f"/-- {self.statement}\n    Used by: {self.used_by}.{read} -/\n"
-               f"def {self.name}_identity : Prop :=\n{indent(self._fill(self.lean_identity))}\n")
+               f"def {self.name}_identity : Prop :=\n{indent(sides.plain(self._fill(self.lean_identity)))}\n")
         if self.lean_scaling is not None:
             regime = "" if self.regime is None else f"\n    Conditional: {self.regime.statement}"
             out += (f"\n/-- Exponent reading of `{self.name}_identity` (coefficients generated from the engine)."
@@ -708,8 +716,15 @@ class Claim:
         if self.lower is not None:
             out += (f"\n/-- A lower bound of `{self.name}_identity`'s change, on the premises "
                     f"{', '.join(self.lower.conditions)}. -/\n"
-                    f"def {self.name}_lower : Prop :=\n{indent(self._fill(self.lower.lean))}\n")
+                    f"def {self.name}_lower : Prop :=\n{indent(sides.plain(self._fill(self.lower.lean)))}\n")
         return out
+
+    def lean_sides(self) -> str:
+        """The marked forms (`sides.marked`) of its identity and lower bound that mark a quantity, as Lean defs."""
+        forms = (("identity", self.lean_identity), *((("lower", self.lower.lean),) if self.lower else ()))
+        return "".join(f"\n/-- `{self.name}_{part}` with the quantity its reading is about marked. -/\n"
+                       f"def {self.name}_{part}_sides : Prop :=\n{indent(sides.marked(self._fill(text)))}\n"
+                       for part, text in forms if sides.OPEN in text)
 
 
 def _evaluate(claim: Claim, inputs: Mapping[str, Mono]) -> list[Mono]:

@@ -134,6 +134,33 @@ import TensorEngine.Axioms.DyckConverse
 import TensorEngine.Axioms.DyckTower
 import TensorEngine.Axioms.DyckTracking
 import TensorEngine.Axioms.Chart
+import TensorEngine.Generated.Sides.Sums
+import TensorEngine.Generated.Sides.Linear
+import TensorEngine.Generated.Sides.Norm
+import TensorEngine.Generated.Sides.Attention
+import TensorEngine.Generated.Sides.Elementwise
+import TensorEngine.Generated.Sides.Monomial
+import TensorEngine.Generated.Sides.Updates
+import TensorEngine.Generated.Sides.Calculus
+import TensorEngine.Generated.Sides.Schedules
+import TensorEngine.Generated.Sides.Composition
+import TensorEngine.Generated.Sides.Positivity
+import TensorEngine.Generated.Sides.ActLower
+import TensorEngine.Generated.Sides.Dropout
+import TensorEngine.Generated.Sides.Recurrence
+import TensorEngine.Generated.Sides.StreamMix
+import TensorEngine.Generated.Sides.Routing
+import TensorEngine.Generated.Sides.UpdateNorms
+import TensorEngine.Generated.Sides.Compression
+import TensorEngine.Generated.Sides.DepthMix
+import TensorEngine.Generated.Sides.StepConstants
+import TensorEngine.Generated.Sides.Capture
+import TensorEngine.Generated.Sides.AdamSdeLimit
+import TensorEngine.Generated.Sides.HyperDepth
+import TensorEngine.Generated.Sides.GrownMap
+import TensorEngine.Generated.Sides.DyckConverse
+import TensorEngine.Generated.Sides.DyckTower
+import TensorEngine.Generated.Sides.Chart
 import TensorEngine.Proofs.Core.CreditCheck
 
 #check_credits

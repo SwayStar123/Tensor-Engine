@@ -13,7 +13,7 @@ are derived from the proven claims for a REAL attention row / residual stack.
 """
 from __future__ import annotations
 
-from .core import Bounds, Claim, GRADIENT_INDEPENDENCE, History, PROBABILITY, claim_exports
+from .core import Claim, GRADIENT_INDEPENDENCE, History, PROBABILITY, claim_exports
 from ..assumptions import GROWN_MAP_NEAR_IDENTITY
 
 AREA = "RuleBundles"
@@ -98,7 +98,7 @@ ATTEND_COHERENT_BOUND = Claim(
 
 ATTEND_RANDOM_WEIGHTS = Claim(
     name="attend_random_weights",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("rules.forward (attend) for a softmax of random scores; `AttendClaims` (its forward bound); round 4 "
              "extension of claims.ATTEND_MEAN_PLUS_NOISE, which fixes the weights"),
     statement=("Attention as executed with RANDOM probability weights: z = sum_k P_k V_k (`Ops.attend`) for one "
@@ -171,7 +171,7 @@ ATTEND_LINEAR_VALUES = Claim(
 
 ATTEND_SPREAD_PRODUCT = Claim(
     name="attend_spread_product",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("`AttendClaims` (the weights' product bound `p2`) under the rule's spread-attention assumption, composed "
              "in `attend_claims_spread`; claims.SOFTMAX_UNIFORM_INIT"),
     statement=("The causal softmax row as executed (`Ops.causalSoftmaxRow`) is a probability row for ANY scores "
@@ -199,7 +199,7 @@ ATTEND_SPREAD_PRODUCT = Claim(
 
 ATTEND_CLAIMS_REAL = Claim(
     name="attend_claims_real",
-    bounds=Bounds.UPPER,
+    credit=True,
     conditional_on=(GRADIENT_INDEPENDENCE,),
     witness=History.ZERO,
     used_by=("`deep_adam_bounds`: the per-op bundle `AttendClaims` (Proofs/RuleCheck/ConcreteAttn.lean), the only "
@@ -251,7 +251,7 @@ ATTEND_CLAIMS_REAL = Claim(
 
 ATTEND_CLAIMS_SPREAD = Claim(
     name="attend_claims_spread",
-    bounds=Bounds.UPPER,
+    credit=True,
     conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by=("`deep_adam_bounds`: the `AttendClaims` slot when the scores are bounded on "
              "every draw (qk-norm with a bounded score scale, or zero-init queries) and the tokens are fixed, "
@@ -370,7 +370,7 @@ FORCED_RESPONSE_EXACT = Claim(
 
 FORCED_RESPONSE_NEAR_IDENTITY = Claim(
     name="forced_response_near_identity",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="defn.fold.GROWN_RESPONSE (the relative PROP_GROWN response accumulated through a stream)",
     statement=("If ||A_l^(L) - I|| <= K L^p with fixed K >= 0 and p <= -1, the forced response is bounded by "
                "sqrt(2) exp(K), uniformly in L, and has relative depth exponent zero."),
@@ -450,7 +450,7 @@ RESIDUAL_STACK_FORWARD_REAL = Claim(
 
 RESIDUAL_CLAIMS_REAL = Claim(
     name="residual_claims_real",
-    bounds=Bounds.UPPER,
+    credit=True,
     conditional_on=(GRADIENT_INDEPENDENCE,),
     witness=History.ZERO,
     used_by=("`deep_adam_bounds`: the per-op bundle `ResidualClaims` (Proofs/RuleCheck/ConcreteDeep.lean) of both "
@@ -502,7 +502,7 @@ RESIDUAL_CLAIMS_REAL = Claim(
 
 RESIDUAL_CLAIMS_LAST_MATRIX = Claim(
     name="residual_claims_last_matrix",
-    bounds=Bounds.UPPER,
+    credit=True,
     conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by=("`deep_adam_bounds`: the per-op bundle `ResidualClaims` with the engine's depth readings (`Deep.ods`, "
              "the residual rule's `sum_gains`) from blocks ending in a random matrix"),

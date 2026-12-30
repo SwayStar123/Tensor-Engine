@@ -5,7 +5,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Updates.lean`; pr
 `formal/TensorEngine/Proofs/Updates.lean`."""
 from __future__ import annotations
 
-from .core import Bounds, Claim, Enclosure, F, PROBABILITY, claim_exports
+from .core import Claim, Enclosure, F, PROBABILITY, claim_exports
 from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_STEP_ACTION,
                            CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH_PREMISE,
                            UPDATE_INPUT_ALIGNMENT)
@@ -20,7 +20,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ALIGNED_UPDATE_ACTION = Claim(
     name="aligned_update_action",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.update_gains ('aligned': an update built from the input acts with gain fan_in)",
     statement=("An update aligned with the input, dW_ij = a_i x_j, acts on x through the executed linear map "
                "(`Ops.linear`, fused factor k) as y_i = k a_i sum_j x_j^2 (exactly). With n = N^f inputs of "
@@ -40,7 +40,7 @@ ALIGNED_UPDATE_ACTION = Claim(
 
 INDEPENDENT_UPDATE_ACTION = Claim(
     name="independent_update_action",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.update_gains ('independent': an update independent of the input acts with gain fan_in/2)",
     statement=("An update independent of the input acts like a random matrix (CLT), through the executed "
                "linear map (`Ops.linear`, fused factor k): row i's entries D_ij independent (over j), mean zero, "
@@ -58,7 +58,7 @@ INDEPENDENT_UPDATE_ACTION = Claim(
   IndepFun (fun ω j => D i j ω) (fun ω j => X j ω) →
   (∀ j, ∫ ω, D i j ω = 0) →
   (∀ j, ∫ ω, (D i j ω) ^ 2 = s ^ 2) →
-  ∫ ω, (Ops.linear k (fun i' j => D i' j ω) (fun j => X j ω) i) ^ 2
+  ⟪∫ ω, (Ops.linear k (fun i' j => D i' j ω) (fun j => X j ω) i) ^ 2⟫
     = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (X j ω) ^ 2)
 """,
     lean_scaling="""
@@ -70,7 +70,7 @@ INDEPENDENT_UPDATE_ACTION = Claim(
 
 SIGN_UPDATE_COHERENCE = Claim(
     name="sign_update_coherence",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.update_gains ('sign': Adam / sign descent, coherent part diluted by P_eff positions)",
     statement=("Sign (Adam-like) update dW_ij = sign(c_i x_j + R_ij) acting on x through the executed linear map "
                "(`Ops.linear`, fused factor k; sign(0) = 0 as torch.sign). Model (approximations, from "
@@ -142,7 +142,7 @@ SIGN_UPDATE_COHERENCE = Claim(
 
 FLAT_UPDATE_ACTION = Claim(
     name="flat_update_action",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("rules.update_gains ('flat': orthogonalised update, Muon, of rank r = min(R, fan_in, fan_out) with R the "
              "rank of the orthogonalised gradient (`calculus.Orthogonal.rank`); gain fan_in - r/2; an exact rank "
              "`assumptions.ExactRank` is r itself: the rank term alone)"),
@@ -217,7 +217,7 @@ _A = 3.4445                         # the quintic's linear coefficient (`newton_
 
 NEWTON_SCHULZ_BAND = Claim(
     name="newton_schulz_band",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("torch_optim.orthogonalise: Muon's update has singular values in a band, not exactly 1 "
              "(calculus.Orthogonal's unit singular values hold up to this band; "
              "newton_schulz.orthogonal_saturated_branch and the diagnostic newton_schulz.spectrum_status read its "
@@ -237,11 +237,11 @@ NEWTON_SCHULZ_BAND = Claim(
     lean_identity="""
 (∀ (k : ℕ) (t : ℝ), ∀ (hp_orthogonal_saturated_newton_schulz_branch : {n_steps} ≤ k),
   ∀ (hp_orthogonal_saturated_newton_schulz_branch : {k_delta} ≤ t), ∀ (hd_normalized_spectrum : t ≤ 1),
-  {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
-    (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ {k_hi}) ∧
+  {k_lo} ≤ ⟪(fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t⟫ ∧
+    ⟪(fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t⟫ ≤ {k_hi}) ∧
 (∀ (k : ℕ) (t : ℝ), ∀ (hd_nonnegative_singular_values : 0 ≤ t), ∀ (hd_normalized_spectrum : t ≤ {k_hi}),
-  min ({k_growth} ^ k * t) {k_lo} ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
-    (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ {k_hi})
+  min ({k_growth} ^ k * t) {k_lo} ≤ ⟪(fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t⟫ ∧
+    ⟪(fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t⟫ ≤ {k_hi})
 """,
     rests=(ORTHOGONAL_SATURATED_BRANCH_PREMISE,),
 )

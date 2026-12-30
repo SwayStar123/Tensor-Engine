@@ -12,14 +12,14 @@ Lean: statements generated into `formal/TensorEngine/Generated/DepthMix.lean`, p
 `formal/TensorEngine/Proofs/DepthMix.lean`; self-contained Mathlib statements (no `Ops.*`)."""
 from __future__ import annotations
 
-from .core import Bounds, F, Claim, claim_exports
+from .core import F, Claim, claim_exports
 from .positivity import ATTAINS, GROWN_STEPS, LINEAR_GROWN, OWN_STEP, Typed
 
 AREA = "DepthMix"
 
 DEPTHMIX_UNIFORM_WEIGHTS = Claim(
     name="depthmix_uniform_weights",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the depth_read primitive at a zero pseudo-query: its forward and change (the stack's state, the sum of its "
              "entries, and the in-block partial sum, each over n) and the gradient each read sends to each source"),
     statement=("A softmax mixture over n >= 1 sources with logits w . u_s and a zero pseudo-query w = 0 has, exactly, "
@@ -30,7 +30,7 @@ DEPTHMIX_UNIFORM_WEIGHTS = Claim(
     lean_identity="""
 ∀ (n d : ℕ) (w : Fin d → ℝ) (u v : Fin n → Fin d → ℝ) (hr_at_least_one_term : 0 < n),
   (∀ i, w i = 0) →
-  (∀ s, Real.exp (∑ i, w i * u s i) / ∑ t, Real.exp (∑ i, w i * u t i) = 1 / (n : ℝ)) ∧
+  (∀ s, ⟪Real.exp (∑ i, w i * u s i) / ∑ t, Real.exp (∑ i, w i * u t i)⟫ = 1 / (n : ℝ)) ∧
   (∀ j, ∑ s, Real.exp (∑ i, w i * u s i) / (∑ t, Real.exp (∑ i, w i * u t i)) * v s j
     = (∑ s, v s j) / (n : ℝ))
 """,
@@ -41,7 +41,7 @@ DEPTHMIX_UNIFORM_WEIGHTS = Claim(
 
 DEPTHMIX_SPREAD_WEIGHTS = Claim(
     name="depthmix_spread_weights",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the depth_read primitive: the change of its weights when its logits change (the pseudo-query's update), "
              "and its weights with bounded logits, within a constant of 1/n (random or trained query)"),
     statement=("Softmax weights alpha_s(a) = exp(a_s) / sum_t exp(a_t) over n >= 1 sources: (1) if every logit has "

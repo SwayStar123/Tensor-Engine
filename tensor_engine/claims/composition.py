@@ -12,7 +12,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Composition.lean`
 `formal/TensorEngine/Proofs/Composition.lean`."""
 from __future__ import annotations
 
-from .core import Bounds, Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
+from .core import Claim, F, GRADIENT_INDEPENDENCE, PROBABILITY, claim_exports
 from ..assumptions import PER_LAYER_BUFFERS_DIFFER, WRITES_MEAN_ZERO_OVER_DEPTH
 
 AREA = "Composition"
@@ -134,7 +134,7 @@ MLP_INIT_BACKWARD = Claim(
 
 RESIDUAL_DEPTH_BOUND = Claim(
     name="residual_depth_bound",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("rules.forward (residual: the constraint require_le(gap, ONE) with gap read from this claim, i.e. the "
              "branches summed over depth stay within the stream's scale)"),
     statement=("CompleteP's depth-scaled residual stack (`Ops.residualStack`, factor c L^-alpha, L >= 1) with "
@@ -155,11 +155,11 @@ RESIDUAL_DEPTH_BOUND = Claim(
     (∀ l, slo ^ 2 ≤ ∫ ω, (b l ω) ^ 2 ∧ ∫ ω, (b l ω) ^ 2 ≤ shi ^ 2) →
     ∀ (hr_at_least_one_term : 1 ≤ L),
     x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * slo ^ 2)
-        ≤ ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2 ∧
-      ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2
+        ≤ ⟪∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2⟫ ∧
+      ⟪∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2⟫
         ≤ x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * shi ^ 2) ∧
       (1 / 2 ≤ α →
-        ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2 ≤ x0 ^ 2 + c ^ 2 * shi ^ 2)) ∧
+        ⟪∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2⟫ ≤ x0 ^ 2 + c ^ 2 * shi ^ 2)) ∧
   ∀ (c α x0 slo M : ℝ), α < 1 / 2 → c * slo ≠ 0 → ∃ L0 : ℕ,
     """ + PROBABILITY + """ (L : ℕ) (b : Fin L → Ω → ℝ),
       (∀ l, MemLp (b l) 2) →

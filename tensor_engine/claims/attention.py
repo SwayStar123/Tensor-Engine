@@ -10,7 +10,7 @@ from __future__ import annotations
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW,
                            CONTRACT_GRADIENT_INDEPENDENCE, SPREAD_ATTENTION_BEYOND_SAMPLE, VALUE_INDEPENDENCE,
                            VALUES_GRADIENT_INDEPENDENCE)
-from .core import Bounds, Claim, F, PROBABILITY, claim_exports
+from .core import Claim, F, PROBABILITY, claim_exports
 
 AREA = "Attention"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Attention.lean`) and the
@@ -21,7 +21,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ROPE_ROTATION = Claim(
     name="rope_rotation",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.forward / rules.delta (rope)",
     statement=("RoPE as executed (`Ops.ropeFreq`, rotate-half: pair i turned by the angle (t scale) freq_i, or by its "
                "negative when inverse) for any inverse frequencies freq (the default base^(-2i/d) or a buffer), "
@@ -31,7 +31,7 @@ ROPE_ROTATION = Claim(
     terms=((("x", F(1)),),),
     lean_identity="""
 ∀ (h : ℕ) (freq : Fin h → ℝ) (scale : ℝ) (inverse : Bool) (t : ℕ) (x dx : Fin (h + h) → ℝ),
-  (∑ j, (Ops.ropeFreq freq scale inverse t x j) ^ 2 = ∑ j, x j ^ 2) ∧
+  (⟪∑ j, (Ops.ropeFreq freq scale inverse t x j) ^ 2⟫ = ∑ j, x j ^ 2) ∧
     ∀ j, Ops.ropeFreq freq scale inverse t (fun j' => x j' + dx j') j - Ops.ropeFreq freq scale inverse t x j =
       Ops.ropeFreq freq scale inverse t dx j
 """,
@@ -43,7 +43,7 @@ ROPE_ROTATION = Claim(
 
 ATTEND_MEAN_PLUS_NOISE = Claim(
     name="attend_mean_plus_noise",
-    bounds=Bounds.EXACT,
+    credit=True,
     conditional_on=(VALUE_INDEPENDENCE.name,),
     used_by="rules.forward (attend: weights x values summed over the keys)",
     statement=("Attention's weighted sum as executed (`Ops.attend`: sum_k p_k v_k) of values v_k = m + xi_k "
@@ -66,7 +66,7 @@ ATTEND_MEAN_PLUS_NOISE = Claim(
   ∀ (hp_value_independence : ∀ k k', k ≠ k' → ∫ ω, ξ k ω * ξ k' ω = 0),
   ∀ (hp_value_independence : ∀ k, ∫ ω, ξ k ω = 0),
   ∀ (hp_value_independence : ∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2),
-  ∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2 = (∑ k, p k) ^ 2 * m ^ 2 + (∑ k, p k ^ 2) * s ^ 2
+  ⟪∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2⟫ = (∑ k, p k) ^ 2 * m ^ 2 + (∑ k, p k ^ 2) * s ^ 2
 """,
     lean_scaling="""
 ∀ (N k w μ σ : ℝ), 0 < N →
@@ -81,7 +81,7 @@ ATTEND_MEAN_PLUS_NOISE = Claim(
 
 CONTRACT_INIT_FORWARD = Claim(
     name="contract_init_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("rules.forward (contract of two different tensors, at init). The engine leaves the product law and "
              "conditional moment bounds stated; noncoherent sign parity does not discharge them"),
     statement=("A score as executed (`Ops.contract`: S_qk = (sum_c a_qc b_kc) * factor, d contracted coordinates) "
@@ -137,17 +137,17 @@ CONTRACT_INIT_FORWARD = Claim(
   Integrable (fun z : X × P × Q =>
       (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2)
       (μX.prod (μP.prod μQ)) ∧
-    ∫ z, (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2
-        ∂(μX.prod (μP.prod μQ))
+    ⟪∫ z, (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2
+        ∂(μX.prod (μP.prod μQ))⟫
       = factor ^ 2 * ((d : ℝ) * ∫ x, sa x ^ 2 * sb x ^ 2 ∂μX) ∧
     ∀ ca Ca cb Cb : ℝ, ∀ (hp_contraction_forward_moments : 0 ≤ ca), ∀ (hp_contraction_forward_moments : 0 ≤ cb),
       ∀ (hp_contraction_forward_moments : ∀ x, ca ≤ sa x ^ 2 ∧ sa x ^ 2 ≤ Ca),
       ∀ (hp_contraction_forward_moments : ∀ x, cb ≤ sb x ^ 2 ∧ sb x ^ 2 ≤ Cb),
       factor ^ 2 * ((d : ℝ) * (ca * cb))
-          ≤ ∫ z, (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2
-              ∂(μX.prod (μP.prod μQ)) ∧
-        ∫ z, (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2
-            ∂(μX.prod (μP.prod μQ)) ≤ factor ^ 2 * ((d : ℝ) * (Ca * Cb))
+          ≤ ⟪∫ z, (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2
+              ∂(μX.prod (μP.prod μQ))⟫ ∧
+        ⟪∫ z, (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2
+            ∂(μX.prod (μP.prod μQ))⟫ ≤ factor ^ 2 * ((d : ℝ) * (Ca * Cb))
 """,
     lean_scaling="""
 ∀ (N t α β κ : ℝ), 0 < N →
@@ -159,7 +159,7 @@ CONTRACT_INIT_FORWARD = Claim(
 
 CONTRACT_SELF_DIAGONAL = Claim(
     name="contract_self_diagonal",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("rules.forward (contract of a tensor with itself, or of two operands coherent at init: e.g. shared "
              "query / key projections, `provenance.init_coherence`)"),
     statement=("The diagonal score of a self-contraction as executed (`Ops.contract factor x x`, S_qq = "
@@ -202,7 +202,7 @@ CONTRACT_SELF_DIAGONAL = Claim(
     (∀ c, ∫ ω, a q' c ω * b k c ω = ρ) →
     ∫ ω, Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k = factor * ((d : ℝ) * ρ) ∧
     (∀ (hr_memlp_two : MemLp (fun ω => Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) 2 volume),
-      (factor * ((d : ℝ) * ρ)) ^ 2 ≤ ∫ ω, (Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) ^ 2)) ∧
+      (factor * ((d : ℝ) * ρ)) ^ 2 ≤ ⟪∫ ω, (Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) ^ 2⟫)) ∧
   (∀ κ : ℝ, ∀ (hr_integrable : ∀ c c', Integrable (fun ω => x q c ω ^ 2 * x q c' ω ^ 2) volume),
     (∀ c, ∫ ω, x q c ω ^ 4 = κ * s ^ 4) →
     (∀ c c', c ≠ c' → ∫ ω, x q c ω ^ 2 * x q c' ω ^ 2 = s ^ 4) →
@@ -223,7 +223,7 @@ CONTRACT_SELF_DIAGONAL = Claim(
 
 CONTRACT_BACKWARD_KEYS = Claim(
     name="contract_backward_keys",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="rules.backward (contract: gradient to the first input, a sum over the keys)",
     statement=("The gradient of a score contraction to the queries as executed (`Ops.contractBackA`, torch "
                "autograd of `torch_ops.contract`, proved to be the adjoint of contract's derivative: "
@@ -275,7 +275,7 @@ CONTRACT_BACKWARD_KEYS = Claim(
 
 CONTRACT_BACKWARD_QUERIES = Claim(
     name="contract_backward_queries",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="rules.backward (contract: gradient to the second input, a sum over the queries)",
     statement=("The gradient of a score contraction to the keys as executed (`Ops.contractBackB`, torch autograd of `torch_ops.contract`; `contract_vjp`): "
                "db_kc = sum_q (dS_qk * factor) a_qc. For queries a_qc = mu_q + xi_q (xi_q pairwise uncorrelated over "
@@ -321,7 +321,7 @@ CONTRACT_BACKWARD_QUERIES = Claim(
 
 SOFTMAX_UNIFORM_INIT = Claim(
     name="softmax_uniform_init",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.forward (softmax)",
     statement=("The causal softmax as executed (`Ops.causalSoftmaxRow`, max-shifted, masked keys k > q) at "
                "constant scores (zero-init queries or keys) gives row q exactly the uniform weights 1/(q+1) on "
@@ -339,12 +339,12 @@ SOFTMAX_UNIFORM_INIT = Claim(
 (∀ (T : ℕ) (q : Fin T) (c : ℝ) (k : Fin T),
     Ops.causalSoftmaxRow q (fun _ => c) k = if k ≤ q then 1 / (((q : ℕ) : ℝ) + 1) else 0) ∧
   (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (k : Fin T),
-    0 ≤ Ops.causalSoftmaxRow q s k ∧ Ops.causalSoftmaxRow q s k ≤ 1) ∧
+    0 ≤ Ops.causalSoftmaxRow q s k ∧ ⟪Ops.causalSoftmaxRow q s k⟫ ≤ 1) ∧
   ∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (M : ℝ),
     ∀ (hp_spread_attention_beyond_the_sample : ∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M),
     ∀ k, ∀ (hd_visible_index : k ≤ q),
-      Real.exp (-(2 * M)) / (((q : ℕ) : ℝ) + 1) ≤ Ops.causalSoftmaxRow q s k ∧
-        Ops.causalSoftmaxRow q s k ≤ Real.exp (2 * M) / (((q : ℕ) : ℝ) + 1)
+      Real.exp (-(2 * M)) / (((q : ℕ) : ℝ) + 1) ≤ ⟪Ops.causalSoftmaxRow q s k⟫ ∧
+        ⟪Ops.causalSoftmaxRow q s k⟫ ≤ Real.exp (2 * M) / (((q : ℕ) : ℝ) + 1)
 """,
     lean_scaling="""
 ∀ (N t : ℝ), 0 < N →
@@ -355,7 +355,7 @@ SOFTMAX_UNIFORM_INIT = Claim(
 
 SOFTMAX_DERIVATIVE = Claim(
     name="softmax_derivative",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="rules.backward (softmax) and rules.delta (softmax)",
     statement=("The causal softmax's backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (v_k - "
                "sum_j v_j P_j), autograd of `primitives.softmax.causal_softmax`) is the adjoint of the row's "
@@ -425,30 +425,30 @@ SOFTMAX_DERIVATIVE = Claim(
         ≤ (∑ k, if k ≤ q then dP k ^ 2 else 0) / (((q : ℕ) : ℝ) + 1) ^ 2) ∧
   (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (pmax : ℝ),
     ∀ (hd_entry_envelope : ∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ pmax),
-    ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2 ≤ pmax ^ 2 * ∑ k, (if k ≤ q then dP k ^ 2 else 0)) ∧
+    ⟪∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2⟫ ≤ pmax ^ 2 * ∑ k, (if k ≤ q then dP k ^ 2 else 0)) ∧
   (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (pmin : ℝ), ∀ (hd_entry_envelope : 0 ≤ pmin),
     ∀ (hd_entry_envelope : ∀ k, k ≤ q → pmin ≤ Ops.causalSoftmaxRow q s k),
     pmin ^ 2 * ∑ k, (if k ≤ q then
         (dP k - (∑ j, if j ≤ q then dP j else 0) / (((q : ℕ) : ℝ) + 1)) ^ 2 else 0)
-      ≤ ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2) ∧
+      ≤ ⟪∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2⟫) ∧
   (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (M : ℝ),
     ∀ (hp_spread_attention_beyond_the_sample : ∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M),
-    ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2
+    ⟪∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2⟫
         ≤ Real.exp (4 * M) / (((q : ℕ) : ℝ) + 1) ^ 2 * ∑ k, (if k ≤ q then dP k ^ 2 else 0) ∧
       Real.exp (-(4 * M)) / (((q : ℕ) : ℝ) + 1) ^ 2 * ∑ k, (if k ≤ q then
           (dP k - (∑ j, if j ≤ q then dP j else 0) / (((q : ℕ) : ℝ) + 1)) ^ 2 else 0)
-        ≤ ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2) ∧
+        ≤ ⟪∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2⟫) ∧
   (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ),
     ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2
       = ∑ k, Ops.causalSoftmaxRow q s k ^ 2 * (dP k - ∑ j, dP j * Ops.causalSoftmaxRow q s j) ^ 2) ∧
   (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ),
-    ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2 ≤ 1 / 4 * ∑ k, (if k ≤ q then dP k ^ 2 else 0)) ∧
+    ⟪∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2⟫ ≤ 1 / 4 * ∑ k, (if k ≤ q then dP k ^ 2 else 0)) ∧
   (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (k0 : Fin T),
-    ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2
+    ⟪∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2⟫
       ≤ 8 * (1 - Ops.causalSoftmaxRow q s k0) ^ 2 * ∑ k, (if k ≤ q then dP k ^ 2 else 0)) ∧
   (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (k0 : Fin T),
     ∀ (hd_row_maximum : ∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ Ops.causalSoftmaxRow q s k0),
-    ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2
+    ⟪∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2⟫
       ≤ 32 * (Ops.causalSoftmaxRow q s k0 * (1 - Ops.causalSoftmaxRow q s k0)) ^ 2
           * ∑ k, (if k ≤ q then dP k ^ 2 else 0)) ∧
   (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (k0 : Fin T), ∀ (hd_visible_index : k0 ≤ q),
@@ -470,7 +470,7 @@ SOFTMAX_DERIVATIVE = Claim(
 
 ATTEND_BACKWARD_VALUES = Claim(
     name="attend_backward_values",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="rules.backward (attend: gradient to the values, a sum over the queries)",
     statement=("The gradient of attention's weighted sum to the values as executed (`Ops.attendBackV`, "
                "autograd of `primitives.attend.attend`; `attend_vjp`): dv_kc = sum_q g_qc p_qk, a sum over the queries "
@@ -512,7 +512,7 @@ ATTEND_BACKWARD_VALUES = Claim(
 
 ATTEND_BACKWARD_PROBS = Claim(
     name="attend_backward_probs",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="rules.backward (attend: gradient to the weights, a sum over the value dims)",
     statement=("The gradient of attention's weighted sum to the weights as executed (`Ops.attendBackP`, "
                "autograd of `primitives.attend.attend`; `attend_vjp`): dp_qk = sum_c g_qc v_kc, a sum over the D value "

@@ -1,7 +1,7 @@
 """Finite weighted sums, executed Sinkhorn bounds, and multi-stream residual identities."""
 from __future__ import annotations
 
-from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .core import F, Claim, PROBABILITY, claim_exports
 from .positivity import ALIGNED_ROW, COMMON_PART, TIES_CONDITIONAL
 from ..assumptions import (BOUNDED_LOGITS, COEFFICIENT_GRADIENT_INDEPENDENCE, COHERENT_AVERAGE, ORTHOGONAL_TERMS,
                           STREAM_GRADIENT_INDEPENDENCE)
@@ -16,7 +16,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 WEIGHTED_SUM_COHERENT = Claim(
     name="weighted_sum_coherent",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the mix primitive's forward when the sum is coherent at init (the weights and values share a random "
              "source: `provenance`, e.g. streams that start as copies), the route primitive's forward over a top k "
              "read coherent (`Assumptions.init_coherent`, its averaged count), and the multi-stream residual's branch "
@@ -45,7 +45,7 @@ WEIGHTED_SUM_COHERENT = Claim(
 
 WEIGHTED_SUM_ORTHOGONAL = Claim(
     name="weighted_sum_orthogonal",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the mix primitive's forward when the sum is not coherent at init (the products w_i x_i are odd under "
              "some random source, so E[w_i x_i] = 0: `provenance`), and the multi-stream residual's branch gradient "
              "at init (CLT over the streams)"),
@@ -60,7 +60,7 @@ WEIGHTED_SUM_ORTHOGONAL = Claim(
   (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ)
   (hr_memlp_two : ∀ i, MemLp (u i) 2 volume)
   (hp_orthogonal_mixed_terms : ∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0),
-  ∫ ω, (s * ∑ i, u i ω) ^ 2 = s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2
+  ⟪∫ ω, (s * ∑ i, u i ω) ^ 2⟫ = s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2
 """,
     lean_scaling="""
 ∀ (N k κ a ξ : ℝ), 0 < N →
@@ -72,7 +72,7 @@ WEIGHTED_SUM_ORTHOGONAL = Claim(
 
 COEFFICIENT_GRADIENT = Claim(
     name="coefficient_gradient",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the mix primitive's weight gradient (dw_i = s sum_r g_r x_ir over the values' other coordinates, and "
              "the keys for pair-valued values) and the multi-stream residual's mixing and write gradients "
              "(dM_jk = sum_r g_kr X_jr, dc_k = s sum_r g_kr b_r over the stream's feature coordinates)"),
@@ -120,7 +120,7 @@ COEFFICIENT_GRADIENT = Claim(
 
 WEIGHTED_SUM_VJP = Claim(
     name="weighted_sum_vjp",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the mix primitive's backward (the gradient to the values, s w_i g, and the weight gradient's formula, "
              "s sum_r g_r x_ir, whose moments are `coefficient_gradient`)"),
     statement=("The backward maps of y_r = s sum_i w_i x_ir: the derivative at t = 0 of t -> sum_r g_r y_r(x + t v) "
@@ -135,7 +135,7 @@ WEIGHTED_SUM_VJP = Claim(
       (∑ i, ∑ r, (s * w i * g r) * v i r) 0 ∧
     HasDerivAt (fun t : ℝ => ∑ r, g r * (s * ∑ i, (w i + t * u i) * x i r))
       (∑ i, (s * ∑ r, g r * x i r) * u i) 0 ∧
-    ∀ i, ∑ r, (s * w i * g r) ^ 2 = s ^ 2 * w i ^ 2 * ∑ r, g r ^ 2
+    ∀ i, ⟪∑ r, (s * w i * g r) ^ 2⟫ = s ^ 2 * w i ^ 2 * ∑ r, g r ^ 2
 """,
     lean_scaling="""
 ∀ (N κ a γ : ℝ), 0 < N →
@@ -147,7 +147,7 @@ WEIGHTED_SUM_VJP = Claim(
 
 SINKHORN_STEP_DERIVATIVE = Claim(
     name="sinkhorn_step_derivative",
-    bounds=Bounds.UPPER,
+    credit=True,
     terms_kind="bound",
     used_by="the sinkhorn primitive's backward and change rules (derivative ~ v / n)",
     statement=("One executed Sinkhorn step y_i = x_i / (sum_k x_k + eps) (positive x, eps >= 0, a row or a column) "
@@ -189,7 +189,7 @@ SINKHORN_STEP_DERIVATIVE = Claim(
 
 SINKHORN_EXECUTED = Claim(
     name="sinkhorn_executed",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the sinkhorn primitive's forward and fixed-size column-defect sensitivity rules, and the "
              "hyper_residual deviation rule"),
     statement=("The executed Sinkhorn (`torch_ops.sinkhorn`, the Lean `Ops.sinkhorn` checked against it) is "
@@ -298,7 +298,7 @@ SINKHORN_EXECUTED = Claim(
 
 FIXED_SUM_ANNIHILATION = Claim(
     name="fixed_sum_annihilation",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the change of a weighted sum (`mix`, the multi-stream residual's mixing) when the values are copies "
              "plus a deviation: the weights' change acts on the deviation, and on the mean only through its sums"),
     statement=("A change D of weights acting on values X splits exactly into its action on the values' deviation "
@@ -322,7 +322,7 @@ FIXED_SUM_ANNIHILATION = Claim(
 HYPER_STREAM_DEVIATION = Claim(
     name="hyper_stream_deviation",
     rests=(BOUNDED_LOGITS,),
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the multi-stream residual's deviation (`Channel.DEVIATION`) and mixing change: the streams' deviation "
              "from their mean over streams is the earlier blocks' contracted, one block's write and the column sums' "
              "variation times the mean, not a sum over depth; a mixing change reaches the mean only through its "
@@ -353,7 +353,7 @@ HYPER_STREAM_DEVIATION = Claim(
 
 COLUMN_SUBSTOCHASTIC_TRANSPORT = Claim(
     name="column_substochastic_transport",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the multi-stream residual's stream terms: the stream through the mixing (forward and delta) and the "
              "stream's gradient M g (backward), for the executed matrix whose rows are not normalised"),
     statement=("A nonnegative matrix with column sums at most one is nonexpansive in the forward maximum norm and "
@@ -381,7 +381,7 @@ COLUMN_SUBSTOCHASTIC_TRANSPORT = Claim(
 
 HYPER_DEPTH_BOUND = Claim(
     name="hyper_depth_bound",
-    bounds=Bounds.LOWER,
+    credit=True,
     used_by=("the multi-stream residual's forward (the constraint require_le(gap, ONE): the writes summed over "
              "depth stay within the stream's scale)"),
     statement=("With a depth multiplier s = c L^-alpha and per-block write moments E||c_l (x) b_l||^2 = s0^2 "
@@ -394,7 +394,7 @@ HYPER_DEPTH_BOUND = Claim(
     terms=((("factor", F(1)), ("depth", F(1, 2)), ("write", F(1)), ("branch", F(1)), ("stream", F(-1))),),
     lean_identity="""
 (∀ (L : ℕ) (c α s : ℝ), ∀ (hr_at_least_one_term : 1 ≤ L), 1 / 2 ≤ α →
-    (L : ℝ) * ((c * (L : ℝ) ^ (-α)) ^ 2 * s ^ 2) ≤ c ^ 2 * s ^ 2) ∧
+    ⟪(L : ℝ) * ((c * (L : ℝ) ^ (-α)) ^ 2 * s ^ 2)⟫ ≤ c ^ 2 * s ^ 2) ∧
   ∀ (c α s M : ℝ), α < 1 / 2 → c * s ≠ 0 → ∃ L0 : ℕ, ∀ L : ℕ, L0 ≤ L →
     M < (L : ℝ) * ((c * (L : ℝ) ^ (-α)) ^ 2 * s ^ 2)
 """,
@@ -407,7 +407,7 @@ HYPER_DEPTH_BOUND = Claim(
 
 HYPER_DEPTH_SUM_COHERENT = Claim(
     name="hyper_depth_sum_coherent",
-    bounds=Bounds.UPPER,
+    credit=True,
     terms_kind="bound",
     used_by=("the multi-stream residual's forward for writes read as one vector (`Assumptions.depth_tied`): the "
              "constraint require_le(gap, ONE) in place of `hyper_depth_bound`'s orthogonal reading"),

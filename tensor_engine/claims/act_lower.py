@@ -23,7 +23,7 @@ import functools
 import math
 from fractions import Fraction
 
-from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .core import F, Claim, PROBABILITY, claim_exports
 from .elementwise import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ
 from ..assumptions import ACT_GRADIENT_INDEPENDENCE, ATTAINED_GATE_GRADIENT, GAUSSIAN_ACT_INPUT
 
@@ -44,12 +44,15 @@ _SYMMETRIC_USE = ("at every input scale for a symmetric input: the per-entry ste
                   "reading, discharged where `measurable.symmetric_input` certifies the input")
 
 
-def _pair_identity(op: str) -> str:
-    """Lean: lower E z^2 <= E phi(z)^2 <= upper E z^2 on every symmetric measure (z =d -z) with finite E z^2."""
+def _pair_identity(op: str, read: bool = False) -> str:
+    """Lean: lower E z^2 <= E phi(z)^2 <= upper E z^2 on every symmetric measure (z =d -z) with finite E z^2;
+    `read` marks E phi(z)^2 as the quantity a credited claim reads (`sides`)."""
+    q = f"∫ z, ({op}) ^ 2 ∂μ"
+    q = f"⟪{q}⟫" if read else q
     return f"""∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ →
     ∀ (hr_memlp_two : Integrable (fun z : ℝ => z ^ 2) μ),
-    {{k_lower_coef}} * ∫ z, z ^ 2 ∂μ ≤ ∫ z, ({op}) ^ 2 ∂μ ∧
-      ∫ z, ({op}) ^ 2 ∂μ ≤ {{k_upper_coef}} * ∫ z, z ^ 2 ∂μ"""
+    {{k_lower_coef}} * ∫ z, z ^ 2 ∂μ ≤ {q} ∧
+      {q} ≤ {{k_upper_coef}} * ∫ z, z ^ 2 ∂μ"""
 
 
 def _pair_scaling(op: str) -> str:
@@ -99,7 +102,7 @@ ACT_TANH_LOWER = Claim(
 
 ACT_SILU_LOWER = Claim(
     name="act_silu_lower",
-    bounds=Bounds.LOWER,
+    credit=True,
     used_by=("ATTAINS (act forward, silu: the [x] term of `act_bounded_forward` is attained, " + _SYMMETRIC_USE
              + "); coefficient certificates (`act_gaussian_brackets`, moment siluSq)"),
     statement=("SiLU as executed (`Ops.silu`: x sigma(x)). (1) Any symmetric law (z =d -z) with finite second moment "
@@ -114,7 +117,7 @@ ACT_SILU_LOWER = Claim(
                "BOUNDED_INPUT requirement; a large symmetric input behaves like relu)."),
     terms=ACT_BOUNDED_FORWARD.terms,
     constants=(("lower_coef", F(1, 4)), ("upper_coef", F(1, 2))),
-    lean_identity=("(" + _pair_identity("Ops.silu z") + ") ∧\n  " + PROBABILITY
+    lean_identity=("(" + _pair_identity("Ops.silu z", read=True) + ") ∧\n  " + PROBABILITY
                    + """ (X : Ω → ℝ) (R : ℝ)
     (hr_memlp_four : MemLp X 4 volume) (hd_cutoff_radius : 0 < R),
     ((∫ ω, (X ω) ^ 2) - (∫ ω, (X ω) ^ 4) / R ^ 2) / (1 + Real.exp R) ^ 2 ≤ ∫ ω, (Ops.silu (X ω)) ^ 2
@@ -251,7 +254,7 @@ ACT_GELU_BACKWARD_LOWER = Claim(
 
 ACT_LEAKY_RELU_BACKWARD_LOWER = Claim(
     name="act_leaky_relu_backward_lower",
-    bounds=Bounds.LOWER,
+    credit=True,
     used_by="ATTAINS (act backward, leaky_relu: the [g] term of `act_backward` is attained)",
     statement=("The executed leaky ReLU backward (`Ops.leakyReluVjp s`: dy where x > 0, dy s else) at a slope s in "
                "[0, 1] has |vjp| >= s |dy| entrywise, so ms(vjp(dy, x)) >= s^2 ms(dy) for every dy and x. "
@@ -260,7 +263,7 @@ ACT_LEAKY_RELU_BACKWARD_LOWER = Claim(
     terms=ACT_BACKWARD.terms,
     lean_identity="""
 ∀ (s : ℝ) (hf_leaky_slope : 0 ≤ s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (dy x : Fin n → ℝ),
-  s ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.leakyReluVjp s (dy i) (x i))
+  s ^ 2 * Ops.meanSquare n dy ≤ ⟪Ops.meanSquare n (fun i => Ops.leakyReluVjp s (dy i) (x i))⟫
 """,
     lean_scaling="""
 ∀ (N γ s : ℝ), 0 < N → ∀ (hf_leaky_slope : 0 < s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (dy x : Fin n → ℝ)
@@ -271,7 +274,7 @@ ACT_LEAKY_RELU_BACKWARD_LOWER = Claim(
 
 ACT_LEAKY_RELU_CHANGE_LOWER = Claim(
     name="act_leaky_relu_change_lower",
-    bounds=Bounds.LOWER,
+    credit=True,
     used_by="ATTAINS (act delta, leaky_relu: the [dx] term of `act_lipschitz` is attained)",
     statement=("Leaky ReLU as executed (`Ops.leakyRelu s`: x where x > 0, x s else) at a slope s in [0, 1] is "
                "monotone with slopes in [s, 1], so |leakyRelu(x + d) - leakyRelu(x)| >= s |d| entrywise and "
@@ -282,7 +285,7 @@ ACT_LEAKY_RELU_CHANGE_LOWER = Claim(
     terms=ACT_LIPSCHITZ.terms,
     lean_identity="""
 ∀ (s : ℝ) (hf_leaky_slope : 0 ≤ s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (x d : Fin n → ℝ),
-  s ^ 2 * Ops.meanSquare n d ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
+  s ^ 2 * Ops.meanSquare n d ≤ ⟪Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))⟫
 """,
     lean_scaling="""
 ∀ (N δ s : ℝ), 0 < N → ∀ (hf_leaky_slope : 0 < s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (x d : Fin n → ℝ)
@@ -296,7 +299,7 @@ ACT_LEAKY_RELU_CHANGE_LOWER = Claim(
 
 ACT_BOUNDED_DECAY_BACKWARD_LOWER = Claim(
     name="act_bounded_decay_backward_lower",
-    bounds=Bounds.LOWER,
+    credit=True,
     used_by="ATTAINS (act backward, bounded_decay: the [g] term of `act_backward` is attained given "
              "`attained gate gradient`: E x^2 <= 1, gradient independent of x)",
     statement=("The executed decay gate's backward (`Ops.boundedDecayVjp`, torch autograd of min(exp(-5 sigmoid x), "

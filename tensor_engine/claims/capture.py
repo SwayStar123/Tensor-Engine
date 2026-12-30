@@ -1,7 +1,7 @@
 """Formal claims supporting Muon input-capture certificates."""
 from __future__ import annotations
 
-from .core import Bounds, F, Claim, claim_exports
+from .core import F, Claim, claim_exports
 from ..assumptions import DEPTH_CONE_GEOMETRY, DICTIONARY_GAP, NORMALISATION_FLOOR, OWN_FRAME_GAP
 
 AREA = "Capture"
@@ -11,7 +11,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ()
 
 CAPTURE_FRAME = Claim(
     name="capture_frame",
-    bounds=Bounds.LOWER,
+    credit=True,
     used_by=("capture.certificates (rule A: the own-input and dictionary capture bounds and kappa_in <= upper^2); "
              "calculus.ORTHOGONAL_INPUT_CAPTURE"),
     statement=("The executed Muon direction satisfies the stated lower Gram bound and upper operator bound; "
@@ -22,11 +22,11 @@ CAPTURE_FRAME = Claim(
 ∀ (m n N k : ℕ) (eps γ : ℝ) (g : Fin m → Fin n → ℝ) (x : Fin N → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps),
   (∀ u : Fin n → ℝ,
     {k_lower} ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2
-        ≤ ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2 ∧
+        ≤ ⟪∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2⟫ ∧
       ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2 ≤ {k_upper} ^ 2 * ∑ l, u l ^ 2) ∧
   (∀ (hp_own_frame_gap : ∀ i, γ * ∑ l, g i l ^ 2 ≤ ∑ j, (∑ l, g i l * x j l) ^ 2),
     {k_lower} ^ 2 * γ * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2
-      ≤ ∑ j, ∑ i, (∑ l, Ops.orthogonalise k eps g i l * x j l) ^ 2)
+      ≤ ⟪∑ j, ∑ i, (∑ l, Ops.orthogonalise k eps g i l * x j l) ^ 2⟫)
 """,
     rests=(NORMALISATION_FLOOR, OWN_FRAME_GAP, DICTIONARY_GAP),
 )
@@ -67,7 +67,7 @@ ATTAINED_DAMPING_FLOOR = Claim(
 
 CAPTURE_DESCENT = Claim(
     name="capture_descent",
-    bounds=Bounds.LOWER,
+    credit=True,
     used_by="capture.certificates (the depth obligation: <r, J_l U_l> >= 0 for first-update tangents)",
     statement="The executed Muon direction has the stated positive inner-product lower bound.",
     terms=(),
@@ -75,7 +75,7 @@ CAPTURE_DESCENT = Claim(
     lean_identity="""
 ∀ (m n k : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps),
   {k_lower} * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)
-    ≤ ∑ i, ∑ l, g i l * Ops.orthogonalise k eps g i l
+    ≤ ⟪∑ i, ∑ l, g i l * Ops.orthogonalise k eps g i l⟫
 """,
 )
 
@@ -111,7 +111,7 @@ def _ledger(constants, *, filt, start=None) -> float:  # boundary: float — num
 
 LEDGER_BOUND = Claim(
     name="momentum_ledger",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="capture._persistence (the persistence obligation's constant for the executed filter normalised to unit "
             "DC gain, with its first-step term `Transform.zero_state_term`)",
     statement=("Momentum leakage outside the current input frame: for any filter of leading taps plus geometric tails "
@@ -153,7 +153,7 @@ _POSITION_NULL = "∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' 
 
 KEY_POSITION_NULL = Claim(
     name="key_position_null",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, "
              "`softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' "
              "operand: `contract_key_shift`), per op only: `onset.invariances` composing them through other ops into "

@@ -49,7 +49,7 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 NONCANCEL_CORRELATED = Claim(
     name="noncancel_correlated",
-    bounds=Bounds.LOWER,
+    credit=True,
     used_by=("ATTAINS (add / bias / offset forward, residual and attend sums: a sum attains each summand's term "
              "when the summands do not cancel)"),
     statement=("Sums of nonnegatively correlated terms do not cancel. For X, Y in L^2 (any joint law) whose "
@@ -70,9 +70,9 @@ NONCANCEL_CORRELATED = Claim(
   (X Y : Ω → ℝ) (ρ : ℝ),
   ∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume), 0 ≤ ρ →
   -(ρ * Real.sqrt ((∫ ω, (X ω) ^ 2) * ∫ ω, (Y ω) ^ 2)) ≤ ∫ ω, X ω * Y ω →
-  (1 - ρ) * ((∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ≤ ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 ∧
-  (ρ ≤ 1 → (1 - ρ) * ∫ ω, (X ω) ^ 2 ≤ ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2) ∧
-  (ρ ≤ 1 → (1 - ρ) * ∫ ω, (Y ω) ^ 2 ≤ ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2)
+  (1 - ρ) * ((∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ≤ ⟪∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2⟫ ∧
+  (ρ ≤ 1 → (1 - ρ) * ∫ ω, (X ω) ^ 2 ≤ ⟪∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2⟫) ∧
+  (ρ ≤ 1 → (1 - ρ) * ∫ ω, (Y ω) ^ 2 ≤ ⟪∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2⟫)
 """,
     lean_scaling="""
 ∀ (N α β ρ : ℝ), 0 < N → ρ ≤ 1 →
@@ -489,7 +489,7 @@ CONTRACT_SELF_LOWER = Claim(
 
 LERP_LOWER = Claim(
     name="lerp_lower",
-    bounds=Bounds.LOWER,
+    credit=True,
     used_by="Fixed-weight reference only; not a lower certificate for a drawn action",
     statement=("`torch.lerp` as executed (`Ops.lerpMix`) of orthogonal X, Y (L^2, E[XY] = 0) with a fixed weight w: "
                "E[lerp^2] >= (1 - w)^2 E[X^2] and >= w^2 E[Y^2] (both summands of the exact `lerp_forward` "
@@ -498,15 +498,15 @@ LERP_LOWER = Claim(
     lean_identity=PROBABILITY + """
   (X Y : Ω → ℝ) (w : ℝ),
   ∀ (hr_memlp_two : MemLp X 2 volume) (hr_memlp_two : MemLp Y 2 volume), ∫ ω, X ω * Y ω = 0 →
-  (1 - w) ^ 2 * ∫ ω, (X ω) ^ 2 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 ∧
-    w ^ 2 * ∫ ω, (Y ω) ^ 2 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 ∧
-    (|w| ≤ 1 / 2 → (∫ ω, (X ω) ^ 2) / 4 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2)
+  (1 - w) ^ 2 * ∫ ω, (X ω) ^ 2 ≤ ⟪∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2⟫ ∧
+    w ^ 2 * ∫ ω, (Y ω) ^ 2 ≤ ⟪∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2⟫ ∧
+    (|w| ≤ 1 / 2 → (∫ ω, (X ω) ^ 2) / 4 ≤ ⟪∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2⟫)
 """,
 )
 
 OFFSET_LOWER = Claim(
     name="offset_lower",
-    bounds=Bounds.LOWER,
+    credit=True,
     used_by="ATTAINS (offset forward: the terms x and 0 of `add_forward` with b = 1)",
     statement=("The offset as executed (`Ops.offsetBy`: X + c) for any X in L^2 (no mean-zero assumption: e.g. X "
                "after a relu has E[X] > 0): E[(X + c)^2] = E[X^2] + 2 c E[X] + c^2 exactly; it is always >= "
@@ -521,8 +521,8 @@ OFFSET_LOWER = Claim(
   (X : Ω → ℝ) (c : ℝ),
   ∀ (hr_memlp_two : MemLp X 2 volume),
   ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + 2 * c * (∫ ω, X ω) + c ^ 2 ∧
-    (∫ ω, (X ω) ^ 2) - (∫ ω, X ω) ^ 2 ≤ ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 ∧
-    (∀ (hp_offset_mean_not_cancelled : 0 ≤ c * ∫ ω, X ω), (∫ ω, (X ω) ^ 2) + c ^ 2 ≤ ∫ ω, (Ops.offsetBy (X ω) c) ^ 2)
+    (∫ ω, (X ω) ^ 2) - (∫ ω, X ω) ^ 2 ≤ ⟪∫ ω, (Ops.offsetBy (X ω) c) ^ 2⟫ ∧
+    (∀ (hp_offset_mean_not_cancelled : 0 ≤ c * ∫ ω, X ω), (∫ ω, (X ω) ^ 2) + c ^ 2 ≤ ⟪∫ ω, (Ops.offsetBy (X ω) c) ^ 2⟫)
 """,
     lean_scaling="""
 ∀ (N α β : ℝ), 0 < N →
@@ -1469,15 +1469,16 @@ TYPED: dict[tuple[str, str, str, int, str], tuple] = {}
 
 
 def type_upper_only(entries: dict, claims: dict) -> dict:
-    """Resolve in place each `Typed` row of ``entries`` (an ATTAINS dict) conditional on its premise; its source must be
-    an EXACT or LOWER claim of ``claims`` (no premise attains an upper bound's reading). Returns each row's (premise,
-    reason): READINGS charges the premise."""
+    """Resolve in place each `Typed` row of ``entries`` (an ATTAINS dict): conditional on its premise where its source
+    claim of ``claims`` is EXACT or LOWER, else upper_only (no premise attains an upper bound's reading). Returns each
+    conditional row's (premise, reason): READINGS charges the premise."""
     typed = {}
     for key, value in list(entries.items()):
         if not isinstance(value, Typed):
             continue
         if claims[key[2]].bounds is Bounds.UPPER:
-            raise ValueError(f"{key}: a typed row of the upper bound {key[2]}")
+            entries[key] = str(value)
+            continue
         entries[key] = f"conditional: {key[2]} given {value.premise.name}"
         typed[key] = value.premise, value.reason
     return typed

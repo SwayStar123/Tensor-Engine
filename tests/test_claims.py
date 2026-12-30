@@ -17,12 +17,14 @@ from pathlib import Path
 import pytest
 
 import tensor_engine
-from tensor_engine import Mono, claim_readers, claims, rules
+from tensor_engine import Mono, claims, rules
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT_LIBRARY, FORMAL, LINEAR_INIT_FORWARD,
                                   RMS_NORM_OUTPUT, ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
-from tensor_engine.claims.core import DRAW_INDEPENDENT_HISTORY, GRADIENT_INDEPENDENCE, Bounds, History
+from tensor_engine.claims import sides
+from tensor_engine.claims.core import DRAW_INDEPENDENT_HISTORY, GRADIENT_INDEPENDENCE, History
+from tensor_engine.claims.kinds import KINDS
 from tests.lean_runner import ALLOWED_AXIOMS, LAKE, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
 from tools import formalization_map as fm
@@ -112,8 +114,6 @@ def test_every_claim_states_its_theorems():
                 assert c.lean_scaling is not None, f"{c.name}: terms without a Lean exponent reading"
 
 
-_SIDES = {name.rpartition(".")[2]: side for names, side in ((fm.UPPER_PREDICATES, Bounds.UPPER),
-                                                             (fm.LOWER_PREDICATES, Bounds.LOWER)) for name in names}
 _MARKERS = (   # (statement text, the declaration it requires)
     (re.compile(r"GRADIENT INDEPENDENCE"), lambda c: GRADIENT_INDEPENDENCE in c.conditional_on),
     (re.compile(r"not a theorem about real training", re.I), lambda c: DRAW_INDEPENDENT_HISTORY in c.conditional_on),
@@ -121,99 +121,56 @@ _MARKERS = (   # (statement text, the declaration it requires)
      lambda c: c.witness is History.ZERO),
     (re.compile(r"\bhistor(?:y is|ies are) deterministic\b|\bconstant-gradient\b", re.I),
      lambda c: c.witness is History.DRAW_INDEPENDENT))
-_OPEN, _CLOSE = "([{⟨", ")]}⟩"
-
-
-def _split(text: str, separator: str) -> list[str]:
-    """``text`` split at ``separator`` outside brackets."""
-    parts, depth, start = [], 0, 0
-    for i, ch in enumerate(text):
-        depth += (ch in _OPEN) - (ch in _CLOSE)
-        if depth == 0 and text.startswith(separator, i):
-            parts.append(text[start:i])
-            start = i + len(separator)
-    return parts + [text[start:]]
-
-
-def _closes(text: str) -> int:
-    """Where the bracket opening ``text`` closes."""
-    depth = 0
-    for i, ch in enumerate(text):
-        depth += (ch in _OPEN) - (ch in _CLOSE)
-        if depth == 0:
-            return i
-    return len(text)
-
-
-def _conclusions(text: str) -> list[str]:
-    """A Lean proposition's conclusions: past `∀`/`∃` binders, `let`s and `→` hypotheses, through `∧`, outer brackets
-    dropped."""
-    text = text.strip()
-    while text[:1] in _OPEN and _closes(text) == len(text) - 1:
-        text = text[1:-1].strip()
-    if text.startswith(("∀", "∃")):
-        return _conclusions(",".join(_split(text, ",")[1:]))
-    if text.startswith("let "):
-        parts = re.split(r";|\n", text, maxsplit=1)
-        if len(parts) < 2:
-            raise ValueError(f"a `let` without its body: {text[:80]}")
-        return _conclusions(parts[1])
-    for separator in ("→", "∧"):
-        if len(parts := _split(text, separator)) > 1:
-            return [leaf for part in (parts[-1:] if separator == "→" else parts) for leaf in _conclusions(part)]
-    return [text]
-
-
-def _relations(leaf: str) -> set[str]:
-    """The relation symbols outside brackets of a conclusion (`=>`, `<;>` and `->` excluded)."""
-    depth, found = 0, set()
-    for i, ch in enumerate(leaf):
-        depth += (ch in _OPEN) - (ch in _CLOSE)
-        if depth == 0 and ch in "=≤<≥>↔" and not leaf.startswith(("=>", "<;>"), i) and (
-                i == 0 or leaf[i - 1] not in "=-:"):
-            found.add(ch)
-    return found
-
-
-def test_conclusion_scan_reads_binders_hypotheses_and_conjunctions():
-    text = "∀ (n : ℕ) (x : Fin n → ℝ), (∀ i, 0 ≤ x i) → (a = b ∧ (∀ j, c j ≤ d)) ∧ ∃ m, Rules.Upper A r q m"
-    assert _conclusions(text) == ["a = b", "c j ≤ d", "Rules.Upper A r q m"]
-    assert [_relations(leaf) for leaf in _conclusions(text)] == [{"="}, {"≤"}, set()]
-    assert _conclusions("let v := f x\n  q ≤ v") == ["q ≤ v"] and _relations("≤ x") == {"≤"}
-    with pytest.raises(ValueError, match="without its body"):
-        _conclusions("let v := f x")
-
-
-def test_one_sided_and_conditional_claims_declare_it():
-    """A TEXTUAL scan, not a semantic one (Lean's verdict on the statements is the map's cross-check,
-    `formalization_map.sidedness_mismatches`). A claim declares `Claim.bounds`: UPPER or LOWER when a conclusion of its
-    generated Lean (identity, scaling reading, facts) is a one-sided predicate (`Upper`, `OpBound`, ... or `Lower`)
-    and none of the other side; explicitly (any value) when the engine computes from it (`claim_readers.readers`)
-    and its identity's conclusions relate by inequalities only (a sandwich c <= q <= C is EXACT; text cannot tell).
-    One whose statement carries a conditionality marker declares it in `conditional_on` / `witness`."""
-    read = claim_readers.readers()
+def test_conditional_claims_declare_it():
+    """A claim whose statement carries a conditionality marker declares it in `conditional_on` / `witness`."""
     undeclared, fired = [], set()
     for c in CLAIMS.values():
-        leaves = [leaf for text in (c.lean_identity, c.lean_scaling or "", *c.facts.values()) if text.strip()
-                  for leaf in _conclusions(text)]
-        heads = {m.group(1) for leaf in leaves if (m := re.match(r"(?:[\w.]*\.)?(\w+)\b", leaf))}
-        sides = {_SIDES[h] for h in heads & set(_SIDES)}
-        if len(sides) == 1:
-            fired.add("predicate")
-            if c.bounds not in sides:
-                undeclared.append((c.name, "bounds", sides))
-        relations = set().union(*map(_relations, _conclusions(c.lean_identity)))
-        if c.name in read and relations & set("≤<≥>") and not relations & set("=↔"):
-            fired.add("inequality")
-            if c.bounds is None:
-                undeclared.append((c.name, "bounds undeclared: an inequality the engine reads"))
         for i, (marker, declared) in enumerate(_MARKERS):
             if marker.search(c.statement):
                 fired.add(i)
                 if not declared(c):
                     undeclared.append((c.name, marker.pattern))
     assert undeclared == []
-    assert fired == {"predicate", "inequality", *range(len(_MARKERS))}     # every pattern still matches a claim
+    assert fired == set(range(len(_MARKERS)))     # every pattern still matches a claim
+
+
+def test_the_kinds_table_lists_exactly_the_marked_statements():
+    """`kinds.KINDS` (Lean's verdict, `tools/claim_kinds.py`) covers each marked statement once and nothing else:
+    `#check_credits` then checks every credited side against Lean, so a hand-set kind cannot reach the credit table."""
+    marked = {f"{c.name}_{part}" for c in CLAIMS.values() if c.library == claims.DEFAULT_LIBRARY
+              for part, text in (("identity", c.lean_identity), ("lower", c.lower.lean if c.lower else ""))
+              if sides.OPEN in text}
+    assert set(KINDS) == marked
+
+
+_SHAPES = {     # a marked statement (in namespace TensorEngine, `x y : ℝ`) -> the side `#print_sides` derives
+    "x ^ 2 + y ^ 2 = Pinned.read (x ^ 2 + y ^ 2)": "exact",                  # equal to a posynomial
+    "x ^ 2 ≤ Pinned.read (x ^ 2 + y ^ 2) ∧ Pinned.read (x ^ 2 + y ^ 2) ≤ 2 * (x ^ 2 + y ^ 2)": "exact",
+    "Pinned.read (x * y) = x * y - 0 * y": "upper",          # planted: a signed split pins nothing
+    "0 ≤ Pinned.read (x ^ 2)": "upper",                      # planted: bounded below by zero
+    "(∀ z : ℝ, z ^ 2 ≤ Pinned.read (z ^ 2 + 1)) ∧ ∀ z : ℝ, Pinned.read (z ^ 2 + 1) ≤ 2 * z ^ 2 + 2": "lower",  # planted:
+    # sides under separate binders do not pair
+    "∃ z : ℝ, Pinned.read (z ^ 2) ≤ x ^ 2": "upper",         # planted: a witness bounds nothing above
+    "∀ (hy : 0 < y), y ≤ Pinned.read (x ^ 2 + y)": "lower",
+}
+
+
+@requires_lean
+def test_the_side_check_reads_marked_shapes(tmp_path):
+    """`#print_sides` (`Proofs/Core/CreditCheck.lean`, behind `#check_credits`) derives each planted statement's side,
+    and refuses a marked form that does not unfold to its statement."""
+    defs = "".join(f"def shape{i}_identity : Prop := ∀ x y : ℝ, {text.replace('Pinned.read ', '')}\n"
+                   f"def shape{i}_identity_sides : Prop := ∀ x y : ℝ, {text}\n" for i, text in enumerate(_SHAPES))
+    header = "import Mathlib.Data.Real.Basic\nimport TensorEngine.Proofs.Core.CreditCheck\nnamespace TensorEngine\n"
+    (tmp_path / "shapes.lean").write_text(header + defs + "#print_sides\nend TensorEngine\n", encoding="utf-8")
+    run = lean_file(tmp_path / "shapes.lean")
+    found = dict(line.split(" ")[1:3] for line in run.stdout.splitlines() if line.startswith("side "))
+    assert found == {f"TensorEngine.shape{i}_identity": side for i, side in enumerate(_SHAPES.values())}, failure(run)
+    (tmp_path / "mismatch.lean").write_text(
+        header + "def bad_identity : Prop := ∀ x : ℝ, x ^ 2 ≤ 1\n"
+        "def bad_identity_sides : Prop := ∀ x : ℝ, Pinned.read (x ^ 2) ≤ 2\n#print_sides\nend TensorEngine\n",
+        encoding="utf-8")
+    assert "does not unfold to" in (run := lean_file(tmp_path / "mismatch.lean")).stdout + run.stderr, failure(run)
 
 
 _ASSUMED = re.compile(r"is an assumption|an assumption, not|assumed,? not (?:derived|proved|bounded)|\bnot derived\b"
@@ -600,21 +557,6 @@ def _regime_reaches(regime, params, graph, derivation) -> bool:
         if regime in derivation.param_stated[param] and regime not in forward:
             return True
     return False
-
-
-_EXACT_BY_SANDWICH = {         # reviewed: `Bounds.EXACT` from two inequalities of the same order, no equality
-    "lipschitz_stack_recurrence": "the recurrence's solution bounds x_L from above and below, its terms both ways",
-    "adam_sde_limit_decay": "e^(-2l) <= (1 - l/K)^K <= e^(-l)",
-    "round_nearest_stall": "a step below stall u|w| stalls, one above move u|w| moves",
-}
-
-
-def test_an_exact_claim_concluding_only_inequalities_is_a_reviewed_sandwich():
-    """`Bounds.EXACT` is an identity or a two-sided bound: a claim whose Lean conclusion holds no equality must be a
-    reviewed sandwich (both sides, one order), not a one-sided bound declared exact."""
-    found = {c.name for c in CLAIMS.values() if c.bounds is Bounds.EXACT
-             and not re.search(r"(?<![:≤≥<>!=])=(?!=)", (c.lean_identity or "").replace(":=", ""))}
-    assert found == set(_EXACT_BY_SANDWICH)
 
 
 _COMPUTED_FOR_MESSAGES = {      # reviewed: a runtime reading only formatted into a message or an obligation's text

@@ -3,7 +3,7 @@
 which, with an assumed contraction and stream radius, bounds disagreement and (given a derivative bound) feedback."""
 from __future__ import annotations
 
-from .core import Bounds, Claim, claim_exports
+from .core import Claim, claim_exports
 
 AREA = "HyperDepth"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.Sinkhorn", "TensorEngine.Proofs.HyperDepth.Stack")
@@ -110,7 +110,7 @@ SINKHORN_STACK_CONSENSUS = Claim(
 
 SINKHORN_ROW_DEFECT = Claim(
     name="sinkhorn_row_defect",
-    bounds=Bounds.UPPER,
+    credit=True,
     conditional_on=("each round's step on the row sums' Hilbert distance to 1, from Birkhoff's contraction of "
                     "Hilbert's projective metric by tanh(Delta/4) (Birkhoff 1957, Bushell 1973), not formalised",),
     used_by="defn.alternating.retention_terms, the row sums' defect delta it returns",
@@ -140,7 +140,7 @@ SINKHORN_ROW_DEFECT = Claim(
 
 STREAM_MEAN_RETENTION = Claim(
     name="stream_mean_retention",
-    bounds=Bounds.LOWER,
+    credit=True,
     conditional_on=("the averaged bounds of one block: E||mean Y||^2 from the pointwise ||mean Y|| >= r_bar ||mu|| - "
                     "delta sqrt(S / n), E S' from ||D'|| <= sqrt(n) e ||mu|| + tau sqrt(S), and the centred write's "
                     "cross terms vanishing in expectation; their pointwise parts are not formalised",),
@@ -171,7 +171,7 @@ STREAM_MEAN_RETENTION = Claim(
     (1 - φ) * (1 - δ) ^ 2 * a - (1 / φ - 1) * (δ ^ 2 / n) * s ≤ a' →
     s' ≤ (1 + 1 / θ) * n * e ^ 2 * a + (1 + θ) * τ ^ 2 * s →
     (1 + θ) * τ ^ 2 * K + (1 + 1 / θ) * n * e ^ 2 ≤ K * ρ →
-    ρ * a ≤ a' + W ∧ s' + n * (n - 1) * W ≤ K * (a' + W)) ∧
+    ρ * a ≤ ⟪a' + W⟫ ∧ s' + n * (n - 1) * W ≤ K * (a' + W)) ∧
   (∀ (n δ e τ x φ θ : ℝ), 1 ≤ n → 0 < δ → 0 < e → 0 < τ → 0 < x → 0 < 1 - δ - δ * x →
     τ + e / x ≤ 1 - δ - δ * x → φ = δ * x / (1 - δ) → θ = e / (τ * x) →
     0 < φ ∧ φ ≤ 1 ∧ 0 < θ ∧

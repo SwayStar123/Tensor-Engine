@@ -1,7 +1,7 @@
 """RMS certificates for dependent products and quotients (P495)."""
 from ..assumptions import (MONOMIAL_DOMAIN, MONOMIAL_INTEGRABILITY, MONOMIAL_MOMENTS, MONOMIAL_SCALES,
                            MONOMIAL_SMALL_BALL, NONZERO_NORM_ROWS, ROW_QUOTIENT_MOMENTS)
-from .core import Bounds, Claim, F, PROBABILITY, claim_exports
+from .core import Claim, F, PROBABILITY, claim_exports
 
 AREA = "Monomial"
 LEAN_IMPORTS = ("TensorEngine.OpsReal", "TensorEngine.Proofs.Monomial.Defs")
@@ -31,7 +31,7 @@ MONOMIAL_UPPER = Claim(
         "For w_i ≥ 0 summing to at most one and finite H_i = ‖U_i^k_i‖_{2/w_i} (essential supremum "
         "at w_i = 0), Z and M are square integrable and ‖M‖₂ ≤ S Π H_i."),
     terms=(),
-    bounds=Bounds.UPPER,
+    credit=True,
     rests=(MONOMIAL_DOMAIN, MONOMIAL_MOMENTS),
     lean_identity=_DOMAIN + _MOMENTS + """,
   MemLp (mixed X k) 2 volume ∧ MemLp (raw X k) 2 volume ∧
@@ -47,7 +47,7 @@ MONOMIAL_LOWER = Claim(
         "A^r is integrable and (E A^r)^(1+b) ≤ E Z². If simultaneously U_i ≥ a_i > 0 for all k_i > 0 "
         "with probability at least π > 0, then ‖M‖₂ ≥ S π^((1+b)/2) Π_{k_i>0} a_i^k_i."),
     terms=(),
-    bounds=Bounds.LOWER,
+    credit=True,
     rests=(MONOMIAL_DOMAIN, MONOMIAL_INTEGRABILITY, MONOMIAL_SMALL_BALL),
     lean_identity=_DOMAIN + """
   (hp_monomial_integrability : MemLp (mixed X k) 2 volume),
@@ -56,7 +56,7 @@ MONOMIAL_LOWER = Claim(
   Integrable (fun ω => A ω ^ (2 / d)) volume ∧
     (∫ ω, A ω ^ (2 / d)) ^ d ≤ ∫ ω, mixed X k ω ^ 2 ∧
     ∀ """ + _EVENT.strip().replace("\n", "\n    ") + """,
-      scale X k * (π ^ (d / 2) * numerator k a) ≤ lpNorm (raw X k) 2 volume
+      scale X k * (π ^ (d / 2) * numerator k a) ≤ ⟪lpNorm (raw X k) 2 volume⟫
 """,
 )
 
@@ -70,7 +70,7 @@ MONOMIAL_EXPONENT = Claim(
         "Π max(l_i^k_i,u_i^k_i) Π H_i. Fixed arity, powers and uniform constants give the exponent; "
         "the scaling identity adds the powered exponents k_i α_i to an initial partial sum β (start at zero)."),
     terms=((("partial", F(1)), ("factor", F(1))),),
-    bounds=Bounds.EXACT,
+    credit=True,
     rests=(MONOMIAL_DOMAIN, MONOMIAL_MOMENTS, MONOMIAL_SMALL_BALL, MONOMIAL_SCALES),
     lean_identity=_DOMAIN + _MOMENTS + _EVENT + """
   (N : ℝ) (hd_scale_base : 0 < N) (α l u H : Fin n → ℝ)
@@ -79,10 +79,10 @@ MONOMIAL_EXPONENT = Claim(
   (hp_monomial_scales : ∀ i, lpNorm (X i) 2 volume ≤ u i * N ^ α i)
   (hp_monomial_moments : ∀ i, lpNorm (factor (X i) (k i)) (order (w i)) volume ≤ H i),
   let P := N ^ (∑ i, k i * α i)
-  lpNorm (raw X k) 2 volume = scale X k * lpNorm (mixed X k) 2 volume ∧
+  ⟪lpNorm (raw X k) 2 volume⟫ = scale X k * lpNorm (mixed X k) 2 volume ∧
     (∏ i, min (l i ^ k i) (u i ^ k i)) * P * (π ^ ((1 + degree k) / 2) * numerator k a)
-      ≤ lpNorm (raw X k) 2 volume ∧
-    lpNorm (raw X k) 2 volume ≤ (∏ i, max (l i ^ k i) (u i ^ k i)) * P * ∏ i, H i
+      ≤ ⟪lpNorm (raw X k) 2 volume⟫ ∧
+    ⟪lpNorm (raw X k) 2 volume⟫ ≤ (∏ i, max (l i ^ k i) (u i ^ k i)) * P * ∏ i, H i
 """,
     lean_scaling="""
 ∀ (N β : ℝ) (n : ℕ) (α k : Fin n → ℝ) (hd_scale_base : 0 < N),
@@ -98,7 +98,7 @@ ROW_QUOTIENT = Claim(
                "E[(m/E m)²] ≤ D, the output row mean square is integrable with expectation between "
                "1/(D+e) and 1/(1+e). No inverse moment or coordinate independence."),
     terms=(),
-    bounds=Bounds.EXACT,
+    credit=True,
     rests=(NONZERO_NORM_ROWS, ROW_QUOTIENT_MOMENTS),
     lean_identity="""
 (∀ (n : ℕ) (x : Fin n → ℝ) (ε : ℝ) (hp_row_quotient_moments : 0 ≤ ε)
@@ -114,7 +114,7 @@ ROW_QUOTIENT = Claim(
   ∀ (hr_memlp_two : MemLp m 2 volume) (hp_row_quotient_moments : 0 < s)
     (hp_nonzero_norm_rows : ∀ᵐ ω, 0 < m ω + ε)
     (hp_row_quotient_moments : (∫ ω, (m ω / s) ^ 2) ≤ D),
-    Integrable Y volume ∧ 1 / (D + e) ≤ (∫ ω, Y ω) ∧ (∫ ω, Y ω) ≤ 1 / (1 + e)
+    Integrable Y volume ∧ 1 / (D + e) ≤ (⟪∫ ω, Y ω⟫) ∧ (⟪∫ ω, Y ω⟫) ≤ 1 / (1 + e)
 """,
 )
 

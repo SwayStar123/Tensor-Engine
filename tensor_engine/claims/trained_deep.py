@@ -19,7 +19,7 @@ derive either coherence law.
 """
 from __future__ import annotations
 
-from .core import Bounds, Claim, DEPTH_SUM, DRAW_INDEPENDENT_HISTORY, History, claim_exports
+from .core import Claim, DEPTH_SUM, DRAW_INDEPENDENT_HISTORY, History, claim_exports
 
 AREA = "TrainedDeep"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw", "TensorEngine.Proofs.TrainedDeep.Model",
@@ -191,7 +191,7 @@ PRENORM_PROP_ALPHA = Claim(
 
 PRENORM_ADAM_TRAINED_ALPHA_ONE = Claim(
     name="prenorm_adam_trained_alpha_one",
-    bounds=Bounds.UPPER,
+    credit=True,
     witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the derived pre-norm residual stack with Adam at alpha = 1 (the "
              "residual, RMS norm, linear and relu rules on a TRAINED stack with depth growing): no gradient "
@@ -220,7 +220,7 @@ PRENORM_ADAM_TRAINED_ALPHA_ONE = Claim(
 
 PRENORM_ADAM_TRAINED_ALPHA_HALF = Claim(
     name="prenorm_adam_trained_alpha_half",
-    bounds=Bounds.UPPER,
+    credit=True,
     conditional_on=(DEPTH_SUM,),
     witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the pre-norm residual stack with Adam at alpha = 1/2 (imposed "
@@ -292,7 +292,7 @@ _UNIFORM_TEXT = (
 
 PRENORM_STREAM_UNIFORM_ALPHA_ONE = Claim(
     name="prenorm_stream_uniform_alpha_one",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the residual rule / the sweep's stream loop on the pre-norm stack at alpha = 1: the stream's "
              "scale and accumulated change are O(1) (upper bound only) at every depth, trained, no orthogonality"),
     statement=_UNIFORM_TEXT.format(main="prenorm_adam_trained_alpha_one", extra="", ops="ops"),
@@ -303,7 +303,7 @@ PRENORM_STREAM_UNIFORM_ALPHA_ONE = Claim(
 
 PRENORM_STREAM_UNIFORM_ALPHA_HALF = Claim(
     name="prenorm_stream_uniform_alpha_half",
-    bounds=Bounds.UPPER,
+    credit=True,
     conditional_on=(DEPTH_SUM,),
     used_by=("the residual rule / the sweep's stream loop on the pre-norm stack at alpha = 1/2: the stream's scale and "
              "accumulated change are O(1) (upper bound only) at every depth, trained, under the depth-sum hypothesis"),
@@ -319,7 +319,7 @@ _W = "Rules.TrainedDeep.Witness"
 
 PRENORM_TRAINED_NONVACUOUS = Claim(
     name="prenorm_trained_nonvacuous",
-    bounds=Bounds.UPPER,
+    credit=True,
     witness=History.ZERO,
     used_by=("the satisfiability of the pre-norm trained theorems' hypotheses on a GROWING ray where WIDTH AND DEPTH "
              "both grow (an integer size cannot equal c N^v on every real N >= 1, so hypotheses stated that way "
@@ -368,7 +368,7 @@ PRENORM_TRAINED_NONVACUOUS = Claim(
 
 PRENORM_TRAINED_NONVACUOUS_HISTORY = Claim(
     name="prenorm_trained_nonvacuous_history",
-    bounds=Bounds.UPPER,
+    credit=True,
     witness=History.DRAW_INDEPENDENT,
     used_by=("the satisfiability of `prenorm_adam_trained_alpha_one`'s hypotheses with a NONZERO training history on a "
              "growing width-and-depth ray (alpha = 1)"),
@@ -465,7 +465,7 @@ PRENORM_HDEPTH_FROM_SYMMETRY = Claim(
 
 PRENORM_ADAM_TRAINED_ALPHA_HALF_SYM = Claim(
     name="prenorm_adam_trained_alpha_half_sym",
-    bounds=Bounds.UPPER,
+    credit=True,
     conditional_on=(DRAW_INDEPENDENT_HISTORY,),
     witness=History.DRAW_INDEPENDENT,
     used_by=("solve.evaluate on the pre-norm residual stack with Adam at alpha = 1/2 (imposed Depth-muP: "
@@ -494,7 +494,7 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF_SYM = Claim(
 
 PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF = Claim(
     name="prenorm_trained_nonvacuous_history_half",
-    bounds=Bounds.UPPER,
+    credit=True,
     witness=History.DRAW_INDEPENDENT,
     used_by=("the satisfiability of `prenorm_adam_trained_alpha_half_sym`'s and `prenorm_adam_trained_alpha_half`'s "
              "hypotheses with a NONZERO training history on a "
@@ -545,7 +545,7 @@ _GAUSS_CONCL = f"""
 
 PRENORM_ADAM_TRAINED_ALPHA_HALF_GAUSS = Claim(
     name="prenorm_adam_trained_alpha_half_gauss",
-    bounds=Bounds.UPPER,
+    credit=True,
     witness=History.DRAW_DEPENDENT,
     used_by=("solve.evaluate on the pre-norm residual stack with Adam at alpha = 1/2 (imposed Depth-muP: "
              "`init_independent_of=('depth',)`): the residual rules' INCOHERENT propagated-change reading over depth "
@@ -586,7 +586,7 @@ PRENORM_ADAM_TRAINED_ALPHA_HALF_GAUSS = Claim(
 
 PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF_GAUSS = Claim(
     name="prenorm_trained_nonvacuous_history_half_gauss",
-    bounds=Bounds.UPPER,
+    credit=True,
     witness=History.DRAW_DEPENDENT,
     used_by=("the satisfiability of `prenorm_adam_trained_alpha_half_gauss`'s hypotheses with a training history that "
              "depends on every block's init draw, on a growing width-and-depth ray, where no block has the sign "

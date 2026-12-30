@@ -29,7 +29,7 @@ from __future__ import annotations
 from ..assumptions import (ATTAINED_ALIGNMENT, GRAM_ACROSS_POSITIONS, SPREAD_ATTENTION_BEYOND_SAMPLE, SPREAD_MEMBERS,
                           SPREAD_MEMBERS_DERIVATIVE, SPREAD_POOLING, SPREAD_POOLING_DERIVATIVE, TYPICAL_MASK_COUNTS,
                           UNCORRELATED_COPY_GRADIENTS)
-from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .core import F, Claim, PROBABILITY, claim_exports
 from .positivity import COMMON_PART, VALUE_CHANGE_READING, Typed, several
 
 AREA = "Compression"
@@ -43,7 +43,7 @@ _D = "(v k - ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * v j)"
 
 BLOCK_SOFTMAX_WEIGHTS = Claim(
     name="block_softmax_weights",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the pool primitive (its per-channel weights over a block of r, or 2r with overlap, entries), the "
              "sink_softmax primitive (a softmax over the keys plus one sink slot) and the feature_softmax primitive (a "
              "softmax over a feature dim of size entries): each weight is ~ 1/size"),
@@ -54,11 +54,11 @@ BLOCK_SOFTMAX_WEIGHTS = Claim(
                "axes (spread weights, the rules' assumption; a sharp softmax concentrates on O(1) slots)."),
     terms=((("size", F(-1)),),),
     lean_identity=f"""
-(∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n), 0 < {_P} ∧ {_P} ≤ 1) ∧
+(∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n), 0 < {_P} ∧ ⟪{_P}⟫ ≤ 1) ∧
   (∀ (n : ℕ) (z : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∑ k, {_P} = 1) ∧
   (∀ (n : ℕ) (c : ℝ) (_k : Fin n), Real.exp c / ∑ _j : Fin n, Real.exp c = 1 / (n : ℝ)) ∧
   ∀ (n : ℕ) (z : Fin n → ℝ) (M : ℝ), (∀ j k, z j - z k ≤ 2 * M) → ∀ k,
-    Real.exp (-(2 * M)) / (n : ℝ) ≤ {_P} ∧ {_P} ≤ Real.exp (2 * M) / (n : ℝ)
+    Real.exp (-(2 * M)) / (n : ℝ) ≤ ⟪{_P}⟫ ∧ ⟪{_P}⟫ ≤ Real.exp (2 * M) / (n : ℝ)
 """,
     lean_scaling="""
 ∀ (N t : ℝ), 0 < N →
@@ -69,7 +69,7 @@ BLOCK_SOFTMAX_WEIGHTS = Claim(
 
 BLOCK_SOFTMAX_DERIVATIVE = Claim(
     name="block_softmax_derivative",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the pool primitive (the logits' gradient dz_k = p_k (v_k - out) g, the weights' change from a logit or "
              "positional-bias change), the sink_softmax primitive (the scores' gradient and the weights' change from a "
              "score change: the same map over the keys and the sink slot) and the feature_softmax primitive (the same "
@@ -108,7 +108,7 @@ BLOCK_SOFTMAX_DERIVATIVE = Claim(
 
 CONVEX_MEAN_PLUS_NOISE = Claim(
     name="convex_mean_plus_noise",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the pool primitive's forward (a softmax pooling is a convex combination of the block's values, per "
              "channel) and the sink_softmax primitive's parameter gradient (the sink logit's gradient is -p_sink "
              "times the weighted mean of the weights' gradient over the keys)"),
@@ -128,7 +128,7 @@ CONVEX_MEAN_PLUS_NOISE = Claim(
   (hr_memlp_two : ∀ j, MemLp (ξ j) 2 volume)
   (hp_uncorrelated_copy_gradients : (∀ j j', j ≠ j' → ∫ ω, ξ j ω * ξ j' ω = 0) ∧ ∀ j, ∫ ω, ξ j ω = 0),
   (∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) →
-  ∫ ω, (∑ j, w j * (m + ξ j ω)) ^ 2 = (∑ j, w j) ^ 2 * m ^ 2 + (∑ j, w j ^ 2) * s ^ 2) ∧
+  ⟪∫ ω, (∑ j, w j * (m + ξ j ω)) ^ 2⟫ = (∑ j, w j) ^ 2 * m ^ 2 + (∑ j, w j ^ 2) * s ^ 2) ∧
   (∀ (n : ℕ) (w v : Fin n → ℝ) (lo hi : ℝ) (hd_nonnegative_weights : ∀ j, 0 ≤ w j)
       (hd_weights_sum_to_one : ∑ j, w j = 1),
     ∀ (hd_entry_envelope : ∀ j, lo ≤ v j ∧ v j ≤ hi), lo ≤ ∑ j, w j * v j ∧ ∑ j, w j * v j ≤ hi) ∧
@@ -148,7 +148,7 @@ CONVEX_MEAN_PLUS_NOISE = Claim(
 _S = "(∑ j, Real.exp (s j) + Real.exp b)"
 SINK_SOFTMAX_NORMALISATION = Claim(
     name="sink_softmax_normalisation",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the sink_softmax primitive: forward (each key weight ~ 1/keys), the weights' change from the sink "
              "logit (-p_k p_sink db) and the sink's parameter gradient (-p_sink times a weighted mean)"),
     statement=("A softmax over n keys with a learned sink logit b in the denominator, p_k = exp(s_k) / (sum_j "
@@ -177,8 +177,8 @@ SINK_SOFTMAX_NORMALISATION = Claim(
   (∀ (n : ℕ) (c : ℝ) (_k : Fin n), Real.exp c / (∑ _j : Fin n, Real.exp c + Real.exp c) = 1 / ((n : ℝ) + 1)) ∧
   ∀ (n : ℕ) (s : Fin n → ℝ) (b M : ℝ), ∀ (hp_spread_attention_beyond_the_sample : ∀ j k, s j - s k ≤ 2 * M),
     ∀ (hp_spread_attention_beyond_the_sample : ∀ k, s k - b ≤ 2 * M ∧ b - s k ≤ 2 * M),
-    ∀ k, Real.exp (-(2 * M)) / ((n : ℝ) + 1) ≤ Real.exp (s k) / {_S} ∧
-      Real.exp (s k) / {_S} ≤ Real.exp (2 * M) / ((n : ℝ) + 1)
+    ∀ k, Real.exp (-(2 * M)) / ((n : ℝ) + 1) ≤ ⟪Real.exp (s k) / {_S}⟫ ∧
+      ⟪Real.exp (s k) / {_S}⟫ ≤ Real.exp (2 * M) / ((n : ℝ) + 1)
 """,
     lean_scaling="""
 ∀ (N t : ℝ), 0 < N →
@@ -191,7 +191,7 @@ SINK_SOFTMAX_NORMALISATION = Claim(
 _R = "(if k ∈ V then Real.exp (s k) / ∑ j ∈ V, Real.exp (s j) else 0)"
 KEYMASK_RESTRICTION = Claim(
     name="keymask_restriction",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the keymask primitive: forward / change / backward are the identity on the visible scores (x, dx, g), "
              "nothing reaches the invisible ones or the selector, and a following softmax normalises over the "
              "visible keys"),
@@ -227,7 +227,7 @@ _MAPPED = "(fun t => Ops.linear m (fun c i => W c i ω) (x t))"
 _SCORE = f"Ops.contract factor {_MAPPED} {_MAPPED}"
 KEYMASK_HIDDEN_DIAGONAL = Claim(
     name="keymask_hidden_diagonal",
-    bounds=Bounds.LOWER,
+    credit=True,
     used_by=("the keymask forward (and `keymask.keeps_input_scale`) where it alone hides every query's own "
              "position from a self-contraction (`keymask.hidden_diagonal`): the visible scores sit P^1/2 below the "
              "diagonal (claims.CONTRACT_SELF_DIAGONAL)"),
@@ -280,7 +280,7 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
 
 KEYMASK_VISIBLE_COUNTS = Claim(
     name="keymask_visible_counts",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the keymask primitive's builder: the keys a query sees (block causality: seq - ratio), read at a typical "
              "query (`typical masked counts`)"),
     statement=("A causal window of w keys (key s visible to query t iff s <= t < s + w) shows query t exactly min(t + "
@@ -292,7 +292,7 @@ KEYMASK_VISIBLE_COUNTS = Claim(
     lean_identity="""
 (∀ (t w : ℕ), ((Finset.range (t + 1)).filter (fun s => t < s + w)).card = min (t + 1) w) ∧
   ∀ (T r : ℕ) (t : Fin T), ((Finset.range (T / r)).filter (fun i => i < t.val / r)).card = t.val / r ∧
-    t.val / r ≤ T / r ∧ (∀ (hp_typical_masked_counts : T ≤ 2 * t.val), T / r ≤ 2 * (t.val / r) + 1)
+    ⟪t.val / r⟫ ≤ T / r ∧ (∀ (hp_typical_masked_counts : T ≤ 2 * t.val), T / r ≤ 2 * (t.val / r) + 1)
 """,
     lean_scaling="""
 ∀ (N a b : ℝ), 0 < N →
@@ -303,7 +303,7 @@ KEYMASK_VISIBLE_COUNTS = Claim(
 
 KEYMASK_ATTENDING_COUNTS = Claim(
     name="keymask_attending_counts",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the keymask primitive's builder: the queries that see a key under a window or block causality "
              "(contract / attend ``queries``), read at a typical key (`typical masked counts`)"),
     statement=("Over T queries, a causal window of w keys (key s visible to query t iff s <= t < s + w) shows key "
@@ -318,7 +318,7 @@ KEYMASK_ATTENDING_COUNTS = Claim(
     terms_kind="alternatives",
     lean_identity="""
 (∀ (T s w : ℕ), ∀ (hd_key_index : s < T), ((Finset.range T).filter (fun t => s ≤ t ∧ t < s + w)).card = min w (T - s) ∧
-    min w (T - s) ≤ min w T ∧ (∀ (hp_typical_masked_counts : 2 * s ≤ T), min w T ≤ 2 * min w (T - s))) ∧
+    ⟪min w (T - s)⟫ ≤ min w T ∧ (∀ (hp_typical_masked_counts : 2 * s ≤ T), min w T ≤ 2 * min w (T - s))) ∧
   ∀ (T r i : ℕ), ∀ (hr_at_least_one_term : 0 < r), ∀ (hd_key_index : r * (i + 1) ≤ T),
     ((Finset.range T).filter (fun t => i < t / r)).card = T - r * (i + 1) ∧
       (∀ (hp_typical_masked_counts : 2 * (r * (i + 1)) ≤ T), T ≤ 2 * (T - r * (i + 1)))
@@ -332,7 +332,7 @@ KEYMASK_ATTENDING_COUNTS = Claim(
 
 POOLED_BASE_LOWER = Claim(
     name="pooled_base_lower",
-    bounds=Bounds.LOWER,
+    credit=True,
     conditional_on=("the steps around the proved inequality, none formalised: for values v_j = <a, u_j> and logits "
                     "z_j = <g, u_j> of one input's rows u_j (a, g, u independent; a's entries zero-mean, uncorrelated, "
                     "of variance s_v), E[out^2 | u] = s_v ||m||^2, m = sum_j w_j u_j; Cauchy-Schwarz S = <m, P g> "
@@ -348,7 +348,7 @@ POOLED_BASE_LOWER = Claim(
     terms=(),
     lean_identity="""
 ∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n),
-  z k - Real.log n ≤ ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * z j
+  z k - Real.log n ≤ ⟪∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * z j⟫
 """,
 )
 

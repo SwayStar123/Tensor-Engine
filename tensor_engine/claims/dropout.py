@@ -15,7 +15,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Dropout.lean`, pr
 op in the Lean model)."""
 from __future__ import annotations
 
-from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .core import F, Claim, PROBABILITY, claim_exports
 from ..assumptions import MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT
 
 AREA = "Dropout"
@@ -32,7 +32,7 @@ _MASKS = """
 
 DROPOUT_FORWARD = Claim(
     name="dropout_forward",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the dropout primitive's forward (y = m x / q) and backward (the input gradient is m g / q: the same "
              "map applied to the gradient, so the same identity with g in place of x)"),
     statement=("Inverted dropout y = m x / q, mask m in {0, 1} with P(m = 1) = q in (0, 1], m independent of x, "
@@ -58,8 +58,8 @@ DROPOUT_FORWARD = Claim(
   ∀ (hd_bernoulli_mask : ∫ ω, m ω = q),
   ∀ (hp_fresh_masks : IndepFun m x volume),
   ∫ ω, m ω * x ω / q = ∫ ω, x ω ∧
-  ∫ ω, (m ω * x ω / q) ^ 2 = (1 + (1 - q) / q) * ∫ ω, (x ω) ^ 2 ∧
-  ∫ ω, (m ω * x ω / q) ^ 2 = (∫ ω, (x ω) ^ 2) / q
+  ⟪∫ ω, (m ω * x ω / q) ^ 2⟫ = (1 + (1 - q) / q) * ∫ ω, (x ω) ^ 2 ∧
+  ⟪∫ ω, (m ω * x ω / q) ^ 2⟫ = (∫ ω, (x ω) ^ 2) / q
 """,
     lean_scaling="""
 ∀ (N ξ ρ : ℝ), 0 < N →
@@ -71,7 +71,7 @@ DROPOUT_FORWARD = Claim(
 
 DROPOUT_NOISE = Claim(
     name="dropout_noise",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("the dropout primitive's noise channel (the noise nu = y - x it injects: mean zero given the input, "
              "uncorrelated across coordinates, second moment r^2 E[x^2])"),
     statement=("The dropout noise nu_i = y_i - x_i = (m_i / q - 1) x_i of inverted dropout (masks m_i in {0, 1}, "
@@ -94,7 +94,7 @@ DROPOUT_NOISE = Claim(
   (∀ i j, ∫ ω, (m i ω * x i ω / q - x i ω) * x j ω = 0) ∧
   (∀ i j, ∀ (hd_distinct_indices : i ≠ j),
     ∫ ω, (m i ω * x i ω / q - x i ω) * (m j ω * x j ω / q - x j ω) = 0) ∧
-  (∀ i, ∫ ω, (m i ω * x i ω / q - x i ω) ^ 2 = (1 - q) / q * ∫ ω, (x i ω) ^ 2)
+  (∀ i, ⟪∫ ω, (m i ω * x i ω / q - x i ω) ^ 2⟫ = (1 - q) / q * ∫ ω, (x i ω) ^ 2)
 """,
     lean_scaling="""
 ∀ (N ξ ρ : ℝ), 0 < N →

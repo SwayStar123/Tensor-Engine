@@ -1,7 +1,7 @@
 """Exact rules for the stream solver's scalar equations and variable elimination."""
 from __future__ import annotations
 
-from .core import Bounds, Claim, claim_exports
+from .core import Claim, claim_exports
 
 AREA = "Fixpoint"
 LEAN_IMPORTS = ("TensorEngine.Proofs.Fixpoint.Defs",)
@@ -43,7 +43,7 @@ _BEKIC = """
 
 FIXPOINT_LEAST_CANDIDATE = Claim(
     name="fixpoint_least_candidate",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("`fixpoint._least_candidate`, `fixpoint._least` and `fixpoint._by_cells` (slopes a >= 0: "
              "`fixpoint.check_monotone`)"),
     statement=("At a ray, the piece tests identify pre-fixed candidates, and the least one is the least fixed point "
@@ -56,7 +56,7 @@ FIXPOINT_LEAST_CANDIDATE = Claim(
 
 FIXPOINT_BEKIC = Claim(
     name="fixpoint_bekic",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by="`fixpoint.least_fixed_point`",
     statement=("Bekić substitution and back-substitution compute the least fixed point of a monotone product map. "
                "Back-substituting pre-fixed bounds gives a pre-fixed point above that least solution."),

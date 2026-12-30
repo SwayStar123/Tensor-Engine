@@ -1,7 +1,7 @@
 """TP4 exponent classification, its analytic layer on the executed SGD MLP, and the MLP+SGD certificate's decoded
 exponents; its rule-model tie is in `tp4_class_cert.py`."""
 
-from .core import Bounds, Claim, claim_exports
+from .core import Claim, claim_exports
 
 AREA = "TP4Class"
 LEAN_IMPORTS = (
@@ -441,7 +441,7 @@ TP4_FIXES_OF_PREFIX_POS = Claim(
 TP4_ACTION_UPPER = Claim(
     name="tp4_action_upper",
     used_by=_NO_RULE,
-    bounds=Bounds.UPPER,
+    credit=True,
     statement=("For any smooth activation with pseudostable exponents and strict readout initialization, each local "
                "weight action is eventually bounded almost surely by a constant times n to the negative of its "
                "action rate [TP4:983–991, 1001–1007]."),

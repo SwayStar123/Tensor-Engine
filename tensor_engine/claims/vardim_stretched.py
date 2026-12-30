@@ -2,7 +2,7 @@
 
 No rule computes from these claims.
 """
-from .core import Bounds, Claim, claim_exports
+from .core import Claim, claim_exports
 
 AREA = "VardimStretched"
 LEAN_IMPORTS = (
@@ -160,7 +160,7 @@ _BETA_TAIL = (
 
 VARDIM_BETA_STAR_RATE = Claim(
     name="vardim_beta_star_rate",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="No rule consumes this claim",
     statement=(
         _BETA_CLASS + "For each program, ε > 0 and R ≥ 1, " + _BETA_TAIL +
@@ -177,7 +177,7 @@ VARDIM_BETA_STAR_RATE = Claim(
 
 VARDIM_BETA_STAR_SHARP = Claim(
     name="vardim_beta_star_sharp",
-    bounds=Bounds.LOWER,
+    credit=True,
     used_by="No rule consumes this claim",
     statement=(
         _BETA_CLASS + "For each admissible (D,p,q,p_out), R ≥ 1 and prescribed cost a > 0, there are "
@@ -265,7 +265,7 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_POWER_LOWER = Claim(
     name="vardim_borel_power_lower",
     used_by="No rule consumes this claim",
-    bounds=Bounds.LOWER,
+    credit=True,
     statement=(
         "For a Gaussian column with readout |x|^b, b > 2, the probability of absolute deviation at least one "
         "from the unit-ratio centre is eventually at least k exp(-a n^(2/b)) for some k,a > 0 in the tested "
@@ -285,7 +285,7 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_CONTROLLED_LOWER = Claim(
     name="vardim_borel_controlled_lower",
     used_by="No rule consumes this claim",
-    bounds=Bounds.LOWER,
+    credit=True,
     statement=(
         "For exp(B |x|^h), B > 0 and 0 < h < 2, a Gaussian column has probability of absolute deviation at least "
         "one from the unit-ratio centre eventually ≥ exp(-a log(2+n)^(2/h)) in tested width n for every a > "
@@ -346,7 +346,7 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_DEPTH_SHARP = Claim(
     name="vardim_borel_depth_sharp",
     used_by="No rule consumes this claim",
-    bounds=Bounds.LOWER,
+    credit=True,
     statement=(
         _BOREL_CLASS + _INTEGER_BUDGET + _BOX_EXP + _FORWARD_EXP +
         "In each class, for every a > 0 some program and ε,k > 0 give probability ≥ k exp(-a n^β) of absolute "
@@ -365,7 +365,7 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_BOX_SHARP = Claim(
     name="vardim_borel_box_sharp",
     used_by="No rule consumes this claim",
-    bounds=Bounds.LOWER,
+    credit=True,
     statement=(
         _BOREL_CLASS + _INTEGER_BUDGET + _BOX_EXP +
         "For each R ≥ 1 and a > 0 some program and ε,k > 0 give probability ≥ k exp(-a ν^β) of absolute "
@@ -408,7 +408,7 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_CONTROLLED_TRANSPOSE_FINITE_LOWER = Claim(
     name="vardim_controlled_transpose_finite_lower",
     used_by="No rule consumes this claim",
-    bounds=Bounds.LOWER,
+    credit=True,
     statement=(
         _FINITE_REFOCUS +
         "The limit readout is integrable. At width n the probability of absolute deviation at least one from its "
@@ -503,7 +503,7 @@ VARDIM_BOREL_DISTINCT_RATIO_AS = Claim(
 
 VARDIM_BOREL_TWO_SCALE = Claim(
     name="vardim_borel_two_scale",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="No rule consumes this claim",
     statement=(
         _BOREL_CLASS + _BOX_EXP +
@@ -526,7 +526,7 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_STRETCHED_BALANCED = Claim(
     name="vardim_borel_stretched_balanced",
     used_by="No rule consumes this claim",
-    bounds=Bounds.UPPER,
+    credit=True,
     statement=(
         _BOREL_CLASS + _BOX_EXP +
         "For each ε > 0 and R ≥ 1 the probability of absolute deviation ≥ ε from the population centre at n/ν is "
@@ -545,7 +545,7 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_STRETCHED_FORWARD = Claim(
     name="vardim_borel_stretched_forward",
     used_by="No rule consumes this claim",
-    bounds=Bounds.UPPER,
+    credit=True,
     statement=(
         _BOREL_CLASS + _FORWARD_EXP +
         "At fixed ε > 0 the probability of absolute deviation ≥ ε from the ratio-free centre is at most K exp(-a "
@@ -565,7 +565,7 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_CONTROLLED_LOG_RATE = Claim(
     name="vardim_borel_controlled_log_rate",
     used_by="No rule consumes this claim",
-    bounds=Bounds.UPPER,
+    credit=True,
     statement=(
         "For moment-free forward programs with Borel gates and test controlled at power 0 < h < 2, absolute "
         "deviations from the ratio-free centre at fixed positive tolerance have probability ≤ K exp(-a log(2+min "
@@ -584,7 +584,7 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_BOUNDED_RATE = Claim(
     name="vardim_borel_bounded_rate",
     used_by="No rule consumes this claim",
-    bounds=Bounds.UPPER,
+    credit=True,
     statement=(
         "Bounded moment-free Borel gates and test with at least one MatMul give exponential concentration in "
         "minimum width around the moving population centre at fixed positive tolerance on every balanced box."
@@ -602,7 +602,7 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_SQUARE_RATE = Claim(
     name="vardim_borel_square_rate",
     used_by="No rule consumes this claim",
-    bounds=Bounds.UPPER,
+    credit=True,
     statement=(
         _BOREL_CLASS + _BOX_EXP +
         "At every positive square width n, the probability of absolute deviation from the unit-ratio centre at "
@@ -622,7 +622,7 @@ open VardimReal VardimReal.BorelTails in
 VARDIM_BOREL_GRAPH_RATE = Claim(
     name="vardim_borel_graph_rate",
     used_by="No rule consumes this claim",
-    bounds=Bounds.UPPER,
+    credit=True,
     statement=(
         "With gate and terminal read masks and heterogeneous polynomial growth degrees, moment-free Borel "
         "programs have moving-centre deviation probability ≤ K exp(-a (min n)^(2/budget)) on balanced boxes at "

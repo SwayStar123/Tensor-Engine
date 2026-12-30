@@ -4,7 +4,7 @@ Lean: statement generated into `formal/TensorEngine/Generated/SinkhornSensitivit
 `formal/TensorEngine/Proofs/SinkhornSensitivity.lean`."""
 from __future__ import annotations
 
-from .core import Bounds, Claim, claim_exports
+from .core import Claim, claim_exports
 from ..assumptions import BOUNDED_LOGITS
 
 AREA = "SinkhornSensitivity"
@@ -39,7 +39,7 @@ _SENSITIVITY = """
 
 SINKHORN_COLUMN_SENSITIVITY = Claim(
     name="sinkhorn_column_sensitivity",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="the sinkhorn primitive's copy-defect assumptions (`sinkhorn._copy_defect`)",
     statement=("Executed Sinkhorn (`torch_ops.sinkhorn`, Lean `Ops.sinkhorn`), n >= 1, K iterations, logits |Z| <= H, "
                "directions |E| <= 1, over the reals (float rounding not covered). For 0 < eps < 1: the "

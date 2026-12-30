@@ -19,7 +19,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/UpdateNorms.lean`
 `formal/TensorEngine/Proofs/UpdateNorms.lean`."""
 from __future__ import annotations
 
-from .core import F, Bounds, Claim, claim_exports
+from .core import F, Claim, claim_exports
 from ..assumptions import BALANCED_ROW_ENERGY, CLIP_AS_MULTIPLIER, DENSE_RANK_ONE_FACTOR
 
 AREA = "UpdateNorms"
@@ -42,7 +42,7 @@ _PAIRS = f"k + {_SIGN_PAIRS}"
 
 UNIT_RMS_RESCALE = Claim(
     name="unit_rms_rescale",
-    bounds=Bounds.EXACT,
+    credit=True,
     used_by=("update_norms.UnitRMS.entry (the RMS-matched step gamma Q(G) / rho: rho = RMS(Q(G)) measured "
              "(by='actual') or the inner transform's full-rank RMS at the shape (by='shape'); this claim gives the "
              "homogeneity only: by='shape' reads its ratio from the inner's own entry claims and their rank premises)"),
@@ -84,13 +84,13 @@ ORTHOGONAL_FULL_RANK_RMS = Claim(
                "(`spectral_entry_scale`)."),
     terms=(),
     constants=(("frobenius_per_rank", F(1)),),
-    bounds=Bounds.EXACT,
+    credit=True,
     lean_identity="""
 ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ),
   ∀ (hd_partial_isometry : Matrix.transpose U * U = 1), ∀ (hd_partial_isometry : Matrix.transpose V * V = 1),
   ∀ (hr_at_least_one_term : 0 < m), ∀ (hr_at_least_one_term : 0 < n),
-  (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) = {k_frobenius_per_rank} * r / (m * n) ∧
-  (r = min m n → (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) =
+  ⟪(∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n)⟫ = {k_frobenius_per_rank} * r / (m * n) ∧
+  (r = min m n → ⟪(∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n)⟫ =
     {k_frobenius_per_rank} / ((max m n : ℕ) : ℝ)) ∧
   (∀ γ : ℝ, (γ * Real.sqrt ((max m n : ℕ) : ℝ)) ^ 2 * ((∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n))
       = γ ^ 2 * r / ((min m n : ℕ) : ℝ))

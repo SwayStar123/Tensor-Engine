@@ -1,6 +1,6 @@
 """One weighted second-moment transfer for a value, a gradient and a finite change."""
 from ..assumptions import CHART_LAW
-from .core import Bounds, Claim, F, claim_exports
+from .core import Claim, F, claim_exports
 
 AREA = "Chart"
 EXTRA_THEOREMS = ()
@@ -13,7 +13,7 @@ CHART_TRANSFER = Claim(
     statement=("Under weighted moment and supported-annulus bounds the chart gives RMS Θ(t^degree). "
                "At unit scale use positive moment convergence; changes require signed secant comparison."),
     parameterized=True,
-    bounds=Bounds.EXACT,
+    credit=True,
     rests=(CHART_LAW,),
     terms=((("factor", F(1)), ("profile", F(1))),),
     lean_identity="""
@@ -28,8 +28,8 @@ CHART_TRANSFER = Claim(
     (∫ x, scale (max 1 |x|) r.witness.growth ^ 2 ∂μ) ≤ M →
     AEStronglyMeasurable (fun x => f (t*x) ^ 2) μ →
     Integrable (fun x => f (t*x) ^ 2) μ ∧
-    l * scale t r.witness.degree ^ 2 ≤ ∫ x, f (t*x) ^ 2 ∂μ ∧
-    (∫ x, f (t*x) ^ 2 ∂μ) ≤ u * scale t r.witness.degree ^ 2
+    l * scale t r.witness.degree ^ 2 ≤ ⟪∫ x, f (t*x) ^ 2 ∂μ⟫ ∧
+    (⟪∫ x, f (t*x) ^ 2 ∂μ⟫) ≤ u * scale t r.witness.degree ^ 2
 """,
     lean_scaling="""
 ∀ (N a s : ℝ) (d : Rat), 0 < N →

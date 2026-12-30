@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from ..assumptions import FLIP_JUMP_BOUNDS, ROUTE_MARGIN, SELECTION_BIAS, TWO_SCALE_SELECTION, UNCORRELATED_MEMBERS
-from .core import F, Bounds, Claim, claim_exports
+from .core import F, Claim, claim_exports
 
 AREA = "RouteFlips"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Set",
@@ -100,7 +100,7 @@ ROUTE_CHANGE_SPLIT = Claim(
 
 CONVEX_COMBINATION_DIAMETER = Claim(
     name="convex_combination_diameter",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by="defn.selection.reselection (bounds the output change due to re-selection by the value diameter)",
     statement=("For probability vectors p and q on one finite index set and values F with all pairwise distances "
                "at most D, the norm of sum_i p_i F_i minus sum_i q_i F_i is at most D. For re-selection, p and q "
@@ -290,7 +290,7 @@ _UNATTAINED = ("the jump is read at the swapped members' routed sum (`route flip
 
 ROUTE_FLIP = Claim(
     name="route_flip",
-    bounds=Bounds.UPPER,
+    credit=True,
     used_by=("the route primitive's change: the part a re-selection adds over a step (the flip term), beside the "
              "change at the selection held"),
     statement=("A step moves the scores s to s' = s + u and the members' outputs F to F'; A, B are the selections "
