@@ -1072,6 +1072,23 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
     return result
 
 
+def _released(graph, prev, now, gradient=None):
+    """Validate lost certificates under the same first-contrast premise for joint and isolated moves."""
+    from .defn.copy import guard_release
+    before, after = _at_state(graph, prev), _at_state(graph, now)
+    lost = {op: i for op, i in before.items() if op not in after}
+    if not lost:
+        return ()
+    if gradient is None:
+        zero = frozenset(p for p, z in prev.items() if z)
+        null = invariances(graph, dominated=eps_dominated(graph, zero)).null_uses
+        gradient = _live_gradients(graph, _values(graph, prev), prev, null, loss_ignored(graph, zero))
+    live, dead = gradient
+    first = {p for p in live if prev[p] and not now[p]}
+    guard_release(graph, lost, first, dead)
+    return tuple(op.output.name for op in lost)
+
+
 def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict: bool) -> Onset:
     zero = zero_params(graph, zero)
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
@@ -1084,12 +1101,8 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
     while True:
         pzero = {p: nonzero[p] is None or nonzero[p] > j for p in graph.params}
         if states:
-            from .defn.copy import guard_release
             prev, _ = states[-1]
-            first = {p for p in pzero if prev[p] and not pzero[p]}
-            before, after = _at_state(graph, prev), _at_state(graph, pzero)
-            guard_release(graph, before, after, first, gzero)
-            released.update(op.output.name for op in before.keys() - after.keys())
+            released.update(_released(graph, prev, pzero, (live, gzero)))
         values = _values(graph, pzero)
         z = _zero_flags(values)
         states.append((pzero, z))
@@ -1149,9 +1162,11 @@ def _step_changes(graph: Graph, pz0: dict[str, bool], pz1: dict[str, bool], z0: 
 @structural.scope()
 def changed_alone(graph: Graph, param: str, zero: Iterable[str] = ()) -> frozenset[str]:
     """The tensors a first step moving ``param`` alone changes, every other parameter at its init (a class's own
-    step, or its decay, as `validate` probes it); a zero-initialised ``param`` is nonzero after it."""
+    step, or its decay, as `validate` probes it); a zero-initialised ``param`` is nonzero after it.
+    As in `onset`, release of a covered fibre requires the witness and assumes `COPY_RELEASE`."""
     pz0 = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
     pz1 = pz0 | {param: False}
+    _released(graph, pz0, pz1)
     changes = _step_changes(graph, pz0, pz1, _zeros(graph, pz0), _zeros(graph, pz1), {param})
     return frozenset(t for t, changed in changes.items() if changed)
 

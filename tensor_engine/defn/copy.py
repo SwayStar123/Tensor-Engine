@@ -260,7 +260,8 @@ def routes(terms):
     from ..primitives import of
     if not any(of(op).sums_operands for op in terms):
         return {}
-    return {op: reds for op, d in terms.items() if d is not None
+    # A shift contract handles its own internal reductions. This guard concerns exposed paths.
+    return {op: reds for op, d in terms.items() if d is not None and d.centres is None
             and (reds := tuple(t for t in term.walk(d.out) if isinstance(t, term.Red)
                                and t.how in ("sum", "mean") and t.over))}
 
@@ -274,9 +275,8 @@ def guard_reductions(graph, reductions, copies):
     ids = {t: i for i, t in enumerate(graph.tensors.values(), 1)}  # zero means mixed roots
     roots = {t: f"{i} 0" for t, i in ids.items()}
     for op in graph.ops:
-        if copies[op.output.name].zero:
-            continue
-        args = _list(roots[t] for t in op.inputs if not copies[t.name].zero)
+        # Zero now is no reason to erase a common path: the next step can expose its value.
+        args = _list(roots[t] for t in op.inputs)
         # Include possible aliases only in this refusal check. Project all reductions in one DAG walk.
         reds = reductions.get(op, ())
         possible = tuple(copies[t.name].exact | copies[t.name].split for t in op.inputs)
@@ -290,21 +290,18 @@ def guard_reductions(graph, reductions, copies):
         roots[op.output] = reply
 
 
-def guard_release(graph, before, after, first, dead):
+def guard_release(graph, lost, first, dead):
     """Losing a copy proof alone does not establish a contrast. Require a live pullback through
     the shift and a newly moving parameter reached only through that slot. As elsewhere in onset,
     the update acts on its gradient and other changes do not exactly cancel it (genericity)."""
     from collections import Counter
 
-    lost = before.keys() - after.keys()
-    if not lost:
-        return
     uses = Counter(t for op in graph.ops for t in op.inputs)
     uses.update(graph.loss_inputs)
     reads = Counter(op.param.name for op in graph.ops if op.param)
     exclusive = {}
     for op in graph.ops:
-        if op in lost and (dead[op.output.name] or not exclusive.get(op.inputs[before[op]], False)):
+        if op in lost and (dead[op.output.name] or not exclusive.get(op.inputs[lost[op]], False)):
             raise DerivationError(f"{op.output.name}: whether the first move breaks the copies is not derived; "
                                   "no exclusive live gradient path through its centring")
         # A folded stream can also be read by the next block.

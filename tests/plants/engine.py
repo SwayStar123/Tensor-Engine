@@ -1017,7 +1017,8 @@ def _rejoined_mean(copied=True):
     return g
 
 
-def _first_contrast(through_mean):
+def _first_contrast(through_mean, alone=False):
+    from tensor_engine.onset import changed_alone
     g = Graph()
     d, one, out = g.dim("d", base_size=4), g.dim("one", base_size=1), g.dim("out")
     x = g.input("x", one, encoding="dense")
@@ -1029,12 +1030,14 @@ def _first_contrast(through_mean):
         mean = g.feature_reduce(delta, d, one, "mean", "mean", (2,), True)
         g.loss(g.linear(mean, out, "aux"), CROSS_ENTROPY)
     g.loss(g.linear(h, out, "head"), CROSS_ENTROPY)
-    return onset(g, strict=False)
+    return changed_alone(g, "delta") if alone else onset(g, strict=False)
 
 
 STRUCTURE = {
-    "tensor_engine.defn.copy:guard_release": Plant(
-        lambda: _first_contrast(True), lambda: _first_contrast(False), raises=DerivationError, core=True),
+    "tensor_engine.defn.copy:guard_release": (
+        Plant(lambda: _first_contrast(True), lambda: _first_contrast(False), raises=DerivationError, core=True),
+        Plant(lambda: _first_contrast(True, True), lambda: _first_contrast(False, True),
+              raises=DerivationError, core=True)),
     "tensor_engine.defn.copy:guard_reductions": (
         Plant(lambda: _unbuilt(zero_at_init, _rejoined_mean()), lambda: zero_at_init(_rejoined_mean(False)),
               raises=DerivationError, core=True),

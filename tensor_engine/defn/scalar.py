@@ -420,9 +420,9 @@ def _jet_wire(op, defn):
     """Expose the literal base of each multiplier to Scalar.jet. Its remaining shape factor
     is still an unknown fixed leaf; zero propagation is the core's ordinary bilinear rule."""
     from .canonical import rebuild
-    if "base_factor" not in op.attrs:
+    base = term.Const((), op.attrs.get("base_factor", 1.0))
+    if base.value == 1:  # no literal needed on a unit multiplier
         return program(op, defn)[1]
-    base = term.Const((), op.attrs["base_factor"])
     nodes = {}
     for t in term.walk(defn.out, auxiliary=True):
         nodes[t] = term.co("mul", t, base) if isinstance(t, term.Fac) else rebuild(t, nodes)

@@ -288,7 +288,8 @@ def _assert_gain_cancellation(graph):
     from tensor_engine.solve import unstepped_graph
 
     assert "norm.weight" not in gradient_cut(graph)
-    assert "norm.weight" not in gradient_reach(graph)[1]
+    gain, = (op for op in graph.ops if op.param is not None and op.param.name == "norm.weight")
+    assert gain.output.name not in gradient_reach(graph)[1]
     assert GRADIENT_CUT_PARAMETER in unstepped_graph(graph, None)[2]["norm.weight"]
 
 
@@ -396,7 +397,6 @@ def test_a_step_only_through_a_mean_need_not_break_the_copies(explicit):
         def __init__(self, n):
             super().__init__(n, _expand, int, None)
             self.delta = nn.Linear(4, n, bias=False)
-            nn.init.zeros_(self.delta.weight)
             self.norm = nn.LayerNorm(n, eps=1 / 16, elementwise_affine=False)
             self.aux = nn.Linear(1, 3, bias=False)
 
@@ -411,6 +411,7 @@ def test_a_step_only_through_a_mean_need_not_break_the_copies(explicit):
             return self.head(h * h) + self.aux(d.mean(-1, keepdim=True))
 
     model = SharedStep(2)  # two equal entries average exactly
+    nn.init.zeros_(model.delta.weight)  # supply this start explicitly to both readers below
     opt = torch.optim.SGD(model.parameters(), lr=0.001)
     _backward(model)
     opt.step()
@@ -420,7 +421,8 @@ def test_a_step_only_through_a_mean_need_not_break_the_copies(explicit):
     assert rows.count_nonzero() and torch.equal(rows, rows[:1].expand_as(rows))
     assert not model.head.weight.grad.count_nonzero()
     graph = trace(SharedStep, _example, (2, 4), {"x": "BTF"}, objective=CROSS_ENTROPY).graph
-    reason = "copied reduction" if explicit else "breaks the copies"
+    # Both branches share delta, whose mean reduces copies in the zero state.
+    reason = "copied reduction"
     with pytest.raises(DerivationError, match=reason):
         onset(graph, zero=["delta.weight"], strict=False)
     with pytest.raises(DerivationError, match=reason):
