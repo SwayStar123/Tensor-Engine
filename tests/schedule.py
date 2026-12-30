@@ -58,10 +58,16 @@ PER_TEST = frozenset({
 BY_FIRST_PARAMETER = frozenset({"tests/test_conformance_cases.py"})
 # files whose units each build a run's shared entry (`tests.disk_cache`) that other units read: handed out first, so
 # the entries build in parallel, each charged to its own unit
-FIRST = frozenset({"tests/test_rulecheck_differential_corpus.py"})
-# the units reading those entries (their tests request conftest's `rulecheck_corpus`): held back until every `FIRST`
-# unit has started, so none builds one outside its own row
+FIRST = frozenset({
+    "tests/test_rulecheck_differential_corpus.py",
+    "tests/test_primcheck_coverage_a.py",
+    "tests/test_primcheck_coverage_b.py",
+    "tests/test_primcheck_coverage_c.py",
+})
+# the units reading those entries (their tests request conftest's `rulecheck_corpus` or `primcheck_replays`, and are
+# no `FIRST` unit): held back until every `FIRST` unit has started, so none builds one outside its own row
 READERS = frozenset({
+    "tests/test_primcheck_coverage_d.py",
     "tests/test_rulecheck_differential_attributes_core.py::test_attribute_corpus_preserves_mutated_query_owners",
     "tests/test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions",
     "tests/test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised",
