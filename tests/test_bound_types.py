@@ -101,8 +101,8 @@ def test_no_upper_only_term_is_read_witnessed():
 def test_a_gradient_summed_over_consumers_rests_on_a_witness_or_a_stated_noncancellation():
     """The transformer's first attention norm feeds W_q, W_k and W_v. At training scale nothing witnesses its gradient's
     sum, so `consumer-sum noncancellation` is stated on the parameters upstream of it and on no parameter only
-    downstream of it; at init each consumer passes its own fresh weight (`fresh_weight_conditioning_sum`): witnessed,
-    under `random backward independence`, charged on the parameters upstream of it."""
+    downstream of it. At init keep random backward independence, but until conditioning of the whole sum is
+    checked its noncancellation must be stated too."""
     from tensor_engine import ADAM, Assumptions, derive_for
     from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE
     from tensor_engine.model_zoo.models import transformer
@@ -117,7 +117,7 @@ def test_a_gradient_summed_over_consumers_rests_on_a_witness_or_a_stated_noncanc
     assert "ln_attn0: 3 consumers" in stated.reasons
     assert upstream <= params and "unembed" not in params
     _, stated, _ = charged(Assumptions(gradient_scale="init"))
-    assert "ln_attn0" not in stated.at and "embed: 2 consumers" in stated.reasons
+    assert {"ln_attn0: 3 consumers", "embed: 2 consumers"} <= set(stated.reasons)
     _, independence, params = charged(Assumptions(gradient_scale="init"), RANDOM_BACKWARD_INDEPENDENCE.name)
     assert independence is RANDOM_BACKWARD_INDEPENDENCE and upstream <= params
 

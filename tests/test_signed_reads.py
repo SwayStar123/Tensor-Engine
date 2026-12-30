@@ -341,9 +341,9 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
     assert d.params["b"].grad == (None if factor == 1 else Mono.of(width=-1))
     assert (parameterize(d, ADAM)["b"].lr is None) == (factor == 1)
     certified = {v.kind for v, status in report.verdicts.items() if v.owner == "b" and status == "certified"}
-    assert "sigma" in certified
-    if factor == 1:
-        assert "mu" not in certified
+    assert certified == ({"sigma"} if factor == 1 else {"sigma", "mu"})
+    # This upper-change LP has no attained-change row. Its mu is not evidence for the gradient sum.
+    assert not any(v.kind.startswith("A") for v in emitted[0].variables)
     if factor == 1 and not shifted:
         with monkeypatch.context() as patch, rule_memo.scope(fresh=True):
             patch.setattr(core, "_LIB", None)
@@ -635,3 +635,48 @@ def test_traced_integer_factor_is_not_its_binary64_rounding(buffer):
     assert any(op.attrs.get("base_factor") == 2**53 + 1 for op in g.ops)
     d = derive_for(g, ADAM)
     assert "W.weight" not in d.unstepped and d.params["W.weight"].grad == Mono()
+
+
+@pytest.mark.parametrize("rows", [4, 1])
+def test_a_declared_singleton_must_be_present_in_the_actual_frame(rows):
+    from tensor_engine import Graph
+    from tensor_engine.defn.signed_reads import cancelled
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+    x.layout, y.layout = ("batch", rows, d), ("batch", 4, d)
+    moved = g.spatial_transform(x, "via", ("roll", (0,), (1,)), input_shape=("batch", 1, d))
+    z = g.add(moved, y)
+    shifted = g.spatial_transform(z, "shifted", ("roll", (1,), (1,)), input_shape=y.layout)
+    g.loss(g.add(z, g.scale(shifted, Mono(), base_factor=-1)), MSE)
+
+    def run(t, *xs):
+        return of(t.producer).run(t.producer, list(xs), None, None)
+
+    a = torch.ones(1, rows, 3, requires_grad=True)
+    b = run(z, run(moved, a), torch.randn(1, 4, 3))
+    grad, = torch.autograd.grad(b - run(shifted, b), a, cotangent(b))
+    assert bool(grad.any()) == (rows == 4)
+    assert (x in cancelled(g).tensors) == (rows == 1)
+
+
+def test_fresh_bias_is_not_an_odd_input_pullback():
+    from tensor_engine import Assumptions, Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    h = g.linear(g.input("x", g.dim("n", base_size=8, width=1), encoding="dense"), d, "W")
+    a, b = (g.bias(h, name, zero_init=False) for name in ("left", "right"))
+    identity = g.act(b, "identity")
+    g.loss(g.add(a, g.scale(identity, Mono(), base_factor=-1)), MSE)
+    x = torch.randn(1, 4, 3, requires_grad=True)
+    l, r = (of(t.producer).run(t.producer, [x], torch.randn(3), None) for t in (a, b))
+    out = l - of(identity.producer).run(identity.producer, [r], None, None)
+    grad, = torch.autograd.grad(out, x, cotangent(out))
+    assert out.any() and not grad.any()
+    init = Assumptions(gradient_scale="init")
+    for result in (derive(g, init), derive_for(g, ADAM, init)):
+        assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in result.param_stated["W"])

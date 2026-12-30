@@ -43,24 +43,17 @@ def _line(out, terms):
 
 
 def _unbound_frames(graph):
-    """Do not propagate period evidence down a path with an unverified storage claim."""
-    from ..graph import Dim
+    """A missing extent cannot license a period. A conflicting frame cannot license any projection."""
     from .layout import source_layout
 
-    def conflict(x, claimed):
-        actual = x.physical_layout
-        if claimed is None or actual == claimed:
-            return False
-        return (actual is None or len(actual) != len(claimed)
-                or any(a != b and (isinstance(a, Dim) or isinstance(b, Dim))
-                       for a, b in zip(actual, claimed)))
-
-    unbound = set()
+    missing, conflicting = set(), set()
     for op in graph.ops:
-        if op.output.physical_layout is None or any(
-                x in unbound or conflict(x, source_layout(op, i)) for i, x in enumerate(op.inputs)):
-            unbound.add(op.output)
-    return unbound
+        if op.output.physical_layout is None or any(x in missing for x in op.inputs):
+            missing.add(op.output)
+        if any(x in conflicting or (claimed := source_layout(op, i)) is not None and claimed != x.physical_layout
+               for i, x in enumerate(op.inputs)):
+            conflicting.add(op.output)
+    return missing, conflicting
 
 
 def _periods(op, terms, unbound):
@@ -83,8 +76,11 @@ def _periods(op, terms, unbound):
                     frame[ix.out] = n
                 if type(ix) is term.Gat and isinstance(ix.ids, slice):
                     bounds = ix.ids.start, ix.ids.stop, ix.ids.step
-                    if ix.ids.step != 0 and all(v is None or type(v) is int for v in bounds):
-                        frame[ix.out] = len(range(n)[ix.ids])
+                    if all(v is None or type(v) is int for v in bounds) and ix.ids.step != 0:
+                        try:
+                            frame[ix.out] = len(range(n)[ix.ids])
+                        except OverflowError:
+                            pass  # a symbolic dimension need not fit a runtime index
     return frames
 
 
@@ -185,7 +181,7 @@ def _query(graph, cut):
     uses, params = defaultdict(list), defaultdict(list)
     storage = defaultdict(list)
     roots, inside = _boundaries(graph)
-    unbound = _unbound_frames(graph)
+    unbound, conflicting = _unbound_frames(graph)
     dim_ids = {None: 0}
 
     def dims(values):
@@ -219,7 +215,7 @@ def _query(graph, cut):
         if shared:
             storage[op.param.name].append(None)  # an unbound use blocks a storage proof
         # GraphModel can multiply the result by a separate unit gain after evaluating the term.
-        definition = None if primitive.unit_constant else term_for(primitive, op)
+        definition = None if primitive.unit_constant or y in conflicting else term_for(primitive, op)
         if definition is not None:
             bind(y, definition.out)
         slots[y] = put(uses[y])

@@ -5022,9 +5022,8 @@ def _state_consumer_sums(d: Derivation) -> None:
     """State `consumer_sum_noncancellation` on the parameters upstream of each tensor whose gradient sums several
     contributions (`_backward_sweep` reads their largest) where no witness shows the sum attained: one contribution's
     witnessed part (`bound_types.typed_run`, on an attained edge of an attained gradient) strictly above the others on
-    every axis either grows on (`_strictly_below`, `noncancel_strict_dominance`), or at init every contribution but one
-    through its own fresh sign-symmetric weight (`InitStructure.flip_sources`: `fresh_weight_conditioning_sum`), which
-    rests on `RANDOM_BACKWARD_INDEPENDENCE`, charged there."""
+    every axis either grows on (`consumer_dominates`, `noncancel_strict_dominance`). Keep the init independence
+    charge, but a fresh parameter alone proves neither an odd pullback nor conditioning on the other parts."""
     graph, a = d.graph, d.assumptions
     init = a.gradient_scale == GradientScale.INIT
     scale = (lambda t: d.forward[t.name]) if init else (lambda t: d.trained(t.name))
@@ -5055,7 +5054,7 @@ def _state_consumer_sums(d: Derivation) -> None:
     structure = _init_structure(graph, {name for name, s in d.scales.items() if s.sigma is None}, a) if init else None
 
     def witness(parts) -> str | None:
-        """How the sum of ``parts`` is shown attained: "dominance", "fresh", or None."""
+        """Only dominance discharges the sum. Freshness still incurs the backward-independence premise."""
         # A winner excludes every other candidate (each lower is bounded by its own upper).
         # Keep one possible winner, then check it against the entire fanout.
         candidate = None
@@ -5083,7 +5082,7 @@ def _state_consumer_sums(d: Derivation) -> None:
            for t, parts in found.items() if len(parts) > 1 and t in parameterized}
     if fresh := [t for t, w in how.items() if w == "fresh"]:
         charge(RANDOM_BACKWARD_INDEPENDENCE, fresh)
-    if open_sums := [t for t, w in how.items() if w is None]:
+    if open_sums := [t for t, w in how.items() if w != "dominance"]:
         def counted(name):
             parts = found[graph.tensors[name]]
             consumers = len({id(op) for op, _, _ in parts})
