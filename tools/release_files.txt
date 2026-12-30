@@ -783,7 +783,6 @@ formal/TensorEngine/Proofs/AdamBatch/FwdRel.lean
 formal/TensorEngine/Proofs/AdamBatch/Grad.lean
 formal/TensorEngine/Proofs/AdamBatch/GramDefs.lean
 formal/TensorEngine/Proofs/AdamBatch/GramThm.lean
-formal/TensorEngine/Proofs/AdamBatch/IdealPL.lean
 formal/TensorEngine/Proofs/AdamBatch/Layout.lean
 formal/TensorEngine/Proofs/AdamBatch/LimOut.lean
 formal/TensorEngine/Proofs/AdamBatch/Net.lean
@@ -2246,7 +2245,6 @@ formal/TensorEngine/Proofs/NormAdam/Consistent.lean
 formal/TensorEngine/Proofs/NormAdam/Construction.lean
 formal/TensorEngine/Proofs/NormAdam/Defs.lean
 formal/TensorEngine/Proofs/NormAdam/Eps0.lean
-formal/TensorEngine/Proofs/NormAdam/IdealPL.lean
 formal/TensorEngine/Proofs/NormAdam/Layout.lean
 formal/TensorEngine/Proofs/NormAdam/LimOut.lean
 formal/TensorEngine/Proofs/NormAdam/Moments.lean
