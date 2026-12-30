@@ -1059,8 +1059,7 @@ def test_a_moved_draw_needs_preserved_variation_at_known_inputs(monkeypatch):
 
 
 def test_a_gain_moved_before_its_first_live_gradient_changes_the_derivation(monkeypatch):
-    """Only coupled decay moves the gain while Z is still zero, so the recurrence needs the motion
-    premise at step one even though the gradient-only onset never does."""
+    """Only coupled decay moves the gain while Z is still zero: it meets unknown data one step earlier."""
     from tensor_engine.calculus import Assignment, Chain, Elementwise
     g = Graph()
     d = g.dim("d", width=1)
@@ -1068,11 +1067,10 @@ def test_a_gain_moved_before_its_first_live_gradient_changes_the_derivation(monk
     h = g.linear(x, d, "Z", zero_init=True)
     a = g.gain(g.offset(h, "one", value=1.), "gain", (d,))
     g.loss(g.linear(g.add(a, g.linear(x, d, "W"), "sum"), g.dim("out"), "V", zero_init=True), CROSS_ENTROPY)
-    plain = nd.onset(g)
-    assert plain.update["gain"] == 2 and MOVED_VALUES not in plain.stated
+    with pytest.raises(DerivationError, match="sum: .*step 2"):
+        nd.onset(g)
     decay = Chain(Elementwise(), "adam", gradient_coupled_l2=True, coupled_decay=.1)
     opt = Assignment([(lambda p, geom: p.zero_init, ADAM, None), (lambda p, geom: True, decay, None)], "l2")
-    # At step one the gain's action meets unknown data: decay changes acceptance, not just a date.
     with pytest.raises(DerivationError, match="sum: .*step 1"):
         derive_for(g, opt)
     monkeypatch.setattr(core, "_LIB", None)
@@ -1255,10 +1253,10 @@ def test_change_of_positive_summands_requires_joint_noncancellation(monkeypatch)
     from tensor_engine.onset import JOINT_MOTION
     g = Graph()
     d = g.dim("d", width=1)
-    ones = g.offset(g.zero(g.input("x", d, encoding="dense"), "zeros"), "ones", value=1.)
-    a = g.linear(ones, d, "W", zero_init=True)
+    zeros = g.zero(g.input("x", d, encoding="dense"), "zeros")
+    a = g.gain(g.offset(zeros, "ones", value=1.), "W", (d,))
     pos = g.act(a, "sigmoid", "pos")
-    neg = g.act(g.scale(a, Mono(), "minus", base_factor=-1.), "sigmoid", "neg")
+    neg = g.act(g.mul(a, g.offset(zeros, "minus", value=-1.), "opposite"), "sigmoid", "neg")
     g.loss(a)
     g.loss(g.add(pos, neg, "constant"))
     g.loss(g.add(pos, pos, "varying"))
