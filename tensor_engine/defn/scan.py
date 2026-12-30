@@ -10,7 +10,7 @@ from ..primitives.delta_rule import (UNCORRELATED_SCORES, FIRST_ORDER_CHANGE, IN
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, Term, Under,
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
-from . import evidence, term
+from . import chain, evidence, term
 from .memo import fact, term_for
 from .rules import JointCapture, Transfer
 
@@ -32,8 +32,9 @@ class Transition:
 
 @fact
 def rank_one(t) -> Transition | None:
-    """S' = A S + w vᵀ, y = qᵀ S'. An erasure uses the same write w and the same decayed state."""
-    if t.reverse or len(t.at) < 3 or len(t.args) != len(t.at):
+    """A chain (`chain.split`) S' = A S + w vᵀ read y = qᵀ S', lowered to `delta_rule`: A an erasure by the write's
+    w and key after a decay gate on the state (each optional)."""
+    if t.reverse or len(t.at) < 3 or len(t.args) != len(t.at) or (parts := chain.split(t)) is None:
         return None
     q, k, v, *gates = t.at
     if (len(t.labels) < 3 or t.labels[1].sort != term.POSITION
@@ -44,11 +45,10 @@ def rank_one(t) -> Transition | None:
             or q.labels[-1] == v.labels[-1] or q.labels != k.labels or q.labels[:-1] != v.labels[:-1]
             or t.state.labels != (*k.labels, v.labels[-1]) or t.labels != t.args[2].labels):
         return None
-    match t.out, t.next:
-        case (term.Ein(args=(probe, state)), term.Co(fn="add", args=(
-                carried, term.Co(fn="mul", args=(write, value))))):
-            if probe is not q or state is not t.next or value is not v or t.out.labels != v.labels:
-                return None
+    match t.out, parts.write:
+        case term.Ein(args=(probe, state)), term.Co(fn="mul", args=(write, value)) if (
+                probe is q and state is t.next and value is v and t.out.labels == v.labels):
+            pass
         case _:
             return None
     slots = ("q", "k", "v")
@@ -59,19 +59,17 @@ def rank_one(t) -> Transition | None:
                 return None
         case _ if write is not k:
             return None
-    erase = False
-    match carried:
-        case term.Co(fn="sub", args=(base, term.Co(fn="mul", args=(w, term.Ein(args=(key, prev)) as erased)))):
-            if w is not write or prev is not base or key is not k or erased.labels != v.labels:
-                return None
-            erase = True
-            carried = base
-    if not gates:
-        return Transition(slots, erase) if carried is t.state else None
-    match carried:
-        case term.Co(fn="mul", args=(decay, old)):
-            if gates == [decay] and old is t.state and decay.labels in (q.labels, q.labels[:-1]):
-                return Transition((*slots, "decay"), erase, "channel" if decay.labels == q.labels else "head")
+    factors = list(parts.factors)
+    erase = bool(factors) and isinstance(factors[0], chain.Erase)
+    if erase:
+        erasure = factors.pop(0)
+        if erasure.strength is not write or erasure.key is not k or erasure.read.labels != v.labels:
+            return None
+    match gates, factors:
+        case [], []:
+            return Transition(slots, erase)
+        case [decay], [chain.Gate(value=gate)] if gate is decay and decay.labels in (q.labels, q.labels[:-1]):
+            return Transition((*slots, "decay"), erase, "channel" if decay.labels == q.labels else "head")
     return None
 
 

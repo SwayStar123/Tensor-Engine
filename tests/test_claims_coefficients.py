@@ -295,6 +295,7 @@ def test_readout_targets_are_certified(name):
     assert t.entries[0].label.split(":")[0] in text
 
 
+@pytest.mark.generated("coefficient certificates")
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_lean_certificate_files_carry_the_readout_targets(name):
     """The generated Lean file of each derivation is the emitter's current output (readout targets included)."""

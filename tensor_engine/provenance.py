@@ -53,6 +53,7 @@ from collections.abc import Iterable, Mapping
 from fractions import Fraction
 from functools import reduce
 from itertools import product
+from types import MappingProxyType
 
 from . import core, exponents, fixpoint, lineage, rule_memo
 from .assumptions import (BroadcastMean, OWN_ROW, Checked, FINITE_PRODUCT_MOMENTS, GRAM_ACROSS_POSITIONS,
@@ -456,7 +457,14 @@ class Sweep:
 
 def zero_params(graph: Graph, init: dict) -> frozenset:
     """The parameters exactly zero at init: zero-initialised or given "zero" (`derive`'s ``init``), not pretrained."""
-    return frozenset(name for name, p in graph.params.items() if _zero(p, init))
+    def compute():
+        return frozenset(name for name, p in graph.params.items() if _zero(p, init))
+
+    # Only the enclosing snapshot is immutable. Explicit overrides can change between calls.
+    memo = _memo.get()
+    if memo is not None and init is memo["init"]:
+        return once_in_scope("zero params", id(graph), graph, compute, attrs=False)
+    return compute()
 
 
 def _zero(p: Param, init: dict) -> bool:
@@ -508,7 +516,7 @@ def memoized(init: dict):
     """Within it (one derive, the graph unchanged), `init_provenance` and `correlated_operands` run once per graph, for
     the parameters ``init`` zeroes. Op attributes are frozen inside it (`refreshing` checks only those a refresh writes);
     its memos (`once_in_scope`) hold their keys' objects, per-ray `Graph.along` copies included, until it exits."""
-    token = _memo.set({"init": init})
+    token = _memo.set({"init": MappingProxyType(dict(init))})
     try:
         yield
     finally:
@@ -852,15 +860,25 @@ PRETRAINED_SOURCES = Stated(
     "and an alignment with its own inputs) does not determine")
 
 
+def opposite_in(a: Parity, b: Parity, local: set[str] | None = None) -> bool:
+    """Restrict the candidate flips, never the seen sets: a mixed occurrence also blocks a flip."""
+    from .defn.init import ask
+    if not core.available():
+        return False
+
+    def candidates(p):
+        return (k for k in p.odd_keys() if local is None or k in local)
+
+    return ask("opposite " + _source_lists(candidates(a), a, candidates(b), b)) == "1"
+
+
 def distinct_uses(p: lineage.Piece, q: lineage.Piece) -> bool:
     """Whether two pieces read independent uses of one matrix: in the width limit its Gaussian products W x and W y
     with E[x y] = 0 there (an odd product, `source`) are independent; over a fixed summed side or of a pretrained
     matrix (``via`` None) they stay dependent (E[(w.x)^2 (w.y)^2] carries (x.y)^2; its rows are not independent)."""
-    from .defn.init import ask
-    if not core.available() or p.via is None or q.via is None:
+    if p.via is None or q.via is None:
         return False
-    a, b = Parity.of(dict(p.via)), Parity.of(dict(q.via))
-    return ask("opposite " + _source_lists(a.odd_keys(), a, b.odd_keys(), b)) == "1"
+    return opposite_in(Parity.of(dict(p.via)), Parity.of(dict(q.via)))
 
 
 def met_sources(a: Tensor, b: Tensor, la: dict, lb: dict) -> list[str]:
@@ -906,9 +924,6 @@ NONCANCELLING = Stated(
     "average keeps its exponent over a fixed count or under random weights (a convex bound), over a growing one it is "
     "read coherent (`COHERENT_AVERAGE`); every constant read from their independence rejects, but the init moment of "
     "a scalar function of one Gaussian tensor (`scalar_maps`)")
-
-AVERAGED_READING = f"init_coherent={AVERAGED}"   # an averaged count read coherent, as the core keys its premise
-
 
 DILUTED_READS = Stated(
     "diluted reads do not saturate",
@@ -1432,13 +1447,14 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
 _PROBE = Mono.of(width=1)
 
 
-def _gradient_flow(graph: Graph, assumptions, scales: dict):
+def _gradient_flow(graph: Graph, assumptions, scales: dict, *, solve_axes=frozenset(), upstream_key=lambda name: name):
     """The loss gradient's flow: (per op, (input, the backward regimes its gradient rests on, at training gradient
     scale their trained readings, `Stated.trained`, each with its `Stated.summed`: the gradients upstream sum its
-    vectors; at a use `backward_scale` certifies, its coefficient alone) for each input the gradient reaches; per
+    vectors; at a use `backward_scale` certifies, its coefficient and route premises) for each input the gradient reaches; per
     trained parameter op, the regimes its own gradient reading (`rules.param_activation`) rests on; per op, the inputs
     whose forward scale its backward and its own gradient reading read; the tensors the loss's gradient reaches; per
-    tensor, the trained parameters upstream of it along the flow). stop_gradient and frozen parameters cut it; a
+    tensor, the trained parameters upstream of it along the flow, keyed by ``upstream_key`` (a constant if only
+    nonemptiness matters; projection commutes with the unions below)). stop_gradient and frozen parameters cut it; a
     repeated block is upstream of its own stream. At init, a regime the op's certificates discharge
     (`measurable.discharged`) is not read, as its hooks' (`measurable.stated`) are not."""
     from . import backward_scale, measurable, rules
@@ -1446,12 +1462,14 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
     from .primitives import of
     from .roles import blocks
     training = assumptions.gradient_scale == GradientScale.TRAINING
-    certified = backward_scale.budgets(graph, assumptions)
+    certified = backward_scale.budgets(graph, assumptions, solve_axes=solve_axes)
     facts = None if training else measurable.analyse(graph)
 
     def readings(regimes, use=None):
-        """At training gradient scale their trained readings; a certified ``use``'s backward its coefficient alone."""
+        """At training gradient scale their trained readings; a certified use retains its coefficient and route premises."""
         read = [backward_scale.reading((r.trained or r) if training else r, use, certified) for r in regimes]
+        if use in certified and backward_scale.PRODUCT_SCALE_COEFFICIENT in read:
+            read.extend(certified[use].premises)
         return tuple(dict.fromkeys(read + [r.summed for r in read if r.summed is not None]))
 
     flows, own, reads = {}, {}, {}      # flows: op -> (input, the regimes its gradient rests on) per input reached
@@ -1490,11 +1508,11 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
             producer = graph.tensors[name].producer
             todo += ([t for t, _ in flows[producer]] if producer is not None else []) + [
                 block.output.name for block in repeated if block.stream.name == name]
-    entering: dict[str, frozenset[str]] = {}
+    entering: dict[str, frozenset[str | bool]] = {}
     while True:                         # a block's parameters enter at its stream, to a fixed point
         upstream = {t.name: entering.get(t.name, frozenset()) for t in graph.tensors.values() if t.producer is None}
         for op in graph.ops:
-            mine = {op.param.name} if op.param is not None and op.param.trainable else set()
+            mine = {upstream_key(op.param.name)} if op.param is not None and op.param.trainable else set()
             upstream[op.output.name] = frozenset(mine).union(entering.get(op.output.name, ()),
                                                              *(upstream[t] for t, _ in flows[op]))
         reached = {block.stream.name: upstream[block.output.name] for block in repeated}
@@ -1533,10 +1551,11 @@ class ReadRegimes:
 
 
 def backward_regimes_at(graph: Graph, assumptions, scales: dict, gradient_scale: GradientScale,
-                        parameters: Iterable[str], owner: Mapping[str, str] | None = None) -> ReadRegimes:
+                        parameters: Iterable[str], owner: Mapping[str, str] | None = None, *,
+                        solve_axes=frozenset()) -> ReadRegimes:
     """The backward regimes at ``gradient_scale`` of the ``parameters`` a reader evaluates, each under its ``owner``
     (default itself; a slice's: its parameter)."""
-    regimes = backward_regimes(graph, replace(assumptions, gradient_scale=gradient_scale), scales)
+    regimes = backward_regimes(graph, replace(assumptions, gradient_scale=gradient_scale), scales, solve_axes=solve_axes)
     by_param: dict[str, tuple[Stated, ...]] = {}
     for name in (name for name in parameters if name in regimes):
         key = name if owner is None else owner[name]
@@ -1544,11 +1563,11 @@ def backward_regimes_at(graph: Graph, assumptions, scales: dict, gradient_scale:
     return ReadRegimes(by_param)
 
 
-def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:
+def backward_regimes(graph: Graph, assumptions, scales: dict, *, solve_axes=frozenset()) -> dict[str, tuple[Stated, ...]]:
     """The regimes each trained parameter's gradient rests on: an op's backward regimes (`claims.core.regimes_read`)
     whose input gradient the loss's gradient reaches, given to the trained parameters upstream of that input along the
     gradient's flow (`_gradient_flow`)."""
-    flows, _, _, live, upstream = _gradient_flow(graph, assumptions, scales)
+    flows, _, _, live, upstream = _gradient_flow(graph, assumptions, scales, solve_axes=solve_axes)
     out: dict[str, tuple[Stated, ...]] = {}
     for op in (op for op in graph.ops if op.output.name in live):
         for t, regimes in flows[op]:
@@ -1557,7 +1576,7 @@ def backward_regimes(graph: Graph, assumptions, scales: dict) -> dict[str, tuple
     return out
 
 
-def gradient_premises(graph: Graph, assumptions, scales: dict) -> dict[str, tuple[Stated, ...]]:
+def gradient_premises(graph: Graph, assumptions, scales: dict, *, solve_axes=frozenset()) -> dict[str, tuple[Stated, ...]]:
     """Every premise each trained parameter's gradient readings rest on, wherever it is reported: the backward regimes
     of the ops on its backward path and of its own reading; where one of those readings reads an input's forward scale,
     the premises (`Primitive.stated`) of every op that input is computed from, and of a backward-path op its own (a
@@ -1566,7 +1585,7 @@ def gradient_premises(graph: Graph, assumptions, scales: dict) -> dict[str, tupl
     from . import primitives
     from .primitives.base import SCALE
     from .roles import blocks
-    flows, own, reads, live, upstream = _gradient_flow(graph, assumptions, scales)
+    flows, own, reads, live, upstream = _gradient_flow(graph, assumptions, scales, solve_axes=solve_axes)
     cones: dict[str, tuple[Stated, ...]] = {}
     repeated = blocks(graph).values()
 

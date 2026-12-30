@@ -81,6 +81,7 @@ import TensorEngine.Rules.Claims.LinearBackwardRandom
 import TensorEngine.Rules.Claims.LinearInitCoherent
 import TensorEngine.Rules.Claims.LinearLookup
 import TensorEngine.Rules.Claims.LinearZeroInitGrown
+import TensorEngine.Rules.Claims.MonomialExponent
 import TensorEngine.Rules.Claims.MulBackward
 import TensorEngine.Rules.Claims.MulDelta
 import TensorEngine.Rules.Claims.MulForward
@@ -346,11 +347,15 @@ def hyperResidualThrough : Expr :=
 
 /-- `primitives.hyper_residual.DEVIATION_DELTA` -/
 def hyperResidualDeviationDelta : Expr :=
-  (.letE "sources" hyperResidualSources (.cat (.cat hyperResidualThrough (.sum (.var .factor) hyperResidualWriteChange)) (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" (.change 0) .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" (.input 0) .nil))) true)) (.ref "sources")))))
+  (.letE "sources" hyperResidualSources (.cat (.cat hyperResidualThrough (.sum (.var .factor) hyperResidualWriteChange)) (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" (.change 0) .nil)) true) (.ite (.flag .nearIdentity) (.emit "rescaling" (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" (.input 0) .nil))) true)) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" (.input 0) .nil))) true))) (.ref "sources")))))
+
+/-- `primitives.hyper_residual.NEAR_IDENTITY_BUDGET` -/
+def hyperResidualNearIdentityBudget : Expr :=
+  (.ite (.flag .nearIdentity) (.require (.sum (.attr .depth) (.change 1)) .unit) .none)
 
 /-- `primitives.hyper_residual.DEPTH_DELTA` -/
 def hyperResidualDepthDelta : Expr :=
-  (.letE "sources" hyperResidualSources (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.letE "writes" (.sum (.sum (.ref "over_depth") (.var .factor)) hyperResidualWriteChange) (.letE "mixing" (.sum (.ref "over_depth") (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" hyperResidualSeenDeviation .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" hyperResidualTrained .nil))) true)) (.ref "sources")))) (.seq (.ite (.and (.strIn (.var .channel) ["prop_grown"]) (.and (.strIn (.var .depthHow) ["aligned"]) (.not (.absent (.change 0))))) (.require (.cat (.ref "writes") (.ref "mixing")) (.change 0)) .none) (.cat (.ref "writes") (.acting (.cons hyperResidualThrough (.cons (.ref "mixing") .nil)) [0] [1] false)))))))
+  (.letE "sources" hyperResidualSources (.letE "over_depth" (.sumGains (.attr .depth) (.var .depthHow)) (.letE "writes" (.sum (.sum (.ref "over_depth") (.var .factor)) hyperResidualWriteChange) (.letE "mixing" (.sum (.ref "over_depth") (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" hyperResidualSeenDeviation .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" hyperResidualTrained .nil))) true)) (.ref "sources")))) (.seq hyperResidualNearIdentityBudget (.seq (.ite (.and (.strIn (.var .channel) ["prop_grown"]) (.and (.strIn (.var .depthHow) ["aligned"]) (.not (.absent (.change 0))))) (.require (.cat (.ref "writes") (.ref "mixing")) (.change 0)) .none) (.cat (.ref "writes") (.acting (.cons hyperResidualThrough (.cons (.ref "mixing") .nil)) [0] [1] false))))))))
 
 /-- `primitives.hyper_residual.GRADIENT_MEAN` -/
 def hyperResidualGradientMean : Expr :=
@@ -557,7 +562,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `add` -/
 @[simp] def add : RuleSet where
-  forward := (.claim Claims.ADD_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) .nil)) false)
+  forward := (.ite (.flag .jointLaw) (.cat (.input 0) (.input 1)) (.claim Claims.ADD_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) .nil)) false))
   delta := (.claim Claims.ADD_BOUND (.cons "a" (.change 0) (.cons "b" (.change 1) .nil)) true)
   backward := .inputs [(.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false), (.claim Claims.ADD_BACKWARD (.cons "g" (.var .grad) .nil) false)]
   paramActivation := none
@@ -662,7 +667,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `hyper_residual` -/
 @[simp] def hyper_residual : RuleSet where
-  forward := (.seq (.ite (.and (.not (.absent (.attr .defect))) (.not (.le (.sum (.attr .defect) (.attr .depth)) .unit))) (.fail "{kind} {name}: the mixing {inputs[1]}'s column sums fall short of one at scale {defect}, which leaks the stream over {depth} blocks: its depth transfer is undetermined") .none) (.seq (.require hyperResidualDepthBound .unit) (.input 0)))
+  forward := (.seq (.ite (.and (.and (.not (.absent (.attr .defect))) (.not (.flag .nearIdentity))) (.not (.le (.sum (.attr .defect) (.attr .depth)) .unit))) (.fail "{kind} {name}: the mixing {inputs[1]}'s column sums fall short of one at scale {defect}, which leaks the stream over {depth} blocks: its depth transfer is undetermined") .none) (.seq (.require hyperResidualDepthBound .unit) (.input 0)))
   delta := (.ite (.and (.strIn (.var .channel) ["deviation"]) (.deviatingAlong "copy_axis")) hyperResidualDeviationDelta hyperResidualDepthDelta)
   backward := .inputs [(.maxOf (.claim Claims.COLUMN_SUBSTOCHASTIC_TRANSPORT (.cons "x" (.var .grad) .nil) false)), (.maxOf (.claim Claims.COEFFICIENT_GRADIENT (.cons "grad" (.var .grad) (.cons "count" hyperResidualFeatures (.cons "mean" (.sum (.input 0) hyperResidualGradientMean) (.cons "noise" (.input 0) (.cons "factor" .unit .nil))))) false)), (.maxOf (.claim Claims.COEFFICIENT_GRADIENT (.cons "grad" (.var .grad) (.cons "count" hyperResidualFeatures (.cons "mean" (.sum (.input 3) hyperResidualGradientMean) (.cons "noise" (.input 3) (.cons "factor" (.var .factor) .nil))))) false)), (.maxOf (.ite (.strIn (.var .gradientScale) ["training"]) (.claim Claims.WEIGHTED_SUM_COHERENT (.cons "size" (.var .copyAxisSize) (.cons "weight" (.input 2) (.cons "x" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.WEIGHTED_SUM_ORTHOGONAL (.cons "size" (.var .copyAxisSize) (.cons "weight" (.input 2) (.cons "x" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false)))]
   paramActivation := none
@@ -697,7 +702,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `mul` -/
 @[simp] def mul : RuleSet where
-  forward := (.claim Claims.MUL_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) .nil)) false)
+  forward := (.ite (.flag .jointLaw) (.claim Claims.MONOMIAL_EXPONENT (.cons "partial" (.input 0) (.cons "factor" (.input 1) .nil)) false) (.claim Claims.MUL_FORWARD (.cons "a" (.input 0) (.cons "b" (.input 1) .nil)) false))
   delta := (.claim Claims.MUL_DELTA (.cons "a" (.input 0) (.cons "da" (.change 0) (.cons "b" (.input 1) (.cons "db" (.change 1) .nil)))) true)
   backward := .inputs [(.claim Claims.MUL_BACKWARD (.cons "g" (.var .grad) (.cons "other" (.input 1) .nil)) false), (.claim Claims.MUL_BACKWARD (.cons "g" (.var .grad) (.cons "other" (.input 0) .nil)) false)]
   paramActivation := none

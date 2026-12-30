@@ -57,7 +57,7 @@ def _export(tmp_path, modules, source="", cases=None):
     return dump
 
 
-def build_replays(scratch, exes, modules, differential, eval_only):
+def build_replays(scratch, exes, modules, differential):
     tmp_path = Path(tempfile.mkdtemp(dir=scratch))
     recorded = tmp_path / "recorded"
     recorded.mkdir()
@@ -65,19 +65,13 @@ def build_replays(scratch, exes, modules, differential, eval_only):
 import sys
 import pytest
 
-eval_only = set({eval_only!r})
-
 class CheckReplay:
     def __init__(self):
         self.passed = set()
 
     @pytest.hookimpl(wrapper=True, tryfirst=True)
     def pytest_collection_modifyitems(self, items):
-        collected = {{item.nodeid for item in items}}
-        missing = eval_only - collected
-        if missing:
-            raise pytest.UsageError(f"Stale --deselect node ids: {{sorted(missing)}}")
-        self.expected = collected - eval_only
+        self.expected = {{item.nodeid for item in items}}
         return (yield)
 
     def pytest_runtest_logreport(self, report):
@@ -97,8 +91,7 @@ sys.exit(status)
     env.pop("PYTEST_ADDOPTS", None)
     proc = subprocess.run(
         [sys.executable, "-c", driver, "-q", "-n", "0", "-p", "no:cacheprovider",
-         f"--basetemp={tmp_path / 'differential'}", *(f"--deselect={nodeid}" for nodeid in eval_only),
-         *differential], cwd=ROOT, env=env,
+         f"--basetemp={tmp_path / 'differential'}", *differential], cwd=ROOT, env=env,
         capture_output=True, text=True, encoding="utf-8", timeout=3600)
     if proc.returncode:
         from tests.lean_runner import failure
@@ -114,6 +107,7 @@ sys.exit(status)
         cases = [json.loads(line) for line in lines]
         if not cases:
             raise AssertionError(f"no checked differential queries for {exe['name']}")
+        cases.sort(key=lambda case: len(case["query"]))     # the witness search stops at the first: cheap ones first
         dumps.append(_export(tmp_path / exe["name"], [exe["root"], *modules], cases=cases))
     digest = lean_build_fingerprint(tmp_path.parent.name.removeprefix("built-"))
     for dump in dumps:

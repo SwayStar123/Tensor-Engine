@@ -13,6 +13,7 @@
    The scalar projection (`scalar`, `scalar.*`): `Core/ScalarApi.lean`; `scalar.affine <program>` answers two bits
    (`Core/ScalarAffine.lean`): the output is affine in the inputs at a fixed parameter, and its input Jacobian reads
    no labelled constant.
+   `spectral <rows> <cols> <axes...>` checks all rays of the stacked fan family (`Core/Spectral.lean`).
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
@@ -26,12 +27,12 @@ import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Degree
 import TensorEngine.Core.Fold
 import TensorEngine.Core.MehlerApi
+import TensorEngine.Core.Memory
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.Premises
 import TensorEngine.Core.Projection
-import TensorEngine.Core.Rank
 import TensorEngine.Core.ScalarBoundsApi
 import TensorEngine.Core.ScalarKeysApi
 import TensorEngine.Core.ScalarSeries
@@ -39,7 +40,7 @@ import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
 import TensorEngine.Core.Slots
-import TensorEngine.Core.Step
+import TensorEngine.Core.Spectral
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.TimeProgramApi
@@ -122,7 +123,7 @@ def proved : List (String × List String) :=
    ("chart", ["TensorEngine.Core.Chart.compute_sound"]),
    ("chart.action", ["TensorEngine.Core.Chart.action_sound"]),
    ("chart.leaf", ["TensorEngine.Core.Chart.localSlope_sound"]),
-   ("chart.profile", ["TensorEngine.Core.Chart.profile_sound", "TensorEngine.Core.Chart.derivative_sound"]),
+   ("chart.profile", ["TensorEngine.Core.Chart.profile_sound"]),
    ("scalar.series", ["TensorEngine.Core.ScalarMap.Series.compute_sound"]),
    ("scalar.map", ["TensorEngine.Core.ScalarMap.degree_sound", "TensorEngine.Core.ScalarMap.scalar_sound",
      "TensorEngine.Core.ScalarMap.multiple_sound"]),
@@ -133,6 +134,7 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Premises.discharge_sound", "TensorEngine.Core.Premises.room_sound",
      "TensorEngine.Core.Premises.erasure_sound", "TensorEngine.Core.Premises.spread_sound",
      "TensorEngine.Core.Premises.contracted_sound", "TensorEngine.Core.Premises.consumed_sound"]),
+   ("chain.memory", ["TensorEngine.Core.Memory.memory_sound"]),
    ("copies", ["TensorEngine.Core.Copy.support_sound", "TensorEngine.Core.Copy.permute_sound",
      "TensorEngine.Core.Copy.anchor_sound", "TensorEngine.Core.Copy.contrast_zero"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
@@ -147,8 +149,11 @@ def proved : List (String × List String) :=
    ("param.support", ["TensorEngine.Core.ParamUse.coverage", "TensorEngine.Core.ParamUse.orientation",
      "TensorEngine.Core.ParamUse.outer"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
+   ("spectral", ["TensorEngine.Core.Cert.Spectral.classify_sound"]),
+   ("spectral-token", ["TensorEngine.Core.Cert.Spectral.tokenReply_sound"]),
    ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
+   ("separable.all", ["TensorEngine.Core.Separable.batch_agrees", "TensorEngine.Core.Separable.ownInputs_iff"]),
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
    ("moments", ["TensorEngine.Core.Cert.moment_sound_mul", "TensorEngine.Core.Cert.moment_sound_add",
      "TensorEngine.Core.Cert.moment_sound_norm"]),
@@ -233,11 +238,20 @@ def query (request : String) : Except String String :=
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
     | some "premise" => Premises.run.run' tokens.tail
+    | some "chain.memory" => Memory.run.run' tokens.tail
     | some "copies" => Copy.run.run' tokens.tail
+    | some "separable.all" => SeparableApi.runAll.run' tokens.tail
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "init.moment" => InitMoment.run.run' tokens.tail
     | some "param.support" => ParamUse.run.run' tokens.tail
+    | some "spectral-token" => match tokens.tail with
+      | rows :: cols :: count :: seq :: axes =>
+        .ok (toString (Cert.Spectral.tokenReply rows cols count seq axes))
+      | _ => .error "expected two matrix sides and a token count family"
+    | some "spectral" => match tokens.tail with
+      | rows :: cols :: axes => Cert.Spectral.reply rows cols axes
+      | _ => .error "expected two matrix sides"
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
     | some "quad" => GaussApi.run.run' tokens

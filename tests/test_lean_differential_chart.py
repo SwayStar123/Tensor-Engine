@@ -76,3 +76,12 @@ def test_quadrature_and_decoder_share_the_scalar_vocabulary():
             assert reply is None, fn
         else:
             assert reply is not None, fn
+
+
+def test_half_line_reading_crosses_the_query_boundary():
+    # Chart.onSide in Lean: a domain edge or pole off the input's half-line does not refuse it (compute_sound,
+    # profile_sound).
+    root = co("sqrt", X)
+    assert core.chart(root, 1) is None and core.chart(root, 1, -1) is None and core.chart(root, 1, 1) is not None
+    inv = co("div", q(1), co("add", X, q(1)))
+    assert core.chart_profile(inv, False, False) is None and core.chart_profile(inv, True, False) is not None

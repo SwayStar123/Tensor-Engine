@@ -430,16 +430,20 @@ class Decision(Choice):
 @dataclass(frozen=True)
 class Decided:
     """An obligation the engine decided itself (`Derivation.decided`): its ``name``, ``outcome`` and ``reason`` (the
-    derivation, bound or failure). A failed reading with a ``ray`` is refuted only on that witnessed ray."""
+    derivation, bound or failure). A failed reading with a ``ray`` is refuted only on that witnessed ray. ``at``: the op
+    outputs it was decided at (empty: every op; the certificate checker reads a premise's statement elsewhere)."""
     name: str
     outcome: Decision
     reason: str
     ray: str | None = None
+    at: tuple[str, ...] = ()
 
     def __post_init__(self):
         object.__setattr__(self, "outcome", _parse(self.outcome, Decision, False, "decision"))
         if not self.name or not self.reason or (self.ray is not None and not isinstance(self.ray, str)):
             raise ValueError(f"decided obligation {self.name!r}: a name and a reason, with an optional ray label")
+        if self.outcome is Decision.FAILED and self.at:
+            raise ValueError(f"decided obligation {self.name!r}: a failure is not scoped to ops")
 
 
 EXCHANGE_EXECUTION_ARITHMETIC = Stated(
@@ -769,7 +773,8 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
 
 GAUSSIAN_INIT_DRAWS = Stated(
     "Gaussian init draws",
-    "Every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. Gaussian (the default "
+    "Every draw the compiled init program (`Core/Netsor.lean`), tall or per-token backward band reads is i.i.d. Gaussian "
+    "(the default "
     "`InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero base constant: each "
     "matrix, the input embedding's column and any drawn bias; a zero-law bias reads as identically zero. The "
     "certificate checker then reads through the master theorem the init forward rows and output gradients the "
@@ -837,15 +842,36 @@ SUMMED_BACKWARD_NONCANCELLATION = Stated(
     "keeps one use's is `use-sum noncancellation`.",
 )
 
+MATRIX_FAN_SIZES = Stated(
+    "matrix fan leading sizes",
+    "On each growth ray every matrix extent divided by its declared power of width tends to its declared base "
+    "size. This allows bounded rounding error on growing extents, not a rounded reference size standing in for "
+    "a different leading constant. A trace alone does not establish this contract.",
+)
+
+TOKEN_PULLBACK = Stated(
+    "step-zero token pullback",
+    "At this use the standardized Gaussian draw is jointly independent of all other parameters, inputs, "
+    "buffers, noise and targets. These data determine the pre-use values and measurable input rows. The "
+    "actual initial cotangent is the jointly measurable partial derivative in the product panel of the sum "
+    "of declared per-entry losses, executing the bound downstream terms with the recorded token layout and "
+    "all remaining data held fixed. The number of tokens is polynomial on each covered ray. The finite "
+    "epsilon bound additionally requires actual token counts at most the declared count monomial and "
+    "actual fans at least the declared fan monomials; rounding need not preserve these inequalities.",
+)
+
 PRODUCT_SCALE_COEFFICIENT = Stated(
     "product scale coefficient",
     "The backward product W0^T g at a use `backward_scale` certifies is read at its CLT size s^2 fan_out ms(g) with "
-    "coefficient 1, every coordinate and slice alike. Only the whole vector's scale is certified (refereed on paper, "
-    "not in Lean): the coefficient and that delocalisation are assumed. Certified for a Gaussian source tall on the "
-    "whole family (any g, any training), else read only through causal products with Q queries per orientation fixed "
+    "coefficient 1, every coordinate and slice alike. Only the whole vector's scale is certified; "
+    "the coefficient and that delocalisation are assumed. The Gaussian band (claims.TALL_BACKWARD_SCALE) "
+    "applies for any g on growing fan-in rays with a strict limiting aspect gap and the stated matrix fan "
+    "leading sizes. The base need not be tall if the aspect tends to zero. Other routes: on paper through "
+    "causal products with Q queries per orientation fixed "
     "along the axes the traced uses carry and d* >= 4Q - 2 at the base build, within `backward_scale.band`, or at init "
     "per token for a source used once whose downstream is token-separable into per-entry loss laws, ln(3Q / delta) / "
-    "fan nonincreasing along every family axis and eps < 1 from the base build up, within band(1, aspect) "
+    "fan at most its base value and eps < 1 within the declared monomial envelope "
+    "(`step-zero token pullback`), within band(1, aspect) in the width limit "
     "(claims.PER_TOKEN_STEP0_BACKWARD, in Lean; the trained budget's Q is unchanged): Q is the base build's per-step "
     "count, a batch transfer at fixed width is not checked (eps grows like sqrt(log B / d*)). In training that Q "
     "counts the stated run length (`Assumptions.steps`): the premise is that the run length is fixed, the certificate "
@@ -1252,11 +1278,12 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "grown-map near identity",
     "For one K over every depth L and block l, on one common event, the grown map has ||A_l^(L) - I|| <= K / L "
     "(claims.FORCED_RESPONSE_NEAR_IDENTITY at p = -1); a multi-stream residual requires the same, its transport being "
-    "nonexpansive in l1, up to the stream count (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT; the e^K bound by discrete "
-    "Gronwall is not formalised), and does not supply it (an exact consensus mix still compounds (1 + a)^L). The "
-    "engine checks only a block's tested change against L^-1, which does not bound the sandwiched gate term W2^0 (D - "
-    "D0) W1^0, the init factors or each update's operator (`grown update operator`); claims.GROWN_STEP_CERTIFICATE's "
-    "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. Under a user-asserted fractional depth "
+    "nonexpansive in l1, up to the stream count (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT; for given writes and mixers "
+    "I + B_l^T / L with ||B_l||_2 <= K the stream transport's e^K bound is `HyperDepth.hyper_stack_near_identity`, "
+    "the branch's state dependence not covered), and does not supply it (an exact consensus mix still compounds "
+    "(1 + a)^L). The engine checks only a block's tested change against L^-1, which does not bound the sandwiched "
+    "gate term W2^0 (D - D0) W1^0, the init factors or each update's operator (`grown update operator`); "
+    "claims.GROWN_STEP_CERTIFICATE's sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. Under a user-asserted fractional depth "
     "coherence the per-block deviation is L^-(1 - beta/2), outside the claim, and the check is not applied. An update "
     "without the applied check states `grown response unchecked`.",
     special_cases=("grown_depth_certificate", "grown_step_certificate", "grown_block_jacobian"),
@@ -1517,8 +1544,10 @@ ROW_QUOTIENT_MOMENTS = Stated(
 
 INIT_SUM_SEPARATION = Stated(
     "init sum separation",
-    "The square-integrable summands at init satisfy E[XY] ≥ -ρ RMS(X) RMS(Y) for some uniform 0 ≤ ρ < 1. "
-    "Then noncancel_correlated gives the lower bound without requiring orthogonality.")
+    "A sum of exactly two square-integrable summands X, Y at init has E[XY] ≥ -ρ RMS(X) RMS(Y) for some uniform "
+    "0 ≤ ρ < 1. Then noncancel_correlated gives the lower bound without requiring orthogonality (pairwise ρ < 1 does "
+    "not keep three or more summands apart: three at pairwise correlation -1/2 can sum to zero). Where the core does "
+    "not show orthogonal addends, even where the engine decided them, the certificate reads this weaker premise.")
 
 SUM_SEPARATION = Stated(
     "signed sum separation",
@@ -1813,8 +1842,9 @@ ROW_SPACE_SHARE = Stated(
 
 COPY_TIE_PAIRING = Stated(
     "tied update read whole",
-    "The update of a parameter whose copies are an exact tie (`copies.ties`) is identical across them in exact "
-    "arithmetic, under `Core/Ties.lean`'s trusted hypotheses (`tied_trajectory`). Its pairing with an operand's copy "
+    "The update of a parameter with one dim on a copy axis that is an exact tie (`copies.ties`) is identical across "
+    "the copies in exact arithmetic, under `Core/Ties.lean`'s trusted hypotheses (`tied_trajectory`; over two dims it "
+    "is only c1 I + c2 11^T, read per copy). Its pairing with an operand's copy "
     "deviation is then zero but not formalised: the copy pass reads it at the whole update, an upper bound (BOUNDED, "
     "`NotMaximal`).",
 )
@@ -2548,7 +2578,8 @@ NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
     "The terms a sum's, a product's or a linear's change rule adds (an input's change beside another's, a factor's "
     "change on the other factor, their second-order product: `add_bound`, `mul_delta`, `gain_delta`; a linear's own "
-    "update dW x beside the grown part acting on the input's change, and their product) are pairwise nonnegatively "
+    "update dW x beside the grown part acting on the input's change, and their product; a norm gain's own update "
+    "y dG beside the gain acting on the normalised entries' change) are pairwise nonnegatively "
     "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it.")
 
 NONCANCELLING_SUM_TERMS = Stated(
@@ -3291,8 +3322,10 @@ COHERENT_AVERAGE = Stated(
     "also needs T <= c (q + 1), which leaves out the first ~T/c rows; weights <= 1 alone give only T^2 ms(P) <= T), "
     "and for the delta rule's unbounded scores under a fourth-moment reading E[(a_s v_s)^2] <~ E[a_s^2] E[v_s^2]; so "
     "the derived multipliers and lrs are on the stable side."
-    " It is attained while that cross moment is Theta(1) and the effective count is the declared one (a decayed memory"
-    " averages O(1) positions: the read is smaller). The cross moment's size is a statistic of the data and init laws,"
+    " It is attained while that cross moment is Theta(1) with one sign across the averaged positions, each term's"
+    " second moment within a constant of its square (`coherent_sum_lower`: means of alternating sign cancel), and the"
+    " effective count is the declared one (a decayed memory averages O(1) positions: the read is smaller). The cross"
+    " moment's size is a statistic of the data and init laws,"
     " not derived: the constants read from it refuse. Sums the backward takes through such an average are still read "
     "as CLT sums at the init gradient scale (executed flatter); the training scale reads them aligned")
 
@@ -3329,8 +3362,9 @@ GRAM_ACROSS_POSITIONS = Stated(
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
     "|Z_ij| <= H with H bounded independently of the scaling axes and 4 exp(8 H) eps <= 1: entries are Theta(1/n) "
-    "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is 4^iters-type and "
-    "reads row sums <= 1 (eps > 0 leaves 1 - eps / (sum x + eps)); the "
+    "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is uniform in the "
+    "iteration count (claims.SINKHORN_STEP_DERIVATIVE) and reads row sums <= 1 (eps > 0 leaves 1 - eps / (sum x + "
+    "eps)); the "
     "column-sum defect follows claims.SINKHORN_COLUMN_SENSITIVITY (eps <= 1/2, real arithmetic); a growing logit "
     "range (sharpening) makes these rules under-estimates")
 
@@ -3532,6 +3566,56 @@ ORTHOGONAL_TERMS = Stated(
     "(E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), as a contraction takes its coordinates; the "
     "parity analysis shows only E[w_i x_i] = 0, and terms built from rows of one random matrix are orthogonal, others "
     "need not be: correlated stream gradients under a positive write add coherently")
+
+STREAM_CONSENSUS = Stated(
+    "stream consensus",
+    "The mixing's entry floor (its mixing bound) gives a contraction gap bounded below, so the streams' disagreement "
+    "stays within O(one block's write) plus the column sums' spread times the mean (geometric memory, "
+    "claims.HYPER_STREAM_DEVIATION), not accumulated over depth; at leading order in depth the mixing's parameters "
+    "then reach the consensus only through its column and row sums' defects (a theorem on paper, not verified).")
+
+
+NEAR_IDENTITY_SKIP = Stated(
+    "near-identity mixing",
+    "the mixing is the identity (its recorded table, checked) plus a learned part D, whose solved init scale times "
+    "the depth is checked O(1) (`defn.premises.post_solve_premises`); at every step the mixing before the step has "
+    "stream cost n (u + v) (entry bound u, stream sensitivity v, HyperDepth.Dynamic.Cost) and the scaled writes "
+    "stream Lipschitz constants g, summed over the blocks to O(1) (the budget row reads D's typical change and "
+    "response to stream changes, not these sup bounds), and the comparison path stays bounded with bounded prefix "
+    "defects; then the executed stack's deviation is at most e^C (initial difference + prefix defect) "
+    "(HyperDepth.Dynamic.hyper_stack_dynamic), forward; the transport and backward reads "
+    "(claims.COLUMN_SUBSTOCHASTIC_TRANSPORT's exponent) take that e^C bound, the backward one as the adjoint of the "
+    "e^C-Lipschitz forward map (not formalised)")
+
+MIXER_ROW_BOUND = Stated(
+    "mixer row bound",
+    "the learned part of a near-identity mixing is W rmsnorm(stream) + b, whose per-step change has cost n (B + 2 K) "
+    "for K = max_jk sqrt(m) ||dW_jk||_2 (dW_jk the step of the row giving entry jk, m the stream's coordinates) and "
+    "B = max |db| (HyperDepth.Dynamic.projected_cost); the rows' step is taken aligned with the normalised stream, so "
+    "K is the change's entry scale (an unaligned step's entry change can be below K by up to sqrt(m))")
+
+MIXER_STREAM_SENSITIVITY = Stated(
+    "mixer stream sensitivity",
+    "the learned part of a near-identity mixing changes, per step, by a function of the stream whose stream "
+    "sensitivity is at most its entry change (n (u' + v') at most its entry scale, HyperDepth.Dynamic.Cost); proved "
+    "given row bounds for an RMS-normalised affine producer, W rmsnorm(stream) + b (HyperDepth.Dynamic."
+    "projected_cost: n (B + 2 K)), not this one")
+
+ORTHOGONAL_BLOCK_DEVIATIONS = Stated(
+    "orthogonal block deviations",
+    "At init under near-identity mixing, for untied blocks passing `roles.centered_additions` we assume that "
+    "given earlier blocks the learned perturbation has zero mean and a law-preserving local flip gives the "
+    "recorded parities making the write times the branch odd. We also assume pairwise orthogonality across "
+    "blocks of the actual added copy deviations after transport, despite within-block reuse and possible "
+    "dependence of later mixings on earlier writes (claims.HYPER_DEVIATION_SUM); otherwise we sum coherently.")
+
+FORCING_ALONG_THE_MEAN = Stated(
+    "forcing along the mean",
+    "a near-identity mixing's column-sum forcing moves copy k by s_k m_l along block l's input mean; a reader blind to "
+    "the scale of the copies' combination (a norm after a mix over them) sees it only through m_l's part off the "
+    "read's mean. We assume this site's ratio (`copies.mean_drift`: coherent writes over full depth relative to the "
+    "stream at init, in training the larger of that and the relative stream change) bounds all relevant later drift, "
+    "including other updates' writes. We read that drift in full off the read's mean, times s_k (`copies.projected`).")
 
 TYPICAL_MASK_COUNTS = Stated(
     "typical masked counts",

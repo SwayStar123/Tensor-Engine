@@ -195,6 +195,7 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     f["slots"] = ("|".join(map(token, at["slots"])) or "-") if "slots" in at else "-"
     f["memory"] = opt(at.get("memory"), enc)
     f["erase"] = "1" if at.get("erase") else "0"
+    f["near_identity"] = "1" if at.get("near_identity") else "0"
     f["defect"] = opt(at.get("defect"), enc)
     f["copy_axis"] = token(at["copy_axis"].name) if "copy_axis" in at else "-"
     f["copy_axis_size"] = opt(at["copy_axis"].size, enc) if "copy_axis" in at else "_"

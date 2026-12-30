@@ -93,8 +93,8 @@ from .fx_rewrites import (CLAMPS, AugmentedProxy, canonical_activations, canonic
                           parameter_repeats_as_broadcast, parameter_splits_as_indexing, positional_shapes,
                           slice_writes_as_cat, stacks_as_cat, summed_stacks_promote_nothing)
 from .objectives import REDUCTIONS, Objective
-from .graph import (DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, IdMap, Op, Param, Reduction, Tensor,
-                    count_value)
+from .graph import (DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, IdMap, Op, Param, Reduction, StorageOrder,
+                    Tensor, count_value)
 from .init_law import InitLaw, base_law, matrices
 from .norm_ball import NormBall
 from .param_geometry import contracted
@@ -6622,7 +6622,7 @@ class _Builder:
         out = self.dim(*self.sizes(n, -1))
         name = f"{path}.weight"
         storage = self.parameter_storage_shape(name)
-        parameter_map = ParameterMap(0.0, 1.0, torch.t, (), False, storage, (1, 0))
+        parameter_map = ParameterMap(0.0, 1.0, StorageOrder((1, 0)), (), False, storage, (1, 0))
         y = self.param_linear(ids, out, name, mod.weight, n.name, parameter_map=parameter_map)
         self.parameter_use(y, Value(None, [], kind="param", param=name, parameter_map=parameter_map))
         y.producer.attrs["execution_transpose"] = False
@@ -7375,11 +7375,14 @@ class _Builder:
         axes = self.rebase_position_lineage(ids.axes, encoded, ids_node)
         encoded.layout = self.input_layout(encoded, axes + [Axis("feat", vocab)])
         out = self.dim(*(shape[1] for shape in shapes))
-        parameter_map = weight.parameter_map or ParameterMap(
-            0.0, 1.0, _identity, (), False, self.parameter_storage_shape(weight.param), (0, 1))
-        weight = replace(weight, parameter_map=replace(
-            parameter_map, apply=_Composed(parameter_map.apply, torch.t),
-            axes=tuple(reversed(parameter_map.axes))))
+        swap = StorageOrder((1, 0))
+        parameter_map = weight.parameter_map
+        if parameter_map is None:
+            parameter_map = ParameterMap(0.0, 1.0, swap, (), False, self.parameter_storage_shape(weight.param), swap.order)
+        else:
+            parameter_map = replace(parameter_map, apply=_Composed(parameter_map.apply, swap),
+                                    axes=tuple(reversed(parameter_map.axes)))
+        weight = replace(weight, parameter_map=parameter_map)
         y = self.param_linear(encoded, out, weight.param, self.params[0][weight.param], n.name,
                               parameter_map=weight.parameter_map)
         self.parameter_use(y, weight)

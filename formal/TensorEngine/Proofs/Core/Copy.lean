@@ -121,6 +121,37 @@ def Respects (axis : Nat) : Action → Prop
   | .indexed axes => axis ∉ axes
   | .port s u => (s = axis ↔ u = axis)
   | .table a rows => a = axis → Same rows
+  | .pair a n ids => a = axis → ∀ σ : Nat → Nat, (∀ i < n, σ i < n) → (∀ i < n, ∀ j < n, σ i = σ j → i = j) →
+      ∀ i < n, ∀ j < n, entry n ids (σ i) (σ j) = entry n ids i j
+
+/-- A table that passes `jointlySymmetric` is fixed by every permutation of its two axes taken together. -/
+theorem jointlySymmetric_sound {n : Nat} {ids : List Nat} (h : jointlySymmetric n ids)
+    {σ : Nat → Nat} (into : ∀ i < n, σ i < n) (inj : ∀ i < n, ∀ j < n, σ i = σ j → i = j)
+    {i j : Nat} (hi : i < n) (hj : j < n) : entry n ids (σ i) (σ j) = entry n ids i j := by
+  simp only [jointlySymmetric, Bool.and_eq_true] at h
+  obtain ⟨⟨-, hd⟩, ho⟩ := h
+  have off {a b : Nat} (ha : a < n) (hb : b < n) (ne : a ≠ b) : entry n ids a b ∈ offDiagonal n ids :=
+    List.mem_flatMap.mpr ⟨a, List.mem_range.mpr ha,
+      List.mem_map.mpr ⟨b, List.mem_filter.mpr ⟨List.mem_range.mpr hb, by simpa using Ne.symm ne⟩, rfl⟩⟩
+  by_cases e : i = j
+  · subst e
+    exact same hd _ (List.mem_map.mpr ⟨σ i, List.mem_range.mpr (into i hi), rfl⟩) _
+      (List.mem_map.mpr ⟨i, List.mem_range.mpr hi, rfl⟩)
+  · exact same ho _ (off (into i hi) (into j hj) fun h => e (inj i hi j hj h)) _ (off hi hj e)
+
+private theorem respects_of_allows {axis : Nat} {a : Action} (h : allows axis a) : Respects axis a := by
+  cases a with
+  | symmetric => trivial
+  | indexed axes => simpa [allows, Respects] using h
+  | port s u => simpa [allows, Respects] using h
+  | table b rows =>
+    intro eq
+    simp only [allows, eq, bne_self_eq_false, Bool.false_or] at h
+    exact same h
+  | pair b n ids =>
+    intro eq σ into inj i hi j hj
+    simp only [allows, eq, bne_self_eq_false, Bool.false_or] at h
+    exact jointlySymmetric_sound h into inj hi hj
 
 theorem permute_sound (axis : Nat) (π : A → A) (ops : List (Action × (A → A)))
     (law : ∀ op ∈ ops, Respects axis op.1 → ∀ x, op.2 (π x) = π (op.2 x))
@@ -130,12 +161,7 @@ theorem permute_sound (axis : Nat) (π : A → A) (ops : List (Action × (A → 
   | nil => rfl
   | cons op ops ih =>
     simp only [List.map_cons, List.all_cons, Bool.and_eq_true] at ok
-    have localLaw : Respects axis op.1 := by
-      have h := ok.1
-      generalize op.fst = a at h ⊢
-      cases a <;> simp [allows, Respects] at h ⊢ <;> try assumption
-      · exact fun eq => same (h.resolve_left (by simp [eq]))
-    simp only [List.foldl_cons, law op (by simp) localLaw]
+    simp only [List.foldl_cons, law op (by simp) (respects_of_allows ok.1)]
     exact ih (fun o ho => law o (by simp [ho])) ok.2 _
 
 variable {R : Type} [CommRing R]

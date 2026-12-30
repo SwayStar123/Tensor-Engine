@@ -32,7 +32,7 @@ theorem sinkhorn_zero_const (iters : ℕ) (eps : ℝ) :
 
 /-- Zero logits, `eps > 0`, `iters ≥ 2` and a centred nonzero write: the mixer has equal entries and annihilates
 zero-sum vectors, its column defect is at least `eps/(n+eps)`, the streams stay within the radius
-`R = ‖X 0‖ + ‖write‖ (n+eps)/eps` of `sinkhorn_stack_sup_geom`, the write forcing and the defect forcing
+`R = ‖X 0‖ + ‖write‖ (n+eps)/eps` (`sinkhorn_stack_mass_geom`'s, relaxed), the write forcing and the defect forcing
 `√n √d · 4 eps · R` are positive, and `sinkhorn_stack_disagreement`'s bounds hold for every `g hβ ≤ 1`. -/
 theorem sinkhorn_zero_logit_witness (L : ℕ) {iters : ℕ} {eps : ℝ} (hiters : 2 ≤ iters) (heps : 0 < eps)
     (hsmall : 4 * eps ≤ 1) (X : ℕ → Fin n → Fin d → ℝ) (c : Fin n → ℝ) (b : Fin d → ℝ) (σ g hβ : ℝ)
@@ -72,11 +72,18 @@ theorem sinkhorn_zero_logit_witness (L : ℕ) {iters : ℕ} {eps : ℝ} (hiters 
     exact le_trans (by linarith) (le_abs_self _)
   have hR : ∀ l, ‖X l‖ ≤ R := by
     intro l
-    have hgeom := sinkhorn_stack_sup_geom heps hiters (fun _ _ _ => 0) X (fun _ => c) (fun _ => b) W hX
+    have hgeom := sinkhorn_stack_mass_geom heps hiters (fun _ _ _ => 0) X (fun _ => c) (fun _ => b) W hX
       (fun _ => le_rfl) l
-    have hq1 : ((n : ℝ) / (n + eps)) ^ l ≤ 1 :=
-      pow_le_one₀ (by positivity) ((div_le_one (by positivity)).2 (by linarith))
+    have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+    have hen : 0 < eps / n := by positivity
+    have hq1 : (1 / (1 + eps / n + eps ^ 2)) ^ l ≤ 1 :=
+      pow_le_one₀ (by positivity) ((div_le_one (by positivity)).2 (by nlinarith [sq_nonneg eps]))
+    have hmem : (1 + eps / n + eps ^ 2) / (eps / n + eps ^ 2) ≤ (n + eps) / eps := by
+      rw [div_le_div_iff₀ (by positivity) heps]
+      have hng : (n : ℝ) * (eps / n + eps ^ 2) = eps + n * eps ^ 2 := by field_simp
+      nlinarith [hng, mul_nonneg hn'.le (sq_nonneg eps)]
     have := mul_le_of_le_one_left (norm_nonneg (X 0)) hq1
+    have := mul_le_mul_of_nonneg_left hmem (norm_nonneg (fun k r => σ * (c k * b r)))
     linarith
   have hcen : 0 < ∑ k, (c k - (n : ℝ)⁻¹ * ∑ j, c j) ^ 2 := by
     by_contra h
