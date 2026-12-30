@@ -15,7 +15,7 @@ from tests.plants.map_mode import File, listing, read, threaded
 PLANTS = {}
 CROSS = ("hidden", "discovery", "entry_type")
 LOCAL = ("bytes", "memo", "cwd", "absolute")
-SAME = ("same", "restore", "property", "ephemeral", "rename", "handle")
+SAME = ("same", "restore", "property", "ephemeral", "rename", "handle", "replace")
 
 # Distinct wrappers: one stale history must not make a different fault pass.
 @functools.cache
@@ -126,9 +126,14 @@ def same_bucket(case):
         reader = functools.cache(read)
     else:
         reader = within[case]
-    if warm and case == "handle":
-        with path.open("r+b", buffering=0) as writer:
+    if warm and case in ("handle", "replace"):
+        stage = path if case == "handle" else path.with_name("stage")
+        with stage.open("wb", buffering=0) as writer:
+            writer.write(b"a")
+            if stage != path:
+                stage.replace(path)
             assert reader(path) == "a"
+            writer.seek(0)
             writer.write(b"b")
             if reader(path) == "b":
                 assert (read_stamp.REPO / "AGENTS.md").read_bytes()
