@@ -106,13 +106,16 @@ theorem lookup_mem_keys {β : Type} {l : List (String × β)} {u : String} {e : 
 
 /-! ### Gradient rows -/
 
-def Port.cls (v : Port) (w : Nat) : Cls := match v with
-  | .row e => .row w e 0
-  | .band es => .band w es 0
+/-- A port's class at the node's (band, lane) labels. -/
+def Port.cls (v : Port) (w : Nat × Nat) : Cls := match v with
+  | .row e => .row w.2 e 0
+  | .band es => .band w.2 es 0
+  | .rows es => .rows w.1 w.2 es 0
 
 def Port.val (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) (r : Nat) : Port → ℝ
   | .row e => p.ev p.zeroVec μ W e i
   | .band es => n * p.ev p.zeroVec μ W (es.getD r (.lit 0)) i
+  | .rows es => p.ev p.zeroVec μ W (es.getD r (.lit 0)) i
 
 /-- A reader's cotangent at the width coordinate i or finite coordinate r. -/
 def rowVal (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (l : Wires) (u : String)
@@ -122,28 +125,42 @@ def rowVal (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
 theorem Port.val_plus (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (i : Fin n) (r : Nat)
     {a : Option Port} {b total : Port} (hs : Port.plus a b = some total) :
     total.val p μ W i r = a.elim 0 (Port.val p μ W i r) + b.val p μ W i r := by
-  rcases a with _ | (d | ds)
+  rcases a with _ | (d | ds | ds)
   · obtain rfl := Option.some.inj hs
     simp [Option.elim]
   · cases b with
     | row e =>
       obtain rfl := Option.some.inj hs
       exact p.ev_add _ _ _ _ _
-    | band _ => contradiction
-  cases b with
-  | row _ => contradiction
-  | band es =>
-    simp only [Port.plus] at hs
-    split at hs
-    next he =>
-      obtain rfl := Option.some.inj hs
-      have hsize := beq_iff_eq.mp he
-      by_cases hr : r < ds.size
-      · have h' : r < es.size := hsize ▸ hr
-        simp [Port.val, Option.elim, Array.getD_eq_getD_getElem?, hr, h', Prog.ev_add, mul_add]
-      · have h' : ¬r < es.size := hsize ▸ hr
-        simp [Port.val, Option.elim, Array.getD_eq_getD_getElem?, hr, h', Prog.ev_lit]
-    · contradiction
+    | band _ | rows _ => contradiction
+  · cases b with
+    | row _ | rows _ => contradiction
+    | band es =>
+      simp only [Port.plus] at hs
+      split at hs
+      next he =>
+        obtain rfl := Option.some.inj hs
+        have hsize := beq_iff_eq.mp he
+        by_cases hr : r < ds.size
+        · have h' : r < es.size := hsize ▸ hr
+          simp [Port.val, Option.elim, Array.getD_eq_getD_getElem?, hr, h', Prog.ev_add, mul_add]
+        · have h' : ¬r < es.size := hsize ▸ hr
+          simp [Port.val, Option.elim, Array.getD_eq_getD_getElem?, hr, h', Prog.ev_lit]
+      · contradiction
+  · cases b with
+    | row _ | band _ => contradiction
+    | rows es =>
+      simp only [Port.plus] at hs
+      split at hs
+      next he =>
+        obtain rfl := Option.some.inj hs
+        have hsize := beq_iff_eq.mp he
+        by_cases hr : r < ds.size
+        · have h' : r < es.size := hsize ▸ hr
+          simp [Port.val, Option.elim, Array.getD_eq_getD_getElem?, hr, h', Prog.ev_add]
+        · have h' : ¬r < es.size := hsize ▸ hr
+          simp [Port.val, Option.elim, Array.getD_eq_getD_getElem?, hr, h', Prog.ev_lit]
+      · contradiction
 
 theorem lookup_snoc_ne {β : Type} {l : List (String × β)} {u t : String} (hu : u ≠ t) (e : β) :
     (l ++ [(t, e)]).lookup u = l.lookup u := by
@@ -198,6 +215,7 @@ theorem rowVal_addGrad (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ
 inductive Contribution : Cls → Cot → Port → Prop
   | row (w w' : Nat) (e d : Expr) (x : ℚ) : Contribution (.row w e x) (.row w' d 0) (.row d)
   | band (o o' : Nat) (es ds : Array Expr) (x : ℚ) : Contribution (.band o es x) (.band o' ds 1) (.band ds)
+  | rows (o w o' w' : Nat) (es ds : Array Expr) (x : ℚ) : Contribution (.rows o w es x) (.rows o' w' ds 0) (.rows ds)
 
 theorem inputGrad_ok {C : Ctx} {cs : Array Cls} {cots : Array Cot} {bw bw' : Wires} {m : Nat}
     (h : inputGrad (m := Except Refusal) C cs cots bw m = .ok bw') :
@@ -374,7 +392,7 @@ def FwdStep (c : Cert) (p : Prog) (D : String) (f f' : Fwd) (g : GOp) (j : Nat) 
       (∀ a < cs.size, ∀ f0, cs.getD a default = .sel f0 →
         (t.labelsOf t.term.root).any (axOf c g D t · == some .fixed) = false) ∧
       (∀ r o k e, f.readout = some (r, o, k, e) → o ∉ g.ins) ∧ f'.cls = f.cls ++ [(g.out, cs)] ∧
-      ((∃ w, ∃ e : Port, cs.getD t.term.root default = e.cls w ∧ f'.fw = f.fw ++ [(g.out, e)] ∧ f'.readout = f.readout) ∨
+      ((∃ w : Nat × Nat, ∃ e : Port, cs.getD t.term.root default = e.cls w ∧ f'.fw = f.fw ++ [(g.out, e)] ∧ f'.readout = f.readout) ∨
         ∃ o k e q u₀, cs.getD t.term.root default = .ro o k e 0 ∧ f.readout = none ∧ g.param = some q ∧
           size c g "pin" = .ok 1 ∧ size c g "pout" = .ok 0 ∧
           gauge c g q = .ok readoutGauge ∧ g.ins = [u₀] ∧ f.fw.lookup u₀ = some (.row e) ∧ idxIn p.params q = .ok k ∧
@@ -460,21 +478,29 @@ theorem fwdOp_ok {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : 
   · simp only [Bool.and_eq_true, not_and] at h6
     rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem ha, Option.getD_some] at hs
     simpa using h6 (Array.any_eq_true.2 ⟨a, ha, by simp [hs]⟩)
-  rcases hroot : cs.getD t.term.root default with ⟨w, e, x⟩ | ⟨e, x⟩ | _ | f0 | ⟨o, k, e, x⟩ | ⟨w, es, x⟩
+  rcases hroot : cs.getD t.term.root default with ⟨w, e, x⟩ | ⟨e, x⟩ | _ | f0 | ⟨o, k, e, x⟩ | ⟨w, es, x⟩ |
+    ⟨o, w, es, x⟩
   all_goals simp only [hroot] at h
   · obtain ⟨h7, h⟩ := ite_throw h
     simp only [pure_ok_iff] at h
     subst h
     simp only [bne_iff_ne, ne_eq, not_not] at h7
     subst h7
-    exact ⟨rfl, Or.inl ⟨w, .row e, rfl, rfl, rfl⟩⟩
+    exact ⟨rfl, Or.inl ⟨(0, w), .row e, rfl, rfl, rfl⟩⟩
   rotate_right
   · obtain ⟨h7, h⟩ := ite_throw h
     simp only [pure_ok_iff] at h
     subst h
     simp only [bne_iff_ne, ne_eq, not_not] at h7
     subst h7
-    exact ⟨rfl, Or.inl ⟨w, .band es, rfl, rfl, rfl⟩⟩
+    exact ⟨rfl, Or.inl ⟨(o, w), .rows es, rfl, rfl, rfl⟩⟩
+  rotate_right
+  · obtain ⟨h7, h⟩ := ite_throw h
+    simp only [pure_ok_iff] at h
+    subst h
+    simp only [bne_iff_ne, ne_eq, not_not] at h7
+    subst h7
+    exact ⟨rfl, Or.inl ⟨(0, w), .band es, rfl, rfl, rfl⟩⟩
   · refuse h
   · refuse h
   · refuse h
@@ -508,7 +534,7 @@ theorem fwdOp_ok {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : 
     | row e' =>
       have : e' = e := by simpa [hl, Port.row?] using h10
       rw [this]
-    | band _ => simp [hl, Port.row?] at h10
+    | band _ | rows _ => simp [hl, Port.row?] at h10
 
 /-! ### Rows -/
 
@@ -531,7 +557,7 @@ theorem find_width (l : Wires) (hn : (l.map Prod.fst).Nodup) (u : String) (b b' 
       · subst t
         cases b <;> cases b' <;> simp [Port.row?]
       · simp [beq_eq_false_iff_ne.2 ht, beq_eq_false_iff_ne.2 (Ne.symm ht)]
-    | band es =>
+    | band es | rows es =>
       change (l.filterMap fun (t,v) => v.row?.map (Row.mk t b)).find? _ = _
       rw [ih]
       by_cases ht : u = t
@@ -681,7 +707,7 @@ theorem fw_later {c : Cert} {p : Prog} {D : String} (hnd : (c.ops.map (·.out)).
 
 theorem input_cls {p : Prog} {C : Ctx} (hsrc : C.src.get = source C.c C.g) {fw : Wires} {pre : Array Cls} {m k : Nat} {ls : List Nat}
     {cl : Cls} (hnd : C.t.nd m = .input k ls) (h : C.node (Entries.lookup p) fw pre m = .ok cl) :
-    ∃ u, C.g.ins[k]? = some u ∧ ((∃ e : Port, ∃ w, fw.lookup u = some e ∧ cl = e.cls w) ∨
+    ∃ u, C.g.ins[k]? = some u ∧ ((∃ e : Port, ∃ w : Nat × Nat, fw.lookup u = some e ∧ cl = e.cls w) ∨
       (fw.lookup u = none ∧ produced C.c u = false ∧ ∃ f, cl = .sel f)) := by
   unfold Ctx.node at h
   simp only [hnd, hsrc, Ctx.read_eq] at h
@@ -692,13 +718,21 @@ theorem input_cls {p : Prog} {C : Ctx} (hsrc : C.src.get = source C.c C.g) {fw :
   | some u =>
     simp only [hu] at h
     refine ⟨u, rfl, ?_⟩
-    rcases he : fw.lookup u with _ | (e | es)
+    rcases he : fw.lookup u with _ | (e | es | es)
+    rotate_right
+    · simp only [he] at h
+      split at h
+      next o w _ =>
+        split at h
+        · exact Or.inl ⟨.rows es, (o, w), rfl, ((pure_ok_iff _ _).1 h).symm⟩
+        · refuse h
+      · refuse h
     rotate_right
     · simp only [he] at h
       split at h
       next o ho =>
         split at h
-        · exact Or.inl ⟨.band es, o, rfl, ((pure_ok_iff _ _).1 h).symm⟩
+        · exact Or.inl ⟨.band es, (0, o), rfl, ((pure_ok_iff _ _).1 h).symm⟩
         · refuse h
       · refuse h
     rotate_right
@@ -707,7 +741,7 @@ theorem input_cls {p : Prog} {C : Ctx} (hsrc : C.src.get = source C.c C.g) {fw :
       | none => cases hf : oneOf C.ax .fixed (C.t.labelsOf m) <;> simp [he, hw, hf] at h
       | some w =>
         simp only [he, hw] at h
-        exact Or.inl ⟨.row e, w, rfl, ((pure_ok_iff _ _).1 h).symm⟩
+        exact Or.inl ⟨.row e, (0, w), rfl, ((pure_ok_iff _ _).1 h).symm⟩
     · cases hf : oneOf C.ax .fixed (C.t.labelsOf m) with
       | none => cases hw : oneOf C.ax .width (C.t.labelsOf m) <;> simp [he, hw, hf] at h
       | some f =>
@@ -742,7 +776,8 @@ structure ClsOk (g : GOp) (t : Valued) (cs : Array Cls) : Prop where
   rf : rootFixed c g t = true → ∀ a < t.term.nodes.size, ∀ f, cs.getD a default ≠ .sel f
   root : nodeMove c y g t t.term.root = 0
   ins : ∀ m < t.term.nodes.size, ∀ k ls u, t.nd m = .input k ls → g.ins[k]? = some u →
-    ((∃ w, ∃ v : Port, cs.getD m default = v.cls w ∧ produced c u = true ∧ (wires c p false).lookup u = some v) ∨
+    ((∃ w : Nat × Nat, ∃ v : Port, cs.getD m default = v.cls w ∧ produced c u = true ∧
+      (wires c p false).lookup u = some v) ∨
       (produced c u = false ∧ ∃ f, cs.getD m default = .sel f))
 
 /-- The readout the forward pass `F` records, set at op `r`: its fields, input `u₀`, base constant and root. -/
@@ -760,7 +795,7 @@ def OpDone (F : Fwd) (k : Nat) (g : GOp) : Prop :=
       F.fw.lookup g.out = none) ∨
     ∃ t cs, termOf g = some t ∧ F.cls.lookup g.out = some cs ∧ ClsOk c p μ y W D g t cs ∧
       (∀ x, F.readout = some x → x.1 < k → x.2.1 ∉ g.ins) ∧
-      ((∃ w, ∃ e : Port, cs.getD t.term.root default = e.cls w ∧ F.fw.lookup g.out = some e) ∨
+      ((∃ w : Nat × Nat, ∃ e : Port, cs.getD t.term.root default = e.cls w ∧ F.fw.lookup g.out = some e) ∨
         ∃ o kk e, cs.getD t.term.root default = .ro o kk e 0 ∧ F.readout = some (k, g.out, kk, e) ∧
           F.fw.lookup g.out = none))
 
@@ -990,11 +1025,25 @@ theorem rootFixed_other {g : GOp} {t : Valued} {w : Nat} {s : Ax} (hs : s ≠ .f
   rw [hu l hl (by rw [hf]; simp), hw] at hf
   exact hs (Option.some.inj hf)
 
-theorem port_not_fixed {g : GOp} {t : Valued} {w : Nat} {v : Port}
+theorem rootFixed_rows {g : GOp} {t : Valued} {o w : Nat}
+    (h : bandRow (axAt c g t) (t.labelsOf t.term.root) = some (o, w)) : rootFixed c g t = false := by
+  obtain ⟨-, -, hox, hwx, hu⟩ := bandRow_spec h
+  unfold rootFixed
+  rw [List.any_eq_false]
+  intro l hl hf
+  have hf : axAt c g t l = some Ax.fixed := by simpa using hf
+  rcases hu l hl (by rw [hf]; simp) with rfl | rfl
+  · rw [hox] at hf
+    cases hf
+  · rw [hwx] at hf
+    cases hf
+
+theorem port_not_fixed {g : GOp} {t : Valued} {w : Nat × Nat} {v : Port}
     (h : FInv c p μ y W g t t.term.root (v.cls w)) : rootFixed c g t = false := by
   cases v
   · exact rootFixed_other (by decide : Ax.width ≠ .fixed) h.1
   · exact rootFixed_other (by decide : Ax.band ≠ .fixed) h.1
+  · exact rootFixed_rows h.1
 
 theorem rootFixed_ro {g : GOp} {t : Valued} {o : Nat}
     (h : oneOf (axAt c g t) .fixed (t.labelsOf t.term.root) = some o) : rootFixed c g t = true := by
@@ -1100,7 +1149,7 @@ theorem input_vjp {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y W 
   have hsw := (sweep_inv O.setup hfi hw hB hs).2.2
   refine foldlM_range_sum _ (fun b => rowVal p (modelAt c p μ y n) W b u i r) _ (fun m hm b b' hst => ?_) h
   have hinput : ∀ k ls, t.nd m = .input k ls → g.ins[k]? = some u →
-      (∃ w, ∃ v : Port, cs.getD m default = v.cls w ∧ (wires c p false).lookup u = some v) := by
+      (∃ w : Nat × Nat, ∃ v : Port, cs.getD m default = v.cls w ∧ (wires c p false).lookup u = some v) := by
     intro k ls hnd hk
     rcases O.ins m hm k ls u hnd hk with ⟨w,v,hv,_,hl⟩ | ⟨hp,_⟩
     · exact ⟨w,v,hv,hl⟩
@@ -1165,7 +1214,7 @@ theorem input_vjp {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y W 
 /-- One backward step adds the op's VJP to each input's cotangent. -/
 theorem bwd_step {F : Fwd} {BW bw bw' : Wires} (hr : PortLayout c p F BW) {g : GOp} {t : Valued}
     {cs : Array Cls} (ht : termOf g = some t) (hcs : F.cls.lookup g.out = some cs) (O : ClsOk c p μ y W D g t cs)
-    (hroot : (∃ w, ∃ e : Port, cs.getD t.term.root default = e.cls w ∧ F.readout.any (·.2.1 == g.out) = false) ∨
+    (hroot : (∃ w : Nat × Nat, ∃ e : Port, cs.getD t.term.root default = e.cls w ∧ F.readout.any (·.2.1 == g.out) = false) ∨
       ∃ o, cs.getD t.term.root default = .ro o p.scale p.readout 0 ∧ F.readout.any (·.2.1 == g.out) = true)
     (hfin : BW.lookup g.out = bw.lookup g.out) (h : bwdOp (Entries.lookup p) c D F bw g = .ok bw') {u : String}
     (hu : produced c u = true) (i : Fin n) {r : Nat} (hv : InRange c p u r) :
@@ -1296,7 +1345,7 @@ theorem out_not_in {a k : Nat} {g g' : GOp} (hg : c.ops[a]? = some g) (hg' : c.o
 theorem early_op {r : Nat} {o : String} (hro : F.readout = some (r, o, p.scale, p.readout))
     (hR : RoOk c p F r o p.scale p.readout) {k : Nat} {g : GOp} (hk : k ≤ r) (hg : c.ops[k]? = some g) :
     ∃ t cs, termOf g = some t ∧ F.cls.lookup g.out = some cs ∧ ClsOk c p μ y W D g t cs ∧
-      ((∃ w, ∃ e : Port, cs.getD t.term.root default = e.cls w ∧ F.readout.any (·.2.1 == g.out) = false) ∨
+      ((∃ w : Nat × Nat, ∃ e : Port, cs.getD t.term.root default = e.cls w ∧ F.readout.any (·.2.1 == g.out) = false) ∨
         ∃ o', cs.getD t.term.root default = .ro o' p.scale p.readout 0 ∧ F.readout.any (·.2.1 == g.out) = true) := by
   obtain ⟨-, -, ⟨r', kk, e, g₀, hr', -, hro', -, -⟩ | ⟨t, cs, ht, hcs, O, -, hroot⟩⟩ := hD k g hg
   · rw [hro] at hro'

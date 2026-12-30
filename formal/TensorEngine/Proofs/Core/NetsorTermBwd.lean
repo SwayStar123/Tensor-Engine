@@ -529,7 +529,7 @@ theorem send_ein_row (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls ar
     rw [Array.size_map, hjsz] at hr
     obtain ⟨hq, hlaw, hargs, ⟨ls', hlf⟩, hlfv, hsum, hfan, hshape, -⟩ := block_ok hblk
     obtain ⟨hsb, hbo⟩ := hshape rfl
-    simp only [ctxOf, ← axAt_eq S.wd] at hq hlaw hlf hlfv hfan hsb hbo hsum hargs
+    simp only [ctxOf, ← axAt_eq S.wd, leaveOut_fst] at hq hlaw hlf hlfv hfan hsb hbo hsum hargs
     set lf := Ctx.other args a
     have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
     obtain rfl : w0 = b := Option.some.inj ((hls ▸ hfk.1).symm.trans hbo)
@@ -722,7 +722,7 @@ theorem send_ein_rows (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls a
   obtain ⟨hjsz, hins⟩ := emitBlocks_ok hjs
   obtain ⟨hq, hlaw, hargs, ⟨ls', hlf⟩, hlfv, hsum, hfan, -, hshape⟩ := block_ok hblk
   obtain ⟨hsw, hbr⟩ := hshape rfl
-  simp only [ctxOf, ← axAt_eq S.wd] at hq hlaw hlf hlfv hfan hsw hbr hsum hargs
+  simp only [ctxOf, ← axAt_eq S.wd, leaveOut_fst] at hq hlaw hlf hlfv hfan hsw hbr hsum hargs
   set lf := Ctx.other args a
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj ((hls ▸ hfk.1).symm.trans hbr))
   have hfa := hfi a ((hops a hmem').trans hk)
@@ -764,7 +764,7 @@ theorem send_ein_rows (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls a
       simp only [show decide (p.forward ≤ js.getD r 0) = true from by simpa using hF, ite_true,
         blockAt_eq hmt (hjsz ▸ hr) hm]), hjsz]
   rw [boxSum_band_row env.ext hnd' (List.mem_filter.2 ⟨hol, by simpa using hoa⟩)
-    (List.mem_filter.2 ⟨hbl, by simpa using hba⟩) how ((envOf_ext_band c p μ y W g t hox).trans hd.symm)
+    (List.mem_filter.2 ⟨hbl, by simpa using hba⟩) how ((envOf_ext_band hox).trans hd.symm)
     (envOf_ext_width c p μ y W g t hbx)
     (fun l hl hno hnw => envOf_ext_unit c p μ y W g t (Classical.byContradiction fun hu =>
       (hlu l (List.mem_filter.1 hl).1 hu).elim hno hnw))
@@ -835,7 +835,7 @@ theorem send_red_rows (S : Setup c p y g t n D) {cs : Array Cls} {k a : Nat} {ls
         cases this
       obtain rfl : w0 = w := (oneOf_mem (hls ▸ hfk.1)).2.2 w (((hlab w).1 hwa).resolve_right hwo)
         (by rw [haxw]; decide) |>.symm
-      have hext : env.ext o = es.size := (envOf_ext_band c p μ y W g t haxo).trans hfa.2.1.symm
+      have hext : env.ext o = es.size := (envOf_ext_band haxo).trans hfa.2.1.symm
       refine .pair (fun _ => ⟨⟨es, x, hcl, by simp⟩, fun cc hc hr => ?_⟩) .nil
       rw [Array.size_replicate] at hr
       have hdy' := hdy cc hc
@@ -1605,6 +1605,20 @@ theorem send_co_band (S : Setup c p y g t n D) {cs : Array Cls}
       scale _ (by simp) _ (by simp) _ _ _ _ _ hcls.2 hcls.1 hc.1 (by rw [hmv.1 rfl _ _ rfl, add_comm])) .nil)
 
 /-- A band of rows' map scatters to the same band and width coordinates, summing only singleton axes. -/
+theorem bandRow_sub {ax : Nat → Option Ax} {ls lb : List Nat} {o w o' w' : Nat} (h : bandRow ax ls = some (o, w))
+    (hsub : ∀ l ∈ lb, l ∈ ls) (h' : bandRow ax lb = some (o', w')) : o' = o ∧ w' = w := by
+  obtain ⟨-, -, hox, hwx, hu⟩ := bandRow_spec h
+  obtain ⟨ho', hw', hox', hwx', -⟩ := bandRow_spec h'
+  refine ⟨?_, ?_⟩
+  · rcases hu o' (hsub o' ho') (by rw [hox']; decide) with e | e
+    · exact e
+    · rw [e, hwx] at hox'
+      cases hox'
+  · rcases hu w' (hsub w' hw') (by rw [hwx']; decide) with e | e
+    · rw [e, hox] at hwx'
+      cases hwx'
+    · exact e
+
 theorem rows_entry (S : Setup c p y g t n D) {cs : Array Cls} {a o w o' w' : Nat} {ls : List Nat}
     (hfo : bandRow (axAt c g t) ls = some (o, w)) (hsub : ∀ l ∈ t.labelsOf a, l ∈ ls) {es : Array Expr} {x : ℚ}
     (hca : cs.getD a default = .rows o' w' es x) (hfa : FInv c p μ y W g t a (.rows o' w' es x))
@@ -1696,14 +1710,16 @@ theorem send_co_rows (S : Setup c p y g t n D) {cs : Array Cls}
         obtain rfl := ((pure_ok_iff _ _).1 h).symm
         have hfa := hop a (by simp)
         rw [hcls] at hfa
-        obtain ⟨hk0,ha0⟩ := hmv.2.2.2.2 (point_move hf hb) a rfl
+        obtain ⟨hmk, hma⟩ := hmv.2.2.2.2 (point_move hf hb) a rfl
+        obtain ⟨ho', hw'⟩ := bandRow_sub hfo (hsub a (by simp)) hfa.1
+        subst o' w'
         have hlen : ds.size = xs.size := hl.trans hfa.2.1.symm
         simp only [List.zipIdx_cons, List.zipIdx_nil, List.map_cons, List.map_nil]
         refine .pair (fun _ => rows_entry S hfo (hsub a (by simp)) hcls hfa (by simp [hlen, hfa.2.1]) ?_) .nil
-        rintro rfl rfl cc i hi hc
+        intro _ _ cc i hi hc
         rw [Array.size_zipWith, hlen, Nat.min_self] at hc
-        have hd : cc o' < ds.size := hlen.symm ▸ hc
-        rw [hdy' cc i hi hd, hfa.rows_at hi hc, hk0, ha0]
+        have hd : cc o < ds.size := hlen.symm ▸ hc
+        rw [hdy' cc i hi hd, hfa.rows_at hi hc, hmk, hma]
         simp only [Rat.cast_zero, sub_zero, add_zero, Real.rpow_zero, one_mul, Array.getD_eq_getD_getElem?,
           Array.getElem?_zipWith, Array.getElem?_eq_getElem hc, Array.getElem?_eq_getElem hd,
           Option.getD_some, ev_pull (p := p) (μ := modelAt c p μ y n) (W := W) hf hb, mul_assoc]
