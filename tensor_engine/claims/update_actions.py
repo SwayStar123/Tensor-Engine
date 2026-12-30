@@ -243,7 +243,7 @@ STEP_BOUND = Claim(
                "(0 < m), denominator weights m_b b_k <= b'_tk <= M b_k (0 < m_b, 0 < M; bias correction only enlarges b), "
                "V' = Sum_k b'_tk x_k^2, and a denominator D_t = phi_t(V') with phi_t > 0 and at most Phi on [m_b/M, 1] "
                "(covers (V' + eps1)^e + eps2 with e > 0: Adam's e = 1/2, Kronecker's e_left + e_right, and the factored "
-               "variant's eps-inside form). With b >= 0 and b_0 > 0 and a diverging S, or b_j > 0 and a support failure (a_k != 0 = b_k), "
+               "variant's eps-inside form). With b >= 0 and a diverging S, or b_j > 0 and a support failure (a_k != 0 = b_k), "
                "|N'| / phi_t(V') passes every bound at some t in T on a history with V' in [m_b/M, 1], the negation of "
                "(c)'s |N| / D <= C V^(1/2 - e) (V' in a compact positive range), at eps = 0 too (the step form, not Kronecker's executed one below). The support witness is a "
                "large gradient at the unsupported lag k and a unit-scaled one at the supported lag j. The core's verdicts "
@@ -290,7 +290,7 @@ STEP_BOUND = Claim(
   ∀ (hf_step_refusal : ∀ k, 0 ≤ b k), (∀ n, ∃ t ∈ T, n ≤ t) →
   (∀ t ∈ T, ∀ k < t, m * a k ^ 2 ≤ a' t k * a k) → (∀ t ∈ T, ∀ k < t, mb * b k ≤ b' t k ∧ b' t k ≤ M * b k) →
   (∀ t ∈ T, ∀ v, mb / M ≤ v → v ≤ 1 → 0 < φ t v ∧ φ t v ≤ Φ) →
-  ∀ (hf_step_refusal : (0 < b 0 ∧ ∀ B : ℝ, ∃ t, B < ∑ k ∈ Finset.range t, a k ^ 2 / b k) ∨
+  ∀ (hf_step_refusal : (∀ B : ℝ, ∃ t, B < ∑ k ∈ Finset.range t, a k ^ 2 / b k) ∨
     ∃ k j, a k ≠ 0 ∧ b k = 0 ∧ 0 < b j),
   ∀ B : ℝ, ∃ t ∈ T, ∃ x : ℕ → ℝ, mb / M ≤ ∑ k ∈ Finset.range t, b' t k * x k ^ 2 ∧
     ∑ k ∈ Finset.range t, b' t k * x k ^ 2 ≤ 1 ∧

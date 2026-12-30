@@ -101,3 +101,9 @@ def test_each_bounded_constant_is_attained_on_the_executed_step():
     for transform, numerator, denominator, bound in bounded:
         step, _ = _witness_steps(transform, numerator, denominator, (0.9, 0.99), 3001)
         assert step == pytest.approx(math.sqrt(bound.constant), rel=1e-6), transform.name
+
+
+def test_a_growing_verdict_does_not_rest_on_lag_zero():
+    """Claim step_bound (e)'s diverging disjunct reads no b_0: the core calls a lag-0-free EMA pair growing."""
+    lagged = core.step_bound((0.99, 0.5), Filter((0.0,), ((1.0, 0.99),)), Filter((0.0,), ((1.0, 0.5),)))
+    assert lagged.verdict == "growing"
