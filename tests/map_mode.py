@@ -53,7 +53,8 @@ FORKED = "*"
 class _Record:
     lines: dict[str, int] = field(default_factory=dict)    # bit n = line n; compact unions across many caches
     reads: dict[str, str] = field(default_factory=dict)    # path -> digest at read; "" if inconsistent
-    complete: bool = True
+    complete: bool = True     # incomplete: project to '*' (dependencies unknown)
+    stable: bool = True       # unstable: paths known, but never export as a reusable entry
 
     def executed(self, name, bits):
         self.lines[name] = self.lines.get(name, 0) | bits
@@ -66,6 +67,7 @@ class _Record:
 
     def merge(self, other):
         self.complete &= other.complete
+        self.stable &= other.stable
         for name, lines in other.lines.items():
             self.executed(name, lines)
         for name, digest in other.reads.items():
@@ -78,6 +80,7 @@ class _Bucket:
     session: coverage.Coverage
     before: dict
     record: _Record = field(default_factory=_Record)
+    properties: dict = field(default_factory=dict)
     trace: object = None
 
     def start(self):
@@ -94,7 +97,7 @@ _import_reads: dict[str, set[str]] = {}     # reader module: what it read outsid
 _fillers = weakref.WeakKeyDictionary()     # functools wrapper -> union of earlier filling buckets
 _owner = None
 _bodies = set()
-_loading = None     # outermost import-time cache fill: (frame, observations, counts)
+_loading = None     # outermost import-time cache fill: (frame, observations, counts, property memo)
 _namespaces: dict[str, tuple[dict, dict]] = {}  # engine module: (its namespace, copies of its containers) after import
 CONTAINERS = (dict, list, set, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)
 # the run's own machinery among the test helpers: never reset
@@ -152,12 +155,17 @@ class _Tee(set):
             super().update(part)
 
 
-def _forks(event, args) -> None:
-    if event == "os.fork":
-        if _stack:
-            _stack[-1].record.read(FORKED, "")
-        if _loading:
-            _loading[1].read(FORKED, "")
+def _children(event, args) -> None:
+    if event not in ("os.fork", "os.forkpty", "subprocess.Popen", "os.exec", "os.posix_spawn", "os.system"):
+        return
+    if _loading:     # no child journal outside items
+        _loading[1].complete = False
+    if _stack:
+        record = _stack[-1].record
+        # Even a disk build can return a result it refused to cache (its child changed an input).
+        record.stable = False
+        if event in ("os.fork", "os.forkpty"):
+            record.complete = False
 
 
 def _bits(lines):
@@ -284,7 +292,7 @@ def _collect(frame, event, arg):
     code = frame.f_code
     if event == "call":
         if _loading is None and code in _bodies:
-            _loading = frame, _Record(), _tally()
+            _loading = frame, _Record(), _tally(), {}
         # Recorder machinery is always a full-suite change. Don't trace its import-time heap walks.
         if not _loading and frame.f_globals.get("__name__") in MACHINERY:
             return None
@@ -297,7 +305,7 @@ def _collect(frame, event, arg):
             if _loading:
                 _loading[1].executed(name, 1 << frame.f_lineno)
     elif event == "return" and _loading and frame is _loading[0]:
-        _, record, before = _loading
+        _, record, before, _ = _loading
         _loading = None
         _share(record, before, code)
     return _collect
@@ -320,6 +328,8 @@ def _pop() -> None:
         _stack[-1].record.merge(record)
     else:
         files = _files.setdefault(bucket.name, set())
+        if not record.complete:
+            files.add(FORKED)
         files.update(record.lines)
         files.update(record.reads)
         for name, lines in record.lines.items():
@@ -348,6 +358,48 @@ def active():
             and coverage.Coverage.current() is _stack[-1].session)
 
 
+def _watch_properties(config):
+    """Give each capture (also an import-time fill) a cold property memo. Make cached_property a data
+    descriptor so a producer cannot silently hit an instance attribute, even one on an engine global."""
+    descriptor = functools.cached_property
+    original = descriptor.__get__
+
+    def scope():
+        if _stack:
+            return _stack[-1].properties
+        return _loading[3] if _loading else None
+
+    def get(prop, obj, owner=None):
+        local = scope()
+        if obj is None or local is None or (getattr(prop.func, "__module__", "") or "").partition(".")[0] not in OWN:
+            return original(prop, obj, owner)
+        key = prop, id(obj)
+        if key not in local:
+            value = prop.func(obj) if prop.attrname in vars(obj) else original(prop, obj, owner)
+            local[key] = obj, value
+        return local[key][1]
+
+    def assign(prop, obj, value):
+        vars(obj)[prop.attrname] = value
+        if local := scope():
+            local.pop((prop, id(obj)), None)
+
+    def delete(prop, obj):
+        try:
+            del vars(obj)[prop.attrname]
+        except KeyError:
+            raise AttributeError(prop.attrname) from None
+        if local := scope():
+            local.pop((prop, id(obj)), None)
+
+    def undo():
+        del descriptor.__set__, descriptor.__delete__
+        descriptor.__get__ = original
+
+    descriptor.__get__, descriptor.__set__, descriptor.__delete__ = get, assign, delete
+    config.add_cleanup(undo)
+
+
 @contextmanager
 def _cold(arguments):
     """The key ignores filled argument properties, Graph's geometry and any enclosing structural scope.
@@ -359,36 +411,11 @@ def _cold(arguments):
     graphs = [obj for obj in (*args, *kwargs.values()) if isinstance(obj, Graph)]
     saved = [(g, g.geometry_memo) for g in graphs]
     token = memo._current.set(None)
-    # A cached_property normally disappears behind its filled instance attribute. Temporarily make it a data
-    # descriptor so even a hit (also on an engine global) computes once in this capture's private memo.
-    descriptor = functools.cached_property
-    original = descriptor.__get__
-    local = {}
-
-    def get(prop, obj, owner=None):
-        if obj is None or prop.func.__module__.partition(".")[0] not in OWN:
-            return original(prop, obj, owner)
-        key = prop, id(obj)
-        if key not in local:
-            local[key] = obj, prop.func(obj)
-        return local[key][1]
-
-    def assign(prop, obj, value):
-        vars(obj)[prop.attrname] = value
-        local.pop((prop, id(obj)), None)
-
-    def delete(prop, obj):
-        del vars(obj)[prop.attrname]
-        local.pop((prop, id(obj)), None)
-
     try:
         for graph, _ in saved:
             graph.geometry_memo = None
-        descriptor.__get__, descriptor.__set__, descriptor.__delete__ = get, assign, delete
         yield
     finally:
-        del descriptor.__set__, descriptor.__delete__
-        descriptor.__get__ = original
         for graph, previous in saved:
             graph.geometry_memo = previous
         memo._current.reset(token)
@@ -407,7 +434,7 @@ def capture(arguments):
 def valid(record):
     if not active() or not isinstance(record, _Record) or not record.lines or not record.complete:
         return False
-    if "" in record.reads.values():
+    if not record.stable or "" in record.reads.values():
         return False
     try:
         return read_stamp.holds(read_stamp.REPO, record.stamp())
@@ -463,10 +490,11 @@ def pytest_load_initial_conftests(early_config):
         raise pytest.UsageError("tests.map_mode needs TE_COVERAGE_MAP (the directory its records go to)")
     if early_config.pluginmanager.hasplugin("_cov") or sys.gettrace() is not None:
         raise pytest.UsageError("tests.map_mode needs its own tracer: drop the --cov options")
-    sys.addaudithook(_forks)
+    sys.addaudithook(_children)
     read_stamp.install()
     read_stamp._files = _Tee(read_stamp._files)
     _watch_caches()
+    _watch_properties(early_config)
     early_config.add_cleanup(_unwatch_caches)
     sys.settrace(_collect)
 

@@ -73,10 +73,18 @@ def read(path):
     return path.read_text()
 
 
+def child_read(path):
+    return subprocess.check_output([sys.executable, "-c", "import sys; print(open(sys.argv[1]).read())", str(path)]).strip()
+
+
 def child(path):
-    value = subprocess.check_output([sys.executable, "-c", "import sys; print(open(sys.argv[1]).read())", str(path)])
+    value = child_read(path)
     path.write_text("changed by parent")
-    return value.strip()
+    return value
+
+
+def disk_build(path):
+    return bytes(disk_cache.payload("edit", "builder:rewrite", (str(path),), {"PYTHONPATH": str(path.parent)}))
 
 
 def invalidations(tmp_path, monkeypatch):
@@ -93,8 +101,15 @@ def invalidations(tmp_path, monkeypatch):
         derive_cache.store(entry, False, "without attribution", ())
         assert shared(path) == "changed"
         assert entry.read_bytes().startswith(derive_cache.MAPPED)
+        path.with_name("builder.py").write_text(
+            "from pathlib import Path\ndef rewrite(path):\n    value = Path(path).read_bytes()\n"
+            "    Path(path).write_text('disk edit')\n    return value\n")
+        through_disk = derive_cache.wrap(disk_build)
+        assert through_disk(path) == b"changed"
+        assert not list(tmp_path.rglob("*.bin"))
+        assert through_disk(path) == b"disk edit"
         through_child = derive_cache.wrap(child)
-        assert through_child(path) == b"changed"
+        assert through_child(path) == b"disk edit"
         assert through_child(path) == b"changed by parent"
 
 
@@ -109,20 +124,43 @@ def forked(tmp_path, monkeypatch):
     assert not list(tmp_path.rglob("*.pkl"))
 
 
+class File:
+    def __init__(self, path):
+        self.path = path
+
+    @functools.cached_property
+    def text(self):
+        return self.path.read_text()
+
+
 @functools.cache
-def imported(path):
-    return path.read_text()
+def imported(data):
+    return data.text
 
 
-def lazy(path):
-    return imported(path)
+def lazy(data):
+    return imported(data)
 
 
-def collection_hit(tmp_path, monkeypatch, path):
+from_child = functools.cache(child_read)
+
+
+def collection_hit(tmp_path, monkeypatch, data):
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
     shared = derive_cache.wrap(lazy)
-    assert shared(path) == "a"
-    path.write_text("changed")
-    imported.cache_clear()
-    assert shared(path) == "changed"
+    assert shared(data) == "a"
+    assert list(tmp_path.rglob("*.pkl"))
+    data.path.write_text("changed")
+    assert shared(File(data.path)) == "changed"
+
+
+def delayed(path):
+    return from_child(path)
+
+
+def collection_child(tmp_path, monkeypatch, path):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    assert derive_cache.wrap(delayed)(path) == b"a"
+    assert not list(tmp_path.rglob("*.pkl"))

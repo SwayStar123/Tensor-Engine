@@ -16,6 +16,7 @@ import json
 import os
 import sys
 from collections.abc import Callable
+from contextvars import ContextVar
 from pathlib import Path
 
 JOURNAL = "DISK_CACHE_JOURNAL"
@@ -27,7 +28,7 @@ WRITING = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 _files: set[str] = set()
 _versions: dict[str, str] = {}      # merged in from the entries a process read (`merge`)
 _digests: dict[tuple, str] = {}
-_own = [0]        # > 0 while this module reads for its own purposes (digests): not a read of the process
+_own = ContextVar("digesting", default=False)    # ignore a digest's own reads, not another thread's
 installed = False
 
 
@@ -48,7 +49,7 @@ def _by_import_machinery(directory) -> bool:
 
 
 def _record(event: str, args: tuple) -> None:
-    if event not in EVENTS or not args or _own[0]:
+    if event not in EVENTS or not args or _own.get():
         return
     path = args[0]
     if event == "subprocess.Popen":
@@ -158,7 +159,7 @@ def _digest(path: Path) -> str:
         return "missing"
     key = (str(path), status.st_mtime_ns, status.st_size)
     if key not in _digests:
-        _own[0] += 1
+        token = _own.set(True)
         try:
             if path.is_dir():
                 names = sorted(name for name in os.listdir(path) if name != "__pycache__" and not name.startswith("."))
@@ -166,7 +167,7 @@ def _digest(path: Path) -> str:
             else:
                 _digests[key] = hashlib.sha256(path.read_bytes()).hexdigest()
         finally:
-            _own[0] -= 1
+            _own.reset(token)
     return _digests[key]
 
 

@@ -206,11 +206,15 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     for case in ("invalidations", "forked"):
         (suite / f"test_{case}.py").write_text(f"from tests.plants.map_mode import {case} as test_{case}\n")
 
-    (suite / "test_import.py").write_text(
-        "from tests.plants.map_mode import imported, collection_hit, read_stamp, tempfile, Path\n"
-        "folder = tempfile.TemporaryDirectory(dir=read_stamp.REPO)\n"
-        "path = Path(folder.name) / 'data'\npath.write_text('a')\nassert imported(path) == 'a'\n"
-        "def test_hit(tmp_path, monkeypatch): collection_hit(tmp_path, monkeypatch, path)\n")
+    setup = ("from tests.plants import map_mode as m\nfolder = m.tempfile.TemporaryDirectory(dir=m.read_stamp.REPO)\n"
+             "path = m.Path(folder.name) / 'data'\npath.write_text('a')\n")
+    (suite / "test_import.py").write_text(setup + "data = m.File(path)\nassert data.text == m.imported(data) == 'a'\n"
+                                        "def test_hit(tmp_path, monkeypatch): m.collection_hit(tmp_path, monkeypatch, data)\n")
+    (suite / "test_child.py").write_text(setup + "assert m.from_child(path) == b'a'\n"
+                                       "def test_hit(tmp_path, monkeypatch): m.collection_child(tmp_path, monkeypatch, path)\n")
+    (suite / "test_unknown.py").write_text(
+        "import functools\nfrom tests import map_mode\n@functools.cache\ndef early(): return True\n"
+        "assert early()\nearly.__module__ = 'tests.early'\nmap_mode._watch(early)\ndef test_hit(): assert early()\n")
 
     def run(name, files):
         records = tmp_path / name
@@ -224,7 +228,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     # Keep a next item for each probe: the final item skips schedule.unit_of(nextitem).
     modes = sorted(suite.glob("test_w*.py"))
     units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
-                modes[:3] + [suite / "test_import.py"])
+                modes[:3] + [suite / f"test_{name}.py" for name in ("import", "child", "unknown")])
     units.update(run("consumer", modes[3:] + [suite / "test_invalidations.py", suite / "test_forked.py"]))
     one, two, three = (units[f"test_{name}.py"] for name in ("one", "two", "three"))
     assert "tests/schedule.py" in one and "tests/schedule.py" in two
@@ -232,7 +236,8 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     assert "tests/slope_null.py" in one and "tests/slope_null.py" in three
     cold, warm, plant, no_lines, off = (set(units[f"test_w{i}.py"]) for i in range(2, 7))
     assert {"tensor_engine/solve.py", "docs/todo.md", "tests/slope_null.py"} <= off
-    assert "*" in units["test_forked.py"]
+    for case in ("forked", "child", "unknown"):
+        assert "*" in units[f"test_{case}.py"]
     assert cold == off
     assert warm == off == no_lines
     lines = {name: int((tmp_path / name).read_text(), 16) for name in ("cold", "warm", "no_lines", "off")}
