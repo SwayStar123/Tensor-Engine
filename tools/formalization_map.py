@@ -66,7 +66,7 @@ files such roots, and every model root whose conclusion is one-sided, under thos
 a demoted claim's proof lines that an engine root also uses still count for that root's bridge.
 
 Run: ``python -m tools.formalization_map --write`` (runs Lean twice: the statement lines, which decide the total
-claims, then the dump, ~20 min; ``--deps FILE`` reuses a dump). Needs the built formal/ tree. The map is a whole-repo
+claims, then the dump, ~20 min; ``--deps FILE`` reuses a dump). Builds its Lean imports first. The map is a whole-repo
 aggregate, so only an integration train writes it, on its clean verified head, stamped with that commit; task PRs
 never touch it. ``--check`` fails when the published block differs from a fresh report (release verification).
 Generated Lean (the claims' statements and axiom checks, `Rules/Claims/`, and the generated
@@ -1556,24 +1556,35 @@ def sidedness_mismatches(one_sided_roots: set[str]) -> list[str]:
 DEPS_SCRIPT = ROOT / "tools" / "lean_decl_deps.lean"
 
 
-def dump_source() -> str:
-    """`run_lean`'s Lean file: the script, importing the axiom checks of the claims a non-default library proves (they
-    are roots too)."""
-    others = sorted({c.library for c in CLAIMS.values()} - {DEFAULT_LIBRARY})
-    return "".join(f"import {m}\n" for library in others for m in axiom_modules(library)) + DEPS_SCRIPT.read_text(
-        encoding="utf-8")
+def dump_inputs() -> tuple[str, list[str]]:
+    """The dump source (including non-default libraries' axiom checks) and its local imports and claim libraries."""
+    from tools.lean_import_closure import imports
+
+    source = DEPS_SCRIPT.read_text(encoding="utf-8")
+    modules = {m for m in imports(source) if module_path(m).is_file()}
+    libs = {c.library for c in CLAIMS.values()}
+    extra = (m for lib in sorted(libs - {DEFAULT_LIBRARY}) for m in axiom_modules(lib))
+    return "".join(f"import {m}\n" for m in extra) + source, sorted(modules | libs)
 
 
-def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None) -> None:
-    """The dump of `dump_source` (its imports built). ``total`` None: only its statement lines, which decide ``total``."""
+def build_dump() -> str:
+    """Build the dump's local imports and all claim libraries; return the source for both passes."""
+    source, targets = dump_inputs()
+    subprocess.run([sys.executable, "tools/lean_cache.py", "build", *targets], cwd=ROOT, stdout=2, check=True)
+    return source
+
+
+def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None, *,
+             source: str | None = None) -> None:
+    """The dump of `lean_decl_deps.lean`. ``total`` None: only its statement lines, which decide ``total``."""
     lake = shutil.which("lake")
     if lake is None:
-        raise SystemExit("lake not found: the map needs the built formal/ tree")
+        raise SystemExit("lake not found: the map needs Lean")
     texts = {"roots": "\n".join(f"{category.replace(' ', '_')} {r} {area}" for r, category, area in root_list) + "\n",
              "areas": "\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n",
              "demote": "" if total is None else "".join(f"{root} {group}\n"
                                                          for root, group in demoted_roots(total).items()),
-             "deps": dump_source()}
+             "deps": build_dump() if source is None else source}
     paths = {}
     try:
         for key, text in texts.items():
@@ -1861,7 +1872,6 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "scan_transition": "the transition propagator starts at the identity and composes one scan step at a time",
     "score_tie": "z is the common score at the tie being evaluated",
     "second_moment_average": "v is defined as the average second moment of the terms",
-    "selection_indicator": "a membership indicator takes only the values zero and one",
     "selection_size": "k names the number selected, including the swapped member",
     "share_case": "selects the present or absent case of the optional built share",
     "significand_bits": "the significand bit count includes the implicit leading bit",
@@ -1924,6 +1934,7 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "arctan_bracket": "claims.coefficient_certificates.atom_ok_arctan",
     "candidate_search": "fixpoint._least_candidate",
     "cdf_bracket": "claims.act_lower.cdf_ok",
+    "chart_witness": "core.chart",
     "coefficient_certificate": "claims.coefficient_certificates.verify",
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
     "decay_log_floor": "activations._bounded_decay_core",
@@ -2244,9 +2255,10 @@ def credit_text(total: dict[str, str]) -> str:
 def report(deps_file: Path | None = None) -> tuple[str, frozenset[str]]:
     if deps_file is None:
         deps_file = Path(tempfile.gettempdir()) / "te_lean_decl_deps.txt"
-        run_lean(roots(frozenset()), deps_file, None)
+        source = build_dump()
+        run_lean(roots(frozenset()), deps_file, None, source=source)
         found = total_claims(read_statements(deps_file))
-        run_lean(roots(found), deps_file, found)
+        run_lean(roots(found), deps_file, found, source=source)
     statements = read_statements(deps_file)
     by_statement = total_claims(statements)
     root_list = roots(by_statement)

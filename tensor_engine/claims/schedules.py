@@ -234,7 +234,7 @@ SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
 (∀ (A γ b s v r : ℝ),
   2 * (A + γ - ({k_filtered_noise} * b + {k_filtered_averaging} * v + γ) + r) -
     ({c0_readout} * r + {c0_dominant} * b + {c0_step_noise} * s + {c0_averaging} * v) = 2 * (A - s)) ∧
-∀ (φ : ℝ → ℝ → ℝ) (p a b : ℝ), (∀ t, 0 < t → φ (t * a) (t * b) = t ^ p * φ a b) →
+∀ (φ : ℝ → ℝ → ℝ) (p a b : ℝ) (hp_centred_fixed_memory_response_law : ∀ t, 0 < t → φ (t * a) (t * b) = t ^ p * φ a b),
   HasDerivAt (fun x => φ ((1 + x) * a) ((1 + x) * b)) (p * φ a b) 0
 """,
     lean_scaling="""

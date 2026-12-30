@@ -5,7 +5,7 @@ the release checks it current (`--check`)."""
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS
 from tensor_engine.claims.core import Bounds
-from tests.lean_runner import failure, lake, lean_file, project_imports, requires_lean
+from tests.lean_runner import failure, lake, requires_lean
 from tools import formalization_map as fm
 from tools.coefficient_certificates import CERTIFIED as COEFFICIENTS
 from tensor_engine.claims.tp4_fixture import CERTIFIED
@@ -632,7 +632,16 @@ _SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True,
 
 
 @pytest.fixture(scope="module")
-def fixture_dump(tmp_path_factory):
+def dump_source():
+    source, targets = fm.dump_inputs()
+    # As in lean_cache.build, restore cache hits where `lake env lean` can import them.
+    build = lake("build", *targets, env={"LAKE_RESTORE_ARTIFACTS": "true"})
+    assert build.returncode == 0, failure(build)
+    return source
+
+
+@pytest.fixture(scope="module")
+def fixture_dump(tmp_path_factory, dump_source):
     """One `lean_decl_deps.lean` run over the classifier fixtures (loading the environment dominates its cost)."""
     tmp = tmp_path_factory.mktemp("fixture_dump")
     roots, areas, dump, demote = tmp / "roots.txt", tmp / "areas.txt", tmp / "deps.txt", tmp / "demote.txt"
@@ -649,7 +658,7 @@ def fixture_dump(tmp_path_factory):
 
 def _dump(roots, areas, dump, demote):
     """One `lean_decl_deps.lean` run."""
-    return lean_file(fm.DEPS_SCRIPT, env={
+    return lake("env", "lean", str(fm.DEPS_SCRIPT), env={
         "TE_ROOTS": str(roots), "TE_OUT": str(dump), "TE_AREAS": str(areas),
         "TE_MODEL_ENTRY": " ".join(fm.MODEL_EVALUATOR), "TE_MODEL_ALGEBRA": fm.MODEL_ALGEBRA,
         "TE_MODEL_GROUP": fm.MODEL_BRIDGE.replace(" ", "_"), "TE_DEMOTE": str(demote),
@@ -667,14 +676,12 @@ def test_lean_dump_fails_on_a_root_that_exhausts_the_unfolding_fuel(fixture_dump
 
 
 @pytest.fixture(scope="module")
-def claim_statements(tmp_path_factory):
+def claim_statements(tmp_path_factory, dump_source):
     """The statement lines of every claim theorem of the real tree, from one Lean run.
     Only the claim theorems are requested: `check_hypotheses` reads no other root, and reports a missing one."""
-    build = lake("build", *project_imports(fm.dump_source()))
-    assert build.returncode == 0, failure(build)
     dump = tmp_path_factory.mktemp("claim_statements") / "deps.txt"
     theorems = {f"TensorEngine.{t}" for claim in fm.CLAIMS.values() for t in claim.theorems()}
-    fm.run_lean([(theorem, "claim", "-") for theorem in sorted(theorems)], dump, None)
+    fm.run_lean([(theorem, "claim", "-") for theorem in sorted(theorems)], dump, None, source=dump_source)
     return fm.read_statements(dump)
 
 
