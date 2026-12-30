@@ -19,7 +19,6 @@ import TensorEngine.Proofs.Core.InitMoment
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
-import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NormEntries
 import TensorEngine.Proofs.Core.NetsorGrad
@@ -1078,6 +1077,6 @@ namespace TensorEngine.Programs.AdamNet.LocalHead
 #print axioms trained_group
 #print axioms Witness.admissible
 #print axioms Witness.moves
-#print axioms Witness.trained_positive
+#print axioms Witness.positive
 
 end TensorEngine.Programs.AdamNet.LocalHead

@@ -117,7 +117,7 @@ theorem moves {n : ℕ} (g : V → Fin n → ℝ) (i : Fin n) (t : ℕ) :
   · norm_num [net]
 
 /-- Positive limiting energy on the executed trajectory at every fixed horizon. -/
-theorem trained_positive (t : ℕ) :
+theorem positive (t : ℕ) :
     ∃ c > 0, RowStats (M := net.nMat t)
       (fun _ W i =>
         let s := net.exRun t W t
