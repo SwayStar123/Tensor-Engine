@@ -9,6 +9,7 @@ As with the read itself, assume no concurrent writes during an observation. A ``
 shared by checkouts with different sources rebuilds its entries alternately (sound, slow).
 """
 import atexit
+import errno
 import functools
 import hashlib
 import importlib.metadata
@@ -230,13 +231,14 @@ def _digest(path: Path, *, on_link=None) -> str:
     try:
         node = path.lstat()     # a no-follow open distinguishes a missing path from a dangling link
     except OSError as error:
-        return f"lstat:{error.errno}"
+        # Non-strict realpath can return the original spelling on a loop.
+        return "" if error.errno == errno.ELOOP else f"lstat:{error.errno}"
     resolved = os.path.realpath(path)
     target = resolved if resolved != str(path) else ""
     try:
         status = path.stat() if stat.S_ISLNK(node.st_mode) else node
     except OSError as error:
-        return f"{node.st_mode}:{target}:stat:{error.errno}"
+        return "" if error.errno == errno.ELOOP else f"{node.st_mode}:{target}:stat:{error.errno}"
     if not (stat.S_ISDIR(status.st_mode) or stat.S_ISREG(status.st_mode)):
         return ""     # do not digest devices or consume a pipe
     # Do not authorize a hit with an earlier observation, even on the same inode:
