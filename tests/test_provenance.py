@@ -1944,7 +1944,9 @@ def test_physical_index_of_positions_keeps_lineage():
     torch.testing.assert_close(result, values[:, 1])
 
 
-def test_unrecorded_order_keeps_its_canonical_feature_permutation():
+def test_unrecorded_order_claims_no_feature_permutation():
+    """Without a recorded layout an order's axes are unknown (a conv output's is channels first): its lineage keeps no
+    own map, while execution still permutes the stored tensor."""
     from types import SimpleNamespace
     from tensor_engine.primitives import of
 
@@ -1954,8 +1956,8 @@ def test_unrecorded_order_keeps_its_canonical_feature_permutation():
     x.layout = None
     y = g.reshape(x, (b, a), "transposed", order=(0, 1, 3, 2))
     read = init_provenance(g)
-    assert read.lineage[y.name] == lineage.copied(read.lineage[x.name], (1, 0))
-    assert all(p.own for p in read.lineage[y.name][x.name])
+    pieces = read.lineage[y.name][x.name]
+    assert pieces and not any(p.own or p.axes is not None for p in pieces)
     values = torch.arange(6).reshape(1, 1, 3, 2)
     result = of(y.producer).run(y.producer, [values], None, SimpleNamespace(size=lambda d: d.base_size))
     torch.testing.assert_close(result, values.transpose(-1, -2))

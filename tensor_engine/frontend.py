@@ -98,6 +98,7 @@ from .graph import (DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, IdMap, Op
                     Tensor, count_value)
 from .init_law import InitLaw, base_law, matrices
 from .norm_ball import NormBall
+from .physical_layout import canonical_extent
 from .param_geometry import contracted
 from . import roundoff
 from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, require_branch,
@@ -188,40 +189,6 @@ def position_axis(n, value: "Value") -> Axis:
     if axis is None:
         raise FrontendError(f"{n.name}: attention operand has no position axis")
     return axis
-
-
-def canonical_extent(extent):
-    """An extent expression with sums and products flattened, integer literals folded, a sum's equal terms combined
-    (those cancelling dropped: a crop to a literal stop is that literal) and operands in a fixed order."""
-    if not isinstance(extent, tuple) or extent[0] == "input":
-        return extent
-    kind, *operands = extent
-    operands = [canonical_extent(operand) for operand in operands]
-    if kind not in ("add", "mul"):
-        return (kind, *operands)
-    operands = [part for operand in operands
-                for part in (operand[1:] if isinstance(operand, tuple) and operand[0] == kind else [operand])]
-    literals = [operand for operand in operands if isinstance(operand, int)]
-    rest = [operand for operand in operands if not isinstance(operand, int)]
-    if kind == "add":
-        rest = _combined_terms(rest)
-    folded = sum(literals) if kind == "add" else math.prod(literals)
-    if folded != (0 if kind == "add" else 1) or not rest:
-        rest.append(folded)
-    return rest[0] if len(rest) == 1 else (kind, *sorted(rest, key=repr))
-
-
-def _combined_terms(terms: list) -> list:
-    """A sum's canonical non-literal terms with equal ones combined: each a term times its integer coefficient."""
-    coefficients = {}
-    for term in terms:
-        factors = term[1:] if isinstance(term, tuple) and term[0] == "mul" else (term,)
-        base = tuple(factor for factor in factors if not isinstance(factor, int))
-        coefficient = math.prod(factor for factor in factors if isinstance(factor, int))
-        found = coefficients.setdefault(repr(base), [base, 0])
-        found[1] += coefficient
-    return [base[0] if len(base) == 1 and coefficient == 1 else canonical_extent(("mul", *base, coefficient))
-            for base, coefficient in coefficients.values() if coefficient]
 
 
 def read_at_runtime(extent) -> bool:
@@ -9589,20 +9556,21 @@ class _Builder:
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
     def runtime_expression(self, value):
-        """A reshape size ``value``'s runtime extent (`runtime_extent`), or its product or floor quotient of such
-        extents and literals as (operation, *operands); None otherwise."""
+        """A reshape size ``value``'s runtime extent (`runtime_extent`), or its sum, difference, product or floor
+        quotient of such extents and literals as a count expression (e.g. a conv output's size the tracer wrote from
+        the input's); None otherwise."""
         direct = self.runtime_extent(value)
         if direct is not None:
             return direct
         if not isinstance(value, fx.Node) or len(value.args) != 2:
             return None
-        operation = {operator.mul: "mul", operator.floordiv: "floordiv"}.get(value.target)
-        if operation is None:
+        operation = SELECTOR_OPERATIONS.get(value.target)
+        if operation not in ("add", "sub", "mul", "floordiv"):
             return None
-        operands = [self.runtime_expression(arg) if isinstance(arg, fx.Node) else arg for arg in value.args]
-        if any(operand is None for operand in operands):
+        left, right = (self.runtime_expression(arg) if isinstance(arg, fx.Node) else arg for arg in value.args)
+        if left is None or right is None:
             return None
-        return (operation, *operands)
+        return ("add", left, ("mul", right, -1)) if operation == "sub" else (operation, left, right)
 
     def reshape(self, n, x: Value) -> Value:
         """Regroup axes. Input and output axes are matched into groups with equal size products
