@@ -691,14 +691,23 @@ def test_a_second_lookup_of_a_tied_weight_derives_the_rules_of_one(optimizer):
     differ: a solve's certificates are sampled only against its own variables. The rules and issues are those of one
     lookup (the norm's input is named `sum`, not `embed`); the premises of the sum's change row embed's change crosses
     are carried, those the single lookup's own change replay does not already state gained; and the sum's forward row's
-    orthogonal addends: both addends read embed's rows, which coincide where the tokens do."""
+    orthogonal addends: both addends read embed's rows, which coincide where the tokens do. Embed's use-sum
+    noncancellation is the one lookup's premise at one more use: the two lookups pass it the same sum gradient at their
+    tokens, which add, so a cancellation needs the head's term, as with one lookup."""
     two = derive_for(_tied_head(_normed, extra=_second_lookup), optimizer)
     one = derive_for(_tied_head(_normed), optimizer)
     two_rules, one_rules = parameterize(two, optimizer), parameterize(one, optimizer)
     assert two_rules.keys() == one_rules.keys() == {"embed"}
     for name in one_rules:
         assert replace(two_rules[name], assumes=()) == replace(one_rules[name], assumes=()), name
-        assert set(one_rules[name].assumes) <= set(two_rules[name].assumes)
+        two_uses, one_uses = (next(s for s in r[name].assumes if s.name == "parameter use-sum noncancellation")
+                              for r in (two_rules, one_rules))
+        for d, stated in ((two, two_uses), (one, one_uses)):
+            uses = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name]
+            assert stated.at == (name,) and stated.reasons == (f"{name}: {len(uses)} uses",)
+            assert [use for use, items in d.op_stated.items() if stated in items] == uses
+        assert replace(two_uses, reasons=one_uses.reasons) == one_uses
+        assert set(one_rules[name].assumes) - {one_uses} <= set(two_rules[name].assumes)
         two_names, one_names = ({s.name for s in r[name].assumes} for r in (two_rules, one_rules))
         readings = sum_change_readings(two, "sum") | {r.name for r in two.row_regimes[("forward", "sum")]}
         assert readings <= two_names
