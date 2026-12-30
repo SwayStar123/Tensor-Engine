@@ -270,6 +270,9 @@ class Act(Primitive):
 
 
     def limit(self, op, model, xs, layer, name):
-        """The map expanded in r."""
-        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
+        """The map expanded in r, floored where it is not smooth (the registry's breakpoints)."""
+        from ..tp.series import Kink      # the limit's side: a derivation runs without torch
+        breakpoints = ACTIVATIONS[op.attrs["fn"]].breakpoints
+        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name,
+                            kink=Kink(1, breakpoints) if breakpoints else None)
 

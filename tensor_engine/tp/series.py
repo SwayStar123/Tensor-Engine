@@ -701,6 +701,32 @@ def smooth_parity(xs: list[Series], roles: list) -> Parity:
     return out
 
 
+@dataclass(frozen=True)
+class Kink:
+    """A map that is not smooth: ``order`` is the lowest derivative that jumps (0: the value itself), at the input
+    values ``at`` (empty: unknown places)."""
+    order: int
+    at: tuple[float, ...] = ()
+
+    def derivative(self) -> "Kink":
+        return Kink(max(self.order - 1, 0), self.at)
+
+
+def _kink_orders(kink: Kink, arrays, moves: list, roles: list) -> list:
+    """The relative orders at which a Taylor expansion of a kinked map is wrong: for each move (relative order d, input,
+    tangent or None if unknown) of a nonlinear input, the points within r^d of a kink hold a remainder of size
+    r^(order d) on a share r^d of the coordinates, RMS r^((order + 1/2) d); a base point exactly on a kink that the move
+    changes holds it on a fixed share, r^(order d)."""
+    out = []
+    for d, i, tangent in moves:
+        if roles[i] in ("linear", "independent"):
+            continue
+        moving = True if tangent is None else tangent != 0
+        atom = any(bool(((arrays[i] == point) & moving).any()) for point in kink.at)
+        out.append((kink.order + (0 if atom else Fraction(1, 2))) * d)
+    return out
+
+
 def linear_floor(floor: Floor | None, xs: list[Series], degrees: list, roles: list, shift=0) -> Floor | None:
     """The floor that a cotangent's unknown part ``floor`` gives a smooth map linear in it (its last input; ``degrees`` and
     ``roles`` as in `smooth`, for ``xs`` and it): at the map's order, of its parity bound."""
@@ -821,11 +847,12 @@ def _fast_zero_tangents():
 @_fast_zero_tangents()
 def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = None,
            window: Fraction | None = None, roles: list[str | None] | None = None, all_orders: bool = False,
-           name: str | None = None, active: list[bool] | None = None) -> Series:
-    """Expand a smooth map around its width-leading inputs; ``all_orders`` retains the full window (enumerated
-    combinations through ENUMERATED_DEGREE, nested directional JVPs beyond); ``name`` labels the op in errors.
-    ``active`` states semantic use separately from homogeneity: the result depends only on the Gaussian families of
-    the active inputs (all by default); ``window``: None is `kept_window`."""
+           name: str | None = None, active: list[bool] | None = None, kink: Kink | None = None) -> Series:
+    """Expand a smooth map (``kink``: a piecewise one, floored where its Taylor series is wrong) around its
+    width-leading inputs; ``all_orders`` retains the full window (enumerated combinations through ENUMERATED_DEGREE,
+    nested directional JVPs beyond); ``name`` labels the op in errors. ``active`` states semantic use separately from
+    homogeneity: the result depends only on the Gaussian families of the active inputs (all by default);
+    ``window``: None is `kept_window`."""
     window = kept_window() if window is None else window
     if active is not None and len(active) != len(xs):
         raise ValueError(f"active has {len(active)} entries for {len(xs)} inputs")
@@ -864,6 +891,7 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
 
     corrections = []          # (relative order, input index, tangent, parity, dependencies, provenance)
     floors = []               # where each input's pruned orders (its floor, its orders below the window) enter
+    lost_moves = []           # those inputs' moves, at their relative orders
     for i, (x, (b, _)) in enumerate(zip(xs, bases)):
         if roles[i] == "independent":
             continue
@@ -873,6 +901,10 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
         lost = highest(None if x.floor is None else x.floor.order, *(e for e in x.terms if e - b < -window))
         if lost is not None:
             floors.append(out_e + lost - b)
+            lost_moves.append((lost - b, i, None))
+    if kink is not None:
+        moves = [(d, i, c) for d, i, c, *_ in corrections] + lost_moves
+        floors.extend(out_e + d for d in _kink_orders(kink, arrays, moves, roles))
     max_degree = None
     gap = None
     if all_orders and corrections:

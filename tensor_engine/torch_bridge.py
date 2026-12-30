@@ -145,14 +145,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         group = {"params": [p], "name": key, "lr": lr.value(ratios, own_lr)}
         if rule.one_minus_beta1 is None or rule.one_minus_beta2 is None:
             raise DerivationError(f"{name}: trainable parameter has no beta clock rule")
-        steps = [None if beta >= 1 else _Step(read(f"one_minus_beta{index}"), ratios, 1 - Fraction(beta))
-                 for index, beta in enumerate(own_betas, 1)]
-        betas = tuple(beta if step is None else step.beta() for beta, step in zip(own_betas, steps))
-        invalid = [(index, beta) for index, (beta, step) in enumerate(zip(betas, steps), 1)
-                   if step is None or step.exceeds(1) or beta >= 1]     # exactly < 0, or rendered as 1
-        if invalid:
-            index, beta = invalid[0]
-            raise DerivationError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
+        betas = rendered_betas(name, read, ratios, own_betas)
         transform = (executed.transform_for(graph.params[name], geometry[name]) if executed is not None
                      else rule.update[0] if rule.update is not None
                      else next((t for t in STOCK_TRANSFORMS if t.stock == rule.stock
@@ -264,6 +257,18 @@ class _Step:
         """step > ``level``, decided exactly."""
         return any(all(core.sign_of_product([*terms, (1 / Fraction(level), Fraction(1))]) > 0 for terms in group)
                    for group in self.groups)
+
+
+def rendered_betas(name: str, read: Callable[[str], Mono | Envelope], ratios: Mapping[str, float],
+                   base: tuple[float, float]) -> tuple[float, float]:
+    """The betas at ``ratios``: 1 - (1 - ``base``) times the rule's clock factor (``read``), refused outside [0, 1)."""
+    steps = [None if beta >= 1 else _Step(read(f"one_minus_beta{index}"), ratios, 1 - Fraction(beta))
+             for index, beta in enumerate(base, 1)]
+    betas = tuple(beta if step is None else step.beta() for beta, step in zip(base, steps))
+    for index, (beta, step) in enumerate(zip(betas, steps), 1):
+        if step is None or step.exceeds(1) or beta >= 1:     # exactly < 0, or rendered as 1
+            raise DerivationError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
+    return betas
 
 
 def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side: str, transposed: bool) -> dict:

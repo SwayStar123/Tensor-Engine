@@ -27,7 +27,8 @@ from .base import (MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Dependence,
                    sign_symmetric_draw, stored_std, use_positions, weight_gradient, weight_std)
 from .base import forward_accumulation
 from .route import support_stated
-from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError
+from ..errors import (DerivationError, FirstStepRefused, LimitRefusal, UnlinkedAxes,
+                      UnsupportedMeasurementError)
 
 
 def read_fans(op) -> tuple:
@@ -550,6 +551,10 @@ def _product(op, model, x, layer: int, name: str, factor):
     axes = model.act_axes(op.output)
     w = model.param(op, layer)
     if model.is_grown(w):
+        kernel = op.attrs.get("kernel")
+        if kernel is not None and ("spatial" in op.attrs or model.layout.vsize(kernel) > 1):
+            raise LimitRefusal(f"{op.output.name}: a convolution by a weight whose two sides grow: its Gaussian matrix "
+                               "acts on shifted windows of the input, which is not modelled")
         return model.grown(w, x, transpose, op.output.dims, axes, name, op.attrs.get("batched"))
     if model.is_lookup(x):
         return model.lookup(op, w, x, transpose, axes, name)

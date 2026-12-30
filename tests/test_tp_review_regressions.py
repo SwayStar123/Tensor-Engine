@@ -8,15 +8,17 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, TrainingScale, derive_for, limit_reference, parameterize
 from tensor_engine.tp.gaussian import Parts
 from tensor_engine.tp.program import GrownMatrix, LimitModel
 from tensor_engine.tp.claim_bridge import sum_power
 from tensor_engine.provenance import Parity, source
-from tensor_engine.tp.series import UNDETERMINED, Floor, Scalar, Series, Term, bilinear as series_bilinear, smooth
+from tensor_engine.tp.series import (UNDETERMINED, Floor, Kink, Scalar, Series, Term, bilinear as series_bilinear,
+                                     smooth)
+from tensor_engine.tp.nulltest import Resolution
 from tensor_engine.tp.tape import Layout, Node, Tape
 from tensor_engine.tp.updates import Hyper
-from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, _measuring_param_groups
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.model_zoo.models import dropout_mlp, prenorm_mlp_stack
 from tensor_engine.errors import LimitRefusal
@@ -1053,3 +1055,83 @@ def test_disjoint_decided_factors_with_floors_are_no_decided_zero_gradient():
     with pytest.raises(LimitRefusal, match="every product of its decided orders is zero"):
         leading_common([(d, x)])
     assert leading_common([(Series(d.terms), x)]) is None
+
+
+def test_a_kinked_map_is_floored_where_its_taylor_series_is_wrong():
+    """relu(x0 + r^-1/2 x1) misses a remainder of RMS r^-3/4 and relu'(x) one of RMS r^-1/4: neither is a decided zero
+    above those orders. A base point exactly on the kink holds it on a fixed share of coordinates: order r^-1/2."""
+    half = Fraction(-1, 2)
+    x0, x1 = torch.tensor([-1.0, 0.5, 2.0], dtype=torch.float64), torch.tensor([1.0, -1.0, 1.0], dtype=torch.float64)
+    x = Series.of(x0) + Series.of(x1).scale(1.0, half)
+    assert smooth(torch.relu, [x], [1], kink=Kink(1, (0.0,))).floor.order == Fraction(-3, 4)
+    atom = Series.of(x0 * torch.tensor([0.0, 1.0, 1.0], dtype=torch.float64)) + Series.of(x1).scale(1.0, half)
+    assert smooth(torch.relu, [atom], [1], kink=Kink(1, (0.0,))).floor.order == half
+    graph = Graph()
+    d = graph.dim("d")
+    layout = Layout(graph, {"d": 3}, 1)
+    tape = Tape(layout, torch.float64, False, Resolution())
+    node = Node.leaf(x, (d,), (3,), "x")
+    out = tape.smooth(torch.relu, [node], [1], (d,), name="relu", kink=Kink(1, (0.0,)))
+    tape.backward([(out, Series.of(torch.ones(3, dtype=torch.float64)))])
+    assert node.grad.floor.order == Fraction(-1, 4)
+
+
+def test_the_activation_limit_takes_its_kinks_from_the_registry():
+    graph = Graph()
+    d, n = graph.dim("d"), graph.dim("n", width=1)
+    hidden = graph.linear(graph.input("x", d, encoding="dense"), n, "W0")
+    graph.loss(graph.linear(graph.act(hidden, "relu", "a"), graph.dim("out"), "W_out"), CROSS_ENTROPY)
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"d": 3, "n": 4, "out": 3},
+                       base_lr=0.1, virtual=16, sample=16)
+    x = torch.randn(1, 2, 3, generator=torch.Generator().manual_seed(1), dtype=torch.float64)
+    tokens = torch.zeros(1, 2, dtype=torch.long)
+    trace = model.train(tokens, torch.tensor([[0, 1]]), 1, inputs={"x": x})
+    before, after = trace.values[0][("W0", 0)], trace.values[1][("W0", 0)]
+    moved = max(e for e in after.terms if e < before.lead)
+    assert trace.values[1][("a", 0)].floor.order == Fraction(3, 2) * moved
+
+
+def test_muon_on_a_storage_mapped_table_moves_only_the_looked_up_rows():
+    graph = Graph()
+    vocab, d, out = graph.dim("vocab"), graph.dim("d", width=1), graph.dim("out")
+    hidden = graph.linear(graph.input("ids", vocab), d, "E")
+    hidden.producer.attrs["parameter_map"] = ParameterMap(0.0, 1.0, torch.t, (), False, (vocab, d), (1, 0))
+    graph.loss(graph.linear(graph.act(hidden, "tanh", "a"), out, "W_out"), CROSS_ENTROPY)
+    derivation = derive_for(graph, MUON)
+    model = LimitModel(graph, derivation, parameterize(derivation, MUON), MUON, {"vocab": 10, "d": 8, "out": 8},
+                       virtual=32, base_lr=0.1)
+    table = model.params["E__0"]
+    before = table.value
+    model.train(torch.tensor([[0, 3, 5, 6]]), torch.tensor([[1, 2, 4, 7]]), 1)
+    delta = table.value - before
+    moved = delta.terms[delta.lead].coef.abs().sum(1) > 1e-9
+    assert moved.nonzero().flatten().tolist() == [0, 3, 5, 6]
+
+
+def test_limit_betas_are_the_finite_runs_at_a_batch_ratio():
+    graph = Graph()
+    d, n = graph.dim("d"), graph.dim("n", width=1)
+    hidden = graph.linear(graph.input("x", d, encoding="dense"), n, "W0")
+    graph.loss(graph.linear(graph.act(hidden, "tanh", "a"), graph.dim("out"), "W_out"), CROSS_ENTROPY)
+    derivation = derive_for(graph, ADAM)
+    rules = parameterize(derivation, ADAM, training=TrainingScale.noise_dominated(duration_exponent=Fraction(1)))
+    base, ratios = {"d": 3, "n": 4, "out": 3}, {"batch": 4.0}
+    model = LimitModel(graph, derivation, rules, ADAM, base, ratios=ratios, virtual=16, sample=16)
+    finite = GraphModel(graph, derivation, rules, Shape(base, AxisRatios(ratios), {}))
+    groups = _measuring_param_groups(finite, 1e-2, 1e-8, optimizer=ADAM, base_betas=(0.9, 0.99))
+    taken = {group["name"].rsplit("__", 1)[0]: group["betas"] for group in groups}
+    assert taken != {name: (0.9, 0.99) for name in taken}      # the clocks move with the batch
+    assert {name: model.hyper[name].betas for name in taken} == taken
+
+
+def test_a_convolution_by_a_grown_weight_is_refused_not_crashed():
+    graph = Graph()
+    c, n, kernel = graph.dim("in"), graph.dim("n", width=1), graph.dim("kernel")
+    hidden = graph.act(graph.linear(graph.input("x", c, encoding="dense"), n, "W0"), "tanh", "a0")
+    conv = graph.act(graph.conv(hidden, n, kernel, "C1"), "tanh", "a1")
+    graph.loss(graph.linear(conv, graph.dim("out"), "W_out"), CROSS_ENTROPY)
+    reference = limit_reference(derive_for(graph, SGD), {"in": 8, "n": 8, "kernel": 3, "out": 8}, lr=0.1, steps=1,
+                                robust=0, virtual=16, sample=64)
+    assert not reference.rows
+    assert any("shifted windows" in gap.reason for gap in reference.out_of_reach)
