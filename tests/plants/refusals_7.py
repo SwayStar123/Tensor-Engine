@@ -417,10 +417,10 @@ def reshape_op(attrs, before=(A, B), after=(A, B), layout=None, placement=None):
                            output=SimpleNamespace(name="y", dims=after, physical_layout=None, placement=None))
 
 
-def _sliced(pick):
+def _sliced(pick, select=None):
     g = Graph()
     x = g.input("x", g.dim("a"), encoding="dense")
-    return Reshape.slice(g, x, x.dims, "s", position_index=pick)
+    return Reshape.slice(g, x, x.dims, "s", select, position_index=pick)
 
 
 def _reshaped(width: int, order=None):
@@ -466,7 +466,8 @@ RESHAPE_PLANTS = {
         (0,), (slice(0, 1),), ([1],), ((1, ((0, 1),)),), ((1, [1.5]),), ((1, np.empty((0, 3), dtype=int)),),
         ((1, torch.ones(3, dtype=torch.uint8)),), ((1, torch.empty(0)),),
         ((1, True),), ((1, [True, False, True, False]),), ((1, [True, 2]),),
-        ((1, np.array([True, False, True, False])),), ((1, torch.tensor([True, False, True, False])),)])
+        ((1, np.array([True, False, True, False])),), ((1, torch.tensor([True, False, True, False])),),
+        ((1, 0), {"a": (0, 0.5)}), ((1, 0), {1: (0, 0.5)})])
     + guards(_sliced, ((1, np.uint8(1)),), [((1, np.ones(3, dtype=np.uint8)),)])
     + guards(_sliced, ((1, np.array([3, 1], np.int16)),), [((1, np.ones((1, 2), dtype=np.int16)),)])
     + guards(_sliced, ((1, np.array([3, 1], np.uint16)),), [((1, np.empty((0, 3), dtype=np.uint16)),)])
