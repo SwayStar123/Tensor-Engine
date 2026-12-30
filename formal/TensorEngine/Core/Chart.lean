@@ -165,7 +165,7 @@ def Patch.exp (x : Patch) : Option Patch := do
 
 inductive Unary
   | neg | selfMul | rect (absolute : Bool) | inv | natPow (n : Nat) | power (q : Rat)
-  | exp | sin | cos | tanh | sigmoid | silu | gelu | softplus
+  | exp | sin | cos | tanh | sigmoid | silu | gelu | softplus | sign
 
 inductive Binary
   | add | sub | mul | div | extreme (upper : Bool) | share | maskMul
@@ -272,6 +272,7 @@ def Summary.sigmoid (x : Summary) := x.map (some ∘ Patch.sigmoid) Scalar.posit
 
 def unary (op : Unary) (x : Summary) : Option Summary :=
   match op with
+  | .sign => some (tabulate (fun _ _ => none) {} false)
   | .neg => some x.neg
   | .rect b => some (x.map (fun p => some (p.rectify b)) nn)
   | .selfMul => some (x.map (fun p => some (p.pow 2)) nn)
@@ -374,6 +375,7 @@ def budget : Algebra Nat where
           | .tanh => n + 1
           | .silu => n * (n + 2)
           | _ => n + 2
+      | .sign => pure 1
       | .rect _ | .neg => pure n
       | .softplus => pure (n + 1)
       | .inv | .power _ => pure 1
@@ -473,7 +475,7 @@ def localSlope (op : Unary) (i k : Nat) : Option Factor :=
   | .silu =>
     let s := one .sigmoid x
     some (two .add s (two .mul x (two .mul s (two .sub (lit 1) s))))
-  | .selfMul | .rect _ | .gelu | .softplus => none
+  | .selfMul | .rect _ | .gelu | .softplus | .sign => none
 
 open Factor in
 def partials (op : Binary) (i j k : Nat) : Option (Factor × Factor) :=
@@ -527,13 +529,17 @@ def leftAction (op : Binary) (r j : Nat) (a : Factor) : Factor :=
   | .div => .two .div (.ref r) (.ref j)
   | _ => .two (cotangentOp op) (.ref r) a
 
-def Tape.pull (t : Tape) (k : Nat) (c : Code) : Option Tape := do
+/-- At a kink the executed pullback is only a precision veto, never an analytic slope. -/
+def pullFactor (veto : Bool) (op : Unary) (i k : Nat) : Option Factor :=
+  if veto && (op matches .rect true) then some (.one .sign (.ref i)) else localSlope op i k
+
+def Tape.pull (t : Tape) (k : Nat) (c : Code) (veto : Bool) : Option Tape := do
   let r ← t.bars[k+1]?.join
   match c with
   | .input => return t.send 0 (.ref r)
   | .const _ => return t
   | .unary op i =>
-    let a ← localSlope op i k
+    let a ← pullFactor veto op i k
     return t.send (i+1) (.two (unaryCotangentOp op) (.ref r) a)
   | .binary op i j =>
     let (a,b) ← partials op i j k
@@ -551,18 +557,83 @@ def Code.pullback : Code → Code
   | .unary .selfMul i => .binary .mul i i
   | c => c
 
-def sweep (live : Array (Option Bool)) (p : List Code) (n : Nat) (seed : Tape) : Option Tape :=
+def sweep (veto : Bool) (live : Array (Option Bool)) (p : List Code) (n : Nat) (seed : Tape) :
+    Option Tape :=
   (p.zipIdx n).foldr (fun (c,k) rest => do
     let t ← rest
-    if ← live[k]?.join then t.pull k c.pullback else return t) (some seed)
+    if ← live[k]?.join then t.pull k c.pullback veto else return t) (some seed)
 
 def seed (v : List Code) : Tape :=
   ⟨v.toArray.push (.const 1), (Array.replicate v.length none).push (some v.length)⟩
 
-def derivative (v : List Code) : Option (List Code) := do
-  let t ← sweep (table activity v) v 0 (seed v)
+def reverseSlope (v : List Code) (veto : Bool) : Option (List Code) := do
+  let t ← sweep veto (table activity v) v 0 (seed v)
   let r ← t.bars[0]?.join
   return (t.program.push (.unary (.natPow 1) r)).toList
+
+/-- A factored jet represents z^b g(z), b = 0 or 1. Its second slot is the Euler
+    derivative z g'(z), extended by zero. No derivative of |z| at zero is needed. -/
+structure Jet where
+  lifted : Bool
+  fixed : Bool
+  g : Factor
+  e : Factor
+
+namespace Jet
+open Factor
+
+def constant (q : Rat) : Jet := ⟨false, true, lit q, lit 0⟩
+
+def binary (op : Binary) (a b : Jet) : Option Jet :=
+  let fixed := a.fixed && b.fixed
+  let g := two op a.g b.g
+  match op with
+  | .add | .sub =>
+    if a.lifted = b.lifted then some ⟨a.lifted, fixed, g, two op a.e b.e⟩ else none
+  | .mul =>
+    if a.lifted && b.lifted then none else
+    some ⟨a.lifted || b.lifted, fixed, g, two .add (two .mul a.e b.g) (two .mul a.g b.e)⟩
+  | .div =>
+    if b.lifted then none else
+    some ⟨a.lifted, fixed, g, two .div (two .sub a.e (two .mul g b.e)) b.g⟩
+  | .extreme _ | .share | .maskMul => none
+
+def unary (op : Unary) (a : Jet) (k : Nat) : Option Jet :=
+  match op with
+  | .rect true =>
+    if a.lifted && a.fixed then some ⟨false, false, ref k, ref k⟩ else none
+  | .neg => some { a with g := one .neg a.g, e := one .neg a.e }
+  | .inv => binary .div (constant 1) a
+  | .natPow 1 => some a
+  | _ => none
+
+structure State where
+  program : Array Code
+  jets : Array Jet
+
+def read (s : State) : Code → Option Jet
+  | .input => some { constant 1 with lifted := true }
+  | .const q => some (constant q)
+  | .unary op i => s.jets[i]?.bind fun a => unary op a s.jets.size
+  | .binary op i j => s.jets[i]?.bind fun a => s.jets[j]?.bind (binary op a)
+
+/-- Store both components once; downstream instructions use only slot references. -/
+def push (s : State) (a : Jet) : State :=
+  let (p,i) := a.g.emit s.program
+  let (q,j) := a.e.emit p
+  ⟨q, s.jets.push { a with g := ref i, e := ref j }⟩
+
+def advance (s : State) (c : Code) := (read s c).map (push s)
+
+def slope (v : List Code) : Option (List Code) := do
+  let s ← v.foldlM advance ⟨v.toArray, #[]⟩
+  let a ← s.jets.back?
+  guard a.lifted
+  return ((two .add a.g a.e).emit s.program).1.toList
+
+end Jet
+
+def derivative (v : List Code) := reverseSlope v false <|> Jet.slope v
 
 /-- Preflight every slot, including unused partials, before unbounded arithmetic. -/
 def admitted (p : List Code) :=
@@ -742,6 +813,7 @@ def showCode : Code → String
   | .unary (.power q) i => s!"pow {i} {showRat q}"
   | .unary op i =>
     let name := match op with
+      | .sign => "sign"
       | .neg => "neg" | .sin => "sin" | .cos => "cos" | .sigmoid => "sigmoid"
       | _ => "_"
     s!"{name} 1 {i}"
@@ -773,8 +845,15 @@ def runProfile : Parser String := do
     let some rounded ← readCode | return "_"
     if !(← get).isEmpty then throw "trailing input"
     if !(result matches .unit) && (profile v rounded sign).show != result.show then return "_"
-  let ext := d.drop v.length
-  return " ".intercalate (result.show :: toString ext.length :: ext.map showCode)
+  let showTape := fun (t : List Code) =>
+    let ext := t.drop v.length
+    toString ext.length :: ext.map showCode
+  -- A factored derivative can hide overflow or underflow in reverse accumulation.
+  let extra ← if (reverseSlope v false).isSome then pure ["0"] else do
+    let some r := reverseSlope v true | return "_"
+    if !(admitted r && (table calculus r).all Option.isSome) then return "_"
+    pure (showTape r)
+  return " ".intercalate (result.show :: showTape d ++ extra)
 
 def run : Parser String := do
   let s ← rat

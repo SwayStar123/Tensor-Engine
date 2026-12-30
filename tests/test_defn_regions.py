@@ -73,7 +73,7 @@ def _execution(g, h, y, reference):
         if CHART_LAW in of(op).stated(op):
             # A local pullback uses this region's own port, not the original graph input.
             port, = inputs
-            _, slope = core.chart_profile(of(op).defn(op).out, False, False)
+            _, slope, _ = core.chart_profile(of(op).defn(op).out, False, False)
             local, = torch.autograd.grad(value.sum(), port, retain_graph=True)
             torch.testing.assert_close(interpret(t.Defn(slope), op, inputs, None, ctx).expand_as(port), local)
     actual, expected = values[y.name], reference(x)
@@ -146,6 +146,9 @@ def test_no_core_region_refuses_registered_still_derives(monkeypatch):
     for fn in ("max", "min"):
         with pytest.raises(DerivationError, match="core unavailable"):
             g.define(t.Defn(co(fn, x, co("neg", x))), [h], "extreme")
+    with pytest.raises(DerivationError, match="registry boundary") as caught:
+        g.define(t.Defn(co("div", x, co("add", co("abs", x), c(1)))), [h], "quotient")
+    assert core.UNAVAILABLE.name in str(caught.value)
     _coefficients(g, g.define(t.Defn(co("relu", x)), [h], "named"))
 
 
@@ -354,7 +357,9 @@ def test_max_of_two_ports_is_not_a_scalar_chart():
 
 
 @pytest.mark.parametrize("expr,reference,named", [
-    pytest.param(lambda x: co("div", x, co("add", co("abs", x), c(1))), F.softsign, None, id="softsign"),
+    pytest.param(lambda x: co("div", x, co("add", x, c(1))), lambda x: x/(x+1), None, id="shifted_pole"),
+    pytest.param(lambda x: co("div", x, co("sub", co("abs", x), c(1))),
+                 lambda x: x/(x.abs()-1), None, id="two_poles"),
     pytest.param(lambda x: co("sqrt", t.red("mean", (t.P,), co("sq", x))),
                  lambda x: x.square().mean(1).sqrt(), None, id="rms_pool"),
     pytest.param(lambda x: co("sqrt0", co("sq", x)), torch.abs, "abs", id="finite_zero_root"),
@@ -867,6 +872,28 @@ def test_reverse_overflow_at_a_signed_atom_is_a_refusal():
     with pytest.raises(DerivationError, match="precision"):
         g.define(t.Defn(out), [a], "overflow")
     _coefficients(g, g.define(t.Defn(co("mul", x, c(8))), [a], "safe"))
+
+
+def test_factoring_preserves_an_existing_product_and_its_premises():
+    from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS
+    g, h, x = _lift()
+    y = g.define(t.Defn(co("mul", co("mul", x, co("abs", x)), c(512))), [h], "scaled")
+    assert any(PRODUCT_CHANGE_MOMENTS in of(op).stated(op) for op in g.ops[1:])
+    ref, source, _ = _lift()
+    product = ref.mul(source, ref.act(source, "abs", "magnitude"), "product")
+    assert _coefficients(g, y) == _coefficients(ref, ref.scale(product, Mono(), "scaled", base_factor=512))
+
+
+def test_factored_slope_cannot_hide_reverse_overflow_or_underflow():
+    g, h, x = _lift()
+    a = g.act(h, "relu", "positive")
+    gate = co("div", x, co("add", co("abs", x), c(1)))
+    for factors in ((2**-10, 128, 128, 8), (128, 128, 2**-13, 2**-13)):
+        out = gate
+        for q in factors:
+            out = co("mul", out, c(q))
+        with pytest.raises(DerivationError, match="precision"):
+            g.define(t.Defn(out), [a], "unsafe")
 
 
 def test_two_sided_law_requires_a_finite_intermediate_witness():

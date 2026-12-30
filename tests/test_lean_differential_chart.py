@@ -61,7 +61,7 @@ def test_extrema_pullback_matches_torch_at_crossings_and_ties():
     upper = co("max", X, co("sq", X))
     lower = co("min", upper, co("mul", q(2), X))
     for expr in (upper, lower):
-        _, slope = core.chart_profile(expr, False, False)
+        _, slope, _ = core.chart_profile(expr, False, False)
         actual = interpret(Defn(slope), None, [x], None, ctx)
         expected, = torch.autograd.grad(interpret(Defn(expr), None, [x], None, ctx).sum(), x)
         torch.testing.assert_close(actual, expected)
@@ -74,7 +74,7 @@ def test_extrema_do_not_silently_drop_unordered_cotangents():
     arg = co("add", X, co("sub", u, u))  # finite input, inf - inf in the intermediate
     for fn in ("max", "min"):
         expr = co(fn, arg, q(0))
-        _, slope = core.chart_profile(expr, False, False)
+        _, slope, _ = core.chart_profile(expr, False, False)
         value = interpret(Defn(expr), None, [x], None, ctx)
         assert torch.isnan(value).all()
         expected, = torch.autograd.grad(value.sum(), x)
@@ -86,7 +86,7 @@ def _check_pullbacks(expr, x):
     defn = Defn(expr)
     value = interpret(defn, None, [x], None, ctx)
     expected, = torch.autograd.grad(value.sum(), x)
-    _, slope = core.chart_profile(expr, False, False)
+    _, slope, _ = core.chart_profile(expr, False, False)
     torch.testing.assert_close(interpret(Defn(slope), None, [x], None, ctx), expected, equal_nan=True)
     actual = interpret(Defn(adjoint(defn)[0]), None, [x], None, ctx, seed=torch.ones_like(value))
     torch.testing.assert_close(actual, expected, equal_nan=True)
@@ -164,15 +164,28 @@ def test_quadrature_selects_the_correct_envelope_at_an_atom():
     from tensor_engine.defn import regions
     for fn, moments in (("max", (4, 4)), ("min", (1, 0))):
         expr = co(fn, q(1), co("mul", q(2), X))
-        _, slope = core.chart_profile(expr, False, False)
+        _, slope, _ = core.chart_profile(expr, False, False)
         for (lo, hi), moment in zip(regions._moments((expr, slope), 1, False), moments, strict=True):
             assert lo <= moment <= hi and hi - lo < 1e-3
 
 
-def test_value_only_leaves_do_not_supply_a_pullback():
-    for out in (co("relu", X), co("abs", X), co("sqrt0", co("sq", X)), co("softplus", X)):
+def test_profile_requires_a_derivative_at_every_real_input():
+    # A branch selected at a kink is not a derivative. The value-only chart remains meaningful.
+    for out in (co("relu", X), co("abs", X), co("sqrt0", co("sq", X)), co("softplus", X),
+                co("div", co("add", X, q(1)), co("add", q(1), co("abs", X)))):
         assert core.chart(out, 1) is not None
         assert core.chart_profile(out, False, False) is None
+
+
+def test_factored_slope_matches_autograd_including_the_removable_kink():
+    arg = co("mul", q(2), X)
+    gate = co("reciprocal", co("add", q(1), co("abs", arg)))
+    _, slope, reverse = core.chart_profile(co("mul", gate, X), False, False)
+    x = torch.tensor([-1., 0., 2.], dtype=torch.float64, requires_grad=True)
+    expected, = torch.autograd.grad((x / (1 + (2*x).abs())).sum(), x)
+    for tape in (slope, reverse):
+        actual = interpret(Defn(tape), None, [x], None, SimpleNamespace(dtype=x.dtype))
+        torch.testing.assert_close(actual, expected)
 
 
 def test_quadrature_and_decoder_share_the_scalar_vocabulary():

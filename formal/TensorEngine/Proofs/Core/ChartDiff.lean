@@ -183,6 +183,42 @@ lemma localSlope_sound {op : Unary} {a : Factor} {y m : Fn} {z : ℝ}
     exact (h.mul ((Real.hasDerivAt_sigmoid _).comp z h)).congr_deriv
       (by simp only [Function.comp_apply]; ring)
 
+variable {veto : Bool}
+
+lemma pullFactor_true {op : Unary} {a : Factor} (h : pullFactor veto op i k = some a) :
+    pullFactor true op i k = some a := by
+  unfold pullFactor at *
+  cases veto
+  · simp only [Bool.false_and, Bool.false_eq_true, ite_false] at h
+    split_ifs with hr
+    · split at hr
+      · simp [localSlope] at h
+      · contradiction
+    · exact h
+  · exact h
+
+lemma pullFactor_sound {op : Unary} {a : Factor} {y m : Fn} {z : ℝ}
+    (hy : realUnary op (f i) = some y) (hk : f k = y)
+    (he : pullFactor veto op i k = some a) (hm : a.real f = some m)
+    (hd : DifferentiableAt ℝ (f i) z)
+    (hr : veto → op = .rect true → f i z ≠ 0) :
+    HasDerivAt y (m z * deriv (f i) z) z := by
+  unfold pullFactor at he
+  split_ifs at he
+  next h =>
+    obtain ⟨hv,hop⟩ := Bool.and_eq_true_iff.mp h
+    have eq : op = .rect true := by
+      split at hop
+      · rfl
+      contradiction
+    have hn := hr hv eq
+    subst op
+    cases he
+    cases hy
+    cases hm
+    exact (Interval.abs_deriv hn).comp z hd.hasDerivAt
+  exact localSlope_sound hy hk he hm hd
+
 open scoped Topology
 
 /-- Only a tie with unequal velocities can obstruct ordinary differentiation. -/
@@ -307,7 +343,7 @@ def tangent (v : List Code) (l : Nat → Bool) (f : Nat → Fn) (z : ℝ) (k : N
     match v[k]?.map Code.pullback with
     | some .input => 1
     | some (.unary op i) =>
-      ((localSlope op i k).bind (·.real f) |>.getD 0) z * read i
+      ((pullFactor true op i k).bind (·.real f) |>.getD 0) z * read i
     | some (.binary op i j) => binarySlope op (f i z) (f j z) (f k z) (read i) (read j)
     | _ => 0
   else 0
@@ -367,7 +403,7 @@ lemma Tape.send_sound {a : Factor} (h : Runs reals f (t.send i a).program) :
   simp only [mass, weight_eq, add_mul, Finset.sum_add_distrib, ite_mul, zero_mul,
     Finset.sum_ite_eq', Finset.mem_range, Nat.lt_succ_of_le hi, ite_true]
 
-lemma Tape.pull_before {c : Code} (h : t.pull k c = some u) (hu : Runs reals f u.program) :
+lemma Tape.pull_before {c : Code} (h : t.pull k c veto = some u) (hu : Runs reals f u.program) :
     Runs reals f t.program ∧ u.bars.size = t.bars.size := by
   obtain ⟨r,_,he⟩ := Option.bind_eq_some_iff.mp h
   cases c <;> simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he
@@ -382,8 +418,21 @@ lemma Tape.pull_before {c : Code} (h : t.pull k c = some u) (hu : Runs reals f u
 
 variable {l : Nat → Bool}
 
-def Regular (v : List Code) (f : Nat → Fn) (z : ℝ) :=
-  ∀ c ∈ v, z ∉ crossings f c
+/-- Off transverse ties; with the precision veto also off the kinks of |·|. -/
+def Regular (veto : Bool) (v : List Code) (f : Nat → Fn) (z : ℝ) :=
+  (∀ c ∈ v, z ∉ crossings f c) ∧
+    (veto → ∀ k i : Nat, v[k]? = some (Code.unary (.rect true) i) → f i z ≠ 0)
+
+lemma regular_countable (v : List Code) (f : Nat → Fn) : {z | ¬Regular false v f z}.Countable := by
+  apply (v.finite_toSet.countable.biUnion (fun c _ => crossings_countable f c)).mono
+  intro z hz
+  by_contra hn
+  exact hz ⟨fun c h hc => hn (Set.mem_iUnion₂.mpr ⟨c,h,hc⟩), by simp⟩
+
+lemma pullback_rect {c : Code} (h : c.pullback = Code.unary (.rect true) i) :
+    c = Code.unary (.rect true) i := by
+  cases c <;> try exact h
+  case unary op j => cases op <;> first | exact h | simp [Code.pullback] at h
 
 lemma cotangent_eq (op : Binary) (x y : Fn) :
     realBinary (cotangentOp op) x y = some (fun z => x z * y z) := by
@@ -416,11 +465,12 @@ lemma crossings_pullback (f : Nat → Fn) (c : Code) : crossings f c.pullback = 
   case unary op i => cases op <;> rfl
 
 lemma Tape.pull_sound {c : Code} {v : List Code}
-    (h : t.pull k c = some u) (hu : Runs reals f u.program)
+    (h : t.pull k c veto = some u) (hu : Runs reals f u.program)
     (hs : k < t.bars.size) (hc : Reads reals f k c) (heq : v[k]?.map Code.pullback = some c)
-    (regular : Regular v f z → z ∉ crossings f c) (hl : l k)
-    (hd : ∀ i, i < k → Regular v f z → HasDerivAt (f i) (tangent v l f z i) z) :
-    (Regular v f z → HasDerivAt (f k) (tangent v l f z k) z) ∧
+    (regular : Regular veto v f z →
+      z ∉ crossings f c ∧ (veto → ∀ i, c = .unary (.rect true) i → f i z ≠ 0)) (hl : l k)
+    (hd : ∀ i, i < k → Regular veto v f z → HasDerivAt (f i) (tangent v l f z i) z) :
+    (Regular veto v f z → HasDerivAt (f k) (tangent v l f z k) z) ∧
     u.mass (tangent v l f z) f z k = t.mass (tangent v l f z) f z (k+1) := by
   obtain ⟨r,hr,he⟩ := Option.bind_eq_some_iff.mp h
   rw [mass_succ, show t.weight f z (k+1) = f r z by simp [weight, hr]]
@@ -444,10 +494,11 @@ lemma Tape.pull_sound {c : Code} {v : List Code}
       Option.some.injEq] at hx
     obtain ⟨m,hm,rfl⟩ := hx
     rw [hx' _ z k hc.1 hs, velocity]
-    simp only [ha, Option.bind_some, hm, Option.getD_some, dite_eq_left hc.1]
+    simp only [pullFactor_true ha, Option.bind_some, hm, Option.getD_some, dite_eq_left hc.1]
     refine ⟨fun hz => ?_, by ring⟩
     have hi := hd i hc.1 hz
-    exact (localSlope_sound hc.2 rfl ha hm hi.differentiableAt).congr_deriv (by rw [hi.deriv])
+    exact (pullFactor_sound hc.2 rfl ha hm hi.differentiableAt
+      (fun hv eq => (regular hz).2 hv i (by rw [eq]))).congr_deriv (by rw [hi.deriv])
   case binary op i j =>
     obtain ⟨⟨a,b⟩,hp',rfl⟩ := he
     obtain ⟨hp,y,hy,hy'⟩ := send_sound hu
@@ -461,7 +512,7 @@ lemma Tape.pull_sound {c : Code} {v : List Code}
     have H := partials_sound (z := z) hc.2.2 hp' hl' hr' (tangent v l f z i) (tangent v l f z j)
     rw [hy' _ z k hc.2.1 (by simpa), hx' _ z k hc.1 hs, velocity, velocity]
     simp only [dite_eq_left hc.1, dite_eq_left hc.2.1]
-    refine ⟨fun hz => H.2 (regular hz) (hd i hc.1 hz) (hd j hc.2.1 hz), ?_⟩
+    refine ⟨fun hz => H.2 (regular hz).1 (hd i hc.1 hz) (hd j hc.2.1 hz), ?_⟩
     rw [H.1]
     ring
 
@@ -488,26 +539,27 @@ lemma binary_closed {op : Binary} {x y w : Fn} (h : realBinary op x y = some w)
     contradiction
   all_goals cases h; simp only [hx a b, hy a b]
 
-def Smooth (v : List Code) (f : Nat → Fn) (l : Nat → Bool) (z : ℝ) (k : Nat) :=
-  ∀ i, i < k → (Regular v f z → HasDerivAt (f i) (tangent v l f z i) z) ∧
+def Smooth (veto : Bool) (v : List Code) (f : Nat → Fn) (l : Nat → Bool) (z : ℝ) (k : Nat) :=
+  ∀ i, i < k → (Regular veto v f z → HasDerivAt (f i) (tangent v l f z i) z) ∧
     (l i = false → ∀ a b, f i a = f i b)
 
-lemma inactive {v : List Code} {c : Code} (hl : Reads activity l k c) (hf : Reads reals f k c)
-    (ha : l k = false) (hd : Smooth v f l z k) : ∀ a b, f k a = f k b := by
+lemma inactive {c : Code} (hl : Reads activity l k c) (hf : Reads reals f k c)
+    (ha : l k = false) (hd : ∀ i, i < k → l i = false → ∀ a b, f i a = f i b) :
+    ∀ a b, f k a = f k b := by
   cases c <;> simp only [Reads, reals, activity, ha, Option.some.injEq, Bool.or_eq_false_iff] at hl hf
   · contradiction
   · rw [← hf]; exact fun _ _ => rfl
-  · exact unary_closed hf.2 ((hd _ hl.1).2 hl.2)
-  · exact binary_closed hf.2.2 ((hd _ hl.1).2 hl.2.2.1) ((hd _ hl.2.1).2 hl.2.2.2)
+  · exact unary_closed hf.2 (hd _ hl.1 hl.2)
+  · exact binary_closed hf.2.2 (hd _ hl.1 hl.2.2.1) (hd _ hl.2.1 hl.2.2.2)
 
 /-- The invariant at a cut pairs each pending cotangent with that slot's real velocity. -/
 lemma sweep_sound {v cs : List Code} (hv : Runs activity l v.toArray)
     (hp : ∀ j c, cs[j]? = some c → v[k+j]? = some c)
     (hn : k + cs.length = v.length)
-    (he : sweep (table activity v) cs k (seed v) = some t)
+    (he : sweep veto (table activity v) cs k (seed v) = some t)
     (ht : Runs reals f t.program) :
     Runs reals f (seed v).program ∧ t.bars.size = v.length+1 ∧
-    (Smooth v f l z k → Smooth v f l z v.length ∧
+    (Smooth veto v f l z k → Smooth veto v f l z v.length ∧
       t.mass (tangent v l f z) f z k = (seed v).mass (tangent v l f z) f z v.length) := by
   induction cs generalizing k t with
   | nil =>
@@ -522,8 +574,8 @@ lemma sweep_sound {v cs : List Code} (hv : Runs activity l v.toArray)
     have hl := hv.read (i := k) (c := c) (by simpa)
     have ha := hv k (by simpa)
     rw [List.toList_toArray] at ha
-    have step : ∃ u, sweep (table activity v) cs (k+1) (seed v) = some u ∧
-        (if l k then u.pull k c.pullback else some u) = some t := by
+    have step : ∃ u, sweep veto (table activity v) cs (k+1) (seed v) = some u ∧
+        (if l k then u.pull k c.pullback veto else some u) = some t := by
       unfold sweep at *
       rw [List.zipIdx_cons, List.foldr_cons] at he
       simpa only [ha, bind, Option.bind_some, pure, Option.bind_eq_some_iff] using he
@@ -538,19 +590,21 @@ lemma sweep_sound {v cs : List Code} (hv : Runs activity l v.toArray)
       (by simp at hn; omega) hu before.1
     have hf := hseed.push.1.read (i:=k) (c:=c) (by simpa)
     refine ⟨hseed,before.2.trans hsize,fun hd => ?_⟩
-    have next : ((Regular v f z → HasDerivAt (f k) (tangent v l f z k) z) ∧ (l k = false → ∀ a b, f k a = f k b)) ∧
+    have next : ((Regular veto v f z → HasDerivAt (f k) (tangent v l f z k) z) ∧
+        (l k = false → ∀ a b, f k a = f k b)) ∧
         t.mass (tangent v l f z) f z k = u.mass (tangent v l f z) f z (k+1) := by
       split at hs
       next h =>
-        have reg (hz : Regular v f z) : z ∉ crossings f c.pullback := by
+        have reg (hz : Regular veto v f z) : z ∉ crossings f c.pullback ∧
+            (veto → ∀ i, c.pullback = .unary (.rect true) i → f i z ≠ 0) := by
           rw [crossings_pullback]
-          exact hz _ (List.mem_of_getElem? e)
+          exact ⟨hz.1 _ (List.mem_of_getElem? e), fun hv i hi => hz.2 hv k i (by rw [e, pullback_rect hi])⟩
         obtain ⟨hd',hm⟩ := Tape.pull_sound hs ht (by omega) hf.pullback (by simp [e]) reg h
           (fun i hi => (hd i hi).1)
         exact ⟨⟨hd', by simp [h]⟩,hm⟩
       next h =>
         cases hs
-        have hc := inactive hl hf (by simpa using h) hd
+        have hc := inactive hl hf (by simpa using h) (fun i hi => (hd i hi).2)
         have eq : f k = fun _ => f k z := funext (fun a => hc a z)
         have hz : tangent v l f z k = 0 := by
           rw [tangent]
@@ -581,19 +635,16 @@ lemma seed_mass (w : Nat → ℝ) {v : List Code} (hn : 0 < v.length) (h : Runs 
   have hlt : i < v.length := by simp at hi; omega
   simp [Tape.weight, seed, Array.getElem?_push,hne,hlt]
 
-/-- All-input forward/reverse agreement, and ordinary differentiation off transverse ties. -/
-def Selected (v d : List Code) : Prop :=
-  ∃ f l y, Runs reals f v.toArray ∧ Runs activity l v.toArray ∧
-    eval reals v = some (f (v.length-1)) ∧ eval reals d = some y ∧
-    {z | ¬Regular v f z}.Countable ∧
-    ∀ z, y z = tangent v l f z (v.length-1) ∧
-      (Regular v f z → HasDerivAt (f (v.length-1)) (y z) z)
-
-theorem derivative_sound {v d : List Code} (hn : 0 < v.length)
-    (hl : (table activity v).all Option.isSome) (he : derivative v = some d)
+/-- Reverse accumulation agrees with the forward selection everywhere and is the
+    ordinary derivative wherever `Regular` holds. -/
+theorem reverseSlope_sound {v d : List Code} (hn : 0 < v.length)
+    (hl : (table activity v).all Option.isSome) (he : reverseSlope v veto = some d)
     (hd : (table calculus d).all Option.isSome) :
-    Selected v d := by
-  simp only [derivative, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he
+    ∃ f l y, Runs reals f v.toArray ∧ Runs activity l v.toArray ∧
+      eval reals v = some (f (v.length-1)) ∧ eval reals d = some y ∧
+      ∀ z, y z = tangent v l f z (v.length-1) ∧
+        (Regular veto v f z → HasDerivAt (f (v.length-1)) (y z) z) := by
+  simp only [reverseSlope, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he
   obtain ⟨t,ht,r,hr,rfl⟩ := he
   obtain ⟨f,hf⟩ := runs_real hd
   rw [Array.toArray_toList] at hf
@@ -603,14 +654,7 @@ theorem derivative_sound {v d : List Code} (hn : 0 < v.length)
   have hx := (H 0).1.push.1.last (by simpa)
   have hy := hf.last (by simp)
   simp only [Array.size_push, Nat.add_sub_cancel, ← eq, pow_one] at hy
-  refine ⟨f, _, f r, (H 0).1.push.1, runs_of_all hl, by simpa using hx, hy, ?_, ?_⟩
-  · have hc : (⋃ c ∈ v, crossings f c).Countable :=
-      v.finite_toSet.countable.biUnion (fun c _ => crossings_countable f c)
-    apply hc.mono
-    intro z hz
-    by_contra hn
-    exact hz (fun c h hc => hn (Set.mem_iUnion₂.mpr ⟨c,h,hc⟩))
-  intro z
+  refine ⟨f, _, f r, (H 0).1.push.1, runs_of_all hl, by simpa using hx, hy, fun z => ?_⟩
   obtain ⟨hs,_,h⟩ := H z
   obtain ⟨smooth,mass⟩ := h (by simp [Smooth])
   rw [seed_mass _ hn hs] at mass
