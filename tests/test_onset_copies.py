@@ -1,0 +1,73 @@
+"""A copy is constant on the copied axes only: compare first gradients with structural onset."""
+import pytest
+import torch
+from torch import nn
+
+from tensor_engine.frontend import trace
+from tensor_engine.graph import Count, DENSE, Graph, Reduction
+from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.onset import onset
+
+
+class Read(nn.Module):
+    def __init__(self, n, move, over, width):
+        super().__init__()
+        self.n = n
+        self.move = move
+        self.norm = nn.LayerNorm(over(n), elementwise_affine=False)
+        self.head = nn.Linear(width(n) if width else self.norm.normalized_shape[-1], 3, bias=False)
+
+    def forward(self, x):
+        return self.head(self.norm(self.move(x, self.n)).flatten(2))
+
+
+def _example(model):
+    return (torch.arange(60.).reshape(5, 3, 4),)
+
+
+def _expand(x, n):
+    return x[..., :1].expand(-1, -1, n)
+
+
+@pytest.mark.parametrize("move,over,width,live", [
+    pytest.param(_expand, int, None, False, id="expand"),
+    pytest.param(lambda x, n: _expand(x, n) + x[..., 1:2], int, None, False, id="broadcast"),
+    pytest.param(lambda x, n: x[..., :1].repeat(1, 1, n), int, None, False, id="repeat"),
+    pytest.param(lambda x, n: x[..., :1].repeat_interleave(n, dim=-1), int, None, False, id="interleave"),
+    pytest.param(lambda x, n: torch.cat([x[..., :1]] * 4, dim=-1), lambda n: 4, None, False, id="cat"),
+    pytest.param(lambda x, n: _expand(x, n).unflatten(-1, (2, n // 2)), lambda n: n // 2, int, False, id="split"),
+    pytest.param(lambda x, n: _expand(x, n).unflatten(-1, (2, n // 2)), lambda n: (2, n // 2), int, False,
+                 id="both"),
+    pytest.param(lambda x, n: x.unsqueeze(-1).expand(-1, -1, -1, n), lambda n: (4, n), lambda n: 4 * n, True,
+                 id="partial"),
+    pytest.param(lambda x, n: torch.sigmoid(_expand(x, n)), int, None, False, id="activation"),
+    pytest.param(lambda x, n: torch.cat([x, x], dim=-1), lambda n: 8, None, True, id="varying-parts"),
+    pytest.param(lambda x, n: x.unsqueeze(2).expand(-1, -1, n, -1), lambda n: 4, lambda n: 4 * n, True, id="other"),
+    pytest.param(lambda x, n: _expand(x, 4) + x, lambda n: 4, None, True, id="varying-add"),
+])
+def test_first_gradient(move, over, width, live):
+    def build(n):
+        return Read(n, move, over, width)
+
+    model = build(8)
+    model(*_example(model)).sum().backward()
+    assert bool(model.head.weight.grad.count_nonzero()) == live
+    graph = trace(build, _example, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY).graph
+    result = onset(graph, strict=False)
+    assert result.update == {"head.weight": 1 if live else None}
+    assert result.nonzero["norm"] == (0 if live else None)
+
+
+@pytest.mark.parametrize("ids,live", [([1, 1, 1], False), ([1, 0, 1], True)])
+def test_gather_along_positions(ids, live):
+    graph = Graph()
+    d = graph.dim("d", base_size=4)
+    x = graph.input("x", d, encoding=DENSE)
+    y = graph.slice(x, (d,), "gather", position_index=(1, ids))
+    over = Reduction.of(graph, (Count(graph.counts.seq),), "centre", ((1,), 3))
+    h = graph.norm(y, "centre", gain=False, kind="layer", over=over)
+    graph.loss(graph.linear(h, graph.dim("out"), "head"), CROSS_ENTROPY)
+    data, = _example(None)
+    centred = nn.LayerNorm(3, elementwise_affine=False)(data[:, ids].transpose(1, 2))
+    assert bool(centred.count_nonzero()) == live
+    assert onset(graph, strict=False).update == {"head": 1 if live else None}
