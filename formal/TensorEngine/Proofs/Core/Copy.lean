@@ -140,31 +140,85 @@ theorem support_sound {ns : List Slice} (run : Execution v fixed ns) (bad : ¬fi
     · apply ih
       simpa [read, Array.getElem?_push, eq] using ok
 
+/-- Source and mark transport through any scalar node, with no
+    assumption of independence between two deterministic evaluations. -/
+theorem scalar_sound (f : Option Term.Fn) (xs : Origin) :
+    (∀ k, k ∈ sources (scalar f xs) ↔ ∃ a ∈ xs, k ∈ sources a) ∧
+    ((scalar f xs).reduced = true ↔ ∃ a ∈ xs, a.reduced = true) := by
+  simp [scalar, sources, Function.comp_def]
+
+private theorem increasing_sound {f : Term.Fn} (h : increasing (some f)) :
+    StrictMono (fun x : ℝ => f.apply [x]) := by
+  cases f <;> simp [increasing] at h
+  · exact Real.exp_strictMono
+  · exact strictMono_id
+  · exact tanh_strictMono
+  · intro x y lt
+    simpa only [Term.Fn.apply, Ops.sigmoid_real] using Real.sigmoid_strictMono lt
+
+def signed (flip : Bool) (x : ℝ) := if flip then -x else x
+
+/-- On two ordered readings of the underlying monomial, the signed
+    change of the actual unary kernel has the recorded direction. An
+    outer sign and positive scaling include subtraction and copied means.
+    Two changes with the same direction cannot cancel. -/
+theorem ordered_sound {f : Term.Fn} {xs : Origin} (h : (scalar (some f) xs).ordered)
+    (flip : Bool) {c x y : ℝ} (pos : 0 < c) (lt : x < y) :
+    let value := fun z => c * signed flip (f.apply [signed (xs.any Ray.negative) z])
+    0 < signed ((scalar (some f) xs).negative != flip) (value y - value x) := by
+  have inc : increasing (some f) = true := by
+    simp only [scalar, Bool.and_eq_true] at h
+    exact h.1.1.1.1
+  have mono := increasing_sound inc
+  have neg : (scalar (some f) xs).negative = xs.any Ray.negative := by
+    change ((scalar (some f) xs).ordered && xs.any Ray.negative) = xs.any Ray.negative
+    rw [h, Bool.true_and]
+  dsimp only
+  rw [neg]
+  cases hd : xs.any Ray.negative <;> cases flip <;> simp only [signed, Bool.false_eq_true,
+    ite_true, ite_false, bne_self_eq_false, Bool.false_bne, Bool.true_bne, Bool.not_false,
+    mul_neg, neg_sub, neg_sub_neg] <;> apply sub_pos.mpr <;> apply mul_lt_mul_of_pos_left _ pos
+  all_goals first | exact mono lt | exact mono (neg_lt_neg lt)
+
 /-- The signed coordinate of one summand along a reference ray. -/
 def component (x : Ray) (gain : Ray → ℝ) (y : Ray) :=
   if x.powers = y.powers ∧ x.profile = y.profile then
     (if x.negative = y.negative then gain y else -gain y)
   else 0
 
-/-- An accepted signed sum with a copied reduction has a coordinate
-    that cannot cancel, for *any* positive magnitudes of its rays.
-    This is formal separation, not independence of numerical activations. -/
+/-- An accepted marked formal sum checks common-source scalar pairs
+    before deduplication, and has a positive formal component for any
+    positive ray magnitudes. Neither property asserts independence of
+    numerical activations or verifies the DAG projection. -/
 theorem route_sound {x y out : Origin} {left right : List Bool}
     (ok : route x y left right = some out)
     (marked : ∃ a ∈ located x left ++ located y right, a.reduced = true)
     (gain : Ray → ℝ) (pos : ∀ a, 0 < gain a) :
+    (located x left ++ located y right).Pairwise (fun a b =>
+      (a.indirect = true ∨ b.indirect = true) →
+      ((sources a = [] ∧ sources b = []) ∨ ∃ k ∈ sources a, k ∈ sources b) →
+        variesApart a b = true ∨ variesApart b a = true ∨
+          (a.ordered = true ∧ b.ordered = true ∧ a.negative = b.negative)) ∧
     ∃ a ∈ out, 0 < (out.map (component a gain)).sum := by
-  let rays := (located x left ++ located y right).eraseDups
-  have mark : rays.any Ray.reduced = true := by simpa [rays] using marked
-  change (if rays.any Ray.reduced && rays.all (fun a => rays.any (opposes a))
-          then none else some rays) = some out at ok
+  let terms := located x left ++ located y right
+  let rays := terms.eraseDups
+  have mark : rays.any Ray.reduced = true := by simpa [rays, terms] using marked
+  change (if rays.any Ray.reduced && (!decide (terms.Pairwise fun a b => compatible a b = true) ||
+          rays.all (fun a => rays.any (opposes a))) then none else some rays) = some out at ok
   split at ok
   · contradiction
   rename_i accept
   rw [← Option.some.inj ok]
-  simp only [mark, Bool.true_and, List.all_eq_true, List.any_eq_true] at accept
-  push Not at accept
-  obtain ⟨a, ha, lone⟩ := accept
+  simp only [mark, Bool.true_and, Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
+    not_or, not_not] at accept
+  refine ⟨accept.1.imp ?_, ?_⟩
+  · intro a b hab hi shared
+    have hc : common a b = true := by simpa [common] using shared
+    rcases hi with hi | hi <;> simpa [compatible, hi, hc, or_assoc, and_assoc] using hab
+  have sep := accept.2
+  simp only [List.all_eq_true, List.any_eq_true] at sep
+  push Not at sep
+  obtain ⟨a, ha, lone⟩ := sep
   have nonneg : ∀ b ∈ rays, 0 ≤ component a gain b := by
     intro b hb
     unfold component

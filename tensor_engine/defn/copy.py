@@ -12,7 +12,7 @@ from ..errors import DerivationError
 from . import contractions, diff, term
 from .memo import dependent, fact
 from .reads import feature_labels
-from .scalar import _list
+from .scalar import _function, _list
 
 UNKNOWN, COTANGENT, WEIGHT, INPUT = range(4)
 PACKED, SPLIT, PORT = range(3, 6)    # onset projection only (Core.Copy.regroup)
@@ -305,7 +305,7 @@ def _path_node(op, t, values, profiles):
 
     if isinstance(t, term.Fac):
         q = op.attrs.get("base_factor", 1.)
-        return "lit " + core._fraction(Fraction(q)) if math.isfinite(q) else "atom"
+        return "lit " + core._fraction(Fraction(q)) if math.isfinite(q) else "scalar ? 0"
     if isinstance(t, term.Const) and not t.labels:
         if isinstance(t.value, (CountRatio, NominalCount)):
             return "lit 1 1"   # strictly positive count factors
@@ -328,20 +328,24 @@ def _path_node(op, t, values, profiles):
         masks = (" " + " ".join(_list(int(bool(row)) for row in rows) for rows in profiles[t])
                  if t in profiles else "")
         return f"{t.fn} {args}{masks}"
-    return "atom"
+    args = _list(values[a] for a in t.operands)
+    if isinstance(t, term.Ein) and contractions.summed(t):
+        return "contract " + args
+    fn = _function(t) if isinstance(t, term.Co) else "?"
+    return f"scalar {fn} {args}"
 
 
 def guard_reductions(graph, routes, copies):
     """Check each actual addition of value paths, including paths still zero at this state.
-    Within the core's expansion budget a marked sum refuses only if every formal ray
-    could be opposed. No raw graph ancestry is treated as evidence of cancellation."""
+    The core checks formal separation and unresolved aliases through scalar maps.
+    Only input and parameter storage, not computation occurrences, name sources."""
     if not core.available():
         raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check copied reduction paths")
     # Intern sources, not occurrences: every read of a tied parameter
     # can contribute the same factor on either side of a reconvergence.
-    sources = (*graph.tensors.values(), *graph.params.values())
-    roots = {t: f"1 1 1 {i} 1 0 0 0 0" for i, t in enumerate(sources, 1)}
-    fresh = len(roots)
+    inputs = (t for t in graph.tensors.values() if t.producer is None)
+    sources = (*inputs, *graph.params.values())
+    roots = {t: _reply(f"route source {i}") for i, t in enumerate(sources, 1)}
     for op, nodes in routes.items():
         profiles = _profiles(op, nodes, copies)
         values = {}
@@ -354,21 +358,27 @@ def guard_reductions(graph, routes, copies):
                 source, = t.operands
                 values[t] = values[source]
             else:
-                fresh += 1
                 node = _path_node(op, t, values, profiles)
-                result = _reply(f"route {fresh} {node}")
+                result = _reply(f"route {node}")
                 if result != "?" and isinstance(t, term.Move):
                     # A restriction can remove the axis that separated two
                     # summands. Recheck on these axes, adding the empty sum.
                     support, = profiles[t]
                     mask = _list(int(bool(row)) for row in support)
-                    result = _reply(f"route {fresh} add {result} 1 0 {mask} 0")
+                    result = _reply(f"route add {result} 1 0 {mask} 0")
                 if result == "?":
                     raise DerivationError(f"{op.output.name}: additive paths through a copied reduction need a "
                                           "common-source cancellation law or a smaller signed expansion")
                 values[t] = result
         if nodes:
             roots[op.output] = values[nodes[-1]]
+        else:
+            # Even a definition whose interior isn't examined (e.g. a JetShift)
+            # can read the same storage as a later use.
+            args = [roots[t] for t in op.inputs]
+            if op.param is not None:
+                args.append(roots[op.param])
+            roots[op.output] = _reply(f"route scalar ? {_list(args)}")
         if copies[op.output.name].zero:
             # Encode the certified value as another choice (zero rays). Do not
             # discard the original paths: they still constrain a later release.

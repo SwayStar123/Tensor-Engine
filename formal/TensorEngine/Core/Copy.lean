@@ -2,6 +2,8 @@
    slice, not a dim name: two occurrences of the same dim need not be copies.
    Source 0 is uncontrolled variation, 1 the cotangent, 2 the weight, 3+i input i.
    Onset reads only emptiness and extra unknowns 3 (packed) and 4 (split); its inputs start at 5. -/
+import TensorEngine.Core.TermEval
+
 namespace TensorEngine.Core.Copy
 
 inductive Slice
@@ -53,13 +55,17 @@ def support (get : Nat → List Nat) : Slice → List Nat
 
 /-- Signed value paths modulo positive scalar factors. Keep the coordinate
     profile of each summand, not the profile of their sum, across reassociation.
-    Powers are compressed: squaring a shared product doesn't unroll its DAG. -/
+    Powers are compressed: squaring a shared product doesn't unroll its DAG.
+    For an indirect value the keys are only possible sources. On an ordered
+    scalar ray the sign describes the direction of change, not the value. -/
 structure Ray where
   powers : List (Nat × Nat)
   negative : Bool := false
   reduced : Bool := false
   profile : List Bool := []
   block : Bool := false
+  indirect : Bool := false
+  ordered : Bool := false
   deriving DecidableEq
 
 abbrev Origin := List Ray
@@ -69,14 +75,37 @@ def atom (k : Nat) : Origin := [{ powers := [(k, 1)] }]
 def literal (q : Rat) : Origin :=
   if q == 0 then [] else [{ powers := [], negative := q < 0 }]
 
+def sources (x : Ray) := x.powers.map Prod.fst
+
+/-- Strict order certificates for the real scalar operations of Term.eval. -/
+def increasing : Option Term.Fn → Bool
+  | some .identity | some .exp | some .tanh | some .sigmoid => true
+  | _ => false
+
+/-- No occurrence ID. A scalar may depend on any input source, including
+    through another scalar. Only a single signed monomial gives a direction. -/
+def scalar (fn : Option Term.Fn) (xs : Origin) : Ray :=
+  let keys := (xs.flatMap sources).eraseDups
+  let ordered := increasing fn && xs.length == 1 && !keys.isEmpty &&
+    !xs.any Ray.indirect && !xs.any Ray.block
+  { powers := keys.map (·, 1)
+    negative := ordered && xs.any Ray.negative
+    reduced := xs.any Ray.reduced
+    block := xs.any Ray.block
+    indirect := true
+    ordered }
+
+def constant (x : Ray) := !x.indirect && x.powers.isEmpty
+
 def power (x : Ray) (k : Nat) := (x.powers.lookup k).getD 0
 
 def multiply (x y : Ray) : Ray :=
-  let keys := (x.powers.map Prod.fst ++ y.powers.map Prod.fst).eraseDups.mergeSort
+  let keys := (sources x ++ sources y).eraseDups.mergeSort
   -- Both factors are located on the product axes before distributing.
   let axes := x.profile.zipWith (· || ·) y.profile
   ⟨keys.map fun k => (k, power x k + power y k), x.negative != y.negative, x.reduced || y.reduced,
-    axes, x.block || y.block⟩
+    axes, x.block || y.block, x.indirect || y.indirect,
+    (x.ordered && constant y) || (y.ordered && constant x)⟩
 
 def product (x y : Origin) := (x.flatMap fun a => y.map (multiply a)).eraseDups
 
@@ -89,9 +118,9 @@ def reindex (x : Origin) (refs : List (List Nat)) :=
     src.isEmpty || src.any fun i => a.profile[i]?.getD true }
 
 /-- Only a reduction on copied axes transports its summand as a value.
-    Other functions (including coefficients formed from statistics) start new atoms. -/
-def reduce (k : Nat) (x : Origin) (deps : List Nat) :=
-  if deps.isEmpty then x.map fun a => { a with reduced := true } else atom k
+    Other reductions retain possible sources, but do not add a mark. -/
+def reduce (x : Origin) (deps : List Nat) :=
+  if deps.isEmpty then x.map fun a => { a with reduced := true } else [scalar none x]
 
 /-- A join selects one block, not all rays of all blocks at once. Check
     possible pairs separately: an impossible cross term cannot witness
@@ -113,11 +142,27 @@ def located (x : Origin) (axes : List Bool) :=
 def opposes (a b : Ray) :=
   a.powers == b.powers && a.profile == b.profile && a.negative != b.negative
 
-/-- Check the actual signed sum. A copied reduction can cancel the whole
-    expression only if every formal coordinate has both signs. -/
+/-- A raw or strictly ordered varying coordinate can separate a shift
+    constant on that axis. Never use an opaque map's *possible* variation. -/
+def variesApart (a b : Ray) :=
+  (!a.indirect || a.ordered) && (a.profile.zip b.profile).any fun p => p.1 && !p.2
+
+def common (a b : Ray) :=
+  ((sources a).isEmpty && (sources b).isEmpty) || (sources a).any (sources b).contains
+
+/-- An unverified scalar sharing sources cannot witness separation by
+    syntactic inequality. Require a coordinate or a common strict direction. -/
+def compatible (a b : Ray) :=
+  !(a.indirect || b.indirect) || !common a b || variesApart a b || variesApart b a ||
+    (a.ordered && b.ordered && a.negative == b.negative)
+
+/-- Check the formal signed sum. Before deduplication, check all possible
+    common-source scalar collisions, including identical summaries. -/
 def route (x y : Origin) (left right : List Bool) : Option Origin :=
-  let rays := (located x left ++ located y right).eraseDups
-  if rays.any Ray.reduced && rays.all (fun a => rays.any (opposes a)) then none else some rays
+  let terms := located x left ++ located y right
+  let rays := terms.eraseDups
+  if rays.any Ray.reduced && (!decide (terms.Pairwise fun a b => compatible a b = true) ||
+      rays.all (fun a => rays.any (opposes a))) then none else some rays
 
 /-- Whole-axis variation does not separate rays on a proper block. In
     that case route on the signed sources alone, for both operands. -/

@@ -35,7 +35,7 @@ def pull : Parser Pull := do
 
 def ray : Parser Ray := do
   let powers ← repeatP (do return (← nat, ← nat)) (← nat)
-  return ⟨powers, ← flag, ← flag, ← repeatP flag (← nat), ← flag⟩
+  return ⟨powers, ← flag, ← flag, ← repeatP flag (← nat), ← flag, ← flag, ← flag⟩
 
 def origin : Parser Origin := do repeatP ray (← nat)
 
@@ -50,11 +50,12 @@ def bit (b : Bool) := if b then "1" else "0"
 
 def encode (x : Ray) :=
   [toString x.powers.length] ++ x.powers.flatMap (fun p => [toString p.1, toString p.2]) ++
-    [bit x.negative, bit x.reduced, toString x.profile.length] ++ x.profile.map bit ++ [bit x.block]
+    [bit x.negative, bit x.reduced, toString x.profile.length] ++ x.profile.map bit ++
+    [bit x.block, bit x.indirect, bit x.ordered]
 
 def encodeOrigin (x : Origin) := toString x.length :: x.flatMap encode
 
-def paths (k : Nat) : Parser (Option Choices) := do
+def paths : Parser (Option Choices) := do
   let kind ← token
   match kind with
   | "lit" => return some [literal (← rat)]
@@ -63,7 +64,7 @@ def paths (k : Nat) : Parser (Option Choices) := do
   | "reduce" =>
     let xs ← moved
     let deps ← ids
-    return some (xs.map fun x => reduce k x deps)
+    return some (xs.map fun x => reduce x deps)
   | "join" => return some (joined (← repeatP moved (← nat)) (← ids))
   | "mul" | "sq" | "div" | "add" | "sub" =>
     let xs ← choices
@@ -73,10 +74,20 @@ def paths (k : Nat) : Parser (Option Choices) := do
     if xs.length * ys.length > countLimit then return none
     return combine xs ys fun x y =>
       if kind == "add" || kind == "sub" then aligned x (if kind == "sub" then negate y else y) l r
-      else if kind == "div" && !(y.length == 1 && y.all (·.powers.isEmpty)) then some (atom k)
+      else if kind == "div" && !(y.length == 1 && y.all constant) then some [scalar none (x ++ y)]
       else if x.length * y.length > countLimit then none
       else some (product (located x l) (located y r))
-  | "atom" => return some [atom k]
+  | "source" => return some [atom (← nat)]
+  | "scalar" =>
+    let fn := Term.Fn.ofName (← token)
+    let args ← repeatP choices (← nat)
+    let single := args.length == 1 && args.all (·.length == 1)
+    return some [[scalar (if single then fn else none) args.flatten.flatten]]
+  | "contract" =>
+    -- A contraction consumes statistics as coefficients; unlike a
+    -- pointwise map, it does not transport their values as copied rays.
+    let x := scalar none (← repeatP choices (← nat)).flatten.flatten
+    return some [[{ x with reduced := false }]]
   | t => throw s!"unknown copy path {t}"
 
 def run : Parser String := do
@@ -88,7 +99,7 @@ def run : Parser String := do
         let ss := read st k
         " ".intercalate ((ss.length :: ss).map toString)))
     | "route" => do
-      let result ← paths (← nat)
+      let result ← paths
       pure (match result with
         | some xs => if xs.length > countLimit || xs.flatten.length > countLimit then "?" else
             " ".intercalate (toString xs.length :: xs.flatMap encodeOrigin)

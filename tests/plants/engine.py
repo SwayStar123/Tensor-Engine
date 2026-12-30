@@ -1006,12 +1006,16 @@ def _centred_copy(mixed=False) -> Graph:
     return g
 
 
-def _rejoined_mean(copied=True):
+def _rejoined_mean(copied=True, opposite=None):
     g = Graph()
     d, one = g.dim("d", base_size=4), g.dim("one", base_size=1)
     x = g.input("x", one if copied else d, encoding="dense")
     y = g.expand(x, (d,), "copies", new=()) if copied else x
-    mean = g.feature_reduce(y, d, one, "mean", "mean", (2,), True)
+    other = y
+    if opposite is not None:
+        arg = g.scale(y, Mono(), "neg", base_factor=-1.) if opposite else y
+        y, other = g.act(y, "sigmoid", "a"), g.act(arg, "sigmoid", "b")
+    mean = g.feature_reduce(other, d, one, "mean", "mean", (2,), True)
     minus = g.scale(mean, Mono(), "minus", base_factor=-1.)
     g.loss(g.add(y, g.expand(minus, (d,), "broadcast", new=()), "difference"))
     return g
@@ -1039,6 +1043,8 @@ STRUCTURE = {
         Plant(lambda: _first_contrast(True, True), lambda: _first_contrast(False, True),
               raises=DerivationError, core=True)),
     "tensor_engine.defn.copy:guard_reductions": (
+        Plant(lambda: zero_at_init(_rejoined_mean(opposite=False)), lambda: zero_at_init(_rejoined_mean(opposite=True)),
+              raises=DerivationError, core=True),
         Plant(lambda: _unbuilt(zero_at_init, _rejoined_mean()), lambda: zero_at_init(_rejoined_mean(False)),
               raises=DerivationError, core=True),
         Plant(lambda: zero_at_init(_rejoined_mean()), lambda: zero_at_init(_rejoined_mean(False)),
