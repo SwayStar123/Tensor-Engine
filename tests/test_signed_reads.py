@@ -273,3 +273,37 @@ def test_a_near_constant_multiplier_is_not_an_exact_opposite():
     traced = trace(lambda n: Contrast(n, 64), inputs, (8, 16), layouts, objective=MSE)
     with pytest.raises(FrontendError, match="exact constant"):
         traced.check_forward(Contrast(64), {"width": 64})
+
+
+def test_an_inexact_product_does_not_fuse_to_an_exact_opposite():
+    a, b = 1 + 2. ** -24, 1 - 2. ** -24 + 2. ** -48
+    graph, grad = example(lambda z: z - (z.transpose(1, 2) * a) * b)
+    assert a * b == 1 and grad.any()
+    d = derive_for(graph, ADAM)
+    assert d.params["W.weight"].grad == Mono() and parameterize(d, ADAM)["W.weight"].lr is not None
+
+
+@pytest.mark.parametrize("factor", [1, 2])
+def test_shared_storage_total_is_not_an_individual_zero(factor):
+    from tensor_engine.onset import invariances
+
+    class Shared(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.b = nn.Parameter(torch.randn(width))
+
+        def forward(self, x, y):
+            return (x + self.b) - factor * (y + self.b).transpose(1, 2)
+
+    def inputs(m):
+        return tuple(torch.randn(2, 3, 3, m.b.numel()) for _ in range(2))
+
+    m = Shared(8)
+    out = m(*inputs(m))
+    grad, = torch.autograd.grad(out, m.b, cotangent(out))
+    assert bool(grad.any()) == (factor != 1)
+    g = trace(Shared, inputs, (8, 16), dict(x="BHWF", y="BHWF"), objective=MSE).graph
+    d = derive_for(g, ADAM)
+    assert not invariances(g).null_uses
+    assert (d.params["b"].grad is None) == (factor == 1)
+    assert (parameterize(d, ADAM)["b"].lr is None) == (factor == 1)
