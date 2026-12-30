@@ -455,7 +455,8 @@ class Sweep:
 
 def zero_params(graph: Graph, init: dict) -> frozenset:
     """The parameters exactly zero at init: zero-initialised or given "zero" (`derive`'s ``init``), not pretrained."""
-    return frozenset(name for name, p in graph.params.items() if _zero(p, init))
+    named = {name for name, value in init.items() if value == "zero"}
+    return frozenset(name for name, p in graph.params.items() if (p.zero_init or p.name in named) and not p.pretrained)
 
 
 def _zero(p: Param, init: dict) -> bool:
