@@ -583,6 +583,8 @@ def test_declared_clocks_scale_only_with_batch_and_tokens():
     (MemoryClass.SLOW, lambda h: MemoryClocks(Mono(), h)),
     (MemoryClass.HYBRID, lambda h: MemoryClocks(h, h)),
     (MemoryClass.HYBRID, lambda h: MemoryClocks(Mono(), Mono())),
+    (MemoryClass.SLOW, lambda h: MemoryClocks(h, Mono())),      # beta1 moving, beta2 fixed: no class (`valid`)
+    (MemoryClass.FIXED, lambda h: MemoryClocks(h, Mono())),
 ])
 def test_declared_clocks_must_match_memory_class(memory, clocks):
     h = Mono.of(batch=1, tokens=-1)
