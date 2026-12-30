@@ -456,23 +456,13 @@ def _check_joint_paths(x):
     """One certified span per DAG node. The parameter IDs are shared across uses; never
     deduplicate input ports. An interval overlap is unresolved, not proof of cancellation."""
     from ..defn.evidence import sequence
-    from . import of
+    if not rows.profile(x).separate:
+        raise DerivationError(f"{x.name}: need joint broadcast incidence for a learned map of flat weights "
+                              "or other nonlinear score coordinates")
     known, ids = table("score paths"), table("score parameter numbers")
-    opaque = table("unresolved score variation")
     for step in _upstream(x, known):
         spans = [known.get(t.producer, (0, 0)) for t in step.inputs]
-        # An affine transfer need not survive a nonlinear map, and a learned map of
-        # nonlinear weights can be constant on every position (including grouped rows).
-        upstream = any(t.producer in opaque for t in step.inputs)
-        affine = of(step).affine(step)
-        if upstream or not affine:
-            opaque[step] = True
-        if not affine and any(a != b for a, b in spans):
-            raise DerivationError(f"{x.name}: need joint broadcast incidence through nonlinear score maps")
         if step.param is not None and step.param.trainable:
-            if upstream or not affine:
-                raise DerivationError(f"{x.name}: need joint broadcast incidence for a learned map of flat weights "
-                                      "or other nonlinear score coordinates")
             slot = ids.setdefault(step.param.name, len(ids))
             spans.append((slot, slot + 1))
         wire = sequence(f"{a} {b}" for a, b in sorted(spans))

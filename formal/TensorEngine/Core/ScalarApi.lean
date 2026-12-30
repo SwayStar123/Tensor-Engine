@@ -181,6 +181,15 @@ def paths : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   return (singlePaths spans).elim "_" fun (a,b) => s!"{a} {b}"
 
+def profile : Parser String := do
+  let plain ← flag
+  let affine ← flag
+  let trained ← flag
+  let parents ← repeatP (PathProfile.mk <$> flag <*> flag <*> flag <*> flag) (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  let p := pathProfile plain affine trained parents
+  return " ".intercalate ([p.plain, p.affine, p.fixed, p.separate].map bit)
+
 def fixedSlices : Parser String := do
   let xs ← boundedList (Prod.mk <$> rat <*> boundedList rat)
   if !(← get).isEmpty then throw "trailing input"

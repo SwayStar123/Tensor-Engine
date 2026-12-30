@@ -629,6 +629,50 @@ theorem singlePaths_sound {children sources span}
     obtain ⟨s,hs,join⟩ := Option.bind_eq_some_iff.mp ok
     exact joinSpan_sound join h (ih hs)
 
+/-- The three local facts on an occurrence in the unfolded score DAG. -/
+structure PathPoint where
+  plain : Bool
+  affine : Bool
+  trained : Bool
+
+structure PathProfile.Holds (p : PathProfile) (path : List PathPoint) : Prop where
+  plain : p.plain → ∀ x ∈ path, x.plain
+  affine : p.affine → ∀ x ∈ path, x.affine
+  fixed : p.fixed → ∀ x ∈ path, x.trained = false
+  separate : p.separate → ∀ x ∈ path, x.trained → ∀ y ∈ path, y.affine
+
+/-- At each DAG node the reply holds for the one-node path and extends *every*
+    input occurrence's guarantee to the path through that port. Thus a successful
+    separation bit excludes a trainable use anywhere on a nonlinear score path. -/
+theorem pathProfile_sound (node : PathPoint) (parents : List PathProfile) :
+    let out := pathProfile node.plain node.affine node.trained parents
+    out.Holds [node] ∧ ∀ p ∈ parents, ∀ path, p.Holds path → out.Holds (node :: path) := by
+  dsimp only [pathProfile]
+  constructor
+  · constructor <;> simp [List.all_eq_true] <;> grind
+  intro p mem path h
+  have inherited (f : PathProfile → Bool) (all : parents.all f) : f p :=
+    List.all_eq_true.mp all p mem
+  constructor
+  · intro ok
+    obtain ⟨a,b⟩ := Bool.and_eq_true_iff.mp ok
+    exact List.forall_mem_cons.mpr ⟨a,h.plain (inherited _ b)⟩
+  · intro ok
+    obtain ⟨a,b⟩ := Bool.and_eq_true_iff.mp ok
+    exact List.forall_mem_cons.mpr ⟨a,h.affine (inherited _ b)⟩
+  · intro ok
+    obtain ⟨a,b⟩ := Bool.and_eq_true_iff.mp ok
+    exact List.forall_mem_cons.mpr ⟨by simpa using a,h.fixed (inherited _ b)⟩
+  · intro ok x hx train
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at ok
+    rcases List.mem_cons.mp hx with rfl | m
+    · obtain ⟨a,b⟩ := ok.1.2.resolve_left (by simp [train])
+      exact List.forall_mem_cons.mpr ⟨a,h.affine (inherited _ b)⟩
+    · have a := ok.2.resolve_right fun f => by
+        have := h.fixed (inherited _ f.2) x m
+        simp_all
+      exact List.forall_mem_cons.mpr ⟨a,h.separate (inherited _ ok.1.1) x m train⟩
+
 theorem fixedSlices_iff (xs : List (Rat × List Rat)) :
     fixedSlices xs ↔ ∀ a line, (a,line) ∈ xs → ∀ x ∈ line, x = a := by
   simp [fixedSlices,List.all_eq_true]

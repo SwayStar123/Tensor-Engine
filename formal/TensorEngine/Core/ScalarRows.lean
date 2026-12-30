@@ -137,6 +137,20 @@ def singlePaths : List PathSpan → Option PathSpan
   | [] => some (0,0)
   | a :: rest => (singlePaths rest).bind (joinSpan a)
 
+/-- Score path predicates: no table-dependent Jacobian, no nonlinear node,
+    no trainable use, and no path containing both a nonlinear node and a trainable use. -/
+structure PathProfile where
+  plain : Bool
+  affine : Bool
+  fixed : Bool
+  separate : Bool
+
+def pathProfile (plain affine trained : Bool) (parents : List PathProfile) : PathProfile :=
+  let linear := affine && parents.all (·.affine)
+  let fixed := !trained && parents.all (·.fixed)
+  ⟨plain && parents.all (·.plain), linear, fixed,
+   parents.all (·.separate) && (!trained || linear) && (affine || fixed)⟩
+
 /-- A nonempty piece concatenated along a particular axis. The encoder binds these
     indices to Cat, and the padding indices to moves inserting negative infinity. -/
 structure Windows where

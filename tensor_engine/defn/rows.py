@@ -5,7 +5,7 @@ from functools import lru_cache
 from .. import core
 from . import bounds, contractions, term
 from .canonical import number, rebuild
-from .memo import dependent, fact, term_for
+from .memo import dependent, fact, table, term_for
 from .scalar import _extent, _list, divisor, program
 
 
@@ -91,6 +91,37 @@ def source(out):
     if any(isinstance(n, term.Co) and n.attr is not None for n in term.walk(out)):
         return None
     return sources(out).get(out)
+
+
+@dataclass(frozen=True)
+class PathProfile:
+    plain: bool
+    affine: bool
+    fixed: bool
+    separate: bool
+
+    def wire(self):
+        return " ".join(str(int(b)) for b in (self.plain, self.affine, self.fixed, self.separate))
+
+
+@lru_cache(maxsize=4096)
+def _profile(wire):
+    return PathProfile(*(b == "1" for b in core.ask("scalar.profile " + wire).split()))
+
+
+def profile(x):
+    """Reuse one certified summary per producer over all paths to this tensor."""
+    from ..primitives import of
+    from ..primitives.base import _upstream
+    known = table("score Jacobian profiles")
+    known[None] = PathProfile(True, True, True, True)
+    for step in _upstream(x, known):
+        rule = of(step)
+        facts = int(rule.parameter_jacobian(step)), int(rule.affine(step)), int(
+            step.param is not None and step.param.trainable)
+        parents = _list(known[t.producer].wire() for t in step.inputs)
+        known[step] = _profile(f"{facts[0]} {facts[1]} {facts[2]} {parents}")
+    return known[x.producer]
 
 
 def fixed_slices(lines):

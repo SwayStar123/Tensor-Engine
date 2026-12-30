@@ -7,10 +7,10 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import bounds, pointwise, rows, term
-from ..defn.memo import dependent, table, term_for
+from ..defn.memo import dependent, term_for
 from .base import (ANY, NONNEGATIVE, POSITION, POSITIVE,
                    Dependence, Primitive, Sums,
-                   _upstream, additive_shifts, broadcasts, loaded_table_tail, passes, rescaled)
+                   additive_shifts, broadcasts, loaded_table_tail, passes, rescaled)
 from .offset import _constant, fixed_table
 
 
@@ -90,11 +90,12 @@ class Scale(Primitive):
             raise DerivationError(f"{op.output.name}: broadcast transport needs a certified nonzero multiplier")
         if ANY not in out and broadcasts(out) and not broadcasts(shifts):
             # A multiplier reading only permitted coordinates takes every admitted shift to another.
+            x, = op.inputs
             support = _table_support(op, term_for(self, op))
             _, admitted = rows.broadcast((out,), support)
             if admitted:
                 shifts |= broadcasts(out)
-            elif any(s.through_sum for s in broadcasts(out)) or not _plain_prefix(op):
+            elif any(s.through_sum for s in broadcasts(out)) or not rows.profile(x).plain:
                 raise DerivationError(f"{op.output.name}: need joint broadcast incidence for varying tables "
                                       "in a sum or composition")
         return [shifts] + [passes(out)] * (op.param is not None)
@@ -128,17 +129,6 @@ class Scale(Primitive):
                                "joint law with the fixed table")
         f = model.factor(op)
         return exponent + f.exp, coef * abs(f.coef)
-
-
-def _plain_prefix(op):
-    """The multiplier alone cannot witness variation if another table may undo it upstream."""
-    from . import of
-    known = table("plain input Jacobian paths")
-    x, = op.inputs
-    for step in _upstream(x, known):
-        known[step] = (of(step).parameter_jacobian(step)
-                       and all(known.get(t.producer, True) for t in step.inputs))
-    return known.get(x.producer, True)
 
 
 @dependent
