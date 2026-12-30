@@ -96,13 +96,13 @@ def registry_paths(out):
     return ports, paths
 
 
-def cuts(out):
+def cuts(out, materialized):
     """The unique tensor frontier of each Co, stopping at a mixed node. None denotes a closed scalar."""
     source, boundaries = {}, set()
     for x in term.walk(out):
         if number(x) is not None:
             source[x] = None
-        elif isinstance(x, term.Co) and x.attr is None and x.fn not in STEPS:
+        elif isinstance(x, term.Co) and x.attr is None and x.fn not in STEPS and x not in materialized:
             leaves = {source[a] for a in x.args if source[a] is not None}
             # A registry-only partial is an instruction boundary, not a
             # chart slope. Closed nodes still need exact quadrature programs.

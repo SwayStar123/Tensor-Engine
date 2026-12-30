@@ -568,10 +568,11 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     nodes = term.walk(t)
     scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
     premises = ()
+    materialized = set()
     if not local and not scoped and any(isinstance(x, term.Red) for x in nodes):
         from ..assumptions import ROW_SLOPE_ARITHMETIC
         from .row_slope import stable
-        proposal = stable(t)
+        proposal = stable(t, materialized)
         if proposal is not t:
             premises = (ROW_SLOPE_ARITHMETIC,)
             t = proposal
@@ -592,7 +593,9 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
             sources.clear()
     tables = _tables(t)
 
-    cuts, boundaries = regions.cuts(t)
+    if materialized:
+        materialized = {x for x in term.walk(t) if sources.get(x, x) in materialized}
+    cuts, boundaries = regions.cuts(t, materialized)
     # A join has graph operands, not a single scalar law. Keep arithmetic and registered leaves
     # acting on such a frontier as graph instructions, not charts on an assumed dense input.
     joins = {x for x, base in cuts.items() if isinstance(x, term.Co) and x is base and x not in boundaries}

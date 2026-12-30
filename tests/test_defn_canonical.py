@@ -245,7 +245,7 @@ def test_new_row_equivalences_need_the_core(monkeypatch):
 
 
 def test_simplex_sum_does_not_step_logits():
-    from tensor_engine.assumptions import ROW_SLOPE_ARITHMETIC
+    from tensor_engine.assumptions import CHART_LAW, ROW_SLOPE_ARITHMETIC, SPREAD_MEMBERS_DERIVATIVE
     from tensor_engine.parameterization import Status
     from tests.generality_probes import probabilities
     g = Graph()
@@ -266,6 +266,7 @@ def test_simplex_sum_does_not_step_logits():
     assert result.stepped == {"W_out"}
     assert parameterize(result, ADAM)["W_logits"].status is Status.UNSTEPPED
     assert result.stated.count(ROW_SLOPE_ARITHMETIC) == 1
+    assert not {CHART_LAW, SPREAD_MEMBERS_DERIVATIVE}.intersection(result.stated)
 
 
 def test_live_max_ties_preserve_source_value_and_pull():

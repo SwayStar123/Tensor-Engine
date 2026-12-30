@@ -89,7 +89,7 @@ def _proposal(out, candidates):
     return out
 
 
-def _fixed_rows(root):
+def _fixed_rows(root, materialized):
     """Only materialise surviving reductions: a larger cut may consume a fixed jet internally."""
     from .rules import softmax_parts
     changed = {}
@@ -101,12 +101,13 @@ def _fixed_rows(root):
                     and _fact(y, base) == ("f", 1)):
                 zero = term.Const(base.labels, 0., like=base)
                 y = term.co("add", term.red("mean", y.over, zero), term.Const((), 1.))
+                materialized.add(y)  # an offset on a shape carrier, not a scalar chart on dense data
         if y is not x:
             changed[x] = y
     return changed.get(root, root)
 
 
-def stable(root):
+def stable(root, materialized):
     """Common dominators of all nonliteral reads, ordered from producer to consumer."""
     if not core.available():
         return root
@@ -122,7 +123,7 @@ def stable(root):
         ports[x] = (*common, z) if number(x) is None else ()
         if z is not x:
             changed[x] = z
-    result = _fixed_rows(changed.get(root, root))
+    result = _fixed_rows(changed.get(root, root), materialized)
     if result is not root:
         from .program import _source_scales
         _source_scales(root)
