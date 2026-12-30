@@ -222,7 +222,7 @@ def _editing(path):
     for source in {os.path.abspath(path), os.path.realpath(path)}:
         if name := _relative(source):
             for record in _recording():
-                record.edits.update((name, os.path.dirname(name) or "."))
+                record.edits.add(name)
 
 
 def _children(event, args) -> None:
@@ -386,6 +386,10 @@ def _watch(wrapper, creator=None, finish=None):
         _bodies.add(code)
     _fillers[wrapper] = totals, _Record(complete=not wrapper.cache_info().currsize and code is not None), code
     ref = weakref.ref(wrapper)
+    # Include lifetimes entirely between tallies, without keeping the wrapper alive.
+    if _stack or _loading:
+        before = _stack[-1].before if _stack else _loading[2]
+        before[ref] = 0, 0, _fillers[wrapper][1]
 
     def clear():
         cache = ref()
@@ -480,9 +484,15 @@ def _pause(bucket):
             record.executed(name, _bits(data.lines(path) or ()))
     if journal := os.environ.get(read_stamp.JOURNAL):
         _journal(Path(journal))
+    # Namespace dictionaries have no counters. They may serve any computation,
+    # including one outside a publishing boundary. Check their observations too.
+    if not _unchanged_inputs(_prefix, record):
+        record.complete = False
     scope = _scope_history()
-    if scope is not None:
-        record.merge(scope)
+    for history in (_late, scope):
+        if history is not None:
+            record.complete &= _transferable(history, record)
+            record.merge(history)
     _share(record, bucket.before)
     if scope is not None:
         scope.merge(record)
@@ -835,18 +845,26 @@ def keyable(obj, name, checked):
 
 
 def _holds(record):
-    return record.complete and record.stable and _current(record)
+    return record.complete and record.stable and _same_directory(record) and read_stamp.holds(read_stamp.REPO, record.stamp())
 
 
 def _transferable(producer, consumer):
-    return (not (producer.directories and consumer.moved) and consumer.edits.isdisjoint(producer.reads)
-            and _current(producer))
+    return (not (producer.directories and consumer.moved) and _same_directory(producer)
+            and _unchanged_inputs(producer, consumer))
 
 
-def _current(record):
+def _unchanged_inputs(producer, consumer):
+    # A rename can transiently change every descendant and the containing listing.
+    for edit in consumer.edits:
+        if (edit in producer.reads or (os.path.dirname(edit) or ".") in producer.reads
+                or any(name.startswith(edit + "/") for name in producer.reads)):
+            return False
+    return read_stamp.holds(read_stamp.REPO, producer.stamp())
+
+
+def _same_directory(record):
     try:
-        return (not record.directories or record.directories == {os.getcwd()}) and read_stamp.holds(
-            read_stamp.REPO, record.stamp())
+        return not record.directories or record.directories == {os.getcwd()}
     except OSError:
         return False
 

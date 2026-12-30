@@ -159,8 +159,13 @@ def _distributions() -> dict[str, list[str]]:
 def module_version(name: str) -> str | None:
     """The version of the module's distribution, else the ``__version__`` of the module if this process imported it;
     nothing is imported."""
-    if found := _distributions().get(name):
-        return _dist_version(found[0])
+    # Our own distribution scan is not application discovery (it enumerates sys.path).
+    token = _own.set(True)
+    try:
+        if found := _distributions().get(name):
+            return _dist_version(found[0])
+    finally:
+        _own.reset(token)
     version = getattr(sys.modules.get(name), "__version__", None)
     return None if version is None else str(version)
 

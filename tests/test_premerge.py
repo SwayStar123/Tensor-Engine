@@ -436,6 +436,9 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
             (root / directory).mkdir()
         (root / "entries/node").touch()
         (root / "a/data").write_text("a")
+        shadow = root / "a" / root.name / "b/data"
+        shadow.parent.mkdir(parents=True)
+        shadow.write_text("a")
         (root / "b/data").write_text("b")
         cold = run("cold", [unit(case, f"derive({case!r})") for case in CROSS] + [
             unit("again", "derive('hidden')"), unit("late", "late()"),
@@ -448,7 +451,7 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
         results = []
         for phase in ("warm", "off"):
             for name in ("raw", "data", *SAME):
-                (root / name).write_text("a")
+                (root / name).write_text("b" if phase == "off" and name in ("raw", "data") else "a")
             files = [unit(case, f"consume({case!r}, monkeypatch)") for case in CROSS]
             for case in LOCAL:
                 if phase == "warm":

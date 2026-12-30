@@ -31,6 +31,11 @@ def configure():
     disk_cache.ROOT = None if os.environ["PHASE"] == "off" else Path(os.environ["ENTRIES"])
 
 
+def relative(root):
+    # The consumer runs from REPO, the filler from a/. Same relative name in both.
+    return Path(root.name) / "b/data"
+
+
 def changed(case, root):
     if case == "control":
         return False
@@ -51,7 +56,7 @@ def changed(case, root):
     reader = directories.get(case, threaded)
     if os.environ["PHASE"] == "off":
         reader = read
-    return reader(Path("data") if case in directories else root / "data") == "b"
+    return reader(relative(root) if case in directories else root / "data") == "b"
 
 
 class Probe(Graph):
@@ -81,15 +86,15 @@ def prepare(case, monkeypatch):
     root = Path(os.environ["INPUT"])
     if case in directories:
         monkeypatch.chdir(root / "a")
-        assert directories[case](Path("data")) == "a"
+        assert directories[case](relative(root)) == "a"
     else:
         derive(case)
 
 
 def consume(case, monkeypatch):
     root = Path(os.environ["INPUT"])
-    if case in directories:
-        monkeypatch.chdir(root / "b")
+    if os.environ["PHASE"] == "off":
+        pass    # the fresh oracle starts with the new bytes
     elif case == "bytes":
         path = root / "raw"
         before = path.stat()
