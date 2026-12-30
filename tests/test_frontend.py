@@ -4235,15 +4235,6 @@ def test_traced_attention_records_the_queries_that_see_each_key(route, growing_w
         assert ops[kind].attrs["keys"] == keys, kind
 
 
-def test_causal_attention_whose_shorter_side_changes_between_builds_is_refused():
-    """A causal row sees min(queries, keys) keys: refused where the smaller of the two differs between builds."""
-    example = lambda m: tuple(torch.randn(2, extent, m.width) for extent in m.visible.shape)  # noqa: E731
-    with pytest.raises(FrontendError, match="which of the two is smaller differs between builds"):
-        trace(lambda **config: AttendingRoute("sdpa_causal", **config), example, widths=None,
-              axes={"width": (8, 16), "query": (12, 48), "key": (24, 32)}, layouts={"query": "BTF", "memory": "BTF"},
-              objective=CROSS_ENTROPY)
-
-
 class WrittenCrossAttention(nn.Module):
     """softmax(q k^T) with dropout on the probabilities, times v, written out over ``query`` positions attending a
     ``key``-position memory."""
@@ -4696,16 +4687,18 @@ def test_rectangular_causal_attention_executes_with_shared_scaling_law(route):
 
 
 @pytest.mark.parametrize("route", CAUSAL_ROUTES)
-@pytest.mark.parametrize("case", ["more_queries_shared_law", "queries_le_keys_independent_laws"])
-def test_causal_attention_traces_saturated_and_independently_scaled_rows(route, case):
-    if case == "more_queries_shared_law":
-        build, axes = lambda width, length: CausalRoute(route, width, 5 * length, 3 * length), {"length": (1, 2)}  # noqa: E731
-    else:
-        build, axes = lambda width, query, key: CausalRoute(route, width, query, key), {"query": (3, 6), "key": (10, 20)}  # noqa: E731
-    traced = trace(build, _causal_example, widths=None, axes={"width": (8, 16), **axes},
+def test_causal_attention_traces_saturated_rows_and_refuses_independently_scaled_ones(route):
+    """A causal row sees min(queries, keys) keys: the keys, saturated, where every build has more queries; refused where
+    the builds of independently scaled queries and keys (a grown query build past the keys) disagree on the smaller."""
+    build = lambda width, length: CausalRoute(route, width, 5 * length, 3 * length)  # noqa: E731
+    traced = trace(build, _causal_example, widths=None, axes={"width": (8, 16), "length": (1, 2)},
                    layouts={"query": "BTF", "memory": "BTF"}, objective=CROSS_ENTROPY)
     softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
-    assert softmax.attrs["mask"] == "causal"
+    assert (softmax.attrs["mask"], softmax.attrs["keys"]) == ("causal", Mono.of(length=1))
+    with pytest.raises(FrontendError, match="which of the two is smaller differs between builds"):
+        trace(lambda width, query, key: CausalRoute(route, width, query, key), _causal_example, widths=None,
+              axes={"width": (8, 16), "query": (3, 6), "key": (10, 20)}, layouts={"query": "BTF", "memory": "BTF"},
+              objective=CROSS_ENTROPY)
 
 
 class ProjectedCausal(nn.Module):

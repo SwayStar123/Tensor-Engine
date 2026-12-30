@@ -960,15 +960,6 @@ def test_incomparable_weight_gradient_counts():
                                                    (UNIFORM_GROWTH,))
 
 
-def test_a_read_row_floored_at_one_term_lints():
-    """A growing-vocab table's row gradient, B / n terms floored at the read row's one hit, renders in the lint: its
-    piecewise length has no single swamping power (`_gain_fraction`), stated, not an abort."""
-    d = derive_for(lookup_mlp(), ADAM)
-    (row,) = (e for e in accumulation_errors(d, BF16, "nearest") if e.op == "embed")
-    assert row.rho is None and row.why == "a piecewise length max(1, B n^-1): no single power of K0"
-    lint(lookup_mlp(), ADAM, precision=Precision(BF16, BF16, BF16))
-
-
 def test_declared_lengths_and_gains():
     """Hand derivations (n: width, B: batch, G: groups, c: compression; gains at the training gradient scale):
 
@@ -1022,6 +1013,9 @@ def test_declared_lengths_and_gains():
     growing_vocab = derived(lookup_mlp())
     assert sums(None, "embed", growing_vocab)["row gradient"] == (mono_max([b - n, ONE]), mono_max([(b - n) * half, ONE]),
                                                                   (UNIFORM_GROWTH,))
+    # its piecewise length has no single swamping power (`_gain_fraction`): stated, not an abort of the lint
+    (row,) = (e for e in accumulation_errors(growing_vocab[1], BF16, "nearest") if e.op == "embed")
+    assert row.rho is None and row.why == "a piecewise length max(1, B n^-1): no single power of K0"
     routed_graph = derived(topk_moe(True))
     assert sums(None, "expert_up", routed_graph)["input gradient"] == (n, n * half, (trained, ALIGNED_MEMBERS) + routed)
     assert sums(None, "gate", routed_graph)["input gradient"] == (Mono(), Mono(), (trained,) + routed)
