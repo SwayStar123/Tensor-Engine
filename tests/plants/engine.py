@@ -995,7 +995,81 @@ def _zeroed_draw() -> Graph:
     return g
 
 
+def _centred_copy(mixed=False) -> Graph:
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", g.dim("source", base_size=4 if mixed else 1), encoding="dense")
+    y = g.expand(x, (g.dim("joint", base_size=32),), "copies", new=())
+    z = g.reshape(y, (g.dim("major", base_size=8), d), "digits")
+    g.loss(g.norm(z, "centre", over=(d,), gain=False, kind="layer"))
+    return g
+
+
+def _rejoined_mean(copied=True, opposite=None):
+    g = Graph()
+    d, one = g.dim("d", base_size=4), g.dim("one", base_size=1)
+    x = g.input("x", one if copied else d, encoding="dense")
+    y = g.expand(x, (d,), "copies", new=()) if copied else x
+    other = y
+    if opposite is not None:
+        arg = g.scale(y, Mono(), "neg", base_factor=-1.) if opposite else y
+        y, other = g.act(y, "sigmoid", "a"), g.act(arg, "sigmoid", "b")
+    mean = g.feature_reduce(other, d, one, "mean", "mean", (2,), True)
+    minus = g.scale(mean, Mono(), "minus", base_factor=-1.)
+    g.loss(g.add(y, g.expand(minus, (d,), "broadcast", new=()), "difference"))
+    return g
+
+
+def _contrast_product(second):
+    g = Graph()
+    d, k = g.dim("d", base_size=2), g.dim("one", base_size=1)
+    x = g.input("x", d, encoding="dense")
+
+    def read(i, name):
+        t = g.slice(x, (k,), name + "pick", {0: (Fraction(i, 2), Fraction(i + 1, 2))})
+        copies = g.expand(t, (d,), name + "copies", new=())
+        m = g.feature_reduce(copies, d, k, name + "mean", "mean", (2,), True)
+        neg = g.scale(m, ONE, name + "minus", base_factor=-1.)
+        return g.add(x, g.expand(neg, (d,), name + "shift", new=()), name)
+
+    g.loss(g.mul(read(0, "a"), read(second, "b"), "product"))
+    return zero_at_init(g)
+
+
+def _first_contrast(through_mean, alone=False):
+    from tensor_engine.onset import changed_alone
+    g = Graph()
+    d, one, out = g.dim("d", base_size=4), g.dim("one", base_size=1), g.dim("out")
+    x = g.input("x", one, encoding="dense")
+    delta = g.linear(x, d, "delta", zero_init=True)
+    y = g.add(g.expand(x, (d,), "copies", new=()), delta, "sum")
+    h = g.norm(y, "centre", gain=False, kind="layer")
+    if through_mean:
+        h = g.mul(h, h, "square")
+        mean = g.feature_reduce(delta, d, one, "mean", "mean", (2,), True)
+        g.loss(g.linear(mean, out, "aux"), CROSS_ENTROPY)
+    g.loss(g.linear(h, out, "head"), CROSS_ENTROPY)
+    return changed_alone(g, "delta") if alone else onset(g, strict=False)
+
+
 STRUCTURE = {
+    "tensor_engine.defn.copy:guard_release": (
+        Plant(lambda: _first_contrast(True), lambda: _first_contrast(False), raises=DerivationError, core=True),
+        Plant(lambda: _first_contrast(True, True), lambda: _first_contrast(False, True),
+              raises=DerivationError, core=True)),
+    "tensor_engine.defn.copy:guard_reductions": (
+        Plant(lambda: _contrast_product(1), lambda: _contrast_product(0), raises=DerivationError, core=True),
+        Plant(lambda: zero_at_init(_rejoined_mean(opposite=False)), lambda: zero_at_init(_rejoined_mean(opposite=True)),
+              raises=DerivationError, core=True),
+        Plant(lambda: _unbuilt(zero_at_init, _rejoined_mean()), lambda: zero_at_init(_rejoined_mean(False)),
+              raises=DerivationError, core=True),
+        Plant(lambda: zero_at_init(_rejoined_mean()), lambda: zero_at_init(_rejoined_mean(False)),
+              raises=DerivationError, core=True)),
+    "tensor_engine.index_maps:centred_copies": (
+        Plant(lambda: _unbuilt(zero_at_init, _centred_copy()), lambda: zero_at_init(_centred_copy()),
+              raises=DerivationError, core=True),
+        Plant(lambda: zero_at_init(_centred_copy(True)), lambda: zero_at_init(_centred_copy()),
+              raises=DerivationError, core=True)),
     "tensor_engine.onset:onset": (
         Plant(lambda: onset(_unevaluated()), lambda: onset(_unevaluated(False)), raises=DerivationError),
         Plant(lambda: onset(_moved_bias()), lambda: onset(_moved_bias(False)), raises=DerivationError)),

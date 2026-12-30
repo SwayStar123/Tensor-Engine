@@ -4,15 +4,31 @@ A slice has a *label*, not a dim name. Permuting copies, in contrast, acts on
 all occurrences of a name together, including bound and stored coordinates.
 """
 from functools import lru_cache
+from operator import index
+from typing import NamedTuple
 
 from .. import core
 from ..errors import DerivationError
 from . import contractions, diff, term
 from .memo import dependent, fact
-from .reads import feature_labels
-from .scalar import _list
+from .reads import feature_labels, interval
+from .scalar import _function, _list
 
 UNKNOWN, COTANGENT, WEIGHT, INPUT = range(4)
+PACKED, SPLIT, PORT = range(3, 6)    # onset projection only (Core.Copy.regroup)
+
+
+class Slots(NamedTuple):
+    exact: frozenset = frozenset()
+    packed: frozenset = frozenset()  # a varying digit and copies in one axis
+    split: frozenset = frozenset()   # a split may expose the copies
+    zero: bool = False
+
+    def common(self, *others):
+        return Slots(self.exact.intersection(*(s.exact for s in others)),
+                     self.packed.union(*(s.packed for s in others)),
+                     self.split.union(*(s.split for s in others)),
+                     self.zero and all(s.zero for s in others))
 
 
 def _axes(labels):
@@ -90,18 +106,75 @@ def _reply(wire):
     return core.ask("copies " + wire)
 
 
+def placed(layout, rank):
+    """Original storage coordinates of the executed axes, also after dropping singleton positions."""
+    from ..exponents import ONE
+    from ..graph import Dim
+
+    if layout is None:
+        return None
+    if len(layout) == rank:
+        return tuple(range(rank))
+    kept = tuple(i for i, e in enumerate(layout) if isinstance(e, (Dim, str)) or e not in (1, ONE))
+    return kept if len(kept) == rank else None
+
+
 @dependent
-def support(op, out, labels, copies=(), shared=False, axis=None):
+def slots(x, labels):
+    """Logical feature slots, plus physical axes where each label binds a single axis."""
+    if any(l.sort == term.STORAGE for l in labels):
+        return {}
+    result = {l: j for j, l in enumerate(feature_labels(x, labels))}
+    layout = x.physical_layout or term.placement(x)
+    kept = placed(layout, len(labels))
+    if (kept is not None and term.UNPLACED not in labels and all(l.width in (None, 1) for l in labels)
+            and (len(layout) == len(labels) or all(l.width == 1 for l in labels if l.sort == term.POSITION))):
+        result.update((l, len(x.dims) + j) for l, j in zip(labels, kept) if l.sort != term.FEATURE)
+    return result
+
+
+def _source_extent(op, arg, lab):
+    """The executed extent of the indexed axis. Zero on the wire means unknown, not the sample size."""
+    from ..graph import exact_count
+    if isinstance(arg, term.Input):
+        source = op.inputs[arg.index]
+        layout = source.physical_layout
+        kept = placed(layout, len(arg.labels))
+        if kept is not None and lab in arg.labels and all(l.width in (None, 1) for l in arg.labels):
+            size = layout[kept[arg.labels.index(lab)]]
+            if isinstance(size, (int, tuple)) and (not isinstance(size, tuple) or size[0] == "input"):
+                return exact_count(size, positions=op.counts.position_extents if op.counts else None) or 0
+        if lab.sort == term.FEATURE and lab.dim is not None:
+            return lab.dim.extent or 0
+    return 0
+
+
+def support(op, out, labels, copies=(), shared=False, axis=None, digits=()):
     """Source ids per requested label. A named substitution copies the corresponding input and storage axes."""
+    return _project(op, tuple((out, lab) for lab in labels), copies, shared, axis, digits)
+
+
+@dependent
+def _project(op, requests, copies, shared=False, axis=None, digits=()):
     if not core.available():
-        return (frozenset({UNKNOWN}),) * len(labels)
+        return (frozenset({UNKNOWN}),) * len(requests)
     nodes = []
+
+    def emit(node):
+        nodes.append(node)
+        return len(nodes) - 1
 
     @lru_cache(None)
     def visit(t, lab):
-        node = encode(t, lab)
-        nodes.append(node)
-        return len(nodes) - 1
+        return emit(encode(t, lab))
+
+    def regroup(refs, split, pieces):
+        return f"r {_list(refs)} {int(split)} {int(pieces)}"
+
+    def piecewise(node, parts=()):
+        # A join may forget its parts' dependencies. Retain them: separate constant parts
+        # can still be equal. Grouping and selection can expose constant pieces.
+        return regroup([emit(node), *parts], True, True) if digits else node
 
     def apply(edges):
         return "a " + _list(visit(a, l) for a, l in edges)
@@ -111,9 +184,14 @@ def support(op, out, labels, copies=(), shared=False, axis=None):
             return "a 0"
         if isinstance(t, term.Input):
             x = op.inputs[t.index]
-            k = feature_labels(x, t.labels).index(lab) if lab.sort == term.FEATURE else None
-            same = k is not None and (x.dims[k].extent == 1 or
-                                      (k in copies[t.index] if copies else axis is not None and _named(lab) == axis))
+            k = slots(x, t.labels).get(lab)
+            singleton = k is not None and k < len(x.dims) and x.dims[k].extent == 1
+            same = k is not None and (singleton or (k in copies[t.index] if copies else
+                                                    axis is not None and _named(lab) == axis))
+            if digits:
+                d = digits[t.index]
+                port = SPLIT if k in d.split else PACKED if k in d.packed else PORT + t.index
+                return f"p {port} {int(same)}"
             return f"p {INPUT + t.index} {int(same)}"
         if isinstance(t, term.Param):
             stored = _storage(op, t, lab)
@@ -132,18 +210,31 @@ def support(op, out, labels, copies=(), shared=False, axis=None):
             src, dst, inserts = _indices(ix)
             if lab in dst:
                 if isinstance(ix, term.Cat):
-                    if ix.out.packed or not all(isinstance(a, term.Input) for a in t.args):
-                        return "?"
                     axes = ix.axes or (ix.out,) * len(t.args)
                     pairs = tuple(zip(t.args, axes, strict=True))
+                    refs = [visit(a, l) for a, axis in pairs for l in axis.packed or (axis,)]
+                    if ix.out.packed or len(refs) != len(pairs) or not all(isinstance(a, term.Input) for a in t.args):
+                        return piecewise("?", parts=refs)
                     parts = {}
                     ids = _list(parts.setdefault((op.inputs[a.index], a.labels.index(l)), len(parts))
                                 for a, l in pairs)
-                    return f"j {ids} " + _list(visit(a, l) for a, l in pairs)
-                if inserts:
-                    return "?"
+                    return piecewise(f"j {ids} {_list(refs)}", parts=refs)
                 a, = t.args
-                return apply((a, l) for l in src)
+                if digits and isinstance(ix, term.Radix):
+                    return regroup((visit(a, l) for l in src), len(dst) > 1, False)
+                if isinstance(ix, term.Gat) and isinstance(ix.ids, tuple) and ix.ids and not ix.axis.packed:
+                    keys = _list(map(index, ix.ids))
+                    size = _source_extent(op, a, ix.axis)
+                    return piecewise(f"g {size} {keys} {visit(a, ix.axis)} {int(bool(digits))}")
+                if digits and isinstance(ix, (term.Aff, term.Gat, term.Mod)):
+                    # A restriction may expose one block. Padding is an additional unknown source.
+                    refs = [visit(a, l) for l in src]
+                    if inserts:
+                        refs.append(emit("?"))
+                    # A strided window can expose pre-existing pieces, but each tap advances
+                    # with the window. It does not pack a repeated digit into that axis.
+                    return regroup(refs, True, not isinstance(ix, term.Aff))
+                return "?" if inserts else apply((a, l) for l in src)
         if isinstance(t, term.Red) and t.first is not None:
             return apply(((t.arg, lab), (t.first, lab)))
         if isinstance(t, term.Sel) and lab == t.along:
@@ -163,9 +254,234 @@ def support(op, out, labels, copies=(), shared=False, axis=None):
             return apply((a, lab) for a in t.operands)
         return "?"              # draw, predicate, buffer, unanalysed recurrence
 
-    outs = _list(visit(out, l) for l in labels)
+    outs = _list(visit(out, l) for out, l in requests)
     reply = iter(_reply(f"slices {_list(nodes)} {outs}").split())
-    return tuple(frozenset(int(next(reply)) for _ in range(int(next(reply)))) for _ in labels)
+    return tuple(frozenset(int(next(reply)) for _ in range(int(next(reply)))) for _ in requests)
+
+
+def constant_slots(op, defn, copies, shared=False):
+    """Copies in this state, including along separately placed positions."""
+    if defn is None:
+        return Slots()
+    axes = slots(op.output, defn.out.labels)
+    deps = support(op, defn.out, tuple(axes), tuple(c.exact for c in copies), shared, None, tuple(copies))
+    by_slot = dict(zip(axes.values(), deps))
+    return Slots(frozenset(k for k, s in by_slot.items() if not s),
+                 frozenset(k for k, s in by_slot.items() if PACKED in s),
+                 frozenset(k for k, s in by_slot.items() if SPLIT in s))
+
+
+def routes(terms):
+    """The executed DAG, including a Fold's step. A JetShift handles its own internal reductions."""
+    nodes = {op: term.walk(d.out) if d is not None and d.centres is None else () for op, d in terms.items()}
+    # Products, contractions and other joins need the guard even in a
+    # graph with no additive instruction.
+    return nodes if any(isinstance(t, term.Red) and t.how in ("mean", "sum")
+                        for ts in nodes.values() for t in ts) else {}
+
+
+def _sum(t):
+    return isinstance(t, term.Co) and t.fn in ("add", "sub")
+
+
+def _profiles(op, nodes, copies):
+    """Only absence of support certifies a shift. Possible copies can flag reductions."""
+    groups = {}
+    for t in nodes:
+        if isinstance(t, term.Red) and t.how in ("mean", "sum") and t.over:
+            groups[t] = [(t.arg, t.over)]
+        elif isinstance(t, term.Move) and isinstance(t.ix, term.Cat):
+            groups[t] = [(t, _axes((t.ix.out,)))]
+        elif _sum(t):
+            groups[t] = [(a, _axes(t.labels)) for a in t.args]
+    if not groups:
+        return {}
+    exact = tuple(copies[t.name].exact for t in op.inputs)
+    possible = tuple(copies[t.name].exact | copies[t.name].split for t in op.inputs)
+    result = {}
+    for reduction, mask in ((True, possible), (False, exact)):
+        part = {t: pairs for t, pairs in groups.items() if isinstance(t, term.Red) == reduction}
+        if part:
+            requests = tuple((a, l) for pairs in part.values() for a, axes in pairs for l in axes)
+            rows = iter(_project(op, requests, mask))
+            result.update({t: [[next(rows) for _ in axes] for _, axes in pairs] for t, pairs in part.items()})
+    return result
+
+
+def _axis_facts(op, a, axes, rows):
+    """Report exact extents only on labels actually read from an external port."""
+    port = isinstance(a, term.Input) and op.inputs[a.index].producer is None
+    return _list(f"{_source_extent(op, a, l) if port and l in a.labels else 0} {int(not row)}"
+                 for l, row in zip(axes, rows, strict=True))
+
+
+def _axis_tag(labels, lab):
+    """One-based physical axis from the right, zero for an unbound or packed run."""
+    if lab not in labels or lab.sort != term.FEATURE or lab.packed:
+        return 0
+    at = labels.index(lab)
+    if any(l.sort != term.FEATURE or l.packed for l in labels[at:]):
+        return 0
+    return len(labels) - at
+
+
+def _path_node(op, t, values, profiles):
+    """Encode the executed constructor and its certified inputs, not an operation identity."""
+    import math
+    from fractions import Fraction
+    from .bounds import CountRatio, NominalCount
+
+    if isinstance(t, term.Fac):
+        q = op.attrs.get("base_factor", 1.)
+        return "lit " + core._fraction(Fraction(q)) if math.isfinite(q) else "scalar ? 0"
+    if isinstance(t, term.Const) and not t.labels:
+        if isinstance(t.value, (CountRatio, NominalCount)):
+            return "lit 1 1"   # strictly positive count factors
+        if type(t.value) in (float, int, Fraction) and math.isfinite(t.value):
+            return "lit " + core._fraction(Fraction(t.value))
+    if isinstance(t, term.Ein):
+        from ..param_geometry import is_lookup_input
+        over = contractions.summed(t)
+
+        def factor(a):
+            lookup = (isinstance(a, term.Input) and a.one_hot and is_lookup_input(op.inputs[a.index])
+                      and all(l in over for l in feature_labels(op.inputs[a.index], a.labels)))
+            return f"{int(lookup)} {values[a]}"
+        return "contract " + _list(factor(a) for a in t.args)
+    if isinstance(t, (term.Red, term.Move)) and t in profiles:
+        support, = profiles[t]
+        deps = _list(s for row in support for s in row)
+        if isinstance(t, term.Red):
+            tag = _axis_tag(t.arg.labels, t.over[0]) if len(t.over) == t.groups == 1 else 0
+            return f"reduce {values[t.arg]} {deps} {tag}"
+        tag = _axis_tag(t.labels, t.ix.out)
+        parts = t.ix.axes or (t.ix.out,) * len(t.args)
+        if any(_axis_tag(a.labels, l) != tag for a, l in zip(t.args, parts, strict=True)):
+            tag = 0
+        return f"join {_list(values[a] for a in t.args)} {deps} {tag}"
+    if isinstance(t, term.Move):
+        a, = t.args
+        src, dst, inserts = _indices(t.ix)
+        kept = _list(_axis_tag(a.labels, l) for l in a.labels if l not in src and l not in dst
+                     and l in t.labels and _axis_tag(a.labels, l) == _axis_tag(t.labels, l))
+        if isinstance(t.ix, term.Aff):
+            ends = interval(t.ix)
+            if ends is not None and all(isinstance(e, (int, Fraction)) for e in ends):
+                lo, hi = (core._fraction(Fraction(e)) for e in ends)
+                port = isinstance(a, term.Input) and op.inputs[a.index].producer is None
+                n = _source_extent(op, a, t.ix.axis) if port and t.ix.axis in a.labels else 0
+                return f"interval {values[a]} {n} {lo} {hi} {kept}"
+        return f"move {values[a]} {int(inserts)} {kept}"
+    if _sum(t):
+        # The core checks that the port is free and the extent is at
+        # least two. Never send nonempty support as a variation witness.
+        axes = _axes(t.labels)
+        masks = (_axis_facts(op, a, axes, rows) for a, rows in zip(t.args, profiles[t], strict=True))
+        return " ".join((t.fn, *(values[a] for a in t.args), *masks))
+    if isinstance(t, term.Co) and t.fn == "mul":
+        a, b = t.args
+        return f"mul {values[a]} {values[b]} {int(not a.labels)} {int(not b.labels)}"
+    if isinstance(t, term.Co) and t.fn in ("neg", "sq"):
+        return " ".join((t.fn, *(values[a] for a in t.args)))
+    args = _list(values[a] for a in t.operands)
+    fn = _function(t) if isinstance(t, term.Co) else "?"
+    return f"scalar {fn} {args}"
+
+
+def guard_reductions(graph, routes, copies, zero, shared):
+    """Check each meeting of marked paths in the executed DAG. The core
+    needs a joint witness, never equality of summaries or independent
+    existential witnesses on potentially disjoint coordinates."""
+    import math
+    from fractions import Fraction
+    from ..graph import DENSE
+    from ..primitives.base import parameter_law
+    from . import alternating
+
+    if not core.available():
+        raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check copied reduction paths")
+    roots = {}
+    for t in graph.tensors.values():
+        if t.producer is None:
+            dense = int(t.encoding == DENSE and t.origin == "data")
+            roots[t] = _reply(f"route source {dense} {dense} 1")
+    fixed = zero | graph.fixed_inits
+    for p in graph.params.values():
+        # As in the derivation, assume ordinary independent-entry draws
+        # (default Gaussian, with joint support at zero and positive entries).
+        # The graph does not certify that support for alternate executors
+        # such as orthogonal init. Sign symmetry alone would not suffice.
+        law = parameter_law(p.init_use) if p.init_use is not None and p.name not in fixed else None
+        if p.name in shared and law == "const":
+            q = p.init_constant if p.init_constant is not None else 1.
+            if math.isfinite(q):
+                roots[p] = _reply("route lit " + core._fraction(Fraction(q)))
+                continue
+        roots[p] = _reply(f"route source 0 {int(law == 'normal')} 0")
+    for op, nodes in routes.items():
+        projection = alternating.checked(op, nodes[-1]) if nodes else None
+        profiles = _profiles(op, nodes, copies)
+        if projection is not None or not nodes:
+            args = [roots[t] for t in op.inputs]
+            if op.param is not None:
+                args.append(roots[op.param])
+            if projection is not None:
+                # The verified alternating schedule has a positive output.
+                # Preserve all incoming and internal copied reductions.
+                labels = nodes[-1].labels
+                row = feature_labels(op.output, labels)[projection.row]
+                tag = _axis_tag(labels, row) if projection.fixed else 0
+                sums = _list(_list(s for group in groups for row in group for s in row)
+                             for t, groups in profiles.items() if isinstance(t, term.Red))
+                result = _reply(f"route normalized {_list(args)} {sums} {tag}")
+            else:
+                result = _reply(f"route scalar ? {_list(args)}")
+        else:
+            values = {}
+            for t in nodes:
+                if isinstance(t, term.Input):
+                    result = roots[op.inputs[t.index]]
+                elif isinstance(t, term.Param) and op.param is not None:
+                    result = roots[op.param]
+                elif isinstance(t, (term.Stop, term.Fold)):
+                    source, = t.operands
+                    result = values[source]
+                else:
+                    node = _path_node(op, t, values, profiles)
+                    result = _reply(f"route {node}")
+                if result == "?":
+                    break
+                values[t] = result
+        if result == "?":
+            raise DerivationError(f"{op.output.name}: paths through a copied reduction need a joint nonzero witness")
+        roots[op.output] = result
+        if copies[op.output.name].zero:
+            roots[op.output] = _reply(f"route zero {roots[op.output]}")
+
+
+def guard_release(graph, lost, first, dead):
+    """Losing a copy proof alone does not establish a contrast. Require a live pullback through
+    the shift and a newly moving parameter reached only through that slot. As elsewhere in onset,
+    the update acts on its gradient and other changes do not exactly cancel it (genericity)."""
+    from collections import Counter
+
+    uses = Counter(t for op in graph.ops for t in op.inputs)
+    uses.update(graph.loss_inputs)
+    reads = Counter(op.param.name for op in graph.ops if op.param)
+    exclusive = {}
+    for op in graph.ops:
+        if op in lost and (dead[op.output.name] or not exclusive.get(op.inputs[lost[op]], False)):
+            raise DerivationError(f"{op.output.name}: whether the first move breaks the copies is not derived; "
+                                  "no exclusive live gradient path through its centring")
+        # A folded stream can also be read by the next block.
+        count = uses[op.output] if op.stream_role is None else 0
+        name = op.param.name if op.param else None
+        parents = _list(int(exclusive.get(t, False)) for t in op.inputs)
+        exclusive[op.output] = core._truth(_reply(f"exclusive {count} {reads[name]} {int(name in first)} {parents}"))
+
+
+def covered(axes, copies):
+    return core._truth(_reply(f"covered {_list(axes)} {_list(copies)}"))
 
 
 def flow(op, defn, copies, shared):
