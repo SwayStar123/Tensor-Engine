@@ -64,7 +64,11 @@ class DegenerateInit(DerivationError):
 MOVED_VALUES = Stated(
     "generic accumulated parameter changes",
     "Where onset reads a moved parameter at known inputs, its accumulated change varies generically in at least "
-    "one entry and does not exactly cancel its initial value. No independent variation across entries is assumed.",
+    "one entry and does not exactly cancel its initial value. At a sole use it can vary with its inputs held "
+    "fixed (no forced cancellation between their changes and its own). An entrywise draw keeps its axes of "
+    "generic variation after motion (no update collapses their support); a constant start supplies no such axes. "
+    "In an Einstein product against fixed, everywhere nonzero factors, the accumulated change is not confined "
+    "to the contraction's kernel: at least one output entry varies with it.",
 )
 
 TRANSIENT_PROPAGATION = Stated(
@@ -192,9 +196,8 @@ def _zero_flags(values: dict) -> dict[str, bool]:
 
 _UNDECIDED: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("undecided", default=None)
 POS, NONNEG, NONZERO, SOME, FINITE = "pos", "nonneg", "nonzero", "some", "finite"     # `_signs`' properties
-# a function of a parameter of unknown value (`_param_signs`); one some entry of which varies with it (a draw's, or
-# the steps' of a moved one), so not identically zero for a generic value
-DEP, GEN = "dep", "gen"
+# Depends on a parameter of unknown value; varies in some entry with it; the current op's moved parameter leaf.
+DEP, GEN, MOVED = "dep", "gen", "moved"
 
 
 @dataclass(frozen=True)
@@ -217,10 +220,14 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
         pz = initial_zero and not changed
         known = [values[t.name] for t in op.inputs]
         value = of(op).forward_value(op, [None if isinstance(v, _Unevaluated) else v for v in known], pz)
-        if value is not None or not known or None in known or _draws(op) or _generic(graph, op, initial_zero):
+        if value is not None or not known or None in known or _draws(op):
             return value
-        if changed and stated is not None:
+        if changed:
+            if stated is None:      # changed_alone only needs proven zeros; unknown means it may change
+                return None
             stated.add(MOVED_VALUES)
+        if _generic(graph, op, initial_zero):
+            return None
         param = _param_signs(op, pz, changed)
         if SOME in (signs := _op_signs(op, known, param)):
             return _Unevaluated(signs)
@@ -246,7 +253,7 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
 
 def _generic(graph: Graph, op: Op, pz: bool | None) -> bool:
     """Whether a parameter op's output at known inputs is generic: its parameter an entrywise independent draw
-    (`sign_symmetric_draw`; a moved or pretrained one may be one value along an axis, as its gradient was) varying
+    (`sign_symmetric_draw`, preserved under `MOVED_VALUES`; an update alone may be copied along an axis) varying
     along every output axis (`copy_flow` at copied inputs), and no op after it reduces over batch or positions
     (`couples_slots`), along which it is one value too: a centring along an axis it is one value along cancels."""
     copied = [frozenset(range(len(t.dims))) for t in op.inputs]
@@ -260,7 +267,14 @@ def _op_signs(op: Op, known: list, param: frozenset[str]) -> frozenset[str]:
     factor = op.attrs.get("base_factor", 1.0)          # the multiplier: its base value times a positive power
     leaves = {"param": param, "factor": _closed({POS} if factor > 0 else {NONZERO} if factor else set()),
               "divisor": _closed({NONZERO} if of(op).divisor_nonzero(op, [_zero(v) for v in known]) else set())}
-    return frozenset() if defn is None else _signs(defn.out, [_leaf(v) for v in known], leaves)
+    if defn is None:
+        return frozenset()
+    inputs = [_leaf(v) for v in known]
+    if MOVED in param and not op.param.tied:
+        # Test variation in this parameter alone (MOVED_VALUES), not independence of the resulting tensor.
+        inputs = [a - {DEP, GEN} for a in inputs]
+    signs = _signs(defn.out, inputs, leaves)
+    return (signs - {MOVED}) | {DEP} if MOVED in param else signs
 
 
 def _zero(value) -> bool:
@@ -284,7 +298,9 @@ def _param_signs(op: Op, pz: bool | None, changed: bool) -> frozenset[str]:
         return frozenset()
     if pz:
         return frozenset({NONNEG, FINITE})
-    if changed or sign_symmetric_draw(op):
+    if changed:
+        return _closed({FINITE, GEN, MOVED})
+    if sign_symmetric_draw(op):
         return _closed({FINITE, GEN})
     if unknown_value(op) is not None:
         return _closed({FINITE, DEP})
@@ -345,15 +361,17 @@ def _node_signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str
 
 def _varying(t, args: list[frozenset[str]]) -> set[str]:
     """`DEP` where an operand depends on an unknown parameter; `GEN` where the one that does varies with it and the
-    others, constants, keep that: added to, or multiplying by a nonzero constant, or exp / square of it."""
+    others, constants, keep that: added to, or multiplying by a nonzero constant, or exp / square of it.
+    A contraction of a moved parameter needs the action premise in `MOVED_VALUES`."""
     from .defn import term
     deps = [DEP in a for a in args]
     if not any(deps):
         return set()
     one = deps.count(True) == 1 and GEN in args[deps.index(True)]
     fn = t.fn if isinstance(t, term.Co) else None
+    product = fn == "mul" or isinstance(t, term.Ein) and any(MOVED in a for a in args)
     varies = (fn in ("add", "sub") and one
-              or fn == "mul" and one and all(NONZERO in a for a, d in zip(args, deps) if not d)
+              or product and one and all(NONZERO in a for a, d in zip(args, deps) if not d)
               or fn == "div" and one and deps[0] and NONZERO in args[1]
               or fn in ("exp", "sq") and one)
     return {DEP} | ({GEN} if varies else set())
@@ -1078,8 +1096,8 @@ def _step_changes(graph: Graph, pz0: dict[str, bool], z0: dict[str, bool], z1: d
 
 @structural.scope()
 def changed_alone(graph: Graph, param: str, zero: Iterable[str] = ()) -> frozenset[str]:
-    """The tensors a first step moving ``param`` alone changes, every other parameter at its init (a class's own
-    step, or its decay, as `validate` probes it); a zero-initialised ``param`` is nonzero after it."""
+    """Tensors a first step moving ``param`` alone may change (a class's own step, or its decay, as `validate`
+    probes it). Only certified zeros can rule out change: no genericity premise about the moved parameter."""
     pz0 = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
     z1 = _zero_flags(_values(graph, pz0, {param}, 1))
     changes = _step_changes(graph, pz0, _zeros(graph, pz0), z1, {param})
