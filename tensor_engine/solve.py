@@ -10263,52 +10263,70 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     items = list(dict.fromkeys(item for found in own.values() for item in found))
     index = {item: i for i, item in enumerate(items)}
     mask = {key: sum(1 << index[item] for item in found) for key, found in own.items()}   # the items as bit sets
-    members = [(op.output.name, graph.stream_of(op.output).name) for op in graph.ops if op.output.name not in inert and _in_stream(op)]
+    from .roles import stream_chains
     trained = assumptions.gradient_scale == GradientScale.TRAINING
-    reads = [(op, [t.name for i, t in enumerate(op.inputs) if i not in _scale_free(op)]) for op in graph.ops
-             if op.output.name not in inert]
     if structural_vjp:
         from .onset import gradient_reach
         gradients, uses = gradient_reach(graph)
-        backward = [(op, backward_cuts(op)[0], op.output.name in uses)
-                    for op, _ in reads if op.output.name in gradients]
-    else:
-        backward = [(op, (False,) * len(op.inputs), op.param is not None) for op, _ in reads]
-    fwd, change, grad, param = {}, {}, {}, {}
-    while True:
-        before = tuple(dict(rests) for rests in (fwd, change, grad, param))
-        for op, scaled in reads:
-            out = op.output.name
-            fwd[out] = fwd.get(out, 0) | mask.get(("forward", out), 0)
-            for name in scaled:
-                fwd[out] |= fwd.get(name, 0)
-            change[out] = change.get(out, 0) | fwd[out] | mask.get(("delta", out), 0)
-            if op.param is not None and op.param.name in gradient_sized:
-                change[out] |= param.get(op.param.name, 0)
-            for t in op.inputs:
-                change[out] |= fwd.get(t.name, 0) | change.get(t.name, 0)
-        for op, cuts, param_live in backward:
-            out = op.output.name
-            acts = 0
-            for t in op.inputs:
-                acts |= fwd.get(t.name, 0) | (change.get(t.name, 0) if trained else 0)
-            if param_live:
-                param[op.param.name] = (param.get(op.param.name, 0) | mask.get(("param", op.param.name), 0)
-                                        | grad.get(out, 0) | acts)
-            for t, cut in zip(op.inputs, cuts):
-                if not cut:
-                    grad[t.name] = (grad.get(t.name, 0) | mask.get(("grad", t.name), 0) | grad.get(out, 0)
-                                    | fwd.get(out, 0) | acts)
-        for rests in (fwd, change, grad):
-            streams: dict[str, int] = {}
-            for out, stream in members:
-                streams[stream] = streams.get(stream, 0) | rests.get(out, 0)
-            rests.update({out: streams[stream] for out, stream in members})
-        if (fwd, change, grad, param) == before:
-            break
-    return {(quantity, name): tuple(item for i, item in enumerate(items) if bits >> i & 1)
-            for quantity, by in (("forward", fwd), ("delta", change), ("grad", grad), ("param", param))
-            for name, bits in by.items() if bits}
+
+    # Build exactly the row reads once. Sharing the activation-input union at
+    # each backward call keeps even an arbitrary-arity join linear in its fanin.
+    edges, rows = defaultdict(list), {}
+    for op in graph.ops:
+        out = op.output.name
+        if out in inert:
+            continue
+        f, change = ("forward", out), ("delta", out)
+        rows[f] = rows[change] = None
+        edges[f].append(change)
+        if op.param is not None and op.param.name in gradient_sized:
+            edges["param", op.param.name].append(change)
+        free = _scale_free(op)
+        backward = not structural_vjp or out in gradients
+        if backward:
+            cuts = backward_cuts(op)[0] if structural_vjp else (False,) * len(op.inputs)
+            edges["grad", out].append(op)
+            if (out in uses if structural_vjp else op.param is not None):
+                param = "param", op.param.name
+                rows[param] = None
+                edges[op].append(param)
+        for i, t in enumerate(op.inputs):
+            x, dx = ("forward", t.name), ("delta", t.name)
+            if i not in free:
+                edges[x].append(f)
+            edges[x].append(change)
+            edges[dx].append(change)
+            if backward:
+                edges[x].append(op)
+                if trained:
+                    edges[dx].append(op)
+                if not cuts[i]:
+                    grad = "grad", t.name
+                    rows[grad] = None
+                    edges[op].append(grad)
+                    edges[f].append(grad)
+    for start, writes in stream_chains(graph).items():
+        for q in ("forward", "delta", "grad"):
+            group = object()
+            for t in (start, *(op.output for op in writes)):
+                if t.name not in inert:
+                    row = q, t.name
+                    edges[group].append(row)
+                    edges[row].append(group)
+
+    # A row goes back on the worklist only when new information reached it.
+    # A single failed premise therefore visits each dependency at most once.
+    seen = {key: bits for key, bits in mask.items() if key in rows and bits}
+    pending = list(seen)
+    while pending:
+        source = pending.pop()
+        for target in edges.get(source, ()):
+            prior = seen.get(target, 0)
+            if seen[source] & ~prior:
+                seen[target] = prior | seen[source]
+                pending.append(target)
+    return {key: tuple(item for i, item in enumerate(items) if bits >> i & 1)
+            for key, bits in seen.items() if isinstance(key, tuple)}
 
 
 def _union(*parts: tuple) -> tuple:

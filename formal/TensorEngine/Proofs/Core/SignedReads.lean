@@ -387,4 +387,57 @@ example : zeros false [none,
     some [⟨0, [0,1], [0,1], .add⟩, ⟨0, [0,1], [1,0], .sub 1⟩],
     some [⟨1, [0,1], [], .copy⟩]] = #[false, false, true] := by decide +kernel
 
+/-- An extended entry: undefined, a hidden logit, or an ordinary real. -/
+abbrev Entries := Coord → Option (Option ℝ)
+def RealEntries (x : Entries) : Prop := ∀ a, ∃ v, x a = some (some v)
+def Defined (x : Entries) : Prop := ∀ a, x a ≠ none
+
+/-- Local primitive contracts, not assumed facts about whole paths. Parameters
+    and graph inputs are real. Mask introduction may hide coordinates; a
+    normalized row needs the scalar guard (including nonempty support). -/
+structure Contract (s : Site) (x : Nat → Entries) (y : Entries) : Prop where
+  plain : s.dataOK → s.safe → s.sentinel = false →
+    (∀ j ∈ s.inputs, RealEntries (x j)) → RealEntries y
+  hide : s.dataOK → s.masked → (∀ j ∈ s.inputs, RealEntries (x j)) → Defined y
+  normalize : s.dataOK → s.row → s.safe → (∀ j ∈ s.inputs, Defined (x j)) → RealEntries y
+
+/-- No undefined intermediate and no hidden coordinate at a real-valued
+    boundary, for any execution satisfying the per-site contracts. -/
+theorem accepts_sound {ns : Array Site} (ok : accepts ns)
+    (x : Nat → Entries) (step : ∀ i < ns.size, Contract ns[i]! x (x i)) :
+    ∀ i < ns.size, Defined (x i) ∧ (ns[i]!.masked = false ∨ ns[i]!.boundary → RealEntries (x i)) := by
+  simp only [accepts, List.all_eq_true, List.mem_range, Bool.and_eq_true, Bool.or_eq_true,
+    Bool.not_eq_true', decide_eq_true_eq] at ok
+  intro i
+  induction i using Nat.strong_induction_on with
+  | h i ih =>
+    intro hi
+    obtain ⟨⟨⟨clean, bound⟩, law⟩, links⟩ := ok i hi
+    have inputs (no : ns[i]!.row = false) : ∀ j ∈ ns[i]!.inputs, RealEntries (x j) := by
+      intro j hj
+      obtain ⟨lt, read⟩ := links j hj
+      exact (ih j lt (lt.trans hi)).2 (.inl (read.resolve_left (by simp [no])))
+    split at law
+    · rename_i mask
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at law
+      exact ⟨(step i hi).hide clean mask (inputs law.2), by simp [mask] at bound; simp [mask, bound]⟩
+    · simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at law
+      have real : RealEntries (x i) := by
+        cases row : ns[i]!.row with
+        | false => exact (step i hi).plain clean law.1 (by simpa [row] using law.2) (inputs row)
+        | true =>
+          apply (step i hi).normalize clean row law.1
+          intro j hj
+          have lt := (links j hj).1
+          exact (ih j lt (lt.trans hi)).1
+      refine ⟨?_, fun _ => real⟩
+      intro a
+      obtain ⟨v, h⟩ := real a
+      simp [h]
+
+example : accepts #[⟨[], true, true, true, false, false, false⟩,
+    ⟨[0], true, false, false, true, true, true⟩] = true := by decide +kernel
+example : accepts #[⟨[], true, true, true, false, false, false⟩,
+    ⟨[0], true, false, false, false, true, true⟩] = false := by decide +kernel
+
 end TensorEngine.Core.SignedReads

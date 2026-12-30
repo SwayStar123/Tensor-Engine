@@ -1009,8 +1009,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     from . import affine_lineage, measurable        # cycle: both read provenance
     from .primitives import of
     graph = graph.executed()                # a stream start read after its block is its final stream
-    from .defn.signed_reads import zero_values
-    zeros = zero_values(graph)
+    from .defn.signed_reads import real_outputs, zero_values
+    real, zeros = real_outputs(graph), zero_values(graph)
     prov = init_provenance(graph, init)
     facts = measurable.analyse(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
@@ -1054,7 +1054,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                                                   without_sources(apart(a, b, prov.parity[b.name], prov), pretrained))
                 record(f"reads {a.name} and {b.name} as independent at init, but {but}",
                        sorted(set(met or coupled) | set(unknown)), uncorrelated=odd,
-                       cancels=op.output.name in zeros or affine_lineage.identically_zero(op.output))
+                       cancels=op.output.name in real and (
+                           op.output.name in zeros or affine_lineage.identically_zero(op.output)))
                 met_pairs[i, j] = len(found) - 1
             elif inputs & la.keys() and inputs & lb.keys():
                 stated.append(INDEPENDENT_DATA)

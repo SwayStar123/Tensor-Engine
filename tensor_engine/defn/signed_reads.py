@@ -180,7 +180,6 @@ def _real_domain(graph):
     """Never apply real identities across mask sentinels. An exponential row with a
     verified denominator consumes the mask; other uses are outside this fragment."""
     from ..primitives import of
-    from ..primitives.base import MASKED, visible_keys
     from . import keys, scalar
 
     def nonfinite(v):
@@ -195,42 +194,62 @@ def _real_domain(graph):
         import numpy as np
         return not np.isfinite(v).all()
 
-    masked = set()
+    from ..roles import feedback
+    from .rows import candidate
     active = executed_upstream(graph, graph.loss_inputs)
+    outputs = set(graph.loss_inputs) | set(feedback(graph).values())
+    nodes, slots, real = [], {}, set()
     for op in graph.ops:
         if op not in active:
             continue
         definition = term_for(of(op), op)
         if definition is None:
-            return False
-        nodes = term.walk(definition.out)
-        sentinels = False
-        for t in nodes:
+            return frozenset()
+        clean, sentinel = True, False
+        for t in term.walk(definition.out):
             if type(t) is term.Const and nonfinite(t.value):
-                if not isinstance(t.value, Real) or t.value != -math.inf:
-                    return False
-                sentinels = True
+                if isinstance(t.value, Real) and t.value == -math.inf:
+                    sentinel = True
+                else:
+                    clean = False
             if (type(t) is term.Fac and nonfinite(op.attrs.get("base_factor"))
                     or type(t) is term.Buf and nonfinite(t.recorded)
                     or type(t) is term.Move and type(t.ix) is term.Aff and nonfinite(t.ix.fill)):
-                return False
-        reads = any(x in masked for x in op.inputs)
-        # No zero input may be assumed away. Check the divisor law with arbitrary inputs.
-        if not reads and not sentinels:
-            if not scalar.divisor(op, definition, ()):
-                return False
-            continue
-        if keys.keys(op, definition).kind == "weights" and scalar.divisor(op, definition, ()):
-            continue
-        restriction = visible_keys(op.output)
-        if reads or restriction is None or restriction.hidden != MASKED:
-            return False
-        masked.add(op.output)
-    return masked.isdisjoint(graph.loss_inputs)
+                clean = False
+        # Serialize local kernel evidence, never infer finite descendants here.
+        view = keys.keys(op, definition) if sentinel or candidate(definition.out) else None
+        row = view is not None and view.kind == "weights"
+        hidden = sentinel and view.kind == "mask"
+        flags = clean, sentinel, hidden, row, scalar.divisor(op, definition, ()), op.output in outputs
+        parents = [slots[x] for x in op.inputs if x.producer is not None]
+        slots[op.output] = len(nodes)
+        nodes.append(" ".join(map(str, (len(parents), *parents, *map(int, flags)))))
+        if not hidden:
+            real.add(op.output.name)
+    valid = core._truth(core.ask(" ".join(("reads.domain", str(len(nodes)), *nodes))))
+    return frozenset(real) if valid else frozenset()
 
 
-def _domain(graph):
+def real_outputs(graph):
+    """Only these loss-reachable arrays are certified to use the real-valued calculus."""
+    if not core.available():
+        return frozenset()
     return rule_memo.once(("real affine domain", graph), graph, lambda: _real_domain(graph))
+
+
+def _storage(op, out, t, j, labels, leaves, inside, dim_ids):
+    """The same storage wire for values and pullbacks, including every execution gain."""
+    from .structure import parameter
+
+    def dims(values):
+        entries = [str(dim_ids.setdefault(d, len(dim_ids))) for d in values]
+        return " ".join((str(len(entries)), *entries))
+
+    fan = parameter(out).labels("in") if leaves == 1 else ()
+    facts = (op in inside, op.attrs.get("parameter_detached"), op.attrs.get("parameter_map") is not None,
+             op.attrs.get("raw_parameter_view"), t.differential is not None)
+    return " ".join((str(j), labels, labels, "storage", dims(op.param.shape), dims(l.dim for l in t.labels),
+                     dims(l.dim for l in fan), str(leaves), *(str(int(bool(f))) for f in facts)))
 
 
 def _labels(ids, value):
@@ -239,7 +258,7 @@ def _labels(ids, value):
 
 def zero_values(graph):
     """The complete value at a join, not just its dependence on a particular input."""
-    if not core.available() or not _domain(graph):
+    if not real_outputs(graph):
         return frozenset()
     return rule_memo.once(("signed values", graph), graph, lambda: _values(graph))
 
@@ -247,6 +266,12 @@ def zero_values(graph):
 def _values(graph):
     from ..primitives import of
 
+    bindings = _boundaries(graph, graph.loss_inputs)
+    if bindings is None:
+        return frozenset()
+    _, inside = bindings
+    real = real_outputs(graph)
+    storage, dim_ids = {}, {None: 0}
     # Source zero is the constant-one array on the empty coordinate. Every
     # unsupported output is an independent array, even if its VJP is zero.
     nodes, slots, ranks = ["0"], {}, {}
@@ -262,8 +287,9 @@ def _values(graph):
             slots[x] = put()
     for op in graph.ops:
         y, primitive = op.output, of(op)
-        definition = None if (op.param or primitive.unit_constant or op.stream_role or y in conflicting) else term_for(
-            primitive, op)
+        opaque = (y.name not in real or primitive.unit_constant or op.stream_role or y in conflicting
+                  or op.param is not None and not op.param.tied)
+        definition = None if opaque else term_for(primitive, op)
         if definition is None or not _bound(ranks, y, definition.out):
             slots[y] = put()
             continue
@@ -272,7 +298,7 @@ def _values(graph):
         ids = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in terms for l in t.labels), 1)}
         frame = _periods(op, terms, unbound)
         own = _labels(ids, out)
-        if len(op.inputs) == 1 and _placed(out):
+        if len(op.inputs) == 1 and op.param is None and _placed(out):
             x, = op.inputs
             line = _line(out, terms)
             if (line is None and op.has_factor and not definition.normalise
@@ -285,9 +311,14 @@ def _values(graph):
                                 f"0 {own} 0 line {core._fraction(line[1])}"])
                 continue
         local = {}
+        leaves = sum(type(t) is term.Param for t in terms) if op.param is not None else 0
         for t in terms:
             if not _placed(t):
                 local[t] = put()
+            elif type(t) is term.Param and op.param is not None:
+                if op.param.name not in storage:
+                    storage[op.param.name] = put()
+                local[t] = put([_storage(op, out, t, storage[op.param.name], _labels(ids, t), leaves, inside, dim_ids)])
             elif type(t) is term.Input:
                 x = op.inputs[t.index]
                 local[t] = slots[x] if not t.one_hot and _bound(ranks, x, t) else put()
@@ -314,10 +345,6 @@ def _query(graph, cut):
     roots, inside = bindings
     unbound, conflicting = _unbound_frames(graph)
     dim_ids = {None: 0}
-
-    def dims(values):
-        entries = [str(dim_ids.setdefault(d, len(dim_ids))) for d in values]
-        return " ".join((str(len(entries)), *entries))
 
     def bind(x, value):
         if not _bound(ranks, x, value):
@@ -367,14 +394,7 @@ def _query(graph, cut):
             if type(t) is term.Param and op.param is not None:
                 params[op].append(j)
                 if shared and placed:
-                    from .structure import parameter
-                    # The fan labels are exactly those read by Primitive.base_gain.
-                    fan = parameter(out).labels("in") if leaves == 1 else ()
-                    facts = (op in inside, op.attrs.get("parameter_detached"), op.attrs.get("parameter_map") is not None,
-                             op.attrs.get("raw_parameter_view"), t.differential is not None)
-                    binding = (dims(op.param.shape), dims(l.dim for l in t.labels), dims(l.dim for l in fan),
-                               str(leaves), *(str(int(bool(f))) for f in facts))
-                    storage[op.param.name][-1] = " ".join((str(j), own, own, "storage", *binding))
+                    storage[op.param.name][-1] = _storage(op, out, t, j, own, leaves, inside, dim_ids)
             if type(t) is term.Input:
                 x = op.inputs[t.index]
                 linked.add(t.index)
@@ -399,6 +419,6 @@ def _query(graph, cut):
 
 def cancelled(graph, cut=frozenset()):
     """Tensors with identically zero total demand, never a proof of a live read."""
-    if not core.available() or not _domain(graph):
+    if not real_outputs(graph):
         return Cancelled(frozenset(), frozenset(), frozenset())
     return rule_memo.once(("signed reads", graph, cut), graph, lambda: _query(graph, cut))

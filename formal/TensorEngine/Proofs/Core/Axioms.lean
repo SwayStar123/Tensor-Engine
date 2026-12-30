@@ -59,6 +59,7 @@ namespace TensorEngine.Core
 #print axioms Consumer.dominates_sound
 #print axioms SignedReads.cancelled_sound
 #print axioms SignedReads.value_sound
+#print axioms SignedReads.accepts_sound
 #print axioms SignedReads.Binding.direct_sound
 #print axioms Projection.place_sound
 #print axioms Projection.paired_sound

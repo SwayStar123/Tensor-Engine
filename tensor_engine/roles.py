@@ -86,11 +86,16 @@ def _state_edges(graph):
     return starts, ends, work
 
 
+def stream_chains(graph):
+    """Fold starts and their ordered writes, indexed once per evaluation."""
+    from . import rule_memo
+    return rule_memo.once(("fold chains", graph), graph, lambda: {
+        start: updates for start, (_, updates) in _state_edges(graph)[0].items() if updates})
+
+
 def feedback(graph):
     """The implicit Fold read: a block's next stream value is its last update."""
-    from . import rule_memo
-    return rule_memo.once(("fold feedback", graph), graph, lambda: {
-        start: updates[-1].output for start, (_, updates) in _state_edges(graph)[0].items() if updates})
+    return {start: updates[-1].output for start, updates in stream_chains(graph).items()}
 
 
 def _blocks(graph, bounded):

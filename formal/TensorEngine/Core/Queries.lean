@@ -61,6 +61,7 @@ def proved : List (String × List String) :=
    ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
    ("unit-shift", time ["sval_unitShift", "wf_unitShift"]),
    ("consumer.dominates", ["TensorEngine.Core.Consumer.dominates_sound"]),
+   ("reads.domain", ["TensorEngine.Core.SignedReads.accepts_sound"]),
    ("reads.values", ["TensorEngine.Core.SignedReads.value_sound"]),
    ("reads.signed", ["TensorEngine.Core.SignedReads.cancelled_sound", "TensorEngine.Core.SignedReads.Binding.direct_sound"]),
    ("reads.pull", reads "pullAt_holds"), ("reads.pullev", reads "pullEventually_holds"),
@@ -198,6 +199,7 @@ def query (request : String) : Except String String :=
     | some "consumer.dominates" => Consumer.run.run' tokens.tail
     | some "reads.signed" => (SignedReads.run false).run' tokens.tail
     | some "reads.values" => (SignedReads.run true).run' tokens.tail
+    | some "reads.domain" => SignedReads.domain.run' tokens.tail
     | some "transport.project" => Projection.run.run' tokens.tail
     | some "transport.axes" => AxisImage.run.run' tokens.tail
     | some "transport" => Transport.answer tokens.tail

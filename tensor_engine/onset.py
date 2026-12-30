@@ -134,11 +134,8 @@ def _linearized_log_increment(left_learning_rate: float, right_learning_rate: fl
 
 def _stream_ops(graph: Graph) -> dict[str, list[Op]]:
     """The ops updating each stream (by the stream-start tensor's name)."""
-    out: dict[str, list[Op]] = {}
-    for op in graph.ops:
-        if op.stream_role == "update":
-            out.setdefault(Graph.stream_of(op.output).name, []).append(op)
-    return out
+    from .roles import stream_chains
+    return {t.name: ops for t, ops in stream_chains(graph).items()}
 
 
 def forward_sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> dict[str, bool]:

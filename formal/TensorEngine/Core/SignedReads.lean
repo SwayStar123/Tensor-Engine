@@ -239,4 +239,28 @@ def run (forward : Bool) : Parser String := do
   if !(← get).isEmpty then throw "trailing input"
   return String.ofList ((zeros forward ns).toList.map (fun b => if b then '1' else '0'))
 
+/-- Local evidence from the verified scalar and key readers plus raw literal
+    and boundary facts. An input may be masked only at a guarded row. -/
+structure Site where
+  inputs : List Nat
+  dataOK : Bool
+  sentinel : Bool
+  masked : Bool
+  row : Bool
+  safe : Bool
+  boundary : Bool
+  deriving Inhabited
+
+def accepts (ns : Array Site) : Bool :=
+  (List.range ns.size).all fun i =>
+    let s := ns[i]!
+    s.dataOK && (!s.boundary || !s.masked) &&
+      (if s.masked then s.sentinel && !s.row else s.safe && (!s.sentinel || s.row)) &&
+      s.inputs.all fun j => decide (j < i) && (s.row || !ns[j]!.masked)
+
+def domain : Parser String := do
+  let ns ← repeatP (do pure (Site.mk (← ids) (← flag) (← flag) (← flag) (← flag) (← flag) (← flag))) (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  return toString (accepts ns.toArray)
+
 end TensorEngine.Core.SignedReads
