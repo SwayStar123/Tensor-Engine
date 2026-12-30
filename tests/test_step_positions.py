@@ -21,15 +21,15 @@ def _render(g, h):
     """Put the chosen decay on a block downstream so it needs the run-wide count."""
     d, = h.dims
     s = g.stream(h, "stream", depth=Mono.of(depth=1))
-    h = g.residual(s, g.linear(s, d, "block"), "res", scale=Mono.of(depth="-1/2"))
+    h = g.residual(s, g.linear(s, d, "block", positions=Mono()), "res", scale=Mono.of(depth="-1/2"))
     g.loss(g.linear(h, g.dim("out"), "V"))
     derivation = derive_for(g, ADAM)
     return derivation, parameterize(derivation, ADAM, run=RUN)
 
 
-def _decay(rules, steps):
+def _decay(rules, steps, **move):
     params = {"block": torch.zeros(4, 4, requires_grad=True)}
-    return param_groups(params, rules, dict(slots=2, depth=1), RUN.lr, 1e-8, base_betas=(0.9, 0.99),
+    return param_groups(params, rules, dict(depth=1, **(move or {"slots": 2})), RUN.lr, 1e-8, base_betas=(0.9, 0.99),
                         base_weight_decay=RUN.weight_decay, base_steps=steps, stock=True)[0]["weight_decay"]
 
 
@@ -37,12 +37,13 @@ def _decay(rules, steps):
 def test_latent_rows_reach_the_decay_of_a_block_after_pooling(matrix):
     """A lookup with one id is a learned table shared by the batch. W acts on every row."""
     g = Graph()
-    rows, d = g.dim("rows", slots=1), g.dim("d")
+    axis = "slots" if matrix else "tokens"       # a repeat can grow with the duration
+    rows, d = g.dim("rows", **{axis: 1}), g.dim("d")
     h = g.linear(g.input("id", g.dim("one", base_size=1)), (rows, d), "table")
     h = g.linear(h, d, "W", over=(d,)) if matrix else g.gain(h, "W", (d,))
     h = g.feature_reduce(h, (rows,), (d,), "pool", "mean", (-2,), False)
     derivation, rules = _render(g, h)
-    shape = Shape(dict(rows=3, d=4, one=1, out=2), dict(slots=1, depth=1), {"stream": 1})
+    shape = Shape(dict(rows=3, d=4, one=1, out=2), dict(depth=1, **{axis: 1}), {"stream": 1})
     model = GraphModel(g, derivation, rules, shape)
     logits, record = model(torch.zeros(2, 1, dtype=torch.long), record=True, retain_grad=True)
     logits[0].sum().backward()
@@ -51,9 +52,9 @@ def test_latent_rows_reach_the_decay_of_a_block_after_pooling(matrix):
     assert terms.shape[:3] == (2, 1, 3) and terms.flatten(3).abs().sum(-1).gt(0).all()
     torch.testing.assert_close(model.params["W__0"].grad, terms.sum((0, 1, 2)))
 
-    assert _decay(rules, (40, 20)) == RUN.weight_decay
-    with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['slots'\]"):
-        _decay(rules, TRAINER)
+    assert _decay(rules, (40, 20), **{axis: 2}) == RUN.weight_decay
+    with pytest.raises(DerivationError, match=rf"tokens per optimizer step may move along \['{axis}'\]"):
+        _decay(rules, TRAINER, **{axis: 2})
     assert rules["W"].step_positions is None and rules["block"].step_positions is None
 
 
@@ -128,21 +129,43 @@ def test_token_table_moves_need_both_step_counts(case, monkeypatch):
 
 def test_only_linked_heads_are_features_of_a_shared_projection(monkeypatch):
     """Two equal axes, but only the first indexes heads. An unrelated repeat of it has no such witness."""
-    g = Graph()
-    r, d = g.dim("r", slots=1), g.dim("d")
+    g = Graph(positions=Mono.of(seq=1))
+    r, d = g.dim("r", slots=1, base_size=8), g.dim("d")
     x = g.input("x", d, encoding="dense")
     h = g.linear(x, (r, r), "project")
     h = g.linear(h, d, "shared", over=(r,))
     q = g.act(h, "tanh", "q")
     scores = g.gain(g.contract(q, q, d, "scores"), "temperature", ())
     p = g.softmax(scores, "weights", mask="none")
-    v = g.linear(x, (r, d), "values")
+    kv = g.dim("kv", slots=1, base_size=2)
+    v = g.expand(g.linear(x, (kv, d), "values"), (r, d), "heads", new=())
     _, rules = _render(g, g.linear(g.attend(p, v, "attend"), d, "merge"))
-    assert rules["shared"].step_positions == {"batch"}
+    assert rules["shared"].step_positions == rules["block"].step_positions == {"batch", "seq"}
+    with pytest.raises(DerivationError, match=r"step move along \['seq'\]"):
+        _decay(rules, TRAINER, seq=2, slots=1)
+    assert _decay(rules, (40, 20), seq=2, slots=1) == RUN.weight_decay
     assert PAIRED_FEATURES in rules["block"].assumes
-    assert _decay(rules, TRAINER) == RUN.weight_decay
+    assert _decay(rules, TRAINER, seq=1, slots=2) == RUN.weight_decay
     with monkeypatch.context() as off:
         off.setattr(core, "_LIB", None)
         assert step_positions(g) is None
     g.loss(g.linear(q, d, "also_pooled"))
     assert step_positions(g) is None       # the second reader has no head role
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_member_copies_are_counted_whether_explicit_or_implicit(explicit):
+    g = Graph()
+    r, d = g.dim("r", slots=1), g.dim("d")
+    x = g.linear(g.input("id", g.dim("one", base_size=1)), d, "table")
+    h = g.grouped(g.expand(x, (r, d), "copies", new=(0,)) if explicit else x, r, d, "group")
+    derivation, rules = _render(g, g.linear(h, d, "merge"))
+    shape = Shape(dict(one=1, d=4, r=3, out=2), dict(slots=1, depth=1), {"stream": 1})
+    model = GraphModel(g, derivation, rules, shape)
+    logits, tape = model(torch.zeros(2, 1, dtype=torch.long), record=True, retain_grad=True)
+    logits[0].sum().backward()
+    terms = torch.einsum("btro,roi->btri", tape["group"][0].grad, model.params["group__0"])
+    assert terms.abs().sum((0, 1, 3)).gt(0).all()
+    torch.testing.assert_close(tape["table"][0].grad, terms.sum(2))
+    assert rules["block"].step_positions is None
+    with pytest.raises(DerivationError, match=r"step may move along \['slots'\]"):
+        _decay(rules, TRAINER)
