@@ -36,6 +36,7 @@ def Index.reverses (i : Index) : Bool := decide (i = .slice none none (some (-1)
 /-- The affine fragment of a labelled term, one action per operand. -/
 inductive Rule where
   | copy | add | neg | sub (slot : Nat) | mul (factor : Rat)
+  | rename (axis target : Nat)
   | drop (axis : Nat)
   | gather (axis : Nat) (target : Option Nat) (ix : Index)
 
@@ -55,6 +56,7 @@ def Edge.slope (e : Edge) : Rat :=
 def Edge.axis (e : Edge) (l : Nat) : Axis :=
   let same : Axis := ⟨e.output.idxOf? l, []⟩
   match e.rule with
+  | .rename k j => if l = k then ⟨e.output.idxOf? j, []⟩ else same
   | .drop k => if l = k then {} else same
   | .gather k t r =>
     if l = k then ⟨t.bind (e.output.idxOf? ·), [if r.reverses then 0 else e.consumer + 1]⟩ else same
@@ -135,7 +137,14 @@ def instruction : Parser (Option Rule) := do
       | "neg", 1 => some .neg
       | _, _ => none
   | "in" | "bc" => return some .copy
-  | "radix" => return if (← nat) = 0 then some .copy else none
+  | "radix" =>
+    let axes ← ids
+    let outs ← repeatP (do pure (← nat, ← flag)) (← nat)
+    -- Removing radix-one digits leaves the row-major address unchanged.
+    return match axes, outs.filter (fun p => !p.2) with
+      | [], _ => some .copy
+      | [a], [(b,_)] => some (.rename a b)
+      | _, _ => none
   | "drop" => return some (.drop (← nat))
   | "gather" =>
     let axis ← nat

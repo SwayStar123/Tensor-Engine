@@ -31,6 +31,7 @@ def sample (e : Edge) (x : Coord) : Coord :=
   let atLabel := fun l => (((e.output.idxOf? l).bind (x[·]?)).getD (0 : Entry))
   e.input.map fun l =>
     match e.rule with
+    | .rename k j => if l = k then atLabel j else atLabel l
     | .drop k => if l = k then 0 else atLabel l
     | .gather k t r =>
       let y := (t.map atLabel).getD 0
@@ -54,6 +55,7 @@ private theorem local_index (e : Edge) : sample move e = index move e.axes := by
   apply List.map_congr_left
   intro l _
   cases h : e.rule <;> simp [Edge.axis, coordinate, h]
+  · split <;> rfl
   · split <;> rfl
   · rename_i k t r
     by_cases he : l = k <;> cases t <;> by_cases hr : r = .slice none none (some (-1)) <;>

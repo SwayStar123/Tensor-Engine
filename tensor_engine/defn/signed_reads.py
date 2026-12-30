@@ -38,7 +38,12 @@ def _instruction(op, definition, ids, t, i):
         if type(ix) is term.Bc:
             return "bc"
         if type(ix) is term.Radix:
-            return f"radix {len(ix.axes)}"
+            sizes = ix.extents or (None,) * len(ix.outs)
+            if len(sizes) != len(ix.outs):
+                return "_"
+            axes = (str(ids[l]) for l in ix.axes)
+            outs = (f"{ids[l]} {int(type(n) is int and n == 1)}" for l, n in zip(ix.outs, sizes))
+            return " ".join(("radix", str(len(ix.axes)), *axes, str(len(ix.outs)), *outs))
         if type(ix) is term.Drop:
             return f"drop {ids[ix.axis]}"
         if type(ix) in (term.Mod, term.Gat):
