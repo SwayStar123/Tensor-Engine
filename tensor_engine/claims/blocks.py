@@ -733,7 +733,7 @@ BLOCK_MOE_NORM = Claim(
                "matrix uses), so the program is moment free and needs no rank or pivot hypothesis. If the limit mean gate "
                "M* = `blockLimit` (gate(r)) is nonzero, the head average of the normalised output energy (y_c / M)² "
                "converges in probability to A* / M*², A* the limit energy `blockLimit` (y_c²) (continuous mapping of the two "
-               "block averages, `Rate.CvI.comp_pi`; more general statistics of y / M need the locally pseudo-Lipschitz "
+               "block averages, `Programs.CvP.div`; more general statistics of y / M need the locally pseudo-Lipschitz "
                "statistics theorem `Blocks.block_master_stat_loc`, whose slab hypothesis is the user's to check). NOT "
                "covered: the SOFTMAX normaliser exp(r_e) / sum exp(r_e'): exp is not polynomially bounded, so the "
                "unnormalised input exp(r) act(u) is not pseudo-Lipschitz and the master theorem's hypothesis fails; the "

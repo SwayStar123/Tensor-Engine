@@ -155,16 +155,6 @@ lemma CvP.congr_ev {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (h : ∀ᶠ n in atTop,
     CvP μ Y c :=
   hX.congr_ae (h.mono fun _ hn => ae_of_all _ hn)
 
-/-- A deterministic convergent sequence converges in probability. -/
-lemma CvP.of_tendsto {e : ℕ → ℝ} {c : ℝ} (h : Tendsto e atTop (𝓝 c)) : CvP μ (fun n _ => e n) c := by
-  intro ε hε
-  refine tendsto_const_nhds.congr' ?_
-  filter_upwards [h.eventually (Metric.ball_mem_nhds c hε)] with n hn
-  have : {_ω : Ω n | ε ≤ |e n - c|} = ∅ := by
-    ext
-    simpa [Real.dist_eq] using hn
-  simp [this]
-
 /-- A variable dominated on events of probability → 1 by one vanishing in probability vanishes in probability. -/
 lemma cvp_zero_of_le_on {Y Z : ∀ n, Ω n → ℝ} {G : ∀ n, Set (Ω n)} (hZ : CvP μ Z 0)
     (hG : Tendsto (fun n => μ n (G n)ᶜ) atTop (𝓝 0)) (h : ∀ᶠ n in atTop, ∀ ω ∈ G n, |Y n ω| ≤ Z n ω) :
@@ -239,6 +229,10 @@ lemma CvP.finset_sum {ι : Type*} (s : Finset ι) {X : ι → ∀ n, Ω n → �
   Rate.CvI.finset_sum Rate.rateClosed_probRate s h
 
 variable [∀ n, IsProbabilityMeasure (μ n)]
+
+/-- A deterministic convergent sequence converges in probability. -/
+lemma CvP.of_tendsto {e : ℕ → ℝ} {c : ℝ} (h : Tendsto e atTop (𝓝 c)) : CvP μ (fun n _ => e n) c :=
+  Rate.CvI.of_tendsto Rate.rateIdeal_probRate h
 
 /-- Two families of events that cover everything and whose probabilities tend to 0 are impossible. -/
 lemma CvP.false_of_cover {A B : ∀ n, Set (Ω n)}

@@ -2,8 +2,8 @@
    with scale 1/sqrt(m) is outside the master theorems. At initialisation (T = 0) the only moment the scale reads is
    μ_0 = ms(act(h1_0)), which tends to μ* = E act(Z)² > 0 (positive for act continuous and not identically 0: the
    Gaussian charges open sets, `muStar_pos`). The program with the truncated scale s_δ(m) = 1/sqrt(max(m, δ)), δ = μ*/2
-   (Lipschitz) agrees with the executed eps = 0 network on the event {μ_0 ≥ δ}, whose probability tends to 1
-   (`Rate.CvI.congr_off`), so the executed forward and backward quantities have the limits of the truncated program. -/
+   (Lipschitz) agrees with the executed eps = 0 network on the event {μ_0 ≥ δ}, whose probability tends to 1; the limits transfer by
+   `Rate.CvI.congr_off`, so the executed forward and backward quantities have the limits of the truncated program. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormLimit.InitScale
 import TensorEngine.Proofs.NormLimit.NetDefs

@@ -2453,7 +2453,7 @@ private theorem zero_baseline_program_tail (A : TrainingReadout H d B) (η : ℝ
   obtain ⟨L,q,hq⟩ := Blocks.PLx.coord A.coord
   have hc (j : Fin A.J) : Rate.CvI Rate.SummableRate μ
       (fun n _ => A.inputs η n 0 j) (c j) :=
-    ProgramsAS.CvI.of_tendsto (μ := μ) Rate.rateIdeal_summableRate
+    Rate.CvI.of_tendsto Rate.rateIdeal_summableRate (μ := μ)
       (trainingScalar_tendsto (tendsto_const_nhds (x := η)) (A.slot j))
   have hcv := nexort_complete A.P hq (fun n => MeasurePreserving.id (μ n)) hc
   apply Rate.rateIdeal_summableRate.mono_eventually (fun _ => prob_le_one) _ (hcv 1 one_pos)

@@ -178,4 +178,19 @@ lemma CvI.norm_pi (hI : RateClosed I) {κ : Type*} [Fintype κ] {Z : κ → ∀ 
 
 end CvI
 
+section Ideal
+
+variable {I : (ℕ → ℝ≥0∞) → Prop} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+
+/-- A deterministic convergent sequence converges with bad events in every rate ideal. -/
+lemma CvI.of_tendsto {s : ℕ} (hI : RateIdeal I s) [∀ n, IsProbabilityMeasure (μ n)] {a : ℕ → ℝ} {c : ℝ}
+    (h : Tendsto a atTop (𝓝 c)) : CvI I μ (fun n _ => a n) c := by
+  intro ε hε
+  refine hI.mono_eventually (fun _ => prob_le_one) ?_ hI.zero
+  filter_upwards [Metric.tendsto_nhds.1 h ε hε] with n hn
+  rw [Real.dist_eq] at hn
+  simp [not_le.mpr hn]
+
+end Ideal
+
 end TensorEngine.Rate

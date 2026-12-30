@@ -87,15 +87,6 @@ lemma cvI_avg_stableLip (hI : RateClosed I) (hr : 0 < r) (hh : StableLipBnd 1 h 
   exact Real.abs_le_sqrt (avg_stableLip_le hh (A n ω) (B n ω) hm)
 
 
-/-- A deterministic convergent sequence converges with bad events in every rate ideal. -/
-lemma CvI.of_tendsto {s : ℕ} (hI : RateIdeal I s) {a : ℕ → ℝ} {c : ℝ} (h : Tendsto a atTop (𝓝 c)) :
-    CvI I μ (fun n _ => a n) c := by
-  intro ε hε
-  refine hI.mono_eventually (fun _ => prob_le_one) ?_ hI.zero
-  filter_upwards [Metric.tendsto_nhds.1 h ε hε] with n hn
-  rw [Real.dist_eq] at hn
-  simp [not_le.mpr hn]
-
 /-- (c n, Z) → (c₀, z) in sup norm, with bad events in I. -/
 lemma cvI_append {s : ℕ} (hI : RateIdeal I s) {r k : ℕ} {c : ℕ → Fin r → ℝ} {c₀ : Fin r → ℝ} (hc : Tendsto c atTop (𝓝 c₀))
     {Z : Fin k → ∀ n, Ω n → ℝ} {z : Fin k → ℝ} (hZ : ∀ i, CvI I μ (Z i) (z i)) :

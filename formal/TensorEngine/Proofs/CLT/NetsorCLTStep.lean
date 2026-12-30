@@ -86,7 +86,8 @@ lemma fresh_variance_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (T : ((Fi
     exact hvh.sqrt δ hδ
 
 /-- The fourth moments of the fresh noise are negligible at scale n². -/
-lemma fresh_four_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (T : ((Fin k → ℝ) → ℝ) → ℝ)
+lemma fresh_four_cvp [∀ n, IsProbabilityMeasure (μ n)] (G : ∀ n, Ω n → Fin n → Fin k → ℝ)
+    (T : ((Fin k → ℝ) → ℝ) → ℝ)
     (hLLN : ∀ f, PLx f → CvP μ (fun n ω => (∑ i, f (G n ω i)) / n) (T f))
     {ψ : (Fin (k + 1) → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hψ : PseudoLipschitz ψ L p) {q : ℝ}
     (vh : ∀ n, Ω n → ℝ) (hvh : CvP μ vh q) :
