@@ -939,6 +939,9 @@ def test_feedback_survives_a_cancelled_direct_path(stack, diagnostic, monkeypatc
     for cert, report in zip(emitted, certificate.check(emitted), strict=True):
         write, = (line.split() for line in cert.text.splitlines() if line.startswith("op ") and "feedback=1" in line)
         assert "out=step" in write and "loss=0" in write and report.rows is not None
+        without = certificate.rebound(cert, [line.replace("feedback=1", "feedback=0") for line in cert.text.splitlines()])
+        assert "live true" in core.ask("witness\n" + cert.text).splitlines()
+        assert "live false:" in core.ask("witness\n" + without.text)
     w = model.params[model.key("W", 0)]
     grad, = torch.autograd.grad(v.sum(), w)
     assert len(tape["step"]) == 3 and grad.abs().min() > 0
@@ -1162,7 +1165,7 @@ def _head_read(g, inputs=None):
     from tensor_engine.roles import parameter_roles
     supplied = {p: Rule(p, "check", Mono(), Mono(), Mono(), Mono(), role=r, stock=None, status=Status.STEPPED)
                 for p, r in parameter_roles(g).items()}
-    model = GraphModel(g, None, supplied, Shape({"d": 3, "n": 8}, {"width": 1.}, {}))
+    model = GraphModel(g, None, supplied, Shape({k: d.base_size for k, d in g.dims.items()}, {"width": 1.}, {}))
     (v, *_), _ = model(None, inputs=inputs or {"x": torch.randn(1, 2, 3)})
     grad, = torch.autograd.grad(v.sum(), model.params[model.key("head", 0)])
     return grad, parameterize(derive_for(g, ADAM), ADAM)["head"]
@@ -1240,7 +1243,8 @@ def test_a_shared_input_does_not_make_a_valid_zero_depend_on_an_unsupported_sibl
     assert not grad.any() and any("identically zero" in why for why in rule.refused)
 
 
-def test_overflow_does_not_silently_discard_a_refusal():
+@pytest.mark.parametrize("restart", [False, True])
+def test_overflow_does_not_silently_discard_a_refusal(restart):
     g = Graph()
     d, n = g.dim("d", base_size=3), g.dim("n", base_size=8, width=1)
     xs = [g.input(f"x{i}", d, encoding="dense") for i in range(33)]
@@ -1251,8 +1255,36 @@ def test_overflow_does_not_silently_discard_a_refusal():
             h = g.add(h, t, f"{name}{j}")
         return h
 
-    a, b = total(xs, "left"), total(xs[::-1], "right")
-    diff = g.add(a, g.scale(b, Mono(), base_factor=-1.), "diff")
+    a = total(xs, "left")
+    diff = (g.scale(a, Mono(), base_factor=0.) if restart else
+            g.add(a, g.scale(total(xs[::-1], "right"), Mono(), base_factor=-1.), "diff"))
     g.loss(g.linear(diff, n, "head"), MSE)
     grad, rule = _head_read(g, {x.name: torch.full((1, 2, 3), float(i)) for i, x in enumerate(xs)})
-    assert not grad.any() and any("budget" in why for why in rule.refused)
+    reason = "identically zero" if restart else "budget"
+    assert not grad.any() and any(reason in why for why in rule.refused)
+
+
+@pytest.mark.parametrize("factor", [0, -1, -2])
+def test_a_new_affine_region_can_start_at_an_opaque_split(factor):
+    from tensor_engine.defn.signed_reads import zero_values
+
+    g = Graph()
+    d, n = g.dim("d", base_size=3), g.dim("n", base_size=8, width=1)
+    p, q = g.dim("p", base_size=2), g.dim("q", base_size=4, width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), n, "W")
+    a = g.reshape(h, (p, q), "split")
+
+    def flip(t, name):
+        return g.spatial_transform(t, name, ("roll", (None,), (1,)), input_shape=t.physical_layout)
+
+    if factor:
+        z = g.add(a, flip(a, "first"))
+        u = g.add(z, g.scale(flip(z, "second"), Mono(), base_factor=factor))
+    else:
+        u = g.scale(a, Mono(), base_factor=0.)
+    g.loss(g.linear(u, d, "head"), MSE)
+    grad, rule = _head_read(g)
+    dead = factor != -2
+    assert (not grad.any()) == dead
+    assert (u.name in zero_values(g)) == (a in cancelled(g).tensors) == dead
+    assert any("identically zero" in why for why in rule.refused) == dead
