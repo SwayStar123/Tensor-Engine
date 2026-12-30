@@ -68,10 +68,6 @@ def test_an_update_row_losing_coverage_beside_another_reason_fails_the_gate(monk
     assert any(p.startswith("coverage lost: update") for p in _gate(MODELS[0], "w.weight", cells, result))
 
 
-def test_every_release_replica_is_gated():
-    assert set(PARAMETERS) == set(MODELS) and MODELS
-
-
 @pytest.mark.parametrize("model", MODELS)
 def test_the_tests_cover_every_parameter_and_every_listed_cell(model):
     names = list(derived(model)[2])

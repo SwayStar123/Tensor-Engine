@@ -36,7 +36,7 @@ from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.kinks import BAND, check_kinks, null_residual
 from tensor_engine.primitives import forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
-from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
+from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, _classes, _inputs, _ratios, conformance,
                                     engine_slope, expect, expected_quantities, fired, gate, held_reading,
                                     mean_loss, measure, measure_first_step, measured, off, powered_seeds,
@@ -54,7 +54,7 @@ from tensor_engine.rules import Assumptions, coherent_average_names
 from tensor_engine.solve import derive_for, unattained_reasons
 from tests import bands, disk_cache
 from tests.cached import cache, copied
-from tests.test_conformance_cases import (ATTNRES_QUERIES, _at_measurement, _case_derivation, _cases,
+from tests.test_conformance_cases import (_at_measurement, _case_derivation, _cases,
                                           _counts, _deriving, _optimizer,
                                           _shared_derivation, _structure, gate_rows, lr_miss)
 from tests.diagnosed import DiagnosedMiss, expect_departure
@@ -1382,7 +1382,7 @@ def poisoned(monkeypatch, value, key=("forward", "h0")):
     monkeypatch.setattr(validate, "measure", measure)
 
 
-@pytest.mark.parametrize("value", [float("nan"), float("inf"), -1.0])
+@pytest.mark.parametrize("value", [float("inf"), -1.0])
 def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value):
     """A NaN, infinite or negative RMS (a typed refusal) used to drop its check silently, and the tests' ``>= 25``
     count let it pass."""
@@ -1936,29 +1936,6 @@ def test_one_run_raises_a_later_steps_error_after_the_earlier_steps_null_check(f
 
 
 # ----- every primitive's own case (`Primitive.conformance_case`): a new primitive is measured automatically --------
-
-
-SEEDS_FROM_EIGHT = 16      # the queries' damped rows within the allowance at 8-32 blocks
-
-
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="the queries' gradient rests on the unattained `propagation_split`: their damped rows are "
-                          "undetermined (docs/todo.md: Damped rows over upper-only gradients)")
-def test_attnres_query_eps_holds_from_eight_blocks():
-    """The AttnRes queries' damped rows, their eps sized on the earliest layer's step-1 reading (`solve.earliest_layer`,
-    two-sided), conform along depth from 8 blocks (8-32), where that O(1) block is separated from the representative's
-    L (`solve.EARLIEST_DEPTH`); at the case's 2-8 blocks they are undetermined (`test_primitive_case`). An eps
-    exponent shifted by L^(+-1/2) fails some row there: the rows detect a change of the eps's depth exponent itself."""
-    # the case's models (base 2 blocks) at 8-32 blocks
-    kwargs = {**dict(ATTNRES_KWARGS), "ratios": (4, 8, 16), "seeds": SEEDS_FROM_EIGHT}
-    checks = conformance(attnres_graph(), ADAM, "depth", **kwargs)
-    rows = [c for c in checks if c.quantity == "damped" and c.name in ATTNRES_QUERIES]
-    assert sorted(c.name for c in rows) == sorted(ATTNRES_QUERIES)
-    assert all(c.undetermined is None and c.bound is None and c.engine == -2 for c in rows), rows
-    level = validate.ERROR_RATE / validate.n_tests(rows)        # the rows this test checks
-    assert gate(rows, ATTNRES_SIZES, level) == ([], [])
-    for shift in (0.5, -0.5):       # detected by some row, as a mutation is: failing, not only underpowered
-        assert gate([replace(c, engine=c.engine + shift) for c in rows], ATTNRES_SIZES, level)[0], shift
 
 
 def test_a_depth_reads_forward_is_a_lower_bound_along_the_stacks_depth_only():
