@@ -2418,6 +2418,10 @@ Statement review (what each says; tied to the shipped code by; what it does not 
 ## L4 — wave 2, T10 (2026-10-04/05): the master theorem with dimension classes and per-head blocks (`claims/blocks.py`; `Proofs/Blocks.lean`, `Proofs/Blocks/*.lean`)
 New area `Blocks` (44 claims with task 33; `Generated` / `Axioms/Blocks.lean`; tests `tests/test_claims_blocks.py`); axioms propext / Classical.choice / Quot.sound only. A block program has width m and a fixed natural block size per vector; matrices are dense (m dO) x (m dI); nonlinearities act per block. Thus its class rays have exact fixed rational ratios; dimension-class programs at sizes d_c m + o(m) (Lipschitz φ), and at real ratios for bounded Lipschitz φ and f, transfer to it (`RectZdot/Ray*.lean`, below).
 - [x] Block programs and the exact embedding into the square NETSOR-transpose-plus program (`block_embedding_exact`, `Blocks/Defs.lean`, `Embed.lean`).
+- Proved in Lean (lemmas, no credit change): `AdamTile.Rect.run_eq`, `exec_eq` tile dense fixed-ratio uses,
+  transposes and weight VJPs into AdamNet with identical Adam states; `seed_law` gives joint iid initialization.
+  `flat_limit` gives the trained product mean-square limit for WF, Poly programs. Open: check the traced
+  rows and gradient factors against this IR, including the trainer's schedule and decay.
 - [x] Exact resampling law, master theorem, moments, moment-free master theorem (`block_resample_law`, `block_master_theorem`, `block_moments`, `block_master_free`; `PL.lean`, `Meas.lean`, `Law.lean`, `Block.lean`).
 - [x] Square case as the block-size-1 corollary (`block_square_case`, `Square.lean`); Stein form (`block_zdot_stein`); the ratio-correct Z-dot witness, expansion d (`block_zdot_ratio`, `Witness.lean`).
 - [x] Class-level Z-dot: exact adjoint identity for any block program and equality of its two block-limit expressions; for the special `dI = 1`, `dO = d` activation-expansion family, the closed form d E[act'] and tie to `transpose_reuse_mean` (`block_class_zdot`, `block_class_zdot_expansion`; `ClassZdot.lean`, `ClassExp.lean`). The general closed form is `block_rect_zdot` (below).
