@@ -1,5 +1,5 @@
 /- Schedule instructions. Orders of filters live on batch and step count; the rows, damping and decay read
-   monomials after exposure, damping and decay ordered in own coordinates (`ownLe`). The linear forms are
+   monomials after exposure, damping, decay and clips ordered in own coordinates (`ownLe`). The linear forms are
    generated from the claims in claims/schedules.py. -/
 import TensorEngine.Core.SignLog
 import TensorEngine.Core.StepBound
@@ -359,8 +359,8 @@ def Reading.check (r : Reading) (i : Input) := gate i r.g r.v r.nonneg (derived 
 
 def Reading.transmitted (r : Reading) := Exp.smul r.g.1 r.gain
 
-def clipBinds (bounded : Option Bool) (rms : Option Exp) : Bool :=
-  bounded == some false && !rms.any (·.le [])
+def clipBinds (E : Exp) (bounded : Option Bool) (rms : Option Exp) : Bool :=
+  bounded == some false && !rms.any (ownLe E · [])
 
 def Input.epsReadsUnit (i : Input) := i.dominant != some true && i.damping.any readsGradient
 
@@ -408,7 +408,7 @@ def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Out
     whenP (i.atMean r.b r.g (some false) && lr.isOk) .covarianceBound ++
     whenP (i.atMean r.b r.g none && lr.isOk) .noiseResponse
   if let .ok l := lr then
-    if clipBinds i.boundedClip (update.toOption.map (· - l)) then
+    if clipBinds i.exposure i.boundedClip (update.toOption.map (· - l)) then
       let cause := match update with
         | .error e => Reason.clipUnknown e
         | .ok u => .clip (u - l)

@@ -80,7 +80,8 @@ structure Offer (i : Input) (r : Reading) (o : Output) (x : Exp) : Prop where
   complete : i.declared → i.meanResponse.isSome ∧ r.cov.isSome
   duration : regime i r.b ≠ .weak → i.duration = none
   relative : i.relative → ownLe i.exposure i.delta [] = true
-  clip : ∀ l, o.lr = .ok l → i.boundedClip = some false → ∃ u, o.update = .ok u ∧ (u - l).le []
+  clip : ∀ l, o.lr = .ok l → i.boundedClip = some false →
+    ∃ u, o.update = .ok u ∧ ownLe i.exposure (u - l) [] = true
   fields : Quoted i r x o
 
 def SourceOK (i : Input) (s : Source) := s = .derived →
@@ -127,8 +128,8 @@ private theorem clip_guard {d : Prop} [Decidable d] {u : Result} {l : Exp} {src 
   · cases u <;> exact halt (by trivial) hs hp
   · exact h (by assumption)
 
-private theorem clip_ok {u : Result} {l : Exp} (h : ¬clipBinds i.boundedClip (u.toOption.map (· - l))) :
-    i.boundedClip = some false → ∃ y, u = .ok y ∧ (y - l).le [] := by
+private theorem clip_ok {u : Result} {l : Exp} (h : ¬clipBinds i.exposure i.boundedClip (u.toOption.map (· - l))) :
+    i.boundedClip = some false → ∃ y, u = .ok y ∧ ownLe i.exposure (y - l) [] = true := by
   intro hb
   cases u <;> simp_all [clipBinds, Except.toOption]
 

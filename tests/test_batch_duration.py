@@ -493,8 +493,9 @@ def test_expert_exposure_reaches_moments_steps_clocks_and_decay():
     h = Mono.of(batch=1, tokens=-1)
     clocks = MemoryClocks(Mono.of(tokens=-1), h)
     data = _clock_data(Elementwise(), MemoryClass.SLOW, clocks)
+    # noise-dominated at the expert's own data too: A / sigma_step = 0.1 (c B E)^-1 = 0.4 at c = 1/4
     declared = replace(scale, stationary_mean_response=Mono(), integrated_covariance=-h,
-                       axis_ranges=ROUTED.axis_ranges, mean_noise_ratio=0.5)
+                       axis_ranges=ROUTED.axis_ranges, mean_noise_ratio=0.1)
     lr, decay = Mono.of(batch=2, tokens="-3/2"), Mono.of(batch=-1, tokens="1/2")
     for exposure, first in ((Exposure(), Mono.of(tokens=-1)), (expert, Mono.of(tokens=-1, experts=1))):
         heavy = schedule(Identity(), ROUTED, exposure=exposure)
@@ -1160,6 +1161,27 @@ def test_a_shared_eps_states_its_degrees_and_no_rescaling(scale):
     assert f"fixes only lr * {Mono.of(eps=power)} (" in _premise(dominant.assumes, DOMINANT_EPS)
 
 
+def test_a_shared_eps_orders_its_quantities_on_the_schedule_domain():
+    """Slow Muon grafted on slow Adam: one eps on B^-1 D^1/2 (the first moment's, own eps) and B^-1/2 (sqrt(v)). They
+    cross componentwise but B^-1 D^1/2 = B^-1/2 K^1/2 >= B^-1/2 wherever K >= 1, so eps tracks B^-1/2 (`ownLe`)."""
+    parts = [schedule(t, WEAK).eps for t in (Orthogonal(memory_class="slow"), Elementwise(memory_class="slow"))]
+    assert parts == [Mono.of(batch=-1, tokens="1/2"), Mono.of(batch="-1/2")]
+    graft = Grafted(Orthogonal(memory_class="slow"), Elementwise(memory_class="slow"))
+    assert schedule(graft, WEAK).eps == Mono.of(batch="-1/2")
+
+
+def test_a_clip_binds_by_its_step_rms_on_the_schedule_domain():
+    """A step RMS B^1/2 D^-1/2 = K^-1/2 falls wherever K >= 1, though it grows along batch at fixed tokens: the clip
+    cannot bind, so the clipped step keeps its inner rules under its premise (`clipBinds`)."""
+    h = Mono.of(batch=1, tokens=-1)
+    scale = TrainingScale(Mono.of(batch="1/2", tokens="-1/2"), Mono(), axis_ranges=(("batch", 1, 1), ("tokens", 1, 1)),
+                          mean_noise_ratio=4, stationary_mean_response=Mono(), integrated_covariance=-h)
+    inner, clipped = (schedule(t, scale) for t in (Identity(memory_class="fixed"),
+                                                   Clipped(Identity(memory_class="fixed"))))
+    assert inner.update - inner.lr == Mono.of(batch="1/2", tokens="-1/2")
+    assert (clipped.lr, clipped.update) == (inner.lr, inner.update)
+
+
 def _eps_premises(assumes):
     return [a for a in assumes if a.name in (CO_SCALED_EPS, DOMINANT_EPS)]
 
@@ -1732,7 +1754,8 @@ def test_parameterize_reads_each_parameters_init_for_its_decay():
         assert lr_wd * trained == pytest.approx(DISPLACEMENT.value(point)), name
 
 
-@pytest.mark.parametrize("displacement, determined", [(DISPLACEMENT, True), (Mono.of(tokens="1/2"), False)])
+@pytest.mark.parametrize("displacement, determined", [(DISPLACEMENT, True), (Mono.of(batch="1/4", tokens="-1/2"), True),
+                                                      (Mono.of(tokens="1/2"), False)])
 def test_a_weight_relative_step_needs_the_displacement_below_its_init(displacement, determined):
     """`RELATIVE_WEIGHT_SCALE` reads RMS(W) at the init's scale: a displacement above it would move RMS(W)."""
     relative = Relative(Elementwise(memory_class="fixed"), normalised=False)
