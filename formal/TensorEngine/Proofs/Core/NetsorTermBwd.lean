@@ -1167,7 +1167,7 @@ theorem band_entry (S : Setup c p y g t n D) {cs : Array Cls} {a o o' : Nat} {ls
     (hfo : oneOf (axAt c g t) .band ls = some o)
     (hsub : ∀ l ∈ t.labelsOf a, l ∈ ls) {es : Array Expr} {x : ℚ}
     (hca : cs.getD a default = .band o' es x) (hfa : FInv c p μ y W g t a (.band o' es x))
-    {dx : ℚ} {ds : Array Expr} {F : Tensor ℝ} (hlen : ds.size = countOf g t o)
+    {dx : ℚ} {ds : Array Expr} {F : Tensor ℝ} (hlen : ds.size = countOf t o)
     (hF : o' = o → ∀ cc : Coord, cc o < ds.size → ∀ i : Fin n,
       F cc = (n : ℝ) ^ ((dx : ℝ) + nodeMove c y g t a) *
         p.ev p.zeroVec (modelAt c p μ y n) W (ds.getD (cc o) (.lit 0)) i) :
