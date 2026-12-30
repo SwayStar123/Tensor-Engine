@@ -296,3 +296,43 @@ def test_history_projection_requires_the_same_key(monkeypatch, fault):
         monkeypatch.setattr(depth_read, "appended", repeated)
     with pytest.raises(DerivationError, match="no verified stream write"):
         p.state_projection(op, 0)
+
+
+def _row(x, axes, *, denominator=None):
+    e = t.co("exp", t.co("sub", x, t.Stop(t.red("max", axes, x))))
+    return t.Defn(t.co("div", e, t.red("sum", denominator or axes, e)))
+
+
+def test_softmax_block_counts_physical_occurrences_and_mixes_positions():
+    import torch
+    from tensor_engine import rules
+    from tensor_engine.index_maps import POSITION_WISE, position_map
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import FEATURES, POSITION
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", width=1, base_size=2)
+    a = g.input("x", (d, d), encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(a.dims)), 0)
+    op = g.define(_row(x, (x.labels[-1], t.P)), (a,), "prob").producer
+    data = torch.arange(24, dtype=torch.float64).view(2, 3, 2, 2)
+    y = of(op).run(op, [data], None, None)
+    torch.testing.assert_close(y, data.exp() / data.exp().sum((1, 3), keepdim=True))
+    assert position_map(op) != POSITION_WISE
+    assert not of(op).invariance(op, frozenset(), [frozenset()])[0] & {FEATURES, POSITION}
+    n = Mono.of(seq=1, width=1)
+    assert rules.backward(op, [Mono()], Mono(), None, None, rules.Assumptions()) == [-n]
+    total, = of(op).forward_sums(op)
+    assert total.length == n and total.fixed_sums_of is a
+
+
+def test_softmax_block_refuses_batch_and_a_different_denominator_row(monkeypatch):
+    from tensor_engine import core
+    g, inputs, x = _repeated()
+    b, p, i, j = x.labels
+    for axes, denominator in [((b, i), (b, i)), ((p, i), (i,)), ((p, i), (p, j))]:
+        with pytest.raises(DerivationError):
+            g.define(_row(x, axes, denominator=denominator), inputs, "wrong")
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        g.define(_row(x, (p, i)), inputs, "unverified")
+    assert not g.ops

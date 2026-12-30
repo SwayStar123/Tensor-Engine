@@ -423,6 +423,8 @@ def _coordinate(t, visit, local, region):
         s, v, *_ = parts
         return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
                        domain=lambda op: selection.applies(op, parts))
+    if block := program.block_softmax(t, visit):
+        return block
     if pair := softmax_parts(t):
         x, axis = pair
         if axis.sort == term.KEY:

@@ -1,5 +1,5 @@
 """feature_softmax: a softmax over an explicit trailing feature dim ``over`` of N entries, p = softmax(x) along it (e.g.
-router probabilities over N experts, which a `route` then selects from); or over the groups of a fixed index table
+router probabilities over N experts), a block of features and positions, or the groups of a fixed index table
 along a position axis (``groups``: each entry normalised over the entries of its group, e.g. a graph's edge softmax
 over each node's incoming edges), a fixed N.
 
@@ -8,7 +8,7 @@ weights), read with n = N: each weight is ~1/N under spread logits (`SPREAD_MEMB
 logit change and the logits' gradient are dp = p (ds - <p, ds>): v - N. N may grow along any scaling axis on which
 every sum computing its logits adds a fixed number of terms (validated along the experts, stacked routers included);
 a sum whose terms grow with it is refused (`joint_growth`). Unlike `softmax` (attention weights over the implicit key
-positions), the normalised entries are a tensor dim, so the op mixes that dim's coordinates and keeps the positions.
+positions), a block binds physical axes: their Cartesian product is the N entries of one row.
 
 First step (`first_step`, feature dim only): the weights' and the backward map's moments over Gaussian logits of the
 predicted RMS (`LOGIT_LAW`), using row moment enclosures.
@@ -22,17 +22,17 @@ from functools import cache, lru_cache, partial
 
 import numpy as np
 
-from .. import provenance, rulelang
+from .. import core, provenance, rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..defn import term
 from ..exponents import ONE, is_mono
-from ..graph import Dim, Graph, Tensor
+from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (ANY, FEATURES, POSITION, SCALE, Dependence, Primitive, Sums,
-                   attr_axes, coupled_examples, own_first, passes)
+                   attr_axes, coupled_examples, couples_slots, own_first, passes)
 from ..constants import checked, midpoint, correlation_midpoint
 from ..softmax_moments import BACKWARD, FORWARD, KEY, MehlerSeries, expect, row_moments
 from .softmax import mean_sum_p2
@@ -48,14 +48,26 @@ class FeatureSoftmax(Primitive):
     unit_constant = False
     equivariant = True                  # equal logits along any dim give equal weights along it
     first_step_excluded = (
-        "a softmax over the groups of a position axis mixes positions: the weights' law over each group and their "
-        "covariance across positions are not derived")
+        "the joint logit law and position covariance for a block or grouped softmax are not derived")
     assumes = (SPREAD_MEMBERS,)
 
     def defn(self, op):
         x, = op.inputs
         features = term.features(x.dims)
-        if "groups" not in op.attrs:
+        over = op.attrs["over"]
+        if isinstance(over, Reduction):
+            labels = list(term.laid_out(x, features))
+            for axis, extent_ in zip(over.axes, over.extents, strict=True):
+                if isinstance(extent_, Count):
+                    labels[axis] = replace(labels[axis], count=extent_.scale)
+            scores = term.Input(tuple(labels), 0)
+            axes = tuple(labels[i] for i in over.axes)
+            if op.attrs["centered"]:
+                out = term.softmax(scores, axes)
+            else:
+                e = term.co("exp", scores)
+                out = term.co("div", e, term.red("sum", axes, e, "denominator"))
+        elif "groups" not in op.attrs:
             along = term.feature(op.attrs["over"], attr=("over", 0))
             scores = term.Input(term.laid_out(x, (*features[:-1], along)), 0)
             out = term.softmax(scores, along)
@@ -72,6 +84,11 @@ class FeatureSoftmax(Primitive):
 
         def execute(xs, w, ctx):
             import torch
+            if isinstance(over, Reduction):
+                end = tuple(range(-len(over.axes), 0))
+                block = xs[0].movedim(over.axes, end)
+                weights = torch.softmax(block.flatten(end[0]), dim=-1)
+                return weights.reshape_as(block).movedim(end, over.axes)
             if "groups" not in op.attrs:
                 return torch.softmax(xs[0], dim=-1)
             x = xs[0].movedim(axis, -1)
@@ -80,13 +97,17 @@ class FeatureSoftmax(Primitive):
             e = torch.exp(x - shift)
             return (e / (e @ same.to(e.dtype).T)).movedim(-1, axis)
 
-        return term.Defn(out, execute)
+        # The core's normalizer reader names a single feature axis only.
+        restricted = ((out.args[1], scores.index),) if isinstance(over, Reduction) else ()
+        return term.Defn(out, execute, fixed_sums_of=restricted)
 
     builders = ("feature_softmax", "group_softmax")
 
     sums = Sums.DECLARED
 
     def index_map(self, op):
+        if isinstance(op.attrs["over"], Reduction):
+            return super().index_map(op)
         # a group softmax normalises over the groups of a position axis, on the position axis or another
         if "groups" not in op.attrs:
             return position_wise(op)
@@ -96,24 +117,31 @@ class FeatureSoftmax(Primitive):
         # fixed group sizes: 1/N is Theta(1), only `coupled_examples`
         if "groups" in op.attrs:
             return coupled_examples(op)
-        return super().own_stated(op, assumptions)
+        stated = super().own_stated(op, assumptions)
+        return stated + (COUPLED_ROWS,) if couples_slots(op) else stated
 
     def own_gains(self, op):
-        return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None
+        if "groups" in op.attrs or couples_slots(op):
+            return own_first("it mixes positions, which hold other rows")
 
     @staticmethod
-    def feature_softmax(graph: Graph, x: Tensor, over: Dim, name: str) -> Tensor:
-        """Softmax of ``x`` along its last dim ``over``, executed along the last axis."""
-        if not x.dims or x.dims[-1] != over:
+    def feature_softmax(graph: Graph, x: Tensor, over: Dim | tuple[int, ...], name: str, *, centered=True) -> Tensor:
+        """Normalise along the last feature dim or a block of verified physical axes."""
+        layout = x.physical_layout
+        if isinstance(over, tuple):
+            over = _block(graph, x, over, name)
+        elif not centered:
+            raise DerivationError(f"{name}: the trailing feature kernel uses a stopped maximum")
+        elif not x.dims or x.dims[-1] != over:
             raise ValueError(f"feature_softmax {name}: {x.name}'s last dim must be {over}, not "
                              f"{x.dims[-1] if x.dims else 'absent'}")
-        layout = x.physical_layout
-        if layout is not None and layout[-1] != over:
+        elif layout is not None and layout[-1] != over:
             raise DerivationError(f"feature_softmax {name}: {x.name} is executed with {layout[-1]} last, not {over}")
         joint = joint_growth(x, over)
         if joint:
             raise DerivationError(f"feature_softmax {name}: a softmax over {over} is not validated: {joint}")
-        return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=over)
+        spelling = dict(centered=centered) if isinstance(over, Reduction) else {}
+        return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=over, **spelling)
 
     @staticmethod
     def group_softmax(graph: Graph, x: Tensor, axis: int, groups: tuple[int, ...], name: str) -> Tensor:
@@ -135,11 +163,14 @@ class FeatureSoftmax(Primitive):
         # for c the same at every position (a bias)
         if "groups" in op.attrs:
             return [passes(out) | {POSITION}]
-        return [passes(out) | {FEATURES} | ({ANY} if op.attrs["over"].extent == 1 else set())]
+        shift = set() if couples_slots(op) else {FEATURES}
+        return [passes(out) | shift | ({ANY} if op.attrs["over"].extent == 1 else set())]
 
     def local_along(self, op, dim, index):
         # dx_e = p_e (g_e - <p, g>): <p, g> is the loss's derivative along a common scale of the row's weights, which
         # is a `SCALE` (one factor along every feature dim) only when ``over`` is the output's one feature dim
+        if isinstance(op.attrs["over"], Reduction):
+            return super().local_along(op, dim, index)
         if dim != op.attrs["over"]:
             return True
         return SCALE if op.output.dims == (dim,) else False
@@ -159,7 +190,7 @@ class FeatureSoftmax(Primitive):
 
     def dependence(self, op):
         # `predict` reads the N logits along ``over`` as i.i.d. (`mean_sum_p2`, `correlation_map`)
-        if "groups" in op.attrs:
+        if not isinstance(op.attrs["over"], Dim):
             return Dependence()
         return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
 
@@ -167,18 +198,21 @@ class FeatureSoftmax(Primitive):
         return provenance.par_generic(xs[0])
 
     def lipschitz(self, op, xs, weight, ctx):
-        if "groups" in op.attrs:
+        if "groups" in op.attrs or couples_slots(op):
             # the Jacobian diag(p) - p p^T has l_inf row sums 2 p_e (1 - p_e) <= 1/2, and every weight is at most 1
             return OpBound(("max",), (const(0.5),), const(1.0), "max")
         # per row of N entries ||dp||_2 <= ||dp||_1 <= max |ds| (softmax's l1 bound) and ||p||_2 <= 1: over a slot's
         # numel / N rows the RMS change is at most max |ds| / sqrt(N) and the RMS at most 1 / sqrt(N)
-        n = extent(ctx, (op.attrs["over"],))
+        over = op.attrs["over"]
+        n = extent(ctx, over.extents if isinstance(over, Reduction) else (over,))
         unit = n ** -0.5
         return OpBound(("max",), (unit,), unit, also={"max": const(1.0), "l1": extent(ctx, op.output.dims) / n})
 
     # ----- execution -----------------------------------------------------------------------------------------------
 
     def predict(self, op, xs, ctx):
+        if isinstance(op.attrs["over"], Reduction):
+            raise FirstStepRefused(f"{op.output.name}: block softmax moments require a joint logit covariance law")
         if "groups" in op.attrs:
             raise FirstStepRefused(f"{op.output.name}: grouped softmax moments require position covariance "
                                    "statistics")
@@ -215,6 +249,8 @@ class FeatureSoftmax(Primitive):
                         uses=mapped_uses(z, correlation_map(n, rms)))
 
     def limit(self, op, model, xs, layer, name):
+        if isinstance(op.attrs["over"], Reduction):
+            raise LimitRefusal(f"{name}: softmax over physical axes requires the joint row layout")
         x, fn = xs[0], model.fn(op)
         if x.mask is not None:
             visible = ~x.mask.expand(x.shape)
@@ -272,7 +308,27 @@ def _in_groups(op, mask):
     return counts.movedim(-1, axis)
 
 
-def joint_growth(x: Tensor, over: Dim) -> str | None:
+def _block(graph, x, axes, name):
+    if not core.available():
+        raise DerivationError(f"{core.UNAVAILABLE.name}: cannot establish block softmax reads")
+    layout = x.physical_layout
+    if not axes or layout is None or any(not 0 <= i < len(layout) for i in axes) or len(set(axes)) != len(axes):
+        raise DerivationError(f"{name}: need distinct softmax axes in a verified layout")
+    extents = []
+    for axis in axes:
+        entry = layout[axis]
+        if isinstance(entry, Dim) and entry in x.dims:
+            extents.append(entry)
+        elif is_mono(entry) and "batch" not in entry.axes:
+            extents.append(Count(entry))
+        elif type(entry) is int and entry > 0:
+            extents.append(Count(ONE, entry))
+        else:
+            raise DerivationError(f"{name}: axis {axis} needs a feature or position count")
+    return Reduction.of(graph, tuple(extents), name, (axes, len(layout)))
+
+
+def joint_growth(x: Tensor, over: Dim | Reduction) -> str | None:
     """Why a softmax over ``over`` of the logits ``x`` is not validated, or None: an op computing them declares no
     forward sums, or adds one (`Primitive.forward_sums`, a bounded normaliser aside) growing on an axis ``over``'s
     size changes on, given it grows on one. A dim merely carried is not a sum."""
@@ -285,6 +341,13 @@ def joint_growth(x: Tensor, over: Dim) -> str | None:
                 return (f"a sum of {source.length} terms computing its logits "
                         f"({op.kind} {op.output.name}'s {source.what}) grows along {axis}, on which its size changes")
     return None
+
+
+COUPLED_ROWS = Stated(
+    "position-coupled softmax",
+    "Spread and cotangent nonconcentration refer to the full product of normalised axes. The shared denominator "
+    "couples positions; per-position scales and effective gradient counts assume this coupling does not change "
+    "their exponents, not independence of positions.")
 
 
 LOGIT_LAW = Stated(

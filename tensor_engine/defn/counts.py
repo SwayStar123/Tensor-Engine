@@ -152,6 +152,9 @@ def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...]):
     nodes = term.walk(defn.out)
     normal = reads.normalizers(op, defn, nodes) if contractions.has_exponential(nodes) else {}
 
+    # Extra ray restrictions never grant the core's bounded-normaliser exemption.
+    restricted = {site: op.inputs[i] for site, i in defn.fixed_sums_of}
+
     def total(t, labels):
         supports = _masks(t, known)
         sizes = tuple(_terms(lab, supports) for lab in labels)
@@ -169,7 +172,8 @@ def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...]):
         axes = tuple(map(anchor, kept)) or None
         whole = [supports[lab].k for lab in kept if lab in supports]
         alias = next((d.name for d in counts if len(kept) == 1 and whole and d.size == whole[0]), None)
-        return ForwardSum(what, sum(sizes, ONE), t in normal, axes, count_alias=alias, fixed_sums_of=normal.get(t))
+        return ForwardSum(what, sum(sizes, ONE), t in normal, axes, count_alias=alias,
+                          fixed_sums_of=normal.get(t) or restricted.get(t))
 
     for t in nodes:
         known[t] = _support(t, known)

@@ -212,6 +212,12 @@ class Reduction:
         return result
 
     @property
+    def extent(self) -> int | None:
+        """Entries per group at every shape, if known."""
+        lengths = [e.extent if isinstance(e, Dim) else exact_count(e.expr) for e in self.extents]
+        return None if None in lengths else math.prod(lengths) // self.groups
+
+    @property
     def couples_examples(self) -> bool:
         """Whether a statistic sums over the batch (`sde.B`), so each example's output reads the others."""
         return any(isinstance(extent, Count) and "batch" in extent.scale.axes for extent in self.extents)
