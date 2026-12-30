@@ -2,8 +2,7 @@
    reverse occurrences before recognizing a transpose or residual path. -/
 import TensorEngine.Core.AdamSupport
 import TensorEngine.Proofs.Core.AdamCompile
-import TensorEngine.Proofs.AdamNet.Support
-import TensorEngine.Proofs.TrainedSupport.Block
+import TensorEngine.Proofs.TrainedSupport.Move
 
 open Finset
 noncomputable section

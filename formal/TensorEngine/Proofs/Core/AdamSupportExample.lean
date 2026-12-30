@@ -47,11 +47,11 @@ private def probe (w : String) (k : Nat) : Except String String := do
     if !p.supportsAll then
       if !p.supports i && (p.uses i).isEmpty then return "dead"
       return "refused"
-    if !p.checkSupport c then throw "missing wire gate"
+    let _ ← compileSupported c
     match Support.check p i with
     | some ⟨_,.gated _⟩ =>
       if p.supportsGated i then return "gated"
-      throw "not gated"
+      return "proportional"
     | some ⟨_,.direct ..⟩ =>
       if p.layers.all (fun l => l.op != .rms) then return "direct"
       throw "unexpected gain"
@@ -61,6 +61,8 @@ private def probe (w : String) (k : Nat) : Except String String := do
 #guard (probe wire 4).toOption == some "direct"
 #guard (probe normalized 5).toOption == some "gated"
 #guard (probe (normalized.replace "in=a;b" "in=b;a") 5).toOption == some "gated"
+#guard (probe (normalized.replace "3:1/10:1 pname=V" "5:1/10:1 pname=V") 5).toOption ==
+  some "proportional"
 #guard (probe (wire.replace "in=z " "in=a ") 4).toOption == some "dead"
 
 variable {p : Plan} (L : p.Library)
@@ -85,6 +87,7 @@ theorem dead {i : p.Key} (op : (p.layer i).op = .mul) (h : p.uses i = [])
   rw [Support.collect L ξ (by rw [op]; decide), h]
   rfl
 
+#print axioms Plan.Support.Residual.sources_iff
 #print axioms Plan.Support.gated_sound
 #print axioms Plan.Support.supports_sound
 #print axioms Plan.Gate.edge_positive

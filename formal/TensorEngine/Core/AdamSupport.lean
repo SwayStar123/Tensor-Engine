@@ -182,14 +182,13 @@ structure Residual (f : Fork p i) where
   mid : Norm p f.m
   both : Two p (p.uses f.m) (f.v,false) (f.u,false)
   distinct : f.v ≠ f.u
-  shared : (p.layer f.u).group.scale = (p.layer f.v).group.scale
   rev : p.uses f.v = [(i,f.b)]
   path : Tail p f.d
 
 def residual (f : Fork p i) : Option (Residual f) := do
   if e : Two p (p.uses f.m) (f.v,false) (f.u,false) ∧ f.v ≠ f.u ∧
-      (p.layer f.u).group.scale = (p.layer f.v).group.scale ∧ p.uses f.v = [(i,f.b)] then
-    return ⟨← norm p f.m,e.1,e.2.1,e.2.2.1,e.2.2.2,← tail p p.layers.size f.d⟩
+      p.uses f.v = [(i,f.b)] then
+    return ⟨← norm p f.m,e.1,e.2.1,e.2.2,← tail p p.layers.size f.d⟩
   none
 
 inductive Route (f : Fork p i) where
@@ -210,10 +209,10 @@ end Support
 def supports (i : p.Key) : Bool :=
   0 < p.run.ids.size && (Support.check p i).isSome
 
-/-- Narrower query for callers that require the two trained RMS gains. -/
+/-- Literal Gated requires identical selected inputs, not just proportional ones. -/
 def supportsGated (i : p.Key) : Bool :=
   0 < p.run.ids.size && match Support.check p i with
-    | some ⟨_,.gated _⟩ => true
+    | some ⟨f,.gated _⟩ => (p.layer f.u).group.scale == (p.layer f.v).group.scale
     | _ => false
 
 def supportsAll : Bool :=
@@ -226,3 +225,20 @@ def checkSupport (c : Cert.Cert) : Bool :=
     (p.layer i).op != .mul || (p.gate c i).isSome
 
 end TensorEngine.Core.AdamCompile.Plan
+
+namespace TensorEngine.Core.AdamCompile
+
+/-- Standalone entry. Keep the provenance: matching one gate's fields
+    does not establish that the trajectory came from this certificate. -/
+structure Supported (c : Cert.Cert) extends Closed where
+  origin : compile c = .ok toClosed
+  checked : plan.checkSupport c
+
+def compileSupported (c : Cert.Cert) : Except String (Supported c) :=
+  match h : compile c with
+  | .error e => .error e
+  | .ok b =>
+    if ok : b.plan.checkSupport c then .ok ⟨b,h,ok⟩
+    else .error "unverified Adam product support or wire gate"
+
+end TensorEngine.Core.AdamCompile

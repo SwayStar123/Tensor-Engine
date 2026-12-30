@@ -1,5 +1,5 @@
 /- Build the trained-support certificate. The scale of V is in its
-   transpose input, hence in dy's coefficients. The common U,V scale
+   transpose input, hence in dy's coefficients. The U scale
    is in the norm sites, hence inverted on the whole reverse bank. -/
 import TensorEngine.Proofs.Core.AdamSupportTail
 
@@ -76,26 +76,21 @@ lemma vjp (ξ : Noise L) :
 
 def endPull := r.path.pull L (by rw [f.down]; decide)
 
-/-- Every hypothesis of Gated, on the linked plan's net. -/
-def gated : (net L).Gated p.run.steps where
+private def assemble (M : (net L).Channel p.run.ids.size false)
+    (src : ∀ t ≤ p.run.steps, P L t (M.src x) = (r.mid.sites L (coef p f.u)).norm t x) :
+    (net L).Gated p.run.steps where
   mid := r.mid.sites L (coef p f.u)
   i := x
   act := f.actChan L a
-  lin := (f.linChan L a).row x
+  lin := M.row x
   dy := f.dy L a
-  pl := (f.linChan L a).pick x
+  pl := M.pick x
   ms := fun t _ => r.mid.positive L (coef_pos f.su) t
   xa := by
     intro t ht y
     funext ξ
     exact (fwd_in L f.left y a f.fu f.first ξ).trans (r.mid.norm_eq L ht _ y ξ)
-  xl := by
-    intro t ht
-    funext ξ
-    refine (fwd_in L f.right x a f.fv f.second ξ).trans ?_
-    have he : coef p f.v = coef p f.u := by rw [coef, coef, r.shared]
-    rw [he]
-    exact r.mid.norm_eq L ht _ x ξ
+  xl := src
   branchBack := r.branch L a ha
   mg := r.gradient L a ha
   vjp := fun y => r.vjp L y a ha
@@ -119,6 +114,51 @@ def gated : (net L).Gated p.run.steps where
     erw [(r.endPull L).eq _ ht, mul_add, ← mul_assoc]
     rfl
 
+/-- Every hypothesis of Gated with the actual V pick. -/
+def gated (shared : (p.layer f.u).group.scale = (p.layer f.v).group.scale) :
+    (net L).Gated p.run.steps :=
+  r.assemble L x a ha (f.linChan L a) (by
+    intro t ht
+    funext ξ
+    refine (fwd_in L f.right x a f.fv f.second ξ).trans ?_
+    have he : coef p f.v = coef p f.u := by rw [coef, coef, shared]
+    rw [he]
+    exact r.mid.norm_eq L ht _ x ξ)
+
+/- norm_live and dy_hits do not use the lin field. Instantiate them
+    with U itself as the second projection. This is *not* support for
+    V: we prove that separately with V's own input, key and multiplier. -/
+include r ha in
+lemma live (hs : s ≤ p.run.steps) :
+    (∃ ξ, val L s f.m x p.zero ξ ≠ 0) ∧ ((f.dy L a).row x).Hits p.run.steps s := by
+  let B := r.assemble L x a ha (f.actChan L a) (by
+    intro t ht
+    funext ξ
+    exact (fwd_in L f.left x a f.fu f.first ξ).trans (r.mid.norm_eq L ht _ x ξ))
+  obtain ⟨ξ,hu⟩ := B.norm_live (poly L) (wf L) hs
+  have hn : coef p f.u * val L s f.m x p.zero ξ ≠ 0 :=
+    ne_of_eq_of_ne (r.mid.norm_eq L hs _ x ξ) hu
+  exact ⟨⟨ξ,right_ne_zero_of_mul hn⟩,B.dy_hits (poly L) (wf L) hs⟩
+
+include r ha in
+/-- Exact obstruction to xa and xl for these picks, not a failure of support. -/
+theorem sources_iff (hs : s ≤ p.run.steps) :
+    P L s ((f.actChan L a).src x) = P L s ((f.linChan L a).src x) ↔
+      (p.layer f.u).group.scale = (p.layer f.v).group.scale := by
+  have eq (ξ : Noise L) := fwd_in L f.left x a f.fu f.first (s := s) ξ
+  have eq' (ξ : Noise L) := fwd_in L f.right x a f.fv f.second (s := s) ξ
+  change P L s ((fwd L f.left a f.fu).src x) = P L s ((fwd L f.right a f.fv).src x) ↔ _
+  constructor
+  · intro h
+    obtain ⟨ξ,hξ⟩ := (r.live L x a ha hs).1
+    have hc : coef p f.u = coef p f.v :=
+      mul_right_cancel₀ hξ ((eq ξ).symm.trans ((congrFun h ξ).trans (eq' ξ)))
+    unfold coef at hc
+    exact_mod_cast hc
+  · intro h
+    funext ξ
+    rw [eq, eq', coef, coef, h]
+
 end Residual
 
 /-- Not just some Gated subgraph. At every trained step the two
@@ -134,7 +174,7 @@ theorem gated_sound (ok : p.supportsGated i) :
   have h := (Bool.and_eq_true_iff.mp ok).2
   split at h
   · next g R _ =>
-    refine ⟨g,fun y z hz => ⟨R.gated L y z hz,fun t _ ξ => ⟨?_,g.linear_eq L y z ξ,g.dy_eq L y z ξ⟩⟩⟩
+    refine ⟨g,fun y z hz => ⟨R.gated L y z hz (eq_of_beq h),fun t _ ξ => ⟨?_,g.linear_eq L y z ξ,g.dy_eq L y z ξ⟩⟩⟩
     rw [act_eq L ξ g.silu g.arg]
     exact congrArg Ops.silu (g.active_eq L y z ξ)
   · contradiction

@@ -1,5 +1,6 @@
 /- Tile sums, including the complete reverse bank at a shared gain. -/
 import TensorEngine.Proofs.Core.AdamSupportRows
+import TensorEngine.Proofs.TrainedSupport.Block
 
 open Finset
 noncomputable section

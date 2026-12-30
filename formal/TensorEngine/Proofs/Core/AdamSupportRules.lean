@@ -26,30 +26,32 @@ private lemma joint (hs : s ≤ p.run.steps) (ha : a.val < p.width i) (path : Ro
     (e : p.Row) (he : e ∈ [((f.linChan L a).row x).expr,
       RE.lip Ops.silu ((f.actChan L a).row x).expr]) :
     ∃ ξ, ((f.dy L a).row x).out p.run.steps s ξ ≠ 0 ∧ P L s e ξ ≠ 0 := by
-  cases path with
-  | gated r => exact (r.gated L x a ha).support (poly L) (wf L) hs e he
-  | direct path C =>
-    obtain ⟨u, hu⟩ := live L x hs path
-    obtain ⟨v, hv⟩ := C.direct L (by rw [f.down]; decide) hs x
-    have hd : ((f.dy L a).row x).Hits p.run.steps s := by
+  have sides : (∃ ξ, val L s f.m x p.zero ξ ≠ 0) ∧
+      ((f.dy L a).row x).Hits p.run.steps s := by
+    cases path with
+    | gated r => exact r.live L x a ha hs
+    | direct path C =>
+      refine ⟨live L x hs path,?_⟩
+      obtain ⟨v, hv⟩ := C.direct L (by rw [f.down]; decide) hs x
       refine Net.Mix.hits _ ((f.dy L a).pick x) ⟨v, ?_⟩
       exact ne_of_eq_of_ne (bwd_in L f.down x a f.wd (coef_pos f.sv) v)
         (mul_ne_zero (coef_pos f.sd).ne' hv)
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl
-    · have h := Net.Mix.hits _ ((f.linChan L a).pick x)
-        (T := p.run.steps) (t := s) ⟨u,ne_of_eq_of_ne (fwd_in L f.right x a f.fv f.second u)
-          (mul_ne_zero (coef_pos f.sv).ne' hu)⟩
-      obtain ⟨ξ, hy, hz⟩ := Net.joint_projections (poly L) (wf L) hs h hd
-      exact ⟨ξ,hz,hy⟩
-    · have h := Net.Mix.hits _ ((f.actChan L a).pick x)
-        (T := p.run.steps) (t := s) ⟨u,ne_of_eq_of_ne (fwd_in L f.left x a f.fu f.first u)
-          (mul_ne_zero (coef_pos f.su).ne' hu)⟩
-      obtain ⟨ξ, hy, hz⟩ := Net.joint_projections (poly L) (wf L) hs h hd
-      refine ⟨ξ,hz,?_⟩
-      change Ops.silu (((f.actChan L a).row x).out p.run.steps s ξ) ≠ 0
-      rw [Ops.silu_real]
-      exact mul_ne_zero hy (Real.sigmoid_pos _).ne'
+  obtain ⟨⟨u, hu⟩, hd⟩ := sides
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl
+  · have h := Net.Mix.hits _ ((f.linChan L a).pick x)
+      (T := p.run.steps) (t := s) ⟨u,ne_of_eq_of_ne (fwd_in L f.right x a f.fv f.second u)
+        (mul_ne_zero (coef_pos f.sv).ne' hu)⟩
+    obtain ⟨ξ, hy, hz⟩ := Net.joint_projections (poly L) (wf L) hs h hd
+    exact ⟨ξ,hz,hy⟩
+  · have h := Net.Mix.hits _ ((f.actChan L a).pick x)
+      (T := p.run.steps) (t := s) ⟨u,ne_of_eq_of_ne (fwd_in L f.left x a f.fu f.first u)
+        (mul_ne_zero (coef_pos f.su).ne' hu)⟩
+    obtain ⟨ξ, hy, hz⟩ := Net.joint_projections (poly L) (wf L) hs h hd
+    refine ⟨ξ,hz,?_⟩
+    change Ops.silu (((f.actChan L a).row x).out p.run.steps s ξ) ≠ 0
+    rw [Ops.silu_real]
+    exact mul_ne_zero hy (Real.sigmoid_pos _).ne'
 
 /-- The selected sibling and the *entire* incoming cotangent share a
     nonzero point. No wire metadata or execution hypothesis needed. -/
