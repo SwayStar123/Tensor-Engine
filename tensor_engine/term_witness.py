@@ -313,6 +313,11 @@ def witnesses(graph, buffers=None) -> dict[int, Witness | str]:
             continue
         w = None if op.param is None else model.used_parameter(op, layer)
         ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
+        moved = sorted({lab.dim.name for lab in valued(graph.ops[i])[1] if lab.dim is not None and
+                        lab.dim.extent is not None and lab.dim.extent != model.graph.dims[lab.dim.name].base_size})
+        if moved:       # the core refuses a fixed label at another extent: no data sent for it
+            out[i] = f"its fixed dims {moved} are witnessed at other extents"
+            continue
         try:
             out[i] = _witness(op, xs, w, executed_out, ctx, SEED + i)
         except Unwitnessed as e:
