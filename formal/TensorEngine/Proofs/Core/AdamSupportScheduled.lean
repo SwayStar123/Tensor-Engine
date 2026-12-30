@@ -3,7 +3,7 @@
 import TensorEngine.Core.AdamSupport
 import TensorEngine.Proofs.Core.AdamCompileExec
 import TensorEngine.Proofs.TrainedSupport.ScheduledRays
-import Std.Data.HashSet.Lemmas
+import TensorEngine.Proofs.Core.Divisor
 
 noncomputable section
 
@@ -20,7 +20,7 @@ theorem checkRetention_iff :
       1 - g.lr0 * p.run.rate t * g.wd0 ≠ 0 := by
   simp only [checkRetention, List.all_eq_true, List.mem_finRange, forall_true_left,
     Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true', ← Bool.not_eq_true,
-    Std.HashSet.contains_iff_mem, Std.HashSet.mem_ofList, List.contains_iff_mem, List.mem_map, true_and]
+    Cert.indexed_mem, List.contains_iff_mem, List.mem_map, true_and]
   apply forall_congr'
   intro i
   let g := (p.layer i).group
