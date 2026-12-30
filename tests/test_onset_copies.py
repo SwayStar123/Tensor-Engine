@@ -647,3 +647,40 @@ def test_a_shared_factor_preserves_copied_reduction_cancellation():
     assert not model.head.weight.grad.count_nonzero()
     with pytest.raises(DerivationError, match="copied reduction"):
         onset(_trace(Shared), strict=False)
+
+
+@pytest.mark.parametrize("second,live", [
+    pytest.param(lambda y, a: torch.sigmoid(y), False, id="duplicate"),
+    pytest.param(lambda y, a: a, False, id="shared"),
+    pytest.param(lambda y, a: torch.sigmoid(-y), True, id="opposite"),
+])
+def test_copied_scalar_reconvergence(second, live):
+    def example(model):
+        return (torch.arange(60.).reshape(5, 3, 4) / 16 - 1,)
+
+    class Difference(nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.head = nn.Linear(n, 3, bias=False)
+            self.n = n
+
+        def forward(self, x):
+            y = _expand(x, self.n)
+            a = torch.sigmoid(y)
+            b = second(y, a)
+            return self.head(a - b.mean(-1, keepdim=True))
+
+    def reading():
+        g = trace(Difference, example, (2, 4), {"x": "BTF"}, objective=CROSS_ENTROPY).graph
+        return onset(g)
+
+    model = Difference(2)
+    logits = model(*example(model))
+    _loss(logits).backward()
+    assert bool(logits.count_nonzero()) == live
+    assert bool(model.head.weight.grad.count_nonzero()) == live
+    if live:
+        assert reading().update == {"head.weight": 1}
+    else:
+        with pytest.raises(DerivationError, match="copied reduction"):
+            reading()
