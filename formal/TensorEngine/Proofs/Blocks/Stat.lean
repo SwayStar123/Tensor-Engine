@@ -185,12 +185,22 @@ theorem block_master_stat_loc (hPL : BlockPL S) (hMF : BlockMomentFree S) (K N :
     rw [blockFlat_joint]
     exact h'
   set Γ : ℝ := blockLimit S K (fun r : Fin K → Fin D → ℝ => G (rowsFlat r))
+  have h₀ : CvP (denseLaw S) (fun m W => (∑ j, Fh (joint μs (bvars S m W K j))) / m)
+      (blockLimit S K (fun r => Fh (joint μs r))) := block_master_free S hPL hMF K _ hfpl
+  have hD (j : ℕ) : CvP (denseLaw S) (fun m W => (∑ i, |L| * G (rowsFlat (bvars S m W K i)) / ((j : ℝ) + 1)) / m)
+      (|L| * Γ / ((j : ℝ) + 1)) := by
+    have hG : CvP (denseLaw S) (fun m W => (∑ i, G (rowsFlat (bvars S m W K i))) / m) Γ :=
+      block_master_free S hPL hMF K _ hGpl
+    refine (((CvP.const (|L| / ((j : ℝ) + 1))).mul hG).congr fun m W => ?_).congr_lim (by ring)
+    simp only [Finset.sum_div, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun i _ => by ring
+  have hθ (δ : ℝ) (hδ : 0 < δ) : Rate.ProbRate fun m => denseLaw S m {W | δ ≤ ‖μn m W - μs‖} := by
+    simpa only [sub_zero, abs_norm] using
+      Rate.CvI.norm_pi Rate.rateClosed_probRate (Z := fun i m W => μn m W i) hμ δ hδ
   obtain ⟨j₀, hj₀⟩ := exists_nat_one_div_lt (lt_min one_pos hδ0)
-  refine Rate.lln_envelope Rate.rateClosed_probRate (μ := denseLaw S) (F := fun θ r => Fh (joint θ r))
-    (θ₀ := μs) (D := fun j r => |L| * G (rowsFlat r) / ((j : ℝ) + 1)) ?_ (d := fun j => |L| * Γ / ((j : ℝ) + 1))
-    (by simpa only [mul_zero, mul_one_div] using tendsto_one_div_add_atTop_nhds_zero_nat.const_mul (|L| * Γ))
-    (N := id) (fun m W => bvars S m W K) μn (block_master_free S hPL hMF K _ hfpl) (fun j => ?_) (fun δ hδ => ?_)
-  · refine eventually_atTop.2 ⟨j₀, fun j hj θ r hθ => ?_⟩
+  have hdom : ∀ᶠ j : ℕ in atTop, ∀ (θ : Fin N → ℝ) (r : Fin K → Fin D → ℝ), ‖θ - μs‖ ≤ 1 / ((j : ℝ) + 1) →
+      |Fh (joint θ r) - Fh (joint μs r)| ≤ |L| * G (rowsFlat r) / ((j : ℝ) + 1) := by
+    refine eventually_atTop.2 ⟨j₀, fun j hj θ r hθ => ?_⟩
     have hj' : ‖θ - μs‖ ≤ min 1 δ0 := by
       refine hθ.trans (le_trans ?_ hj₀.le)
       have : (j₀ : ℝ) ≤ j := by exact_mod_cast hj
@@ -200,12 +210,9 @@ theorem block_master_stat_loc (hPL : BlockPL S) (hMF : BlockMomentFree S) (K N :
           stat_pointwise hF θ r (hj'.trans (min_le_left _ _)) (hj'.trans (min_le_right _ _))
       _ ≤ |L| * (((2 + 2 * ‖μs‖) * (1 + ‖rowsFlat r‖)) ^ (p + 1)) * (1 / ((j : ℝ) + 1)) := by gcongr
       _ = |L| * G (rowsFlat r) / ((j : ℝ) + 1) := by simp only [G, mul_pow]; ring
-  · refine ((CvP.const (μ := denseLaw S) (|L| / ((j : ℝ) + 1))).mul
-      (block_master_free S hPL hMF K _ hGpl)).congr (fun m W => ?_) |>.congr_lim (by ring)
-    simp only [id, Finset.sum_div, Finset.mul_sum]
-    exact Finset.sum_congr rfl fun i _ => by ring
-  · simpa only [sub_zero, abs_norm] using
-      Rate.CvI.norm_pi Rate.rateClosed_probRate (Z := fun i m W => μn m W i) hμ δ hδ
+  have hd : Tendsto (fun j : ℕ => |L| * Γ / ((j : ℝ) + 1)) atTop (𝓝 0) := by
+    simpa only [mul_zero, mul_one_div] using tendsto_one_div_add_atTop_nhds_zero_nat.const_mul (|L| * Γ)
+  exact Rate.lln_envelope (N := fun m => m) Rate.rateClosed_probRate hdom hd (fun m W => bvars S m W K) μn h₀ hD hθ
 
 /-- **Statistics that read the moments** (programs whose matrix inputs do not read moments). If every moment μ_i
     converges in probability to μ*_i and the statistic Fh of the joint vector (moments, block rows) is
