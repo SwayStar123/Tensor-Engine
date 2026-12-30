@@ -1246,6 +1246,54 @@ def test_width_limit_checks_the_physical_extent_of_a_packed_sum(packing):
 
 
 @needs_core
+def test_width_count_binds_the_dimension_not_an_equal_rate():
+    """A rule count can reuse a feature the term carries. Neither an unrelated dimension nor an opaque
+    count at the identical rate entitles the projection to the master-theorem premise."""
+    g = M.mlp()
+    site = g.tensors["W_h1"].producer
+    target = Var("sigma", "W_h1")
+    site.attrs["rows"] = g.dims["hidden"]
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    assert "W_h1" in report.limit["forward"][0], report.limit
+    assert report.verdicts[target] == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and unavailable.verdicts[target] == certificate.UNAVAILABLE
+
+    for other in (g.dim("other", width=1), Mono.of(width=1)):
+        site.attrs["rows"] = other
+        _rejected_program(g, "rows")
+    bad = _with_fields(e.text.splitlines(), "W_h1", rows="1")
+    report, = certificate.check([certificate.rebound(e, bad)])
+    _limit_refusal(report, "rows")
+
+
+@needs_core
+def test_width_count_of_a_shared_gain_is_not_an_independent_vector_draw():
+    """Heads can be counted on a renamed ray; their gain still needs a summed leaf cotangent."""
+    g = Graph()
+    d = g.dim("lane", base_size=3)
+    w = g.dim("bank", copies=1, base_size=2)
+    x = g.linear(g.input("x", g.dim("in")), (w, d), "project")
+    h = g.norm(x, "shared", over=(d,), gain_dims=(d,))
+    g.loss(g.linear(h, g.dim("out"), "read"), CROSS_ENTROPY)
+    _rejected_program(g.along({"copies": 1}), "width-summed parameter")
+
+
+@needs_core
+def test_width_count_rejects_cancelling_external_multiplicity():
+    """An untracked growing use cannot hide behind an inverse external scale, even at total rate zero."""
+    g = Graph()
+    w = g.dim("feature", width=1)
+    x = g.linear(g.input("x", g.dim("in")), w, "project")
+    h = g.bias(x, "shared", dims=(), uses=Mono.of(width=-1))
+    g.loss(g.linear(h, g.dim("out"), "read"), CROSS_ENTROPY)
+    _rejected_program(g, "shared uses")
+
+
+@needs_core
 def test_width_limit_rejects_an_independent_growing_replay_size():
     _, e = _emitted()
     changed = _with_fields(e.text.splitlines(), "W_h1", rows="width:1")
