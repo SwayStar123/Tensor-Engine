@@ -161,16 +161,19 @@ theorem partition (g : GOp) (h : g ∈ c.ops) : g ∈ (inputCut c).fixed ∨ g �
 variable {c} {p : Prog}
 
 /-- For every op, before *and* after the input boundary, the actual scalar on the
-    certificate is one. Free factors have no shape-dependent base normalization. -/
+    certificate is a known nonzero rational. Free factors have no shape-dependent base normalization. -/
 theorem compile_factor (hc : compile c = .ok p) {g : GOp} (hg : g ∈ c.ops) :
-    Cert.rat (Protocol.str g.fields "factorBase" "_") = .ok 1 ∧
+    (∃ b : Rat, b ≠ 0 ∧ Cert.rat (Protocol.str g.fields "factorBase" "_") = .ok b ∧ baseValue g = b) ∧
       (g.factor = some none → Protocol.str g.fields "factorNorm" "_" = "0") := by
   obtain ⟨_, _, _, _, _, _, _, _, hb, _⟩ := compile_spec hc
   have he := hb g hg
-  simp only [representedFactor, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, bne_iff_ne] at he
+  simp only [representedFactor, Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne] at he
   refine ⟨?_, fun h => he.2.resolve_left (not_not.mpr h)⟩
   have hr := he.1
-  cases hx : Cert.rat (Protocol.str g.fields "factorBase" "_") <;> simp_all [Except.toOption]
+  unfold baseValue at hr ⊢
+  cases hx : Cert.rat (Protocol.str g.fields "factorBase" "_") with
+  | error => simp [hx, Except.toOption] at hr
+  | ok b => exact ⟨b, by simpa [hx, Except.toOption] using hr, rfl, by simp [Except.toOption]⟩
 
 /-- All points agreeing with the initial pins have the same fixed input, not just
     the optimizer of the LP. A zero start reads no initialization variable. -/
@@ -302,23 +305,24 @@ def leaf (g : GOp) (k : ℕ) (zs : List ℕ) : ℝ :=
     | "zero" => 0
     | "const" => d.κ q
     | _ => d.κ q * d.start q zs
-  | some .factor => 1
+  | some .factor => baseValue g
   | some .buffer => d.buffer g k zs
   | _ => 0
 
-/-- The factor on either side of the cut is the supplied multiplier times its LP power.
-    The fixed evaluator reads one exactly because both obligations were checked. -/
+/-- The factor on either side of the cut is the supplied nonzero multiplier times its LP power.
+    The fixed evaluator reads it exactly because both obligations were checked. -/
 theorem factor_leaf (hc : compile c = .ok p) {g : GOp} (hg : g ∈ c.ops)
     {t : Valued} (ht : termOf g = some t) {k : ℕ} (hk : t.val k = .factor)
     {b : Rat} (hb : Cert.rat (Protocol.str g.fields "factorBase" "_") = .ok b)
     {y : ℕ → ℝ} (hy : ∀ i ∈ c.lp.pins, y i = solved c i)
     (μ : Model) {n : ℕ} (W : TensorEngine.Programs.Idx (p.matrices μ) n → ℝ) (zs : List ℕ) :
-    (envOf (inputCut c).body p μ y W g t).leaf k zs = b * (n : ℝ) ^ factorAt c y g ∧
+    b ≠ 0 ∧ (envOf (inputCut c).body p μ y W g t).leaf k zs = b * (n : ℝ) ^ factorAt c y g ∧
     (g ∈ (inputCut c).fixed → d.leaf g k zs = b * (n : ℝ) ^ factorAt c y g) := by
-  have hb' : b = 1 := Except.ok.inj (hb.symm.trans (compile_factor hc hg).1)
+  obtain ⟨⟨b', hb0, hr, hv⟩, -⟩ := compile_factor hc hg
+  obtain rfl : b' = b := Except.ok.inj (hr.symm.trans hb)
   have he : factorAt (inputCut c).body y g = factorAt c y g := rfl
-  refine ⟨by simp [envOf, hk, hb', he], fun hm => ?_⟩
-  simp [leaf, ht, hk, hb', (compile_stationary hc hm hy).1]
+  refine ⟨hb0, by simp [envOf, hk, hv, he], fun hm => ?_⟩
+  simp [leaf, ht, hk, hv, (compile_stationary hc hm hy).1]
 
 /-- At every comparison point the original parameter value includes exactly the
     same scale as the one supplied to the fixed evaluator. -/

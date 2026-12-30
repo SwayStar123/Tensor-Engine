@@ -897,26 +897,30 @@ def test_the_compiled_input_column_and_square_instruction_match_torch_execution(
             _, vals = m(None, inputs={"source": raw}, record=True)
         return e, m, vals
 
-    e, m, vals = execute(before=(Mono(), 1.))
-    report, = certificate.check([e])
-    assert report.limit["forward"] == (("H",), None, "")
-    z = m.params[m.key("Z", 0)] * m.multiplier("Z")
-    w = m.params[m.key("H", 0)] * m.multiplier("H")
-    # Supply the effective Z table and undo the tape's 1/√n scaling for the square draw.
-    n, d = z.shape
-    bits = ["H", str(d), str(n), *floats(raw), *floats(z), *floats(n**0.5 * w), "source"]
-    proc = run_lean_file("../tools/netsor_inputs.lean", " ".join(bits) + "\n" + e.text)
-    assert proc.returncode == 0 and not proc.stdout.startswith("error:"), failure(proc)
-    check([decode(proc.stdout)], [torch.cat([vals[name][0].flatten() for name in ("nonlin", "Z", "H")])],
-          "conditioned input and forward row")
-    neg, _, switched = execute(before=(Mono(), -1.))
+    runs = {base: execute(before=(Mono(), base)) for base in (1., -.5)}
+    for e, m, vals in runs.values():
+        report, = certificate.check([e])
+        assert report.limit["forward"] == (("H",), None, "")
+        z = m.params[m.key("Z", 0)] * m.multiplier("Z")
+        w = m.params[m.key("H", 0)] * m.multiplier("H")
+        # Supply the effective Z table and undo the tape's 1/√n scaling for the square draw.
+        n, d = z.shape
+        bits = ["H", str(d), str(n), *floats(raw), *floats(z), *floats(n**0.5 * w), "source"]
+        proc = run_lean_file("../tools/netsor_inputs.lean", " ".join(bits) + "\n" + e.text)
+        assert proc.returncode == 0 and not proc.stdout.startswith("error:"), failure(proc)
+        check([decode(proc.stdout)], [torch.cat([vals[name][0].flatten() for name in ("nonlin", "Z", "H")])],
+              "conditioned input and forward row")
+    (unit, _, kept), (neg, _, switched) = runs.values()
+    assert unit.bound_digest != neg.bound_digest
+    assert not torch.equal(switched["nonlin"][0], .5 * kept["nonlin"][0])  # a dropped sign would not match torch
     zero, _, killed = execute(after=0.)
-    assert e.bound_digest != neg.bound_digest
-    assert not torch.equal(vals["Z"][0], switched["Z"][0])
     assert torch.count_nonzero(killed["H"][0]) == 0
-    for bad in (neg, zero):
-        refused, = certificate.check([bad])
-        _limit_refusal(refused, "S: the program requires a unit factor base")
+    refused, = certificate.check([zero])
+    _limit_refusal(refused, "S: the program requires a known nonzero factor base")
+    unknown = neg.text.replace(" factorBase=-1/2 ", " factorBase=_ ")
+    assert unknown != neg.text
+    assert "compiles false: S: the program requires a known nonzero factor base" in (
+        core.ask("witness\n" + unknown).splitlines())
 
 
 def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():

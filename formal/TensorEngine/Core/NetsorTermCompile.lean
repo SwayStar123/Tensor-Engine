@@ -699,6 +699,9 @@ def Expr.isLit (q : Rat) : Expr → Bool
   | .lit r => r == q
   | _ => false
 
+/-- Op `g`'s executed factor scalar (`factorBase`), 0 where unknown. -/
+def baseValue (g : GOp) : Rat := ((Cert.rat (Protocol.str g.fields "factorBase" "_")).toOption).getD 0
+
 /-- `a + b`, a zero operand dropped. -/
 def Expr.plus (a b : Expr) : Expr := if b.isLit 0 then a else if a.isLit 0 then b else .add a b
 
@@ -957,7 +960,7 @@ def node (fw : Wires) (cs : Array Cls) (n : Nat) : m Cls := do
         else s!"{C.g.out}: input {u} is no compiled row")
   | .leaf _ => match C.t.val n with
     | .lit q => liftE (C.shaped ls Option.none (.lit q) 0)
-    | .factor => liftE (C.shaped ls Option.none (.lit 1) (← liftE (factor C.c C.g)))
+    | .factor => liftE (C.shaped ls Option.none (.lit (baseValue C.g)) (← liftE (factor C.c C.g)))
     | .param => C.leafParam E ls
     | _ => throw s!"{C.g.out}: a buffer leaf"
   | .stop _ a => match cs.getD a default with
@@ -1814,10 +1817,10 @@ def CutScales.stationary (s : CutScales) (c : Cert) (g : GOp) (hold : Bool) : Bo
     | some (some e) => along c e == some 0
     | some none => fixed "alpha" g.out
 
-/-- The width and fixed evaluators both interpret a factor leaf as a pure power.
+/-- The width and fixed evaluators both read a factor leaf as its exact nonzero scalar times its power.
     A shape-normalized free factor has an additional unrepresented base value. -/
 def representedFactor (g : GOp) : Bool :=
-  (Cert.rat (Protocol.str g.fields "factorBase" "_")).toOption == some 1 &&
+  baseValue g != 0 &&
     (g.factor != some none || Protocol.str g.fields "factorNorm" "_" == "0")
 
 /-- Local condition for conditioning on an op. Check *all* intermediate labels, not just the output:
@@ -1908,7 +1911,7 @@ def compile (c : Cert) : Except Refusal Prog := do
   let _ ← lossLaw c
   if let some out := lateRead c then throw s!"{out}: reads a later op"
   if let some g := c.ops.find? (!representedFactor ·) then
-    throw s!"{g.out}: the program requires a unit factor base"
+    throw s!"{g.out}: the program requires a known nonzero factor base"
   let cut := inputCut c
   let some D := widthAxis cut.body | throw "no width label"
   let ((f, bw), d) ← (passes Entries.build cut.body D).run Draft.start

@@ -1016,8 +1016,9 @@ theorem inv_leaf (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : N
     · cases hv'
     · refine ⟨by rw [hls, axAt_eq S.wd]; exact hu, fun cc i => ?_⟩
       rw [v_leaf S.ev hk hnd (Or.inr hv), hδf hv, evAt_lit]
-      simp only [envOf, hv, Rat.cast_one, mul_one]
-      congr 1
+      simp only [envOf, hv]
+      rw [mul_comm]
+      congr 2
       simp [factorMove, hx, Except.toOption]
   · rename_i hv
     exact inv_leafParam S hk hnd hv h

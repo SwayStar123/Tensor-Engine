@@ -23,8 +23,8 @@ private def reduce (ls over : List Nat) : Valued :=
 #guard
   let check := fun fs =>
     (Cert.gop (["out=x", "zero=0", "factor=free"] ++ fs)).toOption.any representedFactor
-  check ["factorBase=1", "factorNorm=0"] && !check ["factorBase=1", "factorNorm=1"] &&
-    !check ["factorNorm=0"]
+  check ["factorBase=1", "factorNorm=0"] && check ["factorBase=-1/8", "factorNorm=0"] &&
+    !check ["factorBase=1", "factorNorm=1"] && !check ["factorBase=0", "factorNorm=0"] && !check ["factorNorm=0"]
 
 -- Either a shared draw or an emitted fixed row violates separation, even on its own.
 #guard
@@ -66,7 +66,7 @@ private def run (text target : String) : Parser (List Float) := do
     let env : Core.Term.Env Float := {
       ext := fun r => if ax r == some .fixed then d else 1
       input := fun _ xs => (values prior).getD (xs.getD ((t.labelsOf a).idxOf f) 0) 0
-      leaf := fun i _ => if t.val i == .factor then 1 else 0/0
+      leaf := fun i _ => if t.val i == .factor then Float.ofInt (baseValue g).num / Float.ofNat (baseValue g).den else 0/0
       draw := fun _ _ => 0 }
     name := g.out
     let y := t.eval env

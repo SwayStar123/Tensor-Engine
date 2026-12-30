@@ -153,7 +153,7 @@ def inLabels (t : Valued) (k : Nat) : List Nat :=
 /-- Op `g`'s environment at point `y`, width `n` and draw `W`: a width label has extent n, a batch or position label one
     (one example at one position), a scalar family its declared count, a fixed label the readout's outputs on the readout and the feature dimension elsewhere; an input is its row at `y`
     or the actual fixed feature at the contracted coordinate, a parameter
-    `paramAt`, a factor n^`factorAt`. -/
+    `paramAt`, a factor its scalar (`baseValue`) times n^`factorAt`. -/
 def envOf (g : GOp) (t : Valued) : Env ℝ where
   ext l := match axAt c g t l with
     | some Ax.width => n
@@ -169,7 +169,7 @@ def envOf (g : GOp) (t : Valued) : Env ℝ where
     | none => 0     -- `Ctx.node` refuses ("no input k")
   leaf m xs := match t.val m with
     | .param => paramAt c p μ y W g t (t.labelsOf m) xs
-    | .factor => (n : ℝ) ^ factorAt c y g
+    | .factor => (baseValue g : ℝ) * (n : ℝ) ^ factorAt c y g
     | _ => 0        -- a literal is no environment leaf; `Ctx.node` refuses a buffer ("a buffer leaf")
   draw _ _ := 0     -- `Ctx.node` refuses a draw node ("a node outside the program")
 
