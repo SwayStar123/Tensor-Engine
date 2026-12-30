@@ -86,7 +86,8 @@ def _laid(value, labels) -> torch.Tensor:
 
 
 def _extents(interp, nodes, labels, physical: bool) -> tuple[int, ...]:
-    """Each label's extent over the nodes holding it (a packed label: the product of its axes; ``physical``: per axis)."""
+    """Each label's extent over the nodes holding it (a packed label: the product of its axes; ``physical``: per
+    axis)."""
     seen = {}
     for t in nodes:
         v = interp.value(t)
