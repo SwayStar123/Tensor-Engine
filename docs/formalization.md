@@ -1625,8 +1625,9 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   tape's forward and VJP environments, rate-one labels have extent n and rate-zero labels have unchanged extent
   (`compile_ext`). These are still one-example, one-position equations, not full fixed-batch reductions.
   Body ops: `compile_positionLocal` requires a proved singleton for any batch or position label summed by a
-  reduction, contraction or broadcast VJP into a tensor, and `compile_slices` makes their values and input VJPs
-  independent of every other batch/position extent. Fixed (pre-boundary) ops may sum a positive literal or
+  reduction, contraction or broadcast VJP into a tensor; `compile_slices` makes their values and input VJPs
+  independent of every other batch/position extent, and `compile_positions` makes each position's value and input VJPs
+  the op's at extent 1 on that position's inputs. Fixed (pre-boundary) ops may sum a positive literal or
   domain-slot band (`compile_band`). `compile_domains` requires matching physical domains across tensor operands;
   `frame_law` / `Inputs.Data.slices_law` give the joint law of one input table's projections at T slices.
 - [x] Compiled init programs with scalar feedback. `Prog.support_sound` certifies positive pivots and excludes
