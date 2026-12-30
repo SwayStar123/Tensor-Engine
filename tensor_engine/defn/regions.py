@@ -15,7 +15,7 @@ from . import term
 from .canonical import number
 from .correspondence import _local
 from .program import require
-from .reads import REGISTERED, registered_kernel
+from .reads import REGISTERED, _degree_kernel
 
 
 _ARITY = {
@@ -247,7 +247,7 @@ def nonnegative(out):
 
 
 def _original(key, leaf):
-    return ACTIVATIONS.get(key) is leaf and registered_kernel(key) == key
+    return ACTIVATIONS.get(key) is leaf and _degree_kernel(key) == key
 
 
 def _input_law(out, x):

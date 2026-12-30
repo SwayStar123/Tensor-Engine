@@ -23,8 +23,8 @@ def machine_epsilon(ctx):
 
 
 def _function(t):
-    from .reads import registered_kernel
-    return core._name(registered_kernel(t.fn) or "?")
+    from .reads import _degree_kernel
+    return core._name(_degree_kernel(t.fn) or "?")
 
 
 @dataclass(frozen=True)

@@ -1441,12 +1441,12 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                           for n, x in _inputs(graph, shape, batch, T).items()}
                 return inputs, torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
 
-            def batch_loss(logits, targets) -> torch.Tensor:
+            def on_grid(logits, targets) -> torch.Tensor | None:
                 if targets is not None:
                     y, = logits
                     if _class_grid(targets.shape, y.shape[:-1]) != targets.shape:
-                        targets = None
-                return mean_loss(graph, logits, targets, batch, shape.ratios)
+                        return None   # draw from the actual prefix in _objective
+                return targets
 
             runs, measured, damped, widened = [torch.get_default_dtype()], {}, {}, []
             for again, dtype in enumerate(runs):    # a float64 rerun is appended when a unit reads at roundoff
@@ -1464,7 +1464,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         if again or update not in live:     # the rerun takes the measured steps unmeasured
                             opt.zero_grad()
                             logits, _ = model(None, inputs=inputs)
-                            batch_loss(logits, targets).backward()
+                            targets = on_grid(logits, targets)
+                            mean_loss(graph, logits, targets, batch, shape.ratios).backward()
                             opt.step()
                             trained.append(damped_sizes(opt, _layer_name))
                             continue
@@ -1476,7 +1477,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                             opt.zero_grad()
                             masks = generator_states()    # the after-step forward redraws the same random ops (dropout)
                             logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-                            batch_loss(logits, targets).backward()
+                            targets = on_grid(logits, targets)
+                            mean_loss(graph, logits, targets, batch, shape.ratios).backward()
                             if uncounted := _verify_use_counts(
                                     graph, _expected_uses(step_counted, shape.ratios),
                                     lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],

@@ -153,7 +153,7 @@ CONSTRUCTORS = VALUE_NODES | {term.Pred, term.Slot, term.Fold, term.Rec}
 REGISTERED = ACTIVATIONS.copy()
 
 
-def registered_kernel(fn) -> str | None:
+def _degree_kernel(fn) -> str | None:
     """The original scalar kernel, collapsing only genuine members to their registered family."""
     # Until torch_ops is loaded its table comes from the registry.
     table = getattr(sys.modules.get("tensor_engine.torch_ops"), "ACTIVATIONS", {})
@@ -306,7 +306,7 @@ def _wire(op, defn, query, tiles, values, axes=()):
             # A tensor attribute can broadcast beyond the operands' grid.
             fn = t.fn
             if query == "degrees":
-                fn = registered_kernel(fn)
+                fn = _degree_kernel(fn)
                 if fn is None or t.attr is not None and not _literal(t.attr):
                     return f"opaque {own} {ns(t.args)}"
             return f"co {own} {core._name(fn)} {ns(t.args)}"
