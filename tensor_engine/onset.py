@@ -74,9 +74,10 @@ MOVED_VALUES = Stated(
 
 JOINT_MOTION = Stated(
     "joint support of moved paths",
-    "On the forward, backward and finite-change paths reading a moved value, varying factors have overlapping "
-    "support and the surviving terms do not exactly cancel one another, including across uses, other changed "
-    "operands and steps. Positive outputs alone say nothing about cancellation of their changes.",
+    "On forward, backward and finite-change paths reading a moved value, factors have overlapping support "
+    "and the surviving terms do not exactly cancel one another, including across uses, operands and steps. "
+    "In particular an action first leaving zero on mixed inputs has finite entries and at least one nonzero "
+    "entry. Positive outputs alone say nothing about cancellation of their changes.",
 )
 
 PERSISTENT_SUPPORT = Stated(
@@ -96,8 +97,8 @@ DRAW_ON_MOTION = Stated(
 TRANSIENT_PROPAGATION = Stated(
     "steady-state transient propagation",
     "Transient orders approximate each nonzero gradient path's propagation share by its steady-state share; "
-    "structural zeros are computed exactly. A tensor still zero at a step keeps the finite upper bound the steady "
-    "forward reads it at (exponents have no zero); a nonzero one reads each parameter still zero as its limit to "
+    "structural zeros are conditional on the stated support laws. A tensor still zero at a step keeps the finite "
+    "upper bound the steady forward reads it at (exponents have no zero); a nonzero one reads each parameter still zero as its limit to "
     "zero. A nonzero transient order is meant as an upper bound (the steady share is the alignment training builds, "
     "which a step may not have reached, e.g. a step-1 key-query change), not derived as one; the rules read only "
     "the fixed point.",
@@ -233,8 +234,9 @@ class _Unevaluated:
 _LOST = _Unevaluated(frozenset(), True)
 
 
+@structural.scope()
 def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (), step: int = 0,
-            stated: set[Stated] | None = None, carried: dict[str, bool] | None = None) -> dict:
+            stated: set[Stated] | None = None, carried: dict[str, bool | None] | None = None) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero).
     The parameter at this step is its init (``initial`` zero flags) plus all changes through the step (``moved``).
     A constant the engine does not evaluate reads as unknown (not identically zero) only where its term certifies it
@@ -253,7 +255,11 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
         mixed = None in known or _LOST in known or _draws(op)
         if mixed and stated is not None and carried is not None and op.output.name in carried:
             # First motion may coincide with losing the input certificate.
-            if changed or carried[op.output.name]:
+            previous = carried[op.output.name]
+            if previous is None and changed and not action:
+                stated.add(JOINT_MOTION)
+                return _Unevaluated(frozenset({FINITE, DEP, SOME}), True)
+            if previous is not None and (changed or previous):
                 stated.update((PERSISTENT_SUPPORT, JOINT_MOTION))
                 return _LOST
         if mixed and not action:
@@ -294,13 +300,39 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
         raise error
     values = forward_sweep(graph, rule, lambda name: None, combine)
     if carried is not None:
-        carried.update((t, v.moved or carried.get(t, False)) for t, v in values.items() if isinstance(v, _Unevaluated))
+        for op in graph.ops:
+            name = op.output.name
+            v = values[name]
+            if isinstance(v, _Unevaluated):
+                carried[name] = v.moved or bool(carried.get(name))
+            elif v is ZERO_VALUE and op.param is not None and all(values[t.name] is not None for t in op.inputs):
+                carried[name] = None
     return {name: None if isinstance(v, _Unevaluated) else v for name, v in values.items()}
 
 
 def _uses_motion(values) -> bool:
     """A moved action need not stay nonzero when combined with unknown data, even if it varies itself."""
     return any(isinstance(v, _Unevaluated) and v.moved for v in values)
+
+
+@structural.dependent
+def _coupled_outputs(graph: Graph) -> set:
+    """Reverse reach of slot reductions, including the stream feedback edges of Graph.downstream_tensors."""
+    # Each stream update feeds its own predecessor; the transitive closure reaches the whole stream.
+    updates = {}
+    for op in graph.ops:
+        if op.stream_role == "update":
+            updates.setdefault(op.inputs[op.stream_input], []).append(op.output)
+    todo = [op.output for op in graph.ops if couples_slots(op)]
+    seen = set()
+    while todo:
+        t = todo.pop()
+        if t not in seen:
+            seen.add(t)
+            if t.producer is not None:
+                todo.extend(t.producer.inputs)
+            todo.extend(updates.get(t, ()))
+    return seen
 
 
 def _generic(graph: Graph, op: Op, pz: bool | None) -> bool:
@@ -310,7 +342,7 @@ def _generic(graph: Graph, op: Op, pz: bool | None) -> bool:
     (`couples_slots`), along which it is one value too: a centring along an axis it is one value along cancels."""
     copied = [frozenset(range(len(t.dims))) for t in op.inputs]
     return (op.param is not None and not pz and sign_symmetric_draw(op) and not of(op).copy_flow(op, copied, False)
-            and not any(couples_slots(t.producer) for t in graph.downstream_tensors([op.output])))
+            and op.output not in _coupled_outputs(graph))
 
 
 def _op_signs(op: Op, known: list, param: frozenset[str]) -> frozenset[str]:
@@ -993,7 +1025,8 @@ class Onset:
     for a nonzero ``stepping`` parameter). ``nonzero[x]``: the first index j with x(theta_j) not identically zero (0: at init), for
     parameters and tensors. ``change[t]``: the first k with t(theta_k) - t(theta_{k-1}) not identically zero.
     ``grad[t]``: the first k with a tensor loss gradient (taken at theta_{k-1}) not identically zero.
-    None: never (exactly, not "within a horizon": the analysis runs to its fixed point). Without the core
+    None: never (the analysis runs to its fixed point). Dates are conditional where `possible_only`.
+    Without the core
     (`core.UNAVAILABLE` in ``stated``), liveness is only possible: no exact onset or delay is certified."""
     zero: frozenset[str]
     update: dict[str, int | None]
@@ -1017,6 +1050,11 @@ class Onset:
     copied: dict[str, str] = field(default_factory=dict)
     moved: dict[str, int | None] = field(default_factory=dict)
     stated: tuple[Stated, ...] = ()
+
+    @property
+    def possible_only(self) -> bool:
+        """Reported dates are only candidate dates until the support premises (and core availability) hold."""
+        return bool(self.stated)
 
     @property
     def never(self) -> list[str]:
@@ -1086,7 +1124,7 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
     zero = zero_params(graph, zero)
     initial = {p: p in zero for p in graph.params}
     moved: dict[str, int] = {}
-    carried: dict[str, bool] = {}     # previously live at known inputs; whether motion was read there
+    carried: dict[str, bool | None] = {}   # known inputs: zero (None), live with (True) or without a motion premise
     stated: set[Stated] = set() if core.available() else {core.UNAVAILABLE}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}

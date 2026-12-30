@@ -1261,6 +1261,32 @@ def test_change_of_positive_summands_requires_joint_noncancellation(monkeypatch)
     g.loss(g.add(pos, neg, "constant"))
     g.loss(g.add(pos, pos, "varying"))
     on = nd.onset(g)
-    assert on.change["constant"] == on.change["varying"] == 1 and JOINT_MOTION in on.stated
+    assert on.nonzero["constant"] == on.nonzero["varying"] == 0
+    assert on.change["varying"] == 1
+    assert on.possible_only and JOINT_MOTION in on.stated
     monkeypatch.setattr(core, "_LIB", None)
     assert core.UNAVAILABLE in nd.onset(g).stated
+
+
+def _zero_to_mixed(cancel: bool) -> Graph:
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "Z", zero_init=True)
+    a = g.gain(h, "gain", (d,))
+    g.loss(a)
+    if cancel:
+        g.loss(g.add(a, g.scale(a, Mono(), "negative", base_factor=-1.), "q"))
+    return g
+
+
+def test_a_moved_gain_leaving_a_zero_input_needs_support_not_persistence(monkeypatch):
+    from tensor_engine.onset import JOINT_MOTION, PERSISTENT_SUPPORT
+    clean, fault = _zero_to_mixed(False), _zero_to_mixed(True)
+    on = nd.onset(clean, stepping=("gain",))
+    assert on.nonzero["gain"] == 1 and on.possible_only
+    assert JOINT_MOTION in on.stated and PERSISTENT_SUPPORT not in on.stated
+    with pytest.raises(DerivationError, match="negative: .*step 1"):
+        nd.onset(fault, stepping=("gain",))
+    monkeypatch.setattr(core, "_LIB", None)
+    for graph in (clean, fault):
+        assert core.UNAVAILABLE in nd.onset(graph, stepping=("gain",)).stated
