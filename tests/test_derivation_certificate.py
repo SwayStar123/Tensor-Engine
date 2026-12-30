@@ -331,10 +331,31 @@ def test_a_decision_withdraws_its_premises_statement_only_at_the_ops_it_names():
         assert verdicts.keys() == clean.keys() and "certified" not in verdicts.values(), at
 
 
+@cache
+def _lookup_steps():
+    return certificate.emit(lambda: derive_for(M.lookup_mlp(), ADAM), ADAM)
+
+
+@needs_core
+def test_gradient_only_step_certifies_when_the_read_fan_is_smaller_than_storage():
+    """A fixed number of columns read from a growing table: Adam moves each by lr and damps at its own gradient."""
+    d, (e,) = _lookup_steps()
+    r = d.params["embed"]
+    assert r.geometry.read_fan_in == Mono() and r.param.fan_in == Mono.of(width=1)
+    report, = certificate.check([e])
+    with mock.patch.object(core, "available", lambda: False):
+        absent, = certificate.check([e])
+    for coefficient, value in (("lr", 0), ("eps", -1), ("wd", 0)):
+        key = coefficient, "embed"
+        assert e.steps[key] == value
+        assert absent.steps[key] == certificate.UNAVAILABLE
+        assert report.steps[key] == "certified", report.steps[key]
+
+
 def test_an_engine_decision_names_the_ops_it_discharged_and_none_stating_its_premise():
     """lookup_mlp's forward independence, discharged per use (`measurable.decided`): its `decided` line names exactly
     those uses, none of which keeps a `stated` line of it."""
-    derivation, (e,) = certificate.emit(lambda: derive_for(M.lookup_mlp(), ADAM))
+    derivation, (e,) = _lookup_steps()
     facts = measurable.analyse(derivation.graph)
     lines = e.text.split("\n")
     scoped = [line.split() for line in lines if line.startswith("decided ") and len(line.split()) == 4]
@@ -1010,7 +1031,7 @@ def test_a_lookups_read_share_is_the_cores_from_its_counts_and_law():
 def test_the_core_decides_lookup_input_whatever_the_op_line_says():
     """An op line's `selects` (the engine's `is_lookup_input`) is not read: lookup_mlp's what-if is the same with every
     op line claiming the opposite."""
-    e = plants._lookup_emitted()
+    _, (e,) = _lookup_steps()
     flip = {"selects=1": "selects=0", "selects=0": "selects=1"}
     lines = [re.sub(r"selects=[01]", lambda m: flip[m.group(0)], line) if line.startswith("op ") else line
              for line in e.text.split("\n")]
