@@ -53,7 +53,7 @@ theorem frame_law (X : Fin T × Fin D → ℝ) :
   rw [Blocks.bdMat_gram, Blocks.bdMat_gram, gram_mixOf]
 
 /-- The features of op `g` at T slices, each under its own model, in a common dimension `D`. -/
-def sliceFeatures (c : Cert) (μs : Fin T → Model) (g : GOp) : Fin T × Fin D → ℝ :=
+def sliceFeatures (c : Cert) (μs : Fin T → Model) (g : GOp) (D : ℕ) : Fin T × Fin D → ℝ :=
   fun sj => (featureOf c (μs sj.1) g).value sj.2
 
 theorem Feature.score_cast (x : Feature) (hD : x.dim = D) (a : Fin D → ℝ) :
@@ -69,17 +69,17 @@ theorem slices_law (c : Cert) (μs : Fin T → Model) (g : GOp) (hD : ∀ s, (fe
     (stdG (ι × Fin D)).map (fun W (rs : ι × Fin T) =>
         (featureOf c (μs rs.2) g).score fun j => W (rs.1, Fin.cast (hD rs.2) j)) =
       (stdG (ι × Fin T)).map (fun Z (rs : ι × Fin T) =>
-        (∑ s, mixOf (sliceFeatures c μs g) rs.2 s * Z (rs.1, s)) / (featureOf c (μs rs.2) g).scale) := by
+        (∑ s, mixOf (sliceFeatures c μs g D) rs.2 s * Z (rs.1, s)) / (featureOf c (μs rs.2) g).scale) := by
   let div : (ι × Fin T → ℝ) → ι × Fin T → ℝ := fun v rs => v rs / (featureOf c (μs rs.2) g).scale
   have hdiv : Measurable div := by fun_prop
   have hl : (fun W : ι × Fin D → ℝ => fun rs : ι × Fin T =>
       (featureOf c (μs rs.2) g).score fun j => W (rs.1, Fin.cast (hD rs.2) j)) =
-      div ∘ fun W rs => ∑ j, W (rs.1, j) * sliceFeatures c μs g (rs.2, j) := by
+      div ∘ fun W rs => ∑ j, W (rs.1, j) * sliceFeatures c μs g D (rs.2, j) := by
     funext W rs
     exact Feature.score_cast _ (hD rs.2) fun j => W (rs.1, j)
   have hr : (fun Z : ι × Fin T → ℝ => fun rs : ι × Fin T =>
-      (∑ s, mixOf (sliceFeatures c μs g) rs.2 s * Z (rs.1, s)) / (featureOf c (μs rs.2) g).scale) =
-      div ∘ fun Z rs => ∑ s, mixOf (sliceFeatures c μs g) rs.2 s * Z (rs.1, s) := rfl
+      (∑ s, mixOf (sliceFeatures c μs g D) rs.2 s * Z (rs.1, s)) / (featureOf c (μs rs.2) g).scale) =
+      div ∘ fun Z rs => ∑ s, mixOf (sliceFeatures c μs g D) rs.2 s * Z (rs.1, s) := rfl
   rw [hl, hr, ← Measure.map_map hdiv (by fun_prop), ← Measure.map_map hdiv (by fun_prop), frame_law]
 
 namespace Inputs.Data
@@ -114,11 +114,11 @@ theorem slices_law {c : Cert} {p : Prog} (μ : Model) (ss : Fin T → List ℕ) 
     {b g : GOp} {t : _root_.TensorEngine.Core.Term.Valued}
     (hs : source (inputCut c).body b = some g.out) (he : producer c p g.out = some (g, t)) :
     ∃ hD : ∀ s, (featureOf (inputCut c).body (d.models c p μ ss hl s) b).dim = d.size c g t,
-      (∀ s j, sliceFeatures (inputCut c).body (d.models c p μ ss hl) b (s, j) = (d.slice (ss s)).column c g t j) ∧
+      (∀ s j, sliceFeatures (inputCut c).body (d.models c p μ ss hl) b (d.size c g t) (s, j) = (d.slice (ss s)).column c g t j) ∧
       (stdG (ι × Fin (d.size c g t))).map (fun W (rs : ι × Fin T) =>
           (featureOf (inputCut c).body (d.models c p μ ss hl rs.2) b).score fun j => W (rs.1, Fin.cast (hD rs.2) j)) =
         (stdG (ι × Fin T)).map (fun Z (rs : ι × Fin T) =>
-          (∑ s, mixOf (sliceFeatures (inputCut c).body (d.models c p μ ss hl) b) rs.2 s * Z (rs.1, s)) /
+          (∑ s, mixOf (sliceFeatures (inputCut c).body (d.models c p μ ss hl) b (d.size c g t)) rs.2 s * Z (rs.1, s)) /
             (featureOf (inputCut c).body (d.models c p μ ss hl rs.2) b).scale) := by
   let μs := d.models c p μ ss hl
   have hf (s : Fin T) : featureOf (inputCut c).body (μs s) b =
