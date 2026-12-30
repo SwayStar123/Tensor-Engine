@@ -209,3 +209,30 @@ def test_three_axis_orbit_projector(complete):
     d = derive_for(g, ADAM)
     assert d.params["W.weight"].grad == (None if complete else Mono())
     assert ("W.weight" in d.unstepped) == complete
+
+
+def test_a_branch_with_a_unit_multiplier_can_break_affine_cancellation():
+    """Identity on an RMS-two input gets a factor of one half in a unit execution."""
+    from tensor_engine import Graph, UnitInit
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    g = Graph()
+    n, d = g.dim("n", base_size=8, width=1), g.dim("d", base_size=3)
+    x = g.input("x", n, encoding="dense")
+    h = g.scale(g.linear(x, d, "W"), Mono(), "twice", base_factor=2)
+    a = g.act(h, "identity", "normalized")
+    g.loss(g.add(a, g.scale(h, Mono(), base_factor=-1)), MSE)
+    result = derive_for(g, ADAM)
+    rules = parameterize(result, ADAM, UnitInit())
+    shape = Shape({"n": 8, "d": 3}, {"width": 1.0}, {})
+    model = GraphModel(g, result, rules, shape, unit=True, seq_len=2)
+    w = model.params[model.key("W", 0)].requires_grad_(True)
+    (out,), _ = model(None, inputs={"x": torch.ones(1, 2, 8)})
+    grad, = torch.autograd.grad(out.sum(), w)
+    assert model.op_scale[(a.producer, 0)] == pytest.approx(.5) and grad.any()
+    assert result.params["W"].grad == Mono() and rules["W"].lr is not None
+
+
+def test_empty_axis_permutations_preserve_the_input():
+    graph, grad = example(lambda z: torch.flip(input=z.flip(()), dims=()))
+    assert grad.any() and derive_for(graph, ADAM).params["W.weight"].grad == Mono()
