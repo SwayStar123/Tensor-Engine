@@ -71,6 +71,13 @@ MOVED_VALUES = Stated(
     "to the contraction's kernel: at least one output entry varies with it.",
 )
 
+DRAW_ON_MOTION = Stated(
+    "conditional draw support on moved inputs",
+    "At a drawn parameter acting on moved operands, the current parameter retains generic variation conditional "
+    "on those operands: its action does not confine them to its kernel or cancel them by an additive tie. "
+    "The initial draw alone does not ensure this after training.",
+)
+
 TRANSIENT_PROPAGATION = Stated(
     "steady-state transient propagation",
     "Transient orders approximate each nonzero gradient path's propagation share by its steady-state share; "
@@ -207,8 +214,12 @@ class _Unevaluated:
     moved: bool = False     # depends on a conditional variation reading, not an unrestricted draw
 
 
+# Already live under a variation premise, but its operands are no longer known. Not evidence of any new onset.
+_LOST = _Unevaluated(frozenset(), True)
+
+
 def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (), step: int = 0,
-            stated: set[Stated] | None = None) -> dict:
+            stated: set[Stated] | None = None, carried: set[str] | None = None) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero).
     The parameter at this step is its init (``initial`` zero flags) plus all changes through the step (``moved``).
     A constant the engine does not evaluate reads as unknown (not identically zero) only where its term certifies it
@@ -224,7 +235,9 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
         if value is not None or not known:
             return value
         action = _uses_motion(known)
-        mixed = None in known or _draws(op)
+        mixed = None in known or _LOST in known or _draws(op)
+        if mixed and carried is not None and op.output.name in carried:
+            return _LOST
         if mixed and not action:
             return None
         if not mixed and changed:
@@ -232,8 +245,12 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
                 return None
             stated.add(MOVED_VALUES)
         if not mixed and _generic(graph, op, initial_zero):
-            # A draw may certify its own output, but does not erase the dependence of a moved input.
-            return _Unevaluated(frozenset({SOME, DEP}), True) if action else None
+            if not action:
+                return None
+            if not op.param.tied and stated is not None:
+                stated.add(DRAW_ON_MOTION)
+                return _Unevaluated(frozenset({SOME, DEP}), True)
+            mixed = True      # a repeated draw can act on its own update
         param = _param_signs(op, pz, changed)
         if not mixed and SOME in (signs := _op_signs(op, known, param)):
             return _Unevaluated(signs, action or changed)
@@ -245,7 +262,7 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
 
     def combine(x, previous, start, ops):
         residuals = [previous[r.output.name] for r in ops]
-        if x is None or None in residuals:
+        if x is None or None in residuals or x is _LOST or _LOST in residuals:
             if not _uses_motion([x, *residuals]):
                 return None
             reason = "a stream mixing a moved value with unknown data"
@@ -258,6 +275,8 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
             return _Unevaluated(frozenset({SOME}))
         raise error
     values = forward_sweep(graph, rule, lambda name: None, combine)
+    if carried is not None:
+        carried.update(t for t, v in values.items() if isinstance(v, _Unevaluated) and v.moved)
     return {name: None if isinstance(v, _Unevaluated) else v for name, v in values.items()}
 
 
@@ -1049,6 +1068,7 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
     zero = zero_params(graph, zero)
     initial = {p: p in zero for p in graph.params}
     moved: dict[str, int] = {}
+    carried: set[str] = set()
     stated: set[Stated] = set() if core.available() else {core.UNAVAILABLE}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
@@ -1057,7 +1077,7 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
     j = 0
     while True:
         pzero = {p: p in zero and p not in moved for p in graph.params}
-        values = _values(graph, initial, moved, j, stated)
+        values = _values(graph, initial, moved, j, stated, carried)
         z = _zero_flags(values)
         states.append((pzero, z))
         live, gzero = _live_gradients(graph, values, pzero, null, ignored)
