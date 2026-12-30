@@ -1627,6 +1627,26 @@ def test_an_underpowered_check_is_reported_apart_with_the_seeds_it_needs():
             _check(0.0).seeds_needed(allowance, level)
 
 
+@pytest.mark.parametrize("se", [0.01, 0.1])
+def test_a_sized_run_has_the_fewest_seeds_the_power_rule_asks_of_its_spread(se):
+    """`sized_run` keeps a pilot powered at `POWER_MARGIN` below its seeds, else reruns at `powered_seeds` of
+    `Check.seeds_least`, the fewest seeds whose margin is within the allowance."""
+    level, allowance = validate.ERROR_RATE, 0.15
+    runs = []
+
+    def run(seeds):
+        runs.append(seeds)
+        return [replace(_check(0.0, se=se), seeds=seeds)]
+    pilot = run(validate.PILOT_SEEDS)[0]
+    least = pilot.seeds_least(allowance, level)
+    assert pilot.margin(level, least) <= allowance and (least == 2 or pilot.margin(level, least - 1) > allowance)
+    runs.clear()
+    sized = validate.sized_run(run, allowance)
+    need = validate.powered_seeds(least)
+    assert runs == ([validate.PILOT_SEEDS] if need <= validate.PILOT_SEEDS else [validate.PILOT_SEEDS, need])
+    assert sized[0].seeds == runs[-1]
+
+
 def test_an_underpowered_check_beyond_its_margin_still_fails():
     """`gate` judges every check first: a deviation too large for even an underpowered margin fails, not reported as
     underpowered."""
