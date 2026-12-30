@@ -20,7 +20,9 @@ factor, own-change budget and fields; `stream`: block start, output, local param
 `roles.blocks` and `provenance.local_sources`; `var`: kind and owner), which
 `frontend.trace` builds and checks equal to the module in Python (differential tests, not Lean), and the derivation's
 axis (a ray's rates included), assumptions (enabled desiderata included), each parameter's transform descriptor (`xf`,
-`Transform.descriptor`), pins, given exponents, stated premises and decided list. Their SHA-256
+`Transform.descriptor`) and optimizer witness (`xw`: `Core/OptimBind.lean` binds the descriptor where the executed
+`EngineOptimizer` run on it matches the core's step model at the stated coefficients), pins, given exponents, stated
+premises and decided list. Their SHA-256
 (computed in Lean) is echoed; `check` refuses any other and a verdict set other than the solve's solved and pinned
 exponents. The lex order is the core's (`Cert.objective`: op rank, each parameter's init then update scale at first
 use, then a free multiplier; unjustified pins stay objectives), and a `var` line naming no exponent of the graph is
@@ -202,11 +204,12 @@ Certified: the re-derived value is the stated one, every listed LP variable is s
 verdict or justified pin, and step claims are credited exact and backward-row claims from above (their lower side is the attained
 readings'; a reading-carried or what-if-accepted claim is exempt, as for rows). Families: `step value`
 (another value than stated) and `step reading` (an `sx` entry claim reading the gradient at another power than the
-`xf` descriptor's) are refusals; `not implemented` (a refinement the rows do not rebuild: a repeated read's depth sum,
+`xf` descriptor's) are refusals; `optimizer witness` (descriptor or step reading not bound to the executed optimizer)
+and `not implemented` (a refinement the rows do not rebuild: a repeated read's depth sum,
 a bounded copy sum, a manifold, count-reading, weight-relative or non-entrywise step, a step sized at the peak
 gradient, an eps sized at an onset step's reading) and `unstated coefficient` are open: a limitation, never a refutation or a
-value. Trusted beside the boundary above: the `sx` line's damped claim, power and flags (its entry claim is checked
-against `xf`), the op lines' `seed` (the objective's), and that the generated rules are the engine's rows. Debt:
+value. Trusted beside the boundary above: the `sx` line's damped claim and flags (its entry claim is checked against
+`xf`, its damping bound by the witness), the op lines' `seed` (the objective's), and that the generated rules are the engine's rows. Debt:
 `Rules/Step.lean` is hand-written over the generated claims, a second source of `calculus.Optimizer`'s lr, eps and
 weight decay; it omits `step_gradient`'s peak and `eps_gradient` (hence the two flags; the core rebuilds the latter's two
 gradient scales, not its onset steps).
