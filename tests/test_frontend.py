@@ -1754,7 +1754,7 @@ def test_an_unused_heads_step_coefficients_are_reported_uncertified():
     """An unreached parameter gets `coef` lines with no scale: the core reports each uncertified, never absent."""
     graph = _trace_head(True).graph
     _, emitted = certificate.emit(lambda: derive_for(graph, ADAM), ADAM)
-    for report in certificate.check(emitted):
+    for report in certificate.check(emitted, certificate.TRUSTED):     # Python's analyses read as sent
         assert all(report.step_blockers[kind, "aux.weight"] == ("unstated coefficient", True)
                    for kind in certificate.STEP_KINDS)
 
