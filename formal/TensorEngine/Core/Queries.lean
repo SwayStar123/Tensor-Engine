@@ -59,7 +59,7 @@ def proved : List (String × List String) :=
   [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
    ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
    ("unit-shift", time ["sval_unitShift", "wf_unitShift"]),
-   ("reads.signed", ["TensorEngine.Core.SignedReads.cancelled_sound"]),
+   ("reads.signed", ["TensorEngine.Core.SignedReads.cancelled_sound", "TensorEngine.Core.SignedReads.Binding.direct_sound"]),
    ("reads.pull", reads "pullAt_holds"), ("reads.pullev", reads "pullEventually_holds"),
    ("reads.flow", reads "flow_sound"), ("reads.demand", reads "demand_sound"),
    ("reads.join", reads "join_holds"), ("reads.combine", reads "combine_holds"),

@@ -5054,8 +5054,14 @@ def _state_consumer_sums(d: Derivation) -> None:
 
     def witness(parts) -> str | None:
         """How the sum of ``parts`` is shown attained: "dominance", "fresh", or None."""
-        if any(lo is not None and all(_strictly_below(v, lo) for j, (_, v, _) in enumerate(parts) if j != i)
-               for i, (_, _, lo) in enumerate(parts)):
+        # A winner excludes every other candidate (each lower is bounded by its own upper).
+        # Keep one possible winner, then check it against the entire fanout.
+        candidate = None
+        for i, (_, v, lo) in enumerate(parts):
+            if candidate is None or not _strictly_below(v, parts[candidate][2]):
+                candidate = i if lo is not None else None
+        if candidate is not None and all(j == candidate or _strictly_below(v, parts[candidate][2])
+                                         for j, (_, v, _) in enumerate(parts)):
             return "dominance"
         if not init:
             return None

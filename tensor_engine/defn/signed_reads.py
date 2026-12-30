@@ -63,6 +63,8 @@ def _instruction(op, definition, ids, t, i):
             return " ".join(("radix", str(len(ix.axes)), *axes, str(len(ix.outs)), *outs))
         if type(ix) is term.Drop:
             return f"drop {ids[ix.axis]}"
+        if type(ix) is term.Mod and ix.extent is None and type(ix.shift) is int:
+            return f"roll {ids[ix.axis]} {ids[ix.out]} {core._integer(ix.shift)}"
         if type(ix) in (term.Mod, term.Gat):
             data = "0"
             if type(ix) is term.Gat and isinstance(ix.ids, slice):
@@ -86,7 +88,12 @@ def _query(graph, cut):
     uses, params = defaultdict(list), defaultdict(list)
     storage = defaultdict(list)
     # A representative layer is not a storage identity across executions.
-    unfolded = not any(op.stream_role is not None for op in graph.ops)
+    folded = any(op.stream_role is not None for op in graph.ops)
+    dim_ids = {None: 0}
+
+    def dims(values):
+        entries = [str(dim_ids.setdefault(d, len(dim_ids))) for d in values]
+        return " ".join((str(len(entries)), *entries))
 
     def bind(x, value):
         # A position run binds the axes left over by the other labels (run._spread).
@@ -109,7 +116,7 @@ def _query(graph, cut):
     for op in reversed(graph.ops):
         y = op.output
         primitive = of(op)
-        shared = unfolded and op.param is not None and op.param.tied
+        shared = op.param is not None and op.param.tied
         if shared:
             storage[op.param.name].append(None)  # an unbound use blocks a storage proof
         # GraphModel can multiply the result by a separate unit gain after evaluating the term.
@@ -135,21 +142,22 @@ def _query(graph, cut):
             own = labels(out)
             uses[x].append(None if (id(op), 0) in cut else f"{slots[y]} {own} {own} line {core._fraction(line[0])}")
             continue
-        single_weight = shared and sum(type(a) is term.Param for a in terms) == 1
+        leaves = sum(type(a) is term.Param for a in terms) if shared else 0
         for t in reversed(terms):
             j = slots[y] if t is out else put(local[t])
             placed = _placed(t)
             own = labels(t)
             if type(t) is term.Param and op.param is not None:
                 params[op].append(j)
-                if (single_weight and placed and t.differential is None and not op.attrs.get("parameter_detached")
-                        and op.attrs.get("parameter_map") is None and not op.attrs.get("raw_parameter_view")
-                        and tuple(l.dim for l in t.labels) == op.param.shape):
-                    # Param binds the stored tensor in order (run._spread). With no fan-in
-                    # labels, unit base_gain is one; the rule multiplier is common to the owner.
+                if shared and placed:
                     from .structure import parameter
-                    if not parameter(out).labels("in"):
-                        storage[op.param.name][-1] = f"{j} {own} {own} in"
+                    # The fan labels are exactly those read by Primitive.base_gain.
+                    fan = parameter(out).labels("in") if leaves == 1 else ()
+                    facts = (folded, op.attrs.get("parameter_detached"), op.attrs.get("parameter_map") is not None,
+                             op.attrs.get("raw_parameter_view"), t.differential is not None)
+                    binding = (dims(op.param.shape), dims(l.dim for l in t.labels), dims(l.dim for l in fan),
+                               str(leaves), *(str(int(bool(f))) for f in facts))
+                    storage[op.param.name][-1] = " ".join((str(j), own, own, "storage", *binding))
             if type(t) is term.Input:
                 x = op.inputs[t.index]
                 linked.add(t.index)

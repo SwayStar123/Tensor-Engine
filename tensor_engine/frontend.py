@@ -9218,7 +9218,8 @@ class _Builder:
         self.reject_runtime_literal(n.args[k], n.name)
         cs = c if isinstance(c, tuple) else self.literal(n, k)    # as each build traced it
         if divide:
-            cs = tuple(1 / v for v in cs)
+            # Keep the reciprocal exact: a rounded reciprocal may equal a different literal.
+            cs = tuple(1 / Fraction(v) if math.isfinite(v) else 1 / v for v in cs)
         if all(v == 1 for v in cs):
             return x        # an exact no-op, as adding zero (`add_constant`)
         factor = self.factor(*(float(v) for v in cs))
@@ -9247,11 +9248,12 @@ class _Builder:
             base = producer.attrs.get("base_factor", 1.0)
             product = base * float(cs[0])
             # A rounded product could manufacture an exact opposite on a reconverging path.
-            if math.isfinite(product) and product == Fraction(base) * Fraction(float(cs[0])):
+            if math.isfinite(product) and product == Fraction(base) * Fraction(cs[0]):
                 producer.attrs["factor"] = producer.factor + factor
                 producer.attrs["base_factor"] = product
                 return x
-        output = self.g.scale(x.tensor, factor, name=n.name, base_factor=float(cs[0]))
+        coefficient = float(cs[0]) if float(cs[0]) == cs[0] else cs[0]
+        output = self.g.scale(x.tensor, factor, name=n.name, base_factor=coefficient)
         return replace(x, tensor=output)
 
     def varied_axes(self, n, x: Value, p: Value) -> list[int]:

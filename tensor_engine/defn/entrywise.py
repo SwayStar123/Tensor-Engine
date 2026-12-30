@@ -86,7 +86,7 @@ def program(op, out):
     if not math.isfinite(base):
         return Program()
     power = op.attrs.get("factor")
-    q = Fraction(float(base))
+    q = base if isinstance(base, Fraction) else Fraction(float(base))
     wire = _wire(out)
     whole, scalar, exact, slot, *gain = _reply(
         f"scalar.map {core._fraction(q)} {int(power is not None)} {int(power == ONE)} {wire}")

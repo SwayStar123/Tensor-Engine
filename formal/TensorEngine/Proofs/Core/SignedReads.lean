@@ -16,9 +16,15 @@ abbrev Cotangent := Variation → ℝ
 
 variable (move : Nat → Entry → Entry) (seed : Nat → Cotangent)
 
-def action : Nat → Entry → Entry
-  | 0 => Prod.swap
-  | j + 1 => move j
+def rotate (s : Int) (x : Entry) : Entry :=
+  let n := x.1 + x.2 + 1
+  let i := ((Int.ofNat x.1 - s) % Int.ofNat n).toNat
+  (i, n - 1 - i)
+
+def action : Unary → Entry → Entry
+  | .reverse => Prod.swap
+  | .roll s => rotate s
+  | .opaqueMap j => move j
 
 def coordinate (x : Coord) (a : Axis) : Entry :=
   a.via.foldr (action move) ((a.slot.bind (x[·]?)).getD 0)
@@ -56,19 +62,39 @@ def sample (e : Edge) (x : Coord) : Coord :=
     | .drop k => if l = k then 0 else atLabel l
     | .gather k t r =>
       let y := (t.map atLabel).getD 0
-      if l = k then (if r = .slice none none (some (-1)) then y.swap else move e.consumer y) else atLabel l
+      if l = k then match r with
+        | .slice none none (some (-1)) => y.swap
+        | .roll s => rotate s y
+        | _ => move e.consumer y
+      else atLabel l
     | _ => atLabel l
+
+/-- A direct use receives the common rule multiplier and the product of its
+    per-fan gains. Other storage transforms can act arbitrarily. -/
+def Binding.apply (b : Binding) (common : ℝ) (gain : Nat → ℝ) (other v : ℝ) : ℝ :=
+  if b.detached then 0
+  else if b.mapped ∨ b.view ∨ b.differential ∨ b.folded ∨ b.leaves ≠ 1 ∨ b.stored ≠ b.placed then other
+  else common * (b.fan.map gain).prod * v
+
+theorem Binding.direct_sound {b : Binding} (ok : b.direct) (common : ℝ)
+    (gain : Nat → ℝ) (other v : ℝ) : b.apply common gain other v = common * v := by
+  simp [Binding.direct, and_assoc] at ok
+  obtain ⟨hs,hf,hl,hr,hd,hm,hv,hx⟩ := ok
+  simp [Binding.apply, hs,hf,hl,hr,hd,hm,hv,hx]
 
 def applyRule (e : Edge) (v : ℝ) : ℝ :=
   match e.rule with
+  | .storage b => b.apply 1 (fun _ => 1) 0 v -- perturbation after the common multiplier
   | .neg => -v
   | .sub i => if i = 0 then v else -v
   | .mul q => q * v
   | _ => v
 
-private theorem local_action (e : Edge) (v : ℝ) : applyRule e v = e.slope * v := by
+private theorem local_action (e : Edge) (ok : e.supported) (v : ℝ) : applyRule e v = e.slope * v := by
   cases h : e.rule <;> simp [applyRule, Edge.slope, h]
-  split <;> simp
+  · split <;> simp
+  · simp [Edge.supported, h] at ok
+    rw [Binding.direct_sound ok, one_mul]
 
 private theorem local_index (e : Edge) (ok : e.supported) : sample move e = index move e.axes := by
   funext x
@@ -82,8 +108,10 @@ private theorem local_index (e : Edge) (ok : e.supported) : sample move e = inde
     by_cases he : l = k <;> simp [he, squeeze, hd, appendDigit]
   · split <;> rfl
   · rename_i k t r
-    by_cases he : l = k <;> cases t <;> by_cases hr : r = .slice none none (some (-1)) <;>
-      simp [he, Index.reverses, hr, action]
+    by_cases he : l = k
+    · simp [he, Index.symbol]
+      split <;> cases t <;> simp_all [action]
+    · simp [he]
 
 /-- A signed copy sends its consumer's cotangent back along its coordinate map.
     The scalar comes outside by linearity; repeated coordinates count with multiplicity. -/
@@ -97,7 +125,7 @@ def read (values : Array Cotangent) : Node → Cotangent
 def vjp (ns : List Node) : Array Cotangent :=
   ns.foldl (fun a n => a.push (read move seed a n)) #[]
 
-private theorem chained (a b : List Nat) (x : Entry) :
+private theorem chained (a b : List Unary) (x : Entry) :
     (chain a b).foldr (action move) x = a.foldr (action move) (b.foldr (action move) x) := by
   unfold chain
   split
@@ -187,7 +215,7 @@ private theorem extends_total {a v} (h : Represents move seed a v) (es : List Ed
             subst f
             funext d
             rw [accumulated]
-            simp [send, local_action, local_index move e ok, h.2 _ _ he]
+            simp [send, local_action e ok, local_index move e ok, h.2 _ _ he]
           · simp [extend, he, ok, guard] at hf
 
 private theorem invariant (ns : List Node) :

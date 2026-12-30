@@ -283,8 +283,8 @@ def test_an_inexact_product_does_not_fuse_to_an_exact_opposite():
     assert d.params["W.weight"].grad == Mono() and parameterize(d, ADAM)["W.weight"].lr is not None
 
 
-@pytest.mark.parametrize("factor", [1, 2])
-def test_shared_storage_total_is_not_an_individual_zero(factor, monkeypatch):
+@pytest.mark.parametrize("factor, shifted", [(1, False), (2, False), (1, True)])
+def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeypatch):
     from tensor_engine import CoreUnavailableWarning, rule_memo
     from tensor_engine.onset import invariances
 
@@ -294,7 +294,10 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, monkeypatch):
             self.b = nn.Parameter(torch.randn(width))
 
         def forward(self, x, y):
-            return (x + self.b) - factor * (y + self.b).transpose(1, 2)
+            a, b = x + self.b, y + self.b
+            if shifted:
+                return a.roll(1, -1) - b.roll(1, -1)
+            return a - factor * b.transpose(1, 2)
 
     def inputs(m):
         return tuple(torch.randn(2, 3, 3, m.b.numel()) for _ in range(2))
@@ -325,11 +328,23 @@ def test_surviving_shared_joins_charge_their_common_owner():
     g = Graph()
     d = g.dim("d", base_size=3)
     h = g.linear(g.input("x", g.dim("n", base_size=8, width=1), encoding="dense"), d, "W")
-    joins = set()
+    source, joins = h, set()
     for i in range(8):
         joins.add(h.name)
         h = g.add(h, h, f"double{i}")
+    for i in range(16):
+        h = g.add(h, source, f"wide{i}")
     g.loss(h, MSE)
     result = derive_for(g, ADAM)
     assert result.params["W"].grad == Mono()
     assert {t for s in result.param_stated["W"] if s.name == "consumer-sum noncancellation" for t in s.at} == joins
+
+
+@pytest.mark.parametrize("divisor", [8, 10])
+def test_division_does_not_turn_a_rounded_reciprocal_into_an_exact_copy(divisor):
+    graph, grad = example(lambda z: z / divisor - (1 / divisor) * z.transpose(1, 2))
+    exact = divisor == 8
+    assert bool(grad.any()) != exact
+    d = derive_for(graph, ADAM)
+    assert ("W.weight" in d.unstepped) == exact
+    assert (d.params["W.weight"].grad is None) == exact

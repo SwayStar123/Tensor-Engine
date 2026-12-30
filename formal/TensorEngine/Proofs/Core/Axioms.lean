@@ -56,6 +56,7 @@ import TensorEngine.Proofs.Core.Witness
 namespace TensorEngine.Core
 
 #print axioms SignedReads.cancelled_sound
+#print axioms SignedReads.Binding.direct_sound
 #print axioms Projection.place_sound
 #print axioms Projection.paired_sound
 #print axioms AxisImage.coverage

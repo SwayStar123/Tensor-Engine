@@ -5,19 +5,22 @@ import TensorEngine.Core.Protocol
 
 namespace TensorEngine.Core.SignedReads
 
+inductive Unary where
+  | reverse | roll (shift : Int) | opaqueMap (node : Nat)
+  deriving DecidableEq
+
 /-- One input coordinate: zero (a dropped singleton) or an output slot, followed
     by unary maps. Each opaque unary map is named by its own movement node. -/
 structure Axis where
   slot : Option Nat := none
-  via : List Nat := []
+  via : List Unary := []
   deriving DecidableEq, Inhabited
 
 abbrev Projection := List Axis
 
-/-- Symbol zero reverses an axis. The other symbols are arbitrary gathers.
-    Store the outermost map first and cancel adjacent inverses. -/
-def chain : List Nat → List Nat → List Nat
-  | [0], 0 :: tail => tail
+/-- The outermost map comes first. -/
+def chain : List Unary → List Unary → List Unary
+  | [.reverse], .reverse :: tail => tail
   | a, b => a ++ b
 
 def Axis.through (p : Projection) (a : Axis) : Axis :=
@@ -28,10 +31,30 @@ def Axis.through (p : Projection) (a : Axis) : Axis :=
     bounds are not integers (in particular the end is not a literal -1). -/
 inductive Index where
   | other
+  | roll (shift : Int)
   | slice (start stop step : Option Int)
   deriving DecidableEq
 
-def Index.reverses (i : Index) : Bool := decide (i = .slice none none (some (-1)))
+def Index.symbol (j : Nat) : Index → Unary
+  | .roll s => .roll s
+  | .slice none none (some (-1)) => .reverse
+  | _ => .opaqueMap j
+
+/-- Facts at one use of shared storage. All nontrivial transformations are barriers. -/
+structure Binding where
+  stored : List Nat
+  placed : List Nat
+  fan : List Nat
+  leaves : Nat
+  folded : Bool
+  detached : Bool
+  mapped : Bool
+  view : Bool
+  differential : Bool
+
+def Binding.direct (b : Binding) : Bool :=
+  b.stored == b.placed && b.fan.isEmpty && b.leaves == 1 && !b.folded &&
+  !b.detached && !b.mapped && !b.view && !b.differential
 
 /-- (output label, literal extent or zero if symbolic) of a row-major view. -/
 abbrev Digits := List (Nat × Nat)
@@ -41,6 +64,7 @@ def digits (ds : Digits) := ds.filter fun d => d.2 != 1
 /-- The affine fragment of a labelled term, one action per operand. -/
 inductive Rule where
   | copy | add | neg | sub (slot : Nat) | mul (factor : Rat)
+  | storage (binding : Binding)
   | radix (axis : Nat) (outs : Digits)
   | drop (axis : Nat)
   | gather (axis : Nat) (target : Option Nat) (ix : Index)
@@ -54,6 +78,7 @@ structure Edge where
 def Edge.supported (e : Edge) : Bool :=
   match e.rule with
   | .radix _ ds => (digits ds).length == 1
+  | .storage b => b.direct
   | _ => true
 
 def Edge.slope (e : Edge) : Rat :=
@@ -70,7 +95,7 @@ def Edge.axis (e : Edge) (l : Nat) : Axis :=
     if l = k then ⟨(digits ds).head?.bind (fun d => e.output.idxOf? d.1), []⟩ else same
   | .drop k => if l = k then {} else same
   | .gather k t r =>
-    if l = k then ⟨t.bind (e.output.idxOf? ·), [if r.reverses then 0 else e.consumer + 1]⟩ else same
+    if l = k then ⟨t.bind (e.output.idxOf? ·), [r.symbol e.consumer]⟩ else same
   | _ => same
 
 def Edge.axes (e : Edge) : Projection := e.input.map e.axis
@@ -157,6 +182,10 @@ def instruction : Parser (Option Rule) := do
       | [a] => some (.radix a outs)
       | _ => none
   | "drop" => return some (.drop (← nat))
+  | "storage" =>
+    return some (.storage ⟨← ids, ← ids, ← ids, ← nat, ← flag, ← flag, ← flag, ← flag, ← flag⟩)
+  | "roll" =>
+    return some (.gather (← nat) (some (← nat)) (.roll (← int)))
   | "gather" =>
     let axis ← nat
     let target ← nat
