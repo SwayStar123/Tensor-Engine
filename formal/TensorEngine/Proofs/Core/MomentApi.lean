@@ -87,7 +87,7 @@ theorem term_encodes : ∀ (t : Term) (fuel : Nat), (print t).length ≤ fuel �
     exact nullary (by decide) rfl
   | .const q, f + 1, _ => by
     rw [term]
-    exact (Encoding.one (by decide)).bind (us := [toString q.num, toString q.den])
+    exact (Encoding.one (by simp [Clean])).bind (us := [toString q.num, toString q.den])
       (encodingMap _ (decimalRational q))
   | .relu, f + 1, _ => by
     rw [term]
@@ -97,7 +97,7 @@ theorem term_encodes : ∀ (t : Term) (fuel : Nat), (print t).length ≤ fuel �
     exact nullary (by decide) rfl
   | .leaky s, f + 1, _ => by
     rw [term]
-    exact (Encoding.one (by decide)).bind (us := [toString s.num, toString s.den])
+    exact (Encoding.one (by simp [Clean])).bind (us := [toString s.num, toString s.den])
       (encodingMap _ (decimalRational s))
   | .reluD, f + 1, _ => by
     rw [term]
@@ -108,21 +108,21 @@ theorem term_encodes : ∀ (t : Term) (fuel : Nat), (print t).length ≤ fuel �
   | .add a b, f + 1, h => by
     simp only [print, List.length_cons, List.length_append] at h
     rw [term]
-    exact (Encoding.one (by decide)).bind (encodingSeq _ (term_encodes a f (by omega))
+    exact (Encoding.one (by simp [Clean])).bind (encodingSeq _ (term_encodes a f (by omega))
       (term_encodes b f (by omega)))
   | .mul a b, f + 1, h => by
     simp only [print, List.length_cons, List.length_append] at h
     rw [term]
-    exact (Encoding.one (by decide)).bind (encodingSeq _ (term_encodes a f (by omega))
+    exact (Encoding.one (by simp [Clean])).bind (encodingSeq _ (term_encodes a f (by omega))
       (term_encodes b f (by omega)))
   | .neg a, f + 1, h => by
     simp only [print, List.length_cons] at h
     rw [term]
-    exact (Encoding.one (by decide)).bind (encodingMap _ (term_encodes a f (by omega)))
+    exact (Encoding.one (by simp [Clean])).bind (encodingMap _ (term_encodes a f (by omega)))
   | .pow a n, f + 1, h => by
     simp only [print, List.length_cons, List.length_append] at h
     rw [term]
-    exact (Encoding.one (by decide)).bind (encodingSeq _ (term_encodes a f (by omega))
+    exact (Encoding.one (by simp [Clean])).bind (encodingSeq _ (term_encodes a f (by omega))
       (Encoding.natural n))
 
 /-- Every printed request is accepted, and the answer is its term's reply. -/
@@ -136,16 +136,24 @@ theorem run_complete (t : Term) : run.run ("moment" :: print t) = .ok (reply t, 
 theorem run_sound {ts : List String} {s : String} {rest : List String} (h : run.run ts = .ok (s, rest)) :
     ts.head? = some "moment" ∧ ∃ t fuel, (term fuel).run ts.tail = .ok (t, []) ∧ s = reply t := by
   cases ts with
-  | nil => simp [run, token, StateT.run_bind, throw, throwThe, MonadExceptOf.throw, StateT.lift, bind, Except.bind] at h
+  | nil => cases h
   | cons op tl =>
     by_cases hop : op = "moment"
     · subst hop
       simp only [run, token, StateT.run_bind] at h
       simp at h
-      trace_state
-      sorry
-    · simp [run, token, StateT.run_bind, hop, throw, throwThe, MonadExceptOf.throw, StateT.lift, bind,
-        Except.bind] at h
+      rcases hT : (term (tl.length + 1)).run tl with e | ⟨t, r⟩
+      · rw [hT] at h
+        cases h
+      · rw [hT] at h
+        by_cases hr : r = []
+        · simp [hr] at h
+          exact ⟨rfl, t, tl.length + 1, by rw [hT, hr], h.1.symm⟩
+        · simp [hr] at h
+          cases h
+    · simp only [run, token, StateT.run_bind] at h
+      simp [hop] at h
+      cases h
 
 /-- For a printed request the term is the printed one. -/
 theorem run_print {u : Term} {s : String} {rest : List String} (h : run.run ("moment" :: print u) = .ok (s, rest)) :
