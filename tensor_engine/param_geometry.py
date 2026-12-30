@@ -96,6 +96,21 @@ def step_positions(graph) -> frozenset[str] | None:
 
     tokens, broadcast = set(graph.positions.axes | graph.counts.seq.axes), set()
     for op in graph.ops:
+        linked = {}
+        if op.param is not None or len(op.inputs) > 1:
+            try:
+                linked = linked_slots(op, of(op).axis_links(op))
+            except UnlinkedAxes:
+                return None
+            # A coordinate a peer alone supplies is summed by the other operand's pullback.
+            for k, dim in enumerate(op.output.dims):
+                if not dim.size.axes:
+                    continue
+                group = linked.get(("out", k), ())
+                if not group and op.param is not None:
+                    return None
+                if 0 < len({s[1] for s in group if s[0] == "in"}) < len(op.inputs):
+                    broadcast.add((op.output, k))
         count = op.attrs.get("uses", ONE)
         if count is None:                   # no parameter use (a parameter-free residual)
             continue
@@ -103,12 +118,6 @@ def step_positions(graph) -> frozenset[str] | None:
             return None
         uses = step_uses(op, graph)[0]
         if op.param is not None:
-            try:
-                linked = linked_slots(op, of(op).axis_links(op))
-            except UnlinkedAxes:
-                return None
-            if any(d.size.axes and ("out", k) not in linked for k, d in enumerate(op.output.dims)):
-                return None
             for k in broadcast_axes(op, linked):
                 uses -= op.output.dims[k].size
                 broadcast.add((op.output, k))
@@ -126,7 +135,9 @@ def step_positions(graph) -> frozenset[str] | None:
 def _features(graph, pending) -> bool:
     """Wire every reader of each coordinate to `ParamUse.features_sound`. A terminal or an
     unplaced input is an open port. A paired operand declares only its retained shared features."""
+    from .defn.contractions import pairs
     from .defn.evidence import sequence
+    from .defn.memo import term_for
     from .primitives import of
     from .primitives.base import linked_slots
 
@@ -145,15 +156,20 @@ def _features(graph, pending) -> bool:
             linked = linked_slots(op, prim.axis_links(op))
         except UnlinkedAxes:
             return False
-        heads = prim.spread_heads(op)
-        for i, x in enumerate(op.inputs):
-            if x.producer is None:
+        role = pairs(term_for(prim, op))
+        paired = int(role.scores or bool(role.weights))
+        ports = {}
+        for slot, group in linked.items():
+            if slot != group[0]:       # one wire per linked component
                 continue
-            for k in range(len(x.dims)):
-                group = linked.get(("in", i, k), ())
-                arity = sum(s[0] == "in" for s in group)
-                outputs = sequence(index[op.output, s[1]] for s in group if s[0] == "out")
-                slots[x, k].append(f"{int(i in heads)} {arity} {outputs}")
+            inputs = [s for s in group if s[0] == "in"]
+            outputs = sequence(index[op.output, s[1]] for s in group if s[0] == "out")
+            port = f"{paired} {len(inputs)} {outputs}"
+            ports.update(dict.fromkeys(inputs, port))
+        for i, x in enumerate(op.inputs):
+            if x.producer is not None:
+                for k in range(len(x.dims)):
+                    slots[x, k].append(ports.get(("in", i, k), "0 0 0"))
     graph_wire = sequence(sequence(ports) for ports in slots.values())
     requested = sequence(index[slot] for slot in pending)
     return core.ask(f"param.features {graph_wire} {requested}") == "true"
