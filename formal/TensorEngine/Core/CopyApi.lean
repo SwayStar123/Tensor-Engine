@@ -53,15 +53,14 @@ def paths (k : Nat) : Parser (Option Origin) := do
   match kind with
   | "lit" => return some (literal (← rat))
   | "neg" => return some (negate (← origin))
-  | "mul" | "sq" =>
+  | "mul" | "sq" | "div" =>
     let x ← origin
     let y ← if kind == "sq" then pure x else origin
+    let l ← repeatP flag (← nat)
+    let r ← if kind == "sq" then pure l else repeatP flag (← nat)
+    if kind == "div" && !(y.length == 1 && y.all (·.powers.isEmpty)) then return some (atom k)
     if x.length * y.length > countLimit then return none
-    return some (product x y)
-  | "div" =>
-    let x ← origin
-    let y ← origin
-    return some (if y.length == 1 && y.all (·.powers.isEmpty) then product x y else atom k)
+    return some (product (located x l) (located y r))
   | "move" => return some (← moved)
   | "reduce" => return some (reduce k (← moved) (← ids))
   | "join" => return some (joined k (← repeatP moved (← nat)))

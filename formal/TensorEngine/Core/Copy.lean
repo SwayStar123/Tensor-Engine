@@ -72,7 +72,8 @@ def power (x : Ray) (k : Nat) := (x.powers.lookup k).getD 0
 
 def multiply (x y : Ray) : Ray :=
   let keys := (x.powers.map Prod.fst ++ y.powers.map Prod.fst).eraseDups.mergeSort
-  let axes := if x.powers.isEmpty then y.profile else if y.powers.isEmpty then x.profile else []
+  -- Both factors are located on the product axes before distributing.
+  let axes := x.profile.zipWith (· || ·) y.profile
   ⟨keys.map fun k => (k, power x k + power y k), x.negative != y.negative, x.reduced || y.reduced, axes⟩
 
 def product (x y : Origin) := (x.flatMap fun a => y.map (multiply a)).eraseDups

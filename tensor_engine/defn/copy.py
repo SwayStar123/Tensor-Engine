@@ -268,12 +268,12 @@ def _sum(t):
 
 
 def _profiles(op, nodes, copies):
-    """Slice support of reduced coordinates and of both summands on their common output axes."""
+    """Slice support of reduced coordinates and of summands and factors on their common output axes."""
     groups = {}
     for t in nodes:
         if isinstance(t, term.Red) and t.how in ("mean", "sum") and t.over:
             groups[t] = [(t.arg, t.over)]
-        elif _sum(t):
+        elif isinstance(t, term.Co) and t.fn in ("add", "sub", "mul", "div", "sq"):
             groups[t] = [(a, _axes(t.labels)) for a in t.args]
     if not groups:
         return {}
@@ -319,7 +319,7 @@ def _path_node(op, t, values, profiles):
     if isinstance(t, term.Co) and t.fn in ("add", "sub", "mul", "div", "neg", "sq"):
         args = " ".join(values[a] for a in t.args)
         masks = (" " + " ".join(_list(int(bool(row)) for row in rows) for rows in profiles[t])
-                 if _sum(t) else "")
+                 if t in profiles else "")
         return f"{t.fn} {args}{masks}"
     return "atom"
 
