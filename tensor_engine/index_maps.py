@@ -297,6 +297,9 @@ def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
     if not building:
         return dataflow.forward(graph, "position extents", source, transfer)
     value, done = _BUILDING.get(graph, ({}, 0))
+    # A refused definition rolls back its operands. Only extend a prefix still on the graph.
+    if done and (done > len(graph.ops) or graph.ops[done - 1].output not in value):
+        value, done = {}, 0
     dataflow.extend(graph, value, source, transfer, graph.ops[done:])
     _BUILDING[graph] = (value, len(graph.ops))
     return value

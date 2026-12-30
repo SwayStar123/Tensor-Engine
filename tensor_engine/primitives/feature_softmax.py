@@ -319,9 +319,27 @@ def _bind_row(row, labels):
     return wired[row]
 
 
+def _position_count(graph, x, axis, entry):
+    from ..index_maps import extents
+    if not is_mono(entry) or "batch" in entry.axes:
+        return None
+    recorded = graph.counts.position_extents
+    if x.producer is None and (x.name, axis) in recorded:
+        expr = ("input", x.name, axis)
+    elif axis == 1 and entry == graph.counts.seq and (span := extents(graph, building=True)[x]).sequence:
+        if span.axis == entry:
+            return Count(entry)  # implicit sequence
+        expr = span.axis
+    else:
+        return None
+    if isinstance(expr, tuple) and expr[0] == "input" and expr[1:] in recorded:
+        base, scale = recorded[expr[1:]]
+        if scale == entry and base > 0:
+            return Count(entry, base if scale == ONE else expr)
+
+
 def block(graph, x, name, row):
     """A local normalisation read by `program.block_softmax`, over axes of the bound tensor."""
-    from ..index_maps import extents
     if not core.available():
         raise DerivationError(f"{core.UNAVAILABLE.name}: cannot establish block softmax reads")
     layout = x.physical_layout
@@ -335,13 +353,8 @@ def block(graph, x, name, row):
             sizes.append(entry if entry in x.dims else Count(entry.size, entry))
         elif type(entry) is int and entry > 0:
             sizes.append(Count(ONE, entry))
-        elif (x.producer is None and is_mono(entry) and "batch" not in entry.axes
-              and graph.counts.position_extents.get((x.name, axis), (None, None))[1] == entry):
-            base, scale = graph.counts.position_extents[x.name, axis]
-            sizes.append(Count(entry, base if scale == ONE else ("input", x.name, axis)))
-        elif (axis == 1 and entry == graph.counts.seq and "batch" not in entry.axes
-              and (positions := extents(graph, building=True)[x]).sequence):
-            sizes.append(Count(entry, None if is_mono(positions.axis) else positions.axis))
+        elif count := _position_count(graph, x, axis, entry):
+            sizes.append(count)
         else:
             raise DerivationError(f"{name}: axis {axis} needs a feature or position count")
     over = Reduction.of(graph, tuple(sizes), name, (axes, len(layout)))

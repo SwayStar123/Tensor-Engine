@@ -374,3 +374,22 @@ def test_block_softmax_binds_literal_and_dim_backed_positions():
     x = t.Input(t.laid_out(a, t.features(a.dims)), 0)
     op = g.define(_row(x, x.labels[1:3]), (a,), "prob").producer
     assert of(op).forward_sums(op)[0].length == Mono.of(patches=1)
+
+
+def test_block_softmax_rejects_unknown_or_inconsistent_recorded_position_scale():
+    g, inputs, x = _repeated()
+    for scale in (None, Mono.of(width=1)):
+        g.counts.position_extents["x", 1] = (3, scale)
+        with pytest.raises(DerivationError, match="position count"):
+            g.define(_row(x, x.labels[1:]), inputs, "wrong")
+
+
+def test_a_refused_block_cannot_leave_operand_counts_in_a_retried_definition():
+    from dataclasses import replace
+    g, inputs, x = _repeated()
+    row = _row(t.co("tanh", x), x.labels[1:])
+    wrong = replace(row, out=replace(row.out, attr=1))
+    with pytest.raises(DerivationError, match="same computation"):
+        g.define(wrong, inputs, "wrong")
+    assert not g.ops
+    assert g.define(row, inputs, "prob").dims == inputs[0].dims
