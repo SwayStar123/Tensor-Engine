@@ -582,66 +582,52 @@ private theorem shift_sound {r : RowSite} {size e m d sink} {varies : List Nat} 
   simp_rw [same, Real.exp_add, ← Finset.sum_mul]
   rw [mul_div_mul_right _ _ (Real.exp_ne_zero (-shift)),mul_div_mul_right _ _ (Real.exp_ne_zero (offset j))]
 
-private theorem freshSources_nodup {xs seen} (ok : freshSources xs seen) :
-    xs.Nodup ∧ ∀ x ∈ xs, seen[x]?.getD true = false := by
-  induction xs generalizing seen with
-  | nil => simp
-  | cons i xs ih =>
-    simp only [freshSources] at ok
-    split at ok
-    · contradiction
-    rename_i fresh
-    obtain ⟨distinct,rest⟩ := ih ok
-    have absent : i ∉ xs := by
-      intro hi
-      have h := rest i hi
-      simp [Array.getElem?_setIfInBounds] at h
-      split at h <;> contradiction
-    refine ⟨List.nodup_cons.mpr ⟨absent,distinct⟩,?_⟩
-    intro x h
-    rcases List.mem_cons.mp h with rfl | m
-    · exact Bool.eq_false_iff.mpr fresh
-    simpa [Array.getElem?_setIfInBounds, show i ≠ x from fun e => absent (e ▸ m),
-      show x ≠ i from fun e => absent (e ▸ m)] using rest x m
+/-- The list contains one parameter ID *per path*, not one per distinct ancestor.
+    An input occurrence contributes its parent's entire list, even for a repeated port. -/
+def CoversPaths (span : PathSpan) (xs : List Nat) : Prop :=
+  span.1 ≤ span.2 ∧ xs.Nodup ∧ ∀ x ∈ xs, span.1 ≤ x ∧ x < span.2
 
-/-- An edge chain terminating at the score. -/
-inductive ScorePath (edges : List (Nat × Nat)) : Nat → List Nat → Prop
-  | done : ScorePath edges 0 []
-  | via {i j tail} : (i,j) ∈ edges → ScorePath edges j tail → ScorePath edges i (j :: tail)
+theorem singleUse (x : Nat) : CoversPaths (x,x+1) [x] := by
+  simp [CoversPaths]
 
-private theorem next_unique {edges : List (Nat × Nat)} {i j k}
-    (nd : (edges.map Prod.fst).Nodup) (a : (i,j) ∈ edges) (b : (i,k) ∈ edges) :
-    j = k := by
-  induction edges with
-  | nil => contradiction
-  | cons head tail ih =>
-    obtain ⟨absent,rest⟩ := List.nodup_cons.mp nd
-    rcases List.mem_cons.mp a with ha | ha <;> rcases List.mem_cons.mp b with hb | hb
-    · exact (Prod.mk.inj (ha.trans hb.symm)).2
-    · subst head
-      exact False.elim (absent (List.mem_map.mpr ⟨_,hb,rfl⟩))
-    · subst head
-      exact False.elim (absent (List.mem_map.mpr ⟨_,ha,rfl⟩))
-    exact ih rest ha hb
+private theorem joinSpan_sound {a b c : PathSpan} {xs ys}
+    (ok : joinSpan a b = some c) (left : CoversPaths a xs) (right : CoversPaths b ys) :
+    CoversPaths c (xs ++ ys) := by
+  unfold joinSpan at ok
+  split_ifs at ok <;> try contradiction
+  all_goals
+    cases ok
+    try simp only [beq_iff_eq] at *
+    have ha := left.1
+    have hb := right.1
+    refine ⟨by omega,List.nodup_append.mpr ⟨left.2.1,right.2.1,?_⟩,?_⟩
+    · intro x l y r e
+      subst y
+      have := left.2.2 x l
+      have := right.2.2 x r
+      omega
+    · intro x h
+      rcases List.mem_append.mp h with l | r
+      · have := left.2.2 x l
+        try simp only
+        omega
+      · have := right.2.2 x r
+        try simp only
+        omega
 
-/-- No input is read twice by one consumer, and every parameter has at most one
-    sequence of consumers leading to the score. No inference about nonzero values. -/
-theorem singlePaths_sound {edges} (ok : singlePaths edges) :
-    (edges.map Prod.fst).Nodup ∧ ∀ i a b, ScorePath edges i a → ScorePath edges i b → a = b := by
-  obtain ⟨zero,nd⟩ := List.nodup_cons.mp (freshSources_nodup ok).1
-  refine ⟨nd,?_⟩
-  intro i a b left right
-  induction left generalizing b with
-  | done =>
-    cases right with
-    | done => rfl
-    | via e _ => exact False.elim (zero (List.mem_map.mpr ⟨_,e,rfl⟩))
-  | via e _ ih =>
-    cases right with
-    | done => exact False.elim (zero (List.mem_map.mpr ⟨_,e,rfl⟩))
-    | via f rest =>
-      cases next_unique nd e f
-      exact congrArg (_ :: ·) (ih _ rest)
+/-- The local incidence rule at a DAG node. Starting at `singleUse` for the node's
+    trainable weight, concatenating the summaries of every input occurrence gives
+    a summary with no repeated parameter. Reuse a parent's span, not its unfolding. -/
+theorem singlePaths_sound {children sources span}
+    (ok : singlePaths children = some span) (ports : List.Forall₂ CoversPaths children sources) :
+    CoversPaths span sources.flatten := by
+  induction ports generalizing span with
+  | nil =>
+    cases ok
+    simp [CoversPaths]
+  | cons h _ ih =>
+    obtain ⟨s,hs,join⟩ := Option.bind_eq_some_iff.mp ok
+    exact joinSpan_sound join h (ih hs)
 
 theorem fixedSlices_iff (xs : List (Rat × List Rat)) :
     fixedSlices xs ↔ ∀ a line, (a,line) ∈ xs → ∀ x ∈ line, x = a := by

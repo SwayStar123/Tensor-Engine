@@ -122,15 +122,20 @@ def broadcastReply (users : List Broadcast) (varies : List Nat) : Broadcast × B
 def fixedSlices (xs : List (Rat × List Rat)) : Bool :=
   xs.all fun (a,line) => line.all (· == a)
 
-def freshSources : List Nat → Array Bool → Bool
-  | [], _ => true
-  | i :: is, seen =>
-    if seen[i]?.getD true then false else freshSources is (seen.setIfInBounds i true)
+/-- Each score DAG node summarizes the trainable-parameter occurrences in its unfolding
+    by a half-open interval. Refuse overlapping enclosures, even if a hole could separate them. -/
+abbrev PathSpan := Nat × Nat
 
-/-- The score is vertex 0; each activation or trainable-parameter incidence has a
-    separate edge into its consumer, including repeated uses by that same consumer. -/
-def singlePaths (edges : List (Nat × Nat)) :=
-  freshSources (0 :: edges.map Prod.fst) (Array.replicate (edges.length + 1) false)
+def joinSpan (a b : PathSpan) : Option PathSpan :=
+  if a.1 == a.2 then some b
+  else if b.1 == b.2 then some a
+  else if a.2 ≤ b.1 then some (a.1,b.2)
+  else if b.2 ≤ a.1 then some (b.1,a.2)
+  else none
+
+def singlePaths : List PathSpan → Option PathSpan
+  | [] => some (0,0)
+  | a :: rest => (singlePaths rest).bind (joinSpan a)
 
 /-- A nonempty piece concatenated along a particular axis. The encoder binds these
     indices to Cat, and the padding indices to moves inserting negative infinity. -/

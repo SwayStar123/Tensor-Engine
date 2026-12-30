@@ -177,9 +177,9 @@ def rowDirection : Parser String := do
   return bit (direction p ⟨axes, factors.toArray, base⟩)
 
 def paths : Parser String := do
-  let edges ← repeatP (Prod.mk <$> nat <*> nat) (← nat)
+  let spans ← repeatP (Prod.mk <$> nat <*> nat) (← nat)
   if !(← get).isEmpty then throw "trailing input"
-  return bit (singlePaths edges)
+  return (singlePaths spans).elim "_" fun (a,b) => s!"{a} {b}"
 
 def fixedSlices : Parser String := do
   let xs ← boundedList (Prod.mk <$> rat <*> boundedList rat)
