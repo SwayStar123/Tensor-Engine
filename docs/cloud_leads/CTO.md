@@ -50,7 +50,8 @@ transfer, reached by keeping the engine general and principled.
    > Before I review this: is this the best you can do for this task? Go back over your whole diff and the task file,
    > check each point below, and fix what you find.
    > 1. **Correctness.** Every claim in the PR description matches the code and the raw test / Lean output. No test
-   >    weakened, skipped or deleted, no tolerance loosened, no input changed to make a test pass. No silent fallback:
+   >    skipped, or deleted, shrunk or relaxed without the surviving check CLAUDE.md requires named; no input changed
+   >    to make a test pass. No silent fallback:
    >    no broad `except` that continues, no default that hides a missing rule, no branch that drops a case.
    > 2. **Completeness.** Every item in the task file is done, or recorded open in `docs/todo.md` with the precise
    >    missing piece. Nothing is claimed done that is only partly done. Tests cover the edge cases the change touches:
