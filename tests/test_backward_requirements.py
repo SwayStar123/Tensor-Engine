@@ -245,7 +245,7 @@ def test_one_tensor_supplies_one_box_coordinate_to_both_rules(monkeypatch):
     seed.low[x] = Mono.of(width=-1)
     ctx, acts, _, _ = solve._sweep(graph, {}, a, {}, like=seed)
     solve._backward(graph, acts, {}, ctx)
-    assert not ctx.issues
+    assert not ctx.violations and not any("repeated operand" in issue for issue in ctx.issues)
 
 
 def test_joint_requirement_is_not_pruned_by_a_constant_vjp(monkeypatch):
@@ -264,3 +264,51 @@ def test_joint_requirement_is_not_pruned_by_a_constant_vjp(monkeypatch):
     ctx.low = dict.fromkeys(xs, Mono.of(width=-1))
     solve._backward(graph, dict.fromkeys(graph.tensors.values(), Mono()), {}, ctx)
     assert any("one nonshrinking input" in v.issue and v.excess == Mono.of(width=1) for v in ctx.violations)
+
+def test_a_variable_bound_that_can_fail_inside_the_box_is_not_certified_by_its_corners(monkeypatch):
+    from tensor_engine import primitives, rulelang as r
+
+    graph = Graph()
+    d = graph.dim("part", base_size=2)
+    xs = [graph.input(name, d, encoding="dense") for name in "xy"]
+    joined = graph.concat(xs, (graph.dim("joined", base_size=4),), "join")
+    graph.loss(joined, MSE)
+    primitive = primitives.of(joined.producer)
+    rs = primitive.rule_set
+    # x <= max(2x, y) passes the corners and centre, fails at (-1/2, -1).
+    x = r.Input(0)
+    domain = r.Require(x, "variable bound", bound=r.MaxOf(r.Cat(r.Sum(x, x), r.Input(1))))
+    monkeypatch.setattr(primitive, "rule_set", replace(rs, forward=r.Do(domain, rs.forward)))
+    ctx = solve._EvalContext(graph, Assumptions(gradient_scale=GradientScale.INIT), {})
+    ctx.low = dict.fromkeys(xs, Mono.of(width=-1))
+    solve._backward(graph, dict.fromkeys(graph.tensors.values(), Mono()), {}, ctx)
+    assert any("no interior requirement bound" in why for why in ctx.issues)
+
+
+def test_sibling_vjp_failure_is_neither_a_held_dependency_nor_lost_gradient_support():
+    from types import SimpleNamespace
+    from tensor_engine.assumptions import Checked, Propagation
+
+    graph = Graph()
+    d = graph.dim("d", base_size=4)
+    x = graph.input("x", d, encoding="dense")
+    a = graph.linear(x, d, "a")
+    bad = graph.act(a, "tanh", "bad")
+    b = graph.linear(x, d, "b")
+    graph.loss(bad, MSE)
+    graph.loss(b, MSE)
+    assumptions = solve.resolve_assumptions(graph, Assumptions())
+    ctx = solve._EvalContext(graph, assumptions, {})
+    scales = dict.fromkeys(graph.params, solve.ParamScales(Mono(), Mono(), Mono()))
+    acts = dict.fromkeys(graph.tensors.values(), Mono())
+    acts[a] = Mono.of(width=1)
+    grad, _ = solve._backward(graph, acts, scales, ctx)
+    full = solve._param_grads(graph, grad, acts, scales, ctx, {})
+    assert solve._proven_grads(graph, acts, scales, ctx, None, full, {}, frozenset({(id(a.producer), 0)})) == {"a": None}
+    # The VJP and b's init/share both reach x's gradient. That does not make b a dependency of the VJP.
+    result = SimpleNamespace(graph=graph, assumptions=assumptions, violations=ctx.violations, held_inits=("a", "b"))
+    assert not solve._entered_violations(graph, result, "b")
+    assert solve._entered_violations(graph, result, "a")
+    share = Mono().min(Mono.of(width=1, depth=-1))
+    found = solve.under_read(result, Propagation((("a", share), ("b", share))))
+    assert found["b"].kind is Checked.KEPT and found["a"].kind is Checked.BOUNDED

@@ -346,17 +346,11 @@ class Violation:
     excess: Mono
     rule: bool = True
 
-    def rows(self, graph: Graph):
-        """A VJP produces the input and parameter cotangents, not the incoming output cotangent."""
-        if self.quantity == "backward":
-            op = graph.tensors[self.tensor].producer
-            for t, cut in zip(op.inputs, backward_cuts(op)[0]):
-                if not cut:
-                    yield "grad", t.name
-        elif self.quantity == "param_activation":
-            yield "param", graph.tensors[self.tensor].producer.param.name
-        else:
-            yield self.quantity, self.tensor
+    def dependency(self):
+        """For backwards requirements, use the op's own operand dependencies, not a joined cotangent.
+        Its change reads all those forward and change scales (conservative for an init VJP)."""
+        return ("delta" if self.quantity in ("backward", "param_activation") else self.quantity, self.tensor)
+
 
 
 @dataclass(frozen=True)
@@ -1621,8 +1615,10 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
     scratch.deviations = ctx.deviations
     uses = _param_uses(graph, _backward(graph, acts, scales, scratch, symmetry=symmetry, withheld=edges)[0], acts,
                        scales, scratch, seen)
-    if scratch.violations:       # no positive support from an invalid restricted reading
-        return dict.fromkeys(full)
+    failed = _unsound(graph, scratch.violations, ctx.assumptions, scratch.param_reads)
+    for name in full:
+        if ("param", name) in failed:
+            uses.pop(name, None)
     for op in indexed:
         uses.get(op.param.name, {}).pop(op.output.name, None)
     proven = {name: mono_max(by.values()) if by else None for name, by in uses.items()}
@@ -1703,8 +1699,13 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
                 return False
         return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
     own = _param_uses(graph, attained, acts, scales, scratch, seen, lower=Lowering(typing, paths.typed_uses))
-    if scratch.violations:
-        return set(weak) | set(uses), set(unattained) | set(grad)
+    failed = _unsound(graph, scratch.violations, ctx.assumptions, {u for by in own.values() for u in by})
+    for name in uses:
+        if ("param", name) in failed:
+            own.pop(name, None)
+    for t in grad:
+        if ("grad", t.name) in failed:
+            attained[t] = None
     counted = cut - paths.typed_uses
     params = {name for name, by in uses.items()
               if not reaches(mono_max(v for u, v in own.get(name, {}).items() if u not in counted),
@@ -5730,7 +5731,7 @@ def _entered_violations(graph: Graph, d: Derivation, name: str) -> list[Violatio
     # a stream's O(1) change check is on the stream's name; `rests_on` keys its members
     reads |= {("delta", graph.stream_of(op.output).name) for op in graph.ops
               if _in_stream(op) and ("delta", op.output.name) in reads}
-    return [v for v in d.violations if any(row in reads for row in v.rows(graph))]
+    return [v for v in d.violations if v.dependency() in reads]
 
 
 def _use_factor(op: Op, factors: dict[str, Mono]) -> Mono:
@@ -7823,7 +7824,10 @@ class _EvalContext(_Channels):
             local = dict(zip(op.inputs, xs))
             added = tuple(dict.fromkeys(t for t in extra if t not in local))
             upper = [activations[t] for t in added]
-            for corner in _corners(upper, _free(upper, [self.low.get(t) for t in added])):
+            free = _free(upper, [self.low.get(t) for t in added])
+            if free:
+                _box_issues(self, op, [t.name for t in added], free, ["no interior requirement bound"], "over")
+            for corner in _corners(upper, free):
                 local.update(zip(added, corner))
                 self._domain_at(op, [*xs, *(local[t] for t in extra)], p, quantity)
         else:
@@ -8077,7 +8081,7 @@ def under_read(d: Derivation, shares: Propagation) -> dict[str, Verdict]:
     resting = rests_on(d.graph, {("delta", use): (use,) for use in above}, d.assumptions)
     out = {}
     for use, (share, per_axis) in above.items():
-        failed = [v for v in d.violations if any(use in resting.get(row, ()) for row in v.rows(d.graph))]
+        failed = [v for v in d.violations if use in resting.get(v.dependency(), ())]
         owners = share_owners(d.graph, use)
         with message():
             head = f"built share of {use}: {share}, above its per-axis product {per_axis} on some ray"
@@ -9940,12 +9944,10 @@ def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions
     """By (quantity, name) the violations an exponent rests on (`rests_on`)."""
     own = defaultdict(dict)
     for v in violations:
-        if v.quantity == "backward":
-            # Keep the originating edge until the live-edge cut in rests_on. A sibling may read the same tensor.
-            own[v.quantity, v.tensor][v] = None
-        else:
-            for row in v.rows(graph):
-                own[row][v] = None
+        # Keep the originating edge until the live-edge cut in rests_on. A sibling may read the same tensor.
+        row = (("param", graph.tensors[v.tensor].producer.param.name) if v.quantity == "param_activation"
+               else (v.quantity, v.tensor))
+        own[row][v] = None
     return rests_on(graph, {row: tuple(found) for row, found in own.items()}, assumptions,
                     structural_vjp=True, parameter_uses=parameter_uses)
 
@@ -10050,11 +10052,10 @@ def _reach(d: Derivation, axis: str) -> dict:
             except DerivationError as error:
                 rows, settled = None, False
                 failed.append(f"its {side} probe's sweep fails ({error})")
-            if rows is None and not failed:
-                failed.append(f"its {side} probe violates a rule requirement")
             if rows is not None and not settled and share > 0:
                 failed.append(f"its {side} probe's sweep does not settle within {PROBE_SWEEPS} sweeps")
             probes.append((rows, settled))
+        violations = {v: None for rows, _ in probes if isinstance(rows, _ProbeRows) for v in rows.violations}
         (lowered, _), (raised, raised_settled), (far, _) = probes
         diverging = raised is not None and not raised_settled
         if diverging:
@@ -10066,6 +10067,8 @@ def _reach(d: Derivation, axis: str) -> dict:
                 failed.append(f"its raised probe's hops fail ({error})")
             if hopped is not None:
                 raised, grown = hopped
+                if isinstance(raised, _ProbeRows):
+                    violations.update(dict.fromkeys(raised.violations))
                 diverging = False
         for key, slope in base.items():
             if failed:
@@ -10077,7 +10080,7 @@ def _reach(d: Derivation, axis: str) -> dict:
                     reached = replace(reached, cycle=True)
                     d.conventions = tuple(dict.fromkeys(d.conventions + (crossover.CYCLE_RATE,)))
             if reached is not None:
-                out.setdefault(key, []).append(reached)
+                out.setdefault(key, []).append(replace(reached, violations=tuple(violations)))
     return {key: tuple(found) for key, found in out.items()}
 
 
@@ -10111,16 +10114,12 @@ def _hop_rates(along, start: tuple, probe: tuple[dict, Fraction]) -> tuple[dict,
     """A raised probe whose sweep does not settle, hopped `PROBE_HOPS` times from the fixed point ``start``
     (`_fixed_point`; `crossover.CYCLE_RATE`): `_periodic_rates`, None where none is periodic."""
     streams, deviations, ctx, base = start
-    if base is None:
-        return None
     trail = []
     token = _PROBE.set(probe)
     try:
         with rule_memo.scope(fresh=True):
             for _ in range(PROBE_HOPS):
                 streams, deviations, ctx, rows = _hop(along, (streams, deviations), ctx)
-                if rows is None:
-                    return None
                 trail.append(rows)
     finally:
         _PROBE.reset(token)
@@ -10142,20 +10141,29 @@ def _periodic_rates(trail: list[dict], base: dict) -> tuple[dict, set] | None:
         if all(g == growth[0] for g in growth):
             rates = {key: base[key] + rise / period if rise and base[key] is not None else last[key]
                      for key, rise in growth[0].items()}
-            return rates, {key for key, rise in growth[0].items() if rise}
+            violations = tuple(dict.fromkeys(v for hop in trail if isinstance(hop, _ProbeRows) for v in hop.violations))
+            return _ProbeRows(rates, violations), {key for key, rise in growth[0].items() if rise}
     return None
 
 
+class _ProbeRows(dict):
+    """Diagnostic slopes together with the rule requirements the perturbation breached."""
+    def __init__(self, rows, violations):
+        super().__init__(rows)
+        self.violations = violations
+
+
 def _rows(ctx, fwd: dict, change: dict) -> dict | None:
-    """Slopes of a crossover probe, or no reading if it breaches a rule domain, even if settled."""
-    if any(v.rule for v in ctx.violations):
+    """Refuse an invalid baseline; a deliberate displacement is diagnostic only (Reach.violations)."""
+    failed = tuple(v for v in ctx.violations if v.rule)
+    if failed and _PROBE.get() is None:
         return None
     rows = {}
     for t, v in fwd.items():
         rows["forward", t.name] = v.get("t")
         moved = mono_max(c for c in change[t].values() if c is not None)
         rows["delta", t.name] = None if moved is None else moved.get("t")
-    return rows
+    return _ProbeRows(rows, failed)
 
 
 def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None = None):
@@ -10169,9 +10177,9 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None 
             # no regime stated: a probed sweep (`_reach`), a diagnostic resting on `crossover.CROSSOVER_PROBE`
             ctx, fwd, change, _ = _sweep(along.graph, along.scales, along.assumptions, along.evaluated_factors,
                                          sweeps=sweeps)
+        return _rows(ctx, fwd, change), ctx.settled
     finally:
         _PROBE.reset(token)
-    return _rows(ctx, fwd, change), ctx.settled
 
 
 def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions,
@@ -11275,9 +11283,6 @@ def _free(xs: list, lows: list) -> dict[int, Scale]:
     return found
 
 
-MAX_DOMAIN_AXES = 4    # at most sixteen joint reads before requiring a symbolic domain bound
-
-
 def _interval(ctx, op, operands, xs, run):
     """One coordinate per tensor, expanded into every occurrence for actual and synthetic reads."""
     if not ctx.low and ctx.fell is None:
@@ -11298,16 +11303,16 @@ def _interval(ctx, op, operands, xs, run):
 
     free = _free(points, [ctx.low.get(t) for t in inputs])
     if free and primitives.of(op).conditional(op):
-        # A value's monotonicity says nothing about a joint requirement. Check the full box or refuse it.
+        # Inequalities between envelopes need not hold inside even when every vertex passes.
+        # Report concrete endpoint failures; otherwise decline the interval (onset states any dropped box).
         with _isolated():
             if probe(points) is None:
                 return inputs, points, {}, probe, [xs]
             low = [free.get(i, x) for i, x in enumerate(points)]
             if probe(low) is None:
                 return inputs, points, free, probe, [xs, expand(low)]
-        if len(free) > MAX_DOMAIN_AXES:
-            _box_issues(ctx, op, [t.name for t in inputs], free, ["no joint requirement bound"], "over")
-            return inputs, points, {}, probe, [xs]
+        _box_issues(ctx, op, [t.name for t in inputs], free, ["no interior requirement bound"], "over")
+        return inputs, points, {}, probe, [xs]
     else:
         free = _falling(probe, points, free)
     return inputs, points, free, probe, [expand(c) for c in _corners(points, free)]
