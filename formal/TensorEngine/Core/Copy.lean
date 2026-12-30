@@ -138,12 +138,16 @@ def aggregate (xs : List Origin) (deps : List Nat) : Ray :=
   let x := scalar none xs.flatten
   { x with reduced := deps.isEmpty || x.reduced, pos := !xs.isEmpty && xs.all positive }
 
-/-- Only a reduction of one resolved expression along copied axes
-    transports its individual signed summands. -/
-def reduce (xs : List Origin) (deps : List Nat) :=
-  if deps.isEmpty && xs.length == 1 && !xs.flatten.any Ray.block then
-    xs.map fun x => x.map fun a => { a with reduced := true, direct := false }
-  else [[aggregate xs deps]]
+/-- Unresolved blocks may cancel within a reduction itself. Do not
+    turn a marked mixture into a single separation witness without a
+    common positive assignment. Non-block choices (e.g. zero states)
+    remain separate for a copied reduction. -/
+def reduce (xs : List Origin) (deps : List Nat) : Option (List Origin) :=
+  if deps.isEmpty && !xs.flatten.any Ray.block then
+    some (xs.map fun x => x.map fun a => { a with reduced := true, direct := false })
+  else
+    let x := aggregate xs deps
+    if x.block && x.reduced && !x.pos then none else some [[x]]
 
 /-- A join selects one block, not all rays of all blocks at once. Check
     possible pairs separately: an impossible cross term cannot witness
@@ -170,8 +174,10 @@ def opposes (a b : Ray) :=
 def variesApart (a b : Ray) :=
   a.direct && (a.profile.zip b.profile).any fun p => p.1 && !p.2
 
+/-- A block summary may hide a literal contribution or internal
+    opposition. Never rely on disjoint source lists in this case. -/
 def common (a b : Ray) :=
-  ((sources a).isEmpty && (sources b).isEmpty) || (sources a).any (sources b).contains
+  a.block || b.block || ((sources a).isEmpty && (sources b).isEmpty) || (sources a).any (sources b).contains
 
 /-- An unverified scalar sharing sources cannot witness separation by
     syntactic inequality. Require a coordinate or a common strict direction. -/

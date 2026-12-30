@@ -193,6 +193,35 @@ theorem aggregate_sound (xs : Choices) (deps : List Nat) {n : Nat} [NeZero n]
     simp only [aggregate, Bool.and_eq_true, List.all_eq_true] at ok
     exact Finset.sum_pos (fun i _ => law i (ok.2 _ (choice i))) Finset.univ_nonempty
 
+/-- Unresolved block provenance survives an accepted aggregation.
+    If any contribution was marked, or this reduction marks it, every
+    possible piece has the positive certificate required by aggregate_sound. -/
+theorem reduce_sound {xs out : Choices} {deps : List Nat}
+    (ok : reduce xs deps = some out)
+    (block : ∃ x ∈ xs, ∃ a ∈ x, a.block = true) :
+    out = [[aggregate xs deps]] ∧ (aggregate xs deps).block = true ∧
+    (deps = [] ∨ (∃ x ∈ xs, ∃ a ∈ x, a.reduced = true) →
+      ∀ x ∈ xs, positive x = true) := by
+  have hb : xs.flatten.any Ray.block = true := by
+    simp only [List.any_eq_true, List.mem_flatten]
+    grind
+  have keep : (aggregate xs deps).block = true := hb
+  simp only [reduce, hb, Bool.not_true, Bool.and_false, Bool.false_eq_true, ite_false, keep,
+    Bool.true_and] at ok
+  split at ok
+  · contradiction
+  rename_i checked
+  refine ⟨(Option.some.inj ok).symm, keep, ?_⟩
+  intro marked
+  have mark : (aggregate xs deps).reduced = true := by
+    change (deps.isEmpty || (scalar none xs.flatten).reduced) = true
+    rw [Bool.or_eq_true, (scalar_sound _ _).2.1]
+    simp only [List.mem_flatten, show deps.isEmpty = true ↔ deps = [] by cases deps <;> simp]
+    grind
+  have pos : (aggregate xs deps).pos = true := by simpa [mark] using checked
+  simp only [aggregate, Bool.and_eq_true, List.all_eq_true] at pos
+  exact pos.2
+
 /-- At the same assignment, each ordinary factor is positive. A lookup
     has a nonnegative selector with a hit in the contraction fibre. No
     contraction, including one with unit weights, loses an input mark. -/
@@ -307,7 +336,8 @@ theorem route_sound {x y out : Origin} {left right : List Bool}
     (positive (located x left ++ located y right) = true ∨
     (located x left ++ located y right).Pairwise (fun a b =>
       (a.indirect = true ∨ b.indirect = true) →
-      ((sources a = [] ∧ sources b = []) ∨ ∃ k ∈ sources a, k ∈ sources b) →
+      (a.block = true ∨ b.block = true ∨ (sources a = [] ∧ sources b = []) ∨
+        ∃ k ∈ sources a, k ∈ sources b) →
         variesApart a b = true ∨ variesApart b a = true ∨
           (a.ordered = true ∧ b.ordered = true ∧ a.negative = b.negative))) ∧
     ∃ a ∈ out, 0 < (out.map (component a gain)).sum := by
@@ -328,7 +358,7 @@ theorem route_sound {x y out : Origin} {left right : List Bool}
       simpa [hp] using accept.1
     refine Or.inr (good.imp ?_)
     intro a b hab hi shared
-    have hc : common a b = true := by simpa [common] using shared
+    have hc : common a b = true := by simpa [common, or_assoc] using shared
     rcases hi with hi | hi <;> simpa [compatible, hi, hc, or_assoc, and_assoc] using hab
   have sep := accept.2
   simp only [List.all_eq_true, List.any_eq_true] at sep
