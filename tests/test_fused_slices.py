@@ -20,7 +20,7 @@ from tests.cached import cache, copied
 from tests.slope_null import Mean, slopes
 from tests.test_frontend_cases import rendered
 from tensor_engine import ADAM, LION, MUON, SGD, SOAP, derive_for, lint, parameterize, trace
-from tensor_engine.validate import BASE_EPS, _unrefused
+from tensor_engine.validate import BASE_EPS, _unrefused, module_conformance
 from tensor_engine import parts, rescaling, solve
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Assumptions, GradientScale, NotDerived, NotMaximal
 from tensor_engine.calculus import Assignment, Chain, Elementwise, Kronecker, Manifold, Orthogonal, Rotated, RowBlocks
@@ -1039,18 +1039,25 @@ def test_a_spanned_steps_shares_follow_the_largest_blocks_spectrum(step, ranks, 
                          ids=["sgd", "adam"])
 def test_slices_move_at_their_realised_steps(float64, optimizer, base_eps, end):
     """Measured on the module: the hidden slice's delta moves by the rule times its gradient ratio (SGD: derived) or at
-    the rule (Adam); the other end lies outside the band."""
+    the rule (Adam); the other end lies outside the band. Only that row is measured (`module_conformance`'s ``rows``),
+    equal to the full conformance's row at one seed set."""
     traced, d, (a, z) = pooled(optimizer)
     rendered = parameterize(d, optimizer)
     assert not any(rule.refused for rule in rendered.values())
+    row = ("delta", a)
     found = slopes(Pooled, features(), traced, d, _unrefused(rendered), optimizer, ratios=RATIOS, seeds=2,
-                   base_eps=base_eps)
-    engine, slope = found["delta", a]
+                   base_eps=base_eps, rows=[row])
+    engine, slope = found[row]
     ends = {"ratio": engine + (d.grad[a] - d.grad[z]).get("width"), "fill": engine}
     expected, other = ends[end], ends["fill" if end == "ratio" else "ratio"]
     mean = Mean.of(slope)
     assert mean.within(expected), (mean, expected)
     assert mean.rejects(other, at=expected), (mean, other)
+    (axis,) = traced.build_axes
+    full, narrowed = ([c for c in module_conformance(Pooled, features(), traced, d, _unrefused(rendered), optimizer,
+                                                     RATIOS, seeds=2, base_eps=base_eps, **only)[axis]
+                       if (c.quantity, c.name) == row] for only in ({}, {"rows": [row]}))
+    assert narrowed == full != []
 
 
 def stated_sets(d) -> dict[str, bool]:
