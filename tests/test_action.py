@@ -11,7 +11,8 @@ from dataclasses import replace
 
 from tensor_engine import step_constants as sc
 from tensor_engine.action import action_ratio
-from tensor_engine.assumptions import INDEPENDENT_INPUT_COORDINATES, LOOKUP_COLUMN_ACTION, UNDRAWN_ACTION
+from tensor_engine.assumptions import (GAUSSIAN_PROBE_INPUT, INDEPENDENT_INPUT_COORDINATES, LOOKUP_COLUMN_ACTION,
+                                       UNDRAWN_ACTION)
 from tensor_engine.calculus import Elementwise, Identity, Orthogonal
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.newton_schulz import Orthogonaliser
@@ -282,3 +283,20 @@ def test_a_weight_relative_action_is_its_inner_transforms_draw(relative):
     wrapper = relative.transform
     law = replace(_law(16, 24, 4, 0.0), uses=4.0, mean=0.05)
     assert action_ratio(law, wrapper, BETAS) == sc.drawn_action(law, wrapper.inner, BETAS)
+
+
+def test_a_one_use_step_on_a_declared_input_spectrum_reads_it():
+    """One use on a Gaussian input of covariance eigenvalues s (mean 1): SGD's R = E|x|^4 / (E|x|^2 E x^2) =
+    n + 2 mean(s^2), not the equal-variance n + 2; Sign's independent-coordinate form does not apply (the draw)."""
+    n = 24
+    s = np.zeros(n)
+    s[:2] = n / 2
+    for spectrum, expected in ((s, n + 2.0 * n / 2), (np.ones(n), n + 2.0)):
+        context = Context()
+        law = replace(_law(16, n, 1, 0.0, x=sc.Stat(1.0, spectrum=spectrum)), context=context)
+        assert action_ratio(law, Identity(), BETAS) == pytest.approx(expected, rel=1e-12)
+        assert context.stated == [GAUSSIAN_PROBE_INPUT]
+    context = Context()
+    law = replace(_law(16, n, 1, 0.0, x=sc.Stat(1.0, spectrum=s)), context=context)
+    assert action_ratio(law, SIGN, BETAS) == sc.drawn_action(replace(law, context=None), SIGN, BETAS)
+    assert context.stated == [sc.DRAWN_STEP]

@@ -9,10 +9,12 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 import pytest
 import torch
 
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph, Tensor
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.liveness import liveness
+from tensor_engine.onset import zero_at_init
 from tests.test_liveness import BATCH, autograd_support, check, conv_graph, generic_model, random_roots, rounding
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -148,9 +150,6 @@ CASES = {       # name -> (make, every op analytic)
                                                         partial=n.linear(z, n.d)), True),
     "delta_v": (delta("v"), True),
     "delta_q": (delta("q"), True),
-    "spatial_pool": (lambda n, z, x: tokens(n, n.g.spatial_pool(image(n, n.pool[0]._replace(t=z)), "pooled",
-                                            {"kind": "avg", "kernel_size": 2, "stride": 1},
-                                            input_sizes=(BATCH, D, 2, SEQ // 2)), (1, SEQ // 2 - 1)), True),
     "sinkhorn_1x1": (lambda n, z, x: n.g.sinkhorn(n.linear(x, ((r := n.fresh_dim("r", 1)), (c := n.fresh_dim("k", 1)))),
                                                   r, c, "assigned"), True),
 }
@@ -161,6 +160,15 @@ def test_zero_through_op(name):
     make, exact = CASES[name]
     graph, sizes = zero_into(make)
     check(graph, 0, exact, sizes=sizes, seq=SEQ)
+
+
+def test_an_average_pool_of_a_zero_is_refused():
+    """Its divisor counts the window's in-range taps, not proven nonzero: 0 or 0 / 0, neither evaluated nor certified."""
+    graph, _ = zero_into(lambda n, z, x: tokens(n, n.g.spatial_pool(
+        image(n, n.pool[0]._replace(t=z)), "pooled", {"kind": "avg", "kernel_size": 2, "stride": 1},
+        input_sizes=(BATCH, D, 2, SEQ // 2)), (1, SEQ // 2 - 1)))
+    with pytest.raises(DerivationError, match="pooled: computed from constants at init"):
+        zero_at_init(graph)
 
 
 def test_single_score_route_weights_are_a_cancellation_read_live():

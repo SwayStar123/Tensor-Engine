@@ -14,8 +14,9 @@ from .exponents import ONE, Mono, mono_max
 from .graph import Graph
 from .nondegeneracy import onset_of
 from .param_geometry import param_geometry
+from .parameterization import optimizer_refusal
 from .provenance import backward_regimes_at, scoped, zero_set
-from .solve import UNSETTLED_SHARES, Derivation, evaluate_resolved, evaluate_with_shares
+from .solve import UNSETTLED_SHARES, Derivation, eps_sized_for, evaluate_resolved, evaluate_with_shares
 
 # statuses from the most to the least exact
 _STATUSES = ("exact", "upper_bound")
@@ -181,9 +182,13 @@ def _response_degree(optimizer, param, geometry) -> int:
 
 
 def damping(derivation: Derivation, optimizer, steps: int = 3) -> Damping:
-    """Each trained parameter's gradient and update deficit (below its trained update) over the first ``steps``."""
+    """Each trained parameter's gradient and update deficit (below its trained update) over the first ``steps``. Its eps
+    are sized for ``optimizer`` (`solve.eps_sized_for`); a derivation of other steps or eps is refused, as
+    `parameterize` refuses it."""
     with scoped(zero_set(derivation)), fixpoint.memoized():
-        return _damping(derivation, optimizer, steps)
+        if (error := optimizer_refusal(derivation, optimizer)) is not None:
+            raise error
+        return _damping(eps_sized_for(derivation, optimizer), optimizer, steps)
 
 
 def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:

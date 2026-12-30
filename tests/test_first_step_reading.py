@@ -4,6 +4,7 @@ moves its own output at its step-1 update (`validate.first_updates`). The random
 bucket, shrunk: SGD, an un-normed residual attention with d_head growing with the width."""
 import math
 from dataclasses import replace
+from fractions import Fraction
 from functools import cache
 from types import SimpleNamespace
 
@@ -214,6 +215,18 @@ def test_opposite_sides_merge_to_undetermined_along_an_axis():
     assert _merged(("delta", "y"), upper, lower, "width").side == UNDETERMINED
     with pytest.raises(DerivationError, match="both sides"):
         _merged(("delta", "y"), upper, lower)
+
+
+def test_an_axis_merge_keeps_a_lifted_upper_bounds_own_floor():
+    """A typed upper bound already merged with a raising lift keeps its floor (or none) against a floored one; a raw
+    lift, which has none of its own, keeps the other's."""
+    low, high = Mono.of(width=-1), Mono.of(width=Fraction(-1, 2))
+    key, lift = ("delta", "y"), Bound(LOWER, "lifted", lift=Fraction(1))
+    for own in (None, low):
+        lifted = _merged(key, Bound(UPPER, "typed", floor=own), lift)
+        merged = _merged(key, lifted, Bound(UPPER, "unbuilt", floor=high), "width")
+        assert (merged.side, merged.lift, merged.floor) == (UPPER, Fraction(1), own)
+    assert _merged(key, lift, Bound(UPPER, "unbuilt", floor=high), "width").floor == high
 
 
 def test_own_refuses_a_leading_use_whose_bound_is_undetermined(monkeypatch):

@@ -1418,7 +1418,7 @@ def ns_divided_difference(steps: int, s: float, t: float) -> float:
     return QUINTIC_DIVIDED_DIFFERENCE.evaluate(steps=steps, s=s, t=t)
 
 
-def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
+def spectrum_of(stat: Stat | None, n: int) -> np.ndarray:
     """The relative eigenvalues (mean 1) of the covariance of ``stat``'s ``n`` feature coordinates: the probe's measured
     spectrum when it has one for this many features, else flat (independent coordinates)."""
     s = None if stat is None else stat.spectrum
@@ -1440,8 +1440,8 @@ DRAWN_STEP = Stated(
 
 
 def _row_scale(law: GradientLaw) -> np.ndarray:
-    """The rows' relative variances in a draw: the signal's coordinate profile, else its covariance spectrum (`_spectrum`)."""
-    spectrum = _spectrum(law.delta, law.rows)
+    """The rows' relative variances in a draw: the signal's coordinate profile, else its covariance spectrum (`spectrum_of`)."""
+    spectrum = spectrum_of(law.delta, law.rows)
     if law.delta.profile is None:
         return spectrum
     if not np.allclose(spectrum, 1.0):
@@ -1485,12 +1485,12 @@ def _draw(law: GradientLaw, rng: np.random.Generator):
         # the uses' correlations are colourings of the Gaussian signals and inputs: G = Delta X^T with both coloured, so a
         # part shared by all uses is a spike above the bulk
         return (draw(coh.signals, coh.batch, m, rng, _row_scale(law)),
-                draw(coh.inputs, coh.batch, int(law.cols), rng, _spectrum(law.x, int(law.cols))))
+                draw(coh.inputs, coh.batch, int(law.cols), rng, spectrum_of(law.x, int(law.cols))))
     if _many_uses(law):                                  # the sum is an i.i.d. Gaussian matrix
         g = rng.standard_normal((m, int(law.cols)))
-        return g * np.sqrt(np.outer(_row_scale(law), _spectrum(law.x, int(law.cols)))), None
+        return g * np.sqrt(np.outer(_row_scale(law), spectrum_of(law.x, int(law.cols)))), None
     return (rng.standard_normal((m, k)) * np.sqrt(_row_scale(law))[:, None],
-            rng.standard_normal((int(law.cols), k)) * np.sqrt(_spectrum(law.x, int(law.cols)))[:, None])
+            rng.standard_normal((int(law.cols), k)) * np.sqrt(spectrum_of(law.x, int(law.cols)))[:, None])
 
 
 def gradient_spectrum(law: GradientLaw) -> tuple[np.ndarray, float]:
@@ -1745,7 +1745,7 @@ def _span_action(law: GradientLaw, transform, betas) -> float:
         law.context.state(DRAWN_STEP)
     rng = np.random.default_rng(0)
     m, n, k = law.rows, int(round(law.cols)), int(round(law.uses))
-    spectrum = _spectrum(law.x, n)
+    spectrum = spectrum_of(law.x, n)
     bartlett = np.tril(rng.standard_normal((m, m)), -1) + np.diag(np.sqrt(rng.chisquare(k - np.arange(m))))
     factor = np.sqrt(_row_scale(law))[:, None] * bartlett
     y = rng.standard_normal((m, n)) * np.sqrt(spectrum)

@@ -181,7 +181,8 @@ def _unset_markers(traced, ratios, values: Mapping[str, float]) -> str:
     unset = [name for name in reached if name not in values]
     bare = [name for name in reached if name in values and not hasattr(values[name], "ratios")]
     stale = {name: values[name].ratios for name in reached if name in values and hasattr(values[name], "ratios")
-             and any(ratios.get(axis) != r for axis, r in values[name].ratios.items())}
+             and any(ratios.get(axis, 1) != values[name].ratios.get(axis, 1)     # an unnamed axis: not moved
+                     for axis in {*ratios, *values[name].ratios})}
     found = []
     if unset:
         found.append(f"markers {unset} are unset")

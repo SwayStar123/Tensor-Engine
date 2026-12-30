@@ -2232,6 +2232,12 @@ INDEPENDENT_INPUT_COORDINATES = Stated(
     "with the uses' correlation S: ties between them (a fixed norm, a covariance along fixed axes) are not read, and "
     "non-Gaussian entries at partially correlated uses take Gaussian moments beyond their own kurtosis.")
 
+GAUSSIAN_PROBE_INPUT = Stated(
+    "Gaussian probe input",
+    "A one-use first step's action (`action.action_ratio`) on an input of declared covariance spectrum s "
+    "(`SpectralProbe`, mean 1) reads it as Gaussian of that covariance, or as independent coordinates of its "
+    "kurtosis and those variances: linear in the gradient, R = n + (kurtosis - 1) mean(s^2).")
+
 LOOKUP_COLUMN_ACTION = Stated(
     "lookup column action",
     "A first step on a lookup's gradient without a closed action (`action.action_ratio`: no declared map, a polar step "

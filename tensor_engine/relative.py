@@ -111,6 +111,9 @@ class Relative(Wrapper):
     def entry(self, g, fi, fo):
         return ONE if self.normalised else self.inner.entry(g, fi, fo)
 
+    def entry_crossovers(self, tensor, geometry):
+        return () if self.normalised else self.inner.entry_crossovers(tensor, geometry)
+
     def below_damping_degree(self):
         inner = self.inner.below_damping_degree()
         return 0 if self.normalised and inner is not None else inner

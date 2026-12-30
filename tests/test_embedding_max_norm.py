@@ -14,7 +14,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, SGD, Sphere, derive, derive_for, torch_ops
 from tensor_engine import frontend
 from tensor_engine.codegen import generate
-from tensor_engine.exponents import Mono
+from tensor_engine.exponents import Mono, mono_min
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import _build_check_graph, trace
 from tensor_engine.graph import Graph, Param
@@ -590,6 +590,36 @@ def test_a_zero_init_table_under_sgd_reports_the_sup_norm_ball():
     (issue,) = _ball_issues(derivation)
     assert "sqrt(log n) along width" in issue
     assert not any("norm ball" in s.name for s in derivation.stated)
+
+
+def _min_of(*monos):
+    return mono_min([Mono.of(**m) for m in monos])
+
+
+def test_a_ball_that_binds_only_where_axes_grow_together_is_not_stated_inactive():
+    """min(2w - d, 2d - w) falls along each axis alone and grows along width = depth."""
+    sigma = _min_of({"width": Fraction(3, 2), "depth": -1}, {"width": Fraction(-3, 2), "depth": 2})
+    issues, stated = _ball_outcome(2.0, sigma, depth=True)
+    (issue,) = issues
+    assert "coefficients not derived" in issue and not stated
+    assert "binds along the joint ray depth=1, width=1" in issue
+    shrinking = _min_of({"width": Fraction(1, 2), "depth": -2}, {"width": Fraction(-5, 2), "depth": 1})
+    assert _ball_outcome(2.0, shrinking, depth=True) == ([], ["norm ball inactive"])
+
+
+def test_a_norm_that_is_theta_one_only_where_axes_grow_together_clips_at_most_a_constant():
+    sigma = _min_of({"width": Fraction(1, 2), "depth": -1}, {"width": Fraction(-3, 2), "depth": 1})
+    assert _ball_outcome(2.0, sigma, depth=True) == ([], ["norm ball clips at most O(1)"])
+
+
+def test_a_sup_norm_that_is_theta_one_on_a_joint_ray_of_growing_length_is_not_derived():
+    """min(w - d, d - w) is Theta(1) only along width = depth, where the columns' length grows."""
+    issues, stated = _ball_outcome(float("inf"), _min_of({"width": 1, "depth": -1}, {"width": -1, "depth": 1}),
+                                   depth=True)
+    (issue,) = issues
+    assert "sqrt(log n) along the joint ray depth=1, width=1" in issue and not stated
+    shrinking = _min_of({"width": 1, "depth": -2}, {"width": -2, "depth": 1})
+    assert _ball_outcome(float("inf"), shrinking, depth=True) == ([], ["norm ball inactive"])
 
 
 def test_a_norm_ball_needs_a_finite_radius():

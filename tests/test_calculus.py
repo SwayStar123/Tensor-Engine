@@ -24,8 +24,8 @@ from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.claims.core import beta_hypotheses
 from tensor_engine.relative import Relative
-from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal, UnitRMS
-from tensor_engine.filter_transforms import AdEMAMix
+from tensor_engine.update_norms import ADAFACTOR, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS
+from tensor_engine.filter_transforms import AdEMAMix, Corrected
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests import references as ref
@@ -927,3 +927,28 @@ def test_param_groups_refuse_betas_outside_the_claims_naming_the_claim():
     build((0.9, 0.99))
     with pytest.raises(DerivationError, match="claim adam_step_bound's hypothesis"):
         build((0.9, 0.0))
+
+
+def test_grafts_and_wrappers_carry_their_parts_size_crossovers():
+    """A graft's eps is its parts' min and its size the norm part's, a wrapper's entry is its inner's: each holds only
+    where the part's does. A fixed entry (PostSecondMoment's, UnitRMS by the step's own RMS) has no entry crossover."""
+    name, geometry = "b_in", param_geometry(mlp())["b_in"]
+    geometry = dataclasses.replace(geometry, base_fan_in=64, base_fan_out=16, base_uses=8)
+    soap, sign, adam = Rotated(), SignOrthogonal(), Elementwise()
+    damped, sized = soap.eps_crossovers(name, geometry), sign.entry_crossovers(name, geometry)
+    assert damped and sized                                                       # planted: each part has one
+    for graft in (Grafted(soap, adam), Grafted(adam, soap), Grafted(soap, soap)):
+        assert graft.eps_crossovers(name, geometry) == damped, graft.name
+    assert Grafted(sign, adam).entry_crossovers(name, geometry) == sized
+    assert Grafted(adam, sign).entry_crossovers(name, geometry) == ()              # the direction's size is not read
+    assert Corrected(sign).entry_crossovers(name, geometry) == sized
+    assert set(sized) <= set(PostSecondMoment(Corrected(sign)).eps_crossovers(name, geometry))
+    assert UnitRMS(sign).entry_crossovers(name, geometry) == ()                    # full rank over full rank: exact
+    one = SignOrthogonal(rank="one")                # its entry over the full-rank one's: the latter's crossover too
+    assert not one.entry_crossovers(name, geometry) and UnitRMS(one).entry_crossovers(name, geometry) == sized
+    assert Relative(sign, normalised=False).entry_crossovers(name, geometry) == sized
+    for fixed in (PostSecondMoment(sign), UnitRMS(sign, by="actual"), Relative(sign, normalised=True)):
+        assert fixed.entry(ONE, geometry.read_fan_in, geometry.fan_out) == ONE
+        assert fixed.entry_crossovers(name, geometry) == ()
+    clean = Grafted(adam, adam)
+    assert clean.eps_crossovers(name, geometry) == clean.entry_crossovers(name, geometry) == ()

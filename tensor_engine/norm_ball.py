@@ -9,7 +9,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .assumptions import NotDerived, Stated
-from .exponents import mono_max
+from .exponents import ONE, mono_max, nonnegative_ray, ray_label, witness
 
 if TYPE_CHECKING:
     from .graph import Graph, Op
@@ -63,11 +63,16 @@ def renorm(op: Op, xs: list, stored, multiplier: float) -> None:
     torch_ops.renorm_columns_(stored, columns, multiplier, op.param.ball.radius, op.param.ball.p, axis)
 
 
+def _along(ray: Mapping, coordinates: list[str]) -> str:
+    """The axes a verdict holds along alone, else the joint ray it was found on."""
+    return ", ".join(coordinates) if coordinates else f"the joint ray {ray_label(ray)}"
+
+
 def ball_effects(graph: Graph, scales: dict[str, ParamScales]) -> tuple[list[NotDerived], list[Stated]]:
     """(issues, stated) for the graph's norm balls. ``scales`` are those of the effective weight, which is what the ball
     constrains (a lookup's output factor acts after the renormalisation). The column norm's exponent against the fixed
-    radius, per scaling axis of the graph: positive along some axis binds there (not derived); strictly negative along
-    every axis is inactive (stated); otherwise Theta(1) along some axis, so the ball clips by at most an O(1) factor
+    radius, on every ray of the graph's scaling axes (joint growth included): positive on some ray binds there (not
+    derived); negative on every ray is inactive (stated); otherwise the ball clips by at most an O(1) factor
     (exponents unchanged, stated). At p = inf, Theta(1) entries over a growing length (Gaussian init, SGD or Muon
     updates) can have a sup norm growing like sqrt(log n), so that case is not derived."""
     issues, stated = [], []
@@ -83,24 +88,27 @@ def ball_effects(graph: Graph, scales: dict[str, ParamScales]) -> tuple[list[Not
                                  f"radius {ball.radius:g} clips nothing.", at=(name,)))
             continue
         norm = mono_max(entries) + param.fan_out * ball.exponent
-        binding = [a for a in axes if norm.get(a) > 0]
-        log_growth = [a for a in axes if ball.p == float("inf") and param.fan_out.get(a) > 0 and norm.get(a) == 0]
+        binding = witness(norm, ONE)
+        log_growth = (nonnegative_ray(norm, axes, growing=param.fan_out)
+                      if binding is None and ball.p == float("inf") else None)
         where = (f"{name}'s columns have {ball.p:g}-norm scale {norm} against the fixed radius {ball.radius:g} "
                  "of their norm ball")
         if binding:
-            issues.append(NotDerived(f"coefficients not derived: {where}, which binds along {', '.join(binding)}; the "
+            along = _along(binding, [a for a in axes if norm.get(a) > 0])
+            issues.append(NotDerived(f"coefficients not derived: {where}, which binds along {along}; the "
                                      "rules read the table as unclipped", (name,)))
         elif log_growth:
+            along = _along(log_growth, [a for a in axes if param.fan_out.get(a) > 0 and norm.get(a) == 0])
             issues.append(NotDerived(f"coefficients not derived: {where}; Theta(1) entries (Gaussian init, SGD or Muon "
-                                     "updates) can have a sup norm growing like sqrt(log n) along "
-                                     f"{', '.join(log_growth)}, so whether the ball binds is not derived", (name,)))
-        elif axes and all(norm.get(a) < 0 for a in axes):
+                                     f"updates) can have a sup norm growing like sqrt(log n) along {along}, so "
+                                     "whether the ball binds is not derived", (name,)))
+        elif axes and nonnegative_ray(norm, axes) is None:
             stated.append(Stated("norm ball inactive", f"The columns' {ball.p:g}-norm shrinks along every one of the "
                                  f"graph's scaling axes, so the radius {ball.radius:g} clips nothing at large sizes; "
                                  "whether it clips at the base sizes (the radius against the tuned base constants) is "
                                  f"not determined, {untransferred}.", at=(name,)))
         else:
-            shrinking = any(norm.get(a) < 0 for a in axes)
+            shrinking = witness(ONE, norm) is not None
             stated.append(Stated("norm ball clips at most O(1)", f"The columns' {ball.p:g}-norm is Theta(1) along "
                                  f"some of the graph's scaling axes against the radius {ball.radius:g}, so the ball "
                                  "clips by at most an O(1) factor and the exponents are unchanged; whether it clips "

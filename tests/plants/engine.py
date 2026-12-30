@@ -36,7 +36,7 @@ from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import AVERAGED, SUMMED, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.model_zoo.models import mlp, transformer
-from tensor_engine.onset import DegenerateInit, onset, rows_recur
+from tensor_engine.onset import DegenerateInit, onset, rows_recur, zero_at_init
 from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets, of,
                                       forward_homogeneity_theorem)
@@ -923,7 +923,92 @@ def _normed_rows(encoding: str = "one_hot", growing: bool = False) -> bool:
     return rows_recur(g, "M")
 
 
+def _unevaluated(cancels: bool = True) -> Graph:
+    """b * b - 1 of b = sigmoid(h + 1), a constant at init the engine does not evaluate (``cancels``), or b * W x."""
+    g = Graph()
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    b = g.act(g.offset(g.linear(x, d, "Z", zero_init=True), "a", value=1.0), "sigmoid", "b")
+    g.loss(g.mul(g.offset(g.mul(b, b, "m"), "q", value=-1.0) if cancels else b, g.linear(x, d, "W"), "out"))
+    return g
+
+
+def _normed_constant(kind: str) -> Graph:
+    """U norm(h + 1) at h = 0: LayerNorm centres the constant to an exact 0; RMS norm keeps it 1."""
+    g = Graph()
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    b = g.norm(g.offset(g.linear(x, d, "Z", zero_init=True), "a", value=1.0), "b", gain=False, kind=kind)
+    g.loss(g.linear(g.linear(b, d, "U"), g.dim("out"), "V"))
+    return g
+
+
+def _constant_stream(constant: bool = True) -> Graph:
+    """A zero-init stream whose blocks write c + 1 (``constant``): summed over depth, a constant at init it does not
+    evaluate; or W x."""
+    g = Graph()
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    s = g.stream(g.linear(x, d, "Z", zero_init=True), "s", depth=Mono.of(depth=1))
+    write = (g.offset(g.linear(x, d, "Y", zero_init=True), "c", value=1.0) if constant else g.linear(x, d, "W"))
+    g.loss(g.linear(g.residual(s, write, "res"), g.dim("out"), "V"))
+    return g
+
+
+def _moved_bias(moved: bool = True) -> Graph:
+    """norm(Z x + b) over d, Z frozen at zero: b zero-init (``moved``), its step-1 gradient one value along d (the
+    loss reads s and n only through their mean over d, and the norm passes none), so n stays an exact 0; or drawn."""
+    g = Graph()
+    x, p, d, out = g.input("x", g.dim("in")), g.dim("p", base_size=2), g.dim("d", width=1), g.dim("out")
+    h = g.linear(x, (p, d), "Z", zero_init=True)
+    g.freeze("Z")
+    s = g.bias(h, "b", dims=(p, d), zero_init=moved)
+    n = g.norm(s, "n", gain=False, kind="layer")
+    mean = (lambda t, name: g.feature_reduce(t, (d,), (p,), name, "mean", (-1,), False))
+    g.loss(g.add(g.linear(mean(s, "ms"), out, "V"), g.linear(mean(n, "mn"), out, "U"), "o"))
+    return g
+
+
+def _padded(overlap: bool = True) -> Graph:
+    """a = Z x + 1 on a one-wide spatial axis, zero-padded on the left and on the right: their product [0, a] [a, 0]
+    is exactly 0 (``overlap``); one padding alone keeps a."""
+    g = Graph()
+    w = g.dim("width", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    s = g.reshape(g.offset(g.linear(x, w, "Z", zero_init=True), "a", value=1.0), (w,), "s")
+    s.producer.attrs.update(physical_shape=("batch", w, 1, 1), source_batch_axis=0)
+    shape = {"input_shape": ("batch", w, 1, 1), "input_sizes": (2, 32, 1, 1)}
+    left = g.spatial_transform(s, "left", ("pad", (1, 0), 0.0), **shape)
+    m = g.mul(left, g.spatial_transform(s, "right", ("pad", (0, 1), 0.0), **shape), "m") if overlap else left
+    t = g.reshape(m, m.dims, "t")
+    t.producer.attrs.update(physical_shape=("batch", 2, w), source_batch_axis=0)
+    out = g.dim("out")
+    g.loss(g.add(g.linear(t, out, "U"), g.linear(x, out, "V"), "o"))
+    return g
+
+
+def _zeroed_draw() -> Graph:
+    """(r + b)^2 - r^2 of r = sigmoid(Z x + 1) and a drawn bias b: exactly 0 where b is zeroed at init (``zero=``)."""
+    g = Graph()
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    r = g.act(g.offset(g.linear(x, d, "Z", zero_init=True), "a", value=1.0), "sigmoid", "r")
+    b = g.bias(r, "b", zero_init=False)
+    q = g.add(g.mul(b, b, "m"), g.scale(g.mul(r, r, "r2"), Mono(), "minus", base_factor=-1.0), "q")
+    g.loss(g.mul(q, g.linear(x, d, "V"), "out"))
+    return g
+
+
 STRUCTURE = {
+    "tensor_engine.onset:onset": (
+        Plant(lambda: onset(_unevaluated()), lambda: onset(_unevaluated(False)), raises=DerivationError),
+        Plant(lambda: onset(_moved_bias()), lambda: onset(_moved_bias(False)), raises=DerivationError)),
+    "tensor_engine.onset:_values.<locals>.rule": (
+        Plant(lambda: zero_at_init(_unevaluated()), lambda: zero_at_init(_unevaluated(False)), raises=DerivationError),
+        Plant(lambda: zero_at_init(_normed_constant("layer")), lambda: zero_at_init(_normed_constant("rms")),
+              raises=DerivationError),
+        Plant(lambda: zero_at_init(_padded()), lambda: zero_at_init(_padded(False)), raises=DerivationError),
+        Plant(lambda: zero_at_init(_zeroed_draw(), ("b",)), lambda: zero_at_init(_zeroed_draw()),
+              raises=DerivationError)),
+    "tensor_engine.onset:_values.<locals>.combine": Plant(lambda: zero_at_init(_constant_stream()),
+                                                          lambda: zero_at_init(_constant_stream(False)),
+                                                          raises=DerivationError),
     "tensor_engine.onset:rows_recur": (Plant(lambda: _normed_rows("dense"), _normed_rows),
                                        Plant(lambda: _normed_rows(growing=True), _normed_rows)),
     "tensor_engine.onset:Onset.check": (

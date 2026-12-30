@@ -22,26 +22,28 @@ exact at finite width (the realised Gram's fluctuation is inside it); the coordi
     where the signal draws span the inputs (min(m, rank(Gamma S)) = rank(S)); E s_q^2 = 1 - min(m, rank Gamma) / K
     for uncorrelated inputs (S = I), the projection on the signals' row space averaged over the uses
     (`use_kernels.rank`; independent copies of the uses multiply the ranks).
-  * a rank-one gradient (one use) of a step along G or Sign(G) (`Transform.one_use_direction`), exact for any input
-    law: E ||x||^(2p + 2) / (E ||x||^2p E x^2) for the step's degree p in G, its output's gradient grade where that is
-    one (n + kappa - 1 linear, n scale-free), and E ||x||_1^2 / (E nnz(x) E x^2) =
-    (1 + (n - 1) (E|x|)^2 / E x^2) / P(x != 0) for Sign(G).
+  * a rank-one gradient (one use) of a step along G or Sign(G) (`Transform.one_use_direction`):
+    E ||x||^(2p + 2) / (E ||x||^2p E x^2) for the step's degree p in G, its output's gradient grade where that is one
+    (n scale-free, exact for any input law; n + kappa - 1 linear, on a probe's spectrum s n + (kappa - 1) mean(s^2),
+    stated `GAUSSIAN_PROBE_INPUT`), and E ||x||_1^2 / (E nnz(x) E x^2) = (1 + (n - 1) (E|x|)^2 / E x^2) / P(x != 0)
+    for Sign(G) (independent coordinates: on a spectrum, the draw).
   * a lookup's one-hot input selects one column c(q): R = A E_q ||U e_c(q)||^2 / E ||U||_F^2 over its A active columns.
     Sign: 1 (unit entries in every active column); polar with m >= the columns: 1 (unit columns); linear: the
     count-weighted column energy over the mean one (`step_constants.Column.selected`), a population mean adding the
     same energy to every column. Elsewhere the selected column is read at the active columns' average energy, 1
     (stated `LOOKUP_COLUMN_ACTION`): the size bias of a column many uses select is not read.
-Elsewhere on dense inputs (no declared map, a population mean, a probe's input spectrum, a polar step on correlated
-uses past its rank, a mixed or non-unit grade) the step is read on the gradient's draw (`step_constants.drawn_action`,
+Elsewhere on dense inputs (no declared map, a population mean, a probe's input spectrum on many uses or Sign, a polar
+step on correlated uses past its rank, a mixed or non-unit grade) the step is read on the gradient's draw (`step_constants.drawn_action`,
 stated `DRAWN_STEP`), or, where the draw cannot read it, as isotropic (stated `UNDRAWN_ACTION`)."""
 from __future__ import annotations
 
 import numpy as np
 
-from .assumptions import FIRST_STEP_COHERENCE_RATIOS, INDEPENDENT_INPUT_COORDINATES, LOOKUP_COLUMN_ACTION
+from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_PROBE_INPUT, INDEPENDENT_INPUT_COORDINATES,
+                          LOOKUP_COLUMN_ACTION)
 from .calculus import OneUseDirection, StepMap
 from .errors import FirstStepRefused
-from .step_constants import drawn_action, expected_f2, noise_f2, profile_active, sign_mean
+from .step_constants import drawn_action, expected_f2, noise_f2, profile_active, sign_mean, spectrum_of
 from .use_kernels import Uses, equicorrelated_spectrum, rank
 
 
@@ -62,7 +64,7 @@ def action_ratio(law, transform, betas) -> float:  # boundary: float — numeric
             ratio = _polar(law)
     if ratio is None:
         return drawn_action(law, transform, betas)
-    _state(law, INDEPENDENT_INPUT_COORDINATES)
+    _state(law, INDEPENDENT_INPUT_COORDINATES if law.x.spectrum is None else GAUSSIAN_PROBE_INPUT)
     return ratio
 
 
@@ -81,12 +83,17 @@ def _rank_one(law, transform) -> float | None:
     x, n = law.x, law.cols
     direction = transform.one_use_direction
     if direction is OneUseDirection.SIGN:
+        if x.spectrum is not None:      # its independent-coordinate form: read on the draw
+            return None
         zero = x.atom.mass if x.atom is not None and x.atom.zero else 0.0
         return (1.0 + (n - 1) * x.abs ** 2 / x.rms ** 2) / (1.0 - zero)
     degree = _degree(transform)
     if direction is not OneUseDirection.GRADIENT or degree is None:
         return None
-    return n + x.kurt - 1.0 if degree == 1 else float(n)
+    if degree == 0:
+        return float(n)
+    spread = 1.0 if x.spectrum is None else float(np.mean(spectrum_of(x, int(n)) ** 2))
+    return n + (x.kurt - 1.0) * spread
 
 
 def _entrywise(law, step_map) -> float:

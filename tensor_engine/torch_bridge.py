@@ -21,7 +21,7 @@ from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
 from .sde import BASE_RECORDS, DOMINANT_EPS, FILTER_BASE, HYBRID_LIMIT, Undetermined, base_of
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
-from .primitives.route import Run
+from .primitives.route import Run, executed_steps
 from .roles import stream_sides
 from .solve import refreshed
 from .errors import DerivationError, UnsupportedMeasurementError
@@ -61,9 +61,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders. ``base_steps``: the base run's
     executed steps, or its trainer's rule for them (`route.Run`), required with a rule whose decay reading a declared
     run chose (`decay_reading.DecayRun`): base lr, weight decay and steps must be that run's, and the sizes within the
-    reading's range; and to transfer an eps resting on a located selection tail across moving counts
-    (`route.SelectionTail`: a `route.Run` gives each build's executed steps by the trainer's rule, a pair (base run's,
-    this build's) gives them as run).
+    reading's range at this build's steps (`route.executed_steps`); and to transfer an eps resting on a
+    located selection tail across moving counts (`route.SelectionTail`: a `route.Run` gives each build's executed steps
+    by the trainer's rule, a pair (base run's, this build's) gives them as run).
     Each base value (lr, eps, betas, weight decay) is one for every parameter or a mapping from engine name to that
     parameter's own (a torch optimizer's groups, `stock_reading.read_optimizer`): its coefficients scale its own base,
     and every check against a base (decided betas and eps, a decay run, a declared coupled lambda) reads its own.
@@ -177,8 +177,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["eps"] = rendered_eps
         no_decay = own_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, own_decay)
-        if chosen:
-            outside = _decay_range(rule, ratios, group["lr"], own_lr, group["weight_decay"], run_steps)
+        if chosen:     # the retention reads this build's steps, the record above the base run's
+            runs = executed_steps(branch_reference or {}, ratios if branch_ratios is None else branch_ratios,
+                                  base_steps, rule.step_positions)
+            outside = runs if isinstance(runs, str) else _decay_range(rule, ratios, group["lr"], own_lr,
+                                                                      group["weight_decay"], float(runs[1]))
             if outside:
                 raise DerivationError(f"{name}: weight_decay is undetermined in c at these sizes: {outside} "
                                       f"(`decay_reading.holds_at`, run {chosen[0].reason})")
