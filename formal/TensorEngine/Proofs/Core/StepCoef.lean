@@ -92,7 +92,7 @@ private theorem orderIndex_mem (xs : List (String × String)) (key : String × S
   cases xs with
   | nil => simp [orderIndex]
   | cons x xs =>
-    have eq := (AdamCredit.indexed ((x :: xs).map (·, ()))).property
+    have eq := (AdamCompile.materialized ((x :: xs).map (·, ()))).property
     simp only [orderIndex, List.isEmpty_cons, Bool.false_eq_true, ite_false, Option.bind_some,
       eq, indexed_mem, List.contains_iff_mem]
 
@@ -503,7 +503,8 @@ namespace TensorEngine.Core.AdamCredit
 open Cert TensorEngine.Rules
 
 /-- In particular, a strict coefficient using the reading with no
-    premise-table credit has the trained order proof, even for eps. -/
+    premise-table credit has the trained order proof, even for eps.
+    This credits a row; the coefficient also relies on the LP and declared attainment. -/
 theorem verdict_sound {c : Cert.Cert} {d : Derived} {name out : String} (strict : c.whatIf = [])
     (read : (name,out) ∈ d.rows) (due : claimless name = false)
     (old : creditFault c .upper [out] (d.premises.map (·.premise)) name ≠ none)

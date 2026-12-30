@@ -2664,6 +2664,8 @@ def _check_trainer_groups(trainer, d, e):
         mu = rules[name].multiplier.value(traced.ratios(traced.bases))
         op, = [op for op in d.graph.ops if op.param is not None and op.param.name == name]
         divisor = -d.params[name].sigma.get("width") - (op.factor.get("width") if op.has_factor else 0)
+        assert list(map(Fraction, by_name[name]["adPowers"].split(":"))) == [
+            e.steps[kind, name] for kind in ("lr", "eps", "wd")]
         assert list(map(Fraction, by_name[name]["adGauge"].split(":"))) == [s, mu, divisor]
         assert list(map(Fraction, by_name[name]["adGroup"].split(":"))) == [
             Fraction(init) * Fraction(mu), Fraction(group["lr"]) / s, Fraction(group["eps"]) * s]
@@ -2710,7 +2712,7 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
     with pytest.raises(core.CoreError, match="seed"):
         core.ask("adam-compile\n" + e.text.replace(" seed=1 ", " seed=width:3 "))
     for field in ("adDecay", "adGroup", "adGauge", "adBase", "adSetup", "adBetas", "adStep", "adInit",
-                  "adReduction", "adUnscaled", "adLookup"):
+                  "adReduction", "adUnscaled", "adLookup", "adPowers"):
         with pytest.raises(core.CoreError, match=field):
             core.ask("adam-compile\n" + re.sub(f" {field}=\\S+", "", e.text, count=1))
     rates = (0.25, 0.5, 0.75, 1., 0.75, 0.25, 0.)
@@ -2730,6 +2732,11 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
     for other in (scheduled, decayed, both, stream):
         assert core.ask("adam-compile\n" + other.text) == "closed"
     _, (changing,) = emit(batch="shuffled")
+    for original in (both, stream):
+        bank = re.search(r" adPowers=\S+", original.text)[0]
+        for invalid in (" adPowers=-:0:0", " adPowers=0:-:0", " adPowers=0:0:-", bank + bank):
+            with pytest.raises(core.CoreError, match="adPowers"):
+                core.ask("adam-compile\n" + original.text.replace(bank, invalid, 1))
     bad_decay = re.sub(r" adDecay=\S+", " adDecay=0", both.text)
     short = re.sub(r" adSchedule=\S+", " adSchedule=1/2,1", both.text)
     wrong_size = stream.text.replace("Order%3A%3A1%3A2", "Order%3A%3A1%3A3")
@@ -3051,3 +3058,105 @@ def test_trainer_links_grouped_rotary_attention_by_its_index_program():
     assert bad != e.text
     with pytest.raises(core.CoreError, match="no local rule.*pow"):
         core.ask("adam-compile\n" + bad)
+
+
+def _gated_trainer(scale=None):
+    """Residual product downstream of an optional, explicitly scaled attention branch."""
+    from torch import nn
+
+    class Model(nn.Module):
+        def __init__(self, d):
+            super().__init__()
+            self.x = nn.Embedding(11, d)
+            if scale is not None:
+                self.n = nn.RMSNorm(d)
+                self.q, self.k, self.h, self.o = (nn.Linear(d, d, bias=False) for _ in range(4))
+            self.m = nn.RMSNorm(d)
+            self.u, self.v = (nn.Linear(d, 2 * d, bias=False) for _ in range(2))
+            self.w, self.t = nn.Linear(2 * d, d, bias=False), nn.RMSNorm(d)
+            self.r = nn.Linear(d, 11, bias=False)
+
+        def forward(self, input_1):
+            x = self.x(input_1)
+            if scale is not None:
+                b, t, _ = x.shape
+                y = self.n(x)
+
+                def heads(z):
+                    return z.reshape(b, t, -1, 4).transpose(1, 2)
+
+                q, k, v = heads(self.q(y)), heads(self.k(y)), heads(self.h(y))
+                a = nn.functional.scaled_dot_product_attention(q, k, v, is_causal=True, scale=scale)
+                x = x + self.o(a.transpose(1, 2).reshape(b, t, -1))
+            m = self.m(x)
+            return self.r(self.t(x + self.w(nn.functional.silu(self.u(m)) * self.v(m))))
+
+    return _trainer(Model)
+
+
+@needs_core
+def test_trained_order_does_not_make_a_zero_multiplier_an_attained_power():
+    import torch
+
+    for scale in (0.5, 0.):
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(127)
+            trainer = _gated_trainer(scale)
+        for t in (trainer, replace(trainer, batch="Order::3:2")):
+            d, (e,) = _emit_trainer(t)
+            assert not d.unresolved
+            assert re.findall(r" adFactor=(\S+)", e.text) == [str(Fraction(scale))]
+            # Both real-valued programs close. Only the nonzero factor admits order credit.
+            assert core.ask("adam-compile\n" + e.text) == "closed"
+            report, = certificate.check([e])
+            for kind in ("grad", "eps"):
+                for name in ("q.weight", "k.weight"):
+                    key = kind, name
+                    assert e.steps[key] == -1
+                    if scale:
+                        assert report.steps[key] == "certified"
+                        assert "mul_backward" in report.step_reads[key][0]
+                    else:
+                        assert report.step_blockers[key] == ("credit mul_backward", True)
+
+
+@needs_core
+def test_refused_bank_cannot_supply_an_unbound_training_power():
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM
+    from tensor_engine.calculus import Chain
+
+    class Extra(Chain):
+        contract_key = "review@1"
+
+        def weight_decay(self, r, lr, radius="update"):
+            return r.sigma * -2
+
+    opt = Extra(ADAM.transform, "adam")
+    trainer = _gated_trainer()
+    trainer = replace(trainer, groups=replace(trainer.groups, optimizer=opt, base_weight_decay=.125),
+                      schedule=(.5, 1., 1., .75, .5, .25, .125))
+
+    def derive():
+        d = derive_for(trainer.traced.graph, opt)
+        solve.decide(d, DECAY_EQUILIBRIUM, Decision.FAILED, "readout retention unbounded")
+        return d
+
+    for t in (trainer, replace(trainer, batch="Order::3:2")):
+        _, (e,) = certificate.emit(derive, opt, trainer=t)
+        key = "wd", "r.weight"
+        assert e.steps[key] == 2
+        forged = replace(e, text=e.text.replace("coef wd r.weight 2", "coef wd r.weight 1"))
+        assert sum(a != b for a, b in zip(e.text, forged.text, strict=True)) == 1
+        assert forged.bound_digest == e.bound_digest and forged.steps == e.steps
+        for item in (e, forged):
+            with pytest.raises(core.CoreError, match="adPowers"):
+                core.ask("adam-compile\n" + item.text)
+            report, = certificate.check([item])
+            assert "weight_decay_equilibrium rests on decay equilibrium" in report.steps[key]
+            for kind in ("grad", "eps"):
+                assert report.step_blockers[kind, "u.weight"] == ("credit mul_backward", True)
+        # Changing the renderer record as well must invalidate the original digest.
+        edited = forged.text.replace(" adPowers=-1:0:2 ", " adPowers=-1:0:1 ")
+        assert edited != forged.text
+        with pytest.raises(core.CoreError, match="digest"):
+            certificate.check([replace(forged, text=edited)])

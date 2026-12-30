@@ -4,8 +4,8 @@ the derivation's graph IR with what justifies every LP row, for the verified cor
 row, including exponents pinned to inputs or to products of earlier solves.
 
 The bound lines (`op`: each op's fields, inputs, output, stream, factor, own-change budget, rank in the lex order's
-op order, whether its parameter is trained and the noise channel it injects; `stream`: the repeated blocks; `var`: the
-LP variables' numbering; axis and ray rates, assumptions, each parameter's transform descriptor (`xf`, whose update
+op order, whether its parameter is trained, the noise channel and any trainer bank powers; `stream`: the repeated blocks;
+`var`: the LP variables' numbering; axis and ray rates, assumptions, each parameter's transform descriptor (`xf`, whose update
 structure and rank the core decides), step reading (`sx`) and step premises (`sstated`), pins, x* (`point`), given
 values and premises) are the trusted boundary: the core reports their SHA-256 and `check` refuses a report of other
 lines, of the other mode, of other exponents than the solve's or of a value other than the engine's. The lex order is
@@ -598,7 +598,8 @@ def _step_lines(d, optimizer, rendered: dict, weights: dict) -> tuple[list[str],
     `Optimizer.step_reading`, then whether its step is sized at its run's peak gradient and its eps at another
     gradient than the stored one) and its rendered rule's premises, for its step coefficients only (`sstated`).
     Unbound: each rendered parameter's gradient and its lr, eps and weight decay in the multiplier-free gauge
-    (`coef`; `-` where the engine states no one scale); those values by (kind, parameter)."""
+    (`coef`; `-` where the engine states no one scale); those values by (kind, parameter). With a trainer, emit
+    separately binds the lr, eps and decay powers as `adPowers` on each bank's op line."""
     bound, coefs, values = [], [], {}
     for name, rule in rendered.items():
         r = d.params.get(name)              # None: dropped or unreached (`Derivation.unstepped`), no scale stated
@@ -651,13 +652,20 @@ def emit(run: Callable, optimizer=None, *, trainer: Trainer | None = None) -> tu
             axis = lex.axis if isinstance(lex.axis, str) else "ray"
             weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
             enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
-            lines = graph_lines(derivation, lex.variables, enc, zero_params, zeros, groups, trainer)
+            readings, coefs, step_values = ([], [], {}) if optimizer is None else _step_lines(
+                derivation, optimizer, rendered, weights)
+            # A proposed coefficient can be refused, yet its bank still trains. Bind the
+            # renderer's powers to this solve on the op line, independently of any verdict.
+            banks = None if groups is None else {
+                name: dict(group, adPowers=":".join(
+                    "-" if (q := step_values.get((kind, name))) is None else str(q)
+                    for kind in ("lr", "eps", "wd")))
+                for name, group in groups.items()}
+            lines = graph_lines(derivation, lex.variables, enc, zero_params, zeros, banks, trainer)
             binding = trajectory + f" adUnscaled={monos(unscaled, enc)}" if trainer is not None else ""
             lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
                       f"assume {_assume(derivation.assumptions, enc)}{binding}",
                       *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms)]
-            readings, coefs, step_values = ([], [], {}) if optimizer is None else _step_lines(
-                derivation, optimizer, rendered, weights)
             lines += readings
             if isinstance(lex.axis, str):
                 lines += _given(derivation, axis, enc.index)

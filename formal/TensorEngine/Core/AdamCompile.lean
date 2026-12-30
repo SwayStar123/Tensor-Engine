@@ -223,6 +223,13 @@ private def classify (literalFloor : Option Rat) (t : Term.Valued) (ax : Nat →
     | _ => throw "bad pointwise operands"
   | _, _, _ => throw "unsupported term or shape"
 
+/-- Unfold inside data, before Lean eta-expands function-valued results.
+    Otherwise the native closure rebuilds the buckets on every query. -/
+def materialized {κ α : Type} [BEq κ] [Hashable κ] (xs : List (κ × α)) :
+    {f : κ → Option α // f = nameIndex xs} := by
+  unfold nameIndex
+  exact ⟨_,rfl⟩
+
 structure Tables where
   output : String → Option Nat
   parameter : String → Option Nat
@@ -236,12 +243,12 @@ structure Tables where
     hash alone, decides each hit. -/
 def tables (c : Cert) : Tables :=
   let ops := c.ops.zipIdx
-  { output := nameIndex (ops.map fun (g,i) => (g.out,i))
-    parameter := nameIndex (ops.filterMap fun (g,i) => g.param.map (·,i))
-    xf := nameIndex c.xfs.reverse
-    sx := nameIndex c.sxs
-    point := nameIndex (c.vars.toList.zip c.lp.point)
-    coef := nameIndex (c.coefs.map fun (k,q,e) => ((k,q),e)) }
+  { output := (materialized (ops.map fun (g,i) => (g.out,i))).val
+    parameter := (materialized (ops.filterMap fun (g,i) => g.param.map (·,i))).val
+    xf := (materialized c.xfs.reverse).val
+    sx := (materialized c.sxs).val
+    point := (materialized (c.vars.toList.zip c.lp.point)).val
+    coef := (materialized (c.coefs.map fun (k,q,e) => ((k,q),e))).val }
 
 /-- Cross-check the symbolic step laws at a formal indeterminate. These
     degrees do not identify an optimizer. bindSite separately requires the
@@ -264,8 +271,17 @@ def units (a : Rat) (matrix readout : Bool) : Units :=
 
 def Units.mult (u : Units) := -u.r - u.a
 def Units.lr (u : Units) := u.a - u.h
+/-- Adam damping is ε₀·n^(-1-h-a) in storage, not the fixed RMS floor δ.
+    In normalized units it is ε₀·σ / n^(1+h) (Plan.rendered, Group.coeffs). -/
 def Units.eps (u : Units) := -1 - u.h - u.a
 def Units.wd (u : Units) := -u.lr
+
+/-- Renderer powers on the bound op line, per solve. No scale (including
+    an unstated "-") can be inferred from a failed coefficient verdict. -/
+def renderedPowers (g : GOp) : Option (Rat × Rat × Rat) := do
+  let [(_,v)] := g.fields.filter (·.1 == "adPowers") | none
+  let [lr,eps,wd] := v.splitOn ":" | none
+  return (← parseRat lr, ← parseRat eps, ← parseRat wd)
 
 /-- Gauge check on the stored parameters. a+m=-r, lr=a-h, eps=-1-h-a,
     wd=-lr, h=1/2 for matrix tiles and 0 otherwise. -/
@@ -293,7 +309,8 @@ def checkGroup (axis : String) (d : Tables) (g : GOp) (op : Op) : Except String 
     if parseRat divisor != some z.r then throw "inconsistent adGauge divisor"
   let coef := fun k e => d.coef (k,q) == some (some e)
   if m != z.mult || u != z.lr || !coef "lr" z.lr || !coef "eps" z.eps ||
-      !coef "wd" z.wd then throw "incompatible init, step, eps or decay powers"
+      !coef "wd" z.wd || renderedPowers g != some (z.lr,z.eps,z.wd) then
+    throw "incompatible init, step, eps or decay powers (adPowers)"
   return a
 
 /-- Use the full version of the Netsor reader: parseDims also retains the

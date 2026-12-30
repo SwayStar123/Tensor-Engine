@@ -1,29 +1,32 @@
 /- A second *order* route for the two generated product pullbacks. No
    unconditional claim-table credit: the exact mixed-moment identity still
-   needs GIA. Only StepCoef supplies the two max-plus replays. -/
+   needs GIA. Only StepCoef supplies the two max-plus replays.
+   Trust: exact real AdamW, fixed horizon, one width axis, Gaussian initialization;
+   the actual data fit the fixed batch or Windows and the trainer implements train. -/
 import TensorEngine.Core.AdamOrder
 
 namespace TensorEngine.Core.AdamCredit
 
 open AdamCompile Cert TensorEngine.Rules
 
-/-- Unfold inside data, before Lean eta-expands function-valued results.
-    Otherwise the native closure rebuilds the buckets on every query. -/
-def indexed {κ α : Type} [BEq κ] [Hashable κ] (xs : List (κ × α)) :
-    {f : κ → Option α // f = nameIndex xs} := by
-  unfold nameIndex
-  exact ⟨_,rfl⟩
-
-/-- Likewise for the compiler tables shared across the bank checks. -/
-def bankTables (c : Cert.Cert) : {d : Tables // d = tables c} := by
-  unfold tables nameIndex
-  exact ⟨_,rfl⟩
-
 /-- Recheck the compiler's gauge guard on the resulting layers. This
     pins every active bank, without trusting the lowering to copy the
     checked indices or materializing the padded tile array. -/
 def bound (axis : String) (d : Tables) (l : Layer) : Bool :=
   (checkGroup axis d l.g l.op).toOption == some l.initPower
+
+/-- A linked factor leaf has to denote a nonzero coefficient, not just
+    a finite power. Link.multiplier also returns zero on unused slots;
+    those are not factors. Parameter uses have their own gauge scalar. -/
+def finiteFactors (l : Layer) : Bool :=
+  l.group.multiplier != 0 &&
+    (!(headKind l).isSome || !l.g.factor.isSome || (Link.multiplier l).any (· != 0))
+
+/-- The op line belongs to the digest, unlike the proposed coef lines.
+    Check the actual parameter and fields at the compiled layer index. -/
+def checkedLayer (axis : String) (d : Tables) (ops : Array GOp) (i : Nat) (l : Layer) : Bool :=
+  bound axis d l && finiteFactors l &&
+    ops[i]?.any (fun g => g.param == l.g.param && g.fields == l.g.fields)
 
 inductive Approval (c : Cert.Cert) where
   | fixed (b : Supported c)
@@ -70,14 +73,15 @@ abbrev Pullbacks := Nat → String → Option (String × String)
 /-- The typed constructor supplies the order proof. Return precisely
     the reads covered by it, before the step rules merge occurrences. -/
 def orders {α : Type} (c : Cert.Cert) (read : α → Pullbacks) (train init : Thunk α) : List (String × String) :=
-  if (c.assume.lookup "adRun").isNone || c.axis == "#g" || c.weights != [(c.axis, 1)] then [] else
+  if (c.assume.lookup "adRun").isNone || c.weights != [(c.axis, 1)] then [] else
   match approve c with
   | .error _ => []
   | .ok b =>
     let p := b.plan
     let keys := List.finRange p.layers.size
-    let d := (bankTables c).val
-    if keys.all (fun i => bound c.axis d (p.layer i)) then
+    let d := tables c
+    let ops := c.ops.toArray
+    if keys.all (fun i => checkedLayer c.axis d ops i.val (p.layer i)) then
       keys.flatMap fun i =>
         let l := p.layer i
         if l.op == .mul then

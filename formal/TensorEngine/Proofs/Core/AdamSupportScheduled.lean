@@ -18,7 +18,8 @@ theorem checkRetention_iff :
     p.checkRetention ↔ ∀ (i : p.Key) (t : ℕ), t < p.run.steps →
       let g := (p.layer i).group
       1 - g.lr0 * p.run.rate t * g.wd0 ≠ 0 := by
-  simp only [checkRetention, List.all_eq_true, List.mem_finRange, forall_true_left,
+  have index := (materialized (((List.finRange p.run.steps).map p.run.rates).map (·, ()))).property
+  simp only [checkRetention, index, List.all_eq_true, List.mem_finRange, forall_true_left,
     Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true', ← Bool.not_eq_true,
     Cert.indexed_mem, List.contains_iff_mem, List.mem_map, true_and]
   apply forall_congr'

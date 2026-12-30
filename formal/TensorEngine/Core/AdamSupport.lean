@@ -270,7 +270,7 @@ def wireGates {ordered : Bool} {c : Cert.Cert} (src : p.Origin c ordered) : Bool
 /-- Exclude every exact draw erasure, not sign changes. Index the schedule
     once: each group forbids at most one rate, since the storage units cancel. -/
 def checkRetention : Bool :=
-  let rates := Cert.nameIndex (((List.finRange p.run.steps).map p.run.rates).map (·, ()))
+  let rates := (materialized (((List.finRange p.run.steps).map p.run.rates).map (·, ()))).val
   (List.finRange p.layers.size).all fun i =>
     let g := (p.layer i).group
     let d := g.lr0 * g.wd0

@@ -2201,6 +2201,10 @@ Lean itself, which is noncomputable over ℝ).
   energy of both executed product pullbacks. `credit_sound`, `verdict_sound` and `derive_sound` cover
   closed plans, checked storage powers and both sweeps' sent readings. Neither GIA nor external
   autograd equivalence follows.
+- Proved in Lean: `AdamCredit.NonzeroFactors.used` excludes zero-valued factor leaves from trained
+  order credit, not unused slots. `Pinned.storage` ties the bank's scheduled lr, eps and decay to
+  the digest-bound powers even for refused coefficients. Stored Adam ε scales as n^(-1-h-a);
+  the RMS floor δ stays width-independent.
 - Proved in Lean: `AdamLink` checks local SSA constructor rules. `Link.Match.sound`
   and `Bound.decoded` identify compiled values and VJPs on GenX at every positive runtime floor, using
   real extensions for closed powers and masks. `Plan.dense_forward`, `dense_transpose`, `dense_step`

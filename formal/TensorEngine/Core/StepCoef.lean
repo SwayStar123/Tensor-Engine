@@ -429,8 +429,8 @@ structure SweepIndex where
   edges : Nat × Nat → Option Sent
 
 def Swept.index (w : Swept) : SweepIndex :=
-  ⟨(AdamCredit.indexed (w.names.zip (w.values.getD []))).val,
-   (AdamCredit.indexed (w.sent.filterMap fun s => s.port.map (·,s))).val⟩
+  ⟨(AdamCompile.materialized (w.names.zip (w.values.getD []))).val,
+   (AdamCompile.materialized (w.sent.filterMap fun s => s.port.map (·,s))).val⟩
 
 def SweepIndex.read (ix : SweepIndex) (j : Nat) (out : String) (b : Bool) : Option String := do
   let s ← ix.edges (j,b.toNat)
@@ -454,6 +454,8 @@ def orderReads (c : Cert) (w : Swept) (o : Thunk Rescaled) : List (String × Str
   let other := Thunk.mk fun _ => o.get.w.index
   AdamCredit.orders c SweepIndex.pair first other
 
+/-- Soundness requires the same sweeps as derive: sharedOrders carries
+    those equalities; both start from this cleared solve. -/
 def Cert.orderEvidence (c : Cert) : List (String × String) :=
   let c := c.offMinima
   orderReads c c.primary.w (Thunk.mk fun _ => c.rescaled)
@@ -461,7 +463,7 @@ def Cert.orderEvidence (c : Cert) : List (String × String) :=
 /-- Use data as the thunk result: a function-valued thunk can be
     eta-expanded by the native compiler and rebuilt on every query. -/
 def orderIndex (xs : List (String × String)) : Option (String × String → Option Unit) :=
-  if xs.isEmpty then none else some (AdamCredit.indexed (xs.map (·, ()))).val
+  if xs.isEmpty then none else some (AdamCompile.materialized (xs.map (·, ()))).val
 
 /-- The named read is the key, not a string selecting an order theorem.
     A cache is valid only for the exact cleared solve. -/

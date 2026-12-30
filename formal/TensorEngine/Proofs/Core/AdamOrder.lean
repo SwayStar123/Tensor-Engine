@@ -328,7 +328,8 @@ namespace TensorEngine.Core.AdamCompile.Stream.Seal
 open Programs Programs.AdamNet
 
 /-- On the changing trajectory the union decoder of each real head
-    coordinate agrees with the checked valuation, including reverse slots. -/
+    coordinate agrees with the checked valuation, including reverse slots.
+    This is a separate fidelity statement, not used by the mul order proof. -/
 theorem decoded {axis : String} (z : Seal axis) (D : z.family.Windows) (δ : z.family.Floors)
     {t n : ℕ} (ht : t ≤ z.family.header.steps)
     (i : z.family.layout.Key) {s : String} (hi : (z.family.layout.layer i).op = .head s) :

@@ -12,7 +12,7 @@ namespace TensorEngine.Core.AdamCredit
 open AdamCompile Cert Programs Programs.AdamNet TensorEngine.Rules
 
 private lemma indexed_val {K V : Type} [BEq K] [Hashable K] (xs : List (K × V)) :
-    (indexed xs).val = nameIndex xs := (indexed xs).property
+    (materialized xs).val = nameIndex xs := (materialized xs).property
 
 /-- A hit in the power index is exactly the least value read at the
     first occurrence of out. No equal-length hypothesis on the lists. -/
@@ -192,7 +192,8 @@ private lemma group_power {axis : String} {d : Tables} {l : Layer} {q : String}
     let u := units l.initPower (l.op == .linear) (l.op == .readout)
     usePower axis d l.g = some u.mult ∧ d.point ("sigma",q) = some u.a ∧
       d.point ("mu",q) = some u.lr ∧ d.coef ("lr",q) = some (some u.lr) ∧
-      d.coef ("eps",q) = some (some u.eps) ∧ d.coef ("wd",q) = some (some u.wd) := by
+      d.coef ("eps",q) = some (some u.eps) ∧ d.coef ("wd",q) = some (some u.wd) ∧
+      renderedPowers l.g = some (u.lr,u.eps,u.wd) := by
   unfold bound at h
   cases hc : checkGroup axis d l.g l.op with
   | error _ => simp [hc,Except.toOption] at h
@@ -213,13 +214,40 @@ private lemma group_power {axis : String} {d : Tables} {l : Layer} {q : String}
       rename_i hgood
       simp only [Bool.not_eq_true, Bool.or_eq_false_iff, bne_eq_false_iff_eq,
         Bool.not_eq_false', beq_iff_eq] at hgood
-      obtain ⟨⟨⟨⟨hmul,hu⟩,hl⟩,he⟩,hw⟩ := hgood
+      obtain ⟨⟨⟨⟨⟨hmul,hu⟩,hl⟩,he⟩,hw⟩,hp⟩ := hgood
       simp only [Except.ok.injEq] at hc
       subst_vars
-      refine ⟨?_,?_,?_,hl,he,hw⟩ <;> first | rfl | assumption | simp only [hmul]
+      refine ⟨?_,?_,?_,hl,he,hw,hp⟩ <;> first | rfl | assumption | simp only [hmul]
 
-/-- Pin the actual bank's powers to this certificate, including the
-    damping replay. Plan.rendered gives the resulting storage constants. -/
+/-- Charged multipliers are nonzero. An absent local factor is not
+    charged: its sentinel value can safely be zero. -/
+def NonzeroFactors (p : Plan) : Prop :=
+  ∀ i : p.Key, (p.layer i).group.multiplier ≠ 0 ∧
+    ∀ s, (p.layer i).op = .head s → (p.layer i).g.factor.isSome →
+      ∃ q, Link.multiplier (p.layer i) = some q ∧ q ≠ 0
+
+/-- Applies to a bound fixed run and to each Seal.atStep: changing the
+    data does not change the layers or their factors. -/
+theorem NonzeroFactors.used {axis : String} {b : Bound axis} (h : NonzeroFactors b.plan)
+    (i : b.plan.Key) {s : String} (hi : (b.plan.layer i).op = .head s)
+    (hk : Link.scalarUsed (b.toLinked.matched i hi).vt) : b.scalar i ≠ 0 := by
+  have fg : (b.plan.layer i).g.factor = some (some []) :=
+    (b.toLinked.matched i hi).factor.trans (ite_eq_left hk)
+  obtain ⟨q,hq,hn⟩ := (h i).2 s hi (by rw [fg]; rfl)
+  have he : some (b.scalar i) = some q := (Option.some_get (b.supplied i)).trans hq
+  exact ne_of_eq_of_ne (Option.some.inj he) hn
+
+private lemma finite_sound {p : Plan} (ok : ∀ i, finiteFactors (p.layer i)) : NonzeroFactors p := by
+  intro i
+  obtain ⟨hm,h⟩ := Bool.and_eq_true_iff.mp (ok i)
+  refine ⟨bne_iff_ne.mp hm,?_⟩
+  intro s hi hf
+  simpa only [headKind, hi, Option.isSome_some, hf, Bool.not_true, Bool.false_or,
+    Option.any_eq_true, bne_iff_ne] using h
+
+/-- Pin the actual bank to the digest-covered op, even if its own step
+    verdict failed. Adam ε has power -1-h-a, distinct from the fixed RMS δ.
+    Plan.rendered gives the corresponding storage constants. -/
 def Pinned (c : Cert.Cert) (p : Plan) : Prop :=
   ∀ (k : p.Tile) (q : String), (p.layer k.1).g.param = some q →
     let l := p.layer k.1
@@ -230,20 +258,51 @@ def Pinned (c : Cert.Cert) (p : Plan) : Prop :=
     usePower c.axis d l.g = some u.mult ∧ d.point ("sigma",q) = some u.a ∧
       d.point ("mu",q) = some u.lr ∧ d.coef ("lr",q) = some (some u.lr) ∧
       d.coef ("eps",q) = some (some u.eps) ∧ d.coef ("wd",q) = some (some u.wd) ∧
-      G.toPowers = ⟨u.a,u.mult,u.lr,u.eps,u.wd⟩
+      G.toPowers = ⟨u.a,u.mult,u.lr,u.eps,u.wd⟩ ∧
+      ∃ op, c.ops[k.1.val]? = some op ∧ op.param = some q ∧
+        renderedPowers op = some (u.lr,u.eps,u.wd)
 
-private lemma pinned {c : Cert.Cert} {p : Plan}
-    (h : ∀ i, bound c.axis (tables c) (p.layer i)) : Pinned c p := by
+/-- The op-bound renderer vector gives the actual stored AdamW coefficients
+    for every replication and schedule step. No acceptance hypothesis for
+    that bank's own lr, eps or wd report lines. -/
+theorem Pinned.storage {c : Cert.Cert} {p : Plan} (h : Pinned c p) (k : p.Tile) {q : String}
+    (hq : (p.layer k.1).g.param = some q) :
+    let m := (p.layer k.1).op == .linear
+    let G := if m then p.gauge.mat k else p.gauge.vec k
+    let g := p.group k
+    ∃ op lr eps wd, c.ops[k.1.val]? = some op ∧ op.param = some q ∧
+      renderedPowers op = some (lr,eps,wd) ∧ ∀ n t : ℕ,
+        G.lr n g.lr * (p.clock k).rate t = (g.lr0 : ℝ) * (n : ℝ) ^ (lr : ℝ) * p.run.rate t ∧
+        G.eps n g.eps = (g.eps0 : ℝ) * (n : ℝ) ^ (eps : ℝ) ∧
+        G.wd n ((p.clock k).decay t) = (g.wd0 : ℝ) * (n : ℝ) ^ (wd : ℝ) := by
+  intro m G g
+  obtain ⟨_,_,_,_,_,_,_,op,ho,hq',hv⟩ := h k q hq
+  exact ⟨op,_,_,_,ho,hq',hv,Plan.rendered k m⟩
+
+theorem checkedLayer_sound {c : Cert.Cert} {p : Plan}
+    (h : ∀ i : p.Key, checkedLayer c.axis (tables c) c.ops.toArray i.val (p.layer i)) :
+    Pinned c p ∧ NonzeroFactors p := by
+  simp only [checkedLayer, Bool.and_eq_true, List.getElem?_toArray, Option.any_eq_true,
+    beq_iff_eq] at h
+  refine ⟨?_,finite_sound (fun i => (h i).1.2)⟩
   intro k q hq l mat u G d
-  have H := group_power (l := p.layer k.1) (h k.1) hq
+  obtain ⟨op,ho,hparam,hfields⟩ := (h k.1).2
+  obtain ⟨hm,ha,hu',hl,he,hw,hp⟩ := group_power (l := p.layer k.1) (h k.1).1.1 hq
   have hu : u = units l.initPower (l.op == .linear) (l.op == .readout) := by
     dsimp only [u,mat,l,Plan.bank]
     cases (p.layer k.1).op <;> rfl
   rw [hu]
-  exact ⟨H.1,H.2.1,H.2.2.1,H.2.2.2.1,H.2.2.2.2.1,H.2.2.2.2.2,by
-    rw [← hu]
+  refine ⟨hm,ha,hu',hl,he,hw,?_,op,ho,hparam.trans hq,?_⟩
+  · rw [← hu]
     dsimp only [G,u]
-    cases mat <;> rfl⟩
+    cases mat <;> rfl
+  · unfold renderedPowers at hp ⊢
+    rw [hfields]
+    exact hp
+
+#print axioms NonzeroFactors.used
+#print axioms Pinned.storage
+#print axioms checkedLayer_sound
 
 variable {p : Plan} {i : p.Key} {c : Cert.Cert}
 
@@ -481,6 +540,8 @@ def Proven : (b : Approval c) → (i : b.plan.Key) → b.plan.Gate c i b.indexed
     compileOrderBound c = .ok b ∧ recipe c = .ok (b.family.header, .order b.family.order) ∧
     b.family.checkSupport (Stream.Seal.origin h) ∧ ∀ D δ, Indexed.Both D (b.libraries D δ) g
 
+/-- One width axis, real arithmetic, fixed horizon, Gaussian initialization.
+    Trust external scheduled AdamW to implement train on the fixed batch or a member of Windows. -/
 theorem approved (b : Approval c) (i : b.plan.Key) (op : (b.plan.layer i).op = .mul) :
     ∃ g, b.plan.gate c i b.source = some g ∧ Proven b i g := by
   cases b with
@@ -501,12 +562,14 @@ theorem approved (b : Approval c) (i : b.plan.Key) (op : (b.plan.layer i).op = .
 
 #print axioms approved
 
-/-- The guarded row route. The label is taken from the swept read;
-    both slots and both scales get checked, not just its first use. -/
+/-- Both sweeps in the plan's loss-seed gauge, one width axis, real
+    arithmetic and a fixed horizon. Trust Gaussian initialization and that the
+    external trainer implements scheduled AdamW on the fixed batch or a member of Windows. -/
 def Sound (c : Cert.Cert) (name out : String) : Prop :=
   ∃ (B : Approval c) (i : B.plan.Key) (g : B.plan.Gate c i B.indexedData) (l u : String),
     B.plan.gate c i B.source = some g ∧ Proven B i g ∧ (B.plan.layer i).g.out = out ∧
-    c.weights = [(c.axis, 1)] ∧ Pinned c B.plan ∧ (name = l ∨ name = u) ∧
+    c.weights = [(c.axis, 1)] ∧ Pinned c B.plan ∧ NonzeroFactors B.plan ∧
+    (name = l ∨ name = u) ∧
     (∀ r ∈ [c.primary, c.rescaled], Replayed r i.val g.op.kind out l u) ∧
     Exp.val {c.axis} (fun _ => 1) (edgePower c.axis) = (-1 : ℝ) + 0
 
@@ -523,7 +586,8 @@ private lemma certified_mem {t s : Option (String × String)} {name out src : St
     · contradiction
   · contradiction
 
-/-- Neither the stored run nor the normalized energy is supplied to the guard. -/
+/-- One-axis fixed-horizon width limit, no rate premise. Trust the bound
+    renderer, Gaussian draws and real scheduled AdamW on the fixed batch or a member of Windows. -/
 theorem credit_sound {name out : String} (ok : (name,out) ∈ c.orderEvidence) :
     Sound c.offMinima name out := by
   unfold Cert.orderEvidence orderReads AdamCredit.orders at ok
@@ -545,8 +609,9 @@ theorem credit_sound {name out : String} (ok : (name,out) ∈ c.orderEvidence) :
         obtain ⟨hs,l,u,hn,ht,ho⟩ := certified_mem hi
         obtain ⟨g,hg,hp⟩ := approved b i (eq_of_beq h)
         subst out
-        refine ⟨b,i,g,l,u,hg,hp,rfl,hwgt,
-          pinned (fun k => List.all_eq_true.mp hall k (by simp)),hn,?_,by rw [edge_val, add_zero]⟩
+        obtain ⟨banks,nz⟩ := checkedLayer_sound (c := c.offMinima) (p := b.plan)
+          (fun k => List.all_eq_true.mp hall k (by simp))
+        refine ⟨b,i,g,l,u,hg,hp,rfl,hwgt,banks,nz,hn,?_,by rw [edge_val, add_zero]⟩
         intro r hm
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
         rcases hm with rfl | rfl
