@@ -76,38 +76,50 @@ def cotW (σ : Schedule Mat Vec) (i : Fin A.n) (t : ℕ) (α : ℝ) (f : net.Noi
 
 /-- All base rates. A column with a non-cancelling step-zero score and
     nonzero current score suffices, not independence from the residual. -/
-theorem liveW (hp : net.Poly) (hw : net.WF) (ht : t ≤ T) (hg : A.GradientW σ (H.pullW σ))
-    (i : Fin A.n) (v : Fin H.k) (h0 : (∑ j, A.scale 0 j * H.coeff 0 j v) ≠ 0)
-    (hk : net.retainV σ t A.gain ≠ 0) (hr : net.retainV σ t (H.col v) ≠ 0)
-    (hv : H.coeff t i v ≠ 0) {α : ℝ} (ha : α ≠ 0) {f} (hf : net.SkipW σ T t (H.col v) f) :
-    ∃ ξ, H.cotW σ i t α f ξ ≠ 0 := by
-  let R := rayW σ hp hw (H.seed v 1) (T := T) 0 0
-  let Q := rayW σ hp hw (H.seed v (-1)) (T := T) 0 0
-  obtain ⟨b, d, he, hb, hd⟩ := pairedW hp ht hg (p := R.pt) (q := Q.pt)
-    (u := fun s j => H.coeff s j v * net.retainV σ s (H.col v))
+theorem liveW {F : ℕ → net.Sites T} (H : ∀ s, (F s).Head)
+    (hp : net.Poly) (hw : net.WF) (ht : t ≤ T)
+    (key : ∀ s, (F s).gain = (F t).gain)
+    (hg : ∀ s < T, (F s).GradientAt σ s ((H s).pullW σ s))
+    (i : Fin (F t).n) (v : ∀ s, Fin (H s).k)
+    (eq : ∀ s z, (H s).seed (v s) z = (H t).seed (v t) z)
+    (h0 : (∑ j, (F 0).scale 0 j * (H 0).coeff 0 j (v 0)) ≠ 0)
+    (hk : net.retainV σ t (F t).gain ≠ 0) (hr : net.retainV σ t ((H t).col (v t)) ≠ 0)
+    (hv : (H t).coeff t i (v t) ≠ 0) {α : ℝ} (ha : α ≠ 0) {f}
+    (hf : net.SkipW σ T t ((H t).col (v t)) f) :
+    ∃ ξ, (H t).cotW σ i t α f ξ ≠ 0 := by
+  let R := rayW σ hp hw ((H t).seed (v t) 1) (T := T) 0 0
+  let Q := rayW σ hp hw ((H t).seed (v t) (-1)) (T := T) 0 0
+  let R' (s : ℕ) : net.RayW σ T ((H s).seed (v s) 1) 0 0 := ⟨R.pt, by rw [eq]; exact R.isProbe⟩
+  let Q' (s : ℕ) : net.RayW σ T ((H s).seed (v s) (-1)) 0 0 := ⟨Q.pt, by rw [eq]; exact Q.isProbe⟩
+  have hr' (s : ℕ) : (R' s).pt = R.pt := rfl
+  have hq' (s : ℕ) : (Q' s).pt = Q.pt := rfl
+  obtain ⟨b, d, he, hb, hd⟩ := pairedW (F := F) hp ht key hg (p := R.pt) (q := Q.pt)
+    (u := fun s j => (H s).coeff s j (v s) * net.retainV σ s ((H s).col (v s)))
     (by simpa only [retainV, Clock.retain, mul_one] using h0)
-    (fun s hs j => by simpa only [H.emb, mul_one] using (A.S j).slopeW R hp (hs.le.trans ht) (fun _ => rfl))
-    (fun s hs j => by simpa only [H.emb, mul_one] using (A.S j).slopeW Q hp (hs.le.trans ht) (fun _ => rfl))
-    (fun s _ j => by simpa using H.pull_slope hp s j R)
-    (fun s _ j => by simpa using H.pull_slope hp s j Q)
-  obtain ⟨c, hc, hc'⟩ := hf.same (w := H.seed v 1) (z := H.seed v (-1))
+    (fun s hs j => by simpa only [(H s).emb, mul_one, hr'] using
+      ((F s).S j).slopeW (R' s) hp (hs.le.trans ht) (fun _ => rfl))
+    (fun s hs j => by simpa only [(H s).emb, mul_one, hq'] using
+      ((F s).S j).slopeW (Q' s) hp (hs.le.trans ht) (fun _ => rfl))
+    (fun s _ j => by simpa [hr'] using (H s).pull_slope hp s j (R' s))
+    (fun s _ j => by simpa [hq'] using (H s).pull_slope hp s j (Q' s))
+  obtain ⟨c, hc, hc'⟩ := hf.same (w := (H t).seed (v t) 1) (z := (H t).seed (v t) (-1))
     (fun j hj => by simp [seed, hj]) R Q hp ht
   have h (p : ℝ → net.Noise T) {b e : ℝ}
-      (hG : Tendsto (fun r => net.limitW σ T t (.vpar A.gain) (p r)) atTop (𝓝 b))
-      (hD : Slope (fun r => H.pullW σ t i (p r)) e) (hf' : Slope (fun r => f (p r)) c) :
-      Slope (fun r => H.cotW σ i t α f (p r)) (α * (b * e) + c) := by
+      (hG : Tendsto (fun r => net.limitW σ T t (.vpar (F t).gain) (p r)) atTop (𝓝 b))
+      (hD : Slope (fun r => (H t).pullW σ t i (p r)) e) (hf' : Slope (fun r => f (p r)) c) :
+      Slope (fun r => (H t).cotW σ i t α f (p r)) (α * (b * e) + c) := by
     refine Slope.add (Slope.mul ?_ _) hf'
     simpa only [Slope, mul_div_assoc] using hG.mul hD
-  have hR := h R.pt hb (H.pull_slope hp t i R) hc
-  have hq := h Q.pt hd (H.pull_slope hp t i Q) hc'
-  let e := net.retainV σ t (H.col v)
-  have hn : α * (b * (H.coeff t i v * (e * 1))) + c ≠
-      α * (d * (H.coeff t i v * (e * -1))) + c := by
-    have hbd : b + d ≠ 0 := he.symm ▸ mul_ne_zero two_ne_zero (mul_ne_zero hk A.ne)
+  have hR := h R.pt hb ((H t).pull_slope hp t i R) hc
+  have hq := h Q.pt hd ((H t).pull_slope hp t i Q) hc'
+  let e := net.retainV σ t ((H t).col (v t))
+  have hn : α * (b * ((H t).coeff t i (v t) * (e * 1))) + c ≠
+      α * (d * ((H t).coeff t i (v t) * (e * -1))) + c := by
+    have hbd : b + d ≠ 0 := he.symm ▸ mul_ne_zero two_ne_zero (mul_ne_zero hk (F t).ne)
     intro heq
     apply mul_ne_zero (mul_ne_zero ha hbd) (mul_ne_zero hv (show e ≠ 0 from hr))
     linear_combination heq
-  by_cases hh : α * (b * (H.coeff t i v * (e * 1))) + c = 0
+  by_cases hh : α * (b * ((H t).coeff t i (v t) * (e * 1))) + c = 0
   · obtain ⟨r, hr⟩ := (hq.eventually_ne (hn.symm.trans_eq hh)).exists
     exact ⟨_, hr⟩
   · obtain ⟨r, hr⟩ := (hR.eventually_ne hh).exists

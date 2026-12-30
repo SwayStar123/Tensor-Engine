@@ -88,38 +88,46 @@ variable (A : net.Sites T)
 def normW (σ : Schedule Mat Vec) (s : ℕ) (i : Fin A.n) (ξ : net.Noise T) :=
   A.scale s i * (net.limitW σ T s (.vpar A.gain) ξ * (A.S i).valW σ T s ξ)
 
-def GradientW (σ : Schedule Mat Vec) (D : ℕ → Fin A.n → net.Noise T → ℝ) : Prop :=
-  ∀ s < T, ∀ ξ, net.vgradW σ T A.gain s ξ =
-    ∑ i, (A.scale s i * (A.S i).valW σ T s ξ) * D s i ξ
+/-- The selected panel's gain gradient. The sites and their embeddings
+    can change at each step; the optimizer state is still shared. -/
+def GradientAt (σ : Schedule Mat Vec) (s : ℕ) (D : Fin A.n → net.Noise T → ℝ) : Prop :=
+  ∀ ξ, net.vgradW σ T A.gain s ξ =
+    ∑ i, (A.scale s i * (A.S i).valW σ T s ξ) * D i ξ
 
-variable {A} {D : ℕ → Fin A.n → net.Noise T → ℝ} {u : ℕ → Fin A.n → ℝ}
+variable {F : ℕ → net.Sites T}
+  {D : ∀ s, Fin (F s).n → net.Noise T → ℝ} {u : ∀ s, Fin (F s).n → ℝ}
 
-private lemma scaled_gradW (hg : A.GradientW σ D) {s : ℕ} (hs : s < T) {p : ℝ → net.Noise T}
-    (hS : ∀ i, Slope (fun r => (A.S i).valW σ T s (p r)) (net.retainV σ s (A.S i).emb))
+private lemma scaled_gradW {s : ℕ} (hg : (F s).GradientAt σ s (D s)) {p : ℝ → net.Noise T}
+    (hS : ∀ i, Slope (fun r => ((F s).S i).valW σ T s (p r)) (net.retainV σ s ((F s).S i).emb))
     (hD : ∀ i, Slope (fun r => D s i (p r)) (u s i)) :
-    Tendsto (fun r => net.vgradW σ T A.gain s (p r) / r^2) atTop
-      (𝓝 (A.signal (net.retainV σ s) u s)) := by
-  simp only [hg s hs, sum_div, signal, sq]
+    Tendsto (fun r => net.vgradW σ T (F s).gain s (p r) / r^2) atTop
+      (𝓝 ((F s).signal (net.retainV σ s) (fun _ => u s) s)) := by
+  unfold GradientAt at hg
+  simp only [hg, sum_div, signal, sq]
   refine tendsto_finsetSum _ fun i _ => ?_
-  simpa only [div_mul_div_comm] using Tendsto.mul ((hS i).mul (A.scale s i)) (hD i)
+  simpa only [div_mul_div_comm] using Tendsto.mul ((hS i).mul ((F s).scale s i)) (hD i)
 
-/-- Only the gain at t needs to retain its initialization for pairing.
-    Intermediate vector and matrix retentions enter the slopes separately. -/
-lemma pairedW (hp : net.Poly) (ht : t ≤ T) (hg : A.GradientW σ D)
-    {p q : ℝ → net.Noise T} (hu : (∑ i, A.scale 0 i * u 0 i) ≠ 0)
-    (hS : ∀ s < t, ∀ i, Slope (fun r => (A.S i).valW σ T s (p r)) (net.retainV σ s (A.S i).emb))
-    (hS' : ∀ s < t, ∀ i, Slope (fun r => (A.S i).valW σ T s (q r)) (net.retainV σ s (A.S i).emb))
+/-- Only the gain at t needs to retain its initialization for pairing. -/
+lemma pairedW (hp : net.Poly) (ht : t ≤ T)
+    (key : ∀ s, (F s).gain = (F t).gain)
+    (hg : ∀ s < T, (F s).GradientAt σ s (D s))
+    {p q : ℝ → net.Noise T} (hu : (∑ i, (F 0).scale 0 i * u 0 i) ≠ 0)
+    (hS : ∀ s < t, ∀ i, Slope (fun r => ((F s).S i).valW σ T s (p r)) (net.retainV σ s ((F s).S i).emb))
+    (hS' : ∀ s < t, ∀ i, Slope (fun r => ((F s).S i).valW σ T s (q r)) (net.retainV σ s ((F s).S i).emb))
     (hD : ∀ s < t, ∀ i, Slope (fun r => D s i (p r)) (u s i))
     (hD' : ∀ s < t, ∀ i, Slope (fun r => D s i (q r)) (-u s i)) :
-    ∃ b d, b + d = 2 * (net.retainV σ t A.gain * A.base) ∧
-      Tendsto (fun r => net.limitW σ T t (.vpar A.gain) (p r)) atTop (𝓝 b) ∧
-      Tendsto (fun r => net.limitW σ T t (.vpar A.gain) (q r)) atTop (𝓝 d) := by
-  refine gain_pairW hp A.init (u := fun s => A.signal (net.retainV σ s) u s)
-    (by simpa only [signal, retainV, Clock.retain, mul_one] using hu)
-    (fun s hs => scaled_gradW hg (hs.trans_le ht) (hS s hs) (hD s hs)) ?_
+    ∃ b d, b + d = 2 * (net.retainV σ t (F t).gain * (F t).base) ∧
+      Tendsto (fun r => net.limitW σ T t (.vpar (F t).gain) (p r)) atTop (𝓝 b) ∧
+      Tendsto (fun r => net.limitW σ T t (.vpar (F t).gain) (q r)) atTop (𝓝 d) := by
+  refine gain_pairW hp (F t).init (u := fun s => (F s).signal (net.retainV σ s) (fun _ => u s) s)
+    (by simpa only [signal, retainV, Clock.retain, mul_one] using hu) ?_ ?_
+  · intro s hs
+    rw [← key s]
+    exact scaled_gradW (F := F) (D := D) (u := u) (hg s (hs.trans_le ht)) (hS s hs) (hD s hs)
   intro s hs
+  rw [← key s]
   simpa only [signal, mul_neg, sum_neg_distrib] using
-    scaled_gradW (u := fun s i => -u s i) hg (hs.trans_le ht) (hS' s hs) (hD' s hs)
+    scaled_gradW (F := F) (D := D) (u := fun s i => -u s i) (hg s (hs.trans_le ht)) (hS' s hs) (hD' s hs)
 
 end Sites
 end TensorEngine.Programs.AdamNet.Net

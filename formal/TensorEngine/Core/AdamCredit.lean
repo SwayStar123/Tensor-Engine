@@ -1,7 +1,7 @@
 /- A second *order* route for the two generated product pullbacks. No
    unconditional claim-table credit: the exact mixed-moment identity still
    needs GIA. Only StepCoef supplies the two max-plus replays. -/
-import TensorEngine.Core.AdamSupport
+import TensorEngine.Core.AdamOrder
 
 namespace TensorEngine.Core.AdamCredit
 
@@ -13,11 +13,35 @@ open AdamCompile Cert TensorEngine.Rules
 def bound (axis : String) (d : Tables) (l : Layer) : Bool :=
   (checkGroup axis d l.g l.op).toOption == some l.initPower
 
+inductive Approval (c : Cert.Cert) where
+  | fixed (b : Supported c)
+  | indexed (b : Stream.Closed) (origin : compileOrderOpen c = .ok b.family)
+      (checked : b.family.checkSupport origin)
+
+def Approval.plan {c : Cert.Cert} : Approval c → Plan
+  | .fixed b => b.plan
+  | .indexed b _ _ => b.family.layout
+
+/-- The selected data source determines the trajectory. Never fall
+    back to a fixed data panel if a stream fails. -/
+def approve (c : Cert.Cert) : Except String (Approval c) :=
+  if Rules.Protocol.str c.assume "adBatch" == "-" then
+    Approval.fixed <$> compileSupported c
+  else
+    match h : compileOrderOpen c with
+    | .error e => .error e
+    | .ok b =>
+      match hl : missingIn b.layers with
+      | some i => .error (atOp i b.layers[i].g "unlinked fixed-bundle forward and VJP")
+      | none =>
+        if ok : b.checkSupport h then .ok (.indexed ⟨b,hl⟩ h ok)
+        else .error "unverified indexed Adam product support or wire gate"
+
 /-- Check support globally before checking the two sweeps. One failed
     occurrence cannot be hidden by deduplication at Derived.least. -/
 def outputs (c : Cert.Cert) (replay : Nat → String → Bool) : List String :=
   if (c.assume.lookup "adRun").isNone || c.axis == "#g" || c.weights != [(c.axis, 1)] then [] else
-  match compileSupported c with
+  match approve c with
   | .error _ => []
   | .ok b =>
     let p := b.plan

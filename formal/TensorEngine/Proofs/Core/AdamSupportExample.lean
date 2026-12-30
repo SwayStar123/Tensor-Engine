@@ -71,7 +71,7 @@ private def changeV (s name : String) : String :=
 #guard (probe normalized).toOption == some ([true],true,true)
 #guard (probe (normalized.replace "in=a;b" "in=b;a")).toOption == some ([true],true,true)
 #guard (probe (changeV normalized "V")).toOption ==
-  some ([false],false,true)
+  some ([true],true,true)
 #guard (probe (wire.replace "in=z " "in=a ")).toOption == none
 
 -- Insert a second residual fork with distinct matrix and gain keys.
@@ -100,7 +100,7 @@ private def stacked : String :=
 
 #guard (probe stacked).toOption == some ([true,true],true,true)
 #guard (probe (changeV stacked "V2")).toOption ==
-  some ([true,false],false,true)
+  some ([true,true],true,true)
 #guard (probe (stacked.replace "in=z2 " "in=a2 ")).toOption == none
 
 variable {p : Plan} (L : p.Library)
@@ -111,18 +111,18 @@ theorem no_gain (h : p.layers.all fun l => l.op != .rms) :
     IsEmpty ((net L).GatedW p.schedule p.run.steps) := by
   constructor
   intro B
-  have hn : (p.layer B.mid.gain.1).op ≠ .rms := by
-    simpa [layer] using Array.all_eq_true.mp h B.mid.gain.1.val B.mid.gain.1.isLt
-  have he := B.mid.init
+  have hn : (p.layer (B.panel 0).mid.gain.1).op ≠ .rms := by
+    simpa [layer] using Array.all_eq_true.mp h (B.panel 0).mid.gain.1.val (B.panel 0).mid.gain.1.isLt
+  have he := (B.panel 0).mid.init
   change p.vstart _ = _ at he
   simp [vstart, hn] at he
 
 /-- Not just outside the syntax: the cotangent at an unused product
     is identically zero at every innovation, even after training. -/
 theorem dead {i : p.Key} (op : (p.layer i).op = .mul) (h : p.uses i = [])
-    (s : ℕ) (x : p.Pos) (a : p.Col) (ξ : Support.Noise L) :
-    Support.cotan L s i x a ξ = 0 := by
-  rw [Support.collect L ξ (by rw [op]; decide), h]
+    (s : ℕ) (x : p.Pos) (a : p.Col) (ξ : Support.Noise (Support.fixed L)) :
+    Support.cotan (Support.fixed L) s i x a ξ = 0 := by
+  rw [Support.collect (Support.fixed L) ξ (by rw [op]; decide), h]
   rfl
 
 /- Kernel witness on a typed plan. Metadata is immaterial here: no
@@ -180,13 +180,13 @@ theorem moving :
   obtain ⟨f,h⟩ := Support.gated_sound Lib accepted
   obtain ⟨B,_⟩ := h ⟨0,by decide⟩ (Q).zero (by decide +kernel)
   have rate : ∀ i : Fin 10, ((Q).layer i).group.lr ≠ 0 := by decide +kernel
-  have hr : (net Lib).vlr B.mid.gain ≠ 0 := by
-    change (((Q).layer B.mid.gain.1).group.lr : ℝ) ≠ 0
-    exact_mod_cast rate B.mid.gain.1
-  have hw : ((Q).schedule.vec B.mid.gain).rate 0 ≠ 0 := by
+  have hr : (net Lib).vlr (B.panel 0).mid.gain ≠ 0 := by
+    change (((Q).layer (B.panel 0).mid.gain.1).group.lr : ℝ) ≠ 0
+    exact_mod_cast rate (B.panel 0).mid.gain.1
+  have hw : ((Q).schedule.vec (B.panel 0).mid.gain).rate 0 ≠ 0 := by
     change ((Q).run.rate 0 : ℝ) ≠ 0
     exact_mod_cast (show (Q).run.rate 0 ≠ 0 by decide +kernel)
-  exact ⟨B.mid.gain,B.mid.base,B.mid.init,B.movement (poly Lib) (wf Lib) (by decide) hr hw⟩
+  exact ⟨(B.panel 0).mid.gain,(B.panel 0).mid.base,(B.panel 0).mid.init,B.movement (poly Lib) (wf Lib) (by decide) hr hw⟩
 
 set_option maxRecDepth 8192 in
 theorem retains : (Q).checkRetention := by
@@ -210,9 +210,9 @@ theorem scheduled_both :
     let N := net Lib
     let T := (Q).run.steps
     ∃ B : N.GatedW (Q).schedule T, ∀ t ≤ T,
-      ∀ e ∈ [B.lin.expr, RE.lip Ops.silu (B.act.row B.i).expr],
+      ∀ e ∈ [(B.panel t).lin.expr, RE.lip Ops.silu ((B.panel t).act.row (B.panel t).i).expr],
       ∃ c > (0 : ℝ), RowStats (M := N.nMat T) (fun _ z j =>
-        Ops.mulElem (N.trainedW (Q).schedule T z t (B.dy.row B.i).expr j)
+        Ops.mulElem (N.trainedW (Q).schedule T z t ((B.panel t).dy.row (B.panel t).i).expr j)
           (N.trainedW (Q).schedule T z t e j) ^ 2) c := by
   obtain ⟨f,h⟩ := Support.gated_sound Lib accepted
   obtain ⟨B,_⟩ := h ⟨0,by decide⟩ (Q).zero (by decide +kernel)

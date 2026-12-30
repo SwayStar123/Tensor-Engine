@@ -14,7 +14,7 @@ open Programs Programs.AdamNet TensorEngine.Rules
 namespace Plan.Gate
 
 variable {p : Plan} {c : Cert.Cert} {i : p.Key} {n : ℕ}
-    (g : p.Gate c i) (lib : p.Library) (S : p.Weights n)
+    {ordered : Bool} (g : p.Gate c i ordered) (lib : p.Library) (S : p.Weights n)
 
 /-- Flatten a channel panel back to the vt label order. -/
 def panel (src : p.Pos → p.Col → p.Tag) (x k : ℕ) : ℝ :=

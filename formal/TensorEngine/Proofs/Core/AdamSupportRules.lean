@@ -12,68 +12,68 @@ namespace TensorEngine.Core.AdamCompile.Plan.Support
 
 open Programs Programs.AdamNet
 
-variable {p : Plan} (L : p.Library) {s : ℕ} {i j : p.Key}
+variable {p : Plan} (A : p.Library) {s : ℕ} {i j : p.Key}
 
 variable {f : Fork p i} (x : p.Pos) (a : p.Col)
 
-private lemma live (hk : (net L).Retained p.schedule s) (hs : s ≤ p.run.steps) (path : Carry p i) :
-    ∃ ξ, val L s i x p.zero ξ ≠ 0 := by
-  let A := path.streams L
-  let R := Net.rayW p.schedule (poly L) (wf L) (T := p.run.steps) (fun _ => 1) 0 0
-  obtain ⟨r, hr⟩ := ((A.S x).slopeW R (poly L) hs (fun _ => rfl)).eventually_ne (mul_ne_zero (hk.2 _) one_ne_zero) |>.exists
-  exact ⟨R.pt r, by rw [A.eq]; exact mul_ne_zero A.pos.ne' hr⟩
+private lemma live (hk : (net A).Retained p.schedule s) (hs : s ≤ p.run.steps) (path : Carry p i) :
+    ∃ ξ, val (fixed A) s i x p.zero ξ ≠ 0 := by
+  let S := path.streams (fixed A)
+  let R := Net.rayW p.schedule (poly A) (wf A) (T := p.run.steps) (fun _ => 1) 0 0
+  obtain ⟨r, hr⟩ := ((S.S x).slopeW R (poly A) hs (fun _ => rfl)).eventually_ne (mul_ne_zero (hk.2 _) one_ne_zero) |>.exists
+  exact ⟨R.pt r, by rw [S.eq]; exact mul_ne_zero S.pos.ne' hr⟩
 
-private lemma joint (hk : (net L).Retained p.schedule s) (hs : s ≤ p.run.steps) (ha : a.val < p.width i) (path : Route f)
-    (e : p.Row) (he : e ∈ [((f.linChan L a).row x).expr,
-      RE.lip Ops.silu ((f.actChan L a).row x).expr]) :
-    ∃ ξ, ((f.dy L a).row x).outW p.schedule p.run.steps s ξ ≠ 0 ∧ P L s e ξ ≠ 0 := by
-  have sides : (∃ ξ, val L s f.m x p.zero ξ ≠ 0) ∧
-      ((f.dy L a).row x).HitsW p.schedule p.run.steps s := by
+private lemma joint (hk : (net A).Retained p.schedule s) (hs : s ≤ p.run.steps) (ha : a.val < p.width i) (path : Route f)
+    (e : p.Row) (he : e ∈ [((f.linChan (fixed A) a).row x).expr,
+      RE.lip Ops.silu ((f.actChan (fixed A) a).row x).expr]) :
+    ∃ ξ, ((f.dy (fixed A) a).row x).outW p.schedule p.run.steps s ξ ≠ 0 ∧ P (fixed A) s e ξ ≠ 0 := by
+  have sides : (∃ ξ, val (fixed A) s f.m x p.zero ξ ≠ 0) ∧
+      ((f.dy (fixed A) a).row x).HitsW p.schedule p.run.steps s := by
     cases path with
-    | gated r => exact r.live L x a ha hk hs
+    | gated r => exact r.live x a ha A hk hs
     | direct path C =>
-      refine ⟨live L x hk hs path,?_⟩
-      obtain ⟨v, hv⟩ := C.direct L hk (by rw [f.down]; decide) hs x
-      refine Net.Mix.hitsW _ ((f.dy L a).pick x) (hk.1 _) ⟨v, ?_⟩
-      exact ne_of_eq_of_ne (bwd_in L f.down x a f.wd (coef_pos f.sv) v)
+      refine ⟨live A x hk hs path,?_⟩
+      obtain ⟨v, hv⟩ := C.direct (fixed A) hk (by rw [f.down]; decide) hs x
+      refine Net.Mix.hitsW _ ((f.dy (fixed A) a).pick x) (hk.1 _) ⟨v, ?_⟩
+      exact ne_of_eq_of_ne (bwd_in (fixed A) f.down x a f.wd (coef_pos f.sv) v)
         (mul_ne_zero (coef_pos f.sd).ne' hv)
   obtain ⟨⟨u, hu⟩, hd⟩ := sides
   simp only [List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl
-  · have h := Net.Mix.hitsW _ ((f.linChan L a).pick x) (hk.1 _)
-      (T := p.run.steps) (t := s) ⟨u,ne_of_eq_of_ne (fwd_in L f.right x a f.fv f.second u)
+  · have h := Net.Mix.hitsW _ ((f.linChan (fixed A) a).pick x) (hk.1 _)
+      (T := p.run.steps) (t := s) ⟨u,ne_of_eq_of_ne (fwd_in (fixed A) f.right x a f.fv f.second u)
         (mul_ne_zero (coef_pos f.sv).ne' hu)⟩
-    obtain ⟨ξ, hy, hz⟩ := Net.joint_projectionsW (poly L) (wf L) hs h hd
+    obtain ⟨ξ, hy, hz⟩ := Net.joint_projectionsW (poly A) (wf A) hs h hd
     exact ⟨ξ,hz,hy⟩
-  · have h := Net.Mix.hitsW _ ((f.actChan L a).pick x) (hk.1 _)
-      (T := p.run.steps) (t := s) ⟨u,ne_of_eq_of_ne (fwd_in L f.left x a f.fu f.first u)
+  · have h := Net.Mix.hitsW _ ((f.actChan (fixed A) a).pick x) (hk.1 _)
+      (T := p.run.steps) (t := s) ⟨u,ne_of_eq_of_ne (fwd_in (fixed A) f.left x a f.fu f.first u)
         (mul_ne_zero (coef_pos f.su).ne' hu)⟩
-    obtain ⟨ξ, hy, hz⟩ := Net.joint_projectionsW (poly L) (wf L) hs h hd
+    obtain ⟨ξ, hy, hz⟩ := Net.joint_projectionsW (poly A) (wf A) hs h hd
     refine ⟨ξ,hz,?_⟩
-    change Ops.silu (((f.actChan L a).row x).outW p.schedule p.run.steps s ξ) ≠ 0
+    change Ops.silu (((f.actChan (fixed A) a).row x).outW p.schedule p.run.steps s ξ) ≠ 0
     rw [Ops.silu_real]
     exact mul_ne_zero hy (Real.sigmoid_pos _).ne'
 
 /-- The selected sibling and the *entire* incoming cotangent share a
     nonzero point. No wire metadata or execution hypothesis needed. -/
-theorem supports_sound (hk : (net L).Retained p.schedule s) (ok : p.supports i) (hs : s ≤ p.run.steps)
+theorem supports_sound (hk : (net A).Retained p.schedule s) (ok : p.supports i) (hs : s ≤ p.run.steps)
     (ha : a.val < p.width i) (b : Bool) (hj : p.src i b = some j) :
-    ∃ ξ, cotan L s i x a ξ ≠ 0 ∧ val L s j x a ξ ≠ 0 := by
+    ∃ ξ, cotan (fixed A) s i x a ξ ≠ 0 ∧ val (fixed A) s j x a ξ ≠ 0 := by
   obtain ⟨⟨f,path⟩,_⟩ := Option.isSome_iff_exists.mp (Bool.and_eq_true_iff.mp ok).2
-  have hd (ξ : Noise L) (h : ((f.dy L a).row x).outW p.schedule p.run.steps s ξ ≠ 0) :
-      cotan L s i x a ξ ≠ 0 := by
+  have hd (ξ : Noise (fixed A)) (h : ((f.dy (fixed A) a).row x).outW p.schedule p.run.steps s ξ ≠ 0) :
+      cotan (fixed A) s i x a ξ ≠ 0 := by
     rw [f.dy_eq] at h
     exact right_ne_zero_of_mul h
   by_cases e : b = f.b
   · have eq : j = f.v := Option.some.inj (hj.symm.trans (e.symm ▸ f.linear))
-    obtain ⟨ξ,h,h'⟩ := joint L x a hk hs ha path ((f.linChan L a).row x).expr (by simp)
+    obtain ⟨ξ,h,h'⟩ := joint A x a hk hs ha path ((f.linChan (fixed A) a).row x).expr (by simp)
     exact ⟨ξ,hd ξ h,by rw [eq, ← f.linear_eq]; exact h'⟩
   · have e' : b = !f.b := by cases b <;> cases hb : f.b <;> simp [hb] at *
     have eq : j = f.act := Option.some.inj (hj.symm.trans (e'.symm ▸ f.active))
-    obtain ⟨ξ,h,h'⟩ := joint L x a hk hs ha path
-      (RE.lip Ops.silu ((f.actChan L a).row x).expr) (by simp)
+    obtain ⟨ξ,h,h'⟩ := joint A x a hk hs ha path
+      (RE.lip Ops.silu ((f.actChan (fixed A) a).row x).expr) (by simp)
     refine ⟨ξ,hd ξ h,?_⟩
-    rw [eq, act_eq L ξ f.silu f.arg, ← f.active_eq]
+    rw [eq, act_eq (fixed A) ξ f.silu f.arg, ← f.active_eq]
     exact h'
 
 end TensorEngine.Core.AdamCompile.Plan.Support
@@ -144,7 +144,7 @@ private lemma gated_supports {p : Plan} {i : p.Key} (h : p.supportsGated i) : p.
   · next _ _ e => rw [e]; rfl
   · contradiction
 
-private lemma exact_at {p : Plan} {c : Cert.Cert} {src : p.Origin c} (ok : p.checkSupport src)
+lemma exact_at {ordered : Bool} {p : Plan} {c : Cert.Cert} {src : p.Origin c ordered} (ok : p.checkSupport src)
     {i : p.Key} (op : (p.layer i).op = .mul) : p.supportsGated i := by
   have h := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).2
   simpa [op, supportsGated] using List.all_eq_true.mp h i (by simp)
@@ -159,7 +159,7 @@ theorem checkSupport_edges {p : Plan} {c : Cert.Cert} {src : p.Origin c}
   · exact Bool.or_eq_true_iff.mpr (.inr (gated_supports (exact_at ok op)))
   · simp [op]
 
-private lemma pair_tag {p : Plan} {c : Cert.Cert} {i : p.Key} (g : p.Gate c i)
+lemma pair_tag {ordered : Bool} {p : Plan} {c : Cert.Cert} {i : p.Key} (g : p.Gate c i ordered)
     (f : Support.Fork p i) (x : p.Pos) (a : p.Col) (ha : a.val < p.width i) (b : Bool) :
     g.pair x a ha b = ((i,x,a,.cot), ((if b = f.b then f.act else f.v),x,a,.value)) := by
   have e : p.src i (!b) = some (if b = f.b then f.act else f.v) := by
@@ -182,11 +182,11 @@ theorem checkSupport_sound {p : Plan} {c : Cert.Cert} (L : p.Library) {src : p.O
           let pr := g.pair x a ha b
           pr = ((i,x,a,.cot), ((if b = f.b then f.act else f.v),x,a,.value)) ∧
           ∀ s ≤ p.run.steps, ∀ ξ,
-            (B.dy.row B.i).outW p.schedule p.run.steps s ξ =
-              Support.coef p f.v * Support.P L s (.row pr.1) ξ ∧
-            Support.P L s (.row pr.2) ξ =
-              if b = f.b then Ops.silu ((B.act.row B.i).outW p.schedule p.run.steps s ξ)
-              else B.lin.outW p.schedule p.run.steps s ξ := by
+            ((B.panel s).dy.row (B.panel s).i).outW p.schedule p.run.steps s ξ =
+              Support.coef p f.v * Support.P (Support.fixed L) s (.row pr.1) ξ ∧
+            Support.P (Support.fixed L) s (.row pr.2) ξ =
+              if b = f.b then Ops.silu (((B.panel s).act.row (B.panel s).i).outW p.schedule p.run.steps s ξ)
+              else (B.panel s).lin.outW p.schedule p.run.steps s ξ := by
   have hg := exact_at ok op
   have h := (Bool.and_eq_true_iff.mp ok).2
   have he : (p.gate c i src).isSome := by simpa [op] using List.all_eq_true.mp h i (by simp)
@@ -219,7 +219,7 @@ theorem checked_joint {p : Plan} {c : Cert.Cert} (L : p.Library) {src : p.Origin
   intro x a ha t ht b
   obtain ⟨B,hB⟩ := hf x a ha
   have h := B.support (poly L) (wf L) ht (B.keeps (retained L hk ht))
-  let e := if b = f.b then RE.lip Ops.silu (B.act.row B.i).expr else B.lin.expr
+  let e := if b = f.b then RE.lip Ops.silu ((B.panel t).act.row (B.panel t).i).expr else (B.panel t).lin.expr
   obtain ⟨ξ,hd,he⟩ := h e (by unfold e; split <;> simp)
   have heq := (hB b).2 t ht ξ
   refine ⟨ξ, right_ne_zero_of_mul (ne_of_eq_of_ne heq.1.symm hd), ne_of_eq_of_ne heq.2 ?_⟩

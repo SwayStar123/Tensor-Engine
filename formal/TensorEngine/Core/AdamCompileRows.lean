@@ -236,14 +236,14 @@ open TensorEngine.Rules
 
 /-- Pin the generated rule and BOTH producer indices to this site, not a
     claim name, not just another use with the same exponent. -/
-structure Gate (c : Cert.Cert) (i : p.Key) where
+structure Gate (c : Cert.Cert) (i : p.Key) (ordered : Bool := false) where
   left : Fin i.val
   right : Fin i.val
   op : OpInfo
   vt : Term.Valued
   parsed : Netsor.termOf (p.layer i).g = some vt
   body : Product vt
-  compiled : compileOpen c = .ok p
+  compiled : p.Compiled c ordered
   site : (p.layer i).op = .mul
   kind : op.kind = "mul"
   in0 : p.parent i false = some left
@@ -253,7 +253,7 @@ structure Gate (c : Cert.Cert) (i : p.Key) where
       (p.layer (p.up (i := i) right)).g.out], (p.layer i).g.fields)
   rule : Rules.Protocol.opInfo (p.layer i).g.fields = .ok op
 
-def gate (c : Cert.Cert) (i : p.Key) (src : p.Origin c) : Option (p.Gate c i) := do
+def gate {ordered : Bool} (c : Cert.Cert) (i : p.Key) (src : p.Origin c ordered) : Option (p.Gate c i ordered) := do
   match h : p.parent i false, h' : p.parent i true,
       hr : Rules.Protocol.opInfo (p.layer i).g.fields, ht : Netsor.termOf (p.layer i).g with
   | some l, some r, .ok op, some t =>
@@ -271,7 +271,7 @@ variable {p} {c : Cert.Cert} {i : p.Key}
 
 /-- Instruction pair (DY, other operand), for either VJP slot. Only
     query within the actual, non-padded channels of the product. -/
-def Gate.pair (g : p.Gate c i) (x : p.Pos) (a : p.Col) (_ : a.val < p.width i)
+def Gate.pair {ordered : Bool} (g : p.Gate c i ordered) (x : p.Pos) (a : p.Col) (_ : a.val < p.width i)
     (second : Bool) : p.Tag × p.Tag :=
   ((i,x,a,.cot), (p.up (i := i) (if second then g.left else g.right),x,a,.value))
 

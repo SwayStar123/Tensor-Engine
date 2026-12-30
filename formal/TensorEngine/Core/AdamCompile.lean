@@ -756,11 +756,17 @@ def compileFixed (c : Cert) : Except String Closed := do
   | none => return ⟨p,h⟩
   | some i => throw (atOp i p.layers[i].g "unlinked fixed-bundle forward and VJP")
 
+/-- A panel can be used as evidence only for the stream it came from.
+    This index is propositional; no stream enumeration in the checker. -/
+abbrev Plan.Compiled (p : Plan) (c : Cert) (ordered : Bool) : Prop :=
+  if ordered then ∃ b : Stream, compileOrderOpen c = .ok b ∧ ∃ D t, b.panel D t = p
+  else compileOpen c = .ok p
+
 /-- Retain the successful compilation and index the source certificate once
     for all gate reads. Neither a matching local name nor a digest can
     substitute for the very same trajectory. -/
-structure Plan.Origin (p : Plan) (c : Cert) where
-  compiled : compileOpen c = .ok p
+structure Plan.Origin (p : Plan) (c : Cert) (ordered : Bool := false) where
+  compiled : p.Compiled c ordered
   ops : Array GOp
   source : ops.toList = c.ops
 

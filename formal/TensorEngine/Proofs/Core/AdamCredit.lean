@@ -2,6 +2,7 @@
    has unit scale and the cotangent is the tiled row divided by n. The
    limiting constant is for the JOINT law of those trained rows. -/
 import TensorEngine.Proofs.Core.AdamSupportExample
+import TensorEngine.Proofs.Core.AdamOrder
 
 noncomputable section
 open MeasureTheory Filter
@@ -143,15 +144,9 @@ def OrderAt {M : ℕ} (F : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ) (m
     let E := ∫ z, (F n z j) ^ 2 ∂matsLaw M n
     C / 2 * (n : ℝ) ^ (2*m) ≤ E ∧ E ≤ 3 * C / 2 * (n : ℝ) ^ (2*m)
 
-private lemma attained {M : ℕ} {F : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} {m C D : ℝ}
-    (h : RowStats (fun n z j => (F n z j / (n : ℝ) ^ m) ^ 2) C)
-    (hd : 0 < D) (h' : RowStats (fun n z j => (F n z j / (n : ℝ) ^ m) ^ 2) D) :
+private lemma attained {M : ℕ} {F : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} {m C : ℝ}
+    (hc : 0 < C) (h : RowStats (fun n z j => (F n z j / (n : ℝ) ^ m) ^ 2) C) :
     OrderAt F m C := by
-  have hc : 0 < C := by
-    obtain ⟨n, hn, h₁, h₂⟩ := ((eventually_gt_atTop 0).and
-      ((h.entry (D/3) (by positivity)).and (h'.entry (D/3) (by positivity)))).exists
-    let j : Fin n := ⟨0, hn⟩
-    linarith [(abs_lt.mp (h₁ j)).2,(abs_lt.mp (h₂ j)).1]
   refine ⟨hc,h,?_⟩
   filter_upwards [h.entry (C/2) (half_pos hc)] with n hn
   intro j
@@ -193,7 +188,7 @@ def Both (L : p.Library) (g : p.Gate c i) : Prop :=
     ∀ b : Bool, OrderAt (physical L g t x a ha b)
       (Exp.val {c.axis} (fun _ => 1) (edgePower c.axis)) (mixed L g t x a ha b)
 
-private lemma rule (g : p.Gate c i) (par : Option ParamScales) (factor : Option Exp)
+private lemma rule {ordered : Bool} (g : p.Gate c i ordered) (par : Option ParamScales) (factor : Option Exp)
     (ass : Assumptions) (effects : Effects) :
     (backward g.op [Exp.one,Exp.one] (dyPower c.axis) par factor ass).run effects =
       .ok ([some (edgePower c.axis),some (edgePower c.axis)], effects) := by
@@ -209,32 +204,165 @@ def Joint (L : p.Library) (g : p.Gate c i) : Prop :=
 private theorem both (L : p.Library) (g : p.Gate c i) (hj : Joint L g) : Both L g := by
   refine ⟨rule g,?_⟩
   intro x a ha t ht b
-  obtain ⟨D,hD,hd⟩ := g.edge_limit L x a ha b ht
+  obtain ⟨mx,my,he,hx,hy⟩ := g.readings L x a ha {c.axis} (fun _ => 1) ht
+    (dyPower c.axis) Exp.one Exp.one none none {} {}
+  rw [rule] at he
+  cases he
+  simp only [Net.RawEnergy, dy_val, Exp.val_one, edge_val, Real.rpow_zero, Real.rpow_neg_one] at hx hy
   rw [edge_val]
-  refine attained ?_ (hd.mpr (hj x a ha t ht b)) ?_
-  · obtain ⟨mx,my,he,hx,hy⟩ := g.readings L x a ha {c.axis} (fun _ => 1) ht
-      (dyPower c.axis) Exp.one Exp.one none none {} {}
-    rw [rule] at he
-    cases he
-    simp only [Net.RawEnergy, dy_val, Exp.val_one, edge_val, Real.rpow_zero, Real.rpow_neg_one] at hx hy
+  have joint := hj x a ha t ht b
+  cases b
+  · apply attained (hx.2.mpr joint)
+    simp only [physical, Real.rpow_neg_one, one_div]
+    exact hx.1
+  · apply attained (hy.2.mpr joint)
+    simp only [physical, Real.rpow_neg_one, one_div]
+    exact hy.1
+
+namespace Indexed
+
+variable {b : Stream} (D : b.Windows) (L : Stream.Libraries D) {i : b.layout.Key}
+  (g : b.layout.Gate c i true)
+
+local notation "P" => b.layout
+local notation "B" => Stream.batches D L
+local notation "T" => b.header.steps
+
+/-- Stored reads in the two physical units, on the shared union draws. -/
+def physical (t : ℕ) (x : b.Pos) (a : (P).Col) (ha : a.val < (P).width i) (slot : Bool)
+    (n : ℕ) (z : (B).Draw n) (j : Fin n) : ℝ :=
+  let R := (B).rawRow (P).schedule (P).gauge z t
+  let pr := g.pair x a ha slot
+  Ops.mulElem (R (.row pr.1) (1/n) j) (R (.row pr.2) 1 j)
+
+/-- Pathwise identification on the panel selected at step t, not on
+    repeated training on that panel. -/
+theorem physical_eq (h : compileOrderOpen c = .ok b) {t : ℕ} (ht : t ≤ T)
+    (x : b.Pos) (a : (P).Col) (ha : a.val < (P).width i) (slot : Bool)
+    (n : ℕ) (z : (B).Draw n) (j : Fin n) :
+    let N := (B).union
+    let d := Batch.index T t
+    let G := b.gateAt h g D d
+    let S := Stream.train D L (N.W0 T z) (fun k => N.g0 T z (.inl k)) t
+    physical D L g t x a ha slot n z j / (n : ℝ) ^ (-1 : ℝ) =
+      G.vt.vjpInput (G.env (L d) S) (G.dy (L d) S) slot.toNat
+        [x.val / (P).run.seq, x.val % (P).run.seq, (P).width i * j.val + a.val] := by
+  intro N d G S
+  have hn : (0 : ℝ) < n := Nat.cast_pos.mpr (Fin.pos j)
+  have e : physical D L g t x a ha slot n z j =
+      (1 / (n : ℝ)) * 1 * (Stream.cells D L z t (i,x,a,.edge slot)).1 j := by
+    cases slot
+    · exact Stream.raw_edge D L g.site false g.in1 x a ht z j (1/n) 1
+    · exact Stream.raw_edge D L g.site true g.in0 x a ht z j (1/n) 1
+  rw [e, Real.rpow_neg_one]
+  erw [G.vjp (L d) S x a ha slot j]
+  change (1 / (n : ℝ)) * 1 * _ / _ = (Stream.cells D L z t (i,x,a,.edge slot)).1 j
+  field_simp
+
+def mixed (t : ℕ) (x : b.Pos) (a : (P).Col) (ha : a.val < (P).width i) (slot : Bool) : ℝ :=
+  let pr := g.pair x a ha slot
+  ∫ ξ, Ops.mulElem ((B).limitW (P).schedule t (.row pr.1) ξ)
+    ((B).limitW (P).schedule t (.row pr.2) ξ) ^ 2 ∂stdPi (2 * (B).union.K T)
+
+def Both : Prop :=
+  (∀ par factor ass effects,
+    (backward g.op [Exp.one,Exp.one] (dyPower c.axis) par factor ass).run effects =
+      .ok ([some (edgePower c.axis),some (edgePower c.axis)], effects)) ∧
+  ∀ (x : b.Pos) (a : (P).Col) (ha : a.val < (P).width i) (t : ℕ), t ≤ T →
+    ∀ slot : Bool, OrderAt (physical D L g t x a ha slot)
+      (Exp.val {c.axis} (fun _ => 1) (edgePower c.axis)) (mixed D L g t x a ha slot)
+
+theorem both {h : compileOrderOpen c = .ok b} (ok : b.checkSupport h)
+    (hg : (P).gate c i (b.origin h) = some g) : Both D L g := by
+  obtain ⟨g',hg',hj⟩ := Stream.checked_joint D L ok g.site
+  cases Option.some.inj (hg.symm.trans hg')
+  refine ⟨rule g,?_⟩
+  intro x a ha t ht slot
+  obtain ⟨mx,my,he,hx,hy⟩ := Stream.readings D L g.site g.in0 g.in1 g.rule g.kind x a ht
+    {c.axis} (fun _ => 1) (dyPower c.axis) Exp.one Exp.one none none {} {}
+  rw [rule] at he
+  cases he
+  simp only [Batch.RawEnergy, dy_val, Exp.val_one, edge_val, Real.rpow_zero, Real.rpow_neg_one] at hx hy
+  rw [edge_val]
+  have joint := hj x a ha t ht slot
+  cases slot
+  · have hc : 0 < mixed D L g t x a ha false := hx.2.mpr joint
+    apply attained hc
     simp only [physical, mixed, Real.rpow_neg_one, one_div]
-    cases b
-    · exact hx.1
-    · exact hy.1
-  · simp only [physical_eq L g ht, g.vjp L _ x a ha b]
-    exact hD
+    exact hx.1
+  · have hc : 0 < mixed D L g t x a ha true := hy.2.mpr joint
+    apply attained hc
+    simp only [physical, mixed, Real.rpow_neg_one, one_div]
+    exact hy.1
+
+#print axioms physical_eq
+#print axioms both
+/-- Positive energy of the executed vt pullback itself, at a real
+    channel in the current panel and after the shared update history. -/
+theorem valued {h : compileOrderOpen c = .ok b} (ok : b.checkSupport h)
+    (hg : (P).gate c i (b.origin h) = some g)
+    (x : b.Pos) (a : (P).Col) (ha : a.val < (P).width i) {t : ℕ} (ht : t ≤ T) (slot : Bool) :
+    let N := (B).union
+    let d := Batch.index T t
+    let G := b.gateAt h g D d
+    let C := mixed D L g t x a ha slot
+    0 < C ∧ RowStats (M := N.nMat T) (fun _ z j =>
+      let S := Stream.train D L (N.W0 T z) (fun k => N.g0 T z (.inl k)) t
+      (G.vt.vjpInput (G.env (L d) S) (G.dy (L d) S) slot.toNat
+        [x.val / (P).run.seq, x.val % (P).run.seq, (P).width i * j.val + a.val]) ^ 2) C := by
+  have H := (both D L g ok hg).2 x a ha t ht slot
+  rw [edge_val] at H
+  refine ⟨H.1, ?_⟩
+  have stats := H.2.1
+  simp only [physical_eq D L g h ht] at stats
+  exact stats
+
+#print axioms valued
+
+end Indexed
+
+/-- Both forms of closure provide a library for every fixed assignment;
+    indexed credit additionally quantifies over *every* data stream. -/
+def Proven : (b : Approval c) → b.plan.Key → Prop
+  | .fixed b, j =>
+    compileFixed c = .ok b.toClosed ∧ trajectory c = .ok b.plan.run ∧
+    b.plan.checkSupport (Closed.origin b.origin) ∧
+    ∃ g, b.plan.gate c j (Closed.origin b.origin) = some g ∧ ∀ δ, Both (b.library δ) g
+  | .indexed b h _, j =>
+    compileOrderOpen c = .ok b.family ∧ recipe c = .ok (b.family.header, .order b.family.order) ∧
+    b.family.checkSupport h ∧ ∃ g, b.family.layout.gate c j (b.family.origin h) = some g ∧
+      ∀ D δ, Indexed.Both D (b.libraries D δ) g
+
+theorem approved (b : Approval c) (i : b.plan.Key) (op : (b.plan.layer i).op = .mul) :
+    Proven b i := by
+  cases b with
+  | fixed b =>
+    refine ⟨b.origin, (compileFixed_sound b.origin).1, b.checked, ?_⟩
+    obtain ⟨g,hg,_⟩ := Plan.checked_joint (b.library fun _ => ⟨1,one_pos⟩) b.checked op
+    refine ⟨g,hg,fun δ => ?_⟩
+    obtain ⟨g',hg',hj⟩ := Plan.checked_joint (b.library δ) b.checked op
+    cases Option.some.inj (hg.symm.trans hg')
+    exact both (b.library δ) g hj
+  | indexed b h ok =>
+    change b.family.layout.Key at i
+    refine ⟨h, (compileOrderOpen_sound h).1, ok, ?_⟩
+    have wire := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).2).2
+    have present : (b.family.layout.gate c i (b.family.origin h)).isSome := by
+      change (b.family.layout.layer i).op = .mul at op
+      simpa [op] using List.all_eq_true.mp wire i (by simp)
+    obtain ⟨g,hg⟩ := Option.isSome_iff_exists.mp present
+    exact ⟨g,hg,fun D δ => Indexed.both D (b.libraries D δ) g ok hg⟩
+
+#print axioms approved
 
 /-- The guarded row route. No support, gauge-fit, independence or
     convergence premise. The certificate here is the step checker's
     point (exact minima cleared), not an ambient model or a supplied net. -/
 def Sound (c : Cert.Cert) (out : String) : Prop :=
-  ∃ (B : Supported c) (i : B.plan.Key) (g : B.plan.Gate c i),
-    compileFixed c = .ok B.toClosed ∧ trajectory c = .ok B.plan.run ∧
-    B.plan.checkSupport (Closed.origin B.origin) ∧
-    B.plan.gate c i (Closed.origin B.origin) = some g ∧ (B.plan.layer i).g.out = out ∧
+  ∃ (B : Approval c) (i : B.plan.Key), Proven B i ∧ (B.plan.layer i).g.out = out ∧
     c.weights = [(c.axis, 1)] ∧ Pinned c B.plan ∧
     (∀ r ∈ [c.primary, c.rescaled], Replayed r i.val out (-1) Exp.one Exp.one (fun _ => 0)) ∧
-    Exp.val {c.axis} (fun _ => 1) (edgePower c.axis) = (-1 : ℝ) + 0 ∧ ∀ δ, Both (B.library δ) g
+    Exp.val {c.axis} (fun _ => 1) (edgePower c.axis) = (-1 : ℝ) + 0
 
 /-- The approved output is checked in both sweeps and both slots.
     Neither the stored run nor the normalized energy is supplied to the guard. -/
@@ -257,16 +385,9 @@ theorem credit_sound {out : String} (ok : out ∈ c.adamProducts) :
       split at hi
       · next h =>
         simp only [Bool.and_eq_true, beq_iff_eq] at h
-        have hr := (compileFixed_sound b.origin).1
-        obtain ⟨g,hg,_⟩ := Plan.checked_joint (b.library fun _ => ⟨1,one_pos⟩) b.checked h.1
         cases hi
-        refine ⟨b,i,g,b.origin,hr,b.checked,hg,rfl,hwgt,
-          pinned (fun k => List.all_eq_true.mp hall k (by simp)),?_,by rw [edge_val, add_zero],?_⟩
-        case refine_2 =>
-          intro δ
-          obtain ⟨g',hg',hb⟩ := Plan.checked_joint (b.library δ) b.checked h.1
-          cases Option.some.inj (hg.symm.trans hg')
-          exact both (b.library δ) g hb
+        refine ⟨b,i,approved b i h.1,rfl,hwgt,
+          pinned (fun k => List.all_eq_true.mp hall k (by simp)),?_,by rw [edge_val, add_zero]⟩
         intro r hm
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
         rcases hm with rfl | rfl
@@ -343,11 +464,11 @@ private def sample : String :=
 -- The other rows' premises are fixture data, not a proof of an LP.
 private def check (text : String) (param : String) (want : Bool) : Bool := Id.run do
   let .ok c := Cert.parse text | return false
-  let .ok _ := compileFixed c | return false
+  let .ok _ := compile c | return false
   let r := c.primary
   let .ok train := gradOf c r.rs r.ss r.w param | return false
   let .ok start := otherGrad c c.rescaled param | return false
-  if !r.productAt 5 "z" || !c.rescaled.productAt 5 "z" || (compileSupported c).toOption.isSome != want then
+  if !r.productAt 5 "z" || !c.rescaled.productAt 5 "z" || (approve c).toOption.isSome != want then
     return false
   return [train,train.least start].all fun d =>
     d.value == -1 && d.rows.contains (Claims.MUL_BACKWARD.name, "z") &&
@@ -358,9 +479,15 @@ private def check (text : String) (param : String) (want : Bool) : Bool := Id.ru
 
 #guard check sample "V" true
 #guard check sample "U" true
--- A merely proportional source can have positive energy but does not
--- supply the exact Gated constructor required for this credit.
-#guard check (changeV sample "V") "V" false
+-- Distinct positive scales, including changing examples.
+#guard check (changeV sample "V") "V" true
+private def indexed : String :=
+  (((changeV sample "V").replace ":3:2:0,1:1,1" ":3:1:-:-").replace
+    "adBatch=-" "adBatch=Order%3A%3A1%3A1").replace "tokenCount=2" "tokenCount=1"
+#guard check indexed "U" true
+#guard check indexed "V" true
+#guard check (indexed.replace "adSchedule=1/2,1,1/4" "adSchedule=100,1,1/4") "V" false
+
 -- Bypassing V now fails even earlier, in the participation check.
 #guard match Cert.parse ((sample.replace "in=a;b" "in=a;a").replace "$17:1;$18:1" "$17:1;$17:1") >>= compileFixed with
   | .error e => e == "op 4 (b): non-participating AdamW parameter: no path to loss"

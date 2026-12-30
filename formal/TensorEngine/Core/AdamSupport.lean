@@ -251,10 +251,10 @@ def supportsAt (D : Support.Tables p) (i : p.Key) : Bool :=
 
 def supports (i : p.Key) : Bool := p.supportsAt (Support.tables p) i
 
-/-- Literal Gated requires identical selected inputs, not just proportional ones. -/
+/-- The two checked projections share a normalized source, not necessarily a scale. -/
 def gatedAt (D : Support.Tables p) (i : p.Key) : Bool :=
   0 < p.run.ids.size && match Support.checkAt D i with
-    | some ⟨f,.gated _⟩ => (p.layer f.u).group.scale == (p.layer f.v).group.scale
+    | some ⟨_,.gated _⟩ => true
     | _ => false
 
 def supportsGated (i : p.Key) : Bool := p.gatedAt (Support.tables p) i
@@ -264,7 +264,7 @@ def products (test : p.Key → Bool) : Bool :=
 
 def supportsAll : Bool := p.products (p.supportsAt (Support.tables p))
 
-def wireGates {c : Cert.Cert} (src : p.Origin c) : Bool :=
+def wireGates {ordered : Bool} {c : Cert.Cert} (src : p.Origin c ordered) : Bool :=
   p.products fun i => (p.gate c i src).isSome
 
 /-- Exclude every exact draw erasure, not sign changes. Index the schedule
@@ -276,12 +276,12 @@ def checkRetention : Bool :=
     let d := g.lr0 * g.wd0
     d == 0 || !(rates (1 / d)).isSome
 
-/-- Positive VJP route, also for direct CE and proportional inputs. -/
+/-- Positive VJP route, also for direct CE. -/
 def checkEdges {c : Cert.Cert} (src : p.Origin c) : Bool :=
   p.checkRetention && p.supportsAll && p.wireGates src
 
 /-- Exact Gated evidence AND a bound wire gate at every product. -/
-def checkSupport {c : Cert.Cert} (src : p.Origin c) : Bool :=
+def checkSupport {ordered : Bool} {c : Cert.Cert} (src : p.Origin c ordered) : Bool :=
   p.checkRetention && p.products (p.gatedAt (Support.tables p)) && p.wireGates src
 
 end TensorEngine.Core.AdamCompile.Plan
