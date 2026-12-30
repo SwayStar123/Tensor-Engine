@@ -1,7 +1,7 @@
 /- A structural support pass on the typed Adam plan. No expansion of the
    padded program or evaluation of real weights, moments or innovations.
    The result retains indices and proofs for the ket interpreter. -/
-import TensorEngine.Core.AdamCompileRows
+import TensorEngine.Core.AdamLink
 
 namespace TensorEngine.Core.AdamCompile.Plan
 
@@ -288,17 +288,31 @@ end TensorEngine.Core.AdamCompile.Plan
 
 namespace TensorEngine.Core.AdamCompile
 
+def Bound.origin {c : Cert.Cert} {b : Bound c.axis} (ok : compileBound c = .ok b) :
+    b.plan.Origin c :=
+  Linked.origin (by
+    unfold compileBound at ok
+    cases hc : compileLinked c with
+    | error => simp [hc, Except.bind] at ok
+    | ok p =>
+      rw [hc] at ok
+      change bindFactors p = .ok b at ok
+      unfold bindFactors at ok
+      split at ok <;> try contradiction
+      cases ok
+      rfl)
+
 /-- Standalone entry. Keep the provenance: matching one gate's fields
     does not establish that the trajectory came from this certificate. -/
-structure Supported (c : Cert.Cert) extends Closed where
-  origin : compileFixed c = .ok toClosed
-  checked : plan.checkSupport (Closed.origin origin)
+structure Supported (c : Cert.Cert) extends Bound c.axis where
+  origin : compileBound c = .ok toBound
+  checked : plan.checkSupport (Bound.origin origin)
 
 def compileSupported (c : Cert.Cert) : Except String (Supported c) :=
-  match h : compileFixed c with
+  match h : compileBound c with
   | .error e => .error e
   | .ok b =>
-    if ok : b.plan.checkSupport (Closed.origin h) then .ok ⟨b,h,ok⟩
+    if ok : b.plan.checkSupport (Bound.origin h) then .ok ⟨b,h,ok⟩
     else .error "unverified Adam product support or wire gate"
 
 end TensorEngine.Core.AdamCompile

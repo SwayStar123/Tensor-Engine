@@ -15,8 +15,8 @@ def bound (axis : String) (d : Tables) (l : Layer) : Bool :=
 
 inductive Approval (c : Cert.Cert) where
   | fixed (b : Supported c)
-  | indexed (b : Stream.Closed) (origin : compileOrderOpen c = .ok b.family)
-      (checked : b.family.checkSupport origin)
+  | indexed (b : Stream.Seal c.axis) (origin : compileOrderBound c = .ok b)
+      (checked : b.family.checkSupport (Stream.Seal.origin origin))
 
 def Approval.plan {c : Cert.Cert} : Approval c → Plan
   | .fixed b => b.plan
@@ -28,14 +28,11 @@ def approve (c : Cert.Cert) : Except String (Approval c) :=
   if Rules.Protocol.str c.assume "adBatch" == "-" then
     Approval.fixed <$> compileSupported c
   else
-    match h : compileOrderOpen c with
+    match h : compileOrderBound c with
     | .error e => .error e
     | .ok b =>
-      match hl : missingIn b.layers with
-      | some i => .error (atOp i b.layers[i].g "unlinked fixed-bundle forward and VJP")
-      | none =>
-        if ok : b.checkSupport h then .ok (.indexed ⟨b,hl⟩ h ok)
-        else .error "unverified indexed Adam product support or wire gate"
+      if ok : b.family.checkSupport (Stream.Seal.origin h) then .ok (.indexed b h ok)
+      else .error "unverified indexed Adam product support or wire gate"
 
 /-- Check support globally before checking the two sweeps. One failed
     occurrence cannot be hidden by deduplication at Derived.least. -/

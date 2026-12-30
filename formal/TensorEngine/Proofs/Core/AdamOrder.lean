@@ -1,6 +1,7 @@
 /- Trained support on the selected panel of the actual union. In particular
    no requirement that auxiliary registers retain their initial values. -/
 import TensorEngine.Core.AdamOrder
+import TensorEngine.Proofs.Core.AdamLink
 import TensorEngine.Proofs.Core.AdamSupportExample
 import TensorEngine.Proofs.AdamNet.BatchSupport
 
@@ -287,3 +288,75 @@ theorem changing :
 #print axioms changing
 
 end TensorEngine.Core.AdamCompile.Stream.Witness
+
+namespace TensorEngine.Core.AdamCompile.Stream.Seal
+
+variable {axis : String} (z : Seal axis) (D : z.family.Windows)
+
+def libraries (δ : z.family.Floors) : Libraries D where
+  floors := δ
+  get := fun d => (z.atStep D d).library δ
+  shared := fun _ => rfl
+
+/-- Linking every concrete panel directly would give the same result.
+    The compiler performs neither T link passes nor a scan of the data. -/
+theorem linked_at (d : z.family.Step) :
+    (link axis (z.family.panel D d)).bind bindFactors = .ok (z.atStep D d) := by
+  let p := z.family.panel D d
+  have hm : missingWith p (Link.resolved axis) = none := z.linked
+  have hb : 0 < p.run.seq ∧ p.run.ids.size % p.run.seq = 0 := z.batch
+  have found : ((List.finRange p.layers.size).find? fun i =>
+      (Link.multiplier (p.layer i)).isNone) = none := by
+    refine List.find?_eq_none.mpr fun i _ => ?_
+    have hi : (Link.multiplier (p.layer i)).isSome := z.supplied i
+    simpa [Option.isSome_iff_ne_none] using hi
+  change (link axis p).bind bindFactors = _
+  unfold link
+  rw [dite_eq_left hb]
+  split
+  · simp only [Except.bind, pure, Except.pure, bindFactors]
+    split
+    · rfl
+    · rename_i h; cases found.symm.trans h
+  · rename_i h; cases hm.symm.trans h
+
+#print axioms linked_at
+end TensorEngine.Core.AdamCompile.Stream.Seal
+
+namespace TensorEngine.Core.AdamCompile.Stream.Seal
+
+open Programs Programs.AdamNet
+
+/-- On the changing trajectory the union decoder of each real head
+    coordinate agrees with the checked valuation, including reverse slots. -/
+theorem decoded {axis : String} (z : Seal axis) (D : z.family.Windows) (δ : z.family.Floors)
+    {t n : ℕ} (ht : t ≤ z.family.header.steps)
+    (i : z.family.layout.Key) {s : String} (hi : (z.family.layout.layer i).op = .head s) :
+    let T := z.family.header.steps
+    let d := Batch.index T t
+    let p := z.family.layout
+    let u := z.atStep D d
+    let L := z.libraries D δ
+    let B := batches D L
+    let N := B.union
+    let σ := Batch.clocks p.schedule T
+    ∃ vt, Netsor.termOf (p.layer i).g = some vt ∧
+      ∀ (Z : B.Draw n) (x : z.family.Pos) (j : Fin n)
+        (e : Option Bool) (a : Fin (u.size i e)),
+        let A := train D L (N.W0 T Z) (fun k => N.g0 T Z (.inl k)) t
+        let k := (u.matched i hi).kernel
+        let tag := u.tag i x (Fin.castLE (u.size_le i e) a) e
+        N.decodeW σ T t (.row (d,tag))
+          (Programs.Outer.row Programs.Outer.ordM (N.kernelW σ)
+            (N.gvarsW σ T Z) (2 * N.K T) le_rfl j) =
+          Link.run (u.point x j) (u.tensor k (u.panels i δ (fun m => u.scalar m) A e)) k
+            (p.floor δ i) (u.scalar i) vt e a := by
+  intro T d p u L B N σ
+  refine ⟨_,(u.matched i hi).source,?_⟩
+  intro Z x j e a A k tag
+  exact (Stream.decoded D L ht Z tag j).symm.trans
+    (u.toLinked.pass_eq i hi δ _ (u.matched i hi).source A x _ j e a.isLt)
+
+#print axioms decoded
+
+end TensorEngine.Core.AdamCompile.Stream.Seal

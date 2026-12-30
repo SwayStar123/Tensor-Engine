@@ -31,3 +31,65 @@ def gateAt {c : Cert.Cert} (h : compileOrderOpen c = .ok b) {i : b.layout.Key}
     g.site,g.kind,g.in0,g.in1,g.wire,g.rule⟩
 
 end TensorEngine.Core.AdamCompile.Stream
+
+namespace TensorEngine.Core.AdamCompile
+
+/-- Check the same closure as compileBound, but after compileOrderOpen.
+    Only layer and layout fields are used by link and bindFactors. -/
+structure Stream.Seal (axis : String) where
+  family : Stream
+  linked : missingWith family.layout (Link.resolved axis) = none
+  batch : 0 < family.header.seq ∧ family.layout.run.ids.size % family.header.seq = 0
+  supplied : ∀ i : family.layout.Key, (Link.multiplier (family.layout.layer i)).isSome
+
+def Stream.Seal.atStep {axis : String} (z : Stream.Seal axis) (D : z.family.Windows) (d : z.family.Step) :
+    Bound axis := ⟨⟨z.family.panel D d,z.linked,z.batch⟩,z.supplied⟩
+
+private theorem link_plan {axis : String} {p : Plan} {u : Linked axis} (h : link axis p = .ok u) :
+    u.plan = p := by
+  unfold link at h
+  split at h
+  · split at h
+    · cases h; rfl
+    · dsimp only at h
+      split at h <;> cases h
+  · cases h
+
+private theorem bound_plan {axis : String} {u : Linked axis} {v : Bound axis}
+    (h : bindFactors u = .ok v) : v.plan = u.plan := by
+  unfold bindFactors at h
+  split at h <;> cases h
+  rfl
+
+private def packSeal {axis : String} (b : Stream) (v : Bound axis) (h : v.plan = b.layout) :
+    {z : Stream.Seal axis // z.family = b} := by
+  rcases v with ⟨⟨p,hp,hb⟩,hs⟩
+  change p = b.layout at h
+  subst p
+  exact ⟨⟨b,hp,hb,hs⟩,rfl⟩
+
+def Stream.close (axis : String) (b : Stream) : Except String {z : Stream.Seal axis // z.family = b} :=
+  match h : link axis b.layout with
+  | .error msg => .error msg
+  | .ok u =>
+    match e : bindFactors u with
+    | .error msg => .error msg
+    | .ok v => .ok (packSeal b v ((bound_plan e).trans (link_plan h)))
+
+def compileOrderBound (c : Cert.Cert) : Except String (Stream.Seal c.axis) := do
+  let b ← compileOrderOpen c
+  return (← b.close c.axis).val
+
+theorem Stream.Seal.origin {c : Cert.Cert} {z : Stream.Seal c.axis}
+    (h : compileOrderBound c = .ok z) : compileOrderOpen c = .ok z.family := by
+  unfold compileOrderBound at h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  split at h <;> try contradiction
+  rename_i e
+  split at h <;> try contradiction
+  rename_i a ha
+  cases h
+  rw [a.property]
+  exact e
+
+end TensorEngine.Core.AdamCompile

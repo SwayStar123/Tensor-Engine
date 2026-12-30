@@ -2200,7 +2200,13 @@ Lean itself, which is noncomputable over ℝ).
   `AdamCredit.Indexed.valued` gives positive limiting energy of both executed product pullbacks.
   `credit_sound` and `verdict_sound` cover closed plans, checked storage powers and both sweeps.
   No GIA identity or external autograd equivalence follows.
-- [ ] Link the first fixed-bundle port and prove the normalized outer sums for the executed trainer.
+- Proved in Lean: `AdamLink` checks local SSA constructor rules. `Link.Match.sound`
+  and `Bound.decoded` identify compiled values and VJPs on GenX at every positive runtime floor, using
+  real extensions for closed powers and masks. `Plan.dense_forward`, `dense_transpose`, `dense_step`
+  gather rectangular tiles. `compileBound` reads the traced score multiplier `adFactor`.
+  `Stream.Seal.linked_at` checks the same closure for all panels; `Stream.Seal.decoded` identifies
+  the bound local kernels along the changing trajectory.
+- [ ] Prove the normalized outer sums for the executed external trainer.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
   `transformer_adam_limit` (existential; the constants are the IR's frozen-ideal TP limit by
   `transformer_adam_limit_program`): the upper side for the init, lr, residual and score factors, with ε > 0 a
@@ -2430,6 +2436,10 @@ Statement review (what each says; tied to the shipped code by; what it does not 
 ## L4 — wave 2, T10 (2026-10-04/05): the master theorem with dimension classes and per-head blocks (`claims/blocks.py`; `Proofs/Blocks.lean`, `Proofs/Blocks/*.lean`)
 New area `Blocks` (44 claims with task 33; `Generated` / `Axioms/Blocks.lean`; tests `tests/test_claims_blocks.py`); axioms propext / Classical.choice / Quot.sound only. A block program has width m and a fixed natural block size per vector; matrices are dense (m dO) x (m dI); nonlinearities act per block. Thus its class rays have exact fixed rational ratios; dimension-class programs at sizes d_c m + o(m) (Lipschitz φ), and at real ratios for bounded Lipschitz φ and f, transfer to it (`RectZdot/Ray*.lean`, below).
 - [x] Block programs and the exact embedding into the square NETSOR-transpose-plus program (`block_embedding_exact`, `Blocks/Defs.lean`, `Embed.lean`).
+- Proved in Lean (lemmas, no credit change): `AdamTile.Rect.run_eq`, `exec_eq` tile dense fixed-ratio uses,
+  transposes and weight VJPs into AdamNet with identical Adam states; `seed_law` gives joint iid initialization.
+  `flat_limit` gives the trained product mean-square limit for WF, Poly programs. Open: check the traced
+  rows and gradient factors against this IR, including the trainer's schedule and decay.
 - [x] Exact resampling law, master theorem, moments, moment-free master theorem (`block_resample_law`, `block_master_theorem`, `block_moments`, `block_master_free`; `PL.lean`, `Meas.lean`, `Law.lean`, `Block.lean`).
 - [x] Square case as the block-size-1 corollary (`block_square_case`, `Square.lean`); Stein form (`block_zdot_stein`); the ratio-correct Z-dot witness, expansion d (`block_zdot_ratio`, `Witness.lean`).
 - [x] Class-level Z-dot: exact adjoint identity for any block program and equality of its two block-limit expressions; for the special `dI = 1`, `dO = d` activation-expansion family, the closed form d E[act'] and tie to `transpose_reuse_mean` (`block_class_zdot`, `block_class_zdot_expansion`; `ClassZdot.lean`, `ClassExp.lean`). The general closed form is `block_rect_zdot` (below).
@@ -3051,6 +3061,12 @@ T9"). Open:
 - uniqueness of the share fixed point beyond the contraction class (consumers coupled through one tensor's total).
 
 ### P0.7.2 Rectangular weights and per-head blocks in the master theorem
+
+Proved in Lean (lemmas, no credit change): `Proofs/LocalHead` compiles fixed-channel causal GQA with
+Q/K RMS (ε > 0) and rotate-half RoPE, including the VJP, to AdamNet product rows. `trained_group`
+gives joint PL statistics for such reads on WF, Poly Adam runs. `stream` and `readout` use explicit
+per-channel moment instructions for gained RMS and CE. The per-site linker above checks the
+fixed-panel ray; fidelity to the physical trace and trained joint support remain separate.
 
 Done 2026-10-04/05 (T10, area `Blocks`, `docs/done.md` "T10"; formalization.md "L4 -- wave 2, T10" and "VarDim"; its
 checklist line "Next (todo P0.7.2)" is the same list in short). Open:

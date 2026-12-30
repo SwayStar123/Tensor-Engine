@@ -2,6 +2,8 @@
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.AdamCompileMoving
 import TensorEngine.Proofs.Core.AdamCompileSound
+import TensorEngine.Proofs.Core.AdamLinkExample
+import TensorEngine.Proofs.AdamTile.Witness
 import TensorEngine.Proofs.AdamNet.GaugeWitness
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.Alternative
@@ -68,6 +70,40 @@ import TensorEngine.Proofs.Core.ValueRows
 import TensorEngine.Proofs.Core.ValueView
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Witness
+import TensorEngine.Proofs.LocalHead.Gradient
+import TensorEngine.Proofs.LocalHead.Layout
+import TensorEngine.Proofs.LocalHead.Signals
+import TensorEngine.Proofs.LocalHead.Smooth
+import TensorEngine.Proofs.LocalHead.Witness
+
+namespace TensorEngine.Programs.AdamTile
+
+#print axioms width_ray
+#print axioms fan_gauge
+#print axioms ray_gauge
+#print axioms step_tile
+#print axioms Rect.compile_wf
+#print axioms Rect.compile_regPW
+#print axioms Rect.compile_poly
+#print axioms Rect.instr_eq
+#print axioms Rect.pass_eq
+#print axioms Rect.grad_eq
+#print axioms Rect.run_eq
+#print axioms Rect.rows_eq
+#print axioms split_iid
+#print axioms Grid.seed_law
+#print axioms Padded.initial
+#print axioms Padded.forward
+#print axioms Padded.transpose
+#print axioms Padded.step
+#print axioms Rect.seed_law
+#print axioms Rect.exec_eq
+#print axioms Rect.mul_backward_limit
+#print axioms Rect.flat_limit
+#print axioms Witness.admissible
+#print axioms Witness.history
+
+end TensorEngine.Programs.AdamTile
 
 namespace TensorEngine.Core
 
@@ -1103,6 +1139,37 @@ namespace TensorEngine.Core.Step
 #print axioms value_sound
 end TensorEngine.Core.Step
 
+namespace TensorEngine.Programs.AdamNet.LocalHead
+
+#print axioms Code.pl
+#print axioms Template.link
+#print axioms lower_spec
+#print axioms poly_slope
+#print axioms val_smooth
+#print axioms exp_not_pl
+#print axioms layout
+#print axioms repeat_pair
+#print axioms dense_sizes
+#print axioms val_softmax
+#print axioms val_softBack
+#print axioms val_ce
+#print axioms val_rms
+#print axioms val_rmsBack
+#print axioms val_rotate
+#print axioms val_compile
+#print axioms group_pl
+#print axioms group_gradient
+#print axioms stream
+#print axioms gain_gradient
+#print axioms readout
+#print axioms ce_gradient
+#print axioms gate
+#print axioms trained_group
+#print axioms Witness.admissible
+#print axioms Witness.moves
+#print axioms Witness.positive
+
+end TensorEngine.Programs.AdamNet.LocalHead
 namespace TensorEngine.Programs.AdamNet
 
 #print axioms Batch.union_wf
@@ -1149,3 +1216,33 @@ namespace TensorEngine.Programs.AdamNet
 #print axioms SquareHead.vector_change
 
 end TensorEngine.Programs.AdamNet
+
+namespace TensorEngine.Core.AdamCompile
+
+#print axioms Link.Jet.column
+#print axioms Link.literal_floor
+#print axioms Link.Program.floor_source
+#print axioms Link.ix_fixed
+#print axioms Link.pull_local
+#print axioms Link.normalized
+#print axioms Link.Program.local
+#print axioms Link.Program.template
+#print axioms Link.Match.sound
+#print axioms Link.Example.copies
+#print axioms Link.Example.wrong_column
+#print axioms Link.Example.reversed
+#print axioms Plan.head_width
+#print axioms Plan.one_head
+#print axioms Plan.dense_seed
+#print axioms Plan.dense_forward
+#print axioms Plan.dense_transpose
+#print axioms Plan.dense_step
+#print axioms Linked.value_eq
+#print axioms Linked.pass_eq
+#print axioms Linked.trained
+#print axioms compileLinked_sound
+#print axioms Bound.factor
+#print axioms Bound.decoded
+#print axioms compileBound_sound
+
+end TensorEngine.Core.AdamCompile

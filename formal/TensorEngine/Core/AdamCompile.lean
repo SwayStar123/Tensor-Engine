@@ -743,6 +743,12 @@ def missingIn (ls : Array Layer) : Option (Fin ls.size) :=
   (List.finRange ls.size).find? fun i => (headKind ls[i]).isSome
 
 def missing (p : Plan) := missingIn p.layers
+/-- The original Closed fragment resolves no ports. A richer closure can
+    supply a checked resolver without changing compileOpen or Plan. -/
+def missingWith (p : Plan) (resolved : Layer → Bool) : Option (Fin p.layers.size) :=
+  (List.finRange p.layers.size).find? fun i =>
+    !resolved p.layers[i] && (headKind p.layers[i]).isSome
+
 
 /-- Standalone compiler. Linking a local kernel requires the separate
     fixed-bundle lowering and its fidelity theorem. -/

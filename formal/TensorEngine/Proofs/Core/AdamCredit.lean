@@ -325,19 +325,19 @@ end Indexed
     indexed credit additionally quantifies over *every* data stream. -/
 def Proven : (b : Approval c) → b.plan.Key → Prop
   | .fixed b, j =>
-    compileFixed c = .ok b.toClosed ∧ trajectory c = .ok b.plan.run ∧
-    b.plan.checkSupport (Closed.origin b.origin) ∧
-    ∃ g, b.plan.gate c j (Closed.origin b.origin) = some g ∧ ∀ δ, Both (b.library δ) g
+    compileBound c = .ok b.toBound ∧ trajectory c = .ok b.plan.run ∧
+    b.plan.checkSupport (Bound.origin b.origin) ∧
+    ∃ g, b.plan.gate c j (Bound.origin b.origin) = some g ∧ ∀ δ, Both (b.library δ) g
   | .indexed b h _, j =>
-    compileOrderOpen c = .ok b.family ∧ recipe c = .ok (b.family.header, .order b.family.order) ∧
-    b.family.checkSupport h ∧ ∃ g, b.family.layout.gate c j (b.family.origin h) = some g ∧
+    compileOrderBound c = .ok b ∧ recipe c = .ok (b.family.header, .order b.family.order) ∧
+    b.family.checkSupport (Stream.Seal.origin h) ∧ ∃ g, b.family.layout.gate c j (b.family.origin (Stream.Seal.origin h)) = some g ∧
       ∀ D δ, Indexed.Both D (b.libraries D δ) g
 
 theorem approved (b : Approval c) (i : b.plan.Key) (op : (b.plan.layer i).op = .mul) :
     Proven b i := by
   cases b with
   | fixed b =>
-    refine ⟨b.origin, (compileFixed_sound b.origin).1, b.checked, ?_⟩
+    refine ⟨b.origin, (compileOpen_sound (Bound.origin b.origin).compiled).1, b.checked, ?_⟩
     obtain ⟨g,hg,_⟩ := Plan.checked_joint (b.library fun _ => ⟨1,one_pos⟩) b.checked op
     refine ⟨g,hg,fun δ => ?_⟩
     obtain ⟨g',hg',hj⟩ := Plan.checked_joint (b.library δ) b.checked op
@@ -345,9 +345,9 @@ theorem approved (b : Approval c) (i : b.plan.Key) (op : (b.plan.layer i).op = .
     exact both (b.library δ) g hj
   | indexed b h ok =>
     change b.family.layout.Key at i
-    refine ⟨h, (compileOrderOpen_sound h).1, ok, ?_⟩
+    refine ⟨h, (compileOrderOpen_sound (Stream.Seal.origin h)).1, ok, ?_⟩
     have wire := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).2).2
-    have present : (b.family.layout.gate c i (b.family.origin h)).isSome := by
+    have present : (b.family.layout.gate c i (b.family.origin (Stream.Seal.origin h))).isSome := by
       change (b.family.layout.layer i).op = .mul at op
       simpa [op] using List.all_eq_true.mp wire i (by simp)
     obtain ⟨g,hg⟩ := Option.isSome_iff_exists.mp present
