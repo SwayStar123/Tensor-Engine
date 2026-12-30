@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
 import TensorEngine.Proofs.DyckTracking.FeedbackWitness
 import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
 
