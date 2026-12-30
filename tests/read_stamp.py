@@ -225,7 +225,7 @@ def merge(root: Path, recorded: dict) -> None:
     _versions.update(recorded["versions"])
 
 
-def _digest(path: Path) -> str:
+def _digest(path: Path, *, on_link=None) -> str:
     """The mode and digest of a file or directory listing, or the stat error for an inaccessible path."""
     try:
         node = path.lstat()     # a no-follow open distinguishes a missing path from a dangling link
@@ -247,6 +247,9 @@ def _digest(path: Path) -> str:
             with os.scandir(path) as entries:
                 listing = [(entry.name, entry.inode(), entry.stat(follow_symlinks=False).st_mode,
                             entry.is_dir(), entry.is_file()) for entry in entries]
+            # is_dir/is_file follow entry links; a target can change outside this directory.
+            if on_link is not None and any(stat.S_ISLNK(entry[2]) for entry in listing):
+                on_link()
             digest = hashlib.sha256(json.dumps(listing).encode())
         else:
             digest = hashlib.sha256(path.read_bytes())

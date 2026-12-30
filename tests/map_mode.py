@@ -62,10 +62,18 @@ class _Record:
     reads: dict[str, str] = field(default_factory=dict)    # path -> digest at read; "" if inconsistent
     directories: set[str] = field(default_factory=set)   # even a pre-normalized path can depend on cwd
     edits: set[str] = field(default_factory=set)    # possible writes; even a rename can carry an open writer
+    linked: bool = False      # resolution depended on more than the two recorded endpoints
+    mutated: bool = False     # local to this bucket, even for edits outside the repository
     property_hit: bool = False
     moved: bool = False       # a counter delta cannot locate a hit relative to a chdir in this bucket
     complete: bool = True     # incomplete: project to '*' (dependencies unknown)
     stable: bool = True       # unstable: paths known, but never export as a reusable entry
+
+    def via_link(self):
+        # A temporary change to an intermediate hop or followed entry target can
+        # disappear before validation. We cannot disprove overlap by path alone.
+        self.linked = True
+        self.complete &= not self.mutated
 
     def executed(self, name, bits):
         self.lines[name] = self.lines.get(name, 0) | bits
@@ -77,6 +85,8 @@ class _Record:
         return {"files": self.reads, "versions": {}}     # one run: interpreter and packages fixed
 
     def merge(self, other):
+        if other.linked:
+            self.via_link()
         self.directories.update(other.directories)
         self.complete &= other.complete
         self.stable &= other.stable
@@ -154,9 +164,11 @@ def _reader() -> str | None:
 
 def _note(paths, *, journal=False, merged=False) -> None:
     names = set()
+    linked = False
     for path in paths:
         name = _relative(str(path))
         target = _relative(os.path.realpath(path))
+        linked |= name != target
         if name:
             names.add(name)
         if target:
@@ -182,10 +194,17 @@ def _note(paths, *, journal=False, merged=False) -> None:
             records.append(_prefix)
     if not records:
         return
+
+    def via_link():
+        for record in records:
+            record.via_link()
+
+    if linked:
+        via_link()
     for name in names:
         try:
             # A child journals paths at exit, not the contents it saw. Never stamp those after the fact.
-            digest = "" if journal else read_stamp._digest(read_stamp.REPO / name)
+            digest = "" if journal else read_stamp._digest(read_stamp.REPO / name, on_link=via_link)
         except OSError:
             digest = ""
         for record in records:
@@ -256,9 +275,13 @@ def _editing(path, descriptor=False):
         for record in _recording():
             record.complete = False
         return
+    records = _recording()
+    for record in records:
+        record.mutated = True
+        record.complete &= not record.linked
     for source in {os.path.abspath(path), os.path.realpath(path)}:
         if name := _relative(source):
-            for record in _recording():
+            for record in records:
                 record.edits.add(name)
                 if _affects(name, record.reads):
                     record.complete = False
@@ -662,6 +685,8 @@ def _push(name: str) -> None:
     if _stack:
         # A plain dictionary has no hit counter. Collection inputs can survive the snapshot,
         # and a changed namespace can supply any nested computation, including a wider fixture.
+        if _prefix.linked:
+            bucket.record.via_link()
         bucket.record.directories.update(_prefix.directories)
         for path, digest in _prefix.reads.items():
             bucket.record.read(path, digest)
@@ -917,7 +942,8 @@ def _holds(record):
 
 
 def _transferable(producer, consumer):
-    return (not (producer.directories and consumer.moved) and _same_directory(producer)
+    return (not (producer.linked and consumer.mutated)
+            and not (producer.directories and consumer.moved) and _same_directory(producer)
             and _unchanged_inputs(producer, consumer))
 
 
