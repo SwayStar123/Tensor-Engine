@@ -405,7 +405,8 @@ def _contraction(t, product, visit):
         require(core.available() or product.args == (a, b), t,
                 core.UNAVAILABLE.name + ": cannot establish contraction correspondence")
         return Reading(t, (visit(a), visit(b)), lambda g, n, k, p, v: g.attend(p, v, n),
-                       summary(key_sum.key_sum, 2), sequences=(None, term.KEY), domain=lambda op: (
+                       summary(key_sum.key_sum, 2), sequences=((term.POSITION, term.KEY), (term.KEY,)),
+                       domain=lambda op: (
                            a.labels[1].count == op.attrs["queries"] and a.labels[2].count == op.attrs["keys"]))
 
     # Each retained common coordinate selects its own inner product over the same ordered suffix.
@@ -420,7 +421,7 @@ def _contraction(t, product, visit):
     require(core.available(), t, core.UNAVAILABLE.name + ": cannot establish contraction correspondence")
 
     return Reading(t, (visit(a), visit(b)), lambda g, n, f, q, k: g.contract(q, k, tuple(l.dim for l in over), n),
-                   sequences=(term.POSITION, term.KEY))
+                   sequences=((term.POSITION,), (term.KEY,)))
 
 
 def _fold(t, visit):
@@ -554,11 +555,11 @@ def _peer_source(t):
         require(axis.count is not None, t, "a bound extent for the peer broadcast")
         match t.args:
             case (term.Move(ix=term.Drop(axis=slot), args=(source,)) as dropped,) if (
-                    slot.extent == 1 and slot.sort == axis.sort and slot.sort in (term.BATCH, term.POSITION)
+                    slot.extent == 1 and slot.sort == axis.sort and slot.sort in (term.BATCH, term.POSITION, term.KEY)
                     and axis in t.labels and dropped.labels == tuple(l for l in t.labels if l != axis)
                     and source.labels == tuple(slot if l == axis else l for l in t.labels)):
                 t = source
-            case (source,) if (axis.sort in (term.BATCH, term.POSITION)
+            case (source,) if (axis.sort in (term.BATCH, term.POSITION, term.KEY)
                                and t.labels == (axis, *source.labels) and axis not in source.labels):
                 # A missing leading axis broadcasts without dropping a singleton first.
                 t = source

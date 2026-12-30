@@ -46,7 +46,7 @@ def test_pair_contraction_binds_only_shared_trailing_features():
         torch.testing.assert_close(torch.autograd.grad(result, xs, seed), torch.autograd.grad(reference, xs, seed))
 
 
-def test_singleton_key_needs_the_peer_extent_in_either_order():
+def test_singleton_key_sums_the_peer_extent_in_either_order():
     import torch
     from tensor_engine import Assumptions
     from tensor_engine.primitives import of
@@ -58,16 +58,22 @@ def test_singleton_key_needs_the_peer_extent_in_either_order():
     q, k = (t.Input((t.B, axis, t.feature(d)), slot) for slot, axis in enumerate((t.P, key)))
     scores = t.Defn(t.ein((t.B, t.P, key), q, k))
     s = g.define(scores, xs, "s")
-    r = g.act(g.define(scores, xs, "r"), "tanh", "mapped")
-    first = g.slice(r, r.dims, "first", position_index=(2, slice(0, 1)))
+    r = g.define(scores, xs, "r")
+    sliced = g.slice(r, r.dims, "first", position_index=(2, slice(0, 1)))
+    first = g.act(sliced, "tanh", "mapped")
     single = torch.ones(1, 3, 1, requires_grad=True)
     data = {s: torch.zeros(1, 3, 3), first: single}
     for i, operands in enumerate(((s, first), (first, s))):
         op = g.add(*operands, f"broadcast{i}").producer
         result = of(op).run(op, [data[x] for x in operands], None, None)
         torch.testing.assert_close(torch.autograd.grad(result.sum(), single)[0], 3 * single)
-        with pytest.raises(DerivationError, match="bound extent"):
-            of(op).backward(op, [Mono(), Mono()], Mono(), None, Mono(), Assumptions())
+        gradients = of(op).backward(op, [Mono(), Mono()], Mono(), None, Mono(), Assumptions())
+        assert gradients == [g.counts.seq if x is first else Mono() for x in operands]
+    weights = t.Input(scores.out.labels, 0)
+    total = t.Defn(t.ein(q.labels, weights, k))
+    with pytest.raises(DerivationError, match="verified sequence position"):
+        g.define(total, [first, xs[1]], "incomplete")
+    assert g.define(total, [s, xs[1]], "full").dims == (d,)
 
 
 def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):

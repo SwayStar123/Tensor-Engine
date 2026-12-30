@@ -46,7 +46,7 @@ class Reading:
     materialize: bool = False
     carriers: frozenset = frozenset()
     domain: Callable | None = None
-    sequences: tuple[str | None, ...] = ()  # physical position roles of dense sequence operands
+    sequences: tuple[tuple[str, ...], ...] = ()  # physical position roles of dense sequence operands
 
     @property
     def source(self):
@@ -65,10 +65,28 @@ class Reading:
                 return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
         values = {}
         resources = set()
-        sequences = set()
+        sequence_sources = set()
         number = 0
 
-        def apply(cell, role=None):
+        def layout(axes, dims):
+            return ("batch", *(graph.counts.seq for _ in axes), *dims)
+
+        def sequence(x, axes, node):
+            # Reject lookup ancestry before emitting a consumer. No wrapper proves support restoration.
+            from .. import core
+            from ..param_geometry import is_lookup_input
+            require(core.available() and x.physical_layout == layout(axes, x.dims),
+                    node, "a verified sequence position for this contraction")
+            pending = [x]
+            while pending:
+                source = pending.pop()
+                if source not in sequence_sources:
+                    sequence_sources.add(source)
+                    require(not is_lookup_input(source), node, "a sparse contraction law for lookup inputs")
+                    if source.producer is not None:
+                        pending.extend(source.producer.inputs)
+
+        def apply(cell, axes=()):
             nonlocal number
             if cell in values:
                 return values[cell]
@@ -81,19 +99,15 @@ class Reading:
                 x = inputs[t.index]
                 require(graph.tensors.get(x.name) is x and x.dims == dims(t), t, "matching graph input dimensions")
                 position = term.P
-                if role is not None:
-                    position = term.Label("position", role, count=graph.counts.seq)
+                if axes:
+                    position = term.Label("position", axes[0], count=graph.counts.seq)
                 require(placed(x, t, position), t, "one label per recorded physical input axis")
                 return x  # Input placement is checked per edge, not cached across different roles.
             require(cell.build is not None, t, "a tensor carrier or a registered table contract")
             if cell.sequences:
-                from .. import core
-                xs = tuple(apply(a, axis) for a, axis in zip(cell.operands, cell.sequences, strict=True))
-                for x, axis in zip(xs, cell.sequences, strict=True):
-                    if axis is not None:
-                        require(core.available() and x.physical_layout == ("batch", graph.counts.seq, *x.dims),
-                                t, "a verified sequence position for this contraction")
-                        sequences.add(x)
+                xs = tuple(apply(a, roles) for a, roles in zip(cell.operands, cell.sequences, strict=True))
+                for x, roles in zip(xs, cell.sequences, strict=True):
+                    sequence(x, roles, t)
             else:
                 xs = tuple(apply(a) for a in cell.operands)
             if cell.resource is not None:
@@ -138,8 +152,11 @@ class Reading:
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
-            if cell.sequences and y.placement is not None:
+            if cell.sequences:
                 from .layout import result_placement
+                # Every retained position is one of the checked full sequence axes.
+                kept = [l for l in actual.labels if l.sort in (term.POSITION, term.KEY)]
+                y.layout = layout(kept, y.dims)
                 y.placement = result_placement(op, definition, bind_keys=True)
             values[cell] = y
             return y
@@ -150,12 +167,6 @@ class Reading:
         readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
         try:
             y = apply(self)
-            if sequences:
-                # The dense law has no rule for restoring support after a lookup. Check the whole input DAG once.
-                from ..param_geometry import is_lookup_input
-                require(not any(map(is_lookup_input, sequences)) and not any(
-                    is_lookup_input(x) for op in graph.upstream_ops(sequences) for x in op.inputs),
-                    self.source, "a sparse contraction law for lookup inputs")
             # A chart checks its original execution first. Also certify any folded arithmetic
             # before committing the expanded graph.
             _source_scales(self.source)
