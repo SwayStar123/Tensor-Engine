@@ -545,15 +545,16 @@ def test_a_bias_must_be_invisible_on_every_consumer_row():
     from tensor_engine.objectives import CROSS_ENTROPY
     g = Graph()
     d = g.dim("d", width=1, base_size=4)
-    h = g.linear(g.input("x", g.dim("in", base_size=3), encoding="dense"), d, "W_in")
-    scores = g.bias(g.bias(h, "scalar", ()), "vector", (d,))
-    port = t.Input((t.B, t.P, t.feature(d)), 0)
-    joint = g.define(_row(port, port.labels[1:]), (scores,), "joint")
+    h = g.linear(g.input("x", g.dim("in", base_size=3), encoding="dense"), (d, d), "W_in")
+    shared = g.bias(g.bias(h, "scalar", ()), "first", (d,), channel_axis=2)
+    scores = g.bias(shared, "vector", (d,))
+    port = t.Input((t.B, t.P, *t.features(scores.dims)), 0)
+    joint = g.define(_row(port, (t.P, port.labels[-1])), (scores,), "joint")
     feature = g.feature_softmax(g.bias(scores, "branch", (d,)), d, "feature")
     both = g.add(joint, feature)
     g.loss(g.linear(both, g.dim("out", base_size=3), "W_out"), CROSS_ENTROPY)
     result = derive_for(g, ADAM)
-    assert result.unstepped.keys() == {"scalar"}
+    assert result.unstepped.keys() == {"scalar", "first"}
     assert result.stepped == {"W_in", "vector", "branch", "W_out"}
 
 

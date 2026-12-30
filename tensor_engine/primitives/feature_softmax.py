@@ -77,15 +77,16 @@ class FeatureSoftmax(Primitive):
             layout = x.physical_layout
             if layout is None or len(layout) != over.rank:
                 raise DerivationError("unverified softmax block layout")
+            row = op.attrs["row"]
+            if len(row.labels) != over.rank or _source_axes(row) != over.axes:
+                raise DerivationError("softmax reduction does not match the executed axes and counts")
             labels = list(term.laid_out(x, features, layout=layout, counted=True))
             current = _sizes(x, op.counts, over.axes)
             fixed = tuple(zip(over.axes, over.fixed_extents(op.counts.position_extents), strict=True))
             for (axis, n), e in zip(fixed, current, strict=True):
                 if isinstance(e, Count) and labels[axis].dim is None:
                     labels[axis] = replace(labels[axis], extent=n if n is not None else e.expr)
-            row = op.attrs["row"]
-            if (len(row.labels) != over.rank or _source_axes(row) != over.axes or not all(
-                    _same_extent(op.counts, a, b) for a, b in zip(current, over.extents, strict=True))):
+            if not all(_same_extent(op.counts, a, b) for a, b in zip(current, over.extents, strict=True)):
                 raise DerivationError("softmax reduction does not match the executed axes and counts")
             out = term.softmax(term.Input(tuple(labels), 0), tuple(labels[i] for i in over.axes))
         elif "groups" not in op.attrs:
@@ -184,31 +185,29 @@ class FeatureSoftmax(Primitive):
         over = _over(op)
         if over == ():
             return [passes(out) | {POSITION}]
-        if isinstance(over, Reduction):
-            definition = term_for(self, op)
-            if _verified_row(op, definition).flat[0]:
-                return [ALL]
-            labels = definition.out.labels
-            features = tuple(l for l in labels if l.sort == term.FEATURE)
-            positions = tuple(l for l in labels if l.sort == term.POSITION)
-            # Ask for the whole support, not just its individual axes. Subsets are broadcasts of it.
-            allowed = frozenset(l for l in features if _verified_row(op, definition, (l,)).shift)
-            if not _verified_row(op, definition, tuple(allowed)).shift:
-                raise DerivationError("cannot establish the joint broadcast shift")
-            kinds = {BroadcastShift(allowed)}
-            if len(allowed) == len(features):
-                kinds.add(POSITION)
-            if _verified_row(op, definition, positions).shift:
-                kinds.add(FEATURES)
-            return [passes(out) | kinds]
-        kinds = passes(out) | {FEATURES} | ({ANY} if over.extent == 1 else set())
-        if core.available():
-            definition = term_for(self, op)
-            # A trailing row also accepts a scalar broadcast. Carry it through additions and joins.
-            r = rows.row(op, definition)
-            if r and r.ordered and r.shift and scalar.divisor(op, definition, ()):
-                kinds |= {BroadcastShift(frozenset())}
-        return [kinds]
+        if not core.available():  # only the original trailing feature kernel is available
+            return [passes(out) | {FEATURES} | ({ANY} if over.extent == 1 else set())]
+        definition = term_for(self, op)
+        r = _verified_row(op, definition)
+        if r.flat[0]:
+            return [ALL]
+        labels = definition.out.labels
+        features = tuple(l for l in labels if l.sort == term.FEATURE)
+        positions = tuple(l for l in labels if l.sort == term.POSITION)
+
+        def accepts(support):
+            return rows.row(op, definition, varies=support).shift
+
+        # Verify the whole support. Functions on subsets are broadcasts of functions on it.
+        allowed = tuple(l for l in features if accepts((l,)))
+        if not accepts(allowed):
+            raise DerivationError("cannot establish the joint broadcast shift")
+        kinds = {BroadcastShift(frozenset(allowed))}
+        if len(allowed) == len(features):
+            kinds.add(POSITION)
+        if accepts(positions):
+            kinds.add(FEATURES)
+        return [passes(out) | kinds]
 
     def _rules(self, op):
         if isinstance(_over(op), Reduction):
@@ -357,12 +356,13 @@ def _in_groups(op, mask):
     return counts.movedim(-1, axis)
 
 
-def _verified_row(op, definition, varies=()):
-    r = rows.row(op, definition, varies=varies)
+def _verified_row(op, definition):
+    r = rows.row(op, definition)
     over = op.attrs["over"]
-    if not (r and r.ordered and r.inputs == (0,) and (varies or r.shift)
+    labels = definition.out.labels
+    axes = tuple(labels[i] for i in over.axes) if isinstance(over, Reduction) else labels[-1:]
+    if not (r and r.ordered and r.inputs == (0,) and r.shift and r.axes == axes
             and rows.source(definition.out) == (r.scores, r.axes)
-            and r.axes == tuple(definition.out.labels[i] for i in over.axes)
             and sum((a.terms for a in r.axes), ONE) == over.size):
         raise DerivationError("block softmax needs a verified direct row over the bound axes")
     if not scalar.divisor(op, definition, ()):
