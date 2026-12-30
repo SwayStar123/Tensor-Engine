@@ -2,11 +2,10 @@
 claims, pinned at the versions of `requirements-corpus.txt`. Each model's lint findings (kind, parameters) and a pinned
 part of some reasons. A case listed in `FOCUS` pins only the kinds it demonstrates.
 
-Demo cases whose findings would repeat another's are not traced: ``sd3_sincos_table`` (only how diffusers builds the
-fixed position table differs from ``sd3_cropped_table``), ``hf_olmoe_experts`` / ``hf_olmoe_normalized_experts`` (the
-raw / normalised softmax routers, asserted by the Qwen3 cases, beside OLMoE's own findings, asserted by
-``hf_olmoe``) and ``hf_glm4_moe``
-(``hf_glm4_moe_experts``' configuration without the experts axis, whose findings include all of its)."""
+Demo cases whose findings would repeat another's are not traced: ``hf_olmoe_experts`` / ``hf_olmoe_normalized_experts``
+(the raw / normalised softmax routers, asserted by the Qwen3 cases, beside OLMoE's own findings, asserted by
+``hf_olmoe``) and ``hf_glm4_moe`` (``hf_glm4_moe_experts``' configuration without the experts axis, whose findings include
+all of its). Both SD3 tables are traced to check their projection gradients."""
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
@@ -15,7 +14,8 @@ import pytest
 import torch
 
 from experiments.lint_demo import CASES, WIDTHS, causal_lm, traced
-from tensor_engine import ADAM, derive_for, lint, solve
+from tensor_engine import ADAM, derive_for, lint, parameterize, solve
+from tensor_engine.assumptions import ACT_GRADIENT_INDEPENDENCE
 from tensor_engine.rescaling import STREAM, gauges
 from tests.cached import cache
 from tests.test_community_model_corpus import require_pinned
@@ -35,10 +35,9 @@ SD3_QK = tuple(SD3_ATTN + f"{p}.{s}" for p in ("add_k_proj", "to_k", "to_q") for
 # the one block is the last: its attention keeps the image tokens only, which the text queries never reach
 SD3_READOUT = ("never reaches the loss (all of it): spatial_transform 'hidden_states_8'@0 reads only axis 1 [0-15] of "
                "19 of input 0")
+SD3_TABLES = ("sd3_cropped_table", "sd3_sincos_table")
 SD3 = [
     *(("dead", (SD3_ATTN + f"add_q_proj.{s}",), SD3_READOUT) for s in ("bias", "weight")),
-    # the feed-forward's first projection: only an upper bound reaches its gradient (#484), its eps read from it
-    ("one_sided", tuple(f"model.transformer_blocks.0.ff.net.0.proj.{s}" for s in ("bias", "weight"))),
     # the text stream is read through parameter-free norms only
     ("gauge", ("model.context_embedder.bias", "model.context_embedder.weight")),
     # the fixed 1/sqrt(head dim) of a growing head carried by the live q and k of both streams, n^(-1/4) each
@@ -202,7 +201,7 @@ EXPECTED = {
     "hf_deepseek_v3": sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj")),
     "hf_glm4_moe_experts": SIGMOID_EXPERTS,
     "hf_glm4_moe_raw_experts": SIGMOID_EXPERTS,
-    "sd3_cropped_table": SD3,
+    **dict.fromkeys(SD3_TABLES, SD3),
 }
 FOCUS = {"hf_llama_target": {"finite_width"}, "timm_convnext_target": {"finite_width"}, "hf_gpt2": {"redundant"}}
 PACKAGES = {"hf": "transformers", "timm": "timm", "sd3": "diffusers"}
@@ -235,6 +234,20 @@ def test_a_zero_init_head_makes_every_gradient_upstream_of_it_one_sided():
         one_sided.reason)
 
 
+def _assert_sd3_projection(d):
+    """Fixed output count and order-one gates preserve the readout scale. For centred Gaussian input and independent
+    gradient, gelu_tanh passes at least 1/8 of the incoming second moment (act_backward_lower, #650)."""
+    scale = d.params["model.proj_out.weight"].sigma
+    assert scale is not None
+    assert d.params["model.transformer_blocks.0.ff.net.2.bias"].grad == scale
+    rules = parameterize(d, ADAM)
+    for suffix in ("bias", "weight"):
+        name = f"model.transformer_blocks.0.ff.net.0.proj.{suffix}"
+        assert name in d.stepped and name not in d.unattained_grads[0]
+        assert d.params[name].grad == rules[name].eps == scale
+        assert ACT_GRADIENT_INDEPENDENCE in rules[name].assumes
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("name", EXPECTED)
 def test_lint_demo(name):
@@ -242,9 +255,13 @@ def test_lint_demo(name):
     expected = EXPECTED[name]
     if name in ("hf_llama", "hf_llama_target"):     # one model and derivation, two targets
         model, derivation = _llama_case()
-        found = lint(model, derivation=derivation, **CASES[name].lint)
+    elif name in SD3_TABLES:
+        model = _traced(name)
+        derivation = derive_for(model.graph, ADAM)
+        _assert_sd3_projection(derivation)
     else:
-        found = lint(_traced(name), **CASES[name].lint)
+        model, derivation = _traced(name), None
+    found = lint(model, derivation=derivation, **CASES[name].lint)
     found = [f for f in found if name not in FOCUS or f.kind in FOCUS[name]]
     assert [(f.kind, f.params) for f in found] == [e[:2] for e in expected]
     if name == "hf_llama_target":
