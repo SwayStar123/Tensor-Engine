@@ -51,8 +51,8 @@ lemma fLim_eq_pair {e : NonSmooth.PExpr 1} (H : PairHyp c e Fs Gs) {t b : ℕ} (
   have hkb : oI c.B d t b < bI c.B d t b := by
     unfold oI bI
     omega
-  show eg (fun i : Fin (bI c.B d t b) => GenX.pg ((limP c T Fs Gs).pTh (bI c.B d t b)) 4 i i) _ = GenX.pg (thStar c T Fs Gs) 4 _ _
-  rw [AdamMlp.eg_fin (fun j => GenX.pg ((limP c T Fs Gs).pTh (bI c.B d t b)) 4 j j) hkb, thStar,
+  show eg (fun i : Fin (bI c.B d t b) => GenX.pg ((limP c T Fs Gs).star (bI c.B d t b)) 4 i i) _ = GenX.pg (thStar c T Fs Gs) 4 _ _
+  rw [AdamMlp.eg_fin (fun j => GenX.pg ((limP c T Fs Gs).star (bI c.B d t b)) 4 j j) hkb, thStar,
     GenX.momStar_eq _ _ _ _ _ (oI_lt_K ht hb), GenX.momStar_eq _ _ _ _ _ hkb]
 
 /-- **The same under `Reg c`.** -/

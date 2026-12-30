@@ -98,9 +98,9 @@ lemma h1_update {a : ℕ} (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) (s : ℕ) (
     h1 c ((limP c T Fs Gs).pRow a (Function.update ξ j x))
         (idealZ c Fs Gs ((limP c T Fs Gs).pRow a (Function.update ξ j x)) ((limP c T Fs Gs).pMom a)) s
       = h1 c ((limP c T Fs Gs).pRow a ξ) (idealZ c Fs Gs ((limP c T Fs Gs).pRow a ξ) ((limP c T Fs Gs).pMom a)) s :=
-  h1_congr _ _ _ _ s (fun i hi => LimProg.pRow_update_lt ξ j x (hi.trans_le hj))
+  h1_congr _ _ _ _ s (fun i hi => ParamControlled.Spec.pRow_update_lt ξ j x (hi.trans_le hj))
     (fun e he => idealZ_congr Fs Gs _ _ _ _ e
-      (fun b hb => LimProg.pRow_update_lt ξ j x (by
+      (fun b hb => ParamControlled.Spec.pRow_update_lt ξ j x (by
         unfold muI at hj
         omega)) (fun _ _ => rfl))
 
@@ -110,9 +110,9 @@ lemma gm_update {a : ℕ} (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) (s : ℕ) (
     gm c ((limP c T Fs Gs).pRow a (Function.update ξ j x))
         (idealZ c Fs Gs ((limP c T Fs Gs).pRow a (Function.update ξ j x)) ((limP c T Fs Gs).pMom a)) s
       = gm c ((limP c T Fs Gs).pRow a ξ) (idealZ c Fs Gs ((limP c T Fs Gs).pRow a ξ) ((limP c T Fs Gs).pMom a)) s :=
-  gm_congr _ _ _ _ s (fun i hi => LimProg.pRow_update_lt ξ j x (hi.trans_le hj))
+  gm_congr _ _ _ _ s (fun i hi => ParamControlled.Spec.pRow_update_lt ξ j x (hi.trans_le hj))
     (fun e he => idealZ_congr Fs Gs _ _ _ _ e
-      (fun b hb => LimProg.pRow_update_lt ξ j x (by
+      (fun b hb => ParamControlled.Spec.pRow_update_lt ξ j x (by
         unfold muI at hj
         omega)) (fun _ _ => rfl))
 
@@ -134,7 +134,7 @@ lemma pos_h1_R {a : ℕ} (ha : 0 < a) : ∀ s, (∀ s' < s, bI s' < a ∧ (limP 
       unfold muI bI
       omega), fun ξ x R hξ => ?_⟩
     rw [piv_h1_succ (c := c) (Fs := Fs) (Gs := Gs) ((limP c T Fs Gs).pRow a ξ) _ ((limP c T Fs Gs).pMom a) s
-      fun i hi => (LimProg.pRow_update_lt ξ _ x hi).symm]
+      fun i hi => (ParamControlled.Spec.pRow_update_lt ξ _ x hi).symm]
     have key : ∀ g : Fin (s + 1) → ℝ, R < h1 c ((limP c T Fs Gs).pRow a ξ)
         (idealZ c Fs Gs ((limP c T Fs Gs).pRow a ξ) ((limP c T Fs Gs).pMom a)) s - c.η * AdamMlp.adS c.adam g := fun g => by
       have := (abs_le.1 ((abs_mul _ _).trans_le (mul_le_mul_of_nonneg_left (hBd g) (abs_nonneg c.η)))).2

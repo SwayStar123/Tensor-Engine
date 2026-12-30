@@ -3,7 +3,7 @@
 
    The transposed use `bI t b` has the forward use `fI t b` of its own slot before it and after every earlier
    transposed use. If the forward pivot is nonzero, the row coordinate of `fI t b` can be moved to any value without
-   changing the earlier coordinates (`LimProg.pRow_update_self`), which moves h2_(t,b) and nothing else that δh2_(t,b)
+   changing the earlier coordinates (`ParamControlled.Spec.pRow_update_self`), which moves h2_(t,b) and nothing else that δh2_(t,b)
    reads
    (`piv_shift_fI`: v_t and the output event f_(t,b) are unchanged); δh2_(t,b) = ℓ_b'(f_(t,b)) v_t act'(h2_(t,b)) then
    depends on that coordinate (act' not constant, ℓ_b' ≠ 0, v_t ≠ 0 at a row with large v_0), so by the later-use pivot
@@ -11,7 +11,7 @@
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.AdamBatch.IdealPL
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
-import TensorEngine.Proofs.Programs.General.X.LimProg
+import TensorEngine.Proofs.Programs.Resampling.SpecPiv
 
 open MeasureTheory Finset
 
@@ -29,15 +29,16 @@ section Stage
 
 variable (c : Cfg d) (T : ℕ) (Fs Gs : OuterFns c.B)
 
-/-- The ideal program's limit program. -/
-abbrev limP : GenX.LimProg := ⟨_, aMat c.B d T, aTr d, idealPhi c Fs Gs, idealPsi c Fs Gs, K c.B d T⟩
+/-- The ideal program's layout (its limit pivots: `GenX.ParamControlled.Spec.piv`). -/
+abbrev limP : GenX.ParamControlled.Spec _ :=
+  ⟨aMat c.B d T, aTr d, fun _ => 1, idealPhi c Fs Gs, idealPsi c Fs Gs, K c.B d T⟩
 
 /-- The limit output f*_(t,b), as the transposed use bI t b reads it. -/
 abbrev fLim (t b : ℕ) : ℝ := (limP c T Fs Gs).pMom (bI c.B d t b) (oI c.B d t b)
 
 lemma piv_inp (u : ℕ) (ξ : Fin u → ℝ) :
-    GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).pTh u) u u
-        (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u ((limP c T Fs Gs).pTh u) ξ)
+    GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).star u) u u
+        (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u ((limP c T Fs Gs).star u) ξ)
       = phiRow c u ((limP c T Fs Gs).pRow u ξ) (idealZ c Fs Gs ((limP c T Fs Gs).pRow u ξ) ((limP c T Fs Gs).pMom u)) := by
   unfold GenX.inpM
   rw [dite_eq_left le_rfl, one_mul]
@@ -57,7 +58,7 @@ lemma piv_first {k : ℕ} (hk : k < d + 1) : ∀ s < k, aMat c.B d T s ≠ aMat 
 /-- The first d + 1 G-vars (the columns of U_0 and v_0) are the Gaussian coordinates ξ_k at every later stage. -/
 lemma piv_row_first {u k : ℕ} (hk : k < d + 1) (hu : k < u) (ξ : Fin u → ℝ) :
     (limP c T Fs Gs).pRow u ξ k = ξ ⟨k, hu⟩ :=
-  (limP c T Fs Gs).pRow_first hu (piv_phi_lt c Fs Gs hk) (piv_first c T hk) ξ
+  (limP c T Fs Gs).pRow_first hu rfl (piv_phi_lt c Fs Gs hk) (piv_first c T hk) ξ
 
 end Stage
 
@@ -137,7 +138,7 @@ theorem pivot_bI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B) (hf : (limP c 
     omega
   have hprev : ∀ s < bI c.B d t b, cls (aMat c.B d T) (aTr d) s = cls (aMat c.B d T) (aTr d) (bI c.B d t b) →
       cholRec (cls (aMat c.B d T) (aTr d)) (GenX.gramG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs)
-        (bI c.B d t b) ((limP c T Fs Gs).pTh (bI c.B d t b))) s s ≠ 0 := by
+        (bI c.B d t b) ((limP c T Fs Gs).star (bI c.B d t b))) s s ≠ 0 := by
     intro s hs hcl
     obtain ⟨t', b', ht', hb', hst, hlt⟩ := hcls s hs hcl
     rw [chol_stage _ _ _ _ hφ hs, hst]
@@ -155,7 +156,7 @@ theorem pivot_bI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B) (hf : (limP c 
   set R : ℝ := 1 + |c.η| * B0 with hR
   have hdu : d < u := by rw [hu]; unfold bI; omega
   set ξ0 : Fin u → ℝ := fun i => if (i : ℕ) = d then R else 0 with hξ0
-  set L := GenX.pg ((limP c T Fs Gs).pTh u) 0 (fI c.B d t b) (fI c.B d t b) with hL
+  set L := GenX.pg ((limP c T Fs Gs).star u) 0 (fI c.B d t b) (fI c.B d t b) with hL
   have hLne : L ≠ 0 := slope_ne _ _ _ _ hφ hj hf
   set r0 := (limP c T Fs Gs).pRow u ξ0
   set a := h2 c r0 (idealZ c Fs Gs r0 mo) t b with ha
@@ -181,10 +182,10 @@ theorem pivot_bI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B) (hf : (limP c 
     linarith
   set ξ1 := Function.update ξ0 ⟨fI c.B d t b, hj⟩ (ξ0 ⟨fI c.B d t b, hj⟩ + (y - a) / L)
   have hagree : ∀ i < fI c.B d t b, r0 i = (limP c T Fs Gs).pRow u ξ1 i :=
-    fun i hi => (LimProg.pRow_update_lt ξ0 ⟨fI c.B d t b, hj⟩ _ hi).symm
+    fun i hi => (ParamControlled.Spec.pRow_update_lt ξ0 ⟨fI c.B d t b, hj⟩ _ hi).symm
   have hsh := piv_shift_fI (c := c) (Fs := Fs) (Gs := Gs) r0 ((limP c T Fs Gs).pRow u ξ1) mo t b
     (L * (ξ0 ⟨fI c.B d t b, hj⟩ + (y - a) / L - ξ0 ⟨fI c.B d t b, hj⟩)) hagree
-    (LimProg.pRow_update_self ξ0 ⟨fI c.B d t b, hj⟩ _)
+    (ParamControlled.Spec.pRow_update_self ξ0 ⟨fI c.B d t b, hj⟩ _)
   refine GenX.pivot_ne_of_dep (aMat c.B d T) (aTr d) (fun _ => 1) (idealPsi c Fs Gs) hφ hBK hj hprev hjs
     ⟨ξ0, ξ0 ⟨fI c.B d t b, hj⟩ + (y - a) / L, ?_⟩
   rw [piv_inp, piv_inp, phiRow_bI c hbB, phiRow_bI c hbB]

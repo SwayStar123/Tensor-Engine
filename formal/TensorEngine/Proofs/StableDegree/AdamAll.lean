@@ -43,8 +43,8 @@ lemma xin_aG {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) {a : ℕ} (ha : a ≤ K T)
 
 /-- The input of instruction a at the limit row map is phiRow of the limit row and events. -/
 lemma inpM_star (Fs Gs : OuterFns) {a : ℕ} (ha : a ≤ K T) (ξ : Fin (K T) → ℝ) :
-    GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).pTh (K T)) (K T) a
-      (GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (K T) ((limP c T Fs Gs).pTh (K T)) ξ)
+    GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).star (K T)) (K T) a
+      (GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (K T) ((limP c T Fs Gs).star (K T)) ξ)
       = phiRow c a (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) := by
   unfold GenX.inpM
   rw [dite_eq_left ha, one_mul]
@@ -56,7 +56,7 @@ lemma inpM_star (Fs Gs : OuterFns) {a : ℕ} (ha : a ≤ K T) (ξ : Fin (K T) �
     matrix). -/
 lemma gramG_ideal_eq (hc : Reg c) {Fs Gs : OuterFns} (hF : OuterPL Fs) (hG : OuterPL Gs) {k a b : ℕ}
     (hk : k ≤ K T) (ha : a ≤ k) (hb : b ≤ k) :
-    GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) k ((limP c T Fs Gs).pTh k) a b
+    GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) k ((limP c T Fs Gs).star k) a b
       = ∫ ξ, phiRow c a (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ)
           * phiRow c b (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) ∂(stdPi (K T)) := by
   rw [← GenX.gramGM_stage (aMat T) aTr (fun _ => 1) (jointPL_idealPhi hc hF hG) hk ha hb]
@@ -126,7 +126,7 @@ lemma genPW_phiRow {k : ℕ} (hk : k ≤ K T) : GenPW c T (Fstar c T) (Gstar c T
 theorem empGram_cvp (a b : ℕ) :
     CvP (matsLaw (K T + 1)) (fun _ Ws => GenX.empGram (Xexec c) (aG c T Ws) a b)
       (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (K T)
-        ((limP c T (Fstar c T) (Gstar c T)).pTh (K T)) a b) := by
+        ((limP c T (Fstar c T) (Gstar c T)).star (K T)) a b) := by
   by_cases hab : a ≤ K T ∧ b ≤ K T
   · obtain ⟨ha, hb⟩ := hab
     have H := hc.pwHyp (T := T)
@@ -146,7 +146,7 @@ theorem empGram_cvp (a b : ℕ) :
     rw [gramG_ideal_eq hc H.hF H.hG (k := K T) le_rfl ha hb]
     rfl
   · have h0 : GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (K T)
-        ((limP c T (Fstar c T) (Gstar c T)).pTh (K T)) a b = 0 := by
+        ((limP c T (Fstar c T) (Gstar c T)).star (K T)) a b = 0 := by
       unfold GenX.gramG GenX.inpM
       rw [not_and_or] at hab
       rcases hab with h | h
@@ -196,7 +196,7 @@ theorem inv_pivot_bI_bdd (hc : Reg c) {s : ℕ} (hs : s < T)
   have hlim := cholRec_cvp (cls (aMat T) aTr) (μ := fun n => matsLaw (K T + 1) n)
     (fun n Ws => GenX.empGram (Xexec c) (aG c T Ws))
     (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (K T)
-      ((limP c T (Fstar c T) (Gstar c T)).pTh (K T))) (fun a b => empGram_cvp hc a b) (bI s)
+      ((limP c T (Fstar c T) (Gstar c T)).star (K T))) (fun a b => empGram_cvp hc a b) (bI s)
     (fun u hu hcl => by
       obtain ⟨r, hr, rfl⟩ := cls_bI_le hu.le hs hcl
       have hrs : r < s := by
@@ -206,10 +206,10 @@ theorem inv_pivot_bI_bdd (hc : Reg c) {s : ℕ} (hs : s < T)
       exact hpiv r hrs.le) (bI s)
   have hP : CvP (matsLaw (K T + 1)) (fun n Ws => gsNrm (cls (aMat T) aTr) (GenX.xin (Xexec c) (aG c T Ws))
       (bI s)) (cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1)
-        (idealPhi c (Fstar c T) (Gstar c T)) (K T) ((limP c T (Fstar c T) (Gstar c T)).pTh (K T))) (bI s) (bI s)) :=
+        (idealPhi c (Fstar c T) (Gstar c T)) (K T) ((limP c T (Fstar c T) (Gstar c T)).star (K T))) (bI s) (bI s)) :=
     CvP.congr (fun n Ws => ((gs_chol (cls (aMat T) aTr) (GenX.xin (Xexec c) (aG c T Ws)) (bI s)).2).symm) hlim
   have hne := hpiv s le_rfl
-  unfold LimProg.piv at hne
+  unfold ParamControlled.Spec.piv at hne
   rw [← GenX.chol_stage _ _ _ _ hφ (bI_lt_K hs)] at hne
   exact Stab.bddInProb_of_tendsto _ fun ε hε => (hP.comp (fun x => x⁻¹) (continuousAt_inv₀ hne)) ε hε
 

@@ -85,12 +85,12 @@ lemma pair_aux (hc : Reg c) (hT : 1 ≤ T) {p p' : Fin S} (hlt : (net c).slot (.
   have h0 : ∀ q r, (net c).slot (.Y q) 0 < (net c).slot (.Y r) 1 := fun q r =>
     Net.slot_lt_slot_step (net := net c) one_pos (Tg.Y r) (Tg.Y q)
   by_cases hμ : c.adam.η * μ p = 0
-  · refine LimProg.not_piv_of_comb _ hφ hlt.le (fun q => (net c).slot (.Y q) 0) (fun q => h0 q p)
+  · refine ParamControlled.Spec.not_piv_of_comb _ hφ hlt.le (fun q => (net c).slot (.Y q) 0) (fun q => h0 q p)
       (fun q => cls_Y T q p 0 1) (B p) (fun ξ => ?_) hp
     rw [hB p hlt.le ξ, ← mul_assoc, hμ, zero_mul, sub_zero]
   · have hμp : μ p ≠ 0 := right_ne_zero_of_mul hμ
     obtain ⟨ν, hν⟩ : ∃ ν, ν * μ p = μ p' := ⟨μ p' / μ p, div_mul_cancel₀ _ hμp⟩
-    refine LimProg.not_piv_of_comb _ hφ le_rfl (Fin.cons ((net c).slot (.Y p) 1) fun q => (net c).slot (.Y q) 0)
+    refine ParamControlled.Spec.not_piv_of_comb _ hφ le_rfl (Fin.cons ((net c).slot (.Y p) 1) fun q => (net c).slot (.Y q) 0)
       (fun i => Fin.cases hlt (fun q => h0 q p') i)
       (fun i => Fin.cases (cls_Y T p p' 1 1) (fun q => cls_Y T q p' 0 1) i)
       (Fin.cons ν fun q => B p' q - ν * B p q) (fun ξ => ?_) hp'

@@ -26,8 +26,8 @@ lemma fLim_eq (H : PairHyp c e Fs Gs) {t : ℕ} (ht : t ≤ T) : fLim c T Fs Gs 
   have hkb : oI t < bI t := by
     unfold oI bI
     omega
-  show eg (fun i : Fin (bI t) => GenX.pg ((limP c T Fs Gs).pTh (bI t)) 4 i i) _ = GenX.pg (thStar c T Fs Gs) 4 _ _
-  rw [eg_fin (fun j => GenX.pg ((limP c T Fs Gs).pTh (bI t)) 4 j j) hkb, thStar,
+  show eg (fun i : Fin (bI t) => GenX.pg ((limP c T Fs Gs).star (bI t)) 4 i i) _ = GenX.pg (thStar c T Fs Gs) 4 _ _
+  rw [eg_fin (fun j => GenX.pg ((limP c T Fs Gs).star (bI t)) 4 j j) hkb, thStar,
     GenX.momStar_eq _ _ _ _ _ (oI_lt_K ht), GenX.momStar_eq _ _ _ _ _ hkb]
 
 /-- ℓ' nonzero at the stated limit outputs is ℓ' nonzero at the outputs the pivot theorems read. -/

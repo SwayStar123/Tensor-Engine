@@ -125,11 +125,11 @@ lemma pL_vslot {a : Tg S} {t : ℕ} {k : Mt} {e : RE (Tg S) (Vc d)}
 /-! ### The step-0 rows -/
 
 lemma plx_pRow (hc : Reg c) (u b : ℕ) : Plx fun ξ : Fin u → ℝ => ((net c).limP T).pRow u ξ b := by
-  dsimp only [LimProg.pRow, eg]
+  dsimp only [ParamControlled.Spec.pRow, eg]
   by_cases hb : b < u
   · simp only [hb, ↓reduceDIte]
     obtain ⟨L, p, hpl⟩ := LocPL.pl_at (locPL_comp_zGM ((net c).pMat T) (net c).pTr (fun _ => 1)
-      ((net c).idealPhi ((net c).Ostar T)) (jpl hc) (((net c).limP T).pTh u) (Programs.pseudoLipschitz_coord ⟨b, hb⟩))
+      ((net c).idealPhi ((net c).Ostar T)) (jpl hc) (((net c).limP T).star u) (Programs.pseudoLipschitz_coord ⟨b, hb⟩))
     exact LocPL.of_pl hpl
   · simp only [hb, ↓reduceDIte]
     exact plx_const 0
@@ -203,14 +203,14 @@ lemma row_bO0 (hc : Reg c) (ξ : Fin ((net c).K T) → ℝ) :
   rw [h2, add_zero, sum_eq_single (⟨_, slot_lt_K0 .bO⟩ : Fin ((net c).K T)) (fun j _ hj => ?_) (by simp)]
   have hj' : (j : ℕ) ≠ (net c).slot .bO 0 := fun e => hj (Fin.ext e)
   rcases lt_or_gt_of_ne hj' with h | h
-  · rw [LimProg.pL, cholRec_lt_ne _ _ h (cls_bO_first _ h), zero_mul]
-  · rw [LimProg.pL, cholRec_gt _ _ h, zero_mul]
+  · rw [ParamControlled.Spec.pL, cholRec_lt_ne _ _ h (cls_bO_first _ h), zero_mul]
+  · rw [ParamControlled.Spec.pL, cholRec_gt _ _ h, zero_mul]
 
 /-- dir_(bO 0) = λ v_0. -/
 lemma dir_bO0 (hc : Reg c) (ξ : Fin ((net c).K T) → ℝ) :
     ((net c).limP T).pDir ξ ((net c).slot .bO 0) =
       GenX.pg ((net c).thStar T ((net c).Ostar T)) 3 ((net c).slot .bO 0) ((net c).slot .bO 0) * ξ (rdK c T) := by
-  unfold LimProg.pDir
+  unfold ParamControlled.Spec.pDir
   rw [GenX.sg_eq_lam_resU _ _ _ _ _ (jpl hc) (slot_lt_K0 .bO)]
   unfold resU
   change _ * (((net c).limP T).pInp ((net c).K T) ((net c).slot .bO 0) ξ - _) = _
@@ -223,7 +223,7 @@ lemma dir_bO0 (hc : Reg c) (ξ : Fin ((net c).K T) → ℝ) :
 lemma lam_bO0 (hc : Reg c) (hT : 1 ≤ T) (p : Fin S) :
     GenX.pg ((net c).thStar T ((net c).Ostar T)) 3 ((net c).slot .bO 0) ((net c).slot .bO 0) =
       (((net c).limP T).pL ((net c).slot .bO 0) ((net c).slot .bO 0))⁻¹ := by
-  change GenX.pg (((net c).limP T).pTh ((net c).K T)) 3 _ _ = _
+  change GenX.pg (((net c).limP T).star ((net c).K T)) 3 _ _ = _
   rw [((net c).limP T).pg_lam (jpl hc) (slot_lt_K0 .bO),
     ite_eq_left ⟨(net c).slot (.Y p) 1, mem_Ioo.2 ⟨slot_bO_lt_Y1 p, Net.slot_lt_K hT _⟩,
       show (net c).pMat T _ = (net c).pMat T _ by rw [Net.pMat_fwd T (ins_Y p), Net.pMat_bwd T ins_bO]⟩]
@@ -444,7 +444,7 @@ lemma gStep_neg (κ : Fin S → ℝ) (y : ℝ) : gStep c T κ (-y) = -gStep c T 
 
 lemma plx_pInp (hc : Reg c) (a : ℕ) : Plx fun ξ : Fin ((net c).K T) → ℝ => ((net c).limP T).pInp ((net c).K T) a ξ := by
   obtain ⟨L, p, hpl⟩ := LocPL.pl_at (GenX.locPL_inp_zGM ((net c).pMat T) (net c).pTr (fun _ => 1)
-    ((net c).idealPhi ((net c).Ostar T)) (jpl hc) (((net c).limP T).pTh ((net c).K T)) a)
+    ((net c).idealPhi ((net c).Ostar T)) (jpl hc) (((net c).limP T).star ((net c).K T)) a)
   exact LocPL.of_pl hpl
 
 lemma row_V_flip (hc : Reg c) (q : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
@@ -481,7 +481,7 @@ lemma int_V_V (hc : Reg c) (hx : LinearIndependent ℝ c.x) (a b : Fin S) :
 /-- **The Gram entry of A_10 with A_0p**: E[A_10 A_0p] = Σ_q P_0,pq ⟨x_0, x_q⟩. -/
 lemma gram_Y10_Y0 [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT : 1 ≤ T) (p : Fin S) :
     GenX.gramG ((net c).pMat T) (net c).pTr (fun _ => 1) ((net c).idealPhi ((net c).Ostar T)) ((net c).K T)
-      (((net c).limP T).pTh ((net c).K T)) ((net c).slot (.Y 0) 1) ((net c).slot (.Y p) 0) =
+      (((net c).limP T).star ((net c).K T)) ((net c).slot (.Y 0) 1) ((net c).slot (.Y p) 0) =
       ∑ q, P0 c T p q * ∑ e, c.x 0 e * c.x q e := by
   set A : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => ((net c).limP T).pInp ((net c).K T) ((net c).slot (.Y 0) 1) ξ
   set V : Fin S → (Fin ((net c).K T) → ℝ) → ℝ := fun q ξ => ((net c).limP T).pRow ((net c).K T) ξ ((net c).slot (.v q) 0)

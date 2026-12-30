@@ -39,8 +39,8 @@ lemma idealZ_eF0 (u m : ℕ → ℝ) {b : ℕ} (hb : b < c.B) : idealZ c Fs Gs u
 
 /-- The input of a step-0 forward use: x1_(0,b) = act(Σ_j x_b,j ξ_j), the first-layer coordinates only. -/
 lemma inp_fI0 {u b : ℕ} (hb : b < c.B) (hk : fI c.B d 0 b < u) (ξ : Fin u → ℝ) :
-    GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).pTh u) u (fI c.B d 0 b)
-        (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u ((limP c T Fs Gs).pTh u) ξ)
+    GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).star u) u (fI c.B d 0 b)
+        (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u ((limP c T Fs Gs).star u) ξ)
       = c.act (∑ j : Fin d, c.xs b j * eg ξ j) := by
   have hkd : d + 1 ≤ fI c.B d 0 b := by unfold fI; omega
   unfold GenX.inpM
@@ -65,8 +65,8 @@ lemma cxU_fI0 {u b t : ℕ} (hb : b < c.B) (hk : fI c.B d 0 b < u) (ht : d ≤ t
       (fI c.B d 0 b) t = 0 := by
   unfold GenX.cxU
   set r : Fin u := ⟨t, htu⟩
-  rw [show (fun ζ : Fin u → ℝ => eg ζ t * GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).pTh u) u
-      (fI c.B d 0 b) (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u ((limP c T Fs Gs).pTh u) ζ))
+  rw [show (fun ζ : Fin u → ℝ => eg ζ t * GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).star u) u
+      (fI c.B d 0 b) (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u ((limP c T Fs Gs).star u) ζ))
       = fun ζ => ζ r * c.act (∑ j : Fin d, c.xs b j * eg ζ j) from
     funext fun ζ => by rw [inp_fI0 hb hk, show eg ζ t = ζ r from dif_pos htu]]
   refine Programs.integral_odd_zero {r} ((continuous_apply r).mul (hc.act.continuous.comp
@@ -90,12 +90,12 @@ lemma mom_out0 (hF : OuterPL Fs) (hG : OuterPL Gs) {u b : ℕ} (hb : b < c.B) (h
   have hkK : k ≤ K c.B d T := (oI_lt_K (T := T) (Nat.zero_le T) hb).le
   set r0 : Fin k := ⟨d, hdk⟩
   simp only [eg, dif_pos hu]
-  rw [show (limP c T Fs Gs).pTh u = GenX.thetaStarG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs)
+  rw [show (limP c T Fs Gs).star u = GenX.thetaStarG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs)
     (idealPsi c Fs Gs) (K c.B d T) u from rfl,
     GenX.momStar_eq (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) hu]
   -- the G-var of the forward use: its Gaussian part, in the forward coordinates
   set L : (Fin k → ℝ) → ℝ := fun ξ => (∑ s : Fin kf, if cls (aMat c.B d T) (aTr d) s = cls (aMat c.B d T) (aTr d) kf
-      then GenX.pg ((limP c T Fs Gs).pTh k) 0 kf s * eg ξ s else 0) + GenX.pg ((limP c T Fs Gs).pTh k) 0 kf kf * eg ξ kf with hL
+      then GenX.pg ((limP c T Fs Gs).star k) 0 kf s * eg ξ s else 0) + GenX.pg ((limP c T Fs Gs).star k) 0 kf kf * eg ξ kf with hL
   have hZ : ∀ ξ, (limP c T Fs Gs).pRow k ξ kf = L ξ := fun ξ => by
     simp only [eg, dif_pos hkfk]
     rw [GenX.zG_decomp _ _ _ _ _ hφ hkK hkfk ξ]
@@ -116,8 +116,8 @@ lemma mom_out0 (hF : OuterPL Fs) (hG : OuterPL Gs) {u b : ℕ} (hb : b < c.B) (h
       · rfl
     · rw [eg_flipA_ne r0 ξ (by simp only [r0]; omega)]
   set G : (Fin k → ℝ) → ℝ := fun ξ => ξ r0 * c.act (L ξ - c.η * Fs 0 b (fun _ => 0))
-  have hrow : ∀ ξ : Fin k → ℝ, idealPsi c Fs Gs k (fun b : Fin k => GenX.pg ((limP c T Fs Gs).pTh k) 4 b b)
-      (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k ((limP c T Fs Gs).pTh k) ξ) = G ξ := by
+  have hrow : ∀ ξ : Fin k → ℝ, idealPsi c Fs Gs k (fun b : Fin k => GenX.pg ((limP c T Fs Gs).star k) 4 b b)
+      (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k ((limP c T Fs Gs).star k) ξ) = G ξ := by
     intro ξ
     have hv : (limP c T Fs Gs).pRow k ξ d = ξ r0 := piv_row_first c T Fs Gs (by omega) hdk ξ
     unfold idealPsi
@@ -127,8 +127,8 @@ lemma mom_out0 (hF : OuterPL Fs) (hG : OuterPL Gs) {u b : ℕ} (hb : b < c.B) (h
     simp only [Finset.univ_eq_empty, Finset.sum_empty, mul_zero, sub_zero]
     change (limP c T Fs Gs).pRow k ξ d * c.act ((limP c T Fs Gs).pRow k ξ kf - c.η * Fs 0 b (fun _ => 0)) = G ξ
     rw [hv, hZ]
-  rw [show (fun ξ => idealPsi c Fs Gs k (fun b : Fin k => GenX.pg ((limP c T Fs Gs).pTh k) 4 b b)
-      (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k ((limP c T Fs Gs).pTh k) ξ)) = G from funext hrow]
+  rw [show (fun ξ => idealPsi c Fs Gs k (fun b : Fin k => GenX.pg ((limP c T Fs Gs).star k) 4 b b)
+      (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k ((limP c T Fs Gs).star k) ξ)) = G from funext hrow]
   have hLc : Continuous L := by
     simp only [hL]
     refine (continuous_finsetSum _ fun s _ => ?_).add (continuous_const.mul (continuous_eg _))
@@ -150,7 +150,7 @@ theorem bI0_pivot_zero (hF : OuterPL Fs) (hG : OuterPL Gs) {b : ℕ} (hb : b < c
   intro hp
   apply hp
   refine GenX.pivot_zero_of_comb (aMat c.B d T) (aTr d) (fun _ => 1) (jointPL_idealPhi hc hF hG)
-    ((limP c T Fs Gs).pTh u) Fin.elim0 (fun i => i.elim0) (fun i => i.elim0) Fin.elim0 fun ξ => ?_
+    ((limP c T Fs Gs).star u) Fin.elim0 (fun i => i.elim0) (fun i => i.elim0) Fin.elim0 fun ξ => ?_
   rw [Finset.univ_eq_empty, Finset.sum_empty, piv_inp, phiRow_bI c hb]
   unfold dd
   rw [idealZ_eO _ _ hb, mom_out0 hc hF hG hb hou, h0, zero_mul, zero_mul]

@@ -59,7 +59,7 @@ theorem null_h2 {t : ℕ} (ht : t ≤ T) (hp : (limP c T Fs Gs).piv (fI t)) :
     stdPi (K T) {ξ | h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t = 0} = 0 := by
   have hjlt : fI t < K T := fI_lt_K ht
   set j : Fin (K T) := ⟨fI t, hjlt⟩ with hjdef
-  have hL : GenX.pg ((limP c T Fs Gs).pTh (K T)) 0 (fI t) (fI t) ≠ 0 := piv_slope_pw H0.pair.prog hjlt hp
+  have hL : GenX.pg ((limP c T Fs Gs).star (K T)) 0 (fI t) (fI t) ≠ 0 := piv_slope_pw H0.pair.prog hjlt hp
   have e : {ξ : Fin (K T) → ℝ | h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t = 0}
       = {ξ | (fun ξ : Fin (K T) → ℝ => h2 c ((limP c T Fs Gs).pRow (K T) ξ)
           (idealZ c Fs Gs ((limP c T Fs Gs).pRow (K T) ξ) ((limP c T Fs Gs).pMom (K T))) t) ξ = 0} := by
@@ -68,13 +68,13 @@ theorem null_h2 {t : ℕ} (ht : t ≤ T) (hp : (limP c T Fs Gs).piv (fI t)) :
   rw [e]
   refine stdPi_zero_null_of_affine j
     (meas_row H0.pair.prog (Ev := idealZ c Fs Gs) (a := K T) (q := fun u z => h2 c u z t) (pw0_h2 H0 (K T) t))
-    fun ξ => ⟨GenX.pg ((limP c T Fs Gs).pTh (K T)) 0 (fI t) (fI t),
+    fun ξ => ⟨GenX.pg ((limP c T Fs Gs).star (K T)) 0 (fI t) (fI t),
       h2 c ((limP c T Fs Gs).pRow (K T) ξ) (idealZ c Fs Gs ((limP c T Fs Gs).pRow (K T) ξ) ((limP c T Fs Gs).pMom (K T))) t
-        - GenX.pg ((limP c T Fs Gs).pTh (K T)) 0 (fI t) (fI t) * ξ j, hL, fun x => ?_⟩
+        - GenX.pg ((limP c T Fs Gs).star (K T)) 0 (fI t) (fI t) * ξ j, hL, fun x => ?_⟩
   have hsh := piv_shift_fI (c := c) (Fs := Fs) (Gs := Gs) ((limP c T Fs Gs).pRow (K T) ξ)
     ((limP c T Fs Gs).pRow (K T) (Function.update ξ j x)) ((limP c T Fs Gs).pMom (K T)) t
-    (GenX.pg ((limP c T Fs Gs).pTh (K T)) 0 (fI t) (fI t) * (x - ξ j))
-    (fun i hi => (LimProg.pRow_update_lt ξ j x hi).symm) (LimProg.pRow_update_self ξ j x)
+    (GenX.pg ((limP c T Fs Gs).star (K T)) 0 (fI t) (fI t) * (x - ξ j))
+    (fun i hi => (ParamControlled.Spec.pRow_update_lt ξ j x hi).symm) (ParamControlled.Spec.pRow_update_self ξ j x)
   rw [hsh.1]
   ring
 
@@ -173,13 +173,13 @@ omit H0 in
 lemma z_upd {e : ℕ} (he : e + 3 ≤ bI r) :
     idealZ c Fs Gs ((limP c T Fs Gs).pRow (K T) (Function.update ξ j x)) ((limP c T Fs Gs).pMom (K T)) e
       = idealZ c Fs Gs ((limP c T Fs Gs).pRow (K T) ξ) ((limP c T Fs Gs).pMom (K T)) e :=
-  idealZ_congr Fs Gs _ _ _ _ e (fun b hb => LimProg.pRow_update_lt ξ j x (by
+  idealZ_congr Fs Gs _ _ _ _ e (fun b hb => ParamControlled.Spec.pRow_update_lt ξ j x (by
     rw [hj]
     omega)) (fun _ _ => rfl)
 
 omit H0 in
 lemma dkA_upd_lt {i : ℕ} (hi : i < r) : dkA c T Fs Gs i (Function.update ξ j x) = dkA c T Fs Gs i ξ :=
-  dA_congr _ _ _ _ i (fun b hb => LimProg.pRow_update_lt ξ j x (by
+  dA_congr _ _ _ _ i (fun b hb => ParamControlled.Spec.pRow_update_lt ξ j x (by
     rw [hj]
     unfold tauI bI at *
     omega))
@@ -190,7 +190,7 @@ lemma dkA_upd_lt {i : ℕ} (hi : i < r) : dkA c T Fs Gs i (Function.update ξ j 
 omit H0 in
 lemma dkG_upd_lt {i : ℕ} (hi : i < r) : dkG c T Fs Gs i (Function.update ξ j x) = dkG c T Fs Gs i ξ := by
   unfold dkG
-  rw [dx_congr _ _ _ _ i (fun b hb => LimProg.pRow_update_lt ξ j x (by
+  rw [dx_congr _ _ _ _ i (fun b hb => ParamControlled.Spec.pRow_update_lt ξ j x (by
     rw [hj]
     unfold tauI bI at *
     omega))
@@ -202,8 +202,8 @@ omit H0 in
 /-- dA_r is affine in the coordinate of the transposed use at step r, with slope g_r s(μ_r) L. -/
 lemma dkA_upd_self :
     dkA c T Fs Gs r (Function.update ξ j x) = dkA c T Fs Gs r ξ
-      + gmk c T Fs Gs r ξ * c.scale ((limP c T Fs Gs).pMom (K T) (muI r)) * GenX.pg ((limP c T Fs Gs).pTh (K T)) 0 j j * (x - ξ j) := by
-  have hself := LimProg.pRow_update_self (P := limP c T Fs Gs) ξ j x
+      + gmk c T Fs Gs r ξ * c.scale ((limP c T Fs Gs).pMom (K T) (muI r)) * GenX.pg ((limP c T Fs Gs).star (K T)) 0 j j * (x - ξ j) := by
+  have hself := ParamControlled.Spec.pRow_update_self (P := limP c T Fs Gs) ξ j x
   rw [hj] at hself
   unfold dkA dA dx aa
   have h3 := z_upd (c := c) (T := T) (Fs := Fs) (Gs := Gs) ξ j x hj (e := 5 * r + 3) (by
@@ -224,8 +224,8 @@ omit H0 in
 /-- The gain's gradient entry at step r is affine in the same coordinate, with slope s(μ_r) h1_r L. -/
 lemma dkG_upd_self :
     dkG c T Fs Gs r (Function.update ξ j x) = dkG c T Fs Gs r ξ
-      + c.scale ((limP c T Fs Gs).pMom (K T) (muI r)) * kap c T Fs Gs r ξ * GenX.pg ((limP c T Fs Gs).pTh (K T)) 0 j j * (x - ξ j) := by
-  have hself := LimProg.pRow_update_self (P := limP c T Fs Gs) ξ j x
+      + c.scale ((limP c T Fs Gs).pMom (K T) (muI r)) * kap c T Fs Gs r ξ * GenX.pg ((limP c T Fs Gs).star (K T)) 0 j j * (x - ξ j) := by
+  have hself := ParamControlled.Spec.pRow_update_self (P := limP c T Fs Gs) ξ j x
   rw [hj] at hself
   have h3 := z_upd (c := c) (T := T) (Fs := Fs) (Gs := Gs) ξ j x hj (e := 5 * r + 3) (by
     unfold bI
@@ -264,7 +264,7 @@ lemma null_Fg (hηG : c.ηG ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) {
     (fun g C α L hL => frz_null (regA_gainCfg H0.hc) hβ0 hβ1 hηG g hrs C α L hL) (measurable_adS _)
     (y := fun i => gmk c T Fs Gs i) (d := fun i => dkG c T Fs Gs i) (h := fun i => kap c T Fs Gs i)
     (M := fun ξ => c.scale ((limP c T Fs Gs).pMom (K T) (muI r)) * kap c T Fs Gs r ξ
-      * GenX.pg ((limP c T Fs Gs).pTh (K T)) 0 (bI r) (bI r)) (meas_gmk H0) (meas_dkG H0) (meas_kap H0)
+      * GenX.pg ((limP c T Fs Gs).star (K T)) 0 (bI r) (bI r)) (meas_gmk H0) (meas_dkG H0) (meas_kap H0)
     ((measurable_const.mul (meas_kap H0 r)).mul measurable_const)
     (fun i hi ξ x => kap_upd ξ ⟨bI r, hjlt⟩ x rfl hi) (fun ξ x => gmk_upd ξ ⟨bI r, hjlt⟩ x rfl le_rfl)
     (fun i hi ξ x => dkG_upd_lt ξ ⟨bI r, hjlt⟩ x rfl hi)
@@ -287,7 +287,7 @@ lemma null_Fz (hη : c.η ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) {r 
     (fun g C α L hL => frz_null H0.hc.adam hβ0 hβ1 hη g hrs C α L hL) (measurable_adS _)
     (y := fun i => kap c T Fs Gs i) (d := fun i => dkA c T Fs Gs i) (h := fun i => kap c T Fs Gs i)
     (M := fun ξ => gmk c T Fs Gs r ξ * c.scale ((limP c T Fs Gs).pMom (K T) (muI r))
-      * GenX.pg ((limP c T Fs Gs).pTh (K T)) 0 (bI r) (bI r)) (meas_kap H0) (meas_dkA H0) (meas_kap H0)
+      * GenX.pg ((limP c T Fs Gs).star (K T)) 0 (bI r) (bI r)) (meas_kap H0) (meas_dkA H0) (meas_kap H0)
     ((meas_gmk H0 r).mul measurable_const |>.mul measurable_const)
     (fun i hi ξ x => kap_upd ξ ⟨bI r, hjlt⟩ x rfl hi) (fun ξ x => kap_upd ξ ⟨bI r, hjlt⟩ x rfl le_rfl)
     (fun i hi ξ x => dkA_upd_lt ξ ⟨bI r, hjlt⟩ x rfl hi)

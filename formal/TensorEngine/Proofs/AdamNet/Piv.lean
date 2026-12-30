@@ -4,15 +4,15 @@
    (`zG_row`; no coordinate at or after k correlates with x̃^k, `cxU_ge`). If the input of j is γ times the input of
    i, the Cholesky rows satisfy L_j = γ L_i (the Gram matrix of L² functions, `cholRec_gram_sum`), so Z_j = γ Z_i
    (`zG_prop`).
-   `LimProg` (a program with unit scalars: matrix map, orientations, input / output functions, length): its limit
-   rows, moments, inputs and pivots at each stage (`LimProg.piv`), with the row, Cholesky and zero-pivot lemmas. Every
-   Adam family's ideal program, under any pair of outer functions, is one instance.
+   `ParamControlled.Spec` (a layout: matrix map, orientations, scalars, input / output functions, length): the
+   Cholesky rows of its limit and the zero pivot of an input in the span of earlier ones (`Spec.not_piv_of_comb`).
+   Every Adam family's ideal program, under any pair of outer functions, is one layout.
    AdamNet (`Net.limP`, any outer functions): the limit input of a slot at a later stage is the net's input on that
    stage's row (`inpM_stage`); a use of a frozen row expression repeats at every step (`pRow_repeat`). -/
 import TensorEngine.Proofs.AdamNet.Parity
 import TensorEngine.Proofs.AdamNet.Support
 import TensorEngine.Proofs.Programs.Degenerate.Kernel
-import TensorEngine.Proofs.Programs.General.X.LimProg
+import TensorEngine.Proofs.Programs.Resampling.SpecPiv
 import TensorEngine.Proofs.Programs.General.X.MlpTExec
 
 open MeasureTheory Finset
@@ -161,84 +161,84 @@ lemma integral_plx_pos {N : ℕ} {F : (Fin N → ℝ) → ℝ} (hF : Plx F) (hnn
   exact integral_pos_of_integrable_nonneg_nonzero hpl.continuous (by simpa using integrable_mul_plx hF (plx_const 1))
     hnn hne
 
-/-! ### The Cholesky rows of a limit program -/
+/-! ### The Cholesky rows of a layout's limit -/
 
-namespace LimProg
+namespace ParamControlled
 
-variable (P : LimProg)
+variable {M : ℕ} (p : Spec M)
 
 /-- The Cholesky factor of the limit Gram matrix of the inputs at the top stage. -/
-abbrev pL (a j : ℕ) : ℝ := cholRec (cls P.mat P.tr) (gramG P.mat P.tr (fun _ => 1) P.φ P.K (P.pTh P.K)) a j
+abbrev Spec.pL (a j : ℕ) : ℝ := cholRec (cls p.mat p.tr) (gramG p.mat p.tr p.σ p.φ p.K (p.star p.K)) a j
 
 /-- The covariance of the Gaussian coordinate t with the limit input of slot k at the top stage. -/
-abbrev pCov (k t : ℕ) : ℝ := cxU P.mat P.tr (fun _ => 1) P.φ P.ψ P.K P.K k t
+abbrev Spec.pCov (k t : ℕ) : ℝ := cxU p.mat p.tr p.σ p.φ p.ψ p.K p.K k t
 
 /-- The Gram-Schmidt direction of slot t of the limit row at the top stage. -/
-abbrev pDir (ξ : Fin P.K → ℝ) (t : ℕ) : ℝ := sg (stG P.mat P.tr (fun _ => 1) P.φ P.K (P.pTh P.K) ξ) 1 t
+abbrev Spec.pDir (ξ : Fin p.K → ℝ) (t : ℕ) : ℝ := sg (stG p.mat p.tr p.σ p.φ p.K (p.star p.K) ξ) 1 t
 
 /-- **The limit G-var row**: Z_k = Σ_j L_kj ξ_j + Σ_(t, opposite class) E[ξ_t x̃^k] dir_t. -/
-lemma pRow_chol (hφ : JointPL P.φ) {k : ℕ} (hk : k < P.K) (ξ : Fin P.K → ℝ) :
-    P.pRow P.K ξ k = ∑ j : Fin P.K, P.pL k j * ξ j +
-      ∑ t : Fin P.K, if cls P.mat P.tr t = oppClass P.mat P.tr k then P.pCov k t * P.pDir ξ t else 0 := by
-  simp only [pRow, eg, hk, ↓reduceDIte]
-  exact zG_row P.mat P.tr (fun _ => 1) P.ψ hφ le_rfl hk ξ
+lemma Spec.pRow_chol (hφ : JointPL p.φ) {k : ℕ} (hk : k < p.K) (ξ : Fin p.K → ℝ) :
+    p.pRow p.K ξ k = ∑ j : Fin p.K, p.pL k j * ξ j +
+      ∑ t : Fin p.K, if cls p.mat p.tr t = oppClass p.mat p.tr k then p.pCov k t * p.pDir ξ t else 0 := by
+  simp only [Spec.pRow, Spec.row, eg, hk, ↓reduceDIte]
+  exact zG_row p.mat p.tr p.σ p.ψ hφ le_rfl hk ξ
 
 /-- The Cholesky pivot at the top stage is the stored slope. -/
-lemma pL_diag (hφ : JointPL P.φ) {a : ℕ} (ha : a < P.K) : P.pL a a = pg (P.pTh P.K) 0 a a :=
+lemma Spec.pL_diag (hφ : JointPL p.φ) {a : ℕ} (ha : a < p.K) : p.pL a a = pg (p.star p.K) 0 a a :=
   (pg_star_chol _ _ _ _ hφ ha le_rfl).symm
 
 /-- The stored inverse slope of a slot: 1/L when a later slot uses its matrix, else 0. -/
-lemma pg_lam (hφ : JointPL P.φ) {s : ℕ} (hs : s < P.K) :
-    pg (P.pTh P.K) 3 s s = if usedLater P.mat P.K s then (P.pL s s)⁻¹ else 0 := by
-  rw [P.pL_diag hφ hs]
+lemma Spec.pg_lam (hφ : JointPL p.φ) {s : ℕ} (hs : s < p.K) :
+    pg (p.star p.K) 3 s s = if usedLater p.mat p.K s then (p.pL s s)⁻¹ else 0 := by
+  rw [p.pL_diag hφ hs]
   exact pg_star_lam _ _ _ _ _ hφ hs
 
 /-- **The Cholesky identity at the top stage**: Σ_j L_aj L_bj = Γ_ab within a class, the earlier pivot nonzero. -/
-lemma pL_inner {a b : ℕ} (ha : a < P.K) (hb : b < P.K) (hcl : cls P.mat P.tr a = cls P.mat P.tr b)
-    (hp : P.pL (min a b) (min a b) ≠ 0) :
-    ∑ j : Fin P.K, P.pL a j * P.pL b j = gramG P.mat P.tr (fun _ => 1) P.φ P.K (P.pTh P.K) a b :=
+lemma Spec.pL_inner {a b : ℕ} (ha : a < p.K) (hb : b < p.K) (hcl : cls p.mat p.tr a = cls p.mat p.tr b)
+    (hp : p.pL (min a b) (min a b) ≠ 0) :
+    ∑ j : Fin p.K, p.pL a j * p.pL b j = gramG p.mat p.tr p.σ p.φ p.K (p.star p.K) a b :=
   cholRec_inner_gram _ _ _ _ ha hb hcl hp
 
 /-- The Gaussian coordinates at or after k do not enter the covariance term of a row with no opposite-class use
     below k. -/
-lemma pRow_chol_none (hφ : JointPL P.φ) {k : ℕ} (hk : k < P.K)
-    (hno : ∀ t < k, cls P.mat P.tr t ≠ oppClass P.mat P.tr k) (ξ : Fin P.K → ℝ) :
-    P.pRow P.K ξ k = ∑ j : Fin P.K, P.pL k j * ξ j := by
-  rw [P.pRow_chol hφ hk, add_eq_left]
+lemma Spec.pRow_chol_none (hφ : JointPL p.φ) {k : ℕ} (hk : k < p.K)
+    (hno : ∀ t < k, cls p.mat p.tr t ≠ oppClass p.mat p.tr k) (ξ : Fin p.K → ℝ) :
+    p.pRow p.K ξ k = ∑ j : Fin p.K, p.pL k j * ξ j := by
+  rw [p.pRow_chol hφ hk, add_eq_left]
   refine sum_eq_zero fun t _ => ?_
   split_ifs with h
   · by_cases htk : (t : ℕ) < k
     · exact absurd h (hno t htk)
-    · rw [pCov, cxU_ge _ _ _ _ hφ hk (not_lt.1 htk) t.isLt, zero_mul]
+    · rw [Spec.pCov, cxU_ge _ _ _ _ hφ hk (not_lt.1 htk) t.isLt, zero_mul]
   · rfl
 
 /-- **A row with exactly one opposite-class use s below it**: its Onsager term is the covariance with s times
     dir_s. -/
-lemma pRow_chol_one (hφ : JointPL P.φ) {k s : ℕ} (hk : k < P.K) (hsk : s < k)
-    (hs : cls P.mat P.tr s = oppClass P.mat P.tr k)
-    (hone : ∀ t < k, cls P.mat P.tr t = oppClass P.mat P.tr k → t = s) (ξ : Fin P.K → ℝ) :
-    P.pRow P.K ξ k = ∑ j : Fin P.K, P.pL k j * ξ j + P.pCov k s * P.pDir ξ s := by
-  rw [P.pRow_chol hφ hk]
+lemma Spec.pRow_chol_one (hφ : JointPL p.φ) {k s : ℕ} (hk : k < p.K) (hsk : s < k)
+    (hs : cls p.mat p.tr s = oppClass p.mat p.tr k)
+    (hone : ∀ t < k, cls p.mat p.tr t = oppClass p.mat p.tr k → t = s) (ξ : Fin p.K → ℝ) :
+    p.pRow p.K ξ k = ∑ j : Fin p.K, p.pL k j * ξ j + p.pCov k s * p.pDir ξ s := by
+  rw [p.pRow_chol hφ hk]
   congr 1
-  rw [sum_eq_single (⟨s, hsk.trans hk⟩ : Fin P.K) (fun t _ ht => ?_) (by simp)]
+  rw [sum_eq_single (⟨s, hsk.trans hk⟩ : Fin p.K) (fun t _ ht => ?_) (by simp)]
   · simp only [hs, ↓reduceIte]
   · split_ifs with h
     · by_cases htk : (t : ℕ) < k
       · exact absurd (Fin.ext (hone t htk h)) ht
-      · rw [pCov, cxU_ge _ _ _ _ hφ hk (not_lt.1 htk) t.isLt, zero_mul]
+      · rw [Spec.pCov, cxU_ge _ _ _ _ hφ hk (not_lt.1 htk) t.isLt, zero_mul]
     · rfl
 
 /-- **A slot whose limit input, at its own or a later stage u, is a fixed combination of the inputs of earlier slots of
     its class has a zero pivot at its own stage.** -/
-lemma not_piv_of_comb (hφ : JointPL P.φ) {s u m : ℕ} (hsu : s ≤ u) (F : Fin m → ℕ) (hF : ∀ i, F i < s)
-    (hcl : ∀ i, cls P.mat P.tr (F i) = cls P.mat P.tr s) (γ : Fin m → ℝ)
-    (h : ∀ ξ : Fin u → ℝ, P.pInp u s ξ = ∑ i, γ i * P.pInp u (F i) ξ) : ¬ P.piv s := by
-  have h0 := pivot_zero_of_comb P.mat P.tr (fun _ => 1) hφ (P.pTh u) F hF hcl γ h
+lemma Spec.not_piv_of_comb (hφ : JointPL p.φ) {s u m : ℕ} (hsu : s ≤ u) (F : Fin m → ℕ) (hF : ∀ i, F i < s)
+    (hcl : ∀ i, cls p.mat p.tr (F i) = cls p.mat p.tr s) (γ : Fin m → ℝ)
+    (h : ∀ ξ : Fin u → ℝ, p.pInp u s ξ = ∑ i, γ i * p.pInp u (F i) ξ) : ¬ p.piv s := by
+  have h0 := pivot_zero_of_comb p.mat p.tr p.σ hφ (p.star u) F hF hcl γ h
   rcases hsu.eq_or_lt with rfl | hlt
   · exact fun hp => hp h0
   · exact fun hp => hp ((chol_stage _ _ _ _ hφ hlt).symm.trans h0)
 
-end LimProg
+end ParamControlled
 
 end TensorEngine.Programs.GenX
 
@@ -250,17 +250,17 @@ variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] (net : N
 
 namespace Net
 
-/-- The limit program of the net under the outer functions Of (by default the constructed ones). -/
-abbrev limP (Of : net.OuterFns := net.Ostar T) : LimProg :=
-  ⟨_, net.pMat T, net.pTr, net.idealPhi Of, net.idealPsi Of, net.K T⟩
+/-- The layout of the net's ideal program under the outer functions Of (by default the constructed ones). -/
+abbrev limP (Of : net.OuterFns := net.Ostar T) : ParamControlled.Spec _ :=
+  ⟨net.pMat T, net.pTr, fun _ => 1, net.idealPhi Of, net.idealPsi Of, net.K T⟩
 
 variable {net T} {Of : net.OuterFns}
 
 /-- The stored limit moments of the whole program are those of its top stage. -/
 lemma mStar_eq_pMom : net.mStar T Of = (net.limP T Of).pMom (net.K T) := funext fun b => by
   by_cases hb : b < net.K T
-  · simp only [mStar, LimProg.pMom, thStar, eg, hb, ↓reduceDIte]
-  · simp [mStar, LimProg.pMom, eg, hb, GenX.pg]
+  · simp only [mStar, ParamControlled.Spec.pMom, thStar, eg, hb, ↓reduceDIte]
+  · simp [mStar, ParamControlled.Spec.pMom, eg, hb, GenX.pg]
 
 lemma zStar_eq (ξ : Fin (net.K T) → ℝ) :
     net.zStar T Of ξ = net.idealZ Of ((net.limP T Of).pRow (net.K T) ξ) ((net.limP T Of).pMom (net.K T)) := by
@@ -281,7 +281,7 @@ lemma use_of_mat {s : ℕ} {k : Mat} (hm : net.pMat T s = net.matIdx T k) :
 lemma inpM_stage (hwf : net.WF) {u s : ℕ} (hs : s ≤ u) (ξ : Fin u → ℝ) :
     (net.limP T Of).pInp u s ξ
       = net.phiR ((net.limP T Of).pRow u ξ) (net.idealZ Of ((net.limP T Of).pRow u ξ) ((net.limP T Of).pMom u)) s := by
-  unfold LimProg.pInp GenX.inpM
+  unfold ParamControlled.Spec.pInp GenX.inpM
   rw [dif_pos hs, one_mul]
   refine phiR_congr hwf (fun i hi => eg_castLE hs _ hi) fun i hi => idealZ_congr i (fun i' hi' => ?_) fun i' hi' => ?_
   · exact eg_castLE hs _ (hi'.trans hi)
