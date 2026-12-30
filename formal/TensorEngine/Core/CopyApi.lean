@@ -39,8 +39,12 @@ def ray : Parser Ray := do
 
 def origin : Parser Origin := do repeatP ray (← nat)
 
-def moved : Parser Origin := do
-  return reindex (← origin) (← repeatP ids (← nat))
+def choices : Parser Choices := do repeatP origin (← nat)
+
+def moved : Parser Choices := do
+  let xs ← choices
+  let refs ← repeatP ids (← nat)
+  return xs.map fun x => reindex x refs
 
 def bit (b : Bool) := if b then "1" else "0"
 
@@ -48,29 +52,31 @@ def encode (x : Ray) :=
   [toString x.powers.length] ++ x.powers.flatMap (fun p => [toString p.1, toString p.2]) ++
     [bit x.negative, bit x.reduced, toString x.profile.length] ++ x.profile.map bit
 
-def paths (k : Nat) : Parser (Option Origin) := do
+def encodeOrigin (x : Origin) := toString x.length :: x.flatMap encode
+
+def paths (k : Nat) : Parser (Option Choices) := do
   let kind ← token
   match kind with
-  | "lit" => return some (literal (← rat))
-  | "neg" => return some (negate (← origin))
-  | "mul" | "sq" | "div" =>
-    let x ← origin
-    let y ← if kind == "sq" then pure x else origin
+  | "lit" => return some [literal (← rat)]
+  | "neg" => return some ((← choices).map negate)
+  | "move" => return some (← moved)
+  | "reduce" =>
+    let xs ← moved
+    let deps ← ids
+    return some (xs.map fun x => reduce k x deps)
+  | "join" => return some (← repeatP moved (← nat)).flatten.eraseDups
+  | "mul" | "sq" | "div" | "add" | "sub" =>
+    let xs ← choices
+    let ys ← if kind == "sq" then pure xs else choices
     let l ← repeatP flag (← nat)
     let r ← if kind == "sq" then pure l else repeatP flag (← nat)
-    if kind == "div" && !(y.length == 1 && y.all (·.powers.isEmpty)) then return some (atom k)
-    if x.length * y.length > countLimit then return none
-    return some (product (located x l) (located y r))
-  | "move" => return some (← moved)
-  | "reduce" => return some (reduce k (← moved) (← ids))
-  | "join" => return some (joined (← repeatP moved (← nat)))
-  | "add" | "sub" =>
-    let x ← origin
-    let y ← origin
-    let l ← repeatP flag (← nat)
-    let r ← repeatP flag (← nat)
-    return route x (if kind == "sub" then negate y else y) l r
-  | "atom" => return some (atom k)
+    if xs.length * ys.length > countLimit then return none
+    return combine xs ys fun x y =>
+      if kind == "add" || kind == "sub" then route x (if kind == "sub" then negate y else y) l r
+      else if kind == "div" && !(y.length == 1 && y.all (·.powers.isEmpty)) then some (atom k)
+      else if x.length * y.length > countLimit then none
+      else some (product (located x l) (located y r))
+  | "atom" => return some [atom k]
   | t => throw s!"unknown copy path {t}"
 
 def run : Parser String := do
@@ -84,8 +90,8 @@ def run : Parser String := do
     | "route" => do
       let result ← paths (← nat)
       pure (match result with
-        | some xs => if xs.length > countLimit then "?" else
-            " ".intercalate (toString xs.length :: xs.flatMap encode)
+        | some xs => if xs.length > countLimit || xs.flatten.length > countLimit then "?" else
+            " ".intercalate (toString xs.length :: xs.flatMap encodeOrigin)
         | none => "?")
     | "exclusive" => pure (toString (exclusive (← nat) (← nat) (← flag) (← repeatP flag (← nat))))
     | "covered" => pure (toString (covered (← ids) (← ids)))

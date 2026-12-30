@@ -330,7 +330,7 @@ def guard_reductions(graph, routes, copies):
     could be opposed. No raw graph ancestry is treated as evidence of cancellation."""
     if not core.available():
         raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check copied reduction paths")
-    roots = {t: f"1 1 {i} 1 0 0 0" for i, t in enumerate(graph.tensors.values(), 1)}
+    roots = {t: f"1 1 1 {i} 1 0 0 0" for i, t in enumerate(graph.tensors.values(), 1)}
     fresh = len(roots)
     for op, nodes in routes.items():
         profiles = _profiles(op, nodes, copies)

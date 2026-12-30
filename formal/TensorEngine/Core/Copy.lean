@@ -91,9 +91,14 @@ def reindex (x : Origin) (refs : List (List Nat)) :=
 def reduce (k : Nat) (x : Origin) (deps : List Nat) :=
   if deps.isEmpty then x.map fun a => { a with reduced := true } else atom k
 
-/-- Union of possible rays, not a sum of the blocks. Forgetting block
-    offsets admits extra candidate oppositions, never a proof of equality. -/
-def joined (parts : List Origin) : Origin := parts.flatten.eraseDups
+/-- A join selects one block, not all rays of all blocks at once. Check
+    possible pairs separately: an impossible cross term cannot witness
+    separation of the actual pair. Unknown alignment may cost a refusal. -/
+abbrev Choices := List Origin
+
+def combine (xs ys : Choices) (f : Origin → Origin → Option Origin) : Option Choices := do
+  let pairs := xs.flatMap fun x => ys.map (f x)
+  return (← pairs.mapM id).eraseDups
 
 def located (x : Origin) (axes : List Bool) :=
   x.map fun a => { a with profile :=
