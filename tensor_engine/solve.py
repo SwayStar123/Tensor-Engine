@@ -4277,9 +4277,12 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
         # A falling step retains the training reading even if the remaining sizing fails.
         _state_consumer_sums(other, report=d, names=names)
     read = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else ({}, ReadRegimes({}), {})
+    def finish(result, uniform=frozenset()):
+        _state_consumer_sums(d, names=names, recurrence=True, uniform=uniform)
+        return result
+
     if read is None:
-        _state_consumer_sums(d, names=names, recurrence=True)
-        return names
+        return finish(names)
     sizes, regimes, readings = read
     from .onset import orders     # cycle: onset imports solve
     free = orders(d, optimizer, damping=False) if names else None  # bracketed in labelled_eps_readings
@@ -4303,23 +4306,19 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
                 d.conventions = tuple(dict.fromkeys(d.conventions + crossover.conventions(crossed)))
     found = [name for name, size in sizes.items() if size is None or name in loose]
     if not found and not uniform:
-        _state_consumer_sums(d, names=names, recurrence=True)
-        return found
+        return finish(found)
     try:        # a step its eps still damps changes the others' gradients: read them in the damped recurrence
         run = orders(d, optimizer)
     except DerivationError:
-        _state_consumer_sums(d, names=names, recurrence=True)
-        return names
+        return finish(names)
     if not run.bracketed:
-        _state_consumer_sums(d, names=names, recurrence=True)
-        return names
+        return finish(names)
     # Epsilon sizing reads both trajectories. Keep only witnesses valid in every bracket.
     uniform &= run.uniform_consumers & run.lower.uniform_consumers
-    _state_consumer_sums(d, names=names, recurrence=True, uniform=uniform)
-    return found + [name for name in names if name not in found and (
+    return finish(found + [name for name in names if name not in found and (
         any(step[name] is not None and not d.params[name].eps_gradient.le(step[name])
             for step in (*run.grad, *run.lower.grad))
-        or run.bounded_only("grad", name) or run.lower.bounded_only("grad", name))]
+        or run.bounded_only("grad", name) or run.lower.bounded_only("grad", name))], uniform)
 
 
 def _at_other_scale(d: Derivation) -> Derivation | DerivationError:
@@ -4837,9 +4836,11 @@ def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, s
 def _cancelled_sums(d: Derivation) -> None:
     """Decide NONCANCELLING failed at each op its graph makes identically zero (`Correlated.cancels`), withholding the
     coefficients that read it."""
-    for c in correlated_operands(d.graph)[0]:
-        if c.cancels:
-            decided, refusal = refute_premise(d.graph.tensors[c.op].producer, d, NONCANCELLING, (
+    zeros = signed_reads.zero_values(d.graph)
+    failed = {c.op for c in correlated_operands(d.graph)[0] if c.cancels}
+    for op in d.graph.ops:
+        if op.output.name in failed or len(op.inputs) > 1 and op.output.name in zeros:
+            decided, refusal = refute_premise(op, d, NONCANCELLING, (
                 "a fixed linear combination whose coefficients cancel: identically zero", None))
             decide(d, decided, decided.outcome, decided.reason)
             d.issues.append(refusal)
@@ -5039,10 +5040,11 @@ def _consumer_rows(op, xs, g, p, factor, a, unattained, cut, attained):
     def run():
         return {i: [] if gx is None else [gx] for i, gx in enumerate(rules.backward(op, xs, g, p, factor, a))}
     typed = typed_run(unattained, op, "backward", run) if attained else None
-    for i, (t, gx) in enumerate(zip(op.inputs, rules.backward(op, xs, g, p, factor, a))):
-        if gx is not None:
+    upper = run() if typed is None else typed.hi
+    for i, t in enumerate(op.inputs):
+        if upper[i]:
             lo = typed.lo.get(i) if typed is not None and (id(op), i) not in cut else None
-            yield t, gx, mono_max(lo) if lo else None
+            yield t, upper[i][0], mono_max(lo) if lo else None
 
 
 def _dominant_consumer(axes, parts) -> bool:
@@ -5098,23 +5100,37 @@ def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, nam
     if not owners:
         return set()
     graph, a = d.graph, d.assumptions
-    init = a.gradient_scale == GradientScale.INIT
-    scale = (lambda t: d.forward[t.name]) if init else (lambda t: d.trained(t.name))
+    seeds = set(graph.loss_inputs)
+    counts = Counter(t for op in graph.ops for t in op.inputs)
+    counts.update(seeds)
+    eligible = {t for t, n in counts.items() if n > 1 and t.name not in uniform}
+    if not eligible:
+        return set()
     dead = signed_reads.cancelled(graph).tensors
+    eligible -= dead
     parameterized = set()  # only presence forward; charge all joins of a premise in one reverse walk
-    axes = graph.scaling_axes | (target.source.scaling_axes if target.source is not None else set())
-    zero = {name for name in graph.params if _zero_init(d.scales.get(name))}
-    unattained, cut = _unattained(graph, zero, a), unattained_paths(graph, a, zero).edges
-    found: dict[Tensor, list[tuple[Op, Mono | None, Mono | None]]] = {}
-    reached = signed_reads.executed_upstream(graph, graph.loss_inputs) if recurrence else None
     for op in graph.ops:
         if (op.stream_role is not None or op.param is not None and op.param.name in owners
                 or any(t in parameterized for t in op.inputs)):
             parameterized.add(op.output)
+    eligible &= parameterized
+    if not eligible:
+        return set()
+    if not recurrence:
+        init = a.gradient_scale == GradientScale.INIT
+        scale = (lambda t: d.forward[t.name]) if init else (lambda t: d.trained(t.name))
+        axes = graph.scaling_axes | (target.source.scaling_axes if target.source is not None else set())
+        zero = {name for name in graph.params if _zero_init(d.scales.get(name))}
+        unattained, cut = _unattained(graph, zero, a), unattained_paths(graph, a, zero).edges
+    found: dict[Tensor, list[tuple[Op, Mono | None, Mono | None]]] = {}
+    reached = signed_reads.executed_upstream(graph, graph.loss_inputs) if recurrence else None
+    for op in graph.ops:
+        if not any(t in eligible for t in op.inputs):
+            continue
         if recurrence:
             if op in reached and op.output not in dead:
                 for t, stopped in zip(op.inputs, backward_cuts(op)[0]):
-                    if not stopped and t not in dead and t.name not in uniform:
+                    if not stopped and t in eligible:
                         found.setdefault(t, []).append((op, None, None))
             continue
         g = d.grad.get(op.output.name)
@@ -5126,7 +5142,7 @@ def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, nam
 
         for t, gx, lo in _consumer_rows(op, xs, g, p, factor, a, unattained, cut,
                                         op.output.name not in d.unattained_grads[1]):
-            if t not in dead:
+            if t in eligible:
                 found.setdefault(t, []).append((op, gx, lo))
 
     def witness(parts) -> str | None:
@@ -5156,8 +5172,10 @@ def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, nam
                 target.param_stated[name] = (*held, stated)
         return charged
     steady = not recurrence and not d.unsettled and d.adjusted_consumers is not None
-    how = {t.name: (witness(parts) if steady and t.name not in d.adjusted_consumers else None)
-           for t, parts in found.items() if len(parts) > 1 and t in parameterized}
+    # A direct loss seed has no lower witness here, and is a competitor even
+    # when only one further consumer reads the boundary.
+    how = {t.name: (witness(parts) if steady and t not in seeds and t.name not in d.adjusted_consumers else None)
+           for t, parts in found.items() if len(parts) > 1 or t in seeds}
     if not recurrence and report is None:
         d.strict_consumers = frozenset(t for t, w in how.items() if w == "dominance")
     if fresh := [t for t, w in how.items() if w == "fresh"]:
@@ -5166,7 +5184,8 @@ def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, nam
         def counted(name):
             parts = found[graph.tensors[name]]
             consumers = len({id(op) for op, _, _ in parts})
-            return name, f"{consumers} consumers" + ("" if consumers == len(parts) else f", {len(parts)} uses")
+            seed = "a loss seed, " if graph.tensors[name] in seeds else ""
+            return name, seed + f"{consumers} consumers" + ("" if consumers == len(parts) else f", {len(parts)} uses")
         return charge(consumer_sum_noncancellation([counted(name) for name in open_sums]), open_sums)
     return set()
 

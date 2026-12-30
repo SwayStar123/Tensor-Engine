@@ -579,7 +579,12 @@ class Reshape(Gather, Primitive):
                                                  and any(isinstance(k, (bool, np.bool_)) for k in index)):
                 raise ValueError(f"{name}: a boolean position index; a mask enters as the table of the positions it "
                                  "keeps, checked against the axis extent (`frontend._mask_positions`)")
-            attrs["position_index"] = position_index
+            if not isinstance(index, (slice, Integral)):
+                table = np.asarray(index)
+                if table.ndim != 1 or not term.index_vector(table.tolist()):
+                    raise ValueError(f"{name}: gather needs a one-dimensional integer table")
+                index = tuple(table.tolist())
+            attrs["position_index"] = position_index[0], index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: a bijection of the entries (`reshape`), or a selection (`slice`) ------------------------------------

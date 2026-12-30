@@ -69,7 +69,7 @@ def bounded_blocks(graph: Graph) -> dict[str, Block] | None:
     return _blocks(graph, True)
 
 
-def _blocks(graph, bounded):
+def _state_edges(graph):
     # Index the Fold state edges once instead of searching each update's prefix for every start.
     starts, owners, ends = {}, {}, {}
     work = [0]
@@ -83,6 +83,18 @@ def _blocks(graph, bounded):
             owners[op.output] = root
             starts[root][1].append(op)
             ends[root] = i
+    return starts, ends, work
+
+
+def feedback(graph):
+    """The implicit Fold read: a block's next stream value is its last update."""
+    from . import rule_memo
+    return rule_memo.once(("fold feedback", graph), graph, lambda: {
+        start: updates[-1].output for start, (_, updates) in _state_edges(graph)[0].items() if updates})
+
+
+def _blocks(graph, bounded):
+    starts, ends, work = _state_edges(graph)
     out = {}
     budget = 2 * work[-1]
     for stream, (first, residuals) in starts.items():

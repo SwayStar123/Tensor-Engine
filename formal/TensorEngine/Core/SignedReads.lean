@@ -123,8 +123,11 @@ abbrev Key := Nat × Option Projection
 abbrev Piece := Key × Rat
 abbrev Form := List Piece
 
-def pull (e : Edge) (t : Piece) : Piece :=
-  let axes := t.1.2.elim e.axes (fun p => e.axes.map (Axis.through p))
+/-- A value samples its operand; a cotangent reindexes a perturbation.
+    These are the two directions of composition of the same coordinate map. -/
+def pull (forward : Bool) (e : Edge) (t : Piece) : Piece :=
+  let axes := t.1.2.elim e.axes fun p =>
+    if forward then p.map (Axis.through e.axes) else e.axes.map (Axis.through p)
   ((t.1.1, some axes), t.2 * e.slope)
 
 def collect (t : Piece) : Form → Form
@@ -142,22 +145,22 @@ def bounded (f : Form) : Bool :=
 
 abbrev State := Array (Option Form)
 
-def extend (a : State) (acc : Option Form) (e : Edge) : Option Form := do
+def extend (forward : Bool) (a : State) (acc : Option Form) (e : Edge) : Option Form := do
   let f ← acc
   let g ← a[e.consumer]?.join
-  let out := g.foldl (fun s t => collect (pull e t) s) f
+  let out := g.foldl (fun s t => collect (pull forward e t) s) f
   guard (bounded out && e.supported)
   return out
 
-def step (a : State) : Node → Option Form
+def step (forward : Bool) (a : State) : Node → Option Form
   | none => some [((a.size, none), 1)]
-  | some es => es.foldl (extend a) (some [])
+  | some es => es.foldl (extend forward a) (some [])
 
-def sweep (ns : List Node) : State :=
-  ns.foldl (fun a n => a.push (step a n)) #[]
+def sweep (forward : Bool) (ns : List Node) : State :=
+  ns.foldl (fun a n => a.push (step forward a n)) #[]
 
-def cancelled (ns : List Node) : Array Bool :=
-  (sweep ns).map (fun f => decide (f = some []))
+def zeros (forward : Bool) (ns : List Node) : Array Bool :=
+  (sweep forward ns).map (fun f => decide (f = some []))
 
 open Protocol
 
@@ -222,13 +225,18 @@ def edge : Parser (Option Edge) := do
     if !absent && (e.axis l).slot.isNone then return none
   return some e
 
-def run : Parser String := do
+def run (forward : Bool) : Parser String := do
   let ns ← (List.range (← nat)).mapM fun _ => do
     let k ← nat
     if k = 0 then return none
     let edges ← (List.range k).mapM fun _ => edge
+    -- Reverse edges name their movement by consumer. A forward edge names
+    -- its operand instead: never equate two opaque gathers of that operand.
+    if forward && edges.any (fun o => o.any fun e => match e.rule with
+      | .gather _ _ r => match r.symbol e.consumer with | .opaqueMap _ => true | _ => false
+      | _ => false) then return none
     return edges.mapM id
   if !(← get).isEmpty then throw "trailing input"
-  return String.ofList ((cancelled ns).toList.map (fun b => if b then '1' else '0'))
+  return String.ofList ((zeros forward ns).toList.map (fun b => if b then '1' else '0'))
 
 end TensorEngine.Core.SignedReads

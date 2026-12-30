@@ -312,6 +312,8 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     relies: dict[str, dict[Stated, None]] = {t.name: {} for t in graph.tensors.values()}
+    for t in feedback_outputs(graph):
+        uses[t.name].append(frozenset())  # no invariance assumed for the next layer's state read
     for t in graph.loss_inputs:
         seed = loss_invariance(t)
         uses[t.name].append(seed)
@@ -379,13 +381,37 @@ def loss_scale_invariant(graph: Graph) -> frozenset[str]:
         t for t, kinds in invariances(graph, dominated=eps_dominated(graph)).kinds.items() if kinds & {SCALE, ANY}))
 
 
+def _pull_live(graph, operands, ignored=()):
+    """Least loss reach under explicit reads and the executor's implicit state edges."""
+    from .roles import feedback
+    previous = feedback(graph)
+    pending, reached = list(graph.loss_inputs), set()
+    while pending:
+        t = pending.pop()
+        if t in reached or t.name in ignored:
+            continue
+        reached.add(t)
+        if t in previous:
+            pending.append(previous[t])
+        if t.producer is not None:
+            pending.extend(operands(t.producer))
+    return reached
+
+
 def loss_upstream(graph: Graph) -> frozenset[str]:
-    """Tensors some forward path carries to the loss."""
-    upstream = {t.name for t in graph.loss_inputs}
-    for op in reversed(graph.ops):
-        if op.output.name in upstream:
-            upstream.update(t.name for t in op.inputs)
-    return frozenset(upstream)
+    """Tensors some forward path carries to the loss, including earlier block writes."""
+    return rule_memo.once(("fold reach", graph), graph, lambda: frozenset(
+        t.name for t in _pull_live(graph, lambda op: op.inputs)))
+
+
+def feedback_outputs(graph):
+    """State writes read through a reached start. Not independent loss seeds."""
+    from .roles import feedback
+    previous = feedback(graph)
+    if not previous:
+        return ()
+    reached = loss_upstream(graph)
+    return tuple(y for s, y in previous.items() if s.name in reached)
 
 
 def loss_read(graph: Graph) -> frozenset[str]:
@@ -629,28 +655,20 @@ def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], cuts: In
     gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero), at the tensors' known ``values``
     (`_values`; None: not known one), read by `Primitive.backward_zero` (as zero flags) and `Primitive.flat_at`."""
     z = _zero_flags(values)
-    gzero = {t: True for t in graph.tensors}
-    for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
-        gzero[t.name] = False
     live = set()
-    for op in reversed(graph.ops):
-        if op.output.name in ignored:
-            gzero[op.output.name] = True
-        if gzero[op.output.name]:
-            continue
+
+    def operands(op):
         flags, param_zero = of(op).backward_zero(op, [z[t.name] for t in op.inputs],
                                                  pzero[op.param.name] if op.param else None)
         flats, param_flat = of(op).flat_at(op, [values[t.name] for t in op.inputs], graph)
-        flags = [f or flat for f, flat in zip(flags, flats)]
         param_zero = param_zero or (param_flat if param_zero is not None else None)
-        for t, flag in zip(op.inputs, flags):
-            gzero[t.name] = gzero[t.name] and flag
         if gets_gradient(op, param_zero) and (cuts is None or
                 not cuts.null[op.param.name] and op.output.name not in cuts.null_uses):
             live.add(op.param.name)
-    for name in ignored:
-        gzero[name] = True
-    return live, gzero
+        return [t for t, blocked, flat in zip(op.inputs, flags, flats) if not blocked and not flat]
+
+    reached = _pull_live(graph, operands, ignored)
+    return live, {t.name: t not in reached for t in graph.tensors.values()}
 
 
 @dataclass

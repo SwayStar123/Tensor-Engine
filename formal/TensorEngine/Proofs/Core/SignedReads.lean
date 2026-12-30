@@ -14,7 +14,19 @@ abbrev Coord := List Entry
 abbrev Variation := Coord → ℝ
 abbrev Cotangent := Variation → ℝ
 
-variable (move : Nat → Entry → Entry) (seed : Nat → Cotangent)
+variable (move : Nat → Entry → Entry)
+
+/-- In the value sweep a leaf is an arbitrary value at each coordinate. In the
+    reverse sweep it is an arbitrary pairing with a perturbation. -/
+def Domain : Bool → Type
+  | true => Coord
+  | false => Variation
+
+def transport : (f : Bool) → (Coord → Coord) → Domain f → Domain f
+  | true, p => p
+  | false, p => fun d => d ∘ p
+
+variable (fwd : Bool) (seed : Nat → Domain fwd → ℝ)
 
 def rotate (s : Int) (x : Entry) : Entry :=
   let n := x.1 + x.2 + 1
@@ -118,17 +130,17 @@ private theorem local_index (e : Edge) (ok : e.supported) : sample move e = inde
       split <;> cases t <;> simp_all [action]
     · simp [he]
 
-/-- A signed copy sends its consumer's cotangent back along its coordinate map.
-    The scalar comes outside by linearity; repeated coordinates count with multiplicity. -/
-def send (values : Array Cotangent) (g : Cotangent) (e : Edge) : Cotangent :=
-  fun d => g d + applyRule e ((values[e.consumer]?.getD 0) (d ∘ sample move e))
+/-- Direct interpretation, without collection. An instruction sums its complete
+    signed inputs, including constant sources, or the pullbacks of all consumers. -/
+def send (values : Array (Domain fwd → ℝ)) (g : Domain fwd → ℝ) (e : Edge) : Domain fwd → ℝ :=
+  fun d => g d + applyRule e ((values[e.consumer]?.getD 0) (transport fwd (sample move e) d))
 
-def read (values : Array Cotangent) : Node → Cotangent
+def read (values : Array (Domain fwd → ℝ)) : Node → (Domain fwd → ℝ)
   | none => seed values.size
-  | some es => es.foldl (send move values) 0
+  | some es => es.foldl (send move fwd values) 0
 
-def vjp (ns : List Node) : Array Cotangent :=
-  ns.foldl (fun a n => a.push (read move seed a n)) #[]
+def evaluate (ns : List Node) : Array (Domain fwd → ℝ) :=
+  ns.foldl (fun a n => a.push (read move fwd seed a n)) #[]
 
 private theorem rotate_zero (x : Entry) : rotate 0 x = x := by
   apply Prod.ext <;> simp only [rotate, Int.ofNat_eq_natCast, sub_zero, Nat.cast_add, Nat.cast_one,
@@ -244,14 +256,14 @@ private theorem compose (p q : Projection) :
   · simp [Axis.through, coordinate, chained, List.getElem?_map]
     cases p[i]? <;> rfl
 
-private def atKey (d : Variation) (k : Key) :=
-  seed k.1 (d ∘ k.2.elim id (index move))
+private def atKey (d : Domain fwd) (k : Key) :=
+  seed k.1 (k.2.elim d (fun p => transport fwd (index move p) d))
 
-private def total (d : Variation) (f : Form) :=
-  (f.map fun t => (t.2 : ℝ) * atKey move seed d t.1).sum
+private def total (d : Domain fwd) (f : Form) :=
+  (f.map fun t => (t.2 : ℝ) * atKey move fwd seed d t.1).sum
 
-private theorem collected (d : Variation) (t : Piece) (f : Form) :
-    total move seed d (collect t f) = t.2 * atKey move seed d t.1 + total move seed d f := by
+private theorem collected (d : Domain fwd) (t : Piece) (f : Form) :
+    total move fwd seed d (collect t f) = t.2 * atKey move fwd seed d t.1 + total move fwd seed d f := by
   induction f with
   | nil =>
     by_cases h : t.2 = 0 <;> simp [collect, h, total]
@@ -271,15 +283,15 @@ private theorem collected (d : Variation) (t : Piece) (f : Form) :
       rw [ih]
       ring
 
-private theorem pulled (d : Variation) (e : Edge) (t : Piece) :
-    atKey move seed d (pull e t).1 = atKey move seed (d ∘ index move e.axes) t.1 := by
+private theorem pulled (d : Domain fwd) (e : Edge) (t : Piece) :
+    atKey move fwd seed d (pull fwd e t).1 = atKey move fwd seed (transport fwd (index move e.axes) d) t.1 := by
   rcases t with ⟨⟨j, _ | p⟩, c⟩
   · rfl
-  · simp [pull, atKey, compose, Function.comp_assoc]
+  · cases fwd <;> simp [pull, atKey, Option.elim, compose, transport] <;> rfl
 
-private theorem accumulated (d : Variation) (e : Edge) (f g : Form) :
-    total move seed d (g.foldl (fun s t => collect (pull e t) s) f) =
-      total move seed d f + e.slope * total move seed (d ∘ index move e.axes) g := by
+private theorem accumulated (d : Domain fwd) (e : Edge) (f g : Form) :
+    total move fwd seed d (g.foldl (fun s t => collect (pull fwd e t) s) f) =
+      total move fwd seed d f + e.slope * total move fwd seed (transport fwd (index move e.axes) d) g := by
   induction g generalizing f with
   | nil => simp [total]
   | cons t ts ih =>
@@ -287,13 +299,13 @@ private theorem accumulated (d : Variation) (e : Edge) (f g : Form) :
     simp only [total, List.map_cons, List.sum_cons, pull, Rat.cast_mul]
     ring
 
-private def Represents (a : State) (v : Array Cotangent) :=
-  a.size = v.size ∧ ∀ (i : Nat) f, a[i]? = some (some f) → v[i]? = some (fun d => total move seed d f)
+private def Represents (a : State) (v : Array (Domain fwd → ℝ)) :=
+  a.size = v.size ∧ ∀ (i : Nat) f, a[i]? = some (some f) → v[i]? = some (fun d => total move fwd seed d f)
 
-private theorem extends_total {a v} (h : Represents move seed a v) (es : List Edge)
-    (acc : Option Form) (g : Cotangent) (ha : ∀ f, acc = some f → g = fun d => total move seed d f)
-    (out : Form) (ho : es.foldl (extend a) acc = some out) :
-    es.foldl (send move v) g = fun d => total move seed d out := by
+private theorem extends_total {a v} (h : Represents move fwd seed a v) (es : List Edge)
+    (acc : Option Form) (g : Domain fwd → ℝ) (ha : ∀ f, acc = some f → g = fun d => total move fwd seed d f)
+    (out : Form) (ho : es.foldl (extend fwd a) acc = some out) :
+    es.foldl (send move fwd v) g = fun d => total move fwd seed d out := by
   induction es generalizing acc g with
   | nil => exact ha out ho
   | cons e es ih =>
@@ -320,11 +332,11 @@ private theorem extends_total {a v} (h : Represents move seed a v) (es : List Ed
           · simp [extend, he, ok, guard] at hf
 
 private theorem invariant (ns : List Node) :
-    Represents move seed (sweep ns) (vjp move seed ns) := by
+    Represents move fwd seed (sweep fwd ns) (evaluate move fwd seed ns) := by
   induction ns using List.reverseRecOn with
-  | nil => simp [Represents, sweep, vjp]
+  | nil => simp [Represents, sweep, evaluate]
   | append_singleton ns n ih =>
-    simp only [sweep, vjp, List.foldl_append, List.foldl_cons, List.foldl_nil] at *
+    simp only [sweep, evaluate, List.foldl_append, List.foldl_cons, List.foldl_nil] at *
     refine ⟨by simp [ih.1], ?_⟩
     intro i f h
     rw [Array.getElem?_push] at h ⊢
@@ -341,24 +353,37 @@ private theorem invariant (ns : List Node) :
         funext d
         rw [read, ih.1]
         simp [total, atKey]
-      | some es => exact extends_total move seed ih es (some []) 0 (by simp [total]; rfl) f h
+      | some es => exact extends_total move fwd seed ih es (some []) 0 (by simp [total]; rfl) f h
     · rename_i hi
       rw [ite_eq_right hi]
       exact ih.2 _ _ h
 
-/-- At every flagged tensor, the actual sum of all consumer pullbacks annihilates
-    every perturbation. No independence, noncancellation or width limit. -/
-theorem cancelled_sound {ns : List Node} {i : Nat} (h : (cancelled ns)[i]? = some true) :
-    (vjp move seed ns)[i]? = some 0 := by
-  have zero : (sweep ns)[i]? = some (some []) := by
-    cases he : (sweep ns)[i]? <;> simp [cancelled, Array.getElem?_map, he] at h
+private theorem zeros_sound {ns : List Node} {i : Nat} (h : (zeros fwd ns)[i]? = some true) :
+    (evaluate move fwd seed ns)[i]? = some 0 := by
+  have zero : (sweep fwd ns)[i]? = some (some []) := by
+    cases he : (sweep fwd ns)[i]? <;> simp [zeros, Array.getElem?_map, he] at h
     exact congrArg some h
-  rw [(invariant move seed ns).2 _ _ zero]
+  rw [(invariant move fwd seed ns).2 _ _ zero]
   rfl
+
+/-- At every flagged tensor all consumer pullbacks sum to zero. -/
+theorem cancelled_sound (boundary : Nat → Cotangent) {ns : List Node} {i : Nat}
+    (h : (zeros false ns)[i]? = some true) : (evaluate move false boundary ns)[i]? = some 0 :=
+  zeros_sound move false boundary h
+
+/-- A forward zero holds at every output coordinate for all independent
+    operand arrays. A common scalar source can in particular be set to one. -/
+theorem value_sound (inputs : Nat → Variation) {ns : List Node} {i : Nat}
+    (h : (zeros true ns)[i]? = some true) : (evaluate move true inputs ns)[i]? = some 0 :=
+  zeros_sound move true inputs h
+
+example : zeros true [none, some [⟨0, [0,1], [1,0], .copy⟩],
+    some [⟨0, [0,1], [0,1], .add⟩, ⟨1, [0,1], [1,0], .sub 1⟩]] =
+    #[false, false, true] := by decide +kernel
 
 -- A two-axis antisymmetric cotangent survives at the sum, but not at the
 -- copy constant along both axes. Both paths use the same boundary.
-example : cancelled [none,
+example : zeros false [none,
     some [⟨0, [0,1], [0,1], .add⟩, ⟨0, [0,1], [1,0], .sub 1⟩],
     some [⟨1, [0,1], [], .copy⟩]] = #[false, false, true] := by decide +kernel
 

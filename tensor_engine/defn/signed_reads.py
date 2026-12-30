@@ -3,6 +3,7 @@
 A node lists its consumers. Losses and any unmodelled use start fresh, arbitrary
 cotangents; only the core composes the maps or combines paths.
 """
+import math
 from collections import defaultdict
 from typing import NamedTuple
 
@@ -98,13 +99,13 @@ def _periods(op, terms, unbound):
     return frames
 
 
-def _instruction(op, definition, ids, frames, t, i):
+def _instruction(op, definition, ids, frames, t, i, *, value=False):
     if type(t) is term.Co:
         # A registered activation may shadow a scalar instruction.
         fn = _degree_kernel(t.fn)
         if not fn or fn != t.fn:
             return "_"
-        sibling = _scalar(op, definition, t.args[1 - i]) if len(t.args) == 2 else "_"
+        sibling = _scalar(op, definition, t.args[1 - i]) if not value and len(t.args) == 2 else "_"
         return f"co {core._name(fn)} {len(t.args)} {i} {sibling}"
     if type(t) is term.Move and len(t.args) == 1:
         ix = t.ix
@@ -164,6 +165,113 @@ def executed_upstream(graph, tensors):
     return set(graph.ops) if bindings is None else set(graph.upstream_ops(tuple(bindings[0])))
 
 
+def _bound(ranks, x, value):
+    """A position run binds all axes left over by other labels (run._spread)."""
+    layout = term.placement(x)
+    rank = len(value.labels)
+    runs = tuple(i for i, lab in enumerate(value.labels) if is_run(lab))
+    frame = rank, runs if layout is None else ()
+    return ((layout is None or len(layout) == rank) and len(runs) <= 1
+            and ranks.setdefault(x, frame) == frame)
+
+
+def _real_domain(graph):
+    """Never apply real identities across mask sentinels. An exponential row with a
+    verified denominator consumes the mask; other uses are outside this fragment."""
+    from ..primitives import of
+    from ..primitives.base import MASKED, visible_keys
+    from . import keys, scalar
+
+    masked = set()
+    for op in graph.ops:
+        definition = term_for(of(op), op)
+        nodes = term.walk(definition.out) if definition is not None else ()
+        sentinels = [t for t in nodes if type(t) is term.Const and type(t.value) is float
+                     and not math.isfinite(t.value)]
+        reads = any(x in masked for x in op.inputs)
+        if not reads and not sentinels:
+            continue
+        if definition is not None and keys.keys(op, definition).kind == "weights" and scalar.divisor(op, definition, ()):
+            continue
+        restriction = visible_keys(op.output)
+        if reads or restriction is None or restriction.hidden != MASKED:
+            return False
+        masked.add(op.output)
+    return masked.isdisjoint(graph.loss_inputs)
+
+
+def _domain(graph):
+    return rule_memo.once(("real affine domain", graph), graph, lambda: _real_domain(graph))
+
+
+def _labels(ids, value):
+    return " ".join(map(str, (len(value.labels), *(ids[l] for l in value.labels))))
+
+
+def zero_values(graph):
+    """The complete value at a join, not just its dependence on a particular input."""
+    if not core.available() or not _domain(graph):
+        return frozenset()
+    return rule_memo.once(("signed values", graph), graph, lambda: _values(graph))
+
+
+def _values(graph):
+    from ..primitives import of
+
+    # Source zero is the constant-one array on the empty coordinate. Every
+    # unsupported output is an independent array, even if its VJP is zero.
+    nodes, slots, ranks = ["0"], {}, {}
+    unbound, conflicting = _unbound_frames(graph)
+
+    def put(edges=()):
+        j = len(nodes)
+        nodes.append(" ".join((str(len(edges)), *edges)) if edges else "0")
+        return j
+
+    for x in graph.tensors.values():
+        if x.producer is None:
+            slots[x] = put()
+    for op in graph.ops:
+        y, primitive = op.output, of(op)
+        definition = None if (op.param or primitive.unit_constant or op.stream_role or y in conflicting) else term_for(
+            primitive, op)
+        if definition is None or not _bound(ranks, y, definition.out):
+            slots[y] = put()
+            continue
+        out = definition.out
+        terms = term.walk(out)
+        ids = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in terms for l in t.labels), 1)}
+        frame = _periods(op, terms, unbound)
+        own = _labels(ids, out)
+        if len(op.inputs) == 1 and _placed(out):
+            x, = op.inputs
+            line = _line(out, terms)
+            if line is None and op.has_factor and not definition.normalise:
+                multiple = primitive.scalar_multiplier(op)
+                if multiple is not None and multiple[2] == ONE:
+                    line = multiple[1], 0
+            if line is not None and _bound(ranks, x, out):
+                slots[y] = put([f"{slots[x]} {own} {own} line {core._fraction(line[0])}",
+                                f"0 {own} 0 line {core._fraction(line[1])}"])
+                continue
+        local = {}
+        for t in terms:
+            if not _placed(t):
+                local[t] = put()
+            elif type(t) is term.Input:
+                x = op.inputs[t.index]
+                local[t] = slots[x] if not t.one_hot and _bound(ranks, x, t) else put()
+            else:
+                # A product's individual partials do not sum to its value.
+                # Only a complete scalar-map witness above can linearise it.
+                local[t] = put([f"{local[u]} {_labels(ids, t)} {_labels(ids, u)} "
+                                f"{_instruction(op, definition, ids, frame, t, i, value=True)}"
+                                for i, u in enumerate(term.children(t))])
+        slots[y] = local[out]
+    reply = core.ask(" ".join(("reads.values", str(len(nodes)), *nodes)))
+    return frozenset(t.name for t, j in slots.items() if reply[j] == "1")
+
+
 def _query(graph, cut):
     from ..primitives import of
 
@@ -182,14 +290,7 @@ def _query(graph, cut):
         return " ".join((str(len(entries)), *entries))
 
     def bind(x, value):
-        # A position run binds the axes left over by the other labels (run._spread).
-        # With a recorded layout require one slot per axis; otherwise preserve the run's frame.
-        layout = term.placement(x)
-        rank = len(value.labels)
-        runs = tuple(i for i, lab in enumerate(value.labels) if is_run(lab))
-        frame = rank, runs if layout is None else ()
-        if (layout is not None and len(layout) != rank or len(runs) > 1
-                or ranks.setdefault(x, frame) != frame):
+        if not _bound(ranks, x, value):
             uses[x].append(None)
 
     def put(edges):
@@ -222,20 +323,17 @@ def _query(graph, cut):
         frames = _periods(op, terms, unbound)
         ids = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in terms for l in t.labels), 1)}
 
-        def labels(value):
-            return " ".join(map(str, (len(value.labels), *(ids[l] for l in value.labels))))
-
         if len(op.inputs) == 1 and op.param is None and (line := _line(out, terms)) is not None:
             x, = op.inputs
             bind(x, out)
-            own = labels(out)
+            own = _labels(ids, out)
             uses[x].append(None if (id(op), 0) in cut else f"{slots[y]} {own} {own} line {core._fraction(line[0])}")
             continue
         leaves = sum(type(a) is term.Param for a in terms) if shared else 0
         for t in reversed(terms):
             j = slots[y] if t is out else put(local[t])
             placed = _placed(t)
-            own = labels(t)
+            own = _labels(ids, t)
             if type(t) is term.Param and op.param is not None:
                 params[op].append(j)
                 if shared and placed:
@@ -255,7 +353,7 @@ def _query(graph, cut):
                 uses[x].append(edge)
             for i, a in enumerate(term.children(t)):
                 code = _instruction(op, definition, ids, frames, t, i)
-                local[a].append(f"{j} {own} {labels(a)} {code}" if placed else None)
+                local[a].append(f"{j} {own} {_labels(ids, a)} {code}" if placed else None)
         for i, x in enumerate(op.inputs):
             if i not in linked:
                 uses[x].append(None)
@@ -271,6 +369,6 @@ def _query(graph, cut):
 
 def cancelled(graph, cut=frozenset()):
     """Tensors with identically zero total demand, never a proof of a live read."""
-    if not core.available():
+    if not core.available() or not _domain(graph):
         return Cancelled(frozenset(), frozenset(), frozenset())
     return rule_memo.once(("signed reads", graph, cut), graph, lambda: _query(graph, cut))

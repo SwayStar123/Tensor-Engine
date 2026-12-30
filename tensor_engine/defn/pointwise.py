@@ -41,7 +41,7 @@ def _singleton(tensor, axis):
     index = pick[1]
     if isinstance(index, slice):
         return _unit_slice(index.start, index.stop, index.step)
-    return isinstance(index, (tuple, list)) and len(index) == 1
+    return term.index_vector(index) and len(index) == 1
 
 
 def _rank(op) -> int:

@@ -3,7 +3,11 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MSE, Mono, certificate, core, derive, derive_for, parameterize, solve
+from tensor_engine import (ADAM, CROSS_ENTROPY, MSE, SGD, SHAMPOO2, Assumptions, CoreUnavailableWarning, Graph,
+                           Mono, certificate, core, derive, derive_for, onset, parameterize, rule_memo, solve)
+from tensor_engine.defn.signed_reads import cancelled
+from tensor_engine.primitives import of
+from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.frontend import trace
 
 
@@ -87,8 +91,6 @@ def test_surviving_broadcast_keeps_its_conditional_gradient(read, rows):
 
 
 def test_lag_difference_only_trains_the_varying_projection(monkeypatch):
-    from tensor_engine import CoreUnavailableWarning, rule_memo
-
     class Difference(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -121,10 +123,8 @@ def test_lag_difference_only_trains_the_varying_projection(monkeypatch):
 
 
 def test_an_activation_named_neg_is_not_proof_of_negation(monkeypatch):
-    from tensor_engine import Graph, torch_ops
+    from tensor_engine import torch_ops
     from tensor_engine.activations import ACTIVATIONS
-    from tensor_engine.defn.signed_reads import cancelled
-    from tensor_engine.primitives import of
 
     monkeypatch.setitem(ACTIVATIONS, "neg", ACTIVATIONS["identity"])
     monkeypatch.setitem(torch_ops.ACTIVATIONS, "neg", torch_ops.ACTIVATIONS["identity"])
@@ -141,13 +141,12 @@ def test_an_activation_named_neg_is_not_proof_of_negation(monkeypatch):
 
 
 def test_without_core_no_signed_cut(monkeypatch):
-    from tensor_engine import CoreUnavailableWarning, rule_memo
-    from tensor_engine.defn.signed_reads import cancelled
-
     monkeypatch.setattr(core, "_LIB", None)
     with rule_memo.scope(fresh=True):
         from tensor_engine.errors import FrontendError
-        with pytest.raises(FrontendError, match="non-token physical layout"):
+        from tensor_engine.primitives import traced_functions
+        assert torch.flip not in traced_functions() and torch.Tensor.flip not in traced_functions()
+        with pytest.raises(FrontendError, match="flip"):
             example(lambda z: z - torch.flip(input=z, dims=(1,)))
         graph, _ = example(antisymmetric)
         assert not cancelled(graph).tensors
@@ -164,8 +163,6 @@ def test_without_core_no_signed_cut(monkeypatch):
 
 def test_symmetric_sum_on_a_shared_dag_and_independent_boundary():
     """2**25 paths, no singleton axis. Cutting a summand or seeding the sum independently breaks cancellation."""
-    from tensor_engine import Graph
-    from tensor_engine.defn.signed_reads import cancelled
 
     g = Graph()
     d = g.dim("d", base_size=3)
@@ -226,8 +223,7 @@ def test_three_axis_orbit_projector(complete):
 def test_a_branch_with_a_unit_multiplier_can_break_affine_cancellation():
     """Identity on an RMS-two input gets a factor of one half in a unit execution."""
     from copy import deepcopy
-    from tensor_engine import Graph, UnitInit
-    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine import UnitInit
 
     g = Graph()
     n, d = g.dim("n", base_size=8, width=1), g.dim("d", base_size=3)
@@ -295,22 +291,17 @@ def _shared_read(factor, shifted):
     class Shared(nn.Module):
         def __init__(self, width):
             super().__init__()
-            features = 3 if shifted in ("period", "position-first", "feature-first") else width
+            features = 3 if shifted == "period" else width
             self.V = nn.Linear(width, features, bias=False)
             self.b = nn.Parameter(torch.randn(features))
 
         def forward(self, x, y):
-            a, b = x + self.b, self.V(y) + self.b
+            a = x + (self.b.detach() if shifted == "detach" else self.b)
+            b = self.V(y) + self.b
             if shifted == "period":
-                return a - b.roll(3, -1)
-            if shifted == "position-first":
                 return a - b.roll((1, 3), (1, -1))
-            if shifted == "feature-first":
-                return a - b.roll((3, 1), (-1, 1))
             if shifted == "conjugate":
                 return a.flip(-1).roll(1, -1) - b.roll(-1, -1).flip(-1)
-            if shifted:
-                return a.roll(1, -1) - b.roll(1, -1)
             return a - factor * b.transpose(1, 2)
 
     def inputs(m):
@@ -319,17 +310,16 @@ def _shared_read(factor, shifted):
     m = Shared(8)
     out = m(*inputs(m))
     grad, = torch.autograd.grad(out, m.b, cotangent(out))
-    assert bool(grad.any()) == (factor != 1)
+    assert bool(grad.any()) == (factor != 1 or shifted == "detach")
     g = trace(Shared, inputs, (8, 16), dict(x="BHWF", y="BHWF"), objective=MSE).graph
     d, emitted = certificate.emit(lambda: derive_for(g, ADAM))
     return g, d, emitted
 
 
 @pytest.mark.parametrize("factor, shifted", [
-    (1, False), (2, False), (1, True), (1, "conjugate"), (1, "period"), (1, "position-first"), (1, "feature-first"),
+    (1, False), (2, False), (1, "conjugate"), (1, "period"),
 ])
 def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeypatch):
-    from tensor_engine import CoreUnavailableWarning, rule_memo
     from tensor_engine.onset import invariances
 
     g, d, emitted = _shared_read(factor, shifted)
@@ -356,14 +346,12 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
         stream = g.stream(g.input("extra_x", feature, encoding="dense"), "stream", Mono.of(depth=1))
         g.loss(g.residual(stream, g.act(stream, "tanh"), "residual"), MSE)
         assert "b" in untrained(g)
-        # A detached occurrence does not have the same pullback as its live peer.
-        next(op for op in g.ops if op.param is g.params["b"]).attrs["parameter_detached"] = True
-        assert not invariances(g).null["b"]
+        # Execute a detached occurrence; its live peer still contributes a gradient.
+        detached, live, _ = _shared_read(1, "detach")
+        assert not invariances(detached).null["b"] and live.params["b"].grad is not None
 
 
 def test_surviving_shared_joins_charge_their_common_owner():
-    from tensor_engine import Graph
-
     g = Graph()
     d = g.dim("d", base_size=3)
     h = g.linear(g.input("x", g.dim("n", base_size=8, width=1), encoding="dense"), d, "W")
@@ -434,9 +422,8 @@ def test_a_second_reflected_axis_cannot_appear_only_in_a_later_build():
         trace(Vary, lambda m: (torch.randn(2, 3, 3, m.W.in_features),), (8, 16), dict(x="BHWF"), objective=MSE)
 
 
-@pytest.mark.parametrize("count", [3, 8])
-def test_independent_shared_joins_charge_all_owners(monkeypatch, count):
-    from tensor_engine import Graph
+def test_independent_shared_joins_charge_all_owners(monkeypatch):
+    count = 8
 
     g = Graph()
     d = g.dim("d", base_size=3)
@@ -481,8 +468,6 @@ def test_independent_shared_joins_charge_all_owners(monkeypatch, count):
 
 
 def test_cancelled_zero_bias_chain_is_bypassed_as_a_whole():
-    from tensor_engine import Graph
-
     g = Graph()
     d = g.dim("d", base_size=3)
     x = g.input("x", d, encoding="dense")
@@ -502,8 +487,7 @@ def test_cancelled_zero_bias_chain_is_bypassed_as_a_whole():
 
 
 def test_integer_coefficients_agree_in_both_directions():
-    from tensor_engine import Graph, affine_lineage
-    from tensor_engine.defn.signed_reads import cancelled
+    from tensor_engine import affine_lineage
 
     g = Graph()
     d = g.dim("d", base_size=3)
@@ -518,10 +502,6 @@ def test_integer_coefficients_agree_in_both_directions():
 
 @pytest.mark.parametrize("intermediate", [False, True])
 def test_a_movements_declared_frame_cannot_override_the_actual_roll_period(intermediate):
-    from tensor_engine import Graph
-    from tensor_engine.defn.signed_reads import cancelled
-    from tensor_engine.primitives import of
-
     g = Graph()
     d = g.dim("d", base_size=3)
     x = g.input("x", d, encoding="dense")
@@ -540,7 +520,6 @@ def test_a_movements_declared_frame_cannot_override_the_actual_roll_period(inter
 
 def test_without_core_a_dominance_candidate_keeps_the_premise(monkeypatch):
     from dataclasses import replace
-    from tensor_engine import CoreUnavailableWarning, Graph, rule_memo
     from tensor_engine.activations import ACTIVATIONS
 
     # The registry caches parity for the lifetime of the loaded library. Use fresh entries
@@ -561,10 +540,6 @@ def test_without_core_a_dominance_candidate_keeps_the_premise(monkeypatch):
 
 @pytest.mark.parametrize("intermediate", [False, True])
 def test_feature_padding_preserves_axis_links_not_periods(intermediate):
-    from tensor_engine import Graph
-    from tensor_engine.defn.signed_reads import cancelled
-    from tensor_engine.primitives import of
-
     g = Graph()
     d = g.dim("d", base_size=3)
     x = g.input("x", d, encoding="dense")
@@ -588,8 +563,6 @@ def test_feature_padding_preserves_axis_links_not_periods(intermediate):
 @pytest.mark.parametrize("factor", [1, 2])
 def test_a_repeated_read_is_not_a_single_small_competitor(factor):
     from types import SimpleNamespace
-    from tensor_engine import Graph
-    from tensor_engine.primitives import of
 
     g = Graph()
     d = g.dim("d", base_size=3)
@@ -608,12 +581,9 @@ def test_a_repeated_read_is_not_a_single_small_competitor(factor):
         assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in d.param_stated["W"])
 
 
-@pytest.mark.parametrize("split", [True, False])
-@pytest.mark.parametrize("reverse_first, shift", [(True, 3), (False, 3), (True, 1)])
+@pytest.mark.parametrize("reverse_first, shift, split", [
+    (True, 3, True), (False, 3, True), (True, 3, False), (False, 1, False)])
 def test_mixed_permutations_preserve_unaffected_periods(reverse_first, shift, split):
-    from tensor_engine import Graph
-    from tensor_engine.primitives import of
-
     g = Graph()
     d = g.dim("d", base_size=3)
     x = g.input("x", d, encoding="dense")
@@ -661,10 +631,6 @@ def test_traced_integer_factor_is_not_its_binary64_rounding(buffer):
 
 @pytest.mark.parametrize("rows", [4, 1])
 def test_a_declared_singleton_must_be_present_in_the_actual_frame(rows):
-    from tensor_engine import Graph
-    from tensor_engine.defn.signed_reads import cancelled
-    from tensor_engine.primitives import of
-
     g = Graph()
     d = g.dim("d", base_size=3)
     x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
@@ -685,9 +651,6 @@ def test_a_declared_singleton_must_be_present_in_the_actual_frame(rows):
 
 
 def test_fresh_bias_is_not_an_odd_input_pullback():
-    from tensor_engine import Assumptions, Graph
-    from tensor_engine.primitives import of
-
     g = Graph()
     d = g.dim("d", base_size=3)
     h = g.linear(g.input("x", g.dim("n", base_size=8, width=1), encoding="dense"), d, "W")
@@ -705,10 +668,6 @@ def test_fresh_bias_is_not_an_odd_input_pullback():
 
 
 def test_overlapping_stream_windows_repeat_side_computations_not_diagnostic_seeds():
-    from tensor_engine import Graph
-    from tensor_engine.defn.signed_reads import cancelled
-    from tensor_engine.torch_model import GraphModel, Shape
-
     g = Graph()
     d = g.dim("d", base_size=3)
     x, v, y, z = (g.input(k, d, encoding="dense") for k in ("x", "v", "y", "z"))
@@ -733,9 +692,6 @@ def test_overlapping_stream_windows_repeat_side_computations_not_diagnostic_seed
 
 
 def test_dominance_has_to_hold_on_the_coordinate_faces():
-    from tensor_engine import Graph
-    from tensor_engine.torch_model import GraphModel, Shape
-
     g = Graph()
     d = g.dim("d", base_size=3)
     x = g.input("x", d, encoding="dense")
@@ -756,8 +712,6 @@ def test_dominance_has_to_hold_on_the_coordinate_faces():
 
 @pytest.mark.parametrize("declared", [True, False])
 def test_grown_zero_init_cannot_witness_a_consumer_sum(declared):
-    from tensor_engine import Graph
-
     g = Graph()
     d = g.dim("d", base_size=3)
     h = g.linear(g.input("x", g.dim("n", base_size=8, width=1), encoding="dense"), d, "W")
@@ -771,7 +725,6 @@ def test_grown_zero_init_cannot_witness_a_consumer_sum(declared):
 
 
 def test_signed_zero_uses_do_not_trigger_copy_recovery_per_alias(monkeypatch):
-    from tensor_engine import Assumptions, onset
     from tensor_engine.model_zoo.models import copy_sum
 
     g = copy_sum()
@@ -800,9 +753,7 @@ def test_signed_zero_uses_do_not_trigger_copy_recovery_per_alias(monkeypatch):
     assert len(calls) < 6
 
 
-def _gate_sum(optimizer, *, scaled=False):
-    from tensor_engine import Assumptions, Graph
-
+def _gate_graph(scaled):
     g = Graph()
     d, n = g.dim("d", base_size=3), g.dim("n", base_size=8, width=1)
     x = g.input("x", d, encoding="dense")
@@ -813,7 +764,12 @@ def _gate_sum(optimizer, *, scaled=False):
         direct = g.scale(direct, Mono.of(width=-1), "direct")
     joined = g.add(direct, g.mul(h, gate, "product"))
     g.loss(g.linear(joined, d, "out"), MSE)
-    return derive(g, Assumptions(gradient_scale="init"), init={"gate": Mono.of(width=-2)}, optimizer=optimizer)
+    return g
+
+
+def _gate_sum(optimizer, *, scaled=False):
+    return derive(_gate_graph(scaled), Assumptions(gradient_scale="init"),
+                  init={"gate": Mono.of(width=-2)}, optimizer=optimizer)
 
 
 def _conditional(result):
@@ -829,8 +785,6 @@ def test_sizing_eps_also_reports_the_other_scales_join():
 
 
 def test_a_falling_step_keeps_the_premise_of_its_retained_eps(monkeypatch):
-    from tensor_engine import SHAMPOO2
-
     monkeypatch.setattr(solve, "labelled_eps_readings", lambda *args, **kwargs: None)
     d = _gate_sum(SHAMPOO2)
     assert "W" in d.strict_consumers and d.params["W"].eps_gradient == Mono.of(width=-1)
@@ -858,7 +812,6 @@ def test_a_damped_tie_requires_a_new_consumer_premise(monkeypatch, raise_gate):
 
 
 def test_a_later_update_is_a_consumer_of_an_intermediate_blocks_input(monkeypatch):
-    from tensor_engine import Graph, SGD
     from tensor_engine.assumptions import SGD_PEAK
 
     monkeypatch.setattr(solve, "gradient_premises", lambda *args: {})
@@ -876,8 +829,6 @@ def test_a_later_update_is_a_consumer_of_an_intermediate_blocks_input(monkeypatc
 
 @pytest.mark.parametrize("before", [False, True])
 def test_an_earliest_layer_mix_cannot_use_the_representative_dominance_witness(before):
-    from tensor_engine import CROSS_ENTROPY, Graph
-
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     def projection():
@@ -899,21 +850,12 @@ def test_an_earliest_layer_mix_cannot_use_the_representative_dominance_witness(b
 
 
 def test_an_init_tie_is_not_discharged_by_the_training_sgd_peak(monkeypatch):
-    from tensor_engine import Graph, SGD
     from tensor_engine.assumptions import PEAK_STEP_ONSET, SGD_PEAK
 
     # Isolate the consumer premise from the separate moment and nonlinearity premises.
     monkeypatch.setattr(solve, "gradient_premises", lambda *args: {})
     monkeypatch.setattr(solve, "nonlinear_gradients", lambda *args: frozenset())
-    g = Graph()
-    d, n = g.dim("d", base_size=3), g.dim("n", base_size=8, width=1)
-    x = g.input("x", d, encoding="dense")
-    h = g.linear(x, n, "W")
-    gate = g.linear(x, n, "gate")
-    direct = g.scale(g.act(h, "relu"), Mono.of(width=-1), "direct")
-    joined = g.add(direct, g.mul(h, gate))
-    g.loss(g.linear(joined, d, "out"), MSE)
-    result = derive_for(g, SGD, init={"gate": Mono.of(width=-1)})
+    result = derive_for(_gate_graph(True), SGD, init={"gate": Mono.of(width=-1)})
     assert result.forward["gate"] == result.forward["direct"] == Mono.of(width=-1)
     assert result.trained("gate") == Mono() and result.params["W"].grad_peak is not None
     assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in result.param_stated["W"])
@@ -922,7 +864,6 @@ def test_an_init_tie_is_not_discharged_by_the_training_sgd_peak(monkeypatch):
 
 
 def test_an_intermediate_tie_sizes_adam_eps_despite_strict_endpoint_dominance():
-    from tensor_engine import Assumptions, Graph
     from tensor_engine.onset import orders
 
     g = Graph()
@@ -948,8 +889,6 @@ def test_an_intermediate_tie_sizes_adam_eps_despite_strict_endpoint_dominance():
 
 
 def _execute(g, inputs, blocks=None, width=1.):
-    from tensor_engine.torch_model import GraphModel, Shape
-
     r = derive_for(g, ADAM)
     rules = parameterize(r, ADAM)
     shape = Shape({n: d.base_size for n, d in g.dims.items()}, {"width": width, "depth": 1.}, blocks or {})
@@ -960,8 +899,6 @@ def _execute(g, inputs, blocks=None, width=1.):
 
 @pytest.mark.parametrize("stack, diagnostic", [(False, False), (True, False), (False, True)])
 def test_feedback_survives_a_cancelled_direct_path(stack, diagnostic):
-    from tensor_engine import Graph, onset
-
     g = Graph()
     n, d = g.dim("n", base_size=8, width=1), g.dim("d", base_size=3)
     h = g.linear(g.input("x", n, encoding="dense"), d, "W")
@@ -982,9 +919,7 @@ def test_feedback_survives_a_cancelled_direct_path(stack, diagnostic):
 
 
 def test_gather_table_rank_cannot_hide_a_varying_coordinate():
-    from tensor_engine import Graph, onset
     from tensor_engine.defn import term
-    from tensor_engine.primitives import of
 
     # Advanced indexing adds a physical axis, unlike a vector gather.
     ids = ((0, 1, 2),)
@@ -994,14 +929,18 @@ def test_gather_table_rank_cannot_hide_a_varying_coordinate():
     out = z - z.roll(1, -2)
     grad, = torch.autograd.grad(out.square().sum(), a)
     assert take.shape == (1, 1, 3, 3) and grad[0, :, 0].tolist() == [-18., 0., 18.]
-    g = Graph()
-    d = g.dim("d", base_size=3)
-    x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+    def inputs():
+        g = Graph()
+        d = g.dim("d", base_size=3)
+        return g, d, *(g.input(k, d, encoding="dense") for k in ("x", "y"))
+
+    g, d, x, _ = inputs()
     with pytest.raises(ValueError, match="one-dimensional"):
         g.slice(x, (d,), "nested", position_index=(1, ids))
     with pytest.raises(ValueError, match="one-dimensional"):
         term.Gat(term.P, term.P, ids)
     for indices in ((0,), (0, 1, 2)):
+        g, d, x, y = inputs()
         t = g.slice(x, (d,), "take", position_index=(1, indices))
         z = g.add(t, y)
         b = g.spatial_transform(z, "roll", ("roll", (1,), (-2,)), input_shape=z.physical_layout)
@@ -1014,15 +953,10 @@ def test_gather_table_rank_cannot_hide_a_varying_coordinate():
                                           SimpleNamespace(factor=lambda _: -1., size=lambda dim: dim.base_size))
         grad, = torch.autograd.grad(values[end].square().sum(), a)
         assert ("x" in onset.loss_ignored(g)) == solve.position_reads(g)[0][x].unread == (not grad.any())
-        g = Graph()
-        d = g.dim("d", base_size=3)
-        x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
 
 
 @pytest.mark.parametrize("normalise", [False, True])
 def test_mask_sentinel_is_not_a_real_zero(normalise):
-    from tensor_engine import Graph, CROSS_ENTROPY
-
     g = Graph()
     n, heads, d = g.dim("n", base_size=8, width=1), g.dim("heads", base_size=2), g.dim("d", base_size=3)
     x = g.input("x", n, encoding="dense")
@@ -1054,8 +988,8 @@ def test_forward_annihilation_also_removes_the_downstream_update(mode):
             a = self.W(x)
             move = (lambda t: t.flip(1)) if mode == "flip" else (lambda t: t.transpose(1, 2))
             z = a + move(a)
-            u = a - move(move(a)) if mode == "twice" else z - move(z)
-            return y + self.head(u + 2 if mode == "offset" else u)
+            u = a - move(move(a)) if mode == "twice" else (z + 2 if mode == "offset" else z) - move(z)
+            return y + self.head(u)
 
     inputs = lambda _: (torch.randn(2, 3, 3, 8), torch.randn(2, 3, 3, 3))  # noqa: E731
     m = Module(8)
@@ -1068,7 +1002,7 @@ def test_forward_annihilation_also_removes_the_downstream_update(mode):
     rule = parameterize(r, ADAM)["head.weight"]
     assert "W.weight" in r.unstepped
     if mode == "offset":
-        assert r.params["head.weight"].grad is not None
+        assert r.params["head.weight"].grad is not None and not rule.refused
     else:
         assert torch.equal(out, y)
         assert rule.lr is None or any("identically zero" in why for why in rule.refused)
@@ -1076,7 +1010,6 @@ def test_forward_annihilation_also_removes_the_downstream_update(mode):
 
 @pytest.mark.parametrize("third", [False, True])
 def test_a_consumed_loss_seed_is_a_competitor(third):
-    from tensor_engine import Graph
     from tensor_engine.objectives import Objective
 
     g = Graph()

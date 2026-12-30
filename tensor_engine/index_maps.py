@@ -1081,7 +1081,11 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
         found, recorded = _pull(op, out, spans, floors, at, maps, managed)
         thresholds.extend(recorded)
         return found
+    from .onset import feedback_outputs
     seeds = {t: seed(t) for t in graph.loss_inputs}
+    for t in feedback_outputs(graph):
+        seeds.setdefault(t, TOP)  # previous layers may read any position
+        demands.setdefault(t, set()).add("0")
     name = "eventually" if at is EVENTUALLY else f"from {at}"
     values, edges = dataflow.backward(graph, f"index reads {name} varied={varied}", seeds, pull, join, NONE, cut)
     # A cancelled total does not imply its individual consumers did not read it.
