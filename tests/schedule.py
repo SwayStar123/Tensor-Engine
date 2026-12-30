@@ -16,6 +16,7 @@ import json
 import math
 import os
 import statistics
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -34,7 +35,7 @@ WORKERS = 14                # the suite command's `-n` on its reference box, an 
 REFERENCE_CORES = 16
 MARGIN_GIB = 1.5            # `--memory-budget`'s Linux default: MemTotal less this
 SUITE_SECONDS = 3600.0      # the full suite's budget on the reference box
-RESTART_SECONDS = 30.0      # a replacement worker's start and collection on the reference box
+RESTART_SECONDS = 167.0     # a worker's start and whole-suite collection, measured on the reference box at -n 14
 ITEM = "\t"                         # the replay's item ids: unit, ITEM, index
 # (flag, option destination) of the selections that run part of a file; the cache options exist only with the
 # cacheprovider plugin
@@ -126,16 +127,19 @@ class Budgeted(LoadFileScheduling):
     """Hand out the units in `_order`, each when its worker's last item is pending and only while every worker's
     projected peak fits ``budget`` (`held` from its live `tree_gib`: its latest unit start or end report; a worker
     starting counts `fresh`; a unit beside no other worker always fits). A refused worker holding an item (xdist runs
-    one once the next one or a shutdown arrives) is recycled: shut down, it runs the item its peak already counts and
-    frees its leftover, and a fresh worker replaces it, as xdist replaces a crashed one. A refused fresh worker waits;
-    when every worker waits so and none is shutting down, the one holding the most is shut down. `READERS` wait for
-    every `FIRST` unit to start, except on the worker holding every unstarted one."""
+    one once the next one or a shutdown arrives) waits; refused still ``restart`` seconds on (as long as a replacement
+    takes to start: waiting longer costs more than restarting, ski rental), it is recycled: shut down, it runs the item
+    admitted with its peak and frees its leftover, and a fresh worker replaces it, as xdist replaces a crashed one. A
+    refused fresh worker waits; when every worker waits so and none is shutting down, the one holding the most is shut
+    down. `READERS` wait for every `FIRST` unit to start, except on the worker holding every unstarted one. ``clock``
+    is the time decisions read (the replay's own)."""
 
-    def __init__(self, config, log=None, *, budget, times, memory):
+    def __init__(self, config, log=None, *, budget, times, memory, restart, clock=time.monotonic):
         super().__init__(config, log)
-        self.budget, self.times, self.memory = budget, times, memory
+        self.budget, self.times, self.memory, self.restart, self.clock = budget, times, memory, restart, clock
         self.row, self.weights = rows(memory), None
         self.live, self.refused, self.started, self.recycled = {}, set(), set(), set()
+        self.holding = {}       # a refused worker holding an item: since when
         self.starting = 0       # replacements not yet added
 
     def pytest_runtest_logreport(self, report):
@@ -196,8 +200,9 @@ class Budgeted(LoadFileScheduling):
                       and not (elsewhere and unit in READERS)), None)
         if scope is None:
             if self._pending_of(self.assigned_work[node]):
-                self.recycled.add(node)
-                node.shutdown()
+                if self.clock() - self.holding.setdefault(node, self.clock()) >= self.restart:
+                    self.recycled.add(node)
+                    node.shutdown()
                 return False
             self.refused.add(node)
             waiting = [other for other in self.assigned_work if not other.shutting_down]
@@ -206,6 +211,7 @@ class Budgeted(LoadFileScheduling):
                 max(waiting, key=lambda other: self.live.get(other, self.memory["fresh"])).shutdown()
             return False
         self.refused.discard(node)
+        self.holding.pop(node, None)
         self.workqueue.move_to_end(scope, last=False)
         super()._assign_work_unit(node)
         return True
@@ -261,6 +267,7 @@ class Budgeted(LoadFileScheduling):
             self._order()
         self.live.pop(node, None)
         self.refused.discard(node)
+        self.holding.pop(node, None)
         self._admit_waiting()
         return crashed
 
@@ -283,8 +290,8 @@ class _Worker:
 
 
 class _Replayed(Budgeted):
-    def __init__(self, config, *, replace, **tables):
-        super().__init__(config, **tables)
+    def __init__(self, config, *, replace, **options):
+        super().__init__(config, **options)
         self._replace = replace
 
     def _split_scope(self, nodeid):
@@ -307,7 +314,8 @@ def projected_run(times, memory, workers, budget, restart=RESTART_SECONDS):
         nodes.append(_Worker(len(nodes), clock, decisions))
         heapq.heappush(events, (clock[0] + restart, nodes[-1].index, True))
 
-    scheduler = _Replayed(config, replace=replace, budget=budget, times=times, memory=memory)
+    scheduler = _Replayed(config, replace=replace, budget=budget, times=times, memory=memory, restart=restart,
+                          clock=lambda: clock[0])
     for node in nodes:
         scheduler.add_node(node)
     for node in nodes:

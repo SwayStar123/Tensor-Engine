@@ -317,7 +317,7 @@ def pytest_xdist_make_scheduler(config, log):
     if budget is None:
         budget = schedule.memory_gib() - schedule.MARGIN_GIB
     scheduler = schedule.Budgeted(config, log, budget=budget, times=schedule.read(schedule.FILE_TIMES),
-                                  memory=schedule.read(schedule.FILE_MEMORY))
+                                  memory=schedule.read(schedule.FILE_MEMORY), restart=schedule.RESTART_SECONDS)
     config.pluginmanager.register(scheduler, "budgeted scheduler")
     return scheduler
 
