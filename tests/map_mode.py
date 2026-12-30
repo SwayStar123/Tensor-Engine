@@ -98,6 +98,8 @@ _import_reads: dict[str, set[str]] = {}     # reader module: what it read outsid
 _fillers = weakref.WeakKeyDictionary()     # functools wrapper -> union of earlier filling buckets
 _prefix = _Record()     # explicit import-time inputs that may have populated namespace memos
 _owner = None
+_import_session = None     # process-wide coverage also sees raw and already-running Python threads
+_overrides = {}           # live explicit assignments are not represented in a plain argument pickle
 _bodies = set()
 _untraced = set()    # cache bodies called off the collection thread
 _loading = None     # outermost import-time cache fill: (frame, observations, counts, property memo)
@@ -386,6 +388,8 @@ def _push(name: str) -> None:
         _pause(_stack[-1])
     else:
         sys.settrace(None)
+        if _import_session:
+            _import_session.stop()
     _stack.append(_Bucket(name, _session(), _tally(opening=True)))
     _stack[-1].start()
 
@@ -411,6 +415,8 @@ def _pop() -> None:
     if _stack:
         _stack[-1].start()
     else:
+        if _import_session:
+            _import_session.start()
         sys.settrace(_collect)
 
 
@@ -424,7 +430,7 @@ def tracing():
 
 
 def active():
-    return (_owner == os.getpid() and _stack and isinstance(read_stamp._files, _Tee)
+    return (not _overrides and _owner == os.getpid() and _stack and isinstance(read_stamp._files, _Tee)
             and coverage.Coverage.current() is _stack[-1].session)
 
 
@@ -439,14 +445,15 @@ def _watch_properties(config):
             return _stack[-1].properties
         return _loading[3] if _loading else None
 
+    def owned(prop, obj):
+        module = getattr(_underlying(prop.func), "__module__", "") or ""
+        return type(obj).__module__.partition(".")[0] in OWN or module.partition(".")[0] in OWN
+
     def get(prop, obj, owner=None):
         local = scope()
-        if obj is None or local is None:
-            return original(prop, obj, owner)
-        module = getattr(_underlying(prop.func), "__module__", "") or ""
-        if type(obj).__module__.partition(".")[0] not in OWN and module.partition(".")[0] not in OWN:
-            return original(prop, obj, owner)
         key = prop, id(obj)
+        if obj is None or local is None or key in _overrides or not owned(prop, obj):
+            return original(prop, obj, owner)
         if key not in local:
             value = prop.func(obj) if prop.attrname in vars(obj) else original(prop, obj, owner)
             local[key] = obj, value
@@ -454,18 +461,24 @@ def _watch_properties(config):
 
     def assign(prop, obj, value):
         vars(obj)[prop.attrname] = value
-        if (local := scope()) is not None:
-            local[prop, id(obj)] = obj, value
+        if owned(prop, obj):
+            key = prop, id(obj)
+            try:
+                _overrides[key] = weakref.ref(obj, lambda ref: _overrides.pop(key, None))
+            except TypeError:
+                _overrides[key] = obj
 
     def delete(prop, obj):
         try:
             del vars(obj)[prop.attrname]
         except KeyError:
             raise AttributeError(prop.attrname) from None
+        _overrides.pop((prop, id(obj)), None)
         if local := scope():
             local.pop((prop, id(obj)), None)
 
     def undo():
+        _overrides.clear()
         del descriptor.__set__, descriptor.__delete__
         descriptor.__get__ = original
 
@@ -498,6 +511,9 @@ def _cold(arguments):
 def capture(arguments):
     _push("derive")
     try:
+        # Memos already present at snapshot can depend on any explicit collection read. Execution
+        # at collection is indexed globally; carry these inputs even if no lookup is observable.
+        _stack[-1].record.reads.update(_prefix.reads)
         # A namespace memo can have been filled in the prefix since the last reset. There is no hit
         # counter on a plain dictionary, so include that prefix whenever the snapshot has changed.
         if _changed():
@@ -578,6 +594,11 @@ def pytest_load_initial_conftests(early_config):
         raise pytest.UsageError("tests.map_mode needs TE_COVERAGE_MAP (the directory its records go to)")
     if early_config.pluginmanager.hasplugin("_cov") or sys.gettrace() is not None:
         raise pytest.UsageError("tests.map_mode needs its own tracer: drop the --cov options")
+    global _import_session
+    if hasattr(sys, "monitoring"):
+        os.environ["COVERAGE_CORE"] = "sysmon"
+        _import_session = _session()
+        _import_session.start()
     sys.addaudithook(_children)
     read_stamp.install()
     read_stamp._files = _Tee(read_stamp._files)
@@ -649,6 +670,12 @@ def pytest_sessionfinish(session):
     while _stack:
         _pop()
     sys.settrace(None)
+    if _import_session:
+        _import_session.stop()
+        imported = _import_session.get_data()
+        for path in imported.measured_files():
+            if name := _relative(path):
+                _import_lines.setdefault(name, set()).update(imported.lines(path) or ())
     derive_cache.recorder = None
     worker = os.environ.get("PYTEST_XDIST_WORKER", "controller")
     DIR.mkdir(parents=True, exist_ok=True)

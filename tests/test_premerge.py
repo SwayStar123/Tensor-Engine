@@ -219,6 +219,15 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
         "import functools\nfrom tests import map_mode\n@functools.cache\ndef early(): return True\n"
         "assert early()\nearly.__wrapped__.__module__ = 'tests.early'\nmap_mode._watch(early)\ndef test_hit(): assert early()\n")
 
+    (suite / "test_resident.py").write_text(setup + "data = m.File(path)\nassert 'data' in m.listing(data)\n"
+                                          "def test_hit(tmp_path, monkeypatch): m.resident_hit(tmp_path, monkeypatch, data)\n")
+    (suite / "test_override.py").write_text(
+        "import pytest\nfrom tests.plants import map_mode as m\n@pytest.fixture(scope='module')\n"
+        "def assigned():\n    data = m.Input()\n    data.size = 1\n    return data\n"
+        "def test_override(assigned):\n    if assigned.size: (m.read_stamp.REPO / 'CLAUDE.md').read_text()\n")
+    (suite / "test_raw.py").write_text(
+        "import threading, _thread\nfrom tests.plants import map_mode as m\nevent = threading.Event()\n"
+        "_thread.start_new_thread(m.raw_worker, (event,))\nassert event.wait(10)\ndef test_raw(): assert event.is_set()\n")
     setup += "path.with_name('second').write_text('b')\n"
     for case in ("threaded", "scoped", "delegated"):
         (suite / f"test_{case}.py").write_text(setup + "m.prewarm(path)\n"
@@ -231,18 +240,21 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
                               capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
         assert done.returncode == 0, done.stdout + done.stderr
         mapping = premerge.build(records, "sha")
-        if name == "producer":
-            from tests.plants.map_mode import uncached_worker
-            assert uncached_worker.__code__.co_firstlineno + 1 in mapping["import_lines"]["tests/plants/map_mode.py"]
+        if name == "consumer":
+            from tests.plants.map_mode import raw_worker, uncached_worker
+            for fn in (uncached_worker, raw_worker) if hasattr(sys, "monitoring") else (uncached_worker,):
+                assert fn.__code__.co_firstlineno + 1 in mapping["import_lines"]["tests/plants/map_mode.py"]
         return mapping["units"]
 
     # A fresh worker hits the producer's entry, then computes the oracle without any producer-side caches.
     # Keep a next item for each probe: the final item skips schedule.unit_of(nextitem).
     modes = sorted(suite.glob("test_w*.py"))
     units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
-                modes[:3] + [suite / f"test_{name}.py" for name in ("prefix", "import", "child", "unknown", "threaded", "scoped", "delegated")])
-    units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py"
-                                              for name in ("invalidations", "forked", "root_change", "library_reader")]))
+                modes[:3] + [suite / "test_override.py"])
+    rest = ("invalidations", "forked", "root_change", "library_reader", "prefix", "resident", "import",
+            "child", "unknown", "threaded", "scoped", "delegated", "raw")
+    units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py" for name in rest]))
+    assert "CLAUDE.md" in units["test_override.py"]
     one, two, three = (units[f"test_{name}.py"] for name in ("one", "two", "three"))
     assert "tests/schedule.py" in one and "tests/schedule.py" in two
     assert "tests/child_process.py" in one and "tests/child_process.py" not in two

@@ -278,3 +278,27 @@ def prefix_hit(tmp_path, monkeypatch, data):
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
     assert derive_cache.wrap(collection_lookup)(data)
+
+
+_resident = {}
+
+
+def listing(data):
+    if data not in _resident:
+        _resident[data] = os.listdir(data.path.parent)
+    return _resident[data]
+
+
+def resident_hit(tmp_path, monkeypatch, data):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    shared = derive_cache.wrap(listing)
+    assert "added" not in shared(data)
+    assert list(tmp_path.rglob("*.pkl"))
+    data.path.with_name("added").touch()
+    assert "added" in shared(File(data.path))
+    data.path.with_name("added").unlink()
+
+
+def raw_worker(event):
+    event.set()
