@@ -33,7 +33,7 @@ def _attention():
 
 
 def _measure(graph, base, T, batch, names, statistic, seeds):
-    """``statistic`` of each named tensor per seed, and the model's (rms, rho) predictions."""
+    """``statistic`` of each named tensor per seed, and the model's (rms, rho) predictions of those tensors."""
     draws = {name: [] for name in names}
     d = derive_for(graph, ADAM)
     rules = parameterize(d, ADAM)
@@ -46,7 +46,7 @@ def _measure(graph, base, T, batch, names, statistic, seeds):
             _, record = model(ids, record=True)
         for name in names:
             draws[name].append(statistic(record[name][0], T))
-    return draws, model.predicted_rms(T, with_rho=True)
+    return draws, model.predicted_rms(T, with_rho=True, through=names)
 
 
 def test_rope_and_contract_carry_the_ids_position_correlation():
