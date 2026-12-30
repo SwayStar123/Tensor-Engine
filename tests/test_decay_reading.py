@@ -312,7 +312,15 @@ def test_param_groups_refuse_a_run_whose_tokens_per_step_move_along_the_graphs_p
     """With the graph, a Run's T = D / B misses a move of the positions per example: refused there, a width move and
     each build's own steps admitted."""
     run = RUNS[0]
-    d = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2"), positions=Mono.of(seq=1)), ADAM)
+    positions = Mono.of(seq=1)
+    assert step_positions(deep_transformer(branch_scale=HALF, positions=positions)) == {"batch", "seq"}
+    g = Graph(positions=positions)
+    width = g.dim("d", width=1)
+    x = g.linear(g.input("x", g.dim("in")), width, "embed")
+    s = g.stream(x, "stream", depth=Mono.of(depth=1))
+    h = g.residual(s, g.linear(s, width, "W"), "res", scale=HALF)
+    g.loss(g.linear(h, g.dim("out"), "V"))
+    d = derive_for(g, ADAM)
     name, rule = next((n, r) for n, r in parameterize(d, ADAM, run=run).items() if r.decay_reading is not None)
     params = {name: torch.zeros(*[2] * len(d.graph.params[name].shape), requires_grad=True)}
     trainer = Run(Fraction(int(run.steps)), math.floor)
