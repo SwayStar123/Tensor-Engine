@@ -1172,3 +1172,44 @@ def test_a_moved_stream_start_cannot_disappear_into_an_unknown_residual(monkeypa
     monkeypatch.setattr(core, "_LIB", None)
     for g in (graph, clean):
         assert core.UNAVAILABLE in nd.onset(g).stated
+
+
+def _delayed_input(cancel: bool) -> Graph:
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "Z", zero_init=True)
+    a = g.linear(g.offset(h, "one", value=1.), d, "W", zero_init=True)
+    g.loss(a)
+    if cancel:
+        u = g.mul(h, a, "u")
+        v = g.mul(g.scale(h, Mono(), "neg", base_factor=-1.), a, "v")
+        g.loss(g.add(u, v, "q"))
+    return g
+
+
+def _draw_on_motion(tied: bool) -> Graph:
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    b = g.bias(g.zero(x, "zeros"), "b")
+    g.loss(g.linear(b, d, "R"))
+    if tied:
+        g.loss(g.linear(x, d, "again", shared="R"))
+    g.freeze("R")
+    return g
+
+
+def test_a_moved_read_keeps_its_condition_at_later_steps_and_through_draws(monkeypatch):
+    from tensor_engine.onset import DRAW_ON_MOTION
+    delayed = nd.onset(_delayed_input(False))
+    assert delayed.nonzero["W"] == 1 and delayed.nonzero["Z"] == 2
+    with pytest.raises(DerivationError, match="u: .*step 2"):
+        nd.onset(_delayed_input(True))
+    drawn = nd.onset(_draw_on_motion(False))
+    assert drawn.nonzero["R"] == 1 and DRAW_ON_MOTION in drawn.stated
+    with pytest.raises(DerivationError, match="R: .*step 1"):
+        nd.onset(_draw_on_motion(True))
+    monkeypatch.setattr(core, "_LIB", None)
+    for build in (_delayed_input, _draw_on_motion):
+        for fault in (False, True):
+            assert nd.onset(build(fault)).stated == (core.UNAVAILABLE,)
