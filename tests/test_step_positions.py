@@ -210,3 +210,88 @@ def test_projected_positions_are_not_the_batch_factor():
     with pytest.raises(DerivationError, match=r"step may move along \['batch'\]"):
         _decay(rules, TRAINER, batch=2)
     assert _decay(rules, (40, 10), batch=2) == RUN.weight_decay
+
+
+@pytest.mark.parametrize("paired", [False, True])
+def test_identity_cannot_supply_a_token_budget(paired):
+    g = Graph()
+    r, d = g.dim("rows", slots=1), g.dim("d")
+    table = g.linear(g.input("id", g.dim("one", base_size=1)), (r, d), "table")
+    h = g.linear(table, d, "W", over=(d,))
+    if paired:
+        p = g.softmax(g.contract(h, h, d, "scores"), "p", mask="none")
+        h = g.attend(p, h, "same")
+    derivation, rules = _render(g, g.linear(h, d, "merge"))
+    for ratio, rows in ((1, 12), (0.25, 3)):
+        shape = Shape(dict(rows=12, one=1, d=4, out=2), dict(slots=ratio, depth=1), {"stream": 1})
+        model = GraphModel(g, derivation, rules, shape)
+        logits, tape = model(torch.zeros(2, 1, dtype=torch.long), record=True, retain_grad=True)
+        if paired:
+            torch.testing.assert_close(tape["same"][0], tape["W"][0])
+        logits[0].sum().backward()
+        terms = torch.einsum("btro,btri->roi", tape["W"][0].grad, tape["table"][0])
+        assert terms.shape[0] == rows and terms.flatten(1).abs().sum(1).gt(0).all()
+        torch.testing.assert_close(model.params["W__0"].grad, terms.sum(0))
+    with pytest.raises(DerivationError, match="horizon reading does not hold"):
+        _decay(rules, (40, 160), slots=0.25)
+    with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['slots'\]"):
+        _decay(rules, TRAINER, slots=0.25)
+    assert rules["W"].step_positions is None
+
+
+def test_projected_batch_power_is_not_one_trainer_batch():
+    g = Graph()
+    d = g.dim("d")
+    g.linear(g.input("x", d, encoding="dense"), d, "body", uses=Mono.of(batch=1))
+    g = g.along({"batch": Fraction(2)}, axis="batch")
+    derivation, rules = _render(g, g.tensors["body"])
+    shape = Shape(dict(d=4, out=2), dict(batch=0.5, depth=1), {"stream": 1})
+    model = GraphModel(g, derivation, rules, shape)
+    batch = g.batch.count(shape.ratios, 8)
+    logits, tape = model(None, inputs={"x": torch.randn(batch, 1, 4)}, record=True, retain_grad=True)
+    logits[0].sum().backward()
+    terms = torch.einsum("bto,bti->boi", tape["block"][0].grad, tape["stream"][0])
+    assert batch == 2 and terms.flatten(1).abs().sum(1).gt(0).all()
+    torch.testing.assert_close(model.params["block__0"].grad, terms.sum(0))
+    assert _decay(rules, (40, 80), batch=0.5) == RUN.weight_decay
+    with pytest.raises(DerivationError, match="horizon reading does not hold"):
+        _decay(rules, (40, 320 // batch), batch=0.5)
+    with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['batch'\]"):
+        _decay(rules, TRAINER, batch=0.5)
+
+
+def test_pooled_route_uses_run_steps_before_the_equal_local_counts_shortcut():
+    from tensor_engine.objectives import CROSS_ENTROPY
+
+    g = Graph()
+    r, d = g.dim("rows", slots=1), g.dim("d", width=1)
+    table = g.linear(g.input("id", g.dim("one", base_size=1)), (r, d), "table")
+    h = g.linear(table, d, "W", over=(d,))
+    pool = g.feature_reduce(h, (r,), (d,), "pool", "mean", (-2,), False)
+    x = g.add(g.input("x", d, encoding="dense"), pool, "sum")
+    experts, top = g.dim("experts", base_size=4, experts=1), g.dim("top", base_size=2)
+    scores = g.act(g.linear(x, experts, "router", base_uses=128), "sigmoid", "scores")
+    values = g.grouped(x, experts, d, "expert", base_uses=128)
+    g.loss(g.route(scores, values, experts, top, "routed"), CROSS_ENTROPY)
+    derivation = derive_for(g, ADAM)
+    rules = parameterize(derivation, ADAM)
+    for ratio, rows in ((1, 6), (0.5, 3)):
+        shape = Shape(dict(one=1, d=4, rows=6, experts=4, top=2), dict(width=1, experts=1, slots=ratio), {})
+        model = GraphModel(g, derivation, rules, shape)
+        logits, tape = model(torch.zeros(128, 1, dtype=torch.long), inputs={"x": torch.randn(128, 1, 4)},
+                             record=True, retain_grad=True)
+        logits[0].sum().backward()
+        assert tape["expert"][0].shape == (128, 1, 4, 4)
+        terms = torch.einsum("btro,btri->roi", tape["W"][0].grad, tape["table"][0])
+        assert terms.shape[0] == rows and terms.flatten(1).abs().sum(1).gt(0).all()
+        torch.testing.assert_close(model.params["W__0"].grad, terms.sum(0))
+
+    def eps(steps):
+        return param_groups({"expert": model.params["expert__0"]}, rules, shape.ratios, 0.01, 1e-8,
+                            base_betas=(0.9, 0.99), base_steps=steps, stock=True)[0]["eps"]
+
+    assert eps((4, 4)) == 1e-8
+    with pytest.raises(DerivationError, match="target build lies outside it"):
+        eps((4, 8))
+    with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['slots'\]"):
+        eps(Run(Fraction(4), math.floor))
