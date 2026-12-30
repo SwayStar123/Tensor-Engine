@@ -200,15 +200,16 @@ class _Unevaluated:
 
 
 @structural.dependent
-def _centred(graph: Graph) -> dict[Op, int]:
-    """Ops invariant to their incoming value at every step: only copies independent of parameter values,
-    common to the initial stream and all returning writes."""
+def _centred(graph: Graph, zero=frozenset()) -> dict[Op, int]:
+    """Shift representatives at a state. With no zero parameters assumed the facts hold at every step.
+    A stream keeps only guarantees common to the initial value and all returning writes."""
     from .defn import copy
     from .index_maps import centred_copies
 
     terms = {op: term_for(of(op), op) for op in graph.ops}
     shifts = {op: t.centres for op, t in terms.items() if t is not None and t.centres is not None}
-    if not shifts:
+    reductions = copy.routes(terms)
+    if not shifts and not reductions:
         return {}
 
     def rule(op, copies):
@@ -217,9 +218,10 @@ def _centred(graph: Graph) -> dict[Op, int]:
         if (shift := shifts.get(op)) is not None and core.available() and copy.covered(shift.axes, ins[shift.i].exact):
             zeros[shift.i] = True
         # A structural zero is constant everywhere, including when added back to a live operand.
-        if terms[op] is not None and of(op).forward_zero(op, zeros, False if op.param else None):
+        pz = op.param.name in zero if op.param else None
+        if terms[op] is not None and of(op).forward_zero(op, zeros, pz):
             return copy.Slots(frozenset(copy.slots(op.output, terms[op].out.labels).values()), zero=True)
-        return copy.constant_slots(op, terms[op], ins)
+        return copy.constant_slots(op, terms[op], ins, bool(pz))
 
     def common(x, prev, start, ops):
         return x.common(prev[start.output.name], *(prev[r.output.name] for r in ops))
@@ -227,7 +229,13 @@ def _centred(graph: Graph) -> dict[Op, int]:
     # Each stream slot may lose exactness and acquire the packed and split warnings.
     height = max(len(t.dims) + len(t.placement or t.physical_layout or ()) for t in graph.tensors.values())
     copies = forward_sweep(graph, rule, lambda name: copy.Slots(), common, height=1 + 3 * height)
+    if reductions:
+        copy.guard_reductions(graph, reductions, copies)
     return centred_copies(shifts, copies)
+
+
+def _at_state(graph, pzero):
+    return _centred(graph, frozenset(p for p, z in pzero.items() if z))
 
 
 def _at_inputs(op, values, centred, zero):
@@ -244,11 +252,13 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     nonzero from the known values (`_signs`); elsewhere it refuses: it may be an exact zero read as nonzero.
     Inside `onset` refusals are collected and raised after its degeneracies; elsewhere a degeneracy at init found by
     `onset` is the more specific reason, if any."""
-    centred = _centred(graph)
+    centred = _at_state(graph, pzero)
 
     def rule(op, values):
         pz = pzero[op.param.name] if op.param else None
-        known = _at_inputs(op, values, centred, ZERO_VALUE)
+        known = [values[t.name] for t in op.inputs]
+        if op in centred and known[centred[op]] is None:
+            known[centred[op]] = ZERO_VALUE
         value = of(op).forward_value(op, [None if isinstance(v, _Unevaluated) else v for v in known], pz)
         if (value is not None or not known or None in known or _draws(op)
                 or op not in centred and _generic(graph, op, pz)):
@@ -519,7 +529,7 @@ def _blocks(graph: Graph, pzero: dict[str, bool], every_step: bool = False) -> C
 
     Each block reads the previous block's updates. With every_step, only parameter-free ops keep copies.
     """
-    centred = _centred(graph)
+    centred = _centred(graph) if every_step else _at_state(graph, pzero)
     last = {name: ops[-1].output.name for name, ops in _stream_ops(graph).items()}
     inputs = [t.name for t in graph.tensors.values() if t.producer is None]
     starts: dict[str, tuple[bool, frozenset[int]]] = {}
@@ -586,7 +596,7 @@ def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
     (`Primitive.eps_dominated`)."""
     params = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
     z = _zeros(graph, params)
-    centred = _centred(graph)
+    centred = _at_state(graph, params)
     return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, _at_inputs(op, z, centred, True)))
 
 
@@ -604,8 +614,8 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
                 exact: bool = False) -> Invariances:
     """The reverse sweep of `invariant_params` (`Primitive.operand_invariances`); a parameter's reliance is what is
     stated on the slots whose invariance an op derived. ``copies`` maps tensor names to the axes they are copied along
-    (default none); an op whose output is in ``dominated`` (`eps_dominated`) has none of its own invariances, which need
-    its normalising moment above its eps; ``finite``, ``every``: as `invariant_params`'. ``exact``: without the
+    (default none); at a dominated floor only unpremised invariances survive (centring still cancels shifts).
+    ``finite``, ``every``: as `invariant_params`'. ``exact``: without the
     rescaling kinds an op derives on a slot its `Rescaling.stated` covers (a floored norm's `SCALE`), so nothing rests
     on a statement but the loss's own."""
     copies = copies or {}
@@ -625,15 +635,14 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
         kinds_of[op.output.name] = out
         operands, own = (
             [of(op).operand_invariances(op, o, [copies.get(t.name, frozenset()) for t in op.inputs])
-             if op.output.name not in dominated else [passes(o)] * (len(op.inputs) + (op.param is not None))
              for o in (out, frozenset())])
-        if finite or every:
+        if finite or every or op.output.name in dominated:
             operands, own = of(op).unpremised(op, out, operands), of(op).unpremised(op, frozenset(), own)
         if every:
             operands, own = signed(operands), signed(own)
         stated = of(op).rescaling(op).stated
         slots = [*range(len(op.inputs)), *([PARAM] if op.param is not None else [])]
-        if exact:
+        if exact or op.output.name in dominated:
             operands = [kinds - ((kinds - passes(out)) & {SCALE, ANY}) if stated.get(slot) else kinds
                         for slot, kinds in zip(slots, operands)]
         # a slot inherits the output's reliance where the output's invariance changed what the op derived for it, and
@@ -709,19 +718,29 @@ def gradient_cut(graph: Graph) -> frozenset[str]:
     """The `gradient_free` parameters whose every gradient path is cut by the graph's structure (a stop-gradient, a
     detached use), through no invariance: their gradient is zero in any arithmetic."""
     # (cut is a subset of gradient_free, so no `zero` argument is needed)
-    reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False))
+    reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False),
+                                 structural_only=True)
     return loss_read(graph) - reached
 
 
 def gradient_cuts(graph: Graph) -> tuple[frozenset[str], dict[str, frozenset]]:
     """What zeroes a loss gradient beyond the ops' terms (the certificate's trusted `ign` and `cut`): the tensors the
     loss ignores (`loss_ignored`), and per op (by output name) the slots (input index, `PARAM`) whose gradient is zero
-    at any value: flat (`Primitive.flat_at`), a detached parameter use, or one the loss is invariant to in its
-    parameter (`Invariances.null_uses`)."""
+    at every reachable value: flat, detached, loss-invariant, or dead on a persistent shift representative.
+    Unlike `gradient_cut`, these include exact-arithmetic cancellations."""
     null = invariances(graph, dominated=eps_dominated(graph)).null_uses
+    centred = _centred(graph)
 
     def cut(op):
-        flats, param_flat = of(op).flat_at(op, [None] * len(op.inputs), graph)
+        values = [None] * len(op.inputs)
+        if op in centred:
+            values[centred[op]] = ZERO_VALUE
+        flats, param_flat = of(op).flat_at(op, values, graph)
+        if op in centred:
+            # Certificate cuts are exact-arithmetic facts, unlike gradient_cut.
+            dead, param_dead = of(op).backward_zero(op, [v is ZERO_VALUE for v in values], False if op.param else None)
+            flats = [a or b for a, b in zip(flats, dead)]
+            param_flat = param_flat or param_dead
         detached = bool(op.attrs.get("parameter_detached"))
         own = op.param is not None and (param_flat or detached or op.output.name in null)
         return frozenset([i for i, flat in enumerate(flats) if flat] + [PARAM] * own)
@@ -920,13 +939,13 @@ def _alone_streams(graph: Graph) -> list[tuple[frozenset[str], frozenset[str]]]:
 
 
 def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: frozenset[str] = frozenset(),
-                    ignored: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
+                    ignored: frozenset[str] = frozenset(), *, structural_only=False) -> tuple[set[str], dict[str, bool]]:
     """Parameters whose loss gradient is not identically zero (a shared parameter: any use but a ``null`` one, a use
     the loss is invariant to in its parameter, `Invariances.null_uses`), and the zero flags of every tensor's loss
     gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero), at the tensors' known ``values``
     (`_values`; None: not known one), read by `Primitive.backward_zero` (as zero flags) and `Primitive.flat_at`."""
     z = _zero_flags(values)
-    centred = _centred(graph)
+    centred = {} if structural_only else _at_state(graph, pzero)
     gzero = {t: True for t in graph.tensors}
     for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
         gzero[t.name] = False
@@ -1078,8 +1097,8 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
         nonzero[t.name] = next((i for i, (_, z) in enumerate(states) if not z[t.name]), None)
     change: dict[str, int | None] = {t: None for t in graph.tensors}
     for k in range(1, len(states)):
-        (pz0, z0), (_, z1) = states[k - 1], states[k]
-        flags = _step_changes(graph, pz0, z0, z1, {p for p, s in moved.items() if s is not None and s <= k})
+        (pz0, z0), (pz1, z1) = states[k - 1], states[k]
+        flags = _step_changes(graph, pz0, pz1, z0, z1, {p for p, s in moved.items() if s is not None and s <= k})
         for t, flag in flags.items():
             if flag and change[t] is None:
                 change[t] = k
@@ -1097,15 +1116,16 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
     return result.check() if strict else result
 
 
-def _step_changes(graph: Graph, pz0: dict[str, bool], z0: dict[str, bool], z1: dict[str, bool],
-                  steps: Collection[str]) -> dict[str, bool]:
+def _step_changes(graph: Graph, pz0: dict[str, bool], pz1: dict[str, bool], z0: dict[str, bool],
+                  z1: dict[str, bool], steps: Collection[str]) -> dict[str, bool]:
     """First motion on the finite trajectory assumed by ZERO_PRODUCTS, including survival of eps."""
-    centred = _centred(graph)
+    before, after = _at_state(graph, pz0), _at_state(graph, pz1)
+    common = {op: i for op, i in before.items() if after.get(op) == i}
 
     def rule(op, d):
         p = op.param.name if op.param else None
-        return of(op).changes(op, _at_inputs(op, d, centred, False), _at_inputs(op, z0, centred, True),
-                              _at_inputs(op, z1, centred, True), p in steps, pz0[p] if p else None)
+        return of(op).changes(op, _at_inputs(op, d, common, False), _at_inputs(op, z0, before, True),
+                              _at_inputs(op, z1, after, True), p in steps, pz0[p] if p else None)
     return forward_sweep(graph, rule, lambda name: False,
                          lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
 
@@ -1115,7 +1135,8 @@ def changed_alone(graph: Graph, param: str, zero: Iterable[str] = ()) -> frozens
     """The tensors a first step moving ``param`` alone changes, every other parameter at its init (a class's own
     step, or its decay, as `validate` probes it); a zero-initialised ``param`` is nonzero after it."""
     pz0 = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
-    changes = _step_changes(graph, pz0, _zeros(graph, pz0), _zeros(graph, pz0 | {param: False}), {param})
+    pz1 = pz0 | {param: False}
+    changes = _step_changes(graph, pz0, pz1, _zeros(graph, pz0), _zeros(graph, pz1), {param})
     return frozenset(t for t, changed in changes.items() if changed)
 
 

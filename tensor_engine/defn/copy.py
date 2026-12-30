@@ -4,6 +4,7 @@ A slice has a *label*, not a dim name. Permuting copies, in contrast, acts on
 all occurrences of a name together, including bound and stored coordinates.
 """
 from functools import lru_cache
+from operator import index
 from typing import NamedTuple
 
 from .. import core
@@ -116,11 +117,31 @@ def slots(x, labels):
     return result
 
 
-@dependent
+def _source_extent(op, arg, lab):
+    """The executed extent of the indexed axis. Zero on the wire means unknown, not the sample size."""
+    from ..graph import exact_count
+    if isinstance(arg, term.Input):
+        source = op.inputs[arg.index]
+        layout = source.physical_layout
+        kept = placed(layout, len(arg.labels))
+        if kept is not None and lab in arg.labels and all(l.width in (None, 1) for l in arg.labels):
+            size = layout[kept[arg.labels.index(lab)]]
+            if isinstance(size, (int, tuple)) and (not isinstance(size, tuple) or size[0] == "input"):
+                return exact_count(size, positions=op.counts.position_extents if op.counts else None) or 0
+        if lab.sort == term.FEATURE and lab.dim is not None:
+            return lab.dim.extent or 0
+    return 0
+
+
 def support(op, out, labels, copies=(), shared=False, axis=None, digits=()):
     """Source ids per requested label. A named substitution copies the corresponding input and storage axes."""
+    return _project(op, tuple((out, lab) for lab in labels), copies, shared, axis, digits)
+
+
+@dependent
+def _project(op, requests, copies, shared=False, axis=None, digits=()):
     if not core.available():
-        return (frozenset({UNKNOWN}),) * len(labels)
+        return (frozenset({UNKNOWN}),) * len(requests)
     nodes = []
 
     def emit(node):
@@ -186,9 +207,9 @@ def support(op, out, labels, copies=(), shared=False, axis=None, digits=()):
                 if digits and isinstance(ix, term.Radix):
                     return regroup((visit(a, l) for l in src), len(dst) > 1, False)
                 if isinstance(ix, term.Gat) and isinstance(ix.ids, tuple) and ix.ids and not ix.axis.packed:
-                    ids = {}
-                    keys = _list(ids.setdefault(i, len(ids)) for i in ix.ids)
-                    return piecewise(f"g {keys} {visit(a, ix.axis)}")
+                    keys = _list(map(index, ix.ids))
+                    size = _source_extent(op, a, ix.axis)
+                    return piecewise(f"g {size} {keys} {visit(a, ix.axis)} {int(bool(digits))}")
                 if digits and isinstance(ix, (term.Aff, term.Gat, term.Mod)):
                     # A restriction may expose one block. Padding is an additional unknown source.
                     refs = [visit(a, l) for l in src]
@@ -217,21 +238,56 @@ def support(op, out, labels, copies=(), shared=False, axis=None, digits=()):
             return apply((a, lab) for a in t.operands)
         return "?"              # draw, predicate, buffer, unanalysed recurrence
 
-    outs = _list(visit(out, l) for l in labels)
+    outs = _list(visit(out, l) for out, l in requests)
     reply = iter(_reply(f"slices {_list(nodes)} {outs}").split())
-    return tuple(frozenset(int(next(reply)) for _ in range(int(next(reply)))) for _ in labels)
+    return tuple(frozenset(int(next(reply)) for _ in range(int(next(reply)))) for _ in requests)
 
 
-def constant_slots(op, defn, copies):
-    """Copies for arbitrary parameter values, including along separately placed positions."""
+def constant_slots(op, defn, copies, shared=False):
+    """Copies in this state, including along separately placed positions."""
     if defn is None:
         return Slots()
     axes = slots(op.output, defn.out.labels)
-    deps = support(op, defn.out, tuple(axes), tuple(c.exact for c in copies), False, None, tuple(copies))
+    deps = support(op, defn.out, tuple(axes), tuple(c.exact for c in copies), shared, None, tuple(copies))
     by_slot = dict(zip(axes.values(), deps))
     return Slots(frozenset(k for k, s in by_slot.items() if not s),
                  frozenset(k for k, s in by_slot.items() if PACKED in s),
                  frozenset(k for k, s in by_slot.items() if SPLIT in s))
+
+
+def routes(terms):
+    """Unary reduction paths that might meet another path at an additive join."""
+    from ..primitives import of
+    if not any(of(op).sums_operands for op in terms):
+        return {}
+    return {op: reds for op, d in terms.items() if d is not None and len(op.inputs) == 1
+            and (reds := tuple(t for t in term.walk(d.out) if isinstance(t, term.Red)
+                               and t.how in ("sum", "mean") and t.over))}
+
+
+def guard_reductions(graph, reductions, copies):
+    """A sum of paths sharing a source after reducing its copies needs a cancellation law.
+    Core.Copy.route_sound checks the join. Keep each unary path's summary, not a tree of ancestors."""
+    from ..primitives import of
+    if not core.available():
+        raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check copied reduction paths")
+    ids = {t: i for i, t in enumerate(graph.tensors.values())}
+    roots = {t: f"{i} 0" for t, i in ids.items()}
+    for op in graph.ops:
+        if copies[op.output.name].zero:
+            continue
+        args = _list(roots[t] for t in op.inputs if not copies[t.name].zero)
+        # Include possible aliases only in this refusal check. Project all reductions in one DAG walk.
+        reds = reductions.get(op, ())
+        possible = tuple(copies[t.name].exact | copies[t.name].split for t in op.inputs)
+        requests = tuple((r.arg, l) for r in reds for l in r.over)
+        rows = iter(_project(op, requests, possible)) if requests else iter(())
+        deps = _list(_list(s for _ in r.over for s in next(rows)) for r in reds)
+        reply = _reply(f"route {ids[op.output]} {args} {deps} {int(of(op).sums_operands)}")
+        if reply == "?":
+            raise DerivationError(f"{op.output.name}: additive paths through a copied reduction need a "
+                                  "common-source cancellation law")
+        roots[op.output] = reply
 
 
 def covered(axes, copies):

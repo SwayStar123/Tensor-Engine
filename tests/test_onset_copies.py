@@ -108,7 +108,12 @@ def test_affine_centre_delays_the_head_but_not_its_bias():
     assert not out.count_nonzero() and grad[0].count_nonzero() and torch.equal(grad[0], grad[1])
     _backward(model)
     assert {k for k, p in model.named_parameters() if p.grad.count_nonzero()} == {"norm.bias"}
-    graph = trace(Affine, _example, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY).graph
+    opt = torch.optim.SGD(model.parameters(), lr=0.001)
+    opt.step()
+    opt.zero_grad()
+    _backward(model)
+    assert model.head.weight.grad.count_nonzero()
+    graph = _trace(Affine)
     result = onset(graph, strict=False)
     assert result.update == {"head.weight": 2, "norm.bias": 1, "norm.weight": None}
 
@@ -276,6 +281,7 @@ def test_a_defined_floor_preserves_shift_cancellation_but_not_scale():
 
 
 def test_copied_gain_is_a_cancellation_not_a_structural_cut():
+    from tensor_engine.assumptions import GRADIENT_CUT_PARAMETER
     from tensor_engine.onset import gradient_cut, gradient_reach
     from tensor_engine.solve import unstepped_graph
 
@@ -292,7 +298,7 @@ def test_copied_gain_is_a_cancellation_not_a_structural_cut():
     graph = _trace(Affine)
     assert "norm.weight" not in gradient_cut(graph)
     assert "norm.weight" not in gradient_reach(graph)[1]
-    assert unstepped_graph(graph, None)[2]["norm.weight"]
+    assert GRADIENT_CUT_PARAMETER in unstepped_graph(graph, None)[2]["norm.weight"]
 
 
 @pytest.mark.parametrize("ids, live", [([2, -1, 2], False), ([1, 1, 2], True)])
@@ -338,6 +344,7 @@ def test_copies_are_checked_at_each_endpoint_of_a_step():
     assert result.update == {"delta.weight": 1, "head.weight": 2}
     assert result.nonzero["norm"] == result.change["norm"] == 1
     assert result.eps_dominated == ["norm"]
+    assert not result.unused
 
 
 def test_explicit_centring_of_copies_cannot_read_live():
@@ -356,3 +363,18 @@ def test_explicit_centring_of_copies_cannot_read_live():
     assert not model.head.weight.grad.count_nonzero()
     with pytest.raises(DerivationError, match="copied reduction"):
         onset(_trace(Difference), strict=False)
+
+
+def test_unbound_signed_gather_refuses_shape_dependent_aliases():
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding=DENSE)
+    y = g.slice(x, (d,), "gather", position_index=(1, [2, -1, 2]))
+    over = Reduction.of(g, (Count(g.counts.seq, 3),), "centre", ((1,), 3))
+    g.loss(g.norm(y, "centre", gain=False, kind="layer", over=over))
+    for n in (3, 4):
+        data = torch.arange(n * 4.).reshape(1, n, 4)
+        selected = data[:, [2, -1, 2]].transpose(1, 2)
+        assert bool(nn.functional.layer_norm(selected, (3,)).count_nonzero()) == (n == 4)
+    with pytest.raises(DerivationError, match="signed index aliases"):
+        onset(g)

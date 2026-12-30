@@ -1006,7 +1006,23 @@ def _centred_copy(mixed=False) -> Graph:
     return g
 
 
+def _rejoined_mean(copied=True):
+    g = Graph()
+    d, one = g.dim("d", base_size=4), g.dim("one", base_size=1)
+    x = g.input("x", one if copied else d, encoding="dense")
+    y = g.expand(x, (d,), "copies", new=()) if copied else x
+    mean = g.feature_reduce(y, d, one, "mean", "mean", (2,), True)
+    minus = g.scale(mean, Mono(), "minus", base_factor=-1.)
+    g.loss(g.add(y, g.expand(minus, (d,), "broadcast", new=()), "difference"))
+    return g
+
+
 STRUCTURE = {
+    "tensor_engine.defn.copy:guard_reductions": (
+        Plant(lambda: _unbuilt(zero_at_init, _rejoined_mean()), lambda: zero_at_init(_rejoined_mean(False)),
+              raises=DerivationError, core=True),
+        Plant(lambda: zero_at_init(_rejoined_mean()), lambda: zero_at_init(_rejoined_mean(False)),
+              raises=DerivationError, core=True)),
     "tensor_engine.index_maps:centred_copies": (
         Plant(lambda: _unbuilt(zero_at_init, _centred_copy()), lambda: zero_at_init(_centred_copy()),
               raises=DerivationError, core=True),

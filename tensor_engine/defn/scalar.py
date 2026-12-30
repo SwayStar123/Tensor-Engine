@@ -416,11 +416,25 @@ def jet(op, defn, z, pz, d=(), z1=(), dp=False):
 
 
 @dependent
+def _jet_wire(op, defn):
+    """Expose the literal base of each multiplier to Scalar.jet. Its remaining shape factor
+    is still an unknown fixed leaf; zero propagation is the core's ordinary bilinear rule."""
+    from .canonical import rebuild
+    if "base_factor" not in op.attrs:
+        return program(op, defn)[1]
+    base = term.Const((), op.attrs["base_factor"])
+    nodes = {}
+    for t in term.walk(defn.out, auxiliary=True):
+        nodes[t] = term.co("mul", t, base) if isinstance(t, term.Fac) else rebuild(t, nodes)
+    return program(op, term.Defn(nodes[defn.out]))[1]
+
+
+@dependent
 def _step(op, defn, z, pz, d, z1, dp):
     start = [*z, *([bool(pz)] if op.param else [])]
     finish = [*z1, *([bool(pz) and not dp] if op.param else [])] if z1 else start
     moved = [*d, *([dp] if op.param else [])] if d else [False] * len(start)
-    _, wire, _ = program(op, defn)
+    wire = _jet_wire(op, defn)
     flags = " ".join(_list(map(int, row)) for row in (start, finish, moved))
     return _jet(f"scalar.jet {flags} {wire}")
 

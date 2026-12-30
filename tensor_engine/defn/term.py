@@ -523,7 +523,8 @@ class Rec(Term):
 @dataclass(frozen=True)
 class JetShift:
     """Kernel contract: shifts of input i constant on these copy.slots leave the value, every executed
-    VJP and every floor statistic unchanged, including definedness. Value invariance alone does not suffice."""
+    VJP and every floor statistic unchanged, including definedness. Value invariance alone does not suffice.
+    Empty axes disable coverage certification (unbound or no remaining coordinate)."""
     i: int
     axes: frozenset[int]
     partitioned: frozenset[int] = frozenset()  # a statistic per group rather than per whole axis

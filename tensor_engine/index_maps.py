@@ -184,7 +184,7 @@ def centred_copies(shifts, copies) -> dict[Op, int]:
             covered[op] = shift.i
         elif exposed and copy.covered(shift.axes, slots.exact | exposed):
             raise DerivationError(f"{op.output.name}: centring after a mixed radix split, selection or join "
-                                  "needs a copy law for the individual pieces")
+                                  "needs a copy law for the individual pieces or signed index aliases")
     return covered
 
 

@@ -142,7 +142,7 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
                 raise ValueError(f"{name}: the executed rank {rank} does not fit the layout {layout}")
             rank = len(layout)
     axes = reduction.executed(rank)
-    scales = {a: e.scale for e, a in zip(reduction.extents, axes) if isinstance(e, Count) and e.expr != "batch"}
+    positions = {a: e for e, a in zip(reduction.extents, axes) if isinstance(e, Count) and e.expr != "batch"}
     batch = next((e.scale for e in reduction.extents if isinstance(e, Count) and e.expr == "batch"), None)
     b = term.Label("b", term.BATCH, count=batch)
 
@@ -151,7 +151,10 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     def position(k: int) -> "term.Label":
         # Never fuse separately indexed positions. A recorded count also witnesses nonempty support.
         extent = layout[kept[k]] if kept is not None else None
-        return term.Label(f"p{k}", term.POSITION, count=scales.get(k), width=1,
+        count = positions.get(k)
+        if type(extent) is not int and count is not None:
+            extent = count.expr
+        return term.Label(f"p{k}", term.POSITION, count=count.scale if count else None, width=1,
                           extent=extent if type(extent) is int else "infer")
 
     order = entries = _entries(x, reduction, channel, name, features, b, position, rank, axes)

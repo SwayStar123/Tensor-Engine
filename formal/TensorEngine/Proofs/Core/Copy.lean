@@ -32,8 +32,8 @@ def Shared (v : Nat → Nat → A) (k : Nat) (args : List Nat) :=
 def Law (v : Nat → Nat → A) (fixed : Nat → Prop) (k : Nat) : Slice → Prop
   | .port s shared => shared = true ∨ fixed s → Constant (v k)
   | .table rows => Same rows → Constant (v k)
-  | .gather ids a => ∃ (resolve index : Nat → Nat), (∀ i, index i ∈ ids) ∧
-      ∀ i, v k i = v a (resolve (index i))
+  | .gather n ids a _ => ∃ (size : Nat) (index : Nat → Int), (n = 0 ∨ n = size) ∧
+      (∀ i, index i ∈ ids) ∧ ∀ i, v k i = v a (coordinate size (index i)).toNat
   | .regroup args _ _ => Constant (v k) ∨ Shared v k args
   | .apply args => Constant (v k) ∨ Shared v k args
   | .join parts args => Same parts → Constant (v k) ∨ Shared v k args
@@ -72,14 +72,25 @@ private theorem local_sound {st : Array (List Nat)} {n : Slice}
     split at ok
     · exact law (same ‹_›)
     · exact (bad (ok 0 (by simp))).elim
-  | gather ids a =>
-    obtain ⟨resolve, index, mem, val⟩ := law
+  | gather n ids a warn =>
+    obtain ⟨size, index, extent, mem, val⟩ := law
     intro i j
     rw [val, val]
     simp only [support] at ok
     split at ok
-    · rw [same ‹_› _ (mem i) _ (mem j)]
-    · exact h a ok _ _
+    · rename_i eq
+      simp only [sameIndex, List.all_eq_true, beq_iff_eq] at eq
+      have e := (eq _ (mem i)).trans (eq _ (mem j)).symm
+      by_cases zero : n = 0
+      · simp only [zero, ↓reduceIte] at e
+        rw [e]
+      · rw [← extent.resolve_left zero]
+        simp [zero] at e
+        rw [e]
+    · apply h a
+      split at ok
+      · exact fun s hs => ok s (List.mem_cons_of_mem _ hs)
+      · exact ok
   | regroup args splitAxis pieces =>
     apply map args law
     simp only [support, regroup] at ok
@@ -128,6 +139,47 @@ theorem support_sound {ns : List Slice} (run : Execution v fixed ns) (bad : ¬fi
       simpa [read] using ok
     · apply ih
       simpa [read, Array.getElem?_push, eq] using ok
+
+/-- Local induction invariant of the lineage guard. Along a unary path the
+    root stays fixed and the flag records exactly the existence of an empty
+    reduction support. In an accepted sum, no two operands from the same
+    root can have such a path. This makes no claim that other sums are live. -/
+theorem route_sound {fresh : Nat} {xs : List Origin} {rs : List (List Nat)} {add : Bool}
+    {out : Origin} (ok : route fresh xs rs add = some out) :
+    (∀ x, xs = [x] → out.1 = x.1 ∧ (out.2 = true ↔ x.2 = true ∨ [] ∈ rs)) ∧
+    (add = true → xs.Pairwise fun x y => x.1 = y.1 → x.2 = false ∧ y.2 = false) := by
+  constructor
+  · intro x hx
+    subst xs
+    simp [route] at ok
+    subst out
+    simp
+  intro ha
+  subst add
+  match xs with
+  | [] => simp
+  | [_] => simp
+  | [x, y] =>
+    simp [route] at ok
+    simp only [List.pairwise_cons, List.mem_singleton, List.not_mem_nil, false_implies,
+      implies_true, List.Pairwise.nil, and_true, forall_eq]
+    intro sameRoot
+    simpa [sameRoot] using ok.1
+  | x :: y :: z :: tail =>
+    have noneMarked : ∀ a ∈ x :: y :: z :: tail, a.2 = false := by
+      simp only [route, Bool.true_and] at ok
+      split at ok
+      · contradiction
+      · simpa using (by assumption : ¬(x :: y :: z :: tail).any Prod.snd = true)
+    suffices all : ∀ l : List Origin, (∀ a ∈ l, a.2 = false) →
+        l.Pairwise (fun a b => a.1 = b.1 → a.2 = false ∧ b.2 = false) from all _ noneMarked
+    intro l
+    induction l with
+    | nil => simp
+    | cons a l ih =>
+      intro h
+      exact List.pairwise_cons.mpr ⟨fun b hb _ => ⟨h a (by simp), h b (by simp [hb])⟩,
+        ih fun b hb => h b (by simp [hb])⟩
 
 /-- Equal slices on each axis imply equality on their product, by changing one coordinate at a time. -/
 private theorem fibre {x : (Nat → Nat) → A} {axes : List Nat}

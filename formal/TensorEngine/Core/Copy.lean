@@ -7,7 +7,7 @@ namespace TensorEngine.Core.Copy
 inductive Slice
   | port (source : Nat) (shared : Bool)
   | table (rows : List Nat)
-  | gather (indices : List Nat) (arg : Nat)
+  | gather (size : Nat) (indices : List Int) (arg : Nat) (warn : Bool)
   | regroup (args : List Nat) (split pieces : Bool)
   | apply (args : List Nat)
   | join (parts args : List Nat)
@@ -27,16 +27,41 @@ def regroup (get : Nat → List Nat) (args : List Nat) (split pieces : Bool) :=
   if deps.isEmpty || !(mixed || pieces) then deps
   else (if split && mixed then 4 else 3) :: deps
 
+/-- Python-style signed indexing, conditional on the kernel accepting the index. -/
+def coordinate (n : Nat) (i : Int) := if i < 0 then (n : Int) + i else i
+
+/-- Zero size on the wire means unknown, not an empty source. -/
+def sameIndex (size : Nat) (ids : List Int) :=
+  let key := fun i => if size == 0 then i else coordinate size i
+  ids.all fun i => key i == key (ids.headD 0)
+
+def unresolved (size : Nat) (ids : List Int) :=
+  size == 0 && ids.any (· < 0) && ids.any (· ≥ 0)
+
 def support (get : Nat → List Nat) : Slice → List Nat
   | .port s shared => if shared then [] else [s]
   | .table rows => if uniform rows then [] else [0]
-  | .gather ids a => if uniform ids then [] else get a
+  | .gather n ids a warn =>
+    if sameIndex n ids then []
+    else if warn && unresolved n ids && !(get a).isEmpty then 4 :: get a else get a
   | .regroup args split pieces => regroup get args split pieces
   | .apply args => (args.flatMap get).eraseDups
   | .join parts args => if uniform parts then (args.flatMap get).eraseDups else [0]
   | .transport w t s fixed =>
     if fixed && (get s).isEmpty then get t else (get w ++ get t).eraseDups
   | .unknown => [0]
+
+/-- An origin follows a single-source path. The flag records a reduction with
+    empty slice support on all of its reduced axes. At an additive join we
+    require a separate law if such a path meets its own source again. -/
+abbrev Origin := Nat × Bool
+
+def route (fresh : Nat) (sources : List Origin) (reductions : List (List Nat)) (add : Bool) :
+    Option Origin :=
+  match sources with
+  | [x] => some (x.1, x.2 || reductions.any List.isEmpty)
+  | [x, y] => if add && x.1 == y.1 && (x.2 || y.2) then none else some (fresh, false)
+  | xs => if add && xs.any Prod.snd then none else some (fresh, false)
 
 /-- A missing dependency (including a forward reference) gives no information. -/
 def read (st : Array (List Nat)) (k : Nat) := st[k]?.getD [0]
