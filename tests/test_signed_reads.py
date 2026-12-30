@@ -335,8 +335,8 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
     assert not invariances(g).null_uses
     assert d.params["b"].grad == (None if factor == 1 else Mono.of(width=-1))
     assert (parameterize(d, ADAM)["b"].lr is None) == (factor == 1)
-    assert any(v.owner == "b" and v.kind == "sigma" and verdict == "certified"
-               for v, verdict in report.verdicts.items())
+    certified = {v.kind for v, status in report.verdicts.items() if v.owner == "b" and status == "certified"}
+    assert certified == ({"sigma"} if factor == 1 else {"sigma", "mu"})
     if factor == 1 and not shifted:
         with monkeypatch.context() as patch, rule_memo.scope(fresh=True):
             patch.setattr(core, "_LIB", None)
@@ -503,11 +503,15 @@ def test_a_movements_declared_frame_cannot_override_the_actual_roll_period(inter
 
 
 def test_without_core_a_dominance_candidate_keeps_the_premise(monkeypatch):
-    from tensor_engine import CoreUnavailableWarning, rule_memo
-    from tests.test_bound_types import _summed
+    from tensor_engine import CoreUnavailableWarning, Graph, rule_memo
 
+    # A witnessed relu branch above a smaller competitor (see test_bound_types).
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W")
+    small = g.scale(g.act(h, "tanh"), Mono.of(width="-1/2"), "small")
+    g.loss(g.linear(g.add(g.act(h, "relu"), small), g.dim("out"), "W_out"))
     monkeypatch.setattr(core, "_LIB", None)
     with rule_memo.scope(fresh=True), pytest.warns(CoreUnavailableWarning):
-        d = derive_for(_summed("relu"), ADAM)
+        d = derive_for(g, ADAM)
     assert core.UNAVAILABLE in d.stated
     assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in d.param_stated["W"])

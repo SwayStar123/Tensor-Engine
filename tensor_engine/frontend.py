@@ -5843,6 +5843,7 @@ class _Builder:
         trailing = bool(physical) and all(value.axes[-1].role == "feat" for value in physical)
         return (n1.op in ("call_function", "call_method") and target in LAYOUT_NAMES or n1.target in LAYOUT_TARGETS
                 or op_key(n1) in LAYOUT_KEYS or trailing and n1.target in TRAILING_FEATURE_TARGETS
+                or n1.op == "call_function" and n1.target in _leaf_functions()
                 or _traced_primitive(n1) is not None or _is_pad_target(n1.target)
                 or _is_interpolate_target(n1.target))
 
