@@ -43,6 +43,23 @@ PAIR_DEGREES = (4, 8, 12, 16)       # Mehler truncation degrees tried, in order 
 ROOT_DEGREES = (8, 12, 16)         # degrees of the polynomial brackets (`_root`)
 
 
+def _require_core():
+    if not core.available():
+        raise DerivationError(f"{core.UNAVAILABLE.name}: cannot establish block softmax reads")
+
+
+def _over(op):
+    """The three row domains are exclusive, including on replay after an attribute edit."""
+    over = op.attrs["over"]
+    if isinstance(over, Reduction):
+        _require_core()
+        if "groups" in op.attrs or over.groups != 1 or not over.axes or "row" not in op.attrs:
+            raise DerivationError("block softmax requires one ungrouped reduction")
+    elif "row" in op.attrs or ("groups" in op.attrs) != (over == ()):
+        raise DerivationError("conflicting softmax row domains")
+    return over
+
+
 class FeatureSoftmax(Primitive):
     kind = "feature_softmax"
     sums_operands = False
@@ -55,10 +72,8 @@ class FeatureSoftmax(Primitive):
     def defn(self, op):
         x, = op.inputs
         features = term.features(x.dims)
-        over = op.attrs["over"]
+        over = _over(op)
         if isinstance(over, Reduction):
-            if not core.available():
-                raise DerivationError(f"{core.UNAVAILABLE.name}: cannot establish block softmax reads")
             layout = x.physical_layout
             if layout is None or len(layout) != over.rank:
                 raise DerivationError("unverified softmax block layout")
@@ -123,7 +138,7 @@ class FeatureSoftmax(Primitive):
 
     def own_stated(self, op, assumptions=None):
         # fixed group sizes: 1/N is Theta(1), only `coupled_examples`
-        if "groups" in op.attrs:
+        if _over(op) == ():
             return coupled_examples(op)
         stated = super().own_stated(op, assumptions)
         return stated + (COUPLED_ROWS,) if couples_slots(op) else stated
@@ -161,11 +176,12 @@ class FeatureSoftmax(Primitive):
     def invariance(self, op, out, copies):
         # softmax(x + c) = softmax(x) for c constant along ``over`` (one entry: always 1); over a group of positions,
         # for c the same at every position (a bias)
-        if "groups" in op.attrs:
+        over = _over(op)
+        if over == ():
             return [passes(out) | {POSITION}]
-        if isinstance(op.attrs["over"], Reduction):
+        if isinstance(over, Reduction):
             return [passes(out)]  # no singleton or per-position cancellation inferred for a block
-        return [passes(out) | {FEATURES} | ({ANY} if op.attrs["over"].extent == 1 else set())]
+        return [passes(out) | {FEATURES} | ({ANY} if over.extent == 1 else set())]
 
     def local_along(self, op, dim, index):
         # dx_e = p_e (g_e - <p, g>): <p, g> is the loss's derivative along a common scale of the row's weights, which
@@ -364,9 +380,10 @@ def _same_extent(counts, a, b):
     # A projection can identify recorded inputs of equal base and projected growth (index_maps._shared).
     if a == b:
         return True
-    if isinstance(a, Count) and isinstance(b, Count) and a.scale == b.scale and isinstance(
-            a.expr, tuple) and isinstance(b.expr, tuple):
-        return counts.position_extents[a.expr[1:]] == counts.position_extents.get(b.expr[1:])
+    if (isinstance(a, Count) and isinstance(b, Count) and a.scale == b.scale
+            and isinstance(a.expr, tuple) and isinstance(b.expr, tuple) and a.expr[0] == b.expr[0] == "input"):
+        law = counts.position_extents.get(a.expr[1:])
+        return law is not None and law == counts.position_extents.get(b.expr[1:])
     return False
 
 
@@ -388,6 +405,7 @@ def _sizes(x, counts, axes):
 
 def block(graph, x, name, row):
     """A local normalisation read by `program.block_softmax`, over axes of the bound tensor."""
+    _require_core()
     _check_row(row)
     layout = x.physical_layout
     if layout is None or len(layout) != len(row.labels):

@@ -338,13 +338,18 @@ def test_softmax_block_refuses_batch_and_a_different_denominator_row(monkeypatch
     for axes, denominator in [((b, i), (b, i)), ((p, i), (i,)), ((p, i), (p, j))]:
         with pytest.raises(DerivationError):
             g.define(_row(x, axes, denominator=denominator), inputs, "wrong")
+    projected = g.linear(inputs[0], i.dim, "projected")
+    port = t.Input((b, p, i), 0)
     monkeypatch.setattr(core, "_LIB", None)
     e = t.co("exp", x)
     bare = t.Defn(t.co("div", e, t.red("sum", (p, i), e)))
     for row in (_row(x, (p, i)), bare):
         with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
             g.define(row, inputs, "unverified")
-    assert not g.ops
+    e = t.co("exp", port)
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        g.define(t.Defn(t.co("div", e, t.red("sum", (p, i), e))), (projected,), "unverified")
+    assert g.ops == [projected.producer]
 
 
 def test_block_softmax_does_not_assign_sequence_length_to_another_position():
@@ -453,3 +458,11 @@ def test_block_softmax_projected_equal_input_counts_retain_their_cardinality():
     g.define(_row(t.co("tanh", x), x.labels[1:]), (a,), "prob")
     projected = g.along({"seq": Fraction(1), "width": Fraction(1)}).ops[-1]
     assert of(projected).forward_sums(projected)[0].length == Mono.of(t=1)
+
+def test_block_softmax_cannot_borrow_a_grouped_rows_invariance():
+    from tensor_engine.primitives import of
+    g, inputs, x = _repeated()
+    op = g.define(_row(x, x.labels[1:]), inputs, "prob").producer
+    op.attrs["groups"] = (0, 0)
+    with pytest.raises(DerivationError, match="ungrouped"):
+        of(op).invariance(op, frozenset(), [frozenset()])
