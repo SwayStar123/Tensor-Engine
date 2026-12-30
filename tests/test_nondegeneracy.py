@@ -1152,14 +1152,14 @@ def _mixed_stream(moving: bool) -> Graph:
     b = g.bias(g.zero(x, "zeros"), "b")
     if not moving:
         g.freeze("b")
-    s = g.stream(b, "s", depth=Mono.of(depth=1))
+    s = g.stream(g.act(b, "sigmoid", "positive"), "s", depth=Mono.of(depth=1))
     g.loss(g.residual(s, x, "res"))
     return g
 
 
 def test_a_moved_stream_start_cannot_disappear_into_an_unknown_residual(monkeypatch):
     from tensor_engine import onset
-    graph = _mixed_stream(True)
+    graph, clean = _mixed_stream(True), _mixed_stream(False)
     with pytest.raises(DerivationError, match="res: .*step 1"):
         nd.onset(graph)
     # Inspect the deferred diagnostics: both the residual and the next block's start read the mix.
@@ -1170,5 +1170,5 @@ def test_a_moved_stream_start_cannot_disappear_into_an_unknown_residual(monkeypa
         onset._UNDECIDED.reset(token)
     assert any("s: " in e and "stream mixing" in e for e in errors)
     monkeypatch.setattr(core, "_LIB", None)
-    for g in (graph, _mixed_stream(False)):
+    for g in (graph, clean):
         assert core.UNAVAILABLE in nd.onset(g).stated
