@@ -79,9 +79,9 @@ lemma phiRow_inF (a : ℕ) (u z : ℕ → ℝ) : phiRow c a u z = inF a (trainQ 
 
 lemma pl_inF (a : ℕ) (d : Fin 2) : PseudoLipschitz (fun v : Fin 2 → ℝ => inF a (v d)) 1 0 := by
   by_cases h : 2 ≤ a ∧ (a - 2) % 3 ≠ 1
-  · simp only [inF, if_pos h]
+  · simp only [inF, h, ↓reduceIte]
     exact pseudoLipschitz_coord d
-  · simp only [inF, if_neg h]
+  · simp only [inF, h, ↓reduceIte]
     intro u u'
     simp
 
@@ -120,6 +120,7 @@ theorem empGram_cvp (a b : ℕ) :
             (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T)) := by
       rw [gramG_ideal_eq hc (hc.outerPL_star T).1 (hc.outerPL_star T).2 (k := K T) le_rfl ha hb]
       refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+      beta_reduce
       rw [phiRow_inF, phiRow_inF]
       rfl
     rw [hfun, hlim]
