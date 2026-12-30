@@ -134,7 +134,7 @@ def _witness(op, xs, w, ctx, seed: int) -> Witness:
     grads = [torch.zeros_like(s) if g is None else g for s, g in zip(sources, grads)]
     torch.manual_seed(seed)     # the draws the kernel made, replayed
     interp = _Interpreter(op, [x.detach() for x in xs], None if w is None else w.detach(), ctx)
-    for t in nodes:
+    for t in sorted(nodes, key=lambda t: not isinstance(t, (term.Input, term.Param))):     # their extents first
         interp.value(t)
     vt_extents = _extents(interp, nodes, wire_labels, True)
     vt_leaves = tuple((n, _laid(interp.value(t), _physical(t.labels))) for n, t in enumerate(nodes)
