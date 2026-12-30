@@ -1,7 +1,7 @@
 /- Non-vacuity on the three-matrix SwiGLU of ProductWitness. Even after
    warmup and decay, simultaneous initial tails still give a strict lower
    bound at the two unit probes. This is not a CE/residual support proof. -/
-import TensorEngine.Proofs.AdamNet.GaugeLimit
+import TensorEngine.Proofs.AdamNet.GaugeOwn
 import TensorEngine.Proofs.AdamNet.ProductWitness
 
 open MeasureTheory Filter Finset
@@ -162,7 +162,7 @@ theorem scheduled (T : ℕ) :
         (n * Ops.mulElem (X (.row 3) (1/n) i) (X (.row 1) 1 i)) ^ 2) c := by
   obtain ⟨c,hc,h⟩ := Net.unit_productW warm poly wf (le_refl T) (a := 1) (d := 3)
     (k := 1) (l := 2) rfl rfl (by decide) (retains _ _) (retains _ _)
-    (φ := id) ⟨1, zero_le_one, fun x y => by simp⟩ (fun x hx => by dsimp; linarith)
+    (φ := id) ⟨1, zero_le_one, fun x y => by simp⟩ (fun x hx => le_trans (show (1 : ℝ) ≤ 2 by norm_num) hx)
   refine ⟨c,hc,?_⟩
   convert h using 1
   funext n W i
@@ -174,3 +174,81 @@ theorem scheduled (T : ℕ) :
 end SwiGLU
 
 end TensorEngine.Programs.AdamNet
+
+namespace TensorEngine.Programs.AdamNet.SquareHead
+
+/-- A fixed-input projection and trainable readout with squared features. -/
+def net : Net (Fin 2) Unit Unit where
+  N := ⟨Fin.val, Fin.val, Fin.val_injective, fun i => by simpa using i.isLt, fun _ _ h => h⟩
+  ins := ![.fwd () (.cst 1), .mom (.vpar ()) ((RE.row 0).prod (.row 0))]
+  mgrad _ := ⟨1, fun _ => .vmul () (.sum ![.row 0,.row 0]), fun _ => .cst 1⟩
+  vgrad _ := ⟨1, fun _ => .row 0, fun _ => .row 0⟩
+  vinit _ := some 1
+  β₁ := 9/10
+  β₂ := 19/20
+  mlr _ := 1/10
+  vlr _ := 1/10
+  meps _ := 1/10^8
+  veps _ := 1/10^8
+
+def schedule : Schedule Unit Unit :=
+  let clock : Clock := ⟨fun t => if t = 0 then 1/2 else 1, fun _ => 1/10⟩
+  ⟨fun _ => clock, fun _ => clock⟩
+
+/-- Positive energy of the vector change at a real moment read. -/
+theorem vector_change :
+    ∃ c ≥ (1/200 : ℝ)^2, RowStats (M := net.nMat 1)
+      (fun _ W i => ((net.executedW schedule 1 W 1).w () i -
+        (net.executedW schedule 1 W 0).w () i)^2) c := by
+  have hwf : net.WF := by
+    intro a
+    fin_cases a <;> norm_num [net, Ins.Reads, RE.prod, RE.Reads]
+  have hp : net.Poly := by
+    refine ⟨by norm_num [net], by norm_num [net], by norm_num [net], by norm_num [net],
+      fun _ => by norm_num [net], fun _ => by norm_num [net], ?_, ?_, fun _ _ => ⟨trivial,trivial⟩⟩
+    · intro a
+      fin_cases a
+      · trivial
+      · exact ⟨trivial, RE.Poly.prod trivial trivial⟩
+    · exact fun _ _ => ⟨fun d => by fin_cases d <;> trivial, trivial⟩
+  have h := Net.vown_avgW schedule hwf hp (t := 0) (T := 1) le_rfl (D := 1) (fun _ => ())
+    (rs := fun _ => .cst 1) (fun _ => trivial) (f := fun x => x 0 ^ 2)
+    (Programs.pseudoLipschitz_coord _).sq
+  simp only [Fin.sum_univ_one, Net.trainedW, Net.reW_cst, mul_one] at h
+  refine ⟨_, ?_, h⟩
+  by_contra! hlt
+  obtain ⟨n,hn,he⟩ := ((eventually_gt_atTop 0).and (h.entry _ (sub_pos.mpr hlt))).exists
+  let i : Fin n := ⟨0,hn⟩
+  have hi := (abs_lt.mp (he i)).2
+  have hC : (1/200 : ℝ)^2 ≤ ∫ W, ((net.executedW schedule 1 W 1).w () i -
+      (net.executedW schedule 1 W 0).w () i)^2 ∂matsLaw (net.nMat 1) n := by
+    have H : (∫ _W : Idx (net.nMat 1) n → ℝ, (1/200 : ℝ)^2 ∂matsLaw (net.nMat 1) n) =
+        (1/200 : ℝ)^2 := by simp
+    rw [← H]
+    refine integral_mono (integrable_const _) (h.integrable n i) fun W => ?_
+    let S := net.executedW schedule 1 W 0
+    let g := net.vOuterW S.W S.w () i
+    have hg : 0 ≤ g := by
+      rw [show g = net.trainedW schedule 1 W 0 (.row 0) i * net.trainedW schedule 1 W 0 (.row 0) i
+        from Fin.sum_univ_one (fun _ =>
+          net.trainedW schedule 1 W 0 (.row 0) i * net.trainedW schedule 1 W 0 (.row 0) i)]
+      exact mul_self_nonneg _
+    let a := net.acfg (net.veps ())
+    have ha : StepReg a := by constructor <;> norm_num [a, Net.acfg, net]
+    have hd : 0 ≤ adS₁ a g := by
+      rw [adS₁_eq a ha]
+      have := ha.ε_pos
+      positivity
+    have hdir (r : Fin 1) : net.vOuterW (net.executedW schedule 1 W r).W
+        (net.executedW schedule 1 W r).w () i = g := by
+      fin_cases r
+      rfl
+    change _ ≤ ((net.executedW schedule 1 W 1).w () i - 1)^2
+    rw [Net.executedW, Net.runW_vec, Clock.offset, Clock.offset, Clock.retain, Clock.retain]
+    unfold Net.executedW at hdir
+    simp only [hdir, mul_zero, zero_add]
+    change _ ≤ ((1 - (1/10 : ℝ) * (1/2) * (1/10)) * 1 * 1 - 1/10 * (1/2 * adS₁ a g) - 1)^2
+    nlinarith [sq_nonneg (adS₁ a g)]
+  linarith only [hi,hC]
+
+end TensorEngine.Programs.AdamNet.SquareHead

@@ -1,6 +1,5 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
-import TensorEngine.Proofs.AdamNet.GaugeOwn
 import TensorEngine.Proofs.AdamNet.GaugeWitness
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.Alternative
@@ -21,7 +20,6 @@ import TensorEngine.Proofs.Core.InitMoment
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
-import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NormEntries
 import TensorEngine.Proofs.Core.NetsorGrad
@@ -1070,5 +1068,6 @@ namespace TensorEngine.Programs.AdamNet
 #print axioms Net.unit_productW
 #print axioms SwiGLU.stored_gradient
 #print axioms SwiGLU.scheduled
+#print axioms SquareHead.vector_change
 
 end TensorEngine.Programs.AdamNet

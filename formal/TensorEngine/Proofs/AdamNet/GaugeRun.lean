@@ -130,7 +130,9 @@ theorem runW_vec (t : ℕ) (v : Vec) (i : Fin n) :
     (Nat.cast_pos.mpr (Fin.pos i))
     (fun r i _ => net.vOuterW (net.runW s W g r).W (net.runW s W g r).w v i)
     (fun i _ => net.initVec g v i) (fun r => (net.runW s W g r).vec v)
-    rfl (fun t => by rw [div_one]; rfl) i 0 t
+    rfl (fun t => by
+      rw [div_one]
+      rfl) i 0 t
   rw [div_one] at h
   exact h
 
