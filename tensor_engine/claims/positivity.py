@@ -1515,7 +1515,8 @@ def activation_lower_bounds(claims):
         if lower := claim.lower:
             key = ("act", "backward", claim.name, 0, f"{fn}: in0: g")
             ATTAINS[key] = f"conditional: {claim.name} given {'; '.join(lower.conditions)}"
-            READINGS[key] = lower.premises
+            for premise in lower.premises:
+                add_readings({key: premise})
 
 
 def add_readings(extra: dict) -> None:

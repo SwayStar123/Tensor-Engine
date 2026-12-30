@@ -839,6 +839,13 @@ def _classes(graph, shape: Shape) -> int:
     return shape.size(graph, logits.dims[0].name)
 
 
+def _class_grid(reserved, prefix):
+    """Keep the original random stream for a logits prefix covered by the reserved label grid."""
+    if len(reserved) == len(prefix) and all(n >= k for n, k in zip(reserved, prefix)):
+        return reserved
+    return prefix
+
+
 def _objective(graph, t, y, targets, batch: int) -> torch.Tensor:
     """The loss of one loss input ``t`` (executed value ``y``) under its objective's law (`objectives.law`), summed over
     its feature entries and positions and averaged over the batch: cross-entropy over its classes (its one feature dim)
@@ -865,7 +872,7 @@ def _objective(graph, t, y, targets, batch: int) -> torch.Tensor:
     expected = y.shape[:-1]
     if targets is None:
         targets = torch.randint(0, y.shape[-1], expected)
-    if targets.ndim != len(expected) or any(have < want for have, want in zip(targets.shape, expected)):
+    if _class_grid(targets.shape, expected) != targets.shape:
         raise ValueError(f"targets shape {tuple(targets.shape)} cannot label logits prefix {tuple(expected)}")
     targets = targets[tuple(slice(0, size) for size in expected)]
     return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1), reduction="sum") / batch
@@ -1435,10 +1442,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 return inputs, torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
 
             def batch_loss(logits, targets):
-                # Preserve the pre-forward draw on the input grid. On another grid draw at the actual logits.
                 if targets is not None:
                     y, = logits
-                    if targets.shape != y.shape[:-1]:
+                    if _class_grid(targets.shape, y.shape[:-1]) != targets.shape:
                         targets = None
                 return mean_loss(graph, logits, targets, batch, shape.ratios)
 
@@ -6629,7 +6635,9 @@ def draw_targets(graph, data, outputs: Sequence[torch.Tensor], batch: int, seq: 
             raise UnsupportedMeasurementError(f"{t.name}: a supplied cotangent law's targets are not drawn")
         else:
             # Pairwise losses draw visible keys separately in _objective; retain their RNG reservation.
-            grid = (batch, seq) if logits.dim() == 3 + len(t.dims) else logits.shape[:-1]
+            grid = (batch, seq)
+            if logits.dim() != 3 + len(t.dims):
+                grid = _class_grid(grid, logits.shape[:-1])
             if data is None or data.targets is None:
                 out[t] = torch.randint(0, logits.shape[-1], grid)
             else:

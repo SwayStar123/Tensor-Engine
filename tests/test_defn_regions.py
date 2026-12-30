@@ -415,6 +415,16 @@ def test_a_known_zero_cannot_use_an_assumed_reduction_floor():
         zero_at_init(g, zero={"lift"})
 
 
+def test_a_replacement_summand_cannot_inherit_the_reduction_domain(monkeypatch):
+    from tensor_engine import torch_ops
+    g, h, x = _lift()
+    definition = t.Defn(co("sqrt", t.red("sum", (t.P,), co("sigmoid", x))))
+    g.define(definition, [h], "original")
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "sigmoid", torch.neg)
+    with pytest.raises(DerivationError, match="no positive floor"):
+        g.define(definition, [h], "replaced")
+
+
 def test_uniform_region_onset_matches_the_named_offset():
     from tensor_engine.onset import onset
 

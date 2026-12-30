@@ -166,7 +166,7 @@ def _checked_unscaled(actual, op):
         leaves.append(leaf)
     facs = [x for x in leaves if isinstance(x, term.Fac)]
     corrections = [x for x in leaves if isinstance(x, term.Const)]
-    if len(facs) != 1 or len(corrections) > 1 or not isinstance(body, (term.Ein, term.Red)):
+    if len(facs) != 1 or len(corrections) > 1 or not isinstance(body, (term.Ein, term.Red)) or not op.has_factor:
         return actual
     if not corrections:
         return body if op.factor == ONE else actual
@@ -188,7 +188,7 @@ def reduction_input(x):
     from ..primitives import of
     from .memo import term_for
     op = x.producer
-    if op is None or not op.has_factor or (definition := term_for(of(op), op)) is None:
+    if op is None or (definition := term_for(of(op), op)) is None:
         return None
     y = _checked_unscaled(definition.out, op)
     if (isinstance(y, term.Red) and y.how in ("mean", "sum") and y.over and y.groups == 1
