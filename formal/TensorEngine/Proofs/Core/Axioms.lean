@@ -1,5 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.AdamTile.Padded
 import TensorEngine.Proofs.AdamTile.Witness
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.Alternative
@@ -83,6 +84,11 @@ namespace TensorEngine.Programs.AdamTile
 #print axioms Rect.run_eq
 #print axioms Rect.rows_eq
 #print axioms split_iid
+#print axioms Grid.seed_law
+#print axioms Padded.initial
+#print axioms Padded.forward
+#print axioms Padded.transpose
+#print axioms Padded.step
 #print axioms Rect.seed_law
 #print axioms Rect.exec_eq
 #print axioms Rect.mul_backward_limit

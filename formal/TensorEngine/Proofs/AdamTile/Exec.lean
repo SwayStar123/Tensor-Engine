@@ -1,6 +1,7 @@
 /- The flat run on the joint iid seed equals the decoder of the actual
    interleaved GenX program. Thus the product test applies before tiling. -/
 import TensorEngine.Proofs.AdamTile.Law
+import TensorEngine.Proofs.AdamTile.Run
 import TensorEngine.Proofs.AdamNet.ProductLimit
 
 open MeasureTheory
