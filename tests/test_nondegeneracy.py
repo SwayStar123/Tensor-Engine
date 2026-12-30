@@ -1011,11 +1011,11 @@ def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen, monkeypa
 
     monkeypatch.setattr(onset, "_op_signs", observe)
     assert zero_at_init(graph)[1]["mul_1"] and onset.POS in signs["g"][0]
-    try:
+    if frozen:
         nd.onset(graph)
-    except DerivationError as error:
-        if frozen or "mul_1: whether it is zero after step 1" not in str(error):
-            raise
+    else:
+        with pytest.raises(DerivationError, match="mul_1: .*step 1"):
+            nd.onset(graph)
     assert all(onset.POS in s for s in signs["g"]) is frozen, (after.detach(), signs["g"])
     if frozen:
         d = derive_for(graph, SGD)
@@ -1037,6 +1037,8 @@ def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen, monkeypa
     with monkeypatch.context() as m:
         m.setattr(core, "_LIB", None)
         assert core.UNAVAILABLE in nd.onset(graph).stated
+        if not frozen:
+            assert "square" in changed_alone(graph, "g")
     graph.offset(gain, "difference", value=-initial)
     with pytest.raises(DerivationError, match="difference: computed from constants at init"):
         zero_at_init(graph)
@@ -1326,3 +1328,27 @@ def test_forward_zero_does_not_hide_a_moved_gain_from_a_late_gradient(monkeypatc
         assert (MOVED_VALUES in on.stated) == bool(stepping)
     monkeypatch.setattr(core, "_LIB", None)
     assert core.UNAVAILABLE in nd.onset(g, strict=False, stepping=("gain",)).stated
+
+
+def test_an_input_lost_before_first_motion_still_requires_support(monkeypatch):
+    """Only Z moves at step 1; when the gain and B move at step 2 their joint support is unknown.
+    The two paths in q cancel, so the premise on the candidate dates matters."""
+    from tensor_engine.onset import JOINT_MOTION
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    h = g.linear(x, d, "Z", zero_init=True)
+    b = g.linear(x, d, "B", zero_init=True)
+    a = g.gain(g.offset(h, "one", value=1.), "gain", (d,))
+    u = g.mul(a, b, "u")
+    g.loss(g.mul(h, a, "first"))
+    g.loss(g.mul(h, u, "second"))
+    clean = nd.onset(g)
+    assert clean.moved["gain"] == clean.moved["B"] == clean.nonzero["u"] == 2
+    assert clean.possible_only and JOINT_MOTION in clean.stated
+    v = g.mul(a, g.scale(b, Mono(), "negative", base_factor=-1.), "v")
+    g.loss(g.mul(h, g.add(u, v, "q"), "third"))
+    fault = nd.onset(g)
+    assert fault.possible_only and JOINT_MOTION in fault.stated
+    monkeypatch.setattr(core, "_LIB", None)
+    assert core.UNAVAILABLE in nd.onset(g).stated

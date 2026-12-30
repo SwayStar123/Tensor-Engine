@@ -22,6 +22,7 @@ known one value (`_values`: a zero plus a constant); a function traced as a comp
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from enum import Enum, auto
 from fractions import Fraction
 import contextvars
 from types import SimpleNamespace
@@ -230,13 +231,21 @@ class _Unevaluated:
     moved: bool = False     # depends on a conditional variation reading, not an unrestricted draw
 
 
+class _History(Enum):
+    """What remains of an earlier known-input reading, never its initial sign."""
+    ZERO = auto()
+    LIVE = auto()
+    MOVING = auto()
+    UNKNOWN = auto()     # operands ceased to be known before the parameter moved
+
+
 # Already live, but its operands are no longer known. No forward sign; later uses need PERSISTENT_SUPPORT.
 _LOST = _Unevaluated(frozenset(), True)
 
 
 @structural.scope()
 def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (), step: int = 0,
-            stated: set[Stated] | None = None, carried: dict[str, bool | None] | None = None) -> dict:
+            stated: set[Stated] | None = None, carried: dict[str, _History] | None = None) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero).
     The parameter at this step is its init (``initial`` zero flags) plus all changes through the step (``moved``).
     A constant the engine does not evaluate reads as unknown (not identically zero) only where its term certifies it
@@ -259,11 +268,11 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
         if mixed and stated is not None and carried is not None and op.output.name in carried:
             # First motion may coincide with losing the input certificate.
             previous = carried[op.output.name]
-            if previous is None and changed and not action:
+            if previous in (_History.ZERO, _History.UNKNOWN):
                 # Neither a known sign nor persistence. The entire mixed path is only a candidate.
-                stated.add(JOINT_MOTION)
-                return None
-            if previous is not None and (changed or previous):
+                if changed:
+                    stated.add(JOINT_MOTION)
+            elif changed or previous is _History.MOVING:
                 stated.update((PERSISTENT_SUPPORT, JOINT_MOTION))
                 return _LOST
         if mixed and not action:
@@ -308,11 +317,11 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
             name = op.output.name
             v = values[name]
             if isinstance(v, _Unevaluated):
-                carried[name] = v.moved or bool(carried.get(name))
+                carried[name] = _History.MOVING if v.moved or carried.get(name) is _History.MOVING else _History.LIVE
             elif v is ZERO_VALUE and op.param is not None and all(values[t.name] is not None for t in op.inputs):
-                carried[name] = None
-            else:
-                carried.pop(name, None)
+                carried[name] = _History.ZERO
+            elif name in carried:
+                carried[name] = _History.UNKNOWN
     return {name: None if isinstance(v, _Unevaluated) else v for name, v in values.items()}
 
 
@@ -1130,7 +1139,7 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
     zero = zero_params(graph, zero)
     initial = {p: p in zero for p in graph.params}
     moved: dict[str, int] = {}
-    carried: dict[str, bool | None] = {}   # known inputs: zero (None), live with (True) or without a motion premise
+    carried: dict[str, _History] = {}
     stated: set[Stated] = set() if core.available() else {core.UNAVAILABLE}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
