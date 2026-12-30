@@ -58,19 +58,20 @@ def _power(a):
 
 
 def _scaled(fn):
-    """``self fn alpha * other`` (add and sub's ``alpha``); torch's add to a bool result is a logical or."""
+    """``self fn alpha * other`` (add and sub's ``alpha``); torch's add to a bool result is a logical or, at alpha 1."""
     def law(a):
         if a["result"] == torch.bool:
-            return _or(_t(a["self"]), _t(a["other"]))
+            return _or(_t(a["self"]), _t(a["other"])) if a["alpha"] == 1 else None
         other = _t(a["other"])
         return co(fn, _t(a["self"]), other if a["alpha"] == 1 else co("mul", other, literal(a["alpha"])))
     return law
 
 
 def identity_cast(source: torch.dtype, target: torch.dtype | None) -> bool:
-    """Whether a dtype cast is read as the identity: to a floating dtype (None: unchanged), or of a bool (0 and 1, exact
-    in every dtype)."""
-    return target is None or target.is_floating_point or source == torch.bool
+    """Whether a dtype cast is read as the identity: to a floating dtype, none (None or the same), or of a bool (0 and 1)
+    to int32 or int64, whose later arithmetic does not wrap as a narrow or unsigned integer's does."""
+    return target in (None, source) or target.is_floating_point or (source == torch.bool
+                                                                   and target in (torch.int32, torch.int64))
 
 
 def _elu(a):
@@ -423,11 +424,12 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
         tensors = [v for v in a.values() if isinstance(v, Lowered)]
         key = packet(node.target)
         if key in REDUCTIONS:
-            x = tensors[0]
-            if not x.labels and node.args[0].meta["val"].dim():
-                raise FrontendError(f"{node.target}: a reduction of a fixed table read as one literal, which keeps no "
-                                    "extent")
-            dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim") or range(len(tensors[0].labels))
+            x, shape = tensors[0], node.args[0].meta["val"].shape
+            dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim") or range(len(shape))
+            # a literal keeps no labels; a broadcast against one leaves the literal's axes unlabelled
+            if shape and (not x.labels or any(shape[d] > 1 and x.labels[d] is None for d in dims)):
+                raise FrontendError(f"{node.target}: a reduction over an axis read as one entry (a fixed table read as "
+                                    "one literal), whose count is lost")
             counts = [math.prod(nodes[k].args[0].meta["val"].shape[d] for d in dims) for nodes in graphs]
             if val.dtype == torch.bool and node.args[0].meta["val"].dtype != torch.bool:
                 x = Lowered(_not(_equal({"self": x.term, "other": 0})), x.labels)

@@ -543,19 +543,25 @@ def test_a_sum_of_bools_saturates_as_torchs_does():
     body = lambda a: a * ((a > 0) + (a < 1))
     torch.testing.assert_close(_evaluate(body, x), body(x))
     assert _rules(body) == _rules(lambda a: a * ((a > 0) | (a < 1)))
+    with pytest.raises(FrontendError, match="no scalar law"):       # alpha=False drops the other operand
+        _rules(lambda a: a * torch.add(a > 0, a < 1, alpha=False))
 
 
 @pytest.mark.parametrize("cast, plain", [
     (lambda a: a.double().half().bfloat16().float().tanh(), lambda a: a.tanh()),
-    (lambda a: a * (a > 0).long() * (a > 0).int() * (a > 0).to(torch.uint8), lambda a: a * torch.relu(a) / 1),
+    (lambda a: a * (a > 0).long() * (a > 0).int(), lambda a: a * torch.relu(a) / 1),
 ])
 def test_a_floating_cast_and_a_cast_of_an_indicator_are_identities(cast, plain):
     assert _rules(cast) == _rules(plain)
 
 
-def test_a_cast_truncating_a_float_is_refused():
+@pytest.mark.parametrize("body", [
+    lambda a: a * a.to(torch.int32),
+    lambda a: a * (torch.neg((a > 8).to(torch.uint8)) + 0.5),      # uint8's -1 is 255
+])
+def test_a_cast_that_truncates_or_wraps_is_refused(body):
     with pytest.raises(FrontendError, match="casts a float tensor|no scalar law"):
-        _rules(lambda a: a * a.to(torch.int32))
+        _rules(body)
 
 
 def test_an_in_place_scalar_bound_clamp_states_the_tie_premise():
@@ -578,6 +584,7 @@ def test_a_sum_of_a_fixed_table_read_as_one_literal_is_refused():
     x, table = torch.randn(2, 3, 6), torch.ones(6)
     read = [aten_lowering.Lowered(term.Input(_LABELS, 0), list(_LABELS)),
             aten_lowering.Lowered(aten_lowering.literal(1.0), [])]
-    for body in (lambda x, c: x * (c * c).sum(), lambda x, c: x * c.sum(0)):
-        with pytest.raises(FrontendError, match="reduction of a fixed table"):
+    for body in (lambda x, c: x * (c * c).sum(), lambda x, c: x * c.sum(0),
+                 lambda x, c: (x.mean(-1, keepdim=True) * c).sum(-1, keepdim=True)):      # the table's axis
+        with pytest.raises(FrontendError, match="reduction over an axis read as one entry"):
             aten_lowering.to_term([aten_lowering.lower(body, [x, table])], read)
