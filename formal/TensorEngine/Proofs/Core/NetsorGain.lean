@@ -328,11 +328,12 @@ theorem Prog.val_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh
   exact Prog.cot_gainK hG he hh W v (okH := p.atInit.bwdHom) (fun j hj => Prog.bwd_gainK hG he W v j hj) hx hcH hd x
 
 /-- The abc rescalings with a gain: base constants `κ' n q` and draw factors `τ n q` whose product is `e n q` times
-    the base constant (`e = 1` the abc-symmetry), learning rates `τ² η`. -/
-structure BwdClass (μ : Model) (κ' η' τ e : ℕ → ℕ → ℝ) : Prop where
+    the base constant (`e = 1` the abc-symmetry), learning rates `τ² η`, no factor on a drawless constant. -/
+structure BwdClass (p : Prog) (μ : Model) (κ' η' τ e : ℕ → ℕ → ℝ) : Prop where
   pos : ∀ n q, 0 < e n q
   κ : ∀ n q, κ' n q * τ n q = e n q * μ.κ q
   η : ∀ n q, η' n q = τ n q ^ 2 * μ.η q
+  fix : ∀ n q, p.drawless q = true → τ n q = 1
 
 /-- A `HomGrad` row, at the rescaled model and scaled draws, has its mean square over `n · F²` converge to a
     positive limit, `F` the product of the constants' factors along its chain (`Prog.gainK`). -/
@@ -351,7 +352,7 @@ def BwdLift (p : Prog) (μ : Model) {I : (ℕ → ℝ≥0∞) → Prop} (κ' η'
 theorem Prog.HomGrad.lift {c : Cert} {t : String} {r : Row} (hc : compile c = .ok p) (h : p.HomGrad t r)
     (μ : Model) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) {κ' η' τ e : ℕ → ℕ → ℝ}
-    (hcl : BwdClass μ κ' η' τ e) (sinf : Fin μ.dOut → ℝ) (hsinf : sinf ≠ 0)
+    (hcl : BwdClass p μ κ' η' τ e) (sinf : Fin μ.dOut → ℝ) (hsinf : sinf ≠ 0)
     (hs : ∀ k, CvI I (matsLaw (p.matrices μ)) (fun n W => μ.loss (fun r' => κ' n p.scale *
       p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor μ.dOut (τ n)) W) r') k) (sinf k)) :
     BwdLift (I := I) p μ κ' η' τ e t := by
@@ -368,10 +369,10 @@ theorem Prog.HomGrad.lift {c : Cert} {t : String} {r : Row} (hc : compile c = .o
         ∑ k, (F n * S n W k) * p.val p.zeroVec (μ.unit (Pi.single k 1)) W t true x := fun n W x => by
     have h1 : p.val p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor μ.dOut (τ n)) W) t true x =
         p.val p.zeroVec (μ.scaleκ (e n)) W t true x :=
-      Prog.sgd_val (μ := μ.scaleκ (e n)) hc h.plain (τ n) (hcl.κ n) (hcl.η n) W 0 t true x
+      Prog.sgd_val (μ := μ.scaleκ (e n)) hc h.plain (τ n) (hcl.κ n) (hcl.η n) (hcl.fix n) W 0 t true x
     have h4 : ∀ k : Fin μ.dOut, p.gradAt (μ.scaleκ (e n)) W k = S n W k := fun k =>
       congrArg (fun a => μ.loss a k) (funext fun r' =>
-        (Prog.sgd_out (μ := μ.scaleκ (e n)) hc h.plain (τ n) (hcl.κ n) (hcl.η n) W 0 r').symm)
+        (Prog.sgd_out (μ := μ.scaleκ (e n)) hc h.plain (τ n) (hcl.κ n) (hcl.η n) (hcl.fix n) W 0 r').symm)
     refine h1.trans ((Prog.val_seed_linear (μ := μ.scaleκ (e n)) hG h.find h.row W x).trans
       (Finset.sum_congr rfl fun k _ => ((congrArg₂ (· * ·) (h4 k)
         (Prog.val_gainK hG (hcl.pos n) h.homog h.find h.row W (Pi.single k 1) x)).trans (by ring))))
@@ -403,7 +404,7 @@ theorem Prog.HomGrad.lift {c : Cert} {t : String} {r : Row} (hc : compile c = .o
 theorem Prog.HomGrad.lift_logits {c : Cert} {t : String} {r : Row} (hc : compile c = .ok p) (h : p.HomGrad t r)
     (μ : Model) (hμ : μ.Proved c)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
-    {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass μ κ' η' τ e)
+    {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass p μ κ' η' τ e)
     (hy : ∀ r : Fin μ.dOut, CvI I (matsLaw (p.matrices μ)) (fun n W => κ' n p.scale *
       p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor μ.dOut (τ n)) W) r) 0) :
     BwdLift (I := I) p μ κ' η' τ e t := by
@@ -421,7 +422,7 @@ theorem Prog.HomGrad.lift_logits {c : Cert} {t : String} {r : Row} (hc : compile
 theorem Prog.HomGrad.lift_value {c : Cert} {t : String} {r : Row} (hc : compile c = .ok p) (h : p.HomGrad t r)
     (μ : Model) (hμ : μ.Proved c) (hv : μ.TracedValue)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
-    {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass μ κ' η' τ e) :
+    {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass p μ κ' η' τ e) :
     BwdLift (I := I) p μ κ' η' τ e t := by
   obtain ⟨-, hne⟩ := Model.Proved.loss hc hμ
   refine h.lift hc μ hκ hI hcl (fun _ => 1) ?_ fun k => ?_
@@ -483,7 +484,7 @@ theorem Prog.out_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh
 theorem Prog.HomGrad.lift_bounded {c : Cert} {t : String} {r : Row} (hc : compile c = .ok p) (h : p.HomGrad t r)
     (μ : Model) (hμ : μ.Proved c)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
-    {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass μ κ' η' τ e) (B : ℝ)
+    {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass p μ κ' η' τ e) (B : ℝ)
     (hB : ∀ n, e n p.scale * p.atInit.readout.facK (e n) (p.atInit.gainK (e n)) ≤ B) :
     BwdLift (I := I) p μ κ' η' τ e t := by
   obtain ⟨hℓ, hne⟩ := Model.Proved.loss hc hμ
@@ -497,7 +498,7 @@ theorem Prog.HomGrad.lift_bounded {c : Cert} {t : String} {r : Row} (hc : compil
       fun n W => by
     have h1 : κ' n p.scale * p.out p.zeroVec (μ.rescale (κ' n) (η' n)) (scaleDraw (p.factor μ.dOut (τ n)) W) r =
         (μ.scaleκ (e n)).κ p.scale * p.out p.zeroVec (μ.scaleκ (e n)) W r :=
-      Prog.sgd_out (μ := μ.scaleκ (e n)) hc h.plain (τ n) (hcl.κ n) (hcl.η n) W 0 r
+      Prog.sgd_out (μ := μ.scaleκ (e n)) hc h.plain (τ n) (hcl.κ n) (hcl.η n) (hcl.fix n) W 0 r
     refine h1.trans ?_
     rw [Prog.out_gainK hG (hcl.pos n) h.homog h.readout W r]
     show e n p.scale * μ.κ p.scale * _ = _
@@ -515,7 +516,7 @@ theorem Prog.HomGrad.lift_bounded {c : Cert} {t : String} {r : Row} (hc : compil
 theorem bwdLimitOps_lift_bounded {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
     (hi : (limitOps c .backward)[i]? = some true) (μ : Model) (hμ : μ.Proved c)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
-    {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass μ κ' η' τ e) (B : ℝ)
+    {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass p μ κ' η' τ e) (B : ℝ)
     (hB : ∀ n, e n p.scale * p.atInit.readout.facK (e n) (p.atInit.gainK (e n)) ≤ B) :
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ BwdLift (I := I) p μ κ' η' τ e t := by
   obtain ⟨g, t, r, hg, hins, h⟩ := bwdLimitOps_homGrad hc hi

@@ -42,7 +42,7 @@ theorem gradLift_row {c : Cert} (hl : p.chainGauge = true) (hc : compile c = .ok
 theorem gradLimitOps_lift_bounded {c : Cert} (hc : compile c = .ok p) {i : ℕ}
     (hl : p.chainGauge = true) (hi : (limitOps c .gradient)[i]? = some true) (μ : Model) (hμ : μ.Proved c)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
-    {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass μ κ' η' τ e) (B : ℝ)
+    {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass p μ κ' η' τ e) (B : ℝ)
     (hB : ∀ n, e n p.scale * p.atInit.readout.facK (e n) (p.atInit.gainK (e n)) ≤ B) :
     ∃ g q, c.ops[i]? = some g ∧ g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
       BwdLift (I := I) p μ κ' η' τ e g.out := by

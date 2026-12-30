@@ -202,7 +202,7 @@ theorem ub_lift {c : Cert} (hc : compile c = .ok p) {j : ℕ} {why : ℕ → Opt
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     {y : ℕ → ℝ} (hy : Feasible (masked c.lp.rows (errors c)) y) (hd : DisjOk (splitsOf c (replays c)) y)
     (hpins : ∀ k ∈ c.ubPins (splitsOf c (replays c)) j, y k = solved c k)
-    {κ' η' τ : ℕ → ℕ → ℝ} (hcl : BwdClass μ κ' η' τ (gaugeGain c p y)) :
+    {κ' η' τ : ℕ → ℕ → ℝ} (hcl : BwdClass p μ κ' η' τ (gaugeGain c p y)) :
     ∃ g t, c.ops[i]? = some g ∧ g.ins = [t] ∧ BwdLift (I := I) p μ κ' η' τ (gaugeGain c p y) t := by
   obtain ⟨-, -, -, form', hform', hb⟩ := ubVerdict_none_bound c _ _ _ hub
   obtain rfl : form' = form := by simpa [hj] using hform'.symm
@@ -353,7 +353,7 @@ theorem report_relabel_sound {prior : List Solved} {c : Cert} {l : Lift} (hl : l
       ∃ op, src.site = some (op, .backward) ∧
       ∀ μ : Model, μ.Proved c → (∀ q < p.params.length, μ.κ q ≠ 0) → ∀ {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ},
         RateIdeal I s → ∀ y : ℕ → ℝ, Feasible (masked c.lp.rows (errors c)) y → DisjOk (splitsOf c (replays c)) y →
-        (∀ k ∈ pins, y k = solved c k) → ∀ {κ' η' τ : ℕ → ℕ → ℝ}, BwdClass μ κ' η' τ (gaugeGain c p y) →
+        (∀ k ∈ pins, y k = solved c k) → ∀ {κ' η' τ : ℕ → ℕ → ℝ}, BwdClass p μ κ' η' τ (gaugeGain c p y) →
           ∃ g t, c.ops[op]? = some g ∧ g.ins = [t] ∧ BwdLift (I := I) p μ κ' η' τ (gaugeGain c p y) t := by
   obtain ⟨⟨s0, hs0, hp0⟩, hall⟩ := (lifts_iff _ _).1 h
   obtain ⟨-, -, _, -, hm0⟩ := lifted_site (hall s0 hs0 hp0)
