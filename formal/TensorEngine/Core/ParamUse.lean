@@ -57,7 +57,7 @@ abbrev Readers := List (List Port)
 /-- Reverse topological order: an absent slot (including a forward reference) earns no credit. -/
 def mark (seen : Array Bool) (ports : List Port) : Array Bool :=
   seen.push (!ports.isEmpty && ports.all fun p =>
-    !p.outputs.isEmpty && ((p.paired && p.arity > 1) ||
+    !p.outputs.isEmpty && (p.outputs.all fun j => j < seen.size) && ((p.paired && p.arity > 1) ||
       (p.arity == 1 && p.outputs.all fun j => seen[j]? == some true)))
 
 def features (g : Readers) (slots : Axes) : Bool :=

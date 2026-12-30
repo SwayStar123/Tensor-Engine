@@ -66,6 +66,7 @@ theorem outer {r c g x : Axes} (h : split r c g x) {α : Type} [Mul α]
 inductive Feature (g : Readers) : Nat → Prop where
   | intro {i ports} (row : g[i]? = some ports) (live : ports ≠ [])
       (kept : ∀ p ∈ ports, p.outputs ≠ [])
+      (earlier : ∀ p ∈ ports, ∀ j ∈ p.outputs, j < i)
       (role : ∀ p ∈ ports, (p.paired = true ∧ 1 < p.arity) ∨ p.arity = 1)
       (carry : ∀ p ∈ ports, p.arity = 1 → ∀ j ∈ p.outputs, Feature g j) :
       Feature g i
@@ -86,7 +87,8 @@ private theorem sweep {g : Readers} (todo : Readers) (done : Readers) (seen : Ar
       subst i
       simp only [Option.some.injEq, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
         List.all_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq] at hi
-      refine .intro (ports := ports) ?_ hi.1 (fun p hp => (hi.2 p hp).1) ?_ ?_
+      refine .intro (ports := ports) ?_ hi.1 (fun p hp => (hi.2 p hp).1.1)
+        (fun p hp => (hi.2 p hp).1.2) ?_ ?_
       · simp [split, size]
       · intro p hp
         exact (hi.2 p hp).2.imp_right And.left
