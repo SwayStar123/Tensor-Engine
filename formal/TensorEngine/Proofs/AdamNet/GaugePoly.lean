@@ -44,10 +44,10 @@ private lemma poly_pass (t : ℕ) (hw : ∀ v, GenPL fun u z => net.vecW s (u,z)
   | _ k ih =>
   have hr := hp.ins b
   rcases hi : net.ins b with ⟨m,e⟩ | ⟨m,e⟩ | e | ⟨e,f⟩
-  · simp only [rowVal_of_fwd hi, fbR, hi]
-    exact (genPL_col _).sub (genPL_mul (genPL_const _) (genPL_ev _))
-  · simp only [rowVal_of_bwd hi, fbR, hi]
-    exact (genPL_col _).sub (genPL_mul (genPL_const _) (genPL_ev _))
+  · simp only [rowVal_of_fwd hi, outputW, hi]
+    exact (genPL_mul (genPL_const _) (genPL_col _)).sub (genPL_mul (genPL_const _) (genPL_ev _))
+  · simp only [rowVal_of_bwd hi, outputW, hi]
+    exact (genPL_mul (genPL_const _) (genPL_col _)).sub (genPL_mul (genPL_const _) (genPL_ev _))
   · simp only [rowVal_of_row hi]
     rw [hi] at hr
     refine RE.poly_eval (fun a => ?_) hm hw e hr
@@ -77,7 +77,7 @@ lemma Poly.readW (t : ℕ) {e : RE Tag Vec} (he : e.Poly) : GenPL fun u z => net
 
 variable {d : ℕ} {u z v w : (Fin d → ℝ) → ℕ → ℝ}
 
-private lemma shift_pl (hu : ∀ i, Plx fun x => u x i) (hz : ∀ i, Plx fun x => z x i)
+lemma shift_pl (hu : ∀ i, Plx fun x => u x i) (hz : ∀ i, Plx fun x => z x i)
     (hv : ∀ i, Plx fun x => v x i) (hw : ∀ i, Plx fun x => w x i) (k : Mat) (t : ℕ) :
     Plx fun x => net.shiftW s k t (u x,z x) (v x,w x) := by
   refine offset_pl (net.acfg (net.meps k)) (s.mat k) (net.mlr k) hp.β₂pos hp.β₂lt (hp.meps k)
@@ -106,8 +106,8 @@ private lemma input_pl (j : ℕ) : GenPL fun u z => net.inputW s j (u,z) := by
     exact genPL_const _
   have h := hp.ins a
   cases hi : net.ins a <;> rw [hi] at h <;> simp only [inputW, hl, hi]
-  · exact genPL_mul (genPL_const _) (hp.readW s t h)
-  · exact genPL_mul (genPL_const _) (hp.readW s t h)
+  · exact hp.readW s t h
+  · exact hp.readW s t h
   all_goals exact genPL_const _
 
 lemma Poly.decodeW (T t : ℕ) {e : RE Tag Vec} (he : e.Poly) : Plx (net.decodeW s T t e) :=

@@ -70,7 +70,7 @@ private lemma slot_correct (a : Tag) (b : ℕ) (hb : b ≤ 2 * net.K T)
     (ha : net.slot a t < b / 2) (i : Fin n) :
     let S := net.executedW s T W t
     let x := net.beforeW s T W b hb i
-    net.fbR x.1 x.2 t a = net.fbW S.W S.w a i ∧
+    net.outputW s x t a = net.fbW S.W S.w a i ∧
     net.momR x.2 t a = net.momW S.W S.w a := by
   induction h : net.N.rk a using Nat.strong_induction_on generalizing a b i with
   | _ k hk =>
@@ -81,8 +81,7 @@ private lemma slot_correct (a : Tag) (b : ℕ) (hb : b ≤ 2 * net.K T)
         fun v => (net.executedW s T W t).w v l :=
       funext fun v => vec_correct ih hc (ready_at a c hca) v l
     unfold readW trainedW reW
-    simp only [show (fun v => net.vecW s (net.beforeW s T W c hc l) v t) =
-      (fun v => (net.executedW s T W t).w v l) from hw]
+    rw [hw]
     exact ev_congr hwf _ (fun d hd =>
       (hk _ (h ▸ hd) d c hc ((slot_lt_slot_rk hd t).trans_le hca) l rfl).1)
       (fun d hd => (hk _ (h ▸ hd) d c hc ((slot_lt_slot_rk hd t).trans_le hca) l rfl).2) hreads
@@ -93,7 +92,7 @@ private lemma slot_correct (a : Tag) (b : ℕ) (hb : b ≤ 2 * net.K T)
   rcases hi : net.ins a with ⟨m,e⟩ | ⟨m,e⟩ | e | ⟨e,f⟩ <;> rw [hi] at hr
   · have hx := he hr h0 (by omega)
     have hy := he hr h1 (by omega)
-    simp only [fbR, momR, hi, fbW, momW, pass_fwd hwf _ _ hi,
+    simp only [outputW, momR, hi, fbW, momW, pass_fwd hwf _ _ hi,
       beforeW_col s W hb ha, beforeW_event s W hb ha, pTr_fwd hi, pMat_fwd T hi,
       Bool.false_eq_true, ↓reduceIte, inputW, pairW, lab_slot, hx, hy, and_true]
     have H := act_of_entry (net.mlr m)
@@ -104,11 +103,12 @@ private lemma slot_correct (a : Tag) (b : ℕ) (hb : b ≤ 2 * net.K T)
     simp only [Ops.linear_apply]
     refine Eq.trans ?_ H.symm
     unfold W0 trainedW
+    rw [← mul_assoc, Finset.mul_sum]
     congr 2
     exact sum_congr rfl fun j _ => by ring
   · have hx := he hr h0 (by omega)
     have hy := he hr h1 (by omega)
-    simp only [fbR, momR, hi, fbW, momW, pass_bwd hwf _ _ hi,
+    simp only [outputW, momR, hi, fbW, momW, pass_bwd hwf _ _ hi,
       beforeW_col s W hb ha, beforeW_event s W hb ha, pTr_bwd hi, pMat_bwd T hi,
       ↓reduceIte, inputW, pairW, lab_slot, hx, hy, and_true]
     have H := actT_of_entry (net.mlr m)
@@ -119,12 +119,13 @@ private lemma slot_correct (a : Tag) (b : ℕ) (hb : b ≤ 2 * net.K T)
     simp only [Ops.linearT_apply]
     refine Eq.trans ?_ H.symm
     unfold W0 trainedW
+    rw [← mul_assoc, Finset.mul_sum]
     congr 2
     exact sum_congr rfl fun j _ => by ring
-  · simp only [fbR, momR, hi, fbW, momW, pass_row _ _ hi, Pi.zero_apply, and_self]
+  · simp only [outputW, momR, hi, fbW, momW, pass_row _ _ hi, Pi.zero_apply, and_self]
   · have hx := he hr.1 h0 (by omega)
     have hy := he hr.2 h0 (by omega)
-    simp only [fbR, momR, hi, fbW, momW, pass_mom hwf _ _ hi, Pi.zero_apply, beforeW_event s W hb ha,
+    simp only [outputW, momR, hi, fbW, momW, pass_mom hwf _ _ hi, Pi.zero_apply, beforeW_event s W hb ha,
       pairW, lab_slot, hx, hy, trainedW, and_self]
 
 end Step
@@ -151,5 +152,34 @@ theorem decodeW_exec (hwf : net.WF) (s : Schedule Mat Vec) {t : ℕ} (ht : t ≤
   simpa only [Ready, Nat.mul_div_cancel_left _ (show 0 < 2 by decide)] using
     And.intro (vslot_lt_K (net := net) T)
       (fun r (hr : r < t+1) a => slot_lt_K (net := net) (Nat.le_trans (Nat.le_of_lt_succ hr) ht) a)
+
+/-- The bare column is available even when a step erases the entire old draw. -/
+lemma bare_col (hwf : net.WF) (s : Schedule Mat Vec) (ht : t ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec}
+    (ha : net.ins a = .fwd k e) (W : Idx (net.nMat T) n → ℝ) (i : Fin n) :
+    (net.beforeW s T W _ le_rfl i).1 (net.slot a t) =
+      Ops.linear (1 / Real.sqrt n) (net.W0 T W k) (net.trainedW s T W t e) i := by
+  have ha' := slot_lt_K (net := net) ht a
+  have hb : 2 * net.slot a t + 1 ≤ 2 * net.K T := by omega
+  have ih : ∀ r < t, net.Correct s T W r := fun r _ => correct hwf r
+  have hr := hwf a
+  rw [ha] at hr
+  have he (l : Fin n) : net.readW s (net.beforeW s T W _ hb l) t e = net.trainedW s T W t e l := by
+    have hu := funext fun v => vec_correct ih hb (ready_at a _ (by omega)) v l
+    unfold readW trainedW reW
+    rw [hu]
+    exact ev_congr hwf _ (fun d hd =>
+      (slot_correct ih hwf d _ hb ((slot_lt_slot_rk hd t).trans_le (by omega)) l).1)
+      (fun d hd => (slot_correct ih hwf d _ hb ((slot_lt_slot_rk hd t).trans_le (by omega)) l).2) hr
+  rw [beforeW_col (net := net) (T := T) (j := net.slot a t) s W le_rfl (by omega)]
+  simp only [pTr_fwd ha, pMat_fwd T ha, Bool.false_eq_true, ↓reduceIte, inputW, lab_slot, ha, he, W0]
+
+lemma entryW (hwf : net.WF) (s : Schedule Mat Vec) (ht : t ≤ T)
+    (W : Idx (net.nMat T) n → ℝ) (k : Mat) (i j : Fin n) :
+    (net.executedW s T W t).W k i j =
+      (s.mat k).retain (net.mlr k) t * net.W0 T W k i j - net.mlr k / Real.sqrt n *
+        net.shiftW s k t (net.beforeW s T W _ le_rfl i) (net.beforeW s T W _ le_rfl j) := by
+  apply shift_correct (fun r _ => correct hwf r) le_rfl _ k i j
+  simp only [Ready, Nat.mul_div_cancel_left _ (show 0 < 2 by decide)]
+  exact ⟨vslot_lt_K T, fun r hr a => slot_lt_K (hr.le.trans ht) a⟩
 
 end TensorEngine.Programs.AdamNet.Net

@@ -1,5 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.AdamNet.GaugeOwn
 import TensorEngine.Proofs.AdamNet.GaugeWitness
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.Alternative
@@ -1061,6 +1062,9 @@ namespace TensorEngine.Programs.AdamNet
 #print axioms Net.decodeW_exec
 #print axioms Net.Poly.kernelW
 #print axioms Net.avg_limitW
+#print axioms Net.own_limitW
+#print axioms Net.mom_limitW
+#print axioms Net.vown_avgW
 #print axioms Net.mul_backward_limitW
 #print axioms Net.raw_mul_backward_rule
 #print axioms Net.unit_productW

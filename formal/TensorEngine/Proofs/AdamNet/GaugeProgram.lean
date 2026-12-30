@@ -1,6 +1,7 @@
 /- The AdamW tape. Reuse Net's layout and its interleaved Outer registers.
-   In the odd line the draw sees the retained input. The even line sees
-   the ORIGINAL input, and retains each Adam displacement separately. -/
+   The odd column stores the original draw on the input (also needed
+   for own-update tests); retain it at read time. The even register
+   averages the separately retained Adam displacements. -/
 import TensorEngine.Proofs.AdamNet.GaugeRun
 import TensorEngine.Proofs.AdamNet.ProductExec
 
@@ -20,17 +21,23 @@ def tape (b : ℕ) (x : Fin (b + b) → ℝ) : Tape := (cols b x, events b x)
 variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec]
   (net : Net Tag Mat Vec) (s : Schedule Mat Vec)
 
+def outputW (x : Tape) (t : ℕ) (a : Tag) :=
+  match net.ins a with
+  | .fwd k _ | .bwd k _ =>
+    (s.mat k).retain (net.mlr k) t * x.1 (net.slot a t) - net.mlr k * x.2 (net.slot a t)
+  | _ => 0
+
 def vecW (x : Tape) (v : Vec) (t : ℕ) : ℝ :=
   (s.vec v).retain (net.vlr v) t * net.initR x.1 v -
     net.vlr v * (s.vec v).offset (net.vlr v) (net.acfg (net.veps v)) (fun r =>
       if _h : r < t then
-        let eval := net.ev (net.fbR x.1 x.2 r) (net.momR x.2 r) (fun w => vecW x w r)
+        let eval := net.ev (net.outputW s x r) (net.momR x.2 r) (fun w => vecW x w r)
         ∑ p, eval ((net.vgrad v).l p) * eval ((net.vgrad v).r p)
       else 0) t
 termination_by t
 
 def readW (x : Tape) (t : ℕ) :=
-  net.ev (net.fbR x.1 x.2 t) (net.momR x.2 t) (fun v => net.vecW s x v t)
+  net.ev (net.outputW s x t) (net.momR x.2 t) (fun v => net.vecW s x v t)
 
 /-- Both gradients use the same decoder, even in a transposed read. -/
 def gradW (x y : Tape) (g : Outer Tag Vec) (r : ℕ) :=
@@ -62,7 +69,7 @@ def inputW (j : ℕ) (x : Tape) : ℝ :=
   | none => 1
   | some (a,t) =>
     match net.ins a with
-    | .fwd k e | .bwd k e => (s.mat k).retain (net.mlr k) t * net.readW s x t e
+    | .fwd _ e | .bwd _ e => net.readW s x t e
     | _ => 1
 
 def kernelW : Kern ordM := fun b x y =>

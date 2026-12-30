@@ -2184,8 +2184,9 @@ Lean itself, which is noncomputable over ℝ).
   attains both with unit input and unit output cotangent, not a trained residual stream.
 - Proved in Lean (lemmas, no credit change): `Net.gauge_transport` conjugates the stored AdamW state
   to `runW` under `Powers.Fits`; `Net.decodeW_exec`, `avg_limitW` and `raw_mul_backward_rule` extend the
-  PL result to deterministic per-step/group rates and decay. `SwiGLU.scheduled` witnesses positive trained
-  energy. Open: bind the trainer and prove its supplied outer gradients for the compiled trace.
+  PL result to deterministic per-step/group rates and decay. `mom_limitW`, `own_limitW` and `vown_avgW`
+  cover moments and own updates. `SwiGLU.scheduled` witnesses positive trained energy. Open: bind the
+  trainer and prove its supplied outer gradients for the compiled trace.
 - [ ] Traced Adam products: first prove the bound graph compiles to these executed rows in the checked
   gauge, and joint support for moving gate inputs and cotangents. GIA is not discharged.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
