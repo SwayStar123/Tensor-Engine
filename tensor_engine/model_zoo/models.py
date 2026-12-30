@@ -45,7 +45,7 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
 
     Attention's logit scale is a free multiplier: the engine derives it.
     """
-    g = Graph()
+    g = Graph(paired_features=True)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads = g.dim("heads", width=1) if scale_heads else g.dim("heads")
     head_dim = g.dim("head_dim") if scale_heads else g.dim("head_dim", width=1)
@@ -98,7 +98,7 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     ``final_norm=False``: the head reads the pre-norm stream directly (no ``ln_f``).
     """
     from tensor_engine import Mono
-    g = Graph(positions=positions or Mono())
+    g = Graph(positions=positions or Mono(), paired_features=True)
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads = g.dim("heads", width=1) if scale_heads else g.dim("heads")
     head_dim = g.dim("head_dim") if scale_heads else g.dim("head_dim", width=1)

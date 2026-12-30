@@ -162,6 +162,7 @@ def proved : List (String × List String) :=
       "budget_sound"]).map ("TensorEngine.Core.InitMoment." ++ ·)),
    ("fold", ["TensorEngine.Core.Fold.decide_sound"]),
    ("fold.history", ["TensorEngine.Core.Fold.history_sound"]),
+   ("param.features", ["TensorEngine.Core.ParamUse.features_sound"]),
    ("param.support", ["TensorEngine.Core.ParamUse.coverage", "TensorEngine.Core.ParamUse.orientation",
      "TensorEngine.Core.ParamUse.outer"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
@@ -262,6 +263,7 @@ def query (request : String) : Except String String :=
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "init.moment" => InitMoment.run.run' tokens.tail
+    | some "param.features" => ParamUse.runFeatures.run' tokens.tail
     | some "param.support" => ParamUse.run.run' tokens.tail
     | some "spectral-token" => match tokens.tail with
       | rows :: cols :: count :: seq :: axes =>

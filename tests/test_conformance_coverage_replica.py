@@ -113,7 +113,8 @@ def _refusals(model: str, ratio: int, held: frozenset) -> dict[str, str]:
     found = {}
     for name, rule in rules.items():
         try:
-            require_branch(rule, ratios, COEFFICIENTS, held)
+            # Compare the same one-step horizon, isolating the width premises from token-budget inference.
+            require_branch(rule, ratios, COEFFICIENTS, held, steps=(1, 1))
         except DerivationError as error:
             found[name] = str(error)
     return found

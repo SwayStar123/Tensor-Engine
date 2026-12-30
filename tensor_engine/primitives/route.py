@@ -56,7 +56,7 @@ from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
-from ..param_geometry import EVERY, UNRECORDED, op_share, step_uses
+from ..param_geometry import EVERY, UNRECORDED, op_share, step_positions, step_uses
 from ..defn import reads, selection, term
 from ..defn.selected_updates import spreads, update_stated
 from ..defn import rules as exponents
@@ -563,21 +563,28 @@ class Run:
 Steps = Run | Fraction | tuple[Fraction, Fraction] | None     # `SelectionTail.refusal`'s runs
 
 
+def _position_refusal(reference, target, positions: Collection[str] | None) -> str | None:
+    """Why the trainer's D/B clock alone does not determine the target step count."""
+    axes = set(reference) | set(target) if positions is None else positions
+    if per_step := sorted(axis for axis in axes if (positions is None or axis != "batch")
+                          and _moves(reference, target, ((axis, Fraction(1)),))):
+        return (f"the run's steps at the target are not derived: its tokens per optimizer step "
+                f"{'may move' if positions is None else 'move'} along {per_step} beyond D / B (declare each "
+                "build's steps)")
+    return None
+
+
 def executed_steps(reference, target, steps: Steps,
                    positions: Collection[str] | None) -> tuple[Fraction, Fraction] | str:
     """The executed steps of the builds at ``reference`` and ``target`` from ``steps`` (`SelectionTail.refusal`), or
-    why they are not known. ``positions``: the axes the positions per step grow along (None: not known, so any axis
-    off D / B), whose move a Run or a bare T does not see."""
+    why they are not known. ``positions``: the axes of growth per step. Only a known batch factor is already
+    counted in D / B. Unknown growth may overlap even a training axis."""
     if steps is None:
         return "the run's steps are not declared (base_steps)"
     if isinstance(steps, tuple):
         return Fraction(steps[0]), Fraction(steps[1])
-    axes = set(reference) | set(target) if positions is None else positions
-    if per_step := sorted(axis for axis in axes if axis not in dict(RUN_STEPS)
-                          and _moves(reference, target, ((axis, Fraction(1)),))):
-        return (f"the run's steps at the target are not derived: its tokens per optimizer step "
-                f"{'may move' if positions is None else 'move'} along {per_step}, not the batch (declare each "
-                "build's steps)")
+    if reason := _position_refusal(reference, target, positions):
+        return reason
     if not isinstance(steps, Run):      # a bare T: the same D / B executes the same steps under any rule
         if _moves(reference, target, RUN_STEPS):
             return ("the run's executed steps at the target are not derived: its trainer's rule for them is not "
@@ -631,6 +638,9 @@ class SelectionTail:
     members: Count
     why: str | None = None
     blind: tuple[str, ...] = ()
+    # Trainer clock T, distinct from the local position count P. Bound by the enclosing Rule on load.
+    run_positions: frozenset[str] | None = None
+    position_law: tuple[Stated, ...] = ()
 
     @property
     def axes(self) -> tuple[str, ...]:
@@ -640,7 +650,7 @@ class SelectionTail:
 
     @property
     def under(self) -> tuple[Stated, ...]:
-        return (BALANCED_EXPOSURE,) + ((LIMITING_MEMBER_TAIL,) if self.why is None else ())
+        return (BALANCED_EXPOSURE,) + ((LIMITING_MEMBER_TAIL,) if self.why is None else ()) + self.position_law
 
     def _inside(self, ratios, steps: Terms) -> bool | None:
         """Whether a build at ``ratios`` (to the base build), its run of ``steps``, lies in the region (its boundary
@@ -658,18 +668,17 @@ class SelectionTail:
                 raise
             return None
 
-    def _runs(self, reference, target, steps: Steps) -> tuple[Fraction, Fraction] | str:
-        """Each build's `executed_steps`, or why they are not known for this tail's positions."""
-        return executed_steps(reference, target, steps, [axis for axis, order in self.positions[1] if order])
-
     def refusal(self, reference, target, steps: Steps) -> str | None:
         """Why its eps does not transfer from a build at ``reference`` to one at ``target`` (ratios to the base build;
         None: it does). ``steps``: a `Run`, each build's executed steps by its trainer's rule; or each build's own
         (T_reference, T_target); a bare T only at the same horizon; None: undeclared. Refused: a move along a
-        `blind` axis; else none where the builds read the same counts over the same steps; else an unlocated tail, runs
+        `blind` axis or one moving the run's positions without explicit step counts. The local
+        ``positions`` determine c, never T. Else none for the same counts over the same steps; else an unlocated tail, runs
         whose steps are not known, or a build outside the region or whose region test is undecided."""
         if blind := [axis for axis in self.blind if _moves(reference, target, ((axis, Fraction(1)),))]:
             return f"its counts have no traced law along {blind}"
+        if not isinstance(steps, tuple) and (reason := _position_refusal(reference, target, self.run_positions)):
+            return reason
         counts = not any(_moves(reference, target, orders)
                          for _, orders in (self.selected, self.positions, self.members))
         horizon = (steps[0] == steps[1] if isinstance(steps, tuple)
@@ -678,7 +687,7 @@ class SelectionTail:
             return None
         if self.why is not None:
             return f"unlocated: {self.why}"
-        runs = self._runs(reference, target, steps)
+        runs = executed_steps(reference, target, steps, self.run_positions)
         if isinstance(runs, str):
             return runs
         inside = {name: self._inside(build, [(run, Fraction(1))])
@@ -709,7 +718,7 @@ class SelectionTail:
                 f"{2 / TAIL_SHORTFALL ** 2} ln(N T / {float(TAIL_CHANCE):g}) ({counts})")
 
 
-def eps_selections(d, optimizer) -> dict[str, tuple[SelectionTail, ...]]:
+def eps_selections(d, optimizer, *, budget=None) -> dict[str, tuple[SelectionTail, ...]]:
     """By parameter whose step has an eps (`solve.eps_params`), where its eps operand reads its base regime: a
     `SelectionTail` per use a gradient reaches (`Derivation.trained_uses`), none where one of them carries no route's
     selection or one selecting every member (every unit live at every step). A damped row reads the limiting member
@@ -725,11 +734,15 @@ def eps_selections(d, optimizer) -> dict[str, tuple[SelectionTail, ...]]:
         if ops and all("support_over" in op.attrs and op_share(op) != EVERY for op in ops):
             r = d.params[name]
             coupled = optimizer.gradient_coupled_l2_for(r.param, r.geometry)
-            found[name] = tuple(dict.fromkeys(_tail(op, d.graph, coupled) for op in ops))
+            if budget is None:
+                law = []
+                positions = step_positions(d.graph, stated=law)
+                budget = positions, tuple(law)
+            found[name] = tuple(dict.fromkeys(_tail(op, d.graph, coupled, budget) for op in ops))
     return found
 
 
-def _tail(op: Op, graph: Graph, coupled: bool) -> SelectionTail:
+def _tail(op: Op, graph: Graph, coupled: bool, budget) -> SelectionTail:
     """``op``'s `SelectionTail`; unlocated under coupled L2 or where its exposure or a base count is unrecorded."""
     over, (uses, base) = op.attrs["support_over"], step_uses(op, graph)
     terms = _selected(op, uses, base)
@@ -737,7 +750,7 @@ def _tail(op: Op, graph: Graph, coupled: bool) -> SelectionTail:
     counts = _count(size, selected), _count(uses, base), _count(over.size, over.base_size)
     why = ("coupled L2's operand g + lambda W" if coupled else
            "its counts' base values are not recorded" if None in (c[0] for c in counts) else None)
-    return SelectionTail(op.output.name, *counts, why, tuple(sorted(graph.blind_axes)))
+    return SelectionTail(op.output.name, *counts, why, tuple(sorted(graph.blind_axes)), *budget)
 
 
 def member_values(op: Op) -> bool:
