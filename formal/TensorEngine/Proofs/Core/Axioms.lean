@@ -419,7 +419,6 @@ namespace TensorEngine.Core.Netsor
 #print axioms Projection.rows_law
 #print axioms Projection.pack_law
 #print axioms limitOps_atInputs
-#print axioms compile_band
 #print axioms Inputs.compile_factor
 #print axioms Inputs.compile_stationary
 #print axioms Inputs.Data.factor_leaf

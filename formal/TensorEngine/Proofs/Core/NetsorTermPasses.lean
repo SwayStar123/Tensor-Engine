@@ -2245,7 +2245,9 @@ theorem compile_band {c : Cert} {p : Prog} (hc : compile c = .ok p) {g : GOp}
     simp
   have h := List.findSome?_eq_none_iff.mp (widthOnly_sums hw hm hu _ hn') l hl
   have hk : (labelOf u.term l).extent = .lit 1 ∨ (positionBands c).read g u l = true := by
-    rcases hs with hs | hs <;> simpa [hs] using h
+    by_cases h1 : (labelOf u.term l).extent = .lit 1
+    · exact Or.inl h1
+    · rcases hs with hs | hs <;> simp [hs] at h <;> exact Or.inr (h h1)
   obtain ⟨k, hk, hp⟩ : ∃ k, positionSize (domainTable c).read g u l = some k ∧ 0 < k := by
     rcases hk with h1 | hb
     · exact ⟨1, by simp [positionSize, h1], by decide⟩
@@ -2365,6 +2367,7 @@ theorem compile_domains {c : Cert} {p : Prog} (hc : compile c = .ok p) :
 #print axioms domainFault_sound
 #print axioms compile_domains
 #print axioms widthOnly_local
+#print axioms compile_band
 #print axioms compile_positionLocal
 #print axioms axOf_unit
 #print axioms compile_ext
