@@ -5,17 +5,17 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import CoreUnavailableWarning, DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAM, MUON, SGD, Graph, Mono, copies, derive, derive_for, parameterize, primitives, rule_memo,
-                           rules, solve)
+from tensor_engine import (ADAM, MUON, SGD, Graph, Mono, copies, core, derive, derive_for, parameterize, primitives,
+                           rule_memo, rules, solve)
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.exponents import Affine, Var, mono_max
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, GROWN_MAP_ATTAINMENT,
                                        LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
-from tensor_engine.onset import MOVED_VALUES, DegenerateInit, loss_ignored, orders, zero_at_init
+from tensor_engine.onset import MOVED_VALUES, DegenerateInit, changed_alone, loss_ignored, orders, zero_at_init
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.lp import verify
 from tests.cached import cache
@@ -959,7 +959,7 @@ def test_a_reading_cached_under_a_deferred_refusal_is_not_served_after_it():
 
 
 @pytest.mark.parametrize("initial, frozen", [(1., False), (2., False), (1., True)])
-def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen):
+def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen, monkeypatch):
     """h waits for b's first step. At theta_1 only a frozen gain is still a known nonzero multiplier
     of b: the product of two updates needs a joint support law, not the gain's initial positivity."""
     import torch
@@ -1014,6 +1014,11 @@ def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen):
     gain = graph.tensors["mul"]
     graph.mul(gain, gain, "square")
     assert not zero_at_init(graph)[1]["square"]
+    if not frozen:
+        assert "square" in changed_alone(graph, "g")
+    with monkeypatch.context() as m:
+        m.setattr(core, "_LIB", None)
+        assert core.UNAVAILABLE in nd.onset(graph).stated
     graph.offset(gain, "difference", value=-initial)
     with pytest.raises(DerivationError, match="difference: computed from constants at init"):
         zero_at_init(graph)
@@ -1022,7 +1027,6 @@ def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen):
 def test_a_moved_zero_override_does_not_recover_the_declared_gain(monkeypatch):
     """q = (g * (1 + Zx) - 1) + 1: the declared start is ones, but g and Z start at zero.
     At step one only g has moved; the offsets preserve its variation."""
-    from tensor_engine import core
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("in")), d, "Z")
@@ -1040,18 +1044,21 @@ def test_a_moved_zero_override_does_not_recover_the_declared_gain(monkeypatch):
     assert core.UNAVAILABLE in fallback.stated and MOVED_VALUES not in fallback.stated
 
 
-def test_a_moved_draw_needs_preserved_variation_at_known_inputs():
+def test_a_moved_draw_needs_preserved_variation_at_known_inputs(monkeypatch):
     g = Graph()
     d = g.dim("d", width=1)
     h = g.zero(g.input("x", d, encoding="dense"), "zeros")
     g.loss(g.bias(h, "b", zero_init=False))
     on = nd.onset(g)
     assert on.moved["b"] == 1 and MOVED_VALUES in on.stated
+    with monkeypatch.context() as m:
+        m.setattr(core, "_LIB", None)
+        assert core.UNAVAILABLE in nd.onset(g).stated
     g.freeze("b")
     assert MOVED_VALUES not in nd.onset(g).stated
 
 
-def test_a_gain_moved_before_its_first_live_gradient_charges_the_derivation():
+def test_a_gain_moved_before_its_first_live_gradient_charges_the_derivation(monkeypatch):
     """Only coupled decay moves the gain while Z is still zero, so the recurrence needs the motion
     premise at step one even though the gradient-only onset never does."""
     from tensor_engine.calculus import Assignment, Chain, Elementwise
@@ -1068,3 +1075,9 @@ def test_a_gain_moved_before_its_first_live_gradient_charges_the_derivation():
     result = derive_for(g, opt)
     assert MOVED_VALUES in orders(result, opt).stated
     assert MOVED_VALUES in result.stated and MOVED_VALUES in result.param_stated["gain"]
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.warns(CoreUnavailableWarning), rule_memo.scope(fresh=True):
+        fallback = derive_for(g, opt)
+    assert core.UNAVAILABLE in fallback.stated
+    with pytest.raises(DerivationError, match="verified core"):
+        orders(fallback, opt)

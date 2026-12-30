@@ -1080,7 +1080,7 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
                    sorted(set(graph.params) - used), list(eps_dominated(graph, zero)),
                    sorted(p for p, prm in graph.params.items() if not prm.trainable), block_null(graph, zero), tied,
-                   copied, {p: moved.get(p) for p in graph.params}, tuple(stated))
+                   copied, {p: moved.get(p) for p in graph.params}, tuple(sorted(stated, key=lambda s: s.name)))
     return result.check() if strict else result
 
 

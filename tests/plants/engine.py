@@ -953,6 +953,29 @@ def _constant_stream(constant: bool = True) -> Graph:
     return g
 
 
+def _moved_sum(tied: bool) -> Graph:
+    """The negative of a moved bias plus itself (exact cancellation), or plus a separate bias."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    b = g.bias(g.zero(x, "zeros"), "b")
+    diff = g.bias(g.scale(b, Mono(), "minus", base_factor=-1.), "diff", param_name="b" if tied else "c")
+    g.loss(g.add(diff, g.mul(x, b, "xb"), "out"))
+    return g
+
+
+def _moved_action(fixed: bool) -> Graph:
+    """A moved matrix on fixed ones, or on a second moved operand whose support is not known."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    h = g.zero(x, "zeros")
+    b = g.bias(h, "b")
+    a = g.offset(h if fixed else b, "a", value=1.)
+    g.loss(g.add(g.linear(a, d, "W", zero_init=True), g.mul(x, b, "xb"), "out"))
+    return g
+
+
 def _stepping_gain() -> Graph:
     """With a stopped gradient, only a step independent of it can invalidate the gain's initial sign."""
     g = Graph()
@@ -1009,6 +1032,8 @@ def _zeroed_draw() -> Graph:
 STRUCTURE = {
     "tensor_engine.onset:onset": (
         Plant(lambda: onset(_unevaluated()), lambda: onset(_unevaluated(False)), raises=DerivationError),
+        Plant(lambda: onset(_moved_sum(True)), lambda: onset(_moved_sum(False)), raises=DerivationError),
+        Plant(lambda: onset(_moved_action(False)), lambda: onset(_moved_action(True)), raises=DerivationError),
         Plant(lambda: onset(_stepping_gain(), stepping=("gain",)), lambda: onset(_stepping_gain()),
               raises=DerivationError),
         Plant(lambda: onset(_moved_bias()), lambda: onset(_moved_bias(False)), raises=DerivationError)),
