@@ -31,6 +31,9 @@ from tensor_engine.grades import CONSTANT, MARK, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import lookup_mlp, mlp
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
+from tensor_engine.errors import DerivationError
+from tensor_engine.formats import BF16
+from tensor_engine.precision.rounding import rounding_noise
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS,
                                COVARIANCE_BOUND, MEAN_STATE_NOISE_RESPONSE,
@@ -261,13 +264,16 @@ def test_a_refused_routed_weight_gradient_refuses_only_its_own_schedule():
 def test_a_growing_tables_rows_refuse_their_schedule(grows):
     """A token row of a vocab growing with width sees B x U / V of the step's tokens (the exposure a routed member's k
     / N is): not derived, so its whole schedule is undetermined, naming the growing count; a fixed vocabulary's rows,
-    the other groups, keep theirs."""
+    the other groups, keep theirs; its rounding noise refuses its filter memory."""
     d = derive_for(lookup_mlp(vocab_grows=grows), ADAM)
     schedules = parameter_schedules(d, ADAM, WEAK)
     for name, s in schedules.items():
         if grows and name == "embed":
             assert isinstance(s.lr, Undetermined) and "rows read a growing id count n" in s.lr.reason
             assert s.lr == s.eps == s.one_minus_beta2 == s.weight_decay
+            noise = rounding_noise(d, ADAM, WEAK, BF16)[name]
+            with pytest.raises(DerivationError, match="rows read a growing id count"):
+                noise.accumulated({"width": 1.0}, lambda t: 1.0, 1.0)
         else:
             assert isinstance(s.lr, Mono), name
 

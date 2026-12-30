@@ -20,7 +20,7 @@ from .exponents import ONE, Mono
 from .grades import MARK, Expression
 from .param_geometry import UNRECORDED, op_share
 from .symbolic_betas import Gaps, NotEvaluated, as_gaps
-from .graph import ONE_HOT, Graph
+from .graph import ONE_HOT, Graph, Tensor
 from .param_geometry import is_lookup_input, lookup_ids
 
 if TYPE_CHECKING:
@@ -161,9 +161,9 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         if growing := growing_rows(d, name):
-            result[name] = underived(f"{name}: its rows read a growing id count {growing}, so a row sees about B x U / "
-                                     "V of the step's tokens (a data exposure 1 / V, as a routed member's k / N), "
-                                     "which the schedules do not derive", exposures[name], group)
+            result[name] = underived(f"{name}: its rows read a growing id count {growing}, so its lookup reaches a row at "
+                                     "about B x U / V of the step's tokens (a data exposure 1 / V, as a routed "
+                                     "member's k / N), which the schedules do not derive", exposures[name], group)
             continue
         own = base_of(base, name, "base")
         try:
@@ -567,12 +567,16 @@ class Undetermined:
         return f"undetermined ({self.reason})"
 
 
-def growing_rows(d: Derivation, name: str) -> Mono | None:
-    """The growing id count a use of parameter ``name`` the gradient reaches looks up token rows at, None if none."""
+def id_lookups(d: Derivation, name: str) -> list[Tensor]:
+    """The id inputs a use of parameter ``name`` the gradient reaches looks its rows up at."""
     r = d.params[name]
-    return next((lookup_ids(op.inputs[0]) for op in d.graph.ops
-                 if op.param is r.param and op.output.name in d.gradient_uses and is_lookup_input(op.inputs[0])
-                 and op.inputs[0].encoding == ONE_HOT and lookup_ids(op.inputs[0]) != ONE), None)
+    return [op.inputs[0] for op in d.graph.ops if op.param is r.param and op.output.name in d.gradient_uses
+            and is_lookup_input(op.inputs[0]) and op.inputs[0].encoding == ONE_HOT]
+
+
+def growing_rows(d: Derivation, name: str) -> Mono | None:
+    """The growing id count parameter ``name``'s rows are looked up at, None if none."""
+    return next((lookup_ids(ids) for ids in id_lookups(d, name) if lookup_ids(ids) != ONE), None)
 
 
 def row_premises(d: Derivation, name: str, per_step: bool = False) -> tuple[Stated, ...]:
@@ -580,11 +584,9 @@ def row_premises(d: Derivation, name: str, per_step: bool = False) -> tuple[Stat
     a read row's gradient sums the batch's hits of its id, so its statistics follow the law on `ROW_MEMORY` and its
     per-step gradient (``per_step``, admitted only on declared full or column support) on `ROW_STEP_HITS`. Nothing
     otherwise (a position table's rows are read by every example)."""
-    r = d.params[name]
-    ids = any(op.param is r.param and op.output.name in d.gradient_uses and is_lookup_input(op.inputs[0])
-              and op.inputs[0].encoding == ONE_HOT for op in d.graph.ops)
+    ids = bool(id_lookups(d, name))
     if per_step:
-        return (ROW_STEP_HITS,) if ids and r.geometry.gradient_support in ("full", "columns") else ()
+        return (ROW_STEP_HITS,) if ids and d.params[name].geometry.gradient_support in ("full", "columns") else ()
     return (ROW_MEMORY,) if ids else ()
 
 

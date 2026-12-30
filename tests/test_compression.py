@@ -1567,6 +1567,31 @@ def test_a_traced_sink_is_used_once_per_row():
     assert sink.attrs["uses"] == query.attrs["uses"] == Mono.of(seq=1)
 
 
+
+class RectangularSinkHead(SinkHead):
+    """`SinkHead`'s causal sink, its queries and keys from inputs of independently scaled lengths."""
+    def __init__(self, width, query, key):
+        super().__init__(width, key)
+        self.queries = query
+
+    def forward(self, query, memory):
+        (B, Q, _), K = query.shape, memory.shape[1]
+        q = self.q(query).view(B, Q, 2, 8).transpose(1, 2)
+        k, v = (w(memory).view(B, K, 2, 8).transpose(1, 2) for w in (self.k, self.v))
+        probs = sink_softmax(q @ k.transpose(-1, -2) * 8 ** -0.5, self.sink, causal=True)
+        return (probs @ v).transpose(1, 2).reshape(B, Q, 16)
+
+
+def test_a_traced_causal_sink_row_sees_the_fewer_queries_keys():
+    """A causal (top-left) row sees min(queries, keys) keys: the queries where every build has fewer, as on the other
+    traced attention routes."""
+    from tensor_engine.frontend import trace
+    g = trace(RectangularSinkHead, lambda m: (torch.randn(2, m.queries, m.width), torch.randn(2, m.seq, m.width)),
+              widths=None, axes={"width": (8, 16), "query": (2, 4), "key": (16, 32)}, layouts={"query": "BTF", "memory": "BTF"},
+              objective=CROSS_ENTROPY).graph
+    sink, = (op for op in g.ops if op.kind == "sink_softmax")
+    assert (sink.attrs["mask"], sink.attrs["keys"]) == ("causal", Mono.of(query=1))
+
 def test_sink_rules():
     g = Graph(seq=T)
     d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("hd")
