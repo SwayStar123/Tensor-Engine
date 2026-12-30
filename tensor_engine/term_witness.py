@@ -16,11 +16,12 @@ from dataclasses import dataclass, replace
 
 import torch
 
-from . import primitives
+from . import core, primitives
 from .defn import reads, scalar, term
 from .defn.run import _Interpreter
 from .defn.memo import term_for
 from .liveness import executed
+from .rulecheck_fields import token
 
 LEAVES = (term.Fac, term.Buf, term.Const, term.Pred, term.Draw, term.Param)   # what the interpreter's context supplies
 SIZE = 2        # every growing dim's witness extent: the least at which no label is a singleton
@@ -47,7 +48,7 @@ class Unwitnessed(ValueError):
 
 
 def _hex(t: torch.Tensor) -> str:
-    return ",".join(struct.pack(">d", v).hex() for v in t.reshape(-1).tolist()) or "-"
+    return ",".join(struct.pack(">d", v).hex().upper() for v in t.reshape(-1).tolist()) or "-"
 
 
 def _tensors(ts) -> str:
@@ -58,8 +59,10 @@ def _pairs(ps) -> str:
     return ";".join(f"{n}:{_hex(t)}" for n, t in ps) or "-"
 
 
-def line(i: int, w: Witness) -> str:
-    """The witness's certificate line (`Core/TermBind.lean`'s `wit`)."""
+def line(i: int, w: Witness | str) -> str:
+    """Op ``i``'s certificate line (`Core/TermBind.lean`'s `wit`): its witness, or why it has none."""
+    if isinstance(w, str):
+        return f"wit {i} why={token(w)}"
     fields = {"ve": ";".join(map(str, w.vt_extents)) or "-", "vl": _pairs(w.vt_leaves),
               "pe": ";".join(map(str, w.prog_extents)) or "-", "pl": _pairs(w.prog_leaves),
               "x": _tensors(w.xs), "w": "_" if w.w is None else _hex(w.w), "y": _hex(w.y), "dy": _hex(w.dy),
@@ -219,4 +222,19 @@ def witnesses(graph, buffers=None) -> dict[int, Witness | str]:
             out[i] = _witness(op, xs, w, ctx, SEED + i)
         except (Unwitnessed, NotImplementedError, RuntimeError, ValueError) as e:
             out[i] = str(e)
+    return out
+
+
+def lines(graph, buffers=None) -> list[str]:
+    """The certificate's `wit` lines: one per op with a valued term."""
+    return [line(i, w) for i, w in sorted(witnesses(graph, buffers).items())]
+
+
+def bindings(text: str) -> dict[str, dict[int, str]]:
+    """The core's verdict on each op's `vt` and `prog` against its witness (`term-bind`): ``ok`` or why not, by op."""
+    out = {"vt": {}, "prog": {}}
+    for row in core.ask("term-bind\n" + text).split("\n"):
+        if row:
+            key, i, verdict = row.split(" ", 2)
+            out[key][int(i)] = verdict
     return out

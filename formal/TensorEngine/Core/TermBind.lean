@@ -68,6 +68,12 @@ def Witness.parse (fields : List String) : Except String Witness := do
          xs := ← (items (get "x")).mapM optTensor, w := ← optTensor (get "w"), y := ← tensor (get "y"),
          dy := ← tensor (get "dy"), dxs := ← (items (get "dx")).mapM tensor, dw := ← optTensor (get "dw") }
 
+/-- A `wit` line's witness, or the emitter's reason it has none (`why`). -/
+def Witness.read (fields : List String) : Except String Witness :=
+  match (Rules.Protocol.parseFields fields).lookup "why" with
+  | some why => .error s!"no witness: {(Rules.Protocol.pctDecode why).toOption.getD why}"
+  | none => (Witness.parse fields).mapError (s!"a malformed witness: {·}")
+
 /-- Each entry of `got` within `tol · (1 + m)` of `want`'s (NaN never is). -/
 def close (got want : Array Float) : Bool :=
   let m := want.foldl (fun m v => if v.abs > m then v.abs else m) 0
@@ -172,7 +178,7 @@ def witnesses (c : Cert) : Array (Except String Witness) :=
   c.graph.foldl (fun acc l => match (l.splitOn " ").filter (!·.isEmpty) with
     | "wit" :: i :: fs => match i.toNat? with
       | some k => match acc[k]? with
-        | some (.error "no witness") => acc.set! k ((Witness.parse fs).mapError (s!"a malformed witness: {·}"))
+        | some (.error "no witness") => acc.set! k (Witness.read fs)
         | some _ => acc.set! k (.error "two witnesses")
         | none => acc
       | none => acc
