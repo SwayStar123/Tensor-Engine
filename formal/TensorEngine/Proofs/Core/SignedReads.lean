@@ -300,7 +300,7 @@ private theorem accumulated (d : Domain fwd) (e : Edge) (f g : Form) :
     ring
 
 private def Represents (a : State) (v : Array (Domain fwd → ℝ)) :=
-  a.size = v.size ∧ ∀ (i : Nat) f, a[i]? = some (some f) → v[i]? = some (fun d => total move fwd seed d f)
+  a.size = v.size ∧ ∀ (i : Nat) f, a[i]? = some f → v[i]? = some (fun d => total move fwd seed d f)
 
 private theorem extends_total {a v} (h : Represents move fwd seed a v) (es : List Edge)
     (acc : Option Form) (g : Domain fwd → ℝ) (ha : ∀ f, acc = some f → g = fun d => total move fwd seed d f)
@@ -317,53 +317,70 @@ private theorem extends_total {a v} (h : Represents move fwd seed a v) (es : Lis
       rw [ha u rfl]
       cases he : a[e.consumer]? with
       | none => simp [extend, he] at hf
-      | some o =>
-        cases o with
-        | none => simp [extend, he] at hf
-        | some z =>
-          by_cases ok : e.supported = true
-          · simp only [extend, he, Option.join, id, Option.bind_eq_bind, Option.bind, Option.pure_def, guard,
-              ok, Bool.and_true] at hf
-            split at hf <;> simp at hf
-            subst f
-            funext d
-            rw [accumulated]
-            simp [send, local_action e ok, local_index move e ok, h.2 _ _ he]
-          · simp [extend, he, ok, guard] at hf
+      | some z =>
+        by_cases ok : e.supported = true
+        · simp only [extend, he, Option.bind_eq_bind, Option.bind, Option.pure_def, guard,
+            ok, Bool.and_true] at hf
+          split at hf <;> simp at hf
+          subst f
+          funext d
+          rw [accumulated]
+          simp [send, local_action e ok, local_index move e ok, h.2 _ _ he]
+        · simp [extend, he, ok, guard] at hf
 
-private theorem invariant (ns : List Node) :
-    Represents move fwd seed (sweep fwd ns) (evaluate move fwd seed ns) := by
+/-- Use the direct value of each node as the interpretation of its own symbol.
+    This extra freedom is only used after an opaque or over-budget transition. -/
+private theorem invariant (ns : List Node) (actual : Nat → Domain fwd → ℝ)
+    (bind : ∀ i g, (evaluate move fwd seed ns)[i]? = some g → actual i = g) :
+    Represents move fwd actual (sweep fwd ns) (evaluate move fwd seed ns) := by
   induction ns using List.reverseRecOn with
   | nil => simp [Represents, sweep, evaluate]
   | append_singleton ns n ih =>
-    simp only [sweep, evaluate, List.foldl_append, List.foldl_cons, List.foldl_nil] at *
-    refine ⟨by simp [ih.1], ?_⟩
+    rw [show sweep fwd (ns ++ [n]) = (sweep fwd ns).push (step fwd (sweep fwd ns) n) by
+      simp [sweep]]
+    have eq : evaluate move fwd seed (ns ++ [n]) =
+        (evaluate move fwd seed ns).push (read move fwd seed (evaluate move fwd seed ns) n) := by
+      simp [evaluate]
+    rw [eq] at bind ⊢
+    have prev := ih (fun i g h => by
+      apply bind
+      rw [Array.getElem?_push]
+      split
+      · rename_i hi
+        simp [hi] at h
+      · exact h)
+    refine ⟨by simp [prev.1], ?_⟩
     intro i f h
     rw [Array.getElem?_push] at h ⊢
-    rw [← ih.1]
+    rw [← prev.1]
     split at h
     · rename_i hi
       rw [ite_eq_left hi]
       simp only [Option.some.injEq] at h
+      subst f
       congr 1
+      have fresh := bind i _ (by rw [Array.getElem?_push, ← prev.1, ite_eq_left hi])
       cases n with
       | none =>
-        rw [step, Option.some.injEq] at h
-        subst f
-        funext d
-        rw [read, ih.1]
-        simp [total, atKey]
-      | some es => exact extends_total move fwd seed ih es (some []) 0 (by simp [total]; rfl) f h
+        rw [step]
+        simp [total, atKey, ← hi, fresh]
+      | some es =>
+        rw [step, Option.bind_some]
+        cases hs : es.foldl (extend fwd (sweep fwd ns)) (some []) with
+        | none => simp [total, atKey, ← hi, fresh]
+        | some z => exact extends_total move fwd actual prev es (some []) 0 (by simp [total]; rfl) z hs
     · rename_i hi
       rw [ite_eq_right hi]
-      exact ih.2 _ _ h
+      exact prev.2 _ _ h
 
 private theorem zeros_sound {ns : List Node} {i : Nat} (h : (zeros fwd ns)[i]? = some true) :
     (evaluate move fwd seed ns)[i]? = some 0 := by
-  have zero : (sweep fwd ns)[i]? = some (some []) := by
+  have zero : (sweep fwd ns)[i]? = some [] := by
     cases he : (sweep fwd ns)[i]? <;> simp [zeros, Array.getElem?_map, he] at h
     exact congrArg some h
-  rw [(invariant move fwd seed ns).2 _ _ zero]
+  let actual := fun j : Nat => (evaluate move fwd seed ns)[j]?.getD 0
+  have inv := invariant move fwd seed ns actual (fun j g hg => by simp [actual, hg])
+  rw [inv.2 _ _ zero]
   rfl
 
 /-- At every flagged tensor all consumer pullbacks sum to zero. -/
@@ -380,6 +397,13 @@ theorem value_sound (inputs : Nat → Variation) {ns : List Node} {i : Nat}
 example : zeros true [none, some [⟨0, [0,1], [1,0], .copy⟩],
     some [⟨0, [0,1], [0,1], .add⟩, ⟨1, [0,1], [1,0], .sub 1⟩]] =
     #[false, false, true] := by decide +kernel
+
+-- A split we cannot simplify still has a value. Both directions may
+-- cancel two references to that value, but not one reference on its own.
+example : [true, false].map (fun dir => zeros dir [none,
+    some [⟨0, [0,1], [2], .radix 2 [(0,2), (1,4)]⟩],
+    some [⟨1, [0,1], [0,1], .add⟩, ⟨1, [0,1], [0,1], .sub 1⟩]]) =
+    [#[false, false, true], #[false, false, true]] := by decide +kernel
 
 -- A two-axis antisymmetric cotangent survives at the sum, but not at the
 -- copy constant along both axes. Both paths use the same boundary.

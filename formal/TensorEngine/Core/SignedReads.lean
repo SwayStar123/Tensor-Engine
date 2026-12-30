@@ -143,24 +143,25 @@ def bounded (f : Form) : Bool :=
     t.2.num.natAbs.log2 ≤ 4096 && t.2.den.log2 ≤ 4096 &&
       t.1.2.all (fun p => p.all (fun a => a.via.length ≤ 32))
 
-abbrev State := Array (Option Form)
+abbrev State := Array Form
 
 def extend (forward : Bool) (a : State) (acc : Option Form) (e : Edge) : Option Form := do
   let f ← acc
-  let g ← a[e.consumer]?.join
+  let g ← a[e.consumer]?
   let out := g.foldl (fun s t => collect (pull forward e t) s) f
   guard (bounded out && e.supported)
   return out
 
-def step (forward : Bool) (a : State) : Node → Option Form
-  | none => some [((a.size, none), 1)]
-  | some es => es.foldl (extend forward a) (some [])
+/-- A failed expansion is a fresh independent value at this node, never zero.
+    Its consumers may still cancel without knowing its internal expression. -/
+def step (forward : Bool) (a : State) (n : Node) : Form :=
+  (n.bind (fun es => es.foldl (extend forward a) (some []))).getD [((a.size, none), 1)]
 
 def sweep (forward : Bool) (ns : List Node) : State :=
   ns.foldl (fun a n => a.push (step forward a n)) #[]
 
 def zeros (forward : Bool) (ns : List Node) : Array Bool :=
-  (sweep forward ns).map (fun f => decide (f = some []))
+  (sweep forward ns).map (fun f => decide (f = []))
 
 open Protocol
 
@@ -218,6 +219,7 @@ def edge : Parser (Option Edge) := do
   let some r ← instruction | return none
   if output.eraseDups != output || input.eraseDups != input then return none
   let e : Edge := ⟨j, output, input, r⟩
+  if !e.supported then return none
   for l in input do
     let absent := match r with
       | .drop k | .gather k none _ => k == l
