@@ -304,6 +304,10 @@ def _children(event, args) -> None:
         _editing(args[0], args[2] != -1)
         _editing(args[1], args[3] != -1)
         return
+    if event == "os.mkdir" and (args[-1] == -1 or os.path.isabs(args[0])) and os.path.lexists(args[0]):
+        # The audit precedes the syscall. mkdir cannot replace an existing entry;
+        # ensuring a directory exists does not mutate any of its descendants.
+        return
     if event in ("os.remove", "os.mkdir", "os.rmdir", "os.truncate", "os.chmod", "os.symlink"):
         _editing(args[1] if event == "os.symlink" else args[0], event != "os.truncate" and args[-1] != -1)
         return
