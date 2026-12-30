@@ -77,7 +77,7 @@ theorem adam_batch_relu_null (R : ReluDisj c)
       {ξ | h1 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) r b = 0} = 0) ∧
     ∀ t ≤ T, stdPi (K c.B d T)
       {ξ | h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t b = 0} = 0 := by
-  have hO := outerPL_star (e := .step (.var 0)) R.regA ⟨1, fun x => R.dact ▸ abs_heav_le x⟩ trivial (eval_step_var R.dact) (T := T)
+  have hO := outerPL_star (e := .step (.var 0)) R.regA trivial (eval_step_var R.dact) (T := T)
   have H := R.pair hO.1 hO.2
   have hne' := dl_fLim_pair H hne
   exact ⟨fun r hr => null_h1 R H hb hne' hr, fun t ht => null_h2 H ht hb (relu_piv_all R H hne' t ht b hb).1⟩

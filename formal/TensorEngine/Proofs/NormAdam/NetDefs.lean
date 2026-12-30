@@ -168,12 +168,8 @@ lemma regX1 (hc : RegA c) : (X1 c).RegWith ker (net c e).Bdd :=
 
 lemma regGd : (GD : RE Tg Vc).RegWith ker (net c e).Bdd := ⟨by simp [AdamNet.Net.Bdd, net], trivial⟩
 
-lemma regDD (hc : RegA c) (hdb : ∃ B, ∀ x, |c.dact x| ≤ B) (hl : e.LipWF) (hk : ker e)
-    (hde : ∀ x, e.eval ![x] = c.dact x) : (DD c e).RegWith ker (net c e).Bdd := by
-  obtain ⟨B, hB⟩ := hdb
-  exact ⟨⟨B, fun x => by
-    rw [hde]
-    exact hB x⟩, hl, hk, trivial, pl_lip hc.dl, trivial⟩
+lemma regDD (hc : RegA c) (hw : e.WF) (hk : ker e) : (DD c e).RegWith ker (net c e).Bdd :=
+  ⟨hw, hk, trivial, pl_lip hc.dl, trivial⟩
 
 lemma regDA (hc : RegA c) : (DA c).RegWith ker (net c e).Bdd := by
   intro i
@@ -181,9 +177,8 @@ lemma regDA (hc : RegA c) : (DA c).RegWith ker (net c e).Bdd := by
   · exact regSc hc regGd
   · exact ⟨pl_sigma hc.scale, regAct hc⟩
 
-/-- **The net is regular** for a regular program and a bounded Lipschitz-well-formed kernel `e` of act' in `ker`. -/
-theorem net_reg (hc : RegA c) (hdb : ∃ B, ∀ x, |c.dact x| ≤ B) (hl : e.LipWF)
-    (hk : ker e) (hde : ∀ x, e.eval ![x] = c.dact x) : (net c e).RegWith ker where
+/-- **The net is regular** for a regular program and a well-formed kernel `e` of act' in `ker`. -/
+theorem net_reg (hc : RegA c) (hw : e.WF) (hk : ker e) : (net c e).RegWith ker where
   β₂pos := hc.β₂pos
   β₂lt := hc.β₂lt
   meps _ := hc.εAdam
@@ -193,15 +188,13 @@ theorem net_reg (hc : RegA c) (hdb : ∃ B, ∀ x, |c.dact x| ≤ B) (hl : e.Lip
     · exact ⟨regAct hc, regAct hc⟩
     · exact regX1 hc
     · exact ⟨trivial, hc.act, trivial⟩
-    · exact regDD hc hdb hl hk hde
+    · exact regDD hc hw hk
     · exact ⟨regGd, regAct hc⟩
-  mgrad _ := fun _ => ⟨regDD hc hdb hl hk hde, regX1 hc⟩
+  mgrad _ := fun _ => ⟨regDD hc hw hk, regX1 hc⟩
   vgrad k := by
     rcases vc_cases k with rfl | rfl | rfl
     · rw [vgrad_u]
-      exact fun _ => ⟨⟨⟨hdb.choose, fun x => by
-        rw [hde]
-        exact hdb.choose_spec x⟩, hl, hk, trivial, regDA hc⟩, trivial⟩
+      exact fun _ => ⟨⟨hw, hk, trivial, regDA hc⟩, trivial⟩
     · rw [vgrad_v]
       exact fun _ => ⟨⟨pl_lip hc.dl, trivial⟩, hc.act, trivial⟩
     · rw [vgrad_g]

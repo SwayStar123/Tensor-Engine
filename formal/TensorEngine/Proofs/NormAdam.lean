@@ -16,9 +16,9 @@ namespace TensorEngine
 
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_outer_consistent_identity_holds : norm_mlp_adam_outer_consistent_identity := by
-  intro c T e ha hb hε he hde
+  intro c T e ha hε he hde
   have hc : RegA c := regA_ofNet ha hε
-  exact ⟨(AsNet.outerPL_star (T := T) hc hb he hde).1, (AsNet.outerPL_star (T := T) hc hb he hde).2,
+  exact ⟨(AsNet.outerPL_star (T := T) hc he hde).1, (AsNet.outerPL_star (T := T) hc he hde).2,
     AsNet.consistent_star (c := (c : Cfg)) T⟩
 
 open Programs.NormAdamExec in

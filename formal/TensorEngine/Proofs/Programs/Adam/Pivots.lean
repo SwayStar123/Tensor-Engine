@@ -3,7 +3,7 @@
    first-of-class pivots (`GenX.pivot_first_ne`); from step 1 on they are later-use pivots (`pivot_ne_of_dep`). -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.Programs.Adam.Exec
-import TensorEngine.Proofs.Programs.Adam.Exist
+import TensorEngine.Proofs.Programs.Adam.NetBridge
 import TensorEngine.Proofs.Programs.Resampling.SpecPiv
 
 open MeasureTheory Finset

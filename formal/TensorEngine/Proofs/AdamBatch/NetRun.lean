@@ -241,15 +241,11 @@ variable {ker : NonSmooth.PExpr 1 → Prop}
 
 lemma regH1 (b : Fin c.B) : (H1 (d := d) c b).RegWith ker (net c e).Bdd := fun _ => ⟨lip_const_mul _, trivial⟩
 
-variable (hc : RegA c) (hdb : ∃ B, ∀ x, |c.dact x| ≤ B) (hl : e.LipWF) (hk : ker e)
-  (hde : ∀ x, e.eval ![x] = c.dact x)
-include hc hdb hl hk hde
+variable (hc : RegA c) (hw : e.WF) (hk : ker e)
+include hc hw hk
 
-lemma regDD (b : Fin c.B) : (DD c e b).RegWith ker (net c e).Bdd := by
-  obtain ⟨B, hB⟩ := hdb
-  exact ⟨⟨B, fun x => by
-    rw [hde]
-    exact hB x⟩, hl, hk, trivial, pl_dl (hc.dl b b.isLt), trivial⟩
+lemma regDD (b : Fin c.B) : (DD c e b).RegWith ker (net c e).Bdd :=
+  ⟨hw, hk, trivial, pl_dl (hc.dl b b.isLt), trivial⟩
 
 /-- **The net is regular.** -/
 theorem net_reg : (net c e).RegWith ker where
@@ -264,15 +260,13 @@ theorem net_reg : (net c e).RegWith ker where
     · rw [ins_o]
       exact ⟨trivial, hc.act, trivial⟩
     · rw [ins_d1]
-      exact regDD hc hdb hl hk hde b
-  mgrad _ := fun p => ⟨regDD hc hdb hl hk hde p, lip_const_mul _, hc.act, regH1 p⟩
+      exact regDD hc hw hk b
+  mgrad _ := fun p => ⟨regDD hc hw hk p, lip_const_mul _, hc.act, regH1 p⟩
   vgrad v := by
     show (vgrad c e v).RegWith _ _
     unfold vgrad
     split_ifs
-    · exact fun p => ⟨⟨⟨hdb.choose, fun x => by
-        rw [hde]
-        exact hdb.choose_spec x⟩, hl, hk, regH1 p, trivial⟩, trivial⟩
+    · exact fun p => ⟨⟨hw, hk, regH1 p, trivial⟩, trivial⟩
     · exact fun p => ⟨⟨pl_dl (hc.dl p p.isLt), hc.act, trivial⟩, trivial⟩
 
 end Reg
@@ -316,8 +310,9 @@ variable {d : ℕ} {c : Cfg d}
     (`AdamNet.Net.jointPL_idealPhi`, act' the step-free expression `fnE act' (var 0)`). -/
 theorem jointPL_idealPhi (hc : Reg c) {Fs Gs : OuterFns c.B} (hF : OuterPL Fs) (hG : OuterPL Gs) :
     JointPL (idealPhi c Fs Gs) := by
-  have hreg : (net c (NonSmooth.fnE c.dact (.var 0))).Reg := net_reg hc.regA hc.dactB
-    (AdamMlp.lipWF_fnE hc.dact) (fun i => by fin_cases i; exact trivial) (fun _ => rfl)
+  have hreg : (net c (NonSmooth.fnE c.dact (.var 0))).Reg := net_reg hc.regA
+    (AdamMlp.lipWF_fnE hc.dact).wf ⟨AdamNet.kerPW_of hc.dactB (AdamMlp.lipWF_fnE hc.dact) (fun _ => rfl),
+      fun i => by fin_cases i; exact trivial⟩
   have hφ : (net c (NonSmooth.fnE c.dact (.var 0))).idealPhi (ofPair Fs Gs) = idealPhi c Fs Gs :=
     funext (idealPhi_ab (fun _ => rfl) Fs Gs)
   exact hφ ▸ AdamNet.Net.jointPL_idealPhi hreg (outerPL_ofPair hF hG)

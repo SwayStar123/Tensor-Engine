@@ -105,7 +105,7 @@ structure PairHyp (c : Cfg d) (e : PExpr 1) (Fs Gs : OuterFns c.B) : Prop where
 
 lemma PairHyp.he (H : PairHyp c e Fs Gs) : e.WF := H.hl.wf
 
-lemma PairHyp.reg (H : PairHyp c e Fs Gs) : (AsNet.net c e).RegPW := AsNet.net_reg H.hc H.hdb H.hl trivial H.hde
+lemma PairHyp.reg (H : PairHyp c e Fs Gs) : (AsNet.net c e).RegPW := AsNet.net_reg H.hc H.he (AdamNet.kerPW_of H.hdb H.hl H.hde)
 
 /-- Every ideal event is a well-formed piecewise expression of the variables (no atom condition). -/
 lemma PairHyp.pw0Z (H : PairHyp c e Fs Gs) (e' : ℕ) :

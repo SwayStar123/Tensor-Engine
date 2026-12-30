@@ -1,8 +1,8 @@
 /- Limit outer functions by recursion over an event index: a family indexed by events (o, t), encoded by an
    index `ev` with a decode `dec`, defined entry by entry from a form Φ of the family whose earlier events are
    already defined (`EventRec.star`). It is a fixed point of Φ when Φ is causal (`star_fix`) and Lipschitz when Φ
-   preserves Lipschitz families (`star_pl`). The pair (F, G) of the Adam programs is the instance with events 2t,
-   2t + 1 (`AdamMlp.recF`, `recG`); used by `AdamMlp`, `NormAdamExec` and `AttentionAdam`. -/
+   preserves Lipschitz families (`star_pl`). The limit outer functions of every `AdamNet.Net` are the instance over its
+   slot index (`AdamNet.Net.Ostar`). -/
 import TensorEngine.Proofs.Programs.Adam.IdealPL
 
 noncomputable section
@@ -79,54 +79,3 @@ theorem star_pl (hΦ : ∀ F : Fam ι n, (∀ o t, ∃ L, PseudoLipschitz (F o t
   · exact ⟨0, fun u u' => by simp⟩
 
 end TensorEngine.Programs.EventRec
-
-namespace TensorEngine.Programs.AdamMlp
-
-open Limits EventRec
-
-/-- The events of a pair (F, G): (true, t) is F t at index 2t, (false, t) is G t at index 2t + 1. -/
-def pairEv (b : Bool) (t : ℕ) : ℕ := 2 * t + bif b then 0 else 1
-def pairDec (q : ℕ) : Option (Bool × ℕ) := some (decide (q % 2 = 0), q / 2)
-
-lemma pairDec_ev (b : Bool) (t : ℕ) : pairDec (pairEv b t) = some (b, t) := by
-  cases b
-  · show some (decide ((2 * t + 1) % 2 = 0), (2 * t + 1) / 2) = some (false, t)
-    rw [decide_eq_false (by omega : ¬ (2 * t + 1) % 2 = 0), show (2 * t + 1) / 2 = t by omega]
-  · show some (decide ((2 * t + 0) % 2 = 0), (2 * t + 0) / 2) = some (true, t)
-    rw [decide_eq_true (by omega : (2 * t + 0) % 2 = 0), show (2 * t + 0) / 2 = t by omega]
-
-variable (FF GG : OuterFns → OuterFns → OuterFns)
-
-/-- The forms of a pair as one form of the event family. -/
-def pairForm (F : Fam Bool fun t => t) : Fam Bool fun t => t :=
-  fun b => bif b then FF (F true) (F false) else GG (F true) (F false)
-
-def recF : OuterFns := star (fun t => t) pairEv pairDec (pairForm FF GG) true
-def recG : OuterFns := star (fun t => t) pairEv pairDec (pairForm FF GG) false
-
-/-- **The recursion is consistent** when the forms are causal: FF F G t reads F, G below t, GG F G t reads F up
-    to t and G below t. -/
-theorem rec_consistent
-    (hFF : ∀ t (F G F' G' : OuterFns), (∀ t' < t, F t' = F' t') → (∀ t' < t, G t' = G' t') →
-      FF F G t = FF F' G' t)
-    (hGG : ∀ t (F G F' G' : OuterFns), (∀ t' ≤ t, F t' = F' t') → (∀ t' < t, G t' = G' t') →
-      GG F G t = GG F' G' t) :
-    (∀ t, recF FF GG t = FF (recF FF GG) (recG FF GG) t) ∧ (∀ t, recG FF GG t = GG (recF FF GG) (recG FF GG) t) := by
-  have hfix := star_fix (fun t => t) pairEv pairDec (pairForm FF GG) pairDec_ev fun F F' b t h => by
-    cases b
-    · exact hGG t _ _ _ _ (fun t' ht => h true t' (by simp only [pairEv, Bool.cond_true, Bool.cond_false]; omega))
-        (fun t' ht => h false t' (by simp only [pairEv, Bool.cond_false]; omega))
-    · exact hFF t _ _ _ _ (fun t' ht => h true t' (by simp only [pairEv, Bool.cond_true]; omega))
-        (fun t' ht => h false t' (by simp only [pairEv, Bool.cond_true, Bool.cond_false]; omega))
-  exact ⟨hfix true, hfix false⟩
-
-/-- **The recursion is Lipschitz** when the forms of a Lipschitz pair are. -/
-theorem rec_outerPL (hFF : ∀ F G, OuterPL F → OuterPL G → OuterPL (FF F G))
-    (hGG : ∀ F G, OuterPL F → OuterPL G → OuterPL (GG F G)) : OuterPL (recF FF GG) ∧ OuterPL (recG FF GG) := by
-  have h := star_pl (fun t => t) pairEv pairDec (pairForm FF GG) pairDec_ev fun F hF b => by
-    cases b
-    · exact hGG _ _ (hF true) (hF false)
-    · exact hFF _ _ (hF true) (hF false)
-  exact ⟨h true, h false⟩
-
-end TensorEngine.Programs.AdamMlp

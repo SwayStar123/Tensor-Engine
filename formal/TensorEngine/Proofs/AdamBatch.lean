@@ -92,8 +92,8 @@ theorem adam_batch_gradient_identity_holds : adam_batch_gradient_identity := by
     fun i j => Programs.AdamBatch.gradU_hasDerivAt hact B xs hℓ W U v i j⟩
 
 theorem adam_batch_outer_consistent_identity_holds : adam_batch_outer_consistent_identity := by
-  intro d c T e hc hdb he hde
-  exact ⟨(Programs.AdamBatch.outerPL_star hc hdb he hde).1, (Programs.AdamBatch.outerPL_star hc hdb he hde).2,
+  intro d c T e hc he hde
+  exact ⟨(Programs.AdamBatch.outerPL_star hc he hde).1, (Programs.AdamBatch.outerPL_star hc he hde).2,
     Programs.AdamBatch.AsNet.consistent_star T⟩
 
 theorem adam_batch_pw_limit_identity_holds : adam_batch_pw_limit_identity := by

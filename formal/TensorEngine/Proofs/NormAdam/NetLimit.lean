@@ -158,7 +158,7 @@ variable (hc : RegA c) (hdb : ∃ B, ∀ x, |c.dact x| ≤ B) (hl : e.LipWF) (hd
 include hc hdb hl hde
 
 omit hk in
-lemma reg_net : (net c e).RegPW := net_reg (ker := fun _ => True) hc hdb hl trivial hde
+lemma reg_net : (net c e).RegPW := net_reg hc hl.wf (kerPW_of hdb hl hde)
 
 lemma regSel (k : Fin 6) : (selRE c e k).RegPW (net c e).Bdd := by
   fin_cases k
@@ -166,7 +166,7 @@ lemma regSel (k : Fin 6) : (selRE c e k).RegPW (net c e).Bdd := by
   · exact regX1 hc
   · trivial
   · trivial
-  · exact regDD (ker := fun _ => True) hc hdb hl trivial hde
+  · exact regDD hc hl.wf (kerPW_of hdb hl hde)
   · trivial
 
 include hk
@@ -291,30 +291,32 @@ theorem prog_pw_avg_limit {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hsel : ∀ d
     refine congrArg f (funext fun d => ?_)
     rw [reR_sel hde, hu, hz]
 
-omit hc hdb hl hde hk in
+end Limit
+
+section Outer
+
 lemma norm_ext {t : ℕ} (a : Fin t → ℝ) : ‖ext (c := c) (e := e) a‖ = ‖a‖ :=
   le_antisymm ((pi_norm_le_iff_of_nonneg (norm_nonneg a)).2 fun i => norm_le_pi_norm a _)
     ((pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun r =>
       norm_le_pi_norm (ext (c := c) (e := e) a) ⟨r, lt_of_lt_of_eq r.isLt (by rw [oP_eq, Nat.mul_one])⟩)
 
-omit hc hdb hl hde hk in
 lemma pl_ext {t : ℕ} {f : (Fin (t * (net c e).oP ()) → ℝ) → ℝ} {L : ℝ} (h : PseudoLipschitz f L 0) :
     PseudoLipschitz (fun a : Fin t → ℝ => f (ext a)) L 0 := fun a b => by
   have := h (ext a) (ext b)
   have hn : ‖(ext a : Fin (t * (net c e).oP ()) → ℝ) - ext b‖ = ‖a - b‖ := norm_ext (a - b)
   simpa only [pow_zero, mul_one, hn] using this
 
-omit hc hdb hl hde hk in
 lemma pl_own {t : ℕ} {g : (Fin t → ℝ) → ℝ} {L : ℝ} (h : PseudoLipschitz g L 0) :
     PseudoLipschitz (fun x : Fin (t * (net c e).oP ()) → ℝ => g (own x)) L 0 := fun x x' => by
   have := h (own x) (own x')
   have hn : ‖own x - own x'‖ = ‖x - x'‖ := (norm_ext (c := c) (e := e) (own x - own x')).symm
   simpa only [pow_zero, mul_one, hn] using this
 
-omit hk in
-/-- **The limit outer functions are Lipschitz.** -/
-theorem outerPL_star : AdamMlp.OuterPL (Fstar c T) ∧ AdamMlp.OuterPL (Gstar c T) := by
-  have hO := AdamNet.Net.outerPL_star T (reg_net hc hdb hl hde)
+/-- **The limit outer functions are Lipschitz**, for act' a well-formed piecewise expression e (act' may be
+    unbounded): `AdamNet.Net.outerPL_star` on the network's net. -/
+theorem outerPL_star (hc : RegA c) (hw : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) :
+    AdamMlp.OuterPL (Fstar c T) ∧ AdamMlp.OuterPL (Gstar c T) := by
+  have hO := AdamNet.Net.outerPL_star T (net_reg (ker := fun _ => True) hc hw trivial)
   have hx := ofPair_star hde T
   refine ⟨fun t => ?_, fun t => ?_⟩
   · obtain ⟨L, hL⟩ := hO .h2 () t
@@ -332,7 +334,7 @@ theorem outerPL_star : AdamMlp.OuterPL (Fstar c T) ∧ AdamMlp.OuterPL (Gstar c 
     rw [this]
     exact pl_ext hL
 
-end Limit
+end Outer
 
 /-- The net's outer functions of a Lipschitz pair are Lipschitz. -/
 lemma outerPL_ofPair {Fs Gs : OuterFns} (hF : AdamMlp.OuterPL Fs) (hG : AdamMlp.OuterPL Gs) :
@@ -356,8 +358,9 @@ variable {c : Cfg}
     (`AdamNet.Net.jointPL_idealPhi`, act' the step-free expression `fnE act' (var 0)`). -/
 theorem jointPL_idealPhi (hc : Reg c) {Fs Gs : OuterFns} (hF : AdamMlp.OuterPL Fs) (hG : AdamMlp.OuterPL Gs) :
     JointPL (idealPhi c Fs Gs) := by
-  have hreg : (net c (NonSmooth.fnE c.dact (.var 0))).Reg := net_reg hc.regA hc.dactB
-    (AdamMlp.lipWF_fnE hc.dact) (fun i => by fin_cases i; exact trivial) (fun _ => rfl)
+  have hreg : (net c (NonSmooth.fnE c.dact (.var 0))).Reg := net_reg hc.regA
+    (AdamMlp.lipWF_fnE hc.dact).wf ⟨AdamNet.kerPW_of hc.dactB (AdamMlp.lipWF_fnE hc.dact) (fun _ => rfl),
+      fun i => by fin_cases i; exact trivial⟩
   have hφ : (net c (NonSmooth.fnE c.dact (.var 0))).idealPhi (ofPair Fs Gs) = idealPhi c Fs Gs :=
     funext (idealPhi_ab (fun _ => rfl) Fs Gs)
   exact hφ ▸ AdamNet.Net.jointPL_idealPhi hreg (outerPL_ofPair hF hG)

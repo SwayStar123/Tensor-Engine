@@ -65,86 +65,66 @@ lemma gramG_ideal_eq (hc : Reg c) {Fs Gs : OuterFns} (hF : OuterPL Fs) (hG : Out
   beta_reduce
   rw [inpM_star Fs Gs (ha.trans hk), inpM_star Fs Gs (hb.trans hk)]
 
-/-- u ↦ (u 0) (u 1) is pseudo-Lipschitz of degree 1. -/
-lemma pseudoLipschitz_mul_coords : PseudoLipschitz (fun v : Fin 2 → ℝ => v 0 * v 1) 1 1 := by
-  intro u u'
-  have h0 : |u 0 - u' 0| ≤ ‖u - u'‖ := by simpa using norm_le_pi_norm (u - u') 0
-  have h1 : |u 1 - u' 1| ≤ ‖u - u'‖ := by simpa using norm_le_pi_norm (u - u') 1
-  have hu0 : |u 0| ≤ ‖u‖ := by simpa using norm_le_pi_norm u 0
-  have hu1' : |u' 1| ≤ ‖u'‖ := by simpa using norm_le_pi_norm u' 1
-  have e : u 0 * u 1 - u' 0 * u' 1 = u 0 * (u 1 - u' 1) + (u 0 - u' 0) * u' 1 := by ring
-  have hd := norm_nonneg (u - u')
-  calc |u 0 * u 1 - u' 0 * u' 1| = |u 0 * (u 1 - u' 1) + (u 0 - u' 0) * u' 1| := by rw [e]
-    _ ≤ |u 0| * |u 1 - u' 1| + |u 0 - u' 0| * |u' 1| := by
-        rw [← abs_mul, ← abs_mul]
-        exact abs_add_le _ _
-    _ ≤ ‖u‖ * ‖u - u'‖ + ‖u - u'‖ * ‖u'‖ :=
-        add_le_add (mul_le_mul hu0 h1 (abs_nonneg _) (norm_nonneg _))
-          (mul_le_mul h0 hu1' (abs_nonneg _) hd)
-    _ ≤ 1 * (1 + ‖u‖ + ‖u'‖) ^ 1 * ‖u - u'‖ := by
-        nlinarith [norm_nonneg u, norm_nonneg u']
+/-- The trained quantity the input of instruction a reads: x1 (forward use) or δh2 (transposed use). -/
+def inSel (a : ℕ) : Fin 5 × ℕ := (if (a - 2) % 3 = 2 then 4 else 1, (a - 2) / 3)
+
+/-- The input of instruction a from its trained quantity x: x at a use of W, 1 otherwise. -/
+def inF (a : ℕ) (x : ℝ) : ℝ := if 2 ≤ a ∧ (a - 2) % 3 ≠ 1 then x else 1
+
+lemma phiRow_inF (a : ℕ) (u z : ℕ → ℝ) : phiRow c a u z = inF a (trainQ c (inSel a).1 (inSel a).2 u z) := by
+  rcases Nat.lt_or_ge a 2 with ha | ha
+  · simp [phiRow, inF, show ¬ 2 ≤ a by omega]
+  rcases (by omega : (a - 2) % 3 = 0 ∨ (a - 2) % 3 = 1 ∨ (a - 2) % 3 = 2) with h | h | h
+  all_goals simp [phiRow, inF, inSel, trainQ, ha, h]
+
+lemma pl_inF (a : ℕ) (d : Fin 2) : PseudoLipschitz (fun v : Fin 2 → ℝ => inF a (v d)) 1 0 := by
+  by_cases h : 2 ≤ a ∧ (a - 2) % 3 ≠ 1
+  · rw [show (fun v : Fin 2 → ℝ => inF a (v d)) = fun v => v d from funext fun v => ite_eq_left h]
+    exact pseudoLipschitz_coord d
+  · rw [show (fun v : Fin 2 → ℝ => inF a (v d)) = fun _ => 1 from funext fun v => ite_eq_right h]
+    intro u u'
+    simp
 
 variable (hc : Reg c)
 include hc
 
-/-- Every input phiRow of the program is close, in mean square, to its ideal value. -/
-lemma closeQ_phiRow {k : ℕ} (hk : k ≤ K T) : CQ c T (Fstar c T) (Gstar c T) (phiRow c k) := by
-  by_cases h0 : 2 ≤ k ∧ (k - 2) % 3 = 0
-  · have : phiRow c k = fun u z => x1 c u z ((k - 2) / 3) := funext₂ fun u z => ite_eq_left h0
-    rw [this]
-    exact trained_close hc.pwHyp (consistent_star c T) (t := (k - 2) / 3) (by unfold K at hk; omega) 1
-  by_cases h2 : 2 ≤ k ∧ (k - 2) % 3 = 2
-  · have : phiRow c k = fun u z => dd c u z ((k - 2) / 3) := funext₂ fun u z => by
-      unfold phiRow
-      rw [ite_eq_right h0, ite_eq_left h2]
-    rw [this]
-    exact trained_close hc.pwHyp (consistent_star c T) (t := (k - 2) / 3) (by unfold K at hk; omega) 4
-  · have : phiRow c k = fun _ _ => 1 := funext₂ fun u z => by
-      unfold phiRow
-      rw [ite_eq_right h0, ite_eq_right h2]
-    rw [this]
-    exact GenX.rowClose_const 1
-
-lemma genPW_phiRow {k : ℕ} (hk : k ≤ K T) : GenPW c T (Fstar c T) (Gstar c T) (phiRow c k) := by
-  by_cases h0 : 2 ≤ k ∧ (k - 2) % 3 = 0
-  · have : phiRow c k = fun u z => x1 c u z ((k - 2) / 3) := funext₂ fun u z => ite_eq_left h0
-    rw [this]
-    exact genPW_x1 hc.pwHyp (by unfold K at hk; omega)
-  by_cases h2 : 2 ≤ k ∧ (k - 2) % 3 = 2
-  · have : phiRow c k = fun u z => dd c u z ((k - 2) / 3) := funext₂ fun u z => by
-      unfold phiRow
-      rw [ite_eq_right h0, ite_eq_left h2]
-    rw [this]
-    exact genPW_dd hc.pwHyp (by unfold K at hk; omega)
-  · have : phiRow c k = fun _ _ => 1 := funext₂ fun u z => by
-      unfold phiRow
-      rw [ite_eq_right h0, ite_eq_right h2]
-    rw [this]
-    exact NonSmooth.PW.const 1
-
-/-- **The empirical Gram matrix of the executed inputs converges in probability to the limit Gram matrix.** -/
+/-- **The empirical Gram matrix of the executed inputs converges in probability to the limit Gram matrix**: an
+    average of a product of trained quantities (`adam_net_avg_limit`). -/
 theorem empGram_cvp (a b : ℕ) :
     CvP (matsLaw (K T + 1)) (fun _ Ws => GenX.empGram (Xexec c) (aG c T Ws) a b)
       (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (K T)
         ((limP c T (Fstar c T) (Gstar c T)).star (K T)) a b) := by
   by_cases hab : a ≤ K T ∧ b ≤ K T
   · obtain ⟨ha, hb⟩ := hab
-    have H := hc.pwHyp (T := T)
-    have h := (rowsLLN H).avg_transfer (D := 2) (q := ![phiRow c a, phiRow c b])
-      (fun d => by fin_cases d; exacts [genPW_phiRow hc ha, genPW_phiRow hc hb])
-      (fun d => by fin_cases d; exacts [closeQ_phiRow hc ha, closeQ_phiRow hc hb])
-      (f := fun v : Fin 2 → ℝ => v 0 * v 1) pseudoLipschitz_mul_coords
+    have hsa : (inSel a).2 ≤ T := by
+      simp only [inSel]
+      unfold K at ha
+      omega
+    have hsb : (inSel b).2 ≤ T := by
+      simp only [inSel]
+      unfold K at hb
+      omega
+    have h := hc.adam_net_avg_limit (T := T) ![inSel a, inSel b] (fun d => by fin_cases d; exacts [hsa, hsb])
+      (PseudoLipschitz.mul' (pl_inF a 0) (pl_inF b 1))
     have hfun : (fun (n : ℕ) (Ws : Idx (K T + 1) n → ℝ) => GenX.empGram (Xexec c) (aG c T Ws) a b)
-        = fun (n : ℕ) (Ws : Idx (K T + 1) n → ℝ) => (∑ i, (fun v : Fin 2 → ℝ => v 0 * v 1) fun d => ![phiRow c a, phiRow c b] d
-            (aA c T Ws i) (aZ c T Ws i)) / (n : ℝ) := by
+        = fun (n : ℕ) (Ws : Idx (K T + 1) n → ℝ) => (∑ i, (fun v : Fin 2 → ℝ => inF a (v 0) * inF b (v 1))
+            fun d => netQ c T Ws (![inSel a, inSel b] d).1 (![inSel a, inSel b] d).2 i) / (n : ℝ) := by
       funext n Ws
       unfold GenX.empGram ip
-      simp only [xin_aG Ws ha, xin_aG Ws hb]
+      refine congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun i _ => ?_)
+      rw [xin_aG Ws ha, xin_aG Ws hb, phiRow_inF, phiRow_inF, ← netQ_eq Ws hsa, ← netQ_eq Ws hsb]
       rfl
-    rw [hfun]
-    refine CvP.congr_lim ?_ h
-    rw [gramG_ideal_eq hc H.hF H.hG (k := K T) le_rfl ha hb]
-    rfl
+    have hlim : GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (K T)
+        (pTh c T (Fstar c T) (Gstar c T) (K T)) a b = ∫ ξ, (fun v : Fin 2 → ℝ => inF a (v 0) * inF b (v 1))
+          (fun d => trainQ c (![inSel a, inSel b] d).1 (![inSel a, inSel b] d).2
+            (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T)) := by
+      rw [gramG_ideal_eq hc (hc.outerPL_star T).1 (hc.outerPL_star T).2 (k := K T) le_rfl ha hb]
+      refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+      beta_reduce
+      rw [phiRow_inF, phiRow_inF]
+      rfl
+    rw [hfun, hlim]
+    exact fun ε hε => h ε hε
   · have h0 : GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (K T)
         ((limP c T (Fstar c T) (Gstar c T)).star (K T)) a b = 0 := by
       unfold GenX.gramG GenX.inpM
@@ -192,7 +172,7 @@ theorem inv_pivot_bI_bdd (hc : Reg c) {s : ℕ} (hs : s < T)
     (hpiv : ∀ r ≤ s, (limP c T (Fstar c T) (Gstar c T)).piv (bI r)) :
     Stab.BddInProb fun n (Ws : Idx (K T + 1) n → ℝ) =>
       (gsNrm (cls (aMat T) aTr) (GenX.xin (Xexec c) (aG c T Ws)) (bI s))⁻¹ := by
-  have hφ := jointPL_idealPhi hc (hc.pwHyp (T := T)).hF (hc.pwHyp (T := T)).hG
+  have hφ := jointPL_idealPhi hc (hc.outerPL_star T).1 (hc.outerPL_star T).2
   have hlim := cholRec_cvp (cls (aMat T) aTr) (μ := fun n => matsLaw (K T + 1) n)
     (fun n Ws => GenX.empGram (Xexec c) (aG c T Ws))
     (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (K T)

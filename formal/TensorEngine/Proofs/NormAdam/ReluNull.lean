@@ -376,7 +376,7 @@ theorem norm_adam_relu_nullTop (p : Cfg) (T : ℕ) (hp : RegA p) (hact : p.act =
       rw [hdact]
       unfold heav
       split_ifs <;> simp⟩
-  have hO := AsNet.outerPL_star (e := .step (.var 0)) (T := T) hp hB trivial (eval_step_var hdact)
+  have hO := AsNet.outerPL_star (e := .step (.var 0)) (T := T) hp trivial (eval_step_var hdact)
   have H0 : ReluHyp p (Fstar p T) (Gstar p T) := ⟨hp, hact, hdact, hO.1, hO.2⟩
   have hne' := dl_fLim hp hB (e := .step (.var 0)) trivial (eval_step_var hdact) hne
   have hall := relu_piv_all (T := T) H0 hη hγ hβ0 hβ1 hne'
