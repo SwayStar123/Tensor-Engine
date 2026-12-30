@@ -211,7 +211,7 @@ theorem inv_pivot_bI_bdd (hc : Reg c) {s : ℕ} (hs : s < T)
     CvP.congr (fun n Ws => ((gs_chol (cls (aMat T) aTr) (GenX.xin (Xexec c) (aG c T Ws)) (bI s)).2).symm) hlim
   have hne := hpiv s le_rfl
   rw [← GenX.chol_stage _ _ _ _ hφ (bI_lt_K hs)] at hne
-  exact Stab.bddInProb_of_tendsto _ fun ε hε => (hP.comp (fun x => x⁻¹) (continuousAt_inv₀ hne)) ε hε
+  exact Programs.Tight.of_tendsto _ fun ε hε => (hP.comp (fun x => x⁻¹) (continuousAt_inv₀ hne)) ε hε
 
 end Pivots
 

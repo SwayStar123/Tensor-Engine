@@ -137,7 +137,7 @@ theorem local_feedback_master_real_ratios (P : LocalFeedbackPLProgram S T (S.alp
       projected_outMoment_cvp (T := T) (n := n) P hρ hν hn b hb
     exact GenX.Muon.cvp_of_eq_on (E := fun m => staysInMomentBox Q T α r (n m)) hm hexit
       (fun m W hW => (heq m W hW).2 b hb)
-  · have h (c : C) := Programs.Univ.cvp_tight
+  · have h (c : C) := Programs.Tight.of_tendsto _
       (havg c _ (Limits.pseudoLipschitz_one_add_norm_pow (k := T + T) ⌈q⌉₊))
     have hle (m : ℕ) (W : WIdx S (n m) → ℝ) := empiricalAbsPower_le_stackedAverage S (n m) W ⟨k, hk⟩ hq
     exact ⟨Tight.mono (Eventually.of_forall fun m W => (hle m W).1) (h (S.outputClass k)),

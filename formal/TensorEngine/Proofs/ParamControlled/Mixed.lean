@@ -86,7 +86,7 @@ lemma bad_rows_mixed (hq : q = 1 ∨ q = 2) (hf : Admissible S q f m₀ z)
     simpa only [← pow_mul, A] using tight_add_one_masked_pow hS (d*2)
   have hV (d : ℕ) : CvI ProbRate μ (selectedAvg B (fun n ω i => V n ω i^d)) 0 := by
     refine selectedAvg_cvI_of_sq_tight (fun _ _ _ => by unfold V; positivity) hB ?_
-    simpa only [← pow_mul, V] using tight_of_cvI_prob
+    simpa only [← pow_mul, V] using Programs.Tight.of_tendsto _
       (hF _ (pb_one_add_norm_pow (d*2)))
   have hD : CvI ProbRate μ (selectedAvg B (fun n ω i => D n ω i^2)) 0 := by
     have h2 := CvI.const (μ := μ) rateClosed_probRate 2

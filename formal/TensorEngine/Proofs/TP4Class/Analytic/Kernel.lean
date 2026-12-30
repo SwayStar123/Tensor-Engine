@@ -3159,7 +3159,7 @@ theorem tangent_linearization (hφ : Smooth N.act) (hp : N.param.Pseudostable) (
   have hK (x y : Input d) : Tight (drawLaw k d) (fun n z => |finiteTangent N x y n z|) := by
     have h := cvp_of_width_limit (finite_tangent_limit N hφ hp hr x y)
       (fun n => (continuous_finite_tangent N x y n hφ.1.continuous hd).measurable)
-    exact Soundness.tight_of_cvP (h.comp abs continuous_abs.continuousAt)
+    exact Programs.Tight.of_tendsto _ (h.comp abs continuous_abs.continuousAt)
   have htight (j : ℕ) : ∀ x, Tight (drawLaw k d) (fun n z => |logits N u j x n z|) := by
     induction j using Nat.strong_induction_on with
     | h j ih =>
@@ -3176,7 +3176,7 @@ theorem tangent_linearization (hφ : Smooth N.act) (hp : N.param.Pseudostable) (
         have hR : CvP (drawLaw k d) R 0 := linearization_of_tight_slopes N hφ hp hr u j x hχ
         have hP := ((hK x (u.sample j)).mul (hχ j le_rfl) (fun _ _ => abs_nonneg _)).const_mul
           (abs_nonneg u.η)
-        have herr := Soundness.tight_of_cvP (hR.comp abs continuous_abs.continuousAt)
+        have herr := Programs.Tight.of_tendsto _ (hR.comp abs continuous_abs.continuousAt)
         refine Tight.mono (Eventually.of_forall fun n z => ?_)
           (((ih j (Nat.lt_succ_self j) x).add hP).add herr)
         have heq : logits N u (j+1) x n z = (logits N u j x n z + -(P n z)) + R n z := by
@@ -3240,9 +3240,9 @@ theorem positive_r_residual (hφ : Smooth N.act) (hp : N.param.Pseudostable) (hr
     | succ t ih =>
         intro ξ
         have hg := tight_continuous_abs (u.continuousGrad t) (ih (u.sample t))
-        have hk := Soundness.tight_of_cvP ((hK ξ (u.sample t)).comp abs continuous_abs.continuousAt)
+        have hk := Programs.Tight.of_tendsto _ ((hK ξ (u.sample t)).comp abs continuous_abs.continuousAt)
         have hstep := (hk.mul hg fun _ _ => abs_nonneg _).const_mul (abs_nonneg u.η)
-        have herr := Soundness.tight_of_cvP ((hR t ξ).comp abs continuous_abs.continuousAt)
+        have herr := Programs.Tight.of_tendsto _ ((hR t ξ).comp abs continuous_abs.continuousAt)
         refine Tight.mono (Eventually.of_forall fun n z => ?_) (((ih ξ).add hstep).add herr)
         let a := logits N u t ξ n z
         let b := u.η * finiteTangent N ξ (u.sample t) n z * predictionGradient N u t n z

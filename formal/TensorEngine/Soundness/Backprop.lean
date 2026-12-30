@@ -164,7 +164,7 @@ theorem tight_kurt_hid (hS : Hyp S) (hp : ∀ l : Fin (k + 1), l.val ≤ m.val �
         C * ((∑ j, q.2 j ^ 4) / n + (rms q.1.2 + rms q.2) ^ 4 * (kurt (hidIn m S p q.1.1) + 1))) := by
     refine ((tight_zeta4 fun n => pastLaw k d n m).add ?_).const_mul (by positivity)
     refine Tight.mul ?_ (tight_kappa m hS hp) fun n q => ?_
-    · exact ((tight_of_cvP (cvP_rms_G m)).add (tight_of_cvP (cvP_rms_zeta fun n => pastLaw k d n m))).pow
+    · exact ((Programs.Tight.of_tendsto _ (cvP_rms_G m)).add (Programs.Tight.of_tendsto _ (cvP_rms_zeta fun n => pastLaw k d n m))).pow
         (fun n q => add_nonneg (rms_nonneg _) (rms_nonneg _)) 4
     · have := kurt_nonneg (hidIn m S p q.1.1)
       linarith

@@ -209,7 +209,7 @@ lemma driven_grow_tight (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.center
       simpa only [hpiv s ((hs.trans ht).le) hsc] using (hfree s (hs.trans ht) hsc).1) t
     have hP : CvI ProbRate (matsLaw M) (fun n w => p.pivot n t w) (p.pivotStar t) :=
       (hpC.congr (hpiv t ht.le hc)).congr_lim (hpiv₀ t ht.le hc)
-    exact Stab.bddInProb_of_tendsto _ (inv_pivot_cvI_deg rateClosed_probRate hP (hfree t ht hc).1)
+    exact Programs.Tight.of_tendsto _ (inv_pivot_cvI_deg rateClosed_probRate hP (hfree t ht hc).1)
   have hMom (t : ℕ) (ht : t < a) (hc : Cl t = c) (q : ℕ) :
       Stab.BddInProb (fun n w => StableDeg.mom q (Y n w t)) := by
     obtain ⟨δ, hδ, C, d, hC, hb⟩ := hpure t ht.le hc
@@ -238,7 +238,7 @@ lemma driven_grow_tight (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.center
             simpa only [sub_self, norm_zero] using hδ.le)⟩
       exact (PB.const _).mul hG
     have hZ : Tight (fun _ => P) (fun n ω => Stab.ms (Z n (W.weights n ω))) := by
-      have hB := tight_of_cvI_prob (hF _ (hp.mul hp))
+      have hB := Programs.Tight.of_tendsto _ (hF _ (hp.mul hp))
       refine hB.mono (Eventually.of_forall fun n ω => le_of_eq ?_)
       unfold Stab.ms Z
       congr 1
@@ -247,7 +247,7 @@ lemma driven_grow_tight (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.center
       have hpa : a < p.K := ha
       simp [g, Spec.frozen, phiFrozen, hpa, Fin.castLE_refl, pow_two, drivenFrozen] <;> rfl
     have herr : Tight (fun _ => P) (fun n ω => Stab.ms (Y n (W.weights n ω) a - Z n (W.weights n ω))) := by
-      have hh := tight_of_cvI_prob hx
+      have hh := Programs.Tight.of_tendsto _ hx
       refine hh.mono (Eventually.of_forall fun n ω => le_of_eq ?_)
       have he := hxEq (t := a) le_rfl n ω
       simp only [Stab.ms, Pi.sub_apply, ← he, sq_abs, Z, X', drivenRows, drivenFrozen, p] <;> rfl

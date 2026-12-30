@@ -109,10 +109,10 @@ def ToConst (Y : RV M) (c : ℝ) (P : (n : ℕ) → Measure (Idx M n → ℝ) :=
 lemma toConst_const (c : ℝ) : ToConst (M := M) (fun _ _ => c) c P := by
   simpa [ToConst] using toZero_zero (M := M) (P := P)
 
-lemma ToConst.bdd {Y : RV M} {c : ℝ} (h : ToConst Y c P) : BddInProb Y P := bddInProb_of_tendsto c h
+lemma ToConst.bdd {Y : RV M} {c : ℝ} (h : ToConst Y c P) : BddInProb Y P := Programs.Tight.of_tendsto c h
 
 lemma ToConst.abs_bdd {Y : RV M} {c : ℝ} (h : ToConst Y c P) : BddInProb (fun n Ws => |Y n Ws|) P := by
-  refine bddInProb_of_tendsto |c| fun ε hε => toZero_of_le (fun n Ws => ?_) h ε hε
+  refine Programs.Tight.of_tendsto |c| fun ε hε => toZero_of_le (fun n Ws => ?_) h ε hε
   simpa using abs_abs_sub_abs_le_abs_sub (Y n Ws) c
 
 lemma ToConst.of_toZero {Y Y' : RV M} {c : ℝ} (h : ToConst Y' c P) (hd : ToZero (fun n Ws => Y n Ws - Y' n Ws) P) :

@@ -658,7 +658,7 @@ lemma avg_close (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWit
     have hb : Stab.BddInProb (fun w Ws => (∑ i : Fin w,
         ‖maskA P c (n1 w c) (gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws) i‖ ^ 2) / w) := by
       have hcv := cvp_class_sum P d hD hdD hφ H K c (fun u => ‖u‖ ^ 2) 1 Stab.pseudoLipschitz_normSq
-      refine bdd_of_le (Stab.bddInProb_of_tendsto _ hcv) fun w Ws => ?_
+      refine bdd_of_le (Programs.Tight.of_tendsto _ hcv) fun w Ws => ?_
       refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg w)
       by_cases hi : (i : ℕ) < n1 w c
       · rw [maskA_of_lt P c _ hi]

@@ -719,7 +719,7 @@ private theorem initial_logit_scale
       apply (hT a).mpr
       have hc := ((hcv a).sqrt Rate.rateIdeal_summableRate).transport Rate.rateIdeal_summableRate
         (fun n => measurable_fst) (fun n => (measurePreserving_fst (μ := ν n) (ν := gaussianReal 0 1)).map_eq)
-      have hscale := Soundness.tight_of_cvP (hc.of_subset (J := Rate.ProbRate) Rate.rateIdeal_summableRate.null)
+      have hscale := Programs.Tight.of_tendsto _ (hc.of_subset (J := Rate.ProbRate) Rate.rateIdeal_summableRate.null)
       have hg := tight_gaussian_abs ν
       have hprod := hscale.mul hg (fun _ q => abs_nonneg q.2)
       apply Programs.Tight.mono _ hprod
@@ -2875,7 +2875,7 @@ private theorem terminal_gate_energy (hi : p.InitStable) (a : Fin B) :
     fun ε hε => Rate.rateIdeal_summableRate.null
       (E.init_column_cvI p hi.1 a H le_rfl (F := fun x => deriv E.φ x ^ 2) hsq ε hε)
   have h4 : Programs.Tight μ (fun n z => (∑ i, D n z i ^ 4) / n) :=
-    Soundness.tight_of_cvP ((E.init_column_cvI p hi.1 a H le_rfl (F := fun x => deriv E.φ x ^ 4)
+    Programs.Tight.of_tendsto _ ((E.init_column_cvI p hi.1 a H le_rfl (F := fun x => deriv E.φ x ^ 4)
       hfour).of_subset (J := Rate.ProbRate) Rate.rateIdeal_summableRate.null)
   have hχ := Soundness.cvP_chi2_weighted μ D hDmeas h4
   have h2' : Programs.CvP ν (fun n x => (∑ i, D n x.1 i ^ 2) / n) (E.slopeEnergy a H) :=

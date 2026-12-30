@@ -103,7 +103,7 @@ lemma cvp_zero_of_toZeroAbove_sq {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} (
 
 lemma bdd_sq_of_cvp {X : (n : ℕ) → (Idx M n → ℝ) → ℝ} {c : ℝ} (h : CvP P X c) :
     Stab.BddInProb (fun n Ws => X n Ws ^ 2) P :=
-  Stab.bddInProb_of_tendsto (c ^ 2) (h.comp (fun x => x ^ 2) (continuous_pow 2).continuousAt)
+  Programs.Tight.of_tendsto (c ^ 2) (h.comp (fun x => x ^ 2) (continuous_pow 2).continuousAt)
 
 lemma msToZero_of_toZero {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} {Y : (n : ℕ) → (Idx M n → ℝ) → ℝ}
     (h : ToZeroAbove Y P) (hle : ∀ n Ws, Stab.ms (V n Ws) ≤ Y n Ws) : Stab.MsToZero V P := fun ε hε =>
@@ -148,7 +148,7 @@ lemma regAlong_of_lln {q : (Fin k → ℝ) → ℝ} (hint : Integrable (fun ξ =
       CvP P (fun n Ws => (∑ i, f (q (G n Ws i))) / n) (∫ ξ, f (q (Z ξ)) ∂(stdPi j))) :
     RegAlong G q P := by
   have hsq : Plx fun v : Fin 1 → ℝ => v 0 ^ 2 := plx_sq (plx_coord 0)
-  refine ⟨Stab.bddInProb_of_tendsto (∫ ξ, q (Z ξ) ^ 2 ∂(stdPi j)) fun ε hε => ?_, ?_⟩
+  refine ⟨Programs.Tight.of_tendsto (∫ ξ, q (Z ξ) ^ 2 ∂(stdPi j)) fun ε hε => ?_, ?_⟩
   · simpa only [Stab.ms] using hl (fun x => x ^ 2) hsq ε hε
   · refine Stab.empUI_of_tendsto _ (fun R => ∫ ξ, max (q (Z ξ) ^ 2 - R ^ 2) 0 ∂(stdPi j)) (fun R ε hε => ?_)
       (Stab.exists_cutoff_integral_lt hint)
