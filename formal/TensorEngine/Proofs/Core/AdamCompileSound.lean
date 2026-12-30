@@ -45,7 +45,7 @@ def wire : String :=
     "op 5 kind=linear in=z out=y" ++ grow ++ param "W" "1/2" ++ dense h d "n2" "n1",
     "op 6 kind=linear in=y out=f vd=_;_;w:1;1 loss=1 seed=1 lossLaw=cross_entropy lossDim=2 adReduction=sum:mean:mean" ++
       param "R" "1" ++ dense d v "n1" "f2",
-    "axis w", "assume gs=training adRun=adam:9/10:19/20:3:2:0,1:1,0 adSchedule=1/2,1,1/4 adBatch=- adClip=-",
+    "axis w", "assume gs=training adRun=adam:9/10:19/20:3:2:0,1:1,0 adSchedule=1/2,1,1/4 adBatch=- adClip=- adSetup=- adUnscaled=-",
     "var 0 sigma E", "var 1 mu E", "var 2 sigma U", "var 3 mu U", "var 4 sigma V", "var 5 mu V",
     "var 6 sigma W", "var 7 mu W", "var 8 sigma R", "var 9 mu R",
     "point 0 0 -1/2 -1 -1/2 -1 -1/2 -1 -1 -1"] ++
@@ -87,6 +87,11 @@ def smoke := runProbe wire
 
 private def closed (text : String) := ((Cert.parse text).bind compile).toOption.isSome
 
+-- W bypasses the product. V still feeds z, but neither reaches the loss.
+#guard match (Cert.parse (wire.replace "in=z " "in=a ")).bind compile with
+  | .error e => e == "op 3 (b): non-participating AdamW parameter: no path to loss"
+  | .ok _ => false
+
 #guard closed (wire.replace "kind=mul" "kind=alias") &&
   (runProbe (wire.replace "kind=mul" "kind=alias")).toOption.isNone
 #guard ["1", "2", "oops"].all fun s => !closed (wire.replace "groups=0" ("groups=" ++ s))
@@ -103,6 +108,73 @@ noncomputable section
 namespace TensorEngine.Core.AdamCompile
 
 open Programs Programs.AdamNet Programs.AttentionAdam
+
+/-- A structural path from this site to a loss, in the actual producer
+    slots. This does not require the numerical derivative to be nonzero. -/
+inductive Participates (ss : Array Site) : Nat → Prop
+  | loss (i : Fin ss.size) : ss[i].op = .readout → Participates ss i.val
+  | via (i : Fin ss.size) (j : Nat) : j < i.val → j ∈ ss[i].parents →
+      Participates ss i.val → Participates ss j
+
+private def Marked (ss : Array Site) (a : Array Bool) : Prop :=
+  ∀ j : Nat, a[j]? = some true → Participates ss j
+
+private lemma Marked.put {ss : Array Site} {a : Array Bool} (h : Marked ss a)
+    {j : Nat} (hj : Participates ss j) : Marked ss (a.modify j (fun _ => true)) := by
+  intro k hk
+  rw [Array.getElem?_modify] at hk
+  split at hk
+  · subst k
+    exact hj
+  · exact h k hk
+
+private lemma markParents_sound {ss : Array Site} {a : Array Bool} (h : Marked ss a)
+    (i : Fin ss.size) : Marked ss (markParents ss i a) := by
+  unfold markParents
+  split
+  · rename_i hi
+    have path : Participates ss i.val := by
+      simp only [Bool.or_eq_true, beq_iff_eq] at hi
+      exact hi.elim (.loss i) (h i.val)
+    suffices ∀ js : List Nat, js ⊆ ss[i].parents → ∀ b, Marked ss b →
+        Marked ss (js.foldl (fun r j => if j < i.val then r.modify j (fun _ => true) else r) b) from
+      this _ (by rfl) _ (h.put path)
+    intro js
+    induction js with
+    | nil => exact fun _ _ hb => hb
+    | cons j js ih =>
+      intro sub b hb
+      rw [List.foldl_cons]
+      apply ih (by intro k hk; exact sub (by simp [hk]))
+      split
+      · exact hb.put (.via i j (by assumption) (sub (by simp)) path)
+      · exact hb
+  · exact h
+
+theorem graph_participates {c : Cert.Cert} {ss : Array Site} (ok : graph c = .ok ss)
+    (i : Fin ss.size) (hp : ss[i].g.param.isSome) : Participates ss i.val := by
+  have hn : disconnected ss = none := by
+    unfold graph at ok
+    simp only [bind, Except.bind, pure, Except.pure] at ok
+    split at ok <;> try contradiction
+    split at ok <;> try contradiction
+    cases ok
+    rename_i noHit
+    cases he : disconnected ss with
+    | none => rfl
+    | some j => exact (noHit j he).elim
+  have marked (ks : List (Fin ss.size)) :
+      Marked ss (ks.foldr (markParents ss) (Array.replicate ss.size false)) := by
+    induction ks with
+    | nil =>
+      intro j hj
+      by_cases hj' : j < ss.size <;> simp [Array.getElem?_replicate, hj'] at hj
+    | cons k ks ih => exact markParents_sound ih k
+  unfold disconnected at hn
+  have live := List.find?_eq_none.mp hn i (by simp)
+  apply marked (List.finRange ss.size) i.val
+  simp at live
+  exact live hp
 
 /-- The selected horizon, data, schedule and groups are from this solve,
     independently of the choice of a local kernel library. -/
@@ -127,7 +199,7 @@ theorem compile_sound {c : Cert.Cert} {b : Closed} (ok : compile c = .ok b) :
     trajectory c = .ok b.plan.run ∧
     (∃ ss, graph c = .ok ss ∧
       (ss.mapIdxM fun i s => (bindSite b.plan.run s).mapError (atOp i s.g)) = .ok b.plan.layers) ∧
-    b.net.WF ∧ b.net.Poly := by
+    (∀ δ : b.plan.Floors, (b.net δ).WF ∧ (b.net δ).Poly) := by
   obtain ⟨hr,hs⟩ := compileOpen_sound (Closed.origin ok).compiled
   exact ⟨hr, hs, b.regular⟩
 
@@ -145,9 +217,9 @@ structure Trace (p : Plan) (n : ℕ) where
 variable (T : p.Trace n)
 
 /-- Gradient from the external trace, without calling pass, run or AdamNet. -/
-def Trace.sum (t : ℕ) (matrix : Bool) (k : p.Tile) (i j : Fin n) : ℝ :=
-  ∑ x : p.Pos, (p.grad matrix k x).1.value (fun a => T.cells t a.val) (T.state t).w i *
-    (p.grad matrix k x).2.value (fun a => T.cells t a.val) (T.state t).w j
+def Trace.sum (δ : p.Floors) (t : ℕ) (matrix : Bool) (k : p.Tile) (i j : Fin n) : ℝ :=
+  ∑ x : p.Pos, (p.grad matrix k x).1.value δ (fun a => T.cells t a.val) (T.state t).w i *
+    (p.grad matrix k x).2.value δ (fun a => T.cells t a.val) (T.state t).w j
 
 variable (W : p.Tile → Fin n → Fin n → ℝ) (v : p.Tile → Fin n → ℝ)
 
@@ -164,13 +236,13 @@ structure Realizes : Prop where
     let s := p.clock k
     (T.state (t+1)).mat k =
       adamW (p.cfg (g.eps / (n * Real.sqrt n))) (g.lr / Real.sqrt n * s.rate t) (s.keep g.lr t) t
-        (fun i j => T.sum t true k i j / (n * Real.sqrt n)) ((T.state t).mat k)
+        (fun i j => T.sum lib.floors t true k i j / (n * Real.sqrt n)) ((T.state t).mat k)
   vector : ∀ t < p.run.steps, ∀ k,
     let g := p.group k
     let s := p.clock k
     (T.state (t+1)).vec k =
       adamW (p.cfg (g.eps / n)) (g.lr * s.rate t) (s.keep g.lr t) t
-        (fun i _ => T.sum t false k i i / n) ((T.state t).vec k)
+        (fun i _ => T.sum lib.floors t false k i i / n) ((T.state t).vec k)
 
 def execution : p.Trace n where
   state := train lib W v
@@ -209,7 +281,7 @@ theorem Realizes.simulate {t : ℕ} (ht : t ≤ p.run.steps) :
   | succ t ih =>
     rw [train, ← ih (by omega)]
     have he (m : Bool) (k : p.Tile) (i j : Fin n) :
-        T.sum t m k i j = gradient lib (T.state t) m k i j := by
+        T.sum lib.floors t m k i j = gradient lib (T.state t) m k i j := by
       simp only [Trace.sum, h.fixed (t := t) (by omega), gradient]
     have hm := h.matrix t ht
     have hv := h.vector t ht

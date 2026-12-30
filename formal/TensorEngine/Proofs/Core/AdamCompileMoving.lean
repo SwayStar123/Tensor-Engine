@@ -13,7 +13,7 @@ open Plan Programs
 -- then two logits and token-mean CE. Same label on both examples.
 private def layers (md : Cert.GOp) : Array Layer :=
   let make := fun op xs y ps => Layer.mk
-    ⟨⟨md, op, xs, y, if op == .readout then -1 else 0⟩, ps⟩ ⟨2,1/2,2,1/5,1/2,1/20,by decide⟩ 1
+    ⟨⟨md, op, xs, y, if op == .readout then -1 else 0⟩, ps⟩ ⟨2,1/2,2,1/5,1/2,1/20,by decide⟩ (.fixed 1 (by decide))
   #[make .lookup [.fixed 2] (.stream 1) [],
     make .mul [.stream 1, .stream 1] (.stream 1) [0,0],
     make .readout [.stream 1] (.fixed 2) [1]]
@@ -27,7 +27,7 @@ private def problem (md : Cert.GOp) : Closed :=
 
 variable (md : Cert.GOp)
 local notation "P" => Closed.plan (problem md)
-local notation "L" => Closed.library (problem md)
+local notation "L" => Closed.library (problem md) (fun _ => Subtype.mk 1 one_pos)
 private def key (k : Fin 3) : (P).Key := k
 private def ch (k : Fin 3) : (P).Col := k
 private def pos (k : Fin 2) : (P).Pos := k
@@ -48,7 +48,7 @@ private lemma emb (j : Fin n) (x : Fin 2) : 0 < row md j 0 x 0 .value := by
   unfold row
   rw [Plan.pass]
   simp only [code, forward, Line.exec]
-  change 0 < Plan.E.value _ _ _ (Plan.scale _ (Plan.total _ _))
+  change 0 < Plan.E.value _ _ _ _ (Plan.scale _ (Plan.total _ _))
   simp only [Plan.scale, Plan.total, Plan.E.value, Ops.mulElem]
   erw [Fin.sum_univ_three]
   fin_cases x

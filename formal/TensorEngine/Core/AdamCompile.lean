@@ -124,7 +124,7 @@ private inductive Form where
   | other
 deriving Inhabited
 
-private def inferNode (t : Term.Valued) (ax : Nat → Option Netsor.Ax)
+private def inferNode (literalFloor : Option Rat) (t : Term.Valued) (ax : Nat → Option Netsor.Ax)
     (cs : Array Form) (j : Nat) : Form := Id.run do
   let form := fun k => cs.getD k .other
   let ls := t.labelsOf j
@@ -149,6 +149,7 @@ private def inferNode (t : Term.Valued) (ax : Nat → Option Netsor.Ax)
     | .param => return .parameter
     | .factor => return if dims.isEmpty then .factor else .other
     | .buffer => return if dims.isEmpty then .buffer else .other
+    | .lit q => return if dims.isEmpty && literalFloor == some q then .buffer else .other
     | _ => return .other
   | .ein _ [a,b] =>
     let some (u,w) := (match form a, form b with
@@ -194,7 +195,7 @@ private def bundle : List Shape → Shape → Bool
   | [.scores h], .scores k => h == k
   | _, _ => false
 
-private def classify (t : Term.Valued) (ax : Nat → Option Netsor.Ax)
+private def classify (literalFloor : Option Rat) (t : Term.Valued) (ax : Nat → Option Netsor.Ax)
     (xs : List Shape) (y : Shape) : Except String Op := do
   if t.vals.size != t.term.nodes.size then throw "incomplete valuation"
   if bundle xs y then
@@ -207,7 +208,7 @@ private def classify (t : Term.Valued) (ax : Nat → Option Netsor.Ax)
     return .head (if t.evaluable then "bundle" else "opaque bundle")
   unless t.evaluable do throw "non-evaluable term"
   let mut cs := #[]
-  for j in [:t.term.nodes.size] do cs := cs.push (inferNode t ax cs j)
+  for j in [:t.term.nodes.size] do cs := cs.push (inferNode literalFloor t ax cs j)
   unless panel t (t.labelsOf t.term.root) do throw "not a batch-position panel"
   match cs[t.term.root]?, xs, y with
   | some .projection, [.fixed _], .stream _ => return .lookup
@@ -289,7 +290,7 @@ def checkGroup (axis : String) (d : Tables) (g : GOp) (op : Op) : Except String 
   let z := units a (op == .linear) (op == .readout)
   if let some gauge := g.fields.lookup "adGauge" then
     let [_, _, divisor] := gauge.splitOn ":" | throw "malformed adGauge"
-    if (← rat divisor) != z.r then throw "inconsistent gauge divisor"
+    if parseRat divisor != some z.r then throw "inconsistent adGauge divisor"
   let coef := fun k e => d.coef (k,q) == some (some e)
   if m != z.mult || u != z.lr || !coef "lr" z.lr || !coef "eps" z.eps ||
       !coef "wd" z.wd then throw "incompatible init, step, eps or decay powers"
@@ -309,7 +310,7 @@ def blockAt (c : Cert) (d : Tables) (g : GOp) : Except String Block := do
     let some ls := sources.lookup i | throw "bad input slot"
     shape t ax ls ds
   let y ← shape t ax (t.labelsOf t.term.root) out
-  let op ← classify t ax xs y
+  let op ← classify ((g.fields.lookup "adFloor").bind parseRat) t ax xs y
   if op == .lookup && g.encs != ["one_hot"] then throw "not a one-hot selection"
   if g.loss != (op == .readout) || !g.cut.isEmpty || g.ignored || g.stream.isSome then
     throw "objective, cut or stream"
@@ -334,7 +335,7 @@ def atOp (i : Nat) (g : GOp) (why : String) : String :=
 structure Site extends Block where
   parents : List Nat
 
-def graph (c : Cert) : Except String (Array Site) := do
+def sitesOf (c : Cert) : Except String (Array Site) := do
   if !c.streams.isEmpty then throw "stream feedback"
   if c.lp.point.length != c.vars.size then throw "incomplete point"
   let d := tables c
@@ -359,6 +360,26 @@ def graph (c : Cert) : Except String (Array Site) := do
   let _ ← Netsor.lossLaw c
   return sites
 
+/-- Stock AdamW skips a parameter with no gradient, but steps a connected
+    parameter even when its gradient is numerically zero. Follow actual
+    operand slots, not auxiliary reads, wire liveness flags or values. -/
+def markParents (ss : Array Site) (i : Fin ss.size) (seen : Array Bool) : Array Bool :=
+  if ss[i].op == .readout || seen[i.val]? == some true then
+    ss[i].parents.foldl (fun a j => if j < i.val then a.modify j (fun _ => true) else a)
+      (seen.modify i.val (fun _ => true))
+  else seen
+
+def disconnected (ss : Array Site) : Option (Fin ss.size) :=
+  let keys := List.finRange ss.size
+  let live := keys.foldr (markParents ss) (Array.replicate ss.size false)
+  keys.find? fun i => ss[i].g.param.isSome && live[i.val]? != some true
+
+def graph (c : Cert) : Except String (Array Site) := do
+  let ss ← sitesOf c
+  if let some i := disconnected ss then
+    throw (atOp i ss[i].g "non-participating AdamW parameter: no path to loss")
+  return ss
+
 /-- Additional fields are tokens *on the bound lines*, not ambient defaults.
     adRun=adam:<β₁>:<β₂>:<last step>:<seq>:<input ids csv>:<CE targets csv>.
     adSchedule=- means unit rates; otherwise one rational per update. -/
@@ -377,18 +398,23 @@ def Run.rate (r : Run) (t : Nat) : Rat :=
 
 private def scheduleOf (steps : Nat) (s : String) : Except String (Fin steps → Rat) := do
   if s == "-" then return fun _ => 1
-  let rates := (← (s.splitOn ",").mapM rat).toArray
+  let rates := (← ((s.splitOn ",").mapM rat).mapError fun e => s!"adSchedule: {e}").toArray
   if rates.any (· < 0) then throw "negative lr schedule multiplier"
   if h : rates.size = steps then
     return fun t => rates[t.val]'(h.symm ▸ t.isLt)
   throw "lr schedule must supply one multiplier per step"
 
 def trajectory (c : Cert) : Except String Run := do
-  if str c.assume "gs" != "training" then throw "not the training gradient scale"
   if (c.graph.filter (fun l => (Protocol.tokens l).head? == some "assume")).length != 1 then
     throw "expected one assume line"
-  for field in ["gs", "adRun", "adSchedule", "adBatch", "adClip"] do
+  for field in ["adRun", "gs", "adSchedule", "adBatch", "adClip", "adSetup", "adUnscaled"] do
     unless (c.assume.filter (·.1 == field)).length == 1 do throw s!"missing or duplicate {field}"
+  if str c.assume "gs" != "training" then throw "gs: not the training gradient scale"
+  -- Traced.unscaled may include an RMS epsilon that the graph holds at
+  -- the base literal even though the forward scales it on this ray.
+  let moving := str c.assume "adUnscaled"
+  unless moving == "-" || (moving.splitOn ";").all (· == "1") do
+    throw "adUnscaled: width-dependent forward scalar"
   let ["adam", a, b, t, s, x, y] := (str c.assume "adRun").splitOn ":" |
     throw "missing or unsupported bound adRun (Adam betas, horizon, sequence length and fixed input/target batch)"
   let steps ← nat t
@@ -417,55 +443,70 @@ def Group.lr (g : Group) := g.lr0 / g.σ
 def Group.eps (g : Group) := g.eps0 * g.σ
 def Group.decay (g : Group) := g.wd0 * g.σ
 
+private def numbers (g : GOp) (field : String) : Except String (List Rat) := do
+  let some data := g.fields.lookup field | throw s!"missing {field}"
+  ((data.splitOn ":").mapM rat).mapError fun e => s!"{field}: {e}"
+
 private def groupOf (r : Run) (g : GOp) : Except String Group := do
   -- StepForm.adam: per-entry m / (sqrt(v) + eps); checkGroup also checks sx damping degree.
   unless (str g.fields "adStep").splitOn ":" == ["adam", "1", "1", "1", "0"] do
-    throw "expected plain bias-corrected Adam with outside-root eps and no coupled L2"
-  let [b1,b2] ← ((str g.fields "adBetas").splitOn ":").mapM rat | throw "bad adBetas"
-  if b1 != r.b1 || b2 != r.b2 then throw "per-group Adam betas"
-  let [σ, μ, _] ← ((str g.fields "adGauge").splitOn ":").mapM rat | throw "missing adGauge"
-  let [start, lr, eps, wd] ← ((str g.fields "adBase").splitOn ":").mapM rat | throw "missing adBase"
-  let [a,b,e] ← ((str g.fields "adGroup").splitOn ":").mapM rat | throw "missing adGroup"
-  let decay ← rat (str g.fields "adDecay")
+    throw "adStep: expected plain bias-corrected Adam with outside-root eps and no coupled L2"
+  let [b1,b2] ← numbers g "adBetas" | throw "malformed adBetas"
+  if b1 != r.b1 || b2 != r.b2 then throw "adBetas: per-group Adam betas"
+  let [σ, μ, _] ← numbers g "adGauge" | throw "malformed adGauge"
+  let [start, lr, eps, wd] ← numbers g "adBase" | throw "malformed adBase"
+  let [a,b,e] ← numbers g "adGroup" | throw "malformed adGroup"
+  let [decay] ← numbers g "adDecay" | throw "malformed adDecay"
   let init := str g.fields "adInit"
   let law := str g.fields "law"
   unless (law == "gaussian" && init == "normal" && σ == start) ||
-      (law == "const" && init == "const" && σ == 1 && μ == 1) do throw "unsupported trainer initialization"
+      (law == "const" && init == "const" && σ == 1 && μ == 1) do throw "adInit: unsupported trainer initialization"
   if h : 0 < σ then
     let p : Group := ⟨start, μ, σ, lr, eps, wd, h⟩
     unless a == p.scale && b == p.lr && e == p.eps && decay == p.decay do
-      throw "inconsistent normalized group or decay"
+      throw "inconsistent normalized group or decay (adGroup/adDecay vs adBase/adGauge)"
     if a ≤ 0 || b ≤ 0 || e ≤ 0 || decay < 0 then throw "invalid group constant"
     return p
   throw "nonpositive storage unit"
 
+/-- A runtime floor denotes one positive, width-independent scalar per
+    site. The executable compiler never selects a value for it. -/
+inductive Floor where
+  | runtime
+  | fixed (ε : Rat) (pos : 0 < ε)
+
 structure Layer extends Site where
   group : Group
-  floor : Rat
+  floor : Floor
+
+private def floorOf (s : Site) : Except String Floor := do
+  let rms := s.op == .rms || ((s.op matches .head _) && (Netsor.termOf s.g).any fun t =>
+    t.term.nodes.any fun node => match node with
+      | .co _ name _ => Term.Fn.ofName name == some .rsqrt
+      | _ => false)
+  if !rms && (s.g.fields.lookup "adFloor").isNone then return .fixed 1 (by decide)
+  if str s.g.fields "adFloor" == "runtime" then return .runtime
+  if str s.g.fields "adFloor" == "unbound" then throw "adFloor: unknown positivity or width dependence"
+  let [eps] ← numbers s.g "adFloor" | throw "malformed adFloor"
+  if h : 0 < eps then return .fixed eps h
+  throw "adFloor: nonpositive RMS floor"
 
 def bindSite (r : Run) (s : Site) : Except String Layer := do
   for field in ["adGroup","adFloor","adStep","adDecay","adBetas","adReduction","groups",
-                "adInit","adBase","adGauge"] do
+                "adInit","adBase","adGauge","tokenCount","tokenPowers"] do
     if (s.g.fields.filter (·.1 == field)).length > 1 then throw s!"duplicate {field}"
   if [Op.lookup,.linear,.readout].contains s.op then
     if str s.g.fields "tokenPowers" != "1" ||
         (str s.g.fields "tokenCount").toNat? != some r.ids.size then
       throw "matrix token count must match the fixed batch"
   if s.g.loss && str s.g.fields "adReduction" != "sum:mean:mean" then
-    throw "expected token-mean CE"
+    throw "adReduction: expected token-mean CE reduction (features sum, positions mean, batch mean)"
   let p ← if s.g.param.isSome then groupOf r s.g else pure ⟨1,1,1,0,1,0,by decide⟩
   if let [.fixed v] := s.xs then
     if r.ids.any (· ≥ v) then throw "lookup outside vocabulary"
   if let .fixed v := s.y then
     if r.targets.any (· ≥ v) then throw "CE target outside vocabulary"
-  let mut floor : Rat := 1
-  if s.op == .rms || ((s.op matches .head _) && (Netsor.termOf s.g).any fun t =>
-      t.term.nodes.any fun node => match node with
-        | .co _ name _ => Term.Fn.ofName name == some .rsqrt
-        | _ => false) then
-    floor ← rat (str s.g.fields "adFloor")
-    if floor ≤ 0 then throw "nonpositive or missing RMS floor"
-  return ⟨s, p, floor⟩
+  return ⟨s, p, ← floorOf s⟩
 
 /-- Strictly earlier producers only. This second check on the result, not a
     property of the building algorithm, is what the typed instruction reader uses. -/
@@ -473,7 +514,7 @@ def ready (r : Run) (ls : Array Layer) : Bool :=
   r.targets.size == r.ids.size && 0 ≤ r.b1 && r.b1 < 1 && 0 < r.b2 && r.b2 < 1 &&
   (List.finRange ls.size).all fun i =>
     let l := ls[i]
-    0 < l.group.eps && 0 < l.floor &&
+    0 < l.group.eps &&
     l.parents.length == (if l.op == .lookup then 0 else l.xs.length) &&
     (l.parents.all (· < i.val) && match l.op with
       | .lookup => true
