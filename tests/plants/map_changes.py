@@ -160,6 +160,13 @@ def same_bucket(case):
         (root / "away").rename(path.parent)
 
 
+def clean():
+    directory = Path(os.environ["INPUT"]) / "b"
+    assert read(directory / "data") == "b"
+    directory.mkdir(exist_ok=True)   # like an import ensuring its bytecode directory
+    assert read(read_stamp.REPO / "README.md")
+
+
 def late():
     import types
     module = types.ModuleType("tests.after_collection")

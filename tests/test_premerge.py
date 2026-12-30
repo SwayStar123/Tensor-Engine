@@ -457,7 +457,7 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
         (root / "b/data").write_text("b")
         cold = run("cold", [unit(case, f"derive({case!r})") for case in CROSS] + [
             unit("again", "derive('hidden')"), unit("late", "late()"),
-            unit("fork", "sys.audit('os.fork')"), unit("clean", "read(p.read_stamp.REPO / 'README.md')"), *faults])
+            unit("fork", "sys.audit('os.fork')"), unit("clean", "clean()"), *faults])
         assert len(list((tmp_path / "cache").rglob("*.pkl"))) == len(CROSS)
         (root / "flags/.ready").touch()
         (root / "pkg/new.py").touch()
