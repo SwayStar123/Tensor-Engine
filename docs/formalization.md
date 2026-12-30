@@ -2851,7 +2851,7 @@ forward-only reuse, one forward/backward pair per matrix and fresh matrices foll
   piecewise program, `netsorPW_master_frozen`; network law in the same claim, `adam_eps0_one_step_limit`).
   One hidden layer has an all-finite-T prediction limit under the first-gradient hypothesis above. At T ≥ 2
   a general two-hidden-layer criterion remains open. One missing step is an a.e. version of `Outer.outer_lln` /
-  `OuterClose` for the bounded 0-homogeneous Q = m̂/√v̂ (|ΔQ| ≤ C‖Δ‖/min‖a⊙b‖) with (ρ⊗ρ){a⊙b = 0} = 0.
+  `InProb.close_outer` for the bounded 0-homogeneous Q = m̂/√v̂ (|ΔQ| ≤ C‖Δ‖/min‖a⊙b‖) with (ρ⊗ρ){a⊙b = 0} = 0.
 - **Batch pivots**, now structural facts only: nonzero for sign-distinct tanh inputs (`adam_batch_tanh_dependent`),
   zero for a cancelling class (`adam_batch_cancel_pivot_zero`), nonzero for a non-cancelling inconsistent class when
   the aggregated ℓ' avoids 0 at every f*_(t,u) (witnessed for every T at small η). Open: that avoidance in general.
