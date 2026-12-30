@@ -261,7 +261,8 @@ def _missing(drop: set[int]):
     (`UNSTATED`), checked in a what-if."""
     emitted = _without_rows(drop)
     lines = [*emitted.text.split("\n"), *(f"stated {quote(p, safe='')}" for p in UNSTATED)]
-    return certificate.check([certificate.rebound(emitted, lines)], certificate.DECIDED | CREDIT | certificate.TRUSTED)[0]
+    return certificate.check([certificate.rebound(emitted, lines)],
+                             certificate.DECIDED | CREDIT | certificate.TRUSTED)[0]
 
 
 def _emitted_term(report) -> bool:

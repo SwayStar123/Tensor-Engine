@@ -46,7 +46,7 @@ def _classes(emitted: list[certificate.Emitted]) -> list[certificate.Emitted]:
     `certificate._loss_law`), duals re-solved."""
     def declared(line: str) -> str:
         return line.replace(" lossDim=0 ", " lossDim=10 ") if line.startswith("op ") and " loss=1 " in line else line
-    return certificate.redual([certificate.rebound(e, [declared(line) for line in e.text.split("\n")]) for e in emitted])
+    return certificate.redual([certificate.rebound(e, list(map(declared, e.text.split("\n")))) for e in emitted])
 
 
 @needs_core
@@ -90,18 +90,19 @@ def _transformer() -> certificate.Emitted:
 
 
 @needs_core
-def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_trained_witness():
-    """The norm's saturated change is an exact minimum `M` (no replay term holds it: the masked LP never reads it) and
+def test_a_transformer_certifies_with_a_norms_exact_minimum_and_a_trained_witness():
+    """With Python's analyses read as sent (`TRUSTED`): the norm's saturated change is an exact minimum `M` (no replay term holds it: the masked LP never reads it) and
     its scores read the softmax below the gain at init, witnessed by `W_q`'s attained update (`Cert.changeWitness`).
     Its second block's queries read a lookup-led average whose lookup reaches the sum's replayed scale (`ledFault`), so
     their gradient certifies."""
     e = _transformer()
-    strict, = certificate.check([e], certificate.TRUSTED)
-    assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
-    assert strict.steps["grad", "W_q1"] == "certified"
+    sent, = certificate.check([e], certificate.TRUSTED)
+    assert all(verdict == "certified" for verdict in sent.verdicts.values()), sent.verdicts
+    assert sent.steps["grad", "W_q1"] == "certified"
     # Plant: `W_q`'s draw marked not sign-symmetric attains no witness, so the member premise it stood in for is needed.
     member = assumptions.nondegenerate_read("scores0", "probs0", 0, "input").name
-    planted = replace(e, text="\n".join(line.replace(" store=normal ", " store=orthogonal ") if " out=W_q0 " in line else line
+    planted = replace(e, text="\n".join(line.replace(" store=normal ", " store=orthogonal ")
+                                        if " out=W_q0 " in line else line
                                         for line in e.text.splitlines()))
     assert planted.text != e.text
     refused = _members(planted, certificate.TRUSTED, drop=(member,))
@@ -400,7 +401,7 @@ def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refuta
 
 
 @needs_core
-def test_a_strict_step_reading_no_decided_fact_certifies():
+def test_a_step_reading_no_decided_fact_certifies():
     """`plants._strict_clean`: `mu[b_h1]`'s step weighing only its change bound's rule term and recipe bound reads no
     decided fact; with the recipe's rows rebuilt from facts the core decides, it certifies (Python's analyses read as
     sent, `TRUSTED`: nothing else accepted)."""
@@ -791,7 +792,8 @@ def test_a_direct_gradient_needs_a_passthrough_witness(route):
         # read through it (planted: the engine drops it) is refused
         assert step.endswith("equicorrelated_sum's reading is not shown attained")
         # clean: the engine itself drops that role
-        real, = certificate.check(certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))[1], accept | certificate.TRUSTED)
+        real, = certificate.check(certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))[1],
+                                  accept | certificate.TRUSTED)
         assert "not shown attained" not in real.verdicts[Var("mu", "a")]
     else:
         assert step == "certified"
@@ -857,7 +859,8 @@ def _with_fields(lines, out, **fields):
 
 
 @needs_core
-@pytest.mark.parametrize("fault", [lambda line: line.replace(" store=normal ", " store=orthogonal ") if " out=W_k " in line else line],
+@pytest.mark.parametrize("fault", [lambda line: line.replace(" store=normal ", " store=orthogonal ")
+                                   if " out=W_k " in line else line],
                          ids=["no draw"])
 def test_the_core_decides_the_contraction_product_law_from_the_graph(fault):
     """`Product.decide`: attention_block's scores contract two maps of one norm's output by distinct draws, so its read
@@ -899,7 +902,8 @@ def _unstated(e, premises: set[str], op: str | None):
     lines = [line for line in e.text.split("\n") if line not in dropped]
     assert len(lines) == len(e.text.split("\n")) - len(premises)
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)], certificate.TRUSTED)[0]
+    return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)],
+                             certificate.TRUSTED)[0]
 
 
 @needs_core
@@ -960,7 +964,8 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
         lines = [line.replace(" law=const ", f" law={law} ", 1) if line.startswith("op 2 ") else line
                  for line in e.text.split("\n")]
         bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-        return certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.TRUSTED)[0].limit["forward"][2]
+        return certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)],
+                                 certificate.TRUSTED)[0].limit["forward"][2]
 
     undecided = "a norm's limit class is not yet decided"
     assert (limit("const"), limit("gaussian")) == (undecided, undecided)
@@ -985,11 +990,14 @@ def _adam_report(name: str) -> certificate.Report:
 
 @needs_core
 def test_the_core_refuses_any_backward_row_until_its_lift_is_proved():
-    """No op's init backward call is read through the master theorem (`bwdRefusal`), even where a route has a bound:
-    in the strict check that bound itself rests on Python's analyses (`Core/Trust.lean`)."""
-    report, = certificate.check(_classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))[1]))
-    assert report.limit["backward"][:2] == ((), None)
-    assert re.search(r"the route's bound ub \d+ is uncertified: .*Core/Trust\.lean", report.limit["backward"][2])
+    """No op's init backward call is read through the master theorem (`bwdRefusal`): the strict check compiles no
+    program without the ops' valued terms (bound by a witness only, `Core/Trust.lean`), and a what-if reading them as
+    sent takes no route."""
+    emitted = _classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))[1])
+    strict, = certificate.check(emitted)
+    assert strict.limit["backward"] == ((), None, "no width label")
+    sent = certificate.check(emitted, certificate.TRUSTED)[0].limit["backward"]
+    assert sent[:2] == ((), None) and "is certified only in a what-if check" in sent[2]
 
 
 @needs_core
@@ -1074,7 +1082,8 @@ def test_a_lower_change_replay_keeps_its_attained_terms_only_on_the_noncancellat
     lines = [line for line in e.text.split("\n") if line != "stated " + _NONCANCELLING.replace(" ", "%20")]
     assert len(lines) < len(e.text.split("\n"))
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    unstated, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED | certificate.TRUSTED)
+    unstated, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)],
+                                  certificate.DECIDED | certificate.TRUSTED)
     assert any("sign_update_coherence's reading is not shown attained" in why for why in unstated.rejected.values())
     assert not any(verdict == "certified" for verdict in unstated.verdicts.values())
 
@@ -1090,7 +1099,8 @@ def test_a_bias_change_read_in_a_lower_row_is_credited_on_the_noncancellation_pr
     assert not any("add_bound" in why for why in stated.rejected.values()), _rejections(stated)
     lines = [line for line in e.text.split("\n") if line != "stated " + _NONCANCELLING.replace(" ", "%20")]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    unstated, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED | certificate.TRUSTED)
+    unstated, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)],
+                                  certificate.DECIDED | certificate.TRUSTED)
     assert any(f"the lower condition {_NONCANCELLING} is not stated" in why for why in unstated.rejected.values())
     assert unstated.rows[0] < stated.rows[0]
 
@@ -1191,8 +1201,8 @@ def test_a_sign_update_on_an_unchanged_or_a_changed_input_is_attained(encoding):
 
 @needs_core
 def test_the_core_decides_update_structure_whatever_st_says():
-    """Every parameter has an `xf` line, and the `st` entries are not read: mlp's strict check is the same with every
-    entry flipped between sign and aligned."""
+    """Every parameter has an `xf` line, and the `st` entries are not read: mlp's check is the same with every entry
+    flipped between sign and aligned."""
     _, e = _emitted()
     lines = e.text.split("\n")
     assert {line.split()[1] for line in lines if line.startswith("xf ")} == set(M.mlp().params)
@@ -1334,7 +1344,8 @@ def test_an_untied_stacks_residual_claims_need_no_depth_premise_and_a_tied_one_s
     e = _stack()
     (untied,) = certificate.check([e], certificate.TRUSTED)
     assert set(untied.verdicts.values()) == {"certified"}, untied.verdicts
-    (tied,) = certificate.check([_edited(e, lambda lines: [line.replace(" dt=- ", " dt=res ") for line in lines])], certificate.TRUSTED)
+    (tied,) = certificate.check([_edited(e, lambda lines: [line.replace(" dt=- ", " dt=res ") for line in lines])],
+                                certificate.TRUSTED)
     refused = [verdict for verdict in tied.verdicts.values() if "reads depth tying (Assumptions.depth_tied)" in verdict]
     assert len(refused) == len(tied.verdicts), tied.verdicts
 
@@ -1384,7 +1395,8 @@ def test_a_rejected_exact_minimum_row_gives_way_to_the_recipe_operand_the_core_j
     premises stated every exponent certifies. That row forged back to the minimum's leaves `sigma[W_out]` refused."""
     premises = ("per-layer buffers differ", "writes mean zero over depth", "depth-tied blocks")
     chain = [e.text.split("\n") + [f"stated {certificate.token(p)}" for p in premises] for e in _stack_chain()]
-    check = lambda texts: certificate.check([certificate.rebound(e, t) for e, t in zip(_stack_chain(), texts)], certificate.TRUSTED)
+    check = lambda texts: certificate.check([certificate.rebound(e, t) for e, t in zip(_stack_chain(), texts)],
+                                            certificate.TRUSTED)
     assert all(v == "certified" for report in check(chain) for v in report.verdicts.values())
     lines = chain[1]
     rows, whys = plants._of(lines, "row "), plants._of(lines, "why ")
@@ -1907,7 +1919,8 @@ def _attend_rejections(graph=None, edit=None, emit=certificate.emit) -> str:
     lines = emitted.text.split("\n")
     lines = lines if edit is None else [edit(line) for line in lines]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    report, = certificate.check([certificate.Emitted("\n".join(lines), emitted.variables, bound, emitted.solution)], certificate.TRUSTED)
+    report, = certificate.check([certificate.Emitted("\n".join(lines), emitted.variables, bound, emitted.solution)],
+                                certificate.TRUSTED)
     attend = {line.split()[1] for line in plants._of(lines, "op ") if " kind=attend " in line}
     calls = {f"call {k}" for k, line in enumerate(plants._of(lines, "call ")) if line.split()[1] in attend}
     return "\n".join(why for why in report.rejected.values() if why.split(":")[0] in calls)
@@ -1969,7 +1982,8 @@ def test_an_average_over_a_normed_sum_of_lookups_and_fresh_maps_has_its_values_e
             point[var["sigma", t]] -= Fraction(1, 2)
         lines[k] = " ".join(["point", *map(str, point)])
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    report, = checked([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)], ACCEPTED_CREDIT | certificate.TRUSTED)
+    report, = checked([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)],
+                      ACCEPTED_CREDIT | certificate.TRUSTED)
     refused = [v for v in report.verdicts.values() if "covers ln_f through" in v and "without exact divisor" in v]
     assert report.verdicts and bool(refused) == (fault is not None), report.verdicts
 
@@ -2080,7 +2094,8 @@ def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
     """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact
     inputs; with the bias declared drawn or value-mapped the core decides no pass and the sum has no exact scale. The
     norms' non-lazy members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
-    verdicts = [v for r in checked([_zero_bias_cert(fault, (_NON_LAZY,))], ACCEPTED_CREDIT | certificate.TRUSTED) for v in r.verdicts.values()]
+    verdicts = [v for r in checked([_zero_bias_cert(fault, (_NON_LAZY,))],
+                                   ACCEPTED_CREDIT | certificate.TRUSTED) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_res through" in v and "without exact divisor inputs" in v]
     if fault == "kind=linear":      # the rules refuse the relabelled op as well: no pass, so no coefficient behind it certifies
         assert verdicts and any(v != "certified" for v in verdicts), verdicts
@@ -2115,17 +2130,19 @@ def test_a_divisor_is_read_attained_where_the_core_decides_its_scale(fault):
 
 @needs_core
 def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_states_its_alignment():
-    """Every coefficient is strictly certified, `mu[W_in]` included, whose tested input has a width-free fan-in (the
-    stated `UPDATE_INPUT_ALIGNMENT`, not decided: the certificate carries no sample configuration). Without it stated
-    at one op, that op's coefficient is not."""
+    """Every coefficient is certified (Python's analyses read as sent), `mu[W_in]` included, whose tested input has a
+    width-free fan-in (the stated `UPDATE_INPUT_ALIGNMENT`, not decided: the certificate carries no sample
+    configuration). Without it stated at one op, that op's coefficient is not."""
     emitted, = _classes(certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))[1])
     report, = certificate.check([emitted], certificate.TRUSTED)
-    assert report.accepted == certificate.TRUSTED and all(verdict == "certified" for verdict in report.verdicts.values())
+    assert report.accepted == certificate.TRUSTED
+    assert all(verdict == "certified" for verdict in report.verdicts.values()), report.verdicts
     alignment = certificate.token(assumptions.UPDATE_INPUT_ALIGNMENT.name)
     for op in ("W_in", "W_h1"):
         lines = [line for line in emitted.text.split("\n") if line != f"stated {alignment} {op}"]
         bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-        stripped, = certificate.check([replace(emitted, text="\n".join(lines), bound_digest=bound)], certificate.TRUSTED)
+        stripped, = certificate.check([replace(emitted, text="\n".join(lines), bound_digest=bound)],
+                                      certificate.TRUSTED)
         assert f"mu[{op}]" in {str(v) for v, verdict in stripped.verdicts.items() if verdict != "certified"}
 
 
@@ -2189,7 +2206,7 @@ def _stepped(optimizer=ADAM):
 
 @cache
 def _stepped_report() -> certificate.Report:
-    """mlp's Adam certificate, checked strictly."""
+    """mlp's Adam certificate, checked with Python's analyses read as sent."""
     return certificate.check([_stepped()[1]], certificate.TRUSTED)[0]
 
 
@@ -2259,7 +2276,8 @@ def test_plant_a_misstated_step_coefficient_is_uncertified():
     _, emitted = _stepped()
     stated = f"coef lr W_h1 {emitted.steps['lr', 'W_h1']}"
     assert stated in emitted.text.split("\n")
-    report, = certificate.check([replace(emitted, text=emitted.text.replace(stated, "coef lr W_h1 5"))], certificate.TRUSTED)
+    report, = certificate.check([replace(emitted, text=emitted.text.replace(stated, "coef lr W_h1 5"))],
+                                certificate.TRUSTED)
     assert report.steps["lr", "W_h1"].startswith("uncertified: its rows give")
     assert report.step_blockers["lr", "W_h1"] == ("step value", False)
     assert report.steps["wd", "W_h1"] == "certified"
@@ -2408,7 +2426,8 @@ def _sized_eps(edit) -> tuple[str, tuple]:
     """attention_block's width-solve eps of W_q, which the engine sizes at its init gradient (`size_eps`), each line
     edited by ``edit``: its verdict and first blocker."""
     e = _attention_steps()[1]
-    report, = certificate.check([certificate.rebound(e, [edit(line) for line in e.text.split("\n")])], certificate.TRUSTED)
+    report, = certificate.check([certificate.rebound(e, [edit(line) for line in e.text.split("\n")])],
+                                certificate.TRUSTED)
     return report.steps["eps", "W_q"], report.step_blockers.get(("eps", "W_q"))
 
 

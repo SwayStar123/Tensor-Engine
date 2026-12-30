@@ -8,8 +8,8 @@ op order, whether its parameter is trained, the noise channel and any trainer ba
 `var`: the LP variables' numbering; axis and ray rates, assumptions, each parameter's transform descriptor (`xf`, whose update
 structure and rank the core decides), step reading (`sx`) and step premises (`sstated`), pins, x* (`point`), given
 values and premises) are bound (what each may claim: `Core/Trust.lean`): the core reports their SHA-256 and `check`
-refuses a report of other lines, of the other mode, of other exponents than the solve's or of a value other than the engine's. The lex order is
-the core's, from the graph (`Cert.objective`): no
+refuses a report of other lines, of the other mode, of other exponents than the solve's or of a value other than the
+engine's. The lex order is the core's, from the graph (`Cert.objective`): no
 line states it, and a step certifies only with every earlier lex step at the one x* (`verdict_prefix`,
 `certified_unique`). The core rebuilds from the bound lines the rows the recipe imposes (`op` lines carry `unit`,
 `mapped` and `split` for it). Every rule call `solve.row_log` logs while the LP is
@@ -164,8 +164,8 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
     program (`prog`: the core decides from it whether the output is exactly zero, the input it equals at init
     (`Core/ScalarInit.lean`) and its summed coordinates' input slots (`Core/ScalarSums.lean`); without a term, whether
     its output is exactly zero), its parameter's stored law (`store`: `parameter_law`, whose draw and unknown value the
-    core reads off it) and every coordinate it sums over parameter-indexed, its valued term (`vt`: the core derives its slice and joint carries, `Core/SliceParity.lean`; given
-    ``enc``, its labels' sizes `vd`) and its overlap carries."""
+    core reads off it) and every coordinate it sums over parameter-indexed, its valued term (`vt`: the core derives its
+    slice and joint carries, `Core/SliceParity.lean`; given ``enc``, its labels' sizes `vd`) and its overlap carries."""
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
     return {"in": ";".join(token(t.name) for t in op.inputs) or "-",
             "enc": ";".join(token(t.encoding) if t.encoding is not None else "_" for t in op.inputs) or "-",
@@ -197,8 +197,8 @@ def _valued(op: Op) -> tuple | None:
 
 def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
     """``op``'s valued term (`vt`: `reads.valued`'s wire, the term `Core/NetsorTermCompile.lean` compiles and
-    `Core/SliceParity.lean` reads its slice carries from) and, given ``enc``, its labels' sizes in wire order (`vd`, `_`:
-    no dim)."""
+    `Core/SliceParity.lean` reads its slice carries from) and, given ``enc``, its labels' sizes in wire order (`vd`,
+    `_`: no dim)."""
     valued = _valued(op)
     fields = {"vt": "-" if valued is None else token(valued[0])}
     if enc is not None:
