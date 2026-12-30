@@ -1194,7 +1194,7 @@ def _limit_refusal(report, reason):
 @needs_core
 def test_width_limit_checks_the_executor_dimension_after_projection():
     from copy import copy
-    from tensor_engine.torch_model import AxisRatios, Shape
+    from tensor_engine.torch_model import Shape
 
     g = Graph()
     d = g.dim("hidden", width=1)
