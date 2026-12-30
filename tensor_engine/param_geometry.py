@@ -84,12 +84,13 @@ def step_uses(op, graph) -> tuple[Mono, int | None]:
 
 
 def step_positions(graph) -> frozenset[str] | None:
-    """The axes the run's tokens per optimizer step grow along: every op's per-step uses (`step_uses`) without the
-    feature dims a parameter is broadcast over (`Graph._parameter_uses` counts them), the graph's positions and
-    sequence. A property of the run, not of one parameter (a head after pooling sees fewer). A broadcast dim growing
-    along no axis data is laid out along (heads a linear makes) carries no tokens; None, undecided, where it grows
-    along such an axis (`_data_dims`: patches, or a dim a token mixing writes) not declared a token axis, or a use
-    count is not one scale."""
+    """Run-wide growth axes of the positions summed over per step, including upstream of a pool.
+
+    Every matrix application declares its repeated axes as gradient positions (`declared_positions`): its
+    `step_uses` counts one outer product per position, including each carried prefix coordinate. A vector
+    broadcast alone does not declare positions: a gain may be shared across heads. Where such an axis can
+    hold data but no use declares it a position, or a use count is not one scale, return None.
+    """
     tokens, broadcast = set(graph.positions.axes | graph.counts.seq.axes), set()
     for op in graph.ops:
         count = op.attrs.get("uses", ONE)
@@ -116,16 +117,18 @@ def _data_dims(graph) -> set:
 
 
 def _tokens(op, graph) -> tuple[Mono, list]:
-    """``op``'s per-step uses over the tokens (`step_uses` without its parameter's broadcast feature dims), and those
-    dims."""
+    """Hard gradient positions and the other broadcast coordinates in `Graph._parameter_uses`."""
+    from .defn.structure import use
+    from .primitives import of
+    from .primitives.base import linked_slots
+    from .provenance import broadcast_axes
+
     uses = step_uses(op, graph)[0]
-    if op.param is None or not op.inputs:
+    if op.param is None or use(op).matrix:
         return uses, []
-    indexed = {*op.param.out_dims, *op.param.in_dims, *op.param.group_dims}
-    broadcast = [dim for dim in op.inputs[0].dims if dim not in indexed]
-    for dim in broadcast:
-        uses = uses - dim.size
-    return uses, broadcast
+    linked = linked_slots(op, of(op).axis_links(op))
+    broadcast = [op.output.dims[k] for k in broadcast_axes(op, linked)]
+    return uses - total_size(broadcast), broadcast
 
 
 def step_count(graph, base: int | None, name: str) -> int | None:
