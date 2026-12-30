@@ -766,3 +766,27 @@ def test_shared_projection_transports_scalar_obligations(copied):
             reading()
     else:
         assert reading().update["head.weight"] == 1
+from tests.test_onset_copies import _head_live
+
+
+def test_a_positive_normalizer_still_carries_its_copied_reductions():
+    from tensor_engine.exponents import ONE
+    from tensor_engine.torch_ops import sinkhorn
+
+    x = torch.arange(24.).reshape(2, 3, 2, 2) / 16
+    s = sinkhorn(x[..., :1, :1].expand_as(x), iters=2, eps=0.)
+    diff = torch.sigmoid(x * s) - torch.sigmoid(x * s.roll(1, -1))
+    assert not diff.count_nonzero() and not _head_live(diff)
+
+    g = Graph()
+    d, one = g.dim("d", base_size=2), g.dim("one", base_size=1)
+    x = g.input("x", (d, d), encoding=DENSE)
+    y = g.expand(g.input("y", (one, one), encoding=DENSE), (d, d), "copies", new=())
+    s = g.sinkhorn(y, d, d, "weights", iters=2, eps=0.)
+    r = g.spatial_transform(s, "roll", ("roll", (1,), (3,)), input_shape=("batch", 3, d, d))
+    a = g.act(g.mul(x, s, "left"), "sigmoid", "a")
+    b = g.act(g.mul(x, r, "right"), "sigmoid", "b")
+    diff = g.add(a, g.scale(b, ONE, "minus", base_factor=-1.), "diff")
+    g.loss(g.linear(diff, g.dim("classes"), "head", over=(d,)), CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(g)
