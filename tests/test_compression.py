@@ -1578,10 +1578,9 @@ def test_visibility_moments_read_each_rows_visible_keys():
 
 
 def test_a_topk_part_over_declared_keys_is_laid_out_over_them():
-    """A top-k over T // 2 pooled keys whose selector is not keymasked: `Keymask.predict` notes the scores' declared
-    key count, so the joint visibility the attend reads (T + T // 2 keys passed) lays the part over 4 keys, not T = 8,
-    and refuses a key count its parts do not sum to. Laid over T, its random selections overlapped half as often: the
-    attended rows' correlation was predicted 0.130 against 0.168 +- 0.006 executed at seq 8 (0.183 now)."""
+    """A top-k over T // 2 pooled keys, its selector not keymasked: `Keymask.predict` notes the scores' declared key
+    count, so the joint visibility lays the part over 4 keys, not T = 8 (its selections' row overlap), and refuses a
+    key count its parts do not sum to."""
     g = Graph()
     hd, block = g.dim("head_dim"), g.dim("block", base_size=2)
     q, kv = g.input("q", hd), g.input("kv", hd)
@@ -1653,10 +1652,14 @@ def _v4_graph(growing_input: bool, separate_values: bool = True) -> Graph:
                        "ki_pooled", bias=False), "ki", gain=False)
     selector = g.keymask(g.contract(qi, ki, over=di, name="index"), "selector", "blocks", block=block)
     g.loss(selector)
-    far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far"), "far", "topk", selector=selector, count=2)
-    probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none")
+    pooled_keys = ("floordiv", None, block)          # the executed key counts: T // block pooled, T + T // block joined
+    far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far", key_count=pooled_keys), "far", "topk",
+                    selector=selector, count=2)
+    keys = ("add", None, pooled_keys)
+    probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none",
+                      key_count=keys)
     values = g.concat(values, (heads, hd), "values", along="positions")
-    g.loss(g.linear(g.attend(probs, values, "attended"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.attend(probs, values, "attended", key_count=keys), g.dim("classes"), "W_out"))
     return g
 
 

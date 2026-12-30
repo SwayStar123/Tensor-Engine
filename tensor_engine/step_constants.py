@@ -437,7 +437,6 @@ def shift_rule(sc: "StepContext", op, x: Stat, c: float) -> StepRule:
     ms = x.rms ** 2
     positions = x.positions
     const = Stat(abs(c), 1.0, abs(c), 1.0, uses=sc.constant_uses(positions), positions=positions)
-    uses = mix_uses(sc, [(x, ms), (const, c * c)]) if ms + c * c > 0 else None
     # x's mean (`Along.mean`, per RMS; else +-E|x| for a sign-definite x) shifts its law; a Gaussian Stat
     # (abs_mean None) without one is N(0, ms) by `Stat`'s convention; else E x is only bounded by E|x|
     floor, ceiling = entry_floor(op.inputs[0]), entry_ceiling(op.inputs[0])
@@ -446,6 +445,9 @@ def shift_rule(sc: "StepContext", op, x: Stat, c: float) -> StepRule:
     derived = signed is not None
     m = min(max(signed / x.rms, -1.0), 1.0) if derived and x.rms else 0.0
     mu, sd = m * x.rms, x.rms * math.sqrt((1 - m) * (1 + m))
+    # E y_t y_s = E x_t x_s + 2 c E x + c^2: the constant's share carries the cross term with x's mean
+    shared = c * c + 2 * c * mu
+    uses = mix_uses(sc, [(x, ms), (const, shared)]) if ms + shared > 0 else None
     gaussian = x.abs_mean is None and math.isclose(x.kurt, affine_gaussian_moments(m, 1.0, sd / x.rms)[2]
                                                    if x.rms else 1.0)
     if c == 0:

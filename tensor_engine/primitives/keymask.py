@@ -598,10 +598,10 @@ class Visibility:
             return self.key_count
         if self.mode == "blocks":
             return T // self.block
-        if self.mode == "topk" and self.block > 1:      # the scores' own keys, a tail past the last group masked
-            return self.extent.keys(T) if self.extent is not None else T
+        if self.mode == "topk" and self.extent is not None:     # the scores' own keys (a tail past the last group masked)
+            return self.extent.keys(T)
         if self.mode == "topk":
-            return self.within.keys(T) if self.within is not None else T
+            return self.within.keys(T) if self.within is not None and self.block == 1 else T
         if self.mode == "joint":
             return sum(p.keys(T) for p in self.parts)
         return T

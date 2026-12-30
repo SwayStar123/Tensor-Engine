@@ -1018,7 +1018,7 @@ def expected_statistic(centred: bool, rms: float, mean: float, n: int) -> float:
     """The expected mean square a norm divides by, of entries of RMS ``rms`` and mean ``mean`` of it: a LayerNorm's is
     that of their fluctuations (centring is shift-invariant) less 1/n (claim `centred_mean_square` on the fluctuations,
     uncorrelated where the entries are independent); else rms^2."""
-    return CENTRED_MEAN_SQUARE.evaluate(ms=rms ** 2 * (1.0 - mean ** 2), n=n) if centred else rms ** 2
+    return CENTRED_MEAN_SQUARE.evaluate(ms=rms ** 2 * max(1.0 - mean ** 2, 0.0), n=n) if centred else rms ** 2
 
 
 def centred_correlation(rho: float, mean: float) -> float:

@@ -236,7 +236,7 @@ def _normalised(r, op, x, ctx, n=None):
         if not r.centred and gain and (op.param is None or unknown_value(op) is None):
             rows[r.dims] = Iso(n, not eps, x, r.dims, (low, high))
     # centring leaves the fluctuations: their correlation, mean 0; a root statistic keeps the mean's share
-    mean = 0.0 if r.centred or not gain else math.copysign(x.mean, gain)
+    mean = 0.0 if r.centred or not gain else x.mean if gain > 0 else -x.mean
     gram = {k: Gram(centred_correlation(g.rho, x.mean) if r.centred else g.rho) for k, g in x.gram.items()}
     return Law(rms * abs(gain), gram, rows, mean=mean)
 
@@ -607,9 +607,18 @@ def _table(atom, op, ctx):
     return tuple(keys), tuple(labels), a.squeeze(tuple(i for i, size in enumerate(a.shape) if size == 1))
 
 
+def _even_stats(law):
+    """An even law's per-coordinate (mean, second, centred scale, cosine): its mean `Law.mean`, its fluctuations'."""
+    import numpy as np
+    from ..primitives.norm import centred_correlation
+    m = law.mean
+    return (np.full((), m * law.rms), np.full((), law.rms ** 2), np.full((), law.rms * math.sqrt(max(1.0 - m * m, 0.0))),
+            centred_correlation(law.gram[t.POSITION].rho, m))
+
+
 def _uneven(poly, atoms, entries, tables, laws, op) -> Law:
     """`_polynomial` with per-coordinate moments: tables at their values, a read atom at its `Coords` (an even one at
-    mean zero), independent atoms' moments multiplied per coordinate. Only the position Gram."""
+    its `Law.mean`), independent atoms' moments multiplied per coordinate. Only the position Gram."""
     import numpy as np
     named = {}          # each key's label: two labels on one key (an H and a W position table) are refused
     for k, (keys, labels, _) in tables.items():
@@ -649,7 +658,7 @@ def _uneven(poly, atoms, entries, tables, laws, op) -> Law:
     for k, law in laws.items():
         c = law.coords
         stats[k] = ((embed(c.keys, c.mean), embed(c.keys, c.second), embed(c.keys, c.scale), c.kappa) if c else
-                    (np.zeros(()), np.full((), law.rms ** 2), np.full((), law.rms), law.gram[t.POSITION].rho))
+                    _even_stats(law))
     try:
         full = np.broadcast_shapes(*(v.shape for st in stats.values() for v in st[:3]), (1,) * len(frame))
     except ValueError as error:

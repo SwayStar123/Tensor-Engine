@@ -106,17 +106,20 @@ def test_a_layer_norm_divides_entries_with_a_mean_by_their_fluctuations(fn, monk
     assert backward_factor("layer", n, [], row=None, along=along) != pytest.approx(measured, rel=0.1)
 
 
-def test_a_layer_norm_of_independent_positions_with_a_mean_is_uncorrelated(fn="sigmoid"):
-    """The shared mean m^2 an activation's output carries across independent positions (its uncentred correlation) is
-    what a LayerNorm removes: its output's positions are uncorrelated, in the first step's forward statistics (read
-    by its readout's gradient: sigmoid's was over-stated 1.5x at 8 positions, measured) and in the predicted moments."""
+@pytest.mark.parametrize("shift", [None, 1.0])
+def test_a_layer_norm_of_independent_positions_with_a_mean_is_uncorrelated(shift):
+    """The shared mean an activation's output (sigmoid's, shifted by 1 or not) carries across independent positions is
+    what a LayerNorm removes: the first step's forward statistics, from the activation's derived `Along.mean`, give its
+    output uncorrelated positions (read by its readout's gradient: over-stated 1.5x at 8 positions before, measured).
+    A shift's correlation keeps its cross term 2 c E x (without it the centred correlation read -0.74)."""
     g = Graph()
     h = g.act(g.linear(g.norm(g.input("x", g.dim("feats"), encoding="dense"), "in_norm", gain=False),
-                       g.dim("d", width=1), "W"), fn, name="a")
+                       g.dim("d", width=1), "W"), "sigmoid", name="a")
+    h = h if shift is None else g.offset(h, "shifted", value=shift)
     g.loss(g.linear(g.norm(h, "ln", gain=False, kind="layer", eps=0.0), g.dim("out"), "readout"), CROSS_ENTROPY)
     forward = predict(g, ADAM, BASE, {"width": 1.0}, BATCH, SEQ).forward
     # two certified readings of m^2 (the correlation map at 0, the moments), each within `MOMENT_TOLERANCE`
-    assert forward["a"][0].rho == pytest.approx(constants.act_mean(fn) ** 2, rel=constants.MOMENT_TOLERANCE)
+    assert forward["a"][0].rho == pytest.approx(constants.act_mean("sigmoid") ** 2, rel=constants.MOMENT_TOLERANCE)
     assert forward["ln"][0].rho == pytest.approx(0.0, abs=constants.MOMENT_TOLERANCE)
 
 
