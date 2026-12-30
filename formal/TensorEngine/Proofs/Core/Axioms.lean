@@ -18,7 +18,6 @@ import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NetsorGrad
-import TensorEngine.Proofs.Core.NetsorPositions
 import TensorEngine.Proofs.Core.NetsorStream
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
@@ -420,13 +419,7 @@ namespace TensorEngine.Core.Netsor
 #print axioms Projection.rows_law
 #print axioms Projection.pack_law
 #print axioms limitOps_atInputs
-#print axioms Positions.compile_band
-#print axioms Positions.compile_red
-#print axioms Positions.compile_ein
-#print axioms Positions.Band.sameTable
-#print axioms Positions.Band.limitOps_positions
-#print axioms Positions.limitOps_mix
-#print axioms Positions.normalized_exp
+#print axioms compile_band
 #print axioms Inputs.compile_factor
 #print axioms Inputs.compile_stationary
 #print axioms Inputs.Data.factor_leaf

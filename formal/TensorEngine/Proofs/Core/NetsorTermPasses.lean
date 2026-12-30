@@ -2083,7 +2083,7 @@ theorem axOf_unit {c : Cert} {g : GOp} {D : String} {t : Valued} {l : Nat}
   simp [packedAxis, hr.2, hr.1] at hp
 
 /-- The same label roles as `envOf`: only width grows, at rate one. Constancy of a size
-    does not identify its base extent with one. The term semantics selects one example and position. -/
+    does not identify its base extent with one. The width body selects one example and position. -/
 def FixedSizes (c : Cert) : Prop :=
   (∀ b ∈ c.streams, ∃ e, (rawMono b.loop).toOption = some e ∧ Structure.rate c.weights e = 0) ∧
   (∃ counts, c.counts = some counts ∧ ∀ s ∈ counts, ∃ e, s.2 = some e ∧ Structure.rate c.weights e = 0) ∧
@@ -2217,6 +2217,41 @@ theorem widthOnly_local {c : Cert} {D : String} (h : widthOnly c D = none) :
   have hs := widthOnly_sums h ((Inputs.body_sublist c).subset hg) ht
   rw [hb] at hs
   exact sumFault_local hs
+
+/-- A batch/position label summed before the input boundary, in a node's sum or its
+    reverse broadcast, has a positive literal or checked physical length with a
+    non-growing size, not merely a growth rate. -/
+theorem compile_band {c : Cert} {p : Prog} (hc : compile c = .ok p) {g : GOp}
+    (hg : g ∈ (inputCut c).fixed) {t : Valued} (ht : termOf g = some t) {j l : ℕ}
+    (hj : j < t.term.nodes.size) (hl : l ∈ sumAxes t (t.nd j))
+    (hs : (labelOf t.term l).sort = .position ∨ (labelOf t.term l).sort = .batch) :
+    ∃ e k, (labelSizes g t).getD l none = some e ∧ Structure.rate c.weights e = 0 ∧
+      0 < k ∧ positionSize (domainTable c).read g t l = some k := by
+  have hm := (Inputs.fixed_sublist c).subset hg
+  have hlt : l < t.term.labels.size := by
+    by_contra hn
+    simp [labelOf, Array.getD_eq_getD_getElem?, Array.getElem?_eq_none (le_of_not_gt hn)] at hs
+  obtain ⟨_, _, _, _, _, _, _, hw, _⟩ := compile_spec hc
+  obtain ⟨u, hu, labs, _⟩ := (widthOnly_sound hw).2.2 g hm
+  obtain rfl := Option.some.inj (hu.symm.trans ht)
+  obtain ⟨e, he, hr⟩ := labs l hlt
+  have hn : axAt c g u l ≠ some .width := by
+    intro h
+    have h' := ((axOf_packed (.inr rfl)).mp h).2
+    rcases hs with hs | hs <;> simp [packedAxis, roles, hs] at h' <;> split at h' <;> contradiction
+  rw [ite_eq_right hn] at hr
+  have hn' : u.nd j ∈ u.term.nodes.toList := by
+    simp only [Valued.nd, Term.node, Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hj, Option.getD_some]
+    simp
+  have h := List.findSome?_eq_none_iff.mp (widthOnly_sums hw hm hu _ hn') l hl
+  have hk : (labelOf u.term l).extent = .lit 1 ∨ (positionBands c).read g u l = true := by
+    rcases hs with hs | hs <;> simpa [hs] using h
+  obtain ⟨k, hk, hp⟩ : ∃ k, positionSize (domainTable c).read g u l = some k ∧ 0 < k := by
+    rcases hk with h1 | hb
+    · exact ⟨1, by simp [positionSize, h1], by decide⟩
+    · have hp : (positionSize (domainTable c).read g u l).any (· > 0) = true := (Bool.and_eq_true_iff.mp hb).2
+      simpa [Option.any_eq_true] using hp
+  exact ⟨e, k, he, hr, hp, hk⟩
 
 /-- The checked forward and backward pass equations hold with all non-width sizes fixed on the solve ray. -/
 theorem compile_width {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p ∧ FixedSizes c := by
