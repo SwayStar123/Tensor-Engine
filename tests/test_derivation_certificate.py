@@ -1506,7 +1506,8 @@ def _norm_then(g, n, kind="relu", after=True):
 @needs_core
 def test_a_gate_after_a_norm_floor_reads_its_cotangent_through_the_master_theorem():
     """On a tape with moment feedback a gate needs a live leading coordinate at frozen moments (`CotScan.gate`,
-    `Support.Holds.gate_pos`): A's update after the norm's positive floor is read through the master theorem."""
+    `Support.Holds.gate_pos`): A's update after the norm's positive floor reads its relu-gated cotangent through the
+    master theorem in place of the activation premises."""
     g = Graph()
     *_, b = _norm_then(g, g.dim("hidden", width=1, base_size=6))
     g.loss(g.linear(b, g.dim("out"), "V"), CROSS_ENTROPY)
@@ -1516,7 +1517,10 @@ def test_a_gate_after_a_norm_floor_reads_its_cotangent_through_the_master_theore
     target = Var("mu", "A")
     assert d.scales["A"].sigma.get("width") == -0.5
     assert r.verdicts[target] == "certified"
-    assert assumptions.GAUSSIAN_INIT_DRAWS.name in r.reads[target][1]
+    premises = r.reads[target][1]
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in premises
+    assert assumptions.ACT_GRADIENT_INDEPENDENCE.name not in premises
+    assert assumptions.SYMMETRIC_ACT_INPUT.name not in premises
     with mock.patch.object(core, "available", lambda: False):
         unavailable, = certificate.check([e])
     assert not unavailable.limit and unavailable.verdicts[target] == certificate.UNAVAILABLE
