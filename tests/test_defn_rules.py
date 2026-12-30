@@ -427,3 +427,29 @@ def test_block_softmax_rechecks_upstream_sequence_and_recorded_support():
     inputs[0].layout = ("batch", 2, *inputs[0].dims)
     with pytest.raises(DerivationError, match="position count"):
         of(op).defn(op)
+
+
+def test_block_softmax_revalidates_its_shared_exponential_on_replay():
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    g, inputs, x = _repeated()
+    row = _row(x, x.labels[1:])
+    op = g.define(row, inputs, "prob").producer
+    e, den = row.out.args
+    other = t.co("exp", t.co("neg", x))
+    op.attrs["row"] = t.co("div", e, replace(den, arg=other))
+    with pytest.raises(DerivationError, match="exponential row"):
+        of(op).defn(op)
+
+
+def test_block_softmax_projected_equal_input_counts_retain_their_cardinality():
+    from fractions import Fraction
+    from tensor_engine.primitives import of
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d", base_size=3)
+    a = g.input("x", d, encoding="dense")
+    g.counts.position_extents.update({("earlier", 1): (3, Mono.of(width=1)), ("x", 1): (3, g.counts.seq)})
+    x = t.Input((t.B, t.P, t.feature(d)), 0)
+    g.define(_row(t.co("tanh", x), x.labels[1:]), (a,), "prob")
+    projected = g.along({"seq": Fraction(1), "width": Fraction(1)}).ops[-1]
+    assert of(projected).forward_sums(projected)[0].length == Mono.of(t=1)

@@ -26,7 +26,7 @@ from .. import core, provenance, rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..defn import term
-from ..defn.correspondence import reduction_axes
+from ..defn.correspondence import labelled, reduction_axes
 from ..exponents import ONE, is_mono
 from ..graph import Count, Dim, Graph, Reduction, Tensor, exact_count
 from ..lipschitz import OpBound, const, extent
@@ -66,8 +66,9 @@ class FeatureSoftmax(Primitive):
             denominator = out.args[1]
             fixed = tuple((axis, e.extent if isinstance(e, Dim) else exact_count(
                 e.expr, positions=op.counts.position_extents)) for axis, e in zip(over.axes, over.extents, strict=True))
-            if (reduction_axes(denominator) != over.axes or _sizes(x, op.counts, over.axes) != over.extents
-                    or sum((lab.terms for lab in denominator.over), ONE) != over.size):
+            current = _sizes(x, op.counts, over.axes)
+            if (reduction_axes(denominator) != over.axes or sum((lab.terms for lab in denominator.over), ONE) != over.size
+                    or not all(_same_extent(op.counts, a, b) for a, b in zip(current, over.extents, strict=True))):
                 raise DerivationError("softmax reduction does not match the executed axes and counts")
         elif "groups" not in op.attrs:
             along = term.feature(op.attrs["over"], attr=("over", 0))
@@ -308,8 +309,20 @@ def _in_groups(op, mask):
     return counts.movedim(-1, axis)
 
 
+def _check_row(row):
+    from ..defn.program import block_source
+    source = block_source(row)
+    if not (isinstance(source, term.Input) and source.index == 0 and not source.one_hot and all(
+            labelled(n) and not (isinstance(n, term.Co) and n.attr is not None
+                                 or isinstance(n, term.Red) and n.first is not None) for n in term.walk(row))):
+        raise DerivationError("need the same computation as an exponential row over one input")
+
+
 def _bind_row(row, labels):
-    """Rebind the local DAG to the graph's counts, including on Graph.along. Correspondence checks all metadata."""
+    """Rebind the local DAG to the graph's counts, including on Graph.along."""
+    _check_row(row)
+    if len(row.labels) != len(labels):
+        raise DerivationError("unverified softmax block layout")
     binding = dict(zip(row.labels, labels, strict=True))
     wired = {}
     for node in term.walk(row):
@@ -347,6 +360,16 @@ def _position_count(counts, x, axis, entry):
             return Count(entry, expr)
 
 
+def _same_extent(counts, a, b):
+    # A projection can identify recorded inputs of equal base and projected growth (index_maps._shared).
+    if a == b:
+        return True
+    if isinstance(a, Count) and isinstance(b, Count) and a.scale == b.scale and isinstance(
+            a.expr, tuple) and isinstance(b.expr, tuple):
+        return counts.position_extents[a.expr[1:]] == counts.position_extents.get(b.expr[1:])
+    return False
+
+
 def _sizes(x, counts, axes):
     layout = x.physical_layout
     sizes = []
@@ -365,9 +388,7 @@ def _sizes(x, counts, axes):
 
 def block(graph, x, name, row):
     """A local normalisation read by `program.block_softmax`, over axes of the bound tensor."""
-    from ..defn.program import block_source
-    if not isinstance(block_source(row), term.Input):
-        raise DerivationError(f"{name}: need the same exponential row over a single input")
+    _check_row(row)
     layout = x.physical_layout
     if layout is None or len(layout) != len(row.labels):
         raise DerivationError(f"{name}: need distinct softmax axes in a verified layout")
