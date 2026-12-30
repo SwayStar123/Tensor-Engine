@@ -26,6 +26,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from numbers import Rational
 
 from . import core, measurable, overlap, primitives, rule_memo, rules, solve
 from .assumptions import GAUSSIAN_INIT_DRAWS, Assumptions, Decision, ExactRank
@@ -137,10 +138,10 @@ def _const_start(p) -> str:
         return "1"
     if p.init_law != "const":
         return "-"
-    try:
-        return str(Fraction(p.init_constant))
-    except (TypeError, ValueError, OverflowError):
+    c = p.init_constant
+    if not isinstance(c, (Rational, float)) or isinstance(c, float) and not math.isfinite(c):
         return "-"
+    return str(Fraction(c))
 
 
 def _loss_law(graph, op) -> tuple[str, str]:
