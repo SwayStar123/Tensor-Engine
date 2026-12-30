@@ -15,6 +15,7 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.MomentApi
 import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NetsorGrad
@@ -833,6 +834,15 @@ namespace TensorEngine.Core.Moment
 #print axioms leaky_second
 
 end TensorEngine.Core.Moment
+
+namespace TensorEngine.Core.MomentApi
+
+#print axioms term_encodes
+#print axioms run_complete
+#print axioms run_sound
+#print axioms run_print
+
+end TensorEngine.Core.MomentApi
 
 namespace TensorEngine.Rules
 
