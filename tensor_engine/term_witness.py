@@ -1,12 +1,8 @@
-"""Term witnesses: each op's executed kernel at one seeded generic point, for the core's term-vs-kernel differential
-(`Core/TermBind.lean`). The graph runs once as a float64 `GraphModel` (`liveness.executed`) at small extents (`sizes`:
-every label at least 2, positions 2 `SIZE` + 1, each stream one block), every parameter redrawn from a seeded standard
-normal (no zero or constant start hides a term's parameter), so each op's inputs are a seeded generic point of what it reads in the model (an input a
-softmax makes positive stays positive). Per op with a valued term, its kernel (`Primitive.run`, the code
-`GraphModel.execute` runs) is rerun forward and `torch.autograd.grad` backward at a seeded cotangent; the interpreter
-(`defn/run.py`) only lays the tensors out over the term's labels and supplies the context leaves (factor, buffers,
-tables, draws), never a compared value. A witness line carries the label extents of both projections (`vt`, `prog`),
-their context leaves, the inputs, parameter, output and gradients; why an op has none is returned instead."""
+"""Each op's executed kernel at one seeded point (`wit` lines), against which the core checks its term and program
+(`Core/TermBind.lean`). The graph runs once in float64 at small distinct extents (`sizes`), every parameter redrawn
+from a seeded normal; per op the kernel is rerun on its executed inputs, required to reproduce the executed output,
+and differentiated at a seeded cotangent. The interpreter only lays tensors out over the term's labels and supplies
+its context leaves. Residual: the values are this torch run's (trace faithfulness)."""
 from __future__ import annotations
 
 import math
@@ -18,15 +14,15 @@ import torch
 
 from . import core, primitives
 from .defn import reads, scalar, term
-from .defn.run import _Interpreter
+from .defn.run import UnboundLayout, _Interpreter
 from .defn.memo import term_for
 from .errors import DerivationError
 from .graph import Dim
-from .liveness import executed
+from .liveness import Unexecuted, executed
 from .rulecheck_fields import token
 
-LEAVES = (term.Fac, term.Buf, term.Const, term.Pred, term.Draw, term.Param)   # what the interpreter's context supplies
-SIZE = 2        # a dim's witness extent unless a label needs more: the least at which no label is a singleton
+SIZE = 2        # the batch's witness extent (`liveness.executed`'s): the least at which no label is a singleton
+FIXED_MAX = 16  # a fixed dim up to this extent is witnessed at its own
 SEED = 0
 
 
@@ -34,15 +30,16 @@ SEED = 0
 class Witness:
     """One op's witness, each tensor flat (row-major) over its node's labels in wire order."""
     vt_extents: tuple[int, ...]
-    vt_leaves: tuple            # (node, value) of each `vt` node of a context leaf class (`LEAVES`)
+    leaves: tuple               # (node, value) of each `vt` context leaf: a factor, buffer or table, a draw
     prog_extents: tuple[int, ...]
-    prog_leaves: tuple          # the same of the `prog` program's nodes
+    prog_nodes: tuple           # per `prog` node, the `vt` node of the same term node (None: none)
     xs: tuple                   # each input (None: the term reads it nowhere)
     w: torch.Tensor | None
-    y: torch.Tensor
+    y: torch.Tensor             # the output `GraphModel.execute` produced (a draw's op: the rerun's)
     dy: torch.Tensor
     dxs: tuple
     dw: torch.Tensor | None
+    unused: tuple[bool, ...]    # per input, then the parameter: autograd found no path to it (its gradient zero)
 
 
 class Unwitnessed(ValueError):
@@ -57,18 +54,17 @@ def _tensors(ts) -> str:
     return ";".join("_" if t is None else _hex(t) for t in ts) or "-"
 
 
-def _pairs(ps) -> str:
-    return ";".join(f"{n}:{_hex(t)}" for n, t in ps) or "-"
-
-
 def line(i: int, w: Witness | str) -> str:
     """Op ``i``'s certificate line (`Core/TermBind.lean`'s `wit`): its witness, or why it has none."""
     if isinstance(w, str):
         return f"wit {i} why={token(w)}"
-    fields = {"ve": ";".join(map(str, w.vt_extents)) or "-", "vl": _pairs(w.vt_leaves),
-              "pe": ";".join(map(str, w.prog_extents)) or "-", "pl": _pairs(w.prog_leaves),
+    fields = {"ve": ";".join(map(str, w.vt_extents)) or "-",
+              "vl": ";".join(f"{n}:{_hex(t)}" for n, t in w.leaves) or "-",
+              "pe": ";".join(map(str, w.prog_extents)) or "-",
+              "pm": ";".join("_" if n is None else str(n) for n in w.prog_nodes) or "-",
               "x": _tensors(w.xs), "w": "_" if w.w is None else _hex(w.w), "y": _hex(w.y), "dy": _hex(w.dy),
-              "dx": _tensors(w.dxs), "dw": "_" if w.dw is None else _hex(w.dw)}
+              "dx": _tensors(w.dxs), "dw": "_" if w.dw is None else _hex(w.dw),
+              "du": ";".join(str(int(u)) for u in w.unused) or "-"}
     return f"wit {i} " + " ".join(f"{k}={v}" for k, v in fields.items())
 
 
@@ -122,37 +118,43 @@ def valued(op) -> tuple | None:
     return reads.valued(op, defn)
 
 
-def _witness(op, xs, w, ctx, seed: int) -> Witness:
+def _witness(op, xs, w, out, ctx, seed: int) -> Witness:
+    """``op``'s witness at its executed inputs ``xs``, parameter ``w`` and output ``out``."""
     defn = term_for(primitives.of(op), op)
-    wire_labels = valued(op)[1]
     nodes = term.walk(defn.out)
     leaves = [x.detach().clone().requires_grad_() for x in xs]
     w = None if w is None else w.detach().clone().requires_grad_()
     torch.manual_seed(seed)
     y = primitives.of(op).run(op, leaves, w, ctx)
+    drawn = any(isinstance(t, term.Draw) for t in nodes)
+    if not drawn and not torch.equal(y.detach(), out):
+        raise Unwitnessed("its kernel rerun is not the output its execution produced")
     dy = torch.randn(y.shape, dtype=torch.float64, generator=torch.Generator().manual_seed(seed))
     sources = leaves + ([] if w is None else [w])
     grads = torch.autograd.grad(y, sources, dy, allow_unused=True) if y.requires_grad else [None] * len(sources)
+    unused = tuple(g is None for g in grads)
     grads = [torch.zeros_like(s) if g is None else g for s, g in zip(sources, grads)]
     torch.manual_seed(seed)     # the draws the kernel made, replayed
     interp = _Interpreter(op, [x.detach() for x in xs], None if w is None else w.detach(), ctx)
-    for t in sorted(nodes, key=lambda t: not isinstance(t, (term.Input, term.Param))):     # their extents first
-        interp.value(t)
-    vt_extents = _extents(interp, nodes, wire_labels, True)
-    vt_leaves = tuple((n, _laid(interp.value(t), _physical(t.labels))) for n, t in enumerate(nodes)
-                      if isinstance(t, LEAVES))
-    prog_nodes, _, prog_ids = scalar.program(op, defn)
-    for t in prog_nodes:
-        interp.value(t)
-    prog_extents = _extents(interp, prog_nodes, list(prog_ids), False)
-    prog_leaves = tuple((n, _laid(interp.value(t), t.labels)) for n, t in enumerate(prog_nodes)
-                        if isinstance(t, LEAVES))
+    try:
+        for t in sorted(nodes, key=lambda t: not isinstance(t, (term.Input, term.Param))):     # their extents first
+            interp.value(t)
+        prog_nodes, _, prog_ids = scalar.program(op, defn)
+        for t in prog_nodes:
+            interp.value(t)
+    except (UnboundLayout, NotImplementedError) as e:
+        raise Unwitnessed(f"the interpreter cannot lay out its term: {e}") from e
+    index = {id(t): n for n, t in enumerate(nodes)}
+    context = tuple((n, _laid(interp.value(t), _physical(t.labels))) for n, t in enumerate(nodes)
+                    if reads._value(t, lambda lab: 0) in ("f", "b") or isinstance(t, term.Draw))
     inputs = {t.index for t in nodes if isinstance(t, term.Input)}
-    return Witness(vt_extents, vt_leaves, prog_extents, prog_leaves,
+    root = _physical(defn.out.labels)
+    return Witness(_extents(interp, nodes, valued(op)[1], True), context,
+                   _extents(interp, prog_nodes, list(prog_ids), False), tuple(index.get(id(t)) for t in prog_nodes),
                    tuple(x.detach().reshape(-1) if k in inputs else None for k, x in enumerate(xs)),
-                   None if w is None else w.detach().reshape(-1), _laid(_root(interp, defn, y), _physical(
-                       defn.out.labels)), _laid(_root(interp, defn, dy), _physical(defn.out.labels)),
-                   tuple(g.reshape(-1) for g in grads[:len(xs)]), None if w is None else grads[-1].reshape(-1))
+                   None if w is None else w.detach().reshape(-1),
+                   _laid(_root(interp, defn, y.detach() if drawn else out), root), _laid(_root(interp, defn, dy), root),
+                   tuple(g.reshape(-1) for g in grads[:len(xs)]), None if w is None else grads[-1].reshape(-1), unused)
 
 
 def _root(interp, defn, tensor):
@@ -206,13 +208,32 @@ def _grows(e) -> set[str]:
     return set()
 
 
+def _prime(k: int) -> int:
+    """The ``k``-th prime (from 0)."""
+    found = []
+    n = 2
+    while len(found) <= k:
+        if all(n % p for p in found):
+            found.append(n)
+        n += 1
+    return found[k]
+
+
 def sizes(graph) -> dict[str, int]:
-    """The witness extent of each dim (a fixed one too: an op's term and kernel are functions of the extents): SIZE for
-    each dim no regrouping makes a product, doubled while a dim-free label's extent it grows is below 2, then each
-    regrouped dim its parts' product."""
+    """The witness extent of each dim, distinct across dims, so a term reading one dim where its kernel reads another
+    mismatches: a fixed dim its own extent where that is at most `FIXED_MAX` (else a prime: the core then refuses
+    its labels); every other dim no regrouping makes a product a distinct prime (the most used first); a regrouped
+    dim its parts' product; a quotient below 2 (a dim-free label's extent) has its numerator set to a multiple of its
+    denominator, and two dims at one extent have one moved to its next multiple."""
     groups, extents = _shapes(graph)
     derived = {side[0] for eq in groups for side in eq if len(side) == 1}
-    atoms = {name: SIZE for name in graph.dims if name not in derived}
+    uses = {name: sum(name in left + right for left, right in groups) + sum(name in _grows(e) for e in extents)
+            for name in graph.dims}
+    free = sorted((n for n in graph.dims if n not in derived), key=lambda n: (-uses[n], n))
+    kept = {n: graph.dims[n].extent for n in free if graph.dims[n].extent is not None
+            and graph.dims[n].extent <= FIXED_MAX}
+    primes = (p for k in range(10 ** 3) if (p := _prime(k)) not in kept.values())
+    atoms = kept | {n: next(primes) for n in free if n not in kept}
     for _ in range(64):
         known = dict(atoms)
         for _ in range(len(groups) + 1):
@@ -221,21 +242,45 @@ def sizes(graph) -> dict[str, int]:
                     if len(one) == 1 and one[0] not in known and all(name in known for name in rest):
                         known[one[0]] = math.prod(known[name] for name in rest)
         known = {name: known.get(name, SIZE) for name in graph.dims}
-        low = [e for e in extents if (v := _value(e, known)) is not None and v < 2]
-        grow = {name for e in low for name in _grows(e)} & atoms.keys()
-        if not grow:
+        moved = _quotients(extents, known, atoms, kept) or _collision(known, atoms, kept)
+        if not moved:
             break
-        atoms |= {name: 2 * atoms[name] for name in grow}
+        atoms |= moved
     if any(math.prod(known[n] for n in left) != math.prod(known[n] for n in right) for left, right in groups):
         raise Unwitnessed("no witness extents satisfy its graph's regroupings")
+    if len(set(known.values())) != len(known):
+        raise Unwitnessed("no distinct witness extents for its dims")
     return known
+
+
+def _quotients(extents, known, atoms, kept) -> dict[str, int]:
+    """The first dim-free extent below 2 with a free numerator dim: that dim at the least multiple (from 2) of the
+    denominator's value distinct from every other dim's extent."""
+    for e in extents:
+        v = _value(e, known)
+        grow = [n for n in _grows(e) if n in atoms and n not in kept]
+        if v is None or v >= 2 or not grow:
+            continue
+        base = _value(e[2], known) if isinstance(e, tuple) and e[0] == "floordiv" else known[grow[0]]
+        taken = {k for n, k in known.items() if n != grow[0]}
+        return {grow[0]: next(base * m for m in range(2, 10 ** 3) if base * m not in taken)}
+    return {}
+
+
+def _collision(known, atoms, kept) -> dict[str, int]:
+    """Two dims at one extent: the later free atom among them at its next multiple."""
+    for name in sorted(atoms, reverse=True):
+        if name not in kept and any(n != name and k == known[name] for n, k in known.items()):
+            taken = {k for n, k in known.items() if n != name}
+            return {name: next(atoms[name] * m for m in range(2, 10 ** 3) if atoms[name] * m not in taken)}
+    return {}
 
 
 def _run(graph, buffers) -> tuple[list, object]:
     """The tape of one forward of ``graph`` at the witness extents, every parameter redrawn, and its model."""
     extents = sizes(graph)
     small = deepcopy(graph, {id(d): replace(d, base_size=extents[d.name]) for d in graph.dims.values()})
-    seq = 2 * SIZE + 1      # positions: a window of SIZE fits twice with a tail
+    seq = next(p for k in range(1, 10 ** 3) if (p := _prime(k)) not in extents.values())    # a prime no dim holds
     small.counts.position_extents = {key: (seq, scale) for key, (_, scale) in small.counts.position_extents.items()}
     fixed = {name for op in small.ops for name in primitives.of(op).derived_extents(op, lambda d: extents[d.name])}
     model, inputs = executed(small, {n: k for n, k in extents.items() if n not in fixed}, depth=1, seq=seq,
@@ -257,20 +302,20 @@ def witnesses(graph, buffers=None) -> dict[int, Witness | str]:
     holding literals of the model's extents mismatches there."""
     try:
         tape, model = _run(graph, buffers)
-    except (Unwitnessed, DerivationError, RuntimeError, ValueError) as e:
+    except (Unwitnessed, Unexecuted, DerivationError, ValueError) as e:     # a kernel's own fault propagates
         return {i: f"its graph does not run at the witness extents: {e}" for i, op in enumerate(graph.ops)
                 if valued(op) is not None}
     index = {id(op): i for i, op in enumerate(model.graph.ops)}
     out = {}
-    for op, layer, xs, _ in tape:
+    for op, layer, xs, executed_out in tape:
         i = index[id(op)]
         if i in out or valued(graph.ops[i]) is None:
             continue
         w = None if op.param is None else model.used_parameter(op, layer)
         ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
         try:
-            out[i] = _witness(op, xs, w, ctx, SEED + i)
-        except (Unwitnessed, NotImplementedError, RuntimeError, ValueError) as e:
+            out[i] = _witness(op, xs, w, executed_out, ctx, SEED + i)
+        except Unwitnessed as e:
             out[i] = str(e)
     return out
 
