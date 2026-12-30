@@ -90,8 +90,10 @@ def _fact(out, base, *, source=True):
         if not labelled(x) or not set(x.labels) <= set(axes):
             return None
     # RowSlope uses only the term, not graph dimensions or visibility.
-    shape = SimpleNamespace(dims=tuple(l.dim for l in axes if l.sort == term.FEATURE))
-    op = SimpleNamespace(inputs=(shape,), output=shape, attrs={})
+    def shape(node):
+        return SimpleNamespace(dims=tuple(l.dim for l in node.labels if l.sort == term.FEATURE))
+
+    op = SimpleNamespace(inputs=(shape(base),), output=shape(out), attrs={})
     wire, _ = valued(op, term.Defn(local), "", axes=axes)
     reply = core.ask(f"row.slope {len(axes) - 1} {wire}")
     if reply == "_":
