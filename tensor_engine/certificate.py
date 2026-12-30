@@ -41,6 +41,7 @@ from .objectives import seed as objective_seed
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .param_geometry import is_lookup_input, sequence_uses
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
+from .primitives.mix import Mix
 from .physical_layout import expanded
 from .provenance import local_sources
 from .roles import blocks, stream_maps
@@ -331,13 +332,13 @@ def _count_sources(graph):
                 yield f"position {t.name}[{i}]", scale
     for op in graph.ops:
         out = op.output.name
-        if op.attrs.get("uses") is not None:
+        if op.param is not None:
             yield f"{out} uses", op.attrs["uses"]
         # OpInfo's dimension-valued counts. The reduction domain has its own factors in vs.
         for key, value in op.attrs.items():
             if isinstance(value, Dim) and key != "over":
                 yield f"{out} {key}", value
-        for d in op.attrs.get("targets") or ():
+        for d in op.attrs["targets"] if op.kind == Mix.kind else ():
             yield f"{out} target {d.name}", d
         if op.param is not None:
             for d in op.param.group_dims:
