@@ -113,7 +113,7 @@ from .sde import B
 from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_members, routes_experts
 from . import setup_runtime
 from .setup_plan import Groups, Multipliers, setup_plan
-from .markers import marker_value, scope_markers
+from .markers import marker_scope, marker_value, scope_markers, user_class
 from .setup_runtime import APPLIED, is_setup, original_parameter_name, parameters, unique
 from .torch_bridge import param_groups
 
@@ -155,8 +155,8 @@ def _expression(value) -> str:
 
 def multiplier(x: torch.Tensor, name: str) -> torch.Tensor:
     """Mark a multiplier for the engine to derive: identity outside a model `Traced.apply_multipliers` set up, within
-    one of its modules' calls its derived value there (`markers.marker_value`). It is one graph node under FX tracing,
-    however the caller references it, and under Dynamo export."""
+    one of its modules' `forward` calls its derived value there (`markers.marker_value`). It is one graph node under
+    FX tracing, however the caller references it, and under the engine's Dynamo export."""
     if isinstance(x, fx.Proxy):
         return x.tracer.create_proxy("call_function", multiplier, (x, name), {})
     value = marker_value(name)
@@ -2727,6 +2727,17 @@ def drew(states: list) -> Fired:
     return _fingerprint([now for *_, now in generator_states(states)]) != _fingerprint([then for *_, then in states])
 
 
+@contextlib.contextmanager
+def _marker_node():
+    """`multiplier` one graph node under Dynamo while it runs, and inlined after: a compiled set-up model reads its
+    values while tracing its scoped forward (`markers.scope_markers`), an opaque node outside it."""
+    torch._dynamo.allow_in_graph(multiplier)
+    try:
+        yield
+    finally:
+        torch._dynamo.trace_rules._allowed_callable_ids.remove(id(multiplier))     # allow_in_graph has no inverse
+
+
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                     leaf_modules: tuple[str, ...] = (), stack_traces: bool = False) -> fx.GraphModule:
     """FX trace (`_fx_trace`) with einsums lowered to matmuls."""
@@ -2849,7 +2860,8 @@ def _closure_copied(function, memo: dict):
 def _isolated(model: nn.Module) -> nn.Module:
     """A copy of ``model`` to trace and run without changing it: every tensor and attribute copied (a function's
     closure too: deepcopy shares functions), setup's own multipliers (`setup_runtime.is_setup`) removed and its
-    numeric constants back at their traced values (`_setup_writes`); any other parametrization is refused."""
+    numeric constants back at their traced values (`_setup_writes`) and its marker scope (`markers.scope_markers`)
+    removed; any other parametrization is refused."""
     memo = {id(p): nn.Parameter(p.detach().clone(), requires_grad=p.requires_grad) for p in model.parameters()}
     memo.update((id(value), value.detach().clone()) for module in model.modules() for value in vars(module).values()
                 if isinstance(value, torch.Tensor) and not value.is_leaf)      # deepcopy refuses a non-leaf
@@ -2864,17 +2876,14 @@ def _isolated(model: nn.Module) -> nn.Module:
                                     "freshly built target")
             originals = {name: steps.original for name, steps in module.parametrizations.items()}
             # by hand: torch's remove_parametrizations deletes the property from the class the model shares
-            module.__class__ = parametrize.type_before_parametrizations(module)
+            module.__class__ = user_class(module)
             del module._modules["parametrizations"]
             for name, original in originals.items():
                 module.register_parameter(name, original)
     for path, name, traced in _setup_writes(isolated):
         setattr(isolated.get_submodule(path), name, traced)
     for module in isolated.modules():
-        for hooks in (module._forward_hooks, module._forward_pre_hooks):
-            for key in [key for key, hook in hooks.items() if is_setup(hook)]:
-                del hooks[key]
-                module._forward_hooks_always_called.pop(key, None)
+        module.__class__ = user_class(module)
     isolated.__dict__.pop(APPLIED, None)
     return isolated
 
@@ -3181,7 +3190,7 @@ def _state(model: nn.Module, contents: list | None, memo: dict | None = None) ->
                    for name, chain in attached["parametrizations"].items()}
         if any(foreign.values()):     # setup's own `Scale` leaves the state as it was
             state["parametrizations"] = foreign
-        kind = parametrize.type_before_parametrizations(module)
+        kind = user_class(module)
         methods = [(qualified(cls), _class_members(cls))       # each class's own: `super()` reads it
                    for cls in kind.__mro__[:kind.__mro__.index(nn.Module)]]
         digest.update(repr((path, qualified(kind), encode(methods), encode(state))).encode())
@@ -3434,10 +3443,10 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
     if not hasattr(torch.fx.experimental._config, "use_duck_shape"):
         raise FrontendError("torch.fx.experimental._config.use_duck_shape is missing in this torch: Dynamo export "
                             "would give equal input extents one symbol")
-    torch._dynamo.allow_in_graph(multiplier)           # a no-op once registered
     try:
-        # equal extents keep their own symbols
-        with torch.fx.experimental._config.patch(use_duck_shape=False), _state_restored(m):
+        # equal extents keep their own symbols; markers read ``m``'s values, as in its forward
+        with torch.fx.experimental._config.patch(use_duck_shape=False), _state_restored(m), _marker_node(), \
+                marker_scope(m):
             exported = torch._dynamo.export(m, aten_graph=False)(*inputs)[0]
     except Exception as export_error:
         branch = _data_dependent_branch(export_error)
@@ -3491,7 +3500,7 @@ def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
     are that module's (Dynamo inlines modules into functional calls), so the module rule applies."""
     defaults = (None, 1, 0, 1, 1)
     owners = {id(module.weight): (path, module) for path, module in model.named_modules()
-              if type(module) in CONVOLUTION_MODULES}
+              if user_class(module) in CONVOLUTION_MODULES}
     parameters = dict(model.named_parameters(remove_duplicate=False))
     refolded = False
     for node in list(gm.graph.nodes):

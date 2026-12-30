@@ -6,7 +6,7 @@ import functools
 import math
 import operator
 from dataclasses import replace
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 from unittest import mock
 
 import numpy as np
@@ -15,7 +15,9 @@ import torch.nn.functional as F
 from torch import fx, nn
 from torch.nn.utils import parametrize
 
-from tensor_engine import ADAM, RotaryFrequencies, capture, derive, derive_for, format_table, frontend, parameterize
+from tensor_engine import setup_runtime
+from tensor_engine import (ADAM, RotaryFrequencies, capture, derive, derive_for, format_table, frontend, markers,
+                           parameterize)
 from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.capture import factor_scale, require_input_laws
 from tensor_engine.claims import act_lower
@@ -865,14 +867,42 @@ def _marked_applied(missing: bool):
                                     branches=factor_branches(d))
 
 
-def _recomputed(plain: bool):
-    """The marked MLP set up, its loss's backward recomputing the model checkpointed as a module call or (``plain``) as
-    its forward function, whose marker runs outside every module call."""
+def _marker_read(case: str):
+    """A set-up marked MLP's marker read in its scope (``scoped``); in its method outside every scope, under a name its
+    table lacks, or in a checkpointed plain function's recompute inside its scope or outside every one."""
     from torch.utils.checkpoint import checkpoint
     traced, d = _marked()
     model, (x,) = _Marked(64), MLP_INPUTS(None)
     traced.apply_multipliers(model, parameterize(d, ADAM), SCALE, d.factors, branches=factor_branches(d))
-    checkpoint(model.forward if plain else model, x, use_reentrant=False).sum().backward()
+    plain = functools.partial(checkpoint, lambda h: frontend.multiplier(h, "planted_branch").sin(),
+                              use_reentrant=False)
+    if case == "method":
+        return MethodType(lambda self: markers.marker_value("planted_branch"), model)()
+    with markers.marker_scope(model):
+        if case == "scoped":
+            return markers.marker_value("planted_branch")
+        if case == "unknown":
+            return markers.marker_value("other")
+        out = plain(model.fc1(x))
+        if case == "inside":
+            return out.sum().backward()
+    out.sum().backward()
+
+
+def _scope_apply(fails: bool):
+    """`scope_markers` on a fresh marked MLP whose ``apply`` refuses (``fails``): its modules' classes are restored."""
+    model = _Marked(64)
+    classes = [type(module) for module in model.modules()]
+
+    def apply():
+        if fails:
+            raise ValueError("planted: apply refuses")
+        shapes = {name: tuple(p.shape) for name, p in setup_runtime.parameters(model).items()}
+        setup_runtime.apply_multipliers(model, shapes, {}, (), {"planted_branch": 1.0})
+    try:
+        markers.scope_markers(model, apply)
+    finally:
+        assert fails is False or [type(module) for module in model.modules()] == classes
 
 
 def _shared_scope(shared: bool):
@@ -1200,8 +1230,10 @@ PLANTS = {
         *guards(_applied, (), [({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError),
         Plant(_unbranched, _applied, raises=ValueError), *guards(_marked_applied, (False,), [(True,)]),
         *guards(_foreign_use, (True,), [(False,)]), *guards(_twice_called, (False,), [(True,)])),
-    "tensor_engine.markers:scope_markers": guards(_shared_scope, (False,), [(True,)]),
-    "tensor_engine.markers:marker_value": guards(_recomputed, (False,), [(True,)], raises=RuntimeError),
+    "tensor_engine.markers:scope_markers": guards(_shared_scope, (False,), [(True,)]) + guards(_scope_apply, (False,),
+                                                                                             [(True,)]),
+    "tensor_engine.markers:marker_value": guards(_marker_read, ("scoped",), [("method",), ("unknown",), ("inside",),
+                                                                         ("plain",)], raises=RuntimeError),
     "tensor_engine.frontend:Traced.unit_factors": (
         Plant(lambda: _unit_factors(derivation=False), _unit_factors, raises=ValueError),
         *_faults((lambda: _unit_factors("twice", apart=True, unmapped=True),

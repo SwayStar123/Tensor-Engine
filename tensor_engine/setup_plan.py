@@ -193,7 +193,8 @@ def _free_factors(traced) -> list[str]:
 
 def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_law, confirmed) -> dict:
     """The plan's multiplier sections, every factor checked before any is rendered; a free factor is executed on its
-    tied use, so it multiplies that use's parameter multiplier (every block's, in a stack)."""
+    tied use, so it multiplies that use's parameter multiplier (every block's, in a stack); a marker no loss reaches
+    runs at 1.0."""
     reached = traced.reached.tensors
     factors = dict(spec.factors)
     markers = [name for name in traced.multiplier_names if name in reached]
@@ -226,7 +227,7 @@ def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_la
                 traced.check_multiplier(use, value)
                 multiplied[use] = value
     return {"parameter_multipliers": MappingProxyType(multiplied),
-            "multipliers": MappingProxyType({name: values[name] for name in markers}),
+            "multipliers": MappingProxyType({name: values.get(name, 1.0) for name in traced.multiplier_names}),
             "factors": MappingProxyType({name: values[name] for name in free})}
 
 
@@ -250,7 +251,8 @@ def _owners(traced, model, rules, plan: dict, premises) -> dict[str, str]:
     for name, p in parameters(model).items():
         if (engine := traced.engine_name(name)) in traced.graph.params:   # else no coefficient (a frozen zero bias)
             owners[name], trainable[engine] = engine, p.requires_grad
-    factored = {*(plan.get("multipliers") or {}), *(plan.get("factors") or {})}
+    factored = {*(name for name in plan.get("multipliers") or {} if name in traced.reached.tensors),
+                *(plan.get("factors") or {})}
     if missing := sorted({*owners.values(), *factored} - premises.keys()):
         raise ValueError(f"coefficients {missing} have no premises: pass the derivation's `coefficient_premises`")
     if shared := sorted(name for name in owners.keys() & factored if premises[owners[name]] != premises[name]):

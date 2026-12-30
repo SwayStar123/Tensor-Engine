@@ -100,7 +100,7 @@ from .lineage import WHOLE
 from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
 from .sde import Undetermined, row_premises
-from .markers import marker_scope
+from .markers import marker_scope, user_class
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved, excluded_axis,
                     Unsettled, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
@@ -3875,7 +3875,7 @@ def _configuration(gm) -> list[dict[tuple[str, ...], object]]:
         for path, module in gm.get_submodule(node.target).named_modules() if node.op == "call_module" else ():
             at, tensors = (path,) if path else (), {**module._parameters, **module._buffers}
             # a supported leaf reading its flag only masks (dropout, attention's dropout) or is held (`hold_modes`)
-            entry |= {("class", *at): qualified(parametrize.type_before_parametrizations(module)),
+            entry |= {("class", *at): qualified(user_class(module)),
                       (TRAINING, *at): module.training}
             entry |= {("attribute", *at, key): plain(v, f"{node.target}.{key}")
                       for key, v in {**vars(module), **tensors}.items() if not key.startswith("_") and key != "training"}

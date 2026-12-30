@@ -22,11 +22,12 @@ from tests.cached import copied
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
-from tensor_engine.markers import marker_value
+from tensor_engine.markers import marker_scope, marker_value
 from tensor_engine.setup_runtime import Scale, applied
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
-from tensor_engine.frontend import Traced, _Builder, canonical_graph, multiplier, stack_stream, trace
+from tensor_engine.frontend import (Traced, _Builder, _symbolic_trace, canonical_graph, multiplier, stack_stream,
+                                    trace)
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
                                            UNBIASED, VALUE_SHARED, linear, matmul, reverse_subtract, sdpa, subtract,
                                            usable_roles)
@@ -2216,13 +2217,17 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     wrong = module_conformance(marked, example, traced, unscaled, rules, ADAM, ratios=(4, 8, 16), seeds=MODULE_SEEDS)
     assert fired(wrong["depth"], MODULE_SIZES)
 
-def test_a_marker_reads_the_values_of_the_model_running_it():
-    """Audit 2026-12-30 #1: marker values lived in one process-global table, so setting a depth-8 model up moved a
-    set-up depth-2 model's forward to the depth-8 factor. Each set-up model scopes its own (executing its depth's
-    factor), and markers outside every set-up model run at identity; a checkpointed module call's recompute reads it
-    as its forward did."""
+class EncodingStack(ReluStack):
+    def encode(self, x):
+        """A marker outside every module call of a method other than `forward`."""
+        return multiplier(self.blocks[0](x), "branch")
+
+
+@pytest.fixture(scope="module")
+def marked_stacks():
+    """``setup(depth)``: a set-up width-16 marked `ReluStack` (`EncodingStack`), with the traced and derived."""
     example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
-    marked = partial(ReluStack, block=MarkedReluBlock)
+    marked = partial(EncodingStack, block=MarkedReluBlock)
     traced = trace(marked, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
                    objective=CROSS_ENTROPY)
     d = derive_for(traced.graph, ADAM, init_independent_of=("depth",))
@@ -2233,22 +2238,67 @@ def test_a_marker_reads_the_values_of_the_model_running_it():
         model = marked(width=16, depth=depth)
         traced.apply_multipliers(model, rules, scale, factors=d.factors, branches=branches)
         traced.init_(model, rules, scale)
-        return model
+        return model, example(model)
+    return setup, lambda depth: d.factors["branch"].value(traced.ratios({"width": 16, "depth": depth}))
 
-    shallow = setup(2)
-    x = example(shallow)
+
+def test_a_marker_reads_the_values_of_the_model_running_it(marked_stacks):
+    """Audit 2026-12-30 #1: marker values lived in one process-global table, so setting a depth-8 model up moved a
+    set-up depth-2 model's forward to the depth-8 factor. Each set-up model scopes its own (executing its depth's
+    factor), in a call and in a direct `forward` call; one its other method runs outside every forward call is refused
+    (review 2026-12-30), and markers outside every set-up model run at identity."""
+    setup, factor = marked_stacks
+    shallow, x = setup(2)
     before = shallow(*x)
     setup(8)
-    assert torch.equal(shallow(*x), before)
-    factor = d.factors["branch"].value(traced.ratios({"width": 16, "depth": 2}))
-    assert factor != 1 and applied(shallow).markers == {"branch": factor}
+    assert torch.equal(shallow(*x), before) and torch.equal(shallow.forward(*x), before)
+    assert factor(2) != factor(8) and applied(shallow).markers == {"branch": factor(2)}
+    with pytest.raises(RuntimeError, match=r"EncodingStack\.encode of a set-up model"):
+        shallow.encode(*x)
+    with marker_scope(shallow):
+        assert torch.equal(shallow.encode(*x), shallow.blocks[0](*x) * factor(2))
     assert marker_value("branch") is None
-    grads = []      # a checkpointed module call's backward recompute reads the model's values too (review 2026-12-30)
-    for run in (shallow, partial(checkpoint, shallow, use_reentrant=False)):
-        shallow.zero_grad()
+
+
+def test_an_interrupted_forward_leaves_no_marker_scope(marked_stacks):
+    """Review 2026-12-30: torch's always-called hooks skip a KeyboardInterrupt, so a scope it left stayed in force."""
+    setup, _ = marked_stacks
+    model, x = setup(2)
+    handle = model.blocks[0].register_forward_hook(lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        model(*x)
+    handle.remove()
+    assert marker_value("branch") is None
+
+
+def test_a_backward_recompute_reads_markers_only_in_the_module_calls_it_re_enters(marked_stacks):
+    """Review 2026-12-30: a checkpointed module call's recompute reads its model's values (the uncheckpointed
+    gradients); a plain function's is refused, also where the backward runs inside another set-up model's call."""
+    setup, _ = marked_stacks
+    model, x = setup(2)
+    other, _ = setup(8)
+    grads = []
+    for run in (model, partial(checkpoint, model, use_reentrant=False)):
+        model.zero_grad()
         run(*x).sum().backward()
-        grads.append([p.grad.clone() for p in shallow.parameters()])
+        grads.append([p.grad.clone() for p in model.parameters()])
     assert all(torch.equal(a, b) for a, b in zip(*grads))
+    with marker_scope(model):
+        out = checkpoint(lambda h: multiplier(h, "branch").sin(), model.blocks[0](*x), use_reentrant=False)
+    with marker_scope(other), pytest.raises(RuntimeError, match="recomputed in a backward pass"):
+        out.sum().backward()
+
+
+def test_compiled_models_execute_their_own_marker_values(marked_stacks):
+    """Review 2026-12-30: compiled whole, two differently scaled set-up models run their own markers (none baked
+    across models), also after the engine's Dynamo export registered `multiplier` as a graph node (`_marker_node`)."""
+    setup, _ = marked_stacks
+    (shallow, x), deep = setup(2), setup(8)[0]
+    exported = _symbolic_trace(shallow, x, use_export=True)
+    assert exported.graph.find_nodes(op="call_function", target=multiplier)
+    expected = shallow(*x), deep(*x)
+    compiled = [torch.compile(model, backend="aot_eager", fullgraph=True) for model in (shallow, deep)]
+    assert all(torch.equal(model(*x), out) for model, out in zip(compiled * 2, expected * 2))
 
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):

@@ -860,7 +860,8 @@ def test_an_envelope_factor_round_trips_through_export_load_and_codegen():
 
 
 def test_a_multiplier_marker_in_a_dead_branch_needs_no_factor():
-    """The derivation's factors cover the ops a loss reaches: generation and application skip the dead marker."""
+    """The derivation's factors cover the ops a loss reaches: generation and application run the dead marker at 1 (a
+    model's table holds each of its markers: `markers.marker_value` refuses one it lacks)."""
     traced = trace(_DeadMarker, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
     d = derive_for(traced.graph, ADAM)
     assert set(d.factors) == {"live_marker"} and "dead_marker" in traced.multiplier_names
@@ -868,7 +869,7 @@ def test_a_multiplier_marker_in_a_dead_branch_needs_no_factor():
     code = generate(traced, model, rules, scale, 1e-3, 1e-8, factors=d.factors, branches=factor_branches(d), derivation=d,
                     premises=coefficient_premises(d),
                     base_betas=(0.9, 0.99), reference=traced.bases)
-    assert set(code.multipliers) == {"live_marker"}
+    assert set(code.multipliers) == {"live_marker", "dead_marker"} and code.multipliers["dead_marker"] == 1.0
     traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d), derivation=d)
 
 

@@ -33,7 +33,7 @@ class Applied:
 
 
 def is_setup(value):
-    """Whether ``value`` is a `Scale`, `markers.MarkerScope` or `Applied` (the engine's or a generated file's copy)."""
+    """Whether ``value`` is a `Scale` or `Applied` (the engine's or a generated file's copy)."""
     return getattr(type(value), "tensor_engine_setup", False) is True
 
 
