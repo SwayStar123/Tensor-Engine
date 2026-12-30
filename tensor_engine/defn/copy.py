@@ -335,7 +335,10 @@ def guard_reductions(graph, routes, copies):
     could be opposed. No raw graph ancestry is treated as evidence of cancellation."""
     if not core.available():
         raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check copied reduction paths")
-    roots = {t: f"1 1 1 {i} 1 0 0 0 0" for i, t in enumerate(graph.tensors.values(), 1)}
+    # Intern sources, not occurrences: every read of a tied parameter
+    # can contribute the same factor on either side of a reconvergence.
+    sources = (*graph.tensors.values(), *graph.params.values())
+    roots = {t: f"1 1 1 {i} 1 0 0 0 0" for i, t in enumerate(sources, 1)}
     fresh = len(roots)
     for op, nodes in routes.items():
         profiles = _profiles(op, nodes, copies)
@@ -343,6 +346,8 @@ def guard_reductions(graph, routes, copies):
         for t in nodes:
             if isinstance(t, term.Input):
                 values[t] = roots[op.inputs[t.index]]
+            elif isinstance(t, term.Param) and op.param is not None:
+                values[t] = roots[op.param]
             elif isinstance(t, (term.Stop, term.Fold)):
                 source, = t.operands
                 values[t] = values[source]
