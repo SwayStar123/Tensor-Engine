@@ -765,3 +765,23 @@ def key_hit(tmp_path, monkeypatch, data):
 
 def through_scope(path):
     return scoped(path)
+
+
+cached_key = functools.cache(disk_cache.build_key)
+
+
+def through_key(path):
+    return cached_key((path,))
+
+
+def machinery_hit(tmp_path, monkeypatch, path):
+    from tests import map_mode
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    shared = derive_cache.wrap(through_key)
+    before = shared(path)
+    assert list(tmp_path.rglob("*.pkl"))
+    assert path.relative_to(read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads
+    path.write_text("changed")
+    cached_key.cache_clear()
+    assert shared(path) != before

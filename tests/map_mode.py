@@ -268,9 +268,8 @@ def _watch(wrapper, creator=None, finish=None):
     """Keep sight of caches across gc.freeze, and count hits and misses even across cache_clear."""
     function = _underlying(getattr(wrapper, "__wrapped__", None))
     module = getattr(function, "__module__", "") or ""
-    if module.split(".", 1)[0] not in OWN:
-        module = creator or ""
-    if module.split(".", 1)[0] not in OWN or module in MACHINERY and module != "tests.cached":
+    internal = {"tests.map_mode", "tests.derive_cache", "tests.read_stamp"}
+    if not any(name.split(".", 1)[0] in OWN and name not in internal for name in (module, creator or "")):
         return wrapper
     if wrapper in _fillers:
         return wrapper
