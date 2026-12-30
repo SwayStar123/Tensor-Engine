@@ -2357,7 +2357,7 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Scale = ONE,
     training (over all the terms when there are fewer), over every term at init (claims.EQUICORRELATED_SUM). ``spans``,
     per statistic: the hard uses the parameter multiplies at once (a gain's statistic slots), which the hard count, not
     the nonzero share, must cover."""
-    uses = op.attrs.get("uses", ONE)
+    uses = op.attrs["uses"]
     if not effective.le(uses):
         raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
                          "uses (the per-step positions) as well as its positions")
