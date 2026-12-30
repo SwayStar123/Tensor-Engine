@@ -109,7 +109,7 @@ def Solved.givens (s : Solved) (pins : List Nat) : String :=
   if given.isEmpty then "-" else ",".intercalate (given.map fun i => s!"{i}:{s.cert.lp.at i}")
 
 /-- A certified step lists its claims, premises, pins and the given exponents among them; a certified bound also its
-value at `x*`. A certified pin names its justification. -/
+value at `x*`. A certified pin names its justification. The declared values the solve rests on are stated premises. -/
 def Solved.lines (s : Solved) (covered : List String)
     (read readUb : Nat → List String × List String × Bool) : List String :=
   let c := s.cert
@@ -155,6 +155,6 @@ def Solved.lines (s : Solved) (covered : List String)
     | .error e => [s!"pin {i} uncertified: {Protocol.pctEncode e.text}", blocker i e.family]
   head :: s!"assume {Protocol.pctEncode assume}" :: c.stated.map (s!"stated {Protocol.pctEncode ·}") ++
     c.statedAt.map (fun (p, out) => s!"stated {Protocol.pctEncode p} {Protocol.pctEncode out}") ++
-    s!"indep {encode indep}" :: limits ++ s!"covered {encode covered}" :: rejected ++ steps ++ ubs ++ pins
+    c.declared.map (s!"stated {Protocol.pctEncode ·}") ++ s!"indep {encode indep}" :: limits ++ s!"covered {encode covered}" :: rejected ++ steps ++ ubs ++ pins
 
 end TensorEngine.Core.Cert

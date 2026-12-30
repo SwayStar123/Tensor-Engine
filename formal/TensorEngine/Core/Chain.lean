@@ -78,16 +78,51 @@ def Solved.stepRead (s : Solved) (rs : List Replay) (solve : List Source) (gain 
     (t := lazyThunk s.cert rs) : List String × List String × Bool :=
   s.relabelled gain (pinReads s.cert s.splits k) (readsOf s.cert rs solve k s.splits t)
 
-/-- The report: each certified read relabelled by the backward route (`Solved.relabelled`), then the step coefficients
-    (`stepLines`). -/
-def report (s : Solved) : List String :=
+/-- Every coefficient of the solve uncertified by `why` (`Cert.trust`). -/
+def Solved.blocked (s : Solved) (why : Rejection) : Solved :=
+  { s with steps := s.steps.map fun (t, _) => (t, some why), ubs := s.ubs.map fun _ => some why,
+           pins := s.pins.map fun (i, _) => (i, .error why), pointFault := some why }
+
+/-- The solve, every coefficient uncertified where it carries a no-safe trusted value (`Cert.trust`). -/
+def Solved.guarded (s : Solved) : Solved := match s.cert.trust with
+  | some why => s.blocked why
+  | none => s
+
+/-- The step coefficients' lines (`stepLines`), each rejected by `Cert.trust` where the solve carries one. -/
+def coefReport (s : Solved) (solve : List Source) : List String :=
+  match s.cert.trust with
+  | some why => s.cert.coefs.flatMap fun (kind, p, _) => rejectedLines kind p why
+  | none => stepLines s solve
+
+/-- The report: each certified read relabelled by the backward route (`Solved.relabelled`), then the step coefficients'
+    lines (`coefReport`, then `coefs`). -/
+def report (s : Solved) (coefs : List String → List String := id) : List String :=
+  let s := s.guarded
   let rs := replays s.cert
   let t := lazyThunk s.cert rs
   let solve := s.solve rs
   let gain := s.gain rs solve t
   s.lines (covered s.cert rs) (fun k => s.stepRead rs solve gain k t)
     (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j s.splits t)) ++
-    stepLines s solve
+    coefs (coefReport s solve)
+
+/-- Each coefficient's lines: a certified one's line, or a rejected one's two (`rejectedLines`). -/
+private def coefGroups : List String → List (List String)
+  | l :: b :: rest => if b.startsWith "cblocker " then [l, b] :: coefGroups rest else [l] :: coefGroups (b :: rest)
+  | ls => ls.map ([·])
+
+/-- `s`'s report with each coefficient `w` certifies and `s` does not uncertified by `why`: `w` is the same solve with
+    the substituted values read as sent (`Cert.substitution`), so the coefficient rests on one of them. -/
+def substituted (s w : Solved) (why : Rejection) : List String :=
+  let w := w.guarded
+  let lost := fun (e : Option Rejection) (f : Option Rejection) => if e.isSome && f.isNone then some why else e
+  let s := { s with steps := (s.steps.zip w.steps).map (fun ((t, e), (_, f)) => (t, lost e f)),
+                    ubs := (s.ubs.zip w.ubs).map fun (e, f) => lost e f,
+                    pins := (s.pins.zip w.pins).map fun ((i, e), (_, f)) => (i, match e, f with
+                      | .error _, .ok _ => .error why
+                      | _, _ => e) }
+  report s fun own => ((s.cert.coefs.zip (coefGroups own)).zip (coefGroups (coefReport w []))).flatMap
+    fun (((kind, p, _), mine), theirs) => if mine.length == 2 && theirs.length == 1 then rejectedLines kind p why else mine
 
 /-- The certificate a block's checks run on: its forward master-theorem mask (`withLimit`), then its attained updates. -/
 def prepare (c : Cert) : Cert × Lift :=
@@ -97,13 +132,22 @@ def prepare (c : Cert) : Cert × Lift :=
 /-- The certificate of `prepare`. -/
 def ready (c : Cert) : Cert := (prepare c).1
 
-/-- One request for a derivation. Both directions separate consecutive solves with a `solve` line. -/
+/-- One request for a derivation. Both directions separate consecutive solves with a `solve` line. The solves read
+    each trusted key at its safe value (`Trust.Reading`); where that changed one, they are read again as sent, once, to
+    name it at each coefficient only the wire's values certify (`substituted`). -/
 def answer (text : String) (whatIf : List String := []) : Except String String := do
   if let some f := whatIf.find? fun f => f.isEmpty || refusedFamilies.contains f then
     throw s!"cert-whatif: no what-if accepts family '{f}'"
-  let cs ← (text.splitOn "\nsolve\n").mapM fun block => do
-    pure (prepare { (← parse block) with whatIf })
-  return "\nsolve\n".intercalate ((chain cs).map fun s => "\n".intercalate (report s))
+  let blocks := text.splitOn "\nsolve\n"
+  let solves := fun (substitute : Bool) => do
+    pure (chain (← blocks.mapM fun block => do pure (prepare { (← parse block ⟨substitute, whatIf, []⟩) with whatIf })))
+  let strict ← solves true
+  let reports ← if strict.all (·.cert.substituted.isEmpty) then pure (strict.map (report ·)) else do
+    let wire ← solves false
+    pure ((strict.zip wire).map fun (s, w) => match s.cert.substitution with
+      | some why => substituted s w why
+      | none => report s)
+  return "\nsolve\n".intercalate (reports.map ("\n".intercalate ·))
 
 /-- Per solve (separated as in `answer`), its `relaxedRows`: `<bound> <form> <why>` in the certificate's spelling. -/
 def relaxedAnswer (text : String) : Except String String := do

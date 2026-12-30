@@ -1,0 +1,182 @@
+/- What the certificate checker may read from Python (`tensor_engine/certificate.py`): every `op` key, every `assume` key
+   and every line kind, with its source. The single source: `CertData.gop` and the `assume` parser refuse any other key
+   (and an op key of `assume`'s), so a field Python adds is refused until it is classified here.
+   - `derived`: the core decides it (the decider is named); a wire value is refused.
+   - `checked`: read only through a core check of it (equality with the core's own value, or a decided read the strict
+     check refuses).
+   - `graph`: traced graph data (op kind, wiring, attributes, sizes, literals, parameters, the frontend's init law),
+     resting on the trace being the module's (the frontend's graph-equals-model check).
+   - `declared`: the user's declaration, which the module does not contain; the report states each value off its quiet
+     spelling as a premise, `declared <key>=<value> at <output>` (`declared <key>=<value>` for the solve's).
+   - `bound how safe`: a fact a check on witness data binds (`how`); until a solve binds it (`Reading.bound`), it reads
+     as `trusted safe`.
+   - `trusted safe`: a Python analysis. The strict check reads `safe`, the value under which the checker asserts less, in
+     place of the wire's (`Reading.take`); without one, a solve carrying a value off the key's absent spelling is
+     uncertified (`Cert.trust`). A what-if accepting `trusted <key>` reads the wire's. For a line, safe `-` leaves the
+     line out. Lean core only. -/
+import TensorEngine.Rules.Fields
+
+namespace TensorEngine.Core.Trust
+
+open TensorEngine.Rules
+
+inductive Source
+  | derived
+  | checked
+  | graph
+  | declared
+  | bound (how : String) (safe : Option String)
+  | trusted (safe : Option String)
+
+structure Entry where
+  key : String
+  source : Source
+  absent : String := "-"                       -- the core's reading of an absent key
+  quiet : String → Bool := (· == absent)       -- a declared value the report need not state
+
+private def derived (key : String) : Entry := ⟨key, .derived, "-", fun _ => true⟩
+private def checked (key : String) : Entry := ⟨key, .checked, "-", fun _ => true⟩
+private def graph (key : String) : Entry := ⟨key, .graph, "-", fun _ => true⟩
+private def declared (key absent : String) : Entry := { key, source := .declared, absent }
+private def trusted (key : String) (safe : Option String) (absent : String) : Entry := ⟨key, .trusted safe, absent, fun _ => true⟩
+
+/-- Every `op` key, in the order a blocker names the first (`firstOf`). -/
+def opKeys : List Entry :=
+  -- the op's term (W3 binds it to the op's function): without it the core decides nothing from it, and a dropped term
+  -- leaves the op's gradient flow unknown (`unterm`)
+  [⟨"prog", .bound "term witness" (some "-"), "-", fun _ => true⟩,
+   ⟨"vt", .bound "term witness" (some "-"), "-", fun _ => true⟩,  -- no carries, no compiled program, no token suffix
+   -- Divisor.forwardTerms and refusedOp refuse split reads, Cert.exactOf and averageScale read none
+   trusted "split" (some "1") "0",
+   -- a term-less op's output zero: no input fresh or grown-free (Dependence.zeros), no exact scale (Cert.exactOf)
+   trusted "zero" (some "1") "1",
+   -- a bounded copy sum: StepCoef.backRow / useRow refuse the edge, Attained.gradNode attains none
+   trusted "csum" (some "1") "0", trusted "osum" (some "1") "0",
+   trusted "psum" (some "0") "0",                     -- Coherence.cltAt reads no CLT
+   trusted "mv" (some "?") "?",                       -- Selection.once: the injective selection premise stays stated
+   trusted "ov" (some "-") "-",                       -- no declared carry: Overlap and ValueRows decide nothing
+   trusted "ovf" (some "-") "-",                      -- Overlap.fixedInput: no dense input of fixed size
+   trusted "grpn" (some "_") "_", trusted "grpu" (some "0") "0",  -- NormGroup.room: no fixed entries, nothing assumed
+   trusted "weightRead" (some "_") "",               -- Spectral.eligible / tokenEligible need `0`
+   trusted "familyAxes" (some "-") "",               -- Spectral.Tokens.accept: axis `-` is no fan's, so `covers` fails
+   -- structural or two-sided (attainment and the gradient's maximum want opposite values): no safe value
+   trusted "reads" none "-", trusted "budget" none "1", trusted "sends" none "-", trusted "live" none "0",
+   trusted "ign" none "0", trusted "cut" none "-", trusted "member_values" none "0", trusted "coherent_members" none "0",
+   trusted "joint_law" none "0", trusted "chart_mode" none "", trusted "chart_value" none "",
+   trusted "chart_slope" none "", trusted "chart_value_outer" none "", trusted "chart_slope_outer" none "",
+   -- the user's declarations
+   { declared "enc" "_" with quiet := fun v => v == "-" || (v.splitOn ";").all (· == "_") },
+   { declared "factor" "_" with quiet := (· != "free") },  -- a free multiplier; a fixed one is the module's literal
+   declared "unit" "0", declared "loss" "0", declared "lossLaw" "-", declared "seed" "_",
+   declared "ovc" "_",                            -- the ids' collision law of their declared encoding
+   declared "adReduction" "-", declared "adBetas" "-", declared "adStep" "-", declared "adBase" "-",
+   declared "adGauge" "-", declared "adGroup" "-", declared "adDecay" "-",
+   -- decided by the core: GOp.decideSums / decideOdd / termCarries, Lookup.selects, the output, the law
+   derived "sums", derived "odd", derived "carry", derived "blocks", derived "regroup", derived "joint",
+   derived "addends", derived "selects", derived "oname", derived "draw", derived "unk",
+   -- read only as a decided read the strict check refuses (Linear.lean), or where the core decides it (Cert.readShare,
+   -- Cert.coreOverlap's collision, floorPremised); `adPowers` only where AdamCompile.checkGroup derives the same
+   checked "read_share", checked "mean_collision", checked "stack_depth", checked "hidden_diagonal",
+   checked "private_input", checked "subgaussian_input", checked "nonpositive_input", checked "fixed_sums",
+   checked "floor_bound", checked "adPowers"] ++
+  ["in", "out", "stream", "kind", "fn", "pname", "pin", "pout", "transpose", "norm_kind", "selects_entries", "over",
+   "normalized", "inserts_constant", "normalize", "selects_all", "zero_gain", "same", "insizes", "infeat", "outsize",
+   "per", "positions", "action_positions", "backward_action_positions", "keys", "queries", "depth", "size", "top",
+   "rows", "block", "targets", "kernel", "group", "support", "support_over", "batched", "slots", "memory", "erase",
+   "defect", "copy_axis", "copy_axis_size", "routed_group", "routed_output", "grp", "vd", "ovs", "law", "mapped",
+   "noise", "ord", "tr", "lossDim", "lookup_ids", "lookup_uses", "tokenCount", "tokenPowers", "detached", "depthTied",
+   "fanRows", "fanCols", "ball", "groups", "pview", "rawOrder", "reused", "execTranspose", "adUse", "adFactor",
+   "adFloor", "adFloorPolicy", "adLookup", "adInit"].map graph
+
+/-- Every `assume` key: the derivation's stated assumptions and the trainer's declared run. -/
+def assumeKeys : List Entry :=
+  [declared "ua" "aligned", declared "st" "-", declared "pr" "-", declared "prd" "1", declared "aa" "aligned",
+   declared "gs" "training", declared "vi" "1", declared "dc" "aligned", declared "ur" "-", declared "ic" "_",
+   declared "ao" "-", declared "dt" "-", declared "cc" "_", declared "bm" "-", declared "hs" "0", declared "rme" "1",
+   declared "aas" "-", declared "ds" "-", declared "el" "-", declared "adRun" "-", declared "adBatch" "-",
+   declared "adSchedule" "-", declared "adClip" "-", declared "adSetup" "-",
+   graph "adUnscaled"]                            -- the frontend's record of forward scalars the graph holds fixed
+
+/-- Every line kind. -/
+def lineKinds : List Entry :=
+  -- the optimizer identity (W2 binds it to the executed step): without either line no step coefficient is rebuilt
+  -- (StepCoef.readingOf) and a structure or rank read is a decided read (Linear.lean)
+  [⟨"xf", .bound "optimizer identity" (some "-"), "-", fun _ => true⟩,
+   ⟨"sx", .bound "optimizer identity" (some "-"), "-", fun _ => true⟩,
+   graph "op",
+   graph "stream",                                -- each op's stream is its line's; Dependence.wellFormed
+   checked "var",                                 -- Cert.varFault, unnumbered
+   declared "axis" "-",                           -- the ray the request names
+   declared "assume" "-", declared "sstated" "-", declared "given" "-", declared "stated" "-",
+   -- the engine's decisions: read only to refuse a premise (Cert.premised), so no verdict rests on one
+   declared "decided" "-",
+   -- re-justified by the core: rows by their replayed calls, the point and duals by the LP check, pins by `justify`
+   checked "pin", checked "point", checked "row", checked "call", checked "why", checked "coef", checked "step",
+   checked "disj", checked "proof", checked "ub"]
+
+def family (key : String) : String := s!"trusted {key}"
+
+def find (entries : List Entry) (key : String) : Option Entry := entries.find? (·.key == key)
+
+/-- The first of `keys` in `entries`' order. -/
+def firstOf (entries : List Entry) (keys : List String) : Option String :=
+  (entries.find? (keys.contains ·.key)).map (·.key)
+
+/-- How a check reads the wire: the strict check's safe values (`substitute`), the families a what-if accepts, and the
+    keys the solve binds by a check on witness data, by op output or parameter (none yet). -/
+structure Reading where
+  substitute : Bool := false
+  accepts : List String := []
+  bound : List (String × String) := []
+
+/-- The wire's value of `e` at `scope` stands: accepted by a what-if or bound there. -/
+def Reading.takes (r : Reading) (scope : String) (e : Entry) : Bool :=
+  r.accepts.contains (family e.key) || r.bound.contains (scope, e.key)
+
+/-- The value the reading puts in place of the wire's, if any. -/
+def Reading.safe (r : Reading) (scope : String) (e : Entry) : Option String :=
+  if !r.substitute || r.takes scope e then none else match e.source with
+    | .bound _ s | .trusted s => s
+    | _ => none
+
+/-- What reading one line's fields found: the keys it changed, the no-safe trusted values it carries (key and value)
+    and the declared values off their quiet spelling (`key=value`). -/
+structure Notes where
+  changed : List String := []
+  held : List (String × String) := []
+  declared : List String := []
+
+private def set (f : Protocol.Fields) (k v : String) : Protocol.Fields :=
+  if f.any (·.1 == k) then f.map fun (k', w) => (k', if k' == k then v else w) else f ++ [(k, v)]
+
+/-- A dropped term leaves the op's gradient flow unknown: it sends to every input and its parameter, through a bounded
+    copy sum, which every gradient and attainment through it refuses (`csum`, `osum`). -/
+def unterm (f : Protocol.Fields) : Protocol.Fields :=
+  let ins := (Protocol.str f "in" "-").splitOn ";"
+  let sends := if Protocol.str f "in" "-" == "-" then "-" else ";".intercalate (ins.map fun _ => "1")
+  let live := if Protocol.str f "pname" "_" == "_" then "0" else "1"
+  [("sends", sends), ("live", live), ("csum", "1"), ("osum", "1")].foldl (fun f (k, v) => set f k v) f
+
+/-- Fields `f` of a line at `scope` as `r` reads them, over `entries`: a key not listed or derived is refused, each
+    substituted value put in place (a dropped term with `unterm`). -/
+def read (entries : List Entry) (r : Reading) (scope : String) (f : Protocol.Fields) :
+    Except String (Protocol.Fields × Notes) := do
+  let mut out := f
+  let mut notes : Notes := {}
+  for (k, v) in f do
+    let some e := find entries k | throw s!"{k}: a field the core does not read (Core/Trust.lean)"
+    match e.source with
+    | .derived => throw s!"a sent {k} field (the core decides it)"
+    | .declared => if !e.quiet v then notes := { notes with declared := notes.declared ++ [s!"{k}={v}"] }
+    | .trusted none | .bound _ none =>
+      if v != e.absent && !r.takes scope e then notes := { notes with held := notes.held ++ [(k, v)] }
+    | _ => pure ()
+  for e in entries do
+    if let some safe := r.safe scope e then
+      if Protocol.str f e.key e.absent != safe then
+        out := set out e.key safe
+        if e.key == "prog" then out := unterm out
+        notes := { notes with changed := notes.changed ++ [e.key] }
+  return (out, notes)
+
+end TensorEngine.Core.Trust

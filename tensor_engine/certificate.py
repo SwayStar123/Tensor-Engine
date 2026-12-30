@@ -7,8 +7,8 @@ The bound lines (`op`: each op's fields, inputs, output, stream, factor, own-cha
 op order, whether its parameter is trained, the noise channel and any trainer bank powers; `stream`: the repeated blocks;
 `var`: the LP variables' numbering; axis and ray rates, assumptions, each parameter's transform descriptor (`xf`, whose update
 structure and rank the core decides), step reading (`sx`) and step premises (`sstated`), pins, x* (`point`), given
-values and premises) are the trusted boundary: the core reports their SHA-256 and `check` refuses a report of other
-lines, of the other mode, of other exponents than the solve's or of a value other than the engine's. The lex order is
+values and premises) are bound (what each may claim: `Core/Trust.lean`): the core reports their SHA-256 and `check`
+refuses a report of other lines, of the other mode, of other exponents than the solve's or of a value other than the engine's. The lex order is
 the core's, from the graph (`Cert.objective`): no
 line states it, and a step certifies only with every earlier lex step at the one x* (`verdict_prefix`,
 `certified_unique`). The core rebuilds from the bound lines the rows the recipe imposes (`op` lines carry `unit`,
@@ -42,7 +42,7 @@ from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import seed as objective_seed
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .param_geometry import is_lookup_input, sequence_uses
-from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
+from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, opt, param_fields, token, untoken
@@ -139,13 +139,13 @@ def _law(op, zero_params: frozenset[str]) -> str:
 
 def _loss_law(graph, op) -> tuple[str, str]:
     """The declared loss law of ``op``'s output when it is the loss input (`-` and 0 else): the objective's law name
-    (`callable` for a supplied one) and the output width (2 for an undeclared dim: `seed_attained` reads an undeclared
-    class count as more than one class; 0 for a growing one), the core's trusted `lossLaw` / `lossDim` fields."""
+    (`callable` for a supplied one) and the output width (0, nothing shown, for a growing or undeclared dim), the core's
+    `lossLaw` / `lossDim` fields."""
     if not any(t is op.output for t in graph.loss_inputs):
         return "-", "0"
     law = graph.objectives[op.output].law
-    width = 0 if any(d.size.powers for d in op.output.dims) else math.prod(
-        2 if d.base_size is None else d.base_size for d in op.output.dims)
+    width = 0 if any(d.size.powers or d.base_size is None for d in op.output.dims) else math.prod(
+        d.base_size for d in op.output.dims)
     return (law if isinstance(law, str) else "callable" if law is not None else "-"), str(width)
 
 
@@ -161,10 +161,9 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
     `Data`; `graph_lines` describes them): inputs and their declared encodings, output, stream (`-`: none), its term's
     program (`prog`: the core decides from it whether the output is exactly zero, the input it equals at init
     (`Core/ScalarInit.lean`) and its summed coordinates' input slots (`Core/ScalarSums.lean`); without a term, whether
-    its output is exactly zero), its parameter a sign-symmetric draw (`draw`) or of unknown value (`unk`:
-    `Core/Product.lean`'s trusted flag) and every coordinate it sums over parameter-indexed, its valued term (`vt`: the
-    core derives its slice and joint carries, `Core/SliceParity.lean`; given ``enc``, its labels' sizes `vd`) and its
-    overlap carries."""
+    its output is exactly zero), every coordinate it sums over parameter-indexed (its parameter's draw and unknown value
+    are its `law`'s), its valued term (`vt`: the core derives its slice and joint carries, `Core/SliceParity.lean`; given
+    ``enc``, its labels' sizes `vd`) and its overlap carries."""
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
     return {"in": ";".join(token(t.name) for t in op.inputs) or "-",
             "enc": ";".join(token(t.encoding) if t.encoding is not None else "_" for t in op.inputs) or "-",
@@ -172,8 +171,6 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "stream": "-" if stream is None else token(stream),
             **({"prog": token(guarded(op, defn))} if (defn := term_for(primitives.of(op), op)) is not None else
                dict(zero="1" if zero else "0")),
-            "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
-            "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
             **valued_fields(op, enc),
             "grp": group(op), **normalise.room_fields(op, graph), "mv": _moves(op), **overlap.fields(op, enc)}
@@ -197,8 +194,8 @@ def _valued(op: Op) -> tuple | None:
 
 def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
     """``op``'s valued term (`vt`: `reads.valued`'s wire, the term `Core/NetsorTermCompile.lean` compiles and
-    `Core/SliceParity.lean` reads its slice carries from, trusted like `law`) and, given ``enc``, its labels' sizes in
-    wire order (`vd`, `_`: no dim)."""
+    `Core/SliceParity.lean` reads its slice carries from) and, given ``enc``, its labels' sizes in wire order (`vd`, `_`:
+    no dim)."""
     valued = _valued(op)
     fields = {"vt": "-" if valued is None else token(valued[0])}
     if enc is not None:
@@ -355,10 +352,10 @@ def _trainer_fields(d, op, groups, enc, traced):
 def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zeros: dict[str, bool],
                 groups=None, trainer: Trainer | None = None) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
-    read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `vt` is the
-    op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`; `ord`
-    its rank in `Graph.canonical_ops`, the op order of the lex order the core derives), then each repeated block and each
-    LP variable's kind and owner."""
+    read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key's source is `Core/Trust.lean`'s; `vt` is
+    the op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles; `ord` its rank in
+    `Graph.canonical_ops`, the op order of the lex order the core derives), then each repeated block and each LP
+    variable's kind and owner."""
     lines = []
     graph, a = d.graph, d.assumptions
     axes = ",".join(map(token, sorted(graph.scaling_axes | d.solve_axes))) or "-"
@@ -396,6 +393,7 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
                 "noise": primitives.of(op).noise_channel(op) or "-"}
         # its declared depth, not `vocabulary.attr`'s earliest-layer read: the core checks that (`Core/DepthRead.lean`)
         fields = {**head, **op_fields(op, a, enc), "depth": opt(op.attrs.get("depth"), enc), **lookup_counts(op, enc)}
+        del fields["oname"], fields["selects"]     # the core's: its output, `Lookup.selects`
         if op.param is not None:
             # GraphModel.factor: the fused literal at this use, independent of
             # the monomial, storage gauge and initialization. Absent means identity.

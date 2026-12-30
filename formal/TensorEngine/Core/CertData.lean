@@ -20,6 +20,7 @@ import TensorEngine.Core.Sums
 import TensorEngine.Core.SliceParity
 import TensorEngine.Core.TermEvalApi
 import TensorEngine.Core.Token
+import TensorEngine.Core.Trust
 import TensorEngine.Generated.Readings
 import TensorEngine.Generated.Rests
 import TensorEngine.Rules.Gen
@@ -62,9 +63,9 @@ structure GOp where
   split : Bool                            -- its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`)
   zero : Bool                             -- its output is exactly zero at init: `GOp.decideZero` (set by `parse`)
   prog : Option String                    -- its term's scalar program and key visibility (`ScalarApi.guarded`;
-                                          -- trusted: the term's encoding, its input floors and key visibility)
-  draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
-  unknown : Bool                          -- its parameter's value is unknown at init (`unknown_value`), absent: yes
+                                          -- bound by a term witness: its encoding, input floors and key visibility)
+  draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`law`: gaussian)
+  unknown : Bool                          -- its parameter's value is unknown at init (`law`: neither zero nor const)
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
   odd : List (Option Nat)                 -- slots odd at init: `GOp.decideOdd` (set by `parse`; with `GOp.passes`)
   carry : List (Nat × Option (Nat × Nat)) -- slice carries (`Node.carry`): its valued term's (`Valued.carries`)
@@ -174,6 +175,9 @@ structure Cert where
   product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
   meanZero : List Bool := []              -- per op, whether its writes are mean zero over depth (`DepthTie.decide`)
   updated : List (String × List Source) := []  -- parameter and attained gradient path premises
+  substituted : List (String × String) := []  -- (key, op output or parameter): read at its safe value (`Trust.read`)
+  held : List (String × String × String) := []  -- (key, op output, value): a no-safe trusted value it carries
+  declared : List String := []            -- the declared values it rests on, as premises (`Trust.Source.declared`)
 
 /-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, an unjustified pin,
     or an unclassified refusal. -/
@@ -316,12 +320,12 @@ def GOp.atInit (g : GOp) (zeros : List Bool) : Option Scalar.AtInit :=
   g.program.map fun (p, masked, empty) =>
     Scalar.atInit p (zeros.take p.arity ++ (g.param.map fun _ => g.paramZero).toList) masked empty
 
-/-- The input its output equals at init, its inputs not known zero: its term's copy (`Scalar.atInit`), never at a
-    stream start (it stands for the stream at a typical layer, which carries earlier blocks' writes); without a term,
-    an op whose kind's forward rule adds its parameter (`addsParam`) declared zero (`paramZero`). -/
+/-- The input its output equals at init, its inputs not known zero, never at a stream start (it stands for the stream
+    at a typical layer, which carries earlier blocks' writes): its term's copy (`Scalar.atInit`); without a term, an op
+    whose kind's forward rule adds its parameter (`addsParam`) declared zero (`paramZero`). -/
 def GOp.passes (g : GOp) : Option Nat :=
-  if g.prog.isSome then
-    if g.stream == some g.out then none else (g.atInit (g.ins.map fun _ => false)).bind (·.passes)
+  if g.stream == some g.out then none
+  else if g.prog.isSome then (g.atInit (g.ins.map fun _ => false)).bind (·.passes)
   else if g.paramZero then (Gen.forwardRules (Protocol.str g.fields "kind" "")).bind (addsParam ·.forward)
   else none
 
@@ -1134,16 +1138,17 @@ def tokenIndex (ops : List GOp) (indep : List Bool)
     if ok && fresh && (allSites || (hits.getD (Token.bucket size g.out) []).contains g.out) then some g else none
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- draw=0|1 unk=0|1
+    unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- law=<law>
     psum=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> [grpn=_|<n> grpu=0|1]
     mv=?|-|k;.. loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1 ord=<rank>` and its op fields,
-    all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
-def gop (tokens : List String) : Except String GOp := do
+    all free of unknowns and read as `r` reads them (`Trust.read`); its `oname`, `draw` and `unk` are its output's and
+    its law's. -/
+def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust.Notes) := do
   let f := Protocol.parseFields tokens
-  if (f.lookup "gs").isSome then throw "gs belongs to the solve, not an op"
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
-  if let some key := ["sums", "odd", "carry", "blocks", "regroup", "joint", "addends"].find? (f.lookup · |>.isSome) then
-    throw s!"a sent {key} field (the core decides it)"
+  let out ← Protocol.pctDecode (Protocol.str f "out")
+  let (f, notes) ← Trust.read Trust.opKeys r out f
+  let law := Protocol.str f "law" "-"
   let budget ← Protocol.parseMono (Protocol.str f "budget" "1")
   let factor ← match Protocol.str f "factor" "_" with
     | "_" => pure Option.none
@@ -1165,7 +1170,7 @@ def gop (tokens : List String) : Except String GOp := do
   let g : GOp :=
     { ins := (← names (Protocol.str f "in" "-")) ++ (← names (Protocol.str f "reads" "-")),
       encs := ← names (Protocol.str f "enc" "-"),
-      out := ← Protocol.pctDecode (Protocol.str f "out"),
+      out,
       stream := ← match Protocol.str f "stream" "-" with
         | "-" => pure none
         | s => some <$> Protocol.pctDecode s,
@@ -1173,10 +1178,10 @@ def gop (tokens : List String) : Except String GOp := do
         | "_" => pure none
         | s => some <$> Protocol.pctDecode s,
       factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
-      split := Protocol.str f "split" "0" == "1", draw := Protocol.str f "draw" "0" == "1",
+      split := Protocol.str f "split" "0" == "1", draw := law == "gaussian",
       zero := Protocol.str f "zero" "1" != "0",
       prog := program.map (·.1),
-      unknown := Protocol.str f "unk" "1" == "1",
+      unknown := param && !["zero", "const"].contains law,
       psum := Protocol.str f "psum" "0" == "1", odd := [],
       carry := [], blocks := [], regroup := [], sums := [[]],
       joint := [],
@@ -1201,18 +1206,33 @@ def gop (tokens : List String) : Except String GOp := do
         | some "-" => pure none
         | some ch => if noiseChannels.contains ch then pure (some ch) else throw s!"no noise channel {ch}"
         | Option.none => pure (some "?"),     -- not said (the `overlap` request's lines): a source to the checker
-      fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-        "split", "zero", "prog", "draw", "unk", "psum", "ov", "ovc", "ovf", "ovs", "grp", "mv",
-        "loss", "seed", "sends", "csum", "osum", "live", "ign", "cut", "ord", "tr", "noise", "selects"].contains k }
+      fields := ("oname", Protocol.pctEncode out) :: f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream",
+        "factor", "budget", "unit", "mapped", "split", "zero", "prog", "psum", "ov", "ovc", "ovf", "ovs", "grp", "mv",
+        "loss", "seed", "sends", "csum", "osum", "live", "ign", "cut", "ord", "tr", "noise"].contains k }
   let (cs, overlap) ← termCarries f g.param.isSome g.paramZero g.overlap
-  pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint, overlap }
+  pure ({ g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint, overlap }, notes)
 
-def line (c : Cert) (l : String) : Except String Cert := do
-  match (l.splitOn " ").filter (!·.isEmpty) with
+/-- The certificate with a line's reading notes at `scope` (`Trust.read`). -/
+def Cert.noted (c : Cert) (scope : String) (n : Trust.Notes) : Cert :=
+  { c with substituted := c.substituted ++ n.changed.map (·, scope),
+           held := c.held ++ n.held.map fun (k, v) => (k, scope, v),
+           declared := c.declared ++ n.declared.map fun d => if scope.isEmpty then s!"declared {d}" else
+             s!"declared {d} at {scope}" }
+
+/-- A line of `kind` (`xf`, `sx`) of parameter `n` the reading leaves out (`Trust.lineKinds`' safe `-`). -/
+def dropped (r : Trust.Reading) (kind n : String) : Bool :=
+  ((Trust.find Trust.lineKinds kind).bind (r.safe n)) == some "-"
+
+def line (r : Trust.Reading) (c : Cert) (l : String) : Except String Cert := do
+  let ts := (l.splitOn " ").filter (!·.isEmpty)
+  if let k :: _ := ts then
+    if (Trust.find Trust.lineKinds k).isNone then throw s!"{k}: a line the core does not read (Core/Trust.lean)"
+  match ts with
   | [] => pure c
   | "op" :: i :: fs => do
     if (← nat i) != c.ops.length then throw s!"op {i} out of order"
-    pure { c with graph := c.graph ++ [l], ops := c.ops ++ [← gop fs] }
+    let (g, notes) ← gop r fs
+    pure (Cert.noted { c with graph := c.graph ++ [l], ops := c.ops ++ [g] } g.out notes)
   | ["stream", start, output, own, block] => do
     let carry : Dependence.Carry :=
       ⟨← Protocol.pctDecode start, ← Protocol.pctDecode output, ← names own, ← names block⟩
@@ -1241,9 +1261,8 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | "assume" :: fs => do
     let f := Protocol.parseFields fs
     if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the assumption {key}"
-    if let some (key, _) := f.find? ((callKeys ++ ["factor"]).contains ·.1) then
-      throw s!"the assumptions set {key}, a field of a call or op"
-    pure { c with graph := c.graph ++ [l], assume := f }
+    let (f, notes) ← Trust.read Trust.assumeKeys r "" f
+    pure (Cert.noted { c with graph := c.graph ++ [l], assume := f } "" notes)
   | ["stated", n] => pure { c with graph := c.graph ++ [l], stated := c.stated ++ [← Protocol.pctDecode n] }
   | ["stated", n, out] => do
     let out ← Protocol.pctDecode out
@@ -1252,11 +1271,17 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | "xf" :: n :: d => do
     if n == "_" then throw "an xf line of no parameter (_)"
     if c.xfs.any (·.1 == n) then throw s!"two xf lines of {n}"
-    pure { c with graph := c.graph ++ [l], xfs := c.xfs ++ [(n, ← Structure.Desc.parse d)] }
+    let desc ← Structure.Desc.parse d
+    let c := { c with graph := c.graph ++ [l] }
+    if dropped r "xf" n then pure { c with substituted := c.substituted ++ [("xf", n)] }
+    else pure { c with xfs := c.xfs ++ [(n, desc)] }
   | "sx" :: n :: d => do
     let name ← Protocol.pctDecode n
     if c.sxs.any (·.1 == name) then throw s!"two sx lines of {name}"
-    pure { c with graph := c.graph ++ [l], sxs := c.sxs ++ [(name, ← Rules.Step.Reading.parse rat d)] }
+    let reading ← Rules.Step.Reading.parse rat d
+    let c := { c with graph := c.graph ++ [l] }
+    if dropped r "sx" name then pure { c with substituted := c.substituted ++ [("sx", name)] }
+    else pure { c with sxs := c.sxs ++ [(name, reading)] }
   | ["sstated", n, p] => do
     pure { c with graph := c.graph ++ [l], stepStated := c.stepStated ++ [(← Protocol.pctDecode n, ← Protocol.pctDecode p)] }
   | ["coef", kind, n, q] => do
@@ -1280,11 +1305,12 @@ def line (c : Cert) (l : String) : Except String Cert := do
                   decidedOps := c.decidedOps ++ [(premise, ops)] }
   | ts => throw s!"bad certificate line {ts.take 3}"
 
-def parse (text : String) : Except String Cert := do
+/-- The certificate's lines, read as `r` reads them (`Trust.Reading`; the other requests read the wire as sent). -/
+def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
   let empty : Cert := { graph := [], ops := [], vars := #[], axis := "",
                         lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
                         calls := #[], whys := [], assume := [], stated := [], decided := [], decidedOps := [] }
-  let c ← (text.splitOn "\n").foldlM line empty
+  let c ← (text.splitOn "\n").foldlM (line r) empty
   let c := { c with ops := decideLives (decideZeros c.ops) }
   let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
@@ -1307,5 +1333,19 @@ def parse (text : String) : Except String Cert := do
   pure { c with tokenSites, lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, freeCounts
                 averages := averages.toArray, leads := leads.toArray
                 product, meanZero }
+
+/-- Why every coefficient of the solve is uncertified: the first no-safe trusted value it carries (`Trust.opKeys` order),
+    none where it carries none (or a what-if accepts each). -/
+def Cert.trust (c : Cert) : Option Rejection := do
+  let k ← Trust.firstOf (Trust.opKeys ++ Trust.assumeKeys) (c.held.map (·.1))
+  let (_, out, v) ← c.held.find? (·.1 == k)
+  pure ⟨Trust.family k, s!"{out}: {k}={v} is a Python analysis the core does not check (Core/Trust.lean)"⟩
+
+/-- Why a coefficient certified only with the wire's values is uncertified: the first substituted key (`Trust` order),
+    none where nothing was substituted. -/
+def Cert.substitution (c : Cert) : Option Rejection := do
+  let k ← Trust.firstOf (Trust.opKeys ++ Trust.lineKinds) (c.substituted.map (·.1))
+  let (_, at_) ← c.substituted.find? (·.1 == k)
+  pure ⟨Trust.family k, s!"certified only reading {k} at {at_} as sent, a Python analysis (Core/Trust.lean)"⟩
 
 end TensorEngine.Core.Cert

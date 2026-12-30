@@ -827,42 +827,42 @@ private theorem addsParam_spec {e : Expr} {i : Nat} (h : addsParam e = some i) :
     · cases h
   · cases h
 
-/-- A decided `passes` is its term's copy (`Scalar.atInit`, sound by `Scalar.Sample.atInit_passes`) with no input known
-    zero, at an op starting no stream; or, without a term, an op whose kind's forward rule (`Rules.Gen`) is
-    `add_forward` of that input and the parameter's own scale, with a parameter declared exactly zero (`law=zero`) and
-    read through no value map. Trusted: the
-    emitted `kind` links that rule shape to the value `x + b`, and the program is the op's term. -/
-theorem passes_spec {g : GOp} {i : Nat} (h : g.passes = some i) :
-    (g.prog.isSome = true ∧ g.stream ≠ some g.out ∧
-      ∃ r, g.atInit (g.ins.map fun _ => false) = some r ∧ r.passes = some i) ∨
+/-- A decided `passes` is at an op starting no stream: its term's copy (`Scalar.atInit`, sound by
+    `Scalar.Sample.atInit_passes`) with no input known zero; or, without a term, an op whose kind's forward rule
+    (`Rules.Gen`) is `add_forward` of that input and the parameter's own scale, with a parameter declared exactly zero
+    (`law=zero`) and read through no value map. Trusted: the emitted `kind` links that rule shape to the value `x + b`,
+    and the program is the op's term. -/
+theorem passes_spec {g : GOp} {i : Nat} (h : g.passes = some i) : g.stream ≠ some g.out ∧
+    ((g.prog.isSome = true ∧ ∃ r, g.atInit (g.ins.map fun _ => false) = some r ∧ r.passes = some i) ∨
     (g.prog = none ∧ g.param.isSome = true ∧ g.mapped = false ∧ Protocol.str g.fields "law" "-" = "zero" ∧
       ∃ rs c grown present, Gen.forwardRules (Protocol.str g.fields "kind" "") = some rs ∧
         rs.forward = .claim c (.cons "a" (.input i) (.cons "b" (.orElse (.var .sigma) (.need (.var .grown) grown)) .nil))
-          present ∧ c.name = "add_forward") := by
+          present ∧ c.name = "add_forward")) := by
   unfold GOp.passes at h
   split at h
-  · rename_i hp
+  · cases h
+  · rename_i hs
+    refine ⟨fun e => hs (by simp [e]), ?_⟩
     split at h
-    · cases h
-    · rename_i hs
-      refine .inl ⟨hp, fun e => hs (by simp [e]), ?_⟩
+    · rename_i hp
+      refine .inl ⟨hp, ?_⟩
       cases e : g.atInit (g.ins.map fun _ => false) with
       | none => rw [e] at h; cases h
       | some r => rw [e] at h; exact ⟨r, rfl, h⟩
-  · rename_i hp
-    split at h
-    · rename_i hg
-      simp only [GOp.paramZero, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hg
-      obtain ⟨⟨hq, hm⟩, hl⟩ := hg
-      refine .inr ⟨by simpa using hp, hq, hm, hl, ?_⟩
-      generalize hr : Gen.forwardRules (Protocol.str g.fields "kind" "") = r at h
-      cases r with
-      | none => simp only [Option.bind_none] at h; cases h
-      | some rs =>
-        simp only [Option.bind_some] at h
-        obtain ⟨c, w, pr, he, hn⟩ := addsParam_spec h
-        exact ⟨rs, c, w, pr, rfl, he, hn⟩
-    · cases h
+    · rename_i hp
+      split at h
+      · rename_i hg
+        simp only [GOp.paramZero, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hg
+        obtain ⟨⟨hq, hm⟩, hl⟩ := hg
+        refine .inr ⟨by simpa using hp, hq, hm, hl, ?_⟩
+        generalize hr : Gen.forwardRules (Protocol.str g.fields "kind" "") = r at h
+        cases r with
+        | none => simp only [Option.bind_none] at h; cases h
+        | some rs =>
+          simp only [Option.bind_some] at h
+          obtain ⟨c, w, pr, he, hn⟩ := addsParam_spec h
+          exact ⟨rs, c, w, pr, rfl, he, hn⟩
+      · cases h
 
 /-- A decided `zero`: with a term, its jet at init is `now` (`Scalar.atInit`, sound by `Scalar.Sample.jet_sound` under
     the divisor guard), with each input zero only where an op before it was decided zero, and at a stream start every
