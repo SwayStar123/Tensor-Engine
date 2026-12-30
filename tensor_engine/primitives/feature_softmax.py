@@ -85,6 +85,8 @@ class FeatureSoftmax(Primitive):
             import torch
             if isinstance(over, Reduction):
                 from ..defn.run import node_value
+                if xs[0].ndim != over.rank:
+                    raise DerivationError("block softmax requires its declared physical rank")
                 end = tuple(range(-len(over.axes), 0))
                 # Keep any stopped shift in the executed logits. Only the ratio uses torch's stable kernel.
                 logits = node_value(out, out.args[0].args[0], op, xs, w, ctx)
