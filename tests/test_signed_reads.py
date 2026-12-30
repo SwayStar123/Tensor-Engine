@@ -527,8 +527,14 @@ def test_a_movements_declared_frame_cannot_override_the_actual_roll_period(inter
 
 
 def test_without_core_a_dominance_candidate_keeps_the_premise(monkeypatch):
+    from dataclasses import replace
     from tensor_engine import CoreUnavailableWarning, Graph, rule_memo
+    from tensor_engine.activations import ACTIVATIONS
 
+    # The registry caches parity for the lifetime of the loaded library. Use fresh entries
+    # so the simulated missing library neither inherits nor poisons the process's parity.
+    for name in ("relu", "tanh"):
+        monkeypatch.setitem(ACTIVATIONS, name, replace(ACTIVATIONS[name]))
     # A witnessed relu branch above a smaller competitor (see test_bound_types).
     g = Graph()
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W")
