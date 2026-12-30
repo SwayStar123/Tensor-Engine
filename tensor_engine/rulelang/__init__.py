@@ -525,8 +525,16 @@ class RuleSet:
     @property
     @lru_cache(maxsize=512)
     def conditional(self) -> bool:
-        """Whether the forward can emit a requirement, including one nested in a branch or binding."""
-        return any(isinstance(n, Require) or isinstance(n, Regime) and n.saturates for n in walk(self.forward))
+        """Can a forward emit a requirement? Include the delta of a frozen grown part (Rules.grownRun)."""
+        pending, seen = [self.forward, self.delta], set()
+        while pending:
+            node = pending.pop()
+            if isinstance(node, Require) or isinstance(node, Regime) and node.saturates:
+                return True
+            if id(node) not in seen:
+                seen.add(id(node))
+                pending.extend(children(node))
+        return False
 
     @property
     def exchangeable(self) -> bool:

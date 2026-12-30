@@ -336,7 +336,7 @@ class ParamResult:
 
 @dataclass(frozen=True)
 class Violation:
-    """A failed requirement of a forward, delta or backward reading at ``tensor`` (an op's output, or a stream for its
+    """A failed requirement of the ``quantity`` reading at ``tensor`` (an op's output, or a stream for its
     O(1) check), on the rays where ``excess`` (the checked scale over its bound) grows; no bound is claimed past
     it. ``issue``: its text in `Derivation.issues`; ``rule``: the requirement is a rule's (`_EvalContext.rule`), else a
     tensor's, stream's or noise channel's O(1) check."""
@@ -348,15 +348,15 @@ class Violation:
 
     def rows(self, graph: Graph):
         """A VJP produces the input and parameter cotangents, not the incoming output cotangent."""
-        if self.quantity != "backward":
+        if self.quantity == "backward":
+            for t in graph.tensors[self.tensor].producer.inputs:
+                yield "grad", t.name
+        elif self.quantity == "param_activation":
+            yield "param", graph.tensors[self.tensor].producer.param.name
+        else:
             yield self.quantity, self.tensor
-        if self.quantity in ("forward", "backward") and self.rule:
-            op = graph.tensors[self.tensor].producer
-            if op.param is not None:
+            if self.quantity == "forward" and self.rule and (op := graph.tensors[self.tensor].producer).param:
                 yield "param", op.param.name
-            if self.quantity == "backward":
-                for t in op.inputs:
-                    yield "grad", t.name
 
 
 @dataclass(frozen=True)
@@ -7807,19 +7807,22 @@ class _EvalContext(_Channels):
         self.required: dict[tuple[str, str], set[str]] = {}
         self.domains: dict[tuple, Assumptions] = {}
 
+    def domain_key(self, op, xs, p):
+        return (op, exact_key(xs), rule_memo.param_key(p), id(self.assumptions), self.deviation_axis, self.tied)
+
     def domain(self, op, xs, p, quantity):
         """Re-read the forward effects at a consumer's operands. The value isn't a term of that consumer."""
         if not self.checking:
             return
-        key = (op, quantity, exact_key(xs), rule_memo.param_key(p), id(self.assumptions),
-               self.deviation_axis, self.tied)
-        if key in self.domains:
+        key = self.domain_key(op, xs, p)
+        # A checked forward already reaches the change and both cotangents (Violation.rows and rests_on).
+        if (key, "forward") in self.domains or (key, quantity) in self.domains:
             return
         outer, self.reading = self.reading, (op.output.name, quantity)
         try:
             with unlogged(), unrecorded(), shifted(None):
                 rules.forward(op, xs, p, self)
-            self.domains[key] = self.assumptions
+            self.domains[key, quantity] = self.assumptions
         finally:
             self.reading = outer
 
@@ -7829,11 +7832,9 @@ class _EvalContext(_Channels):
             self.required.setdefault(self.reading, set()).add(why)
         if self.checking and not expr.le(bound):
             issue = f"violated: {why} (scale {expr})"
-            self.issue(issue)
+            self.issues.append(issue)
             if (row := self.reading or at) is not None:
-                failed = Violation(*row, issue, expr - bound, self.reading is not None)
-                if failed not in self.violations and replace(failed, quantity="forward") not in self.violations:
-                    self.violations.append(failed)
+                self.violations.append(Violation(*row, issue, expr - bound, self.reading is not None))
 
     @contextmanager
     def rule(self, op: Op, quantity: str, kept_as: str | None = None):
@@ -9010,7 +9011,7 @@ def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     grads, params, combined, evaluated = earliest_layer(graph, scales, assumptions, factors, fwd, change, grad, solved,
                                                         seen, forward_at, ctx)
     ctx.issues.extend(evaluated.issues)
-    ctx.violations.extend(v for v in evaluated.violations if v not in ctx.violations)
+    ctx.violations.extend(evaluated.violations)
     tensor_layers = {}
     for t in grad:
         if (g := grads.get(t.name)) is None or grad[t] is not None and g.le(grad[t]) and grad[t].le(g):
@@ -9085,7 +9086,7 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, scales: dict, ctx: _EvalCo
         if g is not None:
             xs = [seen.get((id(op), i), acts[t]) for i, t in enumerate(op.inputs)]
             if primitives.of(op).conditional(op):
-                ctx.domain(op, xs, scales[op.param.name], "backward")
+                ctx.domain(op, xs, scales[op.param.name], "param_activation")
 
             def run(op=op, xs=xs):
                 return {0: [rules.param_activation(op, xs, ctx.assumptions, ctx.factor(op) if op.has_factor else ONE)]}
@@ -10536,7 +10537,10 @@ def _evaluated_forward(graph: Graph, op: Op, fwd: dict[Tensor, Mono], scales: di
     means = _write_means(graph, op, fwd, algebra)
     if own is not None or means is not None:
         return _forward(op, xs, p, ctx, own, means)
-    return rule_memo.forward_terms(rules.forward, op, xs, p, ctx)
+    terms = rule_memo.forward_terms(rules.forward, op, xs, p, ctx)
+    if ctx.checking and primitives.of(op).conditional(op):
+        ctx.domains[ctx.domain_key(op, xs, p), "forward"] = ctx.assumptions
+    return terms
 
 
 @dataclass(frozen=True)
@@ -10745,14 +10749,10 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         operands = rules.operands(op)
         operand_xs = [fwd[t] for t in operands]
         free = _free(operand_xs, [ctx.low.get(t) for t in operands])
-        probe = ctx         # probes' reads: on a scratch context, no requirements
-        if free or ctx.fell is not None:
-            probe = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
-            probe.deviations = ctx.deviations
-
-        def delta_at(xs, on=probe, op=op, name=name):
+        def delta_at(xs, on, op=op, name=name):
             return rule_memo.delta_terms(_delta_terms, op, xs, change, scales.get(name), frozen.get(name), on)
-        free = _falling(lambda xs: _by_channel(delta_at(xs)), operand_xs, free)
+        probe = _domain_probe(ctx, lambda xs, on: _by_channel(delta_at(xs, on)))
+        free = _falling(probe, operand_xs, free)
         corner_ctx = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)    # the other corners' requirements
         corner_ctx.deviations, corner_ctx.checking = ctx.deviations, ctx.checking
         with claims_used() as used, ctx.rule(op, "delta"):
@@ -10763,10 +10763,9 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         _box_issues(ctx, op, [t.name for t in operands], free, corner_ctx.issues, "at a corner of")
         if free:
             _boxed(ctx, op, [t.name for t in operands], graph.stream_of(out).name if _in_stream(op) else None, free,
-                   _by_channel(terms), lambda xs: _by_channel(delta_at(xs)), operand_xs)
+                   _by_channel(terms), probe, operand_xs)
         if ctx.fell is not None:
-            _record_falls(ctx, list(operands), operand_xs, free, _by_channel(terms),
-                          lambda xs: _by_channel(delta_at(xs)))
+            _record_falls(ctx, list(operands), operand_xs, free, _by_channel(terms), probe)
         claims_ok = not unattained.inputs(op, used, "delta")
         update_ok = name not in ctx.weak_params
         blurred = _blurred(op)
@@ -11134,7 +11133,10 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         xs = [fwd[t] for t in op.inputs]
         free = _free(xs, [ctx.low.get(t) for t in op.inputs])
 
-        def run(corners, op=op, g=g, p=p, factor=factor):
+        def run(corners, on=ctx, op=op, g=g, p=p, factor=factor):
+            if primitives.of(op).conditional(op):
+                for corner in corners:
+                    on.domain(op, corner, p, "backward")
             if symmetry is None:
                 return (_largest([rules.backward(op, xs, g, p, factor, ctx.assumptions) for xs in corners]),
                         [{} for _ in op.inputs])
@@ -11145,17 +11147,14 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                     [{a: mono_max(c[i][a] for _, c in found if c[i].get(a) is not None)
                       for a in dict.fromkeys(a for _, c in found for a in c[i])} for i in range(len(found[0][1]))])
 
-        free = _falling(lambda xs, run=run: run([xs])[0], xs, free)
+        probe = _domain_probe(ctx, lambda xs, on, run=run: run([xs], on)[0])
+        free = _falling(probe, xs, free)
         corners = _corners(xs, free)
-        if primitives.of(op).conditional(op):
-            for corner in corners:
-                ctx.domain(op, corner, p, "backward")
         gxs, cxs = run(corners)
         if free:
-            _boxed(ctx, op, [t.name for t in op.inputs], stream_of.get(op), free, gxs,
-                   lambda xs, run=run: run([xs])[0], xs)
+            _boxed(ctx, op, [t.name for t in op.inputs], stream_of.get(op), free, gxs, probe, xs)
         if ctx.fell is not None:
-            _record_falls(ctx, list(op.inputs), xs, free, gxs, lambda xs, run=run: run([xs])[0])
+            _record_falls(ctx, list(op.inputs), xs, free, gxs, probe)
         u = mono_max(elsewhere[op.output]) if _partial(positions.get(op.output)) and elsewhere[op.output] else None
 
         def unread_run(corners=corners, op=op, u=u, p=p, factor=factor):
@@ -11228,6 +11227,16 @@ def _free(xs: list, lows: list) -> dict[int, Scale]:
     return found
 
 
+def _domain_probe(ctx, run):
+    """A synthetic lowering is not a real violation. An invalid probe cannot exclude a corner."""
+    def read(xs):
+        scratch = _EvalContext(ctx.graph, ctx.assumptions, ctx.factors, like=ctx)
+        scratch.deviations = ctx.deviations
+        found = run(xs, scratch)
+        return None if scratch.issues else found
+    return read
+
+
 def _falling(run: Callable[[list], list], xs: list, free: dict[int, Scale]) -> dict[int, Scale]:
     """``free`` narrowed to the inputs ``run`` falls in (`_falls`, at the upper corner): over the box of one it does not
     fall in, a max-plus rule's largest value sits at its upper end (P448 Lemma 0)."""
@@ -11235,6 +11244,8 @@ def _falling(run: Callable[[list], list], xs: list, free: dict[int, Scale]) -> d
         return free
     with _isolated():
         upper = run(xs)
+    if upper is None:
+        return free
     return {i: free[i] for i in _falls(run, xs, free, upper, set(range(len(xs))) - free.keys())}
 
 
@@ -11291,7 +11302,9 @@ def _boxed(ctx, op: Op, names: list[str], stream: str | None, free: dict[int, Sc
     if centre != xs:
         with _isolated():
             inside = run(centre)
-        if any(r is not None and (h is None or not r.le(h)) for r, h in zip(inside, largest)):
+        if inside is None:
+            _box_issues(ctx, op, names, free, ["rule requirements failed"], "at the centre of")
+        elif any(r is not None and (h is None or not r.le(h)) for r, h in zip(inside, largest)):
             _box_issues(ctx, op, names, free, [f"{op.kind}'s rule exceeds its corners' reading"], "at the centre of")
 
 

@@ -779,9 +779,14 @@ def _unchecked_step(shift):
     graph = mlp(1, act="tanh", biases=False)
     d = derive_for(graph, ADAM)
     rules = parameterize(d, ADAM)
-    rules["W_in"] = replace(rules["W_in"], init_std=rules["W_in"].init_std + shift)
     model = GraphModel(graph, d, rules, Shape(MLP_BASE, {"width": 1.0}, {}))
-    return step_constants(model, ADAM, betas=DEFAULT_BETAS)
+    assert model.forward_scale("h0") == ONE
+    rules["W_in"] = replace(rules["W_in"], init_std=rules["W_in"].init_std + shift)
+    try:
+        return step_constants(model, ADAM, betas=DEFAULT_BETAS)
+    except FirstStepRefused as error:
+        assert "input of act h0 must be O(1)" in str(error)
+        raise
 
 
 def _clean_step():

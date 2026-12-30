@@ -136,6 +136,7 @@ class GraphModel(torch.nn.Module):
             limits = tuple(dict.fromkeys((*limits, *(limit for rule in rules.values() for limit in rule.ray_limits))))
             require_ray_domain(limits, shape.ratios, refused)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
+        self._init_reading = None
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
         graph_inputs = {tensor.name for tensor in graph.tensors.values() if tensor.producer is None}
@@ -547,7 +548,7 @@ class GraphModel(torch.nn.Module):
         """How tensor ``name``'s init RMS grows under the model's rules (None without a derivation, or where the rules
         fail a forward requirement: no scale is then read). A zero-init parameter is read at its grown part, an upper
         bound: safe where a larger scale gates (logits); `init_growth` where it would drop a flag (sum parts)."""
-        forward, failed = self.init_reading
+        forward, failed = self.init_reading()
         return None if forward is None or failed else forward[name]
 
     def init_growth(self, name: str) -> Mono | None:
@@ -566,11 +567,12 @@ class GraphModel(torch.nn.Module):
                 reads.add(op.output.name)
         return frozenset(reads)
 
-    @cached_property
-    def init_reading(self) -> tuple:
+    def init_reading(self, *, refresh=False) -> tuple:
         """Every tensor's init scale under the rules: `solve.forward_scales` at sigma = init std x multiplier."""
         if self.derivation is None:
             return None, ()
+        if not refresh and self._init_reading is not None:
+            return self._init_reading
         d = self.derivation
         scales = {}
         for name, s in d.scales.items():
@@ -578,7 +580,8 @@ class GraphModel(torch.nn.Module):
             if rule is not None:
                 s = replace(s, sigma=None if rule.init_std is None else rule.init_std + rule.multiplier)
             scales[name] = s
-        return forward_scales(d, scales, d.assumptions)
+        self._init_reading = forward_scales(d, scales, d.assumptions)
+        return self._init_reading
 
     def numeric_constant(self, op: Op, attribute: str) -> float:
         """An executed numeric attribute at this shape, relative to its value in the base graph, rounded once

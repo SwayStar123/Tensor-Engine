@@ -2038,14 +2038,14 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     reported in ``stated``. Output scaling of ops that publish prediction metadata is rejected until that metadata
     can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
     from .onset import gradient_tracked
+    from .primitives import of
     from .primitives.base import pairwise_contractions
     from .provenance import coherent_copies_stated, copy_sums, scoped
     from .torch_model import _measuring_param_groups
     from .torch_optim import DEFAULT_EPS
 
     graph = model.graph
-    from .primitives import of
-    forward, failed = model.init_reading
+    forward, failed = model.init_reading(refresh=True)
     missing = [op.output.name for op in graph.ops
                if op.output.name not in (forward or {}) and of(op).conditional(op)]
     if failed or missing:

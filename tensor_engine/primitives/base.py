@@ -1034,7 +1034,7 @@ class Primitive:
         return semantics.param_activation(self._rules(op), op, xs, a, factor)
 
     def conditional(self, op: Op) -> bool:
-        return self._rules(op).conditional
+        return not (self.runs_rule_set("forward") and self.runs_rule_set("delta")) or self._rules(op).conditional
 
     def _rules(self, op):
         declared = self.rule_set

@@ -192,7 +192,10 @@ class _View:
 
     def domain(self, op, xs, p, quantity):
         # Even an unchecked probe must leave the obligation for a checked replay.
+        start = _steps()
         self._effect("domain", op, xs, p, quantity)
+        if _steps() != start:    # its replay runs the check: Logs.steps would charge this search twice
+            self.complete = False
 
     def require_le(self, expr, bound, why: str) -> None:
         self._effect("require_le", expr, bound, why)
