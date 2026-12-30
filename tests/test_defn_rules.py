@@ -304,6 +304,7 @@ def _row(x, axes, *, denominator=None):
 
 
 def test_softmax_block_counts_physical_occurrences_and_mixes_positions():
+    from fractions import Fraction
     import torch
     from tensor_engine import rules
     from tensor_engine.index_maps import POSITION_WISE, position_map
@@ -313,6 +314,7 @@ def test_softmax_block_counts_physical_occurrences_and_mixes_positions():
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("d", width=1, base_size=2)
     a = g.input("x", (d, d), encoding="dense")
+    a.placement = ("batch", Mono(), d, d)  # axis links only, not the executed position count
     x = t.Input((t.B, t.P, *t.features(a.dims)), 0)
     op = g.define(_row(x, (x.labels[-1], t.P)), (a,), "prob").producer
     data = torch.arange(24, dtype=torch.float64).view(2, 3, 2, 2).sin()
@@ -325,6 +327,8 @@ def test_softmax_block_counts_physical_occurrences_and_mixes_positions():
     assert rules.backward(op, [Mono()], Mono(), None, None, rules.Assumptions()) == [-n]
     total, = of(op).forward_sums(op)
     assert total.length == n and total.fixed_sums_of is a
+    projected = g.along({"seq": Fraction(2), "width": Fraction(1)}).ops[-1]
+    assert of(projected).forward_sums(projected)[0].length == Mono.of(t=3)
 
 
 def test_softmax_block_refuses_batch_and_a_different_denominator_row(monkeypatch):
@@ -359,3 +363,14 @@ def test_block_softmax_does_not_assign_sequence_length_to_another_position():
     data = torch.arange(30, dtype=torch.float64).view(1, 3, 5, 2).sin()
     y = of(op).run(op, [data], None, None)
     torch.testing.assert_close(y, data.exp() / data.exp().sum((1, 2), keepdim=True))
+
+
+def test_block_softmax_binds_literal_and_dim_backed_positions():
+    from tensor_engine.primitives import of
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    a = g.input("x", d, encoding="dense")
+    a.layout = ("batch", 3, g.dim("patch", patches=1, base_size=2), d)
+    x = t.Input(t.laid_out(a, t.features(a.dims)), 0)
+    op = g.define(_row(x, x.labels[1:3]), (a,), "prob").producer
+    assert of(op).forward_sums(op)[0].length == Mono.of(patches=1)

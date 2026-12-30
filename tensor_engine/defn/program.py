@@ -299,7 +299,7 @@ def block_softmax(t, visit):
     from .correspondence import _local
     match t:
         case term.Co(fn="div", args=(term.Co(fn="exp", args=(z,)) as e,
-                                     term.Red(how="sum", arg=total, over=axes, groups=1) as den)) if e is total:
+                                     term.Red(how="sum", arg=total, over=axes, groups=1))) if e is total:
             if not axes or any(l.sort not in (term.FEATURE, term.POSITION) for l in axes):
                 return None
             if axes == e.labels[-1:] and axes[0].sort == term.FEATURE:
@@ -315,7 +315,7 @@ def block_softmax(t, visit):
 
             def build(g, name, factor, a):
                 from ..primitives import feature_softmax
-                return feature_softmax.block(g, a, name, row, reduction_axes(den))
+                return feature_softmax.block(g, a, name, row)
             return Reading(t, (visit(source),), build)
 
 

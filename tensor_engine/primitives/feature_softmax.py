@@ -26,6 +26,7 @@ from .. import core, provenance, rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..defn import term
+from ..defn.correspondence import reduction_axes
 from ..exponents import ONE, is_mono
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import OpBound, const, extent
@@ -56,7 +57,13 @@ class FeatureSoftmax(Primitive):
         features = term.features(x.dims)
         over = op.attrs["over"]
         if isinstance(over, Reduction):
-            out = _bind_row(op.attrs["row"], term.laid_out(x, features, counted=True))
+            layout = x.physical_layout
+            if layout is None or len(layout) != over.rank:
+                raise DerivationError("unverified softmax block layout")
+            out = _bind_row(op.attrs["row"], term.laid_out(x, features, layout=layout, counted=True))
+            denominator = out.args[1]
+            if reduction_axes(denominator) != over.axes or sum((l.terms for l in denominator.over), ONE) != over.size:
+                raise DerivationError("softmax reduction does not match the executed axes and counts")
         elif "groups" not in op.attrs:
             along = term.feature(op.attrs["over"], attr=("over", 0))
             scores = term.Input(term.laid_out(x, (*features[:-1], along)), 0)
@@ -312,7 +319,7 @@ def _bind_row(row, labels):
     return wired[row]
 
 
-def block(graph, x, name, row, axes):
+def block(graph, x, name, row):
     """A local normalisation read by `program.block_softmax`, over axes of the bound tensor."""
     from ..index_maps import extents
     if not core.available():
@@ -320,14 +327,18 @@ def block(graph, x, name, row, axes):
     layout = x.physical_layout
     if layout is None or len(layout) != len(row.labels):
         raise DerivationError(f"{name}: need distinct softmax axes in a verified layout")
+    axes = reduction_axes(row.args[1])
     sizes = []
     for axis in axes:
         entry = layout[axis]
-        if isinstance(entry, Dim) and entry in x.dims:
-            sizes.append(entry)
+        if isinstance(entry, Dim):
+            sizes.append(entry if entry in x.dims else Count(entry.size, entry))
+        elif type(entry) is int and entry > 0:
+            sizes.append(Count(ONE, entry))
         elif (x.producer is None and is_mono(entry) and "batch" not in entry.axes
               and graph.counts.position_extents.get((x.name, axis), (None, None))[1] == entry):
-            sizes.append(Count(entry, ("input", x.name, axis)))
+            base, scale = graph.counts.position_extents[x.name, axis]
+            sizes.append(Count(entry, base if scale == ONE else ("input", x.name, axis)))
         elif (axis == 1 and entry == graph.counts.seq and "batch" not in entry.axes
               and (positions := extents(graph, building=True)[x]).sequence):
             sizes.append(Count(entry, None if is_mono(positions.axis) else positions.axis))
