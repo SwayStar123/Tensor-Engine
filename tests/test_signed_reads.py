@@ -1037,7 +1037,8 @@ def test_a_consumed_loss_seed_is_a_competitor(third):
     assert "W" not in r.strict_consumers and _conditional(r)
 
 
-def test_nonfinite_padding_cannot_supply_a_real_affine_identity():
+@pytest.mark.parametrize("diagnostic", [False, True])
+def test_nonfinite_padding_cannot_supply_a_real_affine_identity(diagnostic):
     from tensor_engine.defn.signed_reads import zero_values
 
     g = Graph()
@@ -1047,13 +1048,16 @@ def test_nonfinite_padding_cannot_supply_a_real_affine_identity():
     pad = g.spatial_transform(x, "pad", ("pad", (0, 0, 1, 1), -torch.inf), input_shape=x.layout)
     s = g.add(pad, y)
     out = g.add(s, g.scale(s, Mono(), base_factor=-1))
-    g.loss(out, MSE)
+    g.loss(y if diagnostic else out, MSE)
+    g.return_inputs.append(out)
     padded = of(pad.producer).run(pad.producer, [torch.ones(1, 2, 3)], None, None)
     a = torch.ones(1, 4, 3, requires_grad=True)
     b = padded + a
     grad, = torch.autograd.grad((b - b).square().sum(), a)
     assert grad.isnan().any()
+    from tensor_engine import provenance
     assert y not in cancelled(g).tensors and out.name not in zero_values(g)
+    assert not any(c.op == out.name and c.cancels for c in provenance.correlated_operands(g)[0])
 
 
 @pytest.mark.parametrize("eps", [0., .1])
@@ -1076,17 +1080,35 @@ def test_cancelled_prefix_has_one_refusal_walk_after_doubling(monkeypatch):
     visits = []
     real = solve.rests_on
 
+    class Edges(tuple):
+        def __iter__(self):
+            visits.append(len(self))
+            return super().__iter__()
+
     def counted(*args, **kw):
-        if kw.get("structural_vjp"):
-            visits.append(len(args[0].ops))
-        return real(*args, **kw)
+        if not kw.get("structural_vjp"):
+            return real(*args, **kw)
+        edges = {op: op.inputs for op in args[0].ops}
+        try:
+            for op, xs in edges.items():
+                object.__setattr__(op, "inputs", Edges(xs))
+            return real(*args, **kw)
+        finally:
+            for op, xs in edges.items():
+                object.__setattr__(op, "inputs", xs)
 
     monkeypatch.setattr(solve, "rests_on", counted)
     g = Graph()
     n, d = g.dim("n", base_size=8, width=1), g.dim("d", base_size=3)
     x = g.input("x", d, encoding="dense")
     h = g.linear(x, n, "W")
-    u = g.add(h, g.scale(h, Mono(), "negative", base_factor=-1), "root")
+    for i in range(24):
+        h = g.scale(h, Mono(), f"chain{i}", base_factor=2)
+    g.loss(h, MSE)
+    v = h
+    for i in range(2):
+        v = g.spatial_transform(v, f"flip{i}", ("roll", (None,), (1,)), input_shape=h.physical_layout)
+    u = g.add(h, g.scale(v, Mono(), "negative", base_factor=-1), "root")
     for i in range(10):
         u = g.add(u, u, f"again{i}")
     g.loss(g.linear(u, d, "head"), MSE)
@@ -1094,4 +1116,21 @@ def test_cancelled_prefix_has_one_refusal_walk_after_doubling(monkeypatch):
     rules = parameterize(derive_for(g, ADAM), ADAM)
     assert any("identically zero" in why for why in rules["head"].refused)
     assert not rules["independent"].refused
-    assert sum(visits) <= 2 * len(g.ops)
+    assert 0 < sum(visits) <= 16 * sum(len(op.inputs) for op in g.ops)
+
+
+@pytest.mark.parametrize("shared, offset", [(True, False), (False, False), (True, True)])
+def test_reconstructed_storage_is_one_value_not_just_one_gradient(shared, offset):
+    g = Graph()
+    d, n = g.dim("d", base_size=3), g.dim("n", base_size=8, width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), n, "W")
+    l = g.bias(h, "left", zero_init=False, param_name="b")
+    r = g.bias(h, "right", zero_init=False, param_name="b" if shared else "c")
+    if offset:
+        l = g.offset(l, "offset", value=2.)
+    u = g.add(l, g.scale(r, Mono(), "minus", base_factor=-1.), "diff")
+    g.loss(g.linear(u, d, "head"), MSE)
+    _, rules, model, (v,), _ = _execute(g, {"x": torch.randn(1, 2, 3)})
+    grad, = torch.autograd.grad(v.sum(), model.params[model.key("head", 0)])
+    assert bool(grad.any()) == (not shared or offset)
+    assert any("identically zero" in why for why in rules["head"].refused) == (shared and not offset)
