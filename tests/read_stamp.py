@@ -23,6 +23,8 @@ from pathlib import Path
 JOURNAL = "DISK_CACHE_JOURNAL"
 BUILD_ROOT = "DISK_CACHE_BUILD_ROOT"
 _root = os.environ.get(BUILD_ROOT)
+_complete = True
+INCOMPLETE = frozenset({"os.fork", "os.forkpty", "tests.disk_cache.failed", "tests.disk_cache.unstable"})
 _observed: dict[str, str] = {}     # absolute path -> digest when read in a build; "" on disagreement
 # the audit events `_record` reads (it returns first on any other)
 EVENTS = frozenset({"open", "os.listdir", "os.scandir", "ctypes.dlopen", "os.exec", "subprocess.Popen",
@@ -53,6 +55,10 @@ def _by_import_machinery(directory) -> bool:
 
 
 def _record(event: str, args: tuple) -> None:
+    global _complete
+    if event in INCOMPLETE:
+        _complete = False     # enclosing builders cannot certify a failed child or an unjournalled fork
+        return
     if event not in EVENTS or not args or _own.get():
         return
     path = args[0]
@@ -148,7 +154,7 @@ def _flush(journal: str) -> None:
     """Append this process's `record` to ``journal`` in one write, which is atomic on an append-only descriptor."""
     fd = os.open(journal, os.O_WRONLY | os.O_APPEND)
     try:
-        os.write(fd, (json.dumps(dict(record(), observed=_observed)) + "\n").encode())
+        os.write(fd, (json.dumps(dict(record(), observed=_observed, complete=_complete)) + "\n").encode())
     finally:
         os.close(fd)
 
@@ -160,7 +166,8 @@ def journal(path: Path) -> dict:
     for line in lines:
         for name, digest in line["observed"].items():
             _observe(observed, name, digest)
-    return {"observed": observed, "files": sorted({file for line in lines for file in line["files"]}),
+    return {"observed": observed, "complete": all(line["complete"] for line in lines),
+            "files": sorted({file for line in lines for file in line["files"]}),
             "versions": {name: version for line in lines for name, version in line["versions"].items()}}
 
 
@@ -180,7 +187,9 @@ def _digest(path: Path) -> str:
     except OSError as error:
         return f"stat:{error.errno}"
     kind = status.st_mode
-    key = (str(path), kind, status.st_mtime_ns, status.st_size)
+    resolved = os.path.realpath(path)
+    target = resolved if resolved != str(path) else ""
+    key = (str(path), kind, target, status.st_mtime_ns, status.st_size)
     if key not in _digests:
         token = _own.set(True)
         try:
@@ -189,7 +198,7 @@ def _digest(path: Path) -> str:
                 digest = hashlib.sha256("\0".join(names).encode())
             else:
                 digest = hashlib.sha256(path.read_bytes())
-            _digests[key] = f"{kind}:{digest.hexdigest()}"
+            _digests[key] = f"{kind}:{target}:{digest.hexdigest()}"
         finally:
             _own.reset(token)
     return _digests[key]
@@ -200,15 +209,16 @@ def stamp(root: Path, recorded: dict, keep: Callable[[str, bool], bool], extra: 
     directory)``, and the recorded versions."""
     root, files = root.resolve(), {}
     for path in [*recorded["files"], *map(str, extra)]:
-        try:
-            name = Path(os.path.realpath(path)).relative_to(root)
-        except ValueError:
-            continue
-        if keep(name.as_posix(), (root / name).is_dir()):
-            digest = _digest(root / name)
-            _observe(files, name.as_posix(), digest)
-            if path in recorded.get("observed", {}):
-                _observe(files, name.as_posix(), recorded["observed"][path])
+        # Credit changes to both the path that was opened and the file it resolved to.
+        for source in {path, os.path.realpath(path)}:
+            try:
+                name = Path(source).relative_to(root).as_posix()
+            except ValueError:
+                continue
+            if keep(name, (root / name).is_dir()):
+                _observe(files, name, _digest(root / name))
+                if source == path and path in recorded.get("observed", {}):
+                    _observe(files, name, recorded["observed"][path])
     return {"files": files, "versions": recorded["versions"]}
 
 

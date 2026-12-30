@@ -204,7 +204,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
         (suite / f"test_w{i}.py").write_text("from tests.plants.map_mode import probe\n"
                                            f"def test_run(monkeypatch): probe({mode!r}, monkeypatch)\n")
     for case in ("invalidations", "forked", "root_change", "library_reader", "opposite",
-                 "replacements", "load_helper", "use_helper", "conflict", "moved_owner"):
+                 "replacements", "load_helper", "use_helper", "conflict", "moved_owner", "build_child_errors"):
         (suite / f"test_{case}.py").write_text(f"from tests.plants.map_mode import {case} as test_{case}\n")
 
     setup = ("from tests.plants import map_mode as m\nfolder = m.tempfile.TemporaryDirectory(dir=m.read_stamp.REPO)\n"
@@ -226,6 +226,13 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     (suite / "conftest.py").write_text("from tests.plants.map_mode import held\n")
     for when in ("before", "after"):
         (suite / f"test_{when}.py").write_text(f"from tests.plants.map_mode import {when}_fixture as test_{when}\n")
+    (suite / "test_patch.py").write_text(
+        "from tests.plants.map_mode import patched_late\nfrom tests import schedule\n"
+        "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_patch.py'}\n"
+        "def test_a(patched_late): assert not patched_late.enabled\n"
+        "def test_b(patched_late): assert not patched_late.enabled\n")
+    (suite / "test_unpatched.py").write_text(
+        "import sys\ndef test_c(): assert sys.modules['tests.during_fixture'].enabled\n")
     (suite / "test_lifetime.py").write_text("from tests.plants.map_mode import lifetime as test_lifetime\n")
     (suite / "test_unknown.py").write_text(
         "import functools\nfrom tests import map_mode\n@functools.cache\ndef early(): return True\n"
@@ -269,10 +276,12 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
                 modes[:3] + [suite / f"test_{part}.py" for part in
                              ("before", "after", "opposite", "load_helper", "use_helper", "override")])
     rest = ("moved_owner", "replacements", "invalidations", "forked", "root_change", "library_reader", "prefix", "resident", "disk", "import",
-            "unknown", "threaded", "scoped", "delegated", "raw", "lifetime", "retain", "conflict")
+            "unknown", "threaded", "scoped", "delegated", "raw", "lifetime", "retain", "conflict", "build_child_errors", "patch", "unpatched")
     units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py" for name in rest]))
     # A child filling an import-time memo makes the whole collection prefix non-transferable.
     units.update(run("incomplete", [suite / f"test_{case}.py" for case in ("nested", "child", "failure")]))
+    assert "test_patch.py::test_a" in units and "test_patch.py::test_b" in units
+    assert "*" in units["test_build_child_errors.py"]
     assert "AGENTS.md" in units["test_lifetime.py"]
     assert {"CLAUDE.md", "AGENTS.md"} <= set(units["test_override.py"])
     one, two, three = (units[f"test_{name}.py"] for name in ("one", "two", "three"))

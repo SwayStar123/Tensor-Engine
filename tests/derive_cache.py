@@ -62,25 +62,28 @@ class _Plain(pickle.Pickler):
     """Pickles an object without its filled memos (`memos`), so that a call reading one is not taken to edit it (nor
     one editing a memo's value in place: a memo is the object's own state, not an argument)."""
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.checked = set()
+    def __init__(self, file, verify):
+        super().__init__(file, protocol=5)
+        self.checked = set() if verify else None
 
     def reducer_override(self, obj):
         filled = memos(type(obj)) & getattr(obj, "__dict__", {}).keys()
         if not filled:
             return NotImplemented
-        if recorder and not all(recorder.keyable(obj, name, self.checked) for name in filled):
+        if recorder and any(getattr(c, "__slots__", ()) for c in type(obj).__mro__):
+            raise pickle.PicklingError("plain memo reduction does not preserve slots")
+        if recorder and self.checked is not None and not all(
+                recorder.keyable(obj, name, self.checked) for name in filled):
             raise pickle.PicklingError("unobserved property value may be an override")
         return copyreg.__newobj__, (type(obj),), {k: v for k, v in vars(obj).items() if k not in filled}
 
 
-def encode_plain(value) -> bytes | None:
+def encode_plain(value, *, verify=True) -> bytes | None:
     """A pickle of ``value`` without its filled memos (the cache key, and the check that a call left its arguments as
     it found them), or None when it does not pickle as it is."""
     buffer = io.BytesIO()
     try:
-        _Plain(buffer, protocol=5).dump(value)
+        _Plain(buffer, verify).dump(value)
     except Exception:
         return None
     return buffer.getvalue()

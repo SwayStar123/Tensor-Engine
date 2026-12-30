@@ -29,7 +29,6 @@ import hashlib
 import importlib
 import json
 import os
-import pickle
 import pkgutil
 import sys
 import tempfile
@@ -141,6 +140,7 @@ def _note(paths, *, journal=False, merged=False) -> None:
     names = {name for path in paths if (name := _relative(str(path)))}
     if not names:
         return
+    names |= {target for name in names if (target := _relative(os.path.realpath(read_stamp.REPO / name)))}
     records = [_stack[-1].record] if _stack else []
     if not _stack:
         if _loading:
@@ -323,6 +323,13 @@ def _tally(*, opening=False, outer=None):
     return counts
 
 
+def _journal(path):
+    if path.stat().st_size:
+        child = read_stamp.journal(path)
+        _stack[-1].record.complete &= child["complete"]
+        _note(child["files"], journal=True)
+
+
 def _pause(bucket):
     """Close over previous fills before publishing this bucket (also its prefix before a nested capture)."""
     bucket.session.stop()
@@ -332,9 +339,7 @@ def _pause(bucket):
         if (name := _relative(path)) is not None:
             record.executed(name, _bits(data.lines(path) or ()))
     if journal := os.environ.get(read_stamp.JOURNAL):
-        path = Path(journal)
-        if path.stat().st_size:
-            _note(read_stamp.journal(path)["files"], journal=True)
+        _journal(Path(journal))
     _share(record, bucket.before)
     if _snapshot(detect_only=True):     # a new namespace can retain values from this computation past the unit
         _late.merge(record)
@@ -474,13 +479,14 @@ def active():
 
 def _fingerprint(value):
     """A property is a memo of the owner state it actually observed, not any later state."""
-    try:
-        return hashlib.sha256(pickle.dumps(value, protocol=5)).digest()
-    except Exception:
-        return None
+    # A legitimate nested property fill (e.g. Expression.grades) is not a change to the value.
+    blob = derive_cache.encode_plain(value, verify=False)
+    return hashlib.sha256(blob).digest() if blob is not None else None
 
 
 def _state(obj):
+    if any(getattr(c, "__slots__", ()) for c in type(obj).__mro__):
+        return None
     return _fingerprint({k: v for k, v in vars(obj).items() if k not in derive_cache.memos(type(obj))})
 
 
@@ -505,6 +511,8 @@ def _watch_properties(config):
         module = getattr(_underlying(prop.func), "__module__", "") or ""
         return type(obj).__module__.partition(".")[0] in OWN or module.partition(".")[0] in OWN
 
+    filling = []
+
     def get(prop, obj, owner=None):
         global _loading
         if obj is None or not owned(prop, obj):
@@ -519,9 +527,11 @@ def _watch_properties(config):
                 _loading[1].merge(_prefix)
             producer = _stack[-1].record if _stack else _loading[1]
             state = _state(obj)
+            filling.append(prop)
             try:
                 value = original(prop, obj, owner)
             finally:
+                filling.pop()
                 if importing:
                     _, _, before, _ = _loading
                     _loading = None
@@ -541,6 +551,8 @@ def _watch_properties(config):
             return original(prop, obj, owner)
         producer = _property_fills[slot][2]
         record = _stack[-1].record if _stack else _loading[1]
+        if filling and not _unchanged(obj, prop.attrname):
+            record.stable = False
         if producer is not record and id(producer) not in local:
             record.merge(producer)
             local[id(producer)] = producer     # never retain the property owner or value
@@ -608,13 +620,17 @@ def valid(record):
     return active() and isinstance(record, _Record) and bool(record.lines) and _holds(record)
 
 
+def _unchanged(obj, name):
+    _, _, _, state, value = _property_fills[id(obj), name]
+    return (state is not None and value is not None and _state(obj) == state
+            and _fingerprint(vars(obj)[name]) == value)
+
+
 def keyable(obj, name, checked):
     """The retained value must still be the result of reading the same inputs as a cold caller."""
-    if not memoized(obj, name):
+    if not memoized(obj, name) or not _unchanged(obj, name):
         return False
-    _, _, record, state, value = _property_fills[id(obj), name]
-    if state is None or value is None or _state(obj) != state or _fingerprint(vars(obj)[name]) != value:
-        return False
+    record = _property_fills[id(obj), name][2]
     if id(record) not in checked:
         if _stack and record is _stack[-1].record:
             _pause(_stack[-1])     # account for hits made since this bucket opened
@@ -640,7 +656,8 @@ def replay(record):
 
 
 def _snapshot(*, detect_only=False):
-    """Report new namespaces during execution, but only save their bindings outside the unit, after teardown."""
+    """Only collection bindings are a restoration baseline. A late module may be temporarily patched
+    even at unit teardown (a wider fixture); accumulate dependencies instead of restoring its values."""
     added = False
     for name, module in list(sys.modules.items()):
         if name in _namespaces or module is None:
@@ -679,7 +696,6 @@ def _changed():
 
 def _reset() -> None:
     """Each module's namespace as `_snapshot` took it."""
-    _snapshot()
     for name, (space, contents) in _namespaces.items():
         if (module := sys.modules.get(name)) is None:
             continue
@@ -766,8 +782,7 @@ def pytest_runtest_protocol(item, nextitem):
         return (yield)
     finally:
         del os.environ[read_stamp.JOURNAL]
-        if journal.stat().st_size:
-            _note(read_stamp.journal(journal)["files"], journal=True)
+        _journal(journal)
         journal.unlink()
         if nextitem is None or schedule.unit_of(nextitem.nodeid) != unit:
             _pop()

@@ -176,6 +176,9 @@ def _built(path: Path, name: str, root: Path, builder: str, args: tuple, env: di
         # the core's library is probed by `exists`, which no audit event reports
         stamped = read_stamp.stamp(REPO, recorded, repo_input, (core.LIBRARY,))
         read_stamp.merge(REPO, stamped)
+        if not recorded["complete"]:
+            sys.audit("tests.disk_cache.failed", journal)
+            return Path(temp).read_bytes()[64:]
         if "" in stamped["files"].values() or read_stamp.modified_since(REPO, stamped, start):
             sys.audit("tests.disk_cache.unstable", journal)
             return Path(temp).read_bytes()[64:]

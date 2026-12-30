@@ -533,6 +533,20 @@ def conflict(tmp_path, monkeypatch):
     assert shared(File(data.path)) == "a"
 
 
+class Slotted(File):
+    __slots__ = ("path",)
+
+
+class Nested(File):
+    @functools.cached_property
+    def again(self):
+        return self.text
+
+
+def again(data):
+    return data.again
+
+
 def moved_owner(tmp_path, monkeypatch):
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
@@ -545,7 +559,67 @@ def moved_owner(tmp_path, monkeypatch):
         assert held.text == "first"
         held.path = second
         assert shared(held) == "first"
+        for path in (first, second):
+            slotted = Slotted(path)
+            assert slotted.text == shared(slotted) == path.read_text()
         assert not list(tmp_path.rglob("*.pkl"))
         assert shared(File(second)) == "second"
         assert list(tmp_path.rglob("*.pkl"))
         assert shared(held) == "first"
+
+        nested = Nested(first)
+        assert nested.text == "first"
+        nested.path = second
+        assert nested.again == "first"
+        del nested.text
+        other = derive_cache.wrap(again)
+        assert other(nested) == "first"
+        assert other(Nested(second)) == "second"
+
+
+@pytest.fixture(scope="module")
+def patched_late():
+    import types
+    module = types.ModuleType("tests.during_fixture")
+    module.enabled = True
+    sys.modules[module.__name__] = module
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module, "enabled", False)
+        yield module
+
+
+def build_child_errors(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    with tempfile.TemporaryDirectory(dir=read_stamp.REPO) as folder:
+        path = Path(folder) / "nested_builder.py"
+        path.write_text(
+            "import os\nfrom pathlib import Path\nfrom tests import disk_cache\n"
+            "def read(key): return Path(key).read_bytes()\n"
+            "def inner(key): raise ValueError(Path(key).read_text())\n"
+            "def outer(key):\n    try: disk_cache.payload('inner', 'nested_builder:inner', (key,))\n"
+            "    except RuntimeError: return b'caught'\n"
+            "def fork(key):\n    pid = os.fork()\n    if not pid:\n        Path(key).read_text()\n"
+            "        os._exit(0)\n    os.waitpid(pid, 0)\n    return b'fork'\n")
+        for case in ("outer", "fork") if hasattr(os, "fork") else ("outer",):
+            value = disk_cache.payload(case, f"nested_builder:{case}", (str(path),), {"PYTHONPATH": folder})
+            assert bytes(value) == (b"caught" if case == "outer" else b"fork")
+            assert not list(tmp_path.rglob("*.bin"))
+
+        if os.name == "posix":
+            link = path.with_name("link")
+            first, second = path.with_name("first"), path.with_name("second")
+            first.write_bytes(b"a")
+            second.write_bytes(b"b")
+
+            def through_link():
+                return bytes(disk_cache.payload("link", "nested_builder:read", (str(link),), {"PYTHONPATH": folder}))
+
+            link.symlink_to(first)
+            assert through_link() == b"a"
+            assert list(tmp_path.rglob("*.bin"))
+            link.unlink()
+            link.symlink_to(second)
+            assert through_link() == b"b"
+            link.unlink()
+            with pytest.raises(RuntimeError, match="FileNotFoundError"):
+                through_link()
