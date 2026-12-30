@@ -140,41 +140,46 @@ theorem support_sound {ns : List Slice} (run : Execution v fixed ns) (bad : ¬fi
     · apply ih
       simpa [read, Array.getElem?_push, eq] using ok
 
-/-- Formal coordinates of a transported value: its multiplicative sources
-    and the slice profile at this use. The magnitudes of shape factors are
-    irrelevant for separating two signed rays. -/
-def component (x : Origin) (axes : List Bool) (a : ℝ)
-    (key : List (Nat × Nat) × List Bool) : ℝ :=
-  if (x.powers, axes) = key then (if x.negative then -a else a) else 0
+/-- The signed coordinate of one summand along a reference ray. -/
+def component (x : Ray) (gain : Ray → ℝ) (y : Ray) :=
+  if x.powers = y.powers ∧ x.profile = y.profile then
+    (if x.negative = y.negative then gain y else -gain y)
+  else 0
 
-/-- An accepted binary sum involving a transported copy reduction cannot
-    cancel as formal rays, for any two positive multipliers. Distinct formal
-    coordinates are not an independence theorem for numerical inputs. -/
-theorem route_sound {k : Nat} {x y out : Origin} {left right : List Bool}
-    (ok : route k x y left right = some out) (marked : x.reduced || y.reduced)
-    {a b : ℝ} (ha : 0 < a) (hb : 0 < b) :
-    out.reduced = true ∧ component x left a + component y right b ≠ 0 := by
-  constructor
-  · simp only [route, marked, ↓reduceIte] at ok
-    split at ok
-    · split at ok
-      · cases ok
-        rfl
-      · contradiction
-    · cases ok
-      exact marked
-  intro cancel
-  have h := congrFun cancel (x.powers, left)
-  simp only [Pi.add_apply, Pi.zero_apply, component, ↓reduceIte] at h
-  by_cases eq : (y.powers, right) = (x.powers, left)
-  · obtain ⟨words, axes⟩ := Prod.mk.inj eq
-    have sameSign : x.negative = y.negative := by
-      by_contra opposite
-      simp [route, words, axes, opposite, marked] at ok
-    rw [ite_eq_left eq, sameSign] at h
-    split at h <;> linarith
-  · rw [ite_eq_right eq, add_zero] at h
-    split at h <;> linarith
+/-- An accepted signed sum with a copied reduction has a coordinate
+    that cannot cancel, for *any* positive magnitudes of its rays.
+    This is formal separation, not independence of numerical activations. -/
+theorem route_sound {x y out : Origin} {left right : List Bool}
+    (ok : route x y left right = some out)
+    (marked : ∃ a ∈ located x left ++ located y right, a.reduced = true)
+    (gain : Ray → ℝ) (pos : ∀ a, 0 < gain a) :
+    ∃ a ∈ out, 0 < (out.map (component a gain)).sum := by
+  let rays := (located x left ++ located y right).eraseDups
+  have mark : rays.any Ray.reduced = true := by simpa [rays] using marked
+  change (if rays.any Ray.reduced && rays.all (fun a => rays.any (opposes a))
+          then none else some rays) = some out at ok
+  split at ok
+  · contradiction
+  rename_i accept
+  rw [← Option.some.inj ok]
+  simp only [mark, Bool.true_and, List.all_eq_true, List.any_eq_true] at accept
+  push Not at accept
+  obtain ⟨a, ha, lone⟩ := accept
+  have nonneg : ∀ b ∈ rays, 0 ≤ component a gain b := by
+    intro b hb
+    unfold component
+    split
+    · rename_i same
+      have agree : a.negative = b.negative := by
+        simpa [opposes, same.1, same.2] using lone b hb
+      rw [ite_eq_left agree]
+      exact (pos b).le
+    · exact le_rfl
+  have ha' : 0 < component a gain a := by simpa [component] using pos a
+  refine ⟨a, ha, ha'.trans_le (List.single_le_sum ?_ _ (List.mem_map.mpr ⟨a, ha, rfl⟩))⟩
+  intro v hv
+  obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hv
+  exact nonneg b hb
 
 /-- Under the graph incidence counts, follow an exclusive edge back to
     either a single-use first move here or an incoming exclusive edge. -/

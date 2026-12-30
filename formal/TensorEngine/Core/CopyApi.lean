@@ -33,43 +33,41 @@ def pull : Parser Pull := do
   | "*" => return .weight (← nat)
   | t => throw s!"unknown coefficient {t}"
 
-def origin : Parser Origin := do
+def ray : Parser Ray := do
   let powers ← repeatP (do return (← nat, ← nat)) (← nat)
-  return ⟨powers, ← flag, ← flag⟩
+  return ⟨powers, ← flag, ← flag, ← repeatP flag (← nat)⟩
 
-def encode (x : Origin) :=
-  " ".intercalate ([toString x.powers.length] ++
-    x.powers.flatMap (fun p => [toString p.1, toString p.2]) ++
-    [if x.negative then "1" else "0", if x.reduced then "1" else "0"])
+def origin : Parser Origin := do repeatP ray (← nat)
 
-def sumArgs : Parser (Origin × Origin × List Bool × List Bool) := do
-  let kind ← token
-  let x ← origin
-  let y ← origin
-  let l ← repeatP flag (← nat)
-  let r ← repeatP flag (← nat)
-  return (x, if kind == "sub" then negate y else y, l, r)
+def bit (b : Bool) := if b then "1" else "0"
 
-def path : Parser String := do
-  let k ← nat
+def encode (x : Ray) :=
+  [toString x.powers.length] ++ x.powers.flatMap (fun p => [toString p.1, toString p.2]) ++
+    [bit x.negative, bit x.reduced, toString x.profile.length] ++ x.profile.map bit
+
+def paths (k : Nat) : Parser (Option Origin) := do
   let kind ← token
   match kind with
-  | "lit" => return encode (literal k (← rat))
-  | "neg" => return encode (negate (← origin))
-  | "mul" => return encode (product (← origin) (← origin))
-  | "sq" =>
+  | "lit" => return some (literal (← rat))
+  | "neg" => return some (negate (← origin))
+  | "mul" | "sq" =>
     let x ← origin
-    return encode (product x x)
+    let y ← if kind == "sq" then pure x else origin
+    if x.length * y.length > countLimit then return none
+    return some (product x y)
   | "div" =>
     let x ← origin
     let y ← origin
-    return encode (if y.powers.isEmpty then product x y else atom k)
-  | "reduce" => return encode (reduce k (← origin) (← ids))
-  | "join" => return encode (joined k (← repeatP origin (← nat)) (← ids))
-  | "sum" =>
-    let (x, y, l, r) ← sumArgs
-    return ((route k x y l r).map encode).getD "?"
-  | "atom" => return encode (atom k)
+    return some (if y.length == 1 && y.all (·.powers.isEmpty) then product x y else atom k)
+  | "reduce" => return some (reduce k (← origin) (← ids))
+  | "join" => return some (joined k (← repeatP origin (← nat)))
+  | "add" | "sub" =>
+    let x ← origin
+    let y ← origin
+    let l ← repeatP flag (← nat)
+    let r ← repeatP flag (← nat)
+    return route x (if kind == "sub" then negate y else y) l r
+  | "atom" => return some (atom k)
   | t => throw s!"unknown copy path {t}"
 
 def run : Parser String := do
@@ -80,10 +78,12 @@ def run : Parser String := do
       pure (" ".intercalate (outs.map fun k =>
         let ss := read st k
         " ".intercalate ((ss.length :: ss).map toString)))
-    | "route" => path
-    | "sumKey" => do
-      let (x, y, l, r) ← sumArgs
-      pure (sumKey x y l r)
+    | "route" => do
+      let result ← paths (← nat)
+      pure (match result with
+        | some xs => if xs.length > countLimit then "?" else
+            " ".intercalate (toString xs.length :: xs.flatMap encode)
+        | none => "?")
     | "exclusive" => pure (toString (exclusive (← nat) (← nat) (← flag) (← repeatP flag (← nat))))
     | "covered" => pure (toString (covered (← ids) (← ids)))
     | "anchor" => do

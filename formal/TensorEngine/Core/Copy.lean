@@ -51,64 +51,56 @@ def support (get : Nat → List Nat) : Slice → List Nat
     if fixed && (get s).isEmpty then get t else (get w ++ get t).eraseDups
   | .unknown => [0]
 
-/-- A signed multiplicative path, modulo positive scalar factors. Keep powers
-    compressed (a shared square is not two copies of its operand DAG). -/
-structure Origin where
+/-- Signed value paths modulo positive scalar factors. Keep the coordinate
+    profile of each summand, not the profile of their sum, across reassociation.
+    Powers are compressed: squaring a shared product doesn't unroll its DAG. -/
+structure Ray where
   powers : List (Nat × Nat)
   negative : Bool := false
   reduced : Bool := false
+  profile : List Bool := []
+  deriving DecidableEq
 
-def atom (k : Nat) : Origin := { powers := [(k, 1)] }
+abbrev Origin := List Ray
 
-def literal (k : Nat) (q : Rat) : Origin :=
-  if q == 0 then atom k else { powers := [], negative := q < 0 }
+def atom (k : Nat) : Origin := [{ powers := [(k, 1)] }]
 
-def power (x : Origin) (k : Nat) := (x.powers.lookup k).getD 0
+def literal (q : Rat) : Origin :=
+  if q == 0 then [] else [{ powers := [], negative := q < 0 }]
 
-def product (x y : Origin) : Origin :=
+def power (x : Ray) (k : Nat) := (x.powers.lookup k).getD 0
+
+def multiply (x y : Ray) : Ray :=
   let keys := (x.powers.map Prod.fst ++ y.powers.map Prod.fst).eraseDups.mergeSort
-  ⟨keys.map fun k => (k, power x k + power y k), x.negative != y.negative, x.reduced || y.reduced⟩
+  let axes := if x.powers.isEmpty then y.profile else if y.powers.isEmpty then x.profile else []
+  ⟨keys.map fun k => (k, power x k + power y k), x.negative != y.negative, x.reduced || y.reduced, axes⟩
 
-def negate (x : Origin) := { x with negative := !x.negative }
+def product (x y : Origin) := (x.flatMap fun a => y.map (multiply a)).eraseDups
+
+def negate (x : Origin) := x.map fun a => { a with negative := !a.negative }
 
 /-- Only a reduction on copied axes transports its summand as a value.
     Other functions (including coefficients formed from statistics) start new atoms. -/
 def reduce (k : Nat) (x : Origin) (deps : List Nat) :=
-  if deps.isEmpty then { x with reduced := true } else atom k
+  if deps.isEmpty then x.map fun a => { a with reduced := true, profile := [] } else atom k
 
-/-- The identity of a sum of distinct rays, modulo overall sign. The
-    codec interns this key; the reduction marker is not a value coordinate. -/
-def key (x : Origin) (axes : List Bool) :=
-  let factors := x.powers.map fun (k, n) => s!"{k}^{n}"
-  ",".intercalate factors ++ ":" ++ "".intercalate (axes.map fun b => if b then "1" else "0")
-
-def sumKey (x y : Origin) (left right : List Bool) :=
-  let a := key x left
-  let b := key y right
-  let sign := if x.negative == y.negative then "+" else "-"
-  if a > b then b ++ sign ++ a else a ++ sign ++ b
-
-def mixed (k : Nat) (x y : Origin) (left right : List Bool) : Origin :=
-  let neg := if key x left > key y right then y.negative else x.negative
-  { atom k with negative := neg, reduced := x.reduced || y.reduced }
-
-/-- A concatenation that repeats equal slices of one source is another
-    presentation of its value, including any inherited reduction mark. -/
-def joined (k : Nat) (xs : List Origin) (deps : List Nat) : Origin :=
-  match xs with
+/-- A join repeating one transported value (even an already joined block)
+    keeps its paths. This is a potential collision, not a proof of equality. -/
+def joined (k : Nat) : List Origin → Origin
   | [] => atom k
-  | x :: rest =>
-    if deps.isEmpty && rest.all (fun y => y.powers == x.powers && y.negative == x.negative)
-    then { x with reduced := xs.any Origin.reduced } else atom k
+  | x :: rest => if rest.all (· == x) then x else atom k
 
-/-- At the actual sum, compare the transported monomials on their common
-    output coordinates. Equal signs preserve a common ray, opposite signs
-    need a cancellation law if a copied reduction contributes. -/
-def route (k : Nat) (x y : Origin) (left right : List Bool) : Option Origin :=
-  if x.powers == y.powers && left == right then
-    if x.negative == y.negative then some { x with reduced := x.reduced || y.reduced }
-    else if x.reduced || y.reduced then none else some (atom k)
-  else some (mixed k x y left right)
+def located (x : Origin) (axes : List Bool) :=
+  x.map fun a => if a.profile.isEmpty then { a with profile := axes } else a
+
+def opposes (a b : Ray) :=
+  a.powers == b.powers && a.profile == b.profile && a.negative != b.negative
+
+/-- Check the actual signed sum. A copied reduction can cancel the whole
+    expression only if every formal coordinate has both signs. -/
+def route (x y : Origin) (left right : List Bool) : Option Origin :=
+  let rays := (located x left ++ located y right).eraseDups
+  if rays.any Ray.reduced && rays.all (fun a => rays.any (opposes a)) then none else some rays
 
 /-- Witness for a lost copy certificate: a newly live parameter whose
     gradient must have passed through this edge. A fork loses the witness. -/
