@@ -50,8 +50,23 @@ def test_clean_certifies_the_derivations_exponents():
     point = [line for line in emitted.text.split("\n") if line.startswith("point ")][0].split()[1:]
     for v in certified:
         assert getattr(derivation.scales[v.owner], v.kind).get("width") == Fraction(point[emitted.variables.index(v)])
-    strict, = certificate.check([emitted], certificate.TRUSTED)
-    assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
+    sent, = certificate.check([emitted], certificate.TRUSTED)
+    assert all(verdict == "certified" for verdict in sent.verdicts.values()), sent.verdicts
+
+
+@needs_core
+def test_the_strict_check_names_the_trusted_keys_a_verdict_rests_on_and_accepting_them_restores_it():
+    """`Core/Trust.lean`: mlp's exponents certify only with Python's analyses read as sent (`TRUSTED`); the strict check
+    names a `trusted <key>` family at each (its first substituted key), and accepting the families it names, in turn
+    (`tools/cert_whatif.py`'s stacks), restores those verdicts."""
+    _, emitted = _emitted()
+    accept, rounds = frozenset(), 0
+    while named := {f for f, _ in certificate.check([emitted], accept)[0].blockers.values()} - accept:
+        assert all(f.startswith("trusted ") for f in named), named
+        accept, rounds = accept | named, rounds + 1
+    walked, = certificate.check([emitted], accept)
+    sent, = certificate.check([emitted], certificate.TRUSTED)
+    assert rounds > 1 and walked.verdicts == sent.verdicts
 
 
 @cache
@@ -228,7 +243,8 @@ def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
     derivation, emitted = _emitted()
     report, = certificate.check([emitted], accept=certificate.DECIDED | certificate.TRUSTED)
     stated = {s.name for s in derivation.stated} | {s.name for ss in derivation.param_stated.values() for s in ss}
-    assert set(report.stated) == stated
+    declared = {s for s in report.stated if re.match(r"declared \w+=", s)}      # `Core/Trust.lean`'s declared values
+    assert set(report.stated) - declared == stated and "declared loss=1 at b_out" in declared
     assert report.assume.startswith("ua=") and " aas=" in report.assume
     assert report.accepted == certificate.DECIDED
     assert report.reads.keys() == report.fragment.keys() == {v for v, verdict in report.verdicts.items()
