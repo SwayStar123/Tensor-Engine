@@ -298,6 +298,7 @@ class Invariances(NamedTuple):
     relies: dict[str, dict[Stated, None]]       # per tensor, the assumptions its kinds rest on
 
 
+@structural.scope()
 def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
                 dominated: Collection[str] = (), finite: bool = False, every: bool = False,
                 exact: bool = False) -> Invariances:

@@ -144,7 +144,6 @@ def _plain_prefix(op):
 @dependent
 def _table_support(op, definition):
     """The right-aligned coordinates the recorded table actually varies on."""
-    import torch
     x, = op.inputs
     layout = x.physical_layout
     support = []
@@ -153,18 +152,26 @@ def _table_support(op, definition):
             continue
         if not isinstance(t, term.Const) or callable(t.value) or layout is None:
             raise DerivationError(f"{op.output.name}: need fixed table incidence to transport a broadcast shift")
-        table = torch.as_tensor(t.value, dtype=torch.float64).detach().cpu()
-        if not table.numel() or not table.isfinite().all():
-            raise DerivationError(f"{op.output.name}: need a finite, nonempty multiplier table")
-        if table.ndim:
-            labels = term.laid_out(x, term.features(x.dims), layout=layout)
+        labels = term.laid_out(x, term.features(x.dims), layout=layout)
+        prior = None
+        for entries in bounds.precisions(t.value):
+            table = entries.detach().cpu()
+            if not table.numel() or not table.isfinite().all():
+                raise DerivationError(f"{op.output.name}: need a finite, nonempty multiplier table")
+            if not table.ndim:
+                break
             if (labels != t.labels or len(labels) != len(layout) or table.ndim > len(labels)
                     or any(l.packed for l in labels)):
                 raise DerivationError(f"{op.output.name}: unverified table axes for a broadcast shift")
+            varying = []
             for i, lab in enumerate(labels[-table.ndim:]):
                 lines = table.movedim(i, -1).reshape(-1, table.shape[i])
                 if not rows.fixed_slices(lines):
-                    support.append(lab)
+                    varying.append(lab)
+            if prior is not None and prior != varying:
+                raise DerivationError(f"{op.output.name}: table incidence changes with execution precision")
+            prior = varying
+        support.extend(prior or ())
     if any(l.sort != term.FEATURE for l in support):
         raise DerivationError(f"{op.output.name}: a broadcast shift needs the table's position incidence law")
     return tuple(support)

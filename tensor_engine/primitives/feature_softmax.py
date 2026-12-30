@@ -448,11 +448,19 @@ def block(graph, x, name, row):
 def _check_joint_paths(x):
     """No joint law for shifts reaching a row by multiple paths. Each input occurrence
     is an edge, including two ports of the same consumer (singlePaths_sound)."""
-    from ..defn.scalar import _list
+    from ..defn import evidence
     known = table("single score paths")
     if x.producer is None or x.producer in known:
         return
-    steps = _upstream(x)
+    seen_params = table("score parameters")
+    steps = _upstream(x, known)
+    # A single certified prefix with no possible storage overlap is one source. If several
+    # cones might overlap, send all edges rather than assuming independent lineages.
+    boundary = {t.producer for step in steps for t in step.inputs if t.producer in known}
+    params = {step.param.name for step in steps if step.param is not None and step.param.trainable}
+    if len(boundary) > 1 or (boundary and params and not evidence.proves(
+            "apart", *evidence.supports(params, seen_params))):
+        steps = _upstream(x)
     ids = {x.producer: 0}
 
     def vertex(source):
@@ -467,11 +475,12 @@ def _check_joint_paths(x):
                 if t.producer is not None:
                     yield f"{vertex(t.producer)} {target}"
 
-    if core.ask("scalar.paths " + _list(edges())) != "1":
+    if core.ask("scalar.paths " + evidence.sequence(edges())) != "1":
         raise DerivationError(f"{x.name}: need joint broadcast incidence for score paths sharing "
                               "an intermediate or parameter")
     # Edge uniqueness also holds in every upstream subgraph.
     known.update(dict.fromkeys(steps))
+    seen_params.update(dict.fromkeys(params))
 
 
 @dependent
