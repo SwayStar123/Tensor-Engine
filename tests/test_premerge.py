@@ -215,6 +215,9 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
                                         "def test_hit(tmp_path, monkeypatch): m.collection_hit(tmp_path, monkeypatch, data)\n")
     (suite / "test_child.py").write_text(setup + "assert m.from_child(path) == b'a'\n"
                                        "def test_hit(tmp_path, monkeypatch): m.collection_child(tmp_path, monkeypatch, path)\n")
+    (suite / "test_nested.py").write_text(setup + "data = m.File(path)\nassert m.child_memo(data) == b'a'\n"
+                                        "def test_hit(tmp_path, monkeypatch): m.child_resident(tmp_path, monkeypatch, data)\n")
+    (suite / "test_lifetime.py").write_text("from tests.plants.map_mode import lifetime as test_lifetime\n")
     (suite / "test_unknown.py").write_text(
         "import functools\nfrom tests import map_mode\n@functools.cache\ndef early(): return True\n"
         "assert early()\nearly.__wrapped__.__module__ = 'tests.early'\nmap_mode._watch(early)\ndef test_hit(): assert early()\n")
@@ -256,8 +259,11 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
                 modes[:3] + [suite / "test_override.py"])
     rest = ("invalidations", "forked", "root_change", "library_reader", "prefix", "resident", "disk", "import",
-            "child", "unknown", "threaded", "scoped", "delegated", "raw")
+            "unknown", "threaded", "scoped", "delegated", "raw", "lifetime")
     units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py" for name in rest]))
+    # A child filling an import-time memo makes the whole collection prefix non-transferable.
+    units.update(run("incomplete", [suite / "test_child.py", suite / "test_nested.py"]))
+    assert "AGENTS.md" in units["test_lifetime.py"]
     assert {"CLAUDE.md", "AGENTS.md"} <= set(units["test_override.py"])
     one, two, three = (units[f"test_{name}.py"] for name in ("one", "two", "three"))
     assert "tests/schedule.py" in one and "tests/schedule.py" in two
@@ -265,7 +271,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     assert "tests/slope_null.py" in one and "tests/slope_null.py" in three
     cold, warm, plant, no_lines, off = (set(units[f"test_w{i}.py"]) for i in range(2, 7))
     assert {"tensor_engine/solve.py", "docs/todo.md", "README.md", "tests/slope_null.py"} <= off
-    for case in ("forked", "child", "unknown", "scoped", "threaded", "delegated", "root_change", "invalidations"):
+    for case in ("forked", "child", "nested", "unknown", "scoped", "threaded", "delegated", "root_change", "invalidations"):
         assert "*" in units[f"test_{case}.py"]
     assert "README.md" in units["test_prefix.py"]
     assert cold == off

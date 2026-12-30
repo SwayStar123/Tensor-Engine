@@ -1,9 +1,11 @@
 """A real cached derivation in test_premerge's isolated map run, including a hit stripped of its dependencies."""
 import functools
+import gc
 import os
 import subprocess
 import sys
 import tempfile
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -324,3 +326,30 @@ def resident_hit(tmp_path, monkeypatch, data):
 
 def raw_worker(event):
     event.set()
+
+
+def lifetime():
+    data = Input()
+    assert data.pair == [0, 0]
+    ref = weakref.ref(data)
+    del data
+    gc.collect()
+    if ref() is None:
+        (read_stamp.REPO / "AGENTS.md").read_text()
+
+
+def child_memo(data):
+    if data not in _resident:
+        _resident[data] = from_child(data.path)
+    return _resident[data]
+
+
+def child_resident(tmp_path, monkeypatch, data):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    shared = derive_cache.wrap(child_memo)
+    assert shared(data) == b"a"
+    assert not list(tmp_path.rglob("*.pkl"))
+    data.path.write_text("changed")
+    from_child.cache_clear()
+    assert shared(File(data.path)) == b"changed"

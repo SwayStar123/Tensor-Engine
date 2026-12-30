@@ -186,8 +186,12 @@ def _children(event, args) -> None:
         return
     if event not in ("os.fork", "os.forkpty", "subprocess.Popen", "os.exec", "os.posix_spawn", "os.system"):
         return
-    if _loading:     # no child journal outside items
-        _loading[1].complete = False
+    if not _stack:    # the result can survive collection through a namespace memo
+        reader = _reader()
+        if _loading:
+            _loading[1].complete = False
+        if _loading or (reader and reader != "<none>" and reader[:-3].replace("/", ".") not in MACHINERY):
+            _prefix.complete = False
     if _stack:
         record = _stack[-1].record
         # Even a disk build can return a result it refused to cache (its child changed an input).
@@ -465,7 +469,6 @@ def _watch_properties(config):
         global _loading
         if obj is None or not owned(prop, obj):
             return original(prop, obj, owner)
-        key = prop, id(obj)
         local = scope()
         slot = id(obj), prop.attrname
         if prop.attrname not in vars(obj):
@@ -487,8 +490,6 @@ def _watch_properties(config):
                 _property_fills[slot] = ref, id(value), producer
             except TypeError:
                 pass    # cannot track this owner: a later read takes the conservative branch
-            if local is not None:
-                local[key] = obj, value
             return value
         if local is None:
             return original(prop, obj, owner)
@@ -497,10 +498,11 @@ def _watch_properties(config):
             record = _stack[-1].record if _stack else _loading[1]
             record.complete = False
             return original(prop, obj, owner)
-        if key not in local:
-            record = _stack[-1].record if _stack else _loading[1]
-            record.merge(_property_fills[slot][2])
-            local[key] = obj, vars(obj)[prop.attrname]
+        producer = _property_fills[slot][2]
+        record = _stack[-1].record if _stack else _loading[1]
+        if producer is not record and id(producer) not in local:
+            record.merge(producer)
+            local[id(producer)] = producer     # never retain the property owner or value
         return original(prop, obj, owner)
 
     def assign(prop, obj, value):
@@ -511,7 +513,7 @@ def _watch_properties(config):
             try:
                 _overrides[key] = weakref.ref(obj, lambda ref: _overrides.pop(key, None))
             except TypeError:
-                _overrides[key] = obj
+                _overrides[key] = None     # no lifetime notification: remain conservative
 
     def delete(prop, obj):
         try:
@@ -520,8 +522,6 @@ def _watch_properties(config):
             raise AttributeError(prop.attrname) from None
         _property_fills.pop((id(obj), prop.attrname), None)
         _overrides.pop((prop, id(obj)), None)
-        if local := scope():
-            local.pop((prop, id(obj)), None)
 
     def undo():
         _overrides.clear()
@@ -535,8 +535,7 @@ def _watch_properties(config):
 
 @contextmanager
 def _cold(arguments):
-    """The key ignores filled argument properties, Graph's geometry and any enclosing structural scope.
-    Compute from their cold state, without replacing the caller's memoized objects."""
+    """Start with cold geometry and structural scopes. Property hits transfer the original fill instead."""
     from tensor_engine.defn import memo
     from tensor_engine.graph import Graph
 
@@ -562,6 +561,7 @@ def capture(arguments):
         # at collection is indexed globally; carry these inputs even if no lookup is observable.
         _stack[-1].record.reads.update(_prefix.reads)
         _stack[-1].record.stable = _prefix.stable
+        _stack[-1].record.complete = _prefix.complete
         # A namespace memo can have been filled in the prefix since the last reset. There is no hit
         # counter on a plain dictionary, so include that prefix whenever the snapshot has changed.
         if _changed():
