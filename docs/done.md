@@ -3310,3 +3310,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   says whether its parameter is trained). The library carries its sources' digest (`core_sources`); `core` loads no
   other and the disk cache keys on it. What an op adds is read from its program (`Core/Sums.lean`), never sent.
   A noise source (the op line's `noise`) is refused, its draw and the trained scales required as variables.
+- **One pivot object for every Adam family (2026-12-30, R10 limit calculus).** The pivots of any NETSOR⊤+ layout
+  under any outer functions are `GenX.ParamControlled.Spec.{pRow,pMom,pInp,piv,mvRow}` (`Resampling/SpecPiv.lean`);
+  AdamBatch, NormAdam, `Programs/Adam` and `AdamNet.Net` are `limP … Fs Gs` instances, and their `pTh` / `pPiv` /
+  `piv_gram_one` / `piv_row_update_*` copies are deleted (net −75 Lean lines, −16 declarations).
