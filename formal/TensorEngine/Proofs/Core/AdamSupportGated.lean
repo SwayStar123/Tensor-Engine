@@ -2,6 +2,7 @@
    transpose input, hence in dy's coefficients. The U scale
    is in the norm sites, hence inverted on the whole reverse bank. -/
 import TensorEngine.Proofs.Core.AdamSupportTail
+import TensorEngine.Proofs.TrainedSupport.Scheduled
 
 open Finset
 noncomputable section

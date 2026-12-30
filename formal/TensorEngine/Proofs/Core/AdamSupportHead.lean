@@ -2,6 +2,7 @@
    For a fixed batch the sign test need only find one *unused* real
    column, even when repetitions make sites ≥ classes. -/
 import TensorEngine.Proofs.Core.AdamSupportStream
+import TensorEngine.Proofs.TrainedSupport.ScheduledHead
 
 open Finset
 noncomputable section
