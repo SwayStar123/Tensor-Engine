@@ -1064,9 +1064,9 @@ def test_hyper_residual_limit():
 def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
     """The first block of an mHC reads n identical copies of the embedding: whatever the gates, A X is (sum A) x, the
     read weights' gradient <g, x> is the same for every stream and, the mix feeding a normalisation, (sum A) <g, x> is the
-    norm's radial moment share(x) f . g, share = eps / (ms + eps): the limit reads it in closed form (`Tape._weighted`),
-    so the first-layer read gates get only the eps term, at every step (eps = 0 gives exactly none,
-    `tests/test_tp_exact_zeros.py`). The mixing gates' zero (a Sinkhorn projection of column-constant gradients) is still
+    norm's radial moment share(x) f . g, share = eps / (ms + eps), so the first-layer read gates get only the eps term
+    (eps = 0 gives exactly none, `tests/test_tp_exact_zeros.py`). Behind the relu the mask-error floor lies above that
+    term: the limit leaves those gradients undetermined. The mixing gates' zero (a Sinkhorn projection of column-constant gradients) is still
     the executed path's (`Series.flush`). The finite float32 network has rounding (1e-3 of the next block's gradient,
     whose streams the first write made generic)."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -1130,6 +1130,7 @@ def test_a_saturated_side_refuses_the_rows_it_feeds_and_no_other():
     def decided(rows):
         return [r for r in rows if r.step == 1 and r.verdict == "agree"]
     assert_decided(decided(unsaturated))
+    assert all(r.verdict == "agree" or r.kind in ("refused", "convention") for r in unsaturated if r.step == 1)
     names = [{(r.quantity, r.name) for r in decided(compared)} for compared in (unsaturated, _mhc_compare()[1])]
     assert names[0] - names[1] == {("update", name) for name in ("W_pre", "S_pre", "W_post", "S_post")}
     assert names[1] <= names[0]

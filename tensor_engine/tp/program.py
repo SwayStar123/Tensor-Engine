@@ -387,12 +387,13 @@ def _kept(method):
 
 
 CONTINUOUS_MAP = Stated("continuous traced map", "A traced parameter map is read as continuous, with derivative kinks "
-                        "anywhere, a fixed share of base values on them: its limit is floored for that.")
+                        "anywhere, a fixed share of base values on them: its limit is floored for that, "
+                        "which leaves what it moves undetermined.")
 
 
 SUPPLIED_LAW_MAY_JUMP = Stated("supplied loss law may jump", "A supplied cotangent law is read as piecewise, with "
                                "jumps in its value anywhere, a fixed share of base values on them: its seed is "
-                               "floored for that.")
+                               "floored for that, which leaves what it feeds undetermined once its input moves.")
 
 
 class LookupInput(Node):

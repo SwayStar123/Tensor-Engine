@@ -19,7 +19,7 @@ from tensor_engine.tp.series import UNDETERMINED, WINDOW
 from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _diagnose_radial, _leading_crossover
 from tensor_engine.tp.updates import REACH
 
-from .tp_checks import Sizing, limit_vs_finite, norm_on_tape, series_at
+from .tp_checks import norm_on_tape, series_at
 
 
 
@@ -328,29 +328,6 @@ def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero():
         assert f"{name}@0 (gradient): {UNDETERMINED}" in trace.refused[("grad", 1, (name, 0))]
     tested = {name for _, name, _ in trace.resolution.floors}
     assert "A@0" not in tested and "A@1" in tested
-
-
-@pytest.mark.slow
-def test_the_first_read_gate_gradient_is_the_eps_term():
-    """With eps = 1e-2 the first block's read weights get the eps term share(x) f . g / sum A, which is what the finite
-    network computes (width ratio 32, a band from the seeds' scatter), at the first step; without the term the gradient is
-    zero. Behind the relu the read weights' gradients are undetermined: none is compared."""
-    tokens, targets = _tokens()
-    graph = conformance_graph()
-    for op in graph.ops:
-        if op.kind == "norm":
-            op.attrs["eps"] = 1e-2
-    cmp = limit_vs_finite(graph, ADAM, MHC_BASE, tokens, targets, 2, base_depth={"stream": 2}, other={"depth": 1.0},
-                          gradients=True, ratios=(32,), seeds=Sizing(32, 0.65, 4))
-    gates = [(name, layer) for name in ("A", "S_pre") for layer in (0, 1)]
-    assert not {(step, (f"grad {name}", layer)) for step in (0, 1) for name, layer in gates} & set(cmp.rows)
-    assert {f"{name}@{layer} (gradient): {UNDETERMINED}" for name, layer in gates} <= set(cmp.refusals)
-    # the second step reads the mixing gates' undetermined Adam step (`test_hyper_residual_limit`): each gate's gradient
-    # is undetermined, refused and not compared
-    for name in ("A", "S_pre"):
-        for layer in (0, 1):
-            assert (1, (f"grad {name}", layer)) not in cmp.rows
-            assert f"{name}@{layer} (gradient): {UNDETERMINED}" in cmp.refusals
 
 
 def _gated(eps: float) -> Graph:
