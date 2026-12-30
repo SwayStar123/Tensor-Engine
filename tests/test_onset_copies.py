@@ -378,3 +378,48 @@ def test_unbound_signed_gather_refuses_shape_dependent_aliases():
         assert bool(nn.functional.layer_norm(selected, (3,)).count_nonzero()) == (n == 4)
     with pytest.raises(DerivationError, match="signed index aliases"):
         onset(g)
+
+
+def test_a_step_only_through_a_mean_need_not_break_the_copies():
+    class SharedStep(Read):
+        def __init__(self, n):
+            super().__init__(n, _expand, int, None)
+            self.delta = nn.Linear(4, n, bias=False)
+            nn.init.zeros_(self.delta.weight)
+            self.norm = nn.LayerNorm(n, eps=1 / 16, elementwise_affine=False)
+            self.aux = nn.Linear(1, 3, bias=False)
+
+        def forward(self, x):
+            d = self.delta(x)
+            h = self.norm(_expand(x, self.n) + d)
+            return self.head(h * h) + self.aux(d.mean(-1, keepdim=True))
+
+    model = SharedStep(8)
+    opt = torch.optim.SGD(model.parameters(), lr=0.001)
+    _backward(model)
+    opt.step()
+    opt.zero_grad()
+    _backward(model)
+    rows = model.delta.weight
+    assert rows.count_nonzero() and torch.equal(rows, rows[:1].expand_as(rows))
+    assert not model.head.weight.grad.count_nonzero()
+    with pytest.raises(DerivationError, match="breaks the copies"):
+        onset(_trace(SharedStep), zero=["delta.weight"], strict=False)
+
+
+def test_distributing_a_common_factor_does_not_hide_a_reduction():
+    class Distributed(nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.head = nn.Linear(n, 3, bias=False)
+            self.n = n
+
+        def forward(self, x):
+            y = _expand(x, self.n)
+            return self.head(y * y - y * y.mean(-1, keepdim=True))
+
+    model = Distributed(8)
+    _backward(model)
+    assert not model.head.weight.grad.count_nonzero()
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(_trace(Distributed), strict=False)
