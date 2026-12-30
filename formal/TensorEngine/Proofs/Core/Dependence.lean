@@ -84,7 +84,7 @@ inductive Step
 variable {Θ : Type u} {α : Type v} {f : Nat → Nat → Option Θ → List α → α} {θ θ' : String → Nat → Θ}
 variable {pre : List Step} {s₀ : String → α}
 
-private def run (ns : List Node) (cs : List Carry) (f : Nat → Nat → Option Θ → List α → α)
+def run (ns : List Node) (cs : List Carry) (f : Nat → Nat → Option Θ → List α → α)
     (θ : String → Nat → Θ) (s : String → α) : Step → String → α
   | .op i m => match ns[i]? with
     | some a => fun t => if t = a.out then f i m (a.param.map (θ · m)) (a.ins.map s) else s t

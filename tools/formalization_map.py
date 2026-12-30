@@ -280,9 +280,10 @@ ASSUMPTION_DISPOSITIONS = {
     "dropout read in eval mode": ("conditional modelling assumption, not proved — a read through a dropout map reads "
                                   "the eval-mode network; a training step's fresh mask zeroes the dropped entries' "
                                   "gradients"),
-    "Gaussian init draws": ("conditional modelling assumption, not proved — every draw the compiled init program "
-                            "reads at a square ungrouped matrix is i.i.d. Gaussian with a nonzero base constant; a "
-                            "uniform or orthogonal init is an unproved extension"),
+    "Gaussian init draws": ("conditional modelling assumption, not proved — the init program and the tall backward "
+                            "band require i.i.d. Gaussian draws; uniform and orthogonal init are unproved extensions"),
+    "matrix fan leading sizes": ("conditional shape assumption — each matrix extent has the declared leading size "
+                                 "on each growth ray; a rounded reference need not be that leading constant"),
     "grown regroup cells divide": ("conditional modelling assumption, not proved — a growing dim a feature regroup "
                                    "merges or splits has, at every shape, an extent the traced builds' cells divide"),
     "reader touches a shown slot": ("conditional modelling assumption, not proved — a read certain through a masked "
@@ -479,9 +480,9 @@ ASSUMPTION_DISPOSITIONS = {
     "trained random backward independence": ("conditional modelling assumption, refuted in general — past the query "
         "budget at fan_out / fan_in >= 1 gradient descent can drive W0^T g to s_min^2 ~ d^-2 or into W0^T's kernel "
         "(P60c); natural training stayed within [0.58, 3.6]; stated where `backward_scale` does not certify the use"),
-    "product scale coefficient": ("conditional modelling assumption, refuted as stated — P60b / P60c (on paper, "
-        "refereed, not in Lean) certify a Gaussian source's product scale by shape or within its query budget, not "
-        "its coefficient 1 (natural training measures 0.58 to 3.6)"),
+    "product scale coefficient": ("conditional modelling assumption, refuted as stated — the Gaussian band "
+        "(`tall_backward_scale` in Lean) and query-budget result (on paper) certify the product scale, not its "
+        "coefficient 1 (natural training measures 0.58 to 3.6)"),
     "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
     "target mean independence": ("conditional modelling assumption, refuted at random logits — the loss gradient's "
                                  "target mean follows each use's input, read independent where its coherent part is "
@@ -1398,7 +1399,8 @@ RESEARCH_AREA_REASONS = {
                         "GenX programs (per-vector bounds with probability >= 1 - delta at d_w >= 64 ln 9 (1 + rho) cap "
                         "/ eps^2 or more, no realistic width; research toward task 129's sum lemma), behind the stated "
                         "random backward independence and bounded radial share beyond the sample; the unordered bounds "
-                        "are the triangle inequality, evidence for neither; not a shipped rule"),
+                        "are the triangle inequality, evidence for neither. The checker reads the uniform tall Gaussian "
+                        "band for a backward product's exponent, not its coefficient."),
     "ActLower": ("activation moment bounds on the executed ops (`Ops.silu`, `Ops.gelu`, ...) that ATTAINS names; the "
                  "rule model's AbsInt witnesses use the identity theorems, but no engine root uses the exponent-reading "
                  "scaling theorems, so no claim is wholly read"),
@@ -1551,17 +1553,25 @@ def sidedness_mismatches(one_sided_roots: set[str]) -> list[str]:
             and any(f"TensorEngine.{t}" in one_sided_roots for t in c.theorems())]
 
 
-def build_dump() -> str:
-    """Build the dump's local imports and all claim libraries; return the source for both passes."""
+DEPS_SCRIPT = ROOT / "tools" / "lean_decl_deps.lean"
+
+
+def dump_inputs() -> tuple[str, list[str]]:
+    """The dump source (including non-default libraries' axiom checks) and its local imports and claim libraries."""
     from tools.lean_import_closure import imports
 
-    source = (ROOT / "tools" / "lean_decl_deps.lean").read_text(encoding="utf-8")
+    source = DEPS_SCRIPT.read_text(encoding="utf-8")
     modules = {m for m in imports(source) if module_path(m).is_file()}
     libs = {c.library for c in CLAIMS.values()}
-    subprocess.run([sys.executable, "tools/lean_cache.py", "build", *sorted(modules | libs)],
-                   cwd=ROOT, stdout=2, check=True)
     extra = (m for lib in sorted(libs - {DEFAULT_LIBRARY}) for m in axiom_modules(lib))
-    return "".join(f"import {m}\n" for m in extra) + source
+    return "".join(f"import {m}\n" for m in extra) + source, sorted(modules | libs)
+
+
+def build_dump() -> str:
+    """Build the dump's local imports and all claim libraries; return the source for both passes."""
+    source, targets = dump_inputs()
+    subprocess.run([sys.executable, "tools/lean_cache.py", "build", *targets], cwd=ROOT, stdout=2, check=True)
+    return source
 
 
 def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None, *,

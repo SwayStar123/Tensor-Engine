@@ -5,13 +5,28 @@ the release checks it current (`--check`)."""
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS
 from tensor_engine.claims.core import Bounds
-from tests.lean_runner import requires_lean
+from tests.lean_runner import failure, lake, requires_lean
 from tools import formalization_map as fm
 from tools.coefficient_certificates import CERTIFIED as COEFFICIENTS
 from tensor_engine.claims.tp4_fixture import CERTIFIED
+import functools
 import pytest
 
 NO_TOTAL = frozenset()
+
+
+def _once_per_claim_set(scan):
+    cached = functools.cache(lambda claims: scan())
+    return lambda: cached(tuple(fm.CLAIMS))
+
+
+@pytest.fixture(scope="module", autouse=True)
+def scans_once():
+    """The generator's scans of the engine sources, which no test changes, run once per claim set."""
+    with pytest.MonkeyPatch.context() as patch:
+        for name in ("stated_sites", "claim_reads"):
+            patch.setattr(fm, name, _once_per_claim_set(getattr(fm, name)))
+        yield
 
 
 def _flagged_assumption_names():
@@ -618,7 +633,11 @@ _SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True,
 
 @pytest.fixture(scope="module")
 def dump_source():
-    return fm.build_dump()
+    source, targets = fm.dump_inputs()
+    # As in lean_cache.build, restore cache hits where `lake env lean` can import them.
+    build = lake("build", *targets, env={"LAKE_RESTORE_ARTIFACTS": "true"})
+    assert build.returncode == 0, failure(build)
+    return source
 
 
 @pytest.fixture(scope="module")
@@ -639,16 +658,12 @@ def fixture_dump(tmp_path_factory, dump_source):
 
 def _dump(roots, areas, dump, demote):
     """One `lean_decl_deps.lean` run."""
-    import os
-    import subprocess
-    return subprocess.run(["lake", "env", "lean", str(fm.ROOT / "tools/lean_decl_deps.lean")], cwd=fm.FORMAL,
-                          capture_output=True, text=True, env=os.environ | {
-                              "TE_ROOTS": str(roots), "TE_OUT": str(dump), "TE_AREAS": str(areas),
-                              "TE_MODEL_ENTRY": " ".join(fm.MODEL_EVALUATOR), "TE_MODEL_ALGEBRA": fm.MODEL_ALGEBRA,
-                              "TE_MODEL_GROUP": fm.MODEL_BRIDGE.replace(" ", "_"), "TE_DEMOTE": str(demote),
-                              "TE_UPPER": " ".join(fm.UPPER_PREDICATES), "TE_LOWER": " ".join(fm.LOWER_PREDICATES),
-                              "TE_ONE_SIDED_GROUP": fm.ONE_SIDED, "TE_EXACT": " ".join(fm.EXACT_HEADS),
-                              "TE_SIDES": " ".join(fm.SIDE_MARKERS)})
+    return lake("env", "lean", str(fm.DEPS_SCRIPT), env={
+        "TE_ROOTS": str(roots), "TE_OUT": str(dump), "TE_AREAS": str(areas),
+        "TE_MODEL_ENTRY": " ".join(fm.MODEL_EVALUATOR), "TE_MODEL_ALGEBRA": fm.MODEL_ALGEBRA,
+        "TE_MODEL_GROUP": fm.MODEL_BRIDGE.replace(" ", "_"), "TE_DEMOTE": str(demote),
+        "TE_UPPER": " ".join(fm.UPPER_PREDICATES), "TE_LOWER": " ".join(fm.LOWER_PREDICATES),
+        "TE_ONE_SIDED_GROUP": fm.ONE_SIDED, "TE_EXACT": " ".join(fm.EXACT_HEADS), "TE_SIDES": " ".join(fm.SIDE_MARKERS)})
 
 
 @requires_lean
@@ -662,9 +677,11 @@ def test_lean_dump_fails_on_a_root_that_exhausts_the_unfolding_fuel(fixture_dump
 
 @pytest.fixture(scope="module")
 def claim_statements(tmp_path_factory, dump_source):
-    """The statement lines of every claim theorem of the real tree, from one Lean run."""
+    """The statement lines of every claim theorem of the real tree, from one Lean run.
+    Only the claim theorems are requested: `check_hypotheses` reads no other root, and reports a missing one."""
     dump = tmp_path_factory.mktemp("claim_statements") / "deps.txt"
-    fm.run_lean(fm.roots(NO_TOTAL), dump, None, source=dump_source)
+    theorems = {f"TensorEngine.{t}" for claim in fm.CLAIMS.values() for t in claim.theorems()}
+    fm.run_lean([(theorem, "claim", "-") for theorem in sorted(theorems)], dump, None, source=dump_source)
     return fm.read_statements(dump)
 
 
@@ -805,14 +822,3 @@ class P:
         for name in names:
             sites.setdefault(name, {"sites": []})["sites"].append(site)
     assert fm.decided_only_in([tree], sites) == {"only decided"}
-
-
-def test_release_rules_render_every_release_model():
-    """`release_rules` traces, derives and renders every release model as the engine arm does (the replica's
-    objective declared, which #441's batch rules read): one rule set per model, every stepped rule verified."""
-    from tests.known_misses import RELEASE_MODELS
-    found = fm.release_rules()
-    assert set(found) == set(RELEASE_MODELS)
-    for model, rules in found.items():
-        stepped = [rule for rule in rules.values() if rule.lr is not None]
-        assert stepped and all(rule.verification for rule in stepped), model

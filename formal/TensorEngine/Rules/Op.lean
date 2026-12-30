@@ -107,6 +107,7 @@ structure OpInfo where
   slots : List String := []          -- attrs["slots"], in input order
   memory : Option Exp := none        -- attrs.get("memory")
   erase : Bool := false              -- attrs.get("erase")
+  nearIdentity : Bool := false       -- attrs.get("near_identity"): a hyper-residual mixing of a table plus a learned part
   copyAxis : String := ""            -- attrs["copy_axis"].name: the dim an op records as its copy axis ("": none)
   copyAxisSize : Option Exp := none  -- attrs["copy_axis"].size
   fixedSums : List Bool := []        -- per input: its producer fixes its sums over the copy axis (`Primitive.fixed_sums`)
@@ -126,5 +127,8 @@ structure Ctx where
   /-- Per input i, `ctx.deviation(inputs[i], attrs["copy_axis"])`: `none` absent, `some none` exact copies,
       `some (some e)` deviation `e`; read by `Deviation` / `OnCopies` whatever `deviationAxis` is. -/
   deviations : List (Option (Option Exp)) := []
+  /-- `defn.rules.joint_law` on the call's graph: its moment facts leave the declared law of a product's or sum's
+      inputs unproved, so its forward reads the joint law. -/
+  jointLaw : Bool := false
 
 end TensorEngine.Rules

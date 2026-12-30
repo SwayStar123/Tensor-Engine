@@ -66,7 +66,7 @@
      copy_axis_size (opt: its size), stack_depth (opt: `vocabulary._stack_depth`, `_` if input 0 is no stream),
      norm_kind (`-` none), per
      (`coordinate` or `example`, `-` none), slots (attrs["slots"] joined by `|`, `-` none); normalized, normalize,
-     batched, erase (bool), inserts_constant (bool, computed for an op with a transform: its padding inserts
+     batched, erase, near_identity (bool), inserts_constant (bool, computed for an op with a transform: its padding inserts
      a nonzero constant); fixed_sums (boolList, sent for an op with a copy axis, `-` otherwise: per input, whether its
      producer fixes its sums over the copy axis exactly, `vocabulary.fixes_sums`); targets (opt:
      total_size(attrs["targets"]));
@@ -82,10 +82,12 @@
      floor_bound (bool: `primitives.base.floor_bound`), selects_entries (bool: a reshape's attrs["slice"], a selection).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
-     `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
+     `example_noise`; `rescaling` is emitted, never sent), factor (opt: ctx.factor(op), or the `factor` argument),
+     exact (opt: ctx.exact(op, xs[0])),
      deviation_axis (`ctx.deviation_axis`, the axis a `deviation`-channel call propagates along, `-` none: read only by
      `DeviatingAlong`) and deviations (devList, sent for an op with a copy axis, `-` otherwise: per input i,
-     `ctx.deviation(inputs[i], attrs["copy_axis"])` in any channel: read by `Deviation` and `OnCopies`).
+     `ctx.deviation(inputs[i], attrs["copy_axis"])` in any channel: read by `Deviation` and `OnCopies`), joint_law
+     (bool: `defn.rules.joint_law` on the call's graph, read by the `jointLaw` flag).
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
@@ -112,9 +114,10 @@ def flagOf : String → Except String Flag
   | "normalize" => pure .normalize | "batched" => pure .batched | "copyCommon" => pure .copyCommon
   | "insertsConstant" => pure .insertsConstant | "privateInput" => pure .privateInput
   | "coherentMembers" => pure .coherentMembers
+  | "nearIdentity" => pure .nearIdentity
   | "memberValues" => pure .memberValues | "heldSelection" => pure .heldSelection | "selectsAll" => pure .selectsAll
   | "subgaussianInput" => pure .subgaussianInput | "nonpositiveInput" => pure .nonpositiveInput
-  | "floorBound" => pure .floorBound | "selectsEntries" => pure .selectsEntries
+  | "floorBound" => pure .floorBound | "selectsEntries" => pure .selectsEntries | "jointLaw" => pure .jointLaw
   | n => throw s!"unknown flag '{n}'"
 
 def showOpt : Option Exp → String
