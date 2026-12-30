@@ -53,9 +53,8 @@ lemma piv_cls_fI {k t : ℕ} (hk : k < K T) (hc : cls (aMat T) aTr k = cls (aMat
     rw [hm] at this
     simp at this
 
-lemma piv_first_init {k : ℕ} (hk : k < 3) : ∀ s < k, cls (aMat T) aTr s ≠ cls (aMat T) aTr k := by
-  intro s hs hc
-  obtain ⟨hm, -⟩ := (cls_eq_iff (aMat T) aTr).1 hc
+lemma piv_first_init {k : ℕ} (hk : k < 3) : ∀ s < k, aMat T s ≠ aMat T k := by
+  intro s hs hm
   have h1 := aMat_notW (T := T) (show s < K T by unfold K; omega) (by unfold IsW; omega)
   have h2 := aMat_notW (T := T) (show k < K T by unfold K; omega) (by unfold IsW; omega)
   rw [hm] at h1
@@ -131,16 +130,8 @@ section Stage
 
 variable (c : Cfg) (T : ℕ) (Fs Gs : OuterFns)
 
-abbrev pTh (u : ℕ) : GenX.ParG u :=
-  GenX.thetaStarG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) u
-
-abbrev pRow (u : ℕ) (ξ : Fin u → ℝ) : ℕ → ℝ :=
-  eg fun i : Fin u => GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u) ξ i
-
-abbrev pMom (u : ℕ) : ℕ → ℝ := eg fun b : Fin u => GenX.pg (pTh c T Fs Gs u) 4 b b
-
 /-- The limit output f*_t, as the transposed use bI t reads it. -/
-abbrev fLim (t : ℕ) : ℝ := pMom c T Fs Gs (bI t) (oI t)
+abbrev fLim (t : ℕ) : ℝ := (limP c T Fs Gs).pMom (bI t) (oI t)
 
 /-- The output event of an ideal row is the moment f_t it reads. -/
 lemma idealZ_oI (u m : ℕ → ℝ) (t : ℕ) : idealZ c Fs Gs u m (5 * t + 2) = m (oI t) := by
@@ -149,9 +140,9 @@ lemma idealZ_oI (u m : ℕ → ℝ) (t : ℕ) : idealZ c Fs Gs u m (5 * t + 2) =
   rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left (by omega), show (5 * t + 2) / 5 = t by omega]
 
 lemma piv_inp (u : ℕ) (ξ : Fin u → ℝ) :
-    GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs u) u u
-        (GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u) ξ)
-      = phiRow c u (pRow c T Fs Gs u ξ) (idealZ c Fs Gs (pRow c T Fs Gs u ξ) (pMom c T Fs Gs u)) := by
+    GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).pTh u) u u
+        (GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) u ((limP c T Fs Gs).pTh u) ξ)
+      = phiRow c u ((limP c T Fs Gs).pRow u ξ) (idealZ c Fs Gs ((limP c T Fs Gs).pRow u ξ) ((limP c T Fs Gs).pMom u)) := by
   unfold GenX.inpM
   rw [dite_eq_left le_rfl, one_mul]
   rfl
@@ -160,28 +151,11 @@ lemma piv_phi_lt_three {k : ℕ} (hk : k < 3) (m u : Fin k → ℝ) : idealPhi c
   unfold idealPhi phiRow
   rw [ite_eq_right (fun h => by omega), ite_eq_right (fun h => by omega)]
 
-lemma piv_gram_one {k : ℕ} (hk : k < 3) :
-    GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) k (pTh c T Fs Gs k) k k = 1 := by
-  unfold GenX.gramG GenX.inpM
-  simp only [dite_eq_left le_rfl, piv_phi_lt_three c Fs Gs hk, mul_one]
-  simp
-
 /-- The first G-vars (h1_0, v_0 and the gain's unused input) are the Gaussian coordinates ξ_0, ξ_1, ξ_2 at every
     later stage. -/
 lemma piv_row_first {u k : ℕ} (hk : k < 3) (hu : k < u) (ξ : Fin u → ℝ) :
-    pRow c T Fs Gs u ξ k = ξ ⟨k, hu⟩ := by
-  simp only [eg, dite_eq_left hu]
-  have hfirst : ∀ s < k, aMat T s ≠ aMat T k := fun s hs hm =>
-    piv_first_init T hk s hs ((cls_eq_iff _ _).2 ⟨hm, by unfold aTr; simp only [decide_eq_decide]; omega⟩)
-  rw [show (⟨k, hu⟩ : Fin u) = ⟨k, Nat.succ_le_of_lt hu⟩ from rfl,
-    GenX.zG_first_use (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) hfirst u (Nat.succ_le_of_lt hu),
-    GenX.pivotStar_first _ _ _ _ _ hu (piv_first_init T hk), piv_gram_one c T Fs Gs hk, Real.sqrt_one, one_mul]
-
-/-- The row ξ with the G-var of bI t moved so that its row value g^(bI t) is y (affine in the coordinate with the
-    pivot slope). -/
-def mvRow {u : ℕ} (t : ℕ) (hj : bI t < u) (ξ : Fin u → ℝ) (y : ℝ) : Fin u → ℝ :=
-  Function.update ξ ⟨bI t, hj⟩
-    (ξ ⟨bI t, hj⟩ + (y - pRow c T Fs Gs u ξ (bI t)) / GenX.pg (pTh c T Fs Gs u) 0 (bI t) (bI t))
+    (limP c T Fs Gs).pRow u ξ k = ξ ⟨k, hu⟩ :=
+  (limP c T Fs Gs).pRow_first hu (piv_phi_lt_three c Fs Gs hk) (piv_first_init T hk) ξ
 
 end Stage
 
@@ -299,31 +273,6 @@ section Piv
 
 variable {c : Cfg} {T : ℕ} {Fs Gs : OuterFns}
 
-lemma piv_row_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :
-    pRow c T Fs Gs u (Function.update ξ j x) i = pRow c T Fs Gs u ξ i :=
-  eg_zG_update_lt _ _ _ _ ξ j x hi
-
-lemma piv_row_update_self {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) :
-    pRow c T Fs Gs u (Function.update ξ j x) j
-      = pRow c T Fs Gs u ξ j + GenX.pg (pTh c T Fs Gs u) 0 j j * (x - ξ j) :=
-  eg_zG_update_self _ _ _ _ ξ j x
-
-lemma mvRow_lt {u t : ℕ} (hj : bI t < u) (ξ : Fin u → ℝ) (y : ℝ) {i : ℕ} (hi : i < bI t) :
-    pRow c T Fs Gs u (mvRow c T Fs Gs t hj ξ y) i = pRow c T Fs Gs u ξ i :=
-  piv_row_update_lt ξ ⟨bI t, hj⟩ _ hi
-
-lemma mvRow_self {u t : ℕ} (hj : bI t < u) (hL : GenX.pg (pTh c T Fs Gs u) 0 (bI t) (bI t) ≠ 0)
-    (ξ : Fin u → ℝ) (y : ℝ) : pRow c T Fs Gs u (mvRow c T Fs Gs t hj ξ y) (bI t) = y := by
-  unfold mvRow
-  rw [piv_row_update_self]
-  simp only
-  field_simp
-  ring
-
-lemma mvRow_zero {u t : ℕ} (hj : bI t < u) (ξ : Fin u → ℝ) (y : ℝ) (h0 : 0 < u) :
-    mvRow c T Fs Gs t hj ξ y ⟨0, h0⟩ = ξ ⟨0, h0⟩ :=
-  Function.update_of_ne (by simp [Fin.ext_iff]; unfold bI; omega) _ _
-
 /-- h1_t stays within |η| sup |Uf_t| of h1_0. -/
 lemma h1_near {u z : ℕ → ℝ} {t : ℕ} {B : ℝ} (hB : ∀ p : Fin t → ℝ, |AdamMlp.Uf c.adam t p| ≤ B) :
     |h1 c u z t - u 0| ≤ |c.η| * B := by
@@ -343,21 +292,21 @@ lemma gm_eq_init {u z : ℕ → ℝ} {t : ℕ} (h : c.ηG = 0 ∨ ∀ r < t, gG 
     g^(bI r) equals η yB_r. -/
 def zeroRow (u : ℕ) (l : ℝ) : ℕ → Fin u → ℝ
   | 0 => fun i => if (i : ℕ) = 0 then l else 0
-  | r + 1 => if h : bI r < u then mvRow c T Fs Gs r h (zeroRow u l r)
-      (c.η * idealZ c Fs Gs (pRow c T Fs Gs u (zeroRow u l r)) (pMom c T Fs Gs u) (5 * r + 3))
+  | r + 1 => if h : bI r < u then (limP c T Fs Gs).mvRow ⟨bI r, h⟩ (zeroRow u l r)
+      (c.η * idealZ c Fs Gs ((limP c T Fs Gs).pRow u (zeroRow u l r)) ((limP c T Fs Gs).pMom u) (5 * r + 3))
     else zeroRow u l r
 
 variable (hc : Reg c) (hF : AdamMlp.OuterPL Fs) (hG : AdamMlp.OuterPL Gs)
 include hc hF hG
 
 /-- `zeroRow` keeps h1_0 = l and zeroes δx1_r for r < t. -/
-lemma zeroRow_spec {u t : ℕ} (hu : muI t ≤ u) (hP : ∀ r < t, Piv c T Fs Gs (bI r)) :
+lemma zeroRow_spec {u t : ℕ} (hu : muI t ≤ u) (hP : ∀ r < t, (limP c T Fs Gs).piv (bI r)) :
     (∀ l, zeroRow (c := c) (T := T) (Fs := Fs) (Gs := Gs) u l t ⟨0, by unfold muI at hu; omega⟩ = l) ∧
-    (∀ l r, r < t → dx c (pRow c T Fs Gs u (zeroRow (c := c) (T := T) (Fs := Fs) (Gs := Gs) u l t))
-      (idealZ c Fs Gs (pRow c T Fs Gs u (zeroRow (c := c) (T := T) (Fs := Fs) (Gs := Gs) u l t))
-        (pMom c T Fs Gs u)) r = 0) := by
+    (∀ l r, r < t → dx c ((limP c T Fs Gs).pRow u (zeroRow (c := c) (T := T) (Fs := Fs) (Gs := Gs) u l t))
+      (idealZ c Fs Gs ((limP c T Fs Gs).pRow u (zeroRow (c := c) (T := T) (Fs := Fs) (Gs := Gs) u l t))
+        ((limP c T Fs Gs).pMom u)) r = 0) := by
   have hφ := jointPL_idealPhi hc hF hG
-  set mo := pMom c T Fs Gs u
+  set mo := (limP c T Fs Gs).pMom u
   induction t with
   | zero =>
       exact ⟨fun l => by simp [zeroRow], fun l r hr => absurd hr (Nat.not_lt_zero r)⟩
@@ -365,23 +314,27 @@ lemma zeroRow_spec {u t : ℕ} (hu : muI t ≤ u) (hP : ∀ r < t, Piv c T Fs Gs
       have hbt : bI t < u := by unfold bI muI at *; omega
       obtain ⟨h0, hdx⟩ := ih (by unfold muI at *; omega) fun r hr => hP r (by omega)
       have hL := slope_ne _ _ _ _ hφ hbt (hP t (by omega))
-      have hstep : ∀ l, zeroRow (c := c) (T := T) (Fs := Fs) (Gs := Gs) u l (t + 1) = mvRow c T Fs Gs t hbt
-          (zeroRow u l t) (c.η * idealZ c Fs Gs (pRow c T Fs Gs u (zeroRow u l t)) mo (5 * t + 3)) := fun l => by
+      have hstep : ∀ l, zeroRow (c := c) (T := T) (Fs := Fs) (Gs := Gs) u l (t + 1) = (limP c T Fs Gs).mvRow ⟨bI t, hbt⟩
+          (zeroRow u l t) (c.η * idealZ c Fs Gs ((limP c T Fs Gs).pRow u (zeroRow u l t)) mo (5 * t + 3)) := fun l => by
         rw [zeroRow, dite_eq_left hbt]
       refine ⟨fun l => ?_, fun l r hr => ?_⟩
-      · rw [hstep, mvRow_zero]
+      · have hne : (⟨0, by unfold bI at hbt; omega⟩ : Fin u) ≠ ⟨bI t, hbt⟩ := by
+          simp only [ne_eq, Fin.mk.injEq]
+          unfold bI
+          omega
+        rw [hstep, LimProg.mvRow_ne _ _ _ hne]
         exact h0 l
-      · have hlt : ∀ i < bI t, pRow c T Fs Gs u (zeroRow u l t) i = pRow c T Fs Gs u (zeroRow u l (t + 1)) i :=
-          fun i hi => by rw [hstep, mvRow_lt _ _ _ hi]
-        have hz : ∀ e < 5 * t + 4, idealZ c Fs Gs (pRow c T Fs Gs u (zeroRow u l t)) mo e =
-            idealZ c Fs Gs (pRow c T Fs Gs u (zeroRow u l (t + 1))) mo e := fun e he =>
+      · have hlt : ∀ i < bI t, (limP c T Fs Gs).pRow u (zeroRow u l t) i = (limP c T Fs Gs).pRow u (zeroRow u l (t + 1)) i :=
+          fun i hi => by rw [hstep, LimProg.mvRow_lt _ _ _ hi]
+        have hz : ∀ e < 5 * t + 4, idealZ c Fs Gs ((limP c T Fs Gs).pRow u (zeroRow u l t)) mo e =
+            idealZ c Fs Gs ((limP c T Fs Gs).pRow u (zeroRow u l (t + 1))) mo e := fun e he =>
           idealZ_congr Fs Gs _ _ _ _ e (fun b hb => hlt b (by unfold bI; omega)) (fun _ _ => rfl)
         rcases (show r < t ∨ r = t by omega) with hr | rfl
         · rw [← hdx l r hr]
           exact (dx_congr _ _ _ _ r (fun i hi => hlt i (by unfold tauI bI at *; omega))
             (fun e he => hz e (by omega))).symm
         · unfold dx
-          rw [← hz _ (by omega), hstep, mvRow_self _ hL]
+          rw [← hz _ (by omega), hstep, LimProg.mvRow_self _ hL]
           exact sub_self _
 
 variable (hη : c.η ≠ 0) (hγ : c.γ ≠ 0)
@@ -390,7 +343,7 @@ variable (hη : c.η ≠ 0) (hγ : c.γ ≠ 0)
 include hη hγ hinj hdact hdact2 hdl hβ0 hβ1
 
 /-- **Every pivot of a use of W is nonzero**: the forward use at step t ≤ T and the transposed one (t < T). -/
-theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs (bI t)) := by
+theorem piv_all : ∀ t ≤ T, (limP c T Fs Gs).piv (fI t) ∧ (t < T → (limP c T Fs Gs).piv (bI t)) := by
   have hφ := jointPL_idealPhi hc hF hG
   intro t
   induction t using Nat.strong_induction_on with
@@ -398,10 +351,10 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
   intro htT
   have hFK : fI t < K T := fI_lt_K htT
   -- the forward use
-  have hF' : Piv c T Fs Gs (fI t) := by
+  have hF' : (limP c T Fs Gs).piv (fI t) := by
     have hprev : ∀ s < fI t, cls (aMat T) aTr s = cls (aMat T) aTr (fI t) →
         cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (fI t)
-          (pTh c T Fs Gs (fI t))) s s ≠ 0 := by
+          ((limP c T Fs Gs).pTh (fI t))) s s ≠ 0 := by
       intro s hs hcl
       have hcs := piv_cls_fI T (hs.trans hFK) hcl
       have hst : s = fI ((s - 3) / 5) := by unfold fI; omega
@@ -422,28 +375,28 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
         exact mul_ne_zero (mul_ne_zero hγ hx0) (hc.scalePos _).ne'
     | succ t' =>
         have hj : bI t' < fI (t' + 1) := by unfold bI fI; omega
-        have hBp : Piv c T Fs Gs (bI t') := (ih t' (Nat.lt_succ_self t') (by omega)).2 (by omega)
+        have hBp : (limP c T Fs Gs).piv (bI t') := (ih t' (Nat.lt_succ_self t') (by omega)).2 (by omega)
         set u := fI (t' + 1) with hu
-        have hLne : GenX.pg (pTh c T Fs Gs u) 0 (bI t') (bI t') ≠ 0 := slope_ne _ _ _ _ hφ hj hBp
-        set mo := pMom c T Fs Gs u
+        have hLne : GenX.pg ((limP c T Fs Gs).pTh u) 0 (bI t') (bI t') ≠ 0 := slope_ne _ _ _ _ hφ hj hBp
+        set mo := (limP c T Fs Gs).pMom u
         -- x1_(t'+1) = g_(t'+1) act(h1_(t'+1)) s(μ_(t'+1)) moves with the row value y of bI t' at some row
         suffices key : ∃ (ξ : Fin u → ℝ) (y1 y2 : ℝ),
-            gm c (pRow c T Fs Gs u (mvRow c T Fs Gs t' hj ξ y1))
-                (idealZ c Fs Gs (pRow c T Fs Gs u (mvRow c T Fs Gs t' hj ξ y1)) mo) (t' + 1)
-              * aa c (pRow c T Fs Gs u (mvRow c T Fs Gs t' hj ξ y1))
-                (idealZ c Fs Gs (pRow c T Fs Gs u (mvRow c T Fs Gs t' hj ξ y1)) mo) (t' + 1)
-            ≠ gm c (pRow c T Fs Gs u (mvRow c T Fs Gs t' hj ξ y2))
-                (idealZ c Fs Gs (pRow c T Fs Gs u (mvRow c T Fs Gs t' hj ξ y2)) mo) (t' + 1)
-              * aa c (pRow c T Fs Gs u (mvRow c T Fs Gs t' hj ξ y2))
-                (idealZ c Fs Gs (pRow c T Fs Gs u (mvRow c T Fs Gs t' hj ξ y2)) mo) (t' + 1) by
+            gm c ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ y1))
+                (idealZ c Fs Gs ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ y1)) mo) (t' + 1)
+              * aa c ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ y1))
+                (idealZ c Fs Gs ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ y1)) mo) (t' + 1)
+            ≠ gm c ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ y2))
+                (idealZ c Fs Gs ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ y2)) mo) (t' + 1)
+              * aa c ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ y2))
+                (idealZ c Fs Gs ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ y2)) mo) (t' + 1) by
           obtain ⟨ξ, y1, y2, hne⟩ := key
           refine GenX.pivot_ne_of_dep (aMat T) aTr (fun _ => 1) (idealPsi c Fs Gs) hφ hFK hj hprev
             (fun s hs hcl => by
               have hcs := piv_cls_fI T (hs.trans hFK) hcl
               unfold fI bI at *; omega)
-            ⟨mvRow c T Fs Gs t' hj ξ y1, ξ ⟨bI t', hj⟩ + (y2 - pRow c T Fs Gs u ξ (bI t'))
-              / GenX.pg (pTh c T Fs Gs u) 0 (bI t') (bI t'), ?_⟩
-          rw [show Function.update (mvRow c T Fs Gs t' hj ξ y1) _ _ = mvRow c T Fs Gs t' hj ξ y2 from
+            ⟨(limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ y1, ξ ⟨bI t', hj⟩ + (y2 - (limP c T Fs Gs).pRow u ξ (bI t'))
+              / GenX.pg ((limP c T Fs Gs).pTh u) 0 (bI t') (bI t'), ?_⟩
+          rw [show Function.update ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ y1) _ _ = (limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ y2 from
             Function.update_idem _ _ _, piv_inp, piv_inp, phiRow_fI, phiRow_fI]
           unfold x1 sc
           rw [idealZ_mu, idealZ_mu]
@@ -451,7 +404,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
         by_cases hG0 : c.ηG = 0
         · -- a frozen gain: Adam's newest U-gradient entry takes opposite values at two row values
           set ξ : Fin u → ℝ := fun _ => 0
-          set r0 := pRow c T Fs Gs u ξ
+          set r0 := (limP c T Fs Gs).pRow u ξ
           set Z0 := idealZ c Fs Gs r0 mo
           set s := sc c Z0 t'
           have hs : s ≠ 0 := (hc.scalePos _).ne'
@@ -465,9 +418,9 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
           unfold aa
           intro h
           have h2 := hinj (mul_left_cancel₀ hγ h)
-          rw [piv_h1_succ r0 _ mo t' (fun i hi => (mvRow_lt hj ξ yp hi).symm),
-            piv_h1_succ r0 _ mo t' (fun i hi => (mvRow_lt hj ξ ym hi).symm), mvRow_self hj hLne,
-            mvRow_self hj hLne, gm_eq_init (Or.inl hG0)] at h2
+          rw [piv_h1_succ r0 _ mo t' (fun i hi => (LimProg.mvRow_lt ⟨_, hj⟩ ξ yp hi).symm),
+            piv_h1_succ r0 _ mo t' (fun i hi => (LimProg.mvRow_lt ⟨_, hj⟩ ξ ym hi).symm), LimProg.mvRow_self ⟨_, hj⟩ hLne,
+            LimProg.mvRow_self ⟨_, hj⟩ hLne, gm_eq_init (Or.inl hG0)] at h2
           have hDh : Dh ≠ 0 := hdact _
           have e1 : (fun r : Fin (t' + 1) => if (r : ℕ) = t' then
               Dh * (c.γ * (yp - c.η * Z0 (5 * t' + 3)) * s - C) else g r)
@@ -502,10 +455,10 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
             fun r hr => (ih r (by omega) (by omega)).2 (by omega)
           have hu0 : 0 < u := by rw [hu]; unfold fI; omega
           set ξ := zeroRow (c := c) (T := T) (Fs := Fs) (Gs := Gs) u l t'
-          set r0 := pRow c T Fs Gs u ξ
+          set r0 := (limP c T Fs Gs).pRow u ξ
           set Z0 := idealZ c Fs Gs r0 mo
           have hr0 : r0 0 = l := by
-            show pRow c T Fs Gs u ξ 0 = l
+            show (limP c T Fs Gs).pRow u ξ 0 = l
             rw [piv_row_first c T Fs Gs (k := 0) (by norm_num) hu0]
             exact h0 l
           have hgG : ∀ r < t', gG c r0 Z0 r = 0 := fun r hr => by
@@ -522,11 +475,11 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
           set s := sc c Z0 t'
           have hs : s ≠ 0 := (hc.scalePos _).ne'
           set y : ℝ → ℝ := fun q => c.η * Z0 (5 * t' + 3) + q / (a0 * s)
-          have hgm : ∀ q, gm c (pRow c T Fs Gs u (mvRow c T Fs Gs t' hj ξ (y q)))
-              (idealZ c Fs Gs (pRow c T Fs Gs u (mvRow c T Fs Gs t' hj ξ (y q))) mo) (t' + 1)
+          have hgm : ∀ q, gm c ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ (y q)))
+              (idealZ c Fs Gs ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ (y q))) mo) (t' + 1)
               = c.γ - c.ηG * adS c (e q) := by
             intro q
-            rw [piv_gm_succ r0 _ mo t' (fun i hi => (mvRow_lt hj ξ (y q) hi).symm), mvRow_self hj hLne,
+            rw [piv_gm_succ r0 _ mo t' (fun i hi => (LimProg.mvRow_lt ⟨_, hj⟩ ξ (y q) hi).symm), LimProg.mvRow_self ⟨_, hj⟩ hLne,
               gm_eq_init (Or.inr hgG)]
             congr 2
             congr 1
@@ -537,13 +490,13 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
               field_simp
               ring
             · exact hgG r (by omega)
-          have hnear : ∀ q, |h1 c (pRow c T Fs Gs u (mvRow c T Fs Gs t' hj ξ (y q)))
-              (idealZ c Fs Gs (pRow c T Fs Gs u (mvRow c T Fs Gs t' hj ξ (y q))) mo) (t' + 1) - l|
+          have hnear : ∀ q, |h1 c ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ (y q)))
+              (idealZ c Fs Gs ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ (y q))) mo) (t' + 1) - l|
               ≤ |c.η| * B1 + |c.η| * B2 := fun q => by
-            have hn := h1_near (u := pRow c T Fs Gs u (mvRow c T Fs Gs t' hj ξ (y q)))
-              (z := idealZ c Fs Gs (pRow c T Fs Gs u (mvRow c T Fs Gs t' hj ξ (y q))) mo) hB2
-            rw [mvRow_lt hj ξ (y q) (show 0 < bI t' by unfold bI; omega)] at hn
-            rw [show pRow c T Fs Gs u ξ 0 = l from hr0] at hn
+            have hn := h1_near (u := (limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ (y q)))
+              (z := idealZ c Fs Gs ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ (y q))) mo) hB2
+            rw [LimProg.mvRow_lt ⟨_, hj⟩ ξ (y q) (show 0 < bI t' by unfold bI; omega)] at hn
+            rw [show (limP c T Fs Gs).pRow u ξ 0 = l from hr0] at hn
             exact hn.trans (le_add_of_nonneg_left (mul_nonneg (abs_nonneg _) hB10))
           refine ⟨ξ, y 1, y (-1), ?_⟩
           rw [hgm, hgm]
@@ -554,7 +507,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
   have hj : fI t < bI t := by unfold fI bI; omega
   have hprev : ∀ s < bI t, cls (aMat T) aTr s = cls (aMat T) aTr (bI t) →
       cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (bI t)
-        (pTh c T Fs Gs (bI t))) s s ≠ 0 := by
+        ((limP c T Fs Gs).pTh (bI t))) s s ≠ 0 := by
     intro s hs hcl
     have hcs := piv_cls_bI T (hs.trans hBK) hcl
     have hst : s = bI ((s - 3) / 5) := by unfold bI; omega
@@ -568,12 +521,12 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
     omega
   obtain ⟨B, hB0, hB⟩ := AdamMlp.Uf_bound hc.adam.regA t
   set u := bI t with hu
-  set mo := pMom c T Fs Gs u
+  set mo := (limP c T Fs Gs).pMom u
   set R : ℝ := 1 + |c.η| * B with hR
   set ξ0 : Fin u → ℝ := fun i => if (i : ℕ) = 1 then R else 0 with hξ0
-  set L := GenX.pg (pTh c T Fs Gs u) 0 (fI t) (fI t) with hL
+  set L := GenX.pg ((limP c T Fs Gs).pTh u) 0 (fI t) (fI t) with hL
   have hLne : L ≠ 0 := slope_ne _ _ _ _ hφ hj hF'
-  set r0 := pRow c T Fs Gs u ξ0
+  set r0 := (limP c T Fs Gs).pRow u ξ0
   set a := h2 c r0 (idealZ c Fs Gs r0 mo) t with ha
   obtain ⟨y1, y2, hy⟩ := hdact2
   obtain ⟨y, hya⟩ : ∃ y, c.dact y ≠ c.dact a := by
@@ -581,7 +534,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
     · exact ⟨y2, fun h2 => hy (h1.trans h2.symm)⟩
     · exact ⟨y1, h1⟩
   have hone : r0 1 = R := by
-    show pRow c T Fs Gs u ξ0 1 = R
+    show (limP c T Fs Gs).pRow u ξ0 1 = R
     rw [piv_row_first c T Fs Gs (k := 1) (by norm_num) (show 1 < u by rw [hu]; unfold bI; omega)]
     simp [hξ0]
   have hv0 : vv c r0 (idealZ c Fs Gs r0 mo) t ≠ 0 := by
@@ -596,11 +549,11 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
     rw [hR] at h0
     linarith
   set ξ1 := Function.update ξ0 ⟨fI t, hj⟩ (ξ0 ⟨fI t, hj⟩ + (y - a) / L)
-  have hagree : ∀ i < fI t, r0 i = pRow c T Fs Gs u ξ1 i :=
-    fun i hi => (piv_row_update_lt ξ0 ⟨fI t, hj⟩ _ hi).symm
-  have hsh := piv_shift_fI (c := c) (Fs := Fs) (Gs := Gs) r0 (pRow c T Fs Gs u ξ1) mo t
+  have hagree : ∀ i < fI t, r0 i = (limP c T Fs Gs).pRow u ξ1 i :=
+    fun i hi => (LimProg.pRow_update_lt ξ0 ⟨fI t, hj⟩ _ hi).symm
+  have hsh := piv_shift_fI (c := c) (Fs := Fs) (Gs := Gs) r0 ((limP c T Fs Gs).pRow u ξ1) mo t
     (L * (ξ0 ⟨fI t, hj⟩ + (y - a) / L - ξ0 ⟨fI t, hj⟩)) hagree
-    (piv_row_update_self ξ0 ⟨fI t, hj⟩ _)
+    (LimProg.pRow_update_self ξ0 ⟨fI t, hj⟩ _)
   refine GenX.pivot_ne_of_dep (aMat T) aTr (fun _ => 1) (idealPsi c Fs Gs) hφ hBK hj hprev hjs
     ⟨ξ0, ξ0 ⟨fI t, hj⟩ + (y - a) / L, ?_⟩
   rw [piv_inp, piv_inp, phiRow_bI, phiRow_bI]
