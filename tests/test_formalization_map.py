@@ -82,11 +82,10 @@ def test_a_certified_name_without_a_declared_test_is_reported(monkeypatch):
         f"tensor_engine.claims.tp4_fixture: Uncovered has no declared test among {fm.CERTIFICATE_BRIDGES[0][1]}"]
 
 
-def test_claims_read_by_rules_are_rule_bridged():
-    from dataclasses import replace
+def test_claims_read_by_rules_are_rule_bridged(monkeypatch):
     readers = claim_readers.readers()
     from tensor_engine.claims import GRADIENT_NOISE_SCALE, LINEAR_INIT_FORWARD, SDE_GRADIENT_NOISE
-    exact = replace(LINEAR_INIT_FORWARD, name="unconditional_linear")
+    exact = _sided(monkeypatch, LINEAR_INIT_FORWARD, LINEAR_INIT_FORWARD.bounds, name="unconditional_linear")
     assert fm.claim_category(exact, "Linear", readers[LINEAR_INIT_FORWARD.name], total=NO_TOTAL) == "rule"
     noise = readers.get(GRADIENT_NOISE_SCALE.name, ())
     assert fm.claim_category(GRADIENT_NOISE_SCALE, "Schedules", noise, total=NO_TOTAL) == "research"
@@ -119,7 +118,7 @@ def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge(monkeypat
     # a reading declared one-sided (terms_kind) on the side its conclusion proves keeps its bridge
     from tensor_engine.claims import NORMALIZED_UPDATE_OPERATOR as floor
     assert (floor.terms_kind, floor.bounds) == ("lower", Bounds.LOWER)
-    assert fm.claim_category(replace(floor, name="unconditional_floor"), "GrownMap", ("rules.grown_operator",),
+    assert fm.claim_category(_sided(monkeypatch, floor, floor.bounds, name="unconditional_floor"), "GrownMap", ("rules.grown_operator",),
                              total=NO_TOTAL) == "rule"
     about_model = {f"TensorEngine.{t}" for t in claim.theorems()}
     unconditional = {"conditional_on": (), "witness": None}
@@ -188,10 +187,10 @@ def test_a_claim_lean_finds_one_sided_must_declare_it(tmp_path, monkeypatch, bou
     ("LINEAR_INIT_FORWARD", "Linear", "vanishing Z-dot", Bounds.EXACT),
     ("CONTRACT_INIT_FORWARD", "Attention", "contraction forward product law", Bounds.EXACT),
     ("CONTRACT_INIT_FORWARD", "Attention", "contraction forward moments", Bounds.EXACT),
-    ("GAIN_FORWARD", "Elementwise", "multiplier scale bounds", Bounds.EXACT),
-    ("GAIN_BACKWARD", "Elementwise", "multiplier scale bounds", Bounds.EXACT),
-    ("LINEAR_INIT_COHERENT", "Linear", "own-row readout", Bounds.EXACT),
-    ("ADAM_STEP_BOUND", "Calculus", "attained step magnitude", Bounds.EXACT),
+    ("GAIN_FORWARD", "Elementwise", "multiplier scale bounds", Bounds.UPPER),
+    ("GAIN_BACKWARD", "Elementwise", "multiplier scale bounds", Bounds.UPPER),
+    ("LINEAR_INIT_COHERENT", "Linear", "own-row readout", Bounds.UPPER),
+    ("ADAM_STEP_BOUND", "Calculus", "attained step magnitude", Bounds.UPPER),
     ("WEIGHTED_SUM_COHERENT", "StreamMix", "coherent averages", Bounds.UPPER),
 ])
 def test_attainment_premises_block_exact_engine_credit(python_name, area, premise, bounds):
@@ -210,11 +209,10 @@ def test_attainment_premises_block_exact_engine_credit(python_name, area, premis
     assert all(fm.demoted_roots(NO_TOTAL)[t] == fm.CONDITIONAL for t in model_roots)
 
 
-def test_a_special_case_equality_does_not_make_a_coherent_bound_exact():
-    from dataclasses import replace
+def test_a_special_case_equality_does_not_make_a_coherent_bound_exact(monkeypatch):
     from tensor_engine.claims import WEIGHTED_SUM_COHERENT
     # Even without its attainment premise, the unconditional statement is only an upper bound.
-    bound = replace(WEIGHTED_SUM_COHERENT, name="unconditional_coherent_bound")
+    bound = _sided(monkeypatch, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_COHERENT.bounds, name="unconditional_coherent_bound")
     assert fm.claim_category(bound, "StreamMix", ("primitives.mix.forward",), total=NO_TOTAL) == fm.ONE_SIDED
 
 
@@ -357,7 +355,6 @@ def test_every_lean_file_has_an_area():
 
 
 def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_bridged(monkeypatch):
-    from dataclasses import replace
     from tensor_engine.claims import SDE_GRADIENT_NOISE
     claim = _sided(monkeypatch, SDE_GRADIENT_NOISE, Bounds.EXACT)
     assert fm.claim_bridge(claim, "Schedules", set(), set(), total=NO_TOTAL) == ("cited", False)
@@ -366,7 +363,7 @@ def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_b
     # evidence never downgrades a better bridge
     from tensor_engine.claims import LINEAR_INIT_FORWARD
     readers = claim_readers.readers()[LINEAR_INIT_FORWARD.name]
-    exact = replace(LINEAR_INIT_FORWARD, name="unconditional_linear")
+    exact = _sided(monkeypatch, LINEAR_INIT_FORWARD, LINEAR_INIT_FORWARD.bounds, name="unconditional_linear")
     all_roots = {f"TensorEngine.{t}" for t in exact.theorems()}
     assert fm.claim_bridge(exact, "Linear", readers, all_roots, total=NO_TOTAL) == ("rule", False)
 

@@ -14,7 +14,6 @@ from ..assumptions import DEPTH_COHERENCE, SUM_TERM_MOMENTS, Premise, Stated
 from ..exponents import ONE, ZERO, Envelope, Mono, cached_hash, exact_key, sweeping
 from . import rests as premises_table
 from . import sides
-from .credit import TOTAL
 from .kinds import KINDS
 
 F = Fraction
@@ -595,9 +594,8 @@ class Claim:
 
     @property
     def bounds(self) -> Bounds | None:
-        if not (self.credit or self.name in TOTAL):
-            return None
-        return Bounds(KINDS.get(f"{self.name}_identity", "upper"))
+        """The side Lean derives from the marked statement (`kinds.KINDS`); None for a claim not credited."""
+        return Bounds(KINDS.get(f"{self.name}_identity", "upper")) if self.credit else None
 
     @property
     def one_sided(self) -> bool:
