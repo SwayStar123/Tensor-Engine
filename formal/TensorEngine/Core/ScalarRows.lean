@@ -85,6 +85,18 @@ def rowReply (p : Program) (e : Sizes) (varies : List Nat) : Option RowReply := 
   let shift := !r.sink && r.axes.all fun k => !varies.contains k || singletonAxis e k
   return ⟨r, used, flat, direct, ordered, rowParts ns r.weight, shift⟩
 
+/-- The real-valued source identity used before binding an execution kernel. A bare quotient
+    need not have a safe floating divisor; it is lowered to a guarded, shifted row, never run bare. -/
+def sourceAt (ns : Array Node) (reads : Array Term.Node) (i : Nat) : Option (Nat × List Nat) :=
+  match rowAt ns reads i with
+  | some (s,k,false) => some (s,k)
+  | _ => do
+    let (a,d) ← quotient ns i
+    let ⟨.red "sum" k _ _ 1 true, [e]⟩ ← ns[d]? | none
+    let ⟨.co "exp", [x]⟩ ← ns[e]? | none
+    guard (a == x && !k.isEmpty)
+    return (x,k)
+
 /-- A nonempty piece concatenated along a particular axis. The encoder binds these
     indices to Cat, and the padding indices to moves inserting negative infinity. -/
 structure Windows where

@@ -294,25 +294,14 @@ def activation(fn):
     return build
 
 
-def block_source(t):
-    """The logits of an exact exponential row outside the implicit key and trailing feature kernels."""
-    match t:
-        case term.Co(fn="div", args=(term.Co(fn="exp", args=(z,)) as e,
-                                     term.Red(how="sum", arg=total, over=axes, groups=1))) if e is total:
-            if not axes or any(l.sort not in (term.FEATURE, term.POSITION) for l in axes):
-                return None
-            if axes == e.labels[-1:] and axes[0].sort == term.FEATURE:
-                return None
-            match z:
-                case term.Co(fn="sub", args=(x, term.Stop(arg=term.Red(how="max", groups=1) as shift))) if (
-                        shift.arg is x and set(shift.over) == set(axes)):
-                    return x
-            return z
-
-
-def block_softmax(t, visit):
+def block_softmax(t, visit, cut):
+    """Bind the ungrouped product row; implicit keys and the trailing feature have their own kernels."""
     from .correspondence import _local
-    if (source := block_source(t)) is None:
+    if cut is None:
+        return None
+    source, axes = cut
+    if (any(l.sort not in (term.FEATURE, term.POSITION) for l in axes)
+            or axes == source.labels[-1:] and axes[0].sort == term.FEATURE):
         return None
     row = _local(t, {source: term.Input(source.labels, 0)})
     require(row is not None, t, "a row on a single tensor")

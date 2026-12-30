@@ -284,19 +284,8 @@ SHIFTS = frozenset({POSITION, KEYS})
 
 @dataclass(frozen=True)
 class BroadcastShift:
-    """Shifts over feature occurrences, admitted only if constant on every indicated row."""
-    rows: frozenset[Op]
-
-    def accepts(self, labels):
-        from ..defn.rows import row
-        from . import of
-        for op in self.rows:
-            r = row(op, term_for(of(op), op), varies=labels)
-            if not r or not r.ordered:
-                raise DerivationError("cannot bind a broadcast shift to the verified row coordinates")
-            if not r.shift:
-                return False
-        return True
+    """Every additive change reading only these feature occurrences is invisible."""
+    allowed: frozenset[term.Label]
 
 
 def broadcasts(out):

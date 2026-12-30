@@ -148,7 +148,7 @@ class Bias(AddedParameter):
         if shifts and not invisible:
             labels = pointwise.parameter_labels(op.inputs[0], op.attrs.get("bias_dims", op.param.out_dims),
                                                 op.attrs.get("channel_axis"), name=op.param.name)
-            invisible = any(shift.accepts(labels) for shift in shifts)
+            invisible = any(shift.allowed.issuperset(labels) for shift in shifts)
         return [passes(out, SHIFTS) | shifts, ALL if invisible else passes(out)]
 
     def limit(self, op, model, xs, layer, name):

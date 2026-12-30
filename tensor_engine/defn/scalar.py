@@ -92,7 +92,7 @@ def _dtype(precision: str):
 def _encode(op, out, floors, ceilings, precision):
     from ..primitives import of
     from .bounds import fixed_gain
-    nodes = term.walk(out, auxiliary=True)
+    nodes = term.walk(out, auxiliary=op is not None)
     index = {x: j for j, x in enumerate(nodes)}
     slots = {s: a for t in nodes if isinstance(t, term.Rec) for s, a in zip(t.at, t.args)}
     labels = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in nodes for l in t.labels))}
@@ -132,6 +132,17 @@ def _encode(op, out, floors, ceilings, precision):
         return f"leaf {sign} {int(fixed)}"
 
     def instruction(t):
+        if op is None:
+            # Unbound arithmetic (rows.sources): opaque ports and a real identity conditional on
+            # nonempty reductions. Never supply this projection to a divisor or size query.
+            from .canonical import number
+            if isinstance(t, term.Co) and t.attr is None:
+                return "co " + core._name(t.fn)
+            if isinstance(t, term.Red) and t.first is None and t.statistic is None and t.groups == 1:
+                return f"red {core._name(t.how)} {_list(map(axis, t.over))} 0 0 1 1"
+            if isinstance(t, term.Stop):
+                return "stop"
+            return "const " + _number(q) if (q := number(t)) is not None else "?"
         if isinstance(t, term.Input):
             k = t.index
             producer = op.inputs[k].producer
@@ -215,6 +226,8 @@ def _encode(op, out, floors, ceilings, precision):
         return "?"
 
     def args(t):
+        if op is None:
+            return t.operands
         if isinstance(t, term.Red) and t.first is not None:
             return t.arg, t.first
         if isinstance(t, term.Fold):
@@ -227,7 +240,8 @@ def _encode(op, out, floors, ceilings, precision):
 
     wire = _list(f"{instruction(t)} {_list(index[a] for a in args(t))}" for t in nodes)
     axes = " ".join(_list(map(axis, t.labels)) for t in nodes)
-    return nodes, f"{len(op.inputs)} {len(labels)} {wire} {axes}", labels
+    arity = len(op.inputs) if op is not None else 0
+    return nodes, f"{arity} {len(labels)} {wire} {axes}", labels
 
 
 @lru_cache(maxsize=16384)

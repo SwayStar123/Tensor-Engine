@@ -454,12 +454,12 @@ def _joined(kinds: list[frozenset]) -> frozenset:
     if not kinds:
         return frozenset()
     every = frozenset.intersection(*kinds)
-    if len(kinds) > 1 and POSITION not in every:
-        # A broadcast shift must be harmless on every use. POSITION accepts any feature support.
-        required = [broadcasts(k) for k in kinds if POSITION not in k and ANY not in k]
-        if required and all(required):
-            rows = frozenset(op for shifts in required for shift in shifts for op in shift.rows)
-            every = (every - broadcasts(every)) | {BroadcastShift(rows)}
+    if len(kinds) > 1 and POSITION not in every and any(broadcasts(k) for k in kinds):
+        # POSITION allows every feature, FEATURES allows a scalar. Intersect the actual
+        # supports, not sets of downstream consumers (bounded by rank even on a shared DAG).
+        supports = [next((s.allowed for s in broadcasts(k)), frozenset()) for k in kinds if not k & {ANY, POSITION}]
+        if supports and all(k & {ANY, POSITION, FEATURES} or broadcasts(k) for k in kinds):
+            every = (every - broadcasts(every)) | {BroadcastShift(frozenset.intersection(*supports))}
     return every | frozenset.union(*kinds) & {LOCAL} if every - {LOCAL} else every
 
 

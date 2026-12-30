@@ -176,6 +176,14 @@ def rowDirection : Parser String := do
   if factors.length != p.nodes.length || !(← get).isEmpty then throw "invalid factor evidence"
   return bit (direction p ⟨axes, factors.toArray, base⟩)
 
+def sources : Parser String := do
+  let p ← program
+  if !(← get).isEmpty then throw "trailing input"
+  let ns := p.nodes.toArray
+  let reads := readNodes ns p.labels
+  return " ".intercalate ((List.range ns.size).filterMap fun i =>
+    (sourceAt ns reads i).map fun (s,k) => s!"{i} {s} {",".intercalate (k.map toString)}")
+
 def row : Parser String := do
   let p ← program
   let fixed ← repeatP (Prod.mk <$> nat <*> nat) (← nat)

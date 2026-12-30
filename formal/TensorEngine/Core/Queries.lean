@@ -77,6 +77,7 @@ def proved : List (String × List String) :=
    ("transport", ["TensorEngine.Core.Transport.analyse_sound"]),
    ("transport.fixes", ["TensorEngine.Core.Transport.fixes_sound"]),
    ("separate", ["TensorEngine.Core.Transport.separate_sound"]),
+   ("scalar.sources", ["TensorEngine.Core.Scalar.sourceAt_sound"]),
    ("scalar.row", ["TensorEngine.Core.Scalar.rowReply_sound"]),
    ("scalar.direction", ["TensorEngine.Core.Scalar.direction_sound"]),
    ("scalar.window", ["TensorEngine.Core.Scalar.windowGuard_sound"]),
@@ -210,6 +211,7 @@ def query (request : String) : Except String String :=
     | some "scalar" => ScalarApi.run.run' tokens.tail
     | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
     | some "scalar.pass" => ScalarKeysApi.restrictions.run' tokens.tail
+    | some "scalar.sources" => ScalarApi.sources.run' tokens.tail
     | some "scalar.row" => ScalarApi.row.run' tokens.tail
     | some "scalar.direction" => ScalarApi.rowDirection.run' tokens.tail
     | some "scalar.window" => ScalarApi.window.run' tokens.tail

@@ -413,7 +413,7 @@ def _fold(t, visit):
                    summary(fold.through, 2))
 
 
-def _coordinate(t, visit, local, region):
+def _coordinate(t, visit, local, region, row):
     from . import normalise, selection
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
@@ -423,7 +423,7 @@ def _coordinate(t, visit, local, region):
         s, v, *_ = parts
         return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
                        domain=lambda op: selection.applies(op, parts))
-    if block := program.block_softmax(t, visit):
+    if block := program.block_softmax(t, visit, row):
         return block
     if pair := softmax_parts(t):
         x, axis = pair
@@ -469,15 +469,16 @@ def _coordinate(t, visit, local, region):
             if fn == "mul" and y is _constant(ONE_):
                 require(args[1].table, t, "a fixed multiplier contract for the whole table")
             return Reading(t, args, transfer=_binary(fn, x, y))
+    require(t.attr is None, t, "the same computation and labelled axes in the expanded definition")
     require(False, t, "a coordinatewise value, finite-change and adjoint claim on this range")
 
 
-def _instruction(t, visit, local, region):
+def _instruction(t, visit, local, region, row):
     match t:
         case term.Input():
             return Reading(t, transfer=_port(t.index))
         case term.Co():
-            return _coordinate(t, visit, local, region)
+            return _coordinate(t, visit, local, region, row)
         case term.Rec():
             from .scan import rank_one, unroll
             transition = rank_one(t)
@@ -579,7 +580,9 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
             t = proposal
         else:
             sources.clear()
+    from . import rows
     tables = _tables(t)
+    quotients = rows.sources(t)
 
     cuts, boundaries = regions.cuts(t)
     # A join has graph operands, not a single scalar law. Keep arithmetic and registered leaves
@@ -619,7 +622,7 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
             require(False, node, "a separate graph instruction for a shared expression")
         if node not in known:
             cell = (Reading(node, transfer=_constant(ONE_), table=True) if node in tables else
-                    _instruction(node, lambda x: visit(_peer_source(x)), local, region))
+                    _instruction(node, lambda x: visit(_peer_source(x)), local, region, quotients.get(node)))
             if cell.materialize:
                 carriers.add(cell.resource)
             if isinstance(node, term.Co) and node.fn in ("mul", "div") and any(x in tables for x in node.args):
@@ -636,7 +639,13 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
                 cell = replace(cell, build=reflect)
             known[node] = cell if cell.node is original else replace(cell, original=original)
         return known[node]
-    result = visit(t)
+    try:
+        result = visit(t)
+    except DerivationError as error:
+        from .. import core
+        if not core.available() and rows.candidate(t):
+            raise DerivationError(f"{error}\n{core.UNAVAILABLE.name}: cannot establish exponential rows") from error
+        raise
     if local and bounded:
         require(result.transfer is not None and result.transfer.stated is _fixed_stated, t,
                 "a multiplier contract for the whole fixed expression")

@@ -111,18 +111,6 @@ def agrees(cell, actual, op):
     if not core.available():
         return False
 
-    # On a direct unsunk row the verified quotient also equals the bare one over these exact axes
-    # (rowReply_sound, RowShift at offset zero). Keep the same wire and metadata checks.
-    from .rows import row
-    if (r := row(op, term.Defn(actual))) and r.ordered and r.shift:
-        e = term.co("exp", r.scores)
-        bare = term.co("div", e, term.red("sum", r.axes, e))
-        labels.clear()
-        inverse.clear()
-        seen.clear()
-        if same(bare, source):
-            return True
-
     labels.clear()
     inverse.clear()
     if not same(actual.labels, source.labels):
@@ -159,6 +147,15 @@ def agrees(cell, actual, op):
     local = _local(source, ports, leaves)
     if local is None:
         return False
+    # sourceAt_sound and rowReply_sound (zero offset): both real quotients use the very same
+    # finite scores and axes. The executed term is the stable one, not a literal unshifted exp.
+    from .rows import row, sources
+    if (r := row(op, term.Defn(actual))) and r.ordered and r.shift:
+        if cut := sources(local).get(local):
+            score, axes = cut
+            return (isinstance(score, term.Input) and score.index == r.direct
+                    and score.labels == tuple(labels[l] for l in r.scores.labels)
+                    and axes == tuple(labels[l] for l in r.axes))
     # A fixed scale's literal is carried by the execution context, not the Fac instruction.
     if "base_factor" in op.attrs and op.factor == ONE:
         actual = _local(actual, {x: term.Const((), op.attrs["base_factor"]) if isinstance(x, term.Fac) else x

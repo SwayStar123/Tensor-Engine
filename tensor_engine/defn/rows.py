@@ -70,7 +70,25 @@ def _ask(wire):
     return core.ask("scalar.row " + wire)
 
 
+@fact
+def sources(out):
+    """Real exponential quotients before layout binding (sourceAt_sound). Other computations
+    are opaque scores. Nonempty axes are a requirement, checked on the actual bound kernel."""
+    from .correspondence import labelled
+    if not core.available() or not candidate(out):
+        return {}
+    nodes = term.walk(out)
+    if not all(map(labelled, nodes)):
+        return {}
+    nodes, wire, labels = program(None, term.Defn(out))
+    reply = iter(core.ask(f"scalar.sources {wire}").split())
+    ordered = tuple(labels)
+    return {nodes[int(i)]: (nodes[int(s)], tuple(ordered[int(k)] for k in ks.split(",")))
+            for i, s, ks in zip(reply, reply, reply, strict=True)}
+
+
 def row(op, defn, graph=None, *, varies=()):
+    """The bound row. Its shift bit is for this exact support (by default a scalar)."""
     if not core.available() or not candidate(defn.out):
         return None
     return _row(op, defn, graph, tuple(varies))

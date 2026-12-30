@@ -538,3 +538,37 @@ def test_block_softmax_rechecks_the_row_in_every_rule_direction(monkeypatch):
     assert KEY_COUNT_SCORE_RATE in of(op).stated(op)
     monkeypatch.setattr(core, "_LIB", None)
     replay(core.UNAVAILABLE.name)
+
+
+def test_a_bias_must_be_invisible_on_every_consumer_row():
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.objectives import CROSS_ENTROPY
+    g = Graph()
+    d = g.dim("d", width=1, base_size=4)
+    h = g.linear(g.input("x", g.dim("in", base_size=3), encoding="dense"), d, "W_in")
+    scores = g.bias(g.bias(h, "scalar", ()), "vector", (d,))
+    port = t.Input((t.B, t.P, t.feature(d)), 0)
+    joint = g.define(_row(port, port.labels[1:]), (scores,), "joint")
+    both = g.add(joint, g.feature_softmax(scores, d, "feature"))
+    g.loss(g.linear(both, g.dim("out", base_size=3), "W_out"), CROSS_ENTROPY)
+    result = derive_for(g, ADAM)
+    assert result.unstepped.keys() == {"scalar"}
+    assert result.stepped == {"W_in", "vector", "W_out"}
+
+
+def test_the_block_reader_uses_the_same_score_port_through_inverse_and_log_products():
+    from tensor_engine.primitives import of
+    import torch
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    a = g.input("x", d, encoding="dense")
+    x = t.Input((t.B, t.P, t.feature(d)), 0)
+    total = t.red("sum", x.labels[1:], t.co("exp", x))
+    e = t.co("exp", x)
+    z = torch.tensor([[[1000., 999.], [998., 1002.]]])
+    forms = (t.co("mul", t.co("reciprocal", total), e),
+             t.co("mul", e, t.co("pow", total, t.Const((), -1))),
+             t.co("exp", t.co("sub", x, t.co("log", total))))
+    for i, out in enumerate(forms):
+        op = g.define(t.Defn(out), (a,), f"form{i}").producer
+        torch.testing.assert_close(of(op).run(op, [z], None, None), z.flatten(1).softmax(-1).view_as(z))

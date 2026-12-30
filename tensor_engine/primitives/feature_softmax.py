@@ -25,9 +25,8 @@ import numpy as np
 from .. import core, provenance, rulelang
 from ..assumptions import KEY_COUNT_SCORE_RATE, SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
-from ..defn import rows, term
+from ..defn import rows, scalar, term
 from ..defn.memo import term_for
-from ..defn.correspondence import labelled, reduction_axes
 from ..exponents import ONE, is_mono
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import OpBound, const, extent
@@ -84,11 +83,11 @@ class FeatureSoftmax(Primitive):
             for (axis, n), e in zip(fixed, current, strict=True):
                 if isinstance(e, Count) and labels[axis].dim is None:
                     labels[axis] = replace(labels[axis], extent=n if n is not None else e.expr)
-            out = _bind_row(op.attrs["row"], tuple(labels))
-            denominator = out.args[1]
-            if (reduction_axes(denominator) != over.axes or not all(
+            row = op.attrs["row"]
+            if (len(row.labels) != over.rank or _source_axes(row) != over.axes or not all(
                     _same_extent(op.counts, a, b) for a, b in zip(current, over.extents, strict=True))):
                 raise DerivationError("softmax reduction does not match the executed axes and counts")
+            out = term.softmax(term.Input(tuple(labels), 0), tuple(labels[i] for i in over.axes))
         elif "groups" not in op.attrs:
             along = term.feature(op.attrs["over"], attr=("over", 0))
             scores = term.Input(term.laid_out(x, (*features[:-1], along)), 0)
@@ -190,10 +189,17 @@ class FeatureSoftmax(Primitive):
             if _verified_row(op, definition).flat[0]:
                 return [ALL]
             labels = definition.out.labels
-            kinds = {BroadcastShift(frozenset({op}))}
-            for kind, sort in ((POSITION, term.FEATURE), (FEATURES, term.POSITION)):
-                if _verified_row(op, definition, tuple(l for l in labels if l.sort == sort)).shift:
-                    kinds.add(kind)
+            features = tuple(l for l in labels if l.sort == term.FEATURE)
+            positions = tuple(l for l in labels if l.sort == term.POSITION)
+            # Ask for the whole support, not just its individual axes. Subsets are broadcasts of it.
+            allowed = frozenset(l for l in features if _verified_row(op, definition, (l,)).shift)
+            if not _verified_row(op, definition, tuple(allowed)).shift:
+                raise DerivationError("cannot establish the joint broadcast shift")
+            kinds = {BroadcastShift(allowed)}
+            if len(allowed) == len(features):
+                kinds.add(POSITION)
+            if _verified_row(op, definition, positions).shift:
+                kinds.add(FEATURES)
             return [passes(out) | kinds]
         return [passes(out) | {FEATURES} | ({ANY} if over.extent == 1 else set())]
 
@@ -351,43 +357,19 @@ def _verified_row(op, definition, varies=()):
             and r.axes == tuple(definition.out.labels[i] for i in over.axes)
             and sum((a.terms for a in r.axes), ONE) == over.size):
         raise DerivationError("block softmax needs a verified direct row over the bound axes")
+    if not scalar.divisor(op, definition, ()):
+        raise DerivationError("block softmax needs finite logits and a nonempty denominator")
     return r
 
 
-def _check_row(row):
-    from ..defn.program import block_source
-    source = block_source(row)
-    if not (isinstance(source, term.Input) and source.index == 0 and not source.one_hot and all(
-            labelled(n) and not (isinstance(n, term.Co) and n.attr is not None
-                                 or isinstance(n, term.Red) and n.first is not None) for n in term.walk(row))):
+def _source_axes(row):
+    cut = rows.sources(row).get(row)
+    if not cut:
         raise DerivationError("need the same computation as an exponential row over one input")
-
-
-def _bind_row(row, labels):
-    """Rebind the local DAG to the graph's counts, including on Graph.along."""
-    _check_row(row)
-    if len(row.labels) != len(labels):
-        raise DerivationError("unverified softmax block layout")
-    binding = dict(zip(row.labels, labels, strict=True))
-    wired = {}
-    for node in term.walk(row):
-        match node:
-            case term.Input():
-                y = term.Input(labels, 0)
-            case term.Co(fn=fn, args=args):
-                y = term.co(fn, *(wired[a] for a in args))
-            case term.Stop(arg=a):
-                y = term.Stop(wired[a])
-            case term.Red(how=how, over=over, arg=a):
-                y = term.red(how, tuple(binding[l] for l in over), wired[a], "denominator" if how == "sum" else None)
-            case _:
-                raise DerivationError("unbound softmax row")
-        wired[node] = y
-    out = wired[row]
-    # The bare quotient is the same real function, not an instruction to overflow its exp.
-    # correspondence.agrees checks the unshifted form against the source via rowReply_sound.
-    logits = out.args[0].args[0]
-    return term.softmax(logits, out.args[1].over) if isinstance(logits, term.Input) else out
+    source, axes = cut
+    if not (isinstance(source, term.Input) and source.index == 0 and not source.one_hot and source.labels == row.labels):
+        raise DerivationError("need the same computation as an exponential row over one input")
+    return tuple(source.labels.index(l) for l in axes)
 
 
 def _position_count(counts, x, axis, entry):
@@ -439,11 +421,10 @@ def _sizes(x, counts, axes):
 def block(graph, x, name, row):
     """A local normalisation read by `program.block_softmax`, over axes of the bound tensor."""
     _require_core()
-    _check_row(row)
+    axes = _source_axes(row)
     layout = x.physical_layout
     if layout is None or len(layout) != len(row.labels):
         raise DerivationError(f"{name}: need distinct softmax axes in a verified layout")
-    axes = reduction_axes(row.args[1])
     over = Reduction.of(graph, _sizes(x, graph.counts, axes), name, (axes, len(layout)))
     return _build(graph, x, over, name, row=row)
 

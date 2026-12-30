@@ -255,7 +255,8 @@ def divides (prog : Array Node) (i : Nat) : Bool :=
 
 /-- One exponential over one denominator, in either order. -/
 def quotient (prog : Array Node) (i : Nat) : Option (Nat × Nat) :=
-  match productFactors prog prog.size i with
+  -- Each product/division adds at least one factor. Two factors need only the root and its children.
+  match productFactors prog 2 i with
   | some [.exp a, .inv d] | some [.inv d, .exp a] => some (a, d)
   | _ => none
 

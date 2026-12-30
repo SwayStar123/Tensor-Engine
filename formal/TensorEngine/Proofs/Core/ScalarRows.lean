@@ -328,6 +328,21 @@ private theorem factors_value (v : RowRun p k n ρ) (u : ρ) (j : Fin n) :
       obtain ⟨x,hx,xpos⟩ := pos d (by simp)
       simp [inverse_value v hd u j hx xpos.ne',Factor.value,hx]
 
+private theorem quotient_value (v : RowRun p k n ρ) (u : ρ) (j : Fin n) {i a d den}
+    (hq : quotient p.nodes.toArray i = some (a,d))
+    (hd : v.value d u j = some den) (pos : 0 < den) :
+    v.value i u j = some ((Factor.exp a).value v u j / den) := by
+  have inv : ∀ fs, (fs = [.exp a, .inv d] ∨ fs = [.inv d, .exp a]) →
+      ∀ d', Factor.inv d' ∈ fs → ∃ x, v.value d' u j = some x ∧ 0 < x := by
+    rintro fs (rfl|rfl) d' mem <;> simp at mem <;> subst mem <;> exact ⟨den,hd,pos⟩
+  unfold quotient at hq
+  split at hq <;> try contradiction
+  all_goals
+    cases hq
+    rename_i hf
+    rw [factors_value v u j _ _ _ hf (inv _ (by simp))]
+    simp [Factor.value,hd,div_eq_mul_inv,mul_comm]
+
 /-- The denominator sums shifted exponentials (and the sink's): defined and nonnegative. -/
 private theorem denominator_value {r : RowSite} {a d m total} (h : RowLinks p r a d m total)
     (v : RowRun p r.axes n ρ) (u : ρ) (j : Fin n) : ∃ den : ℝ, v.value d u j = some den ∧ 0 ≤ den := by
@@ -354,18 +369,7 @@ private theorem weight_value {r : RowSite} {a d m total} (h : RowLinks p r a d m
     rfl
   obtain ⟨den,hd,nn⟩ := denominator_value h v u j
   have pos : 0 < den := lt_of_le_of_ne nn fun z => v.rowDenominator _ _ _ _ _ h.row h.product u j (z ▸ hd)
-  have inv : ∀ fs, (fs = [.exp a, .inv d] ∨ fs = [.inv d, .exp a]) →
-      ∀ d', Factor.inv d' ∈ fs → ∃ x, v.value d' u j = some x ∧ 0 < x := by
-    rintro fs (rfl|rfl) d' mem <;> simp at mem <;> subst mem <;> exact ⟨den,hd,pos⟩
-  have hq := h.product
-  unfold quotient at hq
-  split at hq <;> try contradiction
-  all_goals
-    cases hq
-    rename_i hf
-    refine ⟨den,hd,pos,?_⟩
-    rw [factors_value v u j _ _ _ hf (inv _ (by simp)),← num]
-    simp [Factor.value,hd,div_eq_mul_inv,mul_comm]
+  exact ⟨den,hd,pos,by rw [quotient_value v u j h.product hd pos,num]⟩
 
 private theorem Shared.constant {i} (h : Shared p i k) (v : RowRun p k n ρ)
     (u : ρ) (a b : Fin n) : v.value i u a = v.value i u b := by
@@ -578,6 +582,45 @@ private theorem shift_sound {r : RowSite} {size e m d sink} {varies : List Nat} 
   simp_rw [same, Real.exp_add, ← Finset.sum_mul]
   rw [mul_div_mul_right _ _ (Real.exp_ne_zero (-shift)),mul_div_mul_right _ _ (Real.exp_ne_zero (offset j))]
 
+/-- The unbound arithmetic cut. It asserts an identity on finite real scores, not that
+    unshifted exponentiation is a safe floating-point program. -/
+theorem sourceAt_sound {i x}
+    (hit : sourceAt p.nodes.toArray (readNodes p.nodes.toArray p.labels) i = some (x,k))
+    (v : RowRun p k n ρ) (u : ρ) (scores : Fin n → ℝ)
+    (finite : ∀ j, v.value x u j = some (scores j)) (j : Fin n) :
+    v.value i u j = some (Real.exp (scores j) / ∑ a, Real.exp (scores a)) := by
+  unfold sourceAt at hit
+  split at hit
+  · cases hit
+    obtain ⟨_,_,_,_,sink,_,f⟩ := rowAt_sound (p := p) (r := ⟨i,x,k,false⟩) (by assumption) n
+    have empty : sink = none := by
+      have flag : sink.isSome = false := f.1
+      cases sink <;> simp_all only [Option.isSome_some, Bool.true_eq_false]
+    obtain ⟨shift,den,_,eq,values⟩ := f.2 v u j
+    have val := (values j).2.2
+    rw [eq] at val
+    simpa only [empty,Option.elim_none,add_zero,finite,mass,Option.bind_some,Option.map_some,Option.elim_some,
+      sub_eq_add_neg,Real.exp_add,← Finset.sum_mul,mul_div_mul_right _ _ (Real.exp_ne_zero (-shift))] using val
+  · simp only [Option.bind_eq_bind,Option.bind_eq_some_iff] at hit
+    obtain ⟨⟨a,d⟩,hq,red,hred,hit⟩ := hit
+    split at hit <;> try contradiction
+    simp only [Option.bind_eq_some_iff] at hit
+    obtain ⟨e,he,hit⟩ := hit
+    split at hit <;> try contradiction
+    simp only [Option.bind_eq_some_iff] at hit
+    obtain ⟨_,guarded,hit⟩ := hit
+    cases hit
+    simp only [guard,Bool.and_eq_true,beq_iff_eq] at guarded
+    split at guarded <;> try contradiction
+    obtain ⟨rfl,_⟩ := ‹a = x ∧ _›
+    have hd : v.value d u j = some (∑ l, Real.exp (scores l)) := by
+      rw [v.sum _ _ _ _ hred]
+      simp only [v.exp _ _ he,finite,Option.elim_some,Option.getD_some]
+    have pos : 0 < ∑ l, Real.exp (scores l) :=
+      Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨j,Finset.mem_univ _⟩
+    rw [quotient_value v u j hq hd pos]
+    simp [Factor.value,finite]
+
 /-- The selected site really is the quotient with this score node, axes and
     sink flag, and a reported direct input is bound to the same score node. -/
 def Recognized (p : Program) (r : RowReply) : Prop :=
@@ -780,8 +823,7 @@ example : (rowSite maskedLogRow).map RowSite.weight = some 5 ∧ Nonempty (RowRu
       · simpa [hq] using small i lt
       · have none : maskedLogRow.nodes.toArray[i]? = none :=
           Array.getElem?_eq_none (by simp [maskedLogRow]; omega)
-        rw [quotient,show maskedLogRow.nodes.toArray.size = 8 + 1 from rfl] at hq
-        simp [productFactors,none,inverse] at hq
+        simp [quotient,productFactors,none,inverse] at hq
     simp [four,maskedLogValue]
   all_goals
     intro i
