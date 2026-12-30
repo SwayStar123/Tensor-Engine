@@ -513,6 +513,8 @@ def test_block_softmax_declares_the_stable_row_even_for_extreme_bare_logits():
     torch.testing.assert_close(model, actual)
     torch.testing.assert_close(torch.autograd.grad(model, z, seed)[0], torch.autograd.grad(actual, z, seed)[0])
     assert rule.normalisation(op) == (d.size, (0,))
+    with pytest.raises(DerivationError, match="bind singleton"):
+        rule.run(op, [z[:, :1]], None, None)
     # Even after subtracting the max, an equal-logit row can overflow a half sum.
     from tensor_engine.defn.run import node_value
     half = torch.zeros(1, 32768, 2, dtype=torch.float16)

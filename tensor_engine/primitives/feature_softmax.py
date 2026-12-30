@@ -109,6 +109,9 @@ class FeatureSoftmax(Primitive):
             if isinstance(over, Reduction):
                 if xs[0].ndim != over.rank or any(n is not None and xs[0].shape[i] != n for i, n in fixed):
                     raise DerivationError("block softmax requires its declared physical extents")
+                if any(n is None and xs[0].shape[i] < 2 for i, n in fixed):
+                    raise DerivationError("block softmax needs at least two entries on each unbound axis; "
+                                          "bind singleton extents before derivation")
                 end = tuple(range(-len(over.axes), 0))
                 block = xs[0].movedim(over.axes, end)
                 from ..defn.run import float_work
@@ -146,8 +149,12 @@ class FeatureSoftmax(Primitive):
         if _over(op) == ():
             return coupled_examples(op)
         stated = super().own_stated(op, assumptions)
-        if isinstance(op.attrs["over"], Reduction) and KEY_COUNT_SCORE_RATE not in stated:
-            stated += (KEY_COUNT_SCORE_RATE,)
+        over = op.attrs["over"]
+        if isinstance(over, Reduction):
+            if KEY_COUNT_SCORE_RATE not in stated:
+                stated += (KEY_COUNT_SCORE_RATE,)
+            if None in over.fixed_extents(op.counts.position_extents):
+                stated += (UNBOUND_AXES,)
         return stated + (COUPLED_ROWS,) if couples_slots(op) else stated
 
     def own_gains(self, op):
@@ -454,12 +461,14 @@ def _check_joint_paths(x):
         return
     seen_params = table("score parameters")
     steps = _upstream(x, known)
-    # A single certified prefix with no possible storage overlap is one source. If several
-    # cones might overlap, send all edges rather than assuming independent lineages.
-    boundary = {t.producer for step in steps for t in step.inputs if t.producer in known}
+    # Previously certified disjoint prefixes are opaque inputs. Expand a new frontier together
+    # once; a repeated storage name also requires checking the actual edges across the frontier.
+    frontiers = table("joint score prefixes")
+    boundary = frozenset(t.producer for step in steps for t in step.inputs if t.producer in known)
     params = {step.param.name for step in steps if step.param is not None and step.param.trainable}
-    if len(boundary) > 1 or (boundary and params and not evidence.proves(
-            "apart", *evidence.supports(params, seen_params))):
+    previous = (seen_params.get(p) for p in params)
+    if (len(boundary) > 1 and boundary not in frontiers
+            or boundary and params and not evidence.proves("apart", *evidence.supports(params, previous))):
         steps = _upstream(x)
     ids = {x.producer: 0}
 
@@ -480,7 +489,8 @@ def _check_joint_paths(x):
                               "an intermediate or parameter")
     # Edge uniqueness also holds in every upstream subgraph.
     known.update(dict.fromkeys(steps))
-    seen_params.update(dict.fromkeys(params))
+    seen_params.update((p, p) for p in params)
+    frontiers[boundary] = True
 
 
 @dependent
@@ -507,6 +517,12 @@ def joint_growth(x: Tensor, over: Dim | Reduction) -> str | None:
                 return (f"a sum of {source.length} terms computing its logits "
                         f"({op.kind} {op.output.name}'s {source.what}) grows along {axis}, on which its size changes")
     return None
+
+
+UNBOUND_AXES = Stated(
+    "block softmax support",
+    "Each normalized axis without a fixed declared extent has at least two entries at execution. "
+    "Declare singletons before derivation so the gradient cuts include them.")
 
 
 COUPLED_ROWS = Stated(
