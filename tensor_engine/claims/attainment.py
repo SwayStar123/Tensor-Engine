@@ -922,20 +922,15 @@ def _attain_lean(claim: str, how: str, detail: str) -> str:
     if how == "exact":
         return f".lower {_string(claim)}" if claim in CLAIMS else ".direct"
     if how in ("lower", "conditional"):
-        name = detail.partition(" given ")[0]
-        if name not in CLAIMS:
-            raise ValueError(f"{claim} row: {how} by {name!r}, not a claim")
-        return f".lower {_string(name)}"
+        return f".lower {_string(CLAIMS[detail.partition(' given ')[0]].name)}"
     return ".upper"
 
 
 def _role_lean(role: str) -> str:
     """A role (`render_role`'s text, after its ``in<name>: `` slot or ``emit <channel>: ``) as `Core/Role.lean`'s `Role`."""
     head, _, body = role.rpartition(": ")
-    slot = _IN_SLOT.fullmatch(head)
     channel = head.removeprefix("emit ") if head.startswith("emit ") else None
-    if head and slot is None and channel is None:
-        raise ValueError(f"role {role!r}: its head is neither a slot nor an emission")
+    slot = None if channel is not None or not head else _IN_SLOT.fullmatch(head)[1]
     factors = []
     for token in ([] if body == "1" else re.findall(r"[+-]?[^+-]+", body)):
         sign, power, name = _FACTOR.fullmatch(token).groups()
@@ -944,7 +939,7 @@ def _role_lean(role: str) -> str:
                 else f".{_ATOMS[name]}")
         factors.append(f"({atom}, {'-' if sign == '-' else ''}{power or 1})")
     fields = ([] if channel is None else [f"channel := some {_string(channel)}"]) + \
-        ([] if slot is None else [f"slot := some {_operand_lean(slot[1])}"]) + [f"factors := [{', '.join(factors)}]"]
+        ([] if slot is None else [f"slot := some {_operand_lean(slot)}"]) + [f"factors := [{', '.join(factors)}]"]
     return "{ " + ", ".join(fields) + " }"
 
 
