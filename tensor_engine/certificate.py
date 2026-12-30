@@ -303,7 +303,19 @@ class Trainer:
         return f" adRun={run} adBatch={source} adSchedule={schedule} adClip={clip} adSetup={setup}", fields
 
 
-def _trainer_fields(d, op, groups, enc):
+def _floor_policy(traced: Traced, op: Op) -> str:
+    """Bind all probe observations in trace order, with the expected number from the builds."""
+    count = len(traced.forward.probes.models) if traced.forward is not None else 0
+    rows = [str(count)]
+    for point, eps, src, gain, out, device in traced.rms_probes.get(op.output.name, ()):
+        coords = ",".join(str(Fraction(x)) for x in point)
+        mode = "runtime" if eps is None else str(Fraction(eps))
+        dtypes = ["-" if t is None else str(t).removeprefix("torch.") for t in (src, gain, out)]
+        rows.append(":".join([coords, mode, *dtypes, device]))
+    return ";".join(rows)
+
+
+def _trainer_fields(d, op, groups, enc, traced):
     fields = {}
     if op.param is not None and op.param.name in groups:
         fields = groups[op.param.name].copy()
@@ -312,6 +324,12 @@ def _trainer_fields(d, op, groups, enc):
         # The effective init carries n^(-r), independently of the storage gauge.
         divisor = "_" if sigma is None else -sigma.at(enc.weights) - factor.at(enc.weights)
         fields["adGauge"] += f":{divisor}"
+        if is_lookup_input(op.inputs[0]):
+            options = op.attrs.get("embedding", {})
+            pad = options.get("padding_idx")
+            freq = int(options.get("scale_grad_by_freq", False))
+            sparse = int(op.output.name in traced.sparse_lookups)
+            fields["adLookup"] = f"scatter:{'-' if pad is None else index(pad)}:{freq}:{sparse}"
     if op.output in d.graph.objectives:
         obj = d.graph.objectives[op.output]
         fields["adReduction"] = f"{obj.features}:{obj.positions}:{obj.batch}"
@@ -326,6 +344,7 @@ def _trainer_fields(d, op, groups, enc):
         *_, floor, clamp = projection
         # The dtype default is a positive constant, not the trace dtype's epsilon.
         if not clamp and floor.value is not None:
+            fields["adFloorPolicy"] = _floor_policy(traced, op)
             if floor.value is machine_epsilon:
                 fields["adFloor"] = "runtime"
             else:
@@ -333,7 +352,8 @@ def _trainer_fields(d, op, groups, enc):
     return fields
 
 
-def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zeros: dict[str, bool], groups=None) -> list[str]:
+def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zeros: dict[str, bool],
+                groups=None, trainer: Trainer | None = None) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
     read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `vt` is the
     op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`; `ord`
@@ -376,8 +396,8 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
                 "noise": primitives.of(op).noise_channel(op) or "-"}
         # its declared depth, not `vocabulary.attr`'s earliest-layer read: the core checks that (`Core/DepthRead.lean`)
         fields = {**head, **op_fields(op, a, enc), "depth": opt(op.attrs.get("depth"), enc), **lookup_counts(op, enc)}
-        if groups is not None:
-            fields.update(_trainer_fields(d, op, groups, enc))
+        if trainer is not None:
+            fields.update(_trainer_fields(d, op, groups, enc, trainer.traced))
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += stream_lines(graph)
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
@@ -631,7 +651,7 @@ def emit(run: Callable, optimizer=None, *, trainer: Trainer | None = None) -> tu
             axis = lex.axis if isinstance(lex.axis, str) else "ray"
             weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
             enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
-            lines = graph_lines(derivation, lex.variables, enc, zero_params, zeros, groups)
+            lines = graph_lines(derivation, lex.variables, enc, zero_params, zeros, groups, trainer)
             binding = trajectory + f" adUnscaled={monos(unscaled, enc)}" if trainer is not None else ""
             lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
                       f"assume {_assume(derivation.assumptions, enc)}{binding}",

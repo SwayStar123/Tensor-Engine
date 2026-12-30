@@ -2190,11 +2190,13 @@ Lean itself, which is noncomputable over ℝ).
   `graph_participates` gives loss paths for all parameter sites. `Plan.train_eq`, `raw_eq`, `Realizes.decoded`
   simulate tiled rows and both histories. `Realizes.raw_vjp` identifies the valued product edges;
   `Closed.floor_readings` gives the same powers for every positive width-independent runtime RMS floor
-  (bound literals stay exact). `Gate.edge_limit` and `edge_bounds` need joint support for positivity.
-- Proved in Lean (no credit change): `AdamLink` checks valued fixed-head maps and both VJPs
-  (`Link.Match.sound`, `compileLinked_sound`, `Linked.trained`), extending real SSA for closed powers
-  and masked exponentials. `Plan.dense_forward`, `dense_transpose`, `dense_step` gather rectangular
-  tiles. `compileBound` reads the digest-bound `adFactor` emitted from the traced score multiplier.
+  (bound literals stay exact). `bindSite_lookup` requires plain scatter-add. `checkFloorPolicy_sound` gives
+  RMS policy agreement on the recorded probes, not beyond. `Gate.edge_limit` and `edge_bounds` need
+  joint support for positivity.
+- Proved in Lean (no credit change): `AdamLink` checks local SSA constructor rules. `Link.Match.sound`
+  and `Linked.trained` identify compiled values and VJPs at every positive runtime floor, using
+  real extensions for closed powers and masks. `Plan.dense_forward`, `dense_transpose`, `dense_step`
+  gather rectangular tiles. `compileBound` reads the traced score multiplier `adFactor`.
 - [ ] Traced Adam products: bind each changing batch,
   prove `Plan.Realizes` for the trainer and joint support for `limitW`. No GIA discharge.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
