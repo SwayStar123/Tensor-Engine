@@ -10,7 +10,7 @@ from .reads import valued
 from .scalar import _nonempty
 
 
-def _slope(out, base, *, source=True):
+def _fact(out, base, *, source=True):
     axes = base.labels
     ports = {base: term.Input(axes, 0)}
     local = _local(out, ports, limit=256)
@@ -58,28 +58,52 @@ def _slope(out, base, *, source=True):
     op = SimpleNamespace(inputs=(shape,), output=shape, attrs={})
     wire, _ = valued(op, term.Defn(local), "", axes=axes)
     reply = core.ask(f"row.slope {len(axes) - 1} {wire}")
-    return None if reply == "_" else Fraction(*map(int, reply.split()))
+    if reply == "_":
+        return None
+    tag, num, den = reply.split()
+    return tag, Fraction(int(num), int(den))
+
+
+def _supported(axes):
+    return (axes and axes[-1].sort == term.FEATURE and _nonempty(axes[-1]) and len(set(axes)) == len(axes)
+            and all(not l.packed and l.sort in (term.FEATURE, term.POSITION, term.BATCH)
+                    and (l.sort != term.FEATURE or l.dim is not None) for l in axes))
 
 
 def _proposal(out, candidates):
-    if not out.labels:
-        return out
-    axis = out.labels[-1]
-    if (axis.sort != term.FEATURE or not _nonempty(axis) or len(set(out.labels)) != len(out.labels)
-            or any(l.packed or l.sort not in (term.FEATURE, term.POSITION, term.BATCH)
-                   or l.sort == term.FEATURE and l.dim is None for l in out.labels)):
+    if not _supported(out.labels):
         return out
     for base in candidates:
         if base.labels != out.labels:
             continue
-        q = _slope(out, base)
-        if q is None or float(q) != q:
+        fact = _fact(out, base)
+        if fact is None or fact[0] != "p":
+            continue
+        _, q = fact
+        if float(q) != q:
             continue
         logits = base if q == 1 else term.co("mul", base, term.Const((), float(q)))
-        proposal = term.softmax(logits, axis)
-        if _slope(proposal, base, source=False) == q:
+        proposal = term.softmax(logits, out.labels[-1])
+        if _fact(proposal, base, source=False) == fact:
             return proposal
     return out
+
+
+def _fixed_rows(root):
+    """Only materialise surviving reductions: a larger cut may consume a fixed jet internally."""
+    from .rules import softmax_parts
+    changed = {}
+    for x in term.walk(root):
+        y = rebuild(x, changed) if any(a in changed for a in x.operands) else x
+        if isinstance(y, term.Red) and (pair := softmax_parts(y.arg)):
+            base, axis = pair
+            if (_supported(base.labels) and axis == base.labels[-1] and y.over == (axis,)
+                    and _fact(y, base) == ("f", 1)):
+                zero = term.Const(base.labels, 0., like=base)
+                y = term.co("add", term.red("mean", y.over, zero), term.Const((), 1.))
+        if y is not x:
+            changed[x] = y
+    return changed.get(root, root)
 
 
 def stable(root):
@@ -98,7 +122,8 @@ def stable(root):
         ports[x] = (*common, z) if number(x) is None else ()
         if z is not x:
             changed[x] = z
-    if changed:
+    result = _fixed_rows(changed.get(root, root))
+    if result is not root:
         from .program import _source_scales
         _source_scales(root)
-    return changed.get(root, root)
+    return result

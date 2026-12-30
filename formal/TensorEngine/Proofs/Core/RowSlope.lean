@@ -156,7 +156,7 @@ lemma uniform {n : Nat} (hn : n < t.term.nodes.size) (hk : k ∉ t.labelsOf n) :
 
 lemma atNode_ok (hk : 0 < env.ext k) {n : Nat} (hn : n < t.term.nodes.size) {r : Fact}
     (hr : atNode t k n = some r) :
-    Good env k (port env d (t.labelsOf t.term.root)) (jet t env d) (jet t env d n) r := by
+    Good env k (port env d (portLabels k (t.labelsOf t.term.root))) (jet t env d) (jet t env d n) r := by
   induction n using Nat.strong_induction_on generalizing r with
   | h n ih =>
     have hs := step_ok t ht hn hr
@@ -190,7 +190,7 @@ lemma atNode_ok (hk : 0 < env.ext k) {n : Nat} (hn : n < t.term.nodes.size) {r :
     · split at hs <;> rename_i hv <;> simp [guard, Option.bind_eq_some_iff] at hs
       obtain ⟨⟨rfl, hls⟩, f, ha, rfl⟩ := hs
       have H := recs _ (by simp [Node.operands]) ha
-      have hu := uniform (x := port env d (t.labelsOf t.term.root)) t ht env d hn
+      have hu := uniform (x := port env d (portLabels k (t.labelsOf t.term.root))) t ht env d hn
         (k := k) (by simp [Valued.labelsOf, Node.labels, he, hls])
       rename_i how
       cases how <;> cases f <;> try exact hu
@@ -201,22 +201,36 @@ lemma atNode_ok (hk : 0 < env.ext k) {n : Nat} (hn : n < t.term.nodes.size) {r :
         simpa [Good, reduction, Valued.step, Valued.tstep, he, hv, totalJet, reduce, jet]
           using (congrArg (totalJet env k) H).trans (simplex hk _)
 
+lemma result_ok (hk : 0 < env.ext k) {r : Fact} (hr : result k t = some r) :
+    Good env k (port env d (portLabels k (t.labelsOf t.term.root))) (jet t env d)
+      (jet t env d t.term.root) r := by
+  apply atNode_ok t ht env d hk (t.evaluable_root ht)
+  cases he : (facts k t).getD t.term.root none <;>
+    simp [result, he, guard, Option.bind_eq_some_iff] at hr
+  obtain ⟨_, _, rfl⟩ := hr
+  exact he
+
+theorem fixed_sound {q : ℚ} (hr : result k t = some (.fixed q)) (hk : 0 < env.ext k) :
+    t.eval env = (fun _ => (q : ℝ)) ∧ ∀ dy, Reads dy (· ∈ t.labelsOf t.term.root) →
+      t.vjp env dy = (fun _ => 0) := by
+  have H (δ : Dir) := Prod.mk.inj
+    (show jet t env δ t.term.root = literal q from result_ok t ht env δ hk hr)
+  refine ⟨(H (Dir.single 0 [])).1, fun dy hd => ?_⟩
+  funext δ
+  rw [t.vjp_eq ht env hd, (H δ).2, pair_zero_right]
+
 omit ht
 
 theorem same_sound {a b : Valued} (ha : a.evaluable) (hb : b.evaluable)
     (hl : a.labelsOf a.term.root = b.labelsOf b.term.root) {q : ℚ}
-    (sa : slope k a = some q) (sb : slope k b = some q) (hk : 0 < env.ext k) :
+    (sa : result k a = some (.probability q)) (sb : result k b = some (.probability q))
+    (hk : 0 < env.ext k) :
     a.eval env = b.eval env ∧ ∀ dy, Reads dy (· ∈ a.labelsOf a.term.root) →
       a.vjp env dy = b.vjp env dy := by
-  have ok (u : Valued) (hu : u.evaluable) (s : slope k u = some q) (δ : Dir) :
+  have ok (u : Valued) (hu : u.evaluable) (s : result k u = some (.probability q)) (δ : Dir) :
       jet u env δ u.term.root =
-        norm env k (single .exp (scaled (port env δ (u.labelsOf u.term.root)) q)) := by
-    cases he : (facts k u).getD u.term.root none with
-    | none => simp [slope, he, guard] at s
-    | some f =>
-      cases f <;> simp [slope, he, guard, Option.bind_eq_some_iff] at s
-      obtain ⟨_, _, rfl⟩ := s
-      exact atNode_ok u hu env δ hk (u.evaluable_root hu) he
+        norm env k (single .exp (scaled (port env δ (portLabels k (u.labelsOf u.term.root))) q)) :=
+    result_ok u hu env δ hk s
   have H (δ : Dir) := Prod.mk.inj (show jet a env δ a.term.root = jet b env δ b.term.root by
     rw [ok a ha sa, ok b hb sb, hl])
   refine ⟨(H (Dir.single 0 [])).1, fun dy hd => ?_⟩

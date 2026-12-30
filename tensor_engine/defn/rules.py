@@ -471,6 +471,7 @@ def _coordinate(t, visit, local, region):
 
 
 def _instruction(t, visit, local, region):
+    from .. import core
     match t:
         case term.Input():
             return Reading(t, transfer=_port(t.index))
@@ -484,7 +485,9 @@ def _instruction(t, visit, local, region):
                            domain=lambda op: transition.matches(op, t))
         case term.Stop(arg=x):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.stop_gradient(a, n), stopped())
-        case term.Const(value=0, like=term.Input() as x):
+        case term.Const(value=0, like=term.Term() as x):
+            require(isinstance(x, term.Input) or core.available(), t,
+                    core.UNAVAILABLE.name + ": cannot bind a compound shape witness")
             return Reading(t, (visit(x),), lambda g, n, k, a: g.zero(a, n), zero())
         case term.Const() | term.Buf():
             if local:
@@ -502,7 +505,8 @@ def _instruction(t, visit, local, region):
         case term.Ein(args=(_, _)):
             return _contraction(t, t, visit)
         case term.Red(how="sum" | "mean", groups=1) if t.over:
-            from .. import core
+            pair = softmax_parts(t.arg)
+            require(not pair or pair[1] not in t.over, t, "a certified simplex reduction with zero pull")
             require(t.how == "sum" or core.available(), t,
                     core.UNAVAILABLE.name + ": cannot establish mean correspondence")
             return Reading(t, (visit(t.arg),), program.reduction(t))
@@ -563,10 +567,15 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     regions.validate_inputs(t)
     nodes = term.walk(t)
     scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
+    premises = ()
     if not local and not scoped and any(isinstance(x, term.Red) for x in nodes):
+        from ..assumptions import ROW_SLOPE_ARITHMETIC
         from .row_slope import stable
-        t = stable(t)
-        nodes = term.walk(t)
+        proposal = stable(t)
+        if proposal is not t:
+            premises = (ROW_SLOPE_ARITHMETIC,)
+            t = proposal
+            nodes = term.walk(t)
     ports, paths = regions.registry_paths(t)
     known, sources = {}, {}
     carriers = set()
@@ -650,8 +659,8 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     if not local and any(isinstance(v, term.Param) for v in nodes):
         # Only ports visited by the arithmetic reader are free to allocate; opaque cuts own their internals.
         carriers.update(program.scaled_shifts(term.walk(t)).intersection(known))
-    if carriers:
-        result = replace(result, carriers=frozenset(carriers))
+    if carriers or premises:
+        result = replace(result, carriers=frozenset(carriers), premises=premises)
     if local and result.build is None:
         ports = {x.index: cell for x, cell in known.items() if isinstance(x, term.Input)}
         result = replace(result, operands=tuple(ports[i] for i in sorted(ports)))

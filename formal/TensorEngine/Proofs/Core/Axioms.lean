@@ -85,6 +85,7 @@ namespace TensorEngine.Core
 #print axioms Alternating.check_sound
 #print axioms Term.Canonical.equivalent_sound
 #print axioms Term.RowSlope.same_sound
+#print axioms Term.RowSlope.fixed_sound
 #print axioms Degree.ray_sound
 #print axioms Degree.exact_sound
 #print axioms Degree.floor_sound

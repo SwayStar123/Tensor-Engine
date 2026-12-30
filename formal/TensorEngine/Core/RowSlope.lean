@@ -48,9 +48,13 @@ def eligible (t : Valued) (a b : Nat) : Fn → Bool
   | .sub => projection t a b
   | _ => true
 
+-- A reduction root has already dropped the trailing row axis.
+def portLabels (k : Nat) (ls : List Nat) : List Nat :=
+  if k ∈ ls then ls else ls ++ [k]
+
 def step (k : Nat) (t : Valued) (f : Nat → Option Fact) (n : Nat) : Option Fact :=
   match t.nd n with
-  | .input 0 ls => if ls = t.labelsOf t.term.root then some (affine 1) else none
+  | .input 0 ls => if ls = portLabels k (t.labelsOf t.term.root) then some (affine 1) else none
   | .leaf _ => match t.val n with
     | .lit q => some (fixed q)
     | _ => none
@@ -80,20 +84,28 @@ def facts (k : Nat) (t : Valued) : Array (Option Fact) :=
   (List.range t.term.nodes.size).foldl
     (fun vs n => vs.push (bounded (step k t (vs.getD · none) n))) #[]
 
-def slope (k : Nat) (t : Valued) : Option Rat := do
-  let vs := facts k t
-  guard (vs.all Option.isSome)
-  let some (.probability q) := vs.getD t.term.root none | none
+def exportable : Fact → Bool
   -- Hoist only binary contractions: never magnify a common offset or
   -- change the significand of a normal input when moving a temperature.
-  guard (q.num == 1 && q.den == 2 ^ q.den.log2)
-  return q
+  | .probability q => q.num == 1 && q.den == 2 ^ q.den.log2
+  | .fixed _ => true
+  | _ => false
+
+def result (k : Nat) (t : Valued) : Option Fact := do
+  let vs := facts k t
+  guard (vs.all Option.isSome)
+  let r ← vs.getD t.term.root none
+  guard (exportable r)
+  return r
 
 def query : Protocol.Parser String := do
   let k ← Protocol.nat
   let t ← Valued.parse
   if t.evaluable then
-    if let some q := slope k t then return s!"{q.num} {q.den}"
+    match result k t with
+    | some (.probability q) => return s!"p {q.num} {q.den}"
+    | some (.fixed q) => return s!"f {q.num} {q.den}"
+    | _ => pure ()
   return "_"
 
 end TensorEngine.Core.Term.RowSlope

@@ -18,6 +18,7 @@ from .correspondence import agrees, labelled, placed, reduction_axes
 from .reads import CONSTRUCTORS
 
 if TYPE_CHECKING:
+    from ..assumptions import Stated
     from .rules import Transfer
 
 
@@ -46,6 +47,7 @@ class Reading:
     materialize: bool = False
     carriers: frozenset = frozenset()
     domain: Callable | None = None
+    premises: tuple[Stated, ...] = ()
 
     @property
     def source(self):
@@ -61,7 +63,9 @@ class Reading:
             expanded, lifted = _carriers(self.source, self.carriers)
             if lifted:
                 from .rules import read
-                return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
+                rebound = read(expanded)
+                rebound = replace(rebound, premises=self.premises + rebound.premises)
+                return rebound.bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
         values = {}
         resources = set()
         number = 0
@@ -137,6 +141,7 @@ class Reading:
             # A chart checks its original execution first. Also certify any folded arithmetic
             # before committing the expanded graph.
             _source_scales(self.source)
+            graph.stated.extend(p for p in self.premises if p not in graph.stated)
             return y
         except Exception:
             del graph.ops[before:]
