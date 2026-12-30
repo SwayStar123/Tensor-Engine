@@ -65,7 +65,7 @@ def paths : Parser (Option Choices) := do
   | "reduce" =>
     let xs ← moved
     let deps ← ids
-    return some (xs.map fun x => reduce x deps)
+    return some (reduce xs deps)
   | "join" => return some (joined (← repeatP moved (← nat)) (← ids))
   | "mul" | "sq" | "div" | "add" | "sub" =>
     let xs ← choices

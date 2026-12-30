@@ -171,6 +171,28 @@ theorem positive_sound {xs : Origin} (ok : positive xs)
   have : Nonempty (Fin xs.length) := Fin.pos_iff_nonempty.mp (List.length_pos_iff.mpr ok.1)
   exact Finset.sum_pos (fun i _ => law i (ok.2 _ (List.get_mem xs i))) Finset.univ_nonempty
 
+/-- The selected branch may be different at each reduced index.
+    A positive aggregate covers every such selection on a nonempty fibre. -/
+theorem aggregate_sound (xs : Choices) (deps : List Nat) {n : Nat} [NeZero n]
+    (part : Fin n → Origin) (choice : ∀ i, part i ∈ xs)
+    (value : Fin n → ℝ) (law : ∀ i, positive (part i) → 0 < value i) :
+    (∀ k, k ∈ sources (aggregate xs deps) ↔ ∃ x ∈ xs, ∃ a ∈ x, k ∈ sources a) ∧
+    ((aggregate xs deps).reduced = true ↔ deps = [] ∨ ∃ x ∈ xs, ∃ a ∈ x, a.reduced = true) ∧
+    ((aggregate xs deps).pos → 0 < ∑ i, value i) := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro k
+    change k ∈ sources (scalar none xs.flatten) ↔ _
+    rw [(scalar_sound _ _).1]
+    simp only [List.mem_flatten]
+    grind
+  · change (deps.isEmpty || (scalar none xs.flatten).reduced) = true ↔ _
+    rw [Bool.or_eq_true, (scalar_sound _ _).2.1]
+    simp only [List.mem_flatten, show deps.isEmpty = true ↔ deps = [] by cases deps <;> simp]
+    grind
+  · intro ok
+    simp only [aggregate, Bool.and_eq_true, List.all_eq_true] at ok
+    exact Finset.sum_pos (fun i _ => law i (ok.2 _ (choice i))) Finset.univ_nonempty
+
 /-- At the same assignment, each ordinary factor is positive. A lookup
     has a nonnegative selector with a hit in the contraction fibre. No
     contraction, including one with unit weights, loses an input mark. -/

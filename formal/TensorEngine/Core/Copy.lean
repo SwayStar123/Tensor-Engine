@@ -132,11 +132,18 @@ def reindex (x : Origin) (refs : List (List Nat)) (inserts : Bool) :=
   x.map fun a => { a with direct := false, pos := a.pos && !inserts, profile := refs.map fun (src : List Nat) =>
     src.isEmpty || src.any fun i => a.profile[i]?.getD true }
 
-/-- Only a reduction on copied axes transports its summand as a value.
-    Other reductions retain possible sources, but do not add a mark. -/
-def reduce (x : Origin) (deps : List Nat) :=
-  if deps.isEmpty then x.map fun a => { a with reduced := true, direct := false }
-  else [{ scalar none x with pos := positive x }]
+/-- A reduction can read several blocks of a join. Take all their
+    possible sources and marks, but only their common positivity witness. -/
+def aggregate (xs : List Origin) (deps : List Nat) : Ray :=
+  let x := scalar none xs.flatten
+  { x with reduced := deps.isEmpty || x.reduced, pos := !xs.isEmpty && xs.all positive }
+
+/-- Only a reduction of one resolved expression along copied axes
+    transports its individual signed summands. -/
+def reduce (xs : List Origin) (deps : List Nat) :=
+  if deps.isEmpty && xs.length == 1 && !xs.flatten.any Ray.block then
+    xs.map fun x => x.map fun a => { a with reduced := true, direct := false }
+  else [[aggregate xs deps]]
 
 /-- A join selects one block, not all rays of all blocks at once. Check
     possible pairs separately: an impossible cross term cannot witness
