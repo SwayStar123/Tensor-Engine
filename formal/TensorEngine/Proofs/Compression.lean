@@ -403,12 +403,8 @@ lemma sum_sq_integral {Ω : Type*} [MeasureSpace Ω] {d : ℕ} (P : Fin d → Ω
     (hint : ∀ c c', Integrable (fun ω => P c ω * P c' ω))
     (hdiag : ∀ c, ∫ ω, P c ω * P c ω = m) (hoff : ∀ c c', c ≠ c' → ∫ ω, P c ω * P c' ω = ρ ^ 2) :
     ∫ ω, (∑ c, P c ω) ^ 2 = (d : ℝ) * m + (d : ℝ) * ((d : ℝ) - 1) * ρ ^ 2 := by
-  have e : ∀ ω, (∑ c, P c ω) ^ 2 = ∑ c, ∑ c', P c ω * P c' ω := fun ω => by
-    rw [sq, Finset.sum_mul_sum]
-  simp_rw [e]
-  rw [integral_finsetSum _ fun c _ => integrable_finsetSum _ fun c' _ => hint c c']
-  have h : ∀ c, ∫ ω, ∑ c', P c ω * P c' ω = ρ ^ 2 * d + (m - ρ ^ 2) := fun c => by
-    rw [integral_finsetSum _ fun c' _ => hint c c']
+  rw [Gram.expand_sum P hint]
+  have h : ∀ c, ∑ c', ∫ ω, P c ω * P c' ω = ρ ^ 2 * d + (m - ρ ^ 2) := fun c => by
     have hc : ∀ c', ∫ ω, P c ω * P c' ω = ρ ^ 2 + (if c = c' then m - ρ ^ 2 else 0) := fun c' => by
       by_cases hcc : c = c'
       · subst hcc

@@ -32,7 +32,7 @@ theorem sde_steps_scaling_holds : sde_steps_scaling := by
 
 theorem sde_gradient_noise_identity_holds : sde_gradient_noise_identity := by
   intro Ω _ _ n s ξ hn hL2 hind hmean hvar
-  have h := second_moment_weighted n s ξ (fun _ => ((n : ℝ))⁻¹) hL2 hind hmean hvar
+  have h := Gram.second_moment_orth s ξ (fun _ => ((n : ℝ))⁻¹) hL2 (Gram.orth_of_iIndepFun ξ hL2 hind hmean) hvar
   have hint : ∀ ω, (((n : ℝ))⁻¹ * ∑ j, ξ j ω) ^ 2 = (∑ j, ξ j ω * ((n : ℝ))⁻¹) ^ 2 := by
     intro ω
     rw [← Finset.sum_mul, mul_comm]

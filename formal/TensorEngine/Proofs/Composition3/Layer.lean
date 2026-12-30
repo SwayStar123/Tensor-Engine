@@ -112,7 +112,7 @@ theorem layer_second_moment {a : ℕ} (k s : ℝ) (R Y : Fin a → Ω → ℝ) (
     (hY : ∀ j, MemLp (Y j) 2) (hRY : IndepFun (fun ω j => R j ω) (fun ω j => Y j ω))
     (hunc : ∀ j j', j ≠ j' → ∫ ω, R j ω * R j' ω = 0) (hvar : ∀ j, ∫ ω, (R j ω) ^ 2 = s ^ 2) :
     ∫ ω, ((∑ j, R j ω * Y j ω) * k) ^ 2 = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, Y j ω ^ 2) := by
-  have key := second_moment_indep_uncorrelated Y R hY hR hRY.symm hunc
+  have key := Gram.expand_indep_orth Y R hY hR hRY.symm hunc
   calc ∫ ω, ((∑ j, R j ω * Y j ω) * k) ^ 2
       = ∫ ω, k ^ 2 * (∑ j, Y j ω * R j ω) ^ 2 := by
         congr 1; ext ω
