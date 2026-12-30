@@ -104,6 +104,9 @@ EXECUTABLE = {
                    ("Traced", "stock", "codegen"), None),
         "ray_limits": ("free", None, _first(lambda r, d: replace(r, ray_limits=(RayLimit(
             "planted", WIDE, "planted excluded ray"),))), EVERY, "outside the rule domain"),
+        # read by the param groups alone, which every consumer builds; init and multipliers hold where it binds
+        "step_limits": ("free", None, _first(lambda r, d: replace(r, step_limits=(RayLimit(
+            "planted", WIDE, "planted excluded step"),))), EVERY, "planted excluded step"),
         "past_crossover": ("free", None, _first(lambda r, d: replace(r, past_crossover=(PAST,))), EVERY,
                            "lr undetermined past crossover"),
         "refused": ("free", None, _first(lambda r, d: replace(r, refused=("planted",))), EVERY,
@@ -270,6 +273,7 @@ def _fixtures():
     """(derivation, optimizer, export options) of rendered sets where each executable field takes a non-default value
     somewhere."""
     from tests.test_batch_duration import mlp, ranged
+    from tests.test_context_count import SEQ, _block
     from tests.test_decay_reading import RUNS, _derived
     from tests.test_frontend import _trace_head
     from tests.test_norm_eps_dominance import _scaled_mlp
@@ -283,7 +287,7 @@ def _fixtures():
         (_routed()[1], ADAM, {}), (derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM), ADAM, {}),
         (derive_for(mlp(biases=False), coupled), coupled, {"training": ranged(Mono.of(tokens="-1/2"))}),
         (derive_for(_trace_head(True).graph, ADAM), ADAM, {}), (_qualified(), ADAM, {}),
-        (derive_for(joint_router(), ADAM), ADAM, {}),
+        (derive_for(joint_router(), ADAM), ADAM, {}), (derive_for(_block(SEQ, SEQ), ADAM), ADAM, {}),
         (derive_for(joint_router().along(EMPIRICAL_RAY), ADAM), ADAM, {})]
 
 
