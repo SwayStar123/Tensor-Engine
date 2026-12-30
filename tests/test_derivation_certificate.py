@@ -1529,8 +1529,8 @@ def test_a_gate_after_a_norm_floor_reads_its_cotangent_through_the_master_theore
 @needs_core
 @pytest.mark.parametrize("cancelled", [False, True])
 def test_a_gate_after_a_norm_needs_a_live_leading_coordinate(cancelled):
-    """A silu gate's derivative vanishes at a fixed point: a gate argument whose leading coordinate may cancel (A - A,
-    kink-free) gets no gradient mark."""
+    """A gate argument with only `bounded` support (A - A, kink-free) could freeze at a zero of the gate's derivative,
+    so it gets no gradient mark (conservative: silu'(0) = 1/2); its forward marks are unchanged."""
     from tensor_engine.defn import reads, term
 
     g = Graph()
@@ -1547,6 +1547,9 @@ def test_a_gate_after_a_norm_needs_a_live_leading_coordinate(cancelled):
         lines = _with_fields(lines, "gate", vt=certificate.token(wire), vd=vd)
     r, = certificate.check([certificate.rebound(e, lines)])
     assert ("A" in r.limit["gradient"][0]) is not cancelled, r.limit
+    assert "A" in r.limit["forward"][0], r.limit
+    if cancelled:
+        assert r.limit["gradient"][2] == "no registered cotangent has direct-seed or gate support", r.limit
 
 
 @needs_core

@@ -169,7 +169,7 @@ theorem Prog.Env.frozen (h : p.Env μ) : p.Frozen μ :=
   ⟨h.unshared, h.gaussFwd, h.kappa, h.loss, h.noKink, fun _ hs => Prog.seed_lead h hs _ (Prog.coord_mom_y h hs)⟩
 
 /-- At fixed moments an affine leading coordinate can reach the open
-    interval of nonzero derivative. Its slope need not be independent of
+    set of nonzero derivative. Its slope need not be independent of
     the other coordinates, nor does the cotangent need to be independent. -/
 theorem Support.Holds.gate_pos {a : ℕ} {rank : Fin a → ℕ} {x : (Fin a → ℝ) → ℝ} {s : Support}
     (h : s.Holds rank x) (hs : s.leading = true) (k : Kernel)
