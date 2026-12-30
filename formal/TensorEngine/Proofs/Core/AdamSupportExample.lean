@@ -160,7 +160,7 @@ private def md : Cert.GOp :=
 def trainedBlock : Closed := residualBlock md
 
 local notation "Q" => Closed.plan trainedBlock
-local notation "Lib" => (Closed.library trainedBlock (fun _ => ⟨1,one_pos⟩))
+local notation "Lib" => (Closed.library trainedBlock (fun _ => Subtype.mk 1 one_pos))
 
 def product : (Q).Key := ⟨5, by change 5 < 10; decide⟩
 

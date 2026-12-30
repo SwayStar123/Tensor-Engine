@@ -553,7 +553,7 @@ private def problem : Stream.Closed :=
 
 private def data : (problem md).family.Windows := fun t _ _ => if t.val = 0 then (0 : Fin 2) else (1 : Fin 2)
 
-local notation "L" => (Stream.Closed.libraries (problem md) (data md) fun _ => ⟨1,one_pos⟩)
+local notation "L" => (Stream.Closed.libraries (problem md) (data md) fun _ => Subtype.mk 1 one_pos)
 local notation "P" => Stream.panel (Stream.Closed.family (problem md)) (data md) 0
 
 private def key (k : Fin 3) : (P).Key := k
