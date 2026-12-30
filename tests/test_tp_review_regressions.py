@@ -1072,6 +1072,9 @@ def test_a_kinked_map_is_floored_where_its_taylor_series_is_wrong():
     zero_row = Series.of(x0 * row) + Series.of(x1 * row).scale(1.0, half)
     step = smooth(lambda a: (a > 0).double(), [zero_row.floored(Floor(Fraction(-3, 2)))], [None], kink=Kink(0, (0.0,)))
     assert step.floor.order == Fraction(-1, 4)
+    unknown = Series(floor=Floor(half))      # nothing known: every coordinate may sit on the kink
+    base = [torch.zeros(3, dtype=torch.float64)]
+    assert smooth(torch.nn.functional.relu6, [unknown], [None], like=base, kink=Kink(0, (0.0,))).floor.order == 0
     graph = Graph()
     d = graph.dim("d")
     layout = Layout(graph, {"d": 3}, 1)
