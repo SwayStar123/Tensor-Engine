@@ -97,7 +97,7 @@ lemma fresh_four_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (T : ((Fin k 
   have hw := hLLN _ (PLx.norm_pow (k := k) (4 * p + 3))
   have hU : CvP μ (fun n ω => Bc * ((∑ i, (1 + ‖G n ω i‖) ^ (4 * p + 3 + 1)) / n) * (1 / (n : ℝ))) 0 :=
     (((CvP.const (μ := μ) Bc).mul hw).mul
-      (cvp_of_tendsto tendsto_one_div_atTop_nhds_zero_nat)).congr_lim (by simp)
+      (CvP.of_tendsto tendsto_one_div_atTop_nhds_zero_nat)).congr_lim (by simp)
   refine cvp_zero_of_dom one_pos hvh hU (fun n ω hω => ?_)
   have hvl : vh n ω < q + 1 := by linarith [(abs_lt.1 hω).2]
   have hx : ∀ i, |Real.sqrt (G n ω i, vh n ω).2| ≤ R := fun i => by

@@ -1,5 +1,6 @@
 /- The `CvI` calculus only needs closure of the class of bad-event probabilities.
    For a null class such as a rate ideal it implies convergence in probability; `CvI ProbRate` is `CvP`. -/
+import Mathlib.MeasureTheory.Constructions.BorelSpace.Real
 import TensorEngine.Proofs.Programs.Rate.Ideal
 
 open MeasureTheory Filter Topology

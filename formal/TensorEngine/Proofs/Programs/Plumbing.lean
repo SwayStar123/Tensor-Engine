@@ -150,6 +150,21 @@ lemma CvP.congr_ae {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (h : ∀ᶠ n in atTop,
   (hX ε hε).congr' (h.mono fun n hn => measure_congr (Filter.eventuallyEq_set.2
     (hn.mono fun ω hω => by simp only [Set.mem_ofPred_eq, hω])))
 
+/-- Observables equal at all large n have the same limit in probability. -/
+lemma CvP.congr_ev {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (h : ∀ᶠ n in atTop, ∀ ω, X n ω = Y n ω) (hX : CvP μ X c) :
+    CvP μ Y c :=
+  hX.congr_ae (h.mono fun _ hn => ae_of_all _ hn)
+
+/-- A deterministic convergent sequence converges in probability. -/
+lemma CvP.of_tendsto {e : ℕ → ℝ} {c : ℝ} (h : Tendsto e atTop (𝓝 c)) : CvP μ (fun n _ => e n) c := by
+  intro ε hε
+  refine tendsto_const_nhds.congr' ?_
+  filter_upwards [h.eventually (Metric.ball_mem_nhds c hε)] with n hn
+  have : {_ω : Ω n | ε ≤ |e n - c|} = ∅ := by
+    ext
+    simpa [Real.dist_eq] using hn
+  simp [this]
+
 /-- A variable dominated on events of probability → 1 by one vanishing in probability vanishes in probability. -/
 lemma cvp_zero_of_le_on {Y Z : ∀ n, Ω n → ℝ} {G : ∀ n, Set (Ω n)} (hZ : CvP μ Z 0)
     (hG : Tendsto (fun n => μ n (G n)ᶜ) atTop (𝓝 0)) (h : ∀ᶠ n in atTop, ∀ ω ∈ G n, |Y n ω| ≤ Z n ω) :

@@ -18,26 +18,6 @@ section Util
 
 variable {M : ℕ}
 
-lemma cvp_of_tendsto {e : ℕ → ℝ} {c : ℝ} (h : Tendsto e atTop (𝓝 c)) :
-    CvP (fun n => matsLaw M n) (fun n _ => e n) c := by
-  intro ε hε
-  refine tendsto_const_nhds.congr' ?_
-  filter_upwards [h.eventually (Metric.ball_mem_nhds c hε)] with n hn
-  have : {Ws : Idx M n → ℝ | ε ≤ |e n - c|} = ∅ := by
-    ext Ws
-    simpa [Real.dist_eq] using hn
-  simp [this]
-
-lemma cvp_congr_ev {X Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} {c : ℝ} (hXY : ∀ᶠ n in atTop, ∀ Ws, X n Ws = Y n Ws)
-    (h : CvP (fun n => matsLaw M n) X c) : CvP (fun n => matsLaw M n) Y c := by
-  intro ε hε
-  refine (h ε hε).congr' ?_
-  filter_upwards [hXY] with n hn
-  have : {Ws : Idx M n → ℝ | ε ≤ |X n Ws - c|} = {Ws | ε ≤ |Y n Ws - c|} := by
-    ext Ws
-    simp only [Set.mem_ofPred_eq, hn Ws]
-  rw [this]
-
 lemma cvp_zero_of_msToZero {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} (h : Stab.MsToZero V) :
     CvP (fun n => matsLaw M n) (fun n Ws => Stab.ms (V n Ws)) 0 := by
   intro ε hε
@@ -229,13 +209,13 @@ lemma block_empUI (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzW
       gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws i s else 0) := by
   refine Stab.empUI_of_tendsto _ (fun R => ρ (P.outC s) * blockLimit (toBlock P d hD hdD) K
     (classTest P d hdD (P.outC s) (fun u => max (u s ^ 2 - R ^ 2) 0))) (fun R ε hε => ?_) (fun η hη => ?_)
-  · have h1 := (cvp_of_tendsto (M := P.M) (H.r2 (P.outC s))).mul
+  · have h1 := (CvP.of_tendsto (μ := fun n => matsLaw P.M n) (H.r2 (P.outC s))).mul
       (cvp_block P d hD hdD hφ H K (P.outC s) (fun u => max (u s ^ 2 - R ^ 2) 0) 1 (Stab.pseudoLipschitz_cutoff s R))
     have key : CvP (fun n => matsLaw P.M n) (fun w Ws => (∑ i : Fin w, max (((if (i : ℕ) < blkSize P d μ w (P.outC s)
         then gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws i s else 0)) ^ 2 - R ^ 2) 0) / w)
         (ρ (P.outC s) * blockLimit (toBlock P d hD hdD) K
           (classTest P d hdD (P.outC s) (fun u => max (u s ^ 2 - R ^ 2) 0))) := by
-      refine cvp_congr_ev (Eventually.of_forall fun w Ws => ?_) h1
+      refine CvP.congr_ev (Eventually.of_forall fun w Ws => ?_) h1
       have hnw := H.le2w w (P.outC s)
       rw [cAvg_eq_gvarsT P (blkSize P d μ) (H.le2w w) Ws K (P.outC s) (fun u => max (u s ^ 2 - R ^ 2) 0)]
       have e1 : ∑ i : Fin w, max (((if (i : ℕ) < blkSize P d μ w (P.outC s)
@@ -399,8 +379,8 @@ lemma cvp_class_sum (hφ : ∀ k, ∃ L : NNReal, LipschitzWith L (P.φ k)) (H :
         f (fun t : Fin K => if P.outC t = c then gvarsT P.mat P.tr (cX P (blkSize P d μ)) w K Ws j t else 0)
         else 0) / w)
       (ρ c * blockLimit (toBlock P d hD hdD) K (classTest P d hdD c f)) := by
-  have h1 := (cvp_of_tendsto (M := P.M) (H.r2 c)).mul (cvp_block P d hD hdD hφ H K c f L hf)
-  refine cvp_congr_ev (Eventually.of_forall fun w Ws => ?_) h1
+  have h1 := (CvP.of_tendsto (μ := fun n => matsLaw P.M n) (H.r2 c)).mul (cvp_block P d hD hdD hφ H K c f L hf)
+  refine CvP.congr_ev (Eventually.of_forall fun w Ws => ?_) h1
   have hnw := H.le2w w c
   rw [cAvg_eq_gvarsT P (blkSize P d μ) (H.le2w w) Ws K c f]
   rw [sum_fin_lt hnw (fun j => f (fun t : Fin K => if P.outC t = c then
@@ -511,7 +491,7 @@ lemma input_close (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzW
           ((∑ j ∈ mmSet P d μ n1 (P.inC k) w, ‖(fun t : Fin k => if P.outC t = P.inC k then
             gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j t else 0)‖ ^ 2) / w))) ?_ ?_
   · -- convergence
-    have hT1 := (cvp_of_tendsto (M := P.M) ((hr1.const_mul (2 * σk ^ 2)).mul_const ((L : ℝ) ^ 2))).mul
+    have hT1 := (CvP.of_tendsto (μ := fun n => matsLaw P.M n) ((hr1.const_mul (2 * σk ^ 2)).mul_const ((L : ℝ) ^ 2))).mul
       (CvP.finset_sum (μ := fun n => matsLaw P.M n) (Finset.univ : Finset (Fin k))
         (X := fun (s : Fin k) (w : ℕ) (Ws : Idx P.M w → ℝ) => Stab.ms (fun i =>
           gvarsT P.mat P.tr (cX P n1) w k Ws i s - gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws i s))
@@ -521,16 +501,16 @@ lemma input_close (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzW
       have := ((ha1.sub ha2).pow 2).const_mul (2 * σk ^ 2)
       simpa using this
     have hY := cvp_class_sum P d hD hdD hφ H k (P.inC k) (fun u => P.φ k u ^ 2) _ (pl_sq_lip (P.φ k) hL)
-    have hT2 := (cvp_of_tendsto (M := P.M) hc2).mul hY
+    have hT2 := (CvP.of_tendsto (μ := fun n => matsLaw P.M n) hc2).mul hY
     have hZb : CvP (fun n => matsLaw P.M n) (fun w Ws =>
         2 * φ0 ^ 2 * (((mmSet P d μ n1 (P.inC k) w).card : ℝ) / w) + 2 * (L : ℝ) ^ 2 *
           ((∑ j ∈ mmSet P d μ n1 (P.inC k) w, ‖(fun t : Fin k => if P.outC t = P.inC k then
             gvarsT P.mat P.tr (cX P (blkSize P d μ)) w k Ws j t else 0)‖ ^ 2) / w)) (0 + 2 * (L : ℝ) ^ 2 * 0) :=
-      (cvp_of_tendsto (M := P.M) (by simpa using (card_frac P d H (P.inC k)).const_mul (2 * φ0 ^ 2))).add
+      (CvP.of_tendsto (μ := fun n => matsLaw P.M n) (by simpa using (card_frac P d H (P.inC k)).const_mul (2 * φ0 ^ 2))).add
         ((CvP.const (μ := fun n => matsLaw P.M n) (2 * (L : ℝ) ^ 2)).mul (cvp_mismatch P d hD hdD hd hφ H k (P.inC k)))
     have hc3 : Tendsto (fun w : ℕ => σk ^ 2 * ((w : ℝ) / blkSize P d μ w (P.colC (P.mat k)))) atTop
         (𝓝 (σk ^ 2 * (ρ (P.colC (P.mat k)))⁻¹)) := hr2.const_mul _
-    have hT3 := (cvp_of_tendsto (M := P.M) hc3).mul hZb
+    have hT3 := (CvP.of_tendsto (μ := fun n => matsLaw P.M n) hc3).mul hZb
     have := (hT1.add hT2).add hT3
     refine this.congr_lim ?_
     simp
@@ -706,7 +686,7 @@ lemma avg_close (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWit
     simpa using this
   -- (d) the rows [n1, μ d) of the block program carry vanishing mass
   have hd2 : CvP (fun n => matsLaw P.M n) (fun w Ws => Q2' w Ws - Q2 w Ws) 0 := by
-    have hY := (cvp_of_tendsto (M := P.M) (c := 0)
+    have hY := (CvP.of_tendsto (μ := fun n => matsLaw P.M n) (c := 0)
       (by simpa using (card_frac P d H c).const_mul (|f 0| + |L|))).add
       ((CvP.const (μ := fun n => matsLaw P.M n) (2 * |L|)).mul (cvp_mismatch P d hD hdD hd hφ H K c))
     refine cvp_zero_of_abs_le (hY.congr_lim (by simp)) (Eventually.of_forall fun w Ws => ?_)
@@ -746,9 +726,9 @@ lemma avg_close (hd : ∀ c, 0 < d c) (hφ : ∀ k, ∃ L : NNReal, LipschitzWit
   -- (f) normalise by the class size
   have hr : Tendsto (fun w : ℕ => (w : ℝ) / n1 w c) atTop (𝓝 (ρ c)⁻¹) := by
     simpa [inv_div] using (H.r1 c).inv₀ hρ.ne'
-  have hfin := (cvp_of_tendsto (M := P.M) hr).mul hQ1c
+  have hfin := (CvP.of_tendsto (μ := fun n => matsLaw P.M n) hr).mul hQ1c
   have hpos : ∀ᶠ w : ℕ in atTop, 0 < (n1 w c : ℝ) / w := (H.r1 c).eventually (lt_mem_nhds hρ)
-  refine cvp_congr_ev ?_ (hfin.congr_lim (by field_simp))
+  refine CvP.congr_ev ?_ (hfin.congr_lim (by field_simp))
   filter_upwards [hpos] with w hw Ws
   have hn0 : n1 w c ≠ 0 := fun h => by simp [h] at hw
   have hw0 : w ≠ 0 := fun h => by simp [h] at hw

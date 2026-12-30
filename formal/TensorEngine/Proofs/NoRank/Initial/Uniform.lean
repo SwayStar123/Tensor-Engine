@@ -146,7 +146,7 @@ private lemma average_subseq_center {k : ℕ → ℕ} (hk : StrictMono k)
       exact hδ
   have hP : CvP (matsLaw M) (fun n => T n (y n)) (t c) :=
     (master_random_scalars mat tr σ hφ hψ K (θ := fun n _ => y n) (θ0 := c)
-      (fun i => Blocks.cvp_of_tendsto ((tendsto_pi_nhds.1 hy) i))).2.1 h L p hh
+      (fun i => CvP.of_tendsto ((tendsto_pi_nhds.1 hy) i))).2.1 h L p hh
   let A (j : ℕ) := T (k j) (x j)
   let μ (j : ℕ) := matsLaw M (k j)
   have hA : CvP μ A (t c) := by

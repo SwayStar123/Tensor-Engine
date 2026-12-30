@@ -163,7 +163,7 @@ lemma driven_grow_tight (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.center
     have hlim : (∫ ξ, f ((fun b => p.mstar b), e.center) (p.row a ξ) ∂(stdPi a)) = Γ₀ i j := by
       apply integral_congr_ae
       exact Eventually.of_forall fun ξ => congrArg₂ (· * ·) (hxStar hi ξ) (hxStar hj' ξ)
-    refine cvI_of_widths W (fun n => hΓ n i j) ((hh.congr_lim hlim).congr fun n ω => ?_)
+    refine W.cvI (fun n => hΓ n i j) ((hh.congr_lim hlim).congr fun n ω => ?_)
     unfold Γ empGram ip f
     exact congrArg (· / (n : ℝ)) (Finset.sum_congr rfl fun t _ =>
       congrArg₂ (· * ·) (hxObs hi n ω t) (hxObs hj' n ω t))

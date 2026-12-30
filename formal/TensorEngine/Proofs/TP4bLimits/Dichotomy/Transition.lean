@@ -16,17 +16,6 @@ section Probability
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
 
-/-- A deterministic convergent sequence converges in probability. -/
-private theorem cvp_det {e : ℕ → ℝ} {c : ℝ} (h : Tendsto e atTop (𝓝 c)) :
-    CvP μ (fun n _ => e n) c := by
-  intro ε hε
-  refine tendsto_const_nhds.congr' ?_
-  filter_upwards [h.eventually (Metric.ball_mem_nhds c hε)] with n hn
-  have he : {_ω : Ω n | ε ≤ |e n - c|} = ∅ := by
-    ext ω
-    simpa [Real.dist_eq] using hn
-  simp [he]
-
 /-- Domination by a variable vanishing in probability. -/
 private theorem cvp_zero_of_le {Y Z : ∀ n, Ω n → ℝ} (hZ : CvP μ Z 0)
     (h : ∀ n ω, |Y n ω| ≤ Z n ω) : CvP μ Y 0 :=
@@ -413,7 +402,7 @@ private theorem drift_error (hW : CoordPL W) (hσ : σ ≠ 0)
       · have hρ0 : Tendsto ρ atTop (𝓝 0) :=
           (tendsto_rpow_neg_atTop (lt_of_le_of_ne hrad (Ne.symm h0))).comp tendsto_natCast_atTop_atTop
         simpa [ι, h0, hq] using (hρ0.abs.pow q).const_mul (|η| ^ q)
-    refine (((cvp_det hdet).mul (avgB (fun u => |lim u| ^ q) (plx_abs_pow hlim q))).congr
+    refine (((Programs.CvP.of_tendsto hdet).mul (avgB (fun u => |lim u| ^ q) (plx_abs_pow hlim q))).congr
       fun n ω => ?_).congr_lim (zero_mul _)
     rw [mul_div_assoc', Finset.mul_sum]
     refine congrArg (fun v : ℝ => v / n) (Finset.sum_congr rfl fun i _ => ?_)

@@ -229,22 +229,6 @@ theorem tState_eq_run (η y : ℝ) (T : ℕ) (Ws : Idx (tK T + 1) n → ℝ) (t 
       rw [he]
       rfl
 
-/-- Convergence to a constant transfers to the target of a measure-preserving map. -/
-theorem cvp_of_measurePreserving {Ω Ξ : ℕ → Type*}
-    [∀ n, MeasurableSpace (Ω n)] [∀ n, MeasurableSpace (Ξ n)]
-    (μ : ∀ n, Measure (Ω n)) (ν : ∀ n, Measure (Ξ n))
-    (φ : ∀ n, Ω n → Ξ n) (hφ : ∀ n, MeasurePreserving (φ n) (μ n) (ν n))
-    (f : ∀ n, Ξ n → ℝ) (hf : ∀ n, Measurable (f n)) (L : ℝ)
-    (h : CvP μ (fun n ω => f n (φ n ω)) L) : CvP ν f L := by
-  intro ε hε
-  have he (n : ℕ) : ν n {ω | ε ≤ |f n ω - L|} =
-      μ n {ω | ε ≤ |f n (φ n ω) - L|} := by
-    have hm : MeasurableSet {ω | ε ≤ |f n ω - L|} :=
-      measurableSet_le measurable_const (continuous_abs.measurable.comp ((hf n).sub_const L))
-    rw [← (hφ n).map_eq, Measure.map_apply (hφ n).measurable hm]
-    rfl
-  simpa only [he] using h ε hε
-
 @[fun_prop] lemma measurable_tanh : Measurable Real.tanh := by
   have he : Real.tanh = fun x => Real.sinh x / Real.cosh x :=
     funext Real.tanh_eq_sinh_div_cosh
@@ -319,12 +303,13 @@ theorem fixed_time_transport (η y : ℝ) (t : ℕ)
     (h : FixedTimeLimits η y) :
     CvP weightsLaw (fun _n w => netOut Real.tanh (run η y w t).W
       (run η y w t).U (run η y w t).v input) (fixedLimit η y t) := by
-  apply cvp_of_measurePreserving (fun n => matsLaw (tK t + 1) n) weightsLaw
-    (fun _ => init t) (measurePreserving_init t)
-    (fun n w => netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input)
-    (fun n => (measurable_out n).comp (measurable_run η y t n)) (fixedLimit η y t)
-  intro ε hε
-  simpa only [CvP, tState_eq_run, fixedLimit, input] using h t ε hε
+  have hX (n : ℕ) : Measurable fun w => netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input :=
+    (measurable_out n).comp (measurable_run η y t n)
+  have hφ := measurePreserving_init t
+  refine Rate.CvI.of_map_eq (I := Rate.ProbRate) (μ' := fun n => matsLaw (tK t + 1) n) hX
+    (fun n => (hX n).comp (hφ n).measurable) (fun n => ?_) fun ε hε => ?_
+  · rw [← (hφ n).map_eq, Measure.map_map (hX n) (hφ n).measurable]
+  · simpa only [CvP, tState_eq_run, fixedLimit, input] using h t ε hε
 
 end
 
