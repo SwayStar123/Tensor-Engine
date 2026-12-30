@@ -3,8 +3,7 @@
    assumptions. Source evaluation is by the graph's producer/consumer order,
    with Ops.linear/linearT, not AdamNet.pass or a limit at initialization. -/
 import TensorEngine.Proofs.Core.AdamCompile
-import TensorEngine.Proofs.AdamNet.GaugeExec
-import TensorEngine.Proofs.AdamNet.GaugeTransport
+import TensorEngine.Proofs.AdamNet.BatchLimit
 
 noncomputable section
 
@@ -175,6 +174,12 @@ def update (t : ℕ) : p.Weights n where
     adamW (p.cfg (g.eps / n)) (g.lr * s.rate t) (s.keep g.lr t) t
       (fun i _ => gradient lib S false k i i / n) (S.vec k)
 
+theorem update_eq (t : ℕ) : update lib S t = (net lib).stepW p.schedule t S := by
+  have hm := fun k i j => (grad_eq lib S k i j).1
+  have hv := fun k i => (grad_eq lib S k i i).2
+  simp only [update, hm, hv]
+  rfl
+
 variable (W : p.Tile → Fin n → Fin n → ℝ) (v : p.Tile → Fin n → ℝ)
 
 def train : ℕ → p.Weights n
@@ -195,10 +200,7 @@ theorem train_eq (t : ℕ) : train lib W v t = (net lib).runW p.schedule W v t :
     cases p.vstart k <;> rfl
   | succ t ih =>
     rw [train, Net.runW, ih]
-    have hm := fun k i j => (grad_eq lib ((net lib).runW p.schedule W v t) k i j).1
-    have hv := fun k i => (grad_eq lib ((net lib).runW p.schedule W v t) k i i).2
-    simp only [update, hm, hv]
-    rfl
+    exact update_eq lib _ t
 
 /-- Storage-scale weights and both histories, without assuming any
     extra gauge equations or restricting draws. -/
@@ -215,3 +217,101 @@ theorem trained_eq (T t : ℕ) (Z : Idx ((net lib).nMat T) n → ℝ) (a : p.Tag
   rfl
 
 end TensorEngine.Core.AdamCompile.Plan
+
+namespace TensorEngine.Core.AdamCompile.Stream
+
+open Programs Programs.AdamNet
+open Plan (net wf poly update pass_eq scale total back forward grad cot)
+
+variable {b : Stream} {n : ℕ} (D : b.Windows)
+
+abbrev Libraries (D : b.Windows) := ∀ t, (b.panel D t).Library
+
+/-- All plan addresses, group constants and physical banks are shared.
+    The actual forward, reverse and outer instructions are panel-specific. -/
+def batches (L : Libraries D) :
+    Batch b.header.steps (b.panel D 0).Tag (b.panel D 0).Tile (b.panel D 0).Tile where
+  panel := fun t => net (p := b.panel D t) (L t)
+  shared := fun _ => ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
+  wf := fun t => wf (L t)
+  poly := fun t => poly (L t)
+
+variable (L : Libraries D)
+local notation "P" => b.panel D 0
+local notation "B" => batches D L
+local notation "step" => Batch.index b.header.steps
+
+/-- The tiled interpreter calls update on **one** concrete panel. -/
+def train (L : Libraries D) (W : (P).Tile → Fin n → Fin n → ℝ) (v : (P).Tile → Fin n → ℝ) :
+    ℕ → (P).Weights n :=
+  Nat.rec (Plan.train (L 0) W v 0) fun t S => update (p := b.panel D (step t)) (L (step t)) S t
+
+theorem train_eq (W : (P).Tile → Fin n → Fin n → ℝ) (v : (P).Tile → Fin n → ℝ)
+    (t : ℕ) : train D L W v t = (B).runW (P).schedule W v t := by
+  induction t with
+  | zero => exact Plan.train_eq (L 0) W v 0
+  | succ t ih =>
+    change update (p := b.panel D (step t)) (L (step t)) (train D L W v t) t = _
+    rw [ih, Batch.runW]
+    exact Plan.update_eq (p := b.panel D (step t)) (L (step t)) _ t
+
+theorem raw_eq (W : (P).Tile → Fin n → Fin n → ℝ) (v : (P).Tile → Fin n → ℝ)
+    (hn : 0 < n) (t : ℕ) :
+    (B).rawRun (P).schedule W v (P).gauge t = (P).gauge.stored (train D L W v t) := by
+  rw [Stream.train_eq, Batch.gauge_transport _ _ _ _ _ hn (P).gauge_fits]
+
+def cells (Z : (B).Draw n) (t : ℕ) :=
+  let N := (B).union
+  Plan.pass (L (step t)) (train D L (N.W0 b.header.steps Z)
+    (fun k => N.g0 b.header.steps Z (.inl k)) t)
+
+theorem trained_eq (Z : (B).Draw n) (t : ℕ) (a : (P).Tag) :
+    (cells D L Z t a).1 = (B).trainedW (P).schedule Z t (.row a) := by
+  unfold cells
+  erw [Stream.train_eq, pass_eq]
+  rfl
+
+theorem decoded {t : ℕ} (ht : t ≤ b.header.steps) (Z : (B).Draw n) (a : (P).Tag) (j : Fin n) :
+    let N := (B).union
+    let H := b.header.steps
+    let s := Batch.clocks (P).schedule H
+    (cells D L Z t a).1 j = N.decodeW s H t (.row (step t,a))
+      (Programs.Outer.row Programs.Outer.ordM (N.kernelW s) (N.gvarsW s H Z) (2 * N.K H) le_rfl j) := by
+  rw [Stream.trained_eq]
+  exact ((B).decodeW_exec (P).schedule ht Z (.row a) j).symm
+
+/-- This particular lookup, its embedding outer factor, and the token-mean
+    CE cotangent read the same step and position. Repeated ids are allowed. -/
+theorem examples (t : b.Step) (x : b.Pos)
+    {i r : (P).Key} (hi : ((P).layer i).op = .lookup) (hr : ((P).layer r).op = .readout)
+    (a u : (P).Col) :
+    let p := b.panel D t
+    let pair := b.sample D t x
+    let last : p.Col := ⟨min (p.width r - 1) (p.cap - 1), by have := p.zero.isLt; omega⟩
+    p.forward i x a = .row (scale (p.layer i).group.scale (total (p.fan i) fun j =>
+      if j.val == pair.1 then .vec (i,j,a) else .lit 0)) ∧
+    p.grad false (i,u,a) x = (if u.val == pair.1 && a.val < p.width i then
+        (p.signal i x a, .lit (p.layer i).group.scale) else (.lit 0,.lit 0)) ∧
+    p.cot r x a = scale (1 / (b.order.sequences * b.header.seq : Nat) : Rat)
+      (.ce last a pair.2 fun j => ⟨(r,x,j,.aux p.zero), by
+        change 2*r.val < p.back r
+        unfold back
+        have : r.val < p.layers.size := r.isLt
+        omega⟩) := by
+  intro p pair last
+  have h : (p.layer i).op = .lookup := hi
+  have h' : (p.layer r).op = .readout := hr
+  have hy : p.run.targets.getD x.val 0 = pair.2 := by
+    rw [Column.getD, dite_eq_left (show x.val < p.run.targets.size from x.isLt)]
+    rfl
+  constructor
+  · unfold forward
+    dsimp only
+    split <;> first | rfl | rename_i he; simp [h] at he
+  constructor
+  · simp only [grad, h]
+    rfl
+  · simp only [cot, h', beq_self_eq_true, ↓reduceIte, hy]
+    rfl
+
+end TensorEngine.Core.AdamCompile.Stream
