@@ -282,11 +282,19 @@ def test_calculus_transfer_derives_for_the_descriptor_it_runs():
                for g in groups)
 
 
+def _l2_training():
+    from fractions import Fraction
+    from tensor_engine import Mono, TrainingScale
+    return TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 2, 8), ("tokens", 4096, 16384)),
+                         mean_noise_ratio=1, duration_exponent=Fraction(-1, 2))
+
+
 @pytest.mark.parametrize("resume", [False, True], ids=["admit", "resume"])
-@pytest.mark.parametrize("decay, name, edit", [
-    (0., "g", {"weight_decay": .1}), (.1, "g", {"weight_decay": 0.}), (0., "v.weight", {"lr": 0.})],
-    ids=["add-decay", "drop-decay", "zero-lr"])
-def test_motion_contract_survives_group_edits(decay, name, edit, resume):
+@pytest.mark.parametrize("stock_class, decay, name, edit", [
+    (torch.optim.AdamW, 0., "g", {"weight_decay": .1}), (torch.optim.AdamW, .1, "g", {"weight_decay": 0.}),
+    (torch.optim.AdamW, 0., "v.weight", {"lr": 0.}), (torch.optim.Adam, .1, "g", {"weight_decay": 0.})],
+    ids=["add-decay", "drop-decay", "zero-lr", "drop-coupled"])
+def test_motion_contract_survives_group_edits(stock_class, decay, name, edit, resume):
     """The gain's first gradient is zero: only decay can move it. The readout must step in either case."""
     from tests.test_onset_motion import Delayed
 
@@ -297,16 +305,22 @@ def test_motion_contract_survives_group_edits(decay, name, edit, resume):
         return Delayed(w, activate=bool(decay))
 
     model = build(4)
-    traced = trace(build, lambda m: (x,), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
-    stock = torch.optim.AdamW([{"params": [model.g], "weight_decay": decay},
-                               {"params": [model.z.weight, model.v.weight], "weight_decay": 0.}], lr=.1)
+    coupled = stock_class is torch.optim.Adam
+    traced = trace(build, lambda m: (x,), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY,
+                   scale_bases={"batch": 2, "tokens": 4096} if coupled else None)
+    stock = stock_class([{"params": [model.g], "weight_decay": decay},
+                         {"params": [model.z.weight, model.v.weight], "weight_decay": 0.}], lr=.1)
     reading = read_optimizer(stock, traced, model)
     desc = reading.optimizer
-    rules = parameterize(derive_for(traced.graph, desc), desc)
+    d = derive_for(traced.graph, desc)
+    rules = parameterize(d, desc, training=_l2_training() if coupled else None)
     traced.apply_multipliers(model, rules, traced.bases)
     groups = traced.param_groups(model, rules, traced.bases, optimizer=desc, reference=traced.bases, **reading.bases)
     indices = {traced.engine_name(g["name"]): i for i, g in enumerate(groups)}
     gain, readout = (groups[indices[n]]["params"][0] for n in ("g", "v.weight"))
+    if coupled:
+        from tensor_engine.nondegeneracy import onset_of
+        assert groups[indices["g"]]["gradient_coupled_l2"] and onset_of(d).moved["g"] == 1
     live = EngineOptimizer(groups)
     live.load_state_dict(live.state_dict())
     feature, v = model.feature(x), readout.detach().clone()
@@ -365,4 +379,61 @@ def test_module_conformance_respects_stock_decay(decay, monkeypatch):
     measured = validate.measured(result["width"])
     for name in executed:
         assert ("update", name) in measured and ("decay", name) not in measured
+        assert "contract" in result.unchecked["width"]["decay", name]
+
+
+def test_coupled_motion_requires_effective_decay_even_with_the_declared_base():
+    """Dropping the coefficient keeps the contract and the declared base lambda but renders no decay."""
+    from tensor_engine.torch_bridge import param_groups as render
+
+    desc = Chain(ADAM.transform, gradient_coupled_l2=True, coupled_decay=.1)
+    graph = M.mlp(biases=False)
+    rule = parameterize(derive_for(graph, desc), desc, training=_l2_training())["W_h1"]
+
+    def groups(r):
+        return render({"W_h1": torch.nn.Parameter(torch.ones(4, 4))}, {"W_h1": r},
+                      {"width": 1, "batch": 1, "tokens": 1}, .1, 1e-8, optimizer=desc, graph=graph,
+                      base_betas=(.9, .99), base_weight_decay=.1)
+
+    assert groups(rule)[0]["weight_decay"] > 0
+    with pytest.raises(ValueError, match="onset requires"):
+        groups(dataclasses.replace(rule, weight_decay=None))
+
+
+def test_module_conformance_probes_only_the_class_with_unconstrained_decay(monkeypatch):
+    from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out
+
+    class Mixed(torch.nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.up = torch.nn.Linear(8, width, bias=False)
+            self.hidden = torch.nn.Linear(width, width, bias=False)
+            self.down = torch.nn.Linear(width, 2, bias=False)
+
+        def forward(self, x):
+            return self.down(torch.tanh(self.hidden(torch.tanh(self.up(x)))))
+
+    def example(model):
+        return (torch.randn(4, 8),)
+
+    desc = calculus.Assignment([(fixed_fan_in, Chain(ADAM.transform, decoupled_decay=True), None),
+                                (both_fans_grow, ADAM, None),
+                                (fixed_fan_out, Chain(ADAM.transform, decoupled_decay=False), None)], "mixed")
+    traced = trace(Mixed, example, (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, desc)
+    rules = parameterize(d, desc)
+    step, executed = EngineOptimizer.step, {}
+
+    def record(opt):
+        for g in opt.param_groups:
+            name = traced.engine_name(g["name"])
+            assert g["contract"][:-1] == rules[name].contract.update
+            executed.setdefault(name, set()).add(bool(g["weight_decay"]))
+        return step(opt)
+
+    monkeypatch.setattr(EngineOptimizer, "step", record)
+    result = validate.module_conformance(Mixed, example, traced, d, rules, desc, ratios=(1, 2, 4), seeds=1)
+    assert executed == {"up.weight": {True}, "hidden.weight": {False, True}, "down.weight": {False}}
+    assert {n for q, n in validate.measured(result["width"]) if q == "decay"} == {"hidden.weight"}
+    for name in ("up.weight", "down.weight"):
         assert "contract" in result.unchecked["width"]["decay", name]
