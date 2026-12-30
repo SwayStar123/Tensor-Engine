@@ -13,6 +13,7 @@ from tensor_engine.defn.term import co
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import of
 from tensor_engine.torch_ops import Context
+from tests.cached import cache
 
 
 def c(q):
@@ -97,13 +98,24 @@ def _coefficients(case, define):
     return {k: (r.init_std, r.multiplier, r.lr) for k, r in rules.items()}, result.numeric_scales
 
 
-@pytest.mark.parametrize("case", [
-    "rms_user", "rms_div", "rms_eps_first", "rms_xx", "rms_inverse_first",
-    "half_mul", "half_div", "half_left", "residual_ab", "residual_ba", "linear_transpose", "linear_weight_first",
-    "quarter_skip", "half_gain", "nested",
+@cache
+def _reference(case):
+    return _coefficients(case, False)
+
+
+# Solve the identical shipped graph only once per family of respellings.
+@pytest.mark.parametrize("case, reference", [
+    pytest.param(case, family[0], id=case)
+    for family in (
+        ("rms_user", "rms_div", "rms_eps_first", "rms_xx", "rms_inverse_first"),
+        ("half_mul", "half_div", "half_left", "nested"),
+        ("residual_ab", "residual_ba"), ("linear_transpose", "linear_weight_first"),
+        ("quarter_skip",), ("half_gain",),
+    )
+    for case in family
 ])
-def test_coefficients(case):
-    assert _coefficients(case, True) == _coefficients(case, False)
+def test_coefficients(case, reference):
+    assert _coefficients(case, True) == _reference(reference)
 
 
 X, Y = (t.Input((t.B, t.P), i) for i in range(2))
@@ -186,25 +198,33 @@ def test_a_wrong_proposal_cannot_replace_the_source(monkeypatch):
     assert not g.ops
 
 
-def test_closed_temperature_matches_literal(monkeypatch):
+def test_closed_scales_match_literals(monkeypatch):
+    from tensor_engine.defn.closed import fold_closed
     from tests.generality_probes import Probe, half_softmax, temperature
     from tests.test_generality import run
 
     def scaled(x):
         return t.softmax(co("div", x, co("exp", co("log", c(2.)))), x.labels[-1])
 
-    probe = Probe(scaled, temperature, shipped=half_softmax)
-    assert run(probe) is None
+    assert core.available()
+    assert run(Probe(scaled, temperature, shipped=half_softmax)) is None
+    assert run(Probe(lambda x: co("mul", x, co("log", co("exp", c(3.)))), lambda x: 3*x,
+                     shipped=lambda g, x: g.scale(x, Mono(), "probe", base_factor=3.))) is None
     monkeypatch.setattr(core, "_LIB", None)
     g = Graph()
     x = g.input("x", g.dim("d", base_size=4), encoding="dense")
     a = t.Input((t.B, t.P, *t.features(x.dims)), 0)
-    with pytest.raises(DerivationError):
-        g.define(t.Defn(scaled(a)), [x], "refused")
+    source = scaled(a)
+    assert fold_closed(source) is source
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        g.define(t.Defn(source), [x], "refused")
     assert not g.ops
 
 
 def test_unproved_constant_is_not_a_scale():
+    from tensor_engine.defn.closed import fold_closed
+
+    assert core.available()
     g = Graph()
     x = g.input("x", g.dim("d", base_size=4), encoding="dense")
     a = t.Input((t.B, t.P, *t.features(x.dims)), 0)
@@ -214,6 +234,8 @@ def test_unproved_constant_is_not_a_scale():
         co("exp", co("log", t.red("mean", a.labels, a))),  # scalar, not closed
     )
     for factor in factors:
-        with pytest.raises(DerivationError):
-            g.define(t.Defn(co("div", a, factor)), [x], "refused")
+        source = co("div", a, factor)
+        assert fold_closed(source) is source
+        with pytest.raises(DerivationError, match="scalar chart|precision|denominator"):
+            g.define(t.Defn(source), [x], "refused")
         assert not g.ops
