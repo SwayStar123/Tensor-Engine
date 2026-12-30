@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 
+from .checks import Passed
 from .graph import Graph, Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE, Mono
@@ -283,19 +284,23 @@ def _block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, 
                   lambda: _computed_block_means(graph, block, buffers_differ))
 
 
-def _local_draws(graph: Graph, block: Block) -> tuple[set[str], set[str]]:
+def local_draws(graph: Graph, block: Block) -> tuple[set[str], set[str]]:
     """The block's own sign-symmetric draws (a copy per layer, `provenance.local_sources`), and those no other op reads."""
-    from .provenance import local_sources      # cycle: provenance reads the roles
-    reads = Counter(op.param.name for op in graph.ops if op.param is not None)
-    local = {op.param.name for op in block.ops if op.param is not None and sign_symmetric_draw(op)} & local_sources(
-        graph, block)
-    return local, {name for name in local if reads[name] == 1}
+    from .provenance import cached, local_sources      # cycle: provenance reads the roles
+
+    def compute():
+        reads = Counter(op.param.name for op in graph.ops if op.param is not None)
+        local = {op.param.name for op in block.ops if op.param is not None and sign_symmetric_draw(op)}
+        local &= local_sources(graph, block)
+        return local, {name for name in local if reads[name] == 1}
+
+    return cached(("local draws", block.stream.name), graph, compute)
 
 
 def _computed_block_means(graph: Graph, block: Block, buffers_differ: bool) -> dict[int, _Mean]:
     from .provenance import init_provenance      # cycle: provenance reads the roles
     found = init_provenance(graph)
-    local, draws = _local_draws(graph, block)
+    local, draws = local_draws(graph, block)
     means = {id(block.stream): _Mean(False, "the stream evolves with depth")}
     for op in block.ops:
         xs = [means.get(id(t), WHOLE) for t in op.inputs]
@@ -328,13 +333,44 @@ def _update_means(graph: Graph):
                        [means.get(id(op.inputs[i]), WHOLE) for i in others])
 
 
+def _update_block(graph: Graph, op: Op) -> Block | None:
+    """Index the stream updates once, including when several writes share a block."""
+    from .provenance import cached
+
+    def index():
+        return {update: block for block in blocks(graph).values() for update in block.updates}
+
+    return cached(("update blocks",), graph, index).get(op)
+
+
 def write_means(graph: Graph, op: Op, buffers_differ: bool = False) -> dict[int, _Mean] | None:
     """`_block_means` of the block whose stream the update ``op`` sums its writes into (`summed_writes`; None: none),
     a per-layer buffer read as the same in every block unless ``buffers_differ``."""
     if not summed_writes(op):
         return None
-    block = blocks(graph).get(Graph.stream_of(op.output).name)
-    return None if block is None or op not in block.updates else _block_means(graph, block, buffers_differ)
+    block = _update_block(graph, op)
+    return None if block is None else _block_means(graph, block, buffers_differ)
+
+
+def centered_additions(graph: Graph, op: Op, transport) -> Passed:
+    """Eligibility for stated orthogonality, not a proof of centering after transport or within-block reuse."""
+    from . import core, provenance
+    if not core.available() or transport is None or transport.product.learned is None:
+        return False
+    learned = transport.product.learned
+    c, = transport.coefficients
+    b, = transport.subjects
+
+    def compute():
+        block = _update_block(graph, op)
+        means = write_means(graph, op)
+        if block is None or means is None or means.get(id(learned)) != ZERO_MEAN:
+            return False
+        local, _ = local_draws(graph, block)
+        parity = provenance.init_provenance(graph).parity
+        return provenance.opposite_in(parity[op.inputs[c].name], parity[op.inputs[b].name], local)
+
+    return provenance.cached(("centered additions", id(op), id(learned), c, b), graph, compute)
 
 
 def buffered_parts(graph: Graph) -> list[str]:
@@ -368,7 +404,7 @@ def tied_gradient_means(graph: Graph) -> dict[str, tuple[_Mean, frozenset[str]]]
     def compute():
         out, found = {}, init_provenance(graph)
         for block in blocks(graph).values():
-            means, (local, draws) = _block_means(graph, block, True), _local_draws(graph, block)
+            means, (local, draws) = _block_means(graph, block, True), local_draws(graph, block)
             for op in block.ops:
                 if op.param is not None and op.param.depth_tied:
                     out[op.output.name] = _contribution_mean(graph, block, op, means, draws, local, found)

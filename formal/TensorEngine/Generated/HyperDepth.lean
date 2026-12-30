@@ -5,25 +5,26 @@ import TensorEngine.Proofs.HyperDepth.Stack
 
 namespace TensorEngine
 
-/-- For at least two iterations and any logits, every column sum of the executed mixer is at most n/(n+eps), so each column leaks at least eps/(n+eps) of a copy-constant stream.
+/-- For at least two iterations, any logits and eps >= 0, every column sum of the executed mixer is at most 1/(1 + eps/n + eps^2) (at most n/(n+eps)): the last row step leaves column mass s with s (c + n eps) <= n c from an input column c <= 1, and the column step maps s to s/(s+eps).
     Used by: a special case of the "Sinkhorn leakage over depth" assumption (defn/alternating.py `_leakage`, iters >= 2); no rule reads it. -/
 def sinkhorn_leakage_identity : Prop :=
-  ∀ {n iters : ℕ} {eps : ℝ}, 1 ≤ n → 0 < eps → 2 ≤ iters → ∀ (Z : Fin n → Fin n → ℝ) (j : Fin n),
-    ∑ i, Ops.sinkhorn iters eps Z i j ≤ (n : ℝ) / (n + eps)
+  ∀ {n iters : ℕ} {eps : ℝ}, 0 ≤ eps → 2 ≤ iters → ∀ (Z : Fin n → Fin n → ℝ) (j : Fin n),
+    ∑ i, Ops.sinkhorn iters eps Z i j ≤ 1 / (1 + eps / n + eps ^ 2)
 
-/-- Executed stack: with mixers Ops.sinkhorn iters eps Z_l (eps > 0, iters >= 2, any logits) the sup norm of the streams obeys |X_l| <= q^l |X_0| + sum_{j<l} q^(l-1-j) |write_j|, q = n/(n+eps), and, writes bounded by W, |X_l| <= q^l |X_0| + W (n+eps)/eps. So the stream collapses once eps L / n -> infinity and W n / eps -> 0 (any depth-scaled write at fixed eps, not if eps shrinks with depth); the factor is large: (n+eps)/eps ~ 4.0e6 at the default eps = 1e-6 with n = 4 streams (mHC), and the bound halves a write-free stream in ln 2 / ln(1+eps/n) ~ 2.8e6 blocks; executed column sums measure 1 - eps (|Z| <= 1, float64), not n/(n+eps), so a copy-constant stream halves about n = 4 times sooner (~6.9e5 blocks).
+/-- Executed stack: with mixers Ops.sinkhorn iters eps Z_l (eps >= 0, iters >= 2, any logits) the sup norm of the streams obeys |X_l| <= q^l |X_0| + sum_{j<l} q^(l-1-j) |write_j|, q = 1/(1 + eps/n + eps^2) (SINKHORN_LEAKAGE), and, for eps > 0 and writes bounded by W, |X_l| <= q^l |X_0| + W (1 + eps/n + eps^2)/(eps/n + eps^2). So the stream collapses once (eps/n + eps^2) L -> infinity and W / (eps/n + eps^2) -> 0 (any depth-scaled write at fixed eps, not if eps shrinks with depth); the factor is large: ~ n/eps ~ 4.0e6 at the default eps = 1e-6 with n = 4 streams (mHC), and the bound halves a write-free stream in ~ ln 2 / (eps/n) ~ 2.8e6 blocks; executed column sums measure 1 - eps (|Z| <= 1, float64), not q, so a copy-constant stream halves about n = 4 times sooner (~6.9e5 blocks).
     Used by: a special case of the "Sinkhorn leakage over depth" assumption (defn/alternating.py `_leakage`, its "only if"); no rule reads it. -/
 def sinkhorn_stack_sup_identity : Prop :=
-  (∀ {n d iters : ℕ} {eps σ : ℝ}, 0 < eps → 2 ≤ iters → ∀ (Z : ℕ → Fin n → Fin n → ℝ)
+  (∀ {n d iters : ℕ} {eps σ : ℝ}, 0 ≤ eps → 2 ≤ iters → ∀ (Z : ℕ → Fin n → Fin n → ℝ)
       (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ),
       (∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)) →
-      ∀ l, ‖X l‖ ≤ ((n : ℝ) / (n + eps)) ^ l * ‖X 0‖ +
-        ∑ j ∈ Finset.range l, ((n : ℝ) / (n + eps)) ^ (l - 1 - j) * ‖fun k r => σ * (c j k * b j r)‖) ∧
+      ∀ l, ‖X l‖ ≤ (1 / (1 + eps / n + eps ^ 2)) ^ l * ‖X 0‖ +
+        ∑ j ∈ Finset.range l, (1 / (1 + eps / n + eps ^ 2)) ^ (l - 1 - j) * ‖fun k r => σ * (c j k * b j r)‖) ∧
     (∀ {n d iters : ℕ} {eps σ : ℝ}, 0 < eps → 2 ≤ iters → ∀ (Z : ℕ → Fin n → Fin n → ℝ)
       (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ) (W : ℝ),
       (∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)) →
       (∀ j, ‖fun k r => σ * (c j k * b j r)‖ ≤ W) →
-      ∀ l, ‖X l‖ ≤ ((n : ℝ) / (n + eps)) ^ l * ‖X 0‖ + W * ((n + eps) / eps))
+      ∀ l, ‖X l‖ ≤ (1 / (1 + eps / n + eps ^ 2)) ^ l * ‖X 0‖ +
+        W * ((1 + eps / n + eps ^ 2) / (eps / n + eps ^ 2)))
 
 /-- Executed stack, bounded logits |Z| <= H with 4 exp(8 H) eps <= 1, iters >= 2: every column sum of Ops.sinkhorn is within delta = 4 exp(8 H) eps of one (proved from SINKHORN_EXECUTED's pre-final floor); at eps = 1e-6 the hypothesis allows H <= ln(1/(4 eps))/8 ~ 1.55, where delta ~ 1 and the bound is vacuous; delta <= 0.01 needs H <= ln(0.01/(4 eps))/8 ~ 0.98. If the mixers' transposes contract zero-sum vectors by 1 - g h_beta (assumed, undischarged: sinkhorn_entries_uniform's entry floor gives a Doeblin contraction in the oscillation norm, not this l2 one), the streams' sup norm stays <= R and centred writes are <= h_gamma W0, the disagreement obeys pointwise and depth-summed bounds with per-block forcing h_gamma W0 + sqrt(n d) delta R. The defect term is O(eps) only if R = O(1) comes from elsewhere: SINKHORN_STACK_SUP's radius ~ |X_0| + W (n+eps)/eps makes delta R ~ 4 exp(8 H) W (n+eps), O(W) and eps-free. Given an arbitrary Dm with zero column sums and operator norm DM alpha h_beta on zero-sum vectors (hop; not derived from the Sinkhorn Jacobian), the summed feedback through Dm is at most DM alpha / g times the summed bound. Witness (HyperDepth.sinkhorn_zero_logit_witness): at zero logits the executed mixer has equal entries, so it annihilates zero-sum vectors (the contraction holds for any g h_beta <= 1), its column defect is >= eps/(n+eps) > 0, and with a centred nonzero write and SINKHORN_STACK_SUP's radius the forcing sqrt(n d) 4 eps R is positive.
     Used by: nothing reads it. -/

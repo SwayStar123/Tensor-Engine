@@ -19,10 +19,12 @@ from ..activations import ACTIVATIONS
 from ..steps import STEPS
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..assumptions import DRAW_ACTION, STEP_ATTAINMENT, Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
+from ..assumptions import (DRAW_ACTION, INDEPENDENT_FACTORS, INIT_SUM_SEPARATION, MULTIPLIER_SCALE_BOUNDS,
+                           ORTHOGONAL_ADDENDS, PRODUCT_CHANGE_MOMENTS, STEP_ATTAINMENT, UNCORRELATED_COPY_GRADIENTS,
+                           Stated)
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import bounds, contractions, memo, program, structure, term
-from .canonical import canonical, number
+from .canonical import canonical, number, rebuild
 from .mask import Inverted
 from .program import Reading, require
 
@@ -56,7 +58,10 @@ class Transfer:
         program_type = SignedPaths if self.signed_paths else SumRules if self.sum_ports else r.RuleSet
         if self.joint is JointCapture.DIFFUSE_PRODUCT:
             program_type = ProductRules
-        return program_type(name, self.value, self.change, _backward(self.pull(G)), self.parameter,
+        # a value not the binary claim (a hand-edited transfer) has no joint reading: instantiation refuses its program
+        joint = issubclass(program_type, _Joint) and isinstance(self.value, r.Claim)
+        value = program_type.reading(self.value) if joint else self.value
+        return program_type(name, value, self.change, _backward(self.pull(G)), self.parameter,
                             forward_homogeneity=forward_homogeneity, reads_logits=self.reads_logits,
                             ranks=self.ranks, source=source, state_direction=self.state_direction)
 
@@ -413,7 +418,7 @@ def _fold(t, visit):
                    summary(fold.through, 2))
 
 
-def _coordinate(t, visit, local, region):
+def _coordinate(t, visit, local, region, widen):
     from . import normalise, selection
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
@@ -444,6 +449,8 @@ def _coordinate(t, visit, local, region):
         case "sq", (a,) if t.attr is None and not local:
             return program.arithmetic(replace(t, fn="mul", args=(a, a)), (visit(a), visit(a)))
         case "add" | "sub" | "mul" | "div" as fn, (a, b) if t.attr is None:
+            if not local and (wide := widen(t)) is not t:
+                return visit(wide)
             missing = "a coordinatewise value, finite-change and adjoint claim on this range"
             if fn == "div":
                 missing += "\nNeed a certified nonzero denominator and inverse moments at both endpoints."
@@ -470,15 +477,18 @@ def _coordinate(t, visit, local, region):
     require(False, t, "a coordinatewise value, finite-change and adjoint claim on this range")
 
 
-def _instruction(t, visit, local, region):
+def _instruction(t, visit, local, region, widen):
     match t:
         case term.Input():
             return Reading(t, transfer=_port(t.index))
         case term.Co():
-            return _coordinate(t, visit, local, region)
+            return _coordinate(t, visit, local, region, widen)
         case term.Rec():
+            from .chain import prefix_sum
             from .scan import rank_one, unroll
             transition = rank_one(t)
+            if transition is None and prefix_sum(t):
+                return Reading(t, (visit(t.args[0]),), program.prefix(t))
             require(transition, t, "a differentiated transition bound for this recurrence")
             return Reading(t, tuple(map(visit, t.args)), program.unroll(t, transition), summary(unroll, 0),
                            domain=lambda op: transition.matches(op, t))
@@ -519,6 +529,56 @@ def _instruction(t, visit, local, region):
     require(False, t, "a value and finite-change bound outside a supported arithmetic instruction")
 
 
+def _copied(a, labels, shared):
+    """An operand missing feature axes of a pointwise result read the same along each, as torch broadcasts (`Bc`)."""
+    for axis in (l for l in labels if l not in a.labels):
+        out = tuple(l for l in labels if l in a.labels or l == axis)
+        if (a, out) not in shared:
+            shared[a, out] = term.move(out, term.Bc(axis, axis.dim), a)
+        a = shared[a, out]
+    return a
+
+
+def _matched(fn, a, b, labels, shared):
+    """Graph arithmetic on matching ports: missing feature axes copied, a quotient the product with the reciprocal.
+    ``shared`` keeps one reciprocal and one copy per operand, as the value they replace is one."""
+    if fn == "div":
+        if b not in shared:
+            shared[b] = term.Co(b.labels, "div", (term.Const((), 1.0), b))
+        b, fn = shared[b], "mul"
+    return term.Co(labels, fn, (_copied(a, labels, shared), _copied(b, labels, shared)))
+
+
+def _broadcast(fn, a, b, labels, shared):
+    """`_matched` on computed operands, checked equal to the original instruction; None where it changes nothing
+    or the ports would still differ."""
+    computed = (term.Co, term.Red, term.Ein, term.Input, term.Move, term.Stop)
+    if a.labels == b.labels or not all(
+            isinstance(x, computed) and all(l.sort == term.FEATURE for l in labels if l not in x.labels)
+            for x in (a, b)):
+        return None
+    wide = _matched(fn, a, b, labels, shared)
+    if any(x.labels != labels for x in wide.args):
+        return None
+    from .. import core
+    require(core.available(), wide, core.UNAVAILABLE.name + ": cannot check a broadcast form")
+    require(_equal(fn, a.labels, b.labels, labels), wide, "a broadcast form equal to the original arithmetic")
+    return wide
+
+
+@cache
+def _equal(fn, a, b, labels):
+    """`_matched` over fresh ports against the original instruction (`core.equivalent` on the value wires)."""
+    from types import SimpleNamespace
+    from .. import core
+    from .reads import valued
+    ports = term.Input(a, 0), term.Input(b, 1)
+    op = SimpleNamespace(inputs=tuple(SimpleNamespace(dims=program.dims(p)) for p in ports),
+                         output=SimpleNamespace(dims=tuple(l.dim for l in labels if l.sort == term.FEATURE)), attrs={})
+    wires = (valued(op, term.Defn(x), "")[0] for x in (term.Co(labels, fn, ports), _matched(fn, *ports, labels, {})))
+    return core.equivalent(*wires)
+
+
 def _peer_source(t):
     """The local ports before expansion. The pullback sums the copies after the local derivative."""
     while isinstance(t, term.Move) and isinstance(t.ix, term.Bc) and t.ix.axis == t.ix.extent:
@@ -557,8 +617,39 @@ def _tables(root):
     return tables
 
 
+class _Widen(Exception):
+    """An instruction of the source tree that the generic arithmetic reader needs in its broadcast form."""
+
+    def __init__(self, node):
+        self.node = node
+
+
+def _widened(root, wide):
+    """``root`` with every instruction of ``wide`` broadcast, and each rebuilt node's node of ``root``."""
+    new, origin, shared = {}, {}, {}
+    for x in term.walk(root, bodies=False):
+        node = rebuild(x, new) if any(new.get(a, a) is not a for a in term.children(x)) else x
+        if x in wide:
+            node = _broadcast(x.fn, *node.args, x.labels, shared)
+        new[x], origin[node] = node, x
+    return new[root], origin
+
+
 def read(t: term.Term, *, local=False, declared=None) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
+    wide = set()
+    while True:
+        # Re-read from the source: the proposal and every parent see the same broadcast instruction.
+        source, origin = _widened(t, wide) if wide else (t, {})
+        try:
+            return _read(source, local, declared)
+        except _Widen as error:
+            node = origin.get(error.node, error.node)
+            require(node not in wide, node, "a broadcast form that matches the ports")    # each widens once
+            wide.add(node)
+
+
+def _read(t, local, declared):
     from . import regions
     regions.validate_inputs(t)
     ports, paths = regions.registry_paths(t)
@@ -567,6 +658,7 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     bounded = set()
     # The correspondence wire can name only one stored weight. Never reorder across allocations.
     nodes = term.walk(t)
+    instructions = set(term.walk(t, bodies=False))    # those `_widened` can rewrite
     scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
     if not scoped:
         proposal = canonical(t, sources=sources, port=_peer_source)
@@ -612,12 +704,23 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
         operand = visit(base)
         return Reading(node, (operand,), regions.builder(original, operand.source), chart)
 
+    def widen(node):
+        """The broadcast form of graph arithmetic: of the source instruction, by reading again."""
+        original = sources.get(node, node)
+        if original not in instructions:    # an intermediate of the proposal's reassociation has no source
+            return _broadcast(node.fn, *node.args, node.labels, {}) or node
+        if (isinstance(original, term.Co) and original.attr is None and original.fn in ("add", "sub", "mul", "div")
+                and not any(a in tables for a in original.args)
+                and _broadcast(original.fn, *original.args, original.labels, {}) is not None):
+            raise _Widen(original)
+        return node
+
     def visit(node):
         if local and node in known and isinstance(node, term.Co) and node not in tables:
             require(False, node, "a separate graph instruction for a shared expression")
         if node not in known:
             cell = (Reading(node, transfer=_constant(ONE_), table=True) if node in tables else
-                    _instruction(node, lambda x: visit(_peer_source(x)), local, region))
+                    _instruction(node, lambda x: visit(_peer_source(x)), local, region, widen))
             if cell.materialize:
                 carriers.add(cell.resource)
             if isinstance(node, term.Co) and node.fn in ("mul", "div") and any(x in tables for x in node.args):
@@ -682,7 +785,8 @@ def _export(name, result, forward_homogeneity):
 
 
 def _replay_program(rules):
-    """Typed register program, one entry per distinct instruction, independent of object sharing."""
+    """Typed register program, one entry per distinct instruction, independent of object sharing; headed by the
+    program's class, which decides what its flags read (`joint_law`)."""
     registers, names = {}, {}
 
     def intern(node):
@@ -699,39 +803,54 @@ def _replay_program(rules):
         return value
 
     header = tuple(operand(v) for v in vars(rules).values())
-    return header, tuple(registers)
+    return type(rules), header, tuple(registers)
 
 
-class ProductRules(r.RuleSet):
-    """Two forward readings of the same ports. Static replay only knows the independence law."""
+JOINT_LAW = r.Flag("joint_law")     # the bound graph leaves the declared law of the inputs unproved (`joint_law`)
 
-    @property
-    def joint_value(self):
-        left, right = (value for _, value in self.forward.args)
-        return claim("MONOMIAL_EXPONENT", partial=left, factor=right)
 
-    def claims(self, direction=None, lean=False):
-        names = super().claims(direction, lean)
-        return names + (self.joint_value.name,) if not lean and direction in (None, "forward") else names
+class _Joint(r.RuleSet):
+    """Two forward readings of the same ports: the declared law (``premise``), and the joint one where the graph's
+    moment facts do not prove it (`JOINT_LAW`). Static replay only knows the declared law."""
+    premise: Stated | None = None       # the declared law's premise (a class attribute, not a field)
+    joint: tuple[Stated, ...] = ()      # the joint reading's own premises (beside its claims' rests)
+    joint_claims: tuple[str, ...] = ()  # the claims the joint reading reads (`claims.rests.alternatives`)
+
+
+class ProductRules(_Joint):
+    """The independence law, or the monomial law (claims.MONOMIAL_EXPONENT) of factors sharing a source."""
+    premise = INDEPENDENT_FACTORS
+    joint_claims = ("MONOMIAL_EXPONENT",)
+
+    @classmethod
+    def reading(cls, value):
+        left, right = (v for _, v in value.args)
+        name, = cls.joint_claims
+        return r.If(JOINT_LAW, claim(name, partial=left, factor=right), value)
 
 
 class SignedPaths(r.RuleSet):
     """Triangle bounds on composed paths. No lower bound survives a possible cancellation."""
 
 
-class SumRules(r.RuleSet):
+class SumRules(_Joint):
     """Two signed inputs: ADD_BOUND and NONCANCEL_CORRELATED give max under uniform separation."""
+    premise = ORTHOGONAL_ADDENDS
+    joint = (INIT_SUM_SEPARATION,)
+    joint_claims = ("ADD_BOUND", "NONCANCEL_CORRELATED")  # their upper and lower bounds: Theta, not the identity
 
-    @property
-    def joint_value(self):
-        from ..assumptions import INIT_SUM_SEPARATION
-        return r.Under((INIT_SUM_SEPARATION,), Cat(*(value for _, value in self.forward.args)))
+    @classmethod
+    def reading(cls, value):
+        values = tuple(v for _, v in value.args)
+        if len(values) != 2:    # pairwise separation does not keep three or more addends apart
+            raise DerivationError(f"init sum separation reads exactly two addends, not {len(values)}")
+        return r.If(JOINT_LAW, r.Under(cls.joint, Cat(*values)), value)
 
 
 @memo.dependent
-def _moment_reading(declared, op):
-    """Read the same constructor on hand-declared ports until all kernels export their term."""
-    from ..assumptions import INDEPENDENT_FACTORS, ORTHOGONAL_ADDENDS
+def _moment_premise(declared, op):
+    """The premise name of the declared law of a `_Joint` ``op`` reads, after checking a hand-declared kernel's term
+    exports it (None where it does not)."""
     from ..primitives import of
     if declared.source is None:
         definition = memo.term_for(of(op), op)
@@ -742,30 +861,26 @@ def _moment_reading(declared, op):
         if cell.transfer is None or not (cell.transfer.sum_ports or cell.transfer.joint is JointCapture.DIFFUSE_PRODUCT):
             return None
         instantiate(op, definition.out, declared, requested=cell)
-        declared = cell.transfer.rule_set(declared.name)
-    if isinstance(declared, ProductRules):
-        return INDEPENDENT_FACTORS.name, replace(declared, forward=declared.joint_value)
-    if isinstance(declared, SumRules):
-        return ORTHOGONAL_ADDENDS.name, replace(declared, forward=declared.joint_value)
+    return declared.premise.name
 
 
-def forward(declared, op, xs, p, ctx):
-    """Select the conditional rule-language reading on the graph being evaluated, outside op memoisation."""
+def joint_law(declared, op, xs, p, ctx) -> bool:
+    """`JOINT_LAW` on the graph being evaluated, outside op memoisation: the op is in it and its moment facts
+    (`measurable`, the verified core) lack the declared premise; without a graph (static replay), False."""
     from .. import core, measurable, provenance
-    from ..rulelang import semantics
-    if declared.forward_homogeneity is None and len(xs) > 1 and p is None and hasattr(ctx, "graph"):
-        choice = _moment_reading(declared, op)
-        if choice:
-            premise_name, alternative = choice
-            bound = (op.output.producer is op and ctx.graph.tensors.get(op.output.name) is op.output
-                     and all(ctx.graph.tensors.get(x.name) is x for x in op.inputs))
-            facts = {}
-            if bound and core.available():
-                facts = provenance.once_in_scope("arithmetic moments", id(ctx.graph), ctx.graph,
-                                                 lambda: measurable.analyse(ctx.graph)).moments
-            if facts.get(op.output.name) != premise_name:
-                declared = alternative
-    return semantics.forward(declared, op, xs, p, ctx)
+    graph = getattr(ctx, "graph", None)
+    if (graph is None or not isinstance(declared, _Joint) or declared.forward_homogeneity is not None or len(xs) < 2
+            or p is not None):
+        return False
+    premise = _moment_premise(declared, op)
+    if premise is None:
+        return False
+    bound = (op.output.producer is op and graph.tensors.get(op.output.name) is op.output
+             and all(graph.tensors.get(x.name) is x for x in op.inputs))
+    facts = {}
+    if bound and core.available():
+        facts = provenance.once_in_scope("arithmetic moments", id(graph), graph, lambda: measurable.analyse(graph)).moments
+    return facts.get(op.output.name) != premise
 
 
 def instantiate(op, out, declared, *, requested=None):

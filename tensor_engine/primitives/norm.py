@@ -264,7 +264,10 @@ class Norm(Primitive):
     def defn(self, op):
         """x (centred: x - mean x) over its root mean square (an l2 norm's root sum of squares, clamped below at eps
         or eps added to the square), over the reduction's entries (one statistic per group), times the gain."""
-        reduction, kind = op.attrs["over"], op.attrs["norm_kind"]
+        reduction, kind = op.attrs.get("over"), op.attrs.get("norm_kind")
+        if (len(op.inputs) != 1 or not isinstance(reduction, Reduction) or kind not in KINDS
+                or op.attrs.get("eps") is None):
+            raise DerivationError(f"{op.output.name}: normalisation needs one input, a reduction, its kind and epsilon")
         channel = op.attrs.get("channel_axis")
         source, = op.inputs
         y, over, entries, centres = _projection(source, reduction, channel, kind, op.output.name)

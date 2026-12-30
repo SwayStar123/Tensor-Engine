@@ -4,9 +4,10 @@ from __future__ import annotations
 import math
 
 from .. import provenance
+from .._scalar import real_literal
 from ..buffers import BufferFamily
 from ..capture import shifted
-from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
+from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..defn import rules as exponents
 from ..defn import pointwise, term
@@ -28,6 +29,8 @@ class Offset(Primitive):
     builders = ("offset",)
 
     def defn(self, op):
+        if len(op.inputs) != 1:
+            return None
         x, = pointwise.inputs(op)
         c = term.Const((), float(op.attrs["value"])) if "value" in op.attrs else fixed_table(op, x)
         out = _expression(x, c)
@@ -38,19 +41,27 @@ class Offset(Primitive):
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None,
                buffer: str | None = None, family: BufferFamily | None = None,
-               physical_rank: int | None = None) -> Tensor:
+               physical_rank: int | None = None, table_value: list | None = None) -> Tensor:
         """``x + c`` with a fixed nonzero constant c (e.g. the 1 in AdaNorm's ``1 + scale``, an eps). At the
         level of exponents any fixed nonzero constant is O(1), whatever its magnitude (a constant factor, like
         a fixed multiplier, is below the engine's resolution): the output is max(x, 1), the constant
         dominating once x is smaller. ``value`` records c, or ``table`` names a fixed table of O(1) entries
         added instead (e.g. a buffer), for an executor (not used by the derivation). ``buffer`` names a fixed buffer
         of the executor's ``physical_rank`` axes, its trailing ones in x's executed order, whose values the executor
-        samples from the declared width ``family`` (`BufferFamily`)."""
+        samples from the declared width ``family`` (`BufferFamily`). ``table_value``: the table's entries over x's
+        dims (a trace records them in x's executed layout)."""
         if (buffer is None) != (family is None) or (buffer is None) != (physical_rank is None):
             raise ValueError(f"{name}: a buffer needs its name, family and physical rank together")
+        if table_value is not None:
+            if table is None:
+                raise ValueError(f"{name}: table values need the table's name")
+            table_value = real_literal(table_value, f"{name} table {table}", table=True)
+        if value is not None and (table or buffer) is not None:
+            raise ValueError(f"{name}: an offset adds a scalar or a table, not both")
         # a buffer is a table: `table` marks entries that may differ between slices (`equivariant_at`, `added_table`)
         attrs = {k: v for k, v in (("value", value), ("table", table or buffer), ("buffer", buffer),
-                                   ("buffer_family", family), ("physical_rank", physical_rank)) if v is not None}
+                                   ("buffer_family", family), ("physical_rank", physical_rank),
+                                   ("table_value", table_value)) if v is not None}
         if buffer is not None:
             attrs["buffer_order"] = list(range(physical_rank))
         return graph._op(Offset.kind, (x,), x.dims, name, **attrs)
@@ -91,14 +102,37 @@ class Offset(Primitive):
             raise LimitRefusal(f"{name}: masked scores require a finite offset")
         return model.tape.add(xs[0], constant, name)
 
+    def conformance_case(self):
+        from functools import partial
+        from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
+        from .hyper_residual import conformance_graph
+        # an identity table as a stream mixing (hyper-connections' I + D), D's logits scaled by an O(1) 0.1: at D =
+        # Theta(1) the sizes cross from D to I inside the ratios. Below width 128 delta head is short of its head
+        # update. Depth over 8..32 blocks: from 8 the depth-summed disagreement separates from one block's; at 64
+        # float32 leaves S_pre's gradient (the projected disagreement) a ~1e-3 residue of the mean's cancellation,
+        # unread as damped
+        return ConformanceCase(graph=partial(conformance_graph, near_identity=True, streams=4, logit_scale=0.1),
+                               allowance=SMALL_SIZES, axes=("width", "depth"), optimizers=("adam", "muon"),
+                               kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}),
+                                       ("ratios", (4, 8, 16, 32)),
+                                       ("base_depth", {"stream": 2}), ("batch", 2), ("seq", 4),
+                                       ("seeds", powered_seeds(63)), ("gradient_scale", "init"),
+                                       ("init_independent_of", ())),
+                               axis_ratios=(("depth", (4, 8, 16)),))
+
 
 def fixed_table(op, x, floor=None):
     """An input-layout table: recorded values, or a buffer or runtime selection read at runtime extents (``floor``: a
     buffer's stated one; a selection's recorded source holds every entry it reads)."""
     source = term.Table(op.attrs.get("table"))
     if "table_value" in op.attrs and not {"table_selection", "buffer"} & op.attrs.keys():
+        import numpy as np
         table = op.attrs["table_value"]
-        return term.Const(() if isinstance(table, (int, float)) else x.labels, table, table=source)
+        try:
+            rank = np.ndim(table)
+        except ValueError as e:
+            raise DerivationError(f"{op.output.name}: a recorded table must be rectangular") from e
+        return term.Const(x.labels[len(x.labels) - rank:], table, table=source)   # broadcast over the rest
 
     def value(ctx, whole=False):
         import torch
