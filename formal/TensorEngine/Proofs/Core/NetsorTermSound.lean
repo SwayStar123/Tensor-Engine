@@ -153,7 +153,8 @@ def inLabels (t : Valued) (k : Nat) : List Nat :=
 /-- Op `g`'s environment at point `y`, width `n` and draw `W`: a width label has extent n, a batch or position label one
     (one example at one position), a scalar family its declared count, a fixed label the readout's outputs on the readout and the feature dimension elsewhere; an input is its row at `y`
     or the actual fixed feature at the contracted coordinate, a parameter
-    `paramAt`, a factor its scalar (`baseValue`) times n^`factorAt`. -/
+    `paramAt`, a factor its scalar (`baseValue`) times n^`factorAt` (the executed factor is the base value times
+    the width ratio's power: they agree on the fixed side; in the body they differ by a positive constant). -/
 def envOf (g : GOp) (t : Valued) : Env ℝ where
   ext l := match axAt c g t l with
     | some Ax.width => n
