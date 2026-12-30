@@ -25,7 +25,7 @@ LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thi
 # children); so do the budget (replayed without one) and the item counts (replayed with every unit as two tests). The
 # decisions hold for workers starting at 0.35 to 0.75 GiB and a child of 1.8 to 2.2; events are >= 0.6 s apart.
 HELD = 2.0
-RESTART = 4.0       # a replacement worker's start in the synthetic suite (the decisions hold for any under 10 s)
+RESTART = 1.0       # the synthetic suite's `RESTART_SECONDS` (the replays decide alike from 0.5 to 6 s)
 SYNTHETIC = {"test_e.py": (3.6, 1, 2.3, HELD), "test_w.py": (1.2, 1, 4.0, 0.1), "test_x.py": (1.8, 2, 4.0, 0.1),
              "test_y.py": (1.8, 1, 0.5, 0.1), "test_z.py": (3.6, 2, 6.0, 0.1)}
 SYNTHETIC_CONFTEST = """
@@ -40,6 +40,7 @@ from tests.conftest import (pytest_addoption, pytest_runtest_protocol, pytest_ru
 
 schedule.FILE_TIMES = Path(os.environ["SCHEDULE_TIMES"])
 schedule.FILE_MEMORY = Path(os.environ["SCHEDULE_MEMORY"])
+schedule.RESTART_SECONDS = float(os.environ["SCHEDULE_RESTART"])
 if os.environ.get("PLANT_CHILDLESS"):      # the planted fault: a worker's own RSS, its children ignored
     suite.tree_gib = lambda: psutil.Process().memory_info().rss / 2**30
 
@@ -304,13 +305,13 @@ def test_a_fresh_worker_refused_beside_a_drained_one_waits_for_its_removal():
 
 
 def test_a_starting_replacement_counts_against_the_budget():
-    """test_b.py's worker is recycled at its last item; its replacement starts 3 s after it ends. test_d.py's worker,
-    asking at 8 s, would fit test_c.py beside no other worker but not beside the starting one: refused, it is recycled
-    too, and the replacement takes test_c.py."""
-    units = {"test_a.py": (4.0, 1, 1.0, 2.0), "test_b.py": (8.0, 2, 1.0, 0.5), "test_c.py": (1.0, 2, 3.0, 0.5),
-             "test_d.py": (8.0, 1, 2.0, 2.0)}
-    _, decisions = projected_run(*_tables(units), 2, 8.0, restart=3.0)
-    assert by_worker(decisions) == [["test_b.py"], ["test_c.py"], ["test_d.py", "test_a.py"]]
+    """test_c.py's worker, refused while it holds test_c.py, is recycled at the next event; its replacement starts 1 s
+    after it ends. test_b.py's worker, asking at 4 s, would fit test_d.py beside no other worker but not beside the
+    starting one: it is refused, and the replacement takes test_d.py."""
+    units = {"test_a.py": (8.0, 1, 3.0, 2.0), "test_b.py": (4.0, 2, 4.0, 2.0), "test_c.py": (1.0, 1, 0.0, 0.0),
+             "test_d.py": (1.0, 1, 3.0, 2.0)}
+    _, decisions = projected_run(*_tables(units), 2, 8.0, restart=1.0)
+    assert by_worker(decisions) == [["test_b.py", "test_a.py"], ["test_c.py"], ["test_d.py"]]
 
 
 def test_the_last_worker_is_never_shut_down_for_its_leftover():
@@ -344,7 +345,8 @@ def _real_run(tmp_path, times, memory, *options, units=SYNTHETIC, **env):
     log.unlink(missing_ok=True)
     (tmp_path / "verdicts.jsonl").unlink(missing_ok=True)
     env = os.environ | env | {"PYTHONPATH": str(ROOT), "SCHEDULE_TIMES": str(tmp_path / "times.json"),
-                              "SCHEDULE_MEMORY": str(tmp_path / "memory.json"), "SCHEDULE_LOG": str(log)}
+                              "SCHEDULE_MEMORY": str(tmp_path / "memory.json"), "SCHEDULE_LOG": str(log),
+                              "SCHEDULE_RESTART": str(RESTART)}
     run = subprocess.run([sys.executable, "-m", "pytest", "-n", "2", "--dist", "loadfile", "--memory-budget", "12.25",
                           "-p", "no:cacheprovider", "-q", *options, str(suite)], cwd=suite, env=env,
                          capture_output=True, text=True, timeout=600)
@@ -361,7 +363,7 @@ def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
     leftover. Ignoring children (the planted fault) it decides otherwise."""
     times = {"seconds": {unit: [seconds, tests] for unit, (seconds, tests, _, _) in SYNTHETIC.items()}}
     memory = {"fresh": 0.5, "units": {unit: [increase, held] for unit, (_, _, increase, held) in SYNTHETIC.items()}}
-    _, replayed = projected_run(times, memory, 2, 12.25)
+    _, replayed = projected_run(times, memory, 2, 12.25, restart=RESTART)
     assert _real_run(tmp_path, times, memory, f"--verdicts={tmp_path / 'verdicts.jsonl'}", "--record-times",
                       "--record-only", "memory") == by_worker(replayed)
     recorded = read(tmp_path / "memory.json")["units"]
@@ -371,21 +373,22 @@ def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
     assert _real_run(tmp_path, times, memory, PLANT_CHILDLESS="1") != by_worker(replayed)
     childless = {**memory, "units": {**memory["units"], "test_e.py": [2.3, 0.0]}}
     two_items = {**times, "seconds": {unit: [seconds, 2] for unit, (seconds, _) in times["seconds"].items()}}
-    for other in (projected_run(times, memory, 2, float("inf")), projected_run(times, childless, 2, 12.25),
-                  projected_run(two_items, memory, 2, 12.25)):
+    for other in (projected_run(times, memory, 2, float("inf"), restart=RESTART),
+                  projected_run(times, childless, 2, 12.25, restart=RESTART),
+                  projected_run(two_items, memory, 2, 12.25, restart=RESTART)):
         assert by_worker(other[1]) != by_worker(replayed)
 
 
 def test_a_refused_worker_holding_an_item_is_replaced_in_a_real_run(tmp_path):
-    """test_h.py is one item, which xdist runs once another arrives; test_y.py (5.5 GiB) does not fit beside test_l.py
-    nor beside a fresh worker. The worker holding test_h.py is recycled: shut down, it runs test_h.py at once (not
-    after test_l.py, as when it waited), and its replacement, joining while test_l.py runs, takes test_y.py once
-    test_l.py ends; the real run decides as the replay."""
-    units = {"test_l.py": (12.0, 1, 6.5, 0.1), "test_h.py": (1.2, 1, 4.0, 0.1), "test_x.py": (2.4, 2, 5.0, 0.1),
-             "test_y.py": (1.2, 1, 5.5, 0.1)}
+    """test_h.py is one item, which xdist runs once another arrives; test_x.py and test_y.py fit beside test_l.py on
+    neither worker. Still refused at test_l.py's first event `RESTART` s on, the worker holding test_h.py is recycled:
+    shut down, it runs test_h.py then (not once test_l.py ends, as when it waited), and its replacement takes test_y.py
+    once test_l.py ends. The real run decides as the replay."""
+    units = {"test_l.py": (15.0, 5, 6.5, 0.1), "test_h.py": (1.2, 1, 4.0, 0.1), "test_x.py": (2.4, 2, 5.2, 0.1),
+             "test_y.py": (1.2, 1, 5.3, 0.1)}
     times, memory = _tables(units, fresh=0.5)
     _, decisions = projected_run(times, memory, 2, 12.25, restart=RESTART)
-    assert {unit: time for time, _, unit in decisions if unit}["test_h.py"] == 0.0
+    assert {unit: time for time, _, unit in decisions if unit}["test_h.py"] == 3.0
     replayed = by_worker(decisions)
     assert replayed == [["test_h.py"], ["test_l.py", "test_x.py"], ["test_y.py"]]
     assert _real_run(tmp_path, times, memory, units=units) == replayed
