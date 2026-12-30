@@ -640,8 +640,8 @@ def _witness_lines(d, optimizer, rendered: dict, weights: dict) -> list[str]:
     renders it at ratio R = 2^k along the solve's ray (k clears the rates' denominators, so every axis ratio is exact
     and its lr, eps and decay are `WITNESS_BASE` times R to their exponents), run by `torch_optim.EngineOptimizer` on a
     seeded (2, 3) float64 parameter and `WITNESS_STEPS` gradients in the group's own transform, betas and decay coupling
-    (as one matrix: a stack's or stored layout is the group's view, not its step); ``- <why>`` where none renders.
-    None without torch."""
+    (as one matrix: a stack's or stored layout is the group's view, not its step); ``- <why>`` where none renders. No
+    lines without torch."""
     try:
         import torch
     except ImportError:
