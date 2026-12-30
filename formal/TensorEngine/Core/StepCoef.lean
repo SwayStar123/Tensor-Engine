@@ -106,6 +106,7 @@ structure BackRow where
   gains : List Rat
   claims : List (String × String)   -- claim, output of the op that read it
   premises : List Source
+  inputs : List Exp := []    -- forward arguments of a sent row
 
 /-- The row op `j` sends input `i`: its backward rule's terms there, each its output gradient times a gain. -/
 def backRow (c : Cert) (ss : Scales) (j : Nat) (g : GOp) (i : Nat) : Checked BackRow := do
@@ -120,7 +121,7 @@ def backRow (c : Cert) (ss : Scales) (j : Nat) (g : GOp) (i : Nat) : Checked Bac
   let (ts, claims, premises) ← rowRun c j g own .backward "backward" (some i) env e
   let some gains := ts.mapM (c.gain 1)
     | throw (unbuilt s!"a backward term of {g.out} is not its output gradient times a gain along {c.axis}")
-  pure { gains, claims := claims.map (·, g.out), premises }
+  pure { gains, claims := claims.map (·, g.out), premises, inputs := env.xs }
 
 /-- The row op `j` sends its parameter: its `param_activation` terms, each a gain on its output gradient. -/
 def useRow (c : Cert) (ss : Scales) (j : Nat) (g : GOp) : Checked BackRow := do
@@ -140,6 +141,7 @@ structure Sent where
   src : String
   dst : String
   row : Checked BackRow
+  port : Option (Nat × Nat)  -- sending op and slot; none on a stream edge
 
 /-- Each lead contributes its table variables unconditionally (none) when read from
     both sides, otherwise only where its output is needed. Materialize once per sweep. -/
@@ -162,7 +164,7 @@ def streamEdges (c : Cert) : List Sent :=
   ((c.ops.filterMap (·.stream)).eraseDups).flatMap fun s =>
     let outs := (c.ops.filter (·.stream == some s)).map (·.out)
     (outs.zip (outs.rotateLeft 1)).filterMap fun (a, b) =>
-      if a == b then none else some ⟨a, b, .ok { gains := [0], claims := [], premises := [] }⟩
+      if a == b then none else some ⟨a, b, .ok { gains := [0], claims := [], premises := [] }, none⟩
 
 /-- A tensor a block's op reads from outside the block and its stream: read once per block, its gradient sums over the
     depth, which the rows do not rebuild. -/
@@ -214,7 +216,7 @@ def sweep (c : Cert) (ss : Scales) (rs := replays c) (ex := exacts c) : Swept :=
   let names := (c.ops.map (·.out)) ++ ((c.ops.flatMap (·.ins)).filter (!produced c ·)).eraseDups
   let sent := (c.ops.zipIdx.flatMap fun (g, j) =>
       if g.ignored then [] else (List.range g.ins.length).filterMap fun i =>
-        if g.sends.getD i false then (g.ins[i]?).map fun t => ⟨g.out, t, backRow c ss j g i⟩ else none) ++
+        if g.sends.getD i false then (g.ins[i]?).map fun t => ⟨g.out, t, backRow c ss j g i, some (j,i)⟩ else none) ++
     streamEdges c
   let table := c.leadTable
   let roots := ledSums table
@@ -394,20 +396,24 @@ def derive (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (o : Thunk Re
 def Cert.offMinima (c : Cert) : Cert :=
   { c with lp := { c.lp with point := (List.range c.vars.size).map fun i => if c.minimum i then 0 else c.lp.at i } }
 
-/-- The compiler uses unscaled activations and n times the incoming
-    cotangent. Check these units on the actual max-plus solution and BOTH
-    generated rows, not just one occurrence of the deduplicated claim. -/
-def Rescaled.productAt (r : Rescaled) (j : Nat) (out : String) : Bool :=
-  match r.cert.ops[j]?, r.w.values with
-  | some g, some vs =>
-    g.out == out && g.sends == [true, true] &&
-    vs.at (r.w.names.idxOf out) == some (-1) &&
-    (backEnv r.cert r.ss j g).toOption.any (fun e =>
-      e.1.op.kind == "mul" && e.1.xs == [Exp.one, Exp.one]) &&
-    [false, true].all fun b =>
-      (backRow r.cert r.ss j g b.toNat).toOption.any fun row =>
-        row.claims == [(Claims.MUL_BACKWARD.name, out)] && row.gains == [0]
-  | _, _ => false
+/-- Shared indices of the actual max-plus solution and input edges.
+    Stream edges have no port. A missing or failed row cannot supply a label. -/
+structure SweepIndex where
+  dy : String → Option (Option Rat)
+  edges : Nat × Nat → Option Sent
+
+def Swept.index (w : Swept) : SweepIndex :=
+  ⟨(AdamCredit.indexed (w.names.zip (w.values.getD []))).val,
+   (AdamCredit.indexed (w.sent.filterMap fun s => s.port.map (·,s))).val⟩
+
+def SweepIndex.read (ix : SweepIndex) (j : Nat) (out : String) (b : Bool) : Option String := do
+  let s ← ix.edges (j,b.toNat)
+  guard (s.src == out)
+  let r ← s.row.toOption
+  AdamCredit.reading out (ix.dy out) r.inputs r.gains r.claims
+
+def SweepIndex.pair (ix : SweepIndex) : AdamCredit.Pullbacks := fun j out => do
+  return (← ix.read j out false, ← ix.read j out true)
 
 def Cert.primary (c : Cert) : Rescaled :=
   let rs := replays c
@@ -415,28 +421,54 @@ def Cert.primary (c : Cert) : Rescaled :=
   let ss := scales c rs ex
   ⟨c, rs, ss, sweep c ss rs ex⟩
 
-/-- Conservative even on a single-scale reading: require the init sweep
-    too. Compile only the original training run; init is its step zero. -/
-def Cert.adamProducts (c : Cert) : List String :=
-  let c := c.offMinima
-  let training := Thunk.mk fun _ => c.primary
-  let initial := Thunk.mk fun _ => c.rescaled
-  AdamCredit.outputs c fun j out => training.get.productAt j out && initial.get.productAt j out
+/-- Conservative on single-scale reads too: require both sweeps before
+    coalescing any reads. Build each index at most once, only on demand. -/
+def orderReads (c : Cert) (w : Swept) (o : Thunk Rescaled) : List (String × String) :=
+  let first := Thunk.mk fun _ => w.index
+  let other := Thunk.mk fun _ => o.get.w.index
+  AdamCredit.orders c SweepIndex.pair first other
 
-/-- Shared across all coefficients. The list cannot be supplied by a wire
-    or substituted from another solve. -/
-def Cert.productCache (c : Cert) : {t : Thunk (List String) // t.get = c.adamProducts} :=
-  ⟨Thunk.mk fun _ => c.adamProducts, rfl⟩
+def Cert.orderEvidence (c : Cert) : List (String × String) :=
+  let c := c.offMinima
+  orderReads c c.primary.w (Thunk.mk fun _ => c.rescaled)
+
+/-- Use data as the thunk result: a function-valued thunk can be
+    eta-expanded by the native compiler and rebuilt on every query. -/
+def orderIndex (xs : List (String × String)) : Option (String × String → Option Unit) :=
+  if xs.isEmpty then none else some (AdamCredit.indexed (xs.map (·, ()))).val
+
+/-- The named read is the key, not a string selecting an order theorem.
+    A cache is valid only for the exact cleared solve. -/
+abbrev OrderCache (c : Cert) :=
+  {t : Thunk (Option (String × String → Option Unit)) // t.get = orderIndex c.orderEvidence}
+
+def Cert.orderCache (c : Cert) : OrderCache c :=
+  ⟨Thunk.mk fun _ => orderIndex c.orderEvidence, rfl⟩
+
+theorem Cert.clear_twice (c : Cert) : c.offMinima.offMinima = c.offMinima := by
+  simp only [Cert.offMinima]
+  congr 2
+  refine List.map_congr_left fun i hi => ?_
+  have hi := List.mem_range.mp hi
+  simp [Cert.minimum, Solver.Certificate.at, List.getD_eq_getElem?_getD, hi]
+  exact fun h hn => (hn h).elim
+
+/-- In the report use the very same sweep and other-scale thunk as derive. -/
+def Cert.sharedOrders (c : Cert) (w : Swept) (o : Thunk Rescaled)
+    (hc : c.offMinima = c) (hw : w = c.primary.w) (ho : o.get = c.rescaled) : OrderCache c :=
+  ⟨Thunk.mk fun _ => orderIndex (orderReads c w o), by
+    have h : o = Thunk.mk (fun _ => c.rescaled) := Thunk.ext ho
+    simp only [Cert.orderEvidence, hc, hw, Thunk.get, h]⟩
 
 /-- The first claim of `d` not credited for its ops on its premises (`creditFault`): a step claim exact, a backward
     row's from above at its reading op. Only backward product rows can
     instead use the two-sided trained order proof. -/
-def Derived.uncredited (c : Cert) (d : Derived) (cache := c.productCache) : Option Rejection :=
+def Derived.uncredited (c : Cert) (d : Derived) (cache := c.orderCache) : Option Rejection :=
   let premises := d.premises.map (·.premise)
   let rows := d.rows.map fun (name, out) => (name, Generated.Side.upper, [out])
   (rows ++ d.claims.map (·, Generated.Side.exact, d.ops)).findSome? fun (name, side, ops) =>
     if claimless name || c.accepts s!"credit {name}" then none
-    else if side == .upper && name == Claims.MUL_BACKWARD.name && ops.any cache.val.get.contains then none
+    else if side == .upper && ops.any (fun out => (cache.val.get.bind (· (name,out))).isSome) then none
     else (creditFault c side ops premises name).map fun why =>
       ⟨s!"credit {name}", s!"{name}: {why}"⟩
 
@@ -444,7 +476,7 @@ def Derived.uncredited (c : Cert) (d : Derived) (cache := c.productCache) : Opti
     variable is settled (`settled`, else `refusal`) and every claim is credited; one the engine states no one scale for
     (`none`) is not. -/
 def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (stated : Option Rat)
-    (r : Checked Derived) (cache := c.productCache) : Option Rejection :=
+    (r : Checked Derived) (cache := c.orderCache) : Option Rejection :=
   if stated.isNone then some ⟨"unstated coefficient", "the engine states no one scale for it"⟩ else match r with
   | .error e => some e
   | .ok d =>
@@ -466,7 +498,7 @@ def rejectedLines (kind p : String) (why : Rejection) : List String :=
 /-- A coefficient's report lines: certified at its value with its claims, premises (`solve`: the solve's shared ones)
     and its listed variable support, or rejected (`rejectedLines`). -/
 def coefLines (s : Solved) (rs : List Replay) (solve : List Source) (ss : Scales) (w : Swept) (o : Thunk Rescaled)
-    (cache := s.cert.productCache) : String × String × Option Rat → List String := fun coef =>
+    (cache := s.cert.orderCache) : String × String × Option Rat → List String := fun coef =>
   let (kind, p, stated) := coef
   let d := derive s.cert rs ss w o kind p
   match coefVerdict s.cert s.settled s.refusal stated d cache, d with
@@ -485,7 +517,8 @@ def stepLines (s : Solved) (solve : List Source) : List String :=
     let ex := exacts s.cert
     let ss := scales s.cert rs ex
     let w := sweep s.cert ss rs ex
-    let cache := s.cert.productCache
-    s.cert.coefs.flatMap (coefLines s rs solve ss w (Thunk.mk fun _ => s.cert.rescaled) cache)
+    let o := Thunk.mk fun _ => s.cert.rescaled
+    let cache := s.cert.sharedOrders w o (Cert.clear_twice _) rfl rfl
+    s.cert.coefs.flatMap (coefLines s rs solve ss w o cache)
 
 end TensorEngine.Core.Cert

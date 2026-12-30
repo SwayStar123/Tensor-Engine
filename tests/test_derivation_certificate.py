@@ -2508,7 +2508,7 @@ def test_a_fixed_norm_group_has_room_on_its_entries_or_its_stated_premise(edit, 
 
 @needs_core
 def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
-    """An actual fixed-token CE step in tile gauge, versus the same trace with decay or warmup."""
+    """Fixed-token CE in tile gauge, including scheduled AdamW but not changing batches."""
     import torch
     from torch import nn
     from tensor_engine import trace
@@ -2570,11 +2570,11 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
     assert f" adFloor={Fraction(other_model[2].eps)}" in other.text
     with pytest.raises(core.CoreError, match="unsupported term"):
         core.ask("adam-compile\n" + other.text)
-    rates = tuple((t + 1) / trainer.steps for t in range(trainer.steps))
+    rates = (0.25, 0.5, 0.75, 1., 0.75, 0.25, 0.)
     _, (scheduled,) = emit(schedule=rates)
     assert list(map(Fraction, re.search(r" adSchedule=(\S+)", scheduled.text)[1].split(","))) == list(map(Fraction, rates))
     decay = replace(spec, base_weight_decay=0.02)
-    _, (decayed,) = emit(groups=decay)
+    _, (decayed,) = emit(groups=decay, schedule=rates)
     for line in decayed.text.splitlines():
         if " adDecay=" in line:
             f = dict(pair.split("=", 1) for pair in line.split()[2:])
@@ -2582,9 +2582,13 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
             wd = rules[name].weight_decay.value({"width": Fraction(1, 2)}, decay.base_weight_decay)
             assert Fraction(f["adDecay"]) == Fraction(wd) * Fraction(by_name[name]["adGauge"].split(":")[0])
     _, (changing,) = emit(batch="shuffled")
-    for other, reason in [(decayed, "decay"), (scheduled, "schedule"), (changing, "changing batch")]:
+    for other in (scheduled, decayed):
+        assert core.ask("adam-compile\n" + other.text) == "closed"
+    bad_decay = re.sub(r" adDecay=\S+", " adDecay=0", decayed.text)
+    short = re.sub(r" adSchedule=\S+", " adSchedule=1/2,1", scheduled.text)
+    for text, reason in [(bad_decay, "decay"), (short, "schedule"), (changing.text, "changing batch")]:
         with pytest.raises(core.CoreError, match=reason):
-            core.ask("adam-compile\n" + other.text)
+            core.ask("adam-compile\n" + text)
     with mock.patch.object(core, "_LIB", None):
         with pytest.raises(core.CoreError, match="trainer.*unavailable"):
             emit()

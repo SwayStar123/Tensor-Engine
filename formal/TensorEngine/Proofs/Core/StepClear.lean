@@ -328,7 +328,7 @@ private theorem coef_clear {s : Solved} (h : StepClean s.cert) (ho : StepClean s
       coefLines s (replays s.cert) solve ss w (Thunk.mk fun _ => s.cert.rescaled) := by
   funext coef
   obtain ⟨k, p, q⟩ := coef
-  simp only [coefLines, derive_clear h ho]
+  simp only [coefLines, derive_clear h ho, coefVerdict_offMinima]
   rfl
 
 /-- On well-scoped numerical forms at both gradient scales, the step lines are the ones
@@ -340,7 +340,7 @@ theorem stepLines_uncleared {s : Solved} (h : StepClean s.cert) (ho : StepClean 
       let rs := replays c
       let ss := scales c rs (exacts c)
       c.coefs.flatMap (coefLines s rs solve ss (sweep c ss rs (exacts c)) (Thunk.mk fun _ => c.rescaled)) := by
-  unfold stepLines
+  simp only [stepLines_cached, Cert.primary]
   split
   · next he => simp only [List.isEmpty_iff.mp he, List.flatMap_nil]
   · simp only [replays_clear, scales, exacts_clear, scalesUppers_clear h, sweep_clear h, coef_clear h ho]
