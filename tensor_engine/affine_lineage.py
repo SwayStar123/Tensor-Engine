@@ -51,8 +51,8 @@ def fixed_refusals(graph, wanted):
     for op in graph.ops:
         if op in needed:
             fixed.read(op.output)
-    return ({t for t in wanted if identically_zero(t, fixed)},
-            {t for t in wanted if any(k.source in fixed.overflow for k in fixed.read(t))})
+    return {t for t in wanted if identically_zero(t, fixed)
+            or any(k.source in fixed.overflow for k in fixed.read(t))}
 
 
 class _Lineage:

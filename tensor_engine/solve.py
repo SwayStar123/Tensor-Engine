@@ -4844,16 +4844,16 @@ def _refute_sites(ops, d, premise, failure, *, unresolved=False):
 def _cancelled_sums(d: Derivation) -> None:
     """Decide NONCANCELLING failed at each op its graph makes identically zero (`Correlated.cancels`), withholding the
     coefficients that read it."""
-    zeros = signed_reads.zero_values(d.graph)
+    failed = signed_reads.zero_values(d.graph)
     records, _ = correlated_operands(d.graph)
-    failed = zeros | {c.op for c in records if c.cancels}
     limited = {c.op for c in records if c.incomplete} - failed
     if limited:
         limited.intersection_update(op.output.name for op in signed_reads.executed_upstream(d.graph, d.graph.loss_inputs))
     # Propagate each reason once, never equating an oversized form to zero.
     for sites, reason, unresolved in (
             (failed, "a fixed linear combination whose coefficients cancel: identically zero", False),
-            (limited, "affine cancellation check outside its real domain or expansion budget", True)):
+            (limited, "nominal affine cancellation not verified for all execution gains and domains, "
+                      "or expansion budget exceeded", True)):
         if not sites:
             continue
         roots = [op for op in d.graph.ops if op.output.name in sites]

@@ -968,7 +968,7 @@ class Correlated:
     overlap: Mono | None = None
     along: tuple[int, str] | None = None
     cancels: bool = False     # its output is identically zero: NONCANCELLING fails
-    incomplete: bool = False  # a refusal witness is outside the checked domain or expansion budget
+    incomplete: bool = False  # nominal cancellation or budget overflow, not a proof of zero
 
     @property
     def premised(self) -> bool:
@@ -1010,8 +1010,8 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     from . import affine_lineage, measurable        # cycle: both read provenance
     from .primitives import of
     graph = graph.executed()                # a stream start read after its block is its final stream
-    from .defn.signed_reads import real_outputs, zero_values
-    real, zeros = real_outputs(graph), zero_values(graph)
+    from .defn.signed_reads import zero_values
+    zeros = zero_values(graph)
     prov = init_provenance(graph, init)
     facts = measurable.analyse(graph, init)
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
@@ -1148,11 +1148,12 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 record(f"reads the entries of {t.name} over its stream's layers as independent at init, but every "
                        f"layer writes {_names(repeated)}", repeated)
     if pending:
-        failed, overflow = affine_lineage.fixed_refusals(graph, set(pending.values()))
+        # Outside the verified fragment the nominal check can only withhold
+        # a coefficient: e.g. unit gains may break an unscaled equality.
+        unresolved = affine_lineage.fixed_refusals(graph, set(pending.values()))
         for i, t in pending.items():
-            if t in failed or t in overflow:
-                known = t in failed and t.name in real
-                found[i] = replace(found[i], cancels=known, incomplete=not known)
+            if t in unresolved:
+                found[i] = replace(found[i], incomplete=True)
     found += [Correlated(c.op, c.kind, ("reads its sum as a CLT sum, but it is coherent at init" if not c.clt else
                                         f"reads its sum as coherent at init along {_dim_names(c.coherent)} of CLT sums "
                                         f"along {_dim_names(c.clt)}") + f" ({c.reason})", derived=True)
