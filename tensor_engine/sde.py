@@ -161,10 +161,11 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
         if growing := growing_rows(d, name):
-            result[name] = underived(f"{name}: its rows read a growing id count {growing}, so its lookup reaches a row at "
+            counts = ", ".join(map(str, growing))
+            result[name] = underived(f"{name}: its rows read growing id counts {counts}, so its lookups reach a row at "
                                      "about B x U / V of the step's tokens (a data exposure 1 / V, as a routed "
-                                     "member's k / N), which the schedules do not derive",
-                                     replace(exposures[name], scale=exposures[name].scale + growing * -1), group)
+                                     "member's k / N), which the schedules do not derive", exposures[name], group,
+                                     open_axes=frozenset().union(*(count.axes for count in growing)))
             continue
         own = base_of(base, name, "base")
         try:
@@ -575,9 +576,9 @@ def id_lookups(d: Derivation, name: str) -> list[Tensor]:
             and is_lookup_input(op.inputs[0]) and op.inputs[0].encoding == ONE_HOT]
 
 
-def growing_rows(d: Derivation, name: str) -> Mono | None:
-    """The growing id count parameter ``name``'s rows are looked up at, None if none."""
-    return next((lookup_ids(ids) for ids in id_lookups(d, name) if lookup_ids(ids) != ONE), None)
+def growing_rows(d: Derivation, name: str) -> tuple[Mono, ...]:
+    """Every growing id count parameter ``name``'s rows are looked up at."""
+    return tuple(dict.fromkeys(lookup_ids(ids) for ids in id_lookups(d, name) if lookup_ids(ids) != ONE))
 
 
 def row_premises(d: Derivation, name: str, per_step: bool = False) -> tuple[Stated, ...]:
@@ -629,11 +630,12 @@ class ScheduleExponents:
     offset_certificate_status: CertificateStatus = field(default=CertificateStatus.UNCHECKED, repr=False)
     biased_drift: str | None = field(default=None, repr=False)
     augmented_state: str | None = field(default=None, repr=False)
+    open_axes: frozenset[str] = field(default=frozenset(), repr=False)    # an underived factor's axes beyond those
 
     @property
     def axes(self) -> frozenset[str]:
-        """The axes its exponents move along: batch, tokens and the exposure's."""
-        return frozenset({"batch", "tokens"} | self.exposure.scale.axes)
+        """The axes its exponents move along: batch, tokens, the exposure's and ``open_axes``."""
+        return frozenset({"batch", "tokens"} | self.exposure.scale.axes | self.open_axes)
 
 
 def _filter_power_sums(transform: Transform | TransformRuleData, betas) -> tuple[Fraction, Fraction] | None:
@@ -986,12 +988,13 @@ class _Text:
                       f"The response claims under iid Gaussian innovations are not used: {why}.")
 
 
-def underived(reason: str, exposure: Exposure, scale: TrainingScale, assumes: tuple[Stated, ...] = ()
-              ) -> ScheduleExponents:
-    """A schedule every exponent of which is undetermined, for ``reason``."""
+def underived(reason: str, exposure: Exposure, scale: TrainingScale, assumes: tuple[Stated, ...] = (),
+              open_axes: frozenset[str] = frozenset()) -> ScheduleExponents:
+    """A schedule every exponent of which is undetermined, for ``reason``, moving along ``open_axes`` too."""
     u = Undetermined(reason)
     return ScheduleExponents(u, u, u, u, u, u, u, u, u, u, exposure, u, u, assumes=assumes,
-                             response_source="underived", corrector_status=scale.corrector_status)
+                             response_source="underived", corrector_status=scale.corrector_status,
+                             open_axes=open_axes)
 
 
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
