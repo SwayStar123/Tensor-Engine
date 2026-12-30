@@ -1317,7 +1317,7 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
     j = 0
     while True:
         pzero = {p: p in zero and p not in moved for p in graph.params}
-        centred, tangents = _at_state(graph, pzero, moved.keys())
+        centred, tangents = _at_state(graph, pzero, frozenset(moved))
         if states:
             first = {p for p, step in update.items() if step == j and p in initial_sharing}
             released.update(_released(graph, states[-1][2], centred, first, (live, gzero)))

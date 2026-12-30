@@ -419,7 +419,7 @@ def guard_reductions(graph, routes, copies, zero, shared):
                 continue
         roots[p] = _reply(f"route source 0 {int(law == 'normal')} 0")
     for op, nodes in routes.items():
-        projection = alternating.checked(op, nodes[-1]) if nodes else None
+        projection = alternating.checked(op, nodes[-1], frozenset(), core.available()) if nodes else None
         profiles = _profiles(op, nodes, copies)
         if projection is not None or not nodes:
             args = [roots[t] for t in op.inputs]
