@@ -91,17 +91,9 @@ def reindex (x : Origin) (refs : List (List Nat)) :=
 def reduce (k : Nat) (x : Origin) (deps : List Nat) :=
   if deps.isEmpty then x.map fun a => { a with reduced := true } else atom k
 
-def sameSources (x y : Origin) :=
-  x.all fun a => y.any fun b => a.powers == b.powers && a.negative == b.negative
-
-/-- A join repeating one signed source set keeps all possible reduction
-    obligations, even if only one block was reduced. Not a proof of equality. -/
-def joined (k : Nat) : List Origin → Origin
-  | [] => atom k
-  | x :: rest =>
-    if rest.all (fun y => sameSources x y && sameSources y x) then
-      (x :: rest).flatten.eraseDups
-    else atom k
+/-- Union of possible rays, not a sum of the blocks. Forgetting block
+    offsets admits extra candidate oppositions, never a proof of equality. -/
+def joined (parts : List Origin) : Origin := parts.flatten.eraseDups
 
 def located (x : Origin) (axes : List Bool) :=
   x.map fun a => { a with profile :=

@@ -63,7 +63,7 @@ def paths (k : Nat) : Parser (Option Origin) := do
     return some (product (located x l) (located y r))
   | "move" => return some (← moved)
   | "reduce" => return some (reduce k (← moved) (← ids))
-  | "join" => return some (joined k (← repeatP moved (← nat)))
+  | "join" => return some (joined (← repeatP moved (← nat)))
   | "add" | "sub" =>
     let x ← origin
     let y ← origin
