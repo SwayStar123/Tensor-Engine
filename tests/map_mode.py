@@ -3,6 +3,7 @@ map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the 
 
 Invariant: a unit records a superset of what it would with every cache off. A derive entry carries its own
 lines and stamped reads, including earlier cache fills it hit. A hit contributes that union just like a miss.
+A nested hit whose fill no longer validates can already have changed control flow: propagate '*' instead.
 
 - Executed files: a fresh sysmon session per unit, non-function fixture setup (its users get its files), derive
   miss. Outside them use a trace hook (also catches cache fills during collection). Sysmon records a line on first hit
@@ -58,6 +59,8 @@ FORKED = "*"
 class _Record:
     lines: dict[str, int] = field(default_factory=dict)    # bit n = line n; compact unions across many caches
     reads: dict[str, str] = field(default_factory=dict)    # path -> digest at read; "" if inconsistent
+    relative: set[str] = field(default_factory=set)   # working directories of relative observations
+    moved: bool = False       # a counter delta cannot locate a hit relative to a chdir in this bucket
     complete: bool = True     # incomplete: project to '*' (dependencies unknown)
     stable: bool = True       # unstable: paths known, but never export as a reusable entry
 
@@ -71,6 +74,7 @@ class _Record:
         return {"files": self.reads, "versions": {}}     # one run: interpreter and packages fixed
 
     def merge(self, other):
+        self.relative.update(other.relative)
         self.complete &= other.complete
         self.stable &= other.stable
         for name, lines in other.lines.items():
@@ -116,7 +120,9 @@ _loading = None     # outermost import-time cache fill: (frame, observations, co
 _namespaces: dict[int, tuple[dict, dict, dict]] = {}   # live namespace, baseline, container copies
 _initial_modules = {}
 _path_loaded: dict[int, dict] = {}     # repository globals executed without a sys.modules entry
-_late_exec = False
+_late_exec = []       # audited modules not yet accounted for by a namespace
+_late_spaces = {}     # last shallow observation, never used for restoration
+_unregistered = False
 # the run's own machinery among the test helpers: never reset
 MACHINERY = {f"tests.{name}" for name in ("map_mode", "read_stamp", "disk_cache", "derive_cache", "cached", "conftest",
                                            "schedule", "verdicts", "child_process")}
@@ -181,6 +187,8 @@ def _note(paths, *, journal=False, merged=False) -> None:
             digest = ""
         for record in records:
             record.read(name, digest)
+            if not digest and not journal:
+                record.complete = False
 
 
 class _Tee(set):
@@ -198,15 +206,21 @@ class _Tee(set):
 
 
 def _children(event, args) -> None:
-    global _late_exec
     if event == "exec":
         code = args[0]
         if getattr(code, "co_name", None) == "<module>" and _repository_file(code.co_filename):
             if _stack or _namespaces:
-                _late_exec = True     # the loader need not register the new module
+                _late_exec.append(_repository_file(code.co_filename))
             elif threading.get_ident() != _collector:
-                _late_exec = True
+                _late_exec.append(_repository_file(code.co_filename))
                 _prefix.complete = False    # a raw thread need not have the namespace tracer
+        return
+    if event in ("tests.read_stamp.relative", "os.chdir"):
+        for record in ([_stack[-1].record] if _stack else [_prefix] + ([_loading[1]] if _loading else [])):
+            if event == "os.chdir":
+                record.moved = True
+            else:
+                record.relative.add(args[0])
         return
     if event == "tests.read_stamp.uncertain":
         record = _stack[-1].record if _stack else _prefix
@@ -449,22 +463,33 @@ def _pause(bucket):
 
 
 def _share(record, before, outer=None):
-    """A hit can use any earlier fill. Inside a bucket all newly computed values are covered directly."""
+    """A counter delta can represent any key, including one filled since this bucket opened.
+    Validate the union once. A failed transfer must poison *both* the unit and downstream fills,
+    even if no derive entry will be published."""
     filled = []
+    inherited = _Record()
+    local = False
     for ref, (hits, misses, history) in _tally().items():
         if (cache := ref()) is None:
             continue
         old_hits, old_misses, _ = before.get(ref, (0, 0, None))
         totals, _, code = _fillers[cache]
         if hits > old_hits:
-            record.merge(history)
+            inherited.merge(history)
+            local |= misses > old_misses
         # The outer miss has already been counted on entry to the wrapped function.
         if misses > old_misses or outer is not None and code is outer and misses > totals[2]:
             totals[2] = misses
             filled.append(history)
     for ref, (_, _, history) in before.items():
         if ref() is None:    # its counters disappeared: assume a hit
-            record.merge(history)
+            inherited.merge(history)
+            local = True
+    if local:
+        inherited.merge(record)
+    if (inherited.relative and record.moved) or not _current(inherited):
+        record.complete = False
+    record.merge(inherited)
     for history in filled:
         history.merge(record)
 
@@ -779,10 +804,13 @@ def keyable(obj, name, checked):
 
 
 def _holds(record):
-    if not record.complete or not record.stable or "" in record.reads.values():
-        return False
+    return record.complete and record.stable and _current(record)
+
+
+def _current(record):
     try:
-        return read_stamp.holds(read_stamp.REPO, record.stamp())
+        return (not record.relative or record.relative == {os.getcwd()}) and read_stamp.holds(
+            read_stamp.REPO, record.stamp())
     except OSError:
         return False
 
@@ -802,9 +830,10 @@ def _remember_space(frame):
 def _snapshot(*, detect_only=False):
     """Only collection bindings are a restoration baseline. A late module may be temporarily patched
     even at unit teardown (a wider fixture); accumulate dependencies instead of restoring its values."""
-    if detect_only and (_late_exec or _path_loaded.keys() - _namespaces.keys()):
-        return True
-    spaces = {} if detect_only else dict(_path_loaded)
+    global _unregistered
+    if detect_only and _unregistered:
+        return True    # no namespace we can check for changes
+    spaces = {i: space for i, space in _path_loaded.items() if i not in _namespaces}
     for name, module in list(sys.modules.items()):
         if detect_only and _initial_modules.get(name) == id(module):
             continue
@@ -817,16 +846,28 @@ def _snapshot(*, detect_only=False):
             continue
         owner = _source(name)
         if owner.partition(".")[0] in OWN and owner not in MACHINERY:
-            if detect_only:
-                return True
             spaces[id(space)] = space
     if detect_only:
-        return False
+        # Keep watching the namespace even if removed from sys.modules: aliases can survive.
+        spaces.update((i, state[0]) for i, state in _late_spaces.items())
+    changed = False
     for identity, space in spaces.items():
-        if not getattr(space.get("__spec__"), "_initializing", False):
-            _namespaces[identity] = space, dict(space), {k: copy for k, v in space.items()
-                                                        if (copy := _contents(v)) is not None}
-    return False
+        if detect_only:
+            previous = _late_spaces.get(identity)
+            if previous is not None and not _different(*previous):
+                continue
+            changed = True
+            if previous is None and isinstance(path := space.get("__file__"), str):
+                if (name := _repository_file(path)) in _late_exec:
+                    _late_exec.remove(name)
+        elif getattr(space.get("__spec__"), "_initializing", False):
+            continue
+        target = _late_spaces if detect_only else _namespaces
+        target[identity] = space, dict(space), {k: copy for k, v in space.items()
+                                               if (copy := _contents(v)) is not None}
+    if detect_only and _late_exec:
+        _unregistered = True
+    return changed or _unregistered
 
 
 def _contents(value):
@@ -856,13 +897,12 @@ def _same(container, copy) -> bool:
         else {id(member) for member in container} == {id(member) for member in copy}
 
 
+def _different(current, space, contents):
+    return not _same(current, space) or any(not _same(space[key], copy) for key, copy in contents.items())
+
+
 def _changed():
-    for current, space, contents in _namespaces.values():
-        if not _same(current, space):
-            return True
-        if any(not _same(space[key], copy) for key, copy in contents.items()):
-            return True
-    return False
+    return any(_different(*state) for state in _namespaces.values())
 
 
 def _reset() -> None:

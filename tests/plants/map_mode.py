@@ -1,13 +1,17 @@
 """A real cached derivation in test_premerge's isolated map run, including a hit stripped of its dependencies."""
+import _thread
 import functools
 import gc
 import os
+import runpy
 import subprocess
+import threading
 import sys
 import tempfile
 import weakref
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -898,3 +902,30 @@ def dangling(path, root, monkeypatch):
     path.symlink_to(path.with_name("absent"))
     assert direct(path) == via(path) == open_result(path) != missing
     path.unlink()
+
+@contextmanager
+def isolated_collection_fault():
+    """Each plant must independently flip a clean prefix; still publish their real union."""
+    from tests import map_mode
+    prior = map_mode._prefix
+    with pytest.MonkeyPatch.context() as patch:
+        fault = map_mode._Record()
+        patch.setattr(map_mode, "_prefix", fault)
+        yield
+        assert not fault.complete
+    prior.merge(fault)
+
+
+def load_untraced():
+    from tests import map_mode
+    done = threading.Event()
+    loaded = []
+
+    def load():
+        loaded.append(runpy.run_path("tests/plants/map_mode.py"))
+        done.set()
+
+    assert not map_mode._late_exec
+    _thread.start_new_thread(load, ())
+    assert done.wait(20) and loaded and map_mode._late_exec
+    return loaded

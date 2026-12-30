@@ -34,11 +34,6 @@ def build_key(files, root: Path | None = REPO) -> str:
     return digest.hexdigest()
 
 
-def repo_input(name: str, is_dir: bool) -> bool:
-    """Whether a repository path a build read is part of its stamp: not a hidden or bytecode path."""
-    return not any(part != "." and part.startswith(".") or part == "__pycache__" for part in name.split("/"))
-
-
 def run_root(config) -> Path:
     """The run's base temp (an xdist worker's parent)."""
     base = config._tmp_path_factory.getbasetemp()
@@ -113,7 +108,7 @@ def payload(name: str, builder: str, args: tuple = (), env=None, wait: bool = Tr
         raise ValueError(f"env sets the cache's own variables {sorted(owned)}")
     from tensor_engine import core, core_sources
     built = core_sources.digest() if core.available() else None     # the core the build runs on, by its sources
-    key = hashlib.sha256("\0".join([sys.version, builder, json.dumps(args), json.dumps(env),
+    key = hashlib.sha256("\0".join(["stamp-2", sys.version, builder, json.dumps(args), json.dumps(env),
                                     json.dumps(built)]).encode()).hexdigest()
     if ROOT is None:
         with tempfile.TemporaryDirectory() as root:
@@ -174,7 +169,7 @@ def _built(path: Path, name: str, root: Path, builder: str, args: tuple, env: di
         if not recorded["files"]:
             raise RuntimeError(f"building {name} with {builder} left no record of what it read")
         # the core's library is probed by `exists`, which no audit event reports
-        stamped = read_stamp.stamp(REPO, recorded, repo_input, (core.LIBRARY,))
+        stamped = read_stamp.stamp(REPO, recorded, (core.LIBRARY,))
         read_stamp.merge(REPO, stamped)
         if not recorded["complete"]:
             sys.audit("tests.disk_cache.failed", journal)

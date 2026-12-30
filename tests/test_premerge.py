@@ -283,13 +283,17 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
                                         "def test_hit(tmp_path, monkeypatch): m.prefix_hit(tmp_path, monkeypatch, data)\n")
     (suite / "test_import.py").write_text(setup + "data = m.File(path)\nassert data.text == m.imported(data) == 'a'\n"
                                         "def test_hit(tmp_path, monkeypatch): m.collection_hit(tmp_path, monkeypatch, data)\n")
-    (suite / "test_child.py").write_text(setup + "assert m.from_child(path) == b'a'\n"
-                                       "def test_hit(tmp_path, monkeypatch): m.collection_child(tmp_path, monkeypatch, path)\n")
-    (suite / "test_nested.py").write_text(setup + "data = m.File(path)\nm.populate_from_worker(data)\n"
-                                         "def test_hit(tmp_path, monkeypatch): m.child_resident(tmp_path, monkeypatch, data)\n")
-    (suite / "test_failure.py").write_text(setup + "path.write_text('bad input')\n"
-                                         "m.failed_import(path, m.Path(__file__).parent / 'bad')\n"
-                                         "def test_caught(): assert m._prior[path] == 'caught'\n")
+    def collection_fault(name, action, check):
+        (suite / f"test_{name}.py").write_text(setup + "with m.isolated_collection_fault():\n    " + action +
+                                               "\n" + check + "\n")
+
+    collection_fault("child", "assert m.from_child(path) == b'a'",
+                     "def test_hit(tmp_path, monkeypatch): m.collection_child(tmp_path, monkeypatch, path)")
+    collection_fault("nested", "data = m.File(path)\n    m.populate_from_worker(data)",
+                     "def test_hit(tmp_path, monkeypatch): m.child_resident(tmp_path, monkeypatch, data)")
+    collection_fault("failure", "path.write_text('bad input')\n    m.failed_import(path, m.Path(__file__).parent / 'bad')",
+                     "def test_caught(): assert m._prior[path] == 'caught'")
+    collection_fault("raw_alias", "loaded = m.load_untraced()", "def test_load(): assert loaded")
     (suite / "conftest.py").write_text("from tests.plants.map_mode import held\n")
     for when in ("before", "after"):
         (suite / f"test_{when}.py").write_text(f"from tests.plants.map_mode import {when}_fixture as test_{when}\n")
@@ -301,12 +305,6 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     (suite / "test_unpatched.py").write_text(
         "import sys\ndef test_c(): assert sys.modules['tests.during_fixture'].enabled\n")
     (suite / "test_lifetime.py").write_text("from tests.plants.map_mode import lifetime as test_lifetime\n")
-    (suite / "test_raw_alias.py").write_text(
-        "import _thread, threading, runpy\nfrom tests import map_mode\n"
-        "done = threading.Event()\nloaded = []\n"
-        "def load():\n    loaded.append(runpy.run_path('tests/plants/map_mode.py'))\n    done.set()\n"
-        "assert not map_mode._late_exec\n_thread.start_new_thread(load, ())\n"
-        "assert done.wait(20) and loaded and map_mode._late_exec\ndef test_load(): assert loaded\n")
     (suite / "test_unknown.py").write_text(
         "import functools\nfrom tests import map_mode\n@functools.cache\ndef early(): return True\n"
         "assert early()\nearly.__wrapped__.__module__ = 'tests.early'\nmap_mode._watch(early)\ndef test_hit(): assert early()\n")
@@ -420,7 +418,7 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
     def run(phase, files):
         records = tmp_path / phase
         done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "-p",
-                               "tests.map_mode", "--rootdir", str(suite), "-c", os.devnull, *files], cwd=REPO,
+                               "tests.map_mode", "--rootdir", str(suite), "-c", os.devnull, unit("prime", "prime(monkeypatch)"), *files], cwd=REPO,
                               env=child_env(INPUT=str(root), PHASE=phase, ENTRIES=str(tmp_path / "cache"),
                                             TE_COVERAGE_MAP=str(records), OMP_NUM_THREADS="1", PYTHONHASHSEED="0"),
                               capture_output=True, text=True)
@@ -461,6 +459,7 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
             name = f"test_{case}.py"
             assert "AGENTS.md" in off[name] and "*" not in off[name]
             needed = {p for p in off[name] if p.startswith(root.name + "/") or p == "AGENTS.md"}
+            print(case, "needed", sorted(needed), "warm", "*" if "*" in warm[name] else sorted(needed.intersection(warm[name])))
             if "*" not in warm[name] and (lost := needed.difference(warm[name])):
                 missing[case] = sorted(lost)
         assert not missing, missing

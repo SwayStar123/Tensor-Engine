@@ -47,7 +47,7 @@ MEMOS = {("tensor_engine.defn.memo", "_current")}
 ATOMS = (int, float, complex, str, bytes, bool, type(None), Fraction)
 depth = [0]
 recorder = None     # tests.map_mode only while recording
-MAPPED = b"map-1\0"
+MAPPED = b"map-2\0"
 run = [""]  # the run's nonce (`install`)
 
 

@@ -4,8 +4,8 @@ directory it lists (not the import machinery's listings of a `sys.path` director
 `.so` it loads; with ``DISK_CACHE_JOURNAL`` set it appends them at exit to that file (`sitecustomize` in a build child's
 path installs it in every Python descendant). A stamp holds while those files and the distribution versions are as
 recorded (compared without importing: a module without a distribution, not imported in the checking process, is not
-compared). Limits: stat-only probes (but the core's library, which `tests.disk_cache` stamps) are not seen, and a
-same-size edit within one clock tick of a digest taken (digests are memoised on mtime and size). A ``DISK_CACHE_ROOT``
+compared). Limits: stat-only probes (but the core's library, which `tests.disk_cache` stamps) are not seen.
+As with the read itself, assume no concurrent writes during an observation. A ``DISK_CACHE_ROOT``
 shared by checkouts with different sources rebuilds its entries alternately (sound, slow).
 """
 import atexit
@@ -16,7 +16,6 @@ import json
 import os
 import stat
 import sys
-from collections.abc import Callable
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -33,14 +32,12 @@ REPO = Path(__file__).resolve().parents[1]
 WRITING = os.O_WRONLY | os.O_TRUNC
 _files: set[str] = set()
 _versions: dict[str, str] = {}      # merged in from the entries a process read (`merge`)
-_digests: dict[tuple, str] = {}
 _own = ContextVar("digesting", default=False)    # ignore a digest's own reads, not another thread's
 installed = False
 
 
 def _by_import_machinery(directory) -> bool:
-    """Whether ``directory`` is on `sys.path` and the audited call comes from importlib, `importlib.metadata` or
-    `pkgutil` (their directory caches and scans are not reads of the build)."""
+    """Only importlib's own finder cache. Application discovery (e.g. pkgutil) is a real read."""
     if os.path.abspath(directory) not in {os.path.abspath(entry or ".") for entry in sys.path}:
         return False
     frame = sys._getframe(2)
@@ -48,7 +45,7 @@ def _by_import_machinery(directory) -> bool:
         module = (frame.f_globals.get("__name__") or "").partition(".")[0]
         if module not in ("os", "pathlib", "glob"):
             # Stop at the listing's caller: repository initializers also have importlib ancestors.
-            return module in ("importlib", "_frozen_importlib", "_frozen_importlib_external", "pkgutil")
+            return module in ("importlib", "_frozen_importlib_external") and frame.f_code.co_name == "_fill_cache"
         frame = frame.f_back
     return False
 
@@ -86,6 +83,14 @@ def _record(event: str, args: tuple) -> None:
     if not isinstance(path, (str, bytes, os.PathLike)):
         return     # dlopen of the process itself
     path = os.fsdecode(path)
+    if event == "open" and path.endswith(".pyc"):
+        # A first source import probes a missing bytecode path then creates it. Stamp the
+        # source (record includes imported modules), not this incidental interpreter probe.
+        caller = sys._getframe(1)
+        if (caller.f_code.co_name == "get_data" and caller.f_code.co_filename == "<frozen importlib._bootstrap_external>"
+                and caller.f_back and caller.f_back.f_code.co_name == "get_code"
+                and isinstance(caller.f_locals.get("self"), importlib.machinery.SourceFileLoader)):
+            return
     if event == "open" and args[1] is None and not os.path.isabs(path) and os.open in os.supports_dir_fd:
         # The os.open audit event omits dir_fd. Even a plausible path relative to cwd is not evidence.
         _complete = False
@@ -100,6 +105,8 @@ def _record(event: str, args: tuple) -> None:
     # abspath normalizes ".." lexically, before symlinks are traversed. Credit the actual
     # filesystem target and refuse to certify a route whose parents could change its meaning.
     raw = os.fspath(path)
+    if not os.path.isabs(raw):
+        sys.audit("tests.read_stamp.relative", os.getcwd())
     path = os.path.abspath(raw)
     if os.pardir in raw.split(os.sep):
         target = os.path.realpath(raw)
@@ -227,25 +234,26 @@ def _digest(path: Path) -> str:
         return f"{node.st_mode}:{target}:stat:{error.errno}"
     if not (stat.S_ISDIR(status.st_mode) or stat.S_ISREG(status.st_mode)):
         return ""     # do not digest devices or consume a pipe
-    kind = node.st_mode, status.st_mode
-    key = (str(path), kind, target, status.st_ino, status.st_mtime_ns, status.st_size)
-    if key not in _digests:
-        token = _own.set(True)
-        try:
-            if stat.S_ISDIR(status.st_mode):
-                names = sorted(name for name in os.listdir(path) if name != "__pycache__" and not name.startswith("."))
-                digest = hashlib.sha256(os.fsencode("\0".join(names)))
-            else:
-                digest = hashlib.sha256(path.read_bytes())
-            _digests[key] = f"{kind}:{target}:{digest.hexdigest()}"
-        finally:
-            _own.reset(token)
-    return _digests[key]
+    # Do not authorize a hit with an earlier observation, even on the same inode:
+    # ordinary writers can restore mtime, and a link target can change outside the directory.
+    token = _own.set(True)
+    try:
+        if stat.S_ISDIR(status.st_mode):
+            with os.scandir(path) as entries:
+                listing = [(entry.name, entry.inode(), entry.stat(follow_symlinks=False).st_mode,
+                            entry.is_dir(), entry.is_file()) for entry in entries]
+            digest = hashlib.sha256(json.dumps(listing).encode())
+        else:
+            digest = hashlib.sha256(path.read_bytes())
+        return f"{node.st_mode, status.st_mode}:{target}:{digest.hexdigest()}"
+    except OSError:
+        return ""   # cannot certify this observation
+    finally:
+        _own.reset(token)
 
 
-def stamp(root: Path, recorded: dict, keep: Callable[[str, bool], bool], extra: tuple[Path, ...] = ()) -> dict:
-    """The digests of the ``recorded`` files (and ``extra`` paths) under ``root`` that ``keep(relative path, is a
-    directory)``, and the recorded versions."""
+def stamp(root: Path, recorded: dict, extra: tuple[Path, ...] = ()) -> dict:
+    """The digests of all recorded paths and extras under root, and the recorded versions."""
     root, files = root.resolve(), {}
     for path in [*recorded["files"], *map(str, extra)]:
         # Credit changes to both the path that was opened and the file it resolved to.
@@ -254,10 +262,9 @@ def stamp(root: Path, recorded: dict, keep: Callable[[str, bool], bool], extra: 
                 name = Path(source).relative_to(root).as_posix()
             except ValueError:
                 continue
-            if keep(name, (root / name).is_dir()):
-                _observe(files, name, _digest(root / name))
-                if source == path and path in recorded.get("observed", {}):
-                    _observe(files, name, recorded["observed"][path])
+            _observe(files, name, _digest(root / name))
+            if source == path and path in recorded.get("observed", {}):
+                _observe(files, name, recorded["observed"][path])
     return {"files": files, "versions": recorded["versions"]}
 
 

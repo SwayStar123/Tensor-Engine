@@ -1,4 +1,5 @@
 """Path-changing inputs observed inside the installed derive_for boundary (test_premerge)."""
+import functools
 import os
 import pkgutil
 import sys
@@ -12,6 +13,9 @@ from tests.plants.map_mode import read, threaded
 PLANTS = {}
 CROSS = ("hidden", "discovery", "entry_type")
 LOCAL = ("bytes", "memo", "cwd")
+# Distinct wrappers: one stale history must not make a different fault pass.
+relative = functools.cache(read)
+within = functools.cache(read)
 
 
 def configure():
@@ -21,6 +25,8 @@ def configure():
 
 
 def changed(case, root):
+    if case == "control":
+        return False
     if case == "hidden":
         return ".ready" in os.listdir(root / "flags")
     if case == "discovery":
@@ -35,7 +41,9 @@ def changed(case, root):
             return any(entry.is_dir() for entry in entries)
     if case == "bytes":
         return read(root / "raw") == "b"
-    reader = read if os.environ["PHASE"] == "off" else threaded
+    reader = relative if case == "cwd" else threaded
+    if os.environ["PHASE"] == "off":
+        reader = read
     return reader(Path("data") if case == "cwd" else root / "data") == "b"
 
 
@@ -56,11 +64,17 @@ def derive(case):
     assert derive_for(graph, ADAM).params
 
 
+def prime(monkeypatch):
+    # Populate ubiquitous solver memos before the first changing input, in every worker.
+    monkeypatch.setattr(disk_cache, "ROOT", None)
+    derive("control")
+
+
 def prepare(case, monkeypatch):
     root = Path(os.environ["INPUT"])
     if case == "cwd":
         monkeypatch.chdir(root / "a")
-        assert threaded(Path("data")) == "a"
+        assert relative(Path("data")) == "a"
     else:
         derive(case)
 
@@ -82,7 +96,7 @@ def consume(case, monkeypatch):
 
 def same_bucket():
     path = Path(os.environ["INPUT"]) / "same"
-    reader = read if os.environ["PHASE"] == "off" else threaded
+    reader = read if os.environ["PHASE"] == "off" else within
     assert reader(path) == "a"
     path.write_text("b")
     if reader(path) == "b":
