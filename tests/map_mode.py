@@ -257,7 +257,6 @@ def _reset() -> None:
                     space[key].update(copy)
 
 
-@pytest.hookimpl(tryfirst=True)     # before conftest's `derive_cache.install`, which `disable` then skips
 def pytest_configure(config):
     if DIR is None:
         raise pytest.UsageError("tests.map_mode needs TE_COVERAGE_MAP (the directory its records go to)")
