@@ -9,6 +9,7 @@ backward pass through it and the update rules acting on its parameters at once. 
 16-32 (the finite side), the particle count of the limit 32 per base unit.
 """
 import ast
+import functools
 import math
 import pathlib
 import re
@@ -2563,6 +2564,7 @@ def test_every_primitive_has_a_limit_or_an_explicitly_checked_refusal():
     assert sorted(kind for kind, p in PRIMITIVES.items() if type(p).limit is Primitive.limit) == ["pointwise", "step"]
 
 
+@functools.cache
 def _test_functions(path) -> set:
     return {node.name for node in ast.walk(ast.parse(path.read_text(encoding="utf8")))
             if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")}
