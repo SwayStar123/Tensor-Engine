@@ -8,7 +8,8 @@ import torch
 from tests.beta_domains import domain_betas
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import derive_for, parameterize
-from tensor_engine.calculus import SGD, SHAMPOO, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal, executed_transforms
+from tensor_engine.calculus import (SGD, SHAMPOO, Chain, Elementwise, Grafted, Identity,
+                                  Kronecker, Orthogonal, executed_transforms)
 from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer

@@ -865,6 +865,16 @@ def _marked_applied(missing: bool):
                                     branches=factor_branches(d))
 
 
+def _recomputed(plain: bool):
+    """The marked MLP set up, its loss's backward recomputing the model checkpointed as a module call or (``plain``) as
+    its forward function, whose marker runs outside every module call."""
+    from torch.utils.checkpoint import checkpoint
+    traced, d = _marked()
+    model, (x,) = _Marked(64), MLP_INPUTS(None)
+    traced.apply_multipliers(model, parameterize(d, ADAM), SCALE, d.factors, branches=factor_branches(d))
+    checkpoint(model.forward if plain else model, x, use_reentrant=False).sum().backward()
+
+
 def _shared_scope(shared: bool):
     """Two marked MLPs set up, the second holding the first's parameterless module (``shared``) or its own."""
     traced, d = _marked()
@@ -1191,6 +1201,7 @@ PLANTS = {
         Plant(_unbranched, _applied, raises=ValueError), *guards(_marked_applied, (False,), [(True,)]),
         *guards(_foreign_use, (True,), [(False,)]), *guards(_twice_called, (False,), [(True,)])),
     "tensor_engine.markers:scope_markers": guards(_shared_scope, (False,), [(True,)]),
+    "tensor_engine.markers:marker_value": guards(_recomputed, (False,), [(True,)], raises=RuntimeError),
     "tensor_engine.frontend:Traced.unit_factors": (
         Plant(lambda: _unit_factors(derivation=False), _unit_factors, raises=ValueError),
         *_faults((lambda: _unit_factors("twice", apart=True, unmapped=True),

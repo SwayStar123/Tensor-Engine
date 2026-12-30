@@ -3,6 +3,8 @@
 import threading
 from contextlib import contextmanager
 
+import torch
+
 from .setup_runtime import applied
 
 _SCOPES = threading.local()     # per thread, the marker tables of the set-up models whose forward runs, innermost last
@@ -42,9 +44,16 @@ def scope_markers(model, apply) -> None:
 def marker_value(name):
     """Marker ``name``'s value in the innermost set-up model running (`MarkerScope`); 1.0 for a marker its plan does
     not move (one no loss reaches); None (identity) outside every set-up model's module call, as is code a set-up model
-    runs outside its modules' calls (its forward called directly, a checkpointed plain function)."""
+    runs outside its modules' calls (its forward called directly). Refused in a backward pass outside every module
+    call: a checkpointed plain function's recompute, whose forward read its model's values."""
     tables = _SCOPES.__dict__.get("tables")
-    return tables[-1].get(name, 1.0) if tables else None
+    if tables:
+        return tables[-1].get(name, 1.0)
+    if torch._C._current_graph_task_id() != -1:
+        raise RuntimeError(f"multiplier {name!r} recomputed in a backward pass outside every module call (a "
+                           "checkpointed plain function): its forward read the set-up model's value, which the "
+                           "recompute cannot see; checkpoint a module call instead")
+    return None
 
 
 @contextmanager

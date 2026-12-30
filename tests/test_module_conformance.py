@@ -14,6 +14,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils import parametrize
+from torch.utils.checkpoint import checkpoint
 
 from tensor_engine.parameterization import factor_branches
 from tests import bands
@@ -2218,7 +2219,8 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
 def test_a_marker_reads_the_values_of_the_model_running_it():
     """Audit 2026-12-30 #1: marker values lived in one process-global table, so setting a depth-8 model up moved a
     set-up depth-2 model's forward to the depth-8 factor. Each set-up model scopes its own (executing its depth's
-    factor), and markers outside every set-up model run at identity."""
+    factor), and markers outside every set-up model run at identity; a checkpointed module call's recompute reads it
+    as its forward did."""
     example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
     marked = partial(ReluStack, block=MarkedReluBlock)
     traced = trace(marked, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
@@ -2241,6 +2243,12 @@ def test_a_marker_reads_the_values_of_the_model_running_it():
     factor = d.factors["branch"].value(traced.ratios({"width": 16, "depth": 2}))
     assert factor != 1 and applied(shallow).markers == {"branch": factor}
     assert marker_value("branch") is None
+    grads = []      # a checkpointed module call's backward recompute reads the model's values too (review 2026-12-30)
+    for run in (shallow, partial(checkpoint, shallow, use_reentrant=False)):
+        shallow.zero_grad()
+        run(*x).sum().backward()
+        grads.append([p.grad.clone() for p in shallow.parameters()])
+    assert all(torch.equal(a, b) for a, b in zip(*grads))
 
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups(mlp_case):

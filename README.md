@@ -312,7 +312,8 @@ refuses groups derived for different optimizers.
 
 `apply_multipliers` comes first, and only once: it registers each parameter use's multiplier (a tied use's free
 factor in it), writes numeric constants and scopes the `multiplier(...)` markers' values to that model's module
-calls (a marker run outside them, as in a direct `forward` call or a checkpointed plain function, is identity);
+calls (a marker run outside them, as in a direct `forward` call, is identity; one recomputed by a checkpointed plain
+function is refused, so checkpoint module calls);
 `init_` and `param_groups` refuse a model whose applied values are not what their rules make of its inputs, or that
 lacks them where the plan has any. PyTorch parametrization changes state-dict keys (for example,
 `fc.weight` becomes `fc.parametrizations.weight.original`), so save and load checkpoints in the same

@@ -91,8 +91,9 @@ class PartialNet(nn.Module):
 
 def _traced(attnres, build=None):
     torch.manual_seed(0)
-    return trace(build or (lambda width, depth: Net(width, depth, attnres)), lambda m: (torch.randint(0, VOCAB, (BATCH, SEQ)),),
-                 None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
+    return trace(build or (lambda width, depth: Net(width, depth, attnres)),
+                 lambda m: (torch.randint(0, VOCAB, (BATCH, SEQ)),), None, {"idx": "BT"},
+                 axes={"width": (32, 64), "depth": (1, 2)})
 
 
 def _derived(attnres, build=None):
