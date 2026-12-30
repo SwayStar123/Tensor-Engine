@@ -125,9 +125,10 @@ theorem slices_law {c : Cert} {p : Prog} (μ : Model) (ss : Fin T → List ℕ) 
       ⟨d.size c g t, (d.slice (ss s)).column c g t, hl s g.out g t he⟩ := by
     simp only [featureOf, hs, Option.getD_some, μs, models]
     exact condition_feature (d.slice (ss s)) (hl s) he
-  have hD (s : Fin T) : (featureOf (inputCut c).body (μs s) b).dim = d.size c g t := by rw [hf s]; rfl
+  have hD (s : Fin T) : (featureOf (inputCut c).body (μs s) b).dim = d.size c g t := by
+    rw [hf s]
   refine ⟨hD, fun s j => ?_, _root_.TensorEngine.Core.Netsor.slices_law _ μs b hD⟩
-  simp only [sliceFeatures, hf s]
+  exact congrArg (fun x : Feature => x.value j) (hf s)
 
 end Inputs.Data
 
