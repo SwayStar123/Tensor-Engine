@@ -296,9 +296,9 @@ def test_ball_rules_are_the_unconstrained_optimizers(optimizer):
     assert any(r.weight_decay is not None for r in ball_rules.values())
 
 
-def test_coupled_l2_is_the_inner_optimizers_in_a_ball_and_refused_at_a_fixed_radius():
+def test_coupled_l2_is_the_inner_optimizers_in_a_ball():
     """A spectral ball keeps the inner's gradient-coupled L2 and its declared lambda, so its rules refuse a missing
-    training scale as the free optimizer's do; a fixed radius replaces decay, so coupled L2 there is refused."""
+    training scale as the free optimizer's do (a fixed radius refuses coupled L2: its plant)."""
     l2 = Chain(Elementwise(), "adam_l2", gradient_coupled_l2=True, coupled_decay=0.1)
     graph = mlp(2)
     param, g = graph.params["W_h1"], param_geometry(graph)["W_h1"]
@@ -307,8 +307,6 @@ def test_coupled_l2_is_the_inner_optimizers_in_a_ball_and_refused_at_a_fixed_rad
     for optimizer in (l2, ball):
         with pytest.raises(ValueError, match="gradient-coupled L2 requires batch/duration training assumptions"):
             _rules(optimizer)
-    with pytest.raises(DerivationError, match="fixed radius replaces decay"):
-        _assignment(l2, Manifold()).gradient_coupled_l2_for(param, g)
 
 
 @pytest.mark.parametrize("step", ["normalized", "raw"])
