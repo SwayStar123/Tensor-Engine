@@ -1329,8 +1329,8 @@ ZERO_PRODUCTS = Stated(
 
 EXACT_CANCELLATION = Stated(
     "exact cancellation",
-    "A gradient the loss's invariance makes zero in some block of a stream (`onset.block_null`) cancels only in exact "
-    "arithmetic: in floats it is a ~u rounding residue, which a scale-invariant update (sign, Lion, Muon; Adam with "
+    "A gradient the loss's invariance makes zero in some block of a stream (`onset.block_null`), or that a centring "
+    "of one value at every entry delays (`onset.Onset.cancelled`), cancels only in exact arithmetic: in floats it is a ~u rounding residue, which a scale-invariant update (sign, Lion, Muon; Adam with "
     "eps below it) makes a full-size step. Stated only under an update not linear in the gradient "
     "(`Optimizer.gradient_linear`); a linear one moves it by ~u lr. One ignored at every step is not stepped "
     "(`LOSS_INVARIANT_PARAMETER`).")

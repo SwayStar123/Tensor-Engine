@@ -28,7 +28,7 @@ from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, core, provenance, roles, rule_memo, rules
 from .defn import memo as structural
-from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, INIT_KINK_DENSITY,
+from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_CANCELLATION, EXACT_COPIES, INIT_KINK_DENSITY,
                           FIXED_ID_LAW, NESTED_BUILT_SHARE, NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED,
                           NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION, PROPAGATION_START, ROW_MEMORY,
                           UPDATE_INPUT_ALIGNMENT, ZERO_PRODUCTS,
@@ -699,7 +699,8 @@ class Onset:
     copied: dict[str, str] = field(default_factory=dict)
     moved: dict[str, int | None] = field(default_factory=dict)
     # parameters whose first update is later only because a uniform value an op is shift-invariant in is read as zero
-    # (`Primitive.shift_free`): in floats the centring leaves a ~u residue (`EXACT_CANCELLATION`)
+    # (`Primitive.shift_free`): in floats the centring leaves a ~u residue (`EXACT_CANCELLATION`); tensors' `nonzero`,
+    # `change` and `grad` keep the exact reading
     cancelled: frozenset[str] = frozenset()
 
     @property
@@ -713,8 +714,10 @@ class Onset:
                 f"zero-initialised parameters {sorted(self.zero)} make the gradient of {self.never} identically "
                 "zero at every step (an exact saddle: e.g. two consecutive zero matrices with zero biases, or a zero "
                 "matrix plus a constant on an activation's flat piece), exactly "
-                f"so only while values are finite and eps does not vanish in the state dtype ({ZERO_PRODUCTS.name}). "
-                "No rate is derived for them; change the init.")
+                f"so only while values are finite and eps does not vanish in the state dtype ({ZERO_PRODUCTS.name})"
+                + (f", and for {sorted(self.cancelled & set(self.never))} only in exact arithmetic "
+                   f"({EXACT_CANCELLATION.name})" if self.cancelled & set(self.never) else "")
+                + ". No rate is derived for them; change the init.")
         if self.tied or self.copied:
             params = sorted(set().union(*self.tied.values()))
             causes = ([f"zero-initialised parameters {params} make the ranking of {sorted(self.tied)} identically "
