@@ -157,15 +157,15 @@ def _moves(op: Op) -> str:
     return "?" if moves is None else ";".join(moves) or "-"
 
 
-def node_fields(graph, op: Op, zero: bool, enc: Along | None = None, shape=None) -> dict[str, str]:
+def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str, str]:
     """The fields of ``op`` the core's forward decisions read (`Core/Dependence.lean`'s `Node`, `Core/Overlap.lean`'s
     `Data`; `graph_lines` describes them): inputs and their declared encodings, output, stream (`-`: none), its term's
     program (`prog`: the core decides from it whether the output is exactly zero, the input it equals at init
     (`Core/ScalarInit.lean`) and its summed coordinates' input slots (`Core/ScalarSums.lean`); without a term, whether
     its output is exactly zero), its parameter a sign-symmetric draw (`draw`) or of unknown value (`unk`:
     `Core/Product.lean`'s trusted flag) and every coordinate it sums over parameter-indexed, its valued term (`vt`: the
-    core derives its slice and joint carries, `Core/SliceParity.lean`; given ``enc``, its labels' sizes `vd` and their
-    extents `ve` in the run ``shape``) and its overlap carries."""
+    core derives its slice and joint carries, `Core/SliceParity.lean`; given ``enc``, its labels' sizes `vd`) and its
+    overlap carries."""
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
     return {"in": ";".join(token(t.name) for t in op.inputs) or "-",
             "enc": ";".join(token(t.encoding) if t.encoding is not None else "_" for t in op.inputs) or "-",
@@ -176,7 +176,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None, shape=None)
             "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
             "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
-            **valued_fields(op, graph if enc is not None else None, shape),
+            **valued_fields(op, graph if enc is not None else None),
             "grp": group(op), "mv": _moves(op), **overlap.fields(op, enc)}
 
 
@@ -279,16 +279,8 @@ def _physical_source(graph, axis):
     return "_"
 
 
-def _executed(graph, shape, lab) -> str:
-    """A label's extent in the run ``shape`` (`_`: no dimension, or one the run does not size)."""
-    if lab.dim is None or lab.dim.name not in shape.base:
-        return "_"
-    return str(shape.size(graph, lab.dim.name))
-
-
-def valued_fields(op: Op, graph, shape=None) -> dict[str, str]:
-    """Valued term (`vt`), its logical sizes (`vd`) and their extents in the run ``shape`` (`ve`), physical packings
-    (`vp`), shape factors (`vs`) and layouts (`vl`)."""
+def valued_fields(op: Op, graph) -> dict[str, str]:
+    """Valued term (`vt`), its logical sizes (`vd`), physical packings (`vp`), shape factors (`vs`) and layouts (`vl`)."""
     defn = term_for(primitives.of(op), op)
     labels = () if defn is None else tuple(_labels(defn))
     # The wire has no sort for storage labels.
@@ -297,8 +289,6 @@ def valued_fields(op: Op, graph, shape=None) -> dict[str, str]:
     if graph is not None:
         fields["vd"] = "-" if valued is None else ";".join(
             _size_source(graph, _label_size(graph, lab)) for lab in valued[1])
-        if shape is not None:
-            fields["ve"] = "-" if valued is None else ";".join(_executed(graph, shape, lab) for lab in valued[1])
         fields["vp"] = "-" if valued is None else "|".join(_packs(graph, labels, valued[1])) or "-"
         fields["vs"] = _shapes(graph, op)
         fields["vl"] = ";".join(
@@ -391,12 +381,11 @@ def _factor_base(value) -> str:
 
 
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
-                zeros: dict[str, bool], shape=None) -> list[str]:
+                zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `counts`, `stream` and `var` lines): per op the fields the core's decisions
     read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `vt` is the
     op's valued term, `factorBase` its scalar, `factorNorm` the number of labels normalizing its free factor,
-    `vd` its labels' sizes and `ve` their extents in the run ``shape``, which `Core/NetsorTermCompile.lean` compiles,
-    trusted like `law`; `ord`
+    and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`; `ord`
     its rank in `Graph.canonical_ops`, the op order of the lex order the core derives), then each repeated block and each
     LP variable's kind and owner."""
     lines = []
@@ -418,7 +407,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
                 "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
-                **node_fields(graph, op, zeros[op.output.name], enc, shape),
+                **node_fields(graph, op, zeros[op.output.name], enc),
                 "loss": "1" if op.output.name in losses else "0",
                 **(dict(ign="1" if op.output.name in ignored else "0",
                         cut=";".join("p" if s == PARAM else str(s) for s in sorted(cuts[op.output.name], key=str)) or "-")
@@ -608,11 +597,10 @@ def _decisions(d, lexes):
             yield item.name, "failed"
 
 
-def emit(run: Callable, *, shape=None) -> tuple[object, list[Emitted]]:
+def emit(run: Callable) -> tuple[object, list[Emitted]]:
     """A certificate per final solve (`solver_certificates.capture`). The Gaussian substitution
     is scoped to compiled matrix programs. The returned derivation lists the union of the
-    premises; each block states only what is offered on its own solve. ``shape`` (a `torch_model.Shape`): the run
-    the certificate speaks of, whose extents bind the labels' exact counts (`ve`)."""
+    premises; each block states only what is offered on its own solve."""
     box = {}
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()), returned_only=True)
@@ -637,7 +625,7 @@ def emit(run: Callable, *, shape=None) -> tuple[object, list[Emitted]]:
             axis = lex.axis if isinstance(lex.axis, str) else "ray"
             weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
             enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
-            lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros, shape)
+            lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros)
             ray = "" if isinstance(lex.axis, str) else " " + _raw_mono(Mono.from_dict(weights))
             lines += [f"axis {token(axis)}{ray}",
                       f"assume {_assume(derivation.assumptions, enc)}",

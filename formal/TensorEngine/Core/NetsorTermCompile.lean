@@ -9,7 +9,7 @@
    (`Prog.shaped`, `Prog.steps`) follow. Trusted op fields besides the term: `law` (a parameter's start: `zero`,
    `const`, `gaussian` an i.i.d. zero-mean draw, else `undrawn`), `constStart` (the declared constant per unit
    scale for `const`), `factorBase` and `factorNorm` (factor scalar and normalizing count),
-   `vl` (physical layouts), `vs` (shape factors), `vd` (each term label's size), `ve` (its executed extent), and `lossLaw`,
+   `vl` (physical layouts), `vs` (shape factors), `vd` (each term label's size), and `lossLaw`,
    `lossDim` (`lossLaw`). Proofs: `Proofs/Core/NetsorProg.lean`, `NetsorTerm{Sound,Fwd,Bwd,Passes}.lean`. -/
 import TensorEngine.Core.NetsorIntern
 
@@ -212,17 +212,8 @@ def packedAxis (t : Valued) (raw : Nat → Option Ax) (uses : Array Incidence) (
       if r = some 0 then some .fixed else if D = c.axis ∧ r = some 1 then some .width else none
     | _, _ => none
 
-/-- Label `l`'s extent in the run the certificate was emitted for (`ve`), if bound. -/
-def executedSize (g : GOp) (l : Nat) : Option Nat :=
-  ((Protocol.str g.fields "ve" "-").splitOn ";")[l]?.bind String.toNat?
-
-/-- A label fixed on this solve: its executed extent, else its declared base size; 0 (unknown) when both are
-    missing or they disagree. -/
-def countOf (g : GOp) (t : Valued) (l : Nat) : Nat :=
-  let base := (labelOf t.term l).base
-  match executedSize g l with
-  | some n => if base == 0 || base == n then n else 0
-  | none => base
+/-- The reference count is exact for a label fixed on this solve. -/
+def countOf (t : Valued) (l : Nat) := (labelOf t.term l).base
 
 /-- Reserve only the loss output coordinates and actual external-input axes.
     A graph input on one label cannot reclassify another input's label. -/
@@ -813,8 +804,8 @@ def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
     else if C.ax b == some .fixed && oneOf C.ax .fixed ls == some b then
       pure (.ro b (← E.const q) e (x + (← liftE (sigma C.c C.g q)) + 1))
     else if C.ax b == some .band && oneOf C.ax .band ls == some b then
-      let d := countOf C.g C.t b
-      if d == 0 then throw s!"{C.g.out}: an internal moment's fixed fan-out is neither declared nor executed"
+      let d := countOf C.t b
+      if d == 0 then throw s!"{C.g.out}: an internal moment needs a declared fixed fan-out"
       let s ← liftE (sigma C.c C.g q)
       let es ← analyse E d (← E.block q C.g.out d) (← E.const q) e
       pure (.band b es (x + s + 1))
@@ -936,7 +927,7 @@ def node (fw : Wires) (cs : Array Cls) (n : Nat) : m Cls := do
     | some (.row e), some w, _ => pure (.row w e 0)
     | some (.band es), _, _ =>
       let some o := oneOf C.ax .band ls | throw s!"{C.g.out}: a finite input off its fixed label"
-      if es.size == countOf C.g C.t o then pure (.band o es 0)
+      if es.size == countOf C.t o then pure (.band o es 0)
       else throw s!"{C.g.out}: inconsistent finite scalar family"
     | Option.none, _, some f =>
       if C.src.get == some u then pure (.sel f)
