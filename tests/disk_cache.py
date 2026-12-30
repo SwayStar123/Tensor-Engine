@@ -194,7 +194,13 @@ def _built(path: Path, name: str, root: Path, builder: str, args: tuple, env: di
         Path(temp).unlink(missing_ok=True)
         journal.unlink(missing_ok=True)
         marker.unlink(missing_ok=True)
-        shutil.rmtree(site, ignore_errors=True)
+        # rmtree opens the private site's bytecode directory relative to a descriptor. These
+        # are the recorder's own reads, not unresolvable inputs of the calling computation.
+        token = read_stamp._own.set(True)
+        try:
+            shutil.rmtree(site, ignore_errors=True)
+        finally:
+            read_stamp._own.reset(token)
     body = _read(path)
     if body is None:
         raise RuntimeError(f"the entry {path.name} does not match its checksum right after it was built")
