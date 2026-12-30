@@ -273,16 +273,21 @@ theorem outerPL_star {c : Cfg} {e : NonSmooth.PExpr 1} (hc : RegA c) (he : e.WF)
   rw [← AdamBatch.AsNet.ofPair_star hde T] at hO
   refine ⟨fun t => ?_, fun t => ?_⟩
   · obtain ⟨L, hL⟩ := hO (AdamBatch.AsNet.h2T (toBatch c) ⟨0, one_pos⟩) () t
+    have hF : AdamBatch.Fstar (toBatch c) T t 0 = AdamBatch.AsNet.ofPair (e := e) (AdamBatch.Fstar (toBatch c) T)
+        (AdamBatch.Gstar (toBatch c) T) (AdamBatch.AsNet.h2T (toBatch c) ⟨0, one_pos⟩) () t :=
+      funext fun x => (AdamBatch.AsNet.ofPair_h2 _ _ _ t x).symm
     refine ofB_pl (L := L) ?_
-    convert hL using 1
-    funext x
-    exact (AdamBatch.AsNet.ofPair_h2 _ _ _ t x).symm
+    rw [hF]
+    exact hL
   · obtain ⟨L, hL⟩ := hO (AdamBatch.AsNet.d1T (toBatch c) ⟨0, one_pos⟩) () t
+    have hG : AdamBatch.Gstar (toBatch c) T t 0 = AdamBatch.AsNet.ofPair (e := e) (AdamBatch.Fstar (toBatch c) T)
+        (AdamBatch.Gstar (toBatch c) T) (AdamBatch.AsNet.d1T (toBatch c) ⟨0, one_pos⟩) () t :=
+      funext fun x => by
+        rw [AdamBatch.AsNet.ofPair_d1]
+        simp
     refine ofB_pl (L := L) ?_
-    convert hL using 1
-    funext x
-    rw [AdamBatch.AsNet.ofPair_d1]
-    simp
+    rw [hG]
+    exact hL
 
 /-- `outerPL_star` for a Lipschitz act' (the step-free expression). -/
 theorem Reg.outerPL_star {c : Cfg} (hc : Reg c) (T : ℕ) : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) :=
