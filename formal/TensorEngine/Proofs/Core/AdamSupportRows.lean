@@ -98,6 +98,31 @@ lemma rev (b : Bool) (x : p.Pos) (a : p.Col) :
   simp only [beq_iff_eq]
   split_ifs <;> first | rfl | (solve | simp [lit]) | grind
 
+private def slot (i j : p.Key) (b : Bool) : List p.Use :=
+  if i.val < j.val ∧ (p.layer j).parents[b.toNat]? = some i.val then [(j,b)] else []
+
+private lemma note_eq (b : Bool) {A : Array (List p.Use)} {xs : List p.Use}
+    (h : A[i.val]? = some xs) :
+    (p.note j b A)[i.val]? = some (slot i j b ++ xs) := by
+  unfold note slot
+  cases he : (p.layer j).parents[b.toNat]? with
+  | none => simp [h]
+  | some k =>
+    dsimp only
+    by_cases hk : k = i.val
+    · subst k
+      split <;> simp_all [Array.getElem?_modify]
+    · split <;> simp [h, hk, Array.getElem?_modify]
+
+private lemma index_eq (ks : List p.Key) :
+    (p.index ks)[i.val]? =
+      some (ks.map fun j => slot i j false ++ slot i j true).flatten := by
+  induction ks with
+  | nil => simp [index, i.isLt]
+  | cons j ks ih =>
+    simpa only [index, List.foldr_cons, List.map_cons, List.flatten_cons, List.append_assoc] using
+      note_eq (j := j) false (note_eq (j := j) true ih)
+
 lemma collect (h : (p.layer i).op ≠ .readout) (x : p.Pos) (a : p.Col) :
     cotan L s i x a ξ = ((p.uses i).map (fun u => edgeAt L s x a u ξ)).sum := by
   unfold cotan
@@ -105,10 +130,11 @@ lemma collect (h : (p.layer i).op ≠ .readout) (x : p.Pos) (a : p.Col) :
   rw [cot, ite_eq_right (by simpa using h)]
   change (∑ j : p.Key, ev L s (plus (p.contribution i j false x a)
     (p.contribution i j true x a)) ξ) = _
-  simp only [uses, List.map_flatten, List.sum_flatten, List.map_ofFn, List.sum_ofFn,
+  rw [uses, index_eq]
+  simp only [Option.getD_some, List.finRange, List.map_flatten, List.sum_flatten, List.map_ofFn, List.sum_ofFn,
     plus_eq, rev]
   refine sum_congr rfl fun j _ => ?_
-  simp only [Function.comp_apply, List.map_append, List.sum_append]
+  simp only [Function.comp_apply, List.map_append, List.sum_append, slot]
   split_ifs <;> simp_all only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero]
 
 lemma single (h : (p.layer i).op ≠ .readout) {u : p.Use} (e : p.uses i = [u])

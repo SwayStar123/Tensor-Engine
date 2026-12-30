@@ -12,12 +12,24 @@ def src (i : p.Key) (b : Bool) : Option p.Key :=
 
 abbrev Use := p.Key × Bool
 
-/-- Exactly the occurrences summed by cot, not a set of consumers. -/
+def note (j : p.Key) (b : Bool) (a : Array (List p.Use)) :=
+  match (p.layer j).parents[b.toNat]? with
+  | some i => if i < j.val then a.modify i ((j,b) :: ·) else a
+  | none => a
+
+/-- Reverse adjacency, preserving both occurrences for a repeated operand. -/
+def index (keys : List p.Key) : Array (List p.Use) :=
+  keys.foldr (fun j a => p.note j false (p.note j true a)) (Array.replicate p.layers.size [])
+
 def uses (i : p.Key) : List p.Use :=
-  (List.ofFn fun j : p.Key =>
-    let slot := fun b : Bool =>
-      if i.val < j.val ∧ (p.layer j).parents[b.toNat]? = some i.val then [(j,b)] else []
-    slot false ++ slot true).flatten
+  ((p.index (List.finRange p.layers.size))[i.val]?).getD []
+
+abbrev Index := {d : p.Key → List p.Use // d = p.uses}
+
+/-- Share the table across the scan and down recursive suffix paths. -/
+def directory : p.Index :=
+  let a := p.index (List.finRange p.layers.size)
+  ⟨fun i => (a[i.val]?).getD [],rfl⟩
 
 namespace Support
 
@@ -74,12 +86,13 @@ structure CE (i : p.Key) where
   labels : (List.finRange p.run.ids.size).all (fun x =>
     p.run.targets.getD x.val 0 < p.width r)
 
-def ce (i : p.Key) : Option (CE p i) := do
-  let [(r,false)] := p.uses i | none
-  if e : p.uses i = [(r,false)] ∧ (p.layer r).op = .readout ∧
+def ce (D : p.Index) (i : p.Key) : Option (CE p i) := do
+  let [(r,false)] := D.val i | none
+  if e : D.val i = [(r,false)] ∧ (p.layer r).op = .readout ∧
       0 < (p.layer r).group.scale ∧ 2 ≤ p.width r ∧ p.width r ≤ p.cap ∧
       (List.finRange p.run.ids.size).all (fun x => p.run.targets.getD x.val 0 < p.width r) then
-    return ⟨r,e.1,e.2.1,e.2.2.1,e.2.2.2.1,e.2.2.2.2.1,e.2.2.2.2.2⟩
+    let ⟨only,op,pos,classes,fits,labels⟩ := e
+    return ⟨r,by rwa [← D.property],op,pos,classes,fits,labels⟩
   none
 
 def Two (xs : List p.Use) (a b : p.Use) := xs = [a,b] ∨ xs = [b,a]
@@ -103,26 +116,27 @@ inductive Tail (p : Plan) : p.Key → Type where
       (backs : (p.uses k).all (fun u => (p.layer u.1).op == .linear))
       (rest : Tail p j) : Tail p i
 
-def tail : Nat → (i : p.Key) → Option (Tail p i)
+def tail (D : p.Index) : Nat → (i : p.Key) → Option (Tail p i)
   | 0, _ => none
   | fuel+1, i => do
-    match p.uses i with
+    match D.val i with
     | [(j,b)] =>
-      if e : p.uses i = [(j,b)] ∧ (p.layer j).op = .add then
-        return .next j b e.1 e.2 (← tail fuel j)
-      if e : p.uses i = [(j,false)] then
+      if e : D.val i = [(j,b)] ∧ (p.layer j).op = .add then
+        return .next j b (by simpa only [D.property] using e.1) e.2 (← tail D fuel j)
+      if e : D.val i = [(j,false)] then
         let n ← norm p j
-        let c ← ce p j
+        let c ← ce p D j
         -- Propose the first gap, then verify it directly against the batch.
         let v := (p.run.targets.toList.mergeSort).foldl (fun j y => if y == j then j+1 else j) 0
         if h : v < p.width c.r ∧ absent p v then
-          return .last j e n c ⟨v,Nat.lt_of_lt_of_le h.1 c.fits⟩ h.1 h.2
+          return .last j (by rwa [← D.property]) n c ⟨v,Nat.lt_of_lt_of_le h.1 c.fits⟩ h.1 h.2
       none
     | [a,d] =>
       let side (u w : p.Use) : Option (Tail p i) := do
-        if e : Two p (p.uses i) u (w.1,false) ∧ (p.layer u.1).op = .add ∧
-            (p.uses w.1).all (fun z => (p.layer z.1).op == .linear) then
-          return .split u.1 u.2 w.1 e.1 e.2.1 (← norm p w.1) e.2.2 (← tail fuel u.1)
+        if e : Two p (D.val i) u (w.1,false) ∧ (p.layer u.1).op = .add ∧
+            (D.val w.1).all (fun z => (p.layer z.1).op == .linear) then
+          return .split u.1 u.2 w.1 (by simpa only [D.property] using e.1) e.2.1
+            (← norm p w.1) (by simpa only [D.property] using e.2.2) (← tail D fuel u.1)
         none
       side a d <|> side d a
     | _ => none
@@ -156,24 +170,25 @@ structure Fork (i : p.Key) where
   actual : 0 < p.width i ∧ p.width i ≤ p.cap ∧ p.width i ≤ p.width u ∧
     p.width i ≤ p.width v ∧ p.width i ≤ p.fan d
 
-def fork (i : p.Key) (b : Bool) : Option (Fork p i) := do
+def fork (D : p.Index) (i : p.Key) (b : Bool) : Option (Fork p i) := do
   let some a := p.src i (!b) | none
   let some v := p.src i b | none
   let some u := p.src a false | none
   let some m := p.src u false | none
-  let [(d,false)] := p.uses i | none
+  let [(d,false)] := D.val i | none
   if e : (p.layer i).op = .mul ∧ p.src i (!b) = some a ∧ p.src i b = some v ∧
       (p.layer a).op = .silu ∧ p.src a false = some u ∧
       (p.layer u).op = .linear ∧ (p.layer v).op = .linear ∧
       p.src u false = some m ∧ p.src v false = some m then
     if h : 0 < p.fan u ∧ 0 < p.fan v ∧ 0 < (p.layer u).group.scale ∧
-        0 < (p.layer v).group.scale ∧ p.uses i = [(d,false)] ∧ (p.layer d).op = .linear ∧
+        0 < (p.layer v).group.scale ∧ D.val i = [(d,false)] ∧ (p.layer d).op = .linear ∧
         0 < (p.layer d).group.scale ∧ 0 < p.width d then
       if w : 0 < p.width i ∧ p.width i ≤ p.cap ∧ p.width i ≤ p.width u ∧
           p.width i ≤ p.width v ∧ p.width i ≤ p.fan d then
         let ⟨mul,act,lin,silu,arg,left,right,first,second⟩ := e
         let ⟨fu,fv,su,sv,only,down,sd,wd⟩ := h
-        return ⟨b,u,v,a,m,d,mul,act,lin,silu,arg,left,right,first,second,fu,fv,su,sv,only,down,sd,wd,w⟩
+        return ⟨b,u,v,a,m,d,mul,act,lin,silu,arg,left,right,first,second,fu,fv,su,sv,
+          by rwa [← D.property],down,sd,wd,w⟩
   none
 
 variable {p} {i : p.Key}
@@ -185,29 +200,34 @@ structure Residual (f : Fork p i) where
   rev : p.uses f.v = [(i,f.b)]
   path : Tail p f.d
 
-def residual (f : Fork p i) : Option (Residual f) := do
-  if e : Two p (p.uses f.m) (f.v,false) (f.u,false) ∧ f.v ≠ f.u ∧
-      p.uses f.v = [(i,f.b)] then
-    return ⟨← norm p f.m,e.1,e.2.1,e.2.2,← tail p p.layers.size f.d⟩
+def residual (D : p.Index) (f : Fork p i) : Option (Residual f) := do
+  if e : Two p (D.val f.m) (f.v,false) (f.u,false) ∧ f.v ≠ f.u ∧ D.val f.v = [(i,f.b)] then
+    let ⟨both,distinct,rev⟩ := e
+    return ⟨← norm p f.m,by rwa [← D.property],distinct,by rwa [← D.property],
+      ← tail p D p.layers.size f.d⟩
   none
 
 inductive Route (f : Fork p i) where
   | gated (r : Residual f)
   | direct (path : Carry p f.m) (c : CE p f.d)
 
-def route (f : Fork p i) : Option (Route f) := do
-  if let some r := residual f then return .gated r
-  return .direct (← carry p p.layers.size f.m) (← ce p f.d)
+def route (D : p.Index) (f : Fork p i) : Option (Route f) := do
+  if let some r := residual D f then return .gated r
+  return .direct (← carry p p.layers.size f.m) (← ce p D f.d)
 
-def check (p : Plan) (i : p.Key) : Option ((f : Fork p i) × Route f) := do
-  let f ← fork p i true <|> fork p i false
-  return ⟨f, ← route f⟩
+def checkAt (D : p.Index) (i : p.Key) : Option ((f : Fork p i) × Route f) := do
+  let f ← fork p D i true <|> fork p D i false
+  return ⟨f, ← route D f⟩
+
+def check (p : Plan) := checkAt p.directory
 
 end Support
 
 /-- Check each typed product once, not once per position, tile or step. -/
-def supports (i : p.Key) : Bool :=
-  0 < p.run.ids.size && (Support.check p i).isSome
+def supportsAt (D : p.Index) (i : p.Key) : Bool :=
+  0 < p.run.ids.size && (Support.checkAt D i).isSome
+
+def supports (i : p.Key) : Bool := p.supportsAt p.directory i
 
 /-- Literal Gated requires identical selected inputs, not just proportional ones. -/
 def supportsGated (i : p.Key) : Bool :=
@@ -216,7 +236,8 @@ def supportsGated (i : p.Key) : Bool :=
     | _ => false
 
 def supportsAll : Bool :=
-  (List.finRange p.layers.size).all fun i => (p.layer i).op != .mul || p.supports i
+  let d := p.directory
+  (List.finRange p.layers.size).all fun i => (p.layer i).op != .mul || p.supportsAt d i
 
 /-- Also bind the wire index, producer order and valued VJP at every
     such site. For an open plan this does not discharge the library. -/

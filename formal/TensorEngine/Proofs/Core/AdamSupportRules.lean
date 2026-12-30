@@ -100,7 +100,7 @@ theorem edge_positive (ok : p.supportsAll) (hs : s ≤ p.run.steps) (b : Bool) :
     ∃ C > (0 : ℝ), RowStats (M := N.nMat T) (fun _ z j =>
       (pass L (train L (N.W0 T z) (N.g0 T z) s) (i,x,a,.edge b)).1 j ^ 2) C := by
   have hi : p.supports i := by
-    simpa [g.site] using List.all_eq_true.mp ok i (by simp)
+    simpa [g.site, supports] using List.all_eq_true.mp ok i (by simp)
   obtain ⟨C,h,hc⟩ := g.edge_limit L x a ha b hs
   exact ⟨C,hc.mpr (g.supported L x a ha hi hs b),h⟩
 
