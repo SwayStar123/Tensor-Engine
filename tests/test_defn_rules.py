@@ -311,6 +311,11 @@ def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):
     view = g.spatial_transform(inputs[1], "view", ("roll", (1,), (1,)), input_shape=inputs[1].physical_layout)
     pairs = g.define(t.Defn(scores(q, k)), [inputs[0], view], "pairs")
     weights = g.act(g.scale(pairs, Mono(), "scaled", base_factor=.25), "sigmoid", "gate")
+    # Every candidate producer must precede the reader, including when rewired.
+    candidates = []
+    for encoding in ("one_hot", "position_index"):
+        sparse = g.input(encoding, d, encoding=encoding)
+        candidates.append((sparse, g.stop_gradient(sparse, f"stopped_{encoding}")))
     dense = g.attend(weights, inputs[2], "dense")
     g.loss(g.linear(dense, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
     reader = dense.producer
@@ -334,9 +339,7 @@ def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):
         patch.setattr(pairs.producer, "pair_slots", ())
         with pytest.raises(DerivationError, match="bound pair axes"):
             derive_for(g, ADAM)
-    for encoding in ("one_hot", "position_index"):
-        sparse = g.input(encoding, d, encoding=encoding)
-        stopped = g.stop_gradient(sparse, f"stopped_{encoding}")
+    for sparse, stopped in candidates:
         for value in (sparse, stopped):
             with pytest.raises(DerivationError, match="sparse contraction law"):
                 g.define(t.Defn(readout), [*inputs[:2], value], "readout")
