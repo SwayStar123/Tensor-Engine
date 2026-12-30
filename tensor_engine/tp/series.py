@@ -704,7 +704,7 @@ def smooth_parity(xs: list[Series], roles: list) -> Parity:
 @dataclass(frozen=True)
 class Kink:
     """A map that is not smooth: ``order`` is the lowest derivative that jumps (0: the value itself), at the input
-    values ``at`` (empty: unknown places)."""
+    values ``at`` (empty: unknown places, where a fixed share of base points may sit)."""
     order: int
     at: tuple[float, ...] = ()
 
@@ -726,12 +726,12 @@ def _kink_orders(kink: Kink, arrays, moves: list, roles: list) -> list:
     """The relative orders at which a Taylor expansion of a kinked map is wrong: for each move (relative order d, input,
     tangent) of a nonlinear input, the points within r^d of a kink hold a remainder of size
     r^(order d) on a share r^d of the coordinates, RMS r^((order + 1/2) d); a base point exactly on a kink that the move
-    changes holds it on a fixed share, r^(order d)."""
+    changes holds it on a fixed share, r^(order d), assumed wherever the places are unknown."""
     out = []
     for d, i, tangent in moves:
         if roles[i] in ("linear", "independent"):
             continue
-        atom = any(bool(((arrays[i] == point) & (tangent != 0)).any()) for point in kink.at)
+        atom = not kink.at or any(bool(((arrays[i] == point) & (tangent != 0)).any()) for point in kink.at)
         out.append((kink.order + (0 if atom else Fraction(1, 2))) * d)
     return out
 

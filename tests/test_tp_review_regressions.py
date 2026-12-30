@@ -1161,3 +1161,19 @@ def test_a_supplied_loss_law_and_a_traced_map_state_what_their_floors_assume():
     model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 3, dtype=torch.float64)})
     model.backward(torch.zeros(1, 1, dtype=torch.long))
     assert [stated for _, stated in model.stated] == [CONTINUOUS_MAP, SUPPLIED_LAW_MAY_JUMP]
+
+
+def test_a_supplied_loss_law_that_may_jump_at_the_base_output_leaves_the_seed_at_order_one():
+    """A readout's output is all fluctuation (base 0, r^-1/2): sign(y - t) is +-1 at finite width, sign(0) in the
+    limit, so the seed's unknown part is order 1."""
+    graph = Graph()
+    hidden = graph.linear(graph.input("x", graph.dim("d"), encoding="dense"), graph.dim("n", width=1), "input")
+    objective = Objective(law=lambda values, targets: torch.sign(values - targets), batch="mean")
+    graph.loss(graph.linear(hidden, graph.dim("out"), "head"), objective)
+    derivation = derive_for(graph, SGD)
+    base = {"d": 3, "n": 4, "out": 2}
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, base, virtual=8, sample=16)
+    zeros = torch.zeros(1, 1, dtype=torch.long)
+    model.forward(zeros, inputs={"x": torch.ones(1, 1, 3, dtype=torch.float64)})
+    model.backward(zeros)
+    assert model.values[("head", 0)].grad.floor.order == 0

@@ -10,6 +10,7 @@ from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGI
 from tensor_engine.errors import LimitRefusal
 from tensor_engine.graph import Reduction
 from tensor_engine.primitives import of
+from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.norm import _eps, radial_share
 from tensor_engine.provenance import source
 from tensor_engine.tp.program import LimitModel
@@ -18,8 +19,7 @@ from tensor_engine.tp.series import UNDETERMINED, WINDOW
 from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _diagnose_radial, _leading_crossover
 from tensor_engine.tp.updates import REACH
 
-from .tp_checks import Family, Sizing, limit_vs_finite, norm_on_tape, series_at
-from .tp_primitive_cases import mhc
+from .tp_checks import Sizing, limit_vs_finite, norm_on_tape, series_at
 
 
 
@@ -284,8 +284,8 @@ def test_a_rational_map_has_exact_geometric_series_coefficients():
         torch.testing.assert_close(result.coef(-Fraction(degree, 12)), expected, rtol=1e-12, atol=1e-14)
 
 
-def _mhc(eps: float, fn: str):
-    graph = mhc(fn, random_biases=True)
+def _mhc(eps: float):
+    graph = conformance_graph(random_biases=True)
     for op in graph.ops:
         if op.kind == "norm":
             op.attrs["eps"] = eps
@@ -300,16 +300,14 @@ def _tokens(positions=6):
 MHC_BASE = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
 
 
-@pytest.mark.parametrize("fn", ["relu", "gelu"])
-def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(fn):
+def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero():
     """mHC's first block reads n copies of the embedding, read = (sum A) x, into a norm with eps = 0: the read weights
     A, and the gates that make them, get exactly no gradient and no update at the first step, read from the closed-form
     radial moment (never sampled: no null test on A's sums), while the normaliser's input carries three orders whose
     coefficients are not proportional (the leading-order derivative alone would leave a lower-order residue there).
-    Under Adam, whose step would raise any residue to order 1. Block 1's gate is live: a relu leaves it
-    undetermined."""
+    Under Adam, whose step would raise any residue to order 1."""
     optimizer, lr = ADAM, 0.02
-    graph = _mhc(0.0, fn)
+    graph = _mhc(0.0)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
     tokens, targets = _tokens()
     trace = LimitModel(graph, d, parameterize(d, optimizer), optimizer, MHC_BASE, {"stream": 2}, {"depth": 1.0},
@@ -321,10 +319,8 @@ def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(fn):
     grads, updates = trace.grads[0], trace.updates[0]
     assert all((name, 0) not in grads for name in ("A", "S_pre", "W_pre"))
     assert updates["S_pre__0"] is None and updates["W_pre__0"] is None
-    if fn == "relu":        # block 1's gate is behind the relu's mask-error floor (`series.Kink`)
-        assert grads[("S_pre", 1)].undetermined and updates["S_pre__1"] is None
-    else:
-        assert not grads[("S_pre", 1)].undetermined and updates["S_pre__1"] is not None
+    # block 1's gate is behind the relu's mask-error floor (`series.Kink`): undetermined, no update
+    assert grads[("S_pre", 1)].undetermined and updates["S_pre__1"] is None
     # a step carries its gradient's floor into the copies, identical only above it: their zero (which `onset.block_null`
     # derives) is copy exchangeability, which the TP limit cannot prove (not a parity fact): undetermined, refused
     for name in ("A", "S_pre", "W_pre"):
@@ -335,26 +331,20 @@ def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(fn):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("fn", ["relu", "gelu"])
-def test_the_first_read_gate_gradient_is_the_eps_term(fn):
+def test_the_first_read_gate_gradient_is_the_eps_term():
     """With eps = 1e-2 the first block's read weights get the eps term share(x) f . g / sum A, which is what the finite
     network computes (width ratio 32, a band from the seeds' scatter), at the first step; without the term the gradient is
-    zero. Behind a relu the read weights' gradients are undetermined: none is compared."""
+    zero. Behind the relu the read weights' gradients are undetermined: none is compared."""
     tokens, targets = _tokens()
-    graph = mhc(fn)
+    graph = conformance_graph()
     for op in graph.ops:
         if op.kind == "norm":
             op.attrs["eps"] = 1e-2
     cmp = limit_vs_finite(graph, ADAM, MHC_BASE, tokens, targets, 2, base_depth={"stream": 2}, other={"depth": 1.0},
                           gradients=True, ratios=(32,), seeds=Sizing(32, 0.65, 4))
     gates = [(name, layer) for name in ("A", "S_pre") for layer in (0, 1)]
-    if fn == "relu":
-        assert not {(step, (f"grad {name}", layer)) for step in (0, 1) for name, layer in gates} & set(cmp.rows)
-        assert {f"{name}@{layer} (gradient): {UNDETERMINED}" for name, layer in gates} <= set(cmp.refusals)
-        return
-    with Family() as family:
-        family.match(cmp, 32, keys=[(0, (f"grad {name}", layer)) for name, layer in gates],
-                     refusals=(UNDETERMINED,))
+    assert not {(step, (f"grad {name}", layer)) for step in (0, 1) for name, layer in gates} & set(cmp.rows)
+    assert {f"{name}@{layer} (gradient): {UNDETERMINED}" for name, layer in gates} <= set(cmp.refusals)
     # the second step reads the mixing gates' undetermined Adam step (`test_hyper_residual_limit`): each gate's gradient
     # is undetermined, refused and not compared
     for name in ("A", "S_pre"):

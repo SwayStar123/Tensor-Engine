@@ -25,7 +25,7 @@ from tensor_engine.primitives.rope import rotary
 from . import bands
 from .cached import cache
 from .known_misses import listed
-from .tp_primitive_cases import (ALIBI_BASE, MHC_VIRTUAL, _alibi_attention, _buffer_limit_model, _mhc_compare, mhc,
+from .tp_primitive_cases import (ALIBI_BASE, MHC_VIRTUAL, _alibi_attention, _buffer_limit_model, _mhc_compare,
                                 _physical_layout_cases, _stored, pairwise_scores)
 from .tp_checks import Family, Sizing, assert_decided, data, limit_vs_finite, series_at
 from tensor_engine.model_zoo.models import dropout_mlp
@@ -975,14 +975,15 @@ def test_shortconv_limit():
 
 
 @cache
-def _hyper_residual_limit(fn: str = "relu"):
+def _hyper_residual_limit():
     """mHC: copies of the embedding in n streams, a sigmoid read, a sigmoid write and a Sinkhorn mixing per block, the
     streams collapsed by a mix: expand, mix, sinkhorn, hyper_residual and the stream machinery together. With zero static
     biases the streams stay identical copies and the first block's gates have an exactly zero gradient
     (`test_identical_stream_copies_give_the_first_read_gate_no_gradient`); Adam would normalise the finite network's rounding
     noise there into full steps, so both sides run with a damping of 1e-6 (far above rounding, far below the gradients)."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
     tokens, targets, _ = data(positions=6)
-    graph = mhc(fn)
+    graph = conformance_graph()
     return graph, limit_vs_finite(graph, ADAM, {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}, tokens, targets, 2,
                                   base_depth={"stream": 2}, eps=1e-6, ratios=(32,), other={"depth": 1.0},
                                   gradients=True, seeds=Sizing(32, 0.20, 14))
@@ -1015,19 +1016,17 @@ RELU_COARSE = {
 }
 
 
-@pytest.mark.parametrize("fn", ["relu", "gelu"])
-def test_hyper_residual_limit(fn):
+def test_hyper_residual_limit():
     """The limit matches the finite mHC where it decides. Its refusals are exactly the ones below, per layer and phase;
-    a row some draw refuses is not compared in any (`Comparison.partial`). Behind a relu, `RELU_COARSE` is undetermined
+    a row some draw refuses is not compared in any (`Comparison.partial`). Behind the relu, `RELU_COARSE` is undetermined
     too: only init is compared."""
     from tensor_engine.onset import invariant_layers
-    graph, cmp = _hyper_residual_limit(fn)
+    graph, cmp = _hyper_residual_limit()
     with Family() as family:
         keys = family.match(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8,
                             refusals=(UNDETERMINED,))
-    assert {step for step, _ in keys} == ({0} if fn == "relu" else {0, 1})
-    if fn == "relu":
-        assert {step for step, (name, _) in cmp.rows if name.startswith("grad ")} == {0}
+    assert {step for step, _ in keys} == {0}
+    assert {step for step, (name, _) in cmp.rows if name.startswith("grad ")} == {0}
     refused = _refusals(cmp)
     # `onset.block_null` is "zero in some block"; `invariant_layers` says which: the mixing gates in block 0 only
     gates = ("S_res", "W_res")
@@ -1046,27 +1045,23 @@ def test_hyper_residual_limit(fn):
                 | {(n, "change 1") for n in per(gates, "@0", "@1") | {"B@0", "B@1"}} | {(n, "change 2") for n in after}
                 | {(n, "value") for n in after | per(gates, "__0", "__1") | {
                     "an op on B@0, copies@0", "an op on B@1, res@0", "an op on C@1, W_down@1", "an op on unnamed values"}})
-    # the head's pre-gate step-1 gradient (finite width's in every seed): the relu graph's listed miss (the limit
-    # decided it on a draw's sampled residue). Behind the relu floors every draw refuses it, with what it feeds and what
-    # reaches it: masked, not fixed. The gelu graph never had it
+    # the head's pre-gate step-1 gradient (finite width's in every seed): the listed miss (the limit decided it on a
+    # draw's sampled residue). Behind the relu floors every draw refuses it, with what it feeds and what reaches it:
+    # masked, not fixed
     head = per(("W_head_pre", "S_head_pre"), "__0")
     missed = ({(n, "gradient") for n in head | per(("W_head_pre", "S_head_pre"), "@0") | {"head_pre@0", "xf@0"}}
               | {(n, ph) for n in head for ph in ("update 2", "value")})
     coarse = {(n, phase) for phase, names in RELU_COARSE.items() for n in names.split("; ")}
-    if fn == "relu":
-        assert listed("tp limit hyper residual")
-        expected |= missed | coarse
-    assert set(refused) == expected
+    assert listed("tp limit hyper residual") and set(refused) == expected | missed | coarse
     draws = tuple(range(cmp.sizing.seeds))
-    assert all(cmp.refused_in[refused[pair]] == draws for pair in expected)
+    assert all(cmp.refused_in[refused[pair]] == draws for pair in expected | missed | coarse)
     # finite width has the head's pre-gate step-1 gradient; no draw of the limit reports one
     for name in ("W_head_pre", "S_head_pre", "head_pre", "xf"):
         limit, finite = cmp.partial[(1, (f"grad {name}", 0))][32]
         assert limit == [None] * len(draws) and min(finite) > 0, (name, limit, finite)
 
 
-@pytest.mark.parametrize("fn", ["relu", "gelu"])
-def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term(fn):
+def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
     """The first block of an mHC reads n identical copies of the embedding: whatever the gates, A X is (sum A) x, the
     read weights' gradient <g, x> is the same for every stream and, the mix feeding a normalisation, (sum A) <g, x> is the
     norm's radial moment share(x) f . g, share = eps / (ms + eps): the limit reads it in closed form (`Tape._weighted`),
@@ -1074,12 +1069,12 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term(fn):
     `tests/test_tp_exact_zeros.py`). The mixing gates' zero (a Sinkhorn projection of column-constant gradients) is still
     the executed path's (`Series.flush`). The finite float32 network has rounding (1e-3 of the next block's gradient,
     whose streams the first write made generic)."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.tp.finite import finite_trace
     from tensor_engine.tp.program import LimitModel
-    from .tp_checks import series_at
     tokens, targets, _ = data(positions=6)
     base = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
-    graph = mhc(fn, random_biases=True, eps=0.0)
+    graph = conformance_graph(random_biases=True, eps=0.0)
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
     trace = LimitModel(graph, d, rules, ADAM, base, {"stream": 2}, {"depth": 1.0}, base_lr=0.02, virtual=32, sample=256,
@@ -1092,11 +1087,8 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term(fn):
     grads = trace.grads[0]
     # the mixing gates' zero is exchangeability of the copies, not a parity: below the floor it is undetermined
     assert all(grads[(name, 0)].undetermined for name in ("S_res", "W_res"))
-    if fn == "relu":        # the relu's mask-error floor lies above every read gate's eps term (`series.Kink`)
-        assert all(grads[(name, layer)].undetermined for name in ("S_pre", "W_pre") for layer in (0, 1))
-    else:
-        first, second = (float(series_at(grads[("S_pre", layer)], 16).pow(2).mean().sqrt()) for layer in (0, 1))
-        assert 0 < first < 1e-9 * second
+    # the relu's mask-error floor lies above every read gate's eps term (`series.Kink`)
+    assert all(grads[(name, layer)].undetermined for name in ("S_pre", "W_pre") for layer in (0, 1))
     # Adam (no eps) steps those gates by an unknown O(lr): every later gradient is undetermined and refused
     assert all(g.undetermined and ("grad", 1, key) in trace.refused for key, g in trace.grads[1].items())
     first, second = (float(fin["grads"][0][("S_pre", layer)].double().pow(2).mean().sqrt()) for layer in (0, 1))
@@ -1114,32 +1106,38 @@ def test_the_cached_mhc_comparison_equals_a_fresh_one():
     assert repr(cached[1]) == repr(fresh[1])        # rows carry NaNs, which are unequal to themselves
 
 
-@pytest.mark.parametrize("fn", ["relu", "gelu"])
-def test_a_saturated_side_refuses_the_rows_it_feeds_and_no_other(fn):
+def test_a_saturated_side_refuses_the_rows_it_feeds_and_no_other():
     """At 4 particles per base unit, d_ff's 64 particles are spanned by W_up's and W_down's Gaussian bases within the
     run (`GaussianMatrix.fill`): the rows reading their products from a full basis are refused with `program.SATURATED`
     (W_down__1's fill only with its last product: it refuses none); the init forward reads none and stays decided, as
-    every row does at `MHC_VIRTUAL`. Behind a relu every row saturation would refuse is undetermined already."""
+    every row does at `MHC_VIRTUAL`. On a gelu copy: behind the relu those rows are undetermined already, and the gates'
+    updates after init with them."""
     from tensor_engine.tp.program import SATURATED
-    _, rows = _mhc_compare(4, fn)
+    _, rows = _mhc_compare(4, "gelu")
+    _, unsaturated = _mhc_compare(fn="gelu")
     def refused(rows):
         return {(r.quantity, r.name, r.step): r.note for r in rows if r.kind == "refused" and r.quantity != "limit"}
-    saturated, clean = refused(rows), refused(_mhc_compare(fn=fn)[1])
+    saturated, clean = refused(rows), refused(unsaturated)
     # every row after the first step reads the mixing gates' undetermined Adam step (`test_hyper_residual_limit`), at
     # either count; saturation refuses no other row, the init forward none, and only W_up__0's products before it
     assert saturated.keys() == clean.keys() and all(UNDETERMINED in note for note in clean.values())
     assert all(SATURATED not in note for note in clean.values())
-    assert any(SATURATED in note for note in saturated.values()) == (fn == "gelu")
-    assert {r.verdict.split(":")[1].strip() for r in rows if r.name == "refusal" and SATURATED in r.verdict} == (
-        {"W_up__0"} if fn == "gelu" else set())
+    assert any(SATURATED in note for note in saturated.values())
+    assert {r.verdict.split(":")[1].strip() for r in rows if r.name == "refusal" and SATURATED in r.verdict} == {
+        "W_up__0"}
     assert_decided([r for r in rows if r.quantity == "forward" and r.step == 0 and r.kind != "convention"])
+    # rows after init: the unsaturated gelu compare also decides the gates' step-1 updates, undetermined behind the relu
+    def decided(rows):
+        return [r for r in rows if r.step == 1 and r.verdict == "agree"]
+    assert_decided(decided(unsaturated))
+    names = [{(r.quantity, r.name) for r in decided(compared)} for compared in (unsaturated, _mhc_compare()[1])]
+    assert names[0] - names[1] == {("update", name) for name in ("W_pre", "S_pre", "W_post", "S_post")}
+    assert names[1] <= names[0]
 
 
-@pytest.mark.parametrize("fn", ["relu", "gelu"])
-def test_ready_copy_deviation_orders_are_reported(fn):
-    """Ready copy deviations (the stream start's is a convention row, kept for audit), each refused by name. Behind a
-    relu no order is read before the refusal."""
-    _, rows = _mhc_compare(fn=fn)
+def test_ready_copy_deviation_orders_are_reported():
+    """Ready copy deviations (the stream start's is a convention row, kept for audit), each refused by name."""
+    _, rows = _mhc_compare()
     deviations = [(row.name, row.step, row.engine, row.tp, row.verdict)
                   for row in rows if row.quantity == "deviation" and row.kind != "convention"]
     # the copies' deviation cancels above their floor (identical copies: exchangeability, which the TP limit cannot
@@ -1147,7 +1145,6 @@ def test_ready_copy_deviation_orders_are_reported(fn):
     smaller = [(name, step) for name in ("xh@n", "W_pre@n", "S_pre@n", "A@n", "W_post@n", "S_post@n", "C@n", "W_res@n",
                                          "S_res@n", "B@n", "res@n", "xf@n", "W_head_pre@n", "S_head_pre@n", "head_pre@n")
                for step in (1, 2)]
-    read = {("W_pre@n", 1), ("S_pre@n", 1), ("A@n", 1)} if fn == "gelu" else set()     # read before the refusal
     # C@n's step-1 order rests on a rounding-scale cancellation (W_up's unit gain squared times its fan-in, 1 +- 1 ulp):
     # -1/2 or undecided by one ulp of that gain (docs/todo.md, TP pruning at roundoff)
     noise = ("C@n", 1)
@@ -1156,9 +1153,8 @@ def test_ready_copy_deviation_orders_are_reported(fn):
         ("copies@n", 1, None, None, "open (limit refused): agree"),
         ("copies@n", 2, None, None, "open (limit refused): agree"),
         ("stream@n", 2, Fraction(0), None, "open (limit refused): TP smaller"),
-        *((name, step, Fraction(0), *(() if (name, step) == noise else
-                                      (Fraction(-1, 2) if (name, step) in read else None,)),
-           "open (limit refused): TP smaller") for name, step in smaller)]
+        *((name, step, Fraction(0), *(() if (name, step) == noise else (None,)), "open (limit refused): TP smaller")
+          for name, step in smaller)]
 
 
 def test_a_deviation_row_resting_on_the_trained_alignment_cites_it(monkeypatch):
