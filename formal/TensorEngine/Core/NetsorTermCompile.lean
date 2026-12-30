@@ -706,7 +706,7 @@ def Expr.plus (a b : Expr) : Expr := if b.isLit 0 then a else if a.isLit 0 then 
 def Expr.times (a b : Expr) : Expr := if b.isLit 1 then a else if a.isLit 1 then b else .mul a b
 
 /-- Term `t` has a parameter leaf. -/
-def Valued.hasParam (t : Valued) : Bool :=
+def _root_.TensorEngine.Core.Term.Valued.hasParam (t : Valued) : Bool :=
   (List.range t.term.nodes.size).any fun m => match t.val m with
     | .param => true
     | _ => false
