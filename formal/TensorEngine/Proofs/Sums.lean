@@ -122,19 +122,8 @@ theorem equicorrelated_sum_uniform {Ω : Type*} [MeasureSpace Ω] [IsProbability
     (K : ℕ) (c : ℝ) (X : Fin K → Ω → ℝ) (hL2 : ∀ j, MemLp (X j) 2) (hvar : ∀ j, ∫ ω, (X j ω) ^ 2 = 1)
     (hcorr : ∀ i j, i ≠ j → ∫ ω, X i ω * X j ω = c) :
     ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 = (K : ℝ) + (K : ℝ) * ((K : ℝ) - 1) * c := by
-  have hv : ∑ j, ∫ ω, (X j ω) ^ 2 = (K : ℝ) * 1 := by simp [hvar]
-  have hc : ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (K : ℝ) * ((K : ℝ) - 1) * c := by
-    have hpt : ∀ i j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (if i = j then 0 else c) := by
-      intro i j
-      split_ifs with h
-      · rfl
-      · exact hcorr i j h
-    simp only [hpt]
-    rw [sum_offdiag (fun _ _ => c)]
-    simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-    ring
-  rw [(equicorrelated_sum_identity_holds K 1 c X hL2 hv hc).1]
-  ring
+  simpa [sumFin_eq_sum, sq] using Gram.expand_equicorr X (Gram.pairInt_of_memLp hL2) 1 c
+    (fun j => by simpa [sq] using hvar j) hcorr
 
 /-- LayerNorm's centring: the corollary of `equicorrelated_sum` at c = 0. -/
 theorem centred_mean_square_identity_holds : centred_mean_square_identity := by

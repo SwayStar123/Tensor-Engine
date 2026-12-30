@@ -4,11 +4,11 @@
    program with input G-vars is the affine Gaussian `zBP` (`zV_eq_zBP`, `zBP_affine`) with TP2's
    `eqn:extendedMuSigma` covariance (`cov_inputs`, `cov_cross`, `cov_gvars`). Transpose-free programs are `BPLikeV`
    with no readouts (`bplikeV_of_tr_false`). -/
+import TensorEngine.Proofs.Gram
 import TensorEngine.Proofs.Programs.Degenerate.BPLike
 import TensorEngine.Proofs.Programs.Degenerate.Kernel
 import TensorEngine.Proofs.Programs.Initial.BPLikeDefs
 import TensorEngine.Proofs.Programs.Initial.Limit
-import TensorEngine.Proofs.Gram
 import TensorEngine.Proofs.Programs.Initial.PL
 
 open MeasureTheory ProbabilityTheory Finset Matrix
@@ -286,8 +286,8 @@ theorem cov_inputs (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k)
       = ∑ l, A i l * ξ (Fin.castAdd K l) := fun ξ i => by
     rw [zBP_castAdd, add_sub_cancel_left]
     exact sum_congr rfl fun l _ => by rw [mv_enc_init mat tr σ φ hφ hE]
-  have h := Gram.integral_sum_mul_sum (μ := stdPi (d + K)) (A i) (A j) (fun l (ξ : Fin (d + K) → ℝ) => ξ (Fin.castAdd K l))
-    (fun m ξ => ξ (Fin.castAdd K m)) fun l m => by
+  have h := Gram.integral_sum_mul_sum (μ := stdPi (d + K)) (A i) (A j)
+    (fun l (ξ : Fin (d + K) → ℝ) => ξ (Fin.castAdd K l)) (fun m ξ => ξ (Fin.castAdd K m)) fun l m => by
       rw [← stdG_fin]
       exact (memLp_coord _).integrable_mul (memLp_coord _)
   beta_reduce at h

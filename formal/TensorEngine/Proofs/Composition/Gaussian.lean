@@ -1,6 +1,7 @@
 /- Gaussian init discharges the hypotheses the composition claims state about a weight row (`Proofs/Composition.lean`):
    iid N(0, v) entries are square-integrable, mean zero, of second moment v, with symmetric laws, and the
    pre-activation (Σ_l W_l x_l) k is a.s. nonzero for x ≠ 0, k ≠ 0, v ≠ 0 (it is Gaussian with positive variance). -/
+import TensorEngine.Proofs.GaussMoments
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
@@ -48,9 +49,8 @@ theorem gaussian_row_hypotheses {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMea
     exact h.symm
   have hvar : ∀ l, ∫ ω, (V l ω) ^ 2 = (v : ℝ) := by
     intro l
-    rw [← variance_of_integral_eq_zero (hm l) (hmean l)]
-    have h := variance_map (μ := volume) (X := fun z : ℝ => z) (by fun_prop) (hm l)
-    rw [(hlaw l).map_eq, variance_fun_id_gaussianReal] at h
+    have h := integral_map (f := fun z : ℝ => z ^ 2) (hm l) (by fun_prop)
+    rw [(hlaw l).map_eq, integral_sq_gaussianReal_zero] at h
     exact h.symm
   have hsym : ∀ l, Measure.map (fun ω => -V l ω) volume = Measure.map (V l) volume := by
     intro l

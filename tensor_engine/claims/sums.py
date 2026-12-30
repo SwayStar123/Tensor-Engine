@@ -128,16 +128,16 @@ CENTRED_MEAN_SQUARE = Claim(
 CLAIMS = (SUM_OF_MEAN_PLUS_NOISE, EQUICORRELATED_SUM, CENTRED_MEAN_SQUARE)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check: the Gram library
-# (`Proofs/Gram.lean`: the second-moment expansion and its entry rules, used by every second-moment claim), and the
-# independent case of `sum_of_mean_plus_noise` (the round-1 statement, now a corollary); the equicorrelated (unit second moments, one common correlation) case of
-# `equicorrelated_sum`
+# (`Proofs/Gram.lean`: the second-moment expansion and its entry rules, used by every second-moment claim), the
+# independent case of `sum_of_mean_plus_noise` (the round-1 statement, now a corollary), and the equicorrelated
+# (unit second moments, one common correlation) case of `equicorrelated_sum`
 EXTRA_THEOREMS: tuple[str, ...] = ("Ops.sumFin_eq_sum", "Gram.pairInt_of_memLp", "Gram.entry_indep",
                                    "Gram.entry_indep_sq", "Gram.entry_orth_of_indep_centred", "Gram.indepFun_pair",
                                    "Gram.entry_vec_indep", "Gram.pairInt_vec_indep", "Gram.expand", "Gram.expand_sum",
                                    "Gram.expand_orth", "Gram.expand_ge_diag", "Gram.expand_rows", "Gram.expand_affine",
                                    "Gram.expand_affine_orth", "Gram.expand_mean_noise", "Gram.mean_noise_moment",
                                    "Gram.integral_sum_mul_sum", "Gram.orth_of_iIndepFun", "Gram.second_moment_orth",
-                                   "Gram.expand_rows_var", "Gram.expand_indep_orth",
+                                   "Gram.expand_rows_var", "Gram.expand_indep_orth", "Gram.expand_equicorr",
                                    "sum_of_mean_plus_noise_independent", "equicorrelated_sum_uniform")
 
 # the claims, exported by name from `tensor_engine.claims`

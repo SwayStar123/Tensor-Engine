@@ -116,6 +116,23 @@ theorem second_moment_orth (s : ℝ) (W : ι → Ω → ℝ) (x : ι → ℝ) (h
   rw [expand_orth W x (pairInt_of_memLp hL2) horth, Finset.mul_sum]
   exact sum_congr rfl fun j _ => by rw [hvar j]; ring
 
+/-- Equicorrelated terms (common diagonal m, common off-diagonal r): E(Σ_i Y_i)² = n m + n (n - 1) r. -/
+theorem expand_equicorr [DecidableEq ι] (Y : ι → Ω → ℝ) (hY : PairInt Y) (m r : ℝ)
+    (hd : ∀ i, ∫ ω, Y i ω * Y i ω = m) (ho : ∀ i j, i ≠ j → ∫ ω, Y i ω * Y j ω = r) :
+    ∫ ω, (∑ i, Y i ω) ^ 2 = (Fintype.card ι : ℝ) * m + (Fintype.card ι : ℝ) * ((Fintype.card ι : ℝ) - 1) * r := by
+  rw [expand_sum Y hY]
+  have h : ∀ i, ∑ j, ∫ ω, Y i ω * Y j ω = r * Fintype.card ι + (m - r) := fun i => by
+    have hc : ∀ j, ∫ ω, Y i ω * Y j ω = r + (if i = j then m - r else 0) := fun j => by
+      by_cases hij : i = j
+      · subst hij
+        simp only [↓reduceIte, hd]
+        ring
+      · simp only [hij, ↓reduceIte, ho i j hij, add_zero]
+    simp only [hc, sum_add_distrib, sum_const, card_univ, nsmul_eq_mul, sum_ite_eq, mem_univ, ↓reduceIte]
+    ring
+  simp only [h, sum_const, card_univ, nsmul_eq_mul]
+  ring
+
 /-- Nonnegative cross moments and coefficients: the sum dominates each diagonal term and their total. -/
 theorem expand_ge_diag (Y : ι → Ω → ℝ) (c : ι → ℝ) (hY : PairInt Y) (hc : ∀ i, 0 ≤ c i)
     (hP : ∀ i j, i ≠ j → 0 ≤ ∫ ω, Y i ω * Y j ω) :
