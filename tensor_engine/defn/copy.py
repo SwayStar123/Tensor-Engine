@@ -356,6 +356,11 @@ def guard_reductions(graph, routes, copies):
                 values[t] = result
         if nodes:
             roots[op.output] = values[nodes[-1]]
+        if copies[op.output.name].zero:
+            # Encode the certified value as another choice (zero rays). Do not
+            # discard the original paths: they still constrain a later release.
+            count, paths = roots[op.output].split(" ", 1)
+            roots[op.output] = f"{int(count) + 1} 0 {paths}"
 
 
 def guard_release(graph, lost, first, dead):
