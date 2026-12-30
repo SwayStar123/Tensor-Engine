@@ -701,7 +701,7 @@ ACTIVATION_PLANTS = {
               raises=raises)
         for f, raises in (({"scale": "planted"}, ValueError), ({"lipschitz": None}, ValueError),
                           ({"positive_floor": "always"}, ValueError), ({"program": None}, ValueError),
-                          ({"torch": _uncertified_cap}, TypeError))),
+                          ({"forward_claim": None}, ValueError), ({"torch": _uncertified_cap}, TypeError))),
     "tensor_engine.activations:Float32Contraction.__post_init__": tuple(
         Plant(lambda g=g: Float32Contraction(g), lambda: Float32Contraction(0.5), raises=ValueError)
         for g in (2.0, 1e-20)),
