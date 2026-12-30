@@ -22,6 +22,7 @@ from .primitives import of
 from .primitives.route import Run
 from .setup_runtime import applied, parameters, require_applied
 from .solve import Derivation, _growth_limits, require_ray_domain
+from .verification import Level
 
 
 @dataclass(frozen=True)
@@ -63,7 +64,9 @@ class SetupPlan:
     holds at its traced value, which setup writes
     (`Traced.numeric_writes`; one the forward computes off its scale is refused). ``groups``: one per optimised
     parameter, naming it (`torch_bridge.param_groups`, without tensors). ``qualified_by``: coefficient owner -> its
-    premises' statements. ``stated``: what the plan rests on. A section not asked for is None."""
+    premises' statements; ``verification``: coefficient owner -> its init std's and multiplier's, or factor's,
+    `verification.Level` (a group carries its step's); ``issues``: the derivation's unresolved issues the coefficients
+    rest on (`Verification.issues`). ``stated``: what the plan rests on. A section not asked for is None."""
     numeric_constants: Mapping[str, Mapping]
     shapes: Mapping[str, tuple[int, ...]]
     writes: tuple[tuple[str, str, float, float], ...] = ()
@@ -73,6 +76,8 @@ class SetupPlan:
     factors: Mapping[str, float] | None = None
     groups: tuple[Mapping, ...] | None = None
     qualified_by: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    verification: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    issues: tuple[str, ...] = ()
     stated: tuple[Stated, ...] = ()
 
 
@@ -147,6 +152,7 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             name: tuple(item.line for item in premises[owner])
             for name, owner in owners.items() if premises[owner]})
         told += tuple(s for owner in owners.values() for s in premises[owner] if s not in told)
+        plan.update(_verification(rules, owners))
     return SetupPlan(**plan, stated=tuple(dict.fromkeys(told)))
 
 
@@ -222,6 +228,19 @@ def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_la
     return {"parameter_multipliers": MappingProxyType(multiplied),
             "multipliers": MappingProxyType({name: values[name] for name in markers}),
             "factors": MappingProxyType({name: values[name] for name in free})}
+
+
+def _verification(rules, owners: Mapping[str, str]) -> dict:
+    """The plan's ``verification`` and ``issues`` sections; a marker's or free factor's level is the weakest of the
+    rules' multipliers, which it multiplies."""
+    found = {name: rule.verification for name, rule in rules.items() if rule.verification is not None}
+    weakest = min((v["multiplier"].level for v in found.values() if "multiplier" in v), key=list(Level).index,
+                  default=Level.UNDETERMINED)
+    levels = {name: {"factor": weakest.value} if owner not in rules else
+              {c: found[owner][c].level.value for c in ("init_std", "multiplier") if c in found.get(owner, {})}
+              for name, owner in owners.items()}
+    issues = dict.fromkeys(issue for v in found.values() for each in v.values() for issue in each.issues)
+    return {"verification": MappingProxyType(levels), "issues": tuple(issues)}
 
 
 def _owners(traced, model, rules, plan: dict, premises) -> dict[str, str]:

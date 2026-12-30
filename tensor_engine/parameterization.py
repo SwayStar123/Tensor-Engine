@@ -231,8 +231,8 @@ class FactorBranch:
     past: tuple[PastCrossover, ...]
 
 
-def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined]:
-    """Crossovers, joint-ray domains, or an outright refusal, for `require_factor_branch`."""
+def factor_branches(d: Derivation) -> dict[str, FactorBranch | Undetermined]:
+    """Each factor's joint-ray domain with its crossovers, or an outright refusal, for `require_factor_branch`."""
     if d.outside_domain is not None:
         return dict(d.factors)
     inherited = inherited_premises(d)
@@ -240,7 +240,7 @@ def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...] | Fact
     for name in d.factors:
         past = _past(d, {("forward", t.name): ("factor",) for t in downstream(d.graph, [d.graph.tensors[name]])},
                      inherited)
-        result[name] = FactorBranch(d.ray_limits, past) if d.ray_limits else past
+        result[name] = FactorBranch(d.ray_limits, past)
     return result
 
 
@@ -277,7 +277,7 @@ def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], ratios: 
     return f"; to place them pass `{kwarg}=`{build} " + " and ".join(ways)
 
 
-def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined], names,
+def require_factor_branch(branches: Mapping[str, FactorBranch | Undetermined], names,
                           ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset()) -> None:
     """Refuse a factor whose coefficient or branch does not cover the build."""
     if unknown := [name for name in names if name not in branches]:
@@ -288,10 +288,8 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...] | Fac
         if isinstance(branch, Undetermined):
             refused.append(f"{name}: {branch}")
             continue
-        if isinstance(branch, FactorBranch):
-            require_ray_domain(branch.limits, ratios)
-            branch = branch.past
-        found.extend((name, p) for p in branch if p.excludes(ratios, confirmed))
+        require_ray_domain(branch.limits, ratios)
+        found.extend((name, p) for p in branch.past if p.excludes(ratios, confirmed))
     if refused or found:
         off = "; ".join([*refused, *(f"{name}: {p}" for name, p in found)])
         remedy = premise_remedy([p for _, p in found], confirmed, ratios)
@@ -702,7 +700,8 @@ def format_table(rules: dict[str, Rule]) -> str:
     `PRODUCT_COEFFICIENTS` are not shown maximal, a ``~`` one with excluded ray directions
     (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``^``
     one with fields valid only on one side of a floored divisor's crossover (`Rule.past_crossover`), a ``!`` one the
-    derivation refuses (`Rule.refused`: its coefficients are not derived), each with its footer. A traced shape names
+    derivation refuses (`Rule.refused`: its coefficients are not derived), a ``?`` one resting on unresolved issues
+    (`Verification.issues`), each with its footer. A traced shape names
     each dim by its base size: ``n4`` scales along an axis, ``f8`` is fixed."""
     if not isinstance(rules, Mapping):
         raise TypeError("format_table takes the rules parameterize(derivation, optimizer) returns")
@@ -710,14 +709,20 @@ def format_table(rules: dict[str, Rule]) -> str:
     def cell(m) -> str:
         return "-" if m is None else str(m)
 
+    def init_cell(r) -> str:     # no init std: zero init, or none drawn for a parameter no loss reaches
+        return str(r.init_std) if r.init_std is not None else "-" if r.status is Status.UNREACHED else "0"
+
     def name(r) -> str:
         premises = {s.name for s in r.qualified_by}
         return (r.param + "*" * bool(premises - {EXCLUDED_RULE_DIRECTIONS})
                 + "~" * (EXCLUDED_RULE_DIRECTIONS in premises) + "+" * (UNIT_LOSS_GRADIENT in r.assumes)
-                + "^" * bool(r.past_crossover) + "!" * bool(r.refused))
+                + "^" * bool(r.past_crossover) + "!" * bool(r.refused) + "?" * bool(issues(r)))
+
+    def issues(r) -> dict:
+        return dict.fromkeys(i for v in (r.verification or {}).values() for i in v.issues)
 
     rows = [header] + [(name(r), r.shape, str(r.multiplier),
-                        "0" if r.init_std is None else str(r.init_std), cell(r.lr), cell(r.eps),
+                        init_cell(r), cell(r.lr), cell(r.eps),
                         cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
                        for r in rules.values()]
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
@@ -732,6 +737,8 @@ def format_table(rules: dict[str, Rule]) -> str:
     if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
         lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
     lines += [f"! {r.param}: not derived, not to be applied: {reason}" for r in rules.values() for reason in r.refused]
+    lines += [f"? unresolved: {issue} (Verification.issues)"
+              for issue in dict.fromkeys(i for r in rules.values() for i in issues(r))]
     lines += [f"{r.param}: its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers)} crossover); "
               "declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"
               if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which no declared "

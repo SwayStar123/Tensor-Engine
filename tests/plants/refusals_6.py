@@ -431,7 +431,7 @@ TORCH_OPTIM = {
         lambda: EngineOptimizer([_group(**_derived("muon"))]), raises=UnsupportedMeasurementError),),
     "tensor_engine.torch_optim:EngineOptimizer.load_state_dict": guards(
         _loaded, ("muon", True), [("adam", True), (None, True), ("muon", False), ("muon", True, None, "pre"),
-                                  ("muon", True, None, "post")]),
+                                  ("muon", True, None, "post"), (None, False, {"transform": repr(ADAM.transform)})]),
     "tensor_engine.torch_optim:EngineOptimizer._validate_tangent": guards(
         EngineOptimizer._validate_tangent, ({"step": "raw"},), [({"step": "raw", "tangent_gap": 1e-3},),
                                                                ({"step": "tangent", "sphere": False},),

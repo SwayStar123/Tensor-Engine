@@ -89,8 +89,8 @@ def apply_multipliers(model):
 class Generated:
     """A model's engine-derived setup as plain values: its `setup_plan.SetupPlan`'s sections (``init``, ``multipliers``,
     ``factors``, ``parameter_multipliers``, ``shapes``, ``numeric_constants``, ``writes``, ``groups``, ``qualified_by``,
-    ``stated``: the last not part of the generated file) and ``stock``, the `torch.optim` class that executes every
-    group's update (`Rule.stock`)."""
+    ``verification``, ``issues``, ``stated``: the last not part of the generated file) and ``stock``, the `torch.optim`
+    class that executes every group's update (`Rule.stock`)."""
     init: tuple[tuple[str, str, float | tuple[float, int, int]], ...]
     stock: str | None
     shapes: dict[str, tuple[int, ...]]
@@ -101,6 +101,8 @@ class Generated:
     writes: tuple[tuple[str, str, float, float], ...] = ()
     groups: tuple[dict, ...] = ()
     qualified_by: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    verification: dict[str, dict[str, str]] = field(default_factory=dict)
+    issues: tuple[str, ...] = ()
     note: str = ""
     stated: tuple[Stated, ...] = ()
 
@@ -132,7 +134,12 @@ class Generated:
                 f"GROUPS = [\n{block(self.groups)}]\n\n"
                 f"# torch parameter, marker or free module -> premises qualifying its coefficients above\n"
                 f"# ({MAXIMALITY_UNCHECKED})\n"
-                f"QUALIFIED_BY = {dict(sorted(self.qualified_by.items()))!r}\n")
+                f"QUALIFIED_BY = {dict(sorted(self.qualified_by.items()))!r}\n\n"
+                "# torch parameter, marker or free module -> the verification level of its init std and multiplier, or "
+                "factor (a group's 'verification': its step's)\n"
+                f"VERIFICATION = {dict(sorted(self.verification.items()))!r}\n\n"
+                "# the derivation's unresolved issues every coefficient above rests on (its level 'stated')\n"
+                f"ISSUES = [\n{block(self.issues)}]\n")
         return _HEADER.format(title=title) + inspect.getsource(setup_runtime) + data + _BINDINGS
 
     def write(self, path: str | Path) -> Path:
@@ -176,4 +183,5 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                      numeric_constants={name: dict(c) for name, c in plan.numeric_constants.items()},
                      writes=plan.writes,
                      groups=tuple(dict(group) for group in plan.groups), qualified_by=dict(plan.qualified_by),
-                     note=f"scale {dict(scale)}", stated=plan.stated)
+                     verification={name: dict(levels) for name, levels in plan.verification.items()},
+                     issues=plan.issues, note=f"scale {dict(scale)}", stated=plan.stated)

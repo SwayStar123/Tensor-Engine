@@ -382,16 +382,17 @@ class Stated:
         return replace(self, at=self.at + sites, reasons=self.reasons + (f"{', '.join(sites)}: {why}",))
 
 
-def format_stated(stated) -> str:
+def format_stated(stated, issues=()) -> str:
     """One line per assumption, those stated at several ops merged by (family or name, statement, evidence) with the
-    ops listed, and how to check it."""
+    ops listed, and how to check it; then one per unresolved issue (`Derivation.unresolved`)."""
     groups: dict[tuple[str, str, str], tuple[list[str], list[str]]] = {}
     for item in stated:
         ops, reasons = groups.setdefault((item.family or item.name, item.statement, item.evidence), ([], []))
         ops += [op for op in item.at if op not in ops]
         reasons += [reason for reason in item.reasons if reason not in reasons]
-    return "\n".join(f"{name}{_at(ops)}: {statement}{_why(reasons)} [{how}]"
-                     for (name, statement, how), (ops, reasons) in groups.items())
+    return "\n".join([*(f"{name}{_at(ops)}: {statement}{_why(reasons)} [{how}]"
+                        for (name, statement, how), (ops, reasons) in groups.items()),
+                      *(f"unresolved: {issue}" for issue in issues)])
 
 
 def _at(ops) -> str:

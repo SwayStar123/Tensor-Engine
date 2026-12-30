@@ -31,7 +31,7 @@ from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, RayL
                     eps_sized_for, gradient_coefficients, resolve_assumptions)
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 38
+SCHEMA_VERSION = 39
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -512,7 +512,7 @@ def _diagnostics(derivation: Derivation) -> list[str]:
 
 def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
                 training: TrainingScale | None, decay_radius: DecayRadius | str,
-                run: DecayRun | None) -> tuple[dict, dict]:
+                run: DecayRun | None, base: BaseHyperparameters | None) -> tuple[dict, dict]:
     result = {name: {coefficient: [] for coefficient in COEFFICIENTS} for name in rules}
     requires = {}
     independent, init = derivation.derived_with
@@ -539,7 +539,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
         if diagnostics:
             requires[label] = diagnostics
             continue
-        changed = parameterize(ablated, optimizer, gauge, training, decay_radius, run)
+        changed = parameterize(ablated, optimizer, gauge, training, decay_radius, run, base)
         dependency = ":".join(label.split(":")[:2])
         for name, rule in rules.items():
             if name not in changed:
@@ -599,7 +599,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     requires = {}
     if include_provenance and derivation.outside_domain is None:
         provenance, requires = _provenance(
-            derivation, rules, optimizer, gauge, training, decay_radius, run)
+            derivation, rules, optimizer, gauge, training, decay_radius, run, base)
     parameters, qualified_by = {}, coefficient_premises(derivation)
     for name, rule in rules.items():
         entries = {}
@@ -682,7 +682,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
     if derivation.ray_limits:
         domains = {"ray_limits": [{"output": limit.output, "growth": _expression(limit.growth), "reason": limit.reason}
                                   for limit in derivation.ray_limits]}
-    branches = factor_branches(derivation) if domains else {}
+    branches = factor_branches(derivation)
     return {"schema_version": SCHEMA_VERSION, "base_sizes": sizes, **domains,
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
@@ -1034,7 +1034,7 @@ def load_rules(data: Mapping) -> LoadedRules:
         raise ValueError(f"factors {mismatch}: a restricted factor and its ray_limits must accompany each other")
     branches = {name: factor if isinstance(factor, Undetermined) else
                 FactorBranch(limits, tuple(map(_load_past, data["factors"][name]["past_crossover"])))
-                for name, factor in factors.items() if limits}
+                for name, factor in factors.items()}
     if differ := sorted(name for name in premises.keys() & result.keys()
                         if premises[name] != result[name].qualified_by):
         raise ValueError(f"factors {differ} are named as parameters with other premises (`coefficient_premises`)")

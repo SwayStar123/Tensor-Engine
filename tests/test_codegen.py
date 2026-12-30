@@ -30,6 +30,7 @@ from tensor_engine.init_law import plan_stated, stated
 from tensor_engine.frontend import multiplier, original_parameter_name, trace
 from tensor_engine.setup_runtime import applied
 from tensor_engine.solve import QUALIFYING_KINDS
+from tensor_engine.verification import Level
 
 
 from tensor_engine.model_zoo.torch_models import GPT, MLP
@@ -249,6 +250,13 @@ def test_marker_multiplier_uses_public_frontend_setter():
     code = _check(traced, lambda: MarkerGPT(128, tied=True), rules, 128, 1e-2, 1e-8,
                   factors=d.factors, derivation=d, premises=coefficient_premises(d))
     assert code.multipliers["logits"] == d.factors["logits"].value(traced.ratios({"width": 128}))
+    levels = code.load()["VERIFICATION"]        # the levels init and multipliers rest on, which no group carries
+    multiplier = min((r.verification["multiplier"].level for r in rules.values()), key=list(Level).index)
+    assert levels["logits"] == {"factor": multiplier.value}
+    named = [name for name, _ in MarkerGPT(128, tied=True).named_parameters()]
+    verification = {name: rules[traced.engine_name(name)].verification for name in named}
+    assert all(levels[name] == {c: v[c].level.value for c in ("init_std", "multiplier") if c in v}
+               for name, v in verification.items()) and any("init_std" in levels[name] for name in named)
 
 
 @pytest.mark.parametrize(

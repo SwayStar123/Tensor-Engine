@@ -22,7 +22,7 @@ from tensor_engine.crossover import DIAGNOSTIC_CROSSOVER_CONSTANT, FLOORED_DIVIS
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import SCHEMA_VERSION, _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
-from tensor_engine.parameterization import Status
+from tensor_engine.parameterization import Status, factor_branches, format_table, require_factor_branch
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
@@ -188,11 +188,14 @@ def test_derivation_diagnostics_reach_the_export():
     assert load_rules(data).diagnostics == ("parameter W_unused does not reach the loss",)
 
 
-def test_unreached_parameter_exports_no_init_and_no_coefficients():
+def test_unreached_parameter_exports_and_shows_no_init_and_no_coefficients():
+    """Audit 2026-12-30 user path #3 too: `format_table` showed an unreached parameter's init std as 0 (zero init)."""
     graph = mlp(depth=2, biases=False)
     graph.linear(graph.tensors["h0"], graph.dims["hidden"], "W_unused")
     derivation = derive_for(graph, ADAM)
     rules = parameterize(derivation, ADAM)
+    row = next(line.split() for line in format_table(rules).splitlines() if line.startswith("W_unused"))
+    assert row[-6:] == ["-"] * 6       # init std, lr, eps, wd, 1-beta1, 1-beta2
     data = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32},
                                                include_provenance=True)))
     entry = data["parameters"]["W_unused"]
@@ -227,7 +230,8 @@ def _premised_export(monkeypatch):
     (lambda data, name: data["parameters"][name]["premises"][0].update(statement="other"), r"premises: not among its"),
     (lambda data, name: data["parameters"][name]["premises"][0].update(name="other"), r"not qualifying premises"),
     (lambda data, name: data["factors"].update({name: {"expression": {"kind": "mono", "exponents": {}},
-                                                       "premises": []}}), r"named as parameters with other premises"),
+                                                       "premises": [], "past_crossover": []}}),
+     r"named as parameters with other premises"),
 ], ids=["dropped", "not rested on", "wrong kind", "factor named as a parameter with other premises"])
 def test_a_loaded_premise_must_agree_with_its_parameter(monkeypatch, damage, match):
     """A parameter's premises qualify its entries and rest in its rests_on, of a qualifying kind; a factor named
@@ -254,6 +258,21 @@ def test_an_envelope_factor_round_trips():
     assert str(derivation.factors["gain"]) == "min(a, b)"
     data = json.loads(json.dumps(export_rules(derivation, {}, optimizer=ADAM, base_sizes={"a": 4, "b": 8})))
     assert load_rules(data).factors == derivation.factors
+
+
+def test_a_factor_s_crossovers_round_trip_without_ray_limits():
+    """Audit 2026-12-30 user path #1: crossovers were exported only with ray limits, so loaded rules of a free factor
+    past a norm floor had no branches and could not be set up. They load back and refuse past the crossover."""
+    from tests.plants.floors import _free
+    derivation = _free()
+    assert not derivation.ray_limits
+    data = json.loads(json.dumps(export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM,
+                                              base_sizes={"width": 1})))
+    branches = load_rules(data).factor_branches
+    assert branches == factor_branches(derivation) and branches["free"].past
+    require_factor_branch(branches, ["free"], {"width": 2})
+    with pytest.raises(DerivationError, match="derived factors at ratios"):
+        require_factor_branch(branches, ["free"], {"width": 100})
 
 
 @pytest.mark.parametrize("expression,match", [
@@ -509,7 +528,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 38     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 39     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -707,6 +726,19 @@ def test_a_max_of_mins_round_trips():
     n, L = Mono.of(width=1), Mono.of(depth=1)
     rule = mono_max([mono_min([n, L]), n * 2 - L])
     assert len(rule.groups) == 2 and _decode_expression(_expression(rule), "rule") == rule
+
+
+def test_provenance_re_renders_each_ablation_with_the_export_s_base(monkeypatch):
+    """Audit 2026-12-30 user path #2: ablations were rendered without ``base``, which exported rules are rendered
+    with, so a coefficient decided at the base would differ in every ablation. Each rendering gets the export's."""
+    from tensor_engine import rules_data, sde
+    derivation, base = derive(_hand_graph()), sde.BaseHyperparameters((0.9, 0.999), 1e-8)
+    training = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
+    rules, seen, render = parameterize(derivation, ADAM, training=training, base=base), [], rules_data.parameterize
+    monkeypatch.setattr(rules_data, "parameterize", lambda *args: seen.append(args[-1]) or render(*args))
+    export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32, "batch": 8, "tokens": 64},
+                 training=training, base=base, include_provenance=True)
+    assert len(seen) > 1 and all(found is base for found in seen)
 
 
 def test_mlp_entry_provenance():
