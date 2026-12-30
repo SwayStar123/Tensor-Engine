@@ -442,9 +442,15 @@ def test_independent_shared_joins_charge_all_owners(monkeypatch, count):
     d = g.dim("d", base_size=3)
     x = g.input("x", g.dim("n", base_size=8, width=1), encoding="dense")
     from dataclasses import replace
-    visits = []
+    visits, comparisons = [], []
 
     class Sites(tuple):
+        def __eq__(self, other):
+            equal = super().__eq__(other)
+            if not equal and len(self) == len(other):
+                comparisons.append(len(self))
+            return equal
+
         def __hash__(self):
             visits.append(len(self))
             return super().__hash__()
@@ -466,6 +472,12 @@ def test_independent_shared_joins_charge_all_owners(monkeypatch, count):
         assert result.params[name].grad == Mono()
         assert {t for s in result.param_stated[name] if s.name == "consumer-sum noncancellation"
                 for t in s.at} == owners
+
+    # Distinct readings can share all but the last site. Compare them only at the
+    # statement table, not afresh for every owner in their common prefix.
+    for last in sorted(owners)[-2:]:
+        solve._state_consumer_sums(result, names=owners - {last}, recurrence=True)
+    assert sum(comparisons) <= 2 * count
 
 
 def test_cancelled_zero_bias_chain_is_bypassed_as_a_whole():
@@ -788,7 +800,7 @@ def test_signed_zero_uses_do_not_trigger_copy_recovery_per_alias(monkeypatch):
     assert len(calls) < 6
 
 
-def test_sizing_eps_also_reports_the_other_scales_join():
+def _gate_sum(optimizer, *, scaled=False):
     from tensor_engine import Assumptions, Graph
 
     g = Graph()
@@ -796,18 +808,70 @@ def test_sizing_eps_also_reports_the_other_scales_join():
     x = g.input("x", d, encoding="dense")
     h = g.linear(x, n, "W")
     gate = g.linear(x, n, "gate")
-    joined = g.add(g.act(h, "relu"), g.mul(h, gate))
+    direct = g.act(h, "relu")
+    if scaled:
+        direct = g.scale(direct, Mono.of(width=-1), "direct")
+    joined = g.add(direct, g.mul(h, gate, "product"))
     g.loss(g.linear(joined, d, "out"), MSE)
-    init = Assumptions(gradient_scale="init")
+    return derive(g, Assumptions(gradient_scale="init"), init={"gate": Mono.of(width=-2)}, optimizer=optimizer)
 
-    def conditional(result):
-        return any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in result.param_stated["W"])
 
+def _conditional(result):
+    return any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in result.param_stated["W"])
+
+
+def test_sizing_eps_also_reports_the_other_scales_join():
     # At init the relu pullback dominates. At the grown gate's scale the two contributions tie.
-    plain = derive(g, init, init={"gate": Mono.of(width=-2)})
-    sized = derive(g, init, init={"gate": Mono.of(width=-2)}, optimizer=ADAM)
-    assert not conditional(plain)
-    assert sized.params["W"].eps_gradient == Mono.of(width=-1) and conditional(sized)
+    plain = _gate_sum(None)
+    sized = _gate_sum(ADAM)
+    assert not _conditional(plain)
+    assert sized.params["W"].eps_gradient == Mono.of(width=-1) and _conditional(sized)
+
+
+def test_a_falling_step_keeps_the_premise_of_its_retained_eps(monkeypatch):
+    from tensor_engine import SHAMPOO2
+
+    monkeypatch.setattr(solve, "labelled_eps_readings", lambda *args, **kwargs: None)
+    d = _gate_sum(SHAMPOO2)
+    assert "W" in d.strict_consumers and d.params["W"].eps_gradient == Mono.of(width=-1)
+    assert _conditional(d)
+
+
+@pytest.mark.parametrize("raise_gate", [False, True])
+def test_a_damped_tie_requires_a_new_consumer_premise(monkeypatch, raise_gate):
+    from tensor_engine.onset import orders
+
+    if raise_gate:
+        original = solve.eps_readings
+
+        def raised(*args, **kwargs):
+            sizes, regimes, steps = original(*args, **kwargs)
+            sizes["gate"] += Mono.of(width=1)
+            return sizes, regimes, steps
+        monkeypatch.setattr(solve, "eps_readings", raised)
+    d = _gate_sum(ADAM, scaled=True)
+    free, damped = orders(d, ADAM, damping=False), orders(d, ADAM)
+    assert "W" in free.uniform_consumers & free.lower.uniform_consumers
+    assert damped.update[0]["gate"] == Mono.of(width=-int(raise_gate))
+    assert damped.tensor_grad[1]["W"] == Mono.of(width=-1-int(raise_gate))
+    assert _conditional(d) is raise_gate
+
+
+def test_a_later_update_is_a_consumer_of_an_intermediate_blocks_input(monkeypatch):
+    from tensor_engine import Graph, SGD
+    from tensor_engine.assumptions import SGD_PEAK
+
+    monkeypatch.setattr(solve, "gradient_premises", lambda *args: {})
+    monkeypatch.setattr(solve, "nonlinear_gradients", lambda *args: frozenset())
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    h = g.linear(g.input("x", g.dim("n", base_size=8, width=1), encoding="dense"), d, "W")
+    s = g.stream(g.input("y", d, encoding="dense"), "s", Mono.of(depth=1))
+    out = g.add(s, h, "inside")
+    g.residual(s, h, "step", scale=Mono.of(depth=-1))
+    g.loss(out, MSE)
+    r = derive_for(g, SGD)
+    assert _conditional(r) and SGD_PEAK in r.param_stated["W"]
 
 
 @pytest.mark.parametrize("before", [False, True])
