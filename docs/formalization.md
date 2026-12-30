@@ -2189,6 +2189,13 @@ Lean itself, which is noncomputable over ℝ).
 - [ ] Traced Adam products: first bind the real trajectory (the emitted sx lacks data and optimizer
   constants), link the local kernels and prove `Plan.Realizes` for the trainer in tile gauge. Joint
   support for moving gate inputs and cotangents is separate; GIA is not discharged.
+- Proved in Lean (lemmas, no credit change): `Net.gauge_transport` conjugates the stored AdamW state
+  to `runW` under `Powers.Fits`; `Net.decodeW_exec`, `avg_limitW` and `raw_mul_backward_rule` extend the
+  PL result to deterministic per-step/group rates and decay. `mom_limitW`, `own_limitW` and `vown_avgW`
+  cover moments and own updates. `SwiGLU.scheduled` witnesses positive trained energy. Open: bind the
+  trainer and prove its supplied outer gradients for the compiled trace.
+- [ ] Traced Adam products: first prove the bound graph compiles to these executed rows in the checked
+  gauge, and joint support for moving gate inputs and cotangents. GIA is not discharged.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
   `transformer_adam_limit` (existential; the constants are the IR's frozen-ideal TP limit by
   `transformer_adam_limit_program`): the upper side for the init, lr, residual and score factors, with ε > 0 a

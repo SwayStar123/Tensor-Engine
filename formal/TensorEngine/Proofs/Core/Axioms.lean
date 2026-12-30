@@ -2,6 +2,7 @@
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.AdamCompileMoving
 import TensorEngine.Proofs.Core.AdamCompileSound
+import TensorEngine.Proofs.AdamNet.GaugeWitness
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.Alternative
 import TensorEngine.Proofs.Core.AxisImage
@@ -21,7 +22,6 @@ import TensorEngine.Proofs.Core.InitMoment
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
-import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NormEntries
 import TensorEngine.Proofs.Core.NetsorGrad
@@ -1065,3 +1065,31 @@ namespace TensorEngine.Core.Step
 #print axioms change_sound
 #print axioms value_sound
 end TensorEngine.Core.Step
+
+namespace TensorEngine.Programs.AdamNet
+
+#print axioms Net.runW_plain
+#print axioms Net.runW_mat
+#print axioms Net.runW_vec
+#print axioms Group.coeffs
+#print axioms Powers.fits_iff
+#print axioms rendered_fits
+#print axioms Gauge.matrix_reads
+#print axioms Gauge.vector_read
+#print axioms Net.raw_gradient
+#print axioms Net.gauge_transport
+#print axioms Net.gauge_row
+#print axioms Net.decodeW_exec
+#print axioms Net.Poly.kernelW
+#print axioms Net.avg_limitW
+#print axioms Net.own_limitW
+#print axioms Net.mom_limitW
+#print axioms Net.vown_avgW
+#print axioms Net.mul_backward_limitW
+#print axioms Net.raw_mul_backward_rule
+#print axioms Net.unit_productW
+#print axioms SwiGLU.stored_gradient
+#print axioms SwiGLU.scheduled
+#print axioms SquareHead.vector_change
+
+end TensorEngine.Programs.AdamNet
