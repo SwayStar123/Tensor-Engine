@@ -2377,7 +2377,8 @@ def test_growing_copies_explain_the_unchecked_training_only_mean():
             for axis, report, solve in (("width", width, solves[1]), ("ray", ray, solves[2])):
                 # Single use, Adam damping power one: remove the common output cotangent from both readings.
                 rates = dict.fromkeys(d.solve_axes if axis == "ray" else (axis,), Fraction(1))
-                g = d.grad[gain].at(rates)
+                g = d.exponent_at("grad", gain, rates)
+                assert isinstance(g, Fraction)
                 x, y = solve.steps["grad", gain] - g, solve.steps["eps", gain] - g
                 assert report.step_blockers[key] == ("broadcast mean", True)
                 why = report.steps[key]
