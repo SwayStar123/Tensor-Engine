@@ -473,6 +473,9 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
         (alias / "links/current").symlink_to("../a")
         (alias / "new/current").symlink_to("../b")
         (alias / "view").symlink_to("links/current")
+        (alias / "links/cycle").symlink_to("../loop")
+        (alias / "new/cycle").symlink_to("../b")
+        (alias / "loop").symlink_to("links/cycle")
         results = []
         for phase in ("warm", "off"):
             for name in ("raw", "data", *SAME):
@@ -480,7 +483,7 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
             if phase == "off":
                 (root / "a/data").unlink()
             files = [unit(case, f"consume({case!r}, monkeypatch)") for case in CROSS]
-            files.extend(unit(case, f"derive({case!r})") for case in TRANSIENT)
+            files.extend(unit(case, f"transient_probe({case!r})") for case in TRANSIENT)
             for case in LOCAL:
                 if phase == "warm":
                     files.append(unit(f"fill_{case}", f"prepare({case!r}, monkeypatch)"))

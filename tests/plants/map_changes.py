@@ -1,4 +1,5 @@
 """Path-changing inputs observed inside the installed derive_for boundary (test_premerge)."""
+import errno
 import functools
 import os
 import pkgutil
@@ -13,7 +14,7 @@ from tests import cached, derive_cache, disk_cache, read_stamp
 from tests.plants.map_mode import File, listing, read, threaded
 
 PLANTS = {}
-TRANSIENT = ("link", "hop", "plain")
+TRANSIENT = ("link", "hop", "loop", "plain")
 CROSS = ("hidden", "discovery", "entry_type")
 LOCAL = ("bytes", "memo", "cwd", "absolute")
 SAME = ("same", "restore", "property", "ephemeral", "rename", "handle", "replace")
@@ -47,8 +48,17 @@ def is_directory(path):
         return next(entries).is_dir()
 
 
+def read_link(path):
+    try:
+        return read(path)
+    except OSError as error:
+        if error.errno != errno.ELOOP:
+            raise
+        return None
+
+
 scan = cached.cache(is_directory)
-readers = {case: functools.cache(read) for case in ("hop", "plain")}
+readers = {case: functools.cache(read_link) for case in ("hop", "loop", "plain")}
 
 
 def transient_change(case, root):
@@ -65,10 +75,10 @@ def transient_change(case, root):
         finally:
             target.rmdir()
             (root / "save").rename(target)
-    reader = read if off else readers[case]
-    path = root / ("view" if case == "hop" else "plain")
-    assert reader(path) == "a"
-    if case == "hop":
+    reader = read_link if off else readers[case]
+    path = root / ("view" if case == "hop" else case)
+    assert reader(path) == (None if case == "loop" else "a")
+    if case in ("hop", "loop"):
         (root / "links").rename(root / "old")
         (root / "new").rename(root / "links")
         try:
@@ -123,6 +133,14 @@ def derive(case):
     graph.__class__ = Probe
     graph.case = case
     assert derive_for(graph, ADAM).params
+
+
+def transient_probe(case):
+    cache = disk_cache.ROOT
+    before = set(cache.rglob("*.pkl")) if cache else None
+    derive(case)
+    if cache:
+        assert set(cache.rglob("*.pkl")) == before    # no ambiguous capture may escape
 
 
 def prime(monkeypatch):
