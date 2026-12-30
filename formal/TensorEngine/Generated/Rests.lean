@@ -174,6 +174,7 @@ def rests : List (String × String) := [
   ("stated backward alignment", "backward alignment"),
   ("stated coefficient-gradient independence", "coefficient-gradient independence"),
   ("stated declared P_eff", "declared P_eff"),
+  ("stated init sum separation", "init sum separation"),
   ("stated near-orthogonal depth keys", "near-orthogonal depth keys"),
   ("stated orthogonal mixed terms", "orthogonal mixed terms"),
   ("stated per-block grown action", "per-block grown action"),

@@ -136,6 +136,23 @@ def slot_index(op, name: str) -> int | None:
     return slots.index(name) if name in slots else None
 
 
+UNREAD = "unread"      # `moment` where the context evaluates no graph binding the op
+
+
+def _moment(env) -> str:
+    """The moment premise the core shows at the op ("": none, or no core) on the graph the context evaluates, `UNREAD`
+    where it evaluates none binding the op (a standalone call)."""
+    from .. import core, measurable, provenance
+    graph, op = getattr(env.ctx, "graph", None), env.op
+    if graph is None or not (op.output.producer is op and graph.tensors.get(op.output.name) is op.output
+                             and all(graph.tensors.get(x.name) is x for x in op.inputs)):
+        return UNREAD
+    if not core.available():
+        return ""
+    facts = provenance.once_in_scope("arithmetic moments", id(graph), graph, lambda: measurable.analyse(graph))
+    return facts.moments.get(op.output.name, "")
+
+
 def _slot(env) -> str:
     return env.op.attrs["slots"][current_item(env)]
 
@@ -258,6 +275,7 @@ STRS: dict[str, Callable] = {
     "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
     "per": lambda env: env.op.attrs["per"],
     "slot": _slot,
+    "moment": _moment,
     # route: beta of the margin law, a positive fraction (`Assumptions.route_margin_exponent`)
     "route_margin_exponent": lambda env: env.a.route_margin_exponent,
 }

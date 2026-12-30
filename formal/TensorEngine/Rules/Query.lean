@@ -85,7 +85,9 @@
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
      deviation_axis (`ctx.deviation_axis`, the axis a `deviation`-channel call propagates along, `-` none: read only by
      `DeviatingAlong`) and deviations (devList, sent for an op with a copy axis, `-` otherwise: per input i,
-     `ctx.deviation(inputs[i], attrs["copy_axis"])` in any channel: read by `Deviation` and `OnCopies`).
+     `ctx.deviation(inputs[i], attrs["copy_axis"])` in any channel: read by `Deviation` and `OnCopies`), moment
+     (a name, `vocabulary._moment`: the moment premise the core shows at the op, empty none, `unread` off a derivation's
+     graph).
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),

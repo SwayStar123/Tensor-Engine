@@ -6,7 +6,8 @@
    outermost), `cat` concatenates, and an absent quantity is the empty list. Effects (`require`, `emit`, `acting`'s
    routing) go through `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not:
    a factor that is one of its unknowns, `factorUnknown`, is never true here). `saturate` reads its operand at xs[0] =
-   `ctx.exact` (every Mono caller passes the exact input scale); `Regime.divisor` and `Regime.desideratum` are
+   `ctx.exact` (every Mono caller passes the exact input scale). A rule's own refusal (`fail`, a `case` with no
+   alternative: Python's `DerivationError`) throws `refused: ...`. `Regime.divisor` and `Regime.desideratum` are
    Python-only (they mark a regime read as a division and as a nondegeneracy desideratum, not an exponent).
    The vocabulary (`Var`, `Attr`, `StrVar`, `Flag`) reads `OpInfo`, `ParamScales`, `Ctx` and `Assumptions` as the
    Python resolvers (`rulelang.VARS`, ...) read the op; `tests/test_rulelang.py` checks the two lists agree.
@@ -31,7 +32,7 @@ inductive Attr
 /-- `rulelang.STRS`: string quantities. -/
 inductive StrVar
   | structure | depthHow | gradientScale | gradientCoherence | activationAlignment | valueIndependence | channel | fn | normKind
-  | per | slot | routeMarginExponent | chartMode | chartValue | chartSlope | chartValueOuter | chartSlopeOuter
+  | per | slot | routeMarginExponent | chartMode | chartValue | chartSlope | chartValueOuter | chartSlopeOuter | moment
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
@@ -267,6 +268,7 @@ def Env.str (env : Env) : Str → RuleM String
   | .var .chartValueOuter => pure env.op.chartValueOuter
   | .var .chartSlopeOuter => pure env.op.chartSlopeOuter
   | .var .routeMarginExponent => pure env.ctx.assumptions.routeMarginExponent
+  | .var .moment => pure env.ctx.moment
 
 def Env.flag (env : Env) : Flag → Bool
   | .hasParam => env.p.isSome
@@ -409,7 +411,7 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     let ts ← eval env e
     if !ts.isEmpty then requireAll (← oneTerm (← eval env bound)) ts
     return []
-  | .fail what => throw what
+  | .fail what => throw s!"refused: {what}"
   | .regime operand gain saturates _ => do
     let x ← oneTerm (← eval env operand)
     let g ← oneTerm (← eval env gain)
@@ -458,7 +460,7 @@ def evalParts (env : Env) (i : Nat) : Parts → RuleM (List (Nat × List Exp))
 
 /-- The first alternative listing `v` (`rulelang.Case`). -/
 def evalCase (env : Env) (v : String) : Cases → RuleM (List Exp)
-  | .nil => throw s!"no rule for '{v}'"
+  | .nil => throw s!"refused: no rule for '{v}'"
   | .cons values e rest => if values.contains v then eval env e else evalCase env v rest
 
 def holds (env : Env) : Cond → RuleM Bool

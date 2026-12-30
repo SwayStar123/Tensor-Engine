@@ -243,7 +243,7 @@ def context (f : Fields) : Except String Ctx := do
     | some s => (s.splitOn ";").mapM parseDeviation
   return { assumptions := ← assumptions f, channel := str f "channel" "shared", factor := ← opt f "factor",
            exact := ← opt f "exact", deviationAxis := if deviationAxis == "-" then "" else deviationAxis,
-           deviations }
+           deviations, moment := ← pctDecode (str f "moment" "unread") }
 
 def parseFields (toks : List String) : Fields :=
   toks.map fun t => match t.splitOn "=" with

@@ -130,5 +130,7 @@ structure Ctx where
   /-- Per input i, `ctx.deviation(inputs[i], attrs["copy_axis"])`: `none` absent, `some none` exact copies,
       `some (some e)` deviation `e`; read by `Deviation` / `OnCopies` whatever `deviationAxis` is. -/
   deviations : List (Option (Option Exp)) := []
+  /-- `vocabulary._moment`: the moment premise shown at the op ("": none), `unread` off a derivation's graph. -/
+  moment : String := "unread"
 
 end TensorEngine.Rules
