@@ -153,27 +153,25 @@ def witnessBound (c : Cert) : List (String × String) × List (String × Option 
     (if xf.isNone then (Optim.descToken c p).toList.map (·, "xf") else []) ++ (if sx.isNone then [(p, "sx")] else []),
    optim)
 
-/-- One request for a derivation. Both directions separate consecutive solves with a `solve` line. Each solve is read
-    as sent once, to find what its witnesses bind (`witnessBound`); the strict solves read each other trusted or unbound
-    key at its safe value (`Trust.Reading`); where that changed one, the wire's solves name it at each coefficient only
-    the wire's values certify (`substituted`). -/
+/-- Block `text` read as sent, then strictly (`Trust.Reading`) with what its witnesses bind (`witnessBound`) read as
+    sent too; both with the optimizer bindings. -/
+def readings (text : String) (whatIf : List String) : Except String (Cert × Cert) := do
+  let w ← parse text ⟨false, whatIf, []⟩
+  let (bound, optim) := witnessBound w
+  pure ({ w with whatIf, optim }, { (← parse text ⟨true, whatIf, bound⟩) with whatIf, optim })
+
+/-- One request for a derivation. Both directions separate consecutive solves with a `solve` line. The strict solves
+    (`readings`) read each trusted or unbound key at its safe value; where that changed one, the solves read as sent
+    name it at each coefficient only the wire's values certify (`substituted`). -/
 def answer (text : String) (whatIf : List String := []) : Except String String := do
   if let some f := whatIf.find? fun f => f.isEmpty || refusedFamilies.contains f then
     throw s!"cert-whatif: no what-if accepts family '{f}'"
-  let blocks := text.splitOn "\nsolve\n"
-  let wires ← blocks.mapM fun block => do
-    let c ← parse block ⟨false, whatIf, []⟩
-    pure (c, witnessBound c)
-  let solves := fun (substitute : Bool) => do
-    pure (chain (← (blocks.zip wires).mapM fun (block, w, bound, optim) => do
-      let c ← if substitute then parse block ⟨true, whatIf, bound⟩ else pure w
-      pure (prepare { c with whatIf, optim })))
-  let strict ← solves true
-  let reports ← if strict.all (·.cert.substituted.isEmpty) then pure (strict.map (report ·)) else do
-    let wire ← solves false
-    pure ((strict.zip wire).map fun (s, w) => match s.cert.substitution with
+  let reads ← (text.splitOn "\nsolve\n").mapM (readings · whatIf)
+  let strict := chain (reads.map (prepare ·.2))
+  let reports := if strict.all (·.cert.substituted.isEmpty) then strict.map (report ·) else
+    (strict.zip (chain (reads.map (prepare ·.1)))).map fun (s, w) => match s.cert.substitution with
       | some why => substituted s w why
-      | none => report s)
+      | none => report s
   return "\nsolve\n".intercalate (reports.map ("\n".intercalate ·))
 
 /-- Per solve (separated as in `answer`), its `relaxedRows`: `<bound> <form> <why>` in the certificate's spelling. -/
