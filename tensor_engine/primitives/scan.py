@@ -126,7 +126,7 @@ class Scan(Primitive):
         if fn == "sum" and source is next((lab for lab in labels if lab.sort == term.POSITION), None):
             # along the (first) positions: a chain with no transition factor (`defn.chain.prefix_sum`)
             state = tuple(lab for lab in labels if lab is not source)
-            out = term.recurrence((x,), state, labels, ONE, lambda s, xi: (term.co("add", s, xi), s),
+            out = term.recurrence((x,), state, labels, ONE, lambda s, xi: (term.co("add", s, xi), term.co("add", s, xi)),
                                   "cumsum")
             return term.Defn(out, lambda xs, w, ctx: xs[0].cumsum(axis))
         row = term.Label("row", source.sort, source.dim, extent=source)

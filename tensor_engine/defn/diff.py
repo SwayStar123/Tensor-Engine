@@ -173,7 +173,7 @@ def _pull(t, g):
         for a, s in zip(t.args, t.at):
             if s in body:
                 yield a, Rec(a.labels, (*t.args, _states(t), g), state, (*t.at, t.state, out),
-                             body.get(t.state) or co("zeros_like", state), body[s], t.memory, reverse=True)
+                             body.get(t.state) or co("zeros_like", state), body[s], t.memory, reverse=False)
     elif isinstance(t, Fold):
         yield t.step, g
     elif isinstance(t, (Move, Red)):
