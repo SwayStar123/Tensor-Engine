@@ -10,13 +10,16 @@ def key_slots(x):
 
 def result_placement(op, defn, *, bind_keys=False):
     """The axes known even when their extents are not, for the next operation to bind."""
+    from .program import require
+    bound = {i: slots for i, x in enumerate(op.inputs) if (slots := key_slots(x))}
     if defn is None or any(l == term.UNPLACED or l.sort == term.STORAGE for l in defn.out.labels):
+        if bound:
+            witness = defn.out if defn is not None else term.Input((), next(iter(bound)))
+            require(False, witness, "a placement for every bound pair axis")
         return None
     # A local term may name an incoming key as a position. Follow its occurrence, not that local sort.
-    bound = {i: slots for i, x in enumerate(op.inputs) if (slots := key_slots(x))}
     carried = set()
     if bound:
-        from .program import require
         for port in term.walk(defn.out):
             if isinstance(port, term.Input) and port.index in bound:
                 source = op.inputs[port.index]
@@ -25,6 +28,9 @@ def result_placement(op, defn, *, bind_keys=False):
                     lab.sort == slot.sort or slot.sort == term.KEY and lab.sort == term.POSITION
                     for lab, slot in zip(port.labels, placed)), port, "consistent physical roles for bound pair axes")
                 carried.update(port.labels[k] for k in bound[port.index])
+        require(any(l in carried or l.sort == term.KEY for l in defn.out.labels)
+                or bound.keys() <= set(contractions.pairs(defn).weights), defn.out,
+                "a retained key coordinate or a key contraction")
     axes = []
     for i, lab in enumerate(defn.out.labels):
         if lab.sort == term.BATCH:

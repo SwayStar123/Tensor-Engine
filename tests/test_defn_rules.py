@@ -74,6 +74,11 @@ def test_singleton_key_cannot_borrow_the_full_pair_layout():
         moved = g.reshape(sliced, sliced.dims, f"moved{j}", order=(2, 1, 0, 3))
         with pytest.raises(DerivationError, match="consistent physical roles"):
             g.norm(moved, f"wrong_batch{j}", gain=False, over=heads)
+        # A non-trailing feature leaves the final selection without a labelled map.
+        extra = g.slice(sliced, sliced.dims, f"insert{j}", position_index=(1, None))
+        permuted = g.reshape(extra, extra.dims, f"perm{j}", order=(0, 2, 3, 4, 1))
+        with pytest.raises(DerivationError, match="placement for every bound pair axis"):
+            g.slice(permuted, permuted.dims, f"drop{j}", position_index=(4, 0))
         with pytest.raises(ValueError, match="no verified physical layout"):
             g.feature_reduce(sliced, h, (), "reduce", "sum", (3,), False)
     all_keys = g.slice(s, s.dims, "all_keys", position_index=(2, slice(None)))
