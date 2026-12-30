@@ -1,5 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.AdamNet.GaugeWitness
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.Alternative
 import TensorEngine.Proofs.Core.AxisImage
@@ -1043,3 +1044,27 @@ namespace TensorEngine.Core.Step
 #print axioms change_sound
 #print axioms value_sound
 end TensorEngine.Core.Step
+
+namespace TensorEngine.Programs.AdamNet
+
+#print axioms Net.runW_plain
+#print axioms Net.runW_mat
+#print axioms Net.runW_vec
+#print axioms Group.coeffs
+#print axioms Powers.fits_iff
+#print axioms rendered_fits
+#print axioms Gauge.matrix_reads
+#print axioms Gauge.vector_read
+#print axioms Net.raw_gradient
+#print axioms Net.gauge_transport
+#print axioms Net.gauge_row
+#print axioms Net.decodeW_exec
+#print axioms Net.Poly.kernelW
+#print axioms Net.avg_limitW
+#print axioms Net.mul_backward_limitW
+#print axioms Net.raw_mul_backward_rule
+#print axioms Net.unit_productW
+#print axioms SwiGLU.stored_gradient
+#print axioms SwiGLU.scheduled
+
+end TensorEngine.Programs.AdamNet

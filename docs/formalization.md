@@ -2182,6 +2182,10 @@ Lean itself, which is noncomputable over ℝ).
   mean power, plus entry expectations. `Net.mul_backward_rule` bounds both generated readings on
   ray-rescaled rows; attainment iff the factors are nonzero at a common limit point. `SwiGLU.trained_both`
   attains both with unit input and unit output cotangent, not a trained residual stream.
+- Proved in Lean (lemmas, no credit change): `Net.gauge_transport` conjugates the stored AdamW state
+  to `runW` under `Powers.Fits`; `Net.decodeW_exec`, `avg_limitW` and `raw_mul_backward_rule` extend the
+  PL result to deterministic per-step/group rates and decay. `SwiGLU.scheduled` witnesses positive trained
+  energy. Open: bind the trainer and prove its supplied outer gradients for the compiled trace.
 - [ ] Traced Adam products: first prove the bound graph compiles to these executed rows in the checked
   gauge, and joint support for moving gate inputs and cotangents. GIA is not discharged.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
