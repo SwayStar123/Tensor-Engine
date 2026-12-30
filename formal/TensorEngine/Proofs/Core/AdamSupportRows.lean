@@ -29,11 +29,11 @@ lemma coef_pos (h : 0 < (p.layer i).group.scale) : 0 < coef p i := by
 
 variable {r : ℕ} (ξ : Noise L)
 
-def ev (s : ℕ) (e : p.E r) := P L s e.lower
+def ev (s : ℕ) (e : p.E r) := P L s (e.lower L.floors)
 
 lemma row {a : p.Tag} {e : p.E (p.rank a)} (h : p.code a = .row e) :
     P L s (.row a) ξ = ev L s e ξ := by
-  exact Net.rowVal_row (wf L) (a := a) (e := e.lower)
+  exact Net.rowVal_row (wf L) (a := a) (e := e.lower L.floors)
     (by change (p.code a).ins L = _; rw [h]; rfl) _ _ _
 
 lemma lit (q : ℚ) : ev L s (r := r) (.lit q) ξ = q := rfl
@@ -74,14 +74,11 @@ lemma mom (hs : s ≤ p.run.steps) (a : p.Before r) :
   rfl
 
 def rms (s : ℕ) (i : p.Key) (x : p.Pos) :=
-  NormNet.sN (p.layer i).floor (((1 / (p.width i : ℚ) : ℚ) : ℝ) *
+  NormNet.sN (p.floor L.floors i) (((1 / (p.width i : ℚ) : ℚ) : ℝ) *
     ∑ a : p.Col, if a.val < p.width i then moment L s (i,x,a,.aux p.zero) else 0)
 
 lemma rms_pos (s : ℕ) (i : p.Key) (x : p.Pos) : 0 < rms L s i x := by
-  have h := p.checked
-  simp only [ready, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
-  have hp : 0 < ((p.layer i).floor : ℝ) := by
-    exact_mod_cast (show 0 < (p.layer i).floor from (h.2 i (by simp)).1.1.2)
+  have hp := p.floor_pos L.floors i
   unfold rms NormNet.sN
   positivity
 
@@ -95,7 +92,7 @@ lemma collect (h : (p.layer i).op ≠ .readout) (x : p.Pos) (a : p.Col) :
   unfold cotan
   rw [row L ξ (a := (i,x,a,.cot)) (e := p.cot i x a) rfl]
   let z := (net L).limitTape p.schedule p.run.steps ξ
-  exact cot_collect h x a (fun tag => P L s (.row tag) ξ) ((net L).momR z.2 s)
+  exact cot_collect L.floors h x a (fun tag => P L s (.row tag) ξ) ((net L).momR z.2 s)
     (fun k => (net L).vecW p.schedule z k s)
 
 lemma single (h : (p.layer i).op ≠ .readout) {u : p.Use} (e : p.uses i = [u])

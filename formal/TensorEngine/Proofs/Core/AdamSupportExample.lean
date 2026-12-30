@@ -1,5 +1,5 @@
 /- Boundary probes, not a proof of the string parser. Exercise both
-   routes, both operand orders, and a compiled loss bypassing the gate. -/
+   routes, both operand orders, and rejection of a loss bypassing the gate. -/
 import TensorEngine.Proofs.Core.AdamSupportRules
 import TensorEngine.Proofs.Core.AdamCompileSound
 import TensorEngine.Proofs.TrainedSupport.ScheduledMotion
@@ -44,7 +44,7 @@ private def normalized : String :=
 -- refusal is not an acceptable negative result.
 private def probe (w : String) : Except String (List Bool × Bool × Bool) := do
   let c ← Cert.parse w
-  match h : compile c with
+  match h : compileFixed c with
   | .error e => throw e
   | .ok b =>
     let p := b.plan
@@ -71,7 +71,7 @@ private def changeV (s name : String) : String :=
 #guard (probe (normalized.replace "in=a;b" "in=b;a")).toOption == some ([true],true,true)
 #guard (probe (changeV normalized "V")).toOption ==
   some ([false],false,true)
-#guard (probe (wire.replace "in=z " "in=a ")).toOption == some ([false],false,false)
+#guard (probe (wire.replace "in=z " "in=a ")).toOption == none
 
 -- Insert a second residual fork with distinct matrix and gain keys.
 private def stacked : String :=
@@ -100,7 +100,7 @@ private def stacked : String :=
 #guard (probe stacked).toOption == some ([true,true],true,true)
 #guard (probe (changeV stacked "V2")).toOption ==
   some ([true,false],false,true)
-#guard (probe (stacked.replace "in=z2 " "in=a2 ")).toOption == some ([true,false],false,false)
+#guard (probe (stacked.replace "in=z2 " "in=a2 ")).toOption == none
 
 variable {p : Plan} (L : p.Library)
 
@@ -129,7 +129,7 @@ theorem dead {i : p.Key} (op : (p.layer i).op = .mul) (h : p.uses i = [])
 private def layers (md : Cert.GOp) : Array Layer :=
   let mk := fun op xs y ps => Layer.mk
     ⟨⟨md, op, xs, y, if op == .readout then -1 else if op == .linear then -1/2 else 0⟩, ps⟩
-    ⟨2,1,1,1/10,1,1/10,by decide⟩ 1
+    ⟨2,1,1,1/10,1,1/10,by decide⟩ .runtime
   let d := Shape.stream 1
   let h := Shape.stream 2
   #[mk .lookup [.fixed 2] d [],
@@ -160,7 +160,7 @@ private def md : Cert.GOp :=
 def trainedBlock : Closed := residualBlock md
 
 local notation "Q" => Closed.plan trainedBlock
-local notation "Lib" => Closed.library trainedBlock
+local notation "Lib" => (Closed.library trainedBlock (fun _ => ⟨1,one_pos⟩))
 
 def product : (Q).Key := ⟨5, by change 5 < 10; decide⟩
 

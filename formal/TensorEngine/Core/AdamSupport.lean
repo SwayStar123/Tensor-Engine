@@ -34,8 +34,8 @@ def tabulate {p : Plan} {A : p.Key → Type} (keys : List p.Key)
 def absent (v : Nat) : Bool :=
   (List.finRange p.run.ids.size).all fun x => p.run.targets.getD x.val 0 != v
 
-def maxId := p.run.ids.toList.foldl Nat.max 0
-def maxLabel := p.run.targets.toList.foldl Nat.max 0
+def maxId := (List.ofFn p.run.ids.read).foldl Nat.max 0
+def maxLabel := (List.ofFn p.run.targets.read).foldl Nat.max 0
 
 /-- All batch scans, including verification of the proposed gap, are
     shared even when several products reach the same readout. -/
@@ -46,7 +46,7 @@ structure Batch where
 
 def batch : Batch p :=
   let bound := min p.cap (p.run.targets.size+1)
-  let seen := p.run.targets.toList.foldl (fun a y => a.modify y (fun _ => true))
+  let seen := (List.ofFn p.run.targets.read).foldl (fun a y => a.modify y (fun _ => true))
     (Array.replicate bound false)
   let gap : Option {v : p.Col // absent p v.val} := do
     let some v := (List.range bound).find? (fun v => !seen.getD v true) | none
@@ -291,11 +291,11 @@ namespace TensorEngine.Core.AdamCompile
 /-- Standalone entry. Keep the provenance: matching one gate's fields
     does not establish that the trajectory came from this certificate. -/
 structure Supported (c : Cert.Cert) extends Closed where
-  origin : compile c = .ok toClosed
+  origin : compileFixed c = .ok toClosed
   checked : plan.checkSupport (Closed.origin origin)
 
 def compileSupported (c : Cert.Cert) : Except String (Supported c) :=
-  match h : compile c with
+  match h : compileFixed c with
   | .error e => .error e
   | .ok b =>
     if ok : b.plan.checkSupport (Closed.origin h) then .ok ⟨b,h,ok⟩

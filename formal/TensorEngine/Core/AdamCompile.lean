@@ -380,16 +380,29 @@ def graph (c : Cert) : Except String (Array Site) := do
     throw (atOp i ss[i].g "non-participating AdamW parameter: no path to loss")
   return ss
 
-/-- Additional fields are tokens *on the bound lines*, not ambient defaults.
-    adRun=adam:<β₁>:<β₂>:<last step>:<seq>:<input ids csv>:<CE targets csv>.
-    adSchedule=- means unit rates; otherwise one rational per update. -/
+/-- The panel size is part of the type of row addresses. Keep it
+    definitionally constant across batches, without materializing a stream. -/
+structure Column where
+  size : Nat
+  read : Fin size → Nat
+
+instance : Coe (Array Nat) Column := ⟨fun a => ⟨a.size,fun i => a[i]⟩⟩
+instance : GetElem Column Nat Nat (fun c i => i < c.size) := ⟨fun c i h => c.read ⟨i,h⟩⟩
+
+def Column.getD (c : Column) (i fallback : Nat) :=
+  if h : i < c.size then c[i] else fallback
+
+def Column.any (c : Column) (f : Nat → Bool) :=
+  (List.finRange c.size).any fun i => f (c.read i)
+
+/-- A concrete panel, not an unknown or surrogate batch. -/
 structure Run where
   b1 : Rat
   b2 : Rat
   steps : Nat
   seq : Nat
-  ids : Array Nat
-  targets : Array Nat
+  ids : Column
+  targets : Column
   rates : Fin steps → Rat
 
 /-- Width-independent rates, extended by zero outside the bound horizon. -/
@@ -404,7 +417,44 @@ private def scheduleOf (steps : Nat) (s : String) : Except String (Fin steps →
     return fun t => rates[t.val]'(h.symm ▸ t.isLt)
   throw "lr schedule must supply one multiplier per step"
 
-def trajectory (c : Cert) : Except String Run := do
+structure Header where
+  b1 : Rat
+  b2 : Rat
+  steps : Nat
+  seq : Nat
+  rates : Fin steps → Rat
+
+def Header.fill (h : Header) (x y : Column) : Run :=
+  ⟨h.b1,h.b2,h.steps,h.seq,x,y,h.rates⟩
+
+/-- Order is a data interface, not a random input to the master theorem.
+    Empty identity (trace before sharding) quantifies over all datasets. -/
+structure Order where
+  identity : String
+  seed : Nat
+  sequences : Nat
+  positive : 0 < sequences
+
+inductive Source where
+  | fixed (x y : Column)
+  | order (o : Order)
+
+private def source (batch x y : String) : Except String Source := do
+  if batch == "-" then
+    return .fixed (← nats x).toArray (← nats y).toArray
+  unless x == "-" && y == "-" do throw "ambiguous changing batch and fixed examples"
+  let ["Order", id, seed, count] := (← Rules.Protocol.pctDecode batch).splitOn ":" |
+    throw "unsupported changing batch source"
+  unless id.isEmpty || (id.length == 64 && id.toList.all fun c => c.isDigit || ('a' ≤ c && c ≤ 'f')) do
+    throw "invalid Order manifest identity"
+  let some seed := seed.toNat? | throw "invalid Order seed"
+  let some size := count.toNat? | throw "invalid Order global batch size"
+  if h : 0 < size then return .order ⟨id,seed,size,h⟩
+  throw "empty Order batch"
+
+/-- adRun=adam:<β₁>:<β₂>:<updates>:<seq>:<ids csv>:<targets csv>.
+    Order binds both data columns externally. adSchedule=- means unit rates. -/
+def recipe (c : Cert) : Except String (Header × Source) := do
   if (c.graph.filter (fun l => (Protocol.tokens l).head? == some "assume")).length != 1 then
     throw "expected one assume line"
   for field in ["adRun", "gs", "adSchedule", "adBatch", "adClip", "adSetup", "adUnscaled"] do
@@ -416,16 +466,20 @@ def trajectory (c : Cert) : Except String Run := do
   unless moving == "-" || (moving.splitOn ";").all (· == "1") do
     throw "adUnscaled: width-dependent forward scalar"
   let ["adam", a, b, t, s, x, y] := (str c.assume "adRun").splitOn ":" |
-    throw "missing or unsupported bound adRun (Adam betas, horizon, sequence length and fixed input/target batch)"
+    throw "missing or unsupported bound adRun (Adam betas, horizon, sequence length and input/target slots)"
   let steps ← nat t
   let rates ← scheduleOf steps (str c.assume "adSchedule")
-  if str c.assume "adBatch" != "-" then throw "unsupported changing batches"
   if str c.assume "adClip" != "-" then throw "unsupported gradient clipping"
-  let r : Run := ⟨← rat a, ← rat b, steps, ← nat s, (← nats x).toArray, (← nats y).toArray, rates⟩
-  unless 0 ≤ r.b1 && r.b1 < 1 && 0 < r.b2 && r.b2 < 1 && r.steps > 0 &&
-      r.seq > 0 && r.ids.size > 0 && r.ids.size % r.seq == 0 && r.ids.size == r.targets.size do
+  let h : Header := ⟨← rat a, ← rat b, steps, ← nat s, rates⟩
+  unless 0 ≤ h.b1 && h.b1 < 1 && 0 < h.b2 && h.b2 < 1 && h.steps > 0 && h.seq > 0 do
     throw "Adam domain or sequence"
-  return r
+  return (h, ← source (str c.assume "adBatch") x y)
+
+def trajectory (c : Cert) : Except String Run := do
+  let (h, .fixed x y) ← recipe c | throw "changing batches require the indexed compiler"
+  unless x.size > 0 && x.size % h.seq == 0 && x.size == y.size do
+    throw "Adam domain or sequence"
+  return h.fill x y
 
 /-- Rendered storage constants at replication one. A constant gain starts
     in normalized coordinates already, not at a unit Gaussian draw. -/
@@ -447,12 +501,12 @@ private def numbers (g : GOp) (field : String) : Except String (List Rat) := do
   let some data := g.fields.lookup field | throw s!"missing {field}"
   ((data.splitOn ":").mapM rat).mapError fun e => s!"{field}: {e}"
 
-private def groupOf (r : Run) (g : GOp) : Except String Group := do
+private def groupOf (β₁ β₂ : Rat) (g : GOp) : Except String Group := do
   -- StepForm.adam: per-entry m / (sqrt(v) + eps); checkGroup also checks sx damping degree.
   unless (str g.fields "adStep").splitOn ":" == ["adam", "1", "1", "1", "0"] do
     throw "adStep: expected plain bias-corrected Adam with outside-root eps and no coupled L2"
   let [b1,b2] ← numbers g "adBetas" | throw "malformed adBetas"
-  if b1 != r.b1 || b2 != r.b2 then throw "adBetas: per-group Adam betas"
+  if b1 != β₁ || b2 != β₂ then throw "adBetas: per-group Adam betas"
   let [σ, μ, _] ← numbers g "adGauge" | throw "malformed adGauge"
   let [start, lr, eps, wd] ← numbers g "adBase" | throw "malformed adBase"
   let [a,b,e] ← numbers g "adGroup" | throw "malformed adGroup"
@@ -491,22 +545,26 @@ private def floorOf (s : Site) : Except String Floor := do
   if h : 0 < eps then return .fixed eps h
   throw "adFloor: nonpositive RMS floor"
 
-def bindSite (r : Run) (s : Site) : Except String Layer := do
+private def bindPanel (β₁ β₂ : Rat) (tokens : Nat) (s : Site) : Except String Layer := do
   for field in ["adGroup","adFloor","adStep","adDecay","adBetas","adReduction","groups",
                 "adInit","adBase","adGauge","tokenCount","tokenPowers"] do
     if (s.g.fields.filter (·.1 == field)).length > 1 then throw s!"duplicate {field}"
   if [Op.lookup,.linear,.readout].contains s.op then
     if str s.g.fields "tokenPowers" != "1" ||
-        (str s.g.fields "tokenCount").toNat? != some r.ids.size then
-      throw "matrix token count must match the fixed batch"
+        (str s.g.fields "tokenCount").toNat? != some tokens then
+      throw "matrix token count must match the global batch"
   if s.g.loss && str s.g.fields "adReduction" != "sum:mean:mean" then
     throw "adReduction: expected token-mean CE reduction (features sum, positions mean, batch mean)"
-  let p ← if s.g.param.isSome then groupOf r s.g else pure ⟨1,1,1,0,1,0,by decide⟩
+  let p ← if s.g.param.isSome then groupOf β₁ β₂ s.g else pure ⟨1,1,1,0,1,0,by decide⟩
+  return ⟨s, p, ← floorOf s⟩
+
+def bindSite (r : Run) (s : Site) : Except String Layer := do
+  let l ← bindPanel r.b1 r.b2 r.ids.size s
   if let [.fixed v] := s.xs then
     if r.ids.any (· ≥ v) then throw "lookup outside vocabulary"
   if let .fixed v := s.y then
     if r.targets.any (· ≥ v) then throw "CE target outside vocabulary"
-  return ⟨s, p, ← floorOf s⟩
+  return l
 
 /-- Strictly earlier producers only. This second check on the result, not a
     property of the building algorithm, is what the typed instruction reader uses. -/
@@ -521,6 +579,10 @@ def ready (r : Run) (ls : Array Layer) : Bool :=
       | .mul | .add => l.parents.length == 2
       | .head _ => l.parents.length == 1 || l.parents.length == 2
       | _ => l.parents.length == 1)
+
+/-- ready only compares column lengths. Check the graph with no data;
+    panel transports the result to every equal-length pair. -/
+def Header.valid (h : Header) := ready (h.fill ⟨0,Fin.elim0⟩ ⟨0,Fin.elim0⟩)
 
 /-- Transpose the incidence lists once, preserving slot multiplicity and
     ascending (consumer,slot) order. Adjacent slots can have the same src. -/
@@ -552,17 +614,79 @@ structure Plan where
 def Plan.build (r : Run) (ls : Array Layer) (ok : ready r ls = true) : Plan :=
   ⟨r,ls,ok,reverseEdges ls,rfl,maxChannel r ls,rfl⟩
 
-/-- If there is no trajectory, report the first structural link requirement
-    as well. Never invent examples to get as far as the standalone link check. -/
-private def trajectoryError (ss : Array Site) (err : String) : String := Id.run do
-  for h : i in [:ss.size] do
-    if ss[i].op matches .head _ then
-      return atOp i ss[i].g s!"fixed-bundle link required; trainer: {err}"
-  return err
+/-- An open family. Check the vocabulary against every lookup and the
+    objective, rather than picking tokens to make the fixed compiler pass. -/
+structure Stream where
+  header : Header
+  order : Order
+  vocab : Nat
+  nonempty : 1 < vocab
+  layers : Array Layer
+  checked : header.valid layers = true
 
+def bindOrder (h : Header) (o : Order) (vocab : Nat) (s : Site) : Except String Layer := do
+  if s.op == .lookup && s.xs != [.fixed vocab] then throw "different lookup vocabulary"
+  if s.op == .readout && s.y != .fixed vocab then throw "different target vocabulary"
+  bindPanel h.b1 h.b2 (o.sequences * h.seq) s
+
+def compileOrderOpen (c : Cert) : Except String Stream := do
+  let ss ← graph c
+  let (h, .order o) ← recipe c | throw "expected a changing batch source"
+  let some loss := ss.find? (fun s => s.op == .readout) | throw "missing CE"
+  let .fixed v := loss.y | throw "missing CE vocabulary"
+  unless ss.any (fun s => s.op == .lookup) do throw "missing lookup"
+  let ls ← ss.mapIdxM fun i s => (bindOrder h o v s).mapError (atOp i s.g)
+  if hv : 1 < v then
+    if ok : h.valid ls then return ⟨h,o,v,hv,ls,ok⟩
+  throw "invalid Order plan"
+
+namespace Stream
+
+variable (b : Stream)
+
+abbrev Step := Fin (b.header.steps + 1)
+abbrev Pos := Fin (b.order.sequences * b.header.seq)
+
+/-- Each configured data source supplies windows in global order, indexed
+    by step and batch slot. The last panel is an observation only. -/
+abbrev Windows := b.Step → Fin b.order.sequences → Fin (b.header.seq + 1) → Fin b.vocab
+
+/-- The dataset and its permutation need not exist at certificate time.
+    The external reader supplies the kth ordered window (including its
+    extra target token), indexed by the bound manifest and seed. -/
+abbrev Window := Fin (b.header.seq + 1) → Fin b.vocab
+abbrev Reader := String → Nat → Nat → b.Window
+
+def windows (read : b.Reader) (probe : Fin b.order.sequences → b.Window) : b.Windows :=
+  fun t row => if t.val < b.header.steps then
+    read b.order.identity b.order.seed (t.val * b.order.sequences + row.val)
+  else probe row
+
+def sample (D : b.Windows) (t : b.Step) (x : b.Pos) : Nat × Nat :=
+  let seq := b.header.seq
+  have hs : 0 < seq := Nat.pos_of_ne_zero (by
+    intro he
+    have := x.isLt
+    change x.val < b.order.sequences * seq at this
+    simp [he] at this)
+  let w := D t ⟨x.val / seq, (Nat.div_lt_iff_lt_mul hs).mpr x.isLt⟩
+  have hm := Nat.mod_lt x.val hs
+  (w ⟨x.val % seq, Nat.lt_succ_of_lt hm⟩, w ⟨x.val % seq + 1, Nat.succ_lt_succ hm⟩)
+
+def panel (D : b.Windows) (t : b.Step) : Plan :=
+  let k := b.order.sequences * b.header.seq
+  let r := b.header.fill ⟨k,fun x => (b.sample D t x).1⟩ ⟨k,fun x => (b.sample D t x).2⟩
+  Plan.build r b.layers (by
+    have h := b.checked
+    simp only [ready, Header.valid, r, Header.fill, beq_self_eq_true] at h ⊢
+    exact h)
+
+end Stream
+
+/-- The fixed-only API can never give changing data fixed-trajectory credit. -/
 def compileOpen (c : Cert) : Except String Plan := do
   let ss ← graph c
-  let r ← (trajectory c).mapError (trajectoryError ss)
+  let r ← trajectory c
   let ls ← ss.mapIdxM fun i s => (bindSite r s).mapError (atOp i s.g)
   if h : ready r ls then return Plan.build r ls h
   throw "internal: invalid Adam plan"
@@ -571,8 +695,10 @@ def headKind (s : Layer) : Option String := match s.op with
   | .head k => some k
   | _ => none
 
-def missing (p : Plan) : Option (Fin p.layers.size) :=
-  (List.finRange p.layers.size).find? fun i => (headKind p.layers[i]).isSome
+def missingIn (ls : Array Layer) : Option (Fin ls.size) :=
+  (List.finRange ls.size).find? fun i => (headKind ls[i]).isSome
+
+def missing (p : Plan) := missingIn p.layers
 
 /-- Standalone compiler. Linking a local kernel requires the separate
     fixed-bundle lowering and its fidelity theorem. -/
@@ -580,7 +706,7 @@ structure Closed where
   plan : Plan
   linked : missing plan = none
 
-def compile (c : Cert) : Except String Closed := do
+def compileFixed (c : Cert) : Except String Closed := do
   let p ← compileOpen c
   match h : missing p with
   | none => return ⟨p,h⟩
@@ -597,14 +723,27 @@ structure Plan.Origin (p : Plan) (c : Cert) where
 def Plan.origin {p : Plan} {c : Cert} (h : compileOpen c = .ok p) : p.Origin c :=
   ⟨h, c.ops.toArray, List.toList_toArray⟩
 
-def Closed.origin {b : Closed} {c : Cert} (h : compile c = .ok b) : b.plan.Origin c :=
+def Closed.origin {b : Closed} {c : Cert} (h : compileFixed c = .ok b) : b.plan.Origin c :=
   Plan.origin (by
-    unfold compile at h
+    unfold compileFixed at h
     simp only [bind, Except.bind, pure, Except.pure] at h
     split at h <;> try contradiction
     rename_i hp
     split at h <;> try contradiction
     cases h
     exact hp)
+
+structure Stream.Closed where
+  family : Stream
+  linked : missingIn family.layers = none
+
+def compileOrder (c : Cert) : Except String Stream.Closed := do
+  let b ← compileOrderOpen c
+  match h : missingIn b.layers with
+  | none => return ⟨b,h⟩
+  | some i => throw (atOp i b.layers[i].g "unlinked fixed-bundle forward and VJP")
+
+def compile (c : Cert) : Except String (Closed ⊕ Stream.Closed) :=
+  if str c.assume "adBatch" == "-" then Sum.inl <$> compileFixed c else Sum.inr <$> compileOrder c
 
 end TensorEngine.Core.AdamCompile

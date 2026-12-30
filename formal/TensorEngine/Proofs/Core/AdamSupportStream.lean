@@ -35,10 +35,10 @@ private lemma sum_eq {b : Bool} {u w : p.Key} (op : (p.layer i).op = .add)
     rfl
 
 private lemma lookup_eq (op : (p.layer i).op = .lookup)
-    (x : p.Pos) (a : p.Col) (e : a.val = p.run.ids[x]) (ha : a.val < p.fan i) (ξ : Noise L) :
+    (x : p.Pos) (a : p.Col) (e : a.val = p.run.ids.read x) (ha : a.val < p.fan i) (ξ : Noise L) :
     val L s i x p.zero ξ = coef p i * weight L s (i,a,p.zero) ξ := by
   have he : p.code (i,x,p.zero,.value) = .row (scale (p.layer i).group.scale (total (p.fan i)
-      fun j => if j.val = p.run.ids[x] then .vec (i,j,p.zero) else .lit 0)) := by
+      fun j => if j.val = p.run.ids.read x then .vec (i,j,p.zero) else .lit 0)) := by
     simp only [code, forward]
     split <;> first | (simp only [beq_iff_eq]; rfl) | grind
   unfold val
@@ -46,19 +46,19 @@ private lemma lookup_eq (op : (p.layer i).op = .lookup)
   · rw [ite_eq_left ha, ite_eq_left e]
     rfl
   · intro j _ hj
-    have hn : j.val ≠ p.run.ids[x] := fun h => hj (Fin.ext (h.trans e.symm))
+    have hn : j.val ≠ p.run.ids.read x := fun h => hj (Fin.ext (h.trans e.symm))
     rw [ite_eq_right hn, lit, Rat.cast_zero, ite_self]
   · simp
 
 def Carry.streams (path : Carry p i) : Streams L i := by
   induction path with
   | @seed i op pos ids =>
-    have bounds (x : p.Pos) : p.run.ids[x] < p.fan i ∧ p.run.ids[x] < p.cap := by
-      have hx : p.run.ids[x] ≤ maxId p :=
-        (List.max?_eq_some_iff.mp (List.max?_cons' (x := 0) (xs := p.run.ids.toList))).2 _
-          (List.mem_cons_of_mem _ (Array.mem_toList_iff.mpr (Array.getElem_mem _)))
+    have bounds (x : p.Pos) : p.run.ids.read x < p.fan i ∧ p.run.ids.read x < p.cap := by
+      have hx : p.run.ids.read x ≤ maxId p :=
+        (List.max?_eq_some_iff.mp (List.max?_cons' (x := 0) (xs := List.ofFn p.run.ids.read))).2 _
+          (List.mem_cons_of_mem _ (List.mem_ofFn.mpr ⟨x,rfl⟩))
       exact ⟨hx.trans_lt ids.1, hx.trans_lt ids.2⟩
-    let id := fun x : p.Pos => (⟨p.run.ids[x],(bounds x).2⟩ : p.Col)
+    let id := fun x : p.Pos => (⟨p.run.ids.read x,(bounds x).2⟩ : p.Col)
     let empty : (net L).Mix false :=
       ⟨0,Fin.elim0,Fin.elim0,Fin.elim0,Fin.elim0,fun j => j.elim0⟩
     have free (x : p.Pos) : (net L).vinit (i,id x,p.zero) = none := by

@@ -3,6 +3,7 @@
    trajectories or limits. In particular a matrix-gradient sum runs over
    the actual tokens and an update reads the entire pre-update panel. -/
 import TensorEngine.Proofs.Core.AdamCompileGate
+import TensorEngine.Proofs.Core.AdamCompileMoving
 
 /- A small wire witness, not an accepted LP proof. Two different tokens,
    positive learning rates, warmup, decay and five trained groups.
@@ -54,7 +55,7 @@ def wire : String :=
 
 private def runProbe (text : String) : Except String String := do
   let c ← Cert.parse text
-  match h : compile c with
+  match h : compileFixed c with
   | .error e => throw e
   | .ok b => do
     let p := b.plan
@@ -101,6 +102,15 @@ private def closed (text : String) := ((Cert.parse text).bind compile).toOption.
   !closed (wire.replace "adDecay=1/10" "adDecay=1/20") &&
   !closed (wire.replace "adSchedule=1/2,1,1/4" "adSchedule=1,1") &&
   !closed (wire.replace "adStep=adam:1:1:1:0" "adStep=adam:1:1:0:0")
+private def changing := (wire.replace ":0,1:1,0" ":-:-").replace "adBatch=-" "adBatch=Order%3A%3A1%3A1"
+
+#guard closed changing && !(Cert.parse changing |>.bind compileFixed).toOption.isSome
+#guard ["Order::1:2", "Order::1:0", "Order::x:1", "Order:bad:1:1", "shuffled"].all fun src =>
+  !closed (changing.replace "Order%3A%3A1%3A1" src)
+#guard !closed (wire.replace "adBatch=-" "adBatch=Order%3A%3A1%3A1") &&
+  !closed (changing.replace "tokenCount=2" "tokenCount=2 tokenCount=3") &&
+  !closed (changing.replace "adClip=-" "adClip=1")
+
 end TensorEngine.Core.AdamCompile.Example
 
 noncomputable section
@@ -192,10 +202,10 @@ theorem compileOpen_sound {c : Cert.Cert} {p : Plan} (hp : compileOpen c = .ok p
   rename_i ls hl
   split at hp <;> try contradiction
   cases hp
-  exact ⟨Netsor.mapError_ok.mp hr, ss, hg, hl⟩
+  exact ⟨hr, ss, hg, hl⟩
 
 /-- Standalone success additionally gives a closed WF, Poly network. -/
-theorem compile_sound {c : Cert.Cert} {b : Closed} (ok : compile c = .ok b) :
+theorem compileFixed_sound {c : Cert.Cert} {b : Closed} (ok : compileFixed c = .ok b) :
     trajectory c = .ok b.plan.run ∧
     (∃ ss, graph c = .ok ss ∧
       (ss.mapIdxM fun i s => (bindSite b.plan.run s).mapError (atOp i s.g)) = .ok b.plan.layers) ∧
@@ -336,4 +346,307 @@ theorem Realizes.decoded {t : ℕ} (ht : t ≤ p.run.steps)
 
 end Plan
 
+/-- The order, optimizer and every layer come from this same solve.
+    No port or link hypothesis for the front-end statement. -/
+theorem compileOrderOpen_sound {c : Cert.Cert} {b : Stream} (hp : compileOrderOpen c = .ok b) :
+    recipe c = .ok (b.header, .order b.order) ∧
+    ∃ ss, graph c = .ok ss ∧
+      (ss.mapIdxM fun i s => (bindOrder b.header b.order b.vocab s).mapError (atOp i s.g)) =
+        .ok b.layers := by
+  unfold compileOrderOpen at hp
+  simp only [bind, Except.bind, pure, Except.pure] at hp
+  split at hp <;> try contradiction
+  rename_i ss hg
+  split at hp <;> try contradiction
+  rename_i a ha
+  split at hp <;> try cases hp
+  repeat first | contradiction | split at hp
+  all_goals cases hp
+  exact ⟨ha,ss,hg,by assumption⟩
+
+namespace Stream.Closed
+
+variable (b : Stream.Closed)
+
+def atStep (D : b.family.Windows) (t : b.family.Step) : AdamCompile.Closed :=
+  ⟨b.family.panel D t, b.linked⟩
+
+variable (δ : Fin b.family.layers.size → {ε : ℝ // 0 < ε})
+
+def libraries (D : b.family.Windows) (δ : (b.family.panel D 0).Floors) : Stream.Libraries D := fun t => (b.atStep D t).library δ
+
+theorem regular (D : b.family.Windows) :
+    let N := (Stream.batches D (b.libraries D δ)).union
+    N.WF ∧ N.Poly := ⟨Batch.union_wf _,Batch.union_poly _⟩
+
+/-- The extra panels in the union cannot leak held-out data into
+    training. Equality of earlier windows suffices, not equality at k. -/
+theorem train_prefix {n k : ℕ} (D D' : b.family.Windows)
+    (hk : k ≤ b.family.header.steps) (h : ∀ t : b.family.Step, t.val < k → D t = D' t)
+    (W : (b.family.panel D 0).Tile → Fin n → Fin n → ℝ)
+    (v : (b.family.panel D 0).Tile → Fin n → ℝ) :
+    Stream.train D (b.libraries D δ) W v k = Stream.train D' (b.libraries D' δ) W v k := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    let t := Batch.index b.family.header.steps k
+    let applyPanel (w : Fin b.family.order.sequences → b.family.Window)
+        (S : (b.family.panel D 0).Weights n) : (b.family.panel D 0).Weights n :=
+      Plan.update (p := b.family.panel (fun _ => w) t) (b.libraries (fun _ => w) δ t) S k
+    have ht : t.val < k+1 := Nat.lt_succ_of_le (min_le_left _ _)
+    exact congrArg₂ applyPanel (h t ht) (ih (by omega) fun d hd => h d (by omega))
+
+end Stream.Closed
+
+/-- Diagnostic success is either a fixed plan or a universally quantified
+    family. A changing stream can never satisfy compileFixed. -/
+theorem compile_sound {c : Cert.Cert} {z : Closed ⊕ Stream.Closed} (ok : compile c = .ok z) :
+    match z with
+    | .inl b => compileFixed c = .ok b ∧ ∀ δ, (b.net δ).WF ∧ (b.net δ).Poly
+    | .inr b => compileOrderOpen c = .ok b.family ∧
+        ∀ D δ, let N := (Stream.batches D (b.libraries D δ)).union
+             N.WF ∧ N.Poly := by
+  unfold compile at ok
+  split at ok
+  · cases h : compileFixed c with
+    | error => simp [h, Functor.map, Except.map] at ok
+    | ok b =>
+      simp [h, Functor.map, Except.map] at ok
+      subst z
+      exact ⟨rfl, b.regular⟩
+  · cases h : compileOrder c with
+    | error => simp [h, Functor.map, Except.map] at ok
+    | ok b =>
+      simp [h, Functor.map, Except.map] at ok
+      subst z
+      refine ⟨?_, fun D δ => b.regular δ D⟩
+      unfold compileOrder at h
+      simp only [bind, Except.bind, pure, Except.pure] at h
+      split at h <;> try contradiction
+      rename_i hp
+      split at h <;> try contradiction
+      cases h
+      exact hp
+
+namespace Stream
+
+open Plan TensorEngine.Rules
+
+variable {b : Stream} (D : b.Windows) (L : Libraries D)
+
+local notation "P" => b.panel D 0
+local notation "B" => batches D L
+
+/-- The order reader receives the global sample number (before rank
+    slicing). Both columns are in range and drawn from one window, offset
+    by one. No training step uses the terminal observation. -/
+theorem sample_index (read : b.Reader) (probe : Fin b.order.sequences → b.Window)
+    (t : b.Step) (ht : t.val < b.header.steps) (x : b.Pos) (hs : 0 < b.header.seq) :
+    let w := read b.order.identity b.order.seed
+      (t.val * b.order.sequences + x.val / b.header.seq)
+    let j := x.val % b.header.seq
+    b.sample (b.windows read probe) t x =
+      ((w ⟨j, Nat.lt_succ_of_lt (Nat.mod_lt x.val hs)⟩).val,
+       (w ⟨j+1, Nat.succ_lt_succ (Nat.mod_lt x.val hs)⟩).val) := by
+  simp [sample, windows, ht]
+
+/-- Choose either edge of a product in the tiled graph and resolve
+    the OTHER operand by slot. No distinct-parent assumption. -/
+theorem edge_eq {i : (P).Key} (hi : ((P).layer i).op = .mul) (slot : Bool)
+    {k : Fin i.val} (parent : (P).parent i (!slot) = some k)
+    (x : b.Pos) (a : (P).Col) {t : ℕ} {n} (Z : (B).Draw n) (j : Fin n) :
+    let dy : (P).Row := .row (i,x,a,.cot)
+    let other : (P).Row := .row ((P).up (i := i) k,x,a,.value)
+    (cells D L Z t (i,x,a,.edge slot)).1 j =
+      Ops.mulElem ((B).trainedW (P).schedule Z t dy j)
+        ((B).trainedW (P).schedule Z t other j) := by
+  intro dy other
+  let d := Batch.index b.header.steps t
+  let p := b.panel D d
+  have hh : p.edge i x a slot = .row (.mul (p.incoming i x a)
+      (p.input (r := p.back i+2) i (by unfold back; omega) (!slot) x a)) := by
+    have h : (p.layer i).op = .mul := hi
+    unfold edge
+    dsimp only
+    split <;> first | rfl | rename_i he; simp [h] at he
+  have hk : p.parent i (!slot) = some k := parent
+  dsimp only [dy, other]
+  rw [← trained_eq, ← trained_eq]
+  dsimp only [cells]
+  erw [Plan.pass, code, hh]
+  simp only [input, hk, Line.exec, E.value, incoming]
+  rfl
+
+/-- The same edge read through rawRun at arbitrary signal units. -/
+theorem raw_edge {i : (P).Key} (hi : ((P).layer i).op = .mul) (slot : Bool)
+    {k : Fin i.val} (parent : (P).parent i (!slot) = some k)
+    (x : b.Pos) (a : (P).Col) {t : ℕ} (ht : t ≤ b.header.steps) {n} (Z : (B).Draw n) (j : Fin n) (u v : ℝ) :
+    let dy : (P).Row := .row (i,x,a,.cot)
+    let other : (P).Row := .row ((P).up (i := i) k,x,a,.value)
+    let R := (B).rawRow (P).schedule (P).gauge Z t
+    Ops.mulElem (R dy u j) (R other v j) = u * v * (cells D L Z t (i,x,a,.edge slot)).1 j := by
+  intro dy other R
+  have he (e : (P).Row) (z : ℝ) : R e z j = z * (B).trainedW (P).schedule Z t e j := by
+    unfold R
+    rw [Batch.rawRow_eq _ _ _ (P).gauge_fits ht, Batch.trained_eq _ _ ht,
+      Net.gauge_row _ _ _ _ _ (Fin.pos j) (Batch.units_fit _ (P).gauge_fits)]
+    rfl
+  rw [he, he, edge_eq D L hi slot parent x a Z j]
+  dsimp only [dy, other, Ops.mulElem]
+  ring
+
+theorem edge_limit {i : (P).Key} (hi : ((P).layer i).op = .mul) (slot : Bool)
+    {k : Fin i.val} (parent : (P).parent i (!slot) = some k)
+    (x : b.Pos) (a : (P).Col) {t : ℕ} (ht : t ≤ b.header.steps) :
+    let dy : (P).Row := .row (i,x,a,.cot)
+    let other : (P).Row := .row ((P).up (i := i) k,x,a,.value)
+    let N := (B).union
+    ∃ C : ℝ, RowStats (M := N.nMat b.header.steps)
+        (fun _ Z j => (cells D L Z t (i,x,a,.edge slot)).1 j ^ 2) C ∧
+      (0 < C ↔ ∃ ξ, (B).limitW (P).schedule t dy ξ ≠ 0 ∧
+        (B).limitW (P).schedule t other ξ ≠ 0) := by
+  intro dy other N
+  obtain ⟨_,hs,hp⟩ := (B).mul_backward_limitW (P).schedule ht
+    (dy := dy) (gate := other) trivial trivial
+  refine ⟨_, ?_, hp⟩
+  simp_rw [edge_eq D L hi slot parent x a]
+  exact hs
+
+/-- The two rule-language readings, in stored coordinates, on the same
+    selected product, including all earlier batches' AdamW steps. -/
+theorem readings {i : (P).Key} (_hi : ((P).layer i).op = .mul)
+    {l r : Fin i.val} (_hl : (P).parent i false = some l) (_hr : (P).parent i true = some r)
+    {op : OpInfo} (_ho : Rules.Protocol.opInfo ((P).layer i).g.fields = .ok op) (hk : op.kind = "mul")
+    (x : b.Pos) (a : (P).Col) {t : ℕ} (ht : t ≤ b.header.steps)
+    (A : Finset String) (ray : String → ℝ) (g u v : Exp) (p : Option ParamScales)
+    (factor : Option Exp) (assumptions : Assumptions) (effects : Effects) :
+    let dy : (P).Row := .row (i,x,a,.cot)
+    let left : (P).Row := .row ((P).up (i := i) l,x,a,.value)
+    let right : (P).Row := .row ((P).up (i := i) r,x,a,.value)
+    ∃ ml mr, (backward op [u,v] g p factor assumptions).run effects = .ok ([some ml,some mr],effects) ∧
+      (B).RawEnergy (P).schedule (P).gauge A ray t dy right g v ml ∧
+      (B).RawEnergy (P).schedule (P).gauge A ray t dy left g u mr := by
+  intro dy left right
+  exact (B).raw_mul_backward_rule (P).schedule (P).gauge (P).gauge_fits ht A ray
+    (dy := dy) (u := left) (v := right) trivial trivial trivial op hk g u v p factor assumptions effects
+
+end Stream
+
 end TensorEngine.Core.AdamCompile
+
+/- Two updates of the same product/CE plan on disjoint vocabulary
+   windows. The second update sees an embedding untouched except for
+   decay, and the SAME readout's gradient changes sign. -/
+namespace TensorEngine.Core.AdamCompile.Changing
+
+open Plan Programs
+open private Moving.layers from TensorEngine.Proofs.Core.AdamCompileMoving
+
+variable (md : Cert.GOp)
+
+private def problem : Stream.Closed :=
+  let b : Stream := ⟨⟨1/2,1/2,2,1,![1,1]⟩, ⟨"",1,1,by decide⟩, 2, by decide, Moving.layers md, by
+    norm_num [Header.valid, Header.fill, ready, Moving.layers]
+    intro i
+    fin_cases i <;> norm_num [Group.eps]⟩
+  ⟨b,by rfl⟩
+
+private def data : (problem md).family.Windows := fun t _ _ => if t.val = 0 then (0 : Fin 2) else (1 : Fin 2)
+
+local notation "L" => (Stream.Closed.libraries (problem md) (data md) fun _ => ⟨1,one_pos⟩)
+local notation "P" => Stream.panel (Stream.Closed.family (problem md)) (data md) 0
+
+private def key (k : Fin 3) : (P).Key := k
+private def ch (k : Fin 3) : (P).Col := k
+private def pos : (P).Pos := (0 : Fin 1)
+private def output : (P).Tile := (key md 2,ch md 1,ch md 0)
+private def unused : (P).Tile := (key md 0,ch md 1,ch md 0)
+
+variable {n : ℕ}
+
+private def vectors (k : (P).Tile) (_ : Fin n) : ℝ := if k.1.val = 0 then 1 else 0
+
+private def state (n : ℕ) (t : ℕ) : (P).Weights n :=
+  Stream.train (data md) L 0 (vectors md) t
+
+private def row (j : Fin n) (t : Fin 3) (k a : Fin 3) (ph : Phase 3) :=
+  (Plan.pass (L t) (state md n t.val) (key md k,pos md,ch md a,ph)).1 j
+
+private lemma fresh (j : Fin n) : (state md n 1).w (unused md) j = 99/100 := by
+  let g := gradient (L 0) (state md n 0) false (unused md) j j / n
+  have hz : g = 0 := by
+    unfold g gradient
+    erw [Fin.sum_univ_one]
+    change (((0 : Rat) : ℝ) * ((0 : Rat) : ℝ)) / n = 0
+    norm_num
+  let rate := (((1/5) / 2 : Rat) : ℝ) * ((1 : Rat) : ℝ)
+  let m := ((1/2 : Rat) : ℝ)
+  change (1 - rate * (((1/20) * 2 : Rat) : ℝ)) * 1 - rate *
+    Training.adamUpd m m ((((1/2) * 2 : Rat) : ℝ) / n) 1
+      (m * 0 + (1 - m) * g) (m * 0 + (1 - m) * (g * g)) = 99/100
+  rw [hz]
+  norm_num [rate, Training.adamUpd]
+
+set_option maxHeartbeats 800000 in
+private lemma emb (j : Fin n) (t : Fin 3) (ht : t.val < 2) : 0 < row md j t 0 0 .value := by
+  unfold row
+  erw [Plan.pass]
+  simp only [code, forward, Line.exec]
+  change 0 < Plan.E.value _ _ _ _ (Plan.scale _ (Plan.total _ _))
+  simp only [Plan.scale, Plan.total, Plan.E.value, Ops.mulElem]
+  erw [Fin.sum_univ_three]
+  fin_cases t
+  · change 0 < ((2 * (1/2) : Rat) : ℝ) * (1 + ((0 : Rat) : ℝ) + ((0 : Rat) : ℝ))
+    norm_num
+  · change 0 < ((2 * (1/2) : Rat) : ℝ) *
+      (((0 : Rat) : ℝ) + (state md n 1).w (unused md) j + ((0 : Rat) : ℝ))
+    rw [fresh]
+    norm_num
+  · contradiction
+
+private lemma product (j : Fin n) (t : Fin 3) (ht : t.val < 2) : 0 < row md j t 1 0 .value := by
+  unfold row
+  erw [Plan.pass]
+  exact mul_pos (emb md j t ht) (emb md j t ht)
+
+private lemma loss (j : Fin n) : 0 < row md j 0 2 1 .cot ∧ row md j 1 2 1 .cot < 0 := by
+  let logits (t : Fin 3) := fun a : Fin 3 => (Plan.pass (L t) (state md n t.val)
+    (key md 2,pos md,a,.aux (P).zero)).2
+  unfold row
+  erw [Plan.pass, Plan.pass]
+  change 0 < ((1 / 1 : Rat) : ℝ) * (Ops.causalSoftmaxRow (ch md 1) (logits 0) (ch md 1) - 0) ∧
+    ((1 / 1 : Rat) : ℝ) * (Ops.causalSoftmaxRow (ch md 1) (logits 1) (ch md 1) - 1) < 0
+  norm_num only [div_one, Rat.cast_one, one_mul, sub_zero, sub_neg]
+  refine ⟨softmax_diag_pos _ _, ?_⟩
+  change Ops.causalSoftmaxRow (1 : Fin 3) (logits 1) 1 < 1
+  erw [Ops.causalSoftmaxRow_eq, Fin.sum_univ_three]
+  simp only [show (0 : Fin 3) ≤ 1 by decide, le_refl, show ¬ (2 : Fin 3) ≤ 1 by decide, ↓reduceIte,
+    add_zero]
+  exact (div_lt_one (by positivity)).mpr (lt_add_of_pos_left _ (Real.exp_pos _))
+
+private def grad (j : Fin n) (t : Fin 3) :=
+  gradient (L t) (state md n t.val) false (output md) j j / n
+
+private lemma signs (j : Fin n) : 0 < grad md j 0 ∧ grad md j 1 < 0 := by
+  have hn : (0 : ℝ) < n := by exact_mod_cast Fin.pos j
+  have hs : 0 < ((2 * (1/2) : Rat) : ℝ) := by norm_num
+  unfold grad gradient
+  erw [Fin.sum_univ_one, Fin.sum_univ_one]
+  exact ⟨div_pos (mul_pos (loss md j).1 (mul_pos hs (product md j 0 (by decide)))) hn,
+    div_neg_of_neg_of_pos (mul_neg_of_neg_of_pos (loss md j).2
+      (mul_pos hs (product md j 1 (by decide)))) hn⟩
+
+/-- Both batches contribute strictly to the final second EMA at every
+    replication, even though their gradients have opposite signs. -/
+theorem two_steps (j : Fin n) :
+    0 < grad md j 0 ∧ grad md j 1 < 0 ∧
+    ((state md n 2).vec (output md)).second j 0 =
+      (grad md j 0)^2 / 4 + (grad md j 1)^2 / 2 := by
+  refine ⟨(signs md j).1,(signs md j).2,?_⟩
+  let m := ((1/2 : Rat) : ℝ)
+  change m * (m * 0 + (1-m) * (grad md j 0 * grad md j 0)) +
+    (1-m) * (grad md j 1 * grad md j 1) = _
+  norm_num [m]
+  ring
+
+end TensorEngine.Core.AdamCompile.Changing

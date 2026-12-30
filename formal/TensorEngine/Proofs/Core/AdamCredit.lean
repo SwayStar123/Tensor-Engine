@@ -229,12 +229,12 @@ private theorem both (L : p.Library) (g : p.Gate c i) (hj : Joint L g) : Both L 
     point (exact minima cleared), not an ambient model or a supplied net. -/
 def Sound (c : Cert.Cert) (out : String) : Prop :=
   ∃ (B : Supported c) (i : B.plan.Key) (g : B.plan.Gate c i),
-    compile c = .ok B.toClosed ∧ trajectory c = .ok B.plan.run ∧
+    compileFixed c = .ok B.toClosed ∧ trajectory c = .ok B.plan.run ∧
     B.plan.checkSupport (Closed.origin B.origin) ∧
     B.plan.gate c i (Closed.origin B.origin) = some g ∧ (B.plan.layer i).g.out = out ∧
     c.weights = [(c.axis, 1)] ∧ Pinned c B.plan ∧
     (∀ r ∈ [c.primary, c.rescaled], Replayed r i.val out (-1) Exp.one Exp.one (fun _ => 0)) ∧
-    Exp.val {c.axis} (fun _ => 1) (edgePower c.axis) = (-1 : ℝ) + 0 ∧ Both B.library g
+    Exp.val {c.axis} (fun _ => 1) (edgePower c.axis) = (-1 : ℝ) + 0 ∧ ∀ δ, Both (B.library δ) g
 
 /-- The approved output is checked in both sweeps and both slots.
     Neither the stored run nor the normalized energy is supplied to the guard. -/
@@ -257,11 +257,16 @@ theorem credit_sound {out : String} (ok : out ∈ c.adamProducts) :
       split at hi
       · next h =>
         simp only [Bool.and_eq_true, beq_iff_eq] at h
-        have hr := (compile_sound b.origin).1
-        obtain ⟨g,hg,hb⟩ := Plan.checked_joint b.library b.checked h.1
+        have hr := (compileFixed_sound b.origin).1
+        obtain ⟨g,hg,_⟩ := Plan.checked_joint (b.library fun _ => ⟨1,one_pos⟩) b.checked h.1
         cases hi
         refine ⟨b,i,g,b.origin,hr,b.checked,hg,rfl,hwgt,
-          pinned (fun k => List.all_eq_true.mp hall k (by simp)),?_,by rw [edge_val, add_zero],both b.library g hb⟩
+          pinned (fun k => List.all_eq_true.mp hall k (by simp)),?_,by rw [edge_val, add_zero],?_⟩
+        case refine_2 =>
+          intro δ
+          obtain ⟨g',hg',hb⟩ := Plan.checked_joint (b.library δ) b.checked h.1
+          cases Option.some.inj (hg.symm.trans hg')
+          exact both (b.library δ) g hb
         intro r hm
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
         rcases hm with rfl | rfl
@@ -338,7 +343,7 @@ private def sample : String :=
 -- The other rows' premises are fixture data, not a proof of an LP.
 private def check (text : String) (param : String) (want : Bool) : Bool := Id.run do
   let .ok c := Cert.parse text | return false
-  let .ok _ := compile c | return false
+  let .ok _ := compileFixed c | return false
   let r := c.primary
   let .ok train := gradOf c r.rs r.ss r.w param | return false
   let .ok start := otherGrad c c.rescaled param | return false
@@ -356,9 +361,10 @@ private def check (text : String) (param : String) (want : Bool) : Bool := Id.ru
 -- A merely proportional source can have positive energy but does not
 -- supply the exact Gated constructor required for this credit.
 #guard check (changeV sample "V") "V" false
--- Replaying the same sibling twice gives the same powers, not the
--- certified two-projection fork. Check the first rejection, not just failure.
-#guard check ((sample.replace "in=a;b" "in=a;a").replace "$17:1;$18:1" "$17:1;$17:1") "U" false
+-- Bypassing V now fails even earlier, in the participation check.
+#guard match Cert.parse ((sample.replace "in=a;b" "in=a;a").replace "$17:1;$18:1" "$17:1;$17:1") >>= compileFixed with
+  | .error e => e == "op 4 (b): non-participating AdamW parameter: no path to loss"
+  | .ok _ => false
 
 -- A keep factor of zero erases the selected draw. Still a closed
 -- trajectory with the same exponents, but not a checked support proof.

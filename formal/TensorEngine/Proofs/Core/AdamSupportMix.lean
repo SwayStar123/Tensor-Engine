@@ -38,7 +38,7 @@ def forwardMix (h : (p.layer i).op = .linear) (x : p.Pos) (a : p.Col) (c : ℝ) 
   n := p.cap
   tag := fun j => (i,x,a,.aux j)
   key := fun j => (i,a,j)
-  input := fun j => (scale (p.layer i).group.scale (p.input i (Nat.le_refl _) false x j)).lower
+  input := fun j => (scale (p.layer i).group.scale (p.input i (Nat.le_refl _) false x j)).lower L.floors
   coeff := fun j => if j.val < p.fan i then c else 0
   use := by
     intro j
@@ -52,7 +52,7 @@ def reverseMix (h : (p.layer i).op = .linear) (x : p.Pos) (a : p.Col) (c : ℝ) 
   tag := fun j => (i,x,j,.dual a)
   key := fun j => (i,j,a)
   input := fun j => (scale (p.layer i).group.scale
-    (p.incoming i x j)).lower
+    (p.incoming i x j)).lower L.floors
   coeff := fun j => if j.val < p.width i then c else 0
   use := by
     intro j

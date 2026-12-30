@@ -64,7 +64,7 @@ lemma vjp (ξ : Noise L) :
       ((f.dy L a).row x).outW p.schedule p.run.steps 0 ξ *
         Ops.silu (((f.actChan L a).row x).outW p.schedule p.run.steps 0 ξ) := by
   have he : (r.branch L a ha).src x = (scale (p.layer f.v).group.scale
-      (p.incoming f.v x a)).lower := by
+      (p.incoming f.v x a)).lower L.floors := by
     simp only [Net.Channel.src, branch, bank, join, Function.comp_apply, reverseMix]
     erw [Equiv.symm_apply_apply]
     rfl

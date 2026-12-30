@@ -2559,7 +2559,7 @@ def _check_trainer_groups(trainer, d, e):
 
 @needs_core
 def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
-    """Fixed-token CE closes for constant and scheduled AdamW, with and without decay."""
+    """Fixed and indexed CE close for scheduled AdamW, with and without decay."""
     from torch import nn
 
     def build(width):
@@ -2605,12 +2605,17 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
             wd = rules[name].weight_decay.value(ratios, decay.base_weight_decay)
             assert Fraction(f["adDecay"]) == Fraction(wd) * Fraction(by_name[name]["adGauge"].split(":")[0])
     _, (both,) = emit(groups=decay, schedule=rates)
-    for other in (scheduled, decayed, both):
+    _, (stream,) = emit(groups=decay, schedule=rates, batch="Order::1:2")
+    assert " adBatch=Order%3A%3A1%3A2 " in stream.text and ":-:- " in stream.text
+    for other in (scheduled, decayed, both, stream):
         assert core.ask("adam-compile\n" + other.text) == "closed"
     _, (changing,) = emit(batch="shuffled")
     bad_decay = re.sub(r" adDecay=\S+", " adDecay=0", both.text)
     short = re.sub(r" adSchedule=\S+", " adSchedule=1/2,1", both.text)
-    for text, reason in [(bad_decay, "decay"), (short, "schedule"), (changing.text, "unsupported changing batch")]:
+    wrong_size = stream.text.replace("Order%3A%3A1%3A2", "Order%3A%3A1%3A3")
+    mixed = e.text.replace("adBatch=-", "adBatch=Order%3A%3A1%3A2")
+    for text, reason in [(bad_decay, "decay"), (short, "schedule"), (changing.text, "unsupported changing batch"),
+                         (wrong_size, "token count"), (mixed, "ambiguous changing batch")]:
         with pytest.raises(core.CoreError, match=reason):
             core.ask("adam-compile\n" + text)
     with mock.patch.object(core, "_LIB", None):

@@ -2187,6 +2187,22 @@ Lean itself, which is noncomputable over ℝ).
   PL result to deterministic per-step/group rates and decay. `mom_limitW`, `own_limitW` and `vown_avgW`
   cover moments and own updates. `SwiGLU.scheduled` witnesses positive trained energy.
 - Proved in Lean (no credit change): `Core.AdamCompile` binds fixed-batch scheduled AdamW to WF, Poly nets.
+  `graph_participates` gives loss paths for all parameter sites. `Plan.train_eq`, `raw_eq`, `Realizes.decoded`
+  simulate tiled rows and both histories. `Realizes.raw_vjp` identifies the valued product edges;
+  `Closed.floor_readings` gives the same powers for every positive width-independent runtime RMS floor
+  (bound literals stay exact). `Gate.edge_limit` and `edge_bounds` need joint support for positivity.
+- Proved in Lean (no credit change): `GatedW.trained` gives positive scheduled product-VJP limits for
+  WF, Poly nets with the gated row identities and retained selected draws. `Plan.checked_joint` proves
+  both slots' `limitW` support from `checkSupport` (including exact non-erasure at every layer and update).
+- Proved in Lean: `Core.AdamCredit.credit_sound`, `verdict_sound`: the guarded step route for
+  closed AdamW plans checks joint support, storage powers and both sweeps. Both product VJPs have
+  positive limiting normalized energy through the fixed horizon. The GIA identity stays conditional.
+- Proved in Lean (no credit change): `AdamNet.Batch.run_eq`, `decodeW_exec`, `avg_limitW`, `mom_limitW`,
+  `own_limitW` and `raw_mul_backward_rule` cover deterministic, width-independent panels through a fixed
+  horizon. `AdamCompile.compileOrderOpen` binds Order and global size; `Stream.examples`, `decoded` and
+  `edge_limit` use the current window for lookup, CE and the update. Actual data and shuffling are external.
+- [ ] Traced Adam products: link the first fixed-bundle reshape and its VJP, prove the normalized outer
+  sums for the executed trainer and joint support for the scheduled union program. No GIA discharge.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
   `transformer_adam_limit` (existential; the constants are the IR's frozen-ideal TP limit by
   `transformer_adam_limit_program`): the upper side for the init, lr, residual and score factors, with ε > 0 a
