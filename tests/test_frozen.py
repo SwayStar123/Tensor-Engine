@@ -227,11 +227,14 @@ def test_stream_change_is_maximised_before_the_block_that_reads_it():
     CLT init n^-1/2 (only the first block's input does not move), capping the stream's change at n^-1/2 (a lazy
     stack; logits n^-1/2 with a pretrained head). Maximising the stream's change first gives every A n^-1, B lr 1:
     the logits change by O(1), fresh or pretrained base alike, the same as pinning A's init. Nothing is lazy on a fresh
-    base; on a pretrained one the frozen W_down's attained own change stays n^-1/2, which the derivation reports."""
+    base; the pretrained W_down's attained own change is n^-1/2, but its full bound is unit: open."""
     pinned = derive_for(adapter_stack(pretrained=True), ADAM, init={"W_up_A": n(width=-1), "W_down_A": n(width=-1)})
     for pretrained in (None, True):
         d = derive_for(adapter_stack(pretrained=pretrained), ADAM)
-        assert d.issues == [] and d.lazy() == ({"W_down": n(width="-1/2")} if pretrained else {})
+        assert d.issues == [] and not d.lazy()
+        if pretrained:
+            assert d.own["W_down"] == Mono() and "width=1" in d.open_rays
+            assert any(p.name == "non-lazy tensor at W_down" and "unwitnessed" in p.line for p in d.stated)
         assert d.attained_own["W_down"] == (n(width="-1/2") if pretrained else None)
         assert d.params["unembed"].sigma == n(width=-1)
         assert (d.params["W_up_A"].sigma, d.params["W_up_B"].mu) == (n(width=-1), Mono())

@@ -8,6 +8,8 @@ namespace TensorEngine
 
 #print axioms weighted_sum_coherent_identity_holds
 #print axioms weighted_sum_coherent_scaling_holds
+#print axioms coherent_sum_identity_holds
+#print axioms coherent_sum_lower_holds
 #print axioms weighted_sum_orthogonal_identity_holds
 #print axioms weighted_sum_orthogonal_scaling_holds
 #print axioms coefficient_gradient_identity_holds
@@ -23,6 +25,8 @@ namespace TensorEngine
 #print axioms fixed_sum_annihilation_scaling_holds
 #print axioms hyper_stream_deviation_identity_holds
 #print axioms hyper_stream_deviation_scaling_holds
+#print axioms hyper_deviation_sum_identity_holds
+#print axioms hyper_deviation_sum_scaling_holds
 #print axioms column_substochastic_transport_identity_holds
 #print axioms column_substochastic_transport_scaling_holds
 #print axioms hyper_depth_bound_identity_holds

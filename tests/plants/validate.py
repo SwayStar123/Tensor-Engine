@@ -402,7 +402,9 @@ PLANTS = {
     "tensor_engine.validate:ConformanceCase.__post_init__": (
         Plant(lambda: ConformanceCase(M.mlp, 0.75), lambda: ConformanceCase(M.mlp, MLP_SIZES), raises=ValueError),
         Plant(lambda: ConformanceCase(M.mlp, MLP_SIZES, known=(_OFFSET,)),
-              lambda: ConformanceCase(M.mlp, MLP_SIZES, known=(_MISS,)), raises=ValueError)),
+              lambda: ConformanceCase(M.mlp, MLP_SIZES, known=(_MISS,)), raises=ValueError),
+        Plant(lambda: ConformanceCase(M.mlp, MLP_SIZES, axis_ratios=(("depth", (2, 4)),)),
+              lambda: ConformanceCase(M.mlp, MLP_SIZES, axis_ratios=(("width", (2, 4)),)), raises=ValueError)),
     "tensor_engine.validate:ConformanceCase.deviations": Plant(
         lambda: ConformanceCase(M.mlp, MLP_SIZES, derived=lambda: (_MISS,)).deviations(),
         lambda: ConformanceCase(M.mlp, MLP_SIZES, derived=lambda: (_OFFSET,)).deviations(), raises=ValueError),

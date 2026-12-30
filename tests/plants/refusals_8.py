@@ -17,7 +17,7 @@ from torch import nn
 from tensor_engine import (ADAM, SGD, Mono, compounding, constants, derive, derive_for, init_law,
                            parameterize, parametric_explore)
 from tensor_engine.along import Along
-from tensor_engine.assumptions import Stated
+from tensor_engine.assumptions import DEPTH_TIED_BLOCKS, Stated
 from tensor_engine.buffers import BufferFamily
 from tensor_engine.calculus import MomentStatistic, Sphere
 from tensor_engine.claims import clt
@@ -230,7 +230,8 @@ TWO = ((("x", Fraction(1)),), (("x", Fraction(2)),))
 PREMISE = Stated("premise", "said")
 CLAIM_FAULTS = ({"over": "y"}, {"terms": TWO}, {"terms": TWO, "counts": ()}, {"identity_under": PREMISE},
                 {"counts": ("y",)}, {"constant_terms": (("k", (0,)),)}, {"term_constants": (1.0, 2.0)},
-                {"terms_kind": "bound"}, {"regime": PREMISE, "discharges": ("premise",)})
+                {"terms_kind": "bound"}, {"regime": PREMISE, "discharges": ("premise",)},
+                {"flip_shown": (DEPTH_TIED_BLOCKS,)})
 
 
 def _coef(gated: bool):

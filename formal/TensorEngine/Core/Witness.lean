@@ -73,6 +73,7 @@ def all (c : Cert) : Bool := (conjuncts c).all (·.2.1)
 /-- One line per conjunct on the parsed certificate's `ready` form: `<name> true|false[: reason]`. -/
 def answer (text : String) : Except String String := do
   let c := ready (← parse text)
+  if !validRecords c then throw "invalid member record"
   pure ("\n".intercalate ((conjuncts c).map fun (name, ok, why) => s!"{name} {ok}" ++ if ok then "" else s!": {why}"))
 
 end TensorEngine.Core.Witness

@@ -2,8 +2,8 @@
 (`provenance.along_ray`), against those derived on that ray (`Graph.along`). The separate point, with every parameter
 or multiplier it says is not checked jointly (`parameterization.coefficient_premises`: all its scales) taken from the
 ray, must be the ray's point up to a rescaling no read sees (`uniqueness.rescaling_problems`: a gauge the priority
-order fixes per axis); a ray where they differ and the separate derivation states its desiderata conflict under its
-per-axis pins (`Derivation.desiderata_conflicts`) is reported with that conflict before its problems. Rendered
+order fixes per axis); a conflict under per-axis pins or an open witness search on the ray is reported
+before the problems, never in place of them. Rendered
 coefficients (lr, eps, decay, clocks) follow from these. Blind spot: a zero-init parameter's update lazier on one side,
 where another term dominates its output's change. Planted: `tests/plants/ray_restriction.py`."""
 from __future__ import annotations
@@ -21,6 +21,9 @@ from tensor_engine.uniqueness import rescaling_problems
 def diagonals(graph: Graph) -> list[dict[str, Fraction]]:
     """Each pair of the graph's scaling axes growing together."""
     return [dict.fromkeys(pair, Fraction(1)) for pair in itertools.combinations(sorted(graph.scaling_axes), 2)]
+
+
+OPEN = "the separate derivation leaves a witness open on the ray"
 
 
 def stated_conflict(conflict) -> str:
@@ -53,6 +56,11 @@ def check_ray_restriction(graph: Graph, optimizer, rays: list[dict[str, Fraction
                     for s, f in ((ray.scales, ray.evaluated_factors), (scales, factors))]
             ray.degenerate()
             if problems := rescaling_problems(ray.graph, ray.assumptions, [r.tensor for r in ray.reads], *runs):
-                conflict = d.desiderata_conflicts.get(ray_label(rates))
-                found[key] = problems if conflict is None else [stated_conflict(conflict), *problems]
+                label = ray_label(rates)
+                conflict = d.desiderata_conflicts.get(label)
+                if conflict is not None:
+                    problems = [stated_conflict(conflict), *problems]
+                elif label in d.open_rays:
+                    problems = [OPEN, *problems]
+                found[key] = problems
     return found

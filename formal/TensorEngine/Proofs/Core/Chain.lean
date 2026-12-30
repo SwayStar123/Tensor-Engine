@@ -31,6 +31,42 @@ private theorem chain_at {cs : List (Cert × Lift)} {k : Nat} {s : Solved} (hs :
       refine ⟨c.1, c.2, ?_, (Option.some.inj hs).symm⟩
       simp [chain_length]
 
+/-- Across *all* returned solves, including unrelated steps and earlier factors of product pins:
+    one record of global, op-local and scoped statements and decisions. `chain_sound` applies to this very list. -/
+theorem checkedChain_records {cs : List (Cert × Lift)} {ss : List Solved} (h : checkedChain cs = .ok ss) :
+    ss = chain cs ∧ (∀ s ∈ ss, RecordsValid s.cert) ∧
+      ∀ s ∈ ss, ∀ t ∈ ss, obligations s.cert = obligations t.cert := by
+  unfold checkedChain at h
+  split at h
+  · cases h
+  rename_i checked
+  have records : ∀ p ∈ cs, RecordsValid p.1 := by
+    have hc : cs.all (fun p => validRecords p.1) = true := by simpa using checked
+    exact fun p hp => validRecords_sound (List.all_eq_true.mp hc p hp)
+  split at h
+  · rename_i valid
+    cases h
+    refine ⟨rfl, ?_⟩
+    have mem : ∀ s ∈ chain cs, ∃ l, (s.cert, l) ∈ cs := by
+      intro s hs
+      obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hs
+      obtain ⟨c, l, hc, rfl⟩ := chain_at hk
+      exact ⟨l, List.mem_iff_getElem?.mpr ⟨k, hc⟩⟩
+    constructor
+    · intro s hs
+      obtain ⟨l, hl⟩ := mem s hs
+      exact records _ hl
+    intro s hs t ht
+    obtain ⟨l, hl⟩ := mem s hs
+    obtain ⟨m, hm⟩ := mem t ht
+    cases cs with
+    | nil => simp at hl
+    | cons p ps =>
+      change ((p :: ps).all fun q => obligations q.1 == obligations p.1) = true at valid
+      have he := List.all_eq_true.mp valid
+      exact (beq_iff_eq.mp (he _ hl)).trans (beq_iff_eq.mp (he _ hm)).symm
+  · cases h
+
 /-- Every settled coefficient has a justification in the derivation up to this solve. For a step, both
     lexicographic maxima include the target, with precisely the pins read by the closure fixed.
     In a what-if, settled means conditional on the accepted families, not a strict verdict. -/

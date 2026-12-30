@@ -1,7 +1,7 @@
 /- The head's stream bound derived from per-block hypotheses (an induction over the L blocks), replacing the assumed
    `StreamClaims` at the head of nGPT's stream.
 
-   * `gronwall_discrete` (`DiscreteGronwall`): a_{l+1} ≤ (1 + c_l) a_l + b_l (c, b ≥ 0) gives
+   * `gronwall_discrete` (`ChainBound`): a_{l+1} ≤ (1 + c_l) a_l + b_l (c, b ≥ 0) gives
      a_m ≤ exp(Σ_{l<m} c_l) (a_0 + Σ_{l<m} b_l).
    * `streamClaims_of_blocks`: the stream's real change (amplitude a_l: the RMS change of the stream after l of the
      L ≤ KL N^d blocks) obeys the per-block recurrence, each block's propagated gain c_l ≤ Kc N^ce and own update
@@ -20,7 +20,7 @@
    it decides the same inequality again on nGPT's exponents (depth · depth^-1 = 1). The lower bound on the embedding
    path's change (`hhead_low`) is a nondegeneracy claim the rule-level propagation does not provide. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.DiscreteGronwall
+import TensorEngine.Proofs.ChainBound
 import TensorEngine.Proofs.RuleCheck.ConcreteNgpt
 
 set_option linter.unusedSimpArgs false

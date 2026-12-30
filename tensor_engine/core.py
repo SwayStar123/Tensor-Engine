@@ -40,7 +40,8 @@ UNAVAILABLE = Stated("verified core unavailable",
                      "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
                      "update rank, so a flat or sign-like update's coefficients can differ from the core's, and "
-                     "a normalising term outside `norm` as having no floor")
+                     "a normalising term outside `norm` as having no floor. Where desiderata were requested, "
+                     "the returned order is stability-only: desiderata unchecked, not shown to hold.")
 REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"
 
 
@@ -126,6 +127,47 @@ def request(text: str) -> str:
 def ask(text: str) -> str:
     """The core's answer to ``text``; its refusal raises, named by the request's op."""
     return decode_reply(text, request(text))
+
+
+def chain_memory(count: Mono, factors) -> Scale:
+    """min(count, each factor's horizon) (`Core/Memory.lean`); ``factors``: (kind, Mono) pairs, "gap" or "horizon"."""
+    words = " ".join(f"{kind} {_mono(m)}" for kind, m in factors)
+    return decode(ask(f"chain.memory {_mono(count)} {len(factors)} {words}"))
+
+
+def family_powers(size) -> str:
+    """An unprojected scaling monomial on the certificate wire."""
+    from .rulecheck_fields import token
+    return ",".join(f"{token(axis)}:{power}" for axis, power in size.powers) or "1"
+
+
+def fan_side(dims) -> str:
+    """One matrix side: extent count, then each size and unprojected powers (zero size: unknown)."""
+    def extent(dim):
+        return f"{dim.base_size or 0}~{family_powers(dim.size)}"
+    return ";".join([str(len(dims)), *map(extent, dims)])
+
+
+def spectral(rows, cols, axes) -> str | None:
+    """The oriented family's band on all declared axes, only on growing rays, or absent."""
+    from .rulecheck_fields import token
+
+    if not available():
+        return None
+    scope = " ".join(map(token, axes))
+    reply = ask(f"spectral {fan_side(rows)} {fan_side(cols)} {scope}")
+    if reply not in {"tall", "partial", "other", "invalid"}:
+        raise CoreError(f"unrecognized spectral reply: {reply!r}")
+    return reply
+
+
+def token_band(rows, cols, count, sequence, axes) -> bool:
+    """Does the initial token bound cover this complete matrix family?"""
+    from .rulecheck_fields import token
+    if not available():
+        return False
+    scope = " ".join(map(token, axes))
+    return _truth(ask(f"spectral-token {fan_side(rows)} {fan_side(cols)} {count} {family_powers(sequence)} {scope}"))
 
 
 def equivalent(a: str, b: str) -> bool:
@@ -998,13 +1040,14 @@ def chart_profile(out, positive, negative, rounded=None):
     return result, slots[-1]
 
 
-@verified(lambda expr, s: None)
-def chart(expr, s) -> Chart | None:
-    """P494 analytic witness for one real input. No probabilistic transfer or float-rounding guarantee."""
+@verified(lambda expr, s, side=None: None)
+def chart(expr, s, side=None) -> Chart | None:
+    """P494 analytic witness for one real input, on its half-line for side ±1. No probabilistic transfer or
+    float-rounding guarantee."""
     nodes = _chart_nodes(expr)
     if nodes is None:
         return None
-    answer = ask(f"chart {_fraction(Fraction(s))} {nodes}")
+    answer = ask(f"chart {int(side == 1)} {int(side == -1)} {_fraction(Fraction(s))} {nodes}")
     if answer == "_":
         return None
     tokens = iter(answer.split())
@@ -1037,7 +1080,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ",
+        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "spectral ", "time.", "unit-shift ", "sign-log ",
                             "chart ", "chart.leaf ", "chart.action ", "chart.profile ")):
             if request(text) != logged:
                 differences += 1

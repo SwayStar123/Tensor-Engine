@@ -1,7 +1,7 @@
 /- Operator norms of square matrices in the root mean square (`Stab.OpNormLe`), and Gronwall with per-step
    coefficients: the network-free tools of the per-block bounds (`OpBounds.lean`). -/
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Proofs.DiscreteGronwall
+import TensorEngine.Proofs.ChainBound
 import TensorEngine.Proofs.ResidualLimit.OneStep
 
 open Finset

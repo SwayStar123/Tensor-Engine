@@ -72,7 +72,7 @@ def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error()
 def test_split_rotated_scores_read_clt_by_slices():
     """`Slices`: W_q's row slices pass the head split (a regroup) and rope (pairs), so the scores' head_dim sum is
     a sum of orthogonal pairs, read CLT (the carries are the core's, `Core/SliceParity.lean`)."""
-    report = certificate.check(_heads_split_emitted())[0]
+    report, = certificate.check([_heads_split_emitted()])
     assert not any("contract reads init coherence" in v for v in report.rejected.values())
 
 
@@ -141,12 +141,12 @@ def test_a_choice_between_agreeing_branches_reads_nothing():
     calls = _attend_calls(emitted[0].text)
     rejected = [why for r in reports for why in r.rejected.values()]
     assert calls and not any(why.split(":")[0] in calls for why in rejected)      # none at attend's own calls
-    # its lowered change's `mul_delta` read is credited on `product change moments` stated for attend: stated only at
-    # the scores op (also stating it) it is refused, one row fewer justified
+    # its lowered change's `mul_delta` read rests on `product change moments` stated for attend, the lower condition of
+    # its credit: stated only at the scores op (also stating it), the change bounds no demand
     moments = assumptions.PRODUCT_CHANGE_MOMENTS.name
     without = _unstated(emitted[0], {moments}, "attn")
-    assert without.rows[0] == reports[0].rows[0] - 1
-    assert any(f"mul_delta: conditional on {moments}" in why for why in without.rejected.values())
+    assert without.rows[0] == reports[0].rows[0] - 1                                  # the one product read at attn
+    assert any(f"the lower condition {moments} is not stated" in why for why in without.rejected.values())
     assert not any("mul_delta: " in why for why in rejected)
     assert not any("attend reads init coherence" in why for why in whys)
     lines = [line for line in plants._attention().text.split("\n") if line != "stated coherent%20averages"]
@@ -289,8 +289,8 @@ def test_attends_prune_over_unknowns_replays():
 def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation():
     """With its member premises dropped and the downstream norm's supplied, attend's lower change replay drops the two
     first-order terms of `mul_delta` the table leaves unattained and keeps `dx0 dx1`, resting on the stated
-    noncancellation and `product change moments`, which credit its lower `mul_delta` read. Without the moments it is
-    refused for that conditional credit; with noncancellation unstated, as unattained. Attend's attained change is
+    noncancellation and `product change moments`, which credit its lower `mul_delta` read. Without the moments, its
+    credit's lower condition, it bounds no demand; likewise with noncancellation unstated. Attend's attained change is
     planted (the engine drops it: softmax's change is unattained)."""
     e = _attention_block(over=True)[1][0]
     product = "contraction forward product law"
@@ -310,11 +310,12 @@ def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation()
     assert not any("mul_delta: " in why for why in report.rejected.values()), _rejections(report)
     moments = assumptions.PRODUCT_CHANGE_MOMENTS.name
     without = _members(e, accept, drop=(*drop, moments), add=add)
-    assert any(f"mul_delta: conditional on {moments}" in why for why in without.rejected.values()), \
+    assert any(f"the lower condition {moments} is not stated" in why for why in without.rejected.values()), \
         _rejections(without)
     unstated = _members(e, accept, drop=(*drop, noncancelling), add=add)
     assert noncancelling not in unstated.stated
-    assert any(re.search(unattained, why) for why in unstated.rejected.values()), _rejections(unstated)
+    assert any(f"the lower condition {noncancelling} is not stated" in why for why in unstated.rejected.values()), \
+        _rejections(unstated)
     assert not any("prune" in v for v in _rejections(report))
 
 
@@ -334,10 +335,11 @@ def test_a_call_is_snapshot_as_it_ran():
 
 def test_without_the_core_nothing_is_certified():
     emitted = certificate.Emitted("axis width\nstep 0 0:1\npin 1", ["x", "y", "z"], "g",
-                                  {0: Fraction(0), 1: Fraction(0)})
+                                  {0: Fraction(0), 1: Fraction(0)}, {("eps", "W_q"): Fraction(-1)})
     with mock.patch.object(core, "available", lambda: False):
         report, = certificate.check([emitted])
     assert report.verdicts == {"x": certificate.UNAVAILABLE, "y": certificate.UNAVAILABLE}
+    assert report.steps == {("eps", "W_q"): certificate.UNAVAILABLE}
 
 
 @needs_core
@@ -359,11 +361,12 @@ def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
 
 @needs_core
 @pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
-def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault):
+def test_a_divisor_is_read_attained_where_the_core_decides_its_scale(fault):
     """`Cert.exactScale`: x + 0's forward replay does not show its scale attained, but the core decides its exact scale
-    (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading it as a divisor needs no stated
-    premise. With the bias declared drawn or value-mapped it has no exact scale and the divisor rests on the premise,
-    which the engine does not state (it shows the divisor attained)."""
+    (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading the sum as a divisor needs no stated
+    premise. With the bias value-mapped it has no exact scale, but the sum's scale is still its embedding term's: the
+    bias's term, read at its bound (`upperOf`), stays below it, so no divisor premise is read either (the engine's own
+    reading, `solve._unattained_divisors`)."""
     premise = attained_divisors("b").name
     emitted = _zero_bias_cert(fault)
     assert certificate.token(premise) not in emitted.text
@@ -375,7 +378,7 @@ def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault
     if fault == "law=gaussian":     # declared drawn with no init exponent numbered: refused before any row
         assert verdicts and all("sigma[b] is no variable" in v for v in verdicts), verdicts
         return
-    assert verdicts and unstated == ([] if fault is None else verdicts), verdicts
+    assert verdicts and not unstated, verdicts
 
 
 @needs_core

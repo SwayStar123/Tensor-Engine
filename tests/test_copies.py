@@ -6,16 +6,17 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, copies, core, derive_for, solve
+from tensor_engine import Assumptions, Graph, copies, core, derive_for, solve
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.add import Add
+from tensor_engine.primitives.base import SCALE
 from tensor_engine.primitives.expand import expand_copies
 from tensor_engine.primitives.lerp import Lerp
-from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.primitives.hyper_residual import conformance_graph, identity
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.rules import Channel, ParamScales
 from tensor_engine.torch_ops import sinkhorn
@@ -44,7 +45,7 @@ def test_output_only_copy_axis_still_requires_a_grown_matrix(monkeypatch):
     d, n, e = graph.dim("d", width=1), graph.dim("n"), graph.dim("e", width=1)
     x = graph.input("x", d, encoding="dense")
     op = graph.linear(x, (n, e), "W", zero_init=True).producer
-    sym = copies.OpSymmetry((frozenset(),), ({},), frozenset({"n"}), {"n": None}, ONE, {"n": None},
+    sym = copies.OpSymmetry((frozenset(),), ({},), ({},), frozenset({"n"}), {"n": None}, ONE, {"n": None},
                             {"n": None}, frozenset())
 
     def pull(state):
@@ -135,7 +136,7 @@ def test_rope_rotary_copy_axis_keeps_the_whole_gradient_bound():
     graph = Graph()
     rotary = graph.dim("n", width=1)
     op = graph.rope(graph.input("copies", rotary, encoding="dense"), "rotated", over=rotary).producer
-    sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": None},), frozenset({"n"}), {"n": None}, ONE,
+    sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": None},), ({"n": None},), frozenset({"n"}), {"n": None}, ONE,
                             {"n": None}, {}, frozenset())
     _, predicted = PRIMITIVES["rope"].copy_backward(
         op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
@@ -153,7 +154,7 @@ def _lerp_rule(centered_cotangent):
     a = graph.input("a", copies_dim, encoding="dense")
     b = graph.input("b", copies_dim, encoding="dense")
     op = graph.lerp(a, b, "mixed", "w", dims=(copies_dim,)).producer
-    sym = copies.OpSymmetry((frozenset({"n"}),) * 2, ({"n": ONE},) * 2, frozenset({"n"}),
+    sym = copies.OpSymmetry((frozenset({"n"}),) * 2, ({"n": ONE},) * 2, ({"n": ONE},) * 2, frozenset({"n"}),
                             {"n": ONE}, ONE, {"n": centered_cotangent}, {"n": ONE}, frozenset())
     grads, centered = Lerp().copy_backward(
         op, [ONE, ONE], ONE, ParamScales(Mono.of(width=PERTURBATION), None), None, solve.Assumptions(), {}, sym)
@@ -227,7 +228,7 @@ def test_new_affine_primitives_center_constant_and_varying_cotangents(
     relative = {"n": ONE} if parameter else {}
 
     for part, expected in ((None, expected_constant), (Mono.of(width=-1), expected_varying)):
-        sym = copies.OpSymmetry(axes, devs, frozenset({"n"}), {"n": ONE}, ONE, {"n": part}, relative,
+        sym = copies.OpSymmetry(axes, devs, devs, frozenset({"n"}), {"n": ONE}, ONE, {"n": part}, relative,
                                 frozenset())
         grads, centered = PRIMITIVES[kind].copy_backward(
             op, [ONE] * inputs, ONE, scales, ONE, solve.Assumptions(), {}, sym)
@@ -300,7 +301,7 @@ def test_sinkhorn_copy_backward_centers_only_the_source_axis(distinct_axes):
                                rows, cols, "projected", eps=0)
     op = projected.producer
     axes = frozenset({rows.name, cols.name})
-    sym = copies.OpSymmetry((axes,), ({axis: None for axis in axes},), axes,
+    sym = copies.OpSymmetry((axes,), ({axis: None for axis in axes},), ({axis: None for axis in axes},), axes,
                             {axis: None for axis in axes}, ONE,
                             {axis: None for axis in axes}, {}, frozenset())
 
@@ -325,7 +326,7 @@ def test_positive_epsilon_sinkhorn_copy_backward_scales_source_constant_cotangen
                                streams, streams, "projected", eps=1e-6)
     op = projected.producer
     axes = frozenset({streams.name})
-    sym = copies.OpSymmetry((axes,), ({streams.name: None},), axes,
+    sym = copies.OpSymmetry((axes,), ({streams.name: None},), ({streams.name: None},), axes,
                             {streams.name: None}, ONE,
                             {streams.name: None}, {}, frozenset())
 
@@ -344,7 +345,7 @@ def test_width_constant_positive_epsilon_sinkhorn_keeps_source_constant_cotangen
                                streams, streams, "projected", eps=1e-6)
     op = projected.producer
     axes = frozenset({streams.name})
-    sym = copies.OpSymmetry((axes,), ({streams.name: None},), axes,
+    sym = copies.OpSymmetry((axes,), ({streams.name: None},), ({streams.name: None},), axes,
                             {streams.name: None}, ONE,
                             {streams.name: None}, {}, frozenset())
 
@@ -363,7 +364,7 @@ def test_positive_epsilon_sinkhorn_growing_size_uses_whole_gradient_bound():
                                streams, streams, "projected", eps=1e-6)
     op = projected.producer
     axes = frozenset({streams.name})
-    sym = copies.OpSymmetry((axes,), ({streams.name: None},), axes,
+    sym = copies.OpSymmetry((axes,), ({streams.name: None},), ({streams.name: None},), axes,
                             {streams.name: None}, ONE, {streams.name: None}, {}, frozenset())
 
     grads, centered = Sinkhorn().copy_backward(
@@ -561,7 +562,7 @@ def test_nonlinear_centered_backward_matches_torch_first_order(kind):
              graph.norm(value, "normalised", over=(feature,), gain=False))
     op = value.producer
     deviation = Mono.of(width=-1)
-    sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": deviation},), frozenset({"n"}),
+    sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": deviation},), ({"n": deviation},), frozenset({"n"}),
                             {"n": deviation}, ONE, {"n": deviation}, {}, frozenset())
     from tensor_engine.primitives import of
     _, centered = of(op).copy_backward(op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
@@ -748,3 +749,98 @@ def test_a_centered_change_through_a_frozen_readout_keeps_its_coherent_action():
     derived one (the centered change meets r coherently, ||r||^2, whatever that share)."""
     assert not audit.deviation_misses(audit.CENTERED)
     assert not audit.centered_readout_understated()
+
+
+def _tabled(table):
+    """An offset of a fixed (n, n) table on a matrix of copies of one input (n = 3)."""
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("n", base_size=3)
+    z = g.expand(g.linear(g.input("tokens", vocab), n, "embed"), (n, n), "z", new=(0,))
+    return g, g.offset(z, "V", table="t", table_value=table)
+
+
+@pytest.mark.skipif(not core.available(), reason="the paired action is decided by the verified core")
+@pytest.mark.parametrize("table, permutes", [([[2., 1., 1.], [1., 2., 1.], [1., 1., 2.]], True),
+                                             ([[1., 0., 0.], [0., 1., 1.], [0., 0., 1.]], False)])
+def test_a_table_permutes_only_when_both_axes_permuted_together_fix_it(table, permutes):
+    """The core's paired action (`Core/Copy.lean` `jointlySymmetric`) on the Python producer's wire: c1 I + c2 11^T
+    commutes with permuting the copies, a table off it does not."""
+    g, v = _tabled(table)
+    assert PRIMITIVES["offset"].permutes(v.producer, "n") is permutes
+
+
+@pytest.mark.skipif(not core.available(), reason="the paired action is decided by the verified core")
+def test_a_paired_table_flows_only_into_a_rule_reading_its_null():
+    """I + z has unequal slices: read by a mix (whose copy rule reads identical slices) it deviates fully, so the mix
+    weights' gradient <g, z + e_i> is live; the multi-stream residual reads its mixing's deviation from c1 I + c2 11^T
+    and keeps the flow."""
+    g, v = _tabled([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]])
+    tokens = g.input("tokens2", g.dim("vocab3"))
+    w = g.act(g.linear(tokens, (v.dims[0],), "Ww"), "sigmoid", name="w")
+    out = g.mix(w, v, v.dims[0], "read")
+    g.loss(g.linear(out, g.dim("vocab2"), "head"), CROSS_ENTROPY)
+    flow, = copies.flows(g)
+    assert not {"V", "read"} & flow.derived
+    d = derive_for(g, ADAM)
+    assert d.grad["w"] is not None and d.deviation[("V", "n")] is not None
+    hyper, = copies.flows(conformance_graph(near_identity=True, streams=4))
+    assert {"B", "res"} <= hyper.derived
+
+
+def test_a_block_s_added_deviation_sums_over_the_blocks_so_far():
+    """A near-identity mixing keeps each block's added deviation: over the L blocks a random sum, L^1/2
+    (claims.HYPER_DEVIATION_SUM); at its block's earliest layer O(1) blocks so far, the one block's part alone."""
+    g = conformance_graph(near_identity=True, streams=4)
+    op = next(op for op in g.ops if op.kind == "hyper_residual")
+    part = Mono.of(d=-1)
+    earliest = replace(Assumptions(), earliest=(op.output.name, Graph.stream_of(op.output).name))
+    assert copies.kept_over_depth(g, op, "n", [part], [], Assumptions()) == ([part + Mono.of(depth=Fraction(1, 2))], [])
+    assert copies.kept_over_depth(g, op, "n", [part], [], earliest) == ([part], [])
+
+
+def test_a_paired_table_deviates_where_its_reader_reads_it_whole():
+    """A hyper-connection reads its mixing off c1 I + c2 11^T, not its branch: z + I written as the branch of a stream
+    over (n, n) features deviates fully along n; the same table as the mixing does not."""
+    g = Graph()
+    vocab, n = g.dim("vocab"), g.dim("n", base_size=3)
+    tokens = g.input("tokens", vocab)
+    X = g.stream(g.expand(g.linear(tokens, (n, n), "embed"), (n, n, n), "copies", new=(0,)), "s",
+                 depth=Mono.of(depth=1))
+    xh = g.norm(X, "xh", gain=False)
+    c = g.act(g.linear(xh, (n,), "Wc"), "sigmoid", name="c")
+    eye = identity(n)
+    M = g.offset(g.scale(g.expand(g.linear(tokens, (), "u"), (n, n), "z", new=(0, 1)), Mono.of(depth=-1), "small"),
+                 "M", table="eye", table_value=eye)
+    V = g.offset(g.expand(g.linear(tokens, (), "v"), (n, n), "w", new=(0, 1)), "V", table="eye", table_value=eye)
+    X = g.hyper_residual(X, M, c, V, "res")
+    g.loss(g.linear(g.mix(c, X, n, "out"), vocab, "head"), CROSS_ENTROPY)
+    (flow,) = [f for f in copies.flows(g) if f.axis == "n"]
+    assert "M" in flow.exact and "V" not in flow.derived
+
+
+def test_a_mix_with_targets_reads_its_values_whole_deviation_behind_a_norm():
+    """Blind to one global scale, a norm does not see sum_j w_jk (1 + s_j) m only up to a rescaling when the weights
+    have targets k (each target its own multiple of m): the weights' centered gradient reads the values' whole
+    deviation, not its projection off their mean."""
+    graph = Graph()
+    d, n = graph.dim("d", width=1), graph.dim("n", base_size=3)
+    op = graph.mix(graph.input("w", (n, n), encoding="dense"), graph.input("x", (n, d), encoding="dense"), n,
+                   "remix").producer
+    whole, projected = Mono.of(width=Fraction(-1, 2)), Mono.of(width=-1)
+    sym = copies.OpSymmetry((frozenset({"n"}),) * 2, ({"n": whole},) * 2, ({"n": whole}, {"n": projected}),
+                            frozenset({"n"}), {"n": whole}, ONE, {"n": ONE}, {}, frozenset({SCALE}))
+    pull = lambda state: PRIMITIVES["mix"].copy_backward(op, [ONE, ONE], ONE, None, ONE, solve.Assumptions(), {},
+                                                        state)[1][0]["n"]
+    assert pull(sym) == pull(replace(sym, shown=sym.devs))
+
+
+def test_a_near_identity_mixing_gradient_keeps_its_target_centered_part():
+    """<g_k, X_j> on exact copies is <g_k, m>: no source-centered part, but the targets' centered gradient reaches it.
+    A Sinkhorn's copy rule reads that source-constant cotangent itself; an identity table passes it to its logits."""
+    op = next(o for o in conformance_graph(near_identity=True, streams=4).ops if o.kind == "hyper_residual")
+    axes = tuple(frozenset({"n"}) if "n" in {d.name for d in t.dims} else frozenset() for t in op.inputs)
+    devs = tuple({axis: None for axis in a} for a in axes)
+    sym = copies.OpSymmetry(axes, devs, devs, frozenset({"n"}), {"n": None}, ONE, {"n": ONE}, {}, frozenset())
+    _, centered = PRIMITIVES["hyper_residual"].copy_backward(op, [ONE] * 4, ONE, None, ONE, solve.Assumptions(), {},
+                                                             sym)
+    assert centered[1]["n"] is not None

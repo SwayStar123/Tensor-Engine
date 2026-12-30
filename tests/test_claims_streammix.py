@@ -10,12 +10,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 from fractions import Fraction
+from pathlib import Path
 
 import pytest
 import torch
 
 from tensor_engine import Assumptions, Graph, Mono, rules
-from tensor_engine.claims.streammix import (CLAIMS, COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT,
+from tensor_engine.claims.streammix import (AREA, CLAIMS, COEFFICIENT_GRADIENT, COLUMN_SUBSTOCHASTIC_TRANSPORT,
                                             FIXED_SUM_ANNIHILATION, HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT,
                                             HYPER_STREAM_DEVIATION, SINKHORN_EXECUTED, SINKHORN_STEP_DERIVATIVE,
                                             WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, WEIGHTED_SUM_VJP)
@@ -23,6 +24,7 @@ from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.torch_ops import sinkhorn
 from tests.patching import patch_claim, without_facts
 
+ROOT = Path(__file__).resolve().parents[1]
 F = Fraction
 DT = torch.float64
 N = Mono.of(width=1)
@@ -57,6 +59,14 @@ class _Ctx:
 
 
 # ----- (a) executed Sinkhorn ------------------------------------------------------------------------------------------------
+
+def test_area_and_claim_names():
+    assert AREA == "StreamMix"
+    assert [c.name for c in CLAIMS] == [
+        "weighted_sum_coherent", "coherent_sum", "weighted_sum_orthogonal", "coefficient_gradient", "weighted_sum_vjp",
+        "sinkhorn_step_derivative", "sinkhorn_executed", "fixed_sum_annihilation",
+        "hyper_stream_deviation", "hyper_deviation_sum",
+        "column_substochastic_transport", "hyper_depth_bound", "hyper_depth_sum_coherent"]
 
 
 
@@ -206,15 +216,21 @@ def test_hyper_residual_drives_rule(monkeypatch):
 
 
 def test_rules_read_these_claims():
+    from tensor_engine.defn import fold
     from tensor_engine.primitives import PRIMITIVES
     used = set(PRIMITIVES["mix"].claims) | set(PRIMITIVES["sinkhorn"].claims) | set(PRIMITIVES["hyper_residual"].claims)
+    used.update(fold.CLAIMS)  # accumulation across blocks, not the one-step rules
     from tensor_engine.claims.sinkhorn_sensitivity import CLAIMS as SENSITIVITY
     area = {c.name.upper() for c in CLAIMS + SENSITIVITY}
     # what they read outside the area and its Sinkhorn sensitivity: the product change (Elementwise) and the sum gains
     # (Sums), through shared helpers
     outside = used - area
     assert outside == {"MUL_DELTA", "EQUICORRELATED_SUM"}
-    assert used - outside == area
+    # the rest of the area is the certificate checker's: each such claim names it, and the verified core names the claim
+    checker = {c.name for c in CLAIMS if "derivation certificate checker" in c.used_by}
+    assert area - used == {name.upper() for name in checker}
+    core = "".join(p.read_text(encoding="utf-8") for p in (ROOT / "formal/TensorEngine/Core").glob("*.lean"))
+    assert all(f'"{name}"' in core for name in checker)
 
 
 # ----- (c) Lean templates -------------------------------------------------------------------------------------------

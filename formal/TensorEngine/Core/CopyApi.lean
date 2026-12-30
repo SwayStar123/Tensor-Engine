@@ -21,6 +21,7 @@ def action : Parser Action := do
   | "i" => return .indexed (← ids)
   | "p" => return .port (← nat) (← nat)
   | "t" => return .table (← nat) (← ids)
+  | "e" => return .pair (← nat) (← nat) (← ids)
   | t => throw s!"unknown action {t}"
 
 def pull : Parser Pull := do

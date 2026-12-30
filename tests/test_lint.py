@@ -41,7 +41,7 @@ pytestmark = pytest.mark.usefixtures("one_thread")
 
 def test_imposed_depth_scaling_conflicts_and_is_lazy():
     """alpha = 1/2 imposed on a deep transformer: stability makes non-laziness infeasible on the depth rays, so the
-    blocks do not learn (change L^-1/2 per step) and the softmax reads scores that vanish like L^-1/2; conflicts rank
+    blocks' own updates are L^-1/2 and the softmax reads scores that vanish like L^-1/2; conflicts rank
     above vanishing reads, which rank above lazy tensors."""
     found = lint(deep_transformer(branch_scale=Mono.of(depth=Fraction(-1, 2))), ADAM, sizes={"d_model": 16})
     kinds = [f.kind for f in found]
@@ -54,8 +54,14 @@ def test_imposed_depth_scaling_conflicts_and_is_lazy():
     (vanishing,) = [f for f in found if f.kind == "vanishing"]
     assert vanishing.reason == "softmax 'probs' reads its input 'scores' below its own O(1) scale"
     assert vanishing.scaling == "the read is L^(-1/2), vanishing on the ray depth=1"
-    (lazy,) = [f for f in found if f.kind == "lazy"]
-    assert lazy.scaling == "changes like L^(-1/2) per step" and {"W_up", "W_down", "W_v"} <= set(lazy.params)
+    # The stream passes a unit inherited change through the maps. Only their own updates are
+    # depth-limited. The softmax probabilities also have a small total change (their scores vanish).
+    lazy = {f.scaling: f for f in found if f.kind == "lazy"}
+    assert set(lazy) == {"changes like L^(-1/2) per step", "own update L^(-1/2) per step with budget 1"}
+    total = lazy["changes like L^(-1/2) per step"]
+    assert total.params == ("k_norm", "q_norm") and total.reason.startswith("probs ")
+    own = lazy["own update L^(-1/2) per step with budget 1"]
+    assert {"W_up", "W_down", "W_v"} <= set(own.params) and "own update" in own.reason
 
 
 def _fading(graph, **kwargs):
@@ -86,12 +92,17 @@ def _deep_fading_derivation(tied):
 
 
 def test_a_tensor_with_no_attained_change_is_not_shown_to_learn():
-    """An attained-compared tensor with no attained change (`Derivation.lazy`'s None) is named not shown to learn,
-    not given a change scale."""
+    """An absent change witness leaves the comparison open, not proved lazy."""
     d = derive_for(mlp(), ADAM)
+    for witness in (None, Mono.of(width=-1)):
+        point = dataclasses.replace(d, attained_own={**d.attained_own, "W_h1": witness})
+        (open_own,) = linting._lazy(point.graph, point)
+        assert not point.lazy() and open_own.kind == "undetermined" and open_own.params == ("W_h1",)
+        assert "own" in open_own.reason and ("no attained" if witness is None else str(witness)) in open_own.scaling
     d = dataclasses.replace(d, attained_own={**d.attained_own, "W_h1": None},
                             attained_delta={**d.attained_delta, "W_h1": None})
     (found,) = linting._lazy(d.graph, d)
+    assert not d.lazy() and found.kind == "undetermined"
     assert (found.params, found.scaling) == (("W_h1",), "no attained change per step")
     assert found.reason == "W_h1 are not shown to learn: no part of their per-step change is attained"
 
