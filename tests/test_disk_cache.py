@@ -132,6 +132,8 @@ def build():
     subprocess.run(["./tool.sh"], check=True)
     subprocess.run([sys.executable, "-c", "open('child.txt').read()"], check=True)
     return os.urandom(16)
+def hidden():
+    return open(".hidden", "rb").read()
 def listing():
     os.listdir(".")
     return os.urandom(16)
@@ -196,6 +198,18 @@ def test_an_explicit_listing_of_a_directory_on_the_path_is_an_input_but_the_impo
     other = _build(repo)         # imports ``used`` from the same directory: no listing of it is an input
     (repo / "new_top_2.py").write_text("x = 22\n")
     assert _build(repo) == other
+
+
+def test_hidden_inputs_remain_in_disk_stamps(repo):
+    first = _build(repo, "builder:listing")
+    hidden = repo / ".hidden"
+    hidden.write_bytes(b"a")
+    assert _build(repo, "builder:listing") != first
+    assert _build(repo, "builder:hidden") == b"a"
+    before = hidden.stat()
+    hidden.write_bytes(b"b")
+    os.utime(hidden, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert _build(repo, "builder:hidden") == b"b"
 
 
 def test_a_build_that_modifies_a_file_it_read_is_not_stored(repo):

@@ -399,3 +399,69 @@ def test_a_read_outside_any_unit_is_its_reading_modules(monkeypatch):
     exec(compile(f"def read():\n    record.add({data!r})\n", str(REPO / "tensor_engine/reader.py"), "exec"), namespace)
     namespace["read"]()
     assert map_mode._import_reads == {"tensor_engine/reader.py": {"tests/golden/x.json"}}
+
+
+def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
+    """The warm map must cover the independent oracle's changed branch, even on a nested hit."""
+    import tempfile
+    from pathlib import Path
+    from tests.plants.map_changes import CROSS, LOCAL
+
+    suite = tmp_path / "suite"
+    suite.mkdir()
+    (suite / "probe.py").write_text("from tests.plants import map_changes as p\np.configure()\n")
+
+    def unit(name, body):
+        path = suite / f"test_{name}.py"
+        path.write_text("from probe import p\n"
+                        f"def test_call(monkeypatch): p.{body}\n")
+        return str(path)
+
+    def run(phase, files):
+        records = tmp_path / phase
+        done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "-p",
+                               "tests.map_mode", "--rootdir", str(suite), "-c", os.devnull, *files], cwd=REPO,
+                              env=child_env(INPUT=str(root), PHASE=phase, ENTRIES=str(tmp_path / "cache"),
+                                            TE_COVERAGE_MAP=str(records), OMP_NUM_THREADS="1", PYTHONHASHSEED="0"),
+                              capture_output=True, text=True)
+        assert done.returncode == 0, done.stdout + done.stderr
+        print(phase, done.stdout)
+        if phase == "cold":
+            assert done.stdout.count("EXEC hidden") == 1    # unchanged input really hit
+        return premerge.build(records, "sha")["units"]
+
+    with tempfile.TemporaryDirectory(dir=REPO) as folder:
+        root = Path(folder)
+        for directory in ("flags", "pkg", "entries", "a", "b"):
+            (root / directory).mkdir()
+        (root / "entries/node").touch()
+        (root / "a/data").write_text("a")
+        (root / "b/data").write_text("b")
+        cold = run("cold", [unit(case, f"derive({case!r})") for case in CROSS] + [
+            unit("again", "derive('hidden')"), unit("late", "late()"),
+            unit("fork", "sys.audit('os.fork')"), unit("clean", "read(p.read_stamp.REPO / 'README.md')")])
+        assert len(list((tmp_path / "cache").rglob("*.pkl"))) == len(CROSS)
+        (root / "flags/.ready").touch()
+        (root / "pkg/new.py").touch()
+        (root / "entries/node").unlink()
+        (root / "entries/node").mkdir()
+        results = []
+        for phase in ("warm", "off"):
+            for name in ("raw", "data", "same"):
+                (root / name).write_text("a")
+            files = [unit(case, f"consume({case!r}, monkeypatch)") for case in CROSS]
+            for case in LOCAL:
+                if phase == "warm":
+                    files.append(unit(f"fill_{case}", f"prepare({case!r}, monkeypatch)"))
+                files.append(unit(case, f"consume({case!r}, monkeypatch)"))
+            results.append(run(phase, [*files, unit("same", "same_bucket()")]))
+        warm, off = results
+        missing = {}
+        for case in (*CROSS, *LOCAL, "same"):
+            name = f"test_{case}.py"
+            assert "AGENTS.md" in off[name] and "*" not in off[name]
+            needed = {p for p in off[name] if p.startswith(root.name + "/") or p == "AGENTS.md"}
+            if "*" not in warm[name] and (lost := needed.difference(warm[name])):
+                missing[case] = sorted(lost)
+        assert not missing, missing
+        assert "*" in cold["test_fork.py"] and "*" not in cold["test_clean.py"]
