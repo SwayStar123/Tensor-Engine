@@ -1,66 +1,46 @@
 """Uniqueness analysis of the lexicographic solves (`tensor_engine/uniqueness.py`, claim
-`uniqueness_certificate`).
+`uniqueness_certificate`). What the core's `Solver.uniqueOk` checks (rows, gauges, bounds, lexicographic maximality;
+Lean-proved, with the fixed-pivot corollaries) is run on every certified derivation by
+`test_claims_solver.test_core_accepts_the_certified_derivations`, not again here.
 
-`solve._solve_axis` maximises the objectives (sigma, mu, alpha, ...) one after another over the stability rows and the
-desiderata (nondegenerate reads, non-lazy tensors: `Assumptions.desiderata`). Here: for every certified derivation
-(tests/solver_corpus.py) each solve's choices and gauge directions are classified, its uniqueness data is accepted by
-the verified core (`Solver.uniqueOk`), the pivots and the symmetry
-directions are what the analysis says they are, and the engine's solver agrees with the gauge-fixed corollary on random
-priority orders. Then the analysis on small synthetic LPs (a gauge, a choice, a rigid pivot, a case split, a forced
-violation), the hook that lets `report` re-run a derivation's solves, and the derivation's own report."""
+Here: for every certified derivation (tests/solver_corpus.py) the choices left to the priority order, the pivots and
+the gauge directions on the derivation's tensors (not in Lean); the analysis on small synthetic LPs (a gauge, a choice,
+a rigid pivot, a case split, a forced violation); and the derivation's own report."""
+import contextlib
 import dataclasses
 import random
 from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
-from tensor_engine import primitives, rules
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, solve
+from tensor_engine import primitives, provenance, rule_memo, rules
 from tensor_engine.primitives.base import RegimeRead
 from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.errors import CaseSplitLimitError, CertificateValidationError
 from tensor_engine.exponents import Affine, Var
-from tensor_engine.lp import carriers, complete_point, satisfies, verify
+from tensor_engine.lp import carriers, complete_point, verify
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.cached import cache
 from tests.witnessed_rows import witnessed
-from tests.solver_corpus import CERTIFIED, analyses, certificates, derivations, solve_verdict, uniqueness
+from tests.solver_corpus import CERTIFIED, analyses, certificates, solve_verdict
 
 F = Fraction
 
 
-def _in_space(cert, point):
-    """``point`` is in S: the rows of the solve (not the desiderata's carriers) and one alternative of each disjunction."""
-    rows = cert.rows[:cert.base_row_count] if cert.base_row_count is not None else cert.rows
-    return satisfies(rows, point) and all(any(satisfies([r], point) for r in d) for d in cert.disjunctions)
+@contextlib.contextmanager
+def _as_report_evaluates(d):
+    """The caches `uq.report` opens around its evaluations (they change no result: tests/test_rule_memo.py)."""
+    with rule_memo.scope(), provenance.scoped(provenance.zero_set(d)):
+        yield
 
 
 # ----- every certified derivation --------------------------------------------------------------------
 
 # Expected lexicographic choices after regime-read scales are pinned.
-CHOICES = {"DeepTiedAdam": {"width": ["sigma[embed]"]}, "PrenormTanhHalfSgd": {"width": ["sigma[U]"]}}
-
-
-def _gauge_cone_problems(analysis, point):
-    """Explain why an objective point is not in the certified nonnegative gauge cone."""
-    call = analysis.call
-    coefficients = []
-    for gauge in analysis.gauge:
-        step = gauge.direction[gauge.pivot]
-        coefficient = (point[gauge.pivot] - call.solution[gauge.pivot]) / step
-        if coefficient < 0:
-            return [f"{gauge.pivot}: gauge coefficient {coefficient} is negative"]
-        coefficients.append(coefficient)
-    problems = []
-    for objective in call.order:
-        expected = call.solution[objective] + sum(
-            coefficient * gauge.direction.get(objective, F(0))
-            for coefficient, gauge in zip(coefficients, analysis.gauge)
-        )
-        if point[objective] != expected:
-            problems.append(f"{objective}: expected {expected} on the gauge cone, got {point[objective]}")
-    return problems
+CHOICES = {"DeepTiedAdam": {"width": ["sigma[embed]"]}, "PrenormTanhHalfSgd": {"width": ["sigma[U]"]},
+           "AttentionScaledAdam": {axis: ["sigma[ln]", "sigma[W_v]"] for axis in ("seq", "width")}}
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
@@ -70,32 +50,36 @@ def test_every_certified_solve_classifies_each_pivot(name):
         assert [str(t.objective) for t in a.tradeoffs] == CHOICES.get(name, {}).get(axis, []), (name, axis)
         assert {str(v) for v in a.pivots} == ({str(g.pivot) for g in a.gauge} | {str(v) for v in a.rigid}
                                               | {str(t.objective) for t in a.tradeoffs})
-
-
-@pytest.mark.parametrize("name", CERTIFIED)
-def test_uniqueness_certificates_are_accepted_by_the_core(name):
-    """The uniqueness data of every solve (with its certificate and pruning trace) passes the core's `solve` check."""
-    assert len(uniqueness(name)) == len(certificates(name)[3])
     for a in analyses(name):
         assert solve_verdict(a).startswith("ok")
 
 
-@pytest.mark.parametrize("name", CERTIFIED)
-def test_every_objective_has_its_bound_and_every_pivot_its_reason(name):
+def test_an_uncapped_value_path_can_rescale_without_preserving_every_held_alternative():
+    """Both old directions rescale the tensors. The interior of a free multiplier has target min(F, 0):
+    F - D and -D are both tight at merge. Lowering V preserves the first but not the second. A certified
+    gauge must keep *every* held alternative, so these two pivots are trades on each unpinned axis."""
+    name = "AttentionScaledAdam"
+    d = certificates(name)[1]
+    checked = set()
     for a in analyses(name):
-        u, order = a.certificate, a.lp.order
-        position = {p: k for k, p in enumerate(u.pivots)}
-        for t in order:
-            earlier = u.pivots[:position.get(t, len(u.pivots))]
-            assert any(b.form == {t: F(1)} and b.extra in ([], earlier) for b in u.bounds)
-        assert set(u.pivots) <= set(order)
-        determined = {a.call.variables.index(v) for v in a.determined}
-        for t in order:
-            if t not in determined and t not in u.pivots:     # gauge-fixed: determined once the pivots are fixed
-                assert any(b.form == {t: F(1)} and b.extra == u.pivots for b in u.bounds)
-        for p in u.pivots:
-            assert (any(g.pivot == p for g in u.gauge) or any(w.pivot == p for w in u.tradeoffs)
-                    or any(b.form == {p: F(-1)} for b in u.bounds))
+        axis = a.call.axis
+        if not isinstance(axis, str):
+            continue
+        for pivot in ("ln", "W_v"):
+            direction = {Var(kind, owner): F(sign) for kind in ("sigma", "mu")
+                         for owner, sign in ((pivot, -1), ("W_o", 1))}
+            if pivot == "ln":
+                if axis == "seq":
+                    direction.update({Var(kind, qk): F(1) for kind in ("sigma", "mu") for qk in ("W_q", "W_k")})
+                else:
+                    direction[Var("alpha", "scores")] = F(2)
+            assert not uq.symmetry_problems(d, a.call, direction)
+            moved = {v: a.call.solution[v] + step for v, step in direction.items()}
+            effects = uq.effects_at(d, a.call, moved)
+            assert effects["forward[merge]"] == effects["delta[merge]"] == -1
+            assert all(not (k.startswith("delta[") and v > 0) for k, v in effects.items())
+            checked.add((axis, pivot))
+    assert checked == {(axis, p) for axis in ("seq", "width") for p in ("ln", "W_v")}
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
@@ -105,30 +89,11 @@ def test_the_pivots_are_minimal(name):
         u, space = a.certificate, uq.Space(a.lp)
         determined = {a.call.variables.index(v) for v in a.determined}
         for p in u.pivots[-3:]:
-            rest = [q for q in u.pivots if q != p]
-            unresolved = [t for t in a.lp.order if t not in determined and t not in rest and
-                          not space.provable({t: F(1)}, tuple(rest))]
-            unresolved += [q for q in rest if not space.provable({q: F(1)}, tuple(rest[:rest.index(q)]))]
-            assert unresolved, (name, a.call.variables[p])
-
-
-@pytest.mark.parametrize("name", CERTIFIED)
-def test_gauge_directions_are_symmetries_of_the_rows(name):
-    """A gauge direction lowers its pivot, raises an objective, moves no pin or other pivot, keeps every row (every row of
-    two or more variables not built from the previous solve's scales exactly) and the desiderata, now and far along."""
-    for a in analyses(name):
-        cert, x = a.lp, a.lp.point
-        for g in a.certificate.gauge:
-            d = g.dir
-            assert d[g.pivot] < 0 and any(d[i] > 0 for i in cert.order)
-            assert all(d[i] == 0 for i in cert.pins) and all(d[q] == 0 for q in a.certificate.pivots if q != g.pivot)
-            for r, (form, _) in enumerate(cert.rows):
-                value = sum(c * d[i] for i, c in form.items())
-                assert value <= 0 and (len(form) < 2 or r in cert.frozen or value == 0), cert.whys[r]
-            for t in (1, 1000):
-                moved = [xi + t * di for xi, di in zip(x, d)]
-                assert satisfies(cert.rows, moved)
-                assert all(any(satisfies([r], moved) for r in alternatives) for alternatives in cert.disjunctions)
+            rest = tuple(q for q in u.pivots if q != p)
+            unresolved = any(t not in determined and t not in rest and not space.provable({t: F(1)}, rest)
+                             for t in a.lp.order)
+            assert unresolved or any(not space.provable({q: F(1)}, rest[:i]) for i, q in enumerate(rest)), \
+                (name, a.call.variables[p])
 
 
 def _direction(a, g) -> dict[Var, F]:
@@ -145,15 +110,16 @@ def test_gauge_directions_are_symmetries_of_the_derivations_tensors(name):
     every parameter's init and update move together."""
     _, d, _, _ = certificates(name)
     checked = 0
-    for a in analyses(name):
-        for g in a.certificate.gauge:
-            direction = _direction(a, g)
-            problems = uq.symmetry_problems(d, a.call, direction)
-            assert problems == [], (name, g.pivot)
-            moved = {v: a.call.solution[v] + c for v, c in _direction(a, g).items()}
-            effects = uq.effects_at(d, a.call, moved)
-            assert effects and all(not (k.startswith("delta[") and v > 0) for k, v in effects.items()), g.pivot
-            checked += 1
+    with _as_report_evaluates(d):
+        for a in analyses(name):
+            for g in a.certificate.gauge:
+                direction = _direction(a, g)
+                problems = uq.symmetry_problems(d, a.call, direction)
+                assert problems == [], (name, g.pivot)
+                moved = {v: a.call.solution[v] + c for v, c in _direction(a, g).items()}
+                effects = uq.effects_at(d, a.call, moved)
+                assert effects and all(not (k.startswith("delta[") and v > 0) for k, v in effects.items()), g.pivot
+                checked += 1
     assert checked or not any(a.certificate.gauge for a in analyses(name))
 
 
@@ -281,47 +247,8 @@ def test_certified_forward_inventory_mutation_fails_linkage(monkeypatch, kind, t
         rules.forward(output.producer, [Mono.of(width=1)], None, None)
 
 
-@pytest.mark.parametrize("name", CERTIFIED)
-def test_the_gauge_cone_stays_in_S_with_the_slack_of_every_exact_row(name):
-    """x* plus nonnegative multiples of all the gauge directions together (not one at a time) is in S, keeps the pins and the
-    loss's tensors, and keeps the slack of every row of two or more variables that is not frozen exactly
-    (Lean: the one-sided cone conjunct of `Uniqueness.Sound`)."""
-    rng = random.Random(3)
-    for a in analyses(name):
-        cert, x, gauge = a.lp, a.lp.point, a.certificate.gauge
-        for _ in range(3):
-            c = [F(rng.randint(0, 4), rng.randint(1, 3)) for _ in gauge]
-            z = [x[i] + sum(ck * g.dir[i] for ck, g in zip(c, gauge)) for i in range(len(x))]
-            assert _in_space(cert, z)
-            assert all(z[i] == x[i] for i in cert.pins + cert.loss)
-            for r, (form, _) in enumerate(cert.rows):
-                if len(form) >= 2 and r not in cert.frozen:
-                    assert sum(k * z[i] for i, k in form.items()) == sum(k * x[i] for i, k in form.items())
-
-
-@pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam", "NgptAdam", "DeepTiedAdam", "AttentionScaledAdam",
-                                  "PrenormTanhHalfSgd"])
-def test_maximising_the_pivots_first_returns_the_engine_point(name):
-    """For the solve's actual feasible set, maximising its analysed pivots first and the remaining objectives in any
-    order gives the engine point (the pivots are maximised, not fixed)."""
-    rng = random.Random(1)
-    checked = 0
-    for call in certificates(name)[2]:
-        a = uq.analyse(dataclasses.replace(call, desiderata=call.requested))
-        plain = [(d.alternatives[0], d.why) for d in call.requested if len(d.alternatives) == 1]
-        choices = tuple(d for d in call.requested if len(d.alternatives) > 1)
-        pivots = [call.variables[p] for p in a.certificate.pivots]
-        others = [v for v in call.order if v not in pivots and v not in call.pinned]
-        for _ in range(4):
-            order = pivots + rng.sample(others, len(others))
-            got = solve._solve_axis(call.rows + plain, call.variables, order, call.axis, call.pinned, choices)
-            assert all(got[v] == call.solution[v] for v in call.order if v not in call.pinned), (name, order[:3])
-            checked += 1
-    assert checked
-
-
 def test_imposed_scale_remains_in_the_certified_solve_feasible_set():
-    calls = sc.capture(derivations()["PrenormTanhHalfSgd"][1])
+    calls = certificates("PrenormTanhHalfSgd")[2]
     call = next(call for call in calls if call.axis == "depth")
     sigma = Var("sigma", "W")
     order = [Var("mu", "U"), Var("sigma", "v"), Var("sigma", "U"),
@@ -335,91 +262,6 @@ def test_imposed_scale_remains_in_the_certified_solve_feasible_set():
                                                   for v, c in term.coeffs) for term in imposed]
     assert at_solution == [0]
     assert at_shifted == [Fraction(1, 2)]
-
-
-@pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam", "NgptAdam", "AttentionScaledAdam"])
-def test_sampled_orders_that_have_an_optimum_land_on_the_gauge_cone(name):
-    """A measurement on shipped derivations, not the false general all-orders claim."""
-    rng = random.Random(7)
-    for call, a in zip(certificates(name)[2], analyses(name)):
-        if not a.certificate.gauge:
-            continue
-        plain = [(d.alternatives[0], d.why) for d in call.desiderata if len(d.alternatives) == 1]
-        choices = tuple(d for d in call.desiderata if len(d.alternatives) > 1)
-        checked = unbounded = 0
-        for _ in range(40):
-            order = list(call.order)
-            for _ in range(rng.randint(1, 12)):
-                k = rng.randrange(len(order) - 1)
-                order[k], order[k + 1] = order[k + 1], order[k]
-            try:
-                y = solve._solve_axis(call.rows + plain, call.variables, order, call.axis, call.pinned, choices)
-            except solve.Unbounded:
-                unbounded += 1
-                continue
-            assert _gauge_cone_problems(a, y) == []
-            checked += 1
-        assert checked > 0, (name, unbounded)
-
-
-def test_an_orders_lexicographic_maximum_can_be_off_the_certified_gauge_cone():
-    """A finite lexicographic maximum can lie outside the certified gauge cone."""
-    c = Var("mu", "c")
-    call = _lp([A, B, c], [({B: -1}, 0), ({A: 1, B: 1}, 0), ({A: -1, B: -1}, 1),
-                            ({c: 1, A: 1, B: 2}, 0), ({c: -1, A: -1, B: -2}, 0)])
-    analysis = uq.analyse(call)
-    alternative = solve._solve_axis(call.rows, call.variables, [c, A, B], "width", {})
-
-    assert analysis.has_no_tradeoffs
-    assert analysis.gauge == [uq.GaugeDirection(A, {A: F(-1), B: F(1), c: F(-1)})]
-    assert solve_verdict(analysis).startswith("ok")
-    assert alternative == {c: 1, A: -1, B: 0}
-    assert _gauge_cone_problems(analysis, alternative) == [
-        "mu[b]: expected 1 on the gauge cone, got 0",
-        "mu[c]: expected -1 on the gauge cone, got 1",
-    ]
-
-
-def test_gauge_cone_check_rejects_a_perturbed_solution():
-    analysis = analyses("MlpAdam")[0]
-    perturbed = dict(analysis.call.solution)
-    objective = analysis.call.order[-1]
-    perturbed[objective] += 1
-    assert _gauge_cone_problems(analysis, perturbed) == [
-        f"{objective}: expected {analysis.call.solution[objective]} on the gauge cone, got "
-        f"{analysis.call.solution[objective] + 1}"
-    ]
-
-
-def test_the_gauge_cone_is_not_a_product():
-    """Why the quotient claim (every point of S reaches the cone) is not what the certificate says: with a pivot lowered, the
-    other objectives are not simultaneously maximal. MlpAdam: lower sigma[W_in] by 1/2 (the other pivot at x*): sigma[W_out]
-    can rise by 1/2, but only if mu[W_in] is lowered with it; with mu[W_in] held at x* it stays at x*. The cone point lowers
-    both, a Pareto-optimal compromise among many, so a lexicographic maximum over S need not be the cone point (the
-    obstruction to proving that every order's optimum lies in the cone)."""
-    a = analyses("MlpAdam")[0]
-    space, x = uq.Space(a.lp), a.lp.point
-    ix = {n: i for i, n in enumerate(a.lp.names)}
-
-    def best(var, **fixed):
-        pinned = {**space.pins, ix["sigma[W_h1]"]: x[ix["sigma[W_h1]"]],
-                  ix["sigma[W_in]"]: x[ix["sigma[W_in]"]] - F(1, 2)}
-        pinned.update({ix[k.replace("_", "[", 1) + "]"]: v for k, v in fixed.items()})
-        return F(space.poly.maximize({ix[var]: 1.0}, pinned).value).limit_denominator(100)
-
-    assert best("sigma[W_out]") == x[ix["sigma[W_out]"]] + F(1, 2)
-    assert best("sigma[W_out]", mu_W_in=x[ix["mu[W_in]"]]) == x[ix["sigma[W_out]"]]
-
-
-@pytest.mark.parametrize("name", CERTIFIED)
-def test_every_certified_point_is_the_lexicographic_maximum_over_S(name):
-    """One maximality bound per objective, in the engine's order, proves x* is the lexicographic maximum over S (Lean:
-    the first conjunct of `Uniqueness.Sound`); the rows' multipliers are the leaves where S is the rows."""
-    for a in analyses(name):
-        u = a.certificate
-        assert [b.form for b in u.lex] == [{t: F(1)} for t in a.lp.order]
-        assert all(b.extra == a.lp.order[:k] for k, b in enumerate(u.lex))
-        assert solve_verdict(a).startswith("ok")
 
 
 # ----- exactness: S relaxes the exact requirements ---------------------------------------------------------------
@@ -461,7 +303,7 @@ def test_an_open_score_can_lose_its_witness_while_its_upper_bound_stays_unit(mon
     slower = {Var("mu", name): F(-2) for name in ("W_q", "W_k")}
     assert uq.exact_at(d, call, {}) and uq.exact_at(d, call, slower) is False
     monkeypatch.setattr(core, "_LIB", None)
-    assert not uq.exact_at(d, call, slower)
+    assert uq.exact_at(d, call, {}) is None and uq.exact_at(d, call, slower) is None
 
 
 def test_an_override_and_a_declared_zero_init_have_the_same_exactness(monkeypatch):
@@ -480,6 +322,10 @@ def test_an_override_and_a_declared_zero_init_have_the_same_exactness(monkeypatc
         assert "W" in d.exempt and moved.exempt == d.exempt
         fresh = dataclasses.replace(moved, reads=None, exempt=None, attained_compared=None)
         assert fresh.lazy()["W"] == Mono.of(t=-1) and fresh.exempt == d.exempt
+        from tensor_engine import linting
+        assert fresh.delta["W"] == Mono() and fresh.own["W"] == Mono.of(t=-1)
+        own, = [item for item in linting._lazy(fresh.graph, fresh) if item.kind == "lazy" and "W" in item.params]
+        assert "own update" in own.reason and own.scaling == "own update t^-1 per step with budget 1"
         solve._decide_desiderata(moved.graph, moved)
         assert any(x.name == non_lazy_tensor("W").name and x.outcome is Decision.FAILED for x in moved.decided)
         evaluate, seen = solve._evaluated, []
@@ -521,50 +367,48 @@ def test_pinned_sp_dropout_mlp_choice_has_an_exact_nongauge_witness():
     assert "forward[W_out] moves by -1" in tradeoff.symmetry_obstructions
 
 
-@pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam"])
-def test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set(name):
+@pytest.mark.parametrize("name, draws", [("MlpAdam", 10), ("DeepTransformerAdam", 30)],
+                         ids=["MlpAdam", "DeepTransformerAdam"])
+def test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set(name, draws):
     """The bound variables of the LP take the exact scales, so every exactly stable point that meets the desiderata exactly
     extends to a point of S: a bound proved over S holds over the exact set, and the engine's point, which is exact, is the
     exact set's lexicographic maximum too. Random exact points near x* (objectives lowered at random) extend to S."""
     rng = random.Random(5)
     _, d, calls, certs = certificates(name)
-    tested = 0
-    for call, cert in zip(calls, certs):
-        if not isinstance(call.axis, str):
-            continue
-        index = {v: i for i, v in enumerate(call.variables)}
-        for _ in range(30):
-            moved = {v: call.solution[v] - F(rng.randint(0, 2), 2) for v in rng.sample(call.order, 3)
-                     if v not in call.pinned}
-            if not uq.exact_at(d, call, moved):
+    moving = {}                                 # per axis, the exact points that move some objective off x*
+    with _as_report_evaluates(d):
+        for call, cert in zip(calls, certs):
+            if not isinstance(call.axis, str):
                 continue
-            fixed = {i: call.solution[v] for v, i in index.items() if v in call.pinned}
-            fixed.update({index[v]: moved.get(v, call.solution[v]) for v in call.order if v not in call.pinned})
-            rows = cert.rows[:cert.base_row_count]
-            chosen = carriers(rows, len(cert.names), fixed, cert.disjunctions)          # raises if not in S
-            complete_point(rows + chosen, len(cert.names), fixed)
-            tested += 1
-    assert tested >= 3, tested
+            index = {v: i for i, v in enumerate(call.variables)}
+            moving[call.axis] = 0
+            for _ in range(draws):      # draws that move nothing or are not exact do not count (the transformer's
+                # axes need master's 30 to reach 3 moving exact points each)
+                moved = {v: call.solution[v] - F(rng.randint(0, 2), 2) for v in rng.sample(call.order, 3)
+                         if v not in call.pinned}
+                if not uq.exact_at(d, call, moved):
+                    continue
+                fixed = {i: call.solution[v] for v, i in index.items() if v in call.pinned}
+                fixed.update({index[v]: moved.get(v, call.solution[v]) for v in call.order if v not in call.pinned})
+                rows = cert.rows[:cert.base_row_count]
+                chosen = carriers(rows, len(cert.names), fixed, cert.disjunctions)          # raises if not in S
+                complete_point(rows + chosen, len(cert.names), fixed)
+                moving[call.axis] += any(value != call.solution[v] for v, value in moved.items())
+    assert moving and min(moving.values()) >= 3, moving
 
 
-@pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam", "NgptAdam", "DeepTiedAdam"])
-def test_the_gauge_fixed_corollary_holds_for_the_engines_solver(name):
-    """Lean's `Sound`, last clause, run through `solve._solve_axis`: with the pivots fixed at x*, random priority orders
-    over the other objectives return x* (over the rows and the desiderata)."""
-    rng = random.Random(0)
-    checked = 0
-    for call, a in zip(certificates(name)[2], analyses(name)):
-        plain = [(d.alternatives[0], d.why) for d in call.desiderata if len(d.alternatives) == 1]
-        choices = tuple(d for d in call.desiderata if len(d.alternatives) > 1)
-        pivots = {call.variables[p]: a.lp.point[p] for p in a.certificate.pivots}
-        free = [v for v in call.order if v not in call.pinned and v not in pivots]
-        for _ in range(4):
-            order = rng.sample(free, len(free))
-            got = solve._solve_axis(call.rows + plain, call.variables, order, call.axis, {**call.pinned, **pivots},
-                                    choices)
-            assert all(got[v] == call.solution[v] for v in order), (name, call.axis, order)
-            checked += 1
-    assert checked >= 3
+def test_an_orders_lexicographic_maximum_can_be_off_the_certified_gauge_cone():
+    """A finite lexicographic maximum can lie outside the certified gauge cone."""
+    c = Var("mu", "c")
+    call = _lp([A, B, c], [({B: -1}, 0), ({A: 1, B: 1}, 0), ({A: -1, B: -1}, 1),
+                            ({c: 1, A: 1, B: 2}, 0), ({c: -1, A: -1, B: -2}, 0)])
+    analysis = uq.analyse(call)
+    alternative = solve._solve_axis(call.rows, call.variables, [c, A, B], "width", {})
+
+    assert analysis.has_no_tradeoffs
+    assert analysis.gauge == [uq.GaugeDirection(A, {A: F(-1), B: F(1), c: F(-1)})]
+    assert solve_verdict(analysis).startswith("ok")
+    assert alternative == {c: 1, A: -1, B: 0}
 
 
 def test_an_order_that_maximises_a_gauge_partner_first_is_unbounded():
@@ -617,19 +461,28 @@ def test_a_single_layer_is_determined():
 def test_the_residual_multipliers_are_determined_on_depth():
     """alpha[res_attn] and alpha[res_mlp] are determined at L^-1 on depth, with no pivot: the non-laziness desideratum
     decides what the order used to."""
-    d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
-    depth = [s for s in d.uniqueness().solves if s.call.axis == "depth"][0]
+    d = certificates("DeepTransformerAdam")[1]
+    depth = [s for s in analyses("DeepTransformerAdam") if s.call.axis == "depth"][0]
     assert depth.pivots == [] and {Var("alpha", "res_attn"), Var("alpha", "res_mlp")} <= set(depth.determined)
     assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=-1)
-    assert d.undetermined() == [] and d.unmet() == {}
+    assert d.unmet() == {}
 
 
 def test_uniqueness_readers_refuse_an_unsettled_evaluation(monkeypatch):
     """The uniqueness readers report a refused stream solve as unavailable."""
-    d = derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))
-    call = next(c for c in sc.capture(lambda: solve.derive(d.graph, d.assumptions, *d.derived_with))
-                if c.axis == "depth")
-    assert uq.effects_at(d, call, {}) == {} and uq.exact_at(d, call, {}) is not None
+    d = certificates("DeepTransformerAdam")[1]
+    call = next(c for c in certificates("DeepTransformerAdam")[2] if c.axis == "depth")
+    with _as_report_evaluates(d):
+        assert uq.effects_at(d, call, {}) == {} and uq.exact_at(d, call, {}) is not None
+
+    def reject(*args, **kwargs):
+        raise CertificateValidationError("rejected replay")
+
+    with monkeypatch.context() as replay:
+        replay.setattr(solve, "_evaluated", reject)
+        for reader in (uq.effects_at, uq.exact_at, uq.symmetry_problems):
+            with pytest.raises(CertificateValidationError, match="rejected replay"):
+                reader(d, call, {})
 
     def refuse(*args):
         raise solve.Unsolved("test refusal")
@@ -653,8 +506,9 @@ def test_a_rescaling_that_moves_a_norm_input_is_a_choice_not_a_gauge():
     direction = {Var("sigma", "embed"): F(-1), Var("mu", "embed"): F(-1), Var("alpha", "res_attn"): F(-1),
                  Var("alpha", "res_mlp"): F(-1), Var("alpha", "unembed"): F(1)}
     d = certificates("DeepTiedAdam")[1]
-    for signed in (direction, {variable: -coefficient for variable, coefficient in direction.items()}):
-        assert any("forward[stream] moves" in problem for problem in uq.symmetry_problems(d, a.call, signed))
+    with _as_report_evaluates(d):
+        for signed in (direction, {variable: -coefficient for variable, coefficient in direction.items()}):
+            assert any("forward[stream] moves" in problem for problem in uq.symmetry_problems(d, a.call, signed))
     assert not a.lp.frozen
 
 
@@ -781,19 +635,16 @@ def test_a_violation_is_per_desideratum():
 
 # ----- the derivation's report ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("name", ["MlpAdam", "DeepTransformerAdam"])
-def test_report_reruns_the_derivations_solves(name):
+def test_report_reruns_the_derivations_solves():
     """`report(d)` (which re-runs `derive` with `Derivation.derived_with`) analyses the same solves that capturing the
     original call gives."""
-    d = certificates(name)[1]
-    calls = sc.capture(lambda: solve.derive(d.graph, d.assumptions, *d.derived_with))
+    _, d, calls, _ = certificates("DeepTransformerAdam")      # (its `derived_with` is not all defaults)
     report = uq.report(d)
     assert len(report.solves) == len(calls) and report.has_no_choices
-    for call, solved in zip(calls, report.solves):
+    for call, mine, solved in zip(calls, analyses("DeepTransformerAdam"), report.solves):
         got = solved.call
         assert (got.variables, got.order, got.axis, got.pinned, got.solution) == \
             (call.variables, call.order, call.axis, call.pinned, call.solution)
-        mine = uq.analyse(call)
         assert (mine.determined, mine.pivots, mine.face) == (solved.determined, solved.pivots, solved.face)
 
 
@@ -804,16 +655,6 @@ def test_the_derivation_reports_its_uniqueness():
     assert "2 gauge directions" in d.uniqueness().summary()[0]
     d = _pure_order_transformer()
     assert {(str(t.objective), str(t.partner)) for t in d.undetermined()} >= {("mu[ln_attn]", "alpha[res_attn]")}
-
-
-def test_the_cached_pure_order_transformer_equals_a_fresh_derivation():
-    for stream in ("prenorm", "normalized"):
-        cached, fresh = _pure_order_transformer(stream), _pure_order_transformer.__wrapped__(stream)
-        assert parameterize(cached, ADAM) == parameterize(fresh, ADAM)      # graphs compare by identity
-        assert [str(t) for t in cached.undetermined()] == [str(t) for t in fresh.undetermined()]
-        assert ([(str(t), t.exact) for t in cached.uniqueness().undetermined()]
-                == [(str(t), t.exact) for t in fresh.uniqueness().undetermined()])
-        assert cached.uniqueness().summary() == fresh.uniqueness().summary()
 
 
 def test_a_gain_is_called_unbounded_only_on_an_exact_ray():

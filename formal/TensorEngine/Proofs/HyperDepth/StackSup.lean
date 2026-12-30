@@ -2,7 +2,8 @@ import Mathlib.Analysis.Normed.Group.Constructions
 import TensorEngine.Proofs.HyperDepth.Leakage
 
 /-! The executed Sinkhorn stack contracts in the sup norm: each column of `Ops.sinkhorn` keeps at most
-`q = n/(n+eps)` of its sources and `Ops.hyperUpdate` mixes through those columns. -/
+`q = 1/(1 + eps/n + eps²)` of its sources (`sinkhorn_column_mass_le`; at most `n/(n+eps)`) and `Ops.hyperUpdate` mixes
+through those columns. -/
 
 open Finset
 
@@ -61,44 +62,57 @@ theorem stack_sup_le (σ q : ℝ) (hq : 0 ≤ q) (X : ℕ → Fin n → Fin d �
           rw [mul_add, hdisc, sum_range_succ, show l + 1 - 1 - l = 0 by omega, pow_succ]
           ring
 
-/-- The executed stack: Sinkhorn mixers with `eps > 0`, `iters ≥ 2` and any logits contract by `n/(n+eps)`. -/
-theorem sinkhorn_stack_sup_le {iters : ℕ} {eps σ : ℝ} (heps : 0 < eps) (hiters : 2 ≤ iters)
-    (Z : ℕ → Fin n → Fin n → ℝ) (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
-    (hX : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)) :
-    ∀ l, ‖X l‖ ≤ ((n : ℝ) / (n + eps)) ^ l * ‖X 0‖ +
-      ∑ j ∈ range l, ((n : ℝ) / (n + eps)) ^ (l - 1 - j) * ‖fun k r => σ * (c j k * b j r)‖ :=
-  stack_sup_le σ _ (by positivity) X (fun l => Ops.sinkhorn iters eps (Z l)) c b hX
-    (fun l i j => ((sinkhorn_exec_defect eps heps.le iters (Z l)).1 i j).le)
-    (fun l k => sinkhorn_column_sum_le (Fin.pos k) heps hiters (Z l) k)
-
-/-- Writes of sup norm at most `W` add at most `W (n+eps)/eps` in total (the geometric sum of the stack bound),
-so the stream collapses for any depth-scaled write. -/
-theorem sinkhorn_stack_sup_geom {iters : ℕ} {eps σ : ℝ} (heps : 0 < eps) (hiters : 2 ≤ iters)
-    (Z : ℕ → Fin n → Fin n → ℝ) (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ) (W : ℝ)
-    (hX : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l))
+/-- Writes of sup norm at most `W` under column caps `q < 1` add at most `W / (1 - q)` in total. -/
+theorem stack_sup_geom (σ q W : ℝ) (hq : 0 ≤ q) (hq1 : q < 1) (X : ℕ → Fin n → Fin d → ℝ)
+    (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
+    (hX : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (M l) (c l) (b l))
+    (hM : ∀ l i j, 0 ≤ M l i j) (hcol : ∀ l k, ∑ j, M l j k ≤ q)
     (hW : ∀ j, ‖fun k r => σ * (c j k * b j r)‖ ≤ W) :
-    ∀ l, ‖X l‖ ≤ ((n : ℝ) / (n + eps)) ^ l * ‖X 0‖ + W * ((n + eps) / eps) := by
+    ∀ l, ‖X l‖ ≤ q ^ l * ‖X 0‖ + W / (1 - q) := by
   intro l
-  set q := (n : ℝ) / (n + eps)
-  have hpos : (0 : ℝ) < n + eps := by positivity
-  have hq0 : 0 ≤ q := by positivity
-  have h1q : 1 - q = eps / (n + eps) := by simp only [q]; field_simp; ring
+  have h1 : 0 < 1 - q := by linarith
   have hW0 : 0 ≤ W := (norm_nonneg _).trans (hW 0)
-  have hgeom : ∑ i ∈ range l, q ^ i ≤ (n + eps) / eps := by
-    have hm := mul_neg_geom_sum q l
-    rw [h1q] at hm
-    rw [le_div_iff₀ heps]
-    have hql : 0 ≤ q ^ l := pow_nonneg hq0 l
-    have : eps / (n + eps) * ∑ i ∈ range l, q ^ i ≤ 1 := by linarith
-    rw [div_mul_eq_mul_div, div_le_one hpos] at this
-    linarith
+  have hgeom : ∑ i ∈ range l, q ^ i ≤ 1 / (1 - q) := by
+    rw [le_div_iff₀ h1, mul_comm, mul_neg_geom_sum]
+    linarith [pow_nonneg hq l]
   calc ‖X l‖ ≤ q ^ l * ‖X 0‖ + ∑ j ∈ range l, q ^ (l - 1 - j) * ‖fun k r => σ * (c j k * b j r)‖ :=
-        sinkhorn_stack_sup_le heps hiters Z X c b hX l
+        stack_sup_le σ q hq X M c b hX hM hcol l
     _ ≤ q ^ l * ‖X 0‖ + ∑ j ∈ range l, q ^ (l - 1 - j) * W := by
         gcongr with j
         exact hW j
     _ = q ^ l * ‖X 0‖ + W * ∑ i ∈ range l, q ^ i := by
         rw [← sum_mul, sum_range_reflect (fun i => q ^ i) l, mul_comm _ W]
-    _ ≤ q ^ l * ‖X 0‖ + W * ((n + eps) / eps) := by gcongr
+    _ ≤ q ^ l * ‖X 0‖ + W * (1 / (1 - q)) := by gcongr
+    _ = _ := by rw [mul_one_div]
+
+/-- **The executed stack under the leakage mass bound.** Sinkhorn mixers with `eps ≥ 0`, `iters ≥ 2` and any logits
+contract the sup norm by `q = 1/(1 + eps/n + eps²)` per block (`sinkhorn_column_mass_le`). -/
+theorem sinkhorn_stack_mass_le {iters : ℕ} {eps σ : ℝ} (heps : 0 ≤ eps) (hiters : 2 ≤ iters)
+    (Z : ℕ → Fin n → Fin n → ℝ) (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
+    (hX : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)) :
+    ∀ l, ‖X l‖ ≤ (1 / (1 + eps / n + eps ^ 2)) ^ l * ‖X 0‖ +
+      ∑ j ∈ range l, (1 / (1 + eps / n + eps ^ 2)) ^ (l - 1 - j) * ‖fun k r => σ * (c j k * b j r)‖ :=
+  stack_sup_le σ _ (by positivity) X (fun l => Ops.sinkhorn iters eps (Z l)) c b hX
+    (fun l i j => ((sinkhorn_exec_defect eps heps iters (Z l)).1 i j).le)
+    (fun l k => sinkhorn_column_mass_le heps hiters (Z l) k)
+
+/-- Writes of sup norm at most `W` add at most `W (1 + eps/n + eps²)/(eps/n + eps²)` (`eps > 0`). -/
+theorem sinkhorn_stack_mass_geom {iters : ℕ} {eps σ : ℝ} (heps : 0 < eps) (hiters : 2 ≤ iters)
+    (Z : ℕ → Fin n → Fin n → ℝ) (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ) (W : ℝ)
+    (hX : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l))
+    (hW : ∀ j, ‖fun k r => σ * (c j k * b j r)‖ ≤ W) :
+    ∀ l, ‖X l‖ ≤ (1 / (1 + eps / n + eps ^ 2)) ^ l * ‖X 0‖ +
+      W * ((1 + eps / n + eps ^ 2) / (eps / n + eps ^ 2)) := by
+  have hg : 0 < eps / n + eps ^ 2 := by positivity
+  have hq1 : 1 / (1 + eps / n + eps ^ 2) < 1 := by rw [div_lt_one (by positivity)]; linarith
+  have he : W / (1 - 1 / (1 + eps / n + eps ^ 2)) = W * ((1 + eps / n + eps ^ 2) / (eps / n + eps ^ 2)) := by
+    rw [add_assoc]
+    generalize eps / n + eps ^ 2 = g at hg ⊢
+    rw [show 1 - 1 / (1 + g) = g / (1 + g) by field_simp; ring, div_div_eq_mul_div, mul_div_assoc]
+  intro l
+  rw [← he]
+  exact stack_sup_geom σ _ W (by positivity) hq1 X _ c b hX
+    (fun l i j => ((sinkhorn_exec_defect eps heps.le iters (Z l)).1 i j).le)
+    (fun l k => sinkhorn_column_mass_le heps.le hiters (Z l) k) hW l
 
 end TensorEngine.HyperDepth

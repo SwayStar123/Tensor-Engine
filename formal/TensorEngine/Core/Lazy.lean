@@ -10,19 +10,53 @@ open TensorEngine.Rules TensorEngine.Solver
 def memberName (key site : String) : String :=
   s!"{(Generated.readingsAt.lookup key).getD key} at {site}"
 
-def statedMember (c : Cert) (name : String) : Bool :=
-  c.stated.contains name && (c.decided.lookup name).isNone
-
 def nonLazyPremise (g : GOp) : String := memberName "non_lazy" g.out
 
-/-- Unqualified failure is structural. A malformed projection cannot excuse a failure. -/
-def failedHere (c : Cert) (g : GOp) : Bool :=
-  (c.decided.lookup (nonLazyPremise g)).any fun how =>
-    how == "failed" || how.startsWith "failed:" && how != "failed:-" &&
-      ((how.dropPrefix "failed:").toString.splitOn "|").any fun w =>
-        match Protocol.pctDecode w with
-        | .error _ => true
-        | .ok rates => Protocol.pctEncode rates != w || (Protocol.parseMono rates).toOption.all (· == c.weights)
+/-- Compare directions up to positive rescaling, without rescaling the LP, its point or product pins. -/
+def rayKey (w : Exp) : Exp :=
+  w.map fun (a, q) => (a, q / (w.headD ("", 1)).2)
+
+/-- A nonempty list of individually escaped vectors, never the default empty projection. -/
+def scopeKeys (s : String) : Option (List Exp) := do
+  let ks ← (s.splitOn "|").mapM fun token => do
+    let rates ← (Protocol.pctDecode token).toOption
+    guard (Protocol.pctEncode rates == token)
+    return rayKey (← (parseWeights rates).toOption)
+  guard (!ks.isEmpty)
+  return ks
+
+/-- Global, site disclosure, or per-ray permission. Only member records use this check. -/
+def singleMode (c : Cert) (name : String) : Bool :=
+  let site := c.statedAt.any (·.1 == name)
+  let ray := c.statedOn.any (·.1 == name)
+  !(c.stated.contains name && (site || ray) || site && ray)
+
+/-- Validate the entire record independently of the current solve. A failed-only record
+    (possibly with a site disclosure) permits no direction. -/
+def scopedRecord (c : Cert) (name : String) : Option (List Exp × List Exp) := do
+  let [(_, how)] := c.decided.filter (·.1 == name) | none
+  guard (how.startsWith "failed:" && !c.stated.contains name)
+  let failures ← scopeKeys (how.dropPrefix "failed:").toString
+  let permits ← match c.statedOn.filter (·.1 == name) with
+    | [] | [(_, "-")] => some []
+    | [(_, rates)] => scopeKeys rates
+    | _ => none
+  guard (decide (failures ++ permits).Nodup)
+  return (failures, permits)
+
+/-- `none` blocks even an independent witness. Otherwise the bit permits a *premise*, not an
+    attainment. A conditional statement must pair with a single well-formed failure record. -/
+def memberStatus (c : Cert) (name : String) : Option Bool := do
+  guard ((parseWeights c.weights.toStr).toOption == some c.weights && singleMode c name)
+  if (c.decided.filter (·.1 == name)).isEmpty && (c.statedOn.filter (·.1 == name)).isEmpty then
+    return c.stated.contains name
+  let (failures, permits) ← scopedRecord c name
+  guard (!failures.contains (rayKey c.weights))
+  return permits.contains (rayKey c.weights)
+
+def statedMember (c : Cert) (name : String) : Bool := memberStatus c name == some true
+
+def failedHere (c : Cert) (name : String) : Bool := (memberStatus c name).isNone
 
 /-- A forward scale variable term `t` reads with a negative coefficient. -/
 def negativeF (c : Cert) (t : Exp) : Option Nat :=
@@ -58,7 +92,7 @@ def ownPaths (c : Cert) (l : Lazy) : Option (List Source) :=
     | _ => some []
 
 /-- Why op `g` is not shown covered by the non-laziness desideratum (`none`: it is). -/
-def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) : Option Rejection :=
+def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) (checkPath := true) : Option Rejection :=
   let gap := fun reason => some (Rejection.mk "desideratum coverage"
     s!"the core does not show the desideratum covers {g.out}: {reason}")
   let unread := l.calls.find? fun k => match rs.getD k (.error (.other "")) with
@@ -71,7 +105,7 @@ def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) : Option Reject
   else if l.reruns.any (·.dropped) then gap "its own change drops a part"
   else if l.reruns.any (!·.attained) then gap "a rerun at its inputs' exact scales is not shown attained"
   -- An assumed update does not establish that the engine imposed a lower bound.
-  else if (ownPaths c l).isNone then
+  else if checkPath && (ownPaths c l).isNone then
     some ⟨"update attained",
       s!"{g.out}'s own change reads its update as attained (solve.unattained_gradients finds the weak ones): no \
       core fact checker"⟩
@@ -81,9 +115,10 @@ def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) : Option Reject
 abbrev Entry := Checked (String × Row)
 
 /-- Select one complete alternative, including both rows of a minimum. -/
-def lazyChoice (c : Cert) (g : GOp) (why : Option Rejection) : Option (List (List Row)) → List Entry
+def lazyChoice (c : Cert) (g : GOp) (why : Option Rejection) (dropped : Bool) : Option (List (List Row)) → List Entry
   | none => [.error (.other s!"the non-lazy row of {g.out} is not along {c.axis}")]
-  | some [] => []
+  | some [] =>
+    if dropped then [.error ⟨"desideratum coverage", s!"the lower replay dropped the change of {g.out}"⟩] else []
   | some (first :: rest) =>
     let what := s!"the non-lazy row of {g.out}"
     let entries := fun (rows : List Row) => rows.map fun r => Except.ok (what, r)
@@ -93,8 +128,9 @@ def lazyChoice (c : Cert) (g : GOp) (why : Option Rejection) : Option (List (Lis
       | some e => [.error (e.prefixed s!"x* misses {what}, and ")]
       | none => entries first
 
-/-- What a justified row read: the claims, their premises and the substitution fragment bit. -/
-abbrev Read := List String × List Source × Bool
+/-- What a justified row read: the claims, each pinned to the side it is credited for or read on the row's (`reread`),
+    their premises and the substitution fragment bit. -/
+abbrev Read := List (String × Option Generated.Side) × List Source × Bool
 
 abbrev LazyRead := Unit → Nat → GOp → Checked (List Lazy)
 
@@ -108,7 +144,7 @@ def lazyCovers (c : Cert) (replays : List Replay) (j : Nat) (g : GOp) (l : Lazy)
   let claims := (read.flatMap (·.used)).eraseDups
   if let some e := unstated c j (restsOn c j .change claims) then throw e
   let premises := (restsOn c j .change claims).map (·.2) ++ read.flatMap (·.premises)
-  pure (claims, ((premises ++ l.exactPremises).map fun premise => { premise }) ++ (ownPaths c l).getD [],
+  pure (reread c j .change claims, ((premises ++ l.exactPremises).map fun premise => { premise }) ++ (ownPaths c l).getD [],
     read.all (·.frag))
 
 /-- A listed non-lazy row must be implied by every alternative: here we require just one alternative. -/

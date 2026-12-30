@@ -25,7 +25,7 @@ split) and the rows alone do not.
     gauge cone, with the exact rows' slack kept). No all-orders claim follows; see the counterexample in
     `tests/test_uniqueness.py`.
 
-    A **choice**: a pivot that no symmetry moves and that is not itself determined by the others. Lowering it raises a
+    A **choice**: a pivot with no certified gauge that is not itself determined by the others. Lowering it raises a
     later objective: a trade-off the constraints do not decide, which the order does (alpha = 1 against alpha = 1/2
     without the non-laziness desideratum). A `Tradeoff` reports the choice with the objective it competes with and a
     witness point, checked exact (`exact_at`: stable with no loss of evidence relative to x*); a choice whose
@@ -88,7 +88,7 @@ def axis_name(axis: str | dict) -> str:
 @dataclass
 class Tradeoff:
     """A choice the priority order makes: lowering the pivot ``objective`` raises ``partner`` above x*, and no
-    symmetry or bound fixes either (it is not a gauge)."""
+    certified gauge or bound fixes either. A tensor symmetry need not preserve every held alternative."""
     axis: str | dict
     objective: Var                         # the pivot that is lowered
     partner: Var                           # an objective that rises when it is
@@ -335,7 +335,7 @@ def _direction(space: Space, pivots: list[int], p: int, reads: list[int]) -> lis
     saturating op's knee: a rescaling moves what they see), negative on ``p``, positive on some
     other objective (it is compensated: a direction that only lowers ``p`` is no symmetry), every row with two or more
     variables kept exactly (a row of one variable, a bound on one tensor's scale, may gain slack; so may the rows
-    built from the previous solve's scales, `Certificate.frozen`), one alternative of every disjunction that holds
+    built from the previous solve's scales, `Certificate.frozen`), every alternative of each disjunction that holds
     at x* kept: HiGHS's least-l1 proposal made exact (no minimality is claimed). None if exact Farkas witnesses show
     there is none."""
     n, cert, x = space.n, space.cert, space.x
@@ -566,28 +566,7 @@ def _along(derivation, call: sc.LexSolve):
     the solve's variables) to the `solve.evaluate` of those scales as exponents of one variable ``t``."""
     axis = call.axis
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
-    d = derivation
-    graph = d.graph.along(weights)
-    d._structure()
-    reads = solve._project_reads(d.reads, weights)
-    assumptions = solve._along_assumptions(d.assumptions, weights, d.graph, graph)
-
-    def evaluate(solution: dict[Var, Fraction]):
-        def mono(var):
-            return Mono.from_dict({"t": solution[var]})
-        solved = {}
-        for name, p in graph.params.items():
-            sigma = None if d.params[name].sigma is None else mono(Var("sigma", name))
-            grown = d.scales[name].grown if p.pretrained else None
-            solved[name] = solve._scales(p, sigma, mono(Var("mu", name)) if p.trainable else None,
-                                         None if grown is None else solve.along_scale(grown, weights))
-        factors = {op.output.name: mono(Var("alpha", op.output.name)) for op in graph.free_scales}
-        with provenance.scoped(provenance.zero_set(d)):
-            point = solve._evaluated(graph, solved, assumptions, factors)
-        point.reads, point.exempt, point.attained_compared = reads, d.exempt, d.attained_compared
-        return point, solved, factors
-
-    return graph, assumptions, evaluate
+    return solve._ray_evaluator(derivation, weights)
 
 
 def effects_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> dict[str, Fraction] | None:
@@ -598,6 +577,8 @@ def effects_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> dic
     try:
         base, _, _ = evaluate(call.solution)
         alt, _, _ = evaluate({**call.solution, **point})
+    except CertificateValidationError:
+        raise
     except (solve.DerivationError, KeyError):
         return None
     effects = {}
@@ -620,6 +601,9 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
     """Check a candidate point of S on this ray. An exact alternative has no stability issues and no
     worse shortfall than the original point in any individual upper or witness comparison. This does
     not establish an open comparison at either point. None if the alternative does not evaluate."""
+    if not solve.core_available() or not derivation.settled:
+        return None
+
     def comparisons(d):
         # The certificate still requires the witness rows. An open regime can lose its witness without
         # losing its upper bound, and own and total change need not lose their witnesses together.
@@ -641,19 +625,21 @@ def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool 
                         yield (part, name, "witness"), None if witness is None else witness + gain - target
 
     def levels(d):
-        return {key: min(0, value.get("t")) for key, value in comparisons(d) if value is not None}
+        return {key: value.min(Mono()) for key, value in comparisons(d) if value is not None}
 
     with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
         try:
             _, _, evaluate = _along(derivation, call)
             base, _, _ = evaluate(call.solution)
             moved, _, _ = evaluate({**call.solution, **point})
+        except CertificateValidationError:
+            raise
         except (solve.DerivationError, KeyError):
             return None
         if moved.issues:
             return False
         previous, candidate = levels(base), levels(moved)
-        return all(key in candidate and candidate[key] >= level for key, level in previous.items())
+        return all(key in candidate and solve.core_le(level, candidate[key]) is True for key, level in previous.items())
 
 
 def _forward_term_problem(op, before, after, before_output, after_output) -> str | None:
@@ -674,6 +660,8 @@ def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fracti
     try:
         base = evaluate(call.solution)
         alt = evaluate({**call.solution, **{v: call.solution[v] + c for v, c in direction.items()}})
+    except CertificateValidationError:
+        raise
     except (solve.DerivationError, KeyError) as error:
         return [f"does not evaluate: {error}"]
     derivation.degenerate()                     # fills `reads` for a derivation built by `evaluate`

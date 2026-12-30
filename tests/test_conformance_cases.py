@@ -188,7 +188,7 @@ def test_primitive_case(kind, axis, opt):
     range: exactly those of `SHALLOW`)."""
     checks, d = _case_run(kind, axis, opt)
     case = _cases()[kind]
-    crossed = first_step_crossed(d, _optimizer(opt), axis, dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS))
+    crossed = first_step_crossed(d, _optimizer(opt), axis, case.run_kwargs(axis).get("ratios", validate.DEFAULT_RATIOS))
     labels = {c.name: _alignment_label(c) for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated}
     unaligned = {("own", name) for name, label in labels.items() if label in ("refuted", "undecided")}
     assert {name for name, label in labels.items() if label == "undecided"} == UNDECIDED.get((kind, axis, opt), set())
@@ -222,7 +222,7 @@ def _executed_overlaps(d, case, axis, opt, names) -> dict:
     """Per class of ``names`` (`_blocks`), nu per ratio and seed from its use's input on each executed first step: per
     member block, the explicit overlap matrix less its mean over the own terms, the largest over the blocks; the graph
     built and fed as `validate.measure` builds it."""
-    kwargs = dict(case.kwargs)
+    kwargs = case.run_kwargs(axis)
     graph, rules = d.graph, parameterize(d, _optimizer(opt))
     found = {name: [] for name in names}
     for ratio in kwargs.get("ratios", validate.DEFAULT_RATIOS):
@@ -277,7 +277,7 @@ def test_primitive_case_alignment_verdicts_are_the_executed_inputs(kind, axis, o
     own = {c.name: c for c in checks if c.quantity == "own" and FIRST_STEP_ALIGNMENT in c.stated
            and _alignment_label(c) is not None}
     names = [name for name in own if _blocks(d, name) is not None]
-    ratios = dict(case.kwargs).get("ratios", validate.DEFAULT_RATIOS)
+    ratios = case.run_kwargs(axis).get("ratios", validate.DEFAULT_RATIOS)
     nus = _executed_overlaps(d, case, axis, opt, names)
     level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
 

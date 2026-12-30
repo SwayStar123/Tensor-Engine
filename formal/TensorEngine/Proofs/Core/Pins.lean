@@ -15,7 +15,8 @@ def Given (c : Cert) (i : Nat) : Prop :=
 /-- The unique earlier solve along the axis settles this very variable and contributes its weighted exponent. -/
 def Factor (prior : List Solved) (c : Cert) (i : Nat) (aw : String × Rat) (q : Rat) : Prop :=
   ∃ s v, prior.filter (fun t => t.cert.weights == [(aw.1, 1)]) = [s] ∧ sameGraph c s.cert = true ∧
-    c.vars[i]? = some v ∧ s.cert.vars[i]? = some v ∧ i ∈ s.settled ∧ q = aw.2 * s.cert.lp.at i
+    obligations c = obligations s.cert ∧ c.vars[i]? = some v ∧ s.cert.vars[i]? = some v ∧
+    i ∈ s.settled ∧ q = aw.2 * s.cert.lp.at i
 
 /-- On this ray only: one factor per weight, with the exponents adding to the pinned value. -/
 def Product (prior : List Solved) (c : Cert) (i : Nat) : Prop :=
@@ -37,10 +38,9 @@ private theorem part_ok (hv : c.vars[i]?.isSome) (aw : String × Rat) (q : Rat)
       · cases h
       · rename_i hi
         have graph : sameGraph c s.cert = true := by simpa using hg
-        have vars : c.vars = s.cert.vars := by
-          simp only [sameGraph, Bool.and_eq_true] at graph
-          exact beq_iff_eq.mp graph.1
-        exact ⟨s, v, hs, graph, hv, vars ▸ hv, by simpa using hi, (Except.ok.inj h).symm⟩
+        have ids := graph
+        simp only [sameGraph, Bool.and_eq_true, beq_iff_eq] at ids
+        exact ⟨s, v, hs, graph, ids.2.1.1.1.2, hv, ids.1 ▸ hv, by simpa using hi, (Except.ok.inj h).symm⟩
   · cases h
 
 /-- A justified pin is listed once and is no step's target. -/

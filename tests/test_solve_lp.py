@@ -581,6 +581,17 @@ def test_joint_witness_shortages_do_not_survive_rejection_of_the_whole_vector(mo
             raise ScaleTooComplex("probe limit")
         return evaluate(graph, scales, *args, **kwargs)
 
+    # A boundary sample is labelled like an axis, but its diagnostic still belongs to the joint trial.
+    couplings = solve._couplings
+    boundary = solve.ray_label({"positions": F(1), "width": F(0)})
+    assert boundary == "positions=1"
+
+    def sampled(*args, **kwargs):
+        result = couplings(*args, **kwargs)
+        kwargs["opened"].add(boundary)
+        return result
+
+    monkeypatch.setattr(solve, "_couplings", sampled)
     monkeypatch.setattr(solve, "_evaluated", capped)
     kept = derive()
     assert not kept.coupled and kept.open_rays == {"width=1"}
@@ -689,6 +700,26 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
     for label in d.enforced.get("non_lazy", ()):
         rates = {axis: F(rate) for axis, rate in (item.split("=") for item in label.split(", "))}
         assert d.params["weight"].mu.at(rates) == max(-bound.at(rates) for bound in bounds) < -max(rates.values())
+
+
+def test_a_joint_only_witness_gap_keeps_the_stable_order_point():
+    """mu <= 0. The sufficient row mu <= -min(a,b) has a feasible, strictly
+    smaller optimum only on the joint ray. The full term is unit at mu = 0."""
+    from dataclasses import replace
+    v = Var("mu", "W")
+    rows = [(Affine.var(v), "stability")]
+    witnesses = tuple(Affine.var(v) + Mono.of(**{axis: 1}) for axis in ("a", "b"))
+    row = replace(witnessed("non_lazy", witnesses, "partial"), possible=(Affine.var(v),))
+    diagonal = {"a": F(1), "b": F(1)}
+    assert solve._solve_axis(rows, [v], [v], diagonal, {}, (row,))[v] == -1
+    assert solve._solve_axis(rows, [v], [v], diagonal, {}, (row.necessary(),))[v] == 0
+    opened, bound = set(), []
+    maps, _, _, _, _ = solve._couplings(
+        Graph(), rows, (), lambda w: (), [v], [v], list(diagonal), {v: dict.fromkeys(diagonal, F(0))},
+        lambda *_: {}, lambda p, w: SimpleNamespace(params={}, mu=p[v]["t"], limit=-min(w.values())),
+        lambda: (row,), lambda d, w: ("non_lazy",) if d.mu > d.limit else (),
+        needs_enforcement=lambda d, w: d.mu > 0, opened=opened, bound=bound)
+    assert not maps and not bound and opened == {"a=1, b=1"}
 
 
 def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):

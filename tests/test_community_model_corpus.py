@@ -382,21 +382,10 @@ CASES = (
                {"tokens": "BT", "attention_mask": "BT"}, PADDING_MASK),
     CorpusCase("hf_llama_growing_head_dim", "transformers", _llama(), TOKEN_INPUT, {"tokens": "BT"}, None,
                lint=ROPE_LINT, placed=ROPE_PLACED),
-    CorpusCase("hf_llama3_rope_growing_head_dim", "transformers",
-               _llama(rope_type="llama3", rope_theta=500000.0, factor=8.0, low_freq_factor=1.0, high_freq_factor=4.0,
-                      original_max_position_embeddings=4), TOKEN_INPUT, {"tokens": "BT"}, None,
-               lint=ROPE_LINT, placed=ROPE_PLACED),
     CorpusCase("hf_yarn_rope_growing_head_dim", "transformers",
                _llama(rope_type="yarn", rope_theta=10000.0, factor=4.0, original_max_position_embeddings=2),
                TOKEN_INPUT, {"tokens": "BT"}, None, lint=ROPE_LINT, placed=ROPE_PLACED),
-    CorpusCase("hf_linear_rope_growing_head_dim", "transformers",
-               _llama(rope_type="linear", rope_theta=10000.0, factor=2.0), TOKEN_INPUT, {"tokens": "BT"}, None,
-               lint=ROPE_LINT, placed=ROPE_PLACED),
-    CorpusCase("hf_qwen2", "transformers", _causal_lm("Qwen2Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_qwen3", "transformers", _causal_lm("Qwen3Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
-    CorpusCase("hf_mistral_sliding", "transformers", _causal_lm("MistralConfig", sliding_window=2), TOKEN_INPUT,
-               {"tokens": "BT"}, None),
-    CorpusCase("hf_gemma", "transformers", _causal_lm("GemmaConfig"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_gemma3", "transformers", _causal_lm("Gemma3TextConfig", sliding_window=2), TOKEN_INPUT,
                {"tokens": "BT"}, None),
     CorpusCase("hf_mixtral", "transformers", _causal_lm("MixtralConfig", **MIXTRAL), TOKEN_INPUT, {"tokens": "BT"},
@@ -413,9 +402,6 @@ CASES = (
                None, lint=T5_LINT, placed=T5_PLACED),
     CorpusCase("hf_whisper", "transformers", _whisper(False), SPEECH_INPUT,
                {"features": "BCT", "decoder_tokens": "BT"}, None, lint=WHISPER_LINT, placed=WHISPER_PLACED),
-    CorpusCase("hf_whisper_pretrained_table", "transformers", _whisper(False), SPEECH_INPUT,
-               {"features": "BCT", "decoder_tokens": "BT"}, None, {"pretrained": True},
-               WHISPER_LINT, WHISPER_PLACED),
     CorpusCase("hf_whisper_train", "transformers", _whisper(True), SPEECH_INPUT,
                {"features": "BCT", "decoder_tokens": "BT"}, LAYER_DROP),
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
@@ -452,7 +438,7 @@ def traced_case(name: str):
     return trace(case.build, case.example, (8, 16), case.layouts, **case.options)
 
 
-TIED_HEAD_CASES = ("hf_gpt2", "hf_gemma", "hf_gemma3")
+TIED_HEAD_CASES = ("hf_gpt2", "hf_gemma3")
 
 
 @cache

@@ -43,10 +43,11 @@ def inverse : Form → Form
   | .lit q => .lit (1 / q)
   | a => unary .inv a
 
-def scale (a : Form) (q : Rat) : Form := match a with
-  | .lit p => .lit (p * q)
-  | .binary .times x (.lit p) _ => ordered .times x (.lit (p * q))
-  | _ => ordered .times a (.lit q)
+def scale (a : Form) (q : Rat) : Form :=
+  if q = 1 then a else match a with
+    | .lit p => .lit (p * q)
+    | .binary .times x (.lit p) _ => if p * q = 1 then x else ordered .times x (.lit (p * q))
+    | _ => ordered .times a (.lit q)
 
 def times : Form → Form → Form
   | .lit q, b => scale b q
@@ -78,6 +79,8 @@ def step (t : Valued) (f : Nat → Option Form) (n : Nat) : Option Form :=
     | _ => none
   | .co _ name [a] => do one (← f a) (← Fn.ofName name)
   | .co _ name [a,b] => do two (← f a) (← f b) (← Fn.ofName name)
+  -- a broadcast: a pure copy reads its operand at its own coordinate
+  | .move _ [(a, [], .copy)] => f a
   | .ein ls [a,b] => do
     return unary (.reduce .sum (t.summed ls [a,b])) (times (← f a) (← f b))
   | .red _ over a _ => match t.val n with

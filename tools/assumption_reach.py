@@ -166,7 +166,8 @@ def assess(derivation, rules_list, model: str, runs: dict[str, CheckRun]) -> dic
         if o.outcome in (Decision.DERIVED, Decision.BOUNDED) and o.name not in decided_only():
             family(o.name)
     return {"stated": describe(rests_on(derivation, rules_list), model, runs),
-            "decided": [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason} for o in decided],
+            "decided": [{"name": o.name, "outcome": o.outcome.value, "reason": o.reason,
+                         **({"ray": o.ray} if o.ray is not None else {})} for o in decided],
             "deduplicated": deduplicated(derivation)}
 
 
@@ -293,7 +294,8 @@ def report(dump: dict[str, dict], golden_only: bool) -> str:
     decided: dict[tuple, int] = defaultdict(int)
     for data in dump.values():
         for o in data["decided"]:
-            decided[o["name"], o["outcome"], o["reason"]] += 1
+            reason = o["reason"] + (f" on {o['ray']}" if "ray" in o else "")
+            decided[o["name"], o["outcome"], reason] += 1
     dropped: dict[str, dict] = defaultdict(lambda: {"models": set(), "pairs": set(), "parents": set()})
     for model, data in dump.items():
         for e in data["deduplicated"].values():
