@@ -203,7 +203,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     for i, mode in enumerate(("cold", "warm", "plant", "no_lines", "off"), 2):
         (suite / f"test_w{i}.py").write_text("from tests.plants.map_mode import probe\n"
                                            f"def test_run(monkeypatch): probe({mode!r}, monkeypatch)\n")
-    for case in ("invalidations", "forked", "root_change"):
+    for case in ("invalidations", "forked", "root_change", "library_reader"):
         (suite / f"test_{case}.py").write_text(f"from tests.plants.map_mode import {case} as test_{case}\n")
 
     setup = ("from tests.plants import map_mode as m\nfolder = m.tempfile.TemporaryDirectory(dir=m.read_stamp.REPO)\n"
@@ -216,7 +216,8 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
         "import functools\nfrom tests import map_mode\n@functools.cache\ndef early(): return True\n"
         "assert early()\nearly.__wrapped__.__module__ = 'tests.early'\nmap_mode._watch(early)\ndef test_hit(): assert early()\n")
 
-    for case in ("threaded", "scoped"):
+    setup += "path.with_name('second').write_text('b')\n"
+    for case in ("threaded", "scoped", "delegated"):
         (suite / f"test_{case}.py").write_text(setup + "m.prewarm(path)\n"
                                               f"def test_hit(): assert m.{case}(path) == 'a'\n")
 
@@ -232,23 +233,23 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     # Keep a next item for each probe: the final item skips schedule.unit_of(nextitem).
     modes = sorted(suite.glob("test_w*.py"))
     units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
-                modes[:3] + [suite / f"test_{name}.py" for name in ("import", "child", "unknown", "threaded", "scoped")])
+                modes[:3] + [suite / f"test_{name}.py" for name in ("import", "child", "unknown", "threaded", "scoped", "delegated")])
     units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py"
-                                              for name in ("invalidations", "forked", "root_change")]))
+                                              for name in ("invalidations", "forked", "root_change", "library_reader")]))
     one, two, three = (units[f"test_{name}.py"] for name in ("one", "two", "three"))
     assert "tests/schedule.py" in one and "tests/schedule.py" in two
     assert "tests/child_process.py" in one and "tests/child_process.py" not in two
     assert "tests/slope_null.py" in one and "tests/slope_null.py" in three
     cold, warm, plant, no_lines, off = (set(units[f"test_w{i}.py"]) for i in range(2, 7))
-    assert {"tensor_engine/solve.py", "docs/todo.md", "tests/slope_null.py"} <= off
-    for case in ("forked", "child", "unknown", "scoped", "threaded", "root_change", "invalidations"):
+    assert {"tensor_engine/solve.py", "docs/todo.md", "README.md", "tests/slope_null.py"} <= off
+    for case in ("forked", "child", "unknown", "scoped", "threaded", "delegated", "root_change", "invalidations"):
         assert "*" in units[f"test_{case}.py"]
     assert cold == off
     assert warm == off == no_lines
     lines = {name: int((tmp_path / name).read_text(), 16) for name in ("cold", "warm", "no_lines", "off")}
     assert lines["cold"] == lines["warm"] == lines["off"] != 0
     assert lines["no_lines"] == 0
-    assert {"tensor_engine/solve.py", "docs/todo.md", "tests/slope_null.py"} <= off - plant
+    assert {"tensor_engine/solve.py", "docs/todo.md", "README.md", "tests/slope_null.py"} <= off - plant
 
 
 def test_a_read_outside_any_unit_is_its_reading_modules(monkeypatch):

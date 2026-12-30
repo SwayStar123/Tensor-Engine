@@ -36,11 +36,20 @@ class Input:
         return self.depth
 
 
+_table = {}
+
+
+def lookup():
+    if not _table:
+        _table["read"] = (read_stamp.REPO / "README.md").read_text()
+    return _table["read"]
+
+
 def compute(data):
     from tensor_engine import ADAM, derive_for
     from tensor_engine.model_zoo.models import mlp
     compute.calls += 1
-    assert indirect() > 0
+    assert indirect() > 0 and lookup()
     return len(derive_for(mlp(depth=data.size), ADAM).params)
 
 
@@ -53,6 +62,7 @@ def probe(mode, monkeypatch):
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
     data = Input()
     if mode == "cold":
+        assert lookup()
         assert data.size == 0    # producer has a filled argument memo; consumer doesn't
     if mode == "off":
         monkeypatch.setattr(disk_cache, "ROOT", None)
@@ -102,11 +112,11 @@ def invalidations(tmp_path, monkeypatch):
         path.write_text("before")
         assert shared(path) == "before"
         entry, = tmp_path.rglob("*.pkl")
+        derive_cache.store(entry, False, "without attribution", ())
+        assert shared(path) == "before"
+        assert entry.read_bytes().startswith(derive_cache.MAPPED)
         path.write_text("changed")
         assert shared(path) == "changed"
-        derive_cache.store(entry, False, "without attribution", ())
-        assert shared(path) == "changed"
-        assert entry.read_bytes().startswith(derive_cache.MAPPED)
         path.with_name("builder.py").write_text(
             "from pathlib import Path\ndef rewrite(path):\n    value = Path(path).read_bytes()\n"
             "    Path(path).write_text('disk edit')\n    return value\n"
@@ -187,9 +197,14 @@ def scoped(path):
     return fact(path)
 
 
+threaded = functools.cache(read)
+other = functools.cache(read)
+
+
 @functools.cache
-def threaded(path):
-    return read(path)
+def delegated(path):
+    with ThreadPoolExecutor(1) as pool:
+        return pool.submit(path.read_text).result()
 
 
 def prewarm(path):
@@ -197,6 +212,8 @@ def prewarm(path):
         assert fact(path) == scoped(path) == "a"
     with ThreadPoolExecutor(1) as pool:
         assert pool.submit(threaded, path).result() == "a"
+    assert other(path.with_name("second")) == "b"
+    assert delegated(path) == "a"
 
 
 def root_listing(name):
@@ -216,3 +233,22 @@ def root_change(tmp_path, monkeypatch):
         readers = [derive_cache.wrap(f) for f in (root_listing, inherited)]
         assert all(reader(name) for reader in readers)
     assert not any(reader(name) for reader in readers)
+
+
+def use_reader(path):
+    return use_reader.reader(path)
+
+
+def library_reader(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    use_reader.reader = functools.cache(Path.read_text)
+    with tempfile.TemporaryDirectory(dir=read_stamp.REPO) as folder:
+        path = Path(folder) / "data"
+        path.write_text("a")
+        assert use_reader.reader(path) == "a"
+        shared = derive_cache.wrap(use_reader)
+        assert shared(path) == "a"
+        path.write_text("changed")
+        use_reader.reader.cache_clear()
+        assert shared(path) == "changed"

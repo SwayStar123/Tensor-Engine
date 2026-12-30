@@ -31,6 +31,7 @@ import os
 import pkgutil
 import sys
 import tempfile
+import threading
 import weakref
 from collections.abc import Mapping
 from contextlib import contextmanager
@@ -97,6 +98,7 @@ _import_reads: dict[str, set[str]] = {}     # reader module: what it read outsid
 _fillers = weakref.WeakKeyDictionary()     # functools wrapper -> union of earlier filling buckets
 _owner = None
 _bodies = set()
+_untraced = set()    # cache bodies called off the collection thread
 _loading = None     # outermost import-time cache fill: (frame, observations, counts, property memo)
 _namespaces: dict[str, tuple[dict, dict]] = {}  # engine module: (its namespace, copies of its containers) after import
 CONTAINERS = (dict, list, set, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)
@@ -204,12 +206,14 @@ def _session() -> coverage.Coverage:
     return coverage.Coverage(data_file=None, config_file=False, include=[f"{ROOT}{top}{os.sep}*" for top in OWN])
 
 
-def _watch(wrapper):
+def _watch(wrapper, creator=None):
     """Keep sight of caches across gc.freeze, and count hits and misses even across cache_clear."""
     function = getattr(wrapper, "__wrapped__", None)
     while isinstance(function, functools.partial):
         function = function.func
     module = getattr(function, "__module__", "") or ""
+    if module.split(".", 1)[0] not in OWN:
+        module = creator or ""
     if module.split(".", 1)[0] not in OWN or module in MACHINERY and module != "tests.cached":
         return
     if wrapper in _fillers:
@@ -248,7 +252,10 @@ def _watch_caches():
     def updated(*args, **kwargs):
         wrapper = original(*args, **kwargs)
         if type(wrapper) is functools._lru_cache_wrapper:
-            _watch(wrapper)
+            frame = sys._getframe(1)
+            while frame and frame.f_globals.get("__name__") == "functools":
+                frame = frame.f_back
+            _watch(wrapper, frame.f_globals.get("__name__") if frame else None)
         return wrapper
     functools.update_wrapper = updated
 
@@ -265,13 +272,21 @@ def _unwatch_caches():
 def _tally(*, opening=False, outer=None):
     """Hold existing wrappers until their last hit is counted. An unexplained miss (e.g. on another
     collection thread) has no reliable history. The opening call itself already counted one miss."""
-    counts = {}
+    counts, pending = {}, []
     for cache, (totals, history, code) in _fillers.items():
         info = cache.cache_info()
         misses = totals[1] + info.misses
-        if opening and misses > totals[2] + int(outer is not None and code is outer):
+        if code in _untraced:
             history.complete = False
+        if opening and misses > totals[2]:
+            if outer is not None and code is outer and misses == totals[2] + 1:
+                pending.append(history)
+            else:
+                history.complete = False
         counts[cache] = totals[0] + info.hits, misses
+    if len(pending) > 1:    # same body on different wrappers: cannot identify the opening miss
+        for history in pending:
+            history.complete = False
     return counts
 
 
@@ -299,11 +314,20 @@ def _share(record, before, outer=None):
         if hits > old_hits:
             record.merge(history)
         # The outer miss has already been counted on entry to the wrapped function.
-        if misses > old_misses or outer is not None and code is outer:
+        if misses > old_misses or outer is not None and code is outer and misses > totals[2]:
             totals[2] = misses
             filled.append(history)
     for history in filled:
         history.merge(record)
+
+
+def _other_thread(frame, event, arg):
+    """Collection has no cross-thread coverage. A joined call can supply an entire fill or part of one."""
+    if not _stack:
+        if _loading:
+            _loading[1].complete = False
+        if frame.f_code in _bodies:
+            _untraced.add(frame.f_code)
 
 
 def _collect(frame, event, arg):
@@ -349,9 +373,9 @@ def _pop() -> None:
     _pause(_stack[-1])
     bucket = _stack.pop()
     record = bucket.record
-    if bucket.name == "derive":
+    if _stack:
         _stack[-1].record.merge(record)
-    else:
+    if bucket.name != "derive":
         files = _files.setdefault(bucket.name, set())
         if not record.complete or "." in record.reads:   # premerge does not index root-level additions
             files.add(FORKED)
@@ -450,6 +474,11 @@ def _cold(arguments):
 def capture(arguments):
     _push("derive")
     try:
+        # A namespace memo can have been filled in the prefix since the last reset. There is no hit
+        # counter on a plain dictionary, so include that prefix whenever the snapshot has changed.
+        if _changed():
+            for parent in _stack[:-1]:
+                _stack[-1].record.merge(parent.record)
         with _cold(arguments):
             yield _stack[-1].record
     finally:
@@ -489,6 +518,16 @@ def _same(container, copy) -> bool:
         else {id(member) for member in container} == {id(member) for member in copy}
 
 
+def _changed():
+    for name, (space, contents) in _namespaces.items():
+        module = sys.modules.get(name)
+        if module is None or not _same(vars(module), space):
+            return True
+        if any(not _same(space[key], copy) for key, copy in contents.items()):
+            return True
+    return False
+
+
 def _reset() -> None:
     """Each module's namespace as `_snapshot` took it."""
     for name, (space, contents) in _namespaces.items():
@@ -521,6 +560,9 @@ def pytest_load_initial_conftests(early_config):
     _watch_caches()
     _watch_properties(early_config)
     early_config.add_cleanup(_unwatch_caches)
+    previous = threading.gettrace()
+    threading.settrace(_other_thread)
+    early_config.add_cleanup(lambda: threading.settrace(previous))
     sys.settrace(_collect)
 
 
