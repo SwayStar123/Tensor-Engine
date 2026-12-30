@@ -463,6 +463,19 @@ def condition (c : Cert) (p : Prog) (μ : Model) (h : d.Live c p) : Model :=
     | none => μ.feature u
     | some (g, t) => ⟨d.size c g t, d.column c g t, h u g t he⟩ }
 
+/-- A projected port fed by a fixed output has that output's column as its conditioned feature. -/
+theorem condition_feature {c : Cert} {p : Prog} {μ : Model} (hl : d.Live c p) {u : String} {g : GOp}
+    {t : Valued} (he : producer c p u = some (g, t)) :
+    (d.condition c p μ hl).feature u = ⟨d.size c g t, d.column c g t, hl u g t he⟩ := by
+  simp only [condition]
+  split
+  · rename_i hnone
+    rw [he] at hnone
+    contradiction
+  · rename_i a b he'
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (he'.symm.trans he))
+    rfl
+
 /-- Trusted graph layout: each single-feature port of the body has the dimension of
     its producer. Raw inputs have the same supplied coordinates in both parts. -/
 def Aligned (c : Cert) (p : Prog) (μ : Model) (hl : d.Live c p) : Prop :=
@@ -518,13 +531,7 @@ theorem CompileSound.conditioned {c : Cert} {p : Prog} (h : CompileSound c p)
   have he : Inputs.Data.producer c p g.out = some (g,t) := by
     simp [Inputs.Data.producer, hf, hr, ht]
   refine ⟨t, ht, fun j => ?_⟩
-  simp only [featureOf, hs, Option.getD_some, Inputs.Data.condition]
-  split
-  · rename_i hnone
-    rw [he] at hnone
-    contradiction
-  · rename_i a t' he'
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (he'.symm.trans he))
-    exact hv _
+  simp only [featureOf, hs, Option.getD_some, Inputs.Data.condition_feature d hl he]
+  exact hv _
 
 end TensorEngine.Core.Netsor
