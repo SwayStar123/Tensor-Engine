@@ -8,7 +8,8 @@ torch by `tests/test_lean_differential_elementwise.py`)."""
 from __future__ import annotations
 
 from ..assumptions import (ACT_CHANGE_IN_RANGE, ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDATE,
-                           ATTAINED_TRAINING_GRADIENT_SUM, CONTRACTED_CONCAT_AXIS, DEPTH_TIED_BLOCKS, EXP_CHANGE_MOMENTS,
+                           ATTAINED_TRAINING_GRADIENT_SUM, BOUNDED_INPUT_GRADIENT_MASS, CONTRACTED_CONCAT_AXIS,
+                           DEPTH_TIED_BLOCKS, EXP_CHANGE_MOMENTS,
                            INDEPENDENT_FACTORS, INJECTIVE_SELECTION, INPUT_PROPORTIONAL_UPDATE, MULTIPLIER_SCALE_BOUNDS,
                            NONCANCELLING_CHANGE_TERMS, ORTHOGONAL_ADDENDS, PER_LAYER_BUFFERS_DIFFER, PRODUCT_CHANGE_MOMENTS,
                            RELU_CHANGE_UNMASKED, REPEATED_SELECTION, REPRESENTATIVE_SELECTION, SYMMETRIC_ACT_INPUT,
@@ -501,8 +502,8 @@ ACT_SQRT_BACKWARD = Claim(
                "`Ops.sqrtVjp` (torch's dy / (2 sqrt x)) multiplies the gradient by, at most 1 / (2 sqrt m) on [m, "
                "inf). "
                "So for every entry of x at least m > 0: ms(sqrtVjp(dy, x)) <= ms(dy) / (4 m). Deterministic; the "
-               "rule's "
-               "[g] rests on the floor (`assumptions.positive_input_floor`)."),
+               "rule's [g] rests on the floor (`assumptions.positive_input_floor`). Conversely if a fraction ρ of "
+               "the squared gradient lies on x <= M, then ρ ms(dy) <= 4 M ms(sqrtVjp(dy, x))."),
     terms=((("g", F(1)),),),
     lean_identity="""
 (∀ (z : ℝ) (hf_positive_input_floor : 0 < z), HasDerivAt Real.sqrt (Ops.sqrtVjp 1 z) z) ∧
@@ -512,6 +513,17 @@ ACT_SQRT_BACKWARD = Claim(
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
 """,
+    lower=LowerCredit(
+        conditions=(BOUNDED_INPUT_GRADIENT_MASS.name,),
+        lean="""
+∀ (n : ℕ) (dy x : Fin n → ℝ) (M ρ : ℝ)
+  (hf_positive_input_floor : ∀ i, 0 < x i)
+  (hp_gradient_mass_on_bounded_inputs : 0 < M) (hp_gradient_mass_on_bounded_inputs : 0 < ρ)
+  (hp_gradient_mass_on_bounded_inputs :
+    ρ * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => if x i ≤ M then dy i else 0)),
+  ρ * Ops.meanSquare n dy ≤ 4 * M * Ops.meanSquare n (fun i => Ops.sqrtVjp (dy i) (x i))
+""",
+    ),
 )
 
 ACT_BACKWARD_ADJOINT = Claim(

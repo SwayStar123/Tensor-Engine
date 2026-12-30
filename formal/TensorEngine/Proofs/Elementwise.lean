@@ -1225,6 +1225,17 @@ theorem act_sqrt_backward_scaling_holds : act_sqrt_backward_scaling := by
   simp only [rpow_sq_eq hN]
   congr 2; ring
 
+theorem act_sqrt_backward_lower_holds : act_sqrt_backward_lower := by
+  intro n dy x M ρ hx hM _ mass
+  refine mass.trans (meanSquare_le_mul _ _ _ fun i => ?_)
+  have hi := hx i
+  by_cases h : x i ≤ M
+  · rw [ite_eq_left h, sqrtVjp_real, div_pow, mul_pow, Real.sq_sqrt hi.le, ← mul_div_assoc,
+      le_div_iff₀ (by positivity)]
+    nlinarith [mul_le_mul_of_nonneg_right h (sq_nonneg (dy i))]
+  · rw [ite_eq_right h, zero_pow (by decide : 2 ≠ 0)]
+    positivity
+
 /-! ### mul -/
 
 theorem mul_forward_scaling_holds : mul_forward_scaling := by

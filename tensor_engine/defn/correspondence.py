@@ -51,7 +51,7 @@ def _metadata(x):
 def agrees(cell, actual, op):
     """Match the emitted term to the source with a consistent alpha-renaming at this instruction."""
     source = cell.source
-    if isinstance(source, (term.Ein, term.Red)) and "base_factor" not in op.attrs:
+    if isinstance(source, (term.Ein, term.Red)):
         actual = _checked_unscaled(actual, op)
     labels, inverse, slots = {}, {}, {}
     seen = set()
@@ -158,6 +158,8 @@ def agrees(cell, actual, op):
 def _checked_unscaled(actual, op):
     """A sum builder's emission without its multiplier, else ``actual`` unchanged: its ``Fac`` (at ``op.factor``) times
     its count correction is 1, or exactly 1 / (the executed count of what a sum sums), which makes the sum a mean."""
+    if "base_factor" in op.attrs:
+        return actual
     body, leaves = actual, []
     while isinstance(body, term.Co) and body.fn == "mul" and isinstance(body.args[1], (term.Fac, term.Const)):
         body, leaf = body.args
@@ -179,6 +181,20 @@ def _checked_unscaled(actual, op):
         case _:
             return actual
     return replace(body, how="mean") if op.factor == -count and body.how == how and over else actual
+
+
+def reduction_input(x):
+    """The actual summand tensor of an unscaled sum or mean, including count-corrected kernels."""
+    from ..primitives import of
+    from .memo import term_for
+    op = x.producer
+    if op is None or not op.has_factor or (definition := term_for(of(op), op)) is None:
+        return None
+    y = _checked_unscaled(definition.out, op)
+    if (isinstance(y, term.Red) and y.how in ("mean", "sum") and y.over and y.groups == 1
+            and y.first is None and isinstance(y.arg, term.Input)):
+        return op.inputs[y.arg.index]
+    return None
 
 
 def _local(node, ports, leaves=None):

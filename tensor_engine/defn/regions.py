@@ -80,6 +80,13 @@ def _negates(fn, literals):
     return core.equivalent(wire(candidate), wire(term.co("neg", x)))
 
 
+def reduction_domain(fn):
+    """Only the registered implementation can claim its reduction input contract."""
+    leaf = _REGISTERED.get(fn)
+    return (leaf is not None and leaf.floored and core.available()
+            and _original(fn, leaf, sys.modules.get("tensor_engine.torch_ops")))
+
+
 def registry_paths(out):
     """Pure registered chains; Chart.reflection preserves both magnitudes at a negated port."""
     ports, paths = set(), set()
@@ -91,7 +98,8 @@ def registry_paths(out):
                 ports.add(n)
             elif len(n.args) == 1 and n.fn.partition("@")[0] in ACTIVATIONS:
                 a, = n.args
-                if a in ports or core.available() and a in paths and not ACTIVATIONS[n.fn].flat:
+                if (a in ports or isinstance(a, term.Red) and reduction_domain(n.fn)
+                        or core.available() and a in paths and not ACTIVATIONS[n.fn].flat):
                     paths.add(n)
     return ports, paths
 
@@ -104,10 +112,10 @@ def cuts(out):
             source[x] = None
         elif isinstance(x, term.Co) and x.attr is None and x.fn not in STEPS:
             leaves = {source[a] for a in x.args if source[a] is not None}
-            # A registry-only partial is an instruction boundary, not a
-            # chart slope. Closed nodes still need exact quadrature programs.
+            # A reduction may supply a floored leaf's domain outside the all-real chart.
             if (leaves and x.fn.partition("@")[0] in ACTIVATIONS and
-                    (leaves & boundaries or core.chart_leaf(x.fn) != "slope")):
+                    (leaves & boundaries or core.chart_leaf(x.fn) != "slope" or
+                     any(isinstance(a, term.Red) for a in x.args) and reduction_domain(x.fn))):
                 boundaries.add(x)
             source[x] = x if x in boundaries or len(leaves) > 1 else next(iter(leaves), None)
         else:

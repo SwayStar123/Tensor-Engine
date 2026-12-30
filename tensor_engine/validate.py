@@ -862,9 +862,9 @@ def _objective(graph, t, y, targets, batch: int) -> torch.Tensor:
         return F.cross_entropy(rows, torch.multinomial(finite.double(), 1).squeeze(1), reduction="sum") / batch
     if len(t.dims) != 1:
         raise UnsupportedMeasurementError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
-    if targets is None:
-        targets = torch.randint(0, y.shape[-1], y.shape[:2])
     expected = y.shape[:-1]
+    if targets is None:
+        targets = torch.randint(0, y.shape[-1], expected)
     if targets.ndim != len(expected) or any(have < want for have, want in zip(targets.shape, expected)):
         raise ValueError(f"targets shape {tuple(targets.shape)} cannot label logits prefix {tuple(expected)}")
     targets = targets[tuple(slice(0, size) for size in expected)]
@@ -962,7 +962,7 @@ class _HeldObjective:
             return None
         if y.dim() == 3 + len(self.t.dims):
             return torch.multinomial(_visible_rows(y)[1].double(), 1, generator=self.generator).squeeze(1)
-        return torch.randint(0, y.shape[-1], y.shape[:2], generator=self.generator)
+        return torch.randint(0, y.shape[-1], y.shape[:-1], generator=self.generator)
 
 
 def _auxiliary(graph, traced, base_positions: Mapping, ratios, draw: int, data=None) -> dict:
@@ -1432,7 +1432,11 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             def batch_and_targets(dtype) -> tuple:
                 inputs = {n: x.to(dtype) if x.is_floating_point() else x
                           for n, x in _inputs(graph, shape, batch, T).items()}
-                return inputs, torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
+                if not single:
+                    return inputs, None
+                boundary, = graph.loss_inputs
+                grid = (batch,) if _lead(boundary) == ("batch",) else (batch, T)
+                return inputs, torch.randint(0, _classes(graph, shape), grid)
 
             runs, measured, damped, widened = [torch.get_default_dtype()], {}, {}, []
             for again, dtype in enumerate(runs):    # a float64 rerun is appended when a unit reads at roundoff
@@ -6605,9 +6609,8 @@ def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int,
 
 
 def draw_targets(graph, data, outputs: Sequence[torch.Tensor], batch: int, seq: int) -> dict:
-    """Each loss input's random targets under its law, drawn in order (``outputs``: their values): (batch, seq) classes
-    from ``data.targets`` (default uniform) for a cross-entropy, Gaussian ones of ``data``'s RMS for a squared error,
-    none for the value; a supplied law's are not drawn."""
+    """Draw targets in loss order: classes from ``data.targets`` (default uniform) per example or token for
+    cross-entropy, Gaussian ones of ``data``'s RMS for squared error, none for the value."""
     out = {}
     for t, logits in zip(graph.loss_inputs, outputs, strict=True):
         law = objective_law(graph, t)
@@ -6620,11 +6623,13 @@ def draw_targets(graph, data, outputs: Sequence[torch.Tensor], batch: int, seq: 
             out[t] = None
         elif law != "cross_entropy":
             raise UnsupportedMeasurementError(f"{t.name}: a supplied cotangent law's targets are not drawn")
-        elif data is None or data.targets is None:
-            out[t] = torch.randint(0, logits.shape[-1], (batch, seq))
         else:
-            law = torch.as_tensor(data.targets, dtype=torch.float64)
-            out[t] = torch.multinomial(law, batch * seq, True).view(batch, seq)
+            grid = (batch,) if logits.ndim == 2 else (batch, seq)
+            if data is None or data.targets is None:
+                out[t] = torch.randint(0, logits.shape[-1], grid)
+            else:
+                law = torch.as_tensor(data.targets, dtype=torch.float64)
+                out[t] = torch.multinomial(law, math.prod(grid), True).view(grid)
     return out
 
 

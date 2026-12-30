@@ -22,7 +22,7 @@ from __future__ import annotations
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT,
                            ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_SCORE_SCALE, ATTAINED_STEP_ACTION,
-                           ATTAINED_TRAINING_GRADIENT_SUM, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                           ATTAINED_TRAINING_GRADIENT_SUM, BOUNDED_INPUT_GRADIENT_MASS, COEFFICIENT_GRADIENT_INDEPENDENCE,
                            CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
                            INIT_STREAM_BRANCH_ORTHOGONALITY, NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS,
                            OFFSET_MEAN_KEPT, REPEATED_SELECTION, ROW_SPACE_SHARE, SPREAD_ATTENTION_BEYOND_SAMPLE,
@@ -930,7 +930,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('act', 'backward', 'act_exp_nonpositive_backward', 0, 'exp (nonpositive): in0: g'):
         'lower: act_exp_nonpositive_backward',
     ('act', 'backward', 'act_sqrt_backward', 0, 'sqrt: in0: g'):
-        "upper_only: 1 / (2 sqrt x) <= 1 / (2 sqrt m) on the floor; bounded below only on a bounded range, not derived",
+        f'conditional: act_sqrt_backward given {BOUNDED_INPUT_GRADIENT_MASS.name}',
     # ----- add -----
     ('add', 'forward', 'add_forward', 0, 'x0'): 'exact',
     ('add', 'forward', 'add_forward', 1, 'x1'): 'exact',
@@ -1503,6 +1503,7 @@ def tie_readings(entries: dict) -> dict:
 
 # key -> the premises its attained entry rests on (one or more `Stated`)
 READINGS = {key: (reading,) for key, reading in {
+    ('act', 'backward', 'act_sqrt_backward', 0, 'sqrt: in0: g'): BOUNDED_INPUT_GRADIENT_MASS,
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
     **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
     **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS, **SPREAD_ATTENTION_READINGS,

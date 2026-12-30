@@ -243,8 +243,7 @@ def test_registered_slope_boundaries_compose(expr, reference, named):
     pytest.param(lambda x: co("max", x, c(0)), F.relu, "relu", id="relu_max"),
     pytest.param(lambda x: co("max", x, co("neg", x)), torch.abs, "abs", id="abs_max"),
     pytest.param(lambda x: co("div", x, co("add", co("abs", x), c(1))), F.softsign, None, id="softsign"),
-    pytest.param(lambda x: co("sqrt", t.red("mean", (t.P,), co("sq", x))),
-                 lambda x: x.square().mean(1).sqrt(), None, id="rms_pool"),
+    pytest.param(lambda x: co("sqrt", co("sq", x)), torch.abs, None, id="singular_pointwise_root"),
     pytest.param(lambda x: co("sqrt0", co("sq", x)), torch.abs, "abs", id="finite_zero_root"),
 ])
 def test_unproved_slope_refuses(expr, reference, named):
@@ -384,6 +383,36 @@ def test_fixed_count_mean_preserves_the_region_source():
     y = g.define(t.Defn(t.red("mean", (t.P,), co("sq", x))), [h], "power_mean")
     _execution(g, h, y, lambda a: a.square().mean(1))
     _coefficients(g, y)
+
+
+def test_reduction_floor_is_a_local_premise_not_a_structural_bound(monkeypatch):
+    from tensor_engine.assumptions import BOUNDED_INPUT_GRADIENT_MASS, positive_input_floor
+    from tensor_engine.primitives.act import range_claims
+    from tensor_engine.primitives.base import POSITIVE, entry_floor
+
+    g, h, x = _lift()
+    for signed in (x, co("pow", x, c(3))):
+        with pytest.raises(DerivationError, match="no positive floor"):
+            g.define(t.Defn(co("sqrt", t.red("mean", (t.P,), signed))), [h], "signed")
+    total = t.red("sum", (t.P,), co("pow", x, c(2)))
+    y = g.define(t.Defn(co("sqrt", total)), [h], "length")
+    g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert positive_input_floor("length", "sqrt", range_claims("sqrt"), reduction=True) in d.stated
+    assert BOUNDED_INPUT_GRADIENT_MASS in d.stated
+    z, = y.producer.inputs
+    assert entry_floor(z) != POSITIVE
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError):
+        g.act(z, "sqrt", "unverified")
+
+
+def test_a_known_zero_cannot_use_an_assumed_reduction_floor():
+    from tensor_engine.onset import zero_at_init
+    g, h, x = _lift()
+    g.define(t.Defn(co("sqrt", t.red("mean", (t.P,), co("mul", x, x)))), [h], "length")
+    with pytest.raises(DerivationError, match="zero input at onset"):
+        zero_at_init(g, zero={"lift"})
 
 
 def test_uniform_region_onset_matches_the_named_offset():

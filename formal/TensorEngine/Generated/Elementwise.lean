@@ -293,7 +293,7 @@ def act_sqrt_lipschitz_identity : Prop :=
 def act_sqrt_lipschitz_scaling : Prop :=
   ∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ((1 : ℝ) * δ)) ^ 2
 
-/-- The derivative of sqrt at x > 0 is 1 / (2 sqrt x) (HasDerivAt), which its executed backward `Ops.sqrtVjp` (torch's dy / (2 sqrt x)) multiplies the gradient by, at most 1 / (2 sqrt m) on [m, inf). So for every entry of x at least m > 0: ms(sqrtVjp(dy, x)) <= ms(dy) / (4 m). Deterministic; the rule's [g] rests on the floor (`assumptions.positive_input_floor`).
+/-- The derivative of sqrt at x > 0 is 1 / (2 sqrt x) (HasDerivAt), which its executed backward `Ops.sqrtVjp` (torch's dy / (2 sqrt x)) multiplies the gradient by, at most 1 / (2 sqrt m) on [m, inf). So for every entry of x at least m > 0: ms(sqrtVjp(dy, x)) <= ms(dy) / (4 m). Deterministic; the rule's [g] rests on the floor (`assumptions.positive_input_floor`). Conversely if a fraction ρ of the squared gradient lies on x <= M, then ρ ms(dy) <= 4 M ms(sqrtVjp(dy, x)).
     Used by: rules.backward (act, sqrt: the input's gradient is the output's over 2 sqrt x, on an input floored at m).
     Read by (generated): primitives.act.Act.rule_set.backward.
     Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
@@ -305,6 +305,15 @@ def act_sqrt_backward_identity : Prop :=
 /-- Exponent reading of `act_sqrt_backward_identity` (coefficients generated from the engine). -/
 def act_sqrt_backward_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
+
+/-- A lower bound of `act_sqrt_backward_identity`'s change, on the premises gradient mass on bounded inputs. -/
+def act_sqrt_backward_lower : Prop :=
+  ∀ (n : ℕ) (dy x : Fin n → ℝ) (M ρ : ℝ)
+    (hf_positive_input_floor : ∀ i, 0 < x i)
+    (hp_gradient_mass_on_bounded_inputs : 0 < M) (hp_gradient_mass_on_bounded_inputs : 0 < ρ)
+    (hp_gradient_mass_on_bounded_inputs :
+      ρ * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => if x i ≤ M then dy i else 0)),
+    ρ * Ops.meanSquare n dy ≤ 4 * M * Ops.meanSquare n (fun i => Ops.sqrtVjp (dy i) (x i))
 
 /-- For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py) and the activations as executed: E[tanh(z)^2] <= min(v, 1); E[silu(z)^2] <= v and E[gelu(z)^2] <= v (|act z| <= |z|, `act_bounded_forward`); and sigmoid(z) = 1/2 + tanh(z/2)/2, so E[sigmoid(z)^2] = 1/4 + E[tanh(z/2)^2] / 4 (the cross term is the mean of an odd function under a symmetric law), which lies in [1/4, 1]. These are brackets, not the constants: tanh and silu have no closed-form E[act^2] (constants.py evaluates it by quadrature; erf-gelu's is closed form, closed_forms.Gelu); the brackets make those constants checkable (tests/test_claims_elementwise.py). Exact constants are other claims': `act_relu_forward`, `act_leaky_relu_forward`, `act_abs_mean` (two-sided Gaussian brackets for silu and gelu: `act_silu_lower`, `act_gelu_lower`). No exponent reading.
     Used by: tests/test_claims_elementwise.py (provable brackets for the quadrature constants of tanh / silu / sigmoid / gelu that constants.act_rms computes; the engine reads nothing from this claim). -/

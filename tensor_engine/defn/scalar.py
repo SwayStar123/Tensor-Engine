@@ -300,12 +300,17 @@ def powers(inputs):
                                 Counter({(k[0] if isinstance(k, tuple) else k, labels): n for k, n in seen[op.inputs[i].name].items()})
                                 for i, labels in slots), Counter())
     counts = sum((seen[x.name] for x in inputs), Counter())
-    repeated, even = core.ask("scalar.powers " + _list(counts.values()))
+    return _multiplicities(counts.values())
+
+
+def _multiplicities(counts):
+    repeated, even = core.ask("scalar.powers " + _list(counts))
     return repeated == "1", even == "1"
 
 
 def lower(op, defn, floors, precision="exact"):
     from .bounds import scaled
+    from .canonical import number
     if precision == "exact" and (result := scaled(op, defn.out, tuple(floors))):
         return result.lower
     bound = scalar(op, defn, floors, None, (), precision).lower
@@ -313,6 +318,13 @@ def lower(op, defn, floors, precision="exact"):
         facts = powers([op.inputs[i] for i, _ in slots])
         if facts is not None and facts[1]:
             return "nonnegative"
+    if bound is None and core.available():
+        match defn.out:
+            case term.Co(fn="pow", args=(term.Input(), exponent), attr=None):
+                # A natural multiplicity represented exactly even in bfloat16.
+                q = number(exponent)
+                if q is not None and q.denominator == 1 and 0 < q <= 256 and _multiplicities([int(q)])[1]:
+                    return "nonnegative"
     return bound
 
 
