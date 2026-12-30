@@ -96,10 +96,14 @@ def mismatch (t : Valued) (w : Witness) (p : Point) : Option String := Id.run do
   if (t.inputNodes ++ t.suppliedNodes ++ t.drawNodes).any fun n => (data n).all (·.size != size n) then
     return some "a witnessed tensor not over its node's box"
   if w.y.size != size t.term.root || w.dy.size != w.y.size then return some "a witnessed output not over its box"
-  if w.dxs.length != w.xs.length || t.inputNodes.any fun n => (t.nd n) matches .input i _ && w.xs.length ≤ i then
+  if w.dxs.length != w.xs.length || t.inputNodes.any fun n => match t.nd n with
+      | .input i _ => w.xs.length ≤ i
+      | _ => false then
     return some "not a gradient per input"
   let read := fun n xs => ((data n).getD #[]).getD (flat ext (t.labelsOf n) xs) 0
-  let inputNode := fun i => (t.inputNodes.find? fun n => (t.nd n) matches .input j _ && j == i)
+  let inputNode := fun i => t.inputNodes.find? fun n => match t.nd n with
+    | .input j _ => j == i
+    | _ => false
   let env : Env Float := ⟨ext, fun i => (inputNode i).elim (fun _ => 0) read, read, read⟩
   let store := t.tabulate ext
   let load := t.lookup ext
