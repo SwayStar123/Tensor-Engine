@@ -66,6 +66,8 @@ class _Plain(pickle.Pickler):
         filled = memos(type(obj)) & getattr(obj, "__dict__", {}).keys()
         if not filled:
             return NotImplemented
+        if recorder and not all(recorder.memoized(obj, name) for name in filled):
+            raise pickle.PicklingError("unobserved property value may be an override")
         return copyreg.__newobj__, (type(obj),), {k: v for k, v in vars(obj).items() if k not in filled}
 
 

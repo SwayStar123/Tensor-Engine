@@ -289,6 +289,11 @@ def listing(data):
     return _resident[data]
 
 
+def populate(data):
+    with ThreadPoolExecutor(1) as pool:
+        _resident[data] = pool.submit(os.listdir, data.path.parent).result()
+
+
 def resident_hit(tmp_path, monkeypatch, data):
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)

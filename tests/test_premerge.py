@@ -219,12 +219,13 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
         "import functools\nfrom tests import map_mode\n@functools.cache\ndef early(): return True\n"
         "assert early()\nearly.__wrapped__.__module__ = 'tests.early'\nmap_mode._watch(early)\ndef test_hit(): assert early()\n")
 
-    (suite / "test_resident.py").write_text(setup + "data = m.File(path)\nassert 'data' in m.listing(data)\n"
+    (suite / "test_resident.py").write_text(setup + "data = m.File(path)\nm.populate(data)\nassert 'data' in m.listing(data)\n"
                                           "def test_hit(tmp_path, monkeypatch): m.resident_hit(tmp_path, monkeypatch, data)\n")
     (suite / "test_override.py").write_text(
         "import pytest\nfrom tests.plants import map_mode as m\n@pytest.fixture(scope='module')\n"
-        "def assigned():\n    data = m.Input()\n    data.size = 1\n    return data\n"
-        "def test_override(assigned):\n    if assigned.size: (m.read_stamp.REPO / 'CLAUDE.md').read_text()\n")
+        "def assigned():\n    data = m.Input()\n    data.size = 1\n    return data, m.cached.deepcopy(data)\n"
+        "def test_override(assigned):\n    assert all(x.size == 1 for x in assigned)\n"
+        "    if assigned[1].size: (m.read_stamp.REPO / 'CLAUDE.md').read_text()\n")
     (suite / "test_raw.py").write_text(
         "import threading, _thread\nfrom tests.plants import map_mode as m\nevent = threading.Event()\n"
         "_thread.start_new_thread(m.raw_worker, (event,))\nassert event.wait(10)\ndef test_raw(): assert event.is_set()\n")

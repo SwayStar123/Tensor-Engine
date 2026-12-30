@@ -98,6 +98,8 @@ _import_reads: dict[str, set[str]] = {}     # reader module: what it read outsid
 _fillers = weakref.WeakKeyDictionary()     # functools wrapper -> union of earlier filling buckets
 _prefix = _Record()     # explicit import-time inputs that may have populated namespace memos
 _owner = None
+_collector = None
+_property_fills = {}   # (instance id, attribute) -> (weak owner, id of value produced by __get__)
 _import_session = None     # process-wide coverage also sees raw and already-running Python threads
 _overrides = {}           # live explicit assignments are not represented in a plain argument pickle
 _bodies = set()
@@ -141,7 +143,9 @@ def _note(paths, *, journal=False) -> None:
             records.append(_loading[1])
         if (reader := _reader()) is not None:
             _import_reads.setdefault(reader, set()).update(names)
-            if reader != "<none>" and reader[:-3].replace("/", ".") not in MACHINERY:
+            # A joined worker can call a builtin directly, with no repository frame of its own.
+            if threading.get_ident() != _collector or (reader != "<none>" and
+                                                       reader[:-3].replace("/", ".") not in MACHINERY):
                 records.append(_prefix)
     if not records:
         return
@@ -434,6 +438,12 @@ def active():
             and coverage.Coverage.current() is _stack[-1].session)
 
 
+def memoized(obj, name):
+    """Only observed descriptor fills may be erased from keys or recomputed over an existing attribute."""
+    entry = _property_fills.get((id(obj), name))
+    return entry is not None and entry[0]() is obj and entry[1] == id(vars(obj)[name])
+
+
 def _watch_properties(config):
     """Give each capture (also an import-time fill) a cold property memo. Make cached_property a data
     descriptor so a producer cannot silently hit an instance attribute, even one on an engine global."""
@@ -450,18 +460,36 @@ def _watch_properties(config):
         return type(obj).__module__.partition(".")[0] in OWN or module.partition(".")[0] in OWN
 
     def get(prop, obj, owner=None):
-        local = scope()
+        if obj is None or not owned(prop, obj):
+            return original(prop, obj, owner)
         key = prop, id(obj)
-        if obj is None or local is None or key in _overrides or not owned(prop, obj):
+        local = scope()
+        slot = id(obj), prop.attrname
+        if prop.attrname not in vars(obj):
+            value = original(prop, obj, owner)
+            try:
+                ref = weakref.ref(obj, lambda ref: _property_fills.pop(slot, None))
+                _property_fills[slot] = ref, id(value)
+            except TypeError:
+                pass    # cannot track this owner: a later read takes the conservative branch
+            if local is not None:
+                local[key] = obj, value
+            return value
+        if local is None:
+            return original(prop, obj, owner)
+        if not memoized(obj, prop.attrname):
+            # A copy via __dict__ also bypasses __set__. Preserve the value and do not trust its provenance.
+            record = _stack[-1].record if _stack else _loading[1]
+            record.complete = False
             return original(prop, obj, owner)
         if key not in local:
-            value = prop.func(obj) if prop.attrname in vars(obj) else original(prop, obj, owner)
-            local[key] = obj, value
+            local[key] = obj, prop.func(obj)
         return local[key][1]
 
     def assign(prop, obj, value):
         vars(obj)[prop.attrname] = value
         if owned(prop, obj):
+            _property_fills.pop((id(obj), prop.attrname), None)
             key = prop, id(obj)
             try:
                 _overrides[key] = weakref.ref(obj, lambda ref: _overrides.pop(key, None))
@@ -473,12 +501,14 @@ def _watch_properties(config):
             del vars(obj)[prop.attrname]
         except KeyError:
             raise AttributeError(prop.attrname) from None
+        _property_fills.pop((id(obj), prop.attrname), None)
         _overrides.pop((prop, id(obj)), None)
         if local := scope():
             local.pop((prop, id(obj)), None)
 
     def undo():
         _overrides.clear()
+        _property_fills.clear()
         del descriptor.__set__, descriptor.__delete__
         descriptor.__get__ = original
 
@@ -594,7 +624,8 @@ def pytest_load_initial_conftests(early_config):
         raise pytest.UsageError("tests.map_mode needs TE_COVERAGE_MAP (the directory its records go to)")
     if early_config.pluginmanager.hasplugin("_cov") or sys.gettrace() is not None:
         raise pytest.UsageError("tests.map_mode needs its own tracer: drop the --cov options")
-    global _import_session
+    global _import_session, _collector
+    _collector = threading.get_ident()
     if hasattr(sys, "monitoring"):
         os.environ["COVERAGE_CORE"] = "sysmon"
         _import_session = _session()
