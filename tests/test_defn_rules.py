@@ -14,8 +14,10 @@ def _repeated():
     return graph, (x, y), t.Input((t.B, t.P, i, j), 0)
 
 
-def test_pair_contraction_binds_only_shared_trailing_features(monkeypatch):
-    from tensor_engine import core
+def test_pair_contraction_binds_only_shared_trailing_features():
+    from types import SimpleNamespace
+    import torch
+    from tensor_engine.primitives import of
     g, inputs, q = _repeated()
     b, p, i, j = q.labels
     key = t.Label("source", t.KEY)
@@ -28,15 +30,41 @@ def test_pair_contraction_binds_only_shared_trailing_features(monkeypatch):
         t.ein(pairs, t.Input((b, p, key, i, j), 0), k),
         t.ein((p, key), q, k),
     ):
-        with pytest.raises(DerivationError):
+        with pytest.raises(DerivationError, match="Gram law"):
             g.define(t.Defn(bad), inputs, "wrong")
     assert not g.ops
     # Reversed ports and repeated dims: retain one occurrence, or flatten both.
-    assert g.define(t.Defn(t.ein((*pairs, i), k, q)), inputs, "per_row").dims == (i.dim,)
-    assert g.define(t.Defn(t.ein(pairs, k, q)), inputs, "whole").dims == ()
+    xs = [torch.arange(n, dtype=torch.float64).reshape(1, -1, 2, 2).requires_grad_() for n in (8, 12)]
+    for axes, pattern in [((i,), "bpid,bkid->bpki"), ((), "bpid,bkid->bpk")]:
+        y = g.define(t.Defn(t.ein(pairs + axes, k, q)), inputs, pattern)
+        values = dict(zip(inputs, xs))
+        op = y.producer
+        result = of(op).run(op, [values[x] for x in op.inputs], None, SimpleNamespace(factor=lambda _: 1.))
+        reference = torch.einsum(pattern, *xs)
+        torch.testing.assert_close(result, reference)
+        seed = torch.arange(reference.numel(), dtype=reference.dtype).reshape_as(reference)
+        torch.testing.assert_close(torch.autograd.grad(result, xs, seed), torch.autograd.grad(reference, xs, seed))
+
+
+def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):
+    from tensor_engine import core
+    from tests.generality_probes import attention, scores
+
+    g = Graph()
+    d = g.dim("d", width=1, base_size=8)
+    inputs = [g.input(n, d, encoding="dense") for n in "qkv"]
+    key = t.Label("source", t.KEY)
+    q, k, v = (t.Input((t.B, axis, t.feature(d)), slot) for slot, axis in enumerate((t.P, key, key)))
+    gated = attention(q, k, v)
+    for encoding in ("one_hot", "position_index"):
+        sparse = g.input(encoding, d, encoding=encoding)
+        with pytest.raises(DerivationError, match="sparse contraction law"):
+            g.define(t.Defn(gated), [*inputs[:2], sparse], "wrong")
     monkeypatch.setattr(core, "_LIB", None)
-    with pytest.raises(DerivationError, match="verified core unavailable"):
-        g.define(t.Defn(t.ein(pairs, q, k)), inputs, "unverified")
+    for expr in (scores(q, k), t.red("sum", q.labels[-1:], t.co("mul", q, k)), gated):
+        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+            g.define(t.Defn(expr), inputs, "unverified")
+    assert not g.ops
 
 
 @pytest.mark.parametrize("op", ["gain", "bias", "lerp", "norm"])

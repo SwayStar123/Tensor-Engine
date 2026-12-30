@@ -82,6 +82,8 @@ class Reading:
                 position = term.P
                 if cell.sequence is not None:
                     from .. import core
+                    from ..param_geometry import is_lookup_input
+                    require(not is_lookup_input(x), t, "a sparse contraction law for lookup inputs")
                     require(core.available() and x.physical_layout == ("batch", graph.counts.seq, *x.dims),
                             t, "a verified sequence position for this contraction")
                     position = term.Label("position", cell.sequence, count=graph.counts.seq)
@@ -132,6 +134,11 @@ class Reading:
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
+            # Keep key roles on checked wires: subsequent coordinate maps must not see anonymous positions.
+            if y.placement is not None and any(l.sort == term.KEY for l in actual.labels):
+                require(len(y.placement) == len(actual.labels), t, "a physical slot for every key")
+                y.placement = tuple(l if l.sort == term.KEY else axis
+                                    for l, axis in zip(actual.labels, y.placement, strict=True))
             values[cell] = y
             return y
 

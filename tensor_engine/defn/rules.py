@@ -398,7 +398,7 @@ def _contraction(t, product, visit):
 
     require(len(queries) == 1, t, missing)
     query, = queries
-    if query in b.labels and core.available():
+    if query in b.labels:
         a, b = b, a
 
     def sequence(x, role):
@@ -407,6 +407,8 @@ def _contraction(t, product, visit):
         return replace(port, sequence=role) if isinstance(port.node, term.Input) else port
 
     if not scaled and key_sum.over_keys(product, a, b):
+        require(core.available() or product.args == (a, b), t,
+                core.UNAVAILABLE.name + ": cannot establish contraction correspondence")
         args = visit(a), sequence(b, term.KEY)
         return Reading(t, args, lambda g, n, k, p, v: g.attend(p, v, n),
                        summary(key_sum.key_sum, 2), domain=lambda op: (
@@ -424,10 +426,9 @@ def _contraction(t, product, visit):
     require(core.available(), t, core.UNAVAILABLE.name + ": cannot establish contraction correspondence")
 
     def build(g, name, factor, q, k):
-        from ..param_geometry import is_lookup_input
-        require(all(not is_lookup_input(x) and x.physical_layout == ("batch", g.counts.seq, *x.dims)
-                    for x in (q, k)), t, "dense operands on the graph's sequence axes")
-        return g.contract(q, k, tuple(l.dim for l in over), name, scale=factor if scaled else ONE)
+        require(all(x.physical_layout == ("batch", g.counts.seq, *x.dims) for x in (q, k)), t,
+                "operands on the graph's sequence axes")
+        return g.contract(q, k, tuple(l.dim for l in over), name)
 
     return Reading(t, (sequence(a, term.POSITION), sequence(b, term.KEY)), build)
 
@@ -631,10 +632,12 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     def region(node):
         original = sources.get(node, node)
         base = cuts.get(node)
-        # A pair product is also a join. Preserve its row and column sources through scalar maps.
-        pair = isinstance(base, term.Ein) and any(l.sort == term.KEY for l in base.labels)
-        on_join = not local and (pair or any(a in joins for a in node.args))
-        if not local and (base in joins or pair) and node.fn in ("add", "sub", "mul", "sq"):
+        # The same joint-support obligation applies at any frontier with multiple graph operands.
+        from .. import core
+        joined = (not local and core.available() and base is not None and base is not node
+                  and len(visit(base).operands) > 1)
+        on_join = not local and (joined or any(a in joins for a in node.args))
+        if not local and (base in joins or joined) and node.fn in ("add", "sub", "mul", "sq"):
             return None     # graph arithmetic on graph operands; a square is the product of its operand with itself
         registered = on_join and structure.activation(replace(node, args=tuple(
             term.Input(a.labels, i) for i, a in enumerate(node.args))))
