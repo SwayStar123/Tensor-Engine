@@ -12,7 +12,9 @@
    `upTo_fan`, `atLeast_step`.
 
    Not proved here, and trusted where the checker reads them: that the rows are the network's chain-rule terms and a
-   credited claim's bound holds of its row's size (the realization), seeds' attainment, and passing under a tie. -/
+   credited claim's bound holds of its row's size (the realization), seeds' attainment, passing under a tie (and under
+   strict dominance: `passes_dominant` is not yet composed), tight rows without claims (stream edges, claimless
+   readings), and claims a what-if accepts. -/
 import TensorEngine.Proofs.Core.MaxPlus
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 
