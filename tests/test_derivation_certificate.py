@@ -1694,8 +1694,7 @@ def test_projection_certificate_needs_the_executed_radix_of_every_packed_feature
     op = next(op for op in g.ops if gate in op.inputs)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
 
-    def bundled(source, divisor, physical=None):
-        size = ("floordiv", term.feature(source), divisor)
+    def bundled(size, physical=None):
         digits = (term.feature(k, extent=size), term.feature(b))
         extent = ("mul", size if physical is None else physical, b)
         bundle = term.Label("bundle", term.FEATURE, extent=extent, packed=digits, width=2)
@@ -1703,21 +1702,28 @@ def test_projection_certificate_needs_the_executed_radix_of_every_packed_feature
         definition = term.Defn(term.co("relu", port))
         original = certificate.term_for
         with mock.patch.object(certificate, "term_for", lambda rule, x: definition if x is op else original(rule, x)):
-            lines = _with_fields(e.text.splitlines(), certificate.token(op.output.name), **certificate.valued_fields(op, g))
+            fields = certificate.valued_fields(op, g)
+            lines = _with_fields(e.text.splitlines(), certificate.token(op.output.name), **fields)
             counts = certificate._count_line(g)
         return certificate.rebound(e, [counts if line.startswith("counts ") else line for line in lines])
 
-    good = bundled(span, 3)
+    def third(source):
+        return ("floordiv", term.feature(source), 3)
+
+    good = bundled(third(span))
     target = Var("sigma", "projection")
     with mock.patch.object(core, "available", lambda: False):
         unavailable, = certificate.check([good])
     assert not unavailable.limit and unavailable.verdicts[target] == certificate.UNAVAILABLE
-    base, packed, mismatch, missing, stale, growing = certificate.check([
-        e, good, bundled(span, 3, 3), bundled(unknown, 3), bundled(replace(span, base_size=7), 3), bundled(b, 3)])
-    assert packed.limit == base.limit and packed.limit["forward"][0] == ("projection",)
-    assert packed.verdicts[target] == "certified"
+    base, = certificate.check([e])
+    assert base.limit["forward"][0] == ("projection",)
+    for variant in (good, bundled(2), bundled(("add", span, -4)), bundled(("mul", 1, third(span)))):
+        packed, = certificate.check([variant])
+        assert packed.limit == base.limit and packed.verdicts[target] == "certified"
+    mismatch, = certificate.check([bundled(third(span), 3)])
     _limit_refusal(mismatch, "packed extent differs")
-    for report in (missing, stale, growing):
+    for source in (unknown, replace(span, base_size=7), b):
+        report, = certificate.check([bundled(third(source))])
         _limit_refusal(report, "extent")
 
 

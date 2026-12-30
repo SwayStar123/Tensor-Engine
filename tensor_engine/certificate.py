@@ -34,7 +34,7 @@ from .defn.memo import term_for
 from .defn.scalar import guarded
 from .defn.structure import op_position_moves
 from .exponents import ONE, Mono, Var, is_mono
-from .graph import Count, Dim, Op, Reduction
+from .graph import Count, Dim, Op, Reduction, count_value
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
@@ -231,20 +231,48 @@ def _labels(defn):
                 pending.extend(lab.packed)
 
 
-def _packs(graph, labels, wire):
+def _extent_source(expr):
+    """An inferred feature references its dimension, not its optional summation count."""
+    if isinstance(expr, term.Label) and expr.sort == term.FEATURE and expr.extent == "infer" and not expr.packed:
+        return expr.dim
+    return expr
+
+
+def _literal_extent(expr, memo):
+    """Fold declared integers with the executor's arithmetic. Keep all dimension bindings in counts."""
+    if id(expr) not in memo:
+        source = _extent_source(expr)
+        n = source.extent if isinstance(source, Dim) else source if type(source) is int else None
+        if isinstance(expr, tuple) and len(expr) == 3 and expr[0] in ("add", "mul", "floordiv"):
+            a, b = (_literal_extent(x, memo) for x in expr[1:])
+            if a is not None and b is not None and (expr[0] != "floordiv" or b):
+                n = count_value((expr[0], a, b), None)
+        memo[id(expr)] = n
+    return memo[id(expr)]
+
+
+def _pack_parts(lab):
+    extent = lab.dim if lab.extent == "infer" else lab.extent
+    return extent[1:] if isinstance(extent, tuple) and extent[:1] == ("mul",) else (extent,)
+
+
+def _packs(graph, labels, wire, memo):
     """Physical extent and the indices of its logical factors. A count is not an extent."""
+    def atom(expr):
+        if not isinstance(expr, Dim) and (n := _literal_extent(expr, memo)) is not None:
+            return f"#{n}"
+        return _size_source(graph, expr)
+
     indices = {lab: i for i, lab in enumerate(wire)}
     for lab in labels:
         if not lab.packed:
             continue
-        extent = lab.dim if lab.extent == "infer" else lab.extent
-        parts = extent[1:] if isinstance(extent, tuple) and extent[:1] == ("mul",) else (extent,)
-        physical = ";".join(f"#{x}" if type(x) is int else _size_source(graph, x) for x in parts)
+        physical = ";".join(map(atom, _pack_parts(lab)))
         digits = ";".join(str(indices.get(u, "_")) for u in lab.packed)
         yield f"{token(lab.name)}>{physical}>{digits}"
 
 
-def _label_size(graph, lab):
+def _label_size(graph, lab, literals=()):
     """A count supplies only an implicit extent. Unsupported explicit expressions stay unknown."""
     extent = lab.extent
     if extent == "infer":
@@ -259,7 +287,9 @@ def _label_size(graph, lab):
         return graph.batch
     if isinstance(extent, tuple) and extent[:1] == ("input",):
         return graph.counts.position_extents.get(extent[1:], (None, None))[1]
-    return ONE if isinstance(extent, int) else extent
+    if isinstance(extent, Dim):
+        return extent  # Even a fixed dimension must match its registration.
+    return ONE if isinstance(extent, int) or lab in literals else extent
 
 
 def _physical_source(graph, axis):
@@ -283,13 +313,18 @@ def valued_fields(op: Op, graph) -> dict[str, str]:
     """Valued term (`vt`), its logical sizes (`vd`), physical packings (`vp`), shape factors (`vs`) and layouts (`vl`)."""
     defn = term_for(primitives.of(op), op)
     labels = () if defn is None else tuple(_labels(defn))
+    memo = {}
+    literals = {} if graph is None else {
+        lab: n for lab in labels if lab.sort == term.FEATURE and not lab.packed
+        and (n := _literal_extent(lab.extent, memo)) is not None and n > 0}
     # The wire has no sort for storage labels.
-    valued = None if defn is None or any(lab.sort == term.STORAGE for lab in labels) else reads.valued(op, defn)
+    valued = None if defn is None or any(lab.sort == term.STORAGE for lab in labels) else reads.valued(
+        op, defn, literals=literals)
     fields = {"vt": "-" if valued is None else token(valued[0])}
     if graph is not None:
         fields["vd"] = "-" if valued is None else ";".join(
-            _size_source(graph, _label_size(graph, lab)) for lab in valued[1])
-        fields["vp"] = "-" if valued is None else "|".join(_packs(graph, labels, valued[1])) or "-"
+            _size_source(graph, _label_size(graph, lab, literals)) for lab in valued[1])
+        fields["vp"] = "-" if valued is None else "|".join(_packs(graph, labels, valued[1], memo)) or "-"
         fields["vs"] = _shapes(graph, op)
         fields["vl"] = ";".join(
             "-" if x.physical_layout is None else "|".join(_physical_source(graph, axis) for axis in x.physical_layout)
@@ -340,9 +375,13 @@ def _count_sources(graph):
         if defn is None:
             continue
         for lab in _labels(defn):
-            if isinstance(lab.extent, tuple):
-                for leaf in _count_leaves(graph, lab.extent, seen):
-                    yield f"{out} {lab.name} extent", leaf
+            if isinstance(lab.extent, (tuple, term.Label)):
+                for expr in _pack_parts(lab) if lab.packed else (lab.extent,):
+                    # vp checks direct dimension factors against their digits, which may include the width.
+                    if lab.packed and lab.sort == term.FEATURE and isinstance(expr, Dim):
+                        continue
+                    for leaf in _count_leaves(graph, expr, seen):
+                        yield f"{out} {lab.name} extent", _extent_source(leaf)
             elif lab.packed and lab.sort != term.FEATURE:
                 yield f"{out} {lab.name} extent", _label_size(graph, lab)
             if lab.extent != "infer" and lab.dim is not None:
