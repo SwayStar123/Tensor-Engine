@@ -2135,7 +2135,7 @@ private theorem widthFactor_sound {c : Cert} {op : Option Nat} {f : Option Strin
         simp only [ho, hg, ht, Option.bind_some, List.any_eq_true, List.mem_range, Bool.and_eq_true,
           beq_iff_eq] at h
         obtain ⟨l, hl, ⟨⟨hw, hs⟩, hd⟩, he⟩ := h
-        exact ⟨i, g, t, l, rfl, hg, rfl, hl, hw, hs, hd, he⟩
+        exact ⟨i, g, t, l, rfl, hg, ht, hl, hw, hs, hd, he⟩
 
 private theorem countFault_none {c : Cert} {name : String} {k : Option Count}
     (h : countFault c (axes c ((widthAxis c).getD "")).read name k = none) : ∃ k', k = some k' ∧ CountSized c k' := by

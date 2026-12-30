@@ -377,9 +377,9 @@ def countFault (c : Cert) (plan : Axes) (name : String) : Option Count → Optio
   | none => some s!"{name}: unknown size"
   | some k =>
     let r := fun (f : Option String × Exp) => Structure.rate c.weights f.2
-    (k.factors.zipIdx.findSome? fun (f, j) =>
+    (k.factors.findSome? fun f =>
       if r f == 1 && widthFactor c plan k.op f then none
-      else sizeFault (if k.op.isSome then s!"{name} factor {j}" else name) (some (r f))) <|>
+      else sizeFault (if k.op.isSome then s!"{name} factor {f.1.getD "_"}" else name) (some (r f))) <|>
     if ((k.factors.filter (r · != 0)).map Prod.fst).Nodup then none else some s!"{name}: a dimension counted twice"
 
 /-- First obstruction to a width limit on this ray. Check the actual loop sizes before the
