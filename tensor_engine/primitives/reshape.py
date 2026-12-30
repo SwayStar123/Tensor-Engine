@@ -575,15 +575,17 @@ class Reshape(Gather, Primitive):
                     and isinstance(position_index[0], int)):
                 raise ValueError(f"{name}: position_index must be (axis, index), got {position_index!r}")
             index = position_index[1]
-            if not isinstance(index, slice) and (np.asarray(index).dtype == bool or isinstance(index, (list, tuple))
-                                                 and any(isinstance(k, (bool, np.bool_)) for k in index)):
-                raise ValueError(f"{name}: a boolean position index; a mask enters as the table of the positions it "
-                                 "keeps, checked against the axis extent (`frontend._mask_positions`)")
-            if index is not None and not isinstance(index, (slice, Integral)):
-                table = index if isinstance(index, (list, tuple)) else np.asarray(index).tolist()
-                if not term.index_vector(table):
-                    raise ValueError(f"{name}: gather needs a one-dimensional integer table")
-                index = tuple(table) if isinstance(index, tuple) else list(table)
+            if index is not None and not isinstance(index, slice):
+                array = np.asarray(index)
+                seq = isinstance(index, (list, tuple))
+                if array.dtype == bool or seq and any(isinstance(k, (bool, np.bool_)) for k in index):
+                    raise ValueError(f"{name}: a boolean position index; a mask enters as the table of the positions it "
+                                     "keeps, checked against the axis extent (`frontend._mask_positions`)")
+                if not isinstance(index, Integral):
+                    table = index if seq else array.tolist()
+                    if array.ndim != 1 or not term.index_vector(table):
+                        raise ValueError(f"{name}: gather needs a one-dimensional integer table")
+                    index = tuple(table) if isinstance(index, tuple) else list(table)
             attrs["position_index"] = position_index[0], index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
