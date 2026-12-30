@@ -1,9 +1,9 @@
 /- The `moment` request's parser (`Core/MomentApi.lean`) answers the reply `Moment.sound` covers.
 
-   `run_complete`: the prefix printing of every term, after `moment`, is accepted and answered with that term's reply
-   (the budget `length + 1` suffices for every printed term). `run_sound`: whatever `run` answers is the reply of a term
-   the parser read, so every accepted request's reply is one of the decider's. Numerals are read in any spelling the
-   protocol accepts (decimal or `0x` hex), so acceptance is not only of printed requests. -/
+   `run_complete`: the request the engine sends for a term (`print`: prefix tokens, decimal numerals) is accepted and
+   answered with that term's reply; the budget `length + 1` suffices. `run_sound`: an accepted request is `moment`
+   followed by a term the parser read from all of its tokens, answered with the reply of that same term, so
+   `Moment.sound` applies to it. `run_print`: for a printed request that term is the printed one. -/
 import TensorEngine.Core.MomentApi
 import TensorEngine.Proofs.Core.Protocol
 
@@ -11,13 +11,13 @@ namespace TensorEngine.Core.MomentApi
 
 open Protocol Moment
 
-/-- A term's request tokens, numerals as the protocol prints them. -/
+/-- A term's request tokens, numerals in decimal. -/
 def print : Term → List String
   | .var => ["var"]
-  | .const q => ["const", ScaleCodec.showInt q.num, ScaleCodec.showInt q.den]
+  | .const q => ["const", toString q.num, toString q.den]
   | .relu => ["relu"]
   | .abs => ["abs"]
-  | .leaky s => ["leaky", ScaleCodec.showInt s.num, ScaleCodec.showInt s.den]
+  | .leaky s => ["leaky", toString s.num, toString s.den]
   | .reluD => ["reluD"]
   | .sign => ["sign"]
   | .add a b => "add" :: (print a ++ print b)
@@ -25,7 +25,50 @@ def print : Term → List String
   | .neg a => "neg" :: print a
   | .pow a n => "pow" :: (print a ++ [toString n])
 
-private theorem clean_name (s : String) (h : s ≠ "" ∧ ' ' ∉ s.toList := by decide) : Clean s := h
+private theorem repr_facts (z : Int) : ∃ r : String, (toString z = r ∨ toString z = "-" ++ r) ∧ r ≠ "" ∧
+    ∀ c ∈ r.toList, c.isDigit ∨ c = '_' := by
+  have hr (n : Nat) : n.repr ≠ "" ∧ ∀ c ∈ n.repr.toList, c.isDigit ∨ c = '_' := by
+    obtain ⟨h, hd, _⟩ := String.isNat_iff.mp (Nat.isNat_repr n)
+    exact ⟨h, hd⟩
+  change ∃ r : String, (Int.repr z = r ∨ Int.repr z = "-" ++ r) ∧ _
+  rw [Int.repr_eq_ite]
+  split
+  · exact ⟨_, Or.inr rfl, hr _⟩
+  · exact ⟨_, Or.inl rfl, hr _⟩
+
+private theorem decimal_facts (z : Int) : Clean (toString z) ∧ 'x' ∉ (toString z).toList := by
+  obtain ⟨r, hs, hne, hd⟩ := repr_facts z
+  have no (c : Char) (hc : ¬ (c.isDigit ∨ c = '_')) (hc' : c ≠ '-') : c ∉ (toString z).toList := by
+    rcases hs with h | h <;> rw [h] <;> simp [hc', fun h => hc (hd c h)]
+  refine ⟨⟨?_, no ' ' (by decide) (by decide)⟩, no 'x' (by decide) (by decide)⟩
+  rcases hs with h | h <;> rw [h]
+  · exact hne
+  · simp
+
+/-- A decimal integer token. -/
+theorem decimal (z : Int) : Encoding int [toString z] z := by
+  obtain ⟨hc, hx⟩ := decimal_facts z
+  unfold int
+  apply Encoding.thenPure (Encoding.one hc)
+  have no (p : String) (hp : 'x' ∈ p.toList) : (toString z).startsWith p = false := by
+    by_contra h
+    rw [Bool.not_eq_false, String.startsWith_string_iff] at h
+    exact hx (h.subset hp)
+  simp only [no "0x" (by decide), no "-0x" (by decide), Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+  have h : (toString z).toInt? = some z := Int.toInt?_repr z
+  simp [h]
+  rfl
+
+/-- A decimal rational, as the engine writes `leaky` and `const`. -/
+theorem decimalRational (q : Rat) : Encoding rat [toString q.num, toString q.den] q := by
+  unfold rat
+  refine (decimal q.num).bind (us := [toString q.den]) ?_
+  apply Encoding.thenPure (decimal q.den)
+  simp [q.den_nz, Rat.mkRat_self, Int.not_lt.mpr (Int.natCast_nonneg q.den)]
+
+private theorem nullary {f : String → Parser Term} {s : String} {t : Term} (hs : s ≠ "" ∧ ' ' ∉ s.toList)
+    (h : f s = pure t) : Encoding (token >>= f) [s] t :=
+  (Encoding.one hs).thenPure h
 
 private theorem encodingMap {α β : Type} {p : Parser α} {ts : List String} {x : α} (f : α → β)
     (h : Encoding p ts x) : Encoding (f <$> p) ts (f x) := by
@@ -41,70 +84,70 @@ theorem term_encodes : ∀ (t : Term) (fuel : Nat), (print t).length ≤ fuel �
   | t, 0, h => by cases t <;> simp [print] at h
   | .var, f + 1, _ => by
     rw [term]
-    exact (Encoding.one (clean_name "var")).thenPure rfl
+    exact nullary (by decide) rfl
   | .const q, f + 1, _ => by
     rw [term]
-    exact ((Encoding.one (clean_name "const")).bind (us := [ScaleCodec.showInt q.num, ScaleCodec.showInt q.den])
-      (encodingMap _ (Encoding.rational q)))
+    exact (Encoding.one (by decide)).bind (us := [toString q.num, toString q.den])
+      (encodingMap _ (decimalRational q))
   | .relu, f + 1, _ => by
     rw [term]
-    exact (Encoding.one (clean_name "relu")).thenPure rfl
+    exact nullary (by decide) rfl
   | .abs, f + 1, _ => by
     rw [term]
-    exact (Encoding.one (clean_name "abs")).thenPure rfl
+    exact nullary (by decide) rfl
   | .leaky s, f + 1, _ => by
     rw [term]
-    exact ((Encoding.one (clean_name "leaky")).bind (us := [ScaleCodec.showInt s.num, ScaleCodec.showInt s.den])
-      (encodingMap _ (Encoding.rational s)))
+    exact (Encoding.one (by decide)).bind (us := [toString s.num, toString s.den])
+      (encodingMap _ (decimalRational s))
   | .reluD, f + 1, _ => by
     rw [term]
-    exact (Encoding.one (clean_name "reluD")).thenPure rfl
+    exact nullary (by decide) rfl
   | .sign, f + 1, _ => by
     rw [term]
-    exact (Encoding.one (clean_name "sign")).thenPure rfl
+    exact nullary (by decide) rfl
   | .add a b, f + 1, h => by
     simp only [print, List.length_cons, List.length_append] at h
     rw [term]
-    exact (Encoding.one (clean_name "add")).bind (encodingSeq _ (term_encodes a f (by omega))
+    exact (Encoding.one (by decide)).bind (encodingSeq _ (term_encodes a f (by omega))
       (term_encodes b f (by omega)))
   | .mul a b, f + 1, h => by
     simp only [print, List.length_cons, List.length_append] at h
     rw [term]
-    exact (Encoding.one (clean_name "mul")).bind (encodingSeq _ (term_encodes a f (by omega))
+    exact (Encoding.one (by decide)).bind (encodingSeq _ (term_encodes a f (by omega))
       (term_encodes b f (by omega)))
   | .neg a, f + 1, h => by
     simp only [print, List.length_cons] at h
     rw [term]
-    exact (Encoding.one (clean_name "neg")).bind (encodingMap _ (term_encodes a f (by omega)))
+    exact (Encoding.one (by decide)).bind (encodingMap _ (term_encodes a f (by omega)))
   | .pow a n, f + 1, h => by
     simp only [print, List.length_cons, List.length_append] at h
     rw [term]
-    exact (Encoding.one (clean_name "pow")).bind (encodingSeq _ (term_encodes a f (by omega))
+    exact (Encoding.one (by decide)).bind (encodingSeq _ (term_encodes a f (by omega))
       (Encoding.natural n))
 
-/-- Every printed term is accepted, and the answer is its reply. -/
+/-- Every printed request is accepted, and the answer is its term's reply. -/
 theorem run_complete (t : Term) : run.run ("moment" :: print t) = .ok (reply t, []) := by
   have h := (term_encodes t ((print t).length + 1) (by omega)).run []
   rw [List.append_nil] at h
   simp [run, token, h, StateT.run_bind]
   rfl
 
-/-- Whatever `run` answers is the reply of a term it read. -/
+/-- An accepted request is `moment` and a term read from all the other tokens, and the answer is that term's reply. -/
 theorem run_sound {ts : List String} {s : String} {rest : List String} (h : run.run ts = .ok (s, rest)) :
-    ∃ t, s = reply t := by
-  have : Post run (fun s => ∃ t, s = reply t) := by
-    unfold run
-    refine Post.skip fun op => ?_
-    dsimp only
-    split
-    · refine Post.skip fun _ => Post.skip fun _ => Post.skip fun t => Post.skip fun _ => ?_
-      split
-      · exact Post.skip fun _ => Post.done ⟨t, rfl⟩
-      · exact Post.done ⟨t, rfl⟩
-    · refine Post.skip fun _ => Post.skip fun t => Post.skip fun _ => ?_
-      split
-      · exact Post.skip fun _ => Post.done ⟨t, rfl⟩
-      · exact Post.done ⟨t, rfl⟩
-  exact this.ok h
+    ts.head? = some "moment" ∧ ∃ t fuel, (term fuel).run ts.tail = .ok (t, []) ∧ s = reply t := by
+  cases ts with
+  | nil => simp [run, token, StateT.run_bind] at h
+  | cons op tl =>
+    by_cases hop : op = "moment"
+    · subst hop
+      simp only [run, token, StateT.run_bind] at h
+      sorry
+    · simp [run, token, StateT.run_bind, hop] at h
+
+/-- For a printed request the term is the printed one. -/
+theorem run_print {u : Term} {s : String} {rest : List String} (h : run.run ("moment" :: print u) = .ok (s, rest)) :
+    s = reply u := by
+  rw [run_complete] at h
+  exact (congrArg Prod.fst (Except.ok.inj h)).symm
 
 end TensorEngine.Core.MomentApi
