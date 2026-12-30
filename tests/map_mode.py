@@ -102,6 +102,7 @@ _late = _Record()    # first observations of modules missing from the collection
 _owner = None
 _collector = None
 _collecting = False
+_factories = {}     # weak property owners returned by a functools factory, with their state at return
 _property_fills = {}   # (instance id, attribute) -> (weak owner, value id, producer)
 _import_session = None     # process-wide coverage also sees raw and already-running Python threads
 _overrides = {}           # live explicit assignments are not represented in a plain argument pickle
@@ -260,16 +261,37 @@ def _underlying(function):
     return function
 
 
-def _watch(wrapper, creator=None):
+def _watch(wrapper, creator=None, finish=None):
     """Keep sight of caches across gc.freeze, and count hits and misses even across cache_clear."""
     function = _underlying(getattr(wrapper, "__wrapped__", None))
     module = getattr(function, "__module__", "") or ""
     if module.split(".", 1)[0] not in OWN:
         module = creator or ""
     if module.split(".", 1)[0] not in OWN or module in MACHINERY and module != "tests.cached":
-        return
+        return wrapper
     if wrapper in _fillers:
-        return
+        return wrapper
+    if finish is not None:
+        # Keep the actual C cache and its hit path. Observe only a miss's result, before the
+        # first caller can mutate an owner and leave a property warmed under a different key.
+        fn = wrapper.__wrapped__
+
+        def filled(*args, **kwargs):
+            value = fn(*args, **kwargs)
+            if (type(value).__module__ or "").partition(".")[0] in OWN and derive_cache.memos(type(value)):
+                key = id(value)
+                if key not in _factories:
+                    try:
+                        ref = weakref.ref(value, lambda ref: _factories.pop(key, None))
+                        _factories[key] = ref, _state(value)
+                    except TypeError:
+                        _factories[key] = None, None
+            return value
+
+        info = wrapper.cache_parameters()
+        watched = type(wrapper)(filled, info["maxsize"], info["typed"], type(wrapper.cache_info()))
+        watched.cache_parameters = wrapper.cache_parameters
+        wrapper = finish(watched, fn)
     totals = [0, 0, 0]    # hits and misses before clear; misses with attribution
     code = getattr(function, "__code__", None)
     if code is not None:
@@ -284,6 +306,7 @@ def _watch(wrapper, creator=None):
         totals[1] += info.misses
         type(cache).cache_clear(cache)
     wrapper.cache_clear = clear
+    return wrapper
 
 
 def _watch_caches():
@@ -305,9 +328,11 @@ def _watch_caches():
         wrapper = original(*args, **kwargs)
         if type(wrapper) is functools._lru_cache_wrapper:
             frame = sys._getframe(1)
+            fresh = frame.f_globals.get("__name__") == "functools"
             while frame and frame.f_globals.get("__name__") == "functools":
                 frame = frame.f_back
-            _watch(wrapper, frame.f_globals.get("__name__") if frame else None)
+            wrapper = _watch(wrapper, frame.f_globals.get("__name__") if frame else None,
+                             original if fresh else None)
         return wrapper
     functools.update_wrapper = updated
 
@@ -319,6 +344,7 @@ def _unwatch_caches():
     for cache in _fillers:
         del cache.cache_clear
     _fillers.clear()
+    _factories.clear()
 
 
 def _tally(*, opening=False, outer=None):
@@ -504,7 +530,7 @@ def _fingerprint(value, checked=None):
 
 
 def _state(obj, checked=None):
-    if not cached._plain(type(obj)):
+    if not cached._plain.__wrapped__(type(obj)):
         return None
     return _fingerprint({k: v for k, v in vars(obj).items() if k not in derive_cache.memos(type(obj))}, checked)
 
@@ -513,6 +539,11 @@ def memoized(obj, name):
     """Only observed descriptor fills may be erased from keys."""
     entry = _property_fills.get((id(obj), name))
     return entry is not None and entry[0]() is obj and entry[1] == id(vars(obj)[name])
+
+
+def _uncertain_property():
+    record = _stack[-1].record if _stack else _loading[1] if _loading else _prefix
+    record.complete = False
 
 
 def _watch_properties(config):
@@ -536,6 +567,10 @@ def _watch_properties(config):
             return original(prop, obj, owner)
         local = scope()
         slot = id(obj), prop.attrname
+        if id(obj) in _factories:
+            ref, state = _factories[id(obj)]
+            if ref is None or ref() is not obj or state is None or state != _state(obj):
+                _uncertain_property()
         if prop.attrname not in vars(obj):
             # A property can itself be the outermost import-time filler.
             importing = not _stack and _loading is None
@@ -557,19 +592,14 @@ def _watch_properties(config):
             except TypeError:
                 pass    # cannot track this owner: a later read takes the conservative branch
             return value
-        if local is None:
-            if memoized(obj, prop.attrname) and not _unchanged(obj, prop.attrname):
-                _prefix.stable = False
+        if not memoized(obj, prop.attrname) or not _unchanged(obj, prop.attrname):
+            # Neither copied overrides nor stale owners reveal what a cold read would execute.
+            _uncertain_property()
             return original(prop, obj, owner)
-        if not memoized(obj, prop.attrname):
-            # A copy via __dict__ also bypasses __set__. Preserve the value and do not trust its provenance.
-            record = _stack[-1].record if _stack else _loading[1]
-            record.complete = False
+        if local is None:
             return original(prop, obj, owner)
         producer = _property_fills[slot][2]
         record = _stack[-1].record if _stack else _loading[1]
-        if not _unchanged(obj, prop.attrname):
-            record.stable = False
         if producer is not record and id(producer) not in local:
             record.merge(producer)
             local[id(producer)] = producer     # never retain the property owner or value

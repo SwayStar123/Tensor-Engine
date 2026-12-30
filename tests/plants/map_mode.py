@@ -728,3 +728,19 @@ def aliases(tmp_path, monkeypatch):
         (Path(folder) / "alias_reader.py").write_text("from pathlib import Path\ndef read(key): return Path(key).read_bytes()\n")
         assert bytes(disk_cache.payload("alias", "alias_reader:read", (str(link),), {"PYTHONPATH": folder})) == b"second"
         assert not list(tmp_path.rglob("*.bin"))
+
+
+def factory_before_restore(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    with tempfile.TemporaryDirectory(dir=read_stamp.REPO) as folder:
+        first, second = Path(folder) / "a", Path(folder) / "b"
+        first.write_text("first")
+        second.write_text("second")
+        data = make(second)
+        data.path = first
+        assert data.text == "first"
+        assert derive_cache.wrap(via_factory)(second) == "first"
+        assert not list(tmp_path.rglob("*.pkl"))
+        data.path = second
+        make.cache_clear()

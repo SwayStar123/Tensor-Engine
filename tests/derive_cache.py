@@ -70,7 +70,7 @@ class _Plain(pickle.Pickler):
         filled = memos(type(obj)) & getattr(obj, "__dict__", {}).keys()
         if not filled:
             return NotImplemented
-        if recorder and not cached._plain(type(obj)):
+        if recorder and not cached._plain.__wrapped__(type(obj)):
             raise pickle.PicklingError("plain memo reduction requires ordinary dictionary state")
         if recorder and self.checked is not None and not all(
                 recorder.keyable(obj, name, self.checked) for name in filled):
