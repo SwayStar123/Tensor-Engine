@@ -9,8 +9,7 @@
    with a path and every input and parameter the term reads are nonzero and not constant; each factor leaf equals the
    op line's fused literal (`adUse`, `adFactor`). Its scalar program (`prog`, read as a valued term by `ofProgram`)
    is bound under the same comparison, its extents (checked as the term's) and context leaves those of the `vt` nodes
-   it shares (`pm`), its
-   input floors holding of the witnessed inputs, and no max (whose key visibility is no value).
+   it shares (`pm`), its input floors holding of the witnessed inputs, and no max (whose key visibility is no value).
    This is a finite differential at one point (class 2): not a proof that the term is the kernel. Free witness data
    the core does not tie: the values of buffer and table leaves and of draws (a term reading one is bound relative to
    those values), and `prog`'s labelling. Residual: the witnessed values are Python's torch run (trace faithfulness),
