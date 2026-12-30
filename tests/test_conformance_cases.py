@@ -23,12 +23,13 @@ from tests.rank_counts import damped_crossed, first_step_crossed, first_step_unv
 from tests.slope_null import expected_miss
 
 
-def gate_rows(checks, allowance: float, missed: frozenset = frozenset()) -> None:
-    """`gate` at one level over every check, a hard failure on any row but ``missed``'s ((quantity, name), listed in
-    tests/known_misses.py); those rows each detected (failing, not only underpowered) are a strict expected failure
-    (`expected_miss`); any of them conforming fails (XPASS), any only underpowered or undetermined fails, so
-    labelled."""
+def gate_rows(checks, allowance: float, missed: frozenset = frozenset(), refuted: frozenset = frozenset()) -> None:
+    """`gate` at one level over every check, a hard failure on any row but ``missed``'s and ``refuted``'s ((quantity,
+    name), listed in tests/known_misses.py); those rows each detected (failing, not only underpowered; ``refuted``'s
+    by a refuted premise) are a strict expected failure (`expected_miss`); any of them conforming, or a ``refuted``
+    one no longer refuted, fails (XPASS), any only underpowered or undetermined fails, so labelled."""
     level = validate.ERROR_RATE / max(validate.n_tests(checks), 1)
+    missed |= refuted
     failed, underpowered, undetermined = {}, {}, {}
     for c in checks:
         failing, weak = gate([c], allowance, level)
@@ -38,6 +39,8 @@ def gate_rows(checks, allowance: float, missed: frozenset = frozenset()) -> None
     assert {key: found + unresolved[key] for key, found in failed.items()
             if key not in missed and (found or unresolved[key])} == {}
     if missed:
+        if stale_rows := sorted(refuted - {(c.quantity, c.name) for c in checks if c.refuted is not None}):
+            pytest.fail(f"XPASS(strict): {stale_rows} not refuted: remove them from tests/known_misses.py")
         if conforming := sorted(key for key in missed if not failed.get(key) and not unresolved.get(key)):
             pytest.fail(f"XPASS(strict): {conforming} conform: remove them from tests/known_misses.py")
         assert not (weak := sorted(key for key in missed if not failed.get(key) and underpowered.get(key))), \
@@ -47,11 +50,11 @@ def gate_rows(checks, allowance: float, missed: frozenset = frozenset()) -> None
         expected_miss([m for key in sorted(missed) for m in failed[key]], "listed in tests/known_misses.py")
 
 
-def _missed_rows(kind, axis, opt) -> frozenset:
-    """The (quantity, name) rows of a case's run listed as known misses."""
+def _missed_rows(kind, axis, opt) -> tuple[frozenset, frozenset]:
+    """The (quantity, name) rows of a case's run listed as known misses: numeric ones, and refuted ones."""
     run = (kind, axis, opt)
-    return frozenset([(quantity, name) for *at, quantity, name in listed("primitive first step") if tuple(at) == run]
-                     + [("own", name) for *at, name in listed("primitive refuted alignment") if tuple(at) == run])
+    return (frozenset((quantity, name) for *at, quantity, name in listed("primitive first step") if tuple(at) == run),
+            frozenset(("own", name) for *at, name in listed("primitive refuted alignment") if tuple(at) == run))
 
 
 def _optimizer(name):
@@ -188,7 +191,7 @@ def test_primitive_case(kind, axis, opt):
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None and c.refuted is None} == \
         crossed | unverified | unaligned | {(c.quantity, c.name) for c in damped}
     gate_rows([c for c in checks if c.undetermined is None or c.refuted is not None], case.allowance,
-              _missed_rows(kind, axis, opt))
+              *_missed_rows(kind, axis, opt))
 
 
 def _blocks(d, name):

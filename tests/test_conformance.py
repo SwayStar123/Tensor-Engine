@@ -894,7 +894,9 @@ def test_a_diagnosed_miss_excuses_its_rows_alone():
     with pytest.raises(AssertionError, match="UNDETERMINED measured"):
         gate_rows([refuted, ok], validate.SMALL_SIZES)
     with pytest.raises(pytest.xfail.Exception, match="known_misses"):
-        gate_rows([refuted, ok], validate.SMALL_SIZES, miss)
+        gate_rows([refuted, ok], validate.SMALL_SIZES, refuted=miss)
+    with pytest.raises(pytest.fail.Exception, match="not refuted"):      # still missing, but not by refutation
+        gate_rows([hit, ok], validate.SMALL_SIZES, refuted=miss)
     with pytest.raises(pytest.fail.Exception, match=r"XPASS\(strict\): \[\('own', 'W'\)\]"):
         gate_rows([replace(hit, measured=0.0), ok], validate.SMALL_SIZES, miss)
     with pytest.raises(AssertionError, match="underpowered, the diagnosed miss not detected"):
