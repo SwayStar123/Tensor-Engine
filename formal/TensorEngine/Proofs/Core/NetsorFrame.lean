@@ -1,8 +1,9 @@
 /- Input conditioning on T positions: the T projections W x_0, …, W x_{T-1} of one i.i.d. Gaussian input table are
    jointly the Cholesky mix of T i.i.d. Gaussian rows with the Gram-Schmidt coefficients of the T features (`mixOf`, any
    Gram, rank-deficient included), at fixed T. Stated for the shipped input layer: slice s's draw is its program's input
-   score (`Feature.score` of `featureOf`) under slice s's model, e.g. the conditioned model at `Data.at`. -/
+   score (`Feature.score` of `featureOf`) under slice s's model, e.g. the conditioned model at `Data.slice`. -/
 import TensorEngine.Proofs.Core.NetsorInputs
+import TensorEngine.Proofs.Core.NetsorProjection
 import TensorEngine.Proofs.Blocks.CondGauss
 
 noncomputable section
@@ -69,7 +70,7 @@ theorem slices_law (c : Cert) (μs : Fin T → Model) (g : GOp) (hD : ∀ s, (fe
       (stdG (ι × Fin T)).map (fun Z rs =>
         (∑ s, mixOf (sliceFeatures c μs g) rs.2 s * Z (rs.1, s)) / (featureOf c (μs rs.2) g).scale) := by
   let div : (ι × Fin T → ℝ) → ι × Fin T → ℝ := fun v rs => v rs / (featureOf c (μs rs.2) g).scale
-  have hdiv : Measurable div := measurable_pi_lambda _ fun rs => (measurable_pi_apply rs).div_const _
+  have hdiv : Measurable div := by fun_prop
   have hl : (fun W : ι × Fin D → ℝ => fun rs : ι × Fin T =>
       (featureOf c (μs rs.2) g).score fun j => W (rs.1, Fin.cast (hD rs.2) j)) =
       div ∘ fun W rs => ∑ j, W (rs.1, j) * sliceFeatures c μs g (rs.2, j) := by
@@ -85,7 +86,7 @@ namespace Inputs.Data
 variable (d : Data)
 
 /-- The data read at slice `s`: the full stationary box, the width boundary selecting coordinates `s`. -/
-def at (s : List ℕ) : Data := {d with position := s}
+def slice (s : List ℕ) : Data := {d with position := s}
 
 /-- A projected port fed by a fixed output has that output's column as its conditioned feature. -/
 theorem condition_feature {c : Cert} {p : Prog} {μ : Model} (hl : d.Live c p) {u : String} {g : GOp}
@@ -103,12 +104,12 @@ theorem condition_feature {c : Cert} {p : Prog} {μ : Model} (hl : d.Live c p) {
 /-- **All positions of the data.** A body op projecting a fixed output: its conditioned input scores at slices
     `ss 0, …, ss (T-1)` of one Gaussian table are jointly the Cholesky mix of T i.i.d. rows on the T slices' columns of
     that output (`slices_law` at the shipped conditioned models). -/
-theorem slices_law {c : Cert} {p : Prog} (μ : Model) (ss : Fin T → List ℕ) (hl : ∀ s, (d.at (ss s)).Live c p)
+theorem slices_law {c : Cert} {p : Prog} (μ : Model) (ss : Fin T → List ℕ) (hl : ∀ s, (d.slice (ss s)).Live c p)
     {b g : GOp} {t : _root_.TensorEngine.Core.Term.Valued}
     (hs : source (inputCut c).body b = some g.out) (he : producer c p g.out = some (g, t)) :
-    let μs := fun s => (d.at (ss s)).condition c p μ (hl s)
+    let μs := fun s => (d.slice (ss s)).condition c p μ (hl s)
     ∃ hD : ∀ s, (featureOf (inputCut c).body (μs s) b).dim = d.size c g t,
-      (∀ s j, sliceFeatures (inputCut c).body μs b (s, j) = (d.at (ss s)).column c g t j) ∧
+      (∀ s j, sliceFeatures (inputCut c).body μs b (s, j) = (d.slice (ss s)).column c g t j) ∧
       (stdG (ι × Fin (d.size c g t))).map
           (fun W rs => (featureOf (inputCut c).body (μs rs.2) b).score fun j => W (rs.1, Fin.cast (hD rs.2) j)) =
         (stdG (ι × Fin T)).map (fun Z rs =>
@@ -116,11 +117,11 @@ theorem slices_law {c : Cert} {p : Prog} (μ : Model) (ss : Fin T → List ℕ) 
             (featureOf (inputCut c).body (μs rs.2) b).scale) := by
   intro μs
   have hf (s : Fin T) : featureOf (inputCut c).body (μs s) b =
-      ⟨d.size c g t, (d.at (ss s)).column c g t, hl s g.out g t he⟩ := by
+      ⟨d.size c g t, (d.slice (ss s)).column c g t, hl s g.out g t he⟩ := by
     simp only [featureOf, hs, Option.getD_some, μs]
-    exact condition_feature (d.at (ss s)) (hl s) he
+    exact condition_feature (d.slice (ss s)) (hl s) he
   have hD (s : Fin T) : (featureOf (inputCut c).body (μs s) b).dim = d.size c g t := by rw [hf s]; rfl
-  refine ⟨hD, fun s j => ?_, slices_law _ μs b hD⟩
+  refine ⟨hD, fun s j => ?_, _root_.TensorEngine.Core.Netsor.slices_law _ μs b hD⟩
   simp only [sliceFeatures, hf s]
 
 end Inputs.Data
