@@ -609,3 +609,18 @@ def test_scalar_shift_survives_nested_feature_and_position_consumers():
     groups = g.group_softmax(branch, 1, (0, 0), "groups")
     g.loss(g.add(g.add(norm, groups), joint))
     assert "scalar" in gradient_free(g)
+
+
+def test_table_broadcast_can_preserve_a_shared_shift_but_not_across_the_row():
+    from tensor_engine.onset import gradient_free
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    a = g.input("x", (d, d), encoding="dense")
+    mul = g.scale(g.bias(a, "scalar", ()), Mono(), "table")
+    mul.producer.attrs["table_value"] = [[1.], [2.]]
+    x = t.Input((t.B, t.P, *t.features(a.dims)), 0)
+    joint = g.define(_row(x, (t.P, x.labels[-1])), (mul,), "joint")
+    g.loss(joint)
+    assert "scalar" in gradient_free(g)
+    mul.producer.attrs["table_value"] = [[1., 2.]]
+    assert "scalar" not in gradient_free(g)

@@ -1,15 +1,16 @@
 """scale: x times a constant ``factor`` (fixed, or None: a free multiplier the engine derives)."""
 from __future__ import annotations
 
-from ..errors import LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..index_maps import position_map
-from ..defn import bounds, pointwise, term
-from .base import (NONNEGATIVE, POSITION, POSITIVE,
+from ..defn import bounds, pointwise, rows, term
+from ..defn.memo import term_for
+from .base import (ANY, NONNEGATIVE, POSITION, POSITIVE,
                    Dependence, Primitive, Sums,
-                   additive_shifts, loaded_table_tail, passes, rescaled)
+                   additive_shifts, broadcasts, loaded_table_tail, passes, rescaled)
 from .offset import _constant, fixed_table
 
 
@@ -85,6 +86,12 @@ class Scale(Primitive):
         # a shift s becomes s * c: the same at every position where c is, constant along the keys where c is one scalar
         kinds = {POSITION} if position_map(op).rows == 1 else set()
         shifts = additive_shifts(out) if self.scalar_function(op) == () else passes(out, kinds)
+        if ANY not in out and broadcasts(out) and not broadcasts(shifts):
+            # A multiplier reading only permitted coordinates takes every admitted shift to another.
+            support = _table_support(op, term_for(self, op))
+            _, admitted = rows.broadcast((out,), support)
+            if admitted:
+                shifts |= broadcasts(out)
         return [shifts] + [passes(out)] * (op.param is not None)
 
     def init_parity(self, op, xs, sweep):
@@ -116,6 +123,26 @@ class Scale(Primitive):
                                "joint law with the fixed table")
         f = model.factor(op)
         return exponent + f.exp, coef * abs(f.coef)
+
+
+def _table_support(op, definition):
+    """The executed right-aligned table axes, not dimensions matched by name or by equal size."""
+    import numpy as np
+    x, = op.inputs
+    layout = x.physical_layout
+    support = []
+    for t in term.walk(definition.out):
+        if not isinstance(t, (term.Buf, term.Const)):
+            continue
+        if not isinstance(t, term.Const) or callable(t.value) or layout is None:
+            raise DerivationError(f"{op.output.name}: need fixed table incidence to transport a broadcast shift")
+        shape = np.shape(t.value)
+        if shape:
+            labels = term.laid_out(x, term.features(x.dims), layout=layout)
+            if labels != t.labels or len(shape) > len(labels) or any(l.packed for l in labels):
+                raise DerivationError(f"{op.output.name}: unverified table axes for a broadcast shift")
+            support.extend(l for l, n in zip(labels[-len(shape):], shape) if n != 1)
+    return tuple(support)
 
 
 def _table(op, like, ctx, whole=False):
