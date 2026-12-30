@@ -57,6 +57,7 @@ from tests.test_eps_gated import conditioned
 from tests.test_fused_slices import Attention, SwiGLU, derived, tied_halves
 from tests.test_frozen_reads import _final
 from tests.test_lineage import _weighted_read
+from tests.test_nondegeneracy import _moved_action, _moved_sum
 from tests.test_provenance import _copy_bias_graph, _tanh_feature_sum, undecided_reductions
 from tests.test_rank_reading import FEW, _graph as _counted
 from tests.test_routing import _rebased
@@ -950,29 +951,6 @@ def _constant_stream(constant: bool = True) -> Graph:
     s = g.stream(g.linear(x, d, "Z", zero_init=True), "s", depth=Mono.of(depth=1))
     write = (g.offset(g.linear(x, d, "Y", zero_init=True), "c", value=1.0) if constant else g.linear(x, d, "W"))
     g.loss(g.linear(g.residual(s, write, "res"), g.dim("out"), "V"))
-    return g
-
-
-def _moved_sum(tied: bool) -> Graph:
-    """The negative of a moved bias plus itself (exact cancellation), or plus a separate bias."""
-    g = Graph()
-    d = g.dim("d", width=1)
-    x = g.input("x", d, encoding="dense")
-    b = g.bias(g.zero(x, "zeros"), "b")
-    diff = g.bias(g.scale(b, Mono(), "minus", base_factor=-1.), "diff", param_name="b" if tied else "c")
-    g.loss(g.add(diff, g.mul(x, b, "xb"), "out"))
-    return g
-
-
-def _moved_action(fixed: bool) -> Graph:
-    """A moved matrix on fixed ones, or on a second moved operand whose support is not known."""
-    g = Graph()
-    d = g.dim("d", width=1)
-    x = g.input("x", d, encoding="dense")
-    h = g.zero(x, "zeros")
-    b = g.bias(h, "b")
-    a = g.offset(h if fixed else b, "a", value=1.)
-    g.loss(g.add(g.linear(a, d, "W", zero_init=True), g.mul(x, b, "xb"), "out"))
     return g
 
 

@@ -15,7 +15,7 @@ from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, GROWN_MAP_ATTAINMENT,
                                        LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
-from tensor_engine.onset import MOVED_VALUES, DegenerateInit, changed_alone, loss_ignored, orders, zero_at_init
+from tensor_engine.onset import MOVED_VALUES, DegenerateInit, NoLimit, changed_alone, loss_ignored, orders, zero_at_init
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.lp import verify
 from tests.cached import cache
@@ -1000,10 +1000,10 @@ def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen, monkeypa
     graph = trace(Model, lambda m: (x,), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY).graph
     assert zero_at_init(graph)[1]["mul_1"]
     if frozen:
-        d = derive_for(graph, ADAM)
+        d = derive_for(graph, SGD)
         on = nd.onset_of(d)
         assert MOVED_VALUES in d.stated and MOVED_VALUES in d.param_stated["z.weight"]
-        assert MOVED_VALUES in orders(d, ADAM).stated
+        assert MOVED_VALUES in orders(d, SGD).stated
         assert on.moved["g"] is None and on.nonzero["mul_1"] == 1 and on.update["z.weight"] == 2
     else:
         with pytest.raises(DerivationError, match="mul_1: .*step 1"):
@@ -1079,5 +1079,42 @@ def test_a_gain_moved_before_its_first_live_gradient_charges_the_derivation(monk
     with pytest.warns(CoreUnavailableWarning), rule_memo.scope(fresh=True):
         fallback = derive_for(g, opt)
     assert core.UNAVAILABLE in fallback.stated
-    with pytest.raises(DerivationError, match="verified core"):
+    # The unverified may-live flags cannot justify a finite forward at the vanishing zero starts.
+    with pytest.raises(NoLimit, match="forward vanishes"):
         orders(fallback, opt)
+
+
+def _moved_sum(tied: bool) -> Graph:
+    """The negative of a moved bias plus itself (exact cancellation), or plus a separate bias."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    b = g.bias(g.zero(x, "zeros"), "b")
+    diff = g.bias(g.scale(b, Mono(), "minus", base_factor=-1.), "diff", param_name="b" if tied else "c")
+    g.loss(g.add(diff, g.mul(x, b, "xb"), "out"))
+    return g
+
+
+def _moved_action(fixed: bool) -> Graph:
+    """A moved matrix on fixed ones, or on a second moved operand whose support is not known."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    h = g.zero(x, "zeros")
+    b = g.bias(h, "b")
+    a = g.offset(h if fixed else b, "a", value=1.)
+    g.loss(g.add(g.linear(a, d, "W", zero_init=True), g.mul(x, b, "xb"), "out"))
+    return g
+
+
+def test_only_qualified_variation_supports_a_moved_sum_or_contraction(monkeypatch):
+    """The plants' clean readings require motion. Neither a cancellation nor a missing support
+    certificate can be cleared by a fallback pretending to have verified the same onset."""
+    for clean, fault, name in ((_moved_sum(False), _moved_sum(True), "diff"),
+                               (_moved_action(True), _moved_action(False), "W")):
+        on = nd.onset(clean)
+        assert on.nonzero[name] == 1 and MOVED_VALUES in on.stated
+        with monkeypatch.context() as m:
+            m.setattr(core, "_LIB", None)
+            for graph in (clean, fault):
+                assert nd.onset(graph).stated == (core.UNAVAILABLE,)
