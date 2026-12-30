@@ -136,13 +136,16 @@ theorem run_complete (t : Term) : run.run ("moment" :: print t) = .ok (reply t, 
 theorem run_sound {ts : List String} {s : String} {rest : List String} (h : run.run ts = .ok (s, rest)) :
     ts.head? = some "moment" ∧ ∃ t fuel, (term fuel).run ts.tail = .ok (t, []) ∧ s = reply t := by
   cases ts with
-  | nil => simp [run, token, StateT.run_bind] at h
+  | nil => simp [run, token, StateT.run_bind, throw, throwThe, MonadExceptOf.throw, StateT.lift, bind, Except.bind] at h
   | cons op tl =>
     by_cases hop : op = "moment"
     · subst hop
       simp only [run, token, StateT.run_bind] at h
+      simp at h
+      trace_state
       sorry
-    · simp [run, token, StateT.run_bind, hop] at h
+    · simp [run, token, StateT.run_bind, hop, throw, throwThe, MonadExceptOf.throw, StateT.lift, bind,
+        Except.bind] at h
 
 /-- For a printed request the term is the printed one. -/
 theorem run_print {u : Term} {s : String} {rest : List String} (h : run.run ("moment" :: print u) = .ok (s, rest)) :
