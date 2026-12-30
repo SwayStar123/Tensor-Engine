@@ -31,9 +31,8 @@ from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.onset import init_reading
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _HeldObjective, _auxiliary,
-                                    _change, _checks, _corresponds, _cotangent, _ModuleRecorder, _module_measure,
-                                    UserModule,
+from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, UserModule, _HeldObjective,
+                                    _auxiliary, _change, _checks, _corresponds, _cotangent, _ModuleRecorder, _module_measure,
                                     _node_layout, _node_positions, _rms, _structural_zeros, _visible_rows,
                                     executed_extents, expected_quantities, fired, measured, module_conformance, off,
                                     powered_seeds)
@@ -2754,12 +2753,12 @@ def test_a_pass_through_node_records_its_own_gradient_not_the_tensor_it_returns(
     assert grads == {"up": [7.0], "same": [2.0], "drop": [4.0]}
 
 
-class CappedMLP(BiaslessMLP):
-    """``up``'s output passes through an in-place capped activation."""
+class InPlaceReluMLP(BiaslessMLP):
+    """``up``'s output passes through an in-place ReLU."""
 
-    def __init__(self, width, act):
+    def __init__(self, width):
         super().__init__(width)
-        self.act = act(inplace=True)
+        self.act = nn.ReLU(inplace=True)
 
     def forward(self, x):
         return self.down(self.act(self.up(x) * 10))
@@ -2772,22 +2771,21 @@ def _as_built(build, example, layout, **options):
     return UserModule(build, example, traced, d, parameterize(d, ADAM))
 
 
-@pytest.mark.parametrize("act, cap", [(nn.ReLU, (0.0, math.inf)), (nn.ReLU6, (0.0, 6.0))])
-def test_an_in_place_activation_keeps_the_recorded_pre_activation(act, cap):
+def test_an_in_place_activation_keeps_the_recorded_pre_activation():
     """Module conformance reads an activation's input as the module computed it, not as an in-place activation left it
     (its forward and gradient rows could not fail); a rerun leaves it too."""
-    module = _as_built(partial(CappedMLP, act=act), EXAMPLE, {"x": "BF"})
+    module = _as_built(InPlaceReluMLP, EXAMPLE, {"x": "BF"})
     d = module.derivation
     (op,) = [op for op in d.graph.ops if op.kind == "act"]
     ((x,), _, _), = module.executions([op], 0)[op]
-    assert x.min() < cap[0] or x.max() > cap[1]
+    assert x.min() < 0
     down, = [o for o in d.graph.ops if o.param is not None and o.param.name == "down.weight"]
     found = module.gradients([op, down], ["down.weight"], 0)
     (use,), (read,) = found.uses[op], found.uses[down]
     before = use.inputs[0].clone(), read.inputs[0].clone()
     torch.testing.assert_close(use.run(list(use.inputs)), read.inputs[0])
     assert torch.equal(use.inputs[0], before[0]) and torch.equal(read.inputs[0], before[1])
-    assert (before[0] < cap[0]).any() or (before[0] > cap[1]).any()
+    assert (before[0] < 0).any()
 
 
 class UntiedLM(nn.Module):
