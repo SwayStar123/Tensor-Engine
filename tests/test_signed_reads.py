@@ -351,7 +351,9 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
         assert not invariances(detached).null["b"] and live.params["b"].grad is not None
 
 
-def test_surviving_shared_joins_charge_their_common_owner():
+def test_surviving_shared_joins_charge_their_common_owner(monkeypatch):
+    from tensor_engine import affine_lineage, provenance
+
     g = Graph()
     d = g.dim("d", base_size=3)
     h = g.linear(g.input("x", g.dim("n", base_size=8, width=1), encoding="dense"), d, "W")
@@ -362,6 +364,17 @@ def test_surviving_shared_joins_charge_their_common_owner():
     for i in range(16):
         h = g.add(h, source, f"wide{i}")
     g.loss(h, MSE)
+    calls, expand = [], affine_lineage._Lineage.expand
+
+    def counted(self, t):
+        if self.fixed:
+            calls.append(t)
+        return expand(self, t)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(affine_lineage._Lineage, "expand", counted)
+        provenance.correlated_operands(g)
+    assert len(calls) <= len(g.tensors)
     result = derive_for(g, ADAM)
     assert result.params["W"].grad == Mono()
     assert {t for s in result.param_stated["W"] if s.name == "consumer-sum noncancellation" for t in s.at} == joins
@@ -1119,6 +1132,19 @@ def test_cancelled_prefix_has_one_refusal_walk_after_doubling(monkeypatch):
     assert 0 < sum(visits) <= 16 * sum(len(op.inputs) for op in g.ops)
 
 
+def _head_read(g):
+    # The refused rule cannot initialize a model. Test the actual pullback
+    # at an independently supplied initialization, not hypothetical coefficients.
+    from tensor_engine.parameterization import Rule, Status
+    from tensor_engine.roles import parameter_roles
+    supplied = {p: Rule(p, "check", Mono(), Mono(), Mono(), Mono(), role=r, stock=None, status=Status.STEPPED)
+                for p, r in parameter_roles(g).items()}
+    model = GraphModel(g, None, supplied, Shape({"d": 3, "n": 8}, {"width": 1.}, {}))
+    (v,), _ = model(None, inputs={"x": torch.randn(1, 2, 3)})
+    grad, = torch.autograd.grad(v.sum(), model.params[model.key("head", 0)])
+    return grad, parameterize(derive_for(g, ADAM), ADAM)["head"]
+
+
 @pytest.mark.parametrize("shared, offset", [(True, False), (False, False), (True, True)])
 def test_reconstructed_storage_is_one_value_not_just_one_gradient(shared, offset):
     g = Graph()
@@ -1130,7 +1156,49 @@ def test_reconstructed_storage_is_one_value_not_just_one_gradient(shared, offset
         l = g.offset(l, "offset", value=2.)
     u = g.add(l, g.scale(r, Mono(), "minus", base_factor=-1.), "diff")
     g.loss(g.linear(u, d, "head"), MSE)
-    _, rules, model, (v,), _ = _execute(g, {"x": torch.randn(1, 2, 3)})
-    grad, = torch.autograd.grad(v.sum(), model.params[model.key("head", 0)])
+    grad, rule = _head_read(g)
     assert bool(grad.any()) == (not shared or offset)
-    assert any("identically zero" in why for why in rules["head"].refused) == (shared and not offset)
+    assert any("identically zero" in why for why in rule.refused) == (shared and not offset)
+
+
+def test_an_independent_unsupported_domain_does_not_remove_a_refusal():
+    from tests.plants.premise_violations import cancelled as contrast
+
+    g = contrast()
+    x = g.input("p", g.dim("extra", base_size=3), encoding="dense")
+    x.layout = ("batch", 2, *x.dims)
+    pad = g.spatial_transform(x, "pad", ("pad", (0, 0, 1, 1), 1.), input_shape=x.layout)
+    g.loss(pad, MSE)
+    assert of(pad.producer).run(pad.producer, [torch.ones(1, 2, 3)], None, None).isfinite().all()
+    rules = parameterize(derive_for(g, ADAM), ADAM)
+    assert any("identically zero" in why for why in rules["head"].refused)
+
+
+@pytest.mark.parametrize("doubled", [False, True])
+def test_a_unary_zero_is_a_refusal_origin(doubled):
+    g = Graph()
+    d, n = g.dim("d", base_size=3), g.dim("n", base_size=8, width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), n, "W")
+    a = g.scale(h, Mono(), "a", base_factor=0.)
+    g.loss(g.linear(g.add(a, a) if doubled else a, d, "head"), MSE)
+    grad, rule = _head_read(g)
+    assert not grad.any() and any("identically zero" in why for why in rule.refused)
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_a_stream_name_can_refer_to_two_executed_values(late):
+    from tensor_engine.defn.signed_reads import zero_values
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    y, h = (g.input(k, d, encoding="dense") for k in ("y", "h"))
+    s = g.stream(y, "s", Mono.of(depth=1))
+    before = g.scale(s, Mono(), "before", base_factor=-1)
+    if not late:
+        out = g.add(s, before, "out")
+    g.residual(s, h, "step", scale=Mono())
+    g.loss(g.add(s, before, "out") if late else out, MSE)
+    m = GraphModel(g, None, {}, Shape({"d": 3}, {"depth": 1.}, {"s": 3}))
+    (v,), _ = m(None, inputs={"y": torch.ones(1, 2, 3), "h": torch.ones(1, 2, 3)})
+    assert (v == int(late)).all()
+    assert ("out" in zero_values(g)) == (not late)
