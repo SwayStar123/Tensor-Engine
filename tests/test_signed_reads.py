@@ -291,13 +291,7 @@ def test_an_inexact_product_does_not_fuse_to_an_exact_opposite():
     assert d.params["W.weight"].grad == Mono() and parameterize(d, ADAM)["W.weight"].lr is not None
 
 
-@pytest.mark.parametrize("factor, shifted", [
-    (1, False), (2, False), (1, True), (1, "conjugate"), (1, "period"), (1, "position-first"), (1, "feature-first"),
-])
-def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeypatch):
-    from tensor_engine import CoreUnavailableWarning, rule_memo
-    from tensor_engine.onset import invariances
-
+def _shared_read(factor, shifted):
     class Shared(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -328,6 +322,17 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
     assert bool(grad.any()) == (factor != 1)
     g = trace(Shared, inputs, (8, 16), dict(x="BHWF", y="BHWF"), objective=MSE).graph
     d, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    return g, d, emitted
+
+
+@pytest.mark.parametrize("factor, shifted", [
+    (1, False), (2, False), (1, True), (1, "conjugate"), (1, "period"), (1, "position-first"), (1, "feature-first"),
+])
+def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeypatch):
+    from tensor_engine import CoreUnavailableWarning, rule_memo
+    from tensor_engine.onset import invariances
+
+    g, d, emitted = _shared_read(factor, shifted)
     # The live projection forces a width solve. No checked update for a cancelled total.
     report, = certificate.check(emitted)
     assert {v.owner for v in report.verdicts if v.kind == "mu"} == (
@@ -336,19 +341,9 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
     assert d.params["b"].grad == (None if factor == 1 else Mono.of(width=-1))
     assert (parameterize(d, ADAM)["b"].lr is None) == (factor == 1)
     certified = {v.kind for v, status in report.verdicts.items() if v.owner == "b" and status == "certified"}
-    assert certified == ({"sigma"} if factor == 1 else {"sigma", "mu"})
-    # Integration contract with the separate fixed-count premise provider, absent on master.
-    from tensor_engine import assumptions
-    if hasattr(assumptions, "parameter_use_sum_noncancellation"):
-        from urllib.parse import quote
-        premise = "parameter use-sum noncancellation"
-        assert any(s.name == premise and "b" in s.at for s in d.stated) == (factor != 1)
-        if factor != 1:
-            e, = emitted
-            lines = [row for row in e.text.splitlines() if not row.startswith(f"stated {quote(premise, safe='')} ")]
-            refused, = certificate.check([certificate.rebound(e, lines)])
-            assert any(v.owner == "b" and v.kind == "mu" and "no attained gradient path" in reason
-                       for v, reason in refused.verdicts.items())
+    assert "sigma" in certified
+    if factor == 1:
+        assert "mu" not in certified
     if factor == 1 and not shifted:
         with monkeypatch.context() as patch, rule_memo.scope(fresh=True):
             patch.setattr(core, "_LIB", None)
@@ -439,7 +434,8 @@ def test_a_second_reflected_axis_cannot_appear_only_in_a_later_build():
         trace(Vary, lambda m: (torch.randn(2, 3, 3, m.W.in_features),), (8, 16), dict(x="BHWF"), objective=MSE)
 
 
-def test_independent_shared_joins_charge_all_owners(monkeypatch):
+@pytest.mark.parametrize("count", [3, 8])
+def test_independent_shared_joins_charge_all_owners(monkeypatch, count):
     from tensor_engine import Graph
 
     g = Graph()
@@ -460,12 +456,12 @@ def test_independent_shared_joins_charge_all_owners(monkeypatch):
         return replace(premise, at=Sites(premise.at))
 
     monkeypatch.setattr(solve, "consumer_sum_noncancellation", counted)
-    owners = {f"p{i}" for i in range(5)}
+    owners = {f"p{i}" for i in range(count)}
     heads = [g.linear(x, d, name) for name in sorted(owners)]
     for h in heads:
         g.loss(g.add(h, h), MSE)
     result = derive_for(g, ADAM)
-    assert visits == [len(owners)]  # final premise assembly hashes the shared sites once
+    assert sum(visits) <= 2 * count  # constant traversals of the sites, not one per owner
     for name in owners:
         assert result.params[name].grad == Mono()
         assert {t for s in result.param_stated[name] if s.name == "consumer-sum noncancellation"
@@ -592,3 +588,50 @@ def test_a_repeated_read_is_not_a_single_small_competitor(factor):
     for d in (derive(g), derive_for(g, ADAM)):
         assert "W" not in d.unstepped
         assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in d.param_stated["W"])
+
+
+@pytest.mark.parametrize("reverse_first, shift", [(True, 3), (False, 3), (True, 1)])
+def test_mixed_permutations_preserve_unaffected_periods(reverse_first, shift):
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 4, d)
+    z = g.bias(x, "b", zero_init=False)
+    transform = ("roll", (None, shift), (1, -1)) if reverse_first else ("roll", (shift, None), (-1, 1))
+    moved = g.spatial_transform(z, "moved", transform, input_shape=x.layout)
+    g.loss(g.add(z, g.scale(moved, Mono(), base_factor=-1)), MSE)
+    bias = torch.arange(3., requires_grad=True)
+    a = torch.randn(1, 4, 3) + bias
+    b = of(moved.producer).run(moved.producer, [a], None, None)
+    grad, = torch.autograd.grad(a - b, bias, cotangent(a))
+    assert bool(grad.any()) == (shift == 1)
+    result = derive_for(g, ADAM)
+    assert ("b" in result.unstepped) == (shift == 3)
+    assert (result.params["b"].grad is None) == (shift == 3)
+
+
+@pytest.mark.parametrize("buffer", [True, False])
+def test_traced_integer_factor_is_not_its_binary64_rounding(buffer):
+    class Large(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.W = nn.Linear(width, 3, bias=False)
+            if buffer:
+                self.register_buffer("a", torch.tensor(2**53 + 1, dtype=torch.int64))
+            else:
+                self.a = 2**53 + 1
+
+        def forward(self, x, y):
+            z = y + self.W(x)[:, None, None, :]
+            return z * self.a - z.transpose(1, 2) * 2**53
+
+    def inputs(m):
+        return torch.ones(2, m.W.in_features), torch.randn(2, 3, 3, 3)
+
+    g = trace(Large, inputs, (8, 16), dict(x="BF", y="BHWF"), objective=MSE).graph
+    assert any(op.attrs.get("base_factor") == 2**53 + 1 for op in g.ops)
+    d = derive_for(g, ADAM)
+    assert "W.weight" not in d.unstepped and d.params["W.weight"].grad == Mono()

@@ -64,7 +64,7 @@ def _unbound_frames(graph):
 
 
 def _periods(op, terms, unbound):
-    """Bind literal periods on input axes, preserving them across same-size modular movements."""
+    """Bind verified operand sizes and transport the coordinate extents of unary index maps."""
     frames = {}
     for t in terms:
         if type(t) is term.Input:
@@ -73,9 +73,18 @@ def _periods(op, terms, unbound):
             if x not in unbound and layout is not None and len(layout) == len(t.labels):
                 frames[t] = {l: d.extent for l, d in zip(t.labels, layout)
                              if l.dim is not None and l.extent == "infer" and d == l.dim and d in x.dims}
-        if type(t) is term.Move and type(t.ix) is term.Mod and t.ix.extent is None:
+        if type(t) is term.Move and type(t.ix) in (term.Mod, term.Gat):
             operand, = t.args
-            frames[t] = {t.ix.out if l == t.ix.axis else l: n for l, n in frames.get(operand, {}).items()}
+            ix = t.ix
+            frame = frames[t] = frames.get(operand, {}).copy()
+            n = frame.pop(ix.axis, None)
+            if n and ix.out is not None:
+                if type(ix) is term.Mod and ix.extent is None:
+                    frame[ix.out] = n
+                if type(ix) is term.Gat and isinstance(ix.ids, slice):
+                    bounds = ix.ids.start, ix.ids.stop, ix.ids.step
+                    if ix.ids.step != 0 and all(v is None or type(v) is int for v in bounds):
+                        frame[ix.out] = len(range(n)[ix.ids])
     return frames
 
 

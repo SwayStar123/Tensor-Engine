@@ -3562,7 +3562,8 @@ def _reciprocal(value):
     """Keep the rational multiplier of both source and synthesized division."""
     if not math.isfinite(value):
         return 1 / value
-    return 1 / Fraction(value if isinstance(value, numbers.Rational) else float(value))
+    from .defn.entrywise import coefficient
+    return 1 / coefficient(value)
 
 
 def _exponent_reading(change: float, ratio: float) -> Fraction:
@@ -9139,7 +9140,7 @@ class _Builder:
             return self.lowered(n)          # a rounded quotient: a step leaf of a / b
         a, b = args
         # a one-element table of buffers and literals is a scalar constant (e.g. a sqrt(width) embedding scale)
-        a, b = (tuple(float(record[node.name]) for record in self.exact_records)
+        a, b = (tuple(record[node.name].item() for record in self.exact_records)
                 if isinstance(v, Value) and v.kind == "const" and isinstance(node, fx.Node) and self.input_free(node)
                 and all(record[node.name].numel() == 1 for record in self.records) else v
                 for node, v in zip(n.args, (a, b)))
