@@ -527,7 +527,7 @@ class Reshape(Gather, Primitive):
         elif _keeps_positions(op):
             relation = Map()
         elif isinstance(axis, int) and axis >= 2:       # a key picked: a masked entry reads none
-            relation = Map(keys="gather", unsure=laid_out_pairwise(x))
+            relation = Map(keys="gather", unsure=laid_out_pairwise(x), blind=laid_out_pairwise(x))
         elif "position_index" in attrs:
             relation = Map("gather", "gather")
         elif "physical_index" in attrs or ordered:      # a feature unbind, an axis order

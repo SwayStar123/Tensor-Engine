@@ -215,14 +215,18 @@ def test_a_row_analysis_never_clears_a_blind_unsure_read():
     assert demanded.unsure and demanded.lag == 0
 
 
-@pytest.mark.parametrize("stopped", [True, False])
-def test_a_causal_row_lags_only_past_a_shift_that_reads_no_position(stopped):
-    """exp(z - c) / sum_k exp(z - c) over causal scores z: a stopped row max keeps position 0 unread (lag 1); a shift
-    summing the scores over positions reads position 0 from every row (`keyRow_shift`)."""
+@pytest.mark.parametrize("shift, lag, keys", [("stopped max", 1, "prefix"), ("max", 0, "prefix"),
+                                               ("sum", 0, "top")])
+def test_a_causal_row_lags_only_past_a_shift_that_reads_no_position(shift, lag, keys):
+    """exp(z - c) / sum_k exp(z - c) over causal scores z, c constant along keys: a stopped row max keeps position 0
+    unread (lag 1); an unstopped one reads row 0's score (lag 0, keys still the causal prefix); a sum of the input over
+    positions and keys reads position 0 and every key from every row (`keyReading_lag`)."""
     term, f = _labels()
     k = term.Label("k", term.KEY)
     x = term.Input((term.B, term.P, k), 0)
     z = term.Co(x.labels, "where", (term.Pred((term.P, k), ("<=", k, term.P)), x, term.Const((), float("-inf"))))
-    c = term.Stop(term.red("max", (k,), z)) if stopped else term.red("sum", (term.P,), x)
+    c = {"stopped max": term.Stop(term.red("max", (k,), z)), "max": term.red("max", (k,), z),
+         "sum": term.red("sum", (term.P, k), x)}[shift]
     e = term.co("exp", term.co("sub", z, c))
-    assert _probe(term.co("div", e, term.red("sum", (k,), e)), x).index_map.inputs[0].lag == int(stopped)
+    m = _probe(term.co("div", e, term.red("sum", (k,), e)), x).index_map.inputs[0]
+    assert (m.lag, m.keys) == (lag, keys)

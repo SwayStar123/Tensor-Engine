@@ -10,11 +10,11 @@
    unless a `sel` in an operand of an instruction on its path selects along it (route's values beside its top-k
    weights: the other experts are read by none). Inside a recurrence the state's reading is the least fixpoint of its
    reading by the output and by the next state; an operand reaching the next state only as a factor of the state
-   (a decay) is never read at the first position (the state is zero there). Proved (`Proofs/Core/Term.lean`,
-   `readings_sound`): each read's position and key bounds, a dense term's live path to each read entry, a same
-   window's frame; `keyRow_shift`. The other fields Python reads (lag, feature links, moves, a permute's or regroup's
-   one-to-one positions, detached, through, consumed, locality verdicts, row count) are stated
-   (`assumptions.TERM_READ_FIELDS`), not proved. -/
+   (a decay) is never read at the first position (the state is zero there). Proved (`Proofs/Core/Term.lean`):
+   `readings_sound`'s pointwise position bounds (identity, prefix, pick, slice, table, part) and identity / prefix
+   key bounds, a dense term's live path to each entry agreeing with the output off its whole labels, a same window's
+   frame; `keyReading_lag`: a key row's lag needs a shift reading the input on no gradient path. The rest Python reads
+   is stated (`assumptions.TERM_READ_FIELDS`), not proved. -/
 import TensorEngine.Core.Reads
 import TensorEngine.Core.Step
 import TensorEngine.Core.TermIndex
@@ -734,6 +734,8 @@ structure KeyRow where
   causal : Bool
   extra : Bool
   axis : Nat
+  /-- The shift reads the input on no gradient path (`shiftFree`): a causal row may lag. -/
+  free : Bool
   deriving Inhabited
 
 def keyRow (t : Term) (i : Nat) : Option KeyRow := do
@@ -743,13 +745,13 @@ def keyRow (t : Term) (i : Nat) : Option KeyRow := do
     | .co _ "where" [p, a, b] => do
       let .pred _ (.le k q) := node t p | none
       let .masked := node t b | none
-      guard (k == r.axis && some q == lead t (node t a).labels && shiftFree t i r.shift)
+      guard (k == r.axis && some q == lead t (node t a).labels)
       some (a, true)
     | .input .. => some (r.logits, false)
     | _ => none
   let .input j _ := node t scores | none
   guard (j == i)
-  return ⟨causal, r.extra, r.axis⟩
+  return ⟨causal, r.extra, r.axis, shiftFree t i r.shift⟩
 
 /-- A normalizer with no extra logit is constant with a lone visible key. A causal row at zero has just that key. -/
 def keyReading (t : Term) (i : Nat) (r : Reading) : Reading :=
@@ -761,7 +763,7 @@ def keyReading (t : Term) (i : Nat) (r : Reading) : Reading :=
     let atMostOne := k.extent == .lit 1 || k.cap == some 1
     let one := !row.extra && k.nonempty && atMostOne
     let needsTwo := !empty && !atMostOne && !row.extra && !(k.plain && k.many)
-    let lag := if row.causal && !row.extra && !one then 1 else 0
+    let lag := if row.causal && row.free && !row.extra && !one then 1 else 0
     let ks := if one then "identity" else if row.causal then "prefix" else "all"
     let unsure := r.map.unsure || empty || (!row.extra && atMostOne && !k.nonempty)
     {r with keys := ks, needsTwo, map := {r.map with lag, detached := one || empty, unsure}}

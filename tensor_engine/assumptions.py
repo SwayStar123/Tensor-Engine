@@ -2773,10 +2773,12 @@ READER_TOUCHES_SHOWN = Stated(
 TERM_READ_FIELDS = Stated(
     "term reads hold of the executed op",
     "an op's reads composed from its term (`defn.reads`, the core's `reads.term`) hold of its executed run where no "
-    "theorem gives them: `readings_sound` proves each read's position and key bounds and, on a dense term, a live path "
-    "to each read entry; its lag, feature links, moves, a permute's or regroup's one-to-one positions, detached and "
-    "through flags, consumed key, locality verdicts and row count are checked per executed site "
-    "(`soundness.check_index_map`), not proved.")
+    "theorem gives them. `readings_sound` proves pointwise position bounds (identity, prefix, pick, slice, table, part), "
+    "identity and prefix key bounds and, on a dense term only, a live path to each read entry; `keyReading_lag` that "
+    "a key row's lag rests on a shift free of the input. Unproved: certain reads of a non-dense term (a mask, a "
+    "guard, a recurrence), a window's, block's, permute's or regroup's position laws, the lag, feature links, moves, "
+    "detached and through flags, consumed key, locality verdicts and row count. Tested on the conformance sites "
+    "(`soundness.check_index_map`), not on the user's model.")
 
 EXTENTS_AT_LEAST_ONE = Stated(
     "input extents at least one",

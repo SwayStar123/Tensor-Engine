@@ -790,7 +790,7 @@ namespace TensorEngine.Core.Term
 #print axioms time_upper
 #print axioms time_certain
 #print axioms normalizer_spec
-#print axioms keyRow_shift
+#print axioms keyReading_lag
 #print axioms selection_whole
 #print axioms rows_unknown
 #print axioms kept_key

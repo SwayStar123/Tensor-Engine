@@ -119,7 +119,7 @@ class Map:
     constant zero). ``lag``: none of its
     positions before it is read (a constant first row, a state's factor before the state exists). ``unsure``: no read
     through it is certain (a row may show no key); ``blind``: unsure for a reason a row analysis cannot clear (a
-    widened, cut or unrealized path)."""
+    widened, cut or unrealized path, a zero gate, an unplaced part, a picked key)."""
     positions: object = "identity"
     keys: str = "identity"
     features: tuple = ()

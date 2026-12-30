@@ -635,36 +635,32 @@ theorem normalizer_spec {t : Term} {n : Node} {r : Normalizer} (h : normalizer t
     simp_all [Node.labels]
     simpa [Node.labels] using shifted_spec t _ _
 
-/-- A key row's causal mask stands on logits whose shift reads input `i` on no gradient path. -/
-theorem keyRow_shift {t : Term} {i : Nat} {row : KeyRow} (h : keyRow t i = some row) (hc : row.causal = true) :
-    ∃ r, normalizer t (node t t.root) = some r ∧ r.axis = row.axis ∧ shiftFree t i r.shift = true := by
+theorem keyRow_free {t : Term} {i : Nat} {row : KeyRow} (h : keyRow t i = some row) :
+    ∃ r, normalizer t (node t t.root) = some r ∧ row.free = shiftFree t i r.shift := by
   unfold keyRow at h
   cases hr : normalizer t (node t t.root) with
   | none => simp [hr, bind, Option.bind] at h
   | some r =>
     refine ⟨r, rfl, ?_⟩
     simp only [hr, bind, Option.bind, pure, guard] at h
-    split at h <;> try contradiction
-    split at h
-    · split at h <;> try contradiction
-      split at h <;> try contradiction
-      split at h <;> try contradiction
-      rename_i g
-      have hs : shiftFree t i r.shift = true := by
-        split at g
-        · rename_i cond
-          exact (Bool.and_eq_true_iff.1 cond).2
-        · contradiction
-      simp only at h
-      split at h <;> try contradiction
-      split at h <;> try contradiction
-      cases h
-      exact ⟨rfl, hs⟩
-    · split at h <;> try contradiction
-      split at h <;> try contradiction
-      cases h
-      contradiction
-    · contradiction
+    repeat (first | contradiction | (split at h) | (cases h; rfl) | simp only at h)
+
+/-- The causal lag a key row adds (input position 0 never read) stands on a shift reading input `i` on no gradient
+    path: else the reading keeps its own lag or none. -/
+theorem keyReading_lag (t : Term) (i : Nat) (a : Reading) :
+    (keyReading t i a).map.lag = a.map.lag ∨ (keyReading t i a).map.lag = 0 ∨
+      ∃ r, normalizer t (node t t.root) = some r ∧ shiftFree t i r.shift = true := by
+  unfold keyReading
+  split
+  · exact .inl rfl
+  · rename_i row hk
+    obtain ⟨r, hr, hf⟩ := keyRow_free hk
+    simp only
+    split
+    · rename_i hc
+      exact .inr (.inr ⟨r, hr, hf ▸ (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1
+        (Bool.and_eq_true_iff.1 hc).1).1).2⟩)
+    · exact .inr (.inl rfl)
 
 /-! ### Recurrences -/
 

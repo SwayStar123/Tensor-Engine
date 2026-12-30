@@ -32,7 +32,7 @@
    `seedAt_holds`, `seedEventually_holds` (`ReadsJoin`), `mask_shows` (a masked read's `Shows`).
    Python supplies: the views and supports (the executed ops); `Declared` per input (each `index_map`'s relation,
    lag, features, `passes`, `whole`, `moves`, `covers`, `detached`, `unsure` and shown entries, planted in `tests/plants/`; a
-   term's map is `Core/Term.lean`'s, stated past `readings_sound`: `assumptions.TERM_READ_FIELDS`); `Extents` (spans and floors);
+   term's map is `Core/Term.lean`'s, stated past what it proves: `assumptions.TERM_READ_FIELDS`); `Extents` (spans and floors);
    the graph walk. -/
 import TensorEngine.Proofs.Core.ReadsMask
 import TensorEngine.Proofs.Core.ReadsTransfer
