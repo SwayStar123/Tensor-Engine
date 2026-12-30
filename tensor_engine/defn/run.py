@@ -36,12 +36,17 @@ def float_work(x):
     return x.float() if x.dtype in (torch.float16, torch.bfloat16) else x
 
 
-def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):
-    """A derivative reads its free Slot from seed, not from a broadcast buffer."""
+def _evaluate(defn, op, xs, w, ctx, seed=None):
+    dtype = None
     if defn.float_work:
         x, = xs
-        xs = [float_work(x)]
-    interp = _Interpreter(op, xs, w, ctx, seed=seed)
+        xs, dtype = [float_work(x)], x.dtype
+    return _Interpreter(op, xs, w, ctx, seed=seed), dtype
+
+
+def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):
+    """A derivative reads its free Slot from seed, not from a broadcast buffer."""
+    interp, dtype = _evaluate(defn, op, xs, w, ctx, seed)
     nodes = walk(defn.out)
     # Shape witnesses may be the only reference to an inactive sibling of a broadcast.
     witnesses = tuple(t.like for t in nodes if isinstance(t, Differential))
@@ -57,17 +62,17 @@ def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):
         for t in nodes:
             interp.value(t)
     result = interp.value(defn.out).tensor
-    return result.to(x.dtype) if defn.float_work else result
+    return result.to(dtype) if dtype is not None else result
 
 
-def node_value(out: Term, t: Term, op, xs: list, w, ctx):
-    """The value of ``t``, a term over the nodes of ``out`` (outside any `Rec` body), at the op's inputs and
-    parameter."""
-    interp = _Interpreter(op, xs, w, ctx)
-    for leaf in walk(out):
+def node_value(defn: Defn, t: Term, op, xs: list, w, ctx):
+    """A term over this definition's nodes outside any Rec, at the kernel's working precision."""
+    interp, dtype = _evaluate(defn, op, xs, w, ctx)
+    for leaf in walk(defn.out):
         if isinstance(leaf, (Input, Param)):
             interp.value(leaf)
-    return interp.value(t).tensor
+    result = interp.value(t).tensor
+    return result.to(dtype) if t is defn.out and dtype is not None else result
 
 
 class _Interpreter:

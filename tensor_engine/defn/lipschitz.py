@@ -382,13 +382,13 @@ def numerator_rms(primitive, op, xs: list, w, ctx):
     """The RMS of every group the op's one normaliser (`_Walk.normalised`) divides, of its numerator u as its term
     computes it from the executed inputs and parameter as used (torch): what ``1/rms|<op output>`` bounds from below
     (`lipschitz.measured_floors`)."""
-    out = term_for(primitive, op).out
-    found = sites(out)
+    defn = term_for(primitive, op)
+    found = sites(defn.out)
     if len(found) != 1:
         raise ValueError(f"{op.kind} {op.output.name}: {len(found)} normalisers in its term, not one")
     u, square, _, _ = core(found[0])
     mean_square = term.red("mean", square.over, term.co("sq", u), groups=square.groups)
-    return node_value(out, mean_square, op, xs, w, ctx).sqrt()
+    return node_value(defn, mean_square, op, xs, w, ctx).sqrt()
 
 
 def _max_gains(n: int, centred: bool) -> tuple[float, float]:

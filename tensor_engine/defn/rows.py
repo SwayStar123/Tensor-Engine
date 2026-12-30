@@ -95,7 +95,7 @@ def source(out):
 
 def broadcast(users, varies=()):
     """The common broadcast domain and whether the bias's feature occurrences are in it."""
-    from ..primitives.base import ANY, FEATURES, POSITION, BroadcastShift, broadcasts
+    from ..primitives.base import ANY, FEATURES, KEYS, POSITION, BroadcastShift, broadcasts
     if not core.available():
         return frozenset(), False
     ids = {}
@@ -109,7 +109,7 @@ def broadcast(users, varies=()):
         if shifts := broadcasts(kinds):
             shift, = shifts
             return "+ " + axes(shift.allowed)
-        return "+ 0" if FEATURES in kinds else "?"
+        return "+ 0" if kinds & {FEATURES, KEYS} else "?"
 
     encoded = _list(domain(k) for k in users)
     ok, tag, *support = core.ask(f"scalar.broadcast {encoded} {axes(varies)}").split()

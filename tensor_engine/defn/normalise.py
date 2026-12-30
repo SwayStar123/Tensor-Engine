@@ -270,7 +270,7 @@ def measure(r, op, xs, w, ctx):
     else:
         double = SimpleNamespace(dtype=torch.float64, factor=lambda op: ctx.factor(op))
         weight = None if w is None else w.double()
-        x = node_value(r.source, r.source, op, [a.double() for a in xs], weight, double)
+        x = node_value(term.Defn(r.source), r.source, op, [a.double() for a in xs], weight, double)
     axes, split = grouping(r, x)
     floor = 0.0
     if r.centred:
