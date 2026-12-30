@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Core.AdamCompileMoving
 import TensorEngine.Proofs.Core.AdamCompileSound
 import TensorEngine.Proofs.AdamTile.Padded
 import TensorEngine.Proofs.AdamTile.Witness
+import TensorEngine.Proofs.AdamNet.GaugeWitness
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.Alternative
 import TensorEngine.Proofs.Core.AxisImage
@@ -111,21 +112,33 @@ namespace TensorEngine.Core
 #print axioms AdamCompile.Plan.consumers_eq
 #print axioms AdamCompile.Plan.cot_collect
 #print axioms AdamCompile.Moving.step_moves
+#print axioms AdamCompile.graph_participates
+#print axioms AdamCompile.compileOpen_sound
 #print axioms AdamCompile.compile_sound
+#print axioms AdamCompile.Plan.floor_pos
+#print axioms AdamCompile.Plan.gauge_fits
+#print axioms AdamCompile.Plan.rendered
 #print axioms AdamCompile.Plan.realizes_execution
 #print axioms AdamCompile.Plan.Realizes.simulate
 #print axioms AdamCompile.Plan.Realizes.trained
+#print axioms AdamCompile.Plan.Realizes.stored
+#print axioms AdamCompile.Plan.Realizes.raw_vjp
+#print axioms AdamCompile.Plan.Realizes.decoded
 #print axioms AdamCompile.Closed.regular
 #print axioms AdamCompile.Plan.wf
 #print axioms AdamCompile.Plan.poly
 #print axioms AdamCompile.Plan.pass_eq
 #print axioms AdamCompile.Plan.grad_eq
 #print axioms AdamCompile.Plan.train_eq
+#print axioms AdamCompile.Plan.raw_eq
 #print axioms AdamCompile.Plan.trained_eq
 #print axioms AdamCompile.Plan.Gate.edge_eq
 #print axioms AdamCompile.Plan.Gate.vjp
 #print axioms AdamCompile.Plan.Gate.readings
 #print axioms AdamCompile.Plan.Gate.edge_limit
+#print axioms AdamCompile.Plan.Gate.edge_bounds
+#print axioms AdamCompile.Closed.floor_readings
+#print axioms TensorEngine.Programs.AdamNet.RowStats.entry_bounds
 
 #print axioms Overlap.inputOf_sound
 #print axioms ValueRows.covered_sound
@@ -1133,3 +1146,30 @@ namespace TensorEngine.Programs.AdamNet.LocalHead
 #print axioms Witness.positive
 
 end TensorEngine.Programs.AdamNet.LocalHead
+namespace TensorEngine.Programs.AdamNet
+
+#print axioms Net.runW_plain
+#print axioms Net.runW_mat
+#print axioms Net.runW_vec
+#print axioms Group.coeffs
+#print axioms Powers.fits_iff
+#print axioms rendered_fits
+#print axioms Gauge.matrix_reads
+#print axioms Gauge.vector_read
+#print axioms Net.raw_gradient
+#print axioms Net.gauge_transport
+#print axioms Net.gauge_row
+#print axioms Net.decodeW_exec
+#print axioms Net.Poly.kernelW
+#print axioms Net.avg_limitW
+#print axioms Net.own_limitW
+#print axioms Net.mom_limitW
+#print axioms Net.vown_avgW
+#print axioms Net.mul_backward_limitW
+#print axioms Net.raw_mul_backward_rule
+#print axioms Net.unit_productW
+#print axioms SwiGLU.stored_gradient
+#print axioms SwiGLU.scheduled
+#print axioms SquareHead.vector_change
+
+end TensorEngine.Programs.AdamNet

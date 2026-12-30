@@ -35,6 +35,13 @@ abbrev Col := Fin p.cap
 abbrev Tile := p.Key × p.Col × p.Col
 abbrev Tag := p.Key × p.Pos × p.Col × Phase p.cap
 
+def group (k : p.Tile) : Group := (p.layer k.1).group
+
+/-- Match checkGroup on the live bank: matrices at linear maps and
+    vectors at lookups, gains and readouts. -/
+def bank (k : p.Tile) (matrix : Bool) : Units :=
+  units (p.layer k.1).initPower matrix (!matrix && (p.layer k.1).op == .readout)
+
 def rank (a : p.Tag) : Nat :=
   let i := a.1.val
   let d := p.layers.size

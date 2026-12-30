@@ -2559,7 +2559,7 @@ def _check_trainer_groups(trainer, d, e):
 
 @needs_core
 def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
-    """An actual fixed-token CE step in tile gauge, versus the same trace with decay or warmup."""
+    """Fixed-token CE closes for constant and scheduled AdamW, with and without decay."""
     from torch import nn
 
     def build(width):
@@ -2589,10 +2589,11 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
         core.ask("adam-compile\n" + e.text.replace(" gs=training", " gs=training gs=init"))
     with pytest.raises(core.CoreError, match="seed"):
         core.ask("adam-compile\n" + e.text.replace(" seed=1 ", " seed=width:3 "))
-    for field in ("adDecay", "adGroup", "adGauge", "adBase", "adSetup", "adBetas", "adStep", "adInit", "adReduction"):
+    for field in ("adDecay", "adGroup", "adGauge", "adBase", "adSetup", "adBetas", "adStep", "adInit",
+                  "adReduction", "adUnscaled"):
         with pytest.raises(core.CoreError, match=field):
             core.ask("adam-compile\n" + re.sub(f" {field}=\\S+", "", e.text, count=1))
-    rates = tuple((t + 1) / trainer.steps for t in range(trainer.steps))
+    rates = (0.25, 0.5, 0.75, 1., 0.75, 0.25, 0.)
     _, (scheduled,) = emit(schedule=rates)
     assert list(map(Fraction, re.search(r" adSchedule=(\S+)", scheduled.text)[1].split(","))) == list(map(Fraction, rates))
     decay = replace(spec, base_weight_decay=0.02)
@@ -2603,19 +2604,23 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
             name = f["pname"]
             wd = rules[name].weight_decay.value(ratios, decay.base_weight_decay)
             assert Fraction(f["adDecay"]) == Fraction(wd) * Fraction(by_name[name]["adGauge"].split(":")[0])
+    _, (both,) = emit(groups=decay, schedule=rates)
+    for other in (scheduled, decayed, both):
+        assert core.ask("adam-compile\n" + other.text) == "closed"
     _, (changing,) = emit(batch="shuffled")
-    for other, reason in [(decayed, "unsupported AdamW decoupled weight decay"),
-                          (scheduled, "unsupported lr schedule"), (changing, "unsupported changing batch")]:
+    bad_decay = re.sub(r" adDecay=\S+", " adDecay=0", both.text)
+    short = re.sub(r" adSchedule=\S+", " adSchedule=1/2,1", both.text)
+    for text, reason in [(bad_decay, "decay"), (short, "schedule"), (changing.text, "unsupported changing batch")]:
         with pytest.raises(core.CoreError, match=reason):
-            core.ask("adam-compile\n" + other.text)
+            core.ask("adam-compile\n" + text)
     with mock.patch.object(core, "_LIB", None):
         with pytest.raises(core.CoreError, match="trainer.*unavailable"):
             emit()
 
 
 @needs_core
-def test_trainer_wire_refuses_runtime_rms_floor_without_execution_dtype():
-    """Neither matching storage dtypes nor a trace-time epsilon fixes the accumulation convention."""
+def test_trainer_wire_keeps_runtime_rms_floor_symbolic():
+    """Dtype defaults stay symbolic, even on a scheduled, decayed bf16 run. Literal floors stay exact."""
     from torch import nn
 
     def build(width, eps=None):
@@ -2627,12 +2632,18 @@ def test_trainer_wire_refuses_runtime_rms_floor_without_execution_dtype():
     trainer = _trainer(build)
     mixed = build(16)
     mixed[2].double()
+    bf16 = _trainer(lambda w: build(w).bfloat16())
+    scheduled = replace(bf16, groups=replace(bf16.groups, base_weight_decay=0.02),
+                        schedule=(0.5, 0., 1., 1., 0.75, 0.5, 0.25))
     for case in (trainer, replace(trainer, model=build(16).double()), replace(trainer, model=mixed),
-                 _trainer(lambda w: build(w).bfloat16()), _trainer(lambda w: build(w).half())):
+                 _trainer(lambda w: build(w).half()), scheduled):
         _, (e,) = _emit_trainer(case)
-        assert " adFloor=runtime" in e.text
-        with pytest.raises(core.CoreError, match="adFloor.*dtype"):
-            core.ask("adam-compile\n" + e.text)
+        assert re.findall(r" adFloor=(\S+)", e.text) == ["runtime"]
+        assert core.ask("adam-compile\n" + e.text) == "closed"
+    certificate.check([e])
+    for floor in ("0", "-1", "unbound", "width:1"):
+        with pytest.raises(core.CoreError, match="adFloor"):
+            core.ask("adam-compile\n" + e.text.replace("adFloor=runtime", f"adFloor={floor}"))
     with pytest.raises(core.CoreError, match="duplicate adFloor"):
         core.ask("adam-compile\n" + e.text.replace("adFloor=runtime", "adFloor=1 adFloor=runtime"))
     with pytest.raises(core.CoreError, match="missing adFloor"):
@@ -2640,13 +2651,20 @@ def test_trainer_wire_refuses_runtime_rms_floor_without_execution_dtype():
     with pytest.raises(core.CoreError, match="digest"):
         certificate.check([replace(e, text=re.sub(r" adFloor=\S+", " adFloor=1", e.text))])
 
-    # The structural compiler does not yet support literal floors; the wire still binds their exact value.
+    _, (varying,) = _emit_trainer(_trainer(lambda w: build(w, 1 / w)))
+    assert " adUnscaled=width:-1" in varying.text
+    with pytest.raises(core.CoreError, match="adUnscaled.*width-dependent"):
+        core.ask("adam-compile\n" + varying.text)
+
+    # A valued literal cannot be reinterpreted as a runtime parameter or changed independently.
     literal = _trainer(lambda w: build(w, 0.003))
     d, (other,) = _emit_trainer(literal)
     _check_trainer_groups(literal, d, other)
     assert f" adFloor={Fraction(literal.model[2].eps)}" in other.text
-    with pytest.raises(core.CoreError, match="unsupported term"):
-        core.ask("adam-compile\n" + other.text)
+    assert core.ask("adam-compile\n" + other.text) == "closed"
+    for floor in ("runtime", "1"):
+        with pytest.raises(core.CoreError, match="unsupported term"):
+            core.ask("adam-compile\n" + re.sub(r" adFloor=\S+", f" adFloor={floor}", other.text))
 
 
 @needs_core

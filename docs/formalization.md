@@ -2182,16 +2182,21 @@ Lean itself, which is noncomputable over ℝ).
   mean power, plus entry expectations. `Net.mul_backward_rule` bounds both generated readings on
   ray-rescaled rows; attainment iff the factors are nonzero at a common limit point. `SwiGLU.trained_both`
   attains both with unit input and unit output cotangent, not a trained residual stream.
-- Proved in Lean (no credit change): `Core.AdamCompile` lowers fixed-batch, constant, no-decay Adam
-  plans to WF, Poly nets. `Plan.train_eq` and `trained_eq` simulate the tiled rows and both histories;
-  `Plan.Gate.vjp`, `readings`, `edge_limit` identify both valued product edges, generated powers and
-  the trained energy limit. The head-free entry still refuses bundle calls.
+- Proved in Lean (lemmas, no credit change): `Net.gauge_transport` conjugates the stored AdamW state
+  to `runW` under `Powers.Fits`; `Net.decodeW_exec`, `avg_limitW` and `raw_mul_backward_rule` extend the
+  PL result to deterministic per-step/group rates and decay. `mom_limitW`, `own_limitW` and `vown_avgW`
+  cover moments and own updates. `SwiGLU.scheduled` witnesses positive trained energy.
+- Proved in Lean (no credit change): `Core.AdamCompile` binds fixed-batch scheduled AdamW to WF, Poly nets.
+  `graph_participates` gives loss paths for all parameter sites. `Plan.train_eq`, `raw_eq`, `Realizes.decoded`
+  simulate tiled rows and both histories. `Realizes.raw_vjp` identifies the valued product edges;
+  `Closed.floor_readings` gives the same powers for every positive width-independent runtime RMS floor
+  (bound literals stay exact). `Gate.edge_limit` and `edge_bounds` need joint support for positivity.
 - Proved in Lean (no credit change): `AdamLink` checks valued fixed-head maps and both VJPs
   (`Link.Match.sound`, `compileLinked_sound`, `Linked.trained`), extending real SSA for closed powers
   and masked exponentials. `Plan.dense_forward`, `dense_transpose`, `dense_step` gather rectangular
   tiles. `compileBound` reads the digest-bound `adFactor` emitted from the traced score multiplier.
-- [ ] Traced Adam products: bind runtime RMS floors, handle scheduled decay and changing batches,
-  then prove `Plan.Realizes` for the trainer in tile gauge. Joint support is separate; GIA is not discharged.
+- [ ] Traced Adam products: bind each changing batch,
+  prove `Plan.Realizes` for the trainer and joint support for `limitW`. No GIA discharge.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
   `transformer_adam_limit` (existential; the constants are the IR's frozen-ideal TP limit by
   `transformer_adam_limit_program`): the upper side for the init, lr, residual and score factors, with ε > 0 a
