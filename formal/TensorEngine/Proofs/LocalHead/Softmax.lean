@@ -1,7 +1,6 @@
 /- Finite causal softmax *inside* a growing row. Binary logadd uses only
    Lipschitz unary functions; exp is applied only to log probabilities. -/
 import TensorEngine.Proofs.LocalHead.Code
-import TensorEngine.OpsReal.Attention
 import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.Transformer.Witness
 
@@ -58,7 +57,7 @@ def softmax (q : Fin S) (s : Fin S → Code P Vec) (k : Fin S) : Code P Vec :=
       rw [← Real.exp_le_exp, hz]
       exact single_le_sum (f := fun j => Real.exp (val ρ (s j))) (fun _ _ => (Real.exp_pos _).le) (mem_Iic.mpr hk)
     rw [val_applyLip, val_sub, min_eq_left (sub_nonpos.mpr hle), Real.exp_sub, hz, ← Finset.sum_filter,
-      show univ.filter (fun j => j ≤ q) = Iic q by ext; simp]
+      Finset.filter_ge_eq_Iic]
   · rfl
 
 /-- Symmetric Jacobian, with the same causal mask in both occurrences. -/

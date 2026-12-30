@@ -1,7 +1,6 @@
 /- A fixed bundle of channels is just a family of scalar REs. Keep both the
    instruction's read set and the PL certificate when building such rows. -/
 import TensorEngine.Proofs.AdamNet.ProductRows
-import TensorEngine.Proofs.Programs.General.X.MlpTanh
 
 open Finset
 
