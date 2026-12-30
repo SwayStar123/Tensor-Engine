@@ -227,7 +227,9 @@ def _real_domain(ops, outputs):
     for op in ops:
         definition = term_for(of(op), op)
         if definition is None:
-            return frozenset()
+            slots[op.output] = len(nodes)
+            nodes.append("0 0 0 0 0 0 0")
+            continue
         clean, sentinel = True, False
         for t in term.walk(definition.out):
             if type(t) is term.Const and nonfinite(t.value):
@@ -249,19 +251,31 @@ def _real_domain(ops, outputs):
         nodes.append(" ".join(map(str, (len(parents), *parents, *map(int, flags)))))
         if not hidden:
             real.add(op.output.name)
-    valid = core._truth(core.ask(" ".join(("reads.domain", str(len(nodes)), *nodes))))
-    return frozenset(real) if valid else frozenset()
+    checked = core.ask(" ".join(("reads.domain", str(len(nodes)), *nodes)))
+    if checked == "1" * len(nodes):
+        return real, real
+    # A value needs only its cone. A reverse cut needs all consumers,
+    # including those on other losses and implicit state reads.
+    if any(op.stream_role for op in ops):
+        return (), ()  # a failed write could feed another layer
+    return (t.name for t, i in slots.items() if checked[i] == "1" and t.name in real), ()
 
 
-def real_outputs(graph):
-    """Only these loss-reachable arrays are certified to use the real-valued calculus."""
+def real_outputs(graph, *, reverse=False):
+    """Sites certified to use the real-valued calculus, in the requested direction."""
     if not core.available():
         return frozenset()
+
     def read():
         from ..roles import feedback
         outputs = set(graph.loss_inputs) | set(feedback(graph).values())
-        return frozenset().union(*(_real_domain(ops, outputs) for ops in _components(graph)))
-    return rule_memo.once(("real affine domain", graph), graph, read)
+        forward, backward = set(), set()
+        for ops in _components(graph):
+            values, gradients = _real_domain(ops, outputs)
+            forward.update(values)
+            backward.update(gradients)
+        return frozenset(forward), frozenset(backward)
+    return rule_memo.once(("real affine domain", graph), graph, read)[int(reverse)]
 
 
 def _storage(op, out, t, j, labels, leaves, inside, dim_ids):
@@ -286,12 +300,13 @@ def _labels(ids, value):
 def zero_values(graph):
     """Names of proved zero values on the executed loss graph, including each independent leaf.
     A missing name can mean either a surviving term or an unknown form; neither proves attainment."""
-    if not real_outputs(graph):
+    real = real_outputs(graph)
+    if not real:
         return frozenset()
-    return rule_memo.once(("signed values", graph), graph, lambda: _values(graph))
+    return rule_memo.once(("signed values", graph), graph, lambda: _values(graph, real))
 
 
-def _values(graph):
+def _values(graph, real):
     from ..primitives import of
 
     bindings = _boundaries(graph, graph.loss_inputs)
@@ -300,7 +315,6 @@ def _values(graph):
     _, inside = bindings
     from ..roles import feedback
     final = feedback(graph)
-    real = real_outputs(graph)
     storage, dim_ids = {}, {None: 0}
     # Source zero is the constant-one array on the empty coordinate. Every
     # unsupported output is an independent array, even if its VJP is zero.
@@ -366,7 +380,7 @@ def _values(graph):
     return frozenset(t.name for t, j in slots.items() if reply[j] == "1")
 
 
-def _query(graph, cut):
+def _query(graph, cut, real):
     from ..primitives import of
 
     nodes, slots, ranks = [], {}, {}
@@ -388,7 +402,6 @@ def _query(graph, cut):
         nodes.append(" ".join((str(len(edges)), *edges)) if edges and None not in edges else "0")
         return j
 
-    real = real_outputs(graph)
     for t in roots:
         if t.producer is None or t.name in real:
             uses[t].append(None)
@@ -454,6 +467,7 @@ def _query(graph, cut):
 
 def cancelled(graph, cut=frozenset()):
     """Tensors with identically zero total demand, never a proof of a live read."""
-    if not real_outputs(graph):
+    real = real_outputs(graph, reverse=True)
+    if not real:
         return Cancelled(frozenset(), frozenset(), frozenset())
-    return rule_memo.once(("signed reads", graph, cut), graph, lambda: _query(graph, cut))
+    return rule_memo.once(("signed reads", graph, cut), graph, lambda: _query(graph, cut, real))

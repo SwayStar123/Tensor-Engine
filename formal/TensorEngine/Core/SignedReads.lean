@@ -251,16 +251,18 @@ structure Site where
   boundary : Bool
   deriving Inhabited
 
-def accepts (ns : Array Site) : Bool :=
-  (List.range ns.size).all fun i =>
-    let s := ns[i]!
-    s.dataOK && (!s.boundary || !s.masked) &&
-      (if s.masked then s.sentinel && !s.row else s.safe && (!s.sentinel || s.row)) &&
-      s.inputs.all fun j => decide (j < i) && (s.row || !ns[j]!.masked)
+def Site.allowed (s : Site) (ns : Array Site) (a : Array Bool) : Bool :=
+  s.dataOK && (!s.boundary || !s.masked) &&
+    (if s.masked then s.sentinel && !s.row else s.safe && (!s.sentinel || s.row)) &&
+    s.inputs.all fun j => decide (a[j]? = some true) && (s.row || !ns[j]!.masked)
+
+/-- Check each upstream cone once; an unsupported sibling does not invalidate a real value. -/
+def accepts (ns : Array Site) (n : Nat) : Array Bool :=
+  (List.range n).foldl (fun a i => a.push (ns[i]!.allowed ns a)) #[]
 
 def domain : Parser String := do
   let ns ← repeatP (do pure (Site.mk (← ids) (← flag) (← flag) (← flag) (← flag) (← flag) (← flag))) (← nat)
   if !(← get).isEmpty then throw "trailing input"
-  return toString (accepts ns.toArray)
+  return String.ofList ((accepts ns.toArray ns.length).toList.map (fun b => if b then '1' else '0'))
 
 end TensorEngine.Core.SignedReads

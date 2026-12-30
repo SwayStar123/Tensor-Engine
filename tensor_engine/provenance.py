@@ -967,7 +967,8 @@ class Correlated:
     law_mean: bool = False
     overlap: Mono | None = None
     along: tuple[int, str] | None = None
-    cancels: bool = False     # its output is identically zero (`affine_lineage.identically_zero`): NONCANCELLING fails
+    cancels: bool = False     # its output is identically zero: NONCANCELLING fails
+    incomplete: bool = False  # a refusal witness is outside the checked domain or expansion budget
 
     @property
     def premised(self) -> bool:
@@ -1057,7 +1058,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 record(f"reads {a.name} and {b.name} as independent at init, but {but}",
                        sorted(set(met or coupled) | set(unknown)), uncorrelated=odd,
                        cancels=op.output.name in zeros)
-                if op.output.name in real and op.output.name not in zeros:
+                if core.available() and op.output.name not in zeros:
                     pending[len(found) - 1] = op.output
                 met_pairs[i, j] = len(found) - 1
             elif inputs & la.keys() and inputs & lb.keys():
@@ -1147,10 +1148,11 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 record(f"reads the entries of {t.name} over its stream's layers as independent at init, but every "
                        f"layer writes {_names(repeated)}", repeated)
     if pending:
-        failed = affine_lineage.fixed_refusals(graph, set(pending.values()))
+        failed, overflow = affine_lineage.fixed_refusals(graph, set(pending.values()))
         for i, t in pending.items():
-            if t in failed:
-                found[i] = replace(found[i], cancels=True)
+            if t in failed or t in overflow:
+                known = t in failed and t.name in real
+                found[i] = replace(found[i], cancels=known, incomplete=not known)
     found += [Correlated(c.op, c.kind, ("reads its sum as a CLT sum, but it is coherent at init" if not c.clt else
                                         f"reads its sum as coherent at init along {_dim_names(c.coherent)} of CLT sums "
                                         f"along {_dim_names(c.clt)}") + f" ({c.reason})", derived=True)

@@ -4817,7 +4817,7 @@ def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, s
     return _refute_sites([op], d, premise, failure)
 
 
-def _refute_sites(ops, d, premise, failure):
+def _refute_sites(ops, d, premise, failure, *, unresolved=False):
     """Union the initial rows of one refutation before taking its dependency closure."""
     own = {}
     sites = {op.output.name: op for op in ops}
@@ -4836,20 +4836,28 @@ def _refute_sites(ops, d, premise, failure):
     why, ray = failure
     where = f" on ray {ray}" if ray else ""
     reason = f"{', '.join(sites)}: {why}{where}"
-    return (Decided(premise.name, Decision.FAILED, reason, ray),
-            NotDerived(f"{reason} (refuted premise: {premise.name})", params))
+    status = "unresolved" if unresolved else "refuted"
+    return (Decided(premise.name, Decision.UNDECIDED if unresolved else Decision.FAILED, reason, ray),
+            NotDerived(f"{reason} ({status} premise: {premise.name})", params))
 
 
 def _cancelled_sums(d: Derivation) -> None:
     """Decide NONCANCELLING failed at each op its graph makes identically zero (`Correlated.cancels`), withholding the
     coefficients that read it."""
     zeros = signed_reads.zero_values(d.graph)
-    failed = {c.op for c in correlated_operands(d.graph)[0] if c.cancels}
-    # Seed every proved zero (also a unary annihilator) in the same closure.
-    roots = [op for op in d.graph.ops if op.output.name in failed or op.output.name in zeros]
-    if roots:
-        decided, refusal = _refute_sites(roots, d, NONCANCELLING, (
-            "a fixed linear combination whose coefficients cancel: identically zero", None))
+    records, _ = correlated_operands(d.graph)
+    failed = zeros | {c.op for c in records if c.cancels}
+    limited = {c.op for c in records if c.incomplete} - failed
+    if limited:
+        limited.intersection_update(op.output.name for op in signed_reads.executed_upstream(d.graph, d.graph.loss_inputs))
+    # Propagate each reason once, never equating an oversized form to zero.
+    for sites, reason, unresolved in (
+            (failed, "a fixed linear combination whose coefficients cancel: identically zero", False),
+            (limited, "affine cancellation check outside its real domain or expansion budget", True)):
+        if not sites:
+            continue
+        roots = [op for op in d.graph.ops if op.output.name in sites]
+        decided, refusal = _refute_sites(roots, d, NONCANCELLING, (reason, None), unresolved=unresolved)
         decide(d, decided, decided.outcome, decided.reason)
         d.issues.append(refusal)
 

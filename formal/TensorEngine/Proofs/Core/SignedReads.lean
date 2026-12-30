@@ -401,43 +401,58 @@ structure Contract (s : Site) (x : Nat → Entries) (y : Entries) : Prop where
   hide : s.dataOK → s.masked → (∀ j ∈ s.inputs, RealEntries (x j)) → Defined y
   normalize : s.dataOK → s.row → s.safe → (∀ j ∈ s.inputs, Defined (x j)) → RealEntries y
 
-/-- No undefined intermediate and no hidden coordinate at a real-valued
-    boundary, for any execution satisfying the per-site contracts. -/
-theorem accepts_sound {ns : Array Site} (ok : accepts ns)
-    (x : Nat → Entries) (step : ∀ i < ns.size, Contract ns[i]! x (x i)) :
-    ∀ i < ns.size, Defined (x i) ∧ (ns[i]!.masked = false ∨ ns[i]!.boundary → RealEntries (x i)) := by
-  simp only [accepts, List.all_eq_true, List.mem_range, Bool.and_eq_true, Bool.or_eq_true,
-    Bool.not_eq_true', decide_eq_true_eq] at ok
-  intro i
-  induction i using Nat.strong_induction_on with
-  | h i ih =>
-    intro hi
-    obtain ⟨⟨⟨clean, bound⟩, law⟩, links⟩ := ok i hi
-    have inputs (no : ns[i]!.row = false) : ∀ j ∈ ns[i]!.inputs, RealEntries (x j) := by
+/-- The bit for each site certifies that site's value, irrespective of errors in other cones. -/
+theorem accepts_sound {ns : Array Site} (x : Nat → Entries)
+    (step : ∀ i < ns.size, Contract ns[i]! x (x i)) {i : Nat}
+    (ok : (accepts ns ns.size)[i]? = some true) :
+    Defined (x i) ∧ (ns[i]!.masked = false ∨ ns[i]!.boundary → RealEntries (x i)) := by
+  suffices ∀ n ≤ ns.size, (accepts ns n).size = n ∧ ∀ j, (accepts ns n)[j]? = some true →
+      Defined (x j) ∧ (ns[j]!.masked = false ∨ ns[j]!.boundary → RealEntries (x j)) from
+    (this _ le_rfl).2 i ok
+  intro n
+  induction n with
+  | zero => simp [accepts]
+  | succ n ih =>
+    intro hn
+    obtain ⟨size, ih⟩ := ih (Nat.le_of_succ_le hn)
+    rw [show accepts ns (n+1) = (accepts ns n).push (ns[n]!.allowed ns (accepts ns n)) by
+      simp [accepts, List.range_succ]]
+    refine ⟨by simp [size], ?_⟩
+    intro j h
+    rw [Array.getElem?_push, size] at h
+    split at h
+    case isFalse => exact ih j h
+    subst j
+    simp only [Option.some.injEq, Site.allowed, List.all_eq_true, Bool.and_eq_true, Bool.or_eq_true,
+      Bool.not_eq_true', decide_eq_true_eq] at h
+    obtain ⟨⟨⟨clean, bound⟩, law⟩, links⟩ := h
+    have inputs (no : ns[n]!.row = false) : ∀ j ∈ ns[n]!.inputs, RealEntries (x j) := by
       intro j hj
       obtain ⟨lt, read⟩ := links j hj
-      exact (ih j lt (lt.trans hi)).2 (.inl (read.resolve_left (by simp [no])))
+      exact (ih j lt).2 (.inl (read.resolve_left (by simp [no])))
     split at law
     · rename_i mask
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at law
-      exact ⟨(step i hi).hide clean mask (inputs law.2), by simp [mask] at bound; simp [mask, bound]⟩
+      exact ⟨(step n hn).hide clean mask (inputs law.2), by simp [mask] at bound; simp [mask, bound]⟩
     · simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at law
-      have real : RealEntries (x i) := by
-        cases row : ns[i]!.row with
-        | false => exact (step i hi).plain clean law.1 (by simpa [row] using law.2) (inputs row)
+      have real : RealEntries (x n) := by
+        cases row : ns[n]!.row with
+        | false => exact (step n hn).plain clean law.1 (by simpa [row] using law.2) (inputs row)
         | true =>
-          apply (step i hi).normalize clean row law.1
+          apply (step n hn).normalize clean row law.1
           intro j hj
           have lt := (links j hj).1
-          exact (ih j lt (lt.trans hi)).1
+          exact (ih j lt).1
       refine ⟨?_, fun _ => real⟩
       intro a
       obtain ⟨v, h⟩ := real a
       simp [h]
 
 example : accepts #[⟨[], true, true, true, false, false, false⟩,
-    ⟨[0], true, false, false, true, true, true⟩] = true := by decide +kernel
+    ⟨[0], true, false, false, true, true, true⟩] 2 = #[true, true] := by decide +kernel
 example : accepts #[⟨[], true, true, true, false, false, false⟩,
-    ⟨[0], true, false, false, false, true, true⟩] = false := by decide +kernel
+    ⟨[0], true, false, false, false, true, true⟩,
+    ⟨[1], true, false, false, false, true, true⟩,
+    ⟨[], true, false, false, false, true, true⟩] 4 = #[true, false, false, true] := by decide +kernel
 
 end TensorEngine.Core.SignedReads
