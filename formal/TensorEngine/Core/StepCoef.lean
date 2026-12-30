@@ -19,9 +19,9 @@
    is uncertified), the `sx` readings' damping and flags are the transforms' (`readingOf` checks the entry against
    `xf`), the seeds the objectives'. `Rules/Step.lean` is a hand-written second source of the optimizer's step rules.
    Lean core only. -/
+import TensorEngine.Core.AdamCredit
 import TensorEngine.Core.Cert
 import TensorEngine.Core.MaxPlus
-import TensorEngine.Core.Netsor
 import TensorEngine.Core.Pins
 
 namespace TensorEngine.Core.Cert
@@ -388,22 +388,64 @@ def derive (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (o : Thunk Re
   | "wd" => wdOf c grad p
   | _ => throw (unbuilt s!"no rule for coefficient {kind}")
 
+/-- `c` with `x*` cleared at every exact minimum: the point the step coefficients are re-derived at, so they do not
+    depend on the minima's coordinates (`stepLines_minima`). On well-scoped non-minimum forward forms, the
+    lines agree with re-derivation at `x*` itself (`stepLines_uncleared`). -/
+def Cert.offMinima (c : Cert) : Cert :=
+  { c with lp := { c.lp with point := (List.range c.vars.size).map fun i => if c.minimum i then 0 else c.lp.at i } }
+
+/-- The compiler uses unscaled activations and n times the incoming
+    cotangent. Check these units on the actual max-plus solution and BOTH
+    generated rows, not just one occurrence of the deduplicated claim. -/
+def Rescaled.productAt (r : Rescaled) (j : Nat) (out : String) : Bool :=
+  match r.cert.ops[j]?, r.w.values with
+  | some g, some vs =>
+    g.out == out && g.sends == [true, true] &&
+    vs.at (r.w.names.idxOf out) == some (-1) &&
+    (backEnv r.cert r.ss j g).toOption.any (fun e =>
+      e.1.op.kind == "mul" && e.1.xs == [Exp.one, Exp.one]) &&
+    [false, true].all fun b =>
+      (backRow r.cert r.ss j g b.toNat).toOption.any fun row =>
+        row.claims == [(Claims.MUL_BACKWARD.name, out)] && row.gains == [0]
+  | _, _ => false
+
+def Cert.primary (c : Cert) : Rescaled :=
+  let rs := replays c
+  let ex := exacts c
+  let ss := scales c rs ex
+  ⟨c, rs, ss, sweep c ss rs ex⟩
+
+/-- Conservative even on a single-scale reading: require the init sweep
+    too. Compile only the original training run; init is its step zero. -/
+def Cert.adamProducts (c : Cert) : List String :=
+  let c := c.offMinima
+  let training := Thunk.mk fun _ => c.primary
+  let initial := Thunk.mk fun _ => c.rescaled
+  AdamCredit.outputs c fun j out => training.get.productAt j out && initial.get.productAt j out
+
+/-- Shared across all coefficients. The list cannot be supplied by a wire
+    or substituted from another solve. -/
+def Cert.productCache (c : Cert) : {t : Thunk (List String) // t.get = c.adamProducts} :=
+  ⟨Thunk.mk fun _ => c.adamProducts, rfl⟩
+
 /-- The first claim of `d` not credited for its ops on its premises (`creditFault`): a step claim exact, a backward
-    row's from above at its reading op, not other edges where a different law may apply. -/
-def Derived.uncredited (c : Cert) (d : Derived) : Option Rejection :=
+    row's from above at its reading op. Only backward product rows can
+    instead use the two-sided trained order proof. -/
+def Derived.uncredited (c : Cert) (d : Derived) (cache := c.productCache) : Option Rejection :=
   let premises := d.premises.map (·.premise)
   let rows := d.rows.map fun (name, out) => (name, Generated.Side.upper, [out])
   (rows ++ d.claims.map (·, Generated.Side.exact, d.ops)).findSome? fun (name, side, ops) =>
     if claimless name || c.accepts s!"credit {name}" then none
+    else if side == .upper && name == Claims.MUL_BACKWARD.name && ops.any cache.val.get.contains then none
     else (creditFault c side ops premises name).map fun why =>
       ⟨s!"credit {name}", s!"{name}: {why}"⟩
 
 /-- A coefficient stated at `stated` is certified (`none`) where its rows re-derive that value, every listed
     variable is settled (`settled`, else `refusal`) and every claim is credited; one the engine states no one scale for
     (`none`) is not. -/
-def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (stated : Option Rat) :
-    Checked Derived → Option Rejection
-  | r => if stated.isNone then some ⟨"unstated coefficient", "the engine states no one scale for it"⟩ else match r with
+def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (stated : Option Rat)
+    (r : Checked Derived) (cache := c.productCache) : Option Rejection :=
+  if stated.isNone then some ⟨"unstated coefficient", "the engine states no one scale for it"⟩ else match r with
   | .error e => some e
   | .ok d =>
     if some d.value != stated then
@@ -413,7 +455,7 @@ def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (s
       else ⟨"step value", s!"its rows give {d.value}, the certificate states {stated.getD 0}"⟩)
     else match d.vars.find? (!settled.contains ·) with
       | some i => some ((refusal i).prefixed s!"reads variable {i}: ")
-      | none => d.uncredited c
+      | none => d.uncredited c cache
 
 /-- A rejected coefficient's report lines: its first rejection, and that rejection's family. -/
 def rejectedLines (kind p : String) (why : Rejection) : List String :=
@@ -424,21 +466,15 @@ def rejectedLines (kind p : String) (why : Rejection) : List String :=
 /-- A coefficient's report lines: certified at its value with its claims, premises (`solve`: the solve's shared ones)
     and its listed variable support, or rejected (`rejectedLines`). -/
 def coefLines (s : Solved) (rs : List Replay) (solve : List Source) (ss : Scales) (w : Swept) (o : Thunk Rescaled)
-    (coef : String × String × Option Rat) : List String :=
+    (cache := s.cert.productCache) : String × String × Option Rat → List String := fun coef =>
   let (kind, p, stated) := coef
   let d := derive s.cert rs ss w o kind p
-  match coefVerdict s.cert s.settled s.refusal stated d, d with
+  match coefVerdict s.cert s.settled s.refusal stated d cache, d with
   | none, .ok d =>
     let premises := ((solve ++ d.premises).map (·.premise)).eraseDups
     [s!"coef {kind} {Protocol.pctEncode p} certified {d.value} {encode (d.claims ++ (d.rows.map Prod.fst).eraseDups)} {encode premises} {
       encode (d.vars.map toString)}"]
   | some why, _ | none, .error why => rejectedLines kind p why
-
-/-- `c` with `x*` cleared at every exact minimum: the point the step coefficients are re-derived at, so they do not
-    depend on the minima's coordinates (`stepLines_minima`). On well-scoped non-minimum forward forms, the
-    lines agree with re-derivation at `x*` itself (`stepLines_uncleared`). -/
-def Cert.offMinima (c : Cert) : Cert :=
-  { c with lp := { c.lp with point := (List.range c.vars.size).map fun i => if c.minimum i then 0 else c.lp.at i } }
 
 /-- The report's lines for the certificate's `coef` lines, in order, re-derived (with their replays) on
     `Cert.offMinima`. -/
@@ -449,6 +485,7 @@ def stepLines (s : Solved) (solve : List Source) : List String :=
     let ex := exacts s.cert
     let ss := scales s.cert rs ex
     let w := sweep s.cert ss rs ex
-    s.cert.coefs.flatMap (coefLines s rs solve ss w (Thunk.mk fun _ => s.cert.rescaled))
+    let cache := s.cert.productCache
+    s.cert.coefs.flatMap (coefLines s rs solve ss w (Thunk.mk fun _ => s.cert.rescaled) cache)
 
 end TensorEngine.Core.Cert
