@@ -64,6 +64,7 @@ from .errors import DerivationError, ScaleTooComplex, SearchExhausted, UnlinkedA
 from .exponents import ONE, Envelope, Mono, Scale, _groups, exact_key, is_mono, message, mono_max
 from .bitmask import Registry
 from .graph import AVERAGED, DENSE, LAW_RHO, Dim, Graph, Op, Param, Tensor, along_scale, graph_inputs, total_size
+from .defn import memo as structural
 from .overlap import decide
 from .param_geometry import is_lookup_input
 
@@ -962,9 +963,9 @@ class Correlated:
     (`Dependence.sum`) holds. ``issue``: what its reading leaves undetermined, reported with the derivation;
     ``repeated_ids``: through ids that may repeat, whose Gram stays Theta(1) where the values do not decorrelate
     (value_independence 0), which settles it; ``logits``: an across meeting's `Dependence.logits`, over ``count``;
-    ``across``: a meeting only across positions (not at the same ones); ``overlap``: there, the exponent of P^1/2 of
-    its shared input (`overlap.decide`), None where not derived; ``along``: (operand, dim) of a reading of one
-    operand's entries along a dim as uncorrelated; ``law_mean``: averaged terms that may share a mean across positions
+    ``across``: a meeting only across positions (not at the same ones); ``overlap``: the structural contribution to
+    P^1/2 (finite-count noise separate), even for a same-coordinate meeting; None where not derived (`overlap.decide`).
+    ``along``: (operand, dim) read as uncorrelated along that dim; ``law_mean``: averaged terms sharing a possible mean
     (`Dependence.means`), carried by the op's `Dependence.across_moment` rule through its inputs' law rho
     (`graph.LAW_RHO`)."""
     op: str
@@ -1009,6 +1010,7 @@ def without_sources(parity: dict, names: set | frozenset) -> dict:
     return {k: v for k, v in parity.items() if k.removesuffix(OWN) not in names}
 
 
+@structural.scope()
 def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Correlated], tuple[Stated, ...]]:
     """The ops whose rules read a dependence of their operands as absent (`Primitive.dependence`, the contractions
     `init_coherence` derives coherent), and the assumptions their exponents and the other operands rest on (``init``:
@@ -1029,10 +1031,15 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
     lineages, pretrained, inputs = prov.lineage, prov.pretrained, prov.inputs
 
     found, stated, given, rotated, gram = [], [], [], [], []
+    overlaps = None
+    contracted = {}
+    for c in prov.contractions:
+        if c.coherent and not c.clt:
+            contracted.setdefault(c.op, set()).update(c.operands)
     for op in graph.canonical_ops():
+        first = len(found)
         dependence = of(op).dependence(op)
-        coherent = {i for c in prov.contractions if c.coherent and not c.clt and c.op == op.output.name
-                    for i in c.operands}
+        coherent = contracted.get(op.output.name, set())
         averaged = dependence.averaged if dependence.weights is None or dependence.weights in prov.zero else None
         growing = () if averaged is None else tuple(sorted(a for a in averaged.axes if averaged.get(a) > 0))
 
@@ -1095,22 +1102,26 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                          "width past the crossover, an upper bound below it and where the width grows with the count "
                          "(a rule reading the score-value covariance decides it where `overlap.decide` derives P: "
                          "every op from one normed shared input declares its carry, `Primitive.overlap_carry`)")
-            across = dict(issue=issue, repeated_ids=repeats, count=averaged,
-                          logits=None if dependence.logits is None else dependence.logits.name)
-            if (i, j) in met_pairs:     # met at the same positions too: one record, carrying the across read's checks
-                found[met_pairs[i, j]] = replace(found[met_pairs[i, j]], **across)
-            elif a is b:    # a tensor with itself: the op's rule reads its Gram aligned, a contraction, not an average
+            if a is b and (i, j) not in met_pairs:    # aligned self-contraction, not an average
                 if issue:
                     found.append(Correlated(op.output.name, op.kind, f"reads {a.name}'s Gram across positions aligned",
                                             tuple(shared), derived=True, issue=issue, repeated_ids=repeats))
                 continue
+            # The Gram read conditions on the shared input, so meeting at the same coordinates does not invalidate it.
+            if overlaps is None:
+                overlaps = core_overlaps(graph, init)
+            across = dict(issue=issue, repeated_ids=repeats, count=averaged,
+                          logits=None if dependence.logits is None else dependence.logits.name,
+                          overlap=overlaps.get(op.output.name, (None, None))[0])
+            if (i, j) in met_pairs:     # met at the same positions too: one record, carrying the across read's checks
+                found[met_pairs[i, j]] = replace(found[met_pairs[i, j]], **across)
             else:
                 record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
-                       across=True, overlap=core_overlaps(graph, init).get(op.output.name, (None, None))[0], **across)
+                       across=True, **across)
             gram.append((op.output.name, None))
         means = tuple(op.inputs[i] for i in dependence.means)
-        read_coherent = any(c.op == op.output.name and c.growing for c in found)   # one coherent record per average
+        read_coherent = any(c.growing for c in found[first:])   # one coherent record per average
         if (growing and means and not read_coherent and op.output.name not in prov.zeros     # 0 shares no mean
                 and (mean := position_mean(means, prov))[0] != ZERO):
             shares = (f"they share a mean or mix of the sign-symmetric data {_names(mean[1])}" if mean[0] == SHARED
@@ -1176,20 +1187,23 @@ def score_readers(graph: Graph) -> tuple[str, ...]:
                  if (rule_set := of(graph.tensors[name].producer).rule_set) is not None and rule_set.reads_logits)
 
 
+@structural.scope()
 def core_overlaps(graph: Graph, init: dict | None = None) -> dict[str, tuple[Mono | None, Mono | None]]:
     """The core's overlap decision for ``graph`` (`overlap.decide`; ``init``: as for `init_provenance`), once per graph
     and zero set within a `memoized` scope."""
     return _cached("overlaps", graph, init, lambda given: decide(graph, zero_params(graph, given)))
 
 
+@structural.scope()
 def across_overlaps(graph: Graph) -> tuple[tuple[str, Mono], ...]:
-    """`Assumptions.across_overlaps` derived from structure: the score readers meeting only across positions through an
+    """`Assumptions.across_overlaps` derived from structure: the score readers meeting across positions through an
     input whose overlap is derived."""
-    readers = score_readers(graph)
+    readers = frozenset(score_readers(graph))
     return tuple(sorted((c.op, c.overlap) for c in correlated_operands(graph)[0]
                         if c.overlap is not None and c.op in readers))
 
 
+@structural.scope()
 def averages(graph: Graph) -> tuple[str, ...]:
     """The output names of the ops that average over a count (`Dependence.averaged`)."""
     from .primitives import of

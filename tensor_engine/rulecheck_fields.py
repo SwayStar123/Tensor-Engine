@@ -179,7 +179,7 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     f["stack_depth"] = opt(vocabulary.VARS["stack_depth"](env), enc)
     lookup = p is not None and is_lookup_input(op.inputs[0])
     f["read_share"] = opt(vocabulary.VARS["read_share"](SimpleNamespace(op=op)) if lookup else None, enc)
-    f["mean_collision"] = opt(dict(a.mean_collisions or ()).get(op.output.name), enc)
+    f["mean_collision"] = opt(a.collision_of(op.output.name), enc)
     masked = op.kind == "keymask"
     from .primitives import of
     for key in _chart_fields(of(op).rule_set):

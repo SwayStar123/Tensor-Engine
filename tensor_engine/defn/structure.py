@@ -109,6 +109,34 @@ def activation(out):
     return None
 
 
+@fact
+def draw_signal(out):
+    """The one full-layout input factor of a product with draws. Stops and identities preserve the
+    forward value. Count occurrences at a product, even for two edges to the same subterm."""
+    signals = {}
+    drawn = False
+    for node in walk(out):
+        if isinstance(node, Draw):
+            drawn = True
+            signals[node] = None
+        elif isinstance(node, Input):
+            signals[node] = node
+        elif isinstance(node, Stop):
+            signals[node] = signals[node.arg]
+        elif _is(node, "mul"):
+            inputs = [signals[x] for x in node.args if signals[x] is not None]
+            if len(inputs) > 1:
+                return None
+            signals[node] = next(iter(inputs), None)
+        elif isinstance(node, Co) and len(node.args) == 1 and (act := ACTIVATIONS.get(node.fn)) and act.preserves_values:
+            arg, = node.args
+            signals[node] = signals[arg]
+        else:
+            return None
+    signal = signals[out]
+    return signal if drawn and signal is not None and signal.labels == out.labels else None
+
+
 @dataclass(frozen=True)
 class ParameterUse:
     """The stored slots of a coefficient, labelled by the coordinates of this application."""

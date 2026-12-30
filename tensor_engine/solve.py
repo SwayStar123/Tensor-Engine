@@ -6878,6 +6878,9 @@ def _fill_derived(graph: Graph, assumptions: Assumptions) -> Assumptions:
     elif ignored := sorted({name for name, _ in assumptions.across_overlaps} - coherent):
         raise DerivationError("across_overlaps names averages not read coherent along their averaged count "
                               f"(`init_coherent`): {ignored}")
+    else:
+        for name, _ in assumptions.across_overlaps:
+            rules.require_logits(graph.tensors[name].producer)
     inferred_means = dict(broadcast_parameter_means(graph))
     supplied_means = dict(assumptions.broadcast_means or ())
     for name, mean in supplied_means.items():
@@ -10858,35 +10861,94 @@ def _across_issues(graph: Graph, fwd: dict, assumptions: Assumptions) -> list[st
     value_independence beta, findings 2026-11-08): at beta 0 that part is the values' scale, and the read holds. A rule
     reading that covariance at a derived overlap (`Assumptions.across_overlaps`) decides both."""
     issues, beta = [], Beta(assumptions.value_independence)
-    decided = dict(assumptions.across_overlaps or ())
     for c in correlated_operands(graph)[0]:
-        if c.op in decided:
+        if assumptions.overlap_of(c.op) is not None:
             continue
-        if c.issue and not (c.repeated_ids and beta == "0"):
-            issues.append(c.issue + _eps_uncertified(graph, fwd, c.op))
-        elif beta != "0" and c.logits is not None and (
+        issue = None if c.repeated_ids and beta == "0" else c.issue
+        if c.count is not None and c.logits is None:
+            rs = primitives.of(graph.tensors[c.op].producer).rule_set
+            if rs is not None and rs.reads_logits:
+                issue = ((issue + "; ") if issue else f"{c.op}: ") + (
+                    "no verified source of the weights' logits; read coherent, an upper bound")
+        if not issue and beta != "0" and c.logits is not None and (
                 ray := vanishes_where_grows(fwd[graph.tensors[c.logits]], c.count)):
             with message():
-                issues.append(f"{c.op}: {c.kind} reads its operands coherent across its growing count, attained at "
-                              f"Theta(1) logits; its weights' logits {c.logits} ({fwd[graph.tensors[c.logits]]}) "
-                              f"shrink on the ray {ray_label(ray)}, where the read falls to max(count^-{beta.fraction / 2}"
-                              f" (the values' common part at value_independence {beta}), sd(logits) rank^-1/2) of the "
-                              "values': an upper bound there" + _eps_uncertified(graph, fwd, c.op))
-    return issues
+                issue = (f"{c.op}: {c.kind} reads its operands coherent across its growing count, attained at "
+                         f"Theta(1) logits; its weights' logits {c.logits} ({fwd[graph.tensors[c.logits]]}) "
+                         f"shrink on the ray {ray_label(ray)}, where the read falls to max(count^-{beta.fraction / 2}"
+                         f" (the values' common part at value_independence {beta}), sd(logits) rank^-1/2) of the "
+                         "values': an upper bound there")
+        if issue:
+            issues.append((c.op, issue))
+    if not issues:
+        return []
+    floors = _eps_uncertified(graph, fwd, {name for name, _ in issues})
+    if isinstance(floors, str):
+        return [issue for _, issue in issues] + [floors]
+    return [issue + floors[name] for name, issue in issues]
 
 
-def _eps_uncertified(graph: Graph, fwd: dict, name: str) -> str:
-    """The ops downstream of ``name`` with a floored divisor (`Primitive.eps_moment`), whose eps crossovers read its
-    coherent scale: where the read falls below it, their eps-free branch ends earlier than recorded."""
-    reached, eps = {name}, []
+# Limit inlining in the diagnostic, never the reachability check. Large relations print as shared unions.
+_INLINE_FLOORS = 16
+
+
+def _eps_uncertified(graph: Graph, fwd: dict, names: set[str]) -> dict[str, str] | str:
+    """Track all bounds reaching each floored divisor. A small union travels forward as reader names;
+    a larger one travels as a reference to its inputs. Only the latter need backward propagation."""
+    reached, joins, groups = {}, {}, []
+    queries = []
     for op in graph.ops:
-        if any(t.name in reached for t in op.inputs):
-            reached.add(op.output.name)
-            if primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
-                eps.append(op.output.name)
-    return (f"; the floored divisors of {', '.join(eps)} downstream read their eps crossovers "
-            f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their eps-free branch "
-            "ends earlier") if eps else ""
+        name = op.output.name
+        parts = dict.fromkeys(part for t in op.inputs for part in reached.get(t, ()))
+        if parts and primitives.of(op).eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is not None:
+            queries.append((name, tuple(parts)))
+        if name in names:
+            parts[name] = None
+        if len(parts) > _INLINE_FLOORS or (len(parts) > 1 and any(isinstance(p, int) for p in parts)):
+            key = frozenset(parts)
+            if key not in joins:
+                joins[key] = len(groups)
+                groups.append(tuple(parts))
+            reached[op.output] = (joins[key],)
+        elif parts:
+            reached[op.output] = tuple(parts)
+
+    # Propagate floor indices only through shared groups. A region wide in both directions already
+    # has a lossless, linear-size representation: print that instead of expanding a transitive closure.
+    targets = [set() for _ in groups]
+    sources = [set() for _ in queries]
+
+    def send(parts, floors):
+        for part in parts:
+            if isinstance(part, int):
+                targets[part].update(floors)
+            else:
+                for floor in floors:
+                    sources[floor].add(part)
+
+    for i, (_, parts) in enumerate(queries):
+        send(parts, (i,))
+    for group in reversed(range(len(groups))):
+        if len(targets[group]) > _INLINE_FLOORS:
+            return _shared_floor_warning(groups, queries)
+        send(groups[group], targets[group])
+    eps = {name: [] for name in names}
+    for (floor, _), readers in zip(queries, sources):
+        for name in readers:
+            eps[name].append(floor)
+    return {name: (f"; the floored divisors of {', '.join(ops)} downstream read their eps crossovers "
+                   f"(`{crossover.FLOORED_DIVISOR}`) at that bound: where the read falls below it their eps-free branch "
+                   "ends earlier") if ops else "" for name, ops in eps.items()}
+
+
+def _shared_floor_warning(groups, queries):
+    """Emit the complete ordered relation, not a sample or a blanket warning."""
+    import json
+    table = json.dumps({"groups": groups, "floors": queries}, ensure_ascii=False)
+    return (f"Downstream eps crossovers (`{crossover.FLOORED_DIVISOR}`): each [divisor, readers] in floors (graph "
+            "order) uses those readers' coherent upper bounds. Where a read falls below its bound the eps-free "
+            "branch ends earlier. Reader lists are unions: strings name readers, integers index groups from 0. "
+            f"Shared dependencies: {table}")
 
 
 def reads_own_row(op: Op, a: Assumptions) -> bool:

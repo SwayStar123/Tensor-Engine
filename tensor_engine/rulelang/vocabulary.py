@@ -145,10 +145,18 @@ def _gradient_coherence(env):
     return Coherence.ALIGNED if env.a.gradient_scale == GradientScale.TRAINING else Coherence.INDEPENDENT
 
 
+def _across_overlap(env):
+    """Check at the point of use too: a ray carries resolved assumptions onto its own graph."""
+    overlap = env.a.overlap_of(env.op.output.name)
+    if overlap is not None:
+        rules.require_logits(env.op)
+    return overlap
+
+
 def _across_effective_count(env):
     """Cap T^beta by 1/pi: the table mean persists even when the score-value covariance vanishes."""
     effective = rules._effective_count(env.op.attrs["keys"], env.a.value_independence)
-    collision = dict(env.a.mean_collisions or ()).get(env.op.output.name)
+    collision = env.a.collision_of(env.op.output.name)
     return effective if collision is None else mono_min([effective, -collision])
 
 
@@ -215,7 +223,7 @@ VARS: dict[str, Callable] = {
     # a lookup use's `read_share` (read under `selects` only)
     "read_share": _read_share,
     # the op's `Assumptions.across_overlaps` entry (absent: none)
-    "across_overlap": lambda env: dict(env.a.across_overlaps or ()).get(env.op.output.name),
+    "across_overlap": _across_overlap,
     "across_effective_count": _across_effective_count,
     # the size of the summed dims `Assumptions.init_coherent` reads the op's sum coherent along
     "coherent_size": lambda env: rules.coherent_size(env.op, env.a),

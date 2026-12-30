@@ -192,18 +192,40 @@ def margin_reads(op: Op) -> tuple[RegimeRead, ...]:
     return (RegimeRead(None, "selection margin", False, ratio_of=rules.operands(op)[-1], diagnostic=True),)
 
 
+def _logit_step(rule, op):
+    """The direct score, or the preceding weights whose score is read."""
+    from ..defn import rows, structure
+    if d := term_for(rule, op):
+        if (r := rows.row(op, d)) and (i := r.direct) is not None:
+            return op.inputs[i], None
+        if signal := structure.draw_signal(d.out):
+            return None, op.inputs[signal.index]
+    kept = rule.value_preserving_inputs(op)
+    return None, op.inputs[kept[0]] if kept else None
+
+
 def weights_logits(t: Tensor) -> Tensor | None:
-    """`Primitive.logits` of ``t``'s producer (None for a graph input)."""
+    """Iterate the same `_logit_step` as `Primitive.logits`, validating unknown rows inside out. Share path suffixes."""
     from . import of
     from ..defn import rows
-    if (op := t.producer) is None:
-        return None
-    rule = of(op)
-    logits = rule.logits(op)
-    if logits is None and (d := term_for(rule, op)):
-        if rows.candidate(d.out) and rows.row(op, d) is None:
-            why = core.UNAVAILABLE.name if not core.available() else f"unknown exponential row at {t.name}"
-            raise DerivationError(f"{why}: the score-value overlap needs the verified source of the weights' logits")
+    cache = scoped_memo("weights logits", core.available())
+    path = []
+    while t not in cache and (op := t.producer) is not None:
+        path.append(t)
+        scores, previous = _logit_step(of(op), op)
+        if scores is not None:
+            cache[t] = scores
+        if previous is None:
+            break
+        t = previous
+    logits = cache.get(t)
+    if logits is None:
+        for x in reversed(path):
+            op = x.producer
+            if (d := term_for(of(op), op)) and rows.candidate(d.out) and rows.row(op, d) is None:
+                why = core.UNAVAILABLE.name if not core.available() else f"unknown exponential row at {x.name}"
+                raise DerivationError(f"{why}: the score-value overlap needs the verified source of the weights' logits")
+    cache.update(dict.fromkeys(path, logits))
     return logits
 
 
@@ -977,18 +999,10 @@ class Primitive:
         return held_coordinates(op, term_for(self, op), held)
 
     def logits(self, op: Op) -> Tensor | None:
-        """The tensor whose scale sets the output's departure from uniform where an average reads it as weights (a
-        softmax's logits); None: not derived. Default: a value-preserving input's."""
-        from ..defn import term
-        from ..defn.rows import row
-        if d := term_for(self, op):
-            if (r := row(op, d)) and (i := r.direct) is not None:
-                return op.inputs[i]
-            match d.out:
-                case term.Co(fn="mul", args=(term.Input(index=i), term.Draw())):
-                    return weights_logits(op.inputs[i])
-        kept = self.value_preserving_inputs(op)
-        return weights_logits(op.inputs[kept[0]]) if kept else None
+        """Raw score provenance, also through multiplicative noise, which can add variation of its own.
+        An overlap reading needs the stronger init equality checked by `overlap.row_logits`."""
+        scores, previous = _logit_step(self, op)
+        return scores if previous is None else weights_logits(previous)
 
     def order_preserving(self, op: Op, dim: Dim) -> bool:
         """Whether, per position, each output entry along ``dim`` is one strictly monotone function of input 0's entry

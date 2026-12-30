@@ -7,7 +7,7 @@ from fractions import Fraction
 from unittest import mock
 from urllib.parse import quote
 import pytest
-from tensor_engine import ADAM, Graph, Mono, assumptions, certificate, claims, core, derive_for, parameterize, rules
+from tensor_engine import ADAM, Graph, Mono, assumptions, certificate, claims, core, derive_for, parameterize, rules, solve
 from tensor_engine.assumptions import Assumptions, attained_divisors
 from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Var
@@ -406,6 +406,30 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     attention, masked = M.attention_block(), self_masked_attention("blocks", False, grown=False)
     assert decided(attention, frozenset())["attn"][0] == Mono() and "attn" not in decided(attention, {"embed"})
     assert decided(masked, frozenset())["scores"][0] == Mono() and "scores" not in decided(masked, {"W_in"})
+
+    # A declared zero is available when binding the operand list. A solve-only zero must not
+    # let replay restore the overlap without a bound score operand.
+    from tests.test_sequence import _normed_attention
+    for declared in (True, False):
+        g = _normed_attention(False, Mono.of(width=2), mask="none",
+                              wrap=lambda g, p: g.bias(p, "pb", zero_init=declared))
+        d, emitted = certificate.emit(lambda: solve.derive(g, init={} if declared else {"pb": "zero"}))
+        assert emitted
+        if not declared:
+            assert d.forward["o"] == d.forward["W_v"]
+            assert any(i.startswith("o: no verified source") for i in d.issues)
+        for e, report in zip(emitted, certificate.check(emitted), strict=True):
+            rows = e.text.splitlines()
+            op, = [line for line in plants._of(rows, "op ") if " out=o " in line]
+            assert (" reads=scores " if declared else " reads=- ") in op
+            calls = {f"call {i}" for i, line in enumerate(plants._of(rows, "call "))
+                     if line.split()[1] == op.split()[1]}
+            assert calls
+            rejected = [why for why in report.rejected.values() if why.split(":")[0] in calls]
+            if declared:
+                assert not rejected
+            else:
+                assert any("attend reads across overlap" in why for why in rejected)
 
 
 @needs_core
