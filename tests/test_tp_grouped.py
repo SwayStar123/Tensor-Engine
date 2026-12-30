@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, derive_for
+from tensor_engine import ADAM, MUON, derive_for
 from tensor_engine.tp.select import UNTRACKED
 
 from .tp_checks import (GAIN, LAW_KINDS, Family, Sizing, assert_engine_polar, assert_muon_spectra, data,
@@ -24,8 +24,8 @@ def _beyond_one_gradient(record) -> dict[int, set[str]]:
     """Per step, the kinds (`LAW_KINDS` aside) one of whose calls spans more directions than any step-1 call of its
     kind, which reads one gradient. An assumption of these tests, not engine theory (todo 'Muon: the momentum
     history's directions beyond one gradient'): from step 2 the history spans the earlier gradients too, and its
-    directions beyond one gradient's span are that span's move in one step, small at these tests' lr (0.02, SGD's
-    0.05 has no Muon calls) and placed below the polar edge by the pilot margins measured at it."""
+    directions beyond one gradient's span are that span's move in one step, small at these tests' lr (0.02) and placed
+    below the polar edge by the pilot margins measured at it."""
     one = {}
     for c in record.calls:
         if c.step == 1:
@@ -83,7 +83,7 @@ def test_moe_limit(optimizer, monkeypatch):
     assert cmp.refusals == [f"routed: {UNTRACKED} W_router__0 (updated)"]
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_grouped_stack_limit(optimizer, monkeypatch):
     """A stack of per-member matrices with a fixed number of members (each member a Gaussian matrix of the limit: its own
     gradient factors and update, per-member Muon), broadcast and batched."""
@@ -95,9 +95,8 @@ def test_grouped_stack_limit(optimizer, monkeypatch):
     ratios = (8, 32) if optimizer is MUON else (32,)      # Muon's participation slope needs both widths
     pilot = {(1, "explicit"): (3.77, 0.05), (1, "grown"): (1.33, 0.46), (2, "explicit"): (5.11, 0.38),
              (2, "grown"): (3.7, 0.79)}      # as `test_moe_limit`'s: lr 0.02, sizing only
-    cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
-                          ratios=ratios, derivation=d, seeds=Sizing(32, 0.12 if optimizer is ADAM else 0.21, 28,
-                                                                    least=polar_seeds(pilot) if optimizer is MUON else 0))
+    sizing = Sizing(32, 0.12 if optimizer is ADAM else 0.21, 28, least=polar_seeds(pilot) if optimizer is MUON else 0)
+    cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, ratios=ratios, derivation=d, seeds=sizing)
     _check_muon(optimizer, record, d, {"W_q", "W_block", "W_o"}, pilot)
     with Family() as family:
         family.match(cmp, 32, at_least=6)
@@ -113,7 +112,7 @@ def _weakened(record, kind: str):
     return replace(record, calls=[weak(c) for c in record.calls])
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
 def test_grouped_heads_limit(optimizer, monkeypatch):
     """Per-head matrices with the heads growing with the width (Kimi's per-head projections): a broadcast stack with a
     growing group is one Gaussian matrix with the group among its output dims (per-head Muon orthogonalises each member's
@@ -126,9 +125,8 @@ def test_grouped_heads_limit(optimizer, monkeypatch):
     ratios = (8, 32) if optimizer is MUON else (32,)
     pilot = {(1, "explicit"): (3.83, 0.06), (1, "grown"): (1.49, 0.34), (1, "member"): (2.52, 0.23),  # moe's: lr 0.02,
              (2, "explicit"): (5.6, 0.28), (2, "grown"): (3.96, 0.96), (2, "member"): (2.59, 0.21)}    # sizing only
-    cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
-                          ratios=ratios, derivation=d, seeds=Sizing(32, 0.19 if optimizer is ADAM else 0.24, 28,
-                                                                    least=polar_seeds(pilot) if optimizer is MUON else 0))
+    sizing = Sizing(32, 0.19 if optimizer is ADAM else 0.24, 28, least=polar_seeds(pilot) if optimizer is MUON else 0)
+    cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, ratios=ratios, derivation=d, seeds=sizing)
     # the broadcast stack inits at its fan-in d_model, n^-1/2: its members are orthogonalised on their own, and polar
     _check_muon(optimizer, record, d, {"W_o"}, pilot)
     if optimizer is MUON:

@@ -1,7 +1,11 @@
 """The architecture-lint demo (`experiments/lint_demo.py`) on real Hugging Face / timm / diffusers models: the README's
-claims, pinned at the versions of `requirements-corpus.txt`. Each model's lint findings (kind, parameters), or the exact
-`FrontendError` the frontend rejects it with, and a pinned part of some reasons. A case listed in `FOCUS` pins only
-the kinds it demonstrates."""
+claims, pinned at the versions of `requirements-corpus.txt`. Each model's lint findings (kind, parameters) and a pinned
+part of some reasons. A case listed in `FOCUS` pins only the kinds it demonstrates.
+
+Demo cases whose findings would repeat another's are not traced: ``hf_olmoe_experts`` / ``hf_olmoe_normalized_experts``
+(the raw / normalised softmax routers, asserted by the Qwen3 cases, beside OLMoE's own findings, asserted by
+``hf_olmoe``) and ``hf_glm4_moe`` (``hf_glm4_moe_experts``' configuration without the experts axis, whose findings include
+all of its). Both SD3 tables are traced to check their projection gradients."""
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
@@ -12,7 +16,6 @@ import torch
 from experiments.lint_demo import CASES, WIDTHS, causal_lm, traced
 from tensor_engine import ADAM, derive_for, lint, parameterize, solve
 from tensor_engine.assumptions import ACT_GRADIENT_INDEPENDENCE
-from tensor_engine.frontend import FrontendError
 from tensor_engine.rescaling import STREAM, gauges
 from tests.cached import cache
 from tests.test_community_model_corpus import require_pinned
@@ -194,11 +197,8 @@ EXPECTED = {
     "hf_olmoe": [OLMOE_PADDING, MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
     "hf_qwen3_moe_experts": raw_experts(QK_NORM_ONE_SIDED),
     "hf_qwen3_moe_normalized_experts": normalized_experts(QK_NORM_ONE_SIDED),
-    "hf_olmoe_experts": [OLMOE_PADDING, *raw_experts()],
-    "hf_olmoe_normalized_experts": [OLMOE_PADDING, *normalized_experts()],
     # MLA: the latent's norm gain against kv_b_proj, the shared rotary key part with kv_b_proj against q_proj
     "hf_deepseek_v3": sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj")),
-    "hf_glm4_moe": GLM_FINDINGS,
     "hf_glm4_moe_experts": SIGMOID_EXPERTS,
     "hf_glm4_moe_raw_experts": SIGMOID_EXPERTS,
     **dict.fromkeys(SD3_TABLES, SD3),
@@ -208,8 +208,13 @@ PACKAGES = {"hf": "transformers", "timm": "timm", "sd3": "diffusers"}
 
 
 @cache
+def _traced(name: str):
+    return traced(name)
+
+
+@cache
 def _llama_case():
-    model = traced("hf_llama")
+    model = _traced("hf_llama")
     return model, derive_for(model.graph, ADAM)
 
 
@@ -218,7 +223,7 @@ def test_a_zero_init_head_makes_every_gradient_upstream_of_it_one_sided():
     """timm's JAX init zeroes the head: the parameters upstream of its input (structure of the traced graph) have
     one-sided gradients, cut at the head."""
     require_pinned("timm")
-    model = traced("timm_vit_zero_head")
+    model = _traced("timm_vit_zero_head")
     graph = model.graph
     (head,) = [op for op in graph.ops if op.param is not None and op.param.zero_init and op.kind == "linear"]
     upstream = sorted(solve.upstream_params([head.inputs[0]]))
@@ -248,21 +253,15 @@ def _assert_sd3_projection(d):
 def test_lint_demo(name):
     require_pinned(PACKAGES[name.split("_")[0]])
     expected = EXPECTED[name]
-    if isinstance(expected, str):
-        with pytest.raises(FrontendError) as error:
-            traced(name)
-        assert str(error.value) == expected
-        return
-    if name == "hf_llama":
+    if name in ("hf_llama", "hf_llama_target"):     # one model and derivation, two targets
         model, derivation = _llama_case()
-        found = lint(model, derivation=derivation)
     elif name in SD3_TABLES:
-        model = traced(name)
+        model = _traced(name)
         derivation = derive_for(model.graph, ADAM)
         _assert_sd3_projection(derivation)
-        found = lint(model, derivation=derivation, **CASES[name].lint)
     else:
-        found = lint(traced(name), **CASES[name].lint)
+        model, derivation = _traced(name), None
+    found = lint(model, derivation=derivation, **CASES[name].lint)
     found = [f for f in found if name not in FOCUS or f.kind in FOCUS[name]]
     assert [(f.kind, f.params) for f in found] == [e[:2] for e in expected]
     if name == "hf_llama_target":
@@ -323,16 +322,20 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
             assert deviation(vector, per_layer, only=p) > control, (vector, p)
 
 
+# the untraced cases of `CASES` against the traced case whose router findings they repeat (module docstring)
+TWINS = {"hf_olmoe_experts": "hf_qwen3_moe_experts", "hf_olmoe_normalized_experts": "hf_qwen3_moe_normalized_experts"}
+
+
 @pytest.mark.slow
-@pytest.mark.parametrize("name", ["hf_qwen3_moe_experts", "hf_qwen3_moe_normalized_experts", "hf_olmoe_experts",
-                                  "hf_olmoe_normalized_experts", "hf_glm4_moe_experts", "hf_glm4_moe_raw_experts"])
+@pytest.mark.parametrize("name", ["hf_qwen3_moe_experts", "hf_qwen3_moe_normalized_experts", "hf_glm4_moe_experts",
+                                  "hf_glm4_moe_raw_experts", *TWINS])
 def test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_router_dense(name):
     """On the real model (float64, 8 experts): the router's logits of the unselected experts get a gradient at every
     position, relative to the selected ones', exactly where `test_lint_demo` finds the router not starved
     (unnormalised softmax weights); under normalised softmax weights only the float32 rounding of the model's softmax is
     left, and sigmoid scores, normalised or not, give them none."""
     require_pinned("transformers")
-    exposed = any(finding[0] == "starved" and ROUTER in finding[1] for finding in EXPECTED[name])
+    exposed = any(finding[0] == "starved" and ROUTER in finding[1] for finding in EXPECTED[TWINS.get(name, name)])
     torch.manual_seed(0)
     model = CASES[name].build(WIDTHS[-1], 8).double()
     captured = []
@@ -420,4 +423,4 @@ def test_sd3_gauge_directions_leave_the_real_output_invariant():
     for module in model.modules():
         if isinstance(module, torch.nn.LayerNorm):
             module.eps = 0.0
-    assert_directions_hold(traced("sd3_cropped_table"), model, tuple(x.double() for x in case.example(model)))
+    assert_directions_hold(_traced("sd3_cropped_table"), model, tuple(x.double() for x in case.example(model)))
