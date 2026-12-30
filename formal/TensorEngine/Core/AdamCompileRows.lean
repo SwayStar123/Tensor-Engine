@@ -29,8 +29,7 @@ def fan (i : p.Key) (second : Bool := false) : Nat :=
 
 /-- Common padded address space; all contractions are restricted to the
     actual fan. Fixed columns (including vocabulary) are not growing axes. -/
-def cap : Nat := p.layers.foldl (fun m l =>
-  (l.y :: l.xs).foldl (fun k s => max k (s.channels p.run.seq)) m) 0 + 1
+def cap : Nat := p.largest + 1
 
 abbrev Col := Fin p.cap
 abbrev Tile := p.Key × p.Col × p.Col
@@ -152,13 +151,16 @@ def contribution (i j : p.Key) (b : Bool) (x : p.Pos) (a : p.Col) : p.E (p.back 
     else .lit 0
   else .lit 0
 
+def consumers (i : p.Key) : Array (p.Key × Bool) := p.adj.getD i.val #[]
+
 def cot (i : p.Key) (x : p.Pos) (a : p.Col) : p.E (p.back i) :=
   if (p.layer i).op == .readout then
     let last : p.Col := ⟨min (p.width i - 1) (p.cap - 1), by have := p.zero.isLt; omega⟩
     scale (1 / (p.run.ids.size : Rat)) (.ce last a (p.run.targets.getD x.val 0) fun j =>
       ⟨(i,x,j,.aux p.zero), by change 2*i.val < p.back i; unfold back; omega⟩)
   else
-    .sum fun j : p.Key => plus (p.contribution i j false x a) (p.contribution i j true x a)
+    let uses := p.consumers i
+    .sum fun k : Fin uses.size => p.contribution i uses[k].1 uses[k].2 x a
 
 def dual (i : p.Key) (x : p.Pos) (a b : p.Col) : p.Line (p.back i+1) :=
   let l := p.layer i
@@ -233,7 +235,8 @@ structure Gate (c : Cert.Cert) (i : p.Key) where
   op : OpInfo
   vt : Term.Valued
   parsed : Netsor.termOf (p.layer i).g = some vt
-  body : point vt "mul" = true
+  body : Product vt
+  compiled : compileOpen c = .ok p
   site : (p.layer i).op = .mul
   kind : op.kind = "mul"
   in0 : p.parent i false = some left
@@ -243,17 +246,17 @@ structure Gate (c : Cert.Cert) (i : p.Key) where
       (p.layer (p.up (i := i) right)).g.out], (p.layer i).g.fields)
   rule : Rules.Protocol.opInfo (p.layer i).g.fields = .ok op
 
-def gate (c : Cert.Cert) (i : p.Key) : Option (p.Gate c i) := do
+def gate (c : Cert.Cert) (i : p.Key) (src : p.Origin c) : Option (p.Gate c i) := do
   match h : p.parent i false, h' : p.parent i true,
       hr : Rules.Protocol.opInfo (p.layer i).g.fields, ht : Netsor.termOf (p.layer i).g with
   | some l, some r, .ok op, some t =>
     if hs : (p.layer i).op = .mul then
       if hk : op.kind = "mul" then
-        if hb : point t "mul" then
-          if hw : (c.ops[i.val]?).map (fun g => (g.out, g.ins, g.fields)) =
+        if let some hb := product? t then
+          if hw : (src.ops[i.val]?).map (fun g => (g.out, g.ins, g.fields)) =
               some ((p.layer i).g.out, [(p.layer (p.up (i := i) l)).g.out,
                 (p.layer (p.up (i := i) r)).g.out], (p.layer i).g.fields) then
-            return ⟨l,r,op,t,ht,hb,hs,hk,h,h',hw,hr⟩
+            return ⟨l,r,op,t,ht,hb,src.compiled,hs,hk,h,h',by rw [← src.source]; simpa using hw,hr⟩
     none
   | _, _, _, _ => none
 
