@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from contextlib import nullcontext
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -106,10 +107,10 @@ def _lookup_row() -> int:
 
 def _lookup_checked(enc: str):
     """lookup_mlp's certificate with its embedding's input declared ``enc``, as the bound lines of a derivation, in a
-    what-if (its decided reads and `CREDIT` accepted)."""
+    what-if (its decided reads, `CREDIT` and Python's analyses accepted)."""
     e = _lookup_emitted()
     lines = [line.replace("enc=one_hot", enc) if line.startswith("op ") else line for line in e.text.split("\n")]
-    return certificate.check([certificate.rebound(e, lines)], certificate.DECIDED | CREDIT)[0]
+    return certificate.check([certificate.rebound(e, lines)], certificate.DECIDED | CREDIT | certificate.TRUSTED)[0]
 
 
 def over_claimed(derive) -> tuple:
@@ -451,7 +452,7 @@ def _gate_checked(stated: bool):
     lines = [line for line in e.text.split("\n") if stated or line != f"stated {token}"]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
-    return certificate.check([emitted], certificate.DECIDED)[0]
+    return certificate.check([emitted], certificate.DECIDED | certificate.TRUSTED)[0]
 
 
 def _gate_change_refused(report) -> bool:
@@ -635,13 +636,14 @@ def _calls_in(lines: list[str], pattern: str, replacement) -> list[str]:
 
 
 def _dropped_changes():
-    """Mlp's certificate from an engine whose `solve._bound_var` makes no change variable of h1, checked strictly."""
+    """Mlp's certificate from an engine whose `solve._bound_var` makes no change variable of h1, checked with Python's
+    analyses read as sent."""
     made = solve._bound_var
 
     def lossy(ctx, terms, var, *rest, **options):
         return None if var.kind.startswith("D") and var.owner == "h1" else made(ctx, terms, var, *rest, **options)
     with mock.patch.object(solve, "_bound_var", lossy):
-        return certificate.check([certificate.emit(lambda: derive_for(M.mlp(), ADAM))[1][0]])[0]
+        return certificate.check([certificate.emit(lambda: derive_for(M.mlp(), ADAM))[1][0]], certificate.TRUSTED)[0]
 
 
 @cache
@@ -656,7 +658,7 @@ def _relabelled(old: str = "", new: str = ""):
     """`_frozen` with ``old`` replaced by ``new`` in its op lines (a frozen parameter read as trained, a zero start as
     drawn), checked strictly as a derivation whose bound lines these are."""
     lines = [line.replace(old, new) if old and line.startswith("op ") else line for line in _frozen().text.split("\n")]
-    return certificate.check([certificate.rebound(_frozen(), lines)])[0]
+    return certificate.check([certificate.rebound(_frozen(), lines)], certificate.TRUSTED)[0]
 
 
 @cache
@@ -685,7 +687,7 @@ def _declared(field: str = ""):
     """The self-sum's certificate with ``field`` sent on the sum's op line (the core decides what an op adds)."""
     e = _joined("self")
     lines = [line + field if line.startswith("op ") and " out=s " in line else line for line in e.text.split("\n")]
-    return certificate.check([certificate.rebound(e, lines)])
+    return certificate.check([certificate.rebound(e, lines)], certificate.TRUSTED)
 
 
 def _trusting(es: list[certificate.Emitted], but: str) -> frozenset:
@@ -762,7 +764,7 @@ def _unswept(skipped: bool):
     variable), checked with the noise channel's rows accepted unrebuilt."""
     with mock.patch.object(solve, "_noise_channels", (lambda graph: ()) if skipped else solve._noise_channels):
         emitted = certificate.emit(lambda: derive_for(M.dropout_mlp(), ADAM))[1][0]
-    return certificate.check([emitted], NOISE)[0]
+    return certificate.check([emitted], NOISE | certificate.TRUSTED)[0]
 
 
 @cache
@@ -787,7 +789,7 @@ def _moved(kind: str = ""):
     elif kind:
         at = next(i for i, line in enumerate(lines) if line.startswith("var ") and line.split()[2] == kind)
         lines[at] = " ".join(lines[at].split()[:3] + ["x"])
-    return certificate.check([certificate.rebound(e, lines)], frozenset({"depth tying", "depth"}))[0]
+    return certificate.check([certificate.rebound(e, lines)], frozenset({"depth tying", "depth", "trusted"}))[0]
 
 
 def _unnumbered(name: str = ""):
@@ -1027,6 +1029,17 @@ def _witness_bound(name: str):
     """Every trained parameter's optimizer and step reading are bound and ``name``'s lr certified."""
     return lambda r: (bool(r.bindings) and set(r.bindings.values()) == set(r.reading_bindings.values()) == {None}
                       and r.steps["lr", name] == "certified")
+
+
+def _witness_rows(renders: bool) -> list[str]:
+    """mlp's SGD optimizer witness lines (`certificate._witness_lines`), its groups rendered or (planted) none."""
+    from tensor_engine.parameterization import parameterize
+    d = derive_for(M.mlp(), SGD)
+    with nullcontext() if renders else mock.patch("tensor_engine.torch_bridge.param_groups", lambda *a, **k: []):
+        return certificate._witness_lines(d, SGD, parameterize(d, SGD), {"width": 1})
+
+
+UNRENDERED = "no%20param%20group%20renders"
 
 
 def _damped_on_squares(lines: list[str]) -> list[str]:
@@ -1506,6 +1519,12 @@ PLANTS = {
               fired=lambda r: "declared hs=1" in r.stated and _certified(CLEAN)(r),
               silent=lambda r: not any(s.startswith("declared hs=") for s in r.stated), core=True),
     ),
+    "tensor_engine.certificate:_binding": Plant(lambda: certificate._binding("bogus"),
+                                                lambda: certificate._binding("bound"), raises=core.CoreError),
+    "tensor_engine.certificate:_witness_lines": Plant(
+        lambda: _witness_rows(False), lambda: _witness_rows(True),
+        fired=lambda rows: bool(rows) and all(UNRENDERED in r for r in rows),
+        silent=lambda rows: bool(rows) and not any(UNRENDERED in r for r in rows)),
     "tensor_engine.term_witness:_laid": Plant(lambda: _laid("a"), lambda: _laid("ab"),
                                               raises=term_witness.Unwitnessed),
     "tensor_engine.term_witness:_extents": tuple(

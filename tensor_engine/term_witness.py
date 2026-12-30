@@ -302,7 +302,8 @@ def witnesses(graph, buffers=None) -> dict[int, Witness | str]:
     holding literals of the model's extents mismatches there."""
     try:
         tape, model = _run(graph, buffers)
-    except (Unwitnessed, Unexecuted, DerivationError, ValueError) as e:     # a kernel's own fault propagates
+    # the extents break a contract the graph's sizes leave implicit; a rerun's fault (`_witness`) propagates
+    except (Unwitnessed, Unexecuted, DerivationError, ValueError, RuntimeError) as e:
         return {i: f"its graph does not run at the witness extents: {e}" for i, op in enumerate(graph.ops)
                 if valued(op) is not None}
     index = {id(op): i for i, op in enumerate(model.graph.ops)}
@@ -313,6 +314,11 @@ def witnesses(graph, buffers=None) -> dict[int, Witness | str]:
             continue
         w = None if op.param is None else model.used_parameter(op, layer)
         ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
+        moved = sorted({lab.dim.name for lab in valued(graph.ops[i])[1] if lab.dim is not None and
+                        lab.dim.extent is not None and lab.dim.extent != model.graph.dims[lab.dim.name].base_size})
+        if moved:       # the core refuses a fixed label at another extent: no data sent for it
+            out[i] = f"its fixed dims {moved} are witnessed at other extents"
+            continue
         try:
             out[i] = _witness(op, xs, w, executed_out, ctx, SEED + i)
         except Unwitnessed as e:

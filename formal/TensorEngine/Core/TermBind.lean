@@ -8,8 +8,8 @@
    `tol · max(m, tiny)`, `m` the largest witnessed magnitude of that tensor; the output, cotangent, every gradient
    with a path and every input and parameter the term reads are nonzero and not constant; each factor leaf equals the
    op line's fused literal (`adUse`, `adFactor`). Its scalar program (`prog`, read as a valued term by `ofProgram`)
-   is bound under the same comparison, its extents and context leaves those of the `vt` nodes it shares (`pm`), its
-   input floors holding of the witnessed inputs, and no max (whose key visibility is no value).
+   is bound under the same comparison, its extents (checked as the term's) and context leaves those of the `vt` nodes
+   it shares (`pm`), its input floors holding of the witnessed inputs, and no max (whose key visibility is no value).
    This is a finite differential at one point (class 2): not a proof that the term is the kernel. Free witness data
    the core does not tie: the values of buffer and table leaves and of draws (a term reading one is bound relative to
    those values), and `prog`'s labelling. Residual: the witnessed values are Python's torch run (trace faithfulness),
@@ -280,7 +280,8 @@ def progBinding (c : Cert) : List (Nat × Option String) :=
   let ws := witnesses c
   c.ops.zipIdx.filterMap fun (g, i) => g.program.map fun (p, _) => (i, match witnessed g i ws with
     | .error e => some e
-    | .ok (t, w) => (unboundFacts p w).orElse fun _ => (sharedFault p t w).orElse fun _ =>
+    | .ok (t, w) => (unboundFacts p w).orElse fun _ => (extentFault t (w.ve.getD · 0)).orElse fun _ =>
+      (sharedFault p t w).orElse fun _ =>
       let leaf := fun n => (w.pm.getD n none).bind (vtLeaf w)
       match ofProgram p w.pe.length with
       | .error e => some e
