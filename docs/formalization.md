@@ -2182,20 +2182,16 @@ Lean itself, which is noncomputable over ℝ).
   mean power, plus entry expectations. `Net.mul_backward_rule` bounds both generated readings on
   ray-rescaled rows; attainment iff the factors are nonzero at a common limit point. `SwiGLU.trained_both`
   attains both with unit input and unit output cotangent, not a trained residual stream.
-- Proved in Lean (no credit change): `Core.AdamCompile` lowers fixed-batch, constant, no-decay Adam
-  plans to WF, Poly nets. `Plan.train_eq` and `trained_eq` simulate the tiled rows and both histories;
-  `Plan.Gate.vjp`, `readings`, `edge_limit` identify both valued product edges, generated powers and
-  the trained energy limit. Head ports need a local `Plan.Library`; standalone compilation refuses them.
-- [ ] Traced Adam products: first bind the real trajectory (the emitted sx lacks data and optimizer
-  constants), link the local kernels and prove `Plan.Realizes` for the trainer in tile gauge. Joint
-  support for moving gate inputs and cotangents is separate; GIA is not discharged.
 - Proved in Lean (lemmas, no credit change): `Net.gauge_transport` conjugates the stored AdamW state
   to `runW` under `Powers.Fits`; `Net.decodeW_exec`, `avg_limitW` and `raw_mul_backward_rule` extend the
   PL result to deterministic per-step/group rates and decay. `mom_limitW`, `own_limitW` and `vown_avgW`
-  cover moments and own updates. `SwiGLU.scheduled` witnesses positive trained energy. Open: bind the
-  trainer and prove its supplied outer gradients for the compiled trace.
-- [ ] Traced Adam products: first prove the bound graph compiles to these executed rows in the checked
-  gauge, and joint support for moving gate inputs and cotangents. GIA is not discharged.
+  cover moments and own updates. `SwiGLU.scheduled` witnesses positive trained energy.
+- Proved in Lean (no credit change): `Core.AdamCompile` binds fixed-batch scheduled AdamW to WF, Poly nets.
+  `Plan.train_eq`, `raw_eq`, `Realizes.decoded` simulate tiled rows and both histories. `Realizes.raw_vjp`
+  identifies the valued product edges; `Gate.readings`, `edge_limit`, `edge_bounds` give normalized energy
+  limits and entry bounds on those reads. Positive limits still require joint support.
+- [ ] Traced Adam products: bind each changing batch, link the first fixed-bundle reshape and its VJP,
+  prove `Plan.Realizes` for the trainer and joint support for `limitW`. No GIA discharge.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
   `transformer_adam_limit` (existential; the constants are the IR's frozen-ideal TP limit by
   `transformer_adam_limit_program`): the upper side for the init, lr, residual and score factors, with ε > 0 a

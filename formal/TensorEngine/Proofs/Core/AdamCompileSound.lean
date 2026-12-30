@@ -5,7 +5,7 @@
 import TensorEngine.Proofs.Core.AdamCompileGate
 
 /- A small wire witness, not an accepted LP proof. Two different tokens,
-   positive learning rates, three steps with both EMAs, five trained groups.
+   positive learning rates, warmup, decay and five trained groups.
    The horizon and targets are bound on the same line as the gradient scale. -/
 
 namespace TensorEngine.Core.AdamCompile.Example
@@ -18,8 +18,10 @@ private def dense (a b : String) (i o : String) :=
     ("5 in 0 3 0 1 2 leaf 2 3 2 ein 3 0 1 3 2 0 1 leaf 0 co 3 0 1 3 mul 2 2 3 4 1 1 " ++
      i ++ " 2 1 " ++ o ++ " 3 5 _ p _ f _")
 
-private def param (name : String) :=
-  " groups=0 adStep=adam:1:1:1:0 law=gaussian execTranspose=0 tokenCount=2 tokenPowers=1 adGroup=1:1/10:1 pname=" ++ name
+private def param (name divisor : String) :=
+  " groups=0 law=gaussian execTranspose=0 tokenCount=2 tokenPowers=1 adGroup=1:1/10:1" ++
+  " adBase=2:1/5:1/2:1/20 adGauge=2:1/2:" ++ divisor ++
+  " adInit=normal adDecay=1/10 adBetas=9/10:19/20 adStep=adam:1:1:1:0 pname=" ++ name
 
 private def group (name lr eps wd : String) : List String :=
   ["xf " ++ name ++ " elementwise", "sx " ++ name ++ " adam_step_bound adam_damping 1 0 0 0",
@@ -34,16 +36,16 @@ def wire : String :=
   let body := panel "3 b 0 0 _ p 0 0 _ f 2 2 d n2"
   let grow := " vd=_;_;w:1;w:1"
   "\n".intercalate ([
-    "op 0 kind=linear in=id enc=one_hot out=x vd=_;_;1;w:1" ++ param "E" ++ dense v d "f2" "n1",
-    "op 1 kind=linear in=x out=u" ++ grow ++ param "U" ++ dense d h "n1" "n2",
+    "op 0 kind=linear in=id enc=one_hot out=x vd=_;_;1;w:1" ++ param "E" "0" ++ dense v d "f2" "n1",
+    "op 1 kind=linear in=x out=u" ++ grow ++ param "U" "1/2" ++ dense d h "n1" "n2",
     "op 2 kind=act fn=silu in=u out=a vd=_;_;w:1" ++ body "2 in 0 3 0 1 2 co 3 0 1 2 silu 1 0 1 1 1 n2 2 1 n2 2 2 _ _",
-    "op 3 kind=linear in=x out=b" ++ grow ++ param "V" ++ dense d h "n1" "n2",
+    "op 3 kind=linear in=x out=b" ++ grow ++ param "V" "1/2" ++ dense d h "n1" "n2",
     "op 4 kind=mul in=a;b out=z vd=_;_;w:1" ++
       body "3 in 0 3 0 1 2 in 1 3 0 1 2 co 3 0 1 2 mul 2 0 1 2 2 1 n2 2 1 n2 2 1 n2 2 3 _ _ _",
-    "op 5 kind=linear in=z out=y" ++ grow ++ param "W" ++ dense h d "n2" "n1",
-    "op 6 kind=linear in=y out=f vd=_;_;w:1;1 loss=1 seed=1 lossLaw=cross_entropy lossDim=2" ++
-      param "R" ++ dense d v "n1" "f2",
-    "axis w", "assume gs=training adRun=adam:9/10:19/20:3:2:0,1:1,0",
+    "op 5 kind=linear in=z out=y" ++ grow ++ param "W" "1/2" ++ dense h d "n2" "n1",
+    "op 6 kind=linear in=y out=f vd=_;_;w:1;1 loss=1 seed=1 lossLaw=cross_entropy lossDim=2 adReduction=sum:mean:mean" ++
+      param "R" "1" ++ dense d v "n1" "f2",
+    "axis w", "assume gs=training adRun=adam:9/10:19/20:3:2:0,1:1,0 adSchedule=1/2,1,1/4 adBatch=- adClip=-",
     "var 0 sigma E", "var 1 mu E", "var 2 sigma U", "var 3 mu U", "var 4 sigma V", "var 5 mu V",
     "var 6 sigma W", "var 7 mu W", "var 8 sigma R", "var 9 mu R",
     "point 0 0 -1/2 -1 -1/2 -1 -1/2 -1 -1 -1"] ++
@@ -56,6 +58,9 @@ private def runProbe (text : String) : Except String String := do
   | .error e => throw e
   | .ok b => do
     let p := b.plan
+    unless (List.range p.run.steps).map p.run.rate == [1/2,1,1/4] &&
+        p.layers.all (fun l => l.g.param.isNone || l.group.decay == 1/10) do
+      throw "wrong schedule or decay"
     if hi : 4 < p.layers.size then
       let i : p.Key := ⟨4,hi⟩
       let some g := p.gate c i (Closed.origin h) | throw "no gate"
@@ -88,6 +93,8 @@ private def closed (text : String) := ((Cert.parse text).bind compile).toOption.
 #guard !closed (wire.replace "3%20_%20_%20_" "0") &&
   !closed (wire.replace "seed=1" "seed=w:3") &&
   !closed (wire ++ "\nassume gs=training adRun=adam:9/10:19/20:7:2:0,1:0,1") &&
+  !closed (wire.replace "adDecay=1/10" "adDecay=1/20") &&
+  !closed (wire.replace "adSchedule=1/2,1,1/4" "adSchedule=1,1") &&
   !closed (wire.replace "adStep=adam:1:1:1:0" "adStep=adam:1:1:0:0")
 end TensorEngine.Core.AdamCompile.Example
 
@@ -97,19 +104,12 @@ namespace TensorEngine.Core.AdamCompile
 
 open Programs Programs.AdamNet Programs.AttentionAdam
 
-/-- The selected horizon, data and optimizer are from the solve itself.
-    No unlinked instruction in a closed result. -/
-theorem compile_sound {c : Cert.Cert} {b : Closed} (ok : compile c = .ok b) :
-    trajectory c = .ok b.plan.run ∧
-    (∃ ss, graph c = .ok ss ∧
-      (ss.mapIdxM fun i s => (bindSite b.plan.run s).mapError (atOp i s.g)) = .ok b.plan.layers) ∧
-    b.net.WF ∧ b.net.Poly := by
-  unfold compile at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
-  split at ok <;> try contradiction
-  rename_i p hp
-  split at ok <;> try contradiction
-  cases ok
+/-- The selected horizon, data, schedule and groups are from this solve,
+    independently of the choice of a local kernel library. -/
+theorem compileOpen_sound {c : Cert.Cert} {p : Plan} (hp : compileOpen c = .ok p) :
+    trajectory c = .ok p.run ∧
+    ∃ ss, graph c = .ok ss ∧
+      (ss.mapIdxM fun i s => (bindSite p.run s).mapError (atOp i s.g)) = .ok p.layers := by
   unfold compileOpen at hp
   simp only [bind, Except.bind, pure, Except.pure] at hp
   split at hp <;> try contradiction
@@ -120,7 +120,16 @@ theorem compile_sound {c : Cert.Cert} {b : Closed} (ok : compile c = .ok b) :
   rename_i ls hl
   split at hp <;> try contradiction
   cases hp
-  exact ⟨hr, ⟨ss, hg, hl⟩, Closed.regular _⟩
+  exact ⟨Netsor.mapError_ok.mp hr, ss, hg, hl⟩
+
+/-- Standalone success additionally gives a closed WF, Poly network. -/
+theorem compile_sound {c : Cert.Cert} {b : Closed} (ok : compile c = .ok b) :
+    trajectory c = .ok b.plan.run ∧
+    (∃ ss, graph c = .ok ss ∧
+      (ss.mapIdxM fun i s => (bindSite b.plan.run s).mapError (atOp i s.g)) = .ok b.plan.layers) ∧
+    b.net.WF ∧ b.net.Poly := by
+  obtain ⟨hr,hs⟩ := compileOpen_sound (Closed.origin ok).compiled
+  exact ⟨hr, hs, b.regular⟩
 
 namespace Plan
 
@@ -151,14 +160,16 @@ structure Realizes : Prop where
   localEq : ∀ t ≤ p.run.steps, ∀ a,
     T.cells t a = (p.code a).exec lib (T.state t) (fun u => T.cells t u.val)
   matrix : ∀ t < p.run.steps, ∀ k,
-    let g := (p.layer k.1).group
+    let g := p.group k
+    let s := p.clock k
     (T.state (t+1)).mat k =
-      matrixStep (p.cfg (g.eps / (n * Real.sqrt n))) (g.lr / Real.sqrt n) t
+      adamW (p.cfg (g.eps / (n * Real.sqrt n))) (g.lr / Real.sqrt n * s.rate t) (s.keep g.lr t) t
         (fun i j => T.sum t true k i j / (n * Real.sqrt n)) ((T.state t).mat k)
   vector : ∀ t < p.run.steps, ∀ k,
-    let g := (p.layer k.1).group
+    let g := p.group k
+    let s := p.clock k
     (T.state (t+1)).vec k =
-      matrixStep (p.cfg (g.eps / n)) g.lr t
+      adamW (p.cfg (g.eps / n)) (g.lr * s.rate t) (s.keep g.lr t) t
         (fun i _ => T.sum t false k i i / n) ((T.state t).vec k)
 
 def execution : p.Trace n where
@@ -187,8 +198,8 @@ private theorem Realizes.fixed {t : ℕ} (ht : t ≤ p.run.steps) (a : p.Tag) :
 /-- Pathwise simulation up to the actual bound horizon, not one size or
     one query. W and v need not be Gaussian. -/
 theorem Realizes.simulate {t : ℕ} (ht : t ≤ p.run.steps) :
-    T.state t = (net lib).run W v t ∧
-    ∀ a, T.cells t a = observed lib ((net lib).run W v t) a := by
+    T.state t = (net lib).runW p.schedule W v t ∧
+    ∀ a, T.cells t a = observed lib ((net lib).runW p.schedule W v t) a := by
   suffices hs : T.state t = train lib W v t by
     rw [train_eq] at hs
     exact ⟨hs, fun a => by rw [h.fixed ht, hs, pass_eq]⟩
@@ -206,15 +217,50 @@ theorem Realizes.simulate {t : ℕ} (ht : t ≤ p.run.steps) :
     unfold update
     rw [← funext hm, ← funext hv]
 
+/-- At positive width, the same simulation in the emitted storage units;
+    no extra matching assumption for any of the three state fields. -/
+theorem Realizes.stored (hn : 0 < n) {t : ℕ} (ht : t ≤ p.run.steps) :
+    p.gauge.stored (T.state t) = (net lib).rawRun p.gauge p.schedule W v t := by
+  rw [(h.simulate ht).1, Net.gauge_transport _ _ _ _ _ hn p.gauge_fits]
+
+/-- At every draw, the two stored reads in RawEnergy give the actual
+    valued VJP in the simulated cells, in the chosen signal units. -/
+theorem Realizes.raw_vjp {t : ℕ} (ht : t ≤ p.run.steps) {c : Cert.Cert} {i : p.Key}
+    (g : p.Gate c i) (x : p.Pos) (a : p.Col) (ha : a.val < p.width i) (b : Bool)
+    (u v' : ℝ) (j : Fin n) :
+    let pr := g.pair x a ha b
+    let R := (net lib).rawRow p.gauge p.schedule W v t
+    Ops.mulElem (R (.row pr.1) u j) (R (.row pr.2) v' j) =
+      u * v' * g.vt.vjpInput (g.env lib (T.state t)) (g.dy lib (T.state t)) b.toNat
+        [x.val / p.run.seq, x.val % p.run.seq, p.width i * j.val + a.val] := by
+  dsimp only
+  rw [Net.gauge_row _ _ _ _ _ (Fin.pos j) p.gauge_fits, Net.gauge_row _ _ _ _ _ (Fin.pos j) p.gauge_fits,
+    g.vjp lib (T.state t) x a ha b j, g.edge_eq lib (T.state t) x a ha b j, (h.simulate ht).1]
+  simp only [pass_eq, observed, Ops.mulElem]
+  ring
+
 /-- At the coupled Gaussian-array initialization, the incoming row, other
     factor and VJP (and all other rows) are the trained program rows. -/
 theorem Realizes.trained {t : ℕ} (ht : t ≤ p.run.steps)
     (Z : Idx ((net lib).nMat p.run.steps) n → ℝ)
     (hW : W = (net lib).W0 p.run.steps Z) (hv : v = (net lib).g0 p.run.steps Z)
     (a : p.Tag) :
-    (T.cells t a).1 = (net lib).trained p.run.steps t (.row a) Z := by
+    (T.cells t a).1 = (net lib).trainedW p.schedule p.run.steps Z t (.row a) := by
   rw [(h.simulate ht).2 a, hW, hv]
   rfl
+
+/-- A cell is the decoder applied to the actual interleaved GenX execution. -/
+theorem Realizes.decoded {t : ℕ} (ht : t ≤ p.run.steps)
+    (Z : Idx ((net lib).nMat p.run.steps) n → ℝ)
+    (hW : W = (net lib).W0 p.run.steps Z) (hv : v = (net lib).g0 p.run.steps Z)
+    (a : p.Tag) (j : Fin n) :
+    let N := net lib
+    let H := p.run.steps
+    (T.cells t a).1 j = N.decodeW p.schedule H t (.row a)
+      (Programs.Outer.row Programs.Outer.ordM (N.kernelW p.schedule)
+        (N.gvarsW p.schedule H Z) (2 * N.K H) le_rfl j) := by
+  dsimp only
+  rw [Net.decodeW_exec (wf lib) p.schedule ht, h.trained ht Z hW hv]
 
 end Plan
 

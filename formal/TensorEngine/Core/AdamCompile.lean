@@ -39,6 +39,7 @@ structure Block where
   op : Op
   xs : List Shape
   y : Shape
+  initPower : Rat
 
 /-- A direct binary product, with arbitrary SSA addresses, operand order and
     label numbering. Keep this local witness for the valued VJP, not the
@@ -250,9 +251,24 @@ private def scaleReading (r : Rules.Step.Reading) : Bool :=
     (Rules.Step.entry r z).toOption == some Exp.one &&
     (Rules.Step.eps r z).toOption == some (some z)
 
+/-- Exponents used both by the solve check and by the stored-weight interpreter. -/
+structure Units where
+  a : Rat
+  h : Rat
+  r : Rat
+
+def units (a : Rat) (matrix readout : Bool) : Units :=
+  let h := if matrix then 1/2 else 0
+  ⟨a, h, if readout then 1 else h⟩
+
+def Units.mult (u : Units) := -u.r - u.a
+def Units.lr (u : Units) := u.a - u.h
+def Units.eps (u : Units) := -1 - u.h - u.a
+def Units.wd (u : Units) := -u.lr
+
 /-- Gauge check on the stored parameters. a+m=-r, lr=a-h, eps=-1-h-a,
     wd=-lr, h=1/2 for matrix tiles and 0 otherwise. -/
-def checkGroup (axis : String) (d : Tables) (g : GOp) (op : Op) : Except String Unit := do
+def checkGroup (axis : String) (d : Tables) (g : GOp) (op : Op) : Except String Rat := do
   let m ← match g.factor with
     | none => pure 0
     | some (some e) =>
@@ -260,7 +276,7 @@ def checkGroup (axis : String) (d : Tables) (g : GOp) (op : Op) : Except String 
     | some none => (d.point ("alpha",g.out)).elim (throw "missing factor power") pure
   if !([Op.lookup,.linear,.readout,.rms].contains op) then
     if g.param.isSome || m != 0 then throw "unexpected parameter or multiplier"
-    return
+    return 0
   let some q := g.param | throw "missing parameter"
   unless (str g.fields "groups").toNat? == some 0 do throw "expected ungrouped storage"
   if !g.trainable || g.mapped || str g.fields "execTranspose" != "0" ||
@@ -270,11 +286,14 @@ def checkGroup (axis : String) (d : Tables) (g : GOp) (op : Op) : Except String 
       !(d.sx q).any scaleReading then throw "incompatible step scaling"
   let some a := d.point ("sigma",q) | throw "missing init power"
   let some u := d.point ("mu",q) | throw "missing update power"
-  let h : Rat := if op == .linear then 1/2 else 0
-  let r : Rat := if op == .readout then 1 else h
+  let z := units a (op == .linear) (op == .readout)
+  if let some gauge := g.fields.lookup "adGauge" then
+    let [_, _, divisor] := gauge.splitOn ":" | throw "malformed adGauge"
+    if (← rat divisor) != z.r then throw "inconsistent gauge divisor"
   let coef := fun k e => d.coef (k,q) == some (some e)
-  if a+m != -r || u != a-h || !coef "lr" (a-h) || !coef "eps" (-1-h-a) ||
-      !coef "wd" (h-a) then throw "incompatible init, step, eps or decay powers"
+  if m != z.mult || u != z.lr || !coef "lr" z.lr || !coef "eps" z.eps ||
+      !coef "wd" z.wd then throw "incompatible init, step, eps or decay powers"
+  return a
 
 /-- Use the full version of the Netsor reader: parseDims also retains the
     declared dimension maps, needed to distinguish different growing fans. -/
@@ -303,8 +322,8 @@ def blockAt (c : Cert) (d : Tables) (g : GOp) : Except String Block := do
   unless g.ins.length == xs.length ||
       ((op matches .head _) && g.encs.length == xs.length && g.ins.length > xs.length) do
     throw "input arity"
-  checkGroup c.axis d g op
-  return ⟨g, op, xs, y⟩
+  let a ← checkGroup c.axis d g op
+  return ⟨g, op, xs, y, a⟩
 
 /-- Standalone diagnostic. The compiler shares one index across all sites. -/
 def block (c : Cert) (g : GOp) := blockAt c (tables c) g
@@ -342,8 +361,7 @@ def graph (c : Cert) : Except String (Array Site) := do
 
 /-- Additional fields are tokens *on the bound lines*, not ambient defaults.
     adRun=adam:<β₁>:<β₂>:<last step>:<seq>:<input ids csv>:<CE targets csv>.
-    Fixed batch-major sequences, token-mean CE, constant rates, outside-root eps,
-    bias correction and zero decay. No schedule/decay inferred from sx. -/
+    adSchedule=- means unit rates; otherwise one rational per update. -/
 structure Run where
   b1 : Rat
   b2 : Rat
@@ -351,57 +369,91 @@ structure Run where
   seq : Nat
   ids : Array Nat
   targets : Array Nat
-deriving Repr
+  rates : Fin steps → Rat
+
+/-- Width-independent rates, extended by zero outside the bound horizon. -/
+def Run.rate (r : Run) (t : Nat) : Rat :=
+  if ht : t < r.steps then r.rates ⟨t,ht⟩ else 0
+
+private def scheduleOf (steps : Nat) (s : String) : Except String (Fin steps → Rat) := do
+  if s == "-" then return fun _ => 1
+  let rates := (← (s.splitOn ",").mapM rat).toArray
+  if rates.any (· < 0) then throw "negative lr schedule multiplier"
+  if h : rates.size = steps then
+    return fun t => rates[t.val]'(h.symm ▸ t.isLt)
+  throw "lr schedule must supply one multiplier per step"
 
 def trajectory (c : Cert) : Except String Run := do
   if str c.assume "gs" != "training" then throw "not the training gradient scale"
   if (c.graph.filter (fun l => (Protocol.tokens l).head? == some "assume")).length != 1 then
     throw "expected one assume line"
-  for field in ["adRun","gs","adSchedule","adBatch","adClip"] do
-    if (c.assume.filter (·.1 == field)).length > 1 then throw s!"duplicate {field}"
-  for field in ["adSchedule","adBatch","adClip"] do
-    if str c.assume field "-" != "-" then throw s!"unsupported {field}"
+  for field in ["gs", "adRun", "adSchedule", "adBatch", "adClip"] do
+    unless (c.assume.filter (·.1 == field)).length == 1 do throw s!"missing or duplicate {field}"
   let ["adam", a, b, t, s, x, y] := (str c.assume "adRun").splitOn ":" |
     throw "missing or unsupported bound adRun (Adam betas, horizon, sequence length and fixed input/target batch)"
-  let r : Run := ⟨← rat a, ← rat b, ← nat t, ← nat s, (← nats x).toArray, (← nats y).toArray⟩
+  let steps ← nat t
+  let rates ← scheduleOf steps (str c.assume "adSchedule")
+  if str c.assume "adBatch" != "-" then throw "unsupported changing batches"
+  if str c.assume "adClip" != "-" then throw "unsupported gradient clipping"
+  let r : Run := ⟨← rat a, ← rat b, steps, ← nat s, (← nats x).toArray, (← nats y).toArray, rates⟩
   unless 0 ≤ r.b1 && r.b1 < 1 && 0 < r.b2 && r.b2 < 1 && r.steps > 0 &&
-      r.seq > 0 && r.ids.size > 0 && r.ids.size % r.seq == 0 && r.ids.size == r.targets.size do throw "Adam domain or sequence"
+      r.seq > 0 && r.ids.size > 0 && r.ids.size % r.seq == 0 && r.ids.size == r.targets.size do
+    throw "Adam domain or sequence"
   return r
 
-/-- adGroup=<forward constant>:<lr>:<eps>, all in the normalized gauge.
-    For constant gains the first field is the gain init. -/
+/-- Rendered storage constants at replication one. A constant gain starts
+    in normalized coordinates already, not at a unit Gaussian draw. -/
 structure Group where
-  scale : Rat
-  lr : Rat
-  eps : Rat
-deriving Repr
+  start : Rat
+  multiplier : Rat
+  σ : Rat
+  lr0 : Rat
+  eps0 : Rat
+  wd0 : Rat
+  pos : 0 < σ
+
+def Group.scale (g : Group) := g.start * g.multiplier
+def Group.lr (g : Group) := g.lr0 / g.σ
+def Group.eps (g : Group) := g.eps0 * g.σ
+def Group.decay (g : Group) := g.wd0 * g.σ
+
+private def groupOf (r : Run) (g : GOp) : Except String Group := do
+  -- StepForm.adam: per-entry m / (sqrt(v) + eps); checkGroup also checks sx damping degree.
+  unless (str g.fields "adStep").splitOn ":" == ["adam", "1", "1", "1", "0"] do
+    throw "expected plain bias-corrected Adam with outside-root eps and no coupled L2"
+  let [b1,b2] ← ((str g.fields "adBetas").splitOn ":").mapM rat | throw "bad adBetas"
+  if b1 != r.b1 || b2 != r.b2 then throw "per-group Adam betas"
+  let [σ, μ, _] ← ((str g.fields "adGauge").splitOn ":").mapM rat | throw "missing adGauge"
+  let [start, lr, eps, wd] ← ((str g.fields "adBase").splitOn ":").mapM rat | throw "missing adBase"
+  let [a,b,e] ← ((str g.fields "adGroup").splitOn ":").mapM rat | throw "missing adGroup"
+  let decay ← rat (str g.fields "adDecay")
+  let init := str g.fields "adInit"
+  let law := str g.fields "law"
+  unless (law == "gaussian" && init == "normal" && σ == start) ||
+      (law == "const" && init == "const" && σ == 1 && μ == 1) do throw "unsupported trainer initialization"
+  if h : 0 < σ then
+    let p : Group := ⟨start, μ, σ, lr, eps, wd, h⟩
+    unless a == p.scale && b == p.lr && e == p.eps && decay == p.decay do
+      throw "inconsistent normalized group or decay"
+    if a ≤ 0 || b ≤ 0 || e ≤ 0 || decay < 0 then throw "invalid group constant"
+    return p
+  throw "nonpositive storage unit"
 
 structure Layer extends Site where
   group : Group
   floor : Rat
 
 def bindSite (r : Run) (s : Site) : Except String Layer := do
-  for field in ["adGroup","adFloor","adStep","adDecay","adBetas","adReduction","groups"] do
+  for field in ["adGroup","adFloor","adStep","adDecay","adBetas","adReduction","groups",
+                "adInit","adBase","adGauge"] do
     if (s.g.fields.filter (·.1 == field)).length > 1 then throw s!"duplicate {field}"
   if [Op.lookup,.linear,.readout].contains s.op then
     if str s.g.fields "tokenPowers" != "1" ||
         (str s.g.fields "tokenCount").toNat? != some r.ids.size then
       throw "matrix token count must match the fixed batch"
-  let mut p : Group := ⟨1,0,1⟩
-  if s.g.loss && str s.g.fields "adReduction" "sum:mean:mean" != "sum:mean:mean" then
+  if s.g.loss && str s.g.fields "adReduction" != "sum:mean:mean" then
     throw "expected token-mean CE"
-  if s.g.param.isSome then
-    -- The trainer's StepForm: m/(sqrt(v)+eps), plain step, both
-    -- bias corrections, no coupled L2. Not an inference from sx or xf.
-    unless (str s.g.fields "adStep").splitOn ":" == ["adam","1","1","1","0"] do
-      throw "expected plain bias-corrected Adam with outside-root epsilon"
-    if (← rat (str s.g.fields "adDecay" "0")) != 0 then throw "weight decay"
-    if let some bs := s.g.fields.lookup "adBetas" then
-      let [b1,b2] ← (bs.splitOn ":").mapM rat | throw "bad adBetas"
-      if b1 != r.b1 || b2 != r.b2 then throw "per-group betas"
-    let [a,b,e] := (str s.g.fields "adGroup").splitOn ":" | throw "missing adGroup"
-    p := ⟨← rat a, ← rat b, ← rat e⟩
-    if p.eps ≤ 0 || p.lr ≤ 0 || p.scale ≤ 0 then throw "nonpositive group constant"
+  let p ← if s.g.param.isSome then groupOf r s.g else pure ⟨1,1,1,0,1,0,by decide⟩
   if let [.fixed v] := s.xs then
     if r.ids.any (· ≥ v) then throw "lookup outside vocabulary"
   if let .fixed v := s.y then
@@ -459,9 +511,17 @@ structure Plan where
 def Plan.build (r : Run) (ls : Array Layer) (ok : ready r ls = true) : Plan :=
   ⟨r,ls,ok,reverseEdges ls,rfl,maxChannel r ls,rfl⟩
 
+/-- If there is no trajectory, report the first structural link requirement
+    as well. Never invent examples to get as far as the standalone link check. -/
+private def trajectoryError (ss : Array Site) (err : String) : String := Id.run do
+  for h : i in [:ss.size] do
+    if ss[i].op matches .head _ then
+      return atOp i ss[i].g s!"fixed-bundle link required; trainer: {err}"
+  return err
+
 def compileOpen (c : Cert) : Except String Plan := do
   let ss ← graph c
-  let r ← trajectory c
+  let r ← (trajectory c).mapError (trajectoryError ss)
   let ls ← ss.mapIdxM fun i s => (bindSite r s).mapError (atOp i s.g)
   if h : ready r ls then return Plan.build r ls h
   throw "internal: invalid Adam plan"

@@ -12,16 +12,17 @@ open Plan Programs
 -- Two tokens with distinct embeddings. A product with a repeated operand,
 -- then two logits and token-mean CE. Same label on both examples.
 private def layers (md : Cert.GOp) : Array Layer :=
-  let make := fun op xs y ps => Layer.mk ⟨⟨md, op, xs, y⟩, ps⟩ ⟨1,1/10,1⟩ 1
+  let make := fun op xs y ps => Layer.mk
+    ⟨⟨md, op, xs, y, if op == .readout then -1 else 0⟩, ps⟩ ⟨2,1/2,2,1/5,1/2,1/20,by decide⟩ 1
   #[make .lookup [.fixed 2] (.stream 1) [],
     make .mul [.stream 1, .stream 1] (.stream 1) [0,0],
     make .readout [.stream 1] (.fixed 2) [1]]
 
 private def problem (md : Cert.GOp) : Closed :=
-  let p := Plan.build ⟨9/10,19/20,3,2,#[0,1],#[0,0]⟩ (layers md) (by
+  let p := Plan.build ⟨9/10,19/20,3,2,#[0,1],#[0,0],![1/2,1,1/4]⟩ (layers md) (by
     norm_num [ready, layers]
     intro i
-    fin_cases i <;> norm_num)
+    fin_cases i <;> norm_num [Group.eps])
   ⟨p, by rfl⟩
 
 variable (md : Cert.GOp)
@@ -51,9 +52,9 @@ private lemma emb (j : Fin n) (x : Fin 2) : 0 < row md j 0 x 0 .value := by
   simp only [Plan.scale, Plan.total, Plan.E.value, Ops.mulElem]
   erw [Fin.sum_univ_three]
   fin_cases x
-  · change 0 < ((1 : Rat) : ℝ) * (1 + ((0 : Rat) : ℝ) + ((0 : Rat) : ℝ))
+  · change 0 < ((2 * (1/2) : Rat) : ℝ) * (1 + ((0 : Rat) : ℝ) + ((0 : Rat) : ℝ))
     norm_num
-  · change 0 < ((1 : Rat) : ℝ) * (((0 : Rat) : ℝ) + 2 + ((0 : Rat) : ℝ))
+  · change 0 < ((2 * (1/2) : Rat) : ℝ) * (((0 : Rat) : ℝ) + 2 + ((0 : Rat) : ℝ))
     norm_num
 
 private lemma product (j : Fin n) (x : Fin 2) : 0 < row md j 1 x 0 .value := by
@@ -75,22 +76,24 @@ private lemma loss (j : Fin n) (x : Fin 2) : 0 < row md j 2 x 1 .cot := by
 private lemma grad (j : Fin n) : 0 < gradient L (S md n 0) false (out md) j j := by
   unfold gradient
   erw [Fin.sum_univ_two]
-  exact add_pos (mul_pos (loss md j 0) (mul_pos (show 0 < ((1 : Rat) : ℝ) by norm_num) (product md j 0)))
-    (mul_pos (loss md j 1) (mul_pos (show 0 < ((1 : Rat) : ℝ) by norm_num) (product md j 1)))
+  exact add_pos (mul_pos (loss md j 0) (mul_pos (show 0 < ((2 * (1/2) : Rat) : ℝ) by norm_num) (product md j 0)))
+    (mul_pos (loss md j 1) (mul_pos (show 0 < ((2 * (1/2) : Rat) : ℝ) by norm_num) (product md j 1)))
 
-/-- Every positive width: one learned readout column strictly decreases at
-    every coordinate. The squared hidden input is the executed product row. -/
+/-- At every width the first warmup step strictly exceeds pure decay in
+    magnitude. The squared hidden input is the executed product row. -/
 theorem step_moves (j : Fin n) :
-    (S md n 1).w (out md) j < (S md n 0).w (out md) j := by
+    (S md n 1).w (out md) j < 199/200 ∧ 199/200 < (S md n 0).w (out md) j := by
   let g := gradient L (S md n 0) false (out md) j j / n
   have hn : 0 < n := Nat.zero_lt_of_lt j.isLt
   have hg : 0 < g := div_pos (grad md j) (by positivity)
-  change 1 - ((1/10 : Rat) : ℝ) *
-    Training.adamUpd ((9/10 : Rat) : ℝ) ((19/20 : Rat) : ℝ) (((1 : Rat) : ℝ) / n) 1
+  let lr := (((1/5) / 2 : Rat) : ℝ) * ((1/2 : Rat) : ℝ)
+  change (1 - lr * (((1/20) * 2 : Rat) : ℝ)) * 1 - lr *
+    Training.adamUpd ((9/10 : Rat) : ℝ) ((19/20 : Rat) : ℝ) ((((1/2) * 2 : Rat) : ℝ) / n) 1
       (((9/10 : Rat) : ℝ) * 0 + (1 - ((9/10 : Rat) : ℝ)) * g)
-      (((19/20 : Rat) : ℝ) * 0 + (1 - ((19/20 : Rat) : ℝ)) * (g * g)) < 1
-  apply sub_lt_self
-  norm_num [Training.adamUpd]
+      (((19/20 : Rat) : ℝ) * 0 + (1 - ((19/20 : Rat) : ℝ)) * (g * g)) < 199/200 ∧ 199/200 < 1
+  rw [show (1 - lr * (((1/20) * 2 : Rat) : ℝ)) * 1 = 199/200 by norm_num [lr]]
+  refine ⟨sub_lt_self _ ?_, by norm_num⟩
+  norm_num [lr, Training.adamUpd]
   positivity
 
 end TensorEngine.Core.AdamCompile.Moving
