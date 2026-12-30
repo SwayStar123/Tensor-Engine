@@ -323,7 +323,7 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
         if not set(p.fields) & set(fields):
             continue
         if p.tail is not None:
-            reason = p.tail.refusal(reference or {}, ratios, steps, run_positions=rule.step_positions)
+            reason = p.tail.refusal(reference or {}, ratios, steps)
             if reason is not None:
                 reasons[p] = f"{p}: {reason}"
         elif p.excludes(ratios, confirmed, reference, steps):
@@ -400,6 +400,13 @@ class Rule:
     decay_readings: tuple[Reading, ...] = field(default=(), kw_only=True)
     # the claim of the step-one crossover its lr envelope's two branches meet at (`_lr_crossovers`; empty: none)
     lr_crossovers: tuple[str, ...] = field(default=(), kw_only=True)
+
+    def __post_init__(self):
+        # The wire stores the run's positions once, on the rule. A crossover read alone must have them too.
+        self.past_crossover = tuple(
+            replace(p, tail=replace(p.tail, run_positions=self.step_positions))
+            if p.tail is not None and p.tail.run_positions != self.step_positions else p
+            for p in self.past_crossover)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -586,7 +593,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()}, base)
     descriptors = update_descriptors(optimizer, d.params)
-    selections, outputs = eps_selections(d, optimizer), {}
+    selections, outputs = eps_selections(d, optimizer, run_positions=run_positions), {}
     for op in d.graph.ops:
         if op.param is not None:
             outputs.setdefault(op.param.name, []).append(op.output)

@@ -5,7 +5,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, DerivationError, Graph, Mono, core, derive_for, parameterize
+from tensor_engine import ADAM, DerivationError, Graph, Mono, core, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.decay_reading import DecayRun
 from tensor_engine.objectives import MSE
 from tensor_engine.param_geometry import PAIRED_FEATURES, step_positions
@@ -312,8 +312,6 @@ def test_pooled_route_uses_run_steps_before_the_equal_local_counts_shortcut():
         terms = torch.einsum("btro,btri->roi", tape["W"][0].grad, tape["table"][0])
         assert terms.shape[0] == rows and terms.flatten(1).abs().sum(1).gt(0).all()
         torch.testing.assert_close(model.params["W__0"].grad, terms.sum(0))
-
-    from tensor_engine import export_rules, load_rules
 
     restored = load_rules(export_rules(derivation, rules, optimizer=ADAM,
                                        base_sizes=dict(width=4, slots=6, experts=4))).rules
