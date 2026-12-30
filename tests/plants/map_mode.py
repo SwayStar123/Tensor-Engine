@@ -595,6 +595,15 @@ def moved_owner(tmp_path, monkeypatch):
         assert other(nested) == "first"
         assert other(Nested(second)) == "second"
 
+
+
+def returned_child(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    with tempfile.TemporaryDirectory(dir=read_stamp.REPO) as folder:
+        first, second = Path(folder) / "a", Path(folder) / "b"
+        first.write_text("first")
+        second.write_text("second")
         parent = Parent(second)
         parent.child.path = first
         assert parent.child.text == "first"
@@ -617,6 +626,7 @@ def patched_late():
 
 def build_child_errors(tmp_path, monkeypatch):
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
     with tempfile.TemporaryDirectory(dir=read_stamp.REPO) as folder:
         path = Path(folder) / "nested_builder.py"
         path.write_text(
@@ -665,3 +675,56 @@ def build_child_errors(tmp_path, monkeypatch):
             assert shared(route) == "actual" and built() == b"actual"
             (parent / "input").write_text("edited target")
             assert shared(route) == "edited target" and built() == b"edited target"
+
+
+@functools.cache
+def make(path):
+    return File(path)
+
+
+def via_factory(path):
+    return make(path).text
+
+
+def factory(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    with tempfile.TemporaryDirectory(dir=read_stamp.REPO) as folder:
+        first, second = Path(folder) / "a", Path(folder) / "b"
+        first.write_text("first")
+        second.write_text("second")
+        data = make(second)
+        data.path = first
+        assert data.text == "first"
+        data.path = second
+        shared = derive_cache.wrap(via_factory)
+        assert shared(second) == "first"
+        assert not list(tmp_path.rglob("*.pkl"))
+        make.cache_clear()
+        assert shared(second) == "second"
+
+
+def aliases(tmp_path, monkeypatch):
+    if os.name != "posix":
+        return
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    with tempfile.TemporaryDirectory(dir=read_stamp.REPO) as folder:
+        first, second = Path(folder) / "a", Path(folder) / "b"
+        first.write_text("first")
+        second.write_text("second")
+        link = tmp_path / "outside"
+        link.symlink_to(first)
+        shared = derive_cache.wrap(read)
+        assert shared(second) == "second"
+        assert len(list(tmp_path.rglob("*.pkl"))) == 1
+        assert shared(link) == "first"
+        first.write_text("edited")
+        assert shared(link) == "edited"
+        link.unlink()
+        link.symlink_to(second)
+        assert shared(link) == "second"
+        assert len(list(tmp_path.rglob("*.pkl"))) == 1
+        (Path(folder) / "alias_reader.py").write_text("from pathlib import Path\ndef read(key): return Path(key).read_bytes()\n")
+        assert bytes(disk_cache.payload("alias", "alias_reader:read", (str(link),), {"PYTHONPATH": folder})) == b"second"
+        assert not list(tmp_path.rglob("*.bin"))

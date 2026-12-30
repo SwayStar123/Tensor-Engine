@@ -92,7 +92,13 @@ def _record(event: str, args: tuple) -> None:
             sys.audit("tests.read_stamp.uncertain")
             _files.add(target)
     _files.add(path)
-    if _root and (path == _root or path.startswith(_root + os.sep)):
+    if _root and not (path == _root or path.startswith(_root + os.sep)):
+        resolved = os.path.realpath(raw)
+        if resolved == _root or resolved.startswith(_root + os.sep):
+            _complete = False
+            _files.add(resolved)
+        return
+    if _root:
         try:
             digest = _digest(Path(path))
         except OSError:

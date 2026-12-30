@@ -137,10 +137,23 @@ def _reader() -> str | None:
 
 
 def _note(paths, *, journal=False, merged=False) -> None:
-    names = {name for path in paths if (name := _relative(str(path)))}
+    names = set()
+    for path in paths:
+        name = _relative(str(path))
+        target = _relative(os.path.realpath(path))
+        if name:
+            names.add(name)
+        if target:
+            names.add(target)
+            if not name:     # an external alias can retarget without any repository change
+                if _stack:
+                    _stack[-1].record.stable = False
+                else:
+                    _prefix.stable = False
+                    if _loading:
+                        _loading[1].stable = False
     if not names:
         return
-    names |= {target for name in names if (target := _relative(os.path.realpath(read_stamp.REPO / name)))}
     records = [_stack[-1].record] if _stack else []
     if not _stack:
         if _loading:
@@ -517,8 +530,6 @@ def _watch_properties(config):
         module = getattr(_underlying(prop.func), "__module__", "") or ""
         return type(obj).__module__.partition(".")[0] in OWN or module.partition(".")[0] in OWN
 
-    filling = []
-
     def get(prop, obj, owner=None):
         global _loading
         if obj is None or not owned(prop, obj):
@@ -533,11 +544,9 @@ def _watch_properties(config):
                 _loading[1].merge(_prefix)
             producer = _stack[-1].record if _stack else _loading[1]
             state = _state(obj)
-            filling.append(prop)
             try:
                 value = original(prop, obj, owner)
             finally:
-                filling.pop()
                 if importing:
                     _, _, before, _ = _loading
                     _loading = None
@@ -549,6 +558,8 @@ def _watch_properties(config):
                 pass    # cannot track this owner: a later read takes the conservative branch
             return value
         if local is None:
+            if memoized(obj, prop.attrname) and not _unchanged(obj, prop.attrname):
+                _prefix.stable = False
             return original(prop, obj, owner)
         if not memoized(obj, prop.attrname):
             # A copy via __dict__ also bypasses __set__. Preserve the value and do not trust its provenance.
@@ -557,7 +568,7 @@ def _watch_properties(config):
             return original(prop, obj, owner)
         producer = _property_fills[slot][2]
         record = _stack[-1].record if _stack else _loading[1]
-        if filling and not _unchanged(obj, prop.attrname):
+        if not _unchanged(obj, prop.attrname):
             record.stable = False
         if producer is not record and id(producer) not in local:
             record.merge(producer)
