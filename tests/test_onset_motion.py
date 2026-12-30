@@ -1,0 +1,108 @@
+"""First motion and joint-support qualifications through the traced optimizer and its consumers."""
+import pytest
+import torch
+from torch import nn
+
+from tensor_engine import SGD, derive_for, trace
+from tensor_engine import nondegeneracy as nd
+from tensor_engine.errors import DerivationError
+from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.onset import JOINT_MOTION, orders
+from tensor_engine.provenance import first_steps
+from tensor_engine.step_damping import damping
+from tensor_engine.stock_reading import read_optimizer
+
+
+class Delayed(nn.Module):
+    def __init__(self, width, activate=False):
+        super().__init__()
+        self.z = nn.Linear(3, width, bias=False)
+        self.v = nn.Linear(width, 2, bias=False)
+        nn.init.zeros_(self.z.weight)
+        nn.init.zeros_(self.v.weight)
+        self.g = nn.Parameter(torch.ones(width))
+        self.activate = activate
+
+    def feature(self, x):
+        return (self.z(x) + 1) * self.g
+
+    def forward(self, x):
+        a = self.feature(x)
+        return self.v(torch.sigmoid(a) if self.activate else a)
+
+
+def _step(kind, decay, activate=False):
+    torch.manual_seed(4)
+    x = torch.randn(2, 3)
+    model = Delayed(4, activate)
+    traced = trace(lambda w: Delayed(w, activate), lambda m: (x,), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
+    opt = kind([{"params": [model.g], "weight_decay": decay},
+                {"params": [model.z.weight, model.v.weight], "weight_decay": 0.}], lr=.1)
+    desc = read_optimizer(opt, traced, model).optimizer
+    before = model.feature(x)
+    nn.functional.cross_entropy(model(x), torch.tensor([1, 0])).backward()
+    assert model.g.grad is not None and not model.g.grad.any()
+    opt.step()
+    assert torch.equal(before, model.feature(x)) is (decay == 0)
+    return derive_for(traced.graph, desc), desc
+
+
+@pytest.mark.parametrize("kind", [torch.optim.SGD, torch.optim.AdamW])
+def test_decay_motion_does_not_imply_a_full_normalized_step(kind):
+    d, opt = _step(kind, .1)
+    on = nd.onset_of(d)
+    assert on.update["g"] == 2 and on.moved["g"] == on.change["mul"] == 1
+    with pytest.raises(DerivationError, match="decay.*order"):
+        orders(d, opt)
+
+
+def test_no_decay_waits_for_the_gradient():
+    d, opt = _step(torch.optim.SGD, 0.)
+    on = nd.onset_of(d)
+    assert on.update["g"] == on.moved["g"] == on.change["mul"] == 2
+    assert orders(d, opt).delta[0]["mul"] is None
+
+
+def test_normalized_decay_reaches_every_derivation_read():
+    d, opt = _step(torch.optim.Adam, .1, activate=True)
+    run = orders(d, opt)
+    assert run.delta[0]["mul"] is not None
+    on = nd.onset_of(d)
+    assert on.update["g"] == 2 and on.moved["g"] == on.change["mul"] == 1
+    assert first_steps(d.graph, orders=run)["delta"]["mul"] == 1
+    assert damping(d, opt).change[0]["mul"] is not None
+
+
+def test_moved_gain_on_arbitrary_data_does_not_certify_an_exact_cancellation():
+    class Mixed(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.w = nn.Linear(3, width, bias=False)
+            self.v = nn.Linear(width, 2, bias=False)
+            self.z = nn.Linear(3, width, bias=False)
+            nn.init.zeros_(self.z.weight)
+            self.g = nn.Parameter(torch.ones(width))
+
+        def features(self, x):
+            a = self.w(x) * self.g
+            h = self.z(x)
+            return a, h, a*h + a*(h * -1.)
+
+        def forward(self, x):
+            a, h, q = self.features(x)
+            return self.v(a + h + q)
+
+    torch.manual_seed(4)
+    x = torch.randn(2, 3)
+    model = Mixed(4)
+    traced = trace(Mixed, lambda m: (x,), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
+    nn.functional.cross_entropy(model(x), torch.tensor([1, 0])).backward()
+    torch.optim.SGD(model.parameters(), lr=.1).step()
+    _, h, q = model.features(x)
+    assert (model.g != 1).any() and h.any() and not q.any()
+    d = derive_for(traced.graph, SGD)
+    on = nd.onset_of(d)
+    assert on.nonzero["add"] == on.change["add"] == 1
+    assert on.possible_only and JOINT_MOTION in on.stated
+    assert JOINT_MOTION in d.stated and JOINT_MOTION in orders(d, SGD).stated
+    assert "conditional" in nd.format_report(nd.report(d, []))
