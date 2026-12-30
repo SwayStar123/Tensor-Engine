@@ -294,6 +294,43 @@ def test_live_max_ties_preserve_source_value_and_pull():
     torch.testing.assert_close(torch.autograd.grad(actual, z, seed), torch.autograd.grad(source, z, seed))
 
 
+def test_simplex_sum_does_not_inherit_a_growing_scale():
+    from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
+    from tests.generality_probes import probabilities
+
+    def head(growing):
+        g = Graph()
+        d, k = g.dim("d", width=1, base_size=8), g.dim("k", base_size=4)
+        h = g.input("x", (d, k), encoding="dense")
+        if growing:
+            h = g.scale(h, Mono.of(width=1), "scaled")
+        x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+        mass = g.define(t.Defn(t.red("sum", x.labels[-1:], probabilities(x))), (h,), "mass")
+        g.loss(g.linear(mass, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
+        result = derive_for(g, ADAM)
+        assert result.forward[mass.name] == Mono()
+        rule = parameterize(result, ADAM)["head"]
+        return tuple(getattr(rule, field) for field in PRODUCT_COEFFICIENTS)
+
+    assert head(True) == head(False)
+
+
+def test_simplex_sum_against_copies_needs_a_pull_certificate():
+    from tests.generality_probes import probabilities
+    g = Graph()
+    d, k = g.dim("d", width=1, base_size=8), g.dim("k", base_size=4)
+    h = g.linear(g.input("x", d, encoding="dense"), k, "W_logits")
+    v = g.input("v", d, encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    value = t.Input((t.B, t.P, *t.features(v.dims)), 1)
+    copies = t.move((*x.labels, value.labels[-1]), t.Bc(x.labels[-1], k), value)
+    out = t.ein(value.labels, probabilities(x), copies)
+    with pytest.raises(DerivationError, match="simplex"):
+        y = g.define(t.Defn(out), (h, v), "mix")
+        g.loss(g.linear(y, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
+        derive_for(g, ADAM)
+
+
 def test_simplex_carrier_stays_outside_charts_when_a_draw_is_lifted():
     from tensor_engine.assumptions import CHART_LAW, ROW_SLOPE_ARITHMETIC
     g = Graph()

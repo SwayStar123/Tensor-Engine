@@ -10,17 +10,18 @@ from .reads import valued
 from .scalar import _nonempty
 
 
-def pending_rows(definition, inputs):
+def pending_rows(op, definition):
     """Feature slots where a later sum may still supply a uniform cotangent. Veto only.
 
     Follow the bound labels, not dimension names, even across separate Graph.define calls.
     """
     from .rules import softmax_parts
+    inherited = any(x.pending_rows for x in op.inputs)
     if definition is None:
-        return frozenset()
+        return frozenset(range(len(op.output.dims))) if inherited else frozenset()
     out = definition.out
     pair = softmax_parts(out)
-    if not pair and not any(x.pending_rows for x in inputs):
+    if not pair and not inherited:
         return frozenset()
 
     def features(x):
@@ -29,12 +30,14 @@ def pending_rows(definition, inputs):
     rows = {}
     for x in term.walk(out):
         if isinstance(x, term.Input):
-            slots = inputs[x.index].pending_rows
+            slots = op.inputs[x.index].pending_rows
             rows[x] = {a for i, a in enumerate(features(x)) if i in slots}
         else:
             axes = set().union(*(rows[a] for a in x.operands))
-            # A regroup can mix the row with any surviving axis.
-            rows[x] = set(x.labels) if axes and isinstance(x, term.Move) else axes.intersection(x.labels)
+            # Permutations and inserted broadcasts retain the original label.
+            if isinstance(x, term.Move) and not axes.issubset(x.labels):
+                axes.update(x.labels)
+            rows[x] = axes.intersection(x.labels)
     if pair:
         rows[out].add(pair[1])
     return frozenset(i for i, a in enumerate(features(out)) if a in rows[out])

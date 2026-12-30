@@ -325,7 +325,9 @@ def stopped():
 
 @cache
 def zero():
-    return Transfer(r.X, r.NOTHING, lambda g: ())
+    # A shape-only zero is bounded both by its input and by one. It cannot
+    # transmit a growing scale to a fixed offset materialized on that shape.
+    return Transfer(r.Saturate(r.X, ONE_), r.NOTHING, lambda g: ())
 
 
 @cache

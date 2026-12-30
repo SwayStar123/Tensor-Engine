@@ -731,7 +731,7 @@ class Graph:
         primitive = of(op)
         op.output.layout = primitive.output_layout(op)
         definition = term_for(primitive, op)
-        op.output.pending_rows = pending_rows(definition, inputs)
+        op.output.pending_rows = pending_rows(op, definition)
         op.stream_role, op.stream_input = role(definition)
         if op.stream_role != primitive.stream_role:
             raise AssertionError(f"{name}: declared stream role {primitive.stream_role} but term gives {op.stream_role}")
