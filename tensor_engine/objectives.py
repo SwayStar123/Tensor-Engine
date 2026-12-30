@@ -48,18 +48,33 @@ def law(graph, t) -> str | Callable:
 
 def seed_attained(graph, t) -> Passed:
     """Whether loss input ``t``'s derivative per entry is Theta(1) at init by its law: a traced value's one, and
-    cross-entropy's p - onehot over more than one class, its keys where it reads keys (`loss_key_count`: a count not
-    capped at one that does not grow, as `solve._auxiliary_loss_premises` reads it), else its dims; mse's vanishes as
-    the output nears its target (P452 Ex Z), an undeclared or supplied law's is not known."""
-    from .graph import Dim
-    from .primitives.base import loss_key_count, pairwise_contractions     # cycle: primitives import objectives
+    cross-entropy's p - onehot over more than one class (`cross_entropy_classes`); mse's vanishes as the output nears its
+    target (P452 Ex Z), an undeclared or supplied law's is not known."""
     law = graph.objectives[t].law
     if law != "cross_entropy":
         return law in ATTAINED_SEED_LAWS
+    classes = cross_entropy_classes(t)
+    return classes is None or classes > 1
+
+
+def cross_entropy_classes(t) -> int | None:
+    """The classes of each row cross-entropy's p - onehot runs over at loss input ``t`` (None: growing dims, read as many):
+    its visible keys where it reads keys (`loss_key_count`, as `solve._auxiliary_loss_premises` reads them; 0 without a
+    fixed key set, 2 for a fixed one of unknown count: read as more than one class), else its dims' base sizes (2 for an
+    undeclared size)."""
+    import math
+
+    from .graph import Dim
+    from .primitives.base import loss_key_count, pairwise_contractions     # cycle: primitives import objectives
     count, keys = loss_key_count(t)
     if keys or count is not None or pairwise_contractions(t):
-        return (count.extent if isinstance(count, Dim) else count) != 1 and bool(keys) and all(k.le(ONE) for k in keys)
-    return not all(dim.base_size == 1 and not dim.size.powers for dim in t.dims)
+        if not keys or not all(k.le(ONE) for k in keys):
+            return 0
+        extent = count.extent if isinstance(count, Dim) else count
+        return extent if isinstance(extent, int) else 2
+    if any(dim.size.powers for dim in t.dims):
+        return None
+    return math.prod(2 if dim.base_size is None else dim.base_size for dim in t.dims)
 
 
 def seed(graph, t) -> Mono:

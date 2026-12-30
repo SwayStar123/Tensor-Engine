@@ -2204,8 +2204,9 @@ Lean itself, which is noncomputable over ℝ).
 - Proved in Lean: `AdamCredit.NonzeroFactors.used` excludes zero-valued factor leaves from trained
   order credit, not unused slots. `Pinned.use` binds each bank's use coefficient to the
   normalized group scale times the traced literal (`adUse`), both nonzero. In `Pinned.linear` the
-  forward, transpose and weight pullback use this same product. Even ordinary step verdicts
-  require a unique nonzero literal on every parameter use (`Cert.step_uses`).
+  forward, transpose and weight pullback use this same product. Every verdict of a solve (exponents,
+  pins, bounds, step coefficients) requires a unique nonzero literal on every parameter use and on every
+  stated literal of a parameter-free op, an SDPA scale's included (`Cert.settled_uses`, `Cert.step_uses`).
   `Pinned.storage` ties scheduled lr, eps and decay to
   the digest-bound powers even for refused coefficients. Stored Adam ε scales as n^(-1-h-a);
   the RMS floor δ stays width-independent.

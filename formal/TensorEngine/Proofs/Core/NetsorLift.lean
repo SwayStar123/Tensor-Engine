@@ -235,7 +235,15 @@ theorem settle_ub {prior : List Solved} {c : Cert} {l : Lift} {j : ℕ} (h : (se
   by_cases hj : j < c.ubs.length
   · simp only [List.getElem?_range hj, Option.map_some, Option.some.injEq, Option.orElse_eq_or,
       Option.or_eq_none_iff] at h
-    refine ⟨h.1, fun frozen e he => ?_⟩
+    refine ⟨?_, fun frozen e he => ?_⟩
+    · have hf := (ubVerdict_none_bound c _ _ _ h.1).1
+      have hu : unmet c = none := by
+        simp only [fault, Option.orElse_eq_or, Option.or_eq_none_iff] at hf
+        exact hf.1
+      have h1 := h.1
+      rw [hf] at h1
+      rw [hu]
+      exact h1
     have ne : c.ubs.isEmpty = false := List.isEmpty_eq_false_iff.mpr (by
       intro empty
       simp [empty] at hj)
