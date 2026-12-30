@@ -1,6 +1,6 @@
-/- What the certificate checker may read from Python (`tensor_engine/certificate.py`): every `op` key, every `assume` key
-   and every line kind, with its source. The single source: `CertData.gop` and the `assume` parser refuse any other key
-   (and an op key of `assume`'s), so a field Python adds is refused until it is classified here.
+/- What the certificate checker may read from Python (`tensor_engine/certificate.py`): every `op` key, every `assume`
+   key and every line kind, with its source. The single source: `CertData.gop` and the `assume` parser refuse any other
+   key (and an op key of `assume`'s), so a field Python adds is refused until it is classified here.
    - `derived`: the core decides it (the decider is named); a wire value is refused.
    - `checked`: read only through a core check of it (equality with the core's own value, or a decided read the strict
      check refuses).
@@ -10,10 +10,10 @@
      spelling as a premise, `declared <key>=<value> at <output>` (`declared <key>=<value>` for the solve's).
    - `bound how safe`: a fact a check on witness data binds (`how`); until a solve binds it (`Reading.bound`), it reads
      as `trusted safe`.
-   - `trusted safe`: a Python analysis. The strict check reads `safe`, the value under which the checker asserts less, in
-     place of the wire's (`Reading.take`); without one, a solve carrying a value off the key's absent spelling is
-     uncertified (`Cert.trust`). A what-if accepting `trusted <key>` (or `trusted`: every key) reads the wire's. For a
-     line, safe `-` leaves the line out. Lean core only. -/
+   - `trusted safe`: a Python analysis. The strict check reads `safe`, the value under which the checker asserts less,
+     in place of the wire's (`Reading.safe`); without one, a solve carrying a value off the key's absent spelling is
+     uncertified (`Cert.trust`). A what-if accepting `trusted <key>` (or `trusted`: every key) reads the wire's. For
+     a line, safe `-` leaves the line out. Lean core only. -/
 import TensorEngine.Rules.Fields
 
 namespace TensorEngine.Core.Trust
@@ -32,39 +32,42 @@ structure Entry where
   key : String
   source : Source
   absent : String := "-"                       -- the core's reading of an absent key
-  quiet : String → Bool                        -- a declared value the report need not state
+  quiet : String → Bool := fun _ => true       -- a declared value the report need not state
 
-private def derived (key : String) : Entry := ⟨key, .derived, "-", fun _ => true⟩
-private def checked (key : String) : Entry := ⟨key, .checked, "-", fun _ => true⟩
-private def graph (key : String) : Entry := ⟨key, .graph, "-", fun _ => true⟩
+private def derived (key : String) : Entry := { key, source := .derived }
+private def checked (key : String) : Entry := { key, source := .checked }
+private def graph (key : String) : Entry := { key, source := .graph }
 private def declared (key absent : String) : Entry :=
   { key, source := .declared, absent, quiet := fun v => v == absent || v == "-" || v == "_" }  -- or nothing listed
-private def trusted (key : String) (safe : Option String) (absent : String) : Entry := ⟨key, .trusted safe, absent, fun _ => true⟩
+private def bound (key how : String) (safe : Option String) : Entry := { key, source := .bound how safe }
+private def trusted (key : String) (safe : Option String) (absent : String) : Entry :=
+  { key, source := .trusted safe, absent }
 
 /-- Every `op` key, in the order a blocker names the first (`firstOf`). -/
 def opKeys : List Entry :=
   -- the op's term (W3 binds it to the op's function): without it the core decides nothing from it, and a dropped term
   -- leaves the op's gradient flow unknown (`unterm`)
-  [⟨"prog", .bound "term witness" (some "-"), "-", fun _ => true⟩,
-   ⟨"vt", .bound "term witness" (some "-"), "-", fun _ => true⟩,  -- no carries, no compiled program, no token suffix
+  [bound "prog" "term witness" (some "-"),
+   bound "vt" "term witness" (some "-"),          -- no carries, no compiled program, no token suffix
    -- the weights' logits (`defn.rows`) and a ranked input's ranking tensor, read off the producers' terms: structural
-   ⟨"reads", .bound "term witness" none, "-", fun _ => true⟩,
+   bound "reads" "term witness" none,
    -- Divisor.forwardTerms and refusedOp refuse split reads, Cert.exactOf and averageScale read none
    trusted "split" (some "1") "0",
    -- a term-less op's output zero: no input fresh or grown-free (Dependence.zeros), no exact scale (Cert.exactOf)
    trusted "zero" (some "1") "1",
    -- a bounded copy sum: StepCoef.backRow / useRow refuse the edge, Attained.gradNode attains none
    trusted "csum" (some "1") "0", trusted "osum" (some "1") "0",
-   trusted "psum" (some "0") "0",                     -- Coherence.cltAt reads no CLT
-   trusted "mv" (some "?") "?",                       -- Selection.once: the injective selection premise stays stated
-   trusted "ov" (some "-") "-",                       -- no declared carry: Overlap and ValueRows decide nothing
-   trusted "ovf" (some "-") "-",                      -- Overlap.fixedInput: no dense input of fixed size
-   trusted "grpn" (some "_") "_", trusted "grpu" (some "0") "0",  -- NormGroup.room: no fixed entries, nothing assumed
-   trusted "weightRead" (some "_") "",               -- Spectral.eligible / tokenEligible need `0`
-   trusted "familyAxes" (some "-") "",               -- Spectral.Tokens.accept: axis `-` is no fan's, so `covers` fails
+   trusted "psum" (some "0") "0",                 -- Coherence.cltAt reads no CLT
+   trusted "mv" (some "?") "?",                   -- Selection.once: the injective selection premise stays stated
+   trusted "ov" (some "-") "-",                   -- no declared carry: Overlap and ValueRows decide nothing
+   trusted "ovf" (some "-") "-",                  -- Overlap.fixedInput: no dense input of fixed size
+   trusted "grpn" (some "_") "_",                 -- NormGroup.room: no fixed entries
+   trusted "grpu" (some "0") "0",                 -- NormGroup.room: nothing assumed
+   trusted "weightRead" (some "_") "",            -- Spectral.eligible and tokenEligible need `0`
+   trusted "familyAxes" (some "-") "",            -- Spectral.Tokens.accept: axis `-` is no fan's, so `covers` fails
    -- structural or two-sided (attainment and the gradient's maximum want opposite values): no safe value
-   trusted "budget" none "1", trusted "sends" none "-", trusted "live" none "0",
-   trusted "ign" none "0", trusted "cut" none "-", trusted "member_values" none "0", trusted "coherent_members" none "0",
+   trusted "budget" none "1", trusted "sends" none "-", trusted "live" none "0", trusted "ign" none "0",
+   trusted "cut" none "-", trusted "member_values" none "0", trusted "coherent_members" none "0",
    trusted "joint_law" none "0", trusted "chart_mode" none "", trusted "chart_value" none "",
    trusted "chart_slope" none "", trusted "chart_value_outer" none "", trusted "chart_slope_outer" none "",
    -- the user's declarations
@@ -74,7 +77,7 @@ def opKeys : List Entry :=
    declared "ovc" "_",                            -- the ids' collision law of their declared encoding
    declared "adReduction" "-", declared "adBetas" "-", declared "adStep" "-", declared "adBase" "-",
    declared "adGauge" "-", declared "adGroup" "-", declared "adDecay" "-",
-   -- decided by the core: GOp.decideSums / decideOdd / termCarries, Lookup.selects, the output, the law
+   -- decided by the core: GOp.decideSums / decideOdd / termCarries, Lookup.selects, the output, the stored law
    derived "sums", derived "odd", derived "carry", derived "blocks", derived "regroup", derived "joint",
    derived "addends", derived "selects", derived "oname", derived "draw", derived "unk",
    -- read only as a decided read the strict check refuses (Linear.lean), or where the core decides it (Cert.readShare,
@@ -86,10 +89,10 @@ def opKeys : List Entry :=
    "normalized", "inserts_constant", "normalize", "selects_all", "zero_gain", "same", "insizes", "infeat", "outsize",
    "per", "positions", "action_positions", "backward_action_positions", "keys", "queries", "depth", "size", "top",
    "rows", "block", "targets", "kernel", "group", "support", "support_over", "batched", "slots", "memory", "erase",
-   "defect", "copy_axis", "copy_axis_size", "routed_group", "routed_output", "grp", "vd", "ovs", "law", "mapped",
-   "noise", "ord", "tr", "lossDim", "lookup_ids", "lookup_uses", "tokenCount", "tokenPowers", "detached", "depthTied",
-   "fanRows", "fanCols", "ball", "groups", "pview", "rawOrder", "reused", "execTranspose", "adUse", "adFactor",
-   "adFloor", "adFloorPolicy", "adLookup", "adInit"].map graph
+   "defect", "copy_axis", "copy_axis_size", "routed_group", "routed_output", "grp", "vd", "ovs", "law", "store",
+   "mapped", "noise", "ord", "tr", "lossDim", "lookup_ids", "lookup_uses", "tokenCount", "tokenPowers", "detached",
+   "depthTied", "fanRows", "fanCols", "ball", "groups", "pview", "rawOrder", "reused", "execTranspose", "adUse",
+   "adFactor", "adFloor", "adFloorPolicy", "adLookup", "adInit"].map graph
 
 /-- Every `assume` key: the derivation's stated assumptions and the trainer's declared run. -/
 def assumeKeys : List Entry :=
@@ -104,10 +107,9 @@ def assumeKeys : List Entry :=
 def lineKinds : List Entry :=
   -- the optimizer identity (W2 binds it to the executed step): without either line no step coefficient is rebuilt
   -- (StepCoef.readingOf) and a structure or rank read is a decided read (Linear.lean)
-  [⟨"xf", .bound "optimizer identity" (some "-"), "-", fun _ => true⟩,
-   ⟨"sx", .bound "optimizer identity" (some "-"), "-", fun _ => true⟩,
+  [bound "xf" "optimizer identity" (some "-"), bound "sx" "optimizer identity" (some "-"),
    graph "op",
-   graph "stream",                                -- each op's stream is its line's; Dependence.wellFormed
+   graph "stream",                                -- the traced blocks (`roles.blocks`); Dependence.wellFormed
    checked "var",                                 -- Cert.varFault, unnumbered
    declared "axis" "-",                           -- the ray the request names
    declared "assume" "-", declared "sstated" "-", declared "given" "-", declared "stated" "-",
@@ -184,5 +186,8 @@ def read (entries : List Entry) (r : Reading) (scope : String) (f : Protocol.Fie
         if e.key == "prog" then out := unterm out
         notes := { notes with changed := notes.changed ++ [e.key] }
   return (out, notes)
+
+-- no op key is an `assume` key: an op line cannot shadow an assumption its replay reads (`callFields`)
+#guard opKeys.all fun e => (find assumeKeys e.key).isNone
 
 end TensorEngine.Core.Trust

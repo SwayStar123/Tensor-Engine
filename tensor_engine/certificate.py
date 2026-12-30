@@ -42,7 +42,7 @@ from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import seed as objective_seed
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .param_geometry import is_lookup_input, sequence_uses
-from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw
+from .primitives.base import PARAM, backward_cuts, parameter_law, sign_symmetric_draw
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, opt, param_fields, token, untoken
@@ -161,8 +161,8 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
     `Data`; `graph_lines` describes them): inputs and their declared encodings, output, stream (`-`: none), its term's
     program (`prog`: the core decides from it whether the output is exactly zero, the input it equals at init
     (`Core/ScalarInit.lean`) and its summed coordinates' input slots (`Core/ScalarSums.lean`); without a term, whether
-    its output is exactly zero), every coordinate it sums over parameter-indexed (its parameter's draw and unknown value
-    are its `law`'s), its valued term (`vt`: the core derives its slice and joint carries, `Core/SliceParity.lean`; given
+    its output is exactly zero), its parameter's stored law (`store`: `parameter_law`, whose draw and unknown value the
+    core reads off it) and every coordinate it sums over parameter-indexed, its valued term (`vt`: the core derives its slice and joint carries, `Core/SliceParity.lean`; given
     ``enc``, its labels' sizes `vd`) and its overlap carries."""
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
     return {"in": ";".join(token(t.name) for t in op.inputs) or "-",
@@ -171,6 +171,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "stream": "-" if stream is None else token(stream),
             **({"prog": token(guarded(op, defn))} if (defn := term_for(primitives.of(op), op)) is not None else
                dict(zero="1" if zero else "0")),
+            "store": "-" if op.param is None else parameter_law(op),
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
             **valued_fields(op, enc),
             "grp": group(op), **normalise.room_fields(op, graph), "mv": _moves(op), **overlap.fields(op, enc)}

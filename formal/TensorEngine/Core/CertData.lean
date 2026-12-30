@@ -64,8 +64,8 @@ structure GOp where
   zero : Bool                             -- its output is exactly zero at init: `GOp.decideZero` (set by `parse`)
   prog : Option String                    -- its term's scalar program and key visibility (`ScalarApi.guarded`;
                                           -- bound by a term witness: its encoding, input floors and key visibility)
-  draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`law`: gaussian)
-  unknown : Bool                          -- its parameter's value is unknown at init (`law`: neither zero nor const)
+  draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`store`: normal)
+  unknown : Bool                          -- its parameter's value is unknown at init (`store`: neither zero nor const)
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
   odd : List (Option Nat)                 -- slots odd at init: `GOp.decideOdd` (set by `parse`; with `GOp.passes`)
   carry : List (Nat × Option (Nat × Nat)) -- slice carries (`Node.carry`): its valued term's (`Valued.carries`)
@@ -1138,17 +1138,17 @@ def tokenIndex (ops : List GOp) (indep : List Bool)
     if ok && fresh && (allSites || (hits.getD (Token.bucket size g.out) []).contains g.out) then some g else none
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- law=<law>
+    unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- store=<law>|-
     psum=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> [grpn=_|<n> grpu=0|1]
     mv=?|-|k;.. loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1 ord=<rank>` and its op fields,
-    all free of unknowns and read as `r` reads them (`Trust.read`); its `oname`, `draw` and `unk` are its output's and
-    its law's. -/
+    all free of unknowns and read as `r` reads them (`Trust.read`); its `oname` is its output, its `draw` and `unk` its
+    parameter's stored law's (`store`: `primitives.base.sign_symmetric_draw`, `unknown_value`). -/
 def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust.Notes) := do
   let f := Protocol.parseFields tokens
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
   let out ← Protocol.pctDecode (Protocol.str f "out")
   let (f, notes) ← Trust.read Trust.opKeys r out f
-  let law := Protocol.str f "law" "-"
+  let store := Protocol.str f "store" "-"
   let budget ← Protocol.parseMono (Protocol.str f "budget" "1")
   let factor ← match Protocol.str f "factor" "_" with
     | "_" => pure Option.none
@@ -1178,10 +1178,10 @@ def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust
         | "_" => pure none
         | s => some <$> Protocol.pctDecode s,
       factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
-      split := Protocol.str f "split" "0" == "1", draw := law == "gaussian",
+      split := Protocol.str f "split" "0" == "1", draw := store == "normal",
       zero := Protocol.str f "zero" "1" != "0",
       prog := program.map (·.1),
-      unknown := param && !["zero", "const"].contains law,
+      unknown := param && !["zero", "const"].contains store,
       psum := Protocol.str f "psum" "0" == "1", odd := [],
       carry := [], blocks := [], regroup := [], sums := [[]],
       joint := [],
