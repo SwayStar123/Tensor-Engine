@@ -287,7 +287,7 @@ theorem schedule_class {m : Memory} (hm : valid m i.clocks) (ho : AnyOK (schedul
 
 theorem schedule_guards {l} (hl : (schedule i).lr = .ok l) :
     ∃ r x, Emitted i (schedule i) r x ∧ Guards i r.b ∧
-      (i.relative → i.delta.le []) ∧ (i.boundedClip = some false →
+      (i.relative → ownLe i.exposure i.delta [] = true) ∧ (i.boundedClip = some false →
         ∃ u, (schedule i).update = .ok u ∧ (u - l).le []) ∧ (i.unit.isSome ∨ i.declared) := by
   obtain ⟨r,x,h,_⟩ := schedule_lr hl
   obtain ⟨_,_,_,_,_,hp⟩ := h.spec

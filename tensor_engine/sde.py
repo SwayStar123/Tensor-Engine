@@ -53,14 +53,16 @@ def exposure_unit(exposure: Exposure) -> Mono:
     return exposure.scale + SDE_MOMENT_CANDIDATE.exponent(source=Mono(), axis=exposure.scale)[0]
 
 
-def exposure_unit_errors(d: Derivation, exposures: Mapping[str, Exposure], uses: frozenset[str]) -> dict[str, str]:
+def exposure_unit_errors(d: Derivation, exposures: Mapping[str, Exposure | MixedExposure],
+                         uses: frozenset[str]) -> dict[str, str]:
     """Where the trained weight gradient refuses `exposure_unit`. A coherent gain over the independent count
     along the exposure invalidates the selected-token noise law, even if ``d`` reads gradients at init."""
     from .primitives import of       # the primitives import this module
     errors = {}
     trained = replace(d, assumptions=replace(d.assumptions, gradient_scale=GradientScale.TRAINING))
     for op in d.graph.ops:
-        if op.output.name not in uses or "support_over" not in op.attrs:
+        if (op.output.name not in uses or "support_over" not in op.attrs
+                or isinstance(exposures[op.param.name], MixedExposure)):
             continue
         axes = exposures[op.param.name].scale.axes
         try:
@@ -78,9 +80,10 @@ def exposure_unit_errors(d: Derivation, exposures: Mapping[str, Exposure], uses:
     return errors
 
 
-def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure]:
+def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure | MixedExposure]:
     """Per-parameter data factors read by batch/duration clocks from routed supports, over the given parameter
-    ``uses`` (op output names): the caller passes those the gradients come from (`Derivation.trained_uses`)."""
+    ``uses`` (op output names): the caller passes those the gradients come from (`Derivation.trained_uses`). Uses of
+    one parameter with different exposures leave its exposure undetermined (`MixedExposure`)."""
     uses = frozenset(uses)
     params = {op.output.name: op.param.name for op in graph.ops if op.param is not None}
     if unknown := sorted(uses - params.keys()):
@@ -102,8 +105,12 @@ def parameter_exposures(graph: Graph, uses: Iterable[str]) -> dict[str, Exposure
         distinct = {exposure for _, exposure in entries}
         if len(distinct) > 1:
             details = ", ".join(f"{op}={exposure}" for op, exposure in entries)
-            raise DerivationError(f"{name}: parameter uses have different data exposures: {details}")
-        result[name] = distinct.pop()
+            result[name] = MixedExposure(
+                f"{name}: parameter uses have different data exposures ({details}); its gradient sums theirs, and "
+                "which use sets its noise and mean along batch and duration is not derived",
+                exposures=frozenset(distinct))
+        else:
+            result[name] = distinct.pop()
     return result
 
 
@@ -155,20 +162,25 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         if isinstance(training, Mapping) and name not in training:
             raise ValueError(f"{name}: missing batch/duration assumptions")
         group = training[name] if isinstance(training, Mapping) else training
+        exposure = exposures[name]
+        if isinstance(exposure, MixedExposure):
+            result[name] = refused_schedule(exposure, exposure, group)
+            continue
         data = optimizer.rule_data_for(r.param, r.geometry)
-        if data.memory_class is not MemoryClass.FIXED and data.transform.cap is not None:
-            raise DerivationError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
-                             "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
-                             "with the memory clocks along batch and duration, and the schedule does not derive it")
         own = base_of(base, name, "base")
         try:
             scheduled = schedule(data, group, betas=None if own is None else own.betas,
-                                 eps=None if own is None else own.eps, exposure=exposures[name],
+                                 eps=None if own is None else own.eps, exposure=exposure,
                                  unit_error=unit_errors.get(name), summed=summed,
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except (ValueError, DerivationError) as error:
             reraise_prefixed(error, f"{name}: transform {optimizer.transform_for(r.param, r.geometry)}: ")
-        routed = (LIMITING_MEMBER_TAIL,) if exposures[name] != Exposure() else ()
+        if data.memory_class is not MemoryClass.FIXED and data.transform.cap is not None:
+            scheduled = lag_lifted(scheduled, Undetermined(
+                f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} memory: past "
+                "step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves with the memory clocks "
+                "along batch and duration, and the schedule does not derive it"))
+        routed = (LIMITING_MEMBER_TAIL,) if exposure != Exposure() else ()
         result[name] = replace(scheduled, assumes=scheduled.assumes + coupled + routed + row_premises(d, name))
     return result
 
@@ -224,8 +236,8 @@ def step_root_moment(graph: Graph, scale: TrainingScale, scheduled: ScheduleExpo
                      ) -> tuple[Mono | None, tuple[Stated, ...], str | None]:
     """The parameter's root second moment at its effective batch and tokens, in the rule's gradient units."""
     exposure, unit = scheduled.exposure, scheduled.unit
-    _, b, dominance, error = seen_scale(scale, exposure, sums_batch(graph), unit).moments(
-        batch=exposure.seen(B), tokens=exposure.seen(D), require_first=False)
+    _, b, dominance, error = seen_scale(scale, exposure, sums_batch(graph), unit).moments(exposure,
+                                                                                          require_first=False)
     if isinstance(unit, Undetermined):
         return None, (dominance,), unit.reason
     units = (EXPOSURE_UNITS,) if unit != Mono() else ()
@@ -467,7 +479,7 @@ class TrainingScale:
     corrector_status: CorrectorStatus = CorrectorStatus.NOT_CERTIFIED
     eps_bias: float | None = None
     rho3: float | None = None
-    mean_noise_ratio: float | None = None   # A / sigma where every scaled axis is 1 (absolute units): a convention
+    mean_noise_ratio: float | None = None   # A / sigma where every axis is 1, read at own sizes c B E, c D E
     innovations: Innovations | None = Innovations.GAUSSIAN      # None: no law, every read law stated instead
     duration_exponent: Fraction | None = None   # gamma_D (`asserted_duration_exponent`); None: not asserted
 
@@ -513,8 +525,8 @@ class TrainingScale:
             raise ValueError("innovations are a symmetric law; the skew certificate inputs (rho3, eps_bias) and a "
                              "skewed stationary response describe a skewed one: pass innovations=None")
 
-    def _dominant(self, label: str, axis: Mono):
-        reply = core.dominant(self, self.token_noise, axis)
+    def _dominant(self, label: str, axis: Mono, constant: Fraction = Fraction(1)):
+        reply = core.dominant(self, self.token_noise, axis, constant)
         equal = next(reply) == "true"
         tag = next(reply)
         if tag == "ok":
@@ -522,10 +534,11 @@ class TrainingScale:
         error = _REASONS[tag] if tag != "missing" else _REASONS[tag].format(axes=core.read_names(reply))
         return None, f"{label}: {error}", equal
 
-    def moments(self, *, batch: Mono = B, tokens: Mono = D,
+    def moments(self, exposure: Exposure = Exposure(), *,
                 require_first: bool = True) -> tuple[Mono | None, Mono | None, Stated, str | None]:
-        a, error_a, _ = self._dominant("first moment a", tokens)
-        b, error_b, equal = self._dominant("root second moment b", batch)
+        """Both moments at ``exposure``'s own batch and tokens; the ratio is read there, constant included."""
+        a, error_a, _ = self._dominant("first moment a", exposure.seen(D), exposure.constant)
+        b, error_b, equal = self._dominant("root second moment b", exposure.seen(B), exposure.constant)
         assumption = self.dominance(equal)
         return a, b, assumption, (error_a if require_first else None) or error_b
 
@@ -560,6 +573,12 @@ class Undetermined:
 
     def __str__(self):
         return f"undetermined ({self.reason})"
+
+
+@dataclass(frozen=True)
+class MixedExposure(Undetermined):
+    """A parameter's exposure where its uses' differ: one of ``exposures``, which one not derived."""
+    exposures: frozenset[Exposure] = frozenset()
 
 
 def row_premises(d: Derivation, name: str, per_step: bool = False) -> tuple[Stated, ...]:
@@ -602,7 +621,7 @@ class ScheduleExponents:
     weight_decay_gradient_coupled: Mono | Undetermined | None
     one_minus_beta1: Mono | Undetermined
     one_minus_beta2: Mono | Undetermined
-    exposure: Exposure
+    exposure: Exposure | MixedExposure
     # Internal conversion shared with `step_root_moment`, omitted from the rendered coefficients.
     unit: Mono | Undetermined = field(repr=False)
     step_diffusion: Mono | Undetermined   # RMS lifetime displacement of one step's batch noise (SDE_STEP_DIFFUSION)
@@ -616,8 +635,24 @@ class ScheduleExponents:
 
     @property
     def axes(self) -> frozenset[str]:
-        """The axes its exponents move along: batch, tokens and the exposure's."""
-        return frozenset({"batch", "tokens"} | self.exposure.scale.axes)
+        """The axes its exponents move along: batch, tokens and the exposure's (each candidate's where mixed)."""
+        exposures = self.exposure.exposures if isinstance(self.exposure, MixedExposure) else (self.exposure,)
+        return frozenset({"batch", "tokens"}).union(*(e.scale.axes for e in exposures))
+
+
+def refused_schedule(why: Undetermined, exposure: Exposure | MixedExposure, scale: TrainingScale
+                     ) -> ScheduleExponents:
+    """A schedule with every coefficient ``why``."""
+    return ScheduleExponents(why, why, why, why, why, why, why, why, why, why, exposure, why, why, assumes=(),
+                             response_source="underived", corrector_status=scale.corrector_status)
+
+
+def lag_lifted(scheduled: ScheduleExponents, why: Undetermined) -> ScheduleExponents:
+    """``scheduled`` with ``why`` in the coefficients that read the transform's response, which a lag lift moves:
+    lr, the step and its diffusion, and the decays measured against lr. Clocks, gain, eps and per-step decay stay."""
+    coupled = None if scheduled.weight_decay_gradient_coupled is None else why
+    return replace(scheduled, lr=why, update=why, step_diffusion=why, weight_decay=why,
+                   weight_decay_gradient_coupled=coupled)
 
 
 def _filter_power_sums(transform: Transform | TransformRuleData, betas) -> tuple[Fraction, Fraction] | None:
@@ -983,9 +1018,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if not isinstance(exposure, Exposure):
         raise ValueError("exposure must be an Exposure")
     if not core.available():
-        u = Undetermined(core.UNAVAILABLE.statement)
-        return ScheduleExponents(u, u, u, u, u, u, u, u, u, u, exposure, u, u, assumes=(core.UNAVAILABLE,),
-                                 response_source="underived", corrector_status=scale.corrector_status)
+        return replace(refused_schedule(Undetermined(core.UNAVAILABLE.statement), exposure, scale),
+                       assumes=(core.UNAVAILABLE,))
     betas = None if betas is None else tuple(betas)
     if betas is not None and len(betas) != 2:
         raise ValueError("base betas must contain two values")

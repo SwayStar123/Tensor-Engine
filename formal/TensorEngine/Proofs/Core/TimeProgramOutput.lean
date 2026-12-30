@@ -140,22 +140,36 @@ theorem schedule_rows (hl : (schedule i).lr = .error .rows) :
     · cases hl
     split at hl <;> cases hl
 
-/-- Zero initialization selects displacement. Otherwise the certified trained order
-    dominates both displacement and one, and equals one of them. -/
+/-- Zero initialization selects displacement. Otherwise the certified trained order is the larger of
+    displacement and one on every ray of the schedule's domain, and equals one of them. -/
 def Trained (i : Input) (t : Exp) :=
   trained i = .ok t ∧ (i.zeroInit = some true ∧ t = i.delta ∨
     (i.zeroInit = some false ∨ i.delta = []) ∧ (t = [] ∨ t = i.delta) ∧
-      ∀ a, t.get a = max 0 (i.delta.get a))
+      ∀ (A : Finset String) (w : String → ℝ), "batch" ∈ A → "tokens" ∈ A → OnDomain A i.exposure w →
+        val A w t = max 0 (val A w i.delta))
 
 private theorem trained_ok {t} (h : trained i = .ok t) : Trained i t := by
   refine ⟨h,?_⟩
+  have nil (A : Finset String) (w : String → ℝ) : val A w ([] : Exp) = 0 := by simp [val, get_nil]
   unfold trained at h
-  have hz : i.zeroInit = none ∨ i.zeroInit = some true ∨ i.zeroInit = some false := by
-    cases i.zeroInit with
-    | none => simp
-    | some b => cases b <;> simp
-  split_ifs at h <;> simp_all [le_true_iff, get_nil, max_def]
-  grind [get_nil]
+  split_ifs at h with h1 h2 h3 h4 <;> cases h
+  · simp only [Bool.or_eq_true, beq_iff_eq] at h1
+    rcases h1 with h1 | h1
+    · exact Or.inl ⟨h1, rfl⟩
+    · exact Or.inr ⟨Or.inr h1, Or.inr rfl, fun A w _ _ _ => by simp [h1, nil]⟩
+  all_goals
+    have zf : i.zeroInit = some false ∨ i.delta = [] := by
+      cases hz : i.zeroInit with
+      | none => simp [hz] at h2
+      | some b => cases b <;> simp_all
+  · refine Or.inr ⟨zf, Or.inl rfl, fun A w hb ht hw => ?_⟩
+    have := ownLe_val h3 hb ht hw
+    rw [nil] at this ⊢
+    exact (max_eq_left this).symm
+  · refine Or.inr ⟨zf, Or.inr rfl, fun A w hb ht hw => ?_⟩
+    have := ownLe_val h4 hb ht hw
+    rw [nil] at this
+    exact (max_eq_right this).symm
 
 theorem schedule_decay {w} (hd : (schedule i).decay = .ok w) :
     ∃ r x l t, Emitted i (schedule i) r x ∧ (schedule i).lr = .ok l ∧ Trained i t ∧
@@ -281,14 +295,14 @@ private theorem scale_input {f : Exp} (hd : ¬(i.damping.any (·.1 != 0) && i.se
     cases hf
     exact Or.inr ⟨by simpa [List.any_eq_false] using h,rfl⟩
 
-private theorem least_dedup (xs : List Exp) {e} :
-    LeastOnRays xs.eraseDups e ↔ LeastOnRays xs e := by
+private theorem least_dedup {E : Exp} (xs : List Exp) {e} :
+    LeastOnRays E xs.eraseDups e ↔ LeastOnRays E xs e := by
   simp only [LeastOnRays, List.mem_eraseDups]
 
 theorem schedule_eps {e} (he : (schedule i).eps = some (.ok e)) :
     ∃ r x, Emitted i (schedule i) r x ∧ i.damping ≠ [] ∧
       (i.dominant = some true ∧ ¬i.zeroEps ∧ e = [] ∨
-       i.dominant = some false ∧ ∃ f, Sized i r f ∧ LeastOnRays (sizes i r f) e) := by
+       i.dominant = some false ∧ ∃ f, Sized i r f ∧ LeastOnRays i.exposure (sizes i r f) e) := by
   obtain ⟨r,x,h⟩ := schedule_emits (i := i) ⟨_,.inr (.inr (.inl he))⟩
   obtain ⟨hne,hd⟩ := eps_result h he
   refine ⟨r,x,h,hne,?_⟩
@@ -313,8 +327,8 @@ theorem schedule_eps {e} (he : (schedule i).eps = some (.ok e)) :
   cases hf : demandSize i r <;> rw [hf] at hd
   · cases hd
   rename_i f
-  change least (sizes i r f).eraseDups = _ at hd
-  have hl := eps_least (sizes i r f).eraseDups
+  change least i.exposure (sizes i r f).eraseDups = _ at hd
+  have hl := eps_least i.exposure (sizes i r f).eraseDups
   rw [hd] at hl
   exact ⟨f,scale_input hsep hf,(least_dedup _).mp hl⟩
 
@@ -327,7 +341,7 @@ private theorem not_damping {xs : List Exp} {e} (he : Early e) (h : Stopped i o 
 
 theorem schedule_damping {xs} (he : (schedule i).eps = some (.error (.damping xs))) :
     ∃ r x f, Emitted i (schedule i) r x ∧ Sized i r f ∧ xs = (sizes i r f).eraseDups ∧
-      ¬∃ e, LeastOnRays (sizes i r f) e := by
+      (Free i.exposure → ¬∃ e, LeastOnRays i.exposure (sizes i r f) e) := by
   rcases schedule_trace i with ⟨_,ha,hs⟩ | ⟨_,_,_,_,_,hs,_⟩ | ⟨r,x,h⟩
   · exact (not_damping ha hs he).elim
   · obtain ⟨_,_,h⟩ := hs
@@ -351,11 +365,11 @@ theorem schedule_damping {xs} (he : (schedule i).eps = some (.error (.damping xs
       contradiction
     · contradiction
   rename_i f
-  change least (sizes i r f).eraseDups = _ at hd
-  have hl := eps_least (sizes i r f).eraseDups
+  change least i.exposure (sizes i r f).eraseDups = _ at hd
+  have hl := eps_least i.exposure (sizes i r f).eraseDups
   rw [hd] at hl
   exact ⟨r,x,f,h,scale_input hsep hf,Reason.damping.inj hl.1,
-    fun ⟨e,g⟩ => hl.2 ⟨e,(least_dedup _).mpr g⟩⟩
+    fun hE ⟨e,g⟩ => hl.2 hE ⟨e,(least_dedup _).mpr g⟩⟩
 
 /-- If the step or its damping reads the first moment, its size uses that filter's
     own squared-weight ratio and gain. -/

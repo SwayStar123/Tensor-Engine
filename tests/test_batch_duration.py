@@ -1637,6 +1637,17 @@ def _family_mean(scale: TrainingScale) -> Mono:
     return scale.token_noise + B * Fraction(-1, 2) + (B - D) * Fraction(1, 2)
 
 
+def test_dominance_reads_the_ratio_at_the_own_batch_constant_included():
+    """A/sigma_step = 1.5 (c B E)^1/2 over B in [1, 16]: above 1 at c = 1, crossing 1 at the expert's c = 1/4."""
+    scale = TrainingScale(Mono(), axis_ranges=(("batch", 1, 16), ("tokens", 1, 1), ("experts", 1, 1)),
+                          mean_noise_ratio=1.5, stationary_mean_response=Mono(),
+                          integrated_covariance=Mono.of(batch=1, tokens=-1))
+    whole, quarter = (schedule(Identity(), scale, exposure=Exposure(Mono.of(experts=-1), c)).lr
+                      for c in (Fraction(1), Fraction(1, 4)))
+    assert "cross inside the stated axis ranges" not in whole.reason
+    assert quarter == Undetermined("root second moment b: A and noise cross inside the stated axis ranges")
+
+
 @pytest.mark.parametrize("transform", FAMILY_TRANSFORMS, ids=str)
 def test_a_fixed_force_has_no_iso_horizon_family_on_every_memory_class(transform):
     """Fuzzer A3: at a fixed mean force A the SGD optimum is eta* ~ A Delta / (K A^2 + sigma^2 / B), which is no
@@ -1687,19 +1698,23 @@ def test_a_displacement_scales_lr_and_keeps_the_family_clocks_and_eps(transform)
     assert set(moved.assumes) == set(unit.assumes) | {DISPLACEMENT_READING}
 
 
-def test_decay_at_an_expert_refuses_where_the_displacement_crosses_the_init():
-    """At an expert's data Delta grows with experts at fixed tokens, so it crosses the init's scale."""
+def test_decay_at_an_expert_reads_the_displacement_on_its_own_data():
+    """At the expert's data Delta = (D E)^-1/2 = (B E)^-1/2 K^-1/2 <= 1 on the domain (B E, K >= 1), so the trained
+    size is the init's: per-step decay H Delta, wd = H Delta / lr (`ownLe`)."""
     _, moved = _displaced(Identity(), zero_init=False)
-    assert isinstance(moved.weight_decay, Undetermined) and "cross" in moved.weight_decay.reason
+    assert moved.weight_decay_decoupled == Mono.of(batch=1, tokens="-3/2", experts="1/2")
+    assert moved.weight_decay == Mono.of(batch=-1, tokens="1/2")
 
 
-def test_decay_under_a_displacement_needs_the_init_and_comparable_scales():
+def test_decay_under_a_displacement_needs_the_init_and_orders_on_its_domain():
     no_init = schedule(Identity(), replace(WEAK, displacement=DISPLACEMENT))
     assert isinstance(no_init.lr, Mono) and isinstance(no_init.weight_decay, Undetermined)
     assert "whether the parameter starts at zero" in no_init.weight_decay_decoupled.reason
-    crossing = schedule(Identity(), replace(WEAK, displacement=Mono.of(batch="1/4", tokens="-1/2")),
-                        zero_init=False)
-    assert "cross" in crossing.weight_decay.reason
+    below = schedule(Identity(), replace(WEAK, displacement=Mono.of(batch="1/4", tokens="-1/2")), zero_init=False)
+    assert (below.weight_decay_decoupled, below.weight_decay) == (Mono.of(batch="5/4", tokens="-3/2"),
+                                                                  Mono.of(batch=-1, tokens="1/2"))   # B^-1/4 K^-1/2
+    crossing = schedule(Identity(), replace(WEAK, displacement=Mono.of(batch=-1, tokens="1/2")), zero_init=False)
+    assert "cross" in crossing.weight_decay.reason      # B^-1/2 K^1/2
     unit = WEAK       # at Delta = 1 the init is not read
     assert schedule(Identity(), unit).weight_decay == schedule(Identity(), unit, zero_init=False).weight_decay
 

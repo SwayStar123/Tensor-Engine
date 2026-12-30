@@ -3,6 +3,7 @@
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import TensorEngine.Core.TimeProgram
 import TensorEngine.Proofs.Core.Replay
+import TensorEngine.Proofs.Core.TimeUnits
 
 namespace TensorEngine.Core.Time.Program
 
@@ -78,32 +79,25 @@ theorem rows_iff (m : Exp) (cov : Option Exp) (d x : Exp) (hx : Canon x) :
   · rename_i h
     exact iff_of_false (fun h' => h (ok.mpr h'.2)) (by simp)
 
-def LeastOnRays (xs : List Exp) (x : Exp) : Prop :=
-  x ∈ xs ∧ ∀ y ∈ xs, ∀ (A : Finset String) (w : String → ℝ), (∀ a, 0 ≤ w a) → val A w x ≤ val A w y
+def LeastOnRays (E : Exp) (xs : List Exp) (x : Exp) : Prop :=
+  x ∈ xs ∧ ∀ y ∈ xs, ∀ (A : Finset String) (w : String → ℝ), "batch" ∈ A → "tokens" ∈ A →
+    OnDomain A E w → val A w x ≤ val A w y
 
-/-- The co-scaled eps is a damped scale least on every ray, or no damped scale is. -/
-theorem eps_least (xs : List Exp) :
-    match least xs with
-    | .ok x => LeastOnRays xs x
-    | .error e => e = .damping xs ∧ ¬∃ x, LeastOnRays xs x := by
+/-- The co-scaled eps is a damped scale least on every ray of the schedule's domain; refused, none is where the
+    exposure moves neither batch nor tokens. -/
+theorem eps_least (E : Exp) (xs : List Exp) :
+    match least E xs with
+    | .ok x => LeastOnRays E xs x
+    | .error e => e = .damping xs ∧ (Free E → ¬∃ x, LeastOnRays E xs x) := by
   unfold least
-  cases h : xs.find? (fun x => xs.all (x.le ·)) with
+  cases h : xs.find? (fun x => xs.all (ownLe E x ·)) with
   | some x =>
-    refine ⟨List.mem_of_find?_eq_some h, ?_⟩
-    intro y hy A w hw
+    refine ⟨List.mem_of_find?_eq_some h, fun y hy A w hb ht hw => ?_⟩
     have all := List.find?_some h
-    exact val_mono A w hw ((le_true_iff x y).mp (List.all_eq_true.mp all y hy))
+    exact ownLe_val (List.all_eq_true.mp all y hy) hb ht hw
   | none =>
-    refine ⟨rfl, ?_⟩
-    rintro ⟨x, hx, hr⟩
-    have no := List.find?_eq_none.mp h x hx
-    apply no
-    apply List.all_eq_true.mpr
-    intro y hy
-    apply (le_true_iff x y).mpr
-    intro a
-    have hv := hr y hy {a} (fun _ => 1) (fun _ => zero_le_one)
-    simpa [val] using hv
+    refine ⟨rfl, fun hE ⟨x, hx, hr⟩ => ?_⟩
+    exact List.find?_eq_none.mp h x hx (List.all_eq_true.mpr fun y hy => ownLe_exact hE (hr y hy))
 
 theorem class_is_pattern (m : Memory) (c : Clocks) :
     valid m c = true ↔

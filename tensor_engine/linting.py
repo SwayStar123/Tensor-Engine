@@ -405,11 +405,11 @@ def _starved(graph, rules, training) -> list[Finding]:
     """Trainable parameters whose data exposure (`Rule.exposure`) vanishes on some ray: ``starved`` where the rules do
     not follow it (no ``training``, or a schedule that leaves the parameter's lr, eps or weight decay undetermined), the
     informational ``exposure`` where the resolved schedule reads it. A constant exposure below 1 is silent: the rules
-    carry it as an O(1) constant."""
+    carry it as an O(1) constant. A mixed exposure is skipped: its data is at least each use's, which is not derived."""
     from .primitives.route import support_stated
     groups: dict = {}
     for name, rule in rules.items():
-        if rule.lr is not None:         # stepped: not frozen or untrained
+        if rule.lr is not None and not isinstance(rule.exposure, Undetermined):     # stepped, exposure known
             open_ = tuple(f for f in SCHEDULED if isinstance(getattr(rule, f), Undetermined))
             groups.setdefault((rule.exposure, training is not None and not open_, open_), []).append(name)
     found = []

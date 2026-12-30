@@ -6,9 +6,10 @@
      <corrected> <executable> <sized> <positiveEps>
      <uncorrected> <grade?> <damping grades> <dominant?> <stationary> <meanResponse?> <covariance?>
      <centred> <monotone?> <entryBall?> <gaussian?> <window?> <change> <relative> <boundedClip?>
-     <duration?> <parameter?> <zeroInit?> <centring> <entrywise> <exposure constant> <rho3 and eps_bias?> <S3 S2?>
-   Demand: mean monomial, optional rational ratio, list of (name, low, high). All data sizes and gradient
-   monomials already shifted. The unit is included in A and sigma where known. Clocks and filters as in TimeFilterApi.
+     <duration?> <parameter?> <zeroInit?> <centring> <entrywise> <rho3 and eps_bias?> <S3 S2?>
+   Demand: mean monomial, optional rational ratio, list of (name, low, high), the exposure constant. All data sizes
+   and gradient monomials already shifted. The unit is included in A and sigma where known. Clocks and filters as in
+   TimeFilterApi.
    Lists start with their length, flags are 0/1, ? allows _, grades are pairs of rationals. Answers: steps and clocks,
    response source, results for lr, gain, eps, wd, per-step decay, coupled L2, RMS and diffusion, then premises
    in order. A result is 'ok' and a monomial, the refusal with its data, or _ for absent eps or L2. -/
@@ -26,7 +27,7 @@ def demand : Parser Demand := do
   let mean ← mono
   let ratio ← optional rat
   let ranges ← repeatP (do return (← ScaleCodec.name, ← pair)) (← nat)
-  return { mean, ratio, ranges }
+  return { mean, ratio, ranges, constant := ← rat }
 
 def memory : Parser Memory := do
   match ← token with
@@ -68,7 +69,7 @@ def input : Parser Input := do
     gaussian := ← optional flag, window := ← optional flag, change := ← flag
     relative := ← flag, boundedClip := ← optional flag, duration := ← optional rat
     parameter := ← optional mono, zeroInit := ← optional flag, centring := ← flag, entrywise := ← flag
-    constant := ← rat, skew := ← optional pair, sums := ← optional pair }
+    skew := ← optional pair, sums := ← optional pair }
 
 /-- The derived representation of a nullary constructor is its qualified name. -/
 def tag {α : Type} [Repr α] (x : α) : String := (reprStr x).splitOn "." |>.getLast?.getD ""

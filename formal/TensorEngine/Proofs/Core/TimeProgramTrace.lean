@@ -29,7 +29,7 @@ def damping (i : Input) (r : Reading) : Result :=
   if i.dominant == some true then .ok []
   else if i.missingResponse || (i.unit.isNone && i.epsReadsUnit) then .error .unit
   else if i.damping.any (·.1 != 0) && i.separateDamping then .error .separateDamping
-  else (candidates i r).bind least
+  else (candidates i r).bind (least i.exposure)
 
 def charges (i : Input) (r : Reading) (x : Exp) (o : Output) : List Premise :=
   let eps := damping i r
@@ -79,7 +79,7 @@ structure Offer (i : Input) (r : Reading) (o : Output) (x : Exp) : Prop where
   mode : regime i r.b ≠ .off
   complete : i.declared → i.meanResponse.isSome ∧ r.cov.isSome
   duration : regime i r.b ≠ .weak → i.duration = none
-  relative : i.relative → i.delta.le []
+  relative : i.relative → ownLe i.exposure i.delta [] = true
   clip : ∀ l, o.lr = .ok l → i.boundedClip = some false → ∃ u, o.update = .ok u ∧ (u - l).le []
   fields : Quoted i r x o
 
@@ -178,7 +178,7 @@ private theorem finish_spec (hr : ReadingSpec i r) {src : Source} {ps : List Pre
       split
       · exact halt (e := .relative) True.intro hs hp
       rename_i hrel
-      have rel : i.relative → i.delta.le [] := by simpa using hrel
+      have rel : i.relative → ownLe i.exposure i.delta [] = true := by simpa using hrel
       generalize hl : (if i.missingResponse then Except.error Reason.unit
         else if (regime i r.b == .weak && i.duration.isNone) = true then
           Except.error (Reason.unasserted (x + r.transmitted - i.delta)) else
