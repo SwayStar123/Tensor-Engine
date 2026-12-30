@@ -487,7 +487,7 @@ namespace TensorEngine.Core.Cert
 
 #print axioms alternative_eq_some_iff
 #print axioms logitsOf_sound
-#print axioms readsOf_unlisted
+#print axioms readsPast_unlisted
 #print axioms mem_reread_iff
 #print axioms momentAlternatives_eq
 #print axioms add_forward_alternative

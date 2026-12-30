@@ -331,16 +331,16 @@ def logitsOf (ops : List GOp) (t : String) : Option String :=
 
 /-- What op `g` reads past its inputs (`rules.operands`; its kind's `Gen.readsTable` row): a ranked input's ranking
     tensor, then its first input's logits (`logitsOf`); none where one is not derived (a ranking tensor never is). -/
-def readsOf (ops : List GOp) (g : GOp) : Option (List String) :=
+def readsPast (ops : List GOp) (g : GOp) : Option (List String) :=
   match Gen.readsTable.lookup (Protocol.str g.fields "kind" "") with
   | none => some []
   | some (some _, _) => none
   | some (none, logits) => if logits then (g.ins.head?.bind (logitsOf ops)).map ([·]) else some []
 
-/-- Each op with what it reads past its inputs appended (`readsOf`), none where that is not derived: a rule reading
+/-- Each op with what it reads past its inputs appended (`readsPast`), none where that is not derived: a rule reading
     past its inputs then finds no operand there, and its rows are not rebuilt. -/
 def withReads (ops : List GOp) : List GOp :=
-  ops.map fun g => { g with ins := g.ins ++ (readsOf ops g).getD [] }
+  ops.map fun g => { g with ins := g.ins ++ (readsPast ops g).getD [] }
 
 /-- Its init value's facts (`Scalar.atInit`) with these inputs' zero flags and its parameter's (`paramZero`). -/
 def GOp.atInit (g : GOp) (zeros : List Bool) : Option Scalar.AtInit :=

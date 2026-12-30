@@ -29,8 +29,8 @@ theorem logitsOf_sound {ops : List GOp} {t r : String} (h : logitsOf ops t = som
         | some i => exact ⟨g, p, m, e, site, i, hf, hp, hs, hi, by simpa [hp, rowInput, hs, hi] using h⟩
 
 /-- An op of a kind with no `Gen.readsTable` row reads nothing past its inputs. -/
-theorem readsOf_unlisted {ops : List GOp} {g : GOp}
-    (h : Gen.readsTable.lookup (Protocol.str g.fields "kind" "") = none) : readsOf ops g = some [] := by
-  simp [readsOf, h]
+theorem readsPast_unlisted {ops : List GOp} {g : GOp}
+    (h : Gen.readsTable.lookup (Protocol.str g.fields "kind" "") = none) : readsPast ops g = some [] := by
+  simp [readsPast, h]
 
 end TensorEngine.Core.Cert
