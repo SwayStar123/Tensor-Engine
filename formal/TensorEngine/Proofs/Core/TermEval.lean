@@ -14,7 +14,9 @@ namespace TensorEngine.Core.Term
 
 open TensorEngine.Ops
 
-noncomputable instance : Num ℝ := { decLt := Classical.decRel _ }
+noncomputable instance : Num ℝ := { decLt := Classical.decRel _, log := Real.log }
+
+@[simp] lemma log_num (a : ℝ) : Num.log a = Real.log a := rfl
 
 /-! ### Box sums -/
 
@@ -603,7 +605,7 @@ lemma Fn.hasDerivAt (f : Fn) (args : List Nat) (F : Nat → ℝ → ℝ) (F' : N
       field_simp
       ring
     case pow =>
-      simp only [rpow_real, log_real] at hs ⊢
+      simp only [rpow_real, log_num] at hs ⊢
       convert ha.rpow hb hs using 1
       norm_num
       ring

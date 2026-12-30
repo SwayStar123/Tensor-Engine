@@ -36,7 +36,6 @@ class Scalar (α : Type) where
   sin : α → α
   tanh : α → α
   rpow : α → α → α
-  log : α → α
 
 instance : Scalar Float where
   ofNat := Float.ofNat
@@ -46,7 +45,6 @@ instance : Scalar Float where
   sin := Float.sin
   tanh := Float.tanh
   rpow := Float.pow
-  log := Float.log
 
 variable {α : Type}
 

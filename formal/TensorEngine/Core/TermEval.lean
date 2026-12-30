@@ -92,11 +92,13 @@ def Coord.put (c : Coord) : List Nat → List Nat → Coord
 
 abbrev Tensor (α : Type) := Coord → α
 
-/-- The scalar operations a value needs (`LT` and `decLt` for relu's and max/min's branches). -/
+/-- The scalar operations a value needs (`LT` and `decLt` for relu's and max/min's branches, `log` for a power's
+    derivative in its exponent). -/
 class Num (α : Type) extends Zero α, One α, Add α, Sub α, Mul α, Neg α, Div α, Max α, Min α, LT α, Scalar α where
   decLt : DecidableRel (α := α) (· < ·)
+  log : α → α
 
-instance : Num Float := { decLt := fun a b => inferInstanceAs (Decidable (a < b)) }
+instance : Num Float := { decLt := fun a b => inferInstanceAs (Decidable (a < b)), log := Float.log }
 
 variable {α : Type} [Num α]
 
@@ -179,7 +181,7 @@ def Fn.partial : Fn → Nat → List α → α
       if y < x then 1 else if x < y then 0 else 1 / Scalar.ofNat 2
   | .min, k, [a, b] => let (x, y) := if k = 0 then (a, b) else (b, a)
       if x < y then 1 else if y < x then 0 else 1 / Scalar.ofNat 2
-  | .pow, k, [a, b] => if k = 0 then b * Scalar.rpow a (b - 1) else Scalar.rpow a b * Scalar.log a
+  | .pow, k, [a, b] => if k = 0 then b * Scalar.rpow a (b - 1) else Scalar.rpow a b * Num.log a
   | .neg, _, [_] => -1
   | .sq, _, [a] => Scalar.ofNat 2 * a
   | .sqrt, _, [a] => 1 / (Scalar.ofNat 2 * Scalar.sqrt a)

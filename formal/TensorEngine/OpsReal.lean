@@ -22,7 +22,6 @@ noncomputable instance : Scalar ℝ where
   sin := Real.sin
   tanh := Real.tanh
   rpow a b := a ^ b
-  log := Real.log
 
 @[simp] lemma ofNat_real (n : ℕ) : (Scalar.ofNat n : ℝ) = n := rfl
 @[simp] lemma sqrt_real (a : ℝ) : Scalar.sqrt a = Real.sqrt a := rfl
@@ -31,7 +30,6 @@ noncomputable instance : Scalar ℝ where
 @[simp] lemma sin_real (a : ℝ) : Scalar.sin a = Real.sin a := rfl
 @[simp] lemma tanh_real (a : ℝ) : Scalar.tanh a = Real.tanh a := rfl
 @[simp] lemma rpow_real (a b : ℝ) : Scalar.rpow a b = a ^ b := rfl
-@[simp] lemma log_real (a : ℝ) : Scalar.log a = Real.log a := rfl
 
 private lemma foldl_add {M : Type} [AddCommMonoid M] {n : ℕ} (f : Fin n → M) (l : List (Fin n)) (a : M) :
     l.foldl (fun acc j => acc + f j) a = a + (l.map f).sum := by
