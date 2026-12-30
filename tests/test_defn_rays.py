@@ -79,7 +79,7 @@ def test_quadratic_coefficients(case):
 def test_absolute_moment_coefficients(p, split, eps):
     """Same exponents as RMS on these rows, not its constant, projection or premise."""
     import torch
-    from tensor_engine.defn.moment import ROW_LAW
+    from tensor_engine.assumptions import HOMOGENEOUS_ROW_MOMENTS
 
     def solve(nested):
         g, h, x = _problem(split)
@@ -121,7 +121,7 @@ def test_absolute_moment_coefficients(p, split, eps):
     actual, scales, stated = solve(True)
     assert (actual, scales, stated) == solve(False)
     assert (actual, scales) == _reference(split, eps, "rms", False)[:2]
-    assert ROW_LAW.name in stated and BOUNDED_RADIAL_SHARE.name not in stated
+    assert HOMOGENEOUS_ROW_MOMENTS.name in stated and BOUNDED_RADIAL_SHARE.name not in stated
     assert NONZERO_NORM_ROWS.name in stated
 
 

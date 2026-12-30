@@ -20,6 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
+from ..assumptions import HOMOGENEOUS_ROW_MOMENTS, NONZERO_NORM_ROWS
 from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT,
                            ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_SCORE_SCALE, ATTAINED_STEP_ACTION,
                            ATTAINED_TRAINING_GRADIENT_SUM, COEFFICIENT_GRADIENT_INDEPENDENCE,
@@ -1231,6 +1232,14 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # claim stops at eps
     **{('norm', direction, 'l2_norm_output', 0, role): 'upper_only: l2_norm_output_lower covers S >= eps only'
        for direction, role in (('forward', 'x0'), ('forward', 'sigma+x0'), ('param_activation', 'x0'))},
+    # Conditional orders only: no claim of a unit RMS or an orthogonal projector.
+    **{('moment_ratio', direction, 'passthrough', 0, role):
+       f"exact: given {NONZERO_NORM_ROWS.name}; {HOMOGENEOUS_ROW_MOMENTS.name}"
+       for direction, roles in (('forward', ('1', 'x0')), ('backward', ('in0: g', 'in0: g-x0')))
+       for role in roles},
+    **{('moment_ratio', 'delta', 'passthrough', 0, role):
+       "upper_only: the relative or capped bound need not be attained by a radial change"
+       for role in ('1', 'dx0', 'dx0-x0')},
     ('norm', 'forward', 'passthrough', 0, 'grown'):
         "upper_only: a pretrained norm gain's accumulated update: " + GROWN_STEPS,
     **{('norm', 'forward', 'rms_norm_output', 0, role): 'lower: rms_norm_output_lower'

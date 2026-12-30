@@ -34,7 +34,7 @@ def build(graph, x, name, local):
     return graph._op(MomentRatio.kind, (x,), x.dims, name, region=Region(local))
 
 
-def conformance_graph():
+def conformance_graph(eps=None):
     from ..graph import Graph
     from ..objectives import CROSS_ENTROPY
     g = Graph()
@@ -42,6 +42,8 @@ def conformance_graph():
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "lift")
     x = term.Input((term.B, term.P, *term.features(h.dims)), 0)
     m = term.red("mean", x.labels[2:], term.co("abs", x))
+    if eps is not None:
+        m = term.co("add", m, term.Const((), eps))
     y = g.define(term.Defn(term.co("div", x, m)), (h,), "ratio")
     g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
     return g

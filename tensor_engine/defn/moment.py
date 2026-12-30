@@ -1,5 +1,5 @@
 """One power of a row mean. Degree.Row.read_sound identifies the executed real
-map, not a derivative or RMS law. All coefficient readings use ROW_LAW.
+map, not a derivative or RMS law. All coefficient readings use HOMOGENEOUS_ROW_MOMENTS.
 """
 import math
 from dataclasses import dataclass, replace
@@ -8,7 +8,7 @@ from functools import lru_cache
 from types import SimpleNamespace
 
 from .. import core, rulelang as r
-from ..assumptions import NONZERO_NORM_ROWS, NORM_EPS_NEGLIGIBLE, Stated
+from ..assumptions import HOMOGENEOUS_ROW_MOMENTS, NONZERO_NORM_ROWS, NORM_EPS_NEGLIGIBLE
 from ..graph import Reduction
 from ..param_geometry import is_lookup_input
 from ..primitives.base import AT_LEAST, AT_MOST, EXACT, UNIT, floor_bound, rescaled
@@ -21,26 +21,15 @@ from .reads import valued
 from .program import Reading, require
 
 
-ROW_LAW = Stated(
-    "homogeneous row moments",
-    "For m = mean |x|^p: at init and in training each row's RMS and m^(1/p) are comparable to "
-    "its nonzero input scale s, with mean |x|^(2p-2) = O(s^(2p-2)); finite changes have comparable Lp "
-    "and RMS. These bounds (including inverse moments) hold jointly with the changes and cotangents "
-    "weighting rows, on the stated side of the floor. A live cotangent keeps a nonvanishing share "
-    "outside the span of the divisor gradient; changes read as attained stay separated from radial "
-    "cancellation. All forward and adjoint intermediates stay finite and rounding preserves these "
-    "comparisons. RMS prediction alone replaces m by its Gaussian expectation; no unit RMS is implied.")
-
-
 def transfer(x):
     from .rules import Transfer
     # |D(x+h)-D(x)| <= Lp(h). The VJP is (g - grad D * <x,g>/D)/D,
-    # with ||grad D||_2 = O(n^-1/2) on ROW_LAW, not an orthogonal projection.
+    # with ||grad D||_2 = O(n^-1/2) on HOMOGENEOUS_ROW_MOMENTS, not an orthogonal projection.
     bound = r.Flag("floor_bound")
     divisor = r.If(bound, r.ONE_, x.value)
     value = r.Do(r.Regime(x.value.index, "input", False, divisor=True), r.If(bound, x.value, r.ONE_))
     change = r.If(r.Absent(x.change), r.NOTHING, r.Saturate(r.Sub(x.change, divisor), r.ONE_))
-    return Transfer(value, change, lambda g: x.pull(r.Sub(g, divisor)), (NONZERO_NORM_ROWS, ROW_LAW))
+    return Transfer(value, change, lambda g: x.pull(r.Sub(g, divisor)), (NONZERO_NORM_ROWS, HOMOGENEOUS_ROW_MOMENTS))
 
 
 def _wire(op, out, nodes):

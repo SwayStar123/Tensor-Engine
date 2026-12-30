@@ -1536,6 +1536,17 @@ EXP_CHANGE_MOMENTS = Stated(
     "For exp on a sub-Gaussian input x, the changed input x + d also has E exp(±4(x + d)) <= exp(8v) and "
     "E d^4 <= k^2 (E d^2)^2 for nonnegative v, k bounded uniformly in size.")
 
+HOMOGENEOUS_ROW_MOMENTS = Stated(
+    "homogeneous row moments",
+    "For m = mean |x|^p: at init and in training each row's RMS and m^(1/p) are comparable to "
+    "its nonzero input scale s, with mean |x|^(2p-2) = O(s^(2p-2)); finite changes have comparable Lp "
+    "and RMS. These bounds (including inverse moments) hold jointly with the changes and cotangents "
+    "weighting rows, on the stated side of the floor. A live cotangent keeps a nonvanishing share "
+    "outside the span of the divisor gradient; changes read as attained stay separated from radial "
+    "cancellation. All forward and adjoint intermediates stay finite and rounding preserves these "
+    "comparisons. RMS prediction alone replaces m by its Gaussian expectation; no unit RMS is implied.")
+
+
 NONZERO_NORM_ROWS = Stated(
     "nonzero norm rows",
     "Every normalising denominator is positive: with zero epsilon every row has nonzero energy, after "

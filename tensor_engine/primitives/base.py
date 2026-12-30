@@ -1404,12 +1404,12 @@ class Primitive:
         return defn is None or bounds.hazards(defn.out)[0]
 
     def projects_backward(self, op: Op) -> bool:
-        """Whether its backward subtracts its output's share of the output gradient over a group (a normalisation's
-        y <y, dy> / n), so an entry whose output gradient is exactly 0 gets one (CLT-scale over a growing group)
-        (`kernel_regularity`)."""
+        """Whether the backward subtracts a row-wide correction (possibly oblique), so an entry whose
+        output gradient is exactly zero can receive one (`kernel_regularity`)."""
+        from ..defn import moment
         from ..defn.normalise import projected
         defn = term_for(self, op)
-        return defn is not None and projected(defn.out) is not None
+        return defn is not None and (projected(defn.out) is not None or moment.certified(op, defn.out) is not None)
 
     def variant(self, op: Op) -> str | None:
         """Which of the primitive's variants the op is, where its claims differ by variant (an activation's
