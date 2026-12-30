@@ -132,6 +132,13 @@ structure Lift where
   route : Option (Nat × List Bool) := none
   why : String := ""
 
+/-- A count source: the product of its factors (a size, naming its dimension if it is one) and, for an op's count,
+    that op, whose width labels may supply its growing factors (`Netsor.countFault`). -/
+structure Count where
+  op : Option Nat := none
+  factors : List (Option String × Exp)
+deriving BEq, Repr
+
 structure Cert where
   graph : List String                     -- the bound lines, in order (the digest's input)
   ops : List GOp
@@ -151,7 +158,7 @@ structure Cert where
   decided : List (String × String)        -- (premise, how): decided by the engine's Python, not stated
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
-  counts : Option (List (String × Option Exp)) := none  -- unprojected count sources (none: missing)
+  counts : Option (List (String × Option Count)) := none  -- unprojected count sources (none: missing)
   streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
   indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
   limit : Limit := {}                     -- the ops whose init forward rows the master theorem reads (`withLimit`)
@@ -921,6 +928,15 @@ def boundSize (s : String) : Option (Option String × Exp) := do
     return (some (← (Protocol.pctDecode name).toOption), e)
   | _ => none
 
+/-- One bound size, or `@op*f*...`: op `op`'s count as the product of the bound sizes `f`. -/
+def countSource (s : String) : Option Count :=
+  match s.splitOn "*" with
+  | [f] => do pure { factors := [← boundSize f] }
+  | a :: fs => do
+    guard (a.startsWith "@")
+    pure { op := some (← (a.drop 1).toString.toNat?), factors := ← fs.mapM boundSize }
+  | [] => none
+
 /-- Compare the monomial slots of `Protocol.opInfo` and `Protocol.assumptions` modulo projection onto an axis.
     Names, flags, exact-rank markers and the structure of lists must still match. -/
 def sameField (k v w : String) : Bool :=
@@ -1076,7 +1092,7 @@ def line (c : Cert) (l : String) : Except String Cert := do
     let fields := [("batch", batch), ("sequence", seq), ("effective positions", pos), ("uses", uses)] ++
       Protocol.parseFields rest
     let counts ← fields.mapM fun (name, value) => do
-      pure (← Protocol.pctDecode name, (boundSize value).map Prod.snd)
+      pure (← Protocol.pctDecode name, countSource value)
     pure { c with graph := c.graph ++ [l], counts := some counts }
   | "stream" :: start :: output :: own :: block :: size => do
     let carry : Dependence.Carry :=

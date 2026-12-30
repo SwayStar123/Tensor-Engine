@@ -2082,11 +2082,25 @@ theorem axOf_unit {c : Cert} {g : GOp} {D : String} {t : Valued} {l : Nat}
   change packedAxis t raw (occurrences t) (companions t raw (occurrences t)).read (packable t) l = some .unit at hp
   simp [packedAxis, hr.2, hr.1] at hp
 
-/-- The same label roles as `envOf`: only width grows, at rate one. Constancy of a size
-    does not identify its base extent with one. The term semantics selects one example and position. -/
+/-- A count factor is fixed on the ray, or is exactly the bound size of a width label of the count's op's term
+    (the same dimension), so it grows at rate one. -/
+def CountFactor (c : Cert) (op : Option Nat) (f : Option String × Exp) : Prop :=
+  Structure.rate c.weights f.2 = 0 ∨
+    Structure.rate c.weights f.2 = 1 ∧ ∃ i g t l, op = some i ∧ c.ops[i]? = some g ∧ termOf g = some t ∧
+      l < t.term.labels.size ∧ axAt c g t l = some .width ∧ f.1.isSome ∧ labelDim t l = f.1 ∧
+      (labelSizes g t).getD l none = some f.2
+
+/-- Every factor of a count is a `CountFactor`, its growing factors on distinct dimensions. -/
+def CountSized (c : Cert) (k : Count) : Prop :=
+  ((k.factors.filter fun f => Structure.rate c.weights f.2 != 0).map Prod.fst).Nodup ∧
+    ∀ f ∈ k.factors, CountFactor c k.op f
+
+/-- The same label roles as `envOf`: only width grows, at rate one, and a count only by its op's width labels.
+    Constancy of a size does not identify its base extent with one. The term semantics selects one example and
+    position. -/
 def FixedSizes (c : Cert) : Prop :=
   (∀ b ∈ c.streams, ∃ e, (rawMono b.loop).toOption = some e ∧ Structure.rate c.weights e = 0) ∧
-  (∃ counts, c.counts = some counts ∧ ∀ s ∈ counts, ∃ e, s.2 = some e ∧ Structure.rate c.weights e = 0) ∧
+  (∃ counts, c.counts = some counts ∧ ∀ s ∈ counts, ∃ k, s.2 = some k ∧ CountSized c k) ∧
   ∀ g ∈ c.ops, ∃ t, termOf g = some t ∧
     (∀ l < t.term.labels.size, ∃ e, (labelSizes g t).getD l none = some e ∧
       Structure.rate c.weights e = if axAt c g t l = some .width then 1 else 0) ∧
@@ -2104,6 +2118,44 @@ private theorem sizeFault_none {name : String} {r : Option Rat} {q : Rat} :
     sizeFault name r q = none ↔ r = some q := by
   cases r <;> simp [sizeFault]
 
+private theorem widthFactor_sound {c : Cert} {op : Option Nat} {f : Option String × Exp}
+    (h : widthFactor c (axes c ((widthAxis c).getD "")).read op f = true) :
+    ∃ i g t l, op = some i ∧ c.ops[i]? = some g ∧ termOf g = some t ∧ l < t.term.labels.size ∧
+      axAt c g t l = some .width ∧ f.1.isSome ∧ labelDim t l = f.1 ∧ (labelSizes g t).getD l none = some f.2 := by
+  unfold widthFactor at h
+  cases ho : op with
+  | none => simp [ho] at h
+  | some i =>
+    cases hg : c.ops[i]? with
+    | none => simp [ho, hg] at h
+    | some g =>
+      cases ht : termOf g with
+      | none => simp [ho, hg, ht] at h
+      | some t =>
+        simp only [ho, hg, ht, Option.bind_some, List.any_eq_true, List.mem_range, Bool.and_eq_true,
+          beq_iff_eq] at h
+        obtain ⟨l, hl, ⟨⟨hw, hs⟩, hd⟩, he⟩ := h
+        exact ⟨i, g, t, l, rfl, hg, rfl, hl, hw, hs, hd, he⟩
+
+private theorem countFault_none {c : Cert} {name : String} {k : Option Count}
+    (h : countFault c (axes c ((widthAxis c).getD "")).read name k = none) : ∃ k', k = some k' ∧ CountSized c k' := by
+  cases k with
+  | none => simp [countFault] at h
+  | some k =>
+    refine ⟨k, rfl, ?_⟩
+    simp only [countFault, Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
+      List.findSome?_eq_none_iff] at h
+    obtain ⟨hf, hn⟩ := h
+    refine ⟨?_, fun f hm => ?_⟩
+    · by_contra hc
+      simp [hc] at hn
+    · have hf := hf f hm
+      by_cases hw : (Structure.rate c.weights f.2 == 1 && widthFactor c (axes c ((widthAxis c).getD "")).read k.op f) = true
+      · simp only [Bool.and_eq_true, beq_iff_eq] at hw
+        exact .inr ⟨hw.1, widthFactor_sound hw.2⟩
+      · rw [if_neg hw, sizeFault_none] at hf
+        exact .inl (Option.some.inj hf)
+
 /-- The structural size check is independent of the other compilation gates. -/
 theorem widthOnly_sound {c : Cert} (h : widthOnly c ((widthAxis c).getD "") = none) : FixedSizes c := by
   simp only [widthOnly, Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
@@ -2113,7 +2165,7 @@ theorem widthOnly_sound {c : Cert} (h : widthOnly c ((widthAxis c).getD "") = no
   · split at counts
     · contradiction
     · rename_i xs hx
-      exact ⟨xs, hx, by simpa only [List.findSome?_eq_none_iff, sizeFault_none, Option.map_eq_some_iff] using counts⟩
+      refine ⟨xs, hx, fun ⟨name, k⟩ hs => countFault_none (List.findSome?_eq_none_iff.mp counts _ hs)⟩
   · intro g hg
     have hg' := ops g hg
     unfold opSizeFault at hg'
@@ -2232,6 +2284,29 @@ theorem compile_ext {c : Cert} {p : Prog} (hc : compile c = .ok p)
   | none => simp [envOf, hax]
   | some a => cases a <;> simp [envOf, hax]
 
+/-- Along the whole ray every count factor is fixed or is a width label of its op's term, whose extent in the
+    pass environments at any two widths is that width. -/
+theorem compile_count {c : Cert} {p : Prog} (hc : compile c = .ok p) (μ : Model) (y : ℕ → ℝ) {n m : ℕ}
+    (W : Idx (p.matrices μ) n → ℝ) (V : Idx (p.matrices μ) m → ℝ) :
+    ∃ counts, c.counts = some counts ∧ ∀ s ∈ counts, ∃ k, s.2 = some k ∧ ∀ f ∈ k.factors,
+      Structure.rate c.weights f.2 = 0 ∨ ∃ i g t l, k.op = some i ∧ c.ops[i]? = some g ∧ termOf g = some t ∧
+        labelDim t l = f.1 ∧ (labelSizes g t).getD l none = some f.2 ∧
+        (envOf c p μ y W g t).ext l = n ∧ (envOf c p μ y V g t).ext l = m := by
+  obtain ⟨counts, hcs, hall⟩ := (compile_width hc).2.2.1
+  refine ⟨counts, hcs, fun s hs => ?_⟩
+  obtain ⟨k, hk, -, hf⟩ := hall s hs
+  refine ⟨k, hk, fun f hm => ?_⟩
+  rcases hf f hm with h0 | ⟨h1, i, g, t, l, hi, hg, ht, hl, -, -, hd, he⟩
+  · exact .inl h0
+  · right
+    obtain ⟨e, he', hr⟩ := compile_ext hc (List.mem_of_getElem? hg) ht hl μ y W V
+    rw [he] at he'
+    cases Option.some.inj he'
+    rcases hr with ⟨h0, -⟩ | ⟨-, hn, hm'⟩
+    · rw [h0] at h1
+      exact absurd h1 (by norm_num)
+    · exact ⟨i, g, t, l, hi, hg, ht, hd, he, hn, hm'⟩
+
 /-- At every successful compile the actual pass equations hold, only width grows,
     and the sum domains of the terms respect the one-example, one-position semantics. -/
 theorem compile_positionLocal {c : Cert} {p : Prog} (hc : compile c = .ok p) :
@@ -2327,5 +2402,6 @@ theorem compile_domains {c : Cert} {p : Prog} (hc : compile c = .ok p) :
 #print axioms compile_ext
 #print axioms widthOnly_sound
 #print axioms compile_width
+#print axioms compile_count
 
 end TensorEngine.Core.Netsor

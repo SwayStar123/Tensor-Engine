@@ -504,6 +504,8 @@ class Graph:
         # parameter use (its output's name) -> its hard use count (`_parameter_uses`) at the traced base build; residual
         # stream (its start tensor's name) -> its blocks there
         self.base_uses: dict[str, int] = {}
+        # parameter use (its output's name) -> the dimensions `_parameter_uses` multiplied into its `uses`
+        self.use_dims: dict[str, tuple[Dim, ...]] = {}
         self.base_depths: dict[str, int] = {}
         self.init_laws: dict[str, str] = {}     # a traced parameter's base init, given at creation (`Param.init_law`)
         self.init_constants: dict[str, float] = {}      # a traced "const" base init's value (`Param.init_constant`)
@@ -776,6 +778,8 @@ class Graph:
         broadcast = [dim for axis, dim in enumerate(x.dims) if axis not in indexed]
         for dim in broadcast:
             count += dim.size
+        if name is not None and broadcast:
+            self.use_dims[name] = tuple(broadcast)
         sizes = [dim.base_size for dim in broadcast]
         if base is not None and None not in sizes:
             if name is None:
@@ -891,6 +895,7 @@ class Graph:
         g.params = {name: p for name, p in g.params.items() if name in used}     # each keeps its `init_use`
         g.unit_tensors = [t for t in g.unit_tensors if t.name in g.tensors]
         g.base_uses = {name: uses for name, uses in g.base_uses.items() if name in g.tensors}
+        g.use_dims = {name: dims for name, dims in g.use_dims.items() if name in g.tensors}
         return g
 
     @property

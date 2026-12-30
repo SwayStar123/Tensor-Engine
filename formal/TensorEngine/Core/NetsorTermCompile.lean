@@ -356,14 +356,40 @@ def opSizeFault (c : Cert) (D : String) (plan : Axes) (g : GOp) : Option Refusal
         | none => some s!"{g.out}: unknown or inconsistent {name} shape"
         | some r => sizeFault s!"{g.out}: {name}" (along c e) r
 
+/-- The dimension a label ranges over, if it is one. -/
+def labelDim (t : Valued) (l : Nat) : Option String :=
+  match (labelOf t.term l).extent with
+  | .dim d => (Protocol.pctDecode d).toOption
+  | _ => none
+
+/-- Count factor `f` is a width label of op `op`'s term: that dimension at that label's bound size. -/
+def widthFactor (c : Cert) (plan : Axes) (op : Option Nat) (f : Option String × Exp) : Bool :=
+  match op.bind (c.ops[·]?) with
+  | none => false
+  | some g => match termOf g with
+    | none => false
+    | some t => (List.range t.term.labels.size).any fun l =>
+      (plan g t).read l == some .width && f.1.isSome && labelDim t l == f.1 &&
+        (labelSizes g t).getD l none == some f.2
+
+/-- Each factor separately: fixed, or one of its op's width labels at rate one, no dimension twice. -/
+def countFault (c : Cert) (plan : Axes) (name : String) : Option Count → Option Refusal
+  | none => some s!"{name}: unknown size"
+  | some k =>
+    let r := fun (f : Option String × Exp) => Structure.rate c.weights f.2
+    (k.factors.zipIdx.findSome? fun (f, j) =>
+      if r f == 1 && widthFactor c plan k.op f then none
+      else sizeFault (if k.op.isSome then s!"{name} factor {j}" else name) (some (r f))) <|>
+    if ((k.factors.filter (r · != 0)).map Prod.fst).Nodup then none else some s!"{name}: a dimension counted twice"
+
 /-- First obstruction to a width limit on this ray. Check the actual loop sizes before the
-    earliest-layer rule projections, and each count source separately before any products. -/
+    earliest-layer rule projections, and each count factor separately before any products. -/
 def widthOnly (c : Cert) (D : String) : Option Refusal :=
   (c.streams.findSome? fun b => sizeFault s!"{b.start} loop"
     ((rawMono b.loop).toOption.map (Structure.rate c.weights))) <|>
   (match c.counts with
     | none => some "unknown graph counts"
-    | some counts => counts.findSome? fun (name, e) => sizeFault name (e.map (Structure.rate c.weights))) <|>
+    | some counts => counts.findSome? fun (name, k) => countFault c (axes c D).read name k) <|>
   c.ops.findSome? (opSizeFault c D (axes c D).read)
 
 /-- The one label of `ls` with role `r`, the rest units. -/

@@ -1245,29 +1245,48 @@ def test_width_limit_checks_the_physical_extent_of_a_packed_sum(packing):
         _limit_refusal(report, "extra")
 
 
+def _shared_bias(uses=Mono()):
+    """A hidden layer reading a zero-init scalar bias shared across the width (``uses``: its extra uses per entry)."""
+    g = Graph()
+    x = g.linear(g.input("x", g.dim("in")), g.dim("feature", width=1), "project")
+    h = g.bias(x, "shared", dims=(), uses=uses)
+    g.loss(g.linear(g.linear(h, g.dim("hidden", width=1), "mid"), g.dim("out"), "read"), CROSS_ENTROPY)
+    return g
+
+
 @needs_core
-def test_width_count_binds_the_dimension_not_an_equal_rate():
-    """A rule count can reuse a feature the term carries. Neither an unrelated dimension nor an opaque
-    count at the identical rate entitles the projection to the master-theorem premise."""
-    g = M.mlp()
-    site = g.tensors["W_h1"].producer
-    target = Var("sigma", "W_h1")
-    site.attrs["rows"] = g.dims["hidden"]
-    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+def test_a_use_count_grows_only_as_its_ops_width_label():
+    """A parameter read once per width coordinate is used as often as that label is large: its count is wired as its
+    op's product of factors, each fixed or one of the op's width labels (`Netsor.countFault`), and the program
+    certifies. Each nearest respelling refuses: an unrelated dimension at the same rate, another op, a dimension
+    counted twice, a product without its op."""
+    _, (e,) = certificate.emit(lambda: derive_for(_shared_bias(), ADAM))
+    lines = e.text.splitlines()
+    count, = (line for line in lines if line.startswith("counts "))
+    factors = re.search(r" shared%20uses=(@\d+\*1\*(feature~\S+))", count)
+    assert factors, count
     report, = certificate.check([e])
-    assert "W_h1" in report.limit["forward"][0], report.limit
-    assert report.verdicts[target] == "certified"
-    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
+    assert "mid" in report.limit["forward"][0], report.limit
     with mock.patch.object(core, "available", lambda: False):
         unavailable, = certificate.check([e])
-    assert not unavailable.limit and unavailable.verdicts[target] == certificate.UNAVAILABLE
+    assert not unavailable.limit and certificate.UNAVAILABLE in unavailable.verdicts.values()
 
-    for other in (g.dim("other", width=1), Mono.of(width=1)):
-        site.attrs["rows"] = other
-        _rejected_program(g, "rows")
-    bad = _with_fields(e.text.splitlines(), "W_h1", rows="1")
-    report, = certificate.check([certificate.rebound(e, bad)])
-    _limit_refusal(report, "rows")
+    read = next(line.split()[1] for line in lines if line.startswith("op ") and " out=read " in line)
+    product, dim = factors.groups()
+    for respelt, why in ((product.replace("*feature~", "*hidden~"), "shared uses factor hidden grows at rate 1"),
+                         (re.sub(r"@\d+", f"@{read}", product), "shared uses factor feature grows at rate 1"),
+                         (f"{product}*{dim}", "shared uses: a dimension counted twice"),
+                         (product.split("*", 1)[1], "shared uses: unknown size")):
+        changed = [line.replace(product, respelt) if line == count else line for line in lines]
+        refused, = certificate.check([certificate.rebound(e, changed)])
+        _limit_refusal(refused, why)
+
+
+@needs_core
+@pytest.mark.parametrize("extra", [Mono.of(width=1), Mono.of(width=-1)], ids=["untracked", "cancelling"])
+def test_a_use_count_factor_outside_the_width_labels_refuses(extra):
+    """Extra uses growing (or shrinking) with the width are no label of the term, even where they cancel in the total."""
+    _rejected_program(_shared_bias(extra), "shared uses factor _ grows at rate")
 
 
 @needs_core
@@ -1280,17 +1299,6 @@ def test_width_count_of_a_shared_gain_is_not_an_independent_vector_draw():
     h = g.norm(x, "shared", over=(d,), gain_dims=(d,))
     g.loss(g.linear(h, g.dim("out"), "read"), CROSS_ENTROPY)
     _rejected_program(g.along({"copies": 1}), "width-summed parameter")
-
-
-@needs_core
-def test_width_count_rejects_cancelling_external_multiplicity():
-    """An untracked growing use cannot hide behind an inverse external scale, even at total rate zero."""
-    g = Graph()
-    w = g.dim("feature", width=1)
-    x = g.linear(g.input("x", g.dim("in")), w, "project")
-    h = g.bias(x, "shared", dims=(), uses=Mono.of(width=-1))
-    g.loss(g.linear(h, g.dim("out"), "read"), CROSS_ENTROPY)
-    _rejected_program(g, "shared uses")
 
 
 @needs_core
