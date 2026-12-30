@@ -16,14 +16,14 @@ from tensor_engine.claims.core import Bounds, shifted
 from tensor_engine.defn import memo
 from tensor_engine.exponents import carries_axis
 from tensor_engine.onset import zero_at_init
-from tests.test_claims_positivity import (GRAPHS, _calls, _default_assumptions, _param_variants, distinct_ops,
-                                          returned)  # noqa: F401  (`returned`: every key the rules return)
+from tests.test_claims_positivity import GRAPHS, _calls, _default_assumptions, _param_variants, distinct_ops
 
 
-def test_every_claim_a_rule_reads_declares_its_bounds(returned):
-    """The claims behind every term the rules return, over the positivity graphs and configurations, declare what
-    their Lean conclusion pins: a term's type starts from its claim's."""
-    read = {key[2] for key in returned} - {"passthrough"}
+def test_every_claim_a_rule_reads_declares_its_bounds():
+    """test_attains_covers_every_returned_term runs all rule configurations. Check the larger set of every
+    claim that table can admit, including Table.__missing__'s default, without rerunning the same sweep."""
+    read = {key[2] for key in attains_table()} - {"passthrough"}
+    read.update(name for name, claim in CLAIMS.items() if claim.unattained)
     assert not sorted(name for name in read if CLAIMS[name].bounds is None)
 
 
