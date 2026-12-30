@@ -33,13 +33,19 @@ private theorem repr_facts (z : Int) : ∃ r : String, (toString z = r ∨ toStr
   change ∃ r : String, (Int.repr z = r ∨ Int.repr z = "-" ++ r) ∧ _
   rw [Int.repr_eq_ite]
   split
-  · exact ⟨_, Or.inr rfl, hr _⟩
   · exact ⟨_, Or.inl rfl, hr _⟩
+  · exact ⟨_, Or.inr rfl, hr _⟩
 
 private theorem decimal_facts (z : Int) : Clean (toString z) ∧ 'x' ∉ (toString z).toList := by
   obtain ⟨r, hs, hne, hd⟩ := repr_facts z
   have no (c : Char) (hc : ¬ (c.isDigit ∨ c = '_')) (hc' : c ≠ '-') : c ∉ (toString z).toList := by
-    rcases hs with h | h <;> rw [h] <;> simp [hc', fun h => hc (hd c h)]
+    intro hm
+    rcases hs with h | h <;> rw [h] at hm
+    · exact hc (hd c hm)
+    · simp only [String.toList_append, List.mem_append] at hm
+      rcases hm with hm | hm
+      · exact hc' (by simpa using hm)
+      · exact hc (hd c hm)
   refine ⟨⟨?_, no ' ' (by decide) (by decide)⟩, no 'x' (by decide) (by decide)⟩
   rcases hs with h | h <;> rw [h]
   · exact hne
@@ -51,9 +57,10 @@ theorem decimal (z : Int) : Encoding int [toString z] z := by
   unfold int
   apply Encoding.thenPure (Encoding.one hc)
   have no (p : String) (hp : 'x' ∈ p.toList) : (toString z).startsWith p = false := by
-    by_contra h
-    rw [Bool.not_eq_false, String.startsWith_string_iff] at h
-    exact hx (h.subset hp)
+    cases h : (toString z).startsWith p
+    · rfl
+    · rw [String.startsWith_string_iff] at h
+      exact absurd (h.subset hp) hx
   simp only [no "0x" (by decide), no "-0x" (by decide), Bool.or_self, Bool.false_eq_true, ↓reduceIte]
   have h : (toString z).toInt? = some z := Int.toInt?_repr z
   simp [h]
@@ -147,9 +154,12 @@ theorem run_sound {ts : List String} {s : String} {rest : List String} (h : run.
         cases h
       · rw [hT] at h
         by_cases hr : r = []
-        · simp [hr] at h
-          exact ⟨rfl, t, tl.length + 1, by rw [hT, hr], h.1.symm⟩
-        · simp [hr] at h
+        · subst hr
+          simp [bind, Except.bind] at h
+          trace_state
+          exact ⟨rfl, t, tl.length + 1, hT, h.1.symm⟩
+        · simp [hr, bind, Except.bind] at h
+          trace_state
           cases h
     · simp only [run, token, StateT.run_bind] at h
       simp [hop] at h
