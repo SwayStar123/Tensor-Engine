@@ -147,7 +147,9 @@ theorem map_yRows (X : Fin d × Fin n → ℝ) :
   have hgram : A * A.transpose = B * B.transpose := by
     funext rc rc'
     rw [bdMat_gram, bdMat_gram, gram_cholX]
-  simp_rw [yRows_eq, lmix_eq]
+  have hy : (fun Z : ι × Fin n → ℝ => yRows Z X) = fun Z => A *ᵥ Z := funext fun Z => yRows_eq Z X
+  have hl : lmix (ι := ι) (cholX X) = fun Z => B *ᵥ Z := funext (lmix_eq _)
+  rw [hy, hl]
   exact map_rows_eq _ _ hgram
 
 /-- **Conditional law of fresh rows**: the Gaussian integral over the rows at fixed vectors X is the Cholesky-mixed
@@ -155,10 +157,11 @@ theorem map_yRows (X : Fin d × Fin n → ℝ) :
 theorem cond_rows (X : Fin d × Fin n → ℝ) (G : (ι × Fin d → ℝ) → ℝ) (hG : Measurable G) :
     ∫ Z, G (yRows Z X) ∂(stdG (ι × Fin n)) = PsiG G (cholX X) := by
   have hy : Measurable fun Z : ι × Fin n → ℝ => yRows Z X := by
-    simp_rw [yRows_eq]
+    rw [show (fun Z : ι × Fin n → ℝ => yRows Z X) = fun Z => bdMat (ι := ι) (fun c i => X (c, i) / Real.sqrt n) *ᵥ Z
+      from funext fun Z => yRows_eq Z X]
     exact measurable_mulVec _
   have hm : Measurable (lmix (ι := ι) (cholX X)) := by
-    simp_rw [lmix_eq]
+    rw [show lmix (ι := ι) (cholX X) = fun Z => bdMat (ι := ι) (cholX X) *ᵥ Z from funext (lmix_eq _)]
     exact measurable_mulVec _
   unfold PsiG
   rw [← integral_map hy.aemeasurable hG.aestronglyMeasurable, map_yRows,
