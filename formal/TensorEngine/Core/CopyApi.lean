@@ -40,8 +40,19 @@ def sign : Parser (Option Bool) := do
   | 2 => return some true
   | _ => throw "invalid sign"
 
+def pulse : Parser Pulse := do
+  match ← nat with
+  | 0 => return .unknown
+  | 1 => return .quiet
+  | 2 => return .hit
+  | _ => throw "invalid corner witness"
+
 def path : Parser Path := do
-  return ⟨← flag, ← flag, ← flag, ← flag, ← flag, ← flag, ← flag, ← sign, ← sign, ← nat⟩
+  let p : Path := ⟨← flag, ← flag, ← flag, ← flag, ← flag, ← flag, ← flag, ← sign, ← sign, ← nat,
+    ← flag, fun _ => .unknown⟩
+  let first ← pulse
+  let last ← pulse
+  return { p with pulse := fun s => if s then last else first }
 
 def axes : Parser (List Axis) := do repeatP (do return (← nat, ← flag)) (← nat)
 
@@ -54,30 +65,39 @@ def code : Option Bool → String
 
 def encode (x : Path) :=
   " ".intercalate [bit x.reduced, bit x.block, bit x.contrast, bit x.pos, bit x.startsZero,
-    bit x.zero, bit x.direct, code x.direction, code x.factor, toString x.total]
+    bit x.zero, bit x.direct, code x.direction, code x.factor, toString x.total, bit x.data,
+    toString (x.pulse false).ctorIdx, toString (x.pulse true).ctorIdx]
 
 def paths : Parser (Option Path) := do
   let kind ← token
   match kind with
   | "lit" => return some (literal (← rat))
-  | "zero" => return some { forget (← path) with zero := true }
+  | "zero" => return some { forget (← path) with zero := true, pulse := fun _ => .quiet }
   | "neg" => return some (negate (← path))
   | "move" => return move (← path) (← flag) (← ids)
-  | "interval" => return move (← path) (!inside (← rat) (← rat)) (← ids)
+  | "interval" => return crop (← path) (← nat) (← rat) (← rat) (← ids)
   | "reduce" => return reduce (← path) (← ids) (← nat)
   | "join" => return joined (← repeatP path (← nat)) (← ids) (← nat)
   | "add" | "sub" =>
     let x ← path
     let y ← path
     return route x (if kind == "sub" then negate y else y) (← axes) (← axes)
-  | "mul" => return some (multiply (← path) (← path) (← flag) (← flag))
+  | "mul" =>
+    let x ← path
+    let y ← path
+    return checked [x,y] (multiply x y (← flag) (← flag))
   | "sq" =>
     let x ← path
-    return some (multiply x x false false)
-  | "contract" => return some (contract (← repeatP (do return (← flag, ← path)) (← nat)))
-  | "source" => return some (source (← flag) (← flag))
-  | "certifiedPositive" => return some { forget (← path) with pos := true, total := ← nat }
-  | "scalar" => return some (scalar (Term.Fn.ofName (← token)) (← repeatP path (← nat)))
+    return checked [x,x] (multiply x x false false)
+  | "contract" =>
+    let args ← repeatP (do return (← flag, ← path)) (← nat)
+    return checked (args.map Prod.snd) (contract args)
+  | "source" => return some (source (← flag) (← flag) (← flag))
+  | "normalized" => return some (normalized (← repeatP path (← nat)) (← repeatP ids (← nat)) (← nat))
+  | "scalar" =>
+    let fn := Term.Fn.ofName (← token)
+    let xs ← repeatP path (← nat)
+    return checked xs (scalar fn xs)
   | t => throw s!"unknown copy path {t}"
 
 def run : Parser String := do

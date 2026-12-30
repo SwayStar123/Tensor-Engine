@@ -258,9 +258,10 @@ def constant_slots(op, defn, copies, shared=False):
 def routes(terms):
     """The executed DAG, including a Fold's step. A JetShift handles its own internal reductions."""
     nodes = {op: term.walk(d.out) if d is not None and d.centres is None else () for op, d in terms.items()}
-    if not any(isinstance(t, term.Red) and t.how in ("mean", "sum") for ts in nodes.values() for t in ts):
-        return {}
-    return nodes if any(_sum(t) for ts in nodes.values() for t in ts) else {}
+    # Products, contractions and other joins need the guard even in a
+    # graph with no additive instruction.
+    return nodes if any(isinstance(t, term.Red) and t.how in ("mean", "sum")
+                        for ts in nodes.values() for t in ts) else {}
 
 
 def _sum(t):
@@ -308,7 +309,7 @@ def _axis_tag(labels, lab):
     return len(labels) - at
 
 
-def _path_node(op, t, values, profiles, normalized):
+def _path_node(op, t, values, profiles):
     """Encode the executed constructor and its certified inputs, not an operation identity."""
     import math
     from fractions import Fraction
@@ -331,10 +332,6 @@ def _path_node(op, t, values, profiles, normalized):
                       and all(l in over for l in feature_labels(op.inputs[a.index], a.labels)))
             return f"{int(lookup)} {values[a]}"
         return "contract " + _list(factor(a) for a in t.args)
-    if normalized and _sum(t):
-        # The verified kernel has positive denominators and output. It
-        # discharges the internal additions only, not the output's marks.
-        return "scalar ? " + _list(values[a] for a in t.args)
     if isinstance(t, (term.Red, term.Move)) and t in profiles:
         support, = profiles[t]
         deps = _list(s for row in support for s in row)
@@ -355,7 +352,9 @@ def _path_node(op, t, values, profiles, normalized):
             ends = interval(t.ix)
             if ends is not None and all(isinstance(e, (int, Fraction)) for e in ends):
                 lo, hi = (core._fraction(Fraction(e)) for e in ends)
-                return f"interval {values[a]} {lo} {hi} {kept}"
+                port = isinstance(a, term.Input) and op.inputs[a.index].producer is None
+                n = _source_extent(op, a, t.ix.axis) if port and t.ix.axis in a.labels else 0
+                return f"interval {values[a]} {n} {lo} {hi} {kept}"
         return f"move {values[a]} {int(inserts)} {kept}"
     if _sum(t):
         # The core checks that the port is free and the extent is at
@@ -374,9 +373,9 @@ def _path_node(op, t, values, profiles, normalized):
 
 
 def guard_reductions(graph, routes, copies, zero, shared):
-    """Check each actual addition of value paths, including paths still zero at this state.
-    The core requires a witness for the whole sum. Unknown scalar calls
-    retain the mark; no independence follows from their inputs' identities."""
+    """Check each meeting of marked paths in the executed DAG. The core
+    needs a joint witness, never equality of summaries or independent
+    existential witnesses on potentially disjoint coordinates."""
     import math
     from fractions import Fraction
     from ..graph import DENSE
@@ -389,7 +388,7 @@ def guard_reductions(graph, routes, copies, zero, shared):
     for t in graph.tensors.values():
         if t.producer is None:
             dense = int(t.encoding == DENSE and t.origin == "data")
-            roots[t] = _reply(f"route source {dense} {dense}")
+            roots[t] = _reply(f"route source {dense} {dense} 1")
     fixed = zero | graph.fixed_inits
     for p in graph.params.values():
         # As in the derivation, assume ordinary independent-entry draws
@@ -402,40 +401,44 @@ def guard_reductions(graph, routes, copies, zero, shared):
             if math.isfinite(q):
                 roots[p] = _reply("route lit " + core._fraction(Fraction(q)))
                 continue
-        roots[p] = _reply(f"route source 0 {int(law == 'normal')}")
+        roots[p] = _reply(f"route source 0 {int(law == 'normal')} 0")
     for op, nodes in routes.items():
         projection = alternating.checked(op, nodes[-1]) if nodes else None
         profiles = _profiles(op, nodes, copies)
-        values = {}
-        for t in nodes:
-            if isinstance(t, term.Input):
-                values[t] = roots[op.inputs[t.index]]
-            elif isinstance(t, term.Param) and op.param is not None:
-                values[t] = roots[op.param]
-            elif isinstance(t, (term.Stop, term.Fold)):
-                source, = t.operands
-                values[t] = values[source]
-            else:
-                node = _path_node(op, t, values, profiles, projection is not None)
-                result = _reply(f"route {node}")
-                if result == "?":
-                    raise DerivationError(f"{op.output.name}: additive paths through a copied reduction need a "
-                                          "non-cancellation witness")
-                values[t] = result
-        if nodes:
-            result = values[nodes[-1]]
-            if projection is not None:
-                labels = nodes[-1].labels
-                row = feature_labels(op.output, labels)[projection.row]
-                tag = _axis_tag(labels, row) if projection.fixed else 0
-                result = _reply(f"route certifiedPositive {result} {tag}")
-            roots[op.output] = result
-        else:
-            # Carry all incoming marks even when a JetShift covers the interior.
+        if projection is not None or not nodes:
             args = [roots[t] for t in op.inputs]
             if op.param is not None:
                 args.append(roots[op.param])
-            roots[op.output] = _reply(f"route scalar ? {_list(args)}")
+            if projection is not None:
+                # The verified alternating schedule has a positive output.
+                # Preserve all incoming and internal copied reductions.
+                labels = nodes[-1].labels
+                row = feature_labels(op.output, labels)[projection.row]
+                tag = _axis_tag(labels, row) if projection.fixed else 0
+                sums = _list(_list(s for group in groups for row in group for s in row)
+                             for t, groups in profiles.items() if isinstance(t, term.Red))
+                result = _reply(f"route normalized {_list(args)} {sums} {tag}")
+            else:
+                result = _reply(f"route scalar ? {_list(args)}")
+        else:
+            values = {}
+            for t in nodes:
+                if isinstance(t, term.Input):
+                    result = roots[op.inputs[t.index]]
+                elif isinstance(t, term.Param) and op.param is not None:
+                    result = roots[op.param]
+                elif isinstance(t, (term.Stop, term.Fold)):
+                    source, = t.operands
+                    result = values[source]
+                else:
+                    node = _path_node(op, t, values, profiles)
+                    result = _reply(f"route {node}")
+                if result == "?":
+                    break
+                values[t] = result
+        if result == "?":
+            raise DerivationError(f"{op.output.name}: paths through a copied reduction need a joint nonzero witness")
+        roots[op.output] = result
         if copies[op.output.name].zero:
             roots[op.output] = _reply(f"route zero {roots[op.output]}")
 

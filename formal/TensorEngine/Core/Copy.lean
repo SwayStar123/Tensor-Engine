@@ -53,6 +53,28 @@ def support (get : Nat → List Nat) : Slice → List Nat
     if fixed && (get s).isEmpty then get t else (get w ++ get t).eraseDups
   | .unknown => [0]
 
+/-- Two shared experiments, one per corner. Free data is a unit
+    impulse at that corner, ordinary weights are positive. A hit is
+    nonnegative everywhere AND strictly positive at the chosen corner. -/
+inductive Pulse
+  | unknown | quiet | hit
+  deriving DecidableEq
+
+def Pulse.keepZero : Pulse → Pulse
+  | .quiet => .quiet
+  | _ => .unknown
+
+def Pulse.add : Pulse → Pulse → Pulse
+  | .quiet, b => b
+  | a, .quiet => a
+  | .hit, .hit => .hit
+  | _, _ => .unknown
+
+def Pulse.mul : Pulse → Pulse → Pulse
+  | .quiet, _ | _, .quiet => .quiet
+  | .hit, .hit => .hit
+  | _, _ => .unknown
+
 /-- One certificate per expression. Free data and unconstrained normal
     draws use two common assignments (all zero, all positive). Neither
     an unknown support bit nor a source ID is a variation certificate. -/
@@ -67,24 +89,43 @@ structure Path where
   direction : Option Bool := none  -- false increasing, true decreasing
   factor : Option Bool := none     -- nonzero constant: true means negative
   total : Nat := 0          -- axis with a fixed positive sum; zero if unknown
+  data : Bool := false      -- a tensor branch, not just a scalar or stored parameter
+  pulse : Bool → Pulse := fun _ => .unknown
 
-def source (free pos : Bool) : Path :=
-  { direct := free, startsZero := pos, pos }
+def source (free pos : Bool) (data : Bool := true) : Path :=
+  { direct := free, startsZero := pos, pos, data
+    pulse := fun _ => if pos then .hit else .unknown }
 
 def literal (q : Rat) : Path :=
-  { pos := 0 < q, zero := q == 0, factor := if q == 0 then none else some (decide (q < 0)) }
+  { pos := 0 < q, zero := q == 0, factor := if q == 0 then none else some (decide (q < 0))
+    pulse := fun _ => if q == 0 then .quiet else if 0 < q then .hit else .unknown }
 
 /-- A positive reading following a zero is a strict change.
     Positivity by itself is deliberately NOT a change. -/
 def trend (x : Path) := if x.pos && x.startsZero then some false else x.direction
 
 def forget (x : Path) : Path :=
-  { reduced := x.reduced, block := x.block, contrast := x.contrast }
+  { reduced := x.reduced, block := x.block, contrast := x.contrast, data := x.data }
 
 /-- Opaque maps can depend on all their arguments. There is deliberately
     no branch for distinct occurrences or disjoint sets of possible roots. -/
 def inheritPaths (xs : List Path) : Path :=
-  { reduced := xs.any Path.reduced, block := xs.any Path.block, contrast := xs.any Path.contrast }
+  { reduced := xs.any Path.reduced, block := xs.any Path.block, contrast := xs.any Path.contrast
+    data := xs.isEmpty || xs.any Path.data }
+
+/-- Every marked input counts, including repeated uses. Also check
+    reconvergence with an unmarked data branch: it can mask the witness. -/
+def meets (xs : List Path) :=
+  xs.any Path.reduced && (xs.filter fun x => x.reduced || x.data).length ≥ 2
+
+/-- Neither a carried contrast nor equality of summaries is evidence.
+    Require a result certificate at the meeting itself. -/
+def witnessed (p : Path) :=
+  p.zero || p.pos || p.factor.isSome || p.direction.isSome ||
+    decide (p.pulse false = .hit) || decide (p.pulse true = .hit)
+
+def checked (xs : List Path) (p : Path) : Option Path :=
+  if meets xs && !witnessed p then none else some p
 
 def increasing : Option Term.Fn → Bool
   | some .identity | some .exp | some .tanh | some .sigmoid => true
@@ -95,21 +136,29 @@ def scalar (fn : Option Term.Fn) (xs : List Path) : Path :=
   | [x] => { forget x with
       direction := if increasing fn then trend x else none
       pos := fn == some .sigmoid || fn == some .exp || (fn == some .rsqrt && x.pos && !x.startsZero) }
+  | [x,y] => { inheritPaths xs with
+      pos := fn == some .div && x.pos && y.pos && !y.startsZero
+      startsZero := x.startsZero }
   | _ => inheritPaths xs
 
 def contract (args : List (Bool × Path)) : Path :=
   { inheritPaths (args.map Prod.snd) with
     pos := !args.isEmpty && (args.filter Prod.fst).length ≤ 1 &&
       args.all (fun a => a.1 || a.2.pos)
-    startsZero := args.any (fun a => !a.1 && a.2.startsZero) }
+    startsZero := args.any (fun a => !a.1 && a.2.startsZero)
+    zero := args.any (fun a => !a.1 && a.2.zero)
+    pulse := fun s => if args.all (fun a => decide (a.2.pulse s = .hit)) then .hit else .unknown }
 
 def negate (x : Path) : Path :=
-  { forget x with direction := (trend x).map (!·), factor := x.factor.map (!·), zero := x.zero }
+  { forget x with
+    direction := (trend x).map (!·), factor := x.factor.map (!·), zero := x.zero
+    pulse := fun s => (x.pulse s).keepZero }
 
 def multiply (x y : Path) (leftScalar rightScalar : Bool) : Path :=
   { inheritPaths [x,y] with
     pos := x.pos && y.pos
     startsZero := x.startsZero || y.startsZero
+    pulse := fun s => (x.pulse s).mul (y.pulse s)
     zero := x.zero || y.zero
     factor := x.factor.bind fun s => y.factor.map (· != s)
     total := if leftScalar && x.factor == some false then y.total
@@ -128,15 +177,29 @@ def inside (lo hi : Rat) := decide (0 ≤ lo ∧ lo ≤ hi ∧ hi ≤ 1)
 def move (x : Path) (inserts : Bool) (kept : List Nat) : Option Path :=
   if x.contrast then none
   else if inserts then some (forget x)
-  else some { x with direct := false, total := if kept.contains x.total then x.total else 0 }
+  else some { x with
+    direct := false, total := if kept.contains x.total then x.total else 0
+    pulse := fun s => (x.pulse s).keepZero }
+
+/-- Sufficient inequalities for a rounded half-open interval to omit
+    the first (false) or last (true) source coordinate. -/
+def misses (n : Nat) (lo hi : Rat) (last : Bool) :=
+  n != 0 && inside lo hi &&
+    (if last then decide (n * hi ≤ (n : Rat) - 1) else decide (1 ≤ n * lo))
+
+def crop (x : Path) (n : Nat) (lo hi : Rat) (kept : List Nat) : Option Path := do
+  let y ← move x (!inside lo hi) kept
+  return { y with pulse := fun s =>
+    if x.direct && misses n lo hi s then .quiet else y.pulse s }
 
 /-- All blocks must agree on the low sign. A concatenation has a
     constant positive total on its joined axis only if every block does. -/
 def joined (xs : List Path) (deps : List Nat) (axis : Nat) : Option Path :=
   let x := inheritPaths xs
   let z := xs.all Path.startsZero
-  if x.contrast then none else
+  if x.contrast || (meets xs && !xs.any Path.pos && !xs.all Path.zero) then none else
     some { x with
+      pulse := fun s => if xs.all (fun a => decide (a.pulse s = .quiet)) then .quiet else .unknown
       block := x.block || !deps.isEmpty
       pos := !xs.isEmpty && xs.all Path.pos && (z || !xs.any Path.startsZero)
       startsZero := z
@@ -150,6 +213,7 @@ def reduce (x : Path) (deps : List Nat) (axis : Nat) : Option Path :=
   if x.contrast || (x.block && marked && !x.pos) then none else
     some { x with
       reduced := marked, direct := false, total := 0
+      pulse := fun s => (x.pulse s).keepZero
       factor := if axis != 0 && x.total == axis then some false else none }
 
 /-- Exact extent on a direct input (zero if unknown), and a constancy
@@ -165,6 +229,7 @@ def sumPath (x y : Path) : Path :=
   { inheritPaths [x,y] with
     pos := x.pos && y.pos
     startsZero := x.startsZero && y.startsZero
+    pulse := fun s => (x.pulse s).add (y.pulse s)
     factor := if x.zero then y.factor else if y.zero then x.factor
       else if x.factor == y.factor then x.factor else none
     direction := if fixed x then trend y else if fixed y then trend x
@@ -178,6 +243,13 @@ def route (x y : Path) (left right : List Axis) : Option Path :=
   if !z.reduced || z.factor.isSome || z.direction.isSome then some z
   else if variesApart x left right || variesApart y right left then some { z with contrast := true }
   else none
+
+/-- The verified alternating kernel is a single positive operation.
+    Its input marks and every copied sum inside the schedule survive. -/
+def normalized (xs : List Path) (sums : List (List Nat)) (axis : Nat) : Path :=
+  { inheritPaths xs with
+    reduced := xs.any Path.reduced || sums.any List.isEmpty
+    pos := true, total := axis }
 
 /-- Witness for a lost copy certificate: a newly live parameter whose
     gradient must have passed through this edge. A fork loses the witness. -/

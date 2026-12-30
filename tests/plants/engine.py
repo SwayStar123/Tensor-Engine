@@ -1021,6 +1021,22 @@ def _rejoined_mean(copied=True, opposite=None):
     return g
 
 
+def _contrast_product(second):
+    g = Graph()
+    d, k = g.dim("d", base_size=2), g.dim("one", base_size=1)
+    x = g.input("x", d, encoding="dense")
+
+    def read(i, name):
+        t = g.slice(x, (k,), name + "pick", {0: (Fraction(i, 2), Fraction(i + 1, 2))})
+        copies = g.expand(t, (d,), name + "copies", new=())
+        m = g.feature_reduce(copies, d, k, name + "mean", "mean", (2,), True)
+        neg = g.scale(m, ONE, name + "minus", base_factor=-1.)
+        return g.add(x, g.expand(neg, (d,), name + "shift", new=()), name)
+
+    g.loss(g.mul(read(0, "a"), read(second, "b"), "product"))
+    return zero_at_init(g)
+
+
 def _first_contrast(through_mean, alone=False):
     from tensor_engine.onset import changed_alone
     g = Graph()
@@ -1043,6 +1059,7 @@ STRUCTURE = {
         Plant(lambda: _first_contrast(True, True), lambda: _first_contrast(False, True),
               raises=DerivationError, core=True)),
     "tensor_engine.defn.copy:guard_reductions": (
+        Plant(lambda: _contrast_product(1), lambda: _contrast_product(0), raises=DerivationError, core=True),
         Plant(lambda: zero_at_init(_rejoined_mean(opposite=False)), lambda: zero_at_init(_rejoined_mean(opposite=True)),
               raises=DerivationError, core=True),
         Plant(lambda: _unbuilt(zero_at_init, _rejoined_mean()), lambda: zero_at_init(_rejoined_mean(False)),
