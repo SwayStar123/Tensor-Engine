@@ -1499,7 +1499,7 @@ def _norm_then(g, n, kind="relu", after=True):
     """x → U → +zero bias → norm (positive floor) → A → `kind` [→ B]."""
     x = g.bias(g.linear(g.input("x", g.dim("in")), n, "U"), "zero")
     h = g.norm(x, "feedback", gain=False)
-    a = g.act(g.linear(h, n, "A"), kind)
+    a = g.act(g.linear(h, n, "A"), kind, "gate")
     return x, h, a, g.linear(a, n, "B") if after else a
 
 
@@ -1540,14 +1540,14 @@ def test_a_gate_after_a_norm_needs_a_live_leading_coordinate(cancelled):
         port = term.Input(term.laid_out(a.producer.inputs[0], axes), 0)
         wire, labs = reads.valued(a.producer, term.Defn(term.co("silu", term.co("sub", port, port))), axes=axes)
         vd = ";".join(certificate._size_source(g, certificate._label_size(g, lab)) for lab in labs)
-        lines = _with_fields(lines, a.name, vt=certificate.token(wire), vd=vd)
+        lines = _with_fields(lines, "gate", vt=certificate.token(wire), vd=vd)
     r, = certificate.check([certificate.rebound(e, lines)])
     assert ("A" in r.limit["gradient"][0]) is not cancelled, r.limit
 
 
 @needs_core
 def test_a_floor_at_another_gauge_than_its_moment_refuses():
-    """Which of the floor and the moment dominates is not decided: rsqrt over a summed (n-scale) moment refuses."""
+    """Which of the floor and the moment dominates is not decided: a summed (n-scale) moment plus the floor refuses."""
     from tensor_engine.defn import reads, term
 
     g = Graph()
@@ -1563,7 +1563,7 @@ def test_a_floor_at_another_gauge_than_its_moment_refuses():
     vd = ";".join(certificate._size_source(g, certificate._label_size(g, lab)) for lab in labs)
     edit = _with_fields(e.text.splitlines(), "feedback", vt=certificate.token(wire), vd=vd)
     refused, = certificate.check([certificate.rebound(e, edit)])
-    _limit_refusal(refused, "rsqrt's positive floor is at another gauge than its sum")
+    _limit_refusal(refused, "feedback: a sum of different gauges")
 
 
 @needs_core
@@ -1583,8 +1583,10 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
                  for line in e.text.split("\n")]
         return certificate.check([certificate.rebound(e, lines)])[0].limit
 
-    constant = report.limit
-    assert limit("gaussian") == constant
+    constant, drawn = report.limit, limit("gaussian")
+    assert drawn["forward"] == constant["forward"] and drawn["backward"] == constant["backward"]
+    # A drawn gain is a registered vector; its output cotangent is a transpose with a positive pivot.
+    assert drawn["gradient"] == (("ln",) + constant["gradient"][0], None, "")
     refused = limit("undrawn")["forward"]
     assert refused[:2] == ((), None) and refused[2].endswith("'s init law undrawn is outside the program")
 

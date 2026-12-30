@@ -201,6 +201,7 @@ def Prog.bwdOk (p : Prog) (j : Nat) : Bool :=
 termination_by j
 decreasing_by omega
 
+/-- A live leading coordinate: affine in its last coordinate with a nonzero slope. -/
 def Support.leading : Support → Bool
   | .affine _ => true
   | _ => false
@@ -485,7 +486,7 @@ def Prog.bwdGauge (p : Prog) := p.homog p.forward && p.readout.homog p.forward
     deterministic scalars inherit this property, independently of order and bracketing.
     Products of diffuse factors may also be diffuse; the separate rule-form tie
     restricts consumption to a chain with the compiled readout's scale.
-    A gate needs positive support, not exact homogeneity. -/
+    A gate needs a Gaussian or leading argument (`CotScan.gate`), not exact homogeneity. -/
 def Prog.seedMarked (p : Prog) : GOp → Bool :=
   let rows := p.findRow
   let registered := members (p.mats ++ p.vecs)
