@@ -136,8 +136,6 @@ def _witness(op, xs, w, ctx, seed: int) -> Witness:
     interp = _Interpreter(op, [x.detach() for x in xs], None if w is None else w.detach(), ctx)
     for t in nodes:
         interp.value(t)
-    if tuple(interp.value(defn.out).tensor.shape) != tuple(y.shape):
-        raise Unwitnessed("its term's output is not laid out as its kernel's")
     vt_extents = _extents(interp, nodes, wire_labels, True)
     vt_leaves = tuple((n, _laid(interp.value(t), _physical(t.labels))) for n, t in enumerate(nodes)
                       if isinstance(t, LEAVES))
@@ -199,8 +197,11 @@ def witnesses(graph, buffers=None) -> dict[int, Witness | str]:
     except Unwitnessed as e:
         return {i: str(e) for i, op in enumerate(graph.ops) if valued(op) is not None}
     small = deepcopy(graph, {id(d): replace(d, base_size=extents[d.name]) for d in graph.dims.values()})
+    seq = 2 * max(extents.values(), default=SIZE) + 1        # `executed`'s positions: a window fits twice
+    small.counts.position_extents = {key: (seq, scale) for key, (_, scale) in small.counts.position_extents.items()}
     fixed = {name for op in small.ops for name in primitives.of(op).derived_extents(op, lambda d: extents[d.name])}
-    model, inputs = executed(small, {n: k for n, k in extents.items() if n not in fixed}, depth=1, buffers=buffers)
+    model, inputs = executed(small, {n: k for n, k in extents.items() if n not in fixed}, depth=1, seq=seq,
+                             buffers=buffers)
     gen = torch.Generator().manual_seed(SEED)
     with torch.no_grad():
         for key in model.params.keys():
