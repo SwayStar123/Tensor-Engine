@@ -1140,7 +1140,7 @@ def _head_read(g):
     supplied = {p: Rule(p, "check", Mono(), Mono(), Mono(), Mono(), role=r, stock=None, status=Status.STEPPED)
                 for p, r in parameter_roles(g).items()}
     model = GraphModel(g, None, supplied, Shape({"d": 3, "n": 8}, {"width": 1.}, {}))
-    (v,), _ = model(None, inputs={"x": torch.randn(1, 2, 3)})
+    (v, *_), _ = model(None, inputs={"x": torch.randn(1, 2, 3)})
     grad, = torch.autograd.grad(v.sum(), model.params[model.key("head", 0)])
     return grad, parameterize(derive_for(g, ADAM), ADAM)["head"]
 
@@ -1202,3 +1202,35 @@ def test_a_stream_name_can_refer_to_two_executed_values(late):
     (v,), _ = m(None, inputs={"y": torch.ones(1, 2, 3), "h": torch.ones(1, 2, 3)})
     assert (v == int(late)).all()
     assert ("out" in zero_values(g)) == (not late)
+
+
+def test_a_shared_input_does_not_make_a_valid_zero_depend_on_an_unsupported_sibling():
+    g = Graph()
+    d, n = g.dim("d", base_size=3), g.dim("n", base_size=8, width=1)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 2, d)
+    h = g.linear(x, n, "W")
+    diff = g.add(h, g.scale(h, Mono(), base_factor=-1.), "diff")
+    g.loss(g.linear(diff, d, "head"), MSE)
+    g.loss(g.spatial_transform(x, "pad", ("pad", (0, 0, 1, 1), 1.), input_shape=x.layout), MSE)
+    grad, rule = _head_read(g)
+    assert not grad.any() and any("identically zero" in why for why in rule.refused)
+
+
+def test_overflow_does_not_silently_discard_a_refusal():
+    g = Graph()
+    d, n = g.dim("d", base_size=3), g.dim("n", base_size=8, width=1)
+    xs = [g.input(f"x{i}", d, encoding="dense") for i in range(33)]
+
+    def total(terms, name):
+        h = terms[0]
+        for j, t in enumerate(terms[1:]):
+            h = g.add(h, t, f"{name}{j}")
+        return h
+
+    a, b = total(xs, "left"), total(xs[::-1], "right")
+    diff = g.add(a, g.scale(b, Mono(), base_factor=-1.), "diff")
+    g.loss(g.linear(diff, n, "head"), MSE)
+    from tensor_engine.affine_lineage import identically_zero
+    assert identically_zero(diff)  # original refusal witness, not evidence of a zero pullback
+    assert parameterize(derive_for(g, ADAM), ADAM)["head"].refused
