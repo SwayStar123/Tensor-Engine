@@ -346,16 +346,6 @@ theorem blockFans_spec {ax : Nat → Option Ax} {ls : List Nat} {o b a : Nat} (h
     cases h
   · cases h
 
-theorem blockFans_mem {ax : Nat → Option Ax} {ls : List Nat} {o b a : Nat} (h : blockFans ax ls = some (o, b, a)) :
-    o ∈ ls ∧ b ∈ ls ∧ a ∈ ls ∧ ∀ l ∈ ls, ax l ≠ some Ax.unit → l = o ∨ l = b ∨ l = a := by
-  obtain ⟨hf, -⟩ := blockFans_spec h
-  have hmem : ∀ l, l ∈ ls.filter (ax · != some Ax.unit) ↔ l = o ∨ l = b ∨ l = a := by
-    intro l
-    rcases hf with hf | hf | hf <;> rw [hf] <;> simp <;> tauto
-  refine ⟨(List.mem_filter.1 ((hmem o).2 (by simp))).1, (List.mem_filter.1 ((hmem b).2 (by simp))).1,
-    (List.mem_filter.1 ((hmem a).2 (by simp))).1,
-    fun l hl hu => (hmem l).1 (List.mem_filter.2 ⟨hl, by simpa using hu⟩)⟩
-
 theorem coordWith_unique {ax : Nat → Option Ax} {r : Ax} {ls : List Nat} {l : Nat} (hl : l ∈ ls)
     (hax : ax l = some r) (hu : ∀ l' ∈ ls, ax l' = some r → l' = l) (c : Coord) :
     coordWith ax r ls (ls.map c) = c l := by
@@ -1505,14 +1495,6 @@ theorem block_ok {C : Ctx} {ls args : List Nat} {a lf w : Nat} {band : Bool} {q 
       · refuse h
     next => simp at h
   next => refuse h
-
-theorem other_eq {args : List Nat} {a lf : Nat} (h : args = [a, lf] ∨ args = [lf, a]) : Ctx.other args lf = a := by
-  rcases h with rfl | rfl
-  · by_cases hal : a = lf
-    · subst hal
-      simp [Ctx.other]
-    · simp [Ctx.other, List.erase_cons, beq_false_of_ne hal]
-  · simp [Ctx.other]
 
 theorem getD_map_g {js : Array Nat} {r : Nat} (hr : r < js.size) : (js.map Expr.g).getD r (.lit 0) = .g (js.getD r 0) := by
   simp [Array.getD_eq_getD_getElem?, hr]
