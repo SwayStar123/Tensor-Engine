@@ -1058,3 +1058,42 @@ def test_marked_contrasts_need_a_common_contraction_witness(other):
     else:
         with pytest.raises(DerivationError, match="copied reduction"):
             onset(g)
+
+
+def test_a_marked_contrast_cannot_be_gated_by_an_unmarked_complement():
+    def example(model):
+        return (torch.arange(30.).reshape(5, 3, 2) / 16 - 1,)
+
+    class Gate(nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.n = n
+            self.head = nn.Linear(2, 3, bias=False)
+
+        def forward(self, x):
+            m = x[..., :1].expand(-1, -1, self.n).mean(-1, keepdim=True)
+            return self.head((x - m) * (x - x[..., 1:]))
+
+    model = Gate(2)
+    _loss(model(*example(model))).backward()
+    assert not model.head.weight.grad.count_nonzero()
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(trace(Gate, example, (2, 4), {"x": "BTF"}, objective=CROSS_ENTROPY).graph)
+
+
+def test_disjoint_copied_paths_without_an_addition():
+    from tensor_engine.exponents import ONE
+
+    x = torch.arange(15.).reshape(5, 3, 1)
+    m = x.expand(-1, -1, 2).mean(-1, keepdim=True)
+    t = torch.cat((m, 0. * x), dim=-1)
+    assert t.count_nonzero() and not _head_live(t * t.roll(1, -1))
+    g = Graph()
+    d, k = g.dim("d", base_size=2), g.dim("one", base_size=1)
+    x = g.input("x", k, encoding=DENSE)
+    m = g.feature_reduce(g.expand(x, (d,), "copies", new=()), d, k, "mean", "mean", (2,), True)
+    t = g.concat([m, g.scale(x, ONE, "zero", base_factor=0.)], (d,), "joined")
+    r = g.spatial_transform(t, "roll", ("roll", (1,), (2,)), input_shape=("batch", 3, d))
+    g.loss(g.linear(g.mul(t, r, "gate"), g.dim("classes"), "head"), CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(g)
