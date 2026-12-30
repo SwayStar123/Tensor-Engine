@@ -6112,18 +6112,22 @@ def unstepped_graph(graph: Graph, init: dict | None
     reliance = invariant_reliance(graph, zero=zero)
     zeros = zero_params(graph, zero)
     g = copy.deepcopy(graph)
+    by_param = _by_parameter(g)
+    dropped = set()
     for name in ignored:
-        if name not in zeros or _forward_free(g, name):
+        if name not in zeros or _forward_free(g, by_param[name]):
             g.params[name].trainable = False
             continue
-        for op in [op for op in g.ops if op.param is not None and op.param.name == name]:
+        for op in by_param[name]:
             if len(op.inputs) != 1 or op.inputs[0].dims != op.output.dims \
                     or not primitives.of(op).rescaling(op).param_summand:
                 onset(graph, zero)      # an exact degeneracy at init it causes (a zero ranking) is the reason, if any
                 raise DerivationError(f"{name}: zero at init with an identically zero gradient, but {op.kind} "
                                       f"{op.output.name!r} is not the identity at a zero parameter")
-            _bypass(g, op)
+            dropped.add(op)
         del g.params[name]
+    if dropped:
+        _bypass(g, dropped)
     cut, through = gradient_cut(graph), invariances(graph, dominated=eps_dominated(graph, zero)).reliance
     return _refreshed(g, init), unreached, {
         name: () if name in cut else (LOSS_INVARIANT_PARAMETER, *reliance[name])
@@ -6145,34 +6149,49 @@ def _refreshed(graph: Graph, init: dict | None) -> Graph:
     return graph
 
 
-def _forward_free(graph: Graph, name: str) -> bool:
-    """Whether no op's output depends on the parameter ``name``: each op reading it is flat in it at any inputs
-    (`Primitive.flat_at`)."""
-    return all(primitives.of(op).flat_at(op, [None] * len(op.inputs), graph)[1]
-               for op in graph.ops if op.param is not None and op.param.name == name)
+def _by_parameter(graph: Graph) -> dict[str, list[Op]]:
+    uses = defaultdict(list)
+    for op in graph.ops:
+        if op.param is not None:
+            uses[op.param.name].append(op)
+    return uses
 
 
-def _bypass(g: Graph, op: Op) -> None:
-    """Drops ``op`` from ``g``, its readers reading its input instead."""
-    x, y = op.inputs[0], op.output
-    for reader in g.ops:
-        reader.inputs = tuple(x if t is y else t for t in reader.inputs)
-    g.loss_inputs = [x if t is y else t for t in g.loss_inputs]
-    if y in g.objectives:
-        if x in g.objectives:
-            raise DerivationError(f"{op.output.name}: bypassing it makes {x.name} two loss boundaries")
-        g.objectives[x] = g.objectives.pop(y)
-    g.return_inputs = [x if t is y else t for t in g.return_inputs]
-    g.unit_tensors = [t for t in g.unit_tensors if t is not y]
-    g.ops.remove(op)
-    del g.tensors[y.name]
+def _forward_free(graph: Graph, uses: list[Op]) -> bool:
+    """Every use is flat in the parameter at all inputs."""
+    return all(primitives.of(op).flat_at(op, [None] * len(op.inputs), graph)[1] for op in uses)
+
+
+def _bypass(g: Graph, dropped: set[Op]) -> None:
+    """Resolve each identity to its first surviving ancestor in topological order."""
+    redirects = {}
+    kept = []
+    for op in g.ops:
+        op.inputs = tuple(redirects.get(t, t) for t in op.inputs)
+        if op not in dropped:
+            kept.append(op)
+            continue
+        x, = op.inputs
+        y = op.output
+        redirects[y] = x
+        if y in g.objectives:
+            if x in g.objectives:
+                raise DerivationError(f"{y.name}: bypassing it makes {x.name} two loss boundaries")
+            g.objectives[x] = g.objectives.pop(y)
+        del g.tensors[y.name]
+        g.base_uses.pop(y.name, None)
+    g.ops = kept
+    g.loss_inputs = [redirects.get(t, t) for t in g.loss_inputs]
+    g.return_inputs = [redirects.get(t, t) for t in g.return_inputs]
+    g.unit_tensors = [t for t in g.unit_tensors if t not in redirects]
 
 
 def _check_frozen(graph: Graph, zero) -> None:
     """A frozen zero-initialised parameter is identically zero (unless pretrained): nothing can be derived for it,
     unless no output depends on it (`_forward_free`)."""
+    by_param = _by_parameter(graph)
     dead = sorted(name for name in zero if not graph.params[name].trainable and not graph.params[name].pretrained
-                  and not _forward_free(graph, name))
+                  and not _forward_free(graph, by_param[name]))
     if dead:
         raise DerivationError(f"frozen parameters {dead} are zero-initialised, hence identically zero; "
                               "remove them from the graph (a zero bias) or give them a nonzero init")

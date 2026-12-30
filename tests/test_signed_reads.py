@@ -283,7 +283,7 @@ def test_an_inexact_product_does_not_fuse_to_an_exact_opposite():
     assert d.params["W.weight"].grad == Mono() and parameterize(d, ADAM)["W.weight"].lr is not None
 
 
-@pytest.mark.parametrize("factor, shifted", [(1, False), (2, False), (1, True), (1, "conjugate")])
+@pytest.mark.parametrize("factor, shifted", [(1, False), (2, False), (1, True), (1, "conjugate"), (1, "period")])
 def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeypatch):
     from tensor_engine import CoreUnavailableWarning, rule_memo
     from tensor_engine.onset import invariances
@@ -291,11 +291,14 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
     class Shared(nn.Module):
         def __init__(self, width):
             super().__init__()
-            self.V = nn.Linear(width, width, bias=False)
-            self.b = nn.Parameter(torch.randn(width))
+            features = 3 if shifted == "period" else width
+            self.V = nn.Linear(width, features, bias=False)
+            self.b = nn.Parameter(torch.randn(features))
 
         def forward(self, x, y):
             a, b = x + self.b, self.V(y) + self.b
+            if shifted == "period":
+                return a - b.roll(3, -1)
             if shifted == "conjugate":
                 return a.flip(-1).roll(1, -1) - b.roll(-1, -1).flip(-1)
             if shifted:
@@ -303,7 +306,7 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
             return a - factor * b.transpose(1, 2)
 
     def inputs(m):
-        return tuple(torch.randn(2, 3, 3, m.b.numel()) for _ in range(2))
+        return torch.randn(2, 3, 3, m.b.numel()), torch.randn(2, 3, 3, m.V.in_features)
 
     m = Shared(8)
     out = m(*inputs(m))
@@ -417,3 +420,37 @@ def test_independent_shared_joins_charge_all_owners():
         assert result.params[name].grad == Mono()
         assert {t for s in result.param_stated[name] if s.name == "consumer-sum noncancellation"
                 for t in s.at} == owners
+
+
+def test_cancelled_zero_bias_chain_is_bypassed_as_a_whole():
+    from tensor_engine import Graph
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 4, d)
+    z = x
+    for i in range(24):
+        z = g.bias(z, f"b{i}")
+    g.return_inputs.append(z)
+    flipped = g.spatial_transform(z, "reverse", ("roll", (None,), (1,)), input_shape=x.layout)
+    g.loss(g.add(z, g.scale(flipped, Mono(), base_factor=-1), "delta"), MSE)
+    stepped, _, reasons = solve.unstepped_graph(g)
+    assert set(reasons) == set(g.params) and not stepped.params
+    assert stepped.return_inputs == [stepped.tensors["x"]]
+    assert stepped.tensors["reverse"].producer.inputs == (stepped.tensors["x"],)
+
+
+def test_integer_coefficients_agree_in_both_directions():
+    from tensor_engine import Graph, affine_lineage
+    from tensor_engine.defn.signed_reads import cancelled
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    large = g.scale(x, Mono(), "large", base_factor=2**53 + 1)
+    opposite = g.scale(x, Mono(), "opposite", base_factor=-(2**53))
+    residual = g.add(large, opposite, "residual")
+    g.loss(residual, MSE)
+    assert list(affine_lineage.terms(residual, lambda _: False).values()) == [1]
+    assert x not in cancelled(g).tensors

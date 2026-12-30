@@ -4,12 +4,12 @@ A node lists its consumers. Losses and any unmodelled use start fresh, arbitrary
 cotangents; only the core composes the maps or combines paths.
 """
 from collections import defaultdict
-from fractions import Fraction
 from typing import NamedTuple
 
 from .. import core, rule_memo
 from ..exponents import ONE
 from . import term
+from .entrywise import coefficient
 from .memo import term_for
 from .reads import _degree_kernel, _literal
 from .run import is_run
@@ -19,9 +19,9 @@ def _scalar(op, definition, t):
     if type(t) is term.Fac and op.has_factor:
         base = op.attrs.get("base_factor", 1.)
         if _literal(base):
-            return f"fac {int(op.factor == ONE)} {int(bool(definition.normalise))} {core._fraction(Fraction(base))}"
+            return f"fac {int(op.factor == ONE)} {int(bool(definition.normalise))} {core._fraction(coefficient(base))}"
     if type(t) is term.Const and not t.labels and t.table is None and _literal(t.value):
-        return "lit " + core._fraction(Fraction(t.value))
+        return "lit " + core._fraction(coefficient(t.value))
     return "_"
 
 
@@ -64,7 +64,9 @@ def _instruction(op, definition, ids, t, i):
         if type(ix) is term.Drop:
             return f"drop {ids[ix.axis]}"
         if type(ix) is term.Mod and ix.extent is None and type(ix.shift) is int:
-            return f"roll {ids[ix.axis]} {ids[ix.out]} {core._integer(ix.shift)}"
+            lab = ix.axis
+            period = lab.dim.extent if lab.dim is not None and lab.extent == "infer" else None
+            return f"roll {ids[lab]} {ids[ix.out]} {period or 0} {core._integer(ix.shift)}"
         if type(ix) in (term.Mod, term.Gat):
             data = "0"
             if type(ix) is term.Gat and isinstance(ix.ids, slice):

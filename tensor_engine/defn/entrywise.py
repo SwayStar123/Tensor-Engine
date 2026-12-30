@@ -5,7 +5,7 @@ import math
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache
-from numbers import Real
+from numbers import Rational, Real
 
 from .. import core
 from ..exponents import ONE, Mono
@@ -37,6 +37,11 @@ class Program:
         return Jet(values[:DEGREE + 1], values[DEGREE + 1:], None if order == "_" else int(order))
 
 
+def coefficient(value):
+    """Preserve integers and fractions, including those not representable in binary64."""
+    return Fraction(value if isinstance(value, Rational) else float(value))
+
+
 @fact
 def _wire(out):
     """Opaque instructions keep their operands: a factor inside one is not an output factor."""
@@ -51,7 +56,7 @@ def _wire(out):
             return "fac"
         if (isinstance(t, term.Const) and not t.labels and t.like is None and t.table is None
                 and isinstance(t.value, Real) and math.isfinite(t.value)):
-            return "lit " + core._fraction(t.value if isinstance(t.value, Fraction) else Fraction(float(t.value)))
+            return "lit " + core._fraction(coefficient(t.value))
         if isinstance(t, term.Stop):
             return f"stop {index[t.arg]}"
         if isinstance(t, term.Co):
@@ -86,7 +91,7 @@ def program(op, out):
     if not math.isfinite(base):
         return Program()
     power = op.attrs.get("factor")
-    q = base if isinstance(base, Fraction) else Fraction(float(base))
+    q = coefficient(base)
     wire = _wire(out)
     whole, scalar, exact, slot, *gain = _reply(
         f"scalar.map {core._fraction(q)} {int(power is not None)} {int(power == ONE)} {wire}")

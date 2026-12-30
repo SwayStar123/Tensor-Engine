@@ -6,7 +6,7 @@ import TensorEngine.Core.Protocol
 namespace TensorEngine.Core.SignedReads
 
 inductive Unary where
-  | reverse | roll (shift : Int) | opaqueMap (node : Nat)
+  | reverse | roll (period : Nat) (shift : Int) | opaqueMap (node : Nat)
   deriving DecidableEq
 
 /-- One input coordinate: zero (a dropped singleton) or an output slot, followed
@@ -24,13 +24,16 @@ def reflect : List Unary → List Unary
   | .reverse :: rest => rest
   | xs => .reverse :: xs
 
-def shift (s : Int) (xs : List Unary) := if s = 0 then xs else .roll s :: xs
+def shift (n : Nat) (s : Int) (xs : List Unary) :=
+  let t := s % (n : Int)  -- zero is the unknown period: s % 0 = s
+  if t = 0 then xs else .roll n t :: xs
 
 def push : Unary → List Unary → List Unary
-  | .reverse, .roll s :: rest => shift (-s) (reflect rest)
+  | .reverse, .roll n s :: rest => shift n (-s) (reflect rest)
   | .reverse, xs => reflect xs
-  | .roll s, .roll t :: rest => shift (s+t) rest
-  | .roll s, xs => shift s xs
+  | .roll n s, .roll m t :: rest =>
+    if n = m then shift n (s+t) rest else shift n s (.roll m t :: rest)
+  | .roll n s, xs => shift n s xs
   | u, xs => u :: xs
 
 def chain (a b : List Unary) := a.foldr push b
@@ -43,12 +46,12 @@ def Axis.through (p : Projection) (a : Axis) : Axis :=
     bounds are not integers (in particular the end is not a literal -1). -/
 inductive Index where
   | other
-  | roll (shift : Int)
+  | roll (period : Nat) (shift : Int)
   | slice (start stop step : Option Int)
   deriving DecidableEq
 
 def Index.symbol (j : Nat) : Index → Unary
-  | .roll s => .roll s
+  | .roll n s => .roll n s
   | .slice none none (some (-1)) => .reverse
   | _ => .opaqueMap j
 
@@ -197,7 +200,7 @@ def instruction : Parser (Option Rule) := do
   | "storage" =>
     return some (.storage ⟨← ids, ← ids, ← ids, ← nat, ← flag, ← flag, ← flag, ← flag, ← flag⟩)
   | "roll" =>
-    return some (.gather (← nat) (some (← nat)) (.roll (← int)))
+    return some (.gather (← nat) (some (← nat)) (.roll (← nat) (← int)))
   | "gather" =>
     let axis ← nat
     let target ← nat

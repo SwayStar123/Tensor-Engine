@@ -21,9 +21,14 @@ def rotate (s : Int) (x : Entry) : Entry :=
   let i := ((Int.ofNat x.1 - s) % Int.ofNat n).toNat
   (i, n - 1 - i)
 
+/-- At a declared period only coordinates of that size occur; extend by
+    identity elsewhere. Period zero leaves the size free. -/
+def rotateAt (n : Nat) (s : ℤ) (x : Entry) : Entry :=
+  if n = 0 ∨ n = x.1 + x.2 + 1 then rotate s x else x
+
 def action : Unary → Entry → Entry
   | .reverse => Prod.swap
-  | .roll s => rotate s
+  | .roll n s => rotateAt n s
   | .opaqueMap j => move j
 
 def coordinate (x : Coord) (a : Axis) : Entry :=
@@ -64,7 +69,7 @@ def sample (e : Edge) (x : Coord) : Coord :=
       let y := (t.map atLabel).getD 0
       if l = k then match r with
         | .slice none none (some (-1)) => y.swap
-        | .roll s => rotate s y
+        | .roll n s => rotateAt n s y
         | _ => move e.consumer y
       else atLabel l
     | _ => atLabel l
@@ -129,15 +134,18 @@ private theorem rotate_zero (x : Entry) : rotate 0 x = x := by
   apply Prod.ext <;> simp only [rotate, Int.ofNat_eq_natCast, sub_zero, Nat.cast_add, Nat.cast_one,
     Int.emod_eq_of_lt (by omega : (0 : ℤ) ≤ ↑x.1) (by omega : (x.1 : ℤ) < x.1+x.2+1)] <;> omega
 
+private theorem rotate_size (s : ℤ) (x : Entry) :
+    (rotate s x).1 + (rotate s x).2 + 1 = x.1 + x.2 + 1 := by
+  let n : ℤ := x.1 + x.2 + 1
+  have hi := Int.emod_lt_of_pos ((x.1 : ℤ) - s) (show 0 < n by unfold n; omega)
+  unfold n at *
+  simp only [rotate, Int.ofNat_eq_natCast, Nat.cast_add, Nat.cast_one]
+  omega
+
 private theorem rotate_add (s t : ℤ) (x : Entry) : rotate (s+t) x = rotate s (rotate t x) := by
   let n : ℤ := x.1 + x.2 + 1
   have hn : 0 < n := by unfold n; omega
   have lo := Int.emod_nonneg ((x.1 : ℤ) - t) (by omega : n ≠ 0)
-  have hi := Int.emod_lt_of_pos ((x.1 : ℤ) - t) hn
-  have size : (rotate t x).1 + (rotate t x).2 + 1 = x.1 + x.2 + 1 := by
-    unfold n at *
-    simp only [rotate, Int.ofNat_eq_natCast, Nat.cast_add, Nat.cast_one]
-    omega
   have first : ((rotate t x).1 : ℤ) = ((x.1 : ℤ) - t) % n := by
     unfold n at *
     simp only [rotate, Int.ofNat_eq_natCast, Nat.cast_add, Nat.cast_one]
@@ -145,7 +153,7 @@ private theorem rotate_add (s t : ℤ) (x : Entry) : rotate (s+t) x = rotate s (
   have eq : ((x.1 : ℤ) - (s + t)) % n = (((x.1 : ℤ) - t) % n - s) % n := by
     rw [show (x.1 : ℤ) - (s+t) = x.1 - t - s by omega, Int.emod_sub_emod]
   conv_lhs => unfold rotate
-  conv_rhs => rw [rotate, size]
+  conv_rhs => rw [rotate, rotate_size]
   simp only [Int.ofNat_eq_natCast, first, Nat.cast_add, Nat.cast_one]
   rw [eq]
 
@@ -165,30 +173,55 @@ private theorem rotate_reverse (s : ℤ) (x : Entry) :
   unfold n at *
   omega
 
+private theorem rotateAt_mod (n : Nat) (s : ℤ) (x : Entry) :
+    rotateAt n (s % n) x = rotateAt n s x := by
+  unfold rotateAt
+  split
+  · rename_i h
+    rcases h with rfl | rfl
+    · simp
+    · simp only [rotate, Int.ofNat_eq_natCast, Int.sub_emod_emod]
+  · rfl
+
+private theorem rotateAt_add (n : Nat) (s t : ℤ) (x : Entry) :
+    rotateAt n (s+t) x = rotateAt n s (rotateAt n t x) := by
+  by_cases h : n = 0 ∨ n = x.1 + x.2 + 1 <;> simp [rotateAt, h, rotate_add, rotate_size]
+
+private theorem rotateAt_reverse (n : Nat) (s : ℤ) (x : Entry) :
+    rotateAt n (-s) x.swap = (rotateAt n s x).swap := by
+  simp only [rotateAt, rotate_reverse, Prod.fst_swap, Prod.snd_swap, Nat.add_comm x.2 x.1]
+  split <;> rfl
+
 private theorem reflect_ok (xs : List Unary) (x : Entry) :
     (reflect xs).foldr (action move) x = (xs.foldr (action move) x).swap := by
   cases xs with
   | nil => rfl
   | cons u us => cases u <;> rfl
 
-private theorem shift_ok (s : ℤ) (xs : List Unary) (x : Entry) :
-    (shift s xs).foldr (action move) x = rotate s (xs.foldr (action move) x) := by
+private theorem shift_ok (n : Nat) (s : ℤ) (xs : List Unary) (x : Entry) :
+    (shift n s xs).foldr (action move) x = rotateAt n s (xs.foldr (action move) x) := by
+  rw [← rotateAt_mod n s]
   unfold shift
+  dsimp only
   split
-  · subst s
-    rw [rotate_zero]
+  · rename_i h
+    simp [h, rotateAt, rotate_zero]
   · rfl
 
 private theorem pushed (u : Unary) (xs : List Unary) (x : Entry) :
     (push u xs).foldr (action move) x = action move u (xs.foldr (action move) x) := by
   unfold push
   split
-  · rw [shift_ok, reflect_ok, rotate_reverse]
+  · rw [shift_ok, reflect_ok, rotateAt_reverse]
     rfl
   · rw [reflect_ok]
     rfl
-  · rw [shift_ok, rotate_add]
-    rfl
+  · split
+    · subst_vars
+      rw [shift_ok, rotateAt_add]
+      rfl
+    · rw [shift_ok]
+      rfl
   · rw [shift_ok]
     rfl
   · rfl
