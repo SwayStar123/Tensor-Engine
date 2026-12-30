@@ -260,6 +260,65 @@ theorem evalR_canon {e : Exp} (h : Exp.Canon e) (y : ℕ → ℝ) : evalR (unkno
 
 /-! ### The rules on the compiled ops -/
 
+theorem fieldsOf_fields {c : Cert} {k : ℕ} {call : Call} {g : GOp} {f : Protocol.Fields} {own : Own}
+    (h : fieldsOf c k call = .ok (g, f, own)) : ∃ fac aa, f = callFields c g call fac aa := by
+  unfold fieldsOf at h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (simp only [Except.ok.injEq, Prod.mk.injEq] at h
+       obtain ⟨rfl, rfl, -⟩ := h
+       exact ⟨_, _, rfl⟩)
+
+theorem fieldsOf_op {c : Cert} {k : ℕ} {call : Call} {g : GOp} {f : Protocol.Fields} {own : Own}
+    (h : fieldsOf c k call = .ok (g, f, own)) : c.ops[call.op]? = some g := by
+  unfold fieldsOf at h
+  cases hg : c.ops[call.op]? with
+  | none => simp [hg, Option.elim, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+  | some g' =>
+    simp only [hg, Option.elim, bind, Except.bind, pure, Except.pure] at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (simp only [Except.ok.injEq, Prod.mk.injEq] at h
+         rw [h.1])
+
+theorem opInfo_fields {f : Protocol.Fields} {op : OpInfo} (h : Protocol.opInfo f = .ok op) :
+    op.kind = Protocol.str f "kind" ∧ op.fn = Protocol.str f "fn" ∧ Protocol.mono f "pin" = .ok op.paramFanIn ∧
+      Protocol.mono f "pout" = .ok op.paramFanOut := by
+  unfold Protocol.opInfo at h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (simp only [Except.ok.injEq] at h
+       subst h
+       simp_all)
+
+/-- A call reads a field its op sets as the op's. -/
+theorem callFields_lookup {c : Cert} {g : GOp} {call : Call} {fac aa k v : String} (hk : k ≠ "selects")
+    (hr : k ≠ "read_share") (h : Protocol.lookupField g.fields k = some v) :
+    Protocol.lookupField (callFields c g call fac aa) k = some v := by
+  unfold Protocol.lookupField at h ⊢
+  obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.1 h
+  simp only [callFields, List.cons_append]
+  rw [List.find?_cons_of_neg (by simpa using hk.symm)]
+  cases c.readShare g with
+  | none => simp only [Option.map_none, Option.toList_none, List.nil_append, List.find?_append, hp, Option.some_or,
+      Option.map_some]
+  | some e =>
+    simp only [Option.map_some, Option.toList_some, List.cons_append]
+    rw [List.find?_cons_of_neg (by simpa using hr.symm)]
+    simp only [List.find?_append, List.find?_nil, Option.none_or, hp, Option.some_or, Option.map_some]
+
+theorem lookup_of_str {fs : Protocol.Fields} {k d v : String} (h : Protocol.str fs k d = v) (hv : v ≠ d) :
+    Protocol.lookupField fs k = some v := by
+  unfold Protocol.str at h
+  cases hl : Protocol.lookupField fs k with
+  | none => simp [hl] at h; exact absurd h.symm hv
+  | some w => simp_all
+
 /-! ### Rows that are one term -/
 
 /-- A gradient row with no fan-in sum on its chain: the readout's seed, a backward G-var on a chain, or a VJP of one
