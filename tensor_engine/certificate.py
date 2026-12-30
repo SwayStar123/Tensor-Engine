@@ -26,6 +26,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from numbers import Rational
 from operator import index
 from typing import TYPE_CHECKING
 
@@ -145,10 +146,10 @@ def _const_start(p) -> str:
         return "1"
     if p.init_law != "const":
         return "-"
-    try:
-        return str(Fraction(p.init_constant))
-    except (TypeError, ValueError, OverflowError):
+    c = p.init_constant
+    if not isinstance(c, (Rational, float)) or (isinstance(c, float) and not math.isfinite(c)):
         return "-"
+    return str(Fraction(c))
 
 
 def _loss_law(graph, op) -> tuple[str, str]:
@@ -339,13 +340,13 @@ def _count_sources(graph):
                 yield f"position {t.name}[{i}]", scale
     for op in graph.ops:
         out = op.output.name
-        if op.attrs.get("uses") is not None:
+        if op.param is not None:
             yield f"{out} uses", op.attrs["uses"]
         # OpInfo's dimension-valued counts. The reduction domain has its own factors in vs.
         for key, value in op.attrs.items():
             if isinstance(value, Dim) and key != "over":
                 yield f"{out} {key}", value
-        for d in op.attrs.get("targets") or ():
+        for d in primitives.of(op).target_dims(op):
             yield f"{out} target {d.name}", d
         if op.param is not None:
             for d in op.param.group_dims:
@@ -386,12 +387,9 @@ def _count_line(graph):
 
 def _factor_base(value) -> str:
     """Exact scalar supplied to GraphModel.factor, or the unknown wire value."""
-    if type(value) not in (int, float, Fraction):
+    if type(value) not in (int, float, Fraction) or (isinstance(value, float) and not math.isfinite(value)):
         return "_"
-    try:
-        return str(Fraction(value))
-    except (ValueError, OverflowError):
-        return "_"
+    return str(Fraction(value))
 
 
 def _fan_fields(op: Op, reads: dict[str, str] | None, graph, axes: str) -> dict[str, str]:

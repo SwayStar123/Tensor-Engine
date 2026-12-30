@@ -113,7 +113,7 @@ PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 def sequence_uses(op) -> Mono:
     """A use's hard count per example: its ``uses`` (positions x broadcast copies) without its batch factor
     (`graph.use_batch`)."""
-    return op.attrs.get("uses", ONE) - use_batch(op)
+    return op.attrs["uses"] - use_batch(op)
 
 
 def lookup_ids(t) -> Mono:
@@ -197,7 +197,7 @@ def step_positions(graph, *, stated: list[Stated] | None = None) -> frozenset[st
                     return None
                 if 0 < len({s[1] for s in group if s[0] == "in"}) < len(op.inputs):
                     indirect.update(dim.size.axes)
-        count = op.attrs.get("uses", ONE)
+        count = op.attrs["uses"]
         if count is None:                   # no parameter use (a parameter-free residual)
             continue
         if not is_mono(count):
@@ -771,7 +771,7 @@ def _param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
             continue
         support = primitive.gradient_support(op)
         supports.setdefault(name, []).append(support)
-        count = op.attrs.get("uses", ONE)
+        count = op.attrs["uses"]
         if not ONE.le(count):
             raise ValueError(
                 f"parameter {name!r}, {op.kind} {op.output.name}: hard use count {count} "

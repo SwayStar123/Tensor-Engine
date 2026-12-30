@@ -6866,7 +6866,7 @@ class _Builder:
                 self.record_rms(y, n, path)
         feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
         if affine:
-            y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
+            y.producer.attrs["uses"] = (y.producer.attrs["uses"]
                                         + self.parameter_uses(n.name, feature_axis=feature_axes))
         if getattr(mod, "bias", None) is not None:
             y = self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, feature_axes, dims=gain_dims,
@@ -7011,7 +7011,7 @@ class _Builder:
                         param_name=name if weight is not None else None, channel_axis=executed[1])
         channel = executed[1]
         if weight is not None:
-            y.producer.attrs["uses"] = y.producer.attrs.get("uses", ONE) + self.parameter_uses(n.name, feature_axis=1)
+            y.producer.attrs["uses"] = y.producer.attrs["uses"] + self.parameter_uses(n.name, feature_axis=1)
             self.parameter_use(y, weight)
         if bias is not None:
             y = self.parameter_bias(n, y, bias, n.name, 1, dims=channels, channel_axis=channel)
@@ -7592,7 +7592,7 @@ class _Builder:
                 self.record_rms(output, n1)
             if gain:
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
-                output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
+                output.producer.attrs["uses"] = (output.producer.attrs["uses"]
                                                  + self.parameter_uses(n1.name, feature_axis=feature_axes))
                 self.parameter_use(output, weight)
             bias_node = node_argument(n1, "bias", 3) if is_layer_norm else n1.kwargs.get("bias")
@@ -8828,7 +8828,7 @@ class _Builder:
                 self.traced.parameter_layouts[gathered.param] = "broadcast"     # rows flattened into one
             output = self.g.score_bias(scores, name, rows, table.tolist(), dims,
                                        zero_init=self.is_zero(gathered.param), param_name=gathered.param)
-            output.producer.attrs["uses"] = output.producer.attrs.get("uses", ONE) + uses
+            output.producer.attrs["uses"] = output.producer.attrs["uses"] + uses
             return output
         return add, visible, fills
 
@@ -9249,7 +9249,7 @@ class _Builder:
                 if not dims:
                     self.preserve_scalar_storage(output.producer, c.param)
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
-                output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
+                output.producer.attrs["uses"] = (output.producer.attrs["uses"]
                                                  + self.parameter_uses(n.name, feature_axis=feature_axes))
                 if order is not None:
                     output = self.g.reshape(output, self.feat_dims(x.axes), n.name + "_gain_restore",
@@ -9350,7 +9350,7 @@ class _Builder:
         output = self.g.lerp(a.tensor, b.tensor, n.name, w.param)
         self.preserve_scalar_storage(output.producer, w.param)
         feature_axes = tuple(i for i, axis in enumerate(a.axes) if axis.role == "feat")
-        output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
+        output.producer.attrs["uses"] = (output.producer.attrs["uses"]
                                          + self.parameter_uses(n.name, feature_axis=feature_axes))
         return replace(a, tensor=self.parameter_use(output, w))
 

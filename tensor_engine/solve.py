@@ -932,9 +932,13 @@ class Derivation(DesiderataReport):
         differ. Only the point replay in _face_samples can establish a failure."""
         if not core_available():
             return
+        def covered(var):
+            if var not in atlas._rules:
+                raise DerivationError(f"the atlas has no rule envelope for {var}")
+            return atlas._rules[var]
+
         try:
-            point = _replay_rules(self, self.graph, self.assumptions, self.reads,
-                                  atlas._rules.__getitem__, lambda value: value)[0]
+            point = _replay_rules(self, self.graph, self.assumptions, self.reads, covered, lambda value: value)[0]
             seen = set()
             for family in DESIDERATA:
                 for m in _members(point.graph, point, family, diagnostics=True):
@@ -953,7 +957,7 @@ class Derivation(DesiderataReport):
                             yield rates
         except CertificateValidationError:
             raise
-        except (DerivationError, KeyError):
+        except DerivationError:
             return      # missing coverage never licenses an unrestricted premise
 
     def _face_obligations(self):

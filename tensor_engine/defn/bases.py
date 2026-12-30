@@ -112,7 +112,7 @@ def _matrix_counts(op, graph, p):
     fan_in, fan_out = read.size, written.size
     fans = read.base, written.base
     over = op.attrs.get("support_over")
-    uses = (op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name))
+    uses = (op.attrs["uses"], graph.base_uses.get(op.output.name))
     # a routed member's terms are its k / N share of the uses (the rank reading's, `calculus.read_rank`); an
     # unrecorded share leaves its base unknown
     terms, expected = use_terms(*uses, member_share(op)) or (uses[0], None)
@@ -157,6 +157,6 @@ def positions_law(op, graph, ratios):
     uses, sources = graph.base_uses.get(op.output.name), most_sources(op, graph, ratios)
     if uses is None or sources is None or sources < 2:
         return None
-    size = op.attrs.get("uses", ONE)
+    size = op.attrs["uses"]
     built = tuple(sorted((axis, float(ratios.get(axis, 1))) for axis in size.axes | p.mixture.terms.axes))
     return mixture(_whole(uses * size.factor(ratios), f"{op.output.name}'s uses"), sources, built)

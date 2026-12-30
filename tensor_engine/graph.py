@@ -475,7 +475,7 @@ def batch_factor(count: Mono, recorded: Mono | None, where: str) -> Mono:
 
 def use_batch(op: Op) -> Mono:
     """The batch factor of a parameter use's hard count (`batch_factor`, recorded by `Graph.along` as ``use_batch``)."""
-    return batch_factor(op.attrs.get("uses", ONE), op.attrs.get("use_batch"), op.output.name)
+    return batch_factor(op.attrs["uses"], op.attrs.get("use_batch"), op.output.name)
 
 
 _CANONICAL = weakref.WeakKeyDictionary()      # graph -> (its content key, its `Graph.canonical_classes`)
@@ -750,6 +750,8 @@ class Graph:
             )
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
+        if "uses" not in attrs:
+            attrs["uses"] = ONE      # every op declares its hard use count (a parameter use builder states its own)
         op = Op(kind, inputs, None, param, attrs, counts=self.counts)  # type: ignore[arg-type]
         if param is not None and param.init_use is None:
             param.init_use = op
@@ -842,7 +844,7 @@ class Graph:
             if tensor.ids is not None:
                 tensor.ids = replace(tensor.ids, count=mapped(tensor.ids.count))
         for op in g.ops:
-            if is_mono(op.attrs.get("uses")):
+            if op.param is not None and is_mono(op.attrs["uses"]):
                 op.attrs["use_batch"] = use_batch(op)       # mapped below with the uses it is a factor of
             for key, value in op.attrs.items():
                 if is_mono(value):
