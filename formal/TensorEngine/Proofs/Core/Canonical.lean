@@ -44,6 +44,7 @@ def denote : Form → Jet
   | .unary u a _ => match u with
     | .root => single .sqrt (denote a)
     | .inv => recip (denote a)
+    | .pointwise f => single f (denote a)
     | .reduce h ls => reduce e ls (denote a) h
   | .binary op a b _ => double (opFn op) (denote a) (denote b)
 

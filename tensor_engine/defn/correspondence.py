@@ -51,12 +51,14 @@ def _metadata(x):
 def agrees(cell, actual, op):
     """Match the emitted term to the source with a consistent alpha-renaming at this instruction."""
     source = cell.source
-    if isinstance(source, term.Rec) and isinstance(actual, term.Rec):
+    if isinstance(source, term.Rec) and isinstance(actual, term.Rec) and len(cell.operands) == 1:
         from .scan import translation
         # Canonicalize only the verified step, never its execution as a recurrence.
-        if (step_axis := translation(source)) is not None:
-            write, = source.args
-            source = term.running_sum(write, step_axis)
+        operand, = cell.operands
+        step_axis = translation(source, operand.source)
+        if step_axis is None:
+            return False
+        source = term.running_sum(operand.source, step_axis)
     if isinstance(source, (term.Ein, term.Red)) and "base_factor" not in op.attrs:
         actual = _checked_unscaled(actual, op)
     labels, inverse, slots = {}, {}, {}

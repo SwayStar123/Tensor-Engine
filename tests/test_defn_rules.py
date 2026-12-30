@@ -64,7 +64,25 @@ def test_only_unit_carry_and_an_inclusive_read_can_use_the_prefix_rule(monkeypat
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
         bind(lambda s, a: both(t.co("add", a, s)))
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        graph.scan(inputs[0], "prefix", "sum", 1, sequential=True)
     assert not graph.ops
+
+
+def test_a_write_can_be_computed_inside_the_step():
+    from tests.generality_probes import Probe
+    from tests.test_generality import run
+
+    def gated(x, y):
+        def step(s, a, b):
+            w = t.co("mul", a, t.co("sigmoid", b))
+            return t.co("add", w, s), t.co("add", s, w)
+        return t.recurrence((x, y), (t.B, *x.labels[2:]), x.labels, Mono(), step, "memory")
+
+    def graph(g, x, y):
+        return g.scan(g.mul(x, g.act(y, "sigmoid", "gate"), "write"), "probe", "sum", 1)
+
+    assert run(Probe(gated, lambda x, y: (x * y.sigmoid()).cumsum(1), "branches", shipped=graph)) is None
 
 
 def test_a_prefix_needs_a_fixed_physical_extent_even_after_a_slice():
@@ -101,6 +119,8 @@ def test_a_translation_preserves_recurrent_rounding_in_both_directions():
 
     with pytest.raises(DerivationError, match="transition"):
         graph.define(definition(t.Label("p2", t.POSITION)), [h], "ambiguous")
+    with pytest.raises(DerivationError, match="transition"):
+        graph.define(definition(t.feature(d)), [h], "duplicate")
     source = definition(t.Label("p2", t.POSITION, width=1))
     from tensor_engine.defn import rules
     from tensor_engine.defn.correspondence import agrees
@@ -111,8 +131,11 @@ def test_a_translation_preserves_recurrent_rounding_in_both_directions():
     x = torch.ones(1, 260, 1, 1, dtype=torch.bfloat16, requires_grad=True)
     expected = interpret(source, None, [x], None, None)
     actual = of(op).run(op, [x], None, None)
-    assert torch.equal(actual, expected)
-    assert torch.equal(torch.autograd.grad(actual.sum(), x)[0], torch.autograd.grad(expected.sum(), x)[0])
+    assert torch.equal(actual, expected) and actual[0, -1].item() == 256
+    grad, = torch.autograd.grad(actual.sum(), x)
+    assert torch.equal(grad, torch.autograd.grad(expected.sum(), x)[0]) and grad[0, 0].item() == 256
+    empty = x[:, :0].detach().requires_grad_()
+    assert torch.autograd.grad(of(op).run(op, [empty], None, None).sum(), empty)[0].shape == empty.shape
 
 
 def test_reverse_scan_is_not_a_forward_prefix():

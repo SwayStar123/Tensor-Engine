@@ -78,12 +78,14 @@ class Scan(Primitive):
             why = GROWING_PRODUCT if fn == "prod" else GROWING_FEATURES if over is not None else GROWING_POSITIONS
             raise DerivationError(f"{name}: cum{fn} along {along}: {why}")
         if sequential:
+            from .. import core
+            if not core.available():
+                raise DerivationError(f"{name}: {core.UNAVAILABLE.name}: cannot certify an ordered scan")
             labels = term.laid_out(x, term.features(x.dims), layout=layout, counted=True)
             first = next((i for i, l in enumerate(labels) if l.sort == term.POSITION), None)
             if fn != "sum" or axis != first or not is_mono(entry) or entry != ONE:
                 raise DerivationError(f"{name}: ordered sums require the fixed leading position axis")
-            rec = term.running_sum(term.Input(labels, 0), axis)
-            return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over, recurrence=rec)
+            return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over, sequential=True)
         return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over)
 
     def entry_tail(self, op, tails):
@@ -127,11 +129,19 @@ class Scan(Primitive):
         return provenance.par_generic(xs[0]) if op.attrs["fn"] == "prod" else xs[0]
 
     def defn(self, op):
-        if (rec := op.attrs.get("recurrence")) is not None:
-            from ..defn.run import interpret
-            return term.Defn(rec, lambda xs, w, ctx: interpret(term.Defn(rec), op, xs, w, ctx))
         axis, fn = op.attrs["axis"], op.attrs["fn"]
         labels = term.laid_out(op.inputs[0], term.features(op.inputs[0].dims), layout=op.inputs[0].physical_layout, counted=True)
+        if op.attrs.get("sequential"):
+            from ..defn.run import interpret
+            if fn != "sum" or axis != next((i for i, l in enumerate(labels) if l.sort == term.POSITION), None):
+                raise DerivationError("ordered scan requires a sum along the first position axis")
+            rec = term.running_sum(term.Input(labels, 0), axis)
+
+            def execute(xs, w, ctx):
+                x, = xs
+                return interpret(term.Defn(rec), op, xs, w, ctx) if x.shape[axis] else x
+
+            return term.Defn(rec, execute)
         source = labels[axis]
         row = term.Label("row", source.sort, source.dim, extent=source)
         prefix = term.pred(("<=", source, row))

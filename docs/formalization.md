@@ -109,6 +109,7 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
 <!-- END CREDIT ORDER -->
 
 ## Infrastructure
+- [x] `Term.Canonical.equivalent_sound` preserves unary instructions by congruence, including their VJPs for recurrent writes.
 - [x] Single-source claims, generated statements, freshness / sorry test (`test_claims.py`)
 - [x] Negative control: changing a coefficient breaks the proof
 - [x] Primitives as pure torch functions (`torch_ops.py`, bit-identical to the executor)

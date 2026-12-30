@@ -15,51 +15,73 @@ from .memo import fact, term_for
 from .rules import JointCapture, Transfer
 
 
-def translation(t):
-    """The axis of a forward, inclusive translation by a stream, or None.
+def write_stream(t):
+    """Propose a pointwise write on the position axis. Only translation can license the cut."""
+    if (len(t.args) != len(t.at) or not isinstance(t.next, term.Co)
+            or any(x.labels != t.labels for x in t.args)):
+        return None
+    streams = dict(zip(t.at, t.args))
+    for node in term.walk(t.next):
+        if isinstance(node, term.Co) and node.attr is None and all(a in streams for a in node.args):
+            streams[node] = term.co(node.fn, *(streams[a] for a in node.args))
+    return next((streams[x] for x in t.next.args if x in streams), None)
 
-    Give the bound slots distinct TermEval inputs and encode both complete body DAGs.
-    No lifting or constant folding: arithmetic computing the write belongs on the stream,
-    where its ordinary graph and execution-precision checks apply.
+
+def translation(t, write):
+    """Check both complete step programs against state + write(current inputs), pointwise.
+
+    Only the original bodies can address the state port. The candidate binds the graph
+    operands to the corresponding time slots; no state test or coefficient arithmetic in Python.
     """
     from types import SimpleNamespace
     from .. import core
     from ..exponents import ONE
+    from .correspondence import _local
     from .reads import SORTS, valued
     from .run import is_run
 
-    if not core.available() or t.reverse or t.memory != ONE or len(t.args) != 1 or len(t.at) != 1:
+    if (not core.available() or write is None or t.reverse or t.memory != ONE or not t.args
+            or len(t.args) != len(t.at) or len(set(t.labels)) != len(t.labels)
+            or len(set((t.state, *t.at))) != len(t.at) + 1 or len(set(t.args)) != len(t.args)
+            or write.labels != t.labels or any(x.labels != t.labels for x in t.args)):
         return None
-    stream, = t.args
-    at, = t.at
     axis = next((i for i, l in enumerate(t.labels) if l.sort == term.POSITION), None)
-    if axis is None or stream.labels != t.labels or t.state is at or sum(map(is_run, t.labels)) > 1:
+    if axis is None or sum(map(is_run, t.labels)) > 1:
         return None
     row = t.labels[:axis] + t.labels[axis + 1:]
-    if (type(t.state) is not term.Slot or type(at) is not term.Slot or t.state.labels != row
-            or at.labels != row or any(l.packed or l.width not in (None, 1) or l.sort not in SORTS
-                                       or l.sort == term.FEATURE and (l.dim is None or not l.dim.name)
-                                       for l in t.labels)):
+    slots = (t.state, *t.at)
+    if (any(type(x) is not term.Slot or x.labels != row for x in slots)
+            or any(l.packed or l.width not in (None, 1) or l.sort not in SORTS
+                   or l.sort == term.FEATURE and (l.dim is None or not l.dim.name) for l in t.labels)):
         return None
 
-    state, write = term.Input(row, 0), term.Input(row, 1)
-    body = {t.state: state, at: write}
+    # Batch the scalar steps: every instruction is pointwise on the same row, with no broadcasts.
+    state, *inputs = [term.Input(t.labels, i) for i in range(len(slots))]
+    body = dict(zip(slots, (state, *inputs)))
     for y in (t.next, t.out):
         for x in term.walk(y):
             if x in body:
                 continue
             if type(x) is not term.Co or x.attr is not None or not x.fn or x.labels != row:
                 return None
-            body[x] = term.Co(row, x.fn, tuple(body[a] for a in x.args))
+            body[x] = term.Co(t.labels, x.fn, tuple(body[a] for a in x.args))
 
+    candidate = _local(write, dict(zip(t.args, inputs)))
+    if candidate is None:
+        return None
+    nodes = set(term.walk(candidate))
+    if not nodes.issuperset(inputs) or any(
+            type(x) is not term.Co or x.attr is not None or not x.fn or x.labels != t.labels
+            for x in nodes.difference(inputs)):
+        return None
     port = SimpleNamespace(dims=tuple(l.dim for l in row if l.sort == term.FEATURE))
-    op = SimpleNamespace(inputs=(port, port), output=port, attrs={})
+    op = SimpleNamespace(inputs=(port,) * len(slots), output=port, attrs={})
 
     def wire(y):
-        return valued(op, term.Defn(y), "", axes=row)[0]
+        return valued(op, term.Defn(y), "", axes=t.labels)[0]
 
-    # Canonical.equivalent_sound: value and VJP for every incoming state and write.
-    target = wire(term.co("add", state, write))
+    # Canonical.equivalent_sound: value and VJP for every incoming state and every write input.
+    target = wire(term.co("add", state, candidate))
     if all(core.equivalent(wire(body[y]), target) for y in {t.next, t.out}):
         return axis
     return None
