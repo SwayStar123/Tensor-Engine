@@ -422,6 +422,26 @@ lemma boxMax_cons (l : Nat) (ls : List Nat) (f : Tensor ℝ) (c : Coord) :
       ((List.range (ext l)).map fun k => boxMax ext ls f (c.set l k)).foldl max (boxMax ext ls f (c.set l 0)) :=
   rfl
 
+lemma boxSum_set {l : Nat} (s : Nat) :
+    ∀ (ls : List Nat), l ∉ ls → ∀ (f : Tensor ℝ) (c : Coord),
+      boxSum ext ls f (c.set l s) = boxSum ext ls (fun c' => f (c'.set l s)) c
+  | [], _, _, _ => rfl
+  | m :: ls, h, f, c => by
+    have hm : l ≠ m := fun he => h (he ▸ List.mem_cons_self)
+    rw [boxSum_cons, boxSum_cons]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    rw [Coord.set_comm c hm s k, boxSum_set s ls (fun h' => h (List.mem_cons_of_mem _ h')) f]
+
+lemma boxMax_set {l : Nat} (s : Nat) :
+    ∀ (ls : List Nat), l ∉ ls → ∀ (f : Tensor ℝ) (c : Coord),
+      boxMax ext ls f (c.set l s) = boxMax ext ls (fun c' => f (c'.set l s)) c
+  | [], _, _, _ => rfl
+  | m :: ls, h, f, c => by
+    have hm : l ≠ m := fun he => h (he ▸ List.mem_cons_self)
+    have ih := boxMax_set s ls (fun h' => h (List.mem_cons_of_mem _ h')) f
+    rw [boxMax_cons, boxMax_cons]
+    simp only [Coord.set_comm c hm s, ih]
+
 lemma le_boxMax (ls : List Nat) (g : Tensor ℝ) {c c' : Coord} (h : InBox ext ls c c') :
     g c' ≤ boxMax ext ls g c := by
   induction ls generalizing c with

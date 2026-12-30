@@ -313,26 +313,6 @@ def pinEnv (t : Valued) (env : Env ℝ) (l s : Nat) : Env ℝ :=
     input := fun i xs => env.input i (pinAt (inLabels t i) l s xs)
     leaf := fun m xs => env.leaf m (pinAt (t.labelsOf m) l s xs) }
 
-theorem boxSum_set (e : Nat → Nat) {l : Nat} (s : Nat) :
-    ∀ (ls : List Nat), l ∉ ls → ∀ (f : Tensor ℝ) (c : Coord),
-      boxSum e ls f (c.set l s) = boxSum e ls (fun c' => f (c'.set l s)) c
-  | [], _, _, _ => rfl
-  | m :: ls, h, f, c => by
-    have hm : l ≠ m := fun he => h (he ▸ List.mem_cons_self)
-    rw [Term.boxSum_cons, Term.boxSum_cons]
-    refine Finset.sum_congr rfl fun k _ => ?_
-    rw [Term.Coord.set_comm c hm s k, boxSum_set e s ls (fun h' => h (List.mem_cons_of_mem _ h')) f]
-
-theorem boxMax_set (e : Nat → Nat) {l : Nat} (s : Nat) :
-    ∀ (ls : List Nat), l ∉ ls → ∀ (f : Tensor ℝ) (c : Coord),
-      boxMax e ls f (c.set l s) = boxMax e ls (fun c' => f (c'.set l s)) c
-  | [], _, _, _ => rfl
-  | m :: ls, h, f, c => by
-    have hm : l ≠ m := fun he => h (he ▸ List.mem_cons_self)
-    have ih := boxMax_set e s ls (fun h' => h (List.mem_cons_of_mem _ h')) f
-    rw [Term.boxMax_cons, Term.boxMax_cons]
-    simp only [Term.Coord.set_comm c hm s, ih]
-
 theorem v_pin (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (s : Nat) :
     ∀ k < t.term.nodes.size, ∀ c, t.v env k (c.set l s) = t.v (pinEnv t env l s) k c := by
   intro k
@@ -360,7 +340,7 @@ theorem v_pin (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (s : Nat) :
   case stop ls a => exact IH a (by simp [Node.operands]) c
   case ein ls args =>
     dsimp only
-    rw [boxSum_set _ s _ h.1]
+    rw [Term.boxSum_set _ s _ h.1]
     exact Term.boxSum_congr _ _ _ fun c' _ _ =>
       congrArg _ (List.map_congr_left fun a ha => IH a (by simpa [Node.operands] using ha) c')
   case co ls fn args =>
@@ -376,7 +356,7 @@ theorem v_pin (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (s : Nat) :
     cases t.val k
     case how w =>
       cases w <;> dsimp only <;>
-        simp only [boxSum_set env.ext s over h, boxMax_set env.ext s over h, hIH, pinEnv]
+        simp only [Term.boxSum_set env.ext s over h, Term.boxMax_set env.ext s over h, hIH, pinEnv]
     all_goals rfl
 
 /-- `f` read at position `s` of label `l` is `f'`. -/
@@ -400,7 +380,7 @@ theorem send_pin (hU : Unsummed t l) (ht : t.evaluable) {n : Nat} (hn : n < t.te
     refine forall₂_map _ fun ⟨a, os⟩ hx => ⟨rfl, fun ha c => ?_⟩
     have ha' := Valued.mem_leaveOut hx
     dsimp only
-    rw [boxSum_set _ s _ (not_mem_scatter fun hm' => (List.mem_append.1 hm').elim (h.2 a ha'.1 ha)
+    rw [Term.boxSum_set _ s _ (not_mem_scatter fun hm' => (List.mem_append.1 hm').elim (h.2 a ha'.1 ha)
       fun hs => absurd hs h.1)]
     exact Term.boxSum_congr _ _ _ fun c' _ _ => by
       rw [hd' c', List.map_congr_left fun b hb =>
@@ -414,7 +394,7 @@ theorem send_pin (hU : Unsummed t l) (ht : t.evaluable) {n : Nat} (hn : n < t.te
       refine forall₂_map _ fun ⟨a, k⟩ hx => ⟨rfl, fun ha c => ?_⟩
       have ha' := List.fst_mem_of_mem_zipIdx hx
       dsimp only
-      rw [boxSum_set _ s _ (not_mem_scatter (h a ha' ha))]
+      rw [Term.boxSum_set _ s _ (not_mem_scatter (h a ha' ha))]
       exact Term.boxSum_congr _ _ _ fun c' _ _ => by
         rw [hd' c', List.map_congr_left fun b hb => hv b (lt_trans (hops b (by simpa [Node.operands] using hb)) hn) c']
   case red ls over a b =>
@@ -432,7 +412,7 @@ theorem send_pin (hU : Unsummed t l) (ht : t.evaluable) {n : Nat} (hn : n < t.te
         first
         | exact hdd c
         | (simp only [hdd c, pinEnv]; done)
-        | (simp only [boxSum_set _ s over h, Term.winnersAt, hv a ha, hv n hn, hdd c, pinEnv]; rfl)
+        | (simp only [Term.boxSum_set _ s over h, Term.winnersAt, hv a ha, hv n hn, hdd c, pinEnv]; rfl)
     all_goals exact .nil
   all_goals exact .nil
 
@@ -482,8 +462,8 @@ theorem vjpInput_pin (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (s :
 
 /-- **Positions.** At a successful compile, a width-body op read at position `s` of a batch or position label that is
     not a literal singleton and that its output carries, and every input's VJP read at `s`, are, in any environment,
-    the op's at extent 1 on the inputs at `s` (`pinEnv`), with the output cotangent read at `s`: the one-position
-    equations `compile_sound` proves describe each position of a many-position network. -/
+    the op's at extent 1 on the inputs at `s` (`pinEnv`), with the output cotangent read at `s`. Per op: composing
+    this through the network, and tying `withExt (pinEnv …) l 1` to an `envOf` instance, is not proved. -/
 theorem compile_positions {c : Cert} {p : Prog} (hc : compile c = .ok p) {g : GOp}
     (hg : g ∈ (inputCut c).body.ops) (ht : termOf g = some t)
     (hs : (labelOf t.term l).sort = .batch ∨ (labelOf t.term l).sort = .position)
