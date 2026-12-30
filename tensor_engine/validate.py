@@ -1320,10 +1320,11 @@ def _unrefused(rules: Mapping[str, Rule]) -> dict[str, Rule]:
 
 
 def _executed_sizes(graph, shape: Shape, seq: int, positions: Mono) -> tuple:
-    """Every count `GraphModel` executes at ``shape``: each dim, stream's blocks, and position count."""
+    """What ``shape`` changes in the executed graph: each dim, stream's blocks, position count and fixed op factor."""
     return ([shape.size(graph, name) for name in graph.dims], [shape.blocks(graph, s) for s in roles.blocks(graph)],
             _positions(seq, positions, shape.ratios),
-            [scale.count(shape.ratios, n) for n, scale in graph.counts.position_extents.values() if scale is not None])
+            [scale.count(shape.ratios, n) for n, scale in graph.counts.position_extents.values() if scale is not None],
+            [f.value(shape.ratios) for op in graph.ops if (f := op.attrs.get("factor")) is not None])
 
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
@@ -1400,8 +1401,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     low, high = (_executed_sizes(graph, Shape(base, _ratios(axis, r), base_depth), seq, positions)
                  for r in (min(ratios), max(ratios)))
     if low == high and min(ratios) != max(ratios):
-        raise UnsupportedMeasurementError(f"axis {axis!r}: no executed size changes over ratios {list(ratios)}; "
-                                          "every row would read flat")
+        raise UnsupportedMeasurementError(f"axis {axis!r}: no executed size or factor changes over ratios "
+                                          f"{list(ratios)}; every row would read flat")
     first = {s: optimizer if first_step_rows(s, positions, axis) else None for s in steps}
 
     def uses_counted(s: int) -> tuple:
