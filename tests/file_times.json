@@ -2959,7 +2959,8 @@
   "tests/test_train.py::test_a_review_carries_over_merges_only[conflicted master]": [1.0, 1],
   "tests/test_train.py::test_a_review_carries_over_merges_only[unreviewed branch]": [1.0, 1],
   "tests/test_train.py::test_the_post_merge_run_maps_only_once_master_is_refresh_commits_past_its_newest_map": [111.4, 1],
-  "tests/test_train.py::test_a_review_carries_over_merges_only[stacked]": [1.3, 1]
+  "tests/test_train.py::test_a_review_carries_over_merges_only[stacked]": [1.3, 1],
+  "tests/test_train.py::test_a_branch_changing_a_shared_helper_is_not_timed_and_one_changing_test_files_is": [2.1, 1]
  },
  "wall": null
 }
