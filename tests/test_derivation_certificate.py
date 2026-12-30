@@ -1284,20 +1284,54 @@ def test_width_limit_checks_counts_after_renaming_a_mixed_ray(other):
     _limit_refusal(report, "sequence" if other == "seq" else "batch")
 
 
-@needs_core
-def test_width_limit_needs_the_actual_loop_count_even_on_a_joint_solve():
+def _free_stack(param: str = "W", edit=None):
+    """A stack whose residual `block` has a free multiplier (a genuine LP variable of the width solve) and no parameter
+    in its term: each solve's certificate and report by axis, the width solve's lines edited by ``edit``."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", g.dim("in")), d, "embed"), "stack", depth=Mono.of(layers=1))
-    h = g.residual(h, g.linear(g.act(h, "relu", name="a"), d, "W"), "block", scale=None)
+    h = g.residual(h, g.linear(g.act(h, "relu", name="a"), d, param), "block", scale=None)
     g.loss(g.linear(h, g.dim("out"), "head"), CROSS_ENTROPY)
     _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
-    reports = {next(l for l in e.text.splitlines() if l.startswith("axis ")): r
-               for e, r in zip(emitted, certificate.check(emitted), strict=True)}
+    axes = [next(l for l in e.text.splitlines() if l.startswith("axis ")) for e in emitted]
+    if edit is not None:
+        emitted = [_edited(e, edit) if a == "axis width" else e for e, a in zip(emitted, axes)]
+    return dict(zip(axes, emitted)), dict(zip(axes, certificate.check(emitted), strict=True))
+
+
+@needs_core
+def test_width_limit_needs_the_actual_loop_count_even_on_a_joint_solve():
+    _, reports = _free_stack()
     for axis in ("axis layers", "axis ray layers:1,width:1"):
         _limit_refusal(reports[axis], "stack")
         assert reports[axis].limit != reports["axis width"].limit
-    assert "a free factor" in reports["axis width"].limit["forward"][2]
+
+
+@needs_core
+def test_a_free_factor_without_a_parameter_moves_its_own_base_constant():
+    """`ownsFactor`: `block`'s multiplier is an LP variable of the width solve with no parameter in its term to carry its
+    move off x*, so the program gives it its own base constant (`factorKey`, gauge form its alpha: `factor_scale`,
+    `compile_sound` at every LP point) and the width solve compiles past it. A parameter named as that constant would
+    alias its gauge and is refused; a free factor whose term has a parameter that cannot carry it still refuses."""
+    lines, reports = _free_stack()
+    width = lines["axis width"].text.split("\n")
+    assert any(l.startswith("op ") and " out=block " in l and " factor=free " in l for l in width)
+    assert any(l.split()[2:] == ["alpha", "block"] for l in width if l.startswith("var "))
+    # compiled: the width solve stops only in the decider, at the stream carry
+    assert "no exact gauge across the stream carry" in reports["axis width"].limit["forward"][2]
+    _, collide = _free_stack("factor block")
+    _limit_refusal(collide["axis width"], "block: its factor's base constant has a parameter's name")
+
+    def uncarried(lines):  # W's multiplier free, its term the sum (not the product) of its matrix product and factor
+        def edit(line):
+            if not (line.startswith("op ") and " out=W " in line):
+                return line
+            vt = re.search(r" vt=(\S+)", line).group(1)
+            assert " factor=1 " in line and vt.count("%20mul%20") == 1
+            return line.replace(" factor=1 ", " factor=free ").replace(vt, vt.replace("%20mul%20", "%20add%20"))
+        return [edit(line) for line in lines]
+    _, carried = _free_stack(edit=uncarried)
+    _limit_refusal(carried["axis width"], "W: a free factor its parameter's base constant cannot carry off x*")
 
 
 @needs_core
