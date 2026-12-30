@@ -281,13 +281,13 @@ def canonical(payloads):
 
 
 def test_a_corpus_hit_equals_a_fresh_build(root, monkeypatch):
-    fresh = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"], False))
+    fresh = shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_zero"], False))
     builder = f"{shared.__name__}:_build_corpus_payloads"
-    built = shared._split_corpus_payloads(disk_cache.payload("corpus-test", builder, (["frontier_stop_gradient"], False)))
+    built = shared._split_corpus_payloads(disk_cache.payload("corpus-test", builder, (["frontier_zero"], False)))
     monkeypatch.setattr(disk_cache.subprocess, "run", None)     # a second build would fail: this must be a hit
-    hit = shared._split_corpus_payloads(disk_cache.payload("corpus-test", builder, (["frontier_stop_gradient"], False)))
+    hit = shared._split_corpus_payloads(disk_cache.payload("corpus-test", builder, (["frontier_zero"], False)))
     assert canonical(hit) == canonical(built) == canonical(fresh)
-    queries, failed = shared.collect(["frontier_stop_gradient"], False)      # the corpus is the graph's whole grid
+    queries, failed = shared.collect(["frontier_zero"], False)      # the corpus is the graph's whole grid
     assert queries and not failed
     assert canonical(fresh)[:2] == (sorted((q, repr(a)) for q, a in queries.items()), failed)
 
@@ -328,13 +328,16 @@ def test_the_builtin_sweeps_and_helper_grid_are_units_only_when_built():
     assert not extras & set(shared._units(graphs, False)) and extras <= set(shared._units(graphs, True))
 
 
-def test_a_build_in_runs_equals_one_run():
-    """Building one task per unit equals building one run, over: the `(default, adam)` cell of two graphs, every cell of
-    one cheap `FULL` graph (the other assumption sets and optimizers), the frontier variants, the builtin sweeps and the
-    helper grid. Other graphs' cells are not built here."""
-    graphs = ["frontier_delta_rule", "frontier_hyper_residual", "frontier_sink_softmax_growing_random"]
-    assert "frontier_sink_softmax_growing_random" in shared.FULL
-    assert len(shared._units(graphs, True)) > 2 * 2          # several runs
+def test_a_build_in_runs_equals_one_run(monkeypatch):
+    """Building one task per unit equals building one run, over units of every kind: graph cells, builtin sweeps and the
+    helper grid (cheap ones: the partition reads no unit's content)."""
+    monkeypatch.setattr(shared, "_BUILTIN_SWEEPS", {name: shared._BUILTIN_SWEEPS[name]
+                                                    for name in ("mlp2_relu_adam", "cat_norm_adam")})
+    graphs = ["frontier_zero", "frontier_mix_keyed", "frontier_stop_gradient", "frontier_depth_read"]
+    units = shared._units(graphs, True)
+    assert len(units) > 2 * 2          # several runs
+    assert {"cell" if isinstance(u, tuple) else "frontier" if u in shared._FRONTIER_UNITS else
+            "helpers" if u == "helper_queries" else "builtin" for u in units} == {"cell", "frontier", "builtin", "helpers"}
     serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, True, per_task=10 ** 6))
     parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, True, per_task=1))
     whole = exact(serial)

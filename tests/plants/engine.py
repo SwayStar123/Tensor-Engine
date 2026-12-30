@@ -99,8 +99,7 @@ def _frozen_k_one():
 @cache
 def _previous_solve():
     """transformer (Adam)'s derivation and the inputs and build of its final `_check_previous_solve` (certified)."""
-    with pytest.MonkeyPatch.context() as patch:
-        d, inputs = _final(patch, transformer(), ADAM)
+    d, inputs = _final(transformer)
     return d, inputs, solve._built(*inputs)
 
 

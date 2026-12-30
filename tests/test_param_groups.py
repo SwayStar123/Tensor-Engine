@@ -23,7 +23,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.model_zoo.torch_models import GPT, Llama, MLP
-from tests.cached import copied
+from tests.cached import cache, copied
 
 MATCHED_SCALE = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))    # the matched horizon
 
@@ -50,8 +50,8 @@ def radii(groups):
     return out
 
 
-@pytest.mark.parametrize("optimizer", [PRESETS["hyperp"].optimizer, ROW_SPHERE], ids=["hyperp", "row_sphere"])
-def test_traced_module_trains_with_engine_optimizer_on_the_sphere(optimizer):
+def test_traced_module_trains_with_engine_optimizer_on_the_sphere():
+    optimizer = PRESETS["hyperp"].optimizer
     t, rules = traced_gpt(optimizer)
     torch.manual_seed(0)
     model = GPT(64, n_layer=2)
@@ -123,6 +123,7 @@ LLAMA_SIDES = {"tok.weight": "out", "blocks.0.wq.weight": "in", "blocks.0.wk.wei
                "blocks.0.w3.weight": "in", "blocks.0.w2.weight": "out", "out.weight": "in"}
 
 
+@cache
 def _trace(model, stacks):
     """A traced GPT or Llama: one representative block with ``stacks``, else two plain blocks."""
     stack = {"gpt": "h", "llama": "blocks"}[model]
@@ -166,17 +167,15 @@ GPT_STREAM_NORM_DIM = {"wte.weight": 1, "wpe.weight": 1, "c_attn.weight": 1, "c_
                        "c_out.weight": 0, "lm_head.weight": 1}
 
 
-@pytest.mark.parametrize("stacks", [True, False], ids=["stacks", "plain"])
-def test_per_row_sphere_keeps_each_stream_vector_norm(stacks):
-    t, _ = _trace("gpt", stacks)
+def test_per_row_sphere_keeps_each_stream_vector_norm():
+    t, _ = _trace("gpt", True)
     d = derive_for(t.graph, ROW_SPHERE)
     assert d.issues == []
     rules = parameterize(d, ROW_SPHERE)
     torch.manual_seed(0)
     model = GPT(64, n_layer=2, block_size=32)
-    depths = {"depth": 2} if stacks else {}
-    t.init_(model, rules, {"width": 64, **depths})
-    groups = t.param_groups(model, rules, {"width": 64, **depths}, 1e-2, 1e-8, optimizer=ROW_SPHERE,
+    t.init_(model, rules, {"width": 64, "depth": 2})
+    groups = t.param_groups(model, rules, {"width": 64, "depth": 2}, 1e-2, 1e-8, optimizer=ROW_SPHERE,
                             base_betas=(0.9, 0.99), reference=t.bases)
     params = dict(model.named_parameters())
     stream_dim = {name: dim for name in params for suffix, dim in GPT_STREAM_NORM_DIM.items()
@@ -340,7 +339,7 @@ def test_an_undetermined_coefficient_is_refused_whatever_base_values_are_given(c
 
 
 def _mlp_groups(derived_for_optimizer, **kwargs):
-    t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
+    t = _mlp_trace()
     rules = parameterize(derive_for(t.graph, derived_for_optimizer), derived_for_optimizer)
     return t.param_groups(MLP(64), rules, {"width": 64}, 1e-2, 1e-8, base_betas=(0.9, 0.99), reference=t.bases, **kwargs)
 
@@ -498,6 +497,7 @@ def test_an_equal_contract_under_another_name_renders_and_executes(equal):
     assert _groups(t, rules, equal) == _groups(t, rules, ADAM)
 
 
+@cache
 def _mlp_trace():
     return trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
 

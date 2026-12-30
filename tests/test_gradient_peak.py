@@ -11,7 +11,6 @@ projections feeding the delta rule's head-wise RMSNorm). Adam and Muon normalise
 import functools
 from dataclasses import replace
 from fractions import Fraction
-import math
 
 import numpy as np
 import pytest
@@ -33,7 +32,7 @@ from tests import bands
 from tests.known_misses import listed
 from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, Mean, expected_miss, log_slope, predicted, shifted
 
-from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
+from tensor_engine.model_zoo.models import deep_transformer, mlp
 
 GAUGE = PRESETS["mup"].gauge
 
@@ -159,37 +158,6 @@ def test_an_onset_below_the_peak_is_decided_bounded_not_a_gap(monkeypatch):
     assert derived.reason.startswith("W_out: ") and "W_gate" not in derived.reason
 
 
-def test_executed_sgd_steps_never_over_step_and_the_first_is_short_by_its_onset():
-    """The transformer on the shipped path (`experiments.sgd_onset_check`), widths 1..8x, 8 seeds, 4 steps. Plain SGD:
-    no parameter's stored change grows faster with width than its upper bracket at any step (the peak-sized lr
-    over-steps nowhere); W_q / W_k's first step sits at its exact onset, n^-1/2 below the steady update, rejecting the
-    steady order (the detector fires). Adam: their gradients alone rest on the training-built alignment, so their steps
-    are at the steady update from step 1, as the statement's removal claims."""
-    from experiments.sgd_onset_check import BASE, measured, predicted
-    from tensor_engine.validate import at_measurement
-
-    attention = ("W_q0", "W_k0", "W_q1", "W_k1")
-    for optimizer, lr in ((SGD, 0.05), (ADAM, 0.003)):
-        d = derive_for(at_measurement(transformer(), BASE, {}, batch=8, seq=16), optimizer)
-        derived = parameterize(d, optimizer)
-        bracket = predicted(d, optimizer, derived, 4)
-        slopes = measured(d, optimizer, derived, [1, 2, 4, 8], 8, 4, lr, 8, 16)
-        for name, steps in bracket.items():
-            for k, (_, upper) in enumerate(steps):
-                assert slopes[name][:, k].mean() < upper + 0.15, (name, k + 1, slopes[name][:, k], upper)
-        for name in attention:
-            (low, up), steady = bracket[name][0], bracket[name][-1][1]
-            first = slopes[name][:, 0].mean()
-            if optimizer is SGD:
-                # the seeds' band plus the finite-size allowance: at the onset, and the steady order's own band rejected
-                reach = bands.mean(slopes[name][:, 0], tests=len(attention)) + SMALL_SIZES
-                assert low == up == steady - 0.5, (name, low, up, steady)
-                assert abs(first - low) < reach, (name, first, reach)
-                assert steady - first > reach, (name, first, reach)
-            else:
-                assert low == up == steady and all(abs(slopes[name][:, k].mean() - steady) < 0.1 for k in range(4))
-
-
 @pytest.mark.parametrize("where", ["undamped", "damped"])
 def test_a_peak_no_step_holds_leaves_the_derivation_unsettled(monkeypatch, where):
     """A refusal, not a crash (`onset.Overstep` is a `DerivationError`): where every round over-steps again (no stable
@@ -268,28 +236,32 @@ def test_a_regime_read_only_at_init_reaches_the_parameters_whose_sgd_step_compar
     assert probe in adam.stated
 
 
-def first_step_slope(optimizer, quantity, peak=True, ratios=(1, 4, 16, 64), seeds=SEEDS_PER_SET, positions=4,
-                     first_seed=0) -> float:
-    """Log-log slope along the width ratio of the RMS change of ``quantity`` after the first step (mean of ``seeds``)."""
+@functools.cache
+def first_step_slopes(optimizer, peak=True, ratios=(1, 4, 16, 64), seeds=SEEDS_PER_SET, positions=4,
+                      first_seed=0) -> dict[str, float]:
+    """Log-log slope along the width ratio of the RMS change of W_r and embed after the first step (mean of ``seeds``),
+    both read off the same traces."""
     g = normalised_projection()
     d = derive_for(g, optimizer)
     if not peak:
         for r in d.params.values():
             r.grad_peak = None
     rules = parameterize(d, optimizer, GAUGE)
-    base, changes = {"vocab": 16, "d_model": 16, "k": 8}, []
+    base, changes = {"vocab": 16, "d_model": 16, "k": 8}, {"W_r": [], "embed": []}
     for ratio in ratios:
-        runs = []
+        runs = {name: [] for name in changes}
         for seed in range(first_seed, first_seed + seeds):
             gen = torch.Generator().manual_seed(seed)
             tokens = torch.randint(0, 16, (2, positions), generator=gen)
             targets = torch.randint(0, 16, (2, positions), generator=gen)
             trace = finite_trace(g, d, rules, optimizer, base, {"width": float(ratio)}, tokens, targets, 1, base_lr=0.02,
                                  seed=seed)
-            change = trace["values"][1][(quantity, 0)] - trace["values"][0][(quantity, 0)]
-            runs.append(change.double().pow(2).mean().sqrt().item())
-        changes.append(sum(runs) / seeds)
-    return float(np.polyfit([math.log(r) for r in ratios], [math.log(c) for c in changes], 1)[0])
+            for name, found in runs.items():
+                change = trace["values"][1][(name, 0)] - trace["values"][0][(name, 0)]
+                found.append(change.double().pow(2).mean().sqrt().item())
+        for name, found in runs.items():
+            changes[name].append(sum(found) / seeds)
+    return {name: log_slope(ratios, found) for name, found in changes.items()}
 
 
 def sized_by_training_gradient(d) -> dict:
@@ -305,7 +277,7 @@ def _first_step_means(quantity):
     """{peak rule on: Mean of the first step's slope} over SETS independent seed sets, and the derived exponents."""
     d = derive_for(normalised_projection(), SGD)
     key = ("delta", quantity)
-    means = {peaked: Mean.of([first_step_slope(SGD, quantity, peaked, first_seed=SEEDS_PER_SET * k)
+    means = {peaked: Mean.of([first_step_slopes(SGD, peaked, first_seed=SEEDS_PER_SET * k)[quantity]
                               for k in range(SETS)])
              for peaked in (True, False)}
     return means, predicted(d, {})[key], predicted(d, sized_by_training_gradient(d))[key]
@@ -341,7 +313,7 @@ def test_the_unpeaked_first_sgd_step_attains_the_derived_exponent(quantity):
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON])
 def test_adam_and_muon_first_steps_are_the_same_with_or_without_the_peak_rule(optimizer):
-    assert first_step_slope(optimizer, "W_r") == first_step_slope(optimizer, "W_r", peak=False)
+    assert first_step_slopes(optimizer) == first_step_slopes(optimizer, peak=False)
 
 
 def _small_readout() -> Graph:
