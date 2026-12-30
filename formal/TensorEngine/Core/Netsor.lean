@@ -41,6 +41,7 @@ structure Prog where
   readout : Expr := .seed          -- x̃ the readout reads
   scale : Nat := 0                 -- the readout's base constant
   rows : List Row := []
+  zmats : List String := []        -- the zero-start matrices a contraction reads (no draw: each reads as zero)
 deriving BEq, Repr
 
 abbrev Refusal := String

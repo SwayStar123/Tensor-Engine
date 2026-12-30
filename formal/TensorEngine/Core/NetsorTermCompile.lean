@@ -457,6 +457,8 @@ structure Entries (m : Type → Type) where
   /-- First index of a block of d Gaussian vectors with the same scale. -/
   block : String → String → Nat → m Nat
   mat : String → m Nat
+  /-- Parameter `q` is a zero-start matrix a contraction reads. -/
+  zero : String → m Unit
   emit : Instr → m Nat
   /-- Parameter `q` is the readout's zero bias. -/
   bias : String → m Unit
@@ -606,6 +608,7 @@ def Entries.lookup (p : Prog) : Entries (Except Refusal) where
     else throw s!"{q}: its init law {if z then "zero" else "gaussian"} is not the program's"
   block := (blockReader p).read
   mat := idxIn p.mats
+  zero q := if p.zmats.contains q then pure () else throw s!"{q}: not the program's zero-start matrix"
   emit := idxIn p.instrs
   bias q := if p.rbias == some q then pure () else throw s!"{q}: not the program's readout bias"
   positive x := pure (x.nonneg p.instrs)
@@ -671,6 +674,7 @@ def Entries.build : Entries BM where
   vec q out z := BM.columns q out 1 z
   block q out n := BM.columns q out n false
   mat q := BM.find (·.mats) (fun p => { p with mats := p.mats ++ [q] }) q
+  zero q := modify fun d => if d.prog.zmats.contains q then d else {d with prog := {d.prog with zmats := d.prog.zmats ++ [q]}}
   emit i := modifyGet (·.emit i)
   bias q := modify fun d => {d with prog := {d.prog with rbias := some q}}
   positive e := modifyGet fun d =>
@@ -702,8 +706,9 @@ def Expr.isLit (q : Rat) : Expr → Bool
 /-- `a + b`, a zero operand dropped. -/
 def Expr.plus (a b : Expr) : Expr := if b.isLit 0 then a else if a.isLit 0 then b else .add a b
 
-/-- `a · b`, a unit operand dropped. -/
-def Expr.times (a b : Expr) : Expr := if b.isLit 1 then a else if a.isLit 1 then b else .mul a b
+/-- `a · b`, a unit operand dropped, a zero operand absorbing (downstream of a zero row the product stays the literal). -/
+def Expr.times (a b : Expr) : Expr :=
+  if a.isLit 0 || b.isLit 0 then .lit 0 else if b.isLit 1 then a else if a.isLit 1 then b else .mul a b
 
 /-- What one op's term compiles in: its certificate, op, term and label roles. -/
 structure Ctx where
@@ -831,6 +836,18 @@ def einBand (ls args : List Nat) (lf f : Nat) (es : Array Expr) (x : Rat) : m Cl
     throw s!"{C.g.out}: expected Gaussian columns contracted over one fixed label"
   pure (.row w (synthesise (← E.block q C.g.out es.size) (← E.const q) es)
     (x + (← liftE (sigma C.c C.g q))))
+
+/-- A contraction reads a zero-start matrix leaf (`param` class, `zero` law): its value is zero at every coordinate. -/
+def zeroRead (cs : Array Cls) (args : List Nat) : Bool :=
+  C.law == "zero" && args.any fun a => match cs.getD a default with
+    | .param => true
+    | _ => false
+
+/-- Contraction `ls` of a zero-start matrix: the literal zero row or constant at every width. Its parameter's gradient
+    is its output cotangent against its input, so it stays registered (`Prog.zmats`). -/
+def zeroEin (ls : List Nat) : m Cls := do
+  E.zero (← liftE C.param)
+  liftE (C.shaped ls (oneOf C.ax .width ls) (.lit 0) 0)
 
 /-- The row or constant shape of a `co` node's operands: their width label, none if all constants. -/
 def shapeOf : List Cls → Except Refusal (Option Nat × List (Expr × Rat))
@@ -964,7 +981,7 @@ def node (fw : Wires) (cs : Array Cls) (n : Nat) : m Cls := do
     | .row w e x => liftE (C.shaped ls (some w) e x)
     | .scal e x => liftE (C.shaped ls Option.none e x)
     | _ => throw s!"{C.g.out}: a stop of a parameter, the input or the readout"
-  | .ein _ args => match args, args.map (cs.getD · default) with
+  | .ein _ args => if C.zeroRead cs args then C.zeroEin E ls else match args, args.map (cs.getD · default) with
     | [_, lf], [.row w e x, .param] | [lf, _], [.param, .row w e x] => C.einRow E ls args lf w e x
     | [_, lf], [.sel f, .param] | [lf, _], [.param, .sel f] => C.einSel E ls args lf f
     | [_, lf], [.band f es x, .param] | [lf, _], [.param, .band f es x] => C.einBand E ls args lf f es x
@@ -1028,6 +1045,11 @@ def partialRow (cs : Array Cls) (args : List Nat) (f : Fn) (k : Nat) (d : Expr) 
       pure (.mul (.mul d (.lit (-1 / 2))) (.mul r (.mul r r)), 0)
   | _, _, _ => throw s!"{C.g.out}: no gradient of map {repr f}"
 
+/-- Node `n` contracts a zero-start matrix: each operand's cotangent is the cotangent times that zero matrix. -/
+def zeroNode (cs : Array Cls) (n : Nat) : Bool := match C.t.nd n with
+  | .ein _ args => C.zeroRead cs args
+  | _ => false
+
 /-- Node `a` carries a cotangent the sweep tracks: a row or constant that is no leaf, or the readout. -/
 def tracked (cs : Array Cls) (a : Nat) : Bool :=
   !(match C.t.nd a with | .leaf _ => true | _ => false) && match cs.getD a default with
@@ -1035,7 +1057,8 @@ def tracked (cs : Array Cls) (a : Nat) : Bool :=
     | _ => false
 
 /-- What node `n` with cotangent `dy` sends its operands; untracked operands (leaves, the selected input) get none. -/
-def send (cs : Array Cls) (n : Nat) (dy : Cot) : m (List (Nat × Cot)) := do
+def send (cs : Array Cls) (n : Nat) (dy : Cot) : m (List (Nat × Cot)) :=
+  if C.zeroNode cs n then pure [] else do
   let cl := cs.getD n default
   let fail : m (List (Nat × Cot)) := throw s!"{C.g.out}: a gradient outside the program"
   match dy, C.t.nd n with
@@ -1329,6 +1352,7 @@ def entries (σ : Type) (e : Entries (Except Refusal)) : Entries (M σ) where
   vec p t z := lift (e.vec p t z)
   block p t d := lift (e.block p t d)
   mat p := lift (e.mat p)
+  zero p := lift (e.zero p)
   emit i := lift (e.emit i)
   bias q := lift (e.bias q)
   positive x := lift (e.positive x)
@@ -1409,7 +1433,7 @@ theorem rsqrt (cs a) : lift (C.rsqrtArg cs e.positive a) =
   commute
 
 theorem node (fw cs n) : lift (C.node e fw cs n) = C.node (entries σ e) fw cs n := by
-  unfold Ctx.node Ctx.leafParam Ctx.einRow Ctx.einSel Ctx.einBand Ctx.co Ctx.coRow Ctx.act
+  unfold Ctx.node Ctx.zeroEin Ctx.leafParam Ctx.einRow Ctx.einSel Ctx.einBand Ctx.co Ctx.coRow Ctx.act
   commute rsqrt analyse
 
 theorem send (cs n dy) : lift (C.send e cs n dy) = C.send (entries σ e) cs n dy := by

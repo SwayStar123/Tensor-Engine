@@ -247,6 +247,28 @@ theorem rel_filterMapM {P : Nat → Prop} {R : Nat → Cot → Tensor ℝ → Pr
 
 variable {D : String}
 
+theorem zeroRead_false {C : Ctx} {cs : Array Cls} {args : List Nat} (h : C.zeroRead cs args = false) :
+    C.law = "zero" → ∀ a ∈ args, cs.getD a default ≠ .param :=
+  fun hl a ha hp => by simpa [h] using zeroRead_iff.2 ⟨hl, a, ha, hp⟩
+
+/-- The compiler's empty send against the term's, zero wherever the sweep tracks. -/
+theorem rel_nil {P : Nat → Prop} {R : Nat → Cot → Tensor ℝ → Prop} :
+    ∀ {Ls : List (Nat × Tensor ℝ)}, (∀ x ∈ Ls, P x.1 → ∀ cc, x.2 cc = 0) → Rel P R [] Ls
+  | [], _ => .nil
+  | _ :: _, h => .term (h _ List.mem_cons_self) (rel_nil fun x hx => h x (List.mem_cons_of_mem _ hx))
+
+theorem mem_leaveOut_other {β : Type} {l : List β} {a b : β} {os : List β} (h : (a, os) ∈ Term.leaveOut l)
+    (hb : b ∈ l) (hab : b ≠ a) : b ∈ os := by
+  induction l generalizing a os with
+  | nil => simp at hb
+  | cons x l ih =>
+    simp only [Term.leaveOut, List.mem_cons, Prod.mk.injEq, List.mem_map, Prod.exists] at h
+    rcases h with ⟨rfl, rfl⟩ | ⟨a', bs, hm, rfl, rfl⟩
+    · exact (List.mem_cons.1 hb).resolve_left hab
+    · rcases List.mem_cons.1 hb with rfl | hb
+      · exact List.mem_cons_self ..
+      · exact List.mem_cons_of_mem _ (ih hm hb hab)
+
 /-- The nodes the compiler's sweep tracks. -/
 abbrev Trk (c : Cert) (g : GOp) (t : Valued) (D : String) (cs : Array Cls) (a : Nat) : Prop :=
   (ctxOf c g t D).tracked cs a = true
@@ -280,7 +302,7 @@ theorem send_red (S : Setup c p y g t n D) {cs : Array Cls} {k a : Nat} {ls over
     cases hw' <;> simp_all
   rw [hT]
   unfold Ctx.send at h
-  simp only [hnd] at h
+  simp only [Ctx.zeroNode, hnd, Bool.false_eq_true, ↓reduceIte] at h
   by_cases ht : Trk c g t D cs a
   · simp only [Trk] at ht
     simp only [ht, Bool.not_true, Bool.false_eq_true, if_false] at h
@@ -371,6 +393,33 @@ theorem send_ein_eq {k : Nat} {ls args : List Nat} (hnd : t.nd k = .ein ls args)
   unfold Valued.send
   rw [hnd]
 
+/-- A contraction of a zero-start matrix sends nothing in the program; in the term every tracked operand's cotangent
+    has the zero leaf as a factor. -/
+theorem send_ein_zero (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls args : List Nat}
+    (hk : k < t.term.nodes.size) (hnd : t.nd k = .ein ls args)
+    (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default))
+    (hz : (ctxOf c g t D).zeroRead cs args = true) {dyc : Cot} {dyT : Tensor ℝ} {out : List (Nat × Cot)}
+    (h : (ctxOf c g t D).send (Entries.lookup p) cs k dyc = .ok out) :
+    Rel (Trk c g t D cs) (BRel c p μ y W g t L cs) out
+      (t.send (envOf c p μ y W g t) (t.v (envOf c p μ y W g t)) k dyT) := by
+  unfold Ctx.send at h
+  simp only [Ctx.zeroNode, hnd, hz, ↓reduceIte, pure_ok_iff] at h
+  subst h
+  obtain ⟨hlaw, lf, hlf, hp⟩ := zeroRead_iff.1 hz
+  have hlk : lf < t.term.nodes.size := ((t.evaluable_node S.ev hk).2.1 lf (by simpa [Term.Node.operands, hnd])).trans hk
+  have hfl := hfi lf hlk
+  rw [hp] at hfl
+  rw [send_ein_eq hnd]
+  refine rel_nil fun x hx ht cc => ?_
+  obtain ⟨⟨a, os⟩, hmem, rfl⟩ := List.mem_map.1 hx
+  have hne : lf ≠ a := fun he => by
+    obtain ⟨ls', hl⟩ := hfl.1
+    simp [Trk, Ctx.tracked, ← he, hl] at ht
+  have hos := mem_leaveOut_other hmem hlf hne
+  refine (Term.boxSum_congr _ _ cc fun c' _ _ => ?_).trans (Term.boxSum_zero _ _ _)
+  rw [Term.prodList_eq, List.prod_eq_zero (List.mem_map.2 ⟨lf, hos, (v_param S hlk hfl c').trans
+    (paramAt_zero hlaw _ _)⟩), mul_zero]
+
 theorem ein_out {ax : Nat → Option Ax} {ls : List Nat} {b o : Nat} {r : Ax} (hr : r ≠ .unit)
     (h : ∃ r', oneOf ax r' ls = some b) (ho : oneOf ax r ls = some o) :
     ax b = some r ∧ oneOf ax r ls = some b := by
@@ -381,6 +430,7 @@ theorem ein_out {ax : Nat → Option Ax} {ls : List Nat} {b o : Nat} {r : Ax} (h
 
 theorem send_ein_row (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls args : List Nat}
     (hk : k < t.term.nodes.size) (hnd : t.nd k = .ein ls args)
+    (hz : (ctxOf c g t D).zeroRead cs args = false)
     (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default)) (hw : Wit c g t (cs.getD · default) k)
     {w0 : Nat} {d : Expr} {xd : ℚ} {dyT : Tensor ℝ}
     (hB : BInv c p μ y W g t L k (cs.getD k default) (.row w0 d xd) dyT)
@@ -394,7 +444,7 @@ theorem send_ein_row (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls ar
   have hfk := hfi k hk
   rw [hk0] at hfk
   unfold Ctx.send at h
-  simp only [hnd] at h
+  simp only [Ctx.zeroNode, hnd, hz, Bool.false_eq_true, ↓reduceIte] at h
   rw [send_ein_eq hnd]
   rw [← leaveOut_fst args] at h
   refine rel_filterMapM _ Prod.fst _ ?_ h
@@ -432,7 +482,7 @@ theorem send_ein_row (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls ar
     refine ⟨rfl, fun _ => ⟨⟨es, x, hcl, hsize⟩, fun cc hc i => ?_⟩⟩
     have hq' : g.param = some q := param_ok hq
     obtain ⟨lf, b, q₀, hargs, hlf, hlfv, hlb, hsum, hq₀, hlaw, hcase⟩ :=
-      hw.1 ls args hnd a hmem' f (by simp only [hcl, Cls.lane])
+      hw.1 ls args hnd (zeroRead_false hz) a hmem' f (by simp only [hcl, Cls.lane])
     obtain rfl : q₀ = q := Option.some.inj (hq₀.symm.trans hq')
     have hfa := hfi a ((hops a hmem').trans hk)
     rw [hcl] at hfa
@@ -491,7 +541,7 @@ theorem send_ein_row (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls ar
   obtain ⟨rfl, rfl⟩ := hsome
   refine ⟨rfl, fun _ => ⟨⟨e, x, hcl⟩, fun cc hc => ?_⟩⟩
   have hq' : g.param = some q := param_ok hq
-  obtain ⟨lf, b, q₀, hargs, hlf, hlfv, hlb, hsum, hq₀, hlaw, hcase⟩ := hw.1 ls args hnd a hmem' w (by simp only [hcl, Cls.lane])
+  obtain ⟨lf, b, q₀, hargs, hlf, hlfv, hlb, hsum, hq₀, hlaw, hcase⟩ := hw.1 ls args hnd (zeroRead_false hz) a hmem' w (by simp only [hcl, Cls.lane])
   obtain rfl : q₀ = q := Option.some.inj (hq₀.symm.trans hq')
   have hfa := hfi a ((hops a hmem').trans hk)
   rw [hcl] at hfa
@@ -567,6 +617,7 @@ theorem ev_seed (kk : Nat) (j : Fin n) :
 
 theorem send_ein_ro (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat}
     {ls args : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .ein ls args)
+    (hz : (ctxOf c g t D).zeroRead cs args = false)
     (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default)) (hw : Wit c g t (cs.getD · default) k)
     {xd : ℚ} {dyT : Tensor ℝ} (hB : BInv c p μ y W g t (lossAt c p μ y W) k (cs.getD k default) (.ro xd) dyT)
     {out : List (Nat × Cot)} (h : (ctxOf c g t D).send (Entries.lookup p) cs k (.ro xd) = .ok out) :
@@ -579,7 +630,7 @@ theorem send_ein_ro (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat}
   have hfk := hfi k hk
   rw [hk0] at hfk
   unfold Ctx.send at h
-  simp only [hnd] at h
+  simp only [Ctx.zeroNode, hnd, hz, Bool.false_eq_true, ↓reduceIte] at h
   rw [send_ein_eq hnd]
   rw [← leaveOut_fst args] at h
   refine rel_filterMapM _ Prod.fst _ ?_ h
@@ -613,7 +664,7 @@ theorem send_ein_ro (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat}
   obtain ⟨rfl, rfl⟩ := hsome
   refine ⟨rfl, fun _ => ⟨⟨e, x, hcl⟩, fun cc hc => ?_⟩⟩
   have hq' : g.param = some q := param_ok hq
-  obtain ⟨lf, b, q₀, hargs, hlf, hlfv, hlb, hsum, hq₀, hlaw, hcase⟩ := hw.1 ls args hnd a hmem' w (by simp only [hcl, Cls.lane])
+  obtain ⟨lf, b, q₀, hargs, hlf, hlfv, hlb, hsum, hq₀, hlaw, hcase⟩ := hw.1 ls args hnd (zeroRead_false hz) a hmem' w (by simp only [hcl, Cls.lane])
   obtain rfl : q₀ = q := Option.some.inj (hq₀.symm.trans hq')
   have hfa := hfi a ((hops a hmem').trans hk)
   rw [hcl] at hfa
@@ -660,6 +711,7 @@ theorem send_ein_ro (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat}
 
 theorem send_ein_band (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat}
     {ls args : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .ein ls args)
+    (hz : (ctxOf c g t D).zeroRead cs args = false)
     (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default)) (hw : Wit c g t (cs.getD · default) k)
     {o : Nat} {ds : Array Expr} {xd : ℚ} {dyT : Tensor ℝ} (hB : BInv c p μ y W g t L k (cs.getD k default) (.band o ds xd) dyT)
     {out : List (Nat × Cot)} (h : (ctxOf c g t D).send (Entries.lookup p) cs k (.band o ds xd) = .ok out) :
@@ -672,7 +724,7 @@ theorem send_ein_band (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat}
   have hfk := hfi k hk
   rw [hk0] at hfk
   unfold Ctx.send at h
-  simp only [hnd] at h
+  simp only [Ctx.zeroNode, hnd, hz, Bool.false_eq_true, ↓reduceIte] at h
   rw [send_ein_eq hnd]
   rw [← leaveOut_fst args] at h
   refine rel_filterMapM _ Prod.fst _ ?_ h
@@ -708,7 +760,7 @@ theorem send_ein_band (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat}
   obtain ⟨rfl, rfl⟩ := hsome
   refine ⟨rfl, fun _ => ⟨⟨e, x, hcl⟩, fun cc hc => ?_⟩⟩
   have hq' : g.param = some q := param_ok hq
-  obtain ⟨lf, b, q₀, hargs, hlf, hlfv, hlb, hsum, hq₀, hlaw, hcase⟩ := hw.1 ls args hnd a hmem' w (by simp only [hcl, Cls.lane])
+  obtain ⟨lf, b, q₀, hargs, hlf, hlfv, hlb, hsum, hq₀, hlaw, hcase⟩ := hw.1 ls args hnd (zeroRead_false hz) a hmem' w (by simp only [hcl, Cls.lane])
   obtain rfl : q₀ = q := Option.some.inj (hq₀.symm.trans hq')
   have hfa := hfi a ((hops a hmem').trans hk)
   rw [hcl] at hfa
@@ -989,7 +1041,8 @@ theorem send_co (S : Setup c p y g t n D) {cs : Array Cls}
   have hlsnd : ls.Nodup := hls ▸ (t.evaluable_node S.ev hk).2.2
   have hfk := hfi k hk
   unfold Ctx.send at h
-  rcases hdyc with ⟨wd, rfl⟩ | rfl <;> simp only [hnd, hf, liftE_except] at h
+  rcases hdyc with ⟨wd, rfl⟩ | rfl <;>
+    simp only [Ctx.zeroNode, hnd, hf, liftE_except, Bool.false_eq_true, ↓reduceIte] at h
   all_goals rw [Time.bind_ok] at h
   all_goals obtain ⟨⟨w, es⟩, hsh, h⟩ := h
   all_goals have hF := shapeOf_ok (mapError_ok.1 hsh)
@@ -1159,7 +1212,7 @@ theorem send_co_ro (S : Setup c p y g t n D) {cs : Array Cls}
   have hmv := move_co S.ev S.move hk hnd hf
   rw [send_co_eq hnd hf]
   unfold Ctx.send at h
-  simp only [hnd, hf] at h
+  simp only [Ctx.zeroNode, hnd, hf, Bool.false_eq_true, ↓reduceIte] at h
   split at h
   rotate_right
   · refuse h
@@ -1248,7 +1301,7 @@ theorem send_co_band (S : Setup c p y g t n D) {cs : Array Cls}
     ring_nf
   rw [send_co_eq hnd hf]
   unfold Ctx.send at h
-  simp only [hnd, hf] at h
+  simp only [Ctx.zeroNode, hnd, hf, Bool.false_eq_true, ↓reduceIte] at h
   split at h
   rotate_right
   · refuse h
@@ -1305,8 +1358,8 @@ theorem send_nil {cs : Array Cls} {k : Nat}
     rcases hnd with ⟨ls, hnd⟩ | ⟨i, ls, hnd⟩ | ⟨ls, a, hnd⟩ <;> simp [hnd]
   unfold Ctx.send at h
   rw [hT]
-  rcases hnd with ⟨ls, hnd⟩ | ⟨i, ls, hnd⟩ | ⟨ls, a, hnd⟩ <;> cases dyc <;> simp only [hnd, pure_ok_iff] at h <;> subst h <;>
-    exact .nil
+  rcases hnd with ⟨ls, hnd⟩ | ⟨i, ls, hnd⟩ | ⟨ls, a, hnd⟩ <;> cases dyc <;>
+    simp only [Ctx.zeroNode, hnd, pure_ok_iff, Bool.false_eq_true, ↓reduceIte] at h <;> subst h <;> exact .nil
 
 /-- Each node's send, against the term's, at a cotangent its class relates where the sweep tracks it. -/
 theorem send_rel (S : Setup c p y g t n D) {cs : Array Cls}
@@ -1333,48 +1386,61 @@ theorem send_rel (S : Setup c p y g t n D) {cs : Array Cls}
   cases dyc with
   | zero =>
     unfold Ctx.send at h
-    simp only [pure_ok_iff] at h
-    subst h
-    exact rel_zero (send_zero _ _ k hB')
+    split at h <;> simp only [pure_ok_iff] at h <;> subst h <;> exact rel_zero (send_zero _ _ k hB')
   | row w d xd =>
     cases hnd : t.nd k
     case co => exact send_co S hfi hk hnd (Or.inl ⟨w, rfl⟩) hB' h
-    case ein => exact send_ein_row S hk hnd hfi (hw k hk) hB' h
+    case ein ls args =>
+      cases hz : (ctxOf c g t D).zeroRead cs args
+      · exact send_ein_row S hk hnd hz hfi (hw k hk) hB' h
+      · exact send_ein_zero S hk hnd hfi hz (h := h)
     case leaf => exact send_nil (Or.inl ⟨_, hnd⟩) h _ _ _
     case input => exact send_nil (Or.inr (Or.inl ⟨_, _, hnd⟩)) h _ _ _
     case stop => exact send_nil (Or.inr (Or.inr ⟨_, _, hnd⟩)) h _ _ _
     all_goals unfold Ctx.send at h
-    all_goals simp only [hnd] at h
+    all_goals simp only [Ctx.zeroNode, hnd, Bool.false_eq_true, ↓reduceIte] at h
     all_goals refuse h
   | scal d xd =>
     cases hnd : t.nd k
     case co => exact send_co S hfi hk hnd (Or.inr rfl) hB' h
+    case ein ls args =>
+      cases hz : (ctxOf c g t D).zeroRead cs args
+      · unfold Ctx.send at h
+        simp only [Ctx.zeroNode, hnd, hz, Bool.false_eq_true, ↓reduceIte] at h
+        refuse h
+      · exact send_ein_zero S hk hnd hfi hz (h := h)
     case red ls over a b => exact send_red S hk hnd (hw k hk) (hfi a (hops a (by simp [hnd, Term.Node.operands]))) hB' h
     case leaf => exact send_nil (Or.inl ⟨_, hnd⟩) h _ _ _
     case input => exact send_nil (Or.inr (Or.inl ⟨_, _, hnd⟩)) h _ _ _
     case stop => exact send_nil (Or.inr (Or.inr ⟨_, _, hnd⟩)) h _ _ _
     all_goals unfold Ctx.send at h
-    all_goals simp only [hnd] at h
+    all_goals simp only [Ctx.zeroNode, hnd, Bool.false_eq_true, ↓reduceIte] at h
     all_goals refuse h
   | band o ds x =>
     cases hnd : t.nd k
     case co => exact send_co_band S hfi hk hnd hB' h
-    case ein => exact send_ein_band S hk hnd hfi (hw k hk) hB' h
+    case ein ls args =>
+      cases hz : (ctxOf c g t D).zeroRead cs args
+      · exact send_ein_band S hk hnd hz hfi (hw k hk) hB' h
+      · exact send_ein_zero S hk hnd hfi hz (h := h)
     case leaf => exact send_nil (Or.inl ⟨_, hnd⟩) h _ _ _
     case input => exact send_nil (Or.inr (Or.inl ⟨_, _, hnd⟩)) h _ _ _
     case stop => exact send_nil (Or.inr (Or.inr ⟨_, _, hnd⟩)) h _ _ _
     all_goals unfold Ctx.send at h
-    all_goals simp only [hnd] at h
+    all_goals simp only [Ctx.zeroNode, hnd, Bool.false_eq_true, ↓reduceIte] at h
     all_goals refuse h
   | ro x =>
     cases hnd : t.nd k
     case co => exact send_co_ro S hfi hk hnd hB' h
-    case ein => exact send_ein_ro S hk hnd hfi (hw k hk) hB' h
+    case ein ls args =>
+      cases hz : (ctxOf c g t D).zeroRead cs args
+      · exact send_ein_ro S hk hnd hz hfi (hw k hk) hB' h
+      · exact send_ein_zero S hk hnd hfi hz (h := h)
     case leaf => exact send_nil (Or.inl ⟨_, hnd⟩) h _ _ _
     case input => exact send_nil (Or.inr (Or.inl ⟨_, _, hnd⟩)) h _ _ _
     case stop => exact send_nil (Or.inr (Or.inr ⟨_, _, hnd⟩)) h _ _ _
     all_goals unfold Ctx.send at h
-    all_goals simp only [hnd] at h
+    all_goals simp only [Ctx.zeroNode, hnd, Bool.false_eq_true, ↓reduceIte] at h
     all_goals refuse h
 
 /-! ### The sweep -/

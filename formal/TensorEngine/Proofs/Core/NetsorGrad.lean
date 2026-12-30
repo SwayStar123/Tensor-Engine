@@ -16,10 +16,10 @@ open TensorEngine.Programs TensorEngine.Programs.GenX TensorEngine.Programs.GenX
 variable {p : Prog}
 
 /-- On a homogeneous chain the marked op's output cotangent is `HomGrad`.
-    Its parameter names a matrix or vector, possibly a zero-start vector. -/
+    Its parameter names a matrix or vector, possibly zero-start. -/
 theorem gradLift_row {c : Cert} (hl : p.chainGauge = true) (hc : compile c = .ok p) {i : ℕ}
     (hi : (limitOps c .gradient)[i]? = some true) :
-    ∃ g q r, c.ops[i]? = some g ∧ g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧ p.HomGrad g.out r := by
+    ∃ g q r, c.ops[i]? = some g ∧ g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs ∨ q ∈ p.zmats) ∧ p.HomGrad g.out r := by
   obtain ⟨hU, hK, g, hg, hm, -⟩ := limitOps_marked hc hi
   simp only [Prog.marked, Prog.markedTable, Prog.gradientTable, hl, ite_true,
     Prog.gradMarkedTable, Prog.findRow_true] at hm
@@ -34,7 +34,7 @@ theorem gradLift_row {c : Cert} (hl : p.chainGauge = true) (hc : compile c = .ok
   rw [hfind', Option.any_some] at hany
   obtain ⟨r, hfind, he⟩ := p.atInit_find (fun _ => rfl) hfind'
   rw [he] at hany
-  have hq' : q ∈ p.mats ∨ q ∈ p.vecs := by simpa [Prog.atInit] using hq
+  have hq' : q ∈ p.mats ∨ q ∈ p.vecs ∨ q ∈ p.zmats := by simpa [Prog.atInit, or_assoc] using hq
   exact ⟨g, q, r, hg, hpar, hq', hU, hK, hp, hh, hro, hfind, hany⟩
 
 /-- On a homogeneous chain, a bounded logits gain preserves the positive
@@ -44,15 +44,15 @@ theorem gradLimitOps_lift_bounded {c : Cert} (hc : compile c = .ok p) {i : ℕ}
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     {κ' η' τ e : ℕ → ℕ → ℝ} (hcl : BwdClass μ κ' η' τ e) (B : ℝ)
     (hB : ∀ n, e n p.scale * p.atInit.readout.facK (e n) (p.atInit.gainK (e n)) ≤ B) :
-    ∃ g q, c.ops[i]? = some g ∧ g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
+    ∃ g q, c.ops[i]? = some g ∧ g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs ∨ q ∈ p.zmats) ∧
       BwdLift (I := I) p μ κ' η' τ e g.out := by
   obtain ⟨g, q, r, hg, hq, hm, h⟩ := gradLift_row hl hc hi
   exact ⟨g, q, hg, hq, hm, h.lift_bounded hc μ hμ hκ hI hcl B hB⟩
 
-/-- A matrix or vector parameter (including a zero-start bias) whose op-output
+/-- A matrix or vector parameter (including a zero-start matrix or bias) whose op-output
     cotangent has a direct seed or Gaussian gate certificate at init. -/
 theorem Prog.seedMarked_row {g : GOp} (h : p.seedMarked g = true) :
-    ∃ q r, g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
+    ∃ q r, g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs ∨ q ∈ p.zmats) ∧
       p.rows.find? (fun r => r.tensor == g.out && r.backward) = some r ∧
       ((r.expr.init p.zeroVec).support (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse = .diffuse ∨
       p.plain = true ∧ (r.expr.init p.zeroVec).cot p.params.length p.vecs.length p.forward p.atInit.bwdOk = true) := by
@@ -101,13 +101,13 @@ theorem Prog.seed_cv (hU : p.unshared = true) (hK : p.atInit.kinkFree = true) {t
       (fun i hi => Prog.row_zero hU hi ξ)]
     rfl
 
-/-- A gradient mark locates a matrix or vector parameter, possibly zero-start.
+/-- A gradient mark locates a matrix or vector parameter, possibly zero-start (`zmats`, `zvecs`).
     For the declared loss and nonzero base constants, its op-output cotangent
     has a positive limit mean square at init. This is not a parameter derivative. -/
 theorem gradLimitOps_sound {c : Cert} (hc : compile c = .ok p) {i : ℕ}
     (hi : (limitOps c .gradient)[i]? = some true) (μ : Model) (hμ : μ.Proved c) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) :
-    ∃ g q, c.ops[i]? = some g ∧ g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧ ∃ L : ℝ, 0 < L ∧
+    ∃ g q, c.ops[i]? = some g ∧ g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs ∨ q ∈ p.zmats) ∧ ∃ L : ℝ, 0 < L ∧
       CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ x, p.val p.zeroVec μ W g.out true x ^ 2) / n) L := by
   obtain ⟨hℓ, hne⟩ := Model.Proved.loss hc hμ
   by_cases hl : p.chainGauge = true
@@ -142,7 +142,7 @@ theorem withLimit_grad {c : Cert} {j : ℕ} (h : (withLimit c).1.limit.grad.getD
     · simp [hu] at h
 
 /-- A routed node reads the stated Gaussian premise. Its op has a matrix or
-    vector parameter (including zero-start vectors). Its output cotangent has
+    vector parameter (including zero-start ones). Its output cotangent has
     positive limit mean square at init under the declared loss and nonzero base
     constants. The rule-form identity is for the unknown-dependent part of the
     gauge (axis constants trusted); it is not a bounded-gain lift. -/
@@ -150,7 +150,7 @@ theorem gradNode_route_sound {c : Cert} {nd : Gradient.Node Source} {ps : List S
     (hn : nd ∈ gradNodes (withLimit c).1) (hg : nd.grad = some ps) :
     ∃ j, ps = [{ premise := limitPremise, site := some (j, .gradient) }] ∧ c.stated.contains limitPremise = true ∧
       ∃ p g q row f, compile c = .ok p ∧ c.ops[j]? = some g ∧ g.out = nd.out ∧ nd.param = some q ∧
-        (q ∈ p.mats ∨ q ∈ p.vecs) ∧ p.rows.find? (fun r => r.tensor == g.out && r.backward) = some row ∧
+        (q ∈ p.mats ∨ q ∈ p.vecs ∨ q ∈ p.zmats) ∧ p.rows.find? (fun r => r.tensor == g.out && r.backward) = some row ∧
         bwdForm c g.out = some f ∧
         (∀ y, evalR f y = ((row.expr.atoms p.gainAtoms).map fun q => evalR (gaugeOf c p q) y).sum) ∧
         ∀ μ : Model, μ.Proved c → (∀ q < p.params.length, μ.κ q ≠ 0) → ∀ {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ},
@@ -163,7 +163,7 @@ theorem gradNode_route_sound {c : Cert} {nd : Gradient.Node Source} {ps : List S
     simp only [Bool.and_eq_true] at hr
     obtain ⟨⟨hm, hs⟩, -⟩ := hr
     obtain ⟨p, g, hc, hgj, hl, ht⟩ := withLimit_grad hm
-    obtain ⟨q, r, hq, hqm, hfind⟩ : ∃ q r, g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
+    obtain ⟨q, r, hq, hqm, hfind⟩ : ∃ q r, g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs ∨ q ∈ p.zmats) ∧
         p.rows.find? (fun r => r.tensor == g.out && r.backward) = some r := by
       by_cases hgau : p.chainGauge = true
       · obtain ⟨g', q, r, hg', hq, hqm, h⟩ := gradLift_row hgau hc hl

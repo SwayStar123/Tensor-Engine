@@ -2537,6 +2537,66 @@ def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault
     assert verdicts and unstated == ([] if fault is None else verdicts), verdicts
 
 
+def _zero_branch(zero: bool = True, normed: bool = False, eps: float = 1e-12) -> Graph:
+    """`M.mlp(2)` with a square branch added to its first layer's output: a writer starting at zero (else drawn), read
+    through a gain-free norm of floor ``eps`` if ``normed``."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.bias(g.linear(g.input("x", d_in), n, "W_in"), "b_in", zero_init=True), "relu", name="h0")
+    z = g.linear(h, n, "W_z", zero_init=zero)
+    if normed:
+        z = g.norm(z, "zn", gain=False, eps=eps)
+    h = g.act(g.bias(g.linear(g.add(h, z, "res"), n, "W_h1"), "b_h1", zero_init=True), "relu", name="h1")
+    g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out", zero_init=True), CROSS_ENTROPY)
+    return g
+
+
+def _limit_of(graph: Graph):
+    _, (e,) = certificate.emit(lambda: derive_for(graph, ADAM))
+    return e, certificate.check([e])[0]
+
+
+@needs_core
+@pytest.mark.parametrize("normed", [False, True])
+def test_a_zero_start_writer_is_the_literal_zero_row_downstream(normed):
+    """`Ctx.zeroEin`: a contraction of a zero-start matrix is the zero row at every width, so the sum it joins (also
+    through a norm with a positive floor) is its other operand's row and the next square layer keeps the forward marks
+    the network without the branch has. The zero law was outside the program before. Controls: the writer declared
+    undrawn and a norm of the zero row without a floor (0/0) stay refused; without the core nothing is marked."""
+    e, report = _limit_of(_zero_branch(normed=normed))
+    _, bare = _limit_of(M.mlp(2))
+    assert bare.limit["forward"][0] and report.limit["forward"] == bare.limit["forward"]
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([e])
+    assert not unavailable.limit and not unavailable.reads
+    undrawn, = certificate.check([certificate.rebound(e, _with_fields(e.text.split("\n"), "W_z", law="undrawn"))])
+    assert undrawn.limit["forward"] == ((), None, "W_z: W_z's init law undrawn is outside the program")
+    if normed:
+        _, unfloored = _limit_of(_zero_branch(normed=True, eps=0.0))
+        assert unfloored.limit["forward"] == ((), None, "zn: rsqrt without a positive floor over a non-negative sum")
+
+
+def _zero_readout(zero: bool) -> Graph:
+    """A drawn square layer, then a square layer starting at zero (else drawn) that the readout reads."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.bias(g.linear(g.input("x", d_in), n, "W_in"), "b_in", zero_init=True), "relu", name="h0")
+    h = g.act(g.linear(h, n, "W_h1"), "tanh", name="h1")
+    g.loss(g.linear(g.linear(h, n, "W_z", zero_init=zero), d_out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+@needs_core
+def test_a_zero_start_matrix_keeps_its_gradient_and_sends_no_input_cotangent():
+    """The writer's gradient is its output cotangent (here the readout's direct seed) against its input, not zero:
+    `Prog.zmats` registers it and the gradient law marks it as it marks the drawn matrix in its place. Its input's
+    cotangent is exactly zero, so no op below it is marked, though the drawn twin marks them."""
+    _, zero = _limit_of(_zero_readout(True))
+    _, drawn = _limit_of(_zero_readout(False))
+    assert zero.limit["gradient"] == (("W_z",), None, "")
+    assert {"W_z", "W_h1"} <= set(drawn.limit["gradient"][0])
+
+
 @needs_core
 def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_states_its_alignment():
     """Every coefficient is strictly certified, `mu[W_in]` included, whose tested input has a width-free fan-in (the

@@ -465,7 +465,7 @@ def Prog.bwdGauge (p : Prog) := p.homog p.forward && p.readout.homog p.forward
     On plain programs a Gaussian gate needs only positive second moment. -/
 def Prog.seedMarked (p : Prog) : GOp → Bool :=
   let rows := p.findRow
-  let registered := members (p.mats ++ p.vecs)
+  let registered := members (p.mats ++ p.vecs ++ p.zmats)
   fun g => g.param.any registered &&
     ((rows g.out true).map Row.expr).any fun e =>
       (e.init p.zeroVec).support (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse == .diffuse ||
@@ -477,7 +477,7 @@ def Prog.seedTable (p : Prog) (plain : Bool) : Prepared (GOp → Bool) × String
   let n := p.rows.length
   let step := Expr.supportStep (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse
   let rows := Expr.batch .unknown step Row.expr (fun r a => (r, a)) p.rows
-  let registered := members (p.mats ++ p.vecs)
+  let registered := members (p.mats ++ p.vecs ++ p.zmats)
   let marks := if plain then
       let cot := p.cotTable
       CotScan.annotate p.params.length p.vecs.length p.forward (cot[·]?.getD false) rows
@@ -508,7 +508,7 @@ def Prog.chainGauge (p : Prog) : Bool :=
 def Prog.gradMarkedTable (p : Prog) : Prepared (GOp → Bool) :=
   ⟨let eligible := p.homRow
    let rows := p.findRow
-   let registered := members (p.mats ++ p.vecs)
+   let registered := members (p.mats ++ p.vecs ++ p.zmats)
    fun g => match g.param with
    | some q => registered q &&
      (rows g.out true).any (eligible ·.expr)

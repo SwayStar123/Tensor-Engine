@@ -147,7 +147,8 @@ theorem Prog.ev_plus (a b : Expr) (i : Fin n) : p.ev p.zeroVec μ W (a.plus b) i
 
 theorem Prog.ev_times (a b : Expr) (i : Fin n) : p.ev p.zeroVec μ W (a.times b) i = p.ev p.zeroVec μ W a i * p.ev p.zeroVec μ W b i := by
   unfold Expr.times
-  split_ifs with hb ha
+  split_ifs with h0 hb ha
+  · rcases Bool.or_eq_true_iff.1 h0 with h | h <;> rw [Expr.isLit_eq h] <;> simp [Prog.ev_lit]
   · rw [Expr.isLit_eq hb, Prog.ev_lit]
     simp
   · rw [Expr.isLit_eq ha, Prog.ev_lit]
@@ -667,10 +668,11 @@ def Cls.lane : Cls → Option Nat
   | .row w .. | .band w .. => some w
   | _ => none
 
-/-- What the backward sweep reads of node `k`'s forward compile, its operands' classes `cls`: a contraction's shape;
-    a reduction's kind (no max) and labels (a row's width and units, or units). -/
+/-- What the backward sweep reads of node `k`'s forward compile, its operands' classes `cls`: a contraction's shape
+    unless it reads a zero-start matrix leaf; a reduction's kind (no max) and labels (a row's width and units, or units). -/
 def Wit (cls : Nat → Cls) (k : Nat) : Prop :=
-  (∀ ls args, t.nd k = .ein ls args → ∀ a ∈ args, ∀ w, (cls a).lane = some w → EinW c g t ls args a w) ∧
+  (∀ ls args, t.nd k = .ein ls args → (Protocol.str g.fields "law" "-" = "zero" → ∀ a ∈ args, cls a ≠ .param) →
+    ∀ a ∈ args, ∀ w, (cls a).lane = some w → EinW c g t ls args a w) ∧
   (∀ ls over a b, t.nd k = .red ls over a b → t.val k ≠ .how .max ∧
     (∀ w e x, cls a = .row w e x → w ∈ over ∧ units (axAt c g t) (over.erase w) = true) ∧
     (∀ e x, cls a = .scal e x → units (axAt c g t) over = true))
@@ -1234,6 +1236,33 @@ theorem synthesise_eq {q out : String} {j : Nat} {es : Array Expr}
       rw [List.foldr_cons, evAt_add, evAt_mul, ev_column hj r.isLt, ih]
       simp [Array.getD_eq_getD_getElem?]
   rw [aux, Fin.sum_univ_def]
+
+/-- A zero-start parameter is zero at every coordinate. -/
+theorem paramAt_zero (hz : Protocol.str g.fields "law" "-" = "zero") (ls xs : List Nat) :
+    paramAt c p μ y W g t ls xs = 0 := by
+  unfold paramAt
+  simp only [hz]
+  split <;> first | rfl | simp_all
+
+theorem zeroRead_iff {C : Ctx} {cs : Array Cls} {args : List Nat} :
+    C.zeroRead cs args = true ↔ C.law = "zero" ∧ ∃ a ∈ args, cs.getD a default = .param := by
+  unfold Ctx.zeroRead
+  simp only [Bool.and_eq_true, beq_iff_eq, List.any_eq_true]
+  refine and_congr_right fun _ => exists_congr fun a => and_congr_right fun _ => ?_
+  cases cs.getD a default <;> simp
+
+/-- A contraction reading a zero-start parameter leaf is zero at every coordinate. -/
+theorem v_ein_zero (S : Setup c p y g t n D) {k lf : Nat} {ls args : List Nat} (hk : k < t.term.nodes.size)
+    (hnd : t.nd k = .ein ls args) (hlf : lf ∈ args) (hz : Protocol.str g.fields "law" "-" = "zero")
+    (hp : FInv c p μ y W g t lf .param) (cc : Coord) : t.v (envOf c p μ y W g t) k cc = 0 := by
+  have hops : lf < k := (t.evaluable_node S.ev hk).2.1 lf (by simpa [Term.Node.operands, hnd])
+  rw [t.v_fix S.ev _ hk]
+  unfold Valued.step
+  rw [hnd]
+  simp only
+  refine (Term.boxSum_congr _ _ cc fun c' _ _ => ?_).trans (Term.boxSum_zero _ _ _)
+  rw [Term.prodList_eq]
+  exact List.prod_eq_zero (List.mem_map.2 ⟨lf, hlf, by rw [v_param S (hops.trans hk) hp, paramAt_zero hz]⟩)
 
 theorem inv_einRow (S : Setup c p y g t n D) {k a lf w : Nat} {ls args : List Nat} {e : Expr} {x : ℚ}
     (hk : k < t.term.nodes.size) (hnd : t.nd k = .ein ls args) (hargs : args = [a, lf] ∨ args = [lf, a])
@@ -2107,6 +2136,26 @@ theorem inv_einBand (S : Setup c p y g t n D) {k a lf o : Nat} {ls args : List N
   rw [← rpow_pair S.pos]
   ring
 
+theorem inv_zeroEin (S : Setup c p y g t n D) {k : Nat} {ls args : List Nat} {pre : Array Cls}
+    (hk : k < t.term.nodes.size) (hnd : t.nd k = .ein ls args)
+    (hfi : ∀ a < k, FInv c p μ y W g t a (pre.getD a default))
+    (hz : (ctxOf c g t D).zeroRead pre args = true) {cl : Cls}
+    (h : (ctxOf c g t D).zeroEin (Entries.lookup p) ls = .ok cl) : FInv c p μ y W g t k cl := by
+  obtain ⟨hlaw, lf, hlf, hp⟩ := zeroRead_iff.1 hz
+  have hops : lf < k := (t.evaluable_node S.ev hk).2.1 lf (by simpa [Term.Node.operands, hnd])
+  have hfl := hfi lf hops
+  rw [hp] at hfl
+  have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
+  unfold Ctx.zeroEin at h
+  simp only [liftE_except] at h
+  rw [Time.bind_ok] at h
+  obtain ⟨q, -, h⟩ := h
+  rw [Time.bind_ok] at h
+  obtain ⟨-, -, h⟩ := h
+  refine inv_shaped S hls h fun cc _ _ => ?_
+  rw [v_ein_zero S hk hnd hlf hlaw hfl cc, evAt_lit]
+  simp
+
 theorem inv_ein (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : Nat}
     {ls args : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .ein ls args)
     (hfi : ∀ a < k, FInv c p μ y W g t a (pre.getD a default))
@@ -2116,6 +2165,8 @@ theorem inv_ein (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : Na
   have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
   unfold Ctx.node at h
   simp only [ctxOf, hnd, hls] at h
+  split at h
+  next hz => exact inv_zeroEin S hk hnd hfi hz h
   generalize hA : args = A at h
   split at h
   next a lf w e x hcl =>
@@ -2224,11 +2275,15 @@ theorem wit_node (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : N
     (hk : k < t.term.nodes.size) (hfi : ∀ a < k, FInv c p μ y W g t a (pre.getD a default))
     (h : (ctxOf c g t D).node (Entries.lookup p) fw pre k = .ok cl) : Wit c g t (pre.getD · default) k := by
   have hops : ∀ a ∈ (t.nd k).operands, a < k := (t.evaluable_node S.ev hk).2.1
-  refine ⟨fun ls args hnd a ha w hcl => ?_, fun ls over a b hnd => ?_⟩
-  · beta_reduce at hcl
+  refine ⟨fun ls args hnd hzr a ha w hcl => ?_, fun ls over a b hnd => ?_⟩
+  · beta_reduce at hcl hzr
     have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
     unfold Ctx.node at h
     simp only [ctxOf, hnd, hls] at h
+    split at h
+    next hz =>
+      obtain ⟨hlaw, a', ha', hp⟩ := zeroRead_iff.1 hz
+      exact absurd hp (hzr hlaw a' ha')
     generalize hA : args = A at h
     split at h
     next a' lf w' e' x' hcls =>
@@ -2395,7 +2450,11 @@ theorem nodes_inv (S : Setup c p y g t n D) {fw : Wires} (hfw : FwOk c p μ y W 
   obtain ⟨pre, -, hpre, hnode⟩ := hstep k hk
   have hops : ∀ a ∈ (t.nd k).operands, a < k := (t.evaluable_node S.ev hk).2.1
   have hw := wit_node S hk (fun a ha => by rw [hpre a ha]; exact hinv a (ha.trans hk)) hnode
-  refine ⟨fun ls args hnd a ha w hcl => hw.1 ls args hnd a ha w ?_, fun ls over a b hnd => ?_⟩
+  refine ⟨fun ls args hnd hzr a ha w hcl => hw.1 ls args hnd (fun hl a' ha' => ?_) a ha w ?_,
+    fun ls over a b hnd => ?_⟩
+  · beta_reduce at hzr ⊢
+    rw [hpre a' (hops a' (by simp [hnd, Term.Node.operands, ha']))]
+    exact hzr hl a' ha'
   · beta_reduce at hcl ⊢
     rw [hpre a (hops a (by simp [hnd, Term.Node.operands, ha]))]
     exact hcl
