@@ -86,8 +86,8 @@ def opKeys : List Entry :=
    declared "adGauge" "-", declared "adGroup" "-", declared "adDecay" "-",
    -- decided by the core: GOp.decideSums / decideOdd / termCarries, Lookup.selects, the output, the stored law, the
    -- reads past the inputs (CertData.withReads)
-   derived "reads", derived "sums", derived "odd", derived "carry", derived "blocks", derived "regroup", derived "joint",
-   derived "addends", derived "selects", derived "oname", derived "draw", derived "unk",
+   derived "reads", derived "sums", derived "odd", derived "carry", derived "blocks", derived "regroup",
+   derived "joint", derived "addends", derived "selects", derived "oname", derived "draw", derived "unk",
    -- read only as a decided read the strict check refuses (Linear.lean), or where the core decides it (Cert.readShare,
    -- Cert.coreOverlap's collision, floorPremised); `adPowers` only where AdamCompile.checkGroup derives the same
    checked "read_share", checked "mean_collision", checked "stack_depth", checked "hidden_diagonal",

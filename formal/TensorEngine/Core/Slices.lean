@@ -9,7 +9,7 @@
    kernels), carries, class sizes, regroups and joint carries (`Node.carry`, `Node.blocks`, `Node.regroup`,
    `Node.joint`: `Core/SliceParity.lean`, proved against the op's term's value), summed coordinates (`Node.sums`), the
    flip symmetry of a draw, and that an op reads its inputs only through its slots (`through` does not see an input
-   read through `reads=`). Soundness: Proofs/Core/Slices.lean (the decisions
+   read past its inputs, `withReads`). Soundness: Proofs/Core/Slices.lean (the decisions
    supply the hypotheses of Proofs/Core/Orthogonal.lean's second-moment lemmas).
 
    A fact's draw is a set: a joint carry's output is negated in a class by flipping that class of every slot's slice

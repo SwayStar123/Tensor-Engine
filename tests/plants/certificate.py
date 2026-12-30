@@ -938,12 +938,14 @@ def _attention() -> certificate.Emitted:
 
 def _attend_reads(drop: bool):
     """Isolate the variable's recipe calls from earlier desideratum checks. Drop the program of the softmax producing
-    attend's weights: the core derives no logits read (`CertData.logitsOf`), so attend's calls find no scores operand."""
+    attend's weights: the core derives no logits read (`CertData.logitsOf`), so attend's calls find no scores
+    operand."""
     lines = _attention().text.split("\n")
-    weights = next(re.search(r" in=([^;\s]+)", l).group(1) for l in lines if l.startswith("op ") and " kind=attend " in l)
+    attend = next(line for line in lines if line.startswith("op ") and " kind=attend " in line)
+    weights = re.search(r" in=([^;\s]+)", attend).group(1)
+    produces = lambda line: drop and line.startswith("op ") and f" out={weights} " in line
     lines = [re.sub(r" ds=\S+", " ds=-", line) if line.startswith("assume ")
-             else re.sub(r" prog=\S+", " prog=-", line) if drop and line.startswith("op ") and f" out={weights} " in line
-             else line for line in lines]
+             else re.sub(r" prog=\S+", " prog=-", line) if produces(line) else line for line in lines]
     return _checked(lines, certificate.DECIDED, rebound=True, of=_attention)
 
 

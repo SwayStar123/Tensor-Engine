@@ -1164,7 +1164,7 @@ def tokenIndex (ops : List GOp) (indep : List Bool)
   ((Token.flags (ops.map GOp.tokenOp)).zip (ops.zip indep)).toArray.map fun (ok,g,fresh) =>
     if ok && fresh && (allSites || (hits.getD (Token.bucket size g.out) []).contains g.out) then some g else none
 
-/-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
+/-- An `op` line's tokens: `in=a;b enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- store=<law>|-
     psum=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> [grpn=_|<n> grpu=0|1]
     mv=?|-|k;.. loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1 ord=<rank>` and its op fields,
