@@ -197,14 +197,14 @@ def _value(e, known: dict) -> int | None:
     return None
 
 
-def _grows(e) -> set[str]:
-    """The dims an extent expression grows with (a quotient's numerator's)."""
+def _grows(e, every: bool = False) -> set[str]:
+    """The dims an extent expression grows with (a quotient's numerator's; ``every``: those it reads)."""
     if isinstance(e, Dim):
         return {e.name}
     if isinstance(e, term.Label):
-        return {e.dim.name} if e.dim is not None else _grows(e.extent)
+        return {e.dim.name} if e.dim is not None else _grows(e.extent, every)
     if isinstance(e, tuple) and len(e) == 3 and e[0] in _ARITH:
-        return _grows(e[1]) | (set() if e[0] == "floordiv" else _grows(e[2]))
+        return _grows(e[1], every) | (set() if e[0] == "floordiv" and not every else _grows(e[2], every))
     return set()
 
 
@@ -227,7 +227,7 @@ def sizes(graph) -> dict[str, int]:
     denominator, and two dims at one extent have one moved to its next multiple."""
     groups, extents = _shapes(graph)
     derived = {side[0] for eq in groups for side in eq if len(side) == 1}
-    uses = {name: sum(name in left + right for left, right in groups) + sum(name in _grows(e) for e in extents)
+    uses = {name: sum(name in left + right for left, right in groups) + sum(name in _grows(e, True) for e in extents)
             for name in graph.dims}
     free = sorted((n for n in graph.dims if n not in derived), key=lambda n: (-uses[n], n))
     kept = {n: graph.dims[n].extent for n in free if graph.dims[n].extent is not None
