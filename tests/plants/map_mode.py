@@ -31,6 +31,10 @@ class Input:
         self.depth = 0
 
     @functools.cached_property
+    def pair(self):
+        return [self.depth, self.depth]
+
+    @functools.cached_property
     def size(self):
         read_stamp.merge(read_stamp.REPO, {"files": ["docs/todo.md"], "versions": {}})
         return self.depth
@@ -292,6 +296,19 @@ def listing(data):
 def populate(data):
     with ThreadPoolExecutor(1) as pool:
         _resident[data] = pool.submit(os.listdir, data.path.parent).result()
+
+
+def from_disk(data, root):
+    data.path.with_name("__pycache__").mkdir()     # avoid modifying the listed directory on import
+    data.path.with_name("list_builder.py").write_text(
+        "import os\ndef listing(directory): return ' '.join(os.listdir(directory)).encode()\n")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(disk_cache, "ROOT", root)
+        env = {"PYTHONPATH": str(data.path.parent)}
+        args = "list", "list_builder:listing", (str(data.path.parent),), env
+        disk_cache.payload(*args)
+        assert list(root.rglob("*.bin"))
+        _resident[data] = bytes(disk_cache.payload(*args)).decode().split()
 
 
 def resident_hit(tmp_path, monkeypatch, data):

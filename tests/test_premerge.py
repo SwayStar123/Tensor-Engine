@@ -221,11 +221,14 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
 
     (suite / "test_resident.py").write_text(setup + "data = m.File(path)\nm.populate(data)\nassert 'data' in m.listing(data)\n"
                                           "def test_hit(tmp_path, monkeypatch): m.resident_hit(tmp_path, monkeypatch, data)\n")
+    (suite / "test_disk.py").write_text(setup + "data = m.File(path)\nm.from_disk(data, m.Path(__file__).parent / 'entries')\n"
+                                      "def test_hit(tmp_path, monkeypatch): m.resident_hit(tmp_path, monkeypatch, data)\n")
     (suite / "test_override.py").write_text(
         "import pytest\nfrom tests.plants import map_mode as m\n@pytest.fixture(scope='module')\n"
-        "def assigned():\n    data = m.Input()\n    data.size = 1\n    return data, m.cached.deepcopy(data)\n"
-        "def test_override(assigned):\n    assert all(x.size == 1 for x in assigned)\n"
-        "    if assigned[1].size: (m.read_stamp.REPO / 'CLAUDE.md').read_text()\n")
+        "def assigned():\n    data = m.Input()\n    data.size = 1\n    return data, m.cached.deepcopy(data), data.pair\n"
+        "def test_override(assigned):\n    data, copied, pair = assigned\n    assert data.size == copied.size == 1\n"
+        "    if copied.size: (m.read_stamp.REPO / 'CLAUDE.md').read_text()\n"
+        "    if data.pair is pair: (m.read_stamp.REPO / 'AGENTS.md').read_text()\n")
     (suite / "test_raw.py").write_text(
         "import threading, _thread\nfrom tests.plants import map_mode as m\nevent = threading.Event()\n"
         "_thread.start_new_thread(m.raw_worker, (event,))\nassert event.wait(10)\ndef test_raw(): assert event.is_set()\n")
@@ -252,10 +255,10 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     modes = sorted(suite.glob("test_w*.py"))
     units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
                 modes[:3] + [suite / "test_override.py"])
-    rest = ("invalidations", "forked", "root_change", "library_reader", "prefix", "resident", "import",
+    rest = ("invalidations", "forked", "root_change", "library_reader", "prefix", "resident", "disk", "import",
             "child", "unknown", "threaded", "scoped", "delegated", "raw")
     units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py" for name in rest]))
-    assert "CLAUDE.md" in units["test_override.py"]
+    assert {"CLAUDE.md", "AGENTS.md"} <= set(units["test_override.py"])
     one, two, three = (units[f"test_{name}.py"] for name in ("one", "two", "three"))
     assert "tests/schedule.py" in one and "tests/schedule.py" in two
     assert "tests/child_process.py" in one and "tests/child_process.py" not in two

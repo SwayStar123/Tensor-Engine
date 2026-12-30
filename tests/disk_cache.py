@@ -176,6 +176,7 @@ def _built(path: Path, name: str, root: Path, builder: str, args: tuple, env: di
         stamped = read_stamp.stamp(REPO, recorded, repo_input, (core.LIBRARY,))
         read_stamp.merge(REPO, stamped)
         if read_stamp.modified_since(REPO, stamped, start):
+            sys.audit("tests.disk_cache.unstable", journal)
             return Path(temp).read_bytes()[64:]
         recorded = json.dumps(stamped).encode()
         with open(temp, "ab") as file:

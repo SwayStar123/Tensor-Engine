@@ -99,7 +99,7 @@ _fillers = weakref.WeakKeyDictionary()     # functools wrapper -> union of earli
 _prefix = _Record()     # explicit import-time inputs that may have populated namespace memos
 _owner = None
 _collector = None
-_property_fills = {}   # (instance id, attribute) -> (weak owner, id of value produced by __get__)
+_property_fills = {}   # (instance id, attribute) -> (weak owner, value id, producer)
 _import_session = None     # process-wide coverage also sees raw and already-running Python threads
 _overrides = {}           # live explicit assignments are not represented in a plain argument pickle
 _bodies = set()
@@ -133,7 +133,7 @@ def _reader() -> str | None:
     return "<none>"
 
 
-def _note(paths, *, journal=False) -> None:
+def _note(paths, *, journal=False, merged=False) -> None:
     names = {name for path in paths if (name := _relative(str(path)))}
     if not names:
         return
@@ -143,10 +143,10 @@ def _note(paths, *, journal=False) -> None:
             records.append(_loading[1])
         if (reader := _reader()) is not None:
             _import_reads.setdefault(reader, set()).update(names)
-            # A joined worker can call a builtin directly, with no repository frame of its own.
-            if threading.get_ident() != _collector or (reader != "<none>" and
-                                                       reader[:-3].replace("/", ".") not in MACHINERY):
-                records.append(_prefix)
+        # A joined worker can call a builtin directly, with no repository frame of its own.
+        if (merged or threading.get_ident() != _collector or
+                reader not in (None, "<none>") and reader[:-3].replace("/", ".") not in MACHINERY):
+            records.append(_prefix)
     if not records:
         return
     for name in names:
@@ -169,13 +169,15 @@ class _Tee(set):
     def update(self, *paths):
         for part in paths:
             part = list(part)
-            _note(part)
+            _note(part, merged=True)     # read_stamp.merge transfers an entry, regardless of reader
             super().update(part)
 
 
 def _children(event, args) -> None:
-    if event == "tests.disk_cache.failed":
-        if _stack:
+    if event in ("tests.disk_cache.failed", "tests.disk_cache.unstable"):
+        if not _stack:
+            _prefix.stable = False
+        elif event == "tests.disk_cache.failed":
             _stack[-1].record.complete = False
             try:
                 _note(read_stamp.journal(args[0])["files"], journal=True)
@@ -439,14 +441,14 @@ def active():
 
 
 def memoized(obj, name):
-    """Only observed descriptor fills may be erased from keys or recomputed over an existing attribute."""
+    """Only observed descriptor fills may be erased from keys."""
     entry = _property_fills.get((id(obj), name))
     return entry is not None and entry[0]() is obj and entry[1] == id(vars(obj)[name])
 
 
 def _watch_properties(config):
-    """Give each capture (also an import-time fill) a cold property memo. Make cached_property a data
-    descriptor so a producer cannot silently hit an instance attribute, even one on an engine global."""
+    """Observe hits without changing the memoized object's identity. A data descriptor sees the reads
+    that would otherwise go straight to the instance dictionary."""
     descriptor = functools.cached_property
     original = descriptor.__get__
 
@@ -460,16 +462,29 @@ def _watch_properties(config):
         return type(obj).__module__.partition(".")[0] in OWN or module.partition(".")[0] in OWN
 
     def get(prop, obj, owner=None):
+        global _loading
         if obj is None or not owned(prop, obj):
             return original(prop, obj, owner)
         key = prop, id(obj)
         local = scope()
         slot = id(obj), prop.attrname
         if prop.attrname not in vars(obj):
-            value = original(prop, obj, owner)
+            # A property can itself be the outermost import-time filler.
+            importing = not _stack and _loading is None
+            if importing:
+                _loading = None, _Record(), _tally(opening=True), {}
+                _loading[1].merge(_prefix)
+            producer = _stack[-1].record if _stack else _loading[1]
+            try:
+                value = original(prop, obj, owner)
+            finally:
+                if importing:
+                    _, _, before, _ = _loading
+                    _loading = None
+                    _share(producer, before)
             try:
                 ref = weakref.ref(obj, lambda ref: _property_fills.pop(slot, None))
-                _property_fills[slot] = ref, id(value)
+                _property_fills[slot] = ref, id(value), producer
             except TypeError:
                 pass    # cannot track this owner: a later read takes the conservative branch
             if local is not None:
@@ -483,8 +498,10 @@ def _watch_properties(config):
             record.complete = False
             return original(prop, obj, owner)
         if key not in local:
-            local[key] = obj, prop.func(obj)
-        return local[key][1]
+            record = _stack[-1].record if _stack else _loading[1]
+            record.merge(_property_fills[slot][2])
+            local[key] = obj, vars(obj)[prop.attrname]
+        return original(prop, obj, owner)
 
     def assign(prop, obj, value):
         vars(obj)[prop.attrname] = value
@@ -544,6 +561,7 @@ def capture(arguments):
         # Memos already present at snapshot can depend on any explicit collection read. Execution
         # at collection is indexed globally; carry these inputs even if no lookup is observable.
         _stack[-1].record.reads.update(_prefix.reads)
+        _stack[-1].record.stable = _prefix.stable
         # A namespace memo can have been filled in the prefix since the last reset. There is no hit
         # counter on a plain dictionary, so include that prefix whenever the snapshot has changed.
         if _changed():
