@@ -51,7 +51,7 @@ def _wire(out):
             return "fac"
         if (isinstance(t, term.Const) and not t.labels and t.like is None and t.table is None
                 and isinstance(t.value, Real) and math.isfinite(t.value)):
-            return "lit " + core._fraction(Fraction(float(t.value)))
+            return "lit " + core._fraction(t.value if isinstance(t.value, Fraction) else Fraction(float(t.value)))
         if isinstance(t, term.Stop):
             return f"stop {index[t.arg]}"
         if isinstance(t, term.Co):

@@ -125,12 +125,80 @@ def read (values : Array Cotangent) : Node → Cotangent
 def vjp (ns : List Node) : Array Cotangent :=
   ns.foldl (fun a n => a.push (read move seed a n)) #[]
 
+private theorem rotate_zero (x : Entry) : rotate 0 x = x := by
+  apply Prod.ext <;> simp only [rotate, Int.ofNat_eq_natCast, sub_zero, Nat.cast_add, Nat.cast_one,
+    Int.emod_eq_of_lt (by omega : (0 : ℤ) ≤ ↑x.1) (by omega : (x.1 : ℤ) < x.1+x.2+1)] <;> omega
+
+private theorem rotate_add (s t : ℤ) (x : Entry) : rotate (s+t) x = rotate s (rotate t x) := by
+  let n : ℤ := x.1 + x.2 + 1
+  have hn : 0 < n := by unfold n; omega
+  have lo := Int.emod_nonneg ((x.1 : ℤ) - t) (by omega : n ≠ 0)
+  have hi := Int.emod_lt_of_pos ((x.1 : ℤ) - t) hn
+  have size : (rotate t x).1 + (rotate t x).2 + 1 = x.1 + x.2 + 1 := by
+    unfold n at *
+    simp only [rotate, Int.ofNat_eq_natCast, Nat.cast_add, Nat.cast_one]
+    omega
+  have first : ((rotate t x).1 : ℤ) = ((x.1 : ℤ) - t) % n := by
+    unfold n at *
+    simp only [rotate, Int.ofNat_eq_natCast, Nat.cast_add, Nat.cast_one]
+    omega
+  have eq : ((x.1 : ℤ) - (s + t)) % n = (((x.1 : ℤ) - t) % n - s) % n := by
+    rw [show (x.1 : ℤ) - (s+t) = x.1 - t - s by omega, Int.emod_sub_emod]
+  conv_lhs => unfold rotate
+  conv_rhs => rw [rotate, size]
+  simp only [Int.ofNat_eq_natCast, first, Nat.cast_add, Nat.cast_one]
+  rw [eq]
+
+private theorem rotate_reverse (s : ℤ) (x : Entry) :
+    rotate (-s) x.swap = (rotate s x).swap := by
+  let n : ℤ := x.1 + x.2 + 1
+  have hn : 0 < n := by unfold n; omega
+  have lo := Int.emod_nonneg ((x.1 : ℤ) - s) (by omega : n ≠ 0)
+  have hi := Int.emod_lt_of_pos ((x.1 : ℤ) - s) hn
+  have eq : ((x.2 : ℤ) - -s) % n = n - 1 - ((x.1 : ℤ) - s) % n := by
+    rw [show (x.2 : ℤ) - -s = n - 1 - (x.1 - s) by unfold n; omega]
+    calc
+      _ = (n - 1 - ((x.1 : ℤ) - s) % n) % n := by
+        rw [Int.sub_emod_emod]
+      _ = _ := Int.emod_eq_of_lt (by omega) (by omega)
+  simp only [rotate, Prod.swap, Prod.mk.injEq, Nat.add_comm x.2 x.1, Int.ofNat_eq_natCast, Nat.cast_add, Nat.cast_one]
+  unfold n at *
+  omega
+
+private theorem reflect_ok (xs : List Unary) (x : Entry) :
+    (reflect xs).foldr (action move) x = (xs.foldr (action move) x).swap := by
+  cases xs with
+  | nil => rfl
+  | cons u us => cases u <;> rfl
+
+private theorem shift_ok (s : ℤ) (xs : List Unary) (x : Entry) :
+    (shift s xs).foldr (action move) x = rotate s (xs.foldr (action move) x) := by
+  unfold shift
+  split
+  · subst s
+    rw [rotate_zero]
+  · rfl
+
+private theorem pushed (u : Unary) (xs : List Unary) (x : Entry) :
+    (push u xs).foldr (action move) x = action move u (xs.foldr (action move) x) := by
+  unfold push
+  split
+  · rw [shift_ok, reflect_ok, rotate_reverse]
+    rfl
+  · rw [reflect_ok]
+    rfl
+  · rw [shift_ok, rotate_add]
+    rfl
+  · rw [shift_ok]
+    rfl
+  · rfl
+
 private theorem chained (a b : List Unary) (x : Entry) :
     (chain a b).foldr (action move) x = a.foldr (action move) (b.foldr (action move) x) := by
   unfold chain
-  split
-  · simp [action]
-  · rw [List.foldr_append]
+  induction a with
+  | nil => rfl
+  | cons u us ih => rw [List.foldr_cons, pushed, ih, List.foldr_cons]
 
 private theorem compose (p q : Projection) :
     index move (q.map (Axis.through p)) = index move q ∘ index move p := by

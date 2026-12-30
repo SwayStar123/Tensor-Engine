@@ -3558,6 +3558,13 @@ def _third_value(axis: str, low, high):
     return value
 
 
+def _reciprocal(value):
+    """Keep the rational multiplier of both source and synthesized division."""
+    if not math.isfinite(value):
+        return 1 / value
+    return 1 / Fraction(value if isinstance(value, numbers.Rational) else float(value))
+
+
 def _exponent_reading(change: float, ratio: float) -> Fraction:
     """The exponent `_Builder.exponents` reads from a quantity that changed by ``change`` when a size changed by
     ``ratio``."""
@@ -8474,7 +8481,7 @@ class _Builder:
         self.refuse_ids_as_data(n, a, b)
         operands = list(args)
         if b.kind in ("const", "param", "gathered"):
-            operands[1 - k] = self.scaled(n, a, 1 / coefficient, "_minuend")
+            operands[1 - k] = self.scaled(n, a, _reciprocal(coefficient), "_minuend")
             return self.scaled(n, self.addition(n, *operands), coefficient, "_combined")
         operands[k] = self.scaled(n, b, coefficient, "_scaled")
         if role := operand_role(n, k, usable_roles(n)[0]):          # measured on the combination's reference path
@@ -9218,8 +9225,7 @@ class _Builder:
         self.reject_runtime_literal(n.args[k], n.name)
         cs = c if isinstance(c, tuple) else self.literal(n, k)    # as each build traced it
         if divide:
-            # Keep the reciprocal exact: a rounded reciprocal may equal a different literal.
-            cs = tuple(1 / Fraction(v) if math.isfinite(v) else 1 / v for v in cs)
+            cs = tuple(_reciprocal(v) for v in cs)
         if all(v == 1 for v in cs):
             return x        # an exact no-op, as adding zero (`add_constant`)
         factor = self.factor(*(float(v) for v in cs))

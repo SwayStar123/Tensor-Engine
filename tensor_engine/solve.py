@@ -5072,7 +5072,10 @@ def _state_consumer_sums(d: Derivation) -> None:
     def charge(stated: Stated, tensors) -> None:
         d.stated += (stated,) if stated not in d.stated else ()
         for name in sorted(upstream_params([graph.tensors[t] for t in tensors]) & d.params.keys()):
-            d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (stated,)))
+            # Rehashing the full list of sites for every owner is quadratic.
+            held = d.param_stated.get(name, ())
+            if stated not in held:
+                d.param_stated[name] = (*held, stated)
     how = {t.name: witness(parts) for t, parts in found.items() if len(parts) > 1 and t in parameterized}
     if fresh := [t for t, w in how.items() if w == "fresh"]:
         charge(RANDOM_BACKWARD_INDEPENDENCE, fresh)

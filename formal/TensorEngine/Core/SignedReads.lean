@@ -18,10 +18,22 @@ structure Axis where
 
 abbrev Projection := List Axis
 
-/-- The outermost map comes first. -/
-def chain : List Unary → List Unary → List Unary
-  | [.reverse], .reverse :: tail => tail
-  | a, b => a ++ b
+/-- Normal form on each cyclic axis: one translation, then possibly a reversal.
+    An opaque map is a boundary between such segments. -/
+def reflect : List Unary → List Unary
+  | .reverse :: rest => rest
+  | xs => .reverse :: xs
+
+def shift (s : Int) (xs : List Unary) := if s = 0 then xs else .roll s :: xs
+
+def push : Unary → List Unary → List Unary
+  | .reverse, .roll s :: rest => shift (-s) (reflect rest)
+  | .reverse, xs => reflect xs
+  | .roll s, .roll t :: rest => shift (s+t) rest
+  | .roll s, xs => shift s xs
+  | u, xs => u :: xs
+
+def chain (a b : List Unary) := a.foldr push b
 
 def Axis.through (p : Projection) (a : Axis) : Axis :=
   let b := ((a.slot.bind (p[·]?))).getD {}

@@ -283,7 +283,7 @@ def test_an_inexact_product_does_not_fuse_to_an_exact_opposite():
     assert d.params["W.weight"].grad == Mono() and parameterize(d, ADAM)["W.weight"].lr is not None
 
 
-@pytest.mark.parametrize("factor, shifted", [(1, False), (2, False), (1, True)])
+@pytest.mark.parametrize("factor, shifted", [(1, False), (2, False), (1, True), (1, "conjugate")])
 def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeypatch):
     from tensor_engine import CoreUnavailableWarning, rule_memo
     from tensor_engine.onset import invariances
@@ -295,6 +295,8 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
 
         def forward(self, x, y):
             a, b = x + self.b, y + self.b
+            if shifted == "conjugate":
+                return a.flip(-1).roll(1, -1) - b.roll(-1, -1).flip(-1)
             if shifted:
                 return a.roll(1, -1) - b.roll(1, -1)
             return a - factor * b.transpose(1, 2)
@@ -307,7 +309,9 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
     grad, = torch.autograd.grad(out, m.b, cotangent(out))
     assert bool(grad.any()) == (factor != 1)
     g = trace(Shared, inputs, (8, 16), dict(x="BHWF", y="BHWF"), objective=MSE).graph
-    d = derive_for(g, ADAM)
+    d, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    assert {v.owner for e in emitted for v in e.variables if v.kind == "mu"} == (
+        set() if factor == 1 else {"b"})
     assert not invariances(g).null_uses
     assert (d.params["b"].grad is None) == (factor == 1)
     assert (parameterize(d, ADAM)["b"].lr is None) == (factor == 1)
@@ -350,7 +354,8 @@ def test_division_does_not_turn_a_rounded_reciprocal_into_an_exact_copy(divisor)
     assert (d.params["W.weight"].grad is None) == exact
 
 
-def test_alpha_on_a_broadcast_parameter_preserves_the_unscaled_input():
+@pytest.mark.parametrize("alpha, rounded", [(41, False), (41, True), (8, True)])
+def test_alpha_on_a_broadcast_parameter_preserves_the_unscaled_input(alpha, rounded):
     class Shift(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -359,7 +364,10 @@ def test_alpha_on_a_broadcast_parameter_preserves_the_unscaled_input():
 
         def forward(self, x, y):
             z = y + self.W(x)[:, None, None, :]
-            return torch.add(z, self.b, alpha=10) - z.transpose(1, 2)
+            other = z.transpose(1, 2)
+            if rounded:
+                other = (other * (1 / alpha)) * alpha
+            return torch.add(z, self.b, alpha=alpha) - other
 
     def inputs(m):
         return torch.randn(2, m.W.in_features), torch.randn(2, 3, 3, 3)
@@ -367,10 +375,11 @@ def test_alpha_on_a_broadcast_parameter_preserves_the_unscaled_input():
     m = Shift(8)
     out = m(*inputs(m))
     w, b = torch.autograd.grad(out, (m.W.weight, m.b), cotangent(out))
-    assert not w.any() and b.any()
+    exact = not rounded or alpha == 8
+    assert bool(w.any()) != exact and b.any()
     g = trace(Shift, inputs, (8, 16), dict(x="BF", y="BHWF"), objective=MSE).graph
     d = derive_for(g, ADAM)
-    assert d.params["W.weight"].grad is None and d.params["b"].grad is not None
+    assert (d.params["W.weight"].grad is None) == exact and d.params["b"].grad is not None
 
 
 def test_a_second_reflected_axis_cannot_appear_only_in_a_later_build():
@@ -388,3 +397,20 @@ def test_a_second_reflected_axis_cannot_appear_only_in_a_later_build():
 
     with pytest.raises(FrontendError, match="fixed axes"):
         trace(Vary, lambda m: (torch.randn(2, 3, 3, m.W.in_features),), (8, 16), dict(x="BHWF"), objective=MSE)
+
+
+def test_independent_shared_joins_charge_all_owners():
+    from tensor_engine import Graph
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", g.dim("n", base_size=8, width=1), encoding="dense")
+    owners = {f"p{i}" for i in range(5)}
+    heads = [g.linear(x, d, name) for name in sorted(owners)]
+    for h in heads:
+        g.loss(g.add(h, h), MSE)
+    result = derive_for(g, ADAM)
+    for name in owners:
+        assert result.params[name].grad == Mono()
+        assert {t for s in result.param_stated[name] if s.name == "consumer-sum noncancellation"
+                for t in s.at} == owners
