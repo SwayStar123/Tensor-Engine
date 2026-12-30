@@ -1,13 +1,16 @@
 """The run's gradient positions, including rows not present in the input."""
+import json
 import math
 from fractions import Fraction
+from functools import cache
 
 import pytest
 import torch
 
 from tensor_engine import ADAM, DerivationError, Graph, Mono, core, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.decay_reading import DecayRun
-from tensor_engine.objectives import MSE
+from tensor_engine.frontend import trace
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.param_geometry import PAIRED_FEATURES, step_positions
 from tensor_engine.primitives.route import Run, eps_selections
 from tensor_engine.torch_bridge import param_groups
@@ -299,8 +302,6 @@ def _route(g, x, d, growing=False):
 
 @pytest.mark.parametrize("growing", [False, True], ids=["rows-only", "growing-experts"])
 def test_pooled_route_uses_run_steps_before_the_equal_local_counts_shortcut(growing):
-    from tensor_engine.objectives import CROSS_ENTROPY
-
     g = Graph()
     r, d = g.dim("rows", slots=1), g.dim("d", width=int(growing))
     table = _table(g, r, d)
@@ -341,3 +342,82 @@ def test_pooled_route_uses_run_steps_before_the_equal_local_counts_shortcut(grow
             assert past.excludes(ratios, steps=run)
             with pytest.raises(DerivationError, match="tokens per optimizer step may move along .*slots"):
                 eps(current, run, ratios)
+
+
+class _Block(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.w = torch.nn.Linear(4, 4, bias=False)
+
+    def forward(self, x):
+        return x + self.w(x)
+
+
+class _RuntimeSequence(torch.nn.Module):
+    def __init__(self, depth):
+        super().__init__()
+        self.embed = torch.nn.Linear(4, 4, bias=False)
+        self.blocks = torch.nn.ModuleList(_Block() for _ in range(depth))
+        self.head = torch.nn.Linear(4, 2, bias=False)
+
+    def forward(self, x):
+        x = self.embed(x)
+        for block in self.blocks:
+            x = block(x)
+        return self.head(x)
+
+
+@cache
+def _runtime_rules():
+    traced = trace(_RuntimeSequence, lambda m: (torch.randn(2, 12, 4),), None, {"x": "BTF"},
+                   axes={"depth": (1, 2)}, scale_bases={"seq": 12}, objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, ADAM, init={"blocks.0.w.weight": Mono.of(depth="-1/2")})
+    return traced, d, parameterize(d, ADAM, run=RUN)
+
+
+def _runtime_build(seq, restored=False):
+    traced, d, rules = _runtime_rules()
+    if restored:
+        data = export_rules(d, rules, optimizer=ADAM, run=RUN, base_sizes=traced.bases)
+        rules = load_rules(json.loads(json.dumps(data))).rules
+    model = _RuntimeSequence(1).double()
+    scale = {"depth": 1, "seq": seq}
+    traced.apply_multipliers(model, rules, scale, factors=d.factors, derivation=d)
+    traced.init_(model, rules, scale)
+
+    def decay(steps):
+        groups = traced.param_groups(model, rules, scale, RUN.lr, 1e-8, optimizer=ADAM, reference=traced.bases,
+                                     base_betas=(0.9, 0.99), base_weight_decay=RUN.weight_decay,
+                                     base_steps=steps, stock=True)
+        return next(group["weight_decay"] for group in groups if group["name"] == "blocks.0.w.weight")
+
+    return model, decay
+
+
+def test_runtime_only_sequence_needs_both_clocks():
+    traced, _, rules = _runtime_rules()
+    assert traced.graph.blind_axes == {"seq"}
+    clocks = {}
+    for seq in (12, 3):
+        model, clocks[seq] = _runtime_build(seq)
+        reads = []
+
+        def capture(module, inputs, output):
+            output.retain_grad()
+            reads.append((inputs[0], output))
+
+        weight = model.blocks[0].w
+        with weight.register_forward_hook(capture):
+            model(torch.randn(2, seq, 4, dtype=torch.float64)).sum().backward()
+        (x, y), = reads
+        terms = torch.einsum("bto,bti->toi", y.grad, x)
+        assert terms.shape == (seq, 4, 4) and terms.abs().sum((1, 2)).gt(0).all()
+        torch.testing.assert_close(weight.weight.grad, terms.sum(0))
+
+    for reference, target in ((clocks[12], clocks[3]), (_runtime_build(12, True)[1], _runtime_build(3, True)[1])):
+        assert reference(TRAINER) == reference((40, 40)) == target((40, 40)) == RUN.weight_decay
+        with pytest.raises(DerivationError, match="horizon reading does not hold"):
+            target((40, 160))
+        with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['seq'\]"):
+            target(TRAINER)
+    assert rules["blocks.0.w.weight"].step_positions is None
