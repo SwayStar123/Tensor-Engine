@@ -241,7 +241,7 @@ def _copy_state(graph: Graph, zero=frozenset(), shared=frozenset()):
     height = max(len(t.dims) + len(t.placement or t.physical_layout or ()) for t in graph.tensors.values())
     copies = forward_sweep(graph, rule, lambda name: copy.Slots(), common, height=1 + 3 * height)
     if reductions:
-        copy.guard_reductions(graph, reductions, copies)
+        copy.guard_reductions(graph, reductions, copies, zero)
     centred = centred_copies(shifts, copies)
     # Use slice support on all ingredients, not just the value: e.g. zero times
     # a varying weight is zero but need not have a feature-constant tangent.

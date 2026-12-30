@@ -144,25 +144,63 @@ theorem support_sound {ns : List Slice} (run : Execution v fixed ns) (bad : ¬fi
     assumption of independence between two deterministic evaluations. -/
 theorem scalar_sound (f : Option Term.Fn) (xs : Origin) :
     (∀ k, k ∈ sources (scalar f xs) ↔ ∃ a ∈ xs, k ∈ sources a) ∧
-    ((scalar f xs).reduced = true ↔ ∃ a ∈ xs, a.reduced = true) := by
-  simp [scalar, sources, Function.comp_def]
-
-/-- The unit-sum certificate and the slice contract justify dropping
-    the weights from the source summary on a copied contraction fibre.
-    Otherwise every incoming mark is kept, including the weights'. -/
-theorem weighted_sound {n : Nat} (w v : Origin) (deps : List Nat)
-    (weights values : Fin n → ℝ) (c : ℝ) (unit : ∑ i, weights i = 1)
-    (copies : deps = [] → ∀ i, values i = c) :
-    (deps = [] → ∑ i, weights i * values i = c) ∧
-    ((weighted w v deps).reduced = true ↔
-      (∃ a ∈ v, a.reduced = true) ∨ (deps ≠ [] ∧ ∃ a ∈ w, a.reduced = true)) := by
-  constructor
+    ((scalar f xs).reduced = true ↔ ∃ a ∈ xs, a.reduced = true) ∧
+    ((scalar f xs).pos → positive xs ∧
+      ∃ g, f = some g ∧ ∀ z : ℝ, 0 < z → 0 < g.apply [z]) := by
+  refine ⟨?_, ?_, ?_⟩
+  · simp [scalar, sources, Function.comp_def]
+  · simp [scalar]
   · intro h
-    simp_rw [copies h]
-    rw [← Finset.sum_mul, unit, one_mul]
-  · unfold weighted
-    rw [(scalar_sound _ _).2]
-    cases deps <;> simp [List.mem_append, or_and_right, exists_or, or_comm]
+    simp only [scalar, Bool.and_eq_true] at h
+    have eq : f = some .rsqrt := by
+      have test := h.1
+      cases f with
+      | none => contradiction
+      | some g => cases g <;> first | rfl | contradiction
+    refine ⟨h.2, .rsqrt, eq, ?_⟩
+    intro z hz
+    exact div_pos one_pos (Real.sqrt_pos.mpr hz)
+
+/-- The witness is at one common assignment to the free inputs and
+    parameters, not a separate choice of values for each summand. -/
+theorem positive_sound {xs : Origin} (ok : positive xs)
+    (value : Fin xs.length → ℝ) (law : ∀ i, xs[i].pos → 0 < value i) :
+    0 < ∑ i, value i := by
+  simp only [positive, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
+    List.all_eq_true] at ok
+  have : Nonempty (Fin xs.length) := Fin.pos_iff_nonempty.mp (List.length_pos_iff.mpr ok.1)
+  exact Finset.sum_pos (fun i _ => law i (ok.2 _ (List.get_mem xs i))) Finset.univ_nonempty
+
+/-- At the same assignment, each ordinary factor is positive. A lookup
+    has a nonnegative selector with a hit in the contraction fibre. No
+    contraction, including one with unit weights, loses an input mark. -/
+theorem contract_sound {args : List (Bool × Choices)} {n : Nat}
+    (value : Fin args.length → Fin n → ℝ)
+    (ordinary : ∀ j, args[j].1 = false → args[j].2 ≠ [] →
+      (∀ x ∈ args[j].2, positive x = true) → ∀ i, 0 < value j i)
+    (hot : ∀ j, args[j].1 → ∀ i, 0 ≤ value j i)
+    (hit : ∃ i, ∀ j, args[j].1 → 0 < value j i) :
+    ((contract args).reduced = true ↔ ∃ a ∈ (args.flatMap Prod.snd).flatten, a.reduced = true) ∧
+    ((contract args).pos → 0 < ∑ i, ∏ j, value j i) := by
+  refine ⟨(scalar_sound none _).2.1, ?_⟩
+  intro ok
+  simp only [contract, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+    List.isEmpty_eq_false_iff] at ok
+  have pos (j : Fin args.length) (h : args[j].1 = false) :=
+    ordinary j h (ok.2 _ (List.get_mem args j)).1
+      ((ok.2 _ (List.get_mem args j)).2.resolve_left (by simpa using h))
+  obtain ⟨i, hi⟩ := hit
+  apply Finset.sum_pos'
+  · intro k _
+    apply Finset.prod_nonneg
+    intro j _
+    cases h : args[j].1
+    · exact (pos j h k).le
+    · exact hot j h k
+  · refine ⟨i, Finset.mem_univ _, Finset.prod_pos fun j _ => ?_⟩
+    cases h : args[j].1
+    · exact pos j h i
+    · exact hi j h
 
 private theorem increasing_sound {f : Term.Fn} (h : increasing (some f)) :
     StrictMono (fun x : ℝ => f.apply [x]) := by
@@ -236,33 +274,38 @@ def component (x : Ray) (gain : Ray → ℝ) (y : Ray) :=
     (if x.negative = y.negative then gain y else -gain y)
   else 0
 
-/-- An accepted marked formal sum checks common-source scalar pairs
-    before deduplication, and has a positive formal component for any
+/-- An accepted marked formal sum has a common positivity witness or
+    checks scalar pairs before deduplication, and has a formal component positive for any
     positive ray magnitudes. Neither property asserts independence of
     numerical activations or verifies the DAG projection. -/
 theorem route_sound {x y out : Origin} {left right : List Bool}
     (ok : route x y left right = some out)
     (marked : ∃ a ∈ located x left ++ located y right, a.reduced = true)
     (gain : Ray → ℝ) (pos : ∀ a, 0 < gain a) :
+    (positive (located x left ++ located y right) = true ∨
     (located x left ++ located y right).Pairwise (fun a b =>
       (a.indirect = true ∨ b.indirect = true) →
       ((sources a = [] ∧ sources b = []) ∨ ∃ k ∈ sources a, k ∈ sources b) →
         variesApart a b = true ∨ variesApart b a = true ∨
-          (a.ordered = true ∧ b.ordered = true ∧ a.negative = b.negative)) ∧
+          (a.ordered = true ∧ b.ordered = true ∧ a.negative = b.negative))) ∧
     ∃ a ∈ out, 0 < (out.map (component a gain)).sum := by
   let terms := located x left ++ located y right
   let rays := terms.eraseDups
   have mark : rays.any Ray.reduced = true := by simpa [rays, terms] using marked
-  change (if rays.any Ray.reduced && (!decide (terms.Pairwise fun a b => compatible a b = true) ||
+  change (if rays.any Ray.reduced && ((!positive terms && !decide (terms.Pairwise fun a b => compatible a b = true)) ||
           rays.all (fun a => rays.any (opposes a))) then none else some rays) = some out at ok
   split at ok
   · contradiction
   rename_i accept
   rw [← Option.some.inj ok]
-  simp only [mark, Bool.true_and, Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not,
-    not_or, not_not] at accept
-  refine ⟨accept.1.imp ?_, ?_⟩
-  · intro a b hab hi shared
+  simp only [mark, Bool.true_and, Bool.or_eq_true, not_or] at accept
+  refine ⟨?_, ?_⟩
+  · by_cases hp : positive terms = true
+    · exact Or.inl hp
+    have good : terms.Pairwise (fun a b => compatible a b = true) := by
+      simpa [hp] using accept.1
+    refine Or.inr (good.imp ?_)
+    intro a b hab hi shared
     have hc : common a b = true := by simpa [common] using shared
     rcases hi with hi | hi <;> simpa [compatible, hi, hc, or_assoc, and_assoc] using hab
   have sep := accept.2

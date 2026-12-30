@@ -134,7 +134,7 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Premises.erasure_sound", "TensorEngine.Core.Premises.spread_sound",
      "TensorEngine.Core.Premises.contracted_sound", "TensorEngine.Core.Premises.consumed_sound"]),
    ("copies", ["TensorEngine.Core.Copy.support_sound", "TensorEngine.Core.Copy.covered_sound",
-     "TensorEngine.Core.Copy.scalar_sound", "TensorEngine.Core.Copy.ordered_sound", "TensorEngine.Core.Copy.weighted_sound",
+     "TensorEngine.Core.Copy.scalar_sound", "TensorEngine.Core.Copy.ordered_sound", "TensorEngine.Core.Copy.positive_sound", "TensorEngine.Core.Copy.contract_sound",
      "TensorEngine.Core.Copy.variesApart_sound", "TensorEngine.Core.Copy.route_sound",
      "TensorEngine.Core.Copy.covered_scalar", "TensorEngine.Core.Copy.exclusive_sound", "TensorEngine.Core.Copy.permute_sound",
      "TensorEngine.Core.Copy.anchor_sound", "TensorEngine.Core.Copy.contrast_zero"]),

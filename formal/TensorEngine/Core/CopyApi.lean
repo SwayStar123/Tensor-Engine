@@ -35,7 +35,7 @@ def pull : Parser Pull := do
 
 def ray : Parser Ray := do
   let powers ← repeatP (do return (← nat, ← nat)) (← nat)
-  return ⟨powers, ← flag, ← flag, ← repeatP flag (← nat), ← flag, ← flag, ← flag, ← flag⟩
+  return ⟨powers, ← flag, ← flag, ← repeatP flag (← nat), ← flag, ← flag, ← flag, ← flag, ← flag⟩
 
 def origin : Parser Origin := do repeatP ray (← nat)
 
@@ -44,14 +44,15 @@ def choices : Parser Choices := do repeatP origin (← nat)
 def moved : Parser Choices := do
   let xs ← choices
   let refs ← repeatP ids (← nat)
-  return xs.map fun x => reindex x refs
+  let inserts ← flag
+  return xs.map fun x => reindex x refs inserts
 
 def bit (b : Bool) := if b then "1" else "0"
 
 def encode (x : Ray) :=
   [toString x.powers.length] ++ x.powers.flatMap (fun p => [toString p.1, toString p.2]) ++
     [bit x.negative, bit x.reduced, toString x.profile.length] ++ x.profile.map bit ++
-    [bit x.block, bit x.indirect, bit x.ordered, bit x.direct]
+    [bit x.block, bit x.indirect, bit x.ordered, bit x.direct, bit x.pos]
 
 def encodeOrigin (x : Origin) := toString x.length :: x.flatMap encode
 
@@ -77,11 +78,9 @@ def paths : Parser (Option Choices) := do
       else if kind == "div" && !(y.length == 1 && y.all constant) then some [scalar none (x ++ y)]
       else if x.length * y.length > countLimit then none
       else some (product (located x l) (located y r))
-  | "unit" =>
-    let w ← choices
-    let v ← choices
-    return some [[weighted w.flatten v.flatten (← ids)]]
-  | "source" => return some [atom (← nat) (← flag)]
+  | "contract" => return some [[contract (← repeatP (do return (← flag, ← choices)) (← nat))]]
+  | "source" => return some [atom (← nat) (← flag) (← flag)]
+  | "certifiedPositive" => return some [[{ scalar none (← choices).flatten with pos := true }]]
   | "scalar" =>
     let fn := Term.Fn.ofName (← token)
     let args ← repeatP choices (← nat)

@@ -105,7 +105,8 @@ namespace TensorEngine.Core
 #print axioms Copy.scalar_sound
 #print axioms Copy.ordered_sound
 #print axioms Copy.variesApart_sound
-#print axioms Copy.weighted_sound
+#print axioms Copy.positive_sound
+#print axioms Copy.contract_sound
 #print axioms Copy.route_sound
 #print axioms Copy.covered_scalar
 #print axioms Copy.exclusive_sound

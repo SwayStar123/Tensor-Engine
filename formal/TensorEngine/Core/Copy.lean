@@ -67,14 +67,15 @@ structure Ray where
   indirect : Bool := false
   ordered : Bool := false
   direct : Bool := false   -- unreindexed graph input, never a derived value
+  pos : Bool := false      -- strictly positive at one common positive specialization
   deriving DecidableEq
 
 abbrev Origin := List Ray
 
-def atom (k : Nat) (direct : Bool := false) : Origin := [{ powers := [(k, 1)], direct }]
+def atom (k : Nat) (direct pos : Bool) : Origin := [{ powers := [(k, 1)], direct, pos }]
 
 def literal (q : Rat) : Origin :=
-  if q == 0 then [] else [{ powers := [], negative := q < 0 }]
+  if q == 0 then [] else [{ powers := [], negative := q < 0, pos := 0 < q }]
 
 def sources (x : Ray) := x.powers.map Prod.fst
 
@@ -82,6 +83,10 @@ def sources (x : Ray) := x.powers.map Prod.fst
 def increasing : Option Term.Fn → Bool
   | some .identity | some .exp | some .tanh | some .sigmoid => true
   | _ => false
+
+/-- All summands, not just some surviving formal coordinate, must
+    have the same strict witness. The empty sum has no such witness. -/
+def positive (xs : Origin) := !xs.isEmpty && xs.all Ray.pos
 
 /-- No occurrence ID. A scalar may depend on any input source, including
     through another scalar. Only one signed source to the first power
@@ -95,12 +100,15 @@ def scalar (fn : Option Term.Fn) (xs : Origin) : Ray :=
     reduced := xs.any Ray.reduced
     block := xs.any Ray.block
     indirect := true
-    ordered }
+    ordered
+    pos := fn == some .rsqrt && positive xs }
 
-/-- For certified unit-sum weights, the weight path is immaterial
-    exactly where slice support certifies constant values. -/
-def weighted (w v : Origin) (deps : List Nat) :=
-  scalar none (if deps.isEmpty then v else w ++ v)
+/-- A nonempty contraction of positive factors is positive; one
+    one-hot factor can instead select a nonempty sub-sum. -/
+def contract (args : List (Bool × List Origin)) : Ray :=
+  let allPos := args.all fun a => !a.2.isEmpty && (a.1 || a.2.all positive)
+  { scalar none ((args.flatMap Prod.snd).flatten) with
+    pos := !args.isEmpty && (args.filter Prod.fst).length ≤ 1 && allPos }
 
 def constant (x : Ray) := !x.indirect && x.powers.isEmpty
 
@@ -112,22 +120,23 @@ def multiply (x y : Ray) : Ray :=
   let axes := x.profile.zipWith (· || ·) y.profile
   ⟨keys.map fun k => (k, power x k + power y k), x.negative != y.negative, x.reduced || y.reduced,
     axes, x.block || y.block, x.indirect || y.indirect,
-    (x.ordered && constant y) || (y.ordered && constant x), false⟩
+    (x.ordered && constant y) || (y.ordered && constant x), false, x.pos && y.pos⟩
 
 def product (x y : Origin) := (x.flatMap fun a => y.map (multiply a)).eraseDups
 
-def negate (x : Origin) := x.map fun a => { a with negative := !a.negative }
+def negate (x : Origin) := x.map fun a => { a with negative := !a.negative, pos := false }
 
 /-- Move a summand's variation along the source coordinates of each output.
     New coordinates and not-yet-located atoms defer to the current slice support. -/
-def reindex (x : Origin) (refs : List (List Nat)) :=
-  x.map fun a => { a with direct := false, profile := refs.map fun (src : List Nat) =>
+def reindex (x : Origin) (refs : List (List Nat)) (inserts : Bool) :=
+  x.map fun a => { a with direct := false, pos := a.pos && !inserts, profile := refs.map fun (src : List Nat) =>
     src.isEmpty || src.any fun i => a.profile[i]?.getD true }
 
 /-- Only a reduction on copied axes transports its summand as a value.
     Other reductions retain possible sources, but do not add a mark. -/
 def reduce (x : Origin) (deps : List Nat) :=
-  if deps.isEmpty then x.map fun a => { a with reduced := true, direct := false } else [scalar none x]
+  if deps.isEmpty then x.map fun a => { a with reduced := true, direct := false }
+  else [{ scalar none x with pos := positive x }]
 
 /-- A join selects one block, not all rays of all blocks at once. Check
     possible pairs separately: an impossible cross term cannot witness
@@ -163,12 +172,12 @@ def compatible (a b : Ray) :=
   !(a.indirect || b.indirect) || !common a b || variesApart a b || variesApart b a ||
     (a.ordered && b.ordered && a.negative == b.negative)
 
-/-- Check the formal signed sum. Before deduplication, check all possible
-    common-source scalar collisions, including identical summaries. -/
+/-- Check the formal signed sum. Before deduplication, require a common
+    positive specialization or resolve the possible scalar collisions. -/
 def route (x y : Origin) (left right : List Bool) : Option Origin :=
   let terms := located x left ++ located y right
   let rays := terms.eraseDups
-  if rays.any Ray.reduced && (!decide (terms.Pairwise fun a b => compatible a b = true) ||
+  if rays.any Ray.reduced && ((!positive terms && !decide (terms.Pairwise fun a b => compatible a b = true)) ||
       rays.all (fun a => rays.any (opposes a))) then none else some rays
 
 /-- Whole-axis variation does not separate rays on a proper block. In

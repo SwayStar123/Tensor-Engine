@@ -267,25 +267,9 @@ def _sum(t):
     return isinstance(t, term.Co) and t.fn in ("add", "sub")
 
 
-def _unit_mix(op, t):
-    """Find a unit-sum weighting over one contracted coordinate, in either operand order."""
-    from ..primitives import of
-    from . import alternating
-
-    over = contractions.summed(t)
-    if len(over) == 1 and len(t.args) == 2:
-        for w, v in (t.args, t.args[::-1]):
-            if isinstance(w, term.Input) and over[0] in w.labels:
-                x = op.inputs[w.index]
-                if x.producer and (p := alternating.read(of(x.producer), x.producer)) is not None:
-                    if p.fixed and feature_labels(x, w.labels)[p.row] == over[0]:
-                        return w, v, over
-    return None
-
-
-def _profiles(op, nodes, copies, units):
+def _profiles(op, nodes, copies):
     """Slice support of reduced coordinates and of summands and factors on their common output axes."""
-    groups = {t: [(v, axes)] for t, (_, v, axes) in units.items()}
+    groups = {}
     for t in nodes:
         if isinstance(t, term.Red) and t.how in ("mean", "sum") and t.over:
             groups[t] = [(t.arg, t.over)]
@@ -318,10 +302,10 @@ def _moved(t, values):
         for l in _axes(t.labels):
             labels = (() if inserts else src) if l in dst else (l,)
             refs.append(_list(i for i, u in enumerate(old) if u in labels))
-        yield f"{values[a]} {_list(refs)}"
+        yield f"{values[a]} {_list(refs)} {int(inserts)}"
 
 
-def _path_node(op, t, values, profiles, units, normalized):
+def _path_node(op, t, values, profiles, normalized):
     """The scalar value transported to a join, not every statistic used by its coefficients."""
     import math
     from fractions import Fraction
@@ -335,10 +319,15 @@ def _path_node(op, t, values, profiles, units, normalized):
             return "lit 1 1"   # strictly positive count factors
         if type(t.value) in (float, int, Fraction) and math.isfinite(t.value):
             return "lit " + core._fraction(Fraction(t.value))
-    if t in units:
-        w, v, _ = units[t]
-        (deps,), = profiles[t]
-        return f"unit {values[w]} {values[v]} {_list(deps)}"
+    if isinstance(t, term.Ein):
+        from ..param_geometry import is_lookup_input
+        over = contractions.summed(t)
+
+        def factor(a):
+            lookup = (isinstance(a, term.Input) and a.one_hot and is_lookup_input(op.inputs[a.index])
+                      and all(l in over for l in feature_labels(op.inputs[a.index], a.labels)))
+            return f"{int(lookup)} {values[a]}"
+        return "contract " + _list(factor(a) for a in t.args)
     if normalized and _sum(t):
         # The verified kernel has positive denominators and output. It
         # discharges the internal additions only, not the output's marks.
@@ -365,10 +354,12 @@ def _path_node(op, t, values, profiles, units, normalized):
     return f"scalar {fn} {args}"
 
 
-def guard_reductions(graph, routes, copies):
+def guard_reductions(graph, routes, copies, zero):
     """Check each actual addition of value paths, including paths still zero at this state.
     The core checks formal separation and unresolved aliases through scalar maps.
     Only input and parameter storage, not computation occurrences, name sources."""
+    from ..graph import DENSE
+    from ..primitives.base import sign_symmetric_draw
     from . import alternating
 
     if not core.available():
@@ -376,12 +367,14 @@ def guard_reductions(graph, routes, copies):
     # Intern sources, not occurrences: every read of a tied parameter
     # can contribute the same factor on either side of a reconvergence.
     inputs = tuple(t for t in graph.tensors.values() if t.producer is None)
-    roots = {t: _reply(f"route source {i} 1") for i, t in enumerate(inputs, 1)}
-    roots.update({p: _reply(f"route source {i} 0") for i, p in enumerate(graph.params.values(), len(inputs) + 1)})
+    roots = {t: _reply(f"route source {i} 1 {int(t.encoding == DENSE)}") for i, t in enumerate(inputs, 1)}
+    fixed = zero | graph.fixed_inits
+    for i, p in enumerate(graph.params.values(), len(inputs) + 1):
+        free = p.name not in fixed and p.init_use is not None and sign_symmetric_draw(p.init_use)
+        roots[p] = _reply(f"route source {i} 0 {int(free)}")
     for op, nodes in routes.items():
-        units = {t: pair for t in nodes if isinstance(t, term.Ein) and (pair := _unit_mix(op, t)) is not None}
         normalized = bool(nodes) and alternating.checked(op, nodes[-1]) is not None
-        profiles = _profiles(op, nodes, copies, units)
+        profiles = _profiles(op, nodes, copies)
         values = {}
         for t in nodes:
             if isinstance(t, term.Input):
@@ -392,7 +385,7 @@ def guard_reductions(graph, routes, copies):
                 source, = t.operands
                 values[t] = values[source]
             else:
-                node = _path_node(op, t, values, profiles, units, normalized)
+                node = _path_node(op, t, values, profiles, normalized)
                 result = _reply(f"route {node}")
                 if result != "?" and isinstance(t, term.Move):
                     # A restriction can remove the axis that separated two
@@ -405,7 +398,8 @@ def guard_reductions(graph, routes, copies):
                                           "common-source cancellation law or a smaller signed expansion")
                 values[t] = result
         if nodes:
-            roots[op.output] = values[nodes[-1]]
+            result = values[nodes[-1]]
+            roots[op.output] = _reply(f"route certifiedPositive {result}") if normalized else result
         else:
             # Even a definition whose interior isn't examined (e.g. a JetShift)
             # can read the same storage as a later use.
