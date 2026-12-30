@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import struct
+from collections import Counter
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -3235,9 +3236,15 @@ def test_refused_bank_cannot_supply_an_unbound_training_power():
             certificate.check([replace(forged, text=edited)])
 
 
-def _bound_terms(edit=None) -> dict:
-    """The core's term binding (`term-bind`) of mlp's certificate, each line through ``edit(graph, line)``."""
-    derivation, emitted = _emitted()
+@cache
+def _zoo_emitted(name: str):
+    derivation, emitted = certificate.emit(lambda: derive_for(getattr(M, name)(), ADAM))
+    return derivation, emitted[0]
+
+
+def _bound_terms(edit=None, model: str = "mlp") -> dict:
+    """The core's term binding (`term-bind`) of ``model``'s first certificate, each line through ``edit(graph, line)``."""
+    derivation, emitted = _emitted() if model == "mlp" else _zoo_emitted(model)
     lines = emitted.text.split("\n")
     return term_witness.bindings("\n".join(lines if edit is None else (edit(derivation.graph, l) for l in lines)))
 
@@ -3246,38 +3253,102 @@ def _first(graph, kind: str) -> int:
     return next(i for i, op in enumerate(graph.ops) if op.kind == kind)
 
 
-def _field_edit(kind: str, key: str, change):
-    """An edit of the first ``kind`` op's ``key`` field, its decoded value through ``change``."""
+def _line_edit(kind: str, head: str, change):
+    """An edit of the first ``kind`` op's line starting ``head`` (`op` or `wit`) through ``change(op, line)``."""
     def edit(graph, line):
-        if not line.startswith(f"op {_first(graph, kind)} "):
-            return line
-        old = re.search(rf" {key}=(\S+)", line).group(1)
-        return line.replace(f" {key}={old}", f" {key}={rulecheck_fields.token(change(rulecheck_fields.untoken(old)))}")
+        i = _first(graph, kind)
+        return change(graph.ops[i], line) if line.startswith(f"{head} {i} ") else line
     return edit
 
 
-def _factor_as_three(wire: str) -> str:
+def _field(key: str, change):
+    """A line's percent-encoded ``key`` field, its decoded value through ``change(op, value)``."""
+    def edit(op, line):
+        old = re.search(rf" {key}=(\S*)", line).group(1)
+        new = rulecheck_fields.token(change(op, rulecheck_fields.untoken(old)))
+        return line.replace(f" {key}={old}", f" {key}={new}")
+    return edit
+
+
+def _raw(key: str, change):
+    """A witness line's ``key`` field through ``change(op, value)``; None drops the field."""
+    def edit(op, line):
+        old = re.search(rf" {key}=(\S*)", line).group(1)
+        new = change(op, old)
+        return line.replace(f" {key}={old}", "" if new is None else f" {key}={new}")
+    return edit
+
+
+def _factor_as_three(op, wire: str) -> str:
     """The last value token `f` (the factor leaf: the node values close the wire) read as the constant 3."""
     tokens = wire.split(" ")
     k = len(tokens) - 1 - tokens[::-1].index("f")
     return " ".join([*tokens[:k], "c", "3", "1", *tokens[k + 1:]])
 
 
-def _moved_output(graph, line):
-    """The first act op's witnessed output, its first entry moved by 1."""
-    if not line.startswith(f"wit {_first(graph, 'act')} "):
-        return line
-    y = re.search(r" y=([0-9A-F]{16})", line).group(1)
-    moved = struct.pack(">d", struct.unpack(">d", bytes.fromhex(y))[0] + 1).hex().upper()
-    return line.replace(f" y={y}", f" y={moved}")
+def _moved(op, value: str) -> str:
+    """A tensor's first entry moved by 1."""
+    first, *rest = value.split(",")
+    return ",".join([struct.pack(">d", struct.unpack(">d", bytes.fromhex(first))[0] + 1).hex().upper(), *rest])
+
+
+def _zeroed(op, value: str) -> str:
+    return ",".join(["0" * 16] * len(value.split(",")))
+
+
+def _same_dim_apart(op, ve: str) -> str:
+    """The second of two labels of ``op``'s term on one dim at an extent one above the first's."""
+    labels = term_witness.valued(op)[1]
+    i, j = next((i, j) for i, a in enumerate(labels) for j, b in enumerate(labels)
+                if i < j and a.dim is not None and a.dim == b.dim)
+    extents = ve.split(";")
+    extents[j] = str(int(extents[i]) + 1)
+    return ";".join(extents)
+
+
+def _batch_one(op, ve: str) -> str:
+    return ";".join(["1", *ve.split(";")[1:]])
+
+
+def _dropped(graph, line):
+    return "" if line.startswith(f"wit {_first(graph, 'act')} ") else line
+
+
+def _doubled(graph, line):
+    return f"{line}\n{line}" if line.startswith(f"wit {_first(graph, 'act')} ") else line
+
+
+def _why(graph, line):
+    i = _first(graph, "act")
+    return f"wit {i} why=planted" if line.startswith(f"wit {i} ") else line
 
 
 DIFFERS = "its output differs from its kernel's"
-TERM_PLANTS = {     # edit, the kind of the op it plants at, the projection it unbinds
-    "constant": (_field_edit("linear", "vt", _factor_as_three), "linear", "vt"),
-    "function": (_field_edit("act", "vt", lambda w: w.replace(" relu ", " tanh ")), "act", "vt"),
-    "program": (_field_edit("act", "prog", lambda p: p.replace(" relu ", " tanh ")), "act", "prog"),
-    "witness": (_moved_output, "act", "vt"),
+# plant -> (edit, the kind of the op it plants at, the projection it unbinds, the core's reason)
+TERM_PLANTS = {
+    "constant": (_line_edit("linear", "op", _field("vt", _factor_as_three)), "linear", "vt", DIFFERS),
+    "function": (_line_edit("act", "op", _field("vt", lambda op, w: w.replace(" relu ", " tanh "))), "act", "vt",
+                 DIFFERS),
+    "program": (_line_edit("act", "op", _field("prog", lambda op, p: p.replace(" relu ", " tanh "))), "act",
+                "prog", DIFFERS),
+    "output": (_line_edit("act", "wit", _raw("y", _moved)), "act", "vt", DIFFERS),
+    "extent below 2": (_line_edit("act", "wit", _raw("ve", _batch_one)), "act", "vt", "a label of extent below 2"),
+    "dims not apart": (_line_edit("linear", "wit", _raw("ve", _same_dim_apart)), "linear", "vt",
+                       "its extents do not tell its dims apart"),
+    "no witness": (_dropped, "act", "vt", "no witness"),
+    "two witnesses": (_doubled, "act", "vt", "two witnesses"),
+    "emitter's reason": (_why, "act", "vt", "no witness: planted"),
+    "malformed": (_line_edit("linear", "wit", _raw("dw", lambda op, v: None)), "linear", "vt",
+                  "a malformed witness: no dw field"),
+    "no parameter gradient": (_line_edit("linear", "wit", _raw("dw", lambda op, v: "_")), "linear", "vt",
+                              "a witness not of its op's inputs and parameter"),
+    "box": (_line_edit("act", "wit", _raw("x", lambda op, v: v.split(",", 1)[1])), "act", "vt",
+            "a witnessed tensor not over its node's box"),
+    "degenerate": (_line_edit("act", "wit", _raw("y", _zeroed)), "act", "vt", "a degenerate witness"),
+    "untied factor": (_line_edit("linear", "op", lambda op, l: re.sub(r" adUse=\S+", "", l)), "linear", "vt",
+                      "a factor leaf the certificate does not bind"),
+    "floor": (_line_edit("act", "op", _field("prog", lambda op, p: p.replace(" in 0 _ 0 0 ", " in 0 positive 0 0 "))),
+              "act", "prog", "an input floor the witnessed input breaks"),
 }
 
 
@@ -3291,11 +3362,37 @@ def test_every_mlp_term_and_program_binds_to_its_kernels_witness():
 
 @needs_core
 @pytest.mark.parametrize("plant", TERM_PLANTS)
-def test_a_term_that_is_not_its_kernel_at_the_witness_is_unbound(plant):
-    """A changed constant (a linear's factor leaf as 3), function (relu as tanh) or program, or a witnessed output
-    moved, leaves that op's term (or program) unbound with the value that differs; every other op stays bound."""
-    edit, kind, key = TERM_PLANTS[plant]
+def test_a_term_its_witness_does_not_bind_is_unbound_with_its_reason(plant):
+    """A changed term, program or witness, a witness of the wrong shape, a degenerate, missing or doubled one, extents
+    that break the term's labels, an untied factor leaf or a broken input floor leaves that op's term (or program)
+    unbound with its reason; every other op stays bound."""
+    edit, kind, key, reason = TERM_PLANTS[plant]
     i = _first(_emitted()[0].graph, kind)
     bound = _bound_terms(edit)
-    assert bound[key][i] == DIFFERS
-    assert set(bound[key].values()) - {DIFFERS} == {"ok"} and list(bound[key].values()).count(DIFFERS) == 1
+    assert bound[key][i] == reason
+    assert set(bound[key].values()) - {reason} == {"ok"} and list(bound[key].values()).count(reason) == 1
+
+
+@needs_core
+def test_a_program_with_a_max_is_unbound_and_without_it_binds():
+    """A max's key visibility is no value: a norm's program reading `red max` for its mean is unbound; unedited, it
+    binds."""
+    plant = _line_edit("norm", "op", _field("prog", lambda op, p: p.replace(" red mean ", " red max ", 1)))
+    i = _first(_zoo_emitted("prenorm_mlp_stack")[0].graph, "norm")
+    assert _bound_terms(model="prenorm_mlp_stack")["prog"][i] == "ok"
+    assert _bound_terms(plant, "prenorm_mlp_stack")["prog"][i] == "its key visibility (a max) is no value"
+
+
+ZOO_UNBOUND = {     # model -> projection -> {(kind, the core's reason): ops}
+    "lookup_mlp": {"vt": {}, "prog": {}},
+}
+
+
+@needs_core
+@pytest.mark.parametrize("model", ZOO_UNBOUND)
+def test_the_zoo_binds_every_term_but_the_pinned_ones(model):
+    """Each op of a zoo model binds but those pinned with their reason (`ZOO_UNBOUND`): none drops out unnoticed."""
+    graph = _zoo_emitted(model)[0].graph
+    found = {key: dict(Counter((graph.ops[i].kind, v) for i, v in verdicts.items() if v != "ok"))
+             for key, verdicts in _bound_terms(model=model).items()}
+    assert found == ZOO_UNBOUND[model]
