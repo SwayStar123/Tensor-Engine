@@ -549,6 +549,7 @@ class Graph:
 
         Input indices address ``inputs``; a Param declares a fresh weight, Fac uses ``factor``. Shared subterms
         are shared. The result is ``name``, intermediate outputs are ``name_0``, ``name_1``, ... in operand order.
+        Certified row rewrites preserve values and VJPs in real arithmetic, not source rounding or range effects.
         """
         from .defn.rules import read
         from .defn.program import require

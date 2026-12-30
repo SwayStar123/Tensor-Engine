@@ -48,6 +48,7 @@ class Reading:
     carriers: frozenset = frozenset()
     domain: Callable | None = None
     premises: tuple[Stated, ...] = ()
+    simplex_axis: term.Label | None = None
 
     @property
     def source(self):

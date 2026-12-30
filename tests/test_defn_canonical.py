@@ -204,6 +204,7 @@ def test_row_equivalence_requires_the_same_fibre_and_exponential():
 
     for bad in (norm(co("sub", x, x)),
                 norm(co("sub", x, t.red("sum", (other,), x))),
+                norm(co("sub", x, t.red("mean", (other,), x))),
                 co("div", e, t.red("sum", (axis,), co("exp", shifted))),
                 norm(co("div", co("sub", x, t.red("mean", (axis,), x)), x)),
                 norm(co("div", x, t.red("sum", (other,), t.softmax(x, axis))))):

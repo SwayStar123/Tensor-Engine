@@ -44,7 +44,7 @@ def _fact(out, base, *, source=True):
                 return None
         elif type(x) is term.Const:
             q = number(x)
-            if q is None or float(q) != q or not Fraction(1, 2**14) <= abs(q) <= 256:
+            if q is None or not Fraction(1, 2**14) <= abs(q) <= 256 or float(q) != q:
                 return None
         elif type(x) is term.Stop:
             if x.arg in rows:
@@ -70,7 +70,8 @@ def _supported(axes):
                     and (l.sort != term.FEATURE or l.dim is not None) for l in axes))
 
 
-def _proposal(out, candidates):
+def _proposal(out, candidates, probabilities):
+    from .rules import softmax_parts
     if not _supported(out.labels):
         return out
     for base in candidates:
@@ -83,22 +84,26 @@ def _proposal(out, candidates):
         if float(q) != q:
             continue
         logits = base if q == 1 else term.co("mul", base, term.Const((), float(q)))
-        proposal = term.softmax(logits, out.labels[-1])
-        if _fact(proposal, base, source=False) == fact:
-            return proposal
+        # An already bindable wire needs no rewrite or arithmetic premise.
+        proposal = out
+        if softmax_parts(out) != (logits, out.labels[-1]):
+            proposal = term.softmax(logits, out.labels[-1])
+            if _fact(proposal, base, source=False) != fact:
+                continue
+        probabilities[proposal] = logits
+        return proposal
     return out
 
 
-def _fixed_rows(root, materialized):
+def _fixed_rows(root, probabilities, materialized):
     """Only materialise surviving reductions: a larger cut may consume a fixed jet internally."""
-    from .rules import softmax_parts
     changed = {}
     for x in term.walk(root):
-        y = rebuild(x, changed) if any(a in changed for a in x.operands) else x
-        if isinstance(y, term.Red) and (pair := softmax_parts(y.arg)):
-            base, axis = pair
-            if (_supported(base.labels) and axis == base.labels[-1] and y.over == (axis,)
-                    and _fact(y, base) == ("f", 1)):
+        y = rebuild(x, changed) if any(a in changed for a in term.children(x)) else x
+        if isinstance(x, term.Red) and x.arg in probabilities:
+            logits = probabilities[x.arg]
+            base = changed.get(logits, logits)
+            if _fact(y, base) == ("f", 1):
                 zero = term.Const(base.labels, 0., like=base)
                 y = term.co("add", term.red("mean", y.over, zero), term.Const((), 1.))
                 materialized.add(y)  # an offset on a shape carrier, not a scalar chart on dense data
@@ -111,19 +116,21 @@ def stable(root, materialized):
     """Common dominators of all nonliteral reads, ordered from producer to consumer."""
     if not core.available():
         return root
-    changed, ports, rows = {}, {}, set()
+    changed, ports, rows, probabilities = {}, {}, set(), {}
     for x in term.walk(root):
-        y = rebuild(x, changed) if any(a in changed for a in x.operands) else x
+        y = rebuild(x, changed) if any(a in changed for a in term.children(x)) else x
         parents = [ports[a] for a in x.operands if ports[a]]
         # A chain of common ancestors is bounded by the validated nesting depth.
         common = tuple(a for a in parents[0] if all(a in p for p in parents[1:])) if parents else ()
         if isinstance(x, term.Red) or any(a in rows for a in x.operands):
             rows.add(x)
-        z = _proposal(y, common) if x in rows and isinstance(x, term.Co) else y
+        z = _proposal(y, common, probabilities) if x in rows and isinstance(x, term.Co) else y
         ports[x] = (*common, z) if number(x) is None else ()
         if z is not x:
             changed[x] = z
-    result = _fixed_rows(changed.get(root, root), materialized)
+    result = changed.get(root, root)
+    if probabilities:
+        result = _fixed_rows(result, probabilities, materialized)
     if result is not root:
         from .program import _source_scales
         _source_scales(root)
