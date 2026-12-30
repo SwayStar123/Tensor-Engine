@@ -338,8 +338,7 @@ def entryPower : Structure.Desc → Option Rat
   | _ => none
 
 /-- Parameter `p`'s step reading, one the rules rebuild, cross-checked against its transform descriptor (`xf`): the
-    entry claim reads the stored gradient at the descriptor's power, and the descriptor is bound to the executed
-    optimizer at the stated coefficients (`Optim.bindingOf`). Its damping and flags are trusted as stated. -/
+    entry claim reads the stored gradient at the descriptor's power. Its damping and flags are trusted as stated. -/
 def readingOf (c : Cert) (p : String) : Checked Rules.Step.Reading := do
   let some r := c.sxs.lookup p | throw (unbuilt s!"no step reading of {p}")
   if r.relative then throw (unbuilt s!"{p}'s step is per unit of its weight's scale, which the rules do not rebuild")
@@ -348,7 +347,6 @@ def readingOf (c : Cert) (p : String) : Checked Rules.Step.Reading := do
   let probe ← (Rules.Step.entry r [(gradAxis, 1)]).mapError unbuilt
   if probe.get gradAxis != power then
     throw ⟨"step reading", s!"{p}'s step reading enters at gradient power {probe.get gradAxis}, its transform at {power}"⟩
-  if let .error why := Optim.bindingOf c p then throw ⟨"optimizer witness", s!"{p}'s optimizer is not bound: {why}"⟩
   pure r
 
 /-- Parameter `p`'s lr exponent (`Step.lr`) at its update's value. -/
@@ -404,12 +402,9 @@ def epsOf (c : Cert) (grad : Checked Derived) (other : Unit → Checked Derived)
     | none => throw "undamped") sized { value := 0 }
   pure { d with runRead := r.epsSized }
 
-/-- Parameter `p`'s weight-decay exponent (`Step.weightDecay`) at its lr: decay applied to the weight, as its witness
-    executes it. -/
+/-- Parameter `p`'s weight-decay exponent (`Step.weightDecay`) at its lr. -/
 def wdOf (c : Cert) (grad : Checked Derived) (p : String) : Checked Derived := do
   let lr ← lrOf c grad p
-  if (Optim.bindingOf c p).toOption.any (·.l2) then
-    throw (unbuilt s!"{p}'s decay is added to its gradient (L2), which the decay rule does not read")
   stepRule c p [Claims.WEIGHT_DECAY_EQUILIBRIUM.name] (fun _ => Rules.Step.weightDecay (c.along lr.value)) grad lr
 
 /-- Coefficient `kind` of parameter `p`, re-derived. -/
@@ -524,6 +519,19 @@ def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (f
       | some i => some ((refusal i).prefixed s!"reads variable {i}: ")
       | none => (d.uncredited c cache).orElse fun _ => fault
 
+/-- Why step coefficient `kind` of `p` is not the executed optimizer's: its descriptor unbound (`Optim.bindingOf`), or
+    decay its witness adds to the gradient (L2), which the decay rule does not read; none for its gradient. -/
+def witnessFault (c : Cert) (kind p : String) : Option Rejection :=
+  if kind == "grad" then none else match Optim.bindingOf c p with
+    | .error why => some ⟨"optimizer witness", s!"{p}'s optimizer is not bound: {why}"⟩
+    | .ok w => if kind == "wd" && w.l2 then
+        some (unbuilt s!"{p}'s decay is added to its gradient (L2), which the decay rule does not read")
+      else none
+
+/-- What a step coefficient of `s` must also pass: its point's recipe, then its optimizer witness. -/
+def Solved.stepFault (s : Solved) (kind p : String) : Option Rejection :=
+  s.pointFault.orElse fun _ => witnessFault s.cert kind p
+
 /-- A rejected coefficient's report lines: its first rejection, and that rejection's family. -/
 def rejectedLines (kind p : String) (why : Rejection) : List String :=
   let state := if refusedFamilies.contains why.family then "refused" else "open"
@@ -536,7 +544,7 @@ def coefLines (s : Solved) (rs : List Replay) (solve : List Source) (ss : Scales
     (cache := s.cert.orderCache) : String × String × Option Rat → List String := fun coef =>
   let (kind, p, stated) := coef
   let d := derive s.cert rs ss w o kind p
-  match coefVerdict s.cert s.settled s.refusal s.pointFault stated d cache, d with
+  match coefVerdict s.cert s.settled s.refusal (s.stepFault kind p) stated d cache, d with
   | none, .ok d =>
     let premises := ((solve ++ d.premises).map (·.premise)).eraseDups
     [s!"coef {kind} {Protocol.pctEncode p} certified {d.value} {encode (d.claims ++ (d.rows.map Prod.fst).eraseDups)} {encode premises} {

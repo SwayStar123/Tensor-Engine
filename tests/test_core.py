@@ -108,7 +108,8 @@ def test_malformed_requests_are_refused():
     for request in ("moment add var", "moment pow relu", "moment relu relu", "moment frob", "moment leaky 1 0"):
         assert core.request(request).startswith("error "), request
     for op, descriptor in product(("structure", "rank"), ("spectral", "rotated 1 1 0 0 0", "balanced 2 3",
-                                                          "balanced 1 -1", "spectral width", "sign")):
+                                                          "balanced 1 -1", "spectral width", "sign", "undeclared",
+                                                          "momentum sideways", "normalised entry 1 2 0", "wrapped")):
         assert core.request(f"{op} {descriptor}").startswith("error "), (op, descriptor)
 
 

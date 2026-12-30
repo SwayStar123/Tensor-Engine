@@ -33,8 +33,8 @@ def Prog.firstUse (p : Prog) (k : Nat) : Bool := match p.instrs[k]? with
   | none => false
 
 /-- The program trains every parameter of the certificate by the maximal-update plain step, and each instruction is its
-    matrix's only use in its orientation. The certificate's `plain` transform is momentum- and decay-free SGD (a trusted
-    premise: the certificate carries no optimizer identity). -/
+    matrix's only use in its orientation. `plain` is the descriptor of momentum-free SGD (`Identity(form=None)`;
+    `Optim.bindings` checks the executed optimizer runs it); that the run's weight decay is zero is a premise. -/
 def trainCheck (c : Cert) (p : Prog) : Except Refusal Unit := do
   if !p.plain then throw "a norm's limit class is not yet decided"
   if let some k := (List.range p.instrs.length).find? (!p.firstUse ·) then throw s!"instruction {k}: shares its matrix"

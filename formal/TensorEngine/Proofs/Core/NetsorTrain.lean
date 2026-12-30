@@ -1376,8 +1376,8 @@ variable {c}
 
 /-- **`Prog.train` is T steps of single-example full-batch gradient descent with output cotangent ℓ′(κy)** on the
     network the program computes (`noZero`), its zero-start vectors trained from 0 (`Prog.start`). For a compiled
-    program whose certificate passes `trainCheck` (every parameter has the maximal-update plain step; that `plain` is
-    momentum- and decay-free SGD is a trusted premise), at every width `n` and draw `W`, each compiled row read at step
+    program whose certificate passes `trainCheck` (every parameter has the maximal-update plain step, the descriptor
+    of momentum-free SGD; a zero weight decay is a premise), at every width `n` and draw `W`, each compiled row read at step
     `t < T` of the trained tape is that row of the network at the t-th iterate (`Prog.sgd`), at every coordinate. -/
 theorem train_sound (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) (W : Idx (p.matrices μ) n → ℝ)
     {t : ℕ} (htT : t < T) {row : Row} (hrow : row ∈ p.rows) (i : Fin n) :

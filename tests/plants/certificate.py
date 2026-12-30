@@ -8,7 +8,8 @@ from functools import cache
 from unittest import mock
 from urllib.parse import quote
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields, solve
+from tensor_engine import (ADAM, MUON, SGD, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields, solve,
+                           torch_bridge)
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_TRAINING_GRADIENT_SUM,
                                        DEPTH_TIED_BLOCKS, GAUSSIAN_INIT_DRAWS, RANDOM_BACKWARD_INDEPENDENCE,
                                        GradientScale, non_lazy_tensor)
@@ -892,6 +893,47 @@ def _no_parameter(lines: list[str]) -> list[str]:
     return lines + ["xf _ plain"]
 
 
+@cache
+def _stepped(optimizer) -> certificate.Emitted:
+    """mlp's certificate with ``optimizer``'s step coefficients and optimizer witnesses."""
+    return certificate.emit(lambda: derive_for(M.mlp(), optimizer), optimizer)[1][0]
+
+
+def _witnessed(optimizer, edit=list):
+    """It with its lines edited by ``edit``, checked strictly as a derivation whose bound lines these are."""
+    e = _stepped(optimizer)
+    return certificate.check([certificate.rebound(e, edit(e.text.split("\n")))])[0]
+
+
+def _plain(lines: list[str]) -> list[str]:
+    """W_out's heavy-ball SGD descriptor written as momentum-free SGD."""
+    return [re.sub("^xf W_out .*", "xf W_out plain", line) for line in lines]
+
+
+def _off_lr():
+    """mlp's Adam certificate whose witnesses run each group at 1% above its rendered lr, checked strictly."""
+    rendered = torch_bridge.param_groups
+
+    def off(*args, **kwargs):
+        groups = rendered(*args, **kwargs)
+        for group in groups:
+            group["lr"] *= 1.01
+        return groups
+    with mock.patch.object(torch_bridge, "param_groups", off):
+        emitted = certificate.emit(lambda: derive_for(M.mlp(), ADAM), ADAM)[1][0]
+    return certificate.check([emitted])[0]
+
+
+def _unbound(name: str):
+    """``name``'s optimizer is unbound, so its lr is uncertified naming the witness."""
+    return lambda r: r.bindings.get(name) is not None and r.step_blockers.get(("lr", name)) == ("optimizer witness", True)
+
+
+def _bound(name: str):
+    """Every trained parameter's optimizer is bound and ``name``'s lr certified."""
+    return lambda r: bool(r.bindings) and set(r.bindings.values()) == {None} and r.steps["lr", name] == "certified"
+
+
 RAY_CAP = Mono.of(width="1/2")      # the flat matrices' declared rank cap on the ray certificate
 
 
@@ -1173,6 +1215,11 @@ PLANTS = {
               silent=lambda r: not _w_h1_unreplayed(r), core=True),
         Plant(lambda: _xf(_no_xf, COHERENT), lambda: _xf(list, COHERENT), fired=_reads_structure,
               silent=lambda r: not _reads_structure(r), core=True),
+        # the optimizer witness (`Core/OptimBind.lean`): heavy-ball SGD declared momentum-free, and a group run at
+        # another lr than the rendered one, are unbound, their step coefficients uncertified
+        Plant(lambda: _witnessed(SGD, _plain), lambda: _witnessed(SGD), fired=_unbound("W_out"),
+              silent=_bound("W_out"), core=True),
+        Plant(_off_lr, lambda: _witnessed(ADAM), fired=_unbound("W_h1"), silent=_bound("W_h1"), core=True),
         # the emitted ray rates (the cap read along them is `Core/Rank.lean`'s, proved): other rates under a cap move
         # what the capped rows replay; unparsable rates are refused
         Plant(lambda: _ray("depth:1,width:2"), lambda: _ray("depth:1,width:1"), fired=_capped_unreplayed,
