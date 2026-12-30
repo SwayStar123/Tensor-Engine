@@ -216,13 +216,19 @@ def merge(root: Path, recorded: dict) -> None:
 def _digest(path: Path) -> str:
     """The mode and digest of a file or directory listing, or the stat error for an inaccessible path."""
     try:
-        status = path.stat()
+        node = path.lstat()     # a no-follow open distinguishes a missing path from a dangling link
     except OSError as error:
-        return f"stat:{error.errno}"
-    kind = status.st_mode
+        return f"lstat:{error.errno}"
     resolved = os.path.realpath(path)
     target = resolved if resolved != str(path) else ""
-    key = (str(path), kind, target, status.st_mtime_ns, status.st_size)
+    try:
+        status = path.stat() if stat.S_ISLNK(node.st_mode) else node
+    except OSError as error:
+        return f"{node.st_mode}:{target}:stat:{error.errno}"
+    if not (stat.S_ISDIR(status.st_mode) or stat.S_ISREG(status.st_mode)):
+        return ""     # do not digest devices or consume a pipe
+    kind = node.st_mode, status.st_mode
+    key = (str(path), kind, target, status.st_ino, status.st_mtime_ns, status.st_size)
     if key not in _digests:
         token = _own.set(True)
         try:
@@ -264,6 +270,9 @@ def modified_since(root: Path, recorded: dict, start: int) -> bool:
 
 def holds(root: Path, recorded: dict) -> bool:
     """Whether every stamped path of ``root`` still has its digest and every module its version."""
-    if any(_digest(root / name) != digest for name, digest in recorded["files"].items()):
+    try:
+        if any(not digest or _digest(root / name) != digest for name, digest in recorded["files"].items()):
+            return False
+    except OSError:
         return False
     return all(module_version(name) in (None, version) for name, version in recorded["versions"].items())

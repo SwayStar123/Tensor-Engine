@@ -318,6 +318,9 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
                                       "data = m.File(path)\nm.from_disk(data, m.Path(__file__).parent / 'entries')\n"
                                       "def test_hit(tmp_path, monkeypatch): m.resident_hit(tmp_path, monkeypatch, data)\n"
                                       "def test_list(monkeypatch): m.list_hit(m.Path(__file__).parent / 'entries', monkeypatch, path)\n")
+    (suite / "test_link.py").write_text(setup + "root = m.Path(__file__).parent / 'link_entries'\n"
+                                      "link = path.with_name('link')\nm.seed_link(link, root)\n"
+                                      "def test_link(monkeypatch): m.dangling(link, root, monkeypatch)\n")
     (suite / "test_override.py").write_text(
         "import pytest\nfrom tests.plants import map_mode as m\n@pytest.fixture(scope='module')\n"
         "def assigned():\n    data = m.Input()\n    data.size = 1\n    return data, m.cached.deepcopy(data), data.pair\n"
@@ -351,7 +354,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
                 modes[:3] + [suite / f"test_{part}.py" for part in
                              ("by_path", "relative", "machinery", "scope", "before", "after", "opposite", "late_alias", "load_helper", "use_helper", "override")])
-    rest = ("spellings", "aliases", "returned_child", "factory_before_restore", "factory", "moved_owner", "replacements", "invalidations", "forked",
+    rest = ("link", "spellings", "aliases", "returned_child", "factory_before_restore", "factory", "moved_owner", "replacements", "invalidations", "forked",
             "root_change", "library_reader", "key", "prefix", "resident", "disk", "import", "unknown", "threaded",
             "scoped", "delegated", "raw", "lifetime", "dirfd", "retain", "conflict", "build_child_errors", "patch", "unpatched")
     units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py" for name in rest]))

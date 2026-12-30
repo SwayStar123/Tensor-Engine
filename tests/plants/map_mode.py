@@ -861,3 +861,40 @@ def dirfd(tmp_path, monkeypatch):
             Path(folder, "value").write_bytes(value)
             assert direct(folder) == built(folder) == value
             assert not list(tmp_path.rglob("*.pkl")) and not list(tmp_path.rglob("*.bin"))
+
+
+def open_result(path):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError as error:
+        return str(error.errno).encode()
+    os.close(fd)
+    return b"opened"
+
+
+def disk_result(path):
+    return bytes(disk_cache.payload("result", "reader:open_result", (str(path),), {"PYTHONPATH": str(path.parent)}))
+
+
+def seed_link(path, root):
+    import inspect
+    if hasattr(os, "O_NOFOLLOW"):
+        path.with_name("reader.py").write_text("import os\n" + inspect.getsource(open_result))
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(disk_cache, "ROOT", root)
+            assert disk_result(path) == open_result(path)
+            assert list(root.rglob("*.bin"))
+
+
+def dangling(path, root, monkeypatch):
+    if not hasattr(os, "O_NOFOLLOW"):
+        return
+    monkeypatch.setattr(disk_cache, "ROOT", root)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    direct, via = derive_cache.wrap(open_result), derive_cache.wrap(disk_result)
+    missing = direct(path)
+    assert via(path) == missing
+    assert len(list(root.rglob("*.pkl"))) == 2
+    path.symlink_to(path.with_name("absent"))
+    assert direct(path) == via(path) == open_result(path) != missing
+    path.unlink()
