@@ -197,6 +197,28 @@ def reduction_input(x):
     return None
 
 
+def single_support(x, derivation=None):
+    """Scope of one reduction-floor premise: no coordinate partitions or changes of parameter support.
+
+    A whole-tensor moment cannot rule out a dead slice through a layout map. With no dormant writer
+    or feedback, onset reads this ancestry at the same forward scales as initialization.
+    """
+    from .. import provenance
+    from ..primitives import of
+    from ..primitives.base import _upstream, scoped_memo
+    from .memo import term_for
+    dense = (scoped_memo("unpartitioned reductions") if derivation is None else
+             provenance.once_in_scope("single onset", id(derivation), derivation, dict))
+    for op in _upstream(x, dense):
+        definition = term_for(of(op), op)
+        dense[op] = (definition is not None
+                     and (derivation is None or op.param is None or derivation.scales[op.param.name].sigma is not None)
+                     and all(dense.get(t.producer, True) for t in op.inputs)
+                     and all(isinstance(n, (term.Input, term.Param, term.Fac, term.Co, term.Ein, term.Red, term.Stop))
+                             or number(n) is not None for n in term.walk(definition.out, auxiliary=True)))
+    return dense.get(x.producer, True)
+
+
 def _local(node, ports, leaves=None):
     if node not in ports:
         if isinstance(node, term.Input) and leaves:

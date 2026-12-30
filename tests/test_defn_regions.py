@@ -1,6 +1,7 @@
 """Scalar regions: independent torch formulae, named-rule agreement and chart boundaries."""
 from dataclasses import replace
 from fractions import Fraction
+from functools import cache
 import math
 
 import pytest
@@ -44,6 +45,13 @@ def _coefficients(g, y):
     d, params, coefficients = derive(g)
     assert not d.unsettled and set(params) == {"lift", "head"} and all(not r.refused for r in params.values())
     return coefficients
+
+
+@cache
+def _named_coefficients(fn):
+    """Derive a shared unmodified reference once, never the expression under test."""
+    g, h, _ = _lift()
+    return _coefficients(g, g.act(h, fn, "named"))
 
 
 def _execution(g, h, y, reference):
@@ -90,9 +98,7 @@ def test_region(expr, reference, named):
     assert y.producer.kind == "pointwise"
     assert CHART_LAW in of(y.producer).stated(y.producer)
     _execution(g, h, y, reference)
-    actual = _coefficients(g, y)
-    g, h, _ = _lift()
-    assert actual == _coefficients(g, g.act(h, named or "identity", "named"))
+    assert _coefficients(g, y) == _named_coefficients(named or "identity")
 
 
 @pytest.mark.parametrize("sign", [-1, 1])
@@ -189,8 +195,7 @@ def test_novel_region(expr, reference, expected):
     y = g.define(t.Defn(expr(x)), [h], "region")
     assert regions.profile(of(y.producer).defn(y.producer).out, h) == core.Profile(*expected)
     _execution(g, h, y, reference)
-    g2, h2, _ = _lift()
-    assert _coefficients(g, y) == _coefficients(g2, g2.act(h2, "identity", "named"))
+    assert _coefficients(g, y) == _named_coefficients("identity")
 
 
 # Chart.profile_sound covers regime selection; the coefficient and refusal probes exercise its consumers.
@@ -208,8 +213,7 @@ def test_one_sided_shifted_cube():
     with pytest.raises(DerivationError, match="positive value"):
         g.define(t.Defn(co("pow", co("sub", x, c(1)), c(3))), [a], "at_root")
     y = g.define(t.Defn(co("pow", co("add", x, c(1)), c(3))), [a], "shift")
-    g2, h2, _ = _lift()
-    assert _coefficients(g, y) == _coefficients(g2, g2.act(h2, "relu", "named"))
+    assert _coefficients(g, y) == _named_coefficients("relu")
 
 
 def test_dense_power_refuses_before_expansion():
@@ -232,10 +236,12 @@ def test_registered_slope_boundaries_compose(expr, reference, named):
     g, h, x = _lift()
     y = g.define(t.Defn(expr(x)), [h], "region")
     _execution(g, h, y, reference)
-    ref, source, _ = _lift()
-    expected = (ref.act(source, named, "named") if named else
-                ref.act(ref.act(source, "silu", "inside"), "tanh", "outside"))
-    assert _coefficients(g, y) == _coefficients(ref, expected)
+    if named:
+        expected = _named_coefficients(named)
+    else:
+        ref, source, _ = _lift()
+        expected = _coefficients(ref, ref.act(ref.act(source, "silu", "inside"), "tanh", "outside"))
+    assert _coefficients(g, y) == expected
 
 
 # No tie-share or conditional derivative instruction in the proved chart calculus.
@@ -415,6 +421,26 @@ def test_a_replacement_summand_cannot_inherit_the_reduction_domain(monkeypatch):
     monkeypatch.setitem(torch_ops.ACTIVATIONS, "sigmoid", torch.neg)
     with pytest.raises(DerivationError, match="no positive floor"):
         g.define(definition, [h], "replaced")
+
+
+def test_a_reduction_floor_cannot_hide_a_dead_feature_slice():
+    g, h, _ = _lift()
+    zero = g.linear(h, h.dims, "zero", zero_init=True)
+    mixed = g.concat([h, zero], (g.dim("pair", width=1, base_size=16),), "mixed")
+    stat = g.position_reduce(g.mul(mixed, mixed), "mean")
+    with pytest.raises(DerivationError, match="surviving slice"):
+        g.act(stat, "sqrt")
+
+
+def test_a_vanishing_statistic_contradicts_the_floor():
+    from tensor_engine.solve import evaluate
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1), encoding="dense")
+    small = g.scale(x, Mono.of(width=-1), "small")
+    stat = g.position_reduce(g.mul(small, small), "mean")
+    g.loss(g.act(stat, "sqrt"), CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="nonshrinking initial statistic"):
+        evaluate(g, {})
 
 
 def test_activation_replacements_cannot_borrow_builtin_or_floor_claims(monkeypatch):
