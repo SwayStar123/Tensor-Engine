@@ -98,11 +98,11 @@ def mismatch (t : Valued) (w : Witness) (p : Point) : Option String := Id.run do
   if w.y.size != size t.term.root || w.dy.size != w.y.size then return some "a witnessed output not over its box"
   if w.dxs.length != w.xs.length || t.inputNodes.any fun n => (t.nd n) matches .input i _ && w.xs.length ≤ i then
     return some "not a gradient per input"
-  let read := fun n xs => ((data n).getD #[]).getD (offset ext (t.labelsOf n) xs) 0
+  let read := fun n xs => ((data n).getD #[]).getD (flat ext (t.labelsOf n) xs) 0
   let inputNode := fun i => (t.inputNodes.find? fun n => (t.nd n) matches .input j _ && j == i)
   let env : Env Float := ⟨ext, fun i => (inputNode i).elim (fun _ => 0) read, read, read⟩
-  let store := tabulate t ext
-  let load := lookup t ext
+  let store := t.tabulate ext
+  let load := t.lookup ext
   let vs := t.valuesWith env #[] store load
   if !close (vs.getD t.term.root #[]) w.y then return some "its output differs from its kernel's"
   let cs := t.cotangentsWith env #[] store load (load t.term.root w.dy)

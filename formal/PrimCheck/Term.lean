@@ -30,11 +30,11 @@ def term : Parser (List Float) := do
   for n in t.inputNodes ++ t.suppliedNodes ++ t.drawNodes do
     data := data.set! n (values (← vector (size n))).toArray
   let dy := (values (← vector (size t.term.root))).toArray
-  let read := fun n xs => (data.getD n #[]).getD (offset ext (t.labelsOf n) xs) 0
+  let read := fun n xs => (data.getD n #[]).getD (flat ext (t.labelsOf n) xs) 0
   let inputNode := fun i => (nodes.find? fun n => match t.nd n with | .input j _ => j == i | _ => false).getD 0
   let env : Env Float := ⟨ext, fun i => read (inputNode i), read, read⟩
-  let store := tabulate t ext
-  let load := lookup t ext
+  let store := t.tabulate ext
+  let load := t.lookup ext
   let vs := t.valuesWith env #[] store load
   -- `vjpInput` (one node per input, `evaluable`) and `vjpLeaf` read these cotangents at their nodes
   let cs := t.cotangentsWith env #[] store load (load t.term.root dy)

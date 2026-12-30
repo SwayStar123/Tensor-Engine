@@ -465,18 +465,15 @@ def box (ext : Nat → Nat) : List Nat → List (List Nat)
   | [] => [[]]
   | l :: ls => (List.range (ext l)).flatMap fun k => (box ext ls).map (k :: ·)
 
-/-- The row-major offset of the coordinates `xs` in the box over `ls`. -/
-def offset (ext : Nat → Nat) (ls xs : List Nat) : Nat :=
-  (ls.zip xs).foldl (fun acc (l, x) => acc * ext l + x) 0
 
 /-- `f` over node `n`'s label box, row-major: exact for `valuesWith` and `cotangentsWith`, `nodeOk` making each node
     read only its own labels. -/
-def tabulate (t : Valued) (ext : Nat → Nat) (n : Nat) (f : Tensor α) : Array α :=
+def Valued.tabulate (t : Valued) (ext : Nat → Nat) (n : Nat) (f : Tensor α) : Array α :=
   ((box ext (t.labelsOf n)).map fun xs => f (Coord.put (fun _ => 0) (t.labelsOf n) xs)).toArray
 
 /-- Node `n`'s table as a tensor. -/
-def lookup (t : Valued) (ext : Nat → Nat) (n : Nat) (table : Array α) : Tensor α :=
-  fun c => table.getD (offset ext (t.labelsOf n) ((t.labelsOf n).map c)) 0
+def Valued.lookup (t : Valued) (ext : Nat → Nat) (n : Nat) (table : Array α) : Tensor α :=
+  fun c => table.getD (flat ext (t.labelsOf n) ((t.labelsOf n).map c)) 0
 
 /-- A node's instruction, naming a `co` node's function. -/
 def Node.tag : Node → String
