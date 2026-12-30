@@ -1,7 +1,6 @@
 /- One induction on the original SSA graph. The induction hypothesis is
    uniform over all stable coordinate maps, so a gather, contraction or
    predicate may use any of the checked local axes. -/
-import TensorEngine.Core.AdamLink
 import TensorEngine.Proofs.Core.AdamLinkEinsum
 import TensorEngine.Proofs.Core.AdamLinkSoftmax
 import TensorEngine.Proofs.Core.AdamLinkViews
