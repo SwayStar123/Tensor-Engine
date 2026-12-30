@@ -18,20 +18,29 @@ def boundGap (c : Cert) (rs : List Replay) : Option Rejection :=
   if c.ubs.isEmpty || !frozenPoint c then none
   else (lacking c false ++ absent c rs false).find? fun why => !c.accepts why.family
 
-/-- A zero fused use kills its own parameter gradient even if that
-    gradient does not need the trained product exception. The sweeps
-    track powers, not exact zeros: require every use to have a finite
-    power before reporting step coefficients. Scan once per solve. -/
+/-- The fused literal of a parameter-free op (`adFactor`; none: absent, duplicate or invalid). -/
+def factorLiteral (g : GOp) : Option Rat := do
+  let [(_,v)] := g.fields.filter (·.1 == "adFactor") | none
+  parseRat v
+
+/-- A zero fused literal kills the gradient through its op, so the rows' attained powers there do not hold. The sweeps
+    track powers, not exact zeros: require every parameter use (`adUse`) and every stated literal of a parameter-free op
+    (`adFactor`) to be a unique nonzero rational. Scan once per solve. -/
 def useFault (c : Cert) : Option Rejection :=
   (c.ops.find? fun g =>
-    g.param.isSome && !(AdamCompile.useLiteral g).any (· != 0)).map fun g =>
-      ⟨"step reading", s!"{g.out}: missing, duplicate, invalid or zero parameter-use scalar (adUse)"⟩
+    if g.param.isSome then !(AdamCompile.useLiteral g).any (· != 0)
+    else g.fields.any (·.1 == "adFactor") && !(factorLiteral g).any (· != 0)).map fun g =>
+      ⟨"step reading", s!"{g.out}: missing, duplicate, invalid or zero fused literal (adUse / adFactor)"⟩
+
+/-- The recipe at the original point, then the uses: every verdict of a solve (steps, bounds, pins, step coefficients)
+    rests on both, since a zero use leaves its parameters' exponents and the bounds through them unjustified. -/
+def fault (c : Cert) : Option Rejection := (unmet c).orElse fun _ => useFault c
 
 def settle (prior : List Solved) (c : Cert) (lift : Lift) : Solved :=
   let rs := replays c
   let t := lazyThunk c rs
   let errs := errors c rs t
-  let recipe := unmet c rs
+  let recipe := fault c
   let ds := splitsOf c rs t
   -- each step's own verdict and the lex order once: `verdict` at every step (`chain_sound`)
   let own := (List.range c.lp.steps.length).map (stepVerdict c ds errs recipe (pinWhy prior c))
@@ -40,8 +49,7 @@ def settle (prior : List Solved) (c : Cert) (lift : Lift) : Solved :=
   let gap := boundGap c rs
   let ubs := (List.range c.ubs.length).map fun j =>
     (ubVerdict c ds errs recipe (pinWhy prior c) j).orElse fun _ => gap
-  ⟨c, ds, errs, steps, ubs, c.lp.pins.map fun i => (i, checkedPin recipe (justify prior c i)),
-    recipe.orElse (fun _ => useFault c), lift⟩
+  ⟨c, ds, errs, steps, ubs, c.lp.pins.map fun i => (i, checkedPin recipe (justify prior c i)), recipe, lift⟩
 
 def chain (cs : List (Cert × Lift)) : List Solved :=
   cs.foldl (fun prior p => prior ++ [settle prior p.1 p.2]) []

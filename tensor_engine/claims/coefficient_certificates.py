@@ -929,17 +929,23 @@ class Config:
         return Q(theta(f"std[{p}]"), sigma) * base
 
     def init(self, op: Op) -> Q:
-        """Effective parameter at init: the stored value times its gauge multiplier."""
-        return self.std(op) * self.mult(op.param.name)
+        """Effective parameter at init: the stored value times its multiplier at this use (`use`)."""
+        return self.std(op) * self.use(op)
 
-    def mult(self, param: str) -> Q:
-        return Q(ONE_E, self.rules[param].multiplier)
+    def use(self, op: Op) -> Q:
+        """The multiplier of op's parameter as executed: its gauge multiplier times the op's fused factor, if it has one
+        (a linear's fused constant: `torch_model.GraphModel.factor`)."""
+        k = Q(ONE_E, self.rules[op.param.name].multiplier)
+        return k * self.factor(op) if op.has_factor else k
 
     def factor(self, op: Op) -> Q:
-        """The multiplier of an op with a fused factor (a residual's branch, a contraction's scale): the derived exponent of
-        a free one, else the fixed one the graph gave (base value 1 either way, the executed default)."""
+        """The multiplier of an op with a fused factor (a residual's branch, a contraction's scale, a linear's fused
+        constant) as executed: the derived exponent of a free one, else the fixed one the graph gave, times the fused
+        literal's magnitude (`base_factor`, 1 where absent: the executed default), a constant of the tree, so a zero
+        literal leaves every coefficient through it undetermined."""
         fixed = op.attrs.get("factor")
-        return Q(ONE_E, self.d.factors.get(op.output.name, Mono() if fixed is None else fixed))
+        return Q(lit(abs(Fraction(op.attrs.get("base_factor", 1)))),
+                 self.d.factors.get(op.output.name, Mono() if fixed is None else fixed))
 
     def lr(self, param: str) -> Q:
         return Q(theta("eta"), self.rules[param].lr)
@@ -1066,7 +1072,8 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         if op.inputs[0] is op.inputs[1] or init_coherent(op, cfg.d.assumptions):
             return Unavailable(f"{op.output.name}: a coherent (self) contraction has no random-sum reading")
         d = cfg.size(op.attrs["over"])
-        factor = cfg.factor(op) * d.sqrt().inv()
+        # a given scale (`base_factor`: SDPA's scale=, a fused constant) replaces the default 1 / sqrt(d)
+        factor = cfg.factor(op) if "base_factor" in op.attrs else cfg.factor(op) * d.sqrt().inv()
         cites, assumptions = _merge(a, b)
         gain = factor.sq() * d
         hi = None if a.ms_hi is None or b.ms_hi is None else gain * a.ms_hi * b.ms_hi
@@ -1580,7 +1587,7 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
     if isinstance(kind, Unavailable):
         t.reason = kind.reason
         return
-    eta, k, eps = cfg.lr(p), cfg.mult(p), cfg.eps(p)
+    eta, k, eps = cfg.lr(p), cfg.use(op), cfg.eps(p)
     averaging = delta.averaged
     if op.kind == "linear":
         x = fwd[op.inputs[0].name]
@@ -1888,7 +1895,7 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
         t.reason = (f"readout {op.output.name} through {chain[0]}: needs a bias source with an exact-scale centred "
                     "Gaussian input")
         return
-    eta, k, eps = cfg.lr(p), cfg.mult(p), cfg.eps(p)
+    eta, k, eps = cfg.lr(p), cfg.use(op), cfg.eps(p)
     s2, n = cfg.init(op).sq(), cfg.size(op.inputs[0].dims)
     cites, assumptions = _merge(*[r for r in (u, delta, pre, x) if r is not None and isinstance(r, Reading)])
     side = []

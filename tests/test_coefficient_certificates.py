@@ -458,6 +458,36 @@ def test_an_interval_containing_zero_is_undetermined_not_forced():
     assert not t.certified
 
 
+def test_a_fused_literal_scales_the_coefficient_and_zero_is_undetermined():
+    """`Linear(x) * c` executes c W x (`GraphModel.factor`): the coefficients through it carry c as a constant, so c = 0
+    (an identically zero output) is undetermined, not certified, and c = 1/4 moves its init coefficient by 1/16."""
+    from torch import nn
+    from tensor_engine import SGD, UnitInit, derive_for, trace
+
+    def certified(c):
+        def build(d):
+            class Model(nn.Module):
+                def __init__(self):
+                    super().__init__()
+                    self.a, self.b, self.o = nn.Embedding(11, d), nn.Linear(d, d, bias=False), nn.Linear(d, 5, bias=False)
+
+                def forward(self, x):
+                    return self.o(torch.relu(self.b(torch.relu(self.a(x))) * c))
+            return Model()
+
+        traced = trace(build, lambda _: (torch.tensor([[2, 1, 0], [1, 2, 1]]),), (16, 32), {"x": "BT"},
+                       objective=CROSS_ENTROPY)
+        _, tgts, _ = cc.certify_derivation(lambda: derive_for(traced.graph, SGD), SGD, UnitInit())
+        return {t.target: t for t in tgts}
+
+    zero, quarter, one = certified(0.), certified(.25), certified(1.)
+    assert zero["sigma[a.weight]"].certified
+    for target in ("sigma[b.weight]", "mu[b.weight]", "mu[o.weight]"):
+        assert not zero[target].certified and zero[target].reason.startswith("undetermined")
+        assert quarter[target].certified and one[target].certified
+    assert math.isclose(quarter["sigma[b.weight]"].values[0] * 16, one["sigma[b.weight]"].values[0])
+
+
 # ----- what is certified, and why the rest is not ------------------------------------------------------------
 
 MLP_ALL = {"sigma[W_in]", "mu[W_in]", "mu[b_in]", "sigma[W_h1]", "mu[W_h1]", "mu[b_h1]", "mu[W_out]", "mu[b_out]"}
@@ -541,7 +571,7 @@ def test_sgd_norm_gain_coefficient():
         bwd = cc.backward_readings(cfg, fwd)
         op = cc._op_of(d.graph, p)
         x_hat = cc._norm_input_reading(fwd[op.inputs[0].name])
-        expected = cfg.lr(p).sq() * cfg.mult(p).sq().sq() * bwd[op.output.name].ms * x_hat.ms.sq()
+        expected = cfg.lr(p).sq() * cfg.use(op).sq().sq() * bwd[op.output.name].ms * x_hat.ms.sq()
         assert t.entries[0].expr == expected.e
 
     _, d, tgts, _ = _certified("DeepTransformerSgd")

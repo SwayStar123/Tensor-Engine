@@ -131,8 +131,8 @@ def provedLoss : String → Nat → Bool
   | _, _ => false
 
 /-- The law and width of `c`'s one loss input, when it is a proved law: its trusted fields `lossLaw` (the objective's
-    law name: `cross_entropy`, `value`, else `-`) and `lossDim` (its output width, 2 where undeclared: the engine reads
-    an undeclared class count as more than one class). -/
+    law name: `cross_entropy`, `value`, else `-`) and `lossDim` (its classes per row, the visible keys of a key-reading
+    cross-entropy; 2 where undeclared: the engine reads an undeclared class count as more than one class). -/
 def lossLaw (c : Cert) : Except Refusal (String × Nat) :=
   match c.ops.filter (·.loss) with
   | [g] =>

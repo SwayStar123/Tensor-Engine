@@ -39,7 +39,7 @@ from .defn.structure import op_position_moves
 from .exponents import Mono, Var, is_envelope
 from .graph import Op, StorageOrder
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
-from .objectives import seed as objective_seed
+from .objectives import cross_entropy_classes, seed as objective_seed
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .param_geometry import is_lookup_input, sequence_uses
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
@@ -139,13 +139,17 @@ def _law(op, zero_params: frozenset[str]) -> str:
 
 def _loss_law(graph, op) -> tuple[str, str]:
     """The declared loss law of ``op``'s output when it is the loss input (`-` and 0 else): the objective's law name
-    (`callable` for a supplied one) and the output width (2 for an undeclared dim: `seed_attained` reads an undeclared
-    class count as more than one class; 0 for a growing one), the core's trusted `lossLaw` / `lossDim` fields."""
+    (`callable` for a supplied one) and its classes per row (cross-entropy's `cross_entropy_classes`, which
+    `seed_attained` reads; another law's output width, 2 for an undeclared dim; 0 where they grow), the core's trusted
+    `lossLaw` / `lossDim` fields."""
     if not any(t is op.output for t in graph.loss_inputs):
         return "-", "0"
     law = graph.objectives[op.output].law
-    width = 0 if any(d.size.powers for d in op.output.dims) else math.prod(
-        2 if d.base_size is None else d.base_size for d in op.output.dims)
+    if law == "cross_entropy":
+        width = cross_entropy_classes(op.output) or 0
+    else:
+        width = 0 if any(d.size.powers for d in op.output.dims) else math.prod(
+            2 if d.base_size is None else d.base_size for d in op.output.dims)
     return (law if isinstance(law, str) else "callable" if law is not None else "-"), str(width)
 
 
@@ -315,6 +319,14 @@ def _floor_policy(traced: Traced, op: Op) -> str:
     return ";".join(rows)
 
 
+def _fused_literal(op: Op) -> bool:
+    """Whether a parameter-free op multiplies by a fused literal: given one, or a fixed factor its term reads (never
+    defaulting a free factor)."""
+    defn = term_for(primitives.of(op), op)
+    return "base_factor" in op.attrs or (op.has_factor and not op.is_free_scale and defn is not None
+                                         and any(isinstance(t, term.Fac) for t in term.walk(defn.out)))
+
+
 def _trainer_fields(d, op, groups, enc, traced):
     fields = {}
     if op.param is not None and op.param.name in groups:
@@ -334,11 +346,6 @@ def _trainer_fields(d, op, groups, enc, traced):
         obj = d.graph.objectives[op.output]
         fields["adReduction"] = f"{obj.features}:{obj.positions}:{obj.batch}"
     defn = term_for(primitives.of(op), op)
-    # GraphModel.factor at the trace base: a fixed monomial evaluates to one; the
-    # fused literal (including the forward's SDPA scale) is separate. Never default a free factor.
-    if (op.param is None and op.has_factor and not op.is_free_scale and defn is not None
-            and any(isinstance(t, term.Fac) for t in term.walk(defn.out))):
-        fields["adFactor"] = str(Fraction(op.attrs.get("base_factor", 1.0)))
     projection = normalise.parts(defn.out) if defn is not None else None
     if projection:
         *_, floor, clamp = projection
@@ -400,6 +407,10 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
             # GraphModel.factor: the fused literal at this use, independent of
             # the monomial, storage gauge and initialization. Absent means identity.
             fields["adUse"] = str(Fraction(op.attrs.get("base_factor", 1.0)))
+        elif _fused_literal(op):
+            # GraphModel.factor at the trace base: a fixed monomial evaluates to one; the fused literal (the forward's
+            # SDPA scale included) is separate. The core refuses every verdict of a solve with a zero one (`useFault`).
+            fields["adFactor"] = str(Fraction(op.attrs.get("base_factor", 1.0)))
         if trainer is not None:
             fields.update(_trainer_fields(d, op, groups, enc, trainer.traced))
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))

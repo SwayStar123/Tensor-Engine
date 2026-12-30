@@ -991,6 +991,24 @@ def test_the_gradient_route_reads_a_relu_chains_output_gradients_without_random_
 
 
 @needs_core
+@pytest.mark.parametrize("keys", [1, 2])
+def test_a_key_reading_cross_entropys_classes_are_its_visible_keys(keys):
+    """p - onehot over one visible key per row is zero whatever the score tensor's other dims: the core reads the keys
+    `seed_attained` reads (`cross_entropy_classes`), so its loss-law gate (`Netsor.provedLoss`) refuses one key."""
+    from tensor_engine.objectives import seed_attained
+    g = Graph()
+    d, i, heads = g.dim("features", width=1), g.dim("selector", width=1), g.dim("heads", base_size=4)
+    h = g.norm(g.linear(g.input("x", d, encoding=DENSE), d, "W_in"), "h")
+    q, k = g.linear(h, (heads, i), "W_q"), g.linear(g.act(h, "tanh", "a"), (heads, i), "W_k")
+    g.loss(g.contract(q, k, over=i, name="scores", key_count=g.dim("keys", base_size=keys)), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    assert f"lossDim={keys}" in next(line for line in e.text.splitlines() if " loss=1 " in line).split()
+    assert seed_attained(g, g.loss_inputs[0]) is (keys > 1)
+    refused = certificate.check([e])[0].limit["forward"][2]
+    assert ("loss law cross_entropy over 1 outputs" in refused) is (keys == 1)
+
+
+@needs_core
 def test_the_core_refuses_a_loss_law_without_a_proved_gradient_and_keeps_the_forward_premises():
     report = plants._callable_loss(False)
     assert report.limit["forward"][0] == ()
@@ -3107,7 +3125,8 @@ def test_trained_order_does_not_make_a_zero_multiplier_an_attained_power():
             d, (e,) = _emit_trainer(t)
             assert not d.unresolved
             assert re.findall(r" adFactor=(\S+)", e.text) == [str(Fraction(scale))]
-            # Both real-valued programs close. Only the nonzero factor admits order credit.
+            # Both real-valued programs close. Only the nonzero factor admits order credit; the zero one is refused
+            # before it (`useFault`: the scores' adFactor).
             assert core.ask("adam-compile\n" + e.text) == "closed"
             report, = certificate.check([e])
             for kind in ("grad", "eps"):
@@ -3118,7 +3137,8 @@ def test_trained_order_does_not_make_a_zero_multiplier_an_attained_power():
                         assert report.steps[key] == "certified"
                         assert "mul_backward" in report.step_reads[key][0]
                     else:
-                        assert report.step_blockers[key] == ("credit mul_backward", True)
+                        assert report.step_blockers[key] == ("step reading", False)
+                        assert "adFactor" in report.steps[key]
 
 
 @needs_core
@@ -3154,15 +3174,13 @@ def test_trained_order_binds_fused_literal_on_the_actual_use(site, affected):
                 if value:
                     assert report.steps[k] == "certified"
                     assert "mul_backward" in report.step_reads[k][0]
-                else:
-                    assert report.step_blockers[k] == ("credit mul_backward", True)
-
-            # W's own gradient would otherwise pass *without* using a
-            # product exception. Its VJP vanishes just as surely as dL/dp.
-            if not value and site == "w":
-                for kind in ("grad", "eps"):
-                    assert report.step_blockers[kind, "w.weight"] == ("step reading", False)
-                    assert "adUse" in report.steps[kind, "w.weight"]
+            # W's own gradient would otherwise pass *without* using a product exception. Its VJP vanishes just as
+            # surely as dL/dp, and so do the exponents read through it (`settled_uses`).
+            if not value:
+                for k in keys + [(kind, "w.weight") for kind in ("grad", "eps") if site == "w"]:
+                    assert report.step_blockers[k] == ("step reading", False)
+                    assert "adUse" in report.steps[k]
+                assert "certified" not in report.verdicts.values()
 
             if value == 0.5:
                 changed = e.text.replace(line, line.replace(literal, " adUse=1 "))
@@ -3173,23 +3191,31 @@ def test_trained_order_binds_fused_literal_on_the_actual_use(site, affected):
                     with pytest.raises(core.CoreError, match="adUse"):
                         core.ask("adam-compile\n" + wire.text)
                     refused, = certificate.check([wire])
-                    assert all(refused.step_blockers[k] == ("credit mul_backward", True) for k in keys)
+                    assert all(refused.step_blockers[k] == ("step reading", False) for k in keys)
+                    assert all("adUse" in refused.steps[k] for k in keys)
+                    assert "certified" not in refused.verdicts.values()
                     assert "certified" not in refused.steps.values()
 
 
 @needs_core
-def test_fused_use_also_guards_ordinary_step_verdicts_without_a_trainer():
+@pytest.mark.parametrize("site, key", [("w", ("grad", "w.weight")), ("scale", ("lr", "q.weight"))])
+def test_a_zero_fused_literal_uncertifies_every_verdict_of_its_solve_without_a_trainer(site, key):
+    """A zero literal (a parameter's `adUse`, an SDPA scale's `adFactor`) kills the gradient through its op: no exponent,
+    pin, bound or step coefficient of the solve certifies (`settled_uses`, `step_uses`), even Adam's lr, which reads no
+    backward row."""
     for value in (0.5, 0.):
-        graph = _gated_trainer(down=value).traced.graph
+        graph = (_gated_trainer(down=value) if site == "w" else _gated_trainer(value)).traced.graph
         _, (e,) = certificate.emit(lambda: derive_for(graph, ADAM), ADAM)
         assert " adRun=" not in e.text
+        assert site == "w" or any(f"adFactor={Fraction(value)}" in line.split() for line in e.text.splitlines())
         c, = certificate.check([e])
-        k = "grad", "w.weight"
         if value:
-            assert c.steps[k] == "certified"
+            assert c.steps[key] == "certified" and set(c.verdicts.values()) == {"certified"}
         else:
-            assert c.step_blockers[k] == ("step reading", False)
-            assert "adUse" in c.steps[k]
+            assert c.step_blockers[key] == ("step reading", False)
+            assert "fused literal" in c.steps[key]
+            assert "certified" not in c.verdicts.values() and not c.justified
+            assert all(b.verdict != "certified" for b in c.bounds)
 
 
 @needs_core
