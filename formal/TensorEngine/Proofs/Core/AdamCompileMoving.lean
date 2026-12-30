@@ -18,10 +18,10 @@ private def layers (md : Cert.GOp) : Array Layer :=
     make .readout [.stream 1] (.fixed 2) [1]]
 
 private def problem (md : Cert.GOp) : Closed :=
-  let p : Plan := ⟨⟨9/10,19/20,3,2,#[0,1],#[0,0]⟩, layers md, by
+  let p := Plan.build ⟨9/10,19/20,3,2,#[0,1],#[0,0]⟩ (layers md) (by
     norm_num [ready, layers]
     intro i
-    fin_cases i <;> norm_num⟩
+    fin_cases i <;> norm_num)
   ⟨p, by rfl⟩
 
 variable (md : Cert.GOp)

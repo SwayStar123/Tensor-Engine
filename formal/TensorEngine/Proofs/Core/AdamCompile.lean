@@ -25,7 +25,7 @@ private lemma params (p : Plan) :
     ∀ i : p.Key, 0 < (p.layer i).group.eps ∧ 0 < (p.layer i).floor := by
   have h := p.checked
   simp only [ready, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
-  refine ⟨h.1.1.1.1, h.1.1.1.2, h.1.1.2, h.1.2, fun i => ?_⟩
+  refine ⟨h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2, fun i => ?_⟩
   exact (h.2 i (by simp)).1.1
 
 abbrev Row (p : Plan) := RE p.Tag p.Tile
@@ -70,6 +70,67 @@ lemma E.poly (e : p.E r) : e.lower.Poly := by
     refine ⟨⟨2, 0, fun u v => ?_⟩, trivial⟩
     simp only [sub_sub_sub_cancel_right]
     exact AttnNet.softmaxRow_pl q a u v
+
+/-- A wire may occur twice with different slot IDs. -/
+def incidence (p : Plan) (i j : p.Key) (b : Bool) : List (p.Key × Bool) :=
+  if i.val < j.val ∧ (p.layer j).parents[b.toNat]? = some i.val then [(j,b)] else []
+
+private lemma record_eq {i j : p.Key} (b : Bool) {a : Adjacency p.layers} {xs : List (p.Key × Bool)}
+    (h : a[i.val]? = some xs.toArray) :
+    (record p.layers j b a)[i.val]? = some (xs ++ p.incidence i j b).toArray := by
+  unfold record incidence layer
+  cases he : p.layers[j].parents[b.toNat]? with
+  | none => simp [h]
+  | some k =>
+    by_cases hk : k = i.val
+    · subst k
+      by_cases ht : i.val < j.val <;> simp [ht, h, Array.getElem?_modify]
+    · by_cases ht : k < j.val <;> simp [ht, h, hk, Array.getElem?_modify]
+
+/-- Cached reverse edges are exactly the slot-wise inverse image, in
+    consumer order, not a set of op names or distinct operands. -/
+theorem consumers_eq (p : Plan) (i : p.Key) :
+    (p.consumers i).toList = (List.finRange p.layers.size).flatMap
+      (fun j => p.incidence i j false ++ p.incidence i j true) := by
+  let step := fun (a : Adjacency p.layers) j => record p.layers j true (record p.layers j false a)
+  have aux (ks : List p.Key) :
+      (ks.foldl step (Array.replicate p.layers.size #[]))[i.val]? =
+        some (ks.flatMap fun j => p.incidence i j false ++ p.incidence i j true).toArray := by
+    induction ks using List.reverseRecOn with
+    | nil => simp [i.isLt]
+    | append_singleton ks j ih =>
+      rw [List.foldl_append, List.foldl_cons, List.foldl_nil, List.flatMap_append]
+      simpa only [List.flatMap_cons, List.flatMap_nil, List.append_nil, List.append_assoc] using
+        record_eq (j := j) true (record_eq (j := j) false ih)
+  unfold consumers
+  rw [p.indexed, reverseEdges, Array.getD_eq_getD_getElem?, aux]
+  simp
+
+/-- At every environment the sparse cotangent sums precisely the actual
+    edge values. In particular no contribution was discarded for x*x. -/
+theorem cot_collect {i : p.Key} (h : (p.layer i).op ≠ .readout) (x : p.Pos) (a : p.Col)
+    (u m : p.Tag → ℝ) (w : p.Tile → ℝ) :
+    (p.cot i x a).lower.eval u m w =
+      ((p.consumers i).toList.map fun e => u (e.1,x,a,.edge e.2)).sum := by
+  let us := p.consumers i
+  have eq (k : Fin us.size) :
+      (p.contribution i us[k].1 us[k].2 x a).lower.eval u m w = u (us[k].1,x,a,.edge us[k].2) := by
+    have mem : us[k] ∈ us.toList := Array.mem_toList_iff.mpr (Array.getElem_mem _)
+    change us[k] ∈ (p.consumers i).toList at mem
+    rw [consumers_eq] at mem
+    obtain ⟨j,_,hj⟩ := List.mem_flatMap.mp mem
+    have ok : i.val < us[k].1.val ∧ (p.layer us[k].1).parents[us[k].2.toNat]? = some i.val := by
+      rcases List.mem_append.mp hj with hd|hd <;> unfold incidence at hd <;>
+        split at hd <;> simp_all only [List.mem_singleton, List.not_mem_nil] <;> grind
+    simp only [contribution, ok.1, ok.2, beq_self_eq_true, dite_eq_left, ite_eq_left]
+    rfl
+  have el : us.toList = List.ofFn (fun j : Fin us.size => us[j]) := by
+    exact (congrArg Array.toList (Array.ofFn_getElem (xs := us))).symm.trans Array.toList_ofFn
+  rw [cot, ite_eq_right (by simpa using h)]
+  change (∑ k : Fin us.size, (p.contribution i us[k].1 us[k].2 x a).lower.eval u m w) =
+    (us.toList.map _).sum
+  rw [el, List.map_ofFn, List.sum_ofFn]
+  exact Finset.sum_congr rfl fun k _ => eq k
 
 /-- Slot for lane 5b. This is a *local* compiler contract: the two operands
     and the incoming gradient at arbitrary values, one fixed-channel panel

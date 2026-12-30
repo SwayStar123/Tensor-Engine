@@ -19,7 +19,7 @@ private def dense (a b : String) (i o : String) :=
      i ++ " 2 1 " ++ o ++ " 3 5 _ p _ f _")
 
 private def param (name : String) :=
-  " law=gaussian execTranspose=0 tokenCount=2 tokenPowers=1 adGroup=1:1/10:1 pname=" ++ name
+  " groups=0 adStep=adam:1:1:1:0 law=gaussian execTranspose=0 tokenCount=2 tokenPowers=1 adGroup=1:1/10:1 pname=" ++ name
 
 private def group (name lr eps wd : String) : List String :=
   ["xf " ++ name ++ " elementwise", "sx " ++ name ++ " adam_step_bound adam_damping 1 0 0 0",
@@ -41,7 +41,7 @@ def wire : String :=
     "op 4 kind=mul in=a;b out=z vd=_;_;w:1" ++
       body "3 in 0 3 0 1 2 in 1 3 0 1 2 co 3 0 1 2 mul 2 0 1 2 2 1 n2 2 1 n2 2 1 n2 2 3 _ _ _",
     "op 5 kind=linear in=z out=y" ++ grow ++ param "W" ++ dense h d "n2" "n1",
-    "op 6 kind=linear in=y out=f vd=_;_;w:1;1 loss=1 lossLaw=cross_entropy lossDim=2" ++
+    "op 6 kind=linear in=y out=f vd=_;_;w:1;1 loss=1 seed=1 lossLaw=cross_entropy lossDim=2" ++
       param "R" ++ dense d v "n1" "f2",
     "axis w", "assume gs=training adRun=adam:9/10:19/20:3:2:0,1:1,0",
     "var 0 sigma E", "var 1 mu E", "var 2 sigma U", "var 3 mu U", "var 4 sigma V", "var 5 mu V",
@@ -50,23 +50,45 @@ def wire : String :=
     group "E" "0" "-1" "0" ++ (["U","V","W"].flatMap fun k => group k "-1" "-1" "1") ++
     group "R" "-1" "0" "1")
 
-def smoke : Except String String := do
-  let c ← Cert.parse wire
-  let b ← compile c
-  let p := b.plan
-  if h : 4 < p.layers.size then
-    let i : p.Key := ⟨4,h⟩
-    let some g := p.gate c i | throw "no gate"
-    if hx : 0 < p.run.ids.size then
-      if ha : p.zero.val < p.width i then
-        let first := g.pair ⟨0,hx⟩ p.zero ha false
-        let second := g.pair ⟨0,hx⟩ p.zero ha true
-        if first.1.1.val == 4 && first.2.1.val == 3 && second.2.1.val == 2 then
-          return "both gate edges"
-  throw "wrong rows"
+private def runProbe (text : String) : Except String String := do
+  let c ← Cert.parse text
+  match h : compile c with
+  | .error e => throw e
+  | .ok b => do
+    let p := b.plan
+    if hi : 4 < p.layers.size then
+      let i : p.Key := ⟨4,hi⟩
+      let some g := p.gate c i (Closed.origin h) | throw "no gate"
+      if hx : 0 < p.run.ids.size then
+        if ha : p.zero.val < p.width i then
+          let first := g.pair ⟨0,hx⟩ p.zero ha false
+          let second := g.pair ⟨0,hx⟩ p.zero ha true
+          if first.1.1.val == 4 && first.2.1.val == 3 && second.2.1.val == 2 then
+            return "both gate edges"
+    throw "wrong rows"
 
--- Execution check, not an axiom or a kernel proof of wire fidelity.
+-- Execution checks, not a kernel proof of the string parser.
+def smoke := runProbe wire
 #guard smoke.toOption == some "both gate edges"
+
+-- Relabel the axes, insert an unused square, swap input nodes and reverse
+-- the scalar product. The same two generated edges must still bind.
+#guard Id.run do
+  let old := "vd=_;_;w:1" ++ panel "3 b 0 0 _ p 0 0 _ f 2 2 d n2"
+    "3 in 0 3 0 1 2 in 1 3 0 1 2 co 3 0 1 2 mul 2 0 1 2 2 1 n2 2 1 n2 2 1 n2 2 3 _ _ _"
+  let new := "vd=w:1;_;_" ++ panel "3 f 2 2 d n2 b 0 0 _ p 0 0 _"
+    "4 in 1 3 1 2 0 co 3 1 2 0 sq 1 0 in 0 3 1 2 0 co 3 1 2 0 mul 2 0 2 3 2 1 n2 0 1 n2 0 1 n2 0 4 _ _ _ _"
+  return wire.contains old && (runProbe (wire.replace old new)).toOption == smoke.toOption
+
+private def closed (text : String) := ((Cert.parse text).bind compile).toOption.isSome
+
+#guard closed (wire.replace "kind=mul" "kind=alias") &&
+  (runProbe (wire.replace "kind=mul" "kind=alias")).toOption.isNone
+#guard ["1", "2", "oops"].all fun s => !closed (wire.replace "groups=0" ("groups=" ++ s))
+#guard !closed (wire.replace "3%20_%20_%20_" "0") &&
+  !closed (wire.replace "seed=1" "seed=w:3") &&
+  !closed (wire ++ "\nassume gs=training adRun=adam:9/10:19/20:7:2:0,1:0,1") &&
+  !closed (wire.replace "adStep=adam:1:1:1:0" "adStep=adam:1:1:0:0")
 end TensorEngine.Core.AdamCompile.Example
 
 noncomputable section
