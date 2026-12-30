@@ -77,6 +77,13 @@ def test_a_rule_premise_binds_the_coefficients_it_reads(graph, premise):
     assert set(_members(e, certificate.DECIDED).verdicts.values()) == {"certified"}
     refused = _members(e, certificate.DECIDED, drop=(premise,))
     assert any(f"rests on {premise}, not stated" in w for w in refused.verdicts.values()), refused.verdicts
+    # Plant: stated for every parameter but one, that one's readings are refused
+    token = premise.replace(" ", "%20")
+    scoped = [line for line in e.text.splitlines() if line.startswith(f"stated {token} ")]
+    assert scoped, "the premise is stated per parameter"
+    planted = replace(e, text="\n".join(line for line in e.text.splitlines() if line != scoped[0]))
+    refused = _members(planted, certificate.DECIDED)
+    assert any(f"rests on {premise}, not stated" in w for w in refused.verdicts.values()), refused.verdicts
 
 
 @needs_core

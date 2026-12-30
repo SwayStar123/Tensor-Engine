@@ -53,7 +53,6 @@ def tested_use() -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
 def stated_premises() -> tuple[str, ...]:
     """Every premise a rule states through `rulelang.Under` or `OnTestedInput` (with a count, the sum's term moments),
     sorted: each is the premise of its `stated <premise>` reading (`Core/Linear.lean`'s `statedReading`)."""
-    from ..assumptions import SUM_TERM_MOMENTS
     from ..rulelang import Under, walk
     from ..rulelang.lean import branch_rule_sets
     roots = [r for rs in branch_rule_sets() for _, rs_roots in rs.roots() for r in rs_roots]
