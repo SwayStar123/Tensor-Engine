@@ -563,6 +563,8 @@ end TensorEngine.Core.Product
 namespace TensorEngine.Core.Netsor
 
 #print axioms compile_sound
+#print axioms axOf_unit
+#print axioms oneExample_of
 #print axioms compile_wf
 #print axioms compile_good
 #print axioms nodes_inv

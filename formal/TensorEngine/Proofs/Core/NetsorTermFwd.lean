@@ -628,7 +628,8 @@ def FInv (k : Nat) : Cls → Prop
         ((modelAt c p μ y n).κ kk * ((∑ j, p.readRows p.zeroVec μ W ⟨cc o, h⟩ j * p.ev p.zeroVec (modelAt c p μ y n) W e j) / n))
 
 /-- What the node lemmas assume of the op: a positive width, a well-formed program, a term in the value semantics
-    whose op is the certificate's, with distinct parameters and a move its weights carry. -/
+    reducing over no unit label (`Valued.mixesUnits`) whose op is the certificate's, with distinct parameters and a
+    move its weights carry. -/
 structure Setup (n : ℕ) (D : String) : Prop where
   pos : 0 < n
   wf : p.Wf
@@ -636,6 +637,7 @@ structure Setup (n : ℕ) (D : String) : Prop where
   sh : sharedParam c = false
   wd : widthDim c = some D
   ev : t.evaluable
+  mix : Valued.mixesUnits t (axOf c g D t) = false
   move : factorMove c y g = 0 ∨ (weights t).isSome
 
 /-- The forward rows the node lemmas read: each a produced tensor's row in the program. -/
@@ -664,6 +666,26 @@ variable {c p μ y W g t}
 
 theorem axAt_eq {D : String} (hD : widthDim c = some D) : axAt c g t = axOf c g D t := by
   simp [axAt, hD]
+
+/-- A unit label is a batch or position label whose size is constant along the axis. -/
+theorem axOf_unit {D : String} {l : Nat} (h : axOf c g D t l = some Ax.unit) :
+    ((Term.labelOf t.term l).sort = .batch ∨ (Term.labelOf t.term l).sort = .position) ∧
+      ∃ e, (labelSizes g).getD l none = some e ∧ along c e = some 0 := by
+  unfold axOf at h
+  dsimp only at h
+  split at h
+  · rename_i e hs _
+    split_ifs at h with he
+    exact ⟨Or.inl hs, e, by assumption, by simpa using he⟩
+  · rename_i e hs _
+    split_ifs at h with he
+    exact ⟨Or.inr hs, e, by assumption, by simpa using he⟩
+  · split_ifs at h <;> cases h
+  · cases h
+
+theorem oneExample_of {D : String} (hD : widthDim c = some D)
+    (hmix : Valued.mixesUnits t (axOf c g D t) = false) : OneExample c g t :=
+  ⟨fun _ hl => axOf_unit (by rwa [axAt_eq hD] at hl), by rwa [axAt_eq hD]⟩
 
 theorem inLabels_eq (ht : t.evaluable) {k i : Nat} {ls : List Nat} (hk : k < t.term.nodes.size)
     (h : t.nd k = .input i ls) : inLabels t i = ls := by

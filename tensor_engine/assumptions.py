@@ -776,8 +776,10 @@ GAUSSIAN_INIT_DRAWS = Stated(
     "Every draw the compiled init program (`Core/Netsor.lean`), tall or per-token backward band reads is i.i.d. Gaussian "
     "(the default "
     "`InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero base constant: each "
-    "matrix, the input embedding's column and any drawn bias; a zero-law bias reads as identically zero. The "
-    "certificate checker then reads through the master theorem the init forward rows and output gradients the "
+    "matrix, the input embedding's column and any drawn bias; a zero-law bias reads as identically zero; and the loss "
+    "is the certificate's declared law, one with a proved nonzero gradient at every readout (`Model.Proved`, "
+    "`Netsor.provedLoss`: cross-entropy over two or more classes, or a traced value), which the master theorem "
+    "trusts. The certificate checker then reads through the master theorem the init forward rows and output gradients the "
     "program's class allows (`Netsor.limitOps`; an output gradient where its row tie holds, `gradNode_route_sound`).",
     whole=True,
 )

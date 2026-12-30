@@ -318,7 +318,7 @@ def FwdStep (c : Cert) (p : Prog) (D : String) (f f' : Fwd) (g : GOp) (j : Nat) 
   ((∃ r o k e, f.readout = some (r, o, k, e) ∧ (termOf g).any (fun t => Valued.addsLeaf t (axOf c g D t)) = true ∧
       g.ins = [o] ∧ Protocol.str g.fields "law" "-" = "zero" ∧ g.factor = none ∧
       (g.loss = true → ∃ q, g.param = some q ∧ p.rbias = some q) ∧ f' = f) ∨
-    ∃ t cs, termOf g = some t ∧ t.evaluable = true ∧
+    ∃ t cs, termOf g = some t ∧ (t.evaluable = true ∧ Valued.mixesUnits t (axOf c g D t) = false) ∧
       (g.factor = some none → (weights t).bind (·[t.term.root]?) = some 0) ∧
       (ctxOf c g t D).nodes (Entries.lookup p) f.fw = .ok cs ∧
       (∀ a < cs.size, ∀ f0, cs.getD a default = .sel f0 →
@@ -398,13 +398,14 @@ theorem fwdOp_ok {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : 
   | some t =>
   simp only [ht] at h
   obtain ⟨h4, h⟩ := ite_throw h
+  obtain ⟨hmix, h⟩ := ite_throw h
   obtain ⟨h5, h⟩ := ite_throw h
   rw [Time.bind_ok] at h
   obtain ⟨cs, hcs, h⟩ := h
   obtain ⟨h6, h⟩ := ite_throw h
   have hfree : ∀ r o k e, f.readout = some (r, o, k, e) → o ∉ g.ins := fun r o k e hro hc => by
     simp [hro, hc] at hz
-  refine ⟨t, cs, rfl, by simpa using h4, fun hf => by simpa [hf] using h5, hcs, fun a ha f0 hs => ?_,
+  refine ⟨t, cs, rfl, ⟨by simpa using h4, by simpa using hmix⟩, fun hf => by simpa [hf] using h5, hcs, fun a ha f0 hs => ?_,
     hfree, ?_⟩
   · simp only [Bool.and_eq_true, not_and] at h6
     rw [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem ha, Option.getD_some] at hs
@@ -732,14 +733,14 @@ theorem fwd_fold (hn : 0 < n) (hwf : p.Wf) (hnd : (c.ops.map (·.out)).Nodup) (h
   have htopo' : ∀ u ∈ g.ins, produced c u = true → ∃ k' < j, ∃ g', c.ops[k']? = some g' ∧ g'.out = u :=
     fun u hu hp => take_any (htopo u hu hp)
   rcases hcase with ⟨r, o, kk, e, hro, hkind, hins, hlaw, hfac0, hlink, rfl⟩ |
-    ⟨t, cs, ht, hev, hfac, hcs, hsel, hfree, hcls, hroot⟩
+    ⟨t, cs, ht, ⟨hev, hmix⟩, hfac, hcs, hsel, hfree, hcls, hroot⟩
   · obtain ⟨hrj, g₀, -, -, -, -, -, hg₀, ho, -⟩ := I.ro r o kk e hro
     subst ho
     refine ⟨hkeys, fun r' o' kk' e' h' => ?_, hdone ⟨hgd, htopo', Or.inl ⟨r, kk, e, g₀, hrj, hg₀, hm3 _ hro,
       ⟨hkind, hins, hlaw, hfac0, hlink⟩, fw_later hnd hg hrest (lookup_none fun h => hfresh _ (Or.inl h) rfl)⟩⟩⟩
     obtain ⟨h1, h2⟩ := I.ro r' o' kk' e' h'
     exact ⟨by omega, h2⟩
-  have Sg : Setup c p y g t n D := ⟨hn, hwf, List.mem_of_getElem? hg, hsh, hD, hev, by
+  have Sg : Setup c p y g t n D := ⟨hn, hwf, List.mem_of_getElem? hg, hsh, hD, hev, hmix, by
     by_cases hfg : g.factor = some none
     · right
       have := hfac hfg
@@ -1349,7 +1350,7 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
       hdone k g hk
     · rw [hnone] at hrow
       cases hrow
-    · refine ⟨t, ht, ?_⟩
+    · refine ⟨t, ht, oneExample_of hD O.setup.mix, ?_⟩
       have hf := (O.inv _ (by simpa using t.evaluable_root O.setup.ev)).1
       rw [hre] at hf
       obtain ⟨hw, hv⟩ := hf

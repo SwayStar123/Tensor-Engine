@@ -36,16 +36,16 @@ def wire : String :=
   let d := "f 1 2 d n1"
   let h := "f 2 2 d n2"
   let body := panel "3 b 0 0 _ p 0 0 _ f 2 2 d n2"
-  let grow := " vd=_;_;w:1;w:1"
+  let grow := " vd=1;1;w:1;w:1"
   "\n".intercalate ([
-    "op 0 kind=linear in=id enc=one_hot adLookup=scatter:-:0:0 out=x vd=_;_;1;w:1" ++ param "E" "0" "0:-1:0" ++ dense v d "f2" "n1",
+    "op 0 kind=linear in=id enc=one_hot adLookup=scatter:-:0:0 out=x vd=1;1;1;w:1" ++ param "E" "0" "0:-1:0" ++ dense v d "f2" "n1",
     "op 1 kind=linear in=x out=u" ++ grow ++ param "U" "1/2" "-1:-1:1" ++ dense d h "n1" "n2",
-    "op 2 kind=act fn=silu in=u out=a vd=_;_;w:1" ++ body "2 in 0 3 0 1 2 co 3 0 1 2 silu 1 0 1 1 1 n2 2 1 n2 2 2 _ _",
+    "op 2 kind=act fn=silu in=u out=a vd=1;1;w:1" ++ body "2 in 0 3 0 1 2 co 3 0 1 2 silu 1 0 1 1 1 n2 2 1 n2 2 2 _ _",
     "op 3 kind=linear in=x out=b" ++ grow ++ param "V" "1/2" "-1:-1:1" ++ dense d h "n1" "n2",
-    "op 4 kind=mul in=a;b out=z vd=_;_;w:1" ++
+    "op 4 kind=mul in=a;b out=z vd=1;1;w:1" ++
       body "3 in 0 3 0 1 2 in 1 3 0 1 2 co 3 0 1 2 mul 2 0 1 2 2 1 n2 2 1 n2 2 1 n2 2 3 _ _ _",
     "op 5 kind=linear in=z out=y" ++ grow ++ param "W" "1/2" "-1:-1:1" ++ dense h d "n2" "n1",
-    "op 6 kind=linear in=y out=f vd=_;_;w:1;1 loss=1 seed=1 lossLaw=cross_entropy lossDim=2 adReduction=sum:mean:mean" ++
+    "op 6 kind=linear in=y out=f vd=1;1;w:1;1 loss=1 seed=1 lossLaw=cross_entropy lossDim=2 adReduction=sum:mean:mean" ++
       param "R" "1" "-1:0:1" ++ dense d v "n1" "f2",
     "axis w", "assume gs=training adRun=adam:9/10:19/20:3:2:0,1:1,0 adSchedule=1/2,1,1/4 adBatch=- adClip=- adSetup=- adUnscaled=-",
     "var 0 sigma E", "var 1 mu E", "var 2 sigma U", "var 3 mu U", "var 4 sigma V", "var 5 mu V",
@@ -81,9 +81,9 @@ def smoke := runProbe wire
 -- Relabel the axes, insert an unused square, swap input nodes and reverse
 -- the scalar product. The same two generated edges must still bind.
 #guard Id.run do
-  let old := "vd=_;_;w:1" ++ panel "3 b 0 0 _ p 0 0 _ f 2 2 d n2"
+  let old := "vd=1;1;w:1" ++ panel "3 b 0 0 _ p 0 0 _ f 2 2 d n2"
     "3 in 0 3 0 1 2 in 1 3 0 1 2 co 3 0 1 2 mul 2 0 1 2 2 1 n2 2 1 n2 2 1 n2 2 3 _ _ _"
-  let new := "vd=w:1;_;_" ++ panel "3 f 2 2 d n2 b 0 0 _ p 0 0 _"
+  let new := "vd=w:1;1;1" ++ panel "3 f 2 2 d n2 b 0 0 _ p 0 0 _"
     "4 in 1 3 1 2 0 co 3 1 2 0 sq 1 0 in 0 3 1 2 0 co 3 1 2 0 mul 2 0 2 3 2 1 n2 0 1 n2 0 1 n2 0 4 _ _ _ _"
   return wire.contains old && (runProbe (wire.replace old new)).toOption == smoke.toOption
 
@@ -93,6 +93,10 @@ private def closed (text : String) := ((Cert.parse text).bind compile).toOption.
 #guard match (Cert.parse (wire.replace "in=z " "in=a ")).bind compile with
   | .error e => e == "op 3 (b): non-participating AdamW parameter: no path to loss"
   | .ok _ => false
+
+-- A batch or position label growing along the axis is no one example: refused, not read at size one.
+#guard closed wire && ["vd=w:1;1;w:1 ", "vd=1;w:1;w:1 "].all fun vd => !closed (wire.replace "vd=1;1;w:1 " vd)
+#guard ["vd=w:1;1;w:1;w:1 ", "vd=1;w:1;w:1;w:1 "].all fun vd => !closed (wire.replace "vd=1;1;w:1;w:1 " vd)
 
 #guard closed (wire.replace "kind=mul" "kind=alias") &&
   (runProbe (wire.replace "kind=mul" "kind=alias")).toOption.isNone

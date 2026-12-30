@@ -888,11 +888,19 @@ def _unstated(e, premises: set[str], op: str | None):
     return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)])[0]
 
 
+@cache
+def _sgd_relu():
+    """mlp2_relu's derivation under SGD and its one certificate."""
+    d = derive_for(GRAPHS["mlp2_relu"](), SGD)
+    _, (e,) = certificate.emit(lambda: d)
+    return d, e
+
+
 @needs_core
 def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():
     forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
     law = assumptions.GAUSSIAN_INIT_DRAWS.name
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    _, e = _sgd_relu()
     report, = certificate.check([e])
     assert report.limit["forward"] == (("W_h1", "b_h1"), None, "")
     # the init deciders read the zero-init biases as 0 (`Prog.atInit`) and accept the program
@@ -915,6 +923,29 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
     report, = certificate.check([e])
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
+
+
+@needs_core
+def test_the_term_compiler_reads_a_batch_label_as_one_example_only_where_it_does_not_grow():
+    """`axOf` keeps a batch label one example (`envOf`'s extent one) only where its size (`vd`) is constant along the
+    axis: one grown along it is refused, not compiled as the one-example network (`OneExample`)."""
+    d, e = _sgd_relu()
+    op = next(op for op in d.graph.ops if op.output.name == "W_h1")
+    batch = next(i for i, lab in enumerate(certificate._valued(op)[1]) if lab.sort == "b")
+    axis = next(line.split()[1] for line in e.text.split("\n") if line.startswith("axis "))
+
+    def grown(line):
+        if not line.startswith("op ") or " out=W_h1 " not in line:
+            return line
+        head, vd, tail = re.fullmatch(r"(.* vd=)(\S*)(.*)", line).groups()
+        sizes = vd.split(";")
+        sizes[batch] = f"{axis}:1"
+        return head + ";".join(sizes) + tail
+
+    lines = [grown(line) for line in e.text.split("\n")]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    report, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)])
+    assert report.limit["forward"][:2] == ((), None) and report.limit["forward"][2].startswith("W_h1: ")
 
 
 def _norm_net(after_norm=None, kind="rms", gain=True):

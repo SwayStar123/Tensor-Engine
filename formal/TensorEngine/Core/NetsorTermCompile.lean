@@ -25,7 +25,7 @@ def termOf (g : GOp) : Option Valued :=
     | _ => none
   | .error _ => none
 
-/-- Op `g`'s term labels' sizes (`vd`), none for a label without a dim or an unparsed size. -/
+/-- Op `g`'s term labels' sizes (`vd`), none for a label without one (`_`) or an unparsed size. -/
 def labelSizes (g : GOp) : List (Option Exp) :=
   (Protocol.str g.fields "vd" "-").splitOn ";" |>.map fun s => (Protocol.parseMono s).toOption
 
@@ -42,12 +42,13 @@ def widthDim (c : Cert) : Option String :=
       | .dim d, some e => if e == [(c.axis, 1)] then some d else none
       | _, _ => none
 
-/-- Label `l` of op `g`'s term `t`: batch and position labels are one example at one position; a feature label is the
-    width (its dim `D` and size exactly the axis) or fixed (its size constant along the axis); none otherwise. -/
+/-- Label `l` of op `g`'s term `t`: a batch or position label whose size is constant along the axis is one example at
+    one position (the program's network; one growing along it is none); a feature label is the width (its dim `D` and
+    size exactly the axis) or fixed (its size constant along the axis); none otherwise. -/
 def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) (l : Nat) : Option Ax :=
   let lab := labelOf t.term l
   match lab.sort, lab.extent, (labelSizes g).getD l none with
-  | .batch, _, _ | .position, _, _ => some .unit
+  | .batch, _, some e | .position, _, some e => if along c e == some 0 then some .unit else none
   | .feature, .dim d, some e =>
     if d == D && e == [(c.axis, 1)] then some .width
     else if along c e == some 0 then some .fixed else none
@@ -60,6 +61,13 @@ def oneOf (ax : Nat → Option Ax) (r : Ax) (ls : List Nat) : Option Nat :=
   | _ => none
 
 def units (ax : Nat → Option Ax) (ls : List Nat) : Bool := ls.all (ax · == some .unit)
+
+/-- Term `t` reduces over a unit label (`ax`): it mixes examples or positions, which the program's one of each does not
+    hold. -/
+def Valued.mixesUnits (t : Valued) (ax : Nat → Option Ax) : Bool :=
+  (List.range t.term.nodes.size).any fun n => match t.nd n with
+    | .red _ over _ _ => over.any (ax · == some .unit)
+    | _ => false
 
 /-- A compiled node: a row over width label `w` (value n^x · `e` at coordinate `c w`), a constant (n^x · `e`), a
     parameter leaf only a contraction reads, the selected input over fixed label `f`, or the readout over fixed label
@@ -528,6 +536,7 @@ def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
       return f
     let some t := termOf g | throw s!"{g.out}: no valued term"
     if !t.evaluable then throw s!"{g.out}: its term is outside the value semantics"
+    if Valued.mixesUnits t (axOf c g D t) then throw s!"{g.out}: a reduction over examples or positions"
     if g.factor == some Option.none && (weights t).bind (·[t.term.root]?) != some 0 then
       throw s!"{g.out}: a free factor its base constant cannot carry off x*"
     let C : Ctx := ⟨c, g, t, axOf c g D t⟩

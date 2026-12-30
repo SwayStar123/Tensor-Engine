@@ -37,17 +37,18 @@ def premises (s : Solved) : List String :=
   let solve := s.solve rs
   (List.range s.cert.lp.steps.length).flatMap fun k => (s.stepRead rs solve (s.gain rs solve) k).2.1
 
-/-- A stated premise's meaning on the compiled network (trusted). `Gaussian init draws` (`assumptions.py`): the draws
-    are `matsLaw`'s by construction, so it means nonzero base constants. Every other premise is `True`: in scope it is
-    an obligation the proof discharges, not an assumption; a premise with content beyond the compiled run gets its
-    meaning here, as a hypothesis. -/
-def Premise.holds (s : String) (p : Prog) (μ : Model) : Prop :=
-  s = "Gaussian init draws" → ∀ q < p.params.length, μ.κ q ≠ 0
+/-- A stated premise's meaning on the compiled network of `c` (trusted). `Gaussian init draws` (`assumptions.py`): the
+    draws are `matsLaw`'s by construction, so it means nonzero base constants, and the loss the master theorem reads is
+    the certificate's declared law (`Model.Proved`, the trusted `lossLaw` fields). Every other premise is `True`: in
+    scope it is an obligation the proof discharges, not an assumption; a premise with content beyond the compiled run
+    gets its meaning here, as a hypothesis. -/
+def Premise.holds (s : String) (c : Cert) (p : Prog) (μ : Model) : Prop :=
+  s = "Gaussian init draws" → (∀ q < p.params.length, μ.κ q ≠ 0) ∧ μ.Proved c
 
 /-- **The relabelling bridge (gate e)**: every reported premise holding gives every premise the reads rest on. The
     relabelling drops only `bwdPremise` (`relabelled_spec`), which has no content in `Premise.holds`. -/
-theorem premises_bridge {s : Solved} {p : Prog} {μ : Model} (h : ∀ x ∈ premises s, Premise.holds x p μ) :
-    ∀ x ∈ readPremises s, Premise.holds x p μ := by
+theorem premises_bridge {s : Solved} {c : Cert} {p : Prog} {μ : Model} (h : ∀ x ∈ premises s, Premise.holds x c p μ) :
+    ∀ x ∈ readPremises s, Premise.holds x c p μ := by
   intro x hx
   obtain ⟨k, hk, hx⟩ := List.mem_flatMap.mp hx
   by_cases hb : x = bwdPremise
@@ -274,7 +275,7 @@ theorem end_to_end (text : String) (c₀ : Cert) (hparse : parse text = .ok c₀
       -- (4) the emitted learning rates
       (∀ g ∈ c.ops, ∀ q, g.param = some q → lrStar c p g q = .ok (emittedLr c q)) ∧
       ∀ (μ : Model), μ.Proved c → (∀ q < p.params.length, μ.κ q ≠ 0 ∧ 0 < μ.η q) →
-      (∀ s ∈ premises (settle [] c (prepare c₀).2), Premise.holds s p μ) →
+      (∀ s ∈ premises (settle [] c (prepare c₀).2), Premise.holds s c p μ) →
       ∀ {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}, RateIdeal I s →
       let law := matsLaw (p.matrices μ)
       -- (1) stable at init

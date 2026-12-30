@@ -175,7 +175,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
             "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
-            **valued_fields(op, enc),
+            **valued_fields(graph, op, enc),
             "grp": group(op), **normalise.room_fields(op, graph), "mv": _moves(op), **overlap.fields(op, enc)}
 
 
@@ -187,23 +187,47 @@ def stream_lines(graph) -> list[str]:
 
 
 def _valued(op: Op) -> tuple | None:
-    """``op``'s valued term's wire and labels (`reads.valued`); none without a term or for one with storage labels,
-    which the wire has no sort for."""
+    """``op``'s valued term's wire and labels (`reads.valued`) and its output's labels; none without a term or for one
+    with storage labels, which the wire has no sort for."""
     defn = term_for(primitives.of(op), op)
     if defn is None or any(lab.sort == term.STORAGE for t in term.walk(defn.out) for lab in t.labels):
         return None
-    return reads.valued(op, defn)
+    return *reads.valued(op, defn), defn.out.labels
 
 
-def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
+def _label_size(graph, op: Op, lab: term.Label, out: tuple) -> Mono | None:
+    """A term label's size: a dim's; a batch label the graph's batch; a key or position label its count, else a key
+    label the graph's key positions (`Graph.counts.seq`), an output position label the output's per-example position
+    count (`index_maps.extents`: a sequence's grows as `Graph.counts.seq`); none else."""
+    if lab.dim is not None:
+        return lab.dim.size
+    if lab.sort == term.BATCH:
+        return graph.batch
+    if lab.sort not in (term.POSITION, term.KEY):
+        return None
+    if lab.count is not None:
+        return lab.count
+    if lab.sort == term.KEY:
+        return graph.counts.seq
+    if lab not in out:
+        return None
+    from .counts import absolute
+    from .index_maps import extents
+    found = extents(graph)[op.output]
+    count = absolute(found.count)
+    return graph.counts.seq if found.sequence else count.scale if count is not None and count.source is None else None
+
+
+def valued_fields(graph, op: Op, enc: Along | None) -> dict[str, str]:
     """``op``'s valued term (`vt`: `reads.valued`'s wire, the term `Core/NetsorTermCompile.lean` compiles and
     `Core/SliceParity.lean` reads its slice carries from, trusted like `law`) and, given ``enc``, its labels' sizes in
-    wire order (`vd`, `_`: no dim)."""
+    wire order (`vd`: `_label_size`, `_`: none), which the compilers read to keep a batch or position label one example
+    or position only where it does not grow along the ray."""
     valued = _valued(op)
     fields = {"vt": "-" if valued is None else token(valued[0])}
     if enc is not None:
         fields["vd"] = "-" if valued is None else ";".join(
-            "_" if lab.dim is None else mono(lab.dim.size, enc) for lab in valued[1])
+            "_" if (size := _label_size(graph, op, lab, valued[2])) is None else mono(size, enc) for lab in valued[1])
     return fields
 
 

@@ -28,8 +28,8 @@ def Kernel.small (k : Kernel) (l : Nat) := match k.axes l with
 def axisOf (s : Site) (t : Valued) (axis : String) (j : Nat) (v : String) : Except String Axis := do
   let l := labelOf t.term j
   match l.sort with
-  | .batch => if v == "_" then return .batch
-  | .position | .key => if v == "_" then return .time
+  | .batch => if v == "1" then return .batch
+  | .position | .key => if v == "1" then return .time
   | .feature =>
     match l.extent with
     | .dim x =>
