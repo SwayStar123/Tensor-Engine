@@ -819,7 +819,14 @@ unsafe def observableOps (runtime : UseTable) (ops : Array Name) (reached : Name
   let queries := ((← IO.FS.readFile file).splitOn "\n").filter (· != "")
   if queries.isEmpty then throwError "missing_primcheck_queries"
   let evaluate ← replayEvaluator `run
+  let tB ← IO.monoMsNow
   let baselines := queries.map fun query => (query, evaluate query)
+  IO.eprintln s!"PROF baselines {baselines.size} in {(← IO.monoMsNow) - tB} ms"
+  let tCompile ← IO.mkRef 0
+  let tEval ← IO.mkRef 0
+  let nEval ← IO.mkRef 0
+  let nMut ← IO.mkRef 0
+  let nWit ← IO.mkRef 0
   let validBaselines := baselines.filter fun (_, answer) => validAnswer answer
   let dependents := dependentDefinitions runtime
   let mut observations := #[]
@@ -841,10 +848,18 @@ unsafe def observableOps (runtime : UseTable) (ops : Array Name) (reached : Name
       try
         let found ← withoutModifyingEnv do
           let renamed ← IO.mkRef ({} : Std.HashMap Name Name)
+          let c0 ← IO.monoMsNow
           let cloned ← replayClone affected op mutant `run renamed
           let mutated ← replayEvaluator cloned
+          let c1 ← IO.monoMsNow
+          tCompile.modify (· + (c1 - c0))
+          nMut.modify (· + 1)
           for (query, baseline) in validBaselines do
+            nEval.modify (· + 1)
+            let e0 ← IO.monoMsNow
             let answer := mutated query
+            let e1 ← IO.monoMsNow
+            tEval.modify (· + (e1 - e0))
             if answer != baseline && validAnswer answer then
               return Json.mkObj [("op", toJson op.toString), ("query", toJson query),
                 ("baseline", toJson baseline), ("mutated", toJson answer)]
@@ -854,10 +869,12 @@ unsafe def observableOps (runtime : UseTable) (ops : Array Name) (reached : Name
           witness := found
           break
       catch error => errors := errors.push (← error.toMessageData.toString)
+    if witness != Json.null then nWit.modify (· + 1)
     if witness != Json.null then observations := observations.push witness
     else refusals := refusals.push <| Json.mkObj [("op", toJson op.toString),
       ("reason", toJson (if checked then "no_observable_mutation" else "unsupported_replay")),
       ("errors", toJson errors)]
+  IO.eprintln s!"PROF compile {← tCompile.get} ms eval {← tEval.get} ms nMut {← nMut.get} nEval {← nEval.get} witnessed {← nWit.get} of {ops.size}"
   return Json.mkObj [("baselines", toJson baselines),
     ("witnesses", Json.arr observations), ("refusals", Json.arr refusals)]
 
@@ -872,6 +889,7 @@ def declarationValue : ConstantInfo → Option (String × Expr)
     `projectUses`, body edges here exclude types: a type annotation never executes an op. -/
 unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
   let env ← getEnv
+  let T0 ← IO.monoMsNow
   let some (.defnInfo mainInfo) := env.find? `main | throwError "missing_primcheck_main"
   unless ← isDefEq mainInfo.value (mkApp (mkConst ``PrimCheck.mainWith) (mkConst `run)) do
     throwError "unsupported_primcheck_main: expected mainWith run"
@@ -946,7 +964,9 @@ unsafe def dumpPrimcheck (outFile : String) : MetaM Unit := do
       ("proofBody", constantNames value),
       ("typeConstants", constantNames info.type),
       ("type", type), ("statement", statement), ("axioms", axioms)]
+  IO.eprintln s!"PROF pre-observable {(← IO.monoMsNow) - T0} ms, ops {ops.size}"
   let observations ← observableOps runtime (ops.map String.toName) (depClosure runtime #[`run])
+  IO.eprintln s!"PROF total {(← IO.monoMsNow) - T0} ms"
   IO.FS.writeFile outFile (Json.mkObj [
     ("ops", toJson ops), ("opsModules", toJson opsModules),
     ("observations", observations),
