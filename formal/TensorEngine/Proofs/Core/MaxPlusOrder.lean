@@ -3,16 +3,16 @@
    at width `n` (a gradient's norm), each edge a contribution size and each node a seed size.
 
    Above (`upTo_least`): where each edge's contribution is at most a constant times `n^gain` times its source's size
-   (the row's upper claim) and each node's size at most its seed's plus the contributions of the edges an acyclic choice
-   of terms sends it (the chain rule's terms; the triangle inequality), every node is `O(n^v)` at any `v` meeting the
-   rows and seeds, so at the least one.
+   and each node's size at most its seed's plus the contributions of an acyclic choice of edges (the chain rule's
+   terms; the triangle inequality), every node is `O(n^v)`. Below (`atLeast_tight`): every finite value is a seed plus
+   a path of tight edges (`solve_reached`, `reach_tight`); on a set of nodes closed under edge sources, where every
+   tight edge and seed into it is attained and passes into its target, every finite value's node is `Ω(n^v)`. A part
+   passes where it is the only one at its order (`passes_dominant`, from the reverse triangle inequality) or a stated
+   noncancellation says so. A node outside the rows fed by such contributions (a parameter's gradient from its uses):
+   `upTo_fan`, `atLeast_step`.
 
-   Below (`atLeast_tight`): every finite value of `solve`'s is a seed plus a path's gains (`solve_reached`), along tight
-   edges and a tight seed (`reach_tight`). Where every tight edge is attained (its contribution at least a constant
-   times `n^gain` times its source's size) and passes into its target (the target's size at least a constant times
-   it), and likewise every tight seed, every finite value's node is `Ω(n^v)`. A contribution passes where it is the
-   only one, strictly dominates the rest (`passes_dominant`, from the reverse triangle inequality), or the sum is
-   stated not to cancel it. -/
+   Not proved here, and trusted where the checker reads them: that the rows are the network's chain-rule terms and a
+   credited claim's bound holds of its row's size (the realization), seeds' attainment, and passing under a tie. -/
 import TensorEngine.Proofs.Core.MaxPlus
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 
@@ -236,50 +236,79 @@ theorem upTo_least {s : Sizes} {es : List Edge} {seeds v : Values} {terms : List
     (hb : Bounded s es seeds terms rank) (h : solve es seeds = some v) (i : Nat) : UpTo (s.node i) (v.at i) :=
   upTo_rows hb (holds_rows (solve_holds h)).2 (holds_rows (solve_holds h)).1 i
 
-/-- What the lower readings give at the tight seeds and edges: each attained (at least a constant times its bound)
-    and passing into its node (the node's size at least a constant times it). -/
-structure Attained (s : Sizes) (es : List Edge) (seeds v : Values) : Prop where
+/-- What the lower readings give at the tight seeds and edges into nodes of `S`: each attained (at least a constant times
+    its bound) and passing into its node (the node's size at least a constant times it). -/
+structure Attained (s : Sizes) (es : List Edge) (seeds v : Values) (S : Nat → Prop) : Prop where
   node_nonneg : ∀ i n, 0 ≤ s.node i n
-  seed : ∀ i a, seeds.at i = some a → v.at i = some a →
+  seed : ∀ i a, S i → seeds.at i = some a → v.at i = some a →
     AtLeast (s.seed i) a ∧ ∃ κ > 0, ∀ᶠ n : ℕ in atTop, κ * s.seed i n ≤ s.node i n
-  edge : ∀ k e, es[k]? = some e → ∀ b, v.at e.src = some b → v.at e.dst = some (b + e.gain) →
+  edge : ∀ k e, es[k]? = some e → S e.dst → ∀ b, v.at e.src = some b → v.at e.dst = some (b + e.gain) →
     (∃ c > 0, ∀ᶠ n : ℕ in atTop, c * (n : ℝ) ^ (e.gain : ℝ) * s.node e.src n ≤ s.flow k n) ∧
     ∃ κ > 0, ∀ᶠ n : ℕ in atTop, κ * s.flow k n ≤ s.node e.dst n
 
-/-- Below: at a reached solution meeting the rows and seeds, every finite value's node is `Ω(n^v)`. -/
-theorem atLeast_reached {s : Sizes} {es : List Edge} {seeds v : Values} (ha : Attained s es seeds v)
-    (hr : Rows es v) (hs : Below seeds v) (hreach : Reached es seeds v) {i : Nat} {a : ℚ} (hv : v.at i = some a) :
-    AtLeast (s.node i) a := by
-  let P : Nat → Prop := fun j => ∀ b, v.at j = some b → AtLeast (s.node j) b
-  refine reach_tight (P := P) hr hs ⟨fun j b hj hvj => ?_, fun e he b hb hd hp => ?_⟩ (hreach i a hv) hv a hv
-  · intro b' hb'
+/-- A source `Ω(n^b)`, a contribution at least `c n^gain` times it and a node at least `κ` times the contribution: the
+    node is `Ω(n^(b + gain))`. -/
+theorem atLeast_step {src flow node : ℕ → ℝ} {b g : ℚ} (hsrc : AtLeast src b)
+    (hflow : ∃ c > 0, ∀ᶠ n : ℕ in atTop, c * (n : ℝ) ^ (g : ℝ) * src n ≤ flow n)
+    (hpass : ∃ κ > 0, ∀ᶠ n : ℕ in atTop, κ * flow n ≤ node n) : AtLeast node (b + g) := by
+  obtain ⟨c', hc', hC'⟩ := hsrc
+  obtain ⟨c, hc, hC⟩ := hflow
+  obtain ⟨κ, hκ, hK⟩ := hpass
+  refine ⟨κ * c * c', by positivity, (hC.and (hK.and (hC'.and (eventually_gt_atTop 0)))).mono fun n hn => ?_⟩
+  have hpos : (0 : ℝ) < n := by exact_mod_cast hn.2.2.2
+  have hpow : (n : ℝ) ^ (((b + g : ℚ)) : ℝ) = (n : ℝ) ^ (b : ℝ) * (n : ℝ) ^ (g : ℝ) := by
+    push_cast
+    exact Real.rpow_add hpos _ _
+  have hg : 0 ≤ c * (n : ℝ) ^ (g : ℝ) := mul_nonneg hc.le (rpow_nonneg' n _)
+  calc κ * c * c' * (n : ℝ) ^ (((b + g : ℚ)) : ℝ)
+      = κ * (c * (n : ℝ) ^ (g : ℝ) * (c' * (n : ℝ) ^ (b : ℝ))) := by rw [hpow]; ring
+    _ ≤ κ * (c * (n : ℝ) ^ (g : ℝ) * src n) := mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hn.2.2.1 hg) hκ.le
+    _ ≤ κ * flow n := mul_le_mul_of_nonneg_left hn.1 hκ.le
+    _ ≤ node n := hn.2.1
+
+/-- Below: at a reached solution meeting the rows and seeds, every finite value's node in `S` is `Ω(n^v)`, for `S`
+    closed under edge sources (every node whose gradient reaches one in `S` is in `S`). -/
+theorem atLeast_reached {s : Sizes} {es : List Edge} {seeds v : Values} {S : Nat → Prop}
+    (hS : ∀ e ∈ es, S e.dst → S e.src) (ha : Attained s es seeds v S)
+    (hr : Rows es v) (hs : Below seeds v) (hreach : Reached es seeds v) {i : Nat} {a : ℚ} (hi : S i)
+    (hv : v.at i = some a) : AtLeast (s.node i) a := by
+  let P : Nat → Prop := fun j => S j → ∀ b, v.at j = some b → AtLeast (s.node j) b
+  refine reach_tight (P := P) hr hs ⟨fun j b hj hvj => ?_, fun e he b hb hd hp => ?_⟩ (hreach i a hv) hv hi a hv
+  · intro hSj b' hb'
     rw [hvj] at hb'
     cases hb'
-    obtain ⟨⟨c, hc, hC⟩, κ, hκ, hK⟩ := ha.seed j b hj hvj
+    obtain ⟨⟨c, hc, hC⟩, κ, hκ, hK⟩ := ha.seed j b hSj hj hvj
     exact ⟨κ * c, mul_pos hκ hc, (hC.and hK).mono fun n hn => by nlinarith [hn.1, hn.2]⟩
-  · intro b' hb'
+  · intro hSd b' hb'
     rw [hd] at hb'
     cases hb'
     obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem he
-    obtain ⟨⟨c, hc, hC⟩, κ, hκ, hK⟩ := ha.edge k _ (List.getElem?_eq_getElem hk) b hb hd
-    obtain ⟨c', hc', hC'⟩ := hp b hb
-    refine ⟨κ * c * c', by positivity, (hC.and (hK.and (hC'.and (eventually_gt_atTop 0)))).mono fun n hn => ?_⟩
-    have hpos : (0 : ℝ) < n := by exact_mod_cast hn.2.2.2
-    have hpow : (n : ℝ) ^ (((b + es[k].gain : ℚ)) : ℝ) = (n : ℝ) ^ (b : ℝ) * (n : ℝ) ^ (es[k].gain : ℝ) := by
-      push_cast
-      exact Real.rpow_add hpos _ _
-    have hg : 0 ≤ c * (n : ℝ) ^ (es[k].gain : ℝ) := mul_nonneg hc.le (rpow_nonneg' n _)
-    calc κ * c * c' * (n : ℝ) ^ (((b + es[k].gain : ℚ)) : ℝ)
-        = κ * (c * (n : ℝ) ^ (es[k].gain : ℝ) * (c' * (n : ℝ) ^ (b : ℝ))) := by rw [hpow]; ring
-      _ ≤ κ * (c * (n : ℝ) ^ (es[k].gain : ℝ) * s.node es[k].src n) :=
-        mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hn.2.2.1 hg) hκ.le
-      _ ≤ κ * s.flow k n := mul_le_mul_of_nonneg_left hn.1 hκ.le
-      _ ≤ s.node es[k].dst n := hn.2.1
+    obtain ⟨hflow, hpass⟩ := ha.edge k _ (List.getElem?_eq_getElem hk) hSd b hb hd
+    exact atLeast_step (hp (hS _ he hSd) b hb) hflow hpass
 
 /-- Below, at the least solution. -/
-theorem atLeast_tight {s : Sizes} {es : List Edge} {seeds v : Values} (ha : Attained s es seeds v)
-    (h : solve es seeds = some v) {i : Nat} {a : ℚ} (hv : v.at i = some a) : AtLeast (s.node i) a :=
-  atLeast_reached ha (holds_rows (solve_holds h)).2 (holds_rows (solve_holds h)).1 (solve_reached h) hv
+theorem atLeast_tight {s : Sizes} {es : List Edge} {seeds v : Values} {S : Nat → Prop}
+    (hS : ∀ e ∈ es, S e.dst → S e.src) (ha : Attained s es seeds v S) (h : solve es seeds = some v) {i : Nat}
+    {a : ℚ} (hi : S i) (hv : v.at i = some a) : AtLeast (s.node i) a :=
+  atLeast_reached hS ha (holds_rows (solve_holds h)).2 (holds_rows (solve_holds h)).1 (solve_reached h) hi hv
+
+/-! ### A fan-in node outside the rows: the parameter's gradient from its uses -/
+
+/-- Above: a node at most the sum of contributions `flow k` from sources `uses[k]` (a node and a gain), each at most a
+    constant times `n^gain` times its source's size, is `O(n^value)` where every source's value plus gain is at most
+    `value`. -/
+theorem upTo_fan {node flow : Nat → ℕ → ℝ} {P : ℕ → ℝ} {v : Values} {uses : List (Nat × ℚ)} {value : ℚ}
+    (hnode : ∀ i n, 0 ≤ node i n) (hP : ∀ n, P n ≤ ((List.range uses.length).map (flow · n)).sum)
+    (hrow : ∀ (k i : Nat) (g : ℚ), uses[k]? = some (i, g) →
+      ∃ C, ∀ᶠ n : ℕ in atTop, flow k n ≤ C * (n : ℝ) ^ (g : ℝ) * node i n)
+    (hsrc : ∀ (k i : Nat) (g : ℚ), uses[k]? = some (i, g) → UpTo (node i) (v.at i))
+    (hval : ∀ (k i : Nat) (g : ℚ), uses[k]? = some (i, g) → ole ((v.at i).map (· + g)) (some value) = true) :
+    UpTo P (some value) := by
+  refine upTo_mono (Eventually.of_forall hP) (upTo_sum _ fun k hk => ?_)
+  have hk := List.mem_range.mp hk
+  have he : uses[k]? = some (uses[k].1, uses[k].2) := by simp [hk]
+  exact upTo_ole (hval k _ _ he) (flow_upTo (s := ⟨node, flow, fun _ _ => 0⟩) (e := ⟨uses[k].1, 0, uses[k].2⟩)
+    (v := v) (hnode _) (hrow k _ _ he) (hsrc k _ _ he))
 
 /-- A contribution `x` at least `c n^a` passes into a node at least `x` less the rest, where the rest is `O(n^b)` for
     some `b < a` (strict dominance) or has no value (the only contribution): the node is at least half of `x`. -/

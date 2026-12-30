@@ -14,9 +14,10 @@
    every listed LP variable is settled (an exact minimum is cleared first: `Cert.offMinima`; a lookup-led sum's `F`
    is re-checked against its replayed scale instead: `ledFault`), its step claims are
    credited exact, its backward rows' from above and its tight ones' from below too, a tie resting on its
-   noncancellation premise (`coefVerdict`; `Proofs/Core/StepCoef.lean` proves the verdict's gate and that the lines do
-   not depend on the minima's coordinates, `Proofs/Core/MaxPlusOrder.lean` what the gate gives the sizes the rows
-   realize, not `rowRun`'s checks). Trusted beside the checker's (`Core/Cert.lean`): the rows
+   noncancellation premise (`coefVerdict`; `Proofs/Core/StepCoef.lean` proves the verdict's gate (`gradRows_fans`) and
+   that the lines do not depend on the minima's coordinates; `Proofs/Core/MaxPlusOrder.lean` that sizes realizing the
+   rows within their credited bounds, attained and passing where tight, have the swept orders (`sweep_order`,
+   `upTo_fan`, `atLeast_step`); not `rowRun`'s checks, nor that a credited claim's bound holds of its row's size). Trusted beside the checker's (`Core/Cert.lean`): the rows
    are the generated rules' (the engine's refinements of them are not rebuilt: where one moves a value the coefficient
    is uncertified), the `sx` readings' damping and flags are the transforms' (`readingOf` checks the entry against
    `xf`), the seeds the objectives'. `Rules/Step.lean` is a hand-written second source of the optimizer's step rules.
@@ -275,6 +276,23 @@ def Derived.least (a b : Derived) : Derived :=
     premises := (a.premises ++ b.premises).eraseDups, vars := (a.vars ++ b.vars).eraseDups,
     ops := (a.ops ++ b.ops).eraseDups, lower := (a.lower ++ b.lower).eraseDups }
 
+/-- Parameter `p`'s live uses, with their op indices. -/
+def Cert.usesOf (c : Cert) (p : String) : List (GOp × Nat) :=
+  c.ops.zipIdx.filter fun (g, _) => g.param == some p && g.live && !g.ignored
+
+/-- A sent edge's rebuilt row. -/
+def Sent.checked (s : Sent) : Checked BackRow := s.row.mapError (·.prefixed s!"the backward row of {s.src} to {s.dst}: ")
+
+/-- Use `(g, j)`'s parameter row and its output's gradient at `values`. -/
+def paramRow (c : Cert) (ss : Scales) (w : Swept) (values : MaxPlus.Values) : GOp × Nat → Checked (BackRow × Option Rat)
+  | (g, j) => do
+    let row ← (useRow c ss j g).mapError (·.prefixed s!"the parameter row of {g.out}: ")
+    pure (row, values.at (w.names.idxOf g.out))
+
+/-- The parameter's gradient value: the largest over its uses' rows of output value plus gain. -/
+def useValue (own : List (BackRow × Option Rat)) : Option Rat :=
+  (own.flatMap fun (row, v) => (v.map fun v => row.gains.map (v + ·)).getD []).foldl (fun m v => MaxPlus.omax m (some v)) none
+
 /-- The edges sending a gradient into one of `ts`. -/
 def Swept.into (w : Swept) (ts : List String) : List Sent := w.sent.filter (ts.contains ·.dst)
 
@@ -306,27 +324,23 @@ def fanIns (c : Cert) (w : Swept) (values : MaxPlus.Values) (ts : List String) (
       ((seedsOf c w.names).at (w.names.idxOf t)) a)
 
 /-- Parameter `p`'s gradient exponent: the largest over its uses of the use's row on its output's gradient. The value is
-    read from both sides (`Proofs/Core/MaxPlusOrder.lean`): every row from above, each tight contribution's from below
-    too (`Derived.lower`), at every tensor above `p`'s uses and at `p`, where a tie rests on its noncancellation
-    premise. -/
+    read from both sides: every row from above, each tight contribution's from below too (`Derived.lower`), at every
+    tensor above `p`'s uses and at `p`, where a tie rests on its noncancellation premise (`gradRows_fans`; what that
+    gives the sizes: `Proofs/Core/MaxPlusOrder.lean`). -/
 def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
   if let some t := repeatedRead c then
     throw (unbuilt s!"{t} is read once per block: its gradient's depth sum is not rebuilt")
   if let some g := c.ops.find? fun g => g.loss && !g.ignored && g.seed.isNone then
     throw (unbuilt s!"the loss input {g.out} states no seed")
   let some values := w.values | throw (unbuilt "the backward rows do not settle")
-  let valueAt := fun t => values.at (w.names.idxOf t)
-  let uses := c.ops.zipIdx.filter fun (g, _) => g.param == some p && g.live && !g.ignored
-  let outs := uses.map (·.1.out)
+  let outs := (c.usesOf p).map (·.1.out)
   let above := w.above outs
+  if w.sent.any fun s => above.contains s.dst && !above.contains s.src then
+    throw (unbuilt s!"the tensors whose gradient reaches {p} are not closed under the backward edges")
   let sent := w.into above
-  let rows ← sent.mapM fun s => s.row.mapError (·.prefixed s!"the backward row of {s.src} to {s.dst}: ")
-  let own ← uses.mapM fun (g, j) => do
-    let row ← (useRow c ss j g).mapError (·.prefixed s!"the parameter row of {g.out}: ")
-    pure (row, valueAt g.out)
-  let some value := ((own.flatMap fun (row, v) => (v.map fun v => row.gains.map (v + ·)).getD []).foldl
-      (fun m v => MaxPlus.omax m (some v)) none)
-    | throw (unbuilt s!"no gradient reaches {p}")
+  let rows ← sent.mapM Sent.checked
+  let own ← (c.usesOf p).mapM (paramRow c ss w values)
+  let some value := useValue own | throw (unbuilt s!"no gradient reaches {p}")
   let read := rows ++ own.map (·.1)
   let sources := read.flatMap (·.premises)
   if !w.covers p sources then

@@ -1088,6 +1088,8 @@ namespace TensorEngine.Core.MaxPlus
 #print axioms upTo_least
 #print axioms atLeast_tight
 #print axioms passes_dominant
+#print axioms atLeast_step
+#print axioms upTo_fan
 
 end TensorEngine.Core.MaxPlus
 

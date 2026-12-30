@@ -157,43 +157,56 @@ theorem mapM_zip_ok {α β ε : Type} {f : α → Except ε β} :
         · obtain ⟨hx, hy⟩ := mapM_zip_ok hl x y he
           exact ⟨List.mem_cons_of_mem _ hx, hy⟩
 
-/-- The gate behind a gradient read from both sides (`Proofs/Core/MaxPlusOrder.lean`): at the sweep's values, every
-    tensor above the parameter's uses with a value has each tight row (a sent row into it, rebuilt, whose source's value
-    plus its largest gain is its value) read from below (`Derived.lower`), and either one tight part only (strict
-    dominance) or its noncancellation premise stated undecided there (or accepted by a what-if). -/
+/-- The gate behind a gradient read from both sides (`Proofs/Core/MaxPlusOrder.lean`), at the sweep's values: the
+    tensors whose gradient reaches the parameter's uses (`d.ops`) are closed under the backward edges; each sent row
+    into them is rebuilt; at each of them with a value, every tight row (its source's value plus its largest gain is
+    the value) is read from below (`Derived.lower`) and there is one tight part only (strict dominance) or the
+    consumer-sum noncancellation premise is stated undecided there; the value is the uses' largest output value plus
+    gain, and likewise every tight use row is read from below and a tie at the parameter rests on use-sum
+    noncancellation. A row's claims are read for the whole row (`tight` counts rows, not their terms). -/
 theorem gradRows_fans {c : Cert} {rs : List Replay} {ss : Scales} {w : Swept} {p : String} {d : Derived}
     (h : gradRows c rs ss w p = .ok d) :
-    ∃ values rows, w.values = some values ∧ (∀ s r, (s, r) ∈ rows → s ∈ w.sent ∧ s.row = .ok r) ∧
-      ∀ t single tightRows, (t, tightRows, single) ∈ fanIns c w values d.ops rows →
+    ∃ values rows own, w.values = some values ∧ d.ops = w.above ((c.usesOf p).map (·.1.out)) ∧
+      (∀ s ∈ w.sent, s.dst ∈ d.ops → s.src ∈ d.ops) ∧
+      (w.into d.ops).mapM Sent.checked = .ok rows ∧ (c.usesOf p).mapM (paramRow c ss w values) = .ok own ∧
+      useValue own = some d.value ∧
+      (∀ t single tightRows, (t, tightRows, single) ∈ fanIns c w values d.ops ((w.into d.ops).zip rows) →
         (∀ r ∈ tightRows, ∀ x ∈ r.claims, x ∈ d.lower) ∧
-        tieFault c Generated.consumerSumNoncancellation s!"the gradient of {t}" [t] single = none := by
+        tieFault c Generated.consumerSumNoncancellation s!"the gradient of {t}" [t] single = none) ∧
+      (∀ r ∈ (tight own none d.value).1, ∀ x ∈ r.claims, x ∈ d.lower) ∧
+      tieFault c Generated.useSumNoncancellation s!"the gradient of {p}" ((c.usesOf p).map (·.1.out))
+        (tight own none d.value).2 = none := by
   simp only [gradRows, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
   repeat' split at h
   all_goals try (cases h; done)
   all_goals cases h
   all_goals
-    rename_i _ _ _ _ _ values hv _ rows hrows _ _ _ _ _ _ _ _ hfind _ _ _ _
-    refine ⟨values, (w.into (w.above ((c.ops.zipIdx.filter fun x => x.1.param == some p && x.1.live &&
-      !x.1.ignored).map (·.1.out)))).zip rows, hv, fun s r hm => ?_, fun t single tr hm => ?_⟩
-    · obtain ⟨hs, hr⟩ := mapM_zip_ok hrows s r hm
-      refine ⟨(List.mem_filter.mp hs).1, ?_⟩
-      cases hrow : s.row <;> simp_all [Except.mapError]
+    rename_i _ _ _ _ _ values hv hclosed _ rows hrows _ own hown _ value hvalue _ _ hfind _ huse _ _
+    refine ⟨values, rows, own, hv, rfl, fun s hs hd => ?_, hrows, hown, hvalue, fun t single tr hm => ?_,
+      fun r hr x hx => ?_, ?_⟩
+    · have := List.any_eq_false.mp (Bool.not_eq_true _ ▸ hclosed) s hs
+      simp_all
     · have hn := List.findSome?_eq_none_iff.mp (Option.eq_none_iff_forall_not_mem.mpr hfind) _ hm
       refine ⟨fun r hr x hx => ?_, hn⟩
       simp only [List.mem_eraseDups, List.mem_flatMap, List.mem_append]
       exact ⟨r, .inl ⟨_, hm, hr⟩, hx⟩
+    · simp only [List.mem_eraseDups, List.mem_flatMap, List.mem_append]
+      exact ⟨r, .inr hr, hx⟩
+    · exact Option.eq_none_iff_forall_not_mem.mpr huse
 
 /-- What a swept backward pass's values mean (`Proofs/Core/MaxPlusOrder.lean`): for sizes realizing its rows, each
-    within its upper claim along an acyclic choice of terms, every tensor's gradient is `O(n^v)`; where its tight rows
-    and seeds are attained and pass into their targets (what `gradRows_fans` and `Derived.uncredited_sound` gate), a
-    finite one is `Ω(n^v)` too. -/
+    within its upper claim along an acyclic choice of terms, every tensor's gradient is `O(n^v)`; on a set of tensors
+    closed under the edges' sources (as `gradRows_fans` shows `d.ops` is), where the tight rows and seeds into it are
+    attained and pass into their targets, a finite one is `Ω(n^v)` too. Attained and passing are hypotheses: the
+    gate gives their claims' lower credit and the tie premises, not the sizes. -/
 theorem sweep_order {c : Cert} {ss : Scales} {v : MaxPlus.Values} (hv : (sweep c ss).values = some v)
-    {s : MaxPlus.Sizes} {terms : List Nat} {rank : Nat → Nat}
+    {s : MaxPlus.Sizes} {terms : List Nat} {rank : Nat → Nat} {S : Nat → Prop}
     (hb : MaxPlus.Bounded s (edgesOf (sweep c ss).names (sweep c ss).sent) (seedsOf c (sweep c ss).names) terms rank)
-    (i : Nat) : MaxPlus.UpTo (s.node i) (v.at i) ∧
-      (MaxPlus.Attained s (edgesOf (sweep c ss).names (sweep c ss).sent) (seedsOf c (sweep c ss).names) v →
-        ∀ a, v.at i = some a → MaxPlus.AtLeast (s.node i) a) :=
-  ⟨MaxPlus.upTo_least hb hv i, fun ha _ ha' => MaxPlus.atLeast_tight ha hv ha'⟩
+    (hS : ∀ e ∈ edgesOf (sweep c ss).names (sweep c ss).sent, S e.dst → S e.src) (i : Nat) :
+    MaxPlus.UpTo (s.node i) (v.at i) ∧
+      (MaxPlus.Attained s (edgesOf (sweep c ss).names (sweep c ss).sent) (seedsOf c (sweep c ss).names) v S →
+        S i → ∀ a, v.at i = some a → MaxPlus.AtLeast (s.node i) a) :=
+  ⟨MaxPlus.upTo_least hb hv i, fun ha hi _ ha' => MaxPlus.atLeast_tight hS ha hv hi ha'⟩
 
 /-- A rejected coefficient's report lines are its rejection and blocker: never a certified line. -/
 theorem coefLines_rejected {s : Solved} {rs : List Replay} {solve : List Source} {ss : Scales} {w : Swept}
