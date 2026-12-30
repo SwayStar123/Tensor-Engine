@@ -486,7 +486,9 @@ class Derivation(DesiderataReport):
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]] = field(default_factory=dict)
     # coupled rules, by variable: either certified on the cone or certificate-checked on sampled rays
     coupled: dict[str, Verdict] = field(default_factory=dict)
-    floated_inits: tuple[str, ...] = ()   # the crossed fans whose init a joint-ray solve floated (`_crossed_fans`)
+    # the inits a joint-ray solve floats (`_couplings`); where a component's atlas is uncertified it holds them, the
+    # owners of that `Checked.HELD` verdict (on another share iterate they may float: `_derived_propagation` reads both)
+    floated_inits: tuple[str, ...] = ()
     held_inits: tuple[str, ...] = ()      # the other solved inits, held at their per-axis products on joint rays
     # (quantity, output) -> the regimes its forward or change rule logged (`claims.core.regimes_read`, gated by count)
     row_regimes: dict[tuple[str, str], tuple] = field(default_factory=dict, repr=False, compare=False)
@@ -5749,6 +5751,14 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     unknown = set(init) - set(graph.params)
     if unknown:
         raise DerivationError(f"init given for unknown parameters: {sorted(unknown)}")
+    malformed = sorted(name for name, m in init.items() if not is_mono(m) and not (isinstance(m, str) and m == "zero"))
+    if malformed:
+        raise DerivationError(f"init given for {malformed} is neither a Mono nor \"zero\" (a piecewise Envelope "
+                              "included: one effective init per parameter)")
+    foreign = {name: sorted(m.axes - graph.scaling_axes) for name, m in init.items()
+               if is_mono(m) and m.axes - graph.scaling_axes}
+    if foreign:
+        raise DerivationError(f"init given along axes the graph does not scale along: {foreign}")
     # the solver's zero init scales (a pretrained one's grown part is its init: `build`)
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
     pinned = graph.fixed_inits
@@ -7354,8 +7364,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 del failed[key]
             held_axes.update(comp)
             discarded.append((frozenset(comp), hold))
-            crossing = tuple(name for name, gaps in _crossed_fans(graph).items() if _crosses(gaps, comp))
-            unchecked.append(Verdict(Checked.HELD, crossing, f"every sigma over ({', '.join(comp)}): held, its "
+            held_here = tuple(sorted({v.owner for v in order if v.kind == "sigma" and v not in interior}))
+            unchecked.append(Verdict(Checked.HELD, held_here, f"every sigma over ({', '.join(comp)}): held, its "
                                                              f"coupling is returned from a certified atlas only "
                                                              f"({fallback_reason})"))
             pending += [(part, True) for part in _components(comp, lambda w: solve(w, True), product, candidates,
@@ -11453,8 +11463,11 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
     each block's own random weights), else that of their grown parts, which carry the stream's gradient (the init parts
     do not, an upper bound): the transpose of the grown maps acting on a change, so read as the forward reads those
     ("prop_grown", `rules.depth_coherence`). A read into a gate zero at init (`_built_repeated_reads`) reads at that
-    coherence at init too: its term is already the gate's grown part. Any other stream tensor is left out: a stream op's
-    output stands for the stream at one typical layer, read once per layer."""
+    coherence at init too: its term is already the gate's grown part. A read with a path to the stream passing no
+    per-block random parameter (`_free_reads`) is aligned at any scale: every copy maps the stream's common gradient
+    through the same Jacobian (an upper bound where it varies by layer). A tensor of a stream the block updates (its
+    own, or one it advances together with it) is left out: a stream op's output stands for the stream at one typical
+    layer, read once per layer."""
     found = _block_reads(graph)
     gains = _depth_sums(graph, a, found)
     return {key: (gains[key], block.stream.producer if history else None)
@@ -11465,6 +11478,7 @@ def _depth_sums(graph: Graph, a: Assumptions, found: list[tuple[Block, Iterable[
     """(id(op), input index) -> the gain terms of the sum over its block's copies of each read ``found`` lists per
     block, at the coherence `_repeated_reads` reads."""
     built = _built_repeated_reads(graph) if a.gradient_scale == GradientScale.INIT else None
+    free = _free_reads(graph)
     out = {}
     for block, keys in found:
         start = block.stream.producer
@@ -11472,7 +11486,8 @@ def _depth_sums(graph: Graph, a: Assumptions, found: list[tuple[Block, Iterable[
         grown = Coherence.ALIGNED if Coherence.ALIGNED in hows else hows.pop()
         depth = primitives.of(start).stream_depth(start)
         for key in keys:
-            how = Coherence.INDEPENDENT if built is not None and key not in built else grown
+            how = (grown if built is not None and key in built else Coherence.ALIGNED if key in free
+                   else Coherence.INDEPENDENT if built is not None else grown)
             out[key] = rules.sum_gains(depth, how)
     return out
 
@@ -11511,16 +11526,45 @@ def _block_reads(graph: Graph) -> list[tuple[Block, dict[tuple[int, int], bool]]
     for block in blocks(graph).values():
         history = primitives.of(block.stream.producer).keeps_writes
         inside = {op.output for op in block.ops}
+        updated = {graph.stream_of(op.output) for op in block.ops if op.stream_role == "update"}
         reads: dict[tuple[int, int], bool] = {}
         out.append((block, reads))
         for op in block.ops:
             for i, t in enumerate(op.inputs):
-                if t.producer is not None and _in_stream(t.producer):
+                if t.producer is not None and _in_stream(t.producer) and graph.stream_of(t) in updated:
                     if history and not _in_stream(op) and graph.stream_of(t) is block.stream:
                         reads[(id(op), i)] = True
-                elif t not in inside:
+                elif t not in inside:       # computed once outside the block, a stream it does not update included
                     reads[(id(op), i)] = False
     return out
+
+
+def _free_reads(graph: Graph) -> frozenset[tuple[int, int]]:
+    """The reads of `_block_reads` and `_branch_reads` with a forward path to a stream op (the block's write) passing
+    no per-block random parameter (`primitives.differs_at_init`, not depth-tied) and no zero-init gate of it
+    (`Primitive.backward_zero`): each copy's term is that path's Jacobian, the same in every block, acting on the
+    stream's gradient at its layer, which all layers share through the identity path."""
+    from .provenance import cached, zero_at_init     # cycle: provenance imports solve
+
+    def compute():
+        consumers, memo = _consumers(graph), {}
+
+        def free(op: Op, i: int) -> bool:
+            p = op.param
+            if _in_stream(op):
+                return True
+            if p is not None and zero_at_init(p):
+                if primitives.of(op).backward_zero(op, [False] * len(op.inputs), True)[0][i]:
+                    return False
+            elif p is not None and primitives.differs_at_init(op) and not p.depth_tied:
+                return False
+            if id(op) not in memo:
+                memo[id(op)] = any(free(c, j) for c, j in consumers.get(id(op.output), ()))
+            return memo[id(op)]
+        ops = {id(op): op for op in graph.ops}
+        return frozenset(key for _, reads in [*_block_reads(graph), *_branch_reads(graph)] for key in reads
+                         if free(ops[key[0]], key[1]))
+    return cached(("free reads",), graph, compute)
 
 
 def _built_repeated_reads(graph: Graph) -> frozenset[tuple[int, int]]:
