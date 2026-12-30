@@ -61,6 +61,13 @@ class DegenerateInit(DerivationError):
     `Onset.copied`)."""
 
 
+COPY_RELEASE = Stated(
+    "first contrast on copies",
+    "Where a first move loses a centring shift certificate, a live gradient reaching a newly moving parameter "
+    "only through that slot produces a nonconstant change within a statistic. The update acts on this contrast "
+    "and the other changes do not cancel it; the single-use witness alone does not prove that.")
+
+
 TRANSIENT_PROPAGATION = Stated(
     "steady-state transient propagation",
     "Transient orders approximate each nonzero gradient path's propagation share by its steady-state share; "
@@ -999,6 +1006,7 @@ class Onset:
     # some query (`_init_blocks`, any block's; e.g. one score broadcast to every member), with that dim: it ties there
     copied: dict[str, str] = field(default_factory=dict)
     moved: dict[str, int | None] = field(default_factory=dict)
+    copy_release: tuple[Stated, ...] = ()
 
     @property
     def never(self) -> list[str]:
@@ -1071,9 +1079,17 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
     null, ignored = invariances(graph, dominated=eps_dominated(graph, zero)).null_uses, loss_ignored(graph, zero)
     states = []                                     # (param zero flags, tensor zero flags) at theta_j
+    released = set()
     j = 0
     while True:
         pzero = {p: nonzero[p] is None or nonzero[p] > j for p in graph.params}
+        if states:
+            from .defn.copy import guard_release
+            prev, _ = states[-1]
+            first = {p for p in pzero if prev[p] and not pzero[p]}
+            before, after = _at_state(graph, prev), _at_state(graph, pzero)
+            guard_release(graph, before, after, first, gzero)
+            released.update(op.output.name for op in before.keys() - after.keys())
         values = _values(graph, pzero)
         z = _zero_flags(values)
         states.append((pzero, z))
@@ -1112,7 +1128,7 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
                    sorted(set(graph.params) - used), list(eps_dominated(graph, zero)),
                    sorted(p for p, prm in graph.params.items() if not prm.trainable), block_null(graph, zero), tied,
-                   copied, moved)
+                   copied, moved, (replace(COPY_RELEASE, at=tuple(sorted(released))),) if released else ())
     return result.check() if strict else result
 
 

@@ -256,22 +256,22 @@ def constant_slots(op, defn, copies, shared=False):
 
 
 def routes(terms):
-    """Unary reduction paths that might meet another path at an additive join."""
+    """Reduction paths that might meet another path at an additive join."""
     from ..primitives import of
     if not any(of(op).sums_operands for op in terms):
         return {}
-    return {op: reds for op, d in terms.items() if d is not None and len(op.inputs) == 1
+    return {op: reds for op, d in terms.items() if d is not None
             and (reds := tuple(t for t in term.walk(d.out) if isinstance(t, term.Red)
                                and t.how in ("sum", "mean") and t.over))}
 
 
 def guard_reductions(graph, reductions, copies):
     """A sum of paths sharing a source after reducing its copies needs a cancellation law.
-    Core.Copy.route_sound checks the join. Keep each unary path's summary, not a tree of ancestors."""
+    Core.Copy.route_sound checks the join. Keep one summary per output, not a tree of ancestors."""
     from ..primitives import of
     if not core.available():
         raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check copied reduction paths")
-    ids = {t: i for i, t in enumerate(graph.tensors.values())}
+    ids = {t: i for i, t in enumerate(graph.tensors.values(), 1)}  # zero means mixed roots
     roots = {t: f"{i} 0" for t, i in ids.items()}
     for op in graph.ops:
         if copies[op.output.name].zero:
@@ -288,6 +288,30 @@ def guard_reductions(graph, reductions, copies):
             raise DerivationError(f"{op.output.name}: additive paths through a copied reduction need a "
                                   "common-source cancellation law")
         roots[op.output] = reply
+
+
+def guard_release(graph, before, after, first, dead):
+    """Losing a copy proof alone does not establish a contrast. Require a live pullback through
+    the shift and a newly moving parameter reached only through that slot. As elsewhere in onset,
+    the update acts on its gradient and other changes do not exactly cancel it (genericity)."""
+    from collections import Counter
+
+    lost = before.keys() - after.keys()
+    if not lost:
+        return
+    uses = Counter(t for op in graph.ops for t in op.inputs)
+    uses.update(graph.loss_inputs)
+    reads = Counter(op.param.name for op in graph.ops if op.param)
+    exclusive = {}
+    for op in graph.ops:
+        if op in lost and (dead[op.output.name] or not exclusive.get(op.inputs[before[op]], False)):
+            raise DerivationError(f"{op.output.name}: whether the first move breaks the copies is not derived; "
+                                  "no exclusive live gradient path through its centring")
+        # A folded stream can also be read by the next block.
+        count = uses[op.output] if op.stream_role is None else 0
+        name = op.param.name if op.param else None
+        parents = _list(int(exclusive.get(t, False)) for t in op.inputs)
+        exclusive[op.output] = core._truth(_reply(f"exclusive {count} {reads[name]} {int(name in first)} {parents}"))
 
 
 def covered(axes, copies):

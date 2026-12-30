@@ -1017,7 +1017,24 @@ def _rejoined_mean(copied=True):
     return g
 
 
+def _first_contrast(through_mean):
+    g = Graph()
+    d, one, out = g.dim("d", base_size=4), g.dim("one", base_size=1), g.dim("out")
+    x = g.input("x", one, encoding="dense")
+    delta = g.linear(x, d, "delta", zero_init=True)
+    y = g.add(g.expand(x, (d,), "copies", new=()), delta, "sum")
+    h = g.norm(y, "centre", gain=False, kind="layer")
+    if through_mean:
+        h = g.mul(h, h, "square")
+        mean = g.feature_reduce(delta, d, one, "mean", "mean", (2,), True)
+        g.loss(g.linear(mean, out, "aux"), CROSS_ENTROPY)
+    g.loss(g.linear(h, out, "head"), CROSS_ENTROPY)
+    return onset(g, strict=False)
+
+
 STRUCTURE = {
+    "tensor_engine.defn.copy:guard_release": Plant(
+        lambda: _first_contrast(True), lambda: _first_contrast(False), raises=DerivationError, core=True),
     "tensor_engine.defn.copy:guard_reductions": (
         Plant(lambda: _unbuilt(zero_at_init, _rejoined_mean()), lambda: zero_at_init(_rejoined_mean(False)),
               raises=DerivationError, core=True),

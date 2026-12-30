@@ -82,7 +82,8 @@ def test_gather_along_positions(ids, live):
     graph = Graph()
     d = graph.dim("d", base_size=4)
     x = graph.input("x", d, encoding=DENSE)
-    x.layout = ("batch", 3, d)
+    if isinstance(ids, torch.Tensor):
+        x.layout = ("batch", 3, d)
     y = graph.slice(x, (d,), "gather", position_index=(1, ids))
     over = Reduction.of(graph, (Count(graph.counts.seq),), "centre", ((1,), 3))
     h = graph.norm(y, "centre", gain=False, kind="layer", over=over)
@@ -116,6 +117,7 @@ def test_affine_centre_delays_the_head_but_not_its_bias():
     graph = _trace(Affine)
     result = onset(graph, strict=False)
     assert result.update == {"head.weight": 2, "norm.bias": 1, "norm.weight": None}
+    _assert_gain_cancellation(graph)
 
 
 def test_copy_needs_a_defined_divisor():
@@ -280,11 +282,17 @@ def test_a_defined_floor_preserves_shift_cancellation_but_not_scale():
     assert result.eps_dominated == ["norm"]
 
 
-def test_copied_gain_is_a_cancellation_not_a_structural_cut():
+def _assert_gain_cancellation(graph):
     from tensor_engine.assumptions import GRADIENT_CUT_PARAMETER
     from tensor_engine.onset import gradient_cut, gradient_reach
     from tensor_engine.solve import unstepped_graph
 
+    assert "norm.weight" not in gradient_cut(graph)
+    assert "norm.weight" not in gradient_reach(graph)[1]
+    assert GRADIENT_CUT_PARAMETER in unstepped_graph(graph, None)[2]["norm.weight"]
+
+
+def test_copied_gain_is_a_cancellation_not_a_structural_cut():
     class Affine(Read):
         def __init__(self, n):
             super().__init__(n, _expand, int, None)
@@ -294,11 +302,9 @@ def test_copied_gain_is_a_cancellation_not_a_structural_cut():
     logits = model(torch.full((5, 3, 4), 0.7))
     assert not logits.count_nonzero()
     _loss(logits).backward()
-    assert model.norm.weight.grad.abs().max() > 0
-    graph = _trace(Affine)
-    assert "norm.weight" not in gradient_cut(graph)
-    assert "norm.weight" not in gradient_reach(graph)[1]
-    assert GRADIENT_CUT_PARAMETER in unstepped_graph(graph, None)[2]["norm.weight"]
+    # The observed rounding residue can also vanish on kernels with another evaluation order.
+    assert torch.isfinite(model.norm.weight.grad).all()
+    _assert_gain_cancellation(_trace(Affine))
 
 
 @pytest.mark.parametrize("ids, live", [([2, -1, 2], False), ([1, 1, 2], True)])
@@ -345,6 +351,8 @@ def test_copies_are_checked_at_each_endpoint_of_a_step():
     assert result.nonzero["norm"] == result.change["norm"] == 1
     assert result.eps_dominated == ["norm"]
     assert not result.unused
+    contrast, = result.copy_release
+    assert contrast.at == ("norm",)
 
 
 def test_explicit_centring_of_copies_cannot_read_live():

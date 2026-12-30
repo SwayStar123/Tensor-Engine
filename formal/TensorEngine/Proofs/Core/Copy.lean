@@ -140,46 +140,51 @@ theorem support_sound {ns : List Slice} (run : Execution v fixed ns) (bad : ¬fi
     · apply ih
       simpa [read, Array.getElem?_push, eq] using ok
 
-/-- Local induction invariant of the lineage guard. Along a unary path the
-    root stays fixed and the flag records exactly the existence of an empty
-    reduction support. In an accepted sum, no two operands from the same
-    root can have such a path. This makes no claim that other sums are live. -/
+/-- The output covers every incoming root, including an unknown set. Marks
+    survive all fan-in. In an accepted additive join with at least two inputs
+    a marked path cannot meet a second path with a common possible root.
+    No assertion that the other sums are nonzero. -/
 theorem route_sound {fresh : Nat} {xs : List Origin} {rs : List (List Nat)} {add : Bool}
     {out : Origin} (ok : route fresh xs rs add = some out) :
-    (∀ x, xs = [x] → out.1 = x.1 ∧ (out.2 = true ↔ x.2 = true ∨ [] ∈ rs)) ∧
-    (add = true → xs.Pairwise fun x y => x.1 = y.1 → x.2 = false ∧ y.2 = false) := by
-  constructor
+    (∀ x ∈ xs, out.1 = 0 ∨ out.1 = x.1) ∧
+    (out.2 = true ↔ (∃ x ∈ xs, x.2 = true) ∨ [] ∈ rs) ∧
+    (add = true → 1 < xs.length → (∃ x ∈ xs, x.2 = true) →
+      ∃ x y, xs = [x, y] ∧ x.1 ≠ 0 ∧ y.1 ≠ 0 ∧ x.1 ≠ y.1) := by
+  simp only [route] at ok
+  split at ok
+  · contradiction
+  rename_i accepted
+  cases ok
+  refine ⟨?_, ?_, ?_⟩
   · intro x hx
-    subst xs
-    simp [route] at ok
-    subst out
-    simp
-  intro ha
-  subst add
-  match xs with
-  | [] => simp
-  | [_] => simp
-  | [x, y] =>
-    simp [route] at ok
-    simp only [List.pairwise_cons, List.mem_singleton, List.not_mem_nil, false_implies,
-      implies_true, List.Pairwise.nil, and_true, forall_eq]
-    intro sameRoot
-    simpa [sameRoot] using ok.1
-  | x :: y :: z :: tail =>
-    have noneMarked : ∀ a ∈ x :: y :: z :: tail, a.2 = false := by
-      simp only [route, Bool.true_and] at ok
-      split at ok
-      · contradiction
-      · simpa using (by assumption : ¬(x :: y :: z :: tail).any Prod.snd = true)
-    suffices all : ∀ l : List Origin, (∀ a ∈ l, a.2 = false) →
-        l.Pairwise (fun a b => a.1 = b.1 → a.2 = false ∧ b.2 = false) from all _ noneMarked
-    intro l
-    induction l with
-    | nil => simp
-    | cons a l ih =>
-      intro h
-      exact List.pairwise_cons.mpr ⟨fun b hb _ => ⟨h a (by simp), h b (by simp [hb])⟩,
-        ih fun b hb => h b (by simp [hb])⟩
+    dsimp
+    split
+    · right
+      rename_i h
+      cases xs with
+      | nil => contradiction
+      | cons a rest =>
+        have mem : x.1 ∈ (a :: rest).map Prod.fst := List.mem_map.mpr ⟨x, hx, rfl⟩
+        exact (List.all_eq_true.mp h _ mem |> eq_of_beq).symm
+    · exact Or.inl rfl
+  · simp
+  · intro ha hn hm
+    have marked := List.any_eq_true.mpr hm
+    have disjoint : apart xs = true := by
+      by_contra h
+      exact accepted (by simp [ha, hn, marked, h])
+    match xs with
+    | [x, y] =>
+      refine ⟨x, y, rfl, ?_⟩
+      simpa [apart, and_assoc] using disjoint
+    | [] | [_] | _ :: _ :: _ :: _ => simp [apart] at disjoint
+
+/-- Under the graph incidence counts, follow an exclusive edge back to
+    either a single-use first move here or an incoming exclusive edge. -/
+theorem exclusive_sound {uses paramUses : Nat} {first : Bool} {parents : List Bool}
+    (h : exclusive uses paramUses first parents) :
+    uses = 1 ∧ ((paramUses = 1 ∧ first = true) ∨ true ∈ parents) := by
+  simpa [exclusive] using h
 
 /-- Equal slices on each axis imply equality on their product, by changing one coordinate at a time. -/
 private theorem fibre {x : (Nat → Nat) → A} {axes : List Nat}

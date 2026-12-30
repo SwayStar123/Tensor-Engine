@@ -48,6 +48,7 @@ def run : Parser String := do
       pure (match route fresh parents reductions (← flag) with
         | none => "?"
         | some (root, reduced) => s!"{root} {if reduced then 1 else 0}")
+    | "exclusive" => pure (toString (exclusive (← nat) (← nat) (← flag) (← repeatP flag (← nat))))
     | "covered" => pure (toString (covered (← ids) (← ids)))
     | "anchor" => do
       let ns ← repeatP pull (← nat)

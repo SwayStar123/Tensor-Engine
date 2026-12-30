@@ -51,17 +51,26 @@ def support (get : Nat → List Nat) : Slice → List Nat
     if fixed && (get s).isEmpty then get t else (get w ++ get t).eraseDups
   | .unknown => [0]
 
-/-- An origin follows a single-source path. The flag records a reduction with
-    empty slice support on all of its reduced axes. At an additive join we
-    require a separate law if such a path meets its own source again. -/
+/-- Zero is an unknown set of roots. A marked path passed through a
+    reduction with empty support on every reduced coordinate. -/
 abbrev Origin := Nat × Bool
 
-def route (fresh : Nat) (sources : List Origin) (reductions : List (List Nat)) (add : Bool) :
+def apart : List Origin → Bool
+  | [x, y] => x.1 != 0 && y.1 != 0 && x.1 != y.1
+  | _ => false
+
+def route (fresh : Nat) (xs : List Origin) (reductions : List (List Nat)) (add : Bool) :
     Option Origin :=
-  match sources with
-  | [x] => some (x.1, x.2 || reductions.any List.isEmpty)
-  | [x, y] => if add && x.1 == y.1 && (x.2 || y.2) then none else some (fresh, false)
-  | xs => if add && xs.any Prod.snd then none else some (fresh, false)
+  let ids := xs.map Prod.fst
+  let root := if uniform ids then ids.headD fresh else 0
+  let marked := xs.any Prod.snd
+  if add && xs.length > 1 && marked && !apart xs then none
+  else some (root, marked || reductions.any List.isEmpty)
+
+/-- Witness for a lost copy certificate: a newly live parameter whose
+    gradient must have passed through this edge. A fork loses the witness. -/
+def exclusive (uses paramUses : Nat) (first : Bool) (parents : List Bool) :=
+  uses == 1 && ((paramUses == 1 && first) || parents.any id)
 
 /-- A missing dependency (including a forward reference) gives no information. -/
 def read (st : Array (List Nat)) (k : Nat) := st[k]?.getD [0]
