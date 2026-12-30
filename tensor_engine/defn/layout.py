@@ -26,15 +26,15 @@ def dense_sequence(x, node):
                 pending.extend(source.producer.inputs)
 
 
-def _pair_axes(op, defn):
+def _keys(placement):
+    return tuple(k for k, axis in enumerate(placement or ())
+                 if isinstance(axis, term.Label) and axis.sort == term.KEY)
+
+
+def _pair_axes(op, defn, inputs):
     """A full pair can be used coordinatewise or contracted over all keys. No selected extent is inferred."""
     from .program import require
-    bound = {}
-    for i, x in enumerate(op.inputs):
-        slots = tuple(k for k, axis in enumerate(term.placement(x) or ())
-                      if isinstance(axis, term.Label) and axis.sort == term.KEY)
-        if slots:
-            bound[i] = slots
+    bound = {i: slots for i, slots in enumerate(inputs) if slots}
     if not bound:
         return ()
     if defn is None:
@@ -63,7 +63,8 @@ def _pair_axes(op, defn):
 
 def result_placement(op, defn, *, bind_keys=False):
     """The axes known even when their extents are not, for the next operation to bind."""
-    retained = _pair_axes(op, defn)
+    inputs = tuple(_keys(term.placement(x)) for x in op.inputs)
+    retained = _pair_axes(op, defn, inputs)
     if defn is None or any(l == term.UNPLACED or l.sort == term.STORAGE for l in defn.out.labels):
         return None
     axes = []
@@ -77,7 +78,40 @@ def result_placement(op, defn, *, bind_keys=False):
             axes.append(term.Label(lab.name, term.KEY))
         else:
             axes.append(("position", op.output.name, i))
+    if bind_keys or any(inputs):
+        op.pair_slots = (*inputs, _keys(axes))
     return tuple(axes)
+
+
+def require_pair_layouts(graph):
+    """Replay full-pair obligations on the live operands, including after pruning and stream redirection."""
+    from ..primitives import of
+    from .memo import term_for
+    from .program import require
+    if not any(op.pair_slots for op in graph.ops):
+        return
+    token = sequence_sources.set(set())
+    try:
+        for op in graph.ops:
+            inputs = tuple(_keys(term.placement(x)) for x in op.inputs)
+            keys = _keys(term.placement(op.output))
+            if not op.pair_slots and not any(inputs) and not keys:
+                continue
+            definition = term_for(of(op), op)
+            if definition is None:
+                require(False, term.Input((), 0), "a labelled use of the bound pair axes")
+            out = definition.out
+            require((*inputs, keys) == op.pair_slots, out, "the bound pair axes on the executed operands")
+            if any(inputs):
+                require(_pair_axes(op, definition, inputs) == keys, out, "the executed key-axis map")
+            else:
+                require(contractions.pairs(definition).scores, out, "the executed pair contraction")
+                for x in op.inputs:
+                    dense_sequence(x, out)
+                    require(x.physical_layout == ("batch", graph.counts.seq, *x.dims), out,
+                            "full sequence operands for the pair contraction")
+    finally:
+        sequence_sources.reset(token)
 
 
 def layout_map(op, defn, layout):

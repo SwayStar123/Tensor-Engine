@@ -374,6 +374,8 @@ class Op(Editable):
     own_pairs: Any = None       # a contraction's pair counts before its readers narrowed them (`base.read_pairs`)
     counts: CountContext | None = field(default=None, repr=False)
 
+    # Full-key slots per input and output, to recheck the layout contract after graph edits.
+    pair_slots: tuple[tuple[int, ...], ...] = field(default=(), repr=False, init=False)
     stream_input: int | None = None
     stream_role: str | None = None     # invariant of the term, checked against the trace declaration at binding
 

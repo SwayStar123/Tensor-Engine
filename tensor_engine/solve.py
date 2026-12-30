@@ -6226,8 +6226,10 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
 
 
 def _check_admitted(graph: Graph, zero: frozenset[str]) -> None:
-    """Refuse a stream map not admitted where it sits (`roles.map_refusal`)."""
+    """Recheck bound pair axes and stream maps on the graph being solved."""
+    from .defn.layout import require_pair_layouts
     from .roles import map_refusal
+    require_pair_layouts(graph)
     for op in graph.ops:
         if why := map_refusal(graph, op, zero):
             raise DerivationError(f"{op.output.name}: {why}")

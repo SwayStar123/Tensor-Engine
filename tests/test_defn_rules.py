@@ -73,7 +73,8 @@ def test_only_full_key_rows_supply_the_softmax_count():
 
 
 def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):
-    from tensor_engine import core
+    from tensor_engine import ADAM, core, derive_for
+    from tensor_engine.objectives import CROSS_ENTROPY
     from tests.generality_probes import attention, scores
 
     g = Graph()
@@ -87,7 +88,8 @@ def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):
     pairs = g.define(t.Defn(scores(q, k)), inputs[:2], "pairs")
     weights = g.act(g.scale(pairs, Mono(), "scaled", base_factor=.25), "sigmoid", "gate")
     dense = g.attend(weights, inputs[2], "dense")
-    g.linear(dense, d, "head")
+    g.loss(g.linear(dense, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
+    reader = dense.producer
     for encoding in ("one_hot", "position_index"):
         sparse = g.input(encoding, d, encoding=encoding)
         stopped = g.stop_gradient(sparse, f"stopped_{encoding}")
@@ -97,6 +99,10 @@ def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):
             assert "readout" not in g.tensors and "readout" not in g.params
             with pytest.raises(DerivationError, match="sparse contraction law"):
                 g.attend(weights, value, f"split_{value.name}")
+            reader.inputs = (weights, value)
+            with pytest.raises(DerivationError, match="sparse contraction law"):
+                derive_for(g, ADAM)
+            reader.inputs = (weights, inputs[2])
     stream = g.stream(g.zero(inputs[2], "zero"), "stream", Mono.of(depth=1))
     g.residual(stream, sparse, "write")
     with pytest.raises(DerivationError, match="late stream reads"):
