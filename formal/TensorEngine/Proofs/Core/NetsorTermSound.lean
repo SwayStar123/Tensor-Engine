@@ -116,6 +116,23 @@ def bandAt (u : String) (bw : Bool) (r : Nat) : ℝ :=
   | some (.band es) => (if bw then (n : ℝ) else 1) * bandValue c p μ y W es r
   | _ => 0
 
+/-- A band of rows' wire at band coordinate r and width coordinate i. -/
+def rowsValue (es : Array Expr) (r i : Nat) : ℝ :=
+  if h : i < n then p.ev p.zeroVec (modelAt c p μ y n) W (es.getD r (.lit 0)) ⟨i, h⟩ else 0
+
+def rowsAt (u : String) (bw : Bool) (r i : Nat) : ℝ :=
+  match (wires c p bw).lookup u with
+  | some (.rows es) => rowsValue c p μ y W es r i
+  | _ => 0
+
+/-- Block r of parameter q's band of square matrices, `0` off the program's block. -/
+def Prog.blockAt (q : String) (r i j : Nat) : ℝ :=
+  if h : i < n ∧ j < n ∧ p.mats.idxOf q + r < p.matrices μ ∧ p.mats[p.mats.idxOf q + r]? = some q then
+    W (⟨p.mats.idxOf q + r, h.2.2.1⟩, ⟨i, h.1⟩, ⟨j, h.2.1⟩) else 0
+
+/-- The coordinate `xs` gives label `l` of `ls` (0 if absent). -/
+def coordOf (ls xs : List Nat) (l : Nat) : Nat := ((ls.zip xs).lookup l).getD 0
+
 /-- Gaussian row or column r of q's block of initial vectors. -/
 def Prog.column (q : String) (r : Nat) (i : Fin n) : ℝ :=
   if p.vecs[p.vecs.idxOf q + r]? = some q then
@@ -124,7 +141,7 @@ def Prog.column (q : String) (r : Nat) (i : Fin n) : ℝ :=
 
 /-- Op `g`'s parameter at coordinates `xs` of labels `ls`: its base constant times n^σ times its start (`law`): one for
     a constant, the program's draw for a Gaussian (a vector, a square matrix (fan-out, fan-in), an input layer's
-    table with given projection, the readout's rows), zero otherwise. -/
+    table with given projection, the readout's rows, a band's block of square matrices), zero otherwise. -/
 def paramAt (g : GOp) (t : Valued) (ls xs : List Nat) : ℝ :=
   -- no parameter: `compile` refuses a parameter leaf without one (`Ctx.param`)
   let q := g.param.getD ""
@@ -141,6 +158,9 @@ def paramAt (g : GOp) (t : Valued) (ls xs : List Nat) : ℝ :=
     w * if h : i < n ∧ j < n then p.square μ W q ⟨i, h.1⟩ ⟨j, h.2⟩ else 0
   | "gaussian", [(some Ax.fixed, r), (some Ax.width, j)] =>
     w * if h : r < μ.dOut ∧ j < n then p.readRows p.zeroVec μ W ⟨r, h.1⟩ ⟨j, h.2⟩ else 0
+  | "gaussian", [_, _, _] => match blockFans ax ls with
+    | some (o, b, a) => w * p.blockAt μ W q (coordOf ls xs o) (coordOf ls xs b) (coordOf ls xs a)
+    | none => 0
   -- `zero`, or a shape or law `compile` refuses (`leafParam`, `einRow`, `einSel`: "outside the program", "not square")
   | _, _ => 0
 
@@ -164,6 +184,8 @@ def envOf (g : GOp) (t : Valued) : Env ℝ where
     | some u => if produced c u then
         match (wires c p false).lookup u with
         | some (.band es) => bandValue c p μ y W es (coordWith (axAt c g t) Ax.band (inLabels t k) xs)
+        | some (.rows es) => rowsValue c p μ y W es (coordWith (axAt c g t) Ax.band (inLabels t k) xs)
+            (coordWith (axAt c g t) Ax.width (inLabels t k) xs)
         | _ => coord (p.val p.zeroVec (modelAt c p μ y n) W u false) (coordWith (axAt c g t) Ax.width (inLabels t k) xs)
       else (μ.feature u).value (coordWith (axAt c g t) Ax.fixed (inLabels t k) xs)
     | none => 0     -- `Ctx.node` refuses ("no input k")
@@ -199,6 +221,7 @@ def dyOf (g : GOp) (t : Valued) (ρ : ℚ) : Tensor ℝ := fun c' =>
   if rootFixed c g t then (n : ℝ) ^ (-(ρ : ℝ)) * coord (μ.loss (yOf c p μ y W g t)) (c' (labelWith ax Ax.fixed ls))
   else match (wires c p true).lookup g.out with
     | some (.band ds) => n * bandValue c p μ y W ds (c' (labelWith ax Ax.band ls))
+    | some (.rows ds) => rowsValue c p μ y W ds (c' (labelWith ax Ax.band ls)) (c' (labelWith ax Ax.width ls))
     | _ => coord (p.val p.zeroVec (modelAt c p μ y n) W g.out true) (c' (labelWith ax Ax.width ls))
 
 /-- Op `g`'s VJP into tensor `u` at width coordinate `i` or finite coordinate `r`: its term's `vjpInput` summed over its inputs that are `u`. -/
@@ -219,9 +242,20 @@ def BandSound (g : GOp) : Prop :=
       bandAt c p μ y W g.out true r = ((c.ops.filter (·.ins.contains g.out)).map fun h =>
         vjpOf c p μ y W h g.out readoutGauge 0 r).sum
 
+/-- The same equations at every coordinate of a band of rows: one width row per band coordinate. -/
+def RowsSound (g : GOp) : Prop :=
+  ∃ t o w es, termOf g = some t ∧ (wires c p false).lookup g.out = some (.rows es) ∧
+    bandRow (axAt c g t) (t.labelsOf t.term.root) = some (o, w) ∧ es.size = countOf t o ∧
+    ∀ r < es.size, ∀ i < n,
+      rowsAt c p μ y W g.out false r i =
+        t.eval (envOf c p μ y W g t) (fun l => if l = o then r else if l = w then i else 0) ∧
+      rowsAt c p μ y W g.out true r i = ((c.ops.filter (·.ins.contains g.out)).map fun h =>
+        vjpOf c p μ y W h g.out readoutGauge i r).sum
+
 /-- **The width body with its input values held fixed**, at every LP point `y` (x* is `solved c`), width and
     draw, the program run at `modelAt` (its base constants carrying each parameter's gauge move): each forward row is
-    its op's term's value at the op's environment at `y`, multi-input ops included; every op is a forward row, a fixed family, the
+    its op's term's value at the op's environment at `y`, multi-input ops included; every op is a forward row, a fixed
+    family, a band of rows, the
     readout `g₀` (on the μP gauge) or its zero bias, and only the latter two are loss ops; the readout's term is the
     program's readout, and a loss-read bias's term is the readout's outputs plus the bias's value (`Prog.biasAt`);
     each gradient row is the sum over its readers of their terms' VJPs, seeded at the readout by the loss gradient at
@@ -233,7 +267,7 @@ def WidthSound : Prop :=
         p.val p.zeroVec (modelAt c p μ y n) W g.out false i = t.eval (envOf c p μ y W g t) (outCoord c g t i)) ∧
     ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ gauge c g₀ q₀ = .ok readoutGauge ∧ (∀ g ∈ c.ops, Guarded g) ∧
       (∀ g ∈ c.ops, g = g₀ ∨ (p.rows.any fun r => r.tensor == g.out && !r.backward) = true ∨
-        ZeroBias c p ((widthAxis c).getD "") g g₀ ∨ BandSound c p μ y W g) ∧
+        ZeroBias c p ((widthAxis c).getD "") g g₀ ∨ BandSound c p μ y W g ∨ RowsSound c p μ y W g) ∧
       (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias c p ((widthAxis c).getD "") g g₀) ∧
       (∃ t₀ u₀, termOf g₀ = some t₀ ∧ g₀.ins = [u₀] ∧ (∀ r, yOf c p μ y W g₀ t₀ r =
         p.readoutAt p.zeroVec (modelAt c p μ y n) W (p.weight c (modelAt c p μ y n) n g₀ q₀) u₀ r) ∧

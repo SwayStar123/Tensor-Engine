@@ -853,6 +853,51 @@ def synthesise (j k : Nat) (es : Array Expr) : Expr :=
 def emitBlocks (d mt k : Nat) (tr : Bool) (e : Nat → Expr) : m (Array Nat) :=
   (List.range d).foldlM (fun js r => do pure (js.push (← E.emit (Instr.mk (mt + r) tr k (e r) false)))) #[]
 
+/-- The other operand of a two-operand contraction. -/
+def other (args : List Nat) (x : Nat) : Nat := (args.erase x).headD 0
+
+/-- The block of square matrices leaf `lf` gives a contraction `ls` of operand `a`: its parameter, band `o` and output
+    fan `b`. Its fans are `[b, w]`, `w` being `a`'s width and contracted; the band is contracted too iff `band`. -/
+def block (ls args : List Nat) (a lf w : Nat) (band : Bool) : Except Refusal (String × Nat × Nat) := do
+  let q ← C.param
+  let why := s!"{C.g.out}: {q} is no block of square matrices over one band"
+  if C.law != "gaussian" then throw s!"{C.g.out}: {q}'s init law {C.law} is outside the program"
+  if !(args == [a, lf] || args == [lf, a]) || !(match C.t.nd lf, C.t.val lf with
+      | .leaf _, .param => true
+      | _, _ => false) then throw why
+  let summed := C.t.summed ls args
+  if !(args.all fun i => joined summed (C.t.labelsOf i)) then throw s!"{C.g.out}: a contraction not over whole labels"
+  if !(C.t.labelsOf lf).all (fun l => (labelOf C.t.term l).sort == .feature) then
+    throw s!"{C.g.out}: a matrix indexed by a non-feature"
+  let some (o, b, a') := blockFans C.ax (C.t.labelsOf lf) | throw why
+  if a' != w then throw s!"{C.g.out}: {q} contracted on its fan-out (a transposed use)"
+  if !(if band then bandRow C.ax summed == some (o, w) && oneOf C.ax .width ls == some b
+      else oneOf C.ax .width summed == some w && bandRow C.ax ls == some (o, b)) then throw why
+  pure (q, o, b)
+
+/-- A row `e` (`x`, width `w`) through a block of square matrices `lf` (band `o`): one G-var per block, a band of
+    rows. -/
+def einBlock (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
+  let (q, o, b) ← liftE (C.block ls args (other args lf) lf w false)
+  let d := countOf C.t o
+  if d == 0 then throw s!"{C.g.out}: a band of rows needs a declared fixed count"
+  let k ← E.const q
+  let mt ← E.mats q d
+  let s ← liftE (sigma C.c C.g q)
+  let js ← emitBlocks E d mt k false fun _ => e
+  pure (.rows o b (js.map Expr.g) (x + s + 1/2))
+
+/-- A band of rows `es` (`x`, band `o`, width `w`) contracted over both with a block of square matrices `lf`: one
+    G-var per row, summed. -/
+def einRows (ls args : List Nat) (lf o w : Nat) (es : Array Expr) (x : Rat) : m Cls := do
+  let (q, o', b) ← liftE (C.block ls args (other args lf) lf w true)
+  if o' != o then throw s!"{C.g.out}: {q} is not contracted on its operand's band"
+  let k ← E.const q
+  let mt ← E.mats q es.size
+  let s ← liftE (sigma C.c C.g q)
+  let js ← emitBlocks E es.size mt k false fun r => es.getD r (.lit 0)
+  pure (.row b (Expr.sum (js.toList.map Expr.g)) (x + s + 1/2))
+
 /-- Contraction `ls` of a row `e` (`x`, width `w`) with matrix leaf `lf` (labels fan-out, fan-in): a G-var (a square
     matrix contracted on its fan-in), a finite family of moments, or the loss readout. -/
 def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
@@ -881,37 +926,8 @@ def einRow (ls args : List Nat) (lf w : Nat) (e : Expr) (x : Rat) : m Cls := do
       let es ← analyse E d (← E.block q C.g.out d) (← E.const q) e
       pure (.band b es (x + s + 1))
     else throw s!"{C.g.out}: {q} has no single output row or readout"
-  | [_, _, _] =>
-    let some (o, b, a) := blockFans C.ax (C.t.labelsOf lf) | throw s!"{C.g.out}: {q} is no block of square matrices"
-    if a != w then throw s!"{C.g.out}: {q} contracted on its fan-out (a transposed use)"
-    if bandRow C.ax ls != some (o, b) then throw s!"{C.g.out}: {q} has no single output band of rows"
-    let d := countOf C.t o
-    if d == 0 then throw s!"{C.g.out}: a band of rows needs a declared fixed count"
-    let k ← E.const q
-    let mt ← E.mats q d
-    let s ← liftE (sigma C.c C.g q)
-    let js ← emitBlocks E d mt k false fun _ => e
-    pure (.rows o b (js.map Expr.g) (x + s + 1/2))
+  | [_, _, _] => C.einBlock E ls args lf w e x
   | _ => throw s!"{C.g.out}: {q} does not have two packed fans"
-
-/-- Contraction of a band of rows `es` (`x`, band `o`, width `w`) over both with a block of square matrices
-    `lf` (fans `[b, w]`): one G-var per row, summed. -/
-def einRows (ls args : List Nat) (lf o w : Nat) (es : Array Expr) (x : Rat) : m Cls := do
-  let q ← liftE C.param
-  if C.law != "gaussian" then throw s!"{C.g.out}: {q}'s init law {C.law} is outside the program"
-  let summed := C.t.summed ls args
-  if bandRow C.ax summed != some (o, w) || !(args.all fun i => joined summed (C.t.labelsOf i)) then
-    throw s!"{C.g.out}: a contraction not over one whole band of rows"
-  if !(C.t.labelsOf lf).all (fun l => (labelOf C.t.term l).sort == .feature) then
-    throw s!"{C.g.out}: a matrix indexed by a non-feature"
-  let some (o', b, a) := blockFans C.ax (C.t.labelsOf lf) | throw s!"{C.g.out}: {q} is no block of square matrices"
-  if o' != o || a != w || oneOf C.ax .width ls != some b then
-    throw s!"{C.g.out}: {q} is not contracted on its band and fan-in into one row"
-  let k ← E.const q
-  let mt ← E.mats q es.size
-  let s ← liftE (sigma C.c C.g q)
-  let js ← emitBlocks E es.size mt k false fun r => es.getD r (.lit 0)
-  pure (.row b (Expr.sum (js.toList.map Expr.g)) (x + s + 1/2))
 
 /-- Contraction on the fixed feature: a Gaussian column in the input direction, with its norm in the base constant. -/
 def einSel (ls args : List Nat) (lf f : Nat) : m Cls := do
@@ -1020,6 +1036,9 @@ def co (cs : Array Cls) (ls : List Nat) (fn : String) (args : List Nat) : m Cls 
   | .mul, [.band o es x, .scal b y] | .mul, [.scal b y, .band o es x] =>
     if b.isLit 1 && oneOf C.ax .band ls == some o then pure (.band o es (x + y))
     else throw s!"{C.g.out}: a finite family times a non-unit factor or broadcast"
+  | .mul, [.rows o w es x, .scal b y] | .mul, [.scal b y, .rows o w es x] =>
+    if b.isLit 1 && bandRow C.ax ls == some (o, w) then pure (.rows o w es (x + y))
+    else throw s!"{C.g.out}: a band of rows times a non-unit factor or broadcast"
   | _, [.band o es x] =>
     match point fn with
     | some a =>
@@ -1180,14 +1199,16 @@ def send (cs : Array Cls) (n : Nat) (dy : Cot) : m (List (Nat × Cot)) := do
       else fail
     | _, _, _ => fail
   | .rows o w ds xd, .co _ fn args => match Fn.ofName fn, args, args.map (cs.getD · default) with
+    | some .mul, [a, b], [.rows .., .scal e y] | some .mul, [b, a], [.scal e y, .rows ..] =>
+      if e.isLit 1 && !C.tracked cs b then pure [(a, .rows o w ds (xd + y))] else fail
     | some _, [a], [.rows _ _ es x] =>
       let some k := point fn | fail
       if x == 0 then pure [(a, .rows o w (ds.zipWith k.pull es) xd)] else fail
     | _, _, _ => fail
-  | .rows _ _ ds xd, .ein _ args => args.filterMapM fun a => do
+  | .rows _ _ ds xd, .ein ls args => args.filterMapM fun a => do
     if !C.tracked cs a then return Option.none
     let .row v _ _ := cs.getD a default | throw s!"{C.g.out}: a gradient outside the program"
-    let q ← liftE C.param
+    let (q, _, _) ← liftE (C.block ls args a (other args a) v false)
     let k ← E.const q
     let mt ← E.mats q ds.size
     let s ← liftE (sigma C.c C.g q)
@@ -1199,14 +1220,14 @@ def send (cs : Array Cls) (n : Nat) (dy : Cot) : m (List (Nat × Cot)) := do
     let q ← liftE C.param
     let e := synthesise (← E.block q C.g.out ds.size) (← E.const q) ds
     pure (some (a, .row w e (xd + (← liftE (sigma C.c C.g q)))))
-  | .row _ d xd, .ein _ args => args.filterMapM fun a => do
+  | .row _ d xd, .ein ls args => args.filterMapM fun a => do
     if !C.tracked cs a then return Option.none
     if let .band o es _ := cs.getD a default then
       let q ← liftE C.param
       let xs ← analyse E es.size (← E.block q C.g.out es.size) (← E.const q) d
       return some (a, .band o xs (xd + (← liftE (sigma C.c C.g q)) + 1))
     if let .rows o w es _ := cs.getD a default then
-      let q ← liftE C.param
+      let (q, _, _) ← liftE (C.block ls args a (other args a) w true)
       let k ← E.const q
       let mt ← E.mats q es.size
       let s ← liftE (sigma C.c C.g q)
@@ -1569,7 +1590,7 @@ theorem rsqrt (cs a) : lift (C.rsqrtArg cs e.positive a) =
   commute
 
 theorem node (fw cs n) : lift (C.node e fw cs n) = C.node (entries σ e) fw cs n := by
-  unfold Ctx.node Ctx.leafParam Ctx.einRow Ctx.einRows Ctx.einSel Ctx.einBand Ctx.co Ctx.coRow Ctx.act
+  unfold Ctx.node Ctx.leafParam Ctx.einRow Ctx.einBlock Ctx.einRows Ctx.einSel Ctx.einBand Ctx.co Ctx.coRow Ctx.act
   commute rsqrt analyse emitBlocks
 
 theorem send (cs n dy) : lift (C.send e cs n dy) = C.send (entries σ e) cs n dy := by
