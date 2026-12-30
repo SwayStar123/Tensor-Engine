@@ -188,6 +188,37 @@ private theorem broadcastValue_eq {x : Exp} (hc : x.Canon) {m : Option Exp} (hle
     · rw [broadcastValue, Exp.get_max]
       exact le_max_right _ _
 
+/-- At fixed training inputs, the two admissible tables give different exponents for the actual
+    expression, regardless of spelling. Neither table is evidence about the realized network. -/
+theorem trainingMeanGap_sound {env : Env} {axis : String} {e : Expr} {x y : Exp}
+    (h : Core.Cert.trainingMeanGap axis env e = some (x, y)) :
+    env.ctx.assumptions.gradientScale = "training" ∧
+    (broadcastMeanOf env.op env.ctx.assumptions).run' {} = .ok (some Exp.one) ∧
+    (broadcastMeanOf env.op { env.ctx.assumptions with gradientScale := "init" }).run' {} = .ok none ∧
+    (eval env e).run' {} = .ok [x] ∧
+    (eval (env.withMeans [(env.op.outputName, none, false)]) e).run' {} = .ok [y] ∧
+    y.get axis < x.get axis ∧
+    ¬ ∃ r : Exp, ∀ ms m, (broadcastMeanOf env.op (env.withMeans ms).ctx.assumptions).run' {} = .ok m →
+      (∀ d ∈ m, d.le Exp.one = true) → (eval (env.withMeans ms) e).run' {} = .ok [r] := by
+  dsimp only [Core.Cert.trainingMeanGap] at h
+  split at h <;> try contradiction
+  next gs =>
+    split at h <;> try contradiction
+    next u v hm hi hu hv =>
+      split at h <;> try contradiction
+      next gap =>
+        cases h
+        refine ⟨eq_of_beq gs, hm, hi, hu, hv, gap, ?_⟩
+        rintro ⟨r, hr⟩
+        let absent := [(env.op.outputName, (none : Option Exp), false)]
+        have ha : (broadcastMeanOf env.op (env.withMeans absent).ctx.assumptions).run' {} = .ok none := by
+          simp only [absent, Env.withMeans, broadcastMeanOf, List.find?_cons, beq_self_eq_true]
+          rfl
+        have h₁ := hu.symm.trans (hr env.ctx.assumptions.broadcastMeans _ hm (by simp [Exp.le, Exp.one]))
+        have h₂ := hv.symm.trans (hr absent _ ha (by simp))
+        exact gap.ne (congrArg (fun z : Exp => z.get axis)
+          (List.cons.inj (Except.ok.inj (h₂.trans h₁.symm))).1)
+
 /-- Even if the bound reading was absent at init, replacing the mean table by any that resolves the
     use to none or at most 1 leaves exactly the independent term. -/
 theorem meanFree_every {env : Env} {t b : Expr} (h : meanFree env t b = true)
@@ -411,7 +442,13 @@ private def broadcastChecks : Bool := Id.run do
   let grows := pick (.ite (.strIn (.var .gradientScale) ["init"]) (.sum i i) i)
   let hidden := Expr.ite (.flag .hasParam) (.var .stackDepth) .unit
   let large := { trained with ctx.assumptions.broadcastMeans := [("y", some [("width", 1)], true)] }
-  return check env (pick i) == ("ok", true) &&
+  -- Swap the sum, reverse the maximum, then shift both endpoints by a common factor.
+  let choose (u v : Expr) := Expr.ite (.absent m) .unit (.maxOf (.cat u v))
+  let shifted := Expr.sum i m
+  let gap (e : Expr) := trainingMeanGap c.axis trained e == some ([("width", 2)], Exp.one)
+  return gap (choose (.sum m i) .unit) && gap (choose .unit shifted) &&
+    trainingMeanGap c.axis trained (.sum i (choose shifted .unit)) == some ([("width", 4)], [("width", 2)]) &&
+    check env (pick i) == ("ok", true) &&
     check env (pick v) == ("unstated premise", false) &&
     check env shared == ("broadcast mean", false) && check trained shared == ("broadcast mean", false) &&
     check trained (alt v) == ("unstated premise", false) &&

@@ -55,6 +55,19 @@ def Cert.gain (c : Cert) (k : Rat) (t : Exp) : Option Rat :=
     some (t.get c.axis)
   else none
 
+/-- Return the singleton exponents at a unit training mean and at absence, holding training inputs fixed,
+    if the table hides that mean at init and the first exponent is greater on this axis. Otherwise return none. -/
+def trainingMeanGap (axis : String) (env : Env) (e : Expr) : Option (Exp × Exp) :=
+  let a := env.ctx.assumptions
+  let absent := { env with ctx.assumptions.broadcastMeans := [(env.op.outputName, none, false)] }
+  if a.gradientScale == "training" then
+    match (broadcastMeanOf env.op a).run' {}, (broadcastMeanOf env.op { a with gradientScale := "init" }).run' {},
+        (eval env e).run' {}, (eval absent e).run' {} with
+    | .ok (some []), .ok none, .ok [x], .ok [y] =>
+      if y.get axis < x.get axis then some (x, y) else none
+    | _, _, _, _ => none
+  else none
+
 /-- A rule expression's terms in `env`, the claims they read and the premises they rest on: every branch fixed by a
     bound field or a fact the core decides, every claim's premises stated (`restsOn`) and every reading attained
     (`witnesses`), so the terms bound the result from both sides. No term: nothing read. -/
@@ -66,8 +79,14 @@ def rowRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direction :
     throw (Rejection.mk "symbolic branch" s!"the {direction} rule of {env.op.kind} compares an unknown")
   let ts ← ((eval env taken).run' {}).mapError .other
   if let some item := (chosen ++ taken.decided env own false).find? fun item => !c.acceptsDecided (label item) then
-    throw (Rejection.mk (label item)
-      s!"the {direction} rule of {env.op.kind} reads {item}, decided by the engine: no core fact checker")
+    let why := s!"the {direction} rule of {env.op.kind} reads {item}, decided by the engine: no core fact checker"
+    if Var.decided env own .broadcastMean == some item then
+      if let some (x, y) := trainingMeanGap c.axis env e then
+        throw (Rejection.mk (label item)
+          (why ++ ". The table resolves to a unit mean at training and absence at init. " ++
+           s!"Evaluating at fixed training inputs on {c.axis}: unit mean {x.get c.axis} > absent {y.get c.axis}; " ++
+           "no single value holds across all admissible mean tables (trainingMeanGap_sound)."))
+    throw (Rejection.mk (label item) why)
   let some used := (usedExpr env [] taken).all | throw (.other s!"{g.out}: cannot resolve a gain helper's claims")
   let claims := (branchClaims branches ++ used).eraseDups
   let bands ← Spectral.checkedReading c j pass claims
