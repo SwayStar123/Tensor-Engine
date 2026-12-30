@@ -59,6 +59,8 @@ PASSES = ("forward", "backward", "gradient")    # the master theorem routes: ini
 BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "sx ", "sstated ", "pin ", "point ", "given ", "stated ",
          "decided ")
 STEP_KINDS = ("grad", "lr", "eps", "wd")     # the step coefficients a certificate states (`coef` lines, `Core/StepCoef.lean`)
+DECIDED = frozenset({"decided"})      # a what-if accepting every decision of the engine's Python
+TRUSTED = frozenset({"trusted"})      # a what-if accepting every Python analysis the core reads (`Core/Trust.lean`)
 
 
 @dataclass(frozen=True)
@@ -795,9 +797,10 @@ def entries(text: str) -> dict[int, Fraction]:
     return {} if text == "-" else {int(i): Fraction(q) for i, q in (e.split(":") for e in text.split(","))}
 
 
-def redual(emitted: list[Emitted], accept: frozenset = frozenset()) -> list[Emitted]:
+def redual(emitted: list[Emitted], accept: frozenset = TRUSTED) -> list[Emitted]:
     """List the rows the core justifies in place of rejected ones, then re-solve over accepted rows, repeating
-    downstream as earlier duals justify new pins."""
+    downstream as earlier duals justify new pins. By default over the rows justified with Python's analyses read as
+    sent (`TRUSTED`): the strict check then names those a verdict rests on."""
     if not core.available():
         return emitted
     previous = {}
@@ -950,8 +953,6 @@ def _names(text: str) -> tuple[str, ...]:
     return () if text == "-" else tuple(_decode(n) for n in text.split(","))
 
 
-DECIDED = frozenset({"decided"})      # a what-if accepting every decision of the engine's Python
-TRUSTED = frozenset({"trusted"})      # a what-if accepting every Python analysis the core reads (`Core/Trust.lean`)
 
 
 def what_if_head(accept: frozenset) -> str:
