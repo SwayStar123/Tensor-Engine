@@ -107,12 +107,24 @@ def step_positions(graph, *, stated: list[Stated] | None = None) -> frozenset[st
     """
     from .defn.copy import broadcasts
     from .primitives import of
+    from .primitives.base import own_counts
     from .provenance import broadcast_axes, member_axes
 
     if not core.available():
         return None
-    tokens, indirect, broadcast = set(graph.positions.axes | graph.counts.seq.axes), set(), set()
+    external = graph.positions.axes | graph.counts.seq.axes
+    for _, scale in graph.counts.position_extents.values():
+        if not is_mono(scale):
+            return None
+        external.update(scale.axes)
+    indirect, broadcast = set(), set()
     for op in graph.ops:
+        if of(op).contracts_pairs(op):
+            counts = own_counts(op)       # the declared positions, before any mask
+            for scale in (counts.queries, counts.keys):
+                if not is_mono(scale):
+                    return None
+                external.update(scale.axes)
         for k, source in broadcasts(op, structural.term_for(of(op), op)):
             size = op.output.dims[k].size
             if source is not None:        # a packed repetition adds only its copy digit
@@ -144,9 +156,10 @@ def step_positions(graph, *, stated: list[Stated] | None = None) -> frozenset[st
             for k in broadcast_axes(op, linked):
                 uses -= op.output.dims[k].size
                 broadcast.add((op.output, k))
-        tokens |= uses.axes
+        external.update((uses - graph.batch).axes)
+    tokens = external | graph.batch.axes
     # D / B already accounts for one batch factor, not also a repeat growing with B.
-    repeats = indirect | graph.positions.axes | graph.counts.seq.axes | {
+    repeats = indirect | external | {
         a for t, k in broadcast for a in t.dims[k].size.axes}
     if indirect - tokens or "batch" in repeats:
         return None
