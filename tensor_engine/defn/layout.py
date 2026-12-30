@@ -170,11 +170,14 @@ def result_placement(op, defn, *, bind_keys=False):
 @memo.scope()
 def require_pair_layouts(graph):
     """Replay full-pair obligations on the live operands, including after pruning and stream redirection."""
+    from .. import core
     from ..primitives import of
     from ..primitives.base import KEPT, MASKED, NARROWED, key_position_count, visible_keys
     from .program import require
     if not any(op.pair_slots for op in graph.ops):
         return
+    require(core.available(), term.Input((), 0), core.UNAVAILABLE.name + ": cannot replay the bound pair domain")
+    live = set()
     token = sequence_sources.set(set())
     try:
         for op in graph.ops:
@@ -182,6 +185,9 @@ def require_pair_layouts(graph):
             keys = _keys(term.placement(op.output))
             if not op.pair_slots and not any(inputs) and not keys:
                 continue
+            require(op.output.producer is op and graph.tensors.get(op.output.name) is op.output
+                    and all(x in live for x, slots in zip(op.inputs, inputs) if slots),
+                    term.Input((), 0), "the live producer of each bound pair")
             definition = _live_ports(op, graph.counts.seq)
             out = definition.out
             require(op.counts is graph.counts and key_position_count(op) is None, out,
@@ -198,6 +204,8 @@ def require_pair_layouts(graph):
                         "the executed pair contraction over a nonempty feature suffix")
                 for x in op.inputs:
                     dense_sequence(x, out, graph.counts)
+            if keys:
+                live.add(op.output)
     finally:
         sequence_sources.reset(token)
 

@@ -163,8 +163,9 @@ def test_pair_key_bound_cannot_substitute_equal_growth_for_the_finite_count():
         g.define(product, [x, memory], "wrong")
 
 
-def test_pair_certificate_cannot_ignore_hidden_entries_made_finite():
+def test_pair_certificate_cannot_ignore_hidden_entries_made_finite(monkeypatch):
     import torch
+    from tensor_engine import core
     from tensor_engine.lipschitz import certify
     from tensor_engine.torch_model import GraphModel, Shape
     from tests.generality_probes import scores
@@ -179,6 +180,14 @@ def test_pair_certificate_cannot_ignore_hidden_entries_made_finite():
     g.stop_gradient(masked, "held")
     model = GraphModel(g, None, {}, Shape({"d": 1}, {}, {}))
     assert "held" in certify(model, 2, {"x": .5}).tensors
+    with monkeypatch.context() as patch:
+        patch.setattr(masked, "producer", s.producer)
+        with pytest.raises(DerivationError, match="live producer"):
+            certify(model, 2, {"x": .5})
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "_LIB", None)
+        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+            certify(model, 2, {"x": .5})
     y = g.act(masked, "tanh", "released")
     model = GraphModel(g, None, {}, Shape({"d": 1}, {}, {}))
     data = torch.full((1, 2, 1), .5)
@@ -336,6 +345,8 @@ def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):
         with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
             g.define(t.Defn(expr), inputs, "unverified")
     assert tuple(g.ops) == before
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        derive_for(g, ADAM)
 
 
 @pytest.mark.parametrize("op", ["gain", "bias", "lerp", "norm"])
