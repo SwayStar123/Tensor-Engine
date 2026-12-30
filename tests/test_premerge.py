@@ -412,7 +412,7 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
     """The warm map must cover the independent oracle's changed branch, even on a nested hit."""
     import tempfile
     from pathlib import Path
-    from tests.plants.map_changes import CROSS, LOCAL, SAME
+    from tests.plants.map_changes import CROSS, LOCAL, SAME, TRANSIENT
 
     suite = tmp_path / "suite"
     suite.mkdir()
@@ -463,6 +463,16 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
         (root / "pkg/new.py").touch()
         (root / "entries/node").unlink()
         (root / "entries/node").mkdir()
+        alias = root / "alias"
+        for directory in ("flags", "links", "new"):
+            (alias / directory).mkdir(parents=True)
+        (alias / "target").touch()
+        (alias / "flags/current").symlink_to("../target")
+        for name in ("a", "b", "plain"):
+            (alias / name).write_text("b" if name == "b" else "a")
+        (alias / "links/current").symlink_to("../a")
+        (alias / "new/current").symlink_to("../b")
+        (alias / "view").symlink_to("links/current")
         results = []
         for phase in ("warm", "off"):
             for name in ("raw", "data", *SAME):
@@ -470,6 +480,7 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
             if phase == "off":
                 (root / "a/data").unlink()
             files = [unit(case, f"consume({case!r}, monkeypatch)") for case in CROSS]
+            files.extend(unit(case, f"derive({case!r})") for case in TRANSIENT)
             for case in LOCAL:
                 if phase == "warm":
                     files.append(unit(f"fill_{case}", f"prepare({case!r}, monkeypatch)"))
@@ -485,6 +496,13 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
             print(case, "needed", sorted(needed), "warm", "*" if "*" in warm[name] else sorted(needed.intersection(warm[name])))
             if "*" not in warm[name] and (lost := needed.difference(warm[name])):
                 missing[case] = sorted(lost)
+        for case in TRANSIENT:
+            name = f"test_{case}.py"
+            # The off worker also writes and restores, so it may itself have '*'.
+            assert "AGENTS.md" in off[name]
+            print(case, "off read AGENTS.md; warm", sorted({"*", "AGENTS.md", "CLAUDE.md"}.intersection(warm[name])))
+            if not {"*", "AGENTS.md"}.intersection(warm[name]):
+                missing[case] = ["AGENTS.md"]
         assert not missing, missing
         for path in faults:
             assert "*" in cold[Path(path).name]

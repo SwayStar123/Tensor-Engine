@@ -9,10 +9,11 @@ from pathlib import Path
 
 from tensor_engine import ADAM, Graph
 from tensor_engine.model_zoo.models import mlp
-from tests import derive_cache, disk_cache, read_stamp
+from tests import cached, derive_cache, disk_cache, read_stamp
 from tests.plants.map_mode import File, listing, read, threaded
 
 PLANTS = {}
+TRANSIENT = ("link", "hop", "plain")
 CROSS = ("hidden", "discovery", "entry_type")
 LOCAL = ("bytes", "memo", "cwd", "absolute")
 SAME = ("same", "restore", "property", "ephemeral", "rename", "handle", "replace")
@@ -41,7 +42,50 @@ def relative(root):
     return Path(root.name) / "b/data"
 
 
+def is_directory(path):
+    with os.scandir(path) as entries:
+        return next(entries).is_dir()
+
+
+scan = cached.cache(is_directory)
+readers = {case: functools.cache(read) for case in ("hop", "plain")}
+
+
+def transient_change(case, root):
+    """The off worker performs the same temporary change, bypassing only the memos."""
+    off = os.environ["PHASE"] == "off"
+    if case == "link":
+        inspect = is_directory if off else scan
+        assert not inspect(root / "flags")
+        target = root / "target"
+        target.rename(root / "save")
+        target.mkdir()
+        try:
+            return inspect(root / "flags")
+        finally:
+            target.rmdir()
+            (root / "save").rename(target)
+    reader = read if off else readers[case]
+    path = root / ("view" if case == "hop" else "plain")
+    assert reader(path) == "a"
+    if case == "hop":
+        (root / "links").rename(root / "old")
+        (root / "new").rename(root / "links")
+        try:
+            return reader(path) == "b"
+        finally:
+            (root / "links").rename(root / "new")
+            (root / "old").rename(root / "links")
+    path.write_text("b")
+    try:
+        return reader(path) == "b"
+    finally:
+        path.write_text("a")
+
+
 def changed(case, root):
+    if case in TRANSIENT:
+        return transient_change(case, root / "alias")
     if case == "control":
         return False
     if case == "hidden":
