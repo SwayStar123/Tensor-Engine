@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import struct
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -13,7 +14,7 @@ from urllib.parse import quote
 import pytest
 
 from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, claims, core, derive_for, measurable,
-                           param_geometry, parameterize, provenance, rules, solve)
+                           param_geometry, parameterize, provenance, rulecheck_fields, rules, solve, term_witness)
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Decided, Decision, Structure,
                                       attained_divisors)
 from tensor_engine.calculus import SGD, SHAMPOO, Chain, Identity, MemoryClass
@@ -3263,3 +3264,70 @@ def test_refused_bank_cannot_supply_an_unbound_training_power():
         assert edited != forged.text
         with pytest.raises(core.CoreError, match="digest"):
             certificate.check([replace(forged, text=edited)], certificate.TRUSTED)
+
+
+
+def _bound_terms(edit=None) -> dict:
+    """The core's term binding (`term-bind`) of mlp's certificate, each line through ``edit(graph, line)``."""
+    derivation, emitted = _emitted()
+    lines = emitted.text.split("\n")
+    return term_witness.bindings("\n".join(lines if edit is None else (edit(derivation.graph, l) for l in lines)))
+
+
+def _first(graph, kind: str) -> int:
+    return next(i for i, op in enumerate(graph.ops) if op.kind == kind)
+
+
+def _field_edit(kind: str, key: str, change):
+    """An edit of the first ``kind`` op's ``key`` field, its decoded value through ``change``."""
+    def edit(graph, line):
+        if not line.startswith(f"op {_first(graph, kind)} "):
+            return line
+        old = re.search(rf" {key}=(\S+)", line).group(1)
+        return line.replace(f" {key}={old}", f" {key}={rulecheck_fields.token(change(rulecheck_fields.untoken(old)))}")
+    return edit
+
+
+def _factor_as_three(wire: str) -> str:
+    """The last value token `f` (the factor leaf: the node values close the wire) read as the constant 3."""
+    tokens = wire.split(" ")
+    k = len(tokens) - 1 - tokens[::-1].index("f")
+    return " ".join([*tokens[:k], "c", "3", "1", *tokens[k + 1:]])
+
+
+def _moved_output(graph, line):
+    """The first act op's witnessed output, its first entry moved by 1."""
+    if not line.startswith(f"wit {_first(graph, 'act')} "):
+        return line
+    y = re.search(r" y=([0-9A-F]{16})", line).group(1)
+    moved = struct.pack(">d", struct.unpack(">d", bytes.fromhex(y))[0] + 1).hex().upper()
+    return line.replace(f" y={y}", f" y={moved}")
+
+
+DIFFERS = "its output differs from its kernel's"
+TERM_PLANTS = {     # edit, the kind of the op it plants at, the projection it unbinds
+    "constant": (_field_edit("linear", "vt", _factor_as_three), "linear", "vt"),
+    "function": (_field_edit("act", "vt", lambda w: w.replace(" relu ", " tanh ")), "act", "vt"),
+    "program": (_field_edit("act", "prog", lambda p: p.replace(" relu ", " tanh ")), "act", "prog"),
+    "witness": (_moved_output, "act", "vt"),
+}
+
+
+@needs_core
+def test_every_mlp_term_and_program_binds_to_its_kernels_witness():
+    """`Core/TermBind`: each op's valued term and scalar program equal its executed kernel's witnessed output and
+    gradients (the clean case of `TERM_PLANTS`)."""
+    bound = _bound_terms()
+    assert bound["vt"] and bound["prog"] and set(bound["vt"].values()) | set(bound["prog"].values()) == {"ok"}, bound
+
+
+@needs_core
+@pytest.mark.parametrize("plant", TERM_PLANTS)
+def test_a_term_that_is_not_its_kernel_at_the_witness_is_unbound(plant):
+    """A changed constant (a linear's factor leaf as 3), function (relu as tanh) or program, or a witnessed output
+    moved, leaves that op's term (or program) unbound with the value that differs; every other op stays bound."""
+    edit, kind, key = TERM_PLANTS[plant]
+    i = _first(_emitted()[0].graph, kind)
+    bound = _bound_terms(edit)
+    assert bound[key][i] == DIFFERS
+    assert set(bound[key].values()) - {DIFFERS} == {"ok"} and list(bound[key].values()).count(DIFFERS) == 1

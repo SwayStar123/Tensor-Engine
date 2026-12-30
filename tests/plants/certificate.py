@@ -5,16 +5,22 @@ import re
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
+from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import quote
 
+import torch
+
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields, solve,
-                           torch_bridge)
+                           term_witness, torch_bridge)
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_TRAINING_GRADIENT_SUM,
                                        DEPTH_TIED_BLOCKS, GAUSSIAN_INIT_DRAWS, RANDOM_BACKWARD_INDEPENDENCE,
                                        GradientScale, non_lazy_tensor)
 from tensor_engine.claims import solver_certificates as sc
+from tensor_engine.defn import term
+from tensor_engine.defn.run import _Value
 from tensor_engine.exponents import Envelope, Mono
+from tensor_engine.graph import DENSE
 from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
 from tensor_engine.model_zoo import models as M
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
@@ -1101,6 +1107,33 @@ def _wire(fault=None):
     return trainer.wire(d, optimizer, rules)
 
 
+def _laid(labels):
+    """A value over labels a, b laid out over ``labels``."""
+    a, b = term.Label("a", term.FEATURE), term.Label("b", term.FEATURE)
+    pick = {"a": a, "b": b}
+    return term_witness._laid(_Value(torch.zeros(2, 3), [(a, 1), (b, 1)]), [pick[n] for n in labels])
+
+
+def _extents(fault: str = ""):
+    """The extents of labels a, b over two nodes: one holding a at 2, b at 3 (packed into two axes where ``fault`` is
+    `packed`), the other a at 3 (`broadcast`) or 2; label c no node holds (`missing`) or none asked."""
+    a, b, c = (term.Label(n, term.FEATURE) for n in "abc")
+    values = {"x": _Value(torch.zeros(2, 3), [(a, 1), (b, 2 if fault == "packed" else 1)]),
+              "y": _Value(torch.zeros(3 if fault == "broadcast" else 2), [(a, 1)])}
+    return term_witness._extents(SimpleNamespace(value=values.get), ["x", "y"],
+                                 [a, b, c] if fault == "missing" else [a, b], True)
+
+
+def _regrouped():
+    """x over d regrouped as (h, k) and as (h, k, m): d is 4 by one and 8 by the other."""
+    g = Graph()
+    d, h, k, m = g.dim("d", width=1), g.dim("h", width=1), g.dim("k"), g.dim("m")
+    x = g.input("x", d, encoding=DENSE)
+    g.reshape(x, (h, k), "r1")
+    g.reshape(x, (h, k, m), "r2")
+    return term_witness.sizes(g)
+
+
 PLANTS = {
     "tensor_engine.certificate:emit": Plant(_without_trainer_core, _emit_trainer, raises=core.CoreError, core=True),
     "tensor_engine.certificate:Trainer.wire": tuple(
@@ -1430,6 +1463,13 @@ PLANTS = {
               fired=lambda r: "declared hs=1" in r.stated and _certified(CLEAN)(r),
               silent=lambda r: not any(s.startswith("declared hs=") for s in r.stated), core=True),
     ),
+    "tensor_engine.term_witness:_laid": Plant(lambda: _laid("a"), lambda: _laid("ab"),
+                                              raises=term_witness.Unwitnessed),
+    "tensor_engine.term_witness:_extents": tuple(
+        Plant(lambda f=f: _extents(f), _extents, raises=term_witness.Unwitnessed)
+        for f in ("packed", "broadcast", "missing")),
+    "tensor_engine.term_witness:sizes": Plant(_regrouped, lambda: term_witness.sizes(M.mlp()),
+                                              raises=term_witness.Unwitnessed),
     "tensor_engine.rulecheck_fields:mono": Plant(
         lambda: rulecheck_fields.mono(Envelope(((Mono(), Mono.of(width=1)),))),
         lambda: rulecheck_fields.mono(Mono.of(width=1)), raises=rulecheck_fields.Piecewise),

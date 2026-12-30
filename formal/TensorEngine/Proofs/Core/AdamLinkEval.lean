@@ -1,7 +1,7 @@
 /- Compile Jacobian columns and pair with the incoming cotangent. The
    ordinary Valued reverse sweep is exactly this pairing (vjp_eq). This
-   also specifies real input VJPs for the two missing constructors:
-   closed powers and masked exponentials. -/
+   also specifies real input VJPs for the two constructors a term
+   `evaluable` refuses may hold: closed powers and masked exponentials. -/
 import TensorEngine.Proofs.Core.TermEval
 
 noncomputable section
@@ -61,7 +61,7 @@ def extra (v : Values) (n : Nat) (c : Coord) (x d : ℝ) : Jet :=
     | .how .max,[l] =>
       ⟨(visibleMax (fun i => v a (c.set l i)) (List.range (E.ext l))).getD 0,0,true⟩
     | _,_ => ⟨x,d,true⟩
-  | .co _ "pow" [a,b] => ⟨(v a c).x ^ (v b c).x,0,true⟩
+  | .co _ "pow" [a,b] => if t.evaluable then ⟨x,d,true⟩ else ⟨(v a c).x ^ (v b c).x,0,true⟩
   | .co _ "where" [a,b,u] => ⟨x,d,if nonzero (v a c).x then (v b c).live else (v u c).live⟩
   | .co _ "sub" [a,_] => ⟨x,d,(v a c).live⟩
   | .co _ "exp" [a] => if (v a c).live then ⟨x,d,true⟩ else ⟨0,0,true⟩

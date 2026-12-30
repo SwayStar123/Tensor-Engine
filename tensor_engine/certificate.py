@@ -30,7 +30,7 @@ from fractions import Fraction
 from operator import index
 from typing import TYPE_CHECKING
 
-from . import core, measurable, overlap, primitives, rule_memo, rules, solve
+from . import core, measurable, overlap, primitives, rule_memo, rules, solve, term_witness
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .defn import normalise, reads, term
@@ -58,7 +58,7 @@ if TYPE_CHECKING:
 UNAVAILABLE = "uncertified (core unavailable)"
 PASSES = ("forward", "backward", "gradient")    # the master theorem routes: init rows per pass, init gradients
 BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "sx ", "xw ", "sstated ", "pin ", "point ", "given ",
-         "stated ", "decided ")
+         "stated ", "decided ", "wit ")
 STEP_KINDS = ("grad", "lr", "eps", "wd")     # the step coefficients a certificate states (`coef` lines, `Core/StepCoef.lean`)
 DECIDED = frozenset({"decided"})      # a what-if accepting every decision of the engine's Python
 TRUSTED = frozenset({"trusted"})      # a what-if accepting every Python analysis the core reads (`Core/Trust.lean`)
@@ -191,20 +191,11 @@ def stream_lines(graph) -> list[str]:
             f"{';'.join(token(op.output.name) for op in block.ops)}" for name, block in blocks(graph).items()]
 
 
-def _valued(op: Op) -> tuple | None:
-    """``op``'s valued term's wire and labels (`reads.valued`); none without a term or for one with storage labels,
-    which the wire has no sort for."""
-    defn = term_for(primitives.of(op), op)
-    if defn is None or any(lab.sort == term.STORAGE for t in term.walk(defn.out) for lab in t.labels):
-        return None
-    return reads.valued(op, defn)
-
-
 def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
     """``op``'s valued term (`vt`: `reads.valued`'s wire, the term `Core/NetsorTermCompile.lean` compiles and
-    `Core/SliceParity.lean` reads its slice carries from) and, given ``enc``, its labels' sizes in wire order (`vd`,
-    `_`: no dim)."""
-    valued = _valued(op)
+    `Core/SliceParity.lean` reads its slice carries from, checked against its kernel's witness by `Core/TermBind.lean`)
+    and, given ``enc``, its labels' sizes in wire order (`vd`, `_`: no dim)."""
+    valued = term_witness.valued(op)
     fields = {"vt": "-" if valued is None else token(valued[0])}
     if enc is not None:
         fields["vd"] = "-" if valued is None else ";".join(
@@ -363,7 +354,8 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
     read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key's source is `Core/Trust.lean`'s; `vt` is
     the op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles; `ord` its rank in
     `Graph.canonical_ops`, the op order of the lex order the core derives), then each repeated block and each LP
-    variable's kind and owner."""
+    variable's kind and owner. `emit` adds each op's witness (`term_witness`), against which the core checks `vt` and
+    `prog` (`Core/TermBind.lean`)."""
     lines = []
     graph, a = d.graph, d.assumptions
     axes = ",".join(map(token, sorted(graph.scaling_axes | d.solve_axes))) or "-"
@@ -731,6 +723,7 @@ def emit(run: Callable, optimizer=None, *, trainer: Trainer | None = None) -> tu
         stated = _premise_lines(derivation)
         decided = list(_decisions(derivation, lexes))
         passed = core.passes("\n".join(overlap_lines(graph, zero_params)))
+        witnessed = term_witness.lines(graph, None if trainer is None else trainer.traced.buffers)
         ops = {id(op): i for i, op in enumerate(graph.ops)}
         out = []
         for k, lex in enumerate(lexes):
@@ -752,7 +745,7 @@ def emit(run: Callable, optimizer=None, *, trainer: Trainer | None = None) -> tu
                     "-" if (q := step_values.get((kind, name))) is None else str(q)
                     for kind in ("lr", "eps", "wd")))
                 for name, group in groups.items()}
-            lines = graph_lines(derivation, lex.variables, enc, zero_params, zeros, banks, trainer)
+            lines = graph_lines(derivation, lex.variables, enc, zero_params, zeros, banks, trainer) + witnessed
             binding = trajectory + f" adUnscaled={monos(unscaled, enc)}" if trainer is not None else ""
             lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
                       f"assume {_assume(derivation.assumptions, enc)}{binding}",
