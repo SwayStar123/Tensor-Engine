@@ -275,7 +275,8 @@ theorem outerPL_star {c : Cfg} {e : NonSmooth.PExpr 1} (hc : RegA c) (he : e.WF)
   · obtain ⟨L, hL⟩ := hO (AdamBatch.AsNet.h2T (toBatch c) ⟨0, one_pos⟩) () t
     have hF : AdamBatch.Fstar (toBatch c) T t 0 = AdamBatch.AsNet.ofPair (e := e) (AdamBatch.Fstar (toBatch c) T)
         (AdamBatch.Gstar (toBatch c) T) (AdamBatch.AsNet.h2T (toBatch c) ⟨0, one_pos⟩) () t :=
-      funext fun x => (AdamBatch.AsNet.ofPair_h2 _ _ _ t x).symm
+      funext fun x => (AdamBatch.AsNet.ofPair_h2 (e := e) (AdamBatch.Fstar (toBatch c) T)
+        (AdamBatch.Gstar (toBatch c) T) ⟨0, one_pos⟩ t x).symm
     refine ofB_pl (L := L) ?_
     rw [hF]
     exact hL
