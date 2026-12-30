@@ -13,7 +13,8 @@ from tests.plants.map_mode import File, read, threaded
 PLANTS = {}
 CROSS = ("hidden", "discovery", "entry_type")
 LOCAL = ("bytes", "memo", "cwd", "absolute")
-SAME = ("same", "restore", "property")
+SAME = ("same", "restore", "property", "ephemeral", "rename")
+
 # Distinct wrappers: one stale history must not make a different fault pass.
 @functools.cache
 def absolute(path):
@@ -108,12 +109,26 @@ def same_bucket(case):
         owner = File(path)
         def reader(path):
             return owner.text
+    elif case == "ephemeral":
+        reader = functools.cache(read)
     else:
         reader = within[case]
+    if case == "rename":
+        live, saved = path.parent / "a", path.parent / "away"
+        assert reader(live / "data") == "a"
+        live.rename(saved)
+        try:
+            reader(live / "data")
+        except FileNotFoundError:
+            assert (read_stamp.REPO / "AGENTS.md").read_bytes()
+        finally:
+            saved.rename(live)
+        return
     assert reader(path) == "a"
     path.write_text("b")
     if reader(path) == "b":
         assert (read_stamp.REPO / "AGENTS.md").read_bytes()
+    del reader
     if case == "restore":
         path.write_text("a")
 

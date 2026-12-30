@@ -339,6 +339,10 @@ def resident_hit(tmp_path, monkeypatch, data):
     assert "added" not in shared(data)
     assert list(tmp_path.rglob("*.pkl"))
     data.path.with_name("added").touch()
+    # Same owner: the stale dictionary survives the outer miss. Even restoring the
+    # directory before teardown must not leave the consumer with an exact record.
+    if "added" in shared(data):
+        (read_stamp.REPO / "AGENTS.md").read_bytes()
     assert "added" in shared(File(data.path))
     data.path.with_name("added").unlink()
 
@@ -902,6 +906,7 @@ def dangling(path, root, monkeypatch):
     path.symlink_to(path.with_name("absent"))
     assert direct(path) == via(path) == open_result(path) != missing
     path.unlink()
+
 
 @contextmanager
 def isolated_collection_fault():

@@ -379,6 +379,8 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     assert {"tensor_engine/solve.py", "docs/todo.md", "README.md", "tests/slope_null.py"} <= off
     for case in ("forked", "child", "nested", "raw_alias", "failure", "unknown", "scoped", "threaded", "delegated", "root_change", "invalidations"):
         assert "*" in units[f"test_{case}.py"]
+    assert "*" in units["test_resident.py"]
+    assert "*" in units["test_disk.py::test_hit"]
     assert "README.md" in units["test_prefix.py"]
     assert cold == off
     assert warm == off == no_lines
