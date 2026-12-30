@@ -197,6 +197,10 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     (suite / "test_one.py").write_text(shared + "def test_one(table):\n" + unit_of + memo)
     (suite / "test_two.py").write_text(shared + "def test_two():\n" + unit_of)
     (suite / "test_three.py").write_text(shared + "def test_three():\n" + memo)     # hits test_one's entry
+    (suite / "test_w0.py").write_text("from tests.plants.map_mode import reading\ndef test_fill(): assert reading() > 0\n")
+    for i, mode in enumerate(("cold", "warm", "plant", "off"), 1):
+        (suite / f"test_w{i}.py").write_text("from tests.plants.map_mode import probe\n"
+                                           f"def test_run(monkeypatch): probe({mode!r}, monkeypatch)\n")
     records = tmp_path / "records"
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.map_mode",
                            "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO, text=True,
@@ -208,6 +212,12 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     assert "tests/schedule.py" in one and "tests/schedule.py" in two
     assert "tests/child_process.py" in one and "tests/child_process.py" not in two
     assert "tests/slope_null.py" in one and "tests/slope_null.py" in three
+    cold, warm, plant, off = (next(set(deps) for unit, deps in data["units"].items() if unit.endswith(f"test_w{i}.py"))
+                              for i in range(1, 5))
+    assert {"tensor_engine/solve.py", "docs/todo.md", "tests/slope_null.py"} <= off
+    assert cold == off
+    assert warm == off
+    assert {"tensor_engine/solve.py", "docs/todo.md", "tests/slope_null.py"} <= off - plant
 
 
 def test_a_read_outside_any_unit_is_its_reading_modules(monkeypatch):
