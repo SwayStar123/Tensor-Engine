@@ -2,10 +2,9 @@
 claims, pinned at the versions of `requirements-corpus.txt`. Each model's lint findings (kind, parameters) and a pinned
 part of some reasons. A case listed in `FOCUS` pins only the kinds it demonstrates.
 
-Demo cases whose findings would repeat another's are not traced: ``hf_olmoe_experts`` / ``hf_olmoe_normalized_experts``
-(the raw / normalised softmax routers, asserted by the Qwen3 cases, beside OLMoE's own findings, asserted by
-``hf_olmoe``) and ``hf_glm4_moe`` (``hf_glm4_moe_experts``' configuration without the experts axis, whose findings include
-all of its). Both SD3 tables are traced to check their projection gradients."""
+Normalised OLMoE pins two down_proj findings absent from Qwen3. The raw OLMoE router uses Qwen3's router findings.
+``hf_glm4_moe`` is not traced: ``hf_glm4_moe_experts`` includes all its findings. Both SD3 tables are traced to check
+their projection gradients."""
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
@@ -108,8 +107,8 @@ DENSE = tuple(sorted(("model.lm_head.weight", MOE + "embed_tokens.weight", MOE +
                                    "v_proj.weight")))))))
 
 
-def undetermined(dense, members):
-    return [("undetermined", params, f"{field}: duration exponent not asserted") for params in (dense, members)
+def undetermined(*groups):
+    return [("undetermined", params, f"{field}: duration exponent not asserted") for params in groups
             for field in ("lr", "weight_decay")]
 
 
@@ -117,7 +116,8 @@ STARVED = "falls as experts^-1, and these rules do not follow it: `training=` le
 
 
 def raw_experts(*one_sided):
-    return [MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")),
+    return [("unchecked", (), "residual stream gradients diverge (derived)"),
+            MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")),
             ("starved", EXPERTS, STARVED), *one_sided, *MOE_GAUGES, *QK_NORM_GAUGES,
             *undetermined(tuple(sorted((*DENSE, ROUTER))), EXPERTS)]
 # the routed write's fixed multiplier 1 where the derived one is L^-1 (the depth budget), carried by down_proj
@@ -127,9 +127,15 @@ ROUTE_PLACEMENT = ("gauge", (MOE_LAYER + "mlp.experts.down_proj",))
 ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
 
 
-def normalized_experts(*one_sided):
+DOWN_PROJ_CHANGES = [
+    ("undetermined", (EXPERTS[0],), f"{EXPERTS[0]} are not shown to learn: the attained {change} change "
+                                    "does not reach their scale")
+    for change in ("own", "total")]
+
+
+def normalized_experts(*one_sided, down_proj=()):
     return [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *one_sided, *ROUTED_GAUGES, *QK_NORM_GAUGES,
-            *undetermined(DENSE, (*EXPERTS, ROUTER))]
+            *undetermined(DENSE), *down_proj, *undetermined((*EXPERTS, ROUTER))]
 # the linears whose fan-in grows with width (the embedding's is the fixed vocabulary); the gauges are hf_llama's
 LLAMA_WIDE = ["model.lm_head.weight", *(LLAMA_LAYER + p + ".weight" for p in (
     "mlp.down_proj", "mlp.gate_proj", "mlp.up_proj", "self_attn.k_proj", "self_attn.o_proj", "self_attn.q_proj",
@@ -192,11 +198,13 @@ EXPECTED = {
     "hf_gpt2": [GPT2_REDUNDANT],
     "hf_mixtral": [MARGIN, MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
         "input_layernorm.weight", "mlp.experts.down_proj",
-        *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2]],
+        *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2],
+        *DOWN_PROJ_CHANGES],
     "hf_qwen3_moe": [MARGIN, QK_NORM_ONE_SIDED, *ROUTED_GAUGES, *QK_NORM_GAUGES],
     "hf_olmoe": [OLMOE_PADDING, MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
     "hf_qwen3_moe_experts": raw_experts(QK_NORM_ONE_SIDED),
     "hf_qwen3_moe_normalized_experts": normalized_experts(QK_NORM_ONE_SIDED),
+    "hf_olmoe_normalized_experts": [OLMOE_PADDING, *normalized_experts(down_proj=DOWN_PROJ_CHANGES)],
     # MLA: the latent's norm gain against kv_b_proj, the shared rotary key part with kv_b_proj against q_proj
     "hf_deepseek_v3": sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj")),
     "hf_glm4_moe_experts": SIGMOID_EXPERTS,
@@ -322,13 +330,12 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
             assert deviation(vector, per_layer, only=p) > control, (vector, p)
 
 
-# the untraced cases of `CASES` against the traced case whose router findings they repeat (module docstring)
-TWINS = {"hf_olmoe_experts": "hf_qwen3_moe_experts", "hf_olmoe_normalized_experts": "hf_qwen3_moe_normalized_experts"}
+TWINS = {"hf_olmoe_experts": "hf_qwen3_moe_experts"}
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("name", ["hf_qwen3_moe_experts", "hf_qwen3_moe_normalized_experts", "hf_glm4_moe_experts",
-                                  "hf_glm4_moe_raw_experts", *TWINS])
+                                  "hf_glm4_moe_raw_experts", *TWINS, "hf_olmoe_normalized_experts"])
 def test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_router_dense(name):
     """On the real model (float64, 8 experts): the router's logits of the unselected experts get a gradient at every
     position, relative to the selected ones', exactly where `test_lint_demo` finds the router not starved
