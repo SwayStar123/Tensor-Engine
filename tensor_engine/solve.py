@@ -11018,8 +11018,10 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
             del bounds[mark:]
         if sweeping():
             raise NotUniform(f"the exact least fixed point refused inside a swept step: {error}") from None
-        if not (capped or isinstance(error, (Diverges, Jumps))):    # refused, not derived: a plain sweep from below
-            try:                                                    # that reaches a fixed point reaches the least
+        # refused, not derived: the first loop's chain from no gradient goes on, a block deeper per sweep; a state the
+        # sweep maps to itself is every deeper block's gradient, monotone map or not (then not always the least)
+        if not (capped or isinstance(error, (Diverges, Jumps))):
+            try:
                 for _ in range(MAX_STREAM_ITERATIONS):
                     _, grad, centered, reads, updated = sweep(streams)
                     if updated == streams:
@@ -11273,7 +11275,8 @@ def _record_falls(ctx, tensors: list[Tensor], xs: list, free: dict[int, Scale], 
 def _falls(run: Callable[[list], list], xs: list, free: dict[int, Scale], largest: list, skip: set[int]) -> list[int]:
     """The inputs (outside ``skip``) whose lowering alone (by `LOWERED`) at either end of its box raises some result of
     ``run`` above ``largest`` on some ray: those it falls in (a normaliser divides by its input). Read apart from the
-    derivation (`_isolated`); a rule that refuses the probe falls, the conservative reading."""
+    derivation (`_isolated`); a rule that refuses the probe falls, the conservative reading, except inside a proof
+    (`exponents.sweeping`): there a slice may answer it, so the refusal refuses the proof."""
     found = []
     for i, x in enumerate(xs):
         if x is None or i in skip:
@@ -11283,7 +11286,9 @@ def _falls(run: Callable[[list], list], xs: list, free: dict[int, Scale], larges
             with _isolated():
                 try:
                     raised = run(probed)
-                except (DerivationError, NotUniform):
+                except DerivationError:
+                    if sweeping():
+                        raise
                     raised = None
             if raised is None or any(r is not None and (h is None or not r.le(h)) for r, h in zip(raised, largest)):
                 found.append(i)
