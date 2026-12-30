@@ -166,7 +166,7 @@ class Keymask(Primitive):
         whose dims are a prefix of the scores': broadcast over the rest, e.g. one selection shared by every head; with a
         ``block`` dim of size r, the top ``count`` groups of r keys, the selector having one key per group). ``count``:
         an int (fixed) or a Dim (its size, growing as the Dim does). ``keys``: how the visible count grows (default:
-        from ``count``, or for "blocks" the graph's ``seq`` over the block size, claims.KEYMASK_VISIBLE_COUNTS; a
+        from ``count``, or for "blocks" the scores' query count over the block size, claims.KEYMASK_VISIBLE_COUNTS; a
         grouped top-k's count times r). ``queries``: how the number of queries seeing a key grows (default, from the
         input's query count Q: a window's min(w, Q) and block causality's Q, claims.KEYMASK_ATTENDING_COUNTS; top-k's
         max(1, Q k / K) under balanced exposure, claims.ROUTED_EFFECTIVE_POSITIONS, as a router's members). A read of
@@ -179,10 +179,16 @@ class Keymask(Primitive):
             raise ValueError(f"keymask {name}: selector dims {selector.dims} must prefix the scores' {scores.dims}")
         among = None if selector is None else visible_counts(selector, MASKED) or contracted_pairs(selector)
         selected = None             # top-k: the selected selector entries per query
+        before = (visible_counts(scores, MASKED) or contracted_pairs(scores)
+                  or PairCounts(graph.counts.seq, graph.counts.seq))
         if mode == "blocks":
             if not isinstance(block, Dim):
                 raise ValueError(f"keymask {name}: mode 'blocks' needs the block dim (its size r)")
-            default = KEYMASK_VISIBLE_COUNTS.exponent(seq=graph.counts.seq, ratio=block.size)[0]
+            if before.queries is None and keys is None:
+                raise DerivationError(f"keymask {name}: blocks show about Q / r entries, and the scores' query count "
+                                      "Q is not derived; give keys")
+            default = None if before.queries is None else KEYMASK_VISIBLE_COUNTS.exponent(
+                seq=before.queries, ratio=block.size)[0]
         else:
             if not isinstance(count, Dim) and (type(count) is not int or count < 1):
                 raise ValueError(f"keymask {name}: mode {mode!r} needs a count (a positive integer or Dim)")
@@ -194,8 +200,6 @@ class Keymask(Primitive):
             selected = default
             if block is not None:
                 default = default + block.size          # each selected group shows its r member keys (exponents add)
-        before = (visible_counts(scores, MASKED) or contracted_pairs(scores)
-                  or PairCounts(graph.counts.seq, graph.counts.seq))
         # top-k: a key is seen by 1 + Binomial(Q - 1, k / K) of the Q queries both the scores and the selector show it
         # to, under balanced exposure, k of the K selector entries a query sees selected; a window by min(w, Q),
         # block causality by Q (each attained by a constant fraction of keys); none exceeds the keys and queries it

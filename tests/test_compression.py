@@ -1526,6 +1526,47 @@ def test_sink_gradient_is_minus_p_sink_times_the_weighted_mean():
     assert torch.allclose(b.grad, (-(p_sink * (p * g).sum(-1))).sum())
 
 
+@pytest.mark.parametrize("keys", [Mono.of(q=2), Mono.of(mem=1)], ids=["comparable", "incomparable"])
+def test_blocks_count_the_scores_queries(keys):
+    """Block causality shows a query about Q / r entries, Q the scores' own query count (their contraction's given
+    count, not the graph's seq); within the keys the scores show, else refused where the two are incomparable."""
+    g = Graph()
+    d, hd, r = g.dim("d", width=1), g.dim("hd"), g.dim("r", base_size=4)
+    x = g.linear(g.input("x", g.dim("f")), (d, hd), "W")
+    scores = g.contract(x, x, over=hd, name="s", keys=keys, queries=Mono.of(q=1))
+    if keys == Mono.of(mem=1):
+        with pytest.raises(DerivationError, match="give keys"):
+            g.keymask(scores, "m", "blocks", block=r)
+    else:
+        assert g.keymask(scores, "m", "blocks", block=r).producer.attrs["keys"] == Mono.of(q=1)
+
+
+class SinkHead(nn.Module):
+    """Two heads of sink attention over a growing sequence."""
+    def __init__(self, width, seq):
+        super().__init__()
+        self.width, self.seq = width, seq
+        self.q, self.k, self.v = (nn.Linear(width, 16, bias=False) for _ in range(3))
+        self.sink = nn.Parameter(torch.zeros(2))
+
+    def forward(self, x):
+        B, T, _ = x.shape
+        q, k, v = (w(x).view(B, T, 2, 8).transpose(1, 2) for w in (self.q, self.k, self.v))
+        probs = sink_softmax(q @ k.transpose(-1, -2) * 8 ** -0.5, self.sink, causal=True)
+        return (probs @ v).transpose(1, 2).reshape(B, T, 16)
+
+
+def test_a_traced_sink_is_used_once_per_row():
+    """The sink logit enters each (batch, query) row's normaliser once, as the Graph builder counts it: its uses grow
+    as the queries' projection's (per position), not with the keys too."""
+    from tensor_engine.frontend import trace
+    g = trace(SinkHead, lambda m: (torch.randn(2, m.seq, m.width),), widths=None,
+              axes={"width": (8, 16), "seq": (6, 12)}, layouts={"x": "BTF"}, objective=CROSS_ENTROPY).graph
+    sink, = (op for op in g.ops if op.kind == "sink_softmax")
+    query, = (op for op in g.ops if op.param is not None and op.param.name == "q.weight")
+    assert sink.attrs["uses"] == query.attrs["uses"] == Mono.of(seq=1)
+
+
 def test_sink_rules():
     g = Graph(seq=T)
     d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("hd")

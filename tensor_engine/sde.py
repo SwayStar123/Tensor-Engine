@@ -16,12 +16,12 @@ from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, Memor
 from .claims import ADAM_CLOCK_BOUND, SDE_MOMENT_CANDIDATE
 from . import certified, core
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
-from .exponents import Mono
+from .exponents import ONE, Mono
 from .grades import MARK, Expression
 from .param_geometry import UNRECORDED, op_share
 from .symbolic_betas import Gaps, NotEvaluated, as_gaps
 from .graph import ONE_HOT, Graph
-from .param_geometry import is_lookup_input
+from .param_geometry import is_lookup_input, lookup_ids
 
 if TYPE_CHECKING:
     from .solve import Derivation
@@ -160,6 +160,11 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
             raise DerivationError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
+        if growing := growing_rows(d, name):
+            result[name] = underived(f"{name}: its rows read a growing id count {growing}, so a row sees about B x U / "
+                                     "V of the step's tokens (a data exposure 1 / V, as a routed member's k / N), "
+                                     "which the schedules do not derive", exposures[name], group)
+            continue
         own = base_of(base, name, "base")
         try:
             scheduled = schedule(data, group, betas=None if own is None else own.betas,
@@ -560,6 +565,14 @@ class Undetermined:
 
     def __str__(self):
         return f"undetermined ({self.reason})"
+
+
+def growing_rows(d: Derivation, name: str) -> Mono | None:
+    """The growing id count a use of parameter ``name`` the gradient reaches looks up token rows at, None if none."""
+    r = d.params[name]
+    return next((lookup_ids(op.inputs[0]) for op in d.graph.ops
+                 if op.param is r.param and op.output.name in d.gradient_uses and is_lookup_input(op.inputs[0])
+                 and op.inputs[0].encoding == ONE_HOT and lookup_ids(op.inputs[0]) != ONE), None)
 
 
 def row_premises(d: Derivation, name: str, per_step: bool = False) -> tuple[Stated, ...]:
@@ -970,6 +983,14 @@ class _Text:
                       f"The response claims under iid Gaussian innovations are not used: {why}.")
 
 
+def underived(reason: str, exposure: Exposure, scale: TrainingScale, assumes: tuple[Stated, ...] = ()
+              ) -> ScheduleExponents:
+    """A schedule every exponent of which is undetermined, for ``reason``."""
+    u = Undetermined(reason)
+    return ScheduleExponents(u, u, u, u, u, u, u, u, u, u, exposure, u, u, assumes=assumes,
+                             response_source="underived", corrector_status=scale.corrector_status)
+
+
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              betas: tuple[float, float] | None = None, eps: float | None = None, exposure: Exposure = Exposure(),
              unit_error: str | None = None, summed: bool = False, parameter_scale: Mono | None = None,
@@ -983,9 +1004,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if not isinstance(exposure, Exposure):
         raise ValueError("exposure must be an Exposure")
     if not core.available():
-        u = Undetermined(core.UNAVAILABLE.statement)
-        return ScheduleExponents(u, u, u, u, u, u, u, u, u, u, exposure, u, u, assumes=(core.UNAVAILABLE,),
-                                 response_source="underived", corrector_status=scale.corrector_status)
+        return underived(core.UNAVAILABLE.statement, exposure, scale, (core.UNAVAILABLE,))
     betas = None if betas is None else tuple(betas)
     if betas is not None and len(betas) != 2:
         raise ValueError("base betas must contain two values")

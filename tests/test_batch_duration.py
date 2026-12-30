@@ -29,7 +29,7 @@ from tensor_engine.exponents import ONE, is_mono
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, MARK, Grade, State
 from tensor_engine.linear_filter import Filter
-from tensor_engine.model_zoo.models import mlp
+from tensor_engine.model_zoo.models import lookup_mlp, mlp
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS,
@@ -255,6 +255,21 @@ def test_a_refused_routed_weight_gradient_refuses_only_its_own_schedule():
     assert schedules["E_routed"].lr == schedules["E_routed"].eps == refused
     assert all(isinstance(s.lr, Mono) and isinstance(s.eps, Mono) for name, s in schedules.items()
                if name != "E_routed")
+
+
+@pytest.mark.parametrize("grows", [True, False])
+def test_a_growing_tables_rows_refuse_their_schedule(grows):
+    """A token row of a vocab growing with width sees B x U / V of the step's tokens (the exposure a routed member's k
+    / N is): not derived, so its whole schedule is undetermined, naming the growing count; a fixed vocabulary's rows,
+    the other groups, keep theirs."""
+    d = derive_for(lookup_mlp(vocab_grows=grows), ADAM)
+    schedules = parameter_schedules(d, ADAM, WEAK)
+    for name, s in schedules.items():
+        if grows and name == "embed":
+            assert isinstance(s.lr, Undetermined) and "rows read a growing id count n" in s.lr.reason
+            assert s.lr == s.eps == s.one_minus_beta2 == s.weight_decay
+        else:
+            assert isinstance(s.lr, Mono), name
 
 
 ROUTED = TrainingScale.noise_dominated("experts", duration_exponent=MATCHED)

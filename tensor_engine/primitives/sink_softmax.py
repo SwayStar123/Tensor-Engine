@@ -214,8 +214,9 @@ class SinkSoftmax(Primitive):
                                            builder.sizes(node.args[0], -1))
         out = builder.g.sink_softmax(scores.tensor, node.name, sink=sink.param, mask="causal" if causal else "none",
                                      keys=shown.keys, queries=shown.queries, zero_init=builder.is_zero(sink.param))
+        # one sink logit per (batch, query) row and feature: its uses leave out the keys (the rule sums them in a use)
         feature_axes = tuple(i for i, axis in enumerate(scores.axes) if axis.role == "feat")
-        out.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
+        out.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=(*feature_axes, len(scores.axes) - 1))
         return Value(out, list(scores.axes))
 
 
