@@ -93,6 +93,11 @@ def source(out):
     return sources(out).get(out)
 
 
+@lru_cache(maxsize=4096)
+def _broadcast(wire):
+    return core.ask("scalar.broadcast " + wire).split()
+
+
 def broadcast(users, varies=()):
     """The common broadcast domain and whether the bias's feature occurrences are in it."""
     from ..primitives.base import ANY, FEATURES, KEYS, POSITION, BroadcastShift, broadcasts
@@ -112,7 +117,7 @@ def broadcast(users, varies=()):
         return "+ 0" if kinds & {FEATURES, KEYS} else "?"
 
     encoded = _list(domain(k) for k in users)
-    ok, tag, *support = core.ask(f"scalar.broadcast {encoded} {axes(varies)}").split()
+    ok, tag, *support = _broadcast(f"{encoded} {axes(varies)}")
     labels = tuple(ids)
     if tag == "+":
         result = frozenset({BroadcastShift(frozenset(labels[int(i)] for i in support))})

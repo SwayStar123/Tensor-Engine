@@ -594,3 +594,18 @@ def test_the_block_reader_uses_the_same_score_port_through_inverse_and_log_produ
     for i, out in enumerate(forms):
         op = g.define(t.Defn(out), (a,), f"form{i}").producer
         torch.testing.assert_close(of(op).run(op, [z], None, None), z.flatten(1).softmax(-1).view_as(z))
+
+
+def test_scalar_shift_survives_nested_feature_and_position_consumers():
+    from tensor_engine.onset import gradient_free
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    a = g.input("x", d, encoding="dense")
+    scores = g.bias(a, "scalar", ())
+    x = t.Input((t.B, t.P, t.feature(d)), 0)
+    joint = g.define(_row(x, x.labels[1:]), (scores,), "joint")
+    branch = g.offset(scores, "offset", value=1.)
+    norm = g.norm(branch, "norm", gain=False, kind="layer")
+    groups = g.group_softmax(branch, 1, (0, 0), "groups")
+    g.loss(g.add(g.add(norm, groups), joint))
+    assert "scalar" in gradient_free(g)

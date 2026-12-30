@@ -9,7 +9,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, rows, term
-from .base import (ALL, Sums, KEYS, PARAM, POSITION, SUBGAUSSIAN, Dependence,
+from .base import (ALL, FEATURES, Sums, KEYS, PARAM, POSITION, SUBGAUSSIAN, Dependence,
                    Primitive, Tail, additive_shifts, broadcasts, equal, heavier, pairwise_contractions, param_along,
                    passes, rescaled, scaled_tail,
                    sign_symmetric_draw)
@@ -144,8 +144,7 @@ class Bias(AddedParameter):
         # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
         key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
         invisible = POSITION in out or (KEYS in out and key_constant)
-        shifts = broadcasts(out)
-        if shifts and not invisible:
+        if not invisible and (FEATURES in out or broadcasts(out)):
             labels = pointwise.parameter_labels(op.inputs[0], op.attrs.get("bias_dims", op.param.out_dims),
                                                 op.attrs.get("channel_axis"), name=op.param.name)
             _, invisible = rows.broadcast((out,), labels)

@@ -454,7 +454,7 @@ def _joined(kinds: list[frozenset]) -> frozenset:
     if not kinds:
         return frozenset()
     every = frozenset.intersection(*kinds)
-    if len(kinds) > 1 and any(broadcasts(k) for k in kinds):
+    if len(kinds) > 1 and all(kinds) and core.available():
         from .defn.rows import broadcast
         shared, _ = broadcast(kinds)
         every = (every - broadcasts(every)) | shared
