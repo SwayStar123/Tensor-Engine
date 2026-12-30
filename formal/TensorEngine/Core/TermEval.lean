@@ -458,6 +458,8 @@ def evaluable : Bool :=
           | .input i _, .input j _ => i != j || n == m
           | _, _ => true
 
+end Valued
+
 /-- Every coordinate of the box over the labels `ls`, row-major. -/
 def box (ext : Nat → Nat) : List Nat → List (List Nat)
   | [] => [[]]
