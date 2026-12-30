@@ -96,7 +96,7 @@ class Reading:
                 for x, roles in zip(xs, cell.sequences, strict=True):
                     # A pair was checked on its producing edge; ordinary sequence ports need their own domain.
                     if len(roles) == 1:
-                        dense_sequence(x, t, graph.counts.seq)
+                        dense_sequence(x, t, graph.counts)
                     require(core.available() and local_layouts.get(x, x.physical_layout) == layout(roles, x.dims),
                             t, "a verified sequence position for this contraction")
             else:

@@ -34,7 +34,7 @@ def test_pair_contraction_binds_only_shared_trailing_features():
             g.define(t.Defn(bad), inputs, "wrong")
     assert not g.ops
     # Reversed ports and repeated dims: retain one occurrence, or flatten both.
-    xs = [torch.arange(n, dtype=torch.float64).reshape(1, -1, 2, 2).requires_grad_() for n in (8, 12)]
+    xs = [torch.arange(n, n + 12, dtype=torch.float64).reshape(1, 3, 2, 2).requires_grad_() for n in (0, 7)]
     for axes, pattern in [((i,), "bpid,bkid->bpki"), ((), "bpid,bkid->bpk")]:
         y = g.define(t.Defn(t.ein(pairs + axes, k, q)), inputs, pattern)
         values = dict(zip(inputs, xs))
@@ -44,6 +44,31 @@ def test_pair_contraction_binds_only_shared_trailing_features():
         torch.testing.assert_close(result, reference)
         seed = torch.arange(reference.numel(), dtype=reference.dtype).reshape_as(reference)
         torch.testing.assert_close(torch.autograd.grad(result, xs, seed), torch.autograd.grad(reference, xs, seed))
+
+
+def test_pair_key_bound_cannot_substitute_equal_growth_for_the_finite_count():
+    from tensor_engine.defn.layout import require_pair_layouts
+    from tensor_engine.lipschitz import key_count
+    from tensor_engine.torch_ops import Context
+    from tests.generality_probes import scores
+
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    x, memory, v = [g.input(n, d, encoding="dense") for n in ("x", "memory", "v")]
+    q, k = (t.Input((t.B, axis, t.feature(d)), slot)
+            for slot, axis in enumerate((t.P, t.Label("source", t.KEY))))
+    product = t.Defn(scores(q, k))
+    s = g.define(product, [x, memory], "full")
+    ctx = Context(None, None, None, None, None, None, {}, seq_len=2)
+    assert key_count(s.producer, ctx).value == 2
+    g.counts.position_extents[("v", 1)] = (1, Mono())
+    with pytest.raises(DerivationError, match="common finite"):
+        g.attend(s, v, "singleton")
+    g.counts.position_extents[("memory", 1)] = (3, Mono())
+    with pytest.raises(DerivationError, match="common finite"):
+        require_pair_layouts(g)
+    with pytest.raises(DerivationError, match="common finite"):
+        g.define(product, [x, memory], "wrong")
 
 
 def test_pair_sum_requires_the_executed_feature_extent():

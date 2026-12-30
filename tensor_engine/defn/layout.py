@@ -8,7 +8,7 @@ from . import contractions, pointwise, structure, term
 sequence_sources = ContextVar("sequence_sources", default=None)
 
 
-def dense_sequence(x, node, seq):
+def dense_sequence(x, node, counts):
     """Establish every layout from its live parents once per expansion, without inferring support restoration."""
     from ..param_geometry import is_lookup_input
     from ..primitives import of
@@ -31,14 +31,17 @@ def dense_sequence(x, node, seq):
             pending.extend((parent, False) for parent in producer.inputs)
             continue
         require(not is_lookup_input(source), node, "a sparse contraction law for lookup inputs")
-        expected = ("batch", seq, *source.dims)
+        # A separately counted input need not have the sequence length even at equal growth.
+        require((source.name, 1) not in counts.position_extents, node,
+                "a common finite sequence extent for the pair contraction")
+        expected = ("batch", counts.seq, *source.dims)
         require(source.physical_layout == expected, node, missing)
         if producer is not None:
             active.remove(source)
             require(producer.output is source and all(source_layout(producer, i) == parent.physical_layout
                     for i, parent in enumerate(producer.inputs)) and of(producer).output_layout(producer) == expected,
                     node, missing)
-            _live_ports(producer, seq)
+            _live_ports(producer, counts.seq)
         known.add(source)
 
 
@@ -106,7 +109,7 @@ def _pair_axes(op, defn, inputs):
     weights, values = action
     v = op.inputs[values]
     require(bound.keys() == {weights}, out, "full sequence values for the key contraction")
-    dense_sequence(v, out, op.counts.seq)
+    dense_sequence(v, out, op.counts)
     return ()
 
 
@@ -134,6 +137,7 @@ def result_placement(op, defn, *, bind_keys=False):
 
 def require_pair_layouts(graph):
     """Replay full-pair obligations on the live operands, including after pruning and stream redirection."""
+    from ..primitives.base import key_position_count
     from .program import require
     if not any(op.pair_slots for op in graph.ops):
         return
@@ -146,6 +150,8 @@ def require_pair_layouts(graph):
                 continue
             definition = _live_ports(op, graph.counts.seq)
             out = definition.out
+            require(op.counts is graph.counts and key_position_count(op) is None, out,
+                    "the graph's full finite sequence count")
             require((*inputs, keys) == op.pair_slots, out, "the bound pair axes on the executed operands")
             if any(inputs):
                 require(_pair_axes(op, definition, inputs) == keys, out, "the executed key-axis map")
@@ -153,7 +159,7 @@ def require_pair_layouts(graph):
                 require(contractions.pairs(definition).scores and definition.normalise, out,
                         "the executed pair contraction over a nonempty feature suffix")
                 for x in op.inputs:
-                    dense_sequence(x, out, graph.counts.seq)
+                    dense_sequence(x, out, graph.counts)
     finally:
         sequence_sources.reset(token)
 
