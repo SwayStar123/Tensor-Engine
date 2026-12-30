@@ -412,6 +412,10 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     with rule_memo.scope():      # one memo over the rules the lines evaluate: each term built once, not per call
         _rank_source(derivation.assumptions)
         graph = derivation.graph
+        # The LP replay has one forward channel. No certificate can cover additional channel-specific effects.
+        for op in graph.ops:
+            if primitives.of(op).channel_forward(op):
+                raise solve.DerivationError(f"{op.output.name}: no certificate for channel-dependent forward rules")
         zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
         stated = _premise_lines(derivation)
         decided = list(_decisions(derivation, lexes))

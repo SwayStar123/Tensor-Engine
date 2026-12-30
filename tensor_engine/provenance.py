@@ -1707,7 +1707,8 @@ def coherent_readouts(d, optimizer) -> dict[str, tuple[str, ...]]:
     matrices = [c for c in graph.ops if c.param is not None and c.param.trainable and c.param.is_matrix
                 and of(c).applies_matrix(c)]
     for use in contractions(graph):
-        x, share = _contract_input(use)[1], built_share(d.assumptions, use)
+        _, x = _contract_input(use)
+        share = built_share(d.assumptions, use)
         if share is None or d.scales[use.param.name].sigma is None or d.delta[x.name] is None:
             continue
         fan_in, fan_out = of(use).propagation_fans(use)
@@ -1869,7 +1870,8 @@ def _built_parts(d) -> list[BuiltPart]:
                         bad_ratios.setdefault(o.param.name, {}).update(dict.fromkeys(problems))
                 bad_updates = {("delta", o.output.name): tuple(bad_ratios[o.param.name]) for o in graph.ops
                                if o.param is not None and o.param.name in bad_ratios}
-                failed.extend(solve.rests_on(graph, bad_updates, a, structural_vjp=True).get(("delta", x.name), ()))
+                failed.extend(solve.rests_on(graph, bad_updates, a, structural_vjp=True, sweep=ctx).get(
+                    ("delta", x.name), ()))
                 if failed:
                     parts.append(unsupported())
                     continue
@@ -2059,6 +2061,10 @@ def derive_propagation(d) -> Propagation:
     d.capped_shares = {p.use: p.capped for p in parts if p.capped is not None}
     d.built_changes = {p.use: p.change for p in parts}
     for p in parts:
+        if isinstance(p.capped, _UnsupportedShare):
+            note = capped_share(d.graph, p.use, p.capped)
+            if note not in d.joint_optimality_unchecked:
+                d.joint_optimality_unchecked.append(note)
         if p.change is None or p.capped is not None:
             continue
         if p.settled:

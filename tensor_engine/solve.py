@@ -2113,7 +2113,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         ctx.operands, ctx.reads = op.inputs, []
         with claims_used() as used:      # reset however the op's rules end
             ctx.used_known = False
-            read = _start_change(op, change, a, all(init_zero[t] for t in op.inputs[1:]))
+            _, read = _start_change(op, change, a, all(init_zero[t] for t in op.inputs[1:]))
             if read:
                 stream_read = _bound_var(ctx, [xs[0], *read], Var("T", out.name + TRAINED_STREAM),
                                          f"{out.name}'s stream is O(1) in training")
@@ -4197,7 +4197,6 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
     found, by_slice, per_entry_names = {}, [], set()
     scales = (d.assumptions.gradient_scale.value, scale.value)
     for name in names:
-        r = d.params[name]
         # the other gradient scale's reading too: a state at no one time (an extra reading only lowers eps)
         r = parameter_read(support, d, name)
         alternate = parameter_read(support, other, name)
@@ -7906,7 +7905,8 @@ class _EvalContext(_Channels):
     def _domain_at(self, op, xs, p, quantity):
         # The pass fixes factors and deviations. Resolve the obligation vector before keying the read.
         if op in self.obligation_starts:
-            xs = _stream_domain(xs, self.obligation_starts[op])
+            _, start = self.obligation_starts[op]
+            xs = _stream_domain(xs, start)
         key = self.domain_key(op, xs, p)
         # A checked forward already reaches changes and input VJPs (rests_on), not the op's parameter.
         if (key, quantity) in self.domains or (quantity != "param_activation" and (key, "forward") in self.domains):
@@ -10305,7 +10305,7 @@ def _rows(ctx, fwd: dict, change: dict) -> dict | None:
     if failed:
         # A perturbation deliberately lifts a change beyond its cap to measure a cycle's formal growth
         # (CYCLE_RATE). Preserve that diagnostic, but never probe through a failed forward domain.
-        result.violations = _unsound(ctx.graph, failed, ctx.assumptions, ())
+        result.violations = _unsound(ctx.graph, failed, ctx.assumptions, (), ctx)
         result.invalid = {key for key, vs in result.violations.items()
                           if any(v.quantity == "forward" or v.forward_domain for v in vs)}
     return result
@@ -10350,6 +10350,8 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
              if op.output.name not in inert]
     # Domain-only operands (ranking or logits) supply scales but receive no cotangent through that read.
     operands = {op: rules.operands(op) if structural_vjp else op.inputs for op, _ in reads}
+    # The trained start is a bound, not a value operand. Even an INIT cotangent reads that obligation.
+    bounds = {} if sweep is None else {op: t.name for op, (t, _) in sweep.obligation_starts.items()}
     if structural_vjp:
         from .onset import gradient_reach
         gradients, uses = gradient_reach(graph)
@@ -10368,6 +10370,8 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
                 # A held value has its representative support, not that of the local block's operands.
                 change[out] = change.get(out, 0) | mask.get(("delta", out), 0)
                 continue
+            if op in bounds:
+                fwd[out] |= change.get(bounds[op], 0)
             for name in scaled:
                 fwd[out] |= fwd.get(name, 0)
             for t in operands[op][len(op.inputs):]:
@@ -10392,7 +10396,7 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
                     for source in sweep.shortcuts.get(out, ()):
                         grad[source] = grad.get(source, 0) | unsupported
                 continue
-            acts = 0
+            acts = change.get(bounds[op], 0) if op in bounds else 0
             for t in operands[op]:
                 acts |= fwd.get(t.name, 0) | (change.get(t.name, 0) if trained else 0)
             if param_live and (parameter_uses is None or out in parameter_uses):
@@ -10963,9 +10967,9 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         if held is not None and out in held:
             fwd[out], change[out] = held[out]
             continue
-        read = _start_change(op, change, ctx.assumptions, all(zero[t] for t in op.inputs[1:]))
+        source, read = _start_change(op, change, ctx.assumptions, all(zero[t] for t in op.inputs[1:]))
         if read:
-            ctx.obligation_starts[op] = mono_max(read)
+            ctx.obligation_starts[op] = source, mono_max(read)
         if forward is not None:     # read, not run: its callers record no crossovers (`_crossovers` refuses a context without them)
             fwd[out] = forward[out.name]
         elif read:
@@ -11089,15 +11093,16 @@ def _repeats(updated: dict, stream_ops: list) -> bool:
 TRAINED_STREAM = ":trained stream"   # the variable an update op reads its stream at in training (`_start_change`)
 
 
-def _start_change(op: Op, change: dict, assumptions: Assumptions, zero_writes: bool) -> list:
+def _start_change(op: Op, change: dict, assumptions: Assumptions, zero_writes: bool) -> tuple[Tensor | None, list]:
     """The change of the stream's start, which an update op whose writes are all zero at init (read at their grown size)
     bounds them against besides the stream's init, where that start outgrows its init (`Assumptions.grown_starts`)."""
     if op.stream_role != "update" or not zero_writes:
-        return []
+        return None, []
     stream = Graph.stream_of(op.output)
     if stream.name not in (assumptions.grown_starts or ()):
-        return []
-    return [v for v in change[stream.producer.inputs[0]].values() if v is not None]
+        return None, []
+    source, = stream.producer.inputs
+    return source, [v for v in change[source].values() if v is not None]
 
 
 def _stream_domain(xs, start, resolved=False):

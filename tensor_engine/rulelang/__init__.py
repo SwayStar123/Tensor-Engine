@@ -526,15 +526,15 @@ class RuleSet:
     @lru_cache(maxsize=512)
     def conditional(self) -> bool:
         """Can a forward emit a requirement? Include the delta of a frozen grown part (Rules.grownRun)."""
-        pending, seen = [self.forward, self.delta], set()
-        while pending:
-            node = pending.pop()
-            if isinstance(node, Require) or isinstance(node, Regime) and node.saturates:
-                return True
-            if id(node) not in seen:
-                seen.add(id(node))
-                pending.extend(children(node))
-        return False
+        return any(isinstance(n, Require) or isinstance(n, Regime) and n.saturates
+                   for n in _nodes(self.forward, self.delta))
+
+    @property
+    @lru_cache(maxsize=512)
+    def channel_forward(self) -> bool:
+        """The certificate's forward runs in shared only. Reject any channel-sensitive forward program."""
+        return any(isinstance(n, (Acting, OnTestedInput)) or isinstance(n, Str) and n.name in ("channel", "depth_how")
+                   for n in _nodes(self.forward))
 
     @property
     def exchangeable(self) -> bool:
@@ -573,6 +573,17 @@ def linear_reduction(name: str, size, coherent: bool = False) -> RuleSet:
     init = Sum(X, SumGains(size, "independent"), K)
     return RuleSet(name, forward=If(INIT_COHERENT, Sum(X, coherent_split(size), K), init) if coherent else init,
                    delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(size, "aligned"), K)), backward=(Sum(G, K),))
+
+
+def _nodes(*roots):
+    """The executed expression graph, visiting each shared instruction once."""
+    pending, seen = list(roots), set()
+    while pending:
+        node = pending.pop()
+        if id(node) not in seen:
+            seen.add(id(node))
+            yield node
+            pending.extend(children(node))
 
 
 def walk(node, lean: bool = False):
