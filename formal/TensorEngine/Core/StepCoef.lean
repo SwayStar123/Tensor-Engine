@@ -156,6 +156,7 @@ structure Swept where
   sent : List Sent
   values : Option MaxPlus.Values
   fault : Option Rejection
+  covers : Overlap.ByName (List Source → Bool)
   leadSupport : List Nat
   leadPremises : List Source
   leadReads : List (Option String × List Nat)
@@ -223,7 +224,7 @@ def sweep (c : Cert) (ss : Scales) (rs := replays c) (ex := exacts c) : Swept :=
   let roots := ledSums table
   let reads := leadReads table
   let rests := if roots.isEmpty then [] else (scalePremises c rs ex roots).map fun premise => ({ premise } : Source)
-  ⟨names, sent, MaxPlus.solve (edgesOf names sent) (seedsOf c names), leadFailure c rs table ss,
+  ⟨names, sent, MaxPlus.solve (edgesOf names sent) (seedsOf c names), leadFailure c rs table ss, momentChecks c,
     readVars c rs ex roots reads, rests, reads.filter (·.1.isSome)⟩
 
 /-- The tensors whose gradient reaches `ts`: those sending along a chain of edges into one of them. -/
@@ -268,9 +269,12 @@ def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String
       (fun m v => MaxPlus.omax m (some v)) none)
     | throw (unbuilt s!"no gradient reaches {p}")
   let read := rows ++ own.map (·.1)
+  let sources := read.flatMap (·.premises)
+  if !w.covers p sources then
+    throw ⟨"unstated premise", s!"{Generated.sumTermMoments} not stated for every live use of {p}"⟩
   let ex := exacts c
   let scaled := (scalePremises c rs ex above).map fun premise => ({ premise } : Source)
-  pure { value, rows := (read.flatMap (·.claims)).eraseDups, premises := (read.flatMap (·.premises) ++ scaled).eraseDups ++ w.leadPremises,
+  pure { value, rows := (read.flatMap (·.claims)).eraseDups, premises := (sources ++ scaled).eraseDups ++ w.leadPremises,
          vars := readUnion c (readVars c rs ex above w.leadReads) w.leadSupport, ops := above }
 
 /-- `gradRows` with the cached lead gate. Requires `w` from the sweep at this same certificate and scales. -/

@@ -2164,11 +2164,14 @@ def test_a_counted_gradient_rests_on_its_terms_moments_at_every_count():
     report = _stepped_report()
     assert report.steps["grad", "b_h1"] == "certified"
     assert premise in report.step_reads["grad", "b_h1"][1]
-    lines = [line for line in emitted.text.split("\n") if line.split()[:2] != ["stated", quote(premise, safe="")]]
-    assert len(lines) < len(emitted.text.split("\n"))
+    scoped = f"stated {certificate.token(premise)}"
+    lines = [line for line in emitted.text.splitlines() if line not in {f"{scoped} b_h1", f"s{scoped} b_h1"}]
+    assert f"{scoped} W_out" in lines
     without = plants._checked(lines, frozenset(), rebound=True, of=lambda: emitted)
     assert without.step_blockers["grad", "b_h1"][0] == "unstated premise"
     assert premise in without.steps["grad", "b_h1"]
+    assert report.verdicts[Var("mu", "b_h1")] == "certified"
+    assert "no attained gradient path" in without.verdicts[Var("mu", "b_h1")]
 
 
 @needs_core

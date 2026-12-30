@@ -734,6 +734,7 @@ end TensorEngine.Core.Lookup
 namespace TensorEngine.Core.Cert
 
 #print axioms termMomentRests_ok
+#print axioms momentChecks_sound
 #print axioms norm_passthrough_premises
 
 end TensorEngine.Core.Cert
