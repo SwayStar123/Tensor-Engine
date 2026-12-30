@@ -49,6 +49,7 @@ def test_pair_contraction_binds_only_shared_trailing_features():
 def test_growing_pair_positions_after_softmax_match_the_shipped_contraction():
     from tensor_engine import ADAM, derive_for, parameterize
     from tensor_engine.counts import position_counts
+    from tensor_engine.defn.layout import DENSE_SEQUENCES
     from tensor_engine.objectives import CROSS_ENTROPY
     from tensor_engine.parameterization import PRODUCT_COEFFICIENTS, rule_for
     from tests.generality_probes import RESPELLINGS
@@ -74,6 +75,7 @@ def test_growing_pair_positions_after_softmax_match_the_shipped_contraction():
             assert position_counts(g)[p.name].scale == length
         result = derive_for(g, ADAM)
         assert not result.unsound and not result.violations and result.stepped == g.params.keys()
+        assert (DENSE_SEQUENCES in result.stated) == (spelling is not None)
         rules = parameterize(result, ADAM)
         coefficients = {name: tuple(getattr(rule_for(rules, name, True), field) for field in PRODUCT_COEFFICIENTS)
                         for name in g.params}
@@ -262,6 +264,9 @@ def test_only_full_key_rows_supply_the_softmax_count():
     logits = torch.zeros(1, 4, 4, 2)
     torch.testing.assert_close(of(op).run(op, [logits], None, None), torch.full_like(logits, .25))
     require_pair_layouts(g)
+    g.gain(mapped, "temperature", ())
+    with pytest.raises(DerivationError, match="parameter-gradient multiplicity"):
+        require_pair_layouts(g)
     switched = g.input("switched", (d, h), encoding="dense")
     s.producer.inputs = (switched, switched)
     with pytest.raises(DerivationError, match="ordered feature axes"):

@@ -9619,6 +9619,9 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
         stated.append(BLOCKS_FIT)
     if index_maps.rests_on_counts(graph, _branched(graph)):
         stated.append(EXTENTS_AT_LEAST_ONE)
+    if any(op.pair_slots for op in graph.ops):
+        from .defn.layout import DENSE_SEQUENCES
+        stated.append(DENSE_SEQUENCES)
     return tuple(dict.fromkeys(stated))
 
 

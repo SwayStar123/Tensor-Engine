@@ -1,8 +1,15 @@
 """Physical output layouts of labelled terms."""
 from contextvars import ContextVar
 
+from ..assumptions import Stated
 from ..physical_layout import factors, fixed_extent
 from . import contractions, memo, pointwise, structure, term
+
+
+DENSE_SEQUENCES = Stated(
+    "dense pair operands",
+    "The sequences feeding bound pair contractions are dense over their declared full position and feature "
+    "domains at every size. Layout checks do not prove the absence of sparse support through their producers.")
 
 
 sequence_sources = ContextVar("sequence_sources", default=None)
@@ -14,7 +21,7 @@ def sequence_layout(seq, axes, dims):
 
 
 def dense_sequence(x, node, counts):
-    """Establish every layout from its live parents once per expansion, without inferring support restoration."""
+    """Replay declared layouts once per expansion; actual dense support remains a premise."""
     from ..param_geometry import is_lookup_input
     from ..primitives import of
     from .program import require
@@ -92,6 +99,8 @@ def _live_ports(op, seq):
         keys = _keys(term.placement(wire))
         lead = 2 + len(keys)
         if keys:
+            require(op.param is None or not seq.powers, port,
+                    "a parameter-gradient multiplicity law over growing key rows")
             require(wire.physical_layout == sequence_layout(seq, port.labels[1:lead], wire.dims), port,
                     "the full physical layout of the bound pair")
         require(dims(port) == wire.dims and len(port.labels) == lead + len(wire.dims)
