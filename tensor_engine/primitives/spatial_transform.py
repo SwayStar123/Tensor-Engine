@@ -105,9 +105,13 @@ class SpatialTransform(Gather, Primitive):
 
     @staticmethod
     def spatial_transform(graph, x, name, transform, input_shape=None, input_sizes=None):
-        if transform[0] == "roll" and (not input_shape or any(input_shape[d] == "batch" for d in transform[2])):
-            raise ValueError(f"{name}: a roll needs its input's physical shape and must not roll the batch axis, "
-                             "which mixes examples")
+        if transform[0] == "roll":
+            _, shifts, dims = transform
+            if len(shifts) != len(dims):
+                raise ValueError(f"{name}: a roll needs one shift per axis")
+            if not input_shape or any(input_shape[d] == "batch" for d in dims):
+                raise ValueError(f"{name}: a roll needs its input's physical shape and must not roll the batch axis, "
+                                 "which mixes examples")
         return graph._op(SpatialTransform.kind, (x,), x.dims, name, transform=tuple(transform),
                          input_shape=tuple(input_shape or ()), input_sizes=tuple(input_sizes or ()))
 

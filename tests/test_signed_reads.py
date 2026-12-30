@@ -126,6 +126,8 @@ def test_an_activation_named_neg_is_not_proof_of_negation(monkeypatch):
     g = Graph()
     x = g.input("x", g.dim("d"), encoding="dense")
     h = g.act(x, "neg")
+    # Exercise the kernel guard independently of the unit-gain boundary.
+    monkeypatch.setattr(of(h.producer), "unit_constant", False)
     g.loss(g.add(x, h), MSE)
     a = torch.ones(1, 2, 3, requires_grad=True)
     b = of(h.producer).run(h.producer, [a], None, None)
@@ -209,6 +211,8 @@ def test_three_axis_orbit_projector(complete):
     d = derive_for(g, ADAM)
     assert d.params["W.weight"].grad == (None if complete else Mono())
     assert ("W.weight" in d.unstepped) == complete
+    if not complete:
+        assert "consumer-sum noncancellation" in {s.name for s in d.param_stated["W.weight"]}
 
 
 def test_a_branch_with_a_unit_multiplier_can_break_affine_cancellation():

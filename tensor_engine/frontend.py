@@ -9222,6 +9222,9 @@ class _Builder:
         if all(v == 1 for v in cs):
             return x        # an exact no-op, as adding zero (`add_constant`)
         factor = self.factor(*(float(v) for v in cs))
+        if factor == ONE and any(v != cs[0] for v in cs):
+            raise FrontendError(f"{n.name}: a varying scalar fitted at exponent zero is not an exact constant "
+                                "multiplier across builds")
         producer = x.tensor.producer
         if producer is not None and producer.stream_role is not None:
             raise FrontendError(f"{n.name}: a constant times the residual stream (e.g. (x + f(x)) * c) rescales the "
@@ -9237,8 +9240,10 @@ class _Builder:
                    and self.values[node.name].tensor is x.tensor}
         external_users = {user for alias in aliases for user in alias.users if user not in aliases}
         single_use = source_node in aliases and external_users == {n}
-        if producer is not None and producer.has_factor and of(producer).output_factor(producer) \
-                and producer.factor is not None and single_use:
+        # Opposite fitted exponents do not prove the product of two varying factors constant.
+        if (producer is not None and producer.has_factor and of(producer).output_factor(producer)
+                and producer.factor is not None and single_use
+                and (factor == ONE or producer.factor + factor != ONE)):
             producer.attrs["factor"] = producer.factor + factor
             producer.attrs["base_factor"] = producer.attrs.get("base_factor", 1.0) * float(cs[0])
             return x
