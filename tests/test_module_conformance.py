@@ -22,7 +22,7 @@ from tests.cached import copied
 from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
-from tensor_engine.markers import marker_scope, marker_value
+from tensor_engine.markers import _stack, marker_scope, marker_value
 from tensor_engine.setup_runtime import Scale, applied
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
@@ -2218,9 +2218,20 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     assert fired(wrong["depth"], MODULE_SIZES)
 
 class EncodingStack(ReluStack):
-    def encode(self, x):
-        """A marker outside every module call of a method other than `forward`."""
-        return multiplier(self.blocks[0](x), "branch")
+    def encode(stack, x):
+        """A marker outside every module call, in a method whose receiver is not named ``self``."""
+        return multiplier(stack.blocks[0](x), "branch")
+
+
+class Teaching(nn.Module):
+    """Runs ``other`` (outside its module tree) in its forward: ``other``'s markers read ``other``'s values."""
+
+    def __init__(self, inner, other):
+        super().__init__()
+        self.inner, self.other = inner, [other]
+
+    def forward(self, x):
+        return self.inner(x), self.other[0].encode(x), self.other[0](x)
 
 
 @pytest.fixture(scope="module")
@@ -2244,31 +2255,35 @@ def marked_stacks():
 
 def test_a_marker_reads_the_values_of_the_model_running_it(marked_stacks):
     """Audit 2026-12-30 #1: marker values lived in one process-global table, so setting a depth-8 model up moved a
-    set-up depth-2 model's forward to the depth-8 factor. Each set-up model scopes its own (executing its depth's
-    factor), in a call and in a direct `forward` call; one its other method runs outside every forward call is refused
-    (review 2026-12-30), and markers outside every set-up model run at identity."""
+    set-up depth-2 model's forward to the depth-8 factor. A marker reads the values of the model owning the code that
+    runs it (review 2026-12-30): in a call, a direct `forward` call or another method, also run inside another set-up
+    model's forward; an un-set-up model's markers run at identity there too, as outside every set-up model."""
     setup, factor = marked_stacks
     shallow, x = setup(2)
     before = shallow(*x)
-    setup(8)
+    deep, _ = setup(8)
     assert torch.equal(shallow(*x), before) and torch.equal(shallow.forward(*x), before)
     assert factor(2) != factor(8) and applied(shallow).markers == {"branch": factor(2)}
-    with pytest.raises(RuntimeError, match=r"EncodingStack\.encode of a set-up model"):
-        shallow.encode(*x)
-    with marker_scope(shallow):
-        assert torch.equal(shallow.encode(*x), shallow.blocks[0](*x) * factor(2))
+    encoded = shallow.blocks[0](*x) * factor(2)
+    assert torch.equal(shallow.encode(*x), encoded)
+    plain = EncodingStack(16, 2, block=MarkedReluBlock)
+    plain.load_state_dict(shallow.state_dict(), strict=False)
+    for other, expected in ((shallow, (encoded, before)), (plain, (plain.blocks[0](*x), plain(*x)))):
+        teaching = Teaching(deep, other)
+        assert all(torch.equal(a, b) for a, b in zip(teaching(*x)[1:], expected))
     assert marker_value("branch") is None
 
 
 def test_an_interrupted_forward_leaves_no_marker_scope(marked_stacks):
-    """Review 2026-12-30: torch's always-called hooks skip a KeyboardInterrupt, so a scope it left stayed in force."""
+    """Review 2026-12-30: torch's always-called hooks skip a KeyboardInterrupt, so a scope it left stayed in force (the
+    scoped forwards' tables are what a compiled forward reads)."""
     setup, _ = marked_stacks
     model, x = setup(2)
     handle = model.blocks[0].register_forward_hook(lambda *_: (_ for _ in ()).throw(KeyboardInterrupt))
     with pytest.raises(KeyboardInterrupt):
         model(*x)
     handle.remove()
-    assert marker_value("branch") is None
+    assert not _stack("forwards")
 
 
 def test_a_backward_recompute_reads_markers_only_in_the_module_calls_it_re_enters(marked_stacks):

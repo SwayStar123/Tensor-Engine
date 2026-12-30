@@ -72,7 +72,8 @@ def _bound(module: torch.nn.Module) -> list[tuple[dict, str, types.FunctionType]
     """Each (namespace, name, function) binding an engine leaf function (`frontend._leaf_functions`) in the globals of
     a forward of ``module``'s modules: where the trace's autowrap patches it, so where an observer can."""
     leaves = _leaf_functions()
-    namespaces = {id(g): g for m in module.modules() if (g := getattr(user_class(m).forward, "__globals__", None)) is not None}
+    namespaces = {id(g): g for m in module.modules()
+                  if (g := getattr(user_class(m).forward, "__globals__", None)) is not None}
     return [(g, name, fn) for g in namespaces.values() for name, fn in list(g.items())
             if isinstance(fn, types.FunctionType) and fn in leaves]
 

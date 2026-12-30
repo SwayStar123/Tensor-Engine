@@ -154,9 +154,9 @@ def _expression(value) -> str:
 
 
 def multiplier(x: torch.Tensor, name: str) -> torch.Tensor:
-    """Mark a multiplier for the engine to derive: identity outside a model `Traced.apply_multipliers` set up, within
-    one of its modules' `forward` calls its derived value there (`markers.marker_value`). It is one graph node under
-    FX tracing, however the caller references it, and under the engine's Dynamo export."""
+    """Mark a multiplier for the engine to derive: in code a model `Traced.apply_multipliers` set up owns, its derived
+    value there, else identity (`markers.marker_value`). It is one graph node under FX tracing, however the caller
+    references it, and under the engine's Dynamo export."""
     if isinstance(x, fx.Proxy):
         return x.tracer.create_proxy("call_function", multiplier, (x, name), {})
     value = marker_value(name)

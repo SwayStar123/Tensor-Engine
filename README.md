@@ -311,9 +311,10 @@ optimizer they were derived for (Adam groups with `AdamW`); for any other descri
 refuses groups derived for different optimizers.
 
 `apply_multipliers` comes first, and only once: it registers each parameter use's multiplier (a tied use's free
-factor in it), writes numeric constants and scopes the `multiplier(...)` markers' values to that model's modules'
-`forward` calls (one its other methods run outside them, or a checkpointed plain function recomputes, is refused: use
-`markers.marker_scope(model)`, or checkpoint module calls);
+factor in it), writes numeric constants and gives the model its `multiplier(...)` markers' values: a marker reads the
+model owning the code that runs it (the innermost frame with a module argument: a module call, a method's receiver),
+so one model's setup never moves another's; a checkpointed plain function's recompute is refused (checkpoint module
+calls);
 `init_` and `param_groups` refuse a model whose applied values are not what their rules make of its inputs, or that
 lacks them where the plan has any. PyTorch parametrization changes state-dict keys (for example,
 `fc.weight` becomes `fc.parametrizations.weight.original`), so save and load checkpoints in the same
