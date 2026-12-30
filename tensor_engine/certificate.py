@@ -675,7 +675,8 @@ def _witness_lines(d, optimizer, rendered: dict, weights: dict) -> list[str]:
             groups = param_groups({name: p}, rendered, ratios, lr, eps, base_betas=DEFAULT_BETAS, optimizer=optimizer,
                                   graph=d.graph, base_weight_decay=wd)
             if not groups:
-                raise UnsupportedMeasurementError("no param group renders")
+                lines.append(f"xw {token(name)} - {token('no param group renders')}")
+                continue
             (group,) = groups
             group.update(group_ndim=0, out_ndim=1)
             group.pop("member_shape", None)
