@@ -50,7 +50,16 @@ def _metadata(x):
 
 def agrees(cell, actual, op):
     """Match the emitted term to the source with a consistent alpha-renaming at this instruction."""
-    source = cell.expansion or cell.source
+    source = cell.source
+    prefix = isinstance(source, term.Rec) and isinstance(actual, term.Red)
+    if prefix:
+        from .scan import translation
+        # Starting from zero, the certified step and its two pulls unroll to a prefix and its transpose.
+        step_axis = translation(source)
+        if step_axis is None:
+            return False
+        write, = source.args
+        source = term.prefix(write, "sum", step_axis)
     if isinstance(source, (term.Ein, term.Red)) and "base_factor" not in op.attrs:
         actual = _checked_unscaled(actual, op)
     labels, inverse, slots = {}, {}, {}
@@ -59,7 +68,7 @@ def agrees(cell, actual, op):
     def axis(a, b):
         # A fresh reduction row has the extent of its source axis, which is itself renamed.
         expected = b
-        if (cell.expansion is not None and isinstance(a.extent, term.Label)
+        if (prefix and isinstance(a.extent, term.Label)
                 and isinstance(b, term.Label) and isinstance(b.extent, term.Label)):
             if not axis(a.extent, b.extent):
                 return False

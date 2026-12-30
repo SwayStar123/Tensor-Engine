@@ -46,7 +46,6 @@ class Reading:
     materialize: bool = False
     carriers: frozenset = frozenset()
     domain: Callable | None = None
-    expansion: term.Term | None = None  # proved equivalent at the cut; keep source for the enclosing wire
 
     @property
     def source(self):
@@ -400,6 +399,17 @@ def selected(t, parts):
         base = k.base_size if isinstance(k, term.ScaledCount) else k if isinstance(k, int) else None
         return g.route(s, v, sel.along.dim, k if isinstance(k, Dim) else sel.k, name, normalize=normalize,
                        top_base_size=base, eps=eps, scale=factor, base_scale=scale)
+    return build
+
+
+def prefix(t, axis):
+    def build(g, name, factor, x):
+        from ..counts import count_scale, scale_grows
+        layout = x.physical_layout
+        require(layout is not None and len(layout) == len(t.labels)
+                and not scale_grows(count_scale(g.counts, layout[axis])), t,
+                "a verified physical layout with a fixed prefix extent")
+        return g.scan(x, name, "sum", axis)
     return build
 
 

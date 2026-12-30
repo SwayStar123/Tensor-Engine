@@ -606,9 +606,9 @@ def prefix(x: Term, fn: str, axis: int) -> Red:
     labels = x.labels
     source = labels[axis]
     row = Label("row", source.sort, source.dim, extent=source)
-    prefix = pred(("<=", source, row))
+    mask = pred(("<=", source, row))
     neutral = Const((), 0. if fn == "sum" else 1.)
-    selected = Co((*labels[:axis], row, *labels[axis:]), "where", (prefix, x, neutral))
+    selected = Co((*labels[:axis], row, *labels[axis:]), "where", (mask, x, neutral))
     return red(fn, (source,), selected, "prefix" if fn == "sum" else None, axes=(axis,))
 
 

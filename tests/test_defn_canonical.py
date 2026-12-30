@@ -34,9 +34,9 @@ def _pair(g, xs, case):
     x, *rest = [t.Input((t.B, t.P, *t.features(a.dims)), i) for i, a in enumerate(xs)]
     if case == "prefix_write":
         def step(s, a):
-            y = co("add", co("tanh", a), co("mul", s, c(1)))
+            y = co("add", a, s)
             return y, y
-        return (t.recurrence((x,), (t.B, *x.labels[2:]), x.labels, Mono(), step, "memory"),
+        return (t.recurrence((co("tanh", x),), (t.B, *x.labels[2:]), x.labels, Mono(), step, "memory"),
                 lambda: g.scan(g.act(xs[0], "tanh", "probe_0"), "probe", "sum", 1))
     if case.startswith("rms"):
         return _rms(x, case), lambda: g.norm(xs[0], "probe", gain=False, eps=1e-6)

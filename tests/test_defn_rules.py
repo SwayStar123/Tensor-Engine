@@ -64,6 +64,19 @@ def test_only_unit_carry_and_an_inclusive_read_can_use_the_prefix_rule(monkeypat
     assert not graph.ops
 
 
+def test_a_prefix_needs_a_fixed_physical_extent_even_after_a_slice():
+    graph = Graph(seq=Mono.of(seq=1))
+    d = graph.dim("d", width=1)
+    h = graph.input("x", d, encoding="dense")
+    x = t.Input((t.B, t.P, t.feature(d)), 0)
+    rec = t.recurrence((x,), (t.B, t.feature(d)), x.labels, Mono(),
+                       lambda s, a: (t.co("add", a, s), t.co("add", s, a)), "memory")
+    for name, part in (("tail", slice(1, None)), ("stride", slice(None, None, 2))):
+        y = graph.slice(h, h.dims, name, position_index=(1, part))
+        with pytest.raises(DerivationError, match="physical layout"):
+            graph.define(t.Defn(rec), [y], "prefix")
+
+
 def test_reverse_scan_is_not_a_forward_prefix():
     from dataclasses import replace
     from tensor_engine.primitives.delta_rule import _expression
