@@ -173,7 +173,8 @@ theorem sign_update_coherence_identity_holds : sign_update_coherence_identity :=
         exact Finset.sum_congr rfl fun j _ => by simp only [hy]; ring
     _ = k ^ 2 * ((n : ℝ) ^ 2 * μ ^ 2 + n * (1 - μ ^ 2)) := by
         rw [integral_const_mul, hmain, Real.sq_sqrt (sub_nonneg.2 hμ1)]
-        simp <;> ring
+        simp only [one_mul, one_pow, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one]
+        ring
 
 /-! ### Flat (orthogonalised, Muon) update -/
 

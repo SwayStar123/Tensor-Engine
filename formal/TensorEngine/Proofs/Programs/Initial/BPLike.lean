@@ -8,6 +8,7 @@ import TensorEngine.Proofs.Programs.Degenerate.BPLike
 import TensorEngine.Proofs.Programs.Degenerate.Kernel
 import TensorEngine.Proofs.Programs.Initial.BPLikeDefs
 import TensorEngine.Proofs.Programs.Initial.Limit
+import TensorEngine.Proofs.Gram
 import TensorEngine.Proofs.Programs.Initial.PL
 
 open MeasureTheory ProbabilityTheory Finset Matrix
