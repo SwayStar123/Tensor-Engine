@@ -947,3 +947,42 @@ def test_disjoint_sources_do_not_separate_opaque_copied_statistics():
     assert not logits.count_nonzero() and not model.head.weight.grad.count_nonzero()
     with pytest.raises(DerivationError, match="copied reduction"):
         onset(trace(Difference, example, (2, 4), {"x": "BTF", "z": "BTF"}, objective=CROSS_ENTROPY).graph)
+
+
+def test_a_positive_only_opaque_path_needs_a_variation_witness():
+    from tensor_engine.torch_ops import sinkhorn
+
+    y = torch.arange(24.).reshape(2, 3, 2, 2)
+    s = sinkhorn(y.unsqueeze(-1).expand(2, 3, 2, 2, 2).mean(-1), iters=2, eps=0.)
+    assert _head_live(s + s)
+
+    g = Graph()
+    d, k = g.dim("d", base_size=2), g.dim("k", base_size=2)
+    y = g.expand(g.input("y", (d, d), encoding=DENSE), (d, d, k), "copies", new=(2,))
+    y = g.feature_reduce(y, k, (d, d), "mean", "mean", (4,), False)
+    s = g.sinkhorn(y, d, d, "s", iters=2, eps=0.)
+    g.loss(g.linear(g.add(s, s, "sum"), g.dim("classes"), "head", over=(d,)), CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(g)
+
+
+def test_common_strict_change_certifies_the_square_of_a_free_read():
+    class Square(nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.n = n
+            self.head = nn.Linear(n, 3, bias=False)
+
+        def forward(self, x):
+            y = _expand(x, self.n)
+            a = y * y
+            return self.head(a + a.mean(-1, keepdim=True))
+
+    def example(model):
+        return (torch.arange(30.).reshape(5, 3, 2) / 16 - 1,)
+
+    model = Square(2)
+    _loss(model(*example(model))).backward()
+    assert model.head.weight.grad.count_nonzero()
+    g = trace(Square, example, (2, 4), {"x": "BTF"}, objective=CROSS_ENTROPY).graph
+    assert onset(g).update["head.weight"] == 1
