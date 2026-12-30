@@ -651,11 +651,12 @@ def _joined(how: str) -> certificate.Emitted:
 
 
 def _sum(how: str):
-    """`_joined`'s derivation without its stated non-laziness of the norm, checked strictly: its row rests on the
-    core's coverage alone."""
+    """`_joined`'s derivation without its stated non-laziness of the norm, checked with Python's analyses read as sent:
+    its row rests on the core's coverage alone."""
     e = _joined(how)
     premise = "stated " + rulecheck_fields.token(non_lazy_tensor("ln").name)
-    return certificate.check([certificate.rebound(e, [line for line in e.text.split("\n") if line != premise])])[0]
+    lines = [line for line in e.text.split("\n") if line != premise]
+    return certificate.check([certificate.rebound(e, lines)], certificate.TRUSTED)[0]
 
 
 def _declared(field: str = ""):
