@@ -54,7 +54,6 @@ OWN = ("tensor_engine", "tests", "tools", "experiments")
 ROOT = str(read_stamp.REPO) + os.sep
 SELF = ("tests/map_mode.py", "tests/read_stamp.py")     # the recorders: never a reader
 FORKED = "*"
-_revision = 0     # local ordering only; replay starts a fresh observation
 
 
 @dataclass
@@ -62,8 +61,7 @@ class _Record:
     lines: dict[str, int] = field(default_factory=dict)    # bit n = line n; compact unions across many caches
     reads: dict[str, str] = field(default_factory=dict)    # path -> digest at read; "" if inconsistent
     directories: set[str] = field(default_factory=set)   # even a pre-normalized path can depend on cwd
-    observed: dict[str, int] = field(default_factory=dict)    # first observation of each input
-    edits: dict[str, int] = field(default_factory=dict)       # last possible write within this bucket
+    edits: set[str] = field(default_factory=set)    # possible writes; even a rename can carry an open writer
     property_hit: bool = False
     moved: bool = False       # a counter delta cannot locate a hit relative to a chdir in this bucket
     complete: bool = True     # incomplete: project to '*' (dependencies unknown)
@@ -73,7 +71,6 @@ class _Record:
         self.lines[name] = self.lines.get(name, 0) | bits
 
     def read(self, name, digest):
-        self.observed.setdefault(name, _revision)
         self.reads[name] = digest if self.reads.get(name, digest) == digest else ""
 
     def stamp(self):
@@ -87,7 +84,6 @@ class _Record:
             self.executed(name, lines)
         for name, digest in other.reads.items():
             self.read(name, digest)
-            self.observed[name] = min(self.observed[name], other.observed[name])
 
 
 @dataclass
@@ -219,16 +215,14 @@ def _recording():
     return [_prefix, _loading[1]] if _loading else [_prefix]
 
 
-def _affects(edit, revision, record):
-    parent = os.path.dirname(edit) or "."
-    return any((revision == -1 or revision > first) and (name in (edit, parent) or name.startswith(edit + "/"))
-               for name, first in record.observed.items())
+def _affects(edit, reads):
+    return (edit in reads or (os.path.dirname(edit) or ".") in reads
+            or any(name.startswith(edit + "/") for name in reads))
 
 
-def _editing(path, descriptor=False, *, writable=False):
+def _editing(path, descriptor=False):
     """A temporary change is invisible at pause, but can change the cold branch of a memo.
     Include parent listings and descendants. Unresolvable writes and hard links may alias any input."""
-    global _revision
     if read_stamp._own.get():
         return
     if not (_stack or _loading or _collecting) and threading.get_ident() == _collector:
@@ -264,14 +258,11 @@ def _editing(path, descriptor=False, *, writable=False):
         return
     for source in {os.path.abspath(path), os.path.realpath(path)}:
         if name := _relative(source):
-            _revision += 1
             for record in _recording():
-                # There is no matching audited close: an open writer may write again
-                # after any subsequent fill, even without reopening the file.
-                if writable or record.edits.get(name) != -1:
-                    record.edits[name] = -1 if writable else _revision
-                if _affects(name, _revision, record):
+                record.edits.add(name)
+                if _affects(name, record.reads):
                     record.complete = False
+
 
 
 def _trace_namespace(code):
@@ -307,7 +298,7 @@ def _children(event, args) -> None:
                 record.directories.add(args[0])
         return
     if event == "open" and args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC):
-        _editing(args[0], args[1] is None, writable=True)
+        _editing(args[0], args[1] is None)
         return
     if event in ("os.rename", "os.link"):
         _editing(args[0], args[2] != -1)
@@ -678,6 +669,11 @@ def _push(name: str) -> None:
 
 
 def _pop() -> None:
+    # Plain dictionaries have no hit signal. Even an earlier write could be
+    # ongoing at the time of a later read: no matching close is audited.
+    current = _stack[-1].record
+    if any(_affects(edit, current.reads) for edit in current.edits):
+        current.complete = False
     _pause(_stack[-1])
     bucket = _stack.pop()
     record = bucket.record
@@ -923,8 +919,8 @@ def _transferable(producer, consumer):
 
 def _unchanged_inputs(producer, consumer):
     # A rename can transiently change every descendant and the containing listing.
-    for edit, revision in consumer.edits.items():
-        if _affects(edit, revision, producer):
+    for edit in consumer.edits:
+        if _affects(edit, producer.reads):
             return False
     return read_stamp.holds(read_stamp.REPO, producer.stamp())
 
@@ -937,7 +933,6 @@ def _same_directory(record):
 
 
 def replay(record):
-    record.observed = dict.fromkeys(record.reads, _revision)
     _stack[-1].record.merge(record)
     read_stamp.merge(read_stamp.REPO, record.stamp())
 
