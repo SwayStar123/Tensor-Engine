@@ -198,6 +198,7 @@ _UNDECIDED: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("u
 POS, NONNEG, NONZERO, SOME, FINITE = "pos", "nonneg", "nonzero", "some", "finite"     # `_signs`' properties
 # Depends on a parameter of unknown value; varies in some entry with it; the current op's moved parameter leaf.
 DEP, GEN, MOVED = "dep", "gen", "moved"
+ACTION = "action"     # relies on relative variation or contraction support: cannot forget at mixed inputs
 
 
 @dataclass(frozen=True)
@@ -220,17 +221,20 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
         pz = initial_zero and not changed
         known = [values[t.name] for t in op.inputs]
         value = of(op).forward_value(op, [None if isinstance(v, _Unevaluated) else v for v in known], pz)
-        if value is not None or not known or None in known or _draws(op):
+        if value is not None or not known:
             return value
-        if changed:
+        action = _uses_action(known)
+        mixed = None in known or _draws(op)
+        if not mixed and changed:
             if stated is None:      # changed_alone only needs proven zeros; unknown means it may change
                 return None
             stated.add(MOVED_VALUES)
-        if _generic(graph, op, initial_zero):
+        mixed = mixed or _generic(graph, op, initial_zero)
+        if mixed and not action:
             return None
         param = _param_signs(op, pz, changed)
-        if SOME in (signs := _op_signs(op, known, param)):
-            return _Unevaluated(signs)
+        if not mixed and SOME in (signs := _op_signs(op, known, param)):
+            return _Unevaluated(signs | {ACTION} if action else signs)
         what = f"{op.kind} of {', '.join(t.name for t in op.inputs)}" + (
             f" and {op.param.name}, of unknown value" if DEP in param else "")
         if _collected(error := _unevaluated(op.output.name, what, step), graph, initial):
@@ -240,8 +244,9 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
     def combine(x, previous, start, ops):
         residuals = [previous[r.output.name] for r in ops]
         if x is None or None in residuals:
-            return None
-        if all(r == ZERO_VALUE for r in residuals):
+            if not _uses_action([x, *residuals]):
+                return None
+        elif all(r == ZERO_VALUE for r in residuals):
             return x if x == ZERO_VALUE else _Unevaluated(_leaf(x))
         error = _unevaluated(start.output.name, "a stream of known residual outputs", step)
         if _collected(error, graph, initial):
@@ -249,6 +254,11 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
         raise error
     values = forward_sweep(graph, rule, lambda name: None, combine)
     return {name: None if isinstance(v, _Unevaluated) else v for name, v in values.items()}
+
+
+def _uses_action(values) -> bool:
+    """A moved action need not stay nonzero when combined with unknown data, even if it varies itself."""
+    return any(isinstance(v, _Unevaluated) and ACTION in v.signs for v in values)
 
 
 def _generic(graph: Graph, op: Op, pz: bool | None) -> bool:
@@ -270,10 +280,12 @@ def _op_signs(op: Op, known: list, param: frozenset[str]) -> frozenset[str]:
     if defn is None:
         return frozenset()
     inputs = [_leaf(v) for v in known]
-    if MOVED in param and not op.param.tied:
-        # Test variation in this parameter alone (MOVED_VALUES), not independence of the resulting tensor.
+    relative = MOVED in param and not op.param.tied and any(DEP in a for a in inputs)
+    if relative:      # Test variation in this parameter alone (MOVED_VALUES), not independence of the result.
         inputs = [a - {DEP, GEN} for a in inputs]
     signs = _signs(defn.out, inputs, leaves)
+    if relative:
+        signs |= {ACTION}
     return (signs - {MOVED}) | {DEP} if MOVED in param else signs
 
 
@@ -356,7 +368,8 @@ def _node_signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str
     if isinstance(t, term.Move) and len(t.args) == 1:
         return _moved_signs(t.ix, _signs(t.args[0], inputs, leaves, memo))
     args = [_signs(a, inputs, leaves, memo) for a in t.operands]
-    return _closed(_arith(t, args, leaves) | _varying(t, args))
+    signs = _closed(_arith(t, args, leaves) | _varying(t, args))
+    return signs | {ACTION} if any(ACTION in a for a in args) else signs
 
 
 def _varying(t, args: list[frozenset[str]]) -> set[str]:
@@ -369,12 +382,12 @@ def _varying(t, args: list[frozenset[str]]) -> set[str]:
         return set()
     one = deps.count(True) == 1 and GEN in args[deps.index(True)]
     fn = t.fn if isinstance(t, term.Co) else None
-    product = fn == "mul" or isinstance(t, term.Ein) and any(MOVED in a for a in args)
+    action = isinstance(t, term.Ein) and any(MOVED in a for a in args)
     varies = (fn in ("add", "sub") and one
-              or product and one and all(NONZERO in a for a, d in zip(args, deps) if not d)
+              or (fn == "mul" or action) and one and all(NONZERO in a for a, d in zip(args, deps) if not d)
               or fn == "div" and one and deps[0] and NONZERO in args[1]
               or fn in ("exp", "sq") and one)
-    return {DEP} | ({GEN} if varies else set())
+    return {DEP} | ({GEN} if varies else set()) | ({ACTION} if action else set())
 
 
 def _arith(t, args: list[frozenset[str]], leaves: dict[str, frozenset[str]]) -> frozenset[str]:
@@ -435,7 +448,7 @@ def _moved_signs(ix, signs: frozenset[str]) -> frozenset[str]:
         return _closed(set(signs) - {SOME, GEN})
     frames = ix.frames()
     if ix.mode == "zeros" and any(not (type(v) is int and v <= 0) for frame in frames for v in frame[:2]):
-        signs = signs & (_number_signs(ix.fill) | {SOME, GEN, DEP})         # it may read its fill past the bounds
+        signs = signs & (_number_signs(ix.fill) | {SOME, GEN, DEP, ACTION})         # it may read its fill past the bounds
     if all(type(lo) is int and type(hi) is int and lo >= 0 and hi >= 0 and stride == 1 and 1 in (dilation, kernel)
            for lo, hi, stride, dilation, kernel in frames):                 # dense padded windows: every entry kept
         return _closed(signs)

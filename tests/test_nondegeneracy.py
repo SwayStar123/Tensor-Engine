@@ -1091,7 +1091,8 @@ def _moved_sum(tied: bool) -> Graph:
     x = g.input("x", d, encoding="dense")
     b = g.bias(g.zero(x, "zeros"), "b")
     diff = g.bias(g.scale(b, Mono(), "minus", base_factor=-1.), "diff", param_name="b" if tied else "c")
-    g.loss(g.add(diff, g.mul(x, b, "xb"), "out"))
+    g.loss(diff)
+    g.loss(g.mul(x, b, "xb"))
     return g
 
 
@@ -1103,7 +1104,8 @@ def _moved_action(fixed: bool) -> Graph:
     h = g.zero(x, "zeros")
     b = g.bias(h, "b")
     a = g.offset(h if fixed else b, "a", value=1.)
-    g.loss(g.add(g.linear(a, d, "W", zero_init=True), g.mul(x, b, "xb"), "out"))
+    g.loss(g.linear(a, d, "W", zero_init=True))
+    g.loss(g.mul(x, b, "xb"))
     return g
 
 
@@ -1114,6 +1116,8 @@ def test_only_qualified_variation_supports_a_moved_sum_or_contraction(monkeypatc
                                (_moved_action(True), _moved_action(False), "W")):
         on = nd.onset(clean)
         assert on.nonzero[name] == 1 and MOVED_VALUES in on.stated
+        with pytest.raises(DerivationError, match=f"{name}: .*step 1"):
+            nd.onset(fault)
         with monkeypatch.context() as m:
             m.setattr(core, "_LIB", None)
             for graph in (clean, fault):
