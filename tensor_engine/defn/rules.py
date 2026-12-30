@@ -812,14 +812,14 @@ JOINT_LAW = r.Flag("joint_law")     # the bound graph leaves the declared law of
 class _Joint(r.RuleSet):
     """Two forward readings of the same ports: the declared law (``premise``), and the joint one where the graph's
     moment facts do not prove it (`JOINT_LAW`). Static replay only knows the declared law."""
-    premise: Stated | None = None       # the declared law's premise (a class attribute, not a field)
-    joint: tuple[Stated, ...] = ()      # the joint reading's own premises (beside its claims' rests)
+    premise: str | None = None          # the declared law's premise name (a class attribute, not a field)
+    joint: r.Under | None = None        # the joint reading's own premises (beside its claims' rests), as its node
     joint_claims: tuple[str, ...] = ()  # the claims the joint reading reads (`claims.rests.alternatives`)
 
 
 class ProductRules(_Joint):
     """The independence law, or the monomial law (claims.MONOMIAL_EXPONENT) of factors sharing a source."""
-    premise = INDEPENDENT_FACTORS
+    premise = INDEPENDENT_FACTORS.name
     joint_claims = ("MONOMIAL_EXPONENT",)
 
     @classmethod
@@ -835,8 +835,8 @@ class SignedPaths(r.RuleSet):
 
 class SumRules(_Joint):
     """Two signed inputs: ADD_BOUND and NONCANCEL_CORRELATED give max under uniform separation."""
-    premise = ORTHOGONAL_ADDENDS
-    joint = (INIT_SUM_SEPARATION,)
+    premise = ORTHOGONAL_ADDENDS.name
+    joint = r.Under((INIT_SUM_SEPARATION,), ONE_)
     joint_claims = ("ADD_BOUND", "NONCANCEL_CORRELATED")  # their upper and lower bounds: Theta, not the identity
 
     @classmethod
@@ -844,7 +844,7 @@ class SumRules(_Joint):
         values = tuple(v for _, v in value.args)
         if len(values) != 2:    # pairwise separation does not keep three or more addends apart
             raise DerivationError(f"init sum separation reads exactly two addends, not {len(values)}")
-        return r.If(JOINT_LAW, r.Under(cls.joint, Cat(*values)), value)
+        return r.If(JOINT_LAW, replace(cls.joint, e=Cat(*values)), value)
 
 
 @memo.dependent
@@ -861,7 +861,7 @@ def _moment_premise(declared, op):
         if cell.transfer is None or not (cell.transfer.sum_ports or cell.transfer.joint is JointCapture.DIFFUSE_PRODUCT):
             return None
         instantiate(op, definition.out, declared, requested=cell)
-    return declared.premise.name
+    return declared.premise
 
 
 def joint_law(declared, op, xs, p, ctx) -> bool:
