@@ -62,7 +62,7 @@ def test_only_unit_carry_and_an_inclusive_read_can_use_the_prefix_rule(monkeypat
     with pytest.raises(DerivationError, match="transition"):
         bind(lambda s, a: both(t.co("add", a, s)), reverse=True)
     monkeypatch.setattr(core, "_LIB", None)
-    with pytest.raises(DerivationError, match="transition"):
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
         bind(lambda s, a: both(t.co("add", a, s)))
     assert not graph.ops
 
@@ -102,6 +102,10 @@ def test_a_translation_preserves_recurrent_rounding_in_both_directions():
     with pytest.raises(DerivationError, match="transition"):
         graph.define(definition(t.Label("p2", t.POSITION)), [h], "ambiguous")
     source = definition(t.Label("p2", t.POSITION, width=1))
+    from tensor_engine.defn import rules
+    from tensor_engine.defn.correspondence import agrees
+    ordinary = graph.scan(h, "ordinary", "sum", 1).producer
+    assert not agrees(rules.read(source.out), of(ordinary).defn(ordinary).out, ordinary)
     op = graph.define(source, [h], "prefix").producer
     # Unit increments stop changing a bfloat16 state at 256, in the reverse sweep too.
     x = torch.ones(1, 260, 1, 1, dtype=torch.bfloat16, requires_grad=True)

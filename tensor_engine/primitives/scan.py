@@ -42,20 +42,6 @@ GROWING_PRODUCT = ("a product of a growing number of O(1) factors is no power la
                    "constrained (e.g. decays in (0, 1]), which no rule states")
 
 
-def _sequential_sum(x, axis):
-    """Match Rec's state and cotangent rounding, even when cumsum uses a wider accumulator."""
-    import torch
-
-    if not x.shape[axis]:
-        return x
-    state = torch.zeros_like(x.select(axis, 0))
-    outputs = []
-    for value in x.unbind(axis):
-        state = state + value
-        outputs.append(state)
-    return torch.stack(outputs, axis)
-
-
 class Scan(Primitive):
     kind = "scan"
     sums_operands = False
@@ -73,7 +59,7 @@ class Scan(Primitive):
     @staticmethod
     def scan(graph, x, name, fn, axis, *, sequential=False):
         """``fn`` ("sum" or "prod") scanned along physical axis ``axis`` of ``x``: a position or feature axis of its
-        verified layout, of fixed extent. Sequential sums round the carried state after every addition."""
+        verified layout, of fixed extent. Sequential position sums round the state at each step."""
         if fn not in ("sum", "prod"):
             raise ValueError(f"{name}: unknown scan {fn!r}")
         layout = x.physical_layout
@@ -91,10 +77,14 @@ class Scan(Primitive):
             along = f"the growing feature dim {over.name}" if over is not None else f"positions growing like {size}"
             why = GROWING_PRODUCT if fn == "prod" else GROWING_FEATURES if over is not None else GROWING_POSITIONS
             raise DerivationError(f"{name}: cum{fn} along {along}: {why}")
-        if sequential and fn != "sum":
-            raise ValueError(f"{name}: sequential accumulation requires an additive scan")
-        return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over,
-                         **({"sequential": True} if sequential else {}))
+        if sequential:
+            labels = term.laid_out(x, term.features(x.dims), layout=layout, counted=True)
+            first = next((i for i, l in enumerate(labels) if l.sort == term.POSITION), None)
+            if fn != "sum" or axis != first or not is_mono(entry) or entry != ONE:
+                raise DerivationError(f"{name}: ordered sums require the fixed leading position axis")
+            rec = term.running_sum(term.Input(labels, 0), axis)
+            return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over, recurrence=rec)
+        return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over)
 
     def entry_tail(self, op, tails):
         # over a fixed extent K a prefix sum is at most K times its largest term (||sum||_psi2 <= sum of the terms'),
@@ -137,11 +127,18 @@ class Scan(Primitive):
         return provenance.par_generic(xs[0]) if op.attrs["fn"] == "prod" else xs[0]
 
     def defn(self, op):
+        if (rec := op.attrs.get("recurrence")) is not None:
+            from ..defn.run import interpret
+            return term.Defn(rec, lambda xs, w, ctx: interpret(term.Defn(rec), op, xs, w, ctx))
         axis, fn = op.attrs["axis"], op.attrs["fn"]
         labels = term.laid_out(op.inputs[0], term.features(op.inputs[0].dims), layout=op.inputs[0].physical_layout, counted=True)
-        out = term.prefix(term.Input(labels, 0), fn, axis)
-        if op.attrs.get("sequential"):
-            return term.Defn(out, lambda xs, w, ctx: _sequential_sum(xs[0], axis))
+        source = labels[axis]
+        row = term.Label("row", source.sort, source.dim, extent=source)
+        prefix = term.pred(("<=", source, row))
+        x = term.Input(labels, 0)
+        neutral = term.Const((), 0. if fn == "sum" else 1.)
+        selected = term.Co((*labels[:axis], row, *labels[axis:]), "where", (prefix, x, neutral))
+        out = term.red(fn, (source,), selected, "prefix" if fn == "sum" else None, axes=(axis,))
         return term.Defn(out, lambda xs, w, ctx: getattr(xs[0], "cum" + fn)(axis))
 
     def limit(self, op, model, xs, layer, name):

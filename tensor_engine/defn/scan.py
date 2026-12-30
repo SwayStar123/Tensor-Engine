@@ -38,7 +38,8 @@ def translation(t):
     row = t.labels[:axis] + t.labels[axis + 1:]
     if (type(t.state) is not term.Slot or type(at) is not term.Slot or t.state.labels != row
             or at.labels != row or any(l.packed or l.width not in (None, 1) or l.sort not in SORTS
-                                       or l.sort == term.FEATURE and l.dim is None for l in t.labels)):
+                                       or l.sort == term.FEATURE and (l.dim is None or not l.dim.name)
+                                       for l in t.labels)):
         return None
 
     state, write = term.Input(row, 0), term.Input(row, 1)

@@ -404,11 +404,11 @@ def selected(t, parts):
 
 def prefix(t, axis):
     def build(g, name, factor, x):
-        from ..counts import positive_count_scale, scale_grows
+        from ..exponents import is_mono
         layout = x.physical_layout
         require(layout is not None and len(layout) == len(t.labels)
-                and not scale_grows(positive_count_scale(g.counts, layout[axis])), t,
-                "a verified physical layout with a positive fixed prefix extent")
+                and is_mono(layout[axis]) and layout[axis] == ONE, t,
+                "a verified physical layout with a fixed position axis")
         return g.scan(x, name, "sum", axis, sequential=True)
     return build
 

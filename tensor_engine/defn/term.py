@@ -544,6 +544,15 @@ def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Labe
     return Rec(out, args, here, at, following, there, memory, name)
 
 
+def running_sum(x: Term, axis: int) -> Rec:
+    """Ordered inclusive addition. Rec rounds each step, unlike a reassociated reduction."""
+    def step(state, value):
+        y = co("add", state, value)
+        return y, y
+
+    return recurrence((x,), x.labels[:axis] + x.labels[axis + 1:], x.labels, ONE, step, "prefix")
+
+
 def ein(out: tuple[Label, ...], *args: Term, name: str | None = None) -> Ein:
     return Ein(out, args, name)
 
@@ -599,17 +608,6 @@ def children(x: Term, bodies: bool = True, auxiliary: bool = False) -> tuple[Ter
         if isinstance(x, Param) and x.differential is not None:
             below += (x.differential,)
     return (*below, x.next, x.out) if bodies and isinstance(x, Rec) else below
-
-
-def prefix(x: Term, fn: str, axis: int) -> Red:
-    """The inclusive prefix reduction along one physical axis."""
-    labels = x.labels
-    source = labels[axis]
-    row = Label("row", source.sort, source.dim, extent=source)
-    mask = pred(("<=", source, row))
-    neutral = Const((), 0. if fn == "sum" else 1.)
-    selected = Co((*labels[:axis], row, *labels[axis:]), "where", (mask, x, neutral))
-    return red(fn, (source,), selected, "prefix" if fn == "sum" else None, axes=(axis,))
 
 
 def softmax(x: Term, along: Label, name="denominator", sink=None) -> Co:

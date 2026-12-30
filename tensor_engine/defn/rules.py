@@ -481,7 +481,10 @@ def _instruction(t, visit, local, region):
             if not local and (axis := translation(t)) is not None:
                 return Reading(t, tuple(map(visit, t.args)), program.prefix(t, axis))
             transition = rank_one(t)
-            require(transition, t, "a differentiated transition bound for this recurrence")
+            if transition is None:
+                from .. import core
+                require(core.available(), t, core.UNAVAILABLE.name + ": cannot certify the transition")
+                require(False, t, "a differentiated transition bound for this recurrence")
             return Reading(t, tuple(map(visit, t.args)), program.unroll(t, transition), summary(unroll, 0),
                            domain=lambda op: transition.matches(op, t))
         case term.Stop(arg=x):
