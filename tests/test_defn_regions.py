@@ -406,6 +406,7 @@ def test_reduction_floor_is_a_local_premise_not_a_structural_bound(monkeypatch):
     d = derive_for(g, ADAM)
     assert positive_input_floor("length", "sqrt", range_claims("sqrt"), reduction=True) in d.stated
     assert BOUNDED_INPUT_GRADIENT_MASS in d.stated
+    assert BOUNDED_INPUT_GRADIENT_MASS in d.param_stated["lift"]
     z, = y.producer.inputs
     assert entry_floor(z) != POSITIVE
     monkeypatch.setattr(core, "_LIB", None)
@@ -428,6 +429,16 @@ def test_a_reduction_floor_cannot_hide_a_dead_feature_slice():
     zero = g.linear(h, h.dims, "zero", zero_init=True)
     mixed = g.concat([h, zero], (g.dim("pair", width=1, base_size=16),), "mixed")
     stat = g.position_reduce(g.mul(mixed, mixed), "mean")
+    with pytest.raises(DerivationError, match="surviving slice"):
+        g.act(stat, "sqrt")
+
+
+def test_a_sparse_position_mask_cannot_supply_a_reduction_floor():
+    from tensor_engine.graph import POSITION_INDEX
+    g, h, _ = _lift()
+    mask = g.input("positions", h.dims, encoding=POSITION_INDEX)
+    masked = g.mul(mask, h)
+    stat = g.position_reduce(g.mul(masked, masked), "energy")
     with pytest.raises(DerivationError, match="surviving slice"):
         g.act(stat, "sqrt")
 

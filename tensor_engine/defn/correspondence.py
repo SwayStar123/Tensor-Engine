@@ -198,25 +198,31 @@ def reduction_input(x):
 
 
 def single_support(x, derivation=None):
-    """Scope of one reduction-floor premise: no coordinate partitions or changes of parameter support.
-
-    A whole-tensor moment cannot rule out a dead slice through a layout map. With no dormant writer
-    or feedback, onset reads this ancestry at the same forward scales as initialization.
-    """
+    """Send the actual producer cone, including the encoding of every external port, to Core.Premises."""
     from .. import provenance
     from ..primitives import of
     from ..primitives.base import _upstream, scoped_memo
+    from . import evidence
     from .memo import term_for
-    dense = (scoped_memo("unpartitioned reductions") if derivation is None else
+    from .reads import valued
+    if not core.available():
+        return False
+    known = (scoped_memo("unpartitioned reductions") if derivation is None else
              provenance.once_in_scope("single onset", id(derivation), derivation, dict))
-    for op in _upstream(x, dense):
-        definition = term_for(of(op), op)
-        dense[op] = (definition is not None
-                     and (derivation is None or op.param is None or derivation.scales[op.param.name].sigma is not None)
-                     and all(dense.get(t.producer, True) for t in op.inputs)
-                     and all(isinstance(n, (term.Input, term.Param, term.Fac, term.Co, term.Ein, term.Red, term.Stop))
-                             or number(n) is not None for n in term.walk(definition.out, auxiliary=True)))
-    return dense.get(x.producer, True)
+    if x not in known:
+        indices = {op: i for i, op in enumerate(_upstream(x))}
+        stages = []
+        for op in indices:
+            definition = term_for(of(op), op)
+            if definition is None:
+                return False
+            dormant = op.param is not None and (provenance.zero_at_init(op.param) if derivation is None else
+                                                derivation.scales[op.param.name].sigma is None)
+            inputs = (f"1 {indices[t.producer]}" if t.producer is not None else f"0 {core._name(t.encoding or '_')}"
+                      for t in op.inputs)
+            stages.append(" ".join((str(int(dormant)), valued(op, definition, "")[0], *inputs)))
+        known[x] = evidence.proves("single", evidence.sequence(stages))
+    return known[x]
 
 
 def _local(node, ports, leaves=None):

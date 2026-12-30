@@ -1607,7 +1607,7 @@ def positive_input_floor(op: str, fn: str, claims: tuple[str, ...], *, reduction
             f"For {fn} ({', '.join(claims)}), the graph certifies nonnegative summands only. Assume every "
             "reduction is nonempty and the input law bounds every resulting entry below by one fixed m > 0 "
             "across all sizes, draws and steps, including both endpoints of every change and after rounding. "
-            "Nonzero energy almost surely is not enough.")
+            "Nonzero energy almost surely is not enough: a fixed number of Gaussian samples has no such floor.")
     return per_op(
         "positive input floor", op,
         f"Each {fn} activation's claims ({', '.join(claims)}) hold on inputs at least a positive m. The graph floors "

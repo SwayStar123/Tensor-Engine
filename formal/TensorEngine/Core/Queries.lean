@@ -128,6 +128,7 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.ScalarMap.multiple_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
    ("premise", ["TensorEngine.Core.Premises.apart_sound", "TensorEngine.Core.Premises.disjoint_reads",
+     "TensorEngine.Core.Premises.singleSupport_sound",
      "TensorEngine.Core.Premises.scan_sound", "TensorEngine.Core.Premises.gate_sound",
      "TensorEngine.Core.Premises.fresh_sound", "TensorEngine.Core.Premises.covered_sound",
      "TensorEngine.Core.Premises.discharge_sound", "TensorEngine.Core.Premises.room_sound",
