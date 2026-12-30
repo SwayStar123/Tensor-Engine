@@ -304,6 +304,11 @@ def passes(out: frozenset, kinds=()) -> frozenset:
     return ALL if ANY in out else out & frozenset(kinds)
 
 
+def additive_shifts(out):
+    """Translations preserve every shift. Without the core keep only the original coarse kinds."""
+    return passes(out, SHIFTS | {FEATURES} if core.available() else SHIFTS) | broadcasts(out)
+
+
 PARAM = "param"            # the op's parameter as a `Rescaling` slot (the inputs are their indices)
 
 

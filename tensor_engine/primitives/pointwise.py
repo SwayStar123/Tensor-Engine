@@ -7,7 +7,7 @@ from ..defn import regions, rules, scalar, term
 from ..defn.canonical import rebuild
 from ..defn.program import require
 from ..defn.run import interpret
-from .base import ANY, FEATURES, SHIFTS, Dependence, Primitive, Sums, _upstream, passes, rescaled
+from .base import ANY, FEATURES, SHIFTS, Dependence, Primitive, Sums, _upstream, broadcasts, passes, rescaled
 
 
 def _copy_path(source):
@@ -98,7 +98,7 @@ class Pointwise(Primitive):
 
     def invariance(self, op, out, copies):
         # The same affine scalar at every coordinate maps a shared shift to a shared shift.
-        return [passes(out, SHIFTS | {FEATURES} if self.affine(op) else ())]
+        return [passes(out, SHIFTS | {FEATURES} | broadcasts(out) if self.affine(op) else ())]
 
     def carried(self, op):
         return op.inputs

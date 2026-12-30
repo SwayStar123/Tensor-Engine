@@ -10,7 +10,7 @@ from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import SHIFTS, Dependence, Primitive, Sums, broadcasts, loaded_table_tail, passes
+from .base import Dependence, Primitive, Sums, additive_shifts, loaded_table_tail
 
 
 def _expression(x, c):
@@ -67,7 +67,7 @@ class Offset(Primitive):
         return Dependence()     # its input plus a constant
 
     def invariance(self, op, out, copies):
-        return [passes(out, SHIFTS) | broadcasts(out)]     # the identity Jacobian passes every shift
+        return [additive_shifts(out)]
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], {})

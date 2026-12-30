@@ -7,9 +7,9 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import bounds, pointwise, term
-from .base import (KEYS, NONNEGATIVE, POSITION, POSITIVE,
+from .base import (NONNEGATIVE, POSITION, POSITIVE,
                    Dependence, Primitive, Sums,
-                   broadcasts, loaded_table_tail, passes, rescaled)
+                   additive_shifts, loaded_table_tail, passes, rescaled)
 from .offset import _constant, fixed_table
 
 
@@ -84,8 +84,8 @@ class Scale(Primitive):
     def invariance(self, op, out, copies):
         # a shift s becomes s * c: the same at every position where c is, constant along the keys where c is one scalar
         kinds = {POSITION} if position_map(op).rows == 1 else set()
-        kinds |= {KEYS} | broadcasts(out) if self.scalar_function(op) == () else set()
-        return [passes(out, kinds)] + [passes(out)] * (op.param is not None)
+        shifts = additive_shifts(out) if self.scalar_function(op) == () else passes(out, kinds)
+        return [shifts] + [passes(out)] * (op.param is not None)
 
     def init_parity(self, op, xs, sweep):
         return xs[0]

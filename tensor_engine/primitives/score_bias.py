@@ -17,7 +17,7 @@ from ..defn import term
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..index_maps import IndexMap, Map
-from .base import ALL, KEYS, POSITION, SHIFTS, mix, passes, use_positions, weight_gradient, weight_std
+from .base import ALL, KEYS, POSITION, additive_shifts, mix, passes, use_positions, weight_gradient, weight_std
 from .bias import AddedParameter, shifted_parameter, Bias
 
 
@@ -103,7 +103,7 @@ class ScoreBias(AddedParameter):
         index = op.attrs["index_table"]
         invisible = (POSITION in out and len({row for keys in index for row in keys}) == 1
                      or KEYS in out and all(len(set(keys)) == 1 for keys in index))
-        return [passes(out, SHIFTS), ALL if invisible else passes(out)]
+        return [additive_shifts(out), ALL if invisible else passes(out)]
 
     def lipschitz(self, op, xs, weight, ctx):
         # a slot adds rows of b (none at a -1 entry), each of RMS at most sqrt(R) RMS(b) over the R rows whatever the
