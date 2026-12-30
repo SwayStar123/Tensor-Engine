@@ -127,8 +127,9 @@ def test_no_core_region_refuses_registered_still_derives(monkeypatch):
     assert core.chart_profile(x, False, False) is None
     with pytest.raises(DerivationError, match="core unavailable"):
         g.define(t.Defn(co("sq", x)), [h], "sq")
-    with pytest.raises(DerivationError, match="registry boundary"):
+    with pytest.raises(DerivationError, match="registry boundary") as caught:
         g.define(t.Defn(co("div", x, co("add", co("abs", x), c(1)))), [h], "quotient")
+    assert core.UNAVAILABLE.name in str(caught.value)
     _coefficients(g, g.define(t.Defn(co("relu", x)), [h], "named"))
 
 

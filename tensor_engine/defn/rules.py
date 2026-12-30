@@ -600,8 +600,11 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
         registered = on_join and structure.activation(replace(node, args=tuple(
             term.Input(a.labels, i) for i, a in enumerate(node.args))))
         if base in boundaries and not local and not registered:
-            require(node in boundaries and original in paths, original,
-                    "a support and cotangent transfer across a registry boundary")
+            from .. import core
+            missing = "a support and cotangent transfer across a registry boundary"
+            if not core.available():
+                missing += "\n" + core.UNAVAILABLE.name + ": cannot certify a scalar region"
+            require(node in boundaries and original in paths, original, missing)
         if (registered or structure.activation(original) or node in boundaries) and (not local or not use_chart):
             # Registry boundaries retain their own domain, alignment and no-core contracts.
             from ..primitives.act import executed
