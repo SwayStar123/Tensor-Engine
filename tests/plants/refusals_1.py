@@ -576,7 +576,6 @@ FRONTEND = {
         _ids(lambda m, x: F.embedding(x, m.w, max_norm=1.0) + F.embedding(x, m.w, max_norm=2.0)),
         _ids(lambda m, x: F.embedding(x, m.w, max_norm=1.0) + F.embedding(x, m.w))]),
     "call_function": (_net(lambda m, x: x * 2), [
-        _net(lambda m, x: x.flip(_by_width(1, 2)(m.width))),
         _net(lambda m, x: x.to(torch.long).to(torch.float32)),
         _net(lambda m, x: F.unfold(x, _by_width(2, 3)(m.width)), layout="BFHW"),
         _net(lambda m, x: torch.log(x)),
@@ -635,11 +634,12 @@ FRONTEND = {
         _net(lambda m, x: F.interpolate(x, scale_factor=2)),
         _net(lambda m, x: F.interpolate(x, scale_factor=1.5), layout="BFT")]),
     "roll": (ROLLED, [
+        _net(lambda m, x: x.flip(_by_width(1, 2)(m.width))),
         _net(lambda m, x: torch.roll(x, _by_width(1, 2)(m.width), 1)),
         _net(lambda m, x: torch.roll(x, 1)),
         _net(lambda m, x: torch.roll(x, m.shift, 1), lambda w: {"shift": torch.tensor(1)}),
         functools.partial(_corrupt, "roll", lambda builder, n, x: (n, replace(x, kind="const")), ROLLED)]),
-    "permuted_entries": (ROLLED, [
+    "rolled_entries": (ROLLED, [
         _net(lambda m, x: x + torch.roll(m.emb(torch.arange(x.shape[1])), 1, 0),
              lambda w: {"emb": nn.Embedding(5, w)})]),
     "rolled_lookup": (_ids(lambda m, x: m.emb(torch.roll(x, 1, 1))), [

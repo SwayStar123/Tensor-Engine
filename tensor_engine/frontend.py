@@ -7614,16 +7614,7 @@ class _Builder:
             return self.spatial_pad(n1, args[0])
         if _is_interpolate_target(t):
             return self.spatial_interpolate(n1, args[0])
-        if t in (torch.flip, "flip"):
-            x = args[0]
-            values = (self.literal(n1, 1, "dims") if len(n1.args) <= 2 else
-                      zip(*(self.literal(n1, i) for i in range(1, len(n1.args))), strict=True))
-            options = [tuple(v) if isinstance(v, (tuple, list)) else (v,) for v in values]
-            if not isinstance(x, Value) or x.kind != "float" or any(v != options[0] for v in options):
-                raise FrontendError(f"{n1.name}: flip requires floating entries and fixed axes")
-            dims = tuple(self.along(n1, x, dim, "flip") for dim in options[0])
-            return self.permuted_entries(n1, n1.args[0], x, ("flip", dims), n1.name)
-        if t in (torch.roll, "roll"):
+        if t in (torch.roll, "roll", torch.flip, "flip"):
             return self.roll(n1, args[0])
         if t in (torch.cumsum, torch.cumprod, "cumsum", "cumprod"):
             return self.scan(n1, args[0], getattr(t, "__name__", t)[3:])
@@ -8097,7 +8088,16 @@ class _Builder:
         return Value(output, axes, physical_axes=list(x.physical_axes))
 
     def roll(self, n, x: Value) -> Value:
-        """torch.roll: a fixed cyclic permutation of entries along position or feature axes."""
+        """Lower fixed translations and reversals to the same axis permutations."""
+        source = node_argument(n, "input", 0)
+        if n.target in (torch.flip, "flip"):
+            values = (self.literal(n, 1, "dims") if len(n.args) <= 2 else
+                      zip(*(self.literal(n, i) for i in range(1, len(n.args))), strict=True))
+            options = [tuple(v) if isinstance(v, (tuple, list)) else (v,) for v in values]
+            if not isinstance(x, Value) or x.kind != "float" or any(v != options[0] for v in options):
+                raise FrontendError(f"{n.name}: flip requires floating entries and fixed axes")
+            dims = tuple(self.along(n, x, dim, "flip") for dim in options[0])
+            return self.rolled_entries(n, source, x, (None,) * len(dims), dims, n.name)
         options = list(zip(self.literal(n, 1, "shifts"), self.literal(n, 2, "dims", None)))
         if any(option != options[0] for option in options[1:]):
             raise FrontendError(f"{n.name}: roll shifts or dims differ between builds")
@@ -8110,22 +8110,22 @@ class _Builder:
             raise FrontendError(f"{n.name}: roll needs one integer shift per rolled dim")
         dims = tuple(self.along(n, x, dim, "roll") for dim in dims)
         if x.kind == "ids" and ops.ENCODINGS[x.encoding].from_ids:
-            source, rolls = x.rolled or (n.args[0].name, ())
+            source, rolls = x.rolled or (source.name, ())
             return replace(x, rolled=(source, rolls + ((shifts, dims),)))       # executed on the lookup's rows
         if x.kind != "float":
             raise FrontendError(f"{n.name}: roll of a {x.kind} value ({x.encoding} encoding for ids) is not "
                                 "supported")
-        return self.permuted_entries(n, n.args[0], x, ("roll", shifts, dims), n.name)
+        return self.rolled_entries(n, source, x, shifts, dims, n.name)
 
-    def permuted_entries(self, n, source, x: Value, transform: tuple, name: str) -> Value:
-        """``x`` (the value of FX node ``source``) permuted along fixed physical axes."""
+    def rolled_entries(self, n, source, x: Value, shifts: tuple, dims: tuple, name: str) -> Value:
+        """``x`` (the value of FX node ``source``) rolled by ``shifts`` along its axes ``dims``."""
         if x.physical_axes is None:
             x = self.materialize_layout(n, x, source, force=True, suffix="_source")
         if "batch" not in x.physical_axes:
-            raise FrontendError(f"{n.name}: a {transform[0]} of a value with no batch axis (axes {x.physical_axes}) is not "
+            raise FrontendError(f"{n.name}: a roll of a value with no batch axis (axes {x.physical_axes}) is not "
                                 "supported")
         input_shape = tuple(self.physical_shape(source, x.axes))
-        output = self.g.spatial_transform(x.tensor, name, transform, input_shape=input_shape,
+        output = self.g.spatial_transform(x.tensor, name, ("roll", shifts, dims), input_shape=input_shape,
                                           input_sizes=self.shapes(source)[0])
         output.producer.attrs.update(physical_shape=input_shape, source_batch_axis=x.physical_axes.index("batch"))
         return replace(x, tensor=output)
@@ -8142,7 +8142,7 @@ class _Builder:
             raise FrontendError(f"{n.name}: rolled token ids are read only by an embedding lookup (its rows rolled), "
                                 f"not by {op_key(n) or n.target}")
         for k, (shifts, dims) in enumerate(rolls):
-            value = self.permuted_entries(n, n, value, ("roll", shifts, dims), f"{n.name}_roll{k}")
+            value = self.rolled_entries(n, n, value, shifts, dims, f"{n.name}_roll{k}")
         return value
 
     @staticmethod

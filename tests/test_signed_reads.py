@@ -49,17 +49,17 @@ def example(read, rows=False, project=lambda a: a):
 def test_cancelled_broadcast_gets_no_gradient_or_step(read):
     graph, grad = example(read)
     assert not grad.any()
-    d, emitted = certificate.emit(lambda: derive_for(graph, ADAM))
+    d = derive_for(graph, ADAM)
     w = d.params["W.weight"]
     assert (d.grad["W.weight"], w.grad, w.mu) == (None, None, None)
     assert "W.weight" in d.unstepped and "W.weight" not in d.gradient_uses
     assert solve.position_reads(graph)[0][graph.tensors["W.weight"]].unread
     assert parameterize(d, ADAM)["W.weight"].lr is None
-    assert emitted and all(v.kind != "mu" for e in emitted for v in e.variables)
 
 
 def test_reflection_symmetric_but_not_constant():
-    graph, grad = example(lambda z: z - torch.flip(z, (1,)), rows=True, project=lambda a: a + a.flip(1))
+    graph, grad = example(lambda z: z - torch.flip(input=z, dims=(1,)), rows=True,
+                          project=lambda a: a + a.flip(1))
     assert not grad.any()
     d = derive_for(graph, ADAM)
     assert d.params["W.weight"].grad is None and "W.weight" in d.unstepped
@@ -74,16 +74,64 @@ def test_surviving_broadcast_keeps_its_conditional_gradient(read, rows):
     assert "consumer-sum noncancellation" in {s.name for s in d.param_stated["W.weight"]}
 
 
-def test_without_core_no_signed_cut(monkeypatch):
-    from tensor_engine import onset, rule_memo
+def test_lag_difference_only_trains_the_varying_projection():
+    class Difference(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.W = nn.Linear(width, 3, bias=False)
+            self.V = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x, y):
+            z = self.V(y) + self.W(x)[:, None, None, :]
+            return z - z.roll(1, 1)
+
+    def inputs(m):
+        n = m.W.in_features
+        return torch.randn(2, n), torch.randn(2, 4, 3, n)
+
+    m = Difference(8)
+    out = m(*inputs(m))
+    seed = torch.arange(out.numel(), dtype=out.dtype).reshape_as(out)
+    w, v = torch.autograd.grad(out, (m.W.weight, m.V.weight), seed)
+    assert not w.any() and v.any()
+    g = trace(Difference, inputs, (8, 16), dict(x="BF", y="BHWF"), objective=MSE).graph
+    d, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    assert d.params["W.weight"].grad is None and d.params["V.weight"].grad == Mono()
+    assert {v.owner for e in emitted for v in e.variables if v.kind == "mu"} == {"V.weight"}
+
+
+def test_an_activation_named_neg_is_not_proof_of_negation(monkeypatch):
+    from tensor_engine import Graph, torch_ops
+    from tensor_engine.activations import ACTIVATIONS
+    from tensor_engine.defn.signed_reads import cancelled
+    from tensor_engine.primitives import of
+
+    monkeypatch.setitem(ACTIVATIONS, "neg", ACTIVATIONS["identity"])
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "neg", torch_ops.ACTIVATIONS["identity"])
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding="dense")
+    h = g.act(x, "neg")
+    g.loss(g.add(x, h), MSE)
+    a = torch.ones(1, 2, 3, requires_grad=True)
+    b = of(h.producer).run(h.producer, [a], None, None)
+    grad, = torch.autograd.grad((a + b).sum(), a)
+    assert grad.all() and x not in cancelled(g)
+
+
+@pytest.mark.parametrize("read", [antisymmetric, lambda z: z - torch.flip(input=z, dims=(1,))])
+def test_without_core_no_signed_cut(monkeypatch, read):
+    from tensor_engine import CoreUnavailableWarning, rule_memo
     from tensor_engine.defn.signed_reads import cancelled
 
-    graph, _ = example(antisymmetric)
     monkeypatch.setattr(core, "_LIB", None)
     with rule_memo.scope(fresh=True):
+        graph, _ = example(read)
         assert not cancelled(graph)
-        assert "W.weight" not in onset.loss_ignored(graph)
         assert not solve.position_reads(graph)[0][graph.tensors["W.weight"]].unread
+        with pytest.warns(CoreUnavailableWarning):
+            d = derive_for(graph, ADAM)
+        assert core.UNAVAILABLE in d.stated and "W.weight" not in d.unstepped
+        assert d.params["W.weight"].unproven and d.params["W.weight"].mu is not None
 
 
 def test_symmetric_sum_on_a_shared_dag_and_independent_boundary():

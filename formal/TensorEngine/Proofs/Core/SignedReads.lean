@@ -8,21 +8,60 @@ import TensorEngine.Core.SignedReads
 
 namespace TensorEngine.Core.SignedReads
 
-abbrev Coord := List Nat
+/-- Distances from both ends of an axis: reversal swaps them at every length. -/
+abbrev Entry := Nat × Nat
+abbrev Coord := List Entry
 abbrev Variation := Coord → ℝ
 abbrev Cotangent := Variation → ℝ
 
-variable (move : Nat → Nat → Nat) (seed : Nat → Cotangent)
+variable (move : Nat → Entry → Entry) (seed : Nat → Cotangent)
 
-def coordinate (x : Coord) (a : Axis) : Nat :=
-  a.via.foldl (fun u i => move i u) ((a.slot.bind (x[·]?)).getD 0)
+def action : Nat → Entry → Entry
+  | 0 => Prod.swap
+  | j + 1 => move j
+
+def coordinate (x : Coord) (a : Axis) : Entry :=
+  a.via.foldr (action move) ((a.slot.bind (x[·]?)).getD 0)
 
 def index (p : Projection) (x : Coord) : Coord := p.map (coordinate move x)
+
+/-- Direct interpretation: on the affected label apply the gather, discard
+    the dropped singleton, and look up every other coordinate by its label. -/
+def sample (e : Edge) (x : Coord) : Coord :=
+  let atLabel := fun l => (((e.output.idxOf? l).bind (x[·]?)).getD (0 : Entry))
+  e.input.map fun l =>
+    match e.rule with
+    | .drop k => if l = k then 0 else atLabel l
+    | .gather k t r =>
+      let y := (t.map atLabel).getD 0
+      if l = k then (if r then y.swap else move e.consumer y) else atLabel l
+    | _ => atLabel l
+
+def applyRule (e : Edge) (v : ℝ) : ℝ :=
+  match e.rule with
+  | .neg => -v
+  | .sub i => if i = 0 then v else -v
+  | .mul q => q * v
+  | _ => v
+
+private theorem local_action (e : Edge) (v : ℝ) : applyRule e v = e.slope * v := by
+  cases h : e.rule <;> simp [applyRule, Edge.slope, h]
+  split <;> simp
+
+private theorem local_index (e : Edge) : sample move e = index move e.axes := by
+  funext x
+  simp only [sample, index, Edge.axes, List.map_map]
+  apply List.map_congr_left
+  intro l _
+  cases h : e.rule <;> simp [Edge.axis, coordinate, h]
+  · split <;> rfl
+  · rename_i k t r
+    by_cases he : l = k <;> cases t <;> cases r <;> simp [he, action]
 
 /-- A signed copy sends its consumer's cotangent back along its coordinate map.
     The scalar comes outside by linearity; repeated coordinates count with multiplicity. -/
 def send (values : Array Cotangent) (g : Cotangent) (e : Edge) : Cotangent :=
-  fun d => g d + e.slope * (values[e.consumer]?.getD 0) (d ∘ index move e.axes)
+  fun d => g d + applyRule e ((values[e.consumer]?.getD 0) (d ∘ sample move e))
 
 def read (values : Array Cotangent) : Node → Cotangent
   | none => seed values.size
@@ -31,6 +70,13 @@ def read (values : Array Cotangent) : Node → Cotangent
 def vjp (ns : List Node) : Array Cotangent :=
   ns.foldl (fun a n => a.push (read move seed a n)) #[]
 
+private theorem chained (a b : List Nat) (x : Entry) :
+    (chain a b).foldr (action move) x = a.foldr (action move) (b.foldr (action move) x) := by
+  unfold chain
+  split
+  · simp [action]
+  · rw [List.foldr_append]
+
 private theorem compose (p q : Projection) :
     index move (q.map (Axis.through p)) = index move q ∘ index move p := by
   funext x
@@ -38,8 +84,8 @@ private theorem compose (p q : Projection) :
   apply List.map_congr_left
   intro a _
   rcases a with ⟨_ | i, via⟩
-  · rfl
-  · simp [Axis.through, coordinate, List.foldl_append, List.getElem?_map]
+  · simp [Axis.through, coordinate, chained]
+  · simp [Axis.through, coordinate, chained, List.getElem?_map]
     cases p[i]? <;> rfl
 
 private def atKey (d : Variation) (k : Key) :=
@@ -112,7 +158,7 @@ private theorem extends_total {a v} (h : Represents move seed a v) (es : List Ed
           subst f
           funext d
           rw [accumulated]
-          simp [send, h.2 _ _ he]
+          simp [send, local_action, local_index, h.2 _ _ he]
 
 private theorem invariant (ns : List Node) :
     Represents move seed (sweep ns) (vjp move seed ns) := by
@@ -154,7 +200,7 @@ theorem cancelled_sound {ns : List Node} {i : Nat} (h : (cancelled ns)[i]? = som
 -- A two-axis antisymmetric cotangent survives at the sum, but not at the
 -- copy constant along both axes. Both paths use the same boundary.
 example : cancelled [none,
-    some [⟨0, [⟨some 0, []⟩, ⟨some 1, []⟩], 1⟩, ⟨0, [⟨some 1, []⟩, ⟨some 0, []⟩], -1⟩],
-    some [⟨1, [{}, {}], 1⟩]] = #[false, false, true] := by decide +kernel
+    some [⟨0, [0,1], [0,1], .add⟩, ⟨0, [0,1], [1,0], .sub 1⟩],
+    some [⟨1, [0,1], [], .copy⟩]] = #[false, false, true] := by decide +kernel
 
 end TensorEngine.Core.SignedReads

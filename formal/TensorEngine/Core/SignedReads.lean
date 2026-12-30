@@ -14,15 +14,44 @@ structure Axis where
 
 abbrev Projection := List Axis
 
+/-- Symbol zero reverses an axis. The other symbols are arbitrary gathers.
+    Store the outermost map first and cancel adjacent inverses. -/
+def chain : List Nat → List Nat → List Nat
+  | [0], 0 :: tail => tail
+  | a, b => a ++ b
+
 def Axis.through (p : Projection) (a : Axis) : Axis :=
   let b := ((a.slot.bind (p[·]?))).getD {}
-  { b with via := b.via ++ a.via }
+  { b with via := chain a.via b.via }
 
-/-- One term of a consumer's affine action on this operand. -/
+/-- The affine fragment of a labelled term, one action per operand. -/
+inductive Rule where
+  | copy | add | neg | sub (slot : Nat) | mul (factor : Rat)
+  | drop (axis : Nat)
+  | gather (axis : Nat) (target : Option Nat) (reverse : Bool)
+
 structure Edge where
   consumer : Nat
-  axes : Projection
-  slope : Rat
+  output : List Nat
+  input : List Nat
+  rule : Rule
+
+def Edge.slope (e : Edge) : Rat :=
+  match e.rule with
+  | .neg => -1
+  | .sub i => if i = 0 then 1 else -1
+  | .mul q => q
+  | _ => 1
+
+def Edge.axis (e : Edge) (l : Nat) : Axis :=
+  let same : Axis := ⟨e.output.idxOf? l, []⟩
+  match e.rule with
+  | .drop k => if l = k then {} else same
+  | .gather k t r =>
+    if l = k then ⟨t.bind (e.output.idxOf? ·), [if r then 0 else e.consumer + 1]⟩ else same
+  | _ => same
+
+def Edge.axes (e : Edge) : Projection := e.input.map e.axis
 
 /-- None is a boundary: loss, untracked consumer, etc. Its total cotangent is arbitrary. -/
 abbrev Node := Option (List Edge)
@@ -70,24 +99,59 @@ def cancelled (ns : List Node) : Array Bool :=
 
 open Protocol
 
-def edge : Parser Edge := do
-  let j ← nat
-  let c ← match ← token with
-    | "copy" | "add" => pure (1 : Rat)
-    | "neg" => pure (-1)
-    | "sub" => do pure (if (← nat) = 0 then 1 else -1)
-    | "mul" => rat
-    | _ => throw "unknown affine action"
-  let axes ← repeatP (do
+def literal : Parser (Option Rat) := do
+  match ← token with
+  | "lit" => some <$> rat
+  | "fac" =>
+    let fixed ← flag
+    let normalized ← flag
+    let q ← rat
+    return if fixed && !normalized then some q else none
+  | _ => return none
+
+def instruction : Parser (Option Rule) := do
+  match ← token with
+  | "co" =>
+    let fn ← token
+    let arity ← nat
     let i ← nat
-    let via ← flag
-    pure (⟨if i = 0 then none else some (i - 1), if via then [j] else []⟩ : Axis)) (← nat)
-  return ⟨j, axes, c⟩
+    let sibling ← literal
+    return match fn, arity with
+      | "add", 2 => some .add
+      | "sub", 2 => some (.sub i)
+      | "mul", 2 => sibling.map Rule.mul
+      | "neg", 1 => some .neg
+      | _, _ => none
+  | "in" | "bc" => return some .copy
+  | "radix" => return if (← nat) = 0 then some .copy else none
+  | "drop" => return some (.drop (← nat))
+  | "gather" =>
+    let axis ← nat
+    let target ← nat
+    let reverse ← flag
+    return some (.gather axis (if target = 0 then none else some (target - 1)) reverse)
+  | _ => return none
+
+def edge : Parser (Option Edge) := do
+  let j ← nat
+  let output ← ids
+  let input ← ids
+  let some r ← instruction | return none
+  if output.eraseDups != output || input.eraseDups != input then return none
+  let e : Edge := ⟨j, output, input, r⟩
+  for l in input do
+    let absent := match r with
+      | .drop k | .gather k none _ => k == l
+      | _ => false
+    if !absent && (e.axis l).slot.isNone then return none
+  return some e
 
 def run : Parser String := do
   let ns ← (List.range (← nat)).mapM fun _ => do
     let k ← nat
-    if k = 0 then pure none else some <$> repeatP edge k
+    if k = 0 then return none
+    let edges ← (List.range k).mapM fun _ => edge
+    return edges.mapM id
   if !(← get).isEmpty then throw "trailing input"
   return String.ofList ((cancelled ns).toList.map (fun b => if b then '1' else '0'))
 

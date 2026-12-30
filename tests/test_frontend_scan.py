@@ -5,6 +5,7 @@ is refused."""
 import collections
 import math
 from fractions import Fraction
+from functools import cache
 from types import SimpleNamespace
 from dataclasses import replace
 
@@ -74,7 +75,10 @@ def _tokens(body):
     return _rules(lambda width: _Tokens(width, body), TOKENS, {"tokens": "BT"})
 
 
-IDENTITY = _tokens(lambda h: h)[1]
+@cache
+def _unscanned(product):
+    """One reference per body, only on the worker running the permutation and scan cases."""
+    return _tokens(lambda h: torch.sigmoid(h) if product else h)[1]
 
 
 @pytest.mark.parametrize("body", [
@@ -94,7 +98,7 @@ def test_roll_derives_as_the_unrolled_model(body):
     _, shifts, dims = op.attrs["transform"]
     assert op.attrs["transform"][0] == "roll" and len(shifts) == len(dims)
     assert (position_map(op) == POSITION_WISE) == all(isinstance(op.attrs["input_shape"][d], Dim) for d in dims)
-    assert rules == IDENTITY
+    assert rules == _unscanned(False)
 
 
 def test_roll_of_the_batch_axis_is_refused_by_the_builder():
@@ -127,8 +131,7 @@ def test_scan_over_fixed_positions_derives_as_the_unscanned_model(body, fn):
     traced, rules = _tokens(body)
     (op,) = [op for op in traced.graph.ops if op.kind == "scan"]
     assert (op.attrs["fn"], op.attrs["axis"], op.attrs["over"]) == (fn, 1, None)
-    unscanned = _tokens(lambda h: torch.sigmoid(h) if fn == "prod" else h)[1]
-    assert rules == unscanned
+    assert rules == _unscanned(fn == "prod")
 
 
 class _Bottleneck(nn.Module):

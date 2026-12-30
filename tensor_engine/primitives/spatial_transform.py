@@ -1,4 +1,6 @@
-"""Fixed padding and nearest-neighbour resizing of physical spatial axes, and permutations within physical axes."""
+"""Fixed padding and nearest-neighbour resizing of physical spatial axes, and signed cyclic rolls of physical axes.
+
+Each roll component is a permutation: a translation (integer shift) or reversal (None)."""
 from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
@@ -15,8 +17,6 @@ from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
 from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
 from .offset import runtime_leaf
-
-PERMUTATIONS = ("roll", "flip")
 
 
 def inserts_constant(transform) -> bool:
@@ -40,10 +40,8 @@ def _relation(transform, rank: int, positions: tuple[int, ...]):
 
 def _moved_axes(transform, rank: int) -> tuple[int, ...]:
     """The physical axes (of ``rank``) whose entries the transform moves: rolled, padded or resized."""
-    if transform[0] == "flip":
-        return tuple(axis % rank for axis in transform[1])
     if transform[0] == "roll":
-        return tuple(axis % rank for shift, axis in zip(transform[1], transform[2]) if shift)
+        return tuple(axis % rank for shift, axis in zip(transform[1], transform[2]) if shift != 0)
     if transform[0] == "pad":       # F.pad's (before, after) pairs, last axis first
         pad = transform[1]
         return tuple(rank - 1 - k for k in range(len(pad) // 2) if pad[2 * k] != 0 or pad[2 * k + 1] != 0)
@@ -86,27 +84,28 @@ class SpatialTransform(Gather, Primitive):
 
     @staticmethod
     def spatial_transform(graph, x, name, transform, input_shape=None, input_sizes=None):
-        if transform[0] in PERMUTATIONS and (not input_shape or any(input_shape[d] == "batch" for d in transform[-1])):
-            raise ValueError(f"{name}: a {transform[0]} needs its input's physical shape and must not "
-                             f"{transform[0]} the batch axis, which mixes examples")
+        if transform[0] == "roll" and (not input_shape or any(input_shape[d] == "batch" for d in transform[2])):
+            raise ValueError(f"{name}: a roll needs its input's physical shape and must not roll the batch axis, "
+                             "which mixes examples")
         return graph._op(SpatialTransform.kind, (x,), x.dims, name, transform=tuple(transform),
                          input_shape=tuple(input_shape or ()), input_sizes=tuple(input_sizes or ()))
 
     def index_map(self, op):
-        # an axis permutation is a bijection of entries: of features within a position, or of positions, or of keys
+        # a roll is a bijection of entries: of features within a position, or of positions, or of keys
         transform, shape = op.attrs["transform"], op.attrs["input_shape"] or op.inputs[0].physical_layout
         if not shape:
             return unknown(op)
         positions, keys = lead_axes(op.inputs[0], shape)
-        moved = set(_moved_axes(transform, len(shape)))
-        if transform[0] not in PERMUTATIONS:      # a pad (a crop) of trailing axes, a resize of the spatial ones (2 on)
+        if transform[0] != "roll":      # a pad (a crop) of trailing axes, a resize of the spatial ones (2 on)
+            moved = set(_moved_axes(transform, len(shape)))
             return IndexMap((Map(_relation(transform, len(shape), positions),
                                  "top" if moved & set(keys) else "identity", passes=moved <= {*positions, *keys}),),
                             None)
-        if not moved & {*positions, *keys}:
+        rolled = set(_moved_axes(transform, len(shape)))
+        if not rolled & {*positions, *keys}:
             return position_wise(op)
-        return IndexMap((Map("permute" if moved & set(positions) else "identity",
-                             "permute" if moved & set(keys) else "identity", passes=moved <= {*positions, *keys}),),
+        return IndexMap((Map("permute" if rolled & set(positions) else "identity",
+                             "permute" if rolled & set(keys) else "identity", passes=rolled <= {*positions, *keys}),),
                         None)
 
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
@@ -139,7 +138,7 @@ class SpatialTransform(Gather, Primitive):
 
     def lipschitz(self, op, xs, weight, ctx):
         transform, shape = op.attrs["transform"], op.attrs["input_shape"]
-        if transform[0] in PERMUTATIONS:
+        if transform[0] == "roll":
             return scaled(xs[0])       # a permutation of entries on any layout keeps every norm
         if not shape or feature_axes(op.inputs[0]) != (1 - len(shape),):
             return no_rule(op, "no bound derived: no layout places its input's channels before the spatial axes")
@@ -170,23 +169,23 @@ class SpatialTransform(Gather, Primitive):
                 return F.pad(xs[0], pad, mode="constant", value=value)
             if transform[0] == "interpolate":
                 return F.interpolate(xs[0], scale_factor=transform[1], mode="nearest")
-            if transform[0] == "flip":
-                return xs[0].flip(transform[1])
             _, shifts, dims = transform
-            return xs[0].roll(shifts, dims)
+            if None not in shifts:
+                return xs[0].roll(shifts, dims)
+            x = xs[0]
+            for shift, axis in zip(shifts, dims, strict=True):
+                x = x.flip((axis,)) if shift is None else x.roll(shift, axis)
+            return x
 
         x = op.inputs[0]
         shape = source_layout(op) or ("batch", *x.dims, "height", "width")
         out = term.Input(movement.axes(shape), 0)
         transform = op.attrs["transform"]
-        if transform[0] == "flip":
-            for axis in transform[1]:
-                lab = out.labels[axis]
-                out = term.move(out.labels, term.Gat(lab, lab, slice(None, None, -1)), out)
-        elif transform[0] == "roll":
+        if transform[0] == "roll":
             for shift, axis in zip(transform[1], transform[2]):
                 lab = out.labels[axis]
-                out = term.move(out.labels, term.Mod(lab, lab, shift), out)
+                ix = term.Gat(lab, lab, slice(None, None, -1)) if shift is None else term.Mod(lab, lab, shift)
+                out = term.move(out.labels, ix, out)
         elif transform[0] == "pad":
             for k, (lo, hi) in enumerate(zip(transform[1][::2], transform[1][1::2])):
                 if lo != 0 or hi != 0:

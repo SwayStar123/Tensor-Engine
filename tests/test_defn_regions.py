@@ -1211,12 +1211,12 @@ def test_cross_region_closed_fanout_needs_shared_execution():
     assert "fanout" not in g.tensors
 
 
-@pytest.mark.parametrize("expr,scale", [
-    (lambda x: co("div", x, c(-2)), .5),
-    (lambda x: co("mul", c(-.5), x), .5),
-    (lambda x: co("neg", co("identity", x)), 1.),
+@pytest.mark.parametrize("expr,scale,ignored", [
+    (lambda x: co("div", x, c(-2)), .5, False),
+    (lambda x: co("mul", c(-.5), x), .5, True),
+    (lambda x: co("neg", co("identity", x)), 1., False),
 ])
-def test_cancelled_join(expr, scale):
+def test_cancelled_join(expr, scale, ignored):
     g, h, x = _lift()
     negative = g.define(t.Defn(expr(x)), [h], "opposite")
     positive = h if scale == 1 else g.scale(h, Mono(), "positive", base_factor=scale)
@@ -1225,8 +1225,11 @@ def test_cancelled_join(expr, scale):
     d = derive_for(g, ADAM)
     params = parameterize(d, ADAM)
     assert set(params) == {"lift", "last"}
-    for param in params.values():
-        assert any("identically zero" in reason for reason in param.refused)
+    # A proved zero pullback removes the step itself, not the downstream refusal.
+    if ignored:
+        assert "lift" in d.unstepped and params["lift"].lr is None and d.params["lift"].grad is None
+    for name in (("last",) if ignored else ("last", "lift")):
+        assert any("identically zero" in reason for reason in params[name].refused)
 
 
 @pytest.mark.parametrize("expr,power", [

@@ -10,55 +10,40 @@ from .. import core, rule_memo
 from ..exponents import ONE
 from . import term
 from .memo import term_for
-from .reads import _literal
+from .reads import _degree_kernel, _literal
+from .run import is_run
 
 
 def _scalar(op, definition, t):
-    if isinstance(t, term.Fac) and op.has_factor and op.factor == ONE and not definition.normalise:
+    if type(t) is term.Fac and op.has_factor:
         base = op.attrs.get("base_factor", 1.)
         if _literal(base):
-            return core._fraction(Fraction(float(base)))
+            return f"fac {int(op.factor == ONE)} {int(bool(definition.normalise))} {core._fraction(Fraction(base))}"
     if type(t) is term.Const and not t.labels and t.table is None and _literal(t.value):
-        return core._fraction(Fraction(t.value))
-    return None
+        return "lit " + core._fraction(Fraction(t.value))
+    return "_"
 
 
-def _action(op, definition, t, i):
-    """Scalar action and the changed input label, if any. A gather's unary
-    index function is arbitrary and local to this instruction."""
-    if isinstance(t, term.Co):
-        if t.fn in ("add", "sub", "mul") and len(t.args) == 2:
-            if t.fn == "mul":
-                q = _scalar(op, definition, t.args[1 - i])
-                return None if q is None else (f"mul {q}", {})
-            return ("add" if t.fn == "add" else f"sub {i}"), {}
-        if t.fn == "neg" and len(t.args) == 1:
-            return "neg", {}
-    if isinstance(t, term.Move) and len(t.args) == 1:
+def _instruction(op, definition, ids, t, i):
+    if type(t) is term.Co:
+        # A registered activation may shadow a scalar instruction.
+        fn = _degree_kernel(t.fn)
+        if not fn or fn != t.fn:
+            return "_"
+        sibling = _scalar(op, definition, t.args[1 - i]) if len(t.args) == 2 else "_"
+        return f"co {core._name(fn)} {len(t.args)} {i} {sibling}"
+    if type(t) is term.Move and len(t.args) == 1:
         ix = t.ix
-        if isinstance(ix, term.Bc) or isinstance(ix, term.Radix) and not ix.axes:
-            return "copy", {}
-        if isinstance(ix, term.Drop):
-            return "copy", {ix.axis: (None, False)}
-        if isinstance(ix, (term.Mod, term.Gat)):
-            return "copy", {ix.axis: (ix.out, True)}
-    return None
-
-
-def _edge(j, labels, source, action):
-    if action is None or any(l == term.UNPLACED or l.sort == term.STORAGE for l in labels):
-        return None
-    if len(set(labels)) != len(labels):
-        return None
-    code, changes = action
-    slots = {lab: i + 1 for i, lab in enumerate(labels)}
-    axes = []
-    for lab in source:
-        target, unary = changes.get(lab, (lab, False))
-        if target is not None and target not in slots:
-            return None
-        axes.append(f"{slots.get(target, 0)} {int(unary)}")
-    return " ".join((str(j), code, str(len(axes)), *axes))
+        if type(ix) is term.Bc:
+            return "bc"
+        if type(ix) is term.Radix:
+            return f"radix {len(ix.axes)}"
+        if type(ix) is term.Drop:
+            return f"drop {ids[ix.axis]}"
+        if type(ix) in (term.Mod, term.Gat):
+            reverse = type(ix) is term.Gat and isinstance(ix.ids, slice) and ix.ids == slice(None, None, -1)
+            return f"gather {ids[ix.axis]} {ids.get(ix.out, 0)} {int(reverse)}"
+    return "_"
 
 
 def _query(graph, cut):
@@ -68,9 +53,14 @@ def _query(graph, cut):
     uses = defaultdict(list)
 
     def bind(x, value):
-        # Never compose slots across inconsistent storage frames.
+        # A position run binds the axes left over by the other labels (run._spread).
+        # With a recorded layout require one slot per axis; otherwise preserve the run's frame.
+        layout = term.placement(x)
         rank = len(value.labels)
-        if ranks.setdefault(x, rank) != rank:
+        runs = tuple(i for i, lab in enumerate(value.labels) if is_run(lab))
+        frame = rank, runs if layout is None else ()
+        if (layout is not None and len(layout) != rank or len(runs) > 1
+                or ranks.setdefault(x, frame) != frame):
             uses[x].append(None)
 
     def put(edges):
@@ -92,16 +82,25 @@ def _query(graph, cut):
             continue
         out = definition.out
         local, linked = defaultdict(list), set()
-        for t in reversed(term.walk(out)):
+        terms = term.walk(out)
+        ids = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in terms for l in t.labels), 1)}
+
+        def labels(value):
+            return " ".join(map(str, (len(value.labels), *(ids[l] for l in value.labels))))
+
+        for t in reversed(terms):
             j = slots[y] if t is out else put(local[t])
-            if isinstance(t, term.Input):
+            placed = all(l != term.UNPLACED and l.sort != term.STORAGE and l.width in (None, 1) for l in t.labels)
+            own = labels(t)
+            if type(t) is term.Input:
                 x = op.inputs[t.index]
                 linked.add(t.index)
                 bind(x, t)
-                link = None if t.one_hot or (id(op), t.index) in cut else ("copy", {})
-                uses[x].append(_edge(j, t.labels, t.labels, link))
+                edge = f"{j} {own} {own} in" if placed and not t.one_hot and (id(op), t.index) not in cut else None
+                uses[x].append(edge)
             for i, a in enumerate(term.children(t)):
-                local[a].append(_edge(j, t.labels, a.labels, _action(op, definition, t, i)))
+                code = _instruction(op, definition, ids, t, i)
+                local[a].append(f"{j} {own} {labels(a)} {code}" if placed else None)
         for i, x in enumerate(op.inputs):
             if i not in linked:
                 uses[x].append(None)

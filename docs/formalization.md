@@ -224,7 +224,7 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   Cauchy–Schwarz bounds (`attend_backward_values`, `attend_backward_probs`)
 - [x] mul / gain / residual / expand backward
 - [x] `Core.SignedReads.cancelled_sound`: a flagged tensor's signed reindexed pullbacks sum to zero for every
-  boundary cotangent and perturbation. Trusted: local storage and scalar actions (`defn/signed_reads.py`); a
+  boundary cotangent and perturbation. Trusted: term serialization and storage bindings (`defn/signed_reads.py`); a
   surviving sum still needs noncancellation.
 
 ## L2 — update response (`rules.update_gains`, the optimizer calculus)
