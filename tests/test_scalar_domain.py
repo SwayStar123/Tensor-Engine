@@ -106,6 +106,21 @@ def test_a_clamp_of_a_fold_stream_a_sign_step_or_a_shared_product_is_eps_set(ari
     assert nonzero is None or _reply(nonzero, program)[2] == "0"
 
 
+def test_a_norm_of_a_zero_input_read_as_not_eps_set_states_zero_slice_tracking(monkeypatch):
+    """`ZERO_SLICES_TRACKED`: a floored norm with a zero input that the core reports not eps-set rests on its zero-slice
+    tracking; the real core reports it set, and nothing is stated."""
+    from tensor_engine import derive
+    g = Graph()
+    n = g.norm(_projection(g, True), "n", eps=1e-8)
+    g.loss(g.linear(n, g.dim("out"), "head"))
+
+    def stated():
+        return [s.at for s in derive(g).stated if s.name == "zero slices tracked"]
+    assert stated() == []
+    monkeypatch.setattr(type(of(n.producer)), "eps_dominated", lambda self, op, z: False)
+    assert stated() == [("n",)]
+
+
 def test_a_normaliser_set_by_its_eps_is_dominated_anywhere_in_the_program():
     """`Primitive.eps_dominated` at a zero input: a normaliser behind a `where`, or of a product with the input."""
     l3, l2 = "3 0 1 2", "2 0 1"
