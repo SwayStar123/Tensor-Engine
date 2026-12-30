@@ -81,7 +81,8 @@ SIGN_UPDATE_COHERENCE = Claim(
                "x; correlated positions enter through c). Then, exactly: "
                "E[(sum_j x_j sign(c x_j + R_j))^2] = n^2 mu^2 + n (1 - mu^2) with "
                "mu = E[x sign(c x + R)] = sqrt(2/pi) c / sqrt(c^2 + v) (Stein-type identity, Lean "
-               "`sign_stein_identity`), times k^2. With c^2 / (c^2 + v) = 1/P_eff (the definition of P_eff) the "
+               "`sign_stein_identity`), times k^2, hence between k^2 (n^2 mu^2 + n) / 3 and k^2 (n^2 mu^2 + n) "
+               "(mu^2 <= 2/pi). With c^2 / (c^2 + v) = 1/P_eff (the definition of P_eff) the "
                "sum is diluted: within constant factors (1 - 2/pi and 1) it is n^2/P_eff + n, so the RMS gain "
                "exponent is max(f - p/2, f/2) for n = N^f, P_eff = N^p, P_eff >= 1. The rule uses only this "
                "exponent reading; the constant sqrt(2/pi) is in the Lean statement (Python cannot hold pi exactly). "
@@ -108,14 +109,18 @@ SIGN_UPDATE_COHERENCE = Claim(
     lean_identity="(" + PROBABILITY + """
   (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
   (i : Fin m),
-  v ≠ 0 → (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2 ≤ 1 →
+  v ≠ 0 →
   ∀ (hp_conditionally_gaussian_update_coherence : iIndepFun (fun j ω => (X j ω, R i j ω)) volume),
   ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, IndepFun (X j) (R i j) volume),
   ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, HasLaw (X j) (gaussianReal 0 1) volume),
   ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, HasLaw (R i j) (gaussianReal 0 v) volume),
-  ⟪∫ ω, (Ops.linear k (fun i' j => Real.sign (c i' * X j ω + R i' j ω)) (fun j => X j ω) i) ^ 2⟫
+  ∫ ω, (Ops.linear k (fun i' j => Real.sign (c i' * X j ω + R i' j ω)) (fun j => X j ω) i) ^ 2
     = k ^ 2 * ((n : ℝ) ^ 2 * (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2
-        + n * (1 - (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2))) ∧
+        + n * (1 - (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2)) ∧
+  k ^ 2 * ((n : ℝ) ^ 2 * (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2 + n) / 3
+    ≤ ⟪∫ ω, (Ops.linear k (fun i' j => Real.sign (c i' * X j ω + R i' j ω)) (fun j => X j ω) i) ^ 2⟫ ∧
+  ⟪∫ ω, (Ops.linear k (fun i' j => Real.sign (c i' * X j ω + R i' j ω)) (fun j => X j ω) i) ^ 2⟫
+    ≤ k ^ 2 * ((n : ℝ) ^ 2 * (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2 + n)) ∧
 (∀ (b1 b2 : ℝ) (α mα vα : ℕ → ℝ), ∀ (hd_ema_recursion : mα 0 = 0), ∀ (hd_ema_recursion : vα 0 = 0),
   ∀ (hd_ema_recursion : ∀ t, mα (t + 1) = b1 * mα t + (1 - b1) * α t),
   ∀ (hd_ema_recursion : ∀ t, vα (t + 1) = b2 * vα t + (1 - b2) * α t ^ 2),

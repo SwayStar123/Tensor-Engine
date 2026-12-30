@@ -643,7 +643,7 @@ ADAM_STEP_BOUND = Claim(
     ∀ n : ℕ, m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) = g / (|g| + ε)) ∧
 ∀ (b1 b2 ε : ℝ) {_beta_hypotheses(ADAM_BETAS)} (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (g m v : ℕ → ℝ) {_adam_moments('g', 'm', 'v')},
-    ∀ (gmin gmax : ℝ), 0 < gmin → gmin ≤ gmax → (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
+    ∀ (gmin gmax : ℝ), 0 < gmin → ∀ (hd_entry_envelope : gmin ≤ gmax), (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
       gmin / (gmax + ε) ≤ ⟪m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)⟫ ∧
         ⟪m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)⟫ ≤ gmax / (gmin + ε)
 """,

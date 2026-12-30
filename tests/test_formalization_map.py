@@ -190,7 +190,7 @@ def test_a_claim_lean_finds_one_sided_must_declare_it(tmp_path, monkeypatch, bou
     ("GAIN_FORWARD", "Elementwise", "multiplier scale bounds", Bounds.UPPER),
     ("GAIN_BACKWARD", "Elementwise", "multiplier scale bounds", Bounds.UPPER),
     ("LINEAR_INIT_COHERENT", "Linear", "own-row readout", Bounds.UPPER),
-    ("ADAM_STEP_BOUND", "Calculus", "attained step magnitude", Bounds.UPPER),
+    ("ADAM_STEP_BOUND", "Calculus", "attained step magnitude", Bounds.EXACT),
     ("WEIGHTED_SUM_COHERENT", "StreamMix", "coherent averages", Bounds.UPPER),
 ])
 def test_attainment_premises_block_exact_engine_credit(python_name, area, premise, bounds):

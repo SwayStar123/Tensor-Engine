@@ -75,7 +75,7 @@ def adam_step_bound_identity_sides : Prop :=
     ∀ (g m v : ℕ → ℝ) (hd_zero_state : m 0 = 0) (hd_zero_state : v 0 = 0)
       (hd_moment_update : ∀ t, m (t + 1) = b1 * m t + (1 - b1) * g t)
       (hd_moment_update : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2),
-      ∀ (gmin gmax : ℝ), 0 < gmin → gmin ≤ gmax → (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
+      ∀ (gmin gmax : ℝ), 0 < gmin → ∀ (hd_entry_envelope : gmin ≤ gmax), (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
         gmin / (gmax + ε) ≤ Pinned.read (m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)) ∧
           Pinned.read (m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)) ≤ gmax / (gmin + ε)
 

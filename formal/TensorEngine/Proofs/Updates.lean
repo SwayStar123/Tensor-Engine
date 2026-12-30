@@ -96,7 +96,7 @@ theorem sign_update_coherence_identity_holds : sign_update_coherence_identity :=
   · -- the update is linear in its entries: ρ sign(G) acts as ρ times sign(G) (round 3)
     simp only [linear_apply, Finset.sum_mul, Finset.mul_sum]
     exact Finset.sum_congr rfl fun j _ => by ring
-  intro Ω _ _ m n k c v X R i hv _ hind hXR hX hR
+  intro Ω _ _ m n k c v X R i hv hind hXR hX hR
   set μ := Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v) with hμ
   have hv' : (0 : ℝ) < v := lt_of_le_of_ne v.2 (by exact_mod_cast hv.symm)
   have hw : (0 : ℝ) < c i ^ 2 + v := by positivity
@@ -109,6 +109,21 @@ theorem sign_update_coherence_identity_holds : sign_update_coherence_identity :=
     have h2 : 2 / Real.pi ≤ 1 := by rw [div_le_one Real.pi_pos]; linarith [Real.pi_gt_three]
     have h3 : 0 ≤ c i ^ 2 / (c i ^ 2 + v) := by positivity
     nlinarith
+  -- the identity bounds the sum both ways: 1/3 ≤ 1 - 2/π ≤ 1 - μ² ≤ 1
+  have hμ23 : μ ^ 2 ≤ 2 / 3 := by
+    rw [hμsq]
+    have h1 : c i ^ 2 / (c i ^ 2 + v) ≤ 1 := by rw [div_le_one hw]; linarith
+    have h2 : 2 / Real.pi ≤ 2 / 3 := div_le_div_of_nonneg_left (by norm_num) (by norm_num) Real.pi_gt_three.le
+    have h3 : 0 ≤ c i ^ 2 / (c i ^ 2 + v) := by positivity
+    nlinarith
+  have hk : 0 ≤ k ^ 2 := sq_nonneg k
+  have hn : (0 : ℝ) ≤ n := Nat.cast_nonneg n
+  suffices hid : ∫ ω, (Ops.linear k (fun i' j => Real.sign (c i' * X j ω + R i' j ω)) (fun j => X j ω) i) ^ 2
+      = k ^ 2 * ((n : ℝ) ^ 2 * μ ^ 2 + n * (1 - μ ^ 2)) by
+    refine ⟨hid, ?_, ?_⟩ <;> rw [hid]
+    · nlinarith [mul_nonneg hk (mul_nonneg (sq_nonneg (n : ℝ)) (sq_nonneg μ)),
+        mul_nonneg hk (mul_nonneg hn (sub_nonneg.2 hμ23))]
+    · nlinarith [mul_nonneg hk (mul_nonneg hn (sq_nonneg μ))]
   -- the terms y_j = X_j sign(c X_j + R_j)
   set y : Fin n → Ω → ℝ := fun j ω => X j ω * Real.sign (c i * X j ω + R i j ω) with hy
   have hX2 : ∀ j, MemLp (X j) 2 := fun j => memLp_two_of_gaussian (hX j)
