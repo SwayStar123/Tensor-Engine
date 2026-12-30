@@ -1679,9 +1679,19 @@ class Primitive:
             raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
         return self.divisor_nonzero(op, z) and jet(op, defn, z, pz).zero
 
+    def shift_free(self, op: Op, values: list) -> list:
+        """The inputs' one values (None: not known one), each read as zero where the op is exactly invariant to adding a
+        constant to that input (a shift of its own `invariance`): it is the same function there as at zero."""
+        if all(v is None or v.zero for v in values):
+            return values
+        own = self.invariance(op, frozenset(), [frozenset()] * len(op.inputs))
+        return [ZERO_VALUE if v is not None and kinds & (SHIFTS | {FEATURES, ANY}) and LOCAL not in kinds else v
+                for v, kinds in zip(values, own)]
+
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
-        not known one). Default: zero where `forward_zero` holds."""
+        not known one, `shift_free`). Default: zero where `forward_zero` holds."""
+        values = self.shift_free(op, values)
         if self.forward_zero(op, [v is not None and v.zero for v in values], pz):
             return ZERO_VALUE
         defn = term_for(self, op)

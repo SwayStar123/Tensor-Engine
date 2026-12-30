@@ -168,13 +168,77 @@ def test_even_products_require_the_same_physical_coordinate():
     assert entry_floor(g.mul(cube, other)) is None
 
 
+def _powers(y):
+    op = y.producer
+    return scalar.powers(op, of(op).defn(op).out)
+
+
 def test_a_factor_repeated_through_a_broadcast_product_is_a_repeat():
+    """u * c * c and u * (c * c), c broadcast over the positions, are one product: c twice, u once."""
     g = Graph()
     d = g.dim("d", width=1)
-    x, s = g.input("x", d, encoding="dense"), g.input("s", d, encoding="dense")
-    x.layout, s.layout = ("batch", 3, d), (d,)                      # s broadcast over the batch and positions
-    y = g.mul(g.mul(x, s), x)
-    assert scalar.powers(y.producer.inputs) == (True, False)        # x twice, s once: no derived law, not independent
+    u, c = g.input("u", d, encoding="dense"), g.input("c", d, encoding="dense")
+    u.layout, c.layout = ("batch", 3, d), ("batch", 1, d)
+    assert _powers(g.mul(g.mul(u, c), c, "twice")) == _powers(g.mul(u, g.mul(c, c), "once")) == (True, False)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_nested_broadcasts_keep_an_odd_factor_in_either_operand_order(reverse):
+    """x once in u and twice in v, through three broadcast levels: u * v * c * c is x^3 a^2 b^2 c^2, negative here."""
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x, a, b, c = (g.input(name, d, encoding="dense") for name in "xabc")
+    values = {}
+    for leaf, axes in zip((x, a, b, c), ((1, 1, 1), (1, 1, 3), (1, 2, 3), (5, 2, 3)), strict=True):
+        leaf.layout = ("batch", *axes, d)
+        values[leaf] = torch.ones(1, *axes, 2)
+    values[x].neg_()
+    u = g.mul(g.mul(x, g.mul(a, a), "xa2"), b, "u")
+    v = g.mul(g.mul(x, x), b, "v")
+    w = g.mul(g.mul(g.mul(v, u) if reverse else g.mul(u, v), c), c)
+    for op in g.ops:
+        values[op.output] = of(op).run(op, [values[t] for t in op.inputs], None, None)
+    assert values[w].max() < 0
+    assert _powers(w) == (True, False)
+    assert entry_floor(w) is None
+
+
+def test_one_entry_read_through_different_peers_merges():
+    """c broadcast against a peer of int extent and one of Dim extent is one entry of c: (u c)(u2 c)(u u2) is a square."""
+    g = Graph()
+    d, p = g.dim("d", width=1), g.dim("p", base_size=3)
+    u, u2, c = (g.input(name, d, encoding="dense") for name in ("u", "u2", "c"))
+    u.layout, u2.layout, c.layout = ("batch", 3, d), ("batch", p, d), ("batch", 1, d)
+    square = g.mul(g.mul(g.mul(u, c), g.mul(u2, c)), g.mul(u, u2))
+    assert _powers(square) == (True, True)
+    assert entry_floor(square) == "nonnegative"
+
+
+def test_an_outer_product_does_not_square_distinct_coordinates(monkeypatch):
+    """x[i] * x[j] reads two entries of x: negative for x = (1, -1), also broadcast and multiplied by y twice."""
+    from tensor_engine.primitives import PRIMITIVES
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    i, j = t.features((d, d))
+
+    class Outer(Primitive):
+        def defn(self, op):
+            return t.Defn(t.co("mul", t.Input((i,), 0), t.Input((j,), 1)))
+
+    monkeypatch.setitem(PRIMITIVES, "outer", Outer())
+    x = g.input("x", d, encoding="dense")
+    x.layout = (d,)
+    outer = Tensor("outer", (d, d), layout=(d, d))
+    outer.producer = Op("outer", (x, x), outer)
+    y = g.input("y", (d, d), encoding="dense")
+    y.layout = ("batch", 3, d, d)
+    broadcast = g.mul(outer, y)
+    broadcast.layout = y.layout
+    result = g.mul(broadcast, y)
+    assert _powers(outer) == (False, False)
+    assert _powers(result) == (True, False)
+    assert entry_floor(outer) is None and entry_floor(result) is None
 
 
 @pytest.mark.parametrize("factor,table,divide", [(0., None, False), (1., [1., -1.], False),
@@ -200,3 +264,23 @@ def test_hazards_reach_a_folds_stream_and_a_maxs_first_winner():
     for out in (t.Fold((k,), x, t.co("relu", x), Mono.of(depth=1)), t.red("max", (k,), x, first=t.co("relu", x))):
         assert bounds.hazards(out) == (True, True)
     assert bounds.hazards(t.red("max", (k,), x)) == (False, False)
+
+
+@pytest.mark.parametrize("shift", ["sigmoid", "softplus", "offset"])
+def test_a_layernorm_centres_a_uniform_value_to_zero(shift):
+    """W1 = 0 makes sigmoid(h) = 1/2, softplus(h) = log 2 (no exact value) or h + 1 one value at every entry: LayerNorm
+    centres it to 0, so W2's gradient is zero at step 1 and the norm's Jacobian is (I - 11^T / n) / sqrt(eps)."""
+    torch.manual_seed(0)
+    x, w2 = torch.randn(8, 16), torch.randn(4, 32, requires_grad=True)
+    w1 = torch.zeros(32, 16, requires_grad=True)
+    h = x @ w1.T
+    shifted = {"sigmoid": torch.sigmoid, "softplus": torch.nn.functional.softplus, "offset": lambda v: v + 1}[shift](h)
+    ln = torch.nn.functional.layer_norm(shifted, (32,))
+    ((ln @ w2.T) * torch.randn(8, 4)).sum().backward()
+    assert not ln.any() and not w2.grad.any() and w1.grad.any()
+    g = Graph()
+    h = _projection(g, True)
+    shifted = g.offset(h, "shift", value=1.0) if shift == "offset" else g.act(h, shift, "shift")
+    g.loss(g.linear(g.norm(shifted, "ln", kind="layer", gain=False), g.dim("out"), "W2"))
+    found = onset(g, strict=False)
+    assert (found.update, found.nonzero["ln"], found.eps_dominated) == ({"W": 1, "W2": 2}, 1, ["ln"])

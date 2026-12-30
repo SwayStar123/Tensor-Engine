@@ -10,7 +10,7 @@ from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn.scalar import powers
 from ..defn import rules as exponents
-from .base import (Dependence, Primitive, Sums, heavier,
+from .base import (Dependence, Primitive, Sums, heavier, term_for,
                    rescaled, scaled_tail, subgaussian)
 
 
@@ -58,7 +58,7 @@ class Mul(Primitive):
     def capture_law(self, op, laws, scales):
         if Law.UNKNOWN in laws:
             return Law.UNKNOWN
-        counts = powers(op.inputs)
+        counts = powers(op, term_for(self, op).out)
         if Law.DIFFUSE in laws and counts is None:
             return Law.UNKNOWN
         if Law.DIFFUSE in laws and counts[0]:
