@@ -2336,6 +2336,7 @@ def test_a_broadcast_mean_above_one_stays_a_decided_read():
     verdict, blocker = _sized_eps(oversized)
     assert blocker == ("broadcast mean", True)
     assert verdict.startswith("uncertified: at the other gradient scale: the parameter row of W_q:")
+    assert "broadcast_pick_invariant_iff" not in verdict
 
 
 @needs_core
@@ -2348,13 +2349,35 @@ def test_an_eps_sized_at_init_needs_a_loss_law_that_keeps_its_seed():
 
 
 @cache
+def _deep_solves():
+    return certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)[1]
+
+
 def _deep_steps():
-    return certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)[1][0]
+    return _deep_solves()[0]
 
 
 @cache
-def _deep_report():
-    return certificate.check([_deep_steps()])[0]
+def _deep_reports():
+    return certificate.check(_deep_solves())
+
+
+@needs_core
+def test_growing_copies_explain_the_unchecked_training_only_mean():
+    """The gain is shared over heads: the pick changes with the mean on width and the joint ray, not depth."""
+    depth, width, ray = _deep_reports()
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable = certificate.check(_deep_solves())
+    for gain in ("q_norm", "k_norm"):
+        for step in ("grad", "eps"):
+            key = step, gain
+            assert all(r.steps[key] == certificate.UNAVAILABLE for r in unavailable)
+            assert depth.steps[key] == "certified"
+            for report in (width, ray):
+                assert report.step_blockers[key] == ("broadcast mean", True)
+                why = report.steps[key]
+                assert "present training mean" in why and "init contribution" in why, why
+                assert "broadcast_pick_invariant_iff" in why, why
 
 
 @cache
@@ -2452,7 +2475,7 @@ def test_a_norm_gains_own_update_is_attained_only_on_its_products_moments():
     lines = e.text.split("\n")
     kept = [line for line in lines if not (line.split()[:2] == ["stated", premise] and line.split()[-1] in norms)]
     assert len(lines) - len(kept) == len(norms)
-    report = _deep_report()
+    report = _deep_reports()[0]
     without = plants._checked(kept, frozenset(), rebound=True, of=lambda: e)
     refused = {i: why for i, why in without.rejected.items() if why != report.rejected.get(i)}
     passthrough = r"call \d+: passthrough mu's reading is not shown attained"
@@ -2472,7 +2495,7 @@ def test_a_norms_call_with_no_term_in_a_channel_bounds_nothing_there():
     norms = {line.split()[1] for line in plants._of(lines, "op ") if " kind=norm " in line}
     prop = {f"call {k}: " for k, line in enumerate(plants._of(lines, "call "))
             if line.split()[1] in norms and " channel=prop " in line}
-    report, = certificate.check([e])
+    report = _deep_reports()[0]
     whys = [*report.verdicts.values(), *report.rejected.values(), *(str(b) for b in report.step_blockers.values())]
     assert prop and not any(call in why for why in whys for call in prop), sorted(set(whys))
 
@@ -2483,7 +2506,7 @@ def _q_norm_grad(edit=lambda line: line) -> tuple:
     lines = [edited for line in emitted.text.split("\n") if (edited := edit(line)) is not None]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     edited = replace(emitted, text="\n".join(lines), bound_digest=bound)
-    report = _deep_report() if edited == emitted else certificate.check([edited])[0]
+    report = _deep_reports()[0] if edited == emitted else certificate.check([edited])[0]
     return report.step_blockers.get(("grad", "W_q"), ("certified",))
 
 
