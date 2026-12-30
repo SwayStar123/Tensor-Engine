@@ -14,7 +14,7 @@ import torch
 
 from . import certified, core
 from .calculus import STOCK_CLASSES, STOCK_TRANSFORMS, STOCK_UPDATES, check_betas, stock_class, stock_of
-from .contract import DECAY_MOTION, mismatch, stock_mismatch
+from .contract import DECAY_MOTION, NO_DECAY_MOTION, mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
@@ -177,9 +177,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["eps"] = rendered_eps
         no_decay = own_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, own_decay)
-        if rule.contract is not None and DECAY_MOTION in rule.contract.update and not (
-                group["lr"] > 0 and group["weight_decay"] > 0 and not rule.gradient_coupled_l2):
-            raise ValueError(f"{name}: onset requires a nonzero decoupled decay step; check base_lr and base_weight_decay")
+        if rule.contract is not None:
+            if NO_DECAY_MOTION in rule.contract.update and group["weight_decay"]:
+                raise ValueError(f"{name}: onset requires no decay; check base_weight_decay")
+            if DECAY_MOTION in rule.contract.update and not (
+                    group["lr"] > 0 and group["weight_decay"] > 0 and not rule.gradient_coupled_l2):
+                raise ValueError(f"{name}: onset requires a nonzero decoupled decay step; check base_lr and base_weight_decay")
         if chosen:     # the retention reads this build's steps, the record above the base run's
             runs = executed_steps(branch_reference or {}, ratios if branch_ratios is None else branch_ratios,
                                   base_steps, rule.step_positions)

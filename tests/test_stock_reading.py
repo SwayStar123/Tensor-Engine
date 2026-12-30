@@ -50,13 +50,14 @@ def _read(build, traced=None, model=None):
 
 PLAIN = Identity(memory_class=MemoryClass.FIXED, form=None)
 READINGS = [
-    (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9), Chain(Identity())),
-    (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, nesterov=True), Chain(Identity(form=Momentum.NESTEROV))),
-    (lambda p: torch.optim.SGD(p, lr=0.1), Chain(PLAIN)),
-    (lambda p: torch.optim.SGD(p, lr=0.1, dampening=0.5), Chain(PLAIN)),     # torch reads no dampening at momentum 0
+    (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9), Chain(Identity(), decoupled_decay=False)),
+    (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, nesterov=True),
+     Chain(Identity(form=Momentum.NESTEROV), decoupled_decay=False)),
+    (lambda p: torch.optim.SGD(p, lr=0.1), Chain(PLAIN, decoupled_decay=False)),
+    (lambda p: torch.optim.SGD(p, lr=0.1, dampening=0.5), Chain(PLAIN, decoupled_decay=False)),  # no momentum
     (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, weight_decay=0.01, foreach=False),
      Chain(Identity(), gradient_coupled_l2=True, coupled_decay=0.01)),
-    (lambda p: torch.optim.Adam(p), ADAM),
+    (lambda p: torch.optim.Adam(p), Chain(Elementwise(), decoupled_decay=False)),
     (lambda p: torch.optim.Adam(p, weight_decay=0.1),
      Chain(Elementwise(), gradient_coupled_l2=True, coupled_decay=0.1)),
     (lambda p: torch.optim.Adam(p, weight_decay=0.1, decoupled_weight_decay=True), Chain(Elementwise(), decoupled_decay=True)),
@@ -464,3 +465,23 @@ def test_coupled_l2_on_some_groups_reads_each_groups_lambda():
         rule, coupled = rules[group["name"]], group["name"].endswith("weight")
         assert rule.gradient_coupled_l2 == coupled == group.get("gradient_coupled_l2", False), group["name"]
         assert group["weight_decay"] == (pytest.approx(0.1 * rule.weight_decay.value(ratios)) if coupled else 0.0)
+
+
+@pytest.mark.parametrize("decay", [0., .1])
+def test_stock_decay_presence_survives_export_and_binds_the_render(decay):
+    from tensor_engine import export_rules, load_rules
+    graph, model = TRACED().graph, MLP(4)
+    opt = _read(lambda params: torch.optim.AdamW(params, weight_decay=decay), model=model)
+    d = derive_for(graph, opt)
+    rules = load_rules(export_rules(d, parameterize(d, opt), optimizer=opt, base_sizes=TRACED().bases)).rules
+
+    def render(wd, lr=.1):
+        return param_groups(dict(model.named_parameters()), rules, {"width": 1}, lr, 1e-8,
+                            base_betas=(.9, .999), optimizer=opt, graph=graph, base_weight_decay=wd, stock=True)
+
+    assert {group["weight_decay"] for group in render(decay)} == {decay}
+    with pytest.raises(ValueError, match="onset requires"):
+        render(.1 if not decay else 0.)
+    if decay:
+        with pytest.raises(ValueError, match="onset requires"):
+            render(decay, lr=0.)

@@ -30,7 +30,7 @@ class Reading:
 
 def _coupled(transform, decay: float) -> Chain:
     """``transform``'s chain with ``decay`` added to the gradient as L2 before it (torch's ``weight_decay`` there)."""
-    return Chain(transform, gradient_coupled_l2=True, coupled_decay=decay) if decay else Chain(transform)
+    return Chain(transform, gradient_coupled_l2=True, coupled_decay=decay) if decay else Chain(transform, decoupled_decay=False)
 
 
 def _plain_sgd() -> Identity:

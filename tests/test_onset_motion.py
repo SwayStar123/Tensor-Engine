@@ -7,7 +7,7 @@ from tensor_engine import SGD, core, derive, derive_for, trace
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.onset import JOINT_MOTION, orders
+from tensor_engine.onset import EARLY_DECAY, JOINT_MOTION, orders
 from tensor_engine.provenance import first_steps
 from tensor_engine.step_damping import damping
 from tensor_engine.stock_reading import read_optimizer
@@ -31,7 +31,7 @@ class Delayed(nn.Module):
         return self.v(torch.sigmoid(a) if self.activate else a)
 
 
-def _step(kind, decay, activate=False, lr=.1):
+def _step(kind, decay, activate=False, lr=.1, *, moved=True):
     torch.manual_seed(4)
     x = torch.randn(2, 3)
     model = Delayed(4, activate)
@@ -44,7 +44,7 @@ def _step(kind, decay, activate=False, lr=.1):
     nn.functional.cross_entropy(model(x), target).backward()
     assert model.g.grad is not None and not model.g.grad.any()
     opt.step()
-    assert torch.equal(before, model.feature(x)) is (decay == 0)
+    assert torch.equal(before, model.feature(x)) is not moved
     if lr == 11.:
         assert (model.feature(x) < 0).all()
     opt.zero_grad()
@@ -68,10 +68,18 @@ def test_decay_motion_does_not_imply_a_full_normalized_step(kind):
 
 
 def test_no_decay_waits_for_the_gradient():
-    d, opt = _step(torch.optim.SGD, 0.)
+    d, opt = _step(torch.optim.SGD, 0., moved=False)
     on = nd.onset_of(d)
     assert on.update["g"] == on.moved["g"] == on.change["mul"] == 2
     assert orders(d, opt).delta[0]["mul"] is None
+
+
+def test_decay_that_rounds_to_identity_does_not_certify_an_executed_step():
+    d, opt = _step(torch.optim.AdamW, 1e-16, activate=True, moved=False)
+    on = nd.onset_of(d)
+    assert on.possible_only and EARLY_DECAY in on.stated and EARLY_DECAY in d.param_stated["g"]
+    with pytest.raises(DerivationError, match="decay.*order"):
+        orders(d, opt)
 
 
 def test_normalized_decay_reaches_every_derivation_read():

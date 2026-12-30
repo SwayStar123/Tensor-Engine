@@ -63,6 +63,13 @@ class DegenerateInit(DerivationError):
     `Onset.copied`)."""
 
 
+EARLY_DECAY = Stated(
+    "decay motion before a live gradient",
+    "Before the first live loss gradient, an undeclared decay is assumed absent. A declared nonzero decay "
+    "actually moves the stored parameter: a gradient is supplied, lr and decay survive conversion and their "
+    "action survives rounding, including rounding of the shrinkage factor to one.",
+)
+
 MOVED_VALUES = Stated(
     "generic accumulated parameter changes",
     "Where onset reads a moved parameter at known inputs, its accumulated change varies generically in at least "
@@ -1171,6 +1178,8 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
         if len(moved) == before:
             break
         j += 1
+    if any(p not in zero and update.get(p) != 1 for p in moved):
+        stated.add(EARLY_DECAY)
     states.append(states[-1])                       # nothing new after the fixed point
     nonzero = {p: moved.get(p) if p in zero else 0 for p in graph.params}
     for t in graph.tensors.values():

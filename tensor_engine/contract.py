@@ -110,6 +110,7 @@ def _selected(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple[Opt
 
 
 DECAY_MOTION = item("nonzero decoupled decay", True)
+NO_DECAY_MOTION = item("nonzero decoupled decay", False)
 
 
 def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Contract:
@@ -135,8 +136,9 @@ def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Con
     declared = (item("schema", SCHEMA), item("descriptor", _selected(optimizer, param, geometry)),
                 item("transform", transform), item("manifold", manifold), item("coupled l2", bool(coupled)),
                 item("stock", stock_of((transform, manifold, coupled, None))))
-    if optimizer.decoupled_decay_for(param, geometry):
-        declared += (DECAY_MOTION,)
+    decay = optimizer.decoupled_decay_for(param, geometry)
+    if decay is not None:
+        declared += (DECAY_MOTION if decay else NO_DECAY_MOTION,)
     return Contract(optimizer.name, declared + tuple(read(label, r) for label, r in reads.items()))
 
 
