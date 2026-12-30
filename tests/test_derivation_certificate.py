@@ -1742,7 +1742,7 @@ def test_a_band_of_rows_compiles_to_square_blocks_and_their_sum(kind):
 
 @needs_core
 @pytest.mark.parametrize("kind,why", [
-    ("unknown", "a band of rows needs a declared fixed count"),
+    ("unknown", "undeclared fixed digit"),
     ("growing", "no Gaussian block of square matrices over one band"),
     ("readout", "no Gaussian block of square matrices over one band"),
     ("partial", "no per-row law for sq on a band of rows"),
