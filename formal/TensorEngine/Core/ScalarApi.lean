@@ -161,12 +161,14 @@ def uniform : Parser String := do
 
 /-- The extra layout facts used by the guard on weighted windows. -/
 def window : Parser String := do
+  let z ← boundedList flag
   let p ← program
   let masked ← boundedList flag
   let pieces ← repeatP (Prod.mk <$> nat <*> (Prod.mk <$> nat <*> nat)) (← nat)
   let pads ← boundedList flag
   if pads.length != p.nodes.length || masked.length != p.arity || !(← get).isEmpty then throw "invalid window evidence"
-  return (windowGuard ⟨masked.toArray, pieces, pads.toArray⟩ p).elim "_" bit
+  if !z.isEmpty && z.length != p.arity then throw "wrong input flags"
+  return (windowGuard z ⟨masked.toArray, pieces, pads.toArray⟩ p).elim "_" bit
 
 def rowDirection : Parser String := do
   let p ← program

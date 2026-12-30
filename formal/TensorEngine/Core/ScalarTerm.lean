@@ -93,7 +93,13 @@ def normFloor (q : Rat) (p : Precision) (x : Fact) : Fact :=
 def unary (fn : String) (i : Nat) (x : Fact) : Fact :=
   let range := activation fn x.range
   let form := if fn == "sq" then Form.square i else .other
-  { x with range, form, floor := none, raw := false, safe := x.safe && x.range.finite && range.finite }
+  { x with
+    range
+    form
+    floor := none
+    raw := false
+    safe := x.safe && x.range.finite && range.finite
+    zeroSlice := x.zeroSlice || (preservesZero fn && x.hasZeroSlice) }
 
 def atNode (st : Array Fact) (i : Nat) := st[i]?.getD top
 
@@ -126,7 +132,7 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
   | .co "add" => add x y false
   | .co "sub" => add x y true
   | .co "mul" => product i j x y
-  | .sharedMul => { combine x y with range := { sign := { nn := true } } }
+  | .sharedMul => { combine x y with range := { sign := { nn := true } }, zeroSlice := x.hasZeroSlice }
   | .co "div" => divide x y
   | .co "rsqrt" =>
     let statZero := match x.form with
@@ -158,6 +164,21 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
 
 def facts (env : Env) (program : List Node) : Array Fact :=
   program.foldl (fun st node => st.push (transfer env st node)) #[]
+
+def Op.isDiv : Op → Bool
+  | .co "div" => true
+  | _ => false
+
+def Op.isRsqrt : Op → Bool
+  | .co "rsqrt" => true
+  | _ => false
+
+/-- Every division and reciprocal root has a safe fact, but a division at `skip` (a row weight, guarded by its row). -/
+def divisorsSafe (st : Array Fact) (ns : List Node) (skip : Option Nat) : Bool :=
+  ns.zipIdx.all fun (n, i) => (atNode st i).safe || (!n.op.isRsqrt && (!n.op.isDiv || skip == some i))
+
+/-- Some node is set by its epsilon (`normFloor`'s or `reciprocalRoot`'s `dominated`). -/
+def anyDominated (st : Array Fact) : Bool := st.any (·.dominated)
 
 /-- A fixed expression, a single input in place up to fixed scalar operations,
     or a bijective row-major view of such an input. -/

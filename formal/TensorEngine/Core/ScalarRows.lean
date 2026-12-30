@@ -100,7 +100,8 @@ def windowMap (w : Windows) (n : Node) : Bool :=
 def finiteWindows (w : Windows) (ns : List Node) : Array Bool :=
   ns.foldl (fun st n => st.push (windowMap w n && n.args.all (fun a => st[a]?.getD false))) #[]
 
-def windowSafe (w : Windows) (p : Program) (scores axis data : Nat) : Bool :=
+/-- The row is witnessed and every division but the weight is guarded under the inputs' zero flags. -/
+def windowSafe (zeros : List Bool) (w : Windows) (p : Program) (weight scores axis : Nat) : Bool :=
   let ns := p.nodes.toArray
   let finite := finiteWindows w p.nodes
   let get := fun j => finite[j]?.getD false
@@ -111,7 +112,7 @@ def windowSafe (w : Windows) (p : Program) (scores axis data : Nat) : Bool :=
         | _ => false)) &&
       w.pieces.any fun (c,k,a) => c == scores && k == axis && get a
     | _ => false
-  (atNode (facts { precision := .exact, zeros := [] } p.nodes) data).safe && (get scores || joined)
+  divisorsSafe (facts { precision := .exact, zeros } p.nodes) p.nodes (some weight) && (get scores || joined)
 
 /-- A reduction of pointwise weighted values. Do not treat the inner quotient
     as the output or give the mixture the range of its weights. -/
@@ -120,14 +121,14 @@ def window? (p : Program) : Option (Nat × Nat × Nat) := do
   let ⟨.red "sum" [k] _ _ 1 true, [i]⟩ ← ns.back? | none
   let ⟨.co "mul", [a,b]⟩ ← ns[i]? | none
   let reads := readNodes ns p.labels
-  let (data,scores,axis) ← match rowAt ns reads a, rowAt ns reads b with
-    | some (s,l,false), none => some (b,s,l)
-    | none, some (s,l,false) => some (a,s,l)
+  let (weight,scores,axis) ← match rowAt ns reads a, rowAt ns reads b with
+    | some (s,l,false), none => some (a,s,l)
+    | none, some (s,l,false) => some (b,s,l)
     | _, _ => none
   guard (axis == k)
-  return (scores, axis, data)
+  return (weight, scores, axis)
 
-def windowGuard (w : Windows) (p : Program) : Option Bool :=
-  (window? p).map fun (s,k,d) => windowSafe w p s k d
+def windowGuard (zeros : List Bool) (w : Windows) (p : Program) : Option Bool :=
+  (window? p).map fun (r,s,k) => windowSafe zeros w p r s k
 
 end TensorEngine.Core.Scalar

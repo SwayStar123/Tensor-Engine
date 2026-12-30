@@ -3,7 +3,7 @@
 import Mathlib.Data.List.Induction
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import TensorEngine.Core.ScalarRows
-import TensorEngine.Proofs.Core.ScalarKeys
+import TensorEngine.Proofs.Core.ScalarDivisions
 import TensorEngine.Proofs.Core.Term
 
 namespace TensorEngine.Core.Scalar
@@ -672,10 +672,10 @@ private theorem finite_sound {ns : List Node} {w} {v : Nat → Option ℝ → Pr
       exact step pre n [] rfl allowed (fun a ha => ok a (List.all_eq_true.mp args a ha))
     exact ok _ hi
 
-private theorem window_positive {p : Program} {w : Windows} {s k d : Nat}
-    (shape : window? p = some (s,k,d)) (ok : windowGuard w p = some true)
-    (r : WindowRun p w s k) (exp : ℝ → ℝ) (nn : ∀ t, 0 ≤ exp t) (unit : exp 0 = 1) :
-    let xs := r.row.filterMap id
+private theorem window_positive {zeros : List Bool} {p : Program} {w : Windows} {r s k : Nat}
+    (shape : window? p = some (r,s,k)) (ok : windowGuard zeros w p = some true)
+    (run : WindowRun p w s k) (exp : ℝ → ℝ) (nn : ∀ t, 0 ≤ exp t) (unit : exp 0 = 1) :
+    let xs := run.row.filterMap id
     ∃ m ∈ xs, (∀ x ∈ xs, x ≤ m) ∧ 0 < (xs.map (fun x => exp (x - m))).sum := by
   simp only [windowGuard,shape,Option.map,Option.some.injEq,windowSafe,Bool.and_eq_true] at ok
   have visible : ∃ i, (i = s ∨ (s,k,i) ∈ w.pieces) ∧ (finiteWindows w p.nodes)[i]?.getD false := by
@@ -688,23 +688,45 @@ private theorem window_positive {p : Program} {w : Windows} {s k d : Nat}
       exact ⟨a, Or.inr mem, fin⟩
     contradiction
   obtain ⟨i, part, fin⟩ := visible
-  obtain ⟨x, mem, val⟩ := r.member i part
-  have present : r.row.filterMap id ≠ [] := by
+  obtain ⟨x, mem, val⟩ := run.member i part
+  have present : run.row.filterMap id ≠ [] := by
     cases x with
-    | none => exact False.elim ((finite_sound r.step).2 i fin val)
+    | none => exact False.elim ((finite_sound run.step).2 i fin val)
     | some a => exact List.ne_nil_of_mem (a := a) (List.mem_filterMap.mpr ⟨some a,mem,rfl⟩)
   exact softmax_safe (masked := false) (empty := true) (sink := false)
     _ (fun _ => present) exp nn unit rfl
 
-/-- A successful guard identifies the row it certifies; no independently
-    assumed match is needed. -/
-theorem windowGuard_sound {p : Program} {w : Windows} (ok : windowGuard w p = some true) :
-    ∃ s k d, window? p = some (s,k,d) ∧
-    ∀ (r : WindowRun p w s k) (exp : ℝ → ℝ), (∀ t, 0 ≤ exp t) → exp 0 = 1 →
-      let xs := r.row.filterMap id
-      ∃ m ∈ xs, (∀ x ∈ xs, x ≤ m) ∧ 0 < (xs.map (fun x => exp (x-m))).sum := by
-  obtain ⟨⟨s,k,d⟩,shape,_⟩ := Option.map_eq_some_iff.mp ok
-  exact ⟨s,k,d,shape,window_positive shape ok⟩
+private theorem window_row {p : Program} {r s k} (shape : window? p = some (r,s,k)) :
+    rowAt p.nodes.toArray (readNodes p.nodes.toArray p.labels) r = some (s,k,false) := by
+  simp only [window?, Option.bind_eq_bind] at shape
+  obtain ⟨last, -, shape⟩ := Option.bind_eq_some_iff.mp shape
+  split at shape
+  · obtain ⟨prod, -, shape⟩ := Option.bind_eq_some_iff.mp shape
+    split at shape
+    · split at shape <;> simp_all [Option.bind_eq_some_iff, guard] <;> omega
+    · simp at shape
+  · simp at shape
+
+/-- A successful guard identifies the row it certifies (no independently assumed match is needed); each of its rows'
+    exponentials has a positive sum; and under the zero flags every division but the weight's is guarded, the weight's
+    dividing by a sum over one of its rows. -/
+theorem windowGuard_sound {zeros : List Bool} {p : Program} {w : Windows} (ok : windowGuard zeros w p = some true) :
+    ∃ r s k, window? p = some (r,s,k) ∧
+    (∀ (run : WindowRun p w s k) (exp : ℝ → ℝ), (∀ t, 0 ≤ exp t) → exp 0 = 1 →
+      let xs := run.row.filterMap id
+      ∃ m ∈ xs, (∀ x ∈ xs, x ≤ m) ∧ 0 < (xs.map (fun x => exp (x-m))).sum) ∧
+    ∀ K v, Executes K { precision := .exact, zeros } p.nodes v →
+      (∀ x d, p.nodes.toArray[r]? = some ⟨.co "div", [x, d]⟩ → ∀ y, v d (some y) →
+        ∃ run : WindowRun p w s k, Nonempty (RowSum (run.row.filterMap id ≠ []) y)) →
+      Divisions p v none := by
+  obtain ⟨⟨r,s,k⟩,shape,_⟩ := Option.map_eq_some_iff.mp ok
+  refine ⟨r,s,k,shape,window_positive shape ok,fun K v run sums => ?_⟩
+  have guarded := ok
+  simp only [windowGuard,shape,Option.map,Option.some.injEq,windowSafe,Bool.and_eq_true] at guarded
+  refine divisions_of_weight (divisorsSafe_sound run guarded.1) (window_row shape) fun x d get y hy => ?_
+  obtain ⟨row, ⟨sum⟩⟩ := sums x d get y hy
+  obtain ⟨m, mem, -, -⟩ := window_positive shape ok row sum.exp sum.nn sum.atZero
+  exact sum.pos (List.ne_nil_of_mem mem)
 
 /-- A softmax row beside a log and a reciprocal of a masked input (node 6). -/
 private def maskedLogRow : Program where

@@ -1,33 +1,12 @@
 /- Contracts of the typed scalar reply, before text serialization. -/
 import Mathlib.Tactic.Linarith
+import TensorEngine.Proofs.Core.ScalarDivisions
 import TensorEngine.Proofs.Core.ScalarEntry
 import TensorEngine.Proofs.Core.ScalarProject
 import TensorEngine.Proofs.Core.ScalarSignals
 import TensorEngine.Proofs.Core.ScalarTerm
 
 namespace TensorEngine.Core.Scalar
-
-/-- At each division in a defined computation, the operands' actual
-    values satisfy the guard, not just the abstract signs at the output. -/
-def Guards (p : Program) (env : Env) (v : Values) : Prop :=
-  ∀ pre n post, p.nodes = pre ++ n :: post →
-    let st := facts env pre
-    (transfer env st n).safe →
-      (n.op = .co "div" → ∀ y, v (n.args.getD 1 st.size) (some y) → y ≠ 0) ∧
-      (n.op = .co "rsqrt" → ∀ y, v (n.args.getD 0 st.size) (some y) → 0 < y)
-
-theorem guards_sound {p : Program} {env v K} (run : Executes K env p.nodes v) :
-    Guards p env v := by
-  intro pre n post eq st ok
-  have model : Models st v := facts_sound (K := K) (fun l a r h => run l a (r ++ n :: post)
-    (by simp [eq,h]))
-  constructor
-  · intro hn y hy
-    simp only [transfer, hn] at ok
-    exact divide_sound (model_sign model hy) ok
-  · intro hn y hy
-    simp only [transfer, hn] at ok
-    exact rsqrt_sound (model_sign model hy) ok
 
 /-- The wrapper binds the row to this normalizer's axis, the finite input
     entries and any extra logit. Unknown coverage is not a finite witness. -/
@@ -80,9 +59,40 @@ theorem row_execution_sound {sink masked empty x} (r : RowExecution sink masked 
     exact ⟨rfl,⟨fun _ => low,by simp,by simp,by simp⟩,by simpa using And.intro low high⟩
   · simp [rowFact, ok, unknown_contains]
 
+/-- A normalised program's row is the one at its weight node. -/
+theorem normalized_weight {ns : Array Node} {ls : Array (List Nat)} {r} (h : normalized ns ls = some r) :
+    normalizedRow ns ls (weightOf ns) = some r := by
+  unfold normalized at h
+  unfold weightOf
+  cases hb : ns.back? with
+  | none => simp [hb] at h
+  | some n =>
+    simp only [hb, Option.bind_eq_bind, Option.bind_some] at h ⊢
+    split at h
+    · obtain ⟨a, -, h⟩ := Option.bind_eq_some_iff.mp h
+      split at h
+      · obtain ⟨row, hr, h⟩ := Option.bind_eq_some_iff.mp h
+        obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
+        obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
+        obtain ⟨b, -, h⟩ := Option.bind_eq_some_iff.mp h
+        split at h
+        · simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+          obtain ⟨_, -, _, -, _, -, _, -, _, -, rfl⟩ := h
+          exact hr
+        · simp at h
+      · simp at h
+    · rename_i other
+      obtain ⟨row, hr, h⟩ := Option.bind_eq_some_iff.mp h
+      simp only [Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+      obtain ⟨_, -, rfl⟩ := h
+      split
+      · rename_i c w e
+        exact absurd (Option.some.inj e) (other c w)
+      · exact hr
+
 /-- Python supplies value sets, aligned cells and row measurements. The
     activation laws and conversion, selection, grouping and alias premises
-    are exactly those of Kernel, Exec, Coordinates and RowExecution. -/
+    are exactly those of Kernel, Exec, Coordinates, RowExecution and RowSum. -/
 structure Interpretation (p : Program) (e : Env) (masked empty : Bool) where
   kernel : Kernel
   cells : Functions
@@ -91,24 +101,69 @@ structure Interpretation (p : Program) (e : Env) (masked empty : Bool) where
   coordinates : Coordinates cells p.nodes
   rows : ∀ i k b, normalized p.nodes.toArray p.labels = some (i,k,b) →
     ∀ x, values (p.nodes.length-1) x → RowExecution b masked empty x
+  divisors : ∀ s k sink x d, normalizedRow p.nodes.toArray p.labels (weightOf p.nodes.toArray) = some (s,k,sink) →
+    p.nodes.toArray[weightOf p.nodes.toArray]? = some ⟨.co "div", [x, d]⟩ → ∀ y, values d (some y) →
+    RowSum (rowSafe masked empty sink = true ∨ ∀ z, values s z → z ≠ none) y
+
+/-- The row weight's own division is guarded by its row, every other one by `divisorsSafe`. -/
+theorem divisions_of_row {p e m b} (r : Interpretation p e m b) {s k sink}
+    (skip : Divisions p r.values (some (weightOf p.nodes.toArray)))
+    (row : normalizedRow p.nodes.toArray p.labels (weightOf p.nodes.toArray) = some (s,k,sink))
+    (present : rowSafe m b sink = true ∨ ∀ z, r.values s z → z ≠ none) :
+    Divisions p r.values none :=
+  divisions_of_weight skip row fun x d get y hy => (r.divisors s k sink x d row get y hy).pos present
+
+theorem anyDominated_iff (e : Env) (ns : List Node) :
+    anyDominated (facts e ns) = true ↔ Origin e ns .dominated := by
+  constructor
+  · intro h
+    obtain ⟨i, lt, hi⟩ := Array.any_eq_true.mp h
+    have b := (signals_sound e ns i).dominated
+    simp only [atNode, Array.getElem?_eq_getElem lt, Option.getD_some] at b
+    exact b hi
+  · rintro ⟨pre, n, post, rfl, seed⟩
+    have at_ := facts_at e pre post n
+    have lt : pre.length < (facts e (pre ++ n :: post)).size := by simp [facts_size]
+    refine Array.any_eq_true.mpr ⟨pre.length, lt, ?_⟩
+    have hd : (transfer e (facts e pre) n).dominated = true := by
+      obtain ⟨op, args⟩ := n
+      cases op with
+      | clamp q =>
+        obtain ⟨z, pos⟩ := seed
+        simp only [List.getD_eq_getElem?_getD] at z
+        simp [transfer, normFloor, z, pos]
+      | co fn =>
+        by_cases hf : fn = "rsqrt"
+        · subst hf
+          obtain ⟨k, rms, hform, hz⟩ := seed
+          simp only [List.getD_eq_getElem?_getD] at hform
+          simp [transfer, reciprocalRoot, hform, hz]
+        · simp [Seed, hf] at seed
+      | _ => simp [Seed] at seed
+    simp only [atNode, Array.getElem?_eq_getElem lt, Option.getD_some] at at_
+    rw [at_]
+    exact hd
 
 /-- Every exposed field: the guarded range (including signs and bounds), placement,
     and the normalization flags of the final scalar instruction. A row quotient
-    contributes its own interval, never a norm certificate. -/
+    contributes its own interval, never a norm certificate. `safe` guards every division in the program;
+    `dominated` holds exactly when some clamp or reciprocal root is set by its epsilon. -/
 structure Correct {p e m b} (r : Interpretation p e m b) (a : Summary) : Prop where
   allNodes : Models (facts e p.nodes) r.values
   guards : Guards p e r.values
+  divisions : a.value.safe → Divisions p r.values none
   output : ∀ x, r.values (p.nodes.length-1) x → Contains a.value.range x
   placed : a.entries → p.arity = 1 ∧ AffineEntry (r.cells (p.nodes.length-1))
   origins : Backed (Origin e p.nodes) a.value
+  dominated : a.value.dominated = true ↔ Origin e p.nodes .dominated
   signals :
     match normalized p.nodes.toArray p.labels with
-    | some (_,_,sink) => a.value.floor = none ∧ a.value.dominated = false ∧ a.value.form = .other ∧
+    | some (_,_,sink) => a.value.floor = none ∧ a.value.form = .other ∧
         ∀ x, r.values (p.nodes.length-1) x → a.value.safe →
           ∃ xs : List ℝ, xs ≠ [] ∧ (sink = true ∨ m = false ∨ b = false)
     | none =>
       let endFact := (facts e p.nodes).back?.getD top
-      a.value.floor = endFact.floor ∧ a.value.dominated = endFact.dominated ∧ a.value.form = endFact.form
+      a.value.floor = endFact.floor ∧ a.value.form = endFact.form
 
 theorem analyze_sound {p e m b} (r : Interpretation p e m b) :
     Correct r (analyze p e m b) := by
@@ -118,19 +173,25 @@ theorem analyze_sound {p e m b} (r : Interpretation p e m b) :
     intro x hx
     rw [Array.back?_eq_getElem?, facts_size]
     exact h _ _ hx
+  have dom := anyDominated_iff e p.nodes
   unfold analyze
   dsimp only
   split
   · rename_i i k sink eq
-    refine ⟨h,guards_sound r.exec,fun x hx => (row_execution_sound (r.rows i k sink eq x hx)).1,
-      by simp,⟨⟨by simp [rowFact],by simp [rowFact]⟩,by simp [rowFact]⟩,?_⟩
+    refine ⟨h,guards_sound r.exec,?_,fun x hx => (row_execution_sound (r.rows i k sink eq x hx)).1,
+      by simp,⟨⟨by simp [rowFact],dom.mp⟩,by simp [rowFact]⟩,dom,?_⟩
+    · intro safe
+      obtain ⟨row, ok⟩ := Bool.and_eq_true_iff.mp safe
+      exact divisions_of_row r (divisorsSafe_sound r.exec ok) (normalized_weight eq)
+        (.inl (by simpa [rowFact] using row))
     rw [eq]
-    refine ⟨rfl,rfl,rfl,?_⟩
+    refine ⟨rfl,rfl,?_⟩
     intro x hx safe
-    obtain ⟨u,hu,_⟩ := (row_execution_sound (r.rows i k sink eq x hx)).2 safe
-    exact ⟨_,List.ne_nil_of_mem hu,by simpa [rowFact,rowSafe,or_assoc] using safe⟩
+    have row : (rowFact sink m b).safe := (Bool.and_eq_true_iff.mp safe).1
+    obtain ⟨u,hu,_⟩ := (row_execution_sound (r.rows i k sink eq x hx)).2 row
+    exact ⟨_,List.ne_nil_of_mem hu,by simpa [rowFact,rowSafe,or_assoc] using row⟩
   · rename_i no
-    have none : normalized p.nodes.toArray p.labels = none := by
+    have noRow : normalized p.nodes.toArray p.labels = none := by
       cases eq : normalized p.nodes.toArray p.labels with
       | none => rfl
       | some v =>
@@ -139,16 +200,33 @@ theorem analyze_sound {p e m b} (r : Interpretation p e m b) :
     have backed : Backed (Origin e p.nodes) ((facts e p.nodes).back?.getD top) := by
       rw [Array.back?_eq_getElem?, facts_size]
       exact signals_sound e p.nodes _
-    refine ⟨h,guards_sound r.exec,?_,keeps_sound r.coordinates p.labels p.arity,?_,?_⟩
+    have whole : ∀ t : Fact, t.safe && divisorsSafe (facts e p.nodes) p.nodes none →
+        Divisions p r.values none := fun _ ok => divisorsSafe_sound r.exec (Bool.and_eq_true_iff.mp ok).2
+    refine ⟨h,guards_sound r.exec,?_,?_,keeps_sound r.coordinates p.labels p.arity,?_,dom,?_⟩
+    · split
+      · rename_i weights data last
+        split
+        · rename_i scores k' sink' row
+          intro safe
+          simp only [Bool.and_eq_true] at safe
+          have w : weightOf p.nodes.toArray = weights := by simp [weightOf, last]
+          rw [← w] at row safe
+          refine divisions_of_row r (divisorsSafe_sound r.exec safe.2) row (.inr fun z hz => ?_)
+          rintro rfl
+          have c := h _ _ hz
+          simp only [Contains, safe.1.1.1.2] at c
+          exact Bool.noConfusion c
+        · exact whole _
+      · exact whole _
     · intro x hx
       split <;> first | exact out x hx | skip
       split <;> first | exact out x hx | exact unknown_contains _
-    · split <;> first | exact backed | skip
+    · split <;> first | exact ⟨⟨backed.floor,dom.mp⟩,backed.rms⟩ | skip
       split
-      · exact ⟨⟨backed.floor,backed.dominated⟩,backed.rms⟩
-      · exact backed
-    · simp only [none]
-      split <;> first | exact ⟨rfl,rfl,rfl⟩ | skip
-      split <;> exact ⟨rfl,rfl,rfl⟩
+      · exact ⟨⟨backed.floor,dom.mp⟩,backed.rms⟩
+      · exact ⟨⟨backed.floor,dom.mp⟩,backed.rms⟩
+    · simp only [noRow]
+      split <;> first | exact ⟨rfl,rfl⟩ | skip
+      split <;> exact ⟨rfl,rfl⟩
 
 end TensorEngine.Core.Scalar

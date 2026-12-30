@@ -336,8 +336,9 @@ def divisor(op, defn, z):
 
 
 @dependent
-def _window(op, defn):
-    """Supply raw mask and layout evidence. Only a nonempty piece on the summed axis can witness a joined row."""
+def _window(op, defn, z):
+    """Supply the zero flags, raw mask and layout evidence. Only a nonempty piece on the summed axis can witness a
+    joined row."""
     from ..primitives.base import MASKED, visible_keys
     nodes, wire, labels = program(op, defn)
     index = {x: j for j, x in enumerate(nodes)}
@@ -349,7 +350,7 @@ def _window(op, defn):
         if move and isinstance(t.ix, term.Cat):
             axes = t.ix.axes or (t.ix.out,) * len(t.args)
             pieces.extend(f"{j} {labels[t.ix.out]} {index[x]}" for x, a in zip(t.args, axes) if _nonempty(a))
-    return core.ask(f"scalar.window {wire} {masked} {_list(pieces)} {_list(pads)}")
+    return core.ask(f"scalar.window {_list(map(int, z))} {wire} {masked} {_list(pieces)} {_list(pads)}")
 
 
 @dependent
@@ -368,7 +369,7 @@ def _guarded(op, defn, precision):
 @dependent
 def _guard(op, defn, z):
     if isinstance(defn.out, term.Red) and defn.out.how == "sum":
-        if (window := _window(op, defn)) != "_":
+        if (window := _window(op, defn, z)) != "_":
             return window == "1"
     _, wire, visibility = _guarded(op, defn, "exact")
     return _reply(f"scalar exact {_list(map(int, z))} {wire} {visibility} 0 0").safe

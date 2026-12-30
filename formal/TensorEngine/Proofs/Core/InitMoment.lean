@@ -305,16 +305,12 @@ theorem retain_sound {w : Write} {exact bounded nn : Bool} (ok : retain w exact 
     grind
   · contradiction
 
-/-- If all steps keep the same spread invariant, any prefix of this
-    sequence preserves it. A copy start requires no induction. -/
-theorem spread_sound {copies : Bool} {axis : Nat} {steps : List (Kept × Nat)}
-    (ok : spread copies axis steps) (P : Nat → Prop)
-    (base : copies → P steps.length) (prior : P 0)
+/-- If all steps keep the same spread invariant, any prefix of this sequence preserves it. -/
+theorem spread_sound {axis : Nat} {steps : List (Kept × Nat)}
+    (ok : spread axis steps) (P : Nat → Prop) (prior : P 0)
     (each : ∀ i (hi : i < steps.length), steps[i].1 = .share → steps[i].2 = axis → P i → P (i+1)) :
     P steps.length := by
-  by_cases hc : copies
-  · exact base hc
-  simp [spread, hc] at ok
+  simp [spread] at ok
   suffices ∀ n ≤ steps.length, P n from this _ le_rfl
   intro n
   induction n with
@@ -325,17 +321,19 @@ theorem spread_sound {copies : Bool} {axis : Nat} {steps : List (Kept × Nat)}
     have H := ok.2 _ _ (List.getElem_mem hn)
     exact each n h H.1 H.2 (ih (by omega))
 
-/-- The state consists of mean energy and spread. Compose any number
-    of blocks, retaining the invariant at *every* step, even in a prefix. -/
+/-- The state consists of mean energy and spread. -/
 def Guarantees (K r : ℝ) (step : ℝ → ℝ → ℝ × ℝ) : Prop :=
   ∀ a s, 0 ≤ a → s ≤ K * a →
     r * a ≤ (step a s).1 ∧ (step a s).2 ≤ K * (step a s).1
 
+/-- Compose any number of blocks: the invariant holds after every prefix of the stream, `n` whole blocks and the
+    first `k` steps of the next, up to the last block. -/
 theorem budget_sound {blocks : Nat} {rates : List Rat} (ok : budget blocks rates)
     (K : ℝ) (step : Rat → ℝ → ℝ → ℝ × ℝ)
     (h : ∀ r ∈ rates, Guarantees K r (step r)) :
     let block := fun z : ℝ × ℝ => rates.foldl (fun u r => step r u.1 u.2) z
-    Guarantees K (1/2) (fun a s => block^[blocks] (a,s)) := by
+    ∀ n k, n < blocks ∨ n = blocks ∧ k = 0 →
+      Guarantees K (1/2) (fun a s => (rates.take k).foldl (fun u r => step r u.1 u.2) (block^[n] (a,s))) := by
   simp [budget, List.all_eq_true] at ok
   have one (l : List Rat) (sub : ∀ r ∈ l, r ∈ rates) :
       Guarantees K (l.prod : ℝ) (fun a s => l.foldl (fun u r => step r u.1 u.2) (a,s)) := by
@@ -353,7 +351,7 @@ theorem budget_sound {blocks : Nat} {rates : List Rat} (ok : budget blocks rates
       simp only [List.prod_cons, Rat.cast_mul, List.foldl_cons]
       rw [mul_comm (r : ℝ), mul_assoc]
       exact (mul_le_mul_of_nonneg_left le nn).trans tail.1
-  intro block a s ha hs
+  intro block n k upto a s ha hs
   have nn : (0 : ℝ) ≤ rates.prod := by
     exact_mod_cast List.prod_nonneg (fun x hx => (ok.1 x hx).1)
   have iter (n : Nat) :
@@ -368,6 +366,40 @@ theorem budget_sound {blocks : Nat} {rates : List Rat} (ok : budget blocks rates
   have low : (1/2 : ℝ) ≤ (rates.prod : ℝ)^blocks := by
     have h : ((rates.prod ^ blocks : Rat) : ℝ) ≥ ((2⁻¹ : Rat) : ℝ) := Rat.cast_le.mpr ok.2
     simpa using h
-  exact ⟨(mul_le_mul_of_nonneg_right low ha).trans (iter blocks).1, (iter blocks).2⟩
+  have unit : ∀ l : List ℚ, (∀ x ∈ l, 0 ≤ x ∧ x ≤ 1) → 0 ≤ l.prod ∧ l.prod ≤ 1 := by
+    intro l hl
+    induction l with
+    | nil => simp
+    | cons x xs ih =>
+      obtain ⟨p0, p1⟩ := ih (fun y hy => hl y (by simp [hy]))
+      obtain ⟨x0, x1⟩ := hl x (by simp)
+      simp only [List.prod_cons]
+      exact ⟨mul_nonneg x0 p0, by nlinarith⟩
+  have le1 : (rates.prod : ℝ) ≤ 1 := by exact_mod_cast (unit rates ok.1).2
+  have head : (rates.prod : ℝ) ≤ ((rates.take k).prod : ℝ) := by
+    have t := unit (rates.take k) (fun x hx => ok.1 x (List.mem_of_mem_take hx))
+    have d := unit (rates.drop k) (fun x hx => ok.1 x (List.mem_of_mem_drop hx))
+    have q : rates.prod ≤ (rates.take k).prod := by
+      conv_lhs => rw [← List.take_append_drop k rates]
+      rw [List.prod_append]
+      exact mul_le_of_le_one_right t.1 d.2
+    exact_mod_cast q
+  have rate : (1/2 : ℝ) ≤ ((rates.take k).prod : ℝ) * (rates.prod : ℝ)^n := by
+    rcases upto with lt | ⟨rfl, rfl⟩
+    · calc (1/2 : ℝ) ≤ (rates.prod : ℝ)^blocks := low
+        _ ≤ (rates.prod : ℝ)^(n+1) := pow_le_pow_of_le_one nn le1 lt
+        _ = (rates.prod : ℝ) * (rates.prod : ℝ)^n := pow_succ' _ _
+        _ ≤ ((rates.take k).prod : ℝ) * (rates.prod : ℝ)^n := mul_le_mul_of_nonneg_right head (pow_nonneg nn n)
+    · simpa using low
+  have it := iter n
+  have next := one (rates.take k) (fun x hx => List.mem_of_mem_take hx) _ _
+    ((mul_nonneg (pow_nonneg nn n) ha).trans it.1) it.2
+  refine ⟨?_, next.2⟩
+  calc (1/2 : ℝ) * a ≤ ((rates.take k).prod : ℝ) * (rates.prod : ℝ)^n * a := mul_le_mul_of_nonneg_right rate ha
+    _ = ((rates.take k).prod : ℝ) * ((rates.prod : ℝ)^n * a) := by ring
+    _ ≤ ((rates.take k).prod : ℝ) * (block^[n] (a,s)).1 := by
+      apply mul_le_mul_of_nonneg_left it.1
+      exact_mod_cast List.prod_nonneg (fun x hx => (ok.1 x (List.mem_of_mem_take hx)).1)
+    _ ≤ _ := next.1
 
 end TensorEngine.Core.InitMoment

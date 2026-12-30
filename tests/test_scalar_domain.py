@@ -56,6 +56,47 @@ def test_scalar_program_rejects_unbound_slots_and_cycles():
         assert core.request(q).startswith("error ")
 
 
+_EPS = "const 0x119799812DEA11 0x100000000000000000000000 0"
+_NORM = ["in 0 _ 0 0 0", "co sq 1 0", "red mean 1 2 1 0 1 1 1 1", _EPS, "co add 2 2 3", "co rsqrt 1 4", "co mul 2 0 5"]
+_GATED = ["in 0 _ 0 0 0", "param 1 1 0", "co mul 2 0 1", "co sq 1 2", "red mean 1 2 1 0 1 1 1 3", _EPS, "co add 2 4 5",
+          "co rsqrt 1 6", "co mul 2 2 7"]
+_WINDOW = ["in 0 _ 0 0 0", "red max 1 0 1 0 1 1 1 0", "co sub 2 0 1", "co exp 1 2", "red sum 1 0 1 0 1 1 1 3",
+           "co div 2 3 4", "in 1 _ 0 0 0", "in 2 positive 0 0 0", "co div 2 6 7", "co mul 2 5 8",
+           "red sum 1 0 1 0 1 1 1 9"]
+
+
+def _program(arity, count, nodes, labels):
+    return f"{arity} {count} {len(nodes)} {' '.join(nodes)} {' '.join(labels)}"
+
+
+def _reply(z, program):
+    return core.request(f"scalar exact {z} {program} 0 0 0 0").split()[1:4]   # safe, floor, dominated
+
+
+@pytest.mark.parametrize("divisor, safe", [("0", "0"), ("2", "1")])
+def test_a_fold_stream_dividing_by_zero_is_unsafe(divisor, safe):
+    """`Primitive.divisor_nonzero` guards every division, not only the root's operands: a fold's stream counts."""
+    nodes = ["const 1 1 0", f"const {divisor} 1 0", "co div 2 0 1", "const 1 1 0", "fold 2 3 2"]
+    assert _reply("0", _program(0, 0, nodes, ["0"] * 5))[0] == safe
+
+
+def test_a_normaliser_set_by_its_eps_is_dominated_anywhere_in_the_program():
+    """`Primitive.eps_dominated` at a zero input: a normaliser behind a `where`, or of a product with the input."""
+    l3, l2 = "3 0 1 2", "2 0 1"
+    behind = _program(1, 3, [*_NORM, "const 0 1 0", "co where 3 0 6 7"], [l3, l3, l2, "0", l2, l2, l3, "0", l3])
+    gated = _program(1, 3, _GATED, [l3, "1 2", l3, l3, l2, "0", l2, l2, l3])
+    for program in (behind, gated):
+        assert _reply("1 1", program)[2] == "1" and _reply("1 0", program)[2] == "0"
+
+
+@pytest.mark.parametrize("zeros, safe", [("3 0 0 1", "0"), ("3 0 0 0", "1")])
+def test_a_weighted_window_guards_its_data_under_the_zero_flags(zeros, safe):
+    """`scalar.window`'s answer is the whole divisor guard: a division in the data by a zero input is unsafe."""
+    kq, q = "2 0 1", "1 1"
+    program = _program(3, 2, _WINDOW, [kq, q, kq, kq, q, kq, kq, kq, kq, kq, q])
+    assert core.request(f"scalar.window {zeros} {program} 3 0 0 0 0 11 {' '.join(['0'] * 11)}") == f"ok {safe}"
+
+
 def test_scalar_claims_require_their_own_domain():
     op = Op("probe", (Tensor("x", ()),), Tensor("out", ()))
     x = t.Input((t.B, t.P), 0)
