@@ -784,7 +784,7 @@ def _traded(permuted: bool = False):
         at = {int(line.split()[1]): i for i, line in enumerate(lines) if line.startswith("step ")}
         lines[at[e]], lines[at[t]] = lines[at[t]], lines[at[e]]
     forged = replace(emitted, solution={i: x[i] for i in order})
-    return certificate.check([certificate.rebound(forged, lines)], UNEMITTED | CREDIT)[0]
+    return certificate.check([certificate.rebound(forged, lines)], UNEMITTED | CREDIT | certificate.TRUSTED)[0]
 
 
 @cache
@@ -802,11 +802,12 @@ def _coherent_emitted() -> certificate.Emitted:
 
 
 def _coherent_sum(unset: bool):
-    """`_coherent_emitted` checked strictly; ``unset``: its assumptions leaving `init_coherent` unset, as bound lines."""
+    """`_coherent_emitted` checked with Python's analyses read as sent; ``unset``: its assumptions leaving
+    `init_coherent` unset, as bound lines."""
     emitted = _coherent_emitted()
     lines = [line.replace(" ic=- ", " ic=_ ") if unset and line.startswith("assume ") else line
              for line in emitted.text.split("\n")]
-    return certificate.check([certificate.rebound(emitted, lines)])[0]
+    return certificate.check([certificate.rebound(emitted, lines)], certificate.TRUSTED)[0]
 
 
 def _sum_row_undecided(report) -> bool:
@@ -830,7 +831,7 @@ def _given(name: str, relabel: str = "", given: bool = True):
         out.append(f"var {t} {relabel} {owner}" if relabel and line == f"var {t} {kind} {owner}" else line)
         if line.startswith("axis "):
             out += [f"given {t} {_point()[t]}"] * given + [f"pin {t}"]
-    return certificate.check([certificate.rebound(emitted, out)])[0]
+    return certificate.check([certificate.rebound(emitted, out)], certificate.TRUSTED)[0]
 
 
 def _echoed(name: str):
