@@ -62,6 +62,9 @@ class Channel(Choice):
     # Not a change either: a tensor's deviation from its copies' symmetric point (`copies`), the change rules read on
     # the inputs' and the per-copy parameters' deviations.
     DEVIATION = "deviation"
+    # Emitted in `Channel.DEVIATION` only: the part of a copy deviation along the copies' mean (a per-copy rescaling),
+    # which a reader blind to its output's scale does not see (`copies.projected`).
+    RESCALING = "rescaling"
 
 
 CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP, Channel.PROP_GROWN)
@@ -658,14 +661,20 @@ def ranked(op: Op) -> Tensor | None:
     return None if rs is None or rs.ranks is None else op.inputs[rs.ranks]
 
 
+def require_logits(op: Op) -> None:
+    """A stated Gram cannot supply the normalised row's missing score operand."""
+    if primitives.of(op).dependence(op).logits is None:
+        raise DerivationError(f"{op.output.name}: overlap needs the verified source of the weights' logits")
+
+
 def operands(op: Op) -> tuple:
     """The tensors op's rules read (``xs``, ``dxs``): its inputs, then the `ranking_tensor` of a ranked input (a margin is
     a difference of the ranked entries, read where their order is formed; a selection bias's own differences are
-    `route.SELECTION_BIAS`'s), then the weights' logits of a `RuleSet.reads_logits` rule."""
+    `route.SELECTION_BIAS`'s), then the verified logits of a `RuleSet.reads_logits` rule if available."""
     x, rs = ranked(op), primitives.of(op).rule_set
     ranking = () if x is None else (ranking_tensor(x),)
-    logits = (primitives.of(op).dependence(op).logits,) if rs is not None and rs.reads_logits else ()
-    return (*op.inputs, *ranking, *logits)
+    logits = primitives.of(op).dependence(op).logits if rs is not None and rs.reads_logits else None
+    return (*op.inputs, *ranking) if logits is None else (*op.inputs, *ranking, logits)
 
 
 def reselects(op: Op) -> bool:

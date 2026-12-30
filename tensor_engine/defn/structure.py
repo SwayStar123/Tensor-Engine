@@ -9,12 +9,14 @@ from numbers import Integral
 import numpy as np
 
 from .. import provenance
+from .._scalar import real_literal
 from ..activations import ACTIVATIONS
+from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import total_size
 from ..primitives import base
 from . import diff
-from .memo import dependent, fact, term_for
+from .memo import dependent, fact, table, term_for
 from .contractions import fold_sum, mixture_axis
 from .term import (BATCH, ENTRIES, FEATURE, Aff, Bc, Buf, Co, Const, Draw, Drop, Ein, Fac, Fold, Gat, Input, Label, Move,
                    Param, Pred, Radix, Rec, Red, Sel, Stop, Term, walk)
@@ -24,11 +26,80 @@ def _is(t, *fns):
     return isinstance(t, Co) and t.fn in fns
 
 
+def added_input(out):
+    """The fixed leaf and the input to which it is added, in either order."""
+    if _is(out, "add") and len(out.args) == 2:
+        for fixed, x in (out.args, out.args[::-1]):
+            if isinstance(fixed, (Const, Buf)) and isinstance(x, Input):
+                return fixed, x
+    return None
+
+
 def added(out):
     """The fixed leaf added to an input, if any."""
-    if _is(out, "add") and len(out.args) == 2 and any(isinstance(a, Input) for a in out.args):
-        return next((a for a in out.args if isinstance(a, (Const, Buf))), None)
-    return None
+    return pair[0] if (pair := added_input(out)) else None
+
+
+def projected_affine(tensor):
+    """The state in W rms(state) + b, allowing fixed row scales and additive shifts."""
+    from .. import core
+    from ..primitives import of
+    from . import bounds, slots
+    if not core.available():
+        return None
+    sources, path = table(projected_affine), []
+    while tensor not in sources and (op := tensor.producer) is not None and op.output is tensor:
+        owner = of(op)
+        ports = owner.rule_set.backward if owner.rule_set else None
+        if isinstance(ports, tuple) and len(ports) != len(op.inputs):
+            raise DerivationError(f"{tensor.name}: declared rule expects {len(ports)} input operands")
+        if not (d := term_for(owner, op)):
+            break
+        out = d.out
+        if (scaled := bounds.spine(out)) and not scaled[-1]:
+            i, *_ = scaled
+        elif _is(out, "add", "sub"):
+            i = next((x.index for x, b in (out.args, out.args[::-1]) if isinstance(x, Input)
+                      and (isinstance(b, (Param, Const, Buf)) or slots.read(op, out).adds)), None)
+            if i is None:
+                break
+        else:
+            sources[tensor] = _projected_state(op, out)
+            break
+        path.append(tensor)
+        tensor = op.inputs[i]
+    sources.update(dict.fromkeys(path, sources.get(tensor)))
+    return sources.get(tensor)
+
+
+def _projected_state(op, out):
+    from ..primitives import of
+    from . import laws, scalar, term
+    if not (matrix := laws.matrix(op, out)) or not matrix.whole(op):
+        return None
+    use = parameter(out)
+    x = use.source
+    if not isinstance(x, Input) or use.labels("in") != tuple(l for l in x.labels if l.sort == FEATURE):
+        return None
+    vector = op.inputs[x.index]
+    norm = vector.producer
+    if (norm is None or norm.output is not vector or not norm.inputs or vector.dims != matrix.fan
+            or not (d := term_for(of(norm), norm))):
+        return None
+    r = laws.radial(d.out)
+    if (not r or r.centred or r.gains or r.clamp or r.summed or r.square.groups != 1
+            or r.square.over != tuple(l for l in r.source.labels if l.sort == FEATURE)):
+        return None
+    # projected_cost needs a nonnegative epsilon for the unit-ball bound.
+    eps = r.floor.value
+    if callable(eps) and eps is not scalar.machine_epsilon:
+        return None
+    if eps is not scalar.machine_epsilon:
+        eps = real_literal(eps, f"{vector.name} RMS epsilon")
+    if scalar.scalar(norm, term.Defn(Const((), eps))).lower is None:
+        raise DerivationError(f"{vector.name}: an RMS projection needs finite nonnegative epsilon")
+    state = norm.inputs[r.source.index]
+    return state if r.dims == state.dims == vector.dims else None
 
 
 def activation(out):
@@ -36,6 +107,34 @@ def activation(out):
         if out.fn.partition("@")[0] in ACTIVATIONS:
             return ACTIVATIONS[out.fn]
     return None
+
+
+@fact
+def draw_signal(out):
+    """The one full-layout input factor of a product with draws. Stops and identities preserve the
+    forward value. Count occurrences at a product, even for two edges to the same subterm."""
+    signals = {}
+    drawn = False
+    for node in walk(out):
+        if isinstance(node, Draw):
+            drawn = True
+            signals[node] = None
+        elif isinstance(node, Input):
+            signals[node] = node
+        elif isinstance(node, Stop):
+            signals[node] = signals[node.arg]
+        elif _is(node, "mul"):
+            inputs = [signals[x] for x in node.args if signals[x] is not None]
+            if len(inputs) > 1:
+                return None
+            signals[node] = next(iter(inputs), None)
+        elif isinstance(node, Co) and len(node.args) == 1 and (act := ACTIVATIONS.get(node.fn)) and act.preserves_values:
+            arg, = node.args
+            signals[node] = signals[arg]
+        else:
+            return None
+    signal = signals[out]
+    return signal if drawn and signal is not None and signal.labels == out.labels else None
 
 
 @dataclass(frozen=True)

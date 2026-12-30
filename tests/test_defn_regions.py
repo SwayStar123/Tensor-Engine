@@ -757,6 +757,16 @@ def test_reverse_overflow_at_a_signed_atom_is_a_refusal():
     _coefficients(g, g.define(t.Defn(co("mul", x, c(8))), [a], "safe"))
 
 
+def test_small_literal_is_cast_per_dtype():
+    # A literal below the normal range is executed as its rounding (Scalar.literal); one that rounds to zero refuses.
+    g, h, x = _lift()
+    y = g.define(t.Defn(co("add", co("sq", x), c(2**-20))), [h], "subnormal")
+    _execution(g, h, y, lambda a: a*a + 2**-20)
+    _coefficients(g, y)
+    with pytest.raises(DerivationError, match="nonzero literal at float16 precision"):
+        g.define(t.Defn(co("add", co("sq", x), c(2**-30))), [h], "underflow")
+
+
 def test_two_sided_law_requires_a_finite_intermediate_witness():
     g, h, x = _lift()
     u = x
@@ -818,14 +828,16 @@ def test_flat_registry_leaves_need_a_support_law_after_composition():
         g.define(t.Defn(co("relu", co("neg", x))), [a], "dead")
 
 
-def test_separate_chart_applications_do_not_reset_the_reverse_seed():
+# A nonvanishing outer chart (shift 1) composes the same fp16 reverse overflow (1024 * 128) as a scaling one.
+@pytest.mark.parametrize("shift", [None, 1])
+def test_separate_chart_applications_do_not_reset_the_reverse_seed(shift):
     from tensor_engine.onset import onset
     g, h, x = _lift()
     out = x
     for q in (2**-7, 2**-7, 128):
         out = co("mul", out, c(q))
     a = g.act(g.define(t.Defn(out), [h], "inner"), "abs", "middle")
-    y = g.define(t.Defn(co("mul", co("mul", x, c(128)), c(8))), [a], "outer")
+    y = g.define(t.Defn(co("mul", co("mul", x if shift is None else co("add", x, c(shift)), c(128)), c(8))), [a], "outer")
     g.loss(g.linear(y, g.dim("out"), "last"))
     with pytest.raises(DerivationError, match="uniform-input onset"):
         onset(g)

@@ -1,7 +1,7 @@
 """A parameter contraction and its transpose, including the split by source of a change."""
 from .. import provenance, rules
-from ..assumptions import (BACKWARD_ALIGNMENT, COMMON_PART_POSITIONS, GAUSSIAN_INIT_DRAWS, PER_BLOCK_ACTION,
-                           POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
+from ..assumptions import (BACKWARD_ALIGNMENT, COMMON_PART_POSITIONS, GAUSSIAN_INIT_DRAWS, MATRIX_FAN_SIZES,
+                           PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
                            UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..param_geometry import lookup_ids, sequence_uses
 from ..rulelang import semantics
@@ -208,8 +208,13 @@ def stated(self, op, assumptions=None):
     rows += (SPAN_RANK_POSITIONS,) if op.attrs.get("span_rank") else ()
     if provenance.zero_at_init(op.param):
         return self.assumes + update + rows
-    law, undrawn = (((GAUSSIAN_INIT_DRAWS,) if provenance.limit_square(op.param) else ()), ()) if provenance.drawn(
-        op.param) else ((), (UNDRAWN_INIT_READING,))
+    law, undrawn = (), ()
+    if not provenance.drawn(op.param):
+        undrawn = (UNDRAWN_INIT_READING,)
+    elif all(dim.base_size is not None for dim in op.param.shape):
+        law = (GAUSSIAN_INIT_DRAWS, MATRIX_FAN_SIZES)
+    elif provenance.limit_square(op.param):
+        law = (GAUSSIAN_INIT_DRAWS,)
     forward = () if selects_rows(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE) + law
     return self.assumes + forward + undrawn + update + rows
 

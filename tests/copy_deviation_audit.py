@@ -440,12 +440,13 @@ def tied_copies(breaks: str | None = None, table: list | None = None) -> Graph:
     return g
 
 
-def stepped_copies(graph: Graph) -> dict[str, torch.Tensor]:
+def stepped_copies(graph: Graph, base_depth: dict[str, int] | None = None) -> dict[str, torch.Tensor]:
     """Every trainable parameter of ``graph`` after one executed SGD step on its derived rules (float64, `GraphModel`
-    at `TIE_BASE`, one batch of random tokens and targets), by name."""
+    at `TIE_BASE` and ``base_depth`` blocks per stream, one batch of random tokens and targets), by name."""
     d = derive_for(graph, SGD)
     torch.manual_seed(0)
-    model = GraphModel(graph, d, parameterize(d, SGD), Shape(TIE_BASE, {"width": 1.0}, {})).double()
+    shape = Shape(TIE_BASE, {"width": 1.0, "depth": 1.0}, base_depth or {})
+    model = GraphModel(graph, d, parameterize(d, SGD), shape).double()
     logits, _ = model(torch.randint(0, TIE_BASE["vocab"], (4, 3)))
     loss_fn(logits, torch.randint(0, TIE_BASE["classes"], logits[0].shape[:-1])).backward()
     torch.optim.SGD(model.parameters(), lr=0.5).step()
@@ -462,9 +463,11 @@ def copy_spread(graph: Graph, values: dict[str, torch.Tensor], name: str, axis: 
 
 def tie_refuted(graph: Graph) -> Fired:
     """Whether a copy axis the engine decides is an exact tie (`copies.ties`) has a tied trainable parameter (not drawn
-    per copy) whose copies one executed SGD step (`stepped_copies`) leaves differing: a tie the execution refutes."""
+    per copy, one dim on the axis: `copies.trained_terms`) whose copies one executed SGD step (`stepped_copies`) leaves
+    differing: a tie the execution refutes."""
     tied = [(name, flow.axis) for flow in copies.flows(graph) if flow.tie
-            for name, drawn in flow.per_copy.items() if not drawn and graph.params[name].trainable]
+            for name, drawn in flow.per_copy.items() if not drawn and graph.params[name].trainable
+            and sum(d.name == flow.axis for d in graph.params[name].shape) == 1]
     if not tied:
         return False
     values = stepped_copies(graph)

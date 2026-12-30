@@ -274,7 +274,8 @@ def _split_regimes(slices: Slices, evaluated: solve.Derivation, params) -> ReadR
     """The backward regimes of the slices of ``params`` in the split evaluation ``evaluated``, each on its parameter."""
     owner = {name: part.param for name, part in slices.parts.items()}
     return backward_regimes_at(slices.graph, evaluated.assumptions, evaluated.scales,
-                               evaluated.assumptions.gradient_scale, [n for n in owner if owner[n] in params], owner)
+                               evaluated.assumptions.gradient_scale, [n for n in owner if owner[n] in params], owner,
+                               solve_axes=evaluated.solve_axes)
 
 
 def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list]:

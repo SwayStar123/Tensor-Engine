@@ -874,7 +874,7 @@ def test_pretraining_deepcopy_retains_init_coherence(monkeypatch, override, expe
     from tensor_engine import ADAM, Assumptions, derive_for
     from tensor_engine import solve
 
-    graph = deep_transformer(tied=True)
+    graph = _tied_through(lambda g, e: e)
     graph.freeze("embed", pretrained=True)
     outputs = coherent(graph, "unembed") if override == "explicit" else override
     captured = []

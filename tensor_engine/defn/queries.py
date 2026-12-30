@@ -31,18 +31,26 @@ def shift(y):
 
 
 @dependent
-def passes_shift(op, zero):
-    """Ask Core.Scalar.atInit whether this unary term copies its input, given the stored start."""
+def init_copy(op, zero):
+    """The input copied at init (`GOp.passes`), from the same guarded program as the certificate. No stream jumps."""
     from .. import core
     from ..primitives import of
     from ..rulecheck_fields import token
     from .memo import term_for
     from .scalar import guarded
-    if not zero or op.param.pretrained is not None:
-        return False
-    prog = token(guarded(op, term_for(of(op), op)))
-    line = f"op 0 in=x out=y pname=p law=zero mapped={int(op.value_mapped)} prog={prog}"
-    return core.passes(line).get("y") == 0
+    if op.stream_role is not None or not op.inputs or (d := term_for(of(op), op)) is None:
+        return None
+    inputs = ";".join(f"x{i}" for i in range(len(op.inputs)))
+    line = f"op 0 in={inputs} out=y prog={token(guarded(op, d))}"
+    if op.param is not None:
+        law = "zero" if zero and op.param.pretrained is None else "-"
+        line += f" pname=p law={law} mapped={int(op.value_mapped)}"
+    i = core.passes(line).get("y")
+    return i if i is not None and i < len(op.inputs) else None
+
+
+def passes_shift(op, zero):
+    return zero and op.param.pretrained is None and init_copy(op, zero) == 0
 
 
 def shift_limit(b, op, source, out):
