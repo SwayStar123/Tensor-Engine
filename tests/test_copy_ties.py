@@ -134,15 +134,19 @@ def test_the_tied_reading_is_a_decided_bound():
 
 
 def test_the_checker_refuses_a_tied_call():
-    """A row reading a call that sets the tie is refused naming it (`Core/CertData.lean`'s `decidedFields`)."""
+    """A row reading a call that sets the tie is refused naming it (`Core/CertData.lean`'s `decidedFields`), and so is
+    every verdict: each rests on a row, recipe row or non-lazy row reading the call."""
     _, (cert,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM))
+    clean, = certificate.check([cert], accept=frozenset({"init coherence"}))
+    assert set(clean.verdicts.values()) == {"certified"}, clean.verdicts
     lines = cert.text.split("\n")
     first = next(i for i, line in enumerate(lines) if line.startswith("call 0 "))
     lines[first] += " tie=1"
     report, = certificate.check([replace(cert, text="\n".join(lines))], accept=frozenset({"init coherence"}))
-    refused = ("uncertified: row 0: call 0: call 0 sets tie (an exact tie, its update read whole: copies.ties), decided "
-               "by the engine: no core fact checker")
-    assert report.verdicts[next(iter(report.verdicts))] == refused
+    refused = ("call 0 sets tie (an exact tie, its update read whole: copies.ties), decided by the engine: no core "
+               "fact checker")
+    assert report.rejected[0] == f"call 0: {refused}"
+    assert all(v.startswith("uncertified: ") and refused in v for v in report.verdicts.values()), report.verdicts
 
 
 def test_one_executed_step_keeps_tied_copies_exact():

@@ -115,7 +115,7 @@ def free_budget():
 @dataclass
 class _Steps:
     """The steps (`_choose` branches) the normal-form searches have taken in this context, counted alike whether a
-    result is computed or replayed from a cache (`_metered`, `rule_memo.Logs`), and the count past which a
+    result is computed or replayed from a cache (`metered`, `rule_memo.Logs`), and the count past which a
     `search_budget` refuses them (with its message)."""
     taken: int = 0
     limit: int | None = None
@@ -178,7 +178,7 @@ def unmetered():
         counter.taken, counter.limit = taken, limit
 
 
-def _metered(maxsize: int):
+def metered(maxsize: int):
     """`lru_cache` whose hits charge the steps (`_spend`) their computation took, so a `search_budget` reads a cached
     search as its computation."""
     def decorate(f):
@@ -804,7 +804,7 @@ def _unswept(groups) -> None:
 
 
 @_exact
-@_metered(1 << 16)
+@metered(1 << 16)
 def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> tuple[Scale, int]:
     """(the irredundant form, its monomials)."""
     groups = tuple(tuple(m for m in g if not any(o.le(m) and o != m for o in g)) for g in groups)
@@ -815,7 +815,7 @@ def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> tuple[Scale, int]:
     return result, sum(map(len, _groups(result)))
 
 
-@_metered(1 << 16)
+@metered(1 << 16)
 def _normal_form(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
     """Return an irredundant sorted form; the representation is not proven unique. Every group or monomial dropped is
     one whose removal `_violation` proves leaves the max unchanged on every ray, so the value is exact."""
@@ -876,7 +876,7 @@ def _same(f, g) -> bool:
 
 
 @_exact
-@_metered(1 << 16)       # results are shared: callers must not mutate a ray
+@metered(1 << 16)       # results are shared: callers must not mutate a ray
 def _violation(f, g) -> dict[str, Fraction] | None:
     """Return a nonnegative ray where f > g, or None."""
     for group in f:
@@ -889,7 +889,7 @@ def _violation(f, g) -> dict[str, Fraction] | None:
 
 
 @_exact
-@_metered(1 << 16)
+@metered(1 << 16)
 def _summands(f, g) -> list[tuple[tuple[Mono, ...], tuple[Mono, ...]]]:
     """Return group pairs that attain f + g on an open set of rays."""
     def options(groups):

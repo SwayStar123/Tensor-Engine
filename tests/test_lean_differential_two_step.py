@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.lean_runner import failure, lake, lean_file, requires_lean
+from tests.lean_runner import failure, lean_file, requires_lean
 from tools.order_one_cert import dyadic as dy
 from tools.order_one_cert import quad4 as q4
 from tools.order_one_cert.dyadic import Ival
@@ -160,8 +160,6 @@ def cases(n: int, seed: int) -> list[tuple[str, str]]:
 @pytest.fixture(scope="module")
 def results():
     cs = cases(4, seed=3)
-    build = lake("build", MODULE)
-    assert build.returncode == 0, failure(build)
     blocks = ["#eval do\n" + "".join(f"  IO.println ({e})\n" for e, _ in cs[k:k + BLOCK])
               for k in range(0, len(cs), BLOCK)]
     with tempfile.TemporaryDirectory() as tmp:
