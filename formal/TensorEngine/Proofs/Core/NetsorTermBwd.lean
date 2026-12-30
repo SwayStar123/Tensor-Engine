@@ -756,20 +756,6 @@ theorem send_ein_band (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat}
 
 /-! ### Maps -/
 
-theorem Kernel.vjp_one (k : Kernel) (d a : ℝ) : k.vjp d a = d * k.vjp 1 a := by
-  cases k
-  · simp only [Kernel.vjp, Ops.reluVjp]
-    split_ifs <;> ring
-  all_goals simp only [Kernel.vjp, Ops.tanhVjp, Ops.siluVjp]
-  all_goals try ring
-
-theorem Fn.partial_relu (a : ℝ) : Fn.partial .relu 0 [a] = Kernel.vjp .relu 1 a := by
-  simp only [Fn.partial, Kernel.vjp, Ops.reluVjp]
-
-theorem Fn.partial_tanh (a : ℝ) : Fn.partial .tanh 0 [a] = Kernel.vjp .tanh 1 a := rfl
-
-theorem Fn.partial_silu (a : ℝ) : Fn.partial .silu 0 [a] = Kernel.vjp .silu 1 a := rfl
-
 /-- An `rsqrt`'s operand, as the check reads it: a non-negative row or constant plus a positive literal. -/
 theorem rsqrt_operand (S : Setup c p y g t n D) {cs : Array Cls}
     (hfi : ∀ a < t.term.nodes.size, FInv c p μ y W g t a (cs.getD a default)) {a₁ : Nat}
@@ -888,14 +874,14 @@ theorem partial_eq (S : Setup c p y g t n D) {cs : Array Cls}
          rw [show (n : ℝ) ^ ((xd : ℝ) + y₁ + nodeMove c y g t a₁) = (n : ℝ) ^ ((xd : ℝ) + 2 * nodeMove c y g t a₁) *
            (n : ℝ) ^ (y₁ - nodeMove c y g t a₁) by rw [← hpow]; ring_nf]
          ring)
-  case relu | tanh | silu | rsqrt =>
+  case kernel | rsqrt =>
     obtain ⟨a₁, rfl⟩ := List.length_eq_one_iff.1 harity.symm
     obtain ⟨⟨b₁, y₁⟩, rfl⟩ := List.length_eq_one_iff.1 (hlen.symm.trans harity.symm)
     have h₁ := one_of_forall₂ hA
     rcases j with _ | j <;> simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, List.getElem?_nil,
       Option.some.injEq, reduceCtorEq] at hj
     subst hj
-    all_goals obtain ⟨hk0, ha0⟩ := hmv.2.2.2.2 (by decide) a₁ rfl
+    all_goals obtain ⟨hk0, ha0⟩ := hmv.2.2.2.2 (by first | exact Or.inr rfl | exact Or.inl ⟨_, rfl⟩) a₁ rfl
     all_goals by_cases hy : (y₁ != 0) = true
     all_goals try (simp only [hy, if_true] at h; refuse h)
     all_goals simp only [hy, Bool.false_eq_true, if_false] at h
@@ -906,8 +892,8 @@ theorem partial_eq (S : Setup c p y g t n D) {cs : Array Cls}
     first
       | (simp only [pure_ok_iff, Prod.mk.injEq] at h
          obtain ⟨rfl, rfl⟩ := h
-         rw [Prog.ev_vjp p (modelAt c p μ y n) W, Kernel.vjp_one]
-         simp only [Fn.partial_relu, Fn.partial_tanh, Fn.partial_silu, add_zero]
+         rw [Prog.ev_vjp p (modelAt c p μ y n) W]
+         simp only [Fn.partial, Kernel.vjp, add_zero]
          ring)
       | (simp only [Entries.lookup, List.headD_cons] at h
          rw [Time.bind_ok] at h
@@ -1176,19 +1162,6 @@ theorem send_co_ro (S : Setup c p y g t n D) {cs : Array Cls}
   · refine .term (fun hb => absurd hb (by simp [Trk, hc.2])) (.pair (fun _ => ro_entry S hfi hk hnd (by simp)
       (by simp) hrf hfo hdy (by rw [hmv.1 rfl _ _ rfl, add_comm]) hcls.2 hc.1 hcls.1 fun cc => by simp [Fn.partial]) .nil)
 
-theorem ev_pull {fn : String} {f : Fn} {b : Ctx.Point} (hf : Fn.ofName fn = some f)
-    (hb : Ctx.point fn = some b) (d a : Expr) (i : Fin n) :
-    p.ev p.zeroVec μ W (b.pull d a) i =
-      p.ev p.zeroVec μ W d i * f.partial 0 [p.ev p.zeroVec μ W a i] := by
-  rcases point_cases hf hb with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
-  all_goals first
-    | rw [Ctx.Point.pull, Prog.ev_vjp, Kernel.vjp_one, Fn.partial_relu]
-    | rw [Ctx.Point.pull, Prog.ev_vjp, Kernel.vjp_one, Fn.partial_tanh]
-    | rw [Ctx.Point.pull, Prog.ev_vjp, Kernel.vjp_one, Fn.partial_silu]
-    | (simp only [Ctx.Point.pull, Prog.ev_mul, Prog.ev_add, Prog.ev_lit, ev_sigmoid, Fn.partial, Ops.sigmoidVjp]
-       push_cast
-       ring)
-
 /-- A finite-coordinate map scatters to the same coordinate, summing only singleton axes. -/
 theorem band_entry (S : Setup c p y g t n D) {cs : Array Cls} {a o o' : Nat} {ls : List Nat}
     (hfo : oneOf (axAt c g t) .band ls = some o)
@@ -1264,7 +1237,7 @@ theorem send_co_band (S : Setup c p y g t n D) {cs : Array Cls}
         obtain rfl := ((pure_ok_iff _ _).1 h).symm
         have hfa := hop a (by simp)
         rw [hcls] at hfa
-        obtain ⟨hk0,ha0⟩ := hmv.2.2.2.2 (point_move hf hb) a rfl
+        obtain ⟨hk0,ha0⟩ := hmv.2.2.2.2 (Or.inl ⟨b, point_eq hb⟩) a rfl
         have ha : o' = o := oneOf_unique (by decide) hfo (hsub a (by simp) _ (oneOf_mem hfa.1).1)
           (oneOf_mem hfa.1).2.1
         subst o'
@@ -1277,7 +1250,7 @@ theorem send_co_band (S : Setup c p y g t n D) {cs : Array Cls}
         rw [hdy _ hd i, hfa.2.2 _ hc i, hk0, ha0]
         simp only [Rat.cast_zero, sub_zero, add_zero, Real.rpow_zero, one_mul, Array.getD_eq_getD_getElem?,
           Array.getElem?_zipWith, Array.getElem?_eq_getElem hc, Array.getElem?_eq_getElem hd,
-          Option.getD_some, ev_pull (p := p) (μ := modelAt c p μ y n) (W := W) hf hb,
+          Option.getD_some, point_eq hb, Prog.ev_vjp, Kernel.vjp, Fn.partial,
           mul_assoc]
       · refuse h
     · refuse h

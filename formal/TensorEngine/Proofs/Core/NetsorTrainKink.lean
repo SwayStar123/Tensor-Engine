@@ -282,10 +282,10 @@ theorem Prog.ae_not_kinked1 (h : p.Env μ) (hK : p.atInit.kinkFree = true)
     intro h1
     simp only [Expr.reluAll, Expr.fold, Bool.and_eq_true] at h1
     obtain ⟨⟨hd1, hx1⟩, hg⟩ := h1
-    have h3 : ∀ᵐ ξ ∂(stdPi a), f = .relu →
+    have h3 : ∀ᵐ ξ ∂(stdPi a), f.kink →
         (p.exprAt μ.dOut 2 1 x).eval μ (coord ((p.trained μ).row a ξ)) M 0 ≠ 0 := by
-      cases f with
-      | relu =>
+      by_cases hf : f.kink
+      · simp only [hf, ↓reduceIte] at hg
         obtain ⟨hg1, hg2⟩ : (x.init p.zeroVec).gauss p.params.length p.vecs.length b = true ∧
             p.inFresh (.act .relu x) b = true := by
           simpa using hg
@@ -308,8 +308,7 @@ theorem Prog.ae_not_kinked1 (h : p.Env μ) (hK : p.atInit.kinkFree = true)
         simp only [Set.mem_ofPred_eq, not_forall, not_not] at hξ ⊢
         rw [← heval ξ]
         exact hξ.2
-      | tanh => exact ae_of_all _ fun ξ h' => absurd h' (by simp)
-      | silu => exact ae_of_all _ fun ξ h' => absurd h' (by simp)
+      · exact ae_of_all _ fun _ h' => absurd h' hf
     filter_upwards [ihd hd1, ihx hx1, h3] with ξ e1 e2 e3
     rw [Prog.exprAt_vjp]
     simp only [Term.Kinked, not_or]

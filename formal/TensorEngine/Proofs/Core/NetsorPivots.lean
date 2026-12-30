@@ -459,12 +459,11 @@ theorem Prog.ae_not_kinked_expr (d : ℕ) {a : ℕ} {z : ℕ → Bool} (U : (Fin
     simp only [Expr.ZFree] at h0
     simp only [Expr.reluAll, Expr.fold, Bool.and_eq_true] at h
     obtain ⟨⟨hd, hx⟩, hk⟩ := h
-    have h3 : ∀ᵐ ξ ∂(stdPi a), k = .relu → (p.lower d x).eval μ (U ξ) M r ≠ 0 := by
-      cases k with
-      | relu =>
+    have h3 : ∀ᵐ ξ ∂(stdPi a), k.kink → (p.lower d x).eval μ (U ξ) M r ≠ 0 := by
+      by_cases h : k.kink
+      · simp only [h, ↓reduceIte] at hk
         exact (hne x hk h0.2).mono fun _ h _ => h
-      | tanh => exact ae_of_all _ fun ξ h => absurd h (by simp)
-      | silu => exact ae_of_all _ fun ξ h => absurd h (by simp)
+      · exact ae_of_all _ fun _ h' => absurd h' h
     filter_upwards [ihd h0.1 hd, ihx h0.2 hx, h3] with ξ h1 h2 h4
     simp only [Prog.lower, Term.Kinked, not_or]
     exact ⟨h1, h2, fun h5 => h4 h5.1 h5.2⟩

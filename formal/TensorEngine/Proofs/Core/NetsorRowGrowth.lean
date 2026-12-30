@@ -153,12 +153,8 @@ theorem integral_sq_lead_mul_pos {a : ℕ} (t : Fin a) {dy g : (Fin a → ℝ) �
 
 /-- A VJP's gate at a function of polynomial growth has polynomial growth. -/
 theorem pb_vjp_one {a : ℕ} {X : (Fin a → ℝ) → ℝ} (hX : PB X) (k : Kernel) : PB fun ξ => k.vjp 1 (X ξ) := by
-  obtain ⟨hm, C, q, hC, hb⟩ := hX
-  refine ⟨(Kernel.vjp_measurable k).comp (measurable_const.prodMk hm), 1 + C, q, by positivity, fun ξ => ?_⟩
-  have h1 : (1 : ℝ) ≤ (1 + ‖ξ‖) ^ q := one_le_pow₀ (one_le_one_add_norm ξ)
-  have hv := Kernel.vjp_abs k 1 (X ξ)
-  rw [abs_one, one_mul] at hv
-  nlinarith [hb ξ, abs_nonneg (X ξ)]
+  refine ⟨(Kernel.vjp_measurable k).comp (measurable_const.prodMk hX.1), 2, 0, by norm_num, fun ξ => ?_⟩
+  simpa using k.vjp_abs 1 (X ξ)
 
 /-- A VJP of a row that is affine in a coordinate, at a nonzero linear form of the row. -/
 theorem integral_sq_lead_vjp_pos {a : ℕ} (t : Fin a) {dy : (Fin a → ℝ) → ℝ} (hdy : PB dy)

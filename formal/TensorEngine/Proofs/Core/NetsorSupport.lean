@@ -207,12 +207,13 @@ theorem Holds.act {i : ℕ} (h : Holds (.affine i) rank f) (k : Kernel) : Holds 
   obtain ⟨hb, hf, -, j, -, hj⟩ := h (by simp)
   refine fun _ => ⟨hb.comp_fn k.fn_continuous k.fn_abs, ?_⟩
   obtain ⟨α, β, ha, he⟩ := hj 0
-  have heq : f (Function.update 0 j ((1 - β) / α)) = 1 := by
+  obtain ⟨z, hz⟩ := k.exists_ne 0
+  have heq : f (Function.update 0 j ((z - β) / α)) = z := by
     rw [he, mul_div_cancel₀ _ ha]
     ring
   have := isOpenPosMeasure_stdPi a
   have hopen : IsOpen {ξ | k.fn (f ξ) ≠ 0} := isOpen_ne_fun (k.fn_continuous.comp hf) continuous_const
-  have hpos := hopen.measure_pos (stdPi a) ⟨Function.update 0 j ((1 - β) / α), by simpa [heq] using k.fn_one_ne⟩
+  have hpos := hopen.measure_pos (stdPi a) ⟨Function.update 0 j ((z - β) / α), by simpa [heq] using hz⟩
   exact frequently_ae_iff.mpr hpos.ne'
 
 end Support

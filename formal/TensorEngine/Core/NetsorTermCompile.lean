@@ -877,9 +877,7 @@ def coRow (cs : Array Cls) (ls : List Nat) (f : Fn) (args : List Nat) : m Cls :=
   | .neg, [(a, x)] => liftE (C.shaped ls w (.mul (.lit (-1)) a) x)
   | .sq, [(a, x)] => liftE (C.shaped ls w (.mul a a) (x + x))
   | .identity, [(a, x)] => liftE (C.shaped ls w a x)
-  | .relu, [(a, x)] => C.act ls w .relu a x
-  | .tanh, [(a, x)] => C.act ls w .tanh a x
-  | .silu, [(a, x)] => C.act ls w .silu a x
+  | .kernel k, [(a, x)] => C.act ls w k a x
   | .rsqrt, [(_, x)] =>
     if x == 0 then do
       let (e, sm) ← C.rsqrtArg cs E.positive (args.headD 0)
@@ -887,26 +885,9 @@ def coRow (cs : Array Cls) (ls : List Nat) (f : Fn) (args : List Nat) : m Cls :=
     else throw s!"{C.g.out}: rsqrt off the O(1) gauge"
   | _, _ => throw s!"{C.g.out}: a map outside the program at its operands' gauges"
 
-/-- Unary maps with a continuous forward law and a VJP checked by the existing support pass. -/
-inductive Point
-  | kernel (k : Kernel)
-  | sigmoid
-
-/-- Reuse the kernel registry. Sigmoid additionally lowers to the tanh identity. -/
-def point (fn : String) : Option Point :=
-  match Kernel.ofName fn with
-  | some k => some (.kernel k)
-  | none => if fn == "sigmoid" then some .sigmoid else none
-
-def Point.apply (a : Expr) : Point → Expr
-  | .kernel k => .act k a
-  | .sigmoid => .mul (.lit (1/2)) (.add (.lit 1) (.act .tanh (.mul (.lit (1/2)) a)))
-
-def Point.pull (d a : Expr) : Point → Expr
-  | .kernel k => .vjp k d a
-  | .sigmoid =>
-    let s := Point.sigmoid.apply a
-    .mul (.mul d (.add (.lit 1) (.mul (.lit (-1)) s))) s
+def point : Fn → Option Kernel
+  | .kernel k => some k
+  | _ => none
 
 /-- A `co` node's value: the catalogue map of its operands' rows and constants; the readout times a factor. -/
 def co (cs : Array Cls) (ls : List Nat) (fn : String) (args : List Nat) : m Cls := do
@@ -919,9 +900,9 @@ def co (cs : Array Cls) (ls : List Nat) (fn : String) (args : List Nat) : m Cls 
     if b.isLit 1 && oneOf C.ax .band ls == some o then pure (.band o es (x + y))
     else throw s!"{C.g.out}: a finite family times a non-unit factor or broadcast"
   | _, [.band o es x] =>
-    match point fn with
+    match point f with
     | some a =>
-      if x == 0 && oneOf C.ax .band ls == some o then pure (.band o (es.map a.apply) 0)
+      if x == 0 && oneOf C.ax .band ls == some o then pure (.band o (es.map (.act a)) 0)
       else throw s!"{C.g.out}: a fixed map needs moment-scale inputs on one label"
     | none => throw s!"{C.g.out}: no fixed-coordinate limit and VJP law for {fn}"
   | _, _ => C.coRow E cs ls f args
@@ -1016,12 +997,10 @@ def partialRow (cs : Array Cls) (args : List Nat) (f : Fn) (k : Nat) (d : Expr) 
   | .mul, 0, [_, (b, y)] => pure (d.times b, y)
   | .mul, _, [(a, x), _] => pure (d.times a, x)
   | .sq, _, [(a, x)] => pure (.mul d (.mul (.lit 2) a), x)
-  | .relu, _, [(a, x)] | .tanh, _, [(a, x)] | .silu, _, [(a, x)] | .rsqrt, _, [(a, x)] =>
+  | .kernel _, _, [(a, x)] | .rsqrt, _, [(a, x)] =>
     if x != 0 then throw s!"{C.g.out}: map {repr f} off the O(1) gauge"
     match f with
-    | .relu => pure (.vjp .relu d a, 0)
-    | .tanh => pure (.vjp .tanh d a, 0)
-    | .silu => pure (.vjp .silu d a, 0)
+    | .kernel k => pure (.vjp k d a, 0)
     | _ => do
       let (e, sm) ← C.rsqrtArg cs E.positive (args.headD 0)
       let r := Expr.map sm e
@@ -1055,9 +1034,9 @@ def send (cs : Array Cls) (n : Nat) (dy : Cot) : m (List (Nat × Cot)) := do
   | .band o ds xd, .co _ fn args => match Fn.ofName fn, args, args.map (cs.getD · default) with
     | some .mul, [a, b], [.band .., .scal e y] | some .mul, [b, a], [.scal e y, .band ..] =>
       if e.isLit 1 && !C.tracked cs b then pure [(a, .band o ds (xd + y))] else fail
-    | some _, [a], [.band _ es x] =>
-      let some k := point fn | fail
-      if x == 0 then pure [(a, .band o (ds.zipWith k.pull es) xd)]
+    | some f, [a], [.band _ es x] =>
+      let some k := point f | fail
+      if x == 0 then pure [(a, .band o (ds.zipWith (.vjp k) es) xd)]
       else fail
     | _, _, _ => fail
   | .band _ ds xd, .ein _ args => args.filterMapM fun a => do

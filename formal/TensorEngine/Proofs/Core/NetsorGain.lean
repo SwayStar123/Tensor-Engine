@@ -94,7 +94,7 @@ theorem Prog.lower_facK (p : Prog) (μ : Model) {b : ℕ} {e tg : ℕ → ℝ} (
   | act k y ih =>
     cases k <;> simp only [Expr.homog] at h
     case relu =>
-      simp only [Prog.lower, Term.eval, Kernel.fn, Ops.relu_real, Expr.facK, ih h hp hb]
+      simp only [Prog.lower, Term.eval, Kernel.fn, Kernel.apply, Ops.relu_real, Expr.facK, ih h hp hb]
       rw [← mul_zero (y.facK e tg), ← mul_max_of_nonneg _ _ (Expr.facK_nonneg he htg y)]
       simp
     all_goals
@@ -254,7 +254,7 @@ theorem Prog.cot_gainK (hG : p.Good) {e : ℕ → ℝ} (he : ∀ q, 0 < e q) (hh
     refine (Prog.ev_vjp p ((μ.scaleκ e).unit v) W Kernel.relu dy xx i).trans <|
       (congrArg₂ Kernel.relu.vjp hdy (hxν.trans (congrArg (xx.facK e (p.atInit.gainK e) * ·) hxμ.symm))).trans <|
         Eq.trans ?_ (congrArg (dy.facK e tg * ·) (Prog.ev_vjp p (μ.unit v) W Kernel.relu dy xx i).symm)
-    simp only [Kernel.vjp, Ops.reluVjp_real, mul_pos_iff_of_pos_left hpos]
+    simp only [Kernel.vjp, Kernel.slope, Ops.reluVjp, mul_pos_iff_of_pos_left hpos]
     split_ifs <;> simp
   | _ =>
     exact Prog.base_gainK hG W v hok (by simpa [Expr.cot] using hx) hd i

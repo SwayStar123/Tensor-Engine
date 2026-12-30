@@ -170,9 +170,9 @@ lemma pr_fn (hs : s = 1 ∨ s = -1) (f : Fn) {ps : List Parity} {xs xs' : List �
     · obtain ⟨x, x', rfl, rfl, ha⟩ := prs_one h; exact pr_neg ha
     · obtain ⟨x, x', rfl, rfl, ha⟩ := prs_one h; exact ha
     · obtain ⟨x, x', rfl, rfl, ha⟩ := prs_one h
-      simpa [Fn.apply, tanhAct] using pr_odd_fn Real.tanh_neg hs ha
+      simpa [Fn.apply, Netsor.Kernel.apply, tanhAct] using pr_odd_fn Real.tanh_neg hs ha
     · obtain ⟨x, x', rfl, rfl, ha⟩ := prs_one h
-      simpa [Fn.apply] using pr_odd_fn Real.sin_neg hs ha
+      simpa [Fn.apply, Netsor.Kernel.apply] using pr_odd_fn Real.sin_neg hs ha
     · obtain ⟨x, x', rfl, rfl, ha⟩ := prs_one h; exact pr_mul hs ha ha
     · obtain ⟨x, x', rfl, rfl, ha⟩ := prs_one h; exact pr_abs hs ha
     · rename_i he

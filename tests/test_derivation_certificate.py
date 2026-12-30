@@ -1603,7 +1603,7 @@ def test_feedback_at_the_readout_and_a_relu_at_an_atom(relus):
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check([e])
     if relus == 2:
-        assert report.limit["forward"] == ((), None, "a relu VJP's argument may have an atom at zero")
+        assert report.limit["forward"] == ((), None, "a kinked VJP's argument may have an atom at zero")
     else:
         why = "no input-gauge invariance certificate for a map with a fixed positive floor"
         assert report.limit["forward"] == ((), None, "no op's init forward row is read through the master theorem")

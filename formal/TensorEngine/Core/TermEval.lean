@@ -17,11 +17,11 @@
    - `masked` (−∞ is not real), `sel` (a top-k is not locally a function of given slots);
    - `fold`, `recur` (a growing axis), `table`, `shape`, `slot`, `opaque` (no value data on the wire);
    - `cat` (several operands), a non-zero-padded window, a size naming a dim, a grouped or first-winner max, red prod;
-   - log, softplus, gelu (no `Scalar` op), clamp (no floor on the wire), hardsigmoid (float32 slope), and run.py's
+   - log, softplus (no `Scalar` op), clamp (no floor on the wire), hardsigmoid (float32 slope), and run.py's
      other functions (pow, reciprocal, sqrt0, equal, share, slope, winner, other acts).
    Division is the scalar type's: over ℝ x / 0 = 0, on Float NaN (a mean over zero rows). -/
 import TensorEngine.Core.Term
-import TensorEngine.Ops.Elementwise
+import TensorEngine.Core.Kernel
 
 namespace TensorEngine.Core.Term
 
@@ -67,16 +67,15 @@ structure Valued where
 /-- The scalar functions a `co` node applies (`Fn.ofName` reads the term's name). -/
 inductive Fn where
   | add | sub | mul | div | neg | sq | sqrt | rsqrt | exp | max | min | identity
-  | relu | tanh | sigmoid | silu | sin | cos | abs | «where»
+  | kernel (k : Netsor.Kernel) | «where»
   deriving Repr, Inhabited, BEq, DecidableEq
 
 def Fn.ofName : String → Option Fn
   | "add" => some .add | "sub" => some .sub | "mul" => some .mul | "div" => some .div | "neg" => some .neg
   | "sq" => some .sq | "sqrt" => some .sqrt | "rsqrt" => some .rsqrt | "exp" => some .exp
   | "max" => some .max | "min" => some .min | "identity" => some .identity
-  | "relu" => some .relu | "tanh" => some .tanh | "sigmoid" => some .sigmoid | "silu" => some .silu
-  | "sin" => some .sin | "cos" => some .cos | "abs" => some .abs | "where" => some .where
-  | _ => none
+  | "where" => some .where
+  | name => Netsor.Kernel.ofName name |>.map .kernel
 
 def Fn.arity : Fn → Nat
   | .add | .sub | .mul | .div | .max | .min => 2
@@ -92,15 +91,7 @@ def Coord.put (c : Coord) : List Nat → List Nat → Coord
 
 abbrev Tensor (α : Type) := Coord → α
 
-/-- The scalar operations a value needs (`LT` and `decLt` for relu's and max/min's branches). -/
-class Num (α : Type) extends Zero α, One α, Add α, Sub α, Mul α, Neg α, Div α, Max α, Min α, LT α, Scalar α where
-  decLt : DecidableRel (α := α) (· < ·)
-
-instance : Num Float := { decLt := fun a b => inferInstanceAs (Decidable (a < b)) }
-
 variable {α : Type} [Num α]
-
-instance : DecidableRel (α := α) (· < ·) := Num.decLt
 
 def ofRat (q : Rat) : α :=
   let m : α := Scalar.ofNat q.num.natAbs / Scalar.ofNat q.den
@@ -157,13 +148,7 @@ def Fn.apply : Fn → List α → α
   | .rsqrt, [a] => 1 / Scalar.sqrt a
   | .exp, [a] => Scalar.exp a
   | .identity, [a] => a
-  | .relu, [a] => Ops.relu a
-  | .tanh, [a] => Ops.tanhAct a
-  | .sigmoid, [a] => Ops.sigmoid a
-  | .silu, [a] => Ops.silu a
-  | .sin, [a] => Scalar.sin a
-  | .cos, [a] => Scalar.cos a
-  | .abs, [a] => if a < 0 then -a else a
+  | .kernel k, [a] => k.apply a
   | .where, [c, a, b] => if nonzero c then a else b
   | _, _ => 0
 
@@ -184,13 +169,7 @@ def Fn.partial : Fn → Nat → List α → α
   | .rsqrt, _, [a] => -(1 / Scalar.sqrt a) / (Scalar.ofNat 2 * a)
   | .exp, _, [a] => Scalar.exp a
   | .identity, _, [_] => 1
-  | .relu, _, [a] => reluVjp 1 a
-  | .tanh, _, [a] => tanhVjp 1 a
-  | .sigmoid, _, [a] => sigmoidVjp 1 a
-  | .silu, _, [a] => siluVjp 1 a
-  | .sin, _, [a] => Scalar.cos a
-  | .cos, _, [a] => -Scalar.sin a
-  | .abs, _, [a] => if a < 0 then -1 else if 0 < a then 1 else 0
+  | .kernel k, _, [a] => k.slope a
   | .where, 1, [c, _, _] => if nonzero c then 1 else 0
   | .where, 2, [c, _, _] => if nonzero c then 0 else 1
   | _, _, _ => 0

@@ -1,9 +1,9 @@
 /- A tape's coordinate map (`Core/Tape.lean`'s `Term`) over ℝ, as `Ops` computes it, and its regularity:
-   every map is Borel with polynomial growth near the limit moments, continuous wherever no relu VJP reads 0
+   every map is Borel with polynomial growth near the limit moments, continuous wherever no kinked VJP reads 0
    (`Term.Kinked`). So a row map is `LocalRegAt` at the limit wherever the limit law puts no mass on a kink, as the
    master theorem's class 𝒜 asks (`Programs/Resampling/Spec.lean`). -/
 import TensorEngine.Core.Tape
-import TensorEngine.Proofs.ActLower.Pointwise
+import TensorEngine.Proofs.Core.Kernel
 import TensorEngine.Proofs.Programs.Resampling.Spec
 
 open MeasureTheory
@@ -13,16 +13,6 @@ noncomputable section
 namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Programs.GenX.ParamControlled
-
-def Kernel.fn : Kernel → ℝ → ℝ
-  | .relu => Ops.relu
-  | .tanh => Ops.tanhAct
-  | .silu => Ops.silu
-
-def Kernel.vjp : Kernel → ℝ → ℝ → ℝ
-  | .relu => Ops.reluVjp
-  | .tanh => Ops.tanhVjp
-  | .silu => Ops.siluVjp
 
 def ScalarMap.fn : ScalarMap → ℝ → ℝ
   | .rsqrt ε _ => fun x => 1 / Real.sqrt (max x 0 + (ε : ℝ))
@@ -45,89 +35,6 @@ theorem ScalarMap.fn_abs (f : ScalarMap) : ∃ C, ∀ x, |f.fn x| ≤ C := by
   show |1 / Real.sqrt (max x 0 + ε)| ≤ _
   rw [abs_of_nonneg (by positivity)]
   exact one_div_le_one_div_of_le h1 h2
-
-theorem Kernel.fn_continuous (k : Kernel) : Continuous k.fn := by
-  cases k
-  · exact continuous_id.max continuous_const
-  · exact ActLower.continuous_tanh
-  · exact (continuous_id.mul _root_.continuous_sigmoid).congr fun x => (Ops.silu_real x).symm
-
-theorem Kernel.fn_abs (k : Kernel) (x : ℝ) : |k.fn x| ≤ 1 + |x| := by
-  have hx := abs_nonneg x
-  cases k
-  · simp only [Kernel.fn, Ops.relu_real]
-    rw [abs_le]
-    constructor <;> cases abs_cases x <;> simp [max_def] <;> split_ifs <;> linarith [neg_abs_le x, le_abs_self x]
-  · simp only [Kernel.fn, Ops.tanhAct_real]
-    linarith [Real.abs_tanh_lt_one x]
-  · simp only [Kernel.fn, Ops.silu_real]
-    rw [abs_mul, abs_of_pos (Real.sigmoid_pos x)]
-    nlinarith [Real.sigmoid_lt_one x, Real.sigmoid_pos x]
-
-theorem Kernel.fn_one_ne (k : Kernel) : k.fn 1 ≠ 0 := by
-  cases k
-  · simp [Kernel.fn]
-  · simp only [Kernel.fn, Ops.tanhAct_real]
-    rw [Real.tanh_eq_sinh_div_cosh]
-    exact (div_pos (Real.sinh_pos_iff.2 one_pos) (Real.cosh_pos 1)).ne'
-  · simp only [Kernel.fn, Ops.silu_real]
-    exact mul_ne_zero one_ne_zero (Real.sigmoid_pos 1).ne'
-
-theorem Kernel.vjp_abs (k : Kernel) (dy x : ℝ) : |k.vjp dy x| ≤ |dy| * (1 + |x|) := by
-  have hd := abs_nonneg dy
-  have hx := abs_nonneg x
-  have hle : |dy| ≤ |dy| * (1 + |x|) := by nlinarith [mul_nonneg hd hx]
-  cases k
-  · simp only [Kernel.vjp, Ops.reluVjp_real]
-    split_ifs
-    · exact hle
-    · simpa using mul_nonneg hd (by linarith)
-  · simp only [Kernel.vjp, Ops.tanhVjp_real]
-    rw [abs_mul]
-    have h1 : |1 - Real.tanh x * Real.tanh x| ≤ 1 := by
-      have := Real.tanh_sq_lt_one x
-      rw [abs_le]
-      constructor <;> nlinarith [mul_self_nonneg (Real.tanh x)]
-    nlinarith [abs_nonneg (1 - Real.tanh x * Real.tanh x)]
-  · simp only [Kernel.vjp, Ops.siluVjp_real]
-    have h0 := Real.sigmoid_pos x
-    have h1 := Real.sigmoid_lt_one x
-    rw [abs_mul, abs_mul, abs_of_pos h0]
-    have h2 : |1 + x * (1 - Real.sigmoid x)| ≤ 1 + |x| := by
-      calc |1 + x * (1 - Real.sigmoid x)| ≤ |1| + |x * (1 - Real.sigmoid x)| := abs_add_le _ _
-        _ ≤ 1 + |x| := by
-          rw [abs_mul, abs_of_pos (by linarith : 0 < 1 - Real.sigmoid x), abs_one]
-          nlinarith [abs_nonneg x]
-    nlinarith [mul_nonneg hd (abs_nonneg (1 + x * (1 - Real.sigmoid x))), mul_nonneg hd hx]
-
-theorem Kernel.vjp_measurable (k : Kernel) : Measurable (fun q : ℝ × ℝ => k.vjp q.1 q.2) := by
-  cases k
-  · simp only [Kernel.vjp, Ops.reluVjp_real]
-    exact Measurable.ite (measurableSet_lt measurable_const measurable_snd) measurable_fst measurable_const
-  · simp only [Kernel.vjp, Ops.tanhVjp_real]
-    have : Measurable fun q : ℝ × ℝ => Real.tanh q.2 := ActLower.continuous_tanh.measurable.comp measurable_snd
-    fun_prop
-  · simp only [Kernel.vjp, Ops.siluVjp_real]
-    have : Measurable fun q : ℝ × ℝ => Real.sigmoid q.2 := _root_.continuous_sigmoid.measurable.comp measurable_snd
-    fun_prop
-
-theorem Kernel.vjp_continuousAt (k : Kernel) (dy x : ℝ) (h : k = .relu → x ≠ 0) :
-    ContinuousAt (fun q : ℝ × ℝ => k.vjp q.1 q.2) (dy, x) := by
-  cases k
-  · simp only [Kernel.vjp, Ops.reluVjp_real]
-    rcases lt_or_gt_of_ne (h rfl) with hx | hx
-    · refine (continuousAt_const (y := (0 : ℝ))).congr ?_
-      filter_upwards [continuousAt_snd.eventually (eventually_lt_nhds hx)] with q hq
-      simp [not_lt.mpr hq.le]
-    · refine continuousAt_fst.congr ?_
-      filter_upwards [continuousAt_snd.eventually (eventually_gt_nhds hx)] with q hq
-      simp [hq]
-  · simp only [Kernel.vjp, Ops.tanhVjp_real]
-    have : Continuous fun q : ℝ × ℝ => Real.tanh q.2 := ActLower.continuous_tanh.comp continuous_snd
-    fun_prop
-  · simp only [Kernel.vjp, Ops.siluVjp_real]
-    have : Continuous fun q : ℝ × ℝ => Real.sigmoid q.2 := _root_.continuous_sigmoid.comp continuous_snd
-    fun_prop
 
 section Growth
 
@@ -223,10 +130,10 @@ def Term.eval (u m : ℕ → ℝ) (r : ℕ) : Term → ℝ
   | .sum e => ∑ r' : Fin μ.dOut, e.eval u m r'
   | .loss y => if h : r < μ.dOut then μ.loss (fun r' => y.eval (fun _ => 0) m r') ⟨r, h⟩ else 0
 
-/-- `e` reads a relu VJP at 0, its one discontinuity. -/
+/-- `e` reads a kinked VJP at 0, its one discontinuity. -/
 def Term.Kinked (u m : ℕ → ℝ) (r : ℕ) : Term → Prop
   | .act _ e | .neg e | .smap _ e => e.Kinked u m r
-  | .vjp k dy x => dy.Kinked u m r ∨ x.Kinked u m r ∨ (k = .relu ∧ x.eval μ u m r = 0)
+  | .vjp k dy x => dy.Kinked u m r ∨ x.Kinked u m r ∨ (k.kink ∧ x.eval μ u m r = 0)
   | .add a b | .mul a b => a.Kinked u m r ∨ b.Kinked u m r
   | .sum e => ∃ r' : Fin μ.dOut, e.Kinked u m r'
   | .loss y => ∃ r' : Fin μ.dOut, y.Kinked (fun _ => 0) m r'
@@ -298,8 +205,8 @@ theorem Term.regular (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q
     obtain ⟨d1, d2, d3⟩ := ihd r
     obtain ⟨x1, x2, x3⟩ := ihx r
     refine ⟨f.vjp_measurable.comp (d1.prodMk x1), ?_, fun m u hk => ?_⟩
-    · exact (d2.mul ((Growth.const 1 p₀).add x2.abs)).of_le fun m u =>
-        (f.vjp_abs _ _).trans (by rw [abs_mul, abs_of_nonneg (by positivity : (0:ℝ) ≤ 1 + |_|)])
+    · exact (d2.mul (Growth.const 2 p₀)).of_le fun m u =>
+        (f.vjp_abs _ _).trans (by rw [abs_mul, abs_of_pos (by norm_num : (0:ℝ) < 2)])
     · simp only [Term.Kinked, not_or, not_and] at hk
       exact (f.vjp_continuousAt _ _ hk.2.2).comp_of_eq ((d3 m u hk.1).prodMk (x3 m u hk.2.1)) rfl
   | add x y ihx ihy =>
@@ -372,36 +279,5 @@ theorem Term.localRegAt (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.los
     LocalRegAt (fun m u => e.eval μ (coord u) (coord m) r) p₀ z := by
   obtain ⟨hm, hg, hc⟩ := e.regular μ hℓ p₀ r
   exact ⟨hm, by filter_upwards [hz] with ξ hξ using hc p₀ (z ξ) hξ, hg⟩
-
-theorem Kernel.vjp_mul (k : Kernel) (dy x : ℝ) : k.vjp dy x = dy * k.vjp 1 x := by
-  cases k
-  · simp only [Kernel.vjp, Ops.reluVjp_real]
-    split_ifs <;> simp
-  · simp only [Kernel.vjp, Ops.tanhVjp_real]
-    ring
-  · simp only [Kernel.vjp, Ops.siluVjp_real]
-    ring
-
-/-- Each VJP's derivative factor is nonzero on an open set holding 1. -/
-theorem Kernel.gate_open (k : Kernel) : ∃ U : Set ℝ, IsOpen U ∧ (1 : ℝ) ∈ U ∧ ∀ x ∈ U, k.vjp 1 x ≠ 0 := by
-  cases k
-  · refine ⟨Set.Ioi 0, isOpen_Ioi, by simp, fun x hx => ?_⟩
-    simp only [Kernel.vjp, Ops.reluVjp_real]
-    rw [ite_eq_left_iff.2 (fun h => absurd (show 0 < x from hx) h)]
-    exact one_ne_zero
-  · refine ⟨Set.univ, isOpen_univ, trivial, fun x _ => ?_⟩
-    simp only [Kernel.vjp, Ops.tanhVjp_real]
-    have := Real.tanh_sq_lt_one x
-    nlinarith
-  · have hc : Continuous fun x : ℝ => (Kernel.silu).vjp 1 x := by
-      simp only [Kernel.vjp, Ops.siluVjp_real]
-      exact (((continuous_const.mul _root_.continuous_sigmoid).mul
-        (continuous_const.add (continuous_id.mul (continuous_const.sub _root_.continuous_sigmoid)))))
-    refine ⟨{x | (Kernel.silu).vjp 1 x ≠ 0}, isOpen_ne_fun hc continuous_const, ?_, fun x hx => hx⟩
-    simp only [Kernel.vjp, Ops.siluVjp_real, Set.mem_ofPred_eq]
-    have h0 := Real.sigmoid_pos 1
-    have h1 := Real.sigmoid_lt_one 1
-    have : 0 < 1 * Real.sigmoid 1 * (1 + 1 * (1 - Real.sigmoid 1)) := by nlinarith
-    exact this.ne'
 
 end TensorEngine.Core.Netsor

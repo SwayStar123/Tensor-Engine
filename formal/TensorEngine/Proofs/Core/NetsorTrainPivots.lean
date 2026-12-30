@@ -186,9 +186,6 @@ theorem Prog.rateNondeg_of_single (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
   · simp [Expr.key] at hcol
   · simpa using mul_ne_zero (hη q hq) (pow_ne_zero 2 (hκ q hq))
 
-theorem Kernel.fn_zero (k : Kernel) : k.fn 0 = 0 := by
-  cases k <;> simp [Kernel.fn, Ops.relu_real, Ops.tanhAct_real, Ops.silu_real]
-
 /-- A forward input's map: its kernel, or the identity. -/
 def Expr.preMap : Expr → ℝ → ℝ
   | .act k _ => k.fn
@@ -197,10 +194,7 @@ def Expr.preMap : Expr → ℝ → ℝ
 theorem Expr.preMap_cont (x : Expr) : Continuous x.preMap ∧ ∀ γ, ∃ y, x.preMap y ≠ γ := by
   cases x with
   | act k e =>
-    refine ⟨k.fn_continuous, fun γ => ?_⟩
-    by_cases h : k.fn 0 = γ
-    · exact ⟨1, fun h1 => k.fn_one_ne (h1.trans (h.symm.trans k.fn_zero))⟩
-    · exact ⟨0, h⟩
+    exact ⟨k.fn_continuous, k.exists_ne⟩
   | _ => exact ⟨continuous_id, fun γ => ⟨γ + 1, by simp [Expr.preMap]⟩⟩
 
 /-- The derivative of a forward input's map (1 without one). -/

@@ -6,15 +6,13 @@
    its `send` the adjoint of its read (`pair_pull`, `send_moved`); a predicate is constant. This is the value semantics
    the term compiler builds on and the torch differential tests check. -/
 import TensorEngine.Core.TermEval
-import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.Core.Kernel
 
 open Finset
 
 namespace TensorEngine.Core.Term
 
 open TensorEngine.Ops
-
-noncomputable instance : Num ℝ := { decLt := Classical.decRel _ }
 
 /-! ### Box sums -/
 
@@ -496,7 +494,7 @@ lemma Ix.eval_congr (e : Ix) {c c' : Coord} (h : ∀ l ∈ e.labels, c l = c' l)
 /-- Where `f` is differentiable at `xs` (and `Fn.partial` is its derivative), `held k` saying argument `k` does not
     move: a `where`'s condition off 0 or held. -/
 def Fn.Smooth : Fn → List ℝ → (Nat → Prop) → Prop
-  | .relu, [a], _ | .abs, [a], _ => a ≠ 0
+  | .kernel k, [a], _ => k.kink → a ≠ 0
   | .max, [a, b], _ | .min, [a, b], _ => a ≠ b
   | .sqrt, [a], _ | .rsqrt, [a], _ => 0 < a
   | .div, [_, b], _ => b ≠ 0
@@ -550,37 +548,7 @@ lemma Fn.hasDerivAt (f : Fn) (args : List Nat) (F : Nat → ℝ → ℝ) (F' : N
         field_simp
     case exp => exact (Real.hasDerivAt_exp _).comp 0 ha
     case identity => simpa using ha
-    case relu =>
-      rcases hs.lt_or_gt with h | h
-      · have := hasDerivAt_max_left (hasDerivAt_const (0 : ℝ) (0 : ℝ)) ha.continuousAt h
-        simp only [relu_real, reluVjp_real, not_lt.2 h.le, ↓reduceIte, zero_mul]
-        simpa [max_comm] using this
-      · simpa [reluVjp_real, h] using hasDerivAt_max_left ha continuousAt_const h
-    case tanh =>
-      convert (hasDerivAt_tanh' _).comp 0 ha using 1
-      · rfl
-      · rw [tanhVjp_real]
-        ring
-    case sigmoid =>
-      convert (Real.hasDerivAt_sigmoid _).comp 0 ha using 1
-      · funext s
-        simp [sigmoid_real]
-      · rw [sigmoidVjp_real]
-        ring
-    case silu =>
-      convert ha.mul ((Real.hasDerivAt_sigmoid _).comp 0 ha) using 1
-      · funext s
-        simp [silu_real]
-      · simp [siluVjp_real]
-        ring
-    case sin => exact (Real.hasDerivAt_sin _).comp 0 ha
-    case cos => exact (Real.hasDerivAt_cos _).comp 0 ha
-    case abs =>
-      rcases hs.lt_or_gt with h | h
-      · refine (ha.neg.congr_of_eventuallyEq ((ha.continuousAt.eventually (gt_mem_nhds h)).mono
-          fun s hs => by simp [hs])).congr_deriv (by simp [h])
-      · refine (ha.congr_of_eventuallyEq ((ha.continuousAt.eventually (lt_mem_nhds h)).mono
-          fun s hs => by simp [not_lt.2 hs.le])).congr_deriv (by simp [not_lt.2 h.le, h])
+    case kernel k => exact (k.hasDerivAt _ hs).comp 0 ha
   | [a, b], har, hF, hs, _ =>
     have ha := hF a (by simp)
     have hb := hF b (by simp)

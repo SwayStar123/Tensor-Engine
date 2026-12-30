@@ -135,10 +135,12 @@ private lemma unary_sound (ctx : Context) (n : Nat) {c : ℝ} (hc : 0 < c)
     simpa using (show factor c x * u < factor c x * 0 ↔ u < 0 from mul_lt_mul_iff_right₀ hp)
   cases f with
   | basic f =>
-    cases f <;> simp only [unary, known, fixed, Option.some.injEq] at hd
+    cases f
+    case kernel k => cases k
+    all_goals simp only [unary, known, fixed, Option.some.injEq] at hd
     all_goals try (split at hd <;> simp at hd; subst x d; simp [apply])
     all_goals subst d
-    all_goals simp only [apply, Fn.apply, Ops.relu, Ops.sqrt_real]
+    all_goals simp only [apply, Fn.apply, Netsor.Kernel.apply, Ops.relu, Ops.sqrt_real]
     case neg => rw [mul_neg]
     case sq =>
       rw [mul hc, Rat.cast_ofNat, Real.rpow_two, sq]

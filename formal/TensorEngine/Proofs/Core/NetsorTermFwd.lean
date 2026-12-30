@@ -426,13 +426,13 @@ theorem move_co (ht : t.evaluable) (H : factorMove c y g = 0 ∨ (weights t).isS
     (f = .add ∨ f = .sub → ∀ a b, args = [a, b] →
       nodeMove c y g t a = nodeMove c y g t k ∧ nodeMove c y g t b = nodeMove c y g t k) ∧
     (f = .neg ∨ f = .identity → ∀ a, args = [a] → nodeMove c y g t k = nodeMove c y g t a) ∧
-    (f = .relu ∨ f = .tanh ∨ f = .silu ∨ f = .rsqrt ∨ f = .sigmoid → ∀ a, args = [a] →
+    ((∃ b, f = .kernel b) ∨ f = .rsqrt → ∀ a, args = [a] →
       nodeMove c y g t k = 0 ∧ nodeMove c y g t a = 0) := by
   refine move_of ht H hk (P := fun δ =>
       (f = .mul → ∀ a b, args = [a, b] → δ k = δ a + δ b) ∧ (f = .sq → ∀ a, args = [a] → δ k = 2 * δ a) ∧
       (f = .add ∨ f = .sub → ∀ a b, args = [a, b] → δ a = δ k ∧ δ b = δ k) ∧
       (f = .neg ∨ f = .identity → ∀ a, args = [a] → δ k = δ a) ∧
-      (f = .relu ∨ f = .tanh ∨ f = .silu ∨ f = .rsqrt ∨ f = .sigmoid → ∀ a, args = [a] → δ k = 0 ∧ δ a = 0))
+      ((∃ b, f = .kernel b) ∨ f = .rsqrt → ∀ a, args = [a] → δ k = 0 ∧ δ a = 0))
     (fun _ => by simp) fun ws hw => ?_
   simp only [weightOf, hnd, hf] at hw
   beta_reduce
@@ -457,7 +457,7 @@ theorem move_co (ht : t.evaluable) (H : factorMove c y g = 0 ∨ (weights t).isS
   · rintro (rfl | rfl) a rfl <;>
     · simp only [List.map_cons, List.map_nil, Option.some.injEq] at hw
       rw [← hw]
-  · rintro (rfl | rfl | rfl | rfl | rfl) a rfl <;>
+  · rintro (⟨b, rfl⟩ | rfl) a rfl <;>
     · simp only [List.map_cons, List.map_nil, List.all_cons, List.all_nil, Bool.and_true, beq_iff_eq] at hw
       split_ifs at hw with ha
       simp only [Option.some.injEq] at hw
@@ -1721,21 +1721,13 @@ theorem inv_coRow (S : Setup c p y g t n D) {pre : Array Cls} {k : Nat} {ls : Li
     rw [hv]
     simp only [List.map_cons, List.map_nil, Fn.apply_real_identity]
     rw [one_of_forall₂ (hA cc i hi), hmv.2.2.2.1 (Or.inr rfl) a₁ rfl]
-  next a x =>
+  next b a x =>
     obtain ⟨a₁, rfl⟩ := one_of_length hlen
     have H := fun cc i hi => one_of_forall₂ (hA cc i hi)
-    exact inv_act S hls h (fun cc => by rw [hv]; rfl) (hmv.2.2.2.2 (Or.inl rfl) a₁ rfl) H
+    exact inv_act S hls h (fun cc => by rw [hv]; rfl) (hmv.2.2.2.2 (Or.inl ⟨b, rfl⟩) a₁ rfl) H
   next a x =>
     obtain ⟨a₁, rfl⟩ := one_of_length hlen
-    have H := fun cc i hi => one_of_forall₂ (hA cc i hi)
-    exact inv_act S hls h (fun cc => by rw [hv]; rfl) (hmv.2.2.2.2 (Or.inr (Or.inl rfl)) a₁ rfl) H
-  next a x =>
-    obtain ⟨a₁, rfl⟩ := one_of_length hlen
-    have H := fun cc i hi => one_of_forall₂ (hA cc i hi)
-    exact inv_act S hls h (fun cc => by rw [hv]; rfl) (hmv.2.2.2.2 (Or.inr (Or.inr (Or.inl rfl))) a₁ rfl) H
-  next a x =>
-    obtain ⟨a₁, rfl⟩ := one_of_length hlen
-    obtain ⟨hk0, ha0⟩ := hmv.2.2.2.2 (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) a₁ rfl
+    obtain ⟨hk0, ha0⟩ := hmv.2.2.2.2 (Or.inr rfl) a₁ rfl
     by_cases hx : (x == 0) = true
     · rw [if_pos hx] at h
       obtain rfl := beq_iff_eq.1 hx
@@ -1787,43 +1779,8 @@ theorem inv_coRow (S : Setup c p y g t n D) {pre : Array Cls} {k : Nat} {ls : Li
       refuse h
   all_goals refuse h
 
-/-- Tie the finite pointwise compiler to the valued term's map catalogue. -/
-theorem point_cases {fn : String} {f : Fn} {b : Ctx.Point} (hf : Fn.ofName fn = some f)
-    (hb : Ctx.point fn = some b) :
-    (f = .relu ∧ b = .kernel .relu) ∨ (f = .tanh ∧ b = .kernel .tanh) ∨
-    (f = .silu ∧ b = .kernel .silu) ∨ (f = .sigmoid ∧ b = .sigmoid) := by
-  cases h : Kernel.ofName fn with
-  | none =>
-    simp only [Ctx.point, h] at hb
-    split at hb
-    next hn =>
-      obtain rfl := beq_iff_eq.mp hn
-      simp_all [Fn.ofName]
-    · contradiction
-  | some k =>
-    simp only [Ctx.point, h, Option.some.injEq] at hb
-    subst b
-    unfold Kernel.ofName at h
-    split at h <;> simp_all [Fn.ofName]
-
-theorem point_move {fn : String} {f : Fn} {b : Ctx.Point} (hf : Fn.ofName fn = some f)
-    (hb : Ctx.point fn = some b) :
-    f = .relu ∨ f = .tanh ∨ f = .silu ∨ f = .rsqrt ∨ f = .sigmoid := by
-  rcases point_cases hf hb with ⟨rfl,_⟩ | ⟨rfl,_⟩ | ⟨rfl,_⟩ | ⟨rfl,_⟩ <;> simp
-
-theorem ev_sigmoid (a : Expr) (i : Fin n) :
-    p.ev p.zeroVec μ W (Ctx.Point.sigmoid.apply a) i = Ops.sigmoid (p.ev p.zeroVec μ W a i) := by
-  rw [Ctx.Point.apply, Prog.ev_mul, Prog.ev_add, Prog.ev_act, Prog.ev_mul,
-    Prog.ev_lit, Prog.ev_lit, Ops.sigmoid_real, ActLower.sigmoid_eq_tanh_half]
-  simp only [Kernel.fn, Ops.tanhAct_real]
-  push_cast
-  ring_nf
-
-theorem ev_point {fn : String} {f : Fn} {b : Ctx.Point} (hf : Fn.ofName fn = some f)
-    (hb : Ctx.point fn = some b) (a : Expr) (i : Fin n) :
-    p.ev p.zeroVec μ W (b.apply a) i = f.apply [p.ev p.zeroVec μ W a i] := by
-  rcases point_cases hf hb with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
-  all_goals first | rfl | exact ev_sigmoid _ _
+theorem point_eq {f : Fn} {b : Kernel} (hb : Ctx.point f = some b) : f = .kernel b := by
+  cases f <;> simp_all [Ctx.point]
 
 theorem inv_co (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : Nat} {ls : List Nat}
     {fn : String} {args : List Nat} (hk : k < t.term.nodes.size) (hnd : t.nd k = .co ls fn args)
@@ -1936,14 +1893,15 @@ theorem inv_co (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : Nat
         obtain rfl := ((pure_ok_iff _ _).1 h).symm
         simp only [Bool.and_eq_true, beq_iff_eq] at hc
         obtain ⟨rfl, ho⟩ := hc
-        obtain ⟨hk0,ha0⟩ := hmv.2.2.2.2 (point_move hf hb) a rfl
+        obtain ⟨hk0,ha0⟩ := hmv.2.2.2.2 (Or.inl ⟨b, point_eq hb⟩) a rfl
         refine ⟨by rw [hls, axAt_eq S.wd]; exact ho, by simp [ha.2.1], fun cc hr i => ?_⟩
         rw [Array.size_map] at hr
         rw [hv]
         simp only [List.map_cons, List.map_nil, ha.2.2 _ hr i, ha0, hk0, Rat.cast_zero, sub_zero, Real.rpow_zero,
           one_mul, Array.getD_eq_getD_getElem?, Array.getElem?_map, Array.getElem?_eq_getElem hr, Option.map_some,
           Option.getD_some]
-        exact (ev_point (μ := modelAt c p μ y n) (p := p) (W := W) hf hb _ i).symm
+        rw [point_eq hb]
+        rfl
       · refuse h
     · refuse h
   next => exact inv_coRow S hk hnd hls hfi hf h

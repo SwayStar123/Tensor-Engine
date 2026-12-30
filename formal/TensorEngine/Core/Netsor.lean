@@ -267,7 +267,7 @@ def Expr.gaussIndexed (np nv b : Nat) (e : Expr) : Bool := (e.scanLeaves np nv b
 /-- Every relu VJP in `e` passes `ok` at its pre-activation. -/
 def Expr.reluAll (ok : Expr → Bool) : Expr → Bool :=
   Expr.fold true fun e l r => match e with
-  | .vjp k _ x => l && r && (match k with | .relu => ok x | _ => true)
+  | .vjp k _ x => l && r && (if k.kink then ok x else true)
   | .act .. | .map .. => l
   | .mul .. | .add .. => l && r
   | _ => true
@@ -424,7 +424,7 @@ def Expr.jointStep (g v : Nat → Support) (np : Nat) (e : Expr) (l r : Summary)
   let gates := l.gates.both r.gates
   { law := supportStep g v np .unknown e l.law r.law
     need := match e with | .g j => j + 1 | _ => max l.need r.need
-    gates := match e with | .vjp .relu .. => gates.both r.gate | _ => gates }
+    gates := match e with | .vjp k .. => if k.kink then gates.both r.gate else gates | _ => gates }
 
 def Expr.joint (g v : Nat → Support) (np : Nat) : Expr → Summary :=
   Expr.fold {} (jointStep g v np)
@@ -464,7 +464,7 @@ theorem Expr.joint_gates (g v : Nat → Support) (np b : Nat) (e : Expr) :
     (e.joint g v np).gates.allows b = e.reluAll (fun x => (x.capped g v np b).ae) := by
   induction e with
   | vjp k _ _ il ir =>
-    cases k <;> simp only [joint, fold, jointStep, Gates.both_eq, Summary.gate_eq, reluAll] at *
+    cases k <;> simp only [joint, fold, jointStep, Gates.both_eq, Summary.gate_eq, reluAll, Kernel.kink, ↓reduceIte, Bool.false_eq_true] at *
     all_goals simp only [il, ir, ← joint_read, joint, Bool.and_true]
   | _ =>
     simp only [joint, fold, jointStep, Gates.both_eq, reluAll] at *

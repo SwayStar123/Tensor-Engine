@@ -43,7 +43,7 @@ def function (fn : String) (attr : Val) : Function :=
   match Fn.ofName fn with
   | some f => .basic f
   | none =>
-    if fn == "clamp" && attr == .lit 0 then .basic .relu
+    if fn == "clamp" && attr == .lit 0 then .basic (.kernel .relu)
     else if fn == "pow" then .power
     else if fn == "reciprocal" then .inv
     else if fn == "sqrt0" then .basic .sqrt
@@ -57,7 +57,7 @@ def unary (x : Rat) : Function → Fact
   | .basic .sqrt => known (x * (1/2))
   | .basic .rsqrt => known (x * (-(1/2)))
   | .inv => known (-x)
-  | .basic .abs | .basic .relu | .basic .neg | .basic .identity | .leaky => known x
+  | .basic (.kernel .abs) | .basic (.kernel .relu) | .basic .neg | .basic .identity | .leaky => known x
   | _ => fixed x
 
 def binary (dominant : Bool) (a b : Fact) (x y : Rat) : Function → Fact

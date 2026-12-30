@@ -1,16 +1,7 @@
 /- Shared-node folds for the row expressions of a NETSOR program. -/
+import TensorEngine.Core.Kernel
+
 namespace TensorEngine.Core.Netsor
-
-/-- The entrywise maps with a limit rule: each is `Ops`' forward map and VJP. -/
-inductive Kernel
-  | relu | tanh | silu
-deriving BEq, DecidableEq, Repr
-
-def Kernel.ofName : String → Option Kernel
-  | "relu" => some .relu
-  | "tanh" => some .tanh
-  | "silu" => some .silu
-  | _ => none
 
 /-- Bounded continuous map of a row or moment: `rsqrt ε` is `x ↦ 1 / √(max x 0 + ε)`, for `ε > 0`. -/
 inductive ScalarMap

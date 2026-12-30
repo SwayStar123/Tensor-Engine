@@ -564,7 +564,7 @@ def outsideClass (p : Prog) : String :=
     match (List.finRange init.instrs.length).find? (!eligible ·) with
     | some i => s!"instruction {i.val}: no positive forward pivot certificate"
     | none => if !init.readout.vjpFree then "the readout reads a VJP"
-      else "a relu VJP's argument may have an atom at zero"
+      else "a kinked VJP's argument may have an atom at zero"
 
 def gaugeRefusal (floor : Bool) : String :=
   if floor then

@@ -51,8 +51,8 @@ def progConjuncts (c : Cert) : List (String × Bool × String) :=
      ("fwdFresh", p.fwdAll, "a forward instruction fails Prog.fwdFresh"),
      ("gateFresh", p.gateFresh, "a backward VJP gate is not a fresh Gaussian pre-activation"),
      ("unshared", p.unshared, "an ill-formed program or a matrix used twice in one pass"),
-     ("kinkFree", p.atInit.kinkFree, "gaussFwd fails, a relu VJP may hit zero, or the readout applies a VJP"),
-     ("kinkFresh", p.trainKinkFresh, "a relu VJP's pre-activation is not moved freshly by step 1")]
+     ("kinkFree", p.atInit.kinkFree, "gaussFwd fails, a kinked VJP may hit zero, or the readout applies a VJP"),
+     ("kinkFresh", p.trainKinkFresh, "a kinked VJP's pre-activation is not moved freshly by step 1")]
 
 /-- `f` holds on the graph's program, if it compiles (`compiles` asks that it does). -/
 def onProg (c : Cert) (f : Prog → Bool) : Bool :=

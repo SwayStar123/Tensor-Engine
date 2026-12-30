@@ -112,15 +112,7 @@ theorem Prog.seed_linear (hG : p.Good) (W : Idx (p.matrices μ) n → ℝ) (i : 
 
 theorem Kernel.vjp_comb (k : Kernel) {d : ℕ} (c a : Fin d → ℝ) (x : ℝ) :
     k.vjp (∑ r, c r * a r) x = ∑ r, c r * k.vjp (a r) x := by
-  cases k
-  · simp only [Kernel.vjp, Ops.reluVjp]
-    split_ifs
-    · rfl
-    · simp
-  · simp only [Kernel.vjp, Ops.tanhVjp, Finset.sum_mul]
-    exact Finset.sum_congr rfl fun r _ => by ring
-  · simp only [Kernel.vjp, Ops.siluVjp, Finset.sum_mul]
-    exact Finset.sum_congr rfl fun r _ => by ring
+  simp only [Kernel.vjp, Finset.sum_mul, mul_assoc]
 
 theorem linearT_comb {m d : ℕ} (f : ℝ) (w : Fin m → Fin m → ℝ) (c : Fin d → ℝ)
     (y : Fin d → Fin m → ℝ) (i : Fin m) :

@@ -85,7 +85,7 @@ theorem Prog.lower_gain (p : Prog) (μ : Model) {b : ℕ} {tg tv : ℕ → ℝ} 
   | act k e ih =>
     cases k <;> simp only [Expr.homog] at h
     case relu =>
-      simp only [Prog.lower, Term.eval, Kernel.fn, Ops.relu_real, Expr.fac, ih h hp hb]
+      simp only [Prog.lower, Term.eval, Kernel.fn, Kernel.apply, Ops.relu_real, Expr.fac, ih h hp hb]
       rw [← mul_zero (e.fac tg tv), ← mul_max_of_nonneg _ _ (Expr.fac_nonneg hg hv e)]
       simp
     all_goals

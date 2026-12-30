@@ -67,10 +67,10 @@ def fnSpecial : Fn → List Parity → Option Parity
   | .div, [a, b] => if a == .zero || b == .zero then none else some (a.mul b)
   | .neg, [a] => some (parityOps.neg a)
   | .identity, [a] => some a
-  | .tanh, [a] => some (parityOps.tanh a)
-  | .sin, [a] => parityOps.sin a
+  | .kernel .tanh, [a] => some (parityOps.tanh a)
+  | .kernel .sin, [a] => parityOps.sin a
   | .sq, [a] => some (parityOps.sq a)
-  | .abs, [a] => parityOps.abs a
+  | .kernel .abs, [a] => parityOps.abs a
   | .where, [c, a, b] => if c.isEven then some (a.add b) else none
   | _, _ => none
 
