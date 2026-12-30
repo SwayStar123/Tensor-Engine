@@ -412,8 +412,12 @@ def bandRow (ax : Nat → Option Ax) (ls : List Nat) : Option (Nat × Nat) :=
 
 /-- A block of square matrices: one band label `o` and the fans `[b, a]` in order, the rest units. -/
 def blockFans (ax : Nat → Option Ax) (ls : List Nat) : Option (Nat × Nat × Nat) :=
-  match (ls.filter (ax · != some .unit)).partition (ax · == some .band) with
-  | ([o], [b, a]) => if ax b == some .width && ax a == some .width then some (o, b, a) else none
+  match ls.filter (ax · != some .unit) with
+  | [x, y, z] =>
+    if ax x == some .band && ax y == some .width && ax z == some .width then some (x, y, z)
+    else if ax x == some .width && ax y == some .band && ax z == some .width then some (y, x, z)
+    else if ax x == some .width && ax y == some .width && ax z == some .band then some (z, x, y)
+    else none
   | _ => none
 
 /-- A finite sum with no literal: zero only when empty. -/

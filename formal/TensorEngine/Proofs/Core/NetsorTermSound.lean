@@ -149,6 +149,9 @@ def paramAt (g : GOp) (t : Valued) (ls xs : List Nat) : ℝ :=
   let ax := axAt c g t
   match Protocol.str g.fields "law" "-", ((ls.zip xs).filter (ax ·.1 != some Ax.unit)).map fun (l, x) => (ax l, x) with
   | "const", _ => w
+  | "gaussian", [_, _, _] => match blockFans ax ls with
+    | some (o, b, a) => w * p.blockAt μ W q (coordOf ls xs o) (coordOf ls xs b) (coordOf ls xs a)
+    | none => 0
   | "gaussian", [(some Ax.width, i)] => w * coord (p.vector p.zeroVec μ W q) i
   | "gaussian", [(some Ax.width, i), (some Ax.fixed, j)] =>
     w * (featureOf c μ g).row (μ.table q i) (coord (p.vector p.zeroVec μ W q) i) j
@@ -158,9 +161,6 @@ def paramAt (g : GOp) (t : Valued) (ls xs : List Nat) : ℝ :=
     w * if h : i < n ∧ j < n then p.square μ W q ⟨i, h.1⟩ ⟨j, h.2⟩ else 0
   | "gaussian", [(some Ax.fixed, r), (some Ax.width, j)] =>
     w * if h : r < μ.dOut ∧ j < n then p.readRows p.zeroVec μ W ⟨r, h.1⟩ ⟨j, h.2⟩ else 0
-  | "gaussian", [_, _, _] => match blockFans ax ls with
-    | some (o, b, a) => w * p.blockAt μ W q (coordOf ls xs o) (coordOf ls xs b) (coordOf ls xs a)
-    | none => 0
   -- `zero`, or a shape or law `compile` refuses (`leafParam`, `einRow`, `einSel`: "outside the program", "not square")
   | _, _ => 0
 
