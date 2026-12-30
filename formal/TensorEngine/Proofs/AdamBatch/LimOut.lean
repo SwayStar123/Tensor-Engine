@@ -58,7 +58,7 @@ lemma fLim_eq_pair {e : NonSmooth.PExpr 1} (H : PairHyp c e Fs Gs) {t b : ℕ} (
 /-- **The same under `Reg c`.** -/
 lemma fLim_eq (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs) {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
     fLim c T Fs Gs t b = outStar c T Fs Gs t b :=
-  fLim_eq_pair (e := NonSmooth.fnE c.dact (.var 0)) ⟨hc.regA, (AdamMlp.lipWF_fnE hc.dact).wf, fun _ => rfl, hF, hG⟩ ht hb
+  fLim_eq_pair (e := NonSmooth.fnE c.dact (.var 0)) ⟨hc.regA, hc.dactB, AdamMlp.lipWF_fnE hc.dact, fun _ => rfl, hF, hG⟩ ht hb
 
 /-- ℓ'_b nonzero at the stated limit outputs is ℓ'_b nonzero at the outputs the pivot theorems read. -/
 lemma dl_fLim_pair {e : NonSmooth.PExpr 1} (H : PairHyp c e Fs Gs)

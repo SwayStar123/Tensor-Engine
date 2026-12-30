@@ -6,7 +6,8 @@
    * `adS_newest_deriv`: the Adam update, as a function of its newest gradient entry, has a positive derivative at 0;
    * `dual_zero`: Σ_a y_a x_a = 0 implies y = 0 when K is nonsingular. -/
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Proofs.AdamBatch.IdealPL
+import TensorEngine.Proofs.AdamBatch.Congr
+import TensorEngine.Proofs.AdamBatch.Consistent
 import TensorEngine.Proofs.Programs.Adam.Pivots
 
 open MeasureTheory Finset
