@@ -67,7 +67,7 @@ lemma fresh_variance_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (T : ((Fi
   have hbase := hLLN _ (isPL_scaleVar (ψ := ψ) ⟨L, p, hψ⟩ hq.le)
   simp only [integral_freshNoise_sq hψ]
   refine Rate.lln_envelope Rate.rateClosed_probRate (μ := μ) (F := fun x u => scaleVar ψ u x)
-    (θ₀ := Real.sqrt q) (D := fun j u => K * a j * w u) ?_ hd G (fun n ω => Real.sqrt (vh n ω))
+    (θ₀ := Real.sqrt q) (D := fun j u => K * a j * w u) (Filter.Eventually.of_forall ?_) hd G (fun n ω => Real.sqrt (vh n ω))
     hbase ?_ ?_
   · intro j x u hx
     rw [Real.norm_eq_abs] at hx

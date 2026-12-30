@@ -163,10 +163,8 @@ lemma CvPM.gramTr {P Q : ∀ n, Ω n → Matrix (Fin K) (Fin K) ℝ} {A B : Matr
 
 /-- If X = Y on events E_n whose complements have probability → 0, and Y → c, then X → c. -/
 lemma cvp_of_eq_on {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (hY : CvP ν Y c) {E : ∀ n, Set (Ω n)}
-    (hE : Tendsto (fun n => ν n (E n)ᶜ) atTop (𝓝 0)) (heq : ∀ n ω, ω ∈ E n → X n ω = Y n ω) : CvP ν X c := by
-  have h := cvp_zero_of_le_on (Y := fun n ω => X n ω - c) (Z := fun n ω => |Y n ω - c|)
-    (fun ε hε => by simpa using hY ε hε) hE (Eventually.of_forall fun n ω hω => by rw [heq n ω hω])
-  exact fun ε hε => by simpa using h ε hε
+    (hE : Tendsto (fun n => ν n (E n)ᶜ) atTop (𝓝 0)) (heq : ∀ n ω, ω ∈ E n → X n ω = Y n ω) : CvP ν X c :=
+  Rate.CvI.congr_off Rate.rateClosed_probRate hE (fun n ω h => heq n ω (not_not.1 h)) hY
 
 end CvPM
 
