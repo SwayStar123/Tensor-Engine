@@ -14,6 +14,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.hyper_residual import DEVIATION_DELTA, conformance_graph
 from tensor_engine.rulelang import (NOTHING, Absent, And, Cat, Change, DeviatingAlong, Each, Else, Emit, If, Item, Le,
                                     MaxOf, Not, Or, Ref, Var)
+from tensor_engine.rulelang.vocabulary import FLAGS
 from tensor_engine.primitives.base import PARAM
 from tensor_engine.primitives.scale import Scale
 from tests import copy_deviation_audit as audit
@@ -201,6 +202,9 @@ PLANTS = {
     "tests.copy_deviation_audit:lookup_update_missed": Plant(
         lambda: _without(copies, "update_meets_curved", _linear_in_parameter_excluded, audit.lookup_update_missed),
         audit.lookup_update_missed),
+    "tensor_engine.copies:_OpOnly.__getattribute__": Plant(
+        lambda: FLAGS["has_param"](copies._OpOnly(_mixing()[0])),
+        lambda: FLAGS["owns_param"](copies._OpOnly(_mixing()[0])), raises=copies._ReadsCall),
     "tensor_engine.copies:_own_deviation_rule": tuple(
         Plant(lambda delta=delta: _deviation_rule_of(delta, *_mixing()), lambda: copies.deviation_rule(*_mixing()),
               raises=DerivationError)
