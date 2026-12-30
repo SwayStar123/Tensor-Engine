@@ -391,8 +391,8 @@ def test_unbound_signed_gather_refuses_shape_dependent_aliases():
         onset(g)
 
 
-@pytest.mark.parametrize("explicit", [False, True])
-def test_a_step_only_through_a_mean_need_not_break_the_copies(explicit):
+@pytest.mark.parametrize("explicit,separate", [(False, False), (True, False), (False, True)])
+def test_a_step_only_through_a_mean_need_not_break_the_copies(explicit, separate):
     class SharedStep(Read):
         def __init__(self, n):
             super().__init__(n, _expand, int, None)
@@ -408,7 +408,8 @@ def test_a_step_only_through_a_mean_need_not_break_the_copies(explicit):
                 h = y - y.mean(-1, keepdim=True)
             else:
                 h = self.norm(y + d)
-            return self.head(h * h) + self.aux(d.mean(-1, keepdim=True))
+            main, aux = self.head(h * h), self.aux(d.mean(-1, keepdim=True))
+            return torch.cat([main, aux], dim=-1) if separate else main + aux
 
     model = SharedStep(2)  # two equal entries average exactly
     nn.init.zeros_(model.delta.weight)  # supply this start explicitly to both readers below
@@ -421,8 +422,9 @@ def test_a_step_only_through_a_mean_need_not_break_the_copies(explicit):
     assert rows.count_nonzero() and torch.equal(rows, rows[:1].expand_as(rows))
     assert not model.head.weight.grad.count_nonzero()
     graph = trace(SharedStep, _example, (2, 4), {"x": "BTF"}, objective=CROSS_ENTROPY).graph
-    # The independent head and auxiliary projections don't transport the same value.
-    reason = "copied reduction" if explicit else "breaks the copies"
+    # Both projections read delta. The additive reconvergence is unresolved;
+    # separate logits still have to pass the first-contrast guard itself.
+    reason = "breaks the copies" if separate else "copied reduction"
     with pytest.raises(DerivationError, match=reason):
         onset(graph, zero=["delta.weight"], strict=False)
     with pytest.raises(DerivationError, match=reason):
