@@ -1,6 +1,6 @@
-/- The width body is position-local in value and VJP (`compile_slices`): at a successful compile, no body op reads the
-   extent of a batch or position label that is not a literal singleton, so at any number of examples or positions its
-   value and input VJPs at each slice are those of the one-slice op `compile_sound` describes. The term law
+/- The width body is position-local in value and VJP (`compile_slices`): at a successful compile, no body op's value or
+   input VJP reads the extent of a batch or position label that is not a literal singleton, so setting it to any number
+   of examples or positions leaves them as at extent 1, where `compile_sound` runs the passes. The term law
    (`Unsummed`: the label is in no forward sum and no reverse broadcast into a tracked operand) gives the values
    (`values_ext`) and, through the reverse sweep, every input's cotangent (`vjpInput_ext`); `PositionLocal` and the
    compiled node kinds (`bodyNode`) give the law. -/
@@ -261,9 +261,9 @@ theorem compile_bodyNodes {c : Cert} {p : Prog} (hc : compile c = .ok p) {g : GO
     obtain ⟨_, -, -, hk'⟩ := hnode k hk
     exact node_body hk'
 
-/-- **Slices.** At a successful compile, no width-body op reads the extent of a batch or position label that is not a
-    literal singleton: at any number `T` of examples or positions, its value and every input's VJP are those at the
-    extent its one-slice passes (`compile_sound`) use. -/
+/-- **Slices.** At a successful compile, a width-body op's value and every input's VJP, in any environment, do not
+    change when a batch or position label that is not a literal singleton is set to any extent `T`: in particular they
+    are those at extent 1, where `compile_sound` runs the passes. -/
 theorem compile_slices {c : Cert} {p : Prog} (hc : compile c = .ok p) {g : GOp}
     (hg : g ∈ (inputCut c).body.ops) (ht : termOf g = some t)
     (hs : (labelOf t.term l).sort = .batch ∨ (labelOf t.term l).sort = .position)
