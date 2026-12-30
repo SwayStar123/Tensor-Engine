@@ -1004,7 +1004,7 @@ def test_finite_feedback_without_the_core_never_marks_or_certifies():
     ((), {}),
     (("tanh", "silu"), {"repeat": True}),
     (("silu", "tanh"), {"scale": -1}),
-    (("tanh", "tanh"), {}),
+    (("gelu_tanh", "gelu"), {}),
     (("sigmoid",), {"count": 1}),
 ])
 def test_internal_moments_preserve_the_square_layer_mark(kernels, kwargs):
@@ -1023,6 +1023,43 @@ def test_internal_moments_preserve_the_square_layer_mark(kernels, kwargs):
         assert verdict.startswith("uncertified:") and "nondegenerate read of gate" in verdict
     else:
         assert verdict == "certified"
+
+
+@needs_core
+def test_the_executed_shape_supplies_a_finite_moment_but_a_growth_rate_alone_does_not():
+    from tensor_engine.torch_model import Shape
+
+    g = _moment_net(count=None)
+    shape = Shape({"d": 8, "alphabet": 4, "k": 3, "classes": 2}, {"width": 2}, {})
+    _, (unbound,) = certificate.emit(lambda: derive_for(g, ADAM))
+    _limit_refusal(certificate.check([unbound])[0], "fixed fan-out")
+    d, (bound,) = certificate.emit(lambda: derive_for(g, ADAM), shape=shape)
+    _check_unavailable(bound)
+    report, = certificate.check([bound])
+    assert report.limit["forward"] == (("square",), None, "")
+    assert d.scales["square"].sigma.get("width") == Fraction(-1, 2)
+    assert _verdict(report, "sigma[square]") == "certified"
+    # Shape is evidence about the execution, not a way to override an exact declaration.
+    _, (bad,) = certificate.emit(lambda: derive_for(_moment_net(count=2), ADAM), shape=shape)
+    _limit_refusal(certificate.check([bad])[0], "extent")
+
+
+@needs_core
+@pytest.mark.parametrize("kernel", ["gelu", "gelu_tanh", "sin", "sigmoid", "abs"])
+def test_a_live_gate_delivers_the_hidden_init_and_gradient_marks(kernel):
+    g = M.mlp(act=kernel, biases=False)
+    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report, = certificate.check([e])
+    assert d.scales["W_h1"].sigma.get("width") == Fraction(-1, 2)
+    assert "W_h1" in report.limit["forward"][0], report.limit
+    assert "W_h1" in report.limit["gradient"][0], report.limit
+    assert _verdict(report, "sigma[W_h1]") == "certified"
+
+
+@needs_core
+def test_a_smooth_but_exponential_gate_has_no_polynomial_growth_witness():
+    _, (e,) = certificate.emit(lambda: derive_for(M.mlp(act="exp", biases=False), ADAM))
+    _limit_refusal(certificate.check([e])[0], "outside the program")
 
 
 @needs_core
@@ -1126,9 +1163,10 @@ def test_internal_moments_do_not_certify_fluctuations_or_kinks():
     assert d.scales["gate"].sigma.get("width") == Fraction(-1, 2)
     report, = certificate.check([e])
     assert not report.limit["forward"][0] and "fluctuation" in report.limit["forward"][2]
-    _, (e,) = certificate.emit(lambda: derive_for(_moment_net(("relu",)), ADAM))
-    report, = certificate.check([e])
-    assert report.limit["forward"] == ((), None, "a relu VJP's argument may have an atom at zero")
+    for kernel in ("relu", "abs"):
+        _, (e,) = certificate.emit(lambda: derive_for(_moment_net((kernel,)), ADAM))
+        report, = certificate.check([e])
+        assert not report.limit["forward"][0] and "atom at zero" in report.limit["forward"][2]
 
 
 def _limit_refusal(report, reason):

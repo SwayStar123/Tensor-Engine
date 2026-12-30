@@ -107,7 +107,7 @@ private lemma abs_mul_one_sub_tanh_sq_le (u : ℝ) : |u| * (1 - Real.tanh u ^ 2)
 
 /-- The tanh-approximated GELU's derivative (`geluTanhVjp 1`): with u = β (y + κ y³), f' = (1 + tanh u) / 2 +
     (y/2)(1 - tanh² u) β (1 + 3 κ y²), and |y| β (1 + 3 κ y²) <= 3 |u|, |u| (1 - tanh² u) <= 1/2 give |f'| <= 7/4. -/
-private lemma geluTanh_deriv_abs_le (y : ℝ) :
+lemma geluTanh_deriv_abs_le (y : ℝ) :
     |(1 + Real.tanh (7978845608028654 / 10000000000000000 * (y + 44715 / 1000000 * (y * y * y)))) / 2 +
       y / 2 * ((1 - Real.tanh (7978845608028654 / 10000000000000000 * (y + 44715 / 1000000 * (y * y * y))) ^ 2) *
         (7978845608028654 / 10000000000000000 * (1 + 44715 / 1000000 * (3 * y ^ 2))))| ≤ 7 / 4 := by
@@ -143,7 +143,7 @@ private lemma geluTanh_deriv_abs_le (y : ℝ) :
     _ = 7 / 4 := by norm_num
 
 /-- The tanh-approximated GELU's derivative is its executed backward at dy = 1. -/
-private lemma geluTanh_hasDerivAt (y : ℝ) : HasDerivAt (fun y : ℝ => Ops.geluTanh y) (Ops.geluTanhVjp 1 y) y := by
+lemma geluTanh_hasDerivAt (y : ℝ) : HasDerivAt (fun y : ℝ => Ops.geluTanh y) (Ops.geluTanhVjp 1 y) y := by
   simp only [geluTanh_real, geluTanhVjp_real, one_mul]
   set c : ℝ := 7978845608028654 / 10000000000000000 with hc
   set k : ℝ := 44715 / 1000000 with hk
