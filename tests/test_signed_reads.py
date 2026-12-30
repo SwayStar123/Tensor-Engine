@@ -223,7 +223,8 @@ def test_three_axis_orbit_projector(complete):
 def test_a_branch_with_a_unit_multiplier_can_break_affine_cancellation():
     """Identity on an RMS-two input gets a factor of one half in a unit execution."""
     from copy import deepcopy
-    from tensor_engine import UnitInit
+    from tensor_engine import UnitInit, provenance
+    from tensor_engine.assumptions import Decision
 
     g = Graph()
     n, d = g.dim("n", base_size=8, width=1), g.dim("d", base_size=3)
@@ -244,7 +245,11 @@ def test_a_branch_with_a_unit_multiplier_can_break_affine_cancellation():
     assert model.op_scale[(a.producer, 0)] == pytest.approx(.5) and grad.any()
     result = derive_for(joined, ADAM)
     assert result.params["W"].grad == Mono() and "W" not in result.unstepped
-    assert any("identically zero" in why for why in parameterize(result, ADAM, UnitInit())["W"].refused)
+    refused = parameterize(result, ADAM, UnitInit())["W"].refused
+    assert refused and not any("identically zero" in why for why in refused)
+    name = provenance.NONCANCELLING.name
+    assert {o.outcome for o in result.decided if o.name == name} == {Decision.UNDECIDED}
+    assert joined.loss_inputs[0].name in {t for s in result.stated if s.name == name for t in s.at}
 
 
 def test_empty_axis_permutations_preserve_the_input():
@@ -992,6 +997,9 @@ def test_mask_sentinel_is_not_a_real_zero(normalise):
     loss = nn.functional.cross_entropy(logits.movedim(2, 1), torch.zeros(1, 4, 2, dtype=torch.long))
     grad, = torch.autograd.grad(loss, model.params[model.key("V", 0)])
     assert (not grad.any()) if normalise else grad.isnan().any()
+    if not normalise:
+        dead = cancelled(g)
+        assert not {v, g.tensors["other"], s} & dead.tensors and v.producer not in dead.uses
     assert ("V" in r.unstepped) == normalise
 
 

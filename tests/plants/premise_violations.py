@@ -88,7 +88,8 @@ def _identically_zero(factor=-1., power=ONE):
     b = g.scale(h, power, base_factor=factor)
     g.loss(g.add(a, b, "diff"), CROSS_ENTROPY)
     record, = (c for c in provenance.correlated_operands(g)[0] if c.op == "diff")
-    return record.cancels
+    assert not record.cancels  # no unconditional failure across the unit-gain boundary
+    return record.incomplete
 
 
 def _echo(available):
