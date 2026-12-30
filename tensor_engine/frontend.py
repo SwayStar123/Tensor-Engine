@@ -73,7 +73,7 @@ from . import aten_lowering, certified
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
-                          traced_power_law)
+                          traced_extent_guards, traced_power_law)
 from .buffers import BufferFamily
 from .checks import Fired
 from .defn import memo as structural
@@ -89,7 +89,8 @@ from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENT
                      VARYING_READS, Recorded, Written, attribute, call_key, identity_root, node_argument, op_key,
                      overwritten, returns_input, size_read, storages)
 from .fx_rewrites import (CLAMPS, AugmentedProxy, canonical_activations, canonical_addmm, canonical_depth_to_space,
-                          canonical_functionals, canonical_maps, einsums_as_matmul, inherit_inserted, inherit_meta,
+                          canonical_functionals, canonical_maps, einsums_as_matmul, grad_modes_as_detach,
+                          inherit_inserted, inherit_meta,
                           narrows_as_slices, out_of_place_augmented, parameter_matmuls_as_linear,
                           parameter_repeats_as_broadcast, parameter_splits_as_indexing, positional_shapes,
                           slice_writes_as_cat, stacks_as_cat, summed_stacks_promote_nothing)
@@ -1829,6 +1830,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.check_batch_copies()
     builder.result.forward = TracedForward(tuple(forward), traced_links, probes, example, use_export)
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
+    guards = _extent_guards(gms, layouts)
+    if guards:
+        builder.g.stated.append(traced_extent_guards(guards))
     builder.g.stated.extend(structural_depth(a, deeper[a][1] if check and a in deeper else None)
                             for a in sorted(set(stacks.values())))
     for prefix in stacks:
@@ -1885,6 +1889,23 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                 raise FrontendError(f"{error} at the {a}={blocks} build: the graph's one block repeated does not "
                                     "execute it") from error
     return builder.result
+
+
+def _extent_guards(gms: list[fx.GraphModule], layouts: Mapping[str, str]) -> tuple[str, ...]:
+    """The conditions on input extents the exported builds' Python branches were taken under (Dynamo's shape guards,
+    as ``x.shape[k]``), without those no branch sets: strides and offsets, parameter sizes, a feature extent's value
+    and Dynamo's own lower bound of 2 on a dynamic extent."""
+    found = {}
+    for gm in gms:
+        for code in gm.meta.get(EXTENT_GUARDS, ()):
+            code = re.sub(r"L\['(\w+)'\]\.size\(\)\[(\d+)\]", r"\1.shape[\2]", code)
+            names = re.findall(r"(\w+)\.shape\[(\d+)\]", code)
+            fixed = re.fullmatch(r"(\w+)\.shape\[(\d+)\] == \d+", code)
+            if (not names or "L[" in code or re.fullmatch(r"2 <= \w+\.shape\[\d+\]", code)
+                    or fixed and layouts.get(fixed[1], "")[int(fixed[2]):int(fixed[2]) + 1] in ("F", "C")):
+                continue
+            found[code] = None
+    return tuple(found)
 
 
 def _block_calls(model: nn.Module, inputs: tuple, members: Mapping[str, tuple[str, ...]]) -> dict[str, list]:
@@ -3485,7 +3506,7 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
     try:
         # equal extents keep their own symbols
         with torch.fx.experimental._config.patch(use_duck_shape=False), _state_restored(m):
-            exported = torch._dynamo.export(m, aten_graph=False)(*inputs)[0]
+            exported, guards = torch._dynamo.export(m, aten_graph=False)(*inputs)
     except Exception as export_error:
         branch = _data_dependent_branch(export_error)
         if branch is not None:
@@ -3524,12 +3545,16 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                 else:
                     setattr(m, target, value)
                 node.target = target
-        return narrows_as_slices(stacks_as_cat(fx.GraphModule(m, exported.graph)))
+        gm = narrows_as_slices(stacks_as_cat(grad_modes_as_detach(fx.GraphModule(m, exported.graph))))
+        gm.meta[EXTENT_GUARDS] = tuple(code for guard in guards if guard.code_list and
+                                       str(guard.source).endswith("SHAPE_ENV") for code in guard.code_list)
+        return gm
     except Exception as reconstruction_error:
         raise FrontendError(f"torch.export graph reconstruction failed: {reconstruction_error}") \
             from reconstruction_error
 
 
+EXTENT_GUARDS = "tensor_engine_extent_guards"     # an exported graph's ``meta`` key: Dynamo's shape guards (code)
 CONSULTED = "tensor_engine_consulted"     # a graph's ``meta`` key: the modules a rewrite read beyond its graph's calls
 
 

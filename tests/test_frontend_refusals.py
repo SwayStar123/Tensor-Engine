@@ -518,3 +518,30 @@ def test_attention_weights_returned_unread_are_not_traced():
         return [(op.kind, op.output.name) for op in graph.ops]
 
     assert ops("indexed") == ops("unpacked") == ops("unneeded")
+
+
+class _Branched(nn.Module):
+    """A hidden layer whose tanh feeds a projection under ``torch.no_grad()``, doubled when the input has more than 4
+    positions."""
+    def __init__(self, width):
+        super().__init__()
+        self.width = width
+        self.inp, self.proj, self.out = nn.Linear(width, width), nn.Linear(width, width), nn.Linear(width, 4)
+
+    def forward(self, x):
+        h = torch.relu(self.inp(x))
+        with torch.no_grad():
+            t = torch.tanh(h)
+        if x.shape[1] > 4:
+            h = 2 * h
+        return self.out(h + self.proj(t))
+
+
+def test_an_exported_grad_mode_switch_and_extent_branch_are_read():
+    """Dynamo's ``_set_grad_enabled`` nodes were dropped (the no_grad region traced as differentiable) and its guards
+    on input extents discarded (the branch specialised silently)."""
+    graph = trace(_Branched, TOKENS, (8, 16), {"x": "BTF"}, use_export=True).graph
+    (stop,) = [op for op in graph.ops if op.kind == "stop_gradient"]
+    assert stop.inputs[0].producer.attrs.get("fn") == "tanh"
+    (guards,) = [s for s in graph.stated if s.name == "traced extent guards"]
+    assert "where 5 <= x.shape[1] (" in guards.statement

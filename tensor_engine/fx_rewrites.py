@@ -257,6 +257,31 @@ def summed_stacks_promote_nothing(gm: fx.GraphModule, record: Mapping[str, Any])
                                     "promotes or accumulates them wider, which their addition would not")
 
 
+def grad_modes_as_detach(gm: fx.GraphModule) -> fx.GraphModule:
+    """Read each tensor made with grad disabled (between Dynamo's ``torch._C._set_grad_enabled`` switches, e.g. a
+    ``torch.no_grad()`` block) through ``.detach()`` wherever grad is enabled, as autograd sees it; drop the switches.
+    A getitem of such a value is made with it."""
+    enabled, disabled = True, set()
+    for node in list(gm.graph.nodes):
+        if node.op == "call_function" and node.target is torch._C._set_grad_enabled:
+            enabled = bool(node.args[0])
+            gm.graph.erase_node(node)
+        elif node.op in ("call_function", "call_method", "call_module") and (
+                not enabled or node.target is operator.getitem and node.args[0] in disabled):
+            disabled.add(node)
+    for node in disabled:
+        readers = [user for user in node.users if user not in disabled]
+        if not readers or not isinstance(node.meta.get("example_value", node.meta.get("val")), torch.Tensor):
+            continue
+        with gm.graph.inserting_after(node):
+            detached = gm.graph.call_method("detach", (node,))
+        inherit_meta(node, [detached])
+        for reader in readers:
+            reader.replace_input_with(node, detached)
+    gm.recompile()
+    return gm
+
+
 def stacks_as_cat(gm: fx.GraphModule) -> fx.GraphModule:
     """Rewrite ``torch.stack(xs, dim).sum(dim)`` to the sum of ``xs`` (`_summed_stack`) and any other
     ``torch.stack(xs, dim)`` to its definition ``torch.cat([x.unsqueeze(dim) for x in xs], dim)``, keeping the stack's
