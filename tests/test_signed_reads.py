@@ -910,7 +910,7 @@ def _execute(g, inputs, blocks=None, width=1.):
     return r, rules, model, outputs, tape
 
 
-@pytest.mark.parametrize("stack, diagnostic", [(False, False), (True, False), (False, True)])
+@pytest.mark.parametrize("stack, diagnostic", [(False, False), (True, False), (False, True), (True, True)])
 def test_feedback_survives_a_cancelled_direct_path(stack, diagnostic, monkeypatch):
     g = Graph()
     n, d = g.dim("n", base_size=8, width=1), g.dim("d", base_size=3)
@@ -1132,7 +1132,7 @@ def test_cancelled_prefix_has_one_refusal_walk_after_doubling(monkeypatch):
     assert 0 < sum(visits) <= 16 * sum(len(op.inputs) for op in g.ops)
 
 
-def _head_read(g):
+def _head_read(g, inputs=None):
     # The refused rule cannot initialize a model. Test the actual pullback
     # at an independently supplied initialization, not hypothetical coefficients.
     from tensor_engine.parameterization import Rule, Status
@@ -1140,7 +1140,7 @@ def _head_read(g):
     supplied = {p: Rule(p, "check", Mono(), Mono(), Mono(), Mono(), role=r, stock=None, status=Status.STEPPED)
                 for p, r in parameter_roles(g).items()}
     model = GraphModel(g, None, supplied, Shape({"d": 3, "n": 8}, {"width": 1.}, {}))
-    (v, *_), _ = model(None, inputs={"x": torch.randn(1, 2, 3)})
+    (v, *_), _ = model(None, inputs=inputs or {"x": torch.randn(1, 2, 3)})
     grad, = torch.autograd.grad(v.sum(), model.params[model.key("head", 0)])
     return grad, parameterize(derive_for(g, ADAM), ADAM)["head"]
 
@@ -1231,6 +1231,5 @@ def test_overflow_does_not_silently_discard_a_refusal():
     a, b = total(xs, "left"), total(xs[::-1], "right")
     diff = g.add(a, g.scale(b, Mono(), base_factor=-1.), "diff")
     g.loss(g.linear(diff, n, "head"), MSE)
-    from tensor_engine.affine_lineage import identically_zero
-    assert identically_zero(diff)  # original refusal witness, not evidence of a zero pullback
-    assert parameterize(derive_for(g, ADAM), ADAM)["head"].refused
+    grad, rule = _head_read(g, {x.name: torch.full((1, 2, 3), float(i)) for i, x in enumerate(xs)})
+    assert not grad.any() and any("budget" in why for why in rule.refused)

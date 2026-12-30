@@ -2,7 +2,7 @@
 from unittest.mock import patch
 
 from tensor_engine import ADAM, Graph, core, derive_for
-from tensor_engine.affine_lineage import Term, identically_zero, smaller_ray, terms
+from tensor_engine.affine_lineage import Term, smaller_ray, terms
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, ONE, mono_max, nonnegative_ray
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -77,8 +77,18 @@ def cancelled(factor=-1.0, power=ONE):
     return g
 
 
-def _identically_zero(**kwargs):
-    return identically_zero(cancelled(**kwargs).tensors["diff"])
+def _identically_zero(factor=-1., power=ONE):
+    # A possible unit gain blocks an unconditional signed cut. Exercise the
+    # shipped fixed-affine refusal on the nominal unscaled relation.
+    from tensor_engine import provenance
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "W")
+    a = g.act(h, "identity", "normalized")
+    b = g.scale(h, power, base_factor=factor)
+    g.loss(g.add(a, b, "diff"), CROSS_ENTROPY)
+    record, = (c for c in provenance.correlated_operands(g)[0] if c.op == "diff")
+    return record.cancels
 
 
 def _echo(available):
