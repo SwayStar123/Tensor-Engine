@@ -455,7 +455,7 @@ def load_helper(monkeypatch):
     import importlib.util
     monkeypatch.setattr(sys, "dont_write_bytecode", True)     # the imported file must stay stable
     folder = tempfile.TemporaryDirectory(dir=read_stamp.REPO)
-    path = Path(folder) / "helper.py"
+    path = Path(folder.name) / "helper.py"
     path.with_name("input").write_text("a")
     path.write_text("from tests.plants.map_mode import File, Path\n"
                     "data = File(Path(__file__).with_name('input'))\ntable = {data: data.path.read_text()}\n"
