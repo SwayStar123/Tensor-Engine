@@ -402,13 +402,15 @@ def _ablations(derivation: Derivation):
 def _unsound(derivation: Derivation) -> list[dict]:
     return [{"quantity": quantity, "name": name,
              "violations": [{"tensor": v.tensor, "quantity": v.quantity, "issue": v.issue,
-                             "excess": _mono_data(v.excess)} for v in violations]}
+                             "excess": _mono_data(v.excess), "forward_domain": v.forward_domain,
+                             "init_deviation": v.init_deviation} for v in violations]}
             for (quantity, name), violations in derivation.unsound.items()]
 
 
 def _load_unsound(data) -> dict[tuple[str, str], tuple[Violation, ...]]:
     return {(entry["quantity"], entry["name"]): tuple(
-        Violation(v["tensor"], v["quantity"], v["issue"], _decode_monomial_expression(v["excess"], "unsound.excess"))
+        Violation(v["tensor"], v["quantity"], v["issue"], _decode_monomial_expression(v["excess"], "unsound.excess"),
+                  forward_domain=v["forward_domain"], init_deviation=v["init_deviation"])
         for v in entry["violations"]) for entry in data}
 
 

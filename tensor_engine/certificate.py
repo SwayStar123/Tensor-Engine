@@ -36,7 +36,7 @@ from .defn import memo, normalise, reads, term
 from .defn.memo import term_for
 from .defn.scalar import guarded, machine_epsilon
 from .defn.structure import op_position_moves
-from .exponents import ONE, Mono, Var, is_envelope, is_mono, ray_label
+from .exponents import ONE, Affine, Mono, Var, is_envelope, is_mono, ray_label
 from .graph import Count, Dim, Op, Reduction, StorageOrder
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import seed as objective_seed
@@ -884,6 +884,19 @@ def emit(run: Callable, optimizer=None, *, trainer: Trainer | None = None) -> tu
     with rule_memo.scope():      # one memo over the rules the lines evaluate: each term built once, not per call
         _rank_source(derivation.assumptions)
         graph = derivation.graph
+        # A synthetic grown call can share a requirement with the live delta only when
+        # every solve records that call on the same symbolic update (solve._scales).
+        shared = set(graph.ops) if lexes else set()
+        for lex in lexes:
+            recorded = log.builds[id(lex.rows)][2]
+            shared.intersection_update(call.op for group in recorded.values() for call in group
+                                       if call.direction == "delta" and call.channel == rules.Channel.SHARED
+                                       and call.p is not None and call.p.sigma is not None
+                                       and call.p.mu == call.p.grown == Affine.var(Var("mu", call.op.param.name)))
+        for op in graph.ops:
+            scales = None if op.param is None else derivation.scales[op.param.name]
+            if primitives.of(op).variant_domain(op, scales, op in shared):
+                raise solve.DerivationError(f"{op.output.name}: no certificate for a context-dependent forward domain")
         zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
         from .parameterization import parameterize        # cycle: parameterization imports this module's users
         training = None if trainer is None else trainer.training

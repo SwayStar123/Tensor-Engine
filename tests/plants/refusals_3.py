@@ -1130,9 +1130,43 @@ def _evaluate(patches=()):
         return solve.evaluate(d.graph, d.scales, factors=d.evaluated_factors)
 
 
+def _vjp_state(skip):
+    """Fixed held input n^-1, unit change. Only the trained VJP violates the planted forward premise."""
+    d = _derived("mlp")
+    target = d.graph.tensors["h0"].producer
+    primitive = primitives.of(target)
+    forward, domain = primitive.forward, solve._EvalContext.domain
+    width = Mono.of(width=1)
+
+    def guarded(op, xs, p, ctx):
+        if op is target:
+            ctx.require_le(xs[0] + width, Mono(), "planted forward domain")
+        return forward(op, xs, p, ctx)
+
+    def bypass(ctx, op, xs, p, quantity, *args):
+        if not (skip and quantity == "backward"):
+            domain(ctx, op, xs, p, quantity, *args)
+
+    with mock.patch.object(primitive, "forward", guarded), mock.patch.object(solve._EvalContext, "domain", bypass):
+        return solve.state(d, d.scales, d.assumptions, d.forward | {target.inputs[0].name: -width})
+
+
+def _vjp_fault():
+    # The mutant accepts exactly the same state. With the check restored the state must be refused.
+    try:
+        _vjp_state(True)
+    except solve.InvalidState as error:
+        raise AssertionError("the mutant must accept the invalid reading") from error
+    try:
+        return _vjp_state(False)
+    except solve.InvalidState as error:
+        assert "planted forward domain" in str(error)
+        raise
+
+
 def _state(by: int, unread: bool = False):
-    """`solve.state` of the transformer shifted ``by``; with ``unread``, an earliest layer giving no reading."""
-    d = _derived("transformer")
+    """`solve.state` of the pre-norm stack shifted ``by``; with ``unread``, an earliest layer giving no reading."""
+    d = _derived("prenorm_mlp_stack")
     with mock.patch.object(solve, "_read_earliest", lambda *args: ({}, {}, ("planted",))) if unread else \
             contextlib.nullcontext():
         return solve.state(d, _shifted(d, by), d.assumptions)
@@ -1179,7 +1213,8 @@ EVALUATE = {
     "tensor_engine.solve:_evaluation": guards(_evaluation, (True,), [(False,)], DerivationError),
     "tensor_engine.solve:_evaluate": guards(_evaluate, (), [([("_grown_starts", _alternating("stream"))],)],
                                             DerivationError),
-    "tensor_engine.solve:state": guards(_state, (0,), [(3,), (0, True)], solve.InvalidState),
+    "tensor_engine.solve:state": (*guards(_state, (0,), [(3,), (0, True)], solve.InvalidState),
+                                  Plant(_vjp_fault, lambda: _state(0), raises=solve.InvalidState)),
     "tensor_engine.solve:path_change": guards(_path_change, (), [
         ([("_sweep", _swept("unsettled"))],), ([("_sweep", _swept("issues"))],)], DerivationError),
     "tensor_engine.solve:_evaluate_returned": guards(_evaluate_returned, (False, (), False), [

@@ -43,7 +43,7 @@ from .primitives.base import Moments, Primitive, weight_std
 from .primitives.route import Run
 from .provenance import copy_sum_sites, correlated_operands, init_provenance, scoped, zero_set
 from .scalar_maps import ScalarMap, scalar_maps
-from .solve import Derivation, _growth_limits, forward_scales, require_ray_domain, resolve_assumptions
+from .solve import Derivation, _growth_limits, initial_scales, require_ray_domain, resolve_assumptions
 from .torch_bridge import param_groups as bridge_param_groups
 from .errors import DerivationError
 
@@ -115,6 +115,47 @@ class _Params(torch.nn.ParameterDict):
 
     def items(self):
         return [(k.replace(self.DOT, "."), v) for k, v in super().items()]
+
+
+class InitReading:
+    """One execution context's lazy scale snapshot. A new evaluation reads the current graph and rules."""
+
+    def __init__(self, model):
+        self.model = model
+
+    @cached_property
+    def rows(self):
+        model = self.model
+        d = model.derivation
+        if d is None or not model.graph.params.keys() <= d.scales.keys():
+            return None, ()
+        scales = dict(d.scales)
+        for name, s in d.scales.items():
+            rule = model.rules.get(name)
+            if rule is not None:
+                scales[name] = replace(s, sigma=None if rule.init_std is None else rule.init_std + rule.multiplier)
+        executed = replace(d, graph=model.graph, evaluated_factors=model.factor_scales)
+        return initial_scales(executed, scales)
+
+    def forward_scale(self, name: str) -> Mono | None:
+        """A zero-init weight's grown scale is an upper bound, not its literal init."""
+        forward, failed = self.rows
+        return None if forward is None or failed else forward[name]
+
+    @cached_property
+    def grown_reads(self) -> frozenset[str]:
+        model = self.model
+        zero = {name for name, p in model.graph.params.items()
+                if p.zero_init or (name in model.rules and model.rules[name].init_std is None)}
+        reads = set()
+        for op in model.graph.ops:
+            if (op.param is not None and op.param.name in zero) or any(t.name in reads for t in op.inputs):
+                reads.add(op.output.name)
+        return frozenset(reads)
+
+    def init_growth(self, name: str) -> Mono | None:
+        """Only where no zero-init parameter lies upstream."""
+        return None if name in self.grown_reads else self.forward_scale(name)
 
 
 class GraphModel(torch.nn.Module):
@@ -211,6 +252,9 @@ class GraphModel(torch.nn.Module):
     def ctx(self) -> ops.Context:
         """The execution context at the model's current shape (built on demand from bound methods, so the
         model pickles and copies, and later changes of ``shape`` / ``unit`` reach every op)."""
+        return self.context(InitReading(self))
+
+    def context(self, reading):
         return ops.Context(size=self._dim_size, base_size=self._base_dim_size, factor=self.factor,
                            init_scale=self._init_scale, multiplier=self.use_multiplier,
                            base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit,
@@ -219,8 +263,8 @@ class GraphModel(torch.nn.Module):
                            ratios=self.shape.ratios, position_extents=self.graph.counts.position_extents,
                            constant=self.numeric_constant,
                            buffer=lambda name: self.fixed_buffer(name, 0), init_law=self.init_law,
-                           factor_scale=self.factor_scale, forward_scale=self.forward_scale,
-                           init_growth=self.init_growth)
+                           factor_scale=self.factor_scale, forward_scale=reading.forward_scale,
+                           init_growth=reading.init_growth)
 
     def fixed_buffer(self, name: str, layer: int) -> torch.Tensor:
         key = name, layer
@@ -542,43 +586,6 @@ class GraphModel(torch.nn.Module):
     def factor_scale(self, op: Op) -> Mono:
         """How `factor` grows: the fixed factor's scale, or the derived one's."""
         return op.factor if op.factor is not None else self.factor_scales[op.output.name]
-
-    def forward_scale(self, name: str) -> Mono | None:
-        """How tensor ``name``'s init RMS grows under the model's rules (None without a derivation, or where the rules
-        fail a forward requirement: no scale is then read). A zero-init parameter is read at its grown part, an upper
-        bound: safe where a larger scale gates (logits); `init_growth` where it would drop a flag (sum parts)."""
-        return None if self._init_forward is None else self._init_forward[name]
-
-    def init_growth(self, name: str) -> Mono | None:
-        """`forward_scale` where no zero-init parameter lies upstream (None there: the forward rules read its grown
-        part, not its init)."""
-        return None if name in self._grown_reads else self.forward_scale(name)
-
-    @cached_property
-    def _grown_reads(self) -> frozenset[str]:
-        """The tensors downstream of a zero-init parameter."""
-        zero = {name for name, p in self.graph.params.items()
-                if p.zero_init or (name in self.rules and self.rules[name].init_std is None)}
-        reads = set()
-        for op in self.graph.ops:
-            if (op.param is not None and op.param.name in zero) or any(t.name in reads for t in op.inputs):
-                reads.add(op.output.name)
-        return frozenset(reads)
-
-    @cached_property
-    def _init_forward(self) -> dict[str, Mono] | None:
-        """Every tensor's init scale under the rules: `solve.forward_scales` at sigma = init std x multiplier."""
-        if self.derivation is None:
-            return None
-        d = self.derivation
-        scales = {}
-        for name, s in d.scales.items():
-            rule = self.rules.get(name)
-            if rule is not None:
-                s = replace(s, sigma=None if rule.init_std is None else rule.init_std + rule.multiplier)
-            scales[name] = s
-        found, violations = forward_scales(d, scales, d.assumptions)
-        return None if violations else found
 
     def numeric_constant(self, op: Op, attribute: str) -> float:
         """An executed numeric attribute at this shape, relative to its value in the base graph, rounded once

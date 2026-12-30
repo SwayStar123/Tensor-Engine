@@ -257,9 +257,11 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
         reading = d.assumptions.gradient_scale if accumulated else GradientScale.INIT
         evaluated = evaluate_with_shares(
             graph, scales, replace(d.assumptions, gradient_scale=reading, propagation=None), d.evaluated_factors)
-        if not evaluated.settled:       # its shares iterate over unsettled steps; the result read must not be one
-            raise DerivationError(f"step damping at step {k}: the damped evaluation did not settle: "
-                                  + "; ".join(evaluated.unsettled))
+        failed = [v.issue for (q, _), vs in evaluated.unsound.items() if q == "delta" for v in vs]
+        if not evaluated.settled or failed:
+            why = ("the damped evaluation did not settle: " + "; ".join(evaluated.unsettled)
+                   if not evaluated.settled else "; ".join(dict.fromkeys(failed)))
+            raise DerivationError(f"step damping at step {k}: {why}")
         uncertain_updates.update({p: _worse(uncertain_updates.get(p, "exact"), history_p[-1].status)
                                   for p, history_p in history.items()
                                   if history_p[-1].deficit is not None and history_p[-1].status != "exact"})
