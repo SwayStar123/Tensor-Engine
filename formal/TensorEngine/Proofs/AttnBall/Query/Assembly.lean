@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.AdamPositions.Model
 import TensorEngine.Proofs.AttnBall.Query.Keys
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.SoftmaxMeasurable
 
 /-! The query's E[1 / (ms(q) + eps)] bound, the probability cotangent, and the assembly over the executed chain. -/
@@ -31,9 +32,7 @@ theorem integral_meanSquare_gaussian {d : ℕ} (hd : 0 < d) (v : NNReal) :
       (f := fun x : ℝ => x ^ 2) (by fun_prop)
     rw [(measurePreserving_eval _ c).map_eq] at h
     rw [← h]
-    have hv := variance_eq_integral (μ := gaussianReal 0 v) (X := fun x : ℝ => x) measurable_id.aemeasurable
-    rw [variance_fun_id_gaussianReal, integral_id_gaussianReal] at hv
-    simpa using hv.symm
+    exact integral_sq_gaussianReal_zero v
   have hms : (fun q : Fin d → ℝ => meanSquare d q) = fun q : Fin d → ℝ => (∑ c, q c ^ 2) / d := by
     funext q
     rw [meanSquare_eq]

@@ -1,10 +1,7 @@
 /- Proofs of the generated claim statements of area Sums (`TensorEngine/Generated/Sums.lean`, generated
    from `tensor_engine/claims/sums.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds`
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Sums.lean` checks they use no
-   `sorry`.
-
-   Also here: `second_moment_weighted_uncorr` and `uncorrelated_of_iIndepFun`, the pairwise-uncorrelated second
-   moment (via `Gram.expand_orth`) and its independent-term corollary, which the Linear and Attention proofs import. -/
+   `sorry`. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
@@ -48,7 +45,7 @@ theorem sum_of_mean_plus_noise_independent {Ω : Type*} [MeasureSpace Ω]
     (hL2 : ∀ j, MemLp (ξ j) 2) (hind : iIndepFun ξ) (hmean : ∀ j, ∫ ω, ξ j ω = 0)
     (hvar : ∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) :
     ∫ ω, (Ops.sumFin K fun j => m + ξ j ω) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + (K : ℝ) * s ^ 2 :=
-  sum_of_mean_plus_noise_identity_holds K m s ξ hL2 (uncorrelated_of_iIndepFun ξ hL2 hind hmean) hmean hvar
+  sum_of_mean_plus_noise_identity_holds K m s ξ hL2 (Gram.orth_of_iIndepFun ξ hL2 hind hmean) hmean hvar
 
 theorem equicorrelated_sum_scaling_holds : equicorrelated_sum_scaling := by
   intro N k e hN
@@ -125,19 +122,8 @@ theorem equicorrelated_sum_uniform {Ω : Type*} [MeasureSpace Ω] [IsProbability
     (K : ℕ) (c : ℝ) (X : Fin K → Ω → ℝ) (hL2 : ∀ j, MemLp (X j) 2) (hvar : ∀ j, ∫ ω, (X j ω) ^ 2 = 1)
     (hcorr : ∀ i j, i ≠ j → ∫ ω, X i ω * X j ω = c) :
     ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 = (K : ℝ) + (K : ℝ) * ((K : ℝ) - 1) * c := by
-  have hv : ∑ j, ∫ ω, (X j ω) ^ 2 = (K : ℝ) * 1 := by simp [hvar]
-  have hc : ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (K : ℝ) * ((K : ℝ) - 1) * c := by
-    have hpt : ∀ i j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (if i = j then 0 else c) := by
-      intro i j
-      split_ifs with h
-      · rfl
-      · exact hcorr i j h
-    simp only [hpt]
-    rw [sum_offdiag (fun _ _ => c)]
-    simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-    ring
-  rw [(equicorrelated_sum_identity_holds K 1 c X hL2 hv hc).1]
-  ring
+  simpa [sumFin_eq_sum, sq] using Gram.expand_equicorr X (Gram.pairInt_of_memLp hL2) 1 c
+    (fun j => by simpa [sq] using hvar j) hcorr
 
 /-- LayerNorm's centring: the corollary of `equicorrelated_sum` at c = 0. -/
 theorem centred_mean_square_identity_holds : centred_mean_square_identity := by

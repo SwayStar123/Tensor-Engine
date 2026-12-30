@@ -63,9 +63,9 @@ theorem mlp_init_forward_identity_holds : mlp_init_forward_identity := by
     · exact ((show Measurable (fun z : ℝ => Ops.relu z) by simp only [Ops.relu_real]; fun_prop).comp_aemeasurable
         hh.aemeasurable).aestronglyMeasurable
     · simp only [Real.norm_eq_abs]; exact abs_relu_le _
-  have key := second_moment_indep_uncorrelated
+  have key := Gram.expand_indep_orth
     (fun j ω => Ops.relu (Ops.linear k1 (fun j' l => W1 j' l ω) x j)) (W2 i) ha (hW2 i) hrow.symm
-    (uncorrelated_of_iIndep (W2 i) (hW2 i) (hind2 i) (hmean2 i))
+    (Gram.orth_of_iIndepFun (W2 i) (hW2 i) (hind2 i) (hmean2 i))
   simp only [linear_apply] at key ⊢
   calc ∫ ω, ((∑ j, W2 i j ω * Ops.relu ((∑ l, W1 j l ω * x l) * k1)) * k2) ^ 2
       = ∫ ω, k2 ^ 2 * (∑ j, Ops.relu ((∑ l, W1 j l ω * x l) * k1) * W2 i j ω) ^ 2 := by
@@ -113,29 +113,28 @@ theorem mlp_init_backward_identity_holds : mlp_init_backward_identity := by
       exact (hj.comp_aemeasurable hW1m).aestronglyMeasurable
     · simp only [hAdef]; split_ifs <;> simp
   have hB : ∀ j, MemLp (B j) 2 := fun j => memLp_finsetSum _ fun i _ => (hW2 i j).mul_const _
-  -- cross moments of W2's entries (all independent)
-  have hcross := cross_of_iIndep (fun q : Fin p × Fin m => W2 q.1 q.2) s2 (fun q => hW2 q.1 q.2) hind2
-    (fun q => hmean2 q.1 q.2) (fun q => hvar2 q.1 q.2)
+  -- W2's entries are all independent with mean zero
+  have horth := Gram.orth_of_iIndepFun (fun q : Fin p × Fin m => W2 q.1 q.2) (fun q => hW2 q.1 q.2) hind2
+    (fun q => hmean2 q.1 q.2)
+  have hBc : ∀ j ω, B j ω = ∑ i, (dy i * k2) * W2 i j ω := fun j ω =>
+    Finset.sum_congr rfl fun i _ => mul_comm _ _
   have hunc : ∀ j j', j ≠ j' → ∫ ω, B j ω * B j' ω = 0 := by
     intro j j' hjj
-    simp only [hBdef]
-    rw [integral_sum_mul_sum (fun i => W2 i j) (fun i => W2 i j') _ _ (fun i => hW2 i j) (fun i => hW2 i j')]
+    simp only [hBc]
+    rw [Gram.integral_sum_mul_sum (fun i => dy i * k2) (fun i => dy i * k2) (fun i => W2 i j) (fun i => W2 i j')
+      fun i i' => (hW2 i j).integrable_mul (hW2 i' j')]
     refine Finset.sum_eq_zero fun i _ => Finset.sum_eq_zero fun i' _ => ?_
-    have := hcross (i, j) (i', j')
-    simp only at this
-    rw [this]; simp [hjj]
+    rw [horth (i, j) (i', j') fun h => hjj (congrArg Prod.snd h), mul_zero]
   have hB2 : ∀ j, ∫ ω, B j ω ^ 2 = k2 ^ 2 * (s2 ^ 2 * ∑ i, dy i ^ 2) := by
     intro j
     simp only [hBdef]
-    rw [second_moment_of_cross (fun i => W2 i j) (fun i => dy i * k2) s2 (fun i => hW2 i j) (fun i i' => by
-      have := hcross (i, j) (i', j)
-      simp only [Prod.mk.injEq, and_true] at this
-      exact this)]
+    rw [Gram.second_moment_orth s2 (fun i => W2 i j) (fun i => dy i * k2) (fun i => hW2 i j)
+      (fun i i' hii => horth (i, j) (i', j) fun h => hii (congrArg Prod.fst h)) (fun i => hvar2 i j)]
     simp only [mul_pow, ← Finset.sum_mul]
     ring
   have hA2 : ∀ j, ∫ ω, A j ω ^ 2 = s1 ^ 2 / 2 := fun j =>
     masked_second_moment_of_symmetric k1 s1 (W1 j) x l (hW1 j) (hind1 j) (hvar1 j) (hsym1 j) (hnz j)
-  have key := second_moment_indep_uncorrelated A B hA hB hAB hunc
+  have key := Gram.expand_indep_orth A B hA hB hAB hunc
   simp only [linear_apply, linearT_apply, Ops.reluVjp_real]
   calc ∫ ω, ((∑ j, (if 0 < (∑ l', W1 j l' ω * x l') * k1 then (∑ i, dy i * W2 i j ω) * k2 else 0)
           * W1 j l ω) * k1) ^ 2
@@ -313,8 +312,8 @@ theorem residual_stream_filtration_identity_holds : residual_stream_filtration_i
     intro l i
     have hψ : Measurable (fun M : Fin n → Fin n → ℝ => M i) := measurable_pi_apply i
     have hI : IndepFun (fun ω j => G (x l ω) j) (fun ω j => W l ω i j) := (hindep l).symm.comp hGm hψ
-    have key := second_moment_indep_uncorrelated (fun j ω => G (x l ω) j) (fun j ω => W l ω i j) (hGL2 l)
-      (hL2 l i) hI (uncorrelated_of_iIndep _ (hL2 l i) (hrowi l i) (hmean l i))
+    have key := Gram.expand_indep_orth (fun j ω => G (x l ω) j) (fun j ω => W l ω i j) (hGL2 l)
+      (hL2 l i) hI (Gram.orth_of_iIndepFun _ (hL2 l i) (hrowi l i) (hmean l i))
     calc ∫ ω, ((∑ j, W l ω i j * G (x l ω) j) * k) ^ 2
         = ∫ ω, k ^ 2 * (∑ j, G (x l ω) j * W l ω i j) ^ 2 := by
           congr 1; ext ω

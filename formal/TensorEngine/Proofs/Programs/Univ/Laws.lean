@@ -1,6 +1,7 @@
 /- Entry laws of the universality programme (task 41): the Gaussian is standardised and sub-Gaussian, every bounded
    mean-zero law is sub-Gaussian (Hoeffding), every bounded law standardises to a `Std` `SubG` law with the Gaussian's
    variance, sub-Gaussian laws have all moments, and shrinking the entries keeps the Setup J.2 class `InClass`. -/
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Programs.Univ.Defs
 import TensorEngine.Proofs.Programs.Univ.SubGaussian
 
@@ -20,10 +21,7 @@ theorem std_gaussian : Std (gaussianReal 0 1) where
   prob := inferInstance
   int := by simpa using (memLp_id_gaussianReal (μ := 0) (v := 1) 2).integrable_sq
   mean := integral_id_gaussianReal
-  var := by
-    have := variance_id_gaussianReal (μ := 0) (v := 1)
-    rw [variance_eq_integral measurable_id.aemeasurable] at this
-    simpa [integral_id_gaussianReal] using this
+  var := integral_sq_std
 
 /-! ### Sub-Gaussian laws -/
 

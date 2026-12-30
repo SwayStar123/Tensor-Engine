@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Quadrature
 
 /-! Quadrature inputs of the two-step certificate: two-point Gauss–Legendre with a fourth-derivative bound
@@ -395,11 +396,10 @@ private lemma integrable_env : Integrable env γ :=
   (integrable_const 1).add (by simpa using (memLp_id_gaussianReal' (μ := 0) (v := 1) 2 (by norm_num)).integrable_sq)
 
 private lemma integral_env : ∫ x, env x ∂γ = 2 := by
-  have h := variance_eq_integral (μ := γ) (X := id) measurable_id.aemeasurable
-  simp only [variance_id_gaussianReal, id, integral_id_gaussianReal, sub_zero] at h
+  have h : ∫ x, x ^ 2 ∂γ = 1 := integral_sq_std
   unfold env
   rw [integral_add (integrable_const 1) (by simpa using (memLp_id_gaussianReal' (μ := 0) (v := 1) 2
-    (by norm_num)).integrable_sq), ← h]
+    (by norm_num)).integrable_sq), h]
   simp
   norm_num
 
