@@ -93,6 +93,20 @@ def source(out):
     return sources(out).get(out)
 
 
+def fixed_slices(lines):
+    """Split at the protocol limit, comparing every piece with the same first coordinate."""
+    from .scalar import _number
+    height, width = lines.shape
+    for start in range(0, height, 256):
+        batch = lines[start:start+256]
+        for lo in range(1, width, 256):
+            chunks = _list(f"{_number(anchor)} {_list(map(_number, piece))}"
+                           for anchor, piece in zip(batch[:, 0].tolist(), batch[:, lo:lo+256].tolist(), strict=True))
+            if core.ask("scalar.slices " + chunks) != "1":
+                return False
+    return True
+
+
 @lru_cache(maxsize=4096)
 def _broadcast(wire):
     return core.ask("scalar.broadcast " + wire).split()

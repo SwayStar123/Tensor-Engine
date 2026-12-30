@@ -176,6 +176,11 @@ def rowDirection : Parser String := do
   if factors.length != p.nodes.length || !(← get).isEmpty then throw "invalid factor evidence"
   return bit (direction p ⟨axes, factors.toArray, base⟩)
 
+def fixedSlices : Parser String := do
+  let xs ← boundedList (Prod.mk <$> rat <*> boundedList rat)
+  if !(← get).isEmpty then throw "trailing input"
+  return bit (Scalar.fixedSlices xs)
+
 def broadcast : Parser String := do
   let users ← repeatP (do
     match ← token with

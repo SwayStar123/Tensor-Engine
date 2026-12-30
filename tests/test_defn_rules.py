@@ -622,6 +622,8 @@ def test_table_broadcast_can_preserve_a_shared_shift_but_not_across_the_row():
     joint = g.define(_row(x, (t.P, x.labels[-1])), (mul,), "joint")
     g.loss(joint)
     assert "scalar" in gradient_free(g)
+    mul.producer.attrs["table_value"] = [[1., 1.], [2., 2.]]
+    assert "scalar" in gradient_free(g)
     mul.producer.attrs["table_value"] = [[1., 2.]]
     assert "scalar" not in gradient_free(g)
     mul.producer.attrs["table_value"] = [[[1.]], [[2.]]]

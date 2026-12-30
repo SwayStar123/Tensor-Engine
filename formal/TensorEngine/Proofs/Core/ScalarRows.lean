@@ -582,6 +582,10 @@ private theorem shift_sound {r : RowSite} {size e m d sink} {varies : List Nat} 
   simp_rw [same, Real.exp_add, ← Finset.sum_mul]
   rw [mul_div_mul_right _ _ (Real.exp_ne_zero (-shift)),mul_div_mul_right _ _ (Real.exp_ne_zero (offset j))]
 
+theorem fixedSlices_iff (xs : List (Rat × List Rat)) :
+    fixedSlices xs ↔ ∀ a line, (a,line) ∈ xs → ∀ x ∈ line, x = a := by
+  simp [fixedSlices,List.all_eq_true]
+
 private theorem accepts_meet (a b : Broadcast) (xs : List Nat) :
     (a.meet b).accepts xs ↔ a.accepts xs ∧ b.accepts xs := by
   cases a <;> cases b <;> simp [Broadcast.meet, Broadcast.accepts, List.all_eq_true]

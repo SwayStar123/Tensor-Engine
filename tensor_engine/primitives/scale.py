@@ -7,7 +7,7 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import bounds, pointwise, rows, term
-from ..defn.memo import term_for
+from ..defn.memo import dependent, term_for
 from .base import (ANY, NONNEGATIVE, POSITION, POSITIVE,
                    Dependence, Primitive, Sums,
                    additive_shifts, broadcasts, loaded_table_tail, passes, rescaled)
@@ -125,9 +125,10 @@ class Scale(Primitive):
         return exponent + f.exp, coef * abs(f.coef)
 
 
+@dependent
 def _table_support(op, definition):
-    """The executed right-aligned table axes, not dimensions matched by name or by equal size."""
-    import numpy as np
+    """The right-aligned coordinates the recorded table actually varies on."""
+    import torch
     x, = op.inputs
     layout = x.physical_layout
     support = []
@@ -136,12 +137,18 @@ def _table_support(op, definition):
             continue
         if not isinstance(t, term.Const) or callable(t.value) or layout is None:
             raise DerivationError(f"{op.output.name}: need fixed table incidence to transport a broadcast shift")
-        shape = np.shape(t.value)
-        if shape:
+        table = torch.as_tensor(t.value, dtype=torch.float64).detach().cpu()
+        if not table.numel() or not table.isfinite().all():
+            raise DerivationError(f"{op.output.name}: need a finite, nonempty multiplier table")
+        if table.ndim:
             labels = term.laid_out(x, term.features(x.dims), layout=layout)
-            if labels != t.labels or len(shape) > len(labels) or any(l.packed for l in labels):
+            if (labels != t.labels or len(labels) != len(layout) or table.ndim > len(labels)
+                    or any(l.packed for l in labels)):
                 raise DerivationError(f"{op.output.name}: unverified table axes for a broadcast shift")
-            support.extend(l for l, n in zip(labels[-len(shape):], shape) if n != 1)
+            for i, lab in enumerate(labels[-table.ndim:]):
+                lines = table.movedim(i, -1).reshape(-1, table.shape[i])
+                if not rows.fixed_slices(lines):
+                    support.append(lab)
     if any(l.sort != term.FEATURE for l in support):
         raise DerivationError(f"{op.output.name}: a broadcast shift needs the table's position incidence law")
     return tuple(support)

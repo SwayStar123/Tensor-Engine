@@ -118,6 +118,10 @@ def broadcastReply (users : List Broadcast) (varies : List Nat) : Broadcast × B
   let shared := users.foldr Broadcast.meet .free
   (shared, shared.accepts varies)
 
+/-- The slices of a recorded table along an axis. The first entry anchors each line. -/
+def fixedSlices (xs : List (Rat × List Rat)) : Bool :=
+  xs.all fun (a,line) => line.all (· == a)
+
 /-- A nonempty piece concatenated along a particular axis. The encoder binds these
     indices to Cat, and the padding indices to moves inserting negative infinity. -/
 structure Windows where
