@@ -3,7 +3,6 @@ in the kernel dtype. Signs, floors and divisor decisions live in Core/Scalar and
 from __future__ import annotations
 
 import math
-import sys
 import threading
 import weakref
 from collections import Counter
@@ -13,24 +12,8 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
-from ..activations import ACTIVATIONS, resolve
 from . import term
 from .memo import dependent
-
-
-# A replacement executor under an old registry key does not inherit the original function's guarantees.
-REGISTERED = dict(ACTIVATIONS)
-
-
-def original_kernel(name):
-    """Check both the declaration and the execution table without importing torch for a derivation."""
-    current = ACTIVATIONS.get(name)
-    if name not in REGISTERED:
-        return current is None  # a runtime registration may shadow a builtin scalar instruction
-    kernel = REGISTERED[name].torch
-    torch_ops = sys.modules.get("tensor_engine.torch_ops")
-    return (current is not None and current.torch is kernel
-            and (torch_ops is None or torch_ops.ACTIVATIONS.get(name) is resolve(kernel)))
 
 
 def machine_epsilon(ctx):
@@ -40,12 +23,8 @@ def machine_epsilon(ctx):
 
 
 def _function(t):
-    # A family member (`fn@value`) is sent by its family's name: a core table keyed by name (`ScalarParity.fnParity`)
-    # must list no family.
-    name = t.fn.partition("@")[0]
-    if not original_kernel(name):
-        return "?"
-    return core._name(name)
+    from .reads import registered_kernel
+    return core._name(registered_kernel(t.fn) or "?")
 
 
 @dataclass(frozen=True)

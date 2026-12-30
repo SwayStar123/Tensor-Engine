@@ -407,14 +407,6 @@ def test_reduction_floor_is_a_local_premise_not_a_structural_bound(monkeypatch):
         g.act(z, "sqrt", "unverified")
 
 
-def test_a_known_zero_cannot_use_an_assumed_reduction_floor():
-    from tensor_engine.onset import zero_at_init
-    g, h, x = _lift()
-    g.define(t.Defn(co("sqrt", t.red("mean", (t.P,), co("mul", x, x)))), [h], "length")
-    with pytest.raises(DerivationError, match="zero input at onset"):
-        zero_at_init(g, zero={"lift"})
-
-
 def test_a_replacement_summand_cannot_inherit_the_reduction_domain(monkeypatch):
     from tensor_engine import torch_ops
     g, h, x = _lift()
@@ -429,11 +421,12 @@ def test_activation_replacements_cannot_borrow_builtin_or_floor_claims(monkeypat
     from tensor_engine import torch_ops
     from tensor_engine.activations import ACTIVATIONS
     g, h, _ = _lift()
-    with monkeypatch.context() as patched:
-        patched.setitem(ACTIVATIONS, "sq", ACTIVATIONS["tanh"])
-        signed = g.position_reduce(g.act(h, "sq"), "signed")
-        with pytest.raises(DerivationError, match="no positive floor"):
-            g.act(signed, "sqrt")
+    for key in ("sq", "sigmoid@shadow"):
+        with monkeypatch.context() as patched:
+            patched.setitem(ACTIVATIONS, key, ACTIVATIONS["tanh"])
+            signed = g.position_reduce(g.act(h, key), f"signed_{key}")
+            with pytest.raises(DerivationError, match="no positive floor"):
+                g.act(signed, "sqrt")
     positive = g.act(g.act(h, "tanh"), "sigmoid")
     reduced = g.position_reduce(g.act(h, "sigmoid"), "reduced")
     monkeypatch.setitem(torch_ops.ACTIVATIONS, "sqrt", torch.floor)

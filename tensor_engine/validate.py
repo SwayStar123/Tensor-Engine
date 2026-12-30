@@ -839,7 +839,7 @@ def _classes(graph, shape: Shape) -> int:
     return shape.size(graph, logits.dims[0].name)
 
 
-def _class_grid(reserved, prefix):
+def _class_grid(reserved, prefix) -> tuple:
     """Keep the original random stream for a logits prefix covered by the reserved label grid."""
     if len(reserved) == len(prefix) and all(n >= k for n, k in zip(reserved, prefix)):
         return reserved
@@ -1441,7 +1441,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                           for n, x in _inputs(graph, shape, batch, T).items()}
                 return inputs, torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
 
-            def batch_loss(logits, targets):
+            def batch_loss(logits, targets) -> torch.Tensor:
                 if targets is not None:
                     y, = logits
                     if _class_grid(targets.shape, y.shape[:-1]) != targets.shape:

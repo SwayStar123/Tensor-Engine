@@ -33,12 +33,13 @@ def test_value_chart_refusals():
 def test_chart_encloses_executed_compositions():
     x = X
     u = co("mul", x, q(2))
-    for expr in (co("sub", co("sin", u), u),
-                 co("mul", co("sigmoid", u), co("add", q(3), x)),
-                 co("relu", co("sub", co("sq", x), u))):
+    for expr, nonnegative in ((co("sub", co("sin", u), u), False),
+                              (co("mul", co("sigmoid", u), co("add", q(3), x)), False),
+                              (co("relu", co("sub", co("sq", x), u)), True)):
         for s, t in ((1, 128), (-1, 32)):
             answer = core.chart(expr, s)
             assert answer is not None
+            assert answer.nonnegative == nonnegative
             xs = torch.tensor([t ** s, -(t ** s)], dtype=torch.float64)
             actual = interpret(Defn(expr), None, [xs], None, SimpleNamespace(dtype=xs.dtype))
             for patch, value in zip(answer.tail if s > 0 else answer.germ, actual.tolist(), strict=True):
