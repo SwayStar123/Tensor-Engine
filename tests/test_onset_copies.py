@@ -570,7 +570,8 @@ def _difference(x):
     lambda x, y, m: y - torch.cat([m, torch.cat([m] * 3, dim=-1)], dim=-1),
     lambda x, y, m: y - torch.cat([m, torch.cat([x[..., :1]] * 3, dim=-1)], dim=-1),
     lambda x, y, m: _difference(_expand(x + y, 4)),
-], ids=["translated", "joined", "reassociated", "nested-join", "mixed-join", "recopied"])
+    lambda x, y, m: (x + y) * y - (x * y + y * m),
+], ids=["translated", "joined", "reassociated", "nested-join", "mixed-join", "recopied", "distributed"])
 def test_copied_difference_keeps_its_value_through_transport(difference):
     class Difference(nn.Module):
         def __init__(self, n):
