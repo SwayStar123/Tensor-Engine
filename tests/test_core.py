@@ -18,7 +18,7 @@ from scipy.integrate import quad
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, core_sources, derive_for, gauss_quad, index_maps, lint,
                            measurable, mehler_tail, rule_memo, separable, solve, vanish)
 from tensor_engine.assumptions import (CONTRACT_FORWARD_PRODUCT_LAW, READOUT_COHERENCE, READOUT_COHERENCE_GENERIC,
-                                       ExactRank, Structure)
+                                       TERM_READ_FIELDS, ExactRank, Structure)
 from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Elementwise, Identity, check_betas
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.defn import reads as defn_reads
@@ -499,8 +499,8 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
 
 def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_assumptions(monkeypatch):
     """The MLP keeps its init, step and gradient scales but loses epsilon sizing: its onset recurrence, which only
-    the core steps, is refused (what it states of the regimes it reads goes with it), and some reads are unproven; it
-    reads every update aligned and lacks the slot sign proof for all-constants readout coherence."""
+    the core steps, is refused (what it states of the regimes it reads goes with it), and some reads are unproven (no
+    term read, so none stated); it reads every update aligned and lacks the slot sign proof for all-constants readout coherence."""
     graph = GRAPHS["mlp2_relu"]()
     with warnings.catch_warnings(), rule_memo.scope(fresh=True):
         warnings.simplefilter("error", CoreUnavailableWarning)      # the built core warns of nothing
@@ -525,7 +525,7 @@ def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_a
     # Without the recurrence or a certified parameter-adjoint box, neither regime is read.
     assert names(aligned) - names(fallback) == {
         "random backward independence", "dense gradient support", "dense gradient support beyond the sample",
-        READOUT_COHERENCE}
+        READOUT_COHERENCE, TERM_READ_FIELDS.name}
     assert names(fallback) - names(aligned) == {
         "eps-damped onset", "attainment unknown: recurrence refused", core.UNAVAILABLE.name, READOUT_COHERENCE_GENERIC}
     generic, = (s for s in fallback.stated if s.name == READOUT_COHERENCE_GENERIC)
