@@ -25,21 +25,22 @@ unit that executed neither it nor code nested in it (keyed by ``co_qualname``, s
 the change. A code object on one side only is created by its changed def line (a change of the enclosing scope), else
 the importer closure; one that ran at import may have computed module values: the importer closure.
 
-Soundness of the name rule. Any other changed top-level statement is classified (`Index.binds`): if all it does at import is bind names in its module or mutate values the module created
-(pure decorators, defaults, bases and values: `BUILTINS`, `CONSTRUCTORS`, `METHODS`, a higher-order one given only
-lambdas or those; no base whose subclassing runs code; an import only of modules already loaded or that only bind
-names), the change reaches the rest of the program only through those names' values. Code reads them by executing the
-module itself, or from another module through a static reference (a from-import, an attribute ``.name``, an
-identifier string) or a computed read (``getattr(module, x)``, ``vars``, ``dir``, ``sys.modules``: such a module reads
-every name). A module copying one into its own top-level binding rebinds that name too (followed transitively); a
-function whose body ran at import and reads one sends the change through whatever it computed (fallback); an instance
-of a changed class reaches code only through something that referenced the class. So a unit that executed none of
-those modules cannot see the change. Anything else falls back to the units executing a module in the importer closure.
-Assumed: the callees and decorators named as pure have no other effect (a method name is trusted on any receiver);
-a module's names are not read through a module object reached other than by an import alias, a name assigned from one
-or a loop over them; third-party imports do not change repository state; a unit reads code it did not execute (its
-line numbers, ``__code__``) only within its process or by reading the source (recorded); map mode's per-unit reset
-leaves a unit executing what it would run first on a worker (`tests/map_mode.py`).
+Soundness of the name rule. Any other changed top-level statement is classified (`Index.binds`): if all it does at
+import is bind names in its module or mutate values the module created (pure decorators, defaults, bases and values:
+`BUILTINS`, `CONSTRUCTORS`, `METHODS`, a higher-order one given only lambdas or those; no base whose subclassing runs
+code; an import only of modules already loaded or that only bind names), the change reaches the rest of the program only
+through those names' values. Code reads them by executing the module itself, or from another module through a static
+reference (a from-import, an attribute ``.name``, an identifier string) or a computed read (``getattr(module, x)``,
+``vars``, ``dir``, ``sys.modules``: such a module reads every name). A module copying one into its own top-level binding
+rebinds that name too (followed transitively); a function whose body ran at import and reads one sends the change
+through whatever it computed (fallback); an instance of a changed class reaches code only through something that
+referenced the class. So a unit that executed none of those modules cannot see the change. Anything else falls back to
+the units executing a module in the importer closure. Assumed: the callees and decorators named as pure have no other
+effect (a method name is trusted on any receiver); a module's names are not read through a module object reached other
+than by an import alias, a name assigned from one or a loop over them; third-party imports do not change repository
+state; a unit reads code it did not execute (its line numbers, ``__code__``) only within its process or by reading the
+source (recorded); map mode's per-unit reset leaves a unit executing what it would run first on a worker
+(`tests/map_mode.py`).
 
 The map is relative to its own commit: the change is the diff from the map's commit to the train tree (master's own
 drift included). Maps live outside the source tree, ``~/train/maps/<sha>.json.gz`` (``TRAIN_HOME``), written by the
@@ -719,7 +720,8 @@ def outside(node: ast.AST) -> list[ast.AST]:
         if not isinstance(node, ast.Lambda):
             every = [*arguments.posonlyargs, *arguments.args, *filter(None, [arguments.vararg]), *arguments.kwonlyargs,
                      *filter(None, [arguments.kwarg])]
-            parts += [*node.decorator_list, *(a.annotation for a in every if a.annotation), *filter(None, [node.returns])]
+            parts += [*node.decorator_list, *(a.annotation for a in every if a.annotation),
+                      *filter(None, [node.returns])]
         return parts
     if isinstance(node, ast.ClassDef):
         return [*node.decorator_list, *node.bases, *node.keywords]
@@ -861,7 +863,7 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
         if (tree / schedule.file_of(unit)).exists():
             chosen.add(unit, "failed only under map mode: no record of its normal run")
     units = data["units"]
-    by_path: dict[str, set[str]] = defaultdict(set)     # a file: the units executing code in it or depending on it whole
+    by_path: dict[str, set[str]] = defaultdict(set)     # a file: the units running code in it or depending on it whole
     whole: dict[str, set[str]] = defaultdict(set)       # a file: the units depending on it whole
     by_code: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))    # file: co_qualname: units
     for unit, deps in units.items():

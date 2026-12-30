@@ -5,7 +5,9 @@ map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the 
   setup of a non-function-scoped fixture (its users get its code) and outside both (imports, collection), each keyed
   ``file::co_qualname`` when the file at the run's commit has that scope around its first line (`premerge.scopes`),
   else by its whole file. An event is disabled after its first hit and every bucket switch re-enables them all, so
-  each bucket records every code object it runs.
+  each bucket records every code object it runs. Code run by an import inside a unit or fixture (a repository
+  module's top-level code on the stack; its start re-enables the events) is import code too: it may compute a
+  module value later units read without running it.
 - Reads: every repository file or directory the unit's process and its Python children read (`tests.read_stamp`'s
   record, including the stamps of the `tests.disk_cache` entries it used; a child's imported modules count as whole
   files); `linecache` is emptied per bucket, so each source read is recorded by its reader; reads outside any unit go
@@ -51,6 +53,8 @@ FORKED = "*"
 TOOL = sys.monitoring.COVERAGE_ID
 _stack: list[tuple[str, dict[int, CodeType]]] = []      # (bucket, the code it ran): the innermost records
 _codes: dict[int, CodeType] = {}        # the innermost bucket's code
+_watching = False                       # whether the innermost bucket is a unit's or a fixture's
+_lazy: dict[int, CodeType] = {}         # code run by an import inside a unit or fixture: import code too
 _files: dict[str, set[str]] = {}        # "unit:<unit>" / "fixture:<id>": dependencies (`premerge.dependency`)
 _users: dict[str, set[str]] = {}        # fixture id: the units using it
 _carriers: set[str] = set()             # the fixtures whose value can hold state
@@ -140,13 +144,31 @@ def _dependency(filename: str, qualname: str, first: int) -> str | None:
     return f"{name}::{qualname}" if any(a <= first <= b for a, b in _spans(name).get(qualname, ())) else name
 
 
-def _started(code: CodeType, offset: int):
+def _importing(frame) -> bool:
+    """Whether a repository module's top-level code is on the stack from ``frame``."""
+    while frame is not None:
+        code = frame.f_code
+        if code.co_name == "<module>" and _dependency(code.co_filename, code.co_qualname, code.co_firstlineno):
+            return True
+        frame = frame.f_back
+    return False
+
+
+def _ran(code: CodeType) -> None:
     _codes[id(code)] = code
+    if _watching and _importing(sys._getframe(2)):
+        _lazy[id(code)] = code
+        if code.co_name == "<module>":
+            sys.monitoring.restart_events()     # what it runs records again, as import code
+
+
+def _started(code: CodeType, offset: int):
+    _ran(code)
     return sys.monitoring.DISABLE
 
 
 def _thrown(code: CodeType, offset: int, exception: BaseException) -> None:
-    _codes[id(code)] = code
+    _ran(code)
 
 
 def _monitor() -> None:
@@ -159,20 +181,22 @@ def _monitor() -> None:
 
 
 def _push(bucket: str) -> None:
-    global _codes
+    global _codes, _watching
     if bucket != "import":
         _files.setdefault(bucket, set())
         linecache.clearcache()
     _counts.append(_tally())
     _stack.append((bucket, {}))
     _codes = _stack[-1][1]
+    _watching = bucket != "import"
     sys.monitoring.restart_events()
 
 
 def _pop() -> None:
-    global _codes
+    global _codes, _watching
     bucket, codes = _stack.pop()
     _codes = _stack[-1][1] if _stack else {}
+    _watching = bool(_stack) and _stack[-1][0] != "import"
     sys.monitoring.restart_events()
     before = _counts.pop()
     if bucket != "import":
@@ -182,8 +206,14 @@ def _pop() -> None:
                 _fillers.setdefault(cache, set()).add(bucket)
             if hits > old_hits:
                 _hitters.setdefault(bucket, set()).add(cache)
-    found = {_dependency(code.co_filename, code.co_qualname, code.co_firstlineno) for code in codes.values()}
-    (_import_code if bucket == "import" else _files[bucket]).update(found - {None})
+    (_import_code if bucket == "import" else _files[bucket]).update(_keys(codes))
+    _import_code.update(_keys(_lazy))
+    _lazy.clear()
+
+
+def _keys(codes: dict[int, CodeType]) -> set[str]:
+    return {key for code in codes.values()
+            if (key := _dependency(code.co_filename, code.co_qualname, code.co_firstlineno))}
 
 
 def _tally() -> dict[int, tuple[int, int]]:
