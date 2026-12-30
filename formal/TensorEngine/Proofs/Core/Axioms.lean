@@ -413,6 +413,7 @@ end TensorEngine.Core.Product
 namespace TensorEngine.Core.Netsor
 
 #print axioms compile_sound
+#print axioms factor_scale
 #print axioms compile_width
 #print axioms CompileSound.conditioned
 #print axioms compile_realized
