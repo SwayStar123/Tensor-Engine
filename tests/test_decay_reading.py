@@ -45,7 +45,9 @@ def test_a_zero_init_stores_only_its_steps(name):
 def test_a_blocks_step_share_is_l_to_the_alpha_minus_one(alpha):
     """One copy's update moves its block by L^-1 against the init's L^-alpha, so a block's own share is L^(alpha - 1)
     and every other group's 1: at alpha = 1 no group's share is below 1."""
-    shares = step_shares(derive_for(deep_transformer(branch_scale=Mono.of(depth=-alpha)), ADAM))
+    d = _derived("deep_alpha_half") if alpha == Fraction(1, 2) else derive_for(
+        deep_transformer(branch_scale=Mono.of(depth=-alpha)), ADAM)
+    shares = step_shares(d)
     assert {share for share in shares.values()} == {ONE, Mono.of(depth=alpha - 1)}
 
 
@@ -275,14 +277,15 @@ def test_every_rule_carries_the_runs_tokens_per_step_not_its_own_uses():
                                                   rules["V"].step_positions)
 
 
-@pytest.mark.parametrize("case", ["patches", "mixed", "written", "heads", "envelope"])
+@pytest.mark.parametrize("case", ["patches", "mixed", "written", "untyped", "heads", "envelope"])
 def test_a_feature_dim_a_parameter_is_broadcast_over_decides_the_tokens_per_step_or_refuses(case):
     """A bias broadcast over input patches the graph declares no positions: whether they are tokens is undecided (a
     token-mixing gain over them, or a dim a token-mixing linear writes on their axis, too), so a Run moving them
-    refuses; heads a linear makes carry no data, so no tokens; a use count that is not one scale is undecided."""
+    refuses. A projection followed by pooling alone does not establish heads (one input id makes the same graph a
+    learned token table); a pairwise contraction identifies them. An envelope use count is undecided."""
     g = Graph()
     patches, c = g.dim("patches", patches=1), g.dim("c", width=1)
-    if case in ("heads", "envelope"):
+    if case in ("untyped", "heads", "envelope"):
         h = g.linear(g.input("x", g.dim("in")), (patches, c), "W")
     else:
         h = g.input("x", (patches, c), encoding="dense")
@@ -292,9 +295,12 @@ def test_a_feature_dim_a_parameter_is_broadcast_over_decides_the_tokens_per_step
     if case == "written":
         h = g.linear(h, (rows, c), "mix")
     h = g.bias(h, "b", dims=(c,))
-    g.loss(g.linear(g.feature_reduce(h, (rows,), (c,), "pool", "mean", (-2,), False), g.dim("out"), "V"))
+    if case in ("heads", "envelope"):
+        g.loss(g.contract(h, h, c, "scores"))
+    else:
+        g.loss(g.linear(g.feature_reduce(h, (rows,), (c,), "pool", "mean", (-2,), False), g.dim("out"), "V"))
     if case == "envelope":
-        g.ops[-1].attrs["uses"] = mono_min([Mono.of(batch=1), Mono.of(seq=1)])
+        h.producer.attrs["uses"] = mono_min([Mono.of(batch=1), Mono.of(seq=1)])
     positions = step_positions(g)
     assert positions == ({"batch"} if case == "heads" else None)
     moved = executed_steps({}, {"patches": 4}, Run(Fraction(40), math.floor), positions)
