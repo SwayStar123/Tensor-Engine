@@ -53,7 +53,9 @@ def _adam(group: dict) -> Chain:
         raise ValueError("the group holds no decoupled_weight_decay (this torch's Adam predates it), so whether its "
                          "weight_decay is coupled is not read: use a newer torch")
     step = Elementwise(amsgrad=group["amsgrad"])
-    return Chain(step) if group["decoupled_weight_decay"] else _coupled(step, group["weight_decay"])
+    if group["decoupled_weight_decay"]:
+        return Chain(step, decoupled_decay=bool(group["weight_decay"]))
+    return _coupled(step, group["weight_decay"])
 
 
 def _adamw(group: dict) -> Chain:

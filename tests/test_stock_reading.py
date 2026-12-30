@@ -59,11 +59,11 @@ READINGS = [
     (lambda p: torch.optim.Adam(p), ADAM),
     (lambda p: torch.optim.Adam(p, weight_decay=0.1),
      Chain(Elementwise(), gradient_coupled_l2=True, coupled_decay=0.1)),
-    (lambda p: torch.optim.Adam(p, weight_decay=0.1, decoupled_weight_decay=True), ADAM),
-    (lambda p: torch.optim.AdamW(p, weight_decay=0.1), ADAM),
+    (lambda p: torch.optim.Adam(p, weight_decay=0.1, decoupled_weight_decay=True), Chain(Elementwise(), decoupled_decay=True)),
+    (lambda p: torch.optim.AdamW(p, weight_decay=0.1), Chain(Elementwise(), decoupled_decay=True)),
     (lambda p: torch.optim.ASGD(p, lambd=0.0, weight_decay=0.01),
      Chain(PLAIN, gradient_coupled_l2=True, coupled_decay=0.01)),
-    (lambda p: torch.optim.AdamW(p, amsgrad=True), Chain(Elementwise(amsgrad=True))),
+    (lambda p: torch.optim.AdamW(p, amsgrad=True), Chain(Elementwise(amsgrad=True), decoupled_decay=True)),
     (lambda p: torch.optim.RMSprop(p, alpha=0.9, weight_decay=0.01),
      Chain(PostSecondMoment(PLAIN, SecondMoment.ENTRY, beta=0.9), gradient_coupled_l2=True, coupled_decay=0.01)),
 ]
@@ -115,7 +115,7 @@ def test_an_adam_group_without_decoupled_weight_decay_is_refused_by_name():
             with pytest.raises(ValueError, match="holds no decoupled_weight_decay"):
                 read_optimizer(optimizer, TRACED(), model)
         else:
-            assert read_optimizer(optimizer, TRACED(), model).optimizer == ADAM
+            assert read_optimizer(optimizer, TRACED(), model).optimizer == Chain(Elementwise(), decoupled_decay=True)
 
 
 def test_rmsprops_name_carries_alpha_so_it_is_not_rebuilt_at_another():
@@ -272,7 +272,8 @@ def test_tied_weights_read_under_their_engine_name():
     tokens = torch.randint(0, 8, (16,))
     traced = trace(Tied, lambda model: (tokens,), widths=(4, 8), layouts={"tokens": "B"}, objective=CROSS_ENTROPY)
     model = Tied(4)
-    assert read_optimizer(torch.optim.AdamW(model.parameters()), traced, model).optimizer == ADAM
+    assert read_optimizer(torch.optim.AdamW(model.parameters()), traced, model).optimizer == Chain(
+        Elementwise(), decoupled_decay=True)
 
 
 def test_a_parametrized_modules_stored_parameters_are_matched_by_their_original_names():
@@ -417,10 +418,13 @@ def test_adamw_without_decay_on_biases_and_norms_renders_each_groups_base():
     traced, model = GPT_TRACED(), GPT(32, n_layer=2)
     optimizer = _nanogpt_adamw(model)
     reading = read_optimizer(optimizer, traced, model)
-    assert reading.optimizer == ADAM
+    geometry = param_geometry(traced.graph)
+    for name, p in traced.graph.params.items():
+        assert reading.optimizer.transform_for(p, geometry[name]) == ADAM.transform_for(p, geometry[name])
+        assert reading.optimizer.moves_at_zero_gradient(p, geometry[name]) == bool(reading.bases["base_weight_decay"][name])
     assert reading.bases["base_betas"] == (0.9, 0.95) and reading.bases["base_eps"] == 1e-8
-    derivation = derive_for(traced.graph, ADAM)
-    rules = parameterize(derivation, ADAM)
+    derivation = derive_for(traced.graph, reading.optimizer)
+    rules = parameterize(derivation, reading.optimizer)
     scale = {"width": 64, "depth": 3}
     target = GPT(64, n_layer=3)
     code = generate(traced, target, rules, scale, **reading.bases, reference=traced.bases,

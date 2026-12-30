@@ -3,7 +3,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import SGD, derive_for, trace
+from tensor_engine import SGD, core, derive, derive_for, trace
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -69,11 +69,15 @@ def test_normalized_decay_reaches_every_derivation_read():
     assert run.delta[0]["mul"] is not None
     on = nd.onset_of(d)
     assert on.update["g"] == 2 and on.moved["g"] == on.change["mul"] == 1
-    assert first_steps(d.graph, orders=run)["delta"]["mul"] == 1
-    assert damping(d, opt).change[0]["mul"] is not None
+    dates = first_steps(d.graph, orders=run)
+    assert dates["delta"]["mul"] == dates["update"]["g"] == 1 and dates.stated == on.stated
+    report = nd.report(d, [])
+    assert next(p.onset for p in report if p.name == "g") == 1
+    estimate = damping(d, opt)
+    assert estimate.change[0]["mul"] is not None and estimate.update("g", 1).value == d.scales["g"].mu
 
 
-def test_moved_gain_on_arbitrary_data_does_not_certify_an_exact_cancellation():
+def test_moved_gain_on_arbitrary_data_does_not_certify_an_exact_cancellation(monkeypatch):
     class Mixed(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -86,7 +90,7 @@ def test_moved_gain_on_arbitrary_data_does_not_certify_an_exact_cancellation():
         def features(self, x):
             a = self.w(x) * self.g
             h = self.z(x)
-            return a, h, a*h + a*(h * -1.)
+            return a, h, a * h + a * (h * -1.)
 
         def forward(self, x):
             a, h, q = self.features(x)
@@ -105,4 +109,9 @@ def test_moved_gain_on_arbitrary_data_does_not_certify_an_exact_cancellation():
     assert on.nonzero["add"] == on.change["add"] == 1
     assert on.possible_only and JOINT_MOTION in on.stated
     assert JOINT_MOTION in d.stated and JOINT_MOTION in orders(d, SGD).stated
-    assert "conditional" in nd.format_report(nd.report(d, []))
+    assert JOINT_MOTION in d.param_stated["g"]
+    assert JOINT_MOTION.name in nd.format_report(nd.report(d, []))
+    assert JOINT_MOTION in derive(traced.graph).param_stated["g"]
+    monkeypatch.setattr(core, "_LIB", None)
+    assert core.UNAVAILABLE.name in nd.format_report(nd.report(d, []))
+    assert core.UNAVAILABLE in first_steps(d.graph).stated

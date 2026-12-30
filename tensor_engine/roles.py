@@ -131,11 +131,11 @@ def init_coincident(graph: Graph, stream: str) -> frozenset[int]:
 
 
 def _differing_at_init(graph: Graph, block: Block) -> frozenset[int]:
-    from .onset import onset
-    nonzero = onset(graph, strict=False).nonzero
+    from .onset import zero_at_init
+    _, zeros = zero_at_init(graph)
 
     def zero(t: Tensor) -> bool:
-        return t.name in nonzero and nonzero[t.name] != 0
+        return zeros[t.name]
 
     fixed = all((writes := summed_writes(op)) and set(writes) == set(range(1, len(op.inputs)))
                 and all(zero(op.inputs[i]) for i in writes) for op in block.updates)

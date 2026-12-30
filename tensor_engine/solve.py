@@ -5860,6 +5860,9 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 _decide_desiderata(graph, derivation)
                 derivation.decided += _decided_by_ops(graph, assumptions)
                 derivation.stated += exact_copies(graph) + on.stated
+                if on.stated:
+                    for p in derivation.stepped:
+                        derivation.param_stated[p] = _union(derivation.param_stated.get(p, ()), on.stated)
                 _check_previous_solve(graph, assumptions, known, zero, grown, derivation, builds[0])
             derivation.issues.extend(derivation.degenerate_issues())
             return derivation

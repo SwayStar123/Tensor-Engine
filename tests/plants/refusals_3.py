@@ -647,10 +647,19 @@ def _boxed_state(names: tuple[str, ...]):
         return onset.orders(d, tensor_engine.SGD)
 
 
+def _decay_orders(decay):
+    from tensor_engine.calculus import Identity
+    graph = M.mlp(biases=False)
+    d = tensor_engine.derive_for(graph, tensor_engine.SGD, init={"W_out": "zero"})
+    opt = tensor_engine.Chain(Identity(), gradient_coupled_l2=True, coupled_decay=decay)
+    return onset.orders(d, opt)
+
+
 _ORDERS = onset.Orders([{"W": Mono()}], [{}], [{}], [{}], {}, ())
 _TINY, _SMALL = (1e-300,) * 4, (1e-152,) * 4
 
 ONSET = {
+    "tensor_engine.onset:_full_steps": guards(_decay_orders, (0.,), [(.1,)], DerivationError),
     "tensor_engine.onset:Orders.at": guards(_ORDERS.at, ("grad", "W", 1), [("grad", "W", 0)]),
     "tensor_engine.onset:_recurrence.<locals>.boxed_state": guards(_boxed_state, ((),), [(("no such box",),)],
                                                                    solve.BoxDiverges),

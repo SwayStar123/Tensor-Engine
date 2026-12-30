@@ -929,6 +929,10 @@ ASSUMPTION_DISPOSITIONS = {
     "spread pooling derivative": "conditional modelling assumption — a signal concentrated on its mean over the live "
                                  "slots has J v ~ 0; not derived from the graph",
     "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
+    "generic accumulated parameter changes": "conditional variation — motion can collapse draw support or lie in a contraction kernel",
+    "joint support of moved paths": "conditional support — nonzero paths can be disjoint or cancel in values, gradients or changes",
+    "persistent support of a moved value": "conditional persistence — changing inputs can erase an earlier nonzero action",
+    "conditional draw support on moved inputs": "conditional variation — training can correlate the operands with the original draw",
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
     "tested-use noncancellation": "conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action",
     "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",

@@ -1186,7 +1186,8 @@ def test_a_moved_stream_start_cannot_disappear_into_an_unknown_residual(monkeypa
         nd.onset(graph)
     finally:
         onset._UNDECIDED.reset(token)
-    assert any("s: " in e and "stream mixing" in e for e in errors)
+    assert any("s: " in e and "stream mixing" in e and "noncancellation across stream writes" in e
+               for e in errors)
     monkeypatch.setattr(core, "_LIB", None)
     for g in (graph, clean):
         assert core.UNAVAILABLE in nd.onset(g).stated
@@ -1283,7 +1284,7 @@ def test_change_of_positive_summands_requires_joint_noncancellation(monkeypatch)
     on = nd.onset(g)
     assert on.nonzero["constant"] == on.nonzero["varying"] == 0
     assert on.change["varying"] == 1
-    assert on.possible_only and JOINT_MOTION in on.stated
+    assert (on.change["constant"], on.possible_only) == (1, True) and JOINT_MOTION in on.stated
     monkeypatch.setattr(core, "_LIB", None)
     assert core.UNAVAILABLE in nd.onset(g).stated
 
@@ -1307,7 +1308,7 @@ def test_a_moved_gain_leaving_a_zero_input_needs_support_not_persistence(monkeyp
     assert JOINT_MOTION in on.stated and PERSISTENT_SUPPORT not in on.stated
     # q cancels identically, violating JOINT_MOTION. No candidate date is unconditional.
     cancelled = nd.onset(fault, stepping=("gain",))
-    assert cancelled.possible_only and JOINT_MOTION in cancelled.stated
+    assert (cancelled.nonzero["q"], cancelled.possible_only) == (1, True) and JOINT_MOTION in cancelled.stated
     monkeypatch.setattr(core, "_LIB", None)
     for graph in (clean, fault):
         assert core.UNAVAILABLE in nd.onset(graph, stepping=("gain",)).stated
@@ -1349,6 +1350,6 @@ def test_an_input_lost_before_first_motion_still_requires_support(monkeypatch):
     v = g.mul(a, g.scale(b, Mono(), "negative", base_factor=-1.), "v")
     g.loss(g.mul(h, g.add(u, v, "q"), "third"))
     fault = nd.onset(g)
-    assert fault.possible_only and JOINT_MOTION in fault.stated
+    assert (fault.nonzero["q"], fault.possible_only) == (2, True) and JOINT_MOTION in fault.stated
     monkeypatch.setattr(core, "_LIB", None)
     assert core.UNAVAILABLE in nd.onset(g).stated

@@ -4,8 +4,8 @@
 A structural-zero analysis over the graph with one small rule per primitive (`Primitive.forward_zero`,
 `backward_zero`, `changes`), given the zero-initialised parameters. A parameter's update at step k is nonzero iff its
 gradient at theta_{k-1} is (every update transform has T(g) = 0 iff g = 0: the pairing claims; weight decay keeps 0 at
-0), except a nonzero parameter whose step moves it on a zero gradient (``stepping``: L2 coupled into a normalised
-step), which moves from step 1. A parameter whose gradient is zero at the analysis's fixed point never moves: an exact saddle
+0), except a nonzero parameter whose step moves it on a zero gradient (``stepping``: declared decay),
+which moves from step 1. A parameter whose gradient is zero at the analysis's fixed point never moves: an exact saddle
 (zero_gradient_fixed_point), reported as `DegenerateInit` (`solve.derive` rejects it), not as a rate; so is a selection
 whose ranking is zero or copied along the ranked dim at init (every position ties). Generically: a sum
 of structurally nonzero terms is nonzero. Readings involving moved values at known inputs are conditional
@@ -276,6 +276,9 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
                 stated.update((PERSISTENT_SUPPORT, JOINT_MOTION))
                 return _LOST
         if mixed and not action:
+            # Even without a uniform operand, a moved constant can meet itself on another path.
+            if changed and stated is not None and core.available() and (initial_zero or unknown_value(op) is None):
+                stated.add(JOINT_MOTION)
             return None
         if not mixed and changed:
             if stated is None:      # changed_alone only needs proven zeros; unknown means it may change
@@ -1122,7 +1125,7 @@ def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str]
 def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping: Collection[str] = ()) -> Onset:
     """Structural onset analysis, with the parameters `zero_params` zero at init. ``strict``: raise `DegenerateInit` on
     an exact saddle (else it is listed in ``Onset.never``). ``stepping``: the parameters whose step is nonzero on a
-    zero gradient (`Optimizer.steps_at_zero_gradient`); nonzero at init, they move from step 1."""
+    zero gradient (`Optimizer.moves_at_zero_gradient`); nonzero at init, they move from step 1."""
     if _UNDECIDED.get() is not None:                # within an onset: the outermost raises
         return _onset(graph, zero, stepping, strict)
     undecided: list[str] = []                       # raised after the degeneracies, which refuse more specifically
@@ -1249,6 +1252,7 @@ class Orders:
     upper: list[dict[str, frozenset[str]]] = field(default_factory=list)
     # each trained parameter's step as the core's `round` reads it (`_time_step`), with its onsets
     time: dict[str, core.TimeParam] = field(default_factory=dict)
+    onset: Onset | None = None     # same trajectory as the order readings
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -1871,7 +1875,25 @@ def _map_key(scales: dict | None) -> tuple | None:
 def zero_gradient_steps(graph: Graph, optimizer, geometry) -> frozenset[str]:
     """The solver and its transient recurrence read the same first motions, including coupled steps."""
     return frozenset(p for p, param in graph.params.items()
-                     if param.trainable and optimizer.steps_at_zero_gradient(param, geometry[p]))
+                     if param.trainable and optimizer.moves_at_zero_gradient(param, geometry[p]))
+
+
+def onset_of(derivation, strict: bool = True, *, optimizer=None) -> Onset:
+    """Re-read the derivation's actual zero set and its optimizer's independent motions."""
+    graph = derivation.graph
+    optimizer = derivation.eps_sized if optimizer is None else optimizer
+    stepping = zero_gradient_steps(graph, optimizer, param_geometry(graph)) if optimizer is not None else ()
+    return onset(graph, zero_init_params(derivation), strict=strict, stepping=stepping)
+
+
+def _full_steps(on: Onset, graph: Graph, optimizer, geometry, trained) -> frozenset[str]:
+    """The time core can replace an absent gradient by mu only for a full normalized step."""
+    full = frozenset(p for p in trained if optimizer.steps_at_zero_gradient(graph.params[p], geometry[p]))
+    unsupported = sorted(p for p in trained if on.moved[p] != on.update[p] and p not in full)
+    if unsupported:
+        raise DerivationError(f"orders: decay moves {unsupported} before their loss gradient; need the order of "
+                              "the decay-only step, not a full normalized update")
+    return full
 
 
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
@@ -1887,8 +1909,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
     zero = zero_init_params(derivation)
     dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
-    stepping = zero_gradient_steps(graph, optimizer, geometry)
-    on = onset(graph, zero, strict=False, stepping=stepping)
+    on = onset_of(derivation, strict=False, optimizer=optimizer)
+    stepping = _full_steps(on, graph, optimizer, geometry, trained)
     # the interval read (aligned only): each rule also read at its falling inputs' lower corners (`_lower_corners`:
     # init orders, none where exactly zero there, raised where rows recur); a box through which a stream diverges is
     # dropped, its input read at its upper order (`_falls_reads`)
@@ -1962,7 +1984,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     time = {p: core.TimeParam(_time_step(optimizer, graph.params[p], geometry[p], scales[p].mu, sized[p], eps_at[p]),
                               on.update[p], p in stepping, on.moved[p] if p in stepping else None)
             for p in trained}
-    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *on.stated, *shares), time=time)
+    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *on.stated, *shares), time=time, onset=on)
     if aligned and (kinks := _singular_kinks(graph)):
         out.interval_inputs.update((t, (INIT_KINK_DENSITY,)) for t in kinks)
         out.stated = (*out.stated, INIT_KINK_DENSITY)

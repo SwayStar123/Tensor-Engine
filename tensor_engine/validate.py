@@ -84,7 +84,7 @@ from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored, null_blocks,
-                    null_changes, onset, zero_init_params)
+                    null_changes, onset, onset_of, zero_init_params)
 from .param_geometry import ParamGeometry, is_lookup_input, member_share, param_geometry
 from .parameterization import (Gauge, MultiplierFree, Rule, at_build, factor_branches, inherited_premises,
                                parameterize)
@@ -2411,7 +2411,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     derived = _evidenced(d, executed)
     d = held_reading(derived)
     x = np.array(executed.x)
-    structural_zero = _structural_zeros(graph)
+    structural_zero = _structural_zeros(graph, derived)
     ray = {axis: Fraction(1)}
 
     read_grads = (grads,) if unread is None else ()     # an unread gradient refuses nothing, read nowhere
@@ -3501,7 +3501,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
         "a row slice it rests on is not recorded", unchecked)
     slices_read = set()         # the slices a pass has left null blocks out on (every later pass must read them too)
     earliest = earliest_on(gradient_reading(d, d.assumptions.gradient_scale, True)[0], axis, ratios)
-    zero = _structural_zeros(d.graph)
+    zero = _structural_zeros(d.graph, d)
     evidence = Evidence.empty()      # the floored divisors'
     class_off: dict[tuple[str, str], set[str]] = {}
     # measured sizes may lie past a crossover: running them there is the check (`_evidenced`), not an application
@@ -3961,7 +3961,7 @@ STEP_QUANTITIES = ("param", "own", "update", "signal", *CLASS_QUANTITIES, "eps")
 def _unstepped_reasons(d: Derivation, rules) -> dict:
     """Why a parameter's gradient and step quantities (`STEP_QUANTITIES`) are not measured, where it takes no step or
     its first update is structurally zero."""
-    zero = _structural_zeros(d.graph)
+    zero = _structural_zeros(d.graph, d)
     reasons = {}
     for name, rule in rules.items():
         why = ("it takes no step (no lr)" if rule.lr is None else
@@ -4142,7 +4142,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
     if rows and optimizer is None:
         raise ValueError(f"update rows {rows}: measured at no first step (`Executed.first_step`)")
     by_key = {(c.quantity, c.name): c for c in checks}
-    zero = _structural_zeros(d.graph)
+    zero = _structural_zeros(d.graph, d)
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()      # a least-squares slope's weight on each ratio
     out = []
     for name in rows:
@@ -4628,11 +4628,11 @@ def _literal_starts(graph) -> dict[str, str]:
     return {op.output.name: op.inputs[0].name for op in graph.ops if op.stream_role == "start"}
 
 
-def _structural_zeros(graph) -> Callable[[str, str], bool]:
+def _structural_zeros(graph, derivation=None) -> Callable[[str, str], bool]:
     """Whether onset predicts a measurement identically zero at the first step (`_literal_starts`)."""
-    o = onset(graph, strict=False)
+    o = onset(graph, strict=False) if derivation is None else onset_of(derivation, strict=False)
     literal = _literal_starts(graph)
-    changed = cache(partial(changed_alone, graph))      # what a first step moving one parameter alone changes
+    changed = cache(partial(changed_alone, graph, zero=o.zero))      # what a first step moving one parameter alone changes
 
     def moves_loss(n: str) -> bool:
         return any(t.name in changed(n) for t in graph.loss_inputs)
@@ -4641,10 +4641,10 @@ def _structural_zeros(graph) -> Callable[[str, str], bool]:
         return any(op.output.name in changed(n) for op in param_uses(graph, n))
     first = {"forward": lambda n: o.nonzero[n] != 0, "grad": lambda n: o.grad[n] != 1,
              "delta": lambda n: o.change[literal.get(n, n)] != 1, "param": lambda n: o.update[n] != 1,
-             "update": lambda n: o.update[n] != 1,      # its weight does not move where its update is zero
+             "update": lambda n: o.moved[n] != 1,      # its weight does not move where its update is zero
              "damped": lambda n: o.update[n] != 1,
-             "step": lambda n: o.update[n] != 1 or not moves_loss(n),
-             "own": lambda n: o.update[n] != 1 or not moves_uses(n),
+             "step": lambda n: o.moved[n] != 1 or not moves_loss(n),
+             "own": lambda n: o.moved[n] != 1 or not moves_uses(n),
              "decay": lambda n: not moves_loss(n),     # a zero weight's is not measured (`_class_changes`)
              "init": lambda n: False}   # a zero init is not measured (`_module_measure`)
     return lambda quantity, name: first[quantity](name)
@@ -5820,7 +5820,7 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
     from .torch_ops import ENCODINGS
     d = model.derivation
     stating = sorted(name for name, items in d.param_stated.items() if DENSE_GRADIENT_SUPPORT in items)
-    first = onset(d.graph, strict=False).update
+    first = onset_of(d, strict=False).update
     unmeasured = {name: f"its gradient is structurally zero at init (`onset`: first update at step {first.get(name)})"
                   for name in stating if first.get(name) != 1}
     params = [name for name in stating if name not in unmeasured]
