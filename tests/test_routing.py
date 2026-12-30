@@ -260,8 +260,20 @@ def test_a_normalised_single_selection_gives_the_router_no_gradient(growing_expe
 def _rebased(graph, sizes):
     """``graph`` with these reference sizes (by dim name) and its routes' exposures re-derived at them."""
     g = copy.deepcopy(graph, {id(d): replace(d, base_size=sizes[n]) for n, d in graph.dims.items() if n in sizes})
-    rebase_routes(g, {})
+    rebase_routes(g)
     return g
+
+
+def test_a_rebased_route_without_member_parameters_still_refuses_k_above_n():
+    """`rebase_routes` checks each route's share k / N at the new base sizes, also where no member parameter reads it."""
+    g = Graph()
+    experts = g.dim("experts", base_size=4)
+    scores = g.act(g.input("s", experts, encoding="dense"), "sigmoid", "scores")
+    routed = g.route(scores, g.input("v", (experts, g.dim("d", width=1)), encoding="dense"), experts,
+                     g.dim("top", base_size=4), "routed")
+    g.loss(g.linear(routed, g.dim("classes"), "readout"))
+    with pytest.raises(DerivationError, match="reference k = 4 of N = 2 is not a known share"):
+        _rebased(g, {"experts": 2})
 
 
 def test_a_reference_k_of_one_leaves_the_router_untrained_where_k_does_not_grow():
@@ -760,7 +772,7 @@ def test_an_eps_operand_transfers_where_its_limiting_member_holds():
 
 
 def test_a_route_selecting_every_member_carries_no_selection():
-    """k = N selects every member at every step (`selects_every_member`): its uses carry no coverage crossover and its
+    """k = N selects every member at every step (`param_geometry.EVERY`): its uses carry no coverage crossover and its
     eps operand no tail, however the per-step positions move (a batch of 1 and 2 positions); k = N / 2 carries both."""
     for top, carried in ((MOE_BASE["experts"], False), (MOE_BASE["experts"] // 2, True)):
         graph = moe_block("sqrt_softplus", shared_act="softplus", every_member=not carried)
@@ -2920,4 +2932,50 @@ def test_counterexample_routers_stay_on_a_vanishing_margin_and_state_boundary_av
     assert names.count("boundary avoidance") == 1
 
 
-
+@pytest.mark.parametrize("case, exposure, margin", [
+    ("fresh", True, True), ("decreasing", True, True), ("training", True, False), ("beta 2", True, False),
+    ("held", True, False), ("bias", False, False), ("sum", False, False), ("every member", False, False),
+    ("sphere", False, False), ("pretrained", False, False), ("reached", False, False), ("mapped", False, False)])
+def test_a_fresh_gaussian_read_decides_the_exposure_and_margin_exponent(case, exposure, margin):
+    """`selection.fresh_decided`: a bias-free ranking of one unconstrained Gaussian router's unmapped read is decided
+    k / N (`SELECTION_EXPOSURE_AT_INIT`, Exposure.linear_rate) and, at the init reading under the default beta, beta = 1
+    (`ROUTE_MARGIN_EXPONENT`, RouteFlips.Gaussian; reversed through Exposure.neg_fresh); `route margin` and
+    `balanced exposure` stay stated; a non-Gaussian init law restates both. Freshness is the core's
+    (`provenance.core_fresh`)."""
+    from tensor_engine.assumptions import ROUTE_MARGIN, ROUTE_MARGIN_EXPONENT, SELECTION_EXPOSURE_AT_INIT, Decision
+    from tensor_engine.frontend import ParameterMap
+    from tensor_engine.init_law import InitLaw, stated
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    members, n = g.dim("members", base_size=4), g.dim("n", width=1)
+    if case == "reached":       # the router's own matrix also produces its input
+        back = g.linear(g.act(g.linear(x, members, "router"), "tanh", "a"), x.dims[0], "back")
+        logits = g.linear(back, members, "logits", shared="router")
+    else:
+        logits = g.linear(x, members, "router")
+    if case == "sum":
+        logits = g.add(logits, g.linear(x, members, "router_b"), "logits")
+    if case == "decreasing":
+        logits = g.act(logits, "bounded_decay", "flipped")        # strictly decreasing
+    scores = g.act(logits, "sigmoid", "scores")
+    top = g.dim("top", base_size=4 if case == "every member" else 2)
+    routed = g.route(scores, g.linear(x, (members, n), "V"), members, top, "routed", selection_bias=case == "bias")
+    g.loss(g.linear(routed, g.dim("classes"), "readout"))
+    if case == "pretrained":
+        g.freeze("router", pretrained=True)
+    if case == "mapped":        # the router read through a value-changing map: its draw's entries are not what ranks
+        g.tensors["router"].producer.attrs["parameter_map"] = ParameterMap(1.0, 1.0, lambda v: v + 1,
+                                                                           value_changing=True)
+    assumptions = Assumptions(gradient_scale="training" if case == "training" else "init",
+                              route_margin_exponent=2 if case == "beta 2" else 1, held_selection=case == "held")
+    optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, SPHERE)], "sphere") if (
+        case == "sphere") else ADAM
+    d = derive_for(g, optimizer, assumptions)
+    for decision, expected in ((SELECTION_EXPOSURE_AT_INIT, exposure), (ROUTE_MARGIN_EXPONENT, margin)):
+        assert [item.outcome for item in d.decided if item.name == decision.name] == (
+            [Decision.DERIVED] if expected else [])
+    assert (ROUTE_MARGIN in d.stated) == (case not in ("every member", "held", "pretrained"))   # frozen: no flip
+    assert BALANCED_EXPOSURE in d.stated
+    fresh = {SELECTION_EXPOSURE_AT_INIT, ROUTE_MARGIN_EXPONENT}
+    for law in (InitLaw.UNIFORM, InitLaw.ORTHOGONAL):     # restated where a fresh read ranks (a sphere's too)
+        assert fresh & set(stated(law, d.graph)) == (fresh if exposure or case == "sphere" else set())
