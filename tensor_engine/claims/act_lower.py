@@ -143,6 +143,7 @@ def _read(pairs) -> str:
 
 ACT_BACKWARD_LOWER = Claim(
     name="act_backward_lower",
+    bounds=Bounds.LOWER,
     used_by=("ATTAINS (act backward, relu / tanh / sigmoid / silu / abs / relu6 / hardsigmoid / hardswish / gelu_tanh / "
              "sin: the [g] term of `act_backward` is attained, under the 'activation gradient independence' reading); "
              "coefficient certificates (the gradient readings through tanh / sigmoid / silu: "

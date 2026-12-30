@@ -23,6 +23,7 @@ structure Credit where
 def credits : List Credit := [
   ⟨"act_abs_forward", .exact, [], [("TensorEngine.act_abs_forward_identity_holds", "TensorEngine.act_abs_forward_identity"), ("TensorEngine.act_abs_forward_scaling_holds", "TensorEngine.act_abs_forward_scaling")]⟩,
   ⟨"act_backward", .upper, [], [("TensorEngine.act_backward_identity_holds", "TensorEngine.act_backward_identity"), ("TensorEngine.act_backward_scaling_holds", "TensorEngine.act_backward_scaling")]⟩,
+  ⟨"act_backward_lower", .lower, [], [("TensorEngine.act_backward_lower_identity_holds", "TensorEngine.act_backward_lower_identity"), ("TensorEngine.act_backward_lower_scaling_holds", "TensorEngine.act_backward_lower_scaling")]⟩,
   ⟨"act_bounded_decay_backward_lower", .lower, [], [("TensorEngine.act_bounded_decay_backward_lower_identity_holds", "TensorEngine.act_bounded_decay_backward_lower_identity"), ("TensorEngine.act_bounded_decay_backward_lower_scaling_holds", "TensorEngine.act_bounded_decay_backward_lower_scaling")]⟩,
   ⟨"act_bounded_forward", .upper, [], [("TensorEngine.act_bounded_forward_identity_holds", "TensorEngine.act_bounded_forward_identity"), ("TensorEngine.act_bounded_forward_scaling_holds", "TensorEngine.act_bounded_forward_scaling")]⟩,
   ⟨"act_exp_backward", .exact, [], [("TensorEngine.act_exp_backward_identity_holds", "TensorEngine.act_exp_backward_identity"), ("TensorEngine.act_exp_backward_scaling_holds", "TensorEngine.act_exp_backward_scaling")]⟩,
