@@ -101,6 +101,7 @@ def test_a_prefix_never_hoists_a_step_local_write():
     for out in (kink, t.co("add", square, replace(square, name="second"))):
         with pytest.raises(DerivationError, match="write stream"):
             graph.define(t.Defn(out), inputs, "prefix")
+    assert not graph.ops
 
     graph = Graph()
     d = graph.dim("d", base_size=1)
@@ -114,7 +115,7 @@ def test_a_prefix_never_hoists_a_step_local_write():
     for rec, inputs in ((product, (h, shifted)), (gated, (h,))):
         with pytest.raises(DerivationError, match="write stream"):
             graph.define(t.Defn(rec), inputs, "prefix")
-    assert not graph.ops
+    assert graph.ops == [shifted.producer]
 
 
 def test_a_prefix_needs_a_fixed_physical_extent_even_after_a_slice():
