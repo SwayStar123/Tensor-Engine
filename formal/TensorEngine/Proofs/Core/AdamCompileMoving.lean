@@ -2,7 +2,6 @@
    wire check this is a kernel proof, on normalized blocks. The proof does
    not inspect the metadata (which is read by the front end and gate). -/
 import TensorEngine.Proofs.Core.AdamCompileExec
-import TensorEngine.Proofs.AttentionBasic
 
 noncomputable section
 
