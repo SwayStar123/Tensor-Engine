@@ -5,8 +5,10 @@
    rejected ones (`Cert.relaxedRows`), a `solver` request runs the solver checkers on them (`Core/SolverData.lean`);
    an `overlap` request decides the score-value overlaps of a bound graph's lines (`Core/Overlap.lean`), a `product`
    request its contractions' product laws (`Core/Product.lean`), a `witness` request `end_to_end`'s hypotheses on a
-   certificate (`Core/Witness.lean`).
+   certificate (`Core/Witness.lean`). `adam-compile` diagnoses a single solve; only `cert` returns the graph
+   digest for the emitter to check.
    `cert-whatif <family>|...` accepts those blocker families (`decided`: the engine's decisions): never a verdict. -/
+import TensorEngine.Core.AdamCompile
 import TensorEngine.Core.NestApi
 import TensorEngine.Core.Queries
 import TensorEngine.Core.SolverData
@@ -19,6 +21,10 @@ def call (request : String) : String :=
   let reply := match request.splitOn "\n" with
     | "nest" :: lines => NestApi.answer false lines
     | "nest-shift" :: lines => NestApi.answer true lines
+    | "adam-compile" :: certificate => do
+      let c ← Cert.parse ("\n".intercalate certificate)
+      let _ ← AdamCompile.compile c
+      return "closed"  -- diagnostic only: no credit or claim of trainer fidelity
     | "cert" :: certificate => Cert.answer ("\n".intercalate certificate)
     | "cert-relaxed" :: certificate => Cert.relaxedAnswer ("\n".intercalate certificate)
     | "overlap" :: lines => Cert.overlapAnswer ("\n".intercalate lines)
