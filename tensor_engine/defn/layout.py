@@ -38,12 +38,39 @@ def dense_sequence(x, node, seq):
             require(producer.output is source and all(source_layout(producer, i) == parent.physical_layout
                     for i, parent in enumerate(producer.inputs)) and of(producer).output_layout(producer) == expected,
                     node, missing)
+            _live_ports(producer, seq)
         known.add(source)
 
 
 def _keys(placement):
     return tuple(k for k, axis in enumerate(placement or ())
                  if isinstance(axis, term.Label) and axis.sort == term.KEY)
+
+
+def _live_ports(op, seq):
+    """Match the ordered feature occurrences of every wire, including a projection's retained prefix."""
+    from ..primitives import of
+    from .memo import term_for
+    from .program import dims, require
+    definition = term_for(of(op), op)
+    if definition is None:
+        require(False, term.Input((), 0), "labelled sequence operands")
+    out = definition.out
+    ports = [(out, op.output)]
+    for node in term.walk(out):
+        if isinstance(node, term.Input):
+            ports.append((node, op.inputs[node.index]))
+        if isinstance(node, term.Param):
+            require(op.param is not None and dims(node) == op.param.shape, node, "the ordered parameter axes")
+    for port, wire in ports:
+        lead = 2 + len(_keys(term.placement(wire)))
+        require(dims(port) == wire.dims and len(port.labels) == lead + len(wire.dims)
+                and len(set(port.labels)) == len(port.labels) and port.labels[0].sort == term.BATCH
+                and all(l.sort == term.FEATURE for l in port.labels[lead:]), port,
+                "the ordered feature axes of the bound contraction")
+        require(all(l.sort in (term.POSITION, term.KEY) and l.count in (None, seq) and l.extent in (None, "infer")
+                    for l in port.labels[1:lead]), port, "the full sequence counts on bound pair coordinates")
+    return definition
 
 
 def _pair_axes(op, defn, inputs):
@@ -99,9 +126,7 @@ def result_placement(op, defn, *, bind_keys=False):
 
 def require_pair_layouts(graph):
     """Replay full-pair obligations on the live operands, including after pruning and stream redirection."""
-    from ..primitives import of
-    from .memo import term_for
-    from .program import dims, require
+    from .program import require
     if not any(op.pair_slots for op in graph.ops):
         return
     token = sequence_sources.set(set())
@@ -111,19 +136,8 @@ def require_pair_layouts(graph):
             keys = _keys(term.placement(op.output))
             if not op.pair_slots and not any(inputs) and not keys:
                 continue
-            definition = term_for(of(op), op)
-            if definition is None:
-                require(False, term.Input((), 0), "a labelled use of the bound pair axes")
+            definition = _live_ports(op, graph.counts.seq)
             out = definition.out
-            ports = [(n, op.inputs[n.index]) for n in term.walk(out) if isinstance(n, term.Input)]
-            for port, wire in [*ports, (out, op.output)]:
-                lead = 2 + len(_keys(term.placement(wire)))
-                require(dims(port) == wire.dims and len(port.labels) == lead + len(wire.dims)
-                        and len(set(port.labels)) == len(port.labels)
-                        and all(l.sort == term.FEATURE for l in port.labels[lead:]), port,
-                        "the ordered feature axes of the bound contraction")
-                require(all(l.count in (None, graph.counts.seq) and l.extent in (None, "infer")
-                            for l in port.labels[1:lead]), port, "the full sequence counts on bound pair coordinates")
             require((*inputs, keys) == op.pair_slots, out, "the bound pair axes on the executed operands")
             if any(inputs):
                 require(_pair_axes(op, definition, inputs) == keys, out, "the executed key-axis map")

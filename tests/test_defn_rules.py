@@ -46,6 +46,23 @@ def test_pair_contraction_binds_only_shared_trailing_features():
         torch.testing.assert_close(torch.autograd.grad(result, xs, seed), torch.autograd.grad(reference, xs, seed))
 
 
+def test_pair_replay_checks_the_live_projection_prefix():
+    from tensor_engine.defn.layout import require_pair_layouts
+    g = Graph()
+    h, d = g.dim("heads", width=1, base_size=8), g.dim("d", base_size=1)
+    r, f = g.dim("input", base_size=2), g.dim("output", base_size=3)
+    x = g.input("x", (h, d, r), encoding="dense")
+    z = g.input("z", (d, h, r), encoding="dense")
+    a = g.linear(x, f, "projection", over=(r,))
+    key = t.Label("source", t.KEY)
+    q, k = (t.Input((t.B, axis, *t.features(a.dims)), slot) for slot, axis in enumerate((t.P, key)))
+    g.define(t.Defn(t.ein((t.B, t.P, key, t.feature(h)), q, k)), [a, a], "scores")
+    require_pair_layouts(g)
+    a.producer.inputs = (z,)
+    with pytest.raises(DerivationError, match="ordered feature axes"):
+        require_pair_layouts(g)
+
+
 def test_only_full_key_rows_supply_the_softmax_count():
     from types import SimpleNamespace
     import torch
