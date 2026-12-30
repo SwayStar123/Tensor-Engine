@@ -4,6 +4,7 @@ A slice has a *label*, not a dim name. Permuting copies, in contrast, acts on
 all occurrences of a name together, including bound and stored coordinates.
 """
 from functools import lru_cache
+from typing import NamedTuple
 
 from .. import core
 from ..errors import DerivationError
@@ -13,6 +14,18 @@ from .reads import feature_labels
 from .scalar import _list
 
 UNKNOWN, COTANGENT, WEIGHT, INPUT = range(4)
+PACKED, SPLIT, PORT = range(3, 6)    # onset projection only (Core.Copy.regroup)
+
+
+class Slots(NamedTuple):
+    exact: frozenset = frozenset()
+    packed: frozenset = frozenset()  # a varying digit and copies in one axis
+    split: frozenset = frozenset()   # a split may expose the copies
+
+    def common(self, *others):
+        return Slots(self.exact.intersection(*(s.exact for s in others)),
+                     self.packed.union(*(s.packed for s in others)),
+                     self.split.union(*(s.split for s in others)))
 
 
 def _axes(labels):
@@ -88,7 +101,7 @@ def slots(x, labels):
 
 
 @dependent
-def support(op, out, labels, copies=(), shared=False, axis=None):
+def support(op, out, labels, copies=(), shared=False, axis=None, digits=()):
     """Source ids per requested label. A named substitution copies the corresponding input and storage axes."""
     if not core.available():
         return (frozenset({UNKNOWN}),) * len(labels)
@@ -110,7 +123,12 @@ def support(op, out, labels, copies=(), shared=False, axis=None):
             x = op.inputs[t.index]
             k = slots(x, t.labels).get(lab)
             singleton = k is not None and k < len(x.dims) and x.dims[k].extent == 1
-            same = singleton or (k in copies[t.index] if copies else axis is not None and _named(lab) == axis)
+            same = k is not None and (singleton or (k in copies[t.index] if copies else
+                                                    axis is not None and _named(lab) == axis))
+            if digits:
+                d = digits[t.index]
+                port = SPLIT if k in d.split else PACKED if k in d.packed else PORT + t.index
+                return f"p {port} {int(same)}"
             return f"p {INPUT + t.index} {int(same)}"
         if isinstance(t, term.Param):
             stored = _storage(op, t, lab)
@@ -140,7 +158,9 @@ def support(op, out, labels, copies=(), shared=False, axis=None):
                 if inserts:
                     return "?"
                 a, = t.args
-                if isinstance(ix, term.Gat) and isinstance(ix.ids, tuple) and not ix.axis.packed:
+                if digits and isinstance(ix, term.Radix):
+                    return f"r {_list(visit(a, l) for l in src)} {int(len(dst) > 1)}"
+                if isinstance(ix, term.Gat) and isinstance(ix.ids, tuple) and ix.ids and not ix.axis.packed:
                     ids = {}
                     keys = _list(ids.setdefault(i, len(ids)) for i in ix.ids)
                     return f"g {keys} {visit(a, ix.axis)}"
@@ -172,10 +192,13 @@ def support(op, out, labels, copies=(), shared=False, axis=None):
 def constant_slots(op, defn, copies):
     """Copies for arbitrary parameter values, including along separately placed positions."""
     if defn is None:
-        return frozenset()
+        return Slots()
     axes = slots(op.output, defn.out.labels)
-    deps = support(op, defn.out, tuple(axes), tuple(copies))
-    return frozenset(k for k, s in zip(axes.values(), deps) if not s)
+    deps = support(op, defn.out, tuple(axes), tuple(c.exact for c in copies), False, None, tuple(copies))
+    by_slot = dict(zip(axes.values(), deps))
+    return Slots(frozenset(k for k, s in by_slot.items() if not s),
+                 frozenset(k for k, s in by_slot.items() if PACKED in s),
+                 frozenset(k for k, s in by_slot.items() if SPLIT in s))
 
 
 def covered(axes, copies):

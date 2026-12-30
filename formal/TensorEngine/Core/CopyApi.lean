@@ -10,6 +10,7 @@ def slice : Parser Slice := do
   | "p" => return .port (← nat) (← flag)
   | "t" => return .table (← ids)
   | "g" => return .gather (← ids) (← nat)
+  | "r" => return .regroup (← ids) (← flag)
   | "a" => return .apply (← ids)
   | "j" => return .join (← ids) (← ids)
   | "m" => return .transport (← nat) (← nat) (← nat) (← flag)

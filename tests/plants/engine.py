@@ -996,18 +996,22 @@ def _zeroed_draw() -> Graph:
     return g
 
 
-def _centred_copy() -> Graph:
+def _centred_copy(mixed=False) -> Graph:
     g = Graph()
     d = g.dim("d", base_size=4)
-    x = g.input("x", g.dim("one", base_size=1), encoding="dense")
-    g.loss(g.norm(g.expand(x, (d,), "copies", new=()), "centre", gain=False, kind="layer"))
+    x = g.input("x", g.dim("source", base_size=4 if mixed else 1), encoding="dense")
+    y = g.expand(x, (g.dim("joint", base_size=32),), "copies", new=())
+    z = g.reshape(y, (g.dim("major", base_size=8), d), "digits")
+    g.loss(g.norm(z, "centre", over=(d,), gain=False, kind="layer"))
     return g
 
 
 STRUCTURE = {
-    "tensor_engine.index_maps:centred_copies": Plant(
-        lambda: _unbuilt(zero_at_init, _centred_copy()), lambda: zero_at_init(_centred_copy()),
-        raises=DerivationError, core=True),
+    "tensor_engine.index_maps:centred_copies": (
+        Plant(lambda: _unbuilt(zero_at_init, _centred_copy()), lambda: zero_at_init(_centred_copy()),
+              raises=DerivationError, core=True),
+        Plant(lambda: zero_at_init(_centred_copy(True)), lambda: zero_at_init(_centred_copy()),
+              raises=DerivationError, core=True)),
     "tensor_engine.onset:onset": (
         Plant(lambda: onset(_unevaluated()), lambda: onset(_unevaluated(False)), raises=DerivationError),
         Plant(lambda: onset(_moved_bias()), lambda: onset(_moved_bias(False)), raises=DerivationError)),

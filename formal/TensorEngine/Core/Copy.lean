@@ -1,12 +1,14 @@
 /- Slice support of a labelled term (also of its VJP). An edge names one operand
    slice, not a dim name: two occurrences of the same dim need not be copies.
-   Source 0 is uncontrolled variation, 1 the cotangent, 2 the weight, 3+i input i. -/
+   Source 0 is uncontrolled variation, 1 the cotangent, 2 the weight, 3+i input i.
+   Onset reads only emptiness and extra unknowns 3 (packed) and 4 (split); its inputs start at 5. -/
 namespace TensorEngine.Core.Copy
 
 inductive Slice
   | port (source : Nat) (shared : Bool)
   | table (rows : List Nat)
   | gather (indices : List Nat) (arg : Nat)
+  | regroup (args : List Nat) (split : Bool)
   | apply (args : List Nat)
   | join (parts args : List Nat)
   | transport (weight target source : Nat) (fixedSum : Bool)
@@ -17,10 +19,18 @@ def uniform (xs : List Nat) := xs.all (· == xs.headD 0)
 /-- All axes of a shift fibre are copies. An empty axis declaration gives no information. -/
 def covered (axes copies : List Nat) := !axes.isEmpty && axes.all copies.contains
 
+/-- Extra unknown sources in the onset projection only. Once a varying axis packs
+    equal digits, a split may expose them again. Do not lose that obligation. -/
+def regroup (get : Nat → List Nat) (args : List Nat) (split : Bool) :=
+  let deps := (args.flatMap get).eraseDups
+  if deps.isEmpty || !(deps.contains 3 || args.any fun i => (get i).isEmpty) then deps
+  else (if split then 4 else 3) :: deps
+
 def support (get : Nat → List Nat) : Slice → List Nat
   | .port s shared => if shared then [] else [s]
   | .table rows => if uniform rows then [] else [0]
   | .gather ids a => if uniform ids then [] else get a
+  | .regroup args split => regroup get args split
   | .apply args => (args.flatMap get).eraseDups
   | .join parts args => if uniform parts then (args.flatMap get).eraseDups else [0]
   | .transport w t s fixed =>

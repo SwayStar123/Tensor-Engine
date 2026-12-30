@@ -3,6 +3,7 @@ import pytest
 import torch
 from torch import nn
 
+from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count, DENSE, Graph, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -23,6 +24,11 @@ class Read(nn.Module):
 
 def _example(model):
     return (torch.arange(60.).reshape(5, 3, 4),)
+
+
+def _backward(model):
+    logits = model(*_example(model)).flatten(0, -2)
+    nn.functional.cross_entropy(logits, torch.zeros(len(logits), dtype=torch.long)).backward()
 
 
 def _expand(x, n):
@@ -50,7 +56,7 @@ def test_first_gradient(move, over, width, live):
         return Read(n, move, over, width)
 
     model = build(8)
-    model(*_example(model)).sum().backward()
+    _backward(model)
     assert bool(model.head.weight.grad.count_nonzero()) == live
     graph = trace(build, _example, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY).graph
     result = onset(graph, strict=False)
@@ -77,10 +83,15 @@ def test_affine_centre_delays_the_head_but_not_its_bias():
     class Affine(Read):
         def __init__(self, n):
             super().__init__(n, _expand, int, None)
-            self.norm = nn.LayerNorm(n)
+            self.norm = nn.LayerNorm(n, eps=1 / 16)  # exactly representable inverse std on a constant row
 
     model = Affine(8)
-    model(*_example(model)).sum().backward()
+    # Equal outputs do not imply equal VJPs. Check the kernel's shift contract on a contrast.
+    rows = torch.tensor([0., 4.]).unsqueeze(-1).expand(2, 8).clone().requires_grad_()
+    out = model.norm(rows)
+    grad, = torch.autograd.grad((out[:, 0] - out[:, 1]).sum(), rows)
+    assert not out.count_nonzero() and grad[0].count_nonzero() and torch.equal(grad[0], grad[1])
+    _backward(model)
     assert {k for k, p in model.named_parameters() if p.grad.count_nonzero()} == {"norm.bias"}
     graph = trace(Affine, _example, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY).graph
     result = onset(graph, strict=False)
@@ -88,8 +99,6 @@ def test_affine_centre_delays_the_head_but_not_its_bias():
 
 
 def test_copy_needs_a_defined_divisor():
-    from tensor_engine.errors import DerivationError
-
     g = Graph()
     d = g.dim("d", base_size=4)
     x = g.input("x", g.dim("one", base_size=1), encoding=DENSE)
@@ -98,3 +107,16 @@ def test_copy_needs_a_defined_divisor():
     assert torch.nn.functional.layer_norm(torch.ones(4), (4,), eps=0).isnan().all()
     with pytest.raises(DerivationError, match="centre.*whether it is zero"):
         onset(g)
+
+
+def test_split_a_mixed_radix():
+    def build(n):
+        def move(x, n):
+            return x.repeat_interleave(8, dim=-1).unflatten(-1, (8, 4))
+        return Read(n, move, lambda n: 4, lambda n: 32)
+
+    model = build(8)
+    _backward(model)
+    assert not model.head.weight.grad.count_nonzero()
+    with pytest.raises(DerivationError, match="mixed radix"):
+        trace(build, _example, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)

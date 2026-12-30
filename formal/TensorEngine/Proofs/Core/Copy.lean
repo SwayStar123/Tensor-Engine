@@ -34,6 +34,7 @@ def Law (v : Nat → Nat → A) (fixed : Nat → Prop) (k : Nat) : Slice → Pro
   | .table rows => Same rows → Constant (v k)
   | .gather ids a => ∃ (resolve index : Nat → Nat), (∀ i, index i ∈ ids) ∧
       ∀ i, v k i = v a (resolve (index i))
+  | .regroup args _ => Constant (v k) ∨ Shared v k args
   | .apply args => Constant (v k) ∨ Shared v k args
   | .join parts args => Same parts → Constant (v k) ∨ Shared v k args
   | .transport w t s exactSum =>
@@ -79,6 +80,12 @@ private theorem local_sound {st : Array (List Nat)} {n : Slice}
     split at ok
     · rw [same ‹_› _ (mem i) _ (mem j)]
     · exact h a ok _ _
+  | regroup args splitAxis =>
+    apply map args law
+    simp only [support, regroup] at ok
+    split at ok
+    · exact ok
+    · exact fun s hs => ok s (List.mem_cons_of_mem _ hs)
   | apply args => exact map args law ok
   | join parts args =>
     simp only [support] at ok

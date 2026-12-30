@@ -151,8 +151,17 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
             groups[-1].append(a)
         else:
             groups.append([a])
-    runs = {a: term.Label(f"p{g[0]}", term.POSITION, count=sum((scales[k] for k in g), ONE), width=len(g))
-            for g in groups for a in g}
+
+    def run(g):
+        # A recorded fixed position run also witnesses nonempty reduction support for the divisor guard.
+        fixed = layout is not None and len(layout) == rank and len(g) == 1 and type(layout[g[0]]) is int
+        extent = layout[g[0]] if fixed else "infer"
+        return term.Label(f"p{g[0]}", term.POSITION, count=sum((scales[k] for k in g), ONE),
+                          width=len(g), extent=extent)
+
+    runs = {}
+    for g in groups:
+        runs.update(dict.fromkeys(g, run(g)))
 
     def position(k: int) -> "term.Label":
         return runs.get(k) or term.Label(f"p{k}", term.POSITION, width=1)
@@ -239,7 +248,10 @@ def _projection(x, reduction, channel, kind, name):
     centres = None
     if kind == "layer":
         slots = copy.slots(x, labels)
-        centres = frozenset(slots[l] for l in over) if slots.keys() >= set(over) else frozenset()
+        # x - mean(x) and its constant Jacobian I - mean are shift invariant. The statistic and
+        # all remaining factors see only this difference, never x separately.
+        axes = frozenset(slots[l] for l in over) if slots.keys() >= set(over) else frozenset()
+        centres = term.JetShift(xs.index, axes)
         mean = term.red("mean", over, xs, "mean", reduction.groups)
         y = term.co("sub", xs, mean)
     if channel is not None:

@@ -410,10 +410,14 @@ def test_sinkhorn_distinct_axes_vjp_uses_source_centered_cotangent():
     assert source_centered_grad.norm().item() > 1e-3
 
 
-def test_trained_gate_gradients_deviate_wholly():
+@pytest.fixture(scope="module")
+def trained_exact_mix():
+    return derive_for(conformance_graph(eps=0.0), ADAM, init_independent_of=("depth",))
+
+
+def test_trained_gate_gradients_deviate_wholly(trained_exact_mix):
     """At training scale the read gates deviate fully."""
-    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
-    assert d.deviation[("A", "n")] == ONE
+    assert trained_exact_mix.deviation[("A", "n")] == ONE
 
 
 def test_random_static_biases_break_the_symmetry():
@@ -421,15 +425,15 @@ def test_random_static_biases_break_the_symmetry():
     assert d.deviation[("S_pre", "n")] == ONE
 
 
-def test_positive_epsilon_keeps_the_certified_init_gate_gradients():
-    def init_grads(**graph):
-        d = derive_for(conformance_graph(**graph), ADAM, init_independent_of=("depth",))
-        i = derive_for(conformance_graph(**graph), ADAM, replace(d.assumptions, gradient_scale=INIT),
+def test_positive_epsilon_keeps_the_certified_init_gate_gradients(trained_exact_mix):
+    def init_grads(eps, d):
+        i = derive_for(conformance_graph(eps=eps), ADAM, replace(d.assumptions, gradient_scale=INIT),
                        init_independent_of=("depth",))
         return {name: i.grad[name].get("width") for name in ("W_res", "S_res", "W_pre")}
-    assert init_grads(eps=0.0) == dict.fromkeys(("W_res", "S_res", "W_pre"), Fraction(-1))
-    assert init_grads(eps=1e-6) == {"W_res": Fraction(-1, 2), "S_res": Fraction(-1, 2),
-                                    "W_pre": Fraction(-1)}
+    assert init_grads(0.0, trained_exact_mix) == dict.fromkeys(("W_res", "S_res", "W_pre"), Fraction(-1))
+    positive = derive_for(conformance_graph(eps=1e-6), ADAM, init_independent_of=("depth",))
+    assert init_grads(1e-6, positive) == {"W_res": Fraction(-1, 2), "S_res": Fraction(-1, 2),
+                                          "W_pre": Fraction(-1)}
 
 
 def test_copy_deviation_nonconvergence_is_reported(monkeypatch):

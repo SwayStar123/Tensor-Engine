@@ -27,6 +27,7 @@ from .physical_layout import holds_features
 
 if TYPE_CHECKING:
     from .assumptions import Stated
+    from .defn.term import JetShift
 
 EVENTUALLY = None           # the floor a transfer runs at for every length large enough (`certified_from`)
 
@@ -165,21 +166,24 @@ class IndexMap:
     pairs: bool = False        # preserves unrestricted pairs without a key-dependent use
     origins: tuple[int, ...] = ()  # value operands whose live position sources the output retains
     indexed: bool = False      # parameter reached only at particular pairs
-    centres: frozenset[int] | None = None    # axes of the first input along which a common shift cancels
+    centres: JetShift | None = None
 
 
-def centred_copies(shifts, copies) -> frozenset[Op]:
-    """Unary index maps invariant to adding their operand (Core.Copy.covered_sound). Use each
+def centred_copies(shifts, copies) -> dict[Op, int]:
+    """Inputs invariant under the declared shifts (Core.Copy.covered_sound). Use each
     term's full shift contract: the row reader only keeps it for position-wise maps."""
     from .defn import copy
     if not core.available():
         raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check centring on copies")
-    covered = set()
-    for op, axes in shifts.items():
-        source, = op.inputs
-        if copy.covered(axes, copies[source.name]):
-            covered.add(op)
-    return frozenset(covered)
+    covered = {}
+    for op, shift in shifts.items():
+        slots = copies[op.inputs[shift.i].name]
+        if copy.covered(shift.axes, slots.exact):
+            covered[op] = shift.i
+        elif slots.split and copy.covered(shift.axes, slots.exact | slots.split):
+            raise DerivationError(f"{op.output.name}: centring after a mixed radix split needs a copy law "
+                                  "for the individual digits")
+    return covered
 
 
 def lead_axes(t: Tensor, layout) -> tuple[tuple[int, ...], tuple[int, ...]]:
@@ -826,7 +830,7 @@ def _flows(graph, declarations, spans, varied):
         form, caps = _form(op, decl, spans)
         inputs = [rows[t].text() for t in op.inputs]
         origins = [rows[op.inputs[i]].life for i in decl.origins]
-        if decl.centres is not None and decl.centres <= copies.get(op.inputs[0].name, frozenset()):
+        if (shift := decl.centres) is not None and shift.axes <= copies.get(op.inputs[shift.i].name, frozenset()):
             origins = []       # centring exact copies gives zero
         limits = _Rows(one=_token(caps.one), two=_token(caps.two), short=str(int(caps.singleton)))
         result = ask(f"reads.flow {form} {_list(inputs)} {_list(origins)} {limits.text()}")

@@ -26,7 +26,7 @@ import contextvars
 from types import SimpleNamespace
 import functools
 import math
-from typing import Callable, Collection, Iterable, NamedTuple
+from typing import Callable, Collection, Iterable, NamedTuple, TypeVar
 
 from . import copies as copy_sets, core, provenance, roles, rule_memo, rules
 from .defn import memo as structural
@@ -144,10 +144,12 @@ def _stream_ops(graph: Graph) -> dict[str, list[Op]]:
     return out
 
 
-def forward_sweep(graph: Graph, rule, start: Callable, combine, *, height=1) -> dict:
-    """A forward sweep of ``rule`` (op -> flag) over the graph. A stream start stands for the stream at a
-    typical layer, which also carries the outputs of earlier blocks' residual adds: iterate to the fixed point,
-    ``combine(input flag, residual-output flags)``."""
+_T = TypeVar("_T")
+
+
+def forward_sweep(graph: Graph, rule, start: Callable[[str], _T], combine, *, height=1) -> dict[str, _T]:
+    """Iterate ``rule`` to the stream fixed point (at most ``height`` changes per stream). A typical
+    layer also reads earlier blocks' residual outputs: ``combine`` joins their facts with the start's."""
     residuals = _stream_ops(graph)
     flags = {t.name: start(t.name) for t in graph.tensors.values() if t.producer is None}
     previous = {}
@@ -198,7 +200,7 @@ class _Unevaluated:
 
 
 @structural.dependent
-def _centred(graph: Graph) -> frozenset[Op]:
+def _centred(graph: Graph) -> dict[Op, int]:
     """Ops invariant to their incoming value at every step: only copies independent of parameter values,
     common to the initial stream and all returning writes."""
     from .defn import copy
@@ -207,22 +209,26 @@ def _centred(graph: Graph) -> frozenset[Op]:
     terms = {op: term_for(of(op), op) for op in graph.ops}
     shifts = {op: t.centres for op, t in terms.items() if t is not None and t.centres is not None}
     if not shifts:
-        return frozenset()
+        return {}
 
     def rule(op, copies):
         return copy.constant_slots(op, terms[op], [copies[t.name] for t in op.inputs])
 
-    # A stream may lose one slot per traversal (a permutation in a loop).
-    height = max((len(t.dims) + len(t.placement or t.physical_layout or ()) for t in graph.tensors.values()), default=1)
-    copies = forward_sweep(graph, rule, lambda name: frozenset(),
-                           lambda x, prev, start, ops: x.intersection(*(prev[r.output.name] for r in ops)),
-                           height=max(1, height))
+    def common(x, prev, start, ops):
+        return x.common(prev[start.output.name], *(prev[r.output.name] for r in ops))
+
+    # Each stream slot may lose exactness and acquire the packed and split warnings.
+    height = max(len(t.dims) + len(t.placement or t.physical_layout or ()) for t in graph.tensors.values())
+    copies = forward_sweep(graph, rule, lambda name: copy.Slots(), common, height=max(1, 3 * height))
     return centred_copies(shifts, copies)
 
 
 def _at_inputs(op, values, centred, zero):
     """Use the same representative for values, epsilon floors and derivatives (also after a step)."""
-    return [zero] if op in centred else [values[t.name] for t in op.inputs]
+    result = [values[t.name] for t in op.inputs]
+    if op in centred:
+        result[centred[op]] = zero
+    return result
 
 
 def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
@@ -237,7 +243,8 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
         pz = pzero[op.param.name] if op.param else None
         known = _at_inputs(op, values, centred, ZERO_VALUE)
         value = of(op).forward_value(op, [None if isinstance(v, _Unevaluated) else v for v in known], pz)
-        if value is not None or not known or None in known or _draws(op) or _generic(graph, op, pz):
+        if (value is not None or not known or None in known or _draws(op)
+                or op not in centred and _generic(graph, op, pz)):
             return value
         if SOME in (signs := _op_signs(op, known, pz)):
             return _Unevaluated(signs)
