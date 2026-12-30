@@ -13,9 +13,7 @@ import TensorEngine.Proofs.Core.ScalarSums
 import TensorEngine.Proofs.Core.SliceParity
 import TensorEngine.Proofs.Core.StepClear
 import TensorEngine.Proofs.Core.TokenLimit
-import TensorEngine.Proofs.TrainedSupport.CE
 import TensorEngine.Proofs.TrainedSupport.Example
-import TensorEngine.Proofs.TrainedSupport.Motion
 import TensorEngine.Proofs.TrainedSupport.Rule
 
 namespace TensorEngine.Core.Cert
@@ -161,5 +159,6 @@ namespace TensorEngine.Programs
 #print axioms AdamNet.Net.Gated.rule
 #print axioms AdamNet.Net.Gated.movement
 #print axioms AdamNet.Residual.trained_both
+#print axioms AdamNet.Residual.moving
 
 end TensorEngine.Programs

@@ -1,6 +1,7 @@
-/- A closed instance: one residual SwiGLU, two RMS gains, one lookup and a
-   binary logit. All matrix and vector groups are trained; η is arbitrary. -/
-import TensorEngine.Proofs.TrainedSupport.Block
+/- A closed instance: one residual SwiGLU, two RMS gains, one lookup and
+   two-logit one-hot CE. All matrix and vector groups are trained; η is arbitrary. -/
+import TensorEngine.Proofs.TrainedSupport.Motion
+import TensorEngine.Proofs.TrainedSupport.CE
 import TensorEngine.Proofs.NormLimit.ScaleFn
 
 open MeasureTheory Finset
@@ -11,7 +12,7 @@ namespace TensorEngine.Programs.AdamNet.Residual
 
 open GenX
 
-private abbrev E := RE (Fin 10) (Fin 4)
+private abbrev E := RE (Fin 10) (Fin 5)
 
 private def add (e f : E) : E := .sum ![e, f]
 private def rms (i : Fin 10) (e : E) : E :=
@@ -27,26 +28,27 @@ private def gate : E := .lip Ops.silu (.row 1)
 private def z : E := gate.prod (.row 2)
 private def x : E := add emb (.row 3)
 private def y : E := .vmul 2 (rms 4 x)
-private def readout : E := .vpar 3
--- Final RMS pullback; moment 5 is the logit.
+private def readout : E := add (.vpar 3) (.lip Neg.neg (.vpar 4))
+-- Final RMS pullback; moment 5 is logit 0 minus logit 1, target 0.
 private def g : E := dl (rms 4 (add (.vmul 2 readout) (timesMom 5 (rms 4 x))))
 private def dv : E := (RE.row 6).prod gate
 private def du : E := .bmul (kerFn (Ops.siluVjp 1)) (.row 1) ((RE.row 6).prod (.row 2))
 private def dh : E := add (.row 7) (.row 8)
 private def dx : E := add g (rms 0 (add (.vmul 1 dh) (timesMom 9 (rms 0 emb))))
 
-private def grad (p : E × E) : AdamNet.Outer (Fin 10) (Fin 4) :=
+private def grad (p : E × E) : AdamNet.Outer (Fin 10) (Fin 5) :=
   ⟨1, fun _ => p.1, fun _ => p.2⟩
 
 /-- 0,1,2 are the activated, linear and down matrices. Vector slots
-    0,1,2,3 are lookup, two gains and the readout column. -/
-def net (η : ℝ) : Net (Fin 10) (Fin 3) (Fin 4) where
+    0,1,2,3,4 are lookup, two gains and the two readout columns. -/
+def net (η : ℝ) : Net (Fin 10) (Fin 3) (Fin 5) where
   N := ⟨Fin.val, Fin.val, Fin.val_injective, fun i => by simp, fun _ _ h => h⟩
   ins := ![.mom emb emb, .fwd 0 h, .fwd 1 h, .fwd 2 z, .mom x x, .mom readout y,
     .bwd 2 g, .bwd 1 dv, .bwd 0 du, .mom h dh]
   mgrad := fun k => grad (![(du, h), (dv, h), (g, z)] k)
-  vgrad := fun k => grad (![(dx, .cst 1), (rms 0 emb, dh), (rms 4 x, dl readout), (dl y, .cst 1)] k)
-  vinit := ![none, some 1, some 1, none]
+  vgrad := fun k => grad (![(dx, .cst 1), (rms 0 emb, dh), (rms 4 x, dl readout), (dl y, .cst 1),
+    (dl y, .cst (-1))] k)
+  vinit := ![none, some 1, some 1, none, none]
   β₁ := 9/10
   β₂ := 19/20
   mlr := fun _ => η
@@ -99,7 +101,9 @@ lemma poly : (net η).Poly := by
   have hz : z.Poly := ha.prod (f := .row 2) trivial
   have hdv : dv.Poly := RE.Poly.prod (e := .row 6) trivial ha
   have hdh : dh.Poly := poly_add (e := .row 7) (f := .row 8) trivial trivial
-  have hg : g.Poly := poly_dl (poly_rms (poly_add (e := .vmul 2 readout) trivial
+  have hr : readout.Poly := poly_add (e := .vpar 3) (f := .lip Neg.neg (.vpar 4)) trivial
+    ⟨⟨1, zero_le_one, fun x y => by rw [neg_sub_neg, abs_sub_comm, one_mul]⟩, trivial⟩
+  have hg : g.Poly := poly_dl (poly_rms (poly_add (e := .vmul 2 readout) hr
     (poly_times (poly_rms hx 4) 5)) 4)
   have hdx : dx.Poly := poly_add hg (poly_rms (poly_add (e := .vmul 1 dh) hdh
     (poly_times (poly_rms he 0) 9)) 0)
@@ -112,7 +116,7 @@ lemma poly : (net η).Poly := by
     · exact hh
     · exact hz
     · exact ⟨hx, hx⟩
-    · exact ⟨trivial, hy⟩
+    · exact ⟨hr, hy⟩
     · exact hg
     · exact hdv
     · exact poly_du
@@ -126,7 +130,8 @@ lemma poly : (net η).Poly := by
     fin_cases k
     · exact ⟨hdx, trivial⟩
     · exact ⟨poly_rms he 0, hdh⟩
-    · exact ⟨poly_rms hx 4, poly_dl (e := readout) trivial⟩
+    · exact ⟨poly_rms hx 4, poly_dl hr⟩
+    · exact ⟨poly_dl hy, trivial⟩
     · exact ⟨poly_dl hy, trivial⟩
 
 private abbrev single {b : Bool} (i : Fin 10) (k : Fin 3) (e : E)
@@ -144,7 +149,9 @@ private abbrev back : (net η).Mix true where
   key := ![1, 0]
   input := ![dv, du]
   coeff := fun _ => 1
-  use := by intro i; fin_cases i <;> rfl
+  use := by
+    intro i
+    fin_cases i <;> rfl
 
 private abbrev start : (net η).Stream :=
   ⟨0, rfl, ⟨0, Fin.elim0, Fin.elim0, Fin.elim0, Fin.elim0, fun i => i.elim0⟩⟩
@@ -168,9 +175,34 @@ private abbrev mid : (net η).Sites T :=
 private abbrev last : (net η).Sites T :=
   ⟨1, fun _ => finish η, fun s _ => sc η T 4 s, 2, 1, rfl, one_ne_zero⟩
 
-private abbrev head : (last η T).Head :=
-  ⟨1, fun _ => 3, fun _ => rfl, fun _ _ _ => Subsingleton.elim _ _,
-    fun _ _ => (by decide : (0 : Fin 4) ≠ 3), fun s _ _ => co η T s⟩
+private abbrev head : (last η T).Head where
+  k := 2
+  col := ![3, 4]
+  free := by
+    intro j
+    fin_cases j <;> rfl
+  inj := by
+    intro i j h
+    fin_cases i <;> fin_cases j <;> first | rfl | exact absurd h (by decide)
+  fresh := by
+    intro i j
+    change (0 : Fin 5) ≠ ![3, 4] j
+    fin_cases j <;> decide
+  coeff := fun s _ => ![co η T s, -co η T s]
+
+private lemma ce (f : ℝ) (i : Fin 2) :
+    ![dlogistic f, -dlogistic f] i =
+      1 * (Ops.causalSoftmaxRow 1 ![f, 0] i - if i = 0 then 1 else 0) := by
+  have hp := Real.exp_pos f
+  fin_cases i <;> rw [Ops.causalSoftmaxRow_eq, Fin.sum_univ_two] <;>
+    norm_num [dlogistic, show (0 : Fin 2) ≤ 1 by decide] <;> field_simp <;> ring
+
+private lemma column :
+    ∃ v, (∀ j, 0 < (head η T).coeff 0 j v * 1) ∧
+      ∀ s ≤ T, (head η T).coeff s 0 v ≠ 0 :=
+  (head η T).ce_column 0 (by decide : 1 < 2)
+    (fun s _ => ![mom η T 5 s, 0]) (fun _ _ => 0) (fun _ _ => 1)
+    (fun _ _ _ => one_pos) (fun s _ _ j => ce _ j)
 
 private def proj (s : ℕ) := co η T s * (sc η T 4 s * (-mom η T 5 s * sc η T 4 s))
 
@@ -203,7 +235,7 @@ private lemma ev_times (hs : s ≤ T) (i : Fin 10) (a : E) :
   rw [Net.mom_const hs i ξ 0]
   rfl
 
-private lemma ev_vmul (i : Fin 4) (a : E) :
+private lemma ev_vmul (i : Fin 5) (a : E) :
     P η T s (.vmul i a) ξ = P η T s (.vpar i) ξ * P η T s a ξ := rfl
 
 private lemma ev_x : P η T s x ξ = (finish η).val T s ξ := by
@@ -231,21 +263,29 @@ private lemma mid_grad : (mid η T).Gradient (fun s _ => (back η).out T s) := b
   rw [Fin.sum_univ_two, one_mul, one_mul]
   rfl
 
+private lemma pull (j : Fin (last η T).n) :
+    (head η T).pull s j ξ = co η T s * P η T s readout ξ := by
+  change (∑ i : Fin 2, ![co η T s, -co η T s] i * P η T s (.vpar (![3, 4] i)) ξ) = _
+  rw [Fin.sum_univ_two, readout, ev_add]
+  change co η T s * P η T s (.vpar 3) ξ + -co η T s * P η T s (.vpar 4) ξ =
+    co η T s * (P η T s (.vpar 3) ξ + -P η T s (.vpar 4) ξ)
+  ring
+
 private lemma last_grad : (last η T).Gradient (head η T).pull := by
   intro s hs ξ
   change (∑ _ : Fin 1, P η T s (rms 4 x) ξ * P η T s (dl readout) ξ) =
-    ∑ _ : Fin 1, (sc η T 4 s * (finish η).val T s ξ) * (∑ _ : Fin 1, co η T s * P η T s readout ξ)
-  simp only [Fin.sum_univ_one, ev_rms η ξ hs.le, ev_x, ev_dl η ξ hs.le]
+    ∑ j : Fin 1, (sc η T 4 s * (finish η).val T s ξ) * (head η T).pull s j ξ
+  simp only [Fin.sum_univ_one, ev_rms η ξ hs.le, ev_x, ev_dl η ξ hs.le, pull]
 
 private lemma ev_g (hs : s ≤ T) :
     P η T s g = (head η T).cot 0 s (sc η T 4 s)
       (fun ξ => proj η T s * (finish η).val T s ξ) := by
   funext ξ
   change P η T s g ξ = sc η T 4 s *
-    (P η T s (.vpar 2) ξ * (∑ _ : Fin 1, co η T s * P η T s readout ξ)) +
+    (P η T s (.vpar 2) ξ * ((head η T).pull s 0 ξ)) +
     proj η T s * (finish η).val T s ξ
   rw [g, ev_dl η ξ hs, ev_rms η ξ hs, ev_add, ev_vmul, ev_times η ξ hs, ev_rms η ξ hs,
-    ev_x, Fin.sum_univ_one, proj]
+    ev_x, pull, proj]
   ring
 
 end Evaluation
@@ -279,20 +319,15 @@ def block : (net η).Gated T where
   head := head η T
   fg := last_grad η
   p := fun _ => 0
-  v := 0
-  sign := -1
-  first := by
-    intro j
-    change 0 < co η T 0 * -1
-    unfold co dlogistic
-    rw [neg_mul_neg]
-    positivity
+  v := (column η T).choose
+  sign := 1
+  first := (column η T).choose_spec.1
   fs := fun _ => sc_pos η T 4 0
-  score := fun _ _ => dlogistic_ne_zero _
+  score := (column η T).choose_spec.2
   α := fun s _ => sc η T 4 s
   main := fun s _ _ => sc_pos η T 4 s
   rest := fun s _ ξ => proj η T s * (finish η).val T s ξ
-  skip := fun s _ _ => .mul _ (.stream _ (by decide : (0 : Fin 4) ≠ 3))
+  skip := fun s _ _ => .mul _ (.stream _ ((head η T).fresh 0 _))
   xd := fun _ hs _ => ev_g η hs
 
 theorem trained_both (e : E)
@@ -300,5 +335,11 @@ theorem trained_both (e : E)
     ∃ c > 0, RowStats (M := (net η).nMat T) (fun _ W i =>
       Ops.mulElem ((net η).trained T T ((block η T).dy.row (block η T).i).expr W i) ((net η).trained T T e W i) ^ 2) c :=
   ⟨_, (block η T).trained (poly η) (wf η) le_rfl e he⟩
+
+/-- The witness has positive mean-square gain motion on the actual run. -/
+theorem moving (ht : 1 ≤ T) (hη : η ≠ 0) :
+    ∃ c > 0, RowStats (M := (net η).nMat T) (fun _ W i =>
+      ((net η).trained T 1 (.vpar 1) W i - 1) ^ 2) c :=
+  (block η T).movement (poly η) (wf η) ht hη
 
 end TensorEngine.Programs.AdamNet.Residual
