@@ -1609,8 +1609,8 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
 @needs_core
 @pytest.mark.parametrize("kind", ["rms", "layer"])
 def test_feedback_bias_reports_only_the_routed_output_cotangent(kind):
-    """No square layer can consume Gaussian draws here. Remove backward independence too:
-    only the stated whole-model draw law can then certify the bias's update."""
+    """Without backward independence, only the stated whole-model draw law can
+    show the bias update attained. Its exponent can still certify without those rows."""
     g = Graph()
     n = g.dim("hidden", width=1)
     h = g.norm(g.linear(g.input("x", g.dim("in")), n, "W_in"), "ln", kind=kind)
@@ -1632,11 +1632,14 @@ def test_feedback_bias_reports_only_the_routed_output_cotangent(kind):
     assert routed.verdicts[target] == "certified" and law in routed.reads[target][1]
     dropped = _unstated(stated, {law}, None)
     assert dropped.limit["gradient"] == absent
-    assert "reads its update as attained" in dropped.verdicts[target]
 
     decided, = certificate.check([certificate.rebound(e, lines + ["stated " + token, f"decided {token} failed"])])
     assert decided.limit["gradient"] == ((), None, f"{law} listed as decided")
-    assert "reads its update as attained" in decided.verdicts[target]
+    for refused in (dropped, decided):
+        assert "b_post" in routed.covered and "b_post" not in refused.covered
+        assert any("no attained gradient path" in why for why in refused.rejected.values())
+        assert refused.verdicts[target] == "certified"
+        assert all(law not in ps for _, ps in refused.reads.values())
 
 
 @needs_core
@@ -1728,7 +1731,8 @@ def test_projection_after_a_constant_gain_needs_a_nonzero_start(packed, gain):
     if gain == 0:
         refusal = ((), None, "mult: a constant start needs a known nonzero value")
         assert r.limit["forward"] == without_bound.limit["forward"] == refusal
-        assert law not in d.stated and law.name not in r.stated
+        assert law in d.stated and law.name in r.stated  # the matrix fans, not the rejected program
+        assert core.ask("netsor-draws\n" + e.text) == "0"
         assert all(law.name not in premises for _, premises in r.reads.values())
         assert "linear_init_forward rests on random forward independence" in without_fwd.rejected[row]
     else:
@@ -1743,7 +1747,9 @@ def _rejected_program(g, why):
     d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     r, = certificate.check([e])
     law = assumptions.GAUSSIAN_INIT_DRAWS
-    assert law not in d.stated and law.name not in r.stated
+    # A fully sized matrix states the same draw law for the backward bands independently of compilation.
+    assert core.ask("netsor-draws\n" + e.text) == "0"
+    assert (law in d.stated) == (law.name in r.stated) == (assumptions.MATRIX_FAN_SIZES in d.stated)
     assert set(r.limit) == {"forward", "backward", "gradient"}
     for rows, bound, reason in r.limit.values():
         assert not rows and bound is None and why in reason, r.limit
@@ -2896,10 +2902,13 @@ def test_without_the_core_nothing_is_certified():
     assert report.steps == {("eps", "W_q"): certificate.UNAVAILABLE}
     assert not report.limit
     with mock.patch.object(core, "available", lambda: False):
-        plain, (block,) = certificate.emit(lambda: derive_for(_digit_projection(6, 2, 3), ADAM))
+        sized, (projection,) = certificate.emit(lambda: derive_for(_digit_projection(6, 2, 3), ADAM))
+        plain, (block,) = certificate.emit(lambda: derive_for(M.mlp(2), ADAM))
     law = assumptions.GAUSSIAN_INIT_DRAWS
-    assert law not in plain.stated
-    assert f"stated {certificate.token(law.name)}" not in block.text.splitlines()
+    stated = f"stated {certificate.token(law.name)}"
+    assert law in sized.stated and assumptions.MATRIX_FAN_SIZES in sized.stated
+    assert projection.text.splitlines().count(stated) == 1
+    assert law not in plain.stated and stated not in block.text.splitlines()
 
 
 def _zero_bias_residual() -> Graph:
