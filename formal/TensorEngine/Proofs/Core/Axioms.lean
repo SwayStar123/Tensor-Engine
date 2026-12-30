@@ -109,6 +109,7 @@ namespace TensorEngine.Core
 #print axioms ParamUse.coverage
 #print axioms ParamUse.orientation
 #print axioms ParamUse.outer
+#print axioms ParamUse.features_sound
 #print axioms signLog_sound
 #print axioms Scalar.denominator_sound
 #print axioms Scalar.statistic_sound

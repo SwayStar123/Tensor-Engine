@@ -44,4 +44,33 @@ def run : Parser String := do
     | .columns => "columns"
     | .unknown => "_"
 
+/-- One consumer of a tensor coordinate. The compiler supplies the operand's per-head
+    declaration, the arity of the joined input coordinate and its retained output slots.
+    An exposed endpoint or an unplaced read has no continuation. -/
+structure Port where
+  paired : Bool
+  arity : Nat
+  outputs : List Nat
+
+abbrev Readers := List (List Port)
+
+/-- Reverse topological order: an absent slot (including a forward reference) earns no credit. -/
+def mark (seen : Array Bool) (ports : List Port) : Array Bool :=
+  seen.push (!ports.isEmpty && ports.all fun p =>
+    !p.outputs.isEmpty && ((p.paired && p.arity > 1) ||
+      (p.arity == 1 && p.outputs.all fun j => seen[j]? == some true)))
+
+def features (g : Readers) (slots : Axes) : Bool :=
+  let seen := g.foldl mark #[]
+  slots.all fun i => seen[i]? == some true
+
+open Protocol in
+def runFeatures : Parser String := do
+  let port : Parser Port := do return ⟨← flag, ← nat, ← ids⟩
+  let row : Parser (List Port) := do repeatP port (← nat)
+  let g ← repeatP row (← nat)
+  let slots ← ids
+  if !(← get).isEmpty then throw "trailing input"
+  return toString (features g slots)
+
 end TensorEngine.Core.ParamUse

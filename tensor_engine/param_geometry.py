@@ -118,34 +118,45 @@ def step_positions(graph) -> frozenset[str] | None:
         data = {a for d in _data_dims(graph) for a in d.size.axes} - tokens
         if any(t.dims[k].size.axes & data for t, k in pending) or not core.available():
             return None
-        if not pending <= _feature_slots(graph):
+        if not _features(graph, pending):
             return None
     return frozenset(tokens)
 
 
-def _feature_slots(graph) -> set:
-    """Per-head coordinates of a pairwise action, through declared tensor axis links only. A
-    broadcast into that space need not index distinct heads (e.g. data expanded over queries)."""
+def _features(graph, pending) -> bool:
+    """Wire every reader of each coordinate to `ParamUse.features_sound`. A terminal or an
+    unplaced input is an open port. A paired operand declares only its retained shared features."""
+    from .defn.evidence import sequence
     from .primitives import of
-    from .tp.spaces import Union
+    from .primitives.base import linked_slots
 
-    spaces, heads, copies = Union(), set(), set()
+    slots = {(op.output, k): [] for op in reversed(graph.ops) for k in range(len(op.output.dims))}
+    index = {slot: i for i, slot in enumerate(slots)}
+    exposed = set(graph.loss_inputs + graph.return_inputs)
+    for (t, _), ports in slots.items():
+        if t in exposed:
+            ports.append("0 0 0")
+    axes = {a for t, k in pending for a in t.dims[k].size.axes}
     for op in graph.ops:
         prim = of(op)
+        if any(op.output.dims[k].size.axes & axes for k in prim.copy_axes(op, repeated=True)):
+            return False
         try:
-            groups = prim.axis_links(op)
+            linked = linked_slots(op, prim.axis_links(op))
         except UnlinkedAxes:
-            return set()
-        per_head = prim.spread_heads(op)
-        for group in groups:
-            inputs = [(op.inputs[s[1]], s[2]) for s in group if s[0] == "in"]
-            outputs = [(op.output, s[1]) for s in group if s[0] == "out"]
-            spaces.join(inputs + outputs)
-            if per_head and len(inputs) > 1:       # retained by the contraction, not its summed feature
-                heads.update(outputs)
-        copies.update((op.output, k) for k in prim.copy_axes(op))
-    features = {spaces.find(s) for s in heads} - {spaces.find(s) for s in copies}
-    return {s for s in spaces.parent if spaces.find(s) in features}
+            return False
+        heads = prim.spread_heads(op)
+        for i, x in enumerate(op.inputs):
+            if x.producer is None:
+                continue
+            for k in range(len(x.dims)):
+                group = linked.get(("in", i, k), ())
+                arity = sum(s[0] == "in" for s in group)
+                outputs = sequence(index[op.output, s[1]] for s in group if s[0] == "out")
+                slots[x, k].append(f"{int(i in heads)} {arity} {outputs}")
+    graph_wire = sequence(sequence(ports) for ports in slots.values())
+    requested = sequence(index[slot] for slot in pending)
+    return core.ask(f"param.features {graph_wire} {requested}") == "true"
 
 
 def _data_dims(graph) -> set:
