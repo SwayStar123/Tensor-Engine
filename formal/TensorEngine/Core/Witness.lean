@@ -70,9 +70,9 @@ def conjuncts (c : Cert) : List (String × Bool × String) :=
 
 def all (c : Cert) : Bool := (conjuncts c).all (·.2.1)
 
-/-- One line per conjunct on the certificate's prepared form, read as the strict check reads it (`readings`; or the what-if
-    `whatIf`, where `accepted` never holds): `<name> true|false[: reason]`; `accepted` false where it carries a no-safe
-    trusted value (`Cert.trust`). -/
+/-- One line per conjunct on the certificate's prepared form, read as the strict check reads it (`readings`; or the
+    what-if `whatIf`, where `accepted` never holds): `<name> true|false[: reason]`; `accepted` false where it carries a
+    no-safe trusted value (`Cert.trust`). -/
 def answer (text : String) (whatIf : List String := []) : Except String String := do
   let c := (prepare (← readings text whatIf).2).1
   let lines := (conjuncts c).map fun (name, ok, why) => match name, c.trust with
