@@ -212,6 +212,19 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
              "path = m.Path(folder.name) / 'data'\npath.write_text('a')\n")
     (suite / "test_key.py").write_text(setup + "data = m.File(path)\nm.build_key(data)\n"
                                      "def test_hit(tmp_path, monkeypatch): m.key_hit(tmp_path, monkeypatch, data)\n")
+    (suite / "test_by_path.py").write_text(
+        setup + "import importlib.util\nfrom tests import map_mode, schedule\n"
+        "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_by_path.py'}\n"
+        "spec = importlib.util.spec_from_file_location('aux', m.__file__)\n"
+        "aux = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(aux)\n"
+        "def test_a(): assert aux.scoped(path) == 'a'\n"
+        "def test_b(tmp_path, monkeypatch):\n"
+        "    monkeypatch.setattr(m.disk_cache, 'ROOT', tmp_path)\n"
+        "    monkeypatch.setattr(m.derive_cache, 'MIN_SECONDS', 0)\n"
+        "    shared = m.derive_cache.wrap(aux.through_scope)\n"
+        "    assert shared(path) == 'a' and list(tmp_path.rglob('*.pkl'))\n"
+        "    assert path.relative_to(m.read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads\n"
+        "    path.write_text('edited')\n    aux.scoped.cache_clear()\n    assert shared(path) == 'edited'\n")
     (suite / "test_machinery.py").write_text(
         setup + "from tests import schedule\n"
         "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_machinery.py'}\n"
@@ -292,7 +305,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     modes = sorted(suite.glob("test_w*.py"))
     units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
                 modes[:3] + [suite / f"test_{part}.py" for part in
-                             ("machinery", "scope", "before", "after", "opposite", "load_helper", "use_helper", "override")])
+                             ("by_path", "machinery", "scope", "before", "after", "opposite", "load_helper", "use_helper", "override")])
     rest = ("aliases", "returned_child", "factory_before_restore", "factory", "moved_owner", "replacements", "invalidations", "forked",
             "root_change", "library_reader", "key", "prefix", "resident", "disk", "import", "unknown", "threaded",
             "scoped", "delegated", "raw", "lifetime", "retain", "conflict", "build_child_errors", "patch", "unpatched")
@@ -300,6 +313,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     # A child filling an import-time memo makes the whole collection prefix non-transferable.
     units.update(run("incomplete", [suite / f"test_{case}.py" for case in ("nested", "child", "failure")]))
     assert "docs/cloud_leads/codex_preamble.md" in units["test_scope.py::test_b"]
+    assert "test_by_path.py::test_a" in units and "test_by_path.py::test_b" in units
     assert "test_machinery.py::test_a" in units and "test_machinery.py::test_b" in units
     assert "test_patch.py::test_a" in units and "test_patch.py::test_b" in units
     assert "*" in units["test_build_child_errors.py"]

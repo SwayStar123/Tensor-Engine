@@ -264,10 +264,25 @@ def _underlying(function):
     return function
 
 
+def _source(module, code=None):
+    """Recognize path-loaded helpers even when neither their module name nor sys.modules identifies them."""
+    module = module or ""
+    if module.partition(".")[0] in OWN:
+        return module
+    path = code.co_filename if code else getattr(sys.modules.get(module), "__file__", None)
+    if path and (name := _relative(os.path.abspath(path))):
+        return name.removesuffix(".py").replace("/", ".")
+    return module
+
+
+def _repository_callable(function):
+    return _source(getattr(function, "__module__", None), getattr(function, "__code__", None))
+
+
 def _watch(wrapper, creator=None, finish=None):
     """Keep sight of caches across gc.freeze, and count hits and misses even across cache_clear."""
     function = _underlying(getattr(wrapper, "__wrapped__", None))
-    module = getattr(function, "__module__", "") or ""
+    module = _repository_callable(function)
     internal = {"tests.map_mode", "tests.derive_cache", "tests.read_stamp"}
     if not any(name.split(".", 1)[0] in OWN and name not in internal for name in (module, creator or "")):
         return wrapper
@@ -280,7 +295,7 @@ def _watch(wrapper, creator=None, finish=None):
 
         def filled(*args, **kwargs):
             value = fn(*args, **kwargs)
-            if (type(value).__module__ or "").partition(".")[0] in OWN and derive_cache.memos(type(value)):
+            if derive_cache.memos(type(value)):
                 key = id(value)
                 if key not in _factories:
                     try:
@@ -333,8 +348,8 @@ def _watch_caches():
             fresh = frame.f_globals.get("__name__") == "functools"
             while frame and frame.f_globals.get("__name__") == "functools":
                 frame = frame.f_back
-            wrapper = _watch(wrapper, frame.f_globals.get("__name__") if frame else None,
-                             original if fresh else None)
+            creator = _source(frame.f_globals.get("__name__"), frame.f_code) if frame else None
+            wrapper = _watch(wrapper, creator, original if fresh else None)
         return wrapper
     functools.update_wrapper = updated
 
@@ -588,8 +603,8 @@ def _watch_properties(config):
         return _loading[3] if _loading else None
 
     def owned(prop, obj):
-        module = getattr(_underlying(prop.func), "__module__", "") or ""
-        return type(obj).__module__.partition(".")[0] in OWN or module.partition(".")[0] in OWN
+        module = _repository_callable(_underlying(prop.func))
+        return _source(type(obj).__module__).partition(".")[0] in OWN or module.partition(".")[0] in OWN
 
     def get(prop, obj, owner=None):
         global _loading
