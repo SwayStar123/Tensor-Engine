@@ -2251,7 +2251,7 @@ def _never_selected_rows(model_class, opt):
         traced.apply_multipliers(model, rendered, scale, factors=d.factors, branches=factor_branches(d), derivation=d)
         traced.init_(model, rendered, scale)
         groups = traced.param_groups(model, rendered, scale, base_lr=1e-2, base_eps=1e-8, base_betas=route_flips.BETAS,
-                                     optimizer=opt, reference=traced.bases)
+                                     optimizer=opt, reference=traced.bases, base_steps=(5, 5))
         optimizer = EngineOptimizer(groups)
         x, y = torch.randn(1, 1, route_flips.INPUTS), torch.randint(0, route_flips.CLASSES, (1, 1))
         w0, selected = route_flips.router_weight(model).detach().clone(), set()
