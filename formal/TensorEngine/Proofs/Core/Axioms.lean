@@ -17,6 +17,7 @@ import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NetsorTrainKink
+import TensorEngine.Proofs.Core.NetsorFrame
 import TensorEngine.Proofs.Core.NetsorGrad
 import TensorEngine.Proofs.Core.NetsorSlices
 import TensorEngine.Proofs.Core.NetsorStream
@@ -416,6 +417,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms compile_sound
 #print axioms compile_width
 #print axioms compile_slices
+#print axioms frame_law
+#print axioms Inputs.Data.slices_law
 #print axioms CompileSound.conditioned
 #print axioms compile_realized
 #print axioms Projection.rows_law
