@@ -1434,6 +1434,11 @@ class Primitive:
         those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
         raise NotImplementedError(f"{self.kind}: dependence")
 
+    def target_dims(self, op: Op) -> tuple[Dim, ...]:
+        """The dims its output is indexed by besides the ones it sums over (a mix's targets).
+        Top: none, no op counts a target beyond its own dims."""
+        return ()
+
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
         (`Dependence.averaged`); a `graph.SUMMED` count is included in `rules.summed_dims`."""
