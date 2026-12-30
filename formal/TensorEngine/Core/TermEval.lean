@@ -441,6 +441,13 @@ def nodeOk (n : Nat) : Bool := match t.nd n, t.val n with
     act.ok v axes && act.reads.all ls.contains && (t.labelsOf a).all fun l => axes.contains l || ls.contains l
   | _, _ => false
 
+/-- Each op input's node, its supplied leaves and its draws, in node order. -/
+def inputNodes : List Nat := (List.range t.term.nodes.size).filter fun n => (t.nd n) matches .input ..
+def suppliedNodes : List Nat := (List.range t.term.nodes.size).filter fun n => match t.nd n, t.val n with
+  | .leaf _, .param | .leaf _, .factor | .leaf _, .buffer => true
+  | _, _ => false
+def drawNodes : List Nat := (List.range t.term.nodes.size).filter fun n => (t.nd n) matches .draw _
+
 def evaluable : Bool :=
   t.vals.size == t.term.nodes.size && t.term.root + 1 == t.term.nodes.size &&
     (List.range t.term.nodes.size).all fun n =>
@@ -451,6 +458,33 @@ def evaluable : Bool :=
           | .input i _, .input j _ => i != j || n == m
           | _, _ => true
 
-end Valued
+/-- Every coordinate of the box over the labels `ls`, row-major. -/
+def box (ext : Nat → Nat) : List Nat → List (List Nat)
+  | [] => [[]]
+  | l :: ls => (List.range (ext l)).flatMap fun k => (box ext ls).map (k :: ·)
+
+/-- The row-major offset of the coordinates `xs` in the box over `ls`. -/
+def offset (ext : Nat → Nat) (ls xs : List Nat) : Nat :=
+  (ls.zip xs).foldl (fun acc (l, x) => acc * ext l + x) 0
+
+/-- `f` over node `n`'s label box, row-major: exact for `valuesWith` and `cotangentsWith`, `nodeOk` making each node
+    read only its own labels. -/
+def tabulate (t : Valued) (ext : Nat → Nat) (n : Nat) (f : Tensor α) : Array α :=
+  ((box ext (t.labelsOf n)).map fun xs => f (Coord.put (fun _ => 0) (t.labelsOf n) xs)).toArray
+
+/-- Node `n`'s table as a tensor. -/
+def lookup (t : Valued) (ext : Nat → Nat) (n : Nat) (table : Array α) : Tensor α :=
+  fun c => table.getD (offset ext (t.labelsOf n) ((t.labelsOf n).map c)) 0
+
+/-- A node's instruction, naming a `co` node's function. -/
+def Node.tag : Node → String
+  | .input .. => "input" | .leaf _ => "leaf" | .masked => "masked" | .slot _ => "slot" | .ein .. => "ein"
+  | .co _ fn _ => s!"co {fn}" | .red .. => "red" | .sel .. => "sel" | .move .. => "move" | .fold .. => "fold"
+  | .shape .. => "shape" | .pred .. => "pred" | .table .. => "table" | .stop .. => "stop" | .draw _ => "draw"
+  | .recur .. => "rec" | .opaque .. => "opaque"
+
+/-- Why `evaluable` refuses: the first node `nodeOk` refuses, else its structure. -/
+def Valued.refusal (t : Valued) : String :=
+  s!"not evaluable: {(((List.range t.term.nodes.size).find? (!t.nodeOk ·)).map (Node.tag ∘ t.nd)).getD "its structure"}"
 
 end TensorEngine.Core.Term

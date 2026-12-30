@@ -1278,6 +1278,7 @@ def line (c : Cert) (l : String) : Except String Cert := do
       | _ => throw "a decided line: name, how and at most one op list"
     pure { c with graph := c.graph ++ [l], decided := c.decided ++ [(premise, how)],
                   decidedOps := c.decidedOps ++ [(premise, ops)] }
+  | "wit" :: _ => pure { c with graph := c.graph ++ [l] }   -- an op's term witness (`Core/TermBind.lean` reads it)
   | ts => throw s!"bad certificate line {ts.take 3}"
 
 def parse (text : String) : Except String Cert := do
