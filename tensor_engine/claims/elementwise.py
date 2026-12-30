@@ -933,26 +933,26 @@ MUL_DELTA = Claim(
   (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (da i) (db i))
   (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (a i) (db i) * Ops.mulElem (da i) (db i)),
   (Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))
-      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)) ∧
+      ≤ ⟪Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))⟫ ∧
     Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))
-      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)) ∧
+      ≤ ⟪Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))⟫ ∧
     Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))
-      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+      ≤ ⟪Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))⟫) ∧
   (∀ (κ : ℝ) (hp_product_change_moments : 0 < κ)
     (hp_product_change_moments : κ * Ops.meanSquare n da * Ops.meanSquare n b
       ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))),
     κ * Ops.meanSquare n da * Ops.meanSquare n b
-      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+      ≤ ⟪Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))⟫) ∧
   (∀ (κ : ℝ) (hp_product_change_moments : 0 < κ)
     (hp_product_change_moments : κ * Ops.meanSquare n a * Ops.meanSquare n db
       ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))),
     κ * Ops.meanSquare n a * Ops.meanSquare n db
-      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+      ≤ ⟪Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))⟫) ∧
   ∀ (κ : ℝ) (hp_product_change_moments : 0 < κ)
     (hp_product_change_moments : κ * Ops.meanSquare n da * Ops.meanSquare n db
       ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))),
     κ * Ops.meanSquare n da * Ops.meanSquare n db
-      ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))
+      ≤ ⟪Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))⟫
 """,
     ),
 )
@@ -1019,8 +1019,8 @@ ADD_BOUND = Claim(
         conditions=(NONCANCELLING_CHANGE_TERMS.name,),
         lean="""
 ∀ (n : ℕ) (x y : Fin n → ℝ) (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, x i * y i),
-  Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i)) ∧
-    Ops.meanSquare n y ≤ Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i))
+  Ops.meanSquare n x ≤ ⟪Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i))⟫ ∧
+    Ops.meanSquare n y ≤ ⟪Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i))⟫
 """,
     ),
 )

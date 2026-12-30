@@ -5,6 +5,7 @@ the release checks it current (`--check`)."""
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS
 from tensor_engine.claims.core import Bounds
+from tensor_engine.claims.kinds import KINDS
 from tests.lean_runner import failure, lake, requires_lean
 from tools import formalization_map as fm
 from tools.coefficient_certificates import CERTIFIED as COEFFICIENTS
@@ -12,6 +13,15 @@ from tensor_engine.claims.tp4_fixture import CERTIFIED
 import pytest
 
 NO_TOTAL = frozenset()
+
+
+def _sided(monkeypatch, claim, bounds, **changes):
+    """``claim`` with ``changes``, credited with the side ``bounds`` as if its Lean statement showed it (`KINDS`)."""
+    from dataclasses import replace
+    out = replace(claim, credit=bounds is not None, **changes)
+    if bounds is not None:
+        monkeypatch.setitem(KINDS, f"{out.name}_identity", bounds.value)
+    return out
 
 
 def _flagged_assumption_names():
@@ -96,7 +106,7 @@ def test_a_claim_only_listed_or_guarded_is_not_rule_bridged():
                                  total=NO_TOTAL) == "named"
 
 
-def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge():
+def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge(monkeypatch):
     """Resting on hypotheses no use discharges or witnessed by a zero or draw-independent history: conditional;
     otherwise concluding one side only: one-sided. Demoted from every engine bridge (read by a rule, about the rule
     model, credited via use)."""
@@ -104,7 +114,7 @@ def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge():
     from tensor_engine.claims import LINEAR_INIT_FORWARD, RULE_MODEL_MLP2_REAL as claim
     from tensor_engine.claims.core import GRADIENT_INDEPENDENCE, Bounds, History
     read = claim_readers.readers()[LINEAR_INIT_FORWARD.name]
-    assert fm.claim_category(replace(LINEAR_INIT_FORWARD, name="unconditional_linear", bounds=Bounds.UPPER),
+    assert fm.claim_category(_sided(monkeypatch, LINEAR_INIT_FORWARD, Bounds.UPPER, name="unconditional_linear"),
                              "Linear", read, total=NO_TOTAL) == "one-sided"
     # a reading declared one-sided (terms_kind) on the side its conclusion proves keeps its bridge
     from tensor_engine.claims import NORMALIZED_UPDATE_OPERATOR as floor
@@ -112,11 +122,15 @@ def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge():
     assert fm.claim_category(replace(floor, name="unconditional_floor"), "GrownMap", ("rules.grown_operator",),
                              total=NO_TOTAL) == "rule"
     about_model = {f"TensorEngine.{t}" for t in claim.theorems()}
-    exact = replace(claim, bounds=Bounds.EXACT, conditional_on=(), witness=None)
+    unconditional = {"conditional_on": (), "witness": None}
+    exact = _sided(monkeypatch, claim, Bounds.EXACT, **unconditional)
     assert fm.claim_bridge(claim, "RuleCheck", (), about_model, total=NO_TOTAL) == ("conditional", False)
     assert fm.claim_bridge(exact, "RuleCheck", (), about_model, total=NO_TOTAL) == ("rule model", False)
-    for change, bridge in (({"bounds": Bounds.LOWER}, "one-sided"), ({"bounds": Bounds.UPPER}, "one-sided"),
-                           ({"conditional_on": (GRADIENT_INDEPENDENCE,)}, "conditional"),
+    for one_side in (Bounds.LOWER, Bounds.UPPER):
+        assert fm.claim_bridge(_sided(monkeypatch, claim, one_side, **unconditional), "RuleCheck", (), about_model,
+                               total=NO_TOTAL) == ("one-sided", False)
+    exact = _sided(monkeypatch, claim, Bounds.EXACT, **unconditional)
+    for change, bridge in (({"conditional_on": (GRADIENT_INDEPENDENCE,)}, "conditional"),
                            ({"witness": History.ZERO}, "conditional"),
                            ({"witness": History.DRAW_INDEPENDENT}, "conditional")):
         assert fm.claim_bridge(replace(exact, **change), "RuleCheck", (), about_model,
@@ -125,8 +139,9 @@ def test_a_conditional_or_one_sided_claim_never_takes_an_engine_bridge():
         ("rule model", False)
     uses = fm.Uses({f"TensorEngine.{t}": ("P", 1, ["rule"]) for t in claim.theorems()}, {}, {"P": "RuleCheck"})
     assert fm.claim_bridge(claim, "RuleCheck", (), set(), uses, total=NO_TOTAL) == ("conditional", True)
-    assert fm.claim_bridge(replace(exact, bounds=Bounds.UPPER), "RuleCheck", (), set(), uses,
+    assert fm.claim_bridge(_sided(monkeypatch, claim, Bounds.UPPER, **unconditional), "RuleCheck", (), set(), uses,
                            total=NO_TOTAL) == ("one-sided", True)
+    exact = _sided(monkeypatch, claim, Bounds.EXACT, **unconditional)
     assert fm.claim_bridge(exact, "RuleCheck", (), set(), uses, total=NO_TOTAL) == ("rule", True)
 
     # a proof serving only demoted roots (AdamPositions under an undeclared root) serves demoted, whatever the claim
@@ -159,9 +174,8 @@ def test_use_credit_prefers_engine_roots_then_applied_lemmas_then_demoted_roots(
 @pytest.mark.parametrize("bounds", [None, Bounds.EXACT, Bounds.UPPER])
 def test_a_claim_lean_finds_one_sided_must_declare_it(tmp_path, monkeypatch, bounds):
     """The map's cross-check of `Claim.bounds` against Lean's `one-sided-root` verdict."""
-    from dataclasses import replace
     from tensor_engine.claims import LINEAR_INIT_FORWARD, RULE_MODEL_GRAPH_SOUND
-    claim = replace(LINEAR_INIT_FORWARD, bounds=bounds)
+    claim = _sided(monkeypatch, LINEAR_INIT_FORWARD, bounds)
     monkeypatch.setattr(fm, "CLAIMS", {c.name: c for c in (claim, RULE_MODEL_GRAPH_SOUND)})
     dump = tmp_path / "deps.txt"
     dump.write_text("".join(f"one-sided-root TensorEngine.{c.theorems()[0]}\n"
@@ -205,9 +219,8 @@ def test_a_special_case_equality_does_not_make_a_coherent_bound_exact():
 
 
 def test_undeclared_bounds_take_no_engine_bridge_unless_lean_finds_the_claim_total(monkeypatch):
-    from dataclasses import replace
     from tensor_engine.claims import LINEAR_INIT_FORWARD
-    claim = replace(LINEAR_INIT_FORWARD, bounds=None)
+    claim = _sided(monkeypatch, LINEAR_INIT_FORWARD, None)
     assert claim.bounds is None and not claim.one_sided
     for bridge in fm.ENGINE:
         assert fm._demoted(claim, bridge, NO_TOTAL) == fm.UNDECLARED
@@ -231,7 +244,7 @@ def test_undeclared_bounds_take_no_engine_bridge_unless_lean_finds_the_claim_tot
     assert fm.claim_bridge(claim, "Linear", (), model_roots, total=total) == (fm.MODEL_BRIDGE, False)
     assert fm.claim_bridge(claim, "Linear", (), set(), uses, total=total) == ("rule", True)
     assert fm.demoted_roots(total) == {}
-    assert fm._demoted(replace(claim, bounds=Bounds.UPPER), "rule", total) == fm.ONE_SIDED
+    assert fm._demoted(_sided(monkeypatch, claim, Bounds.UPPER), "rule", total) == fm.ONE_SIDED
 
 
 _STATEMENTS = {     # theorem -> its `hypothesis` (kind, text) and `conclusion` (head) lines
@@ -246,9 +259,9 @@ _STATEMENTS = {     # theorem -> its `hypothesis` (kind, text) and `conclusion` 
 }
 
 
-def _statement_claim(name, *theorems, bounds=None):
+def _statement_claim(name, *theorems, credit=False):
     from types import SimpleNamespace
-    return SimpleNamespace(name=name, bounds=bounds, theorems=lambda: list(theorems),
+    return SimpleNamespace(name=name, credit=credit, theorems=lambda: list(theorems),
                            scaling_theorem=f"{name}_scaling_holds")
 
 
@@ -286,17 +299,16 @@ def test_a_claim_is_total_when_no_theorem_restricts_an_input_and_each_concludes_
     for stale in ("empty", "absent"):                               # a root with no conclusion line, or not in the dump
         with pytest.raises(ValueError, match="stale dump"):
             fm.not_total(_statement_claim(stale, stale), statements)
-    declared = _statement_claim("declared", "plain", bounds=Bounds.UPPER)      # a declaration is never overridden
+    declared = _statement_claim("declared", "plain", credit=True)      # a credited claim is never total
     monkeypatch.setattr(fm, "CLAIMS", claims | {"declared": declared})
     assert fm.total_claims(statements) == {"p", "scaled"}
 
 
-def test_a_claim_resting_on_a_stated_is_conditional():
+def test_a_claim_resting_on_a_stated_is_conditional(monkeypatch):
     """`stated_conditions` from the claims' `rests`: no evidence discharges; claims it ``references`` (not checked to
     cover the use), ``irreducible`` or a ``check`` leave the claims they name conditional; a regime does too
     (`lean_credit.own_conditions`)."""
     import ast
-    from dataclasses import replace
     from types import SimpleNamespace
     from tensor_engine.claims import FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM, WEIGHT_DECAY_EQUILIBRIUM
     visitor = fm._StatedCalls("m", {})
@@ -316,7 +328,7 @@ D = Stated("checked", "s", check="validate.x")
     # in the engine: a claim's `rests` (decay equilibrium, grown-map near identity); by a regime
     for claim in (WEIGHT_DECAY_EQUILIBRIUM, FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM):
         assert fm.conditions(claim), claim.name
-        assert fm._demoted(replace(claim, bounds=Bounds.EXACT), "rule", NO_TOTAL) == fm.CONDITIONAL, claim.name
+        assert fm._demoted(_sided(monkeypatch, claim, Bounds.EXACT), "rule", NO_TOTAL) == fm.CONDITIONAL, claim.name
 
 
 def test_only_generated_modules_take_the_certificate_category():
@@ -344,10 +356,10 @@ def test_every_lean_file_has_an_area():
     assert areas["TensorEngine.Rules.Model"] == "RuleModel" and areas["TensorEngine.Ops.Norm"] == "Ops"
 
 
-def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_bridged():
+def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_bridged(monkeypatch):
     from dataclasses import replace
     from tensor_engine.claims import SDE_GRADIENT_NOISE
-    claim = replace(SDE_GRADIENT_NOISE, bounds=Bounds.EXACT)
+    claim = _sided(monkeypatch, SDE_GRADIENT_NOISE, Bounds.EXACT)
     assert fm.claim_bridge(claim, "Schedules", set(), set(), total=NO_TOTAL) == ("cited", False)
     about_model = {f"TensorEngine.{t}" for t in claim.theorems()[:1]}
     assert fm.claim_bridge(claim, "Schedules", set(), about_model, total=NO_TOTAL) == ("rule model", False)

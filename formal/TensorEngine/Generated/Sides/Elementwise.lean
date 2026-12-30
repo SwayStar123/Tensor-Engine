@@ -167,6 +167,34 @@ def mul_backward_identity_sides : Prop :=
     (hp_gradient_independence_the_init_weights_independent_of_the_changes_reaching_them_gia_ : IndepFun DY B volume),
     Pinned.read (∫ ω, (Ops.mulElem (DY ω) (B ω)) ^ 2) = (∫ ω, (DY ω) ^ 2) * ∫ ω, (B ω) ^ 2
 
+/-- `mul_delta_lower` with the quantity its reading is about marked. -/
+def mul_delta_lower_sides : Prop :=
+  ∀ (n : ℕ) (a b da db : Fin n → ℝ)
+    (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (a i) (db i))
+    (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (da i) (db i))
+    (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (a i) (db i) * Ops.mulElem (da i) (db i)),
+    (Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))
+        ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+      Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))
+        ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i))) ∧
+      Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))
+        ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)))) ∧
+    (∀ (κ : ℝ) (hp_product_change_moments : 0 < κ)
+      (hp_product_change_moments : κ * Ops.meanSquare n da * Ops.meanSquare n b
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (b i))),
+      κ * Ops.meanSquare n da * Ops.meanSquare n b
+        ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)))) ∧
+    (∀ (κ : ℝ) (hp_product_change_moments : 0 < κ)
+      (hp_product_change_moments : κ * Ops.meanSquare n a * Ops.meanSquare n db
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (a i) (db i))),
+      κ * Ops.meanSquare n a * Ops.meanSquare n db
+        ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)))) ∧
+    ∀ (κ : ℝ) (hp_product_change_moments : 0 < κ)
+      (hp_product_change_moments : κ * Ops.meanSquare n da * Ops.meanSquare n db
+        ≤ Ops.meanSquare n (fun i => Ops.mulElem (da i) (db i))),
+      κ * Ops.meanSquare n da * Ops.meanSquare n db
+        ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)))
+
 /-- `add_forward_identity` with the quantity its reading is about marked. -/
 def add_forward_identity_sides : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
@@ -176,6 +204,12 @@ def add_forward_identity_sides : Prop :=
       Pinned.read (∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2) = (∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ∧
     (∀ (hr_memlp_two : MemLp X 2 volume), ∀ (hp_orthogonal_addends : ∫ ω, X ω = 0),
       Pinned.read (∫ ω, (Ops.offsetBy (X ω) c) ^ 2) = (∫ ω, (X ω) ^ 2) + c ^ 2)
+
+/-- `add_bound_lower` with the quantity its reading is about marked. -/
+def add_bound_lower_sides : Prop :=
+  ∀ (n : ℕ) (x y : Fin n → ℝ) (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, x i * y i),
+    Ops.meanSquare n x ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i))) ∧
+      Ops.meanSquare n y ≤ Pinned.read (Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i)))
 
 /-- `gain_forward_identity` with the quantity its reading is about marked. -/
 def gain_forward_identity_sides : Prop :=

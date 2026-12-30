@@ -575,6 +575,8 @@ class Claim:
                             f"{self.term_constants}")
         if self.terms_kind in TERMS_BOUNDS and not self.credit:
             raise ValueError(f"claim {self.name}: a {self.terms_kind!r} terms_kind is read as a bound: credit it")
+        if self.lower is not None and sides.OPEN not in self.lower.lean:
+            raise ValueError(f"claim {self.name}: its lower statement marks no quantity, so Lean derives no lower side")
         if circular := sorted(set(self.discharges) & self.premises):
             raise ValueError(f"claim {self.name}: cannot discharge {circular}, a premise of its own reading")
 

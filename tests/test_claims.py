@@ -25,7 +25,7 @@ from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT
 from tensor_engine.claims import sides
 from tensor_engine.claims.core import DRAW_INDEPENDENT_HISTORY, GRADIENT_INDEPENDENCE, History
 from tensor_engine.claims.kinds import KINDS
-from tests.lean_runner import ALLOWED_AXIOMS, LAKE, failure, lake, lean_file, requires_lean
+from tests.lean_runner import ALLOWED_AXIOMS, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
 from tools import formalization_map as fm
 from tools.lean_import_closure import reachable_project_modules
