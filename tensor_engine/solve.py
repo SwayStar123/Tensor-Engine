@@ -56,7 +56,7 @@ from collections import ChainMap, Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
-from typing import Annotated, NamedTuple
+from typing import Annotated, NamedTuple, TypeVar
 
 import copy
 import itertools
@@ -8088,10 +8088,13 @@ class Unsettled(DerivationError):
         return Unsettled, (self.unsettled,)
 
 
-def _settled(d: Derivation, unsettled: bool) -> Derivation:
-    """``d``, refused (`Unsettled`) where it did not settle unless the caller reads `Derivation.settled` itself."""
+_Reading = TypeVar("_Reading", Derivation, _EvalContext)
+
+
+def _settled(d: _Reading, unsettled: bool) -> _Reading:
+    """The derivation or sweep, refused unless it settled or the caller checks settledness itself."""
     if not (unsettled or d.settled):
-        raise Unsettled(d.unsettled)
+        raise Unsettled(tuple(d.unsettled))
     return d
 
 
@@ -9357,6 +9360,17 @@ def _refused(ctx: _EvalContext, issues: list[str]) -> InvalidState:
             return InvalidState(why)
         tensors |= found
     return BoxDiverges(why, frozenset(tensors))
+
+
+def initial_scales(d: Derivation, scales: dict[str, ParamScales]) -> tuple[dict[str, Mono], list[Violation]]:
+    """The executed init snapshot, including the obligations of zero writes read at their grown proxies.
+    Unlike a literal onset state, a proxy needs the trained start from the same sweep as the value."""
+    if not d.assumptions.grown_starts:
+        return forward_scales(d, scales, d.assumptions)
+    ctx, fwd, *_ = _sweep(d.graph, scales, d.assumptions, d.evaluated_factors)
+    failed = _settled(ctx, False).failed_rows()
+    return ({t.name: value for t, value in fwd.items()},
+            list(dict.fromkeys(v for t in fwd for v in failed.get(("forward", t.name), ()))))
 
 
 def forward_scales(d: Derivation, scales: dict[str, ParamScales], a: Assumptions,

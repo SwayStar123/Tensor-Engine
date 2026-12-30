@@ -43,7 +43,7 @@ from .primitives.base import Moments, Primitive, weight_std
 from .primitives.route import Run
 from .provenance import copy_sum_sites, correlated_operands, init_provenance, scoped
 from .scalar_maps import ScalarMap, scalar_maps
-from .solve import Derivation, _growth_limits, forward_scales, require_ray_domain, resolve_assumptions
+from .solve import Derivation, _growth_limits, initial_scales, require_ray_domain, resolve_assumptions
 from .torch_bridge import param_groups as bridge_param_groups
 from .errors import DerivationError
 
@@ -135,7 +135,7 @@ class InitReading:
             if rule is not None:
                 scales[name] = replace(s, sigma=None if rule.init_std is None else rule.init_std + rule.multiplier)
         executed = replace(d, graph=model.graph, evaluated_factors=model.factor_scales)
-        return forward_scales(executed, scales, d.assumptions)
+        return initial_scales(executed, scales)
 
     def forward_scale(self, name: str) -> Mono | None:
         """A zero-init weight's grown scale is an upper bound, not its literal init."""

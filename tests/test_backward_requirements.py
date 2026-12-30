@@ -948,3 +948,10 @@ def test_first_step_checks_a_zero_writers_proxy_against_the_trained_start(layout
     steps = step_constants(model, ADAM, batch=4, seq_len=2, betas=DEFAULT_BETAS)
     assert {(writer, 0), (writer, 1), ("merge", 0)} <= steps.params.keys()
     assert {name for name, _ in steps.params} == graph.params.keys()
+    if layout == "readout":
+        from tensor_engine.errors import FirstStepRefused
+        # The trained projection is for the write bound alone. A changed init still invalidates its gate.
+        rule = model.rules["W_in"]
+        model.rules["W_in"] = replace(rule, init_std=rule.init_std + Mono.of(outer=1))
+        with pytest.raises(FirstStepRefused, match="input of act"):
+            step_constants(model, ADAM, batch=4, seq_len=2, betas=DEFAULT_BETAS)

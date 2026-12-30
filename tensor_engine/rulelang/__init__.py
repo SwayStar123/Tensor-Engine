@@ -529,10 +529,10 @@ class RuleSet:
         return _requires(self.forward) or _requires(self.delta)
 
     @lru_cache(maxsize=512)
-    def variant_domain(self, grown: bool) -> bool:
+    def variant_domain(self, grown: bool, shared: bool) -> bool:
         """A forward obligation that may depend on consumer-specific bindings not replayed by the LP."""
         from ..rules import ParamScales
-        if grown and _requires(self.delta):  # frozen consumer: the grown contribution also calls delta
+        if grown and _requires(self.delta) and not (shared and _covered_grown(self.delta)):
             return True
         if not _requires(self.forward):
             return False
@@ -579,6 +579,35 @@ def linear_reduction(name: str, size, coherent: bool = False) -> RuleSet:
     init = Sum(X, SumGains(size, "independent"), K)
     return RuleSet(name, forward=If(INIT_COHERENT, Sum(X, coherent_split(size), K), init) if coherent else init,
                    delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(size, "aligned"), K)), backward=(Sum(G, K),))
+
+
+def _covered_grown(delta):
+    """Does the logged shared update impose every obligation of the synthetic grown call?
+
+    The latter has no input changes, so a bound on a Change has no terms. Otherwise require
+    unconditional evaluation (Do and Cat evaluate all children) and expressions over just the
+    identical bindings: both calls have a parameter, the same sigma, and mu = the live update.
+    Refuse unknown controls, dependencies and effects rather than comparing values at a point.
+    """
+    unconditional, pending = set(), [delta]
+    while pending:
+        node = pending.pop()
+        if node not in unconditional:
+            unconditional.add(node)
+            if isinstance(node, (Do, Cat)):
+                pending.extend(children(node))
+    expressions = []
+    for node in _nodes(delta):
+        if isinstance(node, Regime) and node.saturates:
+            return False
+        if isinstance(node, Require) and not isinstance(node.e, Change):
+            if node not in unconditional:
+                return False
+            expressions.extend((node.e, node.bound))
+    return all(isinstance(n, (Unit, Cat, Sum, Sub, If, Absent, And, Or, Not))
+               or isinstance(n, Var) and n.name in ("sigma", "mu")
+               or isinstance(n, Flag) and n.name == "has_param"
+               for n in _nodes(*expressions))
 
 
 def _requires(root):
