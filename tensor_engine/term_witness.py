@@ -163,7 +163,7 @@ def _root(interp, defn, tensor):
 
 def _shapes(graph) -> tuple[list, list]:
     """Each regrouping (`Radix`) of a term, as the dims of its row-major index and of its outputs (their sizes' products
-    are equal at every executable shape), and each dim-free label's extent expression."""
+    are equal at every executable shape), and each dim-free label's extent expression (its own, or a broadcast's)."""
     groups, extents = [], []
     for op in graph.ops:
         defn = term_for(primitives.of(op), op)
@@ -172,6 +172,8 @@ def _shapes(graph) -> tuple[list, list]:
                 axes, outs = _physical(t.ix.axes), _physical(t.ix.outs)
                 if all(lab.dim is not None for lab in (*axes, *outs)):
                     groups.append(([lab.dim.name for lab in axes], [lab.dim.name for lab in outs]))
+            if isinstance(t, term.Move) and isinstance(t.ix, term.Bc):
+                extents.append(t.ix.extent)
             extents += [lab.extent for lab in t.labels if lab.dim is None and isinstance(lab.extent, tuple)]
     return groups, extents
 
