@@ -1618,8 +1618,9 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   original table entries (`Projection.entry`), including literal-size lookups. Completing the projections
   with the orthogonal Gaussian coordinates gives the tape's full iid law (`Projection.pack_law`).
   `limitOps_atInputs` gives positive limiting mean square of the marked original forward term at
-  the solved point. Layout alignment is trusted. The cut requires unit factor bases and given zero
-  pins for its variable exponents, so its values are fixed across pin-respecting LP comparisons.
+  the solved point. Layout alignment is trusted. Factor bases are known nonzero rationals carried
+  exactly (`Inputs.Data.factor_leaf`). The cut requires given zero pins for its variable exponents,
+  so its values are fixed across pin-respecting LP comparisons.
   No training or width-row claim for the fixed subgraph.
 - [x] `Netsor.compile_width` guards the bound label, loop and count data on the solve ray. In the representative
   tape's forward and VJP environments, rate-one labels have extent n and rate-zero labels have unchanged extent
