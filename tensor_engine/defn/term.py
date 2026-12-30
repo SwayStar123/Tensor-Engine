@@ -173,9 +173,7 @@ def bind_axes(layout, dims, features, b=B, p=P, *, pairwise=False, tag="", count
             if (pos != p or counted) and (is_mono(entry) or isinstance(entry, int)):
                 pos = Label(pos.name, POSITION, count=entry if is_mono(entry) else ONE,
                             extent=entry if isinstance(entry, int) else "infer", width=pos.width)
-            if isinstance(entry, Label):
-                pos = entry
-            elif pairwise and i == 2:
+            if pairwise and i == 2:
                 pos = Label("key", KEY, extent=pos.extent)
             if tag:
                 pos = Label(pos.name + tag, pos.sort, count=pos.count, extent=pos.extent, width=pos.width)

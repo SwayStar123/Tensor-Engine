@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
-from weakref import WeakKeyDictionary, WeakSet, WeakValueDictionary
 
 
 class _Scope:
@@ -100,31 +99,8 @@ def read(owner, key):
         state.keys.add((id(owner), key))
 
 
-# Direct graph builders run outside a reading scope. Their provisional checks never feed solver admission.
-_building = WeakKeyDictionary()
-_watched = WeakValueDictionary()
-
-
-def checked_sequences(counts):
-    if counts not in _building:
-        _building[counts] = WeakSet()
-    return _building[counts]
-
-
-def watch_sequence(source, counts):
-    """Expire the construction cache on edits to a checked wire, producer or layout declaration."""
-    op = source.producer
-    owners = () if op is None else (op, op.attrs, op.param)
-    for owner in (source, counts, counts.position_extents, *owners):
-        if owner is not None:
-            _watched[id(owner)] = owner
-
-
 def invalidate(owner=None, key=None):
     """On a graph edit discard derived facts. Keep bindings across writes of unread refresh metadata."""
-    if _watched and (owner is None or id(owner) in _watched):
-        _building.clear()
-        _watched.clear()
     state = _current.get()
     if state is None or owner is not None and id(owner) not in state.objects:
         return

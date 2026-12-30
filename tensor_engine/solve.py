@@ -6226,10 +6226,8 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
 
 
 def _check_admitted(graph: Graph, zero: frozenset[str]) -> None:
-    """Recheck bound pair axes and stream maps on the graph being solved."""
-    from .defn.layout import require_pair_layouts
+    """Refuse a stream map not admitted where it sits (`roles.map_refusal`)."""
     from .roles import map_refusal
-    require_pair_layouts(graph)
     for op in graph.ops:
         if why := map_refusal(graph, op, zero):
             raise DerivationError(f"{op.output.name}: {why}")
@@ -9619,9 +9617,6 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
         stated.append(BLOCKS_FIT)
     if index_maps.rests_on_counts(graph, _branched(graph)):
         stated.append(EXTENTS_AT_LEAST_ONE)
-    if any(op.pair_slots for op in graph.ops):
-        from .defn.layout import DENSE_SEQUENCES
-        stated.append(DENSE_SEQUENCES)
     return tuple(dict.fromkeys(stated))
 
 

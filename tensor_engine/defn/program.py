@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from .. import core
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Dim, conv_extent, parameter_axes
@@ -46,7 +47,7 @@ class Reading:
     materialize: bool = False
     carriers: frozenset = frozenset()
     domain: Callable | None = None
-    sequences: tuple[tuple[str, ...], ...] = ()  # physical position roles of dense sequence operands
+    sequences: tuple[str | None, ...] = ()  # the role each operand's full sequence axis takes in the emitted op
 
     @property
     def source(self):
@@ -65,10 +66,9 @@ class Reading:
                 return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
         values = {}
         resources = set()
-        from .layout import dense_sequence, sequence_layout, sequence_sources
         number = 0
 
-        def apply(cell, axes=()):
+        def apply(cell, role=None):
             nonlocal number
             if cell in values:
                 return values[cell]
@@ -80,25 +80,19 @@ class Reading:
                 require(0 <= t.index < len(inputs), t, f"input {t.index}")
                 x = inputs[t.index]
                 require(graph.tensors.get(x.name) is x and x.dims == dims(t), t, "matching graph input dimensions")
-                position = term.P
-                if axes:
-                    position = term.Label("position", axes[0], count=graph.counts.seq)
+                position = term.P if role is None else term.Label("position", role, count=graph.counts.seq)
                 require(placed(x, t, position), t, "one label per recorded physical input axis")
-                return x  # Input placement is checked per edge, not cached across different roles.
+                return x  # not cached: each edge binds its own role
             require(cell.build is not None, t, "a tensor carrier or a registered table contract")
-            carry = (axes == (term.KEY,) and len(cell.operands) == 1
-                     and all(a.node.labels == t.labels for a in cell.operands))
-            if cell.sequences:
-                from .. import core
-                xs = tuple(apply(a, roles) for a, roles in zip(cell.operands, cell.sequences, strict=True))
-                for x, roles in zip(xs, cell.sequences, strict=True):
-                    # A pair was checked on its producing edge; ordinary sequence ports need their own domain.
-                    if len(roles) == 1:
-                        dense_sequence(x, t, graph.counts)
-                    require(core.available() and x.physical_layout == sequence_layout(graph.counts.seq, roles, x.dims),
-                            t, "a verified sequence position for this contraction")
-            else:
-                xs = tuple(apply(a, axes if carry else ()) for a in cell.operands)
+            # A coordinatewise map passes its consumer's role on to its operand's sequence axis.
+            carried = (role,) if role == term.KEY and [a.node.labels for a in cell.operands] == [t.labels] else ()
+            roles = cell.sequences or carried or (None,) * len(cell.operands)
+            xs = tuple(apply(a, r) for a, r in zip(cell.operands, roles, strict=True))
+            for x, r in zip(xs, roles):
+                # The emitted op counts the graph's full sequence on this axis, as its builder's default does.
+                require(r is None or core.available() and x.physical_layout == ("batch", graph.counts.seq, *x.dims)
+                        and (x.name, 1) not in graph.counts.position_extents, t,
+                        "a verified full sequence position for this contraction")
             if cell.resource is not None:
                 require(cell.resource not in resources, t, "a joint action law for a repeated parameter or draw")
                 resources.add(cell.resource)
@@ -137,15 +131,10 @@ class Reading:
                 operands = list(cell.operands)
                 operands[i], = operands[i].operands
                 wire = replace(cell, operands=tuple(operands))
-            require(op.inputs == xs and y.dims == dims(t) and agrees(wire, actual, op, key_role=carry),
+            require(op.inputs == xs and y.dims == dims(t) and agrees(wire, actual, op),
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
-            if cell.sequences:
-                from .layout import result_placement
-                kept = [l for l in actual.labels if l.sort in (term.POSITION, term.KEY)]
-                y.layout = sequence_layout(graph.counts.seq, kept, y.dims)
-                y.placement = result_placement(op, definition, bind_keys=True)
             values[cell] = y
             return y
 
@@ -153,7 +142,6 @@ class Reading:
         before = len(graph.ops)
         params, tensors, uses = graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
         readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
-        token = sequence_sources.set(set())
         try:
             y = apply(self)
             # A chart checks its original execution first. Also certify any folded arithmetic
@@ -166,8 +154,6 @@ class Reading:
             for op, attrs, pairs in readers:
                 op.attrs, op.own_pairs = attrs, pairs
             raise
-        finally:
-            sequence_sources.reset(token)
 
 
 def _source_scales(root):

@@ -24,15 +24,15 @@ def _frames(ix):
     return tuple(tuple(_extent(n) for n in frame) for frame in ix.frames())
 
 
-def _axis(a, b):
-    return (isinstance(b, term.Label) and a.sort == b.sort and a.dim == b.dim
+def _axis(a, b, *, coordinatewise=False):
+    # A coordinatewise map keeps a sequence axis in place: only its consumer reads it as a key.
+    keyed = coordinatewise and a.sort == term.POSITION and b.sort == term.KEY
+    return (isinstance(b, term.Label) and (a.sort == b.sort or keyed) and a.dim == b.dim
             and (b.count is None or b.count == a.count) and (b.extent == "infer" or b.extent == a.extent)
             and (b.width is None or b.width == (a.width or 1)) and not a.packed and not b.packed)
 
 
 def placed(x, t, position=term.P):
-    if not core.available() and any(l.sort == term.KEY for l in t.labels):
-        return False
     layout = term.placement(x)
     if layout is None or len(layout) != len(t.labels):
         return False
@@ -50,23 +50,19 @@ def _metadata(x):
     return replace(x, statistic=statistic(x), axes=x.axes or reduction_axes(x))
 
 
-def agrees(cell, actual, op, *, key_role=False):
+def agrees(cell, actual, op):
     """Match the emitted term to the source with a consistent alpha-renaming at this instruction."""
     source = cell.source
     if isinstance(source, (term.Ein, term.Red)) and "base_factor" not in op.attrs:
         actual = _checked_unscaled(actual, op)
     labels, inverse, slots = {}, {}, {}
     seen = set()
-
-    if key_role:
-        from .pointwise import same_coordinates
-        if not same_coordinates(actual):
-            return False
+    from .pointwise import same_coordinates
+    coordinatewise = (any(l.sort == term.KEY for l in source.labels) and same_coordinates(actual)
+                      and all(port.source.labels == source.labels for port in cell.operands))
 
     def axis(a, b):
-        # A unary coordinate map reads the same full sequence index that its consumer calls a key.
-        placed = replace(a, sort=term.KEY, count=op.counts.seq) if key_role and a == term.P else a
-        if not _axis(placed, b):
+        if not _axis(a, b, coordinatewise=coordinatewise):
             return False
         # Each concatenated part has its own bound axis, even for equal-length slices.
         if not (isinstance(actual, term.Move) and isinstance(actual.ix, term.Cat) and a in actual.ix.axes):
@@ -124,7 +120,7 @@ def agrees(cell, actual, op, *, key_role=False):
     inverse.clear()
     if not same(actual.labels, source.labels):
         return False
-    ports, addresses = {}, {}
+    ports = {}
     weight = None
     for node in term.walk(actual):
         if isinstance(node, term.Input):
@@ -132,26 +128,13 @@ def agrees(cell, actual, op, *, key_role=False):
             if (not same(node.labels, operand.labels) or node.one_hot != (
                     isinstance(operand, term.Input) and operand.one_hot)):
                 return False
-            addresses[node.index] = node
-            ports.setdefault(operand, replace(node, labels=operand.labels))
+            ports[operand] = replace(node, labels=operand.labels)
         if isinstance(node, term.Param):
             if weight is not None or not isinstance(cell.resource, term.Param):
                 return False
             weight = node
-    if len(addresses) != len(cell.operands):
+    if len(ports) != len(cell.operands):
         return False
-    if len(ports) != len(addresses):
-        # The same graph wire in several slots has one address; its pullback adds all those paths.
-        tied = {}
-        for i, node in addresses.items():
-            port = cell.operands[i]
-            j = ports[port.source].index
-            if port is not cell.operands[j] or op.inputs[i] is not op.inputs[j]:
-                return False
-            tied[node] = addresses[j]
-        actual = _local(actual, tied)
-        if actual is None:
-            return False
     # Fresh weights have no storage order until binding. Address the same entries in the allocated order.
     if weight is not None:
         w = cell.resource

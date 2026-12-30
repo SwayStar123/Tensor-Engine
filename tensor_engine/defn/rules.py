@@ -394,18 +394,18 @@ def _contraction(t, product, visit):
                 and a.labels[2:end] == b.labels[2:end] == over
                 and product.labels == (*a.labels[:2], *a.labels[end:], *b.labels[end:]), t, missing)
         return Reading(t, (visit(a), visit(b)), lambda g, n, k, w, v: g.mix(
-            w, v, tuple(l.dim for l in over), n, scale=ONE))
+            w, v, tuple(l.dim for l in over), n, scale=k if scaled else ONE))
 
     require(len(queries) == 1, t, missing)
     query, = queries
     if query in b.labels:
         a, b = b, a
 
-    if key_sum.over_keys(product, a, b):
+    if not scaled and key_sum.over_keys(product, a, b):
         require(core.available() or product.args == (a, b), t,
                 core.UNAVAILABLE.name + ": cannot establish contraction correspondence")
         return Reading(t, (visit(a), visit(b)), lambda g, n, k, p, v: g.attend(p, v, n),
-                       summary(key_sum.key_sum, 2), sequences=((term.POSITION, term.KEY), (term.KEY,)),
+                       summary(key_sum.key_sum, 2), sequences=(None, term.KEY),
                        domain=lambda op: (
                            a.labels[1].count == op.attrs["queries"] and a.labels[2].count == op.attrs["keys"]))
 
@@ -421,7 +421,7 @@ def _contraction(t, product, visit):
     require(core.available(), t, core.UNAVAILABLE.name + ": cannot establish contraction correspondence")
 
     return Reading(t, (visit(a), visit(b)), lambda g, n, f, q, k: g.contract(q, k, tuple(l.dim for l in over), n),
-                   sequences=((term.POSITION,), (term.KEY,)))
+                   sequences=(term.POSITION, term.KEY))
 
 
 def _fold(t, visit):

@@ -46,10 +46,8 @@ def test_pair_contraction_binds_only_shared_trailing_features():
         torch.testing.assert_close(torch.autograd.grad(result, xs, seed), torch.autograd.grad(reference, xs, seed))
 
 
-def test_growing_pair_positions_after_softmax_match_the_shipped_contraction():
+def test_growing_pair_spellings_derive_as_the_shipped_contraction():
     from tensor_engine import ADAM, derive_for, parameterize
-    from tensor_engine.counts import position_counts
-    from tensor_engine.defn.layout import DENSE_SEQUENCES
     from tensor_engine.objectives import CROSS_ENTROPY
     from tensor_engine.parameterization import PRODUCT_COEFFICIENTS, rule_for
     from tests.generality_probes import RESPELLINGS
@@ -67,48 +65,18 @@ def test_growing_pair_positions_after_softmax_match_the_shipped_contraction():
             ports = (t.Input((t.B, axis, t.feature(d)), i)
                      for i, axis in enumerate((t.P, t.Label("source", t.KEY))))
             s = g.define(t.Defn(RESPELLINGS[spelling].term(*ports)), [q, k], "scores")
-        p = g.softmax(s, "prob", mask="none")
-        y = g.attend(p, v, "mix")
+        y = g.attend(g.softmax(s, "prob", mask="none"), v, "mix")
         g.loss(g.linear(y, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
-        if spelling is not None:
-            assert p.physical_layout == ("batch", length, length)
-            assert position_counts(g)[p.name].scale == length
         result = derive_for(g, ADAM)
         assert not result.unsound and not result.violations and result.stepped == g.params.keys()
-        assert (DENSE_SEQUENCES in result.stated) == (spelling is not None)
         rules = parameterize(result, ADAM)
         coefficients = {name: tuple(getattr(rule_for(rules, name, True), field) for field in PRODUCT_COEFFICIENTS)
                         for name in g.params}
-        return result.grad, result.issues, coefficients
+        return result.grad, result.issues, result.stated, coefficients
 
     expected = coefficients(None)
     for spelling in ("scores_ein", "scores_reduce"):
         assert coefficients(spelling) == expected
-
-
-def test_a_selected_key_needs_an_adjoint_support_law_before_broadcast():
-    from tests.generality_probes import scores
-
-    g = Graph(seq=Mono.of(length=1))
-    d = g.dim("d", base_size=1)
-    a, b, x, z = (g.input(n, d, encoding="dense") for n in "abxz")
-    q, k = (t.Input((t.B, axis, t.feature(d)), slot)
-            for slot, axis in enumerate((t.P, t.Label("source", t.KEY))))
-    product = t.Defn(scores(q, k))
-    s = g.define(product, [a, b], "s")
-    r = g.define(product, [x, z], "r")
-    with pytest.raises(DerivationError, match="adjoint"):
-        g.slice(r, r.dims, "first", position_index=(2, slice(0, 1)))
-    # An unbound branch can already have made the selection before meeting a bound pair.
-    raw = g.contract(x, z, x.dims, "raw")
-    first = g.slice(raw, raw.dims, "first", position_index=(2, slice(0, 1)))
-    single = g.act(first, "tanh", "single")
-    before = tuple(g.ops)
-    for operands in ((s, single), (single, s)):
-        with pytest.raises(DerivationError, match="axes|full pair layout"):
-            g.add(*operands, "sum")
-        assert "sum" not in g.tensors and tuple(g.ops) == before
-    assert g.add(s, r, "sum") is g.tensors["sum"]
 
 
 def test_coordinatewise_key_producers_bind_the_same_sequence_axis():
@@ -132,236 +100,24 @@ def test_coordinatewise_key_producers_bind_the_same_sequence_axis():
     torch.testing.assert_close(values[scaled], a @ (.25 * b).mT)
 
 
-def test_pair_key_bound_cannot_substitute_equal_growth_for_the_finite_count():
-    import torch
-    from tensor_engine.lipschitz import certify
-    from tensor_engine.torch_model import GraphModel, Shape
-    from tests.generality_probes import scores
-
-    g = Graph()
-    d = g.dim("d", base_size=1)
-    x, memory, v = [g.input(n, d, encoding="dense") for n in ("x", "memory", "v")]
-    q, k = (t.Input((t.B, axis, t.feature(d)), slot)
-            for slot, axis in enumerate((t.P, t.Label("source", t.KEY))))
-    product = t.Defn(scores(q, k))
-    s = g.define(product, [x, memory], "full")
-    result = g.attend(s, memory, "weighted")
-    model = GraphModel(g, None, {}, Shape({"d": 1}, {}, {}))
-    bounds = {"x": 1., "memory": 1., "v": 1.}
-    certificate = certify(model, 2, bounds)
-    ones = torch.ones(1, 2, 1)
-    products = model.execute(s.producer, [ones, ones], 0)
-    actual = model.execute(result.producer, [products, ones], 0)
-    assert actual.max().item() == certificate.tensors["weighted"].size.evaluate({}) == 2
-    g.counts.position_extents[("v", 1)] = (1, Mono())
-    with pytest.raises(DerivationError, match="common finite"):
-        g.attend(s, v, "singleton")
-    g.counts.position_extents[("memory", 1)] = (3, Mono())
-    with pytest.raises(DerivationError, match="common finite"):
-        certify(model, 2, bounds)
-    with pytest.raises(DerivationError, match="common finite"):
-        g.define(product, [x, memory], "wrong")
-
-
-def test_pair_certificate_cannot_ignore_hidden_entries_made_finite(monkeypatch):
-    import torch
+def test_pair_operands_need_the_full_sequence_and_the_core(monkeypatch):
     from tensor_engine import core
-    from tensor_engine.lipschitz import certify
-    from tensor_engine.torch_model import GraphModel, Shape
-    from tests.generality_probes import scores
-
-    g = Graph()
-    d = g.dim("d", base_size=1)
-    x = g.input("x", d, encoding="dense")
-    q, k = (t.Input((t.B, axis, t.feature(d)), slot)
-            for slot, axis in enumerate((t.P, t.Label("source", t.KEY))))
-    s = g.define(t.Defn(scores(q, k)), [x, x], "scores")
-    with monkeypatch.context() as patch:
-        patch.setattr(s.producer, "pair_slots", ())
-        with pytest.raises(DerivationError, match="bound pair axes"):
-            certify(GraphModel(g, None, {}, Shape({"d": 1}, {}, {})), 2, {"x": .5})
-    masked = g.keymask(s, "masked", "window", count=1)
-    g.stop_gradient(masked, "held")
-    model = GraphModel(g, None, {}, Shape({"d": 1}, {}, {}))
-    assert "held" in certify(model, 2, {"x": .5}).tensors
-    with monkeypatch.context() as patch:
-        patch.setattr(masked, "producer", s.producer)
-        with pytest.raises(DerivationError, match="live producer"):
-            certify(model, 2, {"x": .5})
-    with monkeypatch.context() as patch:
-        patch.setattr(core, "_LIB", None)
-        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
-            certify(model, 2, {"x": .5})
-    y = g.act(masked, "tanh", "released")
-    model = GraphModel(g, None, {}, Shape({"d": 1}, {}, {}))
-    data = torch.full((1, 2, 1), .5)
-    raw = model.execute(s.producer, [data, data], 0)
-    hidden = model.execute(masked.producer, [raw], 0)
-    assert model.execute(y.producer, [hidden], 0).abs().max() == 1
-    with pytest.raises(DerivationError, match="masked entries"):
-        certify(model, 2, {"x": .5})
-
-
-def test_pair_operands_cannot_gain_positions_or_features_from_a_fixed_table():
-    from tests.generality_probes import scores
-    g = Graph()
-    d = g.dim("d", base_size=1)
-    x = g.input("x", d, encoding="dense")
-    q, k = (t.Input((t.B, axis, t.feature(d)), slot)
-            for slot, axis in enumerate((t.P, t.Label("source", t.KEY))))
-    product = t.Defn(scores(q, k))
-    for j, table in enumerate(([[[1.], [1.], [1.]]], [[[1., 1., 1.]]])):
-        shifted = g.offset(x, f"shift{j}", table="offset")
-        shifted.producer.attrs["table_value"] = table
-        with pytest.raises(DerivationError, match="not to expand"):
-            g.define(product, [x, shifted], "wrong")
-    shifted = g.offset(x, "scalar", value=1.)
-    assert g.define(product, [x, shifted], "full").dims == ()
-
-
-def test_pair_sum_requires_the_executed_feature_extent():
-    from tests.generality_probes import scores
-    g = Graph()
-    d = g.dim("d", base_size=3)
-    x = g.input("x", d, encoding="dense")
-    resized = g.spatial_transform(x, "resize", ("interpolate", 1.5), x.layout)
-    q, k = (t.Input((t.B, axis, t.feature(d)), slot)
-            for slot, axis in enumerate((t.P, t.Label("source", t.KEY))))
-    product = t.Defn(scores(q, k))
-    for other in (x, resized):
-        with pytest.raises(DerivationError, match="feature extents"):
-            g.define(product, [other, resized], "wrong")
-    assert g.define(product, [x, x], "full").dims == ()
-
-
-def test_pair_replay_checks_the_live_projection_prefix():
-    from tensor_engine.defn.layout import require_pair_layouts
-    g = Graph()
-    h, d = g.dim("heads", width=1, base_size=8), g.dim("d", base_size=1)
-    r, f = g.dim("input", base_size=2), g.dim("output", base_size=3)
-    x = g.input("x", (h, d, r), encoding="dense")
-    z = g.input("z", (d, h, r), encoding="dense")
-    a = g.linear(x, f, "projection", over=(r,))
-    key = t.Label("source", t.KEY)
-    q, k = (t.Input((t.B, axis, *t.features(a.dims)), slot) for slot, axis in enumerate((t.P, key)))
-    pairs = g.define(t.Defn(t.ein((t.B, t.P, key, t.feature(h)), q, k)), [a, a], "scores")
-    with pytest.raises(DerivationError, match="full pair layout"):
-        g.linear(pairs, f, "project", base_uses=2)
-    assert "project" not in g.params and "project" not in g.base_uses
-    w = g.linear(g.input("heads_in", h, encoding="dense"), f, "project").producer
-    with pytest.raises(DerivationError, match="full pair layout"):
-        g.linear(pairs, f, "shared", shared="project")
-    assert w.param.init_use is w and not w.param.tied
-    require_pair_layouts(g)
-    a.producer.inputs = (z,)
-    with pytest.raises(DerivationError, match="ordered feature axes"):
-        require_pair_layouts(g)
-
-
-def test_only_full_key_rows_supply_the_softmax_count():
-    from types import SimpleNamespace
-    import torch
-    from tensor_engine.defn.layout import require_pair_layouts
-    from tensor_engine.primitives import of
-
-    g = Graph(seq=Mono.of(length=1))
-    h, d = g.dim("heads", base_size=2), g.dim("d", base_size=4)
-    xs = [g.input(n, (h, d), encoding="dense") for n in "qk"]
-    key = t.Label("source", t.KEY)
-    q, k = (t.Input((t.B, axis, *t.features((h, d))), slot) for slot, axis in enumerate((t.P, key)))
-    scores = t.Defn(t.ein((t.B, t.P, key, t.feature(h)), q, k))
-    s = g.define(scores, xs, "s")
-    mapped = g.act(s, "tanh", "mapped")
-    for j, cut in enumerate((slice(0, 1), slice(-1, None), slice(0, 2), slice(-2, None))):
-        with pytest.raises(DerivationError, match="full pair layout"):
-            g.slice(mapped, mapped.dims, f"slice{j}", position_index=(2, cut))
-    with pytest.raises(DerivationError, match="full pair layout"):
-        g.reshape(s, s.dims, "permuted", order=(2, 1, 0, 3))
-    weights = t.softmax(t.Input(scores.out.labels, 0), key)
-    op = g.define(t.Defn(weights), [mapped], "weights").producer
-    ctx = SimpleNamespace(regime=lambda *args: None, require_le=lambda *args: None)
-    assert of(op).forward(op, [Mono()], None, ctx) == [-g.counts.seq]
-    logits = torch.zeros(1, 4, 4, 2)
-    torch.testing.assert_close(of(op).run(op, [logits], None, None), torch.full_like(logits, .25))
-    require_pair_layouts(g)
-    with pytest.raises(DerivationError, match="parameter-gradient multiplicity"):
-        g.gain(mapped, "temperature", ())
-    assert "temperature" not in g.params
-    switched = g.input("switched", (d, h), encoding="dense")
-    s.producer.inputs = (switched, switched)
-    with pytest.raises(DerivationError, match="ordered feature axes"):
-        require_pair_layouts(g)
-
-
-def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):
-    from tensor_engine import ADAM, core, derive_for
-    from tensor_engine.objectives import CROSS_ENTROPY
     from tests.generality_probes import attention, scores
 
     g = Graph()
-    d = g.dim("d", width=1, base_size=8)
-    inputs = [g.input(n, d, encoding="dense") for n in "qkv"]
+    d = g.dim("d", base_size=1)
+    inputs = [g.input(n, d, encoding="dense") for n in ("q", "k", "memory")]
     key = t.Label("source", t.KEY)
     q, k, v = (t.Input((t.B, axis, t.feature(d)), slot) for slot, axis in enumerate((t.P, key, key)))
-    gated = attention(q, k, v)
-    out = t.feature(d, "/out")
-    readout = t.ein((t.B, t.P, out), gated, t.Param((out, t.feature(d))))
-    two = g.slice(inputs[1], inputs[1].dims, "two", position_index=(1, slice(0, 2)))
-    strided = g.slice(inputs[1], inputs[1].dims, "step", position_index=(1, slice(0, 4, 2)))
-    view = g.spatial_transform(inputs[1], "view", ("roll", (1,), (1,)), input_shape=inputs[1].physical_layout)
-    pairs = g.define(t.Defn(scores(q, k)), [inputs[0], view], "pairs")
-    weights = g.act(g.scale(pairs, Mono(), "scaled", base_factor=.25), "sigmoid", "gate")
-    # Every candidate producer must precede the reader, including when rewired.
-    candidates = []
-    for encoding in ("one_hot", "position_index"):
-        sparse = g.input(encoding, d, encoding=encoding)
-        candidates.append((sparse, g.stop_gradient(sparse, f"stopped_{encoding}")))
-    dense = g.attend(weights, inputs[2], "dense")
-    g.loss(g.linear(dense, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
-    reader = dense.producer
-    # Appending a second reader must not reuse a preflight check invalidated upstream.
-    source = g.act(inputs[2], "tanh", "source")
-    g.attend(weights, source, "first")
-    source.producer.inputs = (two,)
-    with pytest.raises(DerivationError, match="current producer inputs"):
-        g.attend(weights, source, "second")
-    source.producer.inputs = (inputs[2],)
-    for shortened in (two, strided):
-        view.producer.inputs = (shortened,)
-        with pytest.raises(DerivationError, match="current producer inputs"):
-            derive_for(g, ADAM)
-    with monkeypatch.context() as patch:
-        patch.setattr(view, "producer", None)
-        with pytest.raises(DerivationError, match="live producer"):
-            derive_for(g, ADAM)
-    view.producer.inputs = (inputs[1],)
-    with monkeypatch.context() as patch:
-        patch.setattr(pairs.producer, "pair_slots", ())
-        with pytest.raises(DerivationError, match="bound pair axes"):
-            derive_for(g, ADAM)
-    for sparse, stopped in candidates:
-        for value in (sparse, stopped):
-            with pytest.raises(DerivationError, match="sparse contraction law"):
-                g.define(t.Defn(readout), [*inputs[:2], value], "readout")
-            assert "readout" not in g.tensors and "readout" not in g.params
-            with pytest.raises(DerivationError, match="sparse contraction law"):
-                g.attend(weights, value, f"split_{value.name}")
-            reader.inputs = (weights, value)
-            with pytest.raises(DerivationError, match="sparse contraction law"):
-                derive_for(g, ADAM)
-            reader.inputs = (weights, inputs[2])
-    stream = g.stream(g.zero(inputs[2], "zero"), "stream", Mono.of(depth=1))
-    g.residual(stream, sparse, "write")
-    with pytest.raises(DerivationError, match="late stream reads"):
-        g.define(t.Defn(readout), [*inputs[:2], stream], "late")
-    before = tuple(g.ops)
+    g.counts.position_extents[("memory", 1)] = (3, Mono())
+    for expr, ports in ((scores(q, k), [inputs[0], inputs[2]]), (attention(q, k, v), inputs)):
+        with pytest.raises(DerivationError, match="full sequence position"):
+            g.define(t.Defn(expr), ports, "short")
     monkeypatch.setattr(core, "_LIB", None)
-    for expr in (scores(q, k), t.red("sum", q.labels[-1:], t.co("mul", q, k)), gated):
+    for expr in (scores(q, k), t.red("sum", q.labels[-1:], t.co("mul", q, k)), attention(q, k, v)):
         with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
-            g.define(t.Defn(expr), inputs, "unverified")
-    assert tuple(g.ops) == before
-    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
-        derive_for(g, ADAM)
+            g.define(t.Defn(expr), [*inputs[:2], inputs[1]], "unverified")
+    assert not g.ops
 
 
 @pytest.mark.parametrize("op", ["gain", "bias", "lerp", "norm"])
@@ -455,8 +211,8 @@ def test_a_ray_does_not_discharge_the_global_selection_boundary():
 
 def _deep_residual():
     """The zoo's deep transformer and its first residual."""
-    from tests.defn_corpus import ZOO, graph
-    g = graph(ZOO["deep"])
+    from tests.defn_corpus import corpus, graph
+    g = graph(corpus(())["deep"][0])
     return g, next(op for op in g.ops if op.kind == "residual")
 
 
