@@ -44,6 +44,8 @@ EXCLUDED = {
     "scalar_maps/hardswish": "not evaluable: co hardswish",
     "scalar_maps/leaky_relu(fixed)": "not evaluable: co leaky_relu@0.125",
     "scalar_maps/relu6": "not evaluable: co relu6",
+    # Its recurrence is checked by tests/test_defn.py::test_term_runs_as_its_kernel[scans] (interpreted term = cumsum);
+    # its old masked-sum constructs by scans/prefix2. No shipped path differentiates the interpreter through a Rec.
     "scans/prefix1": "not evaluable: slot",
     "scans/product": "not evaluable: red",
     "sink_window/window": "not evaluable: pred",
