@@ -1,6 +1,5 @@
 /- The batch MLP of `AdamBatch` as an `AdamNet.Net` with the SAME slot layout (tags h2_b, o_b, d1_b = 3b, 3b + 1,
    3b + 2, h1 and δh2 are inlined as row expressions), and its vector parameters as the batch rows `hh` / `vv`. -/
-import TensorEngine.Proofs.AdamBatch.Congr
 import TensorEngine.Proofs.AdamBatch.Consistent
 import TensorEngine.Proofs.AdamNet.IdealProg
 import TensorEngine.Proofs.AdamNet.MatVal
@@ -244,6 +243,20 @@ lemma vparR_col (he : ∀ x, e.eval ![x] = c.dact x) (u z : ℕ → ℝ) :
     omega
   rw [vOuterR_col u z r he]
   simp only [ih r hr]
+
+/-- The vector parameters at step t read the G-vars below `sI t` and the events below 3 t B. -/
+lemma vparR_congr_lt {u u' z z' : ℕ → ℝ} (hu : ∀ i < sI c.B d t, u i = u' i) (hz : ∀ x < 3 * (t * c.B), z x = z' x)
+    (v : Vc d) : (net c e).vparR u (liftZ d z) v t = (net c e).vparR u' (liftZ d z') v t := by
+  have h0 : (net c e).slot (h2T c ⟨0, c.Bpos⟩) t = sI c.B d t := by
+    rw [slot_h2]
+    unfold fI sI
+    omega
+  refine AdamNet.Net.vparR_congr hu (fun i hi => ?_) (fun v => (AdamNet.Net.vslot_lt_slot v _ t).trans_eq h0) v t
+    fun b r hr => (AdamNet.Net.slot_lt_slot_step hr _ b).trans_eq h0
+  unfold liftZ
+  split_ifs
+  · exact hz _ (by unfold sI at hi; omega)
+  · rfl
 
 /-! ### The ideal inputs and moments are AdamBatch's -/
 
@@ -728,5 +741,25 @@ lemma psiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u'
   split_ifs
   · exact hz _ (by omega)
   · rfl
+
+/-- The first layer at step t reads the G-vars below `sI t` and the events below 3 t B only. -/
+lemma hh_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < sI c.B d t, u i = u' i) (hz : ∀ e < 3 * (t * c.B), z e = z' e)
+    (j : Fin d) : hh c u z t j = hh c u' z' t j := by
+  rw [← zs_liftZ (d := d) z, ← zs_liftZ (d := d) z',
+    ← vparR_col (e := NonSmooth.fnE c.dact (.var 0)) (fun _ => rfl) u _ t,
+    ← vparR_col (e := NonSmooth.fnE c.dact (.var 0)) (fun _ => rfl) u' _ t]
+  exact vparR_congr_lt t hu hz _
+
+lemma h1_congr (u u' z z' : ℕ → ℝ) (t b : ℕ) (hu : ∀ i < sI c.B d t, u i = u' i)
+    (hz : ∀ e < 3 * (t * c.B), z e = z' e) : h1 c u z t b = h1 c u' z' t b := by
+  unfold h1 h1of
+  exact sum_congr rfl fun j _ => by rw [hh_congr u u' z z' t hu hz j]
+
+/-- The readout at step t reads the G-vars below `sI t` and the events below 3 t B only. -/
+lemma vv_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < sI c.B d t, u i = u' i)
+    (hz : ∀ e < 3 * (t * c.B), z e = z' e) : vv c u z t = vv c u' z' t := by
+  rw [← zs_liftZ (d := d) z, ← zs_liftZ (d := d) z', ← vparR_rd (e := NonSmooth.fnE c.dact (.var 0)),
+    ← vparR_rd (e := NonSmooth.fnE c.dact (.var 0))]
+  exact vparR_congr_lt t hu hz _
 
 end TensorEngine.Programs.AdamBatch

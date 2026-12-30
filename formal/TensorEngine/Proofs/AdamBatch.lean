@@ -2,11 +2,12 @@
    from `tensor_engine/claims/adam_batch.py`). One `<claim>_identity_holds` per claim.
 
    The lemmas (`Proofs/AdamBatch/`): `Net` (the batch network and its batch-mean gradients), `Defs` (configuration,
-   layout, row functions, ideal events, the executed Adam run), `Layout` (slots, instructions), `Congr` (causality),
-   `Grad` (the gradients are those of the batch-mean loss), `OuterDefs` (the outer forms, regular), `Consistent`
-   (regularity, the limit outer functions' defining equations), `NetBridge` / `NetRun` / `NetLimit` (the batch MLP as
-   an `AdamNet.Net`: its ideal program, limit outer functions, run and limit theorems are the generic ones), `Pivots` and the pivot files (the limit pivots of the moment-reading ideal
-   program). They generalize `Proofs/Programs/Adam/` (batch 1) to B inputs per step. -/
+   layout, row functions, ideal events, the executed Adam run), `Layout` (slots, instructions), `Grad` (the gradients
+   are those of the batch-mean loss), `OuterDefs` (the outer forms), `Consistent` (regularity, the limit outer
+   functions' defining equations), `NetBridge` / `NetRun` / `NetLimit` (the batch MLP as an `AdamNet.Net`: its
+   causality, ideal program, limit outer functions, run and limit theorems are the generic ones), `Pivots` and the
+   pivot files (the limit pivots of the moment-reading ideal program). They generalize `Proofs/Programs/Adam/`
+   (batch 1) to B inputs per step. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.AdamBatch
 import TensorEngine.Proofs.AdamBatch.DiagThm

@@ -771,7 +771,6 @@ formal/TensorEngine/Proofs/ActLower/Moments.lean
 formal/TensorEngine/Proofs/ActLower/Pointwise.lean
 formal/TensorEngine/Proofs/AdamBatch.lean
 formal/TensorEngine/Proofs/AdamBatch/Cancel.lean
-formal/TensorEngine/Proofs/AdamBatch/Congr.lean
 formal/TensorEngine/Proofs/AdamBatch/Consistent.lean
 formal/TensorEngine/Proofs/AdamBatch/Dedup.lean
 formal/TensorEngine/Proofs/AdamBatch/DedupThm.lean
