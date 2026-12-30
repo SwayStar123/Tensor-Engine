@@ -165,7 +165,8 @@ def _tally() -> dict[int, tuple[int, int]]:
     exact type, never `isinstance`: that looks up ``__class__`` on every heap object (a dead `weakref.proxy` raises)."""
     return {id(item): (info.hits, info.misses) for item in gc.get_objects()
             if type(item) is functools._lru_cache_wrapper
-            and (getattr(item, "__module__", None) or "").split(".", 1)[0] in OWN and item.__module__ not in MACHINERY for info in [item.cache_info()]}
+            and (getattr(item, "__module__", None) or "").split(".", 1)[0] in OWN
+            and item.__module__ not in MACHINERY for info in [item.cache_info()]}
 
 
 def _shared() -> None:
