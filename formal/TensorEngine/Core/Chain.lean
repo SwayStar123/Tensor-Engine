@@ -1,6 +1,7 @@
 /- Checking a derivation in solve order: the row checker (`Core/Cert.lean`) and pin checker (`Core/Pins.lean`). -/
 import TensorEngine.Core.NetsorLimit
 import TensorEngine.Core.StepCoef
+import TensorEngine.Core.TermBind
 
 namespace TensorEngine.Core.Cert
 
@@ -138,17 +139,32 @@ def Cert.withOptim (c : Cert) : Cert := { c with optim := Optim.bindings c }
 /-- The certificate of `prepare`, with its optimizer bindings. -/
 def ready (c : Cert) : Cert := (prepare c).1.withOptim
 
-/-- One request for a derivation. Both directions separate consecutive solves with a `solve` line. The solves read
-    each trusted key at its safe value (`Trust.Reading`); where that changed one, they are read again as sent, once, to
-    name it at each coefficient only the wire's values certify (`substituted`). -/
+/-- The keys the wire's solve `c` binds by a check on witness data (`Trust.Reading.bound`), with its optimizer
+    bindings: each op's `vt` and `prog` its kernel's witness binds (`TermBind`), at its output, and each parameter's
+    `xf` (at its descriptor's `st` token) and `sx` its optimizer witness binds (`Optim.bindings`). -/
+def witnessed (c : Cert) : List (String × String) × List (String × Option String × Option String) :=
+  let ops := fun (key : String) (bs : List (Nat × Option String)) => bs.filterMap fun (i, why) =>
+    if why.isNone then c.ops[i]?.map (·.out, key) else none
+  let optim := Optim.bindings c
+  (ops "vt" (TermBind.vtBinding c) ++ ops "prog" (TermBind.progBinding c) ++ optim.flatMap fun (p, xf, sx) =>
+    (if xf.isNone then (Optim.descToken c p).toList.map (·, "xf") else []) ++ (if sx.isNone then [(p, "sx")] else []),
+   optim)
+
+/-- One request for a derivation. Both directions separate consecutive solves with a `solve` line. Each solve is read
+    as sent once, to find what its witnesses bind (`witnessed`); the strict solves read each other trusted or unbound
+    key at its safe value (`Trust.Reading`); where that changed one, the wire's solves name it at each coefficient only
+    the wire's values certify (`substituted`). -/
 def answer (text : String) (whatIf : List String := []) : Except String String := do
   if let some f := whatIf.find? fun f => f.isEmpty || refusedFamilies.contains f then
     throw s!"cert-whatif: no what-if accepts family '{f}'"
   let blocks := text.splitOn "\nsolve\n"
+  let wires ← blocks.mapM fun block => do
+    let c ← parse block ⟨false, whatIf, []⟩
+    pure (c, witnessed c)
   let solves := fun (substitute : Bool) => do
-    pure (chain (← blocks.mapM fun block => do
-      let (c, lift) := prepare { (← parse block ⟨substitute, whatIf, []⟩) with whatIf }
-      pure (c.withOptim, lift)))
+    pure (chain (← (blocks.zip wires).mapM fun (block, w, bound, optim) => do
+      let c ← if substitute then parse block ⟨true, whatIf, bound⟩ else pure w
+      pure (prepare { c with whatIf, optim })))
   let strict ← solves true
   let reports ← if strict.all (·.cert.substituted.isEmpty) then pure (strict.map (report ·)) else do
     let wire ← solves false

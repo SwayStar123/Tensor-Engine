@@ -159,7 +159,7 @@ structure Cert where
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   sxs : List (String × Rules.Step.Reading) := []    -- each stepped parameter's step reading (`sx`; trusted as `xf` is)
   xws : List (String × List String) := []    -- each stepped parameter's optimizer witness tokens (`xw`, `Core/OptimBind.lean`)
-  optim : List (String × Option String × Option String) := []  -- `Optim.bindings`, computed once by `Chain.prepare`
+  optim : List (String × Option String × Option String) := []  -- `Optim.bindings`, computed once (`Chain.witnessed`)
   coefs : List (String × String × Option Rat) := []  -- the step coefficients: kind, parameter, exponent (none: no one scale)
   stepStated : List (String × String) := []   -- (premise, parameter): a rendered rule's, for its step coefficients only
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)

@@ -202,9 +202,14 @@ def ratio (c : Cert) : Rat := 2 ^ (c.weights.foldl (fun k e => Nat.lcm k e.2.den
 /-- `base` times `R` to the exponent `q`: a coefficient rendered at the witness's ratio. -/
 def rendered (R base q : Rat) : Float := flt base * Float.pow (flt R) (flt q)
 
-/-- Parameter `p`'s transform descriptor: its uses' `xf` line (as `readingOf` reads it). -/
-def descOf (c : Cert) (p : String) : Option Desc :=
-  (c.ops.filter (·.param == some p)).findSome? fun g => c.xfOf (Protocol.str g.fields "pname" "_")
+/-- The `st` token of parameter `p`'s descriptor: its first use's with an `xf` line (as `readingOf` reads it). -/
+def descToken (c : Cert) (p : String) : Option String :=
+  (c.ops.filter (·.param == some p)).findSome? fun g =>
+    let t := Protocol.str g.fields "pname" "_"
+    (c.xfOf t).map fun _ => t
+
+/-- Parameter `p`'s transform descriptor: its uses' `xf` line. -/
+def descOf (c : Cert) (p : String) : Option Desc := (descToken c p).bind c.xfOf
 
 /-- The exponent of step coefficient `kind` of `p` the certificate states. -/
 def coefOf (c : Cert) (kind p : String) : Option Rat :=
@@ -284,7 +289,7 @@ def reason {α : Type} : Except String α → Option String
   | .ok _ => none
 
 /-- Each trained parameter with a transform descriptor, and why its descriptor (`xf`) and its step reading (`sx`) are
-    not bound (none: bound). `Cert.withOptim` computes it once into `Cert.optim`. -/
+    not bound (none: bound). `Chain.witnessed` (or `Cert.withOptim`) computes it once into `Cert.optim`. -/
 def bindings (c : Cert) : List (String × Option String × Option String) :=
   ((c.ops.filterMap fun g => if g.trainable then g.param else none).eraseDups.filter fun p => (descOf c p).isSome).map
     fun p => let xf := reason (bindingOf c p)
