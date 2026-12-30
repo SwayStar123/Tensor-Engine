@@ -108,6 +108,10 @@ def rests : List (String × String) := [
   ("newton_schulz_spectral", "orthogonal_flat_spectrum"),
   ("noncancel_sum", "change terms not anticorrelated"),
   ("offset_lower", "offset mean not cancelled"),
+  ("per_token_step0_backward", "Gaussian init draws"),
+  ("per_token_step0_backward", "matrix fan leading sizes"),
+  ("per_token_step0_backward", "product scale coefficient"),
+  ("per_token_step0_backward", "step-zero token pullback"),
   ("propagation_split", "propagation split's draw law"),
   ("propagation_split", "unbuilt change independence"),
   ("qk_clip", "clip_as_multiplier"),
@@ -166,6 +170,9 @@ def rests : List (String × String) := [
   ("spectral_entry_scale", "orthogonal_flat_spectrum"),
   ("spectral_entry_scale", "spectrum_sized_eps"),
   ("step_function_space_coherent", "first-step coherence ratios"),
+  ("tall_backward_scale", "Gaussian init draws"),
+  ("tall_backward_scale", "matrix fan leading sizes"),
+  ("tall_backward_scale", "product scale coefficient"),
   ("transpose_reuse_stein", "smooth Z-dot input"),
   ("two_cone_level", "Gaussian gate seeds"),
   ("weight_decay_equilibrium", "decay equilibrium"),
@@ -180,6 +187,16 @@ def rests : List (String × String) := [
 
 /-- The readings in `rests`: no claim carries them, so no credit is due (`Core/Credit.lean`). -/
 def claimlessReadings : List String := ["depth_how built=aligned", "depth_how built=asserted", "depth_how prop=independent"]
+
+/-- (claim, premise): unneeded at an untied stream update whose writes flip
+    (`Proofs/Core/DepthTieClaims.lean`). -/
+def flipShown : List (String × String) := [
+  ("residual_depth_bound", "per-layer buffers differ"),
+  ("residual_depth_bound", "writes mean zero over depth"),
+  ("residual_forward", "depth-tied blocks"),
+  ("residual_forward", "per-layer buffers differ"),
+  ("residual_forward", "writes mean zero over depth")
+]
 
 def restsByKind : List (String × String × String) := [
   ("attend", "equicorrelated_sum", "attained alignment"),

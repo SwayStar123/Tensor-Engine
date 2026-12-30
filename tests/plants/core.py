@@ -147,6 +147,16 @@ def _regrouped(*features, cells=4, scaled=False, fixed=False):
                           regroups=(index_maps.Regroup(dims["d"], dims["a"], dims["b"], cells, False, scaled),))
 
 
+def _flags(short: int = 0):
+    """`Batch.flags` of transformer() on a stand-in core deciding every tensor and op separable, ``short`` flags
+    missing."""
+    graph = transformer()
+    flags = (True,) * (len(graph.tensors) + len(graph.ops) - short)
+    with mock.patch.object(core, "available", lambda: True), mock.patch.object(separable, "_decided",
+                                                                               return_value=flags):
+        return separable.Batch(graph).flags
+
+
 PLANTS = {
     "tests.conftest:check_core_built": Plant(lambda: _session_check(False), lambda: _session_check(True),
                                              raises=pytest.UsageError),
@@ -201,6 +211,10 @@ PLANTS = {
         # a compact stream's block feeds the next layer's attention: fires only through the feedback edges
         Plant(lambda: separable.separable(deep_transformer(), "W_up"),
               lambda: separable.separable(deep_transformer(), "unembed"), core=True)),
+    # one flag per tensor and per op
+    "tensor_engine.separable:Batch.flags": Plant(
+        lambda: _flags(1), _flags, raises=core.CoreError,
+        silent=lambda flags: all(found and all(found.values()) for found in flags)),
     "tensor_engine.index_maps:_Encoder.flat": Plant(
         lambda: index_maps._Encoder().flat(replace(index_maps.ALL, missing=frozenset({-1}))),
         lambda: index_maps._Encoder().flat(index_maps.ALL), raises=ValueError),

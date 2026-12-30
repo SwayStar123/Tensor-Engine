@@ -10,14 +10,16 @@ from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
 from ..assumptions import (NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS, OFFSET_MEAN_KEPT,
-                           SYMMETRIC_ACT_INPUT, Assumptions)
+                           SYMMETRIC_ACT_INPUT, UNIFORM_GROWTH, Assumptions)
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
+from ..param_geometry import LOOKUP_ENCODINGS
 from ..defn.term import Start
 from ..primitives.base import backward_cuts, default_start, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import Bounds, attributing, requirement_read, unlogged
+from .linear import LINEAR_LOOKUP_ROWS
 from .positivity import OFFSET_FORWARD_READINGS, READINGS, ROW_RESTS, STRUCTURAL, SYMMETRIC_READS, render_role
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
@@ -895,6 +897,14 @@ def readings_lean() -> str:
             ",\n".join(f"  ({_string(n)}, {_strings(gates)})" for n, gates in decided) + "\n]\n\n"
             "/-- The premise under which a lower replay of a change may keep its attained terms only. -/\n"
             f"def noncancellingChange : String := {_string(NONCANCELLING_CHANGE_TERMS.name)}\n\n"
+            "/-- `param_geometry.LOOKUP_ENCODINGS`: each column-lookup encoding and whether two uses of one example\n"
+            "    never hold one id (its `collision` None). -/\n"
+            "def lookupLaws : List (String × Bool) := [" + ", ".join(
+                f"({_string(e)}, {str(law.collision is None).lower()})" for e, law in LOOKUP_ENCODINGS.items()) + "]\n\n"
+            "/-- The claim a lookup's `read_share` reads (`rulelang.vocabulary.read_share`), and the premise its falling share\n"
+            "    of shared ids rests on (`Lookup.needsLaw`). -/\n"
+            f"def lookupRows : String := {_string(LINEAR_LOOKUP_ROWS.name)}\n\n"
+            f"def uniformIdGrowth : String := {_string(UNIFORM_GROWTH.name)}\n\n"
             "end TensorEngine.Generated\n")
 
 
