@@ -133,8 +133,9 @@ private lemma cvP_succ (hS : Hyp S)
     have hcomp : CvP (law k d) (fun n z => (∑ i, hidIn m S p (hidSplit m z).1 i ^ 2) / n)
         (∫ y, S.φ (S.scale m * y) ^ 2 ∂gaussianReal 0 1) :=
       CvP.congr (fun n z => by simp only [hidIn_split, Function.comp_apply]) hih
-    exact (Rate.CvI.of_measurePreserving (I := Rate.ProbRate) (μ := fun n => stdG (HidRest k d n m)) (μ' := fun n => law k d n)
-      (f := fun n z => (hidSplit m z).1) (fun n => measurePreserving_fst.comp (mp_hidSplit m n)) hX hcomp).sqrt
+    exact CvP.sqrt (Rate.CvI.of_measurePreserving (I := Rate.ProbRate) (μ := fun n => stdG (HidRest k d n m))
+      (μ' := fun n => law k d n) (f := fun n z => (hidSplit m z).1) (fun n => measurePreserving_fst.comp (mp_hidSplit m n))
+      hX hcomp)
   -- the law of large numbers with the random scale `c rms (hidIn)`
   have hr : LocReg (fun θ (x : Fin 1 → ℝ) => F (θ * x 0)) (c * ρ) := by
     obtain ⟨_, _, h⟩ := hF

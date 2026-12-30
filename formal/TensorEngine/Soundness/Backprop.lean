@@ -70,9 +70,9 @@ abbrev pastLaw (k d n : ℕ) (m : Fin (k - 1)) : Measure (Past k d n m) :=
 lemma cvP_past {X : ∀ n, (HidRest k d n m → ℝ) → ℝ} (hX : ∀ n, Measurable (X n)) {c : ℝ}
     (h : CvP (law k d) (fun n z => X n (hidSplit m z).1) c) :
     CvP (fun n => pastLaw k d n m) (fun n q => X n q.1) c :=
-  (Rate.CvI.of_measurePreserving (I := Rate.ProbRate) (μ := fun n => stdG (HidRest k d n m)) (μ' := fun n => law k d n)
-    (f := fun n z => (hidSplit m z).1) (fun n => measurePreserving_fst.comp (mp_hidSplit m n)) hX h).transport
-    (fun _ => measurable_fst) fun n => by rw [Measure.map_fst_prod, measure_univ, one_smul]
+  Programs.CvP.prod_fst (ν := fun n => stdG (Fin n)) (Rate.CvI.of_measurePreserving (I := Rate.ProbRate)
+    (μ := fun n => stdG (HidRest k d n m)) (μ' := fun n => law k d n) (f := fun n z => (hidSplit m z).1)
+    (fun n => measurePreserving_fst.comp (mp_hidSplit m n)) hX h)
 
 /-- Tightness of a function of the draw outside weight m, under the law of `(r, G, ζ)`. -/
 lemma tight_nu {X : ∀ n, (HidRest k d n m → ℝ) → ℝ} (hX : ∀ n, Measurable (X n))
