@@ -7813,8 +7813,18 @@ class _EvalContext(_Channels):
         if not self.checking:
             return
         if activations is not None and (extra := rules.operands(op)[len(op.inputs):]):
+            # Only auxiliary tensors not already selected have another interval (at most ranking and logits).
             local = dict(zip(op.inputs, xs))
-            xs = [*xs, *(local[t] if t in local else activations[t] for t in extra)]
+            added = tuple(dict.fromkeys(t for t in extra if t not in local))
+            upper = [activations[t] for t in added]
+            for corner in _corners(upper, _free(upper, [self.low.get(t) for t in added])):
+                local.update(zip(added, corner))
+                self._domain_at(op, [*xs, *(local[t] for t in extra)], p, quantity)
+        else:
+            self._domain_at(op, xs, p, quantity)
+
+    def _domain_at(self, op, xs, p, quantity):
+        # The context fixes factors and deviations for this pass; copy readings change axis and tied flag.
         key = self.domain_key(op, xs, p)
         # A checked forward already reaches changes and input VJPs (rests_on), not the op's parameter.
         if (key, quantity) in self.domains or (quantity != "param_activation" and (key, "forward") in self.domains):
@@ -8851,10 +8861,10 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         and op.output.name in loss_upstream(graph)} - loss_ignored(graph)
     broken: set[str] = set()
     if null or missing:
-        found = _param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, scales, ctx, seen)
-        # zero at the copies' symmetric point only: the rule is the reading with the copies broken
-        uses.update({name: by for name, by in found.items() if name in null})
-        broken = {use for by in found.values() for use in by} & missing     # the parameter's gradient stays the same
+        alternate = _backward(graph, acts, scales, ctx)[0]
+        # Only null parameters take this gradient. Other uses are consulted for reach, not their scales.
+        uses.update(_param_uses(graph, alternate, acts, scales, ctx, seen, null))
+        broken = {name for name in missing if alternate[graph.tensors[name]] is not None}
         ctx.issues.extend(f"use {use} of a parameter is zero at the copies' symmetric point: read with the copies "
                           "broken, its data exposure checked (they may break in training)" for use in sorted(broken))
     param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
@@ -8908,7 +8918,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,
                    tensor_layers=tensor_layers,
                    issues=ctx.issues, violations=tuple(ctx.violations),
-                   unsound=_unsound(graph, [v for v in ctx.violations if v.rule], assumptions),
+                   unsound=_unsound(graph, [v for v in ctx.violations if v.rule], assumptions, ctx.param_reads),
                    crossovers=crossovers,
                    assumed=_own_row_notes(graph, own_fractions),
                    own_fractions=own_fractions, write_means=write_means, buffered_means=buffered_means,
@@ -8991,6 +9001,7 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         at_seen = {key: v for key, v in seen.items() if key[0] not in inside} | {
             key: v for key, v in read_states(graph, at_scales).items() if key[0] in inside}
         uses = _param_uses(graph, at_grad, acts, scales, ctx, at_seen, own)
+        out.param_reads.update(ctx.param_reads)
         out.issues.extend(prefix + issue for issue in ctx.issues)
         out.violations.extend(replace(v, issue=prefix + v.issue) for v in ctx.violations if v.rule)
         grads.update({t.name: g for t, g in at_grad.items() if t.name in names})
@@ -9012,6 +9023,7 @@ def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     grads, params, combined, evaluated = earliest_layer(graph, scales, assumptions, factors, fwd, change, grad, solved,
                                                         seen, forward_at, ctx)
     ctx.issues.extend(evaluated.issues)
+    ctx.param_reads.update(evaluated.param_reads)
     ctx.violations.extend(evaluated.violations)
     tensor_layers = {}
     for t in grad:
@@ -9902,13 +9914,14 @@ class OwnExponents:
         return None if gain is None or by is None else gain - by
 
 
-def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions) -> dict:
+def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions, parameter_uses: Collection) -> dict:
     """By (quantity, name) the violations an exponent rests on (`rests_on`)."""
     own = defaultdict(dict)
     for v in violations:
         for row in v.rows(graph):
             own[row][v] = None
-    return rests_on(graph, {row: tuple(found) for row, found in own.items()}, assumptions)
+    return rests_on(graph, {row: tuple(found) for row, found in own.items()}, assumptions,
+                    structural_vjp=True, parameter_uses=parameter_uses)
 
 
 def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: dict[Tensor, Mono]) -> dict:
@@ -10127,7 +10140,7 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None 
 
 def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions,
              gradient_sized: Collection[str] = (), *, inert: frozenset[str] = frozenset(),
-             structural_vjp: bool = False) -> dict:
+             structural_vjp: bool = False, parameter_uses: Collection | None = None) -> dict:
     """By (quantity, name) the items ``own`` gives the rules an exponent rests on, closed under stream membership (a
     stream op's scales are its stream's) and these reads: a change reads its inputs' forward scales and changes, a
     forward its inputs' forward scales but not those it is invariant to (`_scale_free`), a gradient its consumers'
@@ -10171,7 +10184,7 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
             acts = 0
             for t in op.inputs:
                 acts |= fwd.get(t.name, 0) | (change.get(t.name, 0) if trained else 0)
-            if param_live:
+            if param_live and (parameter_uses is None or out in parameter_uses):
                 param[op.param.name] = (param.get(op.param.name, 0) | mask.get(("param", op.param.name), 0)
                                         | grad.get(out, 0) | acts)
             for t, cut in zip(op.inputs, cuts):
@@ -11246,7 +11259,7 @@ def _falling(run: Callable[[list], list], xs: list, free: dict[int, Scale]) -> d
     with _isolated():
         upper = run(xs)
     if upper is None:
-        return free
+        return {}       # the real upper call records the failure; there is no valid box to expand
     return {i: free[i] for i in _falls(run, xs, free, upper, set(range(len(xs))) - free.keys())}
 
 
