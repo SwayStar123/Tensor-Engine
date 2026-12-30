@@ -1,6 +1,7 @@
 /- A compositional compiler into LocalHead.Code. R is a uniform code
    witness; D also enforces that a perturbation cannot escape its row.
    Every constructor below supplies code, not just a regularity claim. -/
+import TensorEngine.Core.AdamLinkTerms
 import TensorEngine.Proofs.Core.AdamLinkEval
 import TensorEngine.Proofs.LocalHead.Ports
 

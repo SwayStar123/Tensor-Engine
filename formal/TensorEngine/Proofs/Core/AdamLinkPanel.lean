@@ -1,7 +1,6 @@
 /- Root indexing and full tensor pairing, with no row hypothesis about
    the perturbation or the cotangent. -/
 import TensorEngine.Proofs.Core.AdamLinkLayout
-import TensorEngine.Proofs.Blocks.Embed
 
 noncomputable section
 namespace TensorEngine.Core.AdamCompile.Link

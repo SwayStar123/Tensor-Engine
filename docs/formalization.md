@@ -2194,7 +2194,7 @@ Lean itself, which is noncomputable over ℝ).
   RMS policy agreement on the recorded probes, not beyond. `Gate.edge_limit` and `edge_bounds` need
   joint support for positivity.
 - Proved in Lean (no credit change): `AdamLink` checks local SSA constructor rules. `Link.Match.sound`
-  and `Linked.trained` identify compiled values and VJPs at every positive runtime floor, using
+  and `Bound.decoded` identify compiled values and VJPs on GenX at every positive runtime floor, using
   real extensions for closed powers and masks. `Plan.dense_forward`, `dense_transpose`, `dense_step`
   gather rectangular tiles. `compileBound` reads the traced score multiplier `adFactor`.
 - [ ] Traced Adam products: bind each changing batch,

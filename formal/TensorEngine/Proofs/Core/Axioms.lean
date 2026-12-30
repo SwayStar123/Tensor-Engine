@@ -1199,6 +1199,7 @@ namespace TensorEngine.Core.AdamCompile
 #print axioms Linked.trained
 #print axioms compileLinked_sound
 #print axioms Bound.factor
+#print axioms Bound.decoded
 #print axioms compileBound_sound
 
 end TensorEngine.Core.AdamCompile

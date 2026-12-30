@@ -2,7 +2,6 @@
    ordinary Valued reverse sweep is exactly this pairing (vjp_eq). This
    also specifies real input VJPs for the two missing constructors:
    closed powers and masked exponentials. -/
-import TensorEngine.Core.AdamLinkTerms
 import TensorEngine.Proofs.Core.TermEval
 
 noncomputable section

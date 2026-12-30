@@ -151,6 +151,30 @@ theorem factor (i : b.plan.Key) {s : String} (hi : (b.plan.layer i).op = .head s
   subst a
   exact ⟨v,hv,by cases hs : Cert.rat v <;> simp [hs,Except.toOption] at hval ⊢; exact hval⟩
 
+/-- The actual scheduled GenX execution of any bound head, forward or
+    pullback. Neither the score factor nor the forward program is supplied
+    by the caller. A single symbolic floor assignment is used throughout. -/
+theorem decoded (i : b.plan.Key) {s : String} (hi : (b.plan.layer i).op = .head s) :
+    ∃ vt, Netsor.termOf (b.plan.layer i).g = some vt ∧
+    ∀ (δ : b.plan.Floors) {n t : ℕ}, t ≤ b.plan.run.steps →
+      ∀ (Z : Idx ((Plan.net (b.library δ)).nMat b.plan.run.steps) n → ℝ)
+        (x : b.plan.Pos) (j : Fin n) (e : Option Bool) (a : Fin (b.size i e)),
+        let N := Plan.net (b.library δ)
+        let T := b.plan.run.steps
+        let A := Plan.train (b.library δ) (N.W0 T Z) (N.g0 T Z) t
+        let k := (b.matched i hi).kernel
+        let u := b.tag i x (Fin.castLE (b.size_le i e) a) e
+        N.decodeW b.plan.schedule T t (.row u)
+          (Programs.Outer.row Programs.Outer.ordM (N.kernelW b.plan.schedule)
+            (N.gvarsW b.plan.schedule T Z) (2 * N.K T) le_rfl j) =
+          Link.run (b.point x j) (b.tensor k (b.panels i δ (fun m => b.scalar m) A e)) k
+            (b.plan.floor δ i) (b.scalar i) vt e a := by
+  refine ⟨_,(b.matched i hi).source,?_⟩
+  intro δ n t ht Z x j e a N T A k u
+  rw [Net.decodeW_exec (Plan.wf (b.library δ)) b.plan.schedule ht]
+  exact (congrFun (Plan.trained_eq (b.library δ) T t Z u) j).symm.trans
+    (b.toLinked.pass_eq i hi δ _ (b.matched i hi).source A x _ j e a.isLt)
+
 end Bound
 
 theorem compileBound_sound {c : Cert.Cert} {b : Bound c.axis} (ok : compileBound c = .ok b) :
