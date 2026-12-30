@@ -1,9 +1,11 @@
 """The damped statistic: what each executed step adds its eps to (`damped`, `EngineOptimizer.damped`), and the
 conformance row comparing its measured scaling with the rendered eps exponent (`validate`'s "damped" quantity)."""
+from collections import defaultdict
 from dataclasses import replace
 import math
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import scipy.stats
 import torch
@@ -401,6 +403,7 @@ def test_measuring_the_damped_statistic_leaves_every_other_measurement_alone(mon
 MLP = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1, seeds=8)
 ALLOWANCE = 0.15            # tests/test_conformance.py's MLP_SIZES
 SEED_SETS = 8
+CALIBRATION_LEVEL = 1e-3        # the margin calibration's rate of failing a calibrated gate (`_calibration`)
 FAMILIES = {"adam": (ADAM, Elementwise), "adafactor": (ADAFACTOR, Elementwise), "ademamix": (ADEMAMIX, Elementwise),
             "muon": (MUON, Orthogonal), "shampoo": (SHAMPOO, Kronecker), "soap": (SOAP, Rotated),
             "normuon": (NORMUON, PostSecondMoment)}
@@ -437,21 +440,71 @@ def _family_derivation(family):
     return derive_for(graph, FAMILIES[family][0], init_independent_of=("depth",))
 
 
+def _implied_se(check, level: float) -> float:
+    """The standard error ``check``'s gate margin at ``level`` claims: the margin over Student t's quantile on n - 1
+    degrees of freedom, the mean's of n i.i.d. normal paired seed slopes (`validate.fit`)."""
+    return check.margin(level) / scipy.stats.t.ppf(1 - level / (1 if check.side else 2), check.seeds - 1)
+
+
+def _calibration(runs) -> dict[str, float]:
+    """Per damped row, Stouffer's z over the families (independent seeds) of its seed sets' one-way F: the spread of the
+    sets' slopes over the mean square of their margin-implied standard errors (`_implied_se`, at the gate's level).
+    The sets share the row's true slope, finite-size bias included, so under a calibrated margin and normal seeds F is
+    exactly F(K - 1, K (n - 1)) at K sets of n seeds, and each z standard normal; a margin c times too wide divides F by
+    c^2."""
+    sets = defaultdict(lambda: defaultdict(list))
+    for family, checks in runs:
+        level = ERROR_RATE / n_tests(checks)
+        for c in _damped(checks):
+            if c.undetermined is None:
+                assert c.share == 1 and not c.pooled        # paired slopes: n - 1 degrees of freedom
+                sets[c.name][family].append((c.measured, _implied_se(c, level), c.seeds))
+    z = {}
+    for name, families in sets.items():
+        found = []
+        for rows in families.values():
+            slopes, se, seeds = (np.array(column) for column in zip(*rows))
+            assert len(rows) > 1 and len(set(seeds)) == 1
+            f = slopes.var(ddof=1) / np.mean(se ** 2)
+            found.append(scipy.stats.norm.isf(scipy.stats.f.sf(f, len(rows) - 1, len(rows) * (seeds[0] - 1))))
+        z[name] = sum(found) / math.sqrt(len(found))
+    return z
+
+
+def _miscalibrated(monkeypatch, factor: float | None):
+    """`Check.margin` planted ``factor`` times its width, or (None) on the normal quantile: infinite degrees of freedom,
+    its standard error read as exact."""
+    if factor is None:
+        monkeypatch.setattr(validate, "seed_df", lambda share, n: math.inf)
+        return
+    margin = validate.Check.margin
+    monkeypatch.setattr(validate.Check, "margin", lambda self, level, seeds=None: factor * margin(self, level, seeds))
+
+
 @pytest.mark.parametrize("step", [1, 3])
-def test_the_damped_rows_hold_their_error_rate_under_the_null(step):
+def test_the_damped_rows_hold_their_error_rate_under_the_null(step, monkeypatch):
     """The null at the operating point: the shipped engine on an MLP, SEED_SETS seed sets of each damped family held out
-    from the planted runs', measured at steps 1 and 3. The production gate (ERROR_RATE over the run's every test, plus
-    the finite-size allowance) rejects a damped row in at most the binomial 99.9% quantile of the runs at the damped
-    rows' share of that rate (underpowered rows are no rejection: the planted test holds their power at the fault's
-    size); the rows across an eps crossover (SOAP's matrices past step one) are undetermined, naming their premise."""
-    runs = [(optimizer, conformance(mlp(), optimizer, "width", **MLP, step=step, derivation=_family_derivation(family),
-                                    base_betas=domain_betas(optimizer.transform),
-                                    seed_offset=MLP["seeds"] * (SEED_SETS * i + k + 1)))
+    from the planted runs', measured at steps 1 and 3. The gate's margin is calibrated: no damped row's z
+    (`_calibration`) leaves the two-sided CALIBRATION_LEVEL band, Bonferroni over the rows, and a margin planted half
+    or twice its width, or on the normal quantile, leaves it on its side. The production gate (the margin plus the
+    finite-size allowance, which covers the slopes' finite-size bias) rejects a damped row in at most the binomial 99.9%
+    quantile of the runs at the damped rows' share of ERROR_RATE; the rows across an eps crossover (SOAP's matrices
+    past step one) are undetermined, naming their premise."""
+    runs = [(family, conformance(mlp(), optimizer, "width", **MLP, step=step, derivation=_family_derivation(family),
+                                 base_betas=domain_betas(optimizer.transform),
+                                 seed_offset=MLP["seeds"] * (SEED_SETS * i + k + 1)))
             for i, (family, (optimizer, _)) in enumerate(FAMILIES.items()) for k in range(SEED_SETS)]
-    for optimizer, checks in runs:
-        assert _gated(checks)[2] == _crossed(optimizer, step)
+    for family, checks in runs:
+        assert _gated(checks)[2] == _crossed(FAMILIES[family][0], step)
         assert all(EIGENBASIS_DIAGONAL_GRADIENT.name in c.undetermined for c in _damped(checks) if c.undetermined)
     assert _crossed(SOAP, 3) and not _crossed(SOAP, 1)
+    z = _calibration(runs)
+    band = scipy.stats.norm.isf(CALIBRATION_LEVEL / (2 * len(z)))
+    assert all(abs(v) <= band for v in z.values()), z
+    for factor, side in ((0.5, 1), (2.0, -1), (None, 1)):
+        with monkeypatch.context() as planted:
+            _miscalibrated(planted, factor)
+            assert any(side * v > band for v in _calibration(runs).values()), factor
     share = max(ERROR_RATE * n_tests([c for c in _damped(checks) if c.undetermined is None]) / n_tests(checks)
                 for _, checks in runs)
     rejections = sum(bool(_gated(checks)[0]) for _, checks in runs)
