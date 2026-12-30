@@ -1782,6 +1782,10 @@ def _ceilings_key(d) -> tuple:
     return d.graph, replace(d.assumptions, propagation=None, grown_starts=None)
 
 
+class _UnsupportedShare(str):
+    """A pinned whole-change bound caused by a failed premise, rather than a search cap."""
+
+
 def _built_parts(d) -> list[BuiltPart]:
     """`built_parts`' computation."""
     from . import rules, solve
@@ -1794,6 +1798,7 @@ def _built_parts(d) -> list[BuiltPart]:
     ctx, fwd, change, streams = solve._sweep(graph, scales, a, factors)
     acts = solve._activations(a, fwd, change)
     grad, _ = solve._backward(graph, acts, scales, ctx)
+    support = ctx.failed_rows()
     settled = ctx.settled
     # scaled scales -> the sweep's settledness, changes and logs, or its refusal (its other inputs are this call's)
     swept = {}
@@ -1811,25 +1816,57 @@ def _built_parts(d) -> list[BuiltPart]:
 
         def at_bound(error):     # this use alone is read at the bound
             return BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, str(error))
+        failed = list(support.get(("delta", x.name), ()))
+
+        def unsupported():
+            reason = _UnsupportedShare("; ".join(dict.fromkeys(v.issue for v in failed)))
+            return BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, reason)
+
         try:
             seeds = {}
+            seeded = solve._EvalContext(graph, a, factors, like=ctx)
+            seeded.deviations = ctx.deviations
             for v in graph.ops:
-                if v.param is use.param and of(v).param_transposed(v) == of(use).param_transposed(use) \
-                        and grad[v.output] is not None:
-                    factor = ctx.factor(v) if v.has_factor else None
-                    init_part = replace(scales[v.param.name], grown=None)   # W0^T g: the grown part does not involve W0
-                    (gx, *_) = rules.backward(v, [acts[t] for t in v.inputs], grad[v.output], init_part, factor, a)
-                    if gx is not None:
-                        seeds.setdefault(v.inputs[0], []).append(gx)
-            ctx.unsettled = []
-            through, _ = solve._backward(graph, acts, scales, ctx, seeds)
+                if v.param is not use.param or of(v).param_transposed(v) != of(use).param_transposed(use):
+                    continue
+                failed.extend(support.get(("grad", v.output.name), ()))
+                if grad[v.output] is None:
+                    continue
+                factor = ctx.factor(v) if v.has_factor else None
+                init_part = replace(scales[v.param.name], grown=None)   # W0^T g: the grown part does not involve W0
+                gx, *_ = solve._consume(seeded, v, [acts[t] for t in v.inputs], init_part, "backward",
+                                      rules.backward, grad[v.output], init_part, factor, a, activations=acts)
+                if gx is not None:
+                    seeds.setdefault(v.inputs[0], []).append(gx)
+            failed.extend(seeded.violations)
+            if failed:
+                parts.append(unsupported())
+                continue
+            through, _ = solve._backward(graph, acts, scales, seeded, seeds)
+            partial = seeded.restricted_failures(ctx, {})
+            # A ratio reads the seeded numerator and its full denominator. Only updates reaching x matter.
+            bad_ratios = {}
+            if partial or support:
+                for o in graph.ops:
+                    if o.param is None or scales[o.param.name].mu is None:
+                        continue
+                    key = ("grad", o.output.name)
+                    problems = partial.get(key, ()) + (support.get(key, ()) if through[o.output] is not None else ())
+                    if problems:
+                        bad_ratios.setdefault(o.param.name, {}).update(dict.fromkeys(problems))
+                bad_updates = {("delta", o.output.name): tuple(bad_ratios[o.param.name]) for o in graph.ops
+                               if o.param is not None and o.param.name in bad_ratios}
+                failed.extend(solve.rests_on(graph, bad_updates, a, structural_vjp=True).get(("delta", x.name), ()))
+                if failed:
+                    parts.append(unsupported())
+                    continue
 
             def scaled_updates(budget: int):
                 """(a key of the scales, (the scales, every trained update scaled by its built part of the gradient,
                 each ratio within ``budget`` monomials; the ratios' notes))."""
                 scaled, truncated = dict(scales), []
                 for name, s in scales.items():
-                    if s.mu is None:        # not trained: no update to scale
+                    if s.mu is None or name in bad_ratios:   # irrelevant unsupported ratios stay at the whole
                         continue
                     built = mono_max(_relative(through[o.output], grad[o.output], truncated, budget)
                                      for o in graph.ops if o.param is graph.params[name]
@@ -1850,15 +1887,15 @@ def _built_parts(d) -> list[BuiltPart]:
                     except (ScaleTooComplex, SearchExhausted) as error:
                         swept[key] = error
                         raise
-                    swept[key] = built_ctx.settled, built_change, tuple(raised), logs
-                return swept[key][:3], scaled[1]
+                    swept[key] = built_ctx.settled, built_change, tuple(raised), logs, built_ctx.failed_rows()
+                return swept[key][:3], scaled[1], swept[key][4]
 
             start, refused = ceilings.get(use.output.name, (exponents.MAX_MONOMIALS, None))
             if start < 1:
                 parts.append(at_bound(refused))
                 continue
             try:
-                ((built_settled, built_change, bounds), truncated), refused, budget = _coarsened(
+                ((built_settled, built_change, bounds), truncated, invalid), refused, budget = _coarsened(
                     scaled_updates, built_sweep, unscaled, start, refused)
             except (ScaleTooComplex, SearchExhausted) as error:
                 ceilings[use.output.name] = 0, error
@@ -1868,13 +1905,17 @@ def _built_parts(d) -> list[BuiltPart]:
                 ceilings[use.output.name] = budget, refused
                 truncated.append(_coarsened_note(refused, budget))
             built = _size(built_change[x])
-            forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, use, ctx, fwd, change)
+            failed.extend(invalid.get(("delta", x.name), ()))
+            forward, forward_settled, forward_bounds = _built_through_opposite_uses(d, use, ctx, fwd, change, failed)
+            if failed:
+                parts.append(unsupported())
+                continue
         except (ScaleTooComplex, SearchExhausted) as error:
             parts.append(at_bound(error))
             continue
         parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole,
                                mono_max(v for v in (built, forward) if v is not None),
-                               settled and ctx.settled and built_settled and forward_settled,
+                               settled and seeded.settled and built_settled and forward_settled,
                                bounded=bounds + forward_bounds, truncated=tuple(truncated)))
     return parts
 
@@ -1942,7 +1983,7 @@ def _relative(part: Scale, whole: Scale, truncated: list[str], budget: int | Non
     return bound
 
 
-def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None, bool, tuple[str, ...]]:
+def _built_through_opposite_uses(d, use, ctx, fwd, change, failed) -> tuple[Mono | None, bool, tuple[str, ...]]:
     """The size of the change of ``use``'s input built by the forward pass through the weight's OTHER orientation,
     whether that evaluation settled, and where it is an upper bound (`BuiltPart.bounded`).
 
@@ -1954,7 +1995,7 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
     from . import solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
-    injected = {}
+    injected, failures = {}, []
     for v in graph.ops:
         if v.param is not use.param or of(v).param_transposed(v) == of(use).param_transposed(use):
             continue
@@ -1962,16 +2003,22 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> tuple[Mono | None,
             continue
         random = replace(scales[v.param.name], mu=None, grown=None)
         local = solve._EvalContext(graph, a, factors, like=ctx)
-        terms = rule_memo.delta_terms(solve._delta_terms, v, [fwd[t] for t in v.inputs], change, random, random, local)
+        local.deviations = ctx.deviations
+        with local.rule(v, "delta"):
+            terms = rule_memo.delta_terms(solve._delta_terms, v, [fwd[t] for t in solve.rules.operands(v)], change,
+                                          random, random, local)
+        failures.extend(local.violations)
         size = _size({c: m for c, ms in terms.items() for m in [mono_max(ms) if ms else None]})
         if size is not None:
             injected[v.output] = size
-    if not injected:
+    if not injected and not failures:
         return None, True, ()
     off = {name: replace(s, mu=None, grown=None) for name, s in scales.items()}
     with fixpoint.bounded() as raised:
         swept, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected, like=ctx)
-    return _size(via_forward[use.inputs[0]]), swept.settled, tuple(raised)
+    target = use.inputs[0]
+    failed.extend(swept.failed_rows(failures).get(("delta", target.name), ()))
+    return _size(via_forward[target]), swept.settled, tuple(raised)
 
 
 # how a built share read at an upper bound is noted (`Checked.BOUNDED`): its streams' pre-fixed point
@@ -2043,8 +2090,9 @@ def share_owners(graph: Graph, use: str) -> tuple[str, ...]:
 def capped_share(graph: Graph, use: str, why: str) -> Verdict:
     """The note of ``use``'s share pinned at the bound, its evaluation having outgrown the scale cap (``why``:
     `solve._derived_propagation`)."""
+    reason = "a required reading failed" if isinstance(why, _UnsupportedShare) else "its evaluation is past a tractability bound"
     return Verdict(Checked.BOUNDED, share_owners(graph, use),
-                   f"built share of {use}: its evaluation is past a tractability bound ({why}): {WHOLE_CHANGE_READ}")
+                   f"built share of {use}: {reason} ({why}): {WHOLE_CHANGE_READ}")
 
 
 @dataclass(frozen=True)

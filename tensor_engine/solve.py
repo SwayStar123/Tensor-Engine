@@ -332,6 +332,8 @@ class ParamResult:
     layer_grads: tuple[Mono | Envelope, ...] = ()
     # The gradient lower bound without each conditional index-read premise, where weaker.
     eps_support: tuple[tuple[Stated, Scale | None], ...] = ()
+    # Dependencies of the rendered coefficient beyond the primary parameter gradient (other scale or slice).
+    coefficient_failures: tuple[Violation, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -345,6 +347,7 @@ class Violation:
     issue: str
     excess: Mono
     rule: bool = True
+    forward_domain: bool = field(default=False, compare=False)  # forward effect consumed by another rule
 
     def dependency(self):
         """For backwards requirements, use the op's own operand dependencies, not a joined cotangent.
@@ -4172,10 +4175,12 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         return None
     from .onset import orders     # cycle: onset imports solve
     try:        # a refused reading is stated; any other error is a bug and raises
-        sliced, sliced_regimes, sliced_weak = zip(*(parts.slice_gradients(d, s)
-                                                    for s in (d.assumptions.gradient_scale, scale)))
-        stepped = parts.slice_steps(d, optimizer)
         run = orders(d, optimizer, damping=False)
+        per_row = {n for n in names if (optimizer.transform_for(d.params[n].param, d.params[n].geometry).row_blocks
+                                        not in WHOLE_MATRIX_EPS if rows is None else n in rows)}
+        sliced, sliced_regimes, sliced_weak = zip(*(parts.slice_gradients(d, s, owners=per_row)
+                                                    for s in (d.assumptions.gradient_scale, scale)))
+        stepped = parts.slice_steps(d, optimizer, None, per_row)
     except DerivationError:
         return None
     if not run.bracketed:      # a bracket refused or cut: its readings are not all read
@@ -4188,8 +4193,9 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
     for name in names:
         r = d.params[name]
         # the other gradient scale's reading too: a state at no one time (an extra reading only lowers eps)
+        alternate = parameter_read(d, other, name)
         readings = [EpsReading(r.grad, scales[0]),
-                    EpsReading(other.params[name].grad if name in other.params else None, scales[1])]
+                    EpsReading(alternate.grad if alternate is not None else None, scales[1])]
         # a block parameter's layers' readings, the earliest one's too (`earliest_layer`): its attainment not refined
         readings += [EpsReading(g, at_scale, earliest=k > 0, upper=k > 0) for at, at_scale in zip((d, other), scales)
                      if name in at.params for k, g in enumerate(at.params[name].layer_grads)]
@@ -4197,8 +4203,7 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         # their own attainment is not refined, so it is not certified (an over-statement where they are attained)
         readings += [EpsReading(at.params[name].proven_grad, at_scale, upper=True)
                      for at, at_scale in zip((d, other), scales) if name in at.params and at.params[name].unproven]
-        per_entry = (optimizer.transform_for(r.param, r.geometry).row_blocks not in WHOLE_MATRIX_EPS if rows is None
-                     else name in rows)
+        per_entry = name in per_row
         if per_entry:
             per_entry_names.add(name)
         # a gradient-free slice (None) and a step before its onset have no gradient and take no step (no eps to size);
@@ -4231,12 +4236,23 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
     return found, by_slice, per_entry_names, sliced_regimes
 
 
+def parameter_read(d: Derivation, at: Derivation, name: str, owner: str | None = None) -> ParamResult | None:
+    """Read a parameter (including its layer readings), charging its support to the coefficient that uses it."""
+    result = at.params.get(name)
+    target = d.params.get(name if owner is None else owner)
+    if target is not None:
+        failures = at.unsound.get(("param", name), ())
+        if failures:
+            target.coefficient_failures = _union(target.coefficient_failures, failures)
+    return result
+
+
 def training_gradient(d: Derivation, other: Derivation | DerivationError, name: str) -> Scale | None:
     """``name``'s training-scale gradient, which a falling step is sized by and its eps defaults to (`onset._eps_at`):
     ``d``'s, or ``other``'s where ``d`` reads the init scale (None where that evaluation was refused)."""
-    if d.assumptions.gradient_scale is GradientScale.TRAINING:
-        return d.params[name].grad
-    return None if isinstance(other, DerivationError) or name not in other.params else other.params[name].grad
+    at = d if d.assumptions.gradient_scale is GradientScale.TRAINING else other
+    r = None if isinstance(at, DerivationError) else parameter_read(d, at, name)
+    return None if r is None else r.grad
 
 
 def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
@@ -4597,7 +4613,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         for name, r in d.params.items():
             if r.mu is None or r.grad is None or not optimizer.sized_by_peak(r.param, r.geometry):
                 continue
-            grown = trained.params[name].grad if name in trained.params else None
+            alternate = parameter_read(d, trained, name)
+            grown = alternate.grad if alternate is not None else None
             stated = not trained.settled or grown is None or above_somewhere(grown, r.grad) or name in premised
             if stated:
                 d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (INIT_SIZED_STEP,)))
@@ -7819,7 +7836,10 @@ class _EvalContext(_Channels):
         # by `reading`, the requirements its rule applied and met where checked (a failed one is a violation)
         self.required: dict[tuple[str, str], set[str]] = {}
         self.domains: dict[tuple, Assumptions] = {}
-        self.forward_failures: list[Violation] = []
+        self.in_domain = False
+        self.failed_checks: set[tuple] = set()
+        # Scales substituted only in obligations. Scratch reads inherit them; a new pass binds its own.
+        self.obligation_starts = {} if like is None else like.obligation_starts
         self.invalid_vjps: set[str] = set()
         self.absent: dict[Op, set[int]] = {}
         self.absent_uses: set[str] = set()
@@ -7829,6 +7849,11 @@ class _EvalContext(_Channels):
         self.copy_reads: set[str] = set()
         self.layer_failures: dict[tuple[str, str], tuple] = {}
 
+    def failed_rows(self, inherited=()):
+        """Support of concrete tensor readings, including injected changes, at this sweep's scales."""
+        failures = [v for v in (*self.violations, *inherited) if v.rule]
+        return _unsound(self.graph, failures, self.assumptions, (), self) if failures else {}
+
     def restricted_failures(self, source, uses):
         """A re-run on the same activations inherits their failures, not the original cotangents'."""
         failures = [v for v in source.violations if v.rule and v.quantity in ("forward", "delta")]
@@ -7836,7 +7861,8 @@ class _EvalContext(_Channels):
         return _unsound(self.graph, failures, self.assumptions, {u for by in uses.values() for u in by}, self)
 
     def domain_key(self, op, xs, p):
-        return (op, exact_key(xs), rule_memo.param_key(p), id(self.assumptions), self.deviation_axis, self.tied)
+        return (op, exact_key(xs), rule_memo.param_key(p), id(self.assumptions), self.deviation_axis, self.tied,
+                self.channel)
 
     def domain(self, op, xs, p, quantity, activations=None):
         """Check forward effects at a consumer's scales. A VJP supplies direct inputs, not auxiliary reads."""
@@ -7857,20 +7883,21 @@ class _EvalContext(_Channels):
             self._domain_at(op, xs, p, quantity)
 
     def _domain_at(self, op, xs, p, quantity):
-        # The context fixes factors and deviations for this pass; copy readings change axis and tied flag.
+        # The pass fixes factors and deviations. Resolve the obligation vector before keying the read.
+        if op in self.obligation_starts:
+            xs = _stream_domain(xs, self.obligation_starts[op])
         key = self.domain_key(op, xs, p)
         # A checked forward already reaches changes and input VJPs (rests_on), not the op's parameter.
         if (key, quantity) in self.domains or (quantity != "param_activation" and (key, "forward") in self.domains):
             return
-        outer, self.reading = self.reading, (op.output.name, quantity)
+        outer = self.reading, self.in_domain
+        self.reading, self.in_domain = (op.output.name, quantity), True
         try:
-            start = len(self.violations)
             with unlogged(), unrecorded(), shifted(None):
                 rules.forward(op, xs, p, self)
-            self.forward_failures.extend(self.violations[start:])
             self.domains[key, quantity] = self.assumptions
         finally:
-            self.reading = outer
+            self.reading, self.in_domain = outer
 
     def require_le(self, expr: Mono, bound: Mono, why: str, at: tuple[str, str] | None = None) -> None:
         """``at``: the (tensor, quantity) row a check outside a rule (`reading`) is on."""
@@ -7878,11 +7905,21 @@ class _EvalContext(_Channels):
             self.required.setdefault(self.reading, set()).add(why)
         if self.checking and not expr.le(bound):
             issue = f"violated: {why} (scale {expr})"
+            if self.reading is not None:
+                name, quantity = self.reading
+                check = name, why, exact_key(expr), exact_key(bound)
+                if quantity in ("forward", "backward"):
+                    self.invalid_vjps.add(name)
+                # Compare effects only after executing the channel. The ordinary forward already reaches
+                # changes and input cotangents; a parameter activation still needs its own row.
+                if self.in_domain and ((check, quantity) in self.failed_checks or (
+                        quantity != "param_activation" and (check, "forward") in self.failed_checks)):
+                    return
+                if self.in_domain or quantity == "forward":
+                    self.failed_checks.add((check, quantity))
             self.issues.append(issue)
             if (row := self.reading or at) is not None:
-                self.violations.append(Violation(*row, issue, expr - bound, self.reading is not None))
-                if self.reading and row[1] in ("forward", "backward"):
-                    self.invalid_vjps.add(row[0])
+                self.violations.append(Violation(*row, issue, expr - bound, self.reading is not None, self.in_domain))
 
     @contextmanager
     def rule(self, op: Op, quantity: str, kept_as: str | None = None):
@@ -8791,6 +8828,8 @@ def _pass(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions
     the rules' requirements are imposed (`_Channels.checking`). The context keeps the regimes its forward and change
     readings rest on (`claims.core.regimes_read`), each once: the returned pass's are the evaluation's."""
     ctx = _EvalContext(graph, assumptions, factors, like)
+    ctx.obligation_starts = {op: start for op, start in ctx.obligation_starts.items()
+                             if held and op.output in held}
     ctx.deviations = deviations
     ctx.weak_params, ctx.unattained = weak
     ctx.checking = checking
@@ -10245,9 +10284,8 @@ def _rows(ctx, fwd: dict, change: dict) -> dict | None:
         # A perturbation deliberately lifts a change beyond its cap to measure a cycle's formal growth
         # (CYCLE_RATE). Preserve that diagnostic, but never probe through a failed forward domain.
         result.violations = _unsound(ctx.graph, failed, ctx.assumptions, ())
-        domains = set(ctx.forward_failures)
         result.invalid = {key for key, vs in result.violations.items()
-                          if any(v.quantity == "forward" or v in domains for v in vs)}
+                          if any(v.quantity == "forward" or v.forward_domain for v in vs)}
     return result
 
 
@@ -10904,6 +10942,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             fwd[out], change[out] = held[out]
             continue
         read = _start_change(op, change, ctx.assumptions, all(zero[t] for t in op.inputs[1:]))
+        if read:
+            ctx.obligation_starts[op] = mono_max(read)
         if forward is not None:     # read, not run: its callers record no crossovers (`_crossovers` refuses a context without them)
             fwd[out] = forward[out.name]
         elif read:
@@ -11038,6 +11078,12 @@ def _start_change(op: Op, change: dict, assumptions: Assumptions, zero_writes: b
     return [v for v in change[stream.producer.inputs[0]].values() if v is not None]
 
 
+def _stream_domain(xs, start, resolved=False):
+    """The stream slot's requirement scale, already resolved for the LP or the primary forward call."""
+    stream, *writes = xs
+    return [start if resolved else mono_max([stream, start]), *writes]
+
+
 def _forward_with_trained_stream(op: Op, xs: list, trained, p: ParamScales | None, ctx) -> list:
     """An update op's forward terms at its inputs' init scales, its rule's requirements (the writes' depth bound) at
     the stream's ``trained`` read (`_start_change`). Only the init call's claim readings are kept (`claim_reads`): its
@@ -11045,7 +11091,7 @@ def _forward_with_trained_stream(op: Op, xs: list, trained, p: ParamScales | Non
     ctx.requirements_only = True
     try:
         with claim_reads():
-            rule_forward(op, [trained, *xs[1:]], p, ctx)
+            rule_forward(op, _stream_domain(xs, trained, resolved=True), p, ctx)
     finally:
         ctx.requirements_only = False
     checking, ctx.checking = ctx.checking, False

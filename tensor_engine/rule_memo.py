@@ -152,6 +152,14 @@ def scales_key(scales: dict | None) -> tuple | None:
     return None if scales is None else tuple((name, param_key(s)) for name, s in scales.items())
 
 
+def _apply(ctx, channel, name, args):
+    outer, ctx.channel = ctx.channel, channel
+    try:
+        getattr(ctx, name)(*args)
+    finally:
+        ctx.channel = outer
+
+
 class _View:
     """The context a recorded rule call sees: records the values it reads (multipliers, copy deviations, saturations,
     soundness) and the effects it has (issues, regimes; in order); using anything else of the context makes the call
@@ -175,8 +183,8 @@ class _View:
         return value
 
     def _effect(self, name, *args) -> None:
-        self.effects.append((name, args))
-        getattr(self.ctx, name)(*args)
+        self.effects.append((self.channel, name, args))
+        _apply(self.ctx, self.channel, name, args)
 
     def factor(self, op):
         return self._read("factor", op)
@@ -333,8 +341,8 @@ class _Entry:
 
     def replay(self, ctx) -> tuple:
         """Replay the effects on ``ctx``; the recorded (frozen) terms."""
-        for name, args in self.effects:
-            getattr(ctx, name)(*args)
+        for channel, name, args in self.effects:
+            _apply(ctx, channel, name, args)
         self.logs.replay()
         ctx.channel = self.channel
         if self.emitted is not None:

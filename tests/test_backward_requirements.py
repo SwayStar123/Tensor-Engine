@@ -583,3 +583,41 @@ def test_channel_specific_domain_survives_cold_warm_and_unchecked_replay(monkeyp
         assert read(True) == cold
     assert cold == warm and len(cold) == 1
     assert cold[0].excess == growing and "local input" in cold[0].issue
+
+
+def test_shifted_hidden_gate_owns_its_trained_domain():
+    class Gated(Readout):
+        def forward(self, x):
+            h = self.proj(x)
+            return self.out(h * torch.sigmoid(0.6 * h - 1))
+
+    graph = trace(Gated, lambda _: (torch.randn(2, 5, 8),), (8, 16), {"x": "BTF"}, objective=MSE).graph
+    d = derive_for(graph, SGD)
+    assert not parameterize(d, SGD)["proj.weight"].refused
+    s = d.scales["proj.weight"]
+    enlarged = validate.reading(d, d.scales | {"proj.weight": replace(s, mu=s.mu + Mono.of(width=1))})
+    rate = parameterize(enlarged, SGD)["proj.weight"]
+    assert any(v.quantity == "backward" and v.issue in rate.refused
+               for v in enlarged.unsound["param", "proj.weight"])
+
+
+def test_slice_and_layer_failures_follow_the_slice_owner(monkeypatch):
+    from tensor_engine import ADAM, parts
+    from tests.test_fused_slices import bottlenecked_halves
+
+    d = derive_for(bottlenecked_halves(), ADAM)
+    split = parts.slices_of(d.graph)
+    original = parts._split_evaluation
+    failure = solve.Violation("a", "backward", "invalid split layer", Mono.of(width=1))
+
+    def invalid(d, slices, scale):
+        evaluated = original(d, slices, scale)
+        param = evaluated.params["W_ab@a"]
+        param.layer_grads = (param.grad, param.grad + Mono.of(width=-1))
+        return replace(evaluated, unsound={("param", "W_ab@a"): (failure,)})
+
+    monkeypatch.setattr(parts, "_split_evaluation", invalid)
+    layers, *_ = parts.slice_gradients(d, GradientScale.INIT, split)
+    assert any(len(row) == 2 for row in layers["W_ab"])
+    rules = parameterize(d, ADAM)
+    assert failure.issue in rules["W_ab"].refused and not rules["W_in"].refused
