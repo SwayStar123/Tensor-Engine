@@ -6,15 +6,15 @@
    without such rows has none to give: refused); an acting rule's parts are routed as `actOn` routes them, and a part
    reading the change of an operand with none is absent. Every claim a replay reads is checked, exact ones too.
    Every classified role needs an attainment witness, even for an exact claim, but the roles a lower change replay
-   drops (`Cert.replay`'s `lowered`: `skip`). A witness matches the kind,
-   direction, variant and result slot, names only the operands and meets its structural conditions
-   (`Generated/Readings.lean`, `structuralHolds`; trusted: role and slot fix the value). One row the table cannot grant is decided at the
-   call (`oneHotUpdate`), in place of the row's own premises: a sign update on a lookup's one-hot input. Trusted: the
-   claim `sign_update_coherence` is the engine's Adam / sign update model (`dW = rho * sign(G)`), the row's `mu` is
-   this op's parameter, and `G_iJ != 0` (the gradient path, `ownPaths`); `Proofs/Core/Lookup.lean` proves the one-term
-   identity only. -/
-import TensorEngine.Core.CertData
-import TensorEngine.Core.Gradient
+   drops (`Cert.replay`'s `lowered`: `skip`). A witness matches the kind, direction, variant and result slot, names
+   only the operands and meets its structural conditions on the premises they name (`Generated/Readings.lean`,
+   `Core/NormGroup.lean`; trusted: role and slot fix the value). One row the table cannot grant is decided at the call
+   (`oneHotUpdate`), in place of the row's own premises: a sign update on a lookup's one-hot input. Trusted: the claim
+   `sign_update_coherence` is the engine's Adam / sign update model (`dW = rho * sign(G)`), the row's `mu` is this op's
+   parameter, and `G_iJ != 0` (the gradient path, `ownPaths`); `Proofs/Core/Lookup.lean` proves the one-term identity
+   only. -/
+import TensorEngine.Core.NormGroup
+import TensorEngine.Core.Spectral
 import TensorEngine.Generated.Readings
 
 namespace TensorEngine.Core.Cert
@@ -225,7 +225,7 @@ def directRoutes (rt : Routing) (lets : List (String × List String)) : Expr →
   | .var .grown => ["grown"]
   | .var .mu => ["mu"]
   | .var .sigma => ["sigma"]
-  | .cat a b | .ite _ a b | .orElse a b => directRoutes rt lets a ++ directRoutes rt lets b
+  | .cat a b | .ite _ a b | .orElse a b | .saturate a b => directRoutes rt lets a ++ directRoutes rt lets b
   -- `a`'s value is discarded: only its emissions reach a result
   | .seq a b => (directRoutes rt lets a).filter (·.startsWith "emit ") ++ directRoutes rt lets b
   | .need b _ | .prune b | .maxOf b | .term b _ _ => directRoutes rt lets b
@@ -236,6 +236,10 @@ def directRoutes (rt : Routing) (lets : List (String × List String)) : Expr →
     let (toInit, toGrown) := actingRoutes rt.channel decorrelates
     directParts rt lets init grown toInit toGrown 0 parts
   | .sum a b => (directRoutes rt lets a).flatMap fun x => (directRoutes rt lets b).map (joinRoles x)
+  -- over the unit a quotient is its numerator; a claim-covered numerator covers it, as a factor covers a product; any
+  -- other direct quotient has no role name
+  | .sub a .unit => directRoutes rt lets a
+  | .sub a _ => (directRoutes rt lets a).map fun _ => "?"
   | .none | .require .. | .regime .. => []
   | .scale _ _ _ b => if rt.gains then directRoutes rt lets b else []
   | .claim c args present => if !rt.gains then [] else match args with
@@ -278,18 +282,15 @@ def oneHotUpdate (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
     Generated.readings.any (fun s => s.kind == r.kind && s.claim == Claims.LINEAR_LOOKUP.name) &&
     factors.contains "mu" && factors.contains input && factors.all (["factor", "gain", "mu", input].contains)
 
-/-- The structural condition `name` (`positivity.STRUCTURAL`) holds at op `g`. A norm has room for a tangential gradient
-    where its statistic's group of entries grows on some axis and shrinks on none (its `group`, the size on every axis,
-    as `Norm.backward_entries` reads it); no other condition is decided. -/
-def structuralHolds (g : GOp) : String → Bool
-  | "two entries" | "three centred entries" => g.group.any Gradient.grows
-  | _ => false
-
-/-- Row `r` is attained for op `g` on structural conditions it meets and premises each shown by the core or stated for
-    it and not decided by the engine. -/
+/-- Row `r` is attained for op `g` on structural conditions it meets (`Core/NormGroup.lean`'s `structural`) and
+    premises each shown by the core or read at it (`Cert.premised`). -/
 def readingAttained (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
-  (r.attained && r.structural.all (structuralHolds g) &&
-    r.premises.all fun p => g.shows p || c.statedFor g.out p && (c.decided.lookup p).isNone) || oneHotUpdate c g r
+  (r.attained && r.structural.all (structural c g · |>.isSome) &&
+    r.premises.all fun p => g.shows p || c.premised g.out p) || oneHotUpdate c g r
+
+/-- The premises row `r` rests on at op `g`: its own and its structural conditions'. -/
+def readingPremises (c : Cert) (g : GOp) (r : Generated.Reading) : List String :=
+  r.premises ++ r.structural.flatMap fun s => (structural c g s).getD []
 
 /-- Every direct term needs an attained passthrough row in each variant, the role of an emission or acting part
     carrying the channel it reaches (`withEmits`); a role with no row, as in a kind without passthrough rows, is the
@@ -308,7 +309,7 @@ def directPremises (c : Cert) (rt : Routing) (direction : String) (slot : Option
       (rows.find? fun r =>
         let expected := if slot.isSome then s!"in{r.slot}: {role}" else role
         r.role == expected && readingAttained c g r).elim (throw s!"passthrough {role}") pure
-  pure <| (used.flatMap (·.premises)).filter (!g.shows ·)
+  pure <| (used.flatMap (readingPremises c g)).filter (!g.shows ·)
 
 /-- Claim `claim`'s attained rows at this use and the roles of its listed rows (those reading no absent change)
     that some variant has no attained row for (`none`: the use needs a decision this does not make). A claim the op
@@ -317,7 +318,8 @@ def directPremises (c : Cert) (rt : Routing) (direction : String) (slot : Option
     the claim's premises, with no role-specific gate. -/
 def attainment (c : Cert) (g : GOp) (direction claim : String) (slot : Option Nat) (unchanged : List Nat) :
     Option (List Generated.Reading × List String) := do
-  guard ((Generated.unattainedClaims.lookup claim).all fun gates => !gates.isEmpty && gates.all (structuralHolds g))
+  guard ((Generated.unattainedClaims.lookup claim).all fun gates =>
+    !gates.isEmpty && gates.all (structural c g · |>.isSome))
   let listed := claimRows g direction claim
   let table := listed.filter (!readsChange g unchanged ·.role)
   let required := (Generated.upperClaims.lookup claim).getD 0
@@ -343,7 +345,7 @@ def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Na
   guard (gaps.all skip.contains)
   let used := rows.filter (!skip.contains ·.role)
   guard (!used.isEmpty || (rows.isEmpty && gaps.isEmpty))
-  pure <| (used.flatMap (·.premises)).filter (!g.shows ·)
+  pure <| (used.flatMap (readingPremises c g)).filter (!g.shows ·)
 
 /-- The roles of the claims in `used` no attained row covers (`attainment`). -/
 def unattainedRoles (c : Cert) (g : GOp) (direction : String) (used : List String) (slot : Option Nat := Option.none)
@@ -358,6 +360,35 @@ def witnesses (c : Cert) (rt : Routing) (direction : String) (taken : List Expr)
     (fun claim => attainedAt c rt.g direction claim slot rt.unchanged skip)
   pure (direct ++ claims).eraseDups
 
+/-- The claims of `claims` an op of `kind` reads under a counted sum in `direction`, and `kind` itself where its rule sums
+    a count with no claim (`Generated.termMoments`' `""`). -/
+def countedReads (kind direction : String) (claims : List String) : List String :=
+  (claims.filter fun cl => Generated.termMoments.contains (kind, direction, cl)).eraseDups ++
+    if Generated.termMoments.contains (kind, direction, "") then [kind] else []
+
+/-- Each counted read rests on its terms' moments, at every count (two terms of a fixed count can cancel); the engine
+    states that premise on parameter uses, not the summing op, so it is read stated for the derivation and undecided. -/
+def termMomentRests (c : Cert) (kind direction : String) (claims : List String) :
+    Except Rejection (List (String × String)) :=
+  match countedReads kind direction claims with
+  | [] => .ok []
+  | read@(claim :: _) =>
+    if c.statedAny Generated.sumTermMoments && (c.decided.lookup Generated.sumTermMoments).isNone then
+      .ok (read.map (·, Generated.sumTermMoments))
+    else .error ⟨"unstated premise", s!"{claim} rests on {Generated.sumTermMoments}, not stated or decided"⟩
+
+/-- The (claim, premise) pairs `claims` rest on at op `j` in `pass` (`restsOn`), less a sum's premise where its count
+    does not grow: `read_under` states it only for a growing count. An unknown count still needs it. Its terms'
+    moments bind at every count (`termMomentRests`). Training adds its own random-product law
+    on the claims before the step-zero substitution, not on the substituted list. -/
+def gradientRests (c : Cert) (j : Nat) (pass : Pass) (direction : String) (env : Env)
+    (claims read : List String) : List (String × String) :=
+  let base := (restsOn c j pass read).filter fun (claim, premise) =>
+    match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
+    | none => true
+    | some count => ((eval env count).run' {}).toOption != some [Exp.one]
+  base ++ Spectral.trainedRests (Protocol.str c.assume "gs" "training") pass claims
+
 /-- `e` gives a value in `env` (at the branches the bound fields pick, a decided fact's the engine's) and every claim
     it reads there is attained in `direction` at `slot`: the claims of its branches taken as `replay` takes them
     (`Expr.specialize`), or, where a decided fact picks a branch, of every possible branch (`usedExpr` of `e`). -/
@@ -368,12 +399,11 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direct
   let fixed := (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·)
   let body := if fixed then taken else e
   let claims := (if fixed then branchClaims condClaims else []) ++ (← (usedExpr env [] body).all)
-  -- `read_under` states a sum's premise only for a growing count. An unknown count still needs it.
-  let rests := (restsOn c j pass claims).filter fun (claim, premise) =>
-    match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
-    | none => true
-    | some count => ((eval env count).run' {}).toOption != some [Exp.one]
+  let bands ← (Spectral.checkedReading c j pass claims).toOption
+  let read := Spectral.tokenReading c j pass bands
+  let rests := gradientRests c j pass direction env bands read
   guard (unstated c j rests).isNone
+  let rests := rests ++ (← (termMomentRests c env.op.kind direction claims).toOption)
   let ps ← witnesses c { g, channel := env.ctx.channel } direction [body] claims slot
   pure ((ps.map fun premise => ({ premise } : Source)) ++ rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)).eraseDups
 

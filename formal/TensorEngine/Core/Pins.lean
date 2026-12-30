@@ -20,7 +20,7 @@ private def sameOp (g h : GOp) : Bool :=
 /-- The same bound graph and assumptions on two axes or rays, apart from projected exponents. -/
 def sameGraph (c d : Cert) : Bool :=
   c.vars == d.vars && (c.streams == d.streams && c.xfs == d.xfs && c.stated == d.stated && c.statedAt == d.statedAt &&
-    c.decided == d.decided &&
+    c.decided == d.decided && c.decidedOps == d.decidedOps &&
     c.ops.length == d.ops.length && (c.ops.zip d.ops).all (fun (g, h) => sameOp g h) && sameFields c.assume d.assume)
 
 structure Solved where

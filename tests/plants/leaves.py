@@ -4,6 +4,7 @@ from fractions import Fraction
 from unittest.mock import patch
 
 from tensor_engine import DerivationError, Graph, Mono
+from tensor_engine import rulelang as r
 from tensor_engine.defn import bounds, memo, rules, term as t
 from tensor_engine.primitives import of
 from tests.plants import Plant, guards
@@ -31,6 +32,11 @@ def _product(left, right):
     a = replace(rules.read(left(x), local=True).transfer)
     b = rules.read(right, local=True).transfer
     return rules._binary("mul", a, b)
+
+
+def _sum_reading(addends):
+    value = rules.claim("ADD_FORWARD", a=r.Input(0), b=r.Input(1))
+    return rules.SumRules.reading(replace(value, args=(value.args * 2)[:addends]))
 
 
 def _hand(truncate):
@@ -83,6 +89,7 @@ def _divisor(value, certify):
 
 PLANTS = {
     "tensor_engine.defn.program:Reading.bind.<locals>.apply": guards(_bind, (False,), [(True,)], DerivationError),
+    "tensor_engine.defn.rules:SumRules.reading": guards(_sum_reading, (2,), [(1,), (3,)], DerivationError),
     "tensor_engine.defn.rules:_binary": guards(
         _product, (lambda x: x, t.Input((), 1)),
         [(lambda x: t.co("mul", x, t.Param(())), t.Param(())),

@@ -244,6 +244,13 @@ STRS: dict[str, Callable] = {
     # route: beta of the margin law, a positive fraction (`Assumptions.route_margin_exponent`)
     "route_margin_exponent": lambda env: env.a.route_margin_exponent,
 }
+
+
+def _joint_law(env):
+    from ..defn.rules import joint_law
+    return joint_law(env.rule_set, env.op, env.xs, env.p, env.ctx)
+
+
 FLAGS: dict[str, Callable] = {
     # the call reads parameter scales (a call on the op's inputs alone has none)
     "has_param": lambda env: env.p is not None,
@@ -286,4 +293,6 @@ FLAGS: dict[str, Callable] = {
     "subgaussian_input": _subgaussian_input,
     # act: an on-range activation reads its input under `assumptions.nonpositive_input` (`act.nonpositive_read`)
     "nonpositive_input": _nonpositive_input,
+    # a product or sum whose graph does not prove its declared law of the inputs (`defn.rules.joint_law`)
+    "joint_law": _joint_law,
 }

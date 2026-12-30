@@ -26,22 +26,119 @@ theorem discharged_iff (c : Cert) (op : Nat) (premise : String) :
       ∃ g, c.ops[op]? = some g ∧ Selection.once g.moves = true ∧ premise = "injective selection" := by
     cases c.ops[op]? <;> simp [GOp.shows, selectionPremise, and_comm]
   simp only [Cert.discharged, productPremise, positionPremise, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq,
-    List.contains_iff_mem, independentPremises, List.mem_cons, List.not_mem_nil, or_false, or_assoc, and_assoc, shows]
+    List.contains_iff_mem, independentPremises, momentPremises, List.mem_cons, List.not_mem_nil, or_false, or_assoc, and_assoc, shows]
 
-/-- A call keeps every claim premise except those the core shows (`discharged_iff`) and, at a forward call of an op in
-    the forward master-theorem mask, the two forward premises; there it rests on `limitPremise` for each claim that
-    rested on one of them. -/
+/-- Claim `claim`'s premise `premise` gives way to `a` exactly where `a` is their `Generated.momentAlternatives` row,
+    with premises and claims, each of its premises read at `out` (`premised_iff`), and the premise itself not. -/
+theorem alternative_eq_some_iff (c : Cert) (out claim premise : String) (a : Generated.MomentAlternative) :
+    c.alternative out claim premise = some a ↔
+      Generated.momentAlternatives.find? (fun a => a.claim == claim && a.premise == premise) = some a ∧
+        a.premises ≠ [] ∧ a.claims ≠ [] ∧
+        c.premised out premise = false ∧ ∀ q ∈ a.premises, c.premised out q = true := by
+  unfold Cert.alternative
+  cases h : Generated.momentAlternatives.find? (fun a => a.claim == claim && a.premise == premise) with
+  | none => simp
+  | some b =>
+    simp only [Option.bind_eq_bind, Option.bind_some, Option.some.injEq]
+    by_cases hg : (!b.premises.isEmpty && !b.claims.isEmpty && !c.premised out premise &&
+        b.premises.all (c.premised out)) = true
+    · simp only [hg, guard, ite_true]
+      simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, List.all_eq_true] at hg
+      obtain ⟨⟨⟨hp, hc⟩, hn⟩, ha⟩ := hg
+      constructor
+      · rintro ⟨⟩
+        exact ⟨rfl, hp, hc, hn, ha⟩
+      · rintro ⟨rfl, -⟩
+        rfl
+    · simp only [hg, guard]
+      constructor
+      · intro hs
+        simp at hs
+      · rintro ⟨rfl, hp, hc, hn, ha⟩
+        exfalso
+        apply hg
+        simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, List.all_eq_true]
+        exact ⟨⟨⟨hp, hc⟩, hn⟩, ha⟩
+
+/-- For any `Cert` record, `flipShows` checks the stored mean-zero bit, the claim/premise pair and the untied flag.
+    For a parsed certificate, `DepthCert.lean`'s `flipShows_flips` links that bit to the depth decision and proves
+    `Flips` for the summed write slots given the block schedule (`Block`), execution (`Bound`) and sampling (`Fresh`). -/
+theorem flipShows_iff (c : Cert) (op : Nat) (claim premise : String) :
+    c.flipShows op claim premise = true ↔
+      c.meanZero.getD op false = true ∧ (claim, premise) ∈ Generated.flipShown ∧
+        ∃ g, c.ops[op]? = some g ∧
+          Protocol.str g.fields "oname" ∉ (Protocol.str c.assume "dt" "-").splitOn "|" := by
+  simp [Cert.flipShows, Option.any_eq_true, and_assoc]
+
+/-- A call keeps every claim premise except those the core shows (`discharged_iff`, `flipShows_iff`) and, at a forward
+    call of an op in the forward master-theorem mask, the two forward premises. A kept premise is read as itself, or,
+    where it gives way to its `alternative` at the op's output, as each of the alternative's premises resting each of
+    its claims (never the replaced claim); at such a forward call it rests on `limitPremise` for each claim that rested
+    on one of the two; a lookup whose share the core reads on the ids' law rests on it (`Cert.lookupShare`). -/
 theorem restsOn_iff (c : Cert) (op : Nat) (pass : Pass) (claims : List String) (claim premise : String) :
     (claim, premise) ∈ restsOn c op pass claims ↔
-      ((claim, premise) ∈ claimRests c op claims ∧
-        ¬(c.discharged op premise = true ∨
-          pass = .forward ∧ c.limit.mask.getD op false = true ∧ premise ∈ independentPremises)) ∨
+      (∃ k q, (k, q) ∈ claimRests c op claims ∧
+        ¬(c.discharged op q = true ∨ c.flipShows op k q = true ∨
+          pass = .forward ∧ c.limit.mask.getD op false = true ∧ q ∈ independentPremises) ∧
+        (c.alternative (((c.ops[op]?).map (·.out)).getD "") k q = none ∧ claim = k ∧ premise = q ∨
+          ∃ a, c.alternative (((c.ops[op]?).map (·.out)).getD "") k q = some a ∧
+            (∃ s, (claim, s) ∈ a.claims) ∧ premise ∈ a.premises)) ∨
       (pass = .forward ∧ c.limit.mask.getD op false = true ∧ claim ∈ claims ∧
-        (∃ q, (claim, q) ∈ claimRests c op claims ∧ q ∈ independentPremises) ∧ premise = limitPremise) := by
-  simp only [restsOn, List.mem_append, List.mem_filter]
-  generalize c.discharged op premise = d
-  generalize c.limit.mask.getD op false = l
-  cases d <;> cases l <;> cases pass <;> simp [List.mem_map, List.mem_eraseDups, and_assoc, @eq_comm _ limitPremise]
+        (∃ q, (claim, q) ∈ claimRests c op claims ∧ q ∈ independentPremises) ∧ premise = limitPremise) ∨
+      (((c.ops[op]?).bind c.lookupShare).any (·.2) = true ∧ claim = Generated.lookupRows ∧
+        premise = Generated.uniformIdGrowth) := by
+  have keep : ∀ k q, (!(c.discharged op q || c.flipShows op k q || (pass == .forward && c.limit.mask.getD op false) &&
+      independentPremises.contains q)) = true ↔
+      ¬(c.discharged op q = true ∨ c.flipShows op k q = true ∨
+        pass = .forward ∧ c.limit.mask.getD op false = true ∧ q ∈ independentPremises) := by
+    intro k q
+    cases c.discharged op q <;> cases c.flipShows op k q <;> cases c.limit.mask.getD op false <;> cases pass <;> simp
+  simp only [restsOn, kept, List.mem_append, List.mem_flatMap, List.mem_filter]
+  rw [or_assoc]
+  apply or_congr
+  · constructor
+    · rintro ⟨⟨k, q⟩, ⟨hm, hk⟩, hp⟩
+      refine ⟨k, q, hm, (keep k q).1 hk, ?_⟩
+      cases ha : c.alternative (((c.ops[op]?).map (·.out)).getD "") k q with
+      | none =>
+        simp only [ha, List.mem_singleton, Prod.mk.injEq] at hp
+        exact Or.inl ⟨rfl, hp⟩
+      | some a =>
+        simp only [ha, List.mem_flatMap, List.mem_map] at hp
+        obtain ⟨⟨n, s⟩, hn, q', hq', he⟩ := hp
+        simp only [Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        exact Or.inr ⟨a, rfl, ⟨s, hn⟩, hq'⟩
+    · rintro ⟨k, q, hm, hk, ⟨ha, rfl, rfl⟩ | ⟨a, ha, ⟨s, hn⟩, hq⟩⟩
+      · exact ⟨(claim, premise), ⟨hm, (keep claim premise).2 hk⟩, by simp [ha]⟩
+      · refine ⟨(k, q), ⟨hm, (keep k q).2 hk⟩, ?_⟩
+        simp only [ha, List.mem_flatMap, List.mem_map]
+        exact ⟨(claim, s), hn, premise, hq, rfl⟩
+  apply or_congr
+  · generalize c.limit.mask.getD op false = l
+    cases l <;> cases pass <;> simp [List.mem_eraseDups, and_assoc, @eq_comm _ limitPremise]
+  · cases ((c.ops[op]?).bind c.lookupShare).any (·.2) <;> simp [@eq_comm _ Generated.lookupRows,
+      @eq_comm _ Generated.uniformIdGrowth]
+
+/-- A claim as a call reads it (`reread`): pinned to its side exactly where it is a claim of the alternative a read
+    claim's kept premise gives way to (`Cert.swap`), unpinned exactly where it is a read claim whose premises all
+    stay. -/
+theorem mem_reread_iff (c : Cert) (op : Nat) (pass : Pass) (claims : List String) (name : String)
+    (pin : Option Generated.Side) :
+    (name, pin) ∈ reread c op pass claims ↔
+      ∃ claim ∈ claims, c.swap op pass claim = none ∧ name = claim ∧ pin = none ∨
+        ∃ a s, c.swap op pass claim = some a ∧ (name, s) ∈ a.claims ∧ pin = some s := by
+  simp only [reread, List.mem_eraseDups, List.mem_flatMap]
+  refine exists_congr fun claim => and_congr_right fun _ => ?_
+  cases c.swap op pass claim with
+  | none => simp
+  | some a =>
+    simp only [List.mem_map, Prod.mk.injEq, reduceCtorEq, false_and, false_or, Option.some.injEq]
+    constructor
+    · rintro ⟨⟨n, s⟩, hn, rfl, rfl⟩
+      exact ⟨a, s, rfl, hn, rfl⟩
+    · rintro ⟨b, s, ⟨⟩, hn, rfl⟩
+      exact ⟨(name, s), hn, rfl, rfl⟩
 
 /-- An op in the answered certificate's forward mask is marked by `limitOps` (the mask also drops the ops the core shows
     independent). -/
@@ -62,16 +159,29 @@ theorem withLimit_limit {c : Cert} {op : Nat}
       · simp [List.getElem?_eq_none (by simpa using ho : (List.range c.ops.length).length ≤ op)] at h
     · simp [hu] at h
 
-/-- A premise the answered certificate's (`ready`) `restsOn` adds, not read from the claim table, is `limitPremise` at a
-    forward call of an op the master theorem reads, for a claim that rested on a forward independence premise. -/
+/-- A (claim, premise) the answered certificate's (`ready`) `restsOn` adds, not read from the claim table, is a claim
+    of an alternative a kept premise of a read claim gives way to, resting on one of its premises, read at the op
+    (`premised_iff`; the replaced premise is not); or `limitPremise` at a forward call of an op the master theorem reads, for a
+    claim that rested on a forward independence premise; or a lookup's ids' law where its share rests on it. -/
 theorem restsOn_route {c : Cert} {op : Nat} {pass : Pass} {claims : List String} {claim premise : String}
     (h : (claim, premise) ∈ restsOn (ready c) op pass claims)
     (hn : (claim, premise) ∉ claimRests (ready c) op claims) :
+    (∃ k q a s, (k, q) ∈ claimRests (ready c) op claims ∧
+      (ready c).alternative ((((ready c).ops[op]?).map (·.out)).getD "") k q = some a ∧
+      (claim, s) ∈ a.claims ∧ premise ∈ a.premises ∧
+      (ready c).premised ((((ready c).ops[op]?).map (·.out)).getD "") premise = true ∧
+      (ready c).premised ((((ready c).ops[op]?).map (·.out)).getD "") q = false) ∨
     pass = .forward ∧ (Netsor.limitOps c .forward)[op]? = some true ∧ claim ∈ claims ∧
-      (∃ q, (claim, q) ∈ claimRests c op claims ∧ q ∈ independentPremises) ∧ premise = limitPremise := by
-  rcases (restsOn_iff _ _ _ _ _ _).1 h with ⟨h1, -⟩ | ⟨hp, hl, hcl, hq, he⟩
-  · exact absurd h1 hn
-  · exact ⟨hp, withLimit_limit hl, hcl, hq, he⟩
+      (∃ q, (claim, q) ∈ claimRests c op claims ∧ q ∈ independentPremises) ∧ premise = limitPremise ∨
+    ((((ready c).ops[op]?).bind (ready c).lookupShare).any (·.2) = true ∧ claim = Generated.lookupRows ∧
+      premise = Generated.uniformIdGrowth) := by
+  rcases (restsOn_iff _ _ _ _ _ _).1 h with
+    ⟨k, q, hm, -, ⟨-, rfl, rfl⟩ | ⟨a, ha, ⟨s, hs⟩, hp⟩⟩ | ⟨hp, hl, hcl, hq, he⟩ | hlaw
+  · exact absurd hm hn
+  · obtain ⟨-, -, -, hq, hall⟩ := (alternative_eq_some_iff _ _ _ _ _).1 ha
+    exact Or.inl ⟨k, q, a, s, hm, ha, hs, hp, hall premise hp, hq⟩
+  · exact Or.inr (Or.inl ⟨hp, withLimit_limit hl, hcl, hq, he⟩)
+  · exact Or.inr (Or.inr hlaw)
 
 /-- `lifts`: some source reads `bwdPremise`, and each that does is `lifted`. -/
 theorem lifts_iff (marked : List Bool) (ps : List Source) :

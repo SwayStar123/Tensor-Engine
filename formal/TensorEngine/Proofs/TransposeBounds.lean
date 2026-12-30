@@ -1,6 +1,7 @@
 /- Proofs of the TransposeBounds claims (`tensor_engine/claims/transpose_bounds.py`), from
-   `Proofs/TransposeBounds/{Core,Limit,Width,Event,Program,PerToken}.lean`. -/
+   `Proofs/GaussianBand.lean` and `Proofs/TransposeBounds/{Core,Limit,Width,Event,Program,PerToken}.lean`. -/
 import TensorEngine.Generated.TransposeBounds
+import TensorEngine.Proofs.GaussianBand
 import TensorEngine.Proofs.TransposeBounds.LimitWitness
 import TensorEngine.Proofs.TransposeBounds.Width
 import TensorEngine.Proofs.TransposeBounds.PerToken
@@ -42,5 +43,8 @@ theorem per_token_step0_backward_identity_holds : per_token_step0_backward_ident
 
 theorem per_token_step0_backward_any_token_count_holds : per_token_step0_backward_any_token_count :=
   per_token_step0_backward_identity_holds.1
+
+theorem tall_backward_scale_identity_holds : tall_backward_scale_identity :=
+  fun hρ ha => TransposeBounds.tall_band hρ ha
 
 end TensorEngine
