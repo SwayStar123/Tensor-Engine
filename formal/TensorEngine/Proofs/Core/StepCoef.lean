@@ -1,6 +1,7 @@
 /- What a certified step coefficient (`Core/StepCoef.lean`, a `coef ... certified` report line) rests on. `coefVerdict`
    certifies only a derived value equal to the stated one, every variable in its `vars` settled, its step claims
-   credited exact and its backward rows' from above, a reading-carried or what-if-accepted claim aside
+   credited exact and its backward rows' from above (including the guarded trained product
+   route, AdamCredit.verdict_sound), a reading-carried or what-if-accepted claim aside
    (`coefVerdict_sound`, `Derived.uncredited_sound`); a rejected one's report lines are its rejection
    (`coefLines_rejected`). The backward gradients are the least values meeting the rows that rebuilt and the loss seeds
    (`sweep_least`). The step lines do not depend on the point's exact-minimum coordinates (`stepLines_minima`: the
@@ -24,19 +25,49 @@
    `vars` lists every other variable read (`readVars`), that a row which did not rebuild cannot reach a certified
    gradient (`gradOf` refuses every such row above the parameter's uses), nor the claims themselves
    (`Generated/Credit.lean` credits those). -/
-import TensorEngine.Core.StepCoef
-import TensorEngine.Proofs.Core.Divisor
+import TensorEngine.Proofs.Core.AdamCredit
 import TensorEngine.Proofs.Core.MaxPlus
 
 namespace TensorEngine.Core.Cert
 
 open TensorEngine.Rules
 
+/-- A successful projection separates degree from gain, with no third coordinate. -/
+theorem gain_coordinates {c : Cert} {k q : Rat} {t : Exp} (h : c.gain k t = some q) :
+    c.axis ≠ gradAxis ∧ t.get gradAxis = k ∧ t.get c.axis = q ∧
+      ∀ a ∈ t.axes, a = gradAxis ∨ a = c.axis := by
+  unfold Cert.gain at h
+  split at h
+  · next ok =>
+    simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq, List.all_eq_true, Bool.or_eq_true] at ok
+    exact ⟨ok.1.1, ok.1.2, Option.some.inj h, ok.2⟩
+  · cases h
+
+/-- The shared table in stepLines indexes precisely the same reads as
+    standalone replay, not an externally supplied list of permissions. -/
+theorem sharedOrders_eq {c : Cert} (w : Swept) (o : Thunk Rescaled)
+    (hc : c.offMinima = c) (hw : w = c.primary.w) (ho : o.get = c.rescaled) :
+    c.sharedOrders w o hc hw ho = c.orderCache :=
+  Subtype.ext (Thunk.ext ((c.sharedOrders w o hc hw ho).property.trans c.orderCache.property.symm))
+
+theorem stepLines_cached (s : Solved) (solve : List Source) :
+    stepLines s solve =
+      if s.cert.coefs.isEmpty then [] else
+        let s := { s with cert := s.cert.offMinima }
+        let r := s.cert.primary
+        s.cert.coefs.flatMap (coefLines s r.rs solve r.ss r.w (Thunk.mk fun _ => s.cert.rescaled)) := by
+  unfold stepLines
+  split
+  · rfl
+  · dsimp only
+    erw [sharedOrders_eq]
+    rfl
+
 /-- A certified coefficient was stated at the derived value, lists only settled variables and has no uncredited
     claim. -/
 theorem coefVerdict_sound {c : Cert} {settled : List Nat} {refusal : Nat → Rejection} {stated : Option Rat}
-    {r : Checked Derived} (h : coefVerdict c settled refusal stated r = none) :
-    ∃ d, r = .ok d ∧ stated = some d.value ∧ (∀ i ∈ d.vars, i ∈ settled) ∧ d.uncredited c = none := by
+    {fault : Option Rejection} {r : Checked Derived} (h : coefVerdict c settled refusal fault stated r = none) :
+    ∃ d, r = .ok d ∧ stated = some d.value ∧ (∀ i ∈ d.vars, i ∈ settled) ∧ d.uncredited c = none ∧ fault = none := by
   simp only [coefVerdict] at h
   split at h
   · simp at h
@@ -51,43 +82,53 @@ theorem coefVerdict_sound {c : Cert} {settled : List Nat} {refusal : Nat → Rej
         · simp at h
         · next hf =>
           have hs : some d.value = stated := by simpa using hv
+          simp only [Option.orElse_eq_or, Option.or_eq_none_iff] at h
           refine ⟨d, rfl, hs.symm, fun i hi => ?_, h⟩
           have := List.find?_eq_none.mp hf i hi
           simpa using this
 
-/-- No uncredited claim: each backward-row claim is credited from above and each step claim exact, for the
-    row's own op or the step's ops on the coefficient's premises, unless a reading carries it or a what-if accepts it. -/
+private theorem orderIndex_mem (xs : List (String × String)) (key : String × String) :
+    (Option.bind (orderIndex xs) (· key)).isSome = true ↔ key ∈ xs := by
+  cases xs with
+  | nil => simp [orderIndex]
+  | cons x xs =>
+    have eq := (AdamCompile.materialized ((x :: xs).map (·, ()))).property
+    simp only [orderIndex, List.isEmpty_cons, Bool.false_eq_true, ite_false, Option.bind_some,
+      eq, indexed_mem, List.contains_iff_mem]
+
+/-- The extra alternative is confined to product pullbacks at outputs
+    checked on this solve. It cannot grant an exact step claim. -/
 theorem Derived.uncredited_sound {c : Cert} {d : Derived} (h : d.uncredited c = none) :
     (∀ name out, (name, out) ∈ d.rows → claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
-      creditFault c .upper [out] (d.premises.map (·.premise)) name = none) ∧
+      creditFault c .upper [out] (d.premises.map (·.premise)) name = none ∨
+      (name,out) ∈ c.orderEvidence) ∧
     ∀ name ∈ d.claims, claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
       creditFault c .exact d.ops (d.premises.map (·.premise)) name = none := by
   unfold Derived.uncredited at h
   rw [List.findSome?_eq_none_iff] at h
-  have key : ∀ name side ops, (name, side, ops) ∈
-      d.rows.map (fun (n, out) => (n, Generated.Side.upper, [out])) ++ d.claims.map (·, Generated.Side.exact, d.ops) →
-      claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
-        creditFault c side ops (d.premises.map (·.premise)) name = none := by
-    intro name side ops hm
-    have := h (name, side, ops) hm
-    simp only at this
-    by_cases hr : claimless name = true
-    · exact Or.inl hr
-    by_cases ha : c.accepts s!"credit {name}" = true
-    · exact Or.inr (Or.inl ha)
-    · refine Or.inr (Or.inr ?_)
-      have hcond : (claimless name || c.accepts s!"credit {name}") = false := by
-        simp only [Bool.not_eq_true] at hr ha
-        simp [hr, ha]
-      simpa [hcond] using this
-  exact ⟨fun name out hn => key name _ _ (List.mem_append_left _ (List.mem_map.mpr ⟨(name, out), hn, rfl⟩)),
-         fun name hn => key name _ _ (List.mem_append_right _ (List.mem_map.mpr ⟨name, hn, rfl⟩))⟩
+  constructor
+  · intro name out hn
+    have := h (name, .upper, [out]) (List.mem_append_left _ (List.mem_map.mpr ⟨(name, out), hn, rfl⟩))
+    simp only [beq_self_eq_true, Bool.true_and, List.any_cons, List.any_nil, Bool.or_false,
+      c.orderCache.property, orderIndex_mem, Bool.or_eq_true] at this
+    split at this
+    · tauto
+    split at this
+    · tauto
+    · simp_all
+  · intro name hn
+    have := h (name, .exact, d.ops) (List.mem_append_right _ (List.mem_map.mpr ⟨name, hn, rfl⟩))
+    simp only [show (Generated.Side.exact == .upper) = false by rfl, Bool.false_and,
+      Bool.false_eq_true, ite_false, Bool.or_eq_true] at this
+    split at this
+    · tauto
+    · simp_all
 
 /-- A rejected coefficient's report lines are its rejection and blocker: never a certified line. -/
 theorem coefLines_rejected {s : Solved} {rs : List Replay} {solve : List Source} {ss : Scales} {w : Swept}
     {o : Thunk Rescaled} {kind p : String} {stated : Option Rat} {why : Rejection}
-    (h : coefVerdict s.cert s.settled s.refusal stated (derive s.cert rs ss w o kind p) = some why) :
-    coefLines s rs solve ss w o (kind, p, stated) = rejectedLines kind p why := by
+    (h : coefVerdict s.cert s.settled s.refusal s.pointFault stated (derive s.cert rs ss w o kind p) = some why) :
+    coefLines s rs solve ss w o s.cert.orderCache (kind, p, stated) = rejectedLines kind p why := by
   simp only [coefLines, h]
 
 /-- A swept backward pass's gradients meet every rebuilt row and seed, and are at most any other values that do. -/
@@ -219,7 +260,7 @@ theorem stepLines_grad {s : Solved} {p : String} {stated : Option Rat} (solve : 
     let rs := replays c
     let ss := scales c rs (exacts c)
     let w := sweep c ss rs (exacts c)
-    (∃ why, coefVerdict c s.settled s.refusal stated (gradOf c rs ss w p) = some why ∧
+    (∃ why, coefVerdict c s.settled s.refusal s.pointFault stated (gradOf c rs ss w p) = some why ∧
       rejectedLines "grad" p why ⊆ stepLines s solve) ∨
     ∃ d, gradOf c rs ss w p = .ok d ∧ stated = some d.value ∧ ledFault c rs ss = none ∧
       (∀ j, c.divisorAverage j = some true → ∀ i ∈ c.ledVars j, i ∈ s.settled) ∧
@@ -227,10 +268,10 @@ theorem stepLines_grad {s : Solved} {p : String} {stated : Option Rat} (solve : 
         encode ((solve ++ d.premises).map (·.premise)).eraseDups} {encode (d.vars.map toString)}" ∈ stepLines s solve := by
   intro c rs ss w
   have ne := List.isEmpty_eq_false_iff.mpr (List.ne_nil_of_mem mem)
-  cases hv : coefVerdict c s.settled s.refusal stated (gradOf c rs ss w p) with
+  cases hv : coefVerdict c s.settled s.refusal s.pointFault stated (gradOf c rs ss w p) with
   | some why =>
     refine .inl ⟨why, rfl, fun l h => ?_⟩
-    simp only [stepLines, ne, Bool.false_eq_true, ite_false]
+    simp only [stepLines_cached, Cert.primary, ne, Bool.false_eq_true, ite_false]
     refine List.mem_flatMap.mpr ⟨_, mem, ?_⟩
     rw [coefLines_rejected (why := why) (by exact hv)]
     exact h
@@ -239,7 +280,7 @@ theorem stepLines_grad {s : Solved} {p : String} {stated : Option Rat} (solve : 
     obtain ⟨hf, hr⟩ := gradOf_led hg
     refine .inr ⟨d, hg, hd, hf, fun j ha i hi => ht i ?_, ?_⟩
     · exact hr (ledVars_read ha hi)
-    · simp only [stepLines, ne, Bool.false_eq_true, ite_false]
+    · simp only [stepLines_cached, Cert.primary, ne, Bool.false_eq_true, ite_false]
       refine List.mem_flatMap.mpr ⟨_, mem, ?_⟩
       simp only [coefLines, derive]
       erw [hv, hg]
@@ -295,12 +336,22 @@ theorem offMinima_atPoint {c : Cert} {x : List Rat}
     simp [Cert.minimum, Solver.Certificate.at] at hm this ⊢
     simp [hm, this]
 
+/-- The extra guard is checked at the cleared point, even when
+    comparing the lines to an uncleared derivation. -/
+theorem coefVerdict_offMinima (c : Cert) (settled : List ℕ) (refuse : ℕ → Rejection)
+    (fault : Option Rejection)
+    (stated : Option ℚ) (d : Checked Derived) :
+    coefVerdict c.offMinima settled refuse fault stated d = coefVerdict c settled refuse fault stated d := by
+  have idem : c.offMinima.orderEvidence = c.orderEvidence := by simp only [Cert.orderEvidence, Cert.clear_twice]
+  simp only [coefVerdict, Derived.uncredited, c.orderCache.property, c.offMinima.orderCache.property, idem]
+  rfl
+
 /-- The step lines read no exact minimum: they are the same at every point that agrees with `x*` off the minima. -/
 theorem stepLines_minima {s : Solved} {solve : List Source} {x : List Rat}
     (h : ∀ i < s.cert.vars.size, s.cert.minimum i = false → x.getD i 0 = s.cert.lp.at i) :
     stepLines { s with cert := atPoint s.cert x } solve = stepLines s solve := by
   have hc := offMinima_atPoint h
-  simp only [stepLines] at hc ⊢
+  simp only [stepLines_cached, Cert.primary] at hc ⊢
   rw [hc]
   rfl
 
@@ -426,7 +477,7 @@ theorem epsOf_sized {c : Cert} {grad : Checked Derived} {other : Unit → Checke
   · next s hstep =>
     simp only [pure, Except.pure, Except.ok.injEq] at h
     subst h
-    obtain ⟨g, e, hgr, hrule, hgain⟩ := stepRule_reads hstep (by simp [hp]; rfl) hg
+    obtain ⟨g, e, hgr, hrule, hgain⟩ := stepRule_reads hstep (by simp [hp]) hg
     cases hT : grad with
     | error _ => simp [hT] at hgr
     | ok gT =>
@@ -446,3 +497,48 @@ theorem epsOf_sized {c : Cert} {grad : Checked Derived} {other : Unit → Checke
             exact ⟨gT, gI, e', rfl, rfl, hx, hgain, rfl⟩
 
 end TensorEngine.Core.Cert
+
+namespace TensorEngine.Core.AdamCredit
+
+open Cert TensorEngine.Rules
+
+/-- In particular, a strict coefficient using the reading with no
+    premise-table credit has the trained order proof, even for eps.
+    This credits a row; the coefficient also relies on the LP and declared attainment. -/
+theorem verdict_sound {c : Cert.Cert} {d : Derived} {name out : String} (strict : c.whatIf = [])
+    (read : (name,out) ∈ d.rows) (due : claimless name = false)
+    (old : creditFault c .upper [out] (d.premises.map (·.premise)) name ≠ none)
+    {settled : List ℕ} {refuse : ℕ → Rejection} {stated : Option ℚ} {fault : Option Rejection}
+    (h : coefVerdict c settled refuse fault stated (.ok d) = none) : Sound c.offMinima name out := by
+  obtain ⟨d', he, _, _, ok, _⟩ := coefVerdict_sound h
+  obtain rfl := Except.ok.inj he
+  rcases (Derived.uncredited_sound ok).1 _ _ read with h' | h' | h' | h'
+  · simp [due] at h'
+  · simp [Cert.Cert.accepts, strict] at h'
+  · contradiction
+  · exact credit_sound h'
+
+/-- On the report's actual derivation, every backward reading needing
+    credit outside the table is the checked reading of a trained edge. -/
+theorem derive_sound {c : Cert.Cert} (strict : c.whatIf = []) (kind param : String)
+    {settled : List ℕ} {refuse : ℕ → Rejection} {stated : Option ℚ} {fault : Option Rejection} :
+    let a := c.offMinima
+    let r := a.primary
+    let result := derive a r.rs r.ss r.w (Thunk.mk fun _ => a.rescaled) kind param
+    coefVerdict a settled refuse fault stated result = none →
+      ∃ d, result = .ok d ∧ stated = some d.value ∧
+        ∀ name out, (name,out) ∈ d.rows → claimless name = false →
+          creditFault a .upper [out] (d.premises.map (·.premise)) name ≠ none →
+          Sound a name out := by
+  intro a r result hv
+  obtain ⟨d,hd,hs,_⟩ := coefVerdict_sound hv
+  rw [hd] at hv
+  refine ⟨d,hd,hs,?_⟩
+  intro name out read due old
+  have h := verdict_sound (c := a) strict read due old hv
+  simpa only [a, Cert.clear_twice] using h
+
+#print axioms verdict_sound
+#print axioms derive_sound
+
+end TensorEngine.Core.AdamCredit
