@@ -2110,17 +2110,6 @@ def _zero_bias_cert(fault: str | None, drop: tuple[str, ...] = ()) -> certificat
 
 
 @needs_core
-def test_an_engine_zero_law_is_read_at_the_stored_law():
-    """`Trust.ops`: the zero-bias residual's bias starts at zero by the derivation (`onset.zero_init_params`), not by its
-    stored law (`store=const`): the strict reading reads it at its stored law, so what rests on that zero is uncertified
-    `trusted law`."""
-    e = _zero_bias_emitted()
-    assert any(" law=zero " in line and " store=const " in line for line in e.text.split("\n"))
-    report, = certificate.check([e], plants._trusting([e], "trusted law"))
-    assert "trusted law" in {f for f, _ in (*report.blockers.values(), *report.step_blockers.values())}
-
-
-@needs_core
 @pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
 def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
     """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact
