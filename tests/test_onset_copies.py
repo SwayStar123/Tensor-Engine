@@ -895,3 +895,55 @@ def test_disjoint_block_reductions_can_cancel_internally(both):
     assert not model.head.weight.grad.count_nonzero()
     with pytest.raises(DerivationError, match="copied reduction"):
         onset(trace(Difference, example, (2, 4), dict.fromkeys("xyuv", "BTF"), objective=CROSS_ENTROPY).graph)
+
+
+@pytest.mark.parametrize("repeated", [True, False], ids=["repeated-slice", "reversed-product"])
+def test_possible_feature_support_is_not_a_variation_witness(repeated):
+    def example(model):
+        return (torch.arange(30.).reshape(5, 3, 2) / 16 - 1,)
+
+    class Difference(nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.n = n
+            self.head = nn.Linear(n if repeated else 2, 3, bias=False)
+
+        def forward(self, x):
+            if repeated:
+                a = x.repeat_interleave(self.n, dim=-1)[..., :self.n]
+                b = a
+            else:
+                a = x * torch.roll(x, 1, -1)
+                b = _expand(a, self.n)
+            return self.head(a - b.mean(-1, keepdim=True))
+
+    model = Difference(2)
+    logits = model(*example(model))
+    _loss(logits).backward()
+    assert not logits.count_nonzero() and not model.head.weight.grad.count_nonzero()
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(trace(Difference, example, (2, 4), {"x": "BTF"}, objective=CROSS_ENTROPY).graph)
+
+
+def test_disjoint_sources_do_not_separate_opaque_copied_statistics():
+    def example(model):
+        x = torch.arange(60.).reshape(5, 3, 4) / 16 - 1
+        return x, x.flip(1)
+
+    class Difference(nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.n = n
+            self.head = nn.Linear(n, 3, bias=False)
+
+        def forward(self, x, z):
+            a = torch.softmax(_expand(x, self.n), dim=-1)
+            b = torch.softmax(_expand(z, self.n), dim=-1)
+            return self.head(a - b)
+
+    model = Difference(2)
+    logits = model(*example(model))
+    _loss(logits).backward()
+    assert not logits.count_nonzero() and not model.head.weight.grad.count_nonzero()
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(trace(Difference, example, (2, 4), {"x": "BTF", "z": "BTF"}, objective=CROSS_ENTROPY).graph)
