@@ -316,7 +316,6 @@ def test_rules_hold_on_the_executed_ops(seed):
     stated to rest on a negligible eps (every norm's input) is checked in that regime, at a negligible eps (at the
     recorded 1e-12 the identity is off by eps / moment, up to ~1e-9 here)."""
     ruled = {kind for kind, p in PRIMITIVES.items() if type(p).rescaling is not Primitive.rescaling}
-    ruled.add("moment_ratio")  # the Defn ray rule, not a rescaling override
     gen = torch.Generator().manual_seed(seed)
     checked = set()
     for name, (build, kwargs) in sorted(GRAPHS.items()):
@@ -326,6 +325,9 @@ def test_rules_hold_on_the_executed_ops(seed):
             model(None, inputs=inputs)
             tape, model.tape = model.tape, None
             for op, layer, xs, _ in tape:
+                from tensor_engine.defn import moment
+                if moment.at(of(op), op):
+                    ruled.add(op.kind)  # a checked ratio need not override the generic rule
                 rule = of(op).rescaling(op)
                 present = slots(op)
                 basis = kernel([[tie.get(s, 0) for s in present] for tie in rule.ties], len(present))

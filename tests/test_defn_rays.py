@@ -226,17 +226,55 @@ def test_ratio_without_floor_has_an_exact_ray_but_requires_core(monkeypatch):
 
 def test_rms_comparison_is_exact_across_a_rounded_square():
     from fractions import Fraction
+    import torch
     from tensor_engine import Mono
+    from tensor_engine.graph import Reduction
     from tensor_engine.primitives.base import EXACT, Base, floor_bound
 
-    g, source, x = _problem()
-    source = g.scale(source, Mono(), "scaled", base_factor=1.1)
     eps = 1.2100000000000002
-    m = red("mean", x.labels[2:], co("sq", co("abs", x)))
-    op = g.define(t.Defn(co("div", x, co("sqrt", co("add", m, c(eps))))), (source,), "ratio").producer
-    _, ratio, side = of(op).eps_moment(op, [Mono()], [Base(1.1, EXACT)])
-    assert side == EXACT and ratio == Fraction(eps) / Fraction(1.1)**2 < 1
-    assert not floor_bound(op)
+
+    def solve(form):
+        g, source, x = _problem()
+        scaled = g.gain(g.scale(source, Mono(), "scaled", base_factor=1.1), "gain", ())
+        if form is None:
+            y = g.norm(scaled, "probe", gain=False, eps=eps)
+        else:
+            x = t.Input(x.labels, 1)
+            magnitude = co("abs", x)
+            square = (co("sq", magnitude), co("abs", co("mul", x, x)), co("pow", magnitude, c(2)))[form]
+            m = red("mean", x.labels[2:], square, statistic=Reduction(source.dims))
+            total = co("add", m, c(eps))
+            expr = (co("div", x, co("sqrt", total)), co("mul", co("rsqrt", total), x),
+                    co("div", x, co("pow", total, c(.5))))[form]
+            y = g.define(t.Defn(expr), (source, scaled), "probe")
+        op = y.producer
+        assert op.inputs == (scaled,)
+        _, ratio, side = of(op).eps_moment(op, [Mono()], [Base(1.1, EXACT)])
+        assert side == EXACT and ratio == Fraction(eps) / Fraction(1.1)**2 < 1
+        assert not floor_bound(op)
+        values = torch.linspace(-1., 1., 16, dtype=torch.float64).view(1, 2, 8).requires_grad_()
+        actual = of(op).run(op, [values], None, SimpleNamespace(dtype=values.dtype))
+        expected = values / (values.square().mean(-1, True) + eps).sqrt()
+        torch.testing.assert_close(actual, expected)
+        torch.testing.assert_close(torch.autograd.grad(actual.sum(), values), torch.autograd.grad(expected.sum(), values))
+        g.loss(g.linear(y, g.dim("out", base_size=4), "head"), CROSS_ENTROPY)
+        d = derive_for(g, ADAM)
+        rules = parameterize(d, ADAM)
+        assert not d.unsound and not d.issues and NORM_EPS_NEGLIGIBLE in d.unstepped["gain"]
+        return d.forward[y.name], {k: tuple(getattr(r, f) for f in PRODUCT_COEFFICIENTS) for k, r in rules.items()}
+
+    reference = solve(None)
+    for form in range(3):
+        assert solve(form) == reference
+
+
+def test_reading_back_the_unit_statistic_has_no_transverse_gradient():
+    g, source, x = _problem()
+    m = red("mean", x.labels[2:], co("abs", x))
+    y = g.define(t.Defn(co("div", x, m)), (source,), "ratio")
+    g.loss(g.feature_reduce(g.act(y, "abs"), y.dims, (), "stat", "mean", (-1,), False))
+    with pytest.raises(DerivationError, match="transverse cotangent"):
+        derive_for(g, ADAM)
 
 
 def test_ratio_refuses_a_copied_scalar():

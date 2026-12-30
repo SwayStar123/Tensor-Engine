@@ -81,7 +81,7 @@ def post_solve_premises(out, primitive, op, d, readers):
     from ..solve import refute_premise
     from . import moment
     if ratio := moment.at(primitive, op):
-        ratio.require_room(op, d)
+        ratio.require_room(op, d, readers)
         branch = branch_stated(op, d)
         return () if branch is None else (branch,)
     if projection := normalise.parts(out):

@@ -705,18 +705,18 @@ theorem ray_sound {t : Diagram} {e : Env ℝ} (ht : Domain t) (ctx : Context)
 
 namespace Row
 
-def Holds (x : ℝ) (M : Nat → Nat → ℝ) (v : ℝ) : Form → Prop
+def Holds (site : Nat → Nat → Prop) (x : ℝ) (M : Nat → Nat → ℝ) (v : ℝ) : Form → Prop
   | .unknown => True
   | .input => v = x
   | .mag p => v = |x| ^ p
   | .lit q => v = q
-  | .stat i p e a => 0 ≤ e ∧ v = (M i p + e) ^ (a : ℝ)
-  | .ratio i p e a => 0 ≤ e ∧ v = x * (M i p + e) ^ (a : ℝ)
+  | .stat i p e a => (0 ≤ e ∧ site i p) ∧ v = (M i p + e) ^ (a : ℝ)
+  | .ratio i p e a => (0 ≤ e ∧ site i p) ∧ v = x * (M i p + e) ^ (a : ℝ)
 
-variable {x u v : ℝ} {M : Nat → Nat → ℝ} {a b : Form}
+variable {S : Nat → Nat → Prop} {x u v : ℝ} {M : Nat → Nat → ℝ} {a b : Form}
 
-private lemma raised (hM : ∀ i p, 0 ≤ M i p) (h : Holds x M u a) (q : ℚ) :
-    Holds x M (u ^ (q : ℝ)) (raiseTo q a) := by
+private lemma raised (hM : ∀ i p, 0 ≤ M i p) (h : Holds S x M u a) (q : ℚ) :
+    Holds S x M (u ^ (q : ℝ)) (raiseTo q a) := by
   cases a <;> simp only [Holds] at h <;> simp only [raiseTo]
   case input =>
     split_ifs with k
@@ -733,12 +733,12 @@ private lemma raised (hM : ∀ i p, 0 ≤ M i p) (h : Holds x M u a) (q : ℚ) :
   case stat i p e r =>
     split_ifs <;> try trivial
     refine ⟨h.1, ?_⟩
-    rw [h.2, Rat.cast_mul, Real.rpow_mul (add_nonneg (hM i p) (by exact_mod_cast h.1))]
+    rw [h.2, Rat.cast_mul, Real.rpow_mul (add_nonneg (hM i p) (by exact_mod_cast h.1.1))]
   all_goals trivial
 
-private lemma one_sound (hM : ∀ i p, 0 ≤ M i p) (h : Holds x M u a)
+private lemma one_sound (hM : ∀ i p, 0 ≤ M i p) (h : Holds S x M u a)
     (ctx : Context) (n : Nat) (f : Function) :
-    Holds x M (apply ctx n 1 (0,0) f [u]) (one a f) := by
+    Holds S x M (apply ctx n 1 (0,0) f [u]) (one a f) := by
   cases f with
   | basic f =>
     cases f <;> try exact True.intro
@@ -747,7 +747,7 @@ private lemma one_sound (hM : ∀ i p, 0 ≤ M i p) (h : Holds x M u a)
     case rsqrt =>
       cases a <;> try exact True.intro
       case stat i p e r =>
-        have he : 0 ≤ M i p + (e : ℝ) := add_nonneg (hM i p) (by exact_mod_cast h.1)
+        have he : 0 ≤ M i p + (e : ℝ) := add_nonneg (hM i p) (by exact_mod_cast h.1.1)
         have hu : 0 ≤ u := by
           rw [h.2]
           exact Real.rpow_nonneg he _
@@ -769,19 +769,19 @@ private lemma one_sound (hM : ∀ i p, 0 ≤ M i p) (h : Holds x M u a)
     simpa [apply, one, Real.rpow_neg_one] using raised hM h (-1)
   | _ => trivial
 
-private lemma times_sound (h : Holds x M u a) (k : Holds x M v b) :
-    Holds x M (u * v) (times a b) := by
+private lemma times_sound (h : Holds S x M u a) (k : Holds S x M v b) :
+    Holds S x M (u * v) (times a b) := by
   cases a <;> cases b <;> simp [times, Holds] at h k ⊢
   all_goals simp_all [pow_add, sq, mul_comm]
 
-private lemma plus_sound (h : Holds x M u a) (k : Holds x M v b) :
-    Holds x M (u + v) (plus a b) := by
+private lemma plus_sound (h : Holds S x M u a) (k : Holds S x M v b) :
+    Holds S x M (u + v) (plus a b) := by
   cases a <;> cases b <;> simp only [plus, Holds] at h k ⊢ <;> try trivial
   all_goals split_ifs <;> simp_all [add_comm]
 
-private lemma two_sound (hM : ∀ i p, 0 ≤ M i p) (h : Holds x M u a) (k : Holds x M v b)
+private lemma two_sound (hM : ∀ i p, 0 ≤ M i p) (h : Holds S x M u a) (k : Holds S x M v b)
     (ctx : Context) (n : Nat) (f : Function) :
-    Holds x M (apply ctx n 1 (0,0) f [u,v]) (two a b f) := by
+    Holds S x M (apply ctx n 1 (0,0) f [u,v]) (two a b f) := by
   cases f with
   | basic f =>
     cases f <;> try exact True.intro
@@ -791,7 +791,7 @@ private lemma two_sound (hM : ∀ i p, 0 ≤ M i p) (h : Holds x M u a) (k : Hol
       cases a <;> cases b <;> simp only [two, Holds] at h k ⊢
       try trivial
       rename_i i p e r
-      have he : 0 ≤ M i p + (e : ℝ) := add_nonneg (hM i p) (by exact_mod_cast k.1)
+      have he : 0 ≤ M i p + (e : ℝ) := add_nonneg (hM i p) (by exact_mod_cast k.1.1)
       exact ⟨k.1, by simp [apply, Fn.apply, h, k.2, Real.rpow_neg he, div_eq_mul_inv]⟩
   | power =>
     cases b <;> try exact True.intro
@@ -826,17 +826,23 @@ private lemma congr (t : Diagram) (axes : List Nat) (n : Nat) (f g : Nat → For
     | [a,b] => simp [h a (by simp), h b (by simp)]
     | [] | _ :: _ :: _ :: _ => rfl
 
+/-- Actual intermediate values before any pullback: not just a mean of the same size. -/
+def Statistic (t : Diagram) (ctx : Context) (e : Env ℝ) (axes : List Nat) (site p : Nat) : Prop :=
+  let v := build (fun _ => 0) (step t ctx e 1 (0,0)) t.term.nodes.size
+  ∃ ls a flag, t.nd site = .red ls axes a flag ∧ t.val site = .how .mean ∧ t.tag site = .none ∧
+    (∀ z, v a z = |entry t e z| ^ p) ∧ ∀ z, v site z = mean t ctx e axes z site p
+
 /-- Each row operator uses ordinary named broadcasting: operands inherit
     the current coordinate and simply ignore the labels they lack. -/
 theorem read_sound {t : Diagram} (ht : Domain t) (ctx : Context) (e : Env ℝ)
     (fixed : ∀ n a c, ctx.broadcast n a c = c)
     {axes : List Nat} {site p : Nat} {eps : ℚ} (h : read t axes = some (site,p,eps)) (c : Coord) :
-    0 < p ∧ 0 ≤ eps ∧ eval t ctx e c =
+    0 < p ∧ 0 ≤ eps ∧ Statistic t ctx e axes site p ∧ eval t ctx e c =
       entry t e c * (mean t ctx e axes c site p + eps) ^ (-(1/(p:ℝ))) := by
   let ds := fun n => (scan t axes).getD n .unknown
   let values := build (fun _ => 0) (step t ctx e 1 (0,0)) t.term.nodes.size
   have inv (n : Nat) (hn : n < t.term.nodes.size) (z : Coord) :
-      Holds (entry t e z) (mean t ctx e axes z) (values n z) (ds n) := by
+      Holds (Statistic t ctx e axes) (entry t e z) (mean t ctx e axes z) (values n z) (ds n) := by
     induction n using Nat.strong_induction_on generalizing z with
     | h n ih =>
       have hd : ds n = transfer t axes ds n :=
@@ -865,7 +871,7 @@ theorem read_sound {t : Diagram} (ht : Domain t) (ctx : Context) (e : Env ℝ)
           simpa [broadcastAt, fixed] using two_sound (nonneg t ctx e axes z) (get a (by simp) z)
             (get b (by simp) z) ctx n (function name (t.val n))
         | [] | _ :: _ :: _ :: _ => trivial
-      case red _ over a _ =>
+      case red ls over a flag =>
         by_cases hc : over = axes ∧ t.tag n = .none
         · rw [ite_eq_left hc]
           rcases hc with ⟨rfl, htag⟩
@@ -877,13 +883,19 @@ theorem read_sound {t : Diagram} (ht : Domain t) (ctx : Context) (e : Env ℝ)
             rename_i k
             have ha : values a = fun y => |entry t e y| ^ k := funext fun y => by
               simpa [hp, Holds] using get a (by simp) y
-            simp [Holds, Valued.step, he, hm, ha, mean, Ops.ofNat_real,
+            have avg (y : Coord) : values n y = mean t ctx e over y n k := by
+              rw [hv]
+              simp [step, htag, Valued.step, he, hm, ha, mean, Ops.ofNat_real,
+                show (Extra.none == Extra.prod) = false from rfl, show (Extra.none == Extra.group) = false from rfl]
+            have site : Statistic t ctx e over n k :=
+              ⟨ls, a, flag, he, hm, htag, congrFun ha, avg⟩
+            simp [Holds, site, Valued.step, he, hm, ha, mean, Ops.ofNat_real,
               show (Extra.none == Extra.prod) = false from rfl, show (Extra.none == Extra.group) = false from rfl]
         · rw [ite_eq_right hc]
           trivial
   have hr := inv t.term.root ht.root c
   unfold read result at h
-  change Holds _ _ _ ((scan t axes).getD t.term.root .unknown) at hr
+  change Holds _ _ _ _ ((scan t axes).getD t.term.root .unknown) at hr
   split at h <;> try contradiction
   rename_i i k r q hd
   rw [hd] at hr
@@ -891,7 +903,7 @@ theorem read_sound {t : Diagram} (ht : Domain t) (ctx : Context) (e : Env ℝ)
   rename_i ok
   simp at h
   obtain ⟨rfl,rfl,rfl⟩ := h
-  exact ⟨ok.1, hr.1, by simpa [ok.2, eval, evaluate, values] using hr.2⟩
+  exact ⟨ok.1, hr.1.1, hr.1.2, by simpa [ok.2, eval, evaluate, values] using hr.2⟩
 
 open MeasureTheory
 

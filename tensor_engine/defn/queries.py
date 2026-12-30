@@ -185,6 +185,10 @@ def eps_moment(r, op, ins, bases):
     i, entries, eps = r.source.index, r.entries, r.against(op)
     moment = ins[i] * 2 + (r.size if r.summed else ONE)
     base, n = bases[i], r.count
+    if not r.centred and not r.summed and not r.clamp:
+        from .moment import threshold
+        if comparison := threshold(2, eps, base):
+            return moment, *comparison
     if base is None:
         ratio = None
     elif r.centred and base.side == AT_LEAST and n is not None and set(r.dims) <= base.centred:
