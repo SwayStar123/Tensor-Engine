@@ -46,9 +46,10 @@ def test_only_unit_carry_and_an_inclusive_read_can_use_the_prefix_rule(monkeypat
     graph, inputs, x = _repeated()
     state = (t.B, *x.labels[2:])
 
-    def bind(step):
+    def bind(step, reverse=False):
+        from dataclasses import replace
         rec = t.recurrence((x,), state, x.labels, Mono(), step, "memory")
-        return graph.define(t.Defn(rec), inputs, "prefix")
+        return graph.define(t.Defn(replace(rec, reverse=reverse)), inputs, "prefix")
 
     def both(y):
         return y, y
@@ -58,6 +59,8 @@ def test_only_unit_carry_and_an_inclusive_read_can_use_the_prefix_rule(monkeypat
                  lambda s, a: (t.co("add", s, a), s)):
         with pytest.raises(DerivationError, match="transition"):
             bind(step)
+    with pytest.raises(DerivationError, match="transition"):
+        bind(lambda s, a: both(t.co("add", a, s)), reverse=True)
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.raises(DerivationError, match="transition"):
         bind(lambda s, a: both(t.co("add", a, s)))
@@ -71,10 +74,41 @@ def test_a_prefix_needs_a_fixed_physical_extent_even_after_a_slice():
     x = t.Input((t.B, t.P, t.feature(d)), 0)
     rec = t.recurrence((x,), (t.B, t.feature(d)), x.labels, Mono(),
                        lambda s, a: (t.co("add", a, s), t.co("add", s, a)), "memory")
-    for name, part in (("tail", slice(1, None)), ("stride", slice(None, None, 2))):
+    for name, part in (("tail", slice(1, None)), ("stride", slice(None, None, 2)), ("empty", slice(None, 0))):
         y = graph.slice(h, h.dims, name, position_index=(1, part))
         with pytest.raises(DerivationError, match="physical layout"):
             graph.define(t.Defn(rec), [y], "prefix")
+
+
+def test_a_translation_preserves_recurrent_rounding_in_both_directions():
+    import torch
+    from tensor_engine.defn.run import interpret
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    d = graph.dim("d", base_size=1)
+    h = graph.input("x", d, encoding="dense")
+    h.layout = ("batch", Mono(), Mono(), d)
+
+    def definition(second):
+        x = t.Input((t.B, t.P, second, t.feature(d)), 0)
+
+        def step(s, a):
+            y = t.co("add", a, s)
+            return y, y
+
+        return t.Defn(t.recurrence((x,), (t.B, second, t.feature(d)), x.labels, Mono(), step, "memory"))
+
+    with pytest.raises(DerivationError, match="transition"):
+        graph.define(definition(t.Label("p2", t.POSITION)), [h], "ambiguous")
+    source = definition(t.Label("p2", t.POSITION, width=1))
+    op = graph.define(source, [h], "prefix").producer
+    # Unit increments stop changing a bfloat16 state at 256, in the reverse sweep too.
+    x = torch.ones(1, 260, 1, 1, dtype=torch.bfloat16, requires_grad=True)
+    expected = interpret(source, None, [x], None, None)
+    actual = of(op).run(op, [x], None, None)
+    assert torch.equal(actual, expected)
+    assert torch.equal(torch.autograd.grad(actual.sum(), x)[0], torch.autograd.grad(expected.sum(), x)[0])
 
 
 def test_reverse_scan_is_not_a_forward_prefix():

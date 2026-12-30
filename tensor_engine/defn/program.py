@@ -404,12 +404,12 @@ def selected(t, parts):
 
 def prefix(t, axis):
     def build(g, name, factor, x):
-        from ..counts import count_scale, scale_grows
+        from ..counts import positive_count_scale, scale_grows
         layout = x.physical_layout
         require(layout is not None and len(layout) == len(t.labels)
-                and not scale_grows(count_scale(g.counts, layout[axis])), t,
-                "a verified physical layout with a fixed prefix extent")
-        return g.scan(x, name, "sum", axis)
+                and not scale_grows(positive_count_scale(g.counts, layout[axis])), t,
+                "a verified physical layout with a positive fixed prefix extent")
+        return g.scan(x, name, "sum", axis, sequential=True)
     return build
 
 

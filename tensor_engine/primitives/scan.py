@@ -42,6 +42,20 @@ GROWING_PRODUCT = ("a product of a growing number of O(1) factors is no power la
                    "constrained (e.g. decays in (0, 1]), which no rule states")
 
 
+def _sequential_sum(x, axis):
+    """Match Rec's state and cotangent rounding, even when cumsum uses a wider accumulator."""
+    import torch
+
+    if not x.shape[axis]:
+        return x
+    state = torch.zeros_like(x.select(axis, 0))
+    outputs = []
+    for value in x.unbind(axis):
+        state = state + value
+        outputs.append(state)
+    return torch.stack(outputs, axis)
+
+
 class Scan(Primitive):
     kind = "scan"
     sums_operands = False
@@ -57,9 +71,9 @@ class Scan(Primitive):
     sums = Sums.NONE    # a fixed extent: its sums are over no scaling axis
 
     @staticmethod
-    def scan(graph, x, name, fn, axis):
+    def scan(graph, x, name, fn, axis, *, sequential=False):
         """``fn`` ("sum" or "prod") scanned along physical axis ``axis`` of ``x``: a position or feature axis of its
-        verified layout, of fixed extent."""
+        verified layout, of fixed extent. Sequential sums round the carried state after every addition."""
         if fn not in ("sum", "prod"):
             raise ValueError(f"{name}: unknown scan {fn!r}")
         layout = x.physical_layout
@@ -77,7 +91,10 @@ class Scan(Primitive):
             along = f"the growing feature dim {over.name}" if over is not None else f"positions growing like {size}"
             why = GROWING_PRODUCT if fn == "prod" else GROWING_FEATURES if over is not None else GROWING_POSITIONS
             raise DerivationError(f"{name}: cum{fn} along {along}: {why}")
-        return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over)
+        if sequential and fn != "sum":
+            raise ValueError(f"{name}: sequential accumulation requires an additive scan")
+        return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over,
+                         **({"sequential": True} if sequential else {}))
 
     def entry_tail(self, op, tails):
         # over a fixed extent K a prefix sum is at most K times its largest term (||sum||_psi2 <= sum of the terms'),
@@ -123,6 +140,8 @@ class Scan(Primitive):
         axis, fn = op.attrs["axis"], op.attrs["fn"]
         labels = term.laid_out(op.inputs[0], term.features(op.inputs[0].dims), layout=op.inputs[0].physical_layout, counted=True)
         out = term.prefix(term.Input(labels, 0), fn, axis)
+        if op.attrs.get("sequential"):
+            return term.Defn(out, lambda xs, w, ctx: _sequential_sum(xs[0], axis))
         return term.Defn(out, lambda xs, w, ctx: getattr(xs[0], "cum" + fn)(axis))
 
     def limit(self, op, model, xs, layer, name):

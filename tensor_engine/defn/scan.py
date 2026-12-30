@@ -26,13 +26,14 @@ def translation(t):
     from .. import core
     from ..exponents import ONE
     from .reads import SORTS, valued
+    from .run import is_run
 
     if not core.available() or t.reverse or t.memory != ONE or len(t.args) != 1 or len(t.at) != 1:
         return None
     stream, = t.args
     at, = t.at
     axis = next((i for i, l in enumerate(t.labels) if l.sort == term.POSITION), None)
-    if axis is None or stream.labels != t.labels or t.state is at:
+    if axis is None or stream.labels != t.labels or t.state is at or sum(map(is_run, t.labels)) > 1:
         return None
     row = t.labels[:axis] + t.labels[axis + 1:]
     if (type(t.state) is not term.Slot or type(at) is not term.Slot or t.state.labels != row
