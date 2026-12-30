@@ -282,7 +282,7 @@ def _emitted_term(report) -> bool:
 
 
 def undrawn(line: str) -> str:
-    """An op line with its parameter's stored law a non-draw (orthogonal) one, and the law the certificate reads of it."""
+    """An op line with its parameter's stored law a non-draw (orthogonal) one, and the law read of it."""
     return line.replace(" store=normal ", " store=orthogonal ").replace(" law=gaussian ", " law=undrawn ")
 
 
