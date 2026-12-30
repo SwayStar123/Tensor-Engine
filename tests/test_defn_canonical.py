@@ -242,27 +242,32 @@ def test_row_shift_preserves_compound_producer_coefficients(name):
     assert run(_compound(name)) is None
 
 
-@pytest.mark.parametrize("repeat", [False, True])
-def test_row_offsets_cannot_amplify_a_common_mode(repeat):
+@pytest.mark.parametrize("case,dtype,values", [
+    ("repeat", torch.float16, [1.5, 2., 2., 2.]),
+    ("mass", torch.float16, [2., 2.25, 2.5, 2.75]),
+    ("expand", torch.float16, [512.] * 4),
+    ("expand", torch.bfloat16, [-4., -4., 1., 1. + 1/128]),
+])
+def test_row_offsets_cannot_amplify_a_common_mode(case, dtype, values):
     g = Graph()
     h = g.input("x", g.dim("d", base_size=4), encoding="dense")
     x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
     axis = x.labels[-1]
-    if repeat:
+    if case == "repeat":
         logits = x
         for _ in range(10):
             logits = co("add", logits, t.Stop(t.red("max", (axis,), logits)))
-        values = [1.5, 2., 2., 2.]
-    else:
+    elif case == "mass":
         logits = co("sub", x, co("mul", t.red("sum", (axis,), x), c(256)))
-        values = [2., 2.25, 2.5, 2.75]
+    else:
+        logits = co("mul", co("sub", x, t.red("mean", (axis,), x)), c(128))
     source = t.Defn(t.softmax(logits, axis))
-    z = torch.tensor([[values]], dtype=torch.float16, requires_grad=True)
+    z = torch.tensor([[values]], dtype=dtype, requires_grad=True)
     actual = interpret(source, None, [z], None, SimpleNamespace(dtype=z.dtype))
-    collapsed = z.softmax(-1)
-    assert not torch.allclose(actual, collapsed)
-    assert not torch.equal(torch.autograd.grad(actual[..., 0], z)[0],
-                           torch.autograd.grad(collapsed[..., 0], z)[0])
+    collapsed = (z * 128 if case == "expand" else z).softmax(-1)
+    assert actual.isfinite().all() and not torch.allclose(actual, collapsed)
+    assert not torch.equal(torch.autograd.grad(actual[..., -1], z)[0],
+                           torch.autograd.grad(collapsed[..., -1], z)[0])
     with pytest.raises(DerivationError):
         g.define(source, [h], "unsafe")
 

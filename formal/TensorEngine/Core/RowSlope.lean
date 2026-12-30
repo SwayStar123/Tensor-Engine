@@ -84,7 +84,9 @@ def slope (k : Nat) (t : Valued) : Option Rat := do
   let vs := facts k t
   guard (vs.all Option.isSome)
   let some (.probability q) := vs.getD t.term.root none | none
-  guard (q ≠ 0)
+  -- Hoist only binary contractions: never magnify a common offset or
+  -- change the significand of a normal input when moving a temperature.
+  guard (q.num == 1 && q.den == 2 ^ q.den.log2)
   return q
 
 def query : Protocol.Parser String := do
