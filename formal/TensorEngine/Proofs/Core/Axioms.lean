@@ -418,7 +418,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms compile_width
 #print axioms compile_slices
 #print axioms compile_positions
-#print axioms frame_law
+#print axioms Blocks.map_yRows
+#print axioms slices_law
 #print axioms Inputs.Data.slices_law
 #print axioms CompileSound.conditioned
 #print axioms compile_realized

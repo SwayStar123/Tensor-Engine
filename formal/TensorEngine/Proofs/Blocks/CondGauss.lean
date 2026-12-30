@@ -139,20 +139,30 @@ lemma gram_cholX (X : Fin d × Fin n → ℝ) (c c' : Fin d) :
 /-- The Gaussian integral of G at the Cholesky mix L. -/
 def PsiG (G : (ι × Fin d → ℝ) → ℝ) (L : Fin d → Fin d → ℝ) : ℝ := ∫ ζ, G (lmix L ζ) ∂(stdG (ι × Fin d))
 
-/-- **Conditional law of fresh rows**: the Gaussian integral over the rows at fixed vectors X is the Cholesky-mixed
-    Gaussian integral (any Gram, no nondegeneracy). -/
-theorem cond_rows (X : Fin d × Fin n → ℝ) (G : (ι × Fin d → ℝ) → ℝ) (hG : Measurable G) :
-    ∫ Z, G (yRows Z X) ∂(stdG (ι × Fin n)) = PsiG G (cholX X) := by
+/-- The law of the fresh rows' projections on fixed vectors X is the Cholesky mix of iid coordinates (any Gram). -/
+theorem map_yRows (X : Fin d × Fin n → ℝ) :
+    (stdG (ι × Fin n)).map (fun Z => yRows Z X) = (stdG (ι × Fin d)).map (lmix (cholX X)) := by
   set A : Matrix (ι × Fin d) (ι × Fin n) ℝ := bdMat (ι := ι) (fun c i => X (c, i) / Real.sqrt n) with hA
   set B : Matrix (ι × Fin d) (ι × Fin d) ℝ := bdMat (ι := ι) (cholX X) with hB
   have hgram : A * A.transpose = B * B.transpose := by
     funext rc rc'
     rw [bdMat_gram, bdMat_gram, gram_cholX]
-  have hlaw := map_rows_eq _ _ hgram
-  unfold PsiG
   simp_rw [yRows_eq, lmix_eq]
-  rw [← integral_map (measurable_mulVec _).aemeasurable hG.aestronglyMeasurable, hlaw,
-    integral_map (measurable_mulVec _).aemeasurable hG.aestronglyMeasurable]
+  exact map_rows_eq _ _ hgram
+
+/-- **Conditional law of fresh rows**: the Gaussian integral over the rows at fixed vectors X is the Cholesky-mixed
+    Gaussian integral (any Gram, no nondegeneracy). -/
+theorem cond_rows (X : Fin d × Fin n → ℝ) (G : (ι × Fin d → ℝ) → ℝ) (hG : Measurable G) :
+    ∫ Z, G (yRows Z X) ∂(stdG (ι × Fin n)) = PsiG G (cholX X) := by
+  have hy : Measurable fun Z : ι × Fin n → ℝ => yRows Z X := by
+    simp_rw [yRows_eq]
+    exact measurable_mulVec _
+  have hm : Measurable (lmix (ι := ι) (cholX X)) := by
+    simp_rw [lmix_eq]
+    exact measurable_mulVec _
+  unfold PsiG
+  rw [← integral_map hy.aemeasurable hG.aestronglyMeasurable, map_yRows,
+    integral_map hm.aemeasurable hG.aestronglyMeasurable]
 
 lemma continuous_lmix : Continuous (fun x : (Fin d → Fin d → ℝ) × (ι × Fin d → ℝ) => lmix x.1 x.2) := by
   refine continuous_pi fun rc => continuous_finsetSum _ fun s _ => Continuous.mul ?_ ?_
