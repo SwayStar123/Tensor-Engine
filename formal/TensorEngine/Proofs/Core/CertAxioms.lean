@@ -13,6 +13,8 @@ import TensorEngine.Proofs.Core.ScalarSums
 import TensorEngine.Proofs.Core.SliceParity
 import TensorEngine.Proofs.Core.StepClear
 import TensorEngine.Proofs.Core.TokenLimit
+import TensorEngine.Proofs.TrainedSupport.Example
+import TensorEngine.Proofs.TrainedSupport.Rule
 
 namespace TensorEngine.Core.Cert
 
@@ -138,3 +140,25 @@ namespace TensorEngine.Core.Cert
 #print axioms Spectral.reading_sound
 
 end TensorEngine.Core.Cert
+
+-- Trained alternative to the GIA premise. No checker credit yet.
+namespace TensorEngine.Programs
+
+#print axioms GenX.probe_classes
+#print axioms AdamNet.Net.probe
+#print axioms AdamNet.Net.joint_projections
+#print axioms AdamNet.Net.gain_pair
+#print axioms AdamNet.Net.Sites.branch
+#print axioms AdamNet.Net.Sites.Head.live
+#print axioms AdamNet.Net.Sites.Head.ce_column
+#print axioms AdamNet.Net.Gated.first_point
+#print axioms AdamNet.Net.Gated.norm_live
+#print axioms AdamNet.Net.Gated.support
+#print axioms AdamNet.Net.Gated.mass
+#print axioms AdamNet.Net.Gated.trained
+#print axioms AdamNet.Net.Gated.rule
+#print axioms AdamNet.Net.Gated.movement
+#print axioms AdamNet.Residual.trained_both
+#print axioms AdamNet.Residual.moving
+
+end TensorEngine.Programs
