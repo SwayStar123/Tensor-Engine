@@ -719,7 +719,6 @@ namespace TensorEngine.Core.Support
 #print axioms Has.parity
 #print axioms step_sound
 #print axioms run_sound
-#print axioms run_print
 #print axioms check_sound
 #print axioms check_average
 #print axioms values_flip
