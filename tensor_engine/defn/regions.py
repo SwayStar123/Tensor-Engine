@@ -96,7 +96,7 @@ def registry_paths(out):
     return ports, paths
 
 
-def cuts(out):
+def _frontier(out, split):
     """The unique tensor frontier of each Co, stopping at a mixed node. None denotes a closed scalar."""
     source, boundaries = {}, set()
     for x in term.walk(out):
@@ -106,12 +106,21 @@ def cuts(out):
             leaves = {source[a] for a in x.args if source[a] is not None}
             # A registry-only partial is an instruction boundary, not a
             # chart slope. Closed nodes still need exact quadrature programs.
-            if (leaves and x.fn.partition("@")[0] in ACTIVATIONS and
+            if (split and leaves and x.fn.partition("@")[0] in ACTIVATIONS and
                     (leaves & boundaries or core.chart_leaf(x.fn) != "slope")):
                 boundaries.add(x)
             source[x] = x if x in boundaries or len(leaves) > 1 else next(iter(leaves), None)
         else:
             source[x] = x
+    return source, boundaries
+
+
+def cuts(out):
+    source, boundaries = _frontier(out, True)
+    # A full derivative can exist even when an intermediate has a kink.
+    # This only proposes fusion; builder rechecks the original, not the normal form.
+    if boundaries and core.chart_profile(out, False, False) is not None:
+        source, boundaries = _frontier(out, False)
     # Propagate maximal-region owners backwards. A fanout crossing region boundaries is
     # a shared producer, not two copies; diamonds inside a single region remain fused.
     owners, shared = {}, set()

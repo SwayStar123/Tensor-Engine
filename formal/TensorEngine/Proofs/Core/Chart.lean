@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Core.ChartDiff
+import TensorEngine.Proofs.Core.ChartJet
 
 /-! P494 §6.1, deterministic part only. Consumer: for normalized inputs with uniformly
 bounded moments of order max(2, 2 growth) and fixed mass away from zero on the

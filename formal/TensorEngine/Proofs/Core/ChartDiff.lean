@@ -421,11 +421,11 @@ lemma seed_mass {v : List Code} (hn : 0 < v.length) (h : Runs reals f (seed v).p
   have hlt : i < v.length := by simp at hi; omega
   simp [Tape.weight, seed, Array.getElem?_push,hne,hlt]
 
-theorem derivative_sound {v d : List Code} (hn : 0 < v.length)
-    (hl : (table activity v).all Option.isSome) (he : derivative v = some d)
+theorem reverseSlope_sound {v d : List Code} (hn : 0 < v.length)
+    (hl : (table activity v).all Option.isSome) (he : reverseSlope v = some d)
     (hd : (table calculus d).all Option.isSome) :
     ∃ x y, eval reals v = some x ∧ eval reals d = some y ∧ ∀ z, HasDerivAt x (y z) z := by
-  simp only [derivative, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he
+  simp only [reverseSlope, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he
   obtain ⟨t,ht,r,hr,rfl⟩ := he
   obtain ⟨f,hf⟩ := runs_real hd
   rw [Array.toArray_toList] at hf

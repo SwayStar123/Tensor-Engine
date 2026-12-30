@@ -127,6 +127,8 @@ def test_no_core_region_refuses_registered_still_derives(monkeypatch):
     assert core.chart_profile(x, False, False) is None
     with pytest.raises(DerivationError, match="core unavailable"):
         g.define(t.Defn(co("sq", x)), [h], "sq")
+    with pytest.raises(DerivationError, match="registry boundary"):
+        g.define(t.Defn(co("div", x, co("add", co("abs", x), c(1)))), [h], "quotient")
     _coefficients(g, g.define(t.Defn(co("relu", x)), [h], "named"))
 
 
@@ -242,7 +244,9 @@ def test_registered_slope_boundaries_compose(expr, reference, named):
 @pytest.mark.parametrize("expr,reference,named", [
     pytest.param(lambda x: co("max", x, c(0)), F.relu, "relu", id="relu_max"),
     pytest.param(lambda x: co("max", x, co("neg", x)), torch.abs, "abs", id="abs_max"),
-    pytest.param(lambda x: co("div", x, co("add", co("abs", x), c(1))), F.softsign, None, id="softsign"),
+    pytest.param(lambda x: co("div", x, co("add", x, c(1))), lambda x: x/(x+1), None, id="shifted_pole"),
+    pytest.param(lambda x: co("div", x, co("sub", co("abs", x), c(1))),
+                 lambda x: x/(x.abs()-1), None, id="two_poles"),
     pytest.param(lambda x: co("sqrt", t.red("mean", (t.P,), co("sq", x))),
                  lambda x: x.square().mean(1).sqrt(), None, id="rms_pool"),
     pytest.param(lambda x: co("sqrt0", co("sq", x)), torch.abs, "abs", id="finite_zero_root"),

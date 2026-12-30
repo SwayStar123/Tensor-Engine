@@ -508,10 +508,73 @@ def sweep (live : Array (Option Bool)) (p : List Code) (n : Nat) (seed : Tape) :
 def seed (v : List Code) : Tape :=
   ⟨v.toArray.push (.const 1), (Array.replicate v.length none).push (some v.length)⟩
 
-def derivative (v : List Code) : Option (List Code) := do
+def reverseSlope (v : List Code) : Option (List Code) := do
   let t ← sweep (table activity v) v 0 (seed v)
   let r ← t.bars[0]?.join
   return (t.program.push (.unary (.natPow 1) r)).toList
+
+/-- A factored jet represents z^b g(z), b = 0 or 1. Its second slot is the Euler
+    derivative z g'(z), extended by zero. No derivative of |z| at zero is needed. -/
+structure Jet where
+  lifted : Bool
+  fixed : Bool
+  g : Factor
+  e : Factor
+
+namespace Jet
+open Factor
+
+def constant (q : Rat) : Jet := ⟨false, true, lit q, lit 0⟩
+
+def binary (op : Binary) (a b : Jet) : Option Jet :=
+  let fixed := a.fixed && b.fixed
+  let g := two op a.g b.g
+  match op with
+  | .add | .sub =>
+    if a.lifted = b.lifted then some ⟨a.lifted, fixed, g, two op a.e b.e⟩ else none
+  | .mul =>
+    if a.lifted && b.lifted then none else
+    some ⟨a.lifted || b.lifted, fixed, g, two .add (two .mul a.e b.g) (two .mul a.g b.e)⟩
+  | .div =>
+    if b.lifted then none else
+    some ⟨a.lifted, fixed, g, two .div (two .sub a.e (two .mul g b.e)) b.g⟩
+
+def unary (op : Unary) (a : Jet) (k : Nat) : Option Jet :=
+  match op with
+  | .rect true =>
+    if a.lifted && a.fixed then some ⟨false, false, ref k, ref k⟩ else none
+  | .neg => some { a with g := one .neg a.g, e := one .neg a.e }
+  | .inv => binary .div (constant 1) a
+  | .natPow 1 => some a
+  | _ => none
+
+structure State where
+  program : Array Code
+  jets : Array Jet
+
+def read (s : State) : Code → Option Jet
+  | .input => some { constant 1 with lifted := true }
+  | .const q => some (constant q)
+  | .unary op i => s.jets[i]?.bind fun a => unary op a s.jets.size
+  | .binary op i j => s.jets[i]?.bind fun a => s.jets[j]?.bind (binary op a)
+
+/-- Store both components once; downstream instructions use only slot references. -/
+def push (s : State) (a : Jet) : State :=
+  let (p,i) := a.g.emit s.program
+  let (q,j) := a.e.emit p
+  ⟨q, s.jets.push { a with g := ref i, e := ref j }⟩
+
+def advance (s : State) (c : Code) := (read s c).map (push s)
+
+def slope (v : List Code) : Option (List Code) := do
+  let s ← v.foldlM advance ⟨v.toArray, #[]⟩
+  let a ← s.jets.back?
+  guard a.lifted
+  return ((two .add a.g a.e).emit s.program).1.toList
+
+end Jet
+
+def derivative (v : List Code) := reverseSlope v <|> Jet.slope v
 
 /-- Preflight every slot, including unused partials, before unbounded arithmetic. -/
 def admitted (p : List Code) :=

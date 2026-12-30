@@ -11,7 +11,6 @@ softmax_mean_shift: Co(div)[b, p, d]: need a coordinatewise value, finite-change
 softmax_noshift: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 softmax_temp_hand: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 softmax_two_axes: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
-softsign: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 temp_extra_exp: Co(sub)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 temp_inner_simplex: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 temp_reordered: Co(sub)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range

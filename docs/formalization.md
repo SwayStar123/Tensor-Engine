@@ -151,6 +151,9 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   accumulated sum acts like one update when the input direction varies (the alignment assumption), and anything
   about momentum / EMA steps (not rank one) or batch > 1 beyond linearity
 - [x] bias / add / offset: E[(X+Y)²] = E X² + E Y² (independent, one mean zero); (x+y)² ≤ 2(x²+y²) for deltas (`add_forward`, `add_bound`)
+- [x] Scalar regions: `Chart.Jet.slope_sound` certifies the derivative of `z g(z)` from the Euler derivative of
+  a continuous cofactor, including quotients with a removable kink such as `z / (1 + |z|)`. Unit moments and
+  distributional transfer remain separate checks and assumptions (`CHART_LAW`).
 - [x] act — relu: E[relu(z)²] = v/2 exactly (`act_relu_forward`; `constants.act_rms` reads it); tanh / silu / sigmoid /
   gelu: bounds and brackets. `act_lipschitz` / `act_backward`: one constant and conjunct per activation the rule routes
   to them, over its executed op / VJP (identity, relu, relu6, hardsigmoid, hardswish, tanh, gelu, gelu_tanh, silu,
