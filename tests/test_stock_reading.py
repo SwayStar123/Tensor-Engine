@@ -482,6 +482,5 @@ def test_stock_decay_presence_survives_export_and_binds_the_render(decay):
     assert {group["weight_decay"] for group in render(decay)} == {decay}
     with pytest.raises(ValueError, match="onset requires"):
         render(.1 if not decay else 0.)
-    if decay:
-        with pytest.raises(ValueError, match="onset requires"):
-            render(decay, lr=0.)
+    with pytest.raises(ValueError, match="onset requires a positive learning rate"):
+        render(decay, lr=0.)

@@ -85,11 +85,11 @@ def _clocked(rule_change: dict | None = None, **change):
                         **call)
 
 
-def _decay_motion(base_weight_decay, declared=True):
+def _decay_motion(base_weight_decay, declared=True, lr=.1):
     opt = Chain(Elementwise(), decoupled_decay=declared)
     graph, rule = _ranged(opt)
     return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
-                        {"width": 2, "batch": 16, "tokens": 4096}, 0.1, stock=True,
+                        {"width": 2, "batch": 16, "tokens": 4096}, lr, stock=True,
                         base_eps=1e-8, base_weight_decay=base_weight_decay, base_betas=(0.9, 0.99))
 
 
@@ -273,6 +273,7 @@ def _verification(level: str, undetermined: bool = False, **found):
 
 PLANTS = {
     "tensor_engine.torch_bridge:param_groups": (
+        Plant(fault=lambda: _decay_motion(.1, lr=0.), clean=lambda: _decay_motion(.1), raises=ValueError),
         Plant(fault=lambda: _decay_motion(.1, False), clean=lambda: _decay_motion(None, False), raises=ValueError),
         Plant(fault=lambda: _decay_motion(None), clean=lambda: _decay_motion(.1), raises=ValueError),
         Plant(fault=lambda: _coupled(0.02), clean=lambda: _coupled(0.01), raises=ValueError),

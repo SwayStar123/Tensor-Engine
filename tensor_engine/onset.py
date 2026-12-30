@@ -1178,7 +1178,7 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
         if len(moved) == before:
             break
         j += 1
-    if any(p not in zero and update.get(p) != 1 for p in moved):
+    if any(param.trainable and p not in zero and update.get(p) != 1 for p, param in graph.params.items()):
         stated.add(EARLY_DECAY)
     states.append(states[-1])                       # nothing new after the fixed point
     nonzero = {p: moved.get(p) if p in zero else 0 for p in graph.params}
