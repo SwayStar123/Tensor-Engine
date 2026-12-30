@@ -3,7 +3,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MSE, Mono, certificate, core, derive_for, parameterize, solve
+from tensor_engine import ADAM, MSE, Mono, certificate, core, derive, derive_for, parameterize, solve
 from tensor_engine.frontend import trace
 
 
@@ -82,6 +82,8 @@ def test_surviving_broadcast_keeps_its_conditional_gradient(read, rows):
     d = derive_for(graph, ADAM)
     assert d.params["W.weight"].grad == Mono() and d.params["W.weight"].mu is not None
     assert "consumer-sum noncancellation" in {s.name for s in d.param_stated["W.weight"]}
+    if not rows:
+        assert "consumer-sum noncancellation" in {s.name for s in derive(graph).param_stated["W.weight"]}
 
 
 def test_lag_difference_only_trains_the_varying_projection(monkeypatch):
@@ -155,6 +157,9 @@ def test_without_core_no_signed_cut(monkeypatch):
         assert core.UNAVAILABLE in d.stated and "W.weight" not in d.unstepped
         assert d.params["W.weight"].mu is not None and parameterize(d, ADAM)["W.weight"].lr is not None
         assert "consumer-sum noncancellation" in {s.name for s in d.stated}
+        with pytest.warns(CoreUnavailableWarning):
+            plain = derive(graph)
+        assert {core.UNAVAILABLE.name, "consumer-sum noncancellation"} <= {s.name for s in plain.stated}
 
 
 def test_symmetric_sum_on_a_shared_dag_and_independent_boundary():
@@ -286,7 +291,9 @@ def test_an_inexact_product_does_not_fuse_to_an_exact_opposite():
     assert d.params["W.weight"].grad == Mono() and parameterize(d, ADAM)["W.weight"].lr is not None
 
 
-@pytest.mark.parametrize("factor, shifted", [(1, False), (2, False), (1, True), (1, "conjugate"), (1, "period")])
+@pytest.mark.parametrize("factor, shifted", [
+    (1, False), (2, False), (1, True), (1, "conjugate"), (1, "period"), (1, "position-first"), (1, "feature-first"),
+])
 def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeypatch):
     from tensor_engine import CoreUnavailableWarning, rule_memo
     from tensor_engine.onset import invariances
@@ -294,7 +301,7 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
     class Shared(nn.Module):
         def __init__(self, width):
             super().__init__()
-            features = 3 if shifted == "period" else width
+            features = 3 if shifted in ("period", "position-first", "feature-first") else width
             self.V = nn.Linear(width, features, bias=False)
             self.b = nn.Parameter(torch.randn(features))
 
@@ -302,6 +309,10 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
             a, b = x + self.b, self.V(y) + self.b
             if shifted == "period":
                 return a - b.roll(3, -1)
+            if shifted == "position-first":
+                return a - b.roll((1, 3), (1, -1))
+            if shifted == "feature-first":
+                return a - b.roll((3, 1), (-1, 1))
             if shifted == "conjugate":
                 return a.flip(-1).roll(1, -1) - b.roll(-1, -1).flip(-1)
             if shifted:
@@ -324,7 +335,9 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
     assert not invariances(g).null_uses
     assert d.params["b"].grad == (None if factor == 1 else Mono.of(width=-1))
     assert (parameterize(d, ADAM)["b"].lr is None) == (factor == 1)
-    if factor == 1:
+    assert any(v.owner == "b" and v.kind == "sigma" and verdict == "certified"
+               for v, verdict in report.verdicts.items())
+    if factor == 1 and not shifted:
         with monkeypatch.context() as patch, rule_memo.scope(fresh=True):
             patch.setattr(core, "_LIB", None)
             with pytest.warns(CoreUnavailableWarning):
@@ -442,11 +455,13 @@ def test_cancelled_zero_bias_chain_is_bypassed_as_a_whole():
     for i in range(24):
         z = g.bias(z, f"b{i}")
     g.return_inputs.append(z)
+    g.require_unit(g.tensors["b3"])
+    g.require_unit(z)
     flipped = g.spatial_transform(z, "reverse", ("roll", (None,), (1,)), input_shape=x.layout)
     g.loss(g.add(z, g.scale(flipped, Mono(), base_factor=-1), "delta"), MSE)
     stepped, _, reasons = solve.unstepped_graph(g, None)
     assert set(reasons) == set(g.params) and not stepped.params
-    assert stepped.return_inputs == [stepped.tensors["x"]]
+    assert stepped.return_inputs == stepped.unit_tensors == [stepped.tensors["x"]]
     assert stepped.tensors["reverse"].producer.inputs == (stepped.tensors["x"],)
 
 
@@ -465,20 +480,25 @@ def test_integer_coefficients_agree_in_both_directions():
     assert x not in cancelled(g).tensors
 
 
-def test_a_movements_declared_frame_cannot_override_the_actual_roll_period():
+@pytest.mark.parametrize("intermediate", [False, True])
+def test_a_movements_declared_frame_cannot_override_the_actual_roll_period(intermediate):
     from tensor_engine import Graph
     from tensor_engine.defn.signed_reads import cancelled
     from tensor_engine.primitives import of
 
     g = Graph()
-    d, other = g.dim("d", base_size=4), g.dim("other", base_size=3)
+    d = g.dim("d", base_size=3)
     x = g.input("x", d, encoding="dense")
     x.layout = ("batch", 4, d)
-    moved = g.spatial_transform(x, "moved", ("roll", (3,), (1,)), input_shape=("batch", other, d))
-    g.loss(g.add(x, g.scale(moved, Mono(), base_factor=-1)), MSE)
-    a = torch.ones(1, 4, 4, requires_grad=True)
-    b = of(moved.producer).run(moved.producer, [a], None, None)
-    grad, = torch.autograd.grad(a - b, a, cotangent(a))
+    source, a = x, torch.ones(1, 4, 3, requires_grad=True)
+    declared = ("batch", d, 4)
+    if intermediate:
+        source = g.spatial_transform(x, "first", ("roll", (0,), (1,)), input_shape=declared)
+    moved = g.spatial_transform(source, "moved", ("roll", (3,), (1,)), input_shape=declared)
+    g.loss(g.add(source, g.scale(moved, Mono(), base_factor=-1)), MSE)
+    original = of(source.producer).run(source.producer, [a], None, None) if intermediate else a
+    b = of(moved.producer).run(moved.producer, [original], None, None)
+    grad, = torch.autograd.grad(original - b, a, cotangent(a))
     assert grad.any() and x not in cancelled(g).tensors
 
 

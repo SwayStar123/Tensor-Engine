@@ -42,21 +42,43 @@ def _line(out, terms):
     return action(out)[0]
 
 
-def _period(op, operand, axis):
-    """Only an established tensor frame can license a period, not a use's own input_shape."""
-    if type(operand) is not term.Input or axis.dim is None or axis.extent != "infer":
-        return 0
-    x = op.inputs[operand.index]
-    layout = term.placement(x)
-    if layout is None or len(layout) != len(operand.labels) or axis not in operand.labels:
-        return 0
-    slot = operand.labels.index(axis)
-    if layout[slot] != axis.dim or axis.dim not in x.dims:
-        return 0
-    return axis.dim.extent or 0
+def _unbound_frames(graph):
+    """Do not propagate period evidence down a path with an unverified storage claim."""
+    from ..graph import Dim
+    from .layout import source_layout
+
+    def conflict(x, claimed):
+        actual = term.placement(x)
+        if claimed is None or actual == claimed:
+            return False
+        return (actual is None or len(actual) != len(claimed)
+                or any(a != b and (isinstance(a, Dim) or isinstance(b, Dim))
+                       for a, b in zip(actual, claimed)))
+
+    unbound = set()
+    for op in graph.ops:
+        if any(x in unbound or conflict(x, source_layout(op, i)) for i, x in enumerate(op.inputs)):
+            unbound.add(op.output)
+    return unbound
 
 
-def _instruction(op, definition, ids, t, i):
+def _periods(op, terms, unbound):
+    """Bind literal periods on input axes, preserving them across same-size modular movements."""
+    frames = {}
+    for t in terms:
+        if type(t) is term.Input:
+            x = op.inputs[t.index]
+            layout = term.placement(x)
+            if x not in unbound and layout is not None and len(layout) == len(t.labels):
+                frames[t] = {l: d.extent for l, d in zip(t.labels, layout)
+                             if l.dim is not None and l.extent == "infer" and d == l.dim and d in x.dims}
+        if type(t) is term.Move and type(t.ix) is term.Mod and t.ix.extent is None:
+            operand, = t.args
+            frames[t] = {t.ix.out if l == t.ix.axis else l: n for l, n in frames.get(operand, {}).items()}
+    return frames
+
+
+def _instruction(op, definition, ids, frames, t, i):
     if type(t) is term.Co:
         # A registered activation may shadow a scalar instruction.
         fn = _degree_kernel(t.fn)
@@ -78,7 +100,7 @@ def _instruction(op, definition, ids, t, i):
         if type(ix) is term.Drop:
             return f"drop {ids[ix.axis]}"
         if type(ix) is term.Mod and ix.extent is None and type(ix.shift) is int:
-            period = _period(op, t.args[i], ix.axis)
+            period = frames.get(t.args[i], {}).get(ix.axis) or 0
             return f"roll {ids[ix.axis]} {ids[ix.out]} {period} {core._integer(ix.shift)}"
         if type(ix) in (term.Mod, term.Gat):
             data = "0"
@@ -97,27 +119,52 @@ class Cancelled(NamedTuple):
 
 
 def _boundaries(graph):
-    """Seed losses and the implicit next-layer reads of each reached block, never a diagnostic return."""
-    from ..roles import blocks
-    inside = defaultdict(list)
-    for block in blocks(graph).values():
-        for op in block.ops:
-            inside[op].append(block)
+    """Index Fold state chains once. Only reached states seed implicit next-layer reads.
+    Inside a repeated span the executor also repeats producers feeding a stream-dependent op.
+    Track the outer endpoints of active spans (conservative for overlapping streams), then
+    propagate their earliest start upstream once. No per-stream graph searches."""
+    starts, ends, updates = {}, {}, defaultdict(list)
+    for i, op in enumerate(graph.ops):
+        if op.stream_role == "start":
+            starts[op.output] = i
+        elif op.stream_role == "update":
+            start = starts[op.inputs[op.stream_input]]
+            starts[op.output] = start
+            root = graph.ops[start].output
+            ends[root] = i
+            updates[root].append(op.output)
     roots = set(graph.loss_inputs)
-    if inside:
-        pending, seen, seeded = list(roots), set(), set()
-        while pending:
-            op = pending.pop().producer
-            if op is None or op in seen:
-                continue
-            seen.add(op)
-            pending.extend(op.inputs)
-            for block in inside.get(op, ()):
-                if block.stream not in seeded:
-                    seeded.add(block.stream)
-                    for update in block.updates:
-                        roots.add(update.output)
-                        pending.append(update.output)
+    if not ends:
+        return roots, set()
+    pending, seen = list(roots), set()
+    while pending:
+        t = pending.pop()
+        if t in seen:
+            continue
+        seen.add(t)
+        if t in updates:
+            roots.update(updates[t])
+            pending.extend(updates[t])
+        if t.producer is not None:
+            pending.extend(t.producer.inputs)
+
+    spans, earliest = {}, {}
+    for i, op in enumerate(graph.ops):
+        lo, hi = i, ends.get(op.output, -1)
+        for t in op.inputs:
+            if t in spans and i <= spans[t][1]:
+                lo, hi = min(lo, spans[t][0]), max(hi, spans[t][1])
+        if hi >= i:
+            spans[op.output] = lo, hi
+            earliest[op.output] = lo
+    inside = set()
+    for i in reversed(range(len(graph.ops))):
+        op = graph.ops[i]
+        lo = earliest.get(op.output, i)
+        if lo < i:
+            inside.add(op)
+            for t in op.inputs:
+                earliest[t] = min(earliest.get(t, lo), lo)
     return roots, inside
 
 
@@ -128,6 +175,7 @@ def _query(graph, cut):
     uses, params = defaultdict(list), defaultdict(list)
     storage = defaultdict(list)
     roots, inside = _boundaries(graph)
+    unbound = _unbound_frames(graph)
     dim_ids = {None: 0}
 
     def dims(values):
@@ -172,6 +220,7 @@ def _query(graph, cut):
         out = definition.out
         local, linked = defaultdict(list), set()
         terms = term.walk(out)
+        frames = _periods(op, terms, unbound)
         ids = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in terms for l in t.labels), 1)}
 
         def labels(value):
@@ -206,7 +255,7 @@ def _query(graph, cut):
                 edge = f"{j} {own} {own} in" if placed and not t.one_hot and (id(op), t.index) not in cut else None
                 uses[x].append(edge)
             for i, a in enumerate(term.children(t)):
-                code = _instruction(op, definition, ids, t, i)
+                code = _instruction(op, definition, ids, frames, t, i)
                 local[a].append(f"{j} {own} {labels(a)} {code}" if placed else None)
         for i, x in enumerate(op.inputs):
             if i not in linked:

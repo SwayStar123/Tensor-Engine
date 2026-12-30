@@ -5343,6 +5343,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         # the premises its rows rest on, every step read as sized from its gradient: `parameterize` may take another
         # optimizer (over-inclusive)
         _export_premises(d, frozenset(name for name, p in d.graph.params.items() if p.trainable))
+        _state_consumer_sums(d)
         if optimizer is not None:       # after the export, as `eps_sized_for` sizes a derivation made without it
             _size_all_eps(d, optimizer)
         _decide_product_scales(d)
@@ -6184,7 +6185,7 @@ def _bypass(g: Graph, dropped: set[Op]) -> None:
     g.ops = kept
     g.loss_inputs = [redirects.get(t, t) for t in g.loss_inputs]
     g.return_inputs = [redirects.get(t, t) for t in g.return_inputs]
-    g.unit_tensors = [t for t in g.unit_tensors if t not in redirects]
+    g.unit_tensors = list(dict.fromkeys(redirects.get(t, t) for t in g.unit_tensors))
 
 
 def _check_frozen(graph: Graph, zero) -> None:
