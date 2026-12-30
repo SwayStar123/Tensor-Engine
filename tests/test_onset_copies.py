@@ -628,3 +628,21 @@ def test_the_uniform_gain_releases_the_projection_tangent_on_movement():
     assert model.proj.weight.grad.count_nonzero() and model.head.weight.grad.count_nonzero()
     result = onset(_trace(Gated), strict=False)
     assert result.update == {"gain": 1, "proj.weight": 2, "head.weight": 2}
+
+
+def test_a_shared_factor_preserves_copied_reduction_cancellation():
+    class Shared(Read):
+        def __init__(self, n):
+            super().__init__(n, _expand, int, None)
+            self.gain = nn.Parameter(torch.ones(n))
+
+        def forward(self, x):
+            y = _expand(x, self.n)
+            m = y.mean(-1, keepdim=True).expand(-1, -1, self.n)
+            return self.head(y * self.gain - m * self.gain)
+
+    model = Shared(8)
+    _backward(model)
+    assert not model.head.weight.grad.count_nonzero()
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(_trace(Shared), strict=False)
