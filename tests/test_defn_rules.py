@@ -49,6 +49,7 @@ def test_pair_contraction_binds_only_shared_trailing_features():
 def test_only_full_key_rows_supply_the_softmax_count():
     from types import SimpleNamespace
     import torch
+    from tensor_engine.defn.layout import require_pair_layouts
     from tensor_engine.primitives import of
 
     g = Graph(seq=Mono.of(length=1))
@@ -70,6 +71,11 @@ def test_only_full_key_rows_supply_the_softmax_count():
     assert of(op).forward(op, [Mono()], None, ctx) == [-g.counts.seq]
     logits = torch.zeros(1, 4, 4, 2)
     torch.testing.assert_close(of(op).run(op, [logits], None, None), torch.full_like(logits, .25))
+    require_pair_layouts(g)
+    switched = g.input("switched", (d, h), encoding="dense")
+    s.producer.inputs = (switched, switched)
+    with pytest.raises(DerivationError, match="ordered feature axes"):
+        require_pair_layouts(g)
 
 
 def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):

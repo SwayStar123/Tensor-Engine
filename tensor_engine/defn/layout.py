@@ -101,7 +101,7 @@ def require_pair_layouts(graph):
     """Replay full-pair obligations on the live operands, including after pruning and stream redirection."""
     from ..primitives import of
     from .memo import term_for
-    from .program import require
+    from .program import dims, require
     if not any(op.pair_slots for op in graph.ops):
         return
     token = sequence_sources.set(set())
@@ -115,15 +115,21 @@ def require_pair_layouts(graph):
             if definition is None:
                 require(False, term.Input((), 0), "a labelled use of the bound pair axes")
             out = definition.out
-            require(all(l.count in (None, graph.counts.seq) and l.extent in (None, "infer")
-                        for n in term.walk(out) if isinstance(n, term.Input)
-                        for l in n.labels if l.sort in (term.POSITION, term.KEY)), out,
-                    "the full sequence counts on bound pair coordinates")
+            ports = [(n, op.inputs[n.index]) for n in term.walk(out) if isinstance(n, term.Input)]
+            for port, wire in [*ports, (out, op.output)]:
+                lead = 2 + len(_keys(term.placement(wire)))
+                require(dims(port) == wire.dims and len(port.labels) == lead + len(wire.dims)
+                        and len(set(port.labels)) == len(port.labels)
+                        and all(l.sort == term.FEATURE for l in port.labels[lead:]), port,
+                        "the ordered feature axes of the bound contraction")
+                require(all(l.count in (None, graph.counts.seq) and l.extent in (None, "infer")
+                            for l in port.labels[1:lead]), port, "the full sequence counts on bound pair coordinates")
             require((*inputs, keys) == op.pair_slots, out, "the bound pair axes on the executed operands")
             if any(inputs):
                 require(_pair_axes(op, definition, inputs) == keys, out, "the executed key-axis map")
             else:
-                require(contractions.pairs(definition).scores, out, "the executed pair contraction")
+                require(contractions.pairs(definition).scores and definition.normalise, out,
+                        "the executed pair contraction over a nonempty feature suffix")
                 for x in op.inputs:
                     dense_sequence(x, out, graph.counts.seq)
     finally:
