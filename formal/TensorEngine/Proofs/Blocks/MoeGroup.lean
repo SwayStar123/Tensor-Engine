@@ -135,33 +135,21 @@ theorem moe_norm_energy (ds df : ℕ) (act gate : ℝ → ℝ) (hds : 0 < ds) (h
     (hCg : 0 ≤ Cg) (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|) (hg : ∀ x y, |gate x - gate y| ≤ Cg * |x - y|)
     (c : ℕ)
     (hM : Blocks.blockLimit (moeSpec ds df act gate hds hdf) 4 (fun r => gate (rdc r 1 0)) ≠ 0) :
-    BCvP (moeSpec ds df act gate hds hdf)
+    CvP (denseLaw (moeSpec ds df act gate hds hdf))
       (fun m W => ((∑ j, (rdc (bvars (moeSpec ds df act gate hds hdf) m W 4 j) 3 c) ^ 2) / m)
         / ((∑ j, gate (rdc (bvars (moeSpec ds df act gate hds hdf) m W 4 j) 1 0)) / m) ^ 2)
       (blockLimit (moeSpec ds df act gate hds hdf) 4 (fun r => (rdc r 3 c) ^ 2)
         / (blockLimit (moeSpec ds df act gate hds hdf) 4 (fun r => gate (rdc r 1 0))) ^ 2) := by
   have hPL := moeSpec_blockPL ds df act gate hds hdf Ca Cg hCa hCg ha hg
   have hMF := moeSpec_momentFree ds df act gate hds hdf
-  have hA : BCvP (moeSpec ds df act gate hds hdf)
+  have hA : CvP (denseLaw (moeSpec ds df act gate hds hdf))
       (fun m W => (∑ j, (rdc (bvars (moeSpec ds df act gate hds hdf) m W 4 j) 3 c) ^ 2) / m)
       (blockLimit (moeSpec ds df act gate hds hdf) 4 (fun r => (rdc r 3 c) ^ 2)) := fun ε hε =>
     block_master_free _ hPL hMF 4 _ (pl_test_rdc_sq 3 c) ε hε
-  have hMm : BCvP (moeSpec ds df act gate hds hdf)
+  have hMm : CvP (denseLaw (moeSpec ds df act gate hds hdf))
       (fun m W => (∑ j, gate (rdc (bvars (moeSpec ds df act gate hds hdf) m W 4 j) 1 0)) / m)
       (blockLimit (moeSpec ds df act gate hds hdf) 4 (fun r => gate (rdc r 1 0))) := fun ε hε =>
     block_master_free _ hPL hMF 4 _ (pl_test_rdc_gate 1 0 gate Cg hCg hg) ε hε
-  have := bcvp_comp (S := moeSpec ds df act gate hds hdf) (ι := Fin 2)
-    (fun i m W => if i = 0 then (∑ j, (rdc (bvars (moeSpec ds df act gate hds hdf) m W 4 j) 3 c) ^ 2) / m
-      else (∑ j, gate (rdc (bvars (moeSpec ds df act gate hds hdf) m W 4 j) 1 0)) / m)
-    (fun i => if i = 0 then blockLimit (moeSpec ds df act gate hds hdf) 4 (fun r => (rdc r 3 c) ^ 2)
-      else blockLimit (moeSpec ds df act gate hds hdf) 4 (fun r => gate (rdc r 1 0)))
-    (fun i => by
-      fin_cases i
-      · exact hA
-      · exact hMm)
-    (fun x => x 0 / (x 1) ^ 2) (by
-      refine ContinuousAt.div (continuous_apply 0).continuousAt ((continuous_apply 1).pow 2).continuousAt ?_
-      simpa using hM)
-  simpa using this
+  exact hA.div (hMm.comp (· ^ 2) (continuous_pow 2).continuousAt) (pow_ne_zero 2 hM)
 
 end TensorEngine.Blocks

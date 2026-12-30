@@ -212,8 +212,8 @@ variable {S dh T τ η ys}
     stream Gram that converges. No rank, pivot or nondegeneracy hypothesis. -/
 theorem train_moments (Sp : Spec dh) (hPL : BlockPL Sp) (hMF : BlockMomentFree Sp)
     (Gn : ∀ m, (DIdx Sp m → ℝ) → Fin S → Fin S → ℝ)
-    (Gs : Fin S → Fin S → ℝ) (hG : ∀ p p', BCvP Sp (fun m W => Gn m W p p') (Gs p p')) :
-    ∀ t i, BCvP Sp
+    (Gs : Fin S → Fin S → ℝ) (hG : ∀ p p', CvP (denseLaw Sp) (fun m W => Gn m W p p') (Gs p p')) :
+    ∀ t i, CvP (denseLaw Sp)
       (fun m W => momSeq Sp (4 * S + 1) (momN S T) (trPsi S dh T τ η ys)
         (fun m W => trMom0 S T (Gn m W)) t m W i)
       (momLim Sp (4 * S + 1) (momN S T) (trPsi S dh T τ η ys) (trMom0 S T Gs) t i) := by
@@ -230,9 +230,9 @@ theorem train_moments (Sp : Spec dh) (hPL : BlockPL Sp) (hMF : BlockMomentFree S
     joint vector (moments at step t, block rows) tends to its master-theorem expectation at the limit moments. -/
 theorem train_stat (Sp : Spec dh) (hPL : BlockPL Sp) (hMF : BlockMomentFree Sp)
     (Gn : ∀ m, (DIdx Sp m → ℝ) → Fin S → Fin S → ℝ)
-    (Gs : Fin S → Fin S → ℝ) (hG : ∀ p p', BCvP Sp (fun m W => Gn m W p p') (Gs p p'))
+    (Gs : Fin S → Fin S → ℝ) (hG : ∀ p p', CvP (denseLaw Sp) (fun m W => Gn m W p p') (Gs p p'))
     {Hh : JV S dh T → ℝ} (hH : PLx Hh) (t : ℕ) :
-    BCvP Sp (fun m W => (∑ j, Hh (joint (momSeq Sp (4 * S + 1) (momN S T) (trPsi S dh T τ η ys)
+    CvP (denseLaw Sp) (fun m W => (∑ j, Hh (joint (momSeq Sp (4 * S + 1) (momN S T) (trPsi S dh T τ η ys)
         (fun m W => trMom0 S T (Gn m W)) t m W) (bvars Sp m W (4 * S + 1) j))) / m)
       (blockLimit Sp (4 * S + 1) (fun r => Hh (joint (momLim Sp (4 * S + 1) (momN S T) (trPsi S dh T τ η ys)
         (trMom0 S T Gs) t) r))) :=
@@ -273,17 +273,17 @@ theorem train_limit (hdh : 0 < dh) :
     let Gs : Fin S → Fin S → ℝ := fun p p' => blockLimit (trainSpec S dh hdh) (4 * S + 1) (fun r => trGram hdh r p p')
     let Gn : ∀ m, (DIdx (trainSpec S dh hdh) m → ℝ) → Fin S → Fin S → ℝ :=
       fun m W p p' => (∑ j, trGram hdh (bvars (trainSpec S dh hdh) m W (4 * S + 1) j) p p') / m
-    (∀ t i, BCvP (trainSpec S dh hdh)
+    (∀ t i, CvP (denseLaw (trainSpec S dh hdh))
       (fun m W => momSeq (trainSpec S dh hdh) (4 * S + 1) (momN S T) (trPsi S dh T τ η ys)
         (fun m W => trMom0 S T (Gn m W)) t m W i)
       (momLim (trainSpec S dh hdh) (4 * S + 1) (momN S T) (trPsi S dh T τ η ys) (trMom0 S T Gs) t i)) ∧
     ∀ (Hh : JV S dh T → ℝ), PLx Hh → ∀ t,
-      BCvP (trainSpec S dh hdh) (fun m W => (∑ j, Hh (joint (momSeq (trainSpec S dh hdh) (4 * S + 1) (momN S T)
+      CvP (denseLaw (trainSpec S dh hdh)) (fun m W => (∑ j, Hh (joint (momSeq (trainSpec S dh hdh) (4 * S + 1) (momN S T)
           (trPsi S dh T τ η ys) (fun m W => trMom0 S T (Gn m W)) t m W) (bvars (trainSpec S dh hdh) m W (4 * S + 1) j))) / m)
         (blockLimit (trainSpec S dh hdh) (4 * S + 1) (fun r => Hh (joint (momLim (trainSpec S dh hdh) (4 * S + 1) (momN S T)
           (trPsi S dh T τ η ys) (trMom0 S T Gs) t) r))) := by
   intro Gs Gn
-  have hG : ∀ p p', BCvP (trainSpec S dh hdh) (fun m W => Gn m W p p') (Gs p p') := fun p p' ε hε =>
+  have hG : ∀ p p', CvP (denseLaw (trainSpec S dh hdh)) (fun m W => Gn m W p p') (Gs p p') := fun p p' ε hε =>
     block_master_free (trainSpec S dh hdh) (trainSpec_blockPL S dh hdh) (trainSpec_momentFree S dh hdh) (4 * S + 1)
       (fun r => trGram hdh r p p') (pl_trGram hdh p p') ε hε
   exact ⟨train_moments (trainSpec S dh hdh) (trainSpec_blockPL S dh hdh) (trainSpec_momentFree S dh hdh) Gn Gs hG,

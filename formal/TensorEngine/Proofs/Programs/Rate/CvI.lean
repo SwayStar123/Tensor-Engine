@@ -145,7 +145,8 @@ lemma CvI.of_map_eq {Ω' : ι → Type*} [∀ n, MeasurableSpace (Ω' n)] {μ' :
     {X : ∀ n, Ω n → ℝ} {Y : ∀ n, Ω' n → ℝ} {c : ℝ} (hX : ∀ n, Measurable (X n)) (hY : ∀ n, Measurable (Y n))
     (hlaw : ∀ n, (μ n).map (X n) = (μ' n).map (Y n)) (h : CvI I μ' Y c) : CvI I μ X c := by
   intro ε hε
-  have hs : MeasurableSet {v : ℝ | ε ≤ |v - c|} := measurableSet_le measurable_const (measurable_id.sub_const c).abs
+  have hs : MeasurableSet {v : ℝ | ε ≤ |v - c|} := measurableSet_le measurable_const
+    (continuous_abs.measurable.comp (measurable_id.sub_const c))
   have he (n : ι) : μ n {ω | ε ≤ |X n ω - c|} = μ' n {ω | ε ≤ |Y n ω - c|} := by
     have := congrArg (fun m : Measure ℝ => m {v : ℝ | ε ≤ |v - c|}) (hlaw n)
     rw [Measure.map_apply (hX n) hs, Measure.map_apply (hY n) hs] at this

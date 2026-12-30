@@ -86,30 +86,7 @@ lemma blockLimit_const (S : Spec D) (K : ℕ) (c : ℝ) : blockLimit S K (fun _ 
   unfold blockLimit
   simp
 
-/-! ### Convergence in probability of functionals of the dense weights -/
-
-variable (S : Spec D)
-
-/-- A functional of the dense weights (one for each width) converges in probability to c. -/
-def BCvP (X : ∀ m, (DIdx S m → ℝ) → ℝ) (c : ℝ) : Prop :=
-  ∀ ε > 0, Tendsto (fun m => denseLaw S m {W | ε ≤ |X m W - c|}) atTop (𝓝 0)
-
-variable {S}
-
-/-- A family of events whose probabilities tend to 0 has a union (over a finite index set) with probability → 0. -/
-lemma tendsto_union_zero {ι : Type*} [Fintype ι] (E : ι → ∀ m, Set (DIdx S m → ℝ))
-    (h : ∀ i, Tendsto (fun m => denseLaw S m (E i m)) atTop (𝓝 0)) :
-    Tendsto (fun m => denseLaw S m (⋃ i, E i m)) atTop (𝓝 0) := by
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
-    (g := fun _ => (0 : ENNReal)) (h := fun m => ∑ i, denseLaw S m (E i m)) ?_ (Eventually.of_forall fun _ => zero_le) ?_
-  · have := tendsto_finset_sum (Finset.univ : Finset ι) (fun i _ => h i)
-    simpa using this
-  · exact Eventually.of_forall fun m => measure_iUnion_fintype_le _ _
-
-lemma tendsto_of_le_zero {a b : ℕ → ENNReal} (hb : Tendsto b atTop (𝓝 0)) (h : ∀ m, a m ≤ b m) :
-    Tendsto a atTop (𝓝 0) :=
-  tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hb (Eventually.of_forall fun _ => zero_le)
-    (Eventually.of_forall h)
+variable {S : Spec D}
 
 /-- The moment part of a joint vector. -/
 def momPart {N K : ℕ} (u : Fin (N + K * D) → ℝ) : Fin N → ℝ := fun i => u (Fin.castAdd _ i)
@@ -187,16 +164,13 @@ lemma stat_pointwise {N K : ℕ} {Fh : (Fin (N + K * D) → ℝ) → ℝ} {L δ 
 theorem block_master_stat_loc (hPL : BlockPL S) (hMF : BlockMomentFree S) (K N : ℕ)
     {Fh : (Fin (N + K * D) → ℝ) → ℝ} (μs : Fin N → ℝ) {δ0 L : ℝ} {p : ℕ} (hδ0 : 0 < δ0)
     (hF : PLslab (D := D) (K := K) Fh μs δ0 L p) (μn : ∀ m, (DIdx S m → ℝ) → Fin N → ℝ)
-    (hμ : ∀ i, BCvP S (fun m W => μn m W i) (μs i)) :
-    BCvP S (fun m W => (∑ j, Fh (joint (μn m W) (bvars S m W K j))) / m)
+    (hμ : ∀ i, CvP (denseLaw S) (fun m W => μn m W i) (μs i)) :
+    CvP (denseLaw S) (fun m W => (∑ j, Fh (joint (μn m W) (bvars S m W K j))) / m)
       (blockLimit S K (fun r => Fh (joint μs r))) := by
-  set a : ℝ := ‖μs‖ with ha
-  set c : ℝ := 2 + 2 * a with hc
-  have hc2 : 2 ≤ c := by rw [hc]; linarith [norm_nonneg μs]
-  -- the dominating function g(rows) = (c (1 + ‖rows‖))^(p+1)
-  let G : (Fin (K * D) → ℝ) → ℝ := fun u => c ^ (p + 1) * (1 + ‖u‖) ^ (p + 1)
-  have hG : PLx G := PLx.const_mul _ ⟨_, _, Limits.pseudoLipschitz_one_add_norm_pow p⟩
+  -- the envelope (2 + 2‖μ*‖)^(p+1) (1 + ‖rows‖)^(p+1) of `stat_pointwise`
+  let G : (Fin (K * D) → ℝ) → ℝ := fun u => (2 + 2 * ‖μs‖) ^ (p + 1) * (1 + ‖u‖) ^ (p + 1)
   have hGpl : ∃ (L' : ℝ) (p' : ℕ), PseudoLipschitz (blockFlat (fun r : Fin K → Fin D → ℝ => G (rowsFlat r))) L' p' := by
+    have hG : PLx G := PLx.const_mul _ ⟨_, _, Limits.pseudoLipschitz_one_add_norm_pow p⟩
     obtain ⟨L', p', h'⟩ := hG
     refine ⟨L', p', ?_⟩
     have : blockFlat (fun r : Fin K → Fin D → ℝ => G (rowsFlat r)) = G := by
@@ -210,75 +184,28 @@ theorem block_master_stat_loc (hPL : BlockPL S) (hMF : BlockMomentFree S) (K N :
     refine ⟨L', p', ?_⟩
     rw [blockFlat_joint]
     exact h'
-  set Γ : ℝ := blockLimit S K (fun r : Fin K → Fin D → ℝ => G (rowsFlat r)) with hΓ
-  set bl : ℝ := blockLimit S K (fun r : Fin K → Fin D → ℝ => Fh (joint μs r)) with hbl
-  intro ε hε
-  set δ : ℝ := min (min 1 δ0) (ε / (2 * (|L| * (Γ + 1) + 1))) with hδ
-  have hΓ0 : 0 ≤ Γ := by
-    refine integral_nonneg fun ξ => ?_
-    simp only [G]
-    positivity
-  have hLΓ : 0 < |L| * (Γ + 1) + 1 := by positivity
-  have hδ0' : 0 < δ := lt_min (lt_min one_pos hδ0) (div_pos hε (by positivity))
-  have hδ1 : δ ≤ 1 := (min_le_left _ _).trans (min_le_left _ _)
-  have hδδ : δ ≤ δ0 := (min_le_left _ _).trans (min_le_right _ _)
-  -- the three bad events
-  let Ea : ∀ m, Set (DIdx S m → ℝ) := fun m => {W | ε / 2 ≤ |(∑ j, (fun r : Fin K → Fin D → ℝ => Fh (joint μs r)) (bvars S m W K j)) / m - bl|}
-  let Eb : ∀ m, Set (DIdx S m → ℝ) := fun m => {W | 1 ≤ |(∑ j, (fun r : Fin K → Fin D → ℝ => G (rowsFlat r)) (bvars S m W K j)) / m - Γ|}
-  let Ec : Fin N → ∀ m, Set (DIdx S m → ℝ) := fun i m => {W | δ ≤ |μn m W i - μs i|}
-  have hEa : Tendsto (fun m => denseLaw S m (Ea m)) atTop (𝓝 0) :=
-    block_master_free S hPL hMF K _ hfpl (ε / 2) (by positivity)
-  have hEb : Tendsto (fun m => denseLaw S m (Eb m)) atTop (𝓝 0) :=
-    block_master_free S hPL hMF K _ hGpl 1 one_pos
-  have hEc : Tendsto (fun m => denseLaw S m (⋃ i, Ec i m)) atTop (𝓝 0) :=
-    tendsto_union_zero Ec fun i => hμ i δ hδ0'
-  have hsum := (hEa.add hEb).add hEc
-  rw [add_zero, add_zero] at hsum
-  refine tendsto_of_le_zero hsum fun m => ?_
-  refine le_trans (measure_mono ?_) ((measure_union_le _ _).trans (add_le_add (measure_union_le _ _) le_rfl))
-  intro W hW
-  by_contra hcon
-  simp only [Set.mem_union, Set.mem_iUnion, Ea, Eb, Ec, Set.mem_setOf_eq, not_or, not_exists, not_le] at hcon
-  obtain ⟨⟨ha', hb'⟩, hc'⟩ := hcon
-  simp only [Set.mem_setOf_eq] at hW
-  have hd : ‖μn m W - μs‖ ≤ δ := by
-    refine (pi_norm_le_iff_of_nonneg hδ0'.le).2 fun i => ?_
-    simpa [Real.norm_eq_abs] using (hc' i).le
-  have hpt : ∀ j, |Fh (joint (μn m W) (bvars S m W K j)) - Fh (joint μs (bvars S m W K j))|
-      ≤ |L| * G (rowsFlat (bvars S m W K j)) * ‖μn m W - μs‖ := fun j =>
-    by
-      have h := stat_pointwise hF (μn m W) (bvars S m W K j) (hd.trans hδ1) (hd.trans hδδ)
-      simpa only [G, mul_pow, hc, ha] using h
-  have hdiff : |(∑ j, Fh (joint (μn m W) (bvars S m W K j))) / m - (∑ j, Fh (joint μs (bvars S m W K j))) / m|
-      ≤ |L| * ‖μn m W - μs‖ * ((∑ j, G (rowsFlat (bvars S m W K j))) / m) := by
-    rw [← sub_div, abs_div, Nat.abs_cast, mul_div_assoc', ← Finset.sum_sub_distrib]
-    refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg m)
-    refine (Finset.abs_sum_le_sum_abs _ _).trans ?_
-    rw [Finset.mul_sum]
-    refine Finset.sum_le_sum fun j _ => ?_
-    refine (hpt j).trans (le_of_eq ?_)
-    ring
-  have hgavg : (∑ j, G (rowsFlat (bvars S m W K j))) / m < Γ + 1 := by
-    have := (abs_lt.1 hb').2
-    linarith
-  have hg0 : 0 ≤ (∑ j, G (rowsFlat (bvars S m W K j))) / m := by
-    refine div_nonneg (Finset.sum_nonneg fun j _ => ?_) (Nat.cast_nonneg m)
-    simp only [G]
-    positivity
-  have hfinal : |L| * ‖μn m W - μs‖ * ((∑ j, G (rowsFlat (bvars S m W K j))) / m) < ε / 2 := by
-    have h1 : ‖μn m W - μs‖ ≤ ε / (2 * (|L| * (Γ + 1) + 1)) := hd.trans (min_le_right _ _)
-    have h2 : |L| * ‖μn m W - μs‖ * ((∑ j, G (rowsFlat (bvars S m W K j))) / m)
-        ≤ |L| * ‖μn m W - μs‖ * (Γ + 1) := mul_le_mul_of_nonneg_left hgavg.le (by positivity)
-    have h3 : |L| * ‖μn m W - μs‖ * (Γ + 1) = ‖μn m W - μs‖ * (|L| * (Γ + 1)) := by ring
-    have h4 : ‖μn m W - μs‖ * (|L| * (Γ + 1)) ≤ ε / (2 * (|L| * (Γ + 1) + 1)) * (|L| * (Γ + 1)) :=
-      mul_le_mul_of_nonneg_right h1 (by positivity)
-    have h5 : ε / (2 * (|L| * (Γ + 1) + 1)) * (|L| * (Γ + 1)) < ε / 2 := by
-      rw [div_mul_eq_mul_div, div_lt_div_iff₀ (by positivity) (by norm_num)]
-      nlinarith [mul_pos hε hLΓ, abs_nonneg L, mul_nonneg (abs_nonneg L) (by linarith : (0:ℝ) ≤ Γ + 1)]
-    linarith
-  have := abs_sub_le ((∑ j, Fh (joint (μn m W) (bvars S m W K j))) / m)
-    ((∑ j, Fh (joint μs (bvars S m W K j))) / m) bl
-  linarith
+  set Γ : ℝ := blockLimit S K (fun r : Fin K → Fin D → ℝ => G (rowsFlat r))
+  obtain ⟨j₀, hj₀⟩ := exists_nat_one_div_lt (lt_min one_pos hδ0)
+  refine Rate.lln_envelope Rate.rateClosed_probRate (μ := denseLaw S) (F := fun θ r => Fh (joint θ r))
+    (θ₀ := μs) (D := fun j r => |L| * G (rowsFlat r) / ((j : ℝ) + 1)) ?_ (d := fun j => |L| * Γ / ((j : ℝ) + 1))
+    (by simpa only [mul_zero, mul_one_div] using tendsto_one_div_add_atTop_nhds_zero_nat.const_mul (|L| * Γ))
+    (N := id) (fun m W => bvars S m W K) μn (block_master_free S hPL hMF K _ hfpl) (fun j => ?_) (fun δ hδ => ?_)
+  · refine eventually_atTop.2 ⟨j₀, fun j hj θ r hθ => ?_⟩
+    have hj' : ‖θ - μs‖ ≤ min 1 δ0 := by
+      refine hθ.trans (le_trans ?_ hj₀.le)
+      have : (j₀ : ℝ) ≤ j := by exact_mod_cast hj
+      exact one_div_le_one_div_of_le (by positivity) (by linarith)
+    calc |Fh (joint θ r) - Fh (joint μs r)|
+        ≤ |L| * (((2 + 2 * ‖μs‖) * (1 + ‖rowsFlat r‖)) ^ (p + 1)) * ‖θ - μs‖ :=
+          stat_pointwise hF θ r (hj'.trans (min_le_left _ _)) (hj'.trans (min_le_right _ _))
+      _ ≤ |L| * (((2 + 2 * ‖μs‖) * (1 + ‖rowsFlat r‖)) ^ (p + 1)) * (1 / ((j : ℝ) + 1)) := by gcongr
+      _ = |L| * G (rowsFlat r) / ((j : ℝ) + 1) := by simp only [G, mul_pow]; ring
+  · refine ((CvP.const (μ := denseLaw S) (|L| / ((j : ℝ) + 1))).mul
+      (block_master_free S hPL hMF K _ hGpl)).congr (fun m W => ?_) |>.congr_lim (by ring)
+    simp only [id, Finset.sum_div, Finset.mul_sum]
+    exact Finset.sum_congr rfl fun i _ => by ring
+  · simpa only [sub_zero, abs_norm] using
+      Rate.CvI.norm_pi Rate.rateClosed_probRate (Z := fun i m W => μn m W i) hμ δ hδ
 
 /-- **Statistics that read the moments** (programs whose matrix inputs do not read moments). If every moment μ_i
     converges in probability to μ*_i and the statistic Fh of the joint vector (moments, block rows) is
@@ -286,32 +213,11 @@ theorem block_master_stat_loc (hPL : BlockPL S) (hMF : BlockMomentFree S) (K N :
     of Fh at the limit moments. -/
 theorem block_master_stat (hPL : BlockPL S) (hMF : BlockMomentFree S) (K N : ℕ)
     {Fh : (Fin (N + K * D) → ℝ) → ℝ} (hF : PLx Fh) (μn : ∀ m, (DIdx S m → ℝ) → Fin N → ℝ) (μs : Fin N → ℝ)
-    (hμ : ∀ i, BCvP S (fun m W => μn m W i) (μs i)) :
-    BCvP S (fun m W => (∑ j, Fh (joint (μn m W) (bvars S m W K j))) / m)
+    (hμ : ∀ i, CvP (denseLaw S) (fun m W => μn m W i) (μs i)) :
+    CvP (denseLaw S) (fun m W => (∑ j, Fh (joint (μn m W) (bvars S m W K j))) / m)
       (blockLimit S K (fun r => Fh (joint μs r))) := by
   obtain ⟨L, p, hL⟩ := hF
   exact block_master_stat_loc hPL hMF K N μs one_pos (plslab_of_pl hL μs 1) μn hμ
-
-/-- **Continuous mapping**: a function of finitely many converging functionals, continuous at the limit, converges. -/
-lemma bcvp_comp {ι : Type*} [Fintype ι] (X : ι → ∀ m, (DIdx S m → ℝ) → ℝ) (c : ι → ℝ)
-    (hX : ∀ i, BCvP S (X i) (c i)) (g : (ι → ℝ) → ℝ) (hg : ContinuousAt g c) :
-    BCvP S (fun m W => g (fun i => X i m W)) (g c) := by
-  intro ε hε
-  obtain ⟨δ, hδ, h⟩ := Metric.continuousAt_iff.1 hg ε hε
-  have hu := tendsto_union_zero (S := S) (fun (i : ι) m => {W | δ ≤ |X i m W - c i|}) fun i => hX i δ hδ
-  refine tendsto_of_le_zero hu fun m => measure_mono ?_
-  intro W hW
-  simp only [Set.mem_setOf_eq] at hW
-  simp only [Set.mem_iUnion, Set.mem_setOf_eq]
-  by_contra hcon
-  push_neg at hcon
-  have : dist (fun i => X i m W) c < δ := by
-    rw [dist_pi_lt_iff hδ]
-    intro i
-    simpa [Real.dist_eq] using hcon i
-  have := h this
-  rw [Real.dist_eq] at this
-  exact absurd hW (not_le.2 this)
 
 /-! ### Moment recursions (the dynamics of the moments along training steps) -/
 
@@ -335,8 +241,8 @@ variable {S K N Ψ}
 /-- **The moment dynamics converge**: every executed moment of every step converges in probability to the limit
     recursion. -/
 theorem momSeq_bcvp (hPL : BlockPL S) (hMF : BlockMomentFree S) (hΨ : ∀ t i, PLx (Ψ t i))
-    (μ0n : ∀ m, (DIdx S m → ℝ) → Fin N → ℝ) (μ0 : Fin N → ℝ) (h0 : ∀ i, BCvP S (fun m W => μ0n m W i) (μ0 i)) :
-    ∀ t i, BCvP S (fun m W => momSeq S K N Ψ μ0n t m W i) (momLim S K N Ψ μ0 t i) := by
+    (μ0n : ∀ m, (DIdx S m → ℝ) → Fin N → ℝ) (μ0 : Fin N → ℝ) (h0 : ∀ i, CvP (denseLaw S) (fun m W => μ0n m W i) (μ0 i)) :
+    ∀ t i, CvP (denseLaw S) (fun m W => momSeq S K N Ψ μ0n t m W i) (momLim S K N Ψ μ0 t i) := by
   intro t
   induction t with
   | zero => exact h0
