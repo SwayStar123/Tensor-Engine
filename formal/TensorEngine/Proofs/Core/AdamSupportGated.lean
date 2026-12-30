@@ -48,20 +48,20 @@ def branch (r : Residual f) (a : p.Col) (ha : a.val < p.width i) :
     rfl
   pos := fun y => bank_pos L y a ha
 
-lemma gradient : (r.mid.sites L (coef p f.u)).Gradient
-    (fun s y => ((r.branch L a ha).row y).out p.run.steps s) := by
+lemma gradient : (r.mid.sites L (coef p f.u)).GradientW p.schedule
+    (fun s y => ((r.branch L a ha).row y).outW p.schedule p.run.steps s) := by
   apply r.mid.gradient L
   intro t _ y ξ
   rw [pair L ξ (by rw [r.mid.op]; decide) r.both]
-  change _ = _ * (bank L f y).out p.run.steps t ξ
+  change _ = _ * (bank L f y).outW p.schedule p.run.steps t ξ
   rw [bank, join_out, reverse_out L _ _ _ _ ξ false, reverse_out L _ _ _ _ ξ false]
   have := (coef_pos f.su).ne'
   field_simp
 
 lemma vjp (ξ : Noise L) :
     P L 0 ((r.branch L a ha).src x) ξ =
-      ((f.dy L a).row x).out p.run.steps 0 ξ *
-        Ops.silu (((f.actChan L a).row x).out p.run.steps 0 ξ) := by
+      ((f.dy L a).row x).outW p.schedule p.run.steps 0 ξ *
+        Ops.silu (((f.actChan L a).row x).outW p.schedule p.run.steps 0 ξ) := by
   have he : (r.branch L a ha).src x = (scale (p.layer f.v).group.scale
       (p.incoming f.v x a)).lower := by
     simp only [Net.Channel.src, branch, bank, join, Function.comp_apply, reverseMix]
@@ -77,8 +77,8 @@ lemma vjp (ξ : Noise L) :
 def endPull := r.path.pull L (by rw [f.down]; decide)
 
 private def assemble (M : (net L).Channel p.run.ids.size false)
-    (src : ∀ t ≤ p.run.steps, P L t (M.src x) = (r.mid.sites L (coef p f.u)).norm t x) :
-    (net L).Gated p.run.steps where
+    (src : ∀ t ≤ p.run.steps, P L t (M.src x) = (r.mid.sites L (coef p f.u)).normW p.schedule t x) :
+    (net L).GatedW p.schedule p.run.steps where
   mid := r.mid.sites L (coef p f.u)
   i := x
   act := f.actChan L a
@@ -116,7 +116,7 @@ private def assemble (M : (net L).Channel p.run.ids.size false)
 
 /-- Every hypothesis of Gated with the actual V pick. -/
 def gated (shared : (p.layer f.u).group.scale = (p.layer f.v).group.scale) :
-    (net L).Gated p.run.steps :=
+    (net L).GatedW p.schedule p.run.steps :=
   r.assemble L x a ha (f.linChan L a) (by
     intro t ht
     funext ξ
@@ -129,20 +129,20 @@ def gated (shared : (p.layer f.u).group.scale = (p.layer f.v).group.scale) :
     with U itself as the second projection. This is *not* support for
     V: we prove that separately with V's own input, key and multiplier. -/
 include r ha in
-lemma live (hs : s ≤ p.run.steps) :
-    (∃ ξ, val L s f.m x p.zero ξ ≠ 0) ∧ ((f.dy L a).row x).Hits p.run.steps s := by
+lemma live (hk : (net L).Retained p.schedule s) (hs : s ≤ p.run.steps) :
+    (∃ ξ, val L s f.m x p.zero ξ ≠ 0) ∧ ((f.dy L a).row x).HitsW p.schedule p.run.steps s := by
   let B := r.assemble L x a ha (f.actChan L a) (by
     intro t ht
     funext ξ
     exact (fwd_in L f.left x a f.fu f.first ξ).trans (r.mid.norm_eq L ht _ x ξ))
-  obtain ⟨ξ,hu⟩ := B.norm_live (poly L) (wf L) hs
+  obtain ⟨ξ,hu⟩ := B.norm_live (poly L) (wf L) hs (hk.2 _) (hk.2 _)
   have hn : coef p f.u * val L s f.m x p.zero ξ ≠ 0 :=
     ne_of_eq_of_ne (r.mid.norm_eq L hs _ x ξ) hu
-  exact ⟨⟨ξ,right_ne_zero_of_mul hn⟩,B.dy_hits (poly L) (wf L) hs⟩
+  exact ⟨⟨ξ,right_ne_zero_of_mul hn⟩,B.dy_hits (poly L) (wf L) hs (hk.1 _) (hk.2 _) (hk.2 _)⟩
 
 include r ha in
 /-- Exact obstruction to xa and xl for these picks, not a failure of support. -/
-theorem sources_iff (hs : s ≤ p.run.steps) :
+theorem sources_iff (hk : (net L).Retained p.schedule s) (hs : s ≤ p.run.steps) :
     P L s ((f.actChan L a).src x) = P L s ((f.linChan L a).src x) ↔
       (p.layer f.u).group.scale = (p.layer f.v).group.scale := by
   have eq (ξ : Noise L) := fwd_in L f.left x a f.fu f.first (s := s) ξ
@@ -150,7 +150,7 @@ theorem sources_iff (hs : s ≤ p.run.steps) :
   change P L s ((fwd L f.left a f.fu).src x) = P L s ((fwd L f.right a f.fv).src x) ↔ _
   constructor
   · intro h
-    obtain ⟨ξ,hξ⟩ := (r.live L x a ha hs).1
+    obtain ⟨ξ,hξ⟩ := (r.live L x a ha hk hs).1
     have hc : coef p f.u = coef p f.v :=
       mul_right_cancel₀ hξ ((eq ξ).symm.trans ((congrFun h ξ).trans (eq' ξ)))
     unfold coef at hc
@@ -166,10 +166,10 @@ end Residual
     of this site's full cotangent. The same fork works across the batch. -/
 theorem gated_sound (ok : p.supportsGated i) :
     ∃ f : Fork p i, ∀ (x : p.Pos) (a : p.Col), a.val < p.width i →
-      ∃ B : (net L).Gated p.run.steps, ∀ s ≤ p.run.steps, ∀ ξ,
-        Ops.silu ((B.act.row B.i).out p.run.steps s ξ) = val L s f.act x a ξ ∧
-        B.lin.out p.run.steps s ξ = val L s f.v x a ξ ∧
-        (B.dy.row B.i).out p.run.steps s ξ = coef p f.v * cotan L s i x a ξ := by
+      ∃ B : (net L).GatedW p.schedule p.run.steps, ∀ s ≤ p.run.steps, ∀ ξ,
+        Ops.silu ((B.act.row B.i).outW p.schedule p.run.steps s ξ) = val L s f.act x a ξ ∧
+        B.lin.outW p.schedule p.run.steps s ξ = val L s f.v x a ξ ∧
+        (B.dy.row B.i).outW p.schedule p.run.steps s ξ = coef p f.v * cotan L s i x a ξ := by
   unfold supportsGated gatedAt at ok
   have h := (Bool.and_eq_true_iff.mp ok).2
   split at h

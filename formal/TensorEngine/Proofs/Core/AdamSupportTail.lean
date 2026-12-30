@@ -13,7 +13,7 @@ variable {p : Plan} (L : p.Library) {s : ℕ} {i j : p.Key}
 
 private lemma backs (x : p.Pos) (g v : p.Tile) {c : ℝ} (hg : (net L).vinit g = some c)
     (us : List p.Use) (h : us.all (fun z => (p.layer z.1).op == .linear)) :
-    (net L).Skip p.run.steps s v (fun ξ => weight L s g ξ *
+    (net L).SkipW p.schedule p.run.steps s v (fun ξ => weight L s g ξ *
       (us.map fun u => edgeAt L s x p.zero u ξ).sum) := by
   induction us with
   | nil =>
@@ -23,7 +23,7 @@ private lemma backs (x : p.Pos) (g v : p.Tile) {c : ℝ} (hg : (net L).vinit g =
     simp only [List.all_cons, Bool.and_eq_true, beq_iff_eq] at h
     simp only [List.map_cons, List.sum_cons, mul_add]
     refine .add ?_ (ih h.2)
-    have he : edgeAt L s x p.zero u = (reverseMix L h.1 x p.zero 1).out p.run.steps s := by
+    have he : edgeAt L s x p.zero u = (reverseMix L h.1 x p.zero 1).outW p.schedule p.run.steps s := by
       funext ξ
       exact ((reverse_out L h.1 x p.zero 1 ξ u.2).trans (one_mul _)).symm
     rw [he]
@@ -32,7 +32,7 @@ private lemma backs (x : p.Pos) (g v : p.Tile) {c : ℝ} (hg : (net L).vinit g =
 lemma Norm.skip (N : Norm p i) (hs : s ≤ p.run.steps) (x : p.Pos)
     (h : (p.uses i).all fun z => (p.layer z.1).op == .linear)
     {v : p.Tile} (hv : (p.layer v.1).op = .readout) :
-    (net L).Skip p.run.steps s v (edgeAt L s x p.zero (i,false)) := by
+    (net L).SkipW p.schedule p.run.steps s v (edgeAt L s x p.zero (i,false)) := by
   have he : (N.path.streams L |>.S x).emb ≠ v := by
     intro e
     have := (N.path.streams L).lookup x
@@ -52,14 +52,14 @@ structure Pull (i : p.Key) where
   v : p.Col
   sign : ∀ t x, 0 < C.score L t x v
   rest : ℕ → p.Pos → Noise L → ℝ
-  skip : ∀ t ≤ p.run.steps, ∀ x, (net L).Skip p.run.steps t (C.col v) (rest t x)
+  skip : ∀ t ≤ p.run.steps, ∀ x, (net L).SkipW p.schedule p.run.steps t (C.col v) (rest t x)
   eq : ∀ t ≤ p.run.steps, ∀ x ξ, cotan L t i x p.zero ξ =
     rms L t last x * (weight L t (Norm.gain p last) ξ * C.pull L t x ξ) + rest t x ξ
 
 def Tail.pull (path : Tail p i) (h : (p.layer i).op ≠ .readout) : Pull L i := by
   induction path with
   | last j only N C v real unused =>
-    refine ⟨j,N,C,v,?_,fun t x ξ => N.proj L t x * ((N.path.streams L).S x).val p.run.steps t ξ,
+    refine ⟨j,N,C,v,?_,fun t x ξ => N.proj L t x * ((N.path.streams L).S x).valW p.schedule p.run.steps t ξ,
       fun t _ x => .mul _ (.stream _ (C.fresh L _ x _)),?_⟩
     · intro t x
       have hy : p.run.targets.getD x.val 0 ≠ v.val := by

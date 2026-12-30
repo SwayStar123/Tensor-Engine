@@ -16,7 +16,7 @@ structure Streams (i : p.Key) where
   pos : 0 < c
   S : p.Pos → (net L).Stream
   lookup : ∀ x, (p.layer (S x).emb.1).op = .lookup
-  eq : ∀ s x ξ, val L s i x p.zero ξ = c * (S x).val p.run.steps s ξ
+  eq : ∀ s x ξ, val L s i x p.zero ξ = c * (S x).valW p.schedule p.run.steps s ξ
 
 private lemma sum_eq {b : Bool} {u w : p.Key} (op : (p.layer i).op = .add)
     (hu : p.src i b = some u) (hw : p.src i (!b) = some w) (x : p.Pos) (ξ : Noise L) :
@@ -66,13 +66,13 @@ def Carry.streams (path : Carry p i) : Streams L i := by
     refine ⟨_,coef_pos pos,fun x => ⟨(i,id x,p.zero),free x,empty⟩,fun _ => op,?_⟩
     intro s x ξ
     rw [lookup_eq L op x (id x) rfl (bounds x).1]
-    simp [Net.Stream.val, Net.Mix.out, empty, weight, P]
+    simp [Net.Stream.valW, Net.Mix.outW, empty, weight, P]
   | add op b u w prev write lin _ A =>
     refine ⟨A.c,A.pos,fun x => ⟨(A.S x).emb,(A.S x).free,
       join L (A.S x).writes (forwardMix L lin x p.zero A.c⁻¹)⟩, A.lookup, ?_⟩
     intro s x ξ
     rw [sum_eq L op prev write, A.eq]
-    simp only [Net.Stream.val, join_out, forward_out]
+    simp only [Net.Stream.valW, join_out, forward_out]
     have := A.pos.ne'
     field_simp
     ring
@@ -102,23 +102,23 @@ lemma positive {d : ℝ} (hd : 0 < d) (s : ℕ) (x : p.Pos) :
   mul_pos (mul_pos hd (rms_pos L _ _ _)) (N.path.streams L).pos
 
 lemma norm_eq (hs : s ≤ p.run.steps) (d : ℝ) (x : p.Pos) (ξ : Noise L) :
-    d * val L s i x p.zero ξ = (N.sites L d).norm s x ξ := by
+    d * val L s i x p.zero ξ = (N.sites L d).normW p.schedule s x ξ := by
   have he : p.code (i,x,p.zero,.value) = .row (.mul (.vec (gain p i))
       (.mul (p.inv i x (Nat.lt_succ_self _)) (p.input i (Nat.le_succ _) false x p.zero))) := by
     simp only [code, forward]
     split <;> first | rfl | have := N.op; grind
   unfold val
   erw [row L ξ he, mul, mul, vec, inv_eq L ξ hs, input_eq L ξ N.input, (N.path.streams L).eq]
-  simp only [Net.Sites.norm, sites, weight, P]
+  simp only [Net.Sites.normW, sites, weight, P]
   ring
 
 lemma gradient (d : ℝ) (D : ℕ → p.Pos → Noise L → ℝ)
     (hd : ∀ s < p.run.steps, ∀ x ξ, cotan L s i x p.zero ξ = d * D s x ξ) :
-    (N.sites L d).Gradient D := by
+    (N.sites L d).GradientW p.schedule D := by
   intro t ht ξ
   change (∑ x : p.Pos, ev L t (p.grad false (gain p i) x).1 ξ *
     ev L t (p.grad false (gain p i) x).2 ξ) = ∑ x : p.Pos,
-      ((N.sites L d).scale t x * ((N.path.streams L).S x).val p.run.steps t ξ) * D t x ξ
+      ((N.sites L d).scale t x * ((N.path.streams L).S x).valW p.schedule p.run.steps t ξ) * D t x ξ
   refine sum_congr rfl fun x _ => ?_
   have he : p.grad false (gain p i) x = (p.signal i x p.zero,
       .mul (p.inv i x (by unfold endRank; omega))
@@ -140,7 +140,7 @@ def proj (s : ℕ) (x : p.Pos) :=
 lemma reverse (hs : s ≤ p.run.steps) (x : p.Pos) (ξ : Noise L) :
     edgeAt L s x p.zero (i,false) ξ =
       rms L s i x * (weight L s (gain p i) ξ * cotan L s i x p.zero ξ) +
-      N.proj L s x * ((N.path.streams L).S x).val p.run.steps s ξ := by
+      N.proj L s x * ((N.path.streams L).S x).valW p.schedule p.run.steps s ξ := by
   let r := p.back i+2
   let a := p.inv (r := r) i x (by unfold r back; omega)
   let dot : p.E r := scale (-1 / (p.width i : ℚ)) (total (p.width i) fun j =>
