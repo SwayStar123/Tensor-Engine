@@ -31,6 +31,7 @@ theorem logitsOf_sound {ops : List GOp} {t r : String} (h : logitsOf ops t = som
 /-- An op of a kind with no `Gen.readsTable` row reads nothing past its inputs. -/
 theorem readsPast_unlisted {ops : List GOp} {g : GOp}
     (h : Gen.readsTable.lookup (Protocol.str g.fields "kind" "") = none) : readsPast ops g = some [] := by
-  simp [readsPast, h]
+  unfold readsPast
+  rw [h]
 
 end TensorEngine.Core.Cert
