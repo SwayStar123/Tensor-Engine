@@ -1702,7 +1702,54 @@ def test_the_core_compiles_past_a_norm_but_not_to_an_undeclared_different_width(
 
 @needs_core
 def test_a_partial_reduction_observes_the_fixed_digit():
+    """The producer packs the digit into the width; a reader that observes it separately has no row law."""
     _rejected_program(_digit_projection(6, 2, 3, partial=True), "separately observed fixed digits")
+
+
+def _band_of_rows(kind):
+    """A digit k next to a width already at the common total: k square blocks, read per row, summed by `merge`."""
+    g = Graph()
+    a = g.dim("a", width=1, base_size=6)
+    b = g.dim("b", width=1, base_size=6)
+    if kind == "unknown":
+        k = g.dim("k")
+    elif kind == "growing":
+        k = g.dim("k", width=1, base_size=3)
+    else:
+        k = g.dim("k", base_size=3)
+    x = g.bias(g.linear(g.input("x", g.dim("in")), a, "start"), "shift")
+    y = g.linear(x, (k, b), "projection")
+    if kind in ("relu", "unknown"):
+        y = g.act(y, "relu")
+    if kind == "partial":
+        y = g.norm(y, "partial", over=(b,), gain=False)
+    if kind != "readout":
+        y = g.linear(y, g.dim("c", width=1, base_size=6), "merge")
+    g.loss(g.linear(y, g.dim("out"), "read"), CROSS_ENTROPY)
+    return g
+
+
+@needs_core
+@pytest.mark.parametrize("kind", ["plain", "relu"])
+def test_a_band_of_rows_compiles_to_square_blocks_and_their_sum(kind):
+    """`Cls.rows`: the blocks' G-vars, a per-row map and the summing contraction compile; the decider marks the
+    summed row's cotangent (its claim reads only that program row)."""
+    d, (e,) = certificate.emit(lambda: derive_for(_band_of_rows(kind), ADAM))
+    r, = certificate.check([e])
+    assert r.limit["gradient"] == (("merge",), None, ""), r.limit
+    assert all("fixed digits" not in reason and "rectangular" not in reason for _, _, reason in r.limit.values())
+
+
+@needs_core
+@pytest.mark.parametrize("kind,why", [
+    ("unknown", "a band of rows needs a declared fixed count"),
+    ("growing", "no Gaussian block of square matrices over one band"),
+    ("readout", "no Gaussian block of square matrices over one band"),
+    ("partial", "no per-row law for sq on a band of rows"),
+])
+def test_a_band_of_rows_refuses_what_its_law_does_not_cover(kind, why):
+    """Negative controls: an unknown or growing count, a band read by the readout, a width moment of a band."""
+    _rejected_program(_band_of_rows(kind), why)
 
 
 @needs_core
