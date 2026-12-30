@@ -128,13 +128,13 @@ class Budgeted(LoadFileScheduling):
     starting counts `fresh`; a unit beside no other worker always fits). A refused worker holding an item (xdist runs
     one once the next one or a shutdown arrives) is recycled: shut down, it runs the item its peak already counts and
     frees its leftover, and a fresh worker replaces it, as xdist replaces a crashed one. A refused fresh worker waits;
-    when every worker waits so and none is starting or shutting down, the one holding the most is shut down. `READERS`
-    wait for every `FIRST` unit to start, except on the worker holding every unstarted one."""
+    when every worker waits so and none is shutting down, the one holding the most is shut down. `READERS` wait for
+    every `FIRST` unit to start, except on the worker holding every unstarted one."""
 
     def __init__(self, config, log=None, *, budget, times, memory):
         super().__init__(config, log)
         self.budget, self.times, self.memory = budget, times, memory
-        self.row, self.weights, self.increases = rows(memory), None, []
+        self.row, self.weights = rows(memory), None
         self.live, self.refused, self.started, self.recycled = {}, set(), set(), set()
         self.starting = 0       # replacements not yet added
 
@@ -201,7 +201,7 @@ class Budgeted(LoadFileScheduling):
                 return False
             self.refused.add(node)
             waiting = [other for other in self.assigned_work if not other.shutting_down]
-            draining = self.starting or any(other.shutting_down for other in self.assigned_work)
+            draining = any(other.shutting_down for other in self.assigned_work)    # its removal re-offers the rest
             if not draining and self.refused.issuperset(waiting):
                 max(waiting, key=lambda other: self.live.get(other, self.memory["fresh"])).shutdown()
             return False
@@ -212,7 +212,7 @@ class Budgeted(LoadFileScheduling):
 
     def add_node(self, node):
         super().add_node(node)
-        self.starting = max(self.starting - 1, 0)
+        self.starting = max(self.starting - 1, 0)     # a replacement joined
 
     def pytest_testnodedown(self, node, error):
         """A recycled worker that ended cleanly is replaced while units are queued."""

@@ -288,20 +288,34 @@ def test_a_units_peak_leaves_out_the_file_pages_its_tree_reads():
     assert float(run.stdout) < 0.25, run.stdout
 
 
-def test_a_worker_refused_beside_a_drained_one_waits_for_its_removal():
-    """test_a.py's worker, drained and shut down but not yet removed, still counts against the budget: the other worker,
-    refused beside it, waits for the removal instead of being shut down with units queued."""
-    units = {"test_a.py": (4.0, 0.0, 4.0), "test_c.py": (3.0, 0.0, 1.0), "test_d.py": (3.0, 0.0, 1.0),
-             "test_e.py": (3.0, 2.0, 0.0), "test_f.py": (6.0, 0.0, 2.0)}
-    times = {"seconds": {unit: [seconds, 1] for unit, (seconds, _, _) in units.items()}}
-    memory = {"fresh": 1.0, "units": {unit: [increase, held] for unit, (_, increase, held) in units.items()}}
-    _, decisions = projected_run(times, memory, 2, 10.0)
+def _tables(units, fresh=1.0):
+    """The tables of ``units`` ({unit: (seconds, items, increase, retained)})."""
+    return ({"seconds": {unit: [seconds, items] for unit, (seconds, items, _, _) in units.items()}},
+            {"fresh": fresh, "units": {unit: [increase, held] for unit, (_, _, increase, held) in units.items()}})
+
+
+def test_a_fresh_worker_refused_beside_a_drained_one_waits_for_its_removal():
+    """No unit fits beside two fresh workers at 6 GiB: one is shut down. Drained but not yet removed, it still counts
+    against the budget; the other, refused beside it, waits for the removal instead of being shut down too with every
+    unit queued."""
+    units = {"test_a.py": (2.0, 2, 5.0, 0.5), "test_b.py": (8.0, 1, 5.0, 0.0), "test_c.py": (1.0, 1, 5.0, 0.0)}
+    _, decisions = projected_run(*_tables(units), 2, 6.0)
     assert {unit for _, _, unit in decisions} - {None} == units.keys()
+
+
+def test_a_starting_replacement_counts_against_the_budget():
+    """test_b.py's worker is recycled at its last item; its replacement starts 3 s after it ends. test_d.py's worker,
+    asking at 8 s, would fit test_c.py beside no other worker but not beside the starting one: refused, it is recycled
+    too, and the replacement takes test_c.py."""
+    units = {"test_a.py": (4.0, 1, 1.0, 2.0), "test_b.py": (8.0, 2, 1.0, 0.5), "test_c.py": (1.0, 2, 3.0, 0.5),
+             "test_d.py": (8.0, 1, 2.0, 2.0)}
+    _, decisions = projected_run(*_tables(units), 2, 8.0, restart=3.0)
+    assert by_worker(decisions) == [["test_b.py"], ["test_c.py"], ["test_d.py", "test_a.py"]]
 
 
 def test_the_last_worker_is_never_shut_down_for_its_leftover():
     """test_e.py leaves 3 GiB on a lone worker, beside which test_c.py (8.5 GiB) does not fit at the 10 GiB budget; it
-    fits beside no other worker, so it runs there (shutting the worker down would leave it queued for ever)."""
+    fits beside no other worker, so it runs there rather than after a restart."""
     times = {"seconds": {"test_e.py": [4.0, 1], "test_c.py": [2.0, 1]}}
     memory = {"fresh": 1.0, "units": {"test_e.py": [2.3, 3.0], "test_c.py": [8.5, 0.1]}}
     assert by_worker(projected_run(times, memory, 1, 10.0)[1]) == [["test_e.py", "test_c.py"]]
@@ -369,8 +383,7 @@ def test_a_refused_worker_holding_an_item_is_replaced_in_a_real_run(tmp_path):
     test_l.py ends; the real run decides as the replay."""
     units = {"test_l.py": (12.0, 1, 6.5, 0.1), "test_h.py": (1.2, 1, 4.0, 0.1), "test_x.py": (2.4, 2, 5.0, 0.1),
              "test_y.py": (1.2, 1, 5.5, 0.1)}
-    times = {"seconds": {unit: [seconds, tests] for unit, (seconds, tests, _, _) in units.items()}}
-    memory = {"fresh": 0.5, "units": {unit: [increase, held] for unit, (_, _, increase, held) in units.items()}}
+    times, memory = _tables(units, fresh=0.5)
     _, decisions = projected_run(times, memory, 2, 12.25, restart=RESTART)
     assert {unit: time for time, _, unit in decisions if unit}["test_h.py"] == 0.0
     replayed = by_worker(decisions)
@@ -453,9 +466,9 @@ def test_a_reader_goes_to_the_worker_holding_every_unstarted_shard(monkeypatch):
     assert starts["reader"] >= starts[0]
 
 
-def test_a_stuck_run_shuts_down_the_worker_whose_unstarted_shard_holds_the_readers_back(monkeypatch):
-    """With only a reader queued and a shard alone unstarted on its worker, every worker waits; shutting down that
-    worker (not the one holding the most) starts the shard and frees the reader."""
+def test_a_reader_held_back_by_a_shard_queued_on_another_worker_runs_after_it(monkeypatch):
+    """The reader waits while shard 1 is queued behind shard 0 on its worker; the other worker, refused while it holds
+    an item, is recycled rather than waiting there with it, and the reader runs once shard 1 has started."""
     units = {0: (4.0, 2.0, -0.2), 1: (3.0, 2.0, 0.0), "reader": (1.0, 0.1, 0.0), "big": (0.5, 0.2, 0.0)}
     starts = _replay(units, 2, 3.5, monkeypatch, readers=["reader"])
     assert starts[1] == 4.0 and starts["reader"] >= starts[1]
