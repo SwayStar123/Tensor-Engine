@@ -10,15 +10,17 @@ from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
 from ..assumptions import (NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS, OFFSET_MEAN_KEPT,
-                           SYMMETRIC_ACT_INPUT, Assumptions)
+                           SYMMETRIC_ACT_INPUT, UNIFORM_GROWTH, Assumptions)
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
+from ..param_geometry import LOOKUP_ENCODINGS
 from ..defn.term import Start
 from ..primitives.base import backward_cuts, default_start, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import Bounds, attributing, requirement_read, unlogged
-from .positivity import OFFSET_FORWARD_READINGS, READINGS, STRUCTURAL, SYMMETRIC_READS, render_role
+from .linear import LINEAR_LOOKUP_ROWS
+from .positivity import OFFSET_FORWARD_READINGS, READINGS, ROW_RESTS, STRUCTURAL, SYMMETRIC_READS, render_role
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
 # or per stream) is its change, the trained scale T its scale
@@ -841,17 +843,18 @@ def concrete(term, values: dict[str, object]) -> Affine | None:
 
 
 def _rests(key, detail: str) -> list[str]:
-    """The premises row ``key`` is attained on: its READINGS entry's and those its ``given`` names (`'; '`-joined)."""
+    """The premises row ``key`` is attained on: its READINGS entry's, those its ``given`` names (`'; '`-joined) and its
+    `ROW_RESTS`."""
     given = re.search(r"(?:^| )given (.+)$", detail)
     return list(dict.fromkeys([r.name for r in READINGS.get(key, ())]
-                              + (given[1].split("; ") if given else [])))
+                              + (given[1].split("; ") if given else []) + list(ROW_RESTS.get(key, ()))))
 
 
 def readings_lean() -> str:
     """`positivity.ATTAINS`' rows for the verified core (`Core/Attained.lean`'s `attainedAt`), each with its role (the
     term's value), its result slot (`_in_slot`), the operand names its role reads (`_names_operands`), whether it is
     attained (exact, lower or conditional), the `positivity.STRUCTURAL` conditions it needs (the core decides the ones
-    `Core/Attained.lean`'s `structuralHolds` names and refuses the rest) and the premises it is attained on
+    `Core/NormGroup.lean`'s `structural` names and refuses the rest) and the premises it is attained on
     (`positivity.READINGS` and its `given`); the UPPER claims a missing row makes unattained, with their
     term counts; and the claims whose unattainment the op decides (`Claim.unattained`)."""
     from . import CLAIMS
@@ -894,6 +897,14 @@ def readings_lean() -> str:
             ",\n".join(f"  ({_string(n)}, {_strings(gates)})" for n, gates in decided) + "\n]\n\n"
             "/-- The premise under which a lower replay of a change may keep its attained terms only. -/\n"
             f"def noncancellingChange : String := {_string(NONCANCELLING_CHANGE_TERMS.name)}\n\n"
+            "/-- `param_geometry.LOOKUP_ENCODINGS`: each column-lookup encoding and whether two uses of one example\n"
+            "    never hold one id (its `collision` None). -/\n"
+            "def lookupLaws : List (String × Bool) := [" + ", ".join(
+                f"({_string(e)}, {str(law.collision is None).lower()})" for e, law in LOOKUP_ENCODINGS.items()) + "]\n\n"
+            "/-- The claim a lookup's `read_share` reads (`rulelang.vocabulary.read_share`), and the premise its falling share\n"
+            "    of shared ids rests on (`Lookup.needsLaw`). -/\n"
+            f"def lookupRows : String := {_string(LINEAR_LOOKUP_ROWS.name)}\n\n"
+            f"def uniformIdGrowth : String := {_string(UNIFORM_GROWTH.name)}\n\n"
             "end TensorEngine.Generated\n")
 
 
@@ -903,7 +914,7 @@ def _string(s: str) -> str:
 
 def _decision(claim: str) -> list[str]:
     """The structural conditions every STRUCTURAL row of ``claim`` needs: where they hold, the op's unattainment decision
-    (`Primitive.unattained_inputs`) leaves it attained (the norm's `backward_entries`, read by both)."""
+    (`Primitive.unattained_inputs`) leaves it attained (`normalise.backward_entries` here, `Core/NormGroup.lean`'s `normRoom` in the core)."""
     gates = [set(conditions) for key, conditions in STRUCTURAL.items() if key[2] == claim]
     return sorted(set.intersection(*gates)) if gates else []
 

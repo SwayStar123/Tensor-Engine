@@ -19,7 +19,7 @@ private def sameOp (g h : GOp) : Bool :=
 
 /-- All projections share the stated premises, their scopes and every decision. -/
 def obligations (c : Cert) :=
-  (Protocol.str c.assume "ds" "-", c.stated, c.statedAt, c.statedOn, c.decided)
+  (Protocol.str c.assume "ds" "-", c.stated, c.statedAt, c.statedOn, c.decided, c.decidedOps)
 
 /-- The same bound graph and assumptions on two axes or rays, apart from projected exponents. -/
 def sameGraph (c d : Cert) : Bool :=

@@ -1,7 +1,6 @@
 /- Checking a derivation in solve order: the row checker (`Core/Cert.lean`) and pin checker (`Core/Pins.lean`). -/
-import TensorEngine.Core.Cert
 import TensorEngine.Core.NetsorLimit
-import TensorEngine.Core.Pins
+import TensorEngine.Core.StepCoef
 
 namespace TensorEngine.Core.Cert
 
@@ -45,7 +44,7 @@ def Solved.gain (s : Solved) (rs : List Replay) (solve : List Source) (t := lazy
 def Solved.relabelled (s : Solved) (gain : Read) (pins : List Nat) (r : Read) : List String × List String × Bool :=
   let mask := s.liftMask pins
   let lifted := Source.lifts mask r.2.1
-  (if lifted then (r.1 ++ gain.1).eraseDups else r.1, relabel mask (limitPremise :: gain.2.1.map (·.premise)) r.2.1,
+  (((if lifted then r.1 ++ gain.1 else r.1).map (·.1)).eraseDups, relabel mask (limitPremise :: gain.2.1.map (·.premise)) r.2.1,
     r.2.2 && (!lifted || gain.2.2))
 
 /-- Step `k`'s read as reported, `solve` the solve's premises and `gain` the route's bound's reads. -/
@@ -53,14 +52,16 @@ def Solved.stepRead (s : Solved) (rs : List Replay) (solve : List Source) (gain 
     (t := lazyThunk s.cert rs) : List String × List String × Bool :=
   s.relabelled gain (pinReads s.cert s.splits k) (readsOf s.cert rs solve k s.splits t)
 
-/-- The report: each certified read relabelled by the backward route (`Solved.relabelled`). -/
+/-- The report: each certified read relabelled by the backward route (`Solved.relabelled`), then the step coefficients
+    (`stepLines`). -/
 def report (s : Solved) : List String :=
   let rs := replays s.cert
   let t := lazyThunk s.cert rs
   let solve := s.solve rs
   let gain := s.gain rs solve t
   s.lines (covered s.cert rs) (fun k => s.stepRead rs solve gain k t)
-    (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j s.splits t))
+    (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j s.splits t)) ++
+    stepLines s solve
 
 /-- The certificate a block's checks run on: its forward master-theorem mask (`withLimit`), then its attained updates. -/
 def prepare (c : Cert) : Cert × Lift :=
@@ -84,6 +85,19 @@ def answer (text : String) (whatIf : List String := []) : Except String String :
   let cs ← (text.splitOn "\nsolve\n").mapM fun block => do
     pure (prepare { (← parse block) with whatIf })
   return "\nsolve\n".intercalate ((← checkedChain cs).map fun s => "\n".intercalate (report s))
+
+/-- Per solve (separated as in `answer`), its `relaxedRows`: `<bound> <form> <why>` in the certificate's spelling. -/
+def relaxedAnswer (text : String) : Except String String := do
+  let nats := fun (ks : List Nat) => if ks.isEmpty then "-" else ",".intercalate (ks.map toString)
+  let blocks ← (text.splitOn "\nsolve\n").mapM fun block => do
+    let c := ready (← parse block)
+    pure ("\n".intercalate ((relaxedRows c).filterMap fun (r, w) =>
+      let form := if r.form.isEmpty then "-" else ",".intercalate (r.form.map fun (i, q) => s!"{i}:{q}")
+      match w with
+      | .rule var calls => some s!"{r.bound} {form} rule {var} {nats calls}"
+      | .require calls => some s!"{r.bound} {form} require {nats calls}"
+      | _ => Option.none))
+  return "\nsolve\n".intercalate blocks
 
 /-- The overlap decision (`Core/Overlap.lean`) of a bound graph's `op`, `stream` and `var` lines: `<output> <P^1/2's
     exponent|_> <collision|_>` for each average it decides, `<output> <Gram's P^1/2|_> _` for each pairwise

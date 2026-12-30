@@ -92,7 +92,7 @@ def main() -> None:
     g = base.graph
     print(f"trace and derive {time.perf_counter() - start:.1f} s, {len(g.ops)} ops")
     start = time.perf_counter()
-    derivation, emitted = certificate.emit(lambda: derive_for(g, optimizer))
+    derivation, emitted = certificate.emit(lambda: derive_for(g, optimizer), optimizer)
     print(f"derive with emission {time.perf_counter() - start:.1f} s")
     print(f"exponents equal to a plain derive's: {derivation.scales == base.scales}")
     start = time.perf_counter()

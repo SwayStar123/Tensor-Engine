@@ -183,27 +183,29 @@ def _mutated(name, monkeypatch):
     return traced, model
 
 
+# mutations that leave what the forward computes (a transposed buffer keeps its values; the base's gain is shadowed
+# by the subclass's, which the forward reads)
+HARMLESS = ("buffer stride", "base attribute shadowed")
+
+
 @pytest.mark.parametrize("name", MUTATORS)
-def test_the_cached_check_refuses_whatever_the_fresh_one_refuses(name, monkeypatch):
+def test_the_cached_check_refuses_the_mutations_that_change_the_forward(name, monkeypatch):
+    """A target already checked, then mutated, is refused (its moved state digest rechecks it from scratch: a missed one
+    returns the cached pass) exactly where the mutation changes what the forward computes."""
     traced, model = _mutated(name, monkeypatch)
-    warm = _verdict(traced, model)
-    _forget(traced, model)
-    assert warm == _verdict(traced, model)
+    verdict = _verdict(traced, model)
+    if name in HARMLESS:
+        _forget(traced, model)
+        assert verdict is None and _verdict(traced, model) is None
+    else:
+        assert verdict is not None
 
 
-@pytest.mark.parametrize("name", [n for n in MUTATORS if n not in ("buffer stride", "base attribute shadowed")])
-def test_the_fresh_check_refuses_the_mutations_that_change_the_forward(name, monkeypatch):
-    """Not vacuous: the fresh check refuses every mutation that changes what the forward computes (a transposed
-    buffer keeps its values; the base's gain is shadowed by the subclass's, which the forward reads)."""
-    traced, model = _mutated(name, monkeypatch)
-    _forget(traced, model)
-    assert _verdict(traced, model) is not None
-
-
-@pytest.mark.parametrize("name", [name for name, (where, _) in MUTATORS.items() if where is not None])
+@pytest.mark.parametrize("name", ["closure cell", "block attribute"])
 def test_fold_dedup_does_not_change_the_fresh_verdict(name, monkeypatch):
-    """`_check_folds` skips a fold whose blocks repeat an earlier fold's literals and state; with every fold distinct
-    (each block's state digest a fresh token) the verdict is the same."""
+    """`_check_folds` skips a fold whose blocks repeat an earlier fold's literals and state (the state digest, whose
+    sensitivity to each mutation is checked above): with every fold distinct (each block's digest a fresh token) the
+    verdict is the same, for a mutated middle and last block."""
     traced, model = _mutated(name, monkeypatch)
     _forget(traced, model)
     deduped = _verdict(traced, model)
@@ -244,8 +246,10 @@ def test_a_tied_build_of_a_passed_state_is_not_served_by_it():
     assert _verdict(traced, tied) is not None
 
 
-@pytest.mark.parametrize("gauge", [MultiplierFree(), UnitInit()], ids=lambda g: g.name)
-@pytest.mark.parametrize("name", ["mlp", "free", "marker", "tied"])
+# the digest reads the registered parametrizations, not their constants: the unit gauge is applied to the models whose
+# op constants are cheap (a GPT's attention quadrature takes 12 minutes and registers the same parametrizations)
+@pytest.mark.parametrize("name, gauge", [(n, MultiplierFree()) for n in ("mlp", "free", "marker", "tied")]
+                         + [(n, UnitInit()) for n in ("mlp", "tied")], ids=lambda v: getattr(v, "name", v))
 def test_init_and_apply_multipliers_leave_the_forward_state_as_it_was(name, gauge, isolated_markers):
     d = derived_case(name)
     rules = parameterize(d, ADAM, gauge=gauge)
