@@ -718,3 +718,87 @@ def test_overlapping_stream_windows_repeat_side_computations_not_diagnostic_seed
     assert (gx == 2).all() and not gv.any()
     dead = cancelled(g).tensors
     assert x not in dead and v in dead
+
+
+def test_dominance_has_to_hold_on_the_coordinate_faces():
+    from tensor_engine import Graph
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    h = g.bias(x, "b", zero_init=False)
+    negative = g.scale(h, Mono.of(width=-1), "opposite", base_factor=-1)
+    small = g.scale(h, Mono.of(depth=-1), "remainder")
+    g.loss(g.add(g.add(h, negative), small), MSE)
+    result = derive_for(g, ADAM)
+    assert any(s.name == "consumer-sum noncancellation" and "b" in s.at for s in result.param_stated["b"])
+    # Along the depth-only ray the direct term and the negative copy cancel, leaving 1/depth.
+    shape = Shape({"d": 3}, {"width": 1., "depth": 4.}, {})
+    model = GraphModel(g, result, parameterize(result, ADAM), shape)
+    a = torch.ones(1, 2, 3, requires_grad=True)
+    (out,), _ = model(None, inputs={"x": a})
+    grad, = torch.autograd.grad(out.sum(), a)
+    assert (grad == .25).all()
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_grown_zero_init_cannot_witness_a_consumer_sum(declared):
+    from tensor_engine import Graph
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    h = g.linear(g.input("x", g.dim("n", base_size=8, width=1), encoding="dense"), d, "W")
+    main = g.linear(h, d, "main", zero_init=declared)
+    other = g.scale(h, Mono.of(width=-1), "small")
+    g.loss(g.add(main, other), MSE)
+    result = derive_for(g, ADAM, init={} if declared else {"main": "zero"})
+    assert result.scales["main"].sigma is None
+    assert ("main", 0) in result.unattained_cuts
+    assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in result.param_stated["W"])
+
+
+def test_returned_evaluation_replaces_the_product_evidence():
+    from tensor_engine.primitives.route import moe_block
+
+    d = derive_for(moe_block(fixed_top=True), ADAM)
+    assert d.coupled
+    expected = solve.evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
+    # Force stale evidence before the coupled rules are evaluated again, without changing their exponents.
+    d.adjusted_consumers = None
+    d.unattained_grads = (frozenset(d.params), frozenset(d.graph.tensors))
+    d.unattained_cuts = frozenset((op.output.name, i) for op in d.graph.ops for i in range(len(op.inputs)))
+    solve._evaluate_returned(d.graph, d, refuse=True)
+    assert d.adjusted_consumers == expected.adjusted_consumers is not None
+    assert d.unattained_grads == expected.unattained_grads
+    assert d.unattained_cuts == expected.unattained_cuts
+
+
+def test_signed_zero_uses_do_not_trigger_copy_recovery_per_alias(monkeypatch):
+    from tensor_engine import Assumptions, onset
+    from tensor_engine.model_zoo.models import copy_sum
+
+    g = copy_sum()
+    x = g.input("extra", g.dims["slot"], encoding="dense")
+    x.layout = ("batch", 4, *x.dims)
+    live = g.bias(x, "live_bias", zero_init=False, param_name="b")
+    g.loss(live, MSE)
+    for i in range(6):
+        a = g.bias(x, f"dead{i}", zero_init=False, param_name="b")
+        r = g.spatial_transform(a, f"moved{i}", ("roll", (1,), (1,)), input_shape=x.layout)
+        g.loss(g.add(a, g.scale(r, Mono(), base_factor=-1)), MSE)
+
+    calls = []
+    original = onset.loss_upstream
+
+    def track(graph):
+        calls.append(graph)
+        return original(graph)
+
+    # Count the walks of one resolved sweep, not solver restarts.
+    d = derive_for(g, ADAM, Assumptions(gradient_scale="init"))
+    monkeypatch.setattr(onset, "loss_upstream", track)
+    result = solve.evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
+    assert "live_bias" in result.gradient_uses and result.params["b"].grad is not None
+    assert not result.gradient_uses.intersection(f"dead{i}" for i in range(6))
+    assert len(calls) < 6

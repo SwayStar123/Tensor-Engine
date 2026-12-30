@@ -5029,7 +5029,8 @@ def _state_consumer_sums(d: Derivation) -> None:
     scale = (lambda t: d.forward[t.name]) if init else (lambda t: d.trained(t.name))
     dead = signed_reads.cancelled(graph).tensors
     parameterized = set()  # only presence forward; charge all joins of a premise in one reverse walk
-    zero = {name for name, p in graph.params.items() if p.zero_init}
+    axes = graph.scaling_axes | (d.source.scaling_axes if d.source is not None else set())
+    zero = {name for name in graph.params if _zero_init(d.scales.get(name))}
     unattained, cut = _unattained(graph, zero, a), unattained_paths(graph, a, zero).edges
     found: dict[Tensor, list[tuple[Op, Mono, Mono | None]]] = {}
     for op in graph.ops:
@@ -5063,7 +5064,7 @@ def _state_consumer_sums(d: Derivation) -> None:
                 candidate = i if lo is not None else None
         if candidate is not None:
             others = [v for j, (_, v, _) in enumerate(parts) if j != candidate]
-            if consumer_dominates(parts[candidate][2], others):
+            if consumer_dominates(axes, parts[candidate][2], others):
                 return "dominance"
         if not init:
             return None
@@ -5958,7 +5959,8 @@ def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
         d.ray_binding = []      # the joint solutions are discarded
         return
     for name in ("params", "forward", "delta", "own", "attained_delta", "unattained_delta", "attained_own", "grad",
-                 "gradient_uses", "noise", "issues", "unsound", "violations", "crossovers", "scales", "evaluated_factors"):
+                 "gradient_uses", "unattained_grads", "unattained_cuts", "adjusted_consumers",
+                 "noise", "issues", "unsound", "violations", "crossovers", "scales", "evaluated_factors"):
         setattr(d, name, getattr(returned, name))
     found = [c for cs in returned.crossovers.values() for c in cs]
     d.stated += tuple(s for s in crossover.stated(found) if s not in d.stated)
@@ -8846,10 +8848,13 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     # a reached parameter's uses zero at the copies' symmetric point: at the training scale the symmetry is the trained
     # deviations', so such a use gets no gradient all run (its residue swamped by the live uses); at the init scale the
     # copies may yet break, so it is read with them broken and its exposure checked
-    missing = set() if symmetry is None or assumptions.gradient_scale != GradientScale.INIT else {
-        op.output.name for op in graph.ops if op.param is not None and op.param.name in uses
-        and op.output.name not in uses[op.param.name] and not op.attrs.get("parameter_detached")
-        and op.output.name in loss_upstream(graph)} - loss_ignored(graph)
+    missing = set()
+    if symmetry is not None and assumptions.gradient_scale == GradientScale.INIT:
+        upstream = loss_upstream(graph) - loss_ignored(graph)
+        signed = signed_reads.cancelled(graph)
+        missing = {op.output.name for op in graph.ops if op.param is not None and op.param.name in uses
+                   and op.output.name not in uses[op.param.name] and not op.attrs.get("parameter_detached")
+                   and op not in signed.uses and op.param.name not in signed.shared and op.output.name in upstream}
     broken: set[str] = set()
     if null or missing:
         found = _param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, ctx, seen)

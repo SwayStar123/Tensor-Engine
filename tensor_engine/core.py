@@ -128,13 +128,14 @@ def ask(text: str) -> str:
     return decode_reply(text, request(text))
 
 
-def consumer_dominates(lower: Scale, others: Sequence[Scale]) -> bool:
+def consumer_dominates(axes: Collection[str], lower: Scale, others: Sequence[Scale]) -> bool:
     """Verify one proposed consumer-sum witness against every competing upper bound."""
     from .exponents import _read
     if not available():
         return False
     _read(None, lower, *others, by_difference=False)  # strict only on growing axes, not a fixed slice
-    return _truth(ask(" ".join(("consumer.dominates", _scale(lower), str(len(others)), *map(_scale, others)))))
+    return _truth(ask(" ".join(("consumer.dominates", str(len(axes)), *map(_name, axes), _scale(lower),
+                                str(len(others)), *map(_scale, others)))))
 
 
 def equivalent(a: str, b: str) -> bool:
