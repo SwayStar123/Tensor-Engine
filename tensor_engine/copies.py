@@ -664,8 +664,11 @@ class _ReadsCall(Exception):
 class _OpOnly:
     op: Op
 
-    def __getattr__(self, name):
-        raise _ReadsCall(name)
+    def __getattribute__(self, name):
+        try:
+            return super().__getattribute__(name)
+        except AttributeError:
+            raise _ReadsCall(name) from None
 
 
 def _flag(c, op: Op) -> bool | None:

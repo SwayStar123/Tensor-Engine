@@ -151,27 +151,25 @@ def _copy_deviation(env, input: int, attr: str) -> list | None:
 
 
 def holds(cond: Cond, env) -> bool:
-    if isinstance(cond, DeviatingAlong):
-        return env.ctx.deviation_axis == _axis(env, cond.axis)
-    if isinstance(cond, OnCopies):
-        return _copy_deviation(env, cond.input, cond.axis) is not None
-    if isinstance(cond, FixedSums):
-        return fixes_sums(env.op, cond.input, cond.axis)
-    if isinstance(cond, Absent):
-        return not evaluate(cond.e, env)
-    if isinstance(cond, Flag):
-        return FLAGS[cond.name](env)
-    if isinstance(cond, StrIn):
-        return _str(cond.s, env) in cond.values
-    if isinstance(cond, Le):
-        return _one(evaluate(cond.a, env), "le").le(_one(evaluate(cond.b, env), "le"))
-    if isinstance(cond, Not):
-        return not holds(cond.c, env)
-    if isinstance(cond, And):
-        return holds(cond.a, env) and holds(cond.b, env)
-    if isinstance(cond, Or):
-        return holds(cond.a, env) or holds(cond.b, env)
-    raise TypeError(cond)
+    try:
+        handler = _CONDITIONS[type(cond)]
+    except KeyError:
+        raise TypeError(cond) from None
+    return handler(cond, env)
+
+
+_CONDITIONS = {
+    DeviatingAlong: lambda cond, env: env.ctx.deviation_axis == _axis(env, cond.axis),
+    OnCopies: lambda cond, env: _copy_deviation(env, cond.input, cond.axis) is not None,
+    FixedSums: lambda cond, env: fixes_sums(env.op, cond.input, cond.axis),
+    Absent: lambda cond, env: not evaluate(cond.e, env),
+    Flag: lambda cond, env: FLAGS[cond.name](env),
+    StrIn: lambda cond, env: _str(cond.s, env) in cond.values,
+    Le: lambda cond, env: _one(evaluate(cond.a, env), "le").le(_one(evaluate(cond.b, env), "le")),
+    Not: lambda cond, env: not holds(cond.c, env),
+    And: lambda cond, env: holds(cond.a, env) and holds(cond.b, env),
+    Or: lambda cond, env: holds(cond.a, env) or holds(cond.b, env),
+}
 
 
 def _terms(value) -> list:

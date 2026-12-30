@@ -1,5 +1,6 @@
 """Map mode (`-p tests.map_mode`, with ``TE_COVERAGE_MAP=<dir>``): each scheduling unit's dependencies for the coverage
-map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the session's end.
+map (`tools/premerge.py`), written per worker process to ``<dir>/<worker>-<pid>.json`` at the session's end (a worker
+that crashed writes none, nor any worker a unit it did not finish: such units have no record).
 
 - Executed files: a fresh sysmon coverage session per unit, per setup of a non-function-scoped fixture (its users get
   its files) and one for everything else (imports, collection). A sysmon session records a line on its first hit
@@ -45,6 +46,7 @@ FORKED = "*"
 _stack: list[tuple[str, coverage.Coverage]] = []    # (bucket, its session): the innermost runs, the others paused
 _files: dict[str, set[str]] = {}        # "unit:<unit>" / "fixture:<id>": executed and read paths
 _users: dict[str, set[str]] = {}        # fixture id: the units using it
+_complete: set[str] = set()     # the units whose last item's protocol returned: only they are written
 _import_lines: dict[str, set[int]] = {}
 _import_reads: dict[str, set[str]] = {}     # reader module: what it read outside any unit
 _counts: list[dict[int, tuple[int, int]]] = []    # per open bucket: the caches' counts when it opened
@@ -257,16 +259,20 @@ def pytest_runtest_protocol(item, nextitem):
     journal = Path(tempfile.mkstemp(suffix=".reads")[1])
     os.environ[read_stamp.JOURNAL] = str(journal)
     try:
-        return (yield)
+        result = yield
     finally:
         del os.environ[read_stamp.JOURNAL]
         if journal.stat().st_size:
             _files[f"unit:{unit}"].update(name for path in read_stamp.journal(journal)["files"]
                                           if (name := _relative(path)))
         journal.unlink()
-        if nextitem is None or schedule.unit_of(nextitem.nodeid) != unit:
+        last = nextitem is None or schedule.unit_of(nextitem.nodeid) != unit
+        if last:
             _pop()
             _reset()
+    if last:
+        _complete.add(unit)     # (not on an interrupt: a partial record is no record)
+    return result
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -287,8 +293,11 @@ def pytest_sessionfinish(session):
 
     def listed(kind):
         return {key.split(":", 1)[1]: sorted(files) for key, files in _files.items() if key.startswith(kind)}
-    data = {"units": listed("unit:"), "fixtures": listed("fixture:"),
+    data = {"units": {unit: files for unit, files in listed("unit:").items() if unit in _complete},
+            "fixtures": listed("fixture:"),
             "users": {fixture: sorted(units) for fixture, units in _users.items()},
             "import_lines": {name: sorted(lines) for name, lines in _import_lines.items()},
             "import_reads": {module: sorted(reads) for module, reads in _import_reads.items()}}
-    (DIR / f"{worker}.json").write_text(json.dumps(data), encoding="utf-8")
+    path = DIR / f"{worker}-{os.getpid()}.json"
+    path.with_suffix(".tmp").write_text(json.dumps(data), encoding="utf-8")
+    os.replace(path.with_suffix(".tmp"), path)

@@ -5,9 +5,9 @@ before it merges).
 
 The reviewer posts it (`te/review`; `te/statement-review` too when the branch changes `formal/TensorEngine/Proofs` or
 `Core`); `post` refuses when origin/BRANCH is no longer SHA. `tools/train.py` squashes a branch only with a success in
-each required context at its head (`missing`). A verdict carries forward only over a merge of master that was
-conflict-free and whose tree is `git merge-tree`'s: a merge commit's own edits are unreviewed. ``TE_GITHUB_REPO``
-(owner/name) overrides the repository read from origin's URL."""
+each required context at its head (`missing`). A verdict carries forward over merges of master and passed heads,
+conflict resolutions included (the train verifies the combined tree), never over an ordinary commit.
+``TE_GITHUB_REPO`` (owner/name) overrides the repository read from origin's URL."""
 from __future__ import annotations
 
 import argparse
@@ -61,19 +61,16 @@ def required(repo: Path, base: str, sha: str) -> list[str]:
 
 
 def passed(repo: Path, sha: str, context: str, master: str) -> bool:
-    """A success in ``context`` at ``sha``, or carried over conflict-free merges of master (an ancestor of
-    ``master``) whose tree is merge-tree's."""
-    while True:
-        state = statuses(repo, sha).get(context)
-        if state is not None:
-            return state == "success"
-        parents = git(repo, "rev-list", "--parents", "-n", "1", sha).split()[1:]
-        if len(parents) != 2 or run(repo, "git", "merge-base", "--is-ancestor", parents[1], master).returncode:
-            return False
-        merged = run(repo, "git", "merge-tree", "--write-tree", *parents)
-        if merged.returncode or merged.stdout.split()[0] != git(repo, "rev-parse", f"{sha}^{{tree}}"):
-            return False
-        sha = parents[0]
+    """A success in ``context`` at ``sha``, or ``sha`` is a merge whose parents outside ``master`` (at least one) all
+    pass."""
+    state = statuses(repo, sha).get(context)
+    if state is not None:
+        return state == "success"
+    parents = git(repo, "rev-list", "--parents", "-n", "1", sha).split()[1:]
+    if len(parents) < 2:
+        return False
+    branches = [p for p in parents if run(repo, "git", "merge-base", "--is-ancestor", p, master).returncode]
+    return bool(branches) and all(passed(repo, p, context, master) for p in branches)
 
 
 def missing(repo: Path, base: str, sha: str) -> list[str]:

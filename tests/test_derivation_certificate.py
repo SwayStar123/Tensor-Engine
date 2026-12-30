@@ -1707,13 +1707,14 @@ def test_feedback_bias_reports_only_the_routed_output_cotangent(kind):
     routed, = certificate.check([stated])
     assert not routed.limit["forward"][0] and routed.limit["gradient"] == (("b_post",), None, "")
     assert routed.verdicts[target] == "certified" and law in routed.reads[target][1]
+    assert "b_post" in routed.covered
     dropped = _unstated(stated, {law}, None)
     assert dropped.limit["gradient"] == absent
 
     decided, = certificate.check([certificate.rebound(e, lines + ["stated " + token, f"decided {token} failed"])])
     assert decided.limit["gradient"] == ((), None, f"{law} listed as decided")
     for refused in (dropped, decided):
-        assert "b_post" in routed.covered and "b_post" not in refused.covered
+        assert "b_post" not in refused.covered
         assert any("no attained gradient path" in why for why in refused.rejected.values())
         assert refused.verdicts[target] == "certified"
         assert all(law not in ps for _, ps in refused.reads.values())
@@ -1820,12 +1821,13 @@ def test_projection_after_a_constant_gain_needs_a_nonzero_start(packed, gain):
         assert lawless.rejected[row].endswith(f"linear_init_forward rests on {law.name}, not stated")
 
 
-def _rejected_program(g, why):
+def _rejected_program(g, why, *, draw_stated):
     d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     r, = certificate.check([e])
     law = assumptions.GAUSSIAN_INIT_DRAWS
     # A fully sized matrix states the same draw law for the backward bands independently of compilation.
     assert core.ask("netsor-draws\n" + e.text) == "0"
+    assert (law in d.stated) is draw_stated
     assert (law in d.stated) == (law.name in r.stated) == (assumptions.MATRIX_FAN_SIZES in d.stated)
     assert set(r.limit) == {"forward", "backward", "gradient"}
     for rows, bound, reason in r.limit.values():
@@ -1856,7 +1858,7 @@ def _digit_projection(source, target, digit, *, seq=Mono(), share=False, partial
 @pytest.mark.parametrize("target,share", [(4, False), (2, True)])
 def test_undeclared_digit_does_not_hide_inconsistent_products(target, share):
     """6 = 4k has no integral solution; 6 = 2k = 3k has no simultaneous solution."""
-    _rejected_program(_digit_projection(6, target, None, share=share), "undeclared fixed digit")
+    _rejected_program(_digit_projection(6, target, None, share=share), "undeclared fixed digit", draw_stated=False)
 
 
 @needs_core
@@ -1868,19 +1870,19 @@ def test_the_core_compiles_past_a_norm_but_not_to_an_undeclared_different_width(
     x = g.norm(g.linear(g.input("x", g.dim("in")), d, "start"), "norm", kind=kind)
     y = g.linear(x, g.dim("ff", width=1), "W_post")
     g.loss(g.linear(y, g.dim("out"), "read"), CROSS_ENTROPY)
-    _rejected_program(g, "undeclared width")
+    _rejected_program(g, "undeclared width", draw_stated=False)
 
 
 @needs_core
 def test_a_partial_reduction_observes_the_fixed_digit():
-    _rejected_program(_digit_projection(6, 2, 3, partial=True), "separately observed fixed digits")
+    _rejected_program(_digit_projection(6, 2, 3, partial=True), "separately observed fixed digits", draw_stated=True)
 
 
 @needs_core
 @pytest.mark.parametrize("across", [False, True])
 def test_a_renamed_mixed_ray_cannot_pack_the_projection(across):
     g = _digit_projection(6, 2, 3, seq=Mono.of(seq=1), across=across)
-    e = _rejected_program(g.along({"width": 1, "seq": 1}), "sequence")
+    e = _rejected_program(g.along({"width": 1, "seq": 1}), "sequence", draw_stated=True)
     assert "axis t" in e.text.splitlines()
     if across:
         assert " over=t:2 " in e.text
@@ -1920,7 +1922,7 @@ def test_the_square_tape_requires_consistent_dimensions_and_equal_total_widths(r
     x = g.linear(g.input("x", g.dim("in")), d, "start")
     y = g.linear(x, (f, w), "wide")
     g.loss(g.linear(y, g.dim("out"), "read"), CROSS_ENTROPY)
-    _rejected_program(g, reason)
+    _rejected_program(g, reason, draw_stated=not reuse)
 
 
 @needs_core

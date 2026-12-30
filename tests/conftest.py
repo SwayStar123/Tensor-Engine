@@ -37,7 +37,7 @@ from pathlib import Path
 
 from tests import read_stamp
 
-read_stamp.install()     # first: the stamps of the shared caches cover every file this process reads (`tests.disk_cache`)
+read_stamp.install()     # first: a journaled process (a shared build) records every file it reads (`tests.disk_cache`)
 
 # An xdist worker gets its share of the cores (every worker with every core's threads oversubscribes the machine);
 # torch and OpenBLAS read OMP_NUM_THREADS at import, so set it first; the user's own setting wins.
@@ -52,7 +52,7 @@ import torch
 from packaging.requirements import Requirement
 
 from tests import cached, derive_cache, disk_cache, schedule, verdicts
-from tests.lean_runner import BUILD_LOCK, LAKE, LEAN_SKIP_REASON, lean_required
+from tests.lean_runner import BUILD_LOCK, LAKE, LEAN_SKIP_REASON, lean_required, needs_lean
 from tests.schedule import unit_of
 from tensor_engine import core
 
@@ -338,10 +338,6 @@ def missing_corpus_packages():
         except importlib.metadata.PackageNotFoundError:
             missing.append(name)
     return missing
-
-
-def needs_lean(item):
-    return any(mark.kwargs.get("reason") == LEAN_SKIP_REASON for mark in item.iter_markers("skipif"))
 
 
 def pytest_collection_modifyitems(config, items):

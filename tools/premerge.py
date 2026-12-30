@@ -3,8 +3,8 @@ only break a test that executes code or reads data it changed (the tests are det
 
 `select(map, change)` = ALWAYS ∪ COVERED ∪ TOUCHED, or the whole suite with the reason:
 
-- ALWAYS: the core's smoke test (the `generated` currency checks run in the train's preflight), and the units that
-  failed only under map mode (``unmapped``).
+- ALWAYS: the core's smoke test (the `generated` currency checks run in the train's preflight), and the units with
+  no record of their normal run (``unmapped``: they failed under map mode, or their worker crashed).
 - TOUCHED: a changed test file runs whole.
 - COVERED: units whose recorded dependencies (`tests/map_mode.py`: files executed by the unit or by a wider fixture it
   uses, files and directories read by it or its Python children) reach the change:
@@ -32,9 +32,9 @@ a module's names are not read through a module object reached other than by an i
 or a loop over them; third-party imports do not change repository state.
 
 The map is relative to its own commit: the change is the diff from the map's commit to the train tree (master's own
-drift included). Maps live outside the source tree, ``~/train/maps/<sha>.json.gz`` (``TRAIN_HOME``), written by the
-post-merge full run (`python tools/premerge.py map RECORDS SHA`); `replay` measures the selection over master's
-commits."""
+drift included). Maps live outside the source tree, ``~/train/maps/<sha>.json.gz`` (``TRAIN_HOME``), written by a
+post-merge run in map mode (`tools/train.py`; `python tools/premerge.py map RECORDS SHA`); `replay` measures the
+selection over master's commits."""
 from __future__ import annotations
 
 import argparse
@@ -58,6 +58,9 @@ from tests import schedule      # noqa: E402
 HOME = Path(os.environ.get("TRAIN_HOME", Path.home() / "train"))
 MAPS = HOME / "maps"
 MAX_CHURN = 30      # commits from the map's commit to the base before the map counts as stale
+# commits from master's newest map at which its post-merge run maps (`due`; below `MAX_CHURN`: a map stays in reach
+# while a refresh runs)
+REFRESH = MAX_CHURN // 2
 SOURCES = ("tensor_engine", "tests", "tools", "experiments")
 ALWAYS = ("tests/test_core.py",)       # the core's smoke test is the whole file (one unit)
 # paths deciding how every test runs or is recorded: a change to one runs the whole suite
@@ -90,10 +93,11 @@ class Selection:
 
 # the map
 
-def build(records: Path, sha: str, unmapped: set[str] = frozenset()) -> dict:
+def build(records: Path, sha: str, unmapped: set[str] = frozenset(), collected: set[str] = frozenset()) -> dict:
     """The map from the `tests.map_mode` records of a run: per unit its dependencies (with those of the wider fixtures
     it uses), per file the lines run outside any unit, per data file the modules that read it outside any unit;
-    ``unmapped``: units that failed under map mode alone (their record is not their normal run's), always selected."""
+    ``unmapped``, always selected: units whose record is not their normal run's (they failed under map mode) and the
+    units of ``collected`` with no record (their worker crashed)."""
     units: dict[str, set[str]] = defaultdict(set)
     fixtures: dict[str, set[str]] = defaultdict(set)
     users: dict[str, set[str]] = defaultdict(set)
@@ -108,6 +112,7 @@ def build(records: Path, sha: str, unmapped: set[str] = frozenset()) -> dict:
         for module, files in data["import_reads"].items():
             for path in files:
                 import_reads[path].add(module)
+    unmapped = set(unmapped) | (set(collected) - set(units))
     for fixture, using in users.items():
         for unit in using:
             units[unit] |= fixtures[fixture]
@@ -133,12 +138,25 @@ def git(repo: Path, *args: str) -> str:
     return done.stdout
 
 
+def newest(repo: Path, base: str) -> tuple[int, str] | None:
+    """The newest stored map on ``base``'s first-parent line within `MAX_CHURN` commits: (its distance, its commit)."""
+    line = git(repo, "rev-list", "--first-parent", f"--max-count={MAX_CHURN + 1}", base).split()
+    return next(((k, sha) for k, sha in enumerate(line) if (MAPS / f"{sha}.json.gz").exists()), None)
+
+
+def due(tree: Path, base: str) -> str | None:
+    """Why the post-merge run of ``base`` (checked out in ``tree``) maps: no map within `REFRESH` commits, or the
+    newest one selects the whole suite; None: it need not."""
+    found = newest(tree, base)
+    if found is None or found[0] >= REFRESH:
+        return f"no coverage map within {REFRESH} commits"
+    return select(tree, json.loads(gzip.decompress((MAPS / f"{found[1]}.json.gz").read_bytes())), base).full
+
+
 def latest(repo: Path, base: str) -> tuple[dict | None, str]:
     """The newest stored map on ``base``'s first-parent line within `MAX_CHURN` commits, or why there is none."""
-    line = git(repo, "rev-list", "--first-parent", f"--max-count={MAX_CHURN + 1}", base).split()
-    for sha in line:
-        if (path := MAPS / f"{sha}.json.gz").exists():
-            return json.loads(gzip.decompress(path.read_bytes())), ""
+    if found := newest(repo, base):
+        return json.loads(gzip.decompress((MAPS / f"{found[1]}.json.gz").read_bytes())), ""
     return None, f"no coverage map within {MAX_CHURN} commits of {base[:10]} in {MAPS}"
 
 
@@ -762,7 +780,7 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
         chosen.add(unit, "always")
     for unit in data.get("unmapped", ()):
         if (tree / schedule.file_of(unit)).exists():
-            chosen.add(unit, "failed only under map mode: no record of its normal run")
+            chosen.add(unit, "no record of its normal run")
     units = data["units"]
     by_path: dict[str, set[str]] = defaultdict(set)
     for unit, deps in units.items():
