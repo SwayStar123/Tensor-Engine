@@ -1,141 +1,164 @@
-/- Real semantics at a physical batch, position and growing coordinate.
-   Use Valued.eval and vjpInput unmodified except on the two patterns
-   which Valued.evaluable explicitly excludes. -/
-import TensorEngine.Proofs.Core.AdamLinkTemplate
+/- Compile Jacobian columns and pair with the incoming cotangent. The
+   ordinary Valued reverse sweep is exactly this pairing (vjp_eq). This
+   also specifies real input VJPs for the two missing constructors:
+   closed powers and masked exponentials. -/
+import TensorEngine.Core.AdamLinkTerms
 import TensorEngine.Proofs.Core.TermEval
 
 noncomputable section
-
 namespace TensorEngine.Core.AdamCompile.Link
-
 open Term
-open Programs.AdamNet.LocalHead (Template)
 
-namespace Extra
+structure Jet where
+  x : ℝ
+  d : ℝ
+  live : Bool := true
 
-/- The two missing instructions, only used after exact checking:
-   • pow on a closed expression. No adjoint to either argument is needed
-     (they depend only on coordinates, sizes and literal constants).
-   • exp(where(mask,x,-∞) - stop(shift)). Use real zero placeholders
-     for the holes and suppress both exp and its pullback there. The
-     detached shift can then differ from the masked max, harmless by
-     cancellation. We prove that cancellation, including in reverse. -/
-def mask (t : Valued) (j : ℕ) : Option ℕ := do
-  let .co _ "exp" [a] := t.nd j | none
-  let .co _ "sub" [b,_] := t.nd a | none
-  let .co _ "where" [p,_,m] := t.nd b | none
-  let .masked := t.nd m | none
-  return p
+abbrev Values := Nat → Coord → Jet
+variable (t : Valued) (E : Env ℝ) (D : Dir)
 
-def restrict (t : Valued) (v : ℕ → Tensor ℝ) (j : ℕ) (f : Tensor ℝ) : Tensor ℝ :=
-  match mask t j with
-  | none => f
-  | some p => fun c => if nonzero (v p c) then f c else 0
+namespace Jet
 
-def step (t : Valued) (E : Env ℝ) (v : ℕ → Tensor ℝ) (j : ℕ) : Tensor ℝ :=
-  match t.nd j with
-  | .co _ "pow" [a,b] => fun c => v a c ^ v b c
-  | _ => restrict t v j (t.step E v j)
+/-- Keep the same partials, tie convention and stop as Valued.tstep.
+    The values are parameters because closed powers and masked exps
+    change the values subsequently read by ordinary instructions. -/
+def diff (v : Values) (n : Nat) : Tensor ℝ :=
+  let X := fun j c => (v j c).x
+  let T := fun j c => (v j c).d
+  match t.nd n with
+  | .input i ls => fun c => D.input i (ls.map c)
+  | .leaf ls => match t.val n with
+    | .lit _ => fun _ => 0
+    | _ => fun c => D.leaf n (ls.map c)
+  | .ein ls args => boxSum E.ext (t.summed ls args) fun c =>
+    ((leaveOut args).map fun (a, os) => T a c * prodList (os.map (X · c))).sum
+  | .co _ fn args => match Fn.ofName fn with
+    | some f => fun c => (args.zipIdx.map fun (a, k) => f.partial k (args.map (X · c)) * T a c).sum
+    | none => fun _ => 0
+  | .red _ over a _ => match t.val n with
+    | .how .sum => boxSum E.ext over (T a)
+    | .how .mean => fun c => boxSum E.ext over (T a) c / Ops.Scalar.ofNat (Valued.count E.ext over)
+    | .how .max => fun c => boxSum E.ext over (fun c' => T a c' * winners E.ext over (X a) c') c /
+        boxSum E.ext over (winners E.ext over (X a)) c
+    | _ => fun _ => 0
+  | .move _ [(a, axes, act)] => readAt (t.pull E.ext n a axes act) (T a)
+  | _ => fun _ => 0
 
-def values (t : Valued) (E : Env ℝ) : ℕ → Tensor ℝ :=
-  (List.range t.term.nodes.size).foldl
-    (fun vs j k => if k = j then step t E vs j else vs k) (fun _ _ => 0)
+def visibleMax (f : ℕ → Jet) : List ℕ → Option ℝ
+  | [] => none
+  | j :: js =>
+    let m := visibleMax f js
+    if (f j).live then some (m.elim (f j).x (max (f j).x)) else m
 
-def vjpInput (t : Valued) (E : Env ℝ) (dy : Tensor ℝ) (i : ℕ) (xs : List ℕ) : ℝ :=
-  let v := values t E
-  let seed := fun j => if j = t.term.root then dy else fun _ => 0
-  let cs := (List.range t.term.nodes.size).foldr (fun j cs k =>
-    (t.send E v j (restrict t v j (cs j))).foldl
-      (fun g (a,f) => if a = k then fun c => g c + f c else g) (cs k)) seed
-  (List.range t.term.nodes.size).foldl (fun acc n => match t.nd n with
-    | .input j ls => if j = i then acc + cs n (Coord.put (fun _ => 0) ls xs) else acc
-    | _ => acc) 0
+/-- A hole propagates through selection and subtraction, and contributes
+    zero to exp and its differential. A stopped maximum reduces over
+    visible keys only (zero shift on an empty set). -/
+def extra (v : Values) (n : Nat) (c : Coord) (x d : ℝ) : Jet :=
+  match t.nd n with
+  | .masked => ⟨0,0,false⟩
+  | .red _ over a _ =>
+    if t.evaluable then ⟨x,d,true⟩ else
+    match t.val n,over with
+    | .how .max,[l] =>
+      ⟨(visibleMax (fun i => v a (c.set l i)) (List.range (E.ext l))).getD 0,0,true⟩
+    | _,_ => ⟨x,d,true⟩
+  | .co _ "pow" [a,b] => ⟨(v a c).x ^ (v b c).x,0,true⟩
+  | .co _ "where" [a,b,u] => ⟨x,d,if nonzero (v a c).x then (v b c).live else (v u c).live⟩
+  | .co _ "sub" [a,_] => ⟨x,d,(v a c).live⟩
+  | .co _ "exp" [a] => if (v a c).live then ⟨x,d,true⟩ else ⟨0,0,true⟩
+  | _ => ⟨x,d,true⟩
 
-end Extra
+def step (v : Values) (n : Nat) (c : Coord) :=
+  extra t E v n c (t.step E (fun j z => (v j z).x) n c) (diff t E D v n c)
 
-/-- All input entries and all cotangents, independently arbitrary. -/
-structure Data where
-  input : ℕ → List ℕ → ℝ
-  dy : List ℕ → ℝ
+theorem congr (n : Nat) {v w : Values} (h : ∀ a ∈ (t.nd n).operands, v a = w a) :
+    step t E D v n = step t E D w n := by
+  have hv := t.step_congr E n (f := fun j z => (v j z).x) (g := fun j z => (w j z).x)
+    (fun a ha => by rw [h a ha])
+  have hd : diff t E D v n = diff t E D w n := by
+    unfold diff
+    dsimp only
+    split <;> try rfl
+    all_goals rename_i he; simp [he, Node.operands] at h
+    · congr 1
+      funext c
+      congr 1
+      refine List.map_congr_left fun x hx => ?_
+      rw [h _ (Valued.mem_leaveOut hx).1]
+      congr 2
+      exact List.map_congr_left fun a ha => by rw [h a ((Valued.mem_leaveOut hx).2 a ha)]
+    · split
+      · funext c
+        congr 1
+        refine List.map_congr_left fun x hx => ?_
+        rw [h _ (List.fst_mem_of_mem_zipIdx hx)]
+        congr 2
+        exact List.map_congr_left fun a ha => by rw [h a ha]
+      · rfl
+    · rw [h]
+    · rw [h]
+  funext c
+  rw [step,step,hv,hd]
+  unfold extra
+  split <;> simp_all [Node.operands]
 
-/-- One growing row in the tensor, not just row zero of one example. -/
-structure At (S : ℕ) where
-  batches : ℕ
-  rows : ℕ
-  b : Fin batches
-  i : Fin rows
-  t : Fin S
+def standard (n : ℕ) (c : Coord) : Jet := ⟨t.v E n c,t.tangent E D n c,true⟩
 
-variable {S : ℕ} (p : At S) (X : Data) (k : Kernel)
+def read : Values :=
+  if t.evaluable then standard t E D else
+    build (fun _ => ⟨0,0,true⟩) (step t E D) t.term.nodes.size
 
-/-- Physical coordinate of a channel; score panels have layout B,Q,K,H. -/
-def index (s : Shape) (t a : ℕ) : List ℕ :=
-  match s with
-  | .heads h d => [p.b,t,p.i.val*h+a/d,a%d]
-  | .stream d => [p.b,t,p.i.val*d+a]
-  | .scores h => [p.b,t,a/h,p.i.val*h+a%h]
-  | .fixed _ => []
+theorem fix (earlier : ∀ j < t.term.nodes.size, ∀ a ∈ (t.nd j).operands, a < j)
+    {j : ℕ} (hj : j < t.term.nodes.size) :
+    read t E D j = step t E D (read t E D) j := by
+  rw [read]
+  split
+  · rename_i ht
+    have hd : diff t E D (standard t E D) j = t.tstep E D (t.tangent E D) j := by
+      unfold diff Valued.tstep
+      cases t.nd j <;> rfl
+    funext c
+    rw [step,hd,← t.tangent_fix ht E D hj]
+    change standard t E D j c = extra t E _ _ _ (t.step E (t.v E) j c) _
+    rw [← t.v_fix ht E hj]
+    have hn := (t.evaluable_node ht hj).1
+    unfold extra
+    split <;> first | rfl | simp_all [Valued.nodeOk,Fn.ofName,standard]
+    all_goals exact ite_self _
+  · refine build_eq _ _ _ ?_ hj
+    intro m hm f g h
+    exact congr t E D m (fun a ha => h a (earlier m hm a ha))
 
-def slice (z : Slot) : ℝ :=
-  let xs := index p (k.shape z.1) z.2.1 z.2.2
-  match z.1 with
-  | none => X.dy xs
-  | some g => X.input g.toNat xs
+open Finset Valued
+/-- The basis contraction recovers *the actual reverse sweep*, not
+    just some linearization, even without differentiability assumptions. -/
+theorem column (ht : t.evaluable) {dy : Tensor ℝ}
+    (hdy : Reads dy (· ∈ t.labelsOf t.term.root)) {n i : ℕ} {ls : List ℕ}
+    (hn : n < t.term.nodes.size) (h : t.nd n = .input i ls) {c' : Coord}
+    (hc : ∀ l ∈ ls, c' l < E.ext l) :
+    t.vjpInput E dy i (ls.map c') = pair E.ext (t.labelsOf t.term.root) dy
+      (fun c => (read t E (Dir.single i (ls.map c')) t.term.root c).d) := by
+  rw [read,ite_eq_left ht]
+  change _ = pair _ _ _ (t.tangent E (Dir.single i _) _)
+  rw [← t.vjp_eq ht E hdy]
+  symm
+  unfold Valued.vjp
+  rw [sum_eq_single n]
+  · have hnd := (t.evaluable_node ht hn).2.2
+    simp only [labelsOf, h, Node.labels] at hnd
+    simp only [gradPair, h, Dir.single, true_and, pair]
+    rw [boxSum_congr E.ext ls _ (g := fun c => if ls.map c = ls.map c' then t.vjpInput E dy i (ls.map c') else 0)
+      fun c _ _ => by split_ifs with hx <;> simp [hx]]
+    exact boxSum_indicator E.ext hnd hc _ _
+  · intro m hm hne
+    unfold gradPair
+    split
+    · next j ls' hm' =>
+      have hji : j ≠ i := fun hji => hne (t.evaluable_inputsOnce ht m (mem_range.1 hm) n hn _ _ _ (hji ▸ hm') h)
+      simp [Dir.single, hji, pair_zero_right]
+    · split <;> simp [Dir.single, pair_zero_right]
+    · rfl
+  · simp [hn]
 
-/-- Includes the auxiliary copy and frequency labels, not declared features. -/
-def ext : ℕ → ℕ :=
-  let B := p.batches
-  let n := p.rows
-  let dims := match k with
-    | .split h d => [B,S,n*(h*d),n*h,d]
-    | .join h d => [B,S,n*h,d,n*(h*d)]
-    | .expand h d g => [B,S,n*h,d,g,n*(h*g)]
-    | .norm h d => [B,S,n*h,d]
-    | .turn h m .. => [B,S,n*h,m+m,m]
-    | .score h d => [B,S,n*h,d,S]
-    | .causal h => [S,S,B,n*h]
-    | .attend h d => [B,S,S,n*h,d]
-  fun l => dims.getD l 0
-
-/-- Each checked SSA has at most one nonliteral scalar leaf. -/
-def env (ε τ : ℝ) : Env ℝ :=
-  ⟨ext p k, X.input, fun _ _ => match k with | .score .. => τ | _ => ε, fun _ _ => 0⟩
-
-def Kernel.extra : Kernel → Bool
-  | .turn .. | .causal .. => true
-  | _ => false
-
-/-- The selected output or input VJP of the *parsed term*. -/
-def run (ε τ : ℝ) (v : Valued) (e : Option Bool) (a : ℕ) : ℝ :=
-  let E := env p X k ε τ
-  let ls := v.labelsOf v.term.root
-  let dy := fun c => X.dy (ls.map c)
-  let xs := index p (k.shape e) p.t a
-  match e with
-  | none =>
-    let c := Coord.put (fun _ => 0) ls xs
-    if k.extra then Extra.values v E v.term.root c else v.eval E c
-  | some g =>
-    if k.extra then Extra.vjpInput v E dy g.toNat xs else v.vjpInput E dy g.toNat xs
-
-def Agrees (name : ℕ → String) {ε : ℝ} (he : 0 < ε) (τ : ℝ) : Prop :=
-  ∀ (e : Option Bool) (a : ℕ), a < (k.shape e).channels S →
-    run p X k ε τ (k.wire name) e a = (k.form he τ e p.t a).value (slice p X k)
-
-lemma oneSum (f : ℕ → ℝ) (n : ℕ) :
-    (List.range n).foldl (fun s i => s + f i) 0 = ∑ j : Fin n, f j.val := by
-  rw [foldl_add_range, zero_add, Fin.sum_univ_eq_sum_range]
-
-lemma div_addr {d : ℕ} (hd : 0 < d) (i : ℕ) (c : Fin d) : (i*d+c.val)/d = i := by
-  rw [Nat.add_comm, Nat.add_mul_div_right _ _ hd, Nat.div_eq_of_lt c.isLt, zero_add]
-
-lemma mod_addr (i : ℕ) {d : ℕ} (c : Fin d) : (i*d+c.val)%d = c.val := by
-  rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt c.isLt]
-
-lemma pack_lt {i h a d : ℕ} (hi : i < h) (ha : a < d) : i*d+a < h*d := by
-  calc
-    _ < i*d+d := by omega
-    _ = (i+1)*d := (Nat.succ_mul ..).symm
-    _ ≤ _ := Nat.mul_le_mul_right _ hi
-
+end Jet
 end TensorEngine.Core.AdamCompile.Link

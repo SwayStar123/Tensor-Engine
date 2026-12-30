@@ -1,7 +1,7 @@
 /- A full tensor for every local call, including all other batch and
    growing indices. Under the plan's layout, each projected slice reads
    exactly its input/cotangent panel. -/
-import TensorEngine.Proofs.Core.AdamLinkLocal
+import TensorEngine.Proofs.Core.AdamLinkTemplate
 import TensorEngine.Proofs.Core.AdamLinkRect
 
 noncomputable section
@@ -9,39 +9,6 @@ noncomputable section
 namespace TensorEngine.Core.AdamCompile
 
 open Programs AdamNet Link
-
-namespace Link
-
-def decode (s : Shape) (xs : List ℕ) : ℕ × ℕ :=
-  match s,xs with
-  | .stream d, [_,_,a] => (a/d,a%d)
-  | .heads h d, [_,_,j,c] => (j/h,j%h*d+c)
-  | .scores h, [_,_,k,j] => (j/h,k*h+j%h)
-  | _, _ => (0,0)
-
-lemma unindex {S : ℕ} (p : At S) {s : Shape} {a : ℕ} (ha : a < s.channels S)
-    (hs : ∀ v, s ≠ .fixed v) (t : ℕ) :
-    decode s (index p s t a) = (p.i.val,a) := by
-  cases s with
-  | fixed v => exact (hs v rfl).elim
-  | stream d =>
-    change a < d at ha
-    exact Prod.ext (div_addr (by omega) _ ⟨_,ha⟩) (mod_addr _ ⟨_,ha⟩)
-  | heads h d =>
-    change a < h*d at ha
-    have hh := Nat.pos_of_mul_pos_right (Nat.zero_lt_of_lt ha)
-    have hd := Nat.pos_of_mul_pos_left (Nat.zero_lt_of_lt ha)
-    let j : Fin h := ⟨a/d,(Nat.div_lt_iff_lt_mul hd).mpr ha⟩
-    change ((p.i.val*h+j.val)/h,(p.i.val*h+j.val)%h*d+a%d) = _
-    rw [div_addr hh _ j,mod_addr _ j,Nat.mul_comm j.val,Nat.div_add_mod]
-  | scores h =>
-    change a < S*h at ha
-    have hh := Nat.pos_of_mul_pos_left (Nat.zero_lt_of_lt ha)
-    let j : Fin h := ⟨_,Nat.mod_lt a hh⟩
-    change ((p.i.val*h+j.val)/h,a/h*h+(p.i.val*h+j.val)%h) = _
-    rw [div_addr hh _ j,mod_addr _ j,Nat.mul_comm (a/h),Nat.div_add_mod]
-
-end Link
 
 namespace Linked
 
@@ -82,7 +49,7 @@ def tensor (k : Kernel) (V : b.Panels n) : Data :=
 private lemma load_eq (k : Kernel) (V : b.Panels n) (x : b.plan.Pos) (i : Fin n)
     (e : Option Bool) (t a : ℕ) (ha : a < (k.shape e).channels b.plan.run.seq)
     (hs : ∀ v, k.shape e ≠ .fixed v) :
-    slice (b.point x i) (b.tensor k V) k (e,t,a) = b.load x (V i) (e,t,a) := by
+    pick (b.point x i) (b.tensor k V) k (e,t,a) = b.load x (V i) (e,t,a) := by
   let p := b.point x i
   have h : b.full k V e (index p (k.shape e) t a) = b.load x (V i) (e,t,a) := by
     unfold full
@@ -92,33 +59,30 @@ private lemma load_eq (k : Kernel) (V : b.Panels n) (x : b.plan.Pos) (i : Fin n)
     | _ => simp [load,index,List.getD,p,point,i.isLt]
   rcases e with _|(_|_) <;> exact h
 
-theorem valid (i : b.plan.Key) {s : String} (hi : (b.plan.layer i).op = .head s) :
-    (b.matched i hi).kernel.valid := by
-  have h := (b.matched i hi).ok
-  simp only [safe, Bool.and_eq_true] at h
-  exact h.1.1.1.1.1.1
-
-private lemma not_fixed {S c : ℕ} (k : Kernel) {f : Option Bool}
-    (hc : c < (k.shape f).channels S) : ∀ v, k.shape f ≠ .fixed v := by
-  intro v hv
-  cases k <;> rcases f with _|(_|_) <;>
-    simp [Kernel.shape,Kernel.layout,Shape.channels] at hc hv
-
-theorem row_eq (i : b.plan.Key) {s : String} (hi : (b.plan.layer i).op = .head s)
-    (τ : b.plan.Key → ℝ) (x : b.plan.Pos) (a : b.plan.Col) (j : Fin n)
-    (e : Option Bool) (V : b.Panels n)
-    (ha : a.val < ((b.matched i hi).kernel.shape e).channels b.plan.run.seq) :
+lemma rows (i : b.plan.Key) {s : String} (hi : (b.plan.layer i).op = .head s)
+    (V : b.Panels n) (x : b.plan.Pos) (j : Fin n) :
     let k := (b.matched i hi).kernel
-    (b.library τ).value i s hi e (fun g => V j (some g)) (V j none) x a =
-      (k.form (b.floorPos i) (τ i) e (b.time x) a).value (slice (b.point x j) (b.tensor k V) k) := by
-  intro k
-  have ve : (fun l : Option Bool => match l with
-      | none => V j none | some g => V j (some g)) = V j := by funext l; cases l <;> rfl
-  change (k.template (b.floorPos i) (τ i) e (b.time x) a).value
-    (b.load x (fun l => match l with | none => V j none | some g => V j (some g))) = _
-  rw [ve,Kernel.template,ite_eq_left ha]
-  refine k.locality (b.valid i hi) _ _ _ _ _ ha fun f t c _ hc => (b.load_eq k V x j f t c hc ?_).symm
-  exact not_fixed k hc
+    Slice (b.point x j) (b.tensor k V) k (b.load x (V j)) := by
+  intro k e t a ht ha
+  have P := (b.matched i hi).program
+  have hs : ∀ v, k.shape e ≠ .fixed v := by
+    have H : ∃ ls, fits k (k.shape e) ls := by
+      cases e with
+      | none => exact ⟨_,P.output⟩
+      | some g =>
+        obtain ⟨m,hm,ls,h⟩ := P.slots g (by
+          change k.shape (some g) ≠ _
+          intro eq
+          rw [eq] at ha
+          exact Nat.not_lt_zero _ ha)
+        exact ⟨ls,P.fitsInput hm h⟩
+    obtain ⟨ls,hl⟩ := H
+    intro v hv
+    rw [hv] at hl
+    unfold fits at hl
+    split at hl <;> contradiction
+  rw [← b.load_eq k V x j e t a ha hs]
+  exact pick_ok _ _ _ e t a ht ha
 
 end Linked
 end TensorEngine.Core.AdamCompile

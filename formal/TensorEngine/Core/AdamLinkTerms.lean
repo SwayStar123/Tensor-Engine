@@ -1,102 +1,180 @@
-/- Exact local SSA patterns. The dimensions, operands, labels, predicates,
-   literals, moves and *values* are part of the match. No operation names,
-   parameter names, model identifiers or precomputed template IDs on the wire. -/
+/- A local tensor calculus. Infer a type per SSA value, then check the
+   resulting derivation. No distinguished SSA addresses or label numbers. -/
 import TensorEngine.Core.AdamCompile
-
-namespace TensorEngine.Core.Term
-
-deriving instance DecidableEq for Kind, Shows, Label, Test, Node, Term, Ix, Val, Valued
-
-end TensorEngine.Core.Term
 
 namespace TensorEngine.Core.AdamCompile.Link
 
 open Term
 
-/-- h is always the number of source heads per growing row. For scores d
-    is the (contracted) head size, not the number of keys. -/
-inductive Kernel where
-  | split (h d : Nat)
-  | join (h d : Nat)
-  | norm (h d : Nat)
-  | turn (h half : Nat) (scale base : Rat)
-  | expand (h d copies : Nat)
-  | score (h d : Nat)
-  | causal (h : Nat)
-  | attend (h d : Nat)
-deriving Repr, DecidableEq
+inductive Axis where
+  | batch | time | grow (base : Nat) | fixed (size : Nat)
+  deriving DecidableEq, Repr
 
-namespace Kernel
+structure Kernel where
+  axes : Nat → Axis
+  layout : List Shape × Shape
 
-def layout : Kernel → List Shape × Shape
-  | .split h d => ([.stream (h*d)], .heads h d)
-  | .join h d => ([.heads h d], .stream (h*d))
-  | .norm h d => ([.heads h d], .heads h d)
-  | .turn h m .. => ([.heads h (m+m)], .heads h (m+m))
-  | .expand h d g => ([.heads h d], .heads (h*g) d)
-  | .score h d => ([.heads h d, .heads h d], .scores h)
-  | .causal h => ([.scores h], .scores h)
-  | .attend h d => ([.scores h, .heads h d], .heads h d)
-
-def shape (k : Kernel) : Option Bool → Shape
+def Kernel.shape (k : Kernel) : Option Bool → Shape
   | none => k.layout.2
   | some b => k.layout.1.getD b.toNat (.fixed 0)
 
-private def unit (s : Kind) : Label := {sort := s, base := 0, scale := 0, extent := .unknown}
-private def fixed (d : Nat) : Label := {sort := .feature, base := d, scale := 1, extent := .lit d}
-private def grow (d : Nat) (s : String) : Label :=
-  {sort := .feature, base := d, scale := 2, extent := .dim s}
+def Kernel.small (k : Kernel) (l : Nat) := match k.axes l with
+  | .time => true
+  | .fixed d => decide (0 < d)
+  | _ => false
 
-private def panel (h d : Nat) (s : String) :=
-  #[unit .batch, unit .position, grow h s, fixed d]
+/-- Determine the two kinds of unlabelled auxiliary extent: a closed
+    subaxis (e.g. rotate-half), or the multiplicity of a broadcast view. -/
+def axisOf (s : Site) (t : Valued) (axis : String) (j : Nat) (v : String) : Except String Axis := do
+  let l := labelOf t.term j
+  match l.sort with
+  | .batch => if v == "_" then return .batch
+  | .position | .key => if v == "_" then return .time
+  | .feature =>
+    match l.extent with
+    | .dim x =>
+      if !x.isEmpty && 0 < l.base && (Rules.Protocol.parseMono v).toOption == some [(axis,1)] then
+        return .grow l.base
+    | .lit d => if v == "1" && 0 < l.base && d == l.base then return .fixed l.base
+    | .div (.axis a) (.lit n) =>
+      let src := labelOf t.term a
+      if v == "_" && n > 0 && src.base > 0 && src.extent == .lit src.base &&
+          src.base % n.toNat == 0 then return .fixed (src.base / n.toNat)
+    | .unknown =>
+      if let ([Shape.heads h _], Shape.heads a _) := (s.xs,s.y) then
+        if v == "_" && h > 0 && a > 0 && a % h == 0 then return .fixed (a/h)
+    | _ => pure ()
+  | _ => pure ()
+  throw s!"unsupported label extent/power at {j}"
 
-/-- The names of dimension variables are immaterial; their base sizes,
-    powers and uses are not. -/
-def wire (name : Nat → String) : Kernel → Valued
-  | .split h d =>
-    ⟨⟨#[unit .batch, unit .position, grow (h*d) (name 2), grow h (name 3), fixed d],
-      #[.input 0 [0,1,2], .move [0,1,3,4] [(0,[2],.radix [2] [3,4])]], 1, []⟩, #[.none,.none]⟩
-  | .join h d =>
-    ⟨⟨(panel h d (name 2)).push (grow (h*d) (name 4)),
-      #[.input 0 [0,1,2,3], .move [0,1,4] [(0,[2,3],.radix [2,3] [4])]], 1, []⟩, #[.none,.none]⟩
-  | .norm h d =>
-    ⟨⟨panel h d (name 2), #[.input 0 [0,1,2,3], .co [0,1,2,3] "sq" [0],
-      .red [0,1,2] [3] 1 false, .leaf [], .co [0,1,2] "add" [2,3],
-      .co [0,1,2] "rsqrt" [4], .co [0,1,2,3] "mul" [0,5]], 6, []⟩,
-      #[.none,.none,.how .mean,.buffer,.none,.none,.none]⟩
-  | .turn h m s b =>
-    let half := Size.div (.axis 3) (.lit 2)
-    ⟨⟨(panel h (m+m) (name 2)).push {unit .feature with extent := half},
-      #[.input 0 [0,1,2,3], .pred [1] (.coord 1), .leaf [], .co [1] "mul" [1,2],
-        .leaf [], .pred [4] (.coord 4), .co [4] "neg" [5], .pred [] .other,
-        .co [4] "div" [6,7], .co [4] "pow" [4,8], .move [3] [(9,[4],.roll 3 (.lit 0) true)],
-        .co [1,3] "mul" [3,10], .co [1,3] "cos" [11], .co [0,1,2,3] "mul" [0,12],
-        .move [0,1,2,3] [(0,[3],.roll 3 half false)], .pred [3] .other,
-        .co [1,3] "sin" [11], .co [1,3] "neg" [16], .co [3,1] "where" [15,17,16],
-        .co [0,1,2,3] "mul" [14,18], .co [0,1,2,3] "add" [13,19]], 20, []⟩,
-      #[.none,.pred (.coord 1),.lit s,.none,.lit b,.pred (.coord 4),.none,.pred (.size 4),
-        .none,.none,.none,.none,.none,.none,.none,
-        .pred (.bin .lt (.coord 3) (.bin .div (.size 3) (.lit 2))),.none,.none,.none,.none,.none]⟩
-  | .expand h d g =>
-    ⟨⟨panel h d (name 2) ++ #[unit .feature, grow (h*g) (name 5)],
-      #[.input 0 [0,1,2,3], .move [0,1,2,4,3] [(0,[],.copy)],
-        .move [0,1,5,3] [(1,[2,4],.radix [2,4] [5])]], 2, []⟩, #[.none,.none,.none]⟩
-  | .score h d =>
-    ⟨⟨(panel h d (name 2)).push (unit .key),
-      #[.input 0 [0,1,2,3], .input 1 [0,4,2,3], .ein [0,1,4,2] [0,1],
-        .leaf [], .co [0,1,4,2] "mul" [2,3]], 4, []⟩, #[.none,.none,.none,.factor,.none]⟩
-  | .causal h =>
-    ⟨⟨#[unit .position, {unit .key with plain := true, nonempty := true}, unit .batch, grow h (name 3)],
-      #[.pred [0,1] (.le 1 0), .input 0 [2,0,1,3], .masked, .co [2,0,1,3] "where" [0,1,2],
-        .red [2,0,3] [1] 3 false, .stop [2,0,3] 4, .co [2,0,1,3] "sub" [3,5],
-        .co [2,0,1,3] "exp" [6], .red [2,0,3] [1] 7 true, .co [2,0,1,3] "div" [7,8]], 9, []⟩,
-      #[.pred (.bin .le (.coord 1) (.coord 0)),.none,.buffer,.none,.how .max,
-        .none,.none,.none,.how .sum,.none]⟩
-  | .attend h d =>
-    ⟨⟨#[unit .batch, unit .position, unit .key, grow h (name 3), fixed d],
-      #[.input 0 [0,1,2,3], .input 1 [0,2,3,4], .ein [0,1,3,4] [0,1]], 2, [(2,.window false)]⟩,
-      #[.none,.none,.none]⟩
+def fits (k : Kernel) : Shape → List Nat → Bool
+  | .stream d, [b,q,w] =>
+    decide (k.axes b = .batch ∧ k.axes q = .time ∧ k.axes w = .grow d ∧ 0 < d)
+  | .heads h d, [b,q,w,c] =>
+    decide (k.axes b = .batch ∧ k.axes q = .time ∧ k.axes w = .grow h ∧ k.axes c = .fixed d ∧
+      0 < h ∧ 0 < d)
+  | .scores h, [b,q,r,w] =>
+    decide (k.axes b = .batch ∧ k.axes q = .time ∧ k.axes r = .time ∧ k.axes w = .grow h ∧ 0 < h)
+  | _, _ => false
 
-end Kernel
+def fixedSize (k : Kernel) : Size → Bool
+  | .lit _ => true
+  | .axis a => k.small a
+  | .div a b | .add a b | .mul a b => fixedSize k a && fixedSize k b
+  | _ => false
+
+def fixedIx (k : Kernel) : Ix → Bool
+  | .coord a | .size a => k.small a
+  | .lit _ => true
+  | .bin _ a b => fixedIx k a && fixedIx k b
+  | .table _ a | .floor32 a _ => fixedIx k a
+
+/-- Volume of a row-local radix word: growing major digit, fixed minor digits. -/
+def volume (k : Kernel) : List Nat → Option Nat
+  | [i] => match k.axes i with | .grow h => some h | _ => none
+  | [i,j] => match k.axes i, k.axes j with
+    | .grow h, .fixed d => if d > 0 then some (h*d) else none
+    | _,_ => none
+  | _ => none
+
+def motion (k : Kernel) (axes : List Nat) (act : Action) : Bool :=
+  match axes, act with
+  | [], .copy => true
+  | [i], .roll j s _ => k.small i && k.small j && fixedSize k s
+  | _, .radix ins outs =>
+    decide (axes = ins) && (volume k ins).isSome && volume k ins == volume k outs
+  | _, _ => false
+
+/-- Only plain/local grades may be output. Exponentials can flow
+    through normalization, never into a globally PL row unnormalized. -/
+inductive Grade where
+  | plain | constant | positive | floor | nn | raised | raisedRoot
+  | peak | hole | masked | mass | den
+  deriving DecidableEq, Repr, Inhabited
+
+def Grade.reg : Grade → Bool
+  | .plain | .constant | .positive | .floor | .nn | .raised | .raisedRoot => true
+  | _ => false
+
+def Grade.fixed : Grade → Bool
+  | .constant | .positive | .floor => true
+  | _ => false
+
+def Grade.pos : Grade → Bool
+  | .positive | .floor => true
+  | _ => false
+
+def Grade.visible (g : Grade) := g.reg || g == .masked
+
+def plusType (a b : Grade) : Grade :=
+  if a == .nn && b == .floor || a == .floor && b == .nn then .raised
+  else if a.fixed && b.fixed then .constant else .plain
+
+def timesType (a b : Grade) (same : Bool) : Grade :=
+  if a.fixed && b.fixed then .constant else if same then .nn else .plain
+
+def keep (a : Grade) : Grade := if a.fixed then .constant else .plain
+
+def litType (floor : Floor) (q : Rat) : Grade :=
+  match floor with
+  | .fixed ε _ => if q == ε then .floor else if q > 0 then .positive else .constant
+  | .runtime => if q > 0 then .positive else .constant
+
+def bufferOK : Floor → Bool
+  | .runtime => true
+  | _ => false
+
+/-- Local inference rules refer only to operands. Their indices must be
+    earlier (checked separately); a DAG edge does not copy its subgraph. -/
+inductive Rule (k : Kernel) (f : Floor) (t : Valued) (g : Nat → Grade) (j : Nat) :
+    Node → Grade → Prop where
+  | input {b : Bool} {ls} (ok : fits k (k.shape (some b)) ls) :
+      Rule k f t g j (.input b.toNat ls) .plain
+  | literal {q} (hv : t.val j = .lit q) : Rule k f t g j (.leaf []) (litType f q)
+  | buffer (hv : t.val j = .buffer) (ok : bufferOK f) : Rule k f t g j (.leaf []) .floor
+  | factor (hv : t.val j = .factor) : Rule k f t g j (.leaf []) .constant
+  | pred {ls a e} (hv : t.val j = .pred e) (ix : fixedIx k e) :
+      Rule k f t g j (.pred ls a) .constant
+  | masked : Rule k f t g j .masked .hole
+  | stop {ls a} (ok : ((g a).reg || g a == .peak) = true) : Rule k f t g j (.stop ls a) .plain
+  | move {ls a axes act} (ok : (g a).reg) (hm : motion k axes act) :
+      Rule k f t g j (.move ls [(a,axes,act)]) (keep (g a))
+  | ein {ls args} (ok : args.all fun a => (g a).reg)
+      (hs : (t.summed ls args).all k.small) : Rule k f t g j (.ein ls args) .plain
+  | sum {ls a over} (hv : t.val j = .how .sum) (hs : over.all k.small) (ok : (g a).reg) :
+      Rule k f t g j (.red ls over a true) (if g a == .nn then .nn else .plain)
+  | mean {ls a over} (hv : t.val j = .how .mean) (hs : over.all k.small) (ok : (g a).reg) :
+      Rule k f t g j (.red ls over a false) (if g a == .nn then .nn else .plain)
+  | max {ls a l} (hv : t.val j = .how .max) (hs : k.small l) (ok : (g a).visible) :
+      Rule k f t g j (.red ls [l] a false) .peak
+  | den {ls a l} (hv : t.val j = .how .sum) (hs : k.small l) (ok : g a = .mass) :
+      Rule k f t g j (.red ls [l] a true) .den
+  | add {ls a b} (ha : (g a).reg) (hb : (g b).reg) :
+      Rule k f t g j (.co ls "add" [a,b]) (plusType (g a) (g b))
+  | mul {ls a b} (ha : (g a).reg) (hb : (g b).reg) :
+      Rule k f t g j (.co ls "mul" [a,b]) (timesType (g a) (g b) (a == b))
+  | sub {ls a b} (ha : (g a).visible) (hb : (g b).reg) :
+      Rule k f t g j (.co ls "sub" [a,b]) (if g a == .masked then .masked else .plain)
+  | neg {ls a} (ha : (g a).reg) : Rule k f t g j (.co ls "neg" [a]) (keep (g a))
+  | sq {ls a} (ha : (g a).reg) : Rule k f t g j (.co ls "sq" [a]) .nn
+  | rsqrt {ls a} (ha : g a = .raised) : Rule k f t g j (.co ls "rsqrt" [a]) .plain
+  | sqrt {ls a} (ha : g a = .raised) : Rule k f t g j (.co ls "sqrt" [a]) .raisedRoot
+  | div {ls a b} (ha : (g a).reg) (hb : (g b).fixed) :
+      Rule k f t g j (.co ls "div" [a,b]) (keep (g a))
+  | inv {ls a b} (ha : (g a).reg) (hb : g b = .raisedRoot) :
+      Rule k f t g j (.co ls "div" [a,b]) .plain
+  | pow {ls a b} (ha : (g a).pos) (hb : (g b).fixed) :
+      Rule k f t g j (.co ls "pow" [a,b]) .constant
+  | sin {ls a} (ha : (g a).fixed) : Rule k f t g j (.co ls "sin" [a]) .constant
+  | cos {ls a} (ha : (g a).fixed) : Rule k f t g j (.co ls "cos" [a]) .constant
+  | select {ls a b c} (ha : (g a).fixed) (hb : (g b).reg) (hc : (g c).reg) :
+      Rule k f t g j (.co ls "where" [a,b,c]) (if (g b).fixed && (g c).fixed then .constant else .plain)
+  | hide {ls a b c} (ha : (g a).fixed) (hb : (g b).reg) (hc : g c = .hole) :
+      Rule k f t g j (.co ls "where" [a,b,c]) .masked
+  | exp {ls a} (ha : (g a).visible) : Rule k f t g j (.co ls "exp" [a]) .mass
+  | ratio {ls a b l ds} (ha : g a = .mass) (hb : t.nd b = .red ds [l] a true)
+      (hv : t.val b = .how .sum) (hs : k.small l) (hl : l ∈ ls) :
+      Rule k f t g j (.co ls "div" [a,b]) .plain
+  | id {ls a} (ha : (g a).reg) : Rule k f t g j (.co ls "identity" [a]) (g a)
 
 end TensorEngine.Core.AdamCompile.Link

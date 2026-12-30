@@ -1,106 +1,82 @@
-/- Nontrivial panel and wire checks. The executable guards use a mutated
-   *valued move*, not an unrecognized name or a malformed certificate. -/
+/- A kernel witness on a typed broadcast + reshape. The negative
+   coordinate order has the same volumes and is still evaluable. The
+   emitted wire through compileBound is exercised at the Python boundary. -/
 import TensorEngine.Proofs.Core.AdamLink
-import TensorEngine.Proofs.Core.AdamCompileSound
-
-namespace TensorEngine.Core.AdamCompile.Link
-
-namespace Example
-
-private def views (order : String) : String :=
-  let insert := fun (i : ℕ) (x y vd t : String) =>
-    s!"op {i} kind=alias in={x} enc=_ out={y} vd={vd} adFloor=1/10 vt=" ++
-      ("term " ++ t).replace " " "%20" ++ "\n"
-  let split := insert 2 "raw" "heads" "_;_;w:1;w:1;1"
-    ("5 b 0 0 _ p 0 0 _ f 2 2 d n2 f 1 2 d n1 f 2 1 i 2 0 2 in 0 3 0 1 2 " ++
-     "move 4 0 1 3 4 1 0 1 2 radix 2 " ++ order ++ " 1 1 1 n2 2 2 n1 3 f2 4 2 _ _")
-  let norm := insert 3 "heads" "normalized" "_;_;w:1;1"
-    ("4 b 0 0 _ p 0 0 _ f 1 2 d n1 f 2 1 i 2 0 7 in 0 4 0 1 2 3 co 4 0 1 2 3 sq 1 0 " ++
-     "red 3 0 1 2 1 3 1 leaf 0 co 3 0 1 2 add 2 2 3 co 3 0 1 2 rsqrt 1 4 co 4 0 1 2 3 mul 2 0 5 " ++
-     "6 1 2 n1 2 f2 3 2 n1 2 f2 3 7 _ _ mean b _ _ _")
-  let join := insert 4 "normalized" "u" "_;_;w:1;1;w:1"
-    ("5 b 0 0 _ p 0 0 _ f 1 2 d n1 f 2 1 i 2 f 2 2 d n2 0 2 in 0 4 0 1 2 3 " ++
-     "move 3 0 1 4 1 0 2 2 3 radix 1 4 1 1 2 n1 2 f2 3 1 n2 4 2 _ _")
-  let text := ([6,5,4,3,2] : List Nat).foldl (fun w i =>
-    w.replace s!"op {i} " s!"op {i+3} ") AdamCompile.Example.wire
-  (text.replace "out=u " "out=raw ").replace "op 5 " (split ++ norm ++ join ++ "op 5 ")
-
-private def probe (order : String) : Except String Bool := do
-  let c ← Cert.parse (views order)
-  let p ← compileOpen c
-  unless p.layers.size == 10 && blockWidth p == 1 do throw "bad fixture"
-  return (compileBound c).toOption.isSome
-
-#guard (probe "3 4").toOption == some true
-#guard (probe "4 3").toOption == some false
-
-/-- This particular transposed view must fail, even though its volumes,
-    shapes and power declarations can all agree. -/
-theorem reversed {s : Site} {v : Term.Valued} (src : Netsor.termOf s.g = some v)
-    (bad : v.nd 1 = .move [0,1,3,4] [(0,[2],.radix [2] [4,3])]) (axis : String) (ε : Rat) :
-    resolve axis s ε = none := by
-  cases resolve axis s ε with
-  | none => rfl
-  | some m =>
-    have he := Option.some.inj (src.symm.trans m.source)
-    rw [he] at bad
-    generalize m.kernel = k at bad
-    cases k <;> cases bad
 
 noncomputable section
+namespace TensorEngine.Core.AdamCompile.Link.Example
+
+open Term
 
 private def data : Data where
   input := fun _ js => (js.getD 2 0 : ℝ) + 2
   dy := fun js => (js.getD 2 0 : ℝ) + (js.getD 1 0 : ℝ) + 2
 
-/-- At width two the transposed radix still evaluates and has exactly
-    the same shapes. At the second row, channel zero, it reads physical
-    column 1 rather than 2. -/
-theorem wrong_column :
-    let p : At 2 := ⟨2,2,1,1,1⟩
-    let k := Kernel.split 1 2
-    let w := k.wire (fun j => if j = 2 then "n2" else "n1")
-    let v := {w with term := {w.term with nodes :=
-      #[.input 0 [0,1,2], .move [0,1,3,4] [(0,[2],.radix [2] [4,3])]]}}
-    v.evaluable ∧ run p data k 1 0 w none 0 = 4 ∧ run p data k 1 0 v none 0 = 3 := by
-  refine ⟨by rfl, ?_, ?_⟩
-  · change ((2:ℕ) : ℝ) + 2 = 4
-    norm_num
-  · change ((1:ℕ) : ℝ) + 2 = 3
-    norm_num
+private def k : Kernel :=
+  ⟨fun l => [.batch,.time,.grow 1,.fixed 2,.fixed 2,.grow 2].getD l (.fixed 0),
+    [.heads 1 2],.heads 2 2⟩
 
-/-- Two examples, two tokens, two rows, two copies and two channels.
-    At row one the transpose adds both head signals (5 and 6). -/
+private def v (digits : List ℕ) : Term.Valued :=
+  ⟨⟨#[], #[.input 0 [0,1,2,3],.move [0,1,2,4,3] [(0,[],.copy)],
+    .move [0,1,5,3] [(1,digits,.radix digits [5])]],2,[]⟩,#[.none,.none,.none]⟩
+
+private def valid : Program k .runtime (v [2,4]) where
+  grade := fun _ => .plain
+  rules := by
+    intro i hi
+    change i < 3 at hi
+    interval_cases i <;> rfl
+  root := by exact Nat.lt_succ_self 2
+  regular := rfl
+  output := rfl
+  slots := by
+    rintro (_|_) h
+    · exact ⟨0,Nat.zero_lt_succ _,[0,1,2,3],rfl⟩
+    · exact (h rfl).elim
+
+/- Two examples, two tokens, two rows, two copies and two channels.
+    At row one the transpose adds both head signals (5 and 6).
+    The template gives this value *and* agrees on every other input. -/
+set_option maxHeartbeats 1500000 in
 theorem copies :
     let p : At 2 := ⟨2,2,1,1,1⟩
-    let k := Kernel.expand 1 2 2
-    let w := k.wire (fun _ => "n")
-    w.evaluable ∧ run p data k 1 0 w none 3 = 3 ∧ run p data k 1 0 w (some false) 1 = 11 := by
-  intro p k w
-  have H := k.agrees (by rfl) p data (fun _ => "n") (ε := 1) zero_lt_one 0
-  refine ⟨by rfl, (H none 3 (by decide)).trans ?_, (H (some false) 1 (by decide)).trans ?_⟩ <;>
-    norm_num [k,p,Kernel.form,Programs.AdamNet.LocalHead.Template.value, x,u,slice,
-      Kernel.shape,Kernel.layout,index,data,List.getD,Fin.sum_univ_two]
+    ∃ c : Local, c.value (pick p data k) = 11 ∧
+      ∀ X, c.value (pick p X k) = run p X k 1 0 (v [2,4]) (some false) 1 := by
+  intro p
+  obtain ⟨c,hc⟩ := valid.template (ε := 1) ⟨zero_lt_one,trivial⟩ 0 (some false) p.t 1
+    (by exact Nat.lt_succ_self 1)
+  have he (X) := hc p X (pick p X k) rfl (pick_ok p X k)
+  refine ⟨c,?_,he⟩
+  rw [he]
+  let E := ext p k
+  let T := v [2,4]
+  let c := Coord.put (fun _ => 0) [0,1,2,3] [1,1,1,1]
+  let dr := fun l => 0 + boxSum E [5] (sendAt [0,1,2,4,3]
+    (T.pull E 2 1 [2,4] (.radix [2,4] [5])) (fun z => data.dy [z 0,z 1,z 5,z 3]) l) l
+  change 0 + (0 + boxSum E [4] (sendAt [0,1,2,3] (T.pull E 1 0 [] .copy) dr c) c) = (11:ℝ)
+  simp only [dr,boxSum_cons,boxSum_nil,show E 4 = 2 from rfl,show E 5 = 4 from rfl,Finset.sum_range_succ,
+    Finset.sum_range_zero]
+  norm_num [sendAt,Valued.pull,Action.index,Action.reads,c,Coord.put,Coord.set,flat,digits,
+    show T.labelsOf 0 = [0,1,2,3] from rfl,show T.labelsOf 1 = [0,1,2,4,3] from rfl,
+    E,ext,p,k,data,List.getD]
 
-end
-end Example
+theorem reversed : IsEmpty (Program k .runtime (v [4,2])) := by
+  constructor
+  intro p
+  have hh := Program.rule k .runtime _ 2 p (Nat.lt_succ_self 2)
+  change Rule _ _ _ _ _ (.move [0,1,5,3] [(1,[4,2],.radix [4,2] [5])]) _ at hh
+  generalize p.grade 2 = d at hh
+  cases hh with
+  | move _ h => contradiction
 
-#print axioms Match.sound
-#print axioms Kernel.coverage
-#print axioms Example.copies
-#print axioms Example.wrong_column
-#print axioms Example.reversed
-#print axioms Plan.head_width
-#print axioms Plan.one_head
-#print axioms Plan.dense_seed
-#print axioms Plan.dense_forward
-#print axioms Plan.dense_transpose
-#print axioms Plan.dense_step
-#print axioms Linked.value_eq
-#print axioms Linked.pass_eq
-#print axioms Linked.trained
-#print axioms compileLinked_sound
-#print axioms Bound.factor
-#print axioms compileBound_sound
+theorem wrong_column :
+    let p : At 2 := ⟨2,2,1,1,1⟩
+    (v [4,2]).evaluable ∧ run p data k 1 0 (v [2,4]) none 0 = 3 ∧
+      run p data k 1 0 (v [4,2]) none 0 = 2 := by
+  refine ⟨by rfl,?_,?_⟩
+  · change ((1:ℕ) : ℝ) + 2 = 3
+    norm_num
+  · change ((0:ℕ) : ℝ) + 2 = 2
+    norm_num
 
-end TensorEngine.Core.AdamCompile.Link
+end TensorEngine.Core.AdamCompile.Link.Example

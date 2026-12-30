@@ -1,181 +1,141 @@
-/- The radix maps and the scatter sums of the actual valued moves.
-   No stride or transpose inferred from volume equality. -/
-import TensorEngine.Proofs.Core.AdamLinkEval
+/- Compile index arithmetic as constant code. The radix rule enforces
+   *which digit* grows, not just volume. A repeat is a broadcast followed
+   by a radix; rotate-half uses ordinary rolls and coordinate predicates. -/
+import TensorEngine.Proofs.Core.AdamLinkLayout
 
 noncomputable section
-
 namespace TensorEngine.Core.AdamCompile.Link
+open Term
 
-open Term Programs.AdamNet.LocalHead Finset
+variable {S : ℕ} {k : Kernel} {q : Query k S} {C : Coords q}
+  {ls axes : List ℕ} {act : Action}
 
-variable {S : ℕ} (p : At S) (X : Data) (name : ℕ → String) {ε : ℝ} (he : 0 < ε) (τ : ℝ)
-  {h d g : ℕ}
+theorem size_fixed {s : Size} (hs : fixedSize k s) (p : At S) :
+    s.eval (ext p k) = s.eval (fun l => count S (k.axes l)) := by
+  induction s <;> simp [fixedSize] at hs
+  · rfl
+  · rw [Size.eval, Size.eval,(little hs p).1]
+  all_goals rename_i a b ha hb; rw [Size.eval, Size.eval,ha hs.1,hb hs.2]
 
-lemma unpack_eq {j i c : ℕ} (hc : c < d) : j/d = i ∧ j%d = c ↔ j = i*d+c := by
-  constructor
-  · rintro ⟨rfl,rfl⟩
-    rw [Nat.mul_comm, Nat.div_add_mod]
-  · rintro rfl
-    let a : Fin d := ⟨c,hc⟩
-    exact ⟨div_addr (Fin.pos a) _ a,mod_addr _ a⟩
+theorem ix_fixed {e : Ix} (he : fixedIx k e) (h : Aligned C e.labels) :
+    ∃ r, ∀ w, e.eval (ext w.p k) (C w) = r := by
+  induction e with
+  | coord l =>
+    obtain ⟨a,ha⟩ := (h l List.mem_cons_self).fixed he
+    exact ⟨a,fun w => by rw [Ix.eval,ha]⟩
+  | lit i => exact ⟨i,fun _ => rfl⟩
+  | size l => exact ⟨count S (k.axes l),fun w => by rw [Ix.eval,(little he _).1]⟩
+  | table data i ih =>
+    obtain ⟨a,ha⟩ := ih he h
+    simp only [Ix.eval,ha]
+    exact ⟨_,fun _ => rfl⟩
+  | floor32 e r ih =>
+    obtain ⟨a,ha⟩ := ih he h
+    exact ⟨floorMul32 a r,fun w => by rw [Ix.eval,ha]⟩
+  | bin op a b ih jh =>
+    simp only [fixedIx,Bool.and_eq_true] at he
+    obtain ⟨u,hu⟩ := ih he.1 (h.sub fun _ hl => List.mem_append_left _ hl)
+    obtain ⟨v,hv⟩ := jh he.2 (h.sub fun _ hl => List.mem_append_right _ hl)
+    exact ⟨op.apply u v,fun w => by rw [Ix.eval,hu,hv]⟩
 
-private def inside (e : ℕ → ℕ) (ls : List ℕ) (c : Coord) :=
-  if ls.all fun l => c l < e l then some c else none
+private lemma flat_offset {n : ℕ} (h : Aligned C ls) (vol : volume k ls = some n) :
+    ∃ i < n, ∀ w, flat (ext w.p k) ls (ls.map (C w)) = w.p.i.val*n+i := by
+  unfold volume at vol
+  split at vol
+  · rename_i a
+    split at vol <;> try contradiction
+    rename_i d ha
+    obtain rfl := Option.some.inj vol
+    obtain ⟨i,hi,he⟩ := h a (by simp)
+    exact ⟨i,by simpa [ha,count] using hi,fun w => by simp [flat,he,ha,offset]⟩
+  · rename_i a b
+    split at vol <;> try contradiction
+    rename_i u d ha hb
+    split at vol <;> try contradiction
+    obtain rfl := Option.some.inj vol
+    obtain ⟨i,hi,he⟩ := h a (by simp)
+    obtain ⟨j,hj,hf⟩ := h b (by simp)
+    simp only [ha,hb,count] at hi hj
+    exact ⟨i*d+j,pack_lt hi hj,fun w => by
+      simp [flat,he,hf,ha,hb,offset,ext,Nat.add_mul,Nat.mul_assoc,Nat.add_assoc]⟩
+  · contradiction
 
-private def flatten (e : ℕ → ℕ) (c : Coord) :=
-  inside e [0,1,2] (c.set 2 ((0*e 3+c 3)*e 4+c 4))
+private lemma digits_offset {n i : ℕ} (vol : volume k axes = some n) (hi : i < n) :
+    Aligned (fun w => (C w).put axes (digits (ext w.p k) axes (w.p.i.val*n+i))) axes := by
+  unfold volume at vol
+  split at vol
+  · rename_i a
+    split at vol <;> try contradiction
+    rename_i d ha
+    obtain rfl := Option.some.inj vol
+    intro l hl
+    obtain rfl := List.mem_singleton.mp hl
+    exact ⟨i,by simpa [ha,count] using hi,fun w => by simp [Coord.put,digits,ha,offset]⟩
+  · rename_i a b
+    split at vol <;> try contradiction
+    rename_i u d ha hb
+    split at vol <;> try contradiction
+    rename_i hd
+    obtain rfl := Option.some.inj vol
+    have ne : a ≠ b := by rintro rfl; rw [ha] at hb; contradiction
+    intro l hl
+    rcases List.mem_cons.mp hl with rfl|hl
+    · refine ⟨i/d,by simpa [ha,count] using (Nat.div_lt_iff_lt_mul hd).mpr hi,fun w => ?_⟩
+      simp [digits,ext,hb,ha,Coord.put,Coord.set,offset,ne,← Nat.mul_assoc]
+      rw [Nat.add_comm _ i, Nat.add_mul_div_right _ _ hd,Nat.add_comm]
+    · obtain rfl := List.mem_singleton.mp hl
+      exact ⟨i%d,by simpa [hb,count] using Nat.mod_lt i hd,fun w => by
+        simp [digits,ext,hb,Coord.put,Coord.set,offset,← Nat.mul_assoc]⟩
+  · contradiction
 
-private def unflatten (e : ℕ → ℕ) (c : Coord) :=
-  let j := 0*e 4+c 4
-  inside e [0,1,2,3] ((c.set 2 (j/(1*e 3))).set 3 (j%(1*e 3)))
+private lemma index_local (hm : motion k axes act) (h : Aligned C act.reads) (fl : Bool) :
+    ∃ xs : World q → List ℕ,
+      (∀ w, act.index (ext w.p k) fl axes (act.reads.map (C w)) = some (xs w)) ∧
+      Aligned (fun w => (C w).put axes (xs w)) axes := by
+  unfold motion at hm
+  split at hm
+  · exact ⟨fun _ => [],fun _ => rfl,fun _ he => nomatch he⟩
+  · rename_i i j s tile
+    simp only [Bool.and_eq_true] at hm
+    obtain ⟨a,ha⟩ := (h j List.mem_cons_self).fixed hm.1.2
+    let d := count S (k.axes i)
+    let r := ((↑a : ℤ) - (s.eval (fun l => count S (k.axes l))).getD 0).fmod d
+    have hd : 0 < d := little_pos q hm.1.1
+    have hr : 0 ≤ r ∧ r < (d : ℤ) := by
+      unfold r
+      rw [Int.fmod_eq_emod_of_nonneg _ (by omega)]
+      exact ⟨Int.emod_nonneg _ (by omega),Int.emod_lt_of_pos _ (by omega)⟩
+    refine ⟨fun _ => [r.toNat],fun w => ?_,?_⟩
+    · simp only [Action.index,Action.reads,List.map_cons,List.map_nil,List.headD_cons,ha,
+        size_fixed hm.2,(little hm.1.1 w.p).1]
+      change (natOf? r).map _ = _
+      simp [natOf?,hr.1]
+    · intro l hl
+      obtain rfl := List.mem_singleton.mp hl
+      exact ⟨r.toNat,by change _ < d; omega,fun w => by simp [Coord.put,(little hm.1.1 w.p).2]⟩
+  · rename_i ins outs
+    simp only [Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at hm
+    obtain ⟨⟨rfl,hv⟩,he⟩ := hm
+    obtain ⟨n,hn⟩ := Option.isSome_iff_exists.mp hv
+    obtain ⟨i,hi,hf⟩ := flat_offset (ls := outs) h (he.symm.trans hn)
+    refine ⟨fun w => digits (ext w.p k) _ (w.p.i.val*n+i),fun w => ?_,digits_offset hn hi⟩
+    rw [Action.index,Action.reads,hf]
+  · contradiction
 
-private def repeatAt (e : ℕ → ℕ) (c : Coord) :=
-  let j := 0*e 5+c 5
-  inside e [0,1,2,4,3] ((c.set 2 (j/(1*e 4))).set 4 (j%(1*e 4)))
-
-private def addr (ls xs : List ℕ) := Coord.put (fun _ => 0) ls xs
-
-private lemma div_add (hd : 0 < d) (i a : ℕ) : (i*d+a)/d = i+a/d := by
-  rw [Nat.add_comm (i*d), Nat.add_mul_div_right _ _ hd,Nat.add_comm]
-
-private lemma flat_addr (i h a : ℕ) (_hd : 0 < d) :
-    (i*h+a/d)*d+a%d = i*(h*d)+a := by
-  rw [Nat.add_mul, Nat.mul_assoc, Nat.add_assoc, Nat.mul_comm (a/d),Nat.div_add_mod]
-
-set_option maxHeartbeats 1500000
-
-theorem split_view (h : ℕ) (hd : 0 < d) :
-    Agrees p X (.split h d) name he τ := by
-  let e := ext p (.split h d)
-  rintro (_|(_|_)) a ha
-  · change a < h*d at ha
-    change readAt (flatten e) (fun c => X.input 0 [c 0,c 1,c 2])
-      (addr [0,1,3,4] [p.b,p.t,p.i.val*h+a/d,a%d]) = _
-    simp [readAt, flatten, inside, addr, Coord.put, Coord.set, e, ext, List.getD,
-      flat_addr _ _ _ hd, pack_lt p.i.isLt ha,Kernel.form,Template.value,x,slice,index,
-      Kernel.shape,Kernel.layout]
-  · change a < h*d at ha
-    let c := addr [0,1,2] [p.b,p.t,p.i.val*(h*d)+a]
-    change 0 + (0 + boxSum e [3,4]
-      (sendAt [0,1,2] (flatten e) (fun z => X.dy [z 0,z 1,z 3,z 4]) c) c) = _
-    rw [zero_add, zero_add,boxSum_cons]
-    let j := p.i.val*h+a/d
-    have hj : j < p.rows*h := pack_lt p.i.isLt ((Nat.div_lt_iff_lt_mul hd).mpr ha)
-    have hc := Nat.mod_lt a hd
-    rw [sum_eq_single j]
-    · rw [boxSum_cons,sum_eq_single (a%d)]
-      · simp [sendAt, flatten, inside, c,addr,Coord.put,Coord.set,e,ext,List.getD,j,
-          flat_addr _ _ _ hd,pack_lt p.i.isLt ha,Kernel.form,Template.value,u,slice,index,
-          Kernel.shape,Kernel.layout]
-      · intro k hk hne
-        have hn : j*d+k ≠ p.i.val*(h*d)+a := by
-          rw [← flat_addr _ _ _ hd]
-          exact fun eq => hne (Nat.add_left_cancel eq)
-        simp [sendAt,flatten,inside,c,addr,Coord.put,Coord.set,e,ext,List.getD]
-        split_ifs <;> simp [Coord.set,hn]
-      · exact fun hn => (hn (mem_range.mpr hc)).elim
-    · intro l hl hn
-      rw [boxSum_cons]
-      apply sum_eq_zero
-      intro k hk
-      have hk' : k < d := mem_range.mp hk
-      have hne : l*d+k ≠ p.i.val*(h*d)+a := by
-        intro heq
-        rw [← flat_addr _ _ _ hd] at heq
-        exact hn (div_addr hd l ⟨k,hk'⟩ |>.symm.trans ((congrArg (· /d) heq).trans
-          (div_addr hd j ⟨_,hc⟩)))
-      simp [sendAt,flatten,inside,c,addr,Coord.put,Coord.set,e,ext,List.getD]
-      split_ifs <;> simp [Coord.set,hne]
-    · exact fun hn => (hn (mem_range.mpr hj)).elim
-  · exact False.elim (Nat.not_lt_zero _ ha)
-
-theorem join_view (h : ℕ) (hd : 0 < d) :
-    Agrees p X (.join h d) name he τ := by
-  let e := ext p (.join h d)
-  rintro (_|(_|_)) a ha
-  · change a < h*d at ha
-    have hj := pack_lt p.i.isLt ((Nat.div_lt_iff_lt_mul hd).mpr ha)
-    change readAt (unflatten e) (fun c => X.input 0 [c 0,c 1,c 2,c 3])
-      (addr [0,1,4] [p.b,p.t,p.i.val*(h*d)+a]) = _
-    simp [readAt,unflatten,inside,addr,Coord.put,Coord.set,e,ext,List.getD,← Nat.mul_assoc,
-      div_add hd, Nat.mod_lt _ hd,hj,Kernel.form,Template.value,x,slice,index,
-      Kernel.shape,Kernel.layout]
-  · change a < h*d at ha
-    let c := addr [0,1,2,3] [p.b,p.t,p.i.val*h+a/d,a%d]
-    change 0 + (0 + boxSum e [4]
-      (sendAt [0,1,2,3] (unflatten e) (fun z => X.dy [z 0,z 1,z 4]) c) c) = _
-    rw [zero_add,zero_add,boxSum_cons]
-    let j := p.i.val*(h*d)+a
-    rw [sum_eq_single j]
-    · have hj := pack_lt p.i.isLt ((Nat.div_lt_iff_lt_mul hd).mpr ha)
-      simp [sendAt,unflatten,inside,c,addr,Coord.put,Coord.set,e,ext,List.getD,j,
-        ← Nat.mul_assoc, div_add hd, Nat.mod_lt _ hd,hj,Kernel.form,
-        Template.value,u,slice,index,Kernel.shape,Kernel.layout]
-    · intro l hl hn
-      have ne : ¬ (l/d = p.i.val*h+a/d ∧ l%d = a%d) := by
-        rw [unpack_eq (Nat.mod_lt _ hd),flat_addr _ _ _ hd]
-        exact hn
-      simp [sendAt,unflatten,inside,c,addr,Coord.put,Coord.set,e,ext,List.getD]
-      split_ifs <;> simp [Coord.set,ne]
-    · exact fun hn => (hn (mem_range.mpr (pack_lt p.i.isLt ha))).elim
-  · exact False.elim (Nat.not_lt_zero _ ha)
-
-/-- Reverse of the second move: one expanded head (i,r) reads the
-    specified (i,r) in the broadcast panel. -/
-private lemma repeat_send (h : ℕ) (hg : 0 < g) {j c r : ℕ} (hj : j < p.rows*h)
-    (hc : c < d) (hr : r < g) (w : Coord) (w0 : w 0 = p.b) (w1 : w 1 = p.t)
-    (w2 : w 2 = j) (w3 : w 3 = c) (w4 : w 4 = r) :
-    let e := ext p (.expand h d g)
-    boxSum e [5] (sendAt [0,1,2,4,3] (repeatAt e) (fun z => X.dy [z 0,z 1,z 5,z 3]) w) w =
-      X.dy [p.b,p.t,j*g+r,c] := by
-  intro e
-  rw [boxSum_cons,sum_eq_single (j*g+r)]
-  · simp [sendAt,repeatAt,inside,Coord.set,e,ext,List.getD,w0,w1,w2,w3,w4,
-      div_add hg,Nat.div_eq_of_lt hr,Nat.mod_eq_of_lt hr,hj,hc,hr]
-  · intro l hl hn
-    have hl' : l < p.rows*h*g := by rw [Nat.mul_assoc]; exact mem_range.mp hl
-    have h1 := (Nat.div_lt_iff_lt_mul hg).mpr hl'
-    have h2 := Nat.mod_lt l hg
-    have ne := mt (unpack_eq (j := l) (i := j) hr).mp hn
-    simp [sendAt,repeatAt,inside,Coord.set,e,ext,List.getD,w0,w1,w2,w3,w4,h1,h2,hc,ne]
-  · intro hn
-    apply False.elim ∘ hn
-    exact mem_range.mpr (by change j*g+r < p.rows*(h*g); rw [← Nat.mul_assoc]; exact pack_lt hj hr)
-
-theorem expand_view (h : ℕ) (hd : 0 < d) (hg : 0 < g) :
-    Agrees p X (.expand h d g) name he τ := by
-  let e := ext p (.expand h d g)
-  rintro (_|(_|_)) a ha
-  · change a < h*g*d at ha
-    have hj := pack_lt p.i.isLt ((Nat.div_lt_iff_lt_mul hg).mpr ((Nat.div_lt_iff_lt_mul hd).mpr ha))
-    have hc := Nat.mod_lt a hd
-    change readAt (repeatAt e) (readAt (inside e [0,1,2,3])
-      (fun z => X.input 0 [z 0,z 1,z 2,z 3])) (addr [0,1,5,3] [p.b,p.t,p.i.val*(h*g)+a/d,a%d]) = _
-    simp [readAt,repeatAt,inside,addr,Coord.put,Coord.set,e,ext,List.getD,← Nat.mul_assoc,
-      div_add hg, Nat.mod_lt _ hg,hj,hc,Kernel.form,Template.value,x,slice,index,
-      Kernel.shape,Kernel.layout,div_add hd,Nat.div_eq_of_lt hc]
-  · change a < h*d at ha
-    let j := p.i.val*h+a/d
-    have hj : j < p.rows*h := pack_lt p.i.isLt ((Nat.div_lt_iff_lt_mul hd).mpr ha)
-    have hc := Nat.mod_lt a hd
-    let w := addr [0,1,2,3] [p.b,p.t,j,a%d]
-    let dr := fun l => 0 + boxSum e [5] (sendAt [0,1,2,4,3] (repeatAt e)
-      (fun z => X.dy [z 0,z 1,z 5,z 3]) l) l
-    change 0 + (0 + boxSum e [4] (sendAt [0,1,2,3] (inside e [0,1,2,3]) dr w) w) = _
-    rw [zero_add,zero_add,boxSum_cons,← Fin.sum_univ_eq_sum_range]
-    change (∑ r : Fin g, sendAt _ _ _ _ _) = _
-    simp only [Kernel.form,Template.value,Option.isSome_some,↓reduceIte,val_total,u,val_vec]
-    apply Finset.sum_congr rfl
-    intro r _
-    have hl : inside e [0,1,2,3] (w.set 4 r.val) = some (w.set 4 r.val) := by
-      simp [inside,e,ext,List.getD,w,addr,Coord.put,Coord.set,hj,hc]
-    rw [sendAt,hl]
-    change (if [p.b.val,p.t.val,j,a%d] = [p.b.val,p.t.val,j,a%d] then dr (w.set 4 r.val) else 0) = _
-    rw [ite_eq_left rfl]
-    unfold dr
-    rw [zero_add, repeat_send p X h hg hj hc r.isLt _ rfl rfl rfl rfl rfl]
-    simp [slice,index,Kernel.shape,Kernel.layout,j,div_add hd,Nat.div_eq_of_lt hc]
-    rw [Nat.add_mul, Nat.mul_assoc,Nat.add_assoc]
-  · exact False.elim (Nat.not_lt_zero _ ha)
+theorem pull_local {t : Valued} {n a : ℕ} (h : Aligned C ls) (hm : motion k axes act)
+    (hr : ∀ l ∈ act.reads, l ∈ ls) (ha : ∀ l ∈ t.labelsOf a, l ∈ axes ∨ l ∈ ls) :
+    ∃ B : Coords q, (∀ w, t.pull (ext w.p k) n a axes act (C w) = some (B w)) ∧
+      Aligned B (t.labelsOf a) := by
+  obtain ⟨xs,hx,hs⟩ := index_local hm (h.sub hr) (t.flipOf n)
+  let B := fun w => (C w).put axes (xs w)
+  have he : Aligned B (t.labelsOf a) := by
+    intro l hl
+    by_cases hm' : l ∈ axes
+    · exact hs l hm'
+    obtain ⟨u,hu,eq⟩ := h l ((ha l hl).resolve_left hm')
+    exact ⟨u,hu,fun w => by unfold B; rw [Coord.put_not_mem _ hm',eq]⟩
+  refine ⟨B,fun w => ?_,he⟩
+  rw [Valued.pull,hx,Option.bind_some,ite_eq_left]
+  exact List.all_eq_true.mpr fun l hl => decide_eq_true (Stable.lt (he l hl) w)
 
 end TensorEngine.Core.AdamCompile.Link

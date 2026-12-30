@@ -8,7 +8,7 @@
    certificate (`Core/Witness.lean`). `adam-compile` diagnoses a single solve; only `cert` returns the graph
    digest for the emitter to check.
    `cert-whatif <family>|...` accepts those blocker families (`decided`: the engine's decisions): never a verdict. -/
-import TensorEngine.Core.AdamCompile
+import TensorEngine.Core.AdamLink
 import TensorEngine.Core.NestApi
 import TensorEngine.Core.Queries
 import TensorEngine.Core.SolverData
@@ -23,7 +23,7 @@ def call (request : String) : String :=
     | "nest-shift" :: lines => NestApi.answer true lines
     | "adam-compile" :: certificate => do
       let c ← Cert.parse ("\n".intercalate certificate)
-      let _ ← AdamCompile.compile c
+      let _ ← AdamCompile.compileBound c
       return "closed"  -- diagnostic only: no credit or claim of trainer fidelity
     | "cert" :: certificate => Cert.answer ("\n".intercalate certificate)
     | "cert-relaxed" :: certificate => Cert.relaxedAnswer ("\n".intercalate certificate)

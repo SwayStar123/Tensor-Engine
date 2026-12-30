@@ -22,6 +22,7 @@ from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
+from tensor_engine.primitives.rope import rotary
 from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
@@ -2674,14 +2675,19 @@ def test_trainer_wire_binds_the_executed_score_multiplier():
     from torch.nn import functional as F
 
     class Attend(nn.Module):
+        def __init__(self, eps):
+            super().__init__()
+            self.eps = eps
+
         def forward(self, x):
             b, t, _ = x.shape
             z = x.reshape(b, t, -1, 4).transpose(1, 2)
-            y = F.scaled_dot_product_attention(z, z, z, is_causal=True, scale=0.37)
+            q = F.rms_norm(z, (4,), eps=self.eps)
+            y = F.scaled_dot_product_attention(q, z, z, is_causal=True, scale=0.37)
             return y.transpose(1, 2).reshape(b, t, -1)
 
-    def build(width):
-        return nn.Sequential(nn.Embedding(11, width), Attend(), nn.Linear(width, 11, bias=False))
+    def build(width, eps=0.125):
+        return nn.Sequential(nn.Embedding(11, width), Attend(eps), nn.Linear(width, 11, bias=False))
 
     trainer = _trainer(build)
     _, (e,) = _emit_trainer(trainer)
@@ -2693,3 +2699,58 @@ def test_trainer_wire_binds_the_executed_score_multiplier():
     certificate.check([e])
     with pytest.raises(core.CoreError, match="digest"):
         certificate.check([replace(e, text=e.text.replace(f' adFactor={fields["adFactor"]}', ' adFactor=1'))])
+
+    # Compiler probes, not attempts to pass the old digest with a changed graph.
+    def compile_bound(text):
+        return core.ask("adam-compile\n" + text)
+
+    assert " adFloor=1/8" in e.text and compile_bound(e.text) == "closed"
+    _, (runtime,) = _emit_trainer(_trainer(lambda w: build(w, None)))
+    assert " adFloor=runtime" in runtime.text and compile_bound(runtime.text) == "closed"
+    for old, new in (("adFloor=1/8", "adFloor=runtime"), ("adFloor=1/8", "adFloor=1/4"),
+                     ("adFloor=runtime", "adFloor=1/8")):
+        with pytest.raises(core.CoreError, match="no local rule"):
+            compile_bound((runtime if old.endswith("runtime") else e).text.replace(old, new))
+    for value in ("", " adFactor=1/0", " adFactor=1 adFactor=1"):
+        with pytest.raises(core.CoreError, match="adFactor"):
+            compile_bound(re.sub(r" adFactor=\S+", value, e.text))
+    with pytest.raises(core.CoreError, match="adFactor"):
+        compile_bound(e.text.replace("kind=softmax", "kind=softmax adFactor=2"))
+    vt = fields["vt"]
+    assert compile_bound(e.text.replace("kind=contract", "kind=alias")) == "closed"
+    for old, new in (("mul 2 2 3", "mul 2 3 2"), ("ein 4 0 1 4 2 2 0 1", "ein 4 0 1 4 2 2 1 0"),
+                     ("in 0 4 0 1 2 3 in 1 4 0 4 2 3", "in 1 4 0 4 2 3 in 0 4 0 1 2 3")):
+        edit = vt.replace(quote(old), quote(new))
+        assert edit != vt and compile_bound(e.text.replace(vt, edit)) == "closed"
+    with pytest.raises(core.CoreError, match="no local rule.*move"):
+        compile_bound(e.text.replace(quote("radix 2 3 4"), quote("radix 2 4 3")))
+
+
+@needs_core
+def test_trainer_links_grouped_rotary_attention_by_its_index_program():
+    from torch import nn
+    from torch.nn import functional as F
+
+    class Grouped(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.q = nn.Linear(width, width, bias=False)
+            self.kv = nn.Linear(width, width // 2, bias=False)
+
+        def forward(self, x):
+            b, t, _ = x.shape
+            q = rotary(self.q(x).reshape(b, t, -1, 4), position_scale=1.5, base=1000)
+            k = self.kv(x).reshape(b, t, -1, 4).transpose(1, 2)
+            y = F.scaled_dot_product_attention(q.transpose(1, 2), k, k, is_causal=True, enable_gqa=True)
+            return y.transpose(1, 2).reshape(b, t, -1)
+
+    def build(width):
+        return nn.Sequential(nn.Embedding(11, width), Grouped(width), nn.Linear(width, 11, bias=False))
+
+    _, (e,) = _emit_trainer(_trainer(build))
+    assert " adFactor=1/2" in e.text and core.ask("adam-compile\n" + e.text) == "closed"
+    # Change just the exponentiation base to zero in the valued DAG.
+    bad = e.text.replace(quote("c 0x3E8 0x1"), quote("c 0x0 0x1"))
+    assert bad != e.text
+    with pytest.raises(core.CoreError, match="no local rule.*pow"):
+        core.ask("adam-compile\n" + bad)

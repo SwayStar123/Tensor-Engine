@@ -77,7 +77,7 @@ def source (x : p.Pos) (j : Fin n) (b : p.Col) : ℝ :=
 def delta (x : p.Pos) (j : Fin n) (a : p.Col) := (pass lib A (i,x,a,.cot)).1 j
 
 lemma input_source {r : ℕ} (hr : 2*i.val ≤ r) (x : p.Pos) (j : Fin n) (b : p.Col) :
-    (p.input i hr false x b).value (fun z => pass lib A z.val) A.w j = source lib A i x j b := by
+    (p.input i hr false x b).value lib.floors (fun z => pass lib A z.val) A.w j = source lib A i x j b := by
   unfold input source
   cases p.parent i false <;> simp [E.value]
 

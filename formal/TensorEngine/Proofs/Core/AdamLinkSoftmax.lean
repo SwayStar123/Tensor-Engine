@@ -1,79 +1,80 @@
-/- The checked masked SSA. Suppressing exp on holes permits *any* finite
-   detached shift, including when all unmasked scores are negative. -/
-import TensorEngine.Proofs.Core.AdamLinkEval
-import TensorEngine.Proofs.Core.NetsorTermFwd
+/- Positive mass calculus. Use binary logadd on the nonempty terms and
+   clip only at the end, after proving each log ratio nonpositive.
+   Neither the mask nor the key order is fixed by the compiler. -/
+import TensorEngine.Proofs.Core.AdamLinkScalar
 
 noncomputable section
-
 namespace TensorEngine.Core.AdamCompile.Link
+open Programs AdamNet.LocalHead GenX Finset
+open private lipExp lipLogistic from TensorEngine.Proofs.LocalHead.Softmax
 
-open Term Programs.AdamNet.LocalHead
+variable {W : Type} [Scope W]
 
-namespace Mask
+def exponential (x : Jet) : Jet :=
+  if x.live then ⟨Real.exp x.x,Real.exp x.x*x.d+0,true⟩ else ⟨0,0,true⟩
 
-variable {S : ℕ} (q : Fin S) (v w : ℕ → ℝ)
+theorem exp_mass {x : W → Jet} (h : Visible x) : Mass (fun w => exponential (x w)) := by
+  obtain ⟨b,hb⟩ := h.on
+  cases b
+  · exact ⟨Or.inl (fun w => by simp [exponential,hb]),_,D.zero,fun w => by simp [exponential,hb]⟩
+  · exact ⟨Or.inr ⟨_,h.val,fun w => by simp [exponential,hb]⟩,
+      _,h.der,fun w => by simp [exponential,hb]⟩
 
-def test (j : ℕ) := nonzero (ofRat (α := ℝ) (ofBool ((↑j : ℤ) ≤ ↑q.val)))
-def masked (j : ℕ) := if test q j then v j else 0
-def shift := ((List.range S).map (masked q v)).foldl max (masked q v 0)
-def weight (j : ℕ) := if test q j then Real.exp (masked q v j - shift q v) else 0
-def den := (List.range S).foldl (fun s j => s + weight q v j) 0
+private def Log (x : W → ℝ) :=
+  (∀ w, x w = 0) ∨ ∃ l, R l ∧ ∀ w, x w = Real.exp (l w)
 
-/-- The extra contribution to node 3 through max is identically zero:
-    stop sends no cotangent. Do not assume a unique winner. -/
-def reverse (j : ℕ) : ℝ :=
-  let Z := den q v
-  let dZ := 0 + (List.range S).foldl (fun s l => s + w l * (-(weight q v l / Z) / Z)) 0
-  let ds := 0 + w j * (1/Z) + dZ
-  let de := 0 + (if test q j then ds else 0) * Real.exp (masked q v j - shift q v)
-  let won := fun l => if masked q v l < shift q v then (0 : ℝ) else 1
-  let ties := (List.range S).foldl (fun s l => s + won l) 0
-  0 + (0 + (0 + de * 1 + 0 / ties * won j) * (if test q j then 1 else 0))
+private lemma Log.add {x y : W → ℝ} (hx : Log x) (hy : Log y) :
+    Log (fun w => x w + y w) := by
+  rcases hx with h|⟨a,ha,ea⟩
+  · simp only [h,zero_add]; exact hy
+  rcases hy with h|⟨b,hb,eb⟩
+  · simp only [h,add_zero]; exact Or.inr ⟨_,ha,ea⟩
+  right
+  refine ⟨_,ha.add ((ha.sub hb).lip lipLogistic),fun w => ?_⟩
+  simp only [ea,eb,logistic,Real.exp_add]
+  rw [Real.exp_log (by positivity),mul_add,mul_one,← Real.exp_add,neg_sub,add_sub_cancel]
 
-private lemma test_iff (j : Fin S) : test q j.val = true ↔ j ≤ q := by
-  simp [test,nonzero_iff,Netsor.ofRat_real,ofBool]
+private lemma Log.norm {x y : W → ℝ} (hx : Log x) (hy : Log y) (hle : ∀ w, x w ≤ y w) :
+    R (fun w => x w / y w) := by
+  rcases hx with h|⟨a,ha,ea⟩
+  · simp only [h,zero_div]; exact R.lit 0
+  rcases hy with h|⟨b,hb,eb⟩
+  · simp only [h,div_zero]; exact R.lit 0
+  convert (ha.sub hb).lip lipExp using 1
+  funext w
+  have hh : a w ≤ b w := Real.exp_le_exp.mp (by rw [← ea,← eb]; exact hle w)
+  rw [ea,eb,min_eq_left (sub_nonpos.mpr hh),Real.exp_sub]
 
-theorem forward (j : Fin S) : weight q v j / den q v = Ops.causalSoftmaxRow q (fun k => v k) j := by
-  let f := fun l : Fin S => if l ≤ q then Real.exp (v l) else 0
-  have hw (l : Fin S) : weight q v l = f l * Real.exp (-shift q v) := by
-    simp only [weight,masked,test_iff,f]
-    split <;> simp [sub_eq_add_neg,Real.exp_add]
-  rw [den,oneSum,hw,Ops.causalSoftmaxRow_eq]
-  simp_rw [hw]
-  rw [← Finset.sum_mul,mul_div_mul_right _ _ (Real.exp_pos _).ne']
-  unfold f
-  split_ifs <;> simp
-
-theorem backward (j : Fin S) :
-    reverse q v w j = Ops.causalSoftmaxBackRow q (fun k => v k) (fun k => w k) j := by
-  rw [Ops.causalSoftmaxBackRow_apply]
-  simp_rw [← forward q v]
-  have sum :
-      (List.range S).foldl (fun s l => s + w l * (-(weight q v l / den q v) / den q v)) 0 =
-      -(∑ l : Fin S, w l * (weight q v l / den q v)) / den q v := by
-    rw [oneSum,← Finset.sum_neg_distrib,Finset.sum_div]
-    exact Finset.sum_congr rfl fun _ _ => by ring
-  simp only [reverse, sum, zero_div,zero_mul,zero_add,add_zero,mul_one]
-  rw [weight]
-  split <;> ring
-
-end Mask
-
-set_option maxHeartbeats 4500000 in
-theorem causal {S : ℕ} (p : At S) (X : Data) (name : ℕ → String) {ε : ℝ} (he : 0 < ε) (τ : ℝ)
-    {h : ℕ} (hh : 0 < h) : Agrees p X (.causal h) name he τ := by
-  rintro (_|(_|_)) a ha
-  · have hj : a/h < S := (Nat.div_lt_iff_lt_mul hh).mpr ha
-    let v := fun j => X.input 0 [p.b,p.t,j,p.i.val*h+a%h]
-    refine Eq.trans (Mask.forward p.t v ⟨_,hj⟩) ?_
-    simp [Kernel.form,Template.value,hj,x,slice,Kernel.shape,Kernel.layout,index,
-      (show ∀ l, (l*h+a%h)/h = l from fun l => div_addr hh l ⟨_,Nat.mod_lt _ hh⟩),v]
-  · have hj : a/h < S := (Nat.div_lt_iff_lt_mul hh).mpr ha
-    let v := fun j => X.input 0 [p.b,p.t,j,p.i.val*h+a%h]
-    let w := fun j => X.dy [p.b,p.t,j,p.i.val*h+a%h]
-    refine Eq.trans (Mask.backward p.t v w ⟨_,hj⟩) ?_
-    simp [Kernel.form,Template.value,hj,x,u,slice,Kernel.shape,Kernel.layout,index,
-      (show ∀ l, (l*h+a%h)/h = l from fun l => div_addr hh l ⟨_,Nat.mod_lt _ hh⟩),v,w]
-  · exact False.elim (Nat.not_lt_zero _ ha)
+theorem normalized {n : ℕ} (x : Fin n → W → Jet) (hx : ∀ i, Mass (x i)) (j : Fin n) :
+    Reg fun w => quotient (x j w)
+      ⟨∑ i, (x i w).x,∑ i, (x i w).d,true⟩ := by
+  let Z := fun w => ∑ i, (x i w).x
+  have hz : Log Z := by
+    suffices ∀ s : Finset (Fin n), Log (fun w => ∑ i ∈ s, (x i w).x) from this _
+    intro s
+    induction s using Finset.induction_on with
+    | empty => exact Or.inl (fun w => by simp)
+    | @insert i s hi ih =>
+      simp only [sum_insert hi]
+      exact Log.add (hx i).log ih
+  have prob (i : Fin n) : R (fun w => (x i w).x / Z w) := by
+    apply Log.norm (hx i).log hz
+    intro w
+    apply single_le_sum _ (mem_univ i)
+    intro l _
+    rcases (hx l).log with h|⟨_,_,h⟩
+    · exact le_of_eq (h w).symm
+    · rw [h]; positivity
+  have ds (i : Fin n) : D (fun w => (x i w).d / Z w) := by
+    obtain ⟨v,hv,he⟩ := (hx i).der
+    convert (prob i).mulD hv using 1
+    funext w
+    rw [he]
+    ring
+  refine ⟨prob j,?_,fun _ => rfl⟩
+  convert (ds j).add ((prob j).neg.mulD (D.sum _ ds)) using 1
+  funext w
+  simp only [quotient,Z,← sum_div]
+  ring
 
 end TensorEngine.Core.AdamCompile.Link

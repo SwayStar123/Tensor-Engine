@@ -1,78 +1,179 @@
-/- A proof-carrying fixed-panel linker. A score leaf supplies a *scalar*
-   in the valued environment, not the exponent stored in g.factor.
-   Resolution is uniform in these scalars; binding them is a separate step. -/
+/- Check a local Code derivation by dataflow. Metadata never selects a program. -/
 import TensorEngine.Core.AdamLinkTerms
 import TensorEngine.Core.AdamCompileRows
 
 namespace TensorEngine.Core.AdamCompile
 namespace Link
+open Term
+deriving instance DecidableEq for Term.Ix, Term.Val
 
-open Rules Term
+variable (k : Kernel) (f : Floor) (t : Valued) (g : Nat → Grade) (j : Nat)
 
-private def candidates (s : Site) (t : Valued) : List Kernel :=
-  match s.xs, s.y with
-  | [.stream _], .heads h d => [.split h d]
-  | [.heads h d], .stream _ => [.join h d]
-  | [.heads h d], .heads j _ =>
-    let ks := [Kernel.norm h d, .expand h d (j/h)]
-    match t.val 2, t.val 4 with
-    | .lit scale, .lit base => .turn h (d/2) scale base :: ks
-    | _, _ => ks
-  | [.heads h d, .heads ..], .scores _ => [.score h d]
-  | [.scores h], .scores _ => [.causal h]
-  | [.scores h, .heads _ d], .heads .. => [.attend h d]
-  | _, _ => []
+private def infer : (n : Node) → Option {d // Rule k f t g j n d}
+  | .input 0 ls => if h : fits k (k.shape (some false)) ls then some ⟨_,.input h⟩ else none
+  | .input 1 ls => if h : fits k (k.shape (some true)) ls then some ⟨_,.input h⟩ else none
+  | .leaf [] =>
+    match h : t.val j with
+    | .lit _ => some ⟨_,.literal h⟩
+    | .factor => some ⟨_,.factor h⟩
+    | .buffer => if e : bufferOK f then some ⟨_,.buffer h e⟩ else none
+    | _ => none
+  | .pred _ _ =>
+    match h : t.val j with
+    | .pred ix => if e : fixedIx k ix then some ⟨_,.pred h e⟩ else none
+    | _ => none
+  | .masked => some ⟨_,.masked⟩
+  | .stop _ a =>
+    if h : (g a).reg || g a == .peak then some ⟨_,.stop h⟩ else none
+  | .move _ [(a,axes,act)] =>
+    if h : (g a).reg ∧ motion k axes act then some ⟨_,.move h.1 h.2⟩ else none
+  | .ein ls args =>
+    if h : (args.all fun a => (g a).reg) ∧ (t.summed ls args).all k.small then
+      some ⟨_,.ein h.1 h.2⟩ else none
+  | .red _ over a true =>
+    if h : t.val j = .how .sum ∧ over.all k.small ∧ (g a).reg then some ⟨_,.sum h.1 h.2.1 h.2.2⟩
+    else match over with
+    | [l] => if h : t.val j = .how .sum ∧ k.small l ∧ g a = .mass then
+        some ⟨_,.den h.1 h.2.1 h.2.2⟩ else none
+    | _ => none
+  | .red _ over a false =>
+    if h : t.val j = .how .mean ∧ over.all k.small ∧ (g a).reg then some ⟨_,.mean h.1 h.2.1 h.2.2⟩
+    else match over with
+    | [l] => if h : t.val j = .how .max ∧ k.small l ∧ (g a).visible then
+        some ⟨_,.max h.1 h.2.1 h.2.2⟩ else none
+    | _ => none
+  | .co _ "add" [a,b] =>
+    if h : (g a).reg ∧ (g b).reg then some ⟨_,.add h.1 h.2⟩ else none
+  | .co _ "mul" [a,b] =>
+    if h : (g a).reg ∧ (g b).reg then some ⟨_,.mul h.1 h.2⟩ else none
+  | .co _ "sub" [a,b] =>
+    if h : (g a).visible ∧ (g b).reg then some ⟨_,.sub h.1 h.2⟩ else none
+  | .co _ "neg" [a] => if h : (g a).reg then some ⟨_,.neg h⟩ else none
+  | .co _ "sq" [a] => if h : (g a).reg then some ⟨_,.sq h⟩ else none
+  | .co _ "rsqrt" [a] => if h : g a = .raised then some ⟨_,.rsqrt h⟩ else none
+  | .co _ "sqrt" [a] => if h : g a = .raised then some ⟨_,.sqrt h⟩ else none
+  | .co ls "div" [a,b] =>
+    if h : (g a).reg ∧ (g b).fixed then some ⟨_,.div h.1 h.2⟩
+    else if h : (g a).reg ∧ g b = .raisedRoot then some ⟨_,.inv h.1 h.2⟩
+    else match hb : t.nd b with
+    | .red _ [l] x true =>
+      if h : g a = .mass ∧ x = a ∧ t.val b = .how .sum ∧ k.small l ∧ l ∈ ls then
+        some ⟨_,.ratio h.1 (h.2.1 ▸ hb) h.2.2.1 h.2.2.2.1 h.2.2.2.2⟩ else none
+    | _ => none
+  | .co _ "pow" [a,b] =>
+    if h : (g a).pos ∧ (g b).fixed then some ⟨_,.pow h.1 h.2⟩ else none
+  | .co _ "sin" [a] => if h : (g a).fixed then some ⟨_,.sin h⟩ else none
+  | .co _ "cos" [a] => if h : (g a).fixed then some ⟨_,.cos h⟩ else none
+  | .co _ "where" [a,b,c] =>
+    if h : (g a).fixed ∧ (g b).reg ∧ (g c).reg then some ⟨_,.select h.1 h.2.1 h.2.2⟩
+    else if h : (g a).fixed ∧ (g b).reg ∧ g c = .hole then some ⟨_,.hide h.1 h.2.1 h.2.2⟩
+    else none
+  | .co _ "exp" [a] => if h : (g a).visible then some ⟨_,.exp h⟩ else none
+  | .co _ "identity" [a] => if h : (g a).reg then some ⟨_,.id h⟩ else none
+  | _ => none
 
-def Kernel.valid : Kernel → Bool
-  | .turn h m _ b => 0 < h && 0 < m && 0 < b
-  | .causal h => 0 < h
-  | .expand h d g => 0 < h && 0 < d && 0 < g
-  | .norm h d | .join h d | .split h d | .score h d | .attend h d => 0 < h && 0 < d
+def check (n : Node) : Bool :=
+  n.operands.all (· < j) && n.labels.Nodup &&
+    (match n with
+    | .masked => true
+    | .co ls _ args => args.all fun a => (t.labelsOf a).all ls.contains
+    | _ => t.nodeOk j) &&
+    (infer k f t g j n).any (·.val == g j)
 
-private def nameOf (t : Valued) (j : Nat) : String :=
-  match (labelOf t.term j).extent with
-  | .dim n => n
-  | _ => ""
+structure Program where
+  grade : Nat → Grade
+  rules : ∀ i, i < t.term.nodes.size → check k f t grade i (t.nd i)
+  root : t.term.root < t.term.nodes.size
+  regular : (grade t.term.root).reg
+  output : fits k k.layout.2 (t.labelsOf t.term.root)
+  slots : ∀ b : Bool, (k.shape (some b) ≠ .fixed 0) →
+    ∃ i < t.term.nodes.size, ∃ ls, t.nd i = .input b.toNat ls
 
-/-- Check the power on every label, not just the first feature of the output. -/
-def powers (axis : String) (s : Site) (t : Valued) : Bool :=
-  let sizes := (Rules.Protocol.str s.g.fields "vd").splitOn ";"
-  sizes.length == t.term.labels.size && (sizes.zip t.term.labels.toList).all fun (v,l) =>
-    match l.extent with
-    | .dim x => !x.isEmpty && (Rules.Protocol.parseMono v).toOption == some [(axis,1)]
-    | .lit _ => v == "1"
-    | _ => v == "_"
+def inputNode (b : Bool) : Node → Bool
+  | .input a _ => a == b.toNat
+  | _ => false
 
-def safe (axis : String) (s : Site) (floor : Rat) (k : Kernel) (t : Valued) : Bool :=
-  k.valid && powers axis s t && 0 < floor &&
-  ["vt","vd","adFloor"].all (fun f => (s.g.fields.filter (·.1 == f)).length ≤ 1) &&
-  s.g.param.isNone && s.g.encs == List.replicate s.xs.length "_" &&
-  match k with
-  | .norm .. => (Cert.rat (Rules.Protocol.str s.g.fields "adFloor")).toOption == some floor &&
-      s.g.factor.isNone
-  | .score .. => s.g.factor == some (some [])
-  | _ => s.g.factor.isNone
+def compile : Except String (Program k f t) := do
+  let mut gs : Array Grade := #[]
+  for i in [:t.term.nodes.size] do
+    let some r := infer k f t (fun j => gs.getD j .plain) i (t.nd i) |
+      throw s!"no local rule at SSA {i}: {repr (t.nd i)} ({repr (t.val i)})"
+    gs := gs.push r.val
+  let G := fun j => gs.getD j .plain
+  let ids := List.range t.term.nodes.size
+  if h : ids.all (fun i => check k f t G i (t.nd i)) then
+    if hr : t.term.root < t.term.nodes.size ∧ (G t.term.root).reg ∧
+        fits k k.layout.2 (t.labelsOf t.term.root) then
+      if hu : [false,true].all (fun b => k.shape (some b) == .fixed 0 ||
+          ids.any (fun i => inputNode b (t.nd i))) then
+        return ⟨G,fun i hi => List.all_eq_true.mp h i (List.mem_range.mpr hi),hr.1,hr.2.1,hr.2.2,by
+          intro b hb
+          have hh := List.all_eq_true.mp hu b (by cases b <;> simp)
+          simp [hb,ids] at hh
+          obtain ⟨i,hi,he⟩ := hh
+          refine ⟨i,hi,?_⟩
+          cases hn : t.nd i <;> simp [hn,inputNode] at he ⊢
+          exact he⟩
+      else throw "missing local input"
+    else throw "unsupported output grade or panel"
+  else throw "invalid local SSA references, label map or node"
 
-structure Match (axis : String) (s : Site) (floor : Rat) where
+theorem Program.rule (p : Program k f t) (hj : j < t.term.nodes.size) :
+    Rule k f t p.grade j (t.nd j) (p.grade j) := by
+  have hh := p.rules j hj
+  simp only [check, Bool.and_eq_true, Option.any_eq_true, beq_iff_eq] at hh
+  obtain ⟨r,_,e⟩ := hh.2
+  exact e ▸ r.property
+
+def scalarUsed (t : Valued) := (List.range t.term.nodes.size).any fun i =>
+  (t.nd i matches .leaf _) && t.val i == .factor
+
+/-- Distinguish literal and runtime contracts, including for a standalone
+    site query that did not come through bindSite. -/
+def floorBound (s : Site) (t : Valued) (floor : Floor) : Bool :=
+  match s.g.fields.lookup "adFloor", floor with
+  | some "runtime", .runtime => true
+  | some v, .fixed q _ => (Cert.rat v).toOption == some q
+  | none, _ => !(List.range t.term.nodes.size).any fun i => match t.nd i with
+    | .co _ "rsqrt" _ | .co _ "sqrt" _ => true
+    | .leaf _ => t.val i == .buffer
+    | _ => false
+  | _, _ => false
+
+def layoutOf (axis : String) (s : Site) (t : Valued) : Except String Kernel := do
+  let vs := ((Rules.Protocol.str s.g.fields "vd").splitOn ";").toArray
+  unless vs.size == t.term.labels.size do throw "vd length"
+  let ax ← vs.mapIdxM (axisOf s t axis)
+  return ⟨fun i => ax.getD i (.fixed 0),s.xs,s.y⟩
+
+structure Match (axis : String) (s : Site) (floor : Floor) where
   kernel : Kernel
-  name : Nat → String
-  source : Netsor.termOf s.g = some (kernel.wire name)
-  shape : (s.xs, s.y) = kernel.layout
-  ok : safe axis s floor kernel (kernel.wire name)
+  vt : Valued
+  source : Netsor.termOf s.g = some vt
+  layout : layoutOf axis s vt = .ok kernel
+  shape : (s.xs,s.y) = kernel.layout
+  factor : s.g.factor = if scalarUsed vt then some (some []) else none
+  bound : floorBound s vt floor
+  program : Program kernel floor vt
 
-def resolve (axis : String) (s : Site) (floor : Rat) : Option (Match axis s floor) :=
+def resolve (axis : String) (s : Site) (floor : Floor) : Except String (Match axis s floor) := do
   match h : Netsor.termOf s.g with
-  | none => none
+  | none => throw "bad vt"
   | some t =>
-    let name := nameOf t
-    (candidates s t).findSome? fun k =>
-      if hl : (s.xs, s.y) = k.layout then
-        if he : t = k.wire name then
-          if hs : safe axis s floor k t then
-            some ⟨k, name, by rw [h,he], hl, he ▸ hs⟩
-          else none
-        else none
-      else none
+    match hk : layoutOf axis s t with
+    | .error msg => throw msg
+    | .ok k =>
+      unless t.vals.size == t.term.nodes.size && s.g.param.isNone &&
+          s.g.encs == List.replicate s.xs.length "_" &&
+          ["vt","vd","adFloor"].all (fun a => (s.g.fields.filter (·.1 == a)).length ≤ 1) do
+        throw "local valuation, parameter or encoding"
+      if hsh : (s.xs,s.y) = k.layout then
+        if hf : s.g.factor = (if scalarUsed t then some (some []) else none) then
+          if hb : floorBound s t floor then
+            return ⟨k,t,h,hk,hsh,hf,hb,← compile k floor t⟩
+          else throw "missing or conflicting adFloor"
+        else throw "nonconstant or missing factor"
+      else throw "inconsistent shape"
 
 /-- Extents to tile on the width ray. A head count itself must divide into
     whole bundles, including at the unexpanded input of a repeat. -/
@@ -86,7 +187,7 @@ def extents (p : Plan) : List Nat :=
 def blockWidth (p : Plan) := (extents p).foldr Nat.gcd 0
 
 def resolved (axis : String) (l : Layer) :=
-  (headKind l).isSome && (resolve axis l.toSite l.floor).isSome
+  (headKind l).isSome && (resolve axis l.toSite l.floor).toOption.isSome
 
 end Link
 
@@ -102,7 +203,10 @@ def link (axis : String) (p : Plan) : Except String (Linked axis) := do
   if hb : 0 < p.run.seq ∧ p.run.ids.size % p.run.seq = 0 then
     match h : missingWith p (Link.resolved axis) with
     | none => return ⟨p,h,hb⟩
-    | some i => throw (atOp i p.layers[i].g "unmatched valued bundle or layout")
+    | some i =>
+      let l := p.layers[i]
+      let .error why := Link.resolve axis l.toSite l.floor | throw "internal: resolved"
+      throw (atOp i l.g why)
   else throw "bad batch layout"
 
 def compileLinked (c : Cert.Cert) : Except String (Linked c.axis) :=
@@ -119,8 +223,11 @@ def Linked.origin {c : Cert.Cert} {b : Linked c.axis} (ok : compileLinked c = .o
       change link c.axis p = .ok b at ok
       unfold link at ok
       split at ok
-      · split at ok <;> cases ok
-        rfl
+      · split at ok
+        · cases ok
+          rfl
+        · dsimp only at ok
+          split at ok <;> cases ok
       · cases ok)
 
 /-- For a concrete (not universally quantified) network, require the
@@ -130,7 +237,9 @@ def Link.multiplier (l : Layer) : Option Rat := do
   if (headKind l).isSome && l.g.factor.isSome then
     let [(_,v)] := l.g.fields.filter (·.1 == "adFactor") | none
     (Cert.rat v).toOption
-  else return 0
+  else
+    guard (l.g.fields.lookup "adFactor").isNone
+    return 0
 
 structure Bound (axis : String) extends Linked axis where
   supplied : ∀ i : plan.Key, (Link.multiplier (plan.layer i)).isSome
@@ -144,7 +253,7 @@ def bindFactors {axis : String} (b : Linked axis) : Except String (Bound axis) :
   | none => .ok ⟨b,fun i => by
       have hh := List.find?_eq_none.mp h i (by simp)
       simpa [Option.isSome_iff_ne_none] using hh⟩
-  | some i => .error (atOp i (b.plan.layer i).g "missing, duplicate or invalid bound adFactor")
+  | some i => .error (atOp i (b.plan.layer i).g "missing, stray, duplicate or invalid bound adFactor")
 
 def compileBound (c : Cert.Cert) := (compileLinked c).bind bindFactors
 
