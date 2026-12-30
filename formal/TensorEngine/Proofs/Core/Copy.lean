@@ -341,8 +341,9 @@ theorem inside_sound {lo hi : ℚ} (ok : inside lo hi) (n : ℕ)
   omega
 
 /-- A restriction cannot reuse a two-coordinate witness. A pure
-    reindexing keeps pointwise certificates on the selected entry,
-    and a total only on an axis carried intact by the index map. -/
+    reindexing keeps pointwise certificates on the selected entry.
+    A surviving total belongs to the supplied kept list; the projection
+    must ensure those labels really carry whole fibres. -/
 theorem move_sound {out : Path} {inserts : Bool} {kept : List Nat}
     (ok : move p inserts kept = some out) (read : inserts = false → Models p x) :
     p.contrast = false ∧ Models out x ∧

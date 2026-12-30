@@ -392,8 +392,10 @@ def guard_reductions(graph, routes, copies, zero, shared):
             roots[t] = _reply(f"route source {dense} {dense}")
     fixed = zero | graph.fixed_inits
     for p in graph.params.values():
-        # A normal draw here is the independent-entry init contract, not
-        # merely marginal sign symmetry. All uses share the same assignment.
+        # As in the derivation, assume ordinary independent-entry draws
+        # (default Gaussian, with joint support at zero and positive entries).
+        # The graph does not certify that support for alternate executors
+        # such as orthogonal init. Sign symmetry alone would not suffice.
         law = parameter_law(p.init_use) if p.init_use is not None and p.name not in fixed else None
         if p.name in shared and law == "const":
             q = p.init_constant if p.init_constant is not None else 1.
