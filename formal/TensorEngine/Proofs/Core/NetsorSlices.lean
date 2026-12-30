@@ -348,7 +348,7 @@ theorem v_pin (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (s : Nat) :
   have hls : t.labelsOf k = (t.nd k).labels := rfl
   revert h IH hls
   unfold Valued.step
-  cases hn : t.nd k <;> intro h IH hls <;> first | exact False.elim h | skip
+  cases hn : t.nd k <;> intro IH h hls <;> first | exact False.elim h | skip
   case input i ls =>
     simp only [Node.labels] at hls
     simp only [pinEnv]
@@ -392,7 +392,7 @@ theorem send_pin (hU : Unsummed t l) (ht : t.evaluable) {n : Nat} (hn : n < t.te
   have h := hU n hn
   revert h hops
   unfold Valued.send
-  cases hk : t.nd n <;> intro h hops <;> first | exact False.elim h | skip
+  cases hk : t.nd n <;> intro hops h <;> first | exact False.elim h | skip
   case ein ls args =>
     have hd' := hd (tracked_of (fun _ he => by simp [hk] at he) fun _ _ _ _ he => by simp [hk] at he)
     refine forall₂_map _ fun ⟨a, os⟩ hx => ⟨rfl, fun ha c => ?_⟩
