@@ -221,16 +221,33 @@ def _recording():
 
 def _affects(edit, revision, record):
     parent = os.path.dirname(edit) or "."
-    return any(revision > first and (name in (edit, parent) or name.startswith(edit + "/"))
+    return any((revision == -1 or revision > first) and (name in (edit, parent) or name.startswith(edit + "/"))
                for name, first in record.observed.items())
 
 
-def _editing(path, descriptor=False):
+def _editing(path, descriptor=False, *, writable=False):
     """A temporary change is invisible at pause, but can change the cold branch of a memo.
     Include parent listings and descendants. Unresolvable writes and hard links may alias any input."""
     global _revision
     if read_stamp._own.get():
         return
+    if not (_stack or _loading or _collecting) and threading.get_ident() == _collector:
+        # The runner establishes its configuration (e.g. locks and atomically
+        # refreshes the compiler record) before collection. Still stamp and
+        # revalidate reads; no unit or cache fill spans these setup writes.
+        frame = sys._getframe(1)
+        while frame:
+            if frame.f_globals.get("__name__") in MACHINERY and frame.f_code.co_name == "pytest_configure":
+                return
+            frame = frame.f_back
+    if isinstance(path, int):
+        try:
+            path = os.readlink(f"/proc/self/fd/{path}")
+        except OSError:
+            pass     # unresolvable: handle below
+        else:
+            if not os.path.isabs(path):
+                return     # pipe or socket
     uncertain = not isinstance(path, (str, bytes, os.PathLike))
     if not uncertain:
         path = os.fsdecode(path)
@@ -249,7 +266,10 @@ def _editing(path, descriptor=False):
         if name := _relative(source):
             _revision += 1
             for record in _recording():
-                record.edits[name] = _revision
+                # There is no matching audited close: an open writer may write again
+                # after any subsequent fill, even without reopening the file.
+                if writable or record.edits.get(name) != -1:
+                    record.edits[name] = -1 if writable else _revision
                 if _affects(name, _revision, record):
                     record.complete = False
 
@@ -287,7 +307,7 @@ def _children(event, args) -> None:
                 record.directories.add(args[0])
         return
     if event == "open" and args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC):
-        _editing(args[0], args[1] is None)
+        _editing(args[0], args[1] is None, writable=True)
         return
     if event in ("os.rename", "os.link"):
         _editing(args[0], args[2] != -1)

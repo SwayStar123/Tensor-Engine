@@ -485,11 +485,8 @@ def replacements(tmp_path, monkeypatch):
             absent(directory / "absent")
 
 
-def load_helper(tmp_path, monkeypatch):
-    import importlib
-    import tests
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+def stage_helper():
+    """Create the source and input before the unit that imports them (no writer in that unit)."""
     folder = tempfile.TemporaryDirectory(dir=read_stamp.REPO)
     path = Path(folder.name) / "late_helper.py"
     path.with_name("input").write_text("a")
@@ -497,6 +494,14 @@ def load_helper(tmp_path, monkeypatch):
                     "data = File(Path(__file__).with_name('input'))\ntable = {data: data.path.read_text()}\n"
                     "enabled = False\nassert derive_cache.wrap(compute)(Input()) > 0\nenabled = True\n"
                     "def read(x): return table[x] if x in table else x.path.read_text()\n")
+    return folder
+
+
+def load_helper(folder, tmp_path, monkeypatch):
+    import importlib
+    import tests
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     monkeypatch.setattr(tests, "__path__", [folder.name, *tests.__path__])
     module = importlib.import_module("tests.late_helper")
     module.folder = folder
