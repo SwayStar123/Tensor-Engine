@@ -389,6 +389,17 @@ lemma cotangent_eq (op : Binary) (x y : Fn) :
     realBinary (cotangentOp op) x y = some (fun z => x z * y z) := by
   cases op <;> simp [realBinary, cotangentOp, maskMul_eq]
 
+lemma leftAction_eq {op : Binary} {a b : Factor} (r : Nat) (f : Nat → Fn)
+    (hp : partials op i j k = some (a,b)) :
+    (leftAction op r j a).real f =
+      (a.real f).bind (fun m => some fun z => f r z * m z) := by
+  cases op
+  case div =>
+    cases hp
+    simp only [leftAction, Factor.real, realBinary, Option.bind_some, inverse]
+    split <;> simp
+  all_goals simp only [leftAction, Factor.real, Option.bind_some, cotangent_eq]
+
 lemma unaryCotangent_eq (op : Unary) (x y : Fn) :
     realBinary (unaryCotangentOp op) x y = some (fun z => x z * y z) := by
   cases op <;> try rfl
@@ -441,8 +452,10 @@ lemma Tape.pull_sound {c : Code} {v : List Code}
     obtain ⟨⟨a,b⟩,hp',rfl⟩ := he
     obtain ⟨hp,y,hy,hy'⟩ := send_sound hu
     obtain ⟨_,x,hx,hx'⟩ := send_sound hp
+    rw [leftAction_eq r f hp'] at hx
+    simp only [Option.bind_eq_some_iff, Option.some.injEq] at hx
     simp only [Factor.real, Option.bind_some, cotangent_eq, Option.bind_eq_some_iff,
-      Option.some.injEq] at hx hy
+      Option.some.injEq] at hy
     obtain ⟨l',hl',rfl⟩ := hx
     obtain ⟨r',hr',rfl⟩ := hy
     have H := partials_sound (z := z) hc.2.2 hp' hl' hr' (tangent v l f z i) (tangent v l f z j)

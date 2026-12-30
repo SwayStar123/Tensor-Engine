@@ -521,6 +521,12 @@ def unaryCotangentOp : Unary → Binary
   | .natPow 0 => .maskMul
   | _ => .mul
 
+/-- Divide the incoming cotangent itself, not a pre-rounded reciprocal. -/
+def leftAction (op : Binary) (r j : Nat) (a : Factor) : Factor :=
+  match op with
+  | .div => .two .div (.ref r) (.ref j)
+  | _ => .two (cotangentOp op) (.ref r) a
+
 def Tape.pull (t : Tape) (k : Nat) (c : Code) : Option Tape := do
   let r ← t.bars[k+1]?.join
   match c with
@@ -531,8 +537,7 @@ def Tape.pull (t : Tape) (k : Nat) (c : Code) : Option Tape := do
     return t.send (i+1) (.two (unaryCotangentOp op) (.ref r) a)
   | .binary op i j =>
     let (a,b) ← partials op i j k
-    let prod := cotangentOp op
-    return (t.send (i+1) (.two prod (.ref r) a)).send (j+1) (.two prod (.ref r) b)
+    return (t.send (i+1) (leftAction op r j a)).send (j+1) (.two (cotangentOp op) (.ref r) b)
 
 def activity : Algebra Bool :=
   ⟨true, fun _ => false, fun _ a => some a, fun _ a b => some (a || b)⟩
@@ -632,12 +637,12 @@ def action (p : List Code) : Option (Option Line × Option Rat) := do
     independently of the rows it multiplies, a reused one cannot. -/
 inductive Carrier
   | draw (random zero mapped tied restricted linear : Bool)
-  | transport (inputs : List (Nat × Bool))
+  | transport (nonzero : Bool) (inputs : List (Nat × Bool))
 
 def Carrier.check (st : Array Bool) : Carrier → Bool
   | .draw r z m t b l => r && !z && !m && !t && !b && l
-  | .transport [(i, true)] => st[i]?.getD false
-  | .transport _ => false
+  | .transport true [(i, true)] => st[i]?.getD false
+  | .transport _ _ => false
 
 /-- Extend the verified table at a compact frontier of already processed parents. -/
 def carriers (prior : Array Bool) (cs : List Carrier) :=
@@ -662,7 +667,9 @@ open Protocol
 def readCarrier : Parser Carrier := do
   match ← token with
   | "d" => return .draw (← flag) (← flag) (← flag) (← flag) (← flag) (← flag)
-  | "t" => return .transport (← repeatP (Prod.mk <$> nat <*> flag) (← nat))
+  | "t" =>
+    let nz ← flag
+    return .transport nz (← repeatP (Prod.mk <$> nat <*> flag) (← nat))
   | _ => throw "invalid chart carrier"
 
 def runCarrier : Parser String := do

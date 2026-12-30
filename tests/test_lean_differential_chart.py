@@ -108,7 +108,25 @@ def test_zero_power_masks_an_overflowing_extremum_cotangent():
     torch.testing.assert_close(_check_pullbacks(expr, x), x.new_tensor([0., 0., 48.]))
 
 
+def test_computed_zero_exponent_masks_the_general_adjoint():
+    x = torch.tensor([0.], dtype=torch.float64, requires_grad=True)
+    arg = co("pow", X, co("sub", q(1), q(1)))
+    d = Defn(co("min", co("sub", arg, q(1)), X))
+    ctx = SimpleNamespace(dtype=x.dtype)
+    actual = interpret(Defn(adjoint(d)[0]), None, [x], None, ctx, seed=torch.ones_like(x))
+    expected, = torch.autograd.grad(interpret(d, None, [x], None, ctx).sum(), x)
+    torch.testing.assert_close(actual, expected)
+
+
+def test_extremum_pullback_divides_before_cancellation():
+    x = torch.tensor([11.], dtype=torch.float16, requires_grad=True)
+    quotient = co("div", co("max", X, q(0)), q(11))
+    expr = co("mul", q(256), co("sub", co("mul", q(11), quotient), X))
+    assert _check_pullbacks(expr, x).item() == 0
+
+
 def test_extremum_masks_a_losing_infinite_tangent():
+    """Forward action of the reverse partials (autograd.functional, not native forward AD)."""
     x = torch.tensor([-1., 1.], dtype=torch.float16)
     seed = torch.full_like(x, 40000.)
     ctx = SimpleNamespace(dtype=x.dtype)

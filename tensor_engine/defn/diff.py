@@ -16,16 +16,20 @@ def _literal(x):
 
 def partial(t: Co, i: int, *, seed=None):
     """The multiplier alone, or the factors applying it to a tangent or cotangent."""
-    from .canonical import number
+    if t.fn == "div" and not i:
+        return co("div", _literal(1), t.args[1]) if seed is None else (co("div", seed, t.args[1]),)
+    if t.fn == "pow" and not i:
+        x, exponent = t.args
+        slope = co("mul", exponent, co("pow", x, co("sub", exponent, _literal(1))))
+        result = slope if seed is None else co("mul", seed, slope)
+        masked = co("where", co("equal", exponent, _literal(0)), _literal(0), result)
+        return masked if seed is None else (masked,)
     if t.fn in ("max", "min"):
         p = co("share", t.args[i], t.args[1 - i], attr=t.fn)
-    elif t.fn == "pow" and not i and number(t.args[1]) == 0:
-        p = _literal(0)
-    else:
-        p = _multiplier(t, i)
-        return p if seed is None or p is None else (seed, p)
-    # Mask before contracting any broadcast axes, even for an infinite seed.
-    return p if seed is None else (co("mask_mul", seed, p),)
+        # Mask before contracting any broadcast axes, even for an infinite seed.
+        return p if seed is None else (co("mask_mul", seed, p),)
+    p = _multiplier(t, i)
+    return p if seed is None or p is None else (seed, p)
 
 
 def _multiplier(t, i):
@@ -36,11 +40,9 @@ def _multiplier(t, i):
     if fn == "mul":
         return args[1 - i]
     if fn == "div":
-        return co("div", co("neg", t) if i else _literal(1), args[1])
+        return co("div", co("neg", t), args[1])
     if fn == "pow":
-        if i:
-            return co("mul", t, co("log", x))
-        return co("mul", args[1], co("pow", x, co("sub", args[1], _literal(1))))
+        return co("mul", t, co("log", x))
     if fn == "where":
         return co("where", x, _literal(int(i == 1)), _literal(int(i == 2)))
     if fn in ("add", "sub", "neg", "identity"):

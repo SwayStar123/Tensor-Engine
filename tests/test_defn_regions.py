@@ -272,6 +272,14 @@ def test_envelope_support_survives_linear_changes_of_coordinates():
     assert _coefficients(g, y) == _coefficients(ref, ref.offset(scaled_ref, "offset", value=1.))
 
 
+def test_envelope_cannot_take_support_through_a_zero_map():
+    g, h, x = _lift()
+    zero = g.scale(h, Mono(), base_factor=0.)
+    out = co("max", co("sub", x, c(1)), c(0))
+    with pytest.raises(DerivationError, match="support across a flat"):
+        _coefficients(g, g.define(t.Defn(out), [zero], "dead"))
+
+
 def test_envelope_support_requires_a_fresh_draw():
     g = Graph()
     d = g.dim("d", base_size=1)

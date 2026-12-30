@@ -198,6 +198,20 @@ def _support(out, result, tangent, side, name):
                   + "; ".join(details))
 
 
+def _nonzero_transport(op):
+    """Only certified nonzero coordinate scales carry conditional full support."""
+    from ..primitives import of
+    from . import bounds, pointwise
+    from .memo import term_for
+    d = term_for(of(op), op)
+    if d is None or not pointwise.same_coordinates(d.out):
+        return False
+    if bounds.known_scale(op, d.out):
+        return True
+    line, _ = action(d.out)
+    return line is not None and bounds.fixed_scalar(line[0])
+
+
 def _carrier(x):
     """Stop at draw boundaries. A draw's effective zero flag belongs to this initialization only."""
     from .. import provenance
@@ -221,7 +235,7 @@ def _carrier(x):
                                          p.tied or p.depth_tied, p.ball is not None, PARAM in linear))
             else:
                 edges = (f"{ids[t.producer]} {int(i in linear)}" for i, t in enumerate(op.inputs))
-                sites.append("t " + _list(edges))
+                sites.append(f"t {int(_nonzero_transport(op))} {_list(edges)}")
             ids[op] = len(ids)
         prefix = _list(known[parent] for parent in prior)
         reply = core.ask(f"chart.carrier {prefix} {_list(sites)}")

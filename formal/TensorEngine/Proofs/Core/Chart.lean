@@ -511,7 +511,7 @@ theorem action_sound {p : List Code} {m : Option Line} {d : Option Rat} (h : act
     point backwards to a certified site, not merely assert a predecessor bit. -/
 inductive Carried (cs : List Carrier) : Nat → Prop
   | draw {i} (h : cs[i]? = some (.draw true false false false false true)) : Carried cs i
-  | linear {i j} (h : cs[i]? = some (.transport [(j, true)])) (earlier : j < i)
+  | linear {i j} (h : cs[i]? = some (.transport true [(j, true)])) (earlier : j < i)
       (source : Carried cs j) : Carried cs i
 
 lemma Carried.append {cs : List Carrier} {i : Nat} (h : Carried cs i) (c : Carrier) :
@@ -528,7 +528,7 @@ lemma Carried.lt {cs : List Carrier} {i : Nat} (h : Carried cs i) : i < cs.lengt
 
 def Carrier.rename (ρ : Nat → Nat) : Carrier → Carrier
   | .draw r z m t b l => .draw r z m t b l
-  | .transport inputs => .transport (inputs.map fun (j, b) => (ρ j, b))
+  | .transport nz inputs => .transport nz (inputs.map fun (j, b) => (ρ j, b))
 
 lemma Carrier.step {cs : List Carrier} {st : Array Bool} {ρ : Nat → Nat}
     (ih : ∀ i, st[i]? = some true → Carried cs (ρ i))
@@ -538,7 +538,9 @@ lemma Carrier.step {cs : List Carrier} {st : Array Bool} {ρ : Nat → Nat}
     simp [Carrier.check] at ok
     obtain ⟨⟨⟨⟨⟨rfl,rfl⟩,rfl⟩,rfl⟩,rfl⟩,rfl⟩ := ok
     exact .draw (by simp [rename])
-  | transport inputs =>
+  | transport nz inputs =>
+    cases nz
+    · simp [Carrier.check] at ok
     rcases inputs with _|⟨⟨j,b⟩,rest⟩
     · simp [Carrier.check] at ok
     cases rest <;> cases b <;> simp [Carrier.check] at ok
