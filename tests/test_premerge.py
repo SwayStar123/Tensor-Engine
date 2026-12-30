@@ -212,6 +212,30 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     assert "tests/slope_null.py" in one and "tests/slope_null.py" in three
 
 
+def test_map_mode_under_the_suite_conftest_records_caches_a_unit_shares(tmp_path):
+    """Under the suite's conftest (which freezes survivors and clears `tests.cached` at each module's end), a unit
+    hitting a module-level cache that a unit of an earlier module filled, and a `tests.cached` cache that another unit
+    of its module filled, records what filling each executed; the unit running at the clear gains no hit from it."""
+    suite = tmp_path / "suite"
+    (suite / "tests").mkdir(parents=True)
+    (suite / "memo.py").write_text("import functools\nfrom tests import cached, slope_null, sweep_context\n\n"
+                                   "slope = functools.cache(slope_null.log_slope)\n"
+                                   "context = cached.cache(lambda: sweep_context.SweepContext())\n")
+    slope = "    assert slope((1.0, 2.0), (1.0, 2.0)) > 0\n"
+    (suite / "test_fill.py").write_text("from memo import slope\n\n\ndef test_fill():\n" + slope)
+    (suite / "tests" / "test_lineage.py").write_text(     # a `schedule.PER_TEST` file: a unit per test
+        "from memo import context, slope\n\n\ndef test_fill():\n    assert context() is not None\n\n\n"
+        "def test_hit():\n    assert context() is not None\n" + slope + "\n\ndef test_last():\n    pass\n")
+    records = tmp_path / "records"
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.conftest",
+                           "-p", "tests.map_mode", "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO,
+                          text=True, capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
+    assert done.returncode == 0, done.stdout + done.stderr
+    units = premerge.build(records, "sha")["units"]
+    assert "tests/sweep_context.py" not in units["test_fill.py"] + units["tests/test_lineage.py::test_last"]
+    assert {"tests/slope_null.py", "tests/sweep_context.py"} <= set(units["tests/test_lineage.py::test_hit"])
+
+
 def test_a_read_outside_any_unit_is_its_reading_modules(monkeypatch):
     from tests import map_mode
     monkeypatch.setattr(map_mode, "_import_reads", {})
