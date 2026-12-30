@@ -2103,7 +2103,7 @@ def _zero_bias_cert(fault: str | None, drop: tuple[str, ...] = ()) -> certificat
         key, value = fault.split("=")
         def planted(line: str) -> str:     # a drawn law's stored law is a draw
             line = re.sub(rf" {key}=\S+", f" {fault}", line, count=1)
-            return line.replace(" store=const ", " store=normal ") if key == "law" else line
+            return re.sub(r" store=\S+", " store=normal", line, count=1) if key == "law" else line
         lines = [planted(line) if line.startswith("op ") and " kind=bias " in line else line for line in lines]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     return certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
