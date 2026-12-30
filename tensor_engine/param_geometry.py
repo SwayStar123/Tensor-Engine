@@ -105,15 +105,20 @@ def step_positions(graph, *, stated: list[Stated] | None = None) -> frozenset[st
     activation, whatever its later readers do. For parameter sharing alone require all
     readers to establish a paired feature, under the trainer convention `PAIRED_FEATURES`.
     """
+    from .defn.copy import broadcasts
     from .primitives import of
-    from .provenance import broadcast_axes
+    from .provenance import broadcast_axes, member_axes
 
     if not core.available():
         return None
     tokens, indirect, broadcast = set(graph.positions.axes | graph.counts.seq.axes), set(), set()
     for op in graph.ops:
-        for k in of(op).copy_axes(op, repeated=True):
-            indirect.update(op.output.dims[k].size.axes)
+        for k, source in broadcasts(op, structural.term_for(of(op), op)):
+            size = op.output.dims[k].size
+            if source is not None:        # a packed repetition adds only its copy digit
+                i, j = source
+                size -= op.inputs[i].dims[j].size
+            indirect.update(size.axes)
         if op.param is not None or len(op.inputs) > 1:
             try:
                 linked = _links(op)
@@ -134,11 +139,16 @@ def step_positions(graph, *, stated: list[Stated] | None = None) -> frozenset[st
             return None
         uses = step_uses(op, graph)[0]
         if op.param is not None:
+            for k in member_axes(op, linked):
+                indirect.update(op.output.dims[k].size.axes)
             for k in broadcast_axes(op, linked):
                 uses -= op.output.dims[k].size
                 broadcast.add((op.output, k))
         tokens |= uses.axes
-    if indirect - tokens:
+    # D / B already accounts for one batch factor, not also a repeat growing with B.
+    repeats = indirect | graph.positions.axes | graph.counts.seq.axes | {
+        a for t, k in broadcast for a in t.dims[k].size.axes}
+    if indirect - tokens or "batch" in repeats:
         return None
     pending = {(t, k) for t, k in broadcast if t.dims[k].size.axes - tokens}
     if pending:
@@ -194,7 +204,7 @@ def _data_dims(graph) -> set:
     data = {dim for t in graph.tensors.values() if t.producer is None for dim in t.dims}
     for op in graph.ops:
         dims = {dim for t in op.inputs for dim in t.dims}
-        if op.param is None and dims & data - set(op.output.dims):
+        if op.param is None and (dims & data) - set(op.output.dims):
             data |= set(op.output.dims) - dims
     return data
 

@@ -350,7 +350,7 @@ class Rule:
     one_minus_beta1: Mono | Envelope | Undetermined | None = ONE
     one_minus_beta2: Mono | Envelope | Undetermined | None = ONE
     exposure: Exposure = field(default_factory=Exposure, kw_only=True)
-    # the axes the run's tokens per optimizer step grow along (`param_geometry.step_positions`); None: not rendered
+    # the axes the run's tokens per optimizer step grow along (`param_geometry.step_positions`); None: unknown
     step_positions: frozenset[str] | None = field(default=None, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     deduplicated: tuple[Deduplicated, ...] = field(default=(), kw_only=True)    # dropped beside a parent in ``assumes``

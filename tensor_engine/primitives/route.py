@@ -607,17 +607,17 @@ Steps = Run | Fraction | tuple[Fraction, Fraction] | None     # `SelectionTail.r
 def executed_steps(reference, target, steps: Steps,
                    positions: Collection[str] | None) -> tuple[Fraction, Fraction] | str:
     """The executed steps of the builds at ``reference`` and ``target`` from ``steps`` (`SelectionTail.refusal`), or
-    why they are not known. ``positions``: the axes the positions per step grow along (None: not known, so any axis
-    off D / B), whose move a Run or a bare T does not see."""
+    why they are not known. ``positions``: the axes of growth per step. Only a known batch factor is already
+    counted in D / B. Unknown growth may overlap even a training axis."""
     if steps is None:
         return "the run's steps are not declared (base_steps)"
     if isinstance(steps, tuple):
         return Fraction(steps[0]), Fraction(steps[1])
     axes = set(reference) | set(target) if positions is None else positions
-    if per_step := sorted(axis for axis in axes if axis not in dict(RUN_STEPS)
+    if per_step := sorted(axis for axis in axes if (positions is None or axis != "batch")
                           and _moves(reference, target, ((axis, Fraction(1)),))):
         return (f"the run's steps at the target are not derived: its tokens per optimizer step "
-                f"{'may move' if positions is None else 'move'} along {per_step}, not the batch (declare each "
+                f"{'may move' if positions is None else 'move'} along {per_step} beyond D / B (declare each "
                 "build's steps)")
     if not isinstance(steps, Run):      # a bare T: the same D / B executes the same steps under any rule
         if _moves(reference, target, RUN_STEPS):
