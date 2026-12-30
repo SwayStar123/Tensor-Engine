@@ -64,11 +64,12 @@ def test_profile_requires_a_derivative_at_every_real_input():
 def test_factored_slope_matches_autograd_including_the_removable_kink():
     arg = co("mul", q(2), X)
     gate = co("reciprocal", co("add", q(1), co("abs", arg)))
-    _, slope = core.chart_profile(co("mul", gate, X), False, False)
+    _, slope, reverse = core.chart_profile(co("mul", gate, X), False, False)
     x = torch.tensor([-1., 0., 2.], dtype=torch.float64, requires_grad=True)
     expected, = torch.autograd.grad((x / (1 + (2*x).abs())).sum(), x)
-    actual = interpret(Defn(slope), None, [x], None, SimpleNamespace(dtype=x.dtype))
-    torch.testing.assert_close(actual, expected)
+    for tape in (slope, reverse):
+        actual = interpret(Defn(tape), None, [x], None, SimpleNamespace(dtype=x.dtype))
+        torch.testing.assert_close(actual, expected)
 
 
 def test_quadrature_and_decoder_share_the_scalar_vocabulary():

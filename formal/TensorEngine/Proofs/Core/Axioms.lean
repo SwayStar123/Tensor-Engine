@@ -169,6 +169,7 @@ namespace TensorEngine.Core
 #print axioms Chart.action_sound
 #print axioms Chart.profile_sound
 #print axioms Chart.derivative_sound
+#print axioms Chart.reverseSlope_sound
 #print axioms Chart.localSlope_sound
 #print axioms Chart.reflection
 #print axioms ScalarMap.multiple_sound

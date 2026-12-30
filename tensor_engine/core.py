@@ -966,7 +966,7 @@ class Profile:
 
 @verified(lambda out, positive, negative, rounded=None: None)
 def chart_profile(out, positive, negative, rounded=None):
-    """The certified profile and its reverse tape. Rounded arithmetic can only veto a reply."""
+    """Certified profile, analytic slope, and a separate reverse precision veto if needed."""
     from .defn.term import Const, co, walk
 
     value = _chart_nodes(out)
@@ -983,19 +983,28 @@ def chart_profile(out, positive, negative, rounded=None):
         return None if n == "_" else Fraction(int(n, 0), int(next(tokens), 0))
 
     result = Profile(next(tokens), _read_fraction(tokens), _read_fraction(tokens), outer(), outer())
-    slots = list(walk(out))
-    for _ in range(int(next(tokens))):
-        fn = next(tokens)
-        if fn == "q":
-            node = Const((), _read_fraction(tokens))
-        elif fn == "pow":
-            node = co(fn, slots[int(next(tokens))], Const((), _read_fraction(tokens)))
-        else:
-            node = co(fn, *(slots[int(next(tokens))] for _ in range(int(next(tokens)))))
-        slots.append(node)
-    if next(tokens, None) is not None:
+
+    def tape():
+        size = int(next(tokens))
+        if not size:
+            return None
+        slots = list(walk(out))
+        for _ in range(size):
+            fn = next(tokens)
+            if fn == "q":
+                node = Const((), _read_fraction(tokens))
+            elif fn == "pow":
+                node = co(fn, slots[int(next(tokens))], Const((), _read_fraction(tokens)))
+            else:
+                args = [slots[int(next(tokens))] for _ in range(int(next(tokens)))]
+                node = co("slope", *args, attr=("abs", None)) if fn == "sign" else co(fn, *args)
+            slots.append(node)
+        return slots[-1]
+
+    slope, reverse = tape(), tape()
+    if slope is None or next(tokens, None) is not None:
         raise CoreError("invalid scalar profile reply")
-    return result, slots[-1]
+    return result, slope, reverse
 
 
 @verified(lambda expr, s: None)

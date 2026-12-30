@@ -261,7 +261,34 @@ lemma Tape.send_sound {a : Factor} (h : Runs reals f (t.send i a).program) :
   simp only [mass, w, add_mul, Finset.sum_add_distrib, ite_mul, zero_mul,
     Finset.sum_ite_eq', Finset.mem_range, Nat.lt_succ_of_le hi, ite_true]
 
-lemma Tape.pull_before {c : Code} (h : t.pull k c = some u) (hu : Runs reals f u.program) :
+variable {veto : Bool}
+
+def Regular (v : List Code) (f : Nat → Fn) (z : ℝ) :=
+  ∀ (k i : Nat), v[k]? = some (.unary (.rect true) i) → f i z ≠ 0
+
+lemma pullFactor_sound {op : Unary} {a : Factor} {y m : Fn}
+    (hy : realUnary op (f i) = some y) (hk : f k = y)
+    (he : pullFactor veto op i k = some a) (hm : a.real f = some m)
+    (hd : DifferentiableAt ℝ (f i) z)
+    (hr : veto → op = .rect true → f i z ≠ 0) :
+    HasDerivAt y (m z * deriv (f i) z) z := by
+  unfold pullFactor at he
+  split_ifs at he
+  next h =>
+    obtain ⟨hv,hop⟩ := Bool.and_eq_true_iff.mp h
+    have eq : op = .rect true := by
+      split at hop
+      · rfl
+      contradiction
+    have hn := hr hv eq
+    subst op
+    cases he
+    cases hy
+    cases hm
+    exact (Interval.abs_deriv hn).comp z hd.hasDerivAt
+  exact localSlope_sound hy hk he hm hd
+
+lemma Tape.pull_before {c : Code} (h : t.pull k c veto = some u) (hu : Runs reals f u.program) :
     Runs reals f t.program ∧ u.bars.size = t.bars.size := by
   obtain ⟨r,_,he⟩ := Option.bind_eq_some_iff.mp h
   cases c <;> simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he
@@ -274,8 +301,9 @@ lemma Tape.pull_before {c : Code} (h : t.pull k c = some u) (hu : Runs reals f u
   · subst u
     exact ⟨(send_sound (send_sound hu).1).1, by simp⟩
 
-lemma Tape.pull_sound {c : Code} (h : t.pull k c = some u) (hu : Runs reals f u.program)
+lemma Tape.pull_sound {c : Code} (h : t.pull k c veto = some u) (hu : Runs reals f u.program)
     (hs : k < t.bars.size) (hc : Reads reals f k c)
+    (hrg : veto → ∀ i, c = .unary (.rect true) i → f i z ≠ 0)
     (hd : ∀ i, i < k → DifferentiableAt ℝ (f i) z) :
     DifferentiableAt ℝ (f k) z ∧ u.mass f z k = t.mass f z (k+1) := by
   obtain ⟨r,hr,he⟩ := Option.bind_eq_some_iff.mp h
@@ -298,7 +326,8 @@ lemma Tape.pull_sound {c : Code} (h : t.pull k c = some u) (hu : Runs reals f u.
     simp only [Factor.real, Option.bind_some, realBinary, Option.bind_eq_some_iff,
       Option.some.injEq] at hx
     obtain ⟨m,hm,rfl⟩ := hx
-    have H := localSlope_sound hc.2 rfl ha hm (hd i hc.1)
+    have H := pullFactor_sound hc.2 rfl ha hm (hd i hc.1)
+      (fun hv eq => hrg hv i (by rw [eq]))
     rw [hx' z k hc.1 hs, H.deriv, velocity]
     exact ⟨H.differentiableAt, by ring⟩
   case binary op i j =>
@@ -353,25 +382,25 @@ lemma inactive {c : Code} (hl : Reads activity l k c) (hf : Reads reals f k c)
 lemma sweep_sound {v cs : List Code} (hv : Runs activity l v.toArray)
     (hp : ∀ j c, cs[j]? = some c → v[k+j]? = some c)
     (hn : k + cs.length = v.length)
-    (he : sweep (table activity v) cs k (seed v) = some t)
+    (he : sweep veto (table activity v) cs k (seed v) = some t)
     (ht : Runs reals f t.program) :
     Runs reals f (seed v).program ∧ t.bars.size = v.length+1 ∧
-    (Smooth f l z k → Smooth f l z v.length ∧ t.mass f z k = (seed v).mass f z v.length) := by
+    ((veto → Regular v f z) → Smooth f l z k → Smooth f l z v.length ∧ t.mass f z k = (seed v).mass f z v.length) := by
   induction cs generalizing k t with
   | nil =>
     simp [sweep] at he
     subst t
     simp at hn
     subst k
-    exact ⟨ht,by simp [seed], fun h => ⟨h,rfl⟩⟩
+    exact ⟨ht,by simp [seed], fun _ h => ⟨h,rfl⟩⟩
   | cons c cs ih =>
     have hk : k < v.length := by simp at hn; omega
     have e : v[k]? = some c := hp 0 c rfl
     have hl := hv.read (i := k) (c := c) (by simpa)
     have ha := hv k (by simpa)
     rw [List.toList_toArray] at ha
-    have step : ∃ u, sweep (table activity v) cs (k+1) (seed v) = some u ∧
-        (if l k then u.pull k c else some u) = some t := by
+    have step : ∃ u, sweep veto (table activity v) cs (k+1) (seed v) = some u ∧
+        (if l k then u.pull k c veto else some u) = some t := by
       unfold sweep at *
       rw [List.zipIdx_cons, List.foldr_cons] at he
       simpa only [ha, bind, Option.bind_some, pure, Option.bind_eq_some_iff] using he
@@ -385,12 +414,13 @@ lemma sweep_sound {v cs : List Code} (hv : Runs activity l v.toArray)
       simpa [Nat.add_assoc, Nat.add_comm 1] using hp (j+1) d hj)
       (by simp at hn; omega) hu before.1
     have hf := hseed.push.1.read (i:=k) (c:=c) (by simpa)
-    refine ⟨hseed,before.2.trans hsize,fun hd => ?_⟩
+    refine ⟨hseed,before.2.trans hsize,fun reg hd => ?_⟩
     have next : (DifferentiableAt ℝ (f k) z ∧ (l k = false → ∀ a b, f k a = f k b)) ∧
         t.mass f z k = u.mass f z (k+1) := by
       split at hs
       next h =>
-        obtain ⟨hd',hm⟩ := Tape.pull_sound hs ht (by omega) hf (fun i hi => (hd i hi).1)
+        obtain ⟨hd',hm⟩ := Tape.pull_sound hs ht (by omega) hf
+          (fun hv i hi => reg hv k i (by rw [e,hi])) (fun i hi => (hd i hi).1)
         exact ⟨⟨hd', by simp [h]⟩,hm⟩
       next h =>
         cases hs
@@ -399,7 +429,7 @@ lemma sweep_sound {v cs : List Code} (hv : Runs activity l v.toArray)
         refine ⟨⟨by rw [eq]; exact differentiableAt_const _, fun _ => hc⟩,?_⟩
         rw [Tape.mass_succ,eq]
         simp
-    obtain ⟨hlast,hm⟩ := H (fun i hi => by
+    obtain ⟨hlast,hm⟩ := H reg (fun i hi => by
       rcases Nat.lt_succ_iff.mp hi |>.eq_or_lt with rfl|h
       · exact next.1
       · exact hd i h)
@@ -422,9 +452,10 @@ lemma seed_mass {v : List Code} (hn : 0 < v.length) (h : Runs reals f (seed v).p
   simp [Tape.weight, seed, Array.getElem?_push,hne,hlt]
 
 theorem reverseSlope_sound {v d : List Code} (hn : 0 < v.length)
-    (hl : (table activity v).all Option.isSome) (he : reverseSlope v = some d)
+    (hl : (table activity v).all Option.isSome) (he : reverseSlope v veto = some d)
     (hd : (table calculus d).all Option.isSome) :
-    ∃ x y, eval reals v = some x ∧ eval reals d = some y ∧ ∀ z, HasDerivAt x (y z) z := by
+    ∃ f x y, Runs reals f v.toArray ∧ eval reals v = some x ∧ eval reals d = some y ∧
+      ∀ z, (veto → Regular v f z) → HasDerivAt x (y z) z := by
   simp only [reverseSlope, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he
   obtain ⟨t,ht,r,hr,rfl⟩ := he
   obtain ⟨f,hf⟩ := runs_real hd
@@ -435,10 +466,10 @@ theorem reverseSlope_sound {v d : List Code} (hn : 0 < v.length)
   have hx := (H 0).1.push.1.last (by simpa)
   have hy := hf.last (by simp)
   simp only [Array.size_push, Nat.add_sub_cancel, ← eq, pow_one] at hy
-  refine ⟨f (v.length-1), f r, by simpa using hx, hy, ?_⟩
-  intro z
+  refine ⟨f, f (v.length-1), f r, (H 0).1.push.1, by simpa using hx, hy, ?_⟩
+  intro z reg
   obtain ⟨hs,_,h⟩ := H z
-  obtain ⟨smooth,mass⟩ := h (by simp [Smooth])
+  obtain ⟨smooth,mass⟩ := h reg (by simp [Smooth])
   rw [seed_mass hn hs] at mass
   simp [Tape.mass, Tape.weight, hr, velocity] at mass
   rw [mass]

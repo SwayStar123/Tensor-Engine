@@ -71,7 +71,10 @@ lemma binary_sound {op : Binary} (ha : a.Means f x) (hb : b.Means f y)
         simp only [hc ha z, hb hb' z]
       intro z hz
       exact ((h.deriv z hz).mul ((j.deriv z hz).inv (hne z))).congr_deriv
-        (by simp only [Pi.inv_apply]; field_simp [hne z]; ring)
+        (by
+          simp only [Pi.inv_apply]
+          field_simp [hne z]
+          ring)
     contradiction
   all_goals
     cases hv
@@ -145,7 +148,9 @@ lemma read_sound {c : Code} {s : State} (hs : Valid s f)
     simp only [Reads,reals] at hc
   · subst a
     refine ⟨fun _ => 1, fun _ => 0, by simp [constant,Factor.real], by simp [constant,Factor.real],
-      by simp [← hc,lift]; rfl, fun _ _ => rfl, continuous_const, rfl, fun z _ => ?_⟩
+      ?_, fun _ _ => rfl, continuous_const, rfl, fun z _ => ?_⟩
+    · simp [← hc,lift]
+      rfl
     simpa using hasDerivAt_const z (1:ℝ)
   · subst a
     rw [← hc]
@@ -219,14 +224,15 @@ theorem derivative_sound {v d : List Code} (hn : 0 < v.length)
     (hl : (table activity v).all Option.isSome) (he : derivative v = some d)
     (hd : (table calculus d).all Option.isSome) :
     ∃ x y, eval reals v = some x ∧ eval reals d = some y ∧ ∀ z, HasDerivAt x (y z) z := by
-  cases h : reverseSlope v with
+  cases h : reverseSlope v false with
   | none =>
     simp [derivative, h] at he
     exact Jet.slope_sound hn he hd
   | some p =>
     simp [derivative, h] at he
     subst p
-    exact reverseSlope_sound hn hl h hd
+    obtain ⟨_,x,y,_,hx,hy,hz⟩ := reverseSlope_sound hn hl h hd
+    exact ⟨x,y,hx,hy,fun z => hz z (by simp)⟩
 
 end
 end TensorEngine.Core.Chart

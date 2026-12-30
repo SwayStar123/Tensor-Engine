@@ -58,7 +58,7 @@ def _execution(g, h, y, reference):
         if CHART_LAW in of(op).stated(op):
             # A local pullback uses this region's own port, not the original graph input.
             port, = inputs
-            _, slope = core.chart_profile(of(op).defn(op).out, False, False)
+            _, slope, _ = core.chart_profile(of(op).defn(op).out, False, False)
             local, = torch.autograd.grad(value.sum(), port, retain_graph=True)
             torch.testing.assert_close(interpret(t.Defn(slope), op, inputs, None, ctx).expand_as(port), local)
     actual, expected = values[y.name], reference(x)
@@ -759,6 +759,18 @@ def test_reverse_overflow_at_a_signed_atom_is_a_refusal():
     with pytest.raises(DerivationError, match="precision"):
         g.define(t.Defn(out), [a], "overflow")
     _coefficients(g, g.define(t.Defn(co("mul", x, c(8))), [a], "safe"))
+
+
+def test_factored_slope_cannot_hide_reverse_overflow_or_underflow():
+    g, h, x = _lift()
+    a = g.act(h, "relu", "positive")
+    gate = co("div", x, co("add", co("abs", x), c(1)))
+    for factors in ((2**-10, 128, 128, 8), (128, 128, 2**-13, 2**-13)):
+        out = gate
+        for q in factors:
+            out = co("mul", out, c(q))
+        with pytest.raises(DerivationError, match="precision"):
+            g.define(t.Defn(out), [a], "unsafe")
 
 
 def test_two_sided_law_requires_a_finite_intermediate_witness():

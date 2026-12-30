@@ -265,12 +265,12 @@ def certificates(out, x):
     require(not is_lookup_input(x), out, "a dense input law rather than lookup ids")
     positive = entry_floor(x) in (POSITIVE, NONNEGATIVE)
     negative = entry_ceiling(x) == NONPOSITIVE
-    result, tangent, keys = _programs(out, positive, negative)
+    result, tangent, reverse, keys = _programs(out, positive, negative)
     for key in keys:
         leaf = _REGISTERED[key]
         require(_original(key, leaf, torch_ops), out, f"a chart certificate for the replacement of {key}")
         require(not leaf.program_excess, out, "an exact quadrature program for every leaf")
-    _profile(out, result, tangent, positive, negative)
+    _profile(out, result, tangent, reverse, positive, negative)
     _premises(out, x, x.name)
     return result, tangent, 1 if positive else -1 if negative else None
 
@@ -300,9 +300,9 @@ def _programs(out, positive, negative):
     reply = core.chart_profile(out, positive, negative)
     require(reply is not None, out,
             "a value and derivative in the verified scalar chart calculus with certified domain and within the term budget")
-    result, tangent = reply
+    result, tangent, reverse = reply
     nodes = term.walk(term.Ein((), (out, tangent)))
-    return result, tangent, frozenset(n.fn for n in nodes if isinstance(n, term.Co) and n.fn in _REGISTERED)
+    return result, tangent, reverse, frozenset(n.fn for n in nodes if isinstance(n, term.Co) and n.fn in _REGISTERED)
 
 
 def _executed_constants(out, tangent, atom=None):
@@ -345,7 +345,7 @@ def _executed_constants(out, tangent, atom=None):
 
 
 @lru_cache(maxsize=512)
-def _profile(out, result, tangent, positive, negative):
+def _profile(out, result, tangent, reverse, positive, negative):
     side = 1 if positive else -1 if negative else None
     _unit((out, tangent), side)
     for n in term.walk(out):
@@ -361,10 +361,17 @@ def _profile(out, result, tangent, positive, negative):
                 out, f"the same certified scalar profile at {dtype} precision")
         _unit((rounded, reply[1]), side, dtype)
         _unit((rounded, slope), side, dtype)
+    if reverse is not None:
+        # Factoring the slope need not preserve the size of reverse intermediates.
+        _unit((out, reverse), side)
+        for dtype, value, pull in _executed_constants(out, reverse):
+            if value is not out or pull is not reverse:
+                _unit((value, pull), side, dtype)
     if side is not None:
         # The signed unit law is a single atom. Its entire pullback is closed.
-        for dtype, value, slope in _executed_constants(out, tangent, side):
-            _unit((value, slope), side, dtype)
+        for tape in (tangent,) if reverse is None else (tangent, reverse):
+            for dtype, value, slope in _executed_constants(out, tape, side):
+                _unit((value, slope), side, dtype)
 
 
 class _Quadrature(gauss_quad.Program):
@@ -491,6 +498,8 @@ def _instruction(b, n, x, y=None):
         for _ in range(q.denominator.bit_length() - 1):
             x = b.sqrt(x)
         return b.power(x, abs(q.numerator))
+    if fn == "slope" and n.attr == ("abs", None):
+        return b.sign(x)
     if fn == "cos":
         return b.sin(b.add(x, b.scaled(Fraction(1, 2), b.pi())))
     require(y is None and fn in _REGISTERED and core.chart_leaf(fn) != "_",

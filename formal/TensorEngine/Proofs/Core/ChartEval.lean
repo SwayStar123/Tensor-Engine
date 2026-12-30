@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.Core.ChartLeaves
+import TensorEngine.Proofs.Core.Program
 import TensorEngine.Proofs.Core.Scalar
 import Mathlib.Analysis.SpecialFunctions.Pow.Continuity
 
@@ -17,6 +18,7 @@ def power (f : Fn) (q : Rat) : Option Fn :=
 
 def realUnary (op : Unary) (f : Fn) : Option Fn :=
   match op with
+  | .sign => some (Real.sign ∘ f)
   | .neg => some fun z => -f z
   | .rect b => some (rect b ∘ f)
   | .natPow n => some fun z => f z ^ n
@@ -178,6 +180,12 @@ lemma Good.power (hx : Good x f) (q : Rat) : Models (x.power q) (power f q) := b
 
 lemma Good.unary (hx : Good x f) (op : Unary) : Models (unary op x) (realUnary op f) := by
   cases op <;> simp only [Chart.unary, realUnary]
+  case sign =>
+    apply Good.models
+    refine ⟨fun _ => ⟨1, fun _ _ => Interval.abs_sign_le_one _⟩,
+      (fun h => nomatch h), fun _ => unknown _, ?_⟩
+    intro n b p h
+    simp at h
   case neg => exact hx.neg.models
   case rect b =>
     apply Good.models
