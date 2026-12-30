@@ -46,6 +46,7 @@ class Reading:
     materialize: bool = False
     carriers: frozenset = frozenset()
     domain: Callable | None = None
+    sequence: str | None = None
 
     @property
     def source(self):
@@ -78,7 +79,13 @@ class Reading:
                 require(0 <= t.index < len(inputs), t, f"input {t.index}")
                 x = inputs[t.index]
                 require(graph.tensors.get(x.name) is x and x.dims == dims(t), t, "matching graph input dimensions")
-                require(placed(x, t), t, "one label per recorded physical input axis")
+                position = term.P
+                if cell.sequence is not None:
+                    from .. import core
+                    require(core.available() and x.physical_layout == ("batch", graph.counts.seq, *x.dims),
+                            t, "a verified sequence position for this contraction")
+                    position = term.Label("position", cell.sequence, count=graph.counts.seq)
+                require(placed(x, t, position), t, "one label per recorded physical input axis")
                 values[cell] = x
                 return x
             require(cell.build is not None, t, "a tensor carrier or a registered table contract")

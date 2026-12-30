@@ -14,6 +14,31 @@ def _repeated():
     return graph, (x, y), t.Input((t.B, t.P, i, j), 0)
 
 
+def test_pair_contraction_binds_only_shared_trailing_features(monkeypatch):
+    from tensor_engine import core
+    g, inputs, q = _repeated()
+    b, p, i, j = q.labels
+    key = t.Label("source", t.KEY)
+    k = t.Input((b, key, i, j), 1)
+    pairs = b, p, key
+    for bad in (
+        t.ein(pairs, q, t.Input((b, key, i, t.feature(j.dim, "/other")), 1)),  # equal dims, private sums
+        t.ein((*pairs, j), q, k),  # non-trailing sum
+        t.ein((b, key, p), q, k),
+        t.ein(pairs, t.Input((b, p, key, i, j), 0), k),
+        t.ein((p, key), q, k),
+    ):
+        with pytest.raises(DerivationError):
+            g.define(t.Defn(bad), inputs, "wrong")
+    assert not g.ops
+    # Reversed ports and repeated dims: retain one occurrence, or flatten both.
+    assert g.define(t.Defn(t.ein((*pairs, i), k, q)), inputs, "per_row").dims == (i.dim,)
+    assert g.define(t.Defn(t.ein(pairs, k, q)), inputs, "whole").dims == ()
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError, match="verified core unavailable"):
+        g.define(t.Defn(t.ein(pairs, q, k)), inputs, "unverified")
+
+
 @pytest.mark.parametrize("op", ["gain", "bias", "lerp", "norm"])
 def test_a_repeated_parameter_axis_cannot_move_to_the_last_occurrence(op):
     graph, inputs, a = _repeated()

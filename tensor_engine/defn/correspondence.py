@@ -24,17 +24,18 @@ def _frames(ix):
     return tuple(tuple(_extent(n) for n in frame) for frame in ix.frames())
 
 
-def _axis(a, b):
-    return (isinstance(b, term.Label) and a.sort == b.sort and a.dim == b.dim
+def _axis(a, b, *, carries=False):
+    return (isinstance(b, term.Label) and a.dim == b.dim
+            and (a.sort == b.sort or carries and a.sort == term.POSITION and b.sort == term.KEY)
             and (b.count is None or b.count == a.count) and (b.extent == "infer" or b.extent == a.extent)
             and (b.width is None or b.width == (a.width or 1)) and not a.packed and not b.packed)
 
 
-def placed(x, t):
+def placed(x, t, position=term.P):
     layout = term.placement(x)
     if layout is None or len(layout) != len(t.labels):
         return False
-    axes = term.laid_out(x, tuple(l for l in t.labels if l.sort == term.FEATURE))
+    axes = term.laid_out(x, tuple(l for l in t.labels if l.sort == term.FEATURE), p=position)
     return all(_axis(a, b) for a, b in zip(axes, t.labels, strict=True))
 
 
@@ -56,8 +57,13 @@ def agrees(cell, actual, op):
     labels, inverse, slots = {}, {}, {}
     seen = set()
 
+    # Scalar maps see a pair's key as an ordinary physical position; its slot cannot move.
+    from .pointwise import same_coordinates
+    carries = (core.available() and any(l.sort == term.KEY for l in source.labels)
+               and all(port.source.labels == source.labels for port in cell.operands) and same_coordinates(actual))
+
     def axis(a, b):
-        if not _axis(a, b):
+        if not _axis(a, b, carries=carries):
             return False
         # Each concatenated part has its own bound axis, even for equal-length slices.
         if not (isinstance(actual, term.Move) and isinstance(actual.ix, term.Cat) and a in actual.ix.axes):
