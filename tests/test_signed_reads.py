@@ -972,10 +972,12 @@ def test_gather_table_rank_cannot_hide_a_varying_coordinate():
         return g, d, x, y
 
     g, d, x, _ = inputs()
-    with pytest.raises(ValueError, match="one-dimensional"):
-        g.slice(x, (d,), "nested", position_index=(1, ids))
-    with pytest.raises(ValueError, match="one-dimensional"):
-        term.Gat(term.P, term.P, ids)
+    # Even an empty matrix must not become a vector by conversion to a list.
+    for table in (ids, torch.empty((0, 3), dtype=torch.long)):
+        with pytest.raises(ValueError, match="one-dimensional"):
+            g.slice(x, (d,), "nested", position_index=(1, table))
+        with pytest.raises(ValueError, match="one-dimensional"):
+            term.Gat(term.P, term.P, table)
     for indices in ((0,), (0, 1, 2)):
         g, d, x, y = inputs()
         t = g.slice(x, (d,), "take", position_index=(1, indices))
