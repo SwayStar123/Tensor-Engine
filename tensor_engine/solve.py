@@ -462,6 +462,8 @@ class Derivation(DesiderataReport):
     # (`_unsound`); quantity: forward, delta, grad, param (an own component above its use's input, `_own_fractions`,
     # too)
     unsound: dict[tuple[str, str], tuple[Violation, ...]] = field(default_factory=dict)
+    # Joins where the effective backward contributions are not the raw per-op rows (e.g. repeated reads).
+    adjusted_consumers: frozenset[str] | None = field(default=None, repr=False, compare=False)
     # every failed requirement attributed to a row: the rules' and the O(1) checks'. Unattributed, in `issues` only:
     # the unit-scale check (`_propagate`), primitives' `issues` and `issue` calls (rope's), `_across_issues`,
     # `_buffer_issues` and gradient rules' checks
@@ -5077,7 +5079,8 @@ def _state_consumer_sums(d: Derivation) -> None:
             held = d.param_stated.get(name, ())
             if stated not in held:
                 d.param_stated[name] = (*held, stated)
-    how = {t.name: witness(parts) for t, parts in found.items() if len(parts) > 1 and t in parameterized}
+    how = {t.name: (witness(parts) if d.adjusted_consumers is not None and t.name not in d.adjusted_consumers else None)
+           for t, parts in found.items() if len(parts) > 1 and t in parameterized}
     if fresh := [t for t, w in how.items() if w == "fresh"]:
         charge(RANDOM_BACKWARD_INDEPENDENCE, fresh)
     if open_sums := [t for t, w in how.items() if w is None]:
@@ -8831,7 +8834,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
 
     acts = _activations(assumptions, fwd, change)
     symmetry = _copy_symmetry(graph, ctx, fwd, scales, assumptions)
-    grad, _ = _backward(graph, acts, scales, ctx, symmetry=symmetry)
+    adjusted = set()
+    grad, _ = _backward(graph, acts, scales, ctx, symmetry=symmetry, adjusted=adjusted)
     solved = ctx.stream_gradients
     params = {}
     geometry = param_geometry(graph)
@@ -8901,6 +8905,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    attained_own=ctx.attained_own,
                    unattained_grads=(frozenset(ctx.weak_params), frozenset(t.name for t in ctx.unattained)),
                    unattained_cuts=_cut_edges(graph, assumptions, zero),
+                   adjusted_consumers=frozenset(adjusted),
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                    grad={t.name: v for t, v in grad.items()},
                    gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,
@@ -10958,7 +10963,7 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
 def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
               ctx: _EvalContext, seeds: dict[Tensor, list[Mono]] | None = None, symmetry=None,
               drop: frozenset = frozenset(), withheld: frozenset = frozenset(), at: dict | None = None,
-              floor: dict | None = None, lower: Lowering | None = None) -> tuple[dict, dict]:
+              floor: dict | None = None, lower: Lowering | None = None, adjusted=None) -> tuple[dict, dict]:
     """Gradient scale of every tensor (the max of its consumers' contributions), and with ``symmetry``
     (`copies.Symmetry`) by (tensor, copy axis) the centered part of every gradient on a copy flow (None: copy-constant;
     else empty). ``seeds``: gradients entering at given tensors instead of the loss's (`_backward_sweep`'s): what is
@@ -11001,7 +11006,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
         with nullcontext() if checking else unlogged():
             grad, centered, reads = _backward_sweep(graph, fwd, scales, target, repeated, stream_of, state, ignored,
                                                     seeds, symmetry, drop, unread, cones, withheld, floor or {},
-                                                    lower)
+                                                    lower, adjusted)
         target.certified_map = bool(freed())     # its rules run rule sets or shipped copy rules (`check_rule_sets`)
         updated: dict = {}
         for op, stream in stream_of.items():
@@ -11067,7 +11072,8 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
 def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: dict, streams: dict,
                     ignored: frozenset[str], seeds: dict[Tensor, list[Mono]] | None = None, symmetry=None,
                     drop: frozenset = frozenset(), unread: tuple | None = None, cones: tuple = (),
-                    withheld: frozenset = frozenset(), floor: dict | None = None, lower: Lowering | None = None):
+                    withheld: frozenset = frozenset(), floor: dict | None = None, lower: Lowering | None = None,
+                    adjusted=None):
     """One reverse sweep of `_backward`, with the streams' gradients (and centered parts) of the previous sweep; the
     tensors the loss is invariant to (``ignored``, `onset.loss_ignored`) have none; the edges ``drop`` (id(op), input
     index) pass none, those in ``lower`` their witnessed part (`_attained_by_order`). Also returns, by history stream
@@ -11087,6 +11093,11 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
     seeded = seeds is not None
     cut = frozenset().union(*(c.reads for c in cones))
+    if adjusted is not None:
+        # A local rule alone cannot witness an aggregate with extra summands or restricted edges.
+        adjusted.update(t.name for t in floor)
+        adjusted.update(op.output.name for op in stream_of)
+        adjusted.update(c.source.name for c in cones)
     exits: dict[Tensor, list[tuple[Tensor, int]]] = {}
     for c in cones:
         for e, k in c.orders.items():
@@ -11161,7 +11172,13 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                        _witnessed_parts(lower.unattained, op, lambda: unread_run([xs])) if u is not None
                        else [None] * len(op.inputs))
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
-            read = edge_reads.get((id(op), i))
+            edge = (id(op), i)
+            read = edge_reads.get(edge)
+            if adjusted is not None and (
+                    free or edge in repeated or edge in branch or edge in drop or edge in cut or edge in withheld
+                    or lowered is not None or _partial(read) or _partial(positions.get(t))
+                    or read is not None and read.unread or axes(t) or axes(op.output)):
+                adjusted.add(t.name)
             if (id(op), i) in drop:
                 continue
             cx_of, ux, ux_of = cxs[i], None, uxs[i]

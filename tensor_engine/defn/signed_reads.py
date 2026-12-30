@@ -48,7 +48,7 @@ def _unbound_frames(graph):
     from .layout import source_layout
 
     def conflict(x, claimed):
-        actual = term.placement(x)
+        actual = x.physical_layout
         if claimed is None or actual == claimed:
             return False
         return (actual is None or len(actual) != len(claimed)
@@ -57,7 +57,8 @@ def _unbound_frames(graph):
 
     unbound = set()
     for op in graph.ops:
-        if any(x in unbound or conflict(x, source_layout(op, i)) for i, x in enumerate(op.inputs)):
+        if op.output.physical_layout is None or any(
+                x in unbound or conflict(x, source_layout(op, i)) for i, x in enumerate(op.inputs)):
             unbound.add(op.output)
     return unbound
 
@@ -68,7 +69,7 @@ def _periods(op, terms, unbound):
     for t in terms:
         if type(t) is term.Input:
             x = op.inputs[t.index]
-            layout = term.placement(x)
+            layout = x.physical_layout
             if x not in unbound and layout is not None and len(layout) == len(t.labels):
                 frames[t] = {l: d.extent for l, d in zip(t.labels, layout)
                              if l.dim is not None and l.extent == "infer" and d == l.dim and d in x.dims}

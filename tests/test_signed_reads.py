@@ -337,6 +337,18 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
     assert (parameterize(d, ADAM)["b"].lr is None) == (factor == 1)
     certified = {v.kind for v, status in report.verdicts.items() if v.owner == "b" and status == "certified"}
     assert certified == ({"sigma"} if factor == 1 else {"sigma", "mu"})
+    # Integration contract with the separate fixed-count premise provider, absent on master.
+    from tensor_engine import assumptions
+    if hasattr(assumptions, "parameter_use_sum_noncancellation"):
+        from urllib.parse import quote
+        premise = "parameter use-sum noncancellation"
+        assert any(s.name == premise and "b" in s.at for s in d.stated) == (factor != 1)
+        if factor != 1:
+            e, = emitted
+            lines = [row for row in e.text.splitlines() if not row.startswith(f"stated {quote(premise, safe='')} ")]
+            refused, = certificate.check([certificate.rebound(e, lines)])
+            assert any(v.owner == "b" and v.kind == "mu" and "no attained gradient path" in reason
+                       for v, reason in refused.verdicts.items())
     if factor == 1 and not shifted:
         with monkeypatch.context() as patch, rule_memo.scope(fresh=True):
             patch.setattr(core, "_LIB", None)
@@ -427,17 +439,33 @@ def test_a_second_reflected_axis_cannot_appear_only_in_a_later_build():
         trace(Vary, lambda m: (torch.randn(2, 3, 3, m.W.in_features),), (8, 16), dict(x="BHWF"), objective=MSE)
 
 
-def test_independent_shared_joins_charge_all_owners():
+def test_independent_shared_joins_charge_all_owners(monkeypatch):
     from tensor_engine import Graph
 
     g = Graph()
     d = g.dim("d", base_size=3)
     x = g.input("x", g.dim("n", base_size=8, width=1), encoding="dense")
+    from dataclasses import replace
+    visits = []
+
+    class Sites(tuple):
+        def __hash__(self):
+            visits.append(len(self))
+            return super().__hash__()
+
+    build = solve.consumer_sum_noncancellation
+
+    def counted(sums):
+        premise = build(sums)
+        return replace(premise, at=Sites(premise.at))
+
+    monkeypatch.setattr(solve, "consumer_sum_noncancellation", counted)
     owners = {f"p{i}" for i in range(5)}
     heads = [g.linear(x, d, name) for name in sorted(owners)]
     for h in heads:
         g.loss(g.add(h, h), MSE)
     result = derive_for(g, ADAM)
+    assert visits == [len(owners)]  # final premise assembly hashes the shared sites once
     for name in owners:
         assert result.params[name].grad == Mono()
         assert {t for s in result.param_stated[name] if s.name == "consumer-sum noncancellation"
@@ -515,3 +543,52 @@ def test_without_core_a_dominance_candidate_keeps_the_premise(monkeypatch):
         d = derive_for(g, ADAM)
     assert core.UNAVAILABLE in d.stated
     assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in d.param_stated["W"])
+
+
+@pytest.mark.parametrize("intermediate", [False, True])
+def test_feature_padding_preserves_axis_links_not_periods(intermediate):
+    from tensor_engine import Graph
+    from tensor_engine.defn.signed_reads import cancelled
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 4, d)
+    a = torch.ones(1, 4, 3, requires_grad=True)
+
+    def move(t, v, name, transform):
+        y = g.spatial_transform(t, name, transform, input_shape=x.layout)
+        return y, of(y.producer).run(y.producer, [v], None, None)
+
+    z, v = move(x, a, "padded", ("pad", (0, 1), 0.))
+    if intermediate:
+        z, v = move(z, v, "via", ("roll", (1,), (-1,)))
+    l, left = move(z, v, "left", ("roll", (0,), (-1,)))
+    r, right = move(z, v, "right", ("roll", (3,), (-1,)))
+    g.loss(g.add(l, g.scale(r, Mono(), base_factor=-1)), MSE)
+    grad, = torch.autograd.grad(left - right, a, cotangent(left))
+    assert grad.any() and z not in cancelled(g).tensors
+
+
+@pytest.mark.parametrize("factor", [1, 2])
+def test_a_repeated_read_is_not_a_single_small_competitor(factor):
+    from types import SimpleNamespace
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    h = g.linear(g.input("x", g.dim("n", base_size=8, width=1), encoding="dense"), d, "W")
+    stream = g.stream(g.input("y", d, encoding="dense"), "stream", Mono.of(depth=1))
+    step = g.residual(stream, h, "step", scale=Mono.of(depth=-1))
+    g.loss(g.add(h, g.scale(step, Mono(), base_factor=-factor)), MSE)
+    a = torch.ones(1, 2, 3, requires_grad=True)
+    state = torch.ones_like(a)
+    for _ in range(4):
+        state = of(step.producer).run(step.producer, [state, a], None, SimpleNamespace(factor=lambda _: .25))
+    grad, = torch.autograd.grad((a - factor * state).sum(), a)
+    assert bool(grad.any()) == (factor != 1)
+    for d in (derive(g), derive_for(g, ADAM)):
+        assert "W" not in d.unstepped
+        assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in d.param_stated["W"])
