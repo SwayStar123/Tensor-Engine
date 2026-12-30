@@ -26,7 +26,7 @@ from .. import core, provenance, rulelang
 from ..assumptions import KEY_COUNT_SCORE_RATE, SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..defn import rows, scalar, term
-from ..defn.memo import dependent, term_for
+from ..defn.memo import dependent, table, term_for
 from ..exponents import ONE, is_mono
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import OpBound, const, extent
@@ -445,25 +445,22 @@ def block(graph, x, name, row):
     return _build(graph, x, over, name, row=row)
 
 
-@dependent
 def _check_joint_paths(x):
-    """Separate shift transfers cannot rule out cancellation between nonlinear or table-weighted paths."""
-    from . import of
-    paths = {x: (1, False)}
-    parameters = {}
-    for step in reversed(_upstream(x)):
-        count, unproved = paths[step.output]
+    """The row law reads each change separately. Even affine paths of a tied shift can cancel.
+    Share the upstream parameter sets as bitsets over the current graph revision."""
+    known, indices = table("score paths"), table("score parameter numbers")
+    for step in _upstream(x, known):
+        used = 0
         if step.param is not None and step.param.trainable:
             key = step.param.name
-            uses, joint = parameters.get(key, (0, False))
-            if uses + count > 1 and (joint or unproved):
-                raise DerivationError(f"{x.name}: need joint broadcast incidence for reconverging score "
-                                      f"changes of {key} through a non-plain input Jacobian")
-            parameters[key] = uses + count, joint or unproved
-        unproved = unproved or not of(step).parameter_jacobian(step)
+            used = 1 << indices.setdefault(key, len(indices))
         for t in step.inputs:
-            uses, joint = paths.get(t, (0, False))
-            paths[t] = min(2, uses + count), joint or unproved
+            incoming = known.get(t.producer, 0)
+            if used & incoming:
+                raise DerivationError(f"{x.name}: need joint broadcast incidence for a parameter reaching "
+                                      "the scores by more than one path")
+            used |= incoming
+        known[step] = used
 
 
 @dependent
