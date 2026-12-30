@@ -186,11 +186,16 @@ def _derived(g):
     return coefficients, sorted(map(str, d.stated))
 
 
-@pytest.mark.parametrize("model", [_per_key_softmax, _feature_softmax])
+@pytest.fixture(scope="module", params=[_per_key_softmax, _feature_softmax])
+def canonical_row(request):
+    model = request.param
+    return model, _derived(model()[0])
+
+
 @pytest.mark.parametrize("spelling", _RESPELLINGS)
-def test_a_respelled_softmax_derives_as_the_canonical_one(monkeypatch, model, spelling):
+def test_a_respelled_softmax_derives_as_the_canonical_one(monkeypatch, canonical_row, spelling):
     """The core reads the row through its product laws (`rowAt`), and every term reading sees the certified spelling."""
-    expected = _derived(model()[0])
+    model, expected = canonical_row
     _respell(monkeypatch, model()[1], spelling)
     assert _derived(model()[0]) == expected
 
