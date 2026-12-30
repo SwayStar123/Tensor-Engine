@@ -231,7 +231,14 @@ def test_pair_replay_checks_the_live_projection_prefix():
     a = g.linear(x, f, "projection", over=(r,))
     key = t.Label("source", t.KEY)
     q, k = (t.Input((t.B, axis, *t.features(a.dims)), slot) for slot, axis in enumerate((t.P, key)))
-    g.define(t.Defn(t.ein((t.B, t.P, key, t.feature(h)), q, k)), [a, a], "scores")
+    pairs = g.define(t.Defn(t.ein((t.B, t.P, key, t.feature(h)), q, k)), [a, a], "scores")
+    with pytest.raises(DerivationError, match="full pair layout"):
+        g.linear(pairs, f, "project", base_uses=2)
+    assert "project" not in g.params and "project" not in g.base_uses
+    w = g.linear(g.input("heads_in", h, encoding="dense"), f, "project").producer
+    with pytest.raises(DerivationError, match="full pair layout"):
+        g.linear(pairs, f, "shared", shared="project")
+    assert w.param.init_use is w and not w.param.tied
     require_pair_layouts(g)
     a.producer.inputs = (z,)
     with pytest.raises(DerivationError, match="ordered feature axes"):
@@ -264,9 +271,9 @@ def test_only_full_key_rows_supply_the_softmax_count():
     logits = torch.zeros(1, 4, 4, 2)
     torch.testing.assert_close(of(op).run(op, [logits], None, None), torch.full_like(logits, .25))
     require_pair_layouts(g)
-    g.gain(mapped, "temperature", ())
     with pytest.raises(DerivationError, match="parameter-gradient multiplicity"):
-        require_pair_layouts(g)
+        g.gain(mapped, "temperature", ())
+    assert "temperature" not in g.params
     switched = g.input("switched", (d, h), encoding="dense")
     s.producer.inputs = (switched, switched)
     with pytest.raises(DerivationError, match="ordered feature axes"):

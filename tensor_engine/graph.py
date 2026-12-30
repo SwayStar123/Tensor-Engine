@@ -711,30 +711,35 @@ class Graph:
         from .primitives.base import read_by, term_for
         from .defn.fold import role
 
-        reductions = self._untracked_position_reductions(inputs) if param is not None and param.trainable else ()
-        if reductions:
-            if not any(op.param is param for op in self.ops):
-                del self.params[param.name]
-            reduced = ", ".join(reductions)
-            raise DerivationError(
-                f"{name}: parameter {param.name} follows growing position reduction {reduced}; "
-                "downstream parameter-gradient position counts are not represented"
-            )
-        if param is not None and any(o.param is param for o in self.ops):
-            param.tied = True
         op = Op(kind, inputs, None, param, attrs, counts=self.counts)  # type: ignore[arg-type]
-        if param is not None and param.init_use is None:
-            param.init_use = op
-        op.output = self._tensor(name, dims, op)
-        primitive = of(op)
-        op.output.layout = primitive.output_layout(op)
-        definition = term_for(primitive, op)
-        op.stream_role, op.stream_input = role(definition)
-        if op.stream_role != primitive.stream_role:
-            raise AssertionError(f"{name}: declared stream role {primitive.stream_role} but term gives {op.stream_role}")
-        if op.output.layout is None or any(x.placement is not None for x in inputs):
-            from .defn.layout import result_placement
-            op.output.placement = result_placement(op, definition)
+        try:
+            if param is not None and param.trainable and (reductions := self._untracked_position_reductions(inputs)):
+                reduced = ", ".join(reductions)
+                raise DerivationError(
+                    f"{name}: parameter {param.name} follows growing position reduction {reduced}; "
+                    "downstream parameter-gradient position counts are not represented"
+                )
+            op.output = self._tensor(name, dims, op)
+            primitive = of(op)
+            op.output.layout = primitive.output_layout(op)
+            definition = term_for(primitive, op)
+            op.stream_role, op.stream_input = role(definition)
+            if op.stream_role != primitive.stream_role:
+                raise AssertionError(f"{name}: declared stream role {primitive.stream_role} but term gives {op.stream_role}")
+            if op.output.layout is None or any(x.placement is not None for x in inputs):
+                from .defn.layout import result_placement
+                op.output.placement = result_placement(op, definition)
+        except Exception:
+            if param is not None and param.init_use is None:
+                self.params.pop(param.name, None)
+            if name not in self.tensors:
+                self.base_uses.pop(name, None)
+            raise
+        if param is not None:
+            if param.init_use is None:
+                param.init_use = op
+            elif any(o.param is param for o in self.ops):
+                param.tied = True
         self.tensors[name] = op.output
         self.ops.append(op)
         read_by(op)

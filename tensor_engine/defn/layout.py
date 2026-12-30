@@ -99,8 +99,6 @@ def _live_ports(op, seq):
         keys = _keys(term.placement(wire))
         lead = 2 + len(keys)
         if keys:
-            require(op.param is None or not seq.powers, port,
-                    "a parameter-gradient multiplicity law over growing key rows")
             require(wire.physical_layout == sequence_layout(seq, port.labels[1:lead], wire.dims), port,
                     "the full physical layout of the bound pair")
         require(dims(port) == wire.dims and len(port.labels) == lead + len(wire.dims)
@@ -125,6 +123,8 @@ def _pair_axes(op, defn, inputs):
     out = defn.out
     _fixed_domains(out)
     require(op.stream_role is None, out, "a contraction law for late stream reads")
+    require(op.param is None or not op.counts.seq.powers, out,
+            "a parameter-gradient multiplicity law over growing key rows")
     if len(bound) == len(op.inputs) and pointwise.same_coordinates(out, layout=True):
         # Use the established key slots, even if a local kernel calls a key a position.
         keys = next(iter(bound.values()))
