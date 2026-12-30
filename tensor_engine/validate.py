@@ -5119,7 +5119,7 @@ class UserModule:
         recorded = self._recorded(seed, backward=False)
         if isinstance(recorded, str):
             return {op: recorded for op in ops}
-        _, recorder, _ = recorded
+        _, recorder = recorded
         out = {}
         for op, found in located.items():
             nodes = found if isinstance(found, str) else self._nodes(recorder, op.inputs, found)
@@ -5230,7 +5230,7 @@ class RunModule(UserModule):
             _corresponds(self.graph.signatures, self._base_layout[1], "the run's model")
         except UnsupportedMeasurementError as error:
             return str(error)
-        return self.instance, _RunRecorder(self.graph, forward), {}
+        return self.instance, _RunRecorder(self.graph, forward)
 
     def _holding(self, tensors) -> set[str]:
         """The nodes holding ``tensors`` (`_located`; one not located: none)."""

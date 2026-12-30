@@ -26,9 +26,10 @@ class MarkerScope:
 
 def scope_markers(model, apply) -> None:
     """Run ``apply()`` (`setup_runtime.apply_multipliers` on ``model``), then scope the marker values it recorded to
-    ``model``'s modules' calls; a module another set-up model's markers run in is refused before either."""
-    if shared := [path for path, module in model.named_modules() if any(
-            isinstance(hook, MarkerScope) for hook in module._forward_pre_hooks.values())]:
+    ``model``'s modules' calls; a module another set-up model's markers run in is refused before either (a set-up
+    ``model`` is refused by ``apply``)."""
+    if applied(model) is None and (shared := [path for path, module in model.named_modules() if any(
+            isinstance(hook, MarkerScope) for hook in module._forward_pre_hooks.values())]):
         raise ValueError(f"modules {shared} already run another set-up model's markers: a module shared by two set-up "
                          "models would read the last one's values in both")
     apply()
