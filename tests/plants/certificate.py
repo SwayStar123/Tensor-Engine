@@ -117,11 +117,11 @@ def _lines() -> list[str]:
 
 
 def _checked(lines: list[str], accept: frozenset = certificate.DECIDED, rebound: bool = False, of=_emitted):
-    """``lines`` checked as ``of()``'s; ``rebound``: as a derivation whose bound lines they are (their digest
-    recomputed)."""
+    """``lines`` checked as ``of()``'s, a what-if (``accept``) reading every trusted key as sent; ``rebound``: as a
+    derivation whose bound lines they are (their digest recomputed)."""
     e = of()
     emitted = certificate.rebound(e, lines) if rebound else replace(e, text="\n".join(lines))
-    return certificate.check([emitted], accept | CREDIT if accept else accept)[0]
+    return certificate.check([emitted], accept | CREDIT | certificate.TRUSTED if accept else accept)[0]
 
 
 def _index(name: str) -> int:
@@ -662,6 +662,62 @@ def _declared(field: str = ""):
     e = _joined("self")
     lines = [line + field if line.startswith("op ") and " out=s " in line else line for line in e.text.split("\n")]
     return certificate.check([certificate.rebound(e, lines)])
+
+
+def _trusting(es: list[certificate.Emitted], but: str) -> frozenset:
+    """`DECIDED`, `CREDIT` and each `trusted <key>` family ``es``' checks name (`Core/Trust.lean`) but ``but``,
+    accepted until they name no other: the what-if under which a plant reaches the trusted key it plants."""
+    accept = certificate.DECIDED | CREDIT
+    while True:
+        named = {f for r in certificate.check(es, accept) for f, _ in (*r.blockers.values(), *r.step_blockers.values())
+                 if f.startswith("trusted ") and f != but} - accept
+        if not named:
+            return accept
+        accept |= named
+
+
+@cache
+def _copy_sum() -> certificate.Emitted:
+    """copy_sum's certificate under Adam: the expand into its copies sums their gradients, a bounded copy sum
+    (`csum=1`)."""
+    with mock.patch.object(certificate, "redual", lambda emitted: emitted):
+        return certificate.emit(lambda: derive_for(M.copy_sum(), ADAM), ADAM)[1][0]
+
+
+def _uncut(forged: bool) -> certificate.Report:
+    """copy_sum's certificate, its copy sum ``forged`` uncut (`csum=0`, false), with every other trusted key read as
+    sent: the strict reading's `csum=1` is its safe value."""
+    e = _copy_sum()
+    lines = [line.replace(" csum=1 ", " csum=0 ") if forged else line for line in e.text.split("\n")]
+    assert not forged or lines != e.text.split("\n")
+    return certificate.check([certificate.rebound(e, lines)], _trusting([e], "trusted csum"))[0]
+
+
+def _names(family: str):
+    """A reading: some coefficient's blocker is ``family``."""
+    return lambda r: family in {f for f, _ in (*r.blockers.values(), *r.step_blockers.values())}
+
+
+def _ignored(planted: bool) -> certificate.Report:
+    """mlp's certificate, W_in's output ``planted`` ignored by the loss (`ign=1`, false: a no-safe trusted value), with
+    each trusted key the clean one carries read as sent."""
+    e = _emitted()
+    lines = [line.replace(" ign=0 ", " ign=1 ") if planted and " out=W_in " in line else line
+             for line in e.text.split("\n")]
+    assert not planted or lines != e.text.split("\n")
+    return certificate.check([certificate.rebound(e, lines)], _trusting([e], ""))[0]
+
+
+def _every(family: str):
+    """A reading: every coefficient uncertified, each by ``family``."""
+    return lambda r: all(v.startswith("uncertified") for v in r.verdicts.values()) and \
+        {f for f, _ in r.blockers.values()} == {family}
+
+
+def _held_selection(value: str) -> certificate.Report:
+    """mlp's certificate with the declared `hs` (held selection) at ``value``, every trusted key read as sent."""
+    lines = [line.replace(" hs=0 ", f" hs={value} ") if line.startswith("assume ") else line for line in _lines()]
+    return _checked(lines, rebound=True)
 
 
 NOISE = frozenset({"noise channel"})      # the what-if under which a noise source's rows are not asked for
@@ -1286,6 +1342,19 @@ PLANTS = {
         # an unknown of another tensor
         Plant(lambda: _calls(r"xs=\$(\d+):1", lambda m: f"xs=${_index('sigma[W_in]')}:1"), _clean,
               fired=_uncertified(CLEAN, "not read at its forward variable"), silent=_certified(CLEAN), core=True),
+        # `Core/Trust.lean`: a trusted key off its safe value, false, names the coefficients only it certifies
+        Plant(lambda: _uncut(True), lambda: _uncut(False), fired=_names("trusted csum"),
+              silent=lambda r: not _names("trusted csum")(r), core=True),
+        # a no-safe trusted value (the loss ignores W_in's output, false) leaves every coefficient uncertified
+        Plant(lambda: _ignored(True), lambda: _ignored(False), fired=_every("trusted ign"), silent=_certified(CLEAN),
+              core=True),
+        # a key the table does not classify is refused
+        Plant(lambda: _checked([line.replace("op 0 ", "op 0 unclassified=1 ", 1) for line in _lines()], rebound=True),
+              _clean, raises=core.CoreError, silent=_certified(CLEAN), core=True),
+        # a declared value is a stated premise of what it certifies
+        Plant(lambda: _held_selection("1"), lambda: _held_selection("0"),
+              fired=lambda r: "declared hs=1" in r.stated and _certified(CLEAN)(r),
+              silent=lambda r: not any(s.startswith("declared hs=") for s in r.stated), core=True),
     ),
     "tensor_engine.rulecheck_fields:mono": Plant(
         lambda: rulecheck_fields.mono(Envelope(((Mono(), Mono.of(width=1)),))),
