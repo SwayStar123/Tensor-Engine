@@ -559,6 +559,10 @@ def test_a_constant_gain_shares_only_until_its_first_step():
     assert result.eps_dominated == ["norm"]
 
 
+def _blocks(a):
+    return torch.cat([a, a, a * a, a * a], dim=-1)
+
+
 def _difference(x):
     return x - x.mean(-1, keepdim=True)
 
@@ -571,7 +575,8 @@ def _difference(x):
     lambda x, y, m: y - torch.cat([m, torch.cat([x[..., :1]] * 3, dim=-1)], dim=-1),
     lambda x, y, m: _difference(_expand(x + y, 4)),
     lambda x, y, m: (x + y) * y - (x * y + y * m),
-], ids=["translated", "joined", "reassociated", "nested-join", "mixed-join", "recopied", "distributed"])
+    lambda x, y, m: _blocks(x[..., :1]) - _blocks(m),
+], ids=["translated", "joined", "reassociated", "nested-join", "mixed-join", "recopied", "distributed", "blocks"])
 def test_copied_difference_keeps_its_value_through_transport(difference):
     class Difference(nn.Module):
         def __init__(self, n):
