@@ -264,7 +264,7 @@ def test_a_refused_routed_weight_gradient_refuses_only_its_own_schedule():
 def test_a_growing_tables_rows_refuse_their_schedule(grows):
     """A token row of a vocab growing with width sees B x U / V of the step's tokens (the exposure a routed member's k
     / N is): not derived, so its whole schedule is undetermined, naming the growing count; a fixed vocabulary's rows,
-    the other groups, keep theirs; its rounding noise refuses its filter memory."""
+    the other groups, keep theirs. Its rounding noise opens the step along the count's axis and refuses its memory."""
     d = derive_for(lookup_mlp(vocab_grows=grows), ADAM)
     schedules = parameter_schedules(d, ADAM, WEAK)
     for name, s in schedules.items():
@@ -272,6 +272,7 @@ def test_a_growing_tables_rows_refuse_their_schedule(grows):
             assert isinstance(s.lr, Undetermined) and "rows read a growing id count n" in s.lr.reason
             assert s.lr == s.eps == s.one_minus_beta2 == s.weight_decay
             noise = rounding_noise(d, ADAM, WEAK, BF16)[name]
+            assert "width" in s.axes and "width" in noise.update.open.axes
             with pytest.raises(DerivationError, match="rows read a growing id count"):
                 noise.accumulated({"width": 1.0}, lambda t: 1.0, 1.0)
         else:

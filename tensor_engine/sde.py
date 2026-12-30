@@ -163,7 +163,8 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         if growing := growing_rows(d, name):
             result[name] = underived(f"{name}: its rows read a growing id count {growing}, so its lookup reaches a row at "
                                      "about B x U / V of the step's tokens (a data exposure 1 / V, as a routed "
-                                     "member's k / N), which the schedules do not derive", exposures[name], group)
+                                     "member's k / N), which the schedules do not derive",
+                                     replace(exposures[name], scale=exposures[name].scale + growing * -1), group)
             continue
         own = base_of(base, name, "base")
         try:
