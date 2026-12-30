@@ -125,6 +125,8 @@ def test_no_core_region_refuses_registered_still_derives(monkeypatch):
     g, h, x = _lift()
     monkeypatch.setattr(core, "_LIB", None)
     assert core.chart_profile(x, False, False) is None
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        g.define(t.Defn(co("mul", c(-.5), x)), [h], "opposite")
     with pytest.raises(DerivationError, match="core unavailable"):
         g.define(t.Defn(co("sq", x)), [h], "sq")
     _coefficients(g, g.define(t.Defn(co("relu", x)), [h], "named"))

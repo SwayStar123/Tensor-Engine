@@ -16,6 +16,11 @@ def matrix(z):
     return z - z.mT
 
 
+def cotangent(out):
+    # Independent integer entries: no roundoff in the signed broadcast reduction.
+    return torch.randint(-20, 21, out.shape, generator=torch.Generator().manual_seed(42)).to(out)
+
+
 def example(read, rows=False, project=lambda a: a):
     class Module(nn.Module):
         def __init__(self, width):
@@ -36,8 +41,7 @@ def example(read, rows=False, project=lambda a: a):
 
     m = Module(8)
     out = m(*inputs(m))
-    seed = torch.arange(out.numel(), dtype=out.dtype).reshape_as(out)
-    grad, = torch.autograd.grad(out, m.W.weight, seed)
+    grad, = torch.autograd.grad(out, m.W.weight, cotangent(out))
     graph = trace(Module, inputs, (8, 16), dict(x="BHF" if rows else "BF", y="BHWF"), objective=MSE).graph
     return graph, grad
 
@@ -65,7 +69,10 @@ def test_reflection_symmetric_but_not_constant():
     assert d.params["W.weight"].grad is None and "W.weight" in d.unstepped
 
 
-@pytest.mark.parametrize("read, rows", [(lambda z: z - 2 * z.transpose(1, 2), False), (antisymmetric, True)])
+@pytest.mark.parametrize("read, rows", [
+    (lambda z: z - 2 * z.transpose(1, 2), False), (antisymmetric, True),
+    (lambda z: z.flip(1) - z.flip(1).flip(1), True),
+])
 def test_surviving_broadcast_keeps_its_conditional_gradient(read, rows):
     graph, grad = example(read, rows)
     assert grad.any()
@@ -91,8 +98,7 @@ def test_lag_difference_only_trains_the_varying_projection():
 
     m = Difference(8)
     out = m(*inputs(m))
-    seed = torch.arange(out.numel(), dtype=out.dtype).reshape_as(out)
-    w, v = torch.autograd.grad(out, (m.W.weight, m.V.weight), seed)
+    w, v = torch.autograd.grad(out, (m.W.weight, m.V.weight), cotangent(out))
     assert not w.any() and v.any()
     g = trace(Difference, inputs, (8, 16), dict(x="BF", y="BHWF"), objective=MSE).graph
     d, emitted = certificate.emit(lambda: derive_for(g, ADAM))
@@ -131,7 +137,8 @@ def test_without_core_no_signed_cut(monkeypatch, read):
         with pytest.warns(CoreUnavailableWarning):
             d = derive_for(graph, ADAM)
         assert core.UNAVAILABLE in d.stated and "W.weight" not in d.unstepped
-        assert d.params["W.weight"].unproven and d.params["W.weight"].mu is not None
+        assert d.params["W.weight"].mu is not None and parameterize(d, ADAM)["W.weight"].lr is not None
+        assert "consumer-sum noncancellation" in {s.name for s in d.stated}
 
 
 def test_symmetric_sum_on_a_shared_dag_and_independent_boundary():

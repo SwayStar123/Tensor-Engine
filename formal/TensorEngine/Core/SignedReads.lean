@@ -24,11 +24,20 @@ def Axis.through (p : Projection) (a : Axis) : Axis :=
   let b := ((a.slot.bind (p[·]?))).getD {}
   { b with via := chain a.via b.via }
 
+/-- All other unary maps stay opaque. Slice bounds are signed; omitted
+    bounds are not integers (in particular the end is not a literal -1). -/
+inductive Index where
+  | other
+  | slice (start stop step : Option Int)
+  deriving DecidableEq
+
+def Index.reverses (i : Index) : Bool := decide (i = .slice none none (some (-1)))
+
 /-- The affine fragment of a labelled term, one action per operand. -/
 inductive Rule where
   | copy | add | neg | sub (slot : Nat) | mul (factor : Rat)
   | drop (axis : Nat)
-  | gather (axis : Nat) (target : Option Nat) (reverse : Bool)
+  | gather (axis : Nat) (target : Option Nat) (ix : Index)
 
 structure Edge where
   consumer : Nat
@@ -48,7 +57,7 @@ def Edge.axis (e : Edge) (l : Nat) : Axis :=
   match e.rule with
   | .drop k => if l = k then {} else same
   | .gather k t r =>
-    if l = k then ⟨t.bind (e.output.idxOf? ·), [if r then 0 else e.consumer + 1]⟩ else same
+    if l = k then ⟨t.bind (e.output.idxOf? ·), [if r.reverses then 0 else e.consumer + 1]⟩ else same
   | _ => same
 
 def Edge.axes (e : Edge) : Projection := e.input.map e.axis
@@ -109,6 +118,9 @@ def literal : Parser (Option Rat) := do
     return if fixed && !normalized then some q else none
   | _ => return none
 
+def bound : Parser (Option Int) := do
+  if (← flag) then some <$> int else return none
+
 def instruction : Parser (Option Rule) := do
   match ← token with
   | "co" =>
@@ -128,8 +140,8 @@ def instruction : Parser (Option Rule) := do
   | "gather" =>
     let axis ← nat
     let target ← nat
-    let reverse ← flag
-    return some (.gather axis (if target = 0 then none else some (target - 1)) reverse)
+    let ix ← if (← flag) then Index.slice <$> bound <*> bound <*> bound else pure Index.other
+    return some (.gather axis (if target = 0 then none else some target) ix)
   | _ => return none
 
 def edge : Parser (Option Edge) := do

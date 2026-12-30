@@ -41,8 +41,12 @@ def _instruction(op, definition, ids, t, i):
         if type(ix) is term.Drop:
             return f"drop {ids[ix.axis]}"
         if type(ix) in (term.Mod, term.Gat):
-            reverse = type(ix) is term.Gat and isinstance(ix.ids, slice) and ix.ids == slice(None, None, -1)
-            return f"gather {ids[ix.axis]} {ids.get(ix.out, 0)} {int(reverse)}"
+            data = "0"
+            if type(ix) is term.Gat and isinstance(ix.ids, slice):
+                bounds = (ix.ids.start, ix.ids.stop, ix.ids.step)
+                if all(v is None or type(v) is int for v in bounds):
+                    data = "1 " + " ".join("0" if v is None else f"1 {v}" for v in bounds)
+            return f"gather {ids[ix.axis]} {ids.get(ix.out, 0)} {data}"
     return "_"
 
 

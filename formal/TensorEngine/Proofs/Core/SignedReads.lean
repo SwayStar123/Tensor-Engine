@@ -34,7 +34,7 @@ def sample (e : Edge) (x : Coord) : Coord :=
     | .drop k => if l = k then 0 else atLabel l
     | .gather k t r =>
       let y := (t.map atLabel).getD 0
-      if l = k then (if r then y.swap else move e.consumer y) else atLabel l
+      if l = k then (if r = .slice none none (some (-1)) then y.swap else move e.consumer y) else atLabel l
     | _ => atLabel l
 
 def applyRule (e : Edge) (v : ℝ) : ℝ :=
@@ -56,7 +56,8 @@ private theorem local_index (e : Edge) : sample move e = index move e.axes := by
   cases h : e.rule <;> simp [Edge.axis, coordinate, h]
   · split <;> rfl
   · rename_i k t r
-    by_cases he : l = k <;> cases t <;> cases r <;> simp [he, action]
+    by_cases he : l = k <;> cases t <;> by_cases hr : r = .slice none none (some (-1)) <;>
+      simp [he, Index.reverses, hr, action]
 
 /-- A signed copy sends its consumer's cotangent back along its coordinate map.
     The scalar comes outside by linearity; repeated coordinates count with multiplicity. -/
