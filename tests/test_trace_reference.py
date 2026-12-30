@@ -14,7 +14,7 @@ from tensor_engine.codegen import generate
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import ONE, Envelope, mono_max, mono_min, moved
 from tensor_engine.frontend import multiplier
-from tensor_engine.parameterization import UnitInit, factor_branches
+from tensor_engine.parameterization import FactorBranch, UnitInit, factor_branches
 from tensor_engine.setup_plan import Groups
 from tensor_engine.setup_runtime import applied
 
@@ -240,7 +240,7 @@ def test_a_constant_factor_is_checked_against_the_branch_of_the_row_it_feeds():
     d = replace(d, factors={**d.factors, "merged": ONE})
     ended = PastCrossover(("factor",), "merged", "outer", "past", 1.0, "eps-free", Fraction(0),
                           (("outer", Fraction(1)),))
-    branches = {**factor_branches(d), "merged": (ended,)}
+    branches = {**factor_branches(d), "merged": FactorBranch((), (ended,))}
     with pytest.raises(DerivationError, match="derived factors at ratios"):
         traced.apply_multipliers(Hourglass(**C), rules, C, factors=d.factors, branches=branches)
     with pytest.raises(ValueError, match="pass branches=factor_branches"):
