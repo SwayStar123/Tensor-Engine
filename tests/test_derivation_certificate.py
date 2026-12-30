@@ -2590,7 +2590,7 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
     with pytest.raises(core.CoreError, match="seed"):
         core.ask("adam-compile\n" + e.text.replace(" seed=1 ", " seed=width:3 "))
     for field in ("adDecay", "adGroup", "adGauge", "adBase", "adSetup", "adBetas", "adStep", "adInit",
-                  "adReduction", "adUnscaled"):
+                  "adReduction", "adUnscaled", "adLookup"):
         with pytest.raises(core.CoreError, match=field):
             core.ask("adam-compile\n" + re.sub(f" {field}=\\S+", "", e.text, count=1))
     rates = (0.25, 0.5, 0.75, 1., 0.75, 0.25, 0.)
@@ -2641,6 +2641,14 @@ def test_trainer_wire_keeps_runtime_rms_floor_symbolic():
         assert re.findall(r" adFloor=(\S+)", e.text) == ["runtime"]
         assert core.ask("adam-compile\n" + e.text) == "closed"
     certificate.check([e])
+    policy = re.search(r" adFloorPolicy=(\S+)", e.text)[1]
+    for edited in (e.text.replace(" adFloorPolicy=" + policy, ""),
+                   e.text.replace(policy, policy.rsplit(";", 1)[0]),
+                   e.text.replace(policy, policy.replace("bfloat16", "unknown")),
+                   e.text.replace(policy, policy.replace("runtime", "1/128")),
+                   e.text.replace(policy, policy + " adFloorPolicy=" + policy)):
+        with pytest.raises(core.CoreError, match="adFloorPolicy"):
+            core.ask("adam-compile\n" + edited)
     for floor in ("0", "-1", "unbound", "width:1"):
         with pytest.raises(core.CoreError, match="adFloor"):
             core.ask("adam-compile\n" + e.text.replace("adFloor=runtime", f"adFloor={floor}"))
@@ -2665,3 +2673,55 @@ def test_trainer_wire_keeps_runtime_rms_floor_symbolic():
     for floor in ("runtime", "1"):
         with pytest.raises(core.CoreError, match="unsupported term"):
             core.ask("adam-compile\n" + re.sub(r" adFloor=\S+", f" adFloor={floor}", other.text))
+
+
+@needs_core
+def test_trainer_binds_probe_dtypes_and_lookup_pullback():
+    """Equal shapes and forward options do not establish the floor policy or the weight gradient."""
+    import torch
+    from torch import nn
+    from tensor_engine import trace
+    from tensor_engine.setup_plan import Groups
+
+    ids = torch.tensor([[0, 1, 1], [0, 1, 1]])
+    targets = [[1, 1, 3], [1, 1, 0]]
+    groups = Groups(0.007, (0.82, 0.965), {"width": 32}, 2e-6, ADAM, 0.02, stock=True)
+
+    def wire(vary=False, **lookup):
+        def build(width):
+            model = nn.Sequential(nn.Embedding(11, width, **lookup), nn.Linear(width, width, bias=False),
+                                  nn.RMSNorm(width, eps=None if vary else 0.003), nn.Linear(width, 11, bias=False))
+            nn.init.constant_(model[2].weight, 2.)
+            return model if vary and width != 16 else model.double()
+
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(249)
+            traced = trace(build, lambda _: (ids,), (16, 32), {"input_1": "BT"}, objective=CROSS_ENTROPY)
+            trainer = certificate.Trainer(traced, build(16), groups, training=None, confirmed=frozenset(),
+                                          steps=3, seq=3, batch=(ids.flatten().tolist(), sum(targets, [])),
+                                          schedule=(0.5, 0., 1.), clip=None, hold_betas=False)
+            _, (e,) = _emit_trainer(trainer)
+        certificate.check([e])
+        return e
+
+    varying = wire(vary=True)
+    policy = re.search(r" adFloorPolicy=(\S+)", varying.text)[1]
+    assert policy.split(";") == ["3", "16:runtime:float64:float64:float64:cpu",
+                                 "32:runtime:float32:float32:float32:cpu", "64:runtime:float32:float32:float32:cpu"]
+    with pytest.raises(core.CoreError, match="adFloorPolicy.*dtype"):
+        core.ask("adam-compile\n" + varying.text)
+    with pytest.raises(core.CoreError, match="digest"):
+        certificate.check([replace(varying, text=varying.text.replace(policy, policy.replace("float64", "float32")))])
+
+    plain = wire()
+    assert "adLookup=scatter:-:0:0" in plain.text.split()
+    assert core.ask("adam-compile\n" + plain.text) == "closed"
+    for opts, mode in [({"scale_grad_by_freq": True}, "-:1:0"), ({"padding_idx": 0}, "0:0:0"),
+                       ({"sparse": True}, "-:0:1")]:
+        changed = wire(**opts)
+        assert f"adLookup=scatter:{mode}" in changed.text.split()
+        assert changed.bound_digest != plain.bound_digest
+        with pytest.raises(core.CoreError, match="adLookup.*scatter-add"):
+            core.ask("adam-compile\n" + changed.text)
+        with pytest.raises(core.CoreError, match="digest"):
+            certificate.check([replace(changed, text=changed.text.replace(f"scatter:{mode}", "scatter:-:0:0"))])

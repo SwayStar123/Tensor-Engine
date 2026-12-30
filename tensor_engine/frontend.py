@@ -929,6 +929,9 @@ class Traced:
     # every quantity the builder read from the probe builds: (where, its value in each probe, its law; None: fixed)
     reads: tuple = ()
     unscaled: tuple[Unscaled, ...] = ()          # `lint`'s size_scalar
+    # Trainer evidence in probe order: scale point, eps option, actual input/gain/output dtypes and device.
+    rms_probes: dict[str, tuple] = field(default_factory=dict)
+    sparse_lookups: set[str] = field(default_factory=set)
     # target module -> the scale its forward was checked at (`check_forward`; setup's own parametrizations come after)
     checked: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary, init=False, repr=False,
                                                compare=False)
@@ -6633,6 +6636,8 @@ class _Builder:
             embedding["scale_grad_by_freq"] = True
         if embedding:
             y.producer.attrs["embedding"] = embedding
+        if mod.sparse:
+            self.traced.sparse_lookups.add(y.name)
         self.limit_lookup_rows(y, mod.max_norm, mod.norm_type)
         return Value(y, axes + [Axis("feat", out)])
 
@@ -6749,6 +6754,25 @@ class _Builder:
         return self.group_norm(n, x, tuple(m.num_groups for m in builds), *parameters,
                                tuple(m.eps for m in builds))
 
+    def record_rms(self, y: Tensor, n: fx.Node, path: str | None = None) -> None:
+        """Keep the per-call execution policy, not an epsilon inferred from storage or from the base alone."""
+        if self.targets:  # the probe table belongs to the trace, not to check_forward's replay
+            return
+        rows = []
+        for point, node, modules, record in zip(self.probe_points, self.groups[n.name], self.raw_modules,
+                                                self.records, strict=True):
+            source = record[node_argument(node, "input", 0).name]
+            if path is None:
+                eps = node_argument(node, "eps", 3)
+                weight = node_argument(node, "weight", 2)
+                if isinstance(weight, fx.Node):
+                    weight = record[weight.name]
+            else:
+                eps, weight = modules[path].eps, modules[path].weight
+            rows.append((tuple(point.values()), eps, source.dtype, None if weight is None else weight.dtype,
+                         record[node.name].dtype, source.device.type))
+        self.traced.rms_probes[y.name] = tuple(rows)
+
     def feature_norm_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.LayerNorm`, `nn.RMSNorm` and batch norms (batch or running statistics)."""
         batch_norm = isinstance(mod, _BatchNorm)
@@ -6815,6 +6839,8 @@ class _Builder:
             y = self.g.norm(x.tensor, self.use_name(name, n.name), gain=affine, over=over,
                             gain_dims=gain_dims if affine else None, kind=kind, eps=eps, default_eps=default_eps,
                             param_name=name if affine else None, channel_axis=channel if batch_norm else None)
+            if kind == "rms":
+                self.record_rms(y, n, path)
         feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
         if affine:
             y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
@@ -7537,6 +7563,8 @@ class _Builder:
                                  gain_dims=over if gain else None, eps=eps, constant_gain=constant_gain,
                                  default_eps=default_eps, kind="layer" if is_layer_norm else "rms",
                                  param_name=name if gain else None)
+            if not is_layer_norm:
+                self.record_rms(output, n1)
             if gain:
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
                 output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
@@ -7574,6 +7602,8 @@ class _Builder:
                 embedding["scale_grad_by_freq"] = True
             if embedding:
                 result.tensor.producer.attrs["embedding"] = embedding
+            if sparse[0]:
+                self.traced.sparse_lookups.add(result.tensor.name)
             self.limit_lookup_rows(result.tensor, max_norm[0], norm_type[0])
             return result
         if t is F.linear:

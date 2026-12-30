@@ -76,6 +76,8 @@ namespace TensorEngine.Core
 #print axioms AdamCompile.Plan.cot_collect
 #print axioms AdamCompile.Moving.step_moves
 #print axioms AdamCompile.graph_participates
+#print axioms AdamCompile.bindSite_lookup
+#print axioms AdamCompile.checkFloorPolicy_sound
 #print axioms AdamCompile.compileOpen_sound
 #print axioms AdamCompile.compile_sound
 #print axioms AdamCompile.Plan.floor_pos

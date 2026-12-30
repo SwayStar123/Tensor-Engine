@@ -479,22 +479,56 @@ structure Layer extends Site where
   group : Group
   floor : Floor
 
+/-- Probe coordinates are in trace axis order. The convention is the
+    symbolic runtime token or the bound literal, never a guessed epsilon. -/
+structure FloorProbe where
+  point : List Rat
+  policy : List String
+
+private def floorProbe (withGain : Bool) (floor : String) (text : String) : Except String FloorProbe := do
+  let [coords, mode, src, gain, out, device] := text.splitOn ":" |
+    throw "malformed adFloorPolicy"
+  let point ← ((coords.splitOn ",").mapM rat).mapError fun e => s!"adFloorPolicy: {e}"
+  let floating := ["float16","bfloat16","float32","float64"]
+  unless point.all (0 < ·) && mode == floor && floating.contains src &&
+      ((!withGain && gain == "-") || floating.contains gain) && floating.contains out &&
+      ["cpu","cuda","mps","xpu"].contains device do
+    throw "adFloorPolicy: unestablished RMS execution dtype or floor convention"
+  return ⟨point, [mode,src,gain,out,device]⟩
+
+/-- Probe agreement is necessary, not proof about arbitrary untraced
+    builds. The interpretation still takes one assignment for the ray. -/
+def checkFloorPolicy (withGain : Bool) (floor text : String) : Except String Unit := do
+  let count :: samples := text.splitOn ";" | throw "missing adFloorPolicy"
+  unless count.toNat? == some samples.length && samples.length ≥ 2 do
+    throw "adFloorPolicy: incomplete RMS probe series"
+  let first :: rest ← samples.mapM (floorProbe withGain floor) | throw "empty adFloorPolicy"
+  unless rest.any (·.point != first.point) && rest.all (fun r =>
+      r.point.length == first.point.length && r.policy == first.policy) do
+    throw "adFloorPolicy: varying or unestablished RMS execution dtype or floor convention"
+
 private def floorOf (s : Site) : Except String Floor := do
   let rms := s.op == .rms || ((s.op matches .head _) && (Netsor.termOf s.g).any fun t =>
     t.term.nodes.any fun node => match node with
       | .co _ name _ => Term.Fn.ofName name == some .rsqrt
       | _ => false)
   if !rms && (s.g.fields.lookup "adFloor").isNone then return .fixed 1 (by decide)
-  if str s.g.fields "adFloor" == "runtime" then return .runtime
-  if str s.g.fields "adFloor" == "unbound" then throw "adFloor: unknown positivity or width dependence"
+  let some floor := s.g.fields.lookup "adFloor" | throw "missing adFloor"
+  if floor == "unbound" then throw "adFloor: unknown positivity or width dependence"
+  checkFloorPolicy s.g.param.isSome floor (str s.g.fields "adFloorPolicy")
+  if floor == "runtime" then return .runtime
   let [eps] ← numbers s.g "adFloor" | throw "malformed adFloor"
   if h : 0 < eps then return .fixed eps h
   throw "adFloor: nonpositive RMS floor"
 
 def bindSite (r : Run) (s : Site) : Except String Layer := do
-  for field in ["adGroup","adFloor","adStep","adDecay","adBetas","adReduction","groups",
+  for field in ["adGroup","adFloor","adFloorPolicy","adLookup","adStep","adDecay","adBetas","adReduction","groups",
                 "adInit","adBase","adGauge","tokenCount","tokenPowers"] do
     if (s.g.fields.filter (·.1 == field)).length > 1 then throw s!"duplicate {field}"
+  -- grad sums every matching occurrence, including repeats. One-hot
+  -- forward alone does not establish that weight-side pullback.
+  if s.op == .lookup && str s.g.fields "adLookup" != "scatter:-:0:0" then
+    throw "adLookup: expected dense scatter-add without padding or frequency scaling"
   if [Op.lookup,.linear,.readout].contains s.op then
     if str s.g.fields "tokenPowers" != "1" ||
         (str s.g.fields "tokenCount").toNat? != some r.ids.size then
