@@ -235,7 +235,7 @@ BLOCK_ZDOT_RATIO = Claim(
                "rectangular), hence (1/m) Σ_j g2_j → d in probability, by Chebyshev, with probability bound "
                "2d/(ε² m) (nontrivial from m ≈ 2d/ε²: not an astronomical width). (4) The block master theorem's "
                "limit of the test function 'coordinate of g2' is therefore exactly d (limits in probability are "
-               "unique, `Blocks.prob_limit_unique`): `blockLimit (expSpec d) 2 expTest = d`, while the "
+               "unique, `Programs.CvP.unique`): `blockLimit (expSpec d) 2 expTest = d`, while the "
                "gradient-independence prediction (a fresh matrix for the transposed use) is 0. For d = 1 this is the "
                "square value (Programs `gia_fails_example`: b* = σ); the Ż coefficient of a rectangular matrix "
                "scales with n_out / n_in. Nondegenerate: nonzero limit, d ≠ 1 allowed, rate explicit."),
@@ -553,12 +553,12 @@ BLOCK_TRAIN_LIMIT = Claim(
     terms=(),
     lean_identity="""
 ∀ (S dh T : ℕ) (τ η : ℝ) (ys : Fin S → ℝ) (hr_block_width : 0 < dh),
-  (∀ p p', Blocks.BCvP (Blocks.trainSpec S dh hr_block_width) (fun m W => Blocks.eGram (Blocks.exX hr_block_width W) p p') (Blocks.tsGs hr_block_width p p')) ∧
-  (∀ (t : ℕ) (hd_step_index : t < T + 1) (p : Fin S), Blocks.BCvP (Blocks.trainSpec S dh hr_block_width)
+  (∀ p p', Programs.CvP (Blocks.denseLaw (Blocks.trainSpec S dh hr_block_width)) (fun m W => Blocks.eGram (Blocks.exX hr_block_width W) p p') (Blocks.tsGs hr_block_width p p')) ∧
+  (∀ (t : ℕ) (hd_step_index : t < T + 1) (p : Fin S), Programs.CvP (Blocks.denseLaw (Blocks.trainSpec S dh hr_block_width))
     (fun m W => Blocks.eF S dh m τ (Blocks.exX hr_block_width W) (Blocks.exRun hr_block_width τ η ys W t) p)
     (Blocks.tsLim hr_block_width T τ η ys (t + 1) (Blocks.idxF ⟨t, hd_step_index⟩ p))) ∧
   ∀ (g : (Fin (S * dh + S * dh + S * dh + dh) → ℝ) → ℝ), Blocks.PLx g → ∀ t, ∀ (hd_step_index : t ≤ T + 1),
-    Blocks.BCvP (Blocks.trainSpec S dh hr_block_width) (fun m W => (∑ j, g (Blocks.tsVec (Blocks.exState hr_block_width τ η ys W t j))) / m)
+    Programs.CvP (Blocks.denseLaw (Blocks.trainSpec S dh hr_block_width)) (fun m W => (∑ j, g (Blocks.tsVec (Blocks.exState hr_block_width τ η ys W t j))) / m)
       (Blocks.blockLimit (Blocks.trainSpec S dh hr_block_width) (4 * S + 1)
         (fun r => g (Blocks.tsVec (Blocks.stateAt S dh T τ η ys (Blocks.joint (Blocks.tsLim hr_block_width T τ η ys t) r) t))))
 """,
@@ -606,13 +606,13 @@ BLOCK_TRAIN_ALL_ONE = Claim(
         (Blocks.bvars (Blocks.allSpec S dh τ hr_block_width) m Wd (Blocks.aK S) j))
       = Blocks.aState S dh m (Blocks.aW1 S dh τ η ys hr_block_width Wd) j) ∧
   (∀ (g : (Fin (S * dh + S * dh + S * dh + S * dh + dh) → ℝ) → ℝ), Blocks.PLx g →
-    Blocks.BCvP (Blocks.allSpec S dh τ hr_block_width)
+    Programs.CvP (Blocks.denseLaw (Blocks.allSpec S dh τ hr_block_width))
       (fun m W => (∑ j, g (Blocks.aVec S dh (Blocks.aState S dh m (Blocks.aW1 S dh τ η ys hr_block_width W) j))) / m)
       (Blocks.blockLimit (Blocks.allSpec S dh τ hr_block_width) (Blocks.aK S)
         (fun r => g (Blocks.aVec S dh (Blocks.aSt1 S dh τ η ys (Blocks.joint (Blocks.aMomLim S dh τ η ys hr_block_width 2) r)))))) ∧
-  (∀ p : Fin S, Blocks.BCvP (Blocks.allSpec S dh τ hr_block_width) (fun m W => Blocks.aF S dh m τ (Blocks.aW0 S dh τ hr_block_width W) p)
+  (∀ p : Fin S, Programs.CvP (Blocks.denseLaw (Blocks.allSpec S dh τ hr_block_width)) (fun m W => Blocks.aF S dh m τ (Blocks.aW0 S dh τ hr_block_width W) p)
     (Blocks.aMomLim S dh τ η ys hr_block_width 2 ⟨p, by simp only [Blocks.aN]; omega⟩)) ∧
-  (∀ p : Fin S, Blocks.BCvP (Blocks.allSpec S dh τ hr_block_width)
+  (∀ p : Fin S, Programs.CvP (Blocks.denseLaw (Blocks.allSpec S dh τ hr_block_width))
     (fun m W => Blocks.aF S dh m τ (Blocks.aW1 S dh τ η ys hr_block_width W) p)
     (Blocks.blockLimit (Blocks.allSpec S dh τ hr_block_width) (Blocks.aK S)
       (fun r => Blocks.aOutStat S dh τ p (Blocks.aSt1 S dh τ η ys (Blocks.joint (Blocks.aMomLim S dh τ η ys hr_block_width 2) r)))))
@@ -673,14 +673,14 @@ BLOCK_TRAIN_WITNESS = Claim(
   (∀ p, Blocks.twMom1 S dh hr_block_width T τ η ys (Blocks.idxF (⟨0, Nat.succ_pos T⟩ : Fin (T + 1)) p) = 0) ∧
   (η ≠ 0 → ys ⟨S - 1, by omega⟩ ≠ 0 →
     0 < Blocks.twLimit S dh hr_block_width hr_at_least_one_term T τ η ys ∧
-    Blocks.BCvP (Blocks.trainWit S dh hr_block_width) (fun m W => (∑ j, Blocks.twStat hr_block_width hr_at_least_one_term T τ η ys
+    Programs.CvP (Blocks.denseLaw (Blocks.trainWit S dh hr_block_width)) (fun m W => (∑ j, Blocks.twStat hr_block_width hr_at_least_one_term T τ η ys
         (Blocks.joint (Blocks.momSeq (Blocks.trainWit S dh hr_block_width) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
           (fun m W => Blocks.trMom0 S T (Blocks.twGram S)) 1 m W)
           (Blocks.bvars (Blocks.trainWit S dh hr_block_width) m W (4 * S + 1) j))) / m)
       (Blocks.twLimit S dh hr_block_width hr_at_least_one_term T τ η ys)) ∧
   (2 ≤ S → η ≠ 0 → τ ≠ 0 → ys ⟨S - 1, by omega⟩ ≠ 0 →
     0 < Blocks.twAttnLimit hr_block_width hr_at_least_one_term T τ η ys ∧
-    Blocks.BCvP (Blocks.trainWit S dh hr_block_width) (fun m W => (∑ j, Blocks.twAttnStat hr_at_least_one_term T τ η ys
+    Programs.CvP (Blocks.denseLaw (Blocks.trainWit S dh hr_block_width)) (fun m W => (∑ j, Blocks.twAttnStat hr_at_least_one_term T τ η ys
         (Blocks.joint (Blocks.momSeq (Blocks.trainWit S dh hr_block_width) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
           (fun m W => Blocks.trMom0 S T (Blocks.twGram S)) 1 m W)
           (Blocks.bvars (Blocks.trainWit S dh hr_block_width) m W (4 * S + 1) j))) / m)
@@ -733,7 +733,7 @@ BLOCK_MOE_NORM = Claim(
                "matrix uses), so the program is moment free and needs no rank or pivot hypothesis. If the limit mean gate "
                "M* = `blockLimit` (gate(r)) is nonzero, the head average of the normalised output energy (y_c / M)² "
                "converges in probability to A* / M*², A* the limit energy `blockLimit` (y_c²) (continuous mapping of the two "
-               "block averages, `Blocks.bcvp_comp`; more general statistics of y / M need the locally pseudo-Lipschitz "
+               "block averages, `Rate.CvI.comp_pi`; more general statistics of y / M need the locally pseudo-Lipschitz "
                "statistics theorem `Blocks.block_master_stat_loc`, whose slab hypothesis is the user's to check). NOT "
                "covered: the SOFTMAX normaliser exp(r_e) / sum exp(r_e'): exp is not polynomially bounded, so the "
                "unnormalised input exp(r) act(u) is not pseudo-Lipschitz and the master theorem's hypothesis fails; the "
@@ -743,7 +743,7 @@ BLOCK_MOE_NORM = Claim(
 ∀ (ds df : ℕ) (act gate : ℝ → ℝ) (hr_input_width : 0 < ds) (hr_block_width : 0 < df) (Ca Cg : ℝ), 0 ≤ Ca → 0 ≤ Cg →
   (∀ x y, |act x - act y| ≤ Ca * |x - y|) → (∀ x y, |gate x - gate y| ≤ Cg * |x - y|) → ∀ (c : ℕ),
   ∀ (hp_m_0 : Blocks.blockLimit (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) 4 (fun r => gate (Blocks.rdc r 1 0)) ≠ 0),
-  Blocks.BCvP (Blocks.moeSpec ds df act gate hr_input_width hr_block_width)
+  Programs.CvP (Blocks.denseLaw (Blocks.moeSpec ds df act gate hr_input_width hr_block_width))
     (fun m W => ((∑ j, (Blocks.rdc (Blocks.bvars (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) m W 4 j) 3 c) ^ 2) / m)
       / ((∑ j, gate (Blocks.rdc (Blocks.bvars (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) m W 4 j) 1 0)) / m) ^ 2)
     (Blocks.blockLimit (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) 4 (fun r => (Blocks.rdc r 3 c) ^ 2)
@@ -1296,8 +1296,8 @@ BLOCK_MASTER_STAT_PIECEWISE = Claim(
   ∀ (Fh : Programs.GenX.NonSmooth.PExpr (N + K * D)), Fh.WF → ∀ (μs : Fin N → ℝ),
   Fh.NoKinkAtom (Programs.stdPi (K * (D * D))) (fun ξ => Blocks.joint μs (Blocks.blockZ S K ξ)) →
   ∀ (Mm : ∀ m, (Fin m → Fin K → Fin D → ℝ) → Fin N → ℝ), ∀ (hr_measurable : (∀ m, Measurable (Mm m))),
-  (∀ i, Blocks.BCvP S (fun m W => Mm m (Blocks.bvars S m W K) i) (μs i)) →
-  Blocks.BCvP S (fun m W => (∑ j, Fh.eval (Blocks.joint (Mm m (Blocks.bvars S m W K)) (Blocks.bvars S m W K j))) / m)
+  (∀ i, Programs.CvP (Blocks.denseLaw S) (fun m W => Mm m (Blocks.bvars S m W K) i) (μs i)) →
+  Programs.CvP (Blocks.denseLaw S) (fun m W => (∑ j, Fh.eval (Blocks.joint (Mm m (Blocks.bvars S m W K)) (Blocks.bvars S m W K j))) / m)
     (∫ ξ, Fh.eval (Blocks.joint μs (Blocks.blockZ S K ξ)) ∂(Programs.stdPi (K * (D * D))))
 """,
 )
@@ -1337,11 +1337,11 @@ BLOCK_MOE_TRAIN_STEP = Claim(
   (∀ x y, |act' x - act' y| ≤ Cd * |x - y|) →
   (∀ μv : Fin 2 → ℝ, Blocks.R1NoTie df (N := N) kk η ys (act := act) (Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))
     (fun ξ => Blocks.joint μv (Blocks.blockZ (Blocks.mtSpec ds df N hr_input_width) 4 ξ))) ∧
-  Blocks.BCvP (Blocks.mtSpec ds df N hr_input_width) (fun m W => (∑ j, Blocks.f1v (ds := ds) df N kk η ys act act'
+  Programs.CvP (Blocks.denseLaw (Blocks.mtSpec ds df N hr_input_width)) (fun m W => (∑ j, Blocks.f1v (ds := ds) df N kk η ys act act'
       (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m W 4)) (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m W 4 j))) / m)
     (∫ ξ, Blocks.f1v (ds := ds) df N kk η ys act act' (Blocks.joint (Blocks.mtMomLim hr_input_width df N kk act) (Blocks.blockZ (Blocks.mtSpec ds df N hr_input_width) 4 ξ))
       ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) ∧
-  ∀ e0 : Fin N, Blocks.BCvP (Blocks.mtSpec ds df N hr_input_width) (fun m W => (∑ j, Blocks.selInd kk (Blocks.r1v df N kk η ys act
+  ∀ e0 : Fin N, Programs.CvP (Blocks.denseLaw (Blocks.mtSpec ds df N hr_input_width)) (fun m W => (∑ j, Blocks.selInd kk (Blocks.r1v df N kk η ys act
       (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m W 4)) (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m W 4 j))) e0) / m)
     (∫ ξ, Blocks.selInd kk (Blocks.r1v df N kk η ys act (Blocks.joint (Blocks.mtMomLim hr_input_width df N kk act)
       (Blocks.blockZ (Blocks.mtSpec ds df N hr_input_width) 4 ξ))) e0 ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))))
@@ -1375,10 +1375,10 @@ BLOCK_MOE_TRAIN_EXEC = Claim(
             (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m Wd 4 j))) / m)) ∧
   (∀ (hr_at_least_one_term : 0 < df), ∀ (hr_at_least_one_term : 0 < N), ∀ (Ca Cd : ℝ), 0 ≤ Ca → (∀ x y, |act x - act y| ≤ Ca * |x - y|) →
     MeasureTheory.volume {x : ℝ | act x = 0} = 0 → 0 ≤ Cd → (∀ x y, |act' x - act' y| ≤ Cd * |x - y|) →
-    Blocks.BCvP (Blocks.mtSpec ds df N hr_input_width) (fun m W => Blocks.mxF kk act (Blocks.mtX hr_input_width W) (Blocks.mxStep kk η ys act act' (Blocks.mtX hr_input_width W) (Blocks.mtW0 hr_input_width W)))
+    Programs.CvP (Blocks.denseLaw (Blocks.mtSpec ds df N hr_input_width)) (fun m W => Blocks.mxF kk act (Blocks.mtX hr_input_width W) (Blocks.mxStep kk η ys act act' (Blocks.mtX hr_input_width W) (Blocks.mtW0 hr_input_width W)))
       (∫ ξ, Blocks.f1v (ds := ds) df N kk η ys act act' (Blocks.joint (Blocks.mtMomLim hr_input_width df N kk act) (Blocks.blockZ (Blocks.mtSpec ds df N hr_input_width) 4 ξ))
         ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) ∧
-    ∀ e0 : Fin N, Blocks.BCvP (Blocks.mtSpec ds df N hr_input_width) (fun m W => (∑ j, Blocks.selInd kk
+    ∀ e0 : Fin N, Programs.CvP (Blocks.denseLaw (Blocks.mtSpec ds df N hr_input_width)) (fun m W => (∑ j, Blocks.selInd kk
         (Blocks.mxRB (Blocks.mtX hr_input_width W) (Blocks.mxStep kk η ys act act' (Blocks.mtX hr_input_width W) (Blocks.mtW0 hr_input_width W)) j) e0) / m)
       (∫ ξ, Blocks.selInd kk (Blocks.r1v df N kk η ys act (Blocks.joint (Blocks.mtMomLim hr_input_width df N kk act)
         (Blocks.blockZ (Blocks.mtSpec ds df N hr_input_width) 4 ξ))) e0 ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))))
@@ -1595,7 +1595,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.emb_eq_dense", "Blocks.momF_asm", "Blocks.contract_channels", "Blocks.restrictW_law",
     "Blocks.kap_injective", "Blocks.pi_map_comp_inj", "Blocks.jointPL_eφ", "Blocks.jointPL_eψ", "Blocks.pl_test",
     "Blocks.pl_comp_lin", "Blocks.measurable_bvars", "Blocks.dense_event", "Blocks.denseLaw_map_wblk",
-    "Blocks.prob_limit_unique", "Blocks.plx_headOut", "Blocks.headOut_eq", "Blocks.plx_rdc",
+    "Programs.CvP.unique", "Blocks.plx_headOut", "Blocks.headOut_eq", "Blocks.plx_rdc",
     "Blocks.plx_attnIn", "Blocks.PLx.comp_lip", "Blocks.PLx.mul", "Blocks.PLx.add",
     "Blocks.attnRows_law", "Blocks.attnWit_cvp", "Blocks.attnWit_blockLimit", "Blocks.attnW_R0",
     "Blocks.attnTest_integral_pos", "Blocks.plx_attnTest", "Blocks.cond_lln", "Blocks.mqaKrows_law",
@@ -1614,7 +1614,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.head_hasDerivAt", "Blocks.head_adj", "Blocks.adjointA", "Blocks.adjointE",
     "Blocks.rows_gauss", "Blocks.map_rows_eq", "Blocks.gram_chol", "Blocks.integral_mulVec_stdG", "Blocks.gaussInt_tendsto",
     "Blocks.cond_rows", "Blocks.cond_rows_limit", "Blocks.gramX_cvp", "Blocks.cholX_cvp", "Blocks.chol_idG",
-    "Blocks.CvP.comp_within", "Programs.CvP.nonneg", "Blocks.rg_joint_law", "Blocks.rg_rows",
+    "Rate.CvI.comp_pi_within", "Programs.CvP.nonneg", "Blocks.rg_joint_law", "Blocks.rg_rows",
     "Blocks.rg_qkv", "Blocks.rg_block_integral", "Blocks.rg_block_limit", "Blocks.rg_block_limit_gauss",
     "Blocks.rg_kernel_limit", "Blocks.rg_y", "Blocks.oF_maskO", "Blocks.ro_joint_law", "Blocks.ro_rows",
     "Blocks.condX_oFX", "Blocks.ro_block_integral", "Blocks.gramO_cvp", "Blocks.Ko_posSemidef", "Blocks.kronK_posSemidef",

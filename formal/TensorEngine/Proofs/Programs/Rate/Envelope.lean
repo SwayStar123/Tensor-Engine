@@ -25,7 +25,7 @@ lemma envelope_bad_subset {Ω X Θ : Type*} [SeminormedAddCommGroup Θ] {F : Θ 
 theorem lln_envelope {ι : Type*} {I : (ι → ℝ≥0∞) → Prop} (hI : RateClosed I)
     {Ω : ι → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
     {X Θ : Type*} [SeminormedAddCommGroup Θ] {F : Θ → X → ℝ} {θ₀ : Θ} {D : ℕ → X → ℝ}
-    (hdom : ∀ᶠ j in atTop, ∀ θ x, ‖θ - θ₀‖ ≤ 1 / ((j : ℝ) + 1) → |F θ x - F θ₀ x| ≤ D j x)
+    (hdom : ∀ᶠ j : ℕ in atTop, ∀ θ x, ‖θ - θ₀‖ ≤ 1 / ((j : ℝ) + 1) → |F θ x - F θ₀ x| ≤ D j x)
     {d : ℕ → ℝ} (hd : Tendsto d atTop (𝓝 0)) {N : ι → ℕ} (R : ∀ n, Ω n → Fin (N n) → X) (θ : ∀ n, Ω n → Θ) {c : ℝ}
     (h₀ : CvI I μ (fun n ω => (∑ i, F θ₀ (R n ω i)) / N n) c)
     (hD : ∀ j, CvI I μ (fun n ω => (∑ i, D j (R n ω i)) / N n) (d j))

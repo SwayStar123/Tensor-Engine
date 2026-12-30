@@ -309,7 +309,7 @@ theorem fixed_time_transport (η y : ℝ) (t : ℕ)
   refine Rate.CvI.of_map_eq (I := Rate.ProbRate) (μ' := fun n => matsLaw (tK t + 1) n) hX
     (fun n => (hX n).comp (hφ n).measurable) (fun n => ?_) fun ε hε => ?_
   · rw [← (hφ n).map_eq, Measure.map_map (hX n) (hφ n).measurable]
-  · simpa only [CvP, tState_eq_run, fixedLimit, input] using h t ε hε
+  · simpa only [CvP, Rate.ProbRate, Function.comp_apply, tState_eq_run, fixedLimit, input] using h t ε hε
 
 end
 

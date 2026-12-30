@@ -303,7 +303,7 @@ NORM_MLP_INIT_EPS0 = Claim(
                "program reads the scale only at μ_0 = ms(act(h1_0)) → μ* > 0. The program with the truncated scale "
                "s_δ(m) = 1/sqrt(max(m, δ)), δ = μ*/2 (`NormNet.sD`, Lipschitz) has the limits of `norm_mlp_t_steps_limit`, "
                "and coincides with the executed eps = 0 network on the event {μ_0 ≥ δ} (where s_δ(μ_0) = 1/sqrt(μ_0), "
-               "`NormNet.stateN_identity`), whose probability tends to 1 (`NormNet.cvp_of_good`). τ* = 0 at init is proved in `norm_mlp_init_backward_attained`. Not covered: steps t ≥ 1 with ε = 0 (needs μ*_t > 0 along training, not derived); the L2 norm with "
+               "`NormNet.stateN_identity`), whose probability tends to 1 (`Rate.CvI.congr_off`). τ* = 0 at init is proved in `norm_mlp_init_backward_attained`. Not covered: steps t ≥ 1 with ε = 0 (needs μ*_t > 0 along training, not derived); the L2 norm with "
                "a fixed eps (ε̄ = eps/n → 0 is this case at init, but the program's eps would depend on n)."),
     terms=(),
     lean_identity="""

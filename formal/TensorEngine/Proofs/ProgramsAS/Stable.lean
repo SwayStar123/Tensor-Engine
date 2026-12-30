@@ -2,8 +2,8 @@
    almost surely at rate n⁻², for Lipschitz-stable nonlinearities (`StableLipAt`): the rated form of
    `Programs.GenX.netsorGenM_master_frozen` with the abstract `MsStab` / `AvgStab` replaced by the deterministic
    estimates `ms_stableLip_le` / `avg_stableLip_le`. The executed program stays within o(1) of the frozen program (every
-   moment replaced by its limit, `phiFrozen`) in mean square, with bad events in I (`frozen_close_I`, by induction over
-   instructions with `gvars_msClose_I` and the moments), the frozen program obeys the master theorem at every stage
+   moment replaced by its limit, `phiFrozen`) in mean square, with bad events in I (`frozen_close_I`, the column errors and the moments
+   accumulated by `Rate.frozen_feedback_prefix`), the frozen program obeys the master theorem at every stage
    with bad events in I and has the same limit (`good_frozen_I`), and degree-1 tests transfer deterministically
    (`avg_diff_sq_le`). The proof is written once for inputs and moments that also read width-dependent scalars
    c n → c₀ (`scalar_close_I`, `scalar_master_I`: (scalars, moments) is one coefficient vector, `joinS`); without
@@ -11,6 +11,7 @@
    (`StableCor`) and `netsor_initial_scalars` (`Scalar`). -/
 import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.Programs.Rate.Frozen
+import TensorEngine.Proofs.Programs.Rate.Prefix
 import TensorEngine.Proofs.Programs.Rate.Stab
 import TensorEngine.Proofs.ProgramsAS.ScalarDefs
 import TensorEngine.Proofs.ProgramsAS.StableCalc
@@ -221,44 +222,60 @@ theorem scalar_close_I :
     congr 1
     refine sum_congr rfl fun i _ => ?_
     rw [← congrFun (hrP n Ws) i]
-  -- stability: every G-var of the executed program stays close to the frozen one
-  have hcl := gvars_msClose_I mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀))
-      (xS σ φ ψ c) hI K (fun k hk hs => by
-    have cols := cols_restrict_I mat tr _ _ hk.le hs
-    have hm := hmom k hk.le cols
-    obtain ⟨ρ, L, p, hρ, hbnd⟩ := hφS k hk
-    have hbnd' := hbnd.mono (L' := |L|) le_rfl le_rfl le_rfl (Nat.le_succ p)
-    have hW := frozen_weights_pow_I mat tr σ hI hφP hψP hk.le p
-    have hdiff := cvI_ms_stableLip hI hρ hbnd'
-      (A := fun n Ws => gvarsT mat tr (xS σ φ ψ c) n k Ws)
-      (B := fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n k Ws)
-      (Mo := fun n Ws => Fin.append (c n) fun s : Fin k => momF (atS ψ (c n)) (gvarsT mat tr (xS σ φ ψ c) n k Ws) s)
-      (cvI_rowDist mat tr hI cols) (cvI_append hI hc fun s => hm s s.isLt.le) hW.1 hW.2
-    refine CvI.congr (fun n Ws => ?_) (((CvI.const hI (σ k ^ 2)).mul hI hdiff).congr_lim (mul_zero _))
-    have e1 : ∀ j, xin (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀))
-        (gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n k Ws) k j
-        = σ k * atS φ c₀ k (fun s : Fin k => momStar mat tr σ (atS φ c₀) (atS ψ c₀) K s)
-          (gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n k Ws j) := fun j => by
-      rw [xin_xM σ _ (atS ψ c₀) _ le_rfl j]
-      simp only [phiFrozen, if_pos hk]
-      rfl
-    have e2 : ∀ j, xin (xS σ φ ψ c) (gvarsT mat tr (xS σ φ ψ c) n k Ws) k j
-        = σ k * atS φ (c n) k (fun s : Fin k => momF (atS ψ (c n)) (gvarsT mat tr (xS σ φ ψ c) n k Ws) s)
-          (gvarsT mat tr (xS σ φ ψ c) n k Ws j) := fun j => by
-      show xin (xM σ (atS φ (c n)) (atS ψ (c n))) (gvarsT mat tr (xS σ φ ψ c) n k Ws) k j = _
-      rw [xin_xM σ (atS φ (c n)) (atS ψ (c n)) _ le_rfl j]
-      rfl
-    simp only [joinS_append]
-    unfold ms
-    rw [mul_div_assoc', Finset.mul_sum]
-    congr 1
-    refine sum_congr rfl fun j _ => ?_
-    show _ = (xin (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀))
-        (gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n k Ws) k
-      - xin (xS σ φ ψ c) (gvarsT mat tr (xS σ φ ψ c) n k Ws) k) j ^ 2
-    rw [Pi.sub_apply, e1, e2]
-    ring)
-  exact ⟨hcl, fun b hb => hmom K le_rfl hcl b hb⟩
+  -- the column errors accumulate through the frozen prefix driver, the moments refresh by `hmom`
+  let XF := xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)
+  let d (k n : ℕ) (Ws : Idx M n → ℝ) (s : Fin k) :=
+    ms fun i => gvarsT mat tr XF n k Ws i s - gvarsT mat tr (xS σ φ ψ c) n k Ws i s
+  let D (k n : ℕ) (Ws : Idx M n → ℝ) := ∑ s, d k n Ws s
+  have cols {k} (h : CvI I (fun n => matsLaw M n) (D k) 0) (s : Fin k) :
+      CvI I (fun n => matsLaw M n) (fun n Ws => d k n Ws s) 0 :=
+    CvI.zero_of_abs_le hI h fun n Ws => by
+      rw [abs_of_nonneg (ms_nonneg _)]
+      exact single_le_sum (f := d k n Ws) (fun _ _ => ms_nonneg _) (mem_univ s)
+  suffices h : CvI I (fun n => matsLaw M n) (D K) 0 ∧ (∀ b ≤ K, CvI I (fun n => matsLaw M n)
+      (fun n Ws => momF (atS ψ (c n)) (gvarsT mat tr (xS σ φ ψ c) n K Ws) b)
+      (momStar mat tr σ (atS φ c₀) (atS ψ c₀) K b)) ∧ True from ⟨cols h.1, h.2.1⟩
+  refine Rate.frozen_feedback_prefix hI.toRateClosed (fun n => matsLaw M n) D (extra := fun _ => True)
+    (input := fun _ => True) (fun _ _ => by simp [D]) trivial ?_ (fun _ _ _ _ _ _ _ => trivial)
+    fun k hk _ hD _ => hmom k hk (cols hD)
+  intro k hk hD hm _
+  refine ⟨(gvar_step_I mat tr XF (xS σ φ ψ c) hI.toRateClosed (Nat.lt_succ_self k) (opNorm_I hI (mat k)) ?_).congr
+    fun n Ws => ?_, trivial⟩
+  swap
+  · simp only [D, d, Fin.sum_univ_castSucc, gvarsT, Fin.snoc_castSucc, Fin.last, add_sub_cancel_left]
+  have cols := cols hD
+  obtain ⟨ρ, L, p, hρ, hbnd⟩ := hφS k hk
+  have hbnd' := hbnd.mono (L' := |L|) le_rfl le_rfl le_rfl (Nat.le_succ p)
+  have hW := frozen_weights_pow_I mat tr σ hI hφP hψP hk.le p
+  have hdiff := cvI_ms_stableLip hI hρ hbnd'
+    (A := fun n Ws => gvarsT mat tr (xS σ φ ψ c) n k Ws)
+    (B := fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n k Ws)
+    (Mo := fun n Ws => Fin.append (c n) fun s : Fin k => momF (atS ψ (c n)) (gvarsT mat tr (xS σ φ ψ c) n k Ws) s)
+    (cvI_rowDist mat tr hI cols) (cvI_append hI hc fun s => hm s s.isLt.le) hW.1 hW.2
+  refine CvI.congr (fun n Ws => ?_) (((CvI.const hI (σ k ^ 2)).mul hI hdiff).congr_lim (mul_zero _))
+  have e1 : ∀ j, xin (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀))
+      (gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n k Ws) k j
+      = σ k * atS φ c₀ k (fun s : Fin k => momStar mat tr σ (atS φ c₀) (atS ψ c₀) K s)
+        (gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n k Ws j) := fun j => by
+    rw [xin_xM σ _ (atS ψ c₀) _ le_rfl j]
+    simp only [phiFrozen, if_pos hk]
+    rfl
+  have e2 : ∀ j, xin (xS σ φ ψ c) (gvarsT mat tr (xS σ φ ψ c) n k Ws) k j
+      = σ k * atS φ (c n) k (fun s : Fin k => momF (atS ψ (c n)) (gvarsT mat tr (xS σ φ ψ c) n k Ws) s)
+        (gvarsT mat tr (xS σ φ ψ c) n k Ws j) := fun j => by
+    show xin (xM σ (atS φ (c n)) (atS ψ (c n))) (gvarsT mat tr (xS σ φ ψ c) n k Ws) k j = _
+    rw [xin_xM σ (atS φ (c n)) (atS ψ (c n)) _ le_rfl j]
+    rfl
+  simp only [joinS_append]
+  unfold ms
+  rw [mul_div_assoc', Finset.mul_sum]
+  congr 1
+  refine sum_congr rfl fun j _ => ?_
+  show _ = (xin (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀))
+      (gvarsT mat tr (xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)) n k Ws) k
+    - xin (xS σ φ ψ c) (gvarsT mat tr (xS σ φ ψ c) n k Ws) k) j ^ 2
+  rw [Pi.sub_apply, e1, e2]
+  ring
 
 /-- **Master theorem with width-dependent scalars, bad events in I, no rank hypothesis.** Test functions of degree 1
     and every moment, against the limits of the program at c₀. -/
