@@ -170,7 +170,8 @@ private theorem val_pair (w : String → ℝ) (e : Exp) :
     val {"batch", "tokens"} w e = (e.get "batch" : ℝ) * w "batch" + (e.get "tokens" : ℝ) * w "tokens" := by
   simp [val]
 
-/-- Under a free exposure the order is exact: a pair ordered on every domain ray is ordered by `ownLe`. -/
+/-- Under a free exposure the order is exact on `OnDomain`, whose rays allow a raw batch below one (only B E >= 1):
+    a pair ordered on every domain ray is ordered by `ownLe`; on the raw domain the order can be conservative. -/
 theorem ownLe_exact {x y : Exp} (hE : Free E)
     (h : ∀ (A : Finset String) (w : String → ℝ), "batch" ∈ A → "tokens" ∈ A → OnDomain A E w →
       val A w x ≤ val A w y) : ownLe E x y = true := by

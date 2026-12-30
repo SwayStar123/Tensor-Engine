@@ -236,6 +236,8 @@ def step_root_moment(graph: Graph, scale: TrainingScale, scheduled: ScheduleExpo
                      ) -> tuple[Mono | None, tuple[Stated, ...], str | None]:
     """The parameter's root second moment at its effective batch and tokens, in the rule's gradient units."""
     exposure, unit = scheduled.exposure, scheduled.unit
+    if isinstance(exposure, MixedExposure):
+        return None, (), exposure.reason
     _, b, dominance, error = seen_scale(scale, exposure, sums_batch(graph), unit).moments(exposure,
                                                                                           require_first=False)
     if isinstance(unit, Undetermined):
@@ -525,8 +527,8 @@ class TrainingScale:
             raise ValueError("innovations are a symmetric law; the skew certificate inputs (rho3, eps_bias) and a "
                              "skewed stationary response describe a skewed one: pass innovations=None")
 
-    def _dominant(self, label: str, axis: Mono, constant: Fraction = Fraction(1)):
-        reply = core.dominant(self, self.token_noise, axis, constant)
+    def _dominant(self, label: str, axis: Mono, exposure: Exposure = Exposure()):
+        reply = core.dominant(self, self.token_noise, axis, exposure)
         equal = next(reply) == "true"
         tag = next(reply)
         if tag == "ok":
@@ -537,8 +539,8 @@ class TrainingScale:
     def moments(self, exposure: Exposure = Exposure(), *,
                 require_first: bool = True) -> tuple[Mono | None, Mono | None, Stated, str | None]:
         """Both moments at ``exposure``'s own batch and tokens; the ratio is read there, constant included."""
-        a, error_a, _ = self._dominant("first moment a", exposure.seen(D), exposure.constant)
-        b, error_b, equal = self._dominant("root second moment b", exposure.seen(B), exposure.constant)
+        a, error_a, _ = self._dominant("first moment a", exposure.seen(D), exposure)
+        b, error_b, equal = self._dominant("root second moment b", exposure.seen(B), exposure)
         assumption = self.dominance(equal)
         return a, b, assumption, (error_a if require_first else None) or error_b
 
@@ -554,7 +556,8 @@ class TrainingScale:
         else:
             ends = "checked at the corners of the ranges, which suffice under the stated power laws"
         assumption = Stated("two-moment dominance", f"A/sigma = {relative} where every scaled axis equals 1 (absolute "
-                            f"units) stays on one side of 1 over the corners of {ranges} (exact; "
+                            f"units), read at the parameter's own sizes c B E and c D E (the exposure's c included), "
+                            f"stays on one side of 1 over the corners of {ranges} (exact; "
                             f"near A = sigma neither regime holds, and a regime change's "
                             f"log D forgetting time is stated only under regime_change), A scaling as "
                             f"{self.mean_gradient} and one use's gradient noise sigma as {self.token_noise}; the "
@@ -783,7 +786,8 @@ def _symbolic(data, orders, betas):
 
 OWN_BATCH = Stated(
     "own batch domain",
-    "Filter orders hold as K = D/B grows with the parameter's own batch B (after exposure) at least one.")
+    "Filter, decay, eps, clip and relative-step orders hold on the rays where the parameter's own batch B (after "
+    "exposure) and K = D/B are at least one.")
 CUSTOM_LIMIT = Stated(
     "joint limit on nonstandard clocks",
     "The joint limit is assumed on the declared clocks, not covered by the cases proved on paper. States faster than "

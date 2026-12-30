@@ -47,7 +47,11 @@ from tensor_engine.claims import SPENT_LEVEL
 from tensor_engine.geometry import _FIXED_ADAM, HYPERP, SPHERE
 from tensor_engine.parameterization import Status, UnitInit, factor_branches, parameterize
 from tensor_engine.verification import Level
-from tensor_engine.sde import MixedExposure, TrainingScale, Undetermined, parameter_exposures, parameter_schedules
+from tensor_engine.sde import (MixedExposure, TrainingScale, Undetermined, parameter_exposures, parameter_schedules,
+                               step_root_moment)
+from tensor_engine.formats import BF16
+from tensor_engine.precision.rounding import rounding_noise
+from tools.behaviour_dump import _exposure_text
 from tensor_engine.assumptions import SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled
 from tensor_engine.graph import AVERAGED, Count, Reduction
 from tensor_engine.claims import attainment, positivity
@@ -1049,7 +1053,8 @@ def test_a_weight_trained_through_differently_exposed_uses_leaves_only_its_sched
     """Top-2 routing reaches the routed use with a gradient too: the router's two trained uses see different data, so
     its exposure (`MixedExposure`, kept through a rules export) and every batch / duration coefficient are
     undetermined; its width rules and the other parameters' schedules stand."""
-    d = derive_for(_tied_router(cut=False, top=2), ADAM)
+    graph = _tied_router(cut=False, top=2)
+    d = derive_for(graph, ADAM)
     assert {"router", "router_dense"} <= d.trained_uses
     routed = next(op for op in d.graph.ops if op.output.name == "router")
     training = TrainingScale.noise_dominated("experts", duration_exponent=Fraction(-1, 2))
@@ -1063,6 +1068,13 @@ def test_a_weight_trained_through_differently_exposed_uses_leaves_only_its_sched
     sizes = {"d": 16, "experts": 8, "top": 2, "batch": 16, "tokens": 4096, "width": 1}
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, training=training, base_sizes=sizes)))
     assert load_rules(data).rules["router"].exposure == mixed
+    # the schedule's readers carry the refusal: root moment, rounding memory, the dump; the dense use keeps it fed
+    router = parameter_schedules(d, ADAM, training)["router"]
+    assert step_root_moment(d.graph, training, router) == (None, (), mixed.reason)
+    assert rounding_noise(d, ADAM, training, BF16)["router"].memory == mixed
+    assert _exposure_text(mixed) == f"undetermined ({mixed.reason})"
+    assert not [f for f in lint(graph, training=training, derivation=d) if "router" in f.params
+                and f.kind in ("starved", "exposure")]
 
 
 def test_every_stepped_parameter_has_a_trained_use_read_off_its_own_gradient():

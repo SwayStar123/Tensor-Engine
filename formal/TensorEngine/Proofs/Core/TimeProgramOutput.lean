@@ -428,6 +428,8 @@ private theorem dominant_choice {d : Demand} {b n : Exp} (h : dominant d n = .ok
   case h_2 => contradiction
   split at h
   · contradiction
+  split at h
+  · contradiction
   obtain ⟨_,_,he⟩ := bind_ok.mp h
   split at he
   · contradiction

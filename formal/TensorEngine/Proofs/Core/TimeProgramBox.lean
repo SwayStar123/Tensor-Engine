@@ -133,10 +133,10 @@ private theorem signs_at {ts : List Factors} {ss : List Int} (h : ts.mapM signLo
         exact ⟨v,List.mem_cons_of_mem _ hv,h'⟩
 
 /-- Equal powers need no base comparison. Otherwise the chosen side wins strictly throughout the box, the ratio
-    read at the own data sizes: times c to the power of data in A over the noise. -/
+    read at the own data sizes: times c to the power of data in A over the noise (`Demand.dataPower`). -/
 def Dominates (d : Demand) (n y : Exp) : Prop :=
     (d.mean = n ∧ y = n) ∨ ∃ r : ℚ, d.ratio = some r ∧ 0 < r ∧ 0 < d.constant ∧
-      let k := (r : ℝ) * (d.constant : ℝ) ^ (unitDegree (d.mean - n) : ℝ)
+      let k := (r : ℝ) * (d.constant : ℝ) ^ (d.dataPower (d.mean - n) : ℝ)
       ∀ x, InBox d x → ∀ A : Finset String, (∀ a ∈ (d.mean - n).axes, a ∈ A) →
         (y = d.mean ∧ scale A x n < k * scale A x d.mean) ∨
         (y = n ∧ k * scale A x d.mean < scale A x n)
@@ -154,9 +154,11 @@ theorem dominant_sound {d : Demand} {n y : Exp} (h : dominant d n = .ok y) : Dom
   split at h
   · contradiction
   rename_i complete
+  split at h
+  · contradiction
   have hall : ∀ a ∈ (d.mean - n).axes, (d.ranges.lookup a).isNone = false := by
     simpa [List.eq_nil_iff_forall_not_mem] using complete
-  let base : Factors := [(r,1), (d.constant, unitDegree (d.mean - n))]
+  let base : Factors := [(r,1), (d.constant, d.dataPower (d.mean - n))]
   let cs := (d.mean - n).foldr (expand d.ranges) [base]
   cases hs : cs.mapM signLog with
   | error =>
@@ -167,14 +169,14 @@ theorem dominant_sound {d : Demand} {n y : Exp} (h : dominant d n = .ok y) : Dom
     have hh := signs_at hs
     obtain ⟨_,_,e⟩ := hh _ (corner_mem d _ false base)
     have hp : 0 < r := (signLog_sound e).1 (r,1) (by simp [base])
-    have hc : 0 < d.constant := (signLog_sound e).1 (d.constant, unitDegree (d.mean - n)) (by simp [base])
-    have hk : (0 : ℝ) ≤ r * (d.constant : ℝ) ^ (unitDegree (d.mean - n) : ℝ) :=
+    have hc : 0 < d.constant := (signLog_sound e).1 (d.constant, d.dataPower (d.mean - n)) (by simp [base])
+    have hk : (0 : ℝ) ≤ r * (d.constant : ℝ) ^ (d.dataPower (d.mean - n) : ℝ) :=
       mul_nonneg (by exact_mod_cast hp.le) (Real.rpow_nonneg (by exact_mod_cast hc.le) _)
     refine ⟨r, hr, hp, hc, fun x hx A hA => ?_⟩
     obtain ⟨_,hlo,hhi⟩ := extrema hx hall
     rw [scale_sub hx.1 _ _ A hA] at hlo hhi
     have mul (q : Factors) : prod (q ++ base) =
-        (r : ℝ) * (d.constant : ℝ) ^ (unitDegree (d.mean - n) : ℝ) * prod q := by
+        (r : ℝ) * (d.constant : ℝ) ^ (d.dataPower (d.mean - n) : ℝ) * prod q := by
       simp [prod, base, mul_comm]
     have lower := mul_le_mul_of_nonneg_left hlo hk
     have upper := mul_le_mul_of_nonneg_left hhi hk

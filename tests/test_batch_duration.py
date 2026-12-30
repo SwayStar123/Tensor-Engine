@@ -37,7 +37,7 @@ from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_
                                DOMINANT_EPS, PER_SAMPLE_NOISE, NO_JOINT_DRIFT_DIFFUSION_SCALING, EXPOSURE_UNITS,
                                EpsilonResponse,
                                FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
-                               HYBRID_LIMIT, ISO_HORIZON,
+                               HYBRID_LIMIT, ISO_HORIZON, OWN_BATCH,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
                                OPTIMUM_TRANSFER, SIGN_SUSCEPTIBILITY, Innovations, Undetermined,
                                eps_premise, matched_horizon, parameter_exposures, parameter_schedules,
@@ -585,6 +585,7 @@ def test_declared_clocks_scale_only_with_batch_and_tokens():
     (MemoryClass.HYBRID, lambda h: MemoryClocks(Mono(), Mono())),
     (MemoryClass.SLOW, lambda h: MemoryClocks(h, Mono())),      # beta1 moving, beta2 fixed: no class (`valid`)
     (MemoryClass.FIXED, lambda h: MemoryClocks(h, Mono())),
+    (MemoryClass.HYBRID, lambda h: MemoryClocks(h, Mono())),
 ])
 def test_declared_clocks_must_match_memory_class(memory, clocks):
     h = Mono.of(batch=1, tokens=-1)
@@ -1672,6 +1673,16 @@ def test_dominance_reads_the_ratio_at_the_own_batch_constant_included():
     assert quarter == Undetermined("root second moment b: A and noise cross inside the stated axis ranges")
 
 
+def test_dominance_reads_the_constant_at_the_raw_power_of_data():
+    """Exposure B^-1/2 c: own batch c B^1/2, so A/sigma_step = 1.5 (c B^1/2)^1/2 = 1.5 c^1/2 B^1/4 over B in [1, 16]:
+    0.75 to 1.5 at c = 1/4 (crossing), not the shifted monomial's c^1/4 (1.06 to 2.12)."""
+    scale = TrainingScale(Mono(), axis_ranges=(("batch", 1, 16), ("tokens", 1, 1)), mean_noise_ratio=1.5)
+    exposure = Exposure(Mono.of(batch="-1/2"), Fraction(1, 4))
+    assert scale.moments(exposure, require_first=False)[3] == ("root second moment b: A and noise cross inside the "
+                                                               "stated axis ranges")
+    assert scale.moments(replace(exposure, constant=Fraction(1)), require_first=False)[3] is None
+
+
 @pytest.mark.parametrize("transform", FAMILY_TRANSFORMS, ids=str)
 def test_a_fixed_force_has_no_iso_horizon_family_on_every_memory_class(transform):
     """Fuzzer A3: at a fixed mean force A the SGD optimum is eta* ~ A Delta / (K A^2 + sigma^2 / B), which is no
@@ -1728,6 +1739,7 @@ def test_decay_at_an_expert_reads_the_displacement_on_its_own_data():
     _, moved = _displaced(Identity(), zero_init=False)
     assert moved.weight_decay_decoupled == Mono.of(batch=1, tokens="-3/2", experts="1/2")
     assert moved.weight_decay == Mono.of(batch=-1, tokens="1/2")
+    assert OWN_BATCH in moved.assumes       # the order reads B E >= 1
 
 
 def test_decay_under_a_displacement_needs_the_init_and_orders_on_its_domain():
@@ -2199,7 +2211,7 @@ def test_a_non_executed_variant_derives_its_executed_siblings_schedule(variant, 
 
 
 def test_clock_domains_and_memory_are_checked_on_the_wire():
-    from tensor_engine.sde import B, D, CUSTOM_LIMIT, OWN_BATCH
+    from tensor_engine.sde import B, D, CUSTOM_LIMIT
 
     def scaled(first):
         return schedule(transform_rule_data(Identity(), memory_clocks=MemoryClocks(first, DRIFT)), WEAK)

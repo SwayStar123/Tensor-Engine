@@ -52,13 +52,13 @@ structure Demand where
   ratio : Option Rat
   ranges : List (String × Rat × Rat)
   constant : Rat  -- the exposure's constant: own data sizes are c B E and c D E
+  exposure : Exp
 
 structure Input extends Demand where
   noise : Exp
   delta : Exp
   batch : Exp
   tokens : Exp
-  exposure : Exp
   unit : Option Exp  -- included in mean and noise; none when only their ratio is known
   clocks : Clocks
   momentum : Option Filter
@@ -121,6 +121,9 @@ def Input.declared (i : Input) := i.meanResponse.isSome || i.covariance.isSome
 def Input.seen (i : Input) (o : Order) := shiftMono i.exposure (ofOrder o)
 def Input.stepNoise (i : Input) := Forms.moment_candidate i.noise i.batch
 
+/-- Power of data in the shifted ``x``: the shift scales it by 1 + the exposure's own. -/
+def Demand.dataPower (d : Demand) (x : Exp) : Rat := unitDegree x / (1 + unitDegree d.exposure)
+
 /-- The ratio is given where every axis is one; read at the own data sizes it gains c^(power of data). -/
 def dominant (d : Demand) (noise : Exp) : Result := do
   if d.mean == noise then return noise
@@ -128,10 +131,11 @@ def dominant (d : Demand) (noise : Exp) : Result := do
   let powers := d.mean - noise
   let missing := powers.axes.filter fun a => (d.ranges.lookup a).isNone
   if !missing.isEmpty then throw (.missing missing)
+  if 1 + unitDegree d.exposure == 0 && d.constant != 1 then throw .undecided
   let corners := powers.foldr (fun (a, q) xs =>
     let (lo, hi) := (d.ranges.lookup a).getD (1, 1)
     if lo == hi then xs.map ((lo, q) :: ·) else xs.flatMap fun x => [(lo, q) :: x, (hi, q) :: x])
-    [[(r, 1), (d.constant, unitDegree powers)]]
+    [[(r, 1), (d.constant, d.dataPower powers)]]
   let signs ← (corners.mapM signLog).mapError fun _ => .undecided
   if signs.contains 0 then throw .boundary
   if signs.contains 1 && signs.contains (-1) then throw .crossing
@@ -205,7 +209,7 @@ def clockPremises (i : Input) : List Premise :=
   let dom := if i.mean == i.stepNoise then Premise.sameOrders else .dominance
   [if i.declared then .convergence else .iso, dom, .memory] ++ whenP i.change .forgetting ++
     whenP (i.delta != []) .displacement ++ whenP (i.gaps.any (fun x => i.seen x != [])) .kept ++
-    whenP (i.gaps.any (·.batch != 0)) .ownBatch ++ match clockBound i with
+    whenP (i.gaps.any (·.batch != 0) || i.exposure != []) .ownBatch ++ match clockBound i with
       | .none => []
       | .assumed => [.moving]
       | .ema => [.clock, .representable]

@@ -40,7 +40,7 @@ from .precision.lint import Precision, precision_findings
 from .primitives import of
 from .rescaling import LAYER, STREAM, NoPlacement, gauges, placements
 from .roles import blocks
-from .sde import Undetermined
+from .sde import MixedExposure, Undetermined
 from .verification import Level, failed
 
 
@@ -405,22 +405,26 @@ def _starved(graph, rules, training) -> list[Finding]:
     """Trainable parameters whose data exposure (`Rule.exposure`) vanishes on some ray: ``starved`` where the rules do
     not follow it (no ``training``, or a schedule that leaves the parameter's lr, eps or weight decay undetermined), the
     informational ``exposure`` where the resolved schedule reads it. A constant exposure below 1 is silent: the rules
-    carry it as an O(1) constant. A mixed exposure is skipped: its data is at least each use's, which is not derived."""
+    carry it as an O(1) constant. A mixed exposure's uses sum to the largest candidate's order on every ray."""
     from .primitives.route import support_stated
     groups: dict = {}
     for name, rule in rules.items():
-        if rule.lr is not None and not isinstance(rule.exposure, Undetermined):     # stepped, exposure known
+        if rule.lr is not None and (isinstance(rule.exposure, MixedExposure)
+                                    or not isinstance(rule.exposure, Undetermined)):     # stepped, data known
             open_ = tuple(f for f in SCHEDULED if isinstance(getattr(rule, f), Undetermined))
             groups.setdefault((rule.exposure, training is not None and not open_, open_), []).append(name)
     found = []
     for (exposure, follows, open_), names in groups.items():
-        ray = witness(ONE, exposure.scale)
+        scale = (mono_max(e.scale for e in exposure.exposures) if isinstance(exposure, MixedExposure)
+                 else exposure.scale)
+        ray = witness(ONE, scale)
         if ray is None:
             continue
         stated = tuple({a.name: a for op in graph.ops if op.param is not None and op.param.name in names
                         for a in support_stated(op)}.values())
-        falls = f"their data exposure E = {exposure.constant} at the base sizes falls as {exposure.scale}"
-        axes = ", ".join(repr(axis) for axis in sorted(exposure.scale.axes))
+        falls = (f"their uses' summed data exposure falls as {scale}" if isinstance(exposure, MixedExposure) else
+                 f"their data exposure E = {exposure.constant} at the base sizes falls as {scale}")
+        axes = ", ".join(repr(axis) for axis in sorted(scale.axes))
         if follows:
             found.append(Finding(
                 "exposure", tuple(sorted(names)), f"{falls}: fine-grained sparsity, by design, often beneficial",

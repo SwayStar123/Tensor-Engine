@@ -82,7 +82,7 @@ def ClockNames (i : Input) (ps : List Premise) : Prop :=
   (if i.mean == i.stepNoise then Premise.sameOrders else .dominance) ∈ ps ∧
   .memory ∈ ps ∧ (i.change → .forgetting ∈ ps) ∧ (i.delta ≠ [] → .displacement ∈ ps) ∧
   (i.seen i.clocks.first ≠ [] ∨ i.seen i.clocks.second ≠ [] → .kept ∈ ps) ∧
-  (i.gaps.any (·.batch != 0) → .ownBatch ∈ ps) ∧
+  (i.gaps.any (·.batch != 0) ∨ i.exposure ≠ [] → .ownBatch ∈ ps) ∧
   (i.sized → i.seen i.clocks.second ≠ [] → .moving ∈ ps ∨
     .representable ∈ ps ∧ .clock ∈ ps)
 

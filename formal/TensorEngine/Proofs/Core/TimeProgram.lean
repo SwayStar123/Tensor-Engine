@@ -84,7 +84,7 @@ def LeastOnRays (E : Exp) (xs : List Exp) (x : Exp) : Prop :=
     OnDomain A E w → val A w x ≤ val A w y
 
 /-- The co-scaled eps is a damped scale least on every ray of the schedule's domain; refused, none is where the
-    exposure moves neither batch nor tokens. -/
+    exposure moves neither batch nor tokens (on `OnDomain`; on the raw domain the refusal can be conservative). -/
 theorem eps_least (E : Exp) (xs : List Exp) :
     match least E xs with
     | .ok x => LeastOnRays E xs x

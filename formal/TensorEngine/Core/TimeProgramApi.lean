@@ -1,6 +1,6 @@
 /- time.dominant <demand> <noise> <axis> answers whether orders tie, then the dominance result.
    time.clip <bounded?> <rms?> checks whether a cap may bind on the graph's axes.
-   time.schedule <demand> <noise> <delta> <batch> <tokens> <exposure> <unit?> <memory> <clock pair> <base gaps?>
+   time.schedule <demand> <noise> <delta> <batch> <tokens> <unit?> <memory> <clock pair> <base gaps?>
      <momentum filter?> <step filter?> <step bounds: count, then (numerator, denominator) filters>
      <separateDamping> <secondCorrected> <zeroEps>
      <corrected> <executable> <sized> <positiveEps>
@@ -27,7 +27,7 @@ def demand : Parser Demand := do
   let mean ← mono
   let ratio ← optional rat
   let ranges ← repeatP (do return (← ScaleCodec.name, ← pair)) (← nat)
-  return { mean, ratio, ranges, constant := ← rat }
+  return { mean, ratio, ranges, constant := ← rat, exposure := ← mono }
 
 def memory : Parser Memory := do
   match ← token with
@@ -51,13 +51,12 @@ def input : Parser Input := do
   let delta ← mono
   let batch ← mono
   let tokens ← mono
-  let exposure ← mono
   let unit ← optional mono
   let m ← memory
   let clocks : Clocks := { first := ← TimeFilterApi.clock, second := ← TimeFilterApi.clock, base := ← optional pair }
   if !valid m clocks then throw "memory_clocks: clock contradicts memory class"
   return {
-    toDemand := d, noise, delta, batch, tokens, exposure, unit, clocks
+    toDemand := d, noise, delta, batch, tokens, unit, clocks
     momentum := ← optional TimeFilterApi.filter, step := ← optional TimeFilterApi.filter
     bounds := ← repeatP (do return (← TimeFilterApi.filter, ← TimeFilterApi.filter)) (← nat)
     separateDamping := ← flag, secondCorrected := ← flag, zeroEps := ← flag

@@ -103,9 +103,16 @@ def _replica_dump(model: str, optimizer: str) -> str:
                    axes=replica.trace_axes, objective=CROSS_ENTROPY)
     d = derive_for(traced.graph, opt)
     rules = [parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS]
-    exposures = [f"  exposure {name}: scale={rule.exposure.scale} constant={rule.exposure.constant}"
+    exposures = [f"  exposure {name}: {_exposure_text(rule.exposure)}"
                  for name, rule in rules[0].items() if rule.exposure != Exposure()]
     return "\n".join([format_derivation_case(f"{model} / {optimizer} / default", d, rules), *exposures]) + "\n"
+
+
+def _exposure_text(exposure) -> str:
+    from tensor_engine.sde import Undetermined
+    if isinstance(exposure, Undetermined):
+        return f"undetermined ({exposure.reason})"
+    return f"scale={exposure.scale} constant={exposure.constant}"
 
 
 def _calculus_dump() -> str:
