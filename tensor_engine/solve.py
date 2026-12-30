@@ -4596,7 +4596,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
     on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
     # an exact-zero gradient a normaliser reads (`ZERO_PRODUCTS`), whether or not coupled decay moves the parameter
-    updates, cancels = on.update, on.block_null
+    updates, cancels = on.update, on.block_null | on.cancelled
     # a residue ~u acts only through an update not linear in the gradient (`Optimizer.gradient_linear`); SGD moves it ~u lr
     # the steps before a zero-init's dependents first move (`updates[name] > 1`) are the exact-zero claim; a stopped
     # onset is `DegenerateInit`, raised above

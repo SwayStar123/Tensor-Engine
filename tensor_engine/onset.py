@@ -181,21 +181,22 @@ def _zero_flags(values: dict) -> dict[str, bool]:
     return {t: v is not None and v.zero for t, v in values.items()}
 
 
-def _read_values(op, values: dict) -> list:
-    """The op's inputs' known ``values`` as it reads them (`Primitive.shift_free`)."""
-    return of(op).shift_free(op, [values[t.name] for t in op.inputs])
+def _read_values(op, values: dict, exact: bool) -> list:
+    """The op's inputs' known ``values``; ``exact``: as it reads them in exact arithmetic (`Primitive.shift_free`)."""
+    xs = [values[t.name] for t in op.inputs]
+    return of(op).shift_free(op, xs) if exact else xs
 
 
-def _read_zeros(op, values: dict) -> list[bool]:
-    return [v is not None and v.zero for v in _read_values(op, values)]
+def _read_zeros(op, values: dict, exact: bool) -> list[bool]:
+    return [v is not None and v.zero for v in _read_values(op, values, exact)]
 
 
-def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
-    """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero)."""
+def _values(graph: Graph, pzero: dict[str, bool], exact: bool = True) -> dict:
+    """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero);
+    ``exact``: as `_read_values`'."""
     def rule(op, values):
         pz = pzero[op.param.name] if op.param else None
-        xs = [values[t.name] for t in op.inputs]
-        return of(op).forward_value(op, xs, pz)
+        return of(op).forward_value(op, _read_values(op, values, exact), pz)
     return forward_sweep(graph, rule, lambda name: None,
                          lambda x, previous, start, ops: x if x == ZERO_VALUE and all(
                              previous[r.output.name] == ZERO_VALUE for r in ops) else None)
@@ -298,7 +299,7 @@ def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
     def compute():
         params = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
         values = _values(graph, params)
-        return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, _read_zeros(op, values)))
+        return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, _read_zeros(op, values, True)))
     return rule_memo.once(("eps dominated", graph, zero), graph, compute)
 
 
@@ -638,11 +639,12 @@ def _alone_streams(graph: Graph) -> list[tuple[frozenset[str], frozenset[str]]]:
 
 
 def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: frozenset[str] = frozenset(),
-                    ignored: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
+                    ignored: frozenset[str] = frozenset(), exact: bool = True) -> tuple[set[str], dict[str, bool]]:
     """Parameters whose loss gradient is not identically zero (a shared parameter: any use but a ``null`` one, a use
     the loss is invariant to in its parameter, `Invariances.null_uses`), and the zero flags of every tensor's loss
     gradient (an ``ignored`` tensor's, one the loss is invariant to, is zero), at the tensors' known ``values``
-    (`_values`; None: not known one), read by `Primitive.backward_zero` (as zero flags) and `Primitive.flat_at`."""
+    (`_values`; None: not known one), read by `Primitive.backward_zero` (as zero flags) and `Primitive.flat_at`
+    (``exact``: as `_read_values`')."""
     gzero = {t: True for t in graph.tensors}
     for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
         gzero[t.name] = False
@@ -652,9 +654,9 @@ def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: fr
             gzero[op.output.name] = True
         if gzero[op.output.name]:
             continue
-        flags, param_zero = of(op).backward_zero(op, _read_zeros(op, values),
+        flags, param_zero = of(op).backward_zero(op, _read_zeros(op, values, exact),
                                                  pzero[op.param.name] if op.param else None)
-        flats, param_flat = of(op).flat_at(op, _read_values(op, values), graph)
+        flats, param_flat = of(op).flat_at(op, _read_values(op, values, exact), graph)
         flags = [f or flat for f, flat in zip(flags, flats)]
         param_zero = param_zero or (param_flat if param_zero is not None else None)
         for t, flag in zip(op.inputs, flags):
@@ -696,6 +698,9 @@ class Onset:
     # some query (`_init_blocks`, any block's; e.g. one score broadcast to every member), with that dim: it ties there
     copied: dict[str, str] = field(default_factory=dict)
     moved: dict[str, int | None] = field(default_factory=dict)
+    # parameters whose first update is later only because a uniform value an op is shift-invariant in is read as zero
+    # (`Primitive.shift_free`): in floats the centring leaves a ~u residue (`EXACT_CANCELLATION`)
+    cancelled: frozenset[str] = frozenset()
 
     @property
     def never(self) -> list[str]:
@@ -748,31 +753,10 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
     an exact saddle (else it is listed in ``Onset.never``). ``stepping``: the parameters whose step is nonzero on a
     zero gradient (`Optimizer.steps_at_zero_gradient`); nonzero at init, they move from step 1."""
     zero = zero_params(graph, zero)
-    nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
-    update: dict[str, int | None] = {}
-    grad: dict[str, int | None] = {t: None for t in graph.tensors}
     null, ignored = invariances(graph, dominated=eps_dominated(graph, zero)).null_uses, loss_ignored(graph, zero)
-    states = []                                     # (param zero flags, tensor zero flags) at theta_j
-    j = 0
-    while True:
-        pzero = {p: nonzero[p] is None or nonzero[p] > j for p in graph.params}
-        values = _values(graph, pzero)
-        z = _zero_flags(values)
-        states.append((pzero, z))
-        new = False
-        live, gzero = _live_gradients(graph, values, pzero, null, ignored)
-        for t, is_zero in gzero.items():
-            if not is_zero and grad[t] is None:
-                grad[t] = j + 1
-        for p in live:
-            if p not in update and graph.params[p].trainable:
-                update[p], new = j + 1, True
-                if nonzero[p] is None:
-                    nonzero[p] = j + 1
-        if not new:
-            break
-        j += 1
-    states.append(states[-1])                       # nothing new after the fixed point
+    update, nonzero, grad, states, shifted = _trajectory(graph, zero, null, ignored, True)
+    rounded = _trajectory(graph, zero, null, ignored, False)[0] if shifted else update
+    cancelled = frozenset(p for p in graph.params if update.get(p) != rounded.get(p))
     moved = {p: 1 if p in stepping and p not in zero and graph.params[p].trainable else update.get(p)
              for p in graph.params}
     for t in graph.tensors.values():
@@ -794,8 +778,38 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
                    sorted(set(graph.params) - used), list(eps_dominated(graph, zero)),
                    sorted(p for p, prm in graph.params.items() if not prm.trainable), block_null(graph, zero), tied,
-                   copied, moved)
+                   copied, moved, cancelled)
     return result.check() if strict else result
+
+
+def _trajectory(graph: Graph, zero: frozenset[str], null: frozenset[str], ignored: frozenset[str], exact: bool):
+    """`onset`'s step loop to its fixed point: (first update per parameter, first nonzero per parameter, first tensor
+    gradient, (param zero flags, tensor zero flags) at each theta_j, whether ``exact`` read a shift as zero anywhere)."""
+    nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
+    update: dict[str, int | None] = {}
+    grad: dict[str, int | None] = {t: None for t in graph.tensors}
+    states, shifted, j = [], False, 0
+    while True:
+        pzero = {p: nonzero[p] is None or nonzero[p] > j for p in graph.params}
+        values = _values(graph, pzero, exact)
+        shifted = shifted or exact and any(_read_values(op, values, True) != _read_values(op, values, False)
+                                           for op in graph.ops)
+        states.append((pzero, _zero_flags(values)))
+        new = False
+        live, gzero = _live_gradients(graph, values, pzero, null, ignored, exact)
+        for t, is_zero in gzero.items():
+            if not is_zero and grad[t] is None:
+                grad[t] = j + 1
+        for p in live:
+            if p not in update and graph.params[p].trainable:
+                update[p], new = j + 1, True
+                if nonzero[p] is None:
+                    nonzero[p] = j + 1
+        if not new:
+            break
+        j += 1
+    states.append(states[-1])                       # nothing new after the fixed point
+    return update, nonzero, grad, states, shifted
 
 
 def _step_changes(graph: Graph, pz0: dict[str, bool], z0: dict[str, bool], z1: dict[str, bool],

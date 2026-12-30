@@ -297,18 +297,22 @@ def powers(op, out):
     top = _operands(out)
     if not core.available() or not top:
         return None
-    seen = scoped_memo("pointwise powers")    # by tensor name: (leaf entries over its labels, those labels) or None
+    seen = scoped_memo("pointwise powers")    # by tensor name: None for a leaf, else (leaf entries, their labels)
 
     def entries(x, labels, read):
-        """``x``'s leaf entries at the coordinates of a product reading it as ``labels`` through ``read``."""
-        if seen[x.name] is None or not _same_axes(labels, seen[x.name][1]):
-            return Counter({(x.name, read): 1})       # a leaf, or a frame not matched axis for axis: one factor
-        counts, _ = seen[x.name]
+        """``x``'s leaf entries at the coordinates of a product reading it as ``labels`` through ``read``; None where
+        its frame does not match axis for axis (its repeats are not read)."""
+        if seen[x.name] is None:
+            return Counter({(x.name, read): 1})
+        counts, frame = seen[x.name]
+        if counts is None or not _same_axes(labels, frame):
+            return None
         return Counter({(leaf, tuple(None if a is None else read[a] for a in axes)): n
                         for (leaf, axes), n in counts.items()})
 
     def product(inputs, reads):
-        return sum((entries(inputs[i], labels, read) for i, labels, read in reads), Counter())
+        parts = [entries(inputs[i], labels, read) for i, labels, read in reads]
+        return None if None in parts else sum(parts, Counter())
 
     stack = [op.inputs[i] for i, _, _ in top]
     while stack:
@@ -326,6 +330,8 @@ def powers(op, out):
         else:
             seen[x.name] = product(producer.inputs, reads), defn.out.labels
     counts = product(op.inputs, top)
+    if counts is None:
+        return None
     repeated, even = core.ask("scalar.powers " + _list(counts.values()))
     return repeated == "1", even == "1"
 

@@ -267,20 +267,31 @@ def test_hazards_reach_a_folds_stream_and_a_maxs_first_winner():
 
 
 @pytest.mark.parametrize("shift", ["sigmoid", "softplus", "offset"])
-def test_a_layernorm_centres_a_uniform_value_to_zero(shift):
+def test_a_layernorm_centres_a_uniform_value_to_zero_in_exact_arithmetic(shift):
     """W1 = 0 makes sigmoid(h) = 1/2, softplus(h) = log 2 (no exact value) or h + 1 one value at every entry: LayerNorm
-    centres it to 0, so W2's gradient is zero at step 1 and the norm's Jacobian is (I - 11^T / n) / sqrt(eps)."""
-    torch.manual_seed(0)
-    x, w2 = torch.randn(8, 16), torch.randn(4, 32, requires_grad=True)
-    w1 = torch.zeros(32, 16, requires_grad=True)
-    h = x @ w1.T
-    shifted = {"sigmoid": torch.sigmoid, "softplus": torch.nn.functional.softplus, "offset": lambda v: v + 1}[shift](h)
-    ln = torch.nn.functional.layer_norm(shifted, (32,))
-    ((ln @ w2.T) * torch.randn(8, 4)).sum().backward()
-    assert not ln.any() and not w2.grad.any() and w1.grad.any()
+    centres it to 0 in float64, so W2's gradient is zero at step 1 and the norm's Jacobian is (I - 11^T / n) /
+    sqrt(eps); in bfloat16 (shifted by 0.7, off its grid) a ~u residue survives, which Adam steps at full size: stated
+    (`EXACT_CANCELLATION`), and not under SGD, which moves it by ~u lr."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import EXACT_CANCELLATION
+
+    def executed(dtype):
+        torch.manual_seed(0)
+        x, w2 = torch.randn(8, 16, dtype=dtype), torch.randn(4, 32, dtype=dtype, requires_grad=True)
+        h = x @ torch.zeros(32, 16, dtype=dtype).T
+        uniform = {"sigmoid": torch.sigmoid, "softplus": torch.nn.functional.softplus, "offset": lambda v: v + 1}
+        ln = torch.nn.functional.layer_norm(uniform[shift](h) + (0.7 if dtype == torch.bfloat16 else 0), (32,))
+        ((ln @ w2.T) * torch.randn(8, 4, dtype=dtype)).sum().backward()
+        return ln, w2.grad
+    ln, grad = executed(torch.float64)
+    assert not ln.any() and not grad.any()
+    assert executed(torch.bfloat16)[1].any()
     g = Graph()
     h = _projection(g, True)
     shifted = g.offset(h, "shift", value=1.0) if shift == "offset" else g.act(h, shift, "shift")
     g.loss(g.linear(g.norm(shifted, "ln", kind="layer", gain=False), g.dim("out"), "W2"))
     found = onset(g, strict=False)
     assert (found.update, found.nonzero["ln"], found.eps_dominated) == ({"W": 1, "W2": 2}, 1, ["ln"])
+    assert found.cancelled == {"W2"}
+    assert EXACT_CANCELLATION in derive_for(g, ADAM).param_stated["W2"]
+    assert EXACT_CANCELLATION not in derive_for(g, SGD).param_stated["W2"]
