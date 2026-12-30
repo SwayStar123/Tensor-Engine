@@ -697,9 +697,9 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `moment_ratio` -/
 @[simp] def moment_ratio : RuleSet where
-  forward := (.seq (.regime (.input 0) .unit false "input") .unit)
-  delta := (.ite (.absent (.change 0)) .none (.saturate (.sub (.change 0) (.input 0)) .unit))
-  backward := .inputs [(.sub (.var .grad) (.input 0))]
+  forward := (.seq (.regime (.input 0) .unit false "input") (.ite (.flag .floorBound) (.input 0) .unit))
+  delta := (.ite (.absent (.change 0)) .none (.saturate (.sub (.change 0) (.ite (.flag .floorBound) .unit (.input 0))) .unit))
+  backward := .inputs [(.sub (.var .grad) (.ite (.flag .floorBound) .unit (.input 0)))]
   paramActivation := none
 
 /-- `mul` -/

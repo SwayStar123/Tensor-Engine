@@ -1,87 +1,84 @@
-"""One power of a row mean, not necessarily the quadratic projection.
-
-Products, squares and abs on one coordinate have magnitude |x|^p. On a
-nonnegative summand the degree therefore identifies the whole scalar law.
-The outer power is fixed by the degree-zero ray, not by counting roots.
+"""One power of a row mean. Degree.Row.read_sound identifies the executed real
+map, not a derivative or RMS law. All coefficient readings use ROW_LAW.
 """
+import math
 from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from .. import core, rulelang as r
 from ..assumptions import NONZERO_NORM_ROWS, NORM_EPS_NEGLIGIBLE, Stated
 from ..param_geometry import is_lookup_input
-from ..primitives.base import NONNEGATIVE, POSITIVE, UNIT, rescaled
+from ..primitives.base import AT_LEAST, AT_MOST, EXACT, UNIT, bounding, floor_bound, rescaled
 from . import evidence, term
 from .bounds import fixed_scalar
 from .canonical import number, rebuild
 from .correspondence import _local, labelled, placed
-from .memo import dependent, fact, term_for
+from .memo import dependent, term_for
 from .program import Reading, require
-from .scalar import scalar
 
 
 ROW_LAW = Stated(
     "homogeneous row moments",
-    "For the admitted absolute moment m = mean |x|^p: at init and in training each row's RMS and "
-    "m^(1/p) are comparable to its nonzero input scale s, "
-    "with mean |x|^(2p-2) = O(s^(2p-2)); the same Lp/RMS comparison holds for finite changes. "
-    "These bounds (including inverse moments) hold jointly with the changes and cotangents weighting rows. "
-    "A live cotangent keeps a nonvanishing share outside the span of the divisor gradient; changes read "
-    "as attained do not cancel by rescaling. On floored reads m dominates epsilon on the rows used. "
-    "RMS prediction alone replaces m by its Gaussian expectation; no unit RMS is implied.")
+    "For m = mean |x|^p: at init and in training each row's RMS and m^(1/p) are comparable to "
+    "its nonzero input scale s, with mean |x|^(2p-2) = O(s^(2p-2)); finite changes have comparable Lp "
+    "and RMS. These bounds (including inverse moments) hold jointly with the changes and cotangents "
+    "weighting rows, on the stated side of the floor. A live cotangent keeps a nonvanishing share "
+    "outside the span of the divisor gradient; changes read as attained stay separated from radial "
+    "cancellation. RMS prediction alone replaces m by its Gaussian expectation; no unit RMS is implied.")
 
 
 def transfer(x):
     from .rules import Transfer
     # |D(x+h)-D(x)| <= Lp(h). The VJP is (g - grad D * <x,g>/D)/D,
     # with ||grad D||_2 = O(n^-1/2) on ROW_LAW, not an orthogonal projection.
-    value = r.Do(r.Regime(x.value.index, "input", False, divisor=True), r.ONE_)
-    change = r.If(r.Absent(x.change), r.NOTHING, r.Saturate(r.Sub(x.change, x.value), r.ONE_))
-    return Transfer(value, change, lambda g: x.pull(r.Sub(g, x.value)), (NONZERO_NORM_ROWS, ROW_LAW))
+    bound = r.Flag("floor_bound")
+    divisor = r.If(bound, r.ONE_, x.value)
+    value = r.Do(r.Regime(x.value.index, "input", False, divisor=True), r.If(bound, x.value, r.ONE_))
+    change = r.If(r.Absent(x.change), r.NOTHING, r.Saturate(r.Sub(x.change, divisor), r.ONE_))
+    return Transfer(value, change, lambda g: x.pull(r.Sub(g, divisor)), (NONZERO_NORM_ROWS, ROW_LAW))
 
 
-@fact
-def parts(out):
-    """Propose a cut on a single dense port and its whole labelled feature row."""
-    if not isinstance(out, term.Co) or out.fn not in ("div", "mul") or out.attr is not None:
+def candidate(out):
+    """Propose a graph cut at a broadcast row factor. Never inspect its interior here."""
+    if not isinstance(out, term.Co) or out.fn not in ("div", "mul") or len(out.args) != 2:
         return None
-    x, root = out.args
-    if out.fn == "mul" and isinstance(root, term.Input):
-        root, x = x, root
-    if not isinstance(x, term.Input) or x.one_hot or x.labels != out.labels:
-        return None
-    while isinstance(root, term.Co) and root.attr is None and root.fn in ("sqrt", "rsqrt", "reciprocal"):
-        root, = root.args
-    stat, eps = root, None
-    if isinstance(root, term.Co) and root.attr is None and root.fn == "add":
-        stat, eps = root.args
-        if isinstance(eps, term.Red):
-            stat, eps = eps, stat
-        if number(eps) is None:
-            return None
-    axes = tuple(l for l in x.labels if l.sort == term.FEATURE)
-    if (not isinstance(stat, term.Red) or stat.how != "mean" or stat.groups != 1 or stat.first is not None
-            or not axes or stat.over != axes or stat.arg.labels != x.labels or stat.statistic is not None):
-        return None
-    if all(n is x or isinstance(n, term.Co) and n.attr is None and n.fn in ("abs", "sq", "mul")
-           for n in term.walk(stat.arg)):
-        return x, stat, root, eps
+    x, factor = out.args
+    if out.fn == "mul" and isinstance(factor, term.Input):
+        factor, x = x, factor
+    if (isinstance(x, term.Input) and not x.one_hot and x.labels == out.labels and factor.labels != x.labels
+            and factor.labels == tuple(l for l in x.labels if l.sort != term.FEATURE)):
+        return x
 
 
 @dataclass(frozen=True)
 class Ratio:
     source: term.Input
     statistic: term.Red
-    power: Fraction
+    power: int
     eps: float | None
 
     def action(self, op):
+        if self.eps is not None and floor_bound(op):
+            return rescaled(op, {})
         i = self.source.index
         return rescaled(op, {i: 0}, stated={} if self.eps is None else {i: (NORM_EPS_NEGLIGIBLE,)})
 
-    def comparison(self, ins):
-        if self.eps is not None:
-            return ins[self.source.index] * self.power, self.eps, UNIT
+    def comparison(self, ins, bases):
+        """Jensen: E m versus (E x²)^(p/2). No upper side for p > 2 from RMS alone."""
+        if self.eps is None:
+            return None
+        i, p = self.source.index, self.power
+        scale, base = ins[i] * p, bases[i]
+        if base is not None:
+            side = bounding(base.side, AT_MOST if p < 2 else EXACT if p == 2 else AT_LEAST)
+            if side != UNIT:
+                try:
+                    bound = base.value ** p
+                except OverflowError:
+                    bound = math.inf
+                if math.isfinite(bound) and (bound or not base.value):
+                    return scale, self.eps / bound if bound else math.inf, side
+        return scale, self.eps, UNIT
 
     def measure(self, op, xs):
         if self.eps is not None:
@@ -95,10 +92,13 @@ class Ratio:
     def predict(self, x):
         """Gaussian mean-field approximation, retaining the positive floor."""
         from .. import constants
-        p = int(self.power)
-        require(p <= 32 and x.rms > 0, self.statistic, "a nonzero Gaussian row within the moment budget")
-        m = constants.act_moment("abs", p, x.rms)
-        return x.rms / (m + (self.eps or 0.)) ** (1 / p)
+        require(x.rms > 0, self.statistic, "a nonzero Gaussian row")
+        m = constants.act_moment("abs", self.power)
+        floor = (self.eps or 0.) ** (1 / self.power) / x.rms
+        # Work in units of the larger root to avoid raising a large RMS to p.
+        root = m ** (1 / self.power)
+        hi, lo = max(root, floor), min(root, floor)
+        return (1 + (lo / hi) ** self.power) ** (-1 / self.power) / hi
 
 
 def at(rule, op):
@@ -108,42 +108,49 @@ def at(rule, op):
 
 @dependent
 def certified(op, out):
-    """Read the actual emitted term. A floor factorization alone is not a ray."""
+    """One labelled slot; all powers representable in every execution precision."""
     from .normalise import fixed_entries, statistic
-    found = parts(out)
-    if found is None or not core.available() or op.param is not None or len(op.inputs) != 1:
+    from .reads import valued
+    x = candidate(out)
+    if x is None or not core.available() or op.param is not None or len(op.inputs) != 1:
         return None
-    x, stat, root, eps = found
     source, = op.inputs
-    if (x.index != 0 or is_lookup_input(source) or source.physical_layout is None or not placed(source, x)
-            or not all(map(labelled, term.walk(out))) or any(l.dim is None for l in stat.over)):
+    if (x.index != 0 or is_lookup_input(source) or source.physical_layout is None or not placed(source, x)):
+        return None
+    nodes = term.walk(out)
+    for n in nodes:
+        if not labelled(n):
+            return None
+        if isinstance(n, term.Co) and n.fn == "pow":
+            q = number(n.args[1])
+            if q is None or not fixed_scalar(q) or q.numerator.bit_length() > 8 or q.denominator.bit_count() != 1:
+                return None
+        if isinstance(n, term.Const) and (number(n) is None or number(n) != float(n.value)):
+            return None
+    axes = tuple(l for l in x.labels if l.sort == term.FEATURE)
+    wire, labels = valued(op, term.Defn(out), "degrees")
+    labels = {l: j for j, l in enumerate(labels)}
+    ids = evidence.sequence(labels[l] for l in axes)
+    reply = core.ask(f"degree.row {wire.partition(' ')[2]} {x.index} {ids}")
+    if reply == "_":
+        return None
+    site, p, num, den = (int(s, 0) for s in reply.split())
+    stat, eps = nodes[site], Fraction(num, den)
+    if (p > 32 or not isinstance(stat, term.Red) or stat.statistic is not None
+            or any(l.dim is None for l in stat.over) or eps and not fixed_scalar(eps)):
         return None
     over = statistic(stat)
     if not evidence.proves("room", evidence.powers(over.size), fixed_entries(over) or 0, 0, 0):
         return None
-    moment = term.Defn(stat)
-    if scalar(op, moment).lower not in (NONNEGATIVE, POSITIVE):
-        return None
-    p, = core.degrees(op, moment).inputs
-    if not isinstance(p, Fraction) or p < 1:
-        return None
-    signal = out
-    floor = None
-    if eps is not None:
-        degree, = core.degrees(op, term.Defn(out)).inputs
-        if isinstance(degree, core.FloorDegree):
-            if (degree.signal.degree != 0 or degree.dominant.degree != 1
-                    or not fixed_scalar(eps.value) or scalar(op, term.Defn(eps)).lower != POSITIVE):
-                return None
-            floor = float(eps.value)
-            # Just the shifted reduction edge; no other occurrence of the literal is changed.
-            changed = {root: stat}
-            for n in term.walk(out):
-                if any(a in changed for a in n.operands):
-                    changed[n] = rebuild(n, changed)
-            signal = changed[out]
-    if core.ray(op, term.Defn(signal), x.index, stat.labels):
-        return Ratio(x, stat, p, floor)
+    # The verified profile has a single statistic and at most one additive floor.
+    signal = {}
+    for n in nodes:
+        if isinstance(n, term.Co) and n.fn == "add":
+            signal[n] = stat
+        elif any(a in signal for a in n.operands):
+            signal[n] = rebuild(n, signal)
+    if core.ray(op, term.Defn(signal.get(out, out)), x.index, stat.labels):
+        return Ratio(x, stat, p, float(eps) if eps else None)
 
 
 def reading(out, original, operand):
@@ -161,7 +168,7 @@ def reading(out, original, operand):
     def domain(op):
         from ..primitives import of
         require(at(of(op), op) is not None, out,
-                "a verified degree-zero ratio of a nonnegative moment on a nonsingleton dense feature row")
+                "a verified degree-zero ratio of an absolute moment on a nonsingleton dense feature row")
         return True
 
     return Reading(out, (operand,), build, summary(transfer, 1), domain=domain)

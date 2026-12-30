@@ -93,8 +93,8 @@ class PastCrossover:
     its base regime in (`route.eps_selections`), whose far side holds sizes the branch its rule reads does not:
     ``fields`` of a rule resting on it are undetermined ``side`` it ("past": the branch ends there; "below": an onset
     the branch holds only above; "selection": outside ``tail``), where ``branch`` holds. ``limit``: a divisor's output
-    attenuation exponent in the scaling limit along ``axis``, 1/2 min(a, 0) for its moment's order a
-    (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it; None for a selection). ``orders``: the
+    attenuation exponent in the scaling limit along ``axis``, min(a, 0)/p for its moment's order a
+    and root degree 1/p, a non-binding diagnostic (no solve reads it; None for a selection). ``orders``: the
     moment's (the selected count's) order along each axis it moves on, so a joint move is read as one along ``axis``.
     ``premise``: the ops whose premises its location rests on (`assumptions.lower_premise`: floored norms' rows above
     eps, Sinkhorn logits within their bound); a build that has not confirmed them reads the location as not derived."""

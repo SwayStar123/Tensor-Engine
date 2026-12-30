@@ -1,5 +1,6 @@
 """Normalisers as user definitions, compared with independently built coefficient problems."""
 import math
+from functools import cache
 from types import SimpleNamespace
 
 import pytest
@@ -39,7 +40,13 @@ def _coefficients(g, y):
         for field, value in zip(PRODUCT_COEFFICIENTS, fields):
             assert not isinstance(value, Undetermined)
             assert value is not None or field == "init_std" and g.params[name].zero_init
-    return coefficients, d.numeric_scales, sorted(a.name for a in d.stated)
+    return coefficients, (d.forward[y.name], d.numeric_scales), sorted(a.name for a in d.stated)
+
+
+@cache
+def _reference(split, eps, kind="rms", clamp=False):
+    ref, z, _ = _problem(split)
+    return _coefficients(ref, ref.norm(z, "probe", gain=False, eps=eps, clamp=clamp, kind=kind))
 
 
 @pytest.mark.parametrize("case", ["layer_hand", "layer_div", "rms_two_axes", "eps_first", "product",
@@ -63,48 +70,82 @@ def test_quadratic_coefficients(case):
     if "clamp" in case:
         # vector_norm has a finite zero-row pullback, unlike ordinary sqrt.
         out = co("div", x, co("clamp", co("sqrt0", s), attr=eps))
-    ref, z, _ = _problem(split)
-    y = ref.norm(z, "probe", gain=False, eps=eps, clamp="clamp" in case,
-                 kind="layer" if centre else "l2" if summed else "rms")
-    assert _coefficients(g, g.define(t.Defn(out), [h], "probe")) == _coefficients(ref, y)
+    kind = "layer" if centre else "l2" if summed else "rms"
+    assert _coefficients(g, g.define(t.Defn(out), [h], "probe")) == _reference(split, eps, kind, "clamp" in case)
 
 
-@pytest.mark.parametrize("case", ["powermean4", "pow4", "mean_abs_norm", "mean_abs", "max_norm", "max_neg",
-                                  "two_axis_max"])
-def test_ray_needs_a_row_moment_for_coefficients(case):
-    g, h, x = _problem(case == "two_axis_max")
+@pytest.mark.parametrize("p,split,form", [
+    (1, False, "absolute"), (4, False, "nested"), (8, True, "power"),
+    (1, False, "reciprocal"), (4, False, "power"), (8, True, "nested"),
+])
+def test_absolute_moment_coefficients(p, split, form):
+    """Same exponents as RMS on these rows, not its constant, projection or premise."""
+    from tensor_engine.defn.moment import ROW_LAW
+
+    g, h, x = _problem(split)
     axes = x.labels[2:]
-    magnitude = co("max", x, co("neg", x)) if case == "max_neg" else co("abs", x)
-    if case == "powermean4":
-        m = red("mean", axes, co("sq", co("sq", x)))
-        divisor = co("sqrt", co("sqrt", co("add", m, c(1e-6))))
-    elif case == "pow4":
-        divisor = co("pow", red("mean", axes, co("pow", x, c(4))), c(.25))
+    eps = 0. if form in ("power", "absolute") else 1.e-6
+    if form == "power":
+        m = red("mean", axes, co("pow", x, c(p)))
+        expr = co("div", x, co("pow", m, c(1/p)))
+    elif form == "nested":
+        z = x
+        for _ in range(p.bit_length() - 1):
+            z = co("sq", z)
+        z = co("add", red("mean", axes, z), c(eps))
+        for _ in range(p.bit_length() - 1):
+            z = co("sqrt", z)
+        expr = co("div", x, z)
     else:
-        divisor = red("mean" if case.startswith("mean_abs") else "max", axes, magnitude)
-        if case == "mean_abs_norm":
-            divisor = co("add", divisor, c(1e-6))
-    definition = t.Defn(co("div", x, divisor))
-    op = SimpleNamespace(inputs=(h,))  # The proposed op takes h, not the inputs of its producer.
-    if case in ("powermean4", "mean_abs_norm"):
+        m = red("mean", axes, co("abs", x))
+        expr = co("mul", x, co("reciprocal", co("add", m, c(eps)))) if eps else co("div", x, m)
+    definition = t.Defn(expr)
+    op = SimpleNamespace(inputs=(h,))
+    if eps:
         assert isinstance(core.degrees(op, definition).inputs[0], core.FloorDegree)
     else:
         assert core.ray(op, definition, x.index, x.labels[:2])
-    if case in ("powermean4", "mean_abs_norm", "mean_abs"):
-        from tensor_engine.defn.moment import ROW_LAW
-        y = g.define(definition, [h], "probe")
-        _, _, stated = _coefficients(g, y)
-        assert ROW_LAW.name in stated and BOUNDED_RADIAL_SHARE.name not in stated
-        assert NONZERO_NORM_ROWS.name in stated
-        # The Gaussian mean-field constant is not the unit RMS of a quadratic normaliser.
-        eps = 0 if case == "mean_abs" else 1.e-6
-        expected = (3 + eps) ** (-.25) if case == "powermean4" else 1 / (math.sqrt(2 / math.pi) + eps)
-        value, _ = of(y.producer).predict(y.producer, [(1., 0.)], SimpleNamespace())
-        assert value == pytest.approx(expected)
-        return
-    # The value certificate above is not a coefficient rule.
+    y = g.define(definition, [h], "probe")
+    actual, scales, stated = _coefficients(g, y)
+    assert (actual, scales) == _reference(split, eps, "rms", False)[:2]
+    assert ROW_LAW.name in stated and BOUNDED_RADIAL_SHARE.name not in stated
+    assert NONZERO_NORM_ROWS.name in stated
+    expected_moment = math.sqrt(2 / math.pi) if p == 1 else math.prod(range(1, p, 2))
+    value, _ = of(y.producer).predict(y.producer, [(1., 0.)], SimpleNamespace())
+    assert value == pytest.approx((expected_moment + eps) ** (-1 / p))
+
+
+@pytest.mark.parametrize("case", ["max_norm", "max_neg", "two_axis_max"])
+def test_a_ray_without_a_moment_law_still_refuses(case):
+    g, h, x = _problem(case == "two_axis_max")
+    magnitude = co("max", x, co("neg", x)) if case == "max_neg" else co("abs", x)
+    definition = t.Defn(co("div", x, red("max", x.labels[2:], magnitude)))
+    assert core.ray(SimpleNamespace(inputs=(h,)), definition, x.index, x.labels[:2])
     with pytest.raises(DerivationError, match="coordinatewise value, finite-change and adjoint claim"):
         _coefficients(g, g.define(definition, [h], "probe"))
+
+
+def test_a_proven_dominant_floor_keeps_the_upstream_gain_live():
+    from tensor_engine.primitives.base import SCALE, floor_bound
+
+    def solve(power):
+        g, h, x = _problem()
+        scaled = g.gain(h, "gain", ())
+        if power is None:
+            y = g.norm(scaled, "probe", gain=False, eps=2.)
+        else:
+            body = co("abs", x)
+            if power == 2:
+                body = co("sq", body)
+            m = co("add", c(2.), red("mean", x.labels[2:], body))
+            y = g.define(t.Defn(co("div", x, co("sqrt", m) if power == 2 else m)), [scaled], "probe")
+        op = y.producer
+        assert floor_bound(op)
+        assert not of(op).rescaling(op).degrees
+        assert SCALE not in of(op).invariance(op, frozenset(), [frozenset()])[x.index]
+        return _coefficients(g, y)[:2]
+
+    assert solve(1) == solve(2) == solve(None)
 
 
 def test_ratio_needs_degree_one_and_its_own_feature_row():
@@ -118,7 +159,7 @@ def test_ratio_needs_degree_one_and_its_own_feature_row():
             g.define(t.Defn(t.co("div", x, denominator)), (source, other), "ratio")
 
 
-def test_floor_scales_with_the_raw_moment_not_its_root():
+def test_floor_scales_with_the_raw_moment_not_its_root(monkeypatch):
     import torch
     from tensor_engine import Mono
     from tensor_engine.primitives.base import SCALE, UNIT
@@ -131,15 +172,21 @@ def test_floor_scales_with_the_raw_moment_not_its_root():
     op = g.define(t.Defn(ratio), (source,), "ratio").producer
     rule = of(op)
     assert rule.eps_moment(op, [Mono.of(width=-1)], [None]) == (Mono.of(width=-4), .5, UNIT)
-    data = torch.tensor([[[1., 2.], [2., 3.]]])
+    data = torch.arange(16.).view(1, 2, 8) / 8
     stats, eps, residue = rule.eps_statistic(op, [data], None, None)
     torch.testing.assert_close(stats, data.double().pow(4).mean(-1))
     assert eps == .5 and residue == 0.
-    assert not rule.renormalises_output(op)
+    assert not rule.renormalises_output(op) and not rule.exactly_scale_free(op)
     assert rule.rescaling(op).stated == {x.index: (NORM_EPS_NEGLIGIBLE,)}
     assert SCALE in rule.invariance(op, frozenset(), [frozenset()])[x.index]
     ctx = SimpleNamespace(dtype=data.dtype)
     assert not torch.allclose(rule.run(op, [data], None, ctx), rule.run(op, [2 * data], None, ctx))
+    monkeypatch.setattr(core, "_LIB", None)
+    assert not rule.rescaling(op).degrees
+    with pytest.raises(DerivationError):
+        rule.predict(op, [(1., 0.)], ctx)
+    with rule_memo.scope(fresh=True), pytest.raises(DerivationError):
+        _coefficients(g, op.output)
 
 
 def test_ratio_without_floor_has_an_exact_ray_but_requires_core(monkeypatch):
@@ -153,7 +200,7 @@ def test_ratio_without_floor_has_an_exact_ray_but_requires_core(monkeypatch):
     rule = of(op)
     action = rule.rescaling(op)
     assert action.degrees == {x.index: 0} and not action.stated
-    assert rule.eps_moment(op, [Mono()], [None]) is None
+    assert rule.eps_moment(op, [Mono()], [None]) is None and rule.exactly_scale_free(op)
     monkeypatch.setattr(core, "_LIB", None)
     assert not rule.rescaling(op).degrees
     assert SCALE not in rule.invariance(op, frozenset(), [frozenset()])[x.index]
@@ -226,9 +273,7 @@ def test_a_folded_floor_requires_the_declared_constant_executor():
     # A zero product is rejected before reassociation by the source-scale contract.
     with pytest.raises(DerivationError, match="certified nonzero constant scale"):
         g.define(normalise(c(0.)), [h], "probe")
-    ref, z, _ = _problem()
-    y = ref.norm(z, "probe", gain=False, eps=.25)
-    assert _coefficients(g, g.define(normalise(c(.25)), [h], "probe")) == _coefficients(ref, y)
+    assert _coefficients(g, g.define(normalise(c(.25)), [h], "probe")) == _reference(False, .25)
 
 
 def test_a_contraction_with_a_shape_witness_cannot_expand_as_a_linear_map():

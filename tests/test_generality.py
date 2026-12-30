@@ -1,4 +1,5 @@
 """User-written Defn terms: execution and width transfer with Adam. Score: python -m tests.test_generality."""
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -97,6 +98,16 @@ def check_first_step(g, result, base):
     assert not validate.off(checks, validate.SMALL_SIZES)
 
 
+@cache
+def _reference(layout, shipped):
+    """Solve each independent reference once, not once per equivalent spelling."""
+    g, inputs, finish = surround(layout)
+    y = shipped(g, *inputs)
+    finish(y)
+    result, _, coefficients = derive(g)
+    return coefficients, output_scales(result, y)
+
+
 def run(probe):
     g, inputs, finish = surround(probe.layout)
     key = t.Label("k", t.KEY)
@@ -119,13 +130,9 @@ def run(probe):
         check_execution(model, ops, inputs, output, probe.torch_fn)
 
     if probe.shipped is not None:
-        ref, xs, finish_ref = surround(probe.layout)
-        ref_output = probe.shipped(ref, *xs)
-        finish_ref(ref_output)
-        reference, _, expected = derive(ref)
+        expected, expected_scales = _reference(probe.layout, probe.shipped)
         assert actual == expected, "parameter coefficients differ"
         scales = output_scales(result, output)
-        expected_scales = output_scales(reference, ref_output)
         assert scales == expected_scales, f"output scale and multiplier: {scales} != {expected_scales}"
     if probe.shipped is None or probe.also_first_step:
         check_first_step(g, result, base)

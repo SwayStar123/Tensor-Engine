@@ -787,7 +787,7 @@ class Primitive:
         if r := laws.radial(defn.out):
             return queries.eps_moment(r, op, ins, bases) if self.floored(op) else None
         if ratio := moment.certified(op, defn.out):
-            return ratio.comparison(ins)
+            return ratio.comparison(ins, bases)
         return queries.composed_moment(defn.out, op, ins)
 
     def eps_power(self, op):
@@ -797,6 +797,9 @@ class Primitive:
         return ratio.power if ratio else 2
 
     def exactly_scale_free(self, op):
+        from ..defn import moment
+        if ratio := moment.at(self, op):
+            return ratio.eps is None
         return self.floored(op) is False
 
     def floor_rows(self, op):
@@ -812,7 +815,7 @@ class Primitive:
         return d is not None and multiple(op, d.out, over)
 
     def floored(self, op: Op, precision: str = "exact") -> bool | None:
-        """A positive norm floor (None: no norm). Where the core decides nothing a norm is floored unless proven not,
+        """A positive quadratic norm floor (None: no quadratic transfer). Where the core decides nothing a norm is floored unless proven not,
         so only a proven False reads as scale-free. Scale equations use exact constants, kernels their dtype."""
         from ..defn.normalise import divisor_term
         defn = divisor_term(self, op)
@@ -1426,7 +1429,7 @@ class Primitive:
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
         those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
         from ..defn import moment
-        if len(op.inputs) == 1 and op.param is None and (self.elementwise(op) or moment.parts(_out(self, op))):
+        if len(op.inputs) == 1 and op.param is None and (self.elementwise(op) or moment.candidate(_out(self, op))):
             return Dependence()  # a scalar read, or one row under a stated moment law
         raise NotImplementedError(f"{self.kind}: dependence")
 
@@ -1799,7 +1802,7 @@ class Primitive:
         (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds
         what ``out`` carries."""
         from ..defn import moment
-        if moment.at(self, op):
+        if (ratio := moment.at(self, op)) and ratio.action(op).degrees:
             return [passes(out) | {SCALE}]
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
@@ -1971,15 +1974,16 @@ class Primitive:
 
     def sum_rule(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The declared sums (`Sums.DECLARED`)."""
-        from ..defn import accumulate
+        from ..defn import accumulate, moment
         defn = term_for(self, op)
         if defn is None:
             raise TypeError(f"accumulation: {self.kind} declares sums but has no sum rule (an engine bug)")
         forward, backward = accumulate.sites(self, op, d, defn, gradient_formed)
         stated = d.stated_at(op, measurable.analyse(d.graph))
         sums = []
+        ratio = moment.at(self, op)
         for t, site in forward:
-            law = accumulate.coherence(t)
+            law = Coherence.ALIGNED if ratio and t is ratio.statistic else accumulate.coherence(t)
             if law is not None:
                 sums.append(Accumulation(site.what, site.length, rules.aligned_gain(site.length, law), (),
                                          forward=True))
