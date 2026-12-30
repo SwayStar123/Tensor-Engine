@@ -526,6 +526,7 @@ class JetShift:
     VJP and every floor statistic unchanged, including definedness. Value invariance alone does not suffice."""
     i: int
     axes: frozenset[int]
+    partitioned: frozenset[int] = frozenset()  # a statistic per group rather than per whole axis
 
 
 @dataclass(frozen=True)

@@ -117,8 +117,7 @@ def _pieces(x, n):
     return torch.cat([_expand(x, n), x[..., 1:2].expand(-1, -1, n)], dim=-1)
 
 
-def _rejoin(x, n):
-    y = _pieces(x, 8)
+def _rejoin(y):
     return torch.cat([y[..., :4], y[..., 4:8]], dim=-1)
 
 
@@ -126,8 +125,9 @@ def _rejoin(x, n):
     pytest.param(lambda x, n: x.repeat_interleave(8, dim=-1).unflatten(-1, (8, 4)),
                  lambda n: 4, lambda n: 32, id="split-repeat"),
     pytest.param(lambda x, n: _pieces(x, 8).unflatten(-1, (2, 8)), lambda n: 8, lambda n: 16, id="split-join"),
-    pytest.param(lambda x, n: _pieces(x, 8)[..., :8], lambda n: 8, None, id="crop-join"),
-    pytest.param(_rejoin, lambda n: 8, None, id="rejoin"),
+    pytest.param(lambda x, n: _pieces(x, 8)[..., :4], lambda n: 4, None, id="crop-join"),
+    pytest.param(lambda x, n: _rejoin(_expand(x, 8)), lambda n: 8, None, id="rejoin-exact"),
+    pytest.param(lambda x, n: _rejoin(_pieces(x, 8)), lambda n: 8, None, id="rejoin"),
 ])
 def test_exposing_a_constant_piece_needs_a_digit_law(move, over, width):
     def build(n):
@@ -167,3 +167,21 @@ def test_unplaced_position_run_does_not_eliminate_an_origin():
     definition = of(op).defn(op)
     assert definition.centres.axes == frozenset()
     assert definition.origins == (0,)
+
+
+@pytest.mark.parametrize("repeat", [True, False])
+def test_grouping_may_expose_a_repeated_digit(repeat):
+    g = Graph()
+    d = g.dim("d", base_size=16)
+    x = g.input("x", g.dim("src", base_size=2) if repeat else d, encoding=DENSE)
+    y = g.expand(x, (d,), "copies", new=()) if repeat else x
+    h = g.norm(y, "centre", gain=False, over=Reduction((d,), groups=2), kind="layer")
+    g.loss(g.linear(h, g.dim("out"), "head"), CROSS_ENTROPY)
+    data = torch.arange(16.).reshape(1, 16)
+    grouped = nn.GroupNorm(2, 16, affine=False)(data[:, :2].repeat_interleave(8, dim=-1) if repeat else data)
+    assert bool(grouped.count_nonzero()) != repeat
+    if repeat:
+        with pytest.raises(DerivationError, match="mixed radix"):
+            onset(g, strict=False)
+    else:
+        assert onset(g, strict=False).update == {"head": 1}

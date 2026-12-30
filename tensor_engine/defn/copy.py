@@ -118,9 +118,10 @@ def support(op, out, labels, copies=(), shared=False, axis=None, digits=()):
     def regroup(refs, split, pieces):
         return f"r {_list(refs)} {int(split)} {int(pieces)}"
 
-    def piecewise(node, split=False, parts=()):
-        # A join may forget its parts' dependencies. Retain them as extra obligations on this projection.
-        return regroup([emit(node), *parts], split, True) if digits else node
+    def piecewise(node, parts=()):
+        # A join may forget its parts' dependencies. Retain them: separate constant parts
+        # can still be equal. Grouping and selection can expose constant pieces.
+        return regroup([emit(node), *parts], True, True) if digits else node
 
     def apply(edges):
         return "a " + _list(visit(a, l) for a, l in edges)
@@ -171,7 +172,7 @@ def support(op, out, labels, copies=(), shared=False, axis=None, digits=()):
                 if isinstance(ix, term.Gat) and isinstance(ix.ids, tuple) and ix.ids and not ix.axis.packed:
                     ids = {}
                     keys = _list(ids.setdefault(i, len(ids)) for i in ix.ids)
-                    return piecewise(f"g {keys} {visit(a, ix.axis)}", split=True)
+                    return piecewise(f"g {keys} {visit(a, ix.axis)}")
                 if digits and isinstance(ix, (term.Aff, term.Gat, term.Mod)):
                     # A restriction may expose one block. Padding is an additional unknown source.
                     refs = [visit(a, l) for l in src]

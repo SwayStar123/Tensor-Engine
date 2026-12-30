@@ -178,10 +178,12 @@ def centred_copies(shifts, copies) -> dict[Op, int]:
     covered = {}
     for op, shift in shifts.items():
         slots = copies[op.inputs[shift.i].name]
+        # A grouped statistic also splits its own axis. Warnings can only cause refusal.
+        exposed = slots.split | (slots.packed & shift.partitioned)
         if copy.covered(shift.axes, slots.exact):
             covered[op] = shift.i
-        elif slots.split and copy.covered(shift.axes, slots.exact | slots.split):
-            raise DerivationError(f"{op.output.name}: centring after a mixed radix split or selection "
+        elif exposed and copy.covered(shift.axes, slots.exact | exposed):
+            raise DerivationError(f"{op.output.name}: centring after a mixed radix split, selection or join "
                                   "needs a copy law for the individual pieces")
     return covered
 

@@ -251,7 +251,9 @@ def _projection(x, reduction, channel, kind, name):
         # x - mean(x) and its constant Jacobian I - mean are shift invariant. The statistic and
         # all remaining factors see only this difference, never x separately.
         axes = frozenset(slots[l] for l in over) if slots.keys() >= set(over) else frozenset()
-        centres = term.JetShift(xs.index, axes)
+        split = reduction.split(len(entries))
+        parts = frozenset({slots[entries[split[0]]]}) if split is not None and axes else frozenset()
+        centres = term.JetShift(xs.index, axes, parts)
         mean = term.red("mean", over, xs, "mean", reduction.groups)
         y = term.co("sub", xs, mean)
     if channel is not None:
