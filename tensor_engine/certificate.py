@@ -379,12 +379,9 @@ def _count_line(graph):
 
 def _factor_base(value) -> str:
     """Exact scalar supplied to GraphModel.factor, or the unknown wire value."""
-    if type(value) not in (int, float, Fraction):
+    if type(value) not in (int, float, Fraction) or isinstance(value, float) and not math.isfinite(value):
         return "_"
-    try:
-        return str(Fraction(value))
-    except (ValueError, OverflowError):
-        return "_"
+    return str(Fraction(value))
 
 
 def _fan_fields(op: Op, reads: dict[str, str] | None, graph, axes: str) -> dict[str, str]:
