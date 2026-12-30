@@ -1231,7 +1231,7 @@ theorem input_vjp {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y W 
     · obtain ⟨⟨_,_,he⟩,hT⟩ := hBm
       obtain rfl := (Cls.row.inj he).1
       have hwm := oneOf_mem (labelsOf_input hnd ▸ hfm.1)
-      have hcw : Coord.put (fun _ => 0) ls (ls.map atIn) w = i := by
+      have hcw : Coord.put (fun _ => 0) ls (ls.map atIn) w.2 = i := by
         rw [Coord.put_map _ _ hnodup hwm.1]
         simp [atIn,hwm.2.1]
       rw [hT _ (by rw [hcw]; exact i.2), move_input O.setup.ev O.setup.move hm hnd]
@@ -1241,7 +1241,7 @@ theorem input_vjp {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y W 
     · obtain ⟨⟨_,_,he,hsize⟩,hT⟩ := hBm
       obtain ⟨rfl,rfl,rfl⟩ := Cls.band.inj he
       have hwm := oneOf_mem (labelsOf_input hnd ▸ hfm.1)
-      have hcw : Coord.put (fun _ => 0) ls (ls.map atIn) w = r := by
+      have hcw : Coord.put (fun _ => 0) ls (ls.map atIn) w.2 = r := by
         rw [Coord.put_map _ _ hnodup hwm.1]
         simp [atIn,hwm.2.1]
       rw [hT _ (by rw [hcw,hsize]; exact hr _ (Or.inl hl)) i, move_input O.setup.ev O.setup.move hm hnd, hcw]
@@ -1323,7 +1323,7 @@ def PortSource (c : Cert) (p : Prog) (u : String) (s : Nat) : Prop :=
 theorem inputGrad_keys {g : GOp} {t : Valued} {cs : Array Cls} (O : ClsOk c p μ y W D g t cs) {cots : Array Cot}
     {bw bw' : Wires}
     (h : (List.range t.term.nodes.size).foldlM (inputGrad (m := Except Refusal) (ctxOf c g t D) cs cots) bw = .ok bw')
-    {u : String} {s : Bool} (hu : (bw'.lookup u).map (Port.kind) = some s) :
+    {u : String} {s : Nat} (hu : (bw'.lookup u).map (Port.kind) = some s) :
     (bw.lookup u).map (Port.kind) = some s ∨ (PortSource c p u s ∧ u ∈ g.ins) := by
   refine foldlM_rel _ (fun (b b' : Wires) => (b'.lookup u).map (Port.kind) = some s →
       (b.lookup u).map (Port.kind) = some s ∨ (PortSource c p u s ∧ u ∈ g.ins))
@@ -1375,7 +1375,7 @@ theorem fold_frame {F : Fwd} {l : List GOp} {bw BW : Wires}
 
 theorem bwd_keys {F : Fwd} {bw bw' : Wires} {g : GOp} (h : bwdOp (Entries.lookup p) c D F bw g = .ok bw')
     (hO : ∀ t cs, termOf g = some t → F.cls.lookup g.out = some cs → ClsOk c p μ y W D g t cs) {u : String}
-    {s : Bool} (hu : (bw'.lookup u).map (Port.kind) = some s) :
+    {s : Nat} (hu : (bw'.lookup u).map (Port.kind) = some s) :
     (bw.lookup u).map (Port.kind) = some s ∨ (PortSource c p u s ∧ u ∈ g.ins) := by
   rcases bwdOp_ok h with ⟨rfl, -⟩ | ⟨cs, t, _, _, hcs, ht, _, _, hfold⟩
   · exact Or.inl hu
@@ -2186,7 +2186,7 @@ private theorem total_body {c : Cert} {D : String} (hD : widthAxis (inputCut c).
       rw [List.find?_eq_none]
       intro l hl hr
       have hall := List.all_eq_true.mp (Array.all_eq_true.mp h.2.1.1 t.term.root (by simpa using hroot)) l
-        (by simpa [Valued.labelsOf, Valued.nd, Array.getD_eq_getD_getElem?, hroot] using hl)
+        (by simpa [Valued.labelsOf, Valued.nd, Term.node, Array.getD_eq_getD_getElem?, hroot] using hl)
       rw [hw, Option.getD_some] at hall
       by_cases hlt : l < t.term.labels.size
       · have hax : axOf c g D t l = some Ax.width := by
