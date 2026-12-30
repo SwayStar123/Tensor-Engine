@@ -1,5 +1,6 @@
 """Recurrent writes: translations and rank-one updates with bilinear readout."""
 from dataclasses import dataclass
+from functools import lru_cache
 
 from .. import claims as claim_registry, coordinates
 from ..graph import Tensor, total_size
@@ -15,16 +16,26 @@ from .memo import fact, term_for
 from .rules import JointCapture, Transfer
 
 
-def write_stream(t):
-    """Propose a pointwise write on the position axis. Only translation can license the cut."""
+def write_stream(t, lifted):
+    """Propose one shared write. Duplicating its nonlinear pull can change rounding."""
     if (len(t.args) != len(t.at) or not isinstance(t.next, term.Co)
             or any(x.labels != t.labels for x in t.args)):
         return None
-    streams = dict(zip(t.at, t.args))
-    for node in term.walk(t.next):
-        if isinstance(node, term.Co) and node.attr is None and all(a in streams for a in node.args):
-            streams[node] = term.co(node.fn, *(streams[a] for a in node.args))
-    return next((streams[x] for x in t.next.args if x in streams), None)
+    streams = lifted.setdefault((t.at, t.args), dict(zip(t.at, t.args)))
+
+    def lift(x):
+        if x not in streams:
+            streams[x] = None
+            if type(x) is term.Co and x.attr is None:
+                args = tuple(map(lift, x.args))
+                if None not in args:
+                    streams[x] = term.co(x.fn, *args)
+        return streams[x]
+
+    for x in t.next.args:
+        if x in t.out.operands and (write := lift(x)) is not None:
+            return write
+    return None
 
 
 def translation(t, write):
@@ -33,11 +44,9 @@ def translation(t, write):
     Only the original bodies can address the state port. The candidate binds the graph
     operands to the corresponding time slots; no state test or coefficient arithmetic in Python.
     """
-    from types import SimpleNamespace
     from .. import core
     from ..exponents import ONE
-    from .correspondence import _local
-    from .reads import SORTS, valued
+    from .reads import SORTS
     from .run import is_run
 
     if (not core.available() or write is None or t.reverse or t.memory != ONE or not t.args
@@ -55,36 +64,46 @@ def translation(t, write):
                    or l.sort == term.FEATURE and (l.dim is None or not l.dim.name) for l in t.labels)):
         return None
 
+    if _certified(t.labels, row, slots, t.next, t.out, t.args, write):
+        return axis
+    return None
+
+
+@lru_cache(maxsize=256)
+def _certified(labels, row, slots, following, out, args, write):
+    from types import SimpleNamespace
+    from .. import core
+    from .correspondence import _local
+    from .reads import valued
+
     # Batch the scalar steps: every instruction is pointwise on the same row, with no broadcasts.
-    state, *inputs = [term.Input(t.labels, i) for i in range(len(slots))]
+    state, *inputs = [term.Input(labels, i) for i in range(len(slots))]
     body = dict(zip(slots, (state, *inputs)))
-    for y in (t.next, t.out):
+    for y in (following, out):
         for x in term.walk(y):
             if x in body:
                 continue
             if type(x) is not term.Co or x.attr is not None or not x.fn or x.labels != row:
-                return None
-            body[x] = term.Co(t.labels, x.fn, tuple(body[a] for a in x.args))
+                return False
+            body[x] = term.Co(labels, x.fn, tuple(body[a] for a in x.args))
 
-    candidate = _local(write, dict(zip(t.args, inputs)))
+    candidate = _local(write, dict(zip(args, inputs)))
     if candidate is None:
-        return None
+        return False
     nodes = set(term.walk(candidate))
     if not nodes.issuperset(inputs) or any(
-            type(x) is not term.Co or x.attr is not None or not x.fn or x.labels != t.labels
+            type(x) is not term.Co or x.attr is not None or not x.fn or x.labels != labels
             for x in nodes.difference(inputs)):
-        return None
+        return False
     port = SimpleNamespace(dims=tuple(l.dim for l in row if l.sort == term.FEATURE))
     op = SimpleNamespace(inputs=(port,) * len(slots), output=port, attrs={})
 
     def wire(y):
-        return valued(op, term.Defn(y), "", axes=t.labels)[0]
+        return valued(op, term.Defn(y), "", axes=labels)[0]
 
     # Canonical.equivalent_sound: value and VJP for every incoming state and every write input.
     target = wire(term.co("add", state, candidate))
-    if all(core.equivalent(wire(body[y]), target) for y in {t.next, t.out}):
-        return axis
-    return None
+    return all(core.equivalent(wire(body[y]), target) for y in {following, out})
 
 
 @dataclass(frozen=True)

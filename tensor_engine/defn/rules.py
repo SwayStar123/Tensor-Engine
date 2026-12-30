@@ -479,7 +479,8 @@ def _instruction(t, visit, local, region, write):
         case term.Rec():
             from .scan import rank_one, translation, unroll
             if write is not None and (axis := translation(t, write)) is not None:
-                return Reading(t, (visit(write),), program.prefix(t, axis))
+                return Reading(t, (visit(write),), program.prefix(t, axis),
+                               aligned=tuple(map(visit, t.args)) if len(t.args) > 1 else ())
             transition = rank_one(t)
             if transition is None:
                 from .. import core
@@ -570,7 +571,8 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     writes = {}
     if not local and any(isinstance(x, term.Rec) for x in nodes):
         from .scan import write_stream
-        writes = {x: w for x in nodes if isinstance(x, term.Rec) and (w := write_stream(x)) is not None}
+        lifted = {}
+        writes = {x: w for x in nodes if isinstance(x, term.Rec) and (w := write_stream(x, lifted)) is not None}
     # Include the proposed stream in the same precision and registry analysis as ordinary graph operands.
     roots = term.ein((), t, *writes.values()) if writes else t
     ports, paths = regions.registry_paths(roots)

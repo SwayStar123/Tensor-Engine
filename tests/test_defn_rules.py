@@ -65,7 +65,7 @@ def test_only_unit_carry_and_an_inclusive_read_can_use_the_prefix_rule(monkeypat
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
         bind(lambda s, a: both(t.co("add", a, s)))
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
-        graph.scan(inputs[0], "prefix", "sum", 1, sequential=True)
+        graph.scan(inputs[0], "prefix", "sum", 1, program=t.running_sum(x, 1))
     assert not graph.ops
 
 
@@ -83,6 +83,32 @@ def test_a_write_can_be_computed_inside_the_step():
         return g.scan(g.mul(x, g.act(y, "sigmoid", "gate"), "write"), "probe", "sum", 1)
 
     assert run(Probe(gated, lambda x, y: (x * y.sigmoid()).cumsum(1), "branches", shipped=graph)) is None
+
+
+def test_a_lifted_write_must_use_the_same_positions_and_the_same_pull():
+    import torch
+    from tensor_engine.defn.run import interpret
+
+    graph = Graph()
+    d = graph.dim("d", base_size=1)
+    inputs = [graph.input(name, d, encoding="dense") for name in ("left", "right")]
+    graph.counts.position_extents = {("left", 1): (1, Mono()), ("right", 1): (2, Mono())}
+    labels = t.B, t.P, t.feature(d)
+    args = tuple(t.Input(labels, i) for i in range(2))
+
+    def definition(separate):
+        def step(s, a, b):
+            w = t.co("mul", a, b)
+            return t.co("add", s, w), t.co("add", s, t.co("mul", a, b) if separate else w)
+        return t.Defn(t.recurrence(args, (t.B, t.feature(d)), labels, Mono(), step, "memory"))
+
+    source = definition(False)
+    a, b = torch.ones(1, 1, 1), torch.tensor([[[2.], [3.]]])
+    assert interpret(source, None, [a, b], None, None).shape != (a * b).cumsum(1).shape
+    with pytest.raises(DerivationError, match="position grid"):
+        graph.define(source, inputs, "broadcast")
+    with pytest.raises(DerivationError, match="transition"):
+        graph.define(definition(True), inputs, "duplicate")
 
 
 def test_a_prefix_needs_a_fixed_physical_extent_even_after_a_slice():

@@ -57,9 +57,9 @@ class Scan(Primitive):
     sums = Sums.NONE    # a fixed extent: its sums are over no scaling axis
 
     @staticmethod
-    def scan(graph, x, name, fn, axis, *, sequential=False):
+    def scan(graph, x, name, fn, axis, *, program=None):
         """``fn`` ("sum" or "prod") scanned along physical axis ``axis`` of ``x``: a position or feature axis of its
-        verified layout, of fixed extent. Sequential position sums round the state at each step."""
+        verified layout, of fixed extent. An ordered position sum carries its checked Rec program."""
         if fn not in ("sum", "prod"):
             raise ValueError(f"{name}: unknown scan {fn!r}")
         layout = x.physical_layout
@@ -77,16 +77,7 @@ class Scan(Primitive):
             along = f"the growing feature dim {over.name}" if over is not None else f"positions growing like {size}"
             why = GROWING_PRODUCT if fn == "prod" else GROWING_FEATURES if over is not None else GROWING_POSITIONS
             raise DerivationError(f"{name}: cum{fn} along {along}: {why}")
-        if sequential:
-            from .. import core
-            if not core.available():
-                raise DerivationError(f"{name}: {core.UNAVAILABLE.name}: cannot certify an ordered scan")
-            labels = term.laid_out(x, term.features(x.dims), layout=layout, counted=True)
-            first = next((i for i, l in enumerate(labels) if l.sort == term.POSITION), None)
-            if fn != "sum" or axis != first or not is_mono(entry) or entry != ONE:
-                raise DerivationError(f"{name}: ordered sums require the fixed leading position axis")
-            return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over, sequential=True)
-        return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over)
+        return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over, program=program)
 
     def entry_tail(self, op, tails):
         # over a fixed extent K a prefix sum is at most K times its largest term (||sum||_psi2 <= sum of the terms'),
@@ -131,11 +122,18 @@ class Scan(Primitive):
     def defn(self, op):
         axis, fn = op.attrs["axis"], op.attrs["fn"]
         labels = term.laid_out(op.inputs[0], term.features(op.inputs[0].dims), layout=op.inputs[0].physical_layout, counted=True)
-        if op.attrs.get("sequential"):
+        if (rec := op.attrs["program"]) is not None:
+            from .. import core
             from ..defn.run import interpret
-            if fn != "sum" or axis != next((i for i, l in enumerate(labels) if l.sort == term.POSITION), None):
-                raise DerivationError("ordered scan requires a sum along the first position axis")
-            rec = term.running_sum(term.Input(labels, 0), axis)
+            from ..defn.scan import translation
+            if not core.available():
+                raise DerivationError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot certify an ordered scan")
+            if (fn != "sum" or type(rec) is not term.Rec or rec.labels != labels or len(rec.args) != 1
+                    or labels[axis].count != ONE):
+                raise DerivationError("ordered scan requires a fixed position sum")
+            port, = rec.args
+            if type(port) is not term.Input or port.index != 0 or port.one_hot or translation(rec, port) != axis:
+                raise DerivationError("ordered scan requires a verified translation by its input")
 
             def execute(xs, w, ctx):
                 x, = xs

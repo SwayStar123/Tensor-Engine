@@ -46,6 +46,7 @@ class Reading:
     materialize: bool = False
     carriers: frozenset = frozenset()
     domain: Callable | None = None
+    aligned: tuple[Reading, ...] = ()  # streams sampled together, not broadcast together
 
     @property
     def source(self):
@@ -64,6 +65,7 @@ class Reading:
                 return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
         values = {}
         resources = set()
+        grids = {}
         number = 0
 
         def apply(cell):
@@ -83,6 +85,10 @@ class Reading:
                 return x
             require(cell.build is not None, t, "a tensor carrier or a registered table contract")
             xs = tuple(apply(a) for a in cell.operands)
+            if cell.aligned:
+                require(all(a in values for a in cell.aligned) and len({
+                    _grid(values[a], grids) for a in cell.aligned}) == 1, t,
+                    "one common position grid for all streams of the recurrence")
             if cell.resource is not None:
                 require(cell.resource not in resources, t, "a joint action law for a repeated parameter or draw")
                 resources.add(cell.resource)
@@ -402,6 +408,25 @@ def selected(t, parts):
     return build
 
 
+def _grid(x, known):
+    """A common witness of shape equality via the index maps' position-preserving edges."""
+    from ..index_maps import position_map
+    path = []
+    while x not in known:
+        op = x.producer
+        if op is None or len(op.inputs) != 1 or not position_map(op).keeps:
+            break
+        source, = op.inputs
+        if not all(t.physical_layout == ("batch", ONE, *t.dims) for t in (x, source)):
+            break
+        path.append(x)
+        x = source
+    root = known.setdefault(x, x)
+    for value in path:
+        known[value] = root
+    return root
+
+
 def prefix(t, axis):
     def build(g, name, factor, x):
         from ..exponents import is_mono
@@ -409,7 +434,8 @@ def prefix(t, axis):
         require(layout is not None and len(layout) == len(t.labels)
                 and is_mono(layout[axis]) and layout[axis] == ONE, t,
                 "a verified physical layout with a fixed position axis")
-        return g.scan(x, name, "sum", axis, sequential=True)
+        labels = term.laid_out(x, term.features(x.dims), layout=layout, counted=True)
+        return g.scan(x, name, "sum", axis, program=term.running_sum(term.Input(labels, 0), axis))
     return build
 
 
