@@ -273,8 +273,17 @@ def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slic
 def _split_regimes(slices: Slices, evaluated: solve.Derivation, params) -> ReadRegimes:
     """The backward regimes of the slices of ``params`` in the split evaluation ``evaluated``, each on its parameter."""
     owner = {name: part.param for name, part in slices.parts.items()}
-    return backward_regimes_at(slices.graph, evaluated.assumptions, evaluated.scales,
-                               evaluated.assumptions.gradient_scale, [n for n in owner if owner[n] in params], owner)
+    requested = set(params)
+    selected = [n for n in owner if owner[n] in requested]
+    regimes = backward_regimes_at(slices.graph, evaluated.assumptions, evaluated.scales,
+                                  evaluated.assumptions.gradient_scale, selected, owner)
+    # A split changes the sums. Charge its structural joins, including every onset state, to original owners.
+    report = replace(evaluated, stated=(), param_stated={}, op_stated={})
+    solve._state_consumer_sums(evaluated, report=report, names=selected, recurrence=True)
+    by_param = {}
+    for name, stated in report.param_stated.items():
+        by_param.setdefault(owner[name], {}).update(dict.fromkeys(stated))
+    return ReadRegimes(regimes.merged({n: tuple(items) for n, items in by_param.items()}))
 
 
 def slice_steps(d, optimizer, slices: Slices | None = None) -> dict[str, list]:

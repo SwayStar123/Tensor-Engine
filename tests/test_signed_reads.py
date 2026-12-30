@@ -810,15 +810,23 @@ def test_sizing_eps_also_reports_the_other_scales_join():
     assert sized.params["W"].eps_gradient == Mono.of(width=-1) and conditional(sized)
 
 
-def test_an_earliest_layer_mix_cannot_use_the_representative_dominance_witness():
+@pytest.mark.parametrize("before", [False, True])
+def test_an_earliest_layer_mix_cannot_use_the_representative_dominance_witness(before):
     from tensor_engine import CROSS_ENTROPY, Graph
 
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    def projection():
+        return g.linear(g.input("cond", vocab), d, "W_c")
+    if before:
+        c = projection()
+        direct = g.scale(c, Mono(), "direct", base_factor=2)
+        mixed = g.scale(c, Mono(), "mixed", base_factor=3)
     stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack", depth=Mono.of(depth=1))
-    c = g.linear(g.input("cond", vocab), d, "W_c")
+    if not before:
+        direct = mixed = projection()
     read = g.depth_read(stack, "read")
-    h = g.add(c, g.mul(read, c, "mix"), "joined")
+    h = g.add(direct, g.mul(read, mixed, "mix"), "joined")
     stack = g.depth_push(stack, g.linear(h, d, "W_out"), "push")
     g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
     result = derive_for(g, ADAM)
@@ -847,3 +855,29 @@ def test_an_init_tie_is_not_discharged_by_the_training_sgd_peak(monkeypatch):
     assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in result.param_stated["W"])
     assert SGD_PEAK in result.param_stated["W"]
     assert not any(o.name in {SGD_PEAK.name, PEAK_STEP_ONSET.name} and o.reason.startswith("W:") for o in result.decided)
+
+
+def test_an_intermediate_tie_sizes_adam_eps_despite_strict_endpoint_dominance():
+    from tensor_engine import Assumptions, Graph
+    from tensor_engine.onset import orders
+
+    g = Graph()
+    d, n = g.dim("d", base_size=3), g.dim("n", base_size=8, width=1)
+    x = g.input("x", d, encoding="dense")
+    h = g.linear(x, n, "W")
+    small = g.scale(g.act(h, "relu"), Mono.of(width=-1), "small")
+    u = g.linear(x, n, "u", zero_init=True)
+    v = g.linear(x, n, "v", zero_init=True)
+    g.loss(u, MSE)
+    # First u moves. Until v moves as well, the gate is u/n, tied with the direct read.
+    gate = g.add(g.mul(u, v), g.scale(u, Mono.of(width=-1)), "gate")
+    joined = g.add(small, g.mul(h, gate, "product"))
+    g.loss(g.linear(joined, d, "out"), MSE)
+    initial = derive(g, Assumptions(gradient_scale="init"))
+    d = derive_for(g, ADAM)
+    assert "W" in initial.strict_consumers & d.strict_consumers
+    lower = orders(d, ADAM, damping=False).lower
+    assert lower.update[0]["u"] is not None and lower.update[0]["v"] is None
+    assert lower.tensor_grad[1]["small"] == lower.tensor_grad[1]["product"] == Mono.of(width=-1)
+    assert lower.tensor_grad[1]["W"] == d.params["W"].eps_gradient == Mono.of(width=-2)
+    assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in d.param_stated["W"])

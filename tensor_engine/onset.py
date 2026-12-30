@@ -843,6 +843,8 @@ class Orders:
     upper: list[dict[str, frozenset[str]]] = field(default_factory=list)
     # each trained parameter's step as the core's `round` reads it (`_time_step`), with its onsets
     time: dict[str, core.TimeParam] = field(default_factory=dict)
+    # Consumer joins whose strict dominance was checked again at every gradient state in this bracket.
+    uniform_consumers: set[str] = field(default_factory=set)
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -1511,7 +1513,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
             if fell is not None:
                 fell.clear()        # this state's falls only, read against its own step's change
             try:
-                found = state(derivation, at_scales, a, forward, low=low, fell=fell, **kwargs)
+                found = state(derivation, at_scales, a, forward, low=low, fell=fell,
+                              uniform=out.uniform_consumers, **kwargs)
                 states[key] = token, found, {t: set(boxed) for t, boxed in (fell or {}).items()}
                 break
             except BoxDiverges as error:
@@ -1550,7 +1553,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     time = {p: core.TimeParam(_time_step(optimizer, graph.params[p], geometry[p], scales[p].mu, sized[p], eps_at[p]),
                               on.update[p], p in stepping, on.moved[p] if p in stepping else None)
             for p in trained}
-    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *shares), time=time)
+    out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *shares), time=time,
+                 uniform_consumers=set(derivation.strict_consumers))
     if aligned and (kinks := _singular_kinks(graph)):
         out.interval_inputs.update((t, (INIT_KINK_DENSITY,)) for t in kinks)
         out.stated = (*out.stated, INIT_KINK_DENSITY)
@@ -1604,6 +1608,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         _, tensor_grad, grads, layers = boxed_state(now, before, forward, at_early, earliest=now_early)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
+        if prev.inflated:
+            out.uniform_consumers.clear()
         upper = _upper_reads(graph, {p for p, _ in prev.inflated}, trained)
         try:
             after = core.time_round(time, k, _copy_readings(grads, layers), upper["grad"], prev)

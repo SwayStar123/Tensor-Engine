@@ -464,6 +464,7 @@ class Derivation(DesiderataReport):
     unsound: dict[tuple[str, str], tuple[Violation, ...]] = field(default_factory=dict)
     # Joins where the effective backward contributions are not the raw per-op rows (e.g. repeated reads).
     adjusted_consumers: frozenset[str] | None = field(default=None, repr=False, compare=False)
+    strict_consumers: frozenset[str] = field(default=frozenset(), repr=False, compare=False)
     # every failed requirement attributed to a row: the rules' and the O(1) checks'. Unattributed, in `issues` only:
     # the unit-scale check (`_propagate`), primitives' `issues` and `issue` calls (rope's), `_across_issues`,
     # `_buffer_issues` and gradient rules' checks
@@ -4277,7 +4278,11 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
         return names
     sizes, regimes, readings = read
     if names and isinstance(other, Derivation):
+        from .onset import orders
         _state_consumer_sums(other, report=d, names=names)
+        run = orders(d, optimizer, damping=False)  # bracketed in labelled_eps_readings
+        _state_consumer_sums(d, names=names, recurrence=True,
+                             uniform=run.uniform_consumers & run.lower.uniform_consumers)
     loose = [name for name in names if sizes[name] is not None and any(
         reading.upper or not sizes[name].le(reading.gradient) for reading in readings[name])]
     d.stated = regimes.added_to(d.stated)     # every parameter a reading sizes rests on its regimes
@@ -5023,8 +5028,58 @@ def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
         d.param_stated[name] = d.param_stated.get(name, ()) + (stated,)
 
 
+def _consumer_rows(op, xs, g, p, factor, a, unattained, cut, attained):
+    """The actual upper contributions and each witnessed part of this backward reading."""
+    def run():
+        return {i: [] if gx is None else [gx] for i, gx in enumerate(rules.backward(op, xs, g, p, factor, a))}
+    typed = typed_run(unattained, op, "backward", run) if attained else None
+    for i, (t, gx) in enumerate(zip(op.inputs, rules.backward(op, xs, g, p, factor, a))):
+        if gx is not None:
+            lo = typed.lo.get(i) if typed is not None and (id(op), i) not in cut else None
+            yield t, gx, mono_max(lo) if lo else None
+
+
+def _dominant_consumer(axes, parts) -> bool:
+    # A winner excludes every other candidate (each lower is bounded by its own upper).
+    # Keep one possible winner, then check it against the entire fanout.
+    candidate = None
+    for i, (_, v, lo) in enumerate(parts):
+        if candidate is None or not _strictly_below(v, parts[candidate][2]):
+            candidate = i if lo is not None else None
+    if candidate is None:
+        return False
+    others = [v for j, (_, v, _) in enumerate(parts) if j != candidate]
+    return consumer_dominates(axes, parts[candidate][2], others)
+
+
+def _step_consumers(remaining, d, ctx, acts, scales, grad, adjusted):
+    """Intersect the strict witnesses over the states actually read. No slice or layer extrapolation."""
+    graph, a = d.graph, ctx.assumptions
+    if ctx.unsettled or any(s.sigma is None for s in scales.values()):
+        remaining.clear()  # do not transfer attainment through dormant paths
+        return
+    paths = unattained_paths(graph, a, set())
+    unattained = _unattained(graph, set(), a)
+    # A term passing through an adjusted row or any upper-only edge is not a lower witness here.
+    uncertain = {t for op in graph.ops for i, t in enumerate(op.inputs) if (id(op), i) in paths.edges}
+    uncertain.update(graph.tensors[t] for t in adjusted)
+    unsafe = {op.output for op in graph.upstream_ops(tuple(uncertain))} | paths.tensors
+    found = defaultdict(list)
+    for op in graph.ops:
+        if grad[op.output] is None or not any(t.name in remaining for t in op.inputs):
+            continue
+        p = scales[op.param.name] if op.param else None
+        factor = ctx.factor(op) if op.has_factor else None
+        for t, gx, lo in _consumer_rows(op, [acts[x] for x in op.inputs], grad[op.output], p, factor,
+                                        a, unattained, paths.edges, op.output not in unsafe):
+            if t.name in remaining and t.name not in adjusted:
+                found[t.name].append((op, gx, lo))
+    axes = graph.scaling_axes | (d.source.scaling_axes if d.source is not None else set())
+    remaining.intersection_update(t for t, parts in found.items() if _dominant_consumer(axes, parts))
+
+
 def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, names=None,
-                         recurrence=False) -> set[str]:
+                         recurrence=False, uniform=frozenset()) -> set[str]:
     """State `consumer_sum_noncancellation` on the parameters upstream of each tensor whose gradient sums several
     contributions (`_backward_sweep` reads their largest) where no witness shows the sum attained: one contribution's
     witnessed part (`bound_types.typed_run`, on an attained edge of an attained gradient) strictly above the others on
@@ -5053,7 +5108,7 @@ def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, nam
         if recurrence:
             if op.output.name in reached and op.output not in dead:
                 for t, stopped in zip(op.inputs, backward_cuts(op)[0]):
-                    if not stopped and t not in dead:
+                    if not stopped and t not in dead and t.name not in uniform:
                         found.setdefault(t, []).append((op, None, None))
             continue
         g = d.grad.get(op.output.name)
@@ -5063,28 +5118,15 @@ def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, nam
         factor = (op.factor if op.factor is not None else d.evaluated_factors[op.output.name]) if op.has_factor else None
         xs = [scale(t) for t in op.inputs]
 
-        def run(op=op, xs=xs, g=g, p=p, factor=factor):
-            return {i: [] if gx is None else [gx] for i, gx in enumerate(rules.backward(op, xs, g, p, factor, a))}
-        typed = typed_run(unattained, op, "backward", run)
-        attained = typed is not None and op.output.name not in d.unattained_grads[1]
-        for i, (t, gx) in enumerate(zip(op.inputs, rules.backward(op, xs, g, p, factor, a))):
-            if gx is None or t in dead:
-                continue
-            lo = typed.lo.get(i) if attained and (id(op), i) not in cut else None
-            found.setdefault(t, []).append((op, gx, mono_max(lo) if lo else None))
+        for t, gx, lo in _consumer_rows(op, xs, g, p, factor, a, unattained, cut,
+                                        op.output.name not in d.unattained_grads[1]):
+            if t not in dead:
+                found.setdefault(t, []).append((op, gx, lo))
 
     def witness(parts) -> str | None:
         """Only dominance discharges the sum. Freshness still incurs the backward-independence premise."""
-        # A winner excludes every other candidate (each lower is bounded by its own upper).
-        # Keep one possible winner, then check it against the entire fanout.
-        candidate = None
-        for i, (_, v, lo) in enumerate(parts):
-            if candidate is None or not _strictly_below(v, parts[candidate][2]):
-                candidate = i if lo is not None else None
-        if candidate is not None:
-            others = [v for j, (_, v, _) in enumerate(parts) if j != candidate]
-            if consumer_dominates(axes, parts[candidate][2], others):
-                return "dominance"
+        if _dominant_consumer(axes, parts):
+            return "dominance"
         if not init:
             return None
         structure = unattained.structure()
@@ -5107,6 +5149,8 @@ def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, nam
     steady = not recurrence and not d.unsettled and d.adjusted_consumers is not None
     how = {t.name: (witness(parts) if steady and t.name not in d.adjusted_consumers else None)
            for t, parts in found.items() if len(parts) > 1 and t in parameterized}
+    if not recurrence and report is None:
+        d.strict_consumers = frozenset(t for t, w in how.items() if w == "dominance")
     if fresh := [t for t, w in how.items() if w == "fresh"]:
         charge(RANDOM_BACKWARD_INDEPENDENCE, fresh)
     if open_sums := [t for t, w in how.items() if w != "dominance"]:
@@ -9046,7 +9090,8 @@ def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     if adjusted is not None:
         # Even an unchanged maximum can hide a tie at the earliest layer.
         adjusted.update(grads)
-        adjusted.update(t.name for name in grads for t in graph.tensors[name].producer.inputs)
+        adjusted.update(t.name for op in graph.upstream_ops(tuple(graph.tensors[name] for name in grads))
+                        for t in op.inputs)
     tensor_layers = {}
     for t in grad:
         if (g := grads.get(t.name)) is None or grad[t] is not None and g.le(grad[t]) and grad[t].le(g):
@@ -9151,7 +9196,7 @@ def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: 
 def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward: dict[str, Mono] | None = None,
           layers: bool = True, forward_at=None, earliest: dict[str, ParamScales] | None = None,
           low: dict[str, Scale] | None = None, fell: dict[str, set[bool]] | None = None,
-          attained: dict[str, tuple[Scale, bool]] | None = None) -> tuple[dict, dict, dict, dict]:
+          attained: dict[str, tuple[Scale, bool]] | None = None, uniform=None) -> tuple[dict, dict, dict, dict]:
     """(change, tensor gradient, parameter gradient, layer readings) scales by name of a training state of ``d``'s
     parameterization under ``a``: a gradient the largest over its stream blocks' layers, with ``layers`` each
     parameter's that read differently (`_read_earliest`, whose violations the derivation reports; refused where a
@@ -9174,7 +9219,8 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
         attained.update((t, (v, uncancelled(v, ctx.unattained_change.get(t))))
                         for t, v in ctx.attained_change.items() if v is not None)
     acts = _activations(a, fwd, change)
-    grad, _ = _backward(d.graph, acts, scales, ctx)
+    adjusted = set() if uniform else None
+    grad, _ = _backward(d.graph, acts, scales, ctx, adjusted=adjusted)
     seen = read_states(d.graph, DepthScales(a, {t.name: v for t, v in fwd.items()}, _changes(change), scales,
                                             d.evaluated_factors, *_mean_scales(d.graph, fwd, scales, ctx)))
     param_grads = _param_grads(d.graph, grad, acts, ctx, seen)
@@ -9183,9 +9229,12 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     read = {}
     if layers:          # a step whose earliest layer gives no reading has no smallest reading: refused
         read, _, missing = _read_earliest(d.graph, scales if earliest is None else earliest, a, d.evaluated_factors,
-                                          fwd, change, ctx.stream_gradients, seen, ctx, grad, param_grads, forward_at)
+                                          fwd, change, ctx.stream_gradients, seen, ctx, grad, param_grads, forward_at,
+                                          adjusted=adjusted)
         if missing:
             raise _refused(ctx, missing)
+        if uniform:
+            _step_consumers(uniform, d, ctx, acts, scales, grad, adjusted)
     return ({t.name: mono_max(v for v in change[t].values() if v is not None) for t in d.graph.tensors.values()},
             {t.name: v for t, v in grad.items()}, param_grads, read)
 
