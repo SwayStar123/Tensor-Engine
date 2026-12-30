@@ -141,9 +141,10 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "ACT_EXP_NONPOSITIVE_FORWARD with every entry nonpositive (LinkExpNonpositive.lean), sqrt "
         "from ACT_SQRT_FORWARD with its entries at least m > 0), RMS "
         "and L2 norm with and without a uniform gain, reshape (a bijection), expand, rope, normalized residual, lerp "
-        "(weight entries bounded), mul (independent entries with equal second moments), linear at init "
-        "(LINEAR_INIT_FORWARD on every row: rows independent of the input), one query row of the score contraction at "
-        "init (CONTRACT_INIT_FORWARD), the causal softmax row (SOFTMAX_UNIFORM_INIT: the attended scores within 2M "
+        "(weight entries bounded), mul (independent entries with equal second moments; under the joint law any "
+        "coupling, positive second moments and bounded normalised moments, MONOMIAL_UPPER at k = (1, 1)), linear at "
+        "init (LINEAR_INIT_FORWARD on every row: rows independent of the input), one query row of the score "
+        "contraction at init (CONTRACT_INIT_FORWARD), the causal softmax row (SOFTMAX_UNIFORM_INIT: the attended scores within 2M "
         "for every draw and the row attending a fixed fraction of the keys, the claim's hypotheses, not consequences "
         "of the rule's x <= 1 requirement), attention over mean-plus-noise values with FIXED weights "
         "(ATTEND_MEAN_PLUS_NOISE; a softmax of random scores is not covered; the values' common part m is read "
@@ -481,7 +482,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     # forward, per op
     "forward_linear_init_sound", "forward_linear_coherent_sound", "forward_linear_zero_init_aligned_sound",
     "forward_bias_sound", "forward_bias_zero_sound", "forward_add_sound", "forward_offset_sound", "forward_gain_sound",
-    "forward_scale_sound", "forward_mul_sound", "forward_norm_rms_sound", "forward_norm_rms_nogain_sound",
+    "forward_scale_sound", "forward_mul_sound", "forward_mul_joint_sound", "forward_norm_rms_sound",
+    "forward_norm_rms_nogain_sound",
     "forward_norm_l2_sound", "forward_reshape_sound", "forward_expand_sound", "forward_rope_sound",
     "forward_residual_sound", "forward_residual_tied_sound", "forward_residual_normalized_sound",
     "forward_contract_init_sound",
@@ -558,6 +560,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "fwdHyp_normRmsNoGain_of_claim", "fwdHyp_normL2_of_claim", "fwdHyp_normL2NoGain_of_claim",
     "fwdHyp_reshape_of_claim", "fwdHyp_expand_of_claim", "fwdHyp_rope_of_claim",
     "fwdHyp_residualNormalized_of_claim", "fwdHyp_lerp_of_claim", "fwdHyp_mul_of_claim",
+    "fwdHyp_mulJoint_of_claim",
     "memLp_two_mul_of_indep", "EQ_eq_sum", "EQ_linear_init", "fwdHyp_linearInit_of_claim",
     "fwdHyp_contractInit_of_claim", "softmax_row_ms_le", "fwdHyp_softmax_of_claim", "fwdHyp_attend_of_claim",
     "fwdHyp_attend_coherent_of_claim", "fwdHyp_attend_overlap_of_claim",

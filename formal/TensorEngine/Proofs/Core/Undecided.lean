@@ -1,10 +1,8 @@
 /- Two init-coherence reads the replay does not name decided (`Linear.lean`). A decided condition whose branches
    agree (`branchesAgree`) is no read: either branch gives the same terms and neither has effects
-   (`branchesAgree_eval`, `branchesAgree_pure`). Not proved: that `Expr.specialize`'s shortcut for it (it drops exactly
-   the condition's decided read and keeps the other branch's reads and claims) applies only there. `specialize` is a
-   `partial def` with no equations, so this is read from the code, where `branchesAgree` itself guards it.
-   `eval ... |>.run' {}` runs from an empty effect state: `eval` only appends effects and never reads the state (no
-   `get` in `Rules/Lang.lean`), so its terms do not depend on it; also by inspection, not proved.
+   (`branchesAgree_eval`, `branchesAgree_pure`). The use of these guards in `Expr.specialize` is read from the code;
+   `agreeingReads_sound` (`Broadcast.lean`) covers the redundant mean shift in the untaken branch.
+   Outside `meanFree_terms`, independence from the starting effect state is by inspection: `eval` only appends.
    An averaged count the engine reads coherent on its stated premise (`Cert.averagePremised`) is named nowhere
    (`averaged_read`): its entry is that count alone (`averagedPremised_entry`), its premise stated and not decided
    (`averagePremised_stated`). -/

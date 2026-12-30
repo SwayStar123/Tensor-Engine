@@ -14,7 +14,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, SGD, Graph, Mono, derive, derive_for, fixpoint, parameterize
+from tensor_engine import ADAM, SGD, Graph, Mono, Sphere, derive, derive_for, fixpoint, parameterize
 from tensor_engine import calculus
 from tensor_engine import liveness as live
 from tensor_engine.activations import ACTIVATIONS, Float32Contraction, _parameter, at_zero, member
@@ -41,7 +41,7 @@ from tensor_engine.precision.range import Kind, Regime, Stored, block_fractions,
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import MASKED, ZERO, KeyRestriction
 from tensor_engine.primitives.depth_stack import depth_stack
-from tensor_engine.primitives.hyper_residual import HyperResidual
+from tensor_engine.primitives.hyper_residual import HyperResidual, conformance_graph
 from tensor_engine.primitives.keymask import Keymask, Visibility, _within, keymask, members, visible
 from tensor_engine.primitives.linear import Linear, _row_gradient, spatial
 from tensor_engine.primitives import position_reduce
@@ -150,6 +150,11 @@ def _assumptions(optimizer):
     return optimizer.assumptions_for(param, geometry)
 
 
+def _step_reading(optimizer):
+    param, geometry, _ = hidden()
+    return optimizer.step_reading(param, geometry)
+
+
 def _graft_step(direction_zero: bool):
     """Two Lion steps grafted onto heavy-ball norms, the second zeroing Lion's argument if ``direction_zero``."""
     graft, state = Grafted(Identity(), Elementwise(damped=False)), {}
@@ -236,6 +241,8 @@ CALCULUS = {
     "tensor_engine.calculus:Optimizer.assumptions_for": Plant(
         lambda: _assumptions(Chain(_user_transforms()[1](HALF, HALF))), lambda: _assumptions(Chain(Kronecker(HALF, HALF))),
         raises=DerivationError),
+    "tensor_engine.calculus:Optimizer.step_reading": Plant(
+        lambda: _step_reading(Sphere(ADAM)), lambda: _step_reading(ADAM), fired=lambda r: r is None),
     "tensor_engine.calculus:Orthogonal.__post_init__": tuple(
         Plant(lambda f=f: Orthogonal(**f), lambda: Orthogonal(branch="linear", memory_class="slow"), raises=ValueError)
         for f in ({"memory_class": "slow", "momentum": 0.5}, {"form": "planted"}, {"orthogonaliser": "planted"},
@@ -748,7 +755,6 @@ def _first_call(primitive, name: str, run, rule_hook: str | None = None):
 def _hyper_step():
     """`conformance_graph`'s hyper_residual with four equal-extent inputs: the engine's run refuses at its Sinkhorn
     before reaching it."""
-    from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.step_constants import Stat, StepContext
     op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
     sizes = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
@@ -763,11 +769,25 @@ def _hyper_first_step(underived: bool):
     return primitive.first_step(op, [replace(xs[0], along=None) if underived else xs[0], *xs[1:]], y, sc)
 
 
-def _hyper(fault: str | None = None):
+def _not_identity(attrs):
+    """The actual fixed leaf, including a selection or buffer in place of a literal."""
+    from tensor_engine.defn import fold, structure
+    g = Graph()
+    attrs = dict(attrs)
+    n = g.dim("n", base_size=attrs.pop("extent", 2))
+    op = g.offset(g.input("D", (n, n), encoding="dense"), "M", table="eye").producer
+    op.attrs.update(attrs)
+    out = of(op).defn(op).out
+    fixed, x = structure.added_input(out)
+    return fold._not_identity(fixed, x, out, n)
+
+
+def _hyper(fault: str | None = None, *, same_extent=False):
     """A copy-constant stream of n copies of d features mixed by a Sinkhorn projection (`tests.test_copies`), with one
     operand of the builder call made wrong by ``fault``."""
     g = Graph()
-    d, n = g.dim("d", width=1), g.dim("n", width=fault == "growing streams")
+    d = g.dim("d", base_size=2) if same_extent else g.dim("d", width=1)
+    n = g.dim("n", base_size=2, width=fault == "growing streams")
     copies = g.expand(g.input("x", (d,), encoding="dense"), (n, d), "copies", new=(0,))
     stream = g.stream(g.input("raw", (n, d), encoding="dense") if fault == "not copies" else copies, "stream",
                       depth=Mono.of(depth=1))
@@ -776,8 +796,113 @@ def _hyper(fault: str | None = None):
                 "branch": g.input("branch", (d,), encoding="dense")}
     operands |= {"no stream dim": {"stream": g.input("flat", (), encoding="dense")}, "mixing dims": {"mixing": write},
                  "write dims": {"write": logits}, "branch dims": {"branch": copies},
-                 "unbounded mixing": {"mixing": logits}}.get(fault, {})
+                 "unbounded mixing": {"mixing": logits},
+                 "scalar offset": {"mixing": g.offset(logits, "shifted", value=1.0)},
+                 "identity table": {"mixing": g.offset(logits, "skip", table="eye", table_value=[[1., 0.], [0., 1.]])},
+                 "ones table": {"mixing": g.offset(logits, "ones", table="ones", table_value=[[1., 1.], [1., 1.]])}
+                 }.get(fault, {})
     return g.hyper_residual(*operands.values(), "res")
+
+
+def _live_transport(fault=None, expected=None):
+    """Edit a receipt, the program or its producer after binding, without changing the matrix's source token."""
+    from tensor_engine import core
+    from tensor_engine.defn import fold, memo
+    gap = fault in ("eps", "null eps", "infinite eps", "iters", "short matrix", "short logits", "vector logits")
+    op = _hyper(None if gap else "identity table", same_extent=True).producer
+    state, matrix, _, _ = op.inputs
+    port = op.attrs["mixing_port"]
+    d = SimpleNamespace(forward={"logits": -op.attrs["depth"]})
+    with memo.scope(), ExitStack() as stack:
+        if fault == "no core":
+            fold.transport(op)
+            stack.enter_context(mock.patch.object(core, "_LIB", None))
+        elif fault == "unknown":
+            stack.enter_context(mock.patch.object(core, "le", return_value=core.UNKNOWN))
+        elif fault == "missing scale":
+            d.forward.clear()
+        elif fault == "stale port":
+            op.attrs["mixing_port"] = replace(port, source=state.source)
+        elif fault == "negative":
+            op.attrs["mixing_port"] = replace(port, index=-1)
+        elif fault == "wrong axis":
+            op.attrs["mixing_port"] = replace(port, axis=replace(port.axis, name="same_extent"))
+        elif fault == "role":
+            op.stream_role = None
+            del op.attrs["mixing_port"]
+        elif fault == "wrong matrix":
+            matrix.dims = (port.axis, replace(port.axis, name="other"))
+        elif fault == "extra operand":
+            op.inputs = (*op.inputs, state)
+        elif fault == "extra start operand":
+            state.producer.inputs *= 2
+        elif fault == "vector logits":
+            matrix.producer.inputs[0].dims = (port.axis,)
+        elif fault == "short matrix":
+            matrix.layout = ("batch", port.axis, port.axis)
+        elif fault in ("short logits", "short D"):
+            fold.transport(op)
+            matrix.producer.inputs[0].layout = ("batch", port.axis, port.axis)
+        elif fault == "short weight":
+            op.inputs[2].layout = ("batch", port.axis)
+        elif fault == "branch layout":
+            op.inputs[3].layout = ("batch", *op.inputs[3].dims, ONE)
+        elif fault == "unknown layout":
+            state.layout = None
+        elif fault == "matrix layout":
+            matrix.layout = ("batch", port.axis, ONE, port.axis)
+        elif fault == "state layout":
+            state.layout = ("batch", ONE, *reversed(state.dims))
+        elif fault == "count":
+            definition = of(op).defn(op)
+            wrong = replace(definition, out=replace(definition.out, count=ONE))
+            stack.enter_context(mock.patch.object(of(op), "defn", return_value=wrong))
+        elif fault == "replaced D":
+            matrix.producer.inputs = (replace(matrix.producer.inputs[0]),)
+        elif fault == "missing D":
+            matrix.producer.inputs = ()
+        elif fault == "extra D":
+            matrix.producer.inputs *= 2
+        elif fault == "short row":
+            fold.transport(op)
+            matrix.producer.attrs["table_value"][0].pop()
+        elif fault == "start depth":
+            fold.transport(op)
+            del state.producer.attrs["depth"]
+        elif fault in ("eps", "iters"):
+            del matrix.producer.attrs[fault]
+        elif fault in ("null eps", "infinite eps"):
+            matrix.producer.attrs["eps"] = None if fault == "null eps" else float("inf")
+        elif fault == "depth":
+            del op.attrs["depth"]
+        elif fault == "stale table":
+            fold.transport(op)
+            matrix.producer.attrs["table_value"][0][1] = 1.
+        elif fault == "flag":
+            op.attrs["near_identity"] = False
+        elif fault == "defect":
+            del op.attrs["defect"]
+        try:
+            return of(op).post_solve_premises(op, d, {})
+        except DerivationError as e:
+            assert expected in str(e)
+            raise
+
+
+def _row_floor(eps, duplicate=False):
+    from tensor_engine.defn import fold, memo
+    g = conformance_graph(near_identity=True, streams=2)
+    op = g.tensors["res"].producer
+    with memo.scope():
+        fold.transport(op)
+        if duplicate:
+            g.tensors["S_res"].producer.inputs *= 2
+        attrs = g.tensors["xh"].producer.attrs
+        if eps is None:
+            del attrs["eps"]
+        else:
+            attrs["eps"] = eps
+        return fold.transport(op)
 
 
 @cache
@@ -829,7 +954,51 @@ PRIMITIVES = {
         Plant(lambda f=f: _hyper(f), _hyper, raises=raises)
         for f, raises in (("no stream dim", ValueError), ("growing streams", DerivationError),
                           ("mixing dims", ValueError), ("write dims", ValueError), ("branch dims", ValueError),
-                          ("unbounded mixing", DerivationError), ("not copies", DerivationError))),
+                          ("unbounded mixing", DerivationError), ("scalar offset", DerivationError),
+                          ("not copies", DerivationError))) + (
+        Plant(lambda: _hyper("ones table"), lambda: _hyper("identity table"), raises=DerivationError),),
+    "tensor_engine.primitives.hyper_residual:conformance_graph": Plant(
+        lambda: conformance_graph(near_identity=True), lambda: conformance_graph(near_identity=True, streams=4),
+        raises=ValueError),
+    "tensor_engine.defn.fold:_update": guards(_live_transport, (), [
+        ("role", "without a Fold"), ("extra operand", "without a Fold"),
+        *((f, "no verified stream write") for f in ("wrong matrix", "stale port", "negative"))
+    ], DerivationError),
+    "tensor_engine.defn.fold:_transport": guards(_live_transport, (), [
+        *((f, "copy axis") for f in ("wrong axis", "matrix layout", "state layout", "short matrix", "unknown layout",
+                                     "short weight", "branch layout")),
+        *((f, "Fold count") for f in ("count", "depth")),
+        *((f, "product bound") for f in ("replaced D", "missing D", "extra D", "stale table", "flag", "defect",
+                                         "short logits", "short D"))
+    ], DerivationError),
+    "tensor_engine._scalar:real_literal": guards(_live_transport, (), [
+        ("iters", "iteration count"), *((f, "mixing.eps") for f in ("eps", "null eps", "infinite eps"))
+    ], DerivationError),
+    "tensor_engine.primitives.sinkhorn:Sinkhorn.defn": guards(_live_transport, (), [
+        ("vector logits", "matrix input")
+    ], DerivationError),
+    "tensor_engine.primitives.stream:Stream.defn": guards(_live_transport, (), [
+        (f, "stream start") for f in ("start depth", "extra start operand")
+    ], DerivationError),
+    "tensor_engine.primitives.norm:Norm.defn": guards(_row_floor, (0.,), [(None,)], DerivationError),
+    "tensor_engine.primitives.offset:fixed_table": guards(
+        _live_transport, (), [("short row", "rectangular")], DerivationError),
+    "tensor_engine.defn.structure:projected_affine": guards(_row_floor, (0.,), [(0., True)], DerivationError),
+    "tensor_engine.defn.structure:_projected_state": guards(
+        _row_floor, (0.,), [(cast(eps),) for cast in (float, np.float32) for eps in (-0.99, "nan", "inf")],
+        DerivationError),
+    "tensor_engine.defn.premises:post_solve_premises": guards(_live_transport, (), [
+        ("unknown", "cannot decide near-identity mixing"), ("missing scale", "cannot decide near-identity mixing"),
+        ("no core", "verified core unavailable")
+    ], DerivationError),
+    "tensor_engine.defn.fold:_not_identity": tuple(
+        Plant(lambda t=t: _not_identity(t), lambda: _not_identity({"table_value": [[[1., 0.], [0., 1.]]]}))
+        for t in ({"table_value": [[1., 1.], [1., 1.]]}, {"table_value": [[2., 0.], [0., 2.]]},
+                  {"table_value": 1.0}, {}, {"table_value": [[1., 0.], [0., 1.]], "buffer": "eye"},
+                  {"table_value": [[1., 0.], [0., 1.]], "extent": None},
+                  {"table_value": [[1., 0.], [0., 1.]], "table_selection": ()},
+                  {"table_value": [[1., float("nan")], [0., 1.]]}, {"table_value": lambda ctx: np.eye(2)},
+                  {"table_value": [np.eye(2).tolist()] * 2})),
     "tensor_engine.primitives.linear:Linear._row_profile": Plant(lambda: _row_profile((1, 2, 3, 4)),
                                                                  lambda: _row_profile((1, 2, 1, 2)),
                                                                  raises=FirstStepRefused),

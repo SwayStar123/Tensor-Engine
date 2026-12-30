@@ -247,7 +247,11 @@ def Summary.zip (x y : Summary) (f : Patch → Patch → Patch) (s : Scalar.Sign
 
 def Summary.neg (x : Summary) := x.map (some ∘ Patch.neg) x.sign.flip
 def Summary.add (x y : Summary) := x.zip y Patch.add (x.sign.add y.sign)
-def Summary.mul (x y : Summary) := x.zip y Patch.mul (x.sign.mul y.sign)
+/-- The exact product's sign: charts are real arithmetic, so no product underflows to zero. -/
+def signTimes (a b : Scalar.Sign) : Scalar.Sign :=
+  { a.mul b with pos := (a.pos && b.pos) || (a.neg && b.neg), neg := (a.pos && b.neg) || (a.neg && b.pos) }
+
+def Summary.mul (x y : Summary) := x.zip y Patch.mul (signTimes x.sign y.sign)
 
 def Summary.inv (x : Summary) : Option Summary :=
   if x.sign.nonzero && x.continuous then some (x.map Patch.inv x.sign) else none
@@ -255,7 +259,9 @@ def Summary.inv (x : Summary) : Option Summary :=
 def nn : Scalar.Sign := { nn := true }
 
 def Summary.power (x : Summary) (q : Rat) : Option Summary :=
-  if 0 < q ∧ x.sign.nn then some (x.map (fun p => p.power q) nn) else none
+  if 0 < q ∧ x.sign.nn then
+    some (x.map (fun p => p.power q) (if x.sign.pos then Scalar.positive else nn))
+  else none
 
 def Summary.sigmoid (x : Summary) := x.map (some ∘ Patch.sigmoid) Scalar.positive
 
@@ -263,7 +269,8 @@ def unary (op : Unary) (x : Summary) : Option Summary :=
   match op with
   | .neg => some x.neg
   | .rect b => some (x.map (fun p => some (p.rectify b)) nn)
-  | .natPow n => some (x.map (fun p => some (p.pow n)) (if n % 2 = 0 then nn else {}))
+  | .natPow n => some (x.map (fun p => some (p.pow n))
+      (if n % 2 = 1 then x.sign else if n = 0 || x.sign.nonzero then Scalar.positive else nn))
   | .inv => x.inv
   | .power q => if q < 0 then x.inv.bind (·.power (-q)) else x.power q
   | .tanh => some (x.map (some ∘ Patch.tanh))
@@ -517,11 +524,27 @@ def derivative (v : List Code) : Option (List Code) := do
 def admitted (p : List Code) :=
   (table budget p).all Option.isSome && (table bounded p).all (·.any Summary.small)
 
+/-- A signed input lives on one half-line: read it as ±|x|, so the line's charts and
+    signs are those of that half-line. Every original slot moves up by three. -/
+def Code.lift : Code → Code
+  | .input => .unary (.natPow 1) 2
+  | .const q => .const q
+  | .unary op i => .unary op (i+3)
+  | .binary op i j => .binary op (i+3) (j+3)
+
+def onSide (sign : Option Bool) (p : List Code) : List Code :=
+  match sign with
+  | none => p
+  | some neg => [.input, .unary (.rect true) 0, if neg then .unary .neg 1 else .unary (.natPow 1) 1] ++
+      p.map Code.lift
+
+/-- The tape differentiates the program as written; the half-line reading lifts both. -/
 def checkedProfile (v : List Code) (sign : Option Bool) : Option (Profile × List Code) := do
   guard (!v.isEmpty && (table activity v).all Option.isSome)
   let d ← derivative v
-  guard (admitted d && (table calculus d).all Option.isSome)
-  return (profile v d sign, d)
+  let line := onSide sign d
+  guard (admitted line && (table calculus line).all Option.isSome)
+  return (profile (onSide sign v) line sign, d)
 
 /-- Exact laws are independent of leading powers at zero and infinity. -/
 structure Line where
@@ -595,10 +618,10 @@ def showPatch : Option Patch → String
   | some x => " ".intercalate ([toString x.p.length, showRat x.r.gap, showRat x.r.threshold] ++
     x.p.flatMap fun a => [showRat a.h, showRat a.c, showRat a.b])
 
-def readCode : Parser (Option (List Code)) := do
+def readCode (sign : Option Bool := none) : Parser (Option (List Code)) := do
   let nodes ← repeatP readNode (← nat)
   let some p := nodes.mapM (decode nodes.toArray) | return none
-  return if admitted p then some p else none
+  return if admitted (onSide sign p) then some p else none
 
 def runAction : Parser String := do
   let some p ← readCode | return "_ _"
@@ -641,26 +664,31 @@ def runLeaf : Parser String := do
   let some (.unary op i) := decode #[] ⟨.co fn, [0]⟩ | return "_"
   return if (localSlope op i 1).isSome then "slope" else "value"
 
-def runProfile : Parser String := do
+/-- The input's half-line from its floor and ceiling flags; none when both hold. -/
+def readSide : Parser (Option (Option Bool)) := do
   let pos ← flag
   let neg ← flag
-  if pos && neg then return "_"
-  let sign := if pos || neg then some neg else none
-  let some v ← readCode | return "_"
+  return if pos && neg then none else some (if pos || neg then some neg else none)
+
+def runProfile : Parser String := do
+  let some sign ← readSide | return "_"
+  let some v ← readCode sign | return "_"
   let some (result,d) := checkedProfile v sign | return "_"
   -- A dtype projection of the emitted tape may veto, never supply, a witness.
   if !(← get).isEmpty then
-    let some rounded ← readCode | return "_"
+    let some rounded ← readCode sign | return "_"
     if !(← get).isEmpty then throw "trailing input"
-    if !(result matches .unit) && (profile v rounded sign).show != result.show then return "_"
+    if !(result matches .unit) && (profile (onSide sign v) (onSide sign rounded) sign).show != result.show then
+      return "_"
   let ext := d.drop v.length
   return " ".intercalate (result.show :: toString ext.length :: ext.map showCode)
 
 def run : Parser String := do
+  let some sign ← readSide | return "_"
   let s ← rat
-  let some p ← readCode | return "_"
+  let some p ← readCode sign | return "_"
   if !(← get).isEmpty then throw "trailing input"
-  let some r := compute p s | return "_"
+  let some r := compute (onSide sign p) s | return "_"
   let k := r.witness
   let x := r.charts
   return " ".intercalate [showRat r.value, showRat k.degree, showRat k.growth, toString k.pos, toString k.neg,

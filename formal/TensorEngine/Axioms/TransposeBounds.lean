@@ -14,6 +14,7 @@ namespace TensorEngine
 #print axioms radial_share_bound_identity_holds
 #print axioms per_token_step0_backward_identity_holds
 #print axioms per_token_step0_backward_any_token_count_holds
+#print axioms tall_backward_scale_identity_holds
 #print axioms TransposeBounds.sandwich_witness
 #print axioms TransposeBounds.unordered_witness
 #print axioms TransposeBounds.radial_witness
@@ -24,5 +25,6 @@ namespace TensorEngine
 #print axioms TransposeBounds.event_core_witness
 #print axioms TransposeBounds.event_program_witness
 #print axioms TransposeBounds.per_token_witness
+#print axioms TransposeBounds.tall_band_witness
 
 end TensorEngine

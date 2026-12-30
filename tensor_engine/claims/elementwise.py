@@ -1292,6 +1292,7 @@ RESIDUAL_FORWARD = Claim(
     = (N ^ ({c0_stream} * ς)) ^ 2 + (N ^ ({c1_factor} * κ + {c1_depth} * k + {c1_branch} * β)) ^ 2
 """,
     rests=(PER_LAYER_BUFFERS_DIFFER, WRITES_MEAN_ZERO_OVER_DEPTH, DEPTH_TIED_BLOCKS),
+    flip_shown=(PER_LAYER_BUFFERS_DIFFER, WRITES_MEAN_ZERO_OVER_DEPTH, DEPTH_TIED_BLOCKS),
 )
 
 RESIDUAL_BACKWARD = Claim(

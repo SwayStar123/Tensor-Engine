@@ -1,6 +1,6 @@
 """`Core/TermEval`'s values and reverse-mode derivative (`primcheck_term`, Float) are `defn/run.py`'s values and
-`torch.autograd.grad` of the interpreted term (float64, `lean_runner.TOL`): on every corpus and `ADVERSARIAL` op Lean
-evaluates, fed through the shipped encoder (`defn.reads.valued`) with the data the interpreter used, and on hand-built
+`torch.autograd.grad` of the interpreted term (float64, `lean_runner.TOL`): on every op of `CASES` and `ADVERSARIAL`
+Lean evaluates, fed through the shipped encoder (`defn.reads.valued`) with the data the interpreter used, and on hand-built
 cases (a repeated operand, a shared summed label, an empty batch, extents 1 and 7). Every op not evaluated is pinned
 with its reason (`EXCLUDED`)."""
 import math
@@ -14,7 +14,7 @@ from tensor_engine.defn import reads, term
 from tensor_engine.defn.run import _Interpreter, _Value
 from tensor_engine.graph import DENSE, Graph
 from tensor_engine.primitives import of
-from tests.defn_corpus import ADVERSARIAL, corpus, graph
+from tests.defn_corpus import ADVERSARIAL, corpus, drawn, graph
 from tests.lean_runner import TOL, decode, floats, record, run_exe, build_exe, requires_lean
 from tests.lipschitz_harness import build
 from tests.test_defn import KINDS
@@ -24,96 +24,17 @@ PRIMCHECK = "primcheck_term"
 EXCLUDED = {
     "adversarial/norm_channel_and_positions_without_a_layout": "label p2 holds 2 axes",
     "adversarial/norm_middle_position_axes_of_five": "label p2 holds 2 axes",
-    "attention/probs": "not evaluable: masked",
-    "attention_window/scaled_dot_product_attention_mask": "not evaluable: masked",
-    "channels/bias": "not evaluable: move",
-    "concat": "not evaluable: move",
-    "conformance_delta_rule/decay": "not evaluable: co bounded_decay",
-    "conformance_depth_push/act0": "not evaluable: co gelu",
-    "conformance_depth_push/act1": "not evaluable: co gelu",
-    "conformance_depth_push/probs0": "not evaluable: masked",
-    "conformance_depth_push/probs1": "not evaluable: masked",
-    "conformance_depth_push/read_attn1": "not evaluable: move",
-    "conformance_depth_push/read_mlp0": "not evaluable: move",
-    "conformance_depth_push/read_mlp1": "not evaluable: move",
-    "conformance_depth_read/act0": "not evaluable: co gelu",
-    "conformance_depth_read/act1": "not evaluable: co gelu",
-    "conformance_depth_read/probs0": "not evaluable: masked",
-    "conformance_depth_read/probs1": "not evaluable: masked",
-    "conformance_depth_read/read_attn1": "not evaluable: move",
-    "conformance_depth_read/read_mlp0": "not evaluable: move",
-    "conformance_depth_read/read_mlp1": "not evaluable: move",
-    "conformance_depth_stack/act0": "not evaluable: co gelu",
-    "conformance_depth_stack/act1": "not evaluable: co gelu",
-    "conformance_depth_stack/probs0": "not evaluable: masked",
-    "conformance_depth_stack/probs1": "not evaluable: masked",
-    "conformance_depth_stack/read_attn1": "not evaluable: move",
-    "conformance_depth_stack/read_mlp0": "not evaluable: move",
-    "conformance_depth_stack/read_mlp1": "not evaluable: move",
-    "conformance_feature_softmax/shared_h": "not evaluable: co softplus",
-    "conformance_keymask/far": "not evaluable: sel",
-    "conformance_keymask/grouped": "not evaluable: sel",
-    "conformance_keymask/near": "not evaluable: masked",
-    "conformance_keymask/selector": "not evaluable: pred",
-    "conformance_route/scores": "not evaluable: co sqrt_softplus",
-    "conformance_route/shared_h": "not evaluable: co softplus",
-    "conformance_scan/cumprod_positions": "not evaluable: red",
-    "conformance_score_bias/probs": "not evaluable: masked",
-    "conformance_sink_softmax/probs": "not evaluable: masked",
-    "conformance_spatial_pool/max_pool": "not evaluable: move",
-    "conformance_spatial_transform/crop_pad": "not evaluable: move",
-    "conformance_step/gate": "not evaluable: co positive",
-    "conformance_step/rounded": "not evaluable: co round",
-    "contract_over_two/p": "not evaluable: masked",
-    "contract_over_two/p_single": "not evaluable: masked",
     "coordinatewise/b": "not evaluable: move",
-    "deep/act": "not evaluable: co gelu",
-    "deep/probs": "not evaluable: masked",
     "delta_rule": "not evaluable: slot",
-    "delta_rule_channel_False_False/decay": "not evaluable: co bounded_decay",
-    "delta_rule_channel_True_True/decay": "not evaluable: co bounded_decay",
-    "delta_rule_head_False_True/decay": "not evaluable: co bounded_decay",
     "depth_push": "not evaluable: move",
-    "depth_random/act0": "not evaluable: co gelu",
-    "depth_random/act1": "not evaluable: co gelu",
-    "depth_random/probs0": "not evaluable: masked",
-    "depth_random/probs1": "not evaluable: masked",
-    "depth_random/read_attn1": "not evaluable: move",
-    "depth_random/read_mlp0": "not evaluable: move",
-    "depth_random/read_mlp1": "not evaluable: move",
     "depth_stack": "not evaluable: fold",
-    "gpt/act0": "not evaluable: co gelu",
-    "gpt/act1": "not evaluable: co gelu",
-    "gpt/probs0": "not evaluable: masked",
-    "gpt/probs1": "not evaluable: masked",
-    "group_columns/p": "not evaluable: masked",
-    "group_rows/p": "not evaluable: masked",
-    "head_selection/shown": "not evaluable: sel",
-    "head_selection_one/shown": "not evaluable: sel",
-    "head_selection_over/shown": "not evaluable: sel",
-    "hyper_residual": "not evaluable: fold",
-    "loaded_tables/gain": "not evaluable: table",
-    "loaded_tables/selected": "not evaluable: table",
-    "loaded_tables/shift": "not evaluable: table",
-    "modern/k_rope": "not evaluable: co pow",
-    "modern/probs": "not evaluable: masked",
-    "modern/q_rope": "not evaluable: co pow",
     "moves/adaptive_max": "not evaluable: masked",
     "moves/mapped": "not evaluable: table",
     "moves/max": "not evaluable: move",
     "moves/padded": "not evaluable: move",
-    "norm_gains/a": "not evaluable: co sqrt0",
-    "normalized/act": "not evaluable: co gelu",
-    "normalized/probs": "not evaluable: masked",
     "parallel_block/k_rope": "not evaluable: co pow",
     "parallel_block/q_rope": "not evaluable: co pow",
     "parallel_block/window": "not evaluable: masked",
-    "partial_group/far": "not evaluable: sel",
-    "partial_group/grouped": "not evaluable: sel",
-    "partial_group/near": "not evaluable: masked",
-    "partial_group/selector": "not evaluable: pred",
-    "pool": "not evaluable: move",
-    "residual": "not evaluable: fold",
     "rotary/inverse": "not evaluable: co pow",
     "rotary/plain": "not evaluable: co pow",
     "route": "not evaluable: sel",
@@ -124,45 +45,28 @@ EXCLUDED = {
     "scalar_maps/leaky_relu(fixed)": "not evaluable: co leaky_relu@0.125",
     "scalar_maps/relu6": "not evaluable: co relu6",
     "scans/product": "not evaluable: red",
-    "score_bias": "not evaluable: pred",
-    "shortconv": "not evaluable: move",
     "sink_window/window": "not evaluable: pred",
-    "slice_two_positions/W": "label p holds 2 axes",
-    "softmax_one/p": "not evaluable: masked",
-    "stream": "not evaluable: fold",
-    "stream_map": "not evaluable: fold",
     "tables/scale_False": "not evaluable: table",
     "tables/scale_True": "not evaluable: table",
     "tables/shift": "not evaluable: table",
-    "traced_batch_norm_2d/bn.bias": "label p holds 2 axes",
-    "traced_batch_norm_2d/bn.weight": "label p2 holds 2 axes",
-    "traced_batch_norm_2d/bn2.bias": "label p holds 2 axes",
-    "traced_batch_norm_2d/bn2.weight": "label p2 holds 2 axes",
-    "traced_batch_norm_2d/relu": "label p holds 2 axes",
-    "traced_batch_norm_2d/relu_1": "label p holds 2 axes",
-    "traced_gpt/gelu": "not evaluable: co gelu",
-    "traced_gpt/gelu_1": "not evaluable: co gelu",
-    "traced_gpt/getitem_10": "not evaluable: move",
-    "traced_gpt/getitem_11": "not evaluable: move",
-    "traced_gpt/getitem_12": "not evaluable: move",
-    "traced_gpt/getitem_4": "not evaluable: move",
-    "traced_gpt/getitem_5": "not evaluable: move",
-    "traced_gpt/getitem_6": "not evaluable: move",
-    "traced_gpt/scaled_dot_product_attention_1_probs": "not evaluable: masked",
-    "traced_gpt/scaled_dot_product_attention_probs": "not evaluable: masked",
     "traced_group_norm/bn.bias": "label p holds 2 axes",
     "traced_group_norm/bn.weight": "not evaluable: red",
     "traced_group_norm/bn2.bias": "label p holds 2 axes",
     "traced_group_norm/bn2.weight": "not evaluable: red",
     "traced_group_norm/relu": "label p holds 2 axes",
     "traced_group_norm/relu_1": "label p holds 2 axes",
-    "traced_l2_over_batch/normalize": "not evaluable: co sqrt0",
-    "traced_strided_conv/conv.weight": "a label broadcast from a singleton",
-    "transformer/probs0": "not evaluable: masked",
-    "transformer/probs1": "not evaluable: masked",
-    "zero": "not evaluable: shape",
 }
 """``case/op`` or a kind none of whose ops is evaluated -> why it is not (`excluded`)."""
+CONSTRUCTS = frozenset(
+    "Buf Const Draw Ein Fac Input Param Pred Stop Red:max Red:mean Red:sum "
+    "Co:abs Co:add Co:cos Co:div Co:exp Co:identity Co:max Co:mul Co:neg Co:relu Co:rsqrt Co:sigmoid Co:silu Co:sin "
+    "Co:sq Co:sqrt Co:sub Co:tanh Co:where Move:Aff Move:Bc Move:Drop Move:Gat Move:Mod Move:Radix "
+    "Pred:< Pred:<= Pred:= Pred:add Pred:and Pred:coord Pred:floor32 Pred:floordiv Pred:mul Pred:size".split())
+KINDS_EVALUATED = frozenset(
+    "act add attend bias contract depth_read dropout expand feature_reduce feature_softmax gain grouped lerp linear "
+    "mix mul norm offset pointwise position_reduce reshape rope scale scan sink_softmax sinkhorn softmax spatial_pool "
+    "spatial_transform stop_gradient unfold".split())
+"""The term constructs and primitive kinds of the ops Lean evaluates: a construct or kind it stops evaluating fails."""
 # A zero row at eps 0: 0 * rsqrt 0 is NaN in torch and on Float alike (over ℝ, `Core/TermEval` divides by 0 to 0).
 ZERO_ROWS = ("adversarial/norm_one_of_two_position_axes", "adversarial/norm_zero_row_of_a_position_axis")
 NOT_EVALUABLE = "error: the term is not evaluable"
@@ -296,10 +200,29 @@ def compare(case, nan=False):
         start += n
 
 
+# A greedy set cover of the corpus graphs: together they hold every construct and primitive kind `CONSTRUCTS` pins,
+# a grouped statistic, and empty position runs on a dim lead and traced layer norm.
+CASES = ("add_broadcast", "conformance_pointwise", "conformance_sinkhorn", "conformance_stop_gradient",
+         "coordinatewise", "linear_dim_lead", "mlp", "moves", "parallel_block", "per_head", "rotary", "route_bias",
+         "scalar_maps", "scans", "sink_window", "tables", "traced_group_norm", "traced_layer_norm")
+
+
+def _depth_reading():
+    """A learned-query read of a depth stack (the corpus' own depth graphs are whole transformers)."""
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding=DENSE)
+    stack = g.depth_push(g.depth_stack(x, "stack"), g.linear(x, d, "W"), "push")
+    g.loss(g.depth_read(stack, "read"))
+    return g
+
+
 def _corpus_ops():
     """``case/op`` -> (op, its term, inputs, parameter, ctx), each op at its first run in the case's model."""
     ops = {}
-    for name, (make, base, inputs) in corpus(KINDS).items():
+    cases = corpus(KINDS) | {"depth_reading": (_depth_reading, {}, drawn(5))}
+    for name in (*CASES, "depth_reading"):
+        make, base, inputs = cases[name]
         g = graph(make)
         own = {n: d.base_size for n, d in g.dims.items() if d.base_size is not None}
         model = build(g, base=own if base is None else base)
@@ -349,7 +272,7 @@ def checked(corpus_ops):
 
 def test_every_evaluable_corpus_op_has_the_interpreters_values_and_autograds_cotangents(corpus_ops, checked):
     """`Valued.valuesWith` and `cotangentsWith` are `defn/run.py`'s values and torch autograd's cotangents on every
-    corpus op Lean evaluates."""
+    `CASES` op Lean evaluates."""
     cases = {key: r for key, r in zip(corpus_ops, checked) if isinstance(r, Case)}
     assert cases
     for key, case in cases.items():
@@ -360,6 +283,30 @@ def test_every_evaluable_corpus_op_has_the_interpreters_values_and_autograds_cot
 def test_every_op_not_evaluated_is_pinned_with_its_reason(corpus_ops, checked):
     """No op drops out of the check, or joins it, unnoticed: the ops not evaluated, with their reasons, are `EXCLUDED`."""
     assert excluded(corpus_ops, checked) == EXCLUDED
+
+
+def _words(expr):
+    if isinstance(expr, tuple) and expr:
+        if isinstance(expr[0], str):
+            yield expr[0]
+        for part in expr:
+            yield from _words(part)
+
+
+def _constructs(defn):
+    for t in term.walk(defn.out):
+        name = type(t).__name__
+        detail = getattr(t, "fn", None) or getattr(t, "how", None) or (type(t.ix).__name__ if name == "Move" else None)
+        yield f"{name}:{detail}" if detail else name
+        if name == "Pred":
+            yield from (f"Pred:{word}" for word in _words(t.pred))
+
+
+def test_every_construct_and_kind_the_corpus_holds_is_evaluated(corpus_ops, checked):
+    """The boundary spot check reaches every construct and primitive kind of `CONSTRUCTS` / `KINDS_EVALUATED`."""
+    evaluated = [(op, defn) for (op, defn, *_), r in zip(corpus_ops.values(), checked) if isinstance(r, Case)]
+    assert {c for _, defn in evaluated for c in _constructs(defn)} == CONSTRUCTS
+    assert {op.kind for op, _ in evaluated} == KINDS_EVALUATED
 
 
 def _ungroupable(defn):
@@ -495,7 +442,7 @@ def test_a_hand_built_case_has_the_interpreters_values_and_autograds_cotangents(
     (result,) = evaluate([HAND[name]()])
     assert isinstance(result, Case), result
     compare(result)
-    # The coverage replay's queries: small and at the edge cases (the corpus's ~900 run past the replay's timeout).
+    # Replay only the small hand-built edge cases, not the corpus queries.
     record(PRIMCHECK, " ".join(result.tokens), result.answer)
 
 
