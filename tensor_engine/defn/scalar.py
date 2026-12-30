@@ -136,7 +136,7 @@ def _encode(op, out, floors, ceilings, precision):
             # Unbound arithmetic (rows.sources): opaque ports and a real identity conditional on
             # nonempty reductions. Never supply this projection to a divisor or size query.
             from .canonical import number
-            if isinstance(t, term.Co) and t.attr is None:
+            if isinstance(t, term.Co):
                 return "co " + core._name(t.fn)
             if isinstance(t, term.Red) and t.first is None and t.statistic is None and t.groups == 1:
                 return f"red {core._name(t.how)} {_list(map(axis, t.over))} 0 0 1 1"

@@ -72,8 +72,7 @@ def _ask(wire):
 
 @fact
 def sources(out):
-    """Real exponential quotients before layout binding (sourceAt_sound). Other computations
-    are opaque scores. Nonempty axes are a requirement, checked on the actual bound kernel."""
+    """Propose cuts before layout binding. Check the local wire in `source`, positive extents on the kernel."""
     from .correspondence import labelled
     if not core.available() or not candidate(out):
         return {}
@@ -85,6 +84,13 @@ def sources(out):
     ordered = tuple(labels)
     return {nodes[int(i)]: (nodes[int(s)], tuple(ordered[int(k)] for k in ks.split(",")))
             for i, s, ks in zip(reply, reply, reply, strict=True)}
+
+
+def source(out):
+    """The local wire of sourceAt_sound has no function attributes or unnamed permutations."""
+    if any(isinstance(n, term.Co) and n.attr is not None for n in term.walk(out)):
+        return None
+    return sources(out).get(out)
 
 
 def row(op, defn, graph=None, *, varies=()):

@@ -201,7 +201,14 @@ class FeatureSoftmax(Primitive):
             if _verified_row(op, definition, positions).shift:
                 kinds.add(FEATURES)
             return [passes(out) | kinds]
-        return [passes(out) | {FEATURES} | ({ANY} if over.extent == 1 else set())]
+        kinds = passes(out) | {FEATURES} | ({ANY} if over.extent == 1 else set())
+        if core.available():
+            definition = term_for(self, op)
+            # A trailing row also accepts a scalar broadcast. Carry it through additions and joins.
+            r = rows.row(op, definition)
+            if r and r.ordered and r.shift and scalar.divisor(op, definition, ()):
+                kinds |= {BroadcastShift(frozenset())}
+        return [kinds]
 
     def _rules(self, op):
         if isinstance(_over(op), Reduction):
@@ -354,6 +361,7 @@ def _verified_row(op, definition, varies=()):
     r = rows.row(op, definition, varies=varies)
     over = op.attrs["over"]
     if not (r and r.ordered and r.inputs == (0,) and (varies or r.shift)
+            and rows.source(definition.out) == (r.scores, r.axes)
             and r.axes == tuple(definition.out.labels[i] for i in over.axes)
             and sum((a.terms for a in r.axes), ONE) == over.size):
         raise DerivationError("block softmax needs a verified direct row over the bound axes")
@@ -363,7 +371,7 @@ def _verified_row(op, definition, varies=()):
 
 
 def _source_axes(row):
-    cut = rows.sources(row).get(row)
+    cut = rows.source(row)
     if not cut:
         raise DerivationError("need the same computation as an exponential row over one input")
     source, axes = cut

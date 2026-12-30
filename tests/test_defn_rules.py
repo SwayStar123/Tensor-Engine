@@ -549,11 +549,12 @@ def test_a_bias_must_be_invisible_on_every_consumer_row():
     scores = g.bias(g.bias(h, "scalar", ()), "vector", (d,))
     port = t.Input((t.B, t.P, t.feature(d)), 0)
     joint = g.define(_row(port, port.labels[1:]), (scores,), "joint")
-    both = g.add(joint, g.feature_softmax(scores, d, "feature"))
+    feature = g.feature_softmax(g.bias(scores, "branch", (d,)), d, "feature")
+    both = g.add(joint, feature)
     g.loss(g.linear(both, g.dim("out", base_size=3), "W_out"), CROSS_ENTROPY)
     result = derive_for(g, ADAM)
     assert result.unstepped.keys() == {"scalar"}
-    assert result.stepped == {"W_in", "vector", "W_out"}
+    assert result.stepped == {"W_in", "vector", "branch", "W_out"}
 
 
 def test_the_block_reader_uses_the_same_score_port_through_inverse_and_log_products():

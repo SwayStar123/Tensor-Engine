@@ -149,9 +149,10 @@ def agrees(cell, actual, op):
         return False
     # sourceAt_sound and rowReply_sound (zero offset): both real quotients use the very same
     # finite scores and axes. The executed term is the stable one, not a literal unshifted exp.
-    from .rows import row, sources
-    if (r := row(op, term.Defn(actual))) and r.ordered and r.shift:
-        if cut := sources(local).get(local):
+    from . import rows
+    if (cut := rows.source(local)) and (emitted := rows.source(actual)):
+        r = rows.row(op, term.Defn(actual))
+        if r and r.ordered and r.shift and emitted == (r.scores, r.axes):
             score, axes = cut
             return (isinstance(score, term.Input) and score.index == r.direct
                     and score.labels == tuple(labels[l] for l in r.scores.labels)

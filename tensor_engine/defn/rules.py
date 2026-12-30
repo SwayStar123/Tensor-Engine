@@ -469,7 +469,6 @@ def _coordinate(t, visit, local, region, row):
             if fn == "mul" and y is _constant(ONE_):
                 require(args[1].table, t, "a fixed multiplier contract for the whole table")
             return Reading(t, args, transfer=_binary(fn, x, y))
-    require(t.attr is None, t, "the same computation and labelled axes in the expanded definition")
     require(False, t, "a coordinatewise value, finite-change and adjoint claim on this range")
 
 
