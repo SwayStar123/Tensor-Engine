@@ -986,3 +986,43 @@ def test_common_strict_change_certifies_the_square_of_a_free_read():
     assert model.head.weight.grad.count_nonzero()
     g = trace(Square, example, (2, 4), {"x": "BTF"}, objective=CROSS_ENTROPY).graph
     assert onset(g).update["head.weight"] == 1
+
+
+@pytest.mark.parametrize("joined", [False, True], ids=["direct", "joined"])
+@pytest.mark.parametrize("other", [1, 0], ids=["complementary", "same"])
+def test_marked_contrasts_need_a_common_product_witness(joined, other):
+    def example(model):
+        return (torch.arange(30.).reshape(5, 3, 2) / 16 - 1,)
+
+    class Product(nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.n = n
+            self.head = nn.Linear(2, 3, bias=False)
+
+        def shift(self, x, i):
+            t = x[..., i:i + 1]
+            u = t.expand(-1, -1, self.n).mean(-1, keepdim=True)
+            return torch.cat((u, t), dim=-1).mean(-1, keepdim=True) if joined else u
+
+        def forward(self, x):
+            return self.head((x - self.shift(x, 0)) * (x - self.shift(x, other)))
+
+    for n in (2, 4):
+        model = Product(n)
+        x, = example(model)
+        a, b = (x - model.shift(x, i) for i in (0, other))
+        logits = model(x)
+        _loss(logits).backward()
+        assert a.count_nonzero() and b.count_nonzero()
+        for value in (a * b, logits, model.head.weight.grad):
+            assert bool(value.count_nonzero()) == (other == 0)
+
+    def reading():
+        return onset(trace(Product, example, (2, 4), {"x": "BTF"}, objective=CROSS_ENTROPY).graph)
+
+    if other == 0:
+        assert reading().update == {"head.weight": 1}
+    else:
+        with pytest.raises(DerivationError, match="copied reduction"):
+            reading()
