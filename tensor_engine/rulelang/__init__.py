@@ -526,22 +526,21 @@ class RuleSet:
     @lru_cache(maxsize=512)
     def conditional(self) -> bool:
         """Can a forward emit a requirement? Include the delta of a frozen grown part (Rules.grownRun)."""
-        return any(isinstance(n, Require) or isinstance(n, Regime) and n.saturates
-                   for n in _nodes(self.forward, self.delta))
+        return _requires(self.forward) or _requires(self.delta)
 
-    @property
     @lru_cache(maxsize=512)
-    def variant_domain(self) -> bool:
+    def variant_domain(self, grown: bool) -> bool:
         """A forward obligation that may depend on consumer-specific bindings not replayed by the LP."""
         from ..rules import ParamScales
-        nodes = tuple(_nodes(self.forward))
-        if not any(isinstance(n, Require) or isinstance(n, Regime) and n.saturates for n in nodes):
+        if grown and _requires(self.delta):  # frozen consumer: the grown contribution also calls delta
+            return True
+        if not _requires(self.forward):
             return False
         return any(isinstance(n, (Acting, Deviation, DeviatingAlong, OnCopies))
                    or isinstance(n, Var) and n.name in ParamScales.__dataclass_fields__
                    or isinstance(n, Flag) and n.name == "has_param"
                    or isinstance(n, Str) and n.name in ("channel", "depth_how", "gradient_scale", "gradient_coherence")
-                   for n in nodes)
+                   for n in _nodes(self.forward))
 
     @property
     def exchangeable(self) -> bool:
@@ -580,6 +579,10 @@ def linear_reduction(name: str, size, coherent: bool = False) -> RuleSet:
     init = Sum(X, SumGains(size, "independent"), K)
     return RuleSet(name, forward=If(INIT_COHERENT, Sum(X, coherent_split(size), K), init) if coherent else init,
                    delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(size, "aligned"), K)), backward=(Sum(G, K),))
+
+
+def _requires(root):
+    return any(isinstance(n, Require) or isinstance(n, Regime) and n.saturates for n in _nodes(root))
 
 
 def _nodes(*roots):

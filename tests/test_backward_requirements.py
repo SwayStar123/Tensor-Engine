@@ -562,7 +562,8 @@ def test_a_retained_linear_deviation_checks_the_substituted_operand(monkeypatch,
     ordinary = replace(failure, forward_domain=False)
     token = solve._PROBE.set(({}, 1))
     try:
-        for ctx.violations in ([ordinary, failure], [failure, ordinary]):
+        for order in ([ordinary, failure], [failure, ordinary]):
+            ctx.violations = order
             assert ("delta", "prod") in solve._rows(ctx, fwd, change).invalid
     finally:
         solve._PROBE.reset(token)
@@ -731,15 +732,17 @@ def test_a_permuted_fold_projects_the_bound_on_its_state_port_only():
     small = Mono.of(width=-1)
     assert solve._stream_domain(permuted, [small, small], read[0]) == [small, Mono()]
 
+
 def test_a_failed_filtered_change_is_not_an_attainment_witness(monkeypatch):
     from tensor_engine import rulelang as r
 
     graph = Graph()
     d = graph.dim("d", width=1)
-    x = graph.linear(graph.input("x", d, encoding="dense"), d, "first")
-    out = graph.linear(x, d, "second")
+    x = graph.linear(graph.input("x", graph.dim("fixed"), encoding="dense"), d, "first")
+    out = graph.bias(x, "second", zero_init=False)
     graph.loss(out, MSE)
-    scales = dict.fromkeys(graph.params, solve.ParamScales(Mono.of(width="-1/2"), Mono.of(width=-1), None))
+    scales = {"first": solve.ParamScales(Mono(), Mono(), Mono()),
+              "second": solve.ParamScales(Mono.of(width="-1/2"), Mono.of(width=-1), None)}
     a = solve.resolve_assumptions(graph, Assumptions())
 
     def read():
@@ -752,3 +755,22 @@ def test_a_failed_filtered_change_is_not_an_attainment_witness(monkeypatch):
     ctx = read()
     assert not ctx.violations
     assert ctx.attained_change["second"] is None and ctx.unattained_change["second"] is not None
+
+
+def test_empty_vjp_cannot_use_an_unsupported_operand_to_discard_its_dependency(monkeypatch):
+    graph = Graph()
+    d = graph.dim("d", base_size=4)
+    x = graph.linear(graph.input("x", d, encoding="dense"), d, "weight")
+    bad = graph.act(x, "tanh", "bad")
+    graph.loss(bad, MSE)
+    graph.loss(x, MSE)  # a live sibling cotangent that does not read the change of x
+    ctx = solve._EvalContext(graph, solve.resolve_assumptions(graph, Assumptions()), {})
+    scales = {"weight": solve.ParamScales(Mono(), Mono(), Mono())}
+    acts = dict.fromkeys(graph.tensors.values(), Mono())
+    original = solve.rules.backward
+    monkeypatch.setattr(solve.rules, "backward", lambda op, *args: [None] if op is bad.producer else original(op, *args))
+    grad, _ = solve._backward(graph, acts, scales, ctx)
+    assert grad[x] is not None and not ctx.violations
+    failure = solve.Violation("weight", "delta", "unsupported operand", Mono.of(width=1))
+    failed = solve._unsound(graph, [failure], ctx.assumptions, graph.params, ctx)
+    assert failed["param", "weight"] == (failure,)

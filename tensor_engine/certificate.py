@@ -414,7 +414,8 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         graph = derivation.graph
         # The LP replays the ordinary forward, not all channel, deviation and parameter bindings.
         for op in graph.ops:
-            if primitives.of(op).variant_domain(op):
+            scales = None if op.param is None else derivation.scales[op.param.name]
+            if primitives.of(op).variant_domain(op, scales):
                 raise solve.DerivationError(f"{op.output.name}: no certificate for a context-dependent forward domain")
         zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
         stated = _premise_lines(derivation)

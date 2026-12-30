@@ -4266,7 +4266,7 @@ def training_gradient(d: Derivation, other: Derivation | DerivationError, name: 
     """``name``'s training-scale gradient, which a falling step is sized by and its eps defaults to (`onset._eps_at`):
     ``d``'s, or ``other``'s where ``d`` reads the init scale (None where that evaluation was refused)."""
     at = d if d.assumptions.gradient_scale is GradientScale.TRAINING else other
-    r = None if isinstance(at, DerivationError) else parameter_read(support, at, name)
+    r = None if isinstance(at, DerivationError) or at is None or at.unsettled else parameter_read(support, at, name)
     return None if r is None else r.grad
 
 
@@ -7870,7 +7870,6 @@ class _EvalContext(_Channels):
         self.failed_checks: set[tuple] = set()
         # Scales substituted only in obligations. Scratch reads inherit them; a new pass binds its own.
         self.obligation_starts = {} if like is None else like.obligation_starts
-        self.invalid_vjps: set[str] = set()
         self.absent: dict[Op, set[int]] = {}
         self.absent_uses: set[str] = set()
         self.held: set[Tensor] = set()
@@ -7939,8 +7938,6 @@ class _EvalContext(_Channels):
             if self.reading is not None:
                 name, quantity = self.reading
                 check = name, why, exact_key(expr), exact_key(bound), self.init_deviation
-                if quantity in ("forward", "backward"):
-                    self.invalid_vjps.add(name)
                 # Compare effects only after executing the channel. The ordinary forward already reaches
                 # changes and input cotangents; a parameter activation still needs its own row.
                 if self.in_domain and ((check, quantity) in self.failed_checks or (
@@ -11444,11 +11441,11 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             read = edge_reads.get((id(op), i))
             if (id(op), i) in drop:
                 continue
-            # Neither a failed VJP nor a copy reading relying on an unsupported deviation can establish
-            # its own absence. Independent structural, cone and withheld cuts stand.
-            if (op.output.name in ctx.invalid_vjps or op.output.name in ctx.copy_reads) and (
-                    (id(op), i) not in cut and (id(op), i) not in withheld):
-                ctx.edges.add((id(op), i))
+            # An absence inferred by the rule needs the same premises as a nonempty result. Only
+            # independently cut, dropped, unread or withheld edges can discard the direct reading.
+            edge = id(op), i
+            if edge not in cut and edge not in withheld and (read is None or not read.unread or edge in branch):
+                ctx.edges.add(edge)
             cx_of, ux, ux_of = cxs[i], None, uxs[i]
             if lowered is not None and (id(op), i) in lower.sites:   # its witnessed part (no centered part attained)
                 gx, cx_of, ux_of = lowered[0][i], {}, lowered[1][i]
