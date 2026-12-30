@@ -15,9 +15,6 @@ from tests.lean_runner import ALLOWED_AXIOMS, FORMAL, failure, lake, requires_le
 from tests.primcheck_replay import OPS, ROOT, lean_build_fingerprint
 
 GROUPS = 6
-# Its differential test compares without `check`, so it records no query; the Ops `TermEval` calls are
-# `primcheck_elementwise`'s, and leaving an executable out can only leave an op uncovered.
-UNRECORDED = "primcheck_term"
 
 
 def _reachable(declarations, roots) -> set[str]:
@@ -175,7 +172,7 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig) -> Callable[[i
     digest = scratch.name.removeprefix("built-")
 
     def read(group) -> list[dict]:
-        selected = [exe for exe in exes if exe["name"] != UNRECORDED][group::GROUPS]
+        selected = exes[group::GROUPS]
         if not selected:
             return []
         names = {exe["name"] for exe in selected}
