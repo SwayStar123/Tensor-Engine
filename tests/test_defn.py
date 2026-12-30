@@ -11,8 +11,9 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
+from tensor_engine.defn import diff
 from tensor_engine.defn.run import interpret
-from tensor_engine.defn.term import Const, Draw, walk
+from tensor_engine.defn.term import Const, Defn, Draw, Rec, walk
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Dim
 from tensor_engine.primitives import of
@@ -80,6 +81,43 @@ def test_term_runs_as_its_kernel(make, base, inputs):
         _constant_scales_hold(defn, ctx, g)
         checked += 1
     assert checked, "the model ran no op of a kind with a term"
+
+
+# The corpus cases holding a recurrence: the first-position prefix sum and each delta-rule variant.
+RECURRENT = ("scans", *(name for name in corpus(KINDS) if name.startswith("delta_rule_")))
+
+
+@pytest.mark.parametrize("name", RECURRENT)
+def test_a_recurrences_symbolic_reverse_is_its_kernels_gradient(name):
+    """`diff.adjoint`'s reverse scan of a `Rec`, interpreted at a cotangent, is torch autograd of the op's kernel on
+    each input: the symbolic reverse the engine reads (Core/TermEval evaluates no Rec)."""
+    make, base, inputs = corpus(KINDS)[name]
+    g = graph(make)
+    own = {n: dim.base_size for n, dim in g.dims.items() if dim.base_size is not None}
+    model = build(g, base=own if base is None else base)
+    model.tape = []
+    torch.manual_seed(1)
+    model(None, inputs=inputs(model))
+    checked = 0
+    for op, layer, xs, _ in model.tape:
+        defn = of(op).defn(op)
+        if defn is None or not any(isinstance(t, Rec) for t in walk(defn.out)):
+            continue
+        w = None if op.param is None else model.used_parameter(op, layer).detach()
+        ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
+        xs = [x.detach() for x in xs]
+        leaves = [x.clone().requires_grad_() for x in xs]
+        y = defn.executes_as(leaves, w, ctx)
+        dy = torch.randn(y.shape, dtype=y.dtype, generator=torch.Generator().manual_seed(2))
+        by_kernel = torch.autograd.grad(y, leaves, dy, allow_unused=True)
+        adjoints = diff.adjoint(defn)
+        for i, (x, want) in enumerate(zip(xs, by_kernel)):
+            got = interpret(Defn(adjoints[i]), op, xs, w, ctx, seed=dy) if i in adjoints else torch.zeros_like(x)
+            want = torch.zeros_like(x) if want is None else want
+            torch.testing.assert_close(got, want, rtol=0, atol=1e-12 * max(want.abs().max().item(), 1.0),
+                                       msg=lambda m, op=op, i=i: f"{op.kind} {op.output.name} input {i}: {m}")
+        checked += 1
+    assert checked, f"{name}: no op's term holds a recurrence"
 
 
 def _constant_scales_hold(defn, ctx, g):
