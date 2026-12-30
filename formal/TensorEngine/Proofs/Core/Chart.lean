@@ -522,42 +522,63 @@ lemma Carried.append {cs : List Carrier} {i : Nat} (h : Carried cs i) (c : Carri
   | linear h before _ ih =>
     exact .linear (by rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1]) before ih
 
-lemma carriers_sound (cs : List Carrier) :
-    (carriers cs).size = cs.length ∧ ∀ i, (carriers cs)[i]? = some true → Carried cs i := by
+lemma Carried.lt {cs : List Carrier} {i : Nat} (h : Carried cs i) : i < cs.length := by
+  cases h with
+  | draw h | linear h => exact (List.getElem?_eq_some_iff.mp h).1
+
+def Carrier.rename (ρ : Nat → Nat) : Carrier → Carrier
+  | .draw r z m t b l => .draw r z m t b l
+  | .transport inputs => .transport (inputs.map fun (j, b) => (ρ j, b))
+
+lemma Carrier.step {cs : List Carrier} {st : Array Bool} {ρ : Nat → Nat}
+    (ih : ∀ i, st[i]? = some true → Carried cs (ρ i))
+    {c : Carrier} (ok : c.check st) : Carried (cs ++ [c.rename ρ]) cs.length := by
+  cases c with
+  | draw r z m t b l =>
+    simp [Carrier.check] at ok
+    obtain ⟨⟨⟨⟨⟨rfl,rfl⟩,rfl⟩,rfl⟩,rfl⟩,rfl⟩ := ok
+    exact .draw (by simp [rename])
+  | transport inputs =>
+    rcases inputs with _|⟨⟨j,b⟩,rest⟩
+    · simp [Carrier.check] at ok
+    cases rest <;> cases b <;> simp [Carrier.check] at ok
+    have hj : st[j]? = some true := by
+      cases h : st[j]? <;> simp [h] at ok ⊢
+      exact ok
+    have prev := ih j hj
+    exact .linear (j := ρ j) (by simp [rename]) prev.lt (prev.append _)
+
+/-- Every returned bit has a chain to a draw in the combined graph. The compact
+    frontier may refer to any previously proved sites, even the same one twice. -/
+theorem carrier_sound (past : List Carrier) (prior : Array Bool) (ρ : Nat → Nat)
+    (cert : ∀ i, prior[i]? = some true → Carried past (ρ i)) (cs : List Carrier) :
+    let index := fun i => if i < prior.size then ρ i else past.length + (i - prior.size)
+    (carriers prior cs).size = prior.size + cs.length ∧
+    ∀ i, (carriers prior cs)[i]? = some true →
+      Carried (past ++ cs.map (Carrier.rename index)) (index i) := by
+  intro index
   induction cs using List.reverseRecOn with
-  | nil => simp [carriers]
+  | nil =>
+    simp only [carriers, List.foldl_nil, List.length_nil, Nat.add_zero, List.map_nil,
+      List.append_nil, true_and]
+    intro i hi
+    have he := (Array.getElem?_eq_some_iff.mp hi).1
+    simpa [index, he] using cert i hi
   | append_singleton cs c ih =>
-    have step : carriers (cs ++ [c]) = (carriers cs).push (c.check (carriers cs)) := by
+    have step : carriers prior (cs ++ [c]) =
+        (carriers prior cs).push (c.check (carriers prior cs)) := by
       simp [carriers, List.foldl_append]
-    rw [step]
-    refine ⟨by simp [ih.1], fun i hi => ?_⟩
+    rw [step, List.map_append, ← List.append_assoc]
+    refine ⟨by simp [ih.1, Nat.add_assoc], fun i hi => ?_⟩
     rw [Array.getElem?_push, ih.1] at hi
     split at hi
     next he =>
       subst i
-      cases c with
-      | draw r z m t b l =>
-        simp [Carrier.check] at hi
-        obtain ⟨⟨⟨⟨⟨rfl,rfl⟩,rfl⟩,rfl⟩,rfl⟩,rfl⟩ := hi
-        exact .draw (by simp)
-      | transport inputs =>
-        rcases inputs with _|⟨⟨j,b⟩,rest⟩
-        · simp [Carrier.check] at hi
-        cases rest <;> cases b <;> simp [Carrier.check] at hi
-        have hj : (carriers cs)[j]? = some true := by
-          cases h : (carriers cs)[j]? <;> simp [h] at hi ⊢
-          exact hi
-        exact .linear (j := j) (by simp) (by simpa [ih.1] using (Array.getElem?_eq_some_iff.mp hj).1)
-          ((ih.2 _ hj).append _)
-    exact (ih.2 i hi).append c
-
-/-- This proves the linear chain to a draw, not the Gaussian law or a nonzero row. -/
-theorem carrier_sound {cs : List Carrier} (h : carrier cs) : Carried cs (cs.length - 1) := by
-  obtain ⟨sz,H⟩ := carriers_sound cs
-  rw [carrier, Array.back?_eq_getElem?, sz] at h
-  apply H
-  cases e : (carriers cs)[cs.length-1]? <;> simp [e] at h ⊢
-  exact h
+      have idx : index (prior.size + cs.length) = (past ++ cs.map (Carrier.rename index)).length := by
+        simp [index]
+      rw [idx]
+      exact Carrier.step ih.2 (Option.some.inj hi)
+    exact (ih.2 i hi).append _
 
 /-- A marking closed under every graph edge, not just each distinct predecessor.
     Every consumer of a marked value has exactly one input port. -/

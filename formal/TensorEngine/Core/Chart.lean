@@ -516,6 +516,11 @@ def cotangentOp : Binary → Binary
   | .extreme _ => .maskMul
   | _ => .mul
 
+/-- A zero power ignores even a nonfinite incoming cotangent. -/
+def unaryCotangentOp : Unary → Binary
+  | .natPow 0 => .maskMul
+  | _ => .mul
+
 def Tape.pull (t : Tape) (k : Nat) (c : Code) : Option Tape := do
   let r ← t.bars[k+1]?.join
   match c with
@@ -523,7 +528,7 @@ def Tape.pull (t : Tape) (k : Nat) (c : Code) : Option Tape := do
   | .const _ => return t
   | .unary op i =>
     let a ← localSlope op i k
-    return t.send (i+1) (.two .mul (.ref r) a)
+    return t.send (i+1) (.two (unaryCotangentOp op) (.ref r) a)
   | .binary op i j =>
     let (a,b) ← partials op i j k
     let prod := cotangentOp op
@@ -634,10 +639,9 @@ def Carrier.check (st : Array Bool) : Carrier → Bool
   | .transport [(i, true)] => st[i]?.getD false
   | .transport _ => false
 
-def carriers (cs : List Carrier) :=
-  cs.foldl (fun st c => st.push (c.check st)) (#[] : Array Bool)
-
-def carrier (cs : List Carrier) := (carriers cs).back?.getD false
+/-- Extend the verified table at a compact frontier of already processed parents. -/
+def carriers (prior : Array Bool) (cs : List Carrier) :=
+  cs.foldl (fun st c => st.push (c.check st)) prior
 
 /-- A flat chart only certifies its own marginal support. Do not deduplicate
     occurrences at a join or clear a mark on a temporarily zero edge. -/
@@ -662,9 +666,11 @@ def readCarrier : Parser Carrier := do
   | _ => throw "invalid chart carrier"
 
 def runCarrier : Parser String := do
+  let prior ← repeatP flag (← nat)
   let cs ← repeatP readCarrier (← nat)
   if !(← get).isEmpty then throw "trailing input"
-  return if carrier cs then "1" else "0"
+  let table := carriers prior.toArray cs
+  return String.join ((table.toList.drop prior.length).map fun b => if b then "1" else "0")
 
 def runJoins : Parser String := do
   let sites ← repeatP (Site.mk <$> flag <*> ids) (← nat)

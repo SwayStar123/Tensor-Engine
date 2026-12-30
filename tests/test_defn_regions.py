@@ -1,6 +1,7 @@
 """Scalar regions: independent torch formulae, named-rule agreement and chart boundaries."""
 from dataclasses import replace
 from fractions import Fraction
+from functools import cache
 import math
 
 import pytest
@@ -51,6 +52,15 @@ def _coefficients(g, y):
     return coefficients
 
 
+@cache
+def _reference(named):
+    """The same shipped network is the reference for multiple scalar spellings."""
+    g, h, _ = _lift()
+    y = (g.act(h, named, "named") if named else
+         g.act(g.act(h, "silu", "inside"), "tanh", "outside"))
+    return _coefficients(g, y)
+
+
 def _execution(g, h, y, reference):
     x = torch.linspace(-3, 3, 48, dtype=torch.float64, requires_grad=True).view(2, 3, 8)
     ctx = Context(lambda d: d.base_size, lambda d: d.base_size, lambda op: op.attrs.get("base_factor", 1.),
@@ -75,6 +85,7 @@ def _execution(g, h, y, reference):
 @pytest.mark.parametrize("expr,reference,named", [
     pytest.param(lambda x: co("div", x, co("add", c(1), co("exp", co("neg", x)))), F.silu, "silu", id="silu_exp"),
     pytest.param(_sigmoid, torch.sigmoid, "sigmoid", id="sigmoid_tanh"),
+    # Value and transfer as ReLU, but half rather than zero at the tie (differential test).
     pytest.param(lambda x: co("max", x, c(0)), lambda x: (x+x.abs())/2, "relu", id="relu_max"),
     pytest.param(lambda x: co("neg", co("min", x, co("neg", x))), torch.abs, "abs", id="abs_min"),
     pytest.param(_gelu, lambda x: F.gelu(x, approximate="tanh"), "gelu_tanh", id="gelu_tanh_hand"),
@@ -97,9 +108,7 @@ def test_region(expr, reference, named):
     assert y.producer.kind == "pointwise"
     assert CHART_LAW in of(y.producer).stated(y.producer)
     _execution(g, h, y, reference)
-    actual = _coefficients(g, y)
-    g, h, _ = _lift()
-    assert actual == _coefficients(g, g.act(h, named or "identity", "named"))
+    assert _coefficients(g, y) == _reference(named or "identity")
 
 
 @pytest.mark.parametrize("sign", [-1, 1])
@@ -207,8 +216,7 @@ def test_novel_region(expr, reference, expected):
     y = g.define(t.Defn(expr(x)), [h], "region")
     assert regions.profile(of(y.producer).defn(y.producer).out, h) == core.Profile(*expected)
     _execution(g, h, y, reference)
-    g2, h2, _ = _lift()
-    assert _coefficients(g, y) == _coefficients(g2, g2.act(h2, "identity", "named"))
+    assert _coefficients(g, y) == _reference("identity")
 
 
 # Chart.profile_sound covers regime selection; the coefficient and refusal probes exercise its consumers.
@@ -226,8 +234,7 @@ def test_one_sided_shifted_cube():
     with pytest.raises(DerivationError, match="positive value"):
         g.define(t.Defn(co("pow", co("sub", x, c(1)), c(3))), [a], "at_root")
     y = g.define(t.Defn(co("pow", co("add", x, c(1)), c(3))), [a], "shift")
-    g2, h2, _ = _lift()
-    assert _coefficients(g, y) == _coefficients(g2, g2.act(h2, "relu", "named"))
+    assert _coefficients(g, y) == _reference("relu")
 
 
 def test_dense_power_refuses_before_expansion():
@@ -250,10 +257,7 @@ def test_registered_slope_boundaries_compose(expr, reference, named):
     g, h, x = _lift()
     y = g.define(t.Defn(expr(x)), [h], "region")
     _execution(g, h, y, reference)
-    ref, source, _ = _lift()
-    expected = (ref.act(source, named, "named") if named else
-                ref.act(ref.act(source, "silu", "inside"), "tanh", "outside"))
-    assert _coefficients(g, y) == _coefficients(ref, expected)
+    assert _coefficients(g, y) == _reference(named)
 
 
 def test_envelope_support_survives_linear_changes_of_coordinates():
@@ -282,7 +286,8 @@ def test_envelope_support_requires_a_fresh_draw():
 def test_envelope_support_tracks_the_effective_zero_set():
     from tensor_engine import provenance
     from tensor_engine.defn import memo, regions
-    _, h, x = _lift()
+    g, h, x = _lift()
+    scaled = g.scale(h, Mono(), base_factor=2.)
     out = co("max", x, c(0))
     with memo.scope():
         for init in ({}, {"lift": "zero"}, {}):
@@ -290,8 +295,11 @@ def test_envelope_support_tracks_the_effective_zero_set():
                 if init:
                     with pytest.raises(DerivationError, match="support across a flat"):
                         regions.certificates(out, h)
+                    with pytest.raises(DerivationError, match="support across a flat"):
+                        regions.certificates(out, scaled)
                 else:
                     regions.certificates(out, h)
+                    regions.certificates(out, scaled)
 
 
 def test_envelope_checks_the_tied_slope():
@@ -717,8 +725,8 @@ def test_singleton_reduction_can_zero_independent_writes():
         onset(g)
 
 
-@pytest.mark.parametrize("dtype", [torch.float16, torch.float32, torch.bfloat16, torch.float64])
-def test_constant_folding_and_literal_casts_preserve_nonzero_moments(dtype):
+def test_constant_folding_and_literal_casts_preserve_nonzero_moments():
+    from types import SimpleNamespace
     g, h, x = _lift()
     a = g.act(h, "relu", "gate")
 
@@ -734,11 +742,11 @@ def test_constant_folding_and_literal_casts_preserve_nonzero_moments(dtype):
             g.define(t.Defn(expr), [a], "unsafe")
     for name, expr, multiplier in (("root", root(.5), .5), ("gap", gap(1.25, 8), 16.)):
         op = g.define(t.Defn(expr), [a], name).producer
-        z = torch.ones(1, 1, 8, dtype=dtype, requires_grad=True)
-        from types import SimpleNamespace
-        actual = of(op).defn(op).executes_as([z], None, SimpleNamespace(dtype=dtype))
-        torch.testing.assert_close(actual, multiplier * z)
-        torch.testing.assert_close(torch.autograd.grad(actual.sum(), z)[0], multiplier * torch.ones_like(z))
+        for dtype in (torch.float16, torch.float32, torch.bfloat16, torch.float64):
+            z = torch.ones(1, 1, 8, dtype=dtype, requires_grad=True)
+            actual = of(op).defn(op).executes_as([z], None, SimpleNamespace(dtype=dtype))
+            torch.testing.assert_close(actual, multiplier * z)
+            torch.testing.assert_close(torch.autograd.grad(actual.sum(), z)[0], multiplier * torch.ones_like(z))
 
 
 def test_unresolved_nonlinear_interior_cannot_ground_variation():

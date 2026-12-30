@@ -206,9 +206,15 @@ def _carrier(x):
     from .scalar import _list
     from .writes import bits
 
-    def query():
-        sites, ids = ["t 0"], {None: 0}
-        for op in _upstream(x, boundary=lambda op: op.param is not None):
+    known = provenance.once_in_scope("chart carrier", (), None, lambda: {None: "0"}, False)
+    fresh = _upstream(x, known, boundary=lambda op: op.param is not None)
+    if fresh:
+        # Compact just the previously certified parents this batch references.
+        prior = dict.fromkeys(t.producer for op in fresh if op.param is None
+                              for t in op.inputs if t.producer in known)
+        ids = {op: i for i, op in enumerate(prior)}
+        sites = []
+        for op in fresh:
             linear = of(op).linear_inputs(op)
             if (p := op.param) is not None:
                 sites.append("d " + bits(sign_symmetric_draw(op), provenance.zero_at_init(p), op.value_mapped,
@@ -216,10 +222,11 @@ def _carrier(x):
             else:
                 edges = (f"{ids[t.producer]} {int(i in linear)}" for i, t in enumerate(op.inputs))
                 sites.append("t " + _list(edges))
-            ids[op] = len(sites) - 1
-        return core.ask("chart.carrier " + _list(sites)) == "1"
-
-    return provenance.once_in_scope("chart carrier", id(x), x, query)
+            ids[op] = len(ids)
+        prefix = _list(known[parent] for parent in prior)
+        reply = core.ask(f"chart.carrier {prefix} {_list(sites)}")
+        known.update(zip(fresh, reply, strict=True))
+    return known[x.producer] == "1"
 
 
 @lru_cache(maxsize=256)
@@ -494,7 +501,7 @@ def _moments(pair, side, perturb):
         window = b.sub(b.rat(1), b.scaled(Fraction(1, 65504**2), total))
         live = tuple(b.mul(s, window) for s in squares)
         return gauss_quad._request(tuple(b.instructions), live, 5, 0, 12., tuple(box))
-    return gauss_quad.expectations(b, squares, sizes=lambda _: (1, 1), tolerance=1e-3)
+    return gauss_quad.expectations(b, squares, sizes=lambda _: (1, 1), tolerance=1e-3, positive_only=True)
 
 
 def _unit(pair, side, dtype=None):

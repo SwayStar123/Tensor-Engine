@@ -16,12 +16,16 @@ def _literal(x):
 
 def partial(t: Co, i: int, *, seed=None):
     """The multiplier alone, or the factors applying it to a tangent or cotangent."""
+    from .canonical import number
     if t.fn in ("max", "min"):
         p = co("share", t.args[i], t.args[1 - i], attr=t.fn)
-        # Lose before contracting any broadcast axes, even for an infinite seed.
-        return p if seed is None else (co("mask_mul", seed, p),)
-    p = _multiplier(t, i)
-    return p if seed is None or p is None else (seed, p)
+    elif t.fn == "pow" and not i and number(t.args[1]) == 0:
+        p = _literal(0)
+    else:
+        p = _multiplier(t, i)
+        return p if seed is None or p is None else (seed, p)
+    # Mask before contracting any broadcast axes, even for an infinite seed.
+    return p if seed is None else (co("mask_mul", seed, p),)
 
 
 def _multiplier(t, i):

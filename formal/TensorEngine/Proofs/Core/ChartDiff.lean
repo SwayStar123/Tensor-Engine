@@ -389,6 +389,11 @@ lemma cotangent_eq (op : Binary) (x y : Fn) :
     realBinary (cotangentOp op) x y = some (fun z => x z * y z) := by
   cases op <;> simp [realBinary, cotangentOp, maskMul_eq]
 
+lemma unaryCotangent_eq (op : Unary) (x y : Fn) :
+    realBinary (unaryCotangentOp op) x y = some (fun z => x z * y z) := by
+  cases op <;> try rfl
+  case natPow n => cases n <;> simp [realBinary, unaryCotangentOp, maskMul_eq]
+
 lemma Reads.pullback {c : Code} (h : Reads reals f k c) : Reads reals f k c.pullback := by
   cases c <;> try exact h
   case unary op i =>
@@ -424,7 +429,7 @@ lemma Tape.pull_sound {c : Code} {v : List Code}
   case unary op i =>
     obtain ⟨a,ha,rfl⟩ := he
     obtain ⟨_,x,hx,hx'⟩ := send_sound hu
-    simp only [Factor.real, Option.bind_some, realBinary, Option.bind_eq_some_iff,
+    simp only [Factor.real, Option.bind_some, unaryCotangent_eq, Option.bind_eq_some_iff,
       Option.some.injEq] at hx
     obtain ⟨m,hm,rfl⟩ := hx
     rw [hx' _ z k hc.1 hs, velocity]

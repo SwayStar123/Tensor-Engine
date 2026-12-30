@@ -101,6 +101,13 @@ def test_losing_extremum_masks_overflow_in_the_incoming_cotangent():
         assert _check_pullbacks(expr, x).item() == 0
 
 
+def test_zero_power_masks_an_overflowing_extremum_cotangent():
+    x = torch.tensor([64., 0., -1.], dtype=torch.float16, requires_grad=True)
+    y = co("min", co("sub", co("pow", X, q(0)), q(1)), X)
+    expr = co("mul", q(16), co("mul", co("sq", X), y))
+    torch.testing.assert_close(_check_pullbacks(expr, x), x.new_tensor([0., 0., 48.]))
+
+
 def test_extremum_masks_a_losing_infinite_tangent():
     x = torch.tensor([-1., 1.], dtype=torch.float16)
     seed = torch.full_like(x, 40000.)
