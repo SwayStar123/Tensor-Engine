@@ -684,3 +684,26 @@ def test_copied_scalar_reconvergence(second, live):
     else:
         with pytest.raises(DerivationError, match="copied reduction"):
             reading()
+
+
+@pytest.mark.parametrize("difference", [
+    pytest.param(lambda y, m: torch.sigmoid(y) - torch.sigmoid(m), id="mean-first"),
+    pytest.param(lambda y, m: torch.abs(y) - torch.abs(-y).mean(-1, keepdim=True), id="even"),
+    pytest.param(lambda y, m: torch.sin(y) + torch.sin(-y).mean(-1, keepdim=True), id="odd"),
+])
+def test_opaque_calls_keep_their_sources_and_marks(difference):
+    class Difference(nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.head = nn.Linear(n, 3, bias=False)
+            self.n = n
+
+        def forward(self, x):
+            y = _expand(x, self.n)
+            return self.head(difference(y, y.mean(-1, keepdim=True)))
+
+    model = Difference(2)
+    _backward(model)
+    assert not model.head.weight.grad.count_nonzero()
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(_trace(Difference))
