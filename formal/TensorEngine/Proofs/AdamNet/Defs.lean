@@ -67,7 +67,7 @@ lemma kerPW_of {p : NonSmooth.PExpr 1} {g : ℝ → ℝ} (hb : ∃ B, ∀ x, |g 
     (hpg : ∀ x, p.eval ![x] = g x) : KerPW p :=
   ⟨hb.elim fun B hB => ⟨B, fun x => hpg x ▸ hB x⟩, hl⟩
 
-/-- A bounded Lipschitz kernel (step-free). -/
+/-- A bounded step-free kernel with Lipschitz pieces (hence Lipschitz, `RE.ker_lip`). -/
 abbrev KerLip (p : NonSmooth.PExpr 1) : Prop := KerPW p ∧ p.StepFree
 
 /-- Instructions: a matrix use on the row e, forward (W e/√n) or transposed (Wᵀ e/√n); a named row; a moment. -/
@@ -242,7 +242,7 @@ structure RegWith (ker : NonSmooth.PExpr 1 → Prop) : Prop where
 /-- Regular with bounded Lipschitz kernels. -/
 abbrev Reg : Prop := net.RegWith KerLip
 
-/-- Regular, the `bmul` kernels of the net bounded and may have steps (relu'). -/
+/-- Regular, the `bmul` kernels bounded, piecewise Lipschitz (steps allowed: relu'). -/
 abbrev RegPW : Prop := net.RegWith KerPW
 
 lemma RegWith.mono {net : Net Tag Mat Vec} {ker ker' : NonSmooth.PExpr 1 → Prop} (h : ∀ p, ker p → ker' p)

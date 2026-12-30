@@ -2,7 +2,7 @@
    (the transposed use of the last step, unread by the MLP), so the limits agree below the MLP's horizon
    (`limit_horizon`). The MLP's limit outer functions are the batch MLP's (`Fstar`, `Gstar`): consistent at the steps
    t ≤ T the program reads (`consistent_star`) and Lipschitz (`outerPL_star`). -/
-import TensorEngine.Proofs.AdamBatch.NetRun
+import TensorEngine.Proofs.AdamBatch.NetLimit
 import TensorEngine.Proofs.AdamNet.Horizon
 import TensorEngine.Proofs.Programs.Adam.BatchRows
 import TensorEngine.Proofs.Programs.Adam.Consistent
@@ -266,29 +266,11 @@ lemma ofB_pl {Fs : AdamBatch.OuterFns 1} {t : ℕ} {L : ℝ} (h : PseudoLipschit
     fun _ => Programs.pseudoLipschitz_coord _⟩
 
 /-- **The limit outer functions are Lipschitz** for act' a well-formed piecewise expression e (act' may be unbounded
-    or discontinuous): an instance of `AdamNet.Net.outerPL_star` on the batch net at B = 1. -/
+    or discontinuous): the batch MLP's `AdamBatch.outerPL_star` at B = 1. -/
 theorem outerPL_star {c : Cfg} {e : NonSmooth.PExpr 1} (hc : RegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x)
-    (T : ℕ) : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
-  have hO := AdamNet.Net.outerPL_star T (AdamBatch.AsNet.net_reg (ker := fun _ => True) (regA_b hc) he trivial)
-  rw [← AdamBatch.AsNet.ofPair_star hde T] at hO
-  refine ⟨fun t => ?_, fun t => ?_⟩
-  · obtain ⟨L, hL⟩ := hO (AdamBatch.AsNet.h2T (toBatch c) ⟨0, one_pos⟩) () t
-    have hF : AdamBatch.Fstar (toBatch c) T t 0 = AdamBatch.AsNet.ofPair (e := e) (AdamBatch.Fstar (toBatch c) T)
-        (AdamBatch.Gstar (toBatch c) T) (AdamBatch.AsNet.h2T (toBatch c) ⟨0, one_pos⟩) () t :=
-      funext fun x => (AdamBatch.AsNet.ofPair_h2 (e := e) (AdamBatch.Fstar (toBatch c) T)
-        (AdamBatch.Gstar (toBatch c) T) ⟨0, one_pos⟩ t x).symm
-    refine ofB_pl (L := L) ?_
-    rw [hF]
-    exact hL
-  · obtain ⟨L, hL⟩ := hO (AdamBatch.AsNet.d1T (toBatch c) ⟨0, one_pos⟩) () t
-    have hG : AdamBatch.Gstar (toBatch c) T t 0 = AdamBatch.AsNet.ofPair (e := e) (AdamBatch.Fstar (toBatch c) T)
-        (AdamBatch.Gstar (toBatch c) T) (AdamBatch.AsNet.d1T (toBatch c) ⟨0, one_pos⟩) () t :=
-      funext fun x => by
-        rw [AdamBatch.AsNet.ofPair_d1]
-        simp
-    refine ofB_pl (L := L) ?_
-    rw [hG]
-    exact hL
+    (T : ℕ) : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) :=
+  have h := AdamBatch.outerPL_star (T := T) (regA_b hc) he hde
+  ⟨fun t => (h.1 t 0 one_pos).elim fun _ hL => ofB_pl hL, fun t => (h.2 t 0 one_pos).elim fun _ hL => ofB_pl hL⟩
 
 /-- `outerPL_star` for a Lipschitz act' (the step-free expression). -/
 theorem Reg.outerPL_star {c : Cfg} (hc : Reg c) (T : ℕ) : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) :=

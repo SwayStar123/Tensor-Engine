@@ -32,8 +32,9 @@ variable {C : RowFn → Prop} {Kk : PExpr 1 → RowFn → Prop}
 
 /-- A row expression of row functionals of the class is in the class: the rows it reads (those of P), the moments and
     the vector parameters are, and every kernel site is fine along its argument. -/
-lemma RowClass.eval (hC : RowClass C Kk) {ker : PExpr 1 → Prop} {bdd : Vec → Prop} {P : Tag → Prop} {ρ : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ}
-    {μ : (ℕ → ℝ) → Tag → ℝ} {ω : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ} (hρ : ∀ b, P b → C fun u z => ρ u z b)
+lemma RowClass.eval (hC : RowClass C Kk) {ker : PExpr 1 → Prop} {bdd : Vec → Prop} {P : Tag → Prop}
+    {ρ : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {μ : (ℕ → ℝ) → Tag → ℝ} {ω : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ}
+    (hρ : ∀ b, P b → C fun u z => ρ u z b)
     (hμ : ∀ b, C fun _ z => μ z b) (hω : ∀ v, C fun u z => ω u z v) :
     ∀ e : RE Tag Vec, e.RegWith ker bdd → e.Reads P →
       e.Sites (fun p e' => Kk p fun u z => e'.eval (ρ u z) (μ z) (ω u z)) →

@@ -61,6 +61,49 @@ lemma reR_sel (he : ∀ x, e.eval ![x] = c.dact x) (u z : ℕ → ℝ) (t : ℕ)
   · exact vparR_rd u z t
   · exact reR_dd u z t he b
 
+section Outer
+
+private lemma pl_div {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} (hL : PseudoLipschitz f L 0) {r : ℝ} (hr : 0 < r) :
+    PseudoLipschitz (fun x => f fun i => x i / r) (L / r) 0 := by
+  intro u u'
+  have h := hL (fun i => u i / r) (fun i => u' i / r)
+  have hn : ‖(fun i => u i / r) - fun i => u' i / r‖ = ‖u - u'‖ / r := by
+    rw [show ((fun i => u i / r) - fun i => u' i / r) = r⁻¹ • (u - u') from by
+      ext i
+      simp [div_eq_inv_mul, mul_sub], norm_smul, norm_inv, Real.norm_eq_abs, abs_of_pos hr]
+    ring
+  simp only [pow_zero, mul_one, hn] at h ⊢
+  have h' : L * (‖u - u'‖ / r) = L / r * ‖u - u'‖ := by ring
+  linarith [h]
+
+/-- **The limit outer functions are Lipschitz**, for act' a well-formed piecewise expression e (act' may be
+    unbounded): `AdamNet.Net.outerPL_star` on the batch net. -/
+theorem outerPL_star (hc : RegA c) (hw : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) :
+    OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
+  have hO := AdamNet.Net.outerPL_star T (net_reg (ker := fun _ => True) hc hw trivial)
+  have hB : (0 : ℝ) < c.B := Nat.cast_pos.2 c.Bpos
+  refine ⟨fun t b hb => ?_, fun t b hb => ?_⟩
+  · obtain ⟨L, hL⟩ := hO (h2T c ⟨b, hb⟩) () t
+    rw [← ofPair_star hde T] at hL
+    have hF : Fstar c T t b = ofPair (e := e) (Fstar c T) (Gstar c T) (h2T c ⟨b, hb⟩) () t :=
+      funext fun x => (ofPair_h2 (e := e) (Fstar c T) (Gstar c T) ⟨b, hb⟩ t x).symm
+    exact ⟨L, by
+      rw [hF]
+      exact hL⟩
+  · obtain ⟨L, hL⟩ := hO (d1T c ⟨b, hb⟩) () t
+    rw [← ofPair_star hde T] at hL
+    have hG : Gstar c T t b = fun x => ofPair (e := e) (Fstar c T) (Gstar c T) (d1T c ⟨b, hb⟩) () t
+        (fun i => x i / c.B) := funext fun x => by
+      have := ofPair_d1 (e := e) (Fstar c T) (Gstar c T) ⟨b, hb⟩ t (fun i => x i / c.B)
+      have hx : (fun i => x i / c.B * c.B) = x := funext fun i => div_mul_cancel₀ _ hB.ne'
+      rw [hx] at this
+      exact this.symm
+    exact ⟨L / c.B, by
+      rw [hG]
+      exact pl_div hL hB⟩
+
+end Outer
+
 section Limit
 
 variable (hc : RegA c) (hdb : ∃ B, ∀ x, |c.dact x| ≤ B) (hl : e.LipWF) (hde : ∀ x, e.eval ![x] = c.dact x)
@@ -91,45 +134,6 @@ lemma star_ab (ξ : Fin ((net c e).K T) → ℝ) (ξ' : Fin (K c.B d T) → ℝ)
       zs d ((net c e).zStar T ((net c e).Ostar T) ξ) = zStar c T (Fstar c T) (Gstar c T) ξ' := by
   rw [← ofPair_star hde T]
   exact ⟨(limit_ab hde T _ _ ξ ξ' hξ).1, zStar_ab hde T _ _ ξ ξ' hξ⟩
-
-omit hc hdb hl hde hk in
-private lemma pl_div {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} (hL : PseudoLipschitz f L 0) {r : ℝ} (hr : 0 < r) :
-    PseudoLipschitz (fun x => f fun i => x i / r) (L / r) 0 := by
-  intro u u'
-  have h := hL (fun i => u i / r) (fun i => u' i / r)
-  have hn : ‖(fun i => u i / r) - fun i => u' i / r‖ = ‖u - u'‖ / r := by
-    rw [show ((fun i => u i / r) - fun i => u' i / r) = r⁻¹ • (u - u') from by
-      ext i
-      simp [div_eq_inv_mul, mul_sub], norm_smul, norm_inv, Real.norm_eq_abs, abs_of_pos hr]
-    ring
-  simp only [pow_zero, mul_one, hn] at h ⊢
-  have h' : L * (‖u - u'‖ / r) = L / r * ‖u - u'‖ := by ring
-  linarith [h]
-
-omit hk in
-/-- **The limit outer functions are Lipschitz.** -/
-theorem outerPL_star : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
-  have hO := AdamNet.Net.outerPL_star T (reg_net hc hdb hl hde)
-  have hB : (0 : ℝ) < c.B := Nat.cast_pos.2 c.Bpos
-  refine ⟨fun t b hb => ?_, fun t b hb => ?_⟩
-  · obtain ⟨L, hL⟩ := hO (h2T c ⟨b, hb⟩) () t
-    rw [← ofPair_star hde T] at hL
-    have hF : Fstar c T t b = ofPair (e := e) (Fstar c T) (Gstar c T) (h2T c ⟨b, hb⟩) () t :=
-      funext fun x => (ofPair_h2 (e := e) (Fstar c T) (Gstar c T) ⟨b, hb⟩ t x).symm
-    exact ⟨L, by
-      rw [hF]
-      exact hL⟩
-  · obtain ⟨L, hL⟩ := hO (d1T c ⟨b, hb⟩) () t
-    rw [← ofPair_star hde T] at hL
-    have hG : Gstar c T t b = fun x => ofPair (e := e) (Fstar c T) (Gstar c T) (d1T c ⟨b, hb⟩) () t
-        (fun i => x i / c.B) := funext fun x => by
-      have := ofPair_d1 (e := e) (Fstar c T) (Gstar c T) ⟨b, hb⟩ t (fun i => x i / c.B)
-      have hx : (fun i => x i / c.B * c.B) = x := funext fun i => div_mul_cancel₀ _ hB.ne'
-      rw [hx] at this
-      exact this.symm
-    exact ⟨L / c.B, by
-      rw [hG]
-      exact pl_div hL hB⟩
 
 /-- **The executed output on x_b after t ≤ T μP Adam steps converges in probability** to E[v*_t act(h2*_(t,b))]. -/
 theorem adam_pw_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
@@ -229,7 +233,7 @@ end Limit
 
 /-- `outerPL_star` for a Lipschitz act' (the step-free expression `fnE act' (var 0)`). -/
 theorem Reg.outerPL_star (hc : Reg c) (T : ℕ) : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) :=
-  AdamBatch.outerPL_star (e := NonSmooth.fnE c.dact (.var 0)) hc.regA hc.dactB (AdamMlp.lipWF_fnE hc.dact)
+  AdamBatch.outerPL_star (e := NonSmooth.fnE c.dact (.var 0)) hc.regA (AdamMlp.lipWF_fnE hc.dact).wf
     (fun _ => rfl) (T := T)
 
 end TensorEngine.Programs.AdamBatch
