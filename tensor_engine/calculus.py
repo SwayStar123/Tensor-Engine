@@ -1802,6 +1802,15 @@ RANK_ONE_GRADIENT = Stated(
     gradient_rank=True, counted_rank=True)
 
 
+def rotated_spread(left: Fraction, right: Fraction) -> Stated:
+    """SOAP's declared or decay-derived rotated spread (`Rotated.spread`): read by its lr and eps, no claim covers it."""
+    return Stated(f"rotated spread ({left}, {right})",
+                  f"With full-rank EMA statistics the rotated gradient's mass spreads over (rotated fan)^s coordinates "
+                  f"per rotated side, s = {left} on the output side and {right} on the input side, so the eps and step "
+                  "read the rotated fans scaled by (1 - s). claims.ROTATED_DAMPING proves only s = 0 (rank one); this "
+                  "reduction is assumed, and it relaxes the rank-one premise stated beside it.")
+
+
 def flat_rank_premise(cap) -> Stated | None:
     """The premise of a flat step's counted rank: no cap, `FULL_RANK_GRADIENT`; a
     declared cap or rank, `CAPPED_RANK_GRADIENT`; none for rank one or a rank read off the graph (`RANK_READING`)."""
@@ -2972,7 +2981,8 @@ class Rotated(Transform):
             regime = (FULL_RANK_GRADIENT, *flat) if self.cap is None else flat
         else:
             derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
-            regime = (RANK_ONE_GRADIENT, *derived, *(diagonal if self._own_eigenbases else ()))
+            spread = () if self._spreads == (0, 0) else (rotated_spread(*self._spreads),)
+            regime = (RANK_ONE_GRADIENT, *derived, *spread, *(diagonal if self._own_eigenbases else ()))
         return (*regime, DEGENERATE_EIGENBASIS, STABLE_EIGENBASES)
 
     def resolved(self, geometry: ParamGeometry) -> Transform:

@@ -1211,6 +1211,7 @@ BROADCAST_BACKWARD_SUM = Claim(
 GAIN_PARAM_GRADIENT = Claim(
     name="gain_param_gradient",
     bounds=Bounds.UPPER,
+    conditional_on=(GRADIENT_INDEPENDENCE,),
     used_by="rules.param_activation (gain, lerp weight, normalized-residual step)",
     statement=("The gradient of a gain vector broadcast over K rows (`Ops.gainVjpW dy x j = sum_c dy_cj x_cj`) for "
                "incoming gradient entries dy_c = m + xi_c (xi_c mean zero, of finite second moment "
@@ -1222,7 +1223,9 @@ GAIN_PARAM_GRADIENT = Claim(
                "s^2 the largest s_c^2. With K = N^copies "
                "entries x_c of scale N^x that do not cancel in sum_c x_c (e.g. one sign, or a common part): "
                "exponent max(copies + x + mean, copies/2 + x + noise); for entries x_c of random sign "
-               "(sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate."),
+               "(sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate. The engine's x is random: the identity then "
+               "needs the products x_c xi_c uncorrelated, which gradient independence (xi independent of x) gives and "
+               "this statement does not prove."),
     terms=((("copies", F(1)), ("x", F(1)), ("mean", F(1))), (("copies", F(1, 2)), ("x", F(1)), ("noise", F(1)))),
     counts=("copies",),                 # (sum_c x_c)^2 <= K^2 x^2 only where x does not cancel
     terms_kind="bound",
