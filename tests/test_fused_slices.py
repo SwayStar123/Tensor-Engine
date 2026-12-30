@@ -1058,6 +1058,8 @@ def test_slices_move_at_their_realised_steps(float64, optimizer, base_eps, end):
                                                      RATIOS, seeds=2, base_eps=base_eps, **only)[axis]
                        if (c.quantity, c.name) == row] for only in ({}, {"rows": [row]}))
     assert narrowed == full != []
+    with pytest.raises(ValueError, match="not measurable"):
+        module_conformance(Pooled, features(), traced, d, _unrefused(rendered), optimizer, RATIOS, rows=[("delta", "x")])
 
 
 def stated_sets(d) -> dict[str, bool]:
