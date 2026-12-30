@@ -2604,7 +2604,8 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
             wd = rules[name].weight_decay.value(ratios, decay.base_weight_decay)
             assert Fraction(f["adDecay"]) == Fraction(wd) * Fraction(by_name[name]["adGauge"].split(":")[0])
     _, (changing,) = emit(batch="shuffled")
-    for other, reason in [(decayed, "decay"), (scheduled, "schedule"), (changing, "changing batch")]:
+    for other, reason in [(decayed, "unsupported AdamW decoupled weight decay"),
+                          (scheduled, "unsupported lr schedule"), (changing, "unsupported changing batch")]:
         with pytest.raises(core.CoreError, match=reason):
             core.ask("adam-compile\n" + other.text)
     with mock.patch.object(core, "_LIB", None):
@@ -2625,7 +2626,7 @@ def test_trainer_wire_refuses_runtime_rms_floor_without_execution_dtype():
 
     trainer = _trainer(build)
     mixed = build(16)
-    mixed[2:].double()
+    mixed[2].double()
     for case in (trainer, replace(trainer, model=build(16).double()), replace(trainer, model=mixed),
                  _trainer(lambda w: build(w).bfloat16()), _trainer(lambda w: build(w).half())):
         _, (e,) = _emit_trainer(case)
