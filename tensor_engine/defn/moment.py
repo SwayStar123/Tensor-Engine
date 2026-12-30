@@ -180,7 +180,9 @@ def certified(op, out):
 @dependent
 def _certified(op, out):
     """One labelled slot; all powers representable in every execution precision."""
-    from .normalise import fixed_entries
+    from .normalise import fixed_entries, parts
+    if parts(out):
+        return None  # The projection's stronger law has its own floor and pullback premises.
     nodes = term.walk(out)
     wire = _wire(op, out, nodes)
     if wire is None:
