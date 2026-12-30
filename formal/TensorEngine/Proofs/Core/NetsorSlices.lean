@@ -305,7 +305,7 @@ theorem put_pinAt {ls : List Nat} (hnd : ls.Nodup) {l : Nat} (hl : l ∈ ls) (s 
   funext m
   by_cases hm : m ∈ ls
   · exact Term.Coord.put_map _ _ hnd hm
-  · rw [Term.Coord.put_not_mem _ hm, Term.Coord.set_ne _ _ (fun he => hm (he ▸ hl)), Term.Coord.put_not_mem _ hm]
+  · rw [Term.Coord.put_not_mem _ hm, Term.Coord.set_ne _ _ (by rintro rfl; exact hm hl), Term.Coord.put_not_mem _ hm]
 
 /-- `env` reading every input and leaf of `t` at position `s` of label `l`. -/
 def pinEnv (t : Valued) (env : Env ℝ) (l s : Nat) : Env ℝ :=
@@ -348,7 +348,7 @@ theorem v_pin (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (s : Nat) :
   have hls : t.labelsOf k = (t.nd k).labels := rfl
   revert h IH hls
   unfold Valued.step
-  cases hn : t.nd k <;> intro h IH hls <;> simp only at h
+  cases hn : t.nd k <;> intro h IH hls <;> first | exact False.elim h | skip
   case input i ls =>
     simp only [Node.labels] at hls
     simp only [pinEnv]
@@ -392,7 +392,7 @@ theorem send_pin (hU : Unsummed t l) (ht : t.evaluable) {n : Nat} (hn : n < t.te
   have h := hU n hn
   revert h hops
   unfold Valued.send
-  cases hk : t.nd n <;> intro h hops <;> simp only at h
+  cases hk : t.nd n <;> intro h hops <;> first | exact False.elim h | skip
   case ein ls args =>
     have hd' := hd (tracked_of (fun _ he => by simp [hk] at he) fun _ _ _ _ he => by simp [hk] at he)
     refine forall₂_map _ fun ⟨a, os⟩ hx => ⟨rfl, fun ha c => ?_⟩
@@ -434,6 +434,16 @@ theorem send_pin (hU : Unsummed t l) (ht : t.evaluable) {n : Nat} (hn : n < t.te
     all_goals exact .nil
   all_goals exact .nil
 
+theorem init_pin (N r : Nat) (dy : Tensor ℝ) :
+    SweepRel (PinRel l s) t ((Array.replicate N fun _ => (0 : ℝ)).set! r dy)
+      ((Array.replicate N fun _ => (0 : ℝ)).set! r fun c => dy (c.set l s)) := by
+  refine ⟨by simp, fun j _ c => ?_⟩
+  by_cases hj : j = r
+  · subst hj
+    by_cases hr : j < N <;> simp [hr]
+  · simp [Array.getElem?_replicate, Ne.symm hj]
+    split_ifs <;> rfl
+
 theorem cotangents_pin (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (s : Nat) (dy : Tensor ℝ) {j : Nat}
     (hj : Tracked t j) (c : Coord) :
     (t.cotangents env dy).getD j (fun _ => 0) (c.set l s) =
@@ -441,11 +451,8 @@ theorem cotangents_pin (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (s
   let G := fun (e : Env ℝ) (n : Nat) (cs : Array (Tensor ℝ)) =>
     (t.send e (t.v e) n (cs.getD n fun _ => 0)).foldl (fun cs (x : Nat × Tensor ℝ) => Valued.addAt cs x.1 x.2) cs
   let init := fun d : Tensor ℝ => (Array.replicate t.term.nodes.size fun _ => (0 : ℝ)).set! t.term.root d
-  have h0 : SweepRel (PinRel l s) t (init dy) (init fun c => dy (c.set l s)) := by
-    refine ⟨by simp [init], fun j _ c => ?_⟩
-    simp only [init, Array.set!, Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds, Array.size_replicate]
-    split_ifs <;> simp
-  have key := foldr_range_rel (SweepRel (PinRel l s) t) (G env) (G (pinEnv t env l s)) _ _ t.term.nodes.size h0
+  have key := foldr_range_rel (SweepRel (PinRel l s) t) (G env) (G (pinEnv t env l s)) (init dy)
+    (init fun c => dy (c.set l s)) t.term.nodes.size (init_pin _ _ dy)
     fun n hn a b hab => fold_rel (addRel_pin l s) (send_pin hU ht hn env s fun hn' => hab.2 n hn') hab
   have hc : ∀ (e : Env ℝ) (d : Tensor ℝ), t.cotangents e d = (List.range t.term.nodes.size).foldr (G e) (init d) :=
     fun _ _ => rfl
