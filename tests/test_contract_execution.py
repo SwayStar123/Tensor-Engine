@@ -9,6 +9,9 @@ import torch
 
 from experiments import calculus_transfer
 from tensor_engine import ADAM, MUON, SGD, Sphere, calculus, derive_for, parameterize
+from tensor_engine import trace, validate
+from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.stock_reading import read_optimizer
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.calculus import Chain, with_settings
 from tensor_engine.contract import UndeclaredContract, update_contract
@@ -277,3 +280,89 @@ def test_calculus_transfer_derives_for_the_descriptor_it_runs():
     assert all(g["transform"] == executed.transform_for(model.graph.params[g["name"].rsplit("__", 1)[0]],
                                                         param_geometry(model.graph)[g["name"].rsplit("__", 1)[0]])
                for g in groups)
+
+
+@pytest.mark.parametrize("resume", [False, True], ids=["admit", "resume"])
+@pytest.mark.parametrize("decay, name, edit", [
+    (0., "g", {"weight_decay": .1}), (.1, "g", {"weight_decay": 0.}), (0., "v.weight", {"lr": 0.})],
+    ids=["add-decay", "drop-decay", "zero-lr"])
+def test_motion_contract_survives_group_edits(decay, name, edit, resume):
+    """The gain's first gradient is zero: only decay can move it. The readout must step in either case."""
+    from tests.test_onset_motion import Delayed
+
+    torch.manual_seed(4)
+    x = torch.randn(2, 3)
+
+    def build(w):
+        return Delayed(w, activate=bool(decay))
+
+    model = build(4)
+    traced = trace(build, lambda m: (x,), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
+    stock = torch.optim.AdamW([{"params": [model.g], "weight_decay": decay},
+                               {"params": [model.z.weight, model.v.weight], "weight_decay": 0.}], lr=.1)
+    reading = read_optimizer(stock, traced, model)
+    desc = reading.optimizer
+    rules = parameterize(derive_for(traced.graph, desc), desc)
+    traced.apply_multipliers(model, rules, traced.bases)
+    groups = traced.param_groups(model, rules, traced.bases, optimizer=desc, reference=traced.bases, **reading.bases)
+    indices = {traced.engine_name(g["name"]): i for i, g in enumerate(groups)}
+    gain, readout = (groups[indices[n]]["params"][0] for n in ("g", "v.weight"))
+    live = EngineOptimizer(groups)
+    live.load_state_dict(live.state_dict())
+    feature, v = model.feature(x), readout.detach().clone()
+    torch.nn.functional.cross_entropy(model(x), torch.tensor([1, 1])).backward()
+    assert not gain.grad.any() and readout.grad.any()
+    live.step()
+    assert not torch.equal(readout, v)
+    assert torch.equal(feature, model.feature(x)) is not bool(decay)
+
+    index = indices[name]
+    if resume:
+        state = live.state_dict()
+        state["param_groups"][index].update(edit)
+        before = [dict(g) for g in live.param_groups]
+        with pytest.raises(ValueError, match="onset requires"):
+            live.load_state_dict(state)
+        assert live.param_groups == before
+    else:
+        with pytest.raises(ValueError, match="onset requires"):
+            EngineOptimizer([{**g, **edit} if i == index else g for i, g in enumerate(groups)])
+
+
+@pytest.mark.parametrize("decay", [0., .1])
+def test_module_conformance_respects_stock_decay(decay, monkeypatch):
+    class MLP(torch.nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.a = torch.nn.Linear(8, width, bias=False)
+            self.b = torch.nn.Linear(width, 2, bias=False)
+
+        def forward(self, x):
+            return self.b(torch.tanh(self.a(x)))
+
+    def example(model):
+        return (torch.randn(4, 8),)
+
+    traced = trace(MLP, example, (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
+    model = MLP(4)
+    stock = torch.optim.AdamW(model.parameters(), weight_decay=decay)
+    desc = read_optimizer(stock, traced, model).optimizer
+    d = derive_for(traced.graph, desc)
+    rules = parameterize(d, desc)
+    step, executed = EngineOptimizer.step, set()
+
+    def record(opt):
+        for g in opt.param_groups:
+            name = traced.engine_name(g["name"])
+            assert g["contract"][:-1] == rules[name].contract.update
+            assert bool(g["weight_decay"]) == bool(decay)
+            executed.add(name)
+        return step(opt)
+
+    monkeypatch.setattr(EngineOptimizer, "step", record)
+    result = validate.module_conformance(MLP, example, traced, d, rules, desc, ratios=(1, 2, 4), seeds=1)
+    assert isinstance(result, validate.ModuleConformance) and executed == set(rules)
+    measured = validate.measured(result["width"])
+    for name in executed:
+        assert ("update", name) in measured and ("decay", name) not in measured
+        assert "contract" in result.unchecked["width"]["decay", name]
