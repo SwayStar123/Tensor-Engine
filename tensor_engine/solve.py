@@ -11064,6 +11064,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
                     lambda view: typed_run(unattained, op, "delta", lambda: run(view)), op, operand_xs, inputs, live,
                     frozen.get(name), scratch, zero_inits)
                 found = run(scratch) if claims_ok else None if typed is None or not typed.tagged else typed.lo
+                if scratch.issues:  # no lower witness at the filtered operands; keep the full upper reading
+                    found = typed = None
                 if found is not None and _role_gaps(readings := _delta_readings(unattained, op, inputs, params,
                                                                                  ctx.assumptions)):
                     found = _attained_roles(op, found, readings, [operand_xs], inputs, params, scratch)
@@ -11442,8 +11444,10 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             read = edge_reads.get((id(op), i))
             if (id(op), i) in drop:
                 continue
-            # A failed VJP cannot establish its own absence. Independent structural, cone and withheld cuts stand.
-            if op.output.name in ctx.invalid_vjps and (id(op), i) not in cut and (id(op), i) not in withheld:
+            # Neither a failed VJP nor a copy reading relying on an unsupported deviation can establish
+            # its own absence. Independent structural, cone and withheld cuts stand.
+            if (op.output.name in ctx.invalid_vjps or op.output.name in ctx.copy_reads) and (
+                    (id(op), i) not in cut and (id(op), i) not in withheld):
                 ctx.edges.add((id(op), i))
             cx_of, ux, ux_of = cxs[i], None, uxs[i]
             if lowered is not None and (id(op), i) in lower.sites:   # its witnessed part (no centered part attained)

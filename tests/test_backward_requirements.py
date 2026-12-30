@@ -535,7 +535,8 @@ def _guard_identity(monkeypatch, op, effect):
     monkeypatch.setattr(primitive, "_rules", lambda current: replace(rs, forward=r.Do(effect, rs.forward)))
 
 
-def test_a_retained_linear_deviation_checks_the_substituted_operand(monkeypatch):
+@pytest.mark.parametrize("empty", [False, True])
+def test_a_retained_linear_deviation_checks_the_substituted_operand(monkeypatch, empty):
     from tensor_engine import copies, rulelang as r
 
     graph = Graph()
@@ -544,6 +545,13 @@ def test_a_retained_linear_deviation_checks_the_substituted_operand(monkeypatch)
     expanded = graph.expand(x, (m, d), "copies", new=(0,))
     out = graph.act(graph.bias(expanded, "b", dims=(m, d), zero_init=False), "identity", "prod")
     graph.loss(out, MSE)
+    if empty:
+        graph.loss(graph.tensors["b"], MSE)  # a live sibling still supplies the bias
+        original = solve.rules.copy_backward
+
+        def missing(op, *args):
+            return ([None], [{}]) if op is out.producer else original(op, *args)
+        monkeypatch.setattr(solve.rules, "copy_backward", missing)
     _guard_identity(monkeypatch, out.producer, r.Require(r.ONE_, "not shrinking", bound=r.Input(0)))
     assert copies.linear_in(out.producer, "m") == {0}
     a = solve.resolve_assumptions(graph, Assumptions())
@@ -562,8 +570,12 @@ def test_a_retained_linear_deviation_checks_the_substituted_operand(monkeypatch)
     scales = {"b": solve.ParamScales(Mono.of(width=-1), None, None)}
     ctx, fwd, *_ = solve._sweep(graph, scales, init, {})
     symmetry = solve._copy_symmetry(graph, ctx, fwd, scales, init)
-    solve._backward(graph, fwd, scales, ctx, symmetry=symmetry)
-    assert any(v.init_deviation for v in ctx.failed_rows()["grad", "b"])
+    grad, _ = solve._backward(graph, fwd, scales, ctx, symmetry=symmetry)
+    assert grad[graph.tensors["b"]] is not None
+    uses = solve._param_uses(graph, grad, fwd, scales, ctx, {})
+    failures = solve._unsound(graph, ctx.violations, init, uses["b"], ctx)
+    for row in ("grad", "b"), ("param", "b"):
+        assert any(v.init_deviation for v in failures[row])
 
 
 def test_channel_specific_domain_survives_cold_warm_and_unchecked_replay(monkeypatch):
@@ -718,3 +730,25 @@ def test_a_permuted_fold_projects_the_bound_on_its_state_port_only():
     assert source is x and read == [Mono()]
     small = Mono.of(width=-1)
     assert solve._stream_domain(permuted, [small, small], read[0]) == [small, Mono()]
+
+def test_a_failed_filtered_change_is_not_an_attainment_witness(monkeypatch):
+    from tensor_engine import rulelang as r
+
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    x = graph.linear(graph.input("x", d, encoding="dense"), d, "first")
+    out = graph.linear(x, d, "second")
+    graph.loss(out, MSE)
+    scales = dict.fromkeys(graph.params, solve.ParamScales(Mono.of(width="-1/2"), Mono.of(width=-1), None))
+    a = solve.resolve_assumptions(graph, Assumptions())
+
+    def read():
+        return solve._sweep(graph, scales, a, {}, weak=({"second"}, set()))[0]
+
+    assert read().attained_change["second"] is not None
+    # The upper run has a live update; only its lower re-run drops it in the shared channel.
+    filtered = r.And(r.StrIn(r.Str("channel"), ("shared",)), r.Absent(r.Var("mu")))
+    _guard_identity(monkeypatch, out.producer, r.If(filtered, r.Require(r.Var("output_size"), "filtered"), r.NOTHING))
+    ctx = read()
+    assert not ctx.violations
+    assert ctx.attained_change["second"] is None and ctx.unattained_change["second"] is not None
