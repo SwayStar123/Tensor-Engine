@@ -1483,22 +1483,20 @@ theorem block_ok {C : Ctx} {ls args : List Nat} {a lf w : Nat} {band : Bool} {q 
   split at h
   next o' b' a' hf =>
     split at h
-    next hc =>
-      obtain ⟨rfl, rfl, rfl⟩ : q' = q ∧ o' = o ∧ b' = b := by simpa using h
-      simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Ctx.law] at hc
-      obtain ⟨⟨⟨⟨⟨⟨hlaw, hargs⟩, hleaf⟩, rfl⟩, hshape⟩, hjoin⟩, -⟩ := hc
-      have hleaf' : (∃ ls', C.t.nd lf = .leaf ls') ∧ C.t.val lf = .param := by
-        split at hleaf
-        · rename_i ls' hnd hv
-          exact ⟨⟨ls', hnd⟩, hv⟩
-        · cases hleaf
-      simp only [Ctx.joined, List.all_eq_true, List.contains_iff_mem] at hjoin
-      refine ⟨param_ok hq, hlaw, hargs, hleaf'.1, hleaf'.2, hjoin, hf, fun hb => ?_, fun hb => ?_⟩
-      · subst hb
-        simpa using hshape
-      · subst hb
-        simpa using hshape
-    · refuse h
+    next ls' hnd hv =>
+      split at h
+      next hc =>
+        obtain ⟨rfl, rfl, rfl⟩ : q' = q ∧ o' = o ∧ b' = b := by simpa using h
+        simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.and_true, Ctx.law] at hc
+        obtain ⟨⟨⟨⟨⟨hlaw, hargs⟩, rfl⟩, hshape⟩, hjoin⟩, -⟩ := hc
+        simp only [Ctx.joined, List.all_eq_true, List.contains_iff_mem] at hjoin
+        refine ⟨param_ok hq, hlaw, hargs, ⟨ls', hnd⟩, hv, hjoin, hf, fun hb => ?_, fun hb => ?_⟩
+        · subst hb
+          simpa using hshape
+        · subst hb
+          simpa using hshape
+      · refuse h
+    next => simp at h
   next => refuse h
 
 theorem other_eq {args : List Nat} {a lf : Nat} (h : args = [a, lf] ∨ args = [lf, a]) : Ctx.other args lf = a := by
@@ -1683,7 +1681,7 @@ theorem inv_einRows (S : Setup c p y g t n D) {k a lf o w : Nat} {ls args : List
     (P := fun z => z b = cc b) (fun z hz hzo hzw => by
       rw [prodList_args hargs, ha.2.2 z hzw hzo, hblock z hz hzw])
     (fun z l j hl hz => by
-      rw [Term.Coord.set_ne _ _ (fun h => (t.mem_summed.mp hl).2 (h ▸ hbl)), hz]) cc rfl]
+      rw [Term.Coord.set_ne _ _ (fun h : b = l => (t.mem_summed.mp hl).2 (h ▸ hbl)), hz]) cc rfl]
   rw [Fin.sum_univ_eq_sum_range (fun r => ∑ j : Fin n, (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t a) *
       p.ev p.zeroVec (modelAt c p μ y n) W (es.getD r (.lit 0)) j *
       ((modelAt c p μ y n).κ kk * (n : ℝ) ^ ((s : ℝ) - factorMove c y g) * p.blockAt μ W q r (cc b) j)),
@@ -2593,7 +2591,7 @@ theorem inv_red (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k a : 
           rw [ha.2.2 z (hz ▸ hc) hzo]
           congr 2
           exact Fin.ext hz)
-        (fun z l j hl hz => by rw [Term.Coord.set_ne _ _ (fun h' => hwo (h' ▸ hl)), hz]) cc rfl
+        (fun z l j hl hz => by rw [Term.Coord.set_ne _ _ (fun h' : w = l => hwo (h' ▸ hl)), hz]) cc rfl
       have hcount := count_row env.ext hond hoo hext h1
       have hes : p.ev p.zeroVec (modelAt c p μ y n) W (Expr.sum es.toList) ⟨cc w, hc⟩ =
           ∑ r ∈ Finset.range es.size, p.ev p.zeroVec (modelAt c p μ y n) W (es.getD r (.lit 0)) ⟨cc w, hc⟩ := by
