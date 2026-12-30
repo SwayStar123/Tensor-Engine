@@ -348,3 +348,43 @@ def test_division_does_not_turn_a_rounded_reciprocal_into_an_exact_copy(divisor)
     d = derive_for(graph, ADAM)
     assert ("W.weight" in d.unstepped) == exact
     assert (d.params["W.weight"].grad is None) == exact
+
+
+def test_alpha_on_a_broadcast_parameter_preserves_the_unscaled_input():
+    class Shift(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.W = nn.Linear(width, 3, bias=False)
+            self.b = nn.Parameter(torch.randn(3))
+
+        def forward(self, x, y):
+            z = y + self.W(x)[:, None, None, :]
+            return torch.add(z, self.b, alpha=10) - z.transpose(1, 2)
+
+    def inputs(m):
+        return torch.randn(2, m.W.in_features), torch.randn(2, 3, 3, 3)
+
+    m = Shift(8)
+    out = m(*inputs(m))
+    w, b = torch.autograd.grad(out, (m.W.weight, m.b), cotangent(out))
+    assert not w.any() and b.any()
+    g = trace(Shift, inputs, (8, 16), dict(x="BF", y="BHWF"), objective=MSE).graph
+    d = derive_for(g, ADAM)
+    assert d.params["W.weight"].grad is None and d.params["b"].grad is not None
+
+
+def test_a_second_reflected_axis_cannot_appear_only_in_a_later_build():
+    from tensor_engine.errors import FrontendError
+
+    class Vary(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.W = nn.Linear(width, 3, bias=False)
+            self.axes = (1,) if width == 8 else (1, 2)
+
+        def forward(self, x):
+            z = self.W(x)
+            return z - z.flip(*self.axes)
+
+    with pytest.raises(FrontendError, match="fixed axes"):
+        trace(Vary, lambda m: (torch.randn(2, 3, 3, m.W.in_features),), (8, 16), dict(x="BHWF"), objective=MSE)
