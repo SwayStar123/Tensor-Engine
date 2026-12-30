@@ -111,18 +111,21 @@ private def coefGroups : List String → List (List String)
   | l :: b :: rest => if b.startsWith "cblocker " then [l, b] :: coefGroups rest else [l] :: coefGroups (b :: rest)
   | ls => ls.map ([·])
 
-/-- `s`'s report with each coefficient `w` certifies and `s` does not uncertified by `why`: `w` is the same solve with
-    the substituted values read as sent (`Cert.substitution`), so the coefficient rests on one of them. -/
+/-- `s`'s report with each coefficient it leaves uncertified read off `w`, the same solve with the substituted values
+    read as sent (`Cert.substitution`): uncertified by `why` where `w` certifies it (it rests on a substituted value),
+    else by `w`'s rejection (the one left with every value as sent). -/
 def substituted (s w : Solved) (why : Rejection) : List String :=
   let w := w.guarded
-  let lost := fun (e : Option Rejection) (f : Option Rejection) => if e.isSome && f.isNone then some why else e
+  let lost := fun (e f : Option Rejection) => if e.isNone then e else f.elim (some why) some
   let s := { s with steps := (s.steps.zip w.steps).map (fun ((t, e), (_, f)) => (t, lost e f)),
                     ubs := (s.ubs.zip w.ubs).map fun (e, f) => lost e f,
                     pins := (s.pins.zip w.pins).map fun ((i, e), (_, f)) => (i, match e, f with
                       | .error _, .ok _ => .error why
-                      | _, _ => e) }
+                      | .error _, .error g => .error g
+                      | .ok h, _ => .ok h) }
   report s fun own => ((s.cert.coefs.zip (coefGroups own)).zip (coefGroups (coefReport w []))).flatMap
-    fun (((kind, p, _), mine), theirs) => if mine.length == 2 && theirs.length == 1 then rejectedLines kind p why else mine
+    fun (((kind, p, _), mine), theirs) =>
+      if mine.length == 1 then mine else if theirs.length == 1 then rejectedLines kind p why else theirs
 
 /-- The certificate a block's checks run on: its forward master-theorem mask (`withLimit`), then its attained updates. -/
 def prepare (c : Cert) : Cert × Lift :=
