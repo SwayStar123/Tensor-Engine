@@ -1469,6 +1469,14 @@ theorem ev_gvar (hwf : p.Wf) {j m kk : Nat} {tr : Bool} {e : Expr}
   · simp only [hF, decide_false, ite_false, Bool.false_eq_true, Ops.linear_apply, blk]
     rfl
 
+theorem ite_pure_ok {α : Type} {c : Prop} [Decidable c] {x y : α} {b : Except Refusal α}
+    (h : (if c then pure x else b) = .ok y) : (c ∧ x = y) ∨ (¬c ∧ b = .ok y) := by
+  by_cases hc : c
+  · rw [if_pos hc] at h
+    exact Or.inl ⟨hc, by simpa using h⟩
+  · rw [if_neg hc] at h
+    exact Or.inr ⟨hc, h⟩
+
 theorem block_ok {C : Ctx} {ls args : List Nat} {a lf w : Nat} {band : Bool} {q : String} {o b : Nat}
     (h : C.block ls args a lf w band = .ok (q, o, b)) :
     C.g.param = some q ∧ Protocol.str C.g.fields "law" "-" = "gaussian" ∧ (args = [a, lf] ∨ args = [lf, a]) ∧
@@ -1484,9 +1492,8 @@ theorem block_ok {C : Ctx} {ls args : List Nat} {a lf w : Nat} {band : Bool} {q 
   next o' b' a' hf =>
     split at h
     next ls' hnd hv =>
-      split at h
-      next hc =>
-        obtain ⟨rfl, rfl, rfl⟩ : q' = q ∧ o' = o ∧ b' = b := by simpa using h
+      rcases ite_pure_ok h with ⟨hc, hx⟩ | ⟨-, h⟩
+      · obtain ⟨rfl, rfl, rfl⟩ : q' = q ∧ o' = o ∧ b' = b := by simpa using hx
         simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.and_true, Ctx.law] at hc
         obtain ⟨⟨⟨⟨⟨hlaw, hargs⟩, rfl⟩, hshape⟩, hjoin⟩, -⟩ := hc
         simp only [Ctx.joined, List.all_eq_true, List.contains_iff_mem] at hjoin
