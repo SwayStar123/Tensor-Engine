@@ -36,6 +36,7 @@ import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Shift
+import TensorEngine.Proofs.Core.SignedReads
 import TensorEngine.Proofs.Core.SlotPolynomial
 import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
@@ -54,6 +55,7 @@ import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms SignedReads.cancelled_sound
 #print axioms Projection.place_sound
 #print axioms Projection.paired_sound
 #print axioms AxisImage.coverage

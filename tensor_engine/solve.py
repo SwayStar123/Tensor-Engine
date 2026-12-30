@@ -11163,9 +11163,9 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                     parts.setdefault((t, a), []).extend([cx] if gains is None else [cx + gain for gain in gains])
     for t in graph.tensors.values():
         if t.producer is None:
-            grad[t] = mono_max(contributions[t])
+            grad[t] = None if t.name in ignored else mono_max(contributions[t])
             for a in axes(t):
-                found = parts.get((t, a), [])
+                found = [] if t.name in ignored else parts.get((t, a), [])
                 centered[(t, a)] = mono_max(found) if found else None
     return grad, centered, reads
 

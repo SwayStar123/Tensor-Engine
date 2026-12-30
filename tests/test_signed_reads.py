@@ -62,3 +62,41 @@ def test_surviving_broadcast_keeps_its_conditional_gradient(read, rows):
     d = derive_for(graph, ADAM)
     assert d.params["W.weight"].grad == Mono() and d.params["W.weight"].mu is not None
     assert "consumer-sum noncancellation" in {s.name for s in d.param_stated["W.weight"]}
+
+
+def test_without_core_no_signed_cut(monkeypatch):
+    from tensor_engine import onset, rule_memo
+    from tensor_engine.defn.signed_reads import cancelled
+
+    graph, _ = example(antisymmetric)
+    monkeypatch.setattr(core, "_LIB", None)
+    with rule_memo.scope(fresh=True):
+        assert not cancelled(graph)
+        assert "W.weight" not in onset.loss_ignored(graph)
+        assert not solve.position_reads(graph)[0][graph.tensors["W.weight"]].unread
+
+
+def test_symmetric_sum_on_a_shared_dag_and_independent_boundary():
+    """2**25 paths, no singleton axis. Cutting a summand or seeding the sum independently breaks cancellation."""
+    from tensor_engine import Graph
+    from tensor_engine.defn.signed_reads import cancelled
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+    x.layout = y.layout = ("batch", 4, 4, d)
+
+    def transpose(t):
+        return g.reshape(t, (d,), t.name + "_T", order=(0, 2, 1, 3))
+
+    a = x
+    for i in range(25):
+        a = g.add(a, a, f"double{i}")
+    sym = g.add(a, transpose(a), "sym")
+    z = g.add(y, sym, "z")
+    g.loss(g.add(z, g.scale(transpose(z), Mono(), base_factor=-1), "out"), MSE)
+    dead = cancelled(g)
+    assert x in dead and y not in dead and sym not in dead
+    assert x not in cancelled(g, frozenset({(id(sym.producer), 1)}))
+    g.loss(z, MSE)
+    assert x not in cancelled(g)

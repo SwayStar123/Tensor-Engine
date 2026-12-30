@@ -40,7 +40,7 @@ from .exponents import ONE, Mono, Scale, exact_key, is_envelope, is_mono, mono_m
 from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
+from .primitives.base import (ALL, ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
                               pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, BoxDiverges, DerivationError,
@@ -307,6 +307,8 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
     its normalising moment above its eps; ``finite``, ``every``: as `invariant_params`'. ``exact``: without the
     rescaling kinds an op derives on a slot its `Rescaling.stated` covers (a floored norm's `SCALE`), so nothing rests
     on a statement but the loss's own."""
+    from .defn.signed_reads import cancelled
+    independent = cancelled(graph)
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     relies: dict[str, dict[Stated, None]] = {t.name: {} for t in graph.tensors.values()}
@@ -320,7 +322,7 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
     null_uses: set[str] = set()
     reliance: dict[str, dict[Stated, None]] = {}
     for op in reversed(graph.ops):
-        out = _joined(uses[op.output.name])
+        out = ALL if op.output in independent else _joined(uses[op.output.name])
         kinds_of[op.output.name] = out
         operands, own = (
             [of(op).operand_invariances(op, o, [copies.get(t.name, frozenset()) for t in op.inputs])
@@ -350,7 +352,7 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
             if invariant:
                 null_uses.add(op.output.name)
     for name, kinds in uses.items():
-        kinds_of.setdefault(name, _joined(kinds))
+        kinds_of.setdefault(name, ALL if graph.tensors[name] in independent else _joined(kinds))
     return Invariances(kinds_of, null, frozenset(null_uses), reliance, relies)
 
 
@@ -643,6 +645,8 @@ def _live_gradients(graph: Graph, values: dict, pzero: dict[str, bool], null: fr
             gzero[t.name] = gzero[t.name] and flag
         if gets_gradient(op, param_zero) and op.output.name not in null:
             live.add(op.param.name)
+    for name in ignored:
+        gzero[name] = True
     return live, gzero
 
 

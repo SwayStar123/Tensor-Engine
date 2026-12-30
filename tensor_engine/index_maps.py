@@ -1032,7 +1032,9 @@ def token_reads(graph: Graph, cut, edges: dict) -> frozenset:
 
 
 def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list, varied=True) -> tuple[dict, dict]:
+    from .defn.signed_reads import cancelled
     from .primitives import of
+    dead = cancelled(graph, cut)
     declarations = {op.output: of(op).index_map(op) for op in graph.ops}
     track = core.available() and any(d.mask is not None for d in declarations.values())
     if track:
@@ -1055,6 +1057,8 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
     def pull(op, out):
         from .defn.reads import with_siblings
         y = op.output
+        if y in dead:
+            return [NONE] * len(op.inputs)
         maps = list(with_siblings(op, spans, declarations[y].inputs))
         managed = set()      # the inputs whose row analysis (`_demand`) governs them: reading a mask's rows
         if track and not out.unread:
@@ -1079,4 +1083,6 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
         return found
     seeds = {t: seed(t) for t in graph.loss_inputs}
     name = "eventually" if at is EVENTUALLY else f"from {at}"
-    return dataflow.backward(graph, f"index reads {name} varied={varied}", seeds, pull, join, NONE, cut)
+    values, edges = dataflow.backward(graph, f"index reads {name} varied={varied}", seeds, pull, join, NONE, cut)
+    # A cancelled total does not imply its individual consumers did not read it.
+    return values | dict.fromkeys(dead, NONE), edges

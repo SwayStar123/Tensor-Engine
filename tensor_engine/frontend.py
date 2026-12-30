@@ -470,7 +470,7 @@ POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_
 LAYOUT_NAMES = frozenset({
     "reshape", "view", "flatten", "unsqueeze", "mean", "sum", "amax", "getitem", "softmax", "permute", "transpose",
     "movedim", "size", "sym_size.int", "getattr", "get_attribute", "t", "unfold", "matmul", "expand", "repeat",
-    "repeat_interleave", "roll", "cumsum", "cumprod", *VALUE_FREE, "chunk", "split", "tensor_split", "unbind", "cos",
+    "repeat_interleave", "roll", "flip", "cumsum", "cumprod", *VALUE_FREE, "chunk", "split", "tensor_split", "unbind", "cos",
     "neg", "clone", "detach", "pow", "square", "rsqrt", "log", "index_select", "masked_fill", "where", "unflatten"})
 LAYOUT_TARGETS = (*POOL_FUNCTIONS, F.group_norm, F.scaled_dot_product_attention, torch.cat)
 LAYOUT_KEYS = frozenset({*ARITHMETIC, *SEGMENT_SUMS})
@@ -7614,6 +7614,15 @@ class _Builder:
             return self.spatial_pad(n1, args[0])
         if _is_interpolate_target(t):
             return self.spatial_interpolate(n1, args[0])
+        if t in (torch.flip, "flip"):
+            x = args[0]
+            values = (self.literal(n1, 1, "dims") if len(n1.args) <= 2 else
+                      zip(*(self.literal(n1, i) for i in range(1, len(n1.args))), strict=True))
+            options = [tuple(v) if isinstance(v, (tuple, list)) else (v,) for v in values]
+            if not isinstance(x, Value) or x.kind != "float" or any(v != options[0] for v in options):
+                raise FrontendError(f"{n1.name}: flip requires floating entries and fixed axes")
+            dims = tuple(self.along(n1, x, dim, "flip") for dim in options[0])
+            return self.permuted_entries(n1, n1.args[0], x, ("flip", dims), n1.name)
         if t in (torch.roll, "roll"):
             return self.roll(n1, args[0])
         if t in (torch.cumsum, torch.cumprod, "cumsum", "cumprod"):
@@ -8106,17 +8115,17 @@ class _Builder:
         if x.kind != "float":
             raise FrontendError(f"{n.name}: roll of a {x.kind} value ({x.encoding} encoding for ids) is not "
                                 "supported")
-        return self.rolled_entries(n, n.args[0], x, shifts, dims, n.name)
+        return self.permuted_entries(n, n.args[0], x, ("roll", shifts, dims), n.name)
 
-    def rolled_entries(self, n, source, x: Value, shifts: tuple, dims: tuple, name: str) -> Value:
-        """``x`` (the value of FX node ``source``) rolled by ``shifts`` along its axes ``dims``."""
+    def permuted_entries(self, n, source, x: Value, transform: tuple, name: str) -> Value:
+        """``x`` (the value of FX node ``source``) permuted along fixed physical axes."""
         if x.physical_axes is None:
             x = self.materialize_layout(n, x, source, force=True, suffix="_source")
         if "batch" not in x.physical_axes:
-            raise FrontendError(f"{n.name}: a roll of a value with no batch axis (axes {x.physical_axes}) is not "
+            raise FrontendError(f"{n.name}: a {transform[0]} of a value with no batch axis (axes {x.physical_axes}) is not "
                                 "supported")
         input_shape = tuple(self.physical_shape(source, x.axes))
-        output = self.g.spatial_transform(x.tensor, name, ("roll", shifts, dims), input_shape=input_shape,
+        output = self.g.spatial_transform(x.tensor, name, transform, input_shape=input_shape,
                                           input_sizes=self.shapes(source)[0])
         output.producer.attrs.update(physical_shape=input_shape, source_batch_axis=x.physical_axes.index("batch"))
         return replace(x, tensor=output)
@@ -8133,7 +8142,7 @@ class _Builder:
             raise FrontendError(f"{n.name}: rolled token ids are read only by an embedding lookup (its rows rolled), "
                                 f"not by {op_key(n) or n.target}")
         for k, (shifts, dims) in enumerate(rolls):
-            value = self.rolled_entries(n, n, value, shifts, dims, f"{n.name}_roll{k}")
+            value = self.permuted_entries(n, n, value, ("roll", shifts, dims), f"{n.name}_roll{k}")
         return value
 
     @staticmethod
