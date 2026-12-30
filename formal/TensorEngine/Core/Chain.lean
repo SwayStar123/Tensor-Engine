@@ -79,7 +79,7 @@ def Solved.stepRead (s : Solved) (rs : List Replay) (solve : List Source) (gain 
   s.relabelled gain (pinReads s.cert s.splits k) (readsOf s.cert rs solve k s.splits t)
 
 /-- The report: each certified read relabelled by the backward route (`Solved.relabelled`), then the step coefficients
-    (`stepLines`). -/
+    (`stepLines`) and the optimizer bindings (`Optim.bindLines`). -/
 def report (s : Solved) : List String :=
   let rs := replays s.cert
   let t := lazyThunk s.cert rs
@@ -87,7 +87,7 @@ def report (s : Solved) : List String :=
   let gain := s.gain rs solve t
   s.lines (covered s.cert rs) (fun k => s.stepRead rs solve gain k t)
     (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j s.splits t)) ++
-    stepLines s solve
+    stepLines s solve ++ Optim.bindLines s.cert
 
 /-- The certificate a block's checks run on: its forward master-theorem mask (`withLimit`), then its attained updates. -/
 def prepare (c : Cert) : Cert × Lift :=

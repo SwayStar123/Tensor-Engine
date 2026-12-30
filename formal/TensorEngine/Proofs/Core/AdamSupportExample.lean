@@ -21,7 +21,7 @@ private def rms (input name : String) : String :=
       "1 1 n1 2 1 n1 2 9 _ _ mean b _ _ _ p _")
 
 private def gain (name : String) : List String :=
-  ["xf " ++ name ++ " elementwise", "sx " ++ name ++ " adam_step_bound adam_damping 1 0 0 0",
+  ["xf " ++ name ++ " normalised entry 1 1 0", "sx " ++ name ++ " adam_step_bound adam_damping 1 0 0 0",
    "coef lr " ++ name ++ " 0", "coef eps " ++ name ++ " -1", "coef wd " ++ name ++ " 0"]
 
 -- Exercise non-unit coefficients, residual addition and two trainable gains.

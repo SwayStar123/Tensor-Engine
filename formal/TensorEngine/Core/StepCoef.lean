@@ -17,11 +17,12 @@
    gate and that the lines do not depend on the minima's coordinates, not `rowRun`'s checks). Trusted beside the checker's (`Core/Cert.lean`): the rows
    are the generated rules' (the engine's refinements of them are not rebuilt: where one moves a value the coefficient
    is uncertified), the `sx` readings' damping and flags are the transforms' (`readingOf` checks the entry against
-   `xf`), the seeds the objectives'. `Rules/Step.lean` is a hand-written second source of the optimizer's step rules.
+   `xf`, whose descriptor the optimizer witness binds: `Core/OptimBind.lean`), the seeds the objectives'. `Rules/Step.lean` is a hand-written second source of the optimizer's step rules.
    Lean core only. -/
 import TensorEngine.Core.AdamCredit
 import TensorEngine.Core.Cert
 import TensorEngine.Core.MaxPlus
+import TensorEngine.Core.OptimBind
 import TensorEngine.Core.Pins
 
 namespace TensorEngine.Core.Cert
@@ -328,15 +329,17 @@ def stepRule (c : Cert) (p : String) (claims : List String) (rule : Exp → Exce
          premises := ((← stepRests c p claims) ++ base.premises ++ g.premises).eraseDups,
          vars := (base.vars ++ g.vars).eraseDups, ops := (uses ++ base.ops ++ g.ops).eraseDups }
 
-/-- The power of the stored gradient a step of transform descriptor `d` reads (`Structure.Desc`): a plain step is
-    linear in it, an entrywise normalised one scale-invariant; none: a descriptor the step rules do not rebuild. -/
+/-- The power of the stored gradient a step of transform descriptor `d` reads (`Structure.Desc`): SGD's is linear in
+    it whatever its momentum, an entrywise normalised one scale-invariant; none: a descriptor the step rules do not
+    rebuild (a wrapped step's is its own). -/
 def entryPower : Structure.Desc → Option Rat
-  | .plain => some 1
-  | .elementwise => some 0
+  | .plain | .momentum _ => some 1
+  | .elementwise | .normalised .. => some 0
   | _ => none
 
 /-- Parameter `p`'s step reading, one the rules rebuild, cross-checked against its transform descriptor (`xf`): the
-    entry claim reads the stored gradient at the descriptor's power. Its damping and flags are trusted as stated. -/
+    entry claim reads the stored gradient at the descriptor's power, and the descriptor is bound to the executed
+    optimizer at the stated coefficients (`Optim.bindingOf`). Its damping and flags are trusted as stated. -/
 def readingOf (c : Cert) (p : String) : Checked Rules.Step.Reading := do
   let some r := c.sxs.lookup p | throw (unbuilt s!"no step reading of {p}")
   if r.relative then throw (unbuilt s!"{p}'s step is per unit of its weight's scale, which the rules do not rebuild")
@@ -345,6 +348,7 @@ def readingOf (c : Cert) (p : String) : Checked Rules.Step.Reading := do
   let probe ← (Rules.Step.entry r [(gradAxis, 1)]).mapError unbuilt
   if probe.get gradAxis != power then
     throw ⟨"step reading", s!"{p}'s step reading enters at gradient power {probe.get gradAxis}, its transform at {power}"⟩
+  if let .error why := Optim.bindingOf c p then throw ⟨"optimizer witness", s!"{p}'s optimizer is not bound: {why}"⟩
   pure r
 
 /-- Parameter `p`'s lr exponent (`Step.lr`) at its update's value. -/
@@ -400,9 +404,12 @@ def epsOf (c : Cert) (grad : Checked Derived) (other : Unit → Checked Derived)
     | none => throw "undamped") sized { value := 0 }
   pure { d with runRead := r.epsSized }
 
-/-- Parameter `p`'s weight-decay exponent (`Step.weightDecay`) at its lr. -/
+/-- Parameter `p`'s weight-decay exponent (`Step.weightDecay`) at its lr: decay applied to the weight, as its witness
+    executes it. -/
 def wdOf (c : Cert) (grad : Checked Derived) (p : String) : Checked Derived := do
   let lr ← lrOf c grad p
+  if (Optim.bindingOf c p).toOption.any (·.l2) then
+    throw (unbuilt s!"{p}'s decay is added to its gradient (L2), which the decay rule does not read")
   stepRule c p [Claims.WEIGHT_DECAY_EQUILIBRIUM.name] (fun _ => Rules.Step.weightDecay (c.along lr.value)) grad lr
 
 /-- Coefficient `kind` of parameter `p`, re-derived. -/

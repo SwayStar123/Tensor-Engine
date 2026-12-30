@@ -11,13 +11,15 @@ namespace TensorEngine.Core.Structure
 
 open TensorEngine.Rules
 
-/-- The structure table (`calculus.Transform.structure`): an orthogonalised step of rank one aligned, of more
-    directions flat; SOAP flat two-sided off rank one, aligned unblocked in the gradient's own eigenbases, else
+/-- The structure table (`calculus.Transform.structure`): SGD aligned in every momentum form; an entrywise sign-like
+    step sign; an orthogonalised step of rank one aligned, of more directions flat; SOAP flat two-sided off rank one, aligned unblocked in the gradient's own eigenbases, else
     sign-like; the balanced step aligned at rank one from 2k + 3 normalisations, else flat at rank one, sign-like on
-    more terms. -/
+    more terms; a wrapped step its inner's. -/
 inductive Spec : Desc → Kind → Prop
   | plain : Spec .plain .aligned
+  | momentum (f : Momentum) : Spec (.momentum f) .aligned
   | elementwise : Spec .elementwise .sign
+  | normalised (m : Moment) (p : Nat) (d a : Bool) : Spec (.normalised m p d a) .sign
   | spectralOne : Spec (.spectral Cap.one) .aligned
   | spectralFlat (cap : Cap) : cap ≠ Cap.one → Spec (.spectral cap) .flat
   | rotatedFlat (sl sr : Rat) (b : Bool) (cap : Cap) : cap ≠ Cap.one → Spec (.rotated true true sl sr b cap) .flat
@@ -33,6 +35,7 @@ inductive Spec : Desc → Kind → Prop
   /-- Under the stated rank-one premise: the step has rank one. -/
   | balancedRank (n : Nat) : (∀ k, n ≠ 2 * k + 3) → balanced_diagonal_step_rank_at_most_gradient_rank →
       Spec (.balanced true n) .flat
+  | wrapped (d : Desc) (k : Kind) : Spec d k → Spec (.wrapped d) k
 
 theorem signOuter_iff (n : Nat) : signOuter n = true ↔ ∃ k, n = 2 * k + 3 := by
   unfold signOuter signIterations
@@ -45,7 +48,10 @@ theorem signOuter_iff (n : Nat) : signOuter n = true ↔ ∃ k, n = 2 * k + 3 :=
 
 theorem Desc.decide_sound : ∀ d : Desc, Spec d d.decide
   | .plain => .plain
+  | .momentum f => .momentum f
   | .elementwise => .elementwise
+  | .normalised m p d a => .normalised m p d a
+  | .wrapped d => by simpa [Desc.decide] using Spec.wrapped d _ (Desc.decide_sound d)
   | .spectral cap => by
     by_cases h : cap = Cap.one
     · subst h
@@ -80,8 +86,9 @@ theorem Desc.decide_sound : ∀ d : Desc, Spec d d.decide
 
 /-- `Spec` relates a descriptor to one structure only, `decide`'s. -/
 theorem Spec.deterministic {d : Desc} {k : Kind} (h : Spec d k) : d.decide = k := by
-  cases h with
-  | plain | elementwise | spectralOne | balancedSign => rfl
+  induction h with
+  | plain | momentum | elementwise | normalised | spectralOne | balancedSign => rfl
+  | wrapped d k _ ih => simpa [Desc.decide] using ih
   | spectralFlat cap hc => simp [Desc.decide, hc]
   | rotatedFlat sl sr b cap hc => simp [Desc.decide, Structure.rotatedFlat, hc]
   | rotatedUnit => simp [Desc.decide, Structure.rotatedFlat, ownEigenbases]
