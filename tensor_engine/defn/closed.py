@@ -19,7 +19,8 @@ def fold_closed(root):
     """The core reads the original DAG. Opaque sites include all labelled and context-dependent leaves."""
     from .regions import validate_inputs
     nodes = term.walk(root, auxiliary=True)
-    if not core.available() or not any(map(_unary, nodes)):
+    # Protocol.countLimit: DAG width, unlike nesting depth, can exhaust the recursive wire parser.
+    if not core.available() or len(nodes) > 256 or not any(map(_unary, nodes)):
         return root
     validate_inputs(root)
     ids = {n: i for i, n in enumerate(nodes)}
