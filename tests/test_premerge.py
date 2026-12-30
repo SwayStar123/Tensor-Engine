@@ -205,7 +205,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
                                            f"def test_run(monkeypatch): probe({mode!r}, monkeypatch)\n")
     for case in ("invalidations", "forked", "root_change", "library_reader", "opposite",
                  "replacements", "load_helper", "use_helper", "conflict", "moved_owner", "build_child_errors",
-                 "returned_child", "factory", "factory_before_restore", "aliases"):
+                 "returned_child", "factory", "factory_before_restore", "aliases", "spellings"):
         (suite / f"test_{case}.py").write_text(f"from tests.plants.map_mode import {case} as test_{case}\n")
 
     setup = ("from tests.plants import map_mode as m\nfolder = m.tempfile.TemporaryDirectory(dir=m.read_stamp.REPO)\n"
@@ -351,7 +351,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
                 modes[:3] + [suite / f"test_{part}.py" for part in
                              ("by_path", "relative", "machinery", "scope", "before", "after", "opposite", "late_alias", "load_helper", "use_helper", "override")])
-    rest = ("aliases", "returned_child", "factory_before_restore", "factory", "moved_owner", "replacements", "invalidations", "forked",
+    rest = ("spellings", "aliases", "returned_child", "factory_before_restore", "factory", "moved_owner", "replacements", "invalidations", "forked",
             "root_change", "library_reader", "key", "prefix", "resident", "disk", "import", "unknown", "threaded",
             "scoped", "delegated", "raw", "lifetime", "retain", "conflict", "build_child_errors", "patch", "unpatched")
     units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py" for name in rest]))

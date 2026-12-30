@@ -832,6 +832,8 @@ def _snapshot(*, detect_only=False):
 def _contents(value):
     """Shallow membership, preserving order and weak semantics without assuming a subclass constructor."""
     cls = type(value)
+    if issubclass(cls, weakref.WeakSet):
+        return weakref.WeakSet(value)
     if issubclass(cls, weakref.WeakKeyDictionary):
         return weakref.WeakKeyDictionary(value)
     if issubclass(cls, weakref.WeakValueDictionary):
@@ -876,7 +878,7 @@ def _reset() -> None:
                 space[key].clear()
                 if isinstance(copy, list):
                     space[key].extend(copy)
-                elif isinstance(copy, set):
+                elif isinstance(copy, (set, weakref.WeakSet)):
                     for value in copy:
                         space[key].add(value)
                 else:

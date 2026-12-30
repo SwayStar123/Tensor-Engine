@@ -94,7 +94,8 @@ def probe(mode, monkeypatch):
 
 
 def read(path):
-    return path.read_text()
+    with open(os.fsencode(path), "rb") as file:
+        return file.read().decode()
 
 
 def child_read(path):
@@ -316,7 +317,7 @@ def populate(data):
 def from_disk(data, root):
     data.path.with_name("__pycache__").mkdir()     # avoid modifying the listed directory on import
     data.path.with_name("list_builder.py").write_text(
-        "import os\nnames = os.listdir(os.path.dirname(__file__))\n"
+        "import os\nos.chdir(os.path.dirname(__file__))\nnames = os.listdir()\n"
         "def listing(directory): return ' '.join(names).encode()\n")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(disk_cache, "ROOT", root)
@@ -803,3 +804,29 @@ def list_hit(root, monkeypatch, path):
     path.with_name("added").touch()
     assert "added" in shared(path.parent)
     path.with_name("added").unlink()
+
+
+def implicit():
+    implicit.calls += 1
+    with os.scandir() as entries:
+        return sorted(item.name for item in entries)
+
+
+def byte_names():
+    return sorted(os.listdir(b"."))
+
+
+def spellings(tmp_path, monkeypatch):
+    from tests import map_mode
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    implicit.calls = 0
+    with tempfile.TemporaryDirectory(dir=read_stamp.REPO) as folder, monkeypatch.context() as change:
+        change.chdir(folder)
+        scan, names = derive_cache.wrap(implicit), derive_cache.wrap(byte_names)
+        assert scan() == names() == []
+        assert scan() == names() == [] and implicit.calls == 1
+        assert len(list(tmp_path.rglob("*.pkl"))) == 2
+        assert Path(folder).relative_to(read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads
+        Path("added").touch()
+        assert scan() == ["added"] and names() == [b"added"]

@@ -30,7 +30,7 @@ _observed: dict[str, str] = {}     # absolute path -> digest when read in a buil
 EVENTS = frozenset({"open", "os.listdir", "os.scandir", "ctypes.dlopen", "os.exec", "subprocess.Popen",
                     "os.posix_spawn"})
 REPO = Path(__file__).resolve().parents[1]
-WRITING = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
+WRITING = os.O_WRONLY | os.O_TRUNC
 _files: set[str] = set()
 _versions: dict[str, str] = {}      # merged in from the entries a process read (`merge`)
 _digests: dict[tuple, str] = {}
@@ -61,23 +61,36 @@ def _record(event: str, args: tuple) -> None:
     if event not in EVENTS or not args or _own.get():
         return
     path = args[0]
-    if event == "subprocess.Popen":
-        if path is None and isinstance(args[1], (list, tuple)) and args[1]:
-            path = args[1][0]
-        if isinstance(path, (str, os.PathLike)) and os.sep in os.fspath(path):
-            path = os.path.join(args[2] or "", path)     # relative to the child's working directory
-        else:
-            return      # (a program found on PATH, a shell command line)
-    if not isinstance(path, (str, os.PathLike)):
-        return      # (a descriptor, dlopen of the process itself)
     if event == "open":
         mode, flags = args[1], args[2]
-        if (set(mode) & set("wax") if isinstance(mode, str) else flags & WRITING):
+        if (set(mode) & set("wax") and "+" not in mode if isinstance(mode, str) else flags & WRITING):
             return
-    elif event in ("os.listdir", "os.scandir"):
-        if _by_import_machinery(path):
+    if event == "subprocess.Popen" and path is None and isinstance(args[1], (list, tuple)) and args[1]:
+        path = args[1][0]
+    if path is None and event in ("os.listdir", "os.scandir"):
+        path = "."
+    if isinstance(path, int):
+        # A descriptor may have been opened before this recording. In particular os.listdir and
+        # os.scandir accept a directory fd. Do not treat it as a stable argument across processes.
+        try:
+            path = os.readlink(f"/proc/self/fd/{path}")
+        except OSError:
+            _complete = False
+            sys.audit("tests.read_stamp.uncertain")
             return
-    elif event not in ("ctypes.dlopen", "subprocess.Popen", "os.exec", "os.posix_spawn"):
+        if not os.path.isabs(path):
+            return     # a pipe or socket
+        if path.startswith((_root or str(REPO)) + os.sep) or path == (_root or str(REPO)):
+            _complete = False
+            sys.audit("tests.read_stamp.uncertain")
+    if not isinstance(path, (str, bytes, os.PathLike)):
+        return     # dlopen of the process itself
+    path = os.fsdecode(path)
+    if event == "subprocess.Popen":
+        if os.sep not in path:
+            return     # a program found on PATH, a shell command line
+        path = os.path.join(os.fsdecode(args[2] or ""), path)
+    if event in ("os.listdir", "os.scandir") and _by_import_machinery(path):
         return
     # abspath normalizes ".." lexically, before symlinks are traversed. Credit the actual
     # filesystem target and refuse to certify a route whose parents could change its meaning.
@@ -210,7 +223,7 @@ def _digest(path: Path) -> str:
         try:
             if stat.S_ISDIR(status.st_mode):
                 names = sorted(name for name in os.listdir(path) if name != "__pycache__" and not name.startswith("."))
-                digest = hashlib.sha256("\0".join(names).encode())
+                digest = hashlib.sha256(os.fsencode("\0".join(names)))
             else:
                 digest = hashlib.sha256(path.read_bytes())
             _digests[key] = f"{kind}:{target}:{digest.hexdigest()}"

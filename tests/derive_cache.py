@@ -405,7 +405,7 @@ def wrap(original):
             return original(*args, **kwargs)
         folder = root / "derive_cache" / run[0]
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        key = hashlib.sha256(blob).hexdigest()
+        key = hashlib.sha256(blob + os.fsencode(os.getcwd())).hexdigest()
         path = folder / f"{key}.pkl"
         with filelock.FileLock(f"{path}.lock"):
             if (hit := _load(path, arguments)) is not None:
