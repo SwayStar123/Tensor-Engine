@@ -175,9 +175,14 @@ class SetAt(float):
 
 
 def _ratios_differ(now: Mapping[str, float], then: Mapping[str, float]) -> bool:
-    """Whether two ratio tables move an axis differently; an axis one table does not name is not moved there (ratio 1)."""
-    return any(now[axis] != then[axis] if axis in now and axis in then else {**now, **then}[axis] != 1
-               for axis in {*now, *then})
+    """Whether two ratio tables move some axis differently."""
+    for axis in {*now, *then}:
+        if axis in now and axis in then:
+            if now[axis] != then[axis]:
+                return True
+        elif (now[axis] if axis in now else then[axis]) != 1:     # an unnamed axis did not move: its ratio is 1
+            return True
+    return False
 
 
 def _unset_markers(traced, ratios, values: Mapping[str, float]) -> str:
