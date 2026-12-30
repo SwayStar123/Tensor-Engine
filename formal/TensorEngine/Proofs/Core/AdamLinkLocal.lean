@@ -180,7 +180,7 @@ theorem Program.local (p : Program k f t) (he : Uses f ε) (τ : ℝ)
     case pow ha hb =>
       obtain ⟨u,hu⟩ := (args _ (Or.inl rfl)).fixed (by cases h : p.grade _ <;> simp_all [Grade.pos,Grade.fixed])
       obtain ⟨v,hv⟩ := (args _ (Or.inr rfl)).fixed hb
-      exact ⟨u ^ v,fun w => by simp [hu w,hv w]⟩
+      exact ⟨u ^ v,fun w => by simp [Fn.ofName,Fn.apply,Fn.partial,List.zipIdx,hu w,hv w]⟩
     case sin ha =>
       obtain ⟨u,hu⟩ := (args _ rfl).fixed ha
       exact ⟨Real.sin u,fun w => by simp [Fn.ofName,Fn.apply,Fn.partial,List.zipIdx,hu w]⟩
