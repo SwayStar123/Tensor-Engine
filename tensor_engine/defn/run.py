@@ -30,8 +30,17 @@ class _Value:
         return "".join(names[lab][:n] for lab, n in self.axes)
 
 
+def float_work(x):
+    """Match kernels that accumulate half-precision inputs in float."""
+    import torch
+    return x.float() if x.dtype in (torch.float16, torch.bfloat16) else x
+
+
 def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):
     """A derivative reads its free Slot from seed, not from a broadcast buffer."""
+    if defn.float_work:
+        x, = xs
+        xs = [float_work(x)]
     interp = _Interpreter(op, xs, w, ctx, seed=seed)
     nodes = walk(defn.out)
     # Shape witnesses may be the only reference to an inactive sibling of a broadcast.
@@ -47,7 +56,8 @@ def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):
     if not any(isinstance(t, Rec) for t in nodes):
         for t in nodes:
             interp.value(t)
-    return interp.value(defn.out).tensor
+    result = interp.value(defn.out).tensor
+    return result.to(x.dtype) if defn.float_work else result
 
 
 def node_value(out: Term, t: Term, op, xs: list, w, ctx):

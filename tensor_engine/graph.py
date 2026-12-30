@@ -557,7 +557,8 @@ class Graph:
         """
         from .defn.rules import read
         from .defn.program import require
-        require(definition.executes_as is None, definition.out, "a correspondence proof for an external kernel")
+        require(definition.executes_as is None and not definition.float_work, definition.out,
+                "a correspondence proof for an external kernel or precision policy")
         return read(definition.out).bind(self, inputs, name, factor)
 
     def downstream_tensors(self, tensors) -> list[Tensor]:

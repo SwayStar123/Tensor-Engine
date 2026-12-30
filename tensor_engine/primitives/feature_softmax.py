@@ -26,7 +26,7 @@ from .. import core, provenance, rulelang
 from ..assumptions import KEY_COUNT_SCORE_RATE, SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..defn import rows, scalar, term
-from ..defn.memo import term_for
+from ..defn.memo import dependent, term_for
 from ..exponents import ONE, is_mono
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import OpBound, const, extent
@@ -111,8 +111,9 @@ class FeatureSoftmax(Primitive):
                     raise DerivationError("block softmax requires its declared physical extents")
                 end = tuple(range(-len(over.axes), 0))
                 block = xs[0].movedim(over.axes, end)
-                weights = torch.softmax(block.flatten(end[0]), dim=-1)
-                return weights.reshape_as(block).movedim(end, over.axes)
+                from ..defn.run import float_work
+                weights = torch.softmax(float_work(block.flatten(end[0])), dim=-1)
+                return weights.to(block.dtype).reshape_as(block).movedim(end, over.axes)
             if "groups" not in op.attrs:
                 return torch.softmax(xs[0], dim=-1)
             x = xs[0].movedim(axis, -1)
@@ -123,7 +124,7 @@ class FeatureSoftmax(Primitive):
 
         # One product count, still subject to the upstream sum restriction on every ray.
         restricted = ((out.args[1], 0),) if isinstance(over, Reduction) else ()
-        definition = term.Defn(out, execute, fixed_sums_of=restricted)
+        definition = term.Defn(out, execute, fixed_sums_of=restricted, float_work=isinstance(over, Reduction))
         if isinstance(over, Reduction):
             _verified_row(op, definition)
         return definition
@@ -210,8 +211,11 @@ class FeatureSoftmax(Primitive):
         return [passes(out) | kinds]
 
     def _rules(self, op):
-        if isinstance(_over(op), Reduction):
+        over = _over(op)
+        if isinstance(over, Reduction):
             _verified_row(op, term_for(self, op))
+            x, = op.inputs
+            _check_growth(x, over, op.output.name)
         return super()._rules(op)
 
     def local_along(self, op, dim, index):
@@ -437,9 +441,14 @@ def block(graph, x, name, row):
     return _build(graph, x, over, name, row=row)
 
 
-def _build(graph, x, over, name, **attrs):
+@dependent
+def _check_growth(x, over, name):
     if joint := joint_growth(x, over):
         raise DerivationError(f"feature_softmax {name}: a softmax over {over} is not validated: {joint}")
+
+
+def _build(graph, x, over, name, **attrs):
+    _check_growth(x, over, name)
     return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=over, **attrs)
 
 

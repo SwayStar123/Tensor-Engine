@@ -533,6 +533,7 @@ class Defn:
     tape_layout: bool = False   # lowering converts physical axes to the TP tape layout
     domain: tuple[Ix, ...] = ()  # index requirements retained after simplifying the value
     fixed_sums_of: tuple[tuple[Term, int], ...] = ()  # (growing reduction, input needing fixed upstream sums)
+    float_work: bool = False   # unary activation kernel: work in at least float32 and round the output back
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,

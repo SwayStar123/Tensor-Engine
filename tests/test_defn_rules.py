@@ -513,6 +513,23 @@ def test_block_softmax_declares_the_stable_row_even_for_extreme_bare_logits():
     torch.testing.assert_close(model, actual)
     torch.testing.assert_close(torch.autograd.grad(model, z, seed)[0], torch.autograd.grad(actual, z, seed)[0])
     assert rule.normalisation(op) == (d.size, (0,))
+    # Even after subtracting the max, an equal-logit row can overflow a half sum.
+    half = torch.zeros(1, 32768, 2, dtype=torch.float16)
+    torch.testing.assert_close(interpret(rule.defn(op), op, [half], None, None),
+                               rule.run(op, [half], None, None), atol=0, rtol=0)
+
+
+def test_softmax_rule_replay_rechecks_sums_in_a_replaced_score_producer():
+    from tensor_engine import rules
+    g = Graph()
+    d = g.dim("d", width=1, base_size=4)
+    a = g.input("x", d, encoding="dense")
+    wide = g.linear(a, d, "wide")
+    x = t.Input((t.B, t.P, t.feature(d)), 0)
+    op = g.define(_row(x, x.labels[1:]), (a,), "prob").producer
+    op.inputs = (wide,)
+    with pytest.raises(DerivationError, match="grows along width"):
+        rules.backward(op, [Mono()], Mono(), None, None, rules.Assumptions())
 
 
 def test_block_softmax_rechecks_the_row_in_every_rule_direction(monkeypatch):
