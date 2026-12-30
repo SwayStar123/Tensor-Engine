@@ -207,7 +207,9 @@ theorem compile_stationary (hc : compile c = .ok p) {g : GOp} (hg : g ∈ (input
 theorem separate (h : (inputCut c).separate p = true) {g : GOp} (hg : g ∈ (inputCut c).fixed) :
     (∀ q, g.param = some q → q ∉ p.params ++ p.vecs ++ p.mats) ∧ g.out ∉ p.rows.map (·.tensor) := by
   have ha := List.all_eq_true.mp h g hg
-  cases hq : g.param <;> simp [hq] at ha ⊢ <;> exact ha
+  cases hq : g.param <;> simp [hq] at ha ⊢
+  · exact ha.2
+  · exact ⟨ha.1.1, ha.2⟩
 
 /-- No fixed op's factor has a base constant in the program. -/
 theorem separate_key (h : (inputCut c).separate p = true) {g : GOp} (hg : g ∈ (inputCut c).fixed) :

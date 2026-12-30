@@ -398,6 +398,7 @@ theorem move_leaf (ht : t.evaluable) (H : factorMove c y g = 0 ∨ (weights t).i
     · simp only [weightOf, hnd, hv, Option.some.injEq] at hw
       simp [← hw]
     · simp only [weightOf, hnd, hv, Option.some.injEq] at hw
+      beta_reduce
       rw [← hw]
       split_ifs <;> simp
     · simp only [weightOf, hnd, hv, Option.some.injEq] at hw
@@ -1060,8 +1061,9 @@ theorem inv_leaf (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : N
         cases hal : varOf c "alpha" g.out with
         | none => simp [hal, throw, throwThe, MonadExceptOf.throw] at hx
         | some a => exact ⟨a, rfl⟩
+      have hcol' : ∀ b ∈ c.ops, ¬b.param = some (factorKey g) := by simpa using hcol
       have hq : c.ops.find? (·.param == some (factorKey g)) = none :=
-        List.find?_eq_none.2 fun b hb => by simpa using List.any_eq_false.1 (by simpa using hcol) b hb
+        List.find?_eq_none.2 fun b hb => by simpa using hcol' b hb
       have hsc := factor_scale S.pos S.mem ho.1 ha hq hmem (μ := μ) (y := y)
       rw [hidx] at hsc
       have hδ : nodeMove c y g t k = 0 := by rw [hδf hv, if_neg (by simp [ho.2])]
