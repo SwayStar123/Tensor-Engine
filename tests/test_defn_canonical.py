@@ -5,6 +5,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, DerivationError, Graph, Mono, core, derive_for, parameterize
+from tensor_engine.assumptions import CLOSED_ARITHMETIC
 from tensor_engine.defn import term as t
 from tensor_engine.defn.canonical import canonical
 from tensor_engine.defn.reads import valued
@@ -230,12 +231,8 @@ def test_unproved_constant_is_not_a_scale():
     g = Graph()
     x = g.input("x", g.dim("d", base_size=4), encoding="dense")
     a = t.Input((t.B, t.P, *t.features(x.dims)), 0)
-    with torch.device("meta"), pytest.raises(DerivationError, match="scalar chart"):
-        g.define(t.Defn(co("mul", a, co("exp", co("log", c(2.))))), [x], "meta")
-    assert not g.ops
     factors = (
         co("log", c(1.)), co("sin", c(torch.pi)), co("exp", co("log", c(-2.))),
-        co("log", co("exp", c(20.))),  # overflows inside the half-precision composition
         co("exp", co("log", t.red("mean", a.labels, a))),  # scalar, not closed
     )
     for factor in factors:
@@ -244,6 +241,23 @@ def test_unproved_constant_is_not_a_scale():
         with pytest.raises(DerivationError, match="scalar chart|precision|denominator"):
             g.define(t.Defn(source), [x], "refused")
         assert not g.ops
+    assert CLOSED_ARITHMETIC not in g.stated
+
+
+def test_closed_value_is_platform_independent():
+    from tensor_engine.defn.canonical import number
+    from tensor_engine.defn.closed import fold_closed
+
+    assert core.available()
+    g = Graph()
+    x = g.input("x", g.dim("d", base_size=4), encoding="dense")
+    a = t.Input((t.B, t.P, *t.features(x.dims)), 0)
+    # exp(20) overflows float16 and exp(log(4)) rounds in bfloat16: the proved value, not the kernel, is folded.
+    for factor, value in ((co("log", co("exp", c(20.))), 20.), (co("exp", co("log", c(4.))), 4.)):
+        folded = fold_closed(co("div", a, factor))
+        assert type(folded.args[1]) is t.Const and number(folded.args[1]) == value
+    g.define(t.Defn(co("div", a, co("log", co("exp", c(20.))))), [x], "folded")
+    assert CLOSED_ARITHMETIC in g.stated
 
 
 def test_closed_substitution_checks_original_constructors_and_axes():
