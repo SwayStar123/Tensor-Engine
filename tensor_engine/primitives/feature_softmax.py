@@ -23,16 +23,17 @@ from functools import cache, lru_cache, partial
 import numpy as np
 
 from .. import core, provenance, rulelang
-from ..assumptions import SPREAD_MEMBERS, Stated
+from ..assumptions import KEY_COUNT_SCORE_RATE, SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
-from ..defn import term
+from ..defn import rows, term
+from ..defn.memo import term_for
 from ..defn.correspondence import labelled, reduction_axes
 from ..exponents import ONE, is_mono
-from ..graph import Count, Dim, Graph, Reduction, Tensor, exact_count
+from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..index_maps import IndexMap, Map, position_wise
-from .base import (ANY, FEATURES, POSITION, SCALE, Dependence, Primitive, Sums,
+from .base import (ALL, ANY, FEATURES, POSITION, SCALE, BroadcastShift, Dependence, Primitive, Sums,
                    attr_axes, coupled_examples, couples_slots, own_first, passes)
 from ..constants import checked, midpoint, correlation_midpoint
 from ..softmax_moments import BACKWARD, FORWARD, KEY, MehlerSeries, expect, row_moments
@@ -50,12 +51,12 @@ def _require_core():
 
 def _over(op):
     """The three row domains are exclusive, including on replay after an attribute edit."""
-    over = op.attrs["over"]
+    over = op.attrs.get("over")
     if isinstance(over, Reduction):
         _require_core()
         if "groups" in op.attrs or over.groups != 1 or not over.axes or "row" not in op.attrs:
             raise DerivationError("block softmax requires one ungrouped reduction")
-    elif "row" in op.attrs or ("groups" in op.attrs) != (over == ()):
+    elif "row" in op.attrs or not (over == () if "groups" in op.attrs else isinstance(over, Dim)):
         raise DerivationError("conflicting softmax row domains")
     return over
 
@@ -77,13 +78,16 @@ class FeatureSoftmax(Primitive):
             layout = x.physical_layout
             if layout is None or len(layout) != over.rank:
                 raise DerivationError("unverified softmax block layout")
-            out = _bind_row(op.attrs["row"], term.laid_out(x, features, layout=layout, counted=True))
-            denominator = out.args[1]
-            fixed = tuple((axis, e.extent if isinstance(e, Dim) else exact_count(
-                e.expr, positions=op.counts.position_extents)) for axis, e in zip(over.axes, over.extents, strict=True))
+            labels = list(term.laid_out(x, features, layout=layout, counted=True))
             current = _sizes(x, op.counts, over.axes)
-            if (reduction_axes(denominator) != over.axes or sum((lab.terms for lab in denominator.over), ONE) != over.size
-                    or not all(_same_extent(op.counts, a, b) for a, b in zip(current, over.extents, strict=True))):
+            fixed = tuple(zip(over.axes, over.fixed_extents(op.counts.position_extents), strict=True))
+            for (axis, n), e in zip(fixed, current, strict=True):
+                if isinstance(e, Count) and labels[axis].dim is None:
+                    labels[axis] = replace(labels[axis], extent=n if n is not None else e.expr)
+            out = _bind_row(op.attrs["row"], tuple(labels))
+            denominator = out.args[1]
+            if (reduction_axes(denominator) != over.axes or not all(
+                    _same_extent(op.counts, a, b) for a, b in zip(current, over.extents, strict=True))):
                 raise DerivationError("softmax reduction does not match the executed axes and counts")
         elif "groups" not in op.attrs:
             along = term.feature(op.attrs["over"], attr=("over", 0))
@@ -103,13 +107,10 @@ class FeatureSoftmax(Primitive):
         def execute(xs, w, ctx):
             import torch
             if isinstance(over, Reduction):
-                from ..defn.run import node_value
                 if xs[0].ndim != over.rank or any(n is not None and xs[0].shape[i] != n for i, n in fixed):
                     raise DerivationError("block softmax requires its declared physical extents")
                 end = tuple(range(-len(over.axes), 0))
-                # Keep any stopped shift in the executed logits. Only the ratio uses torch's stable kernel.
-                logits = node_value(out, out.args[0].args[0], op, xs, w, ctx)
-                block = logits.movedim(over.axes, end)
+                block = xs[0].movedim(over.axes, end)
                 weights = torch.softmax(block.flatten(end[0]), dim=-1)
                 return weights.reshape_as(block).movedim(end, over.axes)
             if "groups" not in op.attrs:
@@ -120,9 +121,12 @@ class FeatureSoftmax(Primitive):
             e = torch.exp(x - shift)
             return (e / (e @ same.to(e.dtype).T)).movedim(-1, axis)
 
-        # The core's normalizer reader names a single feature axis only.
+        # One product count, still subject to the upstream sum restriction on every ray.
         restricted = ((out.args[1], 0),) if isinstance(over, Reduction) else ()
-        return term.Defn(out, execute, fixed_sums_of=restricted)
+        definition = term.Defn(out, execute, fixed_sums_of=restricted)
+        if isinstance(over, Reduction):
+            _verified_row(op, definition)
+        return definition
 
     builders = ("feature_softmax", "group_softmax")
 
@@ -141,6 +145,8 @@ class FeatureSoftmax(Primitive):
         if _over(op) == ():
             return coupled_examples(op)
         stated = super().own_stated(op, assumptions)
+        if isinstance(op.attrs["over"], Reduction) and KEY_COUNT_SCORE_RATE not in stated:
+            stated += (KEY_COUNT_SCORE_RATE,)
         return stated + (COUPLED_ROWS,) if couples_slots(op) else stated
 
     def own_gains(self, op):
@@ -180,8 +186,21 @@ class FeatureSoftmax(Primitive):
         if over == ():
             return [passes(out) | {POSITION}]
         if isinstance(over, Reduction):
-            return [passes(out)]  # no singleton or per-position cancellation inferred for a block
+            definition = term_for(self, op)
+            if _verified_row(op, definition).flat[0]:
+                return [ALL]
+            labels = definition.out.labels
+            kinds = {BroadcastShift(frozenset({op}))}
+            for kind, sort in ((POSITION, term.FEATURE), (FEATURES, term.POSITION)):
+                if _verified_row(op, definition, tuple(l for l in labels if l.sort == sort)).shift:
+                    kinds.add(kind)
+            return [passes(out) | kinds]
         return [passes(out) | {FEATURES} | ({ANY} if over.extent == 1 else set())]
+
+    def _rules(self, op):
+        if isinstance(_over(op), Reduction):
+            _verified_row(op, term_for(self, op))
+        return super()._rules(op)
 
     def local_along(self, op, dim, index):
         # dx_e = p_e (g_e - <p, g>): <p, g> is the loss's derivative along a common scale of the row's weights, which
@@ -325,6 +344,16 @@ def _in_groups(op, mask):
     return counts.movedim(-1, axis)
 
 
+def _verified_row(op, definition, varies=()):
+    r = rows.row(op, definition, varies=varies)
+    over = op.attrs["over"]
+    if not (r and r.ordered and r.inputs == (0,) and (varies or r.shift)
+            and r.axes == tuple(definition.out.labels[i] for i in over.axes)
+            and sum((a.terms for a in r.axes), ONE) == over.size):
+        raise DerivationError("block softmax needs a verified direct row over the bound axes")
+    return r
+
+
 def _check_row(row):
     from ..defn.program import block_source
     source = block_source(row)
@@ -354,7 +383,11 @@ def _bind_row(row, labels):
             case _:
                 raise DerivationError("unbound softmax row")
         wired[node] = y
-    return wired[row]
+    out = wired[row]
+    # The bare quotient is the same real function, not an instruction to overflow its exp.
+    # correspondence.agrees checks the unshifted form against the source via rowReply_sound.
+    logits = out.args[0].args[0]
+    return term.softmax(logits, out.args[1].over) if isinstance(logits, term.Input) else out
 
 
 def _position_count(counts, x, axis, entry):

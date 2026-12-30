@@ -211,14 +211,10 @@ class Reduction:
             result = result + (extent.size if isinstance(extent, Dim) else extent.scale)
         return result
 
-    @property
-    def extent(self) -> int | None:
-        """Entries per group at every shape, if known."""
-        lengths = [e.extent if isinstance(e, Dim) else exact_count(e.expr) for e in self.extents]
-        if None not in lengths:
-            n, remainder = divmod(math.prod(lengths), self.groups)
-            if not remainder:
-                return n
+    def fixed_extents(self, positions=None, undeclared=None) -> tuple[int | None, ...]:
+        """One cardinality per occurrence, None where it may change or has no exact binding."""
+        return tuple(exact_count(e if isinstance(e, Dim) else e.expr, positions=positions, undeclared=undeclared)
+                     if isinstance(e, Dim) or e.scale == ONE else None for e in self.extents)
 
     @property
     def couples_examples(self) -> bool:

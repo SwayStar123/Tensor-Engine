@@ -111,6 +111,18 @@ def agrees(cell, actual, op):
     if not core.available():
         return False
 
+    # On a direct unsunk row the verified quotient also equals the bare one over these exact axes
+    # (rowReply_sound, RowShift at offset zero). Keep the same wire and metadata checks.
+    from .rows import row
+    if (r := row(op, term.Defn(actual))) and r.ordered and r.shift:
+        e = term.co("exp", r.scores)
+        bare = term.co("div", e, term.red("sum", r.axes, e))
+        labels.clear()
+        inverse.clear()
+        seen.clear()
+        if same(bare, source):
+            return True
+
     labels.clear()
     inverse.clear()
     if not same(actual.labels, source.labels):

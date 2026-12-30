@@ -181,10 +181,11 @@ def row : Parser String := do
   let fixed ← repeatP (Prod.mk <$> nat <*> nat) (← nat)
   let starts ← repeatP (Scalar.Insert.mk <$> nat <*> nat <*> nat <*> nat <*> nat) (← nat)
   let states ← ids
+  let varies ← ids
   if !(← get).isEmpty then throw "trailing input"
-  let some r := rowReply p ⟨fixed,starts,states⟩ | return "_"
+  let some r := rowReply p ⟨fixed,starts,states⟩ varies | return "_"
   let bits := fun (xs : Array Bool) => String.join (xs.toList.map bit)
-  return " ".intercalate [toString r.site.weight, toString r.site.scores, toString r.site.axis,
+  return " ".intercalate [toString r.site.weight, toString r.site.scores, ",".intercalate (r.site.axes.map toString), bit r.shift,
     bits r.used, bits r.flat, r.direct.elim "_" toString, bit r.ordered,
     r.parts.elim "_ _" fun (e, d) => s!"{e} {d}"]
 

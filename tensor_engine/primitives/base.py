@@ -282,6 +282,27 @@ ALL = frozenset({ANY, SCALE, POSITION, KEYS, FEATURES})
 SHIFTS = frozenset({POSITION, KEYS})
 
 
+@dataclass(frozen=True)
+class BroadcastShift:
+    """Shifts over feature occurrences, admitted only if constant on every indicated row."""
+    rows: frozenset[Op]
+
+    def accepts(self, labels):
+        from ..defn.rows import row
+        from . import of
+        for op in self.rows:
+            r = row(op, term_for(of(op), op), varies=labels)
+            if not r or not r.ordered:
+                raise DerivationError("cannot bind a broadcast shift to the verified row coordinates")
+            if not r.shift:
+                return False
+        return True
+
+
+def broadcasts(out):
+    return frozenset(k for k in out if isinstance(k, BroadcastShift))
+
+
 def signed(kinds: list[frozenset]) -> list[frozenset]:
     """Operand invariances less `SCALE`, a positive rescaling only (a sign flip is a finite change it misses): those to
     every change."""
@@ -565,7 +586,7 @@ class Primitive:
         if found := alternating.scores(self, op):
             return found
         if (d := term_for(self, op)) and (r := row(op, d)):
-            return r.axis.terms, r.inputs
+            return sum((a.terms for a in r.axes), ONE), r.inputs
 
     def gradient_order(self, op: Op, i: int | None) -> float | None:
         """The order of the output value's dependence on a change of input ``i`` (None: the op's own parameter, asked
@@ -998,7 +1019,7 @@ class Primitive:
             if image := bounds.image(d.out):
                 return image.strictly_monotone
             if r := row(op, d):
-                return r.ordered and r.axis.dim == dim
+                return r.ordered and len(r.axes) == 1 and r.axes[0].dim == dim
         return False
 
     def ordered_below(self, op: Op) -> float:
@@ -1768,7 +1789,7 @@ class Primitive:
 
     def invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
         """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given
-        those of the output (``out``, a subset of `ALL`; `FEATURES`: one value per position added at every feature) and
+        those of the output (``out``, kinds from `ALL` and `BroadcastShift`; `FEATURES`: one value per position added at every feature) and
         the axes (positions) along which each input's slices are identical (``copies``): an operand whose every change is one of the output's invariances
         (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored
         output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an

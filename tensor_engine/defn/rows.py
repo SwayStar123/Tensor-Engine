@@ -11,7 +11,9 @@ from .scalar import _extent, _list, divisor, program
 
 @dataclass(frozen=True)
 class Row:
-    axis: term.Label
+    axes: tuple[term.Label, ...]
+    scores: term.Term
+    shift: bool
     inputs: tuple
     flat: tuple
     direct: int | None
@@ -68,14 +70,14 @@ def _ask(wire):
     return core.ask("scalar.row " + wire)
 
 
-def row(op, defn, graph=None):
+def row(op, defn, graph=None, *, varies=()):
     if not core.available() or not candidate(defn.out):
         return None
-    return _row(op, defn, graph)
+    return _row(op, defn, graph, tuple(varies))
 
 
 @dependent
-def _row(op, defn, graph):
+def _row(op, defn, graph, varies):
     nodes, wire, labels = program(op, defn)
     if any(isinstance(n, term.Rec) for n in nodes):
         return None
@@ -86,13 +88,17 @@ def _row(op, defn, graph):
             fixed.append(f"{k} {n}")
     starts = list(_inserts(op, nodes, labels)) if graph is not None else []
     states = [i for i, t in enumerate(op.inputs) if t in _states(graph)] if starts else []
-    reply = _ask(f"{wire} {_list(fixed)} {_list(starts)} {_list(states)}")
+    if any(l not in labels for l in varies):
+        return None
+    reply = _ask(f"{wire} {_list(fixed)} {_list(starts)} {_list(states)} {_list(labels[l] for l in varies)}")
     if reply == "_":
         return None
-    weight, _, k, used, flat, direct, ordered, e, d = reply.split()
+    weight, scores, axes, shift, used, flat, direct, ordered, e, d = reply.split()
     inputs = tuple(j for j, b in enumerate(used[:-1]) if b == "1")
     quotient = None if e == "_" else (nodes[int(weight)], nodes[int(e)], nodes[int(d)])
-    return Row(tuple(labels)[int(k)], inputs, tuple(b == "1" for b in flat),
+    ordered_labels = tuple(labels)
+    return Row(tuple(ordered_labels[int(k)] for k in axes.split(",")), nodes[int(scores)], shift == "1",
+               inputs, tuple(b == "1" for b in flat),
                None if direct == "_" else int(direct), ordered == "1", quotient)
 
 
@@ -108,7 +114,7 @@ def certified(op, defn):
         return defn
     _certifying.add(id(op))
     try:
-        r = _row(op, defn, None)
+        r = _row(op, defn, None, ())
     finally:
         _certifying.discard(id(op))
     if r is None or r.quotient is None:

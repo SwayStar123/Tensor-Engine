@@ -10,7 +10,7 @@ from typing import Annotated
 
 from .. import affine_lineage, measurable, provenance
 from ..checks import Record
-from ..graph import Count, Dim, Graph, Reduction, exact_count
+from ..graph import Count, Dim, Graph, Reduction
 
 from .memo import dependent, fact, term_for
 from ..assumptions import (BATCH_COUPLED_STATISTICS, BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE,
@@ -333,12 +333,8 @@ def statistic(square):
 def fixed_entries(over, graph=None, undeclared: int | None = None) -> int | None:
     """Entries per statistic when every reduced extent is structurally fixed and known; ``undeclared``: the size read
     for a fixed dimension without a declared extent (None: unknown, the result None)."""
-    if any(e.scale != ONE for e in over.extents if isinstance(e, Count)):
-        return None
-
     positions = graph.counts.position_extents if graph is not None else None
-    entries = [exact_count(e if isinstance(e, Dim) else e.expr, positions=positions, undeclared=undeclared)
-               for e in over.extents]
+    entries = over.fixed_extents(positions, undeclared)
     return None if None in entries else math.prod(entries) // over.groups
 
 

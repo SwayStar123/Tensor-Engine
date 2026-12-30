@@ -675,16 +675,20 @@ def _spread_members(op, init) -> bool:
     return SPREAD_MEMBERS in of(op).own_stated(op)
 
 
-def several(dim) -> bool:
+def several(dim, graph=None) -> bool:
     """Whether ``dim`` has more than one entry asymptotically: it grows on every axis it moves on (a shrinking one
     does not), or its fixed extent is above 1 (one entry's softmax weight is 1, its derivative 0)."""
-    powers = dim.size.powers
-    return all(power > 0 for _, power in powers) if powers else (dim.extent or 0) > 1
+    from ..defn.normalise import fixed_entries
+    from ..graph import Reduction
+    if powers := dim.size.powers:
+        return all(power > 0 for _, power in powers)
+    n = fixed_entries(dim, graph) if isinstance(dim, Reduction) else dim.extent
+    return (n or 0) > 1
 
 
 def _several_members(op, init) -> bool:
     """A softmax over `several` members (a grouped one has no ``over``: `_spread_members` already withholds it)."""
-    return "groups" not in op.attrs and several(op.attrs["over"])
+    return "groups" not in op.attrs and several(op.attrs["over"], init.graph)
 
 
 # a norm's backward roles on its floor-bound branch (`defn.normalise.through_floor`)

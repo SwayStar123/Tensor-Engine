@@ -268,14 +268,17 @@ def denominator (prog : Array Node) (d : Nat) : Option (Nat × Bool) :=
 /-- A weight equal, by the kernel laws, to exp (x - m) / (Σ_k exp (x - m) [+ exp (s - m)]).
     Beyond the sum rule, require the same maximum subtracted from every logit.
     Otherwise all the exponentials might underflow together. -/
-def rowAt (prog : Array Node) (reads : Array Term.Node) (i : Nat) : Option (Nat × Nat × Bool) := do
+def rowAt (prog : Array Node) (reads : Array Term.Node) (i : Nat) : Option (Nat × List Nat × Bool) := do
   let (a, d) ← quotient prog i
   let (x, shift) ← shifted prog a
   let (total, extra) ← denominator prog d
-  let ⟨.red "sum" [k] _ _ 1 true, [e]⟩ ← prog[total]? | none
+  let ⟨.red "sum" k _ _ 1 true, [e]⟩ ← prog[total]? | none
   let (y, m) ← exponential prog e
-  guard (y == x && m == shift && (← reads[e]?).labels.contains k)
-  guard (!(← reads[shift]?).labels.contains k && !(← reads[d]?).labels.contains k)
+  let summand ← reads[e]?
+  let offset ← reads[shift]?
+  let divisor ← reads[d]?
+  guard (y == x && m == shift && !k.isEmpty && decide k.Nodup && k.all summand.labels.contains)
+  guard (!k.any offset.labels.contains && !k.any divisor.labels.contains)
   let maximum ← if extra then do
       let ⟨.co "add", [_,b]⟩ ← prog[d]? | none
       let (s, m) ← exponential prog b
@@ -284,8 +287,8 @@ def rowAt (prog : Array Node) (reads : Array Term.Node) (i : Nat) : Option (Nat 
       guard (s == slot && m == shift)
       pure mx
     else pure shift
-  let ⟨.red "max" [j] _ _ 1 true, [src]⟩ ← prog[maximum]? | none
-  guard (j == k && src == x)
+  let ⟨.red "max" j _ _ 1 true, [src]⟩ ← prog[maximum]? | none
+  guard (decide j.Nodup && j.length == k.length && k.all j.contains && src == x)
   return (x, k, extra)
 
 /-- The summed exponential and the denominator of a row's weight: by `rowAt`'s links, the weight is their quotient. -/
@@ -296,7 +299,9 @@ def rowParts (prog : Array Node) (i : Nat) : Option (Nat × Nat) := do
   return (e, d)
 
 def normalizedRow (prog : Array Node) (ls : Array (List Nat)) (i : Nat) : Option (Nat × Nat × Bool) :=
-  rowAt prog (readNodes prog ls) i
+  match rowAt prog (readNodes prog ls) i with
+  | some (s,[k],b) => some (s,k,b)
+  | _ => none
 
 def inputAt (prog : Array Node) (i : Nat) : Option Nat := do
   let ⟨.input k _, _⟩ ← prog[i]? | none
@@ -378,7 +383,7 @@ def project (prog : Array Node) (shape : Array Layout) : Option Pair := do
 
 /-- A grouped row has a witness because each position shares its own group.
     The final contraction must select that diagonal, not an arbitrary weighted sum. -/
-def normalized (prog : Array Node) (ls : Array (List Nat)) : Option (Nat × Nat × Bool) := do
+def normalized (prog : Array Node) (ls : Array (List Nat)) : Option (Nat × List Nat × Bool) := do
   let n ← prog.back?
   match n with
   | ⟨.ein, [i,d]⟩ =>
@@ -391,10 +396,12 @@ def normalized (prog : Array Node) (ls : Array (List Nat)) : Option (Nat × Nat 
     let axes ← ls[i]?
     guard (axes.contains target && !out.contains target && out.contains k)
     guard (axes.all (fun l => l == target || out.contains l) && out.all axes.contains)
-    return row
+    return (row.1, [k], row.2.2)
   | _ =>
-    let row ← normalizedRow prog ls (prog.size - 1)
-    guard (plainLogits prog row.1 row.2.1)
+    let row ← rowAt prog (readNodes prog ls) (prog.size - 1)
+    match row.2.1 with
+    | [k] => guard (plainLogits prog row.1 k)
+    | _ => guard (inputAt prog row.1).isSome
     return row
 
 def rowFact (sink masked empty : Bool) : Fact :=

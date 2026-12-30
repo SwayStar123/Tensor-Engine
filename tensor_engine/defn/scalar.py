@@ -327,7 +327,7 @@ def _visibility(op, defn, nodes):
     slot, = r.inputs
     shown = visible_keys(op.inputs[slot])
     masked = shown is not None and shown.hidden == MASKED
-    empty = shown is not None and (r.axis.sort != term.KEY or shown.empty or shown.pairs is None)
+    empty = shown is not None and (len(r.axes) != 1 or r.axes[0].sort != term.KEY or shown.empty or shown.pairs is None)
     return f"{int(masked)} {int(empty)}"
 
 

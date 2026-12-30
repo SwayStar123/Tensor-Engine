@@ -324,6 +324,7 @@ def test_softmax_block_counts_physical_occurrences_and_mixes_positions():
     assert COUPLED_ROWS in of(op).stated(op)
     assert not of(op).invariance(op, frozenset(), [frozenset()])[0] & {FEATURES, POSITION}
     n = Mono.of(seq=1, width=1)
+    assert of(op).normalisation(op) == (n, (0,))
     assert rules.backward(op, [Mono()], Mono(), None, None, rules.Assumptions()) == [-n]
     total, = of(op).forward_sums(op)
     assert total.length == n and total.fixed_sums_of is a
@@ -368,6 +369,10 @@ def test_block_softmax_does_not_assign_sequence_length_to_another_position():
     data = torch.arange(30, dtype=torch.float64).view(1, 3, 5, 2).sin()
     y = of(op).run(op, [data], None, None)
     torch.testing.assert_close(y, data.exp() / data.exp().sum((1, 2), keepdim=True))
+    from tensor_engine.claims.positivity import several
+    assert several(op.attrs["over"], g)
+    g.counts.position_extents.update({("x", 1): (1, Mono()), ("x", 2): (1, Mono())})
+    assert of(op).flat_at(op, [None], g) == ([True], False)
 
 
 def test_block_softmax_binds_literal_and_dim_backed_positions():
@@ -459,6 +464,7 @@ def test_block_softmax_projected_equal_input_counts_retain_their_cardinality():
     projected = g.along({"seq": Fraction(1), "width": Fraction(1)}).ops[-1]
     assert of(projected).forward_sums(projected)[0].length == Mono.of(t=1)
 
+
 def test_block_softmax_cannot_borrow_a_grouped_rows_invariance():
     from tensor_engine.primitives import of
     g, inputs, x = _repeated()
@@ -466,3 +472,69 @@ def test_block_softmax_cannot_borrow_a_grouped_rows_invariance():
     op.attrs["groups"] = (0, 0)
     with pytest.raises(DerivationError, match="ungrouped"):
         of(op).invariance(op, frozenset(), [frozenset()])
+
+
+@pytest.mark.parametrize("axes, frozen", [
+    ((2, 3), {"W_in", "vector", "scalar"}),
+    ((1,), {"vector", "scalar"}),
+    ((1, 4), {"scalar"}),
+])
+def test_block_softmax_steps_only_parameters_that_can_change_a_row(axes, frozen):
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.objectives import CROSS_ENTROPY
+    g = Graph()
+    d, one = g.dim("d", width=1, base_size=4), g.dim("unit", base_size=1)
+    h = g.linear(g.input("x", g.dim("in", base_size=3), encoding="dense"), (one, one, d), "W_in")
+    scores = g.bias(g.bias(h, "scalar", ()), "vector", (d,))
+    port = t.Input((t.B, t.P, *t.features(scores.dims)), 0)
+    y = g.define(_row(port, tuple(port.labels[k] for k in axes)), (scores,), "prob")
+    g.loss(g.linear(y, g.dim("out", base_size=3), "W_out"), CROSS_ENTROPY)
+    derived = derive_for(g, ADAM)
+    assert derived.unstepped.keys() == frozen
+    assert derived.stepped == g.params.keys() - frozen
+
+
+def test_block_softmax_declares_the_stable_row_even_for_extreme_bare_logits():
+    import torch
+    from tensor_engine.defn.run import interpret
+    from tensor_engine.primitives import of
+    g = Graph()
+    d = g.dim("d", width=1, base_size=2)
+    a = g.input("x", d, encoding="dense")
+    x = t.Input((t.B, t.P, t.feature(d)), 0)
+    e = t.co("exp", x)
+    bare = t.Defn(t.co("div", e, t.red("sum", x.labels[1:], e)))
+    op = g.define(bare, (a,), "prob").producer
+    rule = of(op)
+    z = torch.tensor([[[-1000., -999.], [-998., -1001.]]], requires_grad=True)
+    seed = torch.arange(z.numel()).reshape_as(z).float()
+    actual = rule.run(op, [z], None, None)
+    model = interpret(rule.defn(op), op, [z], None, None)
+    torch.testing.assert_close(model, actual)
+    torch.testing.assert_close(torch.autograd.grad(model, z, seed)[0], torch.autograd.grad(actual, z, seed)[0])
+    assert rule.normalisation(op) == (d.size, (0,))
+
+
+def test_block_softmax_rechecks_the_row_in_every_rule_direction(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine import core, rules
+    from tensor_engine.primitives import of
+    g, inputs, x = _repeated()
+    op = g.define(_row(x, x.labels[1:]), inputs, "prob").producer
+    over = op.attrs["over"]
+
+    def replay(reason):
+        for run in (lambda: rules.forward(op, [Mono()], None, None),
+                    lambda: rules.delta(op, [Mono()], [None], None, None),
+                    lambda: rules.backward(op, [Mono()], Mono(), None, None, rules.Assumptions())):
+            with pytest.raises(DerivationError, match=reason):
+                run()
+
+    op.attrs["over"] = replace(over, axes=(1,), extents=over.extents[:1])
+    replay("executed axes and counts")
+    op.attrs["over"] = over
+    assert of(op).normalisation(op) == (Mono(), (0,))
+    from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE
+    assert KEY_COUNT_SCORE_RATE in of(op).stated(op)
+    monkeypatch.setattr(core, "_LIB", None)
+    replay(core.UNAVAILABLE.name)

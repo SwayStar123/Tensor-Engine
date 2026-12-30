@@ -101,23 +101,23 @@ structure Sizes.Valid (e : Sizes) (size : Nat → Nat) : Prop where
 
 /-- A row's actual arithmetic links. The label tests concern the nodes
     used in the subtraction and division, not a separately supplied row. -/
-def Shared (p : Program) (i k : Nat) :=
-  ∃ ls, p.labels[i]? = some ls ∧ k ∉ ls
+def Shared (p : Program) (i : Nat) (k : List Nat) :=
+  ∃ ls, p.labels[i]? = some ls ∧ k.any ls.contains = false
 
 structure RowLinks (p : Program) (r : RowSite) (a d m total : Nat) : Prop where
   product : quotient p.nodes.toArray r.weight = some (a,d)
   numerator : shifted p.nodes.toArray a = some (r.scores,m)
-  shift : Shared p m r.axis
-  denominator : Shared p d r.axis
+  shift : Shared p m r.axes
+  denominator : Shared p d r.axes
   sum : ∃ e localOnly one, p.nodes.toArray[total]? =
-    some ⟨.red "sum" [r.axis] localOnly one 1 true,[e]⟩ ∧ exponential p.nodes.toArray e = some (r.scores,m)
+    some ⟨.red "sum" r.axes localOnly one 1 true,[e]⟩ ∧ exponential p.nodes.toArray e = some (r.scores,m)
   extra : if r.sink then ∃ b s, p.nodes.toArray[d]? = some ⟨.co "add",[total,b]⟩ ∧
     exponential p.nodes.toArray b = some (s,m)
     else d = total
-  row : rowAt p.nodes.toArray (readNodes p.nodes.toArray p.labels) r.weight = some (r.scores,r.axis,r.sink)
+  row : rowAt p.nodes.toArray (readNodes p.nodes.toArray p.labels) r.weight = some (r.scores,r.axes,r.sink)
 
-private theorem shared_of_read {p : Program} {i k n}
-    (h : (readNodes p.nodes.toArray p.labels)[i]? = some n) (absent : k ∉ n.labels) :
+private theorem shared_of_read {p : Program} {i n} {k : List Nat}
+    (h : (readNodes p.nodes.toArray p.labels)[i]? = some n) (absent : k.any n.labels.contains = false) :
     Shared p i k := by
   obtain ⟨⟨a,ls⟩,pair,rfl⟩ := Option.map_eq_some_iff.mp (Array.getElem?_map ▸ h)
   refine ⟨ls,(Array.getElem?_zip_eq_some.mp pair).2,?_⟩
@@ -137,7 +137,7 @@ private theorem denominator_spec {ns : Array Node} {d total extra}
 
 private theorem pattern_of_row {p : Program} {r : RowSite}
     (ok : rowAt p.nodes.toArray (readNodes p.nodes.toArray p.labels) r.weight =
-      some (r.scores,r.axis,r.sink)) :
+      some (r.scores,r.axes,r.sink)) :
     ∃ a d m total, RowLinks p r a d m total := by
   have row := ok
   rcases r with ⟨i,s,k,b⟩
@@ -149,12 +149,12 @@ private theorem pattern_of_row {p : Program} {r : RowSite}
   split at ok <;> try contradiction
   rename_i k' lo one e
   simp only [Option.bind_eq_some_iff] at ok
-  obtain ⟨⟨y,m⟩,he,re,hre,_,g1,rs,hrs,rd,hrd,_,g2,ok⟩ := ok
+  obtain ⟨⟨y,m⟩,he,re,hre,rs,hrs,rd,hrd,_,g1,_,g2,ok⟩ := ok
   simp only [guard,Bool.and_eq_true,beq_iff_eq] at g1 g2
   split at g1 <;> try contradiction
   split at g2 <;> try contradiction
-  obtain ⟨⟨rfl,rfl⟩,hk⟩ := ‹(y = x ∧ m = shift) ∧ _›
-  have c2 := ‹(!rs.labels.contains k') = true ∧ _›
+  obtain ⟨⟨⟨⟨rfl,rfl⟩,_⟩,_⟩,_⟩ := ‹(((y = x ∧ m = shift) ∧ _) ∧ _) ∧ _›
+  have c2 := ‹(!k'.any rs.labels.contains) = true ∧ _›
   simp only at hs hden hq
   have hd := denominator_spec hden
   have links (sink : if extra then ∃ b s', p.nodes.toArray[d]? = some ⟨.co "add",[total,b]⟩ ∧
@@ -197,26 +197,26 @@ private theorem pattern_of_row {p : Program} {r : RowSite}
     obtain ⟨_,_,ok⟩ := ok
     exact links (by simpa [without] using hd) (Option.some.inj ok)
 
-/-- One coordinate line of a tensor, with the other coordinates (including
+/-- One flattened coordinate block of a tensor, with the other coordinates (including
     distinct rows) indexed by ρ. None represents a masked entry. -/
 abbrev Line (ρ : Type) (n : Nat) := ρ → Fin n → Option ℝ
 
 /-- Kernel laws only for the individual instructions. Missing labels
-    broadcast, so the node's storage has no index along that axis. Divisions
+    broadcast, so a node missing all row labels has no index in that block. Divisions
     are defined, as required by the engine's divisor guard; an inverse or a
     logarithm is constrained only on its domain, and a row's denominator, in
     any spelling, is nonzero (the same guard). -/
-structure RowRun (p : Program) (k n : Nat) (ρ : Type) where
+structure RowRun (p : Program) (k : List Nat) (n : Nat) (ρ : Type) where
   value : Nat → Line ρ n
   storage : Nat → ρ → Option (Fin n) → Option ℝ
   read : ∀ i ls, p.labels[i]? = some ls → ∀ u j,
-    value i u j = storage i u (if k ∈ ls then some j else none)
+    value i u j = storage i u (if k.any ls.contains then some j else none)
   stop : ∀ i a, p.nodes.toArray[i]? = some ⟨.stop,[a]⟩ → value i = value a
   sub : ∀ i x y, p.nodes.toArray[i]? = some ⟨.co "sub",[x,y]⟩ → ∀ u j,
     value i u j = (value x u j).bind fun z => (value y u j).map (z - ·)
   exp : ∀ i a, p.nodes.toArray[i]? = some ⟨.co "exp",[a]⟩ → ∀ u j,
     value i u j = some ((value a u j).elim 0 Real.exp)
-  sum : ∀ i a lo one, p.nodes.toArray[i]? = some ⟨.red "sum" [k] lo one 1 true,[a]⟩ → ∀ u j,
+  sum : ∀ i a lo one, p.nodes.toArray[i]? = some ⟨.red "sum" k lo one 1 true,[a]⟩ → ∀ u j,
     value i u j = some (∑ l, (value a u l).getD 0)
   add : ∀ i x y, p.nodes.toArray[i]? = some ⟨.co "add",[x,y]⟩ → ∀ u j,
     value i u j = (value x u j).bind fun z => (value y u j).map (z + ·)
@@ -233,7 +233,7 @@ structure RowRun (p : Program) (k n : Nat) (ρ : Type) where
   rowDenominator : ∀ i x sink a d, rowAt p.nodes.toArray (readNodes p.nodes.toArray p.labels) i = some (x,k,sink) →
     quotient p.nodes.toArray i = some (a,d) → ∀ u j, value d u j ≠ some 0
 
-variable {p : Program} {k n : Nat} {ρ : Type}
+variable {p : Program} {k : List Nat} {n : Nat} {ρ : Type}
 
 /-- A masked logit contributes zero, including to a singleton denominator. -/
 noncomputable def mass (x m : Option ℝ) : ℝ :=
@@ -330,7 +330,7 @@ private theorem factors_value (v : RowRun p k n ρ) (u : ρ) (j : Fin n) :
 
 /-- The denominator sums shifted exponentials (and the sink's): defined and nonnegative. -/
 private theorem denominator_value {r : RowSite} {a d m total} (h : RowLinks p r a d m total)
-    (v : RowRun p r.axis n ρ) (u : ρ) (j : Fin n) : ∃ den : ℝ, v.value d u j = some den ∧ 0 ≤ den := by
+    (v : RowRun p r.axes n ρ) (u : ρ) (j : Fin n) : ∃ den : ℝ, v.value d u j = some den ∧ 0 ≤ den := by
   obtain ⟨e,_,_,sum,he⟩ := h.sum
   have nn : 0 ≤ ∑ l, (v.value e u l).getD 0 := Finset.sum_nonneg fun l _ => by
     simp only [shifted_exp v he,Option.getD_some]
@@ -346,7 +346,7 @@ private theorem denominator_value {r : RowSite} {a d m total} (h : RowLinks p r 
 
 /-- The weight is one shifted exponential over a defined positive denominator. -/
 private theorem weight_value {r : RowSite} {a d m total} (h : RowLinks p r a d m total)
-    (v : RowRun p r.axis n ρ) (u : ρ) (j : Fin n) :
+    (v : RowRun p r.axes n ρ) (u : ρ) (j : Fin n) :
     ∃ den : ℝ, v.value d u j = some den ∧ 0 < den ∧
       v.value r.weight u j = some (mass (v.value r.scores u j) (v.value m u j) / den) := by
   have num : (Factor.exp a).value v u j = mass (v.value r.scores u j) (v.value m u j) := by
@@ -376,7 +376,7 @@ private theorem Shared.constant {i} (h : Shared p i k) (v : RowRun p k n ρ)
     denominator sums exactly these shifted exponentials and the optional
     sink's, and every weight divides by it. -/
 def RowFormula (r : RowSite) (n : Nat) (m d : Nat) (sink : Option Nat) : Prop :=
-  sink.isSome = r.sink ∧ ∀ {ρ : Type} (v : RowRun p r.axis n ρ) (u : ρ) (j : Fin n),
+  sink.isSome = r.sink ∧ ∀ {ρ : Type} (v : RowRun p r.axes n ρ) (u : ρ) (j : Fin n),
     ∃ shift den : ℝ, 0 < den ∧
       den = (∑ a, mass (v.value r.scores u a) (some shift)) +
         sink.elim 0 (fun s => mass (v.value s u j) (some shift)) ∧
@@ -388,7 +388,7 @@ private theorem formula_of_pattern {r : RowSite} {a d m total}
     ∃ sink, RowFormula (p := p) r n m d sink := by
   obtain ⟨e,lo,one,sum,he⟩ := h.sum
   have addon : ∃ sink : Option Nat, sink.isSome = r.sink ∧
-      ∀ {ρ : Type} (v : RowRun p r.axis n ρ) u j,
+      ∀ {ρ : Type} (v : RowRun p r.axes n ρ) u j,
         v.value d u j = some ((v.value total u j).getD 0 +
           sink.elim 0 (fun s => mass (v.value s u j) (v.value m u j))) := by
     have extra := h.extra
@@ -446,11 +446,11 @@ private theorem denominator_of_links {r : RowSite} {a d m total} (h : RowLinks p
 /-- The reported parts are the row's own: `e` is the summed exponential, `d` its sum plus the optional sink's, and
     the weight is their quotient. -/
 def RowParts (p : Program) (r : RowSite) (n e d : Nat) : Prop :=
-  ∃ m total lo one, p.nodes.toArray[total]? = some ⟨.red "sum" [r.axis] lo one 1 true,[e]⟩ ∧
+  ∃ m total lo one, p.nodes.toArray[total]? = some ⟨.red "sum" r.axes lo one 1 true,[e]⟩ ∧
     exponential p.nodes.toArray e = some (r.scores,m) ∧
     (if r.sink then ∃ b s, p.nodes.toArray[d]? = some ⟨.co "add",[total,b]⟩ ∧
       exponential p.nodes.toArray b = some (s,m) else d = total) ∧
-    ∀ {ρ : Type} (v : RowRun p r.axis n ρ) u j, ∃ den : ℝ, v.value d u j = some den ∧ 0 < den ∧
+    ∀ {ρ : Type} (v : RowRun p r.axes n ρ) u j, ∃ den : ℝ, v.value d u j = some den ∧ 0 < den ∧
       v.value r.weight u j = (v.value e u j).map (· / den)
 
 private theorem parts_sound {r : RowSite} {a d m total} (h : RowLinks p r a d m total) {e' d'}
@@ -466,7 +466,7 @@ private theorem parts_sound {r : RowSite} {a d m total} (h : RowLinks p r a d m 
     formula for their values, at the same indices. -/
 theorem rowAt_sound {r : RowSite}
     (ok : rowAt p.nodes.toArray (readNodes p.nodes.toArray p.labels) r.weight =
-      some (r.scores,r.axis,r.sink)) (n : Nat) :
+      some (r.scores,r.axes,r.sink)) (n : Nat) :
     ∃ a d m total sink, RowLinks p r a d m total ∧ RowFormula (p := p) r n m d sink := by
   obtain ⟨a,d,m,total,h⟩ := pattern_of_row ok
   obtain ⟨sink,f⟩ := formula_of_pattern h n
@@ -479,7 +479,7 @@ def ScoreLess : Option ℝ → Option ℝ → Prop
   | _, _ => False
 
 private theorem formula_ordered {r : RowSite} {m d sink}
-    (f : RowFormula (p := p) r n m d sink) (v : RowRun p r.axis n ρ) (u : ρ) (i j : Fin n) :
+    (f : RowFormula (p := p) r n m d sink) (v : RowRun p r.axes n ρ) (u : ρ) (i j : Fin n) :
     ScoreLess (v.value r.scores u i) (v.value r.scores u j) ↔
       ScoreLess (v.value r.weight u i) (v.value r.weight u j) := by
   obtain ⟨shift,den,pos,_,values⟩ := f.2 v u i
@@ -491,7 +491,7 @@ private theorem formula_ordered {r : RowSite} {m d sink}
 
 private theorem formula_single {r : RowSite} {m d sink}
     (f : RowFormula (p := p) r n m d sink) (len : n = 1) (no : r.sink = false)
-    (v : RowRun p r.axis n ρ) : v.value r.weight = fun _ _ => some 1 := by
+    (v : RowRun p r.axes n ρ) : v.value r.weight = fun _ _ => some 1 := by
   have empty : sink = none := by
     have flag := f.1.trans no
     cases sink <;> simp_all only [Option.isSome_some, Bool.true_eq_false]
@@ -520,34 +520,77 @@ private theorem local_agreement {v w : RowRun p k n ρ} {op xs ys s}
   · exact List.map_congr_left (fun t ht => agree t (by rintro rfl; contradiction))
   exact List.map_congr_left ih
 
+def RowSite.count (r : RowSite) (size : Nat → Nat) := (r.axes.map size).prod
+
+private theorem singleton_size {size e i} (sizes : Sizes.Valid e size)
+    (h : singletonAxis e i) : size i = 1 := by
+  rcases Bool.or_eq_true_iff.mp h with f | initial
+  · exact sizes.fixed _ _ (by simpa using f)
+  obtain ⟨a,ma,ok⟩ := List.any_eq_true.mp initial
+  simp at ok
+  rw [← ok.1.1.1,sizes.initial a ma ok.1.1.2 ok.2,ok.1.2]
+
 private theorem cut_size {r : RowSite} {size e i} (sizes : Sizes.Valid e size)
-    (cut : rowCut r e = some i) : i = r.weight ∧ size r.axis = 1 ∧ r.sink = false := by
+    (cut : rowCut r e = some i) : i = r.weight ∧ r.count size = 1 ∧ r.sink = false := by
   unfold rowCut at cut
   split at cut
   · rename_i h
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-    have len : size r.axis = 1 := by
-      rcases Bool.or_eq_true_iff.mp h.1 with f | initial
-      · exact sizes.fixed _ _ (by simpa using f)
-      obtain ⟨a,ma,ok⟩ := List.any_eq_true.mp initial
-      simp at ok
-      rw [← ok.1.1.1,sizes.initial a ma ok.1.1.2 ok.2,ok.1.2]
-    exact ⟨(Option.some.inj cut).symm,len,h.2⟩
+    refine ⟨(Option.some.inj cut).symm,?_,h.2⟩
+    apply List.prod_eq_one
+    intro x hx
+    obtain ⟨j,hj,rfl⟩ := List.mem_map.mp hx
+    exact singleton_size sizes (List.all_eq_true.mp h.1 j hj)
   contradiction
 
-/-- The selected site really is the quotient with this score node, axis and
+/-- Within each row, a broadcast offset only reads the coordinates in `varies`.
+    In particular offset zero recovers the *unshifted* quotient of finite scores. -/
+def RowShift (p : Program) (r : RowSite) (size : Nat → Nat) (varies : List Nat) : Prop :=
+  r.sink = false ∧ ∀ {ρ : Type} (v : RowRun p r.axes (r.count size) ρ) (u : ρ)
+    (scores offset : Fin (r.count size) → ℝ) (coord : Fin (r.count size) → ∀ k ∈ r.axes, Fin (size k)),
+    (∀ i, v.value r.scores u i = some (scores i)) →
+    (∀ i j, (∀ k (hk : k ∈ r.axes), k ∈ varies → coord i k hk = coord j k hk) → offset i = offset j) →
+    ∀ j, v.value r.weight u j = some (Real.exp (scores j + offset j) /
+      ∑ i, Real.exp (scores i + offset i))
+
+private theorem shift_sound {r : RowSite} {size e m d sink} {varies : List Nat} (sizes : Sizes.Valid e size)
+    (f : RowFormula (p := p) r (r.count size) m d sink)
+    (ok : (!r.sink && r.axes.all fun k => !varies.contains k || singletonAxis e k) = true) :
+    RowShift p r size varies := by
+  simp only [Bool.and_eq_true,Bool.not_eq_true',List.all_eq_true,Bool.or_eq_true] at ok
+  refine ⟨ok.1,?_⟩
+  intro ρ v u scores offset coord finite broadcast j
+  have same (i) : offset i = offset j := by
+    apply broadcast
+    intro k hk mem
+    have one : size k = 1 := singleton_size sizes ((ok.2 k hk).resolve_left (by simp [mem]))
+    apply Fin.ext
+    have := (coord i k hk).isLt
+    have := (coord j k hk).isLt
+    omega
+  have empty : sink = none := by
+    have flag := f.1.trans ok.1
+    cases sink <;> simp_all only [Option.isSome_some, Bool.true_eq_false]
+  obtain ⟨shift,den,_,eq,values⟩ := f.2 v u j
+  rw [(values j).2.2,eq]
+  simp only [empty,Option.elim_none,add_zero,finite,mass,Option.bind_some,Option.map_some,Option.elim_some,
+    sub_eq_add_neg]
+  simp_rw [same, Real.exp_add, ← Finset.sum_mul]
+  rw [mul_div_mul_right _ _ (Real.exp_ne_zero (-shift)),mul_div_mul_right _ _ (Real.exp_ne_zero (offset j))]
+
+/-- The selected site really is the quotient with this score node, axes and
     sink flag, and a reported direct input is bound to the same score node. -/
 def Recognized (p : Program) (r : RowReply) : Prop :=
   let ns := p.nodes.toArray
   let site := r.site
-  rowAt ns (readNodes ns p.labels) site.weight = some (site.scores,site.axis,site.sink) ∧
+  rowAt ns (readNodes ns p.labels) site.weight = some (site.scores,site.axes,site.sink) ∧
   ∀ i, r.direct = some i →
-    (∃ extra, normalized ns p.labels = some (site.scores,site.axis,extra)) ∧
+    (∃ extra, normalized ns p.labels = some (site.scores,site.axes,extra)) ∧
     (inputAt ns site.scores = some i ∨ ∃ c, ns[site.scores]?.bind (maskedInput ns) = some (i,c))
 
 private theorem matched {site : RowSite} (h : rowSite p = some site) :
     rowAt p.nodes.toArray (readNodes p.nodes.toArray p.labels) site.weight =
-      some (site.scores,site.axis,site.sink) := by
+      some (site.scores,site.axes,site.sink) := by
   simp only [rowSite] at h
   split at h
   · rename_i found eq
@@ -573,7 +616,7 @@ private theorem recognized {r : RowReply} (h : rowSite p = some r.site)
   split at hi <;> try contradiction
   rename_i a ha
   rcases a with ⟨s,k,b⟩
-  by_cases ok : s = r.site.scores ∧ k = r.site.axis
+  by_cases ok : s = r.site.scores ∧ k = r.site.axes
   · obtain ⟨rfl,rfl⟩ := ok
     refine ⟨⟨b,ha⟩,?_⟩
     cases eq : inputAt p.nodes.toArray r.site.scores with
@@ -603,20 +646,21 @@ private theorem sole_input {count i} (valid : p.valid count) (arity : p.arity = 
 /-- Ordering compares scores to the actual output in one run. For a flat
     slot two executions differing only there agree at the output: the
     matched quotient is one at a cut, even if its own score changes. -/
-theorem rowReply_sound {count e r size} (sizes : Sizes.Valid e size)
+theorem rowReply_sound {count e r size varies} (sizes : Sizes.Valid e size)
     (valid : p.valid count)
-    (ord : Ordered p.nodes) (reply : rowReply p e = some r) :
+    (ord : Ordered p.nodes) (reply : rowReply p e varies = some r) :
     Recognized p r ∧
-    (∀ e d, r.parts = some (e,d) → RowParts p r.site (size r.site.axis) e d) ∧
+    (r.shift → RowShift p r.site size varies) ∧
+    (∀ e d, r.parts = some (e,d) → RowParts p r.site (r.site.count size) e d) ∧
     (r.ordered → r.site.weight = p.nodes.length-1 ∧
       inputAt p.nodes.toArray r.site.scores = some 0 ∧ p.arity = 1 ∧
-      ∀ {ρ : Type} (v : RowRun p r.site.axis (size r.site.axis) ρ) u i j,
+      ∀ {ρ : Type} (v : RowRun p r.site.axes (r.site.count size) ρ) u i j,
         ScoreLess (v.value r.site.scores u i) (v.value r.site.scores u j) ↔
         ScoreLess (v.value (p.nodes.length-1) u i) (v.value (p.nodes.length-1) u j)) ∧
     (∀ s ≤ p.arity, ∀ P : Nat → Prop, Local p.nodes s P →
       r.site.scores < p.nodes.length → marked r.used s = false → P r.site.scores) ∧
     ∀ s ≤ p.arity, 0 < p.nodes.length → marked r.flat s →
-      ∀ {ρ : Type} (v w : RowRun p r.site.axis (size r.site.axis) ρ) op xs ys,
+      ∀ {ρ : Type} (v w : RowRun p r.site.axes (r.site.count size) ρ) op xs ys,
         Computes v op xs → Computes w op ys → (∀ t, t ≠ s → xs t = ys t) →
         v.value (p.nodes.length-1) = w.value (p.nodes.length-1) := by
   cases h : rowSite p with
@@ -624,8 +668,8 @@ theorem rowReply_sound {count e r size} (sizes : Sizes.Valid e size)
   | some site =>
     simp only [rowReply,h,Option.bind_eq_bind,Option.bind_some,pure,Option.some.injEq] at reply
     subst r
-    obtain ⟨_,_,_,_,_,links,formula⟩ := rowAt_sound (r := site) (matched h) (size site.axis)
-    refine ⟨recognized h rfl,fun _ _ parts => parts_sound links parts _,?_,?_,?_⟩
+    obtain ⟨_,_,_,_,_,links,formula⟩ := rowAt_sound (r := site) (matched h) (site.count size)
+    refine ⟨recognized h rfl,shift_sound sizes formula,fun _ _ parts => parts_sound links parts _,?_,?_,?_⟩
     · simp only [Bool.and_eq_true, beq_iff_eq,List.size_toArray]
       intro q
       refine ⟨q.1.1.2,sole_input valid q.2 q.1.2,q.2,?_⟩
@@ -721,7 +765,7 @@ private noncomputable def maskedLogValue : Nat → Option ℝ
 
 /-- The core finds its row, and it has a run: the out-of-domain log and reciprocal leave `rowReply_sound`'s
     conclusions about runs applicable. -/
-example : (rowSite maskedLogRow).map RowSite.weight = some 5 ∧ Nonempty (RowRun maskedLogRow 0 1 Unit) := by
+example : (rowSite maskedLogRow).map RowSite.weight = some 5 ∧ Nonempty (RowRun maskedLogRow [0] 1 Unit) := by
   refine ⟨by decide +kernel,⟨{
     value := fun i _ _ => maskedLogValue i
     storage := fun i _ _ => maskedLogValue i

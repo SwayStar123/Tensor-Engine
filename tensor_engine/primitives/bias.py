@@ -10,7 +10,7 @@ from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (ALL, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Tail, equal, heavier, pairwise_contractions, param_along,
+                   Primitive, Tail, broadcasts, equal, heavier, pairwise_contractions, param_along,
                    passes, rescaled, scaled_tail,
                    sign_symmetric_draw)
 from ..defn.extents import crop_bounds
@@ -144,7 +144,12 @@ class Bias(AddedParameter):
         # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
         key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
         invisible = POSITION in out or (KEYS in out and key_constant)
-        return [passes(out, SHIFTS), ALL if invisible else passes(out)]
+        shifts = broadcasts(out)
+        if shifts and not invisible:
+            labels = pointwise.parameter_labels(op.inputs[0], op.attrs.get("bias_dims", op.param.out_dims),
+                                                op.attrs.get("channel_axis"), name=op.param.name)
+            invisible = any(shift.accepts(labels) for shift in shifts)
+        return [passes(out, SHIFTS) | shifts, ALL if invisible else passes(out)]
 
     def limit(self, op, model, xs, layer, name):
         parameter = model.param(op, layer)

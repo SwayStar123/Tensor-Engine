@@ -44,7 +44,7 @@ def singletonAxis (e : Sizes) (k : Nat) :=
 structure RowSite where
   weight : Nat
   scores : Nat
-  axis : Nat
+  axes : List Nat
   sink : Bool
 
 def rowSite (p : Program) : Option RowSite := do
@@ -56,7 +56,7 @@ def rowSite (p : Program) : Option RowSite := do
   return r
 
 def rowCut (r : RowSite) (e : Sizes) :=
-  if singletonAxis e r.axis && !r.sink then some r.weight else none
+  if r.axes.all (singletonAxis e) && !r.sink then some r.weight else none
 
 structure RowReply where
   site : RowSite
@@ -65,14 +65,15 @@ structure RowReply where
   direct : Option Nat
   ordered : Bool
   parts : Option (Nat × Nat)
+  shift : Bool
 
 def directInput (p : Program) (r : RowSite) : Option Nat := do
   let ns := p.nodes.toArray
   let (s,k,_) ← normalized ns p.labels
-  guard (s == r.scores && k == r.axis)
+  guard (s == r.scores && k == r.axes)
   inputAt ns s <|> ((ns[s]?.bind (maskedInput ns)).map Prod.fst)
 
-def rowReply (p : Program) (e : Sizes) : Option RowReply := do
+def rowReply (p : Program) (e : Sizes) (varies : List Nat) : Option RowReply := do
   let r ← rowSite p
   let ns := p.nodes.toArray
   let used := rowSlots p r.scores none
@@ -80,7 +81,9 @@ def rowReply (p : Program) (e : Sizes) : Option RowReply := do
   let flat := (Array.range (p.arity+1)).map fun j => marked used j && !marked live j
   let direct := directInput p r
   let ordered := direct.isSome && r.weight == ns.size-1 && (inputAt ns r.scores).isSome && p.arity == 1
-  return ⟨r, used, flat, direct, ordered, rowParts ns r.weight⟩
+  -- Adding a broadcast to the logits leaves the row unchanged if it reads no varying row coordinate.
+  let shift := !r.sink && r.axes.all fun k => !varies.contains k || singletonAxis e k
+  return ⟨r, used, flat, direct, ordered, rowParts ns r.weight, shift⟩
 
 /-- A nonempty piece concatenated along a particular axis. The encoder binds these
     indices to Cat, and the padding indices to moves inserting negative infinity. -/
@@ -121,8 +124,8 @@ def window? (p : Program) : Option (Nat × Nat × Nat) := do
   let ⟨.co "mul", [a,b]⟩ ← ns[i]? | none
   let reads := readNodes ns p.labels
   let (data,scores,axis) ← match rowAt ns reads a, rowAt ns reads b with
-    | some (s,l,false), none => some (b,s,l)
-    | none, some (s,l,false) => some (a,s,l)
+    | some (s,[l],false), none => some (b,s,l)
+    | none, some (s,[l],false) => some (a,s,l)
     | _, _ => none
   guard (axis == k)
   return (scores, axis, data)

@@ -40,8 +40,8 @@ from .exponents import ONE, Mono, Scale, exact_key, is_envelope, is_mono, mono_m
 from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
-                              pairwise_contractions, passes, signed)
+from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, POSITION, SCALE, BroadcastShift, backward_cuts,
+                              broadcasts, gets_gradient, pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, BoxDiverges, DerivationError,
                     InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales,
@@ -454,6 +454,12 @@ def _joined(kinds: list[frozenset]) -> frozenset:
     if not kinds:
         return frozenset()
     every = frozenset.intersection(*kinds)
+    if len(kinds) > 1 and POSITION not in every:
+        # A broadcast shift must be harmless on every use. POSITION accepts any feature support.
+        required = [broadcasts(k) for k in kinds if POSITION not in k and ANY not in k]
+        if required and all(required):
+            rows = frozenset(op for shifts in required for shift in shifts for op in shift.rows)
+            every = (every - broadcasts(every)) | {BroadcastShift(rows)}
     return every | frozenset.union(*kinds) & {LOCAL} if every - {LOCAL} else every
 
 
