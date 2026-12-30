@@ -390,6 +390,10 @@ CONTINUOUS_MAP = Stated("continuous traced map", "A traced parameter map is read
                         "anywhere: its limit is floored as a piecewise map's.")
 
 
+SUPPLIED_LAW_MAY_JUMP = Stated("supplied loss law may jump", "A supplied cotangent law is read as piecewise, with "
+                               "jumps in its value anywhere: its seed is floored as a jumping map's.")
+
+
 class LookupInput(Node):
     """A graph input built from token ``ids`` (batch, positions) by ``build`` (its encoding's) over ``size`` classes,
     held as the ids: a row lookup gathers its rows (`LimitModel.lookup`); its value, the built array, is built on each
@@ -1206,8 +1210,10 @@ class LimitModel:
                 if weights is not None:
                     raise LimitRefusal(f"position weights on {t.name!r} under law {law!r}: they weight cross-entropies")
                 fn = self._law_seed(law, node, base, targets, counts)
+            if callable(law):
+                self.rests_on(t.name, SUPPLIED_LAW_MAY_JUMP)
             seed = series_smooth(fn, [node.value], [None], like=[base], all_orders=True, name=f"{t.name} loss gradient",
-                                 kink=Kink(0) if callable(law) else None)      # a supplied gradient may jump
+                                 kink=Kink(0) if callable(law) else None)
             # times the objective's seed (`objectives.seed`), r^e in the limit, and its batch reduction's factor
             seeds.append((node, seed.times(to_scalar(objective_seed(self.graph, t), self.ratios))
                           .scale(batch_scale(self.graph, t, self._loss_rows(node)[0]))))

@@ -34,26 +34,26 @@ def pairwise_scores(g, heads):
 MHC_VIRTUAL = 32       # particles per base unit of the mHC comparisons: none of its Gaussian bases saturates (at 4: below)
 
 
-def smooth_mhc(**options):
-    """`hyper_residual.conformance_graph` with a gelu for its feed-forward relu: these cases read the gates and the
-    stream copies, and a relu's mask error leaves every gate gradient undetermined (`series.Kink`)."""
+def mhc(fn: str, **options):
+    """`hyper_residual.conformance_graph` with ``fn`` for its feed-forward relu. Behind the relu's mask-error floor
+    (`series.Kink`) the gate gradients are undetermined; the gelu case keeps the checks that need them decided."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
 
     graph = conformance_graph(**options)
     for op in graph.ops:
         if op.kind == "act" and op.attrs["fn"] == "relu":
-            op.attrs["fn"] = "gelu"
+            op.attrs["fn"] = fn
     return graph
 
 
 @cache
-def _mhc_compare(virtual: int = MHC_VIRTUAL):
+def _mhc_compare(virtual: int = MHC_VIRTUAL, fn: str = "relu"):
     """(derivation, `compare` rows) of the eps = 0 mHC graph after two Adam steps, shared by the tests that only read
     them."""
     from tensor_engine.tp.compare import compare
 
     tokens, targets, _ = data(positions=4)
-    graph = smooth_mhc(eps=0.0)
+    graph = mhc(fn, eps=0.0)
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     rows = compare(
         graph, derivation, parameterize(derivation, ADAM), ADAM,

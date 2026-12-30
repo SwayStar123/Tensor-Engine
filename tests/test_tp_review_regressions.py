@@ -1,5 +1,5 @@
 """Regression checks for parameter updates and unsupported TP readings."""
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 import dataclasses
 import math
 from fractions import Fraction
@@ -10,7 +10,7 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, TrainingScale, derive_for, limit_reference, parameterize
 from tensor_engine.tp.gaussian import Parts
-from tensor_engine.tp.program import GrownMatrix, LimitModel
+from tensor_engine.tp.program import CONTINUOUS_MAP, SUPPLIED_LAW_MAY_JUMP, GrownMatrix, LimitModel
 from tensor_engine.tp.claim_bridge import sum_power
 from tensor_engine.provenance import Parity, source
 from tensor_engine.sde import Undetermined
@@ -1148,3 +1148,16 @@ def test_a_convolution_by_a_grown_weight_is_refused_not_crashed():
                                 robust=0, virtual=16, sample=64)
     assert not reference.rows
     assert any("shifted windows" in gap.reason for gap in reference.out_of_reach)
+
+
+def test_a_supplied_loss_law_and_a_traced_map_state_what_their_floors_assume():
+    graph = Graph()
+    d = graph.dim("d")
+    output = graph.gain(graph.input("x", d, encoding="dense"), "gain", (d,))
+    output.producer.attrs["parameter_map"] = ParameterMap(1.0, 2.0, lambda value: value.square(), value_changing=True)
+    graph.loss(output, Objective(law=lambda values, targets: values, batch="mean"))
+    derivation = derive_for(graph, SGD)
+    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, {"d": 3}, virtual=8, sample=16)
+    model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": torch.ones(1, 1, 3, dtype=torch.float64)})
+    model.backward(torch.zeros(1, 1, dtype=torch.long))
+    assert [stated for _, stated in model.stated] == [CONTINUOUS_MAP, SUPPLIED_LAW_MAY_JUMP]
