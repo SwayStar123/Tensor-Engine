@@ -1989,6 +1989,7 @@ def wireAt (S : String → List Cell) (u : String) (i : ℕ) :=
 theorem assigned {c b : Cert} {g : GOp} {t : Valued} {E : Env ℝ} {m : ℕ} (hm : 0 < m)
     (he : t.evaluable)
     (raw_eq : roles c g ((widthAxis c).getD "") t = roles b g ((widthAxis b).getD "") t)
+    (total_eq : total c = total b)
     (unit : ∀ l, axAt b g t l = some .unit → E.ext l = 1)
     (width : ∀ l, axAt b g t l = some .width → E.ext l = (total c).base * m)
     {v : Table} {S : String → List Cell} (ok : Checked g (spec c (total c) g t) v S) :
@@ -1997,7 +1998,7 @@ theorem assigned {c b : Cert} {g : GOp} {t : Valued} {E : Env ℝ} {m : ℕ} (hm
   have same (r : Ax) (hr : r = .unit ∨ r = .width) (l : ℕ) :
       a.ax l = some r ↔ axAt b g t l = some r := by
     change axAt c g t l = some r ↔ _
-    rw [axAt, axAt, axOf_packed hr, axOf_packed hr, raw_eq]
+    rw [axAt, axAt, axOf_packed hr, axOf_packed hr, raw_eq, total_eq]
   have hu := same .unit (.inl rfl)
   have hw := same .width (.inr rfl)
   have valid : ∀ l, a.ax l ≠ none → l < a.t.term.labels.size := by
@@ -2160,6 +2161,55 @@ private theorem widthAxis_body {c : Cert} {D : String} (h : widthAxis (inputCut 
     have hn := List.findSome?_eq_none_iff.mp hc g ((Inputs.body_sublist c).subset hg)
     exact absurd (hn.symm.trans hx) (by simp)
 
+theorem findSome?_filter {α β : Type} (l : List α) (q : α → Bool) (f : α → Option β)
+    (h : ∀ x ∈ l, q x = false → f x = none) : (l.filter q).findSome? f = l.findSome? f := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    have ih' := ih fun y hy => h y (List.mem_cons_of_mem _ hy)
+    by_cases hx : q x = true
+    · simp [List.filter_cons, hx, List.findSome?_cons, ih']
+    · have hfx := h x List.mem_cons_self (by simpa using hx)
+      simp [List.filter_cons, hx, List.findSome?_cons, hfx, ih']
+
+/-- The input cut removes only ops without a width label, so the body proposes the same common total. -/
+private theorem total_body {c : Cert} {D : String} (hD : widthAxis (inputCut c).body = some D)
+    (hnd : (c.ops.map (·.out)).Nodup) : Packing.total c = Packing.total (inputCut c).body := by
+  have hw := widthAxis_body hD
+  have hnone : ∀ g ∈ c.ops, g ∉ (inputCut c).body.ops → ∀ t, termOf g = some t →
+      (t.labelsOf t.term.root).find? (roles c g D t · == some Ax.width) = none := by
+    intro g hg hb t ht
+    rcases Inputs.partition c g hg with hf | hb'
+    · have h := (Inputs.closed c hnd g hf).1
+      simp only [fixedOp, ht, Option.any_some, Bool.and_eq_true] at h
+      have hroot := t.evaluable_root h.2.1.2
+      rw [List.find?_eq_none]
+      intro l hl hr
+      have hall := List.all_eq_true.mp (Array.all_eq_true.mp h.2.1.1 t.term.root (by simpa using hroot)) l
+        (by simpa [Valued.labelsOf, Valued.nd, Array.getD_eq_getD_getElem?, hroot] using hl)
+      rw [hw, Option.getD_some] at hall
+      by_cases hlt : l < t.term.labels.size
+      · have hax : axOf c g D t l = some Ax.width := by
+          rw [axOf_packed (.inr rfl)]
+          exact ⟨hlt, by simp [packedAxis, (by simpa using hr : roles c g D t l = some Ax.width)]⟩
+        simp [hax] at hall
+      · simp [axOf, axes, labelTable, Array.getD_eq_getD_getElem?, hlt] at hall
+    · exact absurd hb' hb
+  unfold Packing.total
+  simp only [hw, hD, Option.getD_some]
+  congr 1
+  refine (findSome?_filter _ _ _ fun g hg hq => ?_).symm
+  have hb : g ∉ (inputCut c).body.ops := fun hm => by
+    simp only [inputCut, List.mem_filter] at hm
+    rw [hm.2] at hq
+    cases hq
+  cases ht : termOf g with
+  | none => rfl
+  | some t =>
+    simp only [Option.bind_some]
+    rw [hnone g hg hb t ht]
+    rfl
+
 /-- The compiler supplies a simultaneous family of physical layouts, not a hypothesis
     about a putative family. At every multiple of the common width the shipped row
     equations, readout and sum of input VJPs hold with the declared extents and indices. -/
@@ -2199,7 +2249,7 @@ theorem compile_layout {c : Cert} {p : Prog} (hc : compile c = .ok p) (μ : Mode
         dsimp only [a]
         rw [widthAxis_body hD, hD]
         rfl
-      obtain ⟨A, ha⟩ := Packing.assigned hm (ev g h.1 t h.2) eq
+      obtain ⟨A, ha⟩ := Packing.assigned hm (ev g h.1 t h.2) eq (total_body hD hnd)
         (fun _ => envOf_ext_unit a p μ y W g t) (fun _ => envOf_ext_width a p μ y W g t) hv
       exact ⟨A, fun _ _ => ha⟩
     exact ⟨⟨_, id, id, .refl, fun _ => rfl, fun _ => rfl⟩,
@@ -2226,7 +2276,8 @@ theorem axOf_unit {c : Cert} {g : GOp} {D : String} {t : Valued} {l : Nat}
     obtain ⟨⟨e, he, hr⟩, _⟩ := ‹(∃ _, _ ∧ _) ∧ _›
     exact hn e he hr
   have hp := ((axOf_packed (.inl rfl)).mp h).2
-  change packedAxis t raw (occurrences t) (companions t raw (occurrences t)).read (packable t) l = some .unit at hp
+  change packedAxis t raw (occurrences t) (companions t raw (occurrences t)).read (packable t) (Packing.total c).base l =
+    some .unit at hp
   simp [packedAxis, hr.2, hr.1] at hp
 
 /-- The same label roles as `envOf`: only width grows, at rate one. Constancy of a size

@@ -372,7 +372,8 @@ theorem axOf_packed {c : Cert.Cert} {g : Cert.GOp} {D : String} {t : Valued} {f 
     (hu : r = .unit ∨ r = .width) :
     axOf c g D t f = some r ↔ f < t.term.labels.size ∧
       let raw := roles c g D t
-      packedAxis t raw (occurrences t) (companions t raw (occurrences t)).read (packable t) f = some r := by
+      packedAxis t raw (occurrences t) (companions t raw (occurrences t)).read (packable t) (Packing.total c).base f =
+        some r := by
   simp only [axOf, axes, labelTable, Array.getD_eq_getD_getElem?, Array.getElem?_map, Array.getElem?_range]
   split
   · rename_i h
@@ -389,13 +390,14 @@ theorem packed_witness {c : Cert.Cert} {g : Cert.GOp} {D : String} {t : Valued} 
     ∃ w, (companions t (roles c g D t) (occurrences t)).read f = some w ∧ paired t f w := by
   obtain ⟨hfl, hp⟩ := (axOf_packed (.inl rfl)).mp hp
   let raw := roles c g D t
-  change packedAxis t raw (occurrences t) (companions t raw (occurrences t)).read (packable t) f = some .unit at hp
+  change packedAxis t raw (occurrences t) (companions t raw (occurrences t)).read (packable t) (Packing.total c).base f =
+    some .unit at hp
   change raw f = some .fixed at hf
   unfold packedAxis at hp
   split at hp
   · rename_i h
     simp only [Bool.and_eq_true, Option.any_eq_true, Option.isSome_iff_exists, beq_iff_eq] at h
-    obtain ⟨⟨_, hen⟩, w, hm, ⟨hw, ⟨xs, hx⟩⟩, heq⟩ := h
+    obtain ⟨⟨_, hen⟩, w, hm, ⟨⟨hw, ⟨xs, hx⟩⟩, heq⟩, -⟩ := h
     have hwlt : w < t.term.labels.size := by
       have le : (occurrences t).size = t.term.labels.size := by
         unfold occurrences
