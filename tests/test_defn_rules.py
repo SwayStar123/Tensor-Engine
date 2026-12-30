@@ -56,15 +56,21 @@ def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):
     key = t.Label("source", t.KEY)
     q, k, v = (t.Input((t.B, axis, t.feature(d)), slot) for slot, axis in enumerate((t.P, key, key)))
     gated = attention(q, k, v)
+    out = t.feature(d, "/out")
+    readout = t.ein((t.B, t.P, out), gated, t.Param((out, t.feature(d))))
     for encoding in ("one_hot", "position_index"):
         sparse = g.input(encoding, d, encoding=encoding)
-        with pytest.raises(DerivationError, match="sparse contraction law"):
-            g.define(t.Defn(gated), [*inputs[:2], sparse], "wrong")
+        stopped = g.stop_gradient(sparse, f"stopped_{encoding}")
+        for value in (sparse, stopped):
+            with pytest.raises(DerivationError, match="sparse contraction law"):
+                g.define(t.Defn(readout), [*inputs[:2], value], "readout")
+            assert "readout" not in g.tensors and not g.params
+    before = tuple(g.ops)
     monkeypatch.setattr(core, "_LIB", None)
     for expr in (scores(q, k), t.red("sum", q.labels[-1:], t.co("mul", q, k)), gated):
         with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
             g.define(t.Defn(expr), inputs, "unverified")
-    assert not g.ops
+    assert tuple(g.ops) == before
 
 
 @pytest.mark.parametrize("op", ["gain", "bias", "lerp", "norm"])
