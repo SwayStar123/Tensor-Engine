@@ -315,8 +315,8 @@ def test_param_groups_refuse_a_run_whose_tokens_per_step_move_along_the_graphs_p
     positions = Mono.of(seq=1)
     assert step_positions(deep_transformer(branch_scale=HALF, positions=positions)) == {"batch", "seq"}
     g = Graph(positions=positions)
-    width = g.dim("d", width=1)
-    x = g.linear(g.input("x", g.dim("in")), width, "embed")
+    width = g.dim("d")
+    x = g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), width, "embed")
     s = g.stream(x, "stream", depth=Mono.of(depth=1))
     # Keep the block's P_eff fixed: the tested move is the run's, not an lr crossover.
     h = g.residual(s, g.linear(s, width, "W", positions=ONE), "res", scale=HALF)
