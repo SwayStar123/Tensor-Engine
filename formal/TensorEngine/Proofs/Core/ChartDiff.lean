@@ -284,7 +284,9 @@ lemma partials_sound {op : Binary} {a b : Factor} {l r : Fn} {z : ℝ}
         Option.map_some, Option.some.injEq, ← hy, Rat.cast_one] at hl hr
       rw [← hy, ← hl, ← hr]
       refine ⟨by simp [binarySlope], fun _ hi hj => ?_⟩
-      exact (hi.mul (hj.inv (hn z))).congr_deriv (by simp [binarySlope, div_eq_mul_inv]; ring)
+      apply (hi.mul (hj.inv (hn z))).congr_deriv
+      simp [binarySlope, div_eq_mul_inv]
+      ring
     contradiction
   all_goals
     cases hp
@@ -293,7 +295,9 @@ lemma partials_sound {op : Binary} {a b : Factor} {l r : Fn} {z : ℝ}
     refine ⟨by simp [binarySlope] <;> ring, fun _ hi hj => ?_⟩
   · exact hi.add hj
   · exact hi.sub hj
-  · exact (hi.mul hj).congr_deriv (by simp [binarySlope]; ring)
+  · apply (hi.mul hj).congr_deriv
+    simp [binarySlope]
+    ring
 
 /-- Slot velocities on the primal DAG. Closed slots have zero velocity. -/
 def tangent (v : List Code) (l : Nat → Bool) (f : Nat → Fn) (z : ℝ) (k : Nat) : ℝ :=
@@ -423,8 +427,9 @@ lemma Tape.pull_sound {c : Code} {v : List Code}
     have H := partials_sound (z := z) hc.2.2 hp' hl' hr' (tangent v l f z i) (tangent v l f z j)
     rw [hy' _ z k hc.2.1 (by simpa), hx' _ z k hc.1 hs, velocity, velocity]
     simp only [dite_eq_left hc.1, dite_eq_left hc.2.1]
-    exact ⟨fun hz => H.2 (hz _ (List.mem_of_getElem? heq)) (hd i hc.1 hz) (hd j hc.2.1 hz),
-      by rw [H.1]; ring⟩
+    refine ⟨fun hz => H.2 (hz _ (List.mem_of_getElem? heq)) (hd i hc.1 hz) (hd j hc.2.1 hz), ?_⟩
+    rw [H.1]
+    ring
 
 lemma unary_closed {op : Unary} {x y : Fn} (h : realUnary op x = some y)
     (hx : ∀ a b, x a = x b) : ∀ a b, y a = y b := by
@@ -509,9 +514,13 @@ lemma sweep_sound {v cs : List Code} (hv : Runs activity l v.toArray)
         cases hs
         have hc := inactive hl hf (by simpa using h) hd
         have eq : f k = fun _ => f k z := funext (fun a => hc a z)
-        have hz : tangent v l f z k = 0 := by rw [tangent]; simp [h]
+        have hz : tangent v l f z k = 0 := by
+          rw [tangent]
+          simp [h]
         rw [Tape.mass_succ, hz]
-        exact ⟨⟨fun _ => by rw [eq]; exact hasDerivAt_const _ _, fun _ => hc⟩, by simp⟩
+        refine ⟨⟨fun _ => ?_, fun _ => hc⟩, by simp⟩
+        rw [eq]
+        exact hasDerivAt_const _ _
     obtain ⟨hlast,hm⟩ := H (fun i hi => by
       rcases Nat.lt_succ_iff.mp hi |>.eq_or_lt with rfl|h
       · exact next.1
@@ -568,7 +577,9 @@ theorem derivative_sound {v d : List Code} (hn : 0 < v.length)
   obtain ⟨smooth,mass⟩ := h (by simp [Smooth])
   rw [seed_mass _ hn hs] at mass
   simp [Tape.mass, Tape.weight, hr, velocity] at mass
-  exact ⟨mass, by rw [mass]; exact (smooth _ (by omega)).1⟩
+  refine ⟨mass, ?_⟩
+  rw [mass]
+  exact (smooth _ (by omega)).1
 
 /-- Sign reflection preserves values and cotangents in absolute value. -/
 theorem reflection {x y : Fn} (h : realUnary .neg x = some y) (a b g : ℝ) :

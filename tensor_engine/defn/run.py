@@ -171,7 +171,8 @@ class _Interpreter:
         if t.fn == "equal":
             return _Value((xs[0] == xs[1]).to(self.ctx.dtype), out)
         if t.fn == "share":
-            win = xs[0] > xs[1] if t.attr == "max" else xs[0] < xs[1]
+            # Torch passes the full cotangent to both unordered operands.
+            win = ~(xs[0] <= xs[1]) if t.attr == "max" else ~(xs[0] >= xs[1])
             return _Value(win.to(xs[0]) + 0.5 * (xs[0] == xs[1]).to(xs[0]), out)
         if t.fn == "where":
             return _Value(torch.where(xs[0].bool(), xs[1], xs[2]), out)

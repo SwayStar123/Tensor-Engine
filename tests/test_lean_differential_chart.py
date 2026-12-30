@@ -66,6 +66,29 @@ def test_extrema_pullback_matches_torch_at_crossings_and_ties():
         torch.testing.assert_close(actual, expected)
 
 
+def test_extrema_do_not_silently_drop_unordered_cotangents():
+    x = torch.tensor([256.], dtype=torch.float16, requires_grad=True)
+    ctx = SimpleNamespace(dtype=x.dtype)
+    u = co("sq", X)
+    arg = co("add", X, co("sub", u, u))  # finite input, inf - inf in the intermediate
+    for fn in ("max", "min"):
+        expr = co(fn, arg, q(0))
+        _, slope = core.chart_profile(expr, False, False)
+        value = interpret(Defn(expr), None, [x], None, ctx)
+        assert torch.isnan(value).all()
+        expected, = torch.autograd.grad(value.sum(), x)
+        torch.testing.assert_close(interpret(Defn(slope), None, [x], None, ctx), expected)
+
+
+def test_quadrature_selects_the_correct_envelope_at_an_atom():
+    from tensor_engine.defn import regions
+    for fn, moments in (("max", (4, 4)), ("min", (1, 0))):
+        expr = co(fn, q(1), co("mul", q(2), X))
+        _, slope = core.chart_profile(expr, False, False)
+        for (lo, hi), moment in zip(regions._moments((expr, slope), 1, False), moments, strict=True):
+            assert lo <= moment <= hi and hi - lo < 1e-3
+
+
 def test_value_only_leaves_do_not_supply_a_pullback():
     for out in (co("relu", X), co("abs", X), co("sqrt0", co("sq", X)), co("softplus", X)):
         assert core.chart(out, 1) is not None

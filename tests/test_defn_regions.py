@@ -70,7 +70,8 @@ def _execution(g, h, y, reference):
 @pytest.mark.parametrize("expr,reference,named", [
     pytest.param(lambda x: co("div", x, co("add", c(1), co("exp", co("neg", x)))), F.silu, "silu", id="silu_exp"),
     pytest.param(_sigmoid, torch.sigmoid, "sigmoid", id="sigmoid_tanh"),
-    pytest.param(lambda x: co("max", x, c(0)), lambda x: torch.maximum(x, x.new_zeros(())), "relu", id="relu_max"),
+    pytest.param(lambda x: co("max", x, c(0)), lambda x: (x+x.abs())/2, "relu", id="relu_max"),
+    pytest.param(lambda x: co("neg", co("min", x, co("neg", x))), torch.abs, "abs", id="abs_min"),
     pytest.param(_gelu, lambda x: F.gelu(x, approximate="tanh"), "gelu_tanh", id="gelu_tanh_hand"),
     pytest.param(lambda x: co("mul", x, co("sigmoid", x)), F.silu, "silu", id="swish_hand"),
     pytest.param(lambda x: co("mul", co("sigmoid", x), x), F.silu, "silu", id="silu_gate"),
@@ -174,6 +175,17 @@ def test_replacing_an_executor_invalidates_the_cached_profile(monkeypatch):
 
 
 @pytest.mark.parametrize("expr,reference,expected", [
+    # The upper branch is x+1, not |x|: order zero, not one, near zero.
+    pytest.param(lambda x: co("max", x, co("add", x, c(1))), lambda x: x+1,
+                 ("free", 0, 0, 1, None), id="shifted_max"),
+    pytest.param(lambda x: co("max", x, co("sq", x)), lambda x: (x+x*x+(x-x*x).abs())/2,
+                 ("free", 1, 0, 2, 1), id="quadratic_envelope"),
+    pytest.param(lambda x: co("min", co("neg", co("sq", x)), co("sub", x, c(1))),
+                 lambda x: (x-1-x*x-(x-1+x*x).abs())/2,
+                 ("free", 0, 0, 2, 1), id="shifted_lower_envelope"),
+    pytest.param(lambda x: co("min", co("max", x, co("sq", x)), co("mul", c(2), x)),
+                 lambda x: torch.where(x < 0, 2*x, torch.where(x <= 1, x, torch.where(x < 2, x*x, 2*x))),
+                 ("free", 1, 0, None, None), id="clipped_quadratic_envelope"),
     # x²+2x has a simple zero and a quadratic tail.
     pytest.param(lambda x: co("add", co("sq", x), co("mul", c(2), x)),
                  lambda x: (x+1)**2-1, ("free", 1, 0, 2, 1), id="bent_quadratic"),
@@ -242,12 +254,8 @@ def test_registered_slope_boundaries_compose(expr, reference, named):
     assert _coefficients(g, y) == _coefficients(ref, expected)
 
 
-def test_envelope_checks_the_selected_value_and_tied_slope():
+def test_envelope_checks_the_tied_slope():
     g, h, x = _lift()
-    # max(x, x+1) is x+1, not |x|: order zero, not one, near zero.
-    y = g.define(t.Defn(co("max", x, co("add", x, c(1)))), [h], "shift")
-    assert core.chart(of(y.producer).defn(y.producer).out, -1).degree == 0
-    _execution(g, h, y, lambda a: a+1)
     # At the positive unit atom the two slopes cancel exactly.
     positive = g.act(h, "relu", "positive")
     with pytest.raises(DerivationError, match="positive derivative"):
@@ -883,6 +891,15 @@ def test_fixed_mean_correspondence_requires_the_core(monkeypatch):
     y = g.define(mean, [h], "safe")
     _execution(g, h, y, lambda a: a.mean(1))
     _coefficients(g, y)
+
+
+@pytest.mark.parametrize("fn,shift", [("max", -2), ("min", 2)])
+def test_envelope_cannot_take_gaussian_support_across_a_bounded_producer(fn, shift):
+    g, h, x = _lift()
+    bounded = g.act(h, "tanh", "bounded")
+    out = co(fn, co("add", x, c(shift)), c(0))
+    with pytest.raises(DerivationError, match="support.*flat"):
+        _coefficients(g, g.define(t.Defn(out), [bounded], "dead"))
 
 
 def test_bounded_source_cannot_drop_flat_support_after_an_affine_chart():

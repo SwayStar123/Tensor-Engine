@@ -202,6 +202,14 @@ def _premises(out, x, name):
     from ..assumptions import bounded_data
     from ..primitives.act import BOUNDED_RANGE, SUBGAUSSIAN_LAW, regime_premise
     from ..primitives.base import bounded, data_premises, entry_tail, subgaussian
+    from . import bounds, init, writes
+    if bounds.hazards(out)[0]:
+        # A nonzero row under a fresh Gaussian map has full conditional support.
+        # Gaussian quadrature alone cannot rule out a producer trapped on a flat piece.
+        op = x.producer
+        projection = init.dense(op)
+        require(projection is not None and projection.gaussian(op) and writes.fresh(op),
+                out, "a fresh Gaussian projection for support across a flat scalar chart")
     keys = _range_obligations(out)
     if not keys:
         return ()
