@@ -170,7 +170,7 @@ theorem gated_sound (ok : p.supportsGated i) :
         Ops.silu ((B.act.row B.i).out p.run.steps s ξ) = val L s f.act x a ξ ∧
         B.lin.out p.run.steps s ξ = val L s f.v x a ξ ∧
         (B.dy.row B.i).out p.run.steps s ξ = coef p f.v * cotan L s i x a ξ := by
-  unfold supportsGated at ok
+  unfold supportsGated gatedAt at ok
   have h := (Bool.and_eq_true_iff.mp ok).2
   split at h
   · next g R _ =>
