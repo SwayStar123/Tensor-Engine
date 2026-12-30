@@ -348,6 +348,7 @@ class Violation:
     excess: Mono
     rule: bool = True
     forward_domain: bool = False   # delta row from a forward effect, rather than a change cap
+    init_deviation: bool = False   # part of the INIT copy state, not just a trained change
 
     def dependency(self):
         """For backwards requirements, use the op's own operand dependencies, not a joined cotangent.
@@ -949,7 +950,15 @@ def rule_forward(op: Op, xs: list, p, ctx, phase: str = "forward") -> list:
 def _consume(ctx, op, xs, p, direction, read, *args, activations=None):
     """Concrete rule boundary. A change memo records the same obligation; the LP has its own forward rows."""
     if primitives.of(op).conditional(op):
-        ctx.domain(op, xs, p, direction, activations)
+        # Changes carry their own channel. Cotangents read the ordinary (shared) forward, never
+        # whatever channel a preceding delta sweep left in the scratch context.
+        outer = ctx.channel
+        if direction != "delta":
+            ctx.channel = Channel.SHARED
+        try:
+            ctx.domain(op, xs, p, direction, activations)
+        finally:
+            ctx.channel = outer
     return read(op, xs, *args)
 
 
@@ -2113,9 +2122,10 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
         ctx.operands, ctx.reads = op.inputs, []
         with claims_used() as used:      # reset however the op's rules end
             ctx.used_known = False
-            _, read = _start_change(op, change, a, all(init_zero[t] for t in op.inputs[1:]))
+            ctx.channel = Channel.SHARED
+            _, read = _start_change(op, change, a, init_zero)
             if read:
-                stream_read = _bound_var(ctx, [xs[0], *read], Var("T", out.name + TRAINED_STREAM),
+                stream_read = _bound_var(ctx, [xs[op.stream_input], *read], Var("T", out.name + TRAINED_STREAM),
                                          f"{out.name}'s stream is O(1) in training")
                 raw_forward_terms = _forward_with_trained_stream(op, xs, stream_read, live.get(name), ctx)
             else:
@@ -7856,7 +7866,7 @@ class _EvalContext(_Channels):
         # by `reading`, the requirements its rule applied and met where checked (a failed one is a violation)
         self.required: dict[tuple[str, str], set[str]] = {}
         self.domains: dict[tuple, Assumptions] = {}
-        self.in_domain = False
+        self.in_domain = self.init_deviation = False
         self.failed_checks: set[tuple] = set()
         # Scales substituted only in obligations. Scratch reads inherit them; a new pass binds its own.
         self.obligation_starts = {} if like is None else like.obligation_starts
@@ -7882,7 +7892,7 @@ class _EvalContext(_Channels):
 
     def domain_key(self, op, xs, p):
         return (op, exact_key(xs), rule_memo.param_key(p), id(self.assumptions), self.deviation_axis, self.tied,
-                self.channel)
+                self.channel, self.init_deviation)
 
     def domain(self, op, xs, p, quantity, activations=None):
         """Check forward effects at a consumer's scales. A VJP supplies direct inputs, not auxiliary reads."""
@@ -7906,7 +7916,7 @@ class _EvalContext(_Channels):
         # The pass fixes factors and deviations. Resolve the obligation vector before keying the read.
         if op in self.obligation_starts:
             _, start = self.obligation_starts[op]
-            xs = _stream_domain(xs, start)
+            xs = _stream_domain(op, xs, start)
         key = self.domain_key(op, xs, p)
         # A checked forward already reaches changes and input VJPs (rests_on), not the op's parameter.
         if (key, quantity) in self.domains or (quantity != "param_activation" and (key, "forward") in self.domains):
@@ -7928,7 +7938,7 @@ class _EvalContext(_Channels):
             issue = f"violated: {why} (scale {expr})"
             if self.reading is not None:
                 name, quantity = self.reading
-                check = name, why, exact_key(expr), exact_key(bound)
+                check = name, why, exact_key(expr), exact_key(bound), self.init_deviation
                 if quantity in ("forward", "backward"):
                     self.invalid_vjps.add(name)
                 # Compare effects only after executing the channel. The ordinary forward already reaches
@@ -7941,7 +7951,7 @@ class _EvalContext(_Channels):
             self.issues.append(issue)
             if (row := self.reading or at) is not None:
                 self.violations.append(Violation(*row, issue, expr - bound, self.reading is not None,
-                                                 self.in_domain and row[1] == "delta"))
+                                                 self.in_domain and row[1] == "delta", self.init_deviation))
 
     @contextmanager
     def rule(self, op: Op, quantity: str, kept_as: str | None = None):
@@ -9212,7 +9222,11 @@ def _copy_symmetry(graph: Graph, ctx: _EvalContext, fwd: dict, scales: dict[str,
     for flow in flows:
         updates = {} if init else {name: scales[name].mu for name in flow.per_copy}
         if init:
-            found = copies.deviations(graph, flow, fwd, {t: NO_CHANGE for t in fwd}, at_init(scales), updates, ctx)
+            ctx.init_deviation = True
+            try:
+                found = copies.deviations(graph, flow, fwd, {t: NO_CHANGE for t in fwd}, at_init(scales), updates, ctx)
+            finally:
+                ctx.init_deviation = False
             deviations.update({(t, flow.axis): copies.total(v) for t, v in found.items()})
         else:
             deviations.update({key: v for key, v in ctx.deviations.items() if key[1] == flow.axis})
@@ -10344,6 +10358,7 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     items = list(dict.fromkeys(item for found in own.values() for item in found))
     index = {item: i for i, item in enumerate(items)}
     mask = {key: sum(1 << index[item] for item in found) for key, found in own.items()}   # the items as bit sets
+    init_deviations = sum(1 << i for i, v in enumerate(items) if isinstance(v, Violation) and v.init_deviation)
     members = [(op.output.name, graph.stream_of(op.output).name) for op in graph.ops if op.output.name not in inert and _in_stream(op)]
     trained = assumptions.gradient_scale == GradientScale.TRAINING
     reads = [(op, [t.name for i, t in enumerate(op.inputs) if i not in _scale_free(op)]) for op in graph.ops
@@ -10402,8 +10417,12 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
             if param_live and (parameter_uses is None or out in parameter_uses):
                 param[op.param.name] = (param.get(op.param.name, 0) | mask.get(("param", op.param.name), 0)
                                         | mask.get(("param_activation", out), 0) | grad.get(out, 0) | acts)
-            if trained and sweep is not None and out in sweep.copy_reads:
-                acts |= change.get(out, 0)
+            if sweep is not None and out in sweep.copy_reads:
+                if trained:
+                    acts |= change.get(out, 0)
+                elif init_deviations:
+                    for t in (*operands[op], op.output):
+                        acts |= change.get(t.name, 0) & init_deviations
             for i, (t, cut) in enumerate(zip(op.inputs, cuts)):
                 if not cut and (sweep is None or (id(op), i) in sweep.edges):
                     grad[t.name] = (grad.get(t.name, 0) | mask.get(("grad", t.name), 0) | grad.get(out, 0)
@@ -10967,15 +10986,16 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         if held is not None and out in held:
             fwd[out], change[out] = held[out]
             continue
-        source, read = _start_change(op, change, ctx.assumptions, all(zero[t] for t in op.inputs[1:]))
+        ctx.channel = Channel.SHARED
+        source, read = _start_change(op, change, ctx.assumptions, zero)
         if read:
             ctx.obligation_starts[op] = source, mono_max(read)
         if forward is not None:     # read, not run: its callers record no crossovers (`_crossovers` refuses a context without them)
             fwd[out] = forward[out.name]
         elif read:
             with ctx.rule(op, "forward"):
-                fwd[out] = mono_max(_forward_with_trained_stream(op, xs, mono_max([xs[0], *read]), scales.get(name),
-                                                                 ctx))
+                fwd[out] = mono_max(_forward_with_trained_stream(
+                    op, xs, mono_max([xs[op.stream_input], *read]), scales.get(name), ctx))
         else:
             with ctx.rule(op, "forward"):
                 fwd[out] = mono_max(_evaluated_forward(graph, op, fwd, scales, ctx))
@@ -11093,22 +11113,24 @@ def _repeats(updated: dict, stream_ops: list) -> bool:
 TRAINED_STREAM = ":trained stream"   # the variable an update op reads its stream at in training (`_start_change`)
 
 
-def _start_change(op: Op, change: dict, assumptions: Assumptions, zero_writes: bool) -> tuple[Tensor | None, list]:
+def _start_change(op: Op, change: dict, assumptions: Assumptions, zero: dict) -> tuple[Tensor | None, list]:
     """The change of the stream's start, which an update op whose writes are all zero at init (read at their grown size)
     bounds them against besides the stream's init, where that start outgrows its init (`Assumptions.grown_starts`)."""
-    if op.stream_role != "update" or not zero_writes:
+    if op.stream_role != "update" or any(not zero[t] for i, t in enumerate(op.inputs) if i != op.stream_input):
         return None, []
     stream = Graph.stream_of(op.output)
     if stream.name not in (assumptions.grown_starts or ()):
         return None, []
-    source, = stream.producer.inputs
+    source = stream.producer.inputs[stream.producer.stream_input]
     return source, [v for v in change[source].values() if v is not None]
 
 
-def _stream_domain(xs, start, resolved=False):
-    """The stream slot's requirement scale, already resolved for the LP or the primary forward call."""
-    stream, *writes = xs
-    return [start if resolved else mono_max([stream, start]), *writes]
+def _stream_domain(op, xs, start, resolved=False):
+    """Project only the state port of the Fold (`defn.fold.role`), at its LP or concrete bound."""
+    inputs = list(xs)
+    slot = op.stream_input
+    inputs[slot] = start if resolved else mono_max([xs[slot], start])
+    return inputs
 
 
 def _forward_with_trained_stream(op: Op, xs: list, trained, p: ParamScales | None, ctx) -> list:
@@ -11118,7 +11140,7 @@ def _forward_with_trained_stream(op: Op, xs: list, trained, p: ParamScales | Non
     ctx.requirements_only = True
     try:
         with claim_reads():
-            rule_forward(op, _stream_domain(xs, trained, resolved=True), p, ctx)
+            rule_forward(op, _stream_domain(op, xs, trained, resolved=True), p, ctx)
     finally:
         ctx.requirements_only = False
     checking, ctx.checking = ctx.checking, False
@@ -11140,9 +11162,9 @@ def _trained_stream_reads(graph: Graph, d: Derivation) -> dict[str, Mono]:
     for op in graph.ops:
         stream = Graph.stream_of(op.output) if op.stream_role == "update" else None
         if stream is not None and stream.name in (d.assumptions.grown_starts or ()):
-            change = d.delta[stream.producer.inputs[0].name]
+            change = d.delta[stream.producer.inputs[stream.producer.stream_input].name]
             changes = [] if change is None else [change]
-            reads[op.output.name + TRAINED_STREAM] = mono_max([d.forward[op.inputs[0].name], *changes])
+            reads[op.output.name + TRAINED_STREAM] = mono_max([d.forward[op.inputs[op.stream_input].name], *changes])
     return reads
 
 
@@ -11156,7 +11178,7 @@ def _grown_starts(graph: Graph, d: Derivation) -> tuple[str, ...]:
     def grown(t: Tensor) -> bool:
         return d.delta[t.name] is not None and not d.delta[t.name].le(d.forward[t.name])
     return tuple(sorted(op.output.name for op in graph.ops
-                        if op.stream_role == "start" and grown(op.inputs[0])))
+                        if op.stream_role == "start" and grown(op.inputs[op.stream_input])))
 
 
 def _trained_scale(fwd: Mono, change: dict) -> Mono:

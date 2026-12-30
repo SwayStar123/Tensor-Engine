@@ -532,9 +532,11 @@ class RuleSet:
     @property
     @lru_cache(maxsize=512)
     def channel_forward(self) -> bool:
-        """The certificate's forward runs in shared only. Reject any channel-sensitive forward program."""
-        return any(isinstance(n, (Acting, OnTestedInput)) or isinstance(n, Str) and n.name in ("channel", "depth_how")
-                   for n in _nodes(self.forward))
+        """Could a different channel change a forward obligation? OnTestedInput only varies statements."""
+        nodes = tuple(_nodes(self.forward))
+        return (any(isinstance(n, Require) or isinstance(n, Regime) and n.saturates for n in nodes)
+                and any(isinstance(n, Acting) or isinstance(n, Str) and n.name in ("channel", "depth_how")
+                        for n in nodes))
 
     @property
     def exchangeable(self) -> bool:

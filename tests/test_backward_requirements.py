@@ -558,6 +558,12 @@ def test_a_retained_linear_deviation_checks_the_substituted_operand(monkeypatch)
             assert ("delta", "prod") in solve._rows(ctx, fwd, change).invalid
     finally:
         solve._PROBE.reset(token)
+    init = replace(a, gradient_scale=GradientScale.INIT)
+    scales = {"b": solve.ParamScales(Mono.of(width=-1), None, None)}
+    ctx, fwd, *_ = solve._sweep(graph, scales, init, {})
+    symmetry = solve._copy_symmetry(graph, ctx, fwd, scales, init)
+    solve._backward(graph, fwd, scales, ctx, symmetry=symmetry)
+    assert any(v.init_deviation for v in ctx.failed_rows()["grad", "b"])
 
 
 def test_channel_specific_domain_survives_cold_warm_and_unchecked_replay(monkeypatch):
@@ -656,6 +662,9 @@ def test_an_invalid_empty_input_change_is_not_independence(monkeypatch):
     by = {part.use: part for part in provenance.built_parts(clean)}
     assert by["a"].change is None and by["a"].share == Mono() and "invalid empty" in by["a"].capped
     assert by["b"].change is None and by["b"].capped is None
+    evaluated = validate.reading(clean, clean.scales)
+    assert any("invalid empty" in note.reason and "a" in note.owners and "b" not in note.owners
+               for note in evaluated.joint_optimality_unchecked)
 
 
 def test_the_seed_port_follows_the_contracted_value(monkeypatch):
@@ -671,3 +680,41 @@ def test_the_seed_port_follows_the_contracted_value(monkeypatch):
     permuted = replace(op, inputs=(y, x))
     monkeypatch.setattr(structure, "use", lambda op: replace(use, source=replace(use.source, index=1)))
     assert provenance._contract_input(permuted) == (1, x)
+
+def test_a_cotangent_always_reads_the_shared_forward_not_the_previous_delta_channel(monkeypatch):
+    from tensor_engine import rulelang as r
+    from tensor_engine.rules import Channel
+
+    graph = Graph()
+    d = graph.dim("d", width=1, base_size=4)
+    x = graph.input("x", d, encoding="dense")
+    out = graph.linear(x, d, "weight")
+    graph.loss(out, MSE)
+    a = solve.resolve_assumptions(graph, Assumptions())
+    effect = r.If(r.StrIn(r.Str("channel"), ("shared",)), r.Require(r.Input(0), "shared input"), r.NOTHING)
+    _guard_identity(monkeypatch, out.producer, effect)
+    scales = {"weight": solve.ParamScales(Mono(), Mono(), Mono())}
+    for previous in (Channel.SHARED, Channel.PROP_GROWN, Channel.LOCAL):
+        for seeds in (None, {out: [Mono()]}):
+            ctx = solve._EvalContext(graph, a, {})
+            ctx.channel = previous
+            acts = {x: Mono.of(width=1), out: Mono()}
+            grad, _ = solve._backward(graph, acts, scales, ctx, seeds)
+            solve._param_uses(graph, grad, acts, scales, ctx, {})
+            assert {v.quantity for v in ctx.violations} == {"backward", "param_activation"}
+            assert ctx.channel == previous
+
+
+def test_a_permuted_fold_projects_the_bound_on_its_state_port_only():
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.input("x", d, encoding="dense")
+    start = graph.stream(x, "stream", depth=Mono.of(depth=1))
+    write = graph.input("write", d, encoding="dense")
+    op = graph.residual(start, write, "res", scale=Mono()).producer
+    permuted = replace(op, inputs=(write, start), stream_input=1)
+    source, read = solve._start_change(permuted, {x: {"shared": Mono()}}, Assumptions(grown_starts=("stream",)),
+                                       {write: True, start: False})
+    assert source is x and read == [Mono()]
+    small = Mono.of(width=-1)
+    assert solve._stream_domain(permuted, [small, small], read[0]) == [small, Mono()]

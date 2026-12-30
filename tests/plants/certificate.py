@@ -925,7 +925,11 @@ def _channel_premise():
     effect = r.If(r.StrIn(r.Str("channel"), ("local",)), r.Require(r.Var("output_size"), "local bound"), r.NOTHING)
     guarded = replace(rs, forward=r.Do(effect, rs.forward))
     with mock.patch.object(primitive, "_rules", lambda current: guarded):
-        return certificate.emit(lambda: derive_for(graph, ADAM))
+        try:
+            return certificate.emit(lambda: derive_for(graph, ADAM))
+        except solve.DerivationError as error:
+            assert "no certificate for channel-dependent forward rules" in str(error)
+            raise
 
 
 PLANTS = {
