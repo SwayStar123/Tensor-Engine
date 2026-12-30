@@ -433,7 +433,9 @@ def disable() -> None:
 
 def install(nonce: str) -> None:
     """Route this process's boundary calls through the cache of run ``nonce``, and snapshot engine modules as they are
-    imported."""
+    imported; nothing once `disable`d (no call would read the cache)."""
+    if depth[0]:
+        return
     run[0] = nonce
     pristine.watch()
     sys.meta_path.insert(0, Snapshots())

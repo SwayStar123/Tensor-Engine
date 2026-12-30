@@ -21,8 +21,8 @@ map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the 
   included (`conftest.module_boundary` freezes survivors). Their counts are taken around `cached.clear` too; a count
   that fell since (a test's ``cache_clear``) makes the unit both a hitter and a filler. Not reset (assumed not to carry
   results between units): state nested inside those containers or held in attributes of other objects (a class
-  attribute, an instance). Assumed: a unit that hits a cache and then clears it does not bring both counts back to
-  where they were."""
+  attribute, an instance). Assumed: a unit that hits a cache and then clears it does not end with the cache's hit count
+  where it found it (its misses not fallen): that hides the hit."""
 import ast
 import functools
 import gc
@@ -257,6 +257,7 @@ def _reset() -> None:
                     space[key].update(copy)
 
 
+@pytest.hookimpl(tryfirst=True)     # before conftest's `derive_cache.install`, which `disable` then skips
 def pytest_configure(config):
     if DIR is None:
         raise pytest.UsageError("tests.map_mode needs TE_COVERAGE_MAP (the directory its records go to)")
