@@ -75,22 +75,34 @@ def test_token_table_moves_need_both_step_counts(case, monkeypatch):
             if case == "packed":
                 x = g.expand(x, (g.dim("singleton", base_size=1), d), "unit", new=(0,))
             kv = g.expand(x, (r, d), "shared", new=() if case == "packed" else (0,))
-            scores = g.contract(z, kv, d, "scores")
+            q = g.linear(z, d, "W", over=(d,))
+            scores = g.contract(q, kv, d, "scores")
             h = g.attend(g.softmax(scores, "weights", mask="none"), kv, "attend")
         elif case in ("cross", "aux"):
             # Q K^T with r queries against n data keys; softmax over n, then sum the data values.
             q = g.reshape(z, (d, r), "q", order=(0, 1, 3, 2))
             k = g.reshape(x, (d, n), "k", order=(0, 1, 3, 2))
             p = g.feature_softmax(g.mix(q, k, d, "scores"), n, "weights")
-            h = g.mix(g.reshape(p, (n, r), "p", order=(0, 1, 3, 2)), x, n, "attend")
+            values = g.linear(x, d, "values", over=(d,))
+            h = g.mix(g.reshape(p, (n, r), "p", order=(0, 1, 3, 2)), values, n, "attend")
             if case == "aux":
                 g.loss(g.contract(h, h, d, "aux"), MSE)
         else:
             parts = [x, z] if case == "append" else [z, x]
             h = g.concat(parts, (g.dim("joined", **dict(r.size.powers)), d), "join")
-        h = g.linear(h, d, "W", over=(d,))
+            h = g.linear(h, d, "W", over=(d,))
         h = g.linear(h, d, "merge")
-    _, rules = _render(g, h)
+    derivation, rules = _render(g, h)
+    if case == "cross":
+        # No shared projection after attention: the value gradient sums over the queries.
+        shape = Shape(dict(one=1, d=4, r=3, data=2, out=2), dict(slots=1, depth=1), {"stream": 1})
+        model = GraphModel(g, derivation, rules, shape)
+        x = torch.randn(2, 1, 2, 4)
+        logits, tape = model(torch.zeros(2, 1, dtype=torch.long), inputs={"x": x}, record=True, retain_grad=True)
+        logits[0].sum().backward()
+        terms = torch.einsum("btrn,btro,btni->roi", tape["weights"][0], tape["attend"][0].grad, x)
+        assert terms.shape[0] == 3 and terms.flatten(1).abs().sum(1).gt(0).all()
+        torch.testing.assert_close(model.params["values__0"].grad, terms.sum(0))
     positions = rules["block"].step_positions
     if case == "registers":
         assert positions == {"batch"} and _decay(rules, TRAINER) == RUN.weight_decay
@@ -114,7 +126,8 @@ def test_only_linked_heads_are_features_of_a_shared_projection(monkeypatch):
     h = g.linear(x, (r, r), "project")
     h = g.linear(h, d, "shared", over=(r,))
     q = g.act(h, "tanh", "q")
-    p = g.softmax(g.contract(q, q, d, "scores"), "weights", mask="none")
+    scores = g.gain(g.contract(q, q, d, "scores"), "temperature", ())
+    p = g.softmax(scores, "weights", mask="none")
     v = g.linear(x, (r, d), "values")
     _, rules = _render(g, g.linear(g.attend(p, v, "attend"), d, "merge"))
     assert rules["shared"].step_positions == {"batch"}
