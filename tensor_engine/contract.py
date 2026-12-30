@@ -109,6 +109,9 @@ def _selected(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple[Opt
     return (optimizer, *_selected(optimizer._update(param, geometry)[0], param, geometry))
 
 
+DECAY_MOTION = item("nonzero decoupled decay", True)
+
+
 def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Contract:
     """The contract of ``optimizer`` for one parameter: the schema, the selected descriptors, its resolved update
     (transform, manifold, coupled L2, clocks; undeclared clocks as its memory class's, `MemoryClocks.default`), the
@@ -132,6 +135,8 @@ def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Con
     declared = (item("schema", SCHEMA), item("descriptor", _selected(optimizer, param, geometry)),
                 item("transform", transform), item("manifold", manifold), item("coupled l2", bool(coupled)),
                 item("stock", stock_of((transform, manifold, coupled, None))))
+    if optimizer.decoupled_decay_for(param, geometry):
+        declared += (DECAY_MOTION,)
     return Contract(optimizer.name, declared + tuple(read(label, r) for label, r in reads.items()))
 
 

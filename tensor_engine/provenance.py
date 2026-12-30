@@ -1360,6 +1360,10 @@ class FirstSteps(dict):
         super().__init__(dates)
         self.stated = stated
 
+    def __repr__(self):
+        dates = super().__repr__()
+        return dates if not self.stated else f"{dates} (conditional on {', '.join(s.name for s in self.stated)})"
+
 
 def first_steps(graph: Graph, steps: int = 4, orders=None, *, optimizer=None) -> FirstSteps:
     """First nonzero and steady-order steps on the trajectory used by ``orders``, when supplied."""
@@ -1377,7 +1381,7 @@ def first_steps(graph: Graph, steps: int = 4, orders=None, *, optimizer=None) ->
     if orders is not None:
         for key, quantity in (("delta", "delta"), ("grad", "tensor_grad"), ("update", "update")):
             out[key + "_order"] = within({name: orders.first(quantity, name) for name in orders.steady[quantity]})
-    return FirstSteps(out, on.stated)
+    return FirstSteps(out, on.stated if orders is None else tuple(dict.fromkeys(on.stated + orders.stated)))
 
 
 # ----- training-time coherence (activation_alignment; the propagation reading is `built_parts`) -------

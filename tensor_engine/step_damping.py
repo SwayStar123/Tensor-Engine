@@ -198,6 +198,7 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
     training = evaluate_resolved(graph, d.scales, d.assumptions, d.evaluated_factors)
     run = orders(derivation, optimizer, damping=False)
     first, on = run.grad[0], run.onset
+    d = replace(d, stated=tuple(dict.fromkeys(d.stated + on.stated)))
     reads, unsupported = _gradient_reads(graph)
     update_dependencies = _update_dependencies(graph)
     trained = [p for p, r in training.params.items() if r.mu is not None]      # not frozen or untrained

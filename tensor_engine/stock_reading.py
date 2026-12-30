@@ -161,6 +161,9 @@ def read_optimizer(optimizer: torch.optim.Optimizer, traced: Traced, model: torc
                          f"differ from its base's; read: {sorted(c.__name__ for c in READERS)})")
     descriptors = []
     for index, group in enumerate(optimizer.param_groups):
+        if not group["lr"] > 0:
+            raise ValueError(f"{name} group {index}: a nonpositive lr has no training-step law; freeze the "
+                             "parameters if they never move")
         if group["maximize"]:
             raise ValueError(f"{name} group {index}: maximize=True ascends the traced loss, which the derivation "
                              "descends: trace the negated objective")

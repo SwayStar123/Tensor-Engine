@@ -5,10 +5,10 @@ A structural-zero analysis over the graph with one small rule per primitive (`Pr
 `backward_zero`, `changes`), given the zero-initialised parameters. A parameter's update at step k is nonzero iff its
 gradient at theta_{k-1} is (every update transform has T(g) = 0 iff g = 0: the pairing claims; weight decay keeps 0 at
 0), except a nonzero parameter whose step moves it on a zero gradient (``stepping``: declared decay),
-which moves from step 1. A parameter whose gradient is zero at the analysis's fixed point never moves: an exact saddle
+which moves from step 1. A parameter whose gradient is zero at the fixed point has no gradient-driven rate
 (zero_gradient_fixed_point), reported as `DegenerateInit` (`solve.derive` rejects it), not as a rate; so is a selection
 whose ranking is zero or copied along the ranked dim at init (every position ties). Generically: a sum
-of structurally nonzero terms is nonzero. Readings involving moved values at known inputs are conditional
+of structurally nonzero terms is nonzero. Readings involving moved constants are conditional
 on `Onset.stated`; without the core only possible liveness is reported.
 
 Floats: a zero that is a product with an exact zero is exact in IEEE arithmetic under any rounding or summation order
@@ -1078,14 +1078,15 @@ class Onset:
 
     @property
     def never(self) -> list[str]:
-        """Trained parameters that affect the loss but never move: the init is an exact saddle for them."""
+        """Trained parameters the loss reads with no live gradient. Decay alone supplies no gradient-driven rate."""
         return sorted(p for p, k in self.update.items() if k is None and p not in self.unused and p not in self.frozen)
 
     def check(self) -> "Onset":
         if self.never:
             raise DegenerateInit(
                 f"zero-initialised parameters {sorted(self.zero)} make the gradient of {self.never} identically "
-                "zero at every step (an exact saddle: e.g. two consecutive zero matrices with zero biases, or a zero "
+                "zero at every step (an exact saddle without independent motion: e.g. two consecutive zero matrices "
+                "with zero biases, or a zero "
                 "matrix plus a constant on an activation's flat piece), exactly "
                 f"so only while values are finite and eps does not vanish in the state dtype ({ZERO_PRODUCTS.name}). "
                 "No rate is derived for them; change the init.")

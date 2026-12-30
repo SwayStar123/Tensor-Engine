@@ -31,25 +31,36 @@ class Delayed(nn.Module):
         return self.v(torch.sigmoid(a) if self.activate else a)
 
 
-def _step(kind, decay, activate=False):
+def _step(kind, decay, activate=False, lr=.1):
     torch.manual_seed(4)
     x = torch.randn(2, 3)
     model = Delayed(4, activate)
     traced = trace(lambda w: Delayed(w, activate), lambda m: (x,), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY)
     opt = kind([{"params": [model.g], "weight_decay": decay},
-                {"params": [model.z.weight, model.v.weight], "weight_decay": 0.}], lr=.1)
+                {"params": [model.z.weight, model.v.weight], "weight_decay": 0.}], lr=lr)
     desc = read_optimizer(opt, traced, model).optimizer
     before = model.feature(x)
-    nn.functional.cross_entropy(model(x), torch.tensor([1, 0])).backward()
+    target = torch.tensor([1, 1])  # a balanced batch of identical features would cancel V's gradient
+    nn.functional.cross_entropy(model(x), target).backward()
     assert model.g.grad is not None and not model.g.grad.any()
     opt.step()
     assert torch.equal(before, model.feature(x)) is (decay == 0)
+    if lr == 11.:
+        assert (model.feature(x) < 0).all()
+    opt.zero_grad()
+    nn.functional.cross_entropy(model(x), target).backward()
+    assert model.g.grad.any()
+    opt.step()
     return derive_for(traced.graph, desc), desc
 
 
 @pytest.mark.parametrize("kind", [torch.optim.SGD, torch.optim.AdamW])
 def test_decay_motion_does_not_imply_a_full_normalized_step(kind):
-    d, opt = _step(kind, .1)
+    # Both factors in V(a) move: a nonzero action at the old gain cannot justify the new one.
+    with pytest.raises(DerivationError, match=r"v\.weight: .*step 1.*variation"):
+        _step(kind, .1, lr=11.)
+    # A strictly positive operand lets the structural sweep finish, not the order calculation.
+    d, opt = _step(kind, .1, activate=True)
     on = nd.onset_of(d)
     assert on.update["g"] == 2 and on.moved["g"] == on.change["mul"] == 1
     with pytest.raises(DerivationError, match="decay.*order"):
@@ -70,7 +81,8 @@ def test_normalized_decay_reaches_every_derivation_read():
     on = nd.onset_of(d)
     assert on.update["g"] == 2 and on.moved["g"] == on.change["mul"] == 1
     dates = first_steps(d.graph, orders=run)
-    assert dates["delta"]["mul"] == dates["update"]["g"] == 1 and dates.stated == on.stated
+    assert dates["delta"]["mul"] == dates["update"]["g"] == 1 and set(dates.stated) == set(run.stated)
+    assert JOINT_MOTION.name in str(dates)
     report = nd.report(d, [])
     assert next(p.onset for p in report if p.name == "g") == 1
     estimate = damping(d, opt)
@@ -114,4 +126,4 @@ def test_moved_gain_on_arbitrary_data_does_not_certify_an_exact_cancellation(mon
     assert JOINT_MOTION in derive(traced.graph).param_stated["g"]
     monkeypatch.setattr(core, "_LIB", None)
     assert core.UNAVAILABLE.name in nd.format_report(nd.report(d, []))
-    assert core.UNAVAILABLE in first_steps(d.graph).stated
+    assert core.UNAVAILABLE.name in str(first_steps(d.graph))
