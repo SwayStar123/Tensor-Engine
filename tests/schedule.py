@@ -194,7 +194,7 @@ class Budgeted(LoadFileScheduling):
         peak, base = self._held(node)
         room = self.budget - math.fsum(others)
         limit = math.inf if not others else room - base if peak <= room else -math.inf    # the largest increase
-        elsewhere = self._unstarted() - self.assigned_work[node].keys()      # a reader here runs after this worker's own
+        elsewhere = self._unstarted() - self.assigned_work[node].keys()    # a reader here runs after this worker's own
         scope = next((unit for unit in self.workqueue if self.row(unit)[0] <= limit
                       and not (elsewhere and unit in READERS)), None)
         if scope is None:

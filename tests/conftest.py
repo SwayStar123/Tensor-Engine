@@ -15,8 +15,8 @@ Under `--dist loadfile` the units (files; each test of a `PER_TEST` file; the te
 `BY_FIRST_PARAMETER` file) go out longest first, a shared entry's builders (`FIRST`) before all and its readers
 (`READERS`) once they all started (`tests/schedule.py`: `file_times.json`), each only while every worker's live memory
 (`tree_gib`) plus its units' recorded increases (`file_memory.json`) fit `--memory-budget GiB` (Linux default:
-MemTotal, or the memory cgroup's cap when lower, minus 1.5 GiB; required elsewhere).
-`--verdicts PATH` appends each finished unit's verdict, seconds and memory readings (the peak on Linux only) to PATH,
+MemTotal, or the memory cgroup's cap when lower, minus 1.5 GiB; required elsewhere); a worker refused for
+`schedule.RESTART_SECONDS` is replaced by a fresh one. `--verdicts PATH` appends each finished unit's verdict, seconds and memory readings (the peak on Linux only) to PATH,
 so a killed run keeps them and `--resume-from PATH` continues it; `--record-times` then rewrites, once PATH is complete
 and its run was of whole files, the rows of each unit that ran without a failure (`--record-only` limits that to one
 table); time rows only from the suite command on the reference box (`schedule.WORKERS` workers on
