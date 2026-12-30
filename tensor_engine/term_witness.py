@@ -118,8 +118,8 @@ def valued(op) -> tuple | None:
     return reads.valued(op, defn)
 
 
-def _witness(op, xs, w, out, ctx, seed: int) -> Witness:
-    """``op``'s witness at its executed inputs ``xs``, parameter ``w`` and output ``out``."""
+def _witness(op, xs, w, out, ctx, seed: int) -> Witness | str:
+    """``op``'s witness at its executed inputs ``xs``, parameter ``w`` and output ``out``, or why it has none."""
     defn = term_for(primitives.of(op), op)
     nodes = term.walk(defn.out)
     leaves = [x.detach().clone().requires_grad_() for x in xs]
@@ -128,7 +128,7 @@ def _witness(op, xs, w, out, ctx, seed: int) -> Witness:
     y = primitives.of(op).run(op, leaves, w, ctx)
     drawn = any(isinstance(t, term.Draw) for t in nodes)
     if not drawn and not torch.equal(y.detach(), out):
-        raise Unwitnessed("its kernel rerun is not the output its execution produced")
+        return "its kernel rerun is not the output its execution produced"
     dy = torch.randn(y.shape, dtype=torch.float64, generator=torch.Generator().manual_seed(seed))
     sources = leaves + ([] if w is None else [w])
     grads = torch.autograd.grad(y, sources, dy, allow_unused=True) if y.requires_grad else [None] * len(sources)
@@ -143,7 +143,7 @@ def _witness(op, xs, w, out, ctx, seed: int) -> Witness:
         for t in prog_nodes:
             interp.value(t)
     except (UnboundLayout, NotImplementedError) as e:
-        raise Unwitnessed(f"the interpreter cannot lay out its term: {e}") from e
+        return f"the interpreter cannot lay out its term: {e}"
     index = {id(t): n for n, t in enumerate(nodes)}
     context = tuple((n, _laid(interp.value(t), _physical(t.labels))) for n, t in enumerate(nodes)
                     if reads._value(t, lambda lab: 0) in ("f", "b") or isinstance(t, term.Draw))
