@@ -531,12 +531,17 @@ class RuleSet:
 
     @property
     @lru_cache(maxsize=512)
-    def channel_forward(self) -> bool:
-        """Could a different channel change a forward obligation? OnTestedInput only varies statements."""
+    def variant_domain(self) -> bool:
+        """A forward obligation that may depend on consumer-specific bindings not replayed by the LP."""
+        from ..rules import ParamScales
         nodes = tuple(_nodes(self.forward))
-        return (any(isinstance(n, Require) or isinstance(n, Regime) and n.saturates for n in nodes)
-                and any(isinstance(n, Acting) or isinstance(n, Str) and n.name in ("channel", "depth_how")
-                        for n in nodes))
+        if not any(isinstance(n, Require) or isinstance(n, Regime) and n.saturates for n in nodes):
+            return False
+        return any(isinstance(n, (Acting, Deviation, DeviatingAlong, OnCopies))
+                   or isinstance(n, Var) and n.name in ParamScales.__dataclass_fields__
+                   or isinstance(n, Flag) and n.name == "has_param"
+                   or isinstance(n, Str) and n.name in ("channel", "depth_how", "gradient_scale", "gradient_coherence")
+                   for n in nodes)
 
     @property
     def exchangeable(self) -> bool:

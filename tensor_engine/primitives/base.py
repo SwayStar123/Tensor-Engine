@@ -1036,8 +1036,8 @@ class Primitive:
     def conditional(self, op: Op) -> bool:
         return not (self.runs_rule_set("forward") and self.runs_rule_set("delta")) or self._rules(op).conditional
 
-    def channel_forward(self, op: Op) -> bool:
-        return not self.runs_rule_set("forward") or self._rules(op).channel_forward
+    def variant_domain(self, op: Op) -> bool:
+        return not self.runs_rule_set("forward") or self._rules(op).variant_domain
 
     def _rules(self, op):
         declared = self.rule_set

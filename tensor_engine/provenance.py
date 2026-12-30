@@ -1786,7 +1786,9 @@ def built_parts(d) -> list[BuiltPart]:
     key = ("built parts", graph, id(same), rule_memo.scales_key(d.scales),
            tuple((name, exact_key(m)) for name, m in d.evaluated_factors.items()), exponents.scale_context_key(),
            fixpoint.bounds() is not None, id(kept), None if ceilings is None else frozenset(ceilings.items()))
-    return list(rule_memo.once(key, (graph, same, kept), lambda: tuple(_built_parts(d))))
+    # Direct audits need the same shared subterms as a propagation inside derive_for.
+    with rule_memo.scope():
+        return list(rule_memo.once(key, (graph, same, kept), lambda: tuple(_built_parts(d))))
 
 
 def _ceilings_key(d) -> tuple:

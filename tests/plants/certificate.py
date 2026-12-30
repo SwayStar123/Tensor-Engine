@@ -914,27 +914,29 @@ def _rank_source(rank: Mono):
     return certificate._rank_source(Assumptions(transforms=(("W", "spectral width:1/2"),), update_ranks=(("W", rank),)))
 
 
-def _channel_premise():
+def _channel_premise(frozen):
     """The recipe records a shared forward; the local-only requirement would be missing from every replay."""
     from tensor_engine import primitives, rulelang as r
 
     graph = M.mlp(1, act="identity", biases=False)
-    op = graph.tensors["h0"].producer
+    op = graph.tensors["W_in" if frozen else "h0"].producer
     primitive = primitives.of(op)
     rs = primitive._rules(op)
-    effect = r.If(r.StrIn(r.Str("channel"), ("local",)), r.Require(r.Var("output_size"), "local bound"), r.NOTHING)
+    selected = r.Absent(r.Var("mu")) if frozen else r.StrIn(r.Str("channel"), ("local",))
+    effect = r.If(selected, r.Require(r.Var("output_size"), "local bound"), r.NOTHING)
     guarded = replace(rs, forward=r.Do(effect, rs.forward))
     with mock.patch.object(primitive, "_rules", lambda current: guarded):
         try:
             return certificate.emit(lambda: derive_for(graph, ADAM))
         except solve.DerivationError as error:
-            assert "no certificate for channel-dependent forward rules" in str(error)
+            assert "no certificate for a context-dependent forward domain" in str(error)
             raise
 
 
 PLANTS = {
-    "tensor_engine.certificate:emit": Plant(_channel_premise, lambda: certificate.emit(lambda: derive_for(M.mlp(), ADAM)),
-                                             raises=solve.DerivationError, core=True),
+    "tensor_engine.certificate:emit": tuple(
+        Plant(lambda f=frozen: _channel_premise(f), lambda: certificate.emit(lambda: derive_for(M.mlp(), ADAM)),
+              raises=solve.DerivationError, core=True) for frozen in (False, True)),
     "tensor_engine.certificate:_rank_source": Plant(lambda: _rank_source(Mono.of(width=1)),
                                                     lambda: _rank_source(Mono.of(width="1/2")), raises=ValueError,
                                                     core=True),
