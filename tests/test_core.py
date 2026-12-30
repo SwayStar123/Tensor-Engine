@@ -205,7 +205,7 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     power = co("pow", Input((), 0), Const((), 2 ** 24))
     chart = core.chart(co("mul", Const((), 2 ** 15000), power), 1)
     assert chart.tail[1].terms == ((2 ** 24, 2 ** 15000, 0),)
-    assert core.ask("chart.carrier 0 1 d 1 0 0 0 0 1") == "1"
+    assert core.ask("chart.carrier 1 s 1 d 1 0 0 0 0 1 1 0") == "1"
     assert core.ask("chart.joins 2 1 0 0 2 0 0") == "0"
     # Compare (a^3 + k)^(2/3) with a^2, including a hex operand past the decimal digit limit.
     a = (1 << 5633) + 1

@@ -633,19 +633,24 @@ def action (p : List Code) : Option (Option Line × Option Rat) := do
   let line := project lines (fun l => fits l.slope && fits l.bias) p
   return (line, if line.any (fun l => l.bias == 0) then some 1 else project weights fits p)
 
-/-- A parameter is a cut: a fresh unrestricted draw can supply conditional support
-    independently of the rows it multiplies, a reused one cannot. -/
+/-- A live input row is required even at a fresh draw. A reused or degenerate
+    map cannot re-establish a lost support certificate. -/
 inductive Carrier
-  | draw (random zero mapped tied restricted linear : Bool)
+  | source
+  | draw (random zero mapped tied restricted linear : Bool) (parents : List Nat)
   | transport (nonzero : Bool) (inputs : List (Nat × Bool))
 
-def Carrier.check (st : Array Bool) : Carrier → Bool
-  | .draw r z m t b l => r && !z && !m && !t && !b && l
-  | .transport true [(i, true)] => st[i]?.getD false
-  | .transport _ _ => false
+/-- None: unsupported. Some false: live row premise only. Some true: conditional
+    linear image of a draw, still subject to the Gaussian and nonzero row laws. -/
+def Carrier.check (st : Array (Option Bool)) : Carrier → Option Bool
+  | .source => some false
+  | .draw r z m t b l [j] =>
+    if r && !z && !m && !t && !b && l then st[j]?.join.map (fun _ => true) else none
+  | .transport true [(i, true)] => st[i]?.join
+  | _ => none
 
 /-- Extend the verified table at a compact frontier of already processed parents. -/
-def carriers (prior : Array Bool) (cs : List Carrier) :=
+def carriers (prior : Array (Option Bool)) (cs : List Carrier) :=
   cs.foldl (fun st c => st.push (c.check st)) prior
 
 /-- A flat chart only certifies its own marginal support. Do not deduplicate
@@ -666,18 +671,27 @@ open Protocol
 
 def readCarrier : Parser Carrier := do
   match ← token with
-  | "d" => return .draw (← flag) (← flag) (← flag) (← flag) (← flag) (← flag)
+  | "x" => return .source
+  | "d" => return .draw (← flag) (← flag) (← flag) (← flag) (← flag) (← flag) (← ids)
   | "t" =>
     let nz ← flag
     return .transport nz (← repeatP (Prod.mk <$> nat <*> flag) (← nat))
   | _ => throw "invalid chart carrier"
 
 def runCarrier : Parser String := do
-  let prior ← repeatP flag (← nat)
+  let prior ← repeatP (do
+    match ← token with
+    | "0" => pure none
+    | "s" => pure (some false)
+    | "1" => pure (some true)
+    | _ => throw "invalid carrier frontier") (← nat)
   let cs ← repeatP readCarrier (← nat)
   if !(← get).isEmpty then throw "trailing input"
   let table := carriers prior.toArray cs
-  return String.join ((table.toList.drop prior.length).map fun b => if b then "1" else "0")
+  return String.join ((table.toList.drop prior.length).map fun
+    | none => "0"
+    | some false => "s"
+    | some true => "1")
 
 def runJoins : Parser String := do
   let sites ← repeatP (Site.mk <$> flag <*> ids) (← nat)

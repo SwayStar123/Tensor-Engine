@@ -276,8 +276,21 @@ def test_envelope_cannot_take_support_through_a_zero_map():
     g, h, x = _lift()
     zero = g.scale(h, Mono(), base_factor=0.)
     out = co("max", co("sub", x, c(1)), c(0))
-    with pytest.raises(DerivationError, match="support across a flat"):
-        _coefficients(g, g.define(t.Defn(out), [zero], "dead"))
+    for source in (zero, g.linear(zero, zero.dims, "redraw")):
+        with pytest.raises(DerivationError, match="support across a flat"):
+            g.define(t.Defn(out), [source], "dead")
+
+
+def test_first_step_reads_the_executed_division_action():
+    from types import SimpleNamespace
+    from tensor_engine.step_constants import Stat, StepContext
+    for fn, factor in (("div", 2), ("mul", .5)):
+        g, h, x = _lift()
+        out = co("add", co(fn, x, c(factor)), c(1))
+        op = g.define(t.Defn(out), [h], "region").producer
+        ctx = SimpleNamespace(factor=lambda op: 1., size=lambda d: d.base_size, numel=lambda ds: 8)
+        rule = of(op).first_step(op, [Stat(1.)], None, StepContext(ctx, 1, 1, frozenset()))
+        assert rule.backward(Stat(1.))[0].rms == .5
 
 
 def test_envelope_support_requires_a_fresh_draw():
@@ -1214,10 +1227,10 @@ def test_shared_pullback_comes_from_the_profile_query(monkeypatch):
     # Corrupt the general term differentiator. The chart and both unit moments must be independent of it.
     partial = diff.partial
 
-    def broken(n, i, *, seed=None):
+    def broken(n, i, *, seed=None, reverse=False):
         if n.fn == "mul":
             return c(0) if seed is None else (seed, c(0))
-        return partial(n, i, seed=seed)
+        return partial(n, i, seed=seed, reverse=reverse)
 
     monkeypatch.setattr(diff, "partial", broken)
     g, h, x = _lift()

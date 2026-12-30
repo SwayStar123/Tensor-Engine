@@ -213,26 +213,26 @@ def _nonzero_transport(op):
 
 
 def _carrier(x):
-    """Stop at draw boundaries. A draw's effective zero flag belongs to this initialization only."""
+    """A draw's effective zero flag belongs to this initialization only."""
     from .. import provenance
     from ..primitives import of
     from ..primitives.base import PARAM, _upstream, sign_symmetric_draw
     from .scalar import _list
     from .writes import bits
 
-    known = provenance.once_in_scope("chart carrier", (), None, lambda: {None: "0"}, False)
-    fresh = _upstream(x, known, boundary=lambda op: op.param is not None)
+    known = provenance.once_in_scope("chart carrier", (), None, lambda: {None: "s"}, False)
+    fresh = _upstream(x, known)
     if fresh:
         # Compact just the previously certified parents this batch references.
-        prior = dict.fromkeys(t.producer for op in fresh if op.param is None
-                              for t in op.inputs if t.producer in known)
+        prior = dict.fromkeys(t.producer for op in fresh for t in op.inputs if t.producer in known)
         ids = {op: i for i, op in enumerate(prior)}
         sites = []
         for op in fresh:
             linear = of(op).linear_inputs(op)
             if (p := op.param) is not None:
-                sites.append("d " + bits(sign_symmetric_draw(op), provenance.zero_at_init(p), op.value_mapped,
-                                         p.tied or p.depth_tied, p.ball is not None, PARAM in linear))
+                flags = bits(sign_symmetric_draw(op), provenance.zero_at_init(p), op.value_mapped,
+                             p.tied or p.depth_tied, p.ball is not None, PARAM in linear)
+                sites.append(f"d {flags} " + _list(ids[t.producer] for t in op.inputs))
             else:
                 edges = (f"{ids[t.producer]} {int(i in linear)}" for i, t in enumerate(op.inputs))
                 sites.append(f"t {int(_nonzero_transport(op))} {_list(edges)}")

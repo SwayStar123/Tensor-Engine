@@ -14,13 +14,16 @@ def _literal(x):
     return Const((), x)
 
 
-def partial(t: Co, i: int, *, seed=None):
+def partial(t: Co, i: int, *, seed=None, reverse=False):
     """The multiplier alone, or the factors applying it to a tangent or cotangent."""
     if t.fn == "div" and not i:
         return co("div", _literal(1), t.args[1]) if seed is None else (co("div", seed, t.args[1]),)
     if t.fn == "pow" and not i:
         x, exponent = t.args
         slope = co("mul", exponent, co("pow", x, co("sub", exponent, _literal(1))))
+        # Reverse-over-reverse differentiates through the masked weight itself.
+        if seed is not None and not reverse:
+            return seed, slope
         result = slope if seed is None else co("mul", seed, slope)
         masked = co("where", co("equal", exponent, _literal(0)), _literal(0), result)
         return masked if seed is None else (masked,)
@@ -202,7 +205,7 @@ def _pull(t, g):
                 args = (g, *t.args[:i], *t.args[i + 1:])
                 if set(a.labels).difference(*(x.labels for x in args)):
                     args += (co("ones_like", a),)
-            elif (args := partial(t, i, seed=g)) is None:
+            elif (args := partial(t, i, seed=g, reverse=True)) is None:
                 continue
             yield a, Differential(a.labels, args, like=a)
     elif t.operands:

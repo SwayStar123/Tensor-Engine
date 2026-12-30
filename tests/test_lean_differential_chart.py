@@ -108,14 +108,24 @@ def test_zero_power_masks_an_overflowing_extremum_cotangent():
     torch.testing.assert_close(_check_pullbacks(expr, x), x.new_tensor([0., 0., 48.]))
 
 
-def test_computed_zero_exponent_masks_the_general_adjoint():
+def test_power_at_zero_distinguishes_reverse_and_reverse_over_reverse():
     x = torch.tensor([0.], dtype=torch.float64, requires_grad=True)
-    arg = co("pow", X, co("sub", q(1), q(1)))
-    d = Defn(co("min", co("sub", arg, q(1)), X))
+    seed = torch.ones_like(x)
     ctx = SimpleNamespace(dtype=x.dtype)
-    actual = interpret(Defn(adjoint(d)[0]), None, [x], None, ctx, seed=torch.ones_like(x))
-    expected, = torch.autograd.grad(interpret(d, None, [x], None, ctx).sum(), x)
-    torch.testing.assert_close(actual, expected)
+    for exponent in (q(0), co("sub", q(1), q(1))):
+        arg = co("pow", X, exponent)
+        d = Defn(co("min", co("sub", arg, q(1)), X))
+
+        def run(z):
+            return interpret(d, None, [z], None, ctx)
+
+        actual = interpret(Defn(adjoint(d)[0]), None, [x], None, ctx, seed=seed)
+        expected, = torch.autograd.grad(run(x).sum(), x)
+        torch.testing.assert_close(actual, expected)
+        forward = interpret(Defn(tangent(d, 0)), None, [x], None, ctx, seed=seed)
+        _, reference = torch.autograd.functional.jvp(run, x, seed)
+        assert torch.isnan(reference).all()
+        torch.testing.assert_close(forward, reference, equal_nan=True)
 
 
 def test_extremum_pullback_divides_before_cancellation():

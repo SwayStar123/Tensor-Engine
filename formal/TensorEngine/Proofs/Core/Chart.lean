@@ -507,71 +507,85 @@ theorem action_sound {p : List Code} {m : Option Line} {d : Option Rat} (h : act
     exact represents weights_sound hv hk hn
   contradiction
 
-/-- Structural support chain on the actual indexed sites. A unary step must
-    point backwards to a certified site, not merely assert a predecessor bit. -/
-inductive Carried (cs : List Carrier) : Nat → Prop
-  | draw {i} (h : cs[i]? = some (.draw true false false false false true)) : Carried cs i
-  | linear {i j} (h : cs[i]? = some (.transport true [(j, true)])) (earlier : j < i)
-      (source : Carried cs j) : Carried cs i
+/-- A structural chain starts with a live data premise. A conditional Gaussian
+    certificate additionally requires an eligible draw on that chain. -/
+inductive Carried (cs : List Carrier) : Nat → Bool → Prop
+  | source {i} (h : cs[i]? = some .source) : Carried cs i false
+  | draw {i j g} (h : cs[i]? = some (.draw true false false false false true [j])) (earlier : j < i)
+      (row : Carried cs j g) : Carried cs i true
+  | linear {i j g} (h : cs[i]? = some (.transport true [(j, true)])) (earlier : j < i)
+      (row : Carried cs j g) : Carried cs i g
 
-lemma Carried.append {cs : List Carrier} {i : Nat} (h : Carried cs i) (c : Carrier) :
-    Carried (cs ++ [c]) i := by
+lemma Carried.append {cs : List Carrier} {i : Nat} {g : Bool} (h : Carried cs i g) (c : Carrier) :
+    Carried (cs ++ [c]) i g := by
   induction h with
-  | draw h =>
-    exact .draw (by rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1])
+  | source h =>
+    exact .source (by rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1])
+  | draw h before _ ih =>
+    exact .draw (by rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1]) before ih
   | linear h before _ ih =>
     exact .linear (by rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1]) before ih
 
-lemma Carried.lt {cs : List Carrier} {i : Nat} (h : Carried cs i) : i < cs.length := by
+lemma Carried.lt {cs : List Carrier} {i : Nat} {g : Bool} (h : Carried cs i g) : i < cs.length := by
   cases h with
-  | draw h | linear h => exact (List.getElem?_eq_some_iff.mp h).1
+  | source h | draw h | linear h => exact (List.getElem?_eq_some_iff.mp h).1
 
 def Carrier.rename (ρ : Nat → Nat) : Carrier → Carrier
-  | .draw r z m t b l => .draw r z m t b l
+  | .source => .source
+  | .draw r z m t b l is => .draw r z m t b l (is.map ρ)
   | .transport nz inputs => .transport nz (inputs.map fun (j, b) => (ρ j, b))
 
-lemma Carrier.step {cs : List Carrier} {st : Array Bool} {ρ : Nat → Nat}
-    (ih : ∀ i, st[i]? = some true → Carried cs (ρ i))
-    {c : Carrier} (ok : c.check st) : Carried (cs ++ [c.rename ρ]) cs.length := by
+lemma Carrier.step {cs : List Carrier} {st : Array (Option Bool)} {ρ : Nat → Nat}
+    (ih : ∀ i g, st[i]?.join = some g → Carried cs (ρ i) g)
+    {c : Carrier} {g : Bool} (ok : c.check st = some g) : Carried (cs ++ [c.rename ρ]) cs.length g := by
   cases c with
-  | draw r z m t b l =>
-    simp [Carrier.check] at ok
-    obtain ⟨⟨⟨⟨⟨rfl,rfl⟩,rfl⟩,rfl⟩,rfl⟩,rfl⟩ := ok
-    exact .draw (by simp [rename])
+  | source =>
+    cases ok
+    exact .source (by simp [rename])
+  | draw r z m t b l inputs =>
+    rcases inputs with _|⟨j,_|⟨_,_⟩⟩ <;> simp only [Carrier.check, reduceCtorEq] at ok
+    split at ok
+    next valid =>
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at valid
+      obtain ⟨⟨⟨⟨⟨rfl,rfl⟩,rfl⟩,rfl⟩,rfl⟩,rfl⟩ := valid
+      obtain ⟨q,hq,rfl⟩ := Option.map_eq_some_iff.mp ok
+      have prev := ih j q hq
+      exact .draw (j := ρ j) (by simp [rename]) prev.lt (prev.append _)
+    contradiction
   | transport nz inputs =>
     cases nz
     · simp [Carrier.check] at ok
     rcases inputs with _|⟨⟨j,b⟩,rest⟩
     · simp [Carrier.check] at ok
     cases rest <;> cases b <;> simp [Carrier.check] at ok
-    have hj : st[j]? = some true := by
-      cases h : st[j]? <;> simp [h] at ok ⊢
-      exact ok
-    have prev := ih j hj
+    have prev := ih j g ok
     exact .linear (j := ρ j) (by simp [rename]) prev.lt (prev.append _)
 
-/-- Every returned bit has a chain to a draw in the combined graph. The compact
+/-- Every returned level has a chain in the combined graph. The compact
     frontier may refer to any previously proved sites, even the same one twice. -/
-theorem carrier_sound (past : List Carrier) (prior : Array Bool) (ρ : Nat → Nat)
-    (cert : ∀ i, prior[i]? = some true → Carried past (ρ i)) (cs : List Carrier) :
+theorem carrier_sound (past : List Carrier) (prior : Array (Option Bool)) (ρ : Nat → Nat)
+    (cert : ∀ i g, prior[i]?.join = some g → Carried past (ρ i) g) (cs : List Carrier) :
     let index := fun i => if i < prior.size then ρ i else past.length + (i - prior.size)
     (carriers prior cs).size = prior.size + cs.length ∧
-    ∀ i, (carriers prior cs)[i]? = some true →
-      Carried (past ++ cs.map (Carrier.rename index)) (index i) := by
+    ∀ i g, (carriers prior cs)[i]?.join = some g →
+      Carried (past ++ cs.map (Carrier.rename index)) (index i) g := by
   intro index
   induction cs using List.reverseRecOn with
   | nil =>
     simp only [carriers, List.foldl_nil, List.length_nil, Nat.add_zero, List.map_nil,
       List.append_nil, true_and]
-    intro i hi
-    have he := (Array.getElem?_eq_some_iff.mp hi).1
-    simpa [index, he] using cert i hi
+    intro i g hi
+    have he : i < prior.size := by
+      by_contra! h
+      rw [Array.getElem?_eq_none h] at hi
+      contradiction
+    simpa [index, he] using cert i g hi
   | append_singleton cs c ih =>
     have step : carriers prior (cs ++ [c]) =
         (carriers prior cs).push (c.check (carriers prior cs)) := by
       simp [carriers, List.foldl_append]
     rw [step, List.map_append, ← List.append_assoc]
-    refine ⟨by simp [ih.1, Nat.add_assoc], fun i hi => ?_⟩
+    refine ⟨by simp [ih.1, Nat.add_assoc], fun i g hi => ?_⟩
     rw [Array.getElem?_push, ih.1] at hi
     split at hi
     next he =>
@@ -579,8 +593,8 @@ theorem carrier_sound (past : List Carrier) (prior : Array Bool) (ρ : Nat → N
       have idx : index (prior.size + cs.length) = (past ++ cs.map (Carrier.rename index)).length := by
         simp [index]
       rw [idx]
-      exact Carrier.step ih.2 (Option.some.inj hi)
-    exact (ih.2 i hi).append _
+      exact Carrier.step ih.2 hi
+    exact (ih.2 i g hi).append _
 
 /-- A marking closed under every graph edge, not just each distinct predecessor.
     Every consumer of a marked value has exactly one input port. -/
