@@ -12,7 +12,6 @@
      pivot of the transposed use, so each section is null by `frz_null_w` (identity theorem for analytic functions,
      or strict monotonicity); Fubini (`stdPi_null_of_sections`).
    Hypotheses: `ReluDisj` (disjoint supports are a proof device of unknown necessity). -/
-import TensorEngine.Proofs.AdamBatch.Consistent
 import TensorEngine.Proofs.AdamBatch.ReluPiv
 
 open MeasureTheory Finset

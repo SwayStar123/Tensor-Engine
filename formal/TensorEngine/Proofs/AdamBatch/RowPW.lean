@@ -6,7 +6,6 @@
    Lipschitz pair has well-formed piecewise nonlinearities (`PairHyp.prog`, the net's `AdamNet.pw0_prog` through
    `idealPhi_ab`). -/
 import TensorEngine.Proofs.AdamBatch.NetRun
-import TensorEngine.Proofs.Programs.Adam.RowPW
 
 open MeasureTheory Finset
 

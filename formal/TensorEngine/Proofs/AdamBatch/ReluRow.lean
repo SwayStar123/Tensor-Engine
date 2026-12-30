@@ -8,7 +8,7 @@
    of the first layer, the G-vars bI(r,b) and the events eB(r,b), r < t (`h1_congr_disj`).
 
    The disjointness hypothesis is a PROOF DEVICE of unknown necessity; with nonzero inputs it forces B ≤ d. -/
-import TensorEngine.Proofs.AdamBatch.Layout
+import TensorEngine.Proofs.AdamBatch.Defs
 import TensorEngine.Proofs.Programs.Adam.Traj
 
 open Finset

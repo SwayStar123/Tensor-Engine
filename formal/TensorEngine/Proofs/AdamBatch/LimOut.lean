@@ -2,7 +2,6 @@
    stated limit E[v*_t act(h2*_(t,b))] of the executed output (`fLim_eq`, `fLim_eq_pair`: stage invariance of the limit parameters and
    of the row map, and the marginal of N(0, I_K) on the first coordinates), and it is at most 1 + |η| B in absolute
    value when |act| ≤ 1 and the Adam readout update is bounded by B (`abs_outLim_le`: v*_t = ξ_d − η Uf). -/
-import TensorEngine.Proofs.AdamBatch.Consistent
 import TensorEngine.Proofs.AdamBatch.Pivots
 import TensorEngine.Proofs.AdamBatch.RowPW
 import TensorEngine.Proofs.Programs.Adam.IdealProg

@@ -9,8 +9,6 @@
    lemma (`GenX.pivot_ne_of_dep`) its pivot is nonzero given the earlier transposed pivots. -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.AdamBatch.NetRun
-import TensorEngine.Proofs.Programs.Adam.OuterDefs
-import TensorEngine.Proofs.Programs.General.X.PivotRow
 
 open MeasureTheory Finset
 

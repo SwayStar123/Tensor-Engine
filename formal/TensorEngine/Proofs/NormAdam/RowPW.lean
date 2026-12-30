@@ -6,7 +6,6 @@
    Ideal part (stage a, variables v = (moments, row)): the ideal program of every Lipschitz pair has well-formed
    piecewise nonlinearities (`PairHyp.prog`, the net's `AdamNet.pw0_prog` through `idealPhi_ab`). -/
 import TensorEngine.Proofs.NormAdam.NetLimit
-import TensorEngine.Proofs.Programs.Adam.RowPW
 
 open MeasureTheory
 
