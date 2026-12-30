@@ -277,37 +277,46 @@ theorem net_reg : (net c e).RegWith ker where
 
 end Reg
 
+/-- x ↦ f(x r) of a Lipschitz f is Lipschitz. -/
+lemma pl_mul {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} (hL : PseudoLipschitz f L 0) (r : ℝ) :
+    PseudoLipschitz (fun x => f fun i => x i * r) (L * |r|) 0 := by
+  intro u u'
+  have h := hL (fun i => u i * r) (fun i => u' i * r)
+  have hn : ‖(fun i => u i * r) - fun i => u' i * r‖ = |r| * ‖u - u'‖ := by
+    rw [show ((fun i => u i * r) - fun i => u' i * r) = r • (u - u') from by
+      ext i
+      simp [mul_sub, mul_comm], norm_smul, Real.norm_eq_abs]
+  simp only [pow_zero, mul_one, hn] at h ⊢
+  exact h.trans_eq (by ring)
+
 /-- The net's outer functions of a Lipschitz pair are Lipschitz. -/
 lemma outerPL_ofPair {Fs Gs : OuterFns c.B} (hF : OuterPL Fs) (hG : OuterPL Gs) :
-    (net c e).OuterPL (ofPair Fs Gs) := fun a _ t => by
+    (net c e).OuterPL (ofPair Fs Gs) := fun a k t => by
+  cases k
   by_cases h0 : a.val % 3 = 0
   · obtain ⟨L, hL⟩ := hF t (bT c a) (bT c a).isLt
-    exact ⟨L, fun x x' => by simpa only [ofPair, h0, ↓reduceIte] using hL x x'⟩
+    refine ⟨L, ?_⟩
+    simp only [ofPair, h0, ↓reduceIte]
+    exact hL
   by_cases h2 : a.val % 3 = 2
   · obtain ⟨L, hL⟩ := hG t (bT c a) (bT c a).isLt
-    refine ⟨L * c.B, fun x x' => ?_⟩
-    have hn : ‖(fun i : Fin (t * c.B) => x i * c.B) - fun i => x' i * c.B‖ = c.B * ‖x - x'‖ := by
-      rw [show ((fun i : Fin (t * c.B) => x i * c.B) - fun i => x' i * c.B) = (c.B : ℝ) • (x - x') from by
-        ext i
-        simp [mul_sub, mul_comm], norm_smul, Real.norm_eq_abs, abs_of_nonneg (Nat.cast_nonneg _)]
-    have h := hL (fun i => x i * c.B) (fun i => x' i * c.B)
-    rw [pow_zero, mul_one, hn] at h
-    simp only [ofPair, h0, h2, ↓reduceIte, pow_zero, mul_one]
-    exact h.trans_eq (by ring)
+    refine ⟨L * |(c.B : ℝ)|, ?_⟩
+    simp only [ofPair, h0, h2, ↓reduceIte]
+    exact pl_mul hL _
   · exact ⟨0, fun x x' => by simp [ofPair, h0, h2]⟩
 
 end TensorEngine.Programs.AdamBatch.AsNet
 
 namespace TensorEngine.Programs.AdamBatch
 
-open AsNet
+open AsNet GenX
 
 variable {d : ℕ} {c : Cfg d}
 
 /-- **The ideal program's inputs are jointly pseudo-Lipschitz** in (moments, row): the net's
     (`AdamNet.Net.jointPL_idealPhi`, act' the step-free expression `fnE act' (var 0)`). -/
 theorem jointPL_idealPhi (hc : Reg c) {Fs Gs : OuterFns c.B} (hF : OuterPL Fs) (hG : OuterPL Gs) :
-    GenX.JointPL (idealPhi c Fs Gs) := by
+    JointPL (idealPhi c Fs Gs) := by
   have hreg : (net c (NonSmooth.fnE c.dact (.var 0))).Reg := net_reg hc.regA hc.dactB
     (AdamMlp.lipWF_fnE hc.dact) (fun i => by fin_cases i; exact trivial) (fun _ => rfl)
   have hφ : (net c (NonSmooth.fnE c.dact (.var 0))).idealPhi (ofPair Fs Gs) = idealPhi c Fs Gs :=
