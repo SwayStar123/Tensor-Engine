@@ -4,16 +4,18 @@ map, not a derivative or RMS law. All coefficient readings use ROW_LAW.
 import math
 from dataclasses import dataclass, replace
 from fractions import Fraction
+from types import SimpleNamespace
 
 from .. import core, rulelang as r
 from ..assumptions import NONZERO_NORM_ROWS, NORM_EPS_NEGLIGIBLE, Stated
 from ..param_geometry import is_lookup_input
-from ..primitives.base import AT_LEAST, AT_MOST, EXACT, UNIT, bounding, floor_bound, rescaled
+from ..primitives.base import AT_LEAST, AT_MOST, EXACT, UNIT, floor_bound, rescaled
 from . import evidence, term
 from .bounds import fixed_scalar
 from .canonical import number, rebuild
 from .correspondence import _local, labelled, placed
 from .memo import dependent, term_for
+from .reads import valued
 from .program import Reading, require
 
 
@@ -24,7 +26,8 @@ ROW_LAW = Stated(
     "and RMS. These bounds (including inverse moments) hold jointly with the changes and cotangents "
     "weighting rows, on the stated side of the floor. A live cotangent keeps a nonvanishing share "
     "outside the span of the divisor gradient; changes read as attained stay separated from radial "
-    "cancellation. RMS prediction alone replaces m by its Gaussian expectation; no unit RMS is implied.")
+    "cancellation. All forward and adjoint intermediates stay finite and rounding preserves these "
+    "comparisons. RMS prediction alone replaces m by its Gaussian expectation; no unit RMS is implied.")
 
 
 def transfer(x):
@@ -38,16 +41,35 @@ def transfer(x):
     return Transfer(value, change, lambda g: x.pull(r.Sub(g, divisor)), (NONZERO_NORM_ROWS, ROW_LAW))
 
 
-def candidate(out):
-    """Propose a graph cut at a broadcast row factor. Never inspect its interior here."""
-    if not isinstance(out, term.Co) or out.fn not in ("div", "mul") or len(out.args) != 2:
+def _wire(op, out, nodes):
+    inputs = [n for n in nodes if isinstance(n, term.Input)]
+    if not inputs or not any(isinstance(n, term.Red) and n.how == "mean" for n in nodes):
         return None
-    x, factor = out.args
-    if out.fn == "mul" and isinstance(factor, term.Input):
-        factor, x = x, factor
-    if (isinstance(x, term.Input) and not x.one_hot and x.labels == out.labels and factor.labels != x.labels
-            and factor.labels == tuple(l for l in x.labels if l.sort != term.FEATURE)):
-        return x
+    x = inputs[0]
+    if (x.labels != out.labels or any(n.one_hot or n.labels != x.labels or n.index != x.index for n in inputs)
+            or any(not isinstance(n, (term.Input, term.Red, term.Co)) and number(n) is None for n in nodes)
+            or any(isinstance(n, term.Co) and not n.fn.isidentifier() for n in nodes)):
+        return None
+    axes = tuple(l for l in x.labels if l.sort == term.FEATURE)
+    if not axes or x.index != 0:
+        return None
+    wire, labels = valued(op, term.Defn(out), "degrees")
+    positions = {l: j for j, l in enumerate(labels)}
+    ids = evidence.sequence(positions[l] for l in axes)
+    return x, f"{wire.partition(' ')[2]} {x.index} {ids}"
+
+
+def cuts(out):
+    """Propose every cut in one scan. Recheck the local program after graph binding."""
+    if not core.available():
+        return {}
+    nodes = term.walk(out)
+    wire = _wire(SimpleNamespace(inputs=(None,)), out, nodes)
+    if not wire:
+        return {}
+    x, program = wire
+    _, *sites = core.ask("degree.cuts " + program).split()
+    return {nodes[int(i)]: x for i in sites}
 
 
 @dataclass(frozen=True)
@@ -55,7 +77,7 @@ class Ratio:
     source: term.Input
     statistic: term.Red
     power: int
-    eps: float | None
+    eps: Fraction | None
 
     def action(self, op):
         if self.eps is not None and floor_bound(op):
@@ -64,37 +86,49 @@ class Ratio:
         return rescaled(op, {i: 0}, stated={} if self.eps is None else {i: (NORM_EPS_NEGLIGIBLE,)})
 
     def comparison(self, ins, bases):
-        """Jensen: E m versus (E x²)^(p/2). No upper side for p > 2 from RMS alone."""
+        """Row.bound_sound transports supplied RMS bounds, retaining the exact threshold ratio."""
         if self.eps is None:
             return None
-        i, p = self.source.index, self.power
-        scale, base = ins[i] * p, bases[i]
-        if base is not None:
-            side = bounding(base.side, AT_MOST if p < 2 else EXACT if p == 2 else AT_LEAST)
-            if side != UNIT:
-                try:
-                    bound = base.value ** p
-                except OverflowError:
-                    bound = math.inf
-                if math.isfinite(bound) and (bound or not base.value):
-                    return scale, self.eps / bound if bound else math.inf, side
-        return scale, self.eps, UNIT
+        i = self.source.index
+        scale, base = ins[i] * self.power, bases[i]
+        if base is not None and math.isfinite(base.value):
+            lo = int(base.side in (AT_LEAST, EXACT))
+            hi = int(base.side in (AT_MOST, EXACT))
+            reply = core.ask(f"degree.bound {self.power} {core._fraction(self.eps)} "
+                             f"{core._fraction(Fraction(base.value))} {lo} {hi}")
+            if reply != "_":
+                lower, upper, num, den = reply.split()
+                sides = {("true", "true"): EXACT, ("true", "false"): AT_LEAST, ("false", "true"): AT_MOST}
+                if side := sides.get((lower, upper)):
+                    return scale, Fraction(int(num, 0), int(den, 0)), side
+        return scale, float(self.eps), UNIT
+
+    def require_room(self, op, d):
+        """A copied scalar has no non-radial direction, however wide the broadcast."""
+        from ..onset import copies_at_init
+        from .normalise import copied_at_executed_depth
+        if not self.action(op).degrees:
+            return
+        x = op.inputs[self.source.index]
+        axes = frozenset(i for i, dim in enumerate(x.dims) if dim.extent != 1)
+        zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)
+        require(not copied_at_executed_depth(op, x, d.graph, copies_at_init(d.graph, zero), axes),
+                self.statistic, "a non-radial direction, not a row of exact copies")
 
     def measure(self, op, xs):
         if self.eps is not None:
             import torch
-            from types import SimpleNamespace
             from .run import interpret
             double = SimpleNamespace(dtype=torch.float64)
             m = interpret(term.Defn(self.statistic), op, [x.double() for x in xs], None, double)
-            return m, self.eps, 0.
+            return m, float(self.eps), 0.
 
     def predict(self, x):
         """Gaussian mean-field approximation, retaining the positive floor."""
         from .. import constants
         require(x.rms > 0, self.statistic, "a nonzero Gaussian row")
         m = constants.act_moment("abs", self.power)
-        floor = (self.eps or 0.) ** (1 / self.power) / x.rms
+        floor = float(self.eps or 0.) ** (1 / self.power) / x.rms
         # Work in units of the larger root to avoid raising a large RMS to p.
         root = m ** (1 / self.power)
         hi, lo = max(root, floor), min(root, floor)
@@ -106,18 +140,23 @@ def at(rule, op):
         return certified(op, definition.out)
 
 
-@dependent
 def certified(op, out):
+    if core.available() and op.param is None and len(op.inputs) == 1 and isinstance(out, term.Co):
+        return _certified(op, out)
+
+
+@dependent
+def _certified(op, out):
     """One labelled slot; all powers representable in every execution precision."""
     from .normalise import fixed_entries, statistic
-    from .reads import valued
-    x = candidate(out)
-    if x is None or not core.available() or op.param is not None or len(op.inputs) != 1:
-        return None
-    source, = op.inputs
-    if (x.index != 0 or is_lookup_input(source) or source.physical_layout is None or not placed(source, x)):
-        return None
     nodes = term.walk(out)
+    wire = _wire(op, out, nodes)
+    if wire is None:
+        return None
+    x, program = wire
+    source, = op.inputs
+    if is_lookup_input(source) or source.physical_layout is None or not placed(source, x):
+        return None
     for n in nodes:
         if not labelled(n):
             return None
@@ -127,16 +166,12 @@ def certified(op, out):
                 return None
         if isinstance(n, term.Const) and (number(n) is None or number(n) != float(n.value)):
             return None
-    axes = tuple(l for l in x.labels if l.sort == term.FEATURE)
-    wire, labels = valued(op, term.Defn(out), "degrees")
-    labels = {l: j for j, l in enumerate(labels)}
-    ids = evidence.sequence(labels[l] for l in axes)
-    reply = core.ask(f"degree.row {wire.partition(' ')[2]} {x.index} {ids}")
+    reply = core.ask("degree.row " + program)
     if reply == "_":
         return None
     site, p, num, den = (int(s, 0) for s in reply.split())
     stat, eps = nodes[site], Fraction(num, den)
-    if (p > 32 or not isinstance(stat, term.Red) or stat.statistic is not None
+    if (p > 32 or not isinstance(stat, term.Red) or stat.statistic is not None or stat.first is not None
             or any(l.dim is None for l in stat.over) or eps and not fixed_scalar(eps)):
         return None
     over = statistic(stat)
@@ -150,7 +185,7 @@ def certified(op, out):
         elif any(a in signal for a in n.operands):
             signal[n] = rebuild(n, signal)
     if core.ray(op, term.Defn(signal.get(out, out)), x.index, stat.labels):
-        return Ratio(x, stat, p, float(eps) if eps else None)
+        return Ratio(x, stat, p, eps or None)
 
 
 def reading(out, original, operand):

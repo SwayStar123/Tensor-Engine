@@ -8,6 +8,8 @@
 import TensorEngine.Core.Degree
 import TensorEngine.Proofs.Core.TermEval
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.Analysis.Convex.Integral
+import Mathlib.Analysis.Convex.SpecificFunctions.Basic
 
 noncomputable section
 
@@ -729,6 +731,7 @@ private lemma raised (hM : ∀ i p, 0 ≤ M i p) (h : Holds x M u a) (q : ℚ) :
       simp only [Holds, Rat.cast_natCast, Real.rpow_natCast, pow_mul]
     · trivial
   case stat i p e r =>
+    split_ifs <;> try trivial
     refine ⟨h.1, ?_⟩
     rw [h.2, Rat.cast_mul, Real.rpow_mul (add_nonneg (hM i p) (by exact_mod_cast h.1))]
   all_goals trivial
@@ -785,7 +788,8 @@ private lemma two_sound (hM : ∀ i p, 0 ≤ M i p) (h : Holds x M u a) (k : Hol
     case mul => exact times_sound h k
     case add => simpa [apply, two] using plus_sound h k
     case div =>
-      cases a <;> cases b <;> simp only [two, Holds] at h k ⊢ <;> try trivial
+      cases a <;> cases b <;> simp only [two, Holds] at h k ⊢
+      try trivial
       rename_i i p e r
       have he : 0 ≤ M i p + (e : ℝ) := add_nonneg (hM i p) (by exact_mod_cast k.1)
       exact ⟨k.1, by simp [apply, Fn.apply, h, k.2, Real.rpow_neg he, div_eq_mul_inv]⟩
@@ -878,7 +882,7 @@ theorem read_sound {t : Diagram} (ht : Domain t) (ctx : Context) (e : Env ℝ)
         · rw [ite_eq_right hc]
           trivial
   have hr := inv t.term.root ht.root c
-  unfold read at h
+  unfold read result at h
   change Holds _ _ _ ((scan t axes).getD t.term.root .unknown) at hr
   split at h <;> try contradiction
   rename_i i k r q hd
@@ -888,6 +892,59 @@ theorem read_sound {t : Diagram} (ht : Domain t) (ctx : Context) (e : Env ℝ)
   simp at h
   obtain ⟨rfl,rfl,rfl⟩ := h
   exact ⟨ok.1, hr.1, by simpa [ok.2, eval, evaluate, values] using hr.2⟩
+
+open MeasureTheory
+
+variable {Ω : Type} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
+
+private lemma powers {i j : Nat} (hi : 0 < i) (hij : i ≤ j) {f : Ω → ℝ}
+    (ui : Integrable (fun z => |f z| ^ i) μ) (uj : Integrable (fun z => |f z| ^ j) μ) :
+    (∫ z, |f z| ^ i ∂μ) ^ ((j:ℝ) / i) ≤ ∫ z, |f z| ^ j ∂μ := by
+  have h : (0:ℝ) < i := by exact_mod_cast hi
+  have he : (1:ℝ) ≤ (j:ℝ) / i := by
+    rw [le_div_iff₀ h, one_mul]
+    exact_mod_cast hij
+  have eq (z : Ω) : (|f z| ^ i) ^ ((j:ℝ) / i) = |f z| ^ j := by
+    rw [← Real.rpow_natCast_mul (abs_nonneg _), mul_div_cancel₀ _ h.ne', Real.rpow_natCast]
+  rw [← show (fun z => (|f z| ^ i) ^ ((j:ℝ) / i)) = fun z => |f z| ^ j from funext eq]
+  exact (convexOn_rpow he).map_integral_le
+    (continuous_id.rpow_const (fun _ => Or.inr (by positivity))).continuousOn isClosed_Ici
+    (ae_of_all _ fun z => Set.mem_Ici.2 (pow_nonneg (abs_nonneg _) _)) ui
+    (by simpa only [Function.comp_def, eq] using uj)
+
+/-- For a uniformly sampled entry (row and data included), any declared
+    lower/upper RMS evidence gives these sides of the actual absolute
+    moment. The rational returned is the exact threshold ratio. -/
+theorem bound_sound {p : Nat} {b eps r : ℚ} {lo hi lower upper : Bool}
+    (reply : bound p eps b lo hi = some (lower,upper,r))
+    (f : Ω → ℝ) (u : Integrable (fun z => |f z| ^ 2) μ) (v : Integrable (fun z => |f z| ^ p) μ)
+    (hl : lo → (b : ℝ)^2 ≤ ∫ z, |f z| ^ 2 ∂μ)
+    (hh : hi → (∫ z, |f z| ^ 2 ∂μ) ≤ (b : ℝ)^2) :
+    0 < r ∧ (r : ℝ) * (b : ℝ)^p = eps ∧
+    (lower → (b : ℝ)^p ≤ ∫ z, |f z| ^ p ∂μ) ∧
+    (upper → (∫ z, |f z| ^ p ∂μ) ≤ (b : ℝ)^p) := by
+  unfold bound at reply
+  split at reply <;> try contradiction
+  rename_i h
+  rcases h with ⟨hp, _, he, hb⟩
+  have hb' : (0:ℝ) < b := by exact_mod_cast hb
+  have hp' : (0:ℝ) < p := by exact_mod_cast hp
+  simp only [Option.some.injEq, Prod.mk.injEq] at reply
+  obtain ⟨rfl,rfl,rfl⟩ := reply
+  refine ⟨div_pos he (pow_pos hb _), ?_, ?_, ?_⟩
+  · rw [Rat.cast_div, Rat.cast_pow, div_mul_cancel₀ _ (pow_pos hb' _).ne']
+  · simp only [Bool.and_eq_true, decide_eq_true_eq]
+    rintro ⟨l, big⟩
+    have le := (Real.rpow_le_rpow (sq_nonneg _) (hl l) (show (0:ℝ) ≤ p / (↑(2:Nat):ℝ) by positivity)).trans
+      (powers (by decide) big u v)
+    rwa [← Real.rpow_natCast_mul hb'.le, mul_div_cancel₀ _ (by norm_num : (↑(2:Nat):ℝ) ≠ 0),
+      Real.rpow_natCast] at le
+  · simp only [Bool.and_eq_true, decide_eq_true_eq]
+    rintro ⟨h, small⟩
+    have le := (powers hp small v u).trans (hh h)
+    apply (Real.rpow_le_rpow_iff (integral_nonneg fun _ => pow_nonneg (abs_nonneg _) _)
+      (pow_pos hb' _).le (show 0 < (↑(2:Nat):ℝ) / p by positivity)).mp
+    rwa [← Real.rpow_natCast_mul hb'.le, mul_div_cancel₀ _ hp'.ne', Real.rpow_natCast]
 
 end Row
 end TensorEngine.Core.Degree

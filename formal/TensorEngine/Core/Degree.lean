@@ -197,7 +197,9 @@ def raiseTo (q : Rat) : Form → Form
   | .mag p =>
     let k := q.num.toNat
     if 0 < k ∧ q = (k : Rat) then .mag (p*k) else .unknown
-  | .stat i p e a => .stat i p e (a*q)
+  | .stat i p e a =>
+    -- A root chain only contracts exponents. Inversion, if any, is the final edge.
+    if 0 < a ∧ -1 ≤ q ∧ q ≤ 1 then .stat i p e (a*q) else .unknown
   | _ => .unknown
 
 def one (a : Form) : Function → Form
@@ -254,16 +256,33 @@ def scan (t : Diagram) (axes : List Nat) : Array Form :=
   (List.range t.term.nodes.size).foldl
     (fun ds n => ds.push (transfer t axes (ds.getD · .unknown) n)) #[]
 
-def read (t : Diagram) (axes : List Nat) : Option (Nat × Nat × Rat) :=
-  match (scan t axes).getD t.term.root .unknown with
+def result : Form → Option (Nat × Nat × Rat)
   | .ratio i p e q => if 0 < p ∧ q = -(1 / (p : Rat)) then some (i,p,e) else none
   | _ => none
+
+def read (t : Diagram) (axes : List Nat) : Option (Nat × Nat × Rat) :=
+  result ((scan t axes).getD t.term.root .unknown)
+
+/-- Cuts only propose regions. The bound term must pass `read` again. -/
+def cuts (t : Diagram) (axes : List Nat) : List Nat :=
+  (scan t axes).toList.zipIdx.filterMap fun (f,n) => (result f).map fun _ => n
+
+/-- Which side of the absolute moment is determined by the RMS bound.
+    Return the exact ratio; in particular a rounded quotient never selects a branch. -/
+def bound (p : Nat) (eps b : Rat) (lo hi : Bool) : Option (Bool × Bool × Rat) :=
+  if 0 < p ∧ p ≤ 32 ∧ 0 < eps ∧ 0 < b then
+    some (lo && decide (2 ≤ p), hi && decide (p ≤ 2), eps / b^p)
+  else none
 
 end Row
 
 open Protocol
 
 def showRat (q : Rat) := s!"{ScaleCodec.showInt q.num} {ScaleCodec.showInt q.den}"
+
+def rowBound : Parser String := do
+  let some (l,h,r) := Row.bound (← nat) (← rat) (← rat) (← flag) (← flag) | return "_"
+  return s!"{l} {h} {showRat r}"
 
 def Profile.tokens (p : Profile) : List String :=
   showRat p.degree :: toString p.shifts.size ::
@@ -306,7 +325,7 @@ def record (parser : Parser α) : Parser α := do
 
 /-- The valued wire without read-specific masks or dimension links. Multiple
     Input nodes can name the same scaled slot. -/
-def run (rows : Bool) (moment : Bool := false) : Parser String := do
+def run (rows : Bool) (moment : Bool := false) (cuts : Bool := false) : Parser String := do
   let arity ← nat
   let labels ← repeatP (record ReadsApi.label) (← nat)
   let nodes ← repeatP (record parseNode) (← nat)
@@ -331,7 +350,8 @@ def run (rows : Bool) (moment : Bool := false) : Parser String := do
     | _ => nd.valid t [] n
   if let some (i, keep) := scope then
     if moment then
-      if valid && arity == 1 then
+      if valid && arity == 1 && i == 0 then
+        if cuts then return " ".intercalate ("sites" :: (Row.cuts diagram keep).map toString)
         if let some (site,p,eps) := Row.read diagram keep then
           return s!"{site} {p} {showRat eps}"
       return "_"

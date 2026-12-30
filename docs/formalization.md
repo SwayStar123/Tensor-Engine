@@ -56,7 +56,8 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - **L4:** the Tensor Programs Master Theorem (limits). Partial (round 3): see the L4 sections.
 
 `Degree.Row.read_sound` identifies absolute power-mean ratios and their additive floors on the real
-Defn DAG with ordinary labelled broadcasts. The row moments and oblique pullback attainment remain stated.
+Defn DAG with ordinary labelled broadcasts. `Degree.Row.bound_sound` transports declared RMS sides to exact
+threshold ratios by Jensen. The joint row moments and oblique pullback attainment remain stated.
 
 ## Credit order (O6)
 

@@ -562,6 +562,7 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     from . import moment, regions
     regions.validate_inputs(t)
     ports, paths = regions.registry_paths(t)
+    ratios = moment.cuts(t)
     known, sources = {}, {}
     carriers = set()
     bounded = set()
@@ -580,10 +581,6 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     tables = _tables(t)
 
     cuts, boundaries = regions.cuts(t)
-    reduced = set()
-    for node in term.walk(t):
-        if isinstance(node, term.Red) and node.how == "mean" or any(a in reduced for a in node.operands):
-            reduced.add(node)
     # A join has graph operands, not a single scalar law. Keep arithmetic and registered leaves
     # acting on such a frontier as graph instructions, not charts on an assumed dense input.
     joins = {x for x, base in cuts.items() if isinstance(x, term.Co) and x is base and x not in boundaries}
@@ -597,8 +594,8 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
 
     def region(node):
         original = sources.get(node, node)
-        if node in reduced and (source := moment.candidate(node)):
-            return moment.reading(node, original, visit(source))
+        if original in ratios:
+            return moment.reading(node, original, visit(ratios[original]))
         base = cuts.get(node)
         on_join = not local and any(a in joins for a in node.args)
         if not local and base in joins and node.fn in ("add", "sub", "mul", "sq"):

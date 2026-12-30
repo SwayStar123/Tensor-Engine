@@ -1051,7 +1051,7 @@ class Primitive:
         if declared.source is None:
             return declared
         from ..defn.rules import instantiate
-        memo = scoped_memo("term exponent rules", declared)
+        memo = scoped_memo("term exponent rules", declared, core.available())
         if op not in memo:
             memo[op] = instantiate(op, None, declared)
         return memo[op]
@@ -1429,9 +1429,10 @@ class Primitive:
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
         those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
         from ..defn import moment
-        if len(op.inputs) == 1 and op.param is None and (self.elementwise(op) or moment.candidate(_out(self, op))):
+        if len(op.inputs) == 1 and op.param is None and (self.elementwise(op) or moment.at(self, op)):
             return Dependence()  # a scalar read, or one row under a stated moment law
-        raise NotImplementedError(f"{self.kind}: dependence")
+        from ..defn.program import require
+        require(False, _out(self, op), "an input dependence law for the verified term")
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count

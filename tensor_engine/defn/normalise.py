@@ -354,7 +354,7 @@ def copy_statistic_axes(x, over):
     return frozenset(x.dims.index(e) for e in over.extents)
 
 
-def _copied_at_executed_depth(op, source, graph, recurrence, axes) -> bool:
+def copied_at_executed_depth(op, source, graph, recurrence, axes) -> bool:
     """Use only guaranteed block reads from the finite prefix and cycle."""
     from .. import roles
     from ..primitives import of
@@ -408,7 +408,7 @@ def centred_share_failure(op, d, projection) -> Annotated[tuple[str, str | None]
         from ..onset import copies_at_init
         zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)
         # Each depth entry describes the whole tensor, not a feature/position subregion.
-        if _copied_at_executed_depth(op, x, d.graph, copies_at_init(d.graph, zero), axes):
+        if copied_at_executed_depth(op, x, d.graph, copies_at_init(d.graph, zero), axes):
             return f"{x.name}: every entry in each statistic is an exact copy at an executed read at init", None
     return None
 
