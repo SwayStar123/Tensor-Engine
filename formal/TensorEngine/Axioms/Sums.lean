@@ -33,6 +33,7 @@ namespace TensorEngine
 #print axioms Gram.second_moment_orth
 #print axioms Gram.expand_rows_var
 #print axioms Gram.expand_indep_orth
+#print axioms Gram.expand_equicorr
 #print axioms sum_of_mean_plus_noise_independent
 #print axioms equicorrelated_sum_uniform
 
