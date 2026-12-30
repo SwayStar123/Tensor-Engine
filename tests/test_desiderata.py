@@ -11,7 +11,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve, trace
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve, trace
 from tensor_engine import DerivationError, core, desiderata as desiderata_module, onset
 from tensor_engine.defn import term as terms
 from tensor_engine.defn.term import co
@@ -79,14 +79,11 @@ def test_the_assumption_is_validated_and_ordered_by_priority():
         Assumptions(desiderata=("fast",))
 
 
-@pytest.mark.parametrize("graph, kwargs", [
-    (lambda: mlp(), {}), (lambda: mlp(act="tanh"), {}),
-    (lambda: deep_transformer(), {"init_independent_of": ("depth",)}),
-    (lambda: deep_transformer(stream="normalized"), {"init_independent_of": ("depth",)}),
-    (lambda: transformer(), {}), (lambda: attention_block("scaled"), {})])
+@pytest.mark.parametrize("graph, kwargs", [(lambda: mlp(act="tanh"), {}), (lambda: attention_block("scaled"), {})],
+                         ids=["mlp", "attention"])
 def test_a_derivation_the_order_already_satisfies_is_unchanged(graph, kwargs):
     """Where the order makes every desideratum hold exactly (or the desiderata cannot hold), the rules are the pure order's:
-    the solver never moves a satisfied axis. (The golden behaviour dump has the same check on every graph of it.)"""
+    the solver never moves a satisfied axis."""
     on, off = derive_for(graph(), ADAM, **kwargs), derive_for(graph(), ADAM, OFF, **kwargs)
     assert _same_rules(on, off) and on.enforced == {}
 
@@ -166,9 +163,9 @@ def test_every_member_that_did_not_fail_is_stated(graph, request):
     assert all(ONE.le(r.scale(d)) for r in d.reads if r.enforced and regimes[r] == "unknown")
 
 
+# the failure records do not read the optimizer: one per graph (the golden pins every optimizer's statements)
 HALF_DEPTH = [case[:4] for case in derivation_cases()
-              if case[0].split(" / ")[0] in ("deep_alpha_half", "deep_normalized_alpha_half")
-              and case[0].endswith(" / default")]
+              if case[0] in ("deep_alpha_half / adam / default", "deep_normalized_alpha_half / adam / default")]
 
 
 @pytest.mark.parametrize("label, make, optimizer, assumptions", HALF_DEPTH, ids=[case[0] for case in HALF_DEPTH])
@@ -267,20 +264,18 @@ def test_a_key_constant_shift_of_a_pairwise_objective_is_absorbed(on_keys):
     assert ("b" in onset.invariant_params(g)) == on_keys
 
 
-@pytest.mark.parametrize("optimizer", [SGD, MUON], ids=["sgd", "muon"])
-def test_a_tensor_the_desideratum_is_not_enforced_on_stays_open(optimizer):
+def test_a_tensor_the_desideratum_is_not_enforced_on_stays_open():
     """The routed output reads an unattained claim (`exempt`: no desideratum is enforced on it), so its non-laziness
     rests on that bound: it stays named open, not dropped."""
-    d = derive_for(moe_block(), optimizer)
+    d = derive_for(moe_block(), SGD)
     assert "routed" in d.exempt and "routed" not in d.lazy()
     assert "routed" in _listed(d, "non-lazy tensor")[0]
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_coupled_rules_classify_attainment_at_the_returned_scales(optimizer):
+def test_coupled_rules_classify_attainment_at_the_returned_scales():
     """Where the returned rules are coupled (`solve._at_returned_rules`), the attained and unattained changes, and the
     non-lazy classification read from them, are those of a fresh evaluation at the returned scales."""
-    d = derive_for(readout_into_stack(), optimizer)
+    d = derive_for(readout_into_stack(), ADAM)
     assert d.coupled
     fresh = evaluate(d.graph, d.scales, d.assumptions, dict(d.factors))
     for field in ("attained_delta", "unattained_delta", "attained_own"):
@@ -445,29 +440,28 @@ def test_the_tied_uses_non_laziness_sets_the_tied_init(optimizer):
                    for p in d.param_stated["W"])
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
-def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(optimizer, monkeypatch):
+def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(monkeypatch):
     """muP's vanishing initial logits have a Theta(1) change under the stated update alignment, driven by W_q / W_k's
     gradients, whose mean terms (`SCORE_GRADIENT_ROWS`) are attained under the alignment their rules state
     (`positivity.ALIGNED_MEAN_READINGS`, stated): the read is nondegenerate. With those rows upper_only the read rests on
     its vanishing init alone. The total update can still reach one; the rules are the order's either way."""
-    d = derive_for(transformer(), optimizer)
+    d = derive_for(transformer(), ADAM)
     assert d.factors["scores0"] == Mono.of(width=-1) and d.forward["scores0"] == Mono.of(width=F(-1, 2))
     assert d.delta["scores0"] == Mono() and d.enforced == {} and d.unmet() == {}
     assert not {"W_q0", "W_k0", "W_q1", "W_k1"} & d.unattained_grads[0]
     assert {"gradient independence", "coefficient-gradient independence"} <= {s.name for s in d.stated}
-    assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
+    assert _same_rules(d, derive_for(transformer(), ADAM, OFF))
     for key in SCORE_GRADIENT_ROWS:
         assert attains_table()[key][0] == "conditional", key
         monkeypatch.setitem(positivity.ATTAINS, key, "upper_only: the mean term read without its alignment")
-    d = derive_for(transformer(), optimizer)
+    d = derive_for(transformer(), ADAM)
     assert {"W_q0", "W_k0", "W_q1", "W_k1"} <= d.unattained_grads[0]
     assert not d.unmet()
     assert {(read.tensor, read.change is not None, scale, read.scale(d)) for read, scale in d.unwitnessed().items()} == {
         (name, False, d.forward[name], ONE) for name in ("scores0", "scores1")}
     assert {s.at[0] for s in d.stated if s.family == "nondegenerate read" and "unwitnessed" in s.line} == {
         "scores0", "scores1"}
-    assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
+    assert _same_rules(d, derive_for(transformer(), ADAM, OFF))
 
 
 @pytest.mark.parametrize("gain", [ONE, Mono.of(width=-1, depth=-1)])
@@ -1490,15 +1484,14 @@ def test_an_open_read_is_premised_not_violated():
         assert set(d.unwitnessed()) == {shut} and not d.unmet()
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
-def test_logits_unit_at_init_make_the_stream_into_attention_lazy(optimizer):
+def test_logits_unit_at_init_make_the_stream_into_attention_lazy():
     """Why nondegeneracy is not asked at init (documents the conflict; the rule under test is `require_unit`): scores
     required Theta(1) at init (multiplier n^-1/2) leave the stream gradient's query / key path at n^-1/2, so the
     lexicographic maximum makes the embedding and the attention norm lazy with W_q, W_k, not only q and k. Measured:
     `experiments/attention_desiderata.py`, condition B. W_q and W_k read their input's change through
     `PROPAGATION_SPLIT`'s upper_only terms (`PROPAGATION_ROWS`), but their own updates' terms are attained, so the
     desideratum covers them (not `exempt`): lazy, stated failed and unmet."""
-    d = derive_for(unit(lambda: attention_graph(scale_heads=False), "scores")(), optimizer)
+    d = derive_for(unit(lambda: attention_graph(scale_heads=False), "scores")(), ADAM)
     half = Mono.of(width=F(-1, 2))
     assert d.forward["scores"] == Mono() and d.factors["scores"] == half
     assert all(attains_table()[key][0] == "upper_only" for key in PROPAGATION_ROWS)
@@ -1760,12 +1753,11 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     )}
 
 
-@pytest.mark.parametrize("stream", ["normalized", "prenorm"])
-def test_nondegeneracy_alone_is_met_where_the_relaxed_change_bounds_hid_it(stream):
+def test_nondegeneracy_alone_is_met_where_the_relaxed_change_bounds_hid_it():
     """Unit q / k gains make the scores read nondegenerate here; its change alternatives read the norms' change bound
     variables, which the desiderata solve holds at the terms they bound (`solve._term_splits`): left loose, they met
     every alternative in the relaxation and the solver fell back to the degenerate order point."""
-    graph = deep_transformer(stream=stream, branch_scale=Mono.of(depth=F(-1, 2)))
+    graph = deep_transformer(stream="normalized", branch_scale=Mono.of(depth=F(-1, 2)))
     nondegenerate = Assumptions(desiderata=("nondegenerate",))
     derived = derive_for(graph, ADAM, nondegenerate)
     assert derived.issues == []

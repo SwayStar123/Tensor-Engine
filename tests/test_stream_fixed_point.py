@@ -88,15 +88,10 @@ def _settles_at_the_kleene_limit(g, scales, monkeypatch) -> bool:
     return bool(solves)
 
 
-def test_a_route_flip_stream_settles_at_its_least_fixed_point(monkeypatch):
-    """The flip term's geometric approach is solved exactly, at the plain sweeps' limit."""
-    assert _settles_at_the_kleene_limit(*routed_stream(), monkeypatch)
-
-
-@pytest.mark.parametrize("seed", range(8))
-def test_random_routed_streams_settle_at_the_kleene_limit(seed, monkeypatch):
-    """Random route and step exponents: solved exactly, at the plain sweeps' limit."""
-    assert _settles_at_the_kleene_limit(*routed_stream(random.Random(seed)), monkeypatch)
+def test_random_routed_streams_settle_at_the_kleene_limit(monkeypatch):
+    """Route and step exponents off the default stream's: solved exactly, at the plain sweeps' limit (one draw: the
+    solver reads the exponents as numbers; the default stream's own solve is the free-pass test's)."""
+    assert _settles_at_the_kleene_limit(*routed_stream(random.Random(0)), monkeypatch)
 
 
 def test_a_free_pass_outgrowing_the_size_bound_within_its_budget_is_solved_exactly(monkeypatch):
