@@ -13,6 +13,7 @@ from .. import core
 from ..activations import ACTIVATIONS
 from ..checks import Passed
 from ..exponents import Mono
+from ..steps import STEPS
 from ..graph import total_size
 from . import term
 from .memo import dependent, fact, term_for
@@ -293,9 +294,9 @@ def _events(out):
         if isinstance(t, term.Co):
             if t.fn == "clamp":
                 yield "clamp"
-            elif t.fn.partition("@")[0] in ACTIVATIONS:
-                a = ACTIVATIONS[t.fn]
-                yield f"image {len(a.flat)} {len(a.breakpoints)}"
+            elif t.fn in STEPS or t.fn.partition("@")[0] in ACTIVATIONS:    # a scalar leaf: its flats and kinks
+                flats, breaks = (STEPS.get(t.fn) or ACTIVATIONS[t.fn]).image
+                yield f"image {flats} {breaks}"
 
 
 @fact

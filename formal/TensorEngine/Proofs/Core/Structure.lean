@@ -33,6 +33,11 @@ inductive Spec : Desc → Kind → Prop
   /-- Under the stated rank-one premise: the step has rank one. -/
   | balancedRank (n : Nat) : (∀ k, n ≠ 2 * k + 3) → balanced_diagonal_step_rank_at_most_gradient_rank →
       Spec (.balanced true n) .flat
+  /-- The entrywise normalised gradient sum: Adam's step at β₁ = 0, sign-like. -/
+  | entrywisePlain : Spec (.entrywise .plain) .sign
+  /-- Under the stated premises (`ENTRY_REWEIGHT_ALIGNED`, `ENTRY_MOMENTS_SPREAD`): any other step keeps its
+      structure. -/
+  | entrywise (d : Desc) (k : Kind) : d ≠ .plain → Spec d k → Spec (.entrywise d) k
 
 theorem signOuter_iff (n : Nat) : signOuter n = true ↔ ∃ k, n = 2 * k + 3 := by
   unfold signOuter signIterations
@@ -77,10 +82,15 @@ theorem Desc.decide_sound : ∀ d : Desc, Spec d d.decide
         · exact absurd ((signOuter_iff n).1 hs) ho
       simpa [Desc.decide, h] using
         Spec.balancedRank n (fun k hk => ho ⟨k, hk⟩) balanced_diagonal_step_rank_at_most_gradient_rank_holds
+  | .entrywise d => by
+    by_cases h : d = .plain
+    · subst h
+      simpa [Desc.decide] using Spec.entrywisePlain
+    · simpa [Desc.decide, h] using Spec.entrywise d d.decide h (Desc.decide_sound d)
 
 /-- `Spec` relates a descriptor to one structure only, `decide`'s. -/
 theorem Spec.deterministic {d : Desc} {k : Kind} (h : Spec d k) : d.decide = k := by
-  cases h with
+  induction h with
   | plain | elementwise | spectralOne | balancedSign => rfl
   | spectralFlat cap hc => simp [Desc.decide, hc]
   | rotatedFlat sl sr b cap hc => simp [Desc.decide, Structure.rotatedFlat, hc]
@@ -95,6 +105,8 @@ theorem Spec.deterministic {d : Desc} {k : Kind} (h : Spec d k) : d.decide = k :
       · obtain ⟨k, hk⟩ := (signOuter_iff n).1 hs
         exact absurd hk (hn k)
     simp [Desc.decide, h]
+  | entrywisePlain => simp [Desc.decide]
+  | entrywise d k hd _ ih => simp [Desc.decide, hd, ih]
 
 end TensorEngine.Core.Structure
 

@@ -16,7 +16,7 @@ from tensor_engine import Mono, TrainingScale, core, derive_for, parameterize
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
 from tensor_engine.assumptions import BALANCED_ROW_ENERGY, CLIP_AS_MULTIPLIER, Assumptions, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, FULL_RANK_GRADIENT, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain,
-                                    Elementwise, OneUseDirection, Identity, Orthogonal, executed_transforms,
+                                    Elementwise, Grafted, OneUseDirection, Identity, Orthogonal, executed_transforms,
                                     read_rank, transform_named, transform_rule_data, with_settings)
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.exponents import mono_max
@@ -433,6 +433,17 @@ def test_post_moment_rank_one_gradients_give_rank_one_steps():
         if t > 1:
             assert second(free) > 1e-2
     assert PostSecondMoment(Orthogonal(rank="one"), "entry").structure == "aligned"
+
+
+def test_an_entrywise_normalised_gradient_sum_has_adams_sign_structure():
+    """RMSprop's step is sign(G) / sqrt(1 - alpha) at its first step, Adam's (beta1 = 0) step to a constant: its
+    structure, and a graft in its direction, is Adam's sign; a row block (D G) keeps the gradient's alignment."""
+    rmsprop, = PostSecondMoment.variants()
+    adam = Elementwise().structure
+    assert adam == Structure.SIGN
+    assert rmsprop.structure == Grafted(Orthogonal(), rmsprop).structure == adam
+    assert ENTRY_REWEIGHT_ALIGNED not in rmsprop.assumes
+    assert PostSecondMoment(Identity(memory_class="fixed", form=None), "rows").structure == Structure.ALIGNED
 
 
 def _post_moment_sizes(t, rank, sizes, steps=3, replicate=0):

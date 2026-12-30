@@ -32,6 +32,8 @@ inductive RankSpec : Desc → Cap → Prop
       rank is at most the gradient's (the fact). -/
   | balanced (n : Nat) : Spec (.balanced true n) .flat → balanced_diagonal_step_rank_at_most_gradient_rank →
       RankSpec (.balanced true n) Cap.one
+  /-- A flat entrywise normalised step has its inner's rank. -/
+  | entrywise (d : Desc) (c : Cap) : Spec (.entrywise d) .flat → RankSpec d c → RankSpec (.entrywise d) c
 
 theorem Kind.str_flat {k : Kind} (h : k ≠ .flat) : k.str ≠ "flat" := by
   cases k <;> simp_all [Kind.str]
@@ -57,17 +59,33 @@ theorem Desc.rank_sound (d : Desc) : RankSpec d d.rank := by
       cases one
       · simp [Desc.decide] at hf
       · exact .balanced n hs balanced_diagonal_step_rank_at_most_gradient_rank_holds
+    | entrywise e =>
+      have he : e ≠ .plain := by
+        rintro rfl
+        simp [Desc.decide] at hf
+      have hef : e.decide = .flat := by simpa [Desc.decide, he] using hf
+      have hr' : e.rank = e.cap := by simp [Desc.rank, hef]
+      have ih := Desc.rank_sound e
+      rw [hr'] at ih
+      exact .entrywise e e.cap hs ih
   · have hr : d.rank = .none := by simp [Desc.rank, hf]
     rw [hr]
     exact .unread d d.decide hs hf fun fi fo pos r part => rank_unread fi fo _ pos r part (Kind.str_flat hf)
 
 /-- `RankSpec` relates a descriptor to one rank only, `rank`'s. -/
 theorem RankSpec.deterministic {d : Desc} {c : Cap} (h : RankSpec d c) : d.rank = c := by
-  cases h with
+  induction h with
   | unread d k hs hk _ => simp [Desc.rank, Spec.deterministic hs, hk]
   | spectral c hs => simp [Desc.rank, Spec.deterministic hs, Desc.cap]
   | rotated sl sr b c hs => simp [Desc.rank, Spec.deterministic hs, Desc.cap]
   | balanced n hs _ => simp [Desc.rank, Spec.deterministic hs, Desc.cap]
+  | entrywise d c hs _ ih =>
+    have hd := Spec.deterministic hs
+    have hne : d ≠ .plain := by
+      rintro rfl
+      simp [Desc.decide] at hd
+    have hdf : d.decide = .flat := by simpa [Desc.decide, hne] using hd
+    simpa [Desc.rank, hd, hdf, Desc.cap] using ih
 
 end TensorEngine.Core.Structure
 

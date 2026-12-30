@@ -404,6 +404,11 @@ class Activation:
     program_excess: float = 0.0              # sup (program - executed) >= 0 (softplus: torch's threshold)
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
 
+    @property
+    def image(self) -> tuple[int, int]:
+        """Its flat pieces and breakpoints (`Core/ScalarBounds.lean`'s `Hazard.image`)."""
+        return len(self.flat), len(self.breakpoints)
+
     @cached_property
     def odd(self) -> bool:
         """phi(-x) = -phi(x): the core's parity of `program` (`gauss_quad.parities`, `Core/Parity.lean`'s

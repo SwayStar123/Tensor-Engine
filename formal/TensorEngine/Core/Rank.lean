@@ -9,10 +9,11 @@ namespace TensorEngine.Core.Structure
 open TensorEngine.Rules
 
 /-- The rank cap of the descriptor's flat step: an orthogonalised or SOAP step's own, one for a rank-one gradient's
-    balanced step (`update_norms.Balanced.cap`), none for the others. -/
+    balanced step (`update_norms.Balanced.cap`), the inner's for an entrywise normalised step, none for the others. -/
 def Desc.cap : Desc → Cap
   | .spectral c | .rotated _ _ _ _ _ c => c
   | .balanced true _ => Cap.one
+  | .entrywise d => d.cap
   | _ => .none
 
 /-- The update rank: the cap where the structure is flat, else none (only a flat update's gain reads one). -/

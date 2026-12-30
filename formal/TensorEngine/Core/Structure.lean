@@ -27,6 +27,7 @@ inductive Desc
   | spectral (cap : Cap)                            -- orthogonalised (`Orthogonal`, `Kronecker`, `Dual`'s spectral)
   | rotated (left right : Bool) (spreadLeft spreadRight : Rat) (blocked : Bool) (cap : Cap)    -- SOAP (`Rotated`)
   | balanced (rankOne : Bool) (iterations : Nat)    -- Sinkhorn-balanced (`update_norms.Balanced`)
+  | entrywise (inner : Desc)                        -- the inner's step over its entries' own RMS (`PostSecondMoment`)
 deriving DecidableEq, Repr
 
 inductive Kind
@@ -58,7 +59,8 @@ def signOuter (iterations : Nat) : Bool := iterations % 2 == 1 && signIterations
 /-- The structure: an orthogonalised step of rank one, SOAP's unit rank-one step (`rotated_rank_one`) and the balanced
     sign outer product (`balanced_rank_one_sign`) aligned; an orthogonalised step of more directions, two-sided SOAP
     off rank one and a rank-one gradient's balanced step of too few normalisations (`balanced_diagonal`) flat; an
-    entrywise normalised step and the other SOAP and balanced steps sign-like. -/
+    entrywise normalised step and the other SOAP and balanced steps sign-like. Normalising a step entrywise makes a
+    plain gradient sum sign-like (Adam's step) and keeps any other step's structure. -/
 def Desc.decide : Desc → Kind
   | .plain => .aligned
   | .elementwise => .sign
@@ -66,6 +68,7 @@ def Desc.decide : Desc → Kind
   | .rotated l r sl sr b cap =>
     if rotatedFlat l r cap then .flat else if ownEigenbases l r sl sr b then .aligned else .sign
   | .balanced rankOne n => if !rankOne then .sign else if signOuter n then .aligned else .flat
+  | .entrywise d => if d = .plain then .sign else d.decide
 
 def bool : String → Except String Bool
   | "1" => pure true
@@ -79,7 +82,7 @@ def cap (t : String) : Except String Cap :=
 def rat (t : String) : Except String Rat := (parseRat t).elim (throw s!"bad rational '{t}'") pure
 
 /-- A descriptor's tokens: `plain`, `elementwise`, `spectral <cap>`, `rotated <left> <right> <spread left>
-    <spread right> <blocked> <cap>` or `balanced <rank one> <iterations>`. -/
+    <spread right> <blocked> <cap>`, `balanced <rank one> <iterations>` or `entrywise <descriptor>`. -/
 def Desc.parse : List String → Except String Desc
   | ["plain"] => pure .plain
   | ["elementwise"] => pure .elementwise
@@ -89,6 +92,7 @@ def Desc.parse : List String → Except String Desc
   | ["balanced", one, n] => do
     let some iterations := n.toNat? | throw s!"bad iteration count '{n}'"
     pure (.balanced (← bool one) iterations)
+  | "entrywise" :: ts => .entrywise <$> Desc.parse ts
   | ts => throw s!"bad transform descriptor {ts}"
 
 end TensorEngine.Core.Structure

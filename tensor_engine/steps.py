@@ -38,6 +38,12 @@ class Step:
         n = math.floor(bound / self.spacing)
         return tuple(k * self.spacing for k in range(-n, n + 1))
 
+    @property
+    def image(self) -> tuple[int, int]:
+        """Its flat pieces and breakpoints around 0 (`Core/ScalarBounds.lean`'s `Hazard.image`): every piece is flat."""
+        breaks = len(self.breakpoints(self.spacing or 0.0))
+        return breaks + 1, breaks
+
 
 STEPS = {
     **{fn: Step(0, f"tensor_engine.steps.{fn}") for fn in ("positive", "negative", "nonnegative", "nonpositive")},

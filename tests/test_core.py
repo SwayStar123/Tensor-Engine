@@ -67,16 +67,12 @@ def _scales():
 
 @pytest.mark.parametrize("x, y", list(product(_scales(), repeat=2)), ids=lambda s: str(s))
 def test_answers_agree_with_exponents(x, y):
-    """`le` as `exponents` decides it; a witness ray exactly where it fails, on which x exceeds y; max and sum equal to
-    `exponents`' by meaning."""
+    """`le` as `exponents` decides it; a witness ray exactly where it fails, on which x exceeds y."""
     assert core.le(x, y) == x.le(y)
     ray = core.witness(x, y)
     assert (ray is None) == x.le(y)
     if ray is not None:
         assert all(rate >= 0 for rate in ray.values()) and x.at(ray) > y.at(ray)
-    assert core.scale_max(x, y) == x.max(y) or core.scale_max(x, y).le(x.max(y)) and x.max(y).le(core.scale_max(x, y))
-    total = core.scale_add(x, y)
-    assert total.le(x + y) and (x + y).le(total)
 
 
 def test_product_comparisons_at_large_exact_endpoints():
@@ -199,7 +195,6 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
     for x, y in product(scales[:4], scales[6:8]):
         core.le(x, y)
         core.witness(y, x)
-        core.scale_max(x, y)
     core.unit_shift(Mono.of(batch=1), scales[1])
     # Sparse power, large exact coefficient: the chart round trip must not depend on decimal digit limits.
     power = co("pow", Input((), 0), Const((), 2 ** 24))
@@ -227,19 +222,18 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
-    a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, a zero
-    set is undecided, a parity unknown, no use is token-separable, an update structure is the largest-gain
-    `ALIGNED`, which reads no rank, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0], no op is affine and no step
+    a box's lower corner its init order, read operations make no new certainty claims, a zero set is undecided, a
+    parity unknown, no use is token-separable, an update structure is the largest-gain `ALIGNED`, which reads no rank
+    and no caller takes for a sign outer product, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0], no op is affine and no step
     leaf has a range."""
     assert set(core.FALLBACKS) == {
-        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
+        "le", "witness", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
         "product_laws", "moment_facts", "passes", "mehler_enclose",  # Moment facts need a conservative fallback too.
         "normalizers", "scalar", "covers_members", "affine", "chart", "chart_profile", "degrees", "ray", "step_leaf",
     }
     pairs = list(product(_scales()[4:], repeat=2))
-    built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
     separated, derived = transformer(), transformer()      # attention's key views need the core to build
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
@@ -253,6 +247,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert core.filter_report((Mono(), Mono()), None, None) == core.UNAVAILABLE.name
     assert core.step_bound((0.9, 0.99), None, None) == core.StepBound("unavailable")
     assert core.step_leaf("floor") is None
+    assert Balanced(rank="one", iterations=3, tau=0).one_use_direction is None
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
         check_betas(Elementwise(), (0.9, 0.99), "W")
     refused = schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=None))
@@ -266,10 +261,6 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         assert core.box_corner(True, x, y) is x
         with pytest.raises(TypeError):
             bool(core.le(x, y))
-    for (x, y), answers in zip(pairs, built):
-        fell = core.scale_max(x, y), core.scale_add(x, y)
-        assert fell[0].le(x.max(y)) and x.max(y).le(fell[0]) and fell[1].le(x + y) and (x + y).le(fell[1])
-        assert all(a.le(b) and b.le(a) for a, b in zip(answers, fell))
 
     im = index_maps
     inputs = [im.Input(im.Map(), 1, im._Bound(1), ())]
