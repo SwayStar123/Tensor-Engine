@@ -76,6 +76,7 @@ def _instruction(op, definition, ids, t, i):
 class Cancelled(NamedTuple):
     tensors: frozenset
     uses: frozenset  # ops whose parameter slot alone has zero demand
+    shared: frozenset  # zero at shared storage, not necessarily at each use
 
 
 def _query(graph, cut):
@@ -83,6 +84,9 @@ def _query(graph, cut):
 
     nodes, slots, ranks = [], {}, {}
     uses, params = defaultdict(list), defaultdict(list)
+    storage = defaultdict(list)
+    # A representative layer is not a storage identity across executions.
+    unfolded = not any(op.stream_role is not None for op in graph.ops)
 
     def bind(x, value):
         # A position run binds the axes left over by the other labels (run._spread).
@@ -105,6 +109,9 @@ def _query(graph, cut):
     for op in reversed(graph.ops):
         y = op.output
         primitive = of(op)
+        shared = unfolded and op.param is not None and op.param.tied
+        if shared:
+            storage[op.param.name].append(None)  # an unbound use blocks a storage proof
         # GraphModel can multiply the result by a separate unit gain after evaluating the term.
         definition = None if primitive.unit_constant else term_for(primitive, op)
         if definition is not None:
@@ -128,12 +135,21 @@ def _query(graph, cut):
             own = labels(out)
             uses[x].append(None if (id(op), 0) in cut else f"{slots[y]} {own} {own} line {core._fraction(line[0])}")
             continue
+        single_weight = shared and sum(type(a) is term.Param for a in terms) == 1
         for t in reversed(terms):
             j = slots[y] if t is out else put(local[t])
             placed = _placed(t)
             own = labels(t)
             if type(t) is term.Param and op.param is not None:
                 params[op].append(j)
+                if (single_weight and placed and t.differential is None and not op.attrs.get("parameter_detached")
+                        and op.attrs.get("parameter_map") is None and not op.attrs.get("raw_parameter_view")
+                        and tuple(l.dim for l in t.labels) == op.param.shape):
+                    # Param binds the stored tensor in order (run._spread). With no fan-in
+                    # labels, unit base_gain is one; the rule multiplier is common to the owner.
+                    from .structure import parameter
+                    if not parameter(out).labels("in"):
+                        storage[op.param.name][-1] = f"{j} {own} {own} in"
             if type(t) is term.Input:
                 x = op.inputs[t.index]
                 linked.add(t.index)
@@ -149,13 +165,15 @@ def _query(graph, cut):
     for t in graph.tensors.values():
         if t.producer is None:
             slots[t] = put(uses[t])
+    owners = {name: put(edges) for name, edges in storage.items() if len(edges) > 1}
     reply = core.ask(" ".join(("reads.signed", str(len(nodes)), *nodes)))
     return Cancelled(frozenset(t for t, j in slots.items() if reply[j] == "1"),
-                     frozenset(op for op, js in params.items() if all(reply[j] == "1" for j in js)))
+                     frozenset(op for op, js in params.items() if all(reply[j] == "1" for j in js)),
+                     frozenset(name for name, j in owners.items() if reply[j] == "1"))
 
 
 def cancelled(graph, cut=frozenset()):
     """Tensors with identically zero total demand, never a proof of a live read."""
     if not core.available():
-        return Cancelled(frozenset(), frozenset())
+        return Cancelled(frozenset(), frozenset(), frozenset())
     return rule_memo.once(("signed reads", graph, cut), graph, lambda: _query(graph, cut))

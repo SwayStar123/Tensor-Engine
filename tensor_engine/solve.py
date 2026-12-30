@@ -5030,7 +5030,10 @@ def _state_consumer_sums(d: Derivation) -> None:
     zero = {name for name, p in graph.params.items() if p.zero_init}
     unattained, cut = _unattained(graph, zero, a), unattained_paths(graph, a, zero).edges
     found: dict[Tensor, list[tuple[Op, Mono, Mono | None]]] = {}
+    parameterized = set()
     for op in graph.ops:
+        if (op.param is not None and op.param.name in d.params) or any(t in parameterized for t in op.inputs):
+            parameterized.add(op.output)
         g = d.grad.get(op.output.name)
         if g is None:
             continue
@@ -5062,11 +5065,9 @@ def _state_consumer_sums(d: Derivation) -> None:
 
     def charge(stated: Stated, tensors) -> None:
         d.stated += (stated,) if stated not in d.stated else ()
-        for name in sorted({n for t in tensors for n in upstream[t]}):
+        for name in sorted(upstream_params([graph.tensors[t] for t in tensors]) & d.params.keys()):
             d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (stated,)))
-    upstream = {t.name: [n for n in upstream_params([t]) if n in d.params] for t, uses in found.items()
-                if len(uses) > 1}
-    how = {t: witness(found[graph.tensors[t]]) for t, names in upstream.items() if names}
+    how = {t.name: witness(parts) for t, parts in found.items() if len(parts) > 1 and t in parameterized}
     if fresh := [t for t, w in how.items() if w == "fresh"]:
         charge(RANDOM_BACKWARD_INDEPENDENCE, fresh)
     if open_sums := [t for t, w in how.items() if w is None]:
@@ -9040,12 +9041,13 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: d
     """By parameter, the gradient entry scale each of its uses a gradient reaches contributes (by the use's output name;
     a shared parameter sums its uses), for ``names`` (default: all). ``seen``: `read_states`. A use in ``lower`` at its
     witnessed activation (none if none is)."""
-    ignored = signed_reads.cancelled(graph).uses
+    ignored = signed_reads.cancelled(graph)
     uses: dict[str, dict[str, Mono]] = {}
     tied = _tied_gradient_gains(graph, ctx.assumptions)
     shares = mean_shares(graph)         # a share not derived: `USE_POSITIONS` stated, read as one
     for op in graph.ops:
-        if (op.param is None or op in ignored or names is not None and op.param.name not in names
+        if (op.param is None or op in ignored.uses or op.param.name in ignored.shared
+                or names is not None and op.param.name not in names
                 or op.attrs.get("parameter_detached")):
             continue
         g = grad[op.output]

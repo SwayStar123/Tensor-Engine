@@ -9244,9 +9244,13 @@ class _Builder:
         if (producer is not None and producer.has_factor and of(producer).output_factor(producer)
                 and producer.factor is not None and single_use
                 and (factor == ONE or producer.factor + factor != ONE)):
-            producer.attrs["factor"] = producer.factor + factor
-            producer.attrs["base_factor"] = producer.attrs.get("base_factor", 1.0) * float(cs[0])
-            return x
+            base = producer.attrs.get("base_factor", 1.0)
+            product = base * float(cs[0])
+            # A rounded product could manufacture an exact opposite on a reconverging path.
+            if math.isfinite(product) and product == Fraction(base) * Fraction(float(cs[0])):
+                producer.attrs["factor"] = producer.factor + factor
+                producer.attrs["base_factor"] = product
+                return x
         output = self.g.scale(x.tensor, factor, name=n.name, base_factor=float(cs[0]))
         return replace(x, tensor=output)
 

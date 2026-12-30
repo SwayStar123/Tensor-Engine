@@ -284,7 +284,8 @@ def test_an_inexact_product_does_not_fuse_to_an_exact_opposite():
 
 
 @pytest.mark.parametrize("factor", [1, 2])
-def test_shared_storage_total_is_not_an_individual_zero(factor):
+def test_shared_storage_total_is_not_an_individual_zero(factor, monkeypatch):
+    from tensor_engine import CoreUnavailableWarning, rule_memo
     from tensor_engine.onset import invariances
 
     class Shared(nn.Module):
@@ -307,3 +308,28 @@ def test_shared_storage_total_is_not_an_individual_zero(factor):
     assert not invariances(g).null_uses
     assert (d.params["b"].grad is None) == (factor == 1)
     assert (parameterize(d, ADAM)["b"].lr is None) == (factor == 1)
+    if factor == 1:
+        with monkeypatch.context() as patch, rule_memo.scope(fresh=True):
+            patch.setattr(core, "_LIB", None)
+            with pytest.warns(CoreUnavailableWarning):
+                fallback = derive_for(g, ADAM)
+            assert core.UNAVAILABLE in fallback.stated and "b" not in fallback.unstepped
+        # A detached occurrence does not have the same pullback as its live peer.
+        next(op for op in g.ops if op.param is g.params["b"]).attrs["parameter_detached"] = True
+        assert not invariances(g).null["b"]
+
+
+def test_surviving_shared_joins_charge_their_common_owner():
+    from tensor_engine import Graph
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    h = g.linear(g.input("x", g.dim("n", base_size=8, width=1), encoding="dense"), d, "W")
+    joins = set()
+    for i in range(8):
+        joins.add(h.name)
+        h = g.add(h, h, f"double{i}")
+    g.loss(h, MSE)
+    result = derive_for(g, ADAM)
+    assert result.params["W"].grad == Mono()
+    assert {t for s in result.param_stated["W"] if s.name == "consumer-sum noncancellation" for t in s.at} == joins
