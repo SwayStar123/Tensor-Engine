@@ -8,7 +8,7 @@ import torch
 from tensor_engine import ADAM, DerivationError, Graph, Mono, core, derive_for, parameterize
 from tensor_engine.decay_reading import DecayRun
 from tensor_engine.objectives import MSE
-from tensor_engine.param_geometry import step_positions
+from tensor_engine.param_geometry import PAIRED_FEATURES, step_positions
 from tensor_engine.primitives.route import Run
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
@@ -57,7 +57,7 @@ def test_latent_rows_reach_the_decay_of_a_block_after_pooling(matrix):
     assert rules["W"].step_positions is None and rules["block"].step_positions is None
 
 
-@pytest.mark.parametrize("case", ["append", "registers", "cross", "aux", "expanded", "packed", "position"])
+@pytest.mark.parametrize("case", ["append", "registers", "cross", "aux", "identity", "expanded", "packed", "unary", "position"])
 def test_token_table_moves_need_both_step_counts(case, monkeypatch):
     g = Graph()
     d = g.dim("d")
@@ -68,17 +68,20 @@ def test_token_table_moves_need_both_step_counts(case, monkeypatch):
         h = g.add(g.input("x", d, encoding="dense"), table, "sum")
     else:
         n = g.dim("data")
-        expanded = case in ("expanded", "packed")
+        expanded = case in ("expanded", "packed", "unary")
         x = g.input("x", d if expanded else (n, d), encoding="dense")
         z = g.linear(g.input("id", g.dim("one", base_size=1)), (r, d), "table")
-        if expanded:
+        if case == "unary":
+            projected = g.linear(x, d, "project")
+            h = g.add(z, g.expand(projected, (r, d), "copies", new=(0,)), "sum")
+        elif expanded:
             if case == "packed":
                 x = g.expand(x, (g.dim("singleton", base_size=1), d), "unit", new=(0,))
             kv = g.expand(x, (r, d), "shared", new=() if case == "packed" else (0,))
             q = g.linear(z, d, "W", over=(d,))
             scores = g.contract(q, kv, d, "scores")
             h = g.attend(g.softmax(scores, "weights", mask="none"), kv, "attend")
-        elif case in ("cross", "aux"):
+        elif case in ("cross", "aux", "identity"):
             # Q K^T with r queries against n data keys; softmax over n, then sum the data values.
             q = g.reshape(z, (d, r), "q", order=(0, 1, 3, 2))
             k = g.reshape(x, (d, n), "k", order=(0, 1, 3, 2))
@@ -87,18 +90,23 @@ def test_token_table_moves_need_both_step_counts(case, monkeypatch):
             h = g.mix(g.reshape(p, (n, r), "p", order=(0, 1, 3, 2)), values, n, "attend")
             if case == "aux":
                 g.loss(g.contract(h, h, d, "aux"), MSE)
+            if case == "identity":
+                scores = g.contract(h, h, d, "self")
+                h = g.attend(g.softmax(scores, "singleton_weights", mask="none"), h, "same")
         else:
             parts = [x, z] if case == "append" else [z, x]
             h = g.concat(parts, (g.dim("joined", **dict(r.size.powers)), d), "join")
             h = g.linear(h, d, "W", over=(d,))
         h = g.linear(h, d, "merge")
     derivation, rules = _render(g, h)
-    if case == "cross":
+    if case in ("cross", "identity"):
         # No shared projection after attention: the value gradient sums over the queries.
         shape = Shape(dict(one=1, d=4, r=3, data=2, out=2), dict(slots=1, depth=1), {"stream": 1})
         model = GraphModel(g, derivation, rules, shape)
         x = torch.randn(2, 1, 2, 4)
         logits, tape = model(torch.zeros(2, 1, dtype=torch.long), inputs={"x": x}, record=True, retain_grad=True)
+        if case == "identity":
+            torch.testing.assert_close(tape["same"][0], tape["attend"][0])
         logits[0].sum().backward()
         terms = torch.einsum("btrn,btro,btni->roi", tape["weights"][0], tape["attend"][0].grad, x)
         assert terms.shape[0] == 3 and terms.flatten(1).abs().sum(1).gt(0).all()
@@ -131,6 +139,7 @@ def test_only_linked_heads_are_features_of_a_shared_projection(monkeypatch):
     v = g.linear(x, (r, d), "values")
     _, rules = _render(g, g.linear(g.attend(p, v, "attend"), d, "merge"))
     assert rules["shared"].step_positions == {"batch"}
+    assert PAIRED_FEATURES in rules["block"].assumes
     assert _decay(rules, TRAINER) == RUN.weight_decay
     with monkeypatch.context() as off:
         off.setattr(core, "_LIB", None)
