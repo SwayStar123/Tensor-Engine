@@ -105,6 +105,9 @@ def test_malformed_requests_are_refused():
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
     with pytest.raises(core.CoreError, match="^nope:"):
         core._reply("nope", ((Mono(),),), ((Mono(),),))
+    # a max / min extent is refused (`atLeastAt_sound`, `maskLag_sound`, `pullAt_holds` read `Span.Plain`)
+    for request in ("reads.atleast 1 M 2 c 3 c 4 2", "reads.mask E m 2 c 3 c 4 c 4 c 4 c 1 _ 1 1"):
+        assert core.request(request) == "error an extent is no max or min", request
     for request in ("moment add var", "moment pow relu", "moment relu relu", "moment frob", "moment leaky 1 0"):
         assert core.request(request).startswith("error "), request
     for op, descriptor in product(("structure", "rank"), ("spectral", "rotated 1 1 0 0 0", "balanced 2 3",
