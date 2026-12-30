@@ -302,7 +302,8 @@ def witnesses(graph, buffers=None) -> dict[int, Witness | str]:
     holding literals of the model's extents mismatches there."""
     try:
         tape, model = _run(graph, buffers)
-    except (Unwitnessed, Unexecuted, DerivationError, ValueError) as e:     # a kernel's own fault propagates
+    # the extents break a contract the graph's sizes leave implicit; a rerun's fault (`_witness`) propagates
+    except (Unwitnessed, Unexecuted, DerivationError, ValueError, RuntimeError) as e:
         return {i: f"its graph does not run at the witness extents: {e}" for i, op in enumerate(graph.ops)
                 if valued(op) is not None}
     index = {id(op): i for i, op in enumerate(model.graph.ops)}
