@@ -302,6 +302,7 @@ lemma pRow_repeat (hwf : net.WF) (hφ : JointPL (net.idealPhi Of)) {a : Tag} {k 
   have hcl : cls (net.pMat T) net.pTr (net.slot a 0) = cls (net.pMat T) net.pTr (net.slot a t) :=
     (cls_eq_iff _ _).2 ⟨by rw [pMat_fwd T ha, pMat_fwd T ha], by rw [pTr_fwd ha, pTr_fwd ha]⟩
   have hz := zG_prop (net.pMat T) net.pTr (fun _ => 1) (net.idealPsi Of) hφ huK hi hu hcl 1 (fun ξ => by
+    show (net.limP T Of).pInp u _ ξ = 1 * (net.limP T Of).pInp u _ ξ
     rw [inpM_stage hwf hu.le, inpM_stage hwf hi.le, one_mul]
     simp only [phiR, lab_slot, ha]
     exact hfr _ _) ξ
