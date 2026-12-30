@@ -345,13 +345,14 @@ class Check:
         return 1 - level / (1 if self.side else 2)
 
     def seeds_needed(self, allowance: float, level: float) -> int | None:
-        """None if k se is within ``allowance`` (powered), else the seeds the power rule needs at this spread."""
+        """None if powered: k se within ``allowance``, or its gate failing a `SHIFT` error at `POWER` against the bias
+        ``allowance`` admits (`power_against`); else the seeds the first rule needs at this spread."""
         self._require_calibrated()
         if not math.isfinite(self.se):
             raise ValueError(f"{self.quantity} {self.name}: no finite standard error, so no seed count")
         if not allowance > 0:
             raise ValueError(f"{self.quantity} {self.name}: allowance {allowance}: no seed count brings k se within it")
-        if self.margin(level) <= allowance:
+        if self.margin(level) <= allowance or self.power_against(SHIFT, allowance, level) >= POWER:
             return None
         # t > z at any finite df, so every n up to (z se / allowance)^2 S misses: the scan starts there (less 1e-9 for
         # the float bound's rounding)
@@ -384,6 +385,16 @@ class Check:
         df = self._df(n)        # the gate's (`margin`): Kish-effective seeds for a pooled check
         return float(stats.nct.sf(t_ppf(self._quantile(level), df), df,
                                   departure / (self.se * math.sqrt(self.seeds / n))))
+
+    def power_against(self, shift: float, allowance: float, level: float, bias: float | None = None) -> float:
+        """Its gate's power against an exponent error ``shift`` on a closed side with a finite-size bias up to ``bias``
+        (default ``allowance``: a correct rule's slope sits within it) opposing it: `power` at what is left beyond the
+        band (``shift`` less the bias, the allowance and a bound's slack); 0 where nothing is left or no standard error
+        exists. The alternative's own finite-size bias is taken within it: a coefficient error that moves the row only
+        past a crossover with an unmoved term (a stream's input against its writes' sum) is seen only past it."""
+        bias = allowance if bias is None else bias
+        departure = shift - bias - allowance - (self.bound.slack if self.bound is not None else 0.0)
+        return self.power(departure, level) if departure > 0 and self.seeds >= 2 and self.se >= 0 else 0.0
 
     def seeds_for(self, departure: float, power: float, level: float, cap: int) -> int | None:
         """The fewest seeds (at least 2) giving its gate ``power`` against ``departure`` at this spread (power rises with
@@ -636,7 +647,9 @@ def _ratios(axis: str, ratio: float) -> dict:
 # noise coordinate above eps O(1) or larger, so at eps / ||G||_F ~ 1e-13 the step is dense and huge.
 BASE_EPS = 1e-4
 DEFAULT_RATIOS = (1, 2, 4)
-STACK_RATIOS = (2, 4, 8)        # a stack's ratios of a base depth of 1: from 2 blocks (`module_conformance`)
+# a stack's ratios of a base depth of 1 (`module_conformance`): from 8 blocks, where a residual stream's 1/L terms leave
+# its slopes within `SMALL_SIZES` / 2 (at 2-16 blocks an L^-1/2 fault's stream slope reads 0.05 of its 0.5)
+STACK_RATIOS = (8, 32, 128)
 # a measurement's sequences per step and positions per sequence at the base, unless given
 BATCH, SEQ = 4, 16
 

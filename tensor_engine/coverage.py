@@ -2,7 +2,7 @@
 
 The checks of the quantities a coefficient sets read it (`READS`); one credits it only on the sides it identifies
 (`identified`: the coefficient's exponent off by `ALTERNATIVE` moves the check's derived exponent beyond what its gate
-fails at `POWER`). Each cell names the regime its verdict covers (`Cell.regime`): every check observes the init or the
+fails at `POWER`, the finite-size bias its allowance admits opposing the move). Each cell names the regime its verdict covers (`Cell.regime`): every check observes the init or the
 first step, so a step coefficient (lr, eps, decay) passes at its onset only, its trained regime (a gradient that grows,
 a later step) unchecked, and a gradient compared with the training reading is still a first-step observation.
 """
@@ -75,15 +75,23 @@ def _outcome(check, level: float) -> Outcome:
     return Outcome.BOUNDED if check.side is not None else Outcome.PASSED
 
 
-def identified(check, moved: Mapping[int, float | None]) -> set[str]:
+# rows read net of their finite-size bias by construction: a move is seen against the allowance alone
+UNBIASED = {"update": "net of its step's gradient error, seed by seed (`validate._update_checks`)"}
+
+
+def identified(check, moved: Mapping[int, float | None], level: float) -> set[str]:
     """The sides of a coefficient ``check`` identifies: ``moved`` (+1 / -1: the coefficient's exponent moved up / down
-    by `ALTERNATIVE`) is how far its derived exponent moves there, None where it has none; a side counts where that
-    move is at least the allowance (with a bound's slack) plus `DEPARTURE` (what the powered gate fails at `POWER`) on
-    a side the gate closes (an UPPER bound is open below)."""
-    slack = check.bound.slack if check.bound is not None else 0.0
+    by `ALTERNATIVE`) is how far its derived exponent moves there, None where it has none; a side counts where its gate
+    fails that move at `POWER` with the finite-size bias the allowance admits opposing it (`Check.power_against`; none
+    for an `UNBIASED` row), on a side the gate closes (an UPPER bound is open below). A deterministic `Finding` has no
+    slope: a move beyond the allowance by `DEPARTURE` counts."""
+    def seen(move: float) -> bool:
+        if isinstance(check, Finding):
+            return abs(move) >= SMALL_SIZES + DEPARTURE - SLOPE_ROUNDING
+        bias = 0.0 if check.quantity in UNBIASED else SMALL_SIZES
+        return check.power_against(abs(move) + SLOPE_ROUNDING, SMALL_SIZES, level, bias) >= POWER
     return {SIDES[0] if direction > 0 else SIDES[1] for direction, move in moved.items()
-            if move is not None and abs(move) >= SMALL_SIZES + slack + DEPARTURE - SLOPE_ROUNDING
-            and check.side != (LOWER if move > 0 else UPPER)}
+            if move is not None and seen(move) and check.side != (LOWER if move > 0 else UPPER)}
 
 
 class _Shifts:
@@ -166,7 +174,7 @@ def _cell(param: str, coefficient: str, keys, found: list, level: float, why: Ma
     for (k, c, shifts), outcome in zip(found, outcomes):
         if k[0] in CONSISTENCY or k[0] == "signal":
             continue
-        sides = identified(c, shifts.moved(param, coefficient, k[0], k[1]))
+        sides = identified(c, shifts.moved(param, coefficient, k[0], k[1]), level)
         if not sides:
             unread = shifts.unread.get((param, coefficient)) or shifts.unread.get((param, None))     # moved or not
             read.append(f"{k[0]} {k[1]}: " + (f"its reading with it moved does not evaluate ({unread})" if unread

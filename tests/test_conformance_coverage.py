@@ -403,17 +403,21 @@ def _mlp_cells(planted=None, coefficient=None, exponent=0, optimizer=ADAM):
 
 
 def test_a_side_counts_only_where_the_declared_alternative_separates():
-    """A derived slope max(p, -3/16) at p = 0: the coefficient `ALTERNATIVE` larger moves it by 1/2, the allowance plus
-    the departure; `ALTERNATIVE` smaller moves it by 3/16 only, which no powered gate is shown to fail: one side. An
-    upper bound closes only the larger side."""
-    two_sided, upper = Check("forward", "y", 0.0, 0.0, 0.05, 8), Check("own", "w", 0.0, 0.0, 0.05, 8, Bound(UPPER, ""))
-    assert identified(two_sided, {1: ALTERNATIVE, -1: -3 / 16}) == {"larger"}
-    assert identified(two_sided, {1: ALTERNATIVE, -1: -ALTERNATIVE}) == {"larger", "smaller"}
-    assert identified(upper, {1: ALTERNATIVE, -1: -ALTERNATIVE}) == {"larger"}
+    """A side counts where the gate fails the move at POWER with the finite-size bias the allowance admits opposing
+    it: on a biased row a 1/2 move at `SMALL_SIZES` leaves nothing beyond the band (a 0.5 error read at 0.25 passes),
+    a 1-unit one does; an unbiased row (`coverage.UNBIASED`) sees 1/2 but not 3/16 (max(p, -3/16) at p = 0 moved
+    down); an upper bound closes only the larger side."""
+    level = validate.ERROR_RATE
+    biased = Check("forward", "y", 0.0, 0.0, 0.05, 8)
+    exact, upper = replace(biased, quantity="update"), Check("update", "w", 0.0, 0.0, 0.05, 8, Bound(UPPER, ""))
+    assert identified(biased, {1: ALTERNATIVE, -1: -ALTERNATIVE}, level) == set()
+    assert identified(biased, {1: 2 * ALTERNATIVE, -1: -2 * ALTERNATIVE}, level) == {"larger", "smaller"}
+    assert identified(exact, {1: ALTERNATIVE, -1: -3 / 16}, level) == {"larger"}
+    assert identified(upper, {1: ALTERNATIVE, -1: -ALTERNATIVE}, level) == {"larger"}
     # a one-for-one move read off fitted slopes (`engine_slope`) can round just below 1/2, as here or at that rounding
     fitted = engine_slope(Mono.of(width=1.5), "width", (1, 2, 4)) - engine_slope(Mono.of(width=1), "width", (1, 2, 4))
     for move in (fitted, ALTERNATIVE - 1e-12):
-        assert identified(two_sided, {1: move, -1: -move}) == {"larger", "smaller"}, move
+        assert identified(exact, {1: move, -1: -move}, level) == {"larger", "smaller"}, move
 
 
 def test_own_carries_its_leading_uses_bound(monkeypatch):
@@ -444,9 +448,10 @@ def test_own_is_two_sided_where_an_unbounded_use_ties_its_lead(monkeypatch):
 
 
 def test_a_bias_masked_on_its_use_is_not_passed_and_its_init_execution_still_fails_a_fault():
-    """fc2.bias adds to fc2's Wx, as large: a smaller bias init does not move fc2's output, so the forward check bounds
-    it from one side only; its init n^-2 too small fails the executed-init check."""
-    assert _mlp_cells()["fc2.bias"]["init_std"]["width"].status is Outcome.BOUNDED
+    """fc2.bias adds to fc2's Wx, as large: a smaller bias init does not move fc2's output, and a larger one moves it by
+    1/2, which the finite-size bias may hide (`coverage.identified`), so only the executed init vouches for it; its init
+    n^-2 too small fails that check."""
+    assert _mlp_cells()["fc2.bias"]["init_std"]["width"].status is Outcome.CONSISTENT
     cell = _mlp_cells("fc2.bias", "init_std", -2)["fc2.bias"]["init_std"]["width"]
     assert cell.status is Outcome.FAILED and "init    fc2.bias" in cell.reason, cell
 
@@ -500,9 +505,9 @@ def test_a_wrong_rank_in_soaps_singular_value_eps_fails_its_damped_row(monkeypat
 
 def test_the_damped_row_decides_the_eps_cell_and_the_rules_recorded_conformance():
     """fc2's damped row reads eps against the statistic it is added to, one for one (`coverage.DIRECT`): passing, it
-    credits the eps cell beyond consistency; a measured damping failure fails the cell and the rule's recorded
-    conformance though the eps law check passes; with units the run could not read (`Check.unmeasured`) the cell is
-    undetermined, as `gate` leaves the row unresolved."""
+    credits no side, as the finite-size bias may hide 1/2 (`coverage.identified`), so the cell is consistent; a measured damping failure fails the cell and the rule's recorded
+    conformance though the eps law check passes; with units the run could not read (`Check.unmeasured`) it still
+    credits nothing, and the cell stays consistent on the eps law alone."""
     traced, derivation, rules = _mlp()
     result = _mlp_result()
     name = "fc2.weight"
@@ -516,14 +521,14 @@ def test_the_damped_row_decides_the_eps_cell_and_the_rules_recorded_conformance(
         cells = coverage(derivation, rules, edited, traced.build_axes)
         return cells[name]["eps"]["width"], conformed(rules, cells)[name].verification["eps"]
     cell, recorded = verdict(damped)
-    assert cell.status in (Outcome.ONSET, Outcome.BOUNDED) and str(damped) in cell.checks, cell
+    assert cell.status is Outcome.CONSISTENT and str(damped) in cell.checks, cell
     failing = replace(damped, measured=damped.engine + 2 * SMALL_SIZES)
     assert failing.failure(SMALL_SIZES, result.level) is not None
     cell, recorded = verdict(failing)
     assert cell.status is Outcome.FAILED and str(failing) in cell.reason, cell
     assert recorded.level is Level.CONFORMANCE_FAILED and ("width", Outcome.FAILED, cell.reason) in recorded.conformance
     cell, recorded = verdict(replace(damped, unmeasured="unmeasured: unit 0 at roundoff at ratio 2"))
-    assert cell.status is Outcome.UNDETERMINED and ("width", Outcome.UNDETERMINED, cell.reason) in recorded.conformance
+    assert cell.status is Outcome.CONSISTENT and recorded.level is not Level.CONFORMANCE_FAILED, cell
 
 
 # ----- power: underpowered means short of `POWER` against `DEPARTURE` beyond the allowance ---------------------------
