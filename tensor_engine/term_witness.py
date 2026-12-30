@@ -156,9 +156,40 @@ def _root(interp, defn, tensor):
     return type(v)(tensor, v.axes)
 
 
+def _regroupings(graph) -> list[tuple[list, list]]:
+    """Each regrouping (`Radix`) of a term, as the dims of its row-major index and of its outputs: their sizes'
+    products are equal at every executable shape."""
+    out = []
+    for op in graph.ops:
+        defn = term_for(primitives.of(op), op)
+        for t in () if defn is None else term.walk(defn.out):
+            if isinstance(t, term.Move) and isinstance(t.ix, term.Radix):
+                axes, outs = _physical(t.ix.axes), _physical(t.ix.outs)
+                if all(lab.dim is not None for lab in (*axes, *outs)):
+                    out.append(([lab.dim.name for lab in axes], [lab.dim.name for lab in outs]))
+    return out
+
+
+def sizes(graph) -> dict[str, int]:
+    """The witness extent of each dim (a fixed one too: an op's term and kernel are functions of the extents): SIZE for
+    each dim no regrouping makes a product, then each regrouped dim its parts' product."""
+    groups = _regroupings(graph)
+    derived = {side[0] for eq in groups for side in eq if len(side) == 1}
+    known = {name: SIZE for name in graph.dims if name not in derived}
+    for _ in range(len(groups) + 1):
+        for left, right in groups:
+            for one, rest in ((left, right), (right, left)):
+                if len(one) == 1 and one[0] not in known and all(name in known for name in rest):
+                    known[one[0]] = math.prod(known[name] for name in rest)
+    known = {name: known.get(name, SIZE) for name in graph.dims}
+    if any(math.prod(known[n] for n in left) != math.prod(known[n] for n in right) for left, right in groups):
+        raise Unwitnessed("no witness extents satisfy its graph's regroupings")
+    return known
+
+
 def witnesses(graph, buffers=None) -> dict[str, Witness | str]:
     """Each op with a valued term (by output name): its witness, or why it has none."""
-    model, inputs = executed(graph, size=SIZE, depth=1, buffers=buffers)
+    model, inputs = executed(graph, sizes(graph), depth=1, buffers=buffers)
     gen = torch.Generator().manual_seed(SEED)
     with torch.no_grad():
         for key in model.params.keys():
