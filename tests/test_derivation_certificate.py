@@ -1248,9 +1248,9 @@ def test_width_limit_checks_the_physical_extent_of_a_packed_sum(packing):
 def _shared_bias(uses=Mono()):
     """A hidden layer reading a zero-init scalar bias shared across the width (``uses``: its extra uses per entry)."""
     g = Graph()
-    x = g.linear(g.input("x", g.dim("in")), g.dim("feature", width=1), "project")
-    h = g.bias(x, "shared", dims=(), uses=uses)
-    g.loss(g.linear(g.linear(h, g.dim("hidden", width=1), "mid"), g.dim("out"), "read"), CROSS_ENTROPY)
+    feature = g.dim("feature", width=1)
+    h = g.bias(g.linear(g.input("x", g.dim("in")), feature, "project"), "shared", dims=(), uses=uses)
+    g.loss(g.linear(g.linear(h, feature, "mid"), g.dim("out"), "read"), CROSS_ENTROPY)
     return g
 
 
