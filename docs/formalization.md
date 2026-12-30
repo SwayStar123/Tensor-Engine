@@ -2193,8 +2193,11 @@ Lean itself, which is noncomputable over ℝ).
 - Proved in Lean (no credit change): `GatedW.trained` gives positive scheduled product-VJP limits for
   WF, Poly nets with the gated row identities and retained selected draws. `Plan.checked_joint` proves
   both slots' `limitW` support from `checkSupport` (including exact non-erasure at every layer and update).
-- [ ] Traced Adam products: bind each changing batch, link the first fixed-bundle reshape and its VJP,
-  and prove `Plan.Realizes` for the trainer. No GIA discharge.
+- Proved in Lean: `Core.AdamCredit.credit_sound`, `verdict_sound`: the guarded step route for
+  closed AdamW plans checks joint support, storage powers and both sweeps. Both product VJPs have
+  positive limiting normalized energy through the fixed horizon. The GIA identity stays conditional.
+- [ ] Traced Adam products: bind each changing batch, link the fixed-bundle ports and their VJPs,
+  and prove `Plan.Realizes` and scheduled support for that trainer.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
   `transformer_adam_limit` (existential; the constants are the IR's frozen-ideal TP limit by
   `transformer_adam_limit_program`): the upper side for the init, lr, residual and score factors, with ε > 0 a

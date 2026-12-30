@@ -1,7 +1,7 @@
 /- Step credit, not a GIA theorem. At the physical product the activation
    has unit scale and the cotangent is the tiled row divided by n. The
    limiting constant is for the JOINT law of those trained rows. -/
-import TensorEngine.Proofs.Core.AdamCompileSound
+import TensorEngine.Proofs.Core.AdamSupportExample
 
 noncomputable section
 open MeasureTheory Filter
@@ -236,11 +236,9 @@ def Sound (c : Cert.Cert) (out : String) : Prop :=
     (∀ r ∈ [c.primary, c.rescaled], Replayed r i.val out (-1) Exp.one Exp.one (fun _ => 0)) ∧
     Exp.val {c.axis} (fun _ => 1) (edgePower c.axis) = (-1 : ℝ) + 0 ∧ Both B.library g
 
-def SupportedAt (c : Cert.Cert) : Prop :=
-  ∀ (b : Supported c) (i : b.plan.Key), (b.plan.layer i).op = .mul →
-    ∃ g, b.plan.gate c i (Closed.origin b.origin) = some g ∧ Joint b.library g
-
-theorem credit_sound (support : SupportedAt c.offMinima) {out : String} (ok : out ∈ c.adamProducts) :
+/-- The approved output is checked in both sweeps and both slots.
+    Neither the stored run nor the normalized energy is supplied to the guard. -/
+theorem credit_sound {out : String} (ok : out ∈ c.adamProducts) :
     Sound c.offMinima out := by
   unfold Cert.adamProducts AdamCredit.outputs at ok
   dsimp only at ok
@@ -260,7 +258,7 @@ theorem credit_sound (support : SupportedAt c.offMinima) {out : String} (ok : ou
       · next h =>
         simp only [Bool.and_eq_true, beq_iff_eq] at h
         have hr := (compile_sound b.origin).1
-        obtain ⟨g,hg,hb⟩ := support b i h.1
+        obtain ⟨g,hg,hb⟩ := Plan.checked_joint b.library b.checked h.1
         cases hi
         refine ⟨b,i,g,b.origin,hr,b.checked,hg,rfl,hwgt,
           pinned (fun k => List.all_eq_true.mp hall k (by simp)),?_,by rw [edge_val, add_zero],both b.library g hb⟩
@@ -278,3 +276,92 @@ theorem credit_sound (support : SupportedAt c.offMinima) {out : String} (ok : ou
 end TensorEngine.Core.AdamCredit
 
 end
+
+-- Executed wire regression (not a kernel proof of the string parser).
+namespace TensorEngine.Core.AdamCredit.Example
+open AdamCompile Cert TensorEngine.Rules
+open private normalized changeV from TensorEngine.Proofs.Core.AdamSupportExample
+
+private def gainData (name : String) : String :=
+  "grp=w:1 pin=1 pout=w:1 insizes=w:1 outsize=w:1 group=1 psum=1 unk=0 over=w:1 oname=" ++ name ++ " prog=" ++
+  Protocol.pctEncode ("1 3 9 in 0 _ 0 0 0 co sq 1 0 red mean 1 2 1 0 1 1 1 1 eps 0 co add 2 2 3 co rsqrt 1 4 " ++
+    "co mul 2 0 5 param 1 1 0 co mul 2 6 7 3 0 1 2 3 0 1 2 2 0 1 0 2 0 1 2 0 1 3 0 1 2 1 2 3 0 1 2 0 0 1 2 0 1 2")
+
+private def binary (fn : String) :=
+  "insizes=w:1;w:1 unk=0 prog=" ++ Protocol.pctEncode ("2 3 3 in 0 _ 0 0 0 in 1 _ 0 0 0 co " ++ fn ++
+    " 2 0 1 3 0 1 2 3 0 1 2 3 0 1 2 0 0 1 2 0 1 2 1 2")
+
+private def dense : String :=
+  " group=1 positions=1 draw=1 psum=1 prog=" ++ Protocol.pctEncode ("1 4 5 in 0 _ 0 0 0 param 1 0 0 ein 2 0 1 leaf 0 0 0 0 1 0 co " ++
+    "mul 2 2 3 3 0 1 2 2 3 2 3 0 1 3 0 3 0 1 3 0 0 2 2 3 0 1 2")
+
+private def extra : List String := [
+  "insizes=1 pin=1 pout=w:1 outsize=w:1 oname=x fanRows=1;1~w:1 fanCols=1;2~1" ++ dense, gainData "m",
+  "insizes=w:1 pin=w:1 pout=w:1 outsize=w:1 oname=u fanRows=1;2~w:1 fanCols=1;1~w:1" ++ dense,
+  "insizes=w:1 oname=a unk=0 prog=" ++ Protocol.pctEncode "1 3 2 in 0 _ 0 0 0 co silu 1 0 3 0 1 2 3 0 1 2 0 0 1 2 0 1 2",
+  "insizes=w:1 pin=w:1 pout=w:1 outsize=w:1 oname=b fanRows=1;2~w:1 fanCols=1;1~w:1" ++ dense,
+  binary "mul" ++ " joint_law=1 oname=z",
+  "insizes=w:1 pin=w:1 pout=w:1 oname=y fanRows=1;1~w:1 fanCols=1;2~w:1" ++ dense,
+  binary "add" ++ " oname=s", gainData "t",
+  "insizes=w:1 pin=w:1 pout=1 oname=f fanRows=1;2~1 fanCols=1;1~w:1" ++ dense]
+
+private def fields : List String := [
+  "var 14 F x", "var 15 F m", "var 16 F u", "var 17 F a", "var 18 F b", "var 19 F z", "var 20 F y", "var 21 F s", "var 22 F t",
+  "call 0 forward xs=1 p=1 sigma=$0:1 mu=$1:1 grown=$1:1 channel=shared",
+  "call 1 forward xs=$14:1 p=1 sigma=$10:1 mu=$11:1 grown=$11:1 channel=shared",
+  "call 2 forward xs=$15:1 p=1 sigma=$2:1 mu=$3:1 grown=$3:1 channel=shared",
+  "call 3 forward xs=$16:1 p=0 channel=shared",
+  "call 4 forward xs=$15:1 p=1 sigma=$4:1 mu=$5:1 grown=$5:1 channel=shared",
+  "call 5 forward xs=$17:1;$18:1 p=0 channel=shared",
+  "call 6 forward xs=$19:1 p=1 sigma=$6:1 mu=$7:1 grown=$7:1 channel=shared",
+  "call 7 forward xs=$14:1;$20:1 p=0 channel=shared",
+  "call 8 forward xs=$21:1 p=1 sigma=$12:1 mu=$13:1 grown=$13:1 channel=shared"]
+
+private def rests : List String := [
+  "unbuilt change independence", "sum term moments", "symmetric activation input",
+  "trained random backward independence", "random backward independence", "activation gradient independence",
+  "conditionally Gaussian update coherence", "attained accumulated update", "attained grown action on a new vector",
+  "bounded radial share",
+  "bounded radial share beyond the sample", "floored divisor gradient at its mean moment at init",
+  "floored divisor gradient at its mean moment in training", "floored divisor eps-free branch at m",
+  "floored divisor eps-free branch at t",
+  "monomial domain", "monomial moments", "monomial scales", "monomial small ball"]
+
+private def sample : String :=
+  let lines := ((normalized.replace "gs=" "ic=- aa=aligned bm=b>1>1|u>1>1 gs=").replace
+    "law=gaussian" "law=gaussian factor=1 weightRead=0").splitOn "\n"
+  let ls := lines.mapIdx fun i s =>
+    if s.startsWith "point" then s ++ " 0 0 0 0 0 0 0 0 0" else if i < 10 then s ++ " noise=- " ++ extra.getD i "" else s
+  "\n".intercalate (ls ++ fields ++ rests.map fun s => "stated " ++ Protocol.pctEncode s)
+
+-- Exercise real generated gradRows, both sweeps and the merged read.
+-- The other rows' premises are fixture data, not a proof of an LP.
+private def check (text : String) (param : String) (want : Bool) : Bool := Id.run do
+  let .ok c := Cert.parse text | return false
+  let .ok _ := compile c | return false
+  let r := c.primary
+  let .ok train := gradOf c r.rs r.ss r.w param | return false
+  let .ok start := otherGrad c c.rescaled param | return false
+  if !r.productAt 5 "z" || !c.rescaled.productAt 5 "z" || (compileSupported c).toOption.isSome != want then
+    return false
+  return [train,train.least start].all fun d =>
+    d.value == -1 && d.rows.contains (Claims.MUL_BACKWARD.name, "z") &&
+    (creditFault c .upper ["z"] (d.premises.map (·.premise)) Claims.MUL_BACKWARD.name).isSome &&
+    match d.uncredited c with
+    | none => want
+    | some e => !want && e.family == "credit mul_backward"
+
+#guard check sample "V" true
+#guard check sample "U" true
+-- A merely proportional source can have positive energy but does not
+-- supply the exact Gated constructor required for this credit.
+#guard check (changeV sample "V") "V" false
+-- Replaying the same sibling twice gives the same powers, not the
+-- certified two-projection fork. Check the first rejection, not just failure.
+#guard check ((sample.replace "in=a;b" "in=a;a").replace "$17:1;$18:1" "$17:1;$17:1") "U" false
+
+-- A keep factor of zero erases the selected draw. Still a closed
+-- trajectory with the same exponents, but not a checked support proof.
+#guard check (sample.replace "adSchedule=1/2,1,1/4" "adSchedule=100,1,1/4") "V" false
+
+end TensorEngine.Core.AdamCredit.Example

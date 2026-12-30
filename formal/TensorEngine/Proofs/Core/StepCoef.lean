@@ -464,7 +464,7 @@ open Cert TensorEngine.Rules
 
 /-- In particular, a strict coefficient using the reading with no
     premise-table credit has the trained order proof, even for eps. -/
-theorem verdict_sound {c : Cert.Cert} (support : SupportedAt c.offMinima) {d : Derived} {out : String} (strict : c.whatIf = [])
+theorem verdict_sound {c : Cert.Cert} {d : Derived} {out : String} (strict : c.whatIf = [])
     (read : (Claims.MUL_BACKWARD.name, out) ∈ d.rows)
     (old : creditFault c .upper [out] (d.premises.map (·.premise)) Claims.MUL_BACKWARD.name ≠ none)
     {settled : List ℕ} {refuse : ℕ → Rejection} {stated : Option ℚ}
@@ -475,7 +475,7 @@ theorem verdict_sound {c : Cert.Cert} (support : SupportedAt c.offMinima) {d : D
   · exact absurd h' (by decide +kernel)
   · simp [Cert.Cert.accepts, strict] at h'
   · contradiction
-  · exact credit_sound support h'.2
+  · exact credit_sound h'.2
 
 #print axioms verdict_sound
 
