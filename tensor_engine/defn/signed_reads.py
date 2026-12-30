@@ -5,6 +5,7 @@ cotangents; only the core composes the maps or combines paths.
 """
 from collections import defaultdict
 from fractions import Fraction
+from typing import NamedTuple
 
 from .. import core, rule_memo
 from ..exponents import ONE
@@ -50,11 +51,16 @@ def _instruction(op, definition, ids, t, i):
     return "_"
 
 
+class Cancelled(NamedTuple):
+    tensors: frozenset
+    uses: frozenset  # ops whose parameter slot alone has zero demand
+
+
 def _query(graph, cut):
     from ..primitives import of
 
     nodes, slots, ranks = [], {}, {}
-    uses = defaultdict(list)
+    uses, params = defaultdict(list), defaultdict(list)
 
     def bind(x, value):
         # A position run binds the axes left over by the other labels (run._spread).
@@ -96,6 +102,8 @@ def _query(graph, cut):
             j = slots[y] if t is out else put(local[t])
             placed = all(l != term.UNPLACED and l.sort != term.STORAGE and l.width in (None, 1) for l in t.labels)
             own = labels(t)
+            if type(t) is term.Param and op.param is not None:
+                params[op].append(j)
             if type(t) is term.Input:
                 x = op.inputs[t.index]
                 linked.add(t.index)
@@ -112,11 +120,12 @@ def _query(graph, cut):
         if t.producer is None:
             slots[t] = put(uses[t])
     reply = core.ask(" ".join(("reads.signed", str(len(nodes)), *nodes)))
-    return frozenset(t for t, j in slots.items() if reply[j] == "1")
+    return Cancelled(frozenset(t for t, j in slots.items() if reply[j] == "1"),
+                     frozenset(op for op, js in params.items() if all(reply[j] == "1" for j in js)))
 
 
 def cancelled(graph, cut=frozenset()):
     """Tensors with identically zero total demand, never a proof of a live read."""
     if not core.available():
-        return frozenset()
+        return Cancelled(frozenset(), frozenset())
     return rule_memo.once(("signed reads", graph, cut), graph, lambda: _query(graph, cut))

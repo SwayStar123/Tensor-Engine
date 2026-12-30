@@ -86,7 +86,7 @@ def test_lag_difference_only_trains_the_varying_projection():
         def __init__(self, width):
             super().__init__()
             self.W = nn.Linear(width, 3, bias=False)
-            self.V = nn.Linear(width, 3, bias=False)
+            self.V = nn.Linear(width, 3)
 
         def forward(self, x, y):
             z = self.V(y) + self.W(x)[:, None, None, :]
@@ -98,11 +98,12 @@ def test_lag_difference_only_trains_the_varying_projection():
 
     m = Difference(8)
     out = m(*inputs(m))
-    w, v = torch.autograd.grad(out, (m.W.weight, m.V.weight), cotangent(out))
-    assert not w.any() and v.any()
+    w, v, b = torch.autograd.grad(out, (m.W.weight, m.V.weight, m.V.bias), cotangent(out))
+    assert not w.any() and v.any() and not b.any()
     g = trace(Difference, inputs, (8, 16), dict(x="BF", y="BHWF"), objective=MSE).graph
     d, emitted = certificate.emit(lambda: derive_for(g, ADAM))
     assert d.params["W.weight"].grad is None and d.params["V.weight"].grad == Mono()
+    assert d.params["V.bias"].grad is None and "V.bias" in d.unstepped
     assert {v.owner for e in emitted for v in e.variables if v.kind == "mu"} == {"V.weight"}
 
 
@@ -121,18 +122,20 @@ def test_an_activation_named_neg_is_not_proof_of_negation(monkeypatch):
     a = torch.ones(1, 2, 3, requires_grad=True)
     b = of(h.producer).run(h.producer, [a], None, None)
     grad, = torch.autograd.grad((a + b).sum(), a)
-    assert grad.all() and x not in cancelled(g)
+    assert grad.all() and x not in cancelled(g).tensors
 
 
-@pytest.mark.parametrize("read", [antisymmetric, lambda z: z - torch.flip(input=z, dims=(1,))])
-def test_without_core_no_signed_cut(monkeypatch, read):
+def test_without_core_no_signed_cut(monkeypatch):
     from tensor_engine import CoreUnavailableWarning, rule_memo
     from tensor_engine.defn.signed_reads import cancelled
 
     monkeypatch.setattr(core, "_LIB", None)
     with rule_memo.scope(fresh=True):
-        graph, _ = example(read)
-        assert not cancelled(graph)
+        from tensor_engine.errors import FrontendError
+        with pytest.raises(FrontendError, match="non-token physical layout"):
+            example(lambda z: z - torch.flip(input=z, dims=(1,)))
+        graph, _ = example(antisymmetric)
+        assert not cancelled(graph).tensors
         assert not solve.position_reads(graph)[0][graph.tensors["W.weight"]].unread
         with pytest.warns(CoreUnavailableWarning):
             d = derive_for(graph, ADAM)
@@ -160,8 +163,39 @@ def test_symmetric_sum_on_a_shared_dag_and_independent_boundary():
     sym = g.add(a, transpose(a), "sym")
     z = g.add(y, sym, "z")
     g.loss(g.add(z, g.scale(transpose(z), Mono(), base_factor=-1), "out"), MSE)
-    dead = cancelled(g)
+    dead = cancelled(g).tensors
     assert x in dead and y not in dead and sym not in dead
-    assert x not in cancelled(g, frozenset({(id(sym.producer), 1)}))
+    assert x not in cancelled(g, frozenset({(id(sym.producer), 1)})).tensors
     g.loss(z, MSE)
-    assert x not in cancelled(g)
+    assert x not in cancelled(g).tensors
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_three_axis_orbit_projector(complete):
+    """The cyclic sum of a nonconstant volume is invariant; omitting one copy breaks the symmetry."""
+    def cycle(t):
+        return t.permute(0, 2, 3, 1, 4)
+
+    class Volume(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.W = nn.Linear(width, 2, bias=False)
+
+        def forward(self, x, y):
+            a = self.W(x)
+            z = y + a + cycle(a)
+            if complete:
+                z = z + cycle(cycle(a))
+            return z - cycle(z)
+
+    def inputs(m):
+        return torch.randn(2, 3, 3, 3, m.W.in_features), torch.randn(2, 3, 3, 3, 2)
+
+    m = Volume(8)
+    out = m(*inputs(m))
+    grad, = torch.autograd.grad(out, m.W.weight, cotangent(out))
+    assert bool(grad.any()) != complete
+    g = trace(Volume, inputs, (8, 16), dict(x="BDHWF", y="BDHWF"), objective=MSE).graph
+    d = derive_for(g, ADAM)
+    assert d.params["W.weight"].grad == (None if complete else Mono())
+    assert ("W.weight" in d.unstepped) == complete

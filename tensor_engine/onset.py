@@ -308,7 +308,7 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
     rescaling kinds an op derives on a slot its `Rescaling.stated` covers (a floored norm's `SCALE`), so nothing rests
     on a statement but the loss's own."""
     from .defn.signed_reads import cancelled
-    independent = cancelled(graph)
+    independent, ignored_uses = cancelled(graph)
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
     relies: dict[str, dict[Stated, None]] = {t.name: {} for t in graph.tensors.values()}
@@ -346,7 +346,8 @@ def invariances(graph: Graph, copies: dict[str, frozenset[int]] | None = None,
             uses[t.name].append(kinds)
             relies[t.name] |= read
         if op.param is not None:
-            invariant = ANY in operands[len(op.inputs)] and not ((finite or every) and LOCAL in operands[len(op.inputs)])
+            invariant = op in ignored_uses or (ANY in operands[len(op.inputs)] and not (
+                (finite or every) and LOCAL in operands[len(op.inputs)]))
             null[op.param.name] = null.get(op.param.name, True) and invariant
             reliance.setdefault(op.param.name, {}).update(reads[-1])
             if invariant:

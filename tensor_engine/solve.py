@@ -9035,11 +9035,14 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: d
     """By parameter, the gradient entry scale each of its uses a gradient reaches contributes (by the use's output name;
     a shared parameter sums its uses), for ``names`` (default: all). ``seen``: `read_states`. A use in ``lower`` at its
     witnessed activation (none if none is)."""
+    from .defn.signed_reads import cancelled
+    ignored = cancelled(graph).uses
     uses: dict[str, dict[str, Mono]] = {}
     tied = _tied_gradient_gains(graph, ctx.assumptions)
     shares = mean_shares(graph)         # a share not derived: `USE_POSITIONS` stated, read as one
     for op in graph.ops:
-        if op.param is None or (names is not None and op.param.name not in names) or op.attrs.get("parameter_detached"):
+        if (op.param is None or op in ignored or names is not None and op.param.name not in names
+                or op.attrs.get("parameter_detached")):
             continue
         g = grad[op.output]
         if g is not None:

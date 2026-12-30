@@ -1034,7 +1034,7 @@ def token_reads(graph: Graph, cut, edges: dict) -> frozenset:
 def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list, varied=True) -> tuple[dict, dict]:
     from .defn.signed_reads import cancelled
     from .primitives import of
-    dead = cancelled(graph, cut)
+    dead = cancelled(graph, cut).tensors
     declarations = {op.output: of(op).index_map(op) for op in graph.ops}
     track = core.available() and any(d.mask is not None for d in declarations.values())
     if track:
