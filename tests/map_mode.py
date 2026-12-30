@@ -200,10 +200,14 @@ class _Tee(set):
 
 def _children(event, args) -> None:
     global _late_exec
-    if event == "exec" and _stack:
+    if event == "exec":
         code = args[0]
-        if getattr(code, "co_name", None) == "<module>" and _source("", code).partition(".")[0] in OWN:
-            _late_exec = True     # the loader need not register the new module
+        if getattr(code, "co_name", None) == "<module>" and _repository_file(code.co_filename):
+            if _stack or _namespaces:
+                _late_exec = True     # the loader need not register the new module
+            elif threading.get_ident() != _collector:
+                _late_exec = True
+                _prefix.complete = False    # a raw thread need not have the namespace tracer
         return
     if event == "tests.read_stamp.uncertain":
         record = _stack[-1].record if _stack else _prefix
@@ -274,6 +278,19 @@ def _underlying(function):
     return function
 
 
+@functools.cache
+def _repository_file_at(path):
+    name = _relative(os.path.realpath(path))
+    return name if name and name.partition("/")[0] in OWN else None
+
+
+def _repository_file(filename):
+    if filename.startswith("<"):
+        return None
+    path = filename if os.path.isabs(filename) else os.path.join(os.getcwd(), filename)
+    return _repository_file_at(path)
+
+
 def _source(module, code=None):
     """Recognize path-loaded helpers even when neither their module name nor sys.modules identifies them."""
     module = module or ""
@@ -283,7 +300,7 @@ def _source(module, code=None):
     path = code.co_filename if code else None
     if code is None and issubclass(type(loaded), types.ModuleType):
         path = vars(loaded).get("__file__")
-    if isinstance(path, str) and (name := _relative(os.path.abspath(path))):
+    if isinstance(path, str) and (name := _repository_file(path)):
         return name.removesuffix(".py").replace("/", ".")
     return module
 
@@ -463,8 +480,8 @@ def _other_thread(frame, event, arg):
         _remember_space(frame)
     if frame.f_code in _bodies:
         _untraced.add(frame.f_code)
-    name = _relative(frame.f_code.co_filename)
-    if name and name.partition("/")[0] in OWN:
+    name = _repository_file(frame.f_code.co_filename)
+    if name:
         if event == "line":
             _import_lines.setdefault(name, set()).add(frame.f_lineno)
         return _other_thread
@@ -476,7 +493,7 @@ def _collect(frame, event, arg):
     global _loading
     code = frame.f_code
     if event == "call":
-        if code.co_name == "<module>" and code.co_filename.startswith(ROOT):
+        if code.co_name == "<module>" and _repository_file(code.co_filename):
             _remember_space(frame)
         if _loading is None and code in _bodies:
             # A structural memo can hold facts computed outside this collection-time fill.
@@ -488,11 +505,11 @@ def _collect(frame, event, arg):
         # Recorder machinery is always a full-suite change. Don't trace its import-time heap walks.
         if not _loading and frame.f_globals.get("__name__") in MACHINERY:
             return None
-        if not code.co_filename.startswith(ROOT) or _relative(code.co_filename).partition("/")[0] not in OWN:
+        if not _repository_file(code.co_filename):
             return _collect if _loading and frame is _loading[0] else None
     elif event == "line":
-        name = _relative(code.co_filename)
-        if name is not None and name.partition("/")[0] in OWN:
+        name = _repository_file(code.co_filename)
+        if name:
             _import_lines.setdefault(name, set()).add(frame.f_lineno)
             if _loading:
                 _loading[1].executed(name, 1 << frame.f_lineno)

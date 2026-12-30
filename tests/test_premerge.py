@@ -233,6 +233,18 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
         "    assert list(tmp_path.rglob('*.pkl'))\n"
         "    assert path.relative_to(m.read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads\n"
         "    path.write_text('new data')\n    assert shared(m.File(path)) != before\n")
+    (suite / "test_relative.py").write_text(
+        setup + "import runpy\nfrom tests import map_mode, schedule\n"
+        "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_relative.py'}\n"
+        "build = runpy.run_path('tests/plants/map_mode.py', run_name='relative')['build_key']\n"
+        "data = m.File(path)\ndef test_a(): assert build(data)\n"
+        "def test_b(tmp_path, monkeypatch):\n"
+        "    monkeypatch.setattr(m.disk_cache, 'ROOT', tmp_path)\n"
+        "    monkeypatch.setattr(m.derive_cache, 'MIN_SECONDS', 0)\n"
+        "    shared = m.derive_cache.wrap(build)\n    before = shared(data)\n"
+        "    assert list(tmp_path.rglob('*.pkl'))\n"
+        "    assert path.relative_to(m.read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads\n"
+        "    path.write_text('new data')\n    assert shared(m.File(path)) != before\n")
     (suite / "test_late_alias.py").write_text(
         setup + "import importlib.util, pytest\nfrom tests import map_mode, schedule\n"
         "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_late_alias.py'}\n"
@@ -289,6 +301,12 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     (suite / "test_unpatched.py").write_text(
         "import sys\ndef test_c(): assert sys.modules['tests.during_fixture'].enabled\n")
     (suite / "test_lifetime.py").write_text("from tests.plants.map_mode import lifetime as test_lifetime\n")
+    (suite / "test_raw_alias.py").write_text(
+        "import _thread, threading, runpy\nfrom tests import map_mode\n"
+        "done = threading.Event()\nloaded = []\n"
+        "def load():\n    loaded.append(runpy.run_path('tests/plants/map_mode.py'))\n    done.set()\n"
+        "assert not map_mode._late_exec\n_thread.start_new_thread(load, ())\n"
+        "assert done.wait(20) and loaded and map_mode._late_exec\ndef test_load(): assert loaded\n")
     (suite / "test_unknown.py").write_text(
         "import functools\nfrom tests import map_mode\n@functools.cache\ndef early(): return True\n"
         "assert early()\nearly.__wrapped__.__module__ = 'tests.early'\nmap_mode._watch(early)\ndef test_hit(): assert early()\n")
@@ -329,14 +347,15 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     modes = sorted(suite.glob("test_w*.py"))
     units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
                 modes[:3] + [suite / f"test_{part}.py" for part in
-                             ("by_path", "machinery", "scope", "before", "after", "opposite", "late_alias", "load_helper", "use_helper", "override")])
+                             ("by_path", "relative", "machinery", "scope", "before", "after", "opposite", "late_alias", "load_helper", "use_helper", "override")])
     rest = ("aliases", "returned_child", "factory_before_restore", "factory", "moved_owner", "replacements", "invalidations", "forked",
             "root_change", "library_reader", "key", "prefix", "resident", "disk", "import", "unknown", "threaded",
             "scoped", "delegated", "raw", "lifetime", "retain", "conflict", "build_child_errors", "patch", "unpatched")
     units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py" for name in rest]))
     # A child filling an import-time memo makes the whole collection prefix non-transferable.
-    units.update(run("incomplete", [suite / f"test_{case}.py" for case in ("nested", "child", "failure")]))
+    units.update(run("incomplete", [suite / f"test_{case}.py" for case in ("nested", "raw_alias", "child", "failure")]))
     assert "docs/cloud_leads/codex_preamble.md" in units["test_scope.py::test_b"]
+    assert all(f"test_relative.py::test_{name}" in units for name in "ab")
     assert all(f"test_by_path.py::test_{name}" in units for name in "abcd")
     assert all(f"test_late_alias.py::test_{name}" in units for name in "ab")
     assert "test_machinery.py::test_a" in units and "test_machinery.py::test_b" in units
@@ -352,7 +371,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     assert "tests/slope_null.py" in one and "tests/slope_null.py" in three
     cold, warm, plant, no_lines, off = (set(units[f"test_w{i}.py"]) for i in range(2, 7))
     assert {"tensor_engine/solve.py", "docs/todo.md", "README.md", "tests/slope_null.py"} <= off
-    for case in ("forked", "child", "nested", "failure", "unknown", "scoped", "threaded", "delegated", "root_change", "invalidations"):
+    for case in ("forked", "child", "nested", "raw_alias", "failure", "unknown", "scoped", "threaded", "delegated", "root_change", "invalidations"):
         assert "*" in units[f"test_{case}.py"]
     assert "README.md" in units["test_prefix.py"]
     assert cold == off
