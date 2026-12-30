@@ -957,8 +957,6 @@ namespace TensorEngine.Rules
 #print axioms meanFree_terms
 #print axioms broadcast_eval
 #print axioms broadcastValue_mono
-#print axioms broadcast_pick_value
-#print axioms broadcast_pick_invariant_iff
 #print axioms trainingMeanGap_sound
 #print axioms meanFree_every
 #print axioms meanFree_pick

@@ -2336,7 +2336,7 @@ def test_a_broadcast_mean_above_one_stays_a_decided_read():
     verdict, blocker = _sized_eps(oversized)
     assert blocker == ("broadcast mean", True)
     assert verdict.startswith("uncertified: at the other gradient scale: the parameter row of W_q:")
-    assert "broadcast_pick_invariant_iff" not in verdict
+    assert "no single value" not in verdict
 
 
 @needs_core
@@ -2349,36 +2349,42 @@ def test_an_eps_sized_at_init_needs_a_loss_law_that_keeps_its_seed():
 
 
 @cache
-def _deep_solves():
-    return certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)[1]
+def _deep_emitted():
+    return certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)
 
 
 def _deep_steps():
-    return _deep_solves()[0]
+    return _deep_emitted()[1][0]
 
 
 @cache
 def _deep_reports():
-    return certificate.check(_deep_solves())
+    return certificate.check(_deep_emitted()[1])
 
 
 @needs_core
 def test_growing_copies_explain_the_unchecked_training_only_mean():
     """The gain is shared over heads: the pick changes with the mean on width and the joint ray, not depth."""
+    d, solves = _deep_emitted()
     depth, width, ray = _deep_reports()
     with mock.patch.object(core, "available", lambda: False):
-        unavailable = certificate.check(_deep_solves())
+        unavailable = certificate.check(solves)
     for gain in ("q_norm", "k_norm"):
         for step in ("grad", "eps"):
             key = step, gain
             assert all(r.steps[key] == certificate.UNAVAILABLE for r in unavailable)
             assert depth.steps[key] == "certified"
-            for axis, report in (("width", width), ("ray", ray)):
+            for axis, report, solve in (("width", width, solves[1]), ("ray", ray, solves[2])):
+                # Single use, Adam damping power one: remove the common output cotangent from both readings.
+                rates = dict.fromkeys(d.solve_axes if axis == "ray" else (axis,), Fraction(1))
+                g = d.grad[gain].at(rates)
+                x, y = solve.steps["grad", gain] - g, solve.steps["eps", gain] - g
                 assert report.step_blockers[key] == ("broadcast mean", True)
                 why = report.steps[key]
-                assert "present training mean" in why and "init contribution" in why, why
-                assert f"on {axis}: unit mean 1 > absent 1/2" in why, why
-                assert "broadcast_pick_invariant_iff" in why, why
+                assert "decided by the engine: no core fact checker" in why, why
+                assert "unit mean at training and absence at init" in why, why
+                assert f"at fixed training inputs on {axis}: unit mean {x} > absent {y}" in why, why
+                assert "no single value holds across all admissible mean tables" in why, why
 
 
 @cache
