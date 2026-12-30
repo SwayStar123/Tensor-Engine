@@ -26,8 +26,8 @@ lemma fLim_eq (H : PairHyp c e Fs Gs) {t : ℕ} (ht : t ≤ T) : fLim c T Fs Gs 
   have hkb : oI t < bI t := by
     unfold oI bI
     omega
-  show eg (fun i : Fin (bI t) => GenX.pg (pTh c T Fs Gs (bI t)) 4 i i) _ = GenX.pg (thStar c T Fs Gs) 4 _ _
-  rw [eg_fin (fun j => GenX.pg (pTh c T Fs Gs (bI t)) 4 j j) hkb, thStar,
+  show eg (fun i : Fin (bI t) => GenX.pg ((limP c T Fs Gs).pTh (bI t)) 4 i i) _ = GenX.pg (thStar c T Fs Gs) 4 _ _
+  rw [eg_fin (fun j => GenX.pg ((limP c T Fs Gs).pTh (bI t)) 4 j j) hkb, thStar,
     GenX.momStar_eq _ _ _ _ _ (oI_lt_K ht), GenX.momStar_eq _ _ _ _ _ hkb]
 
 /-- ℓ' nonzero at the stated limit outputs is ℓ' nonzero at the outputs the pivot theorems read. -/
@@ -66,7 +66,8 @@ lemma outStar_zero (hact : Continuous c.act) : outStar c T Fs Gs 0 = 0 := by
     have h0 : aMat T 2 = 0 := aMat_fI (T := T) 0
     rw [hm, h0] at hne
     simp at hne
-  have hu1 : ∀ ξ, uStar c T Fs Gs ξ 1 = ξ r1 := fun ξ => piv_row_first c T Fs Gs (k := 1) (by norm_num) hK1 ξ
+  have hu1 : ∀ ξ, uStar c T Fs Gs ξ 1 = ξ r1 := fun ξ => (limP c T Fs Gs).pRow_first hK1
+    (piv_phi_lt_two c Fs Gs (by norm_num)) (piv_first_two T (by norm_num)) ξ
   have hu2 : ∀ ξ, uStar c T Fs Gs ξ 2 = P * ξ r2 := fun ξ => by
     simp only [uStar, eg, dif_pos hK2]
     exact GenX.zG_first_use (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) hfirst (K T) hK2 (thStar c T Fs Gs) ξ

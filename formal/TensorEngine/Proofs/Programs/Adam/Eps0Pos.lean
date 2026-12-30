@@ -43,7 +43,7 @@ theorem pivot_fI_zero (hact : ∃ a, c.act a ≠ 0) :
   have hk0 : 0 < fI 0 := by
     unfold fI
     omega
-  rw [h1_zero, piv_row_first c T Fs Gs (k := 0) (by norm_num) hk0]
+  rw [h1_zero, (limP c T Fs Gs).pRow_first hk0 (piv_phi_lt_two c Fs Gs (by norm_num)) (piv_first_two T (by norm_num))]
   exact ha
 
 end Pivot

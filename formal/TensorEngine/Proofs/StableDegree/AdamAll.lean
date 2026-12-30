@@ -43,8 +43,8 @@ lemma xin_aG {n : ℕ} (Ws : Idx (K T + 1) n → ℝ) {a : ℕ} (ha : a ≤ K T)
 
 /-- The input of instruction a at the limit row map is phiRow of the limit row and events. -/
 lemma inpM_star (Fs Gs : OuterFns) {a : ℕ} (ha : a ≤ K T) (ξ : Fin (K T) → ℝ) :
-    GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs (K T)) (K T) a
-      (GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (K T) (pTh c T Fs Gs (K T)) ξ)
+    GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).pTh (K T)) (K T) a
+      (GenX.zG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (K T) ((limP c T Fs Gs).pTh (K T)) ξ)
       = phiRow c a (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) := by
   unfold GenX.inpM
   rw [dite_eq_left ha, one_mul]
@@ -56,7 +56,7 @@ lemma inpM_star (Fs Gs : OuterFns) {a : ℕ} (ha : a ≤ K T) (ξ : Fin (K T) �
     matrix). -/
 lemma gramG_ideal_eq (hc : Reg c) {Fs Gs : OuterFns} (hF : OuterPL Fs) (hG : OuterPL Gs) {k a b : ℕ}
     (hk : k ≤ K T) (ha : a ≤ k) (hb : b ≤ k) :
-    GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) k (pTh c T Fs Gs k) a b
+    GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) k ((limP c T Fs Gs).pTh k) a b
       = ∫ ξ, phiRow c a (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ)
           * phiRow c b (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) ∂(stdPi (K T)) := by
   rw [← GenX.gramGM_stage (aMat T) aTr (fun _ => 1) (jointPL_idealPhi hc hF hG) hk ha hb]
@@ -126,7 +126,7 @@ lemma genPW_phiRow {k : ℕ} (hk : k ≤ K T) : GenPW c T (Fstar c T) (Gstar c T
 theorem empGram_cvp (a b : ℕ) :
     CvP (matsLaw (K T + 1)) (fun _ Ws => GenX.empGram (Xexec c) (aG c T Ws) a b)
       (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (K T)
-        (pTh c T (Fstar c T) (Gstar c T) (K T)) a b) := by
+        ((limP c T (Fstar c T) (Gstar c T)).pTh (K T)) a b) := by
   by_cases hab : a ≤ K T ∧ b ≤ K T
   · obtain ⟨ha, hb⟩ := hab
     have H := hc.pwHyp (T := T)
@@ -146,7 +146,7 @@ theorem empGram_cvp (a b : ℕ) :
     rw [gramG_ideal_eq hc H.hF H.hG (k := K T) le_rfl ha hb]
     rfl
   · have h0 : GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (K T)
-        (pTh c T (Fstar c T) (Gstar c T) (K T)) a b = 0 := by
+        ((limP c T (Fstar c T) (Gstar c T)).pTh (K T)) a b = 0 := by
       unfold GenX.gramG GenX.inpM
       rw [not_and_or] at hab
       rcases hab with h | h
@@ -189,15 +189,14 @@ lemma cls_opp_fI {u t : ℕ} (hu : u < fI t) (ht : t ≤ T)
 /-- **The executed pivot of the transposed use bI s has a bounded inverse**, when the limit pivots of the transposed
     uses up to bI s are nonzero. -/
 theorem inv_pivot_bI_bdd (hc : Reg c) {s : ℕ} (hs : s < T)
-    (hpiv : ∀ r ≤ s, cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1)
-        (idealPhi c (Fstar c T) (Gstar c T)) (bI r) (pTh c T (Fstar c T) (Gstar c T) (bI r))) (bI r) (bI r) ≠ 0) :
+    (hpiv : ∀ r ≤ s, (limP c T (Fstar c T) (Gstar c T)).piv (bI r)) :
     Stab.BddInProb fun n (Ws : Idx (K T + 1) n → ℝ) =>
       (gsNrm (cls (aMat T) aTr) (GenX.xin (Xexec c) (aG c T Ws)) (bI s))⁻¹ := by
   have hφ := jointPL_idealPhi hc (hc.pwHyp (T := T)).hF (hc.pwHyp (T := T)).hG
   have hlim := cholRec_cvp (cls (aMat T) aTr) (μ := fun n => matsLaw (K T + 1) n)
     (fun n Ws => GenX.empGram (Xexec c) (aG c T Ws))
     (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (K T)
-      (pTh c T (Fstar c T) (Gstar c T) (K T))) (fun a b => empGram_cvp hc a b) (bI s)
+      ((limP c T (Fstar c T) (Gstar c T)).pTh (K T))) (fun a b => empGram_cvp hc a b) (bI s)
     (fun u hu hcl => by
       obtain ⟨r, hr, rfl⟩ := cls_bI_le hu.le hs hcl
       have hrs : r < s := by
@@ -207,9 +206,10 @@ theorem inv_pivot_bI_bdd (hc : Reg c) {s : ℕ} (hs : s < T)
       exact hpiv r hrs.le) (bI s)
   have hP : CvP (matsLaw (K T + 1)) (fun n Ws => gsNrm (cls (aMat T) aTr) (GenX.xin (Xexec c) (aG c T Ws))
       (bI s)) (cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1)
-        (idealPhi c (Fstar c T) (Gstar c T)) (K T) (pTh c T (Fstar c T) (Gstar c T) (K T))) (bI s) (bI s)) :=
+        (idealPhi c (Fstar c T) (Gstar c T)) (K T) ((limP c T (Fstar c T) (Gstar c T)).pTh (K T))) (bI s) (bI s)) :=
     CvP.congr (fun n Ws => ((gs_chol (cls (aMat T) aTr) (GenX.xin (Xexec c) (aG c T Ws)) (bI s)).2).symm) hlim
   have hne := hpiv s le_rfl
+  unfold LimProg.piv at hne
   rw [← GenX.chol_stage _ _ _ _ hφ (bI_lt_K hs)] at hne
   exact Stab.bddInProb_of_tendsto _ fun ε hε => (hP.comp (fun x => x⁻¹) (continuousAt_inv₀ hne)) ε hε
 
@@ -291,8 +291,7 @@ variable {c : Cfg} {T : ℕ}
 /-- **The empirical moments of h2_t are bounded in probability**, when the limit pivots of the transposed uses of W
     before step t are nonzero. -/
 theorem mom_h2_bdd (hc : Reg c) {t : ℕ} (ht : t ≤ T)
-    (hpiv : ∀ s < t, cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1)
-        (idealPhi c (Fstar c T) (Gstar c T)) (bI s) (pTh c T (Fstar c T) (Gstar c T) (bI s))) (bI s) (bI s) ≠ 0)
+    (hpiv : ∀ s < t, (limP c T (Fstar c T) (Gstar c T)).piv (bI s))
     {r : ℕ} (hr : 1 ≤ r) :
     Stab.BddInProb fun n (Ws : Idx (K T + 1) n → ℝ) => mom (2 * r) fun i => netQ c T Ws 2 t i := by
   have hg : Stab.BddInProb fun n (Ws : Idx (K T + 1) n → ℝ) =>
@@ -337,8 +336,7 @@ variable {c : Cfg} {T : ℕ}
 
 /-- **The empirical moments of the selected rows are bounded in probability.** -/
 theorem mom_sel_bdd (hc : Reg c) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
-    (hpiv : ∀ d, (sel d).1 = 2 → ∀ s < (sel d).2, cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1)
-        (idealPhi c (Fstar c T) (Gstar c T)) (bI s) (pTh c T (Fstar c T) (Gstar c T) (bI s))) (bI s) (bI s) ≠ 0)
+    (hpiv : ∀ d, (sel d).1 = 2 → ∀ s < (sel d).2, (limP c T (Fstar c T) (Gstar c T)).piv (bI s))
     (q : ℕ) :
     Stab.BddInProb fun n (Ws : Idx (K T + 1) n → ℝ) =>
       (∑ i, ‖fun d => netQ c T Ws (sel d).1 (sel d).2 i‖ ^ (2 * (q + 1))) / n := by
@@ -363,8 +361,7 @@ theorem mom_sel_bdd (hc : Reg c) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel 
     selected trained quantities of the executed network converges in probability to its expectation under the limit
     rows. `hpiv` is a proof device (it gives bounded inverse empirical pivots), not known to be necessary. -/
 theorem adam_net_avg_all_degrees (hc : Reg c) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
-    (hpiv : ∀ d, (sel d).1 = 2 → ∀ s < (sel d).2, cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1)
-        (idealPhi c (Fstar c T) (Gstar c T)) (bI s) (pTh c T (Fstar c T) (Gstar c T) (bI s))) (bI s) (bI s) ≠ 0)
+    (hpiv : ∀ d, (sel d).1 = 2 → ∀ s < (sel d).2, (limP c T (Fstar c T) (Gstar c T)).piv (bI s))
     (p : ℕ) :
     ConvDeg p (fun _ Ws i d => netQ c T Ws (sel d).1 (sel d).2 i)
       (fun ξ d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)

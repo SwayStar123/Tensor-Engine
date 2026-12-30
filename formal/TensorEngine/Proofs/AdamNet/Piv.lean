@@ -176,8 +176,6 @@ abbrev pCov (k t : ℕ) : ℝ := cxU P.mat P.tr (fun _ => 1) P.φ P.ψ P.K P.K k
 /-- The Gram-Schmidt direction of slot t of the limit row at the top stage. -/
 abbrev pDir (ξ : Fin P.K → ℝ) (t : ℕ) : ℝ := sg (stG P.mat P.tr (fun _ => 1) P.φ P.K (P.pTh P.K) ξ) 1 t
 
-variable {P}
-
 /-- **The limit G-var row**: Z_k = Σ_j L_kj ξ_j + Σ_(t, opposite class) E[ξ_t x̃^k] dir_t. -/
 lemma pRow_chol (hφ : JointPL P.φ) {k : ℕ} (hk : k < P.K) (ξ : Fin P.K → ℝ) :
     P.pRow P.K ξ k = ∑ j : Fin P.K, P.pL k j * ξ j +
@@ -192,7 +190,7 @@ lemma pL_diag (hφ : JointPL P.φ) {a : ℕ} (ha : a < P.K) : P.pL a a = pg (P.p
 /-- The stored inverse slope of a slot: 1/L when a later slot uses its matrix, else 0. -/
 lemma pg_lam (hφ : JointPL P.φ) {s : ℕ} (hs : s < P.K) :
     pg (P.pTh P.K) 3 s s = if usedLater P.mat P.K s then (P.pL s s)⁻¹ else 0 := by
-  rw [pL_diag hφ hs]
+  rw [P.pL_diag hφ hs]
   exact pg_star_lam _ _ _ _ _ hφ hs
 
 /-- **The Cholesky identity at the top stage**: Σ_j L_aj L_bj = Γ_ab within a class, the earlier pivot nonzero. -/
@@ -206,7 +204,7 @@ lemma pL_inner {a b : ℕ} (ha : a < P.K) (hb : b < P.K) (hcl : cls P.mat P.tr a
 lemma pRow_chol_none (hφ : JointPL P.φ) {k : ℕ} (hk : k < P.K)
     (hno : ∀ t < k, cls P.mat P.tr t ≠ oppClass P.mat P.tr k) (ξ : Fin P.K → ℝ) :
     P.pRow P.K ξ k = ∑ j : Fin P.K, P.pL k j * ξ j := by
-  rw [pRow_chol hφ hk, add_eq_left]
+  rw [P.pRow_chol hφ hk, add_eq_left]
   refine sum_eq_zero fun t _ => ?_
   split_ifs with h
   · by_cases htk : (t : ℕ) < k
@@ -220,7 +218,7 @@ lemma pRow_chol_one (hφ : JointPL P.φ) {k s : ℕ} (hk : k < P.K) (hsk : s < k
     (hs : cls P.mat P.tr s = oppClass P.mat P.tr k)
     (hone : ∀ t < k, cls P.mat P.tr t = oppClass P.mat P.tr k → t = s) (ξ : Fin P.K → ℝ) :
     P.pRow P.K ξ k = ∑ j : Fin P.K, P.pL k j * ξ j + P.pCov k s * P.pDir ξ s := by
-  rw [pRow_chol hφ hk]
+  rw [P.pRow_chol hφ hk]
   congr 1
   rw [sum_eq_single (⟨s, hsk.trans hk⟩ : Fin P.K) (fun t _ ht => ?_) (by simp)]
   · simp only [hs, ↓reduceIte]

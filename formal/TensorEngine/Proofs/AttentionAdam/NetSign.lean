@@ -118,7 +118,7 @@ lemma pL_vslot {a : Tg S} {t : ℕ} {k : Mt} {e : RE (Tg S) (Vc d)}
     (h : (net c).ins a = .fwd k e ∨ (net c).ins a = .bwd k e) (v : Vc d) :
     ((net c).limP T).pL ((net c).slot a t) ((net c).vslot v) = 0 :=
   cholRec_lt_ne _ _ (Net.vslot_lt_slot v a t) fun hcl => by
-    obtain ⟨hm, -⟩ := (cls_eq_iff _ _).1 hcl
+    obtain ⟨hm, -⟩ := (cls_eq_iff ((net c).pMat T) (net c).pTr).1 hcl
     rw [Net.pMat_not_use (Net.not_useAt_vslot v), Net.pMat_slot_use h] at hm
     exact Net.matIdx_ne_freshIdx _ _ hm.symm
 
@@ -163,19 +163,19 @@ lemma inp_V (q : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
 lemma row_V (hc : Reg c) (q : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
     ((net c).limP T).pRow ((net c).K T) ξ ((net c).slot (.v q) 0) =
       ∑ j : Fin ((net c).K T), ((net c).limP T).pL ((net c).slot (.v q) 0) j * ξ j :=
-  LimProg.pRow_chol_none (jpl hc) (Net.slot_lt_K (Nat.zero_le T) _) (no_opp_v q) ξ
+  ((net c).limP T).pRow_chol_none (jpl hc) (Net.slot_lt_K (Nat.zero_le T) _) (no_opp_v q) ξ
 
 lemma row_Y0 (hc : Reg c) (p : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
     ((net c).limP T).pRow ((net c).K T) ξ ((net c).slot (.Y p) 0) =
       ∑ j : Fin ((net c).K T), ((net c).limP T).pL ((net c).slot (.Y p) 0) j * ξ j :=
-  LimProg.pRow_chol_none (jpl hc) (Net.slot_lt_K (Nat.zero_le T) _) (no_opp_Y0 p) ξ
+  ((net c).limP T).pRow_chol_none (jpl hc) (Net.slot_lt_K (Nat.zero_le T) _) (no_opp_Y0 p) ξ
 
 /-- The step-1 W_O row at p: the linear part and one Onsager term through the step-0 transposed use. -/
 lemma row_Y1 (hc : Reg c) (hT : 1 ≤ T) (p : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
     ((net c).limP T).pRow ((net c).K T) ξ ((net c).slot (.Y p) 1) =
       ∑ j : Fin ((net c).K T), ((net c).limP T).pL ((net c).slot (.Y p) 1) j * ξ j +
         ((net c).limP T).pCov ((net c).slot (.Y p) 1) ((net c).slot .bO 0) * ((net c).limP T).pDir ξ ((net c).slot .bO 0) :=
-  LimProg.pRow_chol_one (jpl hc) (Net.slot_lt_K hT _) (slot_bO_lt_Y1 p) (cls_bO_opp_Y1 p) (opp_Y1 p) ξ
+  ((net c).limP T).pRow_chol_one (jpl hc) (Net.slot_lt_K hT _) (slot_bO_lt_Y1 p) (cls_bO_opp_Y1 p) (opp_Y1 p) ξ
 
 lemma slot_lt_K0 (a : Tg S) : (net c).slot a 0 < (net c).K T := Net.slot_lt_K (Nat.zero_le T) a
 
@@ -190,7 +190,7 @@ lemma pCov_bO0 {t : ℕ} (ht : t < (net c).K T) (hne : t ≠ (net c).vslot rdV) 
 lemma row_bO0 (hc : Reg c) (ξ : Fin ((net c).K T) → ℝ) :
     ((net c).limP T).pRow ((net c).K T) ξ ((net c).slot .bO 0) =
       ((net c).limP T).pL ((net c).slot .bO 0) ((net c).slot .bO 0) * ξ ⟨_, slot_lt_K0 .bO⟩ := by
-  rw [LimProg.pRow_chol (jpl hc) (slot_lt_K0 .bO)]
+  rw [((net c).limP T).pRow_chol (jpl hc) (slot_lt_K0 .bO)]
   have h2 : (∑ t : Fin ((net c).K T), if cls ((net c).pMat T) (net c).pTr t =
       oppClass ((net c).pMat T) (net c).pTr ((net c).slot .bO 0) then
         ((net c).limP T).pCov ((net c).slot .bO 0) t * ((net c).limP T).pDir ξ t else 0) = 0 := sum_eq_zero fun t _ => by
@@ -223,7 +223,8 @@ lemma dir_bO0 (hc : Reg c) (ξ : Fin ((net c).K T) → ℝ) :
 lemma lam_bO0 (hc : Reg c) (hT : 1 ≤ T) (p : Fin S) :
     GenX.pg ((net c).thStar T ((net c).Ostar T)) 3 ((net c).slot .bO 0) ((net c).slot .bO 0) =
       (((net c).limP T).pL ((net c).slot .bO 0) ((net c).slot .bO 0))⁻¹ := by
-  rw [LimProg.pg_lam (jpl hc) (slot_lt_K0 .bO),
+  change GenX.pg (((net c).limP T).pTh ((net c).K T)) 3 _ _ = _
+  rw [((net c).limP T).pg_lam (jpl hc) (slot_lt_K0 .bO),
     ite_eq_left ⟨(net c).slot (.Y p) 1, mem_Ioo.2 ⟨slot_bO_lt_Y1 p, Net.slot_lt_K hT _⟩,
       by rw [Net.pMat_fwd T (ins_Y p), Net.pMat_bwd T ins_bO]⟩]
 
@@ -257,7 +258,7 @@ lemma row_V_comb (hc : Reg c) (α : Fin S → ℝ) (ξ : Fin ((net c).K T) → �
 
 lemma pL_V_ne (hc : Reg c) (hx : LinearIndependent ℝ c.x) (q : Fin S) :
     ((net c).limP T).pL ((net c).slot (.v q) 0) ((net c).slot (.v q) 0) ≠ 0 := by
-  rw [LimProg.pL_diag (jpl hc) (slot_lt_K0 _)]
+  rw [((net c).limP T).pL_diag (jpl hc) (slot_lt_K0 _)]
   refine Net.pivot_use0_ne (T := T) (net_reg hc) (Net.outerPL_star T (net_reg hc).pw) net_wf (k := 2) (F := Tg.v)
     (G := Hs c) (fun i => ins_v i) (fun b e hb => fwd2_tag hb) (fun i w hw => ?_) q
   simp_rw [sum_Hs_lim, sq]
@@ -269,7 +270,7 @@ lemma pL_V_ne (hc : Reg c) (hx : LinearIndependent ℝ c.x) (q : Fin S) :
 lemma inner_V (hc : Reg c) (hx : LinearIndependent ℝ c.x) (a b : Fin S) :
     ∑ j : Fin ((net c).K T), ((net c).limP T).pL ((net c).slot (.v a) 0) j * ((net c).limP T).pL ((net c).slot (.v b) 0) j =
       ∑ e, c.x a e * c.x b e := by
-  rw [LimProg.pL_inner (slot_lt_K0 _) (slot_lt_K0 _)
+  rw [((net c).limP T).pL_inner (slot_lt_K0 _) (slot_lt_K0 _)
     ((cls_eq_iff _ _).2 ⟨by rw [Net.pMat_fwd T (ins_v a), Net.pMat_fwd T (ins_v b)],
       by rw [Net.pTr_fwd (ins_v a), Net.pTr_fwd (ins_v b)]⟩)
     (by rcases min_choice ((net c).slot (.v a) 0) ((net c).slot (.v b) 0) with h | h <;> rw [h] <;>
@@ -362,7 +363,7 @@ lemma reR_A0 (j : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
 
 lemma pL_Y0_ne (hc : Reg c) (hx : LinearIndependent ℝ c.x) (p : Fin S) :
     ((net c).limP T).pL ((net c).slot (.Y p) 0) ((net c).slot (.Y p) 0) ≠ 0 := by
-  rw [LimProg.pL_diag (jpl hc) (slot_lt_K0 _)]
+  rw [((net c).limP T).pL_diag (jpl hc) (slot_lt_K0 _)]
   refine Net.pivot_use0_ne (T := T) (net_reg hc) (Net.outerPL_star T (net_reg hc).pw) net_wf (k := 3) (F := Tg.Y)
     (G := fun p => .row (.A p)) (fun i => ins_Y i) (fun b e hb => fwd3_tag hb) (fun i w hw => ?_) p
   have hcomb : ∀ ξ : Fin ((net c).K T) → ℝ, ∑ j, w j * (net c).reR ((net c).uStar T ((net c).Ostar T) ξ)
@@ -379,7 +380,7 @@ lemma pL_Y0_ne (hc : Reg c) (hx : LinearIndependent ℝ c.x) (p : Fin S) :
   exact sum_pos' (fun b _ => mul_self_nonneg _) ⟨b, mem_univ _, mul_self_pos.2 hb⟩
 
 lemma pL_bO0_ne (hc : Reg c) : ((net c).limP T).pL ((net c).slot .bO 0) ((net c).slot .bO 0) ≠ 0 := by
-  rw [LimProg.pL_diag (jpl hc) (slot_lt_K0 _)]
+  rw [((net c).limP T).pL_diag (jpl hc) (slot_lt_K0 _)]
   have hpos : 0 < ∫ ζ, ((net c).reR ((net c).uStar T ((net c).Ostar T) ζ) ((net c).zStar T ((net c).Ostar T) ζ) 0
       (.vpar rdV)) ^ 2 ∂(stdPi ((net c).K T)) := by
     simp_rw [Net.reR_vpar, Net.vparR_zero, sq]
@@ -513,7 +514,7 @@ lemma inner_cG [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT : 1 
       ∑ e, c.x 0 e * kTok c (kap0 c T) e := by
   have h1 : ∀ p : Fin S, ∑ j : Fin ((net c).K T), ((net c).limP T).pL ((net c).slot (.Y 0) 1) j *
       ((net c).limP T).pL ((net c).slot (.Y p) 0) j = ∑ q, P0 c T p q * ∑ e, c.x 0 e * c.x q e := fun p => by
-    rw [LimProg.pL_inner (Net.slot_lt_K hT _) (slot_lt_K0 _)
+    rw [((net c).limP T).pL_inner (Net.slot_lt_K hT _) (slot_lt_K0 _)
       ((cls_eq_iff _ _).2 ⟨by rw [Net.pMat_fwd T (ins_Y 0), Net.pMat_fwd T (ins_Y p)],
         by rw [Net.pTr_fwd (ins_Y 0), Net.pTr_fwd (ins_Y p)]⟩)
       (by rw [min_eq_right (slot_Y0_lt_Y1 p 0).le]; exact pL_Y0_ne hc hx p), gram_Y10_Y0 hc hx hT]
