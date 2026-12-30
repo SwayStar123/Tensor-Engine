@@ -7915,7 +7915,8 @@ class _EvalContext(_Channels):
         # The pass fixes factors and deviations. Resolve the obligation vector before keying the read.
         if op in self.obligation_starts:
             _, start = self.obligation_starts[op]
-            xs = _stream_domain(op, xs, start)
+            if start is not None:
+                xs = _stream_domain(op, xs, start)
         key = self.domain_key(op, xs, p)
         # A checked forward already reaches changes and input VJPs (rests_on), not the op's parameter.
         if (key, quantity) in self.domains or (quantity != "param_activation" and (key, "forward") in self.domains):
@@ -10985,7 +10986,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             continue
         ctx.channel = Channel.SHARED
         source, read = _start_change(op, change, ctx.assumptions, zero)
-        if read:
+        if source is not None:  # an empty change still supplies the decision to use the init bound
             ctx.obligation_starts[op] = source, mono_max(read)
         if forward is not None:     # read, not run: its callers record no crossovers (`_crossovers` refuses a context without them)
             fwd[out] = forward[out.name]
@@ -11349,7 +11350,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
     contributions: dict[Tensor, list[Mono]] = {t: [floor[t]] if floor.get(t) is not None else []
                                                for t in graph.tensors.values()}
     (positions, edge_reads), branch = unread or (({}, {}), {})
-    elsewhere: dict[Tensor, list[Mono]] = {t: [] for t in positions}    # the gradient at the unread positions
+    # A key records that the unread route was used, even if its rule supplied no numerical term.
+    elsewhere: dict[Tensor, list[Mono]] = {}
     reads: dict[Op, list] = {}                   # history stream start -> its reads' gradients per copy
     parts: dict[tuple, list[Mono]] = {}           # (tensor, axis) -> centered contributions
     axes = (lambda t: frozenset()) if symmetry is None else symmetry.axes
@@ -11368,6 +11370,22 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             parts.setdefault((t, a), []).extend(values)
     grad: dict[Tensor, Mono | None] = {}
     centered: dict[tuple, Mono | None] = {}
+
+    def route(op, i, t):
+        """Which readings feed this edge, even if a rule returns no contribution or its seed was empty."""
+        edge = id(op), i
+        read = edge_reads.get(edge)
+        summed = edge in branch
+        unread_only = read is not None and read.unread and not summed
+        kept = edge not in cut and edge not in withheld and (not unread_only or op.output in elsewhere)
+        # A branch's read reaches its unread positions (where undetermined, it may).
+        partial = _partial(positions.get(t))
+        direct = partial and summed and (read is None or read.must is None or not read.exact)
+        if partial and (direct or op.output in elsewhere):
+            elsewhere.setdefault(t, [])
+            kept = True
+        return kept, unread_only, direct
+
     for op in reversed(graph.ops):
         if op.output.name in ignored:
             grad[op.output] = None
@@ -11385,8 +11403,10 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             found = parts.get((op.output, a), []) + ([typical] if typical is not None else [])
             centered[(op.output, a)] = mono_max(found) if found else None
         if g is None:
-            ctx.absent[op] = {i for i in range(len(op.inputs)) if (id(op), i) not in drop
-                              and (id(op), i) not in withheld and (id(op), i) not in cut}
+            ctx.absent[op] = set()
+            for i, t in enumerate(op.inputs):
+                if (id(op), i) not in drop and route(op, i, t)[0]:
+                    ctx.absent[op].add(i)
             for source, k in exits.get(op.output, ()):
                 if fwd[source] is not None or k == 0:
                     ctx.shortcuts[op.output.name].add(source.name)
@@ -11425,7 +11445,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             _boxed(ctx, op, [t.name for t in inputs], stream_of.get(op), free, gxs, probe, points)
         if ctx.fell is not None:
             _record_falls(ctx, inputs, points, free, gxs, probe)
-        u = mono_max(elsewhere[op.output]) if _partial(positions.get(op.output)) and elsewhere[op.output] else None
+        u = mono_max(elsewhere[op.output]) if op.output in elsewhere else None
 
         def unread_run(corners=corners, op=op, u=u, p=p, factor=factor):
             return _largest([_consume(ctx, op, xs, p, "backward", rules.backward, u, p, factor, ctx.assumptions,
@@ -11438,13 +11458,11 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                        _witnessed_parts(lower.unattained, op, lambda: unread_run([xs])) if u is not None
                        else [None] * len(op.inputs))
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
-            read = edge_reads.get((id(op), i))
-            if (id(op), i) in drop:
-                continue
-            # An absence inferred by the rule needs the same premises as a nonempty result. Only
-            # independently cut, dropped, unread or withheld edges can discard the direct reading.
             edge = id(op), i
-            if edge not in cut and edge not in withheld and (read is None or not read.unread or edge in branch):
+            if edge in drop:
+                continue
+            kept, unread_only, direct = route(op, i, t)
+            if kept:
                 ctx.edges.add(edge)
             cx_of, ux, ux_of = cxs[i], None, uxs[i]
             if lowered is not None and (id(op), i) in lower.sites:   # its witnessed part (no centered part attained)
@@ -11452,16 +11470,14 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             # an edge the loss reads at no position or feature part (an empty table row, a concat part a slice
             # drops) sends only what reaches the output's unread positions (none where it is read at every one); a
             # cut branch edge's reads are the branch's, summed below
-            if read is not None and read.unread and (id(op), i) not in branch:
+            if unread_only:
                 gx = ux_of
                 cx_of = {a: None if cx is None or gx is None else mono_min([cx, gx]) for a, cx in cx_of.items()}
             if _partial(positions.get(t)):      # read at some positions only
-                summed = (id(op), i) in branch
-                # a branch's read of it reaches its unread positions (where undetermined, it may)
-                ux = gx if summed and (read.must is None or not read.exact) else ux_of
+                summed = edge in branch
+                ux = gx if direct else ux_of
                 if ux is not None:
-                    ctx.edges.add((id(op), i))
-                    elsewhere[t].extend([ux + gain for gain in branch[(id(op), i)]] if summed else [ux])
+                    elsewhere[t].extend([ux + gain for gain in branch[edge]] if summed else [ux])
                 # read at no position: only the unread gradient reaches it (none reaching it: liveness's, kept a
                 # bound); at undetermined ones (joined over its readers, so at every edge) the smaller of the two, a
                 # direct none kept (an eps sized there damps neither)
@@ -11474,8 +11490,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                 cx_of = {a: None if cx is None or gx is None else mono_min([cx, gx]) for a, cx in cx_of.items()}
             if gx is None or (id(op), i) in cut:   # none reaches it (e.g. a stopped one), or its cone's exits send it
                 continue
-            ctx.edges.add((id(op), i))
-            gains, start = repeated.get((id(op), i), (None, None))
+            gains, start = repeated.get(edge, (None, None))
             if op.output.name in ctx.assumptions.earliest:      # one copy: the earliest layer's (the floor the rest)
                 gains = None
                 if start is not None and at_earliest(op, start.output, ctx.assumptions):
