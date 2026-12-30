@@ -1432,7 +1432,7 @@ theorem addsLeaf_eval {t : Valued} {ax : Nat → Option Ax} (h : Valued.addsLeaf
     t.eval env (fun l => if ax l = some Ax.fixed then r else 0) = yo r + bo r := by
   unfold Valued.addsLeaf at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨hev, h⟩ := h
+  obtain ⟨⟨hev, -⟩, h⟩ := h
   have hroot := t.evaluable_root hev
   obtain ⟨hok, hlt, -⟩ := t.evaluable_node hev hroot
   set ls := t.labelsOf t.term.root
@@ -1785,7 +1785,7 @@ theorem OpDone.evaluable {c : Cert} {p : Prog} {μ : Model} {y : ℕ → ℝ} {n
   · have ha := hb.1
     rw [ht, Option.any_some] at ha
     simp only [Valued.addsLeaf, Bool.and_eq_true] at ha
-    exact ha.1
+    exact ha.1.1
   · have heqt := Option.some.inj (ht'.symm.trans ht)
     subst t'
     exact O.setup.ev

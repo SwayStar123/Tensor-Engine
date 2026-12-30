@@ -18,6 +18,7 @@ import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NetsorGrad
+import TensorEngine.Proofs.Core.NetsorSlices
 import TensorEngine.Proofs.Core.NetsorStream
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
@@ -414,6 +415,7 @@ namespace TensorEngine.Core.Netsor
 
 #print axioms compile_sound
 #print axioms compile_width
+#print axioms compile_slices
 #print axioms CompileSound.conditioned
 #print axioms compile_realized
 #print axioms Projection.rows_law
