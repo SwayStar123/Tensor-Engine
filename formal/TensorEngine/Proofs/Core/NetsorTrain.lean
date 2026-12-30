@@ -1460,7 +1460,7 @@ theorem Prog.val_rowOf (θ : Idx (p.matrices μ) n → ℝ) {t : String} {b : Bo
   rfl
 
 /-- **The SGD step is the gradient step of the network `compile_sound` describes.** For op `g` of parameter `q` on
-    tensor `t` (`s` the step factor `μ.stepAt n (params.idxOf q)`): where `q` is a square matrix, its entry is `s` times
+    tensor `t` (`s` the step factor `μ.stepAt n (params.idxOf q)`): where `q` is a single square matrix, its entry is `s` times
     the cotangent row of `g.out` at `i` times the row of `t` at `j`; where `q` is a drawn vector (an input layer's
     column or a bias: a summand of `g`'s row), `s` times the cotangent row of `g.out` at `i`; where `q` is the readout's,
     its row `r` entry is `s` times ℓ′_r(κy + b) times the row of `t` at `i`; where `q` is the readout bias (`rbias`),
@@ -1469,7 +1469,7 @@ theorem Prog.val_rowOf (θ : Idx (p.matrices μ) n → ℝ) {t : String} {b : Bo
     ones (`noZero`). -/
 theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) (θ : Idx (p.matrices μ) n → ℝ)
     {g : GOp} (hg : g ∈ c.ops) {q t : String} (hq : g.param = some q) (hins : g.ins = [t]) :
-    (q ∈ p.mats → (p.rows.any fun r => r.tensor == g.out && r.backward) = true →
+    (p.mats.count q = 1 → (p.rows.any fun r => r.tensor == g.out && r.backward) = true →
       ∀ (hm : p.mats.idxOf q < p.matrices μ) (a b : Fin n),
         p.delta noZero μ θ (⟨p.mats.idxOf q, hm⟩, a, b) =
           μ.stepAt n (p.params.idxOf q) * p.val noZero (p.model μ θ) θ g.out true a *
@@ -1492,6 +1492,7 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
   refine ⟨fun hmq hrow hm a b => ?_, fun hqv' hrow hm a b => ?_, fun hsc r hm a b => ?_, fun hb r hm a b => ?_,
     fun x hx => ?_⟩
   · obtain ⟨d, hd⟩ := Prog.rowOf_grad hrow
+    have hmq' : q ∈ p.mats := List.count_pos_iff.1 (by omega)
     rcases h1 with h | h
     · simp [hd] at h
       exact absurd hmq h
@@ -1505,7 +1506,7 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
     obtain ⟨k', hbl⟩ := List.mem_iff_getElem?.1 ((of_decide_eq_true hbe) ▸ hbm)
     have hu1 := Prog.useOf_self (trainCheck_first hk (List.getElem?_eq_some_iff.1 hfl).1) hfl
     have hu2 := Prog.useOf_self (trainCheck_first hk (List.getElem?_eq_some_iff.1 hbl).1) hbl
-    rw [p.delta_mat μ θ (List.idxOf_lt_length_iff.2 hmq) a b]
+    rw [p.delta_mat μ θ (List.idxOf_lt_length_iff.2 hmq') a b]
     simp only at hu1 hu2
     simp only [hu1, hu2, Prog.val_rowOf (μ := p.model μ θ) θ hd, Prog.val_rowOf (μ := p.model μ θ) θ hte, Prog.net]
   · obtain ⟨d, hd⟩ := Prog.rowOf_grad hrow
