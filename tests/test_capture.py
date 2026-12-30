@@ -651,15 +651,23 @@ def test_primitive_capture_laws_by_branch():
     for kind in ("bias", "offset"):
         assert [law(kind, [x]) for x in (F, M, D, U)] == [F, M, U, U]
 
+    g = Graph()
+    d = g.dim("d", width=1)
+    a, b = (g.input(name, d, encoding="dense") for name in "ab")
+    product, square = g.mul(a, b).producer, g.mul(a, a).producer
+
+    def mul(op, laws, assumptions=Assumptions()):
+        scales = Scales()
+        scales.assumptions = assumptions
+        return of(op).capture_law(op, laws, scales)
+
     for laws, expected in (([U, F], U), ([F, F], F), ([F, M], M)):
-        assert law("mul", laws) is expected
-    assert law("mul", [D, D]) is U
-    assert law("mul", [D, F]) is U
+        assert mul(product, laws) is expected
+    assert mul(product, [D, D]) is U
+    assert mul(product, [D, F]) is U
     joint = Assumptions(capture_joint_law="independent")
-    assert law("mul", [D, D], assumptions=joint) is D
-    x = tensor("x")
-    square = SimpleNamespace(kind="mul", inputs=[x, x], attrs={})
-    assert of(square).capture_law(square, [D, D], Scales()) is M          # x * x >= 0: a mean whatever the joint law
+    assert mul(product, [D, D], joint) is D
+    assert mul(square, [D, D]) is M          # x * x >= 0: a mean whatever the joint law
     assert law("route", [F, D], assumptions=joint) is D
     assert law("pool", [D, F], assumptions=joint) is D
     assert [law("delta_rule", [F, F, x], assumptions=joint) for x in (F, M, D, U)] == [M, M, D, U]
