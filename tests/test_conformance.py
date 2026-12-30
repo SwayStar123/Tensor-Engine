@@ -75,7 +75,7 @@ from tensor_engine.relative import Relative
 from tensor_engine.provenance import correlated_operands
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.update_norms import UnitRMS
+from tensor_engine.update_norms import Balanced, UnitRMS
 from tests import slope_checks
 from tests.derivation_grid import GRAPHS as DERIVATION_GRAPHS
 from tests.lipschitz_harness import OpCheck
@@ -713,12 +713,15 @@ def _everywhere(chain, manifold, name):
 @pytest.mark.parametrize("opt", [SYNTHESIS, _everywhere(ADAM, Manifold(per="row"), "row_sphere"),
                                  _everywhere(ADAM, Stiefel(), "stiefel"),
                                  *(Chain(UnitRMS(gamma=0.2, by=by)) for by in ("actual", "shape")),
-                                 Chain(Relative(Elementwise(memory_class="fixed")))], ids=lambda o: o.name)
+                                 Chain(Relative(Elementwise(memory_class="fixed"))),
+                                 Chain(Elementwise(moment="rows")), Chain(Balanced()), NORMUON],
+                         ids=lambda o: o.name)
 def test_a_lookup_steps_size_over_its_stored_columns_spreads_onto_its_read_ones(opt):
     """A step sized over every stored column of a lookup table (a normalised sphere or Stiefel step against ||W||, a
-    row sphere of fan-in vectors, an RMS over the stored entries, a full-rank RMS at the stored shape) moves the
-    columns a step reads by sqrt(vocab / read) more (`calculus.stored_entry`): along a growing vocabulary every slope
-    is the engine's."""
+    row sphere of fan-in vectors, an RMS or row mean over the stored entries, a full-rank RMS at the stored shape, unit
+    rows last) moves the columns a step reads by sqrt(vocab / read) more (`calculus.stored_entry`), and a row mean's
+    damped sqrt(V) is that much smaller (`Transform.stored_eps`): along a growing vocabulary every slope is the
+    engine's."""
     checks = conformance(_lookup_mlp(), opt, "vocab", ratios=(1, 4, 16), base={"vocab": 256, "d": 32, "out": 8},
                          batch=2, seq=4, seeds=powered_seeds(12))
     assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == {("param", "embed"),

@@ -736,6 +736,11 @@ class Transform:
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
 
+    def stored_eps(self, g: Mono, read: Mono, fi: Mono, fo: Mono) -> Mono | None:
+        """`eps` on the ``read`` of ``fi`` stored columns a step moves: a damped mean over every stored entry is diluted
+        by the unread ones (`concentration`'s counterpart)."""
+        return self.eps(g, read, fo)
+
     def beta_domain(self) -> dict[str, tuple[BetaHypothesis, ...]]:
         """The beta hypotheses (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
         and of the `also_reads` of it and of every transform it holds, each bound (`at`) at the transform declaring
@@ -1021,6 +1026,7 @@ class Wrapper(Transform):
     entry = _inner_hook("entry")
     concentration = _inner_hook("concentration")
     eps = _inner_hook("eps")
+    stored_eps = _inner_hook("stored_eps")
     eps_crossovers = _inner_hook("eps_crossovers")
     below_damping_degree = _inner_hook("below_damping_degree")
     stored_rows = _inner_hook("stored_rows")
@@ -1652,11 +1658,14 @@ class Elementwise(Transform):
         return spread(read, fi) if self.moment is SecondMoment.ROWS else ONE
 
     def eps(self, g, fi, fo):
+        return self.stored_eps(g, fi, fi, fo)
+
+    def stored_eps(self, g, read, fi, fo):
         if not self.damped:
             return None
         # the exponent of sqrt(V) (for a block: of the root mean square over it, a degree-1 sequence); eps1 tracks g^2
         (root,) = ADAM_DAMPING.exponent(grad=g)
-        return root * self.power
+        return (root - self.concentration(g, read, fi, fo)) * self.power
 
     @property
     def also_reads(self):
@@ -3343,8 +3352,12 @@ class Grafted(Transform):
         return self.norm.full_rank_rms(rows, cols)      # its Frobenius norm is the norm part's
 
     def eps(self, g, fi, fo):
+        return self.stored_eps(g, fi, fi, fo)
+
+    def stored_eps(self, g, read, fi, fo):
         """Its parts' one eps: the smaller damped quantity's on every ray (`SHARED_DAMPING`)."""
-        return mono_min(eps for part in (self.norm, self.direction) if (eps := part.eps(g, fi, fo)) is not None)
+        return mono_min(eps for part in (self.norm, self.direction)
+                        if (eps := part.stored_eps(g, read, fi, fo)) is not None)
 
     def below_damping_degree(self):
         if self.norm.below_damping_degree() is None and self.direction.below_damping_degree() is None:
@@ -3662,7 +3675,8 @@ class Chain(Optimizer):
         return scale if isinstance(scale, Undetermined) else step + scale
 
     def eps(self, r, alpha):
-        return self._for(r.param, r.geometry).eps(*self._stored(r, alpha, r.eps_gradient))
+        g, read, fo = self._stored(r, alpha, r.eps_gradient)
+        return self._for(r.param, r.geometry).stored_eps(g, read, r.geometry.fan_in, fo)
 
     def has_eps(self, param, geometry):
         return self._for(param, geometry).eps(ONE, param.fan_in, param.fan_out) is not None
