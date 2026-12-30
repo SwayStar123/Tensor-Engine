@@ -605,10 +605,8 @@ lemma Fn.hasDerivAt (f : Fn) (args : List Nat) (F : Nat → ℝ → ℝ) (F' : N
     case pow =>
       simp only [rpow_real, log_real] at hs ⊢
       convert ha.rpow hb hs using 1
-      simp only [↓reduceIte]
-      split_ifs with h
-      · exact absurd h (by decide)
-      · ring
+      norm_num
+      ring
     case max =>
       rcases hs.lt_or_gt with h | h
       · simpa [h, not_lt.2 h.le, max_comm] using hasDerivAt_max_left hb ha.continuousAt h
