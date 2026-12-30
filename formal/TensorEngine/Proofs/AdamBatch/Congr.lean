@@ -1,11 +1,10 @@
-/- Causality of the batch program (`AdamBatch/Defs.lean`): every row function at step t reads only the G-vars and
-   events of earlier stages, the events read only earlier events, and so every input of the executed / ideal
-   program is a function of the G-vars before it.
+/- Causality of the batch program's first-layer and readout rows (`AdamBatch/Defs.lean`): every row function at step
+   t reads only the G-vars and events of earlier stages. The events and the program's inputs read what the net's do
+   (`NetBridge.lean`: `idealZ_congr`, `phiRow_congr`, `psiRow_congr`).
 
-   Reading bounds (ω = d + 1, `sI t = ω + 3 t B` the first instruction of step t): hh_t, h1_(t,b), x1_(t,b) read u
-   below `sI t` and z below 3 t B; v_t reads u below `sI t` and z below 3 t B; h2_(t,b), δh2_(t,b) read u below
-   `fI t b + 1` and z below `eO t b + 1`. Event e reads the columns below ω + e and the events below e.
-   Instruction k reads the columns below k and the events e with e + ω < k. -/
+   Reading bounds (ω = d + 1, `sI t = ω + 3 t B` the first instruction of step t): hh_t, h1_(t,b) read u below `sI t`
+   and z below 3 t B; v_t reads u below `sI t` and z below 3 t B; h2_(t,b) reads u below `fI t b + 1` and z below
+   `eF t b + 1`. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.AdamBatch.Layout
 
@@ -78,11 +77,6 @@ lemma h1_congr (u u' z z' : ℕ → ℝ) (t b : ℕ) (hu : ∀ i < sI c.B d t, u
   unfold h1 h1of
   exact sum_congr rfl fun j _ => by rw [hh_congr u u' z z' t hu hz j]
 
-lemma x1_congr (u u' z z' : ℕ → ℝ) (t b : ℕ) (hu : ∀ i < sI c.B d t, u i = u' i)
-    (hz : ∀ e < 3 * (t * c.B), z e = z' e) : x1 c u z t b = x1 c u' z' t b := by
-  unfold x1
-  rw [h1_congr u u' z z' t b hu hz]
-
 lemma h2_congr (u u' z z' : ℕ → ℝ) (t b : ℕ) (hu : ∀ i < fI c.B d t b + 1, u i = u' i)
     (hz : ∀ e < eF c.B t b + 1, z e = z' e) : h2 c u z t b = h2 c u' z' t b := by
   unfold h2
@@ -112,110 +106,6 @@ lemma vv_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < sI c.B d t, u i
   exact gV_congr u u' z z' r (fun i hi => hu i (lt_of_lt_of_le hi (by unfold sI; omega)))
     (fun e he => hz e (by omega))
 
-lemma dd_congr (u u' z z' : ℕ → ℝ) (t b : ℕ) (hu : ∀ i < fI c.B d t b + 1, u i = u' i)
-    (hz : ∀ e < eO c.B t b + 1, z e = z' e) : dd c u z t b = dd c u' z' t b := by
-  unfold dd
-  have hs : sI c.B d t ≤ fI c.B d t b := sI_le_fI t b
-  rw [hz _ (by omega), vv_congr u u' z z' t (fun i hi => hu i (by omega))
-      (fun e he => hz e (by unfold eO; omega)),
-    h2_congr u u' z z' t b hu (fun e he => hz e (by unfold eF eO at *; omega))]
-
-lemma phiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u' i)
-    (hz : ∀ e, e + (d + 1) < k → z e = z' e) : phiRow c k u z = phiRow c k u' z' := by
-  unfold phiRow
-  have hdec := slot_decomp c.B ((k - (d + 1)) / 3)
-  have hle := tOf_mul_le c.B ((k - (d + 1)) / 3)
-  by_cases h0 : d + 1 ≤ k ∧ (k - (d + 1)) % 3 = 0
-  · rw [if_pos h0, if_pos h0]
-    refine x1_congr u u' z z' _ _ (fun i hi => hu i (by unfold sI at hi; omega)) (fun e he => hz e (by omega))
-  rw [if_neg h0, if_neg h0]
-  by_cases h2 : d + 1 ≤ k ∧ (k - (d + 1)) % 3 = 2
-  · rw [if_pos h2, if_pos h2]
-    refine dd_congr u u' z z' _ _ (fun i hi => hu i (by unfold fI at hi; omega))
-      (fun e he => hz e (by unfold eO at he; omega))
-  rw [if_neg h2, if_neg h2]
-
-lemma psiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u' i)
-    (hz : ∀ e, e + (d + 1) < k → z e = z' e) : psiRow c k u z = psiRow c k u' z' := by
-  unfold psiRow
-  have hdec := slot_decomp c.B ((k - (d + 1)) / 3)
-  have hle := tOf_mul_le c.B ((k - (d + 1)) / 3)
-  by_cases h1 : d + 1 ≤ k ∧ (k - (d + 1)) % 3 = 1
-  · rw [if_pos h1, if_pos h1,
-      vv_congr u u' z z' _ (fun i hi => hu i (by unfold sI at hi; omega)) (fun e he => hz e (by omega)),
-      h2_congr u u' z z' _ _ (fun i hi => hu i (by unfold fI at hi; omega))
-        (fun e he => hz e (by unfold eF at he; omega))]
-  rw [if_neg h1, if_neg h1]
-
 end Row
-
-/-! ### Events -/
-
-section Ideal
-
-variable {c} (Fs Gs : OuterFns c.B)
-
-lemma evIdeal_congr (u u' m m' z z' : ℕ → ℝ) (e : ℕ) (hu : ∀ b < d + 1 + e, u b = u' b)
-    (hm : ∀ b < d + 1 + e + 1, m b = m' b) (hz : ∀ e' < e, z e' = z' e') :
-    evIdeal c Fs Gs u m z e = evIdeal c Fs Gs u' m' z' e := by
-  have hdec := slot_decomp c.B (e / 3)
-  have hle := tOf_mul_le c.B (e / 3)
-  have hbB := bOf_lt c.Bpos (e / 3)
-  set t := tOf c.B (e / 3) with ht
-  set b := bOf c.B (e / 3) with hb
-  unfold evIdeal
-  rw [← ht, ← hb]
-  by_cases h0 : e % 3 = 0
-  · rw [if_pos h0, if_pos h0]
-    congr 1
-    funext r
-    have hrt := r.isLt
-    have hr1 := tOf_lt (B := c.B) (p := r) hrt
-    have hr2 := bOf_lt c.Bpos (r : ℕ)
-    have hr3 := slot_decomp c.B r
-    unfold histD
-    exact dd_congr _ _ _ _ _ _ (fun i hi => hu i (by unfold fI at hi; unfold tOf bOf at *; omega))
-      (fun e' he' => hz e' (by unfold eO at he'; unfold tOf bOf at *; omega))
-  rw [if_neg h0, if_neg h0]
-  by_cases h1 : e % 3 = 1
-  · rw [if_pos h1, if_pos h1, hm _ (by unfold oI; omega)]
-  rw [if_neg h1, if_neg h1]
-  congr 1
-  funext r
-  have hrt := r.isLt
-  have hr1 := tOf_lt (B := c.B) (p := r) hrt
-  have hr2 := bOf_lt c.Bpos (r : ℕ)
-  have hr3 := slot_decomp c.B r
-  unfold histX
-  refine x1_congr _ _ _ _ _ _ (fun i hi => hu i (by unfold sI at hi; unfold tOf bOf at *; omega))
-    (fun e' he' => hz e' (by unfold tOf at *; omega))
-
-/-- Event e of an ideal row reads the row below ω + e and the moments below ω + e + 1 only. -/
-lemma idealZ_congr (u u' m m' : ℕ → ℝ) :
-    ∀ e, (∀ b < d + 1 + e, u b = u' b) → (∀ b < d + 1 + e + 1, m b = m' b) →
-      idealZ c Fs Gs u m e = idealZ c Fs Gs u' m' e := by
-  intro e
-  induction e using Nat.strong_induction_on with
-  | _ e ih =>
-  intro hu hm
-  rw [idealZ_unfold, idealZ_unfold]
-  refine evIdeal_congr Fs Gs _ _ _ _ _ _ e hu hm fun e' he => ?_
-  rw [if_pos he, if_pos he, ih e' he (fun b hb => hu b (by omega)) (fun b hb => hm b (by omega))]
-
-lemma idealZ_eq (u m : ℕ → ℝ) (e : ℕ) :
-    idealZ c Fs Gs u m e = evIdeal c Fs Gs u m (idealZ c Fs Gs u m) e := by
-  rw [idealZ_unfold]
-  exact evIdeal_congr Fs Gs _ _ _ _ _ _ e (fun _ _ => rfl) (fun _ _ => rfl) fun e' he => by rw [if_pos he]
-
-variable {Fs Gs} in
-/-- The output event of slot (t, b) is the stored moment f_(t,b). -/
-lemma idealZ_eO (u m : ℕ → ℝ) {t b : ℕ} (hb : b < c.B) :
-    idealZ c Fs Gs u m (eO c.B t b) = m (oI c.B d t b) := by
-  rw [idealZ_eq]
-  unfold evIdeal
-  rw [if_neg (by unfold eO; omega), if_pos (by unfold eO; omega),
-    show eO c.B t b / 3 = t * c.B + b by unfold eO; omega, tOf_slot hb, bOf_slot hb]
-
-end Ideal
 
 end TensorEngine.Programs.AdamBatch

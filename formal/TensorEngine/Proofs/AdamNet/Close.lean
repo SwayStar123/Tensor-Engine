@@ -77,12 +77,6 @@ lemma idealZ_row {a : Tag} {e : RE Tag Vec} (h : net.ins a = .row e) (t : ℕ) (
   unfold evIdeal
   simp only [lab_slot, h]
 
-omit [Fintype Mat] in
-lemma idealZ_none {j : ℕ} (h : net.lab j = none) (u m : ℕ → ℝ) : net.idealZ Of u m j = 0 := by
-  rw [idealZ_eq]
-  unfold evIdeal
-  simp only [h]
-
 /-- The executed event of a row instruction is 0. -/
 lemma aZ_row (hwf : net.WF) {a : Tag} {e : RE Tag Vec} (h : net.ins a = .row e) (t : ℕ) (i : Fin n) :
     net.aZ T Ws i (net.slot a t) = 0 := by

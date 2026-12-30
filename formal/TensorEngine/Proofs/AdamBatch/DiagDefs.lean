@@ -7,7 +7,7 @@
    batch-1 one (`hh_diag_shift`: moving the coordinate of the transposed use of sample b at step t moves hh_(t+1)(σ b)
    through the newest gradient entry). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AdamBatch.Congr
+import TensorEngine.Proofs.AdamBatch.NetBridge
 
 open MeasureTheory Finset
 

@@ -313,12 +313,8 @@ lemma evIdeal_eq (Fs Gs : OuterFns) (m : ℕ → ℝ) (x : ℕ) :
     omega
 
 lemma idealZ_ab (Fs Gs : OuterFns) (u m : ℕ → ℝ) (x : ℕ) :
-    (net c e).idealZ (ofPair Fs Gs) u m (3 + x) = idealZ c Fs Gs u m x := by
-  induction x using Nat.strong_induction_on with
-  | _ x ih =>
-  rw [AdamNet.Net.idealZ_eq, evIdeal_eq u _ he, idealZ_eq]
-  refine evIdeal_congr Fs Gs _ _ _ _ _ _ x (fun _ _ => rfl) (fun _ _ => rfl) fun e' he' => ?_
-  exact ih e' he'
+    (net c e).idealZ (ofPair Fs Gs) u m (3 + x) = idealZ c Fs Gs u m x :=
+  AdamNet.Net.idealZ_shift (fun _ => lab_lt) (fun u m z x => evIdeal_eq u z he Fs Gs m x) (idealZ_unfold c Fs Gs) u m x
 
 lemma idealPhi_ab (Fs Gs : OuterFns) (k : ℕ) :
     (net c e).idealPhi (ofPair Fs Gs) k = idealPhi c Fs Gs k := by
@@ -592,3 +588,25 @@ theorem noAtom_ab (T : ℕ) (Fs Gs : OuterFns) (hk : KinkFree c T e Fs Gs) :
       exact fun p => ⟨trivial, trivial⟩
 
 end TensorEngine.Programs.NormAdamExec.AsNet
+
+/-! ### Causality of the ideal program: the net's (act' = `fnE act' (var 0)`) -/
+
+namespace TensorEngine.Programs.NormAdamExec
+
+open AsNet
+
+variable {c : Cfg} (Fs Gs : OuterFns)
+
+lemma idealZ_eq (u m : ℕ → ℝ) (e : ℕ) : idealZ c Fs Gs u m e = evIdeal c Fs Gs u m (idealZ c Fs Gs u m) e :=
+  AdamNet.Net.idealZ_eq_of_shift (net := net c (NonSmooth.fnE c.dact (.var 0))) (fun _ => lab_lt)
+    (fun u m z x => evIdeal_eq u z (fun _ => rfl) Fs Gs m x) (idealZ_unfold c Fs Gs) u m e
+
+/-- Event e of an ideal row reads the row below e + 3 and the moments below e + 4 only. -/
+lemma idealZ_congr (u u' m m' : ℕ → ℝ) :
+    ∀ e, (∀ b < e + 3, u b = u' b) → (∀ b < e + 4, m b = m' b) →
+      idealZ c Fs Gs u m e = idealZ c Fs Gs u' m' e := fun e hu hm =>
+  AdamNet.Net.idealZ_congr_of_shift (net := net c (NonSmooth.fnE c.dact (.var 0))) (fun _ => lab_lt)
+    (fun u m z x => evIdeal_eq u z (fun _ => rfl) Fs Gs m x) (idealZ_unfold c Fs Gs) e
+    (fun i hi => hu i (by omega)) fun i hi => hm i (by omega)
+
+end TensorEngine.Programs.NormAdamExec

@@ -1,10 +1,8 @@
-/- Causality of the NormAdam programs (`Construction.lean`): every row function at step t reads only earlier
-   G-vars and events, and every event e reads the columns below e + 3 and the events below e (ideal: the moments
-   below e + 4).
+/- Causality of the NormAdam row functions (`Construction.lean`): every row function at step t reads only earlier
+   G-vars and events. The events read what the net's do (`NetBridge.lean`: `idealZ_congr`).
 
-   Reading bounds: h1_t, the gain g_t, act(h1_t), v_t read u below `muI t` and z below 5t; x1_t also z (5t); h2_t,
-   f_t read u below `oI t` and z below 5t + 2; δh2_t z below 5t + 3; δx1_t, dA_t read u below `tauI t` and z below
-   5t + 4, 5t + 5. -/
+   Reading bounds: h1_t, the gain g_t, act(h1_t), v_t read u below `muI t` and z below 5t; h2_t reads u below `oI t`
+   and z below 5t + 2; δx1_t, dA_t read u below `tauI t` and z below 5t + 4, 5t + 5. -/
 import TensorEngine.Proofs.NormAdam.Construction
 
 open Finset
@@ -97,12 +95,6 @@ lemma aa_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < muI t, u i = u'
   unfold aa
   rw [h1_congr u u' z z' t hu hz]
 
-lemma x1_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < muI t, u i = u' i) (hz : ∀ e < 5 * t + 1, z e = z' e) :
-    x1 c u z t = x1 c u' z' t := by
-  unfold x1
-  rw [gm_congr u u' z z' t hu (fun e he => hz e (by omega)), aa_congr u u' z z' t hu (fun e he => hz e (by omega)),
-    sc_congr z z' t hz]
-
 lemma dA_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < tauI t, u i = u' i) (hz : ∀ e < 5 * t + 5, z e = z' e) :
     dA c u z t = dA c u' z' t := by
   unfold dA
@@ -139,63 +131,6 @@ lemma vv_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < muI t, u i = u'
   have h2 := r.isLt
   exact gV_congr u u' z z' r (fun i hi => hu i (by unfold oI muI at *; omega)) (fun e he => hz e (by omega))
 
-lemma dd_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < oI t, u i = u' i) (hz : ∀ e < 5 * t + 3, z e = z' e) :
-    dd c u z t = dd c u' z' t := by
-  unfold dd
-  rw [hz _ (by omega), vv_congr u u' z z' t (fun i hi => hu i (by unfold oI muI at *; omega))
-      (fun e he => hz e (by omega)),
-    h2_congr u u' z z' t hu (fun e he => hz e (by omega))]
-
 end Row
-
-section Ideal
-
-variable {c} (Fs Gs : OuterFns)
-
-lemma evIdeal_congr (u u' m m' z z' : ℕ → ℝ) (e : ℕ) (hu : ∀ b < e + 3, u b = u' b)
-    (hm : ∀ b < e + 4, m b = m' b) (hz : ∀ e' < e, z e' = z' e') :
-    evIdeal c Fs Gs u m z e = evIdeal c Fs Gs u' m' z' e := by
-  unfold evIdeal
-  have := Nat.div_mul_le_self e 5
-  have := Nat.mod_add_div e 5
-  by_cases h0 : e % 5 = 0
-  · rw [ite_eq_left h0, ite_eq_left h0, hm _ (by unfold muI; omega)]
-  rw [ite_eq_right h0, ite_eq_right h0]
-  by_cases h1 : e % 5 = 1
-  · rw [ite_eq_left h1, ite_eq_left h1]
-    congr 1
-    funext r
-    have := r.isLt
-    exact dd_congr _ _ _ _ _ (fun b hb => hu b (by unfold oI at hb; omega)) (fun e' he => hz e' (by omega))
-  rw [ite_eq_right h1, ite_eq_right h1]
-  by_cases h2 : e % 5 = 2
-  · rw [ite_eq_left h2, ite_eq_left h2, hm _ (by unfold oI; omega)]
-  rw [ite_eq_right h2, ite_eq_right h2]
-  by_cases h3 : e % 5 = 3
-  · rw [ite_eq_left h3, ite_eq_left h3]
-    congr 1
-    funext r
-    have := r.isLt
-    exact x1_congr _ _ _ _ _ (fun b hb => hu b (by unfold muI at hb; omega)) (fun e' he => hz e' (by omega))
-  rw [ite_eq_right h3, ite_eq_right h3, hm _ (by unfold tauI; omega)]
-
-/-- Event e of an ideal row reads the row below e + 3 and the moments below e + 4 only. -/
-lemma idealZ_congr (u u' m m' : ℕ → ℝ) :
-    ∀ e, (∀ b < e + 3, u b = u' b) → (∀ b < e + 4, m b = m' b) →
-      idealZ c Fs Gs u m e = idealZ c Fs Gs u' m' e := by
-  intro e
-  induction e using Nat.strong_induction_on with
-  | _ e ih =>
-  intro hu hm
-  rw [idealZ_unfold, idealZ_unfold]
-  refine evIdeal_congr Fs Gs _ _ _ _ _ _ e hu hm fun e' he => ?_
-  rw [ite_eq_left he, ite_eq_left he, ih e' he (fun b hb => hu b (by omega)) (fun b hb => hm b (by omega))]
-
-lemma idealZ_eq (u m : ℕ → ℝ) (e : ℕ) :
-    idealZ c Fs Gs u m e = evIdeal c Fs Gs u m (idealZ c Fs Gs u m) e := by
-  rw [idealZ_unfold]
-  exact evIdeal_congr Fs Gs _ _ _ _ _ _ e (fun _ _ => rfl) (fun _ _ => rfl) fun e' he => by rw [ite_eq_left he]
-
-end Ideal
 
 end TensorEngine.Programs.NormAdamExec

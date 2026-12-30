@@ -8,17 +8,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.AttentionAdam
 
-private lemma ema_succ (β : ℝ) {t : ℕ} (g : Fin (t + 1) → ℝ) :
-    AdamMlp.ema β g = β * AdamMlp.ema β (fun r : Fin t => g (Fin.castSucc r)) +
-      (1 - β) * g (Fin.last t) := by
-  unfold AdamMlp.ema
-  rw [Fin.sum_univ_castSucc, Finset.mul_sum]
-  simp only [Fin.coe_castSucc, Fin.val_last, Nat.add_sub_cancel, Nat.sub_self, pow_zero, mul_one]
-  congr 1
-  refine Finset.sum_congr rfl fun r _ => ?_
-  rw [show t - (r : ℕ) = (t - 1 - (r : ℕ)) + 1 by omega, pow_succ]
-  ring
-
 /-- Weight and the two entrywise EMA states of one matrix. -/
 structure MatrixState (m n : ℕ) where
   weight : Fin m → Fin n → ℝ
@@ -58,10 +47,10 @@ theorem matrixRun_invariant (c : AdamMlp.Cfg) {m n : ℕ} (lr : ℝ)
       rcases ih with ⟨hfirst, hsecond, hweight⟩
       refine ⟨fun i j => ?_, fun i j => ?_, fun i j => ?_⟩
       · simp only [matrixRun, matrixStep]
-        rw [ema_succ, hfirst]
+        rw [AdamMlp.ema_succ, hfirst]
         rfl
       · simp only [matrixRun, matrixStep]
-        rw [ema_succ, hsecond]
+        rw [AdamMlp.ema_succ, hsecond]
         rfl
       · simp only [matrixRun, matrixStep]
         have hup : Training.adamUpd c.β₁ c.β₂ c.ε (s + 1)
@@ -72,8 +61,8 @@ theorem matrixRun_invariant (c : AdamMlp.Cfg) {m n : ℕ} (lr : ℝ)
           rw [hfirst, hsecond]
           unfold AdamMlp.adS
           congr 2
-          · exact (ema_succ c.β₁ (fun r : Fin (s + 1) => g r i j)).symm
-          · exact (ema_succ c.β₂ (fun r : Fin (s + 1) => g r i j * g r i j)).symm
+          · exact (AdamMlp.ema_succ c.β₁ (fun r : Fin (s + 1) => g r i j)).symm
+          · exact (AdamMlp.ema_succ c.β₂ (fun r : Fin (s + 1) => g r i j * g r i j)).symm
         rw [hup, hweight, Fin.sum_univ_castSucc]
         have hsum : (∑ q : Fin s, AdamMlp.adS c (fun r : Fin (q + 1) => g r i j)) =
             ∑ q : Fin s, AdamMlp.adS c (fun r : Fin (Fin.castSucc q + 1) => g r i j) := by
@@ -84,23 +73,6 @@ theorem matrixRun_invariant (c : AdamMlp.Cfg) {m n : ℕ} (lr : ℝ)
           congr 1
         rw [hsum, hlast]
         ring
-
-/-- Instantiating the invariant with rank-S gradients identifies the executed matrix with `trained`. -/
-theorem matrixRun_rankS (c : AdamMlp.Cfg) {S t m n : ℕ} (lr : ℝ)
-    (left : Fin t → Fin S → Fin m → ℝ) (right : Fin t → Fin S → Fin n → ℝ)
-    (W₀ : Fin m → Fin n → ℝ) :
-    (matrixRun c lr (fun r i j => if h : r < t then ∑ p, left ⟨r, h⟩ p i * right ⟨r, h⟩ p j else 0) W₀ t).weight =
-      trained c W₀ left right lr := by
-  funext i j
-  rw [(matrixRun_invariant c lr _ W₀ t).2.2 i j]
-  unfold trained directions
-  congr 2
-  refine Finset.sum_congr rfl fun q _ => ?_
-  congr 1
-  funext r
-  unfold gradHist
-  rw [dif_pos (by omega)]
-  congr 2
 
 /-- The same identification when the supplied stream is only specified on the executed prefix. -/
 theorem matrixRun_rankS_of_eq (c : AdamMlp.Cfg) {S t m n : ℕ} (lr : ℝ)
@@ -118,6 +90,14 @@ theorem matrixRun_rankS_of_eq (c : AdamMlp.Cfg) {S t m n : ℕ} (lr : ℝ)
   funext r
   unfold gradHist
   exact hg (Fin.castLE (Nat.succ_le_iff.mpr q.isLt) r) i j
+
+/-- Instantiating the invariant with rank-S gradients identifies the executed matrix with `trained`. -/
+theorem matrixRun_rankS (c : AdamMlp.Cfg) {S t m n : ℕ} (lr : ℝ)
+    (left : Fin t → Fin S → Fin m → ℝ) (right : Fin t → Fin S → Fin n → ℝ)
+    (W₀ : Fin m → Fin n → ℝ) :
+    (matrixRun c lr (fun r i j => if h : r < t then ∑ p, left ⟨r, h⟩ p i * right ⟨r, h⟩ p j else 0) W₀ t).weight =
+      trained c W₀ left right lr :=
+  matrixRun_rankS_of_eq c lr _ left right W₀ fun r _ _ => dif_pos r.isLt
 
 /-! ### Width factors cancel -/
 
