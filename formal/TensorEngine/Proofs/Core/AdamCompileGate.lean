@@ -1,6 +1,7 @@
 /- A backward use of mul. Compose the actual valued-term VJP and the
    executed graph with the two rule-language readings. No credit decision. -/
 import TensorEngine.Proofs.Core.AdamCompileExec
+import TensorEngine.Proofs.AdamNet.GaugeLimit
 import TensorEngine.Proofs.AdamNet.ProductRule
 import TensorEngine.Proofs.Core.AdamCompileProduct
 
@@ -76,18 +77,17 @@ theorem vjp :
   cases b <;> simp only [dy, hc.1, hc.2.1, hc.2.2, env, pair, Bool.not_false, Bool.not_true, Bool.toNat,
     Bool.false_eq_true, ↓reduceIte] <;> exact congrArg₂ Ops.mulElem (hh _) (hh _)
 
-/-- Both actual generated readings and their entrywise order statements,
-    for any ray multipliers applied to these trained rows. No GIA, no
-    support premise; the eventual lower bound is iff joint support. -/
+/-- Both generated readings and the limits of their normalized energies
+    on the stored AdamW trajectory. Positivity iff joint support, no GIA. -/
 theorem readings (A : Finset String) (ray : String → ℝ) {t : ℕ} (ht : t ≤ p.run.steps)
     (d u v : Exp) (par : Option ParamScales) (factor : Option Exp) (assumptions : Assumptions)
     (s : Effects) :
     let left := g.pair x a ha false
     let right := g.pair x a ha true
     ∃ ml mr, (backward g.op [u,v] d par factor assumptions).run s = .ok ([some ml,some mr],s) ∧
-      (net lib).ProductScale A ray p.run.steps t (.row left.1) (.row left.2) d v ml ∧
-      (net lib).ProductScale A ray p.run.steps t (.row right.1) (.row right.2) d u mr :=
-  Net.mul_backward_rule A ray (poly lib) (wf lib) ht
+      (net lib).RawEnergy p.schedule p.gauge A ray p.run.steps t (.row left.1) (.row left.2) d v ml ∧
+      (net lib).RawEnergy p.schedule p.gauge A ray p.run.steps t (.row right.1) (.row right.2) d u mr :=
+  Net.raw_mul_backward_rule p.schedule (poly lib) (wf lib) p.gauge_fits A ray ht
     (dy := .row (i,x,a,.cot)) (u := .row (g.pair x a ha true).2) (v := .row (g.pair x a ha false).2)
     trivial trivial trivial g.op g.kind d u v par factor assumptions s
 
@@ -100,18 +100,69 @@ theorem edge_limit {t : ℕ} (ht : t ≤ p.run.steps) :
     let F := fun (m : ℕ) (z : Idx (N.nMat T) m → ℝ) (j : Fin m) =>
       (pass lib (train lib (N.W0 T z) (N.g0 T z) t) (i,x,a,.edge b)).1 j ^ 2
     ∃ C : ℝ, RowStats (M := N.nMat T) F C ∧
-      (0 < C ↔ ∃ ξ, N.productRow T t (.row pr.1) ξ ≠ 0 ∧ N.productRow T t (.row pr.2) ξ ≠ 0) := by
+      (0 < C ↔ ∃ ξ, N.limitW p.schedule T t (.row pr.1) ξ ≠ 0 ∧
+        N.limitW p.schedule T t (.row pr.2) ξ ≠ 0) := by
   intro N T pr F
-  obtain ⟨_, hs, hp⟩ := Net.mul_backward_limit (poly lib) (wf lib) ht
+  obtain ⟨_, hs, hp⟩ := Net.mul_backward_limitW p.schedule (poly lib) (wf lib) ht
     (dy := .row pr.1) (gate := .row pr.2) trivial trivial
   refine ⟨_, ?_, hp⟩
   have he (m : ℕ) (z : Idx (N.nMat T) m → ℝ) (j : Fin m) :
-      F m z j = Ops.mulElem (N.trained T t (.row pr.1) z j) (N.trained T t (.row pr.2) z j) ^ 2 := by
+      F m z j = Ops.mulElem (N.trainedW p.schedule T z t (.row pr.1) j)
+        (N.trainedW p.schedule T z t (.row pr.2) j) ^ 2 := by
     unfold F
     rw [edge_eq g lib _ x a ha b j]
     simp only [N, pr, trained_eq]
   rw [show F = _ from funext fun m => funext fun z => funext fun j => he m z j]
   exact hs
+
+open MeasureTheory Filter
+open private TensorEngine.Programs.AdamNet.RowStats.bounded from TensorEngine.Proofs.AdamNet.ProductRule
+
+/-- Uniform entry bounds for either edge on the stored trajectory. The
+    two signal units can be arbitrary, in particular powers of any ray
+    parameter, not necessarily the replication n. -/
+theorem edge_bounds {t : ℕ} (ht : t ≤ p.run.steps) :
+    let N := net lib
+    let T := p.run.steps
+    let pr := g.pair x a ha b
+    let energy (m : ℕ) (j : Fin m) (u v : ℝ) :=
+      ∫ z, (let R := N.rawRow p.gauge p.schedule (N.W0 T z) (N.g0 T z) t
+            Ops.mulElem (R (.row pr.1) u j) (R (.row pr.2) v j) ^ 2) ∂matsLaw (N.nMat T) m
+    (∃ B : ℝ, ∀ m j u v, energy m j u v ≤ B * (u * v)^2) ∧
+    ((∃ l > (0 : ℝ), ∀ᶠ m in atTop, ∀ j u v, l * (u * v)^2 ≤ energy m j u v) ↔
+      ∃ ξ, N.limitW p.schedule T t (.row pr.1) ξ ≠ 0 ∧ N.limitW p.schedule T t (.row pr.2) ξ ≠ 0) := by
+  intro N T pr energy
+  let V := fun (m : ℕ) (z : Idx (N.nMat T) m → ℝ) (j : Fin m) =>
+    (pass lib (train lib (N.W0 T z) (N.g0 T z) t) (i,x,a,.edge b)).1 j ^ 2
+  obtain ⟨C, hs, hpos⟩ := g.edge_limit lib x a ha b ht
+  have he (m : ℕ) (j : Fin m) (u v : ℝ) :
+      energy m j u v = (∫ z, V m z j ∂matsLaw (N.nMat T) m) * (u * v)^2 := by
+    rw [← integral_mul_const]
+    apply integral_congr_ae
+    refine ae_of_all _ fun z => ?_
+    dsimp only [V]
+    rw [Net.gauge_row _ _ _ _ _ (Fin.pos j) p.gauge_fits, Net.gauge_row _ _ _ _ _ (Fin.pos j) p.gauge_fits,
+      g.edge_eq lib _ x a ha b j]
+    simp only [N, T, pr, train_eq, pass_eq, observed, Ops.mulElem]
+    ring
+  obtain ⟨B,hB⟩ := hs.bounded
+  refine ⟨⟨B, fun m j u v => by rw [he]; exact mul_le_mul_of_nonneg_right (hB m j) (sq_nonneg _)⟩, ?_⟩
+  rw [← hpos]
+  constructor
+  · rintro ⟨l,hl,h⟩
+    obtain ⟨m,hm,hu,hc⟩ := ((eventually_gt_atTop 0).and (h.and (hs.entry _ (half_pos hl)))).exists
+    let j : Fin m := ⟨0,hm⟩
+    have hu' := hu j 1 1
+    rw [he, one_mul, one_pow, mul_one, mul_one] at hu'
+    have hc' : |(∫ z, V m z j ∂matsLaw (N.nMat T) m) - C| < l / 2 := hc j
+    linarith [(abs_lt.mp hc').2]
+  · intro h
+    refine ⟨C / 2, half_pos h, ?_⟩
+    filter_upwards [hs.entry _ (half_pos h)] with m hm
+    intro j u v
+    rw [he]
+    have hc : |(∫ z, V m z j ∂matsLaw (N.nMat T) m) - C| < C / 2 := hm j
+    exact mul_le_mul_of_nonneg_right (by linarith [(abs_lt.mp hc).1]) (sq_nonneg _)
 
 end Plan.Gate
 
