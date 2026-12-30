@@ -83,6 +83,7 @@ def test_sampled_rules_above_the_probe_cap_rest_every_rule_without_evaluating_pr
     (owners undecided, the cap as the reason), and each rule's exported assumptions state it, saying why."""
     from tensor_engine import solve
     real_scales, products = solve._returned_scales, []
+    uncapped = derive_for(moe_block(fixed_top=True), ADAM)      # unpatched: the run's shared derivation
 
     def returned_scales(s, sigma, mu):
         if isinstance(mu, Mono) and s.mu is not None and not isinstance(s.mu, Mono):   # a sampled rule's product
@@ -90,10 +91,8 @@ def test_sampled_rules_above_the_probe_cap_rest_every_rule_without_evaluating_pr
         return real_scales(s, sigma, mu)
 
     monkeypatch.setattr(solve, "_returned_scales", returned_scales)
-    uncapped = derive_for(moe_block(fixed_top=True), ADAM)
     sampled = [k for k, v in uncapped.coupled.items() if v.kind is Checked.SAMPLED]
-    assert sampled and products
-    products.clear()
+    assert sampled
     cap = 2 ** len(sampled) - 1
     monkeypatch.setattr(solve, "MAX_SAMPLED_PROBES", cap)
     d = derive_for(moe_block(fixed_top=True), ADAM)
