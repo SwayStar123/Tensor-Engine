@@ -55,13 +55,16 @@ def creditFault (c : Cert) (side : Side) (w : Why) (premises : List String) (nam
 def lowerConditions : List (String × String) :=
   (credits.filter (·.side == .lower)).flatMap fun cr => cr.conditions.map (cr.claim, ·)
 
-/-- The first claim of justified row `read` not credited for it, of family `credit <claim>` (what-ifs may accept it).
-    A reading no claim carries (`Generated.readingsAt`, a rule's stated premise's `statedReading`) is exempt: `restsOn`
-    and `floorPremised` check its premise. -/
+/-- A reading no claim carries (`Generated.readingsAt`, or a rule's stated premise's `statedReading`): `restsOn` and
+    `floorPremised` check its premise. -/
+def unclaimed (name : String) : Bool :=
+  readingsAt.any (·.1 == name) || rests.any fun (k, p) => k == name && k == Rules.statedReading p
+
+/-- The first claim of justified row `read` not credited for it, of family `credit <claim>` (what-ifs may accept it);
+    an `unclaimed` reading is exempt. -/
 def uncredited (c : Cert) (w : Why) (read : Read) : Option Rejection :=
   read.1.findSome? fun name =>
-    if readingsAt.any (·.1 == name) || rests.any (fun (k, p) => k == name && k == Rules.statedReading p)
-      || c.accepts s!"credit {name}" then none
+    if unclaimed name || c.accepts s!"credit {name}" then none
     else (creditFault c (rowSide c w) w (read.2.1.map (·.premise)) name).map fun why =>
       ⟨s!"credit {name}", s!"{name}: {why}"⟩
 
