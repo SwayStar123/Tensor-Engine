@@ -1834,32 +1834,37 @@ def _built_parts(d) -> list[BuiltPart]:
             reason = _UnsupportedShare("; ".join(dict.fromkeys(v.issue for v in failed)))
             return BuiltPart(use.output.name, use.param.name, x.name, whole, whole, settled, reason)
 
-        if whole is None:
+        if failed or whole is None:
             parts.append(unsupported() if failed else BuiltPart(use.output.name, use.param.name, x.name, None, None))
             continue
         try:
-            seeds = {}
+            seeds, seed_support = {}, {}
             seeded = solve._EvalContext(graph, a, factors, like=ctx)
             seeded.deviations = ctx.deviations
             for v in graph.ops:
                 if v.param is not use.param or of(v).param_transposed(v) != of(use).param_transposed(use):
                     continue
-                failed.extend(support.get(("grad", v.output.name), ()))
-                if grad[v.output] is None:
-                    continue
-                factor = ctx.factor(v) if v.has_factor else None
-                init_part = replace(scales[v.param.name], grown=None)   # W0^T g: the grown part does not involve W0
                 index, source = _contract_input(v)
-                gradients = solve._consume(seeded, v, [acts[t] for t in v.inputs], init_part, "backward",
-                                           rules.backward, grad[v.output], init_part, factor, a, activations=acts)
-                if gradients[index] is not None:
-                    seeds.setdefault(source, []).append(gradients[index])
-            failed.extend(seeded.violations)
-            if failed:
-                parts.append(unsupported())
-                continue
+                problems = list(support.get(("grad", v.output.name), ()))
+                if grad[v.output] is not None:
+                    factor = ctx.factor(v) if v.has_factor else None
+                    init_part = replace(scales[v.param.name], grown=None)   # W0^T g: no grown part
+                    mark = len(seeded.violations)
+                    gradients = solve._consume(seeded, v, [acts[t] for t in v.inputs], init_part, "backward",
+                                               rules.backward, grad[v.output], init_part, factor, a, activations=acts)
+                    problems.extend(seeded.violations[mark:])
+                    if support:
+                        training = a.gradient_scale == solve.GradientScale.TRAINING
+                        for row in solve.activation_rows(v, rules.operands(v), training, ctx):
+                            problems.extend(support.get(row, ()))
+                    if gradients[index] is not None:
+                        seeds.setdefault(source, []).append(gradients[index])
+                # An absent seed also determines the update ratio. Carry its premises from the
+                # contracted port through the restricted sweep, not to unrelated uses of the matrix.
+                if problems:
+                    seed_support.setdefault(("grad", source.name), []).extend(problems)
             through, _ = solve._backward(graph, acts, scales, seeded, seeds)
-            partial = seeded.restricted_failures(ctx, {})
+            partial = seeded.restricted_failures(ctx, {}, seed_support)
             # A ratio reads the seeded numerator and its full denominator. Only updates reaching x matter.
             bad_ratios = {}
             if partial or support:

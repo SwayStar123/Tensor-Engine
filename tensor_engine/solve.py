@@ -7883,11 +7883,12 @@ class _EvalContext(_Channels):
         failures = [v for v in (*self.violations, *inherited) if v.rule]
         return _unsound(self.graph, failures, self.assumptions, (), self) if failures else {}
 
-    def restricted_failures(self, source, uses):
-        """A re-run on the same activations inherits their failures, not the original cotangents'."""
+    def restricted_failures(self, source, uses, inherited=None):
+        """A re-run inherits its activations' failures and any explicit seeds', not the original cotangents'."""
         failures = [v for v in source.violations if v.rule and v.quantity in ("forward", "delta")]
         failures.extend(self.violations)
-        return _unsound(self.graph, failures, self.assumptions, {u for by in uses.values() for u in by}, self)
+        return _unsound(self.graph, failures, self.assumptions, {u for by in uses.values() for u in by},
+                        self, inherited)
 
     def domain_key(self, op, xs, p):
         return (op, exact_key(xs), rule_memo.param_key(p), id(self.assumptions), self.deviation_axis, self.tied,
@@ -10339,6 +10340,17 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None 
         _PROBE.reset(token)
 
 
+def activation_rows(op, operands, trained, sweep):
+    """Rows supplying a VJP's activation reading and its bound, also for a manually seeded cotangent."""
+    if sweep is not None and op in sweep.obligation_starts:
+        source, _ = sweep.obligation_starts[op]
+        yield "delta", source.name
+    for t in operands:
+        yield "forward", t.name
+        if trained:
+            yield "delta", t.name
+
+
 def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions,
              gradient_sized: Collection[str] = (), *, inert: frozenset[str] = frozenset(),
              structural_vjp: bool = False, parameter_uses: Collection | None = None, sweep=None) -> dict:
@@ -10409,9 +10421,9 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
                     for source in sweep.shortcuts.get(out, ()):
                         grad[source] = grad.get(source, 0) | unsupported
                 continue
-            acts = change.get(bounds[op], 0) if op in bounds else 0
-            for t in operands[op]:
-                acts |= fwd.get(t.name, 0) | (change.get(t.name, 0) if trained else 0)
+            acts = 0
+            for quantity, name in activation_rows(op, operands[op], trained, sweep):
+                acts |= (change if quantity == "delta" else fwd).get(name, 0)
             if param_live and (parameter_uses is None or out in parameter_uses):
                 param[op.param.name] = (param.get(op.param.name, 0) | mask.get(("param", op.param.name), 0)
                                         | mask.get(("param_activation", out), 0) | grad.get(out, 0) | acts)
