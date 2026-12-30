@@ -103,6 +103,7 @@ private def closed (text : String) := ((Cert.parse text).bind compile).toOption.
   !closed (wire.replace "adDecay=1/10" "adDecay=1/20") &&
   !closed (wire.replace "adSchedule=1/2,1,1/4" "adSchedule=1,1") &&
   !closed (wire.replace "adStep=adam:1:1:1:0" "adStep=adam:1:1:0:0")
+
 private def changing := (wire.replace ":0,1:1,0" ":-:-").replace "adBatch=-" "adBatch=Order%3A%3A1%3A1"
 
 #guard closed changing && !(Cert.parse changing |>.bind compileFixed).toOption.isSome
@@ -112,6 +113,9 @@ private def changing := (wire.replace ":0,1:1,0" ":-:-").replace "adBatch=-" "ad
   !closed (changing.replace "tokenCount=2" "tokenCount=2 tokenCount=3") &&
   !closed (changing.replace "adClip=-" "adClip=1")
 
+#guard match (Cert.parse (changing.replace "in=z " "in=a ")).bind compile with
+  | .error e => e == "op 3 (b): non-participating AdamW parameter: no path to loss"
+  | .ok _ => false
 end TensorEngine.Core.AdamCompile.Example
 
 noncomputable section
@@ -188,18 +192,34 @@ theorem graph_participates {c : Cert.Cert} {ss : Array Site} (ok : graph c = .ok
   exact live hp
 
 open TensorEngine.Rules.Protocol (str)
-open private floorProbe from TensorEngine.Core.AdamCompile
+open private floorProbe bindPanel from TensorEngine.Core.AdamCompile
+
+private theorem bindPanel_lookup {β₁ β₂ : Rat} {tokens : Nat} {s : Site} {l : Layer}
+    (ok : bindPanel β₁ β₂ tokens s = .ok l) (op : s.op = .lookup) :
+    str s.g.fields "adLookup" = "scatter:-:0:0" := by
+  by_contra bad
+  unfold bindPanel at ok
+  simp only [bind, Except.bind, op, beq_self_eq_true, bne_iff_ne, Bool.true_and] at ok
+  split at ok <;> try contradiction
+  rw [ite_eq_left bad] at ok
+  contradiction
 
 /-- A bound lookup uses unweighted scatter-add, not just one-hot forward. -/
 theorem bindSite_lookup {r : Run} {s : Site} {l : Layer}
     (ok : bindSite r s = .ok l) (op : s.op = .lookup) :
     str s.g.fields "adLookup" = "scatter:-:0:0" := by
-  by_contra bad
-  unfold bindSite bindPanel at ok
-  simp only [bind, Except.bind, op, beq_self_eq_true, bne_iff_ne, Bool.true_and] at ok
+  unfold bindSite at ok
+  simp only [bind, Except.bind] at ok
   split at ok <;> try contradiction
-  rw [ite_eq_left bad] at ok
-  contradiction
+  exact bindPanel_lookup (by assumption) op
+
+theorem bindOrder_lookup {h : Header} {o : Order} {vocab : Nat} {s : Site} {l : Layer}
+    (ok : bindOrder h o vocab s = .ok l) (op : s.op = .lookup) :
+    str s.g.fields "adLookup" = "scatter:-:0:0" := by
+  unfold bindOrder at ok
+  simp only [bind, Except.bind] at ok
+  repeat' first | contradiction | split at ok
+  all_goals exact bindPanel_lookup ok op
 
 private lemma floorProbe_wire {gain : Bool} {mode row : String} {x : FloorProbe}
     (h : floorProbe gain mode row = .ok x) :
@@ -262,7 +282,7 @@ theorem compileOpen_sound {c : Cert.Cert} {p : Plan} (hp : compileOpen c = .ok p
   rename_i ls hl
   split at hp <;> try contradiction
   cases hp
-  exact ⟨hr, ss, hg, hl⟩
+  exact ⟨Netsor.mapError_ok.mp hr, ss, hg, hl⟩
 
 /-- Standalone success additionally gives a closed WF, Poly network. -/
 theorem compileFixed_sound {c : Cert.Cert} {b : Closed} (ok : compileFixed c = .ok b) :
@@ -422,7 +442,68 @@ theorem compileOrderOpen_sound {c : Cert.Cert} {b : Stream} (hp : compileOrderOp
   split at hp <;> try cases hp
   repeat first | contradiction | split at hp
   all_goals cases hp
-  exact ⟨ha,ss,hg,by assumption⟩
+  exact ⟨Netsor.mapError_ok.mp ha,ss,hg,by assumption⟩
+
+/-- Every Order panel passes the concrete column bounds. Nat.any uses
+    short-circuiting traversal; the finRange rewrite is proof-only. -/
+private lemma Stream.in_range {b : Stream} (D : b.Windows) (t : b.Step) :
+    (b.panel D t).run.ids.any (· ≥ b.vocab) = false ∧
+    (b.panel D t).run.targets.any (· ≥ b.vocab) = false := by
+  constructor <;> simp only [Column.any, Nat.any_eq_finRange_any, List.any_eq_false]
+  · intro x _
+    change ¬decide ((b.sample D t x).1 ≥ b.vocab) = true
+    simp [Stream.sample]
+  · intro x _
+    change ¬decide ((b.sample D t x).2 ≥ b.vocab) = true
+    simp [Stream.sample]
+
+private lemma Stream.bind_panel {b : Stream} (D : b.Windows) (t : b.Step) {s : Site} {l : Layer}
+    (ok : bindOrder b.header b.order b.vocab s = .ok l) :
+    bindSite (b.panel D t).run s = .ok l := by
+  have ⟨hx,hy⟩ := Stream.in_range D t
+  unfold bindSite
+  unfold bindOrder at ok
+  have hd : bindPanel b.header.b1 b.header.b2 (b.order.sequences * b.header.seq) s =
+      bindPanel (b.panel D t).run.b1 (b.panel D t).run.b2 (b.panel D t).run.ids.size s := rfl
+  rw [hd] at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok ⊢
+  repeat' first | contradiction | split at ok
+  all_goals simp_all
+
+private lemma map_sites {f g : Nat → Site → Except String Layer}
+    (step : ∀ i s l, f i s = .ok l → g i s = .ok l) {ss : Array Site} {ls : Array Layer}
+    (ok : ss.mapIdxM f = .ok ls) : ss.mapIdxM g = .ok ls := by
+  have go (xs : List Site) (acc : Array Layer) (ys : List Layer) :
+      List.mapIdxM.go f xs acc = .ok ys → List.mapIdxM.go g xs acc = .ok ys := by
+    induction xs generalizing acc with
+    | nil => exact id
+    | cons x xs ih =>
+      rw [List.mapIdxM.go, List.mapIdxM.go]
+      cases h : f acc.size x with
+      | error => intro h; contradiction
+      | ok l =>
+        rw [step _ _ _ h]
+        exact ih (acc.push l)
+  cases ss with
+  | mk xs =>
+    rw [List.mapIdxM_toArray] at ok ⊢
+    unfold List.mapIdxM at ok ⊢
+    cases h : List.mapIdxM.go f xs #[] with
+    | error => rw [h] at ok; contradiction
+    | ok ys =>
+      rw [go _ _ _ h]
+      rw [h] at ok
+      exact ok
+
+/-- Not just WF and Poly: every step and every choice of windows passes
+    exactly the fixed compiler's site checks, yielding the same layers. -/
+theorem compileOrder_panels {c : Cert.Cert} {b : Stream} (hp : compileOrderOpen c = .ok b) :
+    ∃ ss, graph c = .ok ss ∧ (∀ i : Fin ss.size, ss[i].g.param.isSome → Participates ss i.val) ∧
+      ∀ D t, (ss.mapIdxM fun i s =>
+        (bindSite (b.panel D t).run s).mapError (atOp i s.g)) = .ok b.layers := by
+  obtain ⟨_,ss,hg,hl⟩ := compileOrderOpen_sound hp
+  refine ⟨ss,hg,graph_participates hg,fun D t => map_sites ?_ hl⟩
+  exact fun _ _ _ h => Netsor.mapError_ok.mpr (Stream.bind_panel D t (Netsor.mapError_ok.mp h))
 
 namespace Stream.Closed
 
@@ -431,17 +512,18 @@ variable (b : Stream.Closed)
 def atStep (D : b.family.Windows) (t : b.family.Step) : AdamCompile.Closed :=
   ⟨b.family.panel D t, b.linked⟩
 
-variable (δ : Fin b.family.layers.size → {ε : ℝ // 0 < ε})
+def libraries (D : b.family.Windows) (δ : b.family.Floors) : Stream.Libraries D where
+  floors := δ
+  get := fun t => (b.atStep D t).library δ
+  shared := fun _ => rfl
 
-def libraries (D : b.family.Windows) (δ : (b.family.panel D 0).Floors) : Stream.Libraries D := fun t => (b.atStep D t).library δ
-
-theorem regular (D : b.family.Windows) :
+theorem regular (δ : b.family.Floors) (D : b.family.Windows) :
     let N := (Stream.batches D (b.libraries D δ)).union
     N.WF ∧ N.Poly := ⟨Batch.union_wf _,Batch.union_poly _⟩
 
 /-- The extra panels in the union cannot leak held-out data into
     training. Equality of earlier windows suffices, not equality at k. -/
-theorem train_prefix {n k : ℕ} (D D' : b.family.Windows)
+theorem train_prefix {n k : ℕ} (δ : b.family.Floors) (D D' : b.family.Windows)
     (hk : k ≤ b.family.header.steps) (h : ∀ t : b.family.Step, t.val < k → D t = D' t)
     (W : (b.family.panel D 0).Tile → Fin n → Fin n → ℝ)
     (v : (b.family.panel D 0).Tile → Fin n → ℝ) :
@@ -465,7 +547,7 @@ theorem compile_sound {c : Cert.Cert} {z : Closed ⊕ Stream.Closed} (ok : compi
     | .inl b => compileFixed c = .ok b ∧ ∀ δ, (b.net δ).WF ∧ (b.net δ).Poly
     | .inr b => compileOrderOpen c = .ok b.family ∧
         ∀ D δ, let N := (Stream.batches D (b.libraries D δ)).union
-             N.WF ∧ N.Poly := by
+               N.WF ∧ N.Poly := by
   unfold compile at ok
   split at ok
   · cases h : compileFixed c with
@@ -613,7 +695,7 @@ private def problem : Stream.Closed :=
 
 private def data : (problem md).family.Windows := fun t _ _ => if t.val = 0 then (0 : Fin 2) else (1 : Fin 2)
 
-local notation "L" => (Stream.Closed.libraries (problem md) (data md) fun _ => Subtype.mk 1 one_pos)
+local notation "L" => Stream.Closed.libraries (problem md) (data md) (fun _ => Subtype.mk 1 one_pos)
 local notation "P" => Stream.panel (Stream.Closed.family (problem md)) (data md) 0
 
 private def key (k : Fin 3) : (P).Key := k

@@ -225,7 +225,22 @@ open Plan (net wf poly update pass_eq scale total back forward grad cot)
 
 variable {b : Stream} {n : ℕ} (D : b.Windows)
 
-abbrev Libraries (D : b.Windows) := ∀ t, (b.panel D t).Library
+abbrev Floors (b : Stream) := Fin b.layers.size → {ε : ℝ // 0 < ε}
+
+/-- Open ports may be lowered per panel, but runtime RMS floors belong
+    to sites, not panels. Literal floors still come from the layer. -/
+structure Libraries (D : b.Windows) where
+  floors : b.Floors
+  get : ∀ t, (b.panel D t).Library
+  shared : ∀ t, (get t).floors = floors
+
+instance : CoeFun (Libraries D) (fun _ => ∀ t, (b.panel D t).Library) :=
+  ⟨Libraries.get⟩
+
+theorem Libraries.floor_eq (L : Libraries D) (t : b.Step) (i : Fin b.layers.size) :
+    (b.panel D t).floor (L t).floors i = (b.panel D 0).floor L.floors i := by
+  rw [L.shared]
+  rfl
 
 /-- All plan addresses, group constants and physical banks are shared.
     The actual forward, reverse and outer instructions are panel-specific. -/
@@ -313,5 +328,24 @@ theorem examples (t : b.Step) (x : b.Pos)
     rfl
   · simp only [cot, h', beq_self_eq_true, ↓reduceIte, hy]
     rfl
+
+/-- The executed embedding gradient numerator sums every occurrence
+    in the current global panel. No padding exclusion or frequency divisor. -/
+theorem lookup_scatter (t : b.Step) (S : (P).Weights n) {i : (P).Key}
+    (hi : ((P).layer i).op = .lookup) (u a : (P).Col) (ha : a.val < (P).width i) (j : Fin n) :
+    Plan.gradient (L t) S false (i,u,a) j j =
+      (∑ x : b.Pos, if u.val = (b.sample D t x).1 then
+        (Plan.pass (L t) S (i,x,a,.cot)).1 j else 0) * ((P).layer i).group.scale := by
+  let p := b.panel D t
+  have h : (p.layer i).op = .lookup := hi
+  have hw : a.val < p.width i := ha
+  unfold Plan.gradient
+  erw [Finset.sum_mul]
+  refine Finset.sum_congr rfl fun x _ => ?_
+  have hx : p.run.ids[x] = (b.sample D t x).1 := rfl
+  change ((p.grad false (i,u,a) x).1.value _ _ _ _) * ((p.grad false (i,u,a) x).2.value _ _ _ _) = _
+  simp only [grad, h, hx, hw, decide_true, Bool.and_true, beq_iff_eq]
+  split <;> simp only [Plan.signal, Plan.E.value, Rat.cast_zero, zero_mul]
+  rfl
 
 end TensorEngine.Core.AdamCompile.Stream

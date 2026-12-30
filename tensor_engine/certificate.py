@@ -235,7 +235,7 @@ def _storage_fields(op: Op) -> dict[str, str]:
 class Trainer:
     """Stock training at the trace base (AdamCompile's n=1). A batch is either the repeated batch-major
     (ids, targets) or a description of a changing source. A schedule gives one multiplier per step;
-    None means a constant rate. Fixed batches support scheduled AdamW; changing sources refuse."""
+    None means a constant rate. Scheduled AdamW accepts repeated batches or Order streams of fixed-vocabulary windows."""
     traced: Traced
     model: Module
     groups: Groups

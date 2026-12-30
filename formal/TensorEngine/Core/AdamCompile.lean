@@ -392,8 +392,8 @@ instance : GetElem Column Nat Nat (fun c i => i < c.size) := ⟨fun c i h => c.r
 def Column.getD (c : Column) (i fallback : Nat) :=
   if h : i < c.size then c[i] else fallback
 
-def Column.any (c : Column) (f : Nat → Bool) :=
-  (List.finRange c.size).any fun i => f (c.read i)
+def Column.any (c : Column) (f : Nat → Bool) : Bool :=
+  c.size.any fun i h => f c[i]
 
 /-- A concrete panel, not an unknown or surrogate batch. -/
 structure Run where
@@ -648,6 +648,14 @@ structure Plan where
 def Plan.build (r : Run) (ls : Array Layer) (ok : ready r ls = true) : Plan :=
   ⟨r,ls,ok,reverseEdges ls,rfl,maxChannel r ls,rfl⟩
 
+/-- If there is no trajectory, report the first structural link requirement
+    as well. Never invent examples to get as far as the standalone link check. -/
+private def trajectoryError (ss : Array Site) (err : String) : String := Id.run do
+  for h : i in [:ss.size] do
+    if ss[i].op matches .head _ then
+      return atOp i ss[i].g s!"fixed-bundle link required; trainer: {err}"
+  return err
+
 /-- An open family. Check the vocabulary against every lookup and the
     objective, rather than picking tokens to make the fixed compiler pass. -/
 structure Stream where
@@ -659,13 +667,15 @@ structure Stream where
   checked : header.valid layers = true
 
 def bindOrder (h : Header) (o : Order) (vocab : Nat) (s : Site) : Except String Layer := do
-  if s.op == .lookup && s.xs != [.fixed vocab] then throw "different lookup vocabulary"
-  if s.op == .readout && s.y != .fixed vocab then throw "different target vocabulary"
+  if let [.fixed v] := s.xs then
+    if v != vocab then throw "different lookup vocabulary"
+  if let .fixed v := s.y then
+    if v != vocab then throw "different target vocabulary"
   bindPanel h.b1 h.b2 (o.sequences * h.seq) s
 
 def compileOrderOpen (c : Cert) : Except String Stream := do
   let ss ← graph c
-  let (h, .order o) ← recipe c | throw "expected a changing batch source"
+  let (h, .order o) ← (recipe c).mapError (trajectoryError ss) | throw "expected a changing batch source"
   let some loss := ss.find? (fun s => s.op == .readout) | throw "missing CE"
   let .fixed v := loss.y | throw "missing CE vocabulary"
   unless ss.any (fun s => s.op == .lookup) do throw "missing lookup"
@@ -720,7 +730,7 @@ end Stream
 /-- The fixed-only API can never give changing data fixed-trajectory credit. -/
 def compileOpen (c : Cert) : Except String Plan := do
   let ss ← graph c
-  let r ← trajectory c
+  let r ← (trajectory c).mapError (trajectoryError ss)
   let ls ← ss.mapIdxM fun i s => (bindSite r s).mapError (atOp i s.g)
   if h : ready r ls then return Plan.build r ls h
   throw "internal: invalid Adam plan"
