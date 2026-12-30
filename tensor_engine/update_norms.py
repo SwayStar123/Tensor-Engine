@@ -36,6 +36,7 @@ import math
 from dataclasses import dataclass
 
 from . import core
+from ._scalar import exact_ratio, matches_ratio
 from .assumptions import BALANCED_ROW_ENERGY, DENSE_RANK_ONE_FACTOR, ExactRank, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise, Identity,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
@@ -634,10 +635,12 @@ class PostSecondMoment(Wrapper):
     def sign_type(self, eps_vanishing):
         return eps_vanishing or self.inner.sign_type(eps_vanishing)     # Q over its own entry's or row's RMS
 
+    _rmsprop_alpha = 0.99
+
     @classmethod
     def variants(cls):
         # RMSprop (momentum 0, uncentred): the gradient over its own uncorrected running RMS, alpha fixed
-        return (cls(Identity(memory_class=MemoryClass.FIXED, form=None), SecondMoment.ENTRY, beta=0.99),)
+        return (cls(Identity(memory_class=MemoryClass.FIXED, form=None), SecondMoment.ENTRY, beta=cls._rmsprop_alpha),)
 
     def __post_init__(self):
         blocks = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)
@@ -661,7 +664,8 @@ class PostSecondMoment(Wrapper):
         name = f"{self.inner.name}_{self.block.value}_moment"
         # RMSprop's alpha is the user's setting, no published default: the name carries it beside the variant's 0.99
         momentum_free = isinstance(self.inner, Identity) and self.inner.form is None
-        return f"{name}_beta{self.beta}" if momentum_free and self.beta != 0.99 else name
+        custom = momentum_free and not matches_ratio(self.beta, exact_ratio(self._rmsprop_alpha))
+        return f"{name}_beta{self.beta}" if custom else name
 
     def second_moment_statistics(self, geometry):
         return "its V averages its inner step's squares Q(G)^2"

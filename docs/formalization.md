@@ -564,6 +564,25 @@ Since done (`docs/done.md`):
   proofs remain open (todo P0.8.1);
 - every primitive's Tensor Programs limit (T12, "Tensor Programs limits for every primitive").
 
+## CHAIN contraction certificates (P505–P507; `Proofs/Dobrushin.lean`, `Core/Dobrushin.lean`)
+- **Dobrushin** (proved): rows summing to 1 contract oscillation by δ(P) = 1 − min pairwise overlap, the least such
+  constant (`dobrushin`, `delta_le_overlap_iff`, `delta_optimal`); entry floor α/|J| ⇒ δ ≤ 1 − α; `stochastic_chain`
+  feeds `chain_bound` with ρ_t = δ(A_t). Floor decider `Core.Dobrushin.check` / `checkExp` with `check_sound`,
+  `chain_memory` (a `gap` factor of `Core.Memory`) and `sinkhorn_floor` (executed Sinkhorn at ε = 0, any K). Open: a
+  core query and an engine reader (the decider is outside `Core.Api`).
+- **Near-identity mixers** (proved, `HyperDepth/NearIdentity.lean`): `near_identity_budget` (Σ q_t ≤ c ⇒ e^c × marginal);
+  `hyper_stack_budget` / `_near_identity` on `Ops.hyperUpdate`; `hyper_stack_lr` (r ≤ −1 − a − s ⇒ budget n H K) and
+  `hyper_stack_lr_sharp` (sign-like steps grow n H K L^(a+r+s+1)). Not read: replacing hyper_residual's
+  "constrain it with g.sinkhorn" refusal needs a mixer-lr desideratum row and a feedback premise for state-dependent
+  mixers (first missing lemma: a producer rule bounding a learned mixer's stream Lipschitz cost).
+- **Sinkhorn** (proved): `potDeriv_osc` and `potDeriv_second_uniform` now run through `Chain.dobrushin` and
+  `contractive_invariant` (SINKHORN_COLUMN_SENSITIVITY re-credited, statement unchanged);
+  `SinkhornSensitivity/EnergyChain.lean` gives the K- and n-uniform Frobenius gain e^B e^(4H)/n of `Ops.sinkhorn`
+  (`sinkhorn_chain_jvp`, `_vjp`, `_delta`), now cited by SINKHORN_STEP_DERIVATIVE's prose. Open: register it as a claim
+  the primitive's delta/backward read (it cannot fold into the one-step identity: import cycle). Leakage is a mass bound
+  δ cannot give (identical rows have δ = 0): `sinkhorn_stack_response` is its depth chain; SINKHORN_STACK_SUP's proof
+  can migrate onto it.
+
 ## L1 — solver
 
 Broadcast gradient replay (`Proofs/Core/Broadcast.lean`): under `meanFree`, the rule evaluator gives the independent
@@ -647,7 +666,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   change channels with requirements and emits, backward, param_activation and their helpers, every kind; claims'
   coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
   by the `rulecheck` exe
-- [x] One source for 44 of 44 kinds in the Lean model (P0.8.2): their rules are rule-language data
+- [x] One source for 46 of 46 kinds in the Lean model (P0.8.2): their rules are rule-language data
   (`tensor_engine/rulelang`, `Primitive.rule_set`) generated into `Rules/Gen.lean` (`python -m tensor_engine.rulelang
   --write`) and run by
   `Rules/Lang.lean`'s `eval`; `Proofs/RuleCheck/GenRules.lean` evaluates their named parts for the per-op proofs.
@@ -3387,7 +3406,7 @@ numbering starts at 2; item 1 is gone):
 
 ### P0.8 Close the gap between the engine and the formalization (2026-10-03 review)
 
-The Lean rule model is generated from the engine's rule sets for 44 of the 44 kinds (P0.8.2; `docs/done.md` "Task 29").
+The Lean rule model is generated from the engine's rule sets for 46 of the 46 kinds (P0.8.2; `docs/done.md` "Task 29").
 
 ### P0.8.1 Coverage gate
 
@@ -3406,7 +3425,7 @@ collected queries and supplemental contexts) and executable protocol-consumption
 
 ### P0.8.2 One source for the rules
 
-44 of 44 kinds generated (`done.md`; formalization.md "Rule-level verification"). Open:
+46 of 46 kinds generated (`done.md`; formalization.md "Rule-level verification"). Open:
 - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`), with one Var per
   attribute size (`block_size`, `kernel_size`, `rows_size`, `copy_axis_size`); generic attribute reads need `OpInfo` to
   carry an attribute map (a protocol change);

@@ -317,7 +317,8 @@ def test_a_weight_reading_its_own_transpose_is_stated_and_breaks_the_clt_reading
     from tensor_engine.model_zoo.models import tied_roundtrip
     assert VANISHING_Z_DOT in derive_for(tied_roundtrip(True), ADAM).stated
     assert VANISHING_Z_DOT not in derive_for(tied_roundtrip(False), ADAM).stated
-    (tied, tied_margin, coherent), (untied, untied_margin, _) = _gain_slope(True), _gain_slope(False)
+    tied, tied_margin, coherent = _gain_slope(True)
+    untied, untied_margin = _gain_slope(False)[:2]
     assert abs(untied) < MLP_SIZES + untied_margin, (untied, untied_margin)
     assert tied - untied > coherent - MLP_SIZES - math.hypot(tied_margin, untied_margin), (tied, untied)
 
@@ -1876,8 +1877,8 @@ def test_one_run_measures_every_selected_step_as_a_run_per_step(kind, monkeypatc
     if kind == "float64 rerun":
         real_smallest, real_resolved = validate.smallest_damped, validate.resolved_roundoff
 
-        def at_roundoff(steps, blocks):     # every parameter's unit 0 at roundoff at the last step
-            sizes, _ = real_smallest(steps, blocks)
+        def at_roundoff(steps, blocks, *null):     # every parameter's unit 0 at roundoff at the last step
+            sizes, _ = real_smallest(steps, blocks, *null)
             return sizes, {name: {0: {len(steps) - 1: validate.AtRoundoff(1e-7)}} for name, units in sizes.items()
                            if units}
 
@@ -2065,7 +2066,7 @@ def test_shared_case_derivation_equals_a_fresh_one_and_follows_every_argument(ar
 # tracking.
 WITHOUT_OWN_CASE = {
     "act", "add", "attend", "bias", "concat", "contract", "expand", "gain", "lerp",
-    "linear", "mul", "norm", "offset", "reshape", "residual", "rope", "scale", "softmax", "stream",
+    "linear", "mul", "norm", "reshape", "residual", "rope", "scale", "softmax", "stream",
     "position_reduce",
 }
 

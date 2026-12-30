@@ -550,11 +550,13 @@ def coherence_crossovers(op: Op, graph: Graph, structure) -> tuple[Crossover, ..
     if structure != rules.Structure.SIGN or not _routed_member(op):
         return ()
     from . import of        # cycle: the registry imports this module
+    from ..defn.matrix import DENSE_POSITIONS
+    from ..rulelang import semantics
     counts = of(op).base_counts(op, graph)
     fan_in = next((c for c in counts if c.input == "fan_in"), None)
     if fan_in is None:
         return ()
-    effective = {"positions": op.attrs.get("positions", ONE), "top": op.attrs["support"],
+    effective = {"positions": semantics.quantity(DENSE_POSITIONS, op), "top": op.attrs["support"],
                  "members": op.attrs["support_over"].size}
     return tuple(crossover.composed(op.output.name, "delta", claim_set.SIGN_UPDATE_COHERENCE, {"fan_in": fan_in.size},
                                     "positions", claim_set.ROUTED_EFFECTIVE_POSITIONS, effective, counts))

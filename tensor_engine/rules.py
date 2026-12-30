@@ -62,6 +62,9 @@ class Channel(Choice):
     # Not a change either: a tensor's deviation from its copies' symmetric point (`copies`), the change rules read on
     # the inputs' and the per-copy parameters' deviations.
     DEVIATION = "deviation"
+    # Emitted in `Channel.DEVIATION` only: the part of a copy deviation along the copies' mean (a per-copy rescaling),
+    # which a reader blind to its output's scale does not see (`copies.projected`).
+    RESCALING = "rescaling"
 
 
 CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP, Channel.PROP_GROWN)

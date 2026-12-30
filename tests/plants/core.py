@@ -103,9 +103,16 @@ def _profile(extra):
         return core.chart_profile(x, False, False)
 
 
+def _zero_floor(shift):
+    """sqrt(x + shift) read on the half-line x >= 0."""
+    from tensor_engine.defn.term import Const, Input, co
+    x = Input((), 0)
+    return core.chart_profile(co("sqrt", co("add", x, Const((), shift)) if shift else x), True, False)
+
+
 def _chart(extra):
     from tensor_engine.defn.term import Input
-    reply = core.ask("chart 1 1 1 x") + extra
+    reply = core.ask("chart 0 0 1 1 1 x") + extra
     with mock.patch.object(core, "ask", return_value=reply):
         return core.chart(Input((), 0), 1)
 
@@ -177,8 +184,11 @@ PLANTS = {
               raises=core.CoreError)),
     "tensor_engine.core:TimeState.__post_init__": Plant(
         lambda: core.TimeState("0 0 0 0 0 0 0 1"), core.TimeState, raises=core.CoreError),
-    "tensor_engine.core:chart_profile": Plant(
-        lambda: _profile(" trailing"), lambda: _profile(""), raises=core.CoreError, core=True),
+    "tensor_engine.core:chart_profile": (
+        Plant(lambda: _profile(" trailing"), lambda: _profile(""), raises=core.CoreError, core=True),
+        # A nonnegative floor's half-line includes zero, where sqrt has no derivative and sqrt(x + 1) has one.
+        Plant(lambda: _zero_floor(0), lambda: _zero_floor(1),
+              fired=lambda reply: reply is None, silent=lambda reply: reply is not None, core=True)),
     "tensor_engine.core:chart": Plant(lambda: _chart(" trailing"), lambda: _chart(""), raises=core.CoreError, core=True),
     "tensor_engine.core:half_line_moments": Plant(
         lambda: _moments("1 3 0 1 0 1 1"), lambda: _moments("1 3 0 1 0 1 1 2"), raises=core.CoreError, core=True),

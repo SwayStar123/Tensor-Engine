@@ -7,7 +7,8 @@ import math
 from dataclasses import dataclass
 
 from .. import core, rules
-from ..assumptions import BOUNDED_LOGITS, Stated
+from .._scalar import real_literal
+from ..assumptions import BOUNDED_LOGITS, STREAM_CONSENSUS, Stated
 from ..claims import SINKHORN_EXECUTED
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
@@ -59,11 +60,6 @@ def projection(x, rows, cols, epsilon):
 
 
 @fact
-def _regularizer(out):
-    return next((t for t in term.walk(out) if isinstance(t, term.Const) and isinstance(t.value, Regularizer)), None)
-
-
-@fact
 def _wire(out, eps):
     """Postorder, references relative to the user. Encode even an unused max eligibility mask."""
     rows, cols = out.labels[-2:]
@@ -102,33 +98,36 @@ class Projection:
 
 
 def read(primitive, op, copies=frozenset()):
-    if len(op.inputs) != 1 or op.param is not None or op.inputs[0].dims != op.output.dims:
-        return None
     d = term_for(primitive, op)
-    if d is None or _regularizer(d.out) is None:
-        return None
-    if not core.available():
-        raise DerivationError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot verify alternating normalisation")
-    return checked(op, d.out, copies)
+    return checked(op, d.out, copies, core.available()) if d is not None else None
 
 
 @dependent
-def checked(op, out, copies=frozenset()):
-    eps_node = _regularizer(out)
-    if eps_node is None or eps_node.labels or eps_node.like is not None or len(out.labels) < 2:
+def checked(op, out, copies, native):
+    eps_node = next((t for t in term.walk(out) if isinstance(t, term.Const) and isinstance(t.value, Regularizer)), None)
+    if eps_node is None:
         return None
+    if not native:
+        raise DerivationError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot verify alternating normalisation")
     binding = eps_node.value
-    rows, cols = out.labels[-2:]
-    if (binding.op is not op or rows == cols or any(a.sort != term.FEATURE or a.packed for a in (rows, cols))
-            or rows.dim.size != cols.dim.size):
-        return None
-    axes = feature_labels(op.output, out.labels)
-    row, col = axes.index(rows), axes.index(cols)
-    eps = op.attrs[binding.key]
-    flags = f"{int(row in copies)} {int(col in copies)}"
-    reply = core.ask(f"alternating {binding.iters} {_number(eps)} {flags} {_wire(out, eps_node)}")
+    pair = out.labels[-2:]
+    if (binding.op is not op or eps_node.labels or eps_node.like is not None or op.param is not None
+            or len(op.inputs) != 1 or any(x.dims != op.output.dims for x in op.inputs) or len(set(pair)) != 2
+            or type(binding.iters) is not int or binding.iters < 1 or not isinstance(binding.key, str)
+            or any(a.sort != term.FEATURE or a.packed or a.dim is None for a in pair)
+            or len({a.dim.size for a in pair}) != 1):
+        raise DerivationError(f"{op.output.name}: malformed alternating regularizer")
+    rows, cols = pair
+    eps = real_literal(op.attrs.get(binding.key), f"{op.output.name}.{binding.key}")
+    try:
+        axes = feature_labels(op.output, out.labels)
+        row, col = axes.index(rows), axes.index(cols)
+        flags = f"{int(row in copies)} {int(col in copies)}"
+        reply = core.ask(f"alternating {binding.iters} {_number(eps)} {flags} {_wire(out, eps_node)}")
+    except (ValueError, core.CoreError) as e:
+        raise DerivationError(f"{op.output.name}: cannot encode the alternating schedule: {e}") from e
     if reply == "_":
-        return None
+        raise DerivationError(f"{op.output.name}: invalid alternating schedule or negative epsilon")
     fixed, uniform = reply
     if fixed == "1" and "eps_zero_column_sums_one" not in SINKHORN_EXECUTED.facts:
         return None
@@ -222,12 +221,22 @@ def mean_retention(n: int, eps: float, iters: int, h: float) -> float | None:
     return root * root if root > 0 and tau + e / x <= root else None
 
 
+@dataclass(frozen=True)
+class EntryFloor:
+    """The executed schedule supplying the uniform gap, under its bounded-logit premises."""
+    iters: int
+    eps: float
+    assumes = (BOUNDED_LOGITS,)
+    premise = STREAM_CONSENSUS
+
+
 def mixing_bound(projection, source, composition_depth):
     from ..primitives.base import MixingBound
     rows = projection.rows
     if source != rows.name:
         return None
     iters, eps = projection.iters, projection.eps
+    gap = EntryFloor(iters, eps)
     scale = None if projection.fixed else eps_scale(composition_depth)
     fixed_size = not rows.size.powers
     reading = ("the matrix size is constant, so its dimension factors are O(1) and "
@@ -237,32 +246,32 @@ def mixing_bound(projection, source, composition_depth):
     text = ("Under bounded logits and 4 exp(8H) eps <= 1, entries are uniformly Theta(1/n), deviations contract "
             "geometrically, and SINKHORN_EXECUTED's defect-sensitivity bound makes the column-defect variation "
             "eps times an iters-fixed function of the logit change "
-            f"(iters={iters}, eps={eps:g}; {reading}; SINKHORN_EXECUTED)")
+            f"(iters={iters}, eps={float(eps):g}; {reading}; SINKHORN_EXECUTED)")
     retention = None if rows.base_size is None else functools.partial(mean_retention, rows.base_size, eps, iters)
     if scale is None:
-        return MixingBound((BOUNDED_LOGITS, Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
-                                   "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)"),),
-                           None, retention=retention)
+        stated = Stated("finite Sinkhorn mixing", text + "; eps = 0 makes the column sums exactly one, "
+                        "so a change of the mixing annihilates copies (claims.FIXED_SUM_ANNIHILATION)")
+        return MixingBound((stated,), None, retention=retention, gap=gap)
     stated = Stated("finite Sinkhorn mixing with eps", text + f"; the numeric eps has scale {scale}")
     defect = mono_max(rules._present(SINKHORN_EXECUTED, eps=scale, change=ONE) if fixed_size else [ONE])
-    return MixingBound((BOUNDED_LOGITS, stated, _leakage(rows, iters, eps, scale)), defect, retention=retention)
+    return MixingBound((stated, _leakage(rows, iters, eps, scale)), defect, retention=retention, gap=gap)
 
 
 def _leakage(rows, iters, eps, scale) -> Stated:
     """The consensus part's per-block retention under the column eps-defect: exact for identical copies (a
     copy-constant stream), a leading-order reading with disagreement. Proved special cases, which do not discharge
-    it: for every iters the column sums are at most ``bound``; for iters >= 2 the cap n/(n+eps) holds for every
-    logit (SINKHORN_LEAKAGE) and SINKHORN_STACK_SUP gives the write-free collapse (the "only if"); the
+    it: for every iters the column sums are at most ``bound``; for iters >= 2 the cap 1/(1 + eps/n + eps^2) holds for
+    every logit (SINKHORN_LEAKAGE) and SINKHORN_STACK_SUP gives the write-free collapse (the "only if"); the
     leading-order reading with disagreement is not proved."""
     n = rows.base_size
-    bound = "1 - eps/(n(1+n eps)+eps)" if n is None else f"{1 - eps / (n * (1 + n * eps) + eps):.12g}"
-    cap = bound if iters == 1 else "n/(n+eps) (SINKHORN_LEAKAGE)"
+    bound = "1 - eps/(n(1+n eps)+eps)" if n is None else f"{float(1 - eps / (n * (1 + n * eps) + eps)):.12g}"
+    cap = bound if iters == 1 else "1/(1 + eps/n + eps^2) (SINKHORN_LEAKAGE)"
     bounds = "" if iters == 1 else f"; at most {bound} for every iters"
     size = "" if n is None else f", n={n}"
     text = (f"under bounded sinkhorn logits, per block the consensus of identical copies (a copy-constant stream; "
             f"with disagreement at leading order) keeps between 1 - eps/(m+eps) and "
             f"{cap} (m >= 1/(4 exp(8H)) the pre-final column-sum floor, SINKHORN_EXECUTED; iters={iters}, "
-            f"eps={eps:g}{size}{bounds}), ~ 1 - eps near a doubly stochastic mixing (m ~ 1). Over L blocks the "
+            f"eps={float(eps):g}{size}{bounds}), ~ 1 - eps near a doubly stochastic mixing (m ~ 1). Over L blocks the "
             "loss is <= eta if 4 exp(8H) L eps <= eta (L eps <= eta at m ~ 1) and only if cap^L >= 1 - eta")
     if scale.powers:
         tail = "; the transfer keeps eps times the composed depth fixed: the loss is a fixed factor, not vanishing"

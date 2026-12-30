@@ -82,7 +82,7 @@ from .errors import DerivationError, FrontendError
 from .read_log import REGISTRIES, Reads, kind_of
 from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, Unscaled, check, entries, links, qualified,
                             rounds_power_law)
-from .exponents import ONE, Envelope, Mono, joint, moved
+from .exponents import ONE, Envelope, Mono, joint, moved, same_type
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      VARYING_READS, Recorded, Written, attribute, call_key, identity_root, node_argument, op_key,
@@ -569,7 +569,7 @@ def _replayed_equal(value, recorded, resize: str | None) -> bool:
     if isinstance(recorded, (tuple, list)):
         return isinstance(value, (tuple, list)) and len(value) == len(recorded) and all(
             _replayed_equal(v, r, resize) for v, r in zip(value, recorded))
-    return type(value) is type(recorded) and value == recorded
+    return same_type(value, recorded) and value == recorded
 
 
 def _certificate_inputs(n) -> list:
@@ -4885,6 +4885,10 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
     raise FrontendError(f"{node.name}: unsupported permutation operation {name}")
 
 
+class _ReplayRequired(ValueError):
+    """A stand-in's extent depends on something other than a model input axis."""
+
+
 class _Builder:
     def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, outside, rotary, redraw,
                  carried, pretrained=None, objective=None, targets=(), read_log: Reads | None = None):
@@ -7060,7 +7064,9 @@ class _Builder:
         if mask.dtype == torch.bool:
             visible = mask if true_means_visible else ~mask
         elif mask.is_floating_point():
-            if torch.all((mask == 0) | (mask == float("-inf"))):
+            if mask.element_size() < 4:  # CPU lacks FP8 isneginf; binary32 represents the narrower formats exactly.
+                mask = mask.float()
+            if torch.all((mask == 0) | torch.isneginf(mask)):
                 visible = mask == 0
             elif torch.isfinite(mask).all():
                 raise FrontendError(f"{n.name}: finite additive attention bias needs a fixed-table score rule")
@@ -7871,7 +7877,13 @@ class _Builder:
             valued = _ancestors(nodes, through=lambda n: n not in given, inputs=_certificate_inputs)
             frontier = {*given, *(m for n in valued for m in n.all_input_nodes if m not in valued)}
             for extent, role, size, resize in steps:
-                stand_ins = {m.name: x for m in frontier if (x := self.stand_in(k, m, role, size, bases)) is not None}
+                stand_ins, missing = {}, []
+                for m in frontier:
+                    try:
+                        if (x := self.stand_in(k, m, role, size, bases)) is not None:
+                            stand_ins[m.name] = x
+                    except _ReplayRequired as reason:
+                        missing.append(f"{m.name} needs {reason}")
                 replayed = valued | _ancestors([m for m in frontier if m.name not in stand_ins])
                 stand_ins.update((m.name, self.stand_in(k, m, role, size, bases)) for m in replayed
                                  if m.op == "placeholder" and m.name not in stand_ins)
@@ -7879,9 +7891,10 @@ class _Builder:
                 try:
                     values = _replay(self.gms[k], replayed, [*nodes, *given], record, stand_ins, drew)
                 except Exception as error:     # noqa: BLE001 - torch's reason, named
+                    detail = f" (no stand-in: {', '.join(missing)})" if missing else ""
                     raise FrontendError(f"{what}: {outs[0].name if outs else shaped[0].name} could not be replayed at "
                                         f"other batch and position extents ({type(error).__name__}: {error}), so it "
-                                        "is not certified free of them") from None
+                                        f"is not certified free of them{detail}") from None
                 if drew & reads:
                     raise FrontendError(f"{what}: {outs[0].name} is computed from a random draw: one sample of it "
                                         "would be baked in as a constant")
@@ -7893,7 +7906,7 @@ class _Builder:
         traced value at the inputs' batch extent, and its position axes at their runtime extent expression evaluated
         at the inputs' resized extents; only batch and position axes are resized); None where the traced value does not
         give each axis's recorded extent (a position axis with no runtime lineage included) or another axis carries a
-        runtime extent lineage."""
+        runtime extent lineage. A non-input leaf requires replay of the actual computation."""
         x = self.records[k][m.name]
         if not isinstance(x, torch.Tensor):
             return None
@@ -7910,26 +7923,23 @@ class _Builder:
 
         def extent(expression, resized: bool) -> int:
             def leaf(e):
-                if not (isinstance(e, tuple) and e[0] == "input"):
-                    raise ValueError(e)
-                name = self.traced.integer_inputs.get(e[1], e[1])
+                name = self.traced.integer_inputs.get(e[1], e[1]) if isinstance(e, tuple) and e[0] == "input" else None
+                if name not in inputs or resized and name not in self.layouts:
+                    raise _ReplayRequired(e)
                 n = self.records[k][inputs[name].name].shape[e[2]]
                 return size(n) if resized and LAYOUT_ROLES.get(self.layouts[name][e[2]]) == role else n
             return count_value(expression, leaf)
 
         sizes = {}
         for j, axis in enumerate(value.axes):
-            try:
-                if axis.role not in ("batch", "pos") and read_at_runtime(axis.runtime_position):
-                    return None
-                if axis.role == "batch" and (axis.merged is not None or batch != {x.shape[j]}) \
-                        or axis.role == "pos" and (axis.runtime_position is None
-                                                   or extent(axis.runtime_position, False) != x.shape[j]):
-                    return None
-                if role is not None and axis.role == role:
-                    sizes[j] = size(x.shape[j]) if role == "batch" else extent(axis.runtime_position, True)
-            except (KeyError, ValueError, TypeError):      # a leaf other than a model input's axis
+            if axis.role not in ("batch", "pos") and read_at_runtime(axis.runtime_position):
                 return None
+            if axis.role == "batch" and (axis.merged is not None or batch != {x.shape[j]}) \
+                    or axis.role == "pos" and (axis.runtime_position is None
+                                               or extent(axis.runtime_position, False) != x.shape[j]):
+                return None
+            if role is not None and axis.role == role:
+                sizes[j] = size(x.shape[j]) if role == "batch" else extent(axis.runtime_position, True)
         return _resized(x.detach().clone(), sizes)
 
     def spatial_pad(self, n, x: Value) -> Value:
@@ -10241,8 +10251,8 @@ class _Builder:
 
     def copy_extents(self, n) -> dict[int, str]:
         """Certificate for the sizes of copy / broadcast ``n`` (`COPIES`), whatever their spelling: they read no model
-        input's values (`value_free`), and with them replayed and its source sized at each step (`replays`; a source
-        the replayed sizes do not fit, e.g. literal ones, as recorded) each output axis keeps its recorded extent,
+        input's values (`value_free`), and with them replayed and its source sized at each step (`replays`), the call
+        must succeed on that source: substituting its record could hide a literal size. Each output axis keeps its extent,
         carries that of the source axis it aligns with (from the end), or follows the inputs' batch extent exactly
         (n -> 2n + 1 and n - 1) or their position extents alone. Returns the latter axes (from the end) with their
         role, "batch" or "pos", which the traced value must give them (`check_copy_roles`); refuses naming the axis
@@ -10261,16 +10271,13 @@ class _Builder:
             node, record = self.groups[n.name][k], self.records[k]
             replayed = {**record, **{self.groups[m.name][k].name: value for m, value in zip(inputs, values)}}
             operand = self.groups[source.name][k]
-            for x in (values[-1], record[operand.name]):
-                try:
-                    shape = _recorded_call(node, replayed, [operand], x).shape
-                    shapes.setdefault(k, {}).setdefault(extent, []).append((shape, x.shape))
-                    break
-                except Exception:      # noqa: BLE001 - the next source, or the refusal below
-                    continue
-            else:
+            x = values[-1]
+            try:
+                shape = _recorded_call(node, replayed, [operand], x).shape
+            except (RuntimeError, IndexError, TypeError, ValueError) as error:
                 raise FrontendError(f"{what}: {n.name} could not be replayed at other batch and position extents, so "
-                                    "its sizes are not certified free of them")
+                                    f"its sizes are not certified free of them ({error})") from error
+            shapes.setdefault(k, {}).setdefault(extent, []).append((shape, x.shape))
         roles = {}
         for steps in shapes.values():
             [(out, src)] = steps[""]

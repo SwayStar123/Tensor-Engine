@@ -149,6 +149,8 @@ RECORDS = {
         "exchange_certificates", "uncertified_exchanges", "carried_reads", "met", "deduplicated",
         "conventions", "eps_unsettled", "face_readings", "refusal_only_attainment", "refuted_premises",
         "row_regimes",      # the regimes each row's rule logged, which `_premises_by_rule` places premises on
+        "op_stated",        # the derived premises each op's rows logged, what `stated_at` reports
+        "attained_compared",    # the tensors whose desideratum rows compare attained change terms (`lazy` reads)
         "contract"},     # read by parameterize into each `Rule.contract`, which the consumers execute
 }
 

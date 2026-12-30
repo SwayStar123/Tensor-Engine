@@ -17,6 +17,7 @@ rank), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
+import math
 import operator
 import os
 import sys
@@ -132,6 +133,12 @@ def request(text: str) -> str:
 def ask(text: str) -> str:
     """The core's answer to ``text``; its refusal raises, named by the request's op."""
     return decode_reply(text, request(text))
+
+
+def chain_memory(count: Mono, factors) -> Scale:
+    """min(count, each factor's horizon) (`Core/Memory.lean`); ``factors``: (kind, Mono) pairs, "gap" or "horizon"."""
+    words = " ".join(f"{kind} {_mono(m)}" for kind, m in factors)
+    return decode(ask(f"chain.memory {_mono(count)} {len(factors)} {words}"))
 
 
 def family_powers(size) -> str:
@@ -965,10 +972,9 @@ def _chart_nodes(expr):
             source = key
             wire.append("x")
         elif isinstance(x, Const) and x.table is None and type(x.value) in (float, int, Fraction):
-            try:
-                wire.extend(("q", _fraction(Fraction(x.value))))
-            except (ValueError, OverflowError):
+            if isinstance(x.value, float) and not math.isfinite(x.value):
                 return None
+            wire.extend(("q", _fraction(Fraction(x.value))))
         elif isinstance(x, Co) and x.attr is None and x.fn.isidentifier():
             wire.extend(("f", x.fn, str(len(x.args)), *(str(ids[a]) for a in x.args)))
         else:
@@ -1062,14 +1068,14 @@ def chart_profile(out, positive, negative, rounded=None):
     return result, slots[-1]
 
 
-@verified(lambda expr, s: None)
-def chart(expr, s) -> Chart | None:
-    """The core's analytic witness (`Core/Chart.lean`: tail and germ interval polynomials) for one real input. No
-    probabilistic transfer or float-rounding guarantee."""
+@verified(lambda expr, s, side=None: None)
+def chart(expr, s, side=None) -> Chart | None:
+    """The core's analytic witness (`Core/Chart.lean`: tail and germ interval polynomials) for one real input,
+    on its half-line for side ±1. No probabilistic transfer or float-rounding guarantee."""
     nodes = _chart_nodes(expr)
     if nodes is None:
         return None
-    answer = ask(f"chart {_fraction(Fraction(s))} {nodes}")
+    answer = ask(f"chart {int(side == 1)} {int(side == -1)} {_fraction(Fraction(s))} {nodes}")
     if answer == "_":
         return None
     tokens = iter(answer.split())

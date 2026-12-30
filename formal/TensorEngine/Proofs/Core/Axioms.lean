@@ -13,11 +13,13 @@ import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.DepthCert
 import TensorEngine.Proofs.Core.DepthWitness
+import TensorEngine.Proofs.Core.Dobrushin
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.InitMoment
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
+import TensorEngine.Proofs.Core.Memory
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NetsorGrad
@@ -29,6 +31,7 @@ import TensorEngine.Proofs.Core.NormGroup
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Premised
+import TensorEngine.Proofs.Core.Premises
 import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadPremises
@@ -102,10 +105,15 @@ namespace TensorEngine.Core
 #print axioms InitMoment.budget_sound
 #print axioms Alternating.check_sound
 #print axioms Term.Canonical.equivalent_sound
+#print axioms Dobrushin.check_sound
+#print axioms Dobrushin.checkExp_sound
+#print axioms Dobrushin.chain_memory
+#print axioms Dobrushin.sinkhorn_floor
 #print axioms Degree.ray_sound
 #print axioms Degree.exact_sound
 #print axioms Degree.floor_sound
 #print axioms Degree.eval_agrees
+#print axioms Memory.memory_sound
 #print axioms Premises.apart_sound
 #print axioms Premises.disjoint_reads
 #print axioms Premises.scan_sound
@@ -121,6 +129,7 @@ namespace TensorEngine.Core
 #print axioms Premises.consumed_sound
 #print axioms Copy.support_sound
 #print axioms Copy.permute_sound
+#print axioms Copy.jointlySymmetric_sound
 #print axioms Copy.anchor_sound
 #print axioms Copy.contrast_zero
 #print axioms Fold.decide_sound
@@ -207,7 +216,6 @@ namespace TensorEngine.Core
 #print axioms Chart.action_sound
 #print axioms ContextReads.run_sound
 #print axioms Chart.profile_sound
-#print axioms Chart.derivative_sound
 #print axioms Chart.localSlope_sound
 #print axioms Chart.reflection
 #print axioms ScalarMap.multiple_sound

@@ -1325,8 +1325,8 @@ def test_a_modules_damped_row_dropping_different_units_at_roundoff_is_undetermin
         widths.append(model.w.out_features)
         return model
 
-    def smallest(steps, blocks):
-        sizes, _ = real(steps, blocks)
+    def smallest(steps, blocks, *null):
+        sizes, _ = real(steps, blocks, *null)
         drop = widths[-1] == widths[0]
         return ({name: units + [math.inf if drop else units[0] / 2] for name, units in sizes.items()},
                 {name: {len(units): {0: validate.AtRoundoff(1e-7)}} if drop else {} for name, units in sizes.items()})

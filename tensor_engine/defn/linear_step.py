@@ -13,8 +13,9 @@ import math
 from dataclasses import fields, replace
 from fractions import Fraction
 
+from .._scalar import matches_ratio
 from ..activations import ACTIVATIONS
-from ..exponents import Mono
+from ..exponents import Mono, same_type
 from .. import measurable
 from . import diff
 from .mask import Inverted
@@ -119,7 +120,7 @@ def _same(a, b) -> bool:
     """Whether two terms, or their fields, are structurally equal."""
     if a is b:
         return True
-    if type(a) is not type(b):
+    if not same_type(a, b):
         return False
     if isinstance(a, Term):
         return all(_same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a))
@@ -233,13 +234,15 @@ def _peel(t: Term, op, ctx) -> tuple[float, Term] | None:
 def _through(rule, factors):
     """``rule`` of an op's linear forms of its inputs as a rule of the inputs: each input's gradient is its form's times
     |c| (``factors``: the adjoint's constants, None for a gradient that does not flow)."""
-    if all(c == 1.0 for c in factors):
+    if all(matches_ratio(c, 1) for c in factors):
         return rule
     from ..step_constants import scaled
 
+    pullback = rule.backward
+
     def backward(g):
         return tuple(replace(s, rms=0.0, abs_mean=0.0, kurt=0.0) if c is None else scaled(s, abs(c))
-                     for s, c in zip(rule.backward(g), factors))
+                     for s, c in zip(pullback(g), factors))
     return replace(rule, backward=backward)
 
 
@@ -255,7 +258,7 @@ def _parameter_gradient(d, op, xs, sc, labels, reference):
         return None         # a leading position axis: the uses `sc.uses` and K count are not those of its copies
     c, factor = read
     if factor is None:
-        if c != 1.0 or reference is None:
+        if not matches_ratio(c, 1) or reference is None:
             return None
         x, dense = reference, False
     elif (form := _form(factor, op, sc.ctx)) is not None and set(factor.labels) == set(labels) and c * form[1] != 0:
@@ -332,21 +335,18 @@ def _product(t, adjoint, op, xs, sc):
     return _through(rule, [factors[i], factors[j]])
 
 
-def _registered(fn: str) -> bool:
-    try:
-        ACTIVATIONS[fn]
-    except (KeyError, ValueError):
-        return False
-    return True
-
-
 def _pointwise(t, adjoint, op, xs, sc):
     """The `StepRule` of y = f(L), a registered scalar function (`activations.ACTIVATIONS`, a family member's key
     included) of a linear form of the op's one input over the output's labels, the adjoint the seed times the form's
     constant times f's partial; None for any other term."""
     from ..step_constants import pointwise_rule, signed
-    if not (isinstance(t, Co) and t.attr is None and len(t.args) == 1 and len(xs) == 1 and _registered(t.fn)
-            and _alike(t.args[0], t) and (form := _form(t.args[0], op, sc.ctx)) is not None):
+    from ..step_transport import refused
+    if not (isinstance(t, Co) and t.attr is None and len(t.args) == 1 and len(xs) == 1):
+        return None
+    activation = ACTIVATIONS.probe(t.fn)
+    if isinstance(activation, str):
+        raise refused(op, activation)
+    if activation is None or not _alike(t.args[0], t) or (form := _form(t.args[0], op, sc.ctx)) is None:
         return None
     i, c = form
     d = adjoint.get(i)
@@ -357,7 +357,7 @@ def _pointwise(t, adjoint, op, xs, sc):
 
 def _masked(t, adjoint, op, xs, sc):
     """The `StepRule` of y = m L, m a `mask.Inverted` draw (keep probability 1 / E m^2 from the law) and L a linear form of
-    the op's one input, in either order; the identity where it never drops (eval mode); None for any other term."""
+    the op's one input, in either order; the identity at unit represented second moment; None for any other term."""
     from ..step_constants import StepRule, mask_rule, signed
     if not (isinstance(t, Co) and t.fn == "mul" and len(t.args) == 2 and len(xs) == 1):
         return None
@@ -374,7 +374,7 @@ def _masked(t, adjoint, op, xs, sc):
         return None
     x = signed(xs[i], c)
     mean, second = m.law.moments(sc.ctx)
-    rule = (StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True) if second == 1.0
+    rule = (StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True) if matches_ratio(second, 1)
             else mask_rule(sc, op, x, mean * mean / second, _alike(m, t)))
     return _through(rule, [None if d is None else factor])
 

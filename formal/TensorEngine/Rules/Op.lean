@@ -107,6 +107,7 @@ structure OpInfo where
   slots : List String := []          -- attrs["slots"], in input order
   memory : Option Exp := none        -- attrs.get("memory")
   erase : Bool := false              -- attrs.get("erase")
+  nearIdentity : Bool := false       -- attrs.get("near_identity"): a hyper-residual mixing of a table plus a learned part
   copyAxis : String := ""            -- attrs["copy_axis"].name: the dim an op records as its copy axis ("": none)
   copyAxisSize : Option Exp := none  -- attrs["copy_axis"].size
   fixedSums : List Bool := []        -- per input: its producer fixes its sums over the copy axis (`Primitive.fixed_sums`)

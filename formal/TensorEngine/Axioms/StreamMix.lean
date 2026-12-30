@@ -25,6 +25,8 @@ namespace TensorEngine
 #print axioms fixed_sum_annihilation_scaling_holds
 #print axioms hyper_stream_deviation_identity_holds
 #print axioms hyper_stream_deviation_scaling_holds
+#print axioms hyper_deviation_sum_identity_holds
+#print axioms hyper_deviation_sum_scaling_holds
 #print axioms column_substochastic_transport_identity_holds
 #print axioms column_substochastic_transport_scaling_holds
 #print axioms hyper_depth_bound_identity_holds

@@ -493,12 +493,33 @@ def _leaky_relu(slope: float) -> Activation:
 class _Registry(dict):
     """Name -> `Activation`; a key ``"<family>@<value>"`` is that family's member at ``value`` (`key`)."""
 
+    def _selection(self, name: str) -> tuple[Parameter, float] | None:
+        family, separator, value = name.partition("@")
+        parameter = self[family].parameter if separator and family in self else None
+        if parameter is None:
+            return None
+        v = float(value)
+        return (parameter, v) if parameter.low < v < parameter.high else None
+
     def __missing__(self, name: str) -> Activation:
-        family, _, value = name.partition("@")
-        parameter = self[family].parameter if value and dict.__contains__(self, family) else None
-        if parameter is None or not parameter.low < float(value) < parameter.high:
+        choice = self._selection(name)
+        if choice is None:
             raise KeyError(name)
-        return parameter.member(float(value))
+        parameter, value = choice
+        return parameter.member(value)
+
+    def probe(self, name: str) -> Activation | str | None:
+        """The registration, None for a nonmember, or the parse error for a malformed family option."""
+        if name in self:
+            return self[name]
+        try:
+            choice = self._selection(name)
+        except ValueError as error:  # malformed numeric option
+            return f"{name}: {error}"
+        if choice is None:
+            return None
+        parameter, value = choice
+        return parameter.member(value)
 
 
 def _parameter(fn: str, options: dict):
@@ -534,7 +555,7 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
     return fn, {parameter.option: value}
 
 
-ACTIVATIONS: dict[str, Activation] = _Registry({
+ACTIVATIONS = _Registry({
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",),
                            monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
                            derivative=IDENTITY.derivative(), gaussian=IDENTITY,
