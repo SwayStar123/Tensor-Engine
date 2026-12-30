@@ -295,14 +295,14 @@ lemma outerPL_ofPair {Fs Gs : OuterFns c.B} (hF : OuterPL Fs) (hG : OuterPL Gs) 
   cases k
   by_cases h0 : a.val % 3 = 0
   · obtain ⟨L, hL⟩ := hF t (bT c a) (bT c a).isLt
-    refine ⟨L, ?_⟩
+    refine ⟨L, fun x x' => ?_⟩
     simp only [ofPair, h0, ↓reduceIte]
-    exact hL
+    exact hL x x'
   by_cases h2 : a.val % 3 = 2
   · obtain ⟨L, hL⟩ := hG t (bT c a) (bT c a).isLt
-    refine ⟨L * |(c.B : ℝ)|, ?_⟩
+    refine ⟨L * |(c.B : ℝ)|, fun x x' => ?_⟩
     simp only [ofPair, h0, h2, ↓reduceIte]
-    exact pl_mul hL _
+    exact pl_mul hL _ x x'
   · exact ⟨0, fun x x' => by simp [ofPair, h0, h2]⟩
 
 end TensorEngine.Programs.AdamBatch.AsNet

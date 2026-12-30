@@ -304,6 +304,13 @@ lemma pl_ext {t : ℕ} {f : (Fin (t * (net c e).oP ()) → ℝ) → ℝ} {L : �
   have hn : ‖(ext a : Fin (t * (net c e).oP ()) → ℝ) - ext b‖ = ‖a - b‖ := norm_ext (a - b)
   simpa only [pow_zero, mul_one, hn] using this
 
+omit hc hdb hl hde hk in
+lemma pl_own {t : ℕ} {g : (Fin t → ℝ) → ℝ} {L : ℝ} (h : PseudoLipschitz g L 0) :
+    PseudoLipschitz (fun x : Fin (t * (net c e).oP ()) → ℝ => g (own x)) L 0 := fun x x' => by
+  have := h (own x) (own x')
+  have hn : ‖own x - own x'‖ = ‖x - x'‖ := (norm_ext (c := c) (e := e) (own x - own x')).symm
+  simpa only [pow_zero, mul_one, hn] using this
+
 omit hk in
 /-- **The limit outer functions are Lipschitz.** -/
 theorem outerPL_star : AdamMlp.OuterPL (Fstar c T) ∧ AdamMlp.OuterPL (Gstar c T) := by
@@ -327,7 +334,35 @@ theorem outerPL_star : AdamMlp.OuterPL (Fstar c T) ∧ AdamMlp.OuterPL (Gstar c 
 
 end Limit
 
+/-- The net's outer functions of a Lipschitz pair are Lipschitz. -/
+lemma outerPL_ofPair {Fs Gs : OuterFns} (hF : AdamMlp.OuterPL Fs) (hG : AdamMlp.OuterPL Gs) :
+    (net c e).OuterPL (ofPair Fs Gs) := fun a k t => by
+  cases k
+  obtain ⟨LF, hLF⟩ := hF t
+  obtain ⟨LG, hLG⟩ := hG t
+  cases a
+  all_goals first
+    | exact ⟨LF, pl_own hLF⟩
+    | exact ⟨LG, pl_own hLG⟩
+    | exact ⟨0, fun x x' => by simp [ofPair]⟩
+
 end AsNet
+
+section Ideal
+
+variable {c : Cfg}
+
+/-- **The ideal program's inputs are jointly pseudo-Lipschitz** in (moments, row): the net's
+    (`AdamNet.Net.jointPL_idealPhi`, act' the step-free expression `fnE act' (var 0)`). -/
+theorem jointPL_idealPhi (hc : Reg c) {Fs Gs : OuterFns} (hF : AdamMlp.OuterPL Fs) (hG : AdamMlp.OuterPL Gs) :
+    JointPL (idealPhi c Fs Gs) := by
+  have hreg : (net c (NonSmooth.fnE c.dact (.var 0))).Reg := net_reg hc.regA hc.dactB
+    (AdamMlp.lipWF_fnE hc.dact) (fun i => by fin_cases i; exact trivial) (fun _ => rfl)
+  have hφ : (net c (NonSmooth.fnE c.dact (.var 0))).idealPhi (ofPair Fs Gs) = idealPhi c Fs Gs :=
+    funext (idealPhi_ab (fun _ => rfl) Fs Gs)
+  exact hφ ▸ AdamNet.Net.jointPL_idealPhi hreg (outerPL_ofPair hF hG)
+
+end Ideal
 
 /-! ### The network -/
 
