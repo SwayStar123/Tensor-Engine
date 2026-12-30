@@ -78,9 +78,12 @@ def Solved.stepRead (s : Solved) (rs : List Replay) (solve : List Source) (gain 
     (t := lazyThunk s.cert rs) : List String × List String × Bool :=
   s.relabelled gain (pinReads s.cert s.splits k) (readsOf s.cert rs solve k s.splits t)
 
-/-- Every coefficient of the solve uncertified by `why` (`Cert.trust`). -/
+/-- Every coefficient of the solve uncertified by `why` (`Cert.trust`), with every row rejected and no use read
+    independent or through the master theorem. -/
 def Solved.blocked (s : Solved) (why : Rejection) : Solved :=
-  { s with steps := s.steps.map fun (t, _) => (t, some why), ubs := s.ubs.map fun _ => some why,
+  { s with cert := { s.cert with indep := [], limit := { why := why.text, gradWhy := why.text } },
+           rejected := s.rejected.map fun _ => some why, lift := { why := why.text },
+           steps := s.steps.map fun (t, _) => (t, some why), ubs := s.ubs.map fun _ => some why,
            pins := s.pins.map fun (i, _) => (i, .error why), pointFault := some why }
 
 /-- The solve, every coefficient uncertified where it carries a no-safe trusted value (`Cert.trust`). -/
@@ -102,7 +105,7 @@ def report (s : Solved) (coefs : List String → List String := id) : List Strin
   let t := lazyThunk s.cert rs
   let solve := s.solve rs
   let gain := s.gain rs solve t
-  s.lines (covered s.cert rs) (fun k => s.stepRead rs solve gain k t)
+  s.lines (if s.cert.trust.isSome then [] else covered s.cert rs) (fun k => s.stepRead rs solve gain k t)
     (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j s.splits t)) ++
     coefs (coefReport s solve)
 
@@ -164,6 +167,10 @@ def relaxedAnswer (text : String) : Except String String := do
       | .require calls => some s!"{r.bound} {form} require {nats calls}"
       | _ => Option.none))
   return "\nsolve\n".intercalate blocks
+
+/-! The engine's hint requests read the wire as sent (`Trust.Reading`'s default): their replies only choose which
+    premises the engine states, and a check decides each discharge again on its own reading (`Cert.discharged`), so
+    none feeds a verdict. -/
 
 /-- The overlap decision (`Core/Overlap.lean`) of a bound graph's `op`, `stream` and `var` lines: `<output> <P^1/2's
     exponent|_> <collision|_>` for each average it decides, `<output> <Gram's P^1/2|_> _` for each pairwise

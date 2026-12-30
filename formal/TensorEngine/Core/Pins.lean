@@ -155,6 +155,7 @@ def Solved.lines (s : Solved) (covered : List String)
     | .error e => [s!"pin {i} uncertified: {Protocol.pctEncode e.text}", blocker i e.family]
   head :: s!"assume {Protocol.pctEncode assume}" :: c.stated.map (s!"stated {Protocol.pctEncode ·}") ++
     c.statedAt.map (fun (p, out) => s!"stated {Protocol.pctEncode p} {Protocol.pctEncode out}") ++
-    c.declared.map (s!"stated {Protocol.pctEncode ·}") ++ s!"indep {encode indep}" :: limits ++ s!"covered {encode covered}" :: rejected ++ steps ++ ubs ++ pins
+    c.declared.map (s!"stated {Protocol.pctEncode ·}") ++ s!"indep {encode indep}" :: limits ++
+    s!"covered {encode covered}" :: rejected ++ steps ++ ubs ++ pins
 
 end TensorEngine.Core.Cert

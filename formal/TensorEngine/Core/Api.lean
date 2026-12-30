@@ -36,9 +36,10 @@ def call (request : String) : String :=
     | "product" :: lines => Cert.productAnswer ("\n".intercalate lines)
     | "witness" :: certificate => Witness.answer ("\n".intercalate certificate)
     | "solver" :: data => SolverData.answer ("\n".intercalate data)
-    | first :: certificate => match first.dropPrefix? "cert-whatif " with
-      | some families => Cert.answer ("\n".intercalate certificate) (families.toString.splitOn "|")
-      | Option.none => query request
+    | first :: certificate => match first.dropPrefix? "cert-whatif ", first.dropPrefix? "witness-whatif " with
+      | some families, _ => Cert.answer ("\n".intercalate certificate) (families.toString.splitOn "|")
+      | _, some families => Witness.answer ("\n".intercalate certificate) (families.toString.splitOn "|")
+      | Option.none, Option.none => query request
     | [] => query request
   match reply with
   | .ok answer => "ok " ++ answer

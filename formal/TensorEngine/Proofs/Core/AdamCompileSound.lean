@@ -21,7 +21,7 @@ private def dense (a b : String) (i o : String) :=
      i ++ " 2 1 " ++ o ++ " 3 5 _ p _ f _")
 
 private def param (name divisor powers : String) :=
-  " factor=1 adUse=1 groups=0 law=gaussian execTranspose=0 tokenCount=2 tokenPowers=1 adGroup=1:1/10:1" ++
+  " factor=1 adUse=1 groups=0 law=gaussian store=normal execTranspose=0 tokenCount=2 tokenPowers=1 adGroup=1:1/10:1" ++
   " adBase=2:1/5:1/2:1/20 adGauge=2:1/2:" ++ divisor ++
   " adPowers=" ++ powers ++ " adInit=normal adDecay=1/10 adBetas=9/10:19/20 adStep=adam:1:1:1:0 pname=" ++ name
 

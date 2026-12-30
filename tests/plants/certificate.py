@@ -281,14 +281,20 @@ def _emitted_term(report) -> bool:
         and str(_emitted().variables[int(found[2])]).startswith("Dlocal[")
 
 
-def _op(field: str, value: str, accept: frozenset = certificate.DECIDED, op: int = 0, omit: str = ""):
+def undrawn(line: str) -> str:
+    """An op line with its parameter's stored law a non-draw (orthogonal) one, and the law the certificate reads of it."""
+    return line.replace(" store=normal ", " store=orthogonal ").replace(" law=gaussian ", " law=undrawn ")
+
+
+def _op(field: str, value: str, accept: frozenset = certificate.DECIDED, op: int = 0, omit: str = "", edit=None):
     """Mlp's certificate with the premises its rows rest on stated (`UNSTATED`) and op ``op``'s ``field`` at ``value``
-    (in the strict check no desideratum enabled), checked as a derivation whose bound lines these are."""
-    def edit(line: str) -> str:
+    (or edited by ``edit``; in the strict check no desideratum enabled), checked as a derivation whose bound lines
+    these are."""
+    def edited(line: str) -> str:
         if line.startswith(f"op {op} "):
-            return re.sub(rf" {field}=\S+", f" {field}={value}", line)
+            return edit(line) if edit else re.sub(rf" {field}=\S+", f" {field}={value}", line)
         return line.replace("ds=non_lazy|", "ds=") if line.startswith("assume ") and not accept else line
-    lines = [edit(line) for line in _lines() if line != f"stated {quote(omit, safe='')}"]
+    lines = [edited(line) for line in _lines() if line != f"stated {quote(omit, safe='')}"]
     return _checked(lines + [f"stated {quote(p, safe='')}" for p in UNSTATED], accept, rebound=True)
 
 
@@ -707,20 +713,32 @@ def _names(family: str):
     return lambda r: family in {f for f, _ in (*r.blockers.values(), *r.step_blockers.values())}
 
 
-def _ignored(planted: bool) -> certificate.Report:
-    """mlp's certificate, W_in's output ``planted`` ignored by the loss (`ign=1`, false: a no-safe trusted value), with
-    each trusted key the clean one carries read as sent."""
+def _budgeted(planted: bool) -> certificate.Report:
+    """mlp's certificate, W_in's own-change budget ``planted`` off one (`budget=width:-1`, a no-safe trusted value),
+    with each trusted key the clean one's checks name read as sent."""
     e = _emitted()
-    lines = [line.replace(" ign=0 ", " ign=1 ") if planted and " out=W_in " in line else line
+    lines = [line.replace(" budget=1 ", " budget=width:-1 ") if planted and " out=W_in " in line else line
              for line in e.text.split("\n")]
     assert not planted or lines != e.text.split("\n")
     return certificate.check([certificate.rebound(e, lines)], _trusting([e], ""))[0]
 
 
+def _termless(forged: bool) -> certificate.Report:
+    """mlp's certificate, W_in's term ``forged`` away with its gradient flow left at its absent spelling (no `sends`,
+    no `live`: no edge, no use), with each other trusted key the forgery's checks name read as sent."""
+    e = _emitted()
+    forgery = certificate.rebound(e, [re.sub(r" prog=\S+", "", line) if " out=W_in " in line else line
+                                      for line in e.text.split("\n")])
+    assert forgery.text != e.text
+    return certificate.check([forgery if forged else e], _trusting([forgery], "trusted sends"))[0]
+
+
 def _every(family: str):
-    """A reading: every coefficient uncertified, each by ``family``."""
+    """A reading: every coefficient uncertified, each by ``family``, every row rejected and no use read independent,
+    covered or through the master theorem."""
     return lambda r: all(v.startswith("uncertified") for v in r.verdicts.values()) and \
-        {f for f, _ in r.blockers.values()} == {family}
+        {f for f, _ in r.blockers.values()} == {family} and r.rows[0] == 0 and r.indep == r.covered == () and \
+        all(names == () for names, _, _ in r.limit.values())
 
 
 def _held_selection(value: str) -> certificate.Report:
@@ -1068,9 +1086,19 @@ PLANTS = {
               silent=_clean_chain, core=True),
         Plant(lambda: _checked(_lines() + _of(_lines(), "step ")[:1]), _clean, raises=core.CoreError,
               silent=_clean_chain, core=True),
-        # `Core/Trust.lean`: a key the table does not classify is refused
+        # `Core/Trust.lean`: a key the table does not classify is refused, a line kind too
         Plant(lambda: _checked([line.replace("op 0 ", "op 0 unclassified=1 ", 1) for line in _lines()], rebound=True),
               _clean, raises=core.CoreError, silent=_clean_chain, core=True),
+        Plant(lambda: _checked(_lines() + ["unclassified 0"], rebound=True), _clean, raises=core.CoreError,
+              silent=_clean_chain, core=True),
+        # a term-less op sends one slot per input; a law not its stored law's (nor an engine zero) is refused
+        Plant(lambda: _checked([re.sub(r" prog=\S+", " sends=1;1 live=1", line) if " out=W_in " in line else line
+                                for line in _lines()], rebound=True),
+              lambda: _checked([re.sub(r" prog=\S+", " sends=1 live=1", line) if " out=W_in " in line else line
+                                for line in _lines()], rebound=True), raises=core.CoreError, core=True),
+        Plant(lambda: _checked([line.replace(" law=gaussian ", " law=const ") if " out=W_in " in line else line
+                                for line in _lines()], rebound=True), _clean, raises=core.CoreError,
+              silent=_clean_chain, core=True),
         # hole 3: no premise justification
         Plant(lambda: _checked([re.sub("^why .*", "why premise what-if", line, count=1) for line in _lines()]),
               _clean, raises=core.CoreError, silent=_clean_chain, core=True),
@@ -1227,7 +1255,7 @@ PLANTS = {
               fired=_uncertified(CLEAN, "an unknown in exact"), silent=_certified(CLEAN), core=True),
         # hole 9: a decided read names its decider (W_in's init coherence, not a draw the core reads CLT); a premise
         # stated and decided is rejected where read
-        Plant(lambda: _op("store", "orthogonal", frozenset()), lambda: _op("store", "normal", frozenset()),
+        Plant(lambda: _op("", "", frozenset(), edit=undrawn), lambda: _op("store", "normal", frozenset()),
               fired=_uncertified("sigma[W_in]", "init coherence"),
               silent=lambda r: "init coherence" not in _verdict(r, "sigma[W_in]"), core=True),
         # lookup input is the core's, from the bound encodings (`Core/Lookup.lean`): rows built on a lookup do not
@@ -1358,9 +1386,12 @@ PLANTS = {
         # `Core/Trust.lean`: a trusted key off its safe value, false, names the coefficients only it certifies
         Plant(lambda: _unsplit(True), lambda: _unsplit(False), fired=_names("trusted split"),
               silent=lambda r: not _names("trusted split")(r), core=True),
-        # a no-safe trusted value (the loss ignores W_in's output, false) leaves every coefficient uncertified
-        Plant(lambda: _ignored(True), lambda: _ignored(False), fired=_every("trusted ign"), silent=_certified(CLEAN),
-              core=True),
+        # a no-safe trusted value (W_in's budget, false) leaves every coefficient uncertified, no use read past it
+        Plant(lambda: _budgeted(True), lambda: _budgeted(False), fired=_every("trusted budget"),
+              silent=_certified(CLEAN), core=True),
+        # a term-less op's gradient flow at its absent spelling (no edge, no use) is a claim too
+        Plant(lambda: _termless(True), lambda: _termless(False), fired=_every("trusted sends"),
+              silent=lambda r: not _names("trusted sends")(r), core=True),
         # a declared value is a stated premise of what it certifies
         Plant(lambda: _held_selection("1"), lambda: _held_selection("0"),
               fired=lambda r: "declared hs=1" in r.stated and _certified(CLEAN)(r),

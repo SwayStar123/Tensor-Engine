@@ -55,6 +55,33 @@ def test_clean_certifies_the_derivations_exponents():
 
 
 @needs_core
+def test_the_witness_reads_as_the_strict_check_does():
+    """`witness` reads the certificate as the strict check does (`Core/Trust.lean`): a no-safe trusted value the check
+    blocks every coefficient on leaves `accepted` false, naming it."""
+    _, emitted = _emitted()
+    lines = [line.replace(" budget=1 ", " budget=width:-1 ", 1) if " out=W_in " in line else line
+             for line in emitted.text.split("\n")]
+    reply = core.ask("witness\n" + "\n".join(lines)).split("\n")
+    assert reply[0].startswith("accepted false: W_in: budget=width:-1 is a Python analysis"), reply
+
+
+@needs_core
+def test_the_hint_requests_feed_no_verdict():
+    """The overlap, moment, product and pass requests read the wire as sent: their replies only choose the premises
+    the engine states, and the check decides each discharge on its own reading (`Cert.discharged`). An engine told
+    the core shows orthogonal addends at every bias leaves the premise unstated, and the check refuses it there."""
+    biases = {"b_in", "b_h1", "b_out"}
+    with mock.patch.object(core, "moment_facts", lambda lines: dict.fromkeys(biases, "orthogonal addends")):
+        _, (told,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM))
+    assert not any(line.startswith("stated orthogonal%20addends") for line in told.text.split("\n"))
+    sent, = certificate.check([told], certificate.TRUSTED)
+    clean, = certificate.check([_emitted()[1]], certificate.TRUSTED)
+    certified = {v for v, verdict in sent.verdicts.items() if verdict == "certified"}
+    assert certified < {v for v, verdict in clean.verdicts.items() if verdict == "certified"}
+    assert any("orthogonal addends" in why for why in sent.rejected.values()), sent.rejected
+
+
+@needs_core
 def test_the_strict_check_names_the_trusted_keys_a_verdict_rests_on_and_accepting_them_restores_it():
     """`Core/Trust.lean`: mlp's exponents certify only with Python's analyses read as sent (`TRUSTED`); the strict check
     names a `trusted <key>` family at each (its first substituted key), and accepting the families it names, in turn
@@ -93,7 +120,7 @@ def test_a_transformer_certifies_with_a_norms_exact_minimum_and_a_trained_witnes
     assert sent.steps["grad", "W_q1"] == "certified"
     # Plant: `W_q`'s draw marked not sign-symmetric attains no witness, so the member premise it stood in for is needed.
     member = assumptions.nondegenerate_read("scores0", "probs0", 0, "input").name
-    planted = replace(e, text="\n".join(line.replace(" store=normal ", " store=orthogonal ")
+    planted = replace(e, text="\n".join(plants.undrawn(line)
                                         if " out=W_q0 " in line else line
                                         for line in e.text.splitlines()))
     assert planted.text != e.text
@@ -851,8 +878,7 @@ def _with_fields(lines, out, **fields):
 
 
 @needs_core
-@pytest.mark.parametrize("fault", [lambda line: line.replace(" store=normal ", " store=orthogonal ")
-                                   if " out=W_k " in line else line],
+@pytest.mark.parametrize("fault", [lambda line: plants.undrawn(line) if " out=W_k " in line else line],
                          ids=["no draw"])
 def test_the_core_decides_the_contraction_product_law_from_the_graph(fault):
     """`Product.decide`: attention_block's scores contract two maps of one norm's output by distinct draws, so its read
@@ -869,9 +895,9 @@ def test_a_known_value_side_parameter_is_no_draw_to_be_independent_of():
     """`Product.Op.unknown` (`unk`): a side op whose parameter value is known at init (zero, constant) is skipped, so
     the product law is shown without a draw; the same op with an unknown non-draw value is refused."""
     lines = plants._attention().text.split("\n")
-    known = _with_fields(lines, "W_k", store="const")
+    known = _with_fields(lines, "W_k", store="const", law="const")
     assert known != lines and not _product_law_refused(known)
-    assert _product_law_refused(_with_fields(lines, "W_k", store="orthogonal"))
+    assert _product_law_refused(_with_fields(lines, "W_k", store="orthogonal", law="undrawn"))
 def test_the_cores_limit_route_names_are_the_engines():
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/CertData.lean").read_text(encoding="utf-8")
     names = {key: re.search(rf'def {key} : String := "([^"]+)"', source).group(1)
@@ -906,7 +932,7 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     report, = certificate.check([e], certificate.TRUSTED)
     assert report.limit["forward"] == (("W_h1", "b_h1"), None, "")
     # the init deciders read the zero-init biases as 0 (`Prog.atInit`) and accept the program
-    reply = core.ask("witness\n" + e.text).split("\n")
+    reply = core.ask("witness-whatif trusted\n" + e.text).split("\n")
     assert {"gaussFwd true", "unshared true", "kinkFree true"} <= set(reply), reply
     assert not set(report.limit["forward"][0]) & set(report.indep)
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
@@ -953,7 +979,9 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
     e, = plants._classes(certificate.emit(lambda: derive_for(_norm_net(), ADAM))[1])
 
     def limit(law):
-        lines = [line.replace(" law=const ", f" law={law} ", 1) if line.startswith("op 2 ") else line
+        store = {"const": "const", "gaussian": "normal", "undrawn": "orthogonal"}[law]
+        lines = [line.replace(" law=const ", f" law={law} ", 1).replace(" store=const ", f" store={store} ", 1)
+                 if line.startswith("op 2 ") else line
                  for line in e.text.split("\n")]
         bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
         return certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)],
@@ -1635,7 +1663,7 @@ def test_moments_do_not_waive_the_joined_volume(role):
 @pytest.mark.parametrize("out", ["W_q", "W_v"])
 def test_an_undrawn_projection_fails_before_the_dot_or_average(out):
     e = _frozen_heads()
-    lines = [line.replace(" store=normal ", " store=orthogonal ") if f" out={out} " in line else line
+    lines = [plants.undrawn(line) if f" out={out} " in line else line
              for line in e.text.splitlines()]
     assert lines != e.text.splitlines()
     assert "reads init coherence (Assumptions.init_coherent), decided by the engine" in _head_gradient(certificate.rebound(e, lines))
@@ -2144,13 +2172,16 @@ def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd(graph, re
     """Non-vacuity of `EndToEnd.end_to_end` (row W of `docs/research/end_to_end.md`): the core's witness deciders, sound
     by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. The relu MLP's
     certificate carries relu ops on the gradient path, which the compiler writes as the relu VJPs `kinkFree` and
-    `kinkFresh` inspect. Fails, not skips, without the core."""
+    `kinkFresh` inspect, read as sent (`witness-whatif trusted`: a what-if, which accepts nothing); the strict reading
+    (`Core/Trust.lean`) certifies no coefficient, so it accepts nothing either. Fails, not skips, without the core."""
     emitted, = plants._classes(certificate.emit(lambda: derive_for(graph(), SGD))[1])
     assert relu == any(" kind=act fn=relu " in line for line in emitted.text.split("\n") if line.startswith("op "))
-    reply = core.ask("witness\n" + emitted.text)
-    names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
-             "fwdFresh", "gateFresh", "unshared", "kinkFree", "kinkFresh")
-    assert reply.split("\n") == [f"{name} true" for name in names], reply
+    unaccepted = "accepted false: a coefficient is not strictly certified"
+    assert core.ask("witness\n" + emitted.text).split("\n")[0] == unaccepted
+    reply = core.ask("witness-whatif trusted\n" + emitted.text)
+    names = ("ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk", "fwdFresh",
+             "gateFresh", "unshared", "kinkFree", "kinkFresh")
+    assert reply.split("\n") == [unaccepted, *(f"{name} true" for name in names)], reply
 
 
 @needs_core
@@ -2166,11 +2197,12 @@ def test_an_input_read_through_storage_labels_leaves_its_axes_unplaced():
 
 def test_the_training_check_trains_the_readout_bias():
     """`trainCheck` takes zero-init hidden biases (`b_in`, `b_h1`) and the readout bias (`Prog.rbias`, a program
-    parameter by the term's structure): mlp2_relu SGD's witness holds in full. Fails, not skips, without the core."""
+    parameter by the term's structure): mlp2_relu SGD's witness, read as sent, holds but for `accepted` (a what-if).
+    Fails, not skips, without the core."""
     emitted, = plants._classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))[1])
-    reply = core.ask("witness\n" + emitted.text).split("\n")
+    reply = core.ask("witness-whatif trusted\n" + emitted.text).split("\n")
     assert "compiles true" in reply, reply
-    assert all(line.endswith(" true") for line in reply if line), reply
+    assert all(line.endswith(" true") for line in reply[1:] if line), reply
 
 
 @pytest.mark.parametrize("out, edit, why", [
@@ -2186,7 +2218,7 @@ def test_compile_refuses_a_readout_bias_it_cannot_train(out, edit, why):
     lines = [edit(line) if line.startswith("op ") and f" out={out} " in line else line
              for line in emitted.text.split("\n")]
     assert lines != emitted.text.split("\n")
-    reply = core.ask("witness\n" + "\n".join(lines)).split("\n")
+    reply = core.ask("witness-whatif trusted\n" + "\n".join(lines)).split("\n")
     assert f"compiles false: {why}" in reply, reply
 
 
