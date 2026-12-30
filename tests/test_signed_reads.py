@@ -944,7 +944,8 @@ def test_feedback_survives_a_cancelled_direct_path(stack, diagnostic, monkeypatc
         assert "live false:" in core.ask("witness\n" + without.text)
     w = model.params[model.key("W", 0)]
     grad, = torch.autograd.grad(v.sum(), w)
-    assert len(tape["step"]) == 3 and grad.abs().min() > 0
+    assert len(tape["step"]) == 3
+    torch.testing.assert_close(grad, torch.full_like(grad, 4 / 3 if stack else 4))
     assert "W" not in onset.untrained(g) and "W" in onset.gradient_reach(g)[1]
     assert r.grad["W"] is not None and r.params["W"].grad is not None and rules["W"].lr is not None
     if not diagnostic:
@@ -994,6 +995,49 @@ def test_gather_table_rank_cannot_hide_a_varying_coordinate():
         assert ("x" in onset.loss_ignored(g)) == solve.position_reads(g)[0][x].unread == (not grad.any())
 
 
+def test_typed_position_tables_are_indices_not_masks():
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 3, d)
+    a = torch.arange(9.).reshape(1, 3, 3).requires_grad_()
+    mask = torch.ones(3, dtype=torch.uint8)
+    with pytest.warns(UserWarning, match="uint8"):
+        all_rows = a[:, mask]
+        grad, = torch.autograd.grad(all_rows.sum(), a)
+    assert torch.equal(a, all_rows) and (grad == 1).all()
+    for bad in (mask, torch.empty(0)):
+        with pytest.raises(ValueError, match="one-dimensional|mask"):
+            g.slice(x, (d,), "bad", position_index=(1, bad))
+    ids = mask.long()
+    y = g.slice(x, (d,), "take", position_index=(1, ids))
+    g.loss(y, MSE)
+    model = GraphModel(g, None, {}, Shape({"d": 3}, {}, {}))
+    (picked,), _ = model(None, inputs={"x": a})
+    grad, = torch.autograd.grad(picked.sum(), a)
+    assert torch.equal(picked, a[:, ids]) and grad[0, :, 0].tolist() == [0., 3., 0.]
+
+
+def test_a_reverse_slice_executes_the_map_the_signed_reader_uses():
+    from tensor_engine.defn.signed_reads import zero_values
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 3, d)
+    pick = 1, slice(None, None, -1)
+    first = g.slice(x, (d,), "first", position_index=pick)
+    second = g.slice(first, (d,), "second", position_index=pick)
+    out = g.add(x, g.scale(second, Mono(), base_factor=-1))
+    g.loss(out, MSE)
+    a = torch.arange(9.).reshape(1, 3, 3).requires_grad_()
+    model = GraphModel(g, None, {}, Shape({"d": 3}, {}, {}))
+    (value,), tape = model(None, inputs={"x": a}, record=True)
+    grad, = torch.autograd.grad(value.sum(), a)
+    assert torch.equal(tape["first"][0], a.flip(1)) and not value.any() and not grad.any()
+    assert x in cancelled(g).tensors and out.name in zero_values(g)
+
+
 @pytest.mark.parametrize("normalise", [False, True])
 def test_mask_sentinel_is_not_a_real_zero(normalise):
     g = Graph()
@@ -1014,7 +1058,11 @@ def test_mask_sentinel_is_not_a_real_zero(normalise):
     assert (not grad.any()) if normalise else grad.isnan().any()
     if not normalise:
         dead = cancelled(g)
-        assert not {v, g.tensors["other"], s} & dead.tensors and v.producer not in dead.uses
+        live = {b, v, g.tensors["other"], s}
+        assert not live & dead.tensors and v.producer not in dead.uses
+        assert not {t.name for t in live} & onset.loss_ignored(g)
+        positions, _ = solve.position_reads(g)
+        assert not any(positions[t].unread for t in live)
     assert ("V" in r.unstepped) == normalise
 
 
@@ -1053,6 +1101,10 @@ def test_forward_annihilation_also_removes_the_downstream_update(mode, monkeypat
         monkeypatch.setattr(core, "_LIB", None)
         with rule_memo.scope(fresh=True):
             assert not zero_values(g) and not cancelled(g).tensors
+            with pytest.warns(CoreUnavailableWarning):
+                fallback = derive_for(g, ADAM)
+            assert core.UNAVAILABLE in fallback.stated and "W.weight" not in fallback.unstepped
+            assert parameterize(fallback, ADAM)["W.weight"].lr is not None
 
 
 @pytest.mark.parametrize("third", [False, True])

@@ -464,6 +464,7 @@ RESHAPE_PLANTS = {
         lambda ids: term.Gat(term.P, term.P, ids), ((0, 1),), [(((0, 1),),), ((1.5,),)]),
     "tensor_engine.primitives.reshape:Reshape.slice": guards(_sliced, ((1, 0),), [
         (0,), (slice(0, 1),), ([1],), ((1, ((0, 1),)),), ((1, [1.5]),), ((1, np.empty((0, 3), dtype=int)),),
+        ((1, torch.ones(3, dtype=torch.uint8)),), ((1, torch.empty(0)),),
         ((1, True),), ((1, [True, False, True, False]),), ((1, [True, 2]),),
         ((1, np.array([True, False, True, False])),), ((1, torch.tensor([True, False, True, False])),)]),
     "tensor_engine.primitives.reshape:Reshape.reshape": guards(_reshaped, (0, (1, 0)), [(1,), (0, (0, 0))]),
