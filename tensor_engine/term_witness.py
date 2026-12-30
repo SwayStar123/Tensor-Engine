@@ -1,0 +1,181 @@
+"""Term witnesses: each op's executed kernel at one seeded generic point, for the core's term-vs-kernel differential
+(`Core/TermBind.lean`). The graph runs once as a float64 `GraphModel` at small extents (`liveness.executed`: every
+growing dim 2, each stream one block), every parameter redrawn from a seeded standard normal (no zero or constant start
+hides a term's parameter), so each op's inputs are a seeded generic point of what it reads in the model (an input a
+softmax makes positive stays positive). Per op with a valued term, its kernel (`Primitive.run`, the code
+`GraphModel.execute` runs) is rerun forward and `torch.autograd.grad` backward at a seeded cotangent; the interpreter
+(`defn/run.py`) only lays the tensors out over the term's labels and supplies the context leaves (factor, buffers,
+tables, draws), never a compared value. A witness line carries the label extents of both projections (`vt`, `prog`),
+their context leaves, the inputs, parameter, output and gradients; why an op has none is returned instead."""
+from __future__ import annotations
+
+import math
+import struct
+from dataclasses import dataclass, replace
+
+import torch
+
+from . import primitives
+from .defn import reads, scalar, term
+from .defn.run import _Interpreter
+from .defn.memo import term_for
+from .liveness import executed
+
+LEAVES = (term.Fac, term.Buf, term.Const, term.Pred, term.Draw, term.Param)   # what the interpreter's context supplies
+SIZE = 2        # every growing dim's witness extent: the least at which no label is a singleton
+SEED = 0
+
+
+@dataclass(frozen=True)
+class Witness:
+    """One op's witness, each tensor flat (row-major) over its node's labels in wire order."""
+    vt_extents: tuple[int, ...]
+    vt_leaves: tuple            # (node, value) of each `vt` node of a context leaf class (`LEAVES`)
+    prog_extents: tuple[int, ...]
+    prog_leaves: tuple          # the same of the `prog` program's nodes
+    xs: tuple                   # each input (None: the term reads it nowhere)
+    w: torch.Tensor | None
+    y: torch.Tensor
+    dy: torch.Tensor
+    dxs: tuple
+    dw: torch.Tensor | None
+
+
+class Unwitnessed(ValueError):
+    """Why an op has no witness."""
+
+
+def _hex(t: torch.Tensor) -> str:
+    return ",".join(struct.pack(">d", v).hex() for v in t.reshape(-1).tolist()) or "-"
+
+
+def _tensors(ts) -> str:
+    return ";".join("_" if t is None else _hex(t) for t in ts) or "-"
+
+
+def _pairs(ps) -> str:
+    return ";".join(f"{n}:{_hex(t)}" for n, t in ps) or "-"
+
+
+def line(i: int, w: Witness) -> str:
+    """The witness's certificate line (`Core/TermBind.lean`'s `wit`)."""
+    fields = {"ve": ";".join(map(str, w.vt_extents)) or "-", "vl": _pairs(w.vt_leaves),
+              "pe": ";".join(map(str, w.prog_extents)) or "-", "pl": _pairs(w.prog_leaves),
+              "x": _tensors(w.xs), "w": "_" if w.w is None else _hex(w.w), "y": _hex(w.y), "dy": _hex(w.dy),
+              "dx": _tensors(w.dxs), "dw": "_" if w.dw is None else _hex(w.dw)}
+    return f"wit {i} " + " ".join(f"{k}={v}" for k, v in fields.items())
+
+
+def _physical(labels) -> list:
+    """The wire's physical labels: each packed label unpacked."""
+    return [u for lab in labels for u in lab.packed or (lab,)]
+
+
+def _laid(value, labels) -> torch.Tensor:
+    """``value`` (an interpreter `_Value`) flat over ``labels`` in order, each holding its axes in place."""
+    starts, k = {}, 0
+    for lab, n in value.axes:
+        starts[lab] = (k, n)
+        k += n
+    if set(starts) != set(labels) or k != value.tensor.dim():
+        raise Unwitnessed(f"its value's axes {[lab.name for lab, _ in value.axes]} are not its labels")
+    order = [a for lab in labels for a in range(starts[lab][0], starts[lab][0] + starts[lab][1])]
+    return value.tensor.detach().permute(order).reshape(-1)
+
+
+def _extents(interp, nodes, labels, physical: bool) -> tuple[int, ...]:
+    """Each label's extent over the nodes holding it (a packed label: the product of its axes; ``physical``: per axis)."""
+    seen = {}
+    for t in nodes:
+        v = interp.value(t)
+        k = 0
+        for lab, n in v.axes:
+            sizes = v.tensor.shape[k:k + n]
+            k += n
+            parts = lab.packed or (lab,)
+            if physical and len(parts) == n:
+                for u, s in zip(parts, sizes):
+                    seen.setdefault(u, set()).add(s)
+            elif physical:
+                raise Unwitnessed(f"label {lab.name} holds {n} axes")
+            else:
+                seen.setdefault(lab, set()).add(math.prod(sizes))
+    if any(len(s) > 1 for s in seen.values()):
+        raise Unwitnessed("a label broadcast from a singleton")
+    if any(lab not in seen for lab in labels):
+        raise Unwitnessed("a label no node holds")
+    return tuple(next(iter(seen[lab])) for lab in labels)
+
+
+def valued(op) -> tuple | None:
+    """``op``'s valued term's wire and labels (`reads.valued`, the certificate's `vt`); none without a term or for one
+    with storage labels, which the wire has no sort for."""
+    defn = term_for(primitives.of(op), op)
+    if defn is None or any(lab.sort == term.STORAGE for t in term.walk(defn.out) for lab in t.labels):
+        return None
+    return reads.valued(op, defn)
+
+
+def _witness(op, xs, w, ctx, seed: int) -> Witness:
+    defn = term_for(primitives.of(op), op)
+    wire_labels = valued(op)[1]
+    nodes = term.walk(defn.out)
+    leaves = [x.detach().clone().requires_grad_() for x in xs]
+    w = None if w is None else w.detach().clone().requires_grad_()
+    torch.manual_seed(seed)
+    y = primitives.of(op).run(op, leaves, w, ctx)
+    dy = torch.randn(y.shape, dtype=torch.float64, generator=torch.Generator().manual_seed(seed))
+    sources = leaves + ([] if w is None else [w])
+    grads = torch.autograd.grad(y, sources, dy, allow_unused=True) if y.requires_grad else [None] * len(sources)
+    grads = [torch.zeros_like(s) if g is None else g for s, g in zip(sources, grads)]
+    torch.manual_seed(seed)     # the draws the kernel made, replayed
+    interp = _Interpreter(op, [x.detach() for x in xs], None if w is None else w.detach(), ctx)
+    for t in nodes:
+        interp.value(t)
+    if tuple(interp.value(defn.out).tensor.shape) != tuple(y.shape):
+        raise Unwitnessed("its term's output is not laid out as its kernel's")
+    vt_extents = _extents(interp, nodes, wire_labels, True)
+    vt_leaves = tuple((n, _laid(interp.value(t), _physical(t.labels))) for n, t in enumerate(nodes)
+                      if isinstance(t, LEAVES))
+    prog_nodes, _, prog_ids = scalar.program(op, defn)
+    for t in prog_nodes:
+        interp.value(t)
+    prog_extents = _extents(interp, prog_nodes, list(prog_ids), False)
+    prog_leaves = tuple((n, _laid(interp.value(t), t.labels)) for n, t in enumerate(prog_nodes) if isinstance(t, LEAVES))
+    inputs = {t.index for t in nodes if isinstance(t, term.Input)}
+    return Witness(vt_extents, vt_leaves, prog_extents, prog_leaves,
+                   tuple(x.detach().reshape(-1) if k in inputs else None for k, x in enumerate(xs)),
+                   None if w is None else w.detach().reshape(-1), _laid(_root(interp, defn, y), _physical(
+                       defn.out.labels)), _laid(_root(interp, defn, dy), _physical(defn.out.labels)),
+                   tuple(g.reshape(-1) for g in grads[:len(xs)]), None if w is None else grads[-1].reshape(-1))
+
+
+def _root(interp, defn, tensor):
+    """``tensor`` (laid out as the kernel's output) with the term root's axes."""
+    v = interp.value(defn.out)
+    return type(v)(tensor, v.axes)
+
+
+def witnesses(graph, buffers=None) -> dict[str, Witness | str]:
+    """Each op with a valued term (by output name): its witness, or why it has none."""
+    model, inputs = executed(graph, size=SIZE, depth=1, buffers=buffers)
+    gen = torch.Generator().manual_seed(SEED)
+    with torch.no_grad():
+        for key in model.params.keys():
+            p = model.params[key]
+            p.copy_(torch.randn(p.shape, dtype=p.dtype, generator=gen))
+    model.tape = []
+    with torch.no_grad():
+        model(None, inputs=inputs)
+    tape, model.tape = model.tape, None
+    out = {}
+    for op, layer, xs, _ in tape:
+        if op.output.name in out or valued(op) is None:
+            continue
+        w = None if op.param is None else model.used_parameter(op, layer)
+        ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
+        try:
+            out[op.output.name] = _witness(op, xs, w, ctx, SEED + len(out))
+        except (Unwitnessed, NotImplementedError, RuntimeError, ValueError) as e:
+            out[op.output.name] = str(e)
+    return out
