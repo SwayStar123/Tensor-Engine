@@ -1,6 +1,6 @@
 """The rules the engine derives for the frontier replicas (no training), per optimizer: Adam (muP gauge), Muon, HyperP,
 and the models' own published optimizer assignments rendered as engine optimizers (`geometry.MOONLIGHT`: RMS-matched
-Muon + AdamW as Moonlight / Kimi K2-K3; `geometry.DEEPSEEK_V41`: RMS-matched Muon + the Sinkhorn-balanced update +
+Muon + AdamW as Moonlight / Kimi K2; `geometry.BLOCK_UNIT_RMS`: Kimi K3's Per-Head Muon; `geometry.DEEPSEEK_V41`: RMS-matched Muon + the Sinkhorn-balanced update +
 AdamW). The published *hyperparameters* (one global lr, no width / depth / expert exponents, init std 0.006 or
 unknown) are references compared in docs/findings.md, never inputs.
 
@@ -18,12 +18,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 
 from tensor_engine import ADAM, DUAL, MUON, derive_for
 from tensor_engine.frontend import trace
-from tensor_engine.geometry import DEEPSEEK_V41, HYPERP, MOONLIGHT, PRESETS
+from tensor_engine.geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41, HYPERP, MOONLIGHT, PRESETS
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import format_table, parameterize
 
 OPTIMIZERS = {"adam": ADAM, "muon": MUON, "dual": DUAL, "hyperp": HYPERP, "moonlight": MOONLIGHT,
-              "deepseek_v41": DEEPSEEK_V41}
+              "block_unit_rms": BLOCK_UNIT_RMS, "deepseek_v41": DEEPSEEK_V41}
 
 
 def cases():
@@ -35,7 +35,7 @@ def cases():
         ("deepseek_v4", "hyperp"),
         ("deepseek_v41_headwise", "deepseek_v41"),
         ("kimi_k3", "hyperp"),
-        ("kimi_k3", "moonlight"),
+        ("kimi_k3", "block_unit_rms"),
     ]
 
 

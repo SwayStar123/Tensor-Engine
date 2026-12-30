@@ -52,7 +52,7 @@ FROZEN_RULES = GOLDEN / "execution_rules.json"
 REPLICA_GOLDENS = (("deepseek_v41", "adam"), ("deepseek_v41", "muon"), ("deepseek_v41", "dual"),
                    ("deepseek_v41_headwise", "deepseek_v41"),
                    ("kimi_k3", "adam"), ("kimi_k3", "muon"), ("kimi_k3", "dual"), ("kimi_k3", "hyperp"),
-                   ("kimi_k3", "moonlight"))
+                   ("kimi_k3", "block_unit_rms"))
 
 
 def derivation_shards() -> dict:
