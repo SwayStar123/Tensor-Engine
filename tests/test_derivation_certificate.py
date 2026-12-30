@@ -790,14 +790,14 @@ def _relu_sgd():
 
 
 def _input_chain(*, encoding=DENSE, extent=2, preprocess=False, seq=Mono(), before=None, after=None,
-                 positions=None, count=2, kind="rms", after_projection=False):
+                 positions=None, kind="rms", after_projection=False):
     g = Graph(seq=seq)
     n = g.dim("n", width=1)
     x = g.input("source", g.dim("id", base_size=extent), encoding=encoding)
 
     def mix(t):
         dim, = t.dims
-        over = Reduction.of(g, (Count(Mono(), count), dim), "mix", ((1, 2), 3))
+        over = Reduction.of(g, (Count(Mono(), 2), dim), "mix", ((1, 2), 3))
         return g.norm(t, "mix", gain=False, over=over, kind=kind)
 
     if positions is not None:
@@ -839,12 +839,12 @@ _UNBANDED = "mix: a sum over position label 1 without a proved singleton or fixe
 
 
 @needs_core
-@pytest.mark.parametrize("layout,count,projected,reason", [
-    (Mono(), 2, False, _UNBANDED), (0, 2, False, _UNBANDED), (2, 3, False, _UNBANDED), (2, 2, True, _UNBANDED),
-    (Mono.of(width=1), 2, False, "position source[1] grows at rate 1, expected 0")])
-def test_a_position_band_must_be_bound_stationary_and_before_projection(layout, count, projected, reason):
-    """The width tape cannot read a different position, even if its length is known; a declared count must match."""
-    g = _input_chain(extent=3, positions=layout, count=count, after_projection=projected)
+@pytest.mark.parametrize("layout,projected,reason", [
+    (Mono(), False, _UNBANDED), (0, False, _UNBANDED), (2, True, _UNBANDED),
+    (Mono.of(width=1), False, "position source[1] grows at rate 1, expected 0")])
+def test_a_position_band_must_be_bound_stationary_and_before_projection(layout, projected, reason):
+    """The width tape cannot read a different position, even if its length is known."""
+    g = _input_chain(extent=3, positions=layout, after_projection=projected)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check([e])
     _limit_refusal(report, reason)

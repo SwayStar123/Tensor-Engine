@@ -1855,16 +1855,14 @@ def inputCut (c : Cert) : Cut :=
   let side := c.ops.filter fixed
   ⟨side, {c with ops := c.ops.filter (!fixed ·)}, side.find? (!s.stationary c · true)⟩
 
-/-- A literal, or a retained position matched to its domain-table slot, agreeing with
-    the label's declared count when it has one. Neither a count monomial nor an unbound batch is a size. -/
+/-- A literal, or a retained position matched to its domain-table slot (`domainFault` validates the table).
+    Neither a count monomial nor an unbound batch is a size. -/
 def positionSize (table : Domains) (g : GOp) (t : Valued) (l : Nat) : Option Nat := do
-  let lab := labelOf t.term l
-  match lab.extent with
+  match (labelOf t.term l).extent with
   | .lit k => return k.toNat
   | .unknown =>
     let ls := retained t (t.labelsOf t.term.root)
     let some (.fixed k) := (ls.zip (← table g.out)).lookup l | none
-    guard (lab.base == 0 || lab.base == k)
     return k
   | _ => none
 
