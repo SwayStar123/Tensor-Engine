@@ -4585,9 +4585,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     _state_eps_damped(d, size_eps(d, optimizer, damped, other))
     if not d.unsettled:
         _steps_hold(d, optimizer)
-    from .onset import alignment_params, gradient_rests, interval_params, onset
+    from .onset import alignment_params, gradient_rests, interval_params, onset, zero_gradient_steps
     zero = [name for name, value in (init or {}).items() if value == "zero" and name in graph.params]
-    on = onset(graph, zero)             # with the graph's zero inits (`onset.zero_params`)
+    on = onset(graph, zero, stepping=zero_gradient_steps(graph, optimizer, geometry))
     # an exact-zero gradient a normaliser reads (`ZERO_PRODUCTS`), whether or not coupled decay moves the parameter
     updates, cancels = on.update, on.block_null
     # a residue ~u acts only through an update not linear in the gradient (`Optimizer.gradient_linear`); SGD moves it ~u lr
@@ -5355,7 +5355,9 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         assumptions, pruned = _without_pruned(full, graph, assumptions)
     init = _stepped_init(full, stepped, init)
     with _certifying(), scoped(init):     # every step reading the zero set: its own (`provenance.zero_set`)
-        derivation = _derive(graph, assumptions, init_independent_of, init, limits=limits)
+        from .onset import zero_gradient_steps
+        stepping = zero_gradient_steps(graph, optimizer, param_geometry(graph)) if optimizer is not None else ()
+        derivation = _derive(graph, assumptions, init_independent_of, init, limits=limits, stepping=stepping)
         derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
         for name in (n for n, why in invariant.items() if not why):     # cut by the structure alone: nothing stated
             decide(derivation, GRADIENT_CUT_PARAMETER, Decision.DERIVED,
@@ -5544,7 +5546,7 @@ def _refresh(graph: Graph) -> None:
 
 
 def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
-            init: dict[str, Mono | str] | None, start: Propagation | None = None, *, limits=()) -> Derivation:
+            init: dict[str, Mono | str] | None, start: Propagation | None = None, *, limits=(), stepping=()) -> Derivation:
     """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
     is solved with (`_derived_propagation`, from ``start``). ``graph`` is refreshed (`unstepped_graph`)."""
     _check_admitted(graph, frozenset(name for name, value in (init or {}).items() if value == "zero"))
@@ -5560,7 +5562,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
         if a.propagation not in cheap:
             # The final pass reads only the uncoupled result's propagation, even after a restart.
             cheap[a.propagation] = _ShareStep.from_derivation(
-                _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False))
+                _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, False, stepping=stepping))
         return cheap[a.propagation]
 
     def implied(d: Derivation | _ShareStep) -> Propagation:      # the held retry revisits the cheap steps
@@ -5570,7 +5572,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
         return _derived_propagation(
             assumptions, step, start,
             final=lambda a: _derive_with(graph, a, init_independent_of, init, assumptions, pretrained, True,
-                                         hold_inits, limits=limits),
+                                         hold_inits, limits=limits, stepping=stepping),
             floated=None if hold_inits else lambda d: d.floated_inits, implied=implied)
     with rule_memo.scope(), built_ceilings():         # one memo and one record of refused budgets for both attempts
         _check_gradient_free_rays(graph)
@@ -5726,7 +5728,7 @@ class _UnverifiedInits(DerivationError):
 
 def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                  init: dict[str, Mono | str] | None, given: Assumptions, pretrained: dict,
-                 couplings: bool = True, hold_inits: bool = False, *, limits=()) -> Derivation:
+                 couplings: bool = True, hold_inits: bool = False, *, limits=(), stepping=()) -> Derivation:
     """``given``: the assumptions as the caller gave them (its propagation None to derive), which the pretraining
     derivations of frozen weights start from (kept in ``pretrained`` across calls). ``couplings``: also look for
     coupled rules (`_couplings`)."""
@@ -5757,7 +5759,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     _check_copy_sums(graph, assumptions)
     from .copies import exact_copies
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
-    on = onset(graph, zero)                  # raises DegenerateInit, a DerivationError
+    on = onset(graph, zero, stepping=stepping)     # raises DegenerateInit, a DerivationError
     if not pretrained:
         pretrained["factors"], pretrained["trained_with"] = {}, {}
         pretrained["pretraining"] = _pretraining(graph, given, init_independent_of, init, pretrained["factors"],

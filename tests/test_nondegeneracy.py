@@ -18,6 +18,7 @@ from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, GR
 from tensor_engine.onset import MOVED_VALUES, DegenerateInit, loss_ignored, orders, zero_at_init
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.lp import verify
+from tests.cached import cache
 from tests.solver_corpus import NEGATIVE_DELTA, perturbed
 
 from tensor_engine.primitives.base import EXACT, Base
@@ -437,14 +438,19 @@ def test_traced_biases_keep_their_actual_init():
 
 # ----- dropout graphs: the noise channels' rows -------------------------------------------------------------------------
 
+@cache
+def _dropout_witnesses(build):
+    g = build()
+    return g, nd.nondegeneracy(lambda: derive_for(g, ADAM, init_independent_of=("depth",)))[2]
+
+
 @pytest.mark.parametrize("graph", [dropout_mlp, lambda: dropout_stack(Fraction(1)), dropout_attention],
                          ids=["mlp", "stack", "attention"])
 def test_noise_rows_of_dropout_graphs_are_classified_and_cite_their_claims(graph):
     """A graph with a mask source gets the noise channels' rows ("noise <= 1" at every tensor the noise reaches): each is
     a "noise" row of its own channel citing the claims its op's noise rule used (the mask's own injection cites
     claims.DROPOUT_NOISE, attained exactly), and the report still verifies as exact dual certificates."""
-    g = graph()
-    derivation, on, sets, reports = nd.nondegeneracy(lambda: derive_for(g, ADAM, init_independent_of=("depth",)))
+    g, sets = _dropout_witnesses(graph)
     rows = [r for s in sets for r in s.rows if r.channel is not None and r.channel.startswith("N")]
     assert rows and {r.cls for r in rows} == {"noise"}
     injected = [r for r in rows if any(key.source == "dropout_noise" for key in r.cited)]
@@ -741,7 +747,7 @@ def test_trained_scale_rows_are_definitions_and_noise_rows_read_their_inputs():
     """A row bounding a tensor's trained scale T (the max of its own init and change scales) is a definition, never an
     attainment row borrowing a passthrough entry; noise rows read their inputs' trained scale and noise as x / dx (their
     roles; a role ATTAINS lacks leaves the row uncited, GA2-L-2b)."""
-    _, sets = nd.witnesses(lambda: derive_for(dropout_attention(), ADAM, init_independent_of=("depth",)))
+    _, sets = _dropout_witnesses(dropout_attention)
     rows = [r for s in sets for r in s.rows]
     trained = [r for r in rows if r.why.startswith("term of T[")]
     assert trained and all(nd.row_status(r) == ("definition", [r.why]) for r in trained)
@@ -775,10 +781,10 @@ def test_a_fully_deviating_tensors_trained_deviation_rows_are_definitions():
         assert nd._classify(solve.RowSource("own", change.coeffs[0][0]), change, None)[0] != "definition"
 
 
-def test_a_grown_map_on_the_local_change_is_the_local_calls_own_term():
+def test_a_grown_map_on_the_local_change_is_the_local_calls_own_term(results):
     """W_out's grown part acting on the local input change (dx0 + mu) is not an emitted term: it reads its ATTAINS role
     (a sign update's coherence), not none."""
-    _, sets = nd.witnesses(lambda: derive_for(mlp(), ADAM))
+    _, sets = results["MlpAdam"]
     rows = [r for s in sets for r in s.rows if r.why == "term of Dlocal[W_out]" and dict(r.symbols).get("mu")]
     assert rows and all(r.cited and not any(key.role.startswith("emit") for key in r.cited) for r in rows)
     assert {key.source for r in rows for key in r.cited} >= {"sign_update_coherence"}
@@ -987,7 +993,7 @@ def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen):
     torch.optim.SGD(model.parameters(), lr=10.).step()
     after, product, h = model.features(x)
     assert not h.any() and product.any()
-    assert torch.equal(a, after) is frozen
+    assert not (a - initial).any() and bool((after - initial).any()) is not frozen
     if not frozen:
         assert (after < 0).any()
 
@@ -1002,6 +1008,15 @@ def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen):
     else:
         with pytest.raises(DerivationError, match="mul_1: .*step 1"):
             derive_for(graph, SGD)
+
+    # The value reader certifies the gain's initial sign, not its magnitude: a*a is nonzero,
+    # while the gain-dependent cancellation a - initial is honestly undecided at init.
+    gain = graph.tensors["mul"]
+    graph.mul(gain, gain, "square")
+    assert not zero_at_init(graph)[1]["square"]
+    graph.offset(gain, "difference", value=-initial)
+    with pytest.raises(DerivationError, match="difference: computed from constants at init"):
+        zero_at_init(graph)
 
 
 def test_a_moved_zero_override_does_not_recover_the_declared_gain(monkeypatch):
@@ -1022,8 +1037,7 @@ def test_a_moved_zero_override_does_not_recover_the_declared_gain(monkeypatch):
         derive_for(g, ADAM, init={"Z": "zero", "gain": "zero"})
     monkeypatch.setattr(core, "_LIB", None)
     fallback = nd.onset(g, zero=["Z", "gain"])
-    # No certified zeros without the core: neither the initial cancellation nor the delay it causes.
-    assert MOVED_VALUES not in fallback.stated and fallback.nonzero["q"] == 0 and fallback.update["Z"] == 1
+    assert core.UNAVAILABLE in fallback.stated and MOVED_VALUES not in fallback.stated
 
 
 def test_a_moved_draw_needs_preserved_variation_at_known_inputs():
@@ -1035,3 +1049,22 @@ def test_a_moved_draw_needs_preserved_variation_at_known_inputs():
     assert on.moved["b"] == 1 and MOVED_VALUES in on.stated
     g.freeze("b")
     assert MOVED_VALUES not in nd.onset(g).stated
+
+
+def test_a_gain_moved_before_its_first_live_gradient_charges_the_derivation():
+    """Only coupled decay moves the gain while Z is still zero, so the recurrence needs the motion
+    premise at step one even though the gradient-only onset never does."""
+    from tensor_engine.calculus import Assignment, Chain, Elementwise
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", g.dim("in"))
+    h = g.linear(x, d, "Z", zero_init=True)
+    a = g.gain(g.offset(h, "one", value=1.), "gain", (d,))
+    g.loss(g.linear(g.add(a, g.linear(x, d, "W"), "sum"), g.dim("out"), "V", zero_init=True), CROSS_ENTROPY)
+    plain = nd.onset(g)
+    assert plain.update["gain"] == 2 and MOVED_VALUES not in plain.stated
+    decay = Chain(Elementwise(), "adam", gradient_coupled_l2=True, coupled_decay=.1)
+    opt = Assignment([(lambda p, geom: p.zero_init, ADAM, None), (lambda p, geom: True, decay, None)], "l2")
+    result = derive_for(g, opt)
+    assert MOVED_VALUES in orders(result, opt).stated
+    assert MOVED_VALUES in result.stated and MOVED_VALUES in result.param_stated["gain"]

@@ -941,7 +941,8 @@ class Onset:
     for a nonzero ``stepping`` parameter). ``nonzero[x]``: the first index j with x(theta_j) not identically zero (0: at init), for
     parameters and tensors. ``change[t]``: the first k with t(theta_k) - t(theta_{k-1}) not identically zero.
     ``grad[t]``: the first k with a tensor loss gradient (taken at theta_{k-1}) not identically zero.
-    None: never (exactly, not "within a horizon": the analysis runs to its fixed point)."""
+    None: never (exactly, not "within a horizon": the analysis runs to its fixed point). Without the core
+    (`core.UNAVAILABLE` in ``stated``), liveness is only possible: no exact onset or delay is certified."""
     zero: frozenset[str]
     update: dict[str, int | None]
     nonzero: dict[str, int | None]
@@ -1033,7 +1034,7 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
     zero = zero_params(graph, zero)
     initial = {p: p in zero for p in graph.params}
     moved: dict[str, int] = {}
-    stated: set[Stated] = set()
+    stated: set[Stated] = set() if core.available() else {core.UNAVAILABLE}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
     null, ignored = invariances(graph, dominated=eps_dominated(graph, zero)).null_uses, loss_ignored(graph, zero)
@@ -1759,6 +1760,12 @@ def _map_key(scales: dict | None) -> tuple | None:
     return None if scales is None else tuple((t, exact_key(v)) for t, v in scales.items())
 
 
+def zero_gradient_steps(graph: Graph, optimizer, geometry) -> frozenset[str]:
+    """The solver and its transient recurrence read the same first motions, including coupled steps."""
+    return frozenset(p for p, param in graph.params.items()
+                     if param.trainable and optimizer.steps_at_zero_gradient(param, geometry[p]))
+
+
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
                 aligned: bool, raising: bool = True) -> Orders:
     """`orders`' recurrence from ``start()`` (`_start`); ``aligned`` false: every step's gradients and changes at the
@@ -1772,7 +1779,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     trained = [p for p, r in derivation.params.items() if r.mu is not None]      # not frozen or untrained
     zero = zero_init_params(derivation)
     dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
-    stepping = [p for p in trained if optimizer.steps_at_zero_gradient(graph.params[p], geometry[p])]
+    stepping = zero_gradient_steps(graph, optimizer, geometry)
     on = onset(graph, zero, strict=False, stepping=stepping)
     # the interval read (aligned only): each rule also read at its falling inputs' lower corners (`_lower_corners`:
     # init orders, none where exactly zero there, raised where rows recur); a box through which a stream diverges is
