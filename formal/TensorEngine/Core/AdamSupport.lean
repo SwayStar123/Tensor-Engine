@@ -1,0 +1,228 @@
+/- A structural support pass on the typed Adam plan. No expansion of the
+   padded program or evaluation of real weights, moments or innovations.
+   The result retains indices and proofs for the ket interpreter. -/
+import TensorEngine.Core.AdamCompileRows
+
+namespace TensorEngine.Core.AdamCompile.Plan
+
+variable (p : Plan)
+
+def src (i : p.Key) (b : Bool) : Option p.Key :=
+  (p.parent i b).map (p.up (i := i))
+
+abbrev Use := p.Key × Bool
+
+/-- Exactly the occurrences summed by cot, not a set of consumers. -/
+def uses (i : p.Key) : List p.Use :=
+  (List.ofFn fun j : p.Key =>
+    let slot := fun b : Bool =>
+      if i.val < j.val ∧ (p.layer j).parents[b.toNat]? = some i.val then [(j,b)] else []
+    slot false ++ slot true).flatten
+
+namespace Support
+
+private def idsFit (fan cap : Nat) : Bool :=
+  (List.finRange p.run.ids.size).all fun x => p.run.ids[x] < fan && p.run.ids[x] < cap
+
+/-- A positive lookup and additive dense writes. -/
+inductive Carry (p : Plan) : p.Key → Type where
+  | seed {i} (op : (p.layer i).op = .lookup) (pos : 0 < (p.layer i).group.scale)
+      (ids : (List.finRange p.run.ids.size).all (fun x =>
+        p.run.ids[x] < p.fan i && p.run.ids[x] < p.cap)) : Carry p i
+  | add {i} (op : (p.layer i).op = .add) (b : Bool) (u w : p.Key)
+      (prev : p.src i b = some u) (write : p.src i (!b) = some w)
+      (lin : (p.layer w).op = .linear) (path : Carry p u) : Carry p i
+
+def carry : Nat → (i : p.Key) → Option (Carry p i)
+  | 0, _ => none
+  | fuel+1, i => do
+    if h : (p.layer i).op = .lookup ∧ 0 < (p.layer i).group.scale ∧
+        idsFit p (p.fan i) p.cap then
+      return .seed h.1 h.2.1 h.2.2
+    if h : (p.layer i).op = .add then
+      let side (b : Bool) : Option (Carry p i) := do
+        let some u := p.src i b | none
+        let some w := p.src i (!b) | none
+        if e : p.src i b = some u ∧ p.src i (!b) = some w ∧ (p.layer w).op = .linear then
+          return .add h b u w e.1 e.2.1 e.2.2 (← carry fuel u)
+        none
+      side false <|> side true
+    else none
+
+structure Norm (i : p.Key) where
+  u : p.Key
+  op : (p.layer i).op = .rms
+  pos : 0 < (p.layer i).group.scale
+  wide : 0 < p.width i
+  input : p.src i false = some u
+  path : Carry p u
+
+def norm (i : p.Key) : Option (Norm p i) := do
+  let some u := p.src i false | none
+  if e : (p.layer i).op = .rms ∧ 0 < (p.layer i).group.scale ∧
+      0 < p.width i ∧ p.src i false = some u then
+    return ⟨u,e.1,e.2.1,e.2.2.1,e.2.2.2,← carry p p.layers.size u⟩
+  none
+
+structure CE (i : p.Key) where
+  r : p.Key
+  only : p.uses i = [(r,false)]
+  op : (p.layer r).op = .readout
+  pos : 0 < (p.layer r).group.scale
+  classes : 2 ≤ p.width r
+  fits : p.width r ≤ p.cap
+  labels : (List.finRange p.run.ids.size).all (fun x =>
+    p.run.targets.getD x.val 0 < p.width r)
+
+def ce (i : p.Key) : Option (CE p i) := do
+  let [(r,false)] := p.uses i | none
+  if e : p.uses i = [(r,false)] ∧ (p.layer r).op = .readout ∧
+      0 < (p.layer r).group.scale ∧ 2 ≤ p.width r ∧ p.width r ≤ p.cap ∧
+      (List.finRange p.run.ids.size).all (fun x => p.run.targets.getD x.val 0 < p.width r) then
+    return ⟨r,e.1,e.2.1,e.2.2.1,e.2.2.2.1,e.2.2.2.2.1,e.2.2.2.2.2⟩
+  none
+
+def Two (xs : List p.Use) (a b : p.Use) := xs = [a,b] ∨ xs = [b,a]
+
+instance (xs : List p.Use) (a b : p.Use) : Decidable (Two p xs a b) := by
+  unfold Two
+  infer_instance
+
+def absent (v : Nat) : Bool :=
+  (List.finRange p.run.ids.size).all fun x => p.run.targets.getD x.val 0 != v
+
+/-- Follow the residual cotangent to a final norm and an unused CE
+    column. At intermediate norms every reverse write must be dense. -/
+inductive Tail (p : Plan) : p.Key → Type where
+  | last {i} (j : p.Key) (only : p.uses i = [(j,false)]) (n : Norm p j) (c : CE p j)
+      (v : p.Col) (real : v.val < p.width c.r) (unused : absent p v.val) : Tail p i
+  | next {i} (j : p.Key) (b : Bool) (only : p.uses i = [(j,b)])
+      (add : (p.layer j).op = .add) (rest : Tail p j) : Tail p i
+  | split {i} (j : p.Key) (b : Bool) (k : p.Key) (both : Two p (p.uses i) (j,b) (k,false))
+      (add : (p.layer j).op = .add) (n : Norm p k)
+      (backs : (p.uses k).all (fun u => (p.layer u.1).op == .linear))
+      (rest : Tail p j) : Tail p i
+
+def tail : Nat → (i : p.Key) → Option (Tail p i)
+  | 0, _ => none
+  | fuel+1, i => do
+    match p.uses i with
+    | [(j,b)] =>
+      if e : p.uses i = [(j,b)] ∧ (p.layer j).op = .add then
+        return .next j b e.1 e.2 (← tail fuel j)
+      if e : p.uses i = [(j,false)] then
+        let n ← norm p j
+        let c ← ce p j
+        -- Propose the first gap, then verify it directly against the batch.
+        let v := (p.run.targets.toList.mergeSort).foldl (fun j y => if y == j then j+1 else j) 0
+        if h : v < p.width c.r ∧ absent p v then
+          return .last j e n c ⟨v,Nat.lt_of_lt_of_le h.1 c.fits⟩ h.1 h.2
+      none
+    | [a,d] =>
+      let side (u w : p.Use) : Option (Tail p i) := do
+        if e : Two p (p.uses i) u (w.1,false) ∧ (p.layer u.1).op = .add ∧
+            (p.uses w.1).all (fun z => (p.layer z.1).op == .linear) then
+          return .split u.1 u.2 w.1 e.1 e.2.1 (← norm p w.1) e.2.2 (← tail fuel u.1)
+        none
+      side a d <|> side d a
+    | _ => none
+
+/-- b is the linear slot. u and v project the same source; d pulls
+    back through the down map. Padded zero cannot serve as a pick. -/
+structure Fork (i : p.Key) where
+  b : Bool
+  u : p.Key
+  v : p.Key
+  act : p.Key
+  m : p.Key
+  d : p.Key
+  mul : (p.layer i).op = .mul
+  active : p.src i (!b) = some act
+  linear : p.src i b = some v
+  silu : (p.layer act).op = .silu
+  arg : p.src act false = some u
+  left : (p.layer u).op = .linear
+  right : (p.layer v).op = .linear
+  first : p.src u false = some m
+  second : p.src v false = some m
+  fu : 0 < p.fan u
+  fv : 0 < p.fan v
+  su : 0 < (p.layer u).group.scale
+  sv : 0 < (p.layer v).group.scale
+  only : p.uses i = [(d,false)]
+  down : (p.layer d).op = .linear
+  sd : 0 < (p.layer d).group.scale
+  wd : 0 < p.width d
+  actual : 0 < p.width i ∧ p.width i ≤ p.cap ∧ p.width i ≤ p.width u ∧
+    p.width i ≤ p.width v ∧ p.width i ≤ p.fan d
+
+def fork (i : p.Key) (b : Bool) : Option (Fork p i) := do
+  let some a := p.src i (!b) | none
+  let some v := p.src i b | none
+  let some u := p.src a false | none
+  let some m := p.src u false | none
+  let [(d,false)] := p.uses i | none
+  if e : (p.layer i).op = .mul ∧ p.src i (!b) = some a ∧ p.src i b = some v ∧
+      (p.layer a).op = .silu ∧ p.src a false = some u ∧
+      (p.layer u).op = .linear ∧ (p.layer v).op = .linear ∧
+      p.src u false = some m ∧ p.src v false = some m then
+    if h : 0 < p.fan u ∧ 0 < p.fan v ∧ 0 < (p.layer u).group.scale ∧
+        0 < (p.layer v).group.scale ∧ p.uses i = [(d,false)] ∧ (p.layer d).op = .linear ∧
+        0 < (p.layer d).group.scale ∧ 0 < p.width d then
+      if w : 0 < p.width i ∧ p.width i ≤ p.cap ∧ p.width i ≤ p.width u ∧
+          p.width i ≤ p.width v ∧ p.width i ≤ p.fan d then
+        let ⟨mul,act,lin,silu,arg,left,right,first,second⟩ := e
+        let ⟨fu,fv,su,sv,only,down,sd,wd⟩ := h
+        return ⟨b,u,v,a,m,d,mul,act,lin,silu,arg,left,right,first,second,fu,fv,su,sv,only,down,sd,wd,w⟩
+  none
+
+variable {p} {i : p.Key}
+
+structure Residual (f : Fork p i) where
+  mid : Norm p f.m
+  both : Two p (p.uses f.m) (f.v,false) (f.u,false)
+  distinct : f.v ≠ f.u
+  shared : (p.layer f.u).group.scale = (p.layer f.v).group.scale
+  rev : p.uses f.v = [(i,f.b)]
+  path : Tail p f.d
+
+def residual (f : Fork p i) : Option (Residual f) := do
+  if e : Two p (p.uses f.m) (f.v,false) (f.u,false) ∧ f.v ≠ f.u ∧
+      (p.layer f.u).group.scale = (p.layer f.v).group.scale ∧ p.uses f.v = [(i,f.b)] then
+    return ⟨← norm p f.m,e.1,e.2.1,e.2.2.1,e.2.2.2,← tail p p.layers.size f.d⟩
+  none
+
+inductive Route (f : Fork p i) where
+  | gated (r : Residual f)
+  | direct (path : Carry p f.m) (c : CE p f.d)
+
+def route (f : Fork p i) : Option (Route f) := do
+  if let some r := residual f then return .gated r
+  return .direct (← carry p p.layers.size f.m) (← ce p f.d)
+
+def check (p : Plan) (i : p.Key) : Option ((f : Fork p i) × Route f) := do
+  let f ← fork p i true <|> fork p i false
+  return ⟨f, ← route f⟩
+
+end Support
+
+/-- Check each typed product once, not once per position, tile or step. -/
+def supports (i : p.Key) : Bool :=
+  0 < p.run.ids.size && (Support.check p i).isSome
+
+/-- Narrower query for callers that require the two trained RMS gains. -/
+def supportsGated (i : p.Key) : Bool :=
+  0 < p.run.ids.size && match Support.check p i with
+    | some ⟨_,.gated _⟩ => true
+    | _ => false
+
+def supportsAll : Bool :=
+  (List.finRange p.layers.size).all fun i => (p.layer i).op != .mul || p.supports i
+
+/-- Also bind the wire index, producer order and valued VJP at every
+    such site. For an open plan this does not discharge the library. -/
+def checkSupport (c : Cert.Cert) : Bool :=
+  p.supportsAll && (List.finRange p.layers.size).all fun i =>
+    (p.layer i).op != .mul || (p.gate c i).isSome
+
+end TensorEngine.Core.AdamCompile.Plan

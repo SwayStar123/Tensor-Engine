@@ -1,0 +1,160 @@
+/- Both reverse edges of the actual typed product, then the named wire
+   occurrences, the executed graph and the generated pair of readings. -/
+import TensorEngine.Proofs.Core.AdamSupportGated
+import TensorEngine.Proofs.Core.AdamCompileGate
+
+open MeasureTheory Filter
+open Finset
+noncomputable section
+
+namespace TensorEngine.Core.AdamCompile.Plan.Support
+
+open Programs Programs.AdamNet
+
+variable {p : Plan} (L : p.Library) {s : ℕ} {i j : p.Key}
+
+variable {f : Fork p i} (x : p.Pos) (a : p.Col)
+
+private lemma live (hs : s ≤ p.run.steps) (path : Carry p i) :
+    ∃ ξ, val L s i x p.zero ξ ≠ 0 := by
+  let A := path.streams L
+  let R := Net.ray (poly L) (wf L) (T := p.run.steps) (fun _ => 1) 0 0
+  obtain ⟨r, hr⟩ := ((A.S x).slope R (poly L) hs (fun _ => rfl)).eventually_ne one_ne_zero |>.exists
+  exact ⟨R.pt r, by rw [A.eq]; exact mul_ne_zero A.pos.ne' hr⟩
+
+private lemma joint (hs : s ≤ p.run.steps) (ha : a.val < p.width i) (path : Route f)
+    (e : p.Row) (he : e ∈ [((f.linChan L a).row x).expr,
+      RE.lip Ops.silu ((f.actChan L a).row x).expr]) :
+    ∃ ξ, ((f.dy L a).row x).out p.run.steps s ξ ≠ 0 ∧ P L s e ξ ≠ 0 := by
+  cases path with
+  | gated r => exact (r.gated L x a ha).support (poly L) (wf L) hs e he
+  | direct path C =>
+    obtain ⟨u, hu⟩ := live L x hs path
+    obtain ⟨v, hv⟩ := C.direct L (by rw [f.down]; decide) hs x
+    have hd : ((f.dy L a).row x).Hits p.run.steps s := by
+      refine Net.Mix.hits _ ((f.dy L a).pick x) ⟨v, ?_⟩
+      exact ne_of_eq_of_ne (bwd_in L f.down x a f.wd (coef_pos f.sv) v)
+        (mul_ne_zero (coef_pos f.sd).ne' hv)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl
+    · have h := Net.Mix.hits _ ((f.linChan L a).pick x)
+        (T := p.run.steps) (t := s) ⟨u,ne_of_eq_of_ne (fwd_in L f.right x a f.fv f.second u)
+          (mul_ne_zero (coef_pos f.sv).ne' hu)⟩
+      obtain ⟨ξ, hy, hz⟩ := Net.joint_projections (poly L) (wf L) hs h hd
+      exact ⟨ξ,hz,hy⟩
+    · have h := Net.Mix.hits _ ((f.actChan L a).pick x)
+        (T := p.run.steps) (t := s) ⟨u,ne_of_eq_of_ne (fwd_in L f.left x a f.fu f.first u)
+          (mul_ne_zero (coef_pos f.su).ne' hu)⟩
+      obtain ⟨ξ, hy, hz⟩ := Net.joint_projections (poly L) (wf L) hs h hd
+      refine ⟨ξ,hz,?_⟩
+      change Ops.silu (((f.actChan L a).row x).out p.run.steps s ξ) ≠ 0
+      rw [Ops.silu_real]
+      exact mul_ne_zero hy (Real.sigmoid_pos _).ne'
+
+/-- The selected sibling and the *entire* incoming cotangent share a
+    nonzero point. No wire metadata or execution hypothesis needed. -/
+theorem supports_sound (ok : p.supports i) (hs : s ≤ p.run.steps)
+    (ha : a.val < p.width i) (b : Bool) (hj : p.src i b = some j) :
+    ∃ ξ, cotan L s i x a ξ ≠ 0 ∧ val L s j x a ξ ≠ 0 := by
+  obtain ⟨⟨f,path⟩,_⟩ := Option.isSome_iff_exists.mp (Bool.and_eq_true_iff.mp ok).2
+  have hd (ξ : Noise L) (h : ((f.dy L a).row x).out p.run.steps s ξ ≠ 0) :
+      cotan L s i x a ξ ≠ 0 := by
+    rw [f.dy_eq] at h
+    exact right_ne_zero_of_mul h
+  by_cases e : b = f.b
+  · have eq : j = f.v := Option.some.inj (hj.symm.trans (e.symm ▸ f.linear))
+    obtain ⟨ξ,h,h'⟩ := joint L x a hs ha path ((f.linChan L a).row x).expr (by simp)
+    exact ⟨ξ,hd ξ h,by rw [eq, ← f.linear_eq]; exact h'⟩
+  · have e' : b = !f.b := by cases b <;> cases hb : f.b <;> simp [hb] at *
+    have eq : j = f.act := Option.some.inj (hj.symm.trans (e'.symm ▸ f.active))
+    obtain ⟨ξ,h,h'⟩ := joint L x a hs ha path
+      (RE.lip Ops.silu ((f.actChan L a).row x).expr) (by simp)
+    refine ⟨ξ,hd ξ h,?_⟩
+    rw [eq, act_eq L ξ f.silu f.arg, ← f.active_eq]
+    exact h'
+
+end TensorEngine.Core.AdamCompile.Plan.Support
+
+namespace TensorEngine.Core.AdamCompile.Plan.Gate
+
+open Programs Programs.AdamNet TensorEngine.Rules Exp
+
+variable {p : Plan} {i : p.Key} {c : Cert.Cert} (g : p.Gate c i) (L : p.Library)
+  (x : p.Pos) (a : p.Col) (ha : a.val < p.width i) {s : ℕ}
+
+theorem supported (ok : p.supports i) (hs : s ≤ p.run.steps) (b : Bool) :
+    let pr := g.pair x a ha b
+    ∃ ξ, (net L).productRow p.run.steps s (.row pr.1) ξ ≠ 0 ∧
+      (net L).productRow p.run.steps s (.row pr.2) ξ ≠ 0 := by
+  exact Support.supports_sound L x a ok hs ha (!b)
+    (j := (g.pair x a ha b).2.1) (by cases b <;> simp [pair, src, g.in0, g.in1])
+
+include g ha in
+/-- One successful scan covers every checked wire site, every actual
+    channel, token, trained step and reverse slot. -/
+theorem edge_positive (ok : p.supportsAll) (hs : s ≤ p.run.steps) (b : Bool) :
+    let N := net L
+    let T := p.run.steps
+    ∃ C > (0 : ℝ), RowStats (M := N.nMat T) (fun _ z j =>
+      (pass L (train L (N.W0 T z) (N.g0 T z) s) (i,x,a,.edge b)).1 j ^ 2) C := by
+  have hi : p.supports i := by
+    simpa [g.site] using List.all_eq_true.mp ok i (by simp)
+  obtain ⟨C,h,hc⟩ := g.edge_limit L x a ha b hs
+  exact ⟨C,hc.mpr (g.supported L x a ha hi hs b),h⟩
+
+def Bounds (A : Finset String) (ray : String → ℝ) (s : ℕ) (b : Bool) (d y m : Exp) :=
+  let N := net L
+  let T := p.run.steps
+  let pr := g.pair x a ha b
+  ∃ l u : ℝ, 0 < l ∧ ∀ᶠ n in atTop, ∀ j : Fin n, ∀ r : ℝ, 1 ≤ r →
+    let energy := ∫ W, Ops.mulElem (r ^ val A ray d * N.trained T s (.row pr.1) W j)
+      (r ^ val A ray y * N.trained T s (.row pr.2) W j) ^ 2 ∂matsLaw (N.nMat T) n
+    l * r ^ (2 * val A ray m) ≤ energy ∧ energy ≤ u * r ^ (2 * val A ray m)
+
+private lemma bounds (ok : p.supports i) (hs : s ≤ p.run.steps) (A : Finset String)
+    (ray : String → ℝ) (b : Bool) {d y m : Exp}
+    (h : (net L).ProductScale A ray p.run.steps s (.row (g.pair x a ha b).1)
+      (.row (g.pair x a ha b).2) d y m) : g.Bounds L x a ha A ray s b d y m := by
+  obtain ⟨u,hu⟩ := h.1
+  obtain ⟨l,hl,e⟩ := h.2.mpr (g.supported L x a ha ok hs b)
+  exact ⟨l,u,hl,e.mono fun n hn j r hr => ⟨hn j r hr,hu n j r hr⟩⟩
+
+/-- Attainment for the generated readings on these gauge rows. This
+    rescales observations of a run; it does not change the trajectory. -/
+theorem attained (ok : p.supports i) (hs : s ≤ p.run.steps) (A : Finset String)
+    (ray : String → ℝ) (d u v : Exp) (par : Option ParamScales) (factor : Option Exp)
+    (assumptions : Assumptions) (e : Effects) :
+    ∃ ml mr, (backward g.op [u,v] d par factor assumptions).run e = .ok ([some ml,some mr],e) ∧
+      g.Bounds L x a ha A ray s false d v ml ∧ g.Bounds L x a ha A ray s true d u mr := by
+  obtain ⟨ml,mr,h,h₁,h₂⟩ := g.readings L x a ha A ray hs d u v par factor assumptions e
+  exact ⟨ml,mr,h,g.bounds L x a ha ok hs A ray false h₁,g.bounds L x a ha ok hs A ray true h₂⟩
+
+end TensorEngine.Core.AdamCompile.Plan.Gate
+
+namespace TensorEngine.Core.AdamCompile.Plan
+
+open Programs Programs.AdamNet
+
+/-- At each typed product the successful bound check supplies its gate
+    *and* a positive limit on each of its executed valued-term VJPs. -/
+theorem checkSupport_sound {p : Plan} {c : Cert.Cert} (L : p.Library) (ok : p.checkSupport c)
+    {i : p.Key} (op : (p.layer i).op = .mul) :
+    ∃ g, p.gate c i = some g ∧ ∀ (x : p.Pos) (a : p.Col), a.val < p.width i →
+      ∀ (s : ℕ), s ≤ p.run.steps → ∀ b : Bool,
+      let N := net L
+      let T := p.run.steps
+      ∃ C > (0 : ℝ), RowStats (M := N.nMat T) (fun _ z j =>
+        let S := train L (N.W0 T z) (N.g0 T z) s
+        (g.vt.vjpInput (g.env L S) (Gate.dy (i := i) L S) b.toNat
+          [x.val / p.run.seq,x.val % p.run.seq,p.width i * j.val + a.val]) ^ 2) C := by
+  obtain ⟨hall,h⟩ := Bool.and_eq_true_iff.mp ok
+  have he : (p.gate c i).isSome := by simpa [op] using List.all_eq_true.mp h i (by simp)
+  obtain ⟨g,hg⟩ := Option.isSome_iff_exists.mp he
+  refine ⟨g,hg,?_⟩
+  intro x a ha s hs b N T
+  obtain ⟨C,hC,hS⟩ := g.edge_positive L x a ha hall hs b
+  refine ⟨C,hC,?_⟩
+  simp only [g.vjp L _ x a ha b]
+  exact hS
+
+end TensorEngine.Core.AdamCompile.Plan
