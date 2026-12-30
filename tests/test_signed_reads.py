@@ -213,6 +213,7 @@ def test_three_axis_orbit_projector(complete):
 
 def test_a_branch_with_a_unit_multiplier_can_break_affine_cancellation():
     """Identity on an RMS-two input gets a factor of one half in a unit execution."""
+    from copy import deepcopy
     from tensor_engine import Graph, UnitInit
     from tensor_engine.torch_model import GraphModel, Shape
 
@@ -221,18 +222,50 @@ def test_a_branch_with_a_unit_multiplier_can_break_affine_cancellation():
     x = g.input("x", n, encoding="dense")
     h = g.scale(g.linear(x, d, "W"), Mono(), "twice", base_factor=2)
     a = g.act(h, "identity", "normalized")
-    g.loss(g.add(a, g.scale(h, Mono(), base_factor=-1)), MSE)
-    result = derive_for(g, ADAM)
-    rules = parameterize(result, ADAM, UnitInit())
+    b = g.scale(h, Mono(), "negative", base_factor=-1)
+    joined = deepcopy(g)
+    joined.loss(joined.add(joined.tensors[a.name], joined.tensors[b.name]), MSE)
+    # The unscaled sum is still refused. Execute its two branches before joining them as a torch loss.
+    g.loss(a, MSE)
+    g.loss(b, MSE)
+    prefix = derive_for(g, ADAM)
     shape = Shape({"n": 8, "d": 3}, {"width": 1.0}, {})
-    model = GraphModel(g, result, rules, shape, unit=True, seq_len=2)
-    w = model.params[model.key("W", 0)].requires_grad_(True)
-    (out,), _ = model(None, inputs={"x": torch.ones(1, 2, 8)})
-    grad, = torch.autograd.grad(out.sum(), w)
+    model = GraphModel(g, prefix, parameterize(prefix, ADAM, UnitInit()), shape, unit=True, seq_len=2)
+    (left, right), _ = model(None, inputs={"x": torch.ones(1, 2, 8)})
+    grad, = torch.autograd.grad((left + right).sum(), model.params[model.key("W", 0)])
     assert model.op_scale[(a.producer, 0)] == pytest.approx(.5) and grad.any()
-    assert result.params["W"].grad == Mono() and rules["W"].lr is not None
+    result = derive_for(joined, ADAM)
+    assert result.params["W"].grad == Mono() and "W" not in result.unstepped
+    assert any("identically zero" in why for why in parameterize(result, ADAM, UnitInit())["W"].refused)
 
 
 def test_empty_axis_permutations_preserve_the_input():
     graph, grad = example(lambda z: torch.flip(input=z.flip(()), dims=()))
     assert grad.any() and derive_for(graph, ADAM).params["W.weight"].grad == Mono()
+
+
+def test_a_near_constant_multiplier_is_not_an_exact_opposite():
+    from tensor_engine.errors import FrontendError
+
+    class Contrast(nn.Module):
+        def __init__(self, width, changed_at=16):
+            super().__init__()
+            self.W = nn.Linear(width, 3, bias=False)
+            self.c = -1. - (2. ** -21 if width >= changed_at else 0.)
+
+        def forward(self, x, y):
+            z = y + self.W(x)[:, None, None, :]
+            return z + self.c * z.transpose(1, 2)
+
+    def inputs(m):
+        return torch.ones(2, m.W.in_features), torch.randn(2, 3, 3, 3)
+
+    m = Contrast(16)
+    grad, = torch.autograd.grad(m(*inputs(m)).sum(), m.W.weight)
+    assert grad.all()
+    layouts = dict(x="BF", y="BHWF")
+    with pytest.raises(FrontendError, match="exact constant"):
+        trace(Contrast, inputs, (8, 16), layouts, objective=MSE)
+    traced = trace(lambda n: Contrast(n, 64), inputs, (8, 16), layouts, objective=MSE)
+    with pytest.raises(FrontendError, match="exact constant"):
+        traced.check_forward(Contrast(64), {"width": 64})
