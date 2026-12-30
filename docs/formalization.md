@@ -3035,6 +3035,12 @@ T9"). Open:
 
 ### P0.7.2 Rectangular weights and per-head blocks in the master theorem
 
+Proved in Lean (lemmas, no credit change): `Proofs/LocalHead` compiles fixed-channel causal GQA with
+Q/K RMS (ε > 0) and rotate-half RoPE, including the VJP, to AdamNet product rows. `trained_group`
+gives joint PL statistics for such reads on WF, Poly Adam runs. `stream` and `readout` use explicit
+per-channel moment instructions for gained RMS and CE. Open: bind the head ops, floor and layout
+on the entire graph ray to this compiler; trained joint support for the residual graph.
+
 Done 2026-10-04/05 (T10, area `Blocks`, `docs/done.md` "T10"; formalization.md "L4 -- wave 2, T10" and "VarDim"; its
 checklist line "Next (todo P0.7.2)" is the same list in short). Open:
 1. T >= 2 steps with a trained stream / readout: done under Adam (ε > 0) for the square regime (head_dim = d_ff = n,

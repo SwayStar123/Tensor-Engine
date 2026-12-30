@@ -66,6 +66,12 @@ import TensorEngine.Proofs.Core.ValueRows
 import TensorEngine.Proofs.Core.ValueView
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Witness
+import TensorEngine.Proofs.LocalHead.Gradient
+import TensorEngine.Proofs.LocalHead.Layout
+import TensorEngine.Proofs.LocalHead.Ports
+import TensorEngine.Proofs.LocalHead.Signals
+import TensorEngine.Proofs.LocalHead.Smooth
+import TensorEngine.Proofs.LocalHead.Witness
 
 namespace TensorEngine.Core
 
@@ -1043,3 +1049,35 @@ namespace TensorEngine.Core.Step
 #print axioms change_sound
 #print axioms value_sound
 end TensorEngine.Core.Step
+
+namespace TensorEngine.Programs.AdamNet.LocalHead
+
+#print axioms Code.pl
+#print axioms Template.link
+#print axioms lower_spec
+#print axioms poly_slope
+#print axioms val_smooth
+#print axioms exp_not_pl
+#print axioms layout
+#print axioms repeat_pair
+#print axioms dense_sizes
+#print axioms val_softmax
+#print axioms val_softBack
+#print axioms val_ce
+#print axioms val_rms
+#print axioms val_rmsBack
+#print axioms val_rotate
+#print axioms val_compile
+#print axioms group_pl
+#print axioms group_gradient
+#print axioms stream
+#print axioms gain_gradient
+#print axioms readout
+#print axioms ce_gradient
+#print axioms gate
+#print axioms trained_group
+#print axioms Witness.admissible
+#print axioms Witness.moves
+#print axioms Witness.trained_positive
+
+end TensorEngine.Programs.AdamNet.LocalHead
