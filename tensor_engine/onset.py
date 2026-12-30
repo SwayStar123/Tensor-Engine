@@ -23,7 +23,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 import contextvars
-from types import SimpleNamespace
 import functools
 import math
 from typing import Callable, Collection, Iterable, NamedTuple
@@ -322,7 +321,7 @@ def _node_signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str
     if isinstance(t, term.Const):
         try:
             v = t.resolve(_BASE_STEP)
-        except (AttributeError, KeyError, TypeError):      # it reads more of a step than the base gives: no sign
+        except _BeyondBase:      # it reads more of a step than the base gives: no sign
             return frozenset()
         return _number_signs(v)
     if isinstance(t, term.Stop):
@@ -414,9 +413,27 @@ def _moved_signs(ix, signs: frozenset[str]) -> frozenset[str]:
     return _closed(set(signs) - {SOME, GEN})
 
 
-# a training step at the base: its multipliers and numeric constants as declared (a draw's, a constant's context)
-_BASE_STEP = SimpleNamespace(training=True, factor=lambda o: o.attrs.get("base_factor", 1.0),
-                             numeric=lambda o, attribute: o.attrs[attribute])
+class _BeyondBase(AttributeError):
+    """A term read a step quantity (ratios, sizes) the base step does not give."""
+
+
+class _BaseStep:
+    """A training step at the base: its multipliers and numeric constants as declared (a draw's, a constant's context)."""
+    training = True
+
+    @staticmethod
+    def factor(op):
+        return op.attrs.get("base_factor", 1.0)
+
+    @staticmethod
+    def numeric(op, attribute):
+        return op.attrs[attribute]
+
+    def __getattr__(self, name):
+        raise _BeyondBase(name)
+
+
+_BASE_STEP = _BaseStep()
 
 
 def _draws(op: Op) -> bool:
