@@ -91,13 +91,13 @@ lemma accSum_lip {c : AdamMlp.Cfg} (hb2 : 0 < c.β₂) (hb2' : c.β₂ < 1) (hε
 
 end Kernel
 
-variable {Tag Mat Vec : Type} [Fintype Tag] (net : Net Tag Mat Vec)
+variable {Tag Mat Vec : Type} [Fintype Tag] (net : Net Tag Mat Vec) {ker : NonSmooth.PExpr 1 → Prop}
 
 namespace Net
 
 /-- **The outer kernel is a bounded Lipschitz Adam map of the products of the own and other factors, times the
     input**: of Lipschitz type (stability) and `Outer.Regular` (the limit law). -/
-theorem oQ_regular (hreg : net.RegPW) (k : Mat) (t : ℕ) :
+theorem oQ_regular (hreg : net.RegWith ker) (k : Mat) (t : ℕ) :
     (∃ L B, 0 ≤ L ∧ 0 ≤ B ∧ InProb.OuterLipT (net.oQ k t) L B) ∧ ∃ B L, 0 ≤ L ∧ Outer.Regular (net.oQ k t) B L := by
   obtain ⟨B, hB0, hB⟩ := accSum_bound (c := net.acfg (net.meps k)) hreg.β₂pos hreg.β₂lt (hreg.meps k) t (net.oP k)
   obtain ⟨L, hL0, hL⟩ := accSum_lip (c := net.acfg (net.meps k)) hreg.β₂pos hreg.β₂lt (hreg.meps k) t (net.oP k)
@@ -309,19 +309,19 @@ end Reg
 
 section FormPL
 
-variable {net} (hreg : net.RegPW) (T : ℕ) {Of : net.OuterFns} (hO : net.OuterPL Of)
+variable {net} (hreg : net.RegWith ker) (T : ℕ) {Of : net.OuterFns} (hO : net.OuterPL Of)
 include hreg hO
 
 /-- The outer rows of a regular use are measurable with polynomial growth along the limit rows (`pw0_prog`),
     whatever the kernels of the row expressions. -/
-lemma oRow_pb (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.RegPW net.Bdd) (t : ℕ) :
+lemma oRow_pb (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.RegWith ker net.Bdd) (t : ℕ) :
     ∀ c, NonSmooth.PB fun ξ => net.oRow k tr e t (net.uStar T Of ξ) (net.zStar T Of ξ) c := fun c =>
   (pw0_prog hreg hO).pb_row (mat := net.pMat T) (tr := net.pTr) (σ := fun _ => 1) (K := net.K T)
     (q := fun u z => net.oRow k tr e t u z c)
     (pw0_oRow (net.idealZ Of) (fun j => pw0_idealZ hreg hO j) hreg k tr he t c)
 
 /-- **The limit outer average of a regular use is Lipschitz in the own factors.** -/
-lemma Form_pl (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.RegPW net.Bdd) (t : ℕ) :
+lemma Form_pl (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.RegWith ker net.Bdd) (t : ℕ) :
     ∃ L, PseudoLipschitz (net.Form T Of k tr e t) L 0 := by
   obtain ⟨B, L, -, hQ⟩ := (net.oQ_regular hreg k t).2
   exact NonSmooth.outerLim_pl_of_pb (oRow_pb hreg T hO k tr he t) hQ pad_pl
@@ -404,7 +404,7 @@ theorem consistent_star (hwf : net.WF) : net.Consistent T (net.Ostar T) := by
     simp only [formFam, hi, trim_pad]
     rfl
 
-variable (hreg : net.RegPW)
+variable (hreg : net.RegWith ker)
 include hreg
 
 omit [Fintype Vec] hreg in
@@ -425,7 +425,8 @@ lemma formFam_pl {G : net.UFam} (hG : ∀ a t, ∃ L, PseudoLipschitz (G a t) L 
   · exact ⟨0, fun u u' => by simp⟩
   · exact ⟨0, fun u u' => by simp⟩
 
-/-- **The constructed outer functions are Lipschitz.** -/
+/-- **The constructed outer functions are Lipschitz**, for well-formed kernels of any growth (any `ker`: act' need
+    not be bounded or Lipschitz). -/
 theorem outerPL_star : net.OuterPL (net.Ostar T) := fun a _ t => by
   obtain ⟨L, hL⟩ := EventRec.star_pl (fun t => t * net.Pm) net.slot net.lab (net.formFam T) (fun a t => lab_slot a t)
     (fun F hF a t => formFam_pl T hreg hF a t) a t

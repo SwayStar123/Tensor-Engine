@@ -240,9 +240,9 @@ lemma ins_sites_frz (hΛ₀ : |η₀| ≤ Λ) (hno : (net.scaleLr η₀).NoAtom 
 lemma reg_sites_frz {t : ℕ} {e : RE Tag Vec} (he : e.Reg net.Bdd) :
     e.Sites (net.SiteAt (net.FrzK T η₀) (net.rdLr T Λ) t) :=
   RE.RegWith.sites (S := net.SiteAt (net.FrzK T η₀) (net.rdLr T Λ) t)
-    (fun _ _ _ hs => by
+    (fun _ _ hs => by
       unfold Net.SiteAt
-      exact PExpr.noKinkAtom_of_stepFree _ _ _ hs) e he
+      exact PExpr.noKinkAtom_of_stepFree _ _ _ hs.2) e he
 
 /-- A row expression at step t ≤ T of the net or of the user (kernel sites fine) is in the frozen class. -/
 lemma frz_reR (hwf : net.WF) (hreg : net.RegPW) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) (hΛ₀ : |η₀| ≤ Λ)

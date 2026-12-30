@@ -158,7 +158,7 @@ variable (hc : RegA c) (hdb : ∃ B, ∀ x, |c.dact x| ≤ B) (hl : e.LipWF) (hd
 include hc hdb hl hde
 
 omit hk in
-lemma reg_net : (net c e).RegPW := net_reg (ker := fun _ => True) hc hdb hl trivial hde
+lemma reg_net : (net c e).RegPW := net_reg hc hl.wf (kerPW_of hdb hl hde)
 
 lemma regSel (k : Fin 6) : (selRE c e k).RegPW (net c e).Bdd := by
   fin_cases k
@@ -166,7 +166,7 @@ lemma regSel (k : Fin 6) : (selRE c e k).RegPW (net c e).Bdd := by
   · exact regX1 hc
   · trivial
   · trivial
-  · exact regDD (ker := fun _ => True) hc hdb hl trivial hde
+  · exact regDD hc hl.wf (kerPW_of hdb hl hde)
   · trivial
 
 include hk

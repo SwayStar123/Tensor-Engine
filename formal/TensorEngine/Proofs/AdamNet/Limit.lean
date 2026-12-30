@@ -109,7 +109,7 @@ theorem avg_limit {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (
       (∫ ξ, f (fun d => net.reR (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ) (sel d).2 (sel d).1)
         ∂(stdPi (net.K T))) :=
   avg_limit_sites hreg hwf hno sel (fun d => ⟨(hsel d).1.pw, (hsel d).2⟩) (fun d => RE.RegWith.sites
-      (fun p _ _ hp => NonSmooth.PExpr.noKinkAtom_of_stepFree _ _ p hp) _ (hsel d).1) hf
+      (fun p _ hp => NonSmooth.PExpr.noKinkAtom_of_stepFree _ _ p hp.2) _ (hsel d).1) hf
 
 /-- **The own-update limit.** For a forward use e of matrix k (by instruction a), the mean square of the executed own
     update ΔW row_(t+1)(e)/√n of Adam step t + 1 converges in probability to `ownStar` (`own_seq` at η ≡ 1). -/

@@ -68,7 +68,7 @@ variable (hc : RegA c) (hdb : ∃ B, ∀ x, |c.dact x| ≤ B) (hl : e.LipWF) (hd
 include hc hdb hl hde hk
 
 omit hk in
-lemma reg_net : (net c e).RegPW := net_reg hc hdb hl trivial hde
+lemma reg_net : (net c e).RegPW := net_reg hc hl.wf (kerPW_of hdb hl hde)
 
 omit hk in
 lemma regSel (k : Fin 5) (b : Fin c.B) : (selRE c e k b).RegPW (net c e).Bdd := by
@@ -77,7 +77,7 @@ lemma regSel (k : Fin 5) (b : Fin c.B) : (selRE c e k b).RegPW (net c e).Bdd := 
   · exact ⟨hc.act, regH1 b⟩
   · trivial
   · trivial
-  · exact regDD hc hdb hl trivial hde b
+  · exact regDD hc hl.wf (kerPW_of hdb hl hde) b
 
 omit hc hdb hl in
 lemma noAtom_star : (net c e).NoAtom T ((net c e).Ostar T) := by
