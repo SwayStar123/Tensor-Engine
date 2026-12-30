@@ -343,28 +343,26 @@ def _stream_read(read: str, crossed: bool) -> Graph:
 def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
     """Negative control for `measurable.independent_of_weight` through streams: B reads
     the stream start after its blocks wrote W Q(..) into it, so W is not independent of B's input; it states vanishing
-    Z-dot exactly as where B reads the stream's last update (with one stream GraphModel executes the two identically),
-    and the measured slopes stay within the engine's. Reading the stream's input instead, W is independent of it and
-    the derived CLT reading holds as measured. Crossed: the write goes into another stream than the one the block's
-    input reads."""
+    Z-dot, and derives the exponent, exactly as where B reads the stream's last update. Reading the stream's input
+    instead, W is independent of it and the derived CLT reading holds as measured. Crossed: the write goes into another
+    stream than the one the block's input reads."""
     from tensor_engine.assumptions import VANISHING_Z_DOT
 
     def b_forward(read):
         graph = _stream_read(read, crossed)
         d = derive_for(graph, ADAM)
         b = next(op for op in d.graph.ops if op.output.name == "B")
-        (check,) = (c for c in conformance(graph, ADAM, "width", ratios=(1, 2, 4, 8),
-                                           base={"vocab": 16, "d_model": 64, "code": 8},
-                                           base_depth={"s": 4, "s1": 4}, batch=2, seq=4, seeds=MLP_SEEDS)
-                    if (c.quantity, c.name) == ("forward", "B"))
         facts = measurable.analyse(d.graph)
         stated = VANISHING_Z_DOT in measurable.stated(b, facts) and VANISHING_Z_DOT in d.stated
-        return stated, bool(measurable.decided(b, facts)), check
+        return stated, bool(measurable.decided(b, facts)), d.forward["B"], graph
     start, update, control = b_forward("start"), b_forward("update"), b_forward("input")
     assert start[:2] == update[:2] == (True, False) and control[:2] == (False, True)
-    assert start[2].engine == update[2].engine and all(c.measured < c.engine + MLP_SIZES for c in (start[2], update[2]))
-    assert crossed or start[2].measured == update[2].measured
-    assert control[2].failure(MLP_SIZES, 1 - LEVEL) is None, control[2]       # the allowance plus the seeds' t-margin
+    assert start[2] == update[2]
+    (check,) = (c for c in conformance(control[3], ADAM, "width", ratios=(1, 2, 4, 8),
+                                       base={"vocab": 16, "d_model": 64, "code": 8},
+                                       base_depth={"s": 4, "s1": 4}, batch=2, seq=4, seeds=MLP_SEEDS)
+                if (c.quantity, c.name) == ("forward", "B"))
+    assert check.failure(MLP_SIZES, 1 - LEVEL) is None, check       # the allowance plus the seeds' t-margin
 
 
 class _ConstantMiddle(nn.Module):

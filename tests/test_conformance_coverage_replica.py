@@ -174,6 +174,11 @@ def _open(model: str) -> tuple[str, ...]:
     return found
 
 
+def test_a_release_replica_has_an_open_lr():
+    """The lr tests skip a model without an open lr: with none among `MODELS` they would check no lr branch."""
+    assert any(open_lrs(model) for model in MODELS)
+
+
 @pytest.mark.parametrize("model", MODELS)
 def test_a_declared_p_eff_decides_each_open_lrs_branch(model):
     """Undeclared, each open lr envelope (`open_lrs`) names the P_eff declaration that places its sign-coherence
