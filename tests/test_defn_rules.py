@@ -42,12 +42,12 @@ def test_clamping_a_shifted_root_cannot_drop_the_shift(root):
 
 
 def test_only_unit_carry_and_an_inclusive_read_can_use_the_prefix_rule(monkeypatch):
+    from dataclasses import replace
     from tensor_engine import core
     graph, inputs, x = _repeated()
     state = (t.B, *x.labels[2:])
 
     def bind(step, reverse=False):
-        from dataclasses import replace
         rec = t.recurrence((x,), state, x.labels, Mono(), step, "memory")
         return graph.define(t.Defn(replace(rec, reverse=reverse)), inputs, "prefix")
 
@@ -62,13 +62,23 @@ def test_only_unit_carry_and_an_inclusive_read_can_use_the_prefix_rule(monkeypat
             bind(step)
     with pytest.raises(DerivationError, match="transition"):
         bind(lambda s, a: both(t.co("add", a, s)), reverse=True)
-    monkeypatch.setattr(core, "_LIB", None)
-    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
-        bind(lambda s, a: both(t.co("add", a, s)))
-    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
-        rec = t.recurrence((x,), state, x.labels, Mono(), lambda s, a: both(t.co("add", a, s)), "memory")
-        graph.scan(inputs[0], "prefix", "sum", 1, program=rec)
-    assert not graph.ops and "prefix" not in graph.tensors
+
+    h, _ = inputs
+    labels = t.laid_out(h, t.features(h.dims), counted=True)
+    rec = t.recurrence((t.Input(labels, 0),), state, labels, Mono(), lambda s, a: both(t.co("add", a, s)), "memory")
+    before = graph.tensors.copy()
+    with pytest.raises(DerivationError, match="translation"):
+        graph.scan(h, "prefix", "sum", 1, program=replace(rec, out=rec.state))
+    assert not graph.ops and graph.tensors == before
+
+    with monkeypatch.context() as no_core:
+        no_core.setattr(core, "_LIB", None)
+        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+            bind(lambda s, a: both(t.co("add", a, s)))
+        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+            graph.scan(h, "prefix", "sum", 1, program=rec)
+    assert not graph.ops and graph.tensors == before
+    assert graph.scan(h, "prefix", "sum", 1, program=rec) is graph.tensors["prefix"]
 
 
 def test_a_nonlinear_write_cannot_move_across_the_position_loop():
@@ -89,6 +99,46 @@ def test_a_nonlinear_write_cannot_move_across_the_position_loop():
     with pytest.raises(DerivationError, match="transition"):
         graph.define(t.Defn(rec), inputs, "cancel")
     assert not graph.ops
+
+
+def _prefix(args, write):
+    def step(s, *row):
+        following = t.co("add", s, write(*row))
+        return following, following
+    labels = args[0].labels
+    return t.recurrence(args, (t.B, *labels[2:]), labels, Mono(), step, "memory")
+
+
+def test_prefix_lowering_cannot_batch_or_share_step_local_pulls():
+    from dataclasses import replace
+    graph, inputs, x = _repeated()
+    y = t.Input(x.labels, 1)
+    # A row vs batched sigmoid can change the sign at the ReLU kink.
+    kink = _prefix((x, y), lambda a, b: t.co("relu", t.co("add", t.co("sigmoid", a), b)))
+    # These loops share slots by construction, but must not sum the seeds before the square's pull.
+    square = _prefix((x,), lambda a: t.co("sq", a))
+    for out in (kink, t.co("add", square, replace(square, name="second"))):
+        with pytest.raises(DerivationError, match="write stream"):
+            graph.define(t.Defn(out), inputs, "prefix")
+
+
+def test_sampled_streams_are_not_a_broadcast_or_a_reorderable_expression():
+    from tensor_engine.defn.mask import Inverted
+    graph = Graph()
+    d = graph.dim("d", base_size=1)
+    h = graph.input("x", d, encoding="dense")
+    shifted = graph.offset(h, "offset", table="rows")
+    shifted.producer.attrs["table_value"] = [[1.], [2.]]
+    x, y = (t.Input((t.B, t.P, t.feature(d)), i) for i in range(2))
+
+    # The first argument sets the step count even when the offset broadcasts it to two rows.
+    product = _prefix((x, y), lambda a, b: t.co("mul", a, b))
+    # Argument order, not first use in the step, assigns the two draws.
+    draws = tuple(t.co("mul", x, t.Draw(x.labels, Inverted(.5))) for _ in range(2))
+    gated = _prefix(draws, lambda a, b: t.co("mul", t.co("sigmoid", b), a))
+    for rec, inputs in ((product, (h, shifted)), (gated, (h,))):
+        with pytest.raises(DerivationError, match="write stream"):
+            graph.define(t.Defn(rec), inputs, "prefix")
 
 
 def test_a_prefix_needs_a_fixed_physical_extent_even_after_a_slice():

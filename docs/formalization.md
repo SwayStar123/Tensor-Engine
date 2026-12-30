@@ -109,6 +109,9 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
 <!-- END CREDIT ORDER -->
 
 ## Infrastructure
+- [x] Ordered prefixes use `Term.Canonical.equivalent_sound` for the real value and VJP of each evaluable step
+  result on common state and sample inputs, with cotangents on its labels. It does not prove a loop transformation
+  or floating-point kernel equivalence; execution keeps the ordered recurrence.
 - [x] Single-source claims, generated statements, freshness / sorry test (`test_claims.py`)
 - [x] Negative control: changing a coefficient breaks the proof
 - [x] Primitives as pure torch functions (`torch_ops.py`, bit-identical to the executor)

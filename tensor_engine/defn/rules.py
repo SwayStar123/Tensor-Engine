@@ -484,7 +484,9 @@ def _instruction(t, visit, local, region):
             if transition is None:
                 from .. import core
                 require(core.available(), t, core.UNAVAILABLE.name + ": cannot certify the transition")
-                require(False, t, "a differentiated transition bound for this recurrence")
+                require(False, t, "a differentiated transition bound for this recurrence\n"
+                        "A prefix sum requires an inclusive translation by one precomputed write stream; "
+                        "there is no execution law for hoisting a step-local write.")
             return Reading(t, tuple(map(visit, t.args)), program.unroll(t, transition), summary(unroll, 0),
                            domain=lambda op: transition.matches(op, t))
         case term.Stop(arg=x):
