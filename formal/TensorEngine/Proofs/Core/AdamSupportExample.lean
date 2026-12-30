@@ -14,6 +14,7 @@ private def unary (body : String) : String :=
 private def rms (input name : String) : String :=
   "kind=norm norm_kind=rms in=" ++ input ++ " out=" ++ name ++ " pname=" ++ name ++
     " groups=0 adStep=adam:1:1:1:0 law=const execTranspose=0 adGroup=2:1/10:1 adFloor=1/100" ++
+    " adFloorPolicy=2;1:1/100:float32:float32:float32:cpu;2:1/100:float32:float32:float32:cpu" ++
     " adBase=2:1/10:1:1/10 adGauge=1:1:0 adInit=const adDecay=1/10 adBetas=9/10:19/20" ++
     unary ("9 in 0 3 0 1 2 co 3 0 1 2 sq 1 0 red 2 0 1 1 2 1 leaf 0 co 2 0 1 add 2 2 3 " ++
       "co 2 0 1 rsqrt 1 4 co 3 0 1 2 mul 2 0 5 leaf 1 2 co 3 0 1 2 mul 2 6 7 8 " ++

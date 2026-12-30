@@ -4,6 +4,7 @@
    the actual tokens and an update reads the entire pre-update panel. -/
 import TensorEngine.Proofs.Core.AdamCompileGate
 import TensorEngine.Proofs.Core.AdamCompileMoving
+import TensorEngine.Proofs.Core.Support
 
 /- A small wire witness, not an accepted LP proof. Two different tokens,
    positive learning rates, warmup, decay and five trained groups.
@@ -37,7 +38,7 @@ def wire : String :=
   let body := panel "3 b 0 0 _ p 0 0 _ f 2 2 d n2"
   let grow := " vd=_;_;w:1;w:1"
   "\n".intercalate ([
-    "op 0 kind=linear in=id enc=one_hot out=x vd=_;_;1;w:1" ++ param "E" "0" ++ dense v d "f2" "n1",
+    "op 0 kind=linear in=id enc=one_hot adLookup=scatter:-:0:0 out=x vd=_;_;1;w:1" ++ param "E" "0" ++ dense v d "f2" "n1",
     "op 1 kind=linear in=x out=u" ++ grow ++ param "U" "1/2" ++ dense d h "n1" "n2",
     "op 2 kind=act fn=silu in=u out=a vd=_;_;w:1" ++ body "2 in 0 3 0 1 2 co 3 0 1 2 silu 1 0 1 1 1 n2 2 1 n2 2 2 _ _",
     "op 3 kind=linear in=x out=b" ++ grow ++ param "V" "1/2" ++ dense d h "n1" "n2",
@@ -178,13 +179,72 @@ theorem graph_participates {c : Cert.Cert} {ss : Array Site} (ok : graph c = .ok
     induction ks with
     | nil =>
       intro j hj
-      by_cases hj' : j < ss.size <;> simp [Array.getElem?_replicate, hj'] at hj
+      by_cases hj' : j < ss.size <;> simp [hj'] at hj
     | cons k ks ih => exact markParents_sound ih k
   unfold disconnected at hn
   have live := List.find?_eq_none.mp hn i (by simp)
   apply marked (List.finRange ss.size) i.val
   simp at live
   exact live hp
+
+open TensorEngine.Rules.Protocol (str)
+open private floorProbe from TensorEngine.Core.AdamCompile
+
+/-- A bound lookup uses unweighted scatter-add, not just one-hot forward. -/
+theorem bindSite_lookup {r : Run} {s : Site} {l : Layer}
+    (ok : bindSite r s = .ok l) (op : s.op = .lookup) :
+    str s.g.fields "adLookup" = "scatter:-:0:0" := by
+  by_contra bad
+  unfold bindSite bindPanel at ok
+  simp only [bind, Except.bind, op, beq_self_eq_true, bne_iff_ne, Bool.true_and] at ok
+  split at ok <;> try contradiction
+  rw [ite_eq_left bad] at ok
+  contradiction
+
+private lemma floorProbe_wire {gain : Bool} {mode row : String} {x : FloorProbe}
+    (h : floorProbe gain mode row = .ok x) :
+    (row.splitOn ":").tail = x.policy ∧ x.policy.head? = some mode := by
+  unfold floorProbe at h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  split at h <;> try contradiction
+  rename_i hs
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  rename_i hcheck
+  simp only [Bool.and_eq_true, beq_iff_eq] at hcheck
+  cases h
+  rw [hs]
+  exact ⟨rfl, congrArg some hcheck.1.1.1.1.2⟩
+
+/-- Every sample on the wire agrees on the whole policy (including the
+    floor convention), not just on a dtype at the first probe. -/
+theorem checkFloorPolicy_sound {gain : Bool} {mode text : String}
+    (ok : checkFloorPolicy gain mode text = .ok ()) :
+    ∃ count rows policy, text.splitOn ";" = count :: rows ∧
+      count.toNat? = some rows.length ∧ 2 ≤ rows.length ∧
+      ∀ row ∈ rows, (row.splitOn ":").tail = policy ∧ policy.head? = some mode := by
+  unfold checkFloorPolicy at ok
+  simp only [bind, Except.bind, pure, Except.pure] at ok
+  split at ok <;> try contradiction
+  rename_i count rows hs
+  split at ok <;> try contradiction
+  rename_i hc
+  split at ok <;> try contradiction
+  rename_i hr
+  split at ok <;> try contradiction
+  rename_i x xs
+  split at ok <;> try contradiction
+  rename_i ha
+  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.all_eq_true] at hc ha
+  refine ⟨count, rows, x.policy, hs, hc.1, hc.2, ?_⟩
+  intro row h
+  obtain ⟨y,hy,he⟩ := Support.forall₂_mem_right (Support.mapM_ok hr).flip row h
+  have hpol : y.policy = x.policy := by
+    rcases List.mem_cons.mp hy with rfl|hy
+    · rfl
+    · exact (ha.2 _ hy).2
+  rw [← hpol]
+  exact floorProbe_wire he
 
 /-- The selected horizon, data, schedule and groups are from this solve,
     independently of the choice of a local kernel library. -/

@@ -2190,7 +2190,8 @@ Lean itself, which is noncomputable over ℝ).
   `graph_participates` gives loss paths for all parameter sites. `Plan.train_eq`, `raw_eq`, `Realizes.decoded`
   simulate tiled rows and both histories. `Realizes.raw_vjp` identifies the valued product edges;
   `Closed.floor_readings` gives the same powers for every positive width-independent runtime RMS floor
-  (bound literals stay exact). `Gate.edge_limit` and `edge_bounds` need joint support for positivity.
+  (bound literals stay exact). `bindSite_lookup` requires plain scatter-add. `checkFloorPolicy_sound` gives
+  RMS policy agreement on the recorded probes, not beyond. `Gate.edge_limit` and `edge_bounds` need joint support for positivity.
 - Proved in Lean (no credit change): `GatedW.trained` gives positive scheduled product-VJP limits for
   WF, Poly nets with the gated row identities and retained selected draws. `Plan.checked_joint` proves
   both slots' `limitW` support from `checkSupport` (including exact non-erasure at every layer and update).
