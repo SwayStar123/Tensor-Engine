@@ -544,15 +544,6 @@ def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Labe
     return Rec(out, args, here, at, following, there, memory, name)
 
 
-def running_sum(x: Term, axis: int) -> Rec:
-    """Ordered inclusive addition. Rec rounds each step, unlike a reassociated reduction."""
-    def step(state, value):
-        y = co("add", state, value)
-        return y, y
-
-    return recurrence((x,), x.labels[:axis] + x.labels[axis + 1:], x.labels, ONE, step, "prefix")
-
-
 def ein(out: tuple[Label, ...], *args: Term, name: str | None = None) -> Ein:
     return Ein(out, args, name)
 

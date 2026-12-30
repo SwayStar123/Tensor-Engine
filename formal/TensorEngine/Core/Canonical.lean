@@ -9,7 +9,7 @@ inductive Op where
   deriving DecidableEq, Hashable
 
 inductive Unary where
-  | root | inv | reduce (how : How) (over : List Nat) | pointwise (f : Fn)
+  | root | inv | reduce (how : How) (over : List Nat)
   deriving DecidableEq
 
 inductive Form where
@@ -30,7 +30,6 @@ def unary (u : Unary) (a : Form) : Form :=
   let tag := match u with
     | .root => 3
     | .inv => 4
-    | .pointwise f => hash (6, reprStr f)
     | .reduce h ls => hash (5, h == .mean, ls)
   .unary u a (mixHash tag (key a))
 
@@ -59,8 +58,7 @@ def one (a : Form) : Fn → Option Form
   | .rsqrt => some (inverse (unary .root a))
   | .sq => some (times a a)
   | .neg => some (scale a (-1))
-  -- Congruence only: evaluable requires the actual instruction to be unary.
-  | f => some (unary (.pointwise f) a)
+  | _ => none
 
 def two (a b : Form) : Fn → Option Form
   | .add => some (comm .plus a b)

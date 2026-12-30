@@ -42,6 +42,38 @@ GROWING_PRODUCT = ("a product of a growing number of O(1) factors is no power la
                    "constrained (e.g. decays in (0, 1]), which no rule states")
 
 
+def _bind(program, fn, axis, labels, *, template=False):
+    """Check the ordered program against the scan rule, rebinding its slots without merging nodes."""
+    from dataclasses import replace
+    from .. import core
+    from ..defn.correspondence import _axis
+    from ..defn.scan import translation
+
+    if not core.available():
+        raise DerivationError(f"{core.UNAVAILABLE.name}: cannot certify an ordered scan")
+    if (fn != "sum" or type(program) is not term.Rec or len(program.args) != 1
+            or labels[axis].count != ONE or len(labels) != len(program.labels)
+            or not all(_axis(a, b) for a, b in zip(labels, program.labels))):
+        raise DerivationError("ordered scan requires a fixed position sum")
+    port, = program.args
+    if type(port) is not term.Input or port.index != 0 or port.one_hot or translation(program) != axis:
+        raise DerivationError("ordered scan requires a verified translation by its input")
+
+    def step(state, write):
+        at, = program.at
+        bound = {program.state: state, at: write}
+        for node in (program.next, program.out):
+            if node not in bound:
+                bound[node] = term.co(node.fn, *(bound[x] for x in node.args))
+        return bound[program.next], bound[program.out]
+
+    # Graph.along remaps physical counts, so never freeze them in a stored program.
+    if template:
+        labels = tuple(replace(l, count=None) if l.sort == term.POSITION else l for l in labels)
+    row = labels[:axis] + labels[axis + 1:]
+    return term.recurrence((term.Input(labels, 0),), row, labels, ONE, step, "prefix")
+
+
 class Scan(Primitive):
     kind = "scan"
     sums_operands = False
@@ -77,6 +109,9 @@ class Scan(Primitive):
             along = f"the growing feature dim {over.name}" if over is not None else f"positions growing like {size}"
             why = GROWING_PRODUCT if fn == "prod" else GROWING_FEATURES if over is not None else GROWING_POSITIONS
             raise DerivationError(f"{name}: cum{fn} along {along}: {why}")
+        if program is not None:
+            labels = term.laid_out(x, term.features(x.dims), layout=layout, counted=True)
+            program = _bind(program, fn, axis, labels, template=True)
         return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over, program=program)
 
     def entry_tail(self, op, tails):
@@ -122,18 +157,9 @@ class Scan(Primitive):
     def defn(self, op):
         axis, fn = op.attrs["axis"], op.attrs["fn"]
         labels = term.laid_out(op.inputs[0], term.features(op.inputs[0].dims), layout=op.inputs[0].physical_layout, counted=True)
-        if (rec := op.attrs["program"]) is not None:
-            from .. import core
+        if (program := op.attrs["program"]) is not None:
             from ..defn.run import interpret
-            from ..defn.scan import translation
-            if not core.available():
-                raise DerivationError(f"{op.output.name}: {core.UNAVAILABLE.name}: cannot certify an ordered scan")
-            if (fn != "sum" or type(rec) is not term.Rec or rec.labels != labels or len(rec.args) != 1
-                    or labels[axis].count != ONE):
-                raise DerivationError("ordered scan requires a fixed position sum")
-            port, = rec.args
-            if type(port) is not term.Input or port.index != 0 or port.one_hot or translation(rec, port) != axis:
-                raise DerivationError("ordered scan requires a verified translation by its input")
+            rec = _bind(program, fn, axis, labels)
 
             def execute(xs, w, ctx):
                 x, = xs

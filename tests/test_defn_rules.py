@@ -65,50 +65,25 @@ def test_only_unit_carry_and_an_inclusive_read_can_use_the_prefix_rule(monkeypat
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
         bind(lambda s, a: both(t.co("add", a, s)))
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
-        graph.scan(inputs[0], "prefix", "sum", 1, program=t.running_sum(x, 1))
-    assert not graph.ops
+        rec = t.recurrence((x,), state, x.labels, Mono(), lambda s, a: both(t.co("add", a, s)), "memory")
+        graph.scan(inputs[0], "prefix", "sum", 1, program=rec)
+    assert not graph.ops and "prefix" not in graph.tensors
 
 
-def test_a_write_can_be_computed_inside_the_step():
-    from tests.generality_probes import Probe
-    from tests.test_generality import run
+def test_a_nonlinear_write_cannot_move_across_the_position_loop():
+    # A batched sigmoid can round differently before cancellation. Even two identical
+    # bodies may not share the nonlinear pull across independent recurrence scopes.
+    graph, inputs, x = _repeated()
+    y = t.Input(x.labels, 1)
 
-    def gated(x, y):
-        def step(s, a, b):
-            w = t.co("mul", a, t.co("sigmoid", b))
-            return t.co("add", w, s), t.co("add", s, w)
-        return t.recurrence((x, y), (t.B, *x.labels[2:]), x.labels, Mono(), step, "memory")
+    def step(s, a, b):
+        w = t.co("sub", b, t.co("sigmoid", a))
+        return t.co("add", w, s), t.co("add", s, w)
 
-    def graph(g, x, y):
-        return g.scan(g.mul(x, g.act(y, "sigmoid", "gate"), "write"), "probe", "sum", 1)
-
-    assert run(Probe(gated, lambda x, y: (x * y.sigmoid()).cumsum(1), "branches", shipped=graph)) is None
-
-
-def test_a_lifted_write_must_use_the_same_positions_and_the_same_pull():
-    import torch
-    from tensor_engine.defn.run import interpret
-
-    graph = Graph()
-    d = graph.dim("d", base_size=1)
-    inputs = [graph.input(name, d, encoding="dense") for name in ("left", "right")]
-    graph.counts.position_extents = {("left", 1): (1, Mono()), ("right", 1): (2, Mono())}
-    labels = t.B, t.P, t.feature(d)
-    args = tuple(t.Input(labels, i) for i in range(2))
-
-    def definition(separate):
-        def step(s, a, b):
-            w = t.co("mul", a, b)
-            return t.co("add", s, w), t.co("add", s, t.co("mul", a, b) if separate else w)
-        return t.Defn(t.recurrence(args, (t.B, t.feature(d)), labels, Mono(), step, "memory"))
-
-    source = definition(False)
-    a, b = torch.ones(1, 1, 1), torch.tensor([[[2.], [3.]]])
-    assert interpret(source, None, [a, b], None, None).shape != (a * b).cumsum(1).shape
-    with pytest.raises(DerivationError, match="position grid"):
-        graph.define(source, inputs, "broadcast")
+    rec = t.recurrence((x, y), (t.B, *x.labels[2:]), x.labels, Mono(), step, "memory")
     with pytest.raises(DerivationError, match="transition"):
-        graph.define(definition(True), inputs, "duplicate")
+        graph.define(t.Defn(rec), inputs, "cancel")
+    assert not graph.ops
 
 
 def test_a_prefix_needs_a_fixed_physical_extent_even_after_a_slice():
@@ -126,13 +101,16 @@ def test_a_prefix_needs_a_fixed_physical_extent_even_after_a_slice():
 
 def test_a_translation_preserves_recurrent_rounding_in_both_directions():
     import torch
+    from tensor_engine.defn import rules
+    from tensor_engine.defn.correspondence import agrees
     from tensor_engine.defn.run import interpret
     from tensor_engine.primitives import of
 
     graph = Graph()
     d = graph.dim("d", base_size=1)
     h = graph.input("x", d, encoding="dense")
-    h.layout = ("batch", Mono(), Mono(), d)
+    seq = Mono.of(seq=1)
+    h.layout = ("batch", Mono(), seq, d)
 
     def definition(second):
         x = t.Input((t.B, t.P, second, t.feature(d)), 0)
@@ -147,12 +125,12 @@ def test_a_translation_preserves_recurrent_rounding_in_both_directions():
         graph.define(definition(t.Label("p2", t.POSITION)), [h], "ambiguous")
     with pytest.raises(DerivationError, match="transition"):
         graph.define(definition(t.feature(d)), [h], "duplicate")
-    source = definition(t.Label("p2", t.POSITION, width=1))
-    from tensor_engine.defn import rules
-    from tensor_engine.defn.correspondence import agrees
+    source = definition(t.Label("p2", t.POSITION, count=seq, width=1))
     ordinary = graph.scan(h, "ordinary", "sum", 1).producer
     assert not agrees(rules.read(source.out), of(ordinary).defn(ordinary).out, ordinary)
     op = graph.define(source, [h], "prefix").producer
+    mapped = graph.along({"seq": 1}).tensors["prefix"].producer
+    assert of(mapped).defn(mapped).out.labels[2].count == Mono.of(t=1)
     # Unit increments stop changing a bfloat16 state at 256, in the reverse sweep too.
     x = torch.ones(1, 260, 1, 1, dtype=torch.bfloat16, requires_grad=True)
     expected = interpret(source, None, [x], None, None)

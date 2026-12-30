@@ -470,7 +470,7 @@ def _coordinate(t, visit, local, region):
     require(False, t, "a coordinatewise value, finite-change and adjoint claim on this range")
 
 
-def _instruction(t, visit, local, region, write):
+def _instruction(t, visit, local, region):
     match t:
         case term.Input():
             return Reading(t, transfer=_port(t.index))
@@ -478,9 +478,8 @@ def _instruction(t, visit, local, region, write):
             return _coordinate(t, visit, local, region)
         case term.Rec():
             from .scan import rank_one, translation, unroll
-            if write is not None and (axis := translation(t, write)) is not None:
-                return Reading(t, (visit(write),), program.prefix(t, axis),
-                               aligned=tuple(map(visit, t.args)) if len(t.args) > 1 else ())
+            if not local and (axis := translation(t)) is not None:
+                return Reading(t, tuple(map(visit, t.args)), program.prefix(t, axis))
             transition = rank_one(t)
             if transition is None:
                 from .. import core
@@ -567,19 +566,12 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     from . import regions
     regions.validate_inputs(t)
-    nodes = term.walk(t)
-    writes = {}
-    if not local and any(isinstance(x, term.Rec) for x in nodes):
-        from .scan import write_stream
-        lifted = {}
-        writes = {x: w for x in nodes if isinstance(x, term.Rec) and (w := write_stream(x, lifted)) is not None}
-    # Include the proposed stream in the same precision and registry analysis as ordinary graph operands.
-    roots = term.ein((), t, *writes.values()) if writes else t
-    ports, paths = regions.registry_paths(roots)
+    ports, paths = regions.registry_paths(t)
     known, sources = {}, {}
     carriers = set()
     bounded = set()
     # The correspondence wire can name only one stored weight. Never reorder across allocations.
+    nodes = term.walk(t)
     scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
     if not scoped:
         proposal = canonical(t, sources=sources, port=_peer_source)
@@ -592,7 +584,7 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
             sources.clear()
     tables = _tables(t)
 
-    cuts, boundaries = regions.cuts(roots if writes else t)
+    cuts, boundaries = regions.cuts(t)
     # A join has graph operands, not a single scalar law. Keep arithmetic and registered leaves
     # acting on such a frontier as graph instructions, not charts on an assumed dense input.
     joins = {x for x, base in cuts.items() if isinstance(x, term.Co) and x is base and x not in boundaries}
@@ -630,7 +622,7 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
             require(False, node, "a separate graph instruction for a shared expression")
         if node not in known:
             cell = (Reading(node, transfer=_constant(ONE_), table=True) if node in tables else
-                    _instruction(node, lambda x: visit(_peer_source(x)), local, region, writes.get(node)))
+                    _instruction(node, lambda x: visit(_peer_source(x)), local, region))
             if cell.materialize:
                 carriers.add(cell.resource)
             if isinstance(node, term.Co) and node.fn in ("mul", "div") and any(x in tables for x in node.args):
