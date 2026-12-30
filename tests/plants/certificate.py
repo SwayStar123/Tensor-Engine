@@ -924,12 +924,13 @@ def _off_lr():
     return certificate.check([emitted])[0]
 
 
-def _unbound(name: str):
+def _witness_unbound(name: str):
     """``name``'s optimizer is unbound, so its lr is uncertified naming the witness."""
-    return lambda r: r.bindings.get(name) is not None and r.step_blockers.get(("lr", name)) == ("optimizer witness", True)
+    witness = ("optimizer witness", True)
+    return lambda r: r.bindings.get(name) is not None and r.step_blockers.get(("lr", name)) == witness
 
 
-def _bound(name: str):
+def _witness_bound(name: str):
     """Every trained parameter's optimizer is bound and ``name``'s lr certified."""
     return lambda r: bool(r.bindings) and set(r.bindings.values()) == {None} and r.steps["lr", name] == "certified"
 
@@ -1217,9 +1218,10 @@ PLANTS = {
               silent=lambda r: not _reads_structure(r), core=True),
         # the optimizer witness (`Core/OptimBind.lean`): heavy-ball SGD declared momentum-free, and a group run at
         # another lr than the rendered one, are unbound, their step coefficients uncertified
-        Plant(lambda: _witnessed(SGD, _plain), lambda: _witnessed(SGD), fired=_unbound("W_out"),
-              silent=_bound("W_out"), core=True),
-        Plant(_off_lr, lambda: _witnessed(ADAM), fired=_unbound("W_h1"), silent=_bound("W_h1"), core=True),
+        Plant(lambda: _witnessed(SGD, _plain), lambda: _witnessed(SGD), fired=_witness_unbound("W_out"),
+              silent=_witness_bound("W_out"), core=True),
+        Plant(_off_lr, lambda: _witnessed(ADAM), fired=_witness_unbound("W_h1"), silent=_witness_bound("W_h1"),
+              core=True),
         # the emitted ray rates (the cap read along them is `Core/Rank.lean`'s, proved): other rates under a cap move
         # what the capped rows replay; unparsable rates are refused
         Plant(lambda: _ray("depth:1,width:2"), lambda: _ray("depth:1,width:1"), fired=_capped_unreplayed,

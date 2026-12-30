@@ -2248,13 +2248,16 @@ def test_a_counted_gradient_rests_on_its_terms_moments_at_every_count():
 
 @needs_core
 def test_plant_a_misstated_step_coefficient_is_uncertified():
+    """A misstated lr is refused by its rows; W_h1's witness no longer reproduces the executed run at it
+    (`Optim.bindingOf`), so its decay is not certified either; another parameter's is."""
     _, emitted = _stepped()
     stated = f"coef lr W_h1 {emitted.steps['lr', 'W_h1']}"
     assert stated in emitted.text.split("\n")
     report, = certificate.check([replace(emitted, text=emitted.text.replace(stated, "coef lr W_h1 5"))])
     assert report.steps["lr", "W_h1"].startswith("uncertified: its rows give")
     assert report.step_blockers["lr", "W_h1"] == ("step value", False)
-    assert report.steps["wd", "W_h1"] == "certified"
+    assert report.step_blockers["wd", "W_h1"] == ("optimizer witness", True)
+    assert report.steps["wd", "W_out"] == "certified"
 
 
 @needs_core

@@ -7,9 +7,9 @@ The bound lines (`op`: each op's fields, inputs, output, stream, factor, own-cha
 op order, whether its parameter is trained, the noise channel and any trainer bank powers; `stream`: the repeated blocks;
 `var`: the LP variables' numbering; axis and ray rates, assumptions, each parameter's transform descriptor (`xf`, whose update
 structure and rank the core decides), step reading (`sx`) and step premises (`sstated`), pins, x* (`point`), given
-values and premises, and each stepped parameter's optimizer witness, `xw`) are the trusted boundary: the core reports their SHA-256 and `check` refuses a report of other
-lines, of the other mode, of other exponents than the solve's or of a value other than the engine's. The lex order is
-the core's, from the graph (`Cert.objective`): no
+values and premises, each stepped parameter's optimizer witness, `xw`) are the trusted boundary: the core reports
+their SHA-256 and `check` refuses a report of other lines, of the other mode, of other exponents than the solve's or
+of a value other than the engine's. The lex order is the core's, from the graph (`Cert.objective`): no
 line states it, and a step certifies only with every earlier lex step at the one x* (`verdict_prefix`,
 `certified_unique`). The core rebuilds from the bound lines the rows the recipe imposes (`op` lines carry `unit`,
 `mapped` and `split` for it). Every rule call `solve.row_log` logs while the LP is

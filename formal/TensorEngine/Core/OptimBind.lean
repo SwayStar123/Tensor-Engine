@@ -107,7 +107,7 @@ def step (d : Desc) (k : Coefs) (t : Nat) (s : State) (x g : Float) : Option (Fl
   pure (x - k.lr * u, s)
 
 /-- The relative tolerance: the model mirrors the executed operations in IEEE double, so they differ by rounding only
-    (a few ulps over a few steps); a coefficient off by any power of `R` or another step form moves entries by far more. -/
+    (at most 1e-18 on mlp's Adam and SGD witnesses), while an lr 1% off moves some entry by 2e-3 there. -/
 def tol : Float := 1e-9
 
 /-- Entry `i`'s run on its gradients from `x`: why it leaves the executed values, if it does. -/
