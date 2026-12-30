@@ -4477,14 +4477,16 @@ def _steps_hold(d: Derivation, optimizer) -> None:
         pass
 
 
-def _premised_gradients(d: Derivation) -> set[str]:
+def _premised_gradients(d: Derivation, names) -> set[str]:
     """The parameters whose gradient readings may be wrong: resting on a premise, or through an op not linear in its
     input (`nonlinear_gradients`). The terms' moments (`SUM_TERM_MOMENTS`) are not counted: every scale reading of a
     sum rests on them and they are stated on the coefficient, so a comparison of readings decided under them holds
     under the coefficient's own premises."""
     graph = d.graph
-    return {name for name, stated in gradient_premises(graph, d.assumptions, d.scales).items()
-            if set(stated) - {SUM_TERM_MOMENTS}} | nonlinear_gradients(graph, d.assumptions, d.scales)
+    # The peak and onset use both brackets, not just the final gradient at either scale.
+    joins = _state_consumer_sums(d, names=names, recurrence=True)
+    return joins | {name for name, stated in gradient_premises(graph, d.assumptions, d.scales).items()
+                    if set(stated) - {SUM_TERM_MOMENTS}} | nonlinear_gradients(graph, d.assumptions, d.scales)
 
 
 def _peak_sized_steps(d: Derivation, optimizer) -> None:
@@ -4503,7 +4505,7 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
     run = orders(d, optimizer, damping=False, peak=peaks)
     d.param_stated = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.INIT,
                                          peaks).merged(d.param_stated)
-    premised = _premised_gradients(d)
+    premised = _premised_gradients(d, peaks)
     for name, peak in peaks.items():
         r = d.params[name]
         r.grad_peak = peak
@@ -4568,7 +4570,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         _state_consumer_sums(trained, report=d, names=peaked)
         d.param_stated = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.TRAINING,
                                              peaked).merged(d.param_stated)
-        premised = _premised_gradients(d)
+        premised = _premised_gradients(d, peaked)
         for name, r in d.params.items():
             if r.mu is None or r.grad is None or not optimizer.sized_by_peak(r.param, r.geometry):
                 continue
@@ -5021,16 +5023,20 @@ def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
         d.param_stated[name] = d.param_stated.get(name, ()) + (stated,)
 
 
-def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, names=None) -> None:
+def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, names=None,
+                         recurrence=False) -> set[str]:
     """State `consumer_sum_noncancellation` on the parameters upstream of each tensor whose gradient sums several
     contributions (`_backward_sweep` reads their largest) where no witness shows the sum attained: one contribution's
     witnessed part (`bound_types.typed_run`, on an attained edge of an attained gradient) strictly above the others on
     every graph axis (`consumer_dominates`, `noncancel_strict_dominance`). Keep the init independence
-    charge, but a fresh parameter alone proves neither an odd pullback nor conditioning on the other parts."""
+    charge, but a fresh parameter alone proves neither an odd pullback nor conditioning on the other parts.
+    For the recurrence, any structurally live contribution might be needed in an intermediate bracket:
+    never discharge its sum by a steady-state comparison. Return the owners so conditioned."""
     target = d if report is None else report
     owners = d.params.keys() if names is None else d.params.keys() & set(names)
     if not owners:
-        return
+        return set()
+    from .onset import loss_upstream
     graph, a = d.graph, d.assumptions
     init = a.gradient_scale == GradientScale.INIT
     scale = (lambda t: d.forward[t.name]) if init else (lambda t: d.trained(t.name))
@@ -5039,10 +5045,17 @@ def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, nam
     axes = graph.scaling_axes | (target.source.scaling_axes if target.source is not None else set())
     zero = {name for name in graph.params if _zero_init(d.scales.get(name))}
     unattained, cut = _unattained(graph, zero, a), unattained_paths(graph, a, zero).edges
-    found: dict[Tensor, list[tuple[Op, Mono, Mono | None]]] = {}
+    found: dict[Tensor, list[tuple[Op, Mono | None, Mono | None]]] = {}
+    reached = loss_upstream(graph) if recurrence else None
     for op in graph.ops:
         if (op.param is not None and op.param.name in owners) or any(t in parameterized for t in op.inputs):
             parameterized.add(op.output)
+        if recurrence:
+            if op.output.name in reached and op.output not in dead:
+                for t, stopped in zip(op.inputs, backward_cuts(op)[0]):
+                    if not stopped and t not in dead:
+                        found.setdefault(t, []).append((op, None, None))
+            continue
         g = d.grad.get(op.output.name)
         if g is None:
             continue
@@ -5079,17 +5092,20 @@ def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, nam
                  if op.param is not None and op.param.name in structure.flip_sources(op)]
         return "fresh" if len(fresh) >= len(parts) - 1 and len(set(fresh)) == len(fresh) else None
 
-    def charge(stated: Stated, tensors) -> None:
+    def charge(stated: Stated, tensors) -> set[str]:
         # Share even the object identity across scale evaluations: comparing the same
         # site tuple separately at each owner is quadratic.
         stated = next((s for s in target.stated if s == stated), stated)
         if stated not in target.stated:
             target.stated += (stated,)
-        for name in sorted(upstream_params([graph.tensors[t] for t in tensors]) & owners):
+        charged = upstream_params([graph.tensors[t] for t in tensors]) & owners
+        for name in sorted(charged):
             held = target.param_stated.get(name, ())
             if stated not in held:
                 target.param_stated[name] = (*held, stated)
-    how = {t.name: (witness(parts) if d.adjusted_consumers is not None and t.name not in d.adjusted_consumers else None)
+        return charged
+    steady = not recurrence and not d.unsettled and d.adjusted_consumers is not None
+    how = {t.name: (witness(parts) if steady and t.name not in d.adjusted_consumers else None)
            for t, parts in found.items() if len(parts) > 1 and t in parameterized}
     if fresh := [t for t, w in how.items() if w == "fresh"]:
         charge(RANDOM_BACKWARD_INDEPENDENCE, fresh)
@@ -5098,7 +5114,8 @@ def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, nam
             parts = found[graph.tensors[name]]
             consumers = len({id(op) for op, _, _ in parts})
             return name, f"{consumers} consumers" + ("" if consumers == len(parts) else f", {len(parts)} uses")
-        charge(consumer_sum_noncancellation([counted(name) for name in open_sums]), open_sums)
+        return charge(consumer_sum_noncancellation([counted(name) for name in open_sums]), open_sums)
+    return set()
 
 
 @dataclass(frozen=True, eq=False)
@@ -8886,7 +8903,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
             refined.attained_change, refined.unattained_change, refined.attained_own)
         ctx.weak_params, ctx.unattained = weak
     layers, tensor_layers, missing = _read_earliest(graph, scales, assumptions, factors, fwd, change, solved, seen,
-                                                    ctx, grad, param_grads)
+                                                    ctx, grad, param_grads, adjusted=adjusted)
     ctx.issues.extend(missing)
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
     for name, param in graph.params.items():
@@ -9015,7 +9032,7 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
 
 def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
                    fwd: dict, change: dict, solved: dict | None, seen: dict, ctx: _EvalContext, grad: dict,
-                   param_grads: dict, forward_at=None) -> tuple[dict, dict, tuple[str, ...]]:
+                   param_grads: dict, forward_at=None, *, adjusted=None) -> tuple[dict, dict, tuple[str, ...]]:
     """``grad`` and ``param_grads`` raised in place to their earliest layers' readings (`earliest_layer` at the
     streams' ``solved`` gradients and the state reads ``seen``), its issues added to ``ctx``: by parameter whose layers
     read it differently (one copy per layer), the representative's gradient then each differing earliest one (a
@@ -9026,6 +9043,10 @@ def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     grads, params, combined, evaluated = earliest_layer(graph, scales, assumptions, factors, fwd, change, grad, solved,
                                                         seen, forward_at, ctx)
     ctx.issues.extend(evaluated.issues)
+    if adjusted is not None:
+        # Even an unchanged maximum can hide a tie at the earliest layer.
+        adjusted.update(grads)
+        adjusted.update(t.name for name in grads for t in graph.tensors[name].producer.inputs)
     tensor_layers = {}
     for t in grad:
         if (g := grads.get(t.name)) is None or grad[t] is not None and g.le(grad[t]) and grad[t].le(g):
