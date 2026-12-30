@@ -107,8 +107,9 @@ def inputs(op) -> tuple[term.Term, ...]:
         raise DerivationError(f"{op.output.name}: the axes of operand {unknown} are unknown (no recorded layout, and "
                               f"its rank is not the op's), so the broadcast between them is not derived")
     lacking = [set(range(n)) for n in gone]
-    singles = [{k for k, lab in enumerate(placed) if k not in gone and lab.sort in (term.BATCH, term.POSITION)
-                and _singleton(t, k - len(gone))} | gone for t, gone in zip(op.inputs, lacking)]
+    singles = [{k for k, lab in enumerate(placed) if k not in gone
+                and lab.sort in (term.BATCH, term.POSITION, term.KEY) and _singleton(t, k - len(gone))} | gone
+               for t, gone in zip(op.inputs, lacking)]
     common = set.intersection(*singles)
     copies = set.union(*singles) - common
     labels = tuple(replace(lab, count=_peer(op, k)) if k in copies else lab

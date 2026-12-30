@@ -46,6 +46,30 @@ def test_pair_contraction_binds_only_shared_trailing_features():
         torch.testing.assert_close(torch.autograd.grad(result, xs, seed), torch.autograd.grad(reference, xs, seed))
 
 
+def test_singleton_key_needs_the_peer_extent_in_either_order():
+    import torch
+    from tensor_engine import Assumptions
+    from tensor_engine.primitives import of
+
+    g = Graph(seq=Mono.of(length=1))
+    d = g.dim("d", base_size=2)
+    xs = [g.input(n, d, encoding="dense") for n in "qk"]
+    key = t.Label("source", t.KEY)
+    q, k = (t.Input((t.B, axis, t.feature(d)), slot) for slot, axis in enumerate((t.P, key)))
+    scores = t.Defn(t.ein((t.B, t.P, key), q, k))
+    s = g.define(scores, xs, "s")
+    r = g.act(g.define(scores, xs, "r"), "tanh", "mapped")
+    first = g.slice(r, r.dims, "first", position_index=(2, slice(0, 1)))
+    single = torch.ones(1, 3, 1, requires_grad=True)
+    data = {s: torch.zeros(1, 3, 3), first: single}
+    for i, operands in enumerate(((s, first), (first, s))):
+        op = g.add(*operands, f"broadcast{i}").producer
+        result = of(op).run(op, [data[x] for x in operands], None, None)
+        torch.testing.assert_close(torch.autograd.grad(result.sum(), single)[0], 3 * single)
+        with pytest.raises(DerivationError, match="bound extent"):
+            of(op).backward(op, [Mono(), Mono()], Mono(), None, Mono(), Assumptions())
+
+
 def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):
     from tensor_engine import core
     from tests.generality_probes import attention, scores

@@ -3,7 +3,7 @@ from ..physical_layout import factors, fixed_extent
 from . import contractions, pointwise, structure, term
 
 
-def result_placement(op, defn):
+def result_placement(op, defn, *, bind_keys=False):
     """The axes known even when their extents are not, for the next operation to bind."""
     if defn is None or any(l == term.UNPLACED or l.sort == term.STORAGE for l in defn.out.labels):
         return None
@@ -13,6 +13,11 @@ def result_placement(op, defn):
             axes.append("batch")
         elif lab.sort == term.FEATURE:
             axes.append(("mul", *(l.dim for l in lab.packed)) if lab.packed else lab.dim)
+        elif lab.sort == term.KEY and (bind_keys or any(
+                isinstance(axis, term.Label) and axis.sort == term.KEY
+                for x in op.inputs for axis in term.placement(x) or ())):
+            # Preserve a bound role through subsequent labelled operations, never its scale or extent.
+            axes.append(term.Label(lab.name, term.KEY))
         else:
             axes.append(("position", op.output.name, i))
     return tuple(axes)

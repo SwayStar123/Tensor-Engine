@@ -138,11 +138,9 @@ class Reading:
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
-            # Keep key roles on checked wires: subsequent coordinate maps must not see anonymous positions.
-            if y.placement is not None and any(l.sort == term.KEY for l in actual.labels):
-                require(len(y.placement) == len(actual.labels), t, "a physical slot for every key")
-                y.placement = tuple(l if l.sort == term.KEY else axis
-                                    for l, axis in zip(actual.labels, y.placement, strict=True))
+            if cell.sequences and y.placement is not None:
+                from .layout import result_placement
+                y.placement = result_placement(op, definition, bind_keys=True)
             values[cell] = y
             return y
 
