@@ -110,6 +110,21 @@ def inputs(op) -> tuple[term.Term, ...]:
     singles = [{k for k, lab in enumerate(placed) if k not in gone
                 and lab.sort in (term.BATCH, term.POSITION, term.KEY) and _singleton(t, k - len(gone))} | gone
                for t, gone in zip(op.inputs, lacking)]
+    # A key slot is not evidence that two position selections have the same extent.
+    keys = [tuple(k for k, axis in enumerate(term.placement(t) or ())
+                  if isinstance(axis, term.Label) and axis.sort == term.KEY) for t in op.inputs]
+    if any(keys):
+        from .program import require
+        port = term.Input(placed, 0)
+        layouts = [t.physical_layout for t in op.inputs]
+        require(all(positions == keys[0] for positions in keys)
+                and all(shape is not None and len(shape) == len(placed) for shape in layouts),
+                port, "matching physical pair axes")
+        for k, sizes in enumerate(zip(*layouts, strict=True)):
+            # Drop checks the recorded singleton at execution. Do not guess other broadcast multiplicities.
+            peers = [n for n, axes in zip(sizes, singles) if k not in keys[0] or k not in axes]
+            require(None not in peers and all(n == peers[0] for n in peers), port,
+                    "equal pair extents or an established singleton key broadcast")
     common = set.intersection(*singles)
     copies = set.union(*singles) - common
     labels = tuple(replace(lab, count=_peer(op, k)) if k in copies else lab

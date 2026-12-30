@@ -69,6 +69,11 @@ def test_singleton_key_sums_the_peer_extent_in_either_order():
         torch.testing.assert_close(torch.autograd.grad(result.sum(), single)[0], 3 * single)
         gradients = of(op).backward(op, [Mono(), Mono()], Mono(), None, Mono(), Assumptions())
         assert gradients == [g.counts.seq if x is first else Mono() for x in operands]
+    last = g.slice(r, r.dims, "last", position_index=(2, slice(-1, None)))
+    mapped = g.act(last, "tanh", "mapped_last")
+    for i, operands in enumerate(((s, mapped), (mapped, s))):
+        with pytest.raises(DerivationError, match="singleton key broadcast"):
+            g.add(*operands, f"unproved{i}")
     weights = t.Input(scores.out.labels, 0)
     total = t.Defn(t.ein(q.labels, weights, k))
     with pytest.raises(DerivationError, match="verified sequence position"):
