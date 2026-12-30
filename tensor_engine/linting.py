@@ -32,7 +32,7 @@ from .assumptions import (EXACT_CANCELLATION, ONE_SIDED, Assumptions, NotDerived
                           one_sided_gradient_coefficients)
 from .calculus import ADAM
 from .errors import DerivationError
-from .exponents import ONE, Mono, mono_max, ray_label, witness
+from .exponents import ONE, mono_max, ray_label, witness
 from .findings import KINDS, Finding, NearestParams
 from .finite_width import SignAction, fan_in
 from .graph import Graph
