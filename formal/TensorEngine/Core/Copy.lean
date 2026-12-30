@@ -79,19 +79,32 @@ def product (x y : Origin) := (x.flatMap fun a => y.map (multiply a)).eraseDups
 
 def negate (x : Origin) := x.map fun a => { a with negative := !a.negative }
 
+/-- Move a summand's variation along the source coordinates of each output.
+    New coordinates and not-yet-located atoms defer to the current slice support. -/
+def reindex (x : Origin) (refs : List (List Nat)) :=
+  x.map fun a => { a with profile := refs.map fun (src : List Nat) =>
+    src.isEmpty || src.any fun i => a.profile[i]?.getD true }
+
 /-- Only a reduction on copied axes transports its summand as a value.
     Other functions (including coefficients formed from statistics) start new atoms. -/
 def reduce (k : Nat) (x : Origin) (deps : List Nat) :=
-  if deps.isEmpty then x.map fun a => { a with reduced := true, profile := [] } else atom k
+  if deps.isEmpty then x.map fun a => { a with reduced := true } else atom k
 
-/-- A join repeating one transported value (even an already joined block)
-    keeps its paths. This is a potential collision, not a proof of equality. -/
+def sameSources (x y : Origin) :=
+  x.all fun a => y.any fun b => a.powers == b.powers && a.negative == b.negative
+
+/-- A join repeating one signed source set keeps all possible reduction
+    obligations, even if only one block was reduced. Not a proof of equality. -/
 def joined (k : Nat) : List Origin → Origin
   | [] => atom k
-  | x :: rest => if rest.all (· == x) then x else atom k
+  | x :: rest =>
+    if rest.all (fun y => sameSources x y && sameSources y x) then
+      (x :: rest).flatten.eraseDups
+    else atom k
 
 def located (x : Origin) (axes : List Bool) :=
-  x.map fun a => if a.profile.isEmpty then { a with profile := axes } else a
+  x.map fun a => { a with profile :=
+    if a.profile.length == axes.length then a.profile.zipWith (· && ·) axes else axes }
 
 def opposes (a b : Ray) :=
   a.powers == b.powers && a.profile == b.profile && a.negative != b.negative

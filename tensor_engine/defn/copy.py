@@ -283,6 +283,18 @@ def _profiles(op, nodes, copies):
     return {t: [[next(rows) for _ in axes] for _, axes in pairs] for t, pairs in groups.items()}
 
 
+def _moved(t, values):
+    """For each output digit, the operand digits it reindexes. A new axis has none."""
+    src, dst, inserts = _indices(t.ix) if isinstance(t, term.Move) else ((), (), False)
+    for a in t.operands:
+        old = _axes(a.labels)
+        refs = []
+        for l in _axes(t.labels):
+            labels = (() if inserts else src) if l in dst else (l,)
+            refs.append(_list(i for i, u in enumerate(old) if u in labels))
+        yield f"{values[a]} {_list(refs)}"
+
+
 def _path_node(op, t, values, profiles):
     """The scalar value transported to a join, not every statistic used by its coefficients."""
     import math
@@ -297,11 +309,13 @@ def _path_node(op, t, values, profiles):
             return "lit 1 1"   # strictly positive count factors
         if type(t.value) in (float, int, Fraction) and math.isfinite(t.value):
             return "lit " + core._fraction(Fraction(t.value))
-    if isinstance(t, term.Move) and isinstance(t.ix, term.Cat):
-        return "join " + _list(values[a] for a in t.args)
+    if isinstance(t, term.Move):
+        paths = list(_moved(t, values))
+        return "join " + _list(paths) if len(paths) != 1 else "move " + paths[0]
     if isinstance(t, term.Red) and t in profiles:
         support, = profiles[t]
-        return f"reduce {values[t.arg]} {_list(s for row in support for s in row)}"
+        value, = _moved(t, values)
+        return f"reduce {value} {_list(s for row in support for s in row)}"
     if isinstance(t, term.Co) and t.fn in ("add", "sub", "mul", "div", "neg", "sq"):
         args = " ".join(values[a] for a in t.args)
         masks = (" " + " ".join(_list(int(bool(row)) for row in rows) for rows in profiles[t])
@@ -324,7 +338,7 @@ def guard_reductions(graph, routes, copies):
         for t in nodes:
             if isinstance(t, term.Input):
                 values[t] = roots[op.inputs[t.index]]
-            elif isinstance(t, (term.Stop, term.Fold, term.Move)) and len(t.operands) == 1:
+            elif isinstance(t, (term.Stop, term.Fold)):
                 source, = t.operands
                 values[t] = values[source]
             else:

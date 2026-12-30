@@ -39,6 +39,9 @@ def ray : Parser Ray := do
 
 def origin : Parser Origin := do repeatP ray (← nat)
 
+def moved : Parser Origin := do
+  return reindex (← origin) (← repeatP ids (← nat))
+
 def bit (b : Bool) := if b then "1" else "0"
 
 def encode (x : Ray) :=
@@ -59,8 +62,9 @@ def paths (k : Nat) : Parser (Option Origin) := do
     let x ← origin
     let y ← origin
     return some (if y.length == 1 && y.all (·.powers.isEmpty) then product x y else atom k)
-  | "reduce" => return some (reduce k (← origin) (← ids))
-  | "join" => return some (joined k (← repeatP origin (← nat)))
+  | "move" => return some (← moved)
+  | "reduce" => return some (reduce k (← moved) (← ids))
+  | "join" => return some (joined k (← repeatP moved (← nat)))
   | "add" | "sub" =>
     let x ← origin
     let y ← origin
