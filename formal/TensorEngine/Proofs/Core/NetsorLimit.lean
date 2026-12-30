@@ -626,8 +626,12 @@ theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
   obtain ⟨hU, -, g, r, hg, hfind, hp⟩ := limitOps_row hc hi
   refine ⟨g, r, hg, hfind, fun j hrx => ?_⟩
   have hj : j < p.forward ∧ p.gSlot j = true := by
-    simpa [hrx, Prog.support, Expr.support, Expr.fold, Expr.supportStep, apply_ite Support.positive,
-      Support.positive, Support.ae] using hp
+    rw [hrx] at hp
+    revert hp
+    simp only [Prog.support, Expr.support, Expr.fold, Expr.supportStep]
+    split
+    · exact fun _ => by simpa using ‹_›
+    · simp [Support.positive, Support.ae]
   refine ⟨hj.1, hj.2, fun _ => Prog.fresh_forward hU hj.1 hj.2 hfind hrx,
     fun hh μ t ht n W x => ?_⟩
   have hv : ∀ W' : Idx (p.matrices μ) n → ℝ, p.val p.zeroVec μ W' g.out false x = p.ev p.zeroVec μ W' (.g j) x := fun W' => by
