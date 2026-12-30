@@ -26,13 +26,13 @@ CASES = {
 }
 
 
-def _derive(case, form):
+def _render(case, form):
     module, example, layouts, objective = CASES[case]
-    return derive_for(trace(lambda width: module(width, form), example, WIDTHS, layouts, objective=objective).graph,
-                      ADAM)
+    graph = trace(lambda width: module(width, form), example, WIDTHS, layouts, objective=objective).graph
+    return rendered(derive_for(graph, ADAM))
 
 
-derived = cache(_derive)
+clean = cache(_render)
 
 
 @pytest.mark.parametrize("form, explicit", [
@@ -40,7 +40,7 @@ derived = cache(_derive)
     ("add", "add_expand"), ("add_reversed", "add_expand"),
     ("three", "three_expand"), ("three_reversed", "three_expand")])
 def test_an_outer_product_or_sum_of_broadcast_operands_is_that_of_their_expansions(form, explicit):
-    assert rendered(derived("outer", form)) == rendered(derived("outer", explicit))
+    assert clean("outer", form) == clean("outer", explicit)
 
 
 def _unskipped_single_axes(monkeypatch):
@@ -66,7 +66,7 @@ def test_a_planted_broadcast_link_fault_makes_a_form_derive_other_rules(form, mo
     """Planted fault of the equivalences above: a broadcast's size-1 axis losing its lineage (a reshape link ended at
     it) changes how the copies it makes are read: B's weight, and only it, gets another eps than the expansion's."""
     _unskipped_single_axes(monkeypatch)
-    (implicit, factors), (expanded, expanded_factors) = (rendered(_derive("outer", f)) for f in (form, "three_expand"))
+    (implicit, factors), (expanded, expanded_factors) = (_render("outer", f) for f in (form, "three_expand"))
     assert factors == expanded_factors
     assert {name: [c for c in rule if rule[c] != expanded[name][c]] for name, rule in implicit.items()
             if rule != expanded[name]} == {"B.weight": ["eps"]}
@@ -92,34 +92,33 @@ def test_a_planted_result_axes_fault_loses_the_growing_token_count(monkeypatch):
 
 @pytest.mark.parametrize("form", ["broadcast", "reversed"])
 def test_an_operand_broadcast_over_two_inserted_axes_is_its_expansion_over_heads(form):
-    assert rendered(derived("head_write", form)) == rendered(derived("head_write", "expand"))
+    assert clean("head_write", form) == clean("head_write", "expand")
 
 
 @pytest.mark.parametrize("form", ["select", "reversed"])
 def test_a_broadcast_after_a_position_select_is_the_select_of_the_broadcast(form):
-    assert rendered(derived("select_write", form)) == rendered(derived("select_write", "precomputed"))
+    assert clean("select_write", form) == clean("select_write", "precomputed")
 
 
 @pytest.mark.parametrize("form", ["broadcast", "stepwise", "per_head"])
 def test_mamba2s_ssd_write_in_its_faithful_forms_is_the_conceded_one(form):
-    assert rendered(derived("ssd", form)) == rendered(derived("ssd", "conceded"))
+    assert clean("ssd", form) == clean("ssd", "conceded")
 
 
 @pytest.mark.parametrize("form", ["tokens_first", "tokens_first_reversed", "tokens_first_unsqueezed"])
 def test_a_per_sample_modulate_of_tokens_first_activations_is_the_batch_first_one(form):
-    assert rendered(derived("modulate", form)) == rendered(derived("modulate", "batch_first"))
+    assert clean("modulate", form) == clean("modulate", "batch_first")
 
 
 @pytest.mark.parametrize("form", ["repeat", "extent", "reversed"])
 def test_node_features_copied_onto_the_pair_grid_concatenate_as_their_expansion(form):
-    assert rendered(derived("pairwise", form)) == rendered(derived("pairwise", "expand"))
+    assert clean("pairwise", form) == clean("pairwise", "expand")
 
 
 def test_the_concatenated_message_linear_has_the_rule_of_each_of_its_column_blocks():
     """The blockwise concession is the same function with the message weight split into its three column blocks (the
     receiver's carrying the bias): each block's rule is the whole weight's, and every other parameter's is unchanged."""
-    (whole, factors), (blocks, block_factors) = rendered(derived("pairwise", "expand")), rendered(
-        derived("pairwise", "blocks"))
+    (whole, factors), (blocks, block_factors) = clean("pairwise", "expand"), clean("pairwise", "blocks")
     assert factors == block_factors
     assert all(blocks[f"{block}.weight"] == whole["message.weight"] for block in ("receiver", "sender", "pair"))
     assert blocks["receiver.bias"] == whole["message.bias"]
@@ -129,7 +128,7 @@ def test_the_concatenated_message_linear_has_the_rule_of_each_of_its_column_bloc
 
 @pytest.mark.parametrize("heads", [2, None])
 def test_single_head_attention_is_attention_without_a_head_axis_and_with_fixed_heads(heads):
-    assert rendered(derived("attention", 1)) == rendered(derived("attention", heads))
+    assert clean("attention", 1) == clean("attention", heads)
 
 
 def test_copies_read_through_another_op_before_the_concatenation_are_refused_by_their_roles():

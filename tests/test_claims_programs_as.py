@@ -49,26 +49,30 @@ def deviations():
     return np.array(out)                                                    # widths x seeds x statistics
 
 
-def _slope_ci(dev, p):
+@pytest.fixture(scope="module")
+def resamples():
+    """Every interval resamples the same seed indices, independently per width."""
+    return np.random.default_rng(0).integers(0, SEEDS, (BOOT, len(WIDTHS), SEEDS))
+
+
+def _slope_ci(dev, p, resamples):
     """Log-log slope in n of E|dev|^p, with a bootstrap interval (seeds resampled independently per width)."""
     x = np.log(WIDTHS)
     w = (x - x.mean()) / np.sum((x - x.mean()) ** 2)
-    moments = lambda d: np.mean(np.abs(d) ** p, axis=-1)                    # (..., widths)
-    rng = np.random.default_rng(0)
-    idx = rng.integers(0, SEEDS, (BOOT, len(WIDTHS), SEEDS))
-    boot = np.log(moments(np.take_along_axis(dev[None], idx, axis=-1))) @ w
-    return float(np.log(moments(dev)) @ w), np.quantile(boot, [LEVEL, 1 - LEVEL])
+    powers = np.abs(dev) ** p
+    boot = np.log(np.take_along_axis(powers[None], resamples, axis=-1).mean(axis=-1)) @ w
+    return float(np.log(powers.mean(axis=-1)) @ w), np.quantile(boot, [LEVEL, 1 - LEVEL])
 
 
-def test_fourth_moment_decays_like_n_minus_two(deviations):
+def test_fourth_moment_decays_like_n_minus_two(deviations, resamples):
     """The rate behind the C/n² bad-event bound: the fourth moment's slope is consistent with -2 and its interval
     excludes -1 (the rate a second-moment-only bound would give); that exclusion is what discriminates n^-2 from n^-1.
     The second moment's slope being consistent with -1 (and above -2) is a sanity check of the variance scaling of
     the deviations (n^-1/2 fluctuations), not a discriminating control."""
     for j in range(deviations.shape[-1]):
         dev = deviations[:, :, j]
-        s4, (lo4, hi4) = _slope_ci(dev, 4)
-        s2, (lo2, hi2) = _slope_ci(dev, 2)
+        s4, (lo4, hi4) = _slope_ci(dev, 4, resamples)
+        s2, (lo2, hi2) = _slope_ci(dev, 2, resamples)
         print(f"statistic {j}: slope of E dev^4 {s4:.3f} CI [{lo4:.3f}, {hi4:.3f}]; of E dev^2 {s2:.3f} "
               f"CI [{lo2:.3f}, {hi2:.3f}]")
         assert lo4 <= -2 <= hi4 and hi4 < -1, (j, s4, lo4, hi4)
@@ -140,7 +144,7 @@ def test_the_program_is_degenerate_at_the_operating_point(degenerate):
     assert np.all(np.abs(mean[2:] - predicted) < 4 * se[2:]), (mean, se, predicted)
 
 
-def test_degenerate_fourth_moment_decays_like_n_minus_two(degenerate):
+def test_degenerate_fourth_moment_decays_like_n_minus_two(degenerate, resamples):
     """(b) Without any rank hypothesis the fourth central moment of the output (before and after the step), of the
     moment m6 and of the degree-1 averages avg g6 g3, avg g6² decays like n^-2: slope consistent with -2 and its
     interval excludes -1 (what Chebyshev's second-moment rate gives). The statistics reading g5 (`DEG_FAST`) are
@@ -150,8 +154,8 @@ def test_degenerate_fourth_moment_decays_like_n_minus_two(degenerate):
     4 one-sided intervals, family-wise error 1.2%."""
     dev = degenerate["dev"]
     for j, name in DEG_STATS.items():
-        s4, (lo4, hi4) = _slope_ci(dev[:, :, j], 4)
-        s2, (lo2, hi2) = _slope_ci(dev[:, :, j], 2)
+        s4, (lo4, hi4) = _slope_ci(dev[:, :, j], 4, resamples)
+        s2, (lo2, hi2) = _slope_ci(dev[:, :, j], 2, resamples)
         print(f"{name}: slope of E dev^4 {s4:.3f} CI [{lo4:.3f}, {hi4:.3f}]; of E dev^2 {s2:.3f} CI [{lo2:.3f}, {hi2:.3f}]")
         if j in DEG_FAST:
             assert hi4 <= -2, (name, s4, lo4, hi4)

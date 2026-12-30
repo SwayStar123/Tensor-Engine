@@ -21,7 +21,7 @@ from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import differs_at_init, of
 from tensor_engine.primitives.base import BUFFERS_DIFFER, IDENTICAL_PART, identical_share
 from tests.patching import patch_depth_coherence
-from tests.cached import copied
+from tests.cached import cache
 from tests import bands
 from tests.slope_null import SETS
 
@@ -30,7 +30,7 @@ ONE_VECTOR = ("coherent: the writes read as one vector in every block (`Assumpti
               "depth-tied blocks' near-identical ones, stated)")
 
 
-@copied
+@cache
 def _deep(tied, optimizer=ADAM, assumptions=Assumptions()):
     return derive_for(M.deep_transformer(tied_depth=tied), optimizer, assumptions, init_independent_of=("depth",))
 
@@ -83,8 +83,8 @@ def test_the_executor_shares_a_tied_weight_across_layers():
     from tensor_engine.validate import _inputs, _ratios
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     for tied in (False, True):
-        g = M.deep_transformer(tied_depth=tied)
-        d = derive_for(g, ADAM, init_independent_of=("depth",))
+        d = _deep(tied)
+        g = d.source
         shape = Shape(base, _ratios("depth", 1), {"stream": 3})
         model = GraphModel(g, d, parameterize(d, ADAM), shape)
         layers = {k for k in model.params if k.startswith("W_q__")}
@@ -274,19 +274,20 @@ def _stream_slope(g: Graph, derivation, coincide: bool | None = None) -> float:
     (sign-symmetric), or one draw every block shares (``coincide``)."""
     import math
     import torch
-    from tensor_engine import parameterize
     from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
     from tensor_engine.validate import _inputs
+    rules = parameterize(derivation, ADAM)
     rms = []
     for depth in (16, 256):
         torch.manual_seed(0)
         shape = Shape({"in": 8, "d": 256, "out": 4}, AxisRatios({"depth": depth}), {"stream": 1})
-        model = GraphModel(g, derivation, parameterize(derivation, ADAM), shape).double()
+        model = GraphModel(g, derivation, rules, shape).double()
         shared = torch.randn(256, dtype=torch.float64)
         for (name, layer), storage in model._fixed_buffer_names.items():
             setattr(model, storage, shared if coincide else torch.randn(256, dtype=torch.float64))
         inputs = {k: v.double() for k, v in _inputs(g, shape, 4, 2).items()}
-        _, recorded = model(None, record=True, inputs=inputs)
+        with torch.no_grad():
+            _, recorded = model(None, record=True, inputs=inputs)
         rms.append(recorded["res_c"][-1].pow(2).mean().sqrt().item())
     return math.log(rms[1] / rms[0]) / math.log(16)
 
@@ -333,25 +334,25 @@ def _buffered_branch() -> Graph:
     return g
 
 
-def _buffered_sum_slope(g: Graph, d, coincide: bool, seed: int = 0) -> float:
+def _buffered_sum_slope(g: Graph, d, rules, coincide: bool, seed: int = 0) -> float:
     """The executed blocks' write sum's RMS, its log-slope along depth (L = 16 .. 256), per-layer buffers drawn per
     block (sign-symmetric) or one draw shared by every block, from ``seed``."""
     import math
     import torch
-    from tensor_engine import parameterize
     from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
     from tensor_engine.validate import _inputs
     rms = []
     for depth in (16, 256):
         torch.manual_seed(seed)
         shape = Shape({"in": 8, "d": 256, "cond": 8, "out": 4}, AxisRatios({"depth": depth}), {"stream": 1})
-        model = GraphModel(g, d, parameterize(d, ADAM), shape).double()
+        model = GraphModel(g, d, rules, shape).double()
         shared = torch.randn(256, dtype=torch.float64)
         for layer in range(depth):
             setattr(model, model._fixed_buffer_names["shift", layer],
                     shared if coincide else torch.randn(256, dtype=torch.float64))
         inputs = {k: v.double() for k, v in _inputs(g, shape, 4, 2).items()}
-        _, recorded = model(None, record=True, inputs=inputs)
+        with torch.no_grad():
+            _, recorded = model(None, record=True, inputs=inputs)
         rms.append((recorded["res"][-1] - recorded["stream"][0]).pow(2).mean().sqrt().item())
     return math.log(rms[1] / rms[0]) / math.log(16)
 
@@ -369,8 +370,9 @@ def test_a_buffered_part_of_a_random_write_is_a_bound_and_its_fading_is_reported
     bound = identical_share(op, d) - d.forward["stream"]
     assert attained.strictly_below(bound)
     assert roles.buffered_parts(g) == ["res"]
+    rules = parameterize(d, ADAM)
     for coincide, exponent in ((False, attained), (True, bound)):
-        slopes = [_buffered_sum_slope(g, d, coincide, seed) for seed in range(SETS)]
+        slopes = [_buffered_sum_slope(g, d, rules, coincide, seed) for seed in range(SETS)]
         assert _centred(slopes, float(exponent.get("depth")), tests=2), (coincide, slopes)
     (fading,) = [f for f in lint(g, derivation=d) if f.kind == "fading"]
     assert fading.params == ("W",)
@@ -400,22 +402,23 @@ def _scaled_sum_slope(g: Graph, d, correlated: bool) -> float:
     sign(W_l[:, 0]) (set from its own weight draw) or an independent sign draw."""
     import math
     import torch
-    from tensor_engine import parameterize
     from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
     from tensor_engine.validate import _inputs
+    rules = parameterize(d, ADAM)
     rms = []
     for depth in (16, 256):
         total = 0.0
         for seed in range(4):
             torch.manual_seed(seed)
             shape = Shape({"in": 8, "d": 256, "cond": 8, "out": 4}, AxisRatios({"depth": depth}), {"stream": 1})
-            model = GraphModel(g, d, parameterize(d, ADAM), shape).double()
+            model = GraphModel(g, d, rules, shape).double()
             params = dict(model.named_parameters())
             for layer in range(depth):
                 draw = params[f"params.W__{layer}"][:, 0] if correlated else torch.randn(256, dtype=torch.float64)
                 setattr(model, model._fixed_buffer_names["scale", layer], torch.sign(draw.detach()))
             inputs = {k: v.double() for k, v in _inputs(g, shape, 4, 2).items()}
-            _, recorded = model(None, record=True, inputs=inputs)
+            with torch.no_grad():
+                _, recorded = model(None, record=True, inputs=inputs)
             total += (recorded["res"][-1] - recorded["stream"][0]).pow(2).mean().sqrt().item()
         rms.append(total / 4)
     return math.log(rms[1] / rms[0]) / math.log(16)
@@ -466,9 +469,9 @@ def _weighed_sum_slopes(g: Graph, d, coincide: bool, seeds) -> list[float]:
     (sign-symmetric) or one draw shared by every block."""
     import math
     import torch
-    from tensor_engine import parameterize
     from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
     from tensor_engine.validate import _inputs
+    rules = parameterize(d, ADAM)
     slopes = []
     for seed in seeds:
         ms = []
@@ -476,14 +479,15 @@ def _weighed_sum_slopes(g: Graph, d, coincide: bool, seeds) -> list[float]:
             torch.manual_seed(seed)
             shape = Shape({"vocab": 16, "d": 256, "n": 4, "ein": 8, "rin": 8}, AxisRatios({"depth": depth}),
                           {"stream": 1})
-            model = GraphModel(g, d, parameterize(d, ADAM), shape).double()
+            model = GraphModel(g, d, rules, shape).double()
             draws = torch.Generator().manual_seed(seed)
             shared = torch.randn(1, dtype=torch.float64, generator=draws).expand(4)
             for layer in range(depth):
                 setattr(model, model._fixed_buffer_names["shift", layer],
                         shared if coincide else torch.randn(1, dtype=torch.float64, generator=draws).expand(4))
             inputs = {k: v.double() if v.is_floating_point() else v for k, v in _inputs(g, shape, 4, 2).items()}
-            _, recorded = model(None, record=True, inputs=inputs)
+            with torch.no_grad():
+                _, recorded = model(None, record=True, inputs=inputs)
             ms.append((recorded["res"][-1] - recorded["stream"][0]).pow(2).mean().item())
         slopes.append(math.log(ms[1] / ms[0]) / 2 / math.log(16))
     return slopes

@@ -244,20 +244,46 @@ def _assert_every_row_cited(sets):
     assert not gaps, sorted(gaps, key=str)[:20]
 
 
-@pytest.mark.parametrize("make", AUDITED, ids=[str(i) for i in range(len(AUDITED))])
-def test_every_witness_row_reads_an_attains_role(make):
-    """Every term row of a derivation (not a trained-scale definition) has an ATTAINS entry for its own role, over the
-    positivity key-derivation graphs, a dropout attention block and a transformer: a table gap is never silent."""
-    _, sets = nd.witnesses(lambda: derive_for(make(), ADAM))
+# This file is scheduled per test. Amortize module teardown over a few cases, keeping each
+# batch addressable by its first case and releasing its witnesses before the next derivation.
+_BATCH_SIZE = 8
+
+
+def _batches(cases):
+    return [pytest.param(cases[i:i + _BATCH_SIZE], id=str(cases[i])) for i in range(0, len(cases), _BATCH_SIZE)]
+
+
+def _audit(cases, check):
+    for case in cases:
+        try:
+            check(case)
+        except (Exception, pytest.fail.Exception) as exc:
+            exc.add_note(f"Audit case: {case}")
+            raise
+
+
+def _check_graph(index):
+    _, sets = nd.witnesses(lambda: derive_for(AUDITED[index](), ADAM))
     _assert_every_row_cited(sets)
 
 
-@pytest.mark.parametrize("name", sorted(CONFIGURATIONS))
-def test_every_configuration_with_a_downstream_divisor_derives(name):
+@pytest.mark.parametrize("indices", _batches(range(len(AUDITED))))
+def test_every_witness_row_reads_an_attains_role(indices):
+    """Every term row of a derivation (not a trained-scale definition) has an ATTAINS entry for its own role, over the
+    positivity key-derivation graphs, a dropout attention block and a transformer: a table gap is never silent."""
+    _audit(indices, _check_graph)
+
+
+@pytest.mark.parametrize("names", _batches(sorted(CONFIGURATIONS)))
+def test_every_configuration_with_a_downstream_divisor_derives(names):
     """No builder configuration is refused for an unclassified forward term (fuzz A4: hardswish / relu6 /
     hardsigmoid, a delta rule without beta or with q = k, a zero-init shortconv); the refused and infeasible ones give
     their derived reason. A divisor whose terms the table attains is not stated as read attained (`attained divisors`).
     Every term row of a derived one has an ATTAINS entry for its own role (one derivation serves both)."""
+    _audit(names, _check_configuration)
+
+
+def _check_configuration(name):
     if name in REFUSED:
         with pytest.raises(DegenerateInit, match=REFUSED[name]):
             derive_for(CONFIGURATIONS[name](), ADAM)

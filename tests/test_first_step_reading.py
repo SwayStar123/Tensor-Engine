@@ -51,9 +51,14 @@ EXAMPLE = lambda model: (torch.randint(0, 32, (4, 8)),)  # noqa: E731
 
 
 @cache
-def _measured():
+def _attention():
     traced = trace(Attention, EXAMPLE, (8, 16), {"tokens": "BT"})
-    derivation = derive_for(traced.graph, SGD)
+    return traced, derive_for(traced.graph, SGD)
+
+
+@cache
+def _measured():
+    traced, derivation = _attention()
     result = module_conformance(Attention, EXAMPLE, traced, derivation, parameterize(derivation, SGD), SGD,
                                 RATIOS, seeds=SEEDS)
     return derivation, result
@@ -83,10 +88,11 @@ def test_a_first_step_moves_a_gradient_linear_weights_own_output_at_its_step_one
     checks = {(c.quantity, c.name): c for c in result["width"]}
     level = ERROR_RATE / n_tests(result["width"])
     ratios = result.ratios["width"]
+    updates = first_updates(derivation, SGD)
     for name in ("q.weight", "k.weight"):
         uses = [op.output.name for op in param_uses(derivation.graph, name)]
         first, trained = (engine_slope(own_change(derivation, name, "width", uses, scales), "width", ratios)
-                          for scales in (first_updates(derivation, SGD), None))
+                          for scales in (updates, None))
         check = checks["own", name]
         assert check.engine == first < trained, check
         assert check.failure(SMALL_SIZES, level) is None, check
@@ -101,16 +107,25 @@ def _zero_head_mlp(width):
     return model
 
 
+def _mlp_example(model):
+    return (torch.randn(4, 32),)
+
+
+@cache
+def _graph(build, example, widths, layouts):
+    return trace(build, example, widths, dict(layouts)).graph
+
+
 @pytest.mark.parametrize("optimizer", (SGD, ADAM), ids=lambda o: o.name)
 @pytest.mark.parametrize("build, example, widths, layouts", (
-    (zoo.MLP, lambda model: (torch.randn(4, 32),), (16, 32), {"x": "BF"}),
+    (zoo.MLP, _mlp_example, (16, 32), {"x": "BF"}),
     (lambda width: zoo.GPT(width, n_layer=2, block_size=8), lambda model: (torch.randint(0, 64, (2, 8)),), (32, 64),
      {"idx": "BT"})), ids=("mlp", "gpt"))
 def test_a_first_step_keeps_changes_with_no_unbuilt_activation_sum_two_sided(build, example, widths, layouts,
                                                                              optimizer):
     """A two-layer MLP (W2 dh is aligned at step 1 through W2^T g) and the zoo GPT (scores over a fixed head size)
     read no activation sum aligned through an unbuilt gradient: no first-step change is bounded by it."""
-    d = derive_for(trace(build, example, widths, layouts).graph, optimizer)
+    d = derive_for(_graph(build, example, widths, tuple(layouts.items())), optimizer)
     assert not [k for k, b in bounds(d, d, "width", optimizer).items()
                 if b.stated is ACTIVATION_ALIGNMENT or b.side == UNDETERMINED]
 
@@ -149,7 +164,7 @@ def test_first_updates_reads_the_step_one_update_and_refuses_a_later_onset(optim
     """Off attention: the readout steps at its steady update at step 1 (a no-op), the frozen bias keeps its scales,
     and fc1 / fc2, whose first gradient comes after the zero readout's first step, do not step at step 1 and refuse a
     first-step own change."""
-    d = derive_for(trace(_zero_head_mlp, lambda model: (torch.randn(4, 32),), (16, 32), {"x": "BF"}).graph, optimizer)
+    d = derive_for(_graph(_zero_head_mlp, _mlp_example, (16, 32), (("x", "BF"),)), optimizer)
     assert orders(d, optimizer).update[0]["head.weight"] == d.scales["head.weight"].mu
     first = first_updates(d, optimizer)
     for name in ("head.weight", "fc1.bias"):
@@ -161,14 +176,9 @@ def test_first_updates_reads_the_step_one_update_and_refuses_a_later_onset(optim
         assert isinstance(refused, Undetermined) and "no update at step 1" in str(refused), refused
 
 
-@cache
-def _attention():
-    return derive_for(trace(Attention, EXAMPLE, (8, 16), {"tokens": "BT"}).graph, SGD)
-
-
 def _fresh():
     """`_attention`'s derivation with an empty memo, so a patched reading is read again."""
-    return replace(_attention())
+    return replace(_attention()[1])
 
 
 @pytest.mark.parametrize("patched, reason", (("step_one_orders", "step-1 gradients are not derived"),
@@ -178,8 +188,8 @@ def test_an_unread_first_step_alignment_leaves_the_rows_it_reaches_undetermined(
 
     def refuse(*args, **kwargs):
         raise DerivationError("planted")
-    monkeypatch.setattr(module, patched, refuse)
     d = _fresh()
+    monkeypatch.setattr(module, patched, refuse)
     found = bounds(d, d, "width", SGD)
     for name in SCORES:
         assert found["delta", name].side == UNDETERMINED and reason in found["delta", name].why, found["delta", name]
@@ -201,8 +211,8 @@ def test_a_first_steps_unread_change_leaves_its_change_and_class_rows_undetermin
 
     def refuse(*args, **kwargs):
         raise DerivationError("planted")
-    monkeypatch.setattr(validate, "first_step_reading", refuse)
     d = _fresh()
+    monkeypatch.setattr(validate, "first_step_reading", refuse)
     checks = validate._checks(d.graph, d, None, "width", (1, 2, 4), _rows(d), d.assumptions.gradient_scale,
                               validate.Executed(tuple(np.log([1, 2, 4])), first_step, True, stepped=SGD, probed=SGD,
                                                 probed_first=first_step),

@@ -37,6 +37,7 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.sde import TrainingScale
 from tensor_engine.update_norms import RANK_ONE_GRADIENT, UnitRMS
 from tensor_engine.model_zoo import models as M
+from .cached import cache
 from .rank_counts import with_base_counts
 from . import slope_null
 from .tp_checks import GAIN, linear_cubic, linear_quintic, polar_edge
@@ -138,6 +139,13 @@ def test_muon_reads_the_base_count_of_fixed_uses(uses, momentum, rank, structure
         assert reading.rank.read and resolved.cap.read
 
 
+@cache
+def _undeclared_rank_reference(optimizer):
+    """The explicit regime has no declared count. Share its rules and the fields compared with auto."""
+    d = derive_for(_transformer_with_uses(base_uses=None), optimizer)
+    return d.params, d.param_stated, parameterize(d, optimizer, MultiplierFree())
+
+
 @pytest.mark.parametrize("base_uses,explicit", [
     (1, MUON.with_settings(rank=ExactRank(ONE))), (1, ONE_RANK.with_settings(momentum=0)),
     (4096, MUON.with_settings(rank=ExactRank(ONE))),
@@ -147,10 +155,11 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     fans at the base, the fixed count is the limit's rank too, past where the fans reach it; the unembedding's fixed
     vocabulary is below it ("full"). The readings agree with the explicit regimes."""
     auto = AUTO.with_settings(momentum=explicit.transform.momentum)
-    graph = lambda: _transformer_with_uses(base_uses=base_uses)
-    a, b = derive_for(graph(), auto), derive_for(_transformer_with_uses(base_uses=None), explicit)
-    geometry = param_geometry(graph())
-    readings = {name: read_rank(geometry[name], auto.transform) for name, p in graph().params.items() if p.is_matrix}
+    graph = _transformer_with_uses(base_uses=base_uses)
+    a = derive_for(graph, auto)
+    params, stated, rules_b = _undeclared_rank_reference(explicit)
+    geometry = param_geometry(graph)
+    readings = {name: read_rank(geometry[name], auto.transform) for name, p in graph.params.items() if p.is_matrix}
     lookups = {name for name, g in geometry.items() if g.lookup_only}
     exact = {"unembed"} if base_uses == 4096 else set()
     assert lookups == {"embed"}
@@ -159,28 +168,28 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     if base_uses != 4096:
         assert {r.base for r in readings.values()} == {base_uses}
     assert ({n: r.mu for n, r in a.params.items() if n not in exact}
-            == {n: r.mu for n, r in b.params.items() if n not in exact})
+            == {n: r.mu for n, r in params.items() if n not in exact})
     assert ({n: r.structure for n, r in a.params.items() if n not in lookups}
-            == {n: r.structure for n, r in b.params.items() if n not in lookups})
-    rules_a, rules_b = parameterize(a, auto, MultiplierFree()), parameterize(b, explicit, MultiplierFree())
+            == {n: r.structure for n, r in params.items() if n not in lookups})
+    rules_a = parameterize(a, auto, MultiplierFree())
     assert (format_table({n: r for n, r in rules_a.items() if n not in exact})
             == format_table({n: r for n, r in rules_b.items() if n not in exact}))
     full_rank = MUON.with_settings(momentum=explicit.transform.momentum)
-    undeclared = derive_for(_transformer_with_uses(base_uses=None), full_rank)
-    rules_full = parameterize(undeclared, full_rank, MultiplierFree())
+    _, _, rules_full = _undeclared_rank_reference(full_rank)
+    assert rules_full.keys() == rules_a.keys()
     assert format_table({n: rules_a[n] for n in exact}) == format_table({n: rules_full[n] for n in exact})
     assert RANK_READING in a.stated
     for name in readings.keys() - lookups - exact:
         assert {RANK_READING, LAG_LIFT} <= set(a.param_stated[name])
         own = [x for x in a.param_stated[name] if x not in (RANK_READING, LAG_LIFT)]
         # a declared rank's premise (rank one, or a capped rank) is the reading's RANK_READING / LAG_LIFT(s) here
-        declared = [x for x in b.param_stated[name] if x not in (RANK_ONE_GRADIENT, CAPPED_RANK_GRADIENT)]
+        declared = [x for x in stated[name] if x not in (RANK_ONE_GRADIENT, CAPPED_RANK_GRADIENT)]
         assert own == declared and RANK_ONE_GRADIENT not in own, name
         assert (FLAT_SPECTRUM in own) == (explicit.transform.structure is Structure.FLAT), name
         assert a.params[name].structure is explicit.transform.structure
     assert any(r.crossings for r in readings.values()) == (base_uses == 4096)
     for name, reading in readings.items():
-        for op in graph().ops:
+        for op in graph.ops:
             if op.param is not None and op.param.name == name:
                 found = a.crossovers.get(("delta", op.output.name), ())
                 assert set(reading.crossovers_at(op.output.name)) <= set(found)
@@ -367,6 +376,9 @@ def test_linear_branch_entries_do_not_depend_on_the_rank(rho):
     polar = Orthogonal(rank=Mono.of(width=rho)).entry(Mono.of(gradient=1), n, n)
     assert linear == Mono.of(width=-1)
     assert polar - linear == Mono.of(width=min(rho, 1) / 2)
+
+
+def test_a_fixed_count_resolves_to_the_polar_branch():
     for fixed_rank in ("one", ONE, ExactRank(ONE)):
         with pytest.raises(ValueError, match="only the polar branch"):
             Orthogonal(rank=fixed_rank, branch="linear")
@@ -489,9 +501,11 @@ def test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused
         assert counted.transform.memory_class == "slow"
         with pytest.raises(DerivationError, match="counts a rank R under slow memory"):
             parameterize(d if counted is slow else derive_for(graph, counted), counted, training=TrainingScale())
-    if rank == "auto":      # "full" reads no rank, so no parametrisation reaches it
-        full, undeclared = Chain(Kronecker()), _transformer_with_uses(base_uses=None)  # "full" reads declared counts
-        parameterize(derive_for(undeclared, full), full, training=TrainingScale())
+
+
+def test_an_uncounted_full_rank_under_slow_memory_accepts_the_horizon():
+    full, undeclared = Chain(Kronecker()), _transformer_with_uses(base_uses=None)  # "full" reads declared counts
+    parameterize(derive_for(undeclared, full), full, training=TrainingScale())
 
 
 def test_polar_edge_is_where_the_shipped_spectrum_status_turns_polar():

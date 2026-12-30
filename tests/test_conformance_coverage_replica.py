@@ -3,7 +3,6 @@ frontier replicas, `tests.coverage_replica.MODELS`) that needs no replica measur
 parameter covered, the open lrs' P_eff declaration, and the width targets' premises. The measured gate is
 `python -m experiments.release.replica_gate`."""
 import dataclasses
-import functools
 import math
 from fractions import Fraction
 
@@ -68,18 +67,11 @@ def test_an_update_row_losing_coverage_beside_another_reason_fails_the_gate(monk
     assert any(p.startswith("coverage lost: update") for p in _gate(MODELS[0], "w.weight", cells, result))
 
 
-def test_every_release_replica_is_gated():
-    assert set(PARAMETERS) == set(MODELS) and MODELS
-
-
-@pytest.mark.parametrize("model", MODELS)
-def test_the_tests_cover_every_parameter_and_every_listed_cell(model):
-    names = list(derived(model)[2])
-    assert [names[index] for index in range(PARAMETERS[model])] == names
-    assert {name for name, _ in replica_gate.listed_cells(model)} <= set(names)
-
-
 WIDTH_TARGETS = (8, 16, 32)     # the release demo's width targets over the base
+
+
+def test_every_release_replica_is_gated():
+    assert set(PARAMETERS) == set(MODELS) and MODELS and WIDTH_TARGETS
 
 
 def _run_readings(target) -> dict:
@@ -98,25 +90,17 @@ def _run_readings(target) -> dict:
     return build_readings(run, seeds=1, first_seed=0)
 
 
-@functools.cache
-def _evidence(model: str, ratio: int, planted: str | None = None) -> tuple[dict, frozenset, frozenset]:
+def _evidence(model: str, ratio: int) -> tuple[dict, frozenset, frozenset]:
     """``model``'s premise readings at ``ratio`` x the base width through a run's own reader (`_run_readings`, a base
     value's also at the base build, `transferable`; the example's ids declared the data): a test of that machinery,
     not evidence for a release run. The premises they hold, and each divisor's own rows held there (`divisor_rows`:
-    evidence placing the build on a branch without its location). ``planted``: that check's reading refuting its
-    first site (margins 0)."""
-    from tensor_engine.validate import CheckReading, UserModule, divisor_rows, transferable
+    evidence placing the build on a branch without its location)."""
+    from tensor_engine.validate import UserModule, divisor_rows, transferable
     from tests.coverage_replica import _example_of, _replicas
     traced, derivation, rules = derived(model)
     target = UserModule(_replicas()[model].build, _example_of(model), traced, derivation, rules,
                         inputs_are_data=True, scale={"width": traced.bases["width"] * ratio})
     readings = transferable(_run_readings(target), _run_readings(dataclasses.replace(target, scale=None)), True)
-    if planted is not None:
-        reading = readings[planted]
-        site = min(reading.margins)
-        readings[planted] = CheckReading({**reading.margins, site: (0.0,)}, reading.unmeasured, reading.partial)
-        assert readings[planted].refuted == (site,)
-        return readings, frozenset().union(*(r.held for r in readings.values())), frozenset()
     return readings, frozenset().union(*(r.held for r in readings.values())), divisor_rows(target).held
 
 
@@ -140,29 +124,34 @@ def _refusals(model: str, ratio: int, held: frozenset) -> dict[str, str]:
 def test_width_targets_apply_once_their_premises_hold(model, ratio):
     """At ``ratio`` x the base width (every other axis at its base) each premise check the derivation's located
     crossovers name holds (`_evidence`, on the example's ids declared the data), and with that evidence and each
-    divisor's own rows every rule applies every coefficient (`require_branch`); without it some rule refuses."""
+    divisor's own rows every rule applies every coefficient (`require_branch`); without it some rule refuses.
+    At the narrowest target audit the parameter inventory and refute each premise on that same reading."""
     readings, premises, rows = _evidence(model, ratio)
     assert all(r.confirmed for r in readings.values()), {check: (r.refuted, dict(r.unmeasured), dict(r.partial))
                                                          for check, r in readings.items()}
     assert _refusals(model, ratio, premises | rows) == {}
     assert _refusals(model, ratio, frozenset()), f"{model} at {ratio}x: no rule needs the build's evidence"
+    if ratio == WIDTH_TARGETS[0]:
+        names = list(derived(model)[2])
+        assert [names[index] for index in range(PARAMETERS[model])] == names
+        assert {name for name, _ in replica_gate.listed_cells(model)} <= set(names)
+        _check_refusals(model, ratio, readings, premises)
 
 
-@pytest.mark.parametrize("model", MODELS)
-def test_a_refuted_premise_refuses_the_locations_resting_on_it(model):
+def _check_refusals(model, ratio, readings, premises):
     """On the premises alone (the release harness's evidence), per premise check the derivation names, its first site
     refuted (planted on the real reading) leaves it unconfirmed: at the narrowest target exactly the rules with a
     location resting on that site refuse beyond those refusing with every premise held. A model naming no premise has
     no location resting on one."""
     _, _, rules = derived(model)
-    ratio = WIDTH_TARGETS[0]
-    readings, premises, _ = _evidence(model, ratio)
     resting = {p for rule in rules.values() for c in rule.past_crossover for p in c.premise}
     assert set().union(*(r.margins for r in readings.values())) == resting
     clean = set(_refusals(model, ratio, premises))
-    for check in readings:
-        planted, held, _ = _evidence(model, ratio, check)
-        (site,) = planted[check].refuted
+    for check, reading in readings.items():
+        site = min(reading.margins)
+        planted = dataclasses.replace(reading, margins={**reading.margins, site: (0.0,)})
+        assert planted.refuted == (site,)
+        held = frozenset().union(*(r.held for r in {**readings, check: planted}.values()))
         expected = {name for name, rule in rules.items() if any(site in c.premise for c in rule.past_crossover)}
         assert expected and set(_refusals(model, ratio, held)) - clean == expected - clean == expected, (check, site)
 
@@ -174,8 +163,7 @@ def _open(model: str) -> tuple[str, ...]:
     return found
 
 
-@pytest.mark.parametrize("model", MODELS)
-def test_a_declared_p_eff_decides_each_open_lrs_branch(model):
+def _check_declared_branches(model, declared_d, names):
     """Undeclared, each open lr envelope (`open_lrs`) names the P_eff declaration that places its sign-coherence
     crossover; at the replica's own P_eff (`tests.coverage_replica.counted`, as `declared`) both width builds sit on
     the side `finite_width.report` reads, and that side's branch is the one executed (`finite_width.branch`)."""
@@ -183,9 +171,8 @@ def test_a_declared_p_eff_decides_each_open_lrs_branch(model):
     positions = counted(model)
     sides = {r.param: {w.side for w in r.widths}
              for r in finite_width.report(derivation, ADAM, positions, "width", (1, 2), damping=0.0)}
-    declared_d = finite_width.declare(derivation, ADAM, positions, damping=0.0)
     ratios = {"width": 2, **_held(model)}     # the measured build over the traced base
-    for name in _open(model):
+    for name in names:
         what, lr = f"{name}.lr", rules[name].lr
         chosen, why = finite_width.branch(derivation, name, lr, ratios, "width", what)
         assert chosen is None and "declare P_eff (finite_width.declare)" in why
@@ -202,9 +189,12 @@ def test_the_derived_p_eff_puts_the_width_sweep_across_each_open_lrs_crossover(m
     first ratio at or past the meeting (`finite_width.past`, `validate._past_ratios`)."""
     traced, _, rules = derived(model)
     held = _held(model)
-    for name in _open(model):
-        at = finite_width.past(declared(model), name, rules[name].lr, {"width": 1, **held}, "width", f"{name}.lr")
+    names = _open(model)
+    declared_d = declared(model)
+    _check_declared_branches(model, declared_d, names)
+    for name in names:
+        at = finite_width.past(declared_d, name, rules[name].lr, {"width": 1, **held}, "width", f"{name}.lr")
         assert DEFAULT_RATIOS[0] < at <= DEFAULT_RATIOS[-1]
         beyond = _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
-        assert finite_width.branch(declared(model), name, rules[name].lr, {"width": beyond[-1], **held}, "width",
+        assert finite_width.branch(declared_d, name, rules[name].lr, {"width": beyond[-1], **held}, "width",
                                    f"{name}.lr", (beyond[0], beyond[-1]))[0] is not None

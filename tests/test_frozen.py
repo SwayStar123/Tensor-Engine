@@ -14,6 +14,7 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.compare import compare
 
 from tensor_engine.model_zoo.models import mlp
+from tests.cached import cache
 
 n = Mono.of
 
@@ -72,31 +73,32 @@ def test_engine_agrees_with_the_tp_limit(frozen):
     assert [str(r) for r in rows if r.verdict != "agree" and r.name != "x"] == []
 
 
-def test_lora_adapters_get_rules():
-    d = derive_for(lora(), ADAM)
+@pytest.fixture(scope="module")
+def lora_rules():
+    graph = lora()
+    d = derive_for(graph, ADAM)
+    return graph, d, parameterize(d, ADAM)
+
+
+def test_lora_adapters_get_rules(lora_rules):
+    _, d, rules = lora_rules
     assert d.issues == []
     assert all(d.params[p].mu is None for p in ("W_in", "W", "W_out"))
     assert (d.params["A"].sigma, d.params["A"].mu) == (n(width="-1/2"), n(width=-1))
     assert (d.params["B"].sigma, d.params["B"].mu) == (None, Mono())
-    rules = parameterize(d, ADAM)
     assert (rules["A"].lr, rules["B"].lr) == (n(width=-1), Mono())    # LoRA+'s Adam rates
 
 
-def test_parameterize_gives_frozen_parameters_no_optimizer_hyperparameters():
-    rules = parameterize(derive_for(lora(), ADAM), ADAM)
+def test_parameterize_gives_frozen_parameters_no_optimizer_hyperparameters(lora_rules):
+    _, _, rules = lora_rules
     r = rules["W"]
     assert (r.lr, r.eps, r.weight_decay, r.one_minus_beta1, r.one_minus_beta2) == (None,) * 5
     assert r.init_std == n(width="-1/2") and r.multiplier == Mono()
 
 
-def _model() -> GraphModel:
-    g = lora()
-    d = derive_for(g, ADAM)
-    return GraphModel(g, d, parameterize(d, ADAM), Shape({"in": 4, "hidden": 8, "rank": 2, "out": 3}, {"width": 1.0}, {}))
-
-
-def test_graph_model_freezes_and_param_groups_skip_frozen():
-    model = _model()
+def test_graph_model_freezes_and_param_groups_skip_frozen(lora_rules):
+    graph, d, rules = lora_rules
+    model = GraphModel(graph, d, rules, Shape({"in": 4, "hidden": 8, "rank": 2, "out": 3}, {"width": 1.0}, {}))
     assert {k for k, p in model.params.items() if p.requires_grad} == {"A__0", "B__0"}
     groups = param_groups(model.params, model.rules, {"width": 1.0}, 1e-3, 1e-8,
                           engine_name=lambda k: k.rsplit("__", 1)[0], base_betas=(0.9, 0.99), stock=True)
@@ -120,11 +122,17 @@ class Frozen(nn.Module):
         return self.fc2(torch.relu(self.fc1(x)))
 
 
+@cache
+def _frozen_setup(pretrained=None):
+    t = trace(Frozen, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=pretrained)
+    d = derive_for(t.graph, ADAM)
+    return t, d, parameterize(d, ADAM)
+
+
 def test_frontend_reads_requires_grad():
-    t = trace(Frozen, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+    t, _, rules = _frozen_setup()
     trainable = {name: p.trainable for name, p in t.graph.params.items()}
     assert trainable == {"fc1.weight": False, "fc1.bias": False, "fc2.weight": True}
-    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
     model = Frozen(32)
     t.init_(model, rules, {"width": 32})                                       # the dropped zero bias stays zero
     assert torch.all(model.fc2.bias == 0)
@@ -166,9 +174,14 @@ def test_freeze_records_pretraining():
     assert (g.params["W_in"].trainable, g.params["W_in"].pretrained) == (False, None)
 
 
+@cache
+def _trained(optimizer):
+    return derive_for(lora(frozen=()), optimizer)
+
+
 def test_pretrained_parameters_take_their_trained_init_and_grown_part():
     """sigma and grown = mu are read off the graph with the pretrained parameters trained; the rest is re-derived."""
-    trained = derive_for(lora(frozen=()), ADAM)
+    trained = _trained(ADAM)
     g = lora(frozen=())
     g.freeze("W_in", "W", "W_out", pretrained=True)
     d = derive_for(g, ADAM)
@@ -217,8 +230,8 @@ def test_pretrained_with_another_optimizer():
         g = lora(frozen=())
         g.freeze("W_in", "W", "W_out", pretrained=how)
         d = derive_for(g, MUON)
-        assert d.pretraining["W"][1] == derive_for(lora(frozen=()), opt).params["W"].mu
-    assert derive_for(lora(frozen=()), MUON).params["W"].mu != derive_for(lora(frozen=()), ADAM).params["W"].mu
+        assert d.pretraining["W"][1] == _trained(opt).params["W"].mu
+    assert _trained(MUON).params["W"].mu != _trained(ADAM).params["W"].mu
 
 
 def test_stream_change_is_maximised_before_the_block_that_reads_it():
@@ -265,19 +278,16 @@ def test_a_stream_nothing_moves_keeps_upstream_first():
 
 
 def test_frontend_declares_pretrained_frozen_parameters():
-    t = trace(Frozen, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=True)
+    t, d, _ = _frozen_setup(pretrained=True)
     params = {name: (p.trainable, p.pretrained, p.zero_init) for name, p in t.graph.params.items()}
     # the frozen zero bias is kept: pretrained, it carries what training added
     assert params == {"fc1.weight": (False, True, False), "fc1.bias": (False, True, False),
                       "fc2.weight": (True, None, False), "fc2.bias": (False, True, True)}
-    d = derive_for(t.graph, ADAM)
     assert d.issues == [] and set(d.pretraining) == {"fc1.weight", "fc1.bias", "fc2.bias"}
 
 
 def test_frontend_init_preserves_pretrained_but_initialises_fresh_frozen_parameters():
-    pretrained = trace(Frozen, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=True)
-    derivation = derive_for(pretrained.graph, ADAM)
-    rules = parameterize(derivation, ADAM)
+    pretrained, derivation, rules = _frozen_setup(pretrained=True)
     model = Frozen(32)
     before = {name: value.detach().clone() for name, value in model.named_parameters()}
     generated = generate(pretrained, model, rules, {"width": 32}, base_lr=1e-3, base_eps=1e-8,
@@ -289,8 +299,7 @@ def test_frontend_init_preserves_pretrained_but_initialises_fresh_frozen_paramet
     assert torch.equal(model.fc2.bias, before["fc2.bias"])
     assert not torch.equal(model.fc2.weight, before["fc2.weight"])
 
-    fresh = trace(Frozen, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
-    fresh_rules = parameterize(derive_for(fresh.graph, ADAM), ADAM)
+    fresh, _, fresh_rules = _frozen_setup()
     fresh_model = Frozen(32)
     old = fresh_model.fc1.weight.detach().clone()
     fresh.init_(fresh_model, fresh_rules, {"width": 32})

@@ -135,13 +135,17 @@ def test_d_identical_keys_give_the_geometric_response(theta, T):
 # ----- e. rank-one fair signs -------------------------------------------------------------------------------------
 @pytest.mark.parametrize("theta", [0.5, 1.0, 1.5, 1.9])
 def test_e_rank_one_fair_signs_are_one_over_h(theta):
-    T, B, n = 80, 120000, 1
-    gen = torch.Generator().manual_seed(3)
-    keys = torch.eye(n, dtype=torch.float64)[:1].expand(B, T, n)
-    signs = torch.randint(0, 2, (B, T), generator=gen).to(torch.float64) * 2 - 1
-    energy = response_sq(keys, theta, values=signs)
+    """The fixed-key scan is linear in the signs. Nonconstant Hadamard columns have zero mean and identity
+    second moment, so the squared response integrates exactly at every theta, down to scan roundoff."""
+    from scipy.linalg import hadamard
+    T = 80
+    signs = torch.as_tensor(hadamard(1 << T.bit_length())[:, 1:T + 1], dtype=torch.float64)
+    keys = torch.ones(len(signs), T, 1, dtype=torch.float64)
+    mean = response_sq(keys, theta, values=signs).mean().item()
     h = h_of(theta)
-    mean, tol = within(energy, (1 - (1 - theta) ** (2 * T)) / h, tests=2)
+    exact = (1 - (1 - theta) ** (2 * T)) / h
+    tol = roundoff(T, 1) * exact
+    assert abs(mean - exact) <= tol
     assert (1 - theta) ** (2 * T) < 1e-3
     assert (mean > 1 / theta + tol) == (theta > 1)      # the executed scale 1 / h exceeds 1 / theta by 1 / (2 - theta)
 

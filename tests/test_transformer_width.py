@@ -10,15 +10,21 @@ from tensor_engine import ADAM, CROSS_ENTROPY, Assumptions, Mono, derive, derive
 from tensor_engine.frontend import multiplier
 
 from . import references as ref
+from .cached import cache
 from tensor_engine.model_zoo.models import transformer
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 
 
+@cache
+def _derived(scale_heads=False, qk_norm=False, glu=False):
+    return derive(transformer(scale_heads=scale_heads, qk_norm=qk_norm, glu=glu))
+
+
 @pytest.mark.parametrize("kw", [{}, {"scale_heads": True}, {"qk_norm": True, "glu": True},
                                 {"scale_heads": True, "qk_norm": True, "glu": True}])
 def test_derivation_is_clean(kw):
-    d = derive(transformer(**kw))
+    d = _derived(**kw)
     assert d.issues == []
     assert d.lazy() == {}
     # Only the attention logits and output logits may vanish at init.
@@ -27,18 +33,18 @@ def test_derivation_is_clean(kw):
 
 def test_attention_scale_is_derived_as_1_over_d():
     """Growing head_dim: logits need 1/d (not 1/sqrt d) because q and k become aligned in training."""
-    d = derive(transformer())
+    d = _derived()
     assert d.factors == {"scores0": n(-1), "scores1": n(-1)}
     assert d.forward["scores0"] == n("-1/2")   # near-uniform attention at init, as muP predicts
 
 
 def test_attention_scale_when_heads_grow_is_constant():
-    assert set(derive(transformer(scale_heads=True)).factors.values()) == {Mono()}
+    assert set(_derived(scale_heads=True).factors.values()) == {Mono()}
 
 
 def test_attention_scale_against_papers():
     """The logit multiplier when head_dim grows (`transformer()`) and when heads grow, against each paper's claim."""
-    got = {"": derive(transformer()).factors["scores0"], "_HEADS": derive(transformer(scale_heads=True)).factors["scores0"]}
+    got = {"": _derived().factors["scores0"], "_HEADS": _derived(scale_heads=True).factors["scores0"]}
     for suffix, table in (("", ref.ATTENTION_LOGIT_SCALE), ("_HEADS", ref.ATTENTION_LOGIT_SCALE_HEADS)):
         for paper, claimed in table.items():
             assert got[suffix] == claimed, f"{paper}: engine {got[suffix]}, paper {claimed}"
@@ -51,7 +57,7 @@ def test_attention_scale_without_alignment_is_1_over_sqrt_d():
 
 
 def test_complete_d_p_transformer():
-    d = derive(transformer(scale_heads=True, qk_norm=True, glu=True))
+    d = _derived(scale_heads=True, qk_norm=True, glu=True)
     rules = parameterize(d, ADAM)
     for (param, quantity), claimed in ref.COMPLETE_D_P_TRANSFORMER.items():
         r = rules[param]

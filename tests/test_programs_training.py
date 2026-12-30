@@ -244,10 +244,11 @@ def test_ntk_feature_change_vanishes():
 
 # ----- the engine ---------------------------------------------------------------------------------------------
 
-def _engine(act):
+@cache
+def _engine(act, optimizer=SGD):
     g = mlp(depth=1, act=act, biases=False)
-    d = derive_for(g, SGD)
-    return d, parameterize(d, SGD)
+    d = derive_for(g, optimizer)
+    return d, parameterize(d, optimizer)
 
 
 @pytest.mark.parametrize("act", ["tanh", "relu"])
@@ -553,8 +554,7 @@ def test_engine_adam_rules_run_the_same_step():
     """derive_for(mlp(depth=1), ADAM): feature/output change Θ(1), lr(W_in) Θ(1), eps(W_in) ∝ 1/n,
     lr(W_out) ∝ 1/n, eps(W_out) Θ(1); rendered in its gauge (base constants lr_in = η/√d, eps_in = √d ε / n,
     lr_out = η, eps_out = ε) the shipped optimizer takes the Lean gauge's step."""
-    d = derive_for(mlp(depth=1, act="tanh", biases=False), ADAM)
-    rules = parameterize(d, ADAM)
+    d, rules = _engine("tanh", ADAM)
     assert d.delta["W_in"] == Mono.of() and d.delta["W_out"] == Mono.of()
     assert rules["W_in"].lr == Mono.of() and rules["W_in"].eps == Mono.of(width=-1)
     assert rules["W_out"].lr == Mono.of(width=-1) and rules["W_out"].eps == Mono.of()
@@ -829,8 +829,7 @@ def test_adam_moving_event_dichotomy_on_shipped_optimizer(act, betas):
 
 def test_engine_adam_rules_run_the_same_multistep_run():
     """The engine's Adam rules (rendered as in `test_engine_adam_rules_run_the_same_step`) for 3 batch steps."""
-    d = derive_for(mlp(depth=1, act="tanh", biases=False), ADAM)
-    rules = parameterize(d, ADAM)
+    _, rules = _engine("tanh", ADAM)
     n = 1024
     U, v = _draw(n, 61)
     ref = _train_batch(U, v, "tanh", T_STEPS, "adam")

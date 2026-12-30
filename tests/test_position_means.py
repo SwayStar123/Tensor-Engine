@@ -79,7 +79,8 @@ def _check(kind: str, fn: str, encoding: str = "dense", origin: str = "data", qu
                       * (query if t.name.startswith("q") and (t.name, kind) != ("q", "delta_rule") else 1.0)
                       for t in g.tensors.values() if t.producer is None and t.encoding == "dense"}
             tokens = torch.randint(VOCAB, (4, positions), generator=gen)
-            row.append(float(model(tokens, inputs=inputs)[0][0].pow(2).mean().sqrt()))
+            with torch.no_grad():
+                row.append(float(model(tokens, inputs=inputs)[0][0].pow(2).mean().sqrt()))
         rms.append(row)
     # one output tensor, no copies pooled: the paired reading
     return slope_check("forward", f"{kind} of {fn}", engine_slope(d.forward["out"], axis, RATIOS), RATIOS, rms,

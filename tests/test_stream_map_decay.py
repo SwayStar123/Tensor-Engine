@@ -13,7 +13,7 @@ from tensor_engine.primitives.stream_map import conformance_graph
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (DEFAULT_BETAS, SLOPE_ROUNDING, SMALL_SIZES, _classes, _inputs, _ratios,
-                                    conformance, fired, mean_loss, off)
+                                    at_measurement, conformance, fired, mean_loss, off)
 from tests.test_conformance import _shifted
 from tests.test_stream_map import DEPTH, TRAINED
 
@@ -75,18 +75,21 @@ def test_one_steps_executed_decay_and_update_of_an_in_stream_gain_scale_as_rende
 
 
 @pytest.fixture(scope="module")
-def decayed_depth_checks():
-    """`tests.test_stream_map.depth_checks` with every group decaying too, at base lr * wd = 1/10."""
-    return conformance(TRAINED(), ADAM, "depth", **DEPTH, base_weight_decay=100.0)
+def decayed_depth():
+    """Derive once at `measure`'s counts. Both plants edit freshly rendered rules, after the solve."""
+    graph = TRAINED()
+    measured = at_measurement(graph, DEPTH["base"], DEPTH["base_depth"], batch=DEPTH["batch"], seq=DEPTH["seq"])
+    d = derive_for(measured, ADAM, init_independent_of=("depth",))
+    return partial(conformance, graph, ADAM, "depth", **DEPTH, base_weight_decay=100.0, derivation=d)
 
 
-def test_executed_depth_slopes_hold_under_decay(decayed_depth_checks):
-    assert off(decayed_depth_checks, SMALL_SIZES) == []
+def test_executed_depth_slopes_hold_under_decay(decayed_depth):
+    """Every group decays at base lr * wd = 1/10."""
+    assert off(decayed_depth(), SMALL_SIZES) == []
 
 
 @pytest.mark.parametrize("name, quantity", [("W_b1", "weight_decay"), ("W_b2", "lr")])
-def test_a_branchs_step_or_decay_a_depth_factor_too_large_fires(name, quantity):
-    """At the branch's own output, whose checks hold in the unedited run (`decayed_depth_checks`)."""
-    checks = conformance(TRAINED(), ADAM, "depth", **DEPTH, base_weight_decay=100.0,
-                         edit_rules=_shifted({(name, quantity): Fraction(1)}, "depth"))
+def test_a_branchs_step_or_decay_a_depth_factor_too_large_fires(name, quantity, decayed_depth):
+    """At the branch's own output, whose checks hold in the unedited run."""
+    checks = decayed_depth(edit_rules=_shifted({(name, quantity): Fraction(1)}, "depth"))
     assert [f for f in fired(checks, SMALL_SIZES) if f.startswith(f"delta   {name} ")]

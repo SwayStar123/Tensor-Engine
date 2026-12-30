@@ -19,6 +19,7 @@ import torch
 from tensor_engine import Graph, SGD, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.program import LimitModel
+from tests.cached import cache
 
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -30,6 +31,7 @@ TOKENS = torch.zeros(1, 1, dtype=torch.long)
 INPUTS = {"x": 0.7 * torch.ones(1, 1, 1, dtype=torch.float64), "one": torch.ones(1, 1, 1, dtype=torch.float64)}
 
 
+@cache
 def _program():
     g = Graph()
     f, t, h = g.dim("F", width=1), g.dim("T", width=1), g.dim("H", width=1)

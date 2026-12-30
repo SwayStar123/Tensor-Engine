@@ -26,6 +26,7 @@ from tensor_engine.torch_model import Shape
 from tensor_engine.torch_ops import id_law, id_reads
 from tensor_engine.tp.reference import limit_data
 from tensor_engine.validate import _inputs
+from tests.cached import cache
 
 TOKENS = lambda m: (torch.randint(0, 11, (2, 5)),)  # noqa: E731
 IMAGES = lambda m: (torch.randn(2, 3, 8, 8),)  # noqa: E731
@@ -74,7 +75,10 @@ def _tokens(body):
     return _rules(lambda width: _Tokens(width, body), TOKENS, {"tokens": "BT"})
 
 
-IDENTITY = _tokens(lambda h: h)[1]
+@cache
+def _unscanned(sigmoid=False):
+    """Solve the unrolled control once on its test worker, never during collection."""
+    return _tokens(lambda h: torch.sigmoid(h) if sigmoid else h)[1]
 
 
 @pytest.mark.parametrize("body", [
@@ -94,7 +98,7 @@ def test_roll_derives_as_the_unrolled_model(body):
     _, shifts, dims = op.attrs["transform"]
     assert op.attrs["transform"][0] == "roll" and len(shifts) == len(dims)
     assert (position_map(op) == POSITION_WISE) == all(isinstance(op.attrs["input_shape"][d], Dim) for d in dims)
-    assert rules == IDENTITY
+    assert rules == _unscanned()
 
 
 def test_roll_of_the_batch_axis_is_refused_by_the_builder():
@@ -127,8 +131,7 @@ def test_scan_over_fixed_positions_derives_as_the_unscanned_model(body, fn):
     traced, rules = _tokens(body)
     (op,) = [op for op in traced.graph.ops if op.kind == "scan"]
     assert (op.attrs["fn"], op.attrs["axis"], op.attrs["over"]) == (fn, 1, None)
-    unscanned = _tokens(lambda h: torch.sigmoid(h) if fn == "prod" else h)[1]
-    assert rules == unscanned
+    assert rules == _unscanned(sigmoid=fn == "prod")
 
 
 class _Bottleneck(nn.Module):
@@ -173,10 +176,15 @@ class _Ids(nn.Module):
         return self.out(looked if self.direct is None else looked + self.direct(tokens))
 
 
+@cache
+def _plain_lookup(direct=True):
+    return _rules(lambda width: _Ids(width, lambda t: t, direct=direct), TOKENS, {"tokens": "BT"})[1]
+
+
 def test_rolled_token_ids_derive_as_the_unrolled_model():
     """Shifted token ids (multi-token prediction's targets) keep their per-position law."""
     rolled = _rules(lambda width: _Ids(width, lambda t: torch.roll(t, -1, 1)), TOKENS, {"tokens": "BT"})[1]
-    assert rolled == _rules(lambda width: _Ids(width, lambda t: t), TOKENS, {"tokens": "BT"})[1]
+    assert rolled == _plain_lookup()
 
 
 class _Pair(nn.Module):
@@ -231,7 +239,7 @@ def test_ids_from_a_window_of_tokens_derive_as_the_token_lookup(window):
     traced, rules = _rules(lambda width: _Ids(width, window), TOKENS, {"tokens": "BT"})
     assert WINDOW_IDS in traced.graph.stated
     assert list(traced.integer_inputs.values()) != ["tokens"]
-    assert rules == _rules(lambda width: _Ids(width, lambda t: t), TOKENS, {"tokens": "BT"})[1]
+    assert rules == _plain_lookup()
 
 
 class _Hashed(nn.Module):
@@ -257,7 +265,7 @@ class _Hashed(nn.Module):
 def test_every_lookup_form_reads_window_ids(lookup):
     traced, rules = _rules(lambda width: _Hashed(width, lookup), TOKENS, {"tokens": "BT"})
     assert WINDOW_IDS in traced.graph.stated
-    assert rules == _rules(lambda width: _Ids(width, lambda t: t, direct=False), TOKENS, {"tokens": "BT"})[1]
+    assert rules == _plain_lookup(direct=False)
 
 
 @pytest.mark.parametrize(("ids", "every"), [
@@ -339,6 +347,12 @@ def _growing_rules(ids, table, optimizer, rows=(16, 64)):
 
 
 PLAIN = lambda self, t: t  # noqa: E731
+FIXED = lambda rows: 11  # noqa: E731
+
+
+@cache
+def _plain_rules(optimizer, table=None):
+    return _growing_rules(PLAIN, table, optimizer)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
@@ -348,9 +362,8 @@ def test_ids_of_a_fixed_support_read_a_growing_table_as_a_fixed_one(ids, optimiz
     """With the table and its uses both growing, ids reaching a fixed set of rows (a mask, remainder or clamp) give
     every reached row a fixed share of the uses: the table's rules are the same lookup's of a fixed 11-row table, not
     the token ids' of the growing table (a 1 / rows share)."""
-    fixed = lambda rows: 11  # noqa: E731
-    assert _growing_rules(ids, None, optimizer) == _growing_rules(ids, fixed, optimizer)
-    assert _growing_rules(PLAIN, None, optimizer) != _growing_rules(PLAIN, fixed, optimizer)
+    assert _growing_rules(ids, None, optimizer) == _growing_rules(ids, FIXED, optimizer)
+    assert _plain_rules(optimizer) != _plain_rules(optimizer, FIXED)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
@@ -705,7 +718,7 @@ def test_a_reached_row_count_projects_with_its_graph():
                          ids=["half_and_one", "padding_row_kept"])
 def test_a_count_off_its_power_law_by_a_fixed_offset_reads_its_power(ids):
     """N / 2 + 1 and N - 1 reached rows (N = 16, 64, 256): an exact a N^e + b at every build, read as N's growth."""
-    assert _growing_rules(ids, None, ADAM) == _growing_rules(PLAIN, None, ADAM)
+    assert _growing_rules(ids, None, ADAM) == _plain_rules(ADAM)
 
 
 @pytest.mark.xfail(strict=True, raises=pytest.fail.Exception,

@@ -1304,6 +1304,20 @@ def test_scan_limit_training_matches_finite_width(optimizer):
                 {(step, name) for step in steps for name in names}
 
 
+@cache
+def _scan_setup(fn, axis, noncanonical):
+    """The input series' orders vary, the fixed scan's rules do not."""
+    graph = Graph()
+    feature = graph.dim("feature")
+    source = graph.input("x", feature, encoding="dense")
+    if noncanonical:
+        source.layout = (Mono(), "batch", feature)
+    output = graph.scan(source, "prefix", fn, axis)
+    graph.loss(graph.linear(output, graph.dim("out"), "W_out"))
+    d = derive_for(graph, SGD)
+    return graph, d, parameterize(d, SGD), source, output
+
+
 @pytest.mark.parametrize("fn", ["sum", "prod"])
 @pytest.mark.parametrize("axis,noncanonical", [(1, False), (-1, False), (0, True), (-1, True)])
 @pytest.mark.parametrize("orders", ["constant", "mixed", "vanishing", "separated"])
@@ -1313,15 +1327,8 @@ def test_scan_limit_values_and_vjps(fn, axis, noncanonical, orders):
     from tensor_engine.tp.series import Series
     from tensor_engine.tp.tape import Node
 
-    graph = Graph()
-    feature = graph.dim("feature")
-    source = graph.input("x", feature, encoding="dense")
-    if noncanonical:
-        source.layout = (Mono(), "batch", feature)
-    output = graph.scan(source, "prefix", fn, axis)
-    graph.loss(graph.linear(output, graph.dim("out"), "W_out"))
-    d = derive_for(graph, SGD)
-    model = LimitModel(graph, d, parameterize(d, SGD), SGD, {"feature": 4, "out": 3}, virtual=2, sample=8)
+    graph, d, rules, source, output = _scan_setup(fn, axis, noncanonical)
+    model = LimitModel(graph, d, rules, SGD, {"feature": 4, "out": 3}, virtual=2, sample=8)
     shape = (4, 2, 4) if noncanonical else (2, 4, 4)
     # Negative and zero factors, including lines with two zeros on either scanned axis.
     leading = torch.tensor([[-1., 0., 2., -0.5], [0., -2., 0., 1.],
@@ -2058,12 +2065,12 @@ def test_dropout_limit(per):
     x = torch.randn(batch, 1, 8, generator=gen)
     tokens, targets = torch.zeros(batch, 1, dtype=torch.long), torch.randint(0, 4, (batch, 1), generator=gen)
     graph, base, virtual = dropout_mlp(p=0.3, per=per), {"in": 8, "hidden": 16, "out": 4}, 64 if per == "example" else 32
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
     cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 2, ratios=(32,), inputs={"x": x},
-                          seeds=Sizing(32, 0.17, 12), virtual=virtual)
+                          seeds=Sizing(32, 0.17, 12), virtual=virtual, derivation=d)
     with Family() as family:
         family.match(cmp, 32, names={"h0", "drop0", "h1", "drop1"}, at_least=8)
     if per == "example":
-        d = derive_for(graph, ADAM, init_independent_of=("depth",))
         saturated = LimitModel(graph, d, parameterize(d, ADAM), ADAM, base, base_lr=0.02, virtual=32, sample=256).train(
             tokens, targets, 2, {"x": x})
         assert [i.split(": ", 1)[1] for i in saturated.refusals] == [SATURATED]
@@ -3493,14 +3500,21 @@ def _alibi_table(heads, positions):
                         dtype=torch.float64)
 
 
-@pytest.mark.parametrize("ratio", [1, 4, 16])
-def test_alibi_family_buffer_values_and_vjps_in_the_finite_executor(ratio):
-    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, loss_fn
-
+@pytest.fixture(scope="module")
+def alibi_setup():
+    """Only the graph and rules are shared. Each executor owns its buffers and gradients."""
     graph = _alibi_attention()
     derivation = derive_for(graph, SGD)
+    return graph, derivation, parameterize(derivation, SGD)
+
+
+@pytest.mark.parametrize("ratio", [1, 4, 16])
+def test_alibi_family_buffer_values_and_vjps_in_the_finite_executor(ratio, alibi_setup):
+    from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, loss_fn
+
+    graph, derivation, rules = alibi_setup
     shape = Shape(ALIBI_BASE, AxisRatios({"width": ratio}), {})
-    finite = GraphModel(graph, derivation, parameterize(derivation, SGD), shape).double()
+    finite = GraphModel(graph, derivation, rules, shape).double()
     tokens, targets, _ = data(positions=6)
     logits, recorded = finite(tokens, record=True, retain_grad=True)
     loss_fn(logits, targets).backward()
@@ -3509,13 +3523,12 @@ def test_alibi_family_buffer_values_and_vjps_in_the_finite_executor(ratio):
     torch.testing.assert_close(biased.grad, scores.grad)
 
 
-def test_loaded_buffer_must_equal_its_declared_family_at_the_current_sizes():
+def test_loaded_buffer_must_equal_its_declared_family_at_the_current_sizes(alibi_setup):
     from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 
-    graph = _alibi_attention()
-    derivation = derive_for(graph, SGD)
+    graph, derivation, rules = alibi_setup
     shape = Shape(ALIBI_BASE, AxisRatios({"width": 2}), {})
-    finite = GraphModel(graph, derivation, parameterize(derivation, SGD), shape).double()
+    finite = GraphModel(graph, derivation, rules, shape).double()
     tokens, _, _ = data(positions=6)
     finite(tokens)
     finite._fixed_buffer_0 = _alibi_table(4, 6)
@@ -3526,12 +3539,11 @@ def test_loaded_buffer_must_equal_its_declared_family_at_the_current_sizes():
 
 
 @pytest.mark.parametrize("virtual", [4, 16, 64])
-def test_alibi_family_buffer_values_and_vjps_in_the_limit(virtual):
+def test_alibi_family_buffer_values_and_vjps_in_the_limit(virtual, alibi_setup):
     from tensor_engine.tp.program import LimitModel
 
-    graph = _alibi_attention()
-    derivation = derive_for(graph, SGD)
-    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, ALIBI_BASE, virtual=virtual, sample=16)
+    graph, derivation, rules = alibi_setup
+    model = LimitModel(graph, derivation, rules, SGD, ALIBI_BASE, virtual=virtual, sample=16)
     tokens, targets, _ = data(positions=6)
     values = model.forward(tokens)
     scores, biased = values[("scores", 0)], values[("scores_alibi", 0)]
@@ -3543,15 +3555,14 @@ def test_alibi_family_buffer_values_and_vjps_in_the_limit(virtual):
 
 
 @pytest.mark.parametrize("virtual", [16, 64, 256])
-def test_alibi_position_pair_statistics_converge_within_the_quadrature_bound(virtual):
+def test_alibi_position_pair_statistics_converge_within_the_quadrature_bound(virtual, alibi_setup):
     """The limit's joint law of the bias over the heads: its position-pair mean and second moment against the integral
     over u ~ U(0, 1] of f(2^(-8u) (j - i)), within L / (2H) for f Lipschitz in u (`AlibiSlopes`)."""
     import math
     from tensor_engine.tp.program import LimitModel
 
-    graph = _alibi_attention()
-    derivation = derive_for(graph, SGD)
-    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, ALIBI_BASE, virtual=virtual, sample=16)
+    graph, derivation, rules = alibi_setup
+    model = LimitModel(graph, derivation, rules, SGD, ALIBI_BASE, virtual=virtual, sample=16)
     tokens, _, _ = data(positions=6)
     model.forward(tokens)
     table = model.buffer("alibi", graph.tensors["scores_alibi"].producer)

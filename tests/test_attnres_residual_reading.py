@@ -13,6 +13,7 @@ from tensor_engine.crossover import BaseCount
 from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import depth_read
 from tensor_engine.primitives.depth_stack import depth_stack, stack_depth
+from tests.cached import cache
 
 VOCAB, SEQ, BATCH = 64, 8, 2
 
@@ -86,6 +87,7 @@ class PartialNet(nn.Module):
         return self.head(self.norm(depth_read(stack, self.query)))
 
 
+@cache
 def _derived(attnres, build=None):
     torch.manual_seed(0)
     traced = trace(build or (lambda width, depth: Net(width, depth, attnres)), lambda m: (torch.randint(0, VOCAB, (BATCH, SEQ)),),

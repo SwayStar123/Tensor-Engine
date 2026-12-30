@@ -9,7 +9,7 @@ from tensor_engine import ADAM, Mono, derive, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models
 from tests import references as ref
-from tests.cached import copied
+from tests.cached import cache
 
 
 COMPLETEP_TABLE_KEYS = {
@@ -87,7 +87,7 @@ class ConcreteCompleteP(nn.Module):
         return self.unembed(self.ln_f(h))
 
 
-@copied
+@cache
 def concrete_completep_trace(alpha):
     example = lambda _: (torch.randint(0, 32, (2, 4)),)  # noqa: E731
     build = lambda width, depth: ConcreteCompleteP(width, depth, alpha)  # noqa: E731
@@ -131,6 +131,13 @@ def check_claim(reference_name, name, quantity, rules, claims):
         assert got == claimed, f"{key}: engine {got}, paper {claimed}"
 
 
+@cache
+def _completep_rules(branch_scale):
+    graph = models.completep_transformer(branch_scale)
+    derivation = derive(graph, init_independent_of=("depth",))
+    return graph, derivation, parameterize(derivation, ADAM)
+
+
 @pytest.mark.parametrize(
     ("alpha", "branch_scale", "reference_name"),
     [
@@ -139,9 +146,7 @@ def check_claim(reference_name, name, quantity, rules, claims):
     ],
 )
 def test_completep_adam_columns(alpha, branch_scale, reference_name):
-    graph = models.completep_transformer(branch_scale)
-    derivation = derive(graph, init_independent_of=("depth",))
-    rules = parameterize(derivation, ADAM)
+    graph, derivation, rules = _completep_rules(branch_scale)
     claims = getattr(ref, reference_name)
     assert set(claims) == COMPLETEP_TABLE_KEYS
 
@@ -205,6 +210,7 @@ def test_traced_concrete_completep_matches_table_one_with_recorded_disagreements
         check_claim(reference_name, name, quantity, concrete, claims)
 
 
+@cache
 def completep_graph():
     return models.completep_transformer(Mono.of(depth=-1))
 
@@ -294,8 +300,7 @@ def test_completep_embeddings_are_untied():
 )
 def test_completep_unembedding_gauges_are_functionally_equivalent(branch_scale, reference_name):
     claims = getattr(ref, reference_name)
-    graph = models.completep_transformer(branch_scale)
-    rules = parameterize(derive(graph, init_independent_of=("depth",)), ADAM)
+    _, _, rules = _completep_rules(branch_scale)
     engine = rules["unembed"]
     paper_multiplier = claims[("unembed", "multiplier")]
 

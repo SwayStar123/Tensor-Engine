@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.RouteFlips.Gaussian
-import TensorEngine.Proofs.RouteFlips.TwoScale
 import TensorEngine.Proofs.Blocks.MqaG
-import TensorEngine.Proofs.Programs.OddGauss
+import TensorEngine.Proofs.RouteFlips.Gaussian
 
 /-!
 # Exposure at init and reversed rankings

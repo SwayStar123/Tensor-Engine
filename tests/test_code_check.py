@@ -936,16 +936,39 @@ RESOLUTION_CASES = {
 }
 
 
-@pytest.mark.parametrize("files, expected", RESOLUTION_CASES.values(), ids=RESOLUTION_CASES)
-def test_a_fixture_request_is_clean_only_when_pytest_collects_it_from_the_import(tmp_path, files, expected):
-    """An imported fixture's parameter is clean only where pytest's own collection resolves it through that import."""
+@pytest.fixture(scope="module")
+def resolution_cases(tmp_path_factory):
+    """One real Ruff and pytest collection. Each plant has its own package and conftest scope."""
+    tmp_path = tmp_path_factory.mktemp("resolution")
     files = {"pyproject.toml": (code_check.ROOT / "pyproject.toml").read_text(), "tensor_engine/__init__.py": "",
-             "tests/__init__.py": "", **files}
+             "tests/__init__.py": ""}
+    owners, expected = {}, {}
+    found = {case: [] for case in RESOLUTION_CASES}
+    for i, (case, (sources, diagnostics)) in enumerate(RESOLUTION_CASES.items()):
+        package = f"case_{i}"
+        owners[package] = case
+        expected[case] = [(path.replace("/", f"/{package}/", 1), line, rule,
+                           re.sub(r"\b(tests|tensor_engine)\.", rf"\1.{package}.", message))
+                          for path, line, rule, message in diagnostics]
+        for path, source in sources.items():
+            root, name = path.split("/", 1)
+            files[f"{root}/{package}/__init__.py"] = ""
+            files[f"{root}/{package}/{name}"] = re.sub(r"\b(tests|tensor_engine)\.", rf"\1.{package}.", source)
     for path, text in files.items():
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text(text)
     sources = {p: code_check.Source(p, t) for p, t in files.items() if p.endswith(".py")}
-    assert sorted((v.path, v.line, v.rule, v.message) for v in code_check.ruff(sources, tmp_path)) == expected
+    for violation in code_check.ruff(sources, tmp_path):
+        owner = owners[violation.path.split("/")[1]]
+        found[owner].append((violation.path, violation.line, violation.rule, violation.message))
+    return found, expected
+
+
+@pytest.mark.parametrize("case", RESOLUTION_CASES)
+def test_a_fixture_request_is_clean_only_when_pytest_collects_it_from_the_import(resolution_cases, case):
+    """An imported fixture's parameter is clean only where pytest's own collection resolves it through that import."""
+    found, expected = resolution_cases
+    assert sorted(found[case]) == expected[case]
 
 
 @pytest.mark.parametrize("module", ["from missing.mod import lean\n" + a_test("lean"),

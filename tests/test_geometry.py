@@ -18,10 +18,16 @@ HIDDEN = ["W_q", "W_k", "W_v", "W_o", "W_up", "W_down"]
 
 
 @cache
+def _stream_derivation(stream, optimizer):
+    # The gauge is applied after derivation. muP and unit scaling share their graph and optimizer.
+    graph = deep_transformer(stream=stream)
+    return graph, derive_for(graph, optimizer, init_independent_of=("depth",))
+
+
+@cache
 def derived(preset: str):
     geometry = PRESETS[preset]
-    graph = deep_transformer(stream=geometry.stream)
-    d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
+    graph, d = _stream_derivation(geometry.stream, geometry.optimizer)
     return graph, d, parameterize(d, geometry.optimizer, geometry.gauge)
 
 
