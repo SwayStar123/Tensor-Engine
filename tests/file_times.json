@@ -3094,7 +3094,7 @@
   "tests/test_stream_map_decay.py": [100.6, 5],
   "tests/test_stream_map_premises.py": [11.0, 44],
   "tests/test_stream_reaches_compose.py": [12.9, 5],
-  "tests/test_stream_sweeps.py": [109.5, 61],
+  "tests/test_stream_sweeps.py": [127.1, 61],
   "tests/test_streammix.py": [374.6, 86],
   "tests/test_structural.py": [12.2, 97],
   "tests/test_structural_premise_violations.py": [35.1, 45],
