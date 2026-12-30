@@ -136,7 +136,7 @@ theorem forward_residual_lower (op : OpInfo) (hk : op.kind = "residual") (hn : o
 theorem forward_residual_tied_lower (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false)
     (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
     (ht : op.outputName ∈ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
-    (gs : List Exp) (hgs : sumGains d "aligned" one = pure gs) (s : Effects) (ts : List Exp)
+    (gs : List Exp) (hgs : sumGains d "aligned" = pure gs) (s : Effects) (ts : List Exp)
     (s' : Effects) (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (qz qx : ℝ → ℝ) (hx : Lower A r qx x) (c : ℝ) (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qz N) :
     ∀ m, maxList ts = some m → Lower A r qz m := by

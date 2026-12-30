@@ -187,6 +187,7 @@ class Fail(Expr):
     name) and the named expressions ``args`` (one term each) formatted in Python; Lean raises the raw text."""
     what: str
     args: tuple[tuple[str, Expr], ...]
+    python_only: ClassVar[tuple[str, ...]] = ("args",)      # fields not generated into Lean (`walk(lean=True)`)
 
     def __init__(self, what: str, **args: Expr):
         for name, e in args.items():
@@ -253,7 +254,11 @@ class Acting(Expr):
             count, what = len(self.e.parts), f"a Cat of {len(self.e.parts)}"
         elif isinstance(self.e, Claim) and self.e.present:
             from .. import claims
-            count = len(getattr(claims, self.e.name).terms)
+            read = getattr(claims, self.e.name)
+            if read.counts:
+                raise ValueError(f"claim {read.name}: an Acting reads each term as a single-term claim, which would "
+                                 "drop its crossovers (it declares counts)")
+            count = len(read.terms)
             what = f"claim {self.e.name}, which has {count}"
         else:
             raise TypeError(f"Acting over {type(self.e).__name__}: a Cat or a present Claim")
@@ -276,7 +281,6 @@ class Under(Expr):
     e: Expr
     over: Expr | None = None
     init_only: bool = False
-    python_only: ClassVar[tuple[str, ...]] = ("over",)      # fields Lean's `eval` does not run (`walk(lean=True)`)
 
 
 @dataclass(frozen=True, eq=False)
@@ -290,7 +294,6 @@ class OnTestedInput(Expr):
     routed: Cond | None = None
     fan_in: Expr | None = None
     positions: Expr | None = None
-    python_only: ClassVar[tuple[str, ...]] = ("fan_in", "positions")
 
     def __post_init__(self):
         if self.fan_in is None and not isinstance(self.e, UpdateGains):
@@ -515,6 +518,8 @@ class RuleSet:
     backward: tuple[Expr, ...] | Each
     param_activation: Expr | None = None
     forward_homogeneity: str | None = None      # the Lean theorem that its forward is covariant under exponent shifts
+    # `ranks`, `reads_logits` and `state_direction` are not generated: Python picks the operands Lean sweeps over
+    # (`rules.operands`) and states the premise (`Primitive.state_projection`)
     # an input the op ranks along its last dim (a top-k): its delta also reads, after the inputs, the tensor where that
     # ranking is formed (`rules.operands`); such an op declares ``attrs["selects_all"]`` (k = N at every size: its
     # selection never changes, `rules.reselects`), ``attrs["top"]`` (how k grows, a `Mono`) and
@@ -577,8 +582,8 @@ def linear_reduction(name: str, size, coherent: bool = False) -> RuleSet:
 
 
 def walk(node, lean: bool = False):
-    """The node and everything under it (expressions, conditions, strings), in pre-order; ``lean``: only what Lean's
-    `eval` runs (not a node's `python_only` fields)."""
+    """The node and everything under it (expressions, conditions, strings), in pre-order; ``lean``: only what is
+    generated into Lean (not a node's `python_only` fields)."""
     yield node
     for child in children(node, lean):
         yield from walk(child, lean)

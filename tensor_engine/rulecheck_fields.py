@@ -186,7 +186,7 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     for key in _chart_fields(of(op).rule_set):
         f[key] = str(vocabulary.STRS[key](env))
     f["hidden_diagonal"] = opt(vocabulary.VARS["hidden_diagonal"](env) if masked else None, enc)
-    f["targets"] = mono(total_size(at["targets"]), enc) if at.get("targets") else "_"
+    f["targets"] = mono(total_size(at["targets"]), enc) if "targets" in at else "_"
     f["kernel"] = mono(at["kernel"].size, enc) if "kernel" in at else "_"
     f["group"] = opt(p.group if p else None, enc)
     f["support"] = opt(at.get("support"), enc)

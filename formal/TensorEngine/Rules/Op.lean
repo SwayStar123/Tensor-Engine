@@ -69,7 +69,7 @@ structure OpInfo where
   depth : Option Exp := none         -- attrs["depth"]
   stackDepth : Option Exp := none    -- vocabulary._stack_depth: the depth of the stream or depth stack input 0 is a view of
   block : Option Exp := none         -- attrs["block"].size
-  targets : Option Exp := none       -- total_size(attrs["targets"]) (none: no target dims)
+  targets : Option Exp := none       -- total_size(attrs["targets"]) (none: no such attr)
   kernel : Option Exp := none        -- attrs["kernel"].size
   group : Option Exp := none         -- op.param.group: its number of independent matrices
   support : Option Exp := none       -- attrs.get("support")

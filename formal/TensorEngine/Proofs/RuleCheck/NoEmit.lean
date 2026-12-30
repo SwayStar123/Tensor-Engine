@@ -95,10 +95,18 @@ theorem ke_oneTerm (ts : List Exp) : KE (oneTerm ts) := by
   unfold oneTerm
   split <;> first | exact ke_pure _ | exact ke_throw _
 
+theorem ke_refuseNegated (c : Claim) : ∀ args : List (String × List Exp), KE (refuseNegated c args)
+  | [] => ke_pure _
+  | (_, []) :: rest | (_, [_]) :: rest => by simpa [refuseNegated] using ke_refuseNegated c rest
+  | (_, _ :: _ :: _) :: rest => by
+    have := ke_refuseNegated c rest
+    simp only [refuseNegated]
+    exact ke_ite _ (ke_throw _) this
+
 /-- Discharge a `KE` goal by structure. -/
 macro "ke_tac" : tactic => `(tactic| repeat' (first
   | exact ke_pure _ | exact ke_throw _ | exact ke_need _ _ | exact ke_requireLe _ _ | exact ke_present _ _
-  | exact ke_exponent _ _ | exact ke_lift _ | exact ke_requireAll _ _ | exact ke_oneTerm _
+  | exact ke_exponent _ _ | exact ke_lift _ | exact ke_requireAll _ _ | exact ke_oneTerm _ | exact ke_refuseNegated _ _
   | refine ke_bind ?_ (fun _ => ?_) | refine ke_ite _ ?_ ?_ | refine ke_map _ ?_ | refine ke_mapM _ (fun _ => ?_) _
   | refine ke_forIn _ _ _ (fun _ _ => ?_) | refine ke_foldlM _ (fun _ _ => ?_) _ _ | split
   | assumption | dsimp only))
@@ -106,12 +114,12 @@ macro "ke_tac" : tactic => `(tactic| repeat' (first
 theorem ke_nth {α : Type} (xs : List α) (i : Nat) (w : String) : KE (nth xs i w) := ke_need _ _
 theorem ke_maxOf (ts : List Exp) : KE (maxOf ts) := ke_need _ _
 
-theorem ke_effectiveCount (size : Exp) (how : String) (d : Exp) : KE (effectiveCount size how d) := by
+theorem ke_effectiveCount (size : Exp) (how : String) : KE (effectiveCount size how) := by
   unfold effectiveCount; ke_tac
 
-theorem ke_sumGains (size : Exp) (how : String) (d : Exp) : KE (sumGains size how d) := by
+theorem ke_sumGains (size : Exp) (how : String) : KE (sumGains size how) := by
   unfold sumGains
-  have := ke_effectiveCount size how d
+  have := ke_effectiveCount size how
   ke_tac
 
 theorem ke_l2Shift (op : OpInfo) : KE (l2Shift op) := by unfold l2Shift; ke_tac
@@ -224,7 +232,7 @@ theorem ke_fixedSums (env : Env) (input : Nat) (axis : String) : KE (env.fixedSu
 theorem ke_claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) :
     KE (claimTerms c args present) := by
   unfold claimTerms
-  refine ke_foldlM _ (fun b a => ?_) _ _
+  refine ke_bind (ke_refuseNegated _ _) fun _ => ke_foldlM _ (fun b a => ?_) _ _
   have := ke_exponent c
   have := ke_present c
   ke_tac

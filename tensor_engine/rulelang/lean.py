@@ -5,11 +5,14 @@ import sys
 import textwrap
 from pathlib import Path
 
+from .. import claims
+from ..rules import Channel
 from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
                OnCopies, OnTestedInput, Or, PropagationGain, Prune, PULLBACK, Ref, Regime, Require, RuleSet, Saturate,
                Scale, Str, StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var, walk)
 
+PARAM_OPERAND = "(.orElse (.var .sigma) (.var .grown))"      # `Rules/Lang.lean`'s `Expr.readsParam`
 LEAVES = (Input, Change, Var, Item, Attr, Unit)       # not worth a name of their own
 TARGET = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Rules" / "Gen.lean"
 
@@ -84,6 +87,9 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Sub):
         return f"(.sub {expr(n.a, names)} {expr(n.b, names)})"
     if isinstance(n, Scale):
+        count = len(getattr(claims, n.claim).terms)
+        if n.term is not None and not 0 <= n.term < count:      # Lean's `Claim.coef` would read 0
+            raise ValueError(f"Scale: claim {n.claim} has {count} terms, no term {n.term}")
         term = "Option.none" if n.term is None else f"(some {n.term})"
         return f"(.scale Claims.{n.claim} {_string(n.name)} {term} {expr(n.e, names)})"
     if isinstance(n, Times):
@@ -124,11 +130,13 @@ def expr(n, names: dict | None = None) -> str:
         _modelled_axis(n.axis)
         return f"(.deviation {n.input} {_string(n.axis)} {expr(n.otherwise, names)})"
     if isinstance(n, Regime):
-        operand = ("(.orElse (.var .sigma) (.var .grown))" if n.input_index is None
+        operand = (PARAM_OPERAND if n.input_index is None
                    else expr(Item("input", n.input_index)) if isinstance(n.input_index, str)
                    else f"(.input {n.input_index})")
         return f"(.regime {operand} {expr(n.gain, names)} {'true' if n.saturates else 'false'} {_string(n.what)})"
     if isinstance(n, Emit):
+        if n.channel not in {c.value for c in Channel}:
+            raise ValueError(f"Emit to an unknown channel {n.channel!r}")
         return f"(.emit {_string(n.channel)} {expr(n.e, names)})"
     if isinstance(n, Acting):
         routed = f"{_nats(n.init)} {_nats(n.grown)} {'true' if n.decorrelates else 'false'}"
@@ -294,8 +302,24 @@ def imports() -> list[str]:
     in any field (the checker evaluates an `Under`'s count), that it does not already import."""
     roots = [r for rs in branch_rule_sets() for _, rs_roots in rs.roots() for r in rs_roots]
     names = {n.name if isinstance(n, Claim) else n.claim for r in roots for n in walk(r) if isinstance(n, (Claim, Scale))}
-    claims = {"TensorEngine.Rules.Claims." + "".join(w.capitalize() for w in name.split("_")) for name in names}
-    return ["TensorEngine.Rules.Lang", *sorted(claims - _imported("TensorEngine.Rules.Lang"))]
+    modules = {"TensorEngine.Rules.Claims." + "".join(w.capitalize() for w in name.split("_")) for name in names}
+    return ["TensorEngine.Rules.Lang", *sorted(modules - _imported("TensorEngine.Rules.Lang"))]
+
+
+def _reads_context(n) -> bool:
+    return (isinstance(n, (Saturate, Require, Emit, Deviation, Regime, Acting, OnCopies, DeviatingAlong))
+            or isinstance(n, Str) and n.name in ("channel", "depth_how"))
+
+
+def check(rs: RuleSet) -> None:
+    """Refuse what a direction cannot run: `backward` and `param_activation` have no context (Python crashes, Lean would
+    read a default one), and only `forward`'s regime marks are read (`semantics.regime_reads`, `desiderata_lean`)."""
+    for direction, roots in rs.roots():
+        for n in (n for root in roots for n in walk(root)):
+            if direction in ("backward", "param_activation") and _reads_context(n):
+                raise ValueError(f"{rs.name}: {direction} has no context for {n}")
+            if direction != "forward" and isinstance(n, Regime) and (n.desideratum or n.divisor):
+                raise ValueError(f"{rs.name}: a Regime mark in {direction} would be dropped: forward only")
 
 
 def render() -> str:
@@ -304,6 +328,8 @@ def render() -> str:
              "   `tests/test_rulelang.py` checks this file is fresh. -/",
              *(f"import {m}" for m in imports()), "", "namespace TensorEngine.Rules.Gen", "",
              "open TensorEngine.Rules", ""]
+    for rs in branch_rule_sets():
+        check(rs)
     names: dict = {}
     for lean_name, python_name, e in parts():
         lines += [f"/-- `{python_name}` -/", f"def {lean_name} : Expr :=", f"  {expr(e, names)}", ""]

@@ -15,14 +15,15 @@ from tensor_engine.exponents import ONE, Affine, Var as LPVar, mono_max
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Change, DeviatingAlong, Deviation, Do,
                                     Each, EffectiveCount, Emit, Fail, FixedSums, If, Input, Item, Le, Let, MaxOf,
-                                    OnCopies, OnTestedInput, Prune, Ref, Regime, Require, RuleSet, Scale, Str, Sub, Sum,
-                                    Term, Under, UpdateGains, Var, claim, present, walk)
-from tensor_engine.rulelang.lean import TARGET, arms, camel, cond, dispatch, expr, render
+                                    OnCopies, OnTestedInput, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
+                                    Sub, Sum, SumGains, Term, Under, UpdateGains, Var, claim, present, walk)
+from tensor_engine.rulelang.lean import TARGET, arms, camel, check, cond, dispatch, expr, render
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
 from tensor_engine.rulelang.semantics import record_branches
 from tensor_engine.rulelang.vocabulary import ATTRS, FLAGS, ITEMS, STRS, VARS
 from tests import gen_rulecheck_claims as gen
+from tests.lean_runner import failure, lake, lean_file, requires_lean
 
 LANG = TARGET.with_name("Lang.lean")
 W, L = Mono.of(width=1), Mono.of(depth=1)
@@ -129,19 +130,108 @@ def test_under_declares_its_assumptions_and_lean_reads_its_expression():
     assert expr(Under((BACKWARD_ALIGNMENT,), Input(0))) == '(.under ["backward alignment"] .none false (.input 0))'
 
 
-def test_the_count_an_under_sums_over_is_python_only():
-    """Lean's `eval` never reads ``over`` (the checker does, `underPremises`): the Lean-facing walk (arms, named parts)
-    skips it, the Python one sees it, and its branches are not recorded as the model's."""
+def test_the_lean_walk_and_the_recorded_arms_are_what_lean_receives():
+    """An `Under`'s count and an `OnTestedInput`'s fan-in are generated (the checker evaluates them, `underPremises`):
+    walked, their branches arms and recorded. A `Fail`'s arguments are not (`.fail` carries the text)."""
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     from tensor_engine.rulelang import Flag
     count, e = If(Flag("has_param"), ONE_, ONE_), Input(0)
-    rs = RuleSet("t", Under((BACKWARD_ALIGNMENT,), e, count), NOTHING, ())
-    assert [n for n in walk(rs.forward)] == [rs.forward, e, count, count.cond, count.then, count.orelse]
-    assert list(walk(rs.forward, lean=True)) == [rs.forward, e]
-    assert not arms(rs)
-    with record_branches() as taken:
-        assert _forward(rs.forward, [W]) == [W]
+    for read in (Under((BACKWARD_ALIGNMENT,), e, count), OnTestedInput(e, fan_in=count)):
+        rs = RuleSet("t", read, NOTHING, ())
+        assert count in list(walk(rs.forward, lean=True))
+        ctx, op = _Ctx(), _Op()
+        ctx.assumptions, op.param = Assumptions(), types.SimpleNamespace(name="W")
+        with record_branches() as taken:
+            assert run_forward(rs, op, [W], None, ctx) == [W]
+        assert taken == {key for key in arms(rs) if key[3] == "false"}
+    failing = Fail("{x}", x=count)
+    assert list(walk(failing, lean=True)) == [failing] != list(walk(failing))
+    with record_branches() as taken, pytest.raises(DerivationError):
+        _forward(failing)
     assert not taken
+
+
+def test_a_parameter_regime_read_without_a_scale_constrains_nothing_unless_an_update_saturates():
+    for saturates, mu in ((True, None), (False, None), (False, W)):
+        rs = RuleSet("t", Do(Regime(None, "bias", saturates), ONE_), NOTHING, ())
+        op = _Op()
+        op.param = object()
+        assert run_forward(rs, op, [], rules.ParamScales(None, mu, None), _Ctx()) == [ONE]
+
+
+# one `#guard` per refusal Lean shares with Python, and the parameter regime reads above
+_LEAN_REFUSALS = """import TensorEngine.Rules.Lang
+open TensorEngine.Rules
+
+def run (e : Expr) (mu : Option Exp := none) : Option (List Exp) :=
+  ((eval { op := { kind := "t" }, xs := [], p := some { sigma := none, mu }, ctx := {} } e).run' {}).toOption
+
+def regime (saturates : Bool) : Expr :=
+  .seq (.regime (.orElse (.var .sigma) (.var .grown)) .unit saturates "bias") .unit
+
+def negating : Claim := { name := "c", terms := [[("a", -1)]] }
+def two : Args := .cons "a" (.cat .unit .unit) .nil
+
+#guard run (regime true) == some [Exp.one]
+#guard run (regime false) == some [Exp.one]
+#guard run (regime false) (some Exp.one) == some [Exp.one]
+#guard run (regime true) (some Exp.one) == none
+#guard run (.regime (.item .input (some "absent")) .unit false "gate") == none
+#guard run (.claim negating (.cons "a" .unit .nil) false) != none
+#guard run (.claim negating two false) == none
+#guard run (.claim negating two true) == none
+#guard run (.actingClaim negating two [] [] false) == none
+#guard run (.var .targetsSize) == none
+#guard run (.sumGains .unit (.lit "diluted")) == none
+"""
+
+
+@requires_lean
+def test_lean_refuses_what_python_refuses(tmp_path):
+    """`Rules/Lang.lean`'s `eval` on the reads Python refuses (several terms read negatively, `targets_size` without
+    targets, a "diluted" coherence) and on an absent parameter operand (`semantics._eval_Regime`)."""
+    with pytest.raises(ValueError, match="negative coefficient"):
+        _forward(claim("EQUICORRELATED_SUM", size=ONE_, effective=Cat(ONE_, ONE_)))
+    with pytest.raises(KeyError):
+        _forward(Var("targets_size"))
+    with pytest.raises(ValueError, match="coherence"):
+        _forward(SumGains(ONE_, "diluted"))
+    path = tmp_path / "Refusals.lean"
+    path.write_text(_LEAN_REFUSALS, encoding="utf-8")
+    build = lake("build", "TensorEngine.Rules.Lang")
+    assert build.returncode == 0, failure(build)
+    proc = lean_file(path)
+    assert proc.returncode == 0, failure(proc)
+
+
+@pytest.mark.parametrize("node,match", [
+    (Scale("EQUICORRELATED_SUM", "effective", Input(0), 7), "no term 7"),
+    (Scale("EQUICORRELATED_SUM", "effective", Input(0), -1), "no term -1"),
+    (Emit("lcoal", Input(0)), "unknown channel 'lcoal'"),
+])
+def test_generation_refuses_what_lean_would_read_silently(node, match):
+    with pytest.raises(ValueError, match=match):
+        expr(node)
+
+
+@pytest.mark.parametrize("node", [
+    Require(Input(0), "w"), Emit("local", Input(0)), Saturate(ONE_, ONE_), Regime(0, "input"),
+    Deviation(0, "copy_axis", NOTHING), Acting(Cat(Input(0)), (), (), False), If(OnCopies(0, "copy_axis"), ONE_, ONE_),
+    Case(Str("channel"), ((("shared",), ONE_),))], ids=lambda n: type(n).__name__)
+@pytest.mark.parametrize("direction", ["backward", "param_activation"])
+def test_generation_refuses_a_context_read_without_a_context(node, direction):
+    pulled = {"backward": (node,)} if direction == "backward" else {"backward": (), "param_activation": node}
+    with pytest.raises(ValueError, match=f"{direction} has no context"):
+        check(RuleSet("t", NOTHING, NOTHING, **pulled))
+
+
+@pytest.mark.parametrize("mark", ["desideratum", "divisor"])
+def test_generation_refuses_a_regime_mark_outside_forward(mark):
+    """`regime_reads` and `desiderata_lean` read the forward's marks only: one in delta would be dropped."""
+    marked = Regime(0, "input", False, **{mark: True})
+    check(RuleSet("t", marked, NOTHING, ()))
+    with pytest.raises(ValueError, match="forward only"):
+        check(RuleSet("t", NOTHING, marked, ()))
 
 
 class _TwoInputs(_Op):
@@ -429,9 +519,8 @@ def test_acting_refuses_a_claim_that_declares_counts():
     """An Acting reads each claim term as a single-term claim, which would drop the claim's crossovers silently."""
     split = present("PROPAGATION_SPLIT", sigma=Input(1), fan_in=Input(2), fan_out=Input(3), dx=Change(0),
                     factor=Input(1), share=Input(1))
-    e = Acting(split, init=(0,), grown=(1,), decorrelates=False)
     with pytest.raises(ValueError, match="claim propagation_split: an Acting reads each term"):
-        run_delta(RuleSet("t", NOTHING, e, ()), _Op(), [W, W, W, W], [W], None, _Ctx(rules.Channel.PROP))
+        Acting(split, init=(0,), grown=(1,), decorrelates=False)
 
 
 @pytest.mark.parametrize("init,grown,message", [((1,), (1,), "both init and grown"),
