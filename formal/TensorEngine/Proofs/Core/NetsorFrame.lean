@@ -36,17 +36,19 @@ theorem slices_law (c : Cert) (μs : Fin T → Model) (g : GOp) (hD : ∀ s, (fe
         Blocks.lmix (Blocks.cholX (sliceFeatures c μs g D)) Z rs * (Real.sqrt D / (featureOf c (μs rs.2) g).scale)) := by
   let mulk : (ι × Fin T → ℝ) → ι × Fin T → ℝ := fun v rs => v rs * (Real.sqrt D / (featureOf c (μs rs.2) g).scale)
   have hk : Measurable mulk := by fun_prop
+  have hy := Blocks.measurable_yRows (ι := ι) (sliceFeatures c μs g D)
+  have hm := Blocks.measurable_lmix (ι := ι) (Blocks.cholX (sliceFeatures c μs g D))
   have hl : (fun W : ι × Fin D → ℝ => fun rs : ι × Fin T =>
       (featureOf c (μs rs.2) g).score fun j => W (rs.1, Fin.cast (hD rs.2) j)) =
       mulk ∘ fun W => Blocks.yRows W (sliceFeatures c μs g D) := by
     funext W rs
-    rw [Feature.score_cast _ (hD rs.2)]
+    refine (Feature.score_cast _ (hD rs.2) fun j => W (rs.1, j)).trans ?_
     simp only [mulk, Function.comp, Blocks.yRows, sliceFeatures]
     rcases Nat.eq_zero_or_pos D with rfl | hD0
     · simp
     · have : Real.sqrt D ≠ 0 := (Real.sqrt_pos.2 (Nat.cast_pos.2 hD0)).ne'
       field_simp
-  rw [hl, ← Measure.map_map hk (by fun_prop), Blocks.map_yRows, Measure.map_map hk (by fun_prop)]
+  rw [hl, ← Measure.map_map hk hy, Blocks.map_yRows, Measure.map_map hk hm]
   rfl
 
 namespace Inputs.Data

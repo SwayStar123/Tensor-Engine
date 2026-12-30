@@ -139,6 +139,15 @@ lemma gram_cholX (X : Fin d × Fin n → ℝ) (c c' : Fin d) :
 /-- The Gaussian integral of G at the Cholesky mix L. -/
 def PsiG (G : (ι × Fin d → ℝ) → ℝ) (L : Fin d → Fin d → ℝ) : ℝ := ∫ ζ, G (lmix L ζ) ∂(stdG (ι × Fin d))
 
+lemma measurable_yRows (X : Fin d × Fin n → ℝ) : Measurable fun Z : ι × Fin n → ℝ => yRows Z X := by
+  rw [show (fun Z : ι × Fin n → ℝ => yRows Z X) = fun Z => bdMat (ι := ι) (fun c i => X (c, i) / Real.sqrt n) *ᵥ Z
+    from funext fun Z => yRows_eq Z X]
+  exact measurable_mulVec _
+
+lemma measurable_lmix (L : Fin d → Fin d → ℝ) : Measurable (lmix (ι := ι) L) := by
+  rw [show lmix (ι := ι) L = fun Z => bdMat (ι := ι) L *ᵥ Z from funext (lmix_eq _)]
+  exact measurable_mulVec _
+
 /-- The law of the fresh rows' projections on fixed vectors X is the Cholesky mix of iid coordinates (any Gram). -/
 theorem map_yRows (X : Fin d × Fin n → ℝ) :
     (stdG (ι × Fin n)).map (fun Z => yRows Z X) = (stdG (ι × Fin d)).map (lmix (cholX X)) := by
@@ -156,16 +165,9 @@ theorem map_yRows (X : Fin d × Fin n → ℝ) :
     Gaussian integral (any Gram, no nondegeneracy). -/
 theorem cond_rows (X : Fin d × Fin n → ℝ) (G : (ι × Fin d → ℝ) → ℝ) (hG : Measurable G) :
     ∫ Z, G (yRows Z X) ∂(stdG (ι × Fin n)) = PsiG G (cholX X) := by
-  have hy : Measurable fun Z : ι × Fin n → ℝ => yRows Z X := by
-    rw [show (fun Z : ι × Fin n → ℝ => yRows Z X) = fun Z => bdMat (ι := ι) (fun c i => X (c, i) / Real.sqrt n) *ᵥ Z
-      from funext fun Z => yRows_eq Z X]
-    exact measurable_mulVec _
-  have hm : Measurable (lmix (ι := ι) (cholX X)) := by
-    rw [show lmix (ι := ι) (cholX X) = fun Z => bdMat (ι := ι) (cholX X) *ᵥ Z from funext (lmix_eq _)]
-    exact measurable_mulVec _
   unfold PsiG
-  rw [← integral_map hy.aemeasurable hG.aestronglyMeasurable, map_yRows,
-    integral_map hm.aemeasurable hG.aestronglyMeasurable]
+  rw [← integral_map (measurable_yRows X).aemeasurable hG.aestronglyMeasurable, map_yRows,
+    integral_map (measurable_lmix _).aemeasurable hG.aestronglyMeasurable]
 
 lemma continuous_lmix : Continuous (fun x : (Fin d → Fin d → ℝ) × (ι × Fin d → ℝ) => lmix x.1 x.2) := by
   refine continuous_pi fun rc => continuous_finsetSum _ fun s _ => Continuous.mul ?_ ?_
