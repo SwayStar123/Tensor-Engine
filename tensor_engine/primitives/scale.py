@@ -92,9 +92,9 @@ class Scale(Primitive):
             _, admitted = rows.broadcast((out,), support)
             if admitted:
                 shifts |= broadcasts(out)
-            elif not _plain_prefix(op):
-                raise DerivationError(f"{op.output.name}: need joint broadcast incidence for a varying table "
-                                      "composed with a non-plain input Jacobian")
+            elif any(s.through_sum for s in broadcasts(out)) or not _plain_prefix(op):
+                raise DerivationError(f"{op.output.name}: need joint broadcast incidence for varying tables "
+                                      "in a sum or composition")
         return [shifts] + [passes(out)] * (op.param is not None)
 
     def init_parity(self, op, xs, sweep):

@@ -134,7 +134,8 @@ def broadcast(users, varies=()):
     ok, tag, *support = _broadcast(f"{encoded} {axes(varies)}")
     labels = tuple(ids)
     if tag == "+":
-        result = frozenset({BroadcastShift(frozenset(labels[int(i)] for i in support))})
+        mixed = any(s.through_sum for k in users for s in broadcasts(k))
+        result = frozenset({BroadcastShift(frozenset(labels[int(i)] for i in support), mixed)})
     else:
         result = frozenset({POSITION}) if tag == "*" else frozenset()
     return result, ok == "1"

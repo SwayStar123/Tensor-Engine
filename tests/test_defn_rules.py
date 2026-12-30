@@ -631,13 +631,16 @@ def test_table_broadcast_can_preserve_a_shared_shift_but_not_across_the_row():
         gradient_free(g)
 
 
-def test_a_product_of_varying_tables_can_restore_a_cancelled_bias():
+@pytest.mark.parametrize("parallel", [False, True])
+def test_composed_tables_can_restore_a_cancelled_bias(parallel):
     from tensor_engine.onset import gradient_free
     g, inputs, x = _repeated()
-    mul = g.scale(g.bias(inputs[0], "scalar", ()), Mono(), "table")
+    scores = g.bias(inputs[0], "scalar", ())
+    mul = g.scale(scores, Mono(), "table")
     mul.producer.attrs["table_value"] = [[1., 2.]]
-    inverse = g.scale(mul, Mono(), "inverse")
-    inverse.producer.attrs["table_value"] = [[1., .5]]
-    g.loss(g.define(_row(x, (t.P, x.labels[-1])), (inverse,), "composed"))
+    other = g.scale(scores if parallel else mul, Mono(), "other")
+    other.producer.attrs["table_value"] = [[2., 1.]] if parallel else [[1., .5]]
+    y = g.add(mul, other) if parallel else other
+    g.loss(g.define(_row(x, (t.P, x.labels[-1])), (y,), "composed"))
     with pytest.raises(DerivationError, match="joint broadcast incidence"):
         gradient_free(g)

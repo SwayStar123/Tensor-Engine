@@ -7,7 +7,7 @@ from ..capture import join_scaled, leading_indices
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from ..graph import Graph, Tensor
-from .base import (FEATURES, SHIFTS, Dependence, Primitive,
+from .base import (FEATURES, SHIFTS, BroadcastShift, Dependence, Primitive,
                    Sums, broadcasts, equal, heavier, passes, rescaled, same_axes, scaled_tail)
 
 
@@ -59,7 +59,8 @@ class Add(Primitive):
         return Dependence(((0, 1),), sum=True)
 
     def invariance(self, op, out, copies):
-        return [passes(out, SHIFTS | {FEATURES}) | broadcasts(out)] * len(op.inputs)     # a summand's shift is the sum's
+        shifts = {BroadcastShift(s.allowed, through_sum=True) for s in broadcasts(out)}
+        return [passes(out, SHIFTS | {FEATURES}) | shifts] * len(op.inputs)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])

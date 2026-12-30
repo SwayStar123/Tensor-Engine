@@ -286,6 +286,7 @@ SHIFTS = frozenset({POSITION, KEYS})
 class BroadcastShift:
     """Every additive change reading only these feature occurrences is invisible."""
     allowed: frozenset[term.Label]
+    through_sum: bool = False   # another summand may carry the same parameter change
 
 
 def broadcasts(out):
