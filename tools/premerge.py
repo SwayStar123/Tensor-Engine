@@ -745,7 +745,7 @@ def scopes(tree: ast.Module) -> list[tuple[str, ast.AST]]:
         enclosing = outside(node)
         for part in enclosing:
             visit(part, prefix, skip)
-        inner = f"{name}." if isinstance(node, ast.ClassDef) else f"{name}.<locals>."
+        inner = f"{name}.<locals>." if isinstance(node, (*FUNCTIONS, ast.Lambda)) else f"{name}."
         for child in ast.iter_child_nodes(node):
             visit(child, inner, skip | {id(part) for part in enclosing})
     for top in tree.body:
