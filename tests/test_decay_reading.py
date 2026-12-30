@@ -318,7 +318,8 @@ def test_param_groups_refuse_a_run_whose_tokens_per_step_move_along_the_graphs_p
     width = g.dim("d", width=1)
     x = g.linear(g.input("x", g.dim("in")), width, "embed")
     s = g.stream(x, "stream", depth=Mono.of(depth=1))
-    h = g.residual(s, g.linear(s, width, "W"), "res", scale=HALF)
+    # Keep the block's P_eff fixed: the tested move is the run's, not an lr crossover.
+    h = g.residual(s, g.linear(s, width, "W", positions=ONE), "res", scale=HALF)
     g.loss(g.linear(h, g.dim("out"), "V"))
     d = derive_for(g, ADAM)
     name, rule = next((n, r) for n, r in parameterize(d, ADAM, run=run).items() if r.decay_reading is not None)
