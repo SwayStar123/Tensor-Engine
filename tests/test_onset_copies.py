@@ -559,12 +559,18 @@ def test_a_constant_gain_shares_only_until_its_first_step():
     assert result.eps_dominated == ["norm"]
 
 
+def _difference(x):
+    return x - x.mean(-1, keepdim=True)
+
+
 @pytest.mark.parametrize("difference", [
     lambda x, y, m: (x + y) - (x + m),
     lambda x, y, m: y - torch.cat([m] * 4, dim=-1),
     lambda x, y, m: ((x + y) - m) - x,
     lambda x, y, m: y - torch.cat([m, torch.cat([m] * 3, dim=-1)], dim=-1),
-], ids=["translated", "joined", "reassociated", "nested-join"])
+    lambda x, y, m: y - torch.cat([m, torch.cat([x[..., :1]] * 3, dim=-1)], dim=-1),
+    lambda x, y, m: _difference(_expand(x + y, 4)),
+], ids=["translated", "joined", "reassociated", "nested-join", "mixed-join", "recopied"])
 def test_copied_difference_keeps_its_value_through_transport(difference):
     class Difference(nn.Module):
         def __init__(self, n):
