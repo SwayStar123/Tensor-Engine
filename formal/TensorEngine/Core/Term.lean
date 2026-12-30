@@ -13,9 +13,9 @@
    (a decay) is never read at the first position (the state is zero there). Proved (`Proofs/Core/Term.lean`):
    `readings_sound`'s pointwise position bounds (identity, prefix, pick, slice, table, part) and identity / prefix key
    bounds, a dense term's live path to each entry agreeing with the output off its whole labels, a same window's frame;
-   `keyReading_lag`: a key row's lag needs a shift reading the input on no gradient path; `keyReading_varies`: a
-   subtrahend varying along the keys leaves the row unsure and blind. The rest Python reads is stated
-   (`assumptions.TERM_READ_FIELDS`), not proved. -/
+   `keyReading_lag`: a key row's lag needs a shift reading the input on no gradient path; `keyRow_reads`,
+   `keyReading_varies`: a key normalizer reading the input through logits it does not recognise leaves the keys unknown,
+   unsure and blind. The rest Python reads is stated (`assumptions.TERM_READ_FIELDS`), not proved. -/
 import TensorEngine.Core.Reads
 import TensorEngine.Core.Step
 import TensorEngine.Core.TermIndex
@@ -723,12 +723,28 @@ def movedRows (t : Term) : Bool :=
       else slots ls [] != slots (node t a).labels []
     | _ => false
 
+/-- Input `i` is at or below node `n`. -/
+def readsInput (t : Term) (i n : Nat) : Bool :=
+  (below t [n]).any fun m => match node t m with | .input j _ => j == i | _ => false
+
 /-- The shift reads input `i` on no path a gradient follows: it is a stop, or no input `i` is below it. -/
 def shiftFree (t : Term) (i : Nat) : Option Nat → Bool
   | none => true
   | some c => match node t c with
     | .stop .. => true
-    | _ => !(below t [c]).any fun n => match node t n with | .input j _ => j == i | _ => false
+    | _ => !readsInput t i c
+
+/-- Logits a key row recognises along label `k`: an input (its index), or one masked to the causal prefix. -/
+def keyScores (t : Term) (k n : Nat) : Option (Nat × Bool) :=
+  match node t n with
+  | .co _ "where" [p, a, b] => do
+    let .pred _ (.le k' q) := node t p | none
+    let .masked := node t b | none
+    guard (k' == k && some q == lead t (node t a).labels)
+    let .input j _ := node t a | none
+    some (j, true)
+  | .input j _ => some (j, false)
+  | _ => none
 
 /-- A key normalizer sees the same logits at every column of its denominator. -/
 structure KeyRow where
@@ -737,30 +753,24 @@ structure KeyRow where
   axis : Nat
   /-- The shift reads the input on no gradient path (`shiftFree`): a causal row may lag. -/
   free : Bool
-  /-- The subtrahend varies along the axis: the row's reading is unsure. -/
+  /-- The input is read through logits `keyScores` does not recognise: the row's keys are unknown. -/
   varies : Bool
   deriving Inhabited
 
 def keyRow (t : Term) (i : Nat) : Option KeyRow := do
   let r ← normalizer t (node t t.root)
   guard ((labelOf t r.axis).sort == .key)
-  let (logits, varies) := match node t r.logits with
-    | .co _ "sub" [z, _] => (z, true)
-    | _ => (r.logits, false)
-  let (scores, causal) ← match node t logits with
-    | .co _ "where" [p, a, b] => do
-      let .pred _ (.le k q) := node t p | none
-      let .masked := node t b | none
-      guard (k == r.axis && some q == lead t (node t a).labels)
-      some (a, true)
-    | .input .. => some (logits, false)
-    | _ => none
-  let .input j _ := node t scores | none
-  guard (j == i)
-  return ⟨causal, r.extra, r.axis, shiftFree t i r.shift, varies⟩
+  let known := match keyScores t r.axis r.logits with
+    | some (j, causal) => if j == i then some causal else none
+    | none => none
+  match known with
+  | some causal => return ⟨causal, r.extra, r.axis, shiftFree t i r.shift, false⟩
+  | none =>
+    guard (readsInput t i r.logits)
+    return ⟨false, r.extra, r.axis, false, true⟩
 
-/-- A normalizer with no extra logit is constant with a lone visible key. A causal row at zero has just that key. A
-    subtrahend varying along the keys leaves the row unsure and blind. -/
+/-- A normalizer with no extra logit is constant with a lone visible key. A causal row at zero has just that key.
+    Unrecognised logits leave the keys unknown, unsure and blind. -/
 def keyReading (t : Term) (i : Nat) (r : Reading) : Reading :=
   match keyRow t i with
   | none => r
@@ -769,9 +779,9 @@ def keyReading (t : Term) (i : Nat) (r : Reading) : Reading :=
     let empty := k.extent == .lit 0 || k.cap == some 0
     let atMostOne := k.extent == .lit 1 || k.cap == some 1
     let one := !row.extra && k.nonempty && atMostOne
-    let needsTwo := !empty && !atMostOne && !row.extra && !(k.plain && k.many)
-    let lag := if row.causal && row.free && !row.varies && !row.extra && !one then 1 else 0
-    let ks := if one then "identity" else if row.causal then "prefix" else "all"
+    let needsTwo := !row.varies && !empty && !atMostOne && !row.extra && !(k.plain && k.many)
+    let lag := if row.causal && row.free && !row.extra && !one then 1 else 0
+    let ks := if one then "identity" else if row.varies then "top" else if row.causal then "prefix" else "all"
     let unsure := r.map.unsure || row.varies || empty || (!row.extra && atMostOne && !k.nonempty)
     let blind := r.blind || row.varies
     {r with keys := ks, needsTwo, blind, map := {r.map with lag, detached := one || empty, unsure}}

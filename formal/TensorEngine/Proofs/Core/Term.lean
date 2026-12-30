@@ -635,15 +635,45 @@ theorem normalizer_spec {t : Term} {n : Node} {r : Normalizer} (h : normalizer t
     simp_all [Node.labels]
     simpa [Node.labels] using shifted_spec t _ _
 
-theorem keyRow_free {t : Term} {i : Nat} {row : KeyRow} (h : keyRow t i = some row) :
-    ∃ r, normalizer t (node t t.root) = some r ∧ row.free = shiftFree t i r.shift := by
+/-- What a key row stands on: a recognised row's scores are input `i` (`keyScores`), a free one's shift reads `i` on
+    no gradient path, and an unrecognised (`varies`) row is neither causal nor free. -/
+theorem keyRow_spec {t : Term} {i : Nat} {row : KeyRow} (h : keyRow t i = some row) :
+    ∃ r, normalizer t (node t t.root) = some r ∧
+      (row.varies = false → keyScores t r.axis r.logits = some (i, row.causal)) ∧
+      (row.free = true → shiftFree t i r.shift = true) ∧
+      (row.varies = true → row.causal = false ∧ row.free = false) := by
   unfold keyRow at h
   cases hr : normalizer t (node t t.root) with
   | none => simp [hr, bind, Option.bind] at h
   | some r =>
     refine ⟨r, rfl, ?_⟩
     simp only [hr, bind, Option.bind, pure, guard] at h
-    repeat (first | contradiction | (split at h) | (cases h; rfl) | simp only at h)
+    split at h <;> try contradiction
+    split at h
+    · rename_i causal hk
+      cases h
+      refine ⟨fun _ => ?_, fun hf => hf, fun hv => by cases hv⟩
+      split at hk
+      · rename_i j c hs
+        split at hk
+        · rename_i hj
+          cases hk
+          simp at hj
+          simp [hs, hj]
+        · contradiction
+      · contradiction
+    · split at h <;> try contradiction
+      cases h
+      refine ⟨?_, ?_, ?_⟩ <;> simp
+
+/-- A key normalizer reading input `i` through its logits always yields a key row: the generic reading never stands
+    for it. -/
+theorem keyRow_reads {t : Term} {i : Nat} {r : Normalizer} (hr : normalizer t (node t t.root) = some r)
+    (hk : (labelOf t r.axis).sort = .key) (hi : readsInput t i r.logits = true) : ∃ row, keyRow t i = some row := by
+  have key : ((labelOf t r.axis).sort == .key) = true := by rw [hk]; rfl
+  unfold keyRow
+  simp only [hr, key, bind, Option.bind, guard, ite_true, pure]
+  split <;> simp [hi]
 
 /-- The causal lag a key row adds (input position 0 never read) stands on a shift reading input `i` on no gradient
     path: else the reading keeps its own lag or none. -/
@@ -654,36 +684,28 @@ theorem keyReading_lag (t : Term) (i : Nat) (a : Reading) :
   split
   · exact .inl rfl
   · rename_i row hk
-    obtain ⟨r, hr, hf⟩ := keyRow_free hk
+    obtain ⟨r, hr, -, hf, -⟩ := keyRow_spec hk
     simp only
     split
     · rename_i hc
       simp only [Bool.and_eq_true] at hc
-      exact .inr (.inr ⟨r, hr, hf ▸ hc.1.1.1.2⟩)
+      exact .inr (.inr ⟨r, hr, hf (by simp_all)⟩)
     · exact .inr (.inl rfl)
 
-theorem keyRow_varies {t : Term} {i : Nat} {row : KeyRow} (h : keyRow t i = some row) :
-    ∃ r, normalizer t (node t t.root) = some r ∧
-      ((∃ u z c, node t r.logits = .co u "sub" [z, c]) → row.varies = true) := by
-  unfold keyRow at h
-  cases hr : normalizer t (node t t.root) with
-  | none => simp [hr, bind, Option.bind] at h
-  | some r =>
-    refine ⟨r, rfl, fun ⟨u, z, c, hs⟩ => ?_⟩
-    simp only [hr, bind, Option.bind, pure, guard, hs] at h
-    repeat (first | contradiction | (split at h) | (cases h; rfl) | simp only at h)
-
-/-- A key row whose exponent is a difference still varying along the keys (`normalizer_spec`: no shift) leaves the
-    reading unsure and blind: no row analysis clears it. -/
+/-- An unrecognised key row claims no lag and unknown keys (or the lone key of a one-key normalizer, whose output is
+    constant), unsure and blind: no row analysis clears it. -/
 theorem keyReading_varies {t : Term} {i : Nat} {row : KeyRow} (a : Reading) (h : keyRow t i = some row)
-    (hv : ∃ r, normalizer t (node t t.root) = some r ∧ ∃ u z c, node t r.logits = .co u "sub" [z, c]) :
-    (keyReading t i a).map.unsure = true ∧ (keyReading t i a).blind = true := by
-  obtain ⟨r, hr, hs⟩ := keyRow_varies h
-  obtain ⟨r', hr', sub⟩ := hv
-  cases hr.symm.trans hr'
-  have hvar := hs sub
+    (hv : row.varies = true) :
+    (keyReading t i a).map.unsure = true ∧ (keyReading t i a).blind = true ∧ (keyReading t i a).map.lag = 0 ∧
+      ((keyReading t i a).keys = "top" ∨ (keyReading t i a).keys = "identity" ∧ (keyReading t i a).map.detached = true) := by
+  obtain ⟨_, -, -, -, hvv⟩ := keyRow_spec h
+  have hc := (hvv hv).1
   unfold keyReading
-  simp [h, hvar]
+  simp only [h, hv, hc]
+  split <;> simp_all
+  by_cases e : row.extra = false <;> by_cases n : (labelOf t row.axis).nonempty = true <;>
+    by_cases x : (labelOf t row.axis).extent = Size.lit 1 <;> by_cases y : (labelOf t row.axis).cap = some 1 <;>
+    simp_all
 
 /-! ### Recurrences -/
 

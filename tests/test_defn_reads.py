@@ -232,16 +232,24 @@ def test_a_causal_row_lags_only_past_a_shift_that_reads_no_position(shift, lag, 
     assert (m.lag, m.keys) == (lag, keys)
 
 
-def test_a_shift_varying_along_keys_leaves_the_row_unsure():
-    """exp(z - sum_P x) / sum_k exp(z - sum_P x) over causal scores z: the subtrahend varies along the keys, so neither
-    every key nor a lag is claimed, and no row demand clears the read (`keyReading_varies`)."""
+@pytest.mark.parametrize("shift", ["sum over positions", "plus the row max", "two differences", "second input"])
+def test_logits_a_key_row_does_not_recognise_leave_its_keys_unknown(shift):
+    """exp(z - c) / sum_k exp(z - c) over causal scores z with c varying along the keys (or two such differences, or a
+    second input's sum): neither a key set nor a lag is claimed for any input read, and no row demand clears the read
+    (`keyRow_reads`, `keyReading_varies`)."""
     from tensor_engine.index_maps import _demand, _Rows
     term, f = _labels()
     k = term.Label("k", term.KEY)
-    x = term.Input((term.B, term.P, k), 0)
+    x, y = term.Input((term.B, term.P, k), 0), term.Input((term.B, term.P, k), 1)
     z = term.Co(x.labels, "where", (term.Pred((term.P, k), ("<=", k, term.P)), x, term.Const((), float("-inf"))))
-    e = term.co("exp", term.co("sub", z, term.red("sum", (term.P,), x)))
-    m = _probe(term.co("div", e, term.red("sum", (k,), e)), x).index_map.inputs[0]
-    assert m.unsure and m.blind and m.lag == 0 and m.keys != "all"
-    demanded, _, _ = _demand(m, "mask", _Rows(), _Rows("masked", "live", "3"), ("1",))
-    assert demanded.unsure
+    a = {"sum over positions": term.co("sub", z, term.red("sum", (term.P,), x)),
+         "plus the row max": term.co("sub", z, term.co("add", x, term.red("max", (k,), x))),
+         "two differences": term.co("sub", term.co("sub", z, term.red("sum", (term.P,), x)),
+                                    term.red("sum", (term.P,), x)),
+         "second input": term.co("sub", z, term.red("sum", (term.P,), y))}[shift]
+    e = term.co("exp", a)
+    reads = _probe(term.co("div", e, term.red("sum", (k,), e)), x, y).index_map.inputs
+    for m in reads[:2 if shift == "second input" else 1]:
+        assert (m.keys, m.lag, m.unsure, m.blind) == ("top", 0, True, True)
+        demanded, _, _ = _demand(m, "mask", _Rows(), _Rows("masked", "live", "3"), ("1",))
+        assert demanded.unsure
