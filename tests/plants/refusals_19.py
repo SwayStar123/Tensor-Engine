@@ -172,7 +172,7 @@ def _maxima(running: bool):
 def _tail_refusal(steps=(1, 1), why=None, blind=()):
     """A tail of c = 1024 at the base build, its eps moved to twice the batch: inside for a short declared run."""
     tail = SelectionTail("w", (Fraction(1024), (("batch", Fraction(1)),)), (Fraction(4096), (("batch", Fraction(1)),)),
-                         (Fraction(4), ()), why, blind)
+                         (Fraction(4), ()), why, blind, run_positions=frozenset({"batch"}))
     return tail.refusal({}, {"batch": 2, **{axis: 2 for axis in blind}}, steps)
 
 

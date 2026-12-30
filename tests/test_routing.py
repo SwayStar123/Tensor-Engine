@@ -957,7 +957,8 @@ def test_a_longer_run_at_the_same_counts_is_refused():
               {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)}, scale_bases={"batch": 8})
     # Hold the model axes fixed so the trainer's D/B clock is known.
     graph = t.graph.along({"batch": Fraction(1)}, axis="batch")
-    (tail,) = eps_selections(derive_for(graph, ADAM), ADAM)["w_gate"]
+    d = derive_for(graph, ADAM)
+    (tail,) = eps_selections(d, ADAM)["w_gate"]
     assert tail.selected[0] == 64
     longer = {"tokens": 100}        # D x 100 at the same batch: T = 100
     assert tail.refusal({}, {}, (1, 1)) is None and tail.refusal({}, {}, None) is None
@@ -966,6 +967,13 @@ def test_a_longer_run_at_the_same_counts_is_refused():
     assert tail.refusal({}, longer, None) == "the run's steps are not declared (base_steps)"
     assert "rule for them is not declared" in tail.refusal({}, longer, 1)
     assert tail.refusal({}, {"tokens": 2}, run) is None
+    data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"batch": 8})
+    restored = load_rules(json.loads(json.dumps(data))).rules["w_gate"]
+    past, = (p for p in restored.past_crossover if p.tail is not None)
+    assert past.tail.run_positions == restored.step_positions == {"batch"}
+    assert not past.excludes({"tokens": 2}, steps=run)
+    assert past.excludes(longer, steps=run)
+    assert past.tail.refusal({}, longer, run) == "the target build lies outside it"
 
 
 @pytest.mark.parametrize("executed, refused", [(math.floor, False), (math.ceil, True)], ids=["floor", "ceil"])
