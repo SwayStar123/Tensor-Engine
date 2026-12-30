@@ -154,8 +154,8 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
 
     def run(g):
         # A recorded fixed position run also witnesses nonempty reduction support for the divisor guard.
-        fixed = layout is not None and len(layout) == rank and len(g) == 1 and type(layout[g[0]]) is int
-        extent = layout[g[0]] if fixed else "infer"
+        fixed = layout is not None and len(layout) == rank and all(type(layout[k]) is int for k in g)
+        extent = math.prod(layout[k] for k in g) if fixed else "infer"
         return term.Label(f"p{g[0]}", term.POSITION, count=sum((scales[k] for k in g), ONE),
                           width=len(g), extent=extent)
 
@@ -241,19 +241,39 @@ def _gain_labels(dims: tuple, channel: int | None, name: str, order: tuple, entr
     return gain
 
 
+def _shift(x, xs, reduction, entries):
+    """Use every executed coordinate, even when the arithmetic binds a whole run under one label."""
+    from ..index_maps import at_least
+
+    slots = copy.slots(x, xs.labels)
+    split = reduction.split(len(entries))
+    axes, parts = set(), set()
+    for a in reduction.executed(len(entries)):
+        lab = entries[a]
+        k = slots[lab] if lab.sort == term.FEATURE else len(x.dims) + a
+        grouped = split is not None and split[0] == a
+        n = lab.dim.extent if lab.sort == term.FEATURE else None
+        if n is None and x.physical_layout is not None and len(x.physical_layout) == len(entries):
+            size = x.physical_layout[a]
+            n = size if type(size) is int else None
+        # Legal partitions are nonempty: groups >= extent fixes the coordinate within each fibre.
+        if n is not None and at_least(reduction.groups if grouped else 1, n):
+            continue
+        axes.add(k)
+        if grouped:
+            parts.add(k)
+    return term.JetShift(xs.index, frozenset(axes), frozenset(parts))
+
+
 def _projection(x, reduction, channel, kind, name):
     """Build the numerator and validate the channel contract before allocating resources."""
     labels, over, entries = _labels(x, reduction, channel, name)
     y = xs = term.Input(labels, 0)
     centres = None
     if kind == "layer":
-        slots = copy.slots(x, labels)
         # x - mean(x) and its constant Jacobian I - mean are shift invariant. The statistic and
         # all remaining factors see only this difference, never x separately.
-        axes = frozenset(slots[l] for l in over) if slots.keys() >= set(over) else frozenset()
-        split = reduction.split(len(entries))
-        parts = frozenset({slots[entries[split[0]]]}) if split is not None and axes else frozenset()
-        centres = term.JetShift(xs.index, axes, parts)
+        centres = _shift(x, xs, reduction, entries)
         mean = term.red("mean", over, xs, "mean", reduction.groups)
         y = term.co("sub", xs, mean)
     if channel is not None:

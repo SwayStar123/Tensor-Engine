@@ -155,18 +155,25 @@ def test_shift_only_removes_the_covered_origin():
     assert _origins((v, u), unknown, {"u": frozenset({0})}) == (0, 1)
 
 
-def test_unplaced_position_run_does_not_eliminate_an_origin():
+@pytest.mark.parametrize("ids,live", [([0, 0, 0], False), ([0, 0, 1], True)])
+def test_gather_on_both_axes_of_a_position_run(ids, live):
     from tensor_engine.primitives import of
 
     g = Graph()
     d = g.dim("d", base_size=4)
     x = g.input("x", d, encoding=DENSE)
     x.layout = ("batch", 2, 3, d)
+    a = g.slice(x, (d,), "a", position_index=(1, [0, 0]))
+    b = g.slice(a, (d,), "b", position_index=(2, ids))
     axes = Reduction.of(g, (Count(g.counts.seq, 2), Count(g.counts.seq, 3)), "h", ((1, 2), 4))
-    op = g.norm(x, "h", gain=False, over=axes, kind="layer").producer
-    definition = of(op).defn(op)
-    assert definition.centres.axes == frozenset()
-    assert definition.origins == (0,)
+    h = g.norm(b, "h", gain=False, over=axes, kind="layer")
+    g.loss(g.linear(h, g.dim("out"), "head"), CROSS_ENTROPY)
+    assert of(h.producer).defn(h.producer).origins == (0,)
+    data = torch.arange(48.).reshape(2, 2, 3, 4)
+    selected = data[:, [0, 0]][:, :, ids]
+    centred = nn.functional.layer_norm(selected.permute(0, 3, 1, 2), (2, 3))
+    assert bool(centred.count_nonzero()) == live
+    assert onset(g, strict=False).update == {"head": 1 if live else None}
 
 
 @pytest.mark.parametrize("repeat", [True, False])
@@ -185,3 +192,18 @@ def test_grouping_may_expose_a_repeated_digit(repeat):
             onset(g, strict=False)
     else:
         assert onset(g, strict=False).update == {"head": 1}
+
+
+@pytest.mark.parametrize("groups,live", [(4, False), (2, True)])
+def test_a_group_can_fix_the_only_varying_coordinate(groups, live):
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding=DENSE)
+    y = g.slice(x, (d,), "positions", position_index=(1, [0] * 8))
+    over = Reduction.of(g, (d, Count(g.counts.seq, 8)), "centre", ((2, 1), 3), groups=groups)
+    h = g.norm(y, "centre", gain=False, kind="layer", over=over)
+    g.loss(g.linear(h, g.dim("out"), "head"), CROSS_ENTROPY)
+    data = torch.arange(8.).reshape(2, 4, 1).expand(2, 4, 8)
+    centred = nn.functional.group_norm(data, groups)
+    assert bool(centred.count_nonzero()) == live
+    assert onset(g, strict=False).update == {"head": 1 if live else None}
