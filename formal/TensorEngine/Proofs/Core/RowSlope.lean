@@ -189,8 +189,8 @@ lemma atNode_ok (hk : 0 < env.ext k) {n : Nat} (hn : n < t.term.nodes.size) {r :
       rw [hj]
       simpa [Good, Valued.step, Valued.tstep, he, hf, single, List.zipIdx, jet]
         using shift hk ha'
-    · simp [Option.bind_eq_some_iff] at hs
-      obtain ⟨op, hop, f, ha, g, hb, h⟩ := hs
+    · simp [guard, Option.bind_eq_some_iff] at hs
+      obtain ⟨op, hop, _, f, ha, g, hb, h⟩ := hs
       have H := binary_ok (recs _ (by simp [Node.operands]) ha) (recs _ (by simp [Node.operands]) hb) h
       rw [hj]
       simpa [Valued.step, Valued.tstep, he, hop, double, List.zipIdx, jet] using H

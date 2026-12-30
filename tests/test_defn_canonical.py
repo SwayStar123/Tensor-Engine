@@ -209,6 +209,19 @@ def test_row_equivalence_requires_the_same_fibre_and_exponential():
     assert g.define(t.Defn(norm(shifted)), (h,), "ok").dims == h.dims
 
 
+_PRODUCERS = {
+    "softmax_bias": lambda x: co("add", x, t.Param(x.labels[-1:])),
+    "learned_temperature": lambda x: co("mul", x, t.Param((), start=t.Start.ONES)),
+    "softmax_capped": lambda x: co("tanh", x),
+}
+
+
+def _compound(name):
+    from dataclasses import replace
+    from tests.generality_probes import NOVEL, probabilities
+    return replace(NOVEL[name], term=lambda x: probabilities(_PRODUCERS[name](x), shift="mean"))
+
+
 def test_new_row_equivalences_need_the_core(monkeypatch):
     from tests.test_generality import PROBES
     g = Graph()
@@ -217,22 +230,33 @@ def test_new_row_equivalences_need_the_core(monkeypatch):
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
     for name in ("softmax_noshift", "softmax_mean_shift", "softmax_live_max",
-                 "softmax_temp_hand", "temp_reordered", "temp_inner_simplex"):
+                 "softmax_temp_hand", "temp_reordered", "temp_inner_simplex", *_PRODUCERS):
+        probe = _compound(name) if name in _PRODUCERS else PROBES[name]
         with pytest.raises(DerivationError):
-            g.define(t.Defn(PROBES[name].term(x)), (h,), name)
+            g.define(t.Defn(probe.term(x)), (h,), name)
 
 
-@pytest.mark.parametrize("name,producer", [
-    ("softmax_bias", lambda x: co("add", x, t.Param(x.labels[-1:]))),
-    ("learned_temperature", lambda x: co("mul", x, t.Param((), start=t.Start.ONES))),
-    ("softmax_capped", lambda x: co("tanh", x)),
-])
-def test_row_shift_preserves_compound_producer_coefficients(name, producer):
-    from dataclasses import replace
-    from tests.generality_probes import NOVEL, probabilities
+@pytest.mark.parametrize("name", _PRODUCERS)
+def test_row_shift_preserves_compound_producer_coefficients(name):
     from tests.test_generality import run
-    probe = replace(NOVEL[name], term=lambda x: probabilities(producer(x), shift="mean"))
-    assert run(probe) is None
+    assert run(_compound(name)) is None
+
+
+def test_a_scaled_row_mass_is_not_a_precision_safe_shift():
+    g = Graph()
+    h = g.input("x", g.dim("d", base_size=4), encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    axis = x.labels[-1]
+    mass = t.red("sum", (axis,), x)
+    source = t.Defn(t.softmax(co("sub", x, co("mul", mass, c(256))), axis))
+    z = torch.tensor([[[2., 2.25, 2.5, 2.75]]], dtype=torch.float16, requires_grad=True)
+    actual = interpret(source, None, [z], None, SimpleNamespace(dtype=z.dtype))
+    collapsed = z.softmax(-1)
+    assert not torch.allclose(actual, collapsed)
+    assert not torch.equal(torch.autograd.grad(actual[..., 0], z)[0],
+                           torch.autograd.grad(collapsed[..., 0], z)[0])
+    with pytest.raises(DerivationError):
+        g.define(source, [h], "unsafe")
 
 
 @pytest.mark.parametrize("dtype", [torch.float64, torch.float16])

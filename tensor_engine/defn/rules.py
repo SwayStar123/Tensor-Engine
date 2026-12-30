@@ -563,7 +563,7 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     regions.validate_inputs(t)
     nodes = term.walk(t)
     scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
-    if not local and not scoped and contractions.has_exponential(nodes):
+    if not local and not scoped and any(isinstance(x, term.Red) for x in nodes):
         from .row_slope import stable
         t = stable(t)
         nodes = term.walk(t)

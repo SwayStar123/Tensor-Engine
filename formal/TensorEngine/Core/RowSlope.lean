@@ -33,6 +33,21 @@ def reduction (a : Nat) : How → Fact → Fact
   | .sum, .exponential _ => total a
   | _, _ => affine 0
 
+/-- Precision veto, not an equality test. Do not elide arbitrary offsets such
+    as mass sums or rescaled extrema. A row statistic used directly as an
+    offset must be in the convex hull of the very operand being shifted. -/
+def projection (t : Valued) (a b : Nat) : Bool :=
+  let r := match t.nd b with
+    | .stop _ i => i
+    | _ => b
+  match t.nd r, t.val r with
+  | .red _ _ source _, .how .mean | .red _ _ source _, .how .max => source == a
+  | _, _ => false
+
+def eligible (t : Valued) (a b : Nat) : Fn → Bool
+  | .add | .sub => projection t a b || projection t b a
+  | _ => true
+
 def step (k : Nat) (t : Valued) (f : Nat → Option Fact) (n : Nat) : Option Fact :=
   match t.nd n with
   | .input 0 ls => if ls = t.labelsOf t.term.root then some (affine 1) else none
@@ -43,7 +58,10 @@ def step (k : Nat) (t : Valued) (f : Nat → Option Fact) (n : Nat) : Option Fac
   | .co _ name [a] => do
     guard (Fn.ofName name = some .exp)
     return exponential (← linear (← f a))
-  | .co _ name [a,b] => do binary a (← Fn.ofName name) (← f a) (← f b)
+  | .co _ name [a,b] => do
+    let op ← Fn.ofName name
+    guard (eligible t a b op)
+    binary a op (← f a) (← f b)
   | .red ls over a _ => do
     guard (over = [k] ∧ k ∉ ls)
     let .how h := t.val n | none
