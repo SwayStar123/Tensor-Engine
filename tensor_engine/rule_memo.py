@@ -190,10 +190,10 @@ class _View:
     def sound(self, x):
         return self._read("sound", x)
 
-    def domain(self, op, xs, p, quantity):
+    def domain(self, op, xs, p, quantity, activations=None):
         # Even an unchecked probe must leave the obligation for a checked replay.
         start = _steps()
-        self._effect("domain", op, xs, p, quantity)
+        self._effect("domain", op, list(xs), p, quantity, activations)
         if _steps() != start:    # its replay runs the check: Logs.steps would charge this search twice
             self.complete = False
 

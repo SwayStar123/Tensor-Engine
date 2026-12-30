@@ -847,7 +847,7 @@ class _Channels:
     emitted: dict[str, list]
     deviations: dict
 
-    def domain(self, op, xs, p, quantity):
+    def domain(self, op, xs, p, quantity, activations=None):
         """The LP imposes forward requirements in its forward rows; evaluation checks each concrete reading."""
 
     def emit(self, channel: Channel, term) -> None:
@@ -937,13 +937,18 @@ def rule_forward(op: Op, xs: list, p, ctx, phase: str = "forward") -> list:
     return log.called(ctx, op, phase, (xs, None, p), lambda: rules.forward(op, xs, p, ctx), "forward")
 
 
+def _consume(ctx, op, xs, p, direction, read, *args, activations=None):
+    """Concrete rule boundary. A change memo records the same obligation; the LP has its own forward rows."""
+    if primitives.of(op).conditional(op):
+        ctx.domain(op, xs, p, direction, activations)
+    return read(op, xs, *args)
+
+
 def rule_delta(op: Op, xs: list, dxs: list, p, ctx) -> list:
     """`rules.delta` in ``ctx``'s channel, logged where ``ctx`` is an LP context and a `row_log` is live."""
-    if primitives.of(op).conditional(op):
-        ctx.domain(op, xs, p, "delta")
     log = _row_log.get()
     if log is None or not isinstance(ctx, _LPContext):
-        return rules.delta(op, xs, dxs, p, ctx)
+        return _consume(ctx, op, xs, p, "delta", rules.delta, dxs, p, ctx)
     return log.called(ctx, op, str(ctx.channel), (xs, dxs, p), lambda: rules.delta(op, xs, dxs, p, ctx))
 
 
@@ -1615,7 +1620,7 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
     scratch.deviations = ctx.deviations
     uses = _param_uses(graph, _backward(graph, acts, scales, scratch, symmetry=symmetry, withheld=edges)[0], acts,
                        scales, scratch, seen)
-    failed = _unsound(graph, scratch.violations, ctx.assumptions, scratch.param_reads, scratch.edges)
+    failed = _unsound(graph, scratch.violations, ctx.assumptions, scratch.param_reads, scratch)
     for name in full:
         if ("param", name) in failed:
             uses.pop(name, None)
@@ -1700,7 +1705,7 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
         return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
     own = _param_uses(graph, attained, acts, scales, scratch, seen, lower=Lowering(typing, paths.typed_uses))
     failed = _unsound(graph, scratch.violations, ctx.assumptions, {u for by in own.values() for u in by},
-                      scratch.edges)
+                      scratch)
     for name in uses:
         if ("param", name) in failed:
             own.pop(name, None)
@@ -7814,6 +7819,7 @@ class _EvalContext(_Channels):
         self.domains: dict[tuple, Assumptions] = {}
         self.forward_failures: list[Violation] = []
         self.edges: set[tuple[int, int]] = set()
+        self.shortcuts: set[tuple[str, str]] = set()
 
     def domain_key(self, op, xs, p):
         return (op, exact_key(xs), rule_memo.param_key(p), id(self.assumptions), self.deviation_axis, self.tied)
@@ -8865,7 +8871,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     seen = read_states(graph, DepthScales(assumptions, {t.name: v for t, v in fwd.items()}, _changes(change), scales,
                                           factors, write_means, buffered_means))
     uses = _param_uses(graph, grad, acts, scales, ctx, seen)
-    from .onset import gradient_free, loss_ignored, loss_read, loss_upstream, untrained     # cycle: onset imports solve
+    from .onset import gradient_free, gradient_reach, loss_ignored, loss_read, loss_upstream, untrained
     null = set() if symmetry is None else set(graph.params) - set(uses)
     # a reached parameter's uses zero at the copies' symmetric point: at the training scale the symmetry is the trained
     # deviations', so such a use gets no gradient all run (its residue swamped by the live uses); at the init scale the
@@ -8874,9 +8880,10 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         op.output.name for op in graph.ops if op.param is not None and op.param.name in uses
         and op.output.name not in uses[op.param.name] and not op.attrs.get("parameter_detached")
         and op.output.name in loss_upstream(graph)} - loss_ignored(graph)
-    broken: set[str] = set()
+    # Exposure needs reach, not a second numerical VJP for uses whose scales are discarded.
+    broken = missing & gradient_reach(graph)[1] if missing else set()
     alternate_failures = {}
-    if null or missing:
+    if null:
         fallback = _EvalContext(graph, assumptions, factors, like=ctx)
         fallback.deviations = ctx.deviations
         alternate = _backward(graph, acts, scales, fallback)[0]
@@ -8885,9 +8892,9 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         ctx.param_reads.update(fallback.param_reads)
         for why in fallback.unsettled:
             ctx.unsettle(why)
-        failed = _unsound(graph, fallback.violations, assumptions, fallback.param_reads, fallback.edges)
+        failed = _unsound(graph, fallback.violations, assumptions, fallback.param_reads, fallback)
         alternate_failures = {key: vs for key, vs in failed.items() if key[0] == "param"}
-        broken = {name for name in missing if alternate[graph.tensors[name]] is not None}
+    if broken:
         ctx.issues.extend(f"use {use} of a parameter is zero at the copies' symmetric point: read with the copies "
                           "broken, its data exposure checked (they may break in training)" for use in sorted(broken))
     param_grads = {name: mono_max(values.values()) for name, values in uses.items()}
@@ -9132,11 +9139,10 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, scales: dict, ctx: _EvalCo
         g = grad[op.output]
         if g is not None:
             xs = [seen.get((id(op), i), acts[t]) for i, t in enumerate(op.inputs)]
-            if primitives.of(op).conditional(op):
-                ctx.domain(op, xs, scales[op.param.name], "param_activation", acts)
 
             def run(op=op, xs=xs):
-                return {0: [rules.param_activation(op, xs, ctx.assumptions, ctx.factor(op) if op.has_factor else ONE)]}
+                return {0: [_consume(ctx, op, xs, scales[op.param.name], "param_activation", rules.param_activation,
+                                     ctx.assumptions, ctx.factor(op) if op.has_factor else ONE, activations=acts)]}
             if lower is not None and op.output.name in lower.sites:
                 typed = typed_run(lower.unattained, op, "param_activation", run)
                 activation = None if typed is None else mono_max(typed.lo[0])
@@ -9949,16 +9955,14 @@ class OwnExponents:
 
 
 def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions, parameter_uses: Collection,
-             edges=None) -> dict:
+             sweep=None) -> dict:
     """By (quantity, name) the violations an exponent rests on (`rests_on`)."""
     own = defaultdict(dict)
     for v in violations:
         # Keep the originating edge until the live-edge cut in rests_on. A sibling may read the same tensor.
-        row = (("param", graph.tensors[v.tensor].producer.param.name) if v.quantity == "param_activation"
-               else (v.quantity, v.tensor))
-        own[row][v] = None
+        own[v.quantity, v.tensor][v] = None
     return rests_on(graph, {row: tuple(found) for row, found in own.items()}, assumptions,
-                    structural_vjp=True, parameter_uses=parameter_uses, edges=edges)
+                    structural_vjp=True, parameter_uses=parameter_uses, sweep=sweep)
 
 
 def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: dict[Tensor, Mono]) -> dict:
@@ -10207,7 +10211,7 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None 
 
 def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions,
              gradient_sized: Collection[str] = (), *, inert: frozenset[str] = frozenset(),
-             structural_vjp: bool = False, parameter_uses: Collection | None = None, edges=None) -> dict:
+             structural_vjp: bool = False, parameter_uses: Collection | None = None, sweep=None) -> dict:
     """By (quantity, name) the items ``own`` gives the rules an exponent rests on, closed under stream membership (a
     stream op's scales are its stream's) and these reads: a change reads its inputs' forward scales and changes, a
     forward its inputs' forward scales but not those it is invariant to (`_scale_free`), a gradient its consumers'
@@ -10257,11 +10261,15 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
                 acts |= fwd.get(t.name, 0) | (change.get(t.name, 0) if trained else 0)
             if param_live and (parameter_uses is None or out in parameter_uses):
                 param[op.param.name] = (param.get(op.param.name, 0) | mask.get(("param", op.param.name), 0)
-                                        | grad.get(out, 0) | acts)
+                                        | mask.get(("param_activation", out), 0) | grad.get(out, 0) | acts)
             for i, (t, cut) in enumerate(zip(op.inputs, cuts)):
-                if not cut and (edges is None or (id(op), i) in edges):
+                if not cut and (sweep is None or (id(op), i) in sweep.edges):
                     grad[t.name] = (grad.get(t.name, 0) | mask.get(("grad", t.name), 0) | grad.get(out, 0)
                                     | mask.get(("backward", out), 0) | fwd.get(out, 0) | acts)
+        if sweep is not None:
+            for exit_name, source in sweep.shortcuts:
+                grad[source] = (grad.get(source, 0) | grad.get(exit_name, 0) | fwd.get(source, 0)
+                                | (change.get(source, 0) if trained else 0))
         for rests in (fwd, change, grad):
             streams: dict[str, int] = {}
             for out, stream in members:
@@ -11210,6 +11218,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             if fwd[source] is not None or k == 0:
                 order = ONE if k == 0 else fwd[source] * k
                 contributions[source].append(g + order)
+                ctx.shortcuts.add((op.output.name, source.name))
                 for a in axes(source):
                     if centered.get((op.output, a)) is not None:
                         parts.setdefault((source, a), []).append(centered[(op.output, a)] + order)
@@ -11218,15 +11227,14 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         xs = [fwd[t] for t in op.inputs]
 
         def run(corners, on=ctx, op=op, g=g, p=p, factor=factor):
-            if primitives.of(op).conditional(op):
-                for corner in corners:
-                    on.domain(op, corner, p, "backward", fwd)
             if symmetry is None:
-                return (_largest([rules.backward(op, xs, g, p, factor, ctx.assumptions) for xs in corners]),
+                return (_largest([_consume(on, op, xs, p, "backward", rules.backward, g, p, factor, ctx.assumptions,
+                                           activations=fwd) for xs in corners]),
                         [{} for _ in op.inputs])
             out = {a: centered[(op.output, a)] for a in axes(op.output)}
-            found = [rules.copy_backward(op, xs, g, p, factor, ctx.assumptions, ctx.numeric_scales,
-                                         symmetry.at(op, fwd[op.output], out)) for xs in corners]
+            found = [_consume(on, op, xs, p, "backward", rules.copy_backward, g, p, factor, ctx.assumptions,
+                              ctx.numeric_scales, symmetry.at(op, fwd[op.output], out), activations=fwd)
+                     for xs in corners]
             return (_largest([gxs for gxs, _ in found]),
                     [{a: mono_max(c[i][a] for _, c in found if c[i].get(a) is not None)
                       for a in dict.fromkeys(a for _, c in found for a in c[i])} for i in range(len(found[0][1]))])
@@ -11241,7 +11249,8 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         u = mono_max(elsewhere[op.output]) if _partial(positions.get(op.output)) and elsewhere[op.output] else None
 
         def unread_run(corners=corners, op=op, u=u, p=p, factor=factor):
-            return _largest([rules.backward(op, xs, u, p, factor, ctx.assumptions) for xs in corners])
+            return _largest([_consume(ctx, op, xs, p, "backward", rules.backward, u, p, factor, ctx.assumptions,
+                                      activations=fwd) for xs in corners])
         uxs = unread_run() if u is not None else [None] * len(op.inputs)
         lowered = None
         if lower is not None and any((id(op), i) in lower.sites for i in range(len(op.inputs))):

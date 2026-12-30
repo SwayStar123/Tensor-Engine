@@ -431,7 +431,14 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     d, reached = _stream_derivation(_shared_stream)
     for key in (("delta", "res"), ("delta", "collapse")):
         assert reached[key]
-        assert all(r.direction == LOWERS and r.coefficient == 1 and r.why is None for r in reached[key])
+        # An artificial displacement that leaves the forward domain is not a quantitative response.
+        outside = [r for r in reached[key] if any("input of " in v.issue for v in r.violations)]
+        assert {r.crossover.tensor for r in outside} >= {"W_post", "W_res"}
+        for r in reached[key]:
+            if r in outside:
+                assert r.direction == MIXED and r.coefficient is None and "forward requirement" in r.why
+            else:
+                assert r.direction == LOWERS and r.coefficient == 1 and r.why is None
         assert {r.crossover.tensor for r in reached[key]} >= {"W_res", "W_post"}
     assert CYCLE_RATE in d.conventions
     c = next(c for c in d.crossovers["delta", "res"]

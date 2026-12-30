@@ -151,6 +151,8 @@ def test_only_the_actual_parameter_read_can_charge_a_shared_parameter(monkeypatc
     failed, = broken["param", "shared"]
     assert failed.tensor == "other" and failed.quantity == "param_activation"
     assert ("grad", "b") not in broken
+    # Lowering removes the invalid use's only term; it cannot taint a different retained use.
+    assert ("param", "shared") not in solve._unsound(graph, [failed], ctx.assumptions, {"shared"})
 
 
 @pytest.mark.parametrize("lower", [False, True])
@@ -185,7 +187,8 @@ def test_invalid_domain_does_not_expand_a_box_of_every_input(monkeypatch, lower)
     assert {(v.tensor, v.excess) for v in ctx.violations} == {("join", Mono.of(width=1))}
 
 
-def test_broken_symmetry_only_reads_the_parameter_activations_it_keeps(monkeypatch):
+@pytest.mark.parametrize("scale", [GradientScale.INIT, GradientScale.TRAINING])
+def test_broken_symmetry_only_reads_the_parameter_activations_it_keeps(monkeypatch, scale):
     from types import SimpleNamespace
 
     graph = Graph()
@@ -214,8 +217,10 @@ def test_broken_symmetry_only_reads_the_parameter_activations_it_keeps(monkeypat
     monkeypatch.setattr(solve, "_backward", suppress)
     monkeypatch.setattr(solve, "read_states", lambda *args: {(id(hidden.producer), 0): Mono.of(width=1)})
     scales = dict.fromkeys(graph.params, solve.ParamScales(Mono(), Mono(), Mono()))
-    d = solve.evaluate_resolved(graph, scales, solve.resolve_assumptions(graph, Assumptions()), {})
-    assert d.params["null"].grad is not None and "other" not in d.gradient_uses
+    assumptions = solve.resolve_assumptions(graph, Assumptions(gradient_scale=scale))
+    d = solve.evaluate_resolved(graph, scales, assumptions, {})
+    assert d.params["null"].grad is not None
+    assert ("other" in d.gradient_uses) == (scale == GradientScale.INIT)
     assert ("param", "shared") not in d.unsound
     failed, = d.unsound["param", "null"]
     assert failed.tensor == "null_gate" and failed in solve._entered_violations(graph, d, "null")
@@ -334,7 +339,7 @@ def test_restricted_vjp_only_charges_retained_edges():
     ctx = solve._EvalContext(graph, assumptions, {})
     grad, _ = solve._backward(graph, acts, scales, ctx, withheld={(id(bad.producer), 0)})
     assert ctx.violations and grad[x] is not None
-    assert ("grad", "weight") not in solve._unsound(graph, ctx.violations, assumptions, graph.params, ctx.edges)
+    assert ("grad", "weight") not in solve._unsound(graph, ctx.violations, assumptions, graph.params, ctx)
 
 
 def test_invalid_perturbation_is_not_a_crossover_coefficient_or_a_stationary_read(monkeypatch):
@@ -355,3 +360,24 @@ def test_invalid_perturbation_is_not_a_crossover_coefficient_or_a_stationary_rea
     assert readings["delta", "head"] and all(r.direction == crossover.MIXED and r.coefficient is None
                                              for r in readings["delta", "head"])
     assert any(r.coefficient is not None for r in readings["delta", "W1"])
+
+
+def test_restricted_gradient_inherits_a_failure_through_a_cone_shortcut(monkeypatch):
+    from tensor_engine.entrywise_cones import Cone
+
+    graph = Graph()
+    d = graph.dim("d", base_size=4)
+    source = graph.linear(graph.input("x", d, encoding="dense"), d, "weight")
+    out = graph.act(source, "identity", "exit")
+    graph.loss(graph.act(out, "tanh", "bad"), MSE)
+    # Force the cone path in place of its equivalent direct edge.
+    cone = Cone(source, frozenset({(id(out.producer), 0)}), {out: 0})
+    monkeypatch.setattr(solve, "summed_cones", lambda *args: ([cone], ()))
+    ctx = solve._EvalContext(graph, solve.resolve_assumptions(graph, Assumptions()), {})
+    acts = dict.fromkeys(graph.tensors.values(), Mono())
+    acts[source], acts[out] = Mono.of(width=-1), Mono.of(width=1)
+    scales = dict.fromkeys(graph.params, solve.ParamScales(Mono(), Mono(), Mono()))
+    solve._backward(graph, acts, scales, ctx)
+    assert ctx.shortcuts and not cone.reads.intersection(ctx.edges)
+    failed = solve._unsound(graph, ctx.violations, ctx.assumptions, graph.params, ctx)
+    assert ("param", "weight") in failed
