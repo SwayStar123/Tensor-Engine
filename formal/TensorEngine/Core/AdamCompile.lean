@@ -76,7 +76,7 @@ def product? (t : Term.Valued) : Option (Product t) := do
   else none
 
 private def axes (c : Cert) (g : GOp) (t : Term.Valued) : Nat → Option Netsor.Ax :=
-  let sizes := (Netsor.labelSizes g).toArray
+  let sizes := Netsor.labelSizes g t
   fun j =>
     let l := Term.labelOf t.term j
     match l.sort with
