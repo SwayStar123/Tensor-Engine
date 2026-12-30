@@ -18,7 +18,7 @@
    - `fold`, `recur` (a growing axis), `table`, `shape`, `slot`, `opaque` (no value data on the wire);
    - `cat` (several operands), a non-zero-padded window, a size naming a dim, a grouped or first-winner max, red prod;
    - log, softplus, gelu (no `Scalar` op), clamp (no floor on the wire), hardsigmoid (float32 slope), and run.py's
-     other functions (pow, reciprocal, sqrt0, equal, share, slope, winner, other acts).
+     other functions (reciprocal, sqrt0, equal, share, slope, winner, other acts).
    Division is the scalar type's: over ℝ x / 0 = 0, on Float NaN (a mean over zero rows). -/
 import TensorEngine.Core.Term
 import TensorEngine.Ops.Elementwise
@@ -67,7 +67,7 @@ structure Valued where
 /-- The scalar functions a `co` node applies (`Fn.ofName` reads the term's name). -/
 inductive Fn where
   | add | sub | mul | div | neg | sq | sqrt | rsqrt | exp | max | min | identity
-  | relu | tanh | sigmoid | silu | sin | cos | abs | «where»
+  | relu | tanh | sigmoid | silu | sin | cos | abs | pow | «where»
   deriving Repr, Inhabited, BEq, DecidableEq
 
 def Fn.ofName : String → Option Fn
@@ -75,11 +75,11 @@ def Fn.ofName : String → Option Fn
   | "sq" => some .sq | "sqrt" => some .sqrt | "rsqrt" => some .rsqrt | "exp" => some .exp
   | "max" => some .max | "min" => some .min | "identity" => some .identity
   | "relu" => some .relu | "tanh" => some .tanh | "sigmoid" => some .sigmoid | "silu" => some .silu
-  | "sin" => some .sin | "cos" => some .cos | "abs" => some .abs | "where" => some .where
+  | "sin" => some .sin | "cos" => some .cos | "abs" => some .abs | "pow" => some .pow | "where" => some .where
   | _ => none
 
 def Fn.arity : Fn → Nat
-  | .add | .sub | .mul | .div | .max | .min => 2
+  | .add | .sub | .mul | .div | .max | .min | .pow => 2
   | .where => 3
   | _ => 1
 
@@ -151,6 +151,7 @@ def Fn.apply : Fn → List α → α
   | .div, [a, b] => a / b
   | .max, [a, b] => Max.max a b
   | .min, [a, b] => Min.min a b
+  | .pow, [a, b] => Scalar.rpow a b
   | .neg, [a] => -a
   | .sq, [a] => a * a
   | .sqrt, [a] => Scalar.sqrt a
@@ -178,6 +179,7 @@ def Fn.partial : Fn → Nat → List α → α
       if y < x then 1 else if x < y then 0 else 1 / Scalar.ofNat 2
   | .min, k, [a, b] => let (x, y) := if k = 0 then (a, b) else (b, a)
       if x < y then 1 else if y < x then 0 else 1 / Scalar.ofNat 2
+  | .pow, k, [a, b] => if k = 0 then b * Scalar.rpow a (b - 1) else Scalar.rpow a b * Scalar.log a
   | .neg, _, [_] => -1
   | .sq, _, [a] => Scalar.ofNat 2 * a
   | .sqrt, _, [a] => 1 / (Scalar.ofNat 2 * Scalar.sqrt a)

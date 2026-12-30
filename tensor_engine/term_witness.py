@@ -20,6 +20,7 @@ from . import core, primitives
 from .defn import reads, scalar, term
 from .defn.run import _Interpreter
 from .defn.memo import term_for
+from .graph import Dim
 from .liveness import executed
 from .rulecheck_fields import token
 
@@ -158,32 +159,69 @@ def _root(interp, defn, tensor):
     return type(v)(tensor, v.axes)
 
 
-def _regroupings(graph) -> list[tuple[list, list]]:
-    """Each regrouping (`Radix`) of a term, as the dims of its row-major index and of its outputs: their sizes'
-    products are equal at every executable shape."""
-    out = []
+def _shapes(graph) -> tuple[list, list]:
+    """Each regrouping (`Radix`) of a term, as the dims of its row-major index and of its outputs (their sizes' products
+    are equal at every executable shape), and each dim-free label's extent expression."""
+    groups, extents = [], []
     for op in graph.ops:
         defn = term_for(primitives.of(op), op)
         for t in () if defn is None else term.walk(defn.out):
             if isinstance(t, term.Move) and isinstance(t.ix, term.Radix):
                 axes, outs = _physical(t.ix.axes), _physical(t.ix.outs)
                 if all(lab.dim is not None for lab in (*axes, *outs)):
-                    out.append(([lab.dim.name for lab in axes], [lab.dim.name for lab in outs]))
-    return out
+                    groups.append(([lab.dim.name for lab in axes], [lab.dim.name for lab in outs]))
+            extents += [lab.extent for lab in t.labels if lab.dim is None and isinstance(lab.extent, tuple)]
+    return groups, extents
+
+
+_ARITH = {"add": lambda a, b: a + b, "mul": lambda a, b: a * b, "floordiv": lambda a, b: a // b if b else None}
+
+
+def _value(e, known: dict) -> int | None:
+    """An extent expression's value at the dims' sizes ``known`` (None: not a closed integer expression)."""
+    if isinstance(e, int) and not isinstance(e, bool):
+        return e
+    if isinstance(e, Dim):
+        return known[e.name]
+    if isinstance(e, term.Label):
+        return known[e.dim.name] if e.dim is not None else _value(e.extent, known)
+    if isinstance(e, tuple) and len(e) == 3 and e[0] in _ARITH:
+        a, b = _value(e[1], known), _value(e[2], known)
+        return None if a is None or b is None else _ARITH[e[0]](a, b)
+    return None
+
+
+def _grows(e) -> set[str]:
+    """The dims an extent expression grows with (a quotient's numerator's)."""
+    if isinstance(e, Dim):
+        return {e.name}
+    if isinstance(e, term.Label):
+        return {e.dim.name} if e.dim is not None else _grows(e.extent)
+    if isinstance(e, tuple) and len(e) == 3 and e[0] in _ARITH:
+        return _grows(e[1]) | (set() if e[0] == "floordiv" else _grows(e[2]))
+    return set()
 
 
 def sizes(graph) -> dict[str, int]:
     """The witness extent of each dim (a fixed one too: an op's term and kernel are functions of the extents): SIZE for
-    each dim no regrouping makes a product, then each regrouped dim its parts' product."""
-    groups = _regroupings(graph)
+    each dim no regrouping makes a product, doubled while a dim-free label's extent it grows is below 2, then each
+    regrouped dim its parts' product."""
+    groups, extents = _shapes(graph)
     derived = {side[0] for eq in groups for side in eq if len(side) == 1}
-    known = {name: SIZE for name in graph.dims if name not in derived}
-    for _ in range(len(groups) + 1):
-        for left, right in groups:
-            for one, rest in ((left, right), (right, left)):
-                if len(one) == 1 and one[0] not in known and all(name in known for name in rest):
-                    known[one[0]] = math.prod(known[name] for name in rest)
-    known = {name: known.get(name, SIZE) for name in graph.dims}
+    atoms = {name: SIZE for name in graph.dims if name not in derived}
+    for _ in range(64):
+        known = dict(atoms)
+        for _ in range(len(groups) + 1):
+            for left, right in groups:
+                for one, rest in ((left, right), (right, left)):
+                    if len(one) == 1 and one[0] not in known and all(name in known for name in rest):
+                        known[one[0]] = math.prod(known[name] for name in rest)
+        known = {name: known.get(name, SIZE) for name in graph.dims}
+        low = [e for e in extents if (v := _value(e, known)) is not None and v < 2]
+        grow = {name for e in low for name in _grows(e)} & atoms.keys()
+        if not grow:
+            break
+        atoms |= {name: 2 * atoms[name] for name in grow}
     if any(math.prod(known[n] for n in left) != math.prod(known[n] for n in right) for left, right in groups):
         raise Unwitnessed("no witness extents satisfy its graph's regroupings")
     return known
