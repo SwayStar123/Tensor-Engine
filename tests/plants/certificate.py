@@ -1013,6 +1013,15 @@ def _regrouped():
     return term_witness.sizes(g)
 
 
+def _crowded():
+    """x over d regrouped as (h, k), and a fixed dim f of extent 6: d is h k = 2 3 = 6 too."""
+    g = Graph()
+    d, h, k = g.dim("d", width=1), g.dim("h", width=1), g.dim("k")
+    g.dim("f", base_size=6)
+    g.reshape(g.input("x", d, encoding=DENSE), (h, k), "r")
+    return term_witness.sizes(g)
+
+
 PLANTS = {
     "tensor_engine.certificate:emit": Plant(_without_trainer_core, _emit_trainer, raises=core.CoreError, core=True),
     "tensor_engine.certificate:Trainer.wire": tuple(
@@ -1326,8 +1335,8 @@ PLANTS = {
     "tensor_engine.term_witness:_extents": tuple(
         Plant(lambda f=f: _extents(f), _extents, raises=term_witness.Unwitnessed)
         for f in ("packed", "broadcast", "missing")),
-    "tensor_engine.term_witness:sizes": Plant(_regrouped, lambda: term_witness.sizes(M.mlp()),
-                                              raises=term_witness.Unwitnessed),
+    "tensor_engine.term_witness:sizes": tuple(Plant(fault, lambda: term_witness.sizes(M.mlp()),
+                                                    raises=term_witness.Unwitnessed) for fault in (_regrouped, _crowded)),
     "tensor_engine.rulecheck_fields:mono": Plant(
         lambda: rulecheck_fields.mono(Envelope(((Mono(), Mono.of(width=1)),))),
         lambda: rulecheck_fields.mono(Mono.of(width=1)), raises=rulecheck_fields.Piecewise),
