@@ -817,3 +817,43 @@ def test_an_unread_vjp_needs_support_even_for_an_empty_result(monkeypatch, withh
         assert ctx.violations
         failed = solve._unsound(graph, ctx.violations, a, graph.params, ctx)
         assert (("param", "weight") in failed) == incoming
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_an_empty_seed_depends_on_its_activation_only_where_the_update_reaches(monkeypatch, shared):
+    from tensor_engine import provenance, rulelang as r
+
+    graph = Graph()
+    width = graph.dim("d", width=1, base_size=8)
+    fixed = graph.dim("fixed", base_size=4)
+    x = graph.linear(graph.input("a", fixed, encoding="dense"), width, "P")
+    z = graph.linear(graph.input("b", fixed, encoding="dense"), width, "Q", shared="P" if shared else None)
+    checked = graph.act(z, "identity", "checked")
+    graph.loss(graph.linear(x, fixed, "W"), MSE)
+    other = graph.linear(checked, fixed, "other", shared="W")
+    graph.loss(other, MSE)
+    d = derive_for(graph, SGD)
+    other = d.graph.tensors["other"]
+    checked = d.graph.tensors["checked"]
+    original = solve.rules.backward
+    calls = []
+
+    def empty(op, *args):
+        if op is other.producer:
+            calls.append(args[2])
+            return [None]
+        return original(op, *args)
+
+    monkeypatch.setattr(solve.rules, "backward", empty)
+    assert not any(part.capped for part in provenance.built_parts(d))
+    _guard_identity(monkeypatch, checked.producer, r.Require(r.Var("output_size"), "seed input"))
+    calls.clear()
+    with rule_memo.scope():
+        for _ in range(2):
+            by = {part.use: part for part in provenance.built_parts(d)}
+            assert any(p.grown is None for p in calls)
+            assert "seed input" in by["other"].capped
+            if shared:
+                assert by["W"].share == Mono() and "seed input" in (by["W"].capped or "")
+            else:
+                assert not by["W"].capped
