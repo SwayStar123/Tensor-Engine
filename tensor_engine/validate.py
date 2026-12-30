@@ -207,6 +207,15 @@ POWER = 0.8
 SIGNAL_FLOOR = math.sqrt(torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps)
 
 
+def fewest(ok: Callable[[int], bool], high: int) -> int:
+    """The least n in [2, ``high``] with ``ok(n)``, ``ok`` rising with n and holding at ``high``: bisected."""
+    low = 1
+    while high - low > 1:
+        middle = (low + high) // 2
+        low, high = (low, middle) if middle >= 2 and ok(middle) else (middle, high)
+    return high
+
+
 @cache
 def t_ppf(q: float, df: float) -> float:
     """Student t's ``q`` quantile at ``df`` degrees of freedom, cached: the gates ask a few of them many times."""
@@ -390,11 +399,12 @@ class Check:
         the seeds: bisected); None beyond ``cap``."""
         if self.power(departure, level, cap) < power:
             return None
-        low, high = 1, cap          # power(low) < power <= power(high)
-        while high - low > 1:
-            middle = (low + high) // 2
-            low, high = (low, middle) if middle >= 2 and self.power(departure, level, middle) >= power else (middle, high)
-        return high
+        return fewest(lambda n: self.power(departure, level, n) >= power, cap)
+
+    def seeds_least(self, allowance: float, level: float) -> int:
+        """The fewest seeds (at least 2) bringing k se within ``allowance`` at this spread (`seeds_needed` where it asks
+        for more than the check has; the margin falls with the seeds: bisected)."""
+        return fewest(lambda n: self.margin(level, n) <= allowance, self.seeds_needed(allowance, level) or self.seeds)
 
     def failure(self, allowance: float, level: float) -> str | None:
         """Why the check fails at a finite-size ``allowance`` plus its margin (`margin`) on a closed side; None if it
@@ -605,7 +615,9 @@ class ConformanceCase:
         if not (expected := expected_quantities(graph, first_pass=step == 1, first_step=first_step_rows(
                 step, kwargs.get("positions", ONE), axis))):
             raise ValueError("a conformance case must have at least one expected quantity")
-        checks = conformance(graph, optimizer, axis, allowance=self.allowance, **kwargs)
+        def run(seeds):
+            return conformance(graph, optimizer, axis, allowance=self.allowance, **{"seeds": seeds, **kwargs})
+        checks = run(kwargs["seeds"]) if "seeds" in kwargs else sized_run(run, self.allowance)
         if (got := measured(checks)) != expected:
             raise ValueError(f"missing {expected - got}, unexpected {got - expected}")
         return expect(checks, self.deviations(), axis)
@@ -621,6 +633,19 @@ SCAN_BLOCK = 1 << 16    # `Check.seeds_needed`'s counts per vectorised step (mem
 def powered_seeds(needed: int) -> int:
     """The seeds a case runs: the power rule's minimum (`Check.seeds_needed`) times POWER_MARGIN."""
     return math.ceil(POWER_MARGIN * needed)
+
+
+PILOT_SEEDS = 12
+
+
+def sized_run(run: Callable[[int], list[Check | Finding]], allowance: float) -> list[Check | Finding]:
+    """``run`` at as many seeds as its own spread asks: a pilot at `PILOT_SEEDS`, kept if the most any row `gate` judges
+    needs (`Check.seeds_least`) is within `powered_seeds` of its seeds, else rerun at `powered_seeds` of that need."""
+    pilot = run(PILOT_SEEDS)
+    level = ERROR_RATE / max(n_tests(pilot), 1)
+    judged = [c for c in pilot if not isinstance(c, Finding) and c.undetermined is None and math.isfinite(c.se)]
+    seeds = powered_seeds(max((c.seeds_least(allowance, level) for c in judged), default=2))
+    return pilot if seeds <= PILOT_SEEDS else run(seeds)
 
 
 def _ratios(axis: str, ratio: float) -> dict:
