@@ -290,31 +290,49 @@ def extents(graph: Graph, building: bool = False) -> dict[Tensor, Extent]:
     analysis = CountAnalysis(graph.counts)
 
     def source(t):
-        return _source(graph, t, analysis)
+        return _source(graph.counts, t, analysis)
 
     def transfer(op, ins):
         return _transfer(op, ins, analysis, building)
     if not building:
         return dataflow.forward(graph, "position extents", source, transfer)
     value, done = _BUILDING.get(graph, ({}, 0))
-    # A refused definition rolls back its operands. Only extend a prefix still on the graph.
-    if done and (done > len(graph.ops) or graph.ops[done - 1].output not in value):
-        value, done = {}, 0
     dataflow.extend(graph, value, source, transfer, graph.ops[done:])
     _BUILDING[graph] = (value, len(graph.ops))
     return value
 
 
-def _source(graph: Graph, t: Tensor, analysis) -> Extent:
+def current_extent(t: Tensor, counts) -> Extent:
+    """Recheck a single tensor's extent at binding time. Only memoise within the current graph revision."""
+    from .counts import CountAnalysis
+    from .defn import memo
+    from .primitives.base import _upstream
+    with memo.scope():
+        analysis = CountAnalysis(counts)
+        known = memo.table(("bound extents", id(counts)))
+
+        def value(x):
+            if x.producer is None:
+                if x not in known:
+                    known[x] = _source(counts, x, analysis)
+                return known[x]
+            return known[x.producer]
+
+        for op in _upstream(t, known):
+            known[op] = _transfer(op, [value(x) for x in op.inputs], analysis, True)
+        return value(t)
+
+
+def _source(counts, t: Tensor, analysis) -> Extent:
     from .counts import POSITION_FREE, Positions, layout_positions, layout_lead
     from .exponents import ONE
     count = layout_positions(t, analysis) or Positions(layout_lead(t) or t.name, ONE)
     layout = t.physical_layout
-    sequence = layout is None or tuple(layout[:2]) == ("batch", graph.counts.seq) and len(layout) == 2 + len(t.dims)
-    return Extent(FREE if count == POSITION_FREE else _shared(graph.counts, _input_axis(graph, t)), count, sequence)
+    sequence = layout is None or tuple(layout[:2]) == ("batch", counts.seq) and len(layout) == 2 + len(t.dims)
+    return Extent(FREE if count == POSITION_FREE else _shared(counts, _input_axis(counts, t)), count, sequence)
 
 
-def _input_axis(graph: Graph, t: Tensor):
+def _input_axis(counts, t: Tensor):
     """A graph input's position axis extent: its layout's after the batch's (a traced one its runtime extent, which a run
     may change; one rewritten to its scale, a position reduction's, the recorded axis it is); None where it has none
     there."""
@@ -322,7 +340,7 @@ def _input_axis(graph: Graph, t: Tensor):
     layout = t.physical_layout
     if layout is None or len(layout) < 2 or layout[0] != "batch" or any(layout[1] is d for d in t.dims):
         return None
-    return ("input", t.name, 1) if is_mono(layout[1]) and (t.name, 1) in graph.counts.position_extents else layout[1]
+    return ("input", t.name, 1) if is_mono(layout[1]) and (t.name, 1) in counts.position_extents else layout[1]
 
 
 def _transfer(op: Op, ins: list, analysis, building: bool) -> Extent:

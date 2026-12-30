@@ -28,7 +28,7 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..defn import term
 from ..defn.correspondence import reduction_axes
 from ..exponents import ONE, is_mono
-from ..graph import Count, Dim, Graph, Reduction, Tensor
+from ..graph import Count, Dim, Graph, Reduction, Tensor, exact_count
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..index_maps import IndexMap, Map, position_wise
@@ -64,7 +64,10 @@ class FeatureSoftmax(Primitive):
                 raise DerivationError("unverified softmax block layout")
             out = _bind_row(op.attrs["row"], term.laid_out(x, features, layout=layout, counted=True))
             denominator = out.args[1]
-            if reduction_axes(denominator) != over.axes or sum((l.terms for l in denominator.over), ONE) != over.size:
+            fixed = tuple((axis, e.extent if isinstance(e, Dim) else exact_count(
+                e.expr, positions=op.counts.position_extents)) for axis, e in zip(over.axes, over.extents, strict=True))
+            if (reduction_axes(denominator) != over.axes or _sizes(x, op.counts, over.axes) != over.extents
+                    or sum((lab.terms for lab in denominator.over), ONE) != over.size):
                 raise DerivationError("softmax reduction does not match the executed axes and counts")
         elif "groups" not in op.attrs:
             along = term.feature(op.attrs["over"], attr=("over", 0))
@@ -85,8 +88,8 @@ class FeatureSoftmax(Primitive):
             import torch
             if isinstance(over, Reduction):
                 from ..defn.run import node_value
-                if xs[0].ndim != over.rank:
-                    raise DerivationError("block softmax requires its declared physical rank")
+                if xs[0].ndim != over.rank or any(n is not None and xs[0].shape[i] != n for i, n in fixed):
+                    raise DerivationError("block softmax requires its declared physical extents")
                 end = tuple(range(-len(over.axes), 0))
                 # Keep any stopped shift in the executed logits. Only the ratio uses torch's stable kernel.
                 logits = node_value(out, out.args[0].args[0], op, xs, w, ctx)
@@ -325,14 +328,14 @@ def _bind_row(row, labels):
     return wired[row]
 
 
-def _position_count(graph, x, axis, entry):
-    from ..index_maps import extents
+def _position_count(counts, x, axis, entry):
+    from ..index_maps import current_extent
     if not is_mono(entry) or "batch" in entry.axes:
         return None
-    recorded = graph.counts.position_extents
+    recorded = counts.position_extents
     if x.producer is None and (x.name, axis) in recorded:
         expr = ("input", x.name, axis)
-    elif axis == 1 and entry == graph.counts.seq and (span := extents(graph, building=True)[x]).sequence:
+    elif axis == 1 and entry == counts.seq and (span := current_extent(x, counts)).sequence:
         if span.axis == entry:
             return Count(entry)  # implicit sequence
         expr = span.axis
@@ -341,15 +344,11 @@ def _position_count(graph, x, axis, entry):
     if isinstance(expr, tuple) and expr[0] == "input" and expr[1:] in recorded:
         base, scale = recorded[expr[1:]]
         if scale == entry and base is not None and base > 0:
-            return Count(entry, base if scale == ONE else expr)
+            return Count(entry, expr)
 
 
-def block(graph, x, name, row):
-    """A local normalisation read by `program.block_softmax`, over axes of the bound tensor."""
+def _sizes(x, counts, axes):
     layout = x.physical_layout
-    if layout is None or len(layout) != len(row.labels):
-        raise DerivationError(f"{name}: need distinct softmax axes in a verified layout")
-    axes = reduction_axes(row.args[1])
     sizes = []
     for axis in axes:
         entry = layout[axis]
@@ -357,11 +356,23 @@ def block(graph, x, name, row):
             sizes.append(entry if entry in x.dims else Count(entry.size, entry))
         elif type(entry) is int and entry > 0:
             sizes.append(Count(ONE, entry))
-        elif count := _position_count(graph, x, axis, entry):
+        elif count := _position_count(counts, x, axis, entry):
             sizes.append(count)
         else:
-            raise DerivationError(f"{name}: axis {axis} needs a feature or position count")
-    over = Reduction.of(graph, tuple(sizes), name, (axes, len(layout)))
+            raise DerivationError(f"{x.name}: axis {axis} needs a feature or position count")
+    return tuple(sizes)
+
+
+def block(graph, x, name, row):
+    """A local normalisation read by `program.block_softmax`, over axes of the bound tensor."""
+    from ..defn.program import block_source
+    if not isinstance(block_source(row), term.Input):
+        raise DerivationError(f"{name}: need the same exponential row over a single input")
+    layout = x.physical_layout
+    if layout is None or len(layout) != len(row.labels):
+        raise DerivationError(f"{name}: need distinct softmax axes in a verified layout")
+    axes = reduction_axes(row.args[1])
+    over = Reduction.of(graph, _sizes(x, graph.counts, axes), name, (axes, len(layout)))
     return _build(graph, x, over, name, row=row)
 
 

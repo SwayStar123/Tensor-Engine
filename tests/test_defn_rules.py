@@ -398,3 +398,32 @@ def test_a_refused_block_cannot_leave_operand_counts_in_a_retried_definition():
         g.define(wrong, inputs, "wrong")
     assert not g.ops
     assert g.define(row, inputs, "prob").dims == inputs[0].dims
+
+
+def test_block_softmax_rechecks_extents_before_crediting_a_nontrivial_row():
+    from tensor_engine.primitives import of
+    g = Graph()
+    d = g.dim("one", base_size=1)
+    a = g.input("x", d, encoding="dense")
+    a.layout = ("batch", 2, d)
+    x = t.Input((t.B, t.P, t.feature(d)), 0)
+    op = g.define(_row(x, x.labels[1:]), (a,), "prob").producer
+    a.layout = ("batch", 1, d)
+    with pytest.raises(DerivationError, match="executed axes and counts"):
+        of(op).defn(op)
+
+
+def test_block_softmax_rechecks_upstream_sequence_and_recorded_support():
+    from tensor_engine.primitives import of
+    g, inputs, x = _repeated()
+    g.counts.position_extents["x", 1] = (3, Mono())
+    logits = t.co("tanh", x)
+    row = _row(logits, x.labels[1:])
+    op = g.define(row, inputs, "prob").producer
+    g.counts.position_extents["x", 1] = (0, Mono())
+    with pytest.raises(DerivationError, match="position count"):
+        of(op).defn(op)
+    g.counts.position_extents["x", 1] = (3, Mono())
+    inputs[0].layout = ("batch", 2, *inputs[0].dims)
+    with pytest.raises(DerivationError, match="position count"):
+        of(op).defn(op)

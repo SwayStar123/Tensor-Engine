@@ -294,29 +294,33 @@ def activation(fn):
     return build
 
 
-def block_softmax(t, visit):
-    """Explicit rows not covered by the implicit key or trailing feature kernels."""
-    from .correspondence import _local
+def block_source(t):
+    """The logits of an exact exponential row outside the implicit key and trailing feature kernels."""
     match t:
         case term.Co(fn="div", args=(term.Co(fn="exp", args=(z,)) as e,
                                      term.Red(how="sum", arg=total, over=axes, groups=1))) if e is total:
             if not axes or any(l.sort not in (term.FEATURE, term.POSITION) for l in axes):
                 return None
             if axes == e.labels[-1:] and axes[0].sort == term.FEATURE:
-                return None  # the native trailing-axis reader owns this row
+                return None
             match z:
                 case term.Co(fn="sub", args=(x, term.Stop(arg=term.Red(how="max", groups=1) as shift))) if (
                         shift.arg is x and set(shift.over) == set(axes)):
-                    source = x
-                case _:
-                    source = z
-            row = _local(t, {source: term.Input(source.labels, 0)})
-            require(row is not None, t, "a row on a single tensor")
+                    return x
+            return z
 
-            def build(g, name, factor, a):
-                from ..primitives import feature_softmax
-                return feature_softmax.block(g, a, name, row)
-            return Reading(t, (visit(source),), build)
+
+def block_softmax(t, visit):
+    from .correspondence import _local
+    if (source := block_source(t)) is None:
+        return None
+    row = _local(t, {source: term.Input(source.labels, 0)})
+    require(row is not None, t, "a row on a single tensor")
+
+    def build(g, name, factor, a):
+        from ..primitives import feature_softmax
+        return feature_softmax.block(g, a, name, row)
+    return Reading(t, (visit(source),), build)
 
 
 def projection(t, parts):
