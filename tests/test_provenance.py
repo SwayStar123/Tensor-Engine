@@ -2373,5 +2373,20 @@ def test_a_sum_its_graph_makes_identically_zero_refutes_noncancellation(factor, 
     failed = [o for o in d.decided if o.name == name and o.outcome is Decision.FAILED]
     refused = {p for issue in d.issues if isinstance(issue, NotDerived) and name in str(issue) for p in issue.params}
     stated = {op for s in d.stated if s.name == name for op in s.at}
-    assert (bool(failed), refused, stated) == ((True, {"W", "head", "wte"}, set()) if cancels else
-                                               (False, set(), {"diff"}))
+    # The upstream steps no longer exist; the head still reads the cancelled sum.
+    assert (bool(failed), refused, stated, set(d.unstepped)) == (
+        (True, {"head"}, set(), {"W", "wte"}) if cancels else (False, set(), {"diff"}, set()))
+    assert all(d.params[p].mu is None and d.params[p].grad is None for p in d.unstepped)
+    sites = {t for s in d.stated if s.name == "consumer-sum noncancellation" for t in s.at}
+    assert ("W" in sites) != cancels
+
+
+def test_signed_join_fallback_keeps_the_consumer_premise(monkeypatch):
+    from tensor_engine import CoreUnavailableWarning, core
+    from tests.plants.premise_violations import cancelled
+
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.warns(CoreUnavailableWarning):
+        d = derive_for(cancelled(), ADAM)
+    assert not d.unstepped and d.params["W"].unproven
+    assert {core.UNAVAILABLE.name, "consumer-sum noncancellation"} <= {s.name for s in d.stated}

@@ -738,6 +738,11 @@ FRONTEND = {
         x.shape[0], -1)), dim=1).mean(1, keepdim=True), lambda w: {"emb": nn.Embedding(64, w)})]),
 }
 
+PLANTS["tensor_engine.primitives.spatial_transform:SpatialTransform.trace"] = (
+    Plant(_net(lambda m, x: x.flip(_by_width(1, 2)(m.width))), _net(lambda m, x: x.flip(1)), raises=FrontendError),
+    Plant(_net(lambda m, x: x.flip(*_by_width((1,), (1, 2))(m.width))), _net(lambda m, x: x.flip(1, 2)),
+          raises=FrontendError))
+
 PLANTS["tensor_engine.frontend:_Builder.position_axis_of"] = tuple(
     Plant(lambda axes=axes: _Builder.position_axis_of(SimpleNamespace(name="ids"), Value(None, axes, "ids")),
           lambda: _Builder.position_axis_of(SimpleNamespace(name="ids"), Value(None, [Axis("batch"), Axis("pos")],

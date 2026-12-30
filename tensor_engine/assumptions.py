@@ -18,7 +18,7 @@ from statistics import NormalDist
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
 from .checks import Passed
-from .exponents import ONE, Envelope, Mono, Var, is_mono, ray_label
+from .exponents import ONE, Envelope, Mono, Var, cached_hash, is_mono, ray_label
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -243,6 +243,7 @@ WRITES_MEAN_ZERO_OVER_DEPTH = Premise("writes mean zero over depth")
 DEPTH_TIED_BLOCKS = Premise("depth-tied blocks")
 
 
+@cached_hash  # one many-site premise may be deduplicated at every upstream parameter
 @dataclass(frozen=True)
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
@@ -539,12 +540,12 @@ ONE_SIDED = "one-sided gradient coefficients"
 
 def consumer_sum_noncancellation(sums) -> Stated:
     """Gradients summed over several consumers with no witness of attainment (`solve._state_consumer_sums`: neither
-    strict dominance, `noncancel_strict_dominance`, nor fresh weights, `fresh_weight_conditioning_sum`); ``sums``:
+    an exact zero nor strict dominance, `noncancel_strict_dominance`); ``sums``:
     (tensor, its consumer and use counts)."""
     return Stated("consumer-sum noncancellation",
                   "Each tensor's gradient sums its consumers' contributions and is read at the largest of them; no "
                   "witness shows the sum attained (one consumer, one contribution strictly above the others on every "
-                  "axis, or at init every contribution but one through its own fresh sign-symmetric weight), so the "
+                  "axis), so the "
                   "reading assumes the contributions do not cancel it; where they do, the gradient and the "
                   "coefficients read from it upstream are upper bounds.", **_sites(sums))
 

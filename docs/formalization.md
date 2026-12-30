@@ -247,6 +247,9 @@ support of replayed forms; [hypotheses and scope](research/derivation_certificat
 - [x] attend backward: `Ops.attendBackV/P` (VJP, `attend_vjp`), mean-plus-noise second moments with
   Cauchy–Schwarz bounds (`attend_backward_values`, `attend_backward_probs`)
 - [x] mul / gain / residual / expand backward
+- [ ] Core (not claim credit): `SignedReads.cancelled_sound` proves a zero pullback; `value_sound` proves a zero
+  full affine value, including intercepts. `accepts_sound` checks domain propagation from local scalar and mask
+  contracts. Trusted: those kernel contracts, term serialization and storage bindings. Survivors still need noncancellation.
 
 ## L2 — update response (`rules.update_gains`, the optimizer calculus)
 - [x] aligned update action: (a xᵀ) x = a ‖x‖² (deterministic)

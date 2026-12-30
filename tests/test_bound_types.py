@@ -15,10 +15,11 @@ from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.attainment import (InitStructure, Key, Symbolic, Unattained, attains_table, gated,
                                              settled)
 from tensor_engine.claims.core import Bounds, shifted
+from tensor_engine.defn import memo
 from tensor_engine.exponents import carries_axis
 from tensor_engine.onset import zero_at_init
 from tensor_engine.provenance import memoized
-from tests.test_claims_positivity import GRAPHS, _calls, _param_variants, distinct_ops
+from tests.test_claims_positivity import GRAPHS, _calls, _default_assumptions, _param_variants, distinct_ops
 
 
 def test_every_claim_a_rule_reads_declares_its_bounds():
@@ -41,6 +42,7 @@ def _exposure(factor) -> str:
     return "upper_only row of an EXACT or LOWER claim"
 
 
+@memo.scope()  # the same immutable op across all channels and parameter variants
 def _upper_terms(op, a, table, structure, unattained):
     """(call, role, exposure) of every term a rule call returns at op on symbolic inputs that rests on a factor every
     alternative of which is upper_only at op (`attainment.gated`), and whether the typed run tagged it."""
@@ -79,7 +81,7 @@ def _untagged() -> dict[str, frozenset]:
             structure = InitStructure(graph, *zero_at_init(graph, set()), Assumptions())
             unattained = Unattained(graph, lambda: structure)
             for op, _ in pairs:
-                for call, role, exposure, tagged in _upper_terms(op, defaults[graph], table, structure, unattained):
+                for call, role, exposure, tagged in _upper_terms(op, _default_assumptions(graph, defaults), table, structure, unattained):
                     if not tagged:
                         found.setdefault(exposure, set()).add((op.kind, call[0], role))
     return {exposure: frozenset(rows) for exposure, rows in found.items()}
@@ -107,24 +109,25 @@ def test_no_upper_only_term_is_read_witnessed():
 def test_a_gradient_summed_over_consumers_rests_on_a_witness_or_a_stated_noncancellation():
     """The transformer's first attention norm feeds W_q, W_k and W_v. At training scale nothing witnesses its gradient's
     sum, so `consumer-sum noncancellation` is stated on the parameters upstream of it and on no parameter only
-    downstream of it; at init each consumer passes its own fresh weight (`fresh_weight_conditioning_sum`): witnessed,
-    under `random backward independence`, charged on the parameters upstream of it."""
+    downstream of it. At init keep random backward independence, but until conditioning of the whole sum is
+    checked its noncancellation must be stated too."""
     from tensor_engine import ADAM, Assumptions, derive_for
     from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE
     from tensor_engine.model_zoo.models import transformer
     from tensor_engine.solve import upstream_params
 
-    def charged(a, name="consumer-sum noncancellation"):
-        d = derive_for(transformer(), ADAM, a)
+    def charged(d, name="consumer-sum noncancellation"):
         stated = next((s for s in d.stated if s.name == name), None)
-        return d, stated, {name for name, items in d.param_stated.items() if stated in items}
-    d, stated, params = charged(Assumptions())
+        return stated, {name for name, items in d.param_stated.items() if stated in items}
+    d = derive_for(transformer(), ADAM)
+    stated, params = charged(d)
     upstream = upstream_params([d.graph.tensors["ln_attn0"]]) & set(d.params)
     assert "ln_attn0: 3 consumers" in stated.reasons
     assert upstream <= params and "unembed" not in params
-    _, stated, _ = charged(Assumptions(gradient_scale="init"))
-    assert "ln_attn0" not in stated.at and "embed: 2 consumers" in stated.reasons
-    _, independence, params = charged(Assumptions(gradient_scale="init"), RANDOM_BACKWARD_INDEPENDENCE.name)
+    initial = derive_for(transformer(), ADAM, Assumptions(gradient_scale="init"))
+    stated, _ = charged(initial)
+    assert {"ln_attn0: 3 consumers", "embed: 2 consumers"} <= set(stated.reasons)
+    independence, params = charged(initial, RANDOM_BACKWARD_INDEPENDENCE.name)
     assert independence is RANDOM_BACKWARD_INDEPENDENCE and upstream <= params
 
 

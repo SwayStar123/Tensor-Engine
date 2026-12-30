@@ -2668,11 +2668,19 @@ def _testing_overrides() -> dict:
     return torch.overrides.get_testing_overrides()
 
 
+def _traced_primitive(node):
+    """Registered torch calls include native functions and Tensor methods, already FX leaves."""
+    if node.op not in ("call_method", "call_function"):
+        return None
+    target = getattr(torch.Tensor, node.target, None) if node.op == "call_method" else node.target
+    return traced_functions().get(target)
+
+
 def _leaf_functions() -> dict:
     """The plain Python functions the tracer keeps as single nodes: those a primitive traces (`Primitive.traced`) and
     activations defined as Python functions (`activations.ACTIVATIONS`, e.g. a composite router score)."""
     import types
-    leaves = dict(traced_functions())
+    leaves = {fn: p for fn, p in traced_functions().items() if isinstance(fn, types.FunctionType)}
     for fn in ACTIVATION_FUNCTIONS:
         if isinstance(fn, types.FunctionType):
             leaves.setdefault(fn, None)
@@ -3553,6 +3561,14 @@ def _third_value(axis: str, low, high):
     if value <= 0 or value in (low, high):
         raise FrontendError(f"axis {axis!r}: no third build continues its traced values ({low}, {high}) geometrically")
     return value
+
+
+def _reciprocal(value):
+    """Keep the rational multiplier of both source and synthesized division."""
+    if not math.isfinite(value):
+        return 1 / value
+    from .defn.entrywise import coefficient
+    return 1 / coefficient(value)
 
 
 def _exponent_reading(change: float, ratio: float) -> Fraction:
@@ -5837,7 +5853,8 @@ class _Builder:
         trailing = bool(physical) and all(value.axes[-1].role == "feat" for value in physical)
         return (n1.op in ("call_function", "call_method") and target in LAYOUT_NAMES or n1.target in LAYOUT_TARGETS
                 or op_key(n1) in LAYOUT_KEYS or trailing and n1.target in TRAILING_FEATURE_TARGETS
-                or n1.op == "call_function" and n1.target in _leaf_functions() or _is_pad_target(n1.target)
+                or n1.op == "call_function" and n1.target in _leaf_functions()
+                or _traced_primitive(n1) is not None or _is_pad_target(n1.target)
                 or _is_interpolate_target(n1.target))
 
     def visit_materialized(self, n1):
@@ -7470,7 +7487,7 @@ class _Builder:
             # free along every traced axis: the width-like builds' and the stacks' depth axes
             free_axes = (*self.axes, *dict.fromkeys(self.stacks.values()))
             return replace(x, tensor=self.g.scale(x.tensor, None, name=name, free_axes=free_axes))
-        primitive = _leaf_functions().get(t) if n1.op == "call_function" else None
+        primitive = _traced_primitive(n1)
         if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
             return primitive.trace(self, n1, args)
         if t in ACTIVATION_FUNCTIONS:
@@ -8512,7 +8529,7 @@ class _Builder:
         self.refuse_ids_as_data(n, a, b)
         operands = list(args)
         if b.kind in ("const", "param", "gathered"):
-            operands[1 - k] = self.scaled(n, a, 1 / coefficient, "_minuend")
+            operands[1 - k] = self.scaled(n, a, _reciprocal(coefficient), "_minuend")
             return self.scaled(n, self.addition(n, *operands), coefficient, "_combined")
         operands[k] = self.scaled(n, b, coefficient, "_scaled")
         if role := operand_role(n, k, usable_roles(n)[0]):          # measured on the combination's reference path
@@ -9169,7 +9186,7 @@ class _Builder:
             return self.lowered(n)          # a rounded quotient: a step leaf of a / b
         a, b = args
         # a one-element table of buffers and literals is a scalar constant (e.g. a sqrt(width) embedding scale)
-        a, b = (tuple(float(record[node.name]) for record in self.exact_records)
+        a, b = (tuple(record[node.name].item() for record in self.exact_records)
                 if isinstance(v, Value) and v.kind == "const" and isinstance(node, fx.Node) and self.input_free(node)
                 and all(record[node.name].numel() == 1 for record in self.records) else v
                 for node, v in zip(n.args, (a, b)))
@@ -9256,10 +9273,13 @@ class _Builder:
         self.reject_runtime_literal(n.args[k], n.name)
         cs = c if isinstance(c, tuple) else self.literal(n, k)    # as each build traced it
         if divide:
-            cs = tuple(1 / v for v in cs)
+            cs = tuple(_reciprocal(v) for v in cs)
         if all(v == 1 for v in cs):
             return x        # an exact no-op, as adding zero (`add_constant`)
         factor = self.factor(*(float(v) for v in cs))
+        if factor == ONE and any(v != cs[0] for v in cs):
+            raise FrontendError(f"{n.name}: a varying scalar fitted at exponent zero is not an exact constant "
+                                "multiplier across builds")
         producer = x.tensor.producer
         if producer is not None and producer.stream_role is not None:
             raise FrontendError(f"{n.name}: a constant times the residual stream (e.g. (x + f(x)) * c) rescales the "
@@ -9275,12 +9295,19 @@ class _Builder:
                    and self.values[node.name].tensor is x.tensor}
         external_users = {user for alias in aliases for user in alias.users if user not in aliases}
         single_use = source_node in aliases and external_users == {n}
-        if producer is not None and producer.has_factor and of(producer).output_factor(producer) \
-                and producer.factor is not None and single_use:
-            producer.attrs["factor"] = producer.factor + factor
-            producer.attrs["base_factor"] = producer.attrs.get("base_factor", 1.0) * float(cs[0])
-            return x
-        output = self.g.scale(x.tensor, factor, name=n.name, base_factor=float(cs[0]))
+        # Opposite fitted exponents do not prove the product of two varying factors constant.
+        if (producer is not None and producer.has_factor and of(producer).output_factor(producer)
+                and producer.factor is not None and single_use
+                and (factor == ONE or producer.factor + factor != ONE)):
+            base = producer.attrs.get("base_factor", 1.0)
+            product = base * float(cs[0])
+            # A rounded product could manufacture an exact opposite on a reconverging path.
+            if math.isfinite(product) and product == Fraction(base) * Fraction(cs[0]):
+                producer.attrs["factor"] = producer.factor + factor
+                producer.attrs["base_factor"] = product
+                return x
+        coefficient = float(cs[0]) if float(cs[0]) == cs[0] else cs[0]
+        output = self.g.scale(x.tensor, factor, name=n.name, base_factor=coefficient)
         return replace(x, tensor=output)
 
     def varied_axes(self, n, x: Value, p: Value) -> list[int]:
