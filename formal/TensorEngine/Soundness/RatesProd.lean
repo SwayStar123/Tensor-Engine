@@ -28,10 +28,10 @@ theorem lln_paramProd {r : ℕ} (Ψ : (Fin r → ℝ) → ℝ → ℝ) (θs : Fi
       (∫ x, Ψ θs x ∂(gaussianReal 0 1)) := by
   let ν := fun n => (μ n).prod (stdG (Fin n))
   have hs : ∀ a, CvP ν (fun n p => θ n p.1 a) (θs a) :=
-    fun a => Programs.CvP.prod_fst (ν := fun n => stdG (Fin n)) (X := fun n ω => θ n ω a) (hθ a)
+    fun a => Programs.CvP.prod_fst (μ := μ) (ν := fun n => stdG (Fin n)) (X := fun n ω => θ n ω a) (hθ a)
   have avg {g : ℝ → ℝ} (hg : MemLp g 2 (gaussianReal 0 1)) :
       CvP ν (fun n p => (∑ i, g (p.2 i)) / n) (∫ x, g x ∂gaussianReal 0 1) :=
-    Programs.CvP.prod_snd (ν := μ) (Y := fun n z => (∑ i, g (z i)) / n) (CvP.pi_mean _ hg)
+    Programs.CvP.prod_snd (μ := fun n => stdG (Fin n)) (ν := μ) (Y := fun n z => (∑ i, g (z i)) / n) (CvP.pi_mean _ hg)
   let a := fun j : ℕ => 1 / ((j : ℝ) + 1)
   have hd : Tendsto (fun j => a j * ∫ x, |K x| ∂gaussianReal 0 1) atTop (𝓝 0) := by
     simpa only [a, zero_mul] using tendsto_one_div_add_atTop_nhds_zero_nat.mul_const (∫ x, |K x| ∂gaussianReal 0 1)

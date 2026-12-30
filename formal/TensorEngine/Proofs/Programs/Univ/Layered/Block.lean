@@ -17,7 +17,6 @@ namespace TensorEngine.Programs.Univ
 
 variable {B n' : ℕ}
 
-/-- If |Y| ≤ Z and Z → 0 in probability then Y → 0 in probability. -/
 /-- A partial second derivative is bounded by the norm of the second Fréchet derivative. -/
 lemma abs_hess_le {f : (Fin B → ℝ) → ℝ} (c a : Fin B) (x : Fin B → ℝ) :
     |hess f c a x| ≤ ‖iteratedFDeriv ℝ 2 f x‖ := by
@@ -33,9 +32,7 @@ lemma measurable_rowS_joint {Ω : Type*} [MeasurableSpace Ω] {n : ℕ} {X : Ω 
   exact ((measurable_pi_apply j).comp measurable_snd).mul
     (((measurable_pi_apply b).comp (measurable_pi_apply j)).comp (hX.comp measurable_fst))
 
-
-/-- Transfer a limit in probability along the second factor of a product with a probability law. -/
-/-- The converse: an observable of the second factor converging under the product law converges under that factor. -/
+/-- An observable of the second factor converging under the product law converges under that factor. -/
 lemma CvP.of_prod_snd {Ω₁ Ω₂ : ℕ → Type*} [∀ n, MeasurableSpace (Ω₁ n)] [∀ n, MeasurableSpace (Ω₂ n)]
     {μ₁ : ∀ n, Measure (Ω₁ n)} [∀ n, IsProbabilityMeasure (μ₁ n)] {μ₂ : ∀ n, Measure (Ω₂ n)}
     [∀ n, SFinite (μ₂ n)] {Y : ∀ n, Ω₂ n → ℝ} {c : ℝ}

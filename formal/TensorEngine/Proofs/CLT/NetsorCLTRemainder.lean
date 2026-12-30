@@ -57,7 +57,7 @@ theorem variance_replacement_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (
         |(∑ i, slopeTest ψ q (G n ω i)) / n - d|)) atTop (fun _ : Ξ => (0 : ℝ)) μ ρ := by
     simpa only [mul_zero] using hU
   have hUc := cvp_iff_cvpDist.2 (cvpDist_of_tendstoInDistribution_const hU0)
-  refine Rate.CvI.of_dom Rate.rateClosed_probRate (hvh _ (half_pos hq)) hUc.abs_sub fun n ω hω' => ?_
+  refine Rate.CvI.of_dom Rate.rateClosed_probRate (hvh _ (half_pos hq)) (Rate.CvI.abs_sub hUc) fun n ω hω' => ?_
   have hω := not_le.1 hω'
   rw [sub_zero]
   set v := vh n ω with hv
