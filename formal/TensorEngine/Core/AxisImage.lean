@@ -89,7 +89,8 @@ structure Program where
   /-- All physical labels of the operand and result, with positions included. -/
   src : List Nat
   dst : List Nat
-  /-- The radix axes and outputs for a single regroup, absent for any other chain. -/
+  /-- The radix axes and outputs for a single regroup, absent for any other chain.
+      Encoder trust: the wire's block is not recomputed from `ops`. -/
   block : Option (List Nat × List Nat)
 
 def digits (p : Program) :=
@@ -101,12 +102,23 @@ def covered (slots : List Nat) (n : Nat) : Bool :=
   let seen := slots.foldl (fun a i => a.setIfInBounds i true) (Array.replicate n false)
   slots.length == n && (List.range n).all fun i => seen[i]? == some true
 
+/-- A digit `_moved` reads as a plain remaining input axis (possibly sliced) under a pick. -/
+def plain : Digit → Bool
+  | .own _ | .cut .. => true
+  | _ => false
+
+/-- A pick keeps the other input axes in order, each own or cut, and drops one fixed digit. -/
+def picked (ds : List Digit) (n : Nat) : Bool :=
+  match ds.getLast? with
+  | some (.fixed k _ _) =>
+    ds.dropLast.all plain && ds.dropLast.filterMap owner == (List.range n).filter (· != k)
+  | _ => false
+
 def classify (p : Program) : Plan :=
   let ds := digits p
   let slots := ds.filterMap owner
-  let slotsAll := List.range p.inputs.length
   if !ds.contains .spread && covered slots p.inputs.length &&
-      (p.dropped.isEmpty || (p.dropped.length == 1 && slots.dropLast == slotsAll.filter (· != slots.getLast?.getD 0))) then
+      (p.dropped.isEmpty || (p.dropped.length == 1 && picked ds p.inputs.length)) then
     .slots ds
   else match p.block with
     | some (axes, outs) =>
