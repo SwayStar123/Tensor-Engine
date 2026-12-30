@@ -126,8 +126,12 @@ def tail (D : p.Index) : Nat → (i : p.Key) → Option (Tail p i)
       if e : D.val i = [(j,false)] then
         let n ← norm p j
         let c ← ce p D j
-        -- Propose the first gap, then verify it directly against the batch.
-        let v := (p.run.targets.toList.mergeSort).foldl (fun j y => if y == j then j+1 else j) 0
+        -- A gap, if any, occurs by the batch size. Propose it in
+        -- linear time and verify it directly against the labels.
+        let bound := min (p.width c.r) (p.run.targets.size+1)
+        let seen := p.run.targets.toList.foldl (fun a y => a.modify y (fun _ => true))
+          (Array.replicate bound false)
+        let some v := (List.range bound).find? (fun v => !seen.getD v true) | none
         if h : v < p.width c.r ∧ absent p v then
           return .last j (by rwa [← D.property]) n c ⟨v,Nat.lt_of_lt_of_le h.1 c.fits⟩ h.1 h.2
       none

@@ -2,10 +2,11 @@
    routes, both operand orders, and a compiled loss bypassing the gate. -/
 import TensorEngine.Proofs.Core.AdamSupportRules
 import TensorEngine.Proofs.Core.AdamCompileSound
+import TensorEngine.Proofs.TrainedSupport.Motion
 
 namespace TensorEngine.Core.AdamCompile.Example
 
-open Plan
+open Plan Programs Programs.AdamNet
 
 private def unary (body : String) : String :=
   " vd=_;_;w:1 vt=" ++ ("term 3 b 0 0 _ p 0 0 _ f 1 2 d n1 0 " ++ body).replace " " "%20"
@@ -87,6 +88,66 @@ theorem dead {i : p.Key} (op : (p.layer i).op = .mul) (h : p.uses i = [])
   rw [Support.collect L ξ (by rw [op]; decide), h]
   rfl
 
+/- Kernel witness on a typed plan. Metadata is immaterial here: no
+   assertion of wire matching for this separate constructed example. -/
+private def layers (md : Cert.GOp) : Array Layer :=
+  let mk := fun op xs y ps => Layer.mk ⟨⟨md, op, xs, y⟩, ps⟩ ⟨2,1/10,1⟩ 1
+  let d := Shape.stream 1
+  let h := Shape.stream 2
+  #[mk .lookup [.fixed 2] d [],
+    mk .rms [d] d [0],
+    mk .linear [d] h [1],
+    mk .silu [h] h [2],
+    mk .linear [d] h [1],
+    mk .mul [h,h] h [3,4],
+    mk .linear [h] d [5],
+    mk .add [d,d] d [0,6],
+    mk .rms [d] d [7],
+    mk .readout [d] (.fixed 2) [8]]
+
+private def closed (md : Cert.GOp) : Closed :=
+  let p : Plan := ⟨⟨9/10,19/20,3,2,#[0,1],#[1,1]⟩, layers md, by
+    norm_num [ready, layers]
+    intro i
+    fin_cases i <;> norm_num⟩
+  ⟨p, by rfl⟩
+
+private def md : Cert.GOp :=
+  { ins := [], encs := [], out := "", stream := none, param := none, factor := none,
+    budget := [], unit := false, mapped := false, split := false, zero := false, prog := none, draw := false,
+    unknown := false, psum := false, odd := [], carry := [], blocks := [], regroup := [], sums := [], joint := [],
+    addends := false, joins := false, overlap := {}, loss := false, sends := [], csum := false, osum := false,
+    live := false, ignored := false, cut := [], fields := [] }
+
+def trainedBlock : Closed := closed md
+
+local notation "Q" => Closed.plan trainedBlock
+local notation "Lib" => Closed.library trainedBlock
+
+def product : (Q).Key := ⟨5, by change 5 < 10; decide⟩
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1500000 in
+theorem accepted : (Q).supportsGated product := by decide +kernel
+
+set_option maxRecDepth 8192 in
+/-- An accepted two-position plan where a constant-initialized gain
+    genuinely moves in limiting mean square after one update. -/
+theorem moving :
+    let N := net Lib
+    let T := (Q).run.steps
+    ∃ k base, N.vinit k = some base ∧ ∃ c > (0 : ℝ), RowStats (M := N.nMat T) (fun _ z j =>
+      (N.trained T 1 (.vpar k) z j - base)^2) c := by
+  obtain ⟨f,h⟩ := Support.gated_sound Lib accepted
+  obtain ⟨B,_⟩ := h ⟨0,by decide⟩ (Q).zero (by decide +kernel)
+  have rate : ∀ i : Fin 10, ((Q).layer i).group.lr ≠ 0 := by decide +kernel
+  have hr : (net Lib).vlr B.mid.gain ≠ 0 := by
+    change (((Q).layer B.mid.gain.1).group.lr : ℝ) ≠ 0
+    exact_mod_cast rate B.mid.gain.1
+  exact ⟨B.mid.gain,B.mid.base,B.mid.init,B.movement (poly Lib) (wf Lib) (by decide) hr⟩
+
+#print axioms accepted
+#print axioms moving
 #print axioms Plan.Support.Residual.sources_iff
 #print axioms Plan.Support.gated_sound
 #print axioms Plan.Support.supports_sound
