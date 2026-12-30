@@ -224,7 +224,15 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
         "    shared = m.derive_cache.wrap(aux.through_scope)\n"
         "    assert shared(path) == 'a' and list(tmp_path.rglob('*.pkl'))\n"
         "    assert path.relative_to(m.read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads\n"
-        "    path.write_text('edited')\n    aux.scoped.cache_clear()\n    assert shared(path) == 'edited'\n")
+        "    path.write_text('edited')\n    aux.scoped.cache_clear()\n    assert shared(path) == 'edited'\n"
+        "data = m.File(path)\ndef test_c(): assert aux.build_key(data)\n"
+        "def test_d(tmp_path, monkeypatch):\n"
+        "    monkeypatch.setattr(m.disk_cache, 'ROOT', tmp_path)\n"
+        "    monkeypatch.setattr(m.derive_cache, 'MIN_SECONDS', 0)\n"
+        "    shared = m.derive_cache.wrap(aux.build_key)\n    before = shared(data)\n"
+        "    assert list(tmp_path.rglob('*.pkl'))\n"
+        "    assert path.relative_to(m.read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads\n"
+        "    path.write_text('new data')\n    assert shared(m.File(path)) != before\n")
     (suite / "test_machinery.py").write_text(
         setup + "from tests import schedule\n"
         "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_machinery.py'}\n"
@@ -313,7 +321,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     # A child filling an import-time memo makes the whole collection prefix non-transferable.
     units.update(run("incomplete", [suite / f"test_{case}.py" for case in ("nested", "child", "failure")]))
     assert "docs/cloud_leads/codex_preamble.md" in units["test_scope.py::test_b"]
-    assert "test_by_path.py::test_a" in units and "test_by_path.py::test_b" in units
+    assert all(f"test_by_path.py::test_{name}" in units for name in "abcd")
     assert "test_machinery.py::test_a" in units and "test_machinery.py::test_b" in units
     assert "test_patch.py::test_a" in units and "test_patch.py::test_b" in units
     assert "*" in units["test_build_child_errors.py"]

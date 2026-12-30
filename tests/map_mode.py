@@ -112,7 +112,10 @@ _overrides = {}           # live explicit assignments are not represented in a p
 _bodies = set()
 _untraced = set()    # cache bodies called off the collection thread
 _loading = None     # outermost import-time cache fill: (frame, observations, counts, property memo)
-_namespaces: dict[str, tuple[dict, dict]] = {}  # engine module: (its namespace, copies of its containers) after import
+_namespaces: dict[int, tuple[dict, dict, dict]] = {}   # live namespace, baseline, container copies
+_initial_modules = {}
+_path_loaded: dict[int, dict] = {}     # repository globals executed without a sys.modules entry
+_late_exec = False
 CONTAINERS = (dict, list, set, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)
 # the run's own machinery among the test helpers: never reset
 MACHINERY = {f"tests.{name}" for name in ("map_mode", "read_stamp", "disk_cache", "derive_cache", "cached", "conftest",
@@ -269,8 +272,11 @@ def _source(module, code=None):
     module = module or ""
     if module.partition(".")[0] in OWN:
         return module
-    path = code.co_filename if code else getattr(sys.modules.get(module), "__file__", None)
-    if path and (name := _relative(os.path.abspath(path))):
+    loaded = sys.modules.get(module)
+    path = code.co_filename if code else None
+    if code is None and issubclass(type(loaded), types.ModuleType):
+        path = vars(loaded).get("__file__")
+    if isinstance(path, str) and (name := _relative(os.path.abspath(path))):
         return name.removesuffix(".py").replace("/", ".")
     return module
 
@@ -446,6 +452,8 @@ def _other_thread(frame, event, arg):
         return None
     if _loading:
         _loading[1].complete = False
+    if event == "call" and frame.f_code.co_name == "<module>":
+        _remember_space(frame)
     if frame.f_code in _bodies:
         _untraced.add(frame.f_code)
     name = _relative(frame.f_code.co_filename)
@@ -461,6 +469,8 @@ def _collect(frame, event, arg):
     global _loading
     code = frame.f_code
     if event == "call":
+        if code.co_name == "<module>" and code.co_filename.startswith(ROOT):
+            _remember_space(frame)
         if _loading is None and code in _bodies:
             # A structural memo can hold facts computed outside this collection-time fill.
             memo = sys.modules.get("tensor_engine.defn.memo")
@@ -751,24 +761,41 @@ def replay(record):
     read_stamp.merge(read_stamp.REPO, record.stamp())
 
 
+def _remember_space(frame):
+    space = frame.f_globals
+    owner = _source(space.get("__name__"), frame.f_code)
+    if owner.partition(".")[0] in OWN and owner not in MACHINERY:
+        _path_loaded[id(space)] = space
+
+
 def _snapshot(*, detect_only=False):
     """Only collection bindings are a restoration baseline. A late module may be temporarily patched
     even at unit teardown (a wider fixture); accumulate dependencies instead of restoring its values."""
-    added = False
+    if detect_only and (_late_exec or _path_loaded.keys() - _namespaces.keys()):
+        return True
+    spaces = {} if detect_only else dict(_path_loaded)
     for name, module in list(sys.modules.items()):
-        if name in _namespaces or module is None:
+        if detect_only and _initial_modules.get(name) == id(module):
             continue
-        if name.split(".", 1)[0] in ("tensor_engine", "tests") and name not in MACHINERY:
+        if not detect_only:
+            _initial_modules[name] = id(module)
+        if module is None or not issubclass(type(module), types.ModuleType):
+            continue
+        space = vars(module)
+        if id(space) in _namespaces:
+            continue
+        owner = _source(name)
+        if owner.partition(".")[0] in OWN and owner not in MACHINERY:
             if detect_only:
                 return True
-            added = True
-            # Keep crediting the loading prefix, but never restore half-initialized bindings.
-            if getattr(getattr(module, "__spec__", None), "_initializing", False):
-                continue
-            space = vars(module)
-            _namespaces[name] = (dict(space), {key: type(value)(value) for key, value in space.items()
-                                               if type(value) in CONTAINERS})
-    return added
+            spaces[id(space)] = space
+    if detect_only:
+        return False
+    for identity, space in spaces.items():
+        if not getattr(space.get("__spec__"), "_initializing", False):
+            _namespaces[identity] = space, dict(space), {k: type(v)(v) for k, v in space.items()
+                                                        if type(v) in CONTAINERS}
+    return False
 
 
 def _same(container, copy) -> bool:
@@ -781,9 +808,8 @@ def _same(container, copy) -> bool:
 
 
 def _changed():
-    for name, (space, contents) in _namespaces.items():
-        module = sys.modules.get(name)
-        if module is None or not _same(vars(module), space):
+    for current, space, contents in _namespaces.values():
+        if not _same(current, space):
             return True
         if any(not _same(space[key], copy) for key, copy in contents.items()):
             return True
@@ -792,10 +818,7 @@ def _changed():
 
 def _reset() -> None:
     """Each module's namespace as `_snapshot` took it."""
-    for name, (space, contents) in _namespaces.items():
-        if (module := sys.modules.get(name)) is None:
-            continue
-        current = vars(module)
+    for current, space, contents in _namespaces.values():
         for key in current.keys() - space.keys():
             del current[key]
         for key, value in space.items():
