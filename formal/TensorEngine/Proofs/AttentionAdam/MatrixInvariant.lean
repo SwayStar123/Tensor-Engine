@@ -1,5 +1,4 @@
 /- A reusable execution invariant for one matrix updated by Adam. -/
-import TensorEngine.Proofs.AttentionAdam.OuterExec
 import TensorEngine.Proofs.Programs.Adam.Exec
 
 open Finset
@@ -73,31 +72,6 @@ theorem matrixRun_invariant (c : AdamMlp.Cfg) {m n : ℕ} (lr : ℝ)
           congr 1
         rw [hsum, hlast]
         ring
-
-/-- The same identification when the supplied stream is only specified on the executed prefix. -/
-theorem matrixRun_rankS_of_eq (c : AdamMlp.Cfg) {S t m n : ℕ} (lr : ℝ)
-    (g : ℕ → Fin m → Fin n → ℝ)
-    (left : Fin t → Fin S → Fin m → ℝ) (right : Fin t → Fin S → Fin n → ℝ)
-    (W₀ : Fin m → Fin n → ℝ)
-    (hg : ∀ r : Fin t, ∀ i j, g r i j = ∑ p, left r p i * right r p j) :
-    (matrixRun c lr g W₀ t).weight = trained c W₀ left right lr := by
-  funext i j
-  rw [(matrixRun_invariant c lr g W₀ t).2.2 i j]
-  unfold trained directions
-  congr 2
-  refine Finset.sum_congr rfl fun q _ ↦ ?_
-  congr 1
-  funext r
-  unfold gradHist
-  exact hg (Fin.castLE (Nat.succ_le_iff.mpr q.isLt) r) i j
-
-/-- Instantiating the invariant with rank-S gradients identifies the executed matrix with `trained`. -/
-theorem matrixRun_rankS (c : AdamMlp.Cfg) {S t m n : ℕ} (lr : ℝ)
-    (left : Fin t → Fin S → Fin m → ℝ) (right : Fin t → Fin S → Fin n → ℝ)
-    (W₀ : Fin m → Fin n → ℝ) :
-    (matrixRun c lr (fun r i j => if h : r < t then ∑ p, left ⟨r, h⟩ p i * right ⟨r, h⟩ p j else 0) W₀ t).weight =
-      trained c W₀ left right lr :=
-  matrixRun_rankS_of_eq c lr _ left right W₀ fun r _ _ => dif_pos r.isLt
 
 /-! ### Width factors cancel -/
 

@@ -114,9 +114,10 @@ theorem outerPL_star : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
       rw [hx] at this
       exact this.symm
     obtain ⟨L', hL'⟩ := pl_scale hL fun _ => (c.B : ℝ)⁻¹
+    simp only [← div_eq_inv_mul] at hL'
     exact ⟨L', by
       rw [hG]
-      simpa only [← div_eq_inv_mul] using hL'⟩
+      exact hL'⟩
 
 /-- **The executed output on x_b after t ≤ T μP Adam steps converges in probability** to E[v*_t act(h2*_(t,b))]. -/
 theorem adam_pw_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
