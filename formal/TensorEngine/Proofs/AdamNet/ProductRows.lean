@@ -15,7 +15,7 @@ open Limits (PseudoLipschitz PLn)
 
 variable {Tag Mat Vec : Type}
 
-/-- Step-free PL rows. Unlike Reg, neither a bmul kernel nor a vector multiplier has to be bounded. -/
+/-- PL rows. Unlike Reg, neither a bmul kernel nor a vector multiplier has to be bounded. -/
 def RE.Poly : RE Tag Vec → Prop
   | .row _ | .vpar _ | .cst _ => True
   | .sum es => ∀ j, (es j).Poly
@@ -76,7 +76,7 @@ namespace Net
 
 variable [Fintype Tag] {net : Net Tag Mat Vec}
 
-/-- Syntactic hypotheses only, in addition to the shipped Adam domain. -/
+/-- PL maps, positive damping and Adam betas (strictly positive second beta). -/
 structure Poly (net : Net Tag Mat Vec) : Prop where
   β₁lo : 0 ≤ net.β₁
   β₁hi : net.β₁ < 1

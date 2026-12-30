@@ -75,7 +75,9 @@ theorem row_moment_bound (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ →
   have hg : Measurable G := GenX.measurable_gvarsX mat tr (meas_xO σ hψ.meas) K
   have hY (k : Fin K) : Integrable (Y k) (matsLaw M n) ∧
       (∫ W, Y k W ∂matsLaw M n) ≤ max (B k) 0 := by
-    refine integrable_integral_le ?_ (fun _ => by unfold Y; positivity) (le_max_right _ _) ?_
+    refine integrable_integral_le ?_ (fun _ => by
+      unfold Y
+      positivity) (le_max_right _ _) ?_
     · exact (Finset.measurable_sum _ fun i _ => ((measurable_pi_apply k).comp
         ((measurable_pi_apply i).comp hg)).abs.pow_const _).div_const _
     · have hT := toIdx_measurePreserving (S0 mat tr) n
@@ -100,7 +102,9 @@ theorem row_moment_bound (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ →
   refine ⟨hi', (integral_mono hi' h hb).trans ?_⟩
   simp only [Pi.add_apply, integral_const_mul, integral_add (integrable_const _) hi, integral_const,
     probReal_univ, one_smul, integral_finsetSum _ fun k _ => (hY k).1]
-  exact mul_le_mul_of_nonneg_left (add_le_add le_rfl (sum_le_sum fun k _ => (hY k).2)) (by unfold c; positivity)
+  exact mul_le_mul_of_nonneg_left (add_le_add le_rfl (sum_le_sum fun k _ => (hY k).2)) (by
+    unfold c
+    positivity)
 
 /-- Uniform integrability and symmetry turn the empirical master theorem into a
    statement about expected values at every coordinate, with no rank condition. -/
@@ -127,7 +131,9 @@ theorem mean_modes (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
   · rintro f ⟨L, p, hf⟩ q hq
     have hmeas := D.measurable_average hf.continuous.measurable
     let C := |f 0| + |L| + |D.expectation f|
-    have hc : 0 ≤ C := by unfold C; positivity
+    have hc : 0 ≤ C := by
+      unfold C
+      positivity
     obtain ⟨B, hB⟩ := row_moment_bound hψ mat tr σ K ((p + 1) * (2 * q))
     refine tendsto_integral_pow_of_cvp (μ := matsLaw M) (A := D.average f)
       (ℓ := D.expectation f) (hg.2 f L p hf) (fun n => hmeas n (hm n)) hq

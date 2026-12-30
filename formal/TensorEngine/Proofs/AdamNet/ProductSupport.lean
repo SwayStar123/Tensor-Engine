@@ -15,12 +15,12 @@ open GenX
 variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat]
   {net : Net Tag Mat Vec} {T t : ℕ}
 
-private def initialPair (net : Net Tag Mat Vec) (T : ℕ) (k l : Mat) {n : ℕ} (i : Fin n)
+def initialPair (net : Net Tag Mat Vec) (T : ℕ) (k l : Mat) {n : ℕ} (i : Fin n)
     (W : Idx (net.nMat T) n → ℝ) : Fin 2 → ℝ :=
   ![Ops.linear (1 / Real.sqrt n) (net.W0 T W k) 1 i,
     Ops.linearT (1 / Real.sqrt n) (net.W0 T W l) 1 i]
 
-private lemma pair_law {k l : Mat} (h : k ≠ l) {n : ℕ} (i : Fin n) :
+lemma pair_law {k l : Mat} (h : k ≠ l) {n : ℕ} (i : Fin n) :
     (matsLaw (net.nMat T) n).map (net.initialPair T k l i) = stdPi 2 := by
   let col := univ.map (⟨fun j : Fin n => (net.matIdx T l, j, i),
     fun _ _ e => (Prod.mk.inj (Prod.mk.inj e).2).1⟩ : Fin n ↪ Idx (net.nMat T) n)
@@ -29,7 +29,9 @@ private lemma pair_law {k l : Mat} (h : k ≠ l) {n : ℕ} (i : Fin n) :
     refine disjoint_left.2 fun x hx hx' => ?_
     obtain ⟨j, _, rfl⟩ := mem_map.1 hx'
     exact h (matIdx_inj (mem_rowSel.mp hx).1.symm)
-  refine map_matsLaw_sel sel ?_ ?_ (shape := id) measurable_id (by rw [Measure.map_id]; rfl)
+  refine map_matsLaw_sel sel ?_ ?_ (shape := id) measurable_id (by
+    rw [Measure.map_id]
+    rfl)
     (fun hn => False.elim ((Fin.pos i).ne' hn)) ?_
   · intro hn j
     fin_cases j <;> simpa [sel, col, card_rowSel] using hn
@@ -95,7 +97,9 @@ theorem unit_mul_backward (hp : net.Poly) (hwf : net.WF) (ht : t ≤ T)
     (isOpen_lt continuous_const (continuous_apply _))
   have := isOpenPosMeasure_stdPi 2
   have hpos : 0 < (stdPi 2).real S := ENNReal.toReal_pos
-    (ho.measure_ne_zero _ ⟨![B + 3, D + 2], by change B + 2 < B + 3 ∧ D + 1 < D + 2; constructor <;> linarith⟩)
+    (ho.measure_ne_zero _ ⟨![B + 3, D + 2], by
+      change B + 2 < B + 3 ∧ D + 1 < D + 2
+      constructor <;> linarith⟩)
     (measure_ne_top _ _)
   have lower (n : ℕ) (i : Fin n) :
       (stdPi 2).real S ≤ ∫ W, V W i ^ 2 ∂matsLaw (net.nMat T) n := by

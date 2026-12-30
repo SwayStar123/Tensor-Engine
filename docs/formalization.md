@@ -2177,6 +2177,13 @@ Lean itself, which is noncomputable over ℝ).
   the direction integral) and positivity at small lr (`exists_ownStar_pos_of_dir`); zero lr is static
   (`momR_mStar_static`); step-1 alignment (`integral_ownVec_sq_pos`); parity (`mStar_odd`, `own_ms_zero`); step-0
   support / independence (`reR0_indep`, a lemma: no claim).
+- Proved in Lean (lemmas, no credit change): `AdamNet.Net.poly_avg_limit` on executed WF, Poly nets
+  (fixed horizon, positive Adam ε, PL products) gives all PL degrees in probability and every positive integer
+  mean power, plus entry expectations. `Net.mul_backward_rule` bounds both generated readings on
+  ray-rescaled rows; attainment iff the factors are nonzero at a common limit point. `SwiGLU.trained_both`
+  attains both with unit input and unit output cotangent, not a trained residual stream.
+- [ ] Traced Adam products: first prove the bound graph compiles to these executed rows in the checked
+  gauge, and joint support for moving gate inputs and cotangents. GIA is not discharged.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
   `transformer_adam_limit` (existential; the constants are the IR's frozen-ideal TP limit by
   `transformer_adam_limit_program`): the upper side for the init, lr, residual and score factors, with ε > 0 a

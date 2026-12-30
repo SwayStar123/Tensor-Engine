@@ -4,7 +4,6 @@
 import TensorEngine.Proofs.AdamNet.ProductMoments
 import TensorEngine.Proofs.AdamNet.ProductRows
 import TensorEngine.Proofs.AdamNet.Piv
-import TensorEngine.Ops.Elementwise
 
 open MeasureTheory Filter Finset
 
