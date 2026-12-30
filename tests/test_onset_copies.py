@@ -707,3 +707,61 @@ def test_opaque_calls_keep_their_sources_and_marks(difference):
     assert not model.head.weight.grad.count_nonzero()
     with pytest.raises(DerivationError, match="copied reduction"):
         onset(_trace(Difference))
+
+
+
+def test_reversed_product_cannot_certify_variation_for_scalar_separation():
+    class Reverse(nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.head = nn.Linear(2, 3, bias=False)
+
+        def forward(self, x):
+            p = x * torch.roll(x, 1, -1)
+            a = torch.sigmoid(p)
+            b = torch.sigmoid(p)[..., :1].expand(-1, -1, 2)
+            return self.head(a - b.mean(-1, keepdim=True))
+
+    def example(model):
+        return (torch.arange(30.).reshape(5, 3, 2) / 16 - 1,)
+
+    model = Reverse(2)
+    _loss(model(*example(model))).backward()
+    assert not model.head.weight.grad.count_nonzero()
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(trace(Reverse, example, (2, 4), {"x": "BTF"}, objective=CROSS_ENTROPY).graph)
+
+
+@pytest.mark.parametrize("copied", [True, False])
+def test_shared_projection_transports_scalar_obligations(copied):
+    class Shared(nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.n = n
+            self.proj = nn.Linear(n, n, bias=False)
+            self.head = nn.Linear(n, 3, bias=False)
+
+        def forward(self, x):
+            y = _expand(x, self.n) if copied else x
+            m = y.mean(-1, keepdim=True).expand(-1, -1, self.n)
+            a = torch.sigmoid(self.proj(y))
+            b = torch.sigmoid(self.proj(m))
+            return self.head(a - b)
+
+    def example(model):
+        return (torch.arange(15. * (2 if copied else model.n)).reshape(5, 3, -1) / 16 - 1,)
+
+    model = Shared(2)
+    with torch.no_grad():
+        nn.init.eye_(model.proj.weight)
+    _loss(model(*example(model))).backward()
+    assert bool(model.head.weight.grad.count_nonzero()) != copied
+
+    def reading():
+        return onset(trace(Shared, example, (2, 4), {"x": "BTF"}, objective=CROSS_ENTROPY).graph)
+
+    if copied:
+        with pytest.raises(DerivationError, match="copied reduction"):
+            reading()
+    else:
+        assert reading().update["head.weight"] == 1
