@@ -391,7 +391,7 @@ SOLVER = {
     "tensor_engine.solve:_sweep_changes.<locals>.solved": Plant(
         lambda: _in_proof("_sweep_changes", ONE_SWEEP), lambda: _in_proof("_sweep_changes", ONE_SWEEP, proof=False),
         raises=NotUniform),
-    "tensor_engine.solve:derive_uncertified": guards(_uncertified, (), [
+    "tensor_engine.solve:_finished_for": guards(_uncertified, (), [
         (("evaluate_resolved", _training_refused(solve.evaluate_resolved)),)], DerivationError),
 }
 
