@@ -125,12 +125,11 @@ structure Sizes where
 def Sizes.into (s : Sizes) (es : List Edge) (terms : List Nat) (i : Nat) (n : ℕ) : ℝ :=
   ((terms.filter fun k => (es[k]?.map (·.dst)) == some i).map (s.flow · n)).sum
 
-/-- What the upper claims give: sizes are norms, each contribution at most a constant times `n^gain` times its
+/-- What the upper claims give: node sizes are norms, each contribution at most a constant times `n^gain` times its
     source's size, each seed within its value, and each node's size at most its seed's plus the contributions of the
     edges `terms` (acyclic: each from a node of lower `rank`) send it. -/
 structure Bounded (s : Sizes) (es : List Edge) (seeds : Values) (terms : List Nat) (rank : Nat → Nat) : Prop where
   node_nonneg : ∀ i n, 0 ≤ s.node i n
-  flow_nonneg : ∀ k n, 0 ≤ s.flow k n
   seed : ∀ i, UpTo (s.seed i) (seeds.at i)
   row : ∀ k e, es[k]? = some e → ∃ C, ∀ᶠ n : ℕ in atTop, s.flow k n ≤ C * (n : ℝ) ^ (e.gain : ℝ) * s.node e.src n
   acyclic : ∀ k ∈ terms, ∀ e, es[k]? = some e → rank e.src < rank e.dst
@@ -187,8 +186,7 @@ theorem upTo_sum {ι : Type} {g : ι → ℕ → ℝ} {o : Option ℚ} :
     simpa using upTo_add (h k List.mem_cons_self) (upTo_sum l fun k' hk => h k' (List.mem_cons_of_mem _ hk))
 
 /-- An edge's contribution is bounded by what it sends at its source's value. -/
-theorem flow_upTo {s : Sizes} {es : List Edge} {v : Values} {k : Nat} {e : Edge} (he : es[k]? = some e)
-    (hnode : ∀ n, 0 ≤ s.node e.src n) (hflow : ∀ n, 0 ≤ s.flow k n)
+theorem flow_upTo {s : Sizes} {v : Values} {k : Nat} {e : Edge} (hnode : ∀ n, 0 ≤ s.node e.src n)
     (hrow : ∃ C, ∀ᶠ n : ℕ in atTop, s.flow k n ≤ C * (n : ℝ) ^ (e.gain : ℝ) * s.node e.src n)
     (hsrc : UpTo (s.node e.src) (v.at e.src)) : UpTo (s.flow k) (e.sends v) := by
   obtain ⟨C, hC⟩ := hrow
@@ -223,15 +221,15 @@ theorem upTo_rows {s : Sizes} {es : List Edge} {seeds v : Values} {terms : List 
     subst h
     refine upTo_mono (Eventually.of_forall (hb.fan i)) (upTo_add (upTo_ole (hs i) (hb.seed i)) ?_)
     refine upTo_sum _ fun k hk => ?_
-    obtain ⟨hk, hdst⟩ := List.mem_filter.mp hk
+    obtain ⟨hterm, hdst⟩ := List.mem_filter.mp hk
     cases he : es[k]? with
     | none => simp [he] at hdst
     | some e =>
       simp only [he, Option.map_some, beq_iff_eq, Option.some.injEq] at hdst
       subst hdst
-      have hsrc := ih _ (hb.acyclic k hk e he) e.src rfl
+      have hsrc := ih _ (hb.acyclic k hterm e he) e.src rfl
       exact upTo_ole (hr e (List.mem_of_getElem? he))
-        (flow_upTo he (hb.node_nonneg e.src) (hb.flow_nonneg k) (hb.row k e he) hsrc)
+        (flow_upTo (hb.node_nonneg e.src) (hb.row k e he) hsrc)
 
 /-- Above, at the least solution. -/
 theorem upTo_least {s : Sizes} {es : List Edge} {seeds v : Values} {terms : List Nat} {rank : Nat → Nat}

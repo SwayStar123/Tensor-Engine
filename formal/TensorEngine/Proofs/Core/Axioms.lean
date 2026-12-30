@@ -1084,6 +1084,10 @@ namespace TensorEngine.Core.MaxPlus
 
 #print axioms solve_holds
 #print axioms solve_least
+#print axioms solve_reached
+#print axioms upTo_least
+#print axioms atLeast_tight
+#print axioms passes_dominant
 
 end TensorEngine.Core.MaxPlus
 
@@ -1092,6 +1096,8 @@ namespace TensorEngine.Core.Cert
 #print axioms gain_coordinates
 #print axioms coefVerdict_sound
 #print axioms Derived.uncredited_sound
+#print axioms gradRows_fans
+#print axioms sweep_order
 #print axioms coefLines_rejected
 #print axioms sweep_least
 #print axioms offMinima_atPoint

@@ -275,6 +275,9 @@ def Derived.least (a b : Derived) : Derived :=
     premises := (a.premises ++ b.premises).eraseDups, vars := (a.vars ++ b.vars).eraseDups,
     ops := (a.ops ++ b.ops).eraseDups, lower := (a.lower ++ b.lower).eraseDups }
 
+/-- The edges sending a gradient into one of `ts`. -/
+def Swept.into (w : Swept) (ts : List String) : List Sent := w.sent.filter (ts.contains ·.dst)
+
 /-- A row's largest gain (none: no term). -/
 def BackRow.top (r : BackRow) : Option Rat := r.gains.foldl (fun m q => MaxPlus.omax m (some q)) none
 
@@ -293,6 +296,15 @@ def tieFault (c : Cert) (premise what : String) (outs : List String) (single : B
   if single || outs.all (c.premised · premise) || c.accepts "noncancellation" then none else
     some ⟨"noncancellation", s!"{what} sums contributions at its order, none strictly above the rest: {premise} not stated"⟩
 
+/-- Each tensor of `ts` with a value at `values`: its tight rows among `rows` (each sent row with its row) and whether it
+    has one tight part only (`tight`). -/
+def fanIns (c : Cert) (w : Swept) (values : MaxPlus.Values) (ts : List String) (rows : List (Sent × BackRow)) :
+    List (String × List BackRow × Bool) :=
+  let valueAt := fun t => values.at (w.names.idxOf t)
+  ts.filterMap fun t => (valueAt t).map fun a =>
+    (t, tight (rows.filterMap fun (s, r) => if s.dst == t then some (r, valueAt s.src) else none)
+      ((seedsOf c w.names).at (w.names.idxOf t)) a)
+
 /-- Parameter `p`'s gradient exponent: the largest over its uses of the use's row on its output's gradient. The value is
     read from both sides (`Proofs/Core/MaxPlusOrder.lean`): every row from above, each tight contribution's from below
     too (`Derived.lower`), at every tensor above `p`'s uses and at `p`, where a tie rests on its noncancellation
@@ -307,7 +319,7 @@ def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String
   let uses := c.ops.zipIdx.filter fun (g, _) => g.param == some p && g.live && !g.ignored
   let outs := uses.map (·.1.out)
   let above := w.above outs
-  let sent := w.sent.filter (above.contains ·.dst)
+  let sent := w.into above
   let rows ← sent.mapM fun s => s.row.mapError (·.prefixed s!"the backward row of {s.src} to {s.dst}: ")
   let own ← uses.mapM fun (g, j) => do
     let row ← (useRow c ss j g).mapError (·.prefixed s!"the parameter row of {g.out}: ")
@@ -319,22 +331,18 @@ def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String
   let sources := read.flatMap (·.premises)
   if !w.covers p sources then
     throw ⟨"unstated premise", s!"{Generated.sumTermMoments} not stated for every live use of {p}"⟩
-  let seeds := seedsOf c w.names
+  let fans := fanIns c w values above (sent.zip rows)
   let consumer := Generated.consumerSumNoncancellation
-  let fans ← above.filterMapM fun t => do
-    let some a := valueAt t | pure none
-    let (rows, single) := tight ((sent.zip rows).filterMap fun (s, r) =>
-      if s.dst == t then some (r, valueAt s.src) else none) (seeds.at (w.names.idxOf t)) a
-    if let some why := tieFault c consumer s!"the gradient of {t}" [t] single then throw why
-    pure (some (rows, single))
+  if let some why := fans.findSome? fun (t, _, single) =>
+      tieFault c consumer s!"the gradient of {t}" [t] single then throw why
   let useSum := Generated.useSumNoncancellation
   let (useRows, single) := tight own none value
   if let some why := tieFault c useSum s!"the gradient of {p}" outs single then throw why
-  let ties := (if fans.all (·.2) then [] else [consumer]) ++ if single then [] else [useSum]
+  let ties := (if fans.all (·.2.2) then [] else [consumer]) ++ if single then [] else [useSum]
   let ex := exacts c
   let scaled := (scalePremises c rs ex above).map fun premise => ({ premise } : Source)
   pure { value, rows := (read.flatMap (·.claims)).eraseDups,
-         lower := ((fans.flatMap (·.1) ++ useRows).flatMap (·.claims)).eraseDups,
+         lower := ((fans.flatMap (·.2.1) ++ useRows).flatMap (·.claims)).eraseDups,
          premises := (sources ++ scaled ++ ties.map fun premise => ({ premise } : Source)).eraseDups ++ w.leadPremises,
          vars := readUnion c (readVars c rs ex above w.leadReads) w.leadSupport, ops := above }
 

@@ -771,7 +771,7 @@ private def check (text param : String) (supported want : Bool) (otherDY : Rat :
   let fault := fun result => (verdict result).any (·.family == "credit mul_backward")
   let .ok start := otherGrad c o.get param | return false
   let .ok train := gradOf c r.rs r.ss r.w param | return false
-  if otherDY == -1 && (verdict (.ok (train.least start))).isNone != want then return false
+  if otherDY == -1 && fault (.ok (train.least start)) == want then return false
   return ["grad","eps"].all fun kind =>
     let result := derive c r.rs r.ss r.w o kind param
     match result with
@@ -780,9 +780,9 @@ private def check (text param : String) (supported want : Bool) (otherDY : Rat :
       d.value == -1 && d.rows.contains (id,"z") &&
       (creditFault c .upper ["z"] (d.premises.map (·.premise)) id).isSome &&
       if !want then fault result else
-        (verdict result).isNone &&
-        fault (.ok {d with rows := [(id,"a")]}) &&
-        fault (.ok {d with claims := id :: d.claims}) &&
+        !fault result &&
+        fault (.ok {d with rows := [(id,"a")], lower := []}) &&
+        fault (.ok {d with claims := id :: d.claims, lower := []}) &&
         (verdict (.ok {d with rows := [("unknown","z")]})).isSome
 
 #guard check sample "V" true true
