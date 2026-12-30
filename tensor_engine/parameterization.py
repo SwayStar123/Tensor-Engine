@@ -34,7 +34,7 @@ from .exponents import ONE, Envelope, Mono, is_envelope
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure,
                   TrainingScale, Undetermined, base_of, parameter_exposures, parameter_schedules)
-from .param_geometry import step_positions
+from .param_geometry import PAIRED_FEATURES, step_positions
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, RayLimit, downstream, eps_mismatch,
@@ -403,10 +403,10 @@ class Rule:
 
     def __post_init__(self):
         # The wire stores the run's positions once, on the rule. A crossover read alone must have them too.
+        law = (PAIRED_FEATURES,) if PAIRED_FEATURES in self.assumes else ()
         self.past_crossover = tuple(
-            replace(p, tail=replace(p.tail, run_positions=self.step_positions))
-            if p.tail is not None and p.tail.run_positions != self.step_positions else p
-            for p in self.past_crossover)
+            replace(p, tail=replace(p.tail, run_positions=self.step_positions, position_law=law))
+            if p.tail is not None else p for p in self.past_crossover)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -593,7 +593,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     schedules = {} if training is None else parameter_schedules(
         d, optimizer, training, {name: r.sigma - gauge.multiplier(r) for name, r in coupled.items()}, base)
     descriptors = update_descriptors(optimizer, d.params)
-    selections, outputs = eps_selections(d, optimizer, run_positions=run_positions), {}
+    selections, outputs = eps_selections(d, optimizer, budget=(run_positions, tuple(position_law))), {}
     for op in d.graph.ops:
         if op.param is not None:
             outputs.setdefault(op.param.name, []).append(op.output)

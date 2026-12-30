@@ -681,6 +681,7 @@ class SelectionTail:
     blind: tuple[str, ...] = ()
     # Trainer clock T, distinct from the local position count P. Bound by the enclosing Rule on load.
     run_positions: frozenset[str] | None = None
+    position_law: tuple[Stated, ...] = ()
 
     @property
     def axes(self) -> tuple[str, ...]:
@@ -690,7 +691,7 @@ class SelectionTail:
 
     @property
     def under(self) -> tuple[Stated, ...]:
-        return (BALANCED_EXPOSURE,) + ((LIMITING_MEMBER_TAIL,) if self.why is None else ())
+        return (BALANCED_EXPOSURE,) + ((LIMITING_MEMBER_TAIL,) if self.why is None else ()) + self.position_law
 
     def _inside(self, ratios, steps: Terms) -> bool | None:
         """Whether a build at ``ratios`` (to the base build), its run of ``steps``, lies in the region (its boundary
@@ -758,7 +759,7 @@ class SelectionTail:
                 f"{2 / TAIL_SHORTFALL ** 2} ln(N T / {float(TAIL_CHANCE):g}) ({counts})")
 
 
-def eps_selections(d, optimizer, *, run_positions=...) -> dict[str, tuple[SelectionTail, ...]]:
+def eps_selections(d, optimizer, *, budget=None) -> dict[str, tuple[SelectionTail, ...]]:
     """By parameter whose step has an eps (`solve.eps_params`), where its eps operand reads its base regime: a
     `SelectionTail` per use a gradient reaches (`Derivation.trained_uses`), none where one of them carries no route's
     selection or one selecting every member (every unit live at every step). A damped row reads the limiting member
@@ -774,13 +775,15 @@ def eps_selections(d, optimizer, *, run_positions=...) -> dict[str, tuple[Select
         if ops and all("support_over" in op.attrs and not selects_every_member(op) for op in ops):
             r = d.params[name]
             coupled = optimizer.gradient_coupled_l2_for(r.param, r.geometry)
-            if run_positions is ...:
-                run_positions = step_positions(d.graph)
-            found[name] = tuple(dict.fromkeys(_tail(op, d.graph, coupled, run_positions) for op in ops))
+            if budget is None:
+                law = []
+                positions = step_positions(d.graph, stated=law)
+                budget = positions, tuple(law)
+            found[name] = tuple(dict.fromkeys(_tail(op, d.graph, coupled, budget) for op in ops))
     return found
 
 
-def _tail(op: Op, graph: Graph, coupled: bool, run_positions) -> SelectionTail:
+def _tail(op: Op, graph: Graph, coupled: bool, budget) -> SelectionTail:
     """``op``'s `SelectionTail`; unlocated under coupled L2 or where its exposure or a base count is unrecorded."""
     over, (uses, base) = op.attrs["support_over"], step_uses(op, graph)
     terms = _selected(op, uses, base)
@@ -788,7 +791,7 @@ def _tail(op: Op, graph: Graph, coupled: bool, run_positions) -> SelectionTail:
     counts = _count(size, selected), _count(uses, base), _count(over.size, over.base_size)
     why = ("coupled L2's operand g + lambda W" if coupled else
            "its counts' base values are not recorded" if None in (c[0] for c in counts) else None)
-    return SelectionTail(op.output.name, *counts, why, tuple(sorted(graph.blind_axes)), run_positions)
+    return SelectionTail(op.output.name, *counts, why, tuple(sorted(graph.blind_axes)), *budget)
 
 
 def member_values(op: Op) -> bool:

@@ -9,7 +9,7 @@ from tensor_engine import ADAM, DerivationError, Graph, Mono, core, derive_for, 
 from tensor_engine.decay_reading import DecayRun
 from tensor_engine.objectives import MSE
 from tensor_engine.param_geometry import PAIRED_FEATURES, step_positions
-from tensor_engine.primitives.route import Run
+from tensor_engine.primitives.route import Run, eps_selections
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -165,7 +165,10 @@ def test_only_linked_heads_are_features_of_a_shared_projection(monkeypatch):
     p = g.softmax(scores, "weights", mask="none")
     kv = g.dim("kv", slots=1, base_size=2)
     v = g.expand(g.linear(x, (kv, d), "values"), (r, d), "heads", new=())
-    _, rules = _render(g, g.linear(g.attend(p, v, "attend"), d, "merge"))
+    merged = g.linear(g.attend(p, v, "attend"), d, "merge")
+    derivation, rules = _render(g, _route(g, merged, d))
+    tail, = eps_selections(derivation, ADAM)["expert"]
+    assert PAIRED_FEATURES in tail.under
     assert rules["shared"].step_positions == rules["block"].step_positions == {"batch", "seq"}
     with pytest.raises(DerivationError, match=r"step move along \['seq'\]"):
         _decay(rules, TRAINER, seq=2, slots=1)
@@ -287,19 +290,24 @@ def test_projected_batch_power_is_not_one_trainer_batch():
         _decay(rules, TRAINER, batch=0.5)
 
 
-def test_pooled_route_uses_run_steps_before_the_equal_local_counts_shortcut():
+def _route(g, x, d, growing=False):
+    experts, top = g.dim("experts", base_size=4, experts=int(growing)), g.dim("top", base_size=2)
+    scores = g.act(g.linear(x, experts, "router", base_uses=128), "sigmoid", "router_scores")
+    values = g.grouped(x, experts, d, "expert", base_uses=128)
+    return g.route(scores, values, experts, top, "routed")
+
+
+@pytest.mark.parametrize("growing", [False, True], ids=["rows-only", "growing-experts"])
+def test_pooled_route_uses_run_steps_before_the_equal_local_counts_shortcut(growing):
     from tensor_engine.objectives import CROSS_ENTROPY
 
     g = Graph()
-    r, d = g.dim("rows", slots=1), g.dim("d", width=1)
+    r, d = g.dim("rows", slots=1), g.dim("d", width=int(growing))
     table = _table(g, r, d)
     h = g.linear(table, d, "W", over=(d,))
     pool = g.feature_reduce(h, (r,), (d,), "pool", "mean", (-2,), False)
     x = g.add(g.input("x", d, encoding="dense"), pool, "sum")
-    experts, top = g.dim("experts", base_size=4, experts=1), g.dim("top", base_size=2)
-    scores = g.act(g.linear(x, experts, "router", base_uses=128), "sigmoid", "scores")
-    values = g.grouped(x, experts, d, "expert", base_uses=128)
-    g.loss(g.route(scores, values, experts, top, "routed"), CROSS_ENTROPY)
+    g.loss(_route(g, x, d, growing), CROSS_ENTROPY)
     derivation = derive_for(g, ADAM)
     rules = parameterize(derivation, ADAM)
     for ratio, rows in ((1, 6), (0.5, 3)):
