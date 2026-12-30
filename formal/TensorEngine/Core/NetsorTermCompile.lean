@@ -705,6 +705,16 @@ def Expr.plus (a b : Expr) : Expr := if b.isLit 0 then a else if a.isLit 0 then 
 /-- `a · b`, a unit operand dropped. -/
 def Expr.times (a b : Expr) : Expr := if b.isLit 1 then a else if a.isLit 1 then b else .mul a b
 
+/-- Term `t` has a parameter leaf. -/
+def Valued.hasParam (t : Valued) : Bool :=
+  (List.range t.term.nodes.size).any fun m => match t.val m with
+    | .param => true
+    | _ => false
+
+/-- Op `g`'s free factor has no parameter in its term to carry its move off x*: the program gives it its own base
+    constant (`factorKey`), whose gauge form is the multiplier (`gaugeForm`). -/
+def ownsFactor (g : GOp) (t : Valued) : Bool := g.factor == some Option.none && !t.hasParam
+
 /-- What one op's term compiles in: its certificate, op, term and label roles. -/
 structure Ctx where
   c : Cert
@@ -957,7 +967,13 @@ def node (fw : Wires) (cs : Array Cls) (n : Nat) : m Cls := do
         else s!"{C.g.out}: input {u} is no compiled row")
   | .leaf _ => match C.t.val n with
     | .lit q => liftE (C.shaped ls Option.none (.lit q) 0)
-    | .factor => liftE (C.shaped ls Option.none (.lit 1) (← liftE (factor C.c C.g)))
+    | .factor => do
+      let x ← liftE (factor C.c C.g)
+      if ownsFactor C.g C.t then
+        if C.c.ops.any (·.param == some (factorKey C.g)) then
+          throw s!"{C.g.out}: its factor's base constant has a parameter's name"
+        liftE (C.shaped ls Option.none (.c (← E.const (factorKey C.g))) x)
+      else liftE (C.shaped ls Option.none (.lit 1) x)
     | .param => C.leafParam E ls
     | _ => throw s!"{C.g.out}: a buffer leaf"
   | .stop _ a => match cs.getD a default with
@@ -1106,14 +1122,15 @@ def sweep (cs : Array Cls) (dy : Cot) : m (Array Cot) :=
 end Ctx
 
 /-- Node `m`'s weight under the move a point off x* makes on an op with a free factor: its parameter leaf times `a`,
-    its factor leaf over `a` (the program moves the base constant instead); none where the node is not homogeneous. -/
+    its factor leaf over `a` (the program moves the parameter's base constant instead) or, with no parameter, one
+    (the factor's own base constant moves, `ownsFactor`); none where the node is not homogeneous. -/
 def weightOf (t : Valued) (ws : Array Int) (m : Nat) : Option Int :=
   let w := fun a => ws.getD a 0
   match t.nd m with
   | .input .. => some 0
   | .leaf _ => match t.val m with
     | .param => some 1
-    | .factor => some (-1)
+    | .factor => some (if t.hasParam then -1 else 0)
     | .lit _ => some 0
     | _ => none
   | .stop _ a | .red _ _ a _ => some (w a)
@@ -1185,7 +1202,7 @@ def fwdWith (c : Cert) (plan : Axes) (src : GOp → Option String) (f : Fwd) : G
     if !t.evaluable then throw s!"{g.out}: its term is outside the value semantics"
     if !localReductions t then throw s!"{g.out}: a width program cannot reduce over positions or examples"
     if g.factor == some Option.none && (weights t).bind (·[t.term.root]?) != some 0 then
-      throw s!"{g.out}: a free factor its base constant cannot carry off x*"
+      throw s!"{g.out}: a free factor its parameter's base constant cannot carry off x*"
     let C : Ctx := ⟨c, g, t, (plan g t).read, Thunk.mk fun _ => src g, ⟨g.ins.toArray, rfl⟩⟩
     let cs ← C.nodes E f.fw
     if (cs.any fun cl => match cl with | .sel _ => true | _ => false) &&
@@ -1858,11 +1875,11 @@ def inputCut (c : Cert) : Cut :=
   let side := c.ops.filter fixed
   ⟨side, {c with ops := c.ops.filter (!fixed ·)}, side.find? (!s.stationary c · true)⟩
 
-/-- The two sides share neither a parameter draw nor a row name. -/
+/-- The two sides share neither a parameter draw, a factor's base constant nor a row name. -/
 def Cut.separate (a : Cut) (p : Prog) : Bool :=
   let used := members (p.params ++ p.vecs ++ p.mats)
   let emitted := members (p.rows.map (·.tensor))
-  a.fixed.all fun g => !g.param.any used && !emitted g.out
+  a.fixed.all fun g => !g.param.any used && !used (factorKey g) && !emitted g.out
 
 /-- Cutting a producer must not turn a forward reference into an external input. -/
 def lateRead (c : Cert) : Option String :=

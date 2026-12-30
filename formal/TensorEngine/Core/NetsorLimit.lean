@@ -794,24 +794,28 @@ def Prog.logitCircuit (p : Prog) : Expr :=
 @[macro_inline] def Prog.multiplicities (p : Prog) : Nat → Nat :=
   Counts.total p.params.length p.logitCircuit
 
-/-- Parameter `q`'s gauge as a linear form, less `fixedFactor`. -/
-def gaugeFrom (op : String → Option GOp) (variableOf : String → String → Option Nat)
-    (q : String) : Option Solver.Form := do
-  let g ← op q
-  let s ← variableOf "sigma" q
-  match g.factor with
-  | some Option.none => (variableOf "alpha" g.out).map fun a => [(s, 1), (a, 1)]
-  | _ => pure [(s, 1)]
+/-- Base constant `q`'s gauge as a linear form, less `fixedFactor`: a parameter's init scale and its op's free
+    factor, or a free factor's own constant (`factorKey`, op `key q`) its multiplier alone. -/
+def gaugeFrom (op key : String → Option GOp) (variableOf : String → String → Option Nat)
+    (q : String) : Option Solver.Form :=
+  match op q with
+  | some g => do
+    let s ← variableOf "sigma" q
+    match g.factor with
+    | some Option.none => (variableOf "alpha" g.out).map fun a => [(s, 1), (a, 1)]
+    | _ => pure [(s, 1)]
+  | Option.none => (key q).bind fun g => (variableOf "alpha" g.out).map fun a => [(a, 1)]
 
 def gaugeForm (c : Cert) : String → Option Solver.Form :=
-  gaugeFrom (fun q => c.ops.find? (·.param == some q)) (varOf c)
+  gaugeFrom (fun q => c.ops.find? (·.param == some q)) (fun q => c.ops.find? (factorKey · == q)) (varOf c)
 
-/-- Bucket the two first-match searches once per certificate. -/
+/-- Bucket the three first-match searches once per certificate. -/
 def indexedGaugeTable (c : Cert) : Prepared (String → Option Solver.Form) :=
   ⟨let n := c.ops.length
    let ops := buckets (fun g : GOp => g.param.getD "") n c.ops
+   let keys := buckets factorKey n c.ops
    gaugeFrom (fun q => (ops[bucket n q]?.getD []).find? (·.param == some q))
-     (varIndex c).read⟩
+     (fun q => (keys[bucket n q]?.getD []).find? (factorKey · == q)) (varIndex c).read⟩
 
 @[macro_inline] def indexedGauge (c : Cert) : String → Option Solver.Form :=
   (indexedGaugeTable c).read

@@ -135,10 +135,14 @@ theorem indexedGauge_eq (c : Cert) : indexedGauge c = gaugeForm c := by
   unfold indexedGauge indexedGaugeTable gaugeForm
   simp only [buckets_get, Option.getD_some, List.find?_filter, varIndex_eq]
   congr 1
-  funext q
-  congr 1
-  funext g
-  by_cases h : g.param = some q <;> simp [h]
+  · funext q
+    congr 1
+    funext g
+    by_cases h : g.param = some q <;> simp [h]
+  · funext q
+    congr 1
+    funext g
+    by_cases h : factorKey g = q <;> simp [h]
 
 theorem weighted_eval (m : ℕ) (g : Option Form) (y : ℕ → ℝ) :
     evalR ((weighted m g).getD []) y = (m : ℝ) * evalR (g.getD []) y := by

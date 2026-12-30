@@ -209,6 +209,13 @@ theorem separate (h : (inputCut c).separate p = true) {g : GOp} (hg : g ∈ (inp
   have ha := List.all_eq_true.mp h g hg
   cases hq : g.param <;> simp [hq] at ha ⊢ <;> exact ha
 
+/-- No fixed op's factor has a base constant in the program. -/
+theorem separate_key (h : (inputCut c).separate p = true) {g : GOp} (hg : g ∈ (inputCut c).fixed) :
+    factorKey g ∉ p.params := by
+  intro hm
+  have ha := List.all_eq_true.mp h g hg
+  simp [hm] at ha
+
 theorem modelAt_eq (h : (inputCut c).separate p = true) (μ : Model) (y : ℕ → ℝ) (n : ℕ) :
     modelAt (inputCut c).body p μ y n = modelAt c p μ y n := by
   suffices gaugeOf (inputCut c).body p = gaugeOf c p by
@@ -233,7 +240,17 @@ theorem modelAt_eq (h : (inputCut c).separate p = true) (μ : Model) (y : ℕ �
           (separate h (g := g) (List.mem_filter.mpr ⟨hg, hs⟩)).1 q hp (by simp [hq])
         simp [hnot, hp]
       · simp [hp]
-    simp only [Option.bind_some, gaugeForm, gaugeFrom, hf]
+    have hk : (inputCut c).body.ops.find? (factorKey · == q) = c.ops.find? (factorKey · == q) := by
+      change (c.ops.filter (fun a => !seen c c.ops a.out)).find? _ = _
+      rw [List.find?_filter]
+      apply List.find?_congr
+      intro g hg
+      by_cases hp : factorKey g = q
+      · have hnot : seen c c.ops g.out ≠ true := fun hs =>
+          separate_key h (g := g) (List.mem_filter.mpr ⟨hg, hs⟩) (hp ▸ hq)
+        simp [hnot, hp]
+      · simp [hp]
+    simp only [Option.bind_some, gaugeForm, gaugeFrom, hf, hk]
     rfl
 
 /-- Readers of a program row in the original network are exactly its readers after conditioning. -/
@@ -306,14 +323,15 @@ def leaf (g : GOp) (k : ℕ) (zs : List ℕ) : ℝ :=
   | some .buffer => d.buffer g k zs
   | _ => 0
 
-/-- The factor on either side of the cut is the supplied multiplier times its LP power.
-    The fixed evaluator reads one exactly because both obligations were checked. -/
+/-- The factor on either side of the cut is the supplied multiplier times its LP power, in the body also times its
+    own base constant (`factorScale`, one unless `ownsFactor`). The fixed evaluator reads one exactly because both
+    obligations were checked. -/
 theorem factor_leaf (hc : compile c = .ok p) {g : GOp} (hg : g ∈ c.ops)
     {t : Valued} (ht : termOf g = some t) {k : ℕ} (hk : t.val k = .factor)
     {b : Rat} (hb : Cert.rat (Protocol.str g.fields "factorBase" "_") = .ok b)
     {y : ℕ → ℝ} (hy : ∀ i ∈ c.lp.pins, y i = solved c i)
     (μ : Model) {n : ℕ} (W : TensorEngine.Programs.Idx (p.matrices μ) n → ℝ) (zs : List ℕ) :
-    (envOf (inputCut c).body p μ y W g t).leaf k zs = b * (n : ℝ) ^ factorAt c y g ∧
+    (envOf (inputCut c).body p μ y W g t).leaf k zs = factorScale p μ g t * (b * (n : ℝ) ^ factorAt c y g) ∧
     (g ∈ (inputCut c).fixed → d.leaf g k zs = b * (n : ℝ) ^ factorAt c y g) := by
   have hb' : b = 1 := Except.ok.inj (hb.symm.trans (compile_factor hc hg).1)
   have he : factorAt (inputCut c).body y g = factorAt c y g := rfl

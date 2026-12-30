@@ -148,6 +148,10 @@ def factor (c : Cert) (g : GOp) : Except Refusal Rat := match g.factor with
     | some a => pure (c.lp.at a)
     | Option.none => throw s!"{g.out}: no multiplier variable"
 
+/-- The program base constant of op `g`'s free factor where no parameter of its term carries the factor's move
+    (`ownsFactor`); compile refuses a parameter of that name. -/
+def factorKey (g : GOp) : String := "factor " ++ g.out
+
 /-- The exponent at x* of a parameter's init scale times its op's factor. -/
 def gauge (c : Cert) (g : GOp) (p : String) : Except Refusal Rat := do
   let some s := varOf c "sigma" p | throw s!"{g.out}: {p} has no init scale (an undrawn init)"

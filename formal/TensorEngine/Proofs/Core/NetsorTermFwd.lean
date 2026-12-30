@@ -389,12 +389,17 @@ theorem move_input (ht : t.evaluable) (H : factorMove c y g = 0 ∨ (weights t).
 theorem move_leaf (ht : t.evaluable) (H : factorMove c y g = 0 ∨ (weights t).isSome) {k : Nat}
     (hk : k < t.term.nodes.size) {ls : List Nat} (hnd : t.nd k = .leaf ls) :
     (t.val k = .param → nodeMove c y g t k = factorMove c y g) ∧
-      (t.val k = .factor → nodeMove c y g t k = -factorMove c y g) ∧
+      (t.val k = .factor → nodeMove c y g t k = if t.hasParam then -factorMove c y g else 0) ∧
       (∀ q, t.val k = .lit q → nodeMove c y g t k = 0) :=
   move_of ht H hk (P := fun δ => (t.val k = .param → δ k = factorMove c y g) ∧
-      (t.val k = .factor → δ k = -factorMove c y g) ∧ (∀ q, t.val k = .lit q → δ k = 0))
+      (t.val k = .factor → δ k = if t.hasParam then -factorMove c y g else 0) ∧ (∀ q, t.val k = .lit q → δ k = 0))
     (fun h0 => ⟨fun _ => h0.symm, fun _ => by simp [h0], fun _ _ => rfl⟩) fun ws hw => by
-    refine ⟨fun hv => ?_, fun hv => ?_, fun q hv => ?_⟩ <;>
+    refine ⟨fun hv => ?_, fun hv => ?_, fun q hv => ?_⟩
+    · simp only [weightOf, hnd, hv, Option.some.injEq] at hw
+      simp [← hw]
+    · simp only [weightOf, hnd, hv, Option.some.injEq] at hw
+      rw [← hw]
+      split_ifs <;> simp
     · simp only [weightOf, hnd, hv, Option.some.injEq] at hw
       simp [← hw]
 
@@ -575,6 +580,29 @@ theorem param_scale {c : Cert} {p : Prog} {μ : Model} {y : ℕ → ℝ} {n : �
     linarith
   · cases hs
   · cases hs
+
+theorem factorKey_out {a b : GOp} (h : factorKey a = factorKey b) : a.out = b.out :=
+  (String.append_right_inj _).1 h
+
+/-- A free factor's own base constant (`factorKey`, no parameter of that name) has its multiplier for gauge form: at
+    `y` the moved constant (`modelAt`) is the base one times n to the factor's move. -/
+theorem factor_scale {c : Cert} {p : Prog} {μ : Model} {y : ℕ → ℝ} {n : ℕ} (hn : 0 < n) {g : GOp} (hg : g ∈ c.ops)
+    (hfr : g.factor = some none) {a : ℕ} (ha : varOf c "alpha" g.out = some a)
+    (hq : c.ops.find? (·.param == some (factorKey g)) = none) (hmem : factorKey g ∈ p.params) :
+    (modelAt c p μ y n).κ (p.params.idxOf (factorKey g)) =
+      (n : ℝ) ^ factorMove c y g * μ.κ (p.params.idxOf (factorKey g)) := by
+  obtain ⟨h, hh, hk⟩ : ∃ h, c.ops.find? (factorKey · == factorKey g) = some h ∧ h.out = g.out := by
+    cases hfd : c.ops.find? (factorKey · == factorKey g) with
+    | none => exact absurd (List.find?_eq_none.1 hfd g hg) (by simp)
+    | some h => exact ⟨h, rfl, factorKey_out (by simpa using List.find?_some hfd)⟩
+  have hgo : gaugeOf c p (p.params.idxOf (factorKey g)) = [(a, 1)] := by
+    simp [gaugeOf, List.getElem?_idxOf hmem, gaugeForm, gaugeFrom, hq, hh, hk, ha]
+  have hm : factorMove c y g = y a - c.lp.at a := by
+    simp [factorMove, factorAt, fixedFactor, factor, hfr, ha, Except.toOption, pure, Except.pure]
+  unfold modelAt Model.scaleκ Model.rescale gaugeGain
+  simp only
+  rw [hgo, max_eq_left (Nat.one_le_iff_ne_zero.2 hn.ne'), evalR_single, evalR_single, hm]
+  rfl
 
 /-! ### The op's environment -/
 
@@ -1012,13 +1040,58 @@ theorem inv_leaf (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : N
   · rename_i hv
     rw [Time.bind_ok] at h
     obtain ⟨x, hx, h⟩ := h
-    rcases shaped_ok h with ⟨v, hv', -, -⟩ | ⟨-, hu, rfl⟩
-    · cases hv'
-    · refine ⟨by rw [hls, axAt_eq S.wd]; exact hu, fun cc i => ?_⟩
-      rw [v_leaf S.ev hk hnd (Or.inr hv), hδf hv, evAt_lit]
-      simp only [envOf, hv, Rat.cast_one, mul_one]
-      congr 1
-      simp [factorMove, hx, Except.toOption]
+    have hfm : factorMove c y g = factorAt c y g - x := by simp [factorMove, hx, Except.toOption]
+    have hval : ∀ cc, t.v (envOf c p μ y W g t) k cc = factorScale p μ g t * (n : ℝ) ^ factorAt c y g := fun cc => by
+      rw [v_leaf S.ev hk hnd (Or.inr hv)]
+      simp [envOf, hv]
+    by_cases ho : ownsFactor g t = true
+    · -- no parameter carries the move: the factor's own base constant does (`factor_scale`)
+      simp only [ownsFactor, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at ho
+      rw [if_pos (by simp [ownsFactor, ho])] at h
+      split at h
+      · refuse h
+      rename_i hcol
+      rw [Time.bind_ok] at h
+      obtain ⟨kk, hkk, h⟩ := h
+      obtain ⟨hidx, hmem⟩ := idxIn_idxOf hkk
+      obtain ⟨a, ha⟩ : ∃ a, varOf c "alpha" g.out = some a := by
+        unfold factor at hx
+        rw [ho.1] at hx
+        cases hal : varOf c "alpha" g.out with
+        | none => simp [hal, throw, throwThe, MonadExceptOf.throw] at hx
+        | some a => exact ⟨a, rfl⟩
+      have hq : c.ops.find? (·.param == some (factorKey g)) = none :=
+        List.find?_eq_none.2 fun b hb => by simpa using List.any_eq_false.1 (by simpa using hcol) b hb
+      have hsc := factor_scale S.pos S.mem ho.1 ha hq hmem (μ := μ) (y := y)
+      rw [hidx] at hsc
+      have hδ : nodeMove c y g t k = 0 := by rw [hδf hv, if_neg (by simp [ho.2])]
+      have hn' : (0 : ℝ) < n := Nat.cast_pos.2 S.pos
+      rcases shaped_ok h with ⟨v, hv', -, -⟩ | ⟨-, hu, rfl⟩
+      · cases hv'
+      · refine ⟨by rw [hls, axAt_eq S.wd]; exact hu, fun cc i => ?_⟩
+        rw [hval, hδ, evAt_c, hsc, hfm]
+        simp only [factorScale, ownsFactor, ho.1, ho.2, hidx, beq_self_eq_true, Bool.not_false, Bool.and_self,
+          ite_true, sub_zero]
+        rw [← mul_assoc, ← Real.rpow_add hn', show (x : ℝ) + (factorAt c y g - x) = factorAt c y g by ring]
+        ring
+    · rw [if_neg (by simpa using ho)] at h
+      rcases shaped_ok h with ⟨v, hv', -, -⟩ | ⟨-, hu, rfl⟩
+      · cases hv'
+      · refine ⟨by rw [hls, axAt_eq S.wd]; exact hu, fun cc i => ?_⟩
+        rw [hval, evAt_lit]
+        simp only [factorScale, if_neg ho, one_mul, Rat.cast_one, mul_one]
+        have hδ : nodeMove c y g t k = x - factorAt c y g := by
+          rw [hδf hv]
+          by_cases hp : t.hasParam = true
+          · rw [if_pos hp, hfm]
+            ring
+          · have hfr : g.factor ≠ some none := fun hfr => ho (by simp [ownsFactor, hfr, hp])
+            have h0 := factorMove_fixed c y g hfr
+            rw [if_neg hp]
+            linarith
+        rw [hδ]
+        congr 1
+        ring
   · rename_i hv
     exact inv_leafParam S hk hnd hv h
   · refuse h
