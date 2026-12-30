@@ -1,8 +1,7 @@
 /- A backward use of mul. Compose the actual valued-term VJP and the
    executed graph with the two rule-language readings. No credit decision. -/
-import TensorEngine.Proofs.Core.AdamCompileExec
-import TensorEngine.Proofs.AdamNet.GaugeLimit
 import TensorEngine.Proofs.AdamNet.ProductRule
+import TensorEngine.Proofs.Core.AdamCompileExec
 import TensorEngine.Proofs.Core.AdamCompileProduct
 
 noncomputable section

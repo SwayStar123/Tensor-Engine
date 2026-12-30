@@ -1,10 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
-import TensorEngine.Proofs.Core.AdamCompileMoving
-import TensorEngine.Proofs.Core.AdamCompileSound
-import TensorEngine.Proofs.Core.AdamLinkExample
 import TensorEngine.Proofs.AdamTile.Witness
-import TensorEngine.Proofs.AdamNet.GaugeWitness
+import TensorEngine.Proofs.Core.AdamLinkExample
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.Alternative
 import TensorEngine.Proofs.Core.AxisImage
@@ -55,7 +52,6 @@ import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.StepCoef
-import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramMean
 import TensorEngine.Proofs.Core.TimeStep
