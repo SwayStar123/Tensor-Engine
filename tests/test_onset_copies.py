@@ -463,3 +463,92 @@ def test_defined_centring_checks_the_expanded_reduction_paths():
     g.loss(g.linear(y, g.dim("out"), "head"))
     with pytest.raises(DerivationError, match="copied reduction"):
         onset(g, strict=False)
+
+
+@pytest.mark.parametrize("shift", [
+    lambda x, n: _expand(x, n).mean(-1, keepdim=True),
+    lambda x, n: torch.softmax(_expand(x, 4), dim=-1),
+    lambda x, n: nn.functional.rms_norm(_expand(x, 4), (4,), eps=1 / 16),
+    lambda x, n: x[..., :1],
+], ids=["mean", "softmax", "rms", "slice"])
+def test_a_statistic_shift_keeps_varying_data_live(shift):
+    def build(n):
+        model = Read(n, lambda x, k: x + shift(x, k), lambda k: 4, None)
+        model.norm = nn.LayerNorm(4, eps=1 / 16, elementwise_affine=False)
+        return model
+
+    model = build(8)
+    _backward(model)
+    assert model.head.weight.grad.count_nonzero()
+    result = onset(_trace(build), strict=False)
+    assert result.update == {"head.weight": 1}
+
+
+def test_copied_mean_cancellation_inside_a_fold():
+    from tensor_engine.exponents import ONE
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    g = Graph()
+    d, one = g.dim("d", base_size=4), g.dim("one", base_size=1)
+    x = g.input("x", one, encoding=DENSE)
+    s = g.stream(g.expand(x, (d,), "copies", new=()), "s", depth=ONE)
+    mean = g.feature_reduce(s, d, one, "mean", "mean", (2,), True)
+    minus = g.scale(mean, ONE, "minus", base_factor=-1.)
+    y = g.residual(s, g.expand(minus, (d,), "broadcast", new=()), "difference", scale=ONE)
+    g.loss(y, CROSS_ENTROPY)
+    engine = GraphModel(g, None, {}, Shape({"d": 4, "one": 1}, {}, {"s": 2}))
+    (value,), recorded = engine(None, inputs={"x": torch.arange(15.).reshape(5, 3, 1)}, record=True)
+    assert [v.abs().max().item() for v in recorded["mean"]] == [14., 0.]
+    assert not _head_live(value)
+    g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(g, strict=False)
+
+
+def test_sigmoid_preserves_the_projection_cancellation():
+    class Project(Read):
+        def __init__(self, n):
+            super().__init__(n, _expand, int, None)
+            self.proj = nn.Linear(4, 1, bias=False)
+            self.norm = nn.LayerNorm(n, eps=1 / 16, elementwise_affine=False)
+
+        def forward(self, x):
+            y = torch.sigmoid(self.proj(x).expand(-1, -1, self.n))
+            return self.head(self.norm(y))
+
+    model = Project(8)
+    with torch.no_grad():
+        model.head.weight[:, 1::2] = -model.head.weight[:, 0::2]
+    opt = torch.optim.SGD(model.parameters(), lr=0.001)
+    for _ in range(2):
+        opt.zero_grad()
+        _backward(model)
+        assert all(not p.grad.count_nonzero() for p in model.parameters())
+        opt.step()
+    result = onset(_trace(Project), strict=False)
+    assert result.update == {"head.weight": None, "proj.weight": None}
+    assert result.grad["sigmoid"] == 1 and result.grad["proj.weight"] is None
+
+
+def test_a_constant_gain_shares_only_until_its_first_step():
+    class Scaled(Read):
+        def __init__(self, n):
+            super().__init__(n, _expand, int, None)
+            self.gain = nn.Parameter(torch.ones(n))
+            self.norm = nn.LayerNorm(n, eps=1 / 16, elementwise_affine=False)
+
+        def forward(self, x):
+            return self.head(self.norm(_expand(x, self.n) * self.gain))
+
+    model = Scaled(8)
+    opt = torch.optim.SGD(model.parameters(), lr=0.001)
+    _backward(model)
+    assert model.gain.grad.count_nonzero() and not model.head.weight.grad.count_nonzero()
+    opt.step()
+    opt.zero_grad()
+    _backward(model)
+    assert model.head.weight.grad.count_nonzero()
+    result = onset(_trace(Scaled), strict=False)
+    assert result.update == {"gain": 1, "head.weight": 2}
+    assert result.nonzero["norm"] == result.change["norm"] == 1
+    assert result.eps_dominated == ["norm"]
