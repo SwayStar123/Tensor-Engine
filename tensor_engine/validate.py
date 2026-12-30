@@ -4367,7 +4367,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     before any step, so they are compared with the derivation's init reading (`gradient_reading`). ``axes``: the
     traced axes measured (default: all). ``rows``: only these (quantity, name) rows of `expected_quantities` are
     measured and checked (default: all, not an empty selection; the damped rows are not measured under it), the
-    probes and signals serving only other rows skipped (their findings are not reported). The gradients and updates read the declared objective (`_HeldObjective`;
+    probes and signals serving only other rows skipped (their findings are not reported); an "update" row
+    reads its parameter's "param" row, so asks for both. The gradients and updates read the declared objective (`_HeldObjective`;
     ``data_law``: a squared error's targets). ``level``: the gate's, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts
     read (`aligned_rows`; default: this call's tests' share, `ModuleConformance.level`). ``past``: where the axis's
     sweep crosses a located meeting its rows read or an open lr's (`_past_sweep`), also measure it at ``ratios`` carried
