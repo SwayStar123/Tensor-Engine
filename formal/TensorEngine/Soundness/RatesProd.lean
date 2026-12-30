@@ -47,7 +47,7 @@ theorem lln_paramProd {r : ℕ} (Ψ : (Fin r → ℝ) → ℝ → ℝ) (θs : Fi
   have hd : Tendsto (fun j => a j * ∫ x, |K x| ∂gaussianReal 0 1) atTop (𝓝 0) := by
     simpa only [a, zero_mul] using tendsto_one_div_add_atTop_nhds_zero_nat.mul_const (∫ x, |K x| ∂gaussianReal 0 1)
   refine Rate.lln_envelope Rate.rateClosed_probRate (μ := ν) (F := Ψ) (θ₀ := θs)
-    (D := fun j x => a j * |K x|) ?_ hd (fun _ p => p.2) (fun n p => θ n p.1) (avg hΨ) ?_
+    (D := fun j x => a j * |K x|) (Filter.Eventually.of_forall ?_) hd (fun _ p => p.2) (fun n p => θ n p.1) (avg hΨ) ?_
     (fun _ hδ => tendsto_norm_of_cvP hs hδ)
   · intro j t x ht
     exact (hlip t x (ht.trans (inv_succ_le_one j))).trans
