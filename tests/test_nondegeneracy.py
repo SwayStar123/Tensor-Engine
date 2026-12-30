@@ -950,3 +950,65 @@ def test_a_reading_cached_under_a_deferred_refusal_is_not_served_after_it():
             nd.onset(g)
         with pytest.raises(DerivationError, match="q: computed from constants at init"):
             loss_ignored(g, ("Z",))
+
+
+@pytest.mark.parametrize("initial, frozen", [(1., False), (2., False), (1., True)])
+def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen):
+    """h waits for b's first step. At theta_1 only a frozen gain is still a known nonzero multiplier
+    of b: the product of two updates needs a joint support law, not the gain's initial positivity."""
+    import torch
+    from torch import nn
+    from tensor_engine.frontend import trace
+
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.z = nn.Linear(3, width, bias=False)
+            nn.init.zeros_(self.z.weight)
+            self.g = nn.Parameter(torch.full((width,) if initial == 1 else (), initial), requires_grad=not frozen)
+            self.b = nn.Parameter(torch.zeros(width))
+            self.out = nn.Linear(width, 2, bias=False)
+
+        def features(self, x):
+            h = self.z(x)
+            a = (h.detach() + 1) * self.g
+            return a, a * (h.detach() + self.b), h
+
+        def forward(self, x):
+            a, product, h = self.features(x)
+            return self.out(a + product * (h + 1))
+
+    torch.manual_seed(4)
+    model = Model(4)
+    x = torch.randn(2, 3)
+    a, product, _ = model.features(x)
+    assert (a == initial).all() and not product.any()
+    nn.functional.cross_entropy(model(x), torch.ones(2, dtype=torch.long)).backward()
+    torch.optim.SGD(model.parameters(), lr=10.).step()
+    after, product, h = model.features(x)
+    assert not h.any() and product.any()
+    assert torch.equal(a, after) is frozen
+    if not frozen:
+        assert (after < 0).any()
+
+    graph = trace(Model, lambda m: (x,), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY).graph
+    assert zero_at_init(graph)[1]["mul_1"]
+    if frozen:
+        on = nd.onset(graph)
+        assert on.moved["g"] is None and on.nonzero["mul_1"] == 1 and on.update["z.weight"] == 2
+    else:
+        with pytest.raises(DerivationError, match="mul_1: .*step 1"):
+            derive_for(graph, SGD)
+
+
+def test_a_moved_zero_override_does_not_recover_the_declared_gain():
+    """q = (g * (1 + Zx) - 1) + 1: the declared start is ones, but g and Z start at zero.
+    At step one only g has moved; the offsets preserve its variation."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in")), d, "Z")
+    a = g.gain(g.offset(h, "one", value=1.), "gain", (d,))
+    q = g.offset(g.offset(a, "minus", value=-1.), "q", value=1.)
+    g.loss(g.linear(q, g.dim("out"), "V"))
+    on = nd.onset(g, zero=["Z", "gain"])
+    assert on.nonzero["q"] == 1 and on.update["Z"] == on.update["V"] == 2
