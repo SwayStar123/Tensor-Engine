@@ -301,6 +301,13 @@ def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):
     dense = g.attend(weights, inputs[2], "dense")
     g.loss(g.linear(dense, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
     reader = dense.producer
+    # Appending a second reader must not reuse a preflight check invalidated upstream.
+    source = g.act(inputs[2], "tanh", "source")
+    g.attend(weights, source, "first")
+    source.producer.inputs = (two,)
+    with pytest.raises(DerivationError, match="current producer inputs"):
+        g.attend(weights, source, "second")
+    source.producer.inputs = (inputs[2],)
     for shortened in (two, strided):
         view.producer.inputs = (shortened,)
         with pytest.raises(DerivationError, match="current producer inputs"):
@@ -422,8 +429,8 @@ def test_a_ray_does_not_discharge_the_global_selection_boundary():
 
 def _deep_residual():
     """The zoo's deep transformer and its first residual."""
-    from tests.defn_corpus import corpus, graph
-    g = graph(corpus(())["deep"][0])
+    from tests.defn_corpus import ZOO, graph
+    g = graph(ZOO["deep"])
     return g, next(op for op in g.ops if op.kind == "residual")
 
 

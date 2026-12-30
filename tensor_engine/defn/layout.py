@@ -21,13 +21,12 @@ def sequence_layout(seq, axes, dims):
 
 
 def dense_sequence(x, node, counts):
-    """Replay declared layouts once per expansion; actual dense support remains a premise."""
+    """Replay ordinary sequence layouts; crossing a previous pair-valued subgraph is not yet supported."""
     from ..param_geometry import is_lookup_input
     from ..primitives import of
     from .program import require
-    known = sequence_sources.get()
-    if known is None:
-        known = set()
+    scope = sequence_sources.get()
+    known = memo.checked_sequences(counts) if scope is None else scope
     missing = "a full sequence layout established by the current producer inputs"
     pending = [(x, False)]
     active = set()
@@ -54,6 +53,8 @@ def dense_sequence(x, node, counts):
                     for i, parent in enumerate(producer.inputs)) and of(producer).output_layout(producer) == expected,
                     node, missing)
             _live_ports(producer, counts.seq)
+        if scope is None:
+            memo.watch_sequence(source, counts)
         known.add(source)
 
 
