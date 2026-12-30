@@ -660,6 +660,9 @@ def test_a_failed_non_lazy_member_cannot_pass_as_a_constant():
 @pytest.mark.parametrize("fn, premise", [("bounded_decay", "attained gate gradient"),
                                         ("exp", "bounded input range at gate")])
 def test_an_attained_update_reports_the_selected_gradient_path(fn, premise):
+    """An unattained update's attained change is no fact (`Holds`, `Demand.fact`): its rows are refused, and a
+    coefficient is uncertified when its bound weighs one (mu[a] behind the bounded gate, unlike mu[b_post] in
+    `test_feedback_bias_reports_only_the_routed_output_cotangent`)."""
     from tensor_engine.rulecheck_fields import token
 
     g = Graph()
@@ -1690,8 +1693,9 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
 @needs_core
 @pytest.mark.parametrize("kind", ["rms", "layer"])
 def test_feedback_bias_reports_only_the_routed_output_cotangent(kind):
-    """Without backward independence, only the stated whole-model draw law can
-    show the bias update attained. Its exponent can still certify without those rows."""
+    """Without backward independence only the stated whole-model draw law shows the bias update attained. Without it
+    the update's attained change is no fact (`Holds`, `Demand.fact`) but x* still meets it, so `certified_maximal`
+    holds with or without it: mu[b_post], whose bound weighs none of its rows, certifies and only loses coverage."""
     g = Graph()
     n = g.dim("hidden", width=1)
     h = g.norm(g.linear(g.input("x", g.dim("in")), n, "W_in"), "ln", kind=kind)
