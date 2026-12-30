@@ -176,7 +176,35 @@ def _bound(ranks, x, value):
             and ranks.setdefault(x, frame) == frame)
 
 
-def _real_domain(graph):
+def _components(graph):
+    """Check independent losses separately. Sharing an input or a storage slot connects their domains."""
+    active = executed_upstream(graph, graph.loss_inputs)
+    ops = [op for op in graph.ops if op in active]
+    if len(graph.loss_inputs) <= 1:
+        return (ops,)
+    edges = defaultdict(list)
+    for op in ops:
+        linked = op.inputs if op.param is None else (*op.inputs, op.param.name)
+        for x in linked:
+            edges[x].append(op.output)
+            edges[op.output].append(x)
+    groups = {}
+    parts = []
+    for op in ops:
+        if op.output not in groups:
+            part = []
+            parts.append(part)
+            work = [op.output]
+            while work:
+                x = work.pop()
+                if x not in groups:
+                    groups[x] = part
+                    work.extend(edges[x])
+        groups[op.output].append(op)
+    return parts
+
+
+def _real_domain(ops, outputs):
     """Never apply real identities across mask sentinels. An exponential row with a
     verified denominator consumes the mask; other uses are outside this fragment."""
     from ..primitives import of
@@ -194,14 +222,9 @@ def _real_domain(graph):
         import numpy as np
         return not np.isfinite(v).all()
 
-    from ..roles import feedback
     from .rows import candidate
-    active = executed_upstream(graph, graph.loss_inputs)
-    outputs = set(graph.loss_inputs) | set(feedback(graph).values())
     nodes, slots, real = [], {}, set()
-    for op in graph.ops:
-        if op not in active:
-            continue
+    for op in ops:
         definition = term_for(of(op), op)
         if definition is None:
             return frozenset()
@@ -234,7 +257,11 @@ def real_outputs(graph):
     """Only these loss-reachable arrays are certified to use the real-valued calculus."""
     if not core.available():
         return frozenset()
-    return rule_memo.once(("real affine domain", graph), graph, lambda: _real_domain(graph))
+    def read():
+        from ..roles import feedback
+        outputs = set(graph.loss_inputs) | set(feedback(graph).values())
+        return frozenset().union(*(_real_domain(ops, outputs) for ops in _components(graph)))
+    return rule_memo.once(("real affine domain", graph), graph, read)
 
 
 def _storage(op, out, t, j, labels, leaves, inside, dim_ids):
@@ -257,7 +284,8 @@ def _labels(ids, value):
 
 
 def zero_values(graph):
-    """The complete value at a join, not just its dependence on a particular input."""
+    """Names of proved zero values on the executed loss graph, including each independent leaf.
+    A missing name can mean either a surviving term or an unknown form; neither proves attainment."""
     if not real_outputs(graph):
         return frozenset()
     return rule_memo.once(("signed values", graph), graph, lambda: _values(graph))
@@ -270,6 +298,8 @@ def _values(graph):
     if bindings is None:
         return frozenset()
     _, inside = bindings
+    from ..roles import feedback
+    final = feedback(graph)
     real = real_outputs(graph)
     storage, dim_ids = {}, {None: 0}
     # Source zero is the constant-one array on the empty coordinate. Every
@@ -293,13 +323,16 @@ def _values(graph):
         if definition is None or not _bound(ranks, y, definition.out):
             slots[y] = put()
             continue
+        # Graph.executed's late-read binding without copying the graph. The
+        # start slot inside the block and the last write are independent.
+        inputs = tuple(final[x] if x in final and inside.get(op) != x.name else x for x in op.inputs)
         out = definition.out
         terms = term.walk(out)
         ids = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in terms for l in t.labels), 1)}
         frame = _periods(op, terms, unbound)
         own = _labels(ids, out)
         if len(op.inputs) == 1 and op.param is None and _placed(out):
-            x, = op.inputs
+            x, = inputs
             line = _line(out, terms)
             if (line is None and op.has_factor and not definition.normalise
                     and all(type(t) is not term.Co or _degree_kernel(t.fn) == t.fn for t in terms)):
@@ -320,7 +353,7 @@ def _values(graph):
                     storage[op.param.name] = put()
                 local[t] = put([_storage(op, out, t, storage[op.param.name], _labels(ids, t), leaves, inside, dim_ids)])
             elif type(t) is term.Input:
-                x = op.inputs[t.index]
+                x = inputs[t.index]
                 local[t] = slots[x] if not t.one_hot and _bound(ranks, x, t) else put()
             else:
                 # A product's individual partials do not sum to its value.
@@ -355,8 +388,10 @@ def _query(graph, cut):
         nodes.append(" ".join((str(len(edges)), *edges)) if edges and None not in edges else "0")
         return j
 
+    real = real_outputs(graph)
     for t in roots:
-        uses[t].append(None)
+        if t.producer is None or t.name in real:
+            uses[t].append(None)
     for op in reversed(graph.ops):
         y = op.output
         if y not in uses:

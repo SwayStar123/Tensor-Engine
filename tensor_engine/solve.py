@@ -4845,9 +4845,8 @@ def _cancelled_sums(d: Derivation) -> None:
     coefficients that read it."""
     zeros = signed_reads.zero_values(d.graph)
     failed = {c.op for c in correlated_operands(d.graph)[0] if c.cancels}
-    # A sum of already zero operands merely transports the original zero.
-    roots = [op for op in d.graph.ops if (op.output.name in failed or len(op.inputs) > 1 and op.output.name in zeros)
-             and any(t.name not in zeros for t in op.inputs)]
+    # Seed every proved zero (also a unary annihilator) in the same closure.
+    roots = [op for op in d.graph.ops if op.output.name in failed or op.output.name in zeros]
     if roots:
         decided, refusal = _refute_sites(roots, d, NONCANCELLING, (
             "a fixed linear combination whose coefficients cancel: identically zero", None))

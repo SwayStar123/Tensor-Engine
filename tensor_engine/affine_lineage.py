@@ -39,6 +39,28 @@ def identically_zero(t: Tensor) -> Fired:
     return not _Lineage(lambda u: False, None, fixed=True).read(t)
 
 
+def _source(t):
+    return {Term(t, coordinates=coordinates.source(t.name, t.dims)): Fraction(1)}
+
+
+def fixed_refusals(graph, wanted):
+    """Share the legacy refusal-only check for monomial multiples outside SignedReads.
+    Consume each prefix once in graph order. An oversized expansion becomes an opaque
+    source (still subject to the ordinary noncancellation premise), never a zero cut."""
+    fixed = _Lineage(lambda _: False, None, fixed=True)
+    needed = set(graph.upstream_ops(tuple(wanted)))
+    for op in graph.ops:
+        if op not in needed:
+            continue
+        t = op.output
+        parts = fixed.read(t) if len(op.inputs) <= 32 else _source(t)
+        if len(parts) > 32 or any(max(c.numerator.bit_length(), c.denominator.bit_length()) > 4096
+                                  or len(k.power.axes) > 32 for k, c in parts.items()):
+            parts = _source(t)
+        fixed.memo[t] = parts
+    return {t for t in wanted if not fixed.read(t)}
+
+
 class _Lineage:
     def __init__(self, zero, stop, *, fixed=False):
         self.zero, self.stop, self.fixed = zero, stop, fixed     # fixed: a parameter's op is a leaf (it trains)
@@ -53,7 +75,7 @@ class _Lineage:
         from .entrywise_cones import scalar_cone_op
         from .primitives import of
         op = t.producer
-        leaf = {Term(t, coordinates=coordinates.source(t.name, t.dims)): Fraction(1)}
+        leaf = _source(t)
         if self.zero(t):
             return {}
         if t is self.stop or op is None or self.fixed and op.param is not None:

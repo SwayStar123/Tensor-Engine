@@ -13,6 +13,7 @@ from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.attainment import (InitStructure, Key, Symbolic, Unattained, attains_table, gated,
                                              settled)
 from tensor_engine.claims.core import Bounds, shifted
+from tensor_engine.defn import memo
 from tensor_engine.exponents import carries_axis
 from tensor_engine.onset import zero_at_init
 from tests.test_claims_positivity import (GRAPHS, _calls, _default_assumptions, _param_variants, distinct_ops,
@@ -38,11 +39,11 @@ def _exposure(factor) -> str:
     return "upper_only row of an EXACT or LOWER claim"
 
 
-def _upper_terms(op, graph, a, table):
+@memo.scope()  # the same immutable op across all channels and parameter variants
+def _upper_terms(op, structure, a, table):
     """(call, role, exposure) of every term a rule call returns at op on symbolic inputs that rests on a factor every
     alternative of which is upper_only at op (`attainment.gated`), and whether the typed run tagged it."""
-    structure = InitStructure(graph, *zero_at_init(graph, set()), Assumptions())
-    unattained = Unattained(graph, lambda: structure)
+    unattained = Unattained(structure.graph, lambda: structure)
     found = []
     for params in _param_variants(op):
         for direction, channel, sign, present in _calls(op):
@@ -72,8 +73,11 @@ def _untagged() -> dict[str, frozenset]:
     table, defaults = attains_table(), {}
     ops = distinct_ops(((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops), defaults)
     found: dict[str, set] = {}
+    structure = None
     for op, graph in ops:
-        for call, role, exposure, tagged in _upper_terms(op, graph, _default_assumptions(graph, defaults), table):
+        if structure is None or structure.graph is not graph:
+            structure = InitStructure(graph, *zero_at_init(graph, set()), Assumptions())
+        for call, role, exposure, tagged in _upper_terms(op, structure, _default_assumptions(graph, defaults), table):
             if not tagged:
                 found.setdefault(exposure, set()).add((op.kind, call[0], role))
     return {exposure: frozenset(rows) for exposure, rows in found.items()}
@@ -108,17 +112,18 @@ def test_a_gradient_summed_over_consumers_rests_on_a_witness_or_a_stated_noncanc
     from tensor_engine.model_zoo.models import transformer
     from tensor_engine.solve import upstream_params
 
-    def charged(a, name="consumer-sum noncancellation"):
-        d = derive_for(transformer(), ADAM, a)
+    def charged(d, name="consumer-sum noncancellation"):
         stated = next((s for s in d.stated if s.name == name), None)
-        return d, stated, {name for name, items in d.param_stated.items() if stated in items}
-    d, stated, params = charged(Assumptions())
+        return stated, {name for name, items in d.param_stated.items() if stated in items}
+    d = derive_for(transformer(), ADAM)
+    stated, params = charged(d)
     upstream = upstream_params([d.graph.tensors["ln_attn0"]]) & set(d.params)
     assert "ln_attn0: 3 consumers" in stated.reasons
     assert upstream <= params and "unembed" not in params
-    _, stated, _ = charged(Assumptions(gradient_scale="init"))
+    initial = derive_for(transformer(), ADAM, Assumptions(gradient_scale="init"))
+    stated, _ = charged(initial)
     assert {"ln_attn0: 3 consumers", "embed: 2 consumers"} <= set(stated.reasons)
-    _, independence, params = charged(Assumptions(gradient_scale="init"), RANDOM_BACKWARD_INDEPENDENCE.name)
+    independence, params = charged(initial, RANDOM_BACKWARD_INDEPENDENCE.name)
     assert independence is RANDOM_BACKWARD_INDEPENDENCE and upstream <= params
 
 
