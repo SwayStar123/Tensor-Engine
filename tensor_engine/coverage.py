@@ -2,9 +2,10 @@
 
 The checks of the quantities a coefficient sets read it (`READS`); one credits it only on the sides it identifies
 (`identified`: the coefficient's exponent off by `ALTERNATIVE` moves the check's derived exponent beyond what its gate
-fails at `POWER`, the finite-size bias its allowance admits opposing the move). Each cell names the regime its verdict covers (`Cell.regime`): every check observes the init or the
-first step, so a step coefficient (lr, eps, decay) passes at its onset only, its trained regime (a gradient that grows,
-a later step) unchecked, and a gradient compared with the training reading is still a first-step observation.
+fails at `POWER` with the finite-size bias its allowance admits opposing it). Each cell names the regime its verdict
+covers (`Cell.regime`): every check observes the init or the first step, so a step coefficient (lr, eps, decay) passes
+at its onset only, its trained regime (a gradient that grows, a later step) unchecked, and a gradient compared with the
+training reading is still a first-step observation.
 """
 from __future__ import annotations
 
@@ -75,8 +76,9 @@ def _outcome(check, level: float) -> Outcome:
     return Outcome.BOUNDED if check.side is not None else Outcome.PASSED
 
 
-# rows read net of their finite-size bias by construction: a move is seen against the allowance alone
-UNBIASED = {"update": "net of its step's gradient error, seed by seed (`validate._update_checks`)"}
+# rows with no finite-size bias by construction, a move seen against the allowance alone: the first displacement, a
+# scale-invariant step's unit entries or a gradient-linear one's read net of its gradient's error (`_update_checks`)
+UNBIASED = {"update": "its first displacement: unit entries or net of its gradient's measured error"}
 
 
 def identified(check, moved: Mapping[int, float | None], level: float) -> set[str]:

@@ -389,11 +389,12 @@ class Check:
     def power_against(self, shift: float, allowance: float, level: float, bias: float | None = None) -> float:
         """Its gate's power against an exponent error ``shift`` on a closed side with a finite-size bias up to ``bias``
         (default ``allowance``: a correct rule's slope sits within it) opposing it: `power` at what is left beyond the
-        band (``shift`` less the bias, the allowance and a bound's slack); 0 where nothing is left or no standard error
+        band (``shift`` less the bias and the wider closed edge of `band`); 0 where nothing is left or no standard error
         exists. The alternative's own finite-size bias is taken within it: a coefficient error that moves the row only
         past a crossover with an unmoved term (a stream's input against its writes' sum) is seen only past it."""
         bias = allowance if bias is None else bias
-        departure = shift - bias - allowance - (self.bound.slack if self.bound is not None else 0.0)
+        low, high = self.band(allowance)
+        departure = shift - bias - max(edge for edge in (-low, high) if edge < math.inf)     # the closed sides
         return self.power(departure, level) if departure > 0 and self.seeds >= 2 and self.se >= 0 else 0.0
 
     def seeds_for(self, departure: float, power: float, level: float, cap: int) -> int | None:

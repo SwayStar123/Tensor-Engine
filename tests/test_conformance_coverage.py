@@ -418,6 +418,10 @@ def test_a_side_counts_only_where_the_declared_alternative_separates():
     fitted = engine_slope(Mono.of(width=1.5), "width", (1, 2, 4)) - engine_slope(Mono.of(width=1), "width", (1, 2, 4))
     for move in (fitted, ALTERNATIVE - 1e-12):
         assert identified(exact, {1: move, -1: -move}, level) == {"larger", "smaller"}, move
+    # an upper bound's raising lift widens its closed side: 1/2 less the bias is read beyond the lifted edge only
+    lifted = Check("forward", "y", 0.0, 0.0, 0.01, 16, Bound(UPPER, "", lift=0.25))
+    assert lifted.power_against(validate.SHIFT, 0.1, level) == pytest.approx(lifted.power(0.5 - 0.1 - 0.35, level))
+    assert lifted.power_against(validate.SHIFT, 0.15, level) == 0.0
 
 
 def test_own_carries_its_leading_uses_bound(monkeypatch):
