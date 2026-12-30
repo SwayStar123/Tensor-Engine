@@ -221,8 +221,11 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
         return premerge.build(records, "sha")["units"]
 
     # A fresh worker hits the producer's entry, then computes the oracle without any producer-side caches.
-    files = sorted(suite.glob("test_*.py"))
-    units = run("producer", files[:-4]) | run("consumer", files[-4:])
+    # Keep a next item for each probe: the final item skips schedule.unit_of(nextitem).
+    modes = sorted(suite.glob("test_w*.py"))
+    units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
+                modes[:3] + [suite / "test_import.py"])
+    units.update(run("consumer", modes[3:] + [suite / "test_invalidations.py", suite / "test_forked.py"]))
     one, two, three = (units[f"test_{name}.py"] for name in ("one", "two", "three"))
     assert "tests/schedule.py" in one and "tests/schedule.py" in two
     assert "tests/child_process.py" in one and "tests/child_process.py" not in two
