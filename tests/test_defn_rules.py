@@ -374,6 +374,11 @@ def test_block_softmax_binds_literal_and_dim_backed_positions():
     x = t.Input(t.laid_out(a, t.features(a.dims)), 0)
     op = g.define(_row(x, x.labels[1:3]), (a,), "prob").producer
     assert of(op).forward_sums(op)[0].length == Mono.of(patches=1)
+    from tensor_engine.graph import Dim
+    a.layout = ("batch", 3, Dim("examples", Mono.of(batch=1)), d)
+    x = t.Input(t.laid_out(a, t.features(a.dims)), 0)
+    with pytest.raises(DerivationError, match="position count"):
+        g.define(_row(x, x.labels[1:3]), (a,), "batch")
 
 
 def test_block_softmax_rejects_unknown_or_inconsistent_recorded_position_scale():

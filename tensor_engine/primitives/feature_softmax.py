@@ -57,6 +57,8 @@ class FeatureSoftmax(Primitive):
         features = term.features(x.dims)
         over = op.attrs["over"]
         if isinstance(over, Reduction):
+            if not core.available():
+                raise DerivationError(f"{core.UNAVAILABLE.name}: cannot establish block softmax reads")
             layout = x.physical_layout
             if layout is None or len(layout) != over.rank:
                 raise DerivationError("unverified softmax block layout")
@@ -82,9 +84,11 @@ class FeatureSoftmax(Primitive):
         def execute(xs, w, ctx):
             import torch
             if isinstance(over, Reduction):
+                from ..defn.run import node_value
                 end = tuple(range(-len(over.axes), 0))
-                # `torch.softmax` evaluates the real exponential ratio stably, even for an unshifted source.
-                block = xs[0].movedim(over.axes, end)
+                # Keep any stopped shift in the executed logits. Only the ratio uses torch's stable kernel.
+                logits = node_value(out, out.args[0].args[0], op, xs, w, ctx)
+                block = logits.movedim(over.axes, end)
                 weights = torch.softmax(block.flatten(end[0]), dim=-1)
                 return weights.reshape_as(block).movedim(end, over.axes)
             if "groups" not in op.attrs:
@@ -334,14 +338,12 @@ def _position_count(graph, x, axis, entry):
         return None
     if isinstance(expr, tuple) and expr[0] == "input" and expr[1:] in recorded:
         base, scale = recorded[expr[1:]]
-        if scale == entry and base > 0:
+        if scale == entry and base is not None and base > 0:
             return Count(entry, base if scale == ONE else expr)
 
 
 def block(graph, x, name, row):
     """A local normalisation read by `program.block_softmax`, over axes of the bound tensor."""
-    if not core.available():
-        raise DerivationError(f"{core.UNAVAILABLE.name}: cannot establish block softmax reads")
     layout = x.physical_layout
     if layout is None or len(layout) != len(row.labels):
         raise DerivationError(f"{name}: need distinct softmax axes in a verified layout")
@@ -349,7 +351,7 @@ def block(graph, x, name, row):
     sizes = []
     for axis in axes:
         entry = layout[axis]
-        if isinstance(entry, Dim):
+        if isinstance(entry, Dim) and "batch" not in entry.size.axes:
             sizes.append(entry if entry in x.dims else Count(entry.size, entry))
         elif type(entry) is int and entry > 0:
             sizes.append(Count(ONE, entry))
