@@ -1,6 +1,7 @@
 """Options and forms of supported ops that the traced graph cannot represent: refused with a precise error under
 ``check=False`` (where no graph check would catch them), or traced exactly as torch executes them."""
 import re
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -11,7 +12,7 @@ from torch.nn.utils import parametrize
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.errors import FrontendError
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.frontend import _canonical_norms, _record, _symbolic_trace, trace
+from tensor_engine.frontend import EXTENT_GUARDS, _canonical_norms, _extent_guards, _record, _symbolic_trace, trace
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.pool import pool
 
@@ -521,8 +522,8 @@ def test_attention_weights_returned_unread_are_not_traced():
 
 
 class _Branched(nn.Module):
-    """A hidden layer whose tanh feeds a projection under ``torch.no_grad()``, doubled when the input has more than 4
-    positions."""
+    """A hidden layer whose tanh (under ``torch.no_grad()``, beside a cast that returns the layer itself) and sigmoid
+    (under ``torch.inference_mode()``) feed a projection; the layer doubled when the input has more than 4 positions."""
     def __init__(self, width):
         super().__init__()
         self.width = width
@@ -531,17 +532,29 @@ class _Branched(nn.Module):
     def forward(self, x):
         h = torch.relu(self.inp(x))
         with torch.no_grad():
-            t = torch.tanh(h)
+            t, same = torch.tanh(h), h.float()
+        with torch.inference_mode():
+            s = torch.sigmoid(h)
         if x.shape[1] > 4:
             h = 2 * h
-        return self.out(h + self.proj(t))
+        return self.out(same + h + self.proj(t + s.clone()))
 
 
 def test_an_exported_grad_mode_switch_and_extent_branch_are_read():
     """Dynamo's ``_set_grad_enabled`` nodes were dropped (the no_grad region traced as differentiable) and its guards
     on input extents discarded (the branch specialised silently)."""
     graph = trace(_Branched, TOKENS, (8, 16), {"x": "BTF"}, use_export=True).graph
-    (stop,) = [op for op in graph.ops if op.kind == "stop_gradient"]
-    assert stop.inputs[0].producer.attrs.get("fn") == "tanh"
+    stopped = [op.inputs[0].producer.attrs.get("fn") for op in graph.ops if op.kind == "stop_gradient"]
+    assert sorted(stopped) == ["sigmoid", "tanh"]
     (guards,) = [s for s in graph.stated if s.name == "traced extent guards"]
     assert "where 5 <= x.shape[1] (" in guards.statement
+
+
+def test_extent_guards_keep_those_a_branch_sets():
+    """Strides, offsets, parameter sizes, a feature extent's value and Dynamo's own lower bound set no branch; a
+    nested input's guard is kept (it was dropped)."""
+    codes = ("L['x'].stride()[0] == 16*L['x'].size()[1]", "L['x'].storage_offset() == 0", "L['x'].size()[2] == 16",
+             "L['self']._modules['l']._parameters['weight'].size()[0] == 8", "2 <= L['x'].size()[0]",
+             "L['x'].size()[1] == 6", "5 <= L['x']['ids'].size()[1]", "Eq(Mod(L['x'].size()[1], 2), 0)")
+    assert _extent_guards([SimpleNamespace(meta={EXTENT_GUARDS: codes})], {"x": "BTF"}) == (
+        "x.shape[1] == 6", "5 <= x['ids'].shape[1]", "Eq(Mod(x.shape[1], 2), 0)")

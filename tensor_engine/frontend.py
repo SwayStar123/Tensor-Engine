@@ -1894,14 +1894,13 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
 def _extent_guards(gms: list[fx.GraphModule], layouts: Mapping[str, str]) -> tuple[str, ...]:
     """The conditions on input extents the exported builds' Python branches were taken under (Dynamo's shape guards,
     as ``x.shape[k]``), without those no branch sets: strides and offsets, parameter sizes, a feature extent's value
-    and Dynamo's own lower bound of 2 on a dynamic extent."""
+    and Dynamo's own lower bound of 2 on a dynamic extent (a branch on ``x.shape[k] >= 2`` reads alike: dropped too)."""
     found = {}
     for gm in gms:
         for code in gm.meta.get(EXTENT_GUARDS, ()):
-            code = re.sub(r"L\['(\w+)'\]\.size\(\)\[(\d+)\]", r"\1.shape[\2]", code)
-            names = re.findall(r"(\w+)\.shape\[(\d+)\]", code)
-            fixed = re.fullmatch(r"(\w+)\.shape\[(\d+)\] == \d+", code)
-            if (not names or "L[" in code or re.fullmatch(r"2 <= \w+\.shape\[\d+\]", code)
+            code = re.sub(r"L\['(\w+)'\]((?:\[[^\]]+\])*)\.size\(\)\[(\d+)\]", r"\1\2.shape[\3]", code)
+            fixed = re.fullmatch(r"(\w+)\.shape\[(\d+)\] == \d+", code)   # a top-level input's
+            if (".shape[" not in code or "L[" in code or re.fullmatch(r"2 <= \S+\.shape\[\d+\]", code)
                     or fixed and layouts.get(fixed[1], "")[int(fixed[2]):int(fixed[2]) + 1] in ("F", "C")):
                 continue
             found[code] = None
@@ -3545,7 +3544,9 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                 else:
                     setattr(m, target, value)
                 node.target = target
-        gm = narrows_as_slices(stacks_as_cat(grad_modes_as_detach(fx.GraphModule(m, exported.graph))))
+        with _state_restored(m):
+            gm = grad_modes_as_detach(fx.GraphModule(m, exported.graph), inputs)
+        gm = narrows_as_slices(stacks_as_cat(gm))
         gm.meta[EXTENT_GUARDS] = tuple(code for guard in guards if guard.code_list and
                                        str(guard.source).endswith("SHAPE_ENV") for code in guard.code_list)
         return gm
