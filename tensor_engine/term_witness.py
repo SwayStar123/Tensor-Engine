@@ -197,7 +197,7 @@ def witnesses(graph, buffers=None) -> dict[int, Witness | str]:
     except Unwitnessed as e:
         return {i: str(e) for i, op in enumerate(graph.ops) if valued(op) is not None}
     small = deepcopy(graph, {id(d): replace(d, base_size=extents[d.name]) for d in graph.dims.values()})
-    seq = 2 * max(extents.values(), default=SIZE) + 1        # `executed`'s positions: a window fits twice
+    seq = 2 * SIZE + 1      # positions: a window of SIZE fits twice with a tail
     small.counts.position_extents = {key: (seq, scale) for key, (_, scale) in small.counts.position_extents.items()}
     fixed = {name for op in small.ops for name in primitives.of(op).derived_extents(op, lambda d: extents[d.name])}
     model, inputs = executed(small, {n: k for n, k in extents.items() if n not in fixed}, depth=1, seq=seq,
