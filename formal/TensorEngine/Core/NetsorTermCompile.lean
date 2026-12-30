@@ -324,19 +324,20 @@ def sumAxes (t : Valued) : Node → List Nat
   | .co ls _ args => scatterAxes t ls args
   | _ => []
 
-/-- A fixed growth rate does not establish a singleton summation domain.
-    A one-position program cannot sum over other examples or positions. -/
-def sumFault (out : String) (t : Valued) (nd : Node) : Option Refusal :=
+/-- The width tape is local. Before its input boundary a full stationary
+    box is available, but a growth rate alone is not its cardinality. -/
+def sumFault (band : Nat → Bool) (out : String) (t : Valued) (nd : Node) : Option Refusal :=
   (sumAxes t nd).findSome? fun l =>
     let lab := labelOf t.term l
     match lab.sort with
     | .batch | .position =>
-      if lab.extent = .lit 1 then none
-      else some s!"{out}: a sum over {labelName lab} label {l} without a proved singleton extent"
+      if lab.extent = .lit 1 ∨ band l then none
+      else some s!"{out}: a sum over {labelName lab} label {l} without a proved singleton or fixed input band"
     | _ => none
 
 /-- Check every label, including reduction domains, not just the coordinates surviving at the root. -/
-def opSizeFault (c : Cert) (D : String) (plan : Axes) (g : GOp) : Option Refusal :=
+def opSizeFault (c : Cert) (D : String) (plan : Axes) (band : GOp → Valued → Nat → Bool)
+    (g : GOp) : Option Refusal :=
   match termOf g with
   | none => some s!"{g.out}: no valued term"
   | some t =>
@@ -346,7 +347,7 @@ def opSizeFault (c : Cert) (D : String) (plan : Axes) (g : GOp) : Option Refusal
     ((List.range t.term.labels.size).findSome? fun l =>
       sizeFault s!"{g.out}: {labelName (labelOf t.term l)} label {l}"
         ((sizes.getD l none).map (Structure.rate c.weights)) (if ax l == some .width then 1 else 0)) <|>
-    t.term.nodes.toList.findSome? (sumFault g.out t) <|>
+    t.term.nodes.toList.findSome? (sumFault (band g t) g.out t) <|>
     match Protocol.opInfo g.fields with
     | .error why => some s!"{g.out}: unknown replay counts: {why}"
     | .ok op =>
@@ -355,16 +356,6 @@ def opSizeFault (c : Cert) (D : String) (plan : Axes) (g : GOp) : Option Refusal
         match expected with
         | none => some s!"{g.out}: unknown or inconsistent {name} shape"
         | some r => sizeFault s!"{g.out}: {name}" (along c e) r
-
-/-- First obstruction to a width limit on this ray. Check the actual loop sizes before the
-    earliest-layer rule projections, and each count source separately before any products. -/
-def widthOnly (c : Cert) (D : String) : Option Refusal :=
-  (c.streams.findSome? fun b => sizeFault s!"{b.start} loop"
-    ((rawMono b.loop).toOption.map (Structure.rate c.weights))) <|>
-  (match c.counts with
-    | none => some "unknown graph counts"
-    | some counts => counts.findSome? fun (name, e) => sizeFault name (e.map (Structure.rate c.weights))) <|>
-  c.ops.findSome? (opSizeFault c D (axes c D).read)
 
 /-- The one label of `ls` with role `r`, the rest units. -/
 def oneOf (ax : Nat → Option Ax) (r : Ax) (ls : List Nat) : Option Nat :=
@@ -1857,6 +1848,33 @@ def inputCut (c : Cert) : Cut :=
   let fixed := fun g : GOp => (seen[bucket n g.out]?.getD []).contains g.out
   let side := c.ops.filter fixed
   ⟨side, {c with ops := c.ops.filter (!fixed ·)}, side.find? (!s.stationary c · true)⟩
+
+/-- A literal, or a retained position matched to its checked physical
+    storage slot. Neither a count monomial nor an unbound batch is a size. -/
+def positionSize (table : Domains) (g : GOp) (t : Valued) (l : Nat) : Option Nat := do
+  match (labelOf t.term l).extent with
+  | .lit k => return k.toNat
+  | .unknown =>
+    let ls := retained t (t.labelsOf t.term.root)
+    let some (.fixed k) := (ls.zip (← table g.out)).lookup l | none
+    return k
+  | _ => none
+
+/-- Defer both graph scans until a non-singleton sum needs them. -/
+def positionBands (c : Cert) : Prepared (GOp → Valued → Nat → Bool) :=
+  let body := Thunk.mk fun _ => members ((inputCut c).body.ops.map (·.out))
+  let table := Thunk.mk fun _ => domainTable c
+  ⟨fun g t l => !body.get g.out && (positionSize table.get.read g t l).any (· > 0)⟩
+
+/-- First obstruction to a width limit on this ray. Check the actual loop sizes before the
+    earliest-layer rule projections, and each count source separately before any products. -/
+def widthOnly (c : Cert) (D : String) : Option Refusal :=
+  (c.streams.findSome? fun b => sizeFault s!"{b.start} loop"
+    ((rawMono b.loop).toOption.map (Structure.rate c.weights))) <|>
+  (match c.counts with
+    | none => some "unknown graph counts"
+    | some counts => counts.findSome? fun (name, e) => sizeFault name (e.map (Structure.rate c.weights))) <|>
+  c.ops.findSome? (opSizeFault c D (axes c D).read (positionBands c).read)
 
 /-- The two sides share neither a parameter draw nor a row name. -/
 def Cut.separate (a : Cut) (p : Prog) : Bool :=

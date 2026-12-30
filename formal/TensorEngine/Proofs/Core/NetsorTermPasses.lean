@@ -1742,7 +1742,7 @@ theorem compile_realized {c : Cert} {p : Prog} (hc : compile c = .ok p)
     (∀ g ∈ a.ops, ∀ u, source a g = some u → projected a p g = true → ∀ t, termOf g = some t →
       ∀ k f, g.ins[k]? = some u → oneOf (axAt a g t) .fixed (inLabels t k) = some f →
         (m.feature u).dim = d.extent g t f ∧ (produced c u = false → ∀ j, (m.feature u).value j =
-          d.input u ((inLabels t k).map fun l => if l = f then j else 0))) ∧
+          d.input u ((inLabels t k).map (d.select t (inLabels t k) fun l => if l = f then j else 0)))) ∧
     ∀ g ∈ a.ops, ∀ q u, g.param = some q → source a g = some u → projected a p g = true →
       ∀ t, termOf g = some t → ∀ w f, axAt a g t w = some Ax.width → axAt a g t f = some Ax.fixed →
       ∀ n : ℕ, 0 < n → ∀ (W : Idx (p.matrices ν) n → ℝ) (y : ℕ → ℝ) (i : Fin n) (j : ℕ),
@@ -2174,7 +2174,7 @@ private theorem scatter_singleton {t : Valued} {domain args : List Nat}
   · exact hl
 
 private theorem sumFault_local {t : Valued} {out : String}
-    (h : ∀ nd ∈ t.term.nodes.toList, sumFault out t nd = none) : PositionLocal t := by
+    (h : ∀ nd ∈ t.term.nodes.toList, sumFault (fun _ => false) out t nd = none) : PositionLocal t := by
   intro k hk
   have hm : t.nd k ∈ t.term.nodes.toList := by
     simp only [Valued.nd, Term.node, Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hk, Option.getD_some]
@@ -2194,21 +2194,29 @@ private theorem sumFault_local {t : Valued} {out : String}
   · rw [hn, sumAxes] at he
     exact he
 
-/-- A successful size check rules out non-singleton batch or position sums in every
-    valued term, including reverse broadcasts into tensor inputs. -/
-theorem widthOnly_local {c : Cert} {D : String} (h : widthOnly c D = none) :
-    ∀ g ∈ c.ops, ∃ t, termOf g = some t ∧ PositionLocal t := by
+theorem widthOnly_sums {c : Cert} {D : String} (h : widthOnly c D = none)
+    {g : GOp} (hg : g ∈ c.ops) {t : Valued} (ht : termOf g = some t) :
+    ∀ nd ∈ t.term.nodes.toList, sumFault ((positionBands c).read g t) g.out t nd = none := by
   simp only [widthOnly, Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
     List.findSome?_eq_none_iff] at h
-  intro g hg
   have hop := h.2.2 g hg
-  unfold opSizeFault at hop
-  split at hop
-  · contradiction
-  next t ht =>
-    simp only [Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
-      List.findSome?_eq_none_iff] at hop
-    exact ⟨t, ht, sumFault_local hop.2.2.1⟩
+  simp only [opSizeFault, ht, Option.orElse_eq_orElse, Option.orElse_eq_or, Option.or_eq_none_iff,
+    List.findSome?_eq_none_iff] at hop
+  exact hop.2.2.1
+
+/-- Only the width body uses a local VJP. The closed input DAG evaluates
+    whole boxes before selecting the feature at each position. -/
+theorem widthOnly_local {c : Cert} {D : String} (h : widthOnly c D = none) :
+    ∀ g ∈ (inputCut c).body.ops, ∀ t, termOf g = some t → PositionLocal t := by
+  intro g hg t ht
+  have hb : (positionBands c).read g t = fun _ => false := by
+    funext l
+    have hm : g.out ∈ (inputCut c).body.ops.map GOp.out := List.mem_map.mpr ⟨g, hg, rfl⟩
+    change (!members ((inputCut c).body.ops.map GOp.out) g.out && _) = false
+    simp [hm]
+  have hs := widthOnly_sums h ((Inputs.body_sublist c).subset hg) ht
+  rw [hb] at hs
+  exact sumFault_local hs
 
 /-- The checked forward and backward pass equations hold with all non-width sizes fixed on the solve ray. -/
 theorem compile_width {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSound c p ∧ FixedSizes c := by
@@ -2233,9 +2241,9 @@ theorem compile_ext {c : Cert} {p : Prog} (hc : compile c = .ok p)
   | some a => cases a <;> simp [envOf, hax]
 
 /-- At every successful compile the actual pass equations hold, only width grows,
-    and the sum domains of the terms respect the one-example, one-position semantics. -/
+    and only the width body requires singleton summation domains. -/
 theorem compile_positionLocal {c : Cert} {p : Prog} (hc : compile c = .ok p) :
-    CompileSound c p ∧ FixedSizes c ∧ ∀ g ∈ c.ops, ∃ t, termOf g = some t ∧ PositionLocal t := by
+    CompileSound c p ∧ FixedSizes c ∧ ∀ g ∈ (inputCut c).body.ops, ∀ t, termOf g = some t → PositionLocal t := by
   obtain ⟨hs, hw⟩ := compile_width hc
   obtain ⟨_, _, _, _, _, _, _, h, _⟩ := compile_spec hc
   exact ⟨hs, hw, widthOnly_local h⟩
@@ -2314,7 +2322,7 @@ theorem domainFault_sound {c : Cert} (h : domainFault c = none) : AlignedDomains
     labels and implicit expansion along a label retained by both operands. -/
 theorem compile_domains {c : Cert} {p : Prog} (hc : compile c = .ok p) :
     CompileSound c p ∧ FixedSizes c ∧ AlignedDomains c ∧
-      ∀ g ∈ c.ops, ∃ t, termOf g = some t ∧ PositionLocal t := by
+      ∀ g ∈ (inputCut c).body.ops, ∀ t, termOf g = some t → PositionLocal t := by
   obtain ⟨hs, hw, hl⟩ := compile_positionLocal hc
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := compile_spec hc
   exact ⟨hs, hw, domainFault_sound h, hl⟩

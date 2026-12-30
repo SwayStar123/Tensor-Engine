@@ -276,6 +276,7 @@ structure Data where
   κ : String → ℝ
   start : Values
   buffer : GOp → ℕ → List ℕ → ℝ
+  position : List ℕ
 
 namespace Data
 
@@ -418,9 +419,15 @@ def producer (c : Cert) (p : Prog) (u : String) : Option (GOp × Valued) := do
   guard ((inputCut c).body.ops.any fun b => projected (inputCut c).body p b && source (inputCut c).body b == some u)
   return (g, ← termOf g)
 
+/-- The selected example and position in physical order, only at the
+    width boundary. The fixed evaluator reads the full data, not this slice. -/
+def select (t : Valued) (ls : List ℕ) (rest : Coord) : Coord :=
+  let slots := (retained t ls).zip d.position
+  fun l => (slots.lookup l).getD (rest l)
+
 /-- A fixed output vector in its own root label order. -/
 def column (c : Cert) (g : GOp) (t : Valued) (j : ℕ) : ℝ :=
-  d.values c g.out ((t.labelsOf t.term.root).map (fixedAt c g t j))
+  d.values c g.out ((t.labelsOf t.term.root).map (d.select t (t.labelsOf t.term.root) (fixedAt c g t j)))
 
 def size (c : Cert) (g : GOp) (t : Valued) : ℕ :=
   d.ext g (labelWith (axAt c g t) .fixed (t.labelsOf t.term.root))
@@ -464,7 +471,7 @@ def Aligned (c : Cert) (p : Prog) (μ : Model) (hl : d.Live c p) : Prop :=
     oneOf (axAt (inputCut c).body b t) .fixed (inLabels t k) = some f →
     ((d.condition c p μ hl).feature u).dim = d.extent b t f ∧
     (produced c u = false → ∀ j, (μ.feature u).value j =
-      d.input u ((inLabels t k).map fun l => if l = f then j else 0))
+      d.input u ((inLabels t k).map (d.select t (inLabels t k) fun l => if l = f then j else 0)))
 
 end Data
 
@@ -497,7 +504,7 @@ theorem CompileSound.conditioned {c : Cert} {p : Prog} (h : CompileSound c p)
         ∃ t, termOf g = some t ∧ ∀ j,
           (featureOf (inputCut c).body (d.condition c p μ hl) b).value j =
             t.eval (d.env (d.values c) g) (Coord.put (fun _ => 0) (t.labelsOf t.term.root)
-              ((t.labelsOf t.term.root).map (fixedAt c g t j))) := by
+              ((t.labelsOf t.term.root).map (d.select t (t.labelsOf t.term.root) (fixedAt c g t j)))) := by
   refine ⟨h.passes _, fun b hb g hg hs hp => ?_⟩
   obtain ⟨t, ht, _, hv⟩ := h.fixed d g hg
   have hf : (inputCut c).fixed.find? (·.out == g.out) = some g := by

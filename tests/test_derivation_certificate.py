@@ -789,14 +789,32 @@ def _relu_sgd():
     return e
 
 
-def _position_band(layout, kind="rms"):
-    g = Graph()
-    d, n = g.dim("id", base_size=3), g.dim("n", width=1)
-    x = g.input("source", d, encoding=DENSE)
-    x.layout = ("batch", layout, d)
-    over = Reduction.of(g, (Count(Mono(), 2), d), "mix", ((1, 2), 3))
-    x = g.norm(x, "mix", gain=False, over=over, kind=kind)
-    h = g.linear(g.bias(g.linear(x, n, "Z"), "b"), n, "H")
+def _input_chain(*, encoding=DENSE, extent=2, preprocess=False, seq=Mono(), before=None, after=None,
+                 positions=None, kind="rms", after_projection=False):
+    g = Graph(seq=seq)
+    n = g.dim("n", width=1)
+    x = g.input("source", g.dim("id", base_size=extent), encoding=encoding)
+
+    def mix(t):
+        dim, = t.dims
+        over = Reduction.of(g, (Count(Mono(), 2), dim), "mix", ((1, 2), 3))
+        return g.norm(t, "mix", gain=False, over=over, kind=kind)
+
+    if positions is not None:
+        x.layout = ("batch", positions, *x.dims)
+        if not after_projection:
+            x = mix(x)
+    if preprocess:
+        x = g.act(g.bias(g.linear(x, g.dim("hidden"), "U"), "b0"), "tanh")
+    if before is not None:
+        factor, base = before
+        x = g.act(g.scale(x, factor, name="S", base_factor=base), "relu", name="nonlin")
+    z = g.linear(x, n, "Z")
+    if after_projection:
+        z = mix(z)
+    if after is not None:
+        z = g.scale(z, Mono(), name="S", base_factor=after)
+    h = g.linear(g.bias(z, "b"), n, "H")
     g.loss(g.linear(h, g.dim("out", base_size=2), "R"), CROSS_ENTROPY)
     return g
 
@@ -805,7 +823,7 @@ def _position_band(layout, kind="rms"):
 @pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
 def test_a_fixed_position_band_can_feed_a_certified_square_layer(kind):
     """The input statistic reads both positions; the width program sees each normalized feature."""
-    d, (e,) = certificate.emit(lambda: derive_for(_position_band(2, kind), ADAM))
+    d, (e,) = certificate.emit(lambda: derive_for(_input_chain(extent=3, positions=2, kind=kind), ADAM))
     report, = certificate.check([e])
     target = Var("sigma", "H")
     assert d.scales["H"].sigma.get("width") == Fraction(-1, 2)
@@ -818,29 +836,13 @@ def test_a_fixed_position_band_can_feed_a_certified_square_layer(kind):
 
 
 @needs_core
-@pytest.mark.parametrize("layout", [Mono(), 0, Mono.of(width=1)])
-def test_a_growth_rate_is_not_a_positive_physical_position_band(layout):
-    """Even a declared statistic count does not establish a matching physical input box."""
-    _, (e,) = certificate.emit(lambda: derive_for(_position_band(layout), ADAM))
+@pytest.mark.parametrize("layout,projected", [(Mono(), False), (0, False), (Mono.of(width=1), False), (2, True)])
+def test_a_position_band_must_be_bound_stationary_and_before_projection(layout, projected):
+    """The width tape cannot read a different position, even if its length is known."""
+    g = _input_chain(extent=3, positions=layout, after_projection=projected)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check([e])
     _limit_refusal(report, "position")
-
-
-def _input_chain(*, encoding=DENSE, extent=2, preprocess=False, seq=Mono(), before=None, after=None):
-    g = Graph(seq=seq)
-    n = g.dim("n", width=1)
-    x = g.input("source", g.dim("id", base_size=extent), encoding=encoding)
-    if preprocess:
-        x = g.act(g.bias(g.linear(x, g.dim("hidden"), "U"), "b0"), "tanh")
-    if before is not None:
-        factor, base = before
-        x = g.act(g.scale(x, factor, name="S", base_factor=base), "relu", name="nonlin")
-    z = g.linear(x, n, "Z")
-    if after is not None:
-        z = g.scale(z, Mono(), name="S", base_factor=after)
-    h = g.linear(g.bias(z, "b"), n, "H")
-    g.loss(g.linear(h, g.dim("out", base_size=2), "R"), CROSS_ENTROPY)
-    return g
 
 
 @needs_core
@@ -922,11 +924,11 @@ def test_the_compiled_input_column_and_square_instruction_match_torch_execution(
     from tensor_engine.torch_model import GraphModel, Shape
     from tests.lean_runner import check, decode, failure, floats, run_lean_file
 
-    raw = torch.tensor([[[2., 3., -1.]]], dtype=torch.float64)
+    raw = torch.tensor([[[2., 3., -1.], [-3., 1., 5.]]], dtype=torch.float64)
     shape = Shape({"id": raw.shape[-1], "n": 4, "out": 2}, {"width": 1.0}, {})
 
     def execute(**kw):
-        g = _input_chain(extent=raw.shape[-1], **kw)
+        g = _input_chain(extent=raw.shape[-1], positions=raw.shape[1], **kw)
         d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(151)
@@ -941,11 +943,12 @@ def test_the_compiled_input_column_and_square_instruction_match_torch_execution(
     w = m.params[m.key("H", 0)] * m.multiplier("H")
     # Supply the effective Z table and undo the tape's 1/√n scaling for the square draw.
     n, d = z.shape
-    bits = ["H", str(d), str(n), *floats(raw), *floats(z), *floats(n**0.5 * w), "source"]
+    bits = ["H", str(raw.shape[1]), str(d), str(n), *floats(raw), *floats(z), *floats(n**0.5 * w), "source"]
     proc = run_lean_file("../tools/netsor_inputs.lean", " ".join(bits) + "\n" + e.text)
     assert proc.returncode == 0 and not proc.stdout.startswith("error:"), failure(proc)
     check([decode(proc.stdout)], [torch.cat([vals[name][0].flatten() for name in ("nonlin", "Z", "H")])],
           "conditioned input and forward row")
+    torch.testing.assert_close(vals["mix"][0], raw / (raw.square().mean() + 1e-12).sqrt())
     neg, _, switched = execute(before=(Mono(), -1.))
     zero, _, killed = execute(after=0.)
     assert e.bound_digest != neg.bound_digest
