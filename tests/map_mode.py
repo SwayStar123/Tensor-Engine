@@ -99,6 +99,7 @@ _fillers = weakref.WeakKeyDictionary()     # functools wrapper -> union of earli
 _prefix = _Record()     # explicit import-time inputs that may have populated namespace memos
 _owner = None
 _collector = None
+_collecting = False
 _property_fills = {}   # (instance id, attribute) -> (weak owner, value id, producer)
 _import_session = None     # process-wide coverage also sees raw and already-running Python threads
 _overrides = {}           # live explicit assignments are not represented in a plain argument pickle
@@ -190,7 +191,12 @@ def _children(event, args) -> None:
         reader = _reader()
         if _loading:
             _loading[1].complete = False
-        if _loading or (reader and reader != "<none>" and reader[:-3].replace("/", ".") not in MACHINERY):
+        # Outside a fill, distinguish the runner's configuration probes from code that can
+        # leave a value in the snapshot. Off-thread launches need not have a repository frame.
+        namespace = reader and reader.split("/", 1)[0] in ("tests", "tensor_engine")
+        if (_loading or threading.get_ident() != _collector or
+                ((_collecting or namespace) and reader and reader != "<none>" and
+                 reader[:-3].replace("/", ".") not in MACHINERY)):
             _prefix.complete = False
     if _stack:
         record = _stack[-1].record
@@ -294,7 +300,7 @@ def _unwatch_caches():
 
 
 def _tally(*, opening=False, outer=None):
-    """Hold existing wrappers until their last hit is counted. An unexplained miss (e.g. on another
+    """A weak key distinguishes lifetimes without prolonging one. An unexplained miss (e.g. on another
     collection thread) has no reliable history. The opening call itself already counted one miss."""
     counts, pending = {}, []
     for cache, (totals, history, code) in _fillers.items():
@@ -307,7 +313,7 @@ def _tally(*, opening=False, outer=None):
                 pending.append(history)
             else:
                 history.complete = False
-        counts[cache] = totals[0] + info.hits, misses
+        counts[weakref.ref(cache)] = totals[0] + info.hits, misses, history
     if len(pending) > 1:    # same body on different wrappers: cannot identify the opening miss
         for history in pending:
             history.complete = False
@@ -332,15 +338,20 @@ def _pause(bucket):
 def _share(record, before, outer=None):
     """A hit can use any earlier fill. Inside a bucket all newly computed values are covered directly."""
     filled = []
-    for cache, (hits, misses) in _tally().items():
-        old_hits, old_misses = before.get(cache, (0, 0))
-        totals, history, code = _fillers[cache]
+    for ref, (hits, misses, history) in _tally().items():
+        if (cache := ref()) is None:
+            continue
+        old_hits, old_misses, _ = before.get(ref, (0, 0, None))
+        totals, _, code = _fillers[cache]
         if hits > old_hits:
             record.merge(history)
         # The outer miss has already been counted on entry to the wrapped function.
         if misses > old_misses or outer is not None and code is outer and misses > totals[2]:
             totals[2] = misses
             filled.append(history)
+    for ref, (_, _, history) in before.items():
+        if ref() is None:    # its counters disappeared: assume a hit
+            record.merge(history)
     for history in filled:
         history.merge(record)
 
@@ -672,6 +683,12 @@ def pytest_configure(config):
     import tensor_engine
     for module in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
         importlib.import_module(module.name)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection(session):
+    global _collecting
+    _collecting = True
 
 
 @pytest.hookimpl(wrapper=True)

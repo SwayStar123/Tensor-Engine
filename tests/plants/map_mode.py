@@ -328,13 +328,14 @@ def raw_worker(event):
     event.set()
 
 
-def lifetime():
+def lifetime(held=[functools.cache(read)]):
+    wrapper = weakref.ref(held.pop())
     data = Input()
     assert data.pair == [0, 0]
     ref = weakref.ref(data)
     del data
     gc.collect()
-    if ref() is None:
+    if ref() is None and wrapper() is None:
         (read_stamp.REPO / "AGENTS.md").read_text()
 
 
@@ -353,3 +354,12 @@ def child_resident(tmp_path, monkeypatch, data):
     data.path.write_text("changed")
     from_child.cache_clear()
     assert shared(File(data.path)) == b"changed"
+
+
+def populate_from_worker(data):
+    from tests import map_mode
+    assert map_mode._prefix.complete
+    with ThreadPoolExecutor(1) as pool:
+        command = [sys.executable, "-c", "import sys; print(open(sys.argv[1]).read())", str(data.path)]
+        _resident[data] = pool.submit(subprocess.check_output, command).result().strip()
+    assert not map_mode._prefix.complete

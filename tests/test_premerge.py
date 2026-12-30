@@ -215,8 +215,8 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
                                         "def test_hit(tmp_path, monkeypatch): m.collection_hit(tmp_path, monkeypatch, data)\n")
     (suite / "test_child.py").write_text(setup + "assert m.from_child(path) == b'a'\n"
                                        "def test_hit(tmp_path, monkeypatch): m.collection_child(tmp_path, monkeypatch, path)\n")
-    (suite / "test_nested.py").write_text(setup + "data = m.File(path)\nassert m.child_memo(data) == b'a'\n"
-                                        "def test_hit(tmp_path, monkeypatch): m.child_resident(tmp_path, monkeypatch, data)\n")
+    (suite / "test_nested.py").write_text(setup + "data = m.File(path)\nm.populate_from_worker(data)\n"
+                                         "def test_hit(tmp_path, monkeypatch): m.child_resident(tmp_path, monkeypatch, data)\n")
     (suite / "test_lifetime.py").write_text("from tests.plants.map_mode import lifetime as test_lifetime\n")
     (suite / "test_unknown.py").write_text(
         "import functools\nfrom tests import map_mode\n@functools.cache\ndef early(): return True\n"
@@ -262,7 +262,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
             "unknown", "threaded", "scoped", "delegated", "raw", "lifetime")
     units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py" for name in rest]))
     # A child filling an import-time memo makes the whole collection prefix non-transferable.
-    units.update(run("incomplete", [suite / "test_child.py", suite / "test_nested.py"]))
+    units.update(run("incomplete", [suite / "test_nested.py", suite / "test_child.py"]))
     assert "AGENTS.md" in units["test_lifetime.py"]
     assert {"CLAUDE.md", "AGENTS.md"} <= set(units["test_override.py"])
     one, two, three = (units[f"test_{name}.py"] for name in ("one", "two", "three"))
