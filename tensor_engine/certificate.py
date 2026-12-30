@@ -332,13 +332,13 @@ def _count_sources(graph):
                 yield f"position {t.name}[{i}]", scale
     for op in graph.ops:
         out = op.output.name
-        if op.attrs.get("uses") is not None:
+        if op.param is not None:
             yield f"{out} uses", op.attrs["uses"]
         # OpInfo's dimension-valued counts. The reduction domain has its own factors in vs.
         for key, value in op.attrs.items():
             if isinstance(value, Dim) and key != "over":
                 yield f"{out} {key}", value
-        for d in op.attrs.get("targets") or ():
+        for d in primitives.of(op).target_dims(op):
             yield f"{out} target {d.name}", d
         if op.param is not None:
             for d in op.param.group_dims:
