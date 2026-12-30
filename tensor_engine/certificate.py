@@ -690,7 +690,7 @@ def _witness_lines(d, optimizer, rendered: dict, weights: dict) -> list[str]:
         b1, b2 = (Fraction(b) for b in executed["betas"])
         damping = str(eps) if executed.get("eps") is not None else "-"
         lines.append(f"xw {token(name)} {2 ** k} {lr} {damping} {wd} {b1} {b2} {int(executed['gradient_coupled_l2'])} "
-                     f"{entries(x0)} {';'.join(map(entries, grads))} {';'.join(map(entries, xs))}")
+                     f"{x0.shape[0]} {entries(x0)} {';'.join(map(entries, grads))} {';'.join(map(entries, xs))}")
     return lines
 
 
