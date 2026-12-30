@@ -830,3 +830,34 @@ def spellings(tmp_path, monkeypatch):
         assert Path(folder).relative_to(read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads
         Path("added").touch()
         assert scan() == ["added"] and names() == [b"added"]
+
+
+def relative(directory):
+    base = os.open(directory, os.O_RDONLY)
+    try:
+        fd = os.open("value", os.O_RDONLY, dir_fd=base)
+        try:
+            return os.read(fd, 16)
+        finally:
+            os.close(fd)
+    finally:
+        os.close(base)
+
+
+def via_disk(directory):
+    return bytes(disk_cache.payload("fd", "by_fd:relative", (directory,), {"PYTHONPATH": directory}))
+
+
+def dirfd(tmp_path, monkeypatch):
+    import inspect
+    if os.open not in os.supports_dir_fd:
+        return
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    with tempfile.TemporaryDirectory(dir=read_stamp.REPO) as folder:
+        Path(folder, "by_fd.py").write_text("import os\n" + inspect.getsource(relative))
+        direct, built = derive_cache.wrap(relative), derive_cache.wrap(via_disk)
+        for value in (b"before", b"edited"):
+            Path(folder, "value").write_bytes(value)
+            assert direct(folder) == built(folder) == value
+            assert not list(tmp_path.rglob("*.pkl")) and not list(tmp_path.rglob("*.bin"))

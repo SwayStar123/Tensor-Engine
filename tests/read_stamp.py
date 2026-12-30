@@ -86,6 +86,11 @@ def _record(event: str, args: tuple) -> None:
     if not isinstance(path, (str, bytes, os.PathLike)):
         return     # dlopen of the process itself
     path = os.fsdecode(path)
+    if event == "open" and args[1] is None and not os.path.isabs(path) and os.open in os.supports_dir_fd:
+        # The os.open audit event omits dir_fd. Even a plausible path relative to cwd is not evidence.
+        _complete = False
+        sys.audit("tests.read_stamp.uncertain")
+        return
     if event == "subprocess.Popen":
         if os.sep not in path:
             return     # a program found on PATH, a shell command line

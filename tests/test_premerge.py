@@ -205,7 +205,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
                                            f"def test_run(monkeypatch): probe({mode!r}, monkeypatch)\n")
     for case in ("invalidations", "forked", "root_change", "library_reader", "opposite",
                  "replacements", "load_helper", "use_helper", "conflict", "moved_owner", "build_child_errors",
-                 "returned_child", "factory", "factory_before_restore", "aliases", "spellings"):
+                 "returned_child", "factory", "factory_before_restore", "aliases", "spellings", "dirfd"):
         (suite / f"test_{case}.py").write_text(f"from tests.plants.map_mode import {case} as test_{case}\n")
 
     setup = ("from tests.plants import map_mode as m\nfolder = m.tempfile.TemporaryDirectory(dir=m.read_stamp.REPO)\n"
@@ -353,7 +353,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
                              ("by_path", "relative", "machinery", "scope", "before", "after", "opposite", "late_alias", "load_helper", "use_helper", "override")])
     rest = ("spellings", "aliases", "returned_child", "factory_before_restore", "factory", "moved_owner", "replacements", "invalidations", "forked",
             "root_change", "library_reader", "key", "prefix", "resident", "disk", "import", "unknown", "threaded",
-            "scoped", "delegated", "raw", "lifetime", "retain", "conflict", "build_child_errors", "patch", "unpatched")
+            "scoped", "delegated", "raw", "lifetime", "dirfd", "retain", "conflict", "build_child_errors", "patch", "unpatched")
     units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py" for name in rest]))
     # A child filling an import-time memo makes the whole collection prefix non-transferable.
     units.update(run("incomplete", [suite / f"test_{case}.py" for case in ("nested", "raw_alias", "child", "failure")]))
@@ -364,6 +364,8 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     assert "test_machinery.py::test_a" in units and "test_machinery.py::test_b" in units
     assert "test_patch.py::test_a" in units and "test_patch.py::test_b" in units
     assert "*" in units["test_build_child_errors.py"]
+    if os.open in os.supports_dir_fd:
+        assert "*" in units["test_dirfd.py"]
     assert "*" in units["test_factory_before_restore.py"]
     assert "*" in units["test_factory.py"]
     assert "AGENTS.md" in units["test_lifetime.py"]
