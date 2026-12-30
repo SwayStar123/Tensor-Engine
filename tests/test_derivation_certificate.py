@@ -2137,11 +2137,11 @@ def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error()
                for k, v in report.verdicts.items())
 
 
-def _heads_split() -> Graph:
+def _heads_split(head_dim_size=None) -> Graph:
     """Attention whose q and k are split into heads (a reshape) and rotated (rope) before the scores."""
     g = Graph(seq=Mono.of(seq=1))
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim", base_size=head_dim_size)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     q, k = (g.rope(g.reshape(g.linear(h, d, f"W_{c}"), (heads, head_dim), f"{c}_heads"), f"{c}_rope", over=head_dim)
             for c in "qk")
@@ -2151,17 +2151,17 @@ def _heads_split() -> Graph:
     return g
 
 
-@cache
-def _heads_split_emitted() -> list:
-    return certificate.emit(lambda: derive_for(_heads_split(), ADAM))[1]
-
-
 @needs_core
-def test_split_rotated_scores_read_clt_by_slices():
+@pytest.mark.parametrize("size", [None, 6])
+def test_split_rotated_scores_read_clt_by_slices(size):
     """`Slices`: W_q's row slices pass the head split (a regroup) and rope (pairs), so the scores' head_dim sum is
     a sum of orthogonal pairs, read CLT (the carries are the core's, `Core/SliceParity.lean`)."""
-    report = certificate.check(_heads_split_emitted())[0]
-    assert not any("contract reads init coherence" in v for v in report.rejected.values())
+    _, emitted = certificate.emit(lambda: derive_for(_heads_split(size), ADAM))
+    reports = certificate.check(emitted)
+    assert not any("contract reads init coherence" in v for v in reports[0].rejected.values())
+    width, = (r for e, r in zip(emitted, reports) if "axis width" in e.text.splitlines())
+    # Only a declared head dimension determines the number of planes; the position VJP is still outside this law.
+    _limit_refusal(width, "unknown size" if size is None else "q_rope: a sum over position")
 
 
 _NON_LAZY = "stated " + quote("non-lazy tensor at ", safe="")     # a stated non-lazy member's line
