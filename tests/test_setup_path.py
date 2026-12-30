@@ -17,6 +17,7 @@ from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.parameterization import (MultiplierFree, PastCrossover, UnitInit, coefficient_premises,
                                             factor_branches)
+from tensor_engine.setup_runtime import applied
 from tests.setup_cases import CASES, rules_case, derived_case, traced_case
 
 BETAS = (0.9, 0.99)
@@ -551,10 +552,11 @@ V = 32
 
 class _TiedLM(nn.Module):
     """A tied decoder with its default bias (the PyTorch word-language-model tying); ``nested``: the head inside a
-    ModuleDict, so its FX node name (``dec_head``) is not its module path."""
+    ModuleDict, so its FX node name (``dec_head``) is not its module path; ``twice``: the head called twice."""
 
-    def __init__(self, width, nested=False):
+    def __init__(self, width, nested=False, twice=False):
         super().__init__()
+        self.twice = twice
         self.embed, self.fc = nn.Embedding(V, width), nn.Linear(width, width)
         head = nn.Linear(width, V, bias=not nested)
         self.dec = nn.ModuleDict({"head": head}) if nested else None
@@ -562,12 +564,13 @@ class _TiedLM(nn.Module):
         head.weight = self.embed.weight
 
     def forward(self, idx):
-        return (self.dec["head"] if self.dec is not None else self.lm_head)(torch.tanh(self.fc(self.embed(idx))))
+        head, h = self.dec["head"] if self.dec is not None else self.lm_head, self.embed(idx)
+        return head(torch.tanh(self.fc(h))) + (head(h) if self.twice else 0)
 
 
 @functools.cache
-def _tied_lm(nested):
-    traced = trace(lambda width: _TiedLM(width, nested), lambda m: (torch.randint(0, V, (4, 6)),), (32, 64),
+def _tied_lm(nested, twice=False):
+    traced = trace(lambda width: _TiedLM(width, nested, twice), lambda m: (torch.randint(0, V, (4, 6)),), (32, 64),
                    {"idx": "BT"}, free={"dec.head" if nested else "lm_head": ("width",)}, objective=CROSS_ENTROPY)
     d = derive_for(traced.graph, ADAM)
     return traced, d, parameterize(d, ADAM)
@@ -591,6 +594,17 @@ def test_a_free_factor_multiplies_the_tied_use_and_not_the_bias_after_it(generat
     with torch.no_grad():
         model.lm_head.bias.fill_(1.0)
         torch.testing.assert_close(model.lm_head(h), factor * h @ model.embed.weight.T + 1.0)
+
+
+def test_a_free_module_called_twice_executes_its_factor_once():
+    """Each call of a tied head has its free scale; the one parameter multiplier executes the factor once, not their
+    product (review 2026-12-30)."""
+    traced, d, rules = _tied_lm(False, twice=True)
+    model, scale = _TiedLM(256, twice=True), {"width": 256}
+    traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d))
+    factors = {factor.value(traced.ratios(scale)) for factor in d.factors.values()}
+    assert len(d.factors) == 2 and factors == {32 / 256}
+    assert applied(model).parameter_multipliers["lm_head.weight"] == 32 / 256
 
 
 def test_a_nested_free_module_is_set_up_by_its_module_path():

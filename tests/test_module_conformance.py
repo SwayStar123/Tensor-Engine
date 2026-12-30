@@ -689,14 +689,12 @@ def test_a_trace_baking_in_a_parameter_value_is_not_carried(name):
 
 
 class Direct(nn.Module):
-    """Two maps, the first with a setup multiplier, a weight fetched directly (`F.linear`), a gain read in training mode
-    only and an unused parameter."""
+    """Two maps, a weight fetched directly (`F.linear`), a gain read in training mode only and an unused parameter."""
 
     def __init__(self):
         super().__init__()
         self.a, self.b = nn.Linear(16, 16, bias=False), nn.Linear(16, 16, bias=False)
         self.w, self.unused, self.boost = nn.Parameter(torch.randn(16, 16)), nn.Parameter(torch.zeros(4)), 1.0
-        parametrize.register_parametrization(self.a, "weight", Scale(1.0, 0))
 
     def forward(self, x):
         h = F.linear(self.b(self.a(x)), self.w)
@@ -712,7 +710,7 @@ def _restride(model):
 
 
 def _hook(model):
-    model.a.parametrizations.weight[0].value = 2.0
+    parametrize.register_parametrization(model.a, "weight", Scale(2.0, 0))
 
 
 DIRECT_EDITS = {"tie": _tie, "requires_grad": lambda model: model.w.requires_grad_(False), "stride": _restride,

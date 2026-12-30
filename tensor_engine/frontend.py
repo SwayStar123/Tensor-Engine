@@ -113,7 +113,7 @@ from .sde import B
 from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_members, routes_experts
 from . import setup_runtime
 from .setup_plan import Groups, Multipliers, setup_plan
-from .markers import marker_value
+from .markers import marker_value, scope_markers
 from .setup_runtime import APPLIED, is_setup, original_parameter_name, parameters, unique
 from .torch_bridge import param_groups
 
@@ -154,9 +154,9 @@ def _expression(value) -> str:
 
 
 def multiplier(x: torch.Tensor, name: str) -> torch.Tensor:
-    """Mark a multiplier for the engine to derive: identity outside a model `Traced.apply_multipliers` set up, inside
-    one its derived value there (`markers.marker_value`). It is one graph node under FX tracing, however the
-    caller references it, and under Dynamo export."""
+    """Mark a multiplier for the engine to derive: identity outside a model `Traced.apply_multipliers` set up, within
+    one of its modules' calls its derived value there (`markers.marker_value`). It is one graph node under FX tracing,
+    however the caller references it, and under Dynamo export."""
     if isinstance(x, fx.Proxy):
         return x.tracer.create_proxy("call_function", multiplier, (x, name), {})
     value = marker_value(name)
@@ -1545,8 +1545,13 @@ class Traced:
         """
         spec = Multipliers(dict(factors or {}), branches, derivation, seq_len)
         plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, multipliers=spec)
-        setup_runtime.apply_multipliers(model, plan.shapes, plan.parameter_multipliers, plan.writes, plan.multipliers,
-                                        (spec, dict(rules), dict(scale), InitLaw(init_law)))
+        def apply():
+            setup_runtime.apply_multipliers(model, plan.shapes, plan.parameter_multipliers, plan.writes,
+                                            plan.multipliers, (spec, dict(rules), dict(scale), InitLaw(init_law)))
+        if plan.multipliers:
+            scope_markers(model, apply)
+        else:
+            apply()
 
     def numeric_writes(self, model: nn.Module, values: Mapping[tuple[str, str], float]) -> tuple[tuple, ...]:
         """Where setup writes each numeric constant the forward holds at its traced value, ``values``: (op,

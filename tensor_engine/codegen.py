@@ -3,7 +3,7 @@
 `generate` computes a traced model's `setup_plan.SetupPlan` at a target scale (its init, the marker multipliers, the
 parameter multipliers with the ``free`` factors in them, the parameter shapes, the numeric op constants and the param
 groups) and `Generated.source()` renders it with `setup_runtime`'s own source, the code `frontend.Traced` runs, so a
-training script needs no engine import:
+training script imports the engine only where its model marks multipliers:
 
     from tensor_engine.codegen import generate
     code = generate(traced, model, rules, scale={"width": 1024}, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
@@ -75,7 +75,13 @@ def optimizer(model):
 def apply_multipliers(model):
     """Apply parameter multipliers, write the numeric constants and scope the marker values to the model's forward,
     once, before init_/param_groups (which refuse a model without them where there are any)."""
-    _apply(model, SHAPES, PARAMETER_MULTIPLIERS, NUMERIC_WRITES, MULTIPLIERS)
+    def apply():
+        _apply(model, SHAPES, PARAMETER_MULTIPLIERS, NUMERIC_WRITES, MULTIPLIERS)
+    if MULTIPLIERS:     # read by the engine's `multiplier`, which the model imports, so scoped by the engine
+        from tensor_engine.markers import scope_markers
+        scope_markers(model, apply)
+    else:
+        apply()
 '''
 
 
@@ -99,7 +105,7 @@ class Generated:
     stated: tuple[Stated, ...] = ()
 
     def source(self) -> str:
-        """A standalone Python module (imports torch; `tensor_engine.frontend` only to write `multiplier` markers)
+        """A standalone Python module (imports torch; `tensor_engine.markers` only to scope `multiplier` markers)
         applying this setup with `setup_runtime`'s code."""
         def block(items):
             return "".join(f"    {item!r},\n" for item in items)

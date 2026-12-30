@@ -164,9 +164,9 @@ def param_groups(model, groups, shapes):
 
 def apply_multipliers(model, shapes, parameter_multipliers, writes, markers, inputs=None):
     """Register each parameter use's multiplier (a `Scale` parametrization, by original name; a free factor is its tied
-    use's), write each numeric constant of ``writes`` ((module path, attribute, traced value, value)) and scope the
-    ``markers``' values to the model's forward (`markers.MarkerScope`), once: a model already set up is refused before
-    any change. ``inputs``: recorded in its `Applied`.
+    use's) and write each numeric constant of ``writes`` ((module path, attribute, traced value, value)), once: a model
+    already set up is refused before any change. ``markers`` and ``inputs`` are recorded in its `Applied`, the markers'
+    values for `markers.scope_markers`.
 
     Parametrization renames state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``;
     save and load checkpoints in the same parametrization state."""
@@ -197,10 +197,4 @@ def apply_multipliers(model, shapes, parameter_multipliers, writes, markers, inp
         torch.nn.utils.parametrize.register_parametrization(module, attribute, Scale(value, position))
     for path, name, _, value in writes:
         setattr(modules[path], name, value)
-    if markers:     # read by the engine's `multiplier`, so scoped by the engine's own module, which the model imports
-        from tensor_engine.markers import MarkerScope
-        values = dict(markers)
-        for module in model.modules():
-            module.register_forward_pre_hook(MarkerScope(values, True))
-            module.register_forward_hook(MarkerScope(values, False), always_call=True)
     setattr(model, APPLIED, Applied(parameter_multipliers, markers, writes, inputs))

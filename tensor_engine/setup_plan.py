@@ -202,15 +202,20 @@ def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_la
         require_factor_branch(spec.branches, list(factors), ratios, confirmed)
     multiplied = traced.parameter_multipliers(model, rules, ratios, spec.derivation, spec.seq_len, init_law, confirmed)
     values = {name: moved(factors[name], ratios, name) for name in (*markers, *free)}
+    calls = {}      # a free module's tied use -> its free scales: one per call of the module
     for name in free:
-        uses = [torch_name for torch_name in parameters(model)
-                if traced._unstacked_name(torch_name) == traced.use_names[name]]
+        calls.setdefault(traced.use_names[name], []).append(name)
+    for use_name, names in calls.items():
+        if len(factor := {values[name] for name in names}) > 1:
+            raise ValueError(f"free scales {names} call one tied use {use_name} with factors {sorted(factor)}: its "
+                             "one parameter multiplier executes a single factor")
+        uses = [torch_name for torch_name in parameters(model) if traced._unstacked_name(torch_name) == use_name]
         if not uses:
-            raise ValueError(f"{name}: its tied use {traced.use_names[name]} is no parameter attribute of the free "
-                             "module, where its factor would be registered: tie the weight as the module's own "
-                             "attribute (module.weight = embedding.weight)")
+            raise ValueError(f"{names[0]}: its tied use {use_name} is no parameter attribute of the free module, "
+                             "where its factor would be registered: tie the weight as the module's own attribute "
+                             "(module.weight = embedding.weight)")
         for use in uses:
-            value = multiplied.pop(use, 1.0) * values[name]
+            value = multiplied.pop(use, 1.0) * values[names[0]]
             if value != 1:
                 traced.check_multiplier(use, value)
                 multiplied[use] = value

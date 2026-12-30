@@ -1,6 +1,5 @@
-"""`frontend.multiplier` markers' values, scoped to the set-up model whose forward runs
-(`setup_runtime.apply_multipliers` registers a `MarkerScope` on each of its modules): one model's setup never changes
-another's forward."""
+"""`frontend.multiplier` markers' values, scoped to the set-up model whose forward runs (`scope_markers` registers a
+`MarkerScope` on each of its modules): one model's setup never changes another's forward."""
 import threading
 from contextlib import contextmanager
 
@@ -25,9 +24,24 @@ class MarkerScope:
             tables.pop()
 
 
+def scope_markers(model, apply) -> None:
+    """Run ``apply()`` (`setup_runtime.apply_multipliers` on ``model``), then scope the marker values it recorded to
+    ``model``'s modules' calls; a module another set-up model's markers run in is refused before either."""
+    if shared := [path for path, module in model.named_modules() if any(
+            isinstance(hook, MarkerScope) for hook in module._forward_pre_hooks.values())]:
+        raise ValueError(f"modules {shared} already run another set-up model's markers: a module shared by two set-up "
+                         "models would read the last one's values in both")
+    apply()
+    values = dict(applied(model).markers)
+    for module in model.modules():
+        module.register_forward_pre_hook(MarkerScope(values, True))
+        module.register_forward_hook(MarkerScope(values, False), always_call=True)
+
+
 def marker_value(name):
     """Marker ``name``'s value in the innermost set-up model running (`MarkerScope`); 1.0 for a marker its plan does
-    not move (one no loss reaches); None outside every set-up model."""
+    not move (one no loss reaches); None (identity) outside every set-up model's module call, as is code a set-up model
+    runs outside its modules' calls (its forward called directly, a checkpointed plain function)."""
     tables = _SCOPES.__dict__.get("tables")
     return tables[-1].get(name, 1.0) if tables else None
 

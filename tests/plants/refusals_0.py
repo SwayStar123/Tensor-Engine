@@ -826,15 +826,17 @@ class _ForeignDecoder(nn.Module):
 
 
 class _ForeignTied(nn.Module):
-    def __init__(self, width, own=False):
+    def __init__(self, width, own=False, twice=False):
         super().__init__()
+        self.twice = twice
         self.embed, self.fc = nn.Embedding(32, width), nn.Linear(width, width)
         self.dec = nn.Linear(width, 32, bias=False) if own else _ForeignDecoder(self.embed)
         if own:
             self.dec.weight = self.embed.weight
 
     def forward(self, idx):
-        return self.dec(torch.tanh(self.fc(self.embed(idx))))
+        h = self.embed(idx)
+        return self.dec(torch.tanh(self.fc(h))) + (self.dec(h) if self.twice else 0)
 
 
 def _foreign_use(own: bool):
@@ -846,11 +848,32 @@ def _foreign_use(own: bool):
                                     branches=factor_branches(d))
 
 
+def _twice_called(apart: bool):
+    """The tied decoder called twice, its two free scales given their derived factor (or the second one 1)."""
+    traced = trace(lambda width: _ForeignTied(width, True, True), lambda m: (torch.randint(0, 32, (4, 6)),),
+                   (32, 64), {"idx": "BT"}, free={"dec": ("width",)}, objective=CROSS_ENTROPY, check=False)
+    d = derive_for(traced.graph, ADAM)
+    factors = dict(d.factors) | ({max(d.factors): Mono()} if apart else {})
+    return traced.apply_multipliers(_ForeignTied(64, True, True), parameterize(d, ADAM), {"width": 64}, factors,
+                                    branches=factor_branches(d))
+
+
 def _marked_applied(missing: bool):
     """The marked MLP set up with (or without) its marker's derived factor."""
     traced, d = _marked()
     return traced.apply_multipliers(_Marked(64), parameterize(d, ADAM), SCALE, {} if missing else d.factors,
                                     branches=factor_branches(d))
+
+
+def _shared_scope(shared: bool):
+    """Two marked MLPs set up, the second holding the first's parameterless module (``shared``) or its own."""
+    traced, d = _marked()
+    first, second = _Marked(64), _Marked(64)
+    first.extra, second.extra = nn.Identity(), nn.Identity()
+    for model in (first, second):
+        if shared:
+            second.extra = first.extra
+        traced.apply_multipliers(model, parameterize(d, ADAM), SCALE, d.factors, branches=factor_branches(d))
 
 
 class _Apart(dict):
@@ -1166,7 +1189,8 @@ PLANTS = {
     "tensor_engine.setup_plan:_multipliers": (
         *guards(_applied, (), [({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError),
         Plant(_unbranched, _applied, raises=ValueError), *guards(_marked_applied, (False,), [(True,)]),
-        *guards(_foreign_use, (True,), [(False,)])),
+        *guards(_foreign_use, (True,), [(False,)]), *guards(_twice_called, (False,), [(True,)])),
+    "tensor_engine.markers:scope_markers": guards(_shared_scope, (False,), [(True,)]),
     "tensor_engine.frontend:Traced.unit_factors": (
         Plant(lambda: _unit_factors(derivation=False), _unit_factors, raises=ValueError),
         *_faults((lambda: _unit_factors("twice", apart=True, unmapped=True),

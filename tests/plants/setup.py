@@ -20,7 +20,8 @@ from tensor_engine.rules_data import _load_stock, _load_update
 from tensor_engine.codegen import generate
 from tensor_engine.setup_runtime import apply_multipliers, init_, orthogonal_, parameters, require_applied
 from tensor_engine.setup_runtime import param_groups as param_groups_of
-from tensor_engine.torch_bridge import param_groups
+from tensor_engine.model_zoo.models import mlp
+from tensor_engine.torch_bridge import _stored_counts, param_groups
 from tests.plants import Plant, guards
 from tests.plants.render import _alias_generated, _generated, _marked
 from tests.cached import cache
@@ -251,6 +252,11 @@ def _read_back(module: nn.Module):
 NOT_CHECKS = {"tensor_engine.calculus:stock_class": "the torch.optim class executing a step, or None: decides nothing",
               "tensor_engine.calculus:stock_of": "`stock_class` of an update's data: decides nothing"}
 
+
+def _counted(shape: tuple, sizes: dict | None):
+    """A (hidden, hidden) weight's storage counts, stored as ``shape`` and built at ``sizes``."""
+    return _stored_counts("W_h1", mlp().params["W_h1"], shape, False, sizes)
+
 PLANTS = {
     "tensor_engine.setup_runtime:init_": guards(_initialised, (1.0,), [(0.0,)]),
     "tensor_engine.setup_runtime:parameters": guards(_listed, (False,), [(True,)]),
@@ -279,6 +285,8 @@ PLANTS = {
         _depth_eps, (lambda width, depth: 1e-6 / depth,),
         [(lambda width, depth: 1e-6 * (1 + depth),), (lambda width, depth: 1e-6 * (2 - depth),),
          (lambda width, depth: 1e-6, _RuntimeEps)], raises=FrontendError),
+    "tensor_engine.torch_bridge:_stored_counts": guards(
+        _counted, ((4, 4, 1), {"hidden": 4}), [((4, 4, 1), None), ((2, 8, 1), {"hidden": 4})]),
     "tensor_engine.torch_bridge:_stock": guards(
         _stock, (ADAM, 0.1), {(LION,): UnsupportedMeasurementError, (SGD, 0.1): UnsupportedMeasurementError,
                               (ADAM, None, "Adam"): ValueError, (ADAM, None, "SGD", ADAM): ValueError,
