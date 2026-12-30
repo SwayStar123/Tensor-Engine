@@ -81,7 +81,11 @@ def test_a_nonlinear_write_cannot_move_across_the_position_loop():
         w = t.co("sub", b, t.co("sigmoid", a))
         return t.co("add", w, s), t.co("add", s, w)
 
-    rec = t.recurrence((x, y), (t.B, *x.labels[2:]), x.labels, Mono(), step, "memory")
+    state = (t.B, *x.labels[2:])
+    single = t.recurrence((x,), state, x.labels, Mono(), lambda s, a: step(s, a, a), "memory")
+    with pytest.raises(DerivationError, match="transition"):
+        graph.define(t.Defn(single), inputs, "single")
+    rec = t.recurrence((x, y), state, x.labels, Mono(), step, "memory")
     with pytest.raises(DerivationError, match="transition"):
         graph.define(t.Defn(rec), inputs, "cancel")
     assert not graph.ops
@@ -149,6 +153,56 @@ def test_a_translation_preserves_recurrent_rounding_in_both_directions():
         interpret(source, None, [empty], None, None)
     with pytest.raises(DerivationError, match="nonempty"):
         liveness(model, inputs={"x": empty.double()})
+
+
+def _ordered(graph, h, name):
+    labels = t.B, t.P, *t.features(h.dims)
+
+    def step(s, x):
+        y = t.co("add", x, s)
+        return y, y
+
+    rec = t.recurrence((t.Input(labels, 0),), (t.B, *labels[2:]), labels, Mono(), step, "memory")
+    return graph.define(t.Defn(rec), [h], name)
+
+
+def test_ordered_prefixes_preserve_the_symmetric_exponents_of_two_coupled_arms():
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.objectives import CROSS_ENTROPY
+
+    def coefficients(scan, reverse=False):
+        g = Graph()
+        d, k = g.dim("d", width=1), g.dim("k")
+        h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (k, d), "A")
+        u, w = [scan(g, g.linear(h, (k, d), n), "prefix" + n) for n in ("U", "W")]
+        a, b = (w, u) if reverse else (u, w)
+        y = g.contract(a, b, over=d, name="s")
+        g.loss(g.linear(g.add(a, b, "sum"), k, "S"), CROSS_ENTROPY)
+        g.loss(y, CROSS_ENTROPY)
+        rules = parameterize(derive_for(g, ADAM), ADAM)
+        return [(rules[n].init_std, rules[n].lr) for n in ("U", "W")]
+
+    reference = coefficients(lambda g, x, n: g.scan(x, n, "sum", 1))
+    assert reference[0] == reference[1]
+    assert coefficients(_ordered) == coefficients(_ordered, True) == reference
+
+
+def test_ordered_prefix_slots_survive_splitting_a_reused_width():
+    import torch
+    from tensor_engine import SGD, derive_for, parameterize
+    from tensor_engine.tp.program import LimitModel
+    from tests.tp_checks import series_at
+
+    g = Graph()
+    d = g.dim("d", width=1, base_size=2)
+    x = g.linear(g.input("x", g.dim("in", base_size=3)), d, "A")
+    h = g.linear(x, d, "W")
+    y = _ordered(g, h, "prefix")
+    g.loss(g.linear(y, g.dim("out", base_size=3), "B"))
+    result = derive_for(g, SGD)
+    model = LimitModel(g, result, parameterize(result, SGD), SGD, {"in": 3, "d": 2, "out": 3}, virtual=2, sample=8)
+    values = model.forward(torch.tensor([[0, 1, 2]]))
+    torch.testing.assert_close(series_at(values["prefix", 0].value, 1), series_at(values["W", 0].value, 1).cumsum(1))
 
 
 def test_reverse_scan_is_not_a_forward_prefix():

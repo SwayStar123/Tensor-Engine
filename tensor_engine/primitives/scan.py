@@ -1,6 +1,7 @@
 """Causal prefix scans along one physical axis of fixed extent: a prefix sum (cumsum) and a prefix product (cumprod)."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from fractions import Fraction
 
 from ..objectives import CROSS_ENTROPY
@@ -42,9 +43,24 @@ GROWING_PRODUCT = ("a product of a growing number of O(1) factors is no power la
                    "constrained (e.g. decays in (0, 1]), which no rule states")
 
 
-def _bind(program, fn, axis, labels, *, template=False):
-    """Check the ordered program against the scan rule, rebinding its slots without merging nodes."""
-    from dataclasses import replace
+@dataclass(frozen=True)
+class _Ordered:
+    """Dimension-free slot references survive graph comparison and index-space substitution."""
+    instructions: tuple[tuple[str, tuple[int, ...]], ...]
+
+    @classmethod
+    def encode(cls, rec):
+        slots = {slot: i for i, slot in enumerate((rec.state, *rec.at))}
+        nodes = dict.fromkeys((rec.next, rec.out))
+        return cls(tuple((node.fn, tuple(slots[x] for x in node.args)) for node in nodes))
+
+    def step(self, *slots):
+        results = [term.co(fn, *(slots[i] for i in args)) for fn, args in self.instructions]
+        return results[0], results[-1]
+
+
+def _check(program, fn, axis, labels):
+    """Certify the supplied program before registration and its bound instance before execution."""
     from .. import core
     from ..defn.correspondence import _axis
     from ..defn.scan import translation
@@ -58,20 +74,6 @@ def _bind(program, fn, axis, labels, *, template=False):
     port, = program.args
     if type(port) is not term.Input or port.index != 0 or port.one_hot or translation(program) != axis:
         raise DerivationError("ordered scan requires a verified translation by its input")
-
-    def step(state, write):
-        at, = program.at
-        bound = {program.state: state, at: write}
-        for node in (program.next, program.out):
-            if node not in bound:
-                bound[node] = term.co(node.fn, *(bound[x] for x in node.args))
-        return bound[program.next], bound[program.out]
-
-    # Graph.along remaps physical counts, so never freeze them in a stored program.
-    if template:
-        labels = tuple(replace(l, count=None) if l.sort == term.POSITION else l for l in labels)
-    row = labels[:axis] + labels[axis + 1:]
-    return term.recurrence((term.Input(labels, 0),), row, labels, ONE, step, "prefix")
 
 
 class Scan(Primitive):
@@ -111,7 +113,8 @@ class Scan(Primitive):
             raise DerivationError(f"{name}: cum{fn} along {along}: {why}")
         if program is not None:
             labels = term.laid_out(x, term.features(x.dims), layout=layout, counted=True)
-            program = _bind(program, fn, axis, labels, template=True)
+            _check(program, fn, axis, labels)
+            program = _Ordered.encode(program)
         return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over, program=program)
 
     def entry_tail(self, op, tails):
@@ -159,8 +162,11 @@ class Scan(Primitive):
         labels = term.laid_out(op.inputs[0], term.features(op.inputs[0].dims), layout=op.inputs[0].physical_layout, counted=True)
         if (program := op.attrs["program"]) is not None:
             from ..defn.run import interpret
-            rec = _bind(program, fn, axis, labels)
-
+            if type(program) is not _Ordered:
+                raise DerivationError("ordered scan requires a checked slot program")
+            row = labels[:axis] + labels[axis + 1:]
+            rec = term.recurrence((term.Input(labels, 0),), row, labels, ONE, program.step, "prefix")
+            _check(rec, fn, axis, labels)
             return term.Defn(rec, lambda xs, w, ctx: interpret(term.Defn(rec), op, xs, w, ctx))
         source = labels[axis]
         row = term.Label("row", source.sort, source.dim, extent=source)
