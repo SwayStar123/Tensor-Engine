@@ -434,6 +434,10 @@ def _run(op, xs, ctx):
     if "position_index" in op.attrs:
         axis, index = position_pick(op.attrs)
         kept = [slice(None)] * value.ndim
+        # Tensor slicing rejects negative strides. Materialize the same
+        # addressed range as the Gat interpreter for this case.
+        if isinstance(index, slice) and index.step is not None and index.step < 0:
+            index = list(range(value.shape[axis])[index])
         kept[axis] = index
         value = value[tuple(kept)]
     if "position_index" in op.attrs or select:
@@ -578,14 +582,15 @@ class Reshape(Gather, Primitive):
             if index is not None and not isinstance(index, slice):
                 array = np.asarray(index)
                 seq = isinstance(index, (list, tuple))
-                if array.dtype == bool or seq and any(isinstance(k, (bool, np.bool_)) for k in index):
-                    raise ValueError(f"{name}: a boolean position index; a mask enters as the table of the positions it "
-                                     "keeps, checked against the axis extent (`frontend._mask_positions`)")
+                if array.dtype in (bool, np.uint8) or seq and any(isinstance(k, (bool, np.bool_)) for k in index):
+                    raise ValueError(f"{name}: a boolean or byte position index; a mask enters as the table of the "
+                                     "positions it keeps, checked against the axis extent (`frontend._mask_positions`)")
                 if not isinstance(index, Integral):
-                    table = index if seq else array.tolist()
-                    if array.ndim != 1 or not term.index_vector(table):
+                    # Validate typed vectors before tolist() can lose rank or dtype.
+                    valid = term.index_vector(index) if seq else array.dtype in (np.int32, np.int64)
+                    if array.ndim != 1 or not valid:
                         raise ValueError(f"{name}: gather needs a one-dimensional integer table")
-                    index = tuple(table) if isinstance(index, tuple) else list(table)
+                    index = index[:] if seq else array.tolist()
             attrs["position_index"] = position_index[0], index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
