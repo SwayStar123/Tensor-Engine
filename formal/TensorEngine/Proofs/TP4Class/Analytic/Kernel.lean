@@ -1148,7 +1148,7 @@ private lemma initial_bp_pair_encoding (hk : 0 < k) (hφ : Smooth N.act) (hi : N
         Integrable (fun x : Fin (d + 1 + S.H) → ℝ => x a * x b) (stdPi _) :=
       GenX.integrable_mul_plx (GenX.plx_coord a) (GenX.plx_coord b)
     have h := Gram.integral_sum_mul_sum ((L * C) i) ((M * C) j)
-      (fun a x => x a) (fun b x => x b) hint
+      (fun a (x : Fin (d + 1 + S.H) → ℝ) => x a) (fun b x => x b) hint
     simpa only [Matrix.mulVec, dotProduct, integral_coord_mul, mul_ite, mul_one, mul_zero,
       Finset.sum_ite_eq, Finset.mem_univ, if_true, Matrix.mul_apply, Matrix.transpose_apply] using h
   have source (L M : Matrix (Fin 2) (Fin (d + 1 + S.H)) ℝ) (i j : Fin 2) :
