@@ -1051,6 +1051,14 @@ class Primitive:
         ops with a parameter define it."""
         return semantics.param_activation(self._rules(op), op, xs, a, factor)
 
+    def conditional(self, op: Op) -> bool:
+        return not (self.runs_rule_set("forward") and self.runs_rule_set("delta")) or self._rules(op).conditional
+
+    def variant_domain(self, op: Op, scales, shared: bool) -> bool:
+        grown = scales is not None and scales.sigma is not None and scales.grown is not None
+        return (not self.runs_rule_set("forward") or grown and not self.runs_rule_set("delta")
+                or self._rules(op).variant_domain(grown, shared))
+
     def _rules(self, op):
         declared = self.rule_set
         if declared is None:
@@ -1433,6 +1441,11 @@ class Primitive:
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
         those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
         raise NotImplementedError(f"{self.kind}: dependence")
+
+    def target_dims(self, op: Op) -> tuple[Dim, ...]:
+        """The dims its output is indexed by besides the ones it sums over (a mix's targets).
+        Top: none, no op counts a target beyond its own dims."""
+        return ()
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
@@ -2357,7 +2370,7 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Scale = ONE,
     training (over all the terms when there are fewer), over every term at init (claims.EQUICORRELATED_SUM). ``spans``,
     per statistic: the hard uses the parameter multiplies at once (a gain's statistic slots), which the hard count, not
     the nonzero share, must cover."""
-    uses = op.attrs.get("uses", ONE)
+    uses = op.attrs["uses"]
     if not effective.le(uses):
         raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
                          "uses (the per-step positions) as well as its positions")

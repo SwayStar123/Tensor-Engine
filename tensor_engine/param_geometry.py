@@ -37,7 +37,8 @@ from itertools import groupby
 
 from . import core
 from .assumptions import DENSE_GRADIENT_SUPPORT, DISTINCT_POSITIONS, FIXED_ID_LAW, UNIFORM_GROWTH, Stated, beside
-from .errors import DerivationError
+from .defn import memo as structural
+from .errors import DerivationError, UnlinkedAxes
 from .exponents import ONE, Mono, freed, is_mono, sweeping
 from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, batch_factor, total_size, use_batch
 from .unit_ball import UnitBall
@@ -112,7 +113,7 @@ PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 def sequence_uses(op) -> Mono:
     """A use's hard count per example: its ``uses`` (positions x broadcast copies) without its batch factor
     (`graph.use_batch`)."""
-    return op.attrs.get("uses", ONE) - use_batch(op)
+    return op.attrs["uses"] - use_batch(op)
 
 
 def lookup_ids(t) -> Mono:
@@ -126,25 +127,143 @@ def step_uses(op, graph) -> tuple[Mono, int | None]:
     return graph.batch + sequence_uses(op), step_count(graph, graph.base_uses.get(op.output.name), op.output.name)
 
 
-def step_positions(graph) -> frozenset[str] | None:
-    """The axes the run's tokens per optimizer step grow along: every op's per-step uses (`step_uses`) without the
-    feature dims a parameter is broadcast over (`Graph._parameter_uses` counts them), the graph's positions and
-    sequence. A property of the run, not of one parameter (a head after pooling sees fewer). A broadcast dim growing
-    along no axis data is laid out along (heads a linear makes) carries no tokens; None, undecided, where it grows
-    along such an axis (`_data_dims`: patches, or a dim a token mixing writes) not declared a token axis, or a use
-    count is not one scale."""
-    tokens, broadcast = set(graph.positions.axes | graph.counts.seq.axes), set()
+PAIRED_FEATURES = Stated(
+    "paired feature budget",
+    "The trainer excludes every coordinate shared only across paired feature maps from its token budget, "
+    "even for singleton attention acting as the identity. If any count as tokens, supply both builds' step counts.")
+
+
+@structural.dependent
+def _links(op):
+    from .primitives import of
+    from .primitives.base import linked_slots
+    return linked_slots(op, of(op).axis_links(op))
+
+
+@structural.scope()
+def step_positions(graph, *, stated: list[Stated] | None = None) -> frozenset[str] | None:
+    """The run's token axes, or None if a growing coordinate's role is unknown.
+
+    External uses declare positions. Copies and one-sided coordinates also sum into an
+    activation, whatever its later readers do. For parameter sharing alone require all
+    readers to establish a paired feature, under the trainer convention `PAIRED_FEATURES`.
+    """
+    from .defn import term
+    from .defn.copy import broadcasts
+    from .primitives import of
+    from .provenance import broadcast_axes, member_axes
+
+    # The trainer infers D / B, not D divided by an arbitrary projection of B.
+    if not core.available() or graph.batch != Mono.of(batch=1):
+        return None
+    if graph.blind_axes:        # a runtime base records no law for changes in uses
+        return None
+    external = graph.positions.axes | graph.counts.seq.axes
+    for _, scale in graph.counts.position_extents.values():
+        if not is_mono(scale):
+            return None
+        external.update(scale.axes)
+    indirect, broadcast = set(), set()
     for op in graph.ops:
-        count = op.attrs.get("uses", ONE)
+        definition = structural.term_for(of(op), op)
+        if definition is None:
+            return None
+        # The uncounted position label uses the graph/layout declarations above. Counted
+        # labels also occur on consumers without a producer (e.g. supplied pair weights).
+        scales = [lab.terms for t in term.walk(definition.out) for lab in t.labels
+                  if lab.sort in (term.POSITION, term.KEY) and (lab.count is not None or lab.dim is not None)]
+        if op.own_pairs is not None:          # include the original extents before masking
+            scales.extend((op.own_pairs.queries, op.own_pairs.keys))
+        for scale in scales:
+            if not is_mono(scale):
+                return None
+            external.update(scale.axes)
+        for k, source in broadcasts(op, definition):
+            size = op.output.dims[k].size
+            if source is not None:        # a packed repetition adds only its copy digit
+                i, j = source
+                size -= op.inputs[i].dims[j].size
+            indirect.update(size.axes)
+        if op.param is not None or len(op.inputs) > 1:
+            try:
+                linked = _links(op)
+            except UnlinkedAxes:
+                return None
+            for k, dim in enumerate(op.output.dims):
+                if not dim.size.axes:
+                    continue
+                group = linked.get(("out", k), ())
+                if not group and op.param is not None:
+                    return None
+                if 0 < len({s[1] for s in group if s[0] == "in"}) < len(op.inputs):
+                    indirect.update(dim.size.axes)
+        count = op.attrs["uses"]
         if count is None:                   # no parameter use (a parameter-free residual)
             continue
         if not is_mono(count):
             return None
-        uses, dims = _tokens(op, graph)
-        tokens |= uses.axes
-        broadcast |= set(dims)
-    data = {axis for dim in _data_dims(graph) for axis in dim.size.axes}
-    return None if any(set(dim.size.axes) - tokens & data for dim in broadcast) else frozenset(tokens)
+        uses = step_uses(op, graph)[0]
+        if op.param is not None:
+            for k in member_axes(op, linked):
+                indirect.update(op.output.dims[k].size.axes)
+            for k in broadcast_axes(op, linked):
+                uses -= op.output.dims[k].size
+                broadcast.add((op.output, k))
+        external.update((uses - graph.batch).axes)
+    tokens = external | graph.batch.axes
+    # D / B already accounts for one batch factor, not also a repeat growing with B.
+    repeats = indirect | external | {
+        a for t, k in broadcast for a in t.dims[k].size.axes}
+    if indirect - tokens or "batch" in repeats:
+        return None
+    pending = {(t, k) for t, k in broadcast if t.dims[k].size.axes - tokens}
+    if pending:
+        if graph.paired_features is not True:
+            return None
+        data = {a for d in _data_dims(graph) for a in d.size.axes} - tokens
+        if any(t.dims[k].size.axes & data for t, k in pending) or not _features(graph, pending):
+            return None
+        if stated is not None:
+            stated.append(PAIRED_FEATURES)
+    return frozenset(tokens)
+
+
+def _features(graph, pending) -> bool:
+    """Wire every reader of each coordinate to `ParamUse.features_sound`. A terminal or an
+    unplaced input is an open port. A paired operand declares only its retained shared features."""
+    from .defn.contractions import pairs
+    from .defn.evidence import sequence
+    from .primitives import of
+
+    slots = {(op.output, k): [] for op in reversed(graph.ops) for k in range(len(op.output.dims))}
+    index = {slot: i for i, slot in enumerate(slots)}
+    exposed = set(graph.loss_inputs + graph.return_inputs)
+    for (t, _), ports in slots.items():
+        if t in exposed:
+            ports.append("0 0 0")
+    for op in graph.ops:
+        prim = of(op)
+        try:
+            linked = _links(op)
+        except UnlinkedAxes:
+            return False
+        role = pairs(structural.term_for(prim, op))
+        paired = int(role.scores or bool(role.weights))
+        ports = {}
+        for slot, group in linked.items():
+            if slot != group[0]:       # one wire per linked component
+                continue
+            inputs = [s for s in group if s[0] == "in"]
+            outputs = sequence(index[op.output, s[1]] for s in group if s[0] == "out")
+            port = f"{paired} {len(inputs)} {outputs}"
+            ports.update(dict.fromkeys(inputs, port))
+        for i, x in enumerate(op.inputs):
+            if x.producer is not None:
+                for k in range(len(x.dims)):
+                    slots[x, k].append(ports.get(("in", i, k), "0 0 0"))
+    graph_wire = sequence(sequence(ports) for ports in slots.values())
+    requested = sequence(index[slot] for slot in pending)
+    return core.ask(f"param.features {graph_wire} {requested}") == "true"
 
 
 def _data_dims(graph) -> set:
@@ -153,22 +272,9 @@ def _data_dims(graph) -> set:
     data = {dim for t in graph.tensors.values() if t.producer is None for dim in t.dims}
     for op in graph.ops:
         dims = {dim for t in op.inputs for dim in t.dims}
-        if op.param is None and dims & data - set(op.output.dims):
+        if op.param is None and (dims & data) - set(op.output.dims):
             data |= set(op.output.dims) - dims
     return data
-
-
-def _tokens(op, graph) -> tuple[Mono, list]:
-    """``op``'s per-step uses over the tokens (`step_uses` without its parameter's broadcast feature dims), and those
-    dims."""
-    uses = step_uses(op, graph)[0]
-    if op.param is None or not op.inputs:
-        return uses, []
-    indexed = {*op.param.out_dims, *op.param.in_dims, *op.param.group_dims}
-    broadcast = [dim for dim in op.inputs[0].dims if dim not in indexed]
-    for dim in broadcast:
-        uses = uses - dim.size
-    return uses, broadcast
 
 
 def step_count(graph, base: int | None, name: str) -> int | None:
@@ -665,7 +771,7 @@ def _param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
             continue
         support = primitive.gradient_support(op)
         supports.setdefault(name, []).append(support)
-        count = op.attrs.get("uses", ONE)
+        count = op.attrs["uses"]
         if not ONE.le(count):
             raise ValueError(
                 f"parameter {name!r}, {op.kind} {op.output.name}: hard use count {count} "

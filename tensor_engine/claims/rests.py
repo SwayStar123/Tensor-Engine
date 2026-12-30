@@ -81,9 +81,10 @@ def alternatives() -> tuple[tuple[str, str, tuple[str, ...], tuple[tuple[str, st
     rows = []
     for rules in _Joint.__subclasses__():
         joint = [getattr(claims, name) for name in rules.joint_claims]
-        premises = tuple(dict.fromkeys(p.name for p in (*rules.joint, *(q for c in joint for q in c.rests))))
-        rows += [(claim.name, rules.premise.name, premises, tuple((c.name, c.bounds.value) for c in joint))
-                 for claim in claims.CLAIMS.values() if rules.premise in claim.rests]
+        own = rules.joint.stated if rules.joint else ()
+        premises = tuple(dict.fromkeys(p.name for p in (*own, *(q for c in joint for q in c.rests))))
+        rows += [(claim.name, rules.premise, premises, tuple((c.name, c.bounds.value) for c in joint))
+                 for claim in claims.CLAIMS.values() if rules.premise in {p.name for p in claim.rests}]
     return tuple(sorted(rows))
 
 

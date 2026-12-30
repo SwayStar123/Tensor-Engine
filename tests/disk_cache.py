@@ -34,11 +34,6 @@ def build_key(files, root: Path | None = REPO) -> str:
     return digest.hexdigest()
 
 
-def repo_input(name: str, is_dir: bool) -> bool:
-    """Whether a repository path a build read is part of its stamp: not a hidden or bytecode path."""
-    return not any(part != "." and part.startswith(".") or part == "__pycache__" for part in name.split("/"))
-
-
 def run_root(config) -> Path:
     """The run's base temp (an xdist worker's parent)."""
     base = config._tmp_path_factory.getbasetemp()
@@ -109,11 +104,11 @@ def payload(name: str, builder: str, args: tuple = (), env=None, wait: bool = Tr
     if ROOT is None and env is None:
         return getattr(importlib.import_module(module), function)(*args)
     env = dict(sorted((env or {}).items()))
-    if owned := {"DISK_CACHE_ROOT", read_stamp.JOURNAL} & env.keys():
+    if owned := {"DISK_CACHE_ROOT", read_stamp.JOURNAL, read_stamp.BUILD_ROOT} & env.keys():
         raise ValueError(f"env sets the cache's own variables {sorted(owned)}")
     from tensor_engine import core, core_sources
     built = core_sources.digest() if core.available() else None     # the core the build runs on, by its sources
-    key = hashlib.sha256("\0".join([sys.version, builder, json.dumps(args), json.dumps(env),
+    key = hashlib.sha256("\0".join(["stamp-2", sys.version, builder, json.dumps(args), json.dumps(env),
                                     json.dumps(built)]).encode()).hexdigest()
     if ROOT is None:
         with tempfile.TemporaryDirectory() as root:
@@ -161,7 +156,8 @@ def _built(path: Path, name: str, root: Path, builder: str, args: tuple, env: di
     site = Path(tempfile.mkdtemp())
     (site / "sitecustomize.py").write_text(SITECUSTOMIZE)
     try:
-        environ = _with(child_env(DISK_CACHE_ROOT=str(root), **{read_stamp.JOURNAL: str(journal)}), env)
+        environ = _with(child_env(DISK_CACHE_ROOT=str(root), **{read_stamp.JOURNAL: str(journal),
+                                                          read_stamp.BUILD_ROOT: str(REPO)}), env)
         environ["PYTHONPATH"] = os.pathsep.join([str(site), *filter(None, [environ.get("PYTHONPATH")])])
         marker.touch()
         start = marker.stat().st_mtime_ns       # (the file system's clock, as the files' mtimes)
@@ -173,20 +169,33 @@ def _built(path: Path, name: str, root: Path, builder: str, args: tuple, env: di
         if not recorded["files"]:
             raise RuntimeError(f"building {name} with {builder} left no record of what it read")
         # the core's library is probed by `exists`, which no audit event reports
-        stamped = read_stamp.stamp(REPO, recorded, repo_input, (core.LIBRARY,))
+        stamped = read_stamp.stamp(REPO, recorded, (core.LIBRARY,))
         read_stamp.merge(REPO, stamped)
-        if read_stamp.modified_since(REPO, stamped, start):
+        if not recorded["complete"]:
+            sys.audit("tests.disk_cache.failed", journal)
+            return Path(temp).read_bytes()[64:]
+        if "" in stamped["files"].values() or read_stamp.modified_since(REPO, stamped, start):
+            sys.audit("tests.disk_cache.unstable", journal)
             return Path(temp).read_bytes()[64:]
         recorded = json.dumps(stamped).encode()
         with open(temp, "ab") as file:
             file.write(recorded + len(recorded).to_bytes(8, "big"))
         # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)
         os.replace(temp, path)
+    except BaseException:
+        sys.audit("tests.disk_cache.failed", journal)    # a caught failure can still affect test selection
+        raise
     finally:
         Path(temp).unlink(missing_ok=True)
         journal.unlink(missing_ok=True)
         marker.unlink(missing_ok=True)
-        shutil.rmtree(site, ignore_errors=True)
+        # rmtree opens the private site's bytecode directory relative to a descriptor. These
+        # are the recorder's own reads, not unresolvable inputs of the calling computation.
+        token = read_stamp._own.set(True)
+        try:
+            shutil.rmtree(site, ignore_errors=True)
+        finally:
+            read_stamp._own.reset(token)
     body = _read(path)
     if body is None:
         raise RuntimeError(f"the entry {path.name} does not match its checksum right after it was built")

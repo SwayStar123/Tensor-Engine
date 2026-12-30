@@ -23,6 +23,7 @@ import TensorEngine.Core.AxisImage
 import TensorEngine.Core.Box
 import TensorEngine.Core.Canonical
 import TensorEngine.Core.Chart
+import TensorEngine.Core.Consumer
 import TensorEngine.Core.ContextReads
 import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Degree
@@ -38,6 +39,7 @@ import TensorEngine.Core.ScalarKeysApi
 import TensorEngine.Core.ScalarSeries
 import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
+import TensorEngine.Core.SignedReads
 import TensorEngine.Core.SignLogApi
 import TensorEngine.Core.Slots
 import TensorEngine.Core.Spectral
@@ -59,6 +61,10 @@ def proved : List (String × List String) :=
   [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
    ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
    ("unit-shift", time ["sval_unitShift", "wf_unitShift"]),
+   ("consumer.dominates", ["TensorEngine.Core.Consumer.dominates_sound"]),
+   ("reads.domain", ["TensorEngine.Core.SignedReads.accepts_sound"]),
+   ("reads.values", ["TensorEngine.Core.SignedReads.value_sound"]),
+   ("reads.signed", ["TensorEngine.Core.SignedReads.cancelled_sound", "TensorEngine.Core.SignedReads.Binding.direct_sound"]),
    ("reads.pull", reads "pullAt_holds"), ("reads.pullev", reads "pullEventually_holds"),
    ("reads.flow", reads "flow_sound"), ("reads.demand", reads "demand_sound"),
    ("reads.join", reads "join_holds"), ("reads.combine", reads "combine_holds"),
@@ -136,7 +142,22 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Premises.erasure_sound", "TensorEngine.Core.Premises.spread_sound",
      "TensorEngine.Core.Premises.contracted_sound", "TensorEngine.Core.Premises.consumed_sound"]),
    ("chain.memory", ["TensorEngine.Core.Memory.memory_sound"]),
-   ("copies", ["TensorEngine.Core.Copy.support_sound", "TensorEngine.Core.Copy.permute_sound",
+   ("copies", ["TensorEngine.Core.Copy.support_sound", "TensorEngine.Core.Copy.covered_sound",
+     "TensorEngine.Core.Copy.literal_sound", "TensorEngine.Core.Copy.inheritPaths_sound",
+     "TensorEngine.Core.Copy.source_sound", "TensorEngine.Core.Copy.scalar_sound", "TensorEngine.Core.Copy.negate_sound",
+     "TensorEngine.Core.Copy.total_scale", "TensorEngine.Core.Copy.total_join",
+     "TensorEngine.Core.Copy.multiply_sound", "TensorEngine.Core.Copy.inside_sound", "TensorEngine.Core.Copy.move_sound", "TensorEngine.Core.Copy.joined_sound",
+     "TensorEngine.Core.Copy.reduce_sound", "TensorEngine.Core.Copy.contract_sound", "TensorEngine.Core.Copy.variesApart_sound",
+     "TensorEngine.Core.Copy.route_sound",
+     "TensorEngine.Core.Copy.meets_marked", "TensorEngine.Core.Copy.checked_sound", "TensorEngine.Core.Copy.misses_sound",
+     "TensorEngine.Core.Copy.pulse_source", "TensorEngine.Core.Copy.pulse_literal",
+     "TensorEngine.Core.Copy.pulse_crop", "TensorEngine.Core.Copy.pulse_move",
+     "TensorEngine.Core.Copy.pulse_joined", "TensorEngine.Core.Copy.pulse_reduce",
+     "TensorEngine.Core.Copy.pulse_negate", "TensorEngine.Core.Copy.pulse_route",
+     "TensorEngine.Core.Copy.pulse_contract", "TensorEngine.Core.Copy.product_meeting", "TensorEngine.Core.Copy.contract_meeting",
+     "TensorEngine.Core.Copy.scalar_meeting", "TensorEngine.Core.Copy.join_meeting",
+     "TensorEngine.Core.Copy.normalized_sound",
+     "TensorEngine.Core.Copy.covered_scalar", "TensorEngine.Core.Copy.exclusive_sound", "TensorEngine.Core.Copy.permute_sound",
      "TensorEngine.Core.Copy.anchor_sound", "TensorEngine.Core.Copy.contrast_zero"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
    ("init.moment", (["opposite_sound", "uncorrelated_sound",
@@ -147,6 +168,7 @@ def proved : List (String × List String) :=
       "budget_sound"]).map ("TensorEngine.Core.InitMoment." ++ ·)),
    ("fold", ["TensorEngine.Core.Fold.decide_sound"]),
    ("fold.history", ["TensorEngine.Core.Fold.history_sound"]),
+   ("param.features", ["TensorEngine.Core.ParamUse.features_sound"]),
    ("param.support", ["TensorEngine.Core.ParamUse.coverage", "TensorEngine.Core.ParamUse.orientation",
      "TensorEngine.Core.ParamUse.outer"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
@@ -197,6 +219,10 @@ def cells : Protocol.Parser String := do
 def query (request : String) : Except String String :=
   let tokens : List String := Protocol.tokens request
   match tokens.head? with
+    | some "consumer.dominates" => Consumer.run.run' tokens.tail
+    | some "reads.signed" => (SignedReads.run false).run' tokens.tail
+    | some "reads.values" => (SignedReads.run true).run' tokens.tail
+    | some "reads.domain" => SignedReads.domain.run' tokens.tail
     | some "transport.project" => Projection.run.run' tokens.tail
     | some "transport.axes" => AxisImage.run.run' tokens.tail
     | some "transport" => Transport.answer tokens.tail
@@ -247,6 +273,7 @@ def query (request : String) : Except String String :=
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "init.moment" => InitMoment.run.run' tokens.tail
+    | some "param.features" => ParamUse.runFeatures.run' tokens.tail
     | some "param.support" => ParamUse.run.run' tokens.tail
     | some "spectral-token" => match tokens.tail with
       | rows :: cols :: count :: seq :: axes =>

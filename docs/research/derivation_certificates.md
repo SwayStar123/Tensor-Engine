@@ -184,7 +184,7 @@ unknown), and a `prune` over unknowns replays as the terms it keeps (`pruneKept_
 
 `certificate.emit(run, optimizer)` also states, per parameter, its gradient, lr, eps and weight-decay exponents along
 the solve's axis (`coef <kind> <param> <q>`, the rendered rules' in the multiplier-free gauge, `-` where the engine
-states no one scale; unbound, as the point is), and binds its step reading (`sx`: entry claim, damped claim and power,
+states no one scale; unbound), and binds its step reading (`sx`: entry claim, damped claim and power,
 weight-relative, sized at the peak gradient, eps sized at another gradient; `Transform.step_reading`) and its rendered
 rule's premises (`sstated`, read by its step coefficients only: the exponents' verdicts do not depend on the
 optimizer passed). `Core/StepCoef.lean` re-derives each and reports `coef ... certified <value> <claims> <premises>
@@ -203,6 +203,11 @@ optimizer passed). `Core/StepCoef.lean` re-derives each and reports `coef ... ce
   reads a reading not rebuilt (open), one above it is a `step value` refusal; a certified one trusts the engine that
   no onset-step, layer or slice reading lies lower.
 - **wd**: `weight_decay_equilibrium` at ratio 1 and the lr.
+
+With a trainer, each digest-bound parameter op also records the rendered `adPowers=lr:eps:wd` for
+this solve. Adam compilation requires all three powers, matching both the gauge and the proposed
+`coef` lines, irrespective of individual verdicts. A linked scalar factor of zero may close as a
+real-valued program, but the trained product order exception then supplies no row credit.
 
 Certified: the re-derived value is the stated one, every listed LP variable is settled by a prefix-closed step
 verdict or justified pin, and step claims are credited exact and backward-row claims from above (their lower side is the attained
@@ -282,8 +287,11 @@ instead, `pairedTerms_min` proves that both projections align and give the point
 a symbolic comparison need not give that minimum: a negative unknown can reverse the order (`eval_min_iff`).
 
 In the strict check, `certified_maximal` shows `x*` meets the recipe (`Holds`) at its own capped divisor scales
-(`scales_capped`). Unavailable scales default to 0; `entry_scales` shows those read are available. No point
-meeting it at **any** capped divisor scales improves the target while agreeing on earlier targets and pins read.
+(`scales_capped`). `Holds` reads an attained change whose update the core does not show attained as no fact
+(`Demand.fact`): competitors need not meet it, `x*` still does, so a coefficient whose bound weighs none of its
+rows is lex-maximal with or without it and certifies. Unavailable scales default to 0; `entry_scales` shows those
+read are available. No point meeting it at **any** capped divisor scales improves the target while agreeing on
+earlier targets and pins read.
 `justified_holds` shows why no additional listed rows are needed. Relative to replayed terms, `Divisor.lean` proves
 the cap relaxation (`relax_implied`), recursive maximum (`scales_sound`) and minimum test (`entry_spec`).
 

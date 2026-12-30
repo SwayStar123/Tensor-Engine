@@ -5863,7 +5863,7 @@ def test_constants_added_are_offsets_whatever_their_magnitude():
     a no-op; a fixed table (buffer) is an offset recording its node; a build-dependent constant is refused."""
     t = trace(AddsConstants, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
     offsets = [op for op in t.graph.ops if op.kind == "offset"]
-    assert offsets[0].attrs == {"value": 1e-6}
+    assert offsets[0].attrs == {"value": 1e-6, "uses": ONE}
     assert offsets[1].attrs["table"] == "table"
     assert torch.isfinite(torch.tensor(offsets[1].attrs["table_value"])).all()
     assert derive(t.graph).unresolved == []

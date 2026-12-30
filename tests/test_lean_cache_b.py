@@ -19,7 +19,6 @@ from tests.test_lean_cache import (
     REAL_LAKE,
     TARGETS,
     art_key,
-    artifact,
     build_log,
     built,
     built_toy,
@@ -148,12 +147,11 @@ def test_a_build_without_the_cache_leaves_a_working_build_of_real_files(toy, sto
 
 @requires_lean
 def test_a_corrupted_artifact_fails_the_fetch_and_the_next_build_rebuilds_that_module(toy, toy_artifacts, capsys):
-    store = toy_artifacts
     toy("A")
-    [ltar] = [json.loads(line)[1] for line in store.read(module_key("Toy.B")).decode().splitlines()[1:]
+    [ltar] = [json.loads(line)[1] for line in toy_artifacts.read(module_key("Toy.B")).decode().splitlines()[1:]
               if json.loads(line)[1].endswith(".ltar")]
-    artifact = f"{lean_cache.scope()}/{Path(ltar).stem}.art"
-    store.put(artifact, store.read(artifact)[:-5])
+    archive = f"{lean_cache.scope()}/{Path(ltar).stem}.art"
+    toy_artifacts.put(archive, toy_artifacts.read(archive)[:-5])
     toy("B")
     capsys.readouterr()
     assert lean_cache.try_fetch(lean_cache.scope())
@@ -164,14 +162,13 @@ def test_a_corrupted_artifact_fails_the_fetch_and_the_next_build_rebuilds_that_m
 @requires_lean
 def test_a_real_archive_passes_the_content_check_and_one_with_its_olean_changed_behind_its_trace_does_not(
         toy, toy_artifacts, tmp_path):
-    store = toy_artifacts
     toy("A")
     tool, prefix = lean_cache.leantar(), lean_cache.scope()
     archives = [json.loads(line)[1] for module in ("Toy.A", "Toy.B")
-                for line in lean_cache.read_object(store.read(module_key(module)))[1].values()
+                for line in lean_cache.read_object(toy_artifacts.read(module_key(module)))[1].values()
                 if json.loads(line)[1].endswith(".ltar")]
     assert len(archives) == 2
-    bodies = [store.read(lean_cache.artifact_key(prefix, name)) for name in archives]
+    bodies = [toy_artifacts.read(lean_cache.artifact_key(prefix, name)) for name in archives]
     assert [lean_artifact.defect(name, body, tool) for name, body in zip(archives, bodies)] == [None, None]
     files = lean_artifact.unpack(bodies[0], tool)
     roots = [tmp_path / "lib", tmp_path / "ir"]
@@ -195,7 +192,7 @@ def test_a_real_archive_passes_the_content_check_and_one_with_its_olean_changed_
 def test_a_build_directory_hardlinked_from_a_tree_that_rebuilt_a_module_is_cleared(
         toy, toy_artifacts, built_toy, tmp_path, capsys):
     """Y rewrites a trace in place that X shares: X's trace then carries the new input hash over X's older olean."""
-    store = toy_artifacts                                   # X: the built toy, its build, record and Lake cache
+    # X: the built toy, its build, record and Lake cache (`toy_artifacts`)
     shutil.copytree(built_toy / "A" / ".lake", tmp_path / "A" / ".lake", dirs_exist_ok=True)
     shutil.copytree(built_toy / "cache-A", tmp_path / "cache-A")
     toy("A")
@@ -207,18 +204,18 @@ def test_a_build_directory_hardlinked_from_a_tree_that_rebuilt_a_module_is_clear
     toy("B")
     build_log("Toy")                                        # Y builds the new source: X's trace changes with it
     toy("A")
-    store.puts.clear()
+    toy_artifacts.puts.clear()
     capsys.readouterr()
     assert lean_cache.build(["Toy"], False) == 0
     err = capsys.readouterr().err
     prefix, ltars = lean_cache.scope(), []
     for module in ("Toy.A", "Toy.B"):
-        if store.read(module_key(module)) is not None:
-            ltars += [(json.loads(line)[1], module) for line in lean_cache.read_object(store.read(module_key(module)))[1].values()
+        if toy_artifacts.read(module_key(module)) is not None:
+            ltars += [(json.loads(line)[1], module) for line in lean_cache.read_object(toy_artifacts.read(module_key(module)))[1].values()
                       if json.loads(line)[1].endswith(".ltar")]
     tool = lean_cache.leantar()
     for name, module in ltars:         # whatever was published is consistent
-        assert lean_artifact.defect(name, store.read(lean_cache.artifact_key(prefix, name)), tool) is None
+        assert lean_artifact.defect(name, toy_artifacts.read(lean_cache.artifact_key(prefix, name)), tool) is None
     assert "linked from another path" in err and value_of_a(tmp_path) == "2"
     assert [module for _, module in ltars] == ["Toy.A", "Toy.B"]
 

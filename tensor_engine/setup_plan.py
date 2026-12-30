@@ -174,6 +174,17 @@ class SetAt(float):
         return new
 
 
+def _ratios_differ(now: Mapping[str, float], then: Mapping[str, float]) -> bool:
+    """Whether two ratio tables move some axis differently."""
+    for axis in {*now, *then}:
+        if axis in now and axis in then:
+            if now[axis] != then[axis]:
+                return True
+        elif (now[axis] if axis in now else then[axis]) != 1:     # an unnamed axis did not move: its ratio is 1
+            return True
+    return False
+
+
 def _unset_markers(traced, ratios, values: Mapping[str, float]) -> str:
     """What `Traced.set_multipliers` has not done for the reached `multiplier` markers at ``ratios``, among the table
     ``values``: unset, set without ratios (a plain value), or at other ratios (stale); empty where nothing."""
@@ -181,8 +192,7 @@ def _unset_markers(traced, ratios, values: Mapping[str, float]) -> str:
     unset = [name for name in reached if name not in values]
     bare = [name for name in reached if name in values and not hasattr(values[name], "ratios")]
     stale = {name: values[name].ratios for name in reached if name in values and hasattr(values[name], "ratios")
-             and any(ratios.get(axis, 1) != values[name].ratios.get(axis, 1)     # an unnamed axis: not moved
-                     for axis in {*ratios, *values[name].ratios})}
+             and _ratios_differ(ratios, values[name].ratios)}
     found = []
     if unset:
         found.append(f"markers {unset} are unset")

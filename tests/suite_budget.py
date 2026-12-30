@@ -3,7 +3,8 @@
 measured on repeated runs of one tree. The post-merge full run lowers each to its measured value and never raises
 it (`ratchet`); the tables may exceed it only within the noise band (`over`, `tests/test_file_times.py`); a train
 branch whose test files cost more than its band, or that raises the budget, is refused (`costs`, `raised`:
-`tools/train.py`). A slowdown through code an unchanged test runs shows at the post-merge run: master over budget.
+`tools/train.py`; a branch changing a shared test helper is not timed). A slowdown through code an unchanged test runs
+shows at the post-merge run: master over budget.
 
 Noise model: a unit's time t varies run to run with standard deviation ``unit`` x t (pooled over the units), the
 suite's total by ``total`` (the relative standard deviation of the runs' totals: load common to all units included).

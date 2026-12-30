@@ -31,8 +31,6 @@ from tensor_engine.exponents import ONE
 from tensor_engine.frontend import original_parameter_name
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.parameterization import Status
-from tensor_engine.primitives.route import Run
 from tensor_engine.roles import stream_contacts
 from tensor_engine.rules import ParamScales
 from tensor_engine.sde import parameter_exposures
@@ -152,7 +150,7 @@ def make_groups(cfg, model, info):
         groups = traced.param_groups(model, rules, target_scale(cfg), base_lr, cfg.eps,
                                      base_weight_decay=cfg.weight_decay, base_betas=tuple(cfg.betas),
                                      reference=tuned_scale(cfg), stock=True, optimizer=ADAM,
-                                     base_steps=reference_run(cfg), confirmed=info["confirmed"],
+                                     base_steps=run_steps(cfg), confirmed=info["confirmed"],
                                      reference_confirmed=info["reference_confirmed"])
     _require_adamw_executes_rules(rules, model, groups)
     if cfg.engine_hold_betas:
@@ -279,12 +277,15 @@ def tuned_scale(cfg):
     return {axis: cfg.reference[SCALE_FIELDS[axis]] for axis in target_scale(cfg)}
 
 
-EXECUTED = math.floor       # the trainer runs whole batches: floor(D / B) optimizer steps (`train.main`)
+def executed_steps(tokens: int, batch_seqs: int, seq: int) -> int:
+    """The trainer runs whole batches."""
+    return tokens // (batch_seqs * seq)
 
 
-def reference_run(cfg) -> Run:
-    """The reference run as the trainer executes it: `EXECUTED` of its D / B."""
-    return Run(Fraction(cfg.reference["tokens"], cfg.reference["batch_seqs"] * cfg.seq), EXECUTED)
+def run_steps(cfg) -> tuple[int, int]:
+    """The tuning and target runs' actual clocks, even when the graph has ambiguous repeat axes."""
+    return (executed_steps(cfg.reference["tokens"], cfg.reference["batch_seqs"], cfg.seq),
+            executed_steps(cfg.tokens, cfg.batch_seqs, cfg.seq))
 
 
 HELD = ("depth", "experts")     # sizes a config holds where the trace takes no such axis

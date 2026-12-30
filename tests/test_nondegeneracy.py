@@ -5,19 +5,20 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import CoreUnavailableWarning, DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAM, MUON, SGD, Graph, Mono, copies, derive, derive_for, parameterize, primitives, rule_memo,
-                           rules, solve)
+from tensor_engine import (ADAM, MUON, SGD, Graph, Mono, copies, core, derive, derive_for, parameterize, primitives,
+                           rule_memo, rules, solve)
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.exponents import Affine, Var, mono_max
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, GROWN_MAP_ATTAINMENT,
                                        LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
-from tensor_engine.onset import DegenerateInit, loss_ignored, zero_at_init
+from tensor_engine.onset import MOVED_VALUES, DegenerateInit, NoLimit, changed_alone, loss_ignored, orders, zero_at_init
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.lp import verify
+from tests.cached import cache
 from tests.solver_corpus import NEGATIVE_DELTA, perturbed
 
 from tensor_engine.primitives.base import EXACT, Base
@@ -439,14 +440,19 @@ def test_traced_biases_keep_their_actual_init():
 
 # ----- dropout graphs: the noise channels' rows -------------------------------------------------------------------------
 
+@cache
+def _dropout_witnesses(build):
+    g = build()
+    return g, nd.nondegeneracy(lambda: derive_for(g, ADAM, init_independent_of=("depth",)))[2]
+
+
 @pytest.mark.parametrize("graph", [dropout_mlp, lambda: dropout_stack(Fraction(1)), dropout_attention],
                          ids=["mlp", "stack", "attention"])
 def test_noise_rows_of_dropout_graphs_are_classified_and_cite_their_claims(graph):
     """A graph with a mask source gets the noise channels' rows ("noise <= 1" at every tensor the noise reaches): each is
     a "noise" row of its own channel citing the claims its op's noise rule used (the mask's own injection cites
     claims.DROPOUT_NOISE, attained exactly), and the report still verifies as exact dual certificates."""
-    g = graph()
-    derivation, on, sets, reports = nd.nondegeneracy(lambda: derive_for(g, ADAM, init_independent_of=("depth",)))
+    g, sets = _dropout_witnesses(graph)
     rows = [r for s in sets for r in s.rows if r.channel is not None and r.channel.startswith("N")]
     assert rows and {r.cls for r in rows} == {"noise"}
     injected = [r for r in rows if any(key.source == "dropout_noise" for key in r.cited)]
@@ -743,7 +749,7 @@ def test_trained_scale_rows_are_definitions_and_noise_rows_read_their_inputs():
     """A row bounding a tensor's trained scale T (the max of its own init and change scales) is a definition, never an
     attainment row borrowing a passthrough entry; noise rows read their inputs' trained scale and noise as x / dx (their
     roles; a role ATTAINS lacks leaves the row uncited, GA2-L-2b)."""
-    _, sets = nd.witnesses(lambda: derive_for(dropout_attention(), ADAM, init_independent_of=("depth",)))
+    _, sets = _dropout_witnesses(dropout_attention)
     rows = [r for s in sets for r in s.rows]
     trained = [r for r in rows if r.why.startswith("term of T[")]
     assert trained and all(nd.row_status(r) == ("definition", [r.why]) for r in trained)
@@ -777,10 +783,10 @@ def test_a_fully_deviating_tensors_trained_deviation_rows_are_definitions():
         assert nd._classify(solve.RowSource("own", change.coeffs[0][0]), change, None)[0] != "definition"
 
 
-def test_a_grown_map_on_the_local_change_is_the_local_calls_own_term():
+def test_a_grown_map_on_the_local_change_is_the_local_calls_own_term(results):
     """W_out's grown part acting on the local input change (dx0 + mu) is not an emitted term: it reads its ATTAINS role
     (a sign update's coherence), not none."""
-    _, sets = nd.witnesses(lambda: derive_for(mlp(), ADAM))
+    _, sets = results["MlpAdam"]
     rows = [r for s in sets for r in s.rows if r.why == "term of Dlocal[W_out]" and dict(r.symbols).get("mu")]
     assert rows and all(r.cited and not any(key.role.startswith("emit") for key in r.cited) for r in rows)
     assert {key.source for r in rows for key in r.cited} >= {"sign_update_coherence"}
@@ -952,3 +958,400 @@ def test_a_reading_cached_under_a_deferred_refusal_is_not_served_after_it():
             nd.onset(g)
         with pytest.raises(DerivationError, match="q: computed from constants at init"):
             loss_ignored(g, ("Z",))
+
+
+@pytest.mark.parametrize("initial, frozen", [(1., False), (2., False), (1., True)])
+def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen, monkeypatch):
+    """h waits for b's first step. At theta_1 only a frozen gain is still a known nonzero multiplier
+    of b: the product of two updates needs a joint support law, not the gain's initial positivity."""
+    import torch
+    from torch import nn
+    from tensor_engine.frontend import trace
+
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.z = nn.Linear(3, width, bias=False)
+            nn.init.zeros_(self.z.weight)
+            self.g = nn.Parameter(torch.full((width,) if initial == 1 else (), initial), requires_grad=not frozen)
+            self.b = nn.Parameter(torch.zeros(width))
+            self.out = nn.Linear(width, 2, bias=False)
+
+        def features(self, x):
+            h = self.z(x)
+            a = (h.detach() + 1) * self.g
+            return a, a * (h.detach() + self.b), h
+
+        def forward(self, x):
+            a, product, h = self.features(x)
+            return self.out(a + product * (h + 1))
+
+    torch.manual_seed(4)
+    model = Model(4)
+    x = torch.randn(2, 3)
+    a, product, _ = model.features(x)
+    assert (a == initial).all() and not product.any()
+    nn.functional.cross_entropy(model(x), torch.ones(2, dtype=torch.long)).backward()
+    torch.optim.SGD(model.parameters(), lr=10.).step()
+    after, product, h = model.features(x)
+    assert not h.any() and product.any()
+    assert not (a - initial).any() and bool((after - initial).any()) is not frozen
+    if not frozen:
+        assert (after < 0).any()
+
+    graph = trace(Model, lambda m: (x,), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY).graph
+    # Observe the certificate consumed by the shipped sweep, without changing its inputs or result.
+    from tensor_engine import onset
+    signs = {}
+    read = onset._op_signs
+
+    def observe(op, *args):
+        result = read(op, *args)
+        if op.param is not None:
+            signs.setdefault(op.param.name, []).append(result)
+        return result
+
+    monkeypatch.setattr(onset, "_op_signs", observe)
+    assert zero_at_init(graph)[1]["mul_1"] and onset.POS in signs["g"][0]
+    if frozen:
+        nd.onset(graph)
+    else:
+        with pytest.raises(DerivationError, match="mul_1: .*step 1.*noncancelling variation"):
+            nd.onset(graph)
+    assert all(onset.POS in s for s in signs["g"]) is frozen, (after.detach(), signs["g"])
+    if frozen:
+        d = derive_for(graph, SGD)
+        on = nd.onset_of(d)
+        assert MOVED_VALUES in d.stated and MOVED_VALUES in d.param_stated["z.weight"]
+        assert MOVED_VALUES in orders(d, SGD).stated
+        assert on.moved["g"] is None and on.nonzero["mul_1"] == 1 and on.update["z.weight"] == 2
+    else:
+        with pytest.raises(DerivationError, match="mul_1: .*step 1.*noncancelling variation"):
+            derive_for(graph, SGD)
+
+    # The value reader certifies the gain's initial sign, not its magnitude: a*a is nonzero,
+    # while the gain-dependent cancellation a - initial is honestly undecided at init.
+    gain = graph.tensors["mul"]
+    graph.mul(gain, gain, "square")
+    assert not zero_at_init(graph)[1]["square"]
+    if not frozen:
+        assert "square" in changed_alone(graph, "g")
+    with monkeypatch.context() as m:
+        m.setattr(core, "_LIB", None)
+        assert core.UNAVAILABLE in nd.onset(graph).stated
+        if not frozen:
+            assert "square" in changed_alone(graph, "g")
+    graph.offset(gain, "difference", value=-initial)
+    with pytest.raises(DerivationError, match="difference: computed from constants at init"):
+        zero_at_init(graph)
+
+
+def test_a_moved_zero_override_does_not_recover_the_declared_gain(monkeypatch):
+    """q = (g * (1 + Zx) - 1) + 1: the declared start is ones, but g and Z start at zero.
+    At step one only g has moved; the offsets preserve its variation."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in")), d, "Z")
+    a = g.gain(g.offset(h, "one", value=1.), "gain", (d,))
+    q = g.offset(g.offset(a, "minus", value=-1.), "q", value=1.)
+    g.loss(g.linear(q, g.dim("out"), "V"))
+    on = nd.onset(g, zero=["Z", "gain"])
+    assert on.nonzero["q"] == 1 and on.update["Z"] == on.update["V"] == 2
+    assert MOVED_VALUES in on.stated
+    # The scale rule still requires an initial scale: a zero override must refuse, not leak KeyError.
+    with pytest.raises(DerivationError, match="gain: .*sigma"):
+        derive_for(g, ADAM, init={"Z": "zero", "gain": "zero"})
+    monkeypatch.setattr(core, "_LIB", None)
+    fallback = nd.onset(g, zero=["Z", "gain"])
+    assert core.UNAVAILABLE in fallback.stated and MOVED_VALUES not in fallback.stated
+
+
+def test_a_moved_draw_needs_preserved_variation_at_known_inputs(monkeypatch):
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.zero(g.input("x", d, encoding="dense"), "zeros")
+    g.loss(g.bias(h, "b", zero_init=False))
+    on = nd.onset(g)
+    assert on.moved["b"] == 1 and MOVED_VALUES in on.stated
+    with monkeypatch.context() as m:
+        m.setattr(core, "_LIB", None)
+        assert core.UNAVAILABLE in nd.onset(g).stated
+    g.freeze("b")
+    assert MOVED_VALUES not in nd.onset(g).stated
+
+
+def test_a_gain_moved_before_its_first_live_gradient_changes_the_derivation(monkeypatch):
+    """Only coupled decay moves the gain while Z is still zero: it meets unknown data one step earlier."""
+    from tensor_engine.calculus import Assignment, Chain, Elementwise
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", g.dim("in"))
+    h = g.linear(x, d, "Z", zero_init=True)
+    a = g.gain(g.offset(h, "one", value=1.), "gain", (d,))
+    g.loss(g.linear(g.add(a, g.linear(x, d, "W"), "sum"), g.dim("out"), "V", zero_init=True), CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="sum: .*step 2"):
+        nd.onset(g)
+    decay = Chain(Elementwise(), "adam", gradient_coupled_l2=True, coupled_decay=.1)
+    opt = Assignment([(lambda p, geom: p.zero_init, ADAM, None), (lambda p, geom: True, decay, None)], "l2")
+    with pytest.raises(DerivationError, match="sum: .*step 1.*joint support at mixed inputs"):
+        derive_for(g, opt)
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.warns(CoreUnavailableWarning), rule_memo.scope(fresh=True):
+        fallback = derive_for(g, opt)
+    assert core.UNAVAILABLE in fallback.stated
+    # The unverified may-live flags cannot justify a finite forward at the vanishing zero starts.
+    with pytest.raises(NoLimit, match="forward vanishes"):
+        orders(fallback, opt)
+
+
+def _moved_sum(tied: bool) -> Graph:
+    """The negative of a moved bias plus itself (exact cancellation), or plus a separate bias."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    b = g.bias(g.zero(x, "zeros"), "b")
+    diff = g.bias(g.scale(b, Mono(), "minus", base_factor=-1.), "diff", param_name="b" if tied else "c")
+    g.loss(diff)
+    g.loss(g.scale(b, Mono(), "extra", base_factor=3.))
+    return g
+
+
+def _moved_action(fixed: bool) -> Graph:
+    """A moved matrix on fixed ones, or on a second moved operand whose support is not known."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    h = g.zero(x, "zeros")
+    b = g.bias(h, "b")
+    a = g.offset(h if fixed else b, "a", value=1.)
+    g.loss(g.linear(a, d, "W", zero_init=True))
+    g.loss(b)
+    return g
+
+
+def test_only_qualified_variation_supports_a_moved_sum_or_contraction(monkeypatch):
+    """The plants' clean readings require motion. Neither a cancellation nor a missing support
+    certificate can be cleared by a fallback pretending to have verified the same onset."""
+    for clean, fault, name in ((_moved_sum(False), _moved_sum(True), "diff"),
+                               (_moved_action(True), _moved_action(False), "W")):
+        on = nd.onset(clean)
+        assert on.nonzero[name] == 1 and MOVED_VALUES in on.stated
+        with pytest.raises(DerivationError, match=f"{name}: .*step 1"):
+            nd.onset(fault)
+        with monkeypatch.context() as m:
+            m.setattr(core, "_LIB", None)
+            for graph in (clean, fault):
+                assert nd.onset(graph).stated == (core.UNAVAILABLE,)
+
+
+@pytest.mark.parametrize("contraction", [False, True])
+def test_moved_action_does_not_clear_a_cancellation_through_unknown_data(contraction, monkeypatch):
+    """a = W @ ones varies, but u + (-x)*a is identically zero even when u = x*a moves W."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    one = g.offset(g.zero(x, "zeros"), "one", value=1.)
+    if contraction:
+        a = g.linear(one, d, "W", zero_init=True)
+    else:
+        y = g.gain(one, "W", (d,))
+        a = g.offset(g.offset(y, "minus_one", value=-1.), "a", value=1.)
+    u = g.mul(x, a, "u")
+    v = g.mul(g.scale(x, Mono(), "minus", base_factor=-1.), a, "v")
+    g.loss(g.add(u, g.add(u, v, "q"), "out"))
+    with pytest.raises(DerivationError, match="u: .*step 1"):
+        nd.onset(g, zero=["W"])
+    monkeypatch.setattr(core, "_LIB", None)
+    assert nd.onset(g, zero=["W"]).stated == (core.UNAVAILABLE,)
+
+
+def _mixed_stream(moving: bool) -> Graph:
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    b = g.bias(g.zero(x, "zeros"), "b")
+    if not moving:
+        g.freeze("b")
+    s = g.stream(g.act(b, "sigmoid", "positive"), "s", depth=Mono.of(depth=1))
+    g.loss(g.residual(s, x, "res"))
+    return g
+
+
+def test_a_moved_stream_start_cannot_disappear_into_an_unknown_residual(monkeypatch):
+    from tensor_engine import onset
+    graph, clean = _mixed_stream(True), _mixed_stream(False)
+    with pytest.raises(DerivationError, match="res: .*step 1"):
+        nd.onset(graph)
+    # Inspect the deferred diagnostics: both the residual and the next block's start read the mix.
+    token = onset._UNDECIDED.set(errors := [])
+    try:
+        nd.onset(graph)
+    finally:
+        onset._UNDECIDED.reset(token)
+    assert any("s: " in e and "stream mixing" in e and "noncancellation across stream writes" in e
+               for e in errors)
+    monkeypatch.setattr(core, "_LIB", None)
+    for g in (graph, clean):
+        assert core.UNAVAILABLE in nd.onset(g).stated
+
+
+def _delayed_input(cancel: bool) -> Graph:
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "Z", zero_init=True)
+    a = g.linear(g.offset(h, "one", value=1.), d, "W", zero_init=True)
+    g.loss(a)
+    if cancel:
+        u = g.mul(h, a, "u")
+        v = g.mul(g.scale(h, Mono(), "neg", base_factor=-1.), a, "v")
+        g.loss(g.add(u, v, "q"))
+    return g
+
+
+def _draw_on_motion(tied: bool) -> Graph:
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    b = g.bias(g.zero(x, "zeros"), "b")
+    g.loss(g.linear(b, d, "R"))
+    if tied:
+        g.loss(g.linear(x, d, "again", shared="R"))
+    g.freeze("R")
+    return g
+
+
+def test_a_moved_read_keeps_its_condition_at_later_steps_and_through_draws(monkeypatch):
+    from tensor_engine.onset import DRAW_ON_MOTION, PERSISTENT_SUPPORT
+    g = _delayed_input(False)
+    a, h = g.tensors["W"], g.tensors["Z"]
+    b = g.zero(h, "b")
+    g.loss(g.mul(g.mul(b, a, "ba"), h, "bah"))
+    delayed = nd.onset(g)
+    assert delayed.nonzero["W"] == 1 and delayed.nonzero["Z"] == 2
+    assert delayed.grad["b"] == 3 and PERSISTENT_SUPPORT in delayed.stated
+    with pytest.raises(DerivationError, match="u: .*step 2"):
+        nd.onset(_delayed_input(True))
+    drawn = nd.onset(_draw_on_motion(False))
+    assert drawn.nonzero["R"] == 1 and DRAW_ON_MOTION in drawn.stated
+    with pytest.raises(DerivationError, match="R: .*step 1.*conditional support of a repeated draw"):
+        nd.onset(_draw_on_motion(True))
+    monkeypatch.setattr(core, "_LIB", None)
+    for build in (_delayed_input, _draw_on_motion):
+        for fault in (False, True):
+            assert nd.onset(build(fault)).stated == (core.UNAVAILABLE,)
+
+
+def _simultaneous_motion(cancel: bool) -> Graph:
+    """The gain and the input to it first move together: no intervening state with only one change."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    ones = g.offset(g.zero(x, "zeros"), "ones", value=1.)
+    g.loss(g.linear(ones, d, "W", zero_init=True))
+    h = g.stop_gradient(g.linear(x, d, "h", shared="W"), "stop")
+    a = g.gain(g.offset(h, "one", value=1.), "gain", (d,))
+    g.loss(a)
+    if cancel:
+        u = g.mul(h, a, "u")
+        v = g.mul(g.scale(h, Mono(), "neg", base_factor=-1.), a, "v")
+        g.loss(g.add(u, g.add(u, v, "q"), "out"))
+    return g
+
+
+def test_a_gain_moving_with_its_operand_keeps_its_motion_dependency(monkeypatch):
+    from tensor_engine.onset import PERSISTENT_SUPPORT
+    clean, fault = _simultaneous_motion(False), _simultaneous_motion(True)
+    on = nd.onset(clean)
+    assert on.moved["gain"] == on.moved["W"] == 1 and PERSISTENT_SUPPORT in on.stated
+    with pytest.raises(DerivationError, match="u: .*step 1"):
+        nd.onset(fault)
+    monkeypatch.setattr(core, "_LIB", None)
+    for graph in (clean, fault):
+        assert core.UNAVAILABLE in nd.onset(graph).stated
+
+
+def test_change_of_positive_summands_requires_joint_noncancellation(monkeypatch):
+    """Both sigmoid(a) + sigmoid(-a) and sigmoid(a) + sigmoid(a) are positive. Only the second
+    changes: the common structural change date requires the joint change premise, false for the first."""
+    from tensor_engine.onset import JOINT_MOTION
+    g = Graph()
+    d = g.dim("d", width=1)
+    zeros = g.zero(g.input("x", d, encoding="dense"), "zeros")
+    a = g.gain(g.offset(zeros, "ones", value=1.), "W", (d,))
+    pos = g.act(a, "sigmoid", "pos")
+    neg = g.act(g.mul(a, g.offset(zeros, "minus", value=-1.), "opposite"), "sigmoid", "neg")
+    g.loss(a)
+    g.loss(g.add(pos, neg, "constant"))
+    g.loss(g.add(pos, pos, "varying"))
+    on = nd.onset(g)
+    assert on.nonzero["constant"] == on.nonzero["varying"] == 0
+    assert on.change["varying"] == 1
+    assert (on.change["constant"], on.possible_only) == (1, True) and JOINT_MOTION in on.stated
+    monkeypatch.setattr(core, "_LIB", None)
+    assert core.UNAVAILABLE in nd.onset(g).stated
+
+
+def _zero_to_mixed(cancel: bool) -> Graph:
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", d, encoding="dense"), d, "Z", zero_init=True)
+    a = g.gain(h, "scaled", (d,), param_name="gain")
+    g.loss(a)
+    if cancel:
+        g.loss(g.add(a, g.scale(a, Mono(), "negative", base_factor=-1.), "q"))
+    return g
+
+
+def test_a_moved_gain_leaving_a_zero_input_needs_support_not_persistence(monkeypatch):
+    from tensor_engine.onset import JOINT_MOTION, PERSISTENT_SUPPORT
+    clean, fault = _zero_to_mixed(False), _zero_to_mixed(True)
+    on = nd.onset(clean, stepping=("gain",))
+    assert (on.nonzero["gain"], on.nonzero["scaled"]) == (0, 1) and on.possible_only
+    assert JOINT_MOTION in on.stated and PERSISTENT_SUPPORT not in on.stated
+    # q cancels identically, violating JOINT_MOTION. No candidate date is unconditional.
+    cancelled = nd.onset(fault, stepping=("gain",))
+    assert (cancelled.nonzero["q"], cancelled.possible_only) == (1, True) and JOINT_MOTION in cancelled.stated
+    monkeypatch.setattr(core, "_LIB", None)
+    for graph in (clean, fault):
+        assert core.UNAVAILABLE in nd.onset(graph, stepping=("gain",)).stated
+
+
+def test_forward_zero_does_not_hide_a_moved_gain_from_a_late_gradient(monkeypatch):
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    b = g.zero(x, "b")
+    a = g.gain(b, "scaled", (d,), param_name="gain")
+    h = g.linear(x, d, "Z", zero_init=True)
+    g.loss(h)
+    g.loss(g.mul(a, h, "out"))
+    for stepping in ((), ("gain",)):
+        on = nd.onset(g, strict=False, stepping=stepping)
+        assert on.nonzero["scaled"] is None and on.grad["b"] == 2
+        assert (MOVED_VALUES in on.stated) == bool(stepping)
+    monkeypatch.setattr(core, "_LIB", None)
+    assert core.UNAVAILABLE in nd.onset(g, strict=False, stepping=("gain",)).stated
+
+
+def test_an_input_lost_before_first_motion_still_requires_support(monkeypatch):
+    """Only Z moves at step 1; when the gain and B move at step 2 their joint support is unknown.
+    The two paths in q cancel, so the premise on the candidate dates matters."""
+    from tensor_engine.onset import JOINT_MOTION
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    h = g.linear(x, d, "Z", zero_init=True)
+    b = g.linear(x, d, "B", zero_init=True)
+    a = g.gain(g.offset(h, "one", value=1.), "gain", (d,))
+    u = g.mul(a, b, "u")
+    g.loss(g.mul(h, a, "first"))
+    g.loss(g.mul(h, u, "second"))
+    clean = nd.onset(g)
+    assert clean.moved["gain"] == clean.moved["B"] == clean.nonzero["u"] == 2
+    assert clean.possible_only and JOINT_MOTION in clean.stated
+    v = g.mul(a, g.scale(b, Mono(), "negative", base_factor=-1.), "v")
+    g.loss(g.mul(h, g.add(u, v, "q"), "third"))
+    fault = nd.onset(g)
+    assert (fault.nonzero["q"], fault.possible_only) == (2, True) and JOINT_MOTION in fault.stated
+    monkeypatch.setattr(core, "_LIB", None)
+    assert core.UNAVAILABLE in nd.onset(g).stated

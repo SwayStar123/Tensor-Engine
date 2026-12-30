@@ -937,6 +937,9 @@ class Traced:
     # every quantity the builder read from the probe builds: (where, its value in each probe, its law; None: fixed)
     reads: tuple = ()
     unscaled: tuple[Unscaled, ...] = ()          # `lint`'s size_scalar
+    # Trainer evidence in probe order: scale point, eps option, actual input/gain/output dtypes and device.
+    rms_probes: dict[str, tuple] = field(default_factory=dict)
+    sparse_lookups: set[str] = field(default_factory=set)
     # target module -> the scale its forward was checked at (`check_forward`; setup's own parametrizations come after)
     checked: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary, init=False, repr=False,
                                                compare=False)
@@ -2672,11 +2675,19 @@ def _testing_overrides() -> dict:
     return torch.overrides.get_testing_overrides()
 
 
+def _traced_primitive(node):
+    """Registered torch calls include native functions and Tensor methods, already FX leaves."""
+    if node.op not in ("call_method", "call_function"):
+        return None
+    target = getattr(torch.Tensor, node.target, None) if node.op == "call_method" else node.target
+    return traced_functions().get(target)
+
+
 def _leaf_functions() -> dict:
     """The plain Python functions the tracer keeps as single nodes: those a primitive traces (`Primitive.traced`) and
     activations defined as Python functions (`activations.ACTIVATIONS`, e.g. a composite router score)."""
     import types
-    leaves = dict(traced_functions())
+    leaves = {fn: p for fn, p in traced_functions().items() if isinstance(fn, types.FunctionType)}
     for fn in ACTIVATION_FUNCTIONS:
         if isinstance(fn, types.FunctionType):
             leaves.setdefault(fn, None)
@@ -3557,6 +3568,14 @@ def _third_value(axis: str, low, high):
     if value <= 0 or value in (low, high):
         raise FrontendError(f"axis {axis!r}: no third build continues its traced values ({low}, {high}) geometrically")
     return value
+
+
+def _reciprocal(value):
+    """Keep the rational multiplier of both source and synthesized division."""
+    if not math.isfinite(value):
+        return 1 / value
+    from .defn.entrywise import coefficient
+    return 1 / coefficient(value)
 
 
 def _exponent_reading(change: float, ratio: float) -> Fraction:
@@ -5841,7 +5860,8 @@ class _Builder:
         trailing = bool(physical) and all(value.axes[-1].role == "feat" for value in physical)
         return (n1.op in ("call_function", "call_method") and target in LAYOUT_NAMES or n1.target in LAYOUT_TARGETS
                 or op_key(n1) in LAYOUT_KEYS or trailing and n1.target in TRAILING_FEATURE_TARGETS
-                or n1.op == "call_function" and n1.target in _leaf_functions() or _is_pad_target(n1.target)
+                or n1.op == "call_function" and n1.target in _leaf_functions()
+                or _traced_primitive(n1) is not None or _is_pad_target(n1.target)
                 or _is_interpolate_target(n1.target))
 
     def visit_materialized(self, n1):
@@ -6646,6 +6666,8 @@ class _Builder:
             embedding["scale_grad_by_freq"] = True
         if embedding:
             y.producer.attrs["embedding"] = embedding
+        if mod.sparse:
+            self.traced.sparse_lookups.add(y.name)
         self.limit_lookup_rows(y, mod.max_norm, mod.norm_type)
         return Value(y, axes + [Axis("feat", out)])
 
@@ -6762,6 +6784,25 @@ class _Builder:
         return self.group_norm(n, x, tuple(m.num_groups for m in builds), *parameters,
                                tuple(m.eps for m in builds))
 
+    def record_rms(self, y: Tensor, n: fx.Node, path: str | None = None) -> None:
+        """Keep the per-call execution policy, not an epsilon inferred from storage or from the base alone."""
+        if self.targets:  # the probe table belongs to the trace, not to check_forward's replay
+            return
+        rows = []
+        for point, node, modules, record in zip(self.probe_points, self.groups[n.name], self.raw_modules,
+                                                self.records, strict=True):
+            source = record[node_argument(node, "input", 0).name]
+            if path is None:
+                eps = node_argument(node, "eps", 3)
+                weight = node_argument(node, "weight", 2)
+                if isinstance(weight, fx.Node):
+                    weight = record[weight.name]
+            else:
+                eps, weight = modules[path].eps, modules[path].weight
+            rows.append((tuple(point.values()), eps, source.dtype, None if weight is None else weight.dtype,
+                         record[node.name].dtype, source.device.type))
+        self.traced.rms_probes[y.name] = tuple(rows)
+
     def feature_norm_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.LayerNorm`, `nn.RMSNorm` and batch norms (batch or running statistics)."""
         batch_norm = isinstance(mod, _BatchNorm)
@@ -6828,9 +6869,11 @@ class _Builder:
             y = self.g.norm(x.tensor, self.use_name(name, n.name), gain=affine, over=over,
                             gain_dims=gain_dims if affine else None, kind=kind, eps=eps, default_eps=default_eps,
                             param_name=name if affine else None, channel_axis=channel if batch_norm else None)
+            if kind == "rms":
+                self.record_rms(y, n, path)
         feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
         if affine:
-            y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
+            y.producer.attrs["uses"] = (y.producer.attrs["uses"]
                                         + self.parameter_uses(n.name, feature_axis=feature_axes))
         if getattr(mod, "bias", None) is not None:
             y = self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, feature_axes, dims=gain_dims,
@@ -6975,7 +7018,7 @@ class _Builder:
                         param_name=name if weight is not None else None, channel_axis=executed[1])
         channel = executed[1]
         if weight is not None:
-            y.producer.attrs["uses"] = y.producer.attrs.get("uses", ONE) + self.parameter_uses(n.name, feature_axis=1)
+            y.producer.attrs["uses"] = y.producer.attrs["uses"] + self.parameter_uses(n.name, feature_axis=1)
             self.parameter_use(y, weight)
         if bias is not None:
             y = self.parameter_bias(n, y, bias, n.name, 1, dims=channels, channel_axis=channel)
@@ -7451,7 +7494,7 @@ class _Builder:
             # free along every traced axis: the width-like builds' and the stacks' depth axes
             free_axes = (*self.axes, *dict.fromkeys(self.stacks.values()))
             return replace(x, tensor=self.g.scale(x.tensor, None, name=name, free_axes=free_axes))
-        primitive = _leaf_functions().get(t) if n1.op == "call_function" else None
+        primitive = _traced_primitive(n1)
         if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
             return primitive.trace(self, n1, args)
         if t in ACTIVATION_FUNCTIONS:
@@ -7552,9 +7595,11 @@ class _Builder:
                                  gain_dims=over if gain else None, eps=eps, constant_gain=constant_gain,
                                  default_eps=default_eps, kind="layer" if is_layer_norm else "rms",
                                  param_name=name if gain else None)
+            if not is_layer_norm:
+                self.record_rms(output, n1)
             if gain:
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
-                output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
+                output.producer.attrs["uses"] = (output.producer.attrs["uses"]
                                                  + self.parameter_uses(n1.name, feature_axis=feature_axes))
                 self.parameter_use(output, weight)
             bias_node = node_argument(n1, "bias", 3) if is_layer_norm else n1.kwargs.get("bias")
@@ -7589,6 +7634,8 @@ class _Builder:
                 embedding["scale_grad_by_freq"] = True
             if embedding:
                 result.tensor.producer.attrs["embedding"] = embedding
+            if sparse[0]:
+                self.traced.sparse_lookups.add(result.tensor.name)
             self.limit_lookup_rows(result.tensor, max_norm[0], norm_type[0])
             return result
         if t is F.linear:
@@ -8489,7 +8536,7 @@ class _Builder:
         self.refuse_ids_as_data(n, a, b)
         operands = list(args)
         if b.kind in ("const", "param", "gathered"):
-            operands[1 - k] = self.scaled(n, a, 1 / coefficient, "_minuend")
+            operands[1 - k] = self.scaled(n, a, _reciprocal(coefficient), "_minuend")
             return self.scaled(n, self.addition(n, *operands), coefficient, "_combined")
         operands[k] = self.scaled(n, b, coefficient, "_scaled")
         if role := operand_role(n, k, usable_roles(n)[0]):          # measured on the combination's reference path
@@ -8788,7 +8835,7 @@ class _Builder:
                 self.traced.parameter_layouts[gathered.param] = "broadcast"     # rows flattened into one
             output = self.g.score_bias(scores, name, rows, table.tolist(), dims,
                                        zero_init=self.is_zero(gathered.param), param_name=gathered.param)
-            output.producer.attrs["uses"] = output.producer.attrs.get("uses", ONE) + uses
+            output.producer.attrs["uses"] = output.producer.attrs["uses"] + uses
             return output
         return add, visible, fills
 
@@ -9146,7 +9193,7 @@ class _Builder:
             return self.lowered(n)          # a rounded quotient: a step leaf of a / b
         a, b = args
         # a one-element table of buffers and literals is a scalar constant (e.g. a sqrt(width) embedding scale)
-        a, b = (tuple(float(record[node.name]) for record in self.exact_records)
+        a, b = (tuple(record[node.name].item() for record in self.exact_records)
                 if isinstance(v, Value) and v.kind == "const" and isinstance(node, fx.Node) and self.input_free(node)
                 and all(record[node.name].numel() == 1 for record in self.records) else v
                 for node, v in zip(n.args, (a, b)))
@@ -9209,7 +9256,7 @@ class _Builder:
                 if not dims:
                     self.preserve_scalar_storage(output.producer, c.param)
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
-                output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
+                output.producer.attrs["uses"] = (output.producer.attrs["uses"]
                                                  + self.parameter_uses(n.name, feature_axis=feature_axes))
                 if order is not None:
                     output = self.g.reshape(output, self.feat_dims(x.axes), n.name + "_gain_restore",
@@ -9233,10 +9280,13 @@ class _Builder:
         self.reject_runtime_literal(n.args[k], n.name)
         cs = c if isinstance(c, tuple) else self.literal(n, k)    # as each build traced it
         if divide:
-            cs = tuple(1 / v for v in cs)
+            cs = tuple(_reciprocal(v) for v in cs)
         if all(v == 1 for v in cs):
             return x        # an exact no-op, as adding zero (`add_constant`)
         factor = self.factor(*(float(v) for v in cs))
+        if factor == ONE and any(v != cs[0] for v in cs):
+            raise FrontendError(f"{n.name}: a varying scalar fitted at exponent zero is not an exact constant "
+                                "multiplier across builds")
         producer = x.tensor.producer
         if producer is not None and producer.stream_role is not None:
             raise FrontendError(f"{n.name}: a constant times the residual stream (e.g. (x + f(x)) * c) rescales the "
@@ -9252,12 +9302,19 @@ class _Builder:
                    and self.values[node.name].tensor is x.tensor}
         external_users = {user for alias in aliases for user in alias.users if user not in aliases}
         single_use = source_node in aliases and external_users == {n}
-        if producer is not None and producer.has_factor and of(producer).output_factor(producer) \
-                and producer.factor is not None and single_use:
-            producer.attrs["factor"] = producer.factor + factor
-            producer.attrs["base_factor"] = producer.attrs.get("base_factor", 1.0) * float(cs[0])
-            return x
-        output = self.g.scale(x.tensor, factor, name=n.name, base_factor=float(cs[0]))
+        # Opposite fitted exponents do not prove the product of two varying factors constant.
+        if (producer is not None and producer.has_factor and of(producer).output_factor(producer)
+                and producer.factor is not None and single_use
+                and (factor == ONE or producer.factor + factor != ONE)):
+            base = producer.attrs.get("base_factor", 1.0)
+            product = base * float(cs[0])
+            # A rounded product could manufacture an exact opposite on a reconverging path.
+            if math.isfinite(product) and product == Fraction(base) * Fraction(cs[0]):
+                producer.attrs["factor"] = producer.factor + factor
+                producer.attrs["base_factor"] = product
+                return x
+        coefficient = float(cs[0]) if float(cs[0]) == cs[0] else cs[0]
+        output = self.g.scale(x.tensor, factor, name=n.name, base_factor=coefficient)
         return replace(x, tensor=output)
 
     def varied_axes(self, n, x: Value, p: Value) -> list[int]:
@@ -9300,7 +9357,7 @@ class _Builder:
         output = self.g.lerp(a.tensor, b.tensor, n.name, w.param)
         self.preserve_scalar_storage(output.producer, w.param)
         feature_axes = tuple(i for i, axis in enumerate(a.axes) if axis.role == "feat")
-        output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
+        output.producer.attrs["uses"] = (output.producer.attrs["uses"]
                                          + self.parameter_uses(n.name, feature_axis=feature_axes))
         return replace(a, tensor=self.parameter_use(output, w))
 

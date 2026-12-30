@@ -14,7 +14,7 @@ import torch
 
 from . import certified, core
 from .calculus import STOCK_CLASSES, STOCK_TRANSFORMS, STOCK_UPDATES, check_betas, stock_class, stock_of
-from .contract import mismatch, stock_mismatch
+from .contract import mismatch, require_motion, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
 from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
@@ -177,6 +177,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group["eps"] = rendered_eps
         no_decay = own_decay is None or rule.weight_decay is None
         group["weight_decay"] = 0.0 if no_decay else read("weight_decay").value(ratios, own_decay)
+        if own_decay is not None:
+            group["gradient_coupled_l2"] = rule.gradient_coupled_l2
+        require_motion(name, rule.contract.update if rule.contract is not None else (), group)
         if chosen:     # the retention reads this build's steps, the record above the base run's
             runs = executed_steps(branch_reference or {}, ratios if branch_ratios is None else branch_ratios,
                                   base_steps, rule.step_positions)
@@ -185,8 +188,6 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             if outside:
                 raise DerivationError(f"{name}: weight_decay is undetermined in c at these sizes: {outside} "
                                       f"(`decay_reading.holds_at`, run {chosen[0].reason})")
-        if own_decay is not None:
-            group["gradient_coupled_l2"] = rule.gradient_coupled_l2
         if executed is not None and not stock:
             group["optimizer"] = executed
             group["contract"] = rule.contract.update

@@ -1,4 +1,6 @@
-"""Fixed padding and nearest-neighbour resizing of physical spatial axes, and cyclic rolls of physical axes."""
+"""Fixed padding and nearest-neighbour resizing of physical spatial axes, and signed cyclic rolls of physical axes.
+
+Each roll component is a permutation: a translation (integer shift) or reversal (None)."""
 from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
@@ -39,7 +41,7 @@ def _relation(transform, rank: int, positions: tuple[int, ...]):
 def _moved_axes(transform, rank: int) -> tuple[int, ...]:
     """The physical axes (of ``rank``) whose entries the transform moves: rolled, padded or resized."""
     if transform[0] == "roll":
-        return tuple(axis % rank for shift, axis in zip(transform[1], transform[2]) if shift)
+        return tuple(axis % rank for shift, axis in zip(transform[1], transform[2]) if shift != 0)
     if transform[0] == "pad":       # F.pad's (before, after) pairs, last axis first
         pad = transform[1]
         return tuple(rank - 1 - k for k in range(len(pad) // 2) if pad[2 * k] != 0 or pad[2 * k + 1] != 0)
@@ -75,6 +77,33 @@ class SpatialTransform(Gather, Primitive):
     first_step_excluded = "spatial transform requires first-step gradient statistics"
     builders = ("spatial_transform",)
 
+    def traced(self):
+        from .. import core
+        if not core.available():
+            return ()
+        import torch
+        return torch.flip, torch.Tensor.flip
+
+    def trace(self, builder, node, args):
+        from torch import fx
+        from ..frontend import FrontendError, Value
+        from ..fx_ops import node_argument
+
+        source = node_argument(node, "input", 0)
+        x = builder.val(source)
+
+        def axes(call, record):
+            raw = call.kwargs.get("dims", call.args[1] if len(call.args) == 2 else call.args[1:])
+            builder.reject_runtime_literal(raw, node.name)
+            value = fx.map_arg(raw, lambda arg: record[arg.name])
+            return tuple(value) if isinstance(value, (tuple, list)) else (value,)
+
+        options = [axes(call, record) for call, record in zip(builder.groups[node.name], builder.records, strict=True)]
+        if not isinstance(x, Value) or x.kind != "float" or any(v != options[0] for v in options):
+            raise FrontendError(f"{node.name}: flip requires floating entries and fixed axes")
+        dims = tuple(builder.along(node, x, dim, "flip") for dim in options[0])
+        return builder.rolled_entries(node, source, x, (None,) * len(dims), dims, node.name)
+
     def affine(self, op):
         return True
 
@@ -82,9 +111,13 @@ class SpatialTransform(Gather, Primitive):
 
     @staticmethod
     def spatial_transform(graph, x, name, transform, input_shape=None, input_sizes=None):
-        if transform[0] == "roll" and (not input_shape or any(input_shape[d] == "batch" for d in transform[2])):
-            raise ValueError(f"{name}: a roll needs its input's physical shape and must not roll the batch axis, "
-                             "which mixes examples")
+        if transform[0] == "roll":
+            _, shifts, dims = transform
+            if len(shifts) != len(dims):
+                raise ValueError(f"{name}: a roll needs one shift per axis")
+            if not input_shape or any(input_shape[d] == "batch" for d in dims):
+                raise ValueError(f"{name}: a roll needs its input's physical shape and must not roll the batch axis, "
+                                 "which mixes examples")
         return graph._op(SpatialTransform.kind, (x,), x.dims, name, transform=tuple(transform),
                          input_shape=tuple(input_shape or ()), input_sizes=tuple(input_sizes or ()))
 
@@ -168,7 +201,14 @@ class SpatialTransform(Gather, Primitive):
             if transform[0] == "interpolate":
                 return F.interpolate(xs[0], scale_factor=transform[1], mode="nearest")
             _, shifts, dims = transform
-            return xs[0].roll(shifts, dims)
+            if not dims:
+                return xs[0]
+            if None not in shifts:
+                return xs[0].roll(shifts, dims)
+            x = xs[0]
+            for shift, axis in zip(shifts, dims, strict=True):
+                x = x.flip((axis,)) if shift is None else x.roll(shift, axis)
+            return x
 
         x = op.inputs[0]
         shape = source_layout(op) or ("batch", *x.dims, "height", "width")
@@ -177,7 +217,8 @@ class SpatialTransform(Gather, Primitive):
         if transform[0] == "roll":
             for shift, axis in zip(transform[1], transform[2]):
                 lab = out.labels[axis]
-                out = term.move(out.labels, term.Mod(lab, lab, shift), out)
+                ix = term.Gat(lab, lab, slice(None, None, -1)) if shift is None else term.Mod(lab, lab, shift)
+                out = term.move(out.labels, ix, out)
         elif transform[0] == "pad":
             for k, (lo, hi) in enumerate(zip(transform[1][::2], transform[1][1::2])):
                 if lo != 0 or hi != 0:

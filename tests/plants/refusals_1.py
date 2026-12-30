@@ -174,6 +174,13 @@ def _late(real):
     return lambda d, strict=True: (lambda on: replace(on, update=dict.fromkeys(on.update, 2)))(real(d, strict=strict))
 
 
+def _invalid_step(real):
+    from tensor_engine.solve import Violation
+
+    failed = Violation("h0", "delta", "planted invalid input", Mono.of(width=1))
+    return lambda *args: replace(real(*args), unsound={("delta", "h0"): (failed,)})
+
+
 def _unsettling(real):
     return lambda *args: replace(real(*args), unsettled=("a share still moving",))
 
@@ -226,7 +233,8 @@ PLANTS = {
         lambda: step_damping.damping(derive_for(M.mlp(), SGD), ADAM), _damping, raises=ValueError),
     "tensor_engine.step_damping:_damping": (
         Plant(lambda: _damping(("onset_of", _late)), _damping, raises=RuntimeError),
-        Plant(lambda: _damping(("evaluate_with_shares", _unsettling)), _damping, raises=DerivationError)),
+        Plant(lambda: _damping(("evaluate_with_shares", _unsettling)), _damping, raises=DerivationError),
+        Plant(lambda: _damping(("evaluate_with_shares", _invalid_step)), _damping, raises=DerivationError)),
     "tensor_engine.overdrive:_use_index": guards(
         lambda index: _use_index(index(_use_call()[0]), *_use_call()[1:]), (lambda index: index,),
         [(lambda index: {},)], DerivationError),
@@ -729,6 +737,11 @@ FRONTEND = {
     "count": (GROUP_NORM, [_net(lambda m, x: x + F.normalize(m.emb(torch.arange(m.width)[None].expand(
         x.shape[0], -1)), dim=1).mean(1, keepdim=True), lambda w: {"emb": nn.Embedding(64, w)})]),
 }
+
+PLANTS["tensor_engine.primitives.spatial_transform:SpatialTransform.trace"] = (
+    Plant(_net(lambda m, x: x.flip(_by_width(1, 2)(m.width))), _net(lambda m, x: x.flip(1)), raises=FrontendError),
+    Plant(_net(lambda m, x: x.flip(*_by_width((1,), (1, 2))(m.width))), _net(lambda m, x: x.flip(1, 2)),
+          raises=FrontendError))
 
 PLANTS["tensor_engine.frontend:_Builder.position_axis_of"] = tuple(
     Plant(lambda axes=axes: _Builder.position_axis_of(SimpleNamespace(name="ids"), Value(None, axes, "ids")),

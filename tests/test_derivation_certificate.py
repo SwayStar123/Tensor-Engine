@@ -12,7 +12,7 @@ from urllib.parse import quote, unquote
 import pytest
 
 from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, claims, core, derive_for, measurable,
-                           param_geometry, provenance, rules, solve)
+                           param_geometry, parameterize, provenance, rules, solve)
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Decided, Decision, Structure,
                                       attained_divisors)
 from tensor_engine.calculus import SGD, SHAMPOO
@@ -378,10 +378,32 @@ def test_a_decision_withdraws_its_premises_statement_only_at_the_ops_it_names():
         assert verdicts.keys() == clean.keys() and "certified" not in verdicts.values(), at
 
 
+@cache
+def _lookup_steps():
+    return certificate.emit(lambda: derive_for(M.lookup_mlp(), ADAM), ADAM)
+
+
+@needs_core
+def test_gradient_only_step_certifies_when_the_read_fan_is_smaller_than_storage():
+    """A fixed number of columns read from a growing table: Adam moves each by lr and damps at its own gradient."""
+    d, (e,) = _lookup_steps()
+    r = d.params["embed"]
+    assert r.geometry.read_fan_in == Mono() and r.param.fan_in == Mono.of(width=1)
+    report, = certificate.check([e])
+    with mock.patch.object(core, "available", lambda: False):
+        absent, = certificate.check([e])
+    rule = parameterize(d, ADAM)["embed"]
+    for coefficient, value in (("lr", rule.lr), ("eps", rule.eps), ("wd", rule.weight_decay)):
+        key = coefficient, "embed"
+        assert e.steps[key] == value.get("width")
+        assert absent.steps[key] == certificate.UNAVAILABLE
+        assert report.steps[key] == "certified", report.steps[key]
+
+
 def test_an_engine_decision_names_the_ops_it_discharged_and_none_stating_its_premise():
     """lookup_mlp's forward independence, discharged per use (`measurable.decided`): its `decided` line names exactly
     those uses, none of which keeps a `stated` line of it."""
-    derivation, (e,) = certificate.emit(lambda: derive_for(M.lookup_mlp(), ADAM))
+    derivation, (e,) = _lookup_steps()
     facts = measurable.analyse(derivation.graph)
     lines = e.text.split("\n")
     scoped = [line.split() for line in lines if line.startswith("decided ") and len(line.split()) == 4]
@@ -660,6 +682,9 @@ def test_a_failed_non_lazy_member_cannot_pass_as_a_constant():
 @pytest.mark.parametrize("fn, premise", [("bounded_decay", "attained gate gradient"),
                                         ("exp", "bounded input range at gate")])
 def test_an_attained_update_reports_the_selected_gradient_path(fn, premise):
+    """An unattained update's attained change is no fact (`Holds`, `Demand.fact`): its rows are refused, and a
+    coefficient is uncertified when its bound weighs one (mu[a] behind the bounded gate, unlike mu[b_post] in
+    `test_feedback_bias_reports_only_the_routed_output_cotangent`)."""
     from tensor_engine.rulecheck_fields import token
 
     g = Graph()
@@ -1193,7 +1218,6 @@ def test_internal_moments_preserve_the_square_layer_mark(kernels, kwargs):
 @needs_core
 def test_commuting_either_projection_or_the_finite_factor_preserves_certificate_replay():
     """Commute actual term operands before serialization; keep the two labels of each matrix in storage order."""
-    from tensor_engine.defn import reads
     from tensor_engine.primitives import of
 
     g = _moment_net()
@@ -1322,6 +1346,20 @@ def test_width_limit_checks_the_executor_dimension_after_projection():
     _limit_refusal(report, "W0")
 
 
+def _scaled_by(original, copies):
+    """`original` with W_in's definition multiplied by the `copies` term."""
+    from tensor_engine.defn import term
+    from tensor_engine.defn.run import interpret
+
+    def scaled(op):
+        d = original(op)
+        if op.output.name != "W_in":
+            return d
+        out = term.co("mul", d.out, copies)
+        return replace(d, out=out, executes_as=lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx))
+    return scaled
+
+
 @needs_core
 def test_width_limit_does_not_replace_an_explicit_extent_with_a_count(monkeypatch):
     from tensor_engine import primitives
@@ -1338,12 +1376,7 @@ def test_width_limit_does_not_replace_an_explicit_extent_with_a_count(monkeypatc
         ctx = SimpleNamespace(dtype=None, size=lambda _: n)
         assert interpret(term.Defn(copies), first, [], None, ctx).item() == n + 1
 
-    def scaled(op):
-        d = original(op)
-        if op.output.name != "W_in":
-            return d
-        out = term.co("mul", d.out, copies)
-        return replace(d, out=out, executes_as=lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx))
+    scaled = _scaled_by(original, copies)
 
     monkeypatch.setattr(rule, "defn", scaled)
     _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
@@ -1358,7 +1391,6 @@ def test_width_limit_checks_the_physical_extent_of_a_packed_sum(packing):
     import torch
     from tensor_engine import parameterize, primitives
     from tensor_engine.defn import term
-    from tensor_engine.defn.run import interpret
     from tensor_engine.torch_model import GraphModel, Shape
 
     g = M.mlp()
@@ -1376,19 +1408,16 @@ def test_width_limit_checks_the_physical_extent_of_a_packed_sum(packing):
     rule = primitives.of(g.tensors["W_in"].producer)
     original = rule.defn
 
-    def scaled(op):
-        d = original(op)
-        if op.output.name != "W_in":
-            return d
-        out = term.co("mul", d.out, copies)
-        return replace(d, out=out, executes_as=lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx))
+    scaled = _scaled_by(original, copies)
 
     with mock.patch.object(rule, "defn", scaled):
         d, emitted = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check(emitted)
     if packing == "copied":
         assert d.scales["W_in"].sigma.get("t") == 0
-        assert d.scales["W_h1"].sigma.get("t") == Fraction(-1, 2)
+        # The copies multiply W_in's output only: the hidden layer's init is the unscaled graph's.
+        reference = derive_for(g, ADAM).scales["W_h1"].sigma
+        assert d.scales["W_h1"].sigma == reference and reference.get("t") is not None
         base = {"in": 3, "hidden": 4, "copies": 4, "out": 2}
         tokens = torch.zeros((1, 1), dtype=torch.long)
         rules = parameterize(d, ADAM)
@@ -1686,8 +1715,9 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
 @needs_core
 @pytest.mark.parametrize("kind", ["rms", "layer"])
 def test_feedback_bias_reports_only_the_routed_output_cotangent(kind):
-    """Without backward independence, only the stated whole-model draw law can
-    show the bias update attained. Its exponent can still certify without those rows."""
+    """Without backward independence only the stated whole-model draw law shows the bias update attained. Without it
+    the update's attained change is no fact (`Holds`, `Demand.fact`) but x* still meets it, so `certified_maximal`
+    holds with or without it: mu[b_post], whose bound weighs none of its rows, certifies and only loses coverage."""
     g = Graph()
     n = g.dim("hidden", width=1)
     h = g.norm(g.linear(g.input("x", g.dim("in")), n, "W_in"), "ln", kind=kind)
@@ -2024,7 +2054,7 @@ def test_a_lookups_read_share_is_the_cores_from_its_counts_and_law():
 def test_the_core_decides_lookup_input_whatever_the_op_line_says():
     """An op line's `selects` (the engine's `is_lookup_input`) is not read: lookup_mlp's what-if is the same with every
     op line claiming the opposite."""
-    e = plants._lookup_emitted()
+    _, (e,) = _lookup_steps()
     flip = {"selects=1": "selects=0", "selects=0": "selects=1"}
     lines = [re.sub(r"selects=[01]", lambda m: flip[m.group(0)], line) if line.startswith("op ") else line
              for line in e.text.split("\n")]
@@ -2033,6 +2063,7 @@ def test_the_core_decides_lookup_input_whatever_the_op_line_says():
     flipped, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
     report, = certificate.check([e], accept=certificate.DECIDED)
     assert flipped.verdicts == report.verdicts and flipped.rejected == report.rejected
+    assert flipped.steps == report.steps
     assert any(verdict == "certified" for verdict in report.verdicts.values())
 
 

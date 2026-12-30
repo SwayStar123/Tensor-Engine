@@ -247,6 +247,9 @@ support of replayed forms; [hypotheses and scope](research/derivation_certificat
 - [x] attend backward: `Ops.attendBackV/P` (VJP, `attend_vjp`), mean-plus-noise second moments with
   Cauchy–Schwarz bounds (`attend_backward_values`, `attend_backward_probs`)
 - [x] mul / gain / residual / expand backward
+- [ ] Core (not claim credit): `SignedReads.cancelled_sound` proves a zero pullback; `value_sound` proves a zero
+  full affine value, including intercepts. `accepts_sound` checks domain propagation from local scalar and mask
+  contracts. Trusted: those kernel contracts, term serialization and storage bindings. Survivors still need noncancellation.
 
 ## L2 — update response (`rules.update_gains`, the optimizer calculus)
 - [x] aligned update action: (a xᵀ) x = a ‖x‖² (deterministic)
@@ -316,6 +319,15 @@ New area `StepConstants` (`Proofs/StepConstants.lean`, `Proofs/StepConstants/{Ga
 - [ ] The Gamma-matched root for heavy-tailed entries, the scale-mixture kurtosis rule, Muon's spectrum for K > 1 uses, the cross-use factors (`pair_correlation`, `action_ratio`, the block algebra of `use_kernels`, `ParamStep.coupling`): derived and validated, not proved
 - [ ] First-step rules and claims for the 11 excluded primitive kinds and the 4 excluded transform cases (todo P0.7.6; reasons in `first_step_excluded`)
 - [ ] The invariance sweep (`Primitive.invariance`, `onset.invariant_params`): the softmax shift invariance is tested against autograd; a Lean statement (a loss invariant to a key shift has gradient 0 there) is not written
+- Onset: `Core.Copy.support_sound` certifies constancy from absent dependencies, not variation from their presence.
+  `covered_sound` handles copied shifts under the exact `JetShift` contract. For an accepted marked addition,
+  `route_sound` proves that its real sum is a nonzero constant on the probes or differs on two probes. This requires
+  `Models` and `Positioned` for both operands on the **same** assignments: zero and positive free entries, or two
+  coordinates on one nontrivial free-input axis. Positive values alone do not prove variation. Fixed totals use
+  certified whole fibres. At marked meetings, `product_meeting` and `contract_meeting` require a proved zero or
+  a nonzero probe for the result. The corner probes put a unit impulse at the same end of each free dense port.
+  Contractions using a corner require nonnegative products and a simultaneous hit on the contracted fibre.
+  These local laws assume the codec, alignment and feasible assignments; they do not prove generic liveness.
 Statement review (what each says; what it does not):
 - `step_gaussian_atoms`: closed forms of Gaussian integrals only; real gradient entries are heavy-tailed (E abs / sqrt(E sq) < sqrt(2/pi)), so the sign constant over-estimates there and the engine corrects through the Gamma-matched roots, which are NOT part of the claim.
 - `step_first_order_gain`: the executed ops for a rank-one gradient (ONE use). A weight used at K positions has a gradient of rank up to K: not covered (Muon's response for K > 1 reads a Gaussian-ensemble spectrum, unproved; `RankCap` brackets the step size). It is the first-order LOSS decrease, not "the function-space step" (reworded).
@@ -2305,6 +2317,45 @@ Lean itself, which is noncomputable over ℝ).
   the direction integral) and positivity at small lr (`exists_ownStar_pos_of_dir`); zero lr is static
   (`momR_mStar_static`); step-1 alignment (`integral_ownVec_sq_pos`); parity (`mStar_odd`, `own_ms_zero`); step-0
   support / independence (`reR0_indep`, a lemma: no claim).
+- Proved in Lean (lemmas, no credit change): `AdamNet.Net.poly_avg_limit` on executed WF, Poly nets
+  (fixed horizon, positive Adam ε, PL products) gives all PL degrees in probability and every positive integer
+  mean power, plus entry expectations. `Net.mul_backward_rule` bounds both generated readings on
+  ray-rescaled rows; attainment iff the factors are nonzero at a common limit point. `SwiGLU.trained_both`
+  attains both with unit input and unit output cotangent, not a trained residual stream.
+- Proved in Lean (lemmas, no credit change): `Net.gauge_transport` conjugates the stored AdamW state
+  to `runW` under `Powers.Fits`; `Net.decodeW_exec`, `avg_limitW` and `raw_mul_backward_rule` extend the
+  PL result to deterministic per-step/group rates and decay. `mom_limitW`, `own_limitW` and `vown_avgW`
+  cover moments and own updates. `SwiGLU.scheduled` witnesses positive trained energy.
+- Proved in Lean (no credit change): `Core.AdamCompile` binds fixed-batch scheduled AdamW to WF, Poly nets.
+  `graph_participates` gives loss paths for all parameter sites. `Plan.train_eq`, `raw_eq`, `Realizes.decoded`
+  simulate tiled rows and both histories. `Realizes.raw_vjp` identifies the valued product edges;
+  `Closed.floor_readings` gives the same powers for every positive width-independent runtime RMS floor
+  (bound literals stay exact). `bindSite_lookup` requires plain scatter-add. `checkFloorPolicy_sound` gives
+  RMS policy agreement on the recorded probes, not beyond. `Gate.edge_limit` and `edge_bounds` need joint support for positivity.
+- Proved in Lean: `AdamNet.Batch.run_eq`, `decodeW_exec`, `vgrad_limit` and `raw_mul_backward_rule`
+  reduce changing deterministic windows to a single scheduled program with shared weights and EMA histories.
+  `compileOrder_panels` checks the same site bindings on each panel. The data reader remains external.
+- Proved in Lean: `Plan.checked_joint` and `Stream.checked_joint` discharge simultaneous support
+  with nonzero, possibly signed and unequal projection scales. Order requires fewer tokens per panel than classes;
+  a class absent initially may be targeted later. `AdamCredit.Indexed.valued` gives positive limiting
+  energy of both executed product pullbacks. `credit_sound`, `verdict_sound` and `derive_sound` cover
+  closed plans, checked storage powers and both sweeps' sent readings. Neither GIA nor external
+  autograd equivalence follows.
+- Proved in Lean: `AdamCredit.NonzeroFactors.used` excludes zero-valued factor leaves from trained
+  order credit, not unused slots. `Pinned.use` binds each bank's use coefficient to the
+  normalized group scale times the traced literal (`adUse`), both nonzero. In `Pinned.linear` the
+  forward, transpose and weight pullback use this same product. Even ordinary step verdicts
+  require a unique nonzero literal on every parameter use (`Cert.step_uses`).
+  `Pinned.storage` ties scheduled lr, eps and decay to
+  the digest-bound powers even for refused coefficients. Stored Adam ε scales as n^(-1-h-a);
+  the RMS floor δ stays width-independent.
+- Proved in Lean: `AdamLink` checks local SSA constructor rules. `Link.Match.sound`
+  and `Bound.decoded` identify compiled values and VJPs on GenX at every positive runtime floor, using
+  real extensions for closed powers and masks. `Plan.dense_forward`, `dense_transpose`, `dense_step`
+  gather rectangular tiles. `compileBound` reads the traced score multiplier `adFactor`.
+  `Stream.Seal.linked_at` checks the same closure for all panels; `Stream.Seal.decoded` identifies
+  the bound local kernels along the changing trajectory.
+- [ ] Prove the normalized outer sums for the executed external trainer.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
   `transformer_adam_limit` (existential; the constants are the IR's frozen-ideal TP limit by
   `transformer_adam_limit_program`): the upper side for the init, lr, residual and score factors, with ε > 0 a
@@ -2534,6 +2585,10 @@ Statement review (what each says; tied to the shipped code by; what it does not 
 ## L4 — wave 2, T10 (2026-10-04/05): the master theorem with dimension classes and per-head blocks (`claims/blocks.py`; `Proofs/Blocks.lean`, `Proofs/Blocks/*.lean`)
 New area `Blocks` (44 claims with task 33; `Generated` / `Axioms/Blocks.lean`; tests `tests/test_claims_blocks.py`); axioms propext / Classical.choice / Quot.sound only. A block program has width m and a fixed natural block size per vector; matrices are dense (m dO) x (m dI); nonlinearities act per block. Thus its class rays have exact fixed rational ratios; dimension-class programs at sizes d_c m + o(m) (Lipschitz φ), and at real ratios for bounded Lipschitz φ and f, transfer to it (`RectZdot/Ray*.lean`, below).
 - [x] Block programs and the exact embedding into the square NETSOR-transpose-plus program (`block_embedding_exact`, `Blocks/Defs.lean`, `Embed.lean`).
+- Proved in Lean (lemmas, no credit change): `AdamTile.Rect.run_eq`, `exec_eq` tile dense fixed-ratio uses,
+  transposes and weight VJPs into AdamNet with identical Adam states; `seed_law` gives joint iid initialization.
+  `flat_limit` gives the trained product mean-square limit for WF, Poly programs. Open: check the traced
+  rows and gradient factors against this IR, including the trainer's schedule and decay.
 - [x] Exact resampling law, master theorem, moments, moment-free master theorem (`block_resample_law`, `block_master_theorem`, `block_moments`, `block_master_free`; `PL.lean`, `Meas.lean`, `Law.lean`, `Block.lean`).
 - [x] Square case as the block-size-1 corollary (`block_square_case`, `Square.lean`); Stein form (`block_zdot_stein`); the ratio-correct Z-dot witness, expansion d (`block_zdot_ratio`, `Witness.lean`).
 - [x] Class-level Z-dot: exact adjoint identity for any block program and equality of its two block-limit expressions; for the special `dI = 1`, `dO = d` activation-expansion family, the closed form d E[act'] and tie to `transpose_reuse_mean` (`block_class_zdot`, `block_class_zdot_expansion`; `ClassZdot.lean`, `ClassExp.lean`). The general closed form is `block_rect_zdot` (below).
@@ -3166,6 +3221,12 @@ T9"). Open:
 - uniqueness of the share fixed point beyond the contraction class (consumers coupled through one tensor's total).
 
 ### P0.7.2 Rectangular weights and per-head blocks in the master theorem
+
+Proved in Lean (lemmas, no credit change): `Proofs/LocalHead` compiles fixed-channel causal GQA with
+Q/K RMS (ε > 0) and rotate-half RoPE, including the VJP, to AdamNet product rows. `trained_group`
+gives joint PL statistics for such reads on WF, Poly Adam runs. `stream` and `readout` use explicit
+per-channel moment instructions for gained RMS and CE. The per-site linker above checks the
+fixed-panel ray; fidelity to the physical trace and trained joint support remain separate.
 
 Done 2026-10-04/05 (T10, area `Blocks`, `docs/done.md` "T10"; formalization.md "L4 -- wave 2, T10" and "VarDim"; its
 checklist line "Next (todo P0.7.2)" is the same list in short). Open:

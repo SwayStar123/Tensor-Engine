@@ -277,6 +277,9 @@ class Mix(Primitive):
     def capture_inputs(self, op, laws, scales):
         return (1,)
 
+    def target_dims(self, op):
+        return op.attrs["targets"]
+
     def invariance(self, op, out, copies):
         """sum_i w_ik x_i of values that are identical along the summed dims is (sum_i w_ik) x: a change of the weights
         rescales the output (one sum, without targets), so read up to a rescaling the weights do not matter; with

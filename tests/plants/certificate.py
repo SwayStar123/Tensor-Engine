@@ -925,7 +925,87 @@ def _rank_source(rank: Mono):
     return certificate._rank_source(Assumptions(transforms=(("W", "spectral width:1/2"),), update_ranks=(("W", rank),)))
 
 
+@cache
+def _trainer():
+    from tests.test_derivation_certificate_b import _trainer as make, _trainer_rms
+    return make(_trainer_rms)
+
+
+def _emit_trainer():
+    trainer = _trainer()
+    return certificate.emit(lambda: derive_for(trainer.traced.graph, ADAM), ADAM, trainer=trainer)
+
+
+def _without_trainer_core():
+    _trainer()
+    with mock.patch.object(core, "_LIB", None):
+        return _emit_trainer()
+
+
+@cache
+def _wire_args():
+    from tensor_engine.parameterization import parameterize
+    trainer = _trainer()
+    d = derive_for(trainer.traced.graph, ADAM)
+    return d, ADAM, parameterize(d, ADAM, training=trainer.training)
+
+
+def _wire(fault=None):
+    trainer = _trainer()
+    d, optimizer, rules = _wire_args()
+    if fault == "optimizer":
+        optimizer = SGD
+    if fault == "groups":
+        trainer = replace(trainer, groups=replace(trainer.groups, stock=False))
+    if fault == "schedule":
+        trainer = replace(trainer, schedule=(1.,))
+    if fault in ("empty", "duplicate"):
+        from tensor_engine.setup_plan import setup_plan
+
+        def changed(*args, **kwargs):
+            plan = setup_plan(*args, **kwargs)
+            return replace(plan, groups=() if fault == "empty" else plan.groups * 2)
+
+        with mock.patch("tensor_engine.setup_plan.setup_plan", changed):
+            return trainer.wire(d, optimizer, rules)
+    return trainer.wire(d, optimizer, rules)
+
+
+def _channel_premise(binding):
+    """The recipe records a shared forward; the local-only requirement would be missing from every replay."""
+    from tensor_engine import primitives, rulelang as r
+
+    graph = M.mlp(1, act="identity", biases=False)
+    op = graph.tensors["W_in"].producer
+    primitive = primitives.of(op)
+    rs = primitive._rules(op)
+    requirement = r.Require(r.Var("output_size"), "local bound")
+    if binding in ("grown", "conditional update"):
+        # Even the same symbolic update bound is uncovered if only the synthetic call executes it.
+        if binding == "conditional update":
+            requirement = r.Require(r.UPDATE, "conditional update bound")
+        effect = r.If(r.Absent(r.Var("mu")), r.NOTHING, r.If(r.Absent(r.Var("grown")), requirement, r.NOTHING))
+        guarded = replace(rs, delta=r.Do(effect, rs.delta))
+    else:
+        selected = r.Absent(r.Var("mu")) if binding == "frozen" else r.StrIn(r.Str("channel"), ("local",))
+        guarded = replace(rs, forward=r.Do(r.If(selected, requirement, r.NOTHING), rs.forward))
+    with mock.patch.object(primitive, "_rules", lambda current: guarded):
+        try:
+            return certificate.emit(lambda: derive_for(graph, ADAM))
+        except solve.DerivationError as error:
+            assert "no certificate for a context-dependent forward domain" in str(error)
+            raise
+
+
 PLANTS = {
+    "tensor_engine.certificate:emit": (
+        Plant(_without_trainer_core, _emit_trainer, raises=core.CoreError, core=True),
+        *(Plant(lambda b=binding: _channel_premise(b), lambda: certificate.emit(lambda: derive_for(M.mlp(), ADAM)),
+                raises=solve.DerivationError, core=True)
+          for binding in ("channel", "frozen", "grown", "conditional update"))),
+    "tensor_engine.certificate:Trainer.wire": tuple(
+        Plant(lambda f=f: _wire(f), _wire, raises=ValueError, core=True)
+        for f in ("optimizer", "groups", "empty", "duplicate", "schedule")),
     "tensor_engine.certificate:_rank_source": Plant(lambda: _rank_source(Mono.of(width=1)),
                                                     lambda: _rank_source(Mono.of(width="1/2")), raises=ValueError,
                                                     core=True),

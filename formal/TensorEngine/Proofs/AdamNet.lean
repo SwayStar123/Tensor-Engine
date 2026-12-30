@@ -1,5 +1,7 @@
 /- Proofs of the generated AdamNet claim statements. -/
 import TensorEngine.Generated.AdamNet
+import TensorEngine.Proofs.AdamNet.ProductRule
+import TensorEngine.Proofs.AdamNet.ProductWitness
 import TensorEngine.Proofs.AdamNet.VecPos
 
 namespace TensorEngine
@@ -59,5 +61,18 @@ theorem adam_net_small_lr_positivity_identity_holds : adam_net_small_lr_positivi
   · intro D vs rs hrs
     exact ⟨fun hpos => Programs.AdamNet.Net.exists_vownStar_pos hreg hwf ht vs hrs hpos,
       fun hne => Programs.AdamNet.Net.eventually_vownMean_ne hreg hwf ht vs hrs hne⟩
+
+-- Trained product lemmas, not an unconditional credit for the GIA identity.
+#print axioms Programs.AdamNet.Net.decode_exec
+#print axioms Programs.AdamNet.Net.Poly.kernPL
+#print axioms Programs.Outer.row_moment_bound
+#print axioms Programs.Outer.mean_modes
+#print axioms Programs.AdamNet.Net.poly_avg_limit
+#print axioms Programs.AdamNet.Net.mul_backward_limit
+#print axioms Programs.AdamNet.Net.mul_backward_rule
+#print axioms Programs.AdamNet.Net.unit_mul_backward
+#print axioms Programs.AdamNet.SwiGLU.trained_both
+#print axioms Programs.AdamNet.SwiGLU.gradient
+#print axioms Programs.AdamNet.SwiGLU.moving_history
 
 end TensorEngine

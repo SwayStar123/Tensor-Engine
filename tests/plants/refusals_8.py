@@ -1017,7 +1017,8 @@ PRIMITIVE = {
         *_keyed(_scan, [{"fn": "max"}, {"source": "unverified"}, {"axis": 5}]),
         *_keyed(_scan, [{"axis": 0}, {"axis": 2, "source": "wide"}, {"source": "long"}], DerivationError)),
     "tensor_engine.primitives.spatial_transform:SpatialTransform.spatial_transform": guards(
-        _spatial, (("roll", (1,), (1,)), ("batch", 3, 2)), [(("roll", (1,), (1,)),)]),
+        _spatial, (("roll", (1,), (1,)), ("batch", 3, 2)), [(("roll", (1,), (1,)),),
+                                                               (("roll", (1,), ()), ("batch", 3, 2))]),
     "tensor_engine.primitives.spatial_transform:SpatialTransform.defn": guards(
         lambda transform: PRIMITIVES["spatial_transform"].defn(_spatial(transform).producer), (("pad", (1, 1), 0.0),),
         [(("twist",),)]),

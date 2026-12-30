@@ -18,7 +18,7 @@ from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..tp import MOVED_TOL
 from ..defn.scalar import machine_epsilon
-from ..defn import accumulate, normalise as radial, pointwise, term
+from ..defn import accumulate, copy, normalise as radial, pointwise, term
 from ..defn import rules as exponents
 from .base import (Accumulation, backward_sum, gradient_formed, ANY, FEATURES, MAPS, NORMALISED, POSITION, SCALE,
                    Dependence, Primitive, Sums, Tail,
@@ -121,8 +121,8 @@ KINDS = get_args(Kind)
 
 
 def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple, tuple]:
-    """The input labels in executed axis order (a run of position axes the reduction names is one label; without its
-    rank, or without a layout, where a trailing reduction's recorded rank is unused, one absorbing run of the rest),
+    """The input labels in executed axis order (one per named position axis; for trailing reductions
+    without a recorded layout, one absorbing run of positions),
     the labels the statistic reduces and one label per executed axis. The kernel reduces exactly the reduction's
     executed axes (`Reduction.executed`): a named axis that does not hold its extent refuses, as does a recorded rank
     the layout does not fit."""
@@ -135,29 +135,29 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
             rank = len(x.dims) + 2
         elif rank is None:
             rank = len(layout)
-        elif not _fits(layout, rank):
+        elif copy.placed(layout, rank) is None:
             # a layout recorded before a metadata-only unsqueeze: its one position run absorbs the extra axes
             if rank <= len(layout) or sum(lab.sort == term.POSITION and lab.dim is None
                                           for lab in term.laid_out(x, features)) != 1:
                 raise ValueError(f"{name}: the executed rank {rank} does not fit the layout {layout}")
             rank = len(layout)
     axes = reduction.executed(rank)
-    scales = {a: e.scale for e, a in zip(reduction.extents, axes) if isinstance(e, Count) and e.expr != "batch"}
+    positions = {a: e for e, a in zip(reduction.extents, axes) if isinstance(e, Count) and e.expr != "batch"}
     batch = next((e.scale for e in reduction.extents if isinstance(e, Count) and e.expr == "batch"), None)
     b = term.Label("b", term.BATCH, count=batch)
-    groups: list[list[int]] = []
-    for a in sorted(scales):
-        if groups and a == groups[-1][-1] + 1:
-            groups[-1].append(a)
-        else:
-            groups.append([a])
-    runs = {a: term.Label(f"p{g[0]}", term.POSITION, count=sum((scales[k] for k in g), ONE), width=len(g))
-            for g in groups for a in g}
+
+    kept = copy.placed(layout, rank)
 
     def position(k: int) -> "term.Label":
-        return runs.get(k) or term.Label(f"p{k}", term.POSITION, width=1)
-    entries = _entries(x, reduction, channel, name, features, b, position, rank, axes)
-    order = tuple(lab for k, lab in enumerate(entries) if k == 0 or lab != entries[k - 1])
+        # Never fuse separately indexed positions. A recorded count also witnesses nonempty support.
+        extent = layout[kept[k]] if kept is not None else None
+        count = positions.get(k)
+        if type(extent) is not int and count is not None:
+            extent = count.expr
+        return term.Label(f"p{k}", term.POSITION, count=count.scale if count else None, width=1,
+                          extent=extent if type(extent) is int else "infer")
+
+    order = entries = _entries(x, reduction, channel, name, features, b, position, rank, axes)
     if reduction.axes is None:
         generic = term.laid_out(x, features, b, layout=layout)  # one position run absorbs any extra axes
         if sum(lab.sort == term.POSITION and lab.dim is None for lab in generic) <= 1:
@@ -183,12 +183,6 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     return order, tuple(over), entries
 
 
-def _fits(layout: tuple, rank: int) -> bool:
-    """Whether a tensor of ``rank`` axes is the layout's, or without all its size-1 entries (the default sequence
-    count among them, which a module's tensor drops)."""
-    return len(layout) - rank in (0, sum(not isinstance(e, (Dim, str)) and e in (1, ONE) for e in layout))
-
-
 def _entries(x, reduction, channel: int | None, name: str, features, b, position, rank: int, axes: tuple) -> tuple:
     """One label per executed axis: the recorded layout's (without its size-1 entries, the default sequence count
     among them, where a module's tensor drops them and its rank is shorter), else the engine's (batch, positions,
@@ -196,11 +190,10 @@ def _entries(x, reduction, channel: int | None, name: str, features, b, position
     the named axes leave the batch or the features' placement undetermined."""
     layout = x.physical_layout
     if layout is not None:
-        if not _fits(layout, rank):
+        kept = copy.placed(layout, rank)
+        if kept is None:
             raise ValueError(f"{name}: the layout {layout} does not place the {rank} executed axes")
-        kept = layout if len(layout) == rank else tuple(
-            e for e in layout if isinstance(e, (Dim, str)) or e not in (1, ONE))
-        return term.laid_out(x, features, b, axis=position, layout=kept)
+        return term.laid_out(x, features, b, axis=position, layout=tuple(layout[k] for k in kept))
     if reduction.axes is None:
         return (b, position(1), *features)
     at = {}
@@ -232,14 +225,39 @@ def _gain_labels(dims: tuple, channel: int | None, name: str, order: tuple, entr
     return gain
 
 
+def _shift(x, xs, reduction, entries):
+    """Only coordinates that can change within one executed statistic need a copy proof."""
+    from ..index_maps import at_least
+
+    slots = copy.slots(x, entries)
+    split = reduction.split(len(entries))
+    axes, parts = set(), set()
+    for a in reduction.executed(len(entries)):
+        lab = entries[a]
+        k = slots.get(lab)
+        if k is None:
+            # No placement binds this coordinate. Never borrow another slot's certificate.
+            return term.JetShift(xs.index, frozenset())
+        grouped = split is not None and split[0] == a
+        n = lab.dim.extent if lab.sort == term.FEATURE else lab.extent if type(lab.extent) is int else None
+        # Legal partitions are nonempty: groups >= extent fixes the coordinate within each fibre.
+        if n is not None and at_least(reduction.groups if grouped else 1, n):
+            continue
+        axes.add(k)
+        if grouped:
+            parts.add(k)
+    return term.JetShift(xs.index, frozenset(axes), frozenset(parts))
+
+
 def _projection(x, reduction, channel, kind, name):
     """Build the numerator and validate the channel contract before allocating resources."""
     labels, over, entries = _labels(x, reduction, channel, name)
     y = xs = term.Input(labels, 0)
     centres = None
     if kind == "layer":
-        centres = (frozenset(reduction.executed(len(x.dims))) if reduction.axes is None
-                   else radial.copy_statistic_axes(x, reduction))
+        # x - mean(x) and its constant Jacobian I - mean are shift invariant. The statistic and
+        # all remaining factors see only this difference, never x separately.
+        centres = _shift(x, xs, reduction, entries)
         mean = term.red("mean", over, xs, "mean", reduction.groups)
         y = term.co("sub", xs, mean)
     if channel is not None:

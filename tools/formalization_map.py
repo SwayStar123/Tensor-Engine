@@ -488,7 +488,7 @@ ASSUMPTION_DISPOSITIONS = {
         "(shown on paper, not in Lean); natural training stayed within [0.58, 3.6]; stated where `backward_scale` "
         "does not certify the use"),
     "product scale coefficient": ("conditional modelling assumption, refuted as stated — the Gaussian band "
-        "(`tall_backward_scale` in Lean) and query-budget result (on paper) certify the product scale, not its "
+        "(`claims.TALL_BACKWARD_SCALE`, in Lean) and query-budget result (on paper) certify the product scale, not its "
         "coefficient 1 (natural training measures 0.58 to 3.6)"),
     "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
     "target mean independence": ("conditional modelling assumption, refuted at random logits — the loss gradient's "
@@ -948,6 +948,7 @@ ASSUMPTION_DISPOSITIONS = {
     "onset eps under the batch law": "conditional modelling assumption — an eps sized at an onset reading takes the training noise's batch / duration factor; a mean-dominated first gradient's batch law differs, not derived",
     "step sized at the init gradient": "conditional regime assumption — stated under `GradientScale.INIT` on each gradient-linear step whose training-scale gradient exceeds its init-scale one on some ray (or does not settle): the lr sized at the init gradient over-steps once training grows it (tests/test_gradient_peak.py)",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
+    "paired feature budget": "conditional modelling assumption — the trainer excludes paired feature coordinates from its token budget (Graph.paired_features); tests/test_step_positions.py",
     "per-token positions": "conditional modelling assumption — the ray coupling of the graph's positions axis to the tokens per step is not visible in the IR (an axis named batch or tokens is refused); tests/test_rule_findings.py section 5",
     "score remainder": "conditional regime — the exact attention output within a constant of its linearised bound, "
                        "proved under bounded scores and remainder domination; the Gaussian case is cited only "
@@ -972,6 +973,11 @@ ASSUMPTION_DISPOSITIONS = {
     "spread pooling derivative": "conditional modelling assumption — a signal concentrated on its mean over the live "
                                  "slots has J v ~ 0; not derived from the graph",
     "spread routing weights": "conditional modelling assumption — routers may concentrate mass on a bounded number of experts",
+    "decay motion before a live gradient": "conditional execution — a declared decay must survive rounding; no undeclared shrinkage is assumed",
+    "generic accumulated parameter changes": "conditional variation — motion can collapse draw support or lie in a contraction kernel",
+    "joint support of moved paths": "conditional support — nonzero paths can be disjoint or cancel in values, gradients or changes",
+    "persistent support of a moved value": "conditional persistence — changing inputs can erase an earlier nonzero action",
+    "conditional draw support on moved inputs": "conditional variation — training can correlate the operands with the original draw",
     "steady-state transient propagation": "conditional modelling approximation — transient paths use their steady-state propagation shares",
     "tested-use noncancellation": "conditional modelling assumption — tested inputs can cancel a sign-like update's predicted action",
     "stream-gradient independence": "conditional modelling assumption — the stream gradient can correlate with the write it is summed against; carried by the parameters upstream of the branch (`provenance.backward_regimes`)",
@@ -1022,8 +1028,8 @@ ASSUMPTION_DISPOSITIONS = {
                                         "to at least zero, so its CLT term is attained "
                                         "(`positivity.sum_term_readings`)"),
     "consumer-sum noncancellation": ("conditional modelling assumption — a gradient summed over several consumers "
-                                     "is read at the largest contribution where no witness (one consumer, strict "
-                                     "dominance, fresh weights at init) shows the sum attained "
+                                     "is read at the largest contribution where strict dominance is not witnessed "
+                                     "at every reading; a proved zero is unread "
                                      "(`solve._state_consumer_sums`)"),
     "attained score scale": ("conditional modelling assumption — attention's overlap read (attend_mean_plus_noise, "
                              "attention_score_scale_moment) attains its upper bound: the softmax remainder stays "

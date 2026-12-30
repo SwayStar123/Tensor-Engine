@@ -85,7 +85,7 @@ from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored, null_blocks,
-                    null_changes, onset, zero_init_params)
+                    null_changes, onset, onset_of, zero_init_params)
 from .param_geometry import EVERY, ParamGeometry, is_lookup_input, member_share, param_geometry
 from .parameterization import (Gauge, MultiplierFree, Rule, at_build, factor_branches, inherited_premises,
                                parameterize)
@@ -2426,7 +2426,7 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     derived = _evidenced(d, executed)
     d = held_reading(derived)
     x = np.array(executed.x)
-    structural_zero = _structural_zeros(graph)
+    structural_zero = _structural_zeros(graph, derived)
     ray = {axis: Fraction(1)}
 
     read_grads = (grads,) if unread is None else ()     # an unread gradient refuses nothing, read nowhere
@@ -2482,7 +2482,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
     damped_rows = damped_bounds(d, optimizer, rules, damped, executed, axis, ratios) if damped else {}
     in_stream = {op.param.name: stream for stream, block in roles.blocks(graph).items() for op in block.ops
                  if op.param is not None}
-    eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step, executed.held) for name in damped}
+    selections = eps_selections(d, optimizer) if damped else {}
+    eps_crossed = {name: damped_crossings(d, name, optimizer, axis, ratios, step, executed.held,
+                                          selections=selections) for name in damped}
     own = [name for quantity, name in data[ratios[0]] if quantity == "own" and unread is None]
     own_rows = _own_rows(own, derived, grads, rules, axis, ratios, step, executed, budget=own_row_budget)
     checks = []
@@ -3514,16 +3516,23 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     unverified = _unverified_rows(d, unverified) | _step_limited_rows(d, rules, axis)
     unchecked = {}
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
-    # step one's change rows lacking every own step at some block, where zero-gradient rows take no step (no decay
-    # here, no whole-matrix manifold); each row slice they rest on is checked to cancel there (``residues``)
-    changed_null, rests = (null_changes(d.graph, lambda p: p not in d.params or optimizer.manifold_for(
-        d.params[p].param, d.params[p].geometry) is None, zero_init_params(d)) if steps == 1 else ({}, {}))
+    # When the descriptor fixes decay motion, both the measured step and every class probe must respect it.
+    # Otherwise compare the usual two endpoints, zero and DECAY_PROBE, for that class alone.
+    fixed_decay = {name: DECAY_PROBE if motion else None for name, r in d.params.items()
+                   if name in uses and (motion := optimizer.decoupled_decay_for(r.param, r.geometry)) is not None}
+    base_decay = {name: fixed_decay.get(name) for name in rules}
+    probe_decay = {name: fixed_decay.get(name, DECAY_PROBE) for name in rules}
+    # Step one's change rows lacking every own step at some block: a null slice needs zero-gradient rows to
+    # take no step (no decay, no whole-matrix manifold). Each row slice is checked to cancel there (residues).
+    changed_null, rests = (null_changes(d.graph, lambda p: p not in d.params or (
+        not base_decay.get(p) and optimizer.manifold_for(d.params[p].param, d.params[p].geometry) is None),
+        zero_init_params(d)) if steps == 1 else ({}, {}))
     changed_null = _without_slices(changed_null, rests, frozenset(
         key[1] for key in changed_null if key[0] == "grad" and (key[1] not in positions or key in traced.unobservable)),
         "a row slice it rests on is not recorded", unchecked)
     slices_read = set()         # the slices a pass has left null blocks out on (every later pass must read them too)
     earliest = earliest_on(gradient_reading(d, d.assumptions.gradient_scale, True)[0], axis, ratios)
-    zero = _structural_zeros(d.graph)
+    zero = _structural_zeros(d.graph, d)
     evidence = Evidence.empty()      # the floored divisors'
     class_off: dict[tuple[str, str], set[str]] = {}
     # measured sizes may lie past a crossover: running them there is the check (`_evidenced`), not an application
@@ -3579,7 +3588,8 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                     moving = (_open_at_base(opened, finite_width.moving(d, axis, branched, (min(ratios), max(ratios))),
                                             pasts, d, axis) if steps == 1 else joint)
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
-                                                 base_betas=base_betas, reference=traced.bases, moving=moving)
+                                                 base_betas=base_betas, base_weight_decay=base_decay,
+                                                 reference=traced.bases, moving=moving)
                     opt = EngineOptimizer(groups, record_damping=True)
                     damped = []
                     held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
@@ -3643,9 +3653,11 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                             for name, found in (found_signal or {}).items():
                                 signal.setdefault(ratio, {})[name] = tuple(map(max, signal.get(ratio, {}).get(
                                     name, (0.0, 0.0)), found))      # residue at every seed
-                            decayed = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
-                                                          base_betas=base_betas, base_weight_decay=DECAY_PROBE,
-                                                          reference=traced.bases, moving=moving)
+                            decayed = None
+                            if uses.keys() - fixed_decay.keys():
+                                decayed = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                                              base_betas=base_betas, base_weight_decay=probe_decay,
+                                                              reference=traced.bases, moving=moving)
 
                             def probe() -> tuple:    # every probe pass on one path: the measured passes', eval mode
                                 held.rewind()
@@ -3661,7 +3673,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
 
                             engine = {id(p): traced.engine_name(name) for name, p in model.named_parameters()}
                             changes, skipped, probed = _class_changes(model, engine, rules, groups, decayed, probe,
-                                                                      uses, d.graph)
+                                                                      uses, d.graph, fixed_decay=fixed_decay)
                             for key, found in probed.items():
                                 class_off.setdefault(key, set()).update(found)
                             unchecked.update(skipped)
@@ -3983,7 +3995,7 @@ STEP_QUANTITIES = ("param", "own", "update", "signal", *CLASS_QUANTITIES, "eps")
 def _unstepped_reasons(d: Derivation, rules) -> dict:
     """Why a parameter's gradient and step quantities (`STEP_QUANTITIES`) are not measured, where it takes no step or
     its first update is structurally zero."""
-    zero = _structural_zeros(d.graph)
+    zero = _structural_zeros(d.graph, d)
     reasons = {}
     for name, rule in rules.items():
         why = ("it takes no step (no lr)" if rule.lr is None else
@@ -4001,7 +4013,7 @@ def _class_uses(d: Derivation, rules) -> dict[str, list[str]]:
 
 
 def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, probe: Callable,
-                   uses, graph) -> tuple[dict, dict, dict]:
+                   uses, graph, *, fixed_decay=()) -> tuple[dict, dict, dict]:
     """Per stepped parameter class (``engine``: its name by torch parameter id), from its first step alone, the
     gradients held: the RMS change of its use outputs ("own", ``uses``: by class) and of the loss inputs ("step"), and
     the loss inputs' part its weight decay makes ("decay": the step with ``decayed``'s decay less the one without; None:
@@ -4009,7 +4021,7 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
     ``graph`` read off their branch at its probe's endpoints (`_evidence`: the step alone, and for "decay" also the
     decayed step). ``probe``: (loss values, None where the step is not read, {use output: values}, its recorded
     tensors) of one pass; every reading takes the same path, from the same buffers and random state. ``groups``: one
-    per torch parameter."""
+    per torch parameter. Classes in ``fixed_decay`` cannot run the two-endpoint comparison."""
     params = [(p, p.detach().clone()) for p in model.parameters()]
     buffers = [(b, b.detach().clone()) for b in model.buffers()]
     state = generator_states()
@@ -4047,6 +4059,9 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
                 changes["own", cls] = _rms([_change(x, y) for t in uses[cls]
                                             for x, y in zip(stepped_uses[t], before_uses[t])])
         rule = rules[cls]
+        if cls in fixed_decay:
+            skipped["decay", cls] = "the optimizer contract does not allow both zero and nonzero decay"
+            continue
         if decayed is None or rule.weight_decay is None or isinstance(rule.weight_decay, Undetermined):
             continue
         if not any(p.any() for p in model.parameters() if engine[id(p)] == cls):
@@ -4123,17 +4138,19 @@ def _eps_checks(d: Derivation, rules, optimizer, axis: str, ratios, checks, comp
 
 
 def damped_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios, step: int = 1,
-                     held: Mapping[str, float] = MappingProxyType({})) -> list:
+                     held: Mapping[str, float] = MappingProxyType({}), *, selections=None) -> list:
     """The crossovers ``name``'s damped row crosses along ``axis`` over ``ratios`` at ``step``, the other axes at
     ``held`` (`Executed.held`; a count moving along one unlocates its crossover, `_held_located`): it is its step's
     denominator, crossed where its eps reading or its uses' step is (a routed member's selection, a rank floor:
     `solve.step_crossovers`), and the selection tails its eps operand leaves (`route.eps_selections`)."""
+    if selections is None:
+        selections = eps_selections(d, optimizer)
     r, geometry = d.params[name], param_geometry(d.graph)
     found = optimizer.eps_crossovers(r.param, r.geometry) + tuple(
         c for op in param_uses(d.graph, name) for c in step_crossovers(d, optimizer, geometry, op))
     return ([c for c in map(partial(_held_located, held=held), found) if c.axis == axis and c.applies(step)
              and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)]
-            + [tail for tail in eps_selections(d, optimizer).get(name, ())
+            + [tail for tail in selections.get(name, ())
                if tail.crossed_by(axis, ratios, step, held)])
 
 
@@ -4164,7 +4181,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
     if rows and optimizer is None:
         raise ValueError(f"update rows {rows}: measured at no first step (`Executed.first_step`)")
     by_key = {(c.quantity, c.name): c for c in checks}
-    zero = _structural_zeros(d.graph)
+    zero = _structural_zeros(d.graph, d)
     weights = (x - x.mean()) / ((x - x.mean()) ** 2).sum()      # a least-squares slope's weight on each ratio
     out = []
     for name in rows:
@@ -4369,6 +4386,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     ``DEFAULT_RATIOS``); a stack needs at least 2 blocks (from a base depth of 1, e.g. ``STACK_RATIOS``), and sits
     at its smallest size while another axis is measured. The first block of any stack has no in-stack update upstream:
     an O(1/L) share of the block average.
+    A declared decoupled decay runs with base weight decay `DECAY_PROBE`; where the contract fixes decay presence
+    or absence, its two-endpoint decay comparison is listed unchecked.
     Probes run in eval mode; steps run in training mode; a module whose mode selects its traced function (BatchNorm's
     statistics) runs in its traced mode throughout (`Traced.hold_modes`). With multiple steps, delta is cumulative and
     comparison uses a one-step prediction. Top-k selections (keys, routes) are held fixed through the measured passes
@@ -4650,11 +4669,11 @@ def _literal_starts(graph) -> dict[str, str]:
     return {op.output.name: op.inputs[0].name for op in graph.ops if op.stream_role == "start"}
 
 
-def _structural_zeros(graph) -> Callable[[str, str], bool]:
+def _structural_zeros(graph, derivation=None) -> Callable[[str, str], bool]:
     """Whether onset predicts a measurement identically zero at the first step (`_literal_starts`)."""
-    o = onset(graph, strict=False)
+    o = onset(graph, strict=False) if derivation is None else onset_of(derivation, strict=False)
     literal = _literal_starts(graph)
-    changed = cache(partial(changed_alone, graph))      # what a first step moving one parameter alone changes
+    changed = cache(partial(changed_alone, graph, zero=o.zero))      # what a first step moving one parameter alone changes
 
     def moves_loss(n: str) -> bool:
         return any(t.name in changed(n) for t in graph.loss_inputs)
@@ -4663,10 +4682,10 @@ def _structural_zeros(graph) -> Callable[[str, str], bool]:
         return any(op.output.name in changed(n) for op in param_uses(graph, n))
     first = {"forward": lambda n: o.nonzero[n] != 0, "grad": lambda n: o.grad[n] != 1,
              "delta": lambda n: o.change[literal.get(n, n)] != 1, "param": lambda n: o.update[n] != 1,
-             "update": lambda n: o.update[n] != 1,      # its weight does not move where its update is zero
+             "update": lambda n: o.moved[n] != 1,      # its weight does not move where its update is zero
              "damped": lambda n: o.update[n] != 1,
-             "step": lambda n: o.update[n] != 1 or not moves_loss(n),
-             "own": lambda n: o.update[n] != 1 or not moves_uses(n),
+             "step": lambda n: o.moved[n] != 1 or not moves_loss(n),
+             "own": lambda n: o.moved[n] != 1 or not moves_uses(n),
              "decay": lambda n: not moves_loss(n),     # a zero weight's is not measured (`_class_changes`)
              "init": lambda n: False}   # a zero init is not measured (`_module_measure`)
     return lambda quantity, name: first[quantity](name)
@@ -5842,7 +5861,7 @@ def dense_gradient_support(model: ShippedModel | UserModule, *, seeds: int = 3, 
     from .torch_ops import ENCODINGS
     d = model.derivation
     stating = sorted(name for name, items in d.param_stated.items() if DENSE_GRADIENT_SUPPORT in items)
-    first = onset(d.graph, strict=False).update
+    first = onset_of(d, strict=False).update
     unmeasured = {name: f"its gradient is structurally zero at init (`onset`: first update at step {first.get(name)})"
                   for name in stating if first.get(name) != 1}
     params = [name for name in stating if name not in unmeasured]

@@ -45,7 +45,9 @@ def test_a_zero_init_stores_only_its_steps(name):
 def test_a_blocks_step_share_is_l_to_the_alpha_minus_one(alpha):
     """One copy's update moves its block by L^-1 against the init's L^-alpha, so a block's own share is L^(alpha - 1)
     and every other group's 1: at alpha = 1 no group's share is below 1."""
-    shares = step_shares(derive_for(deep_transformer(branch_scale=Mono.of(depth=-alpha)), ADAM))
+    d = _derived("deep_alpha_half") if alpha == Fraction(1, 2) else derive_for(
+        deep_transformer(branch_scale=Mono.of(depth=-alpha)), ADAM)
+    shares = step_shares(d)
     assert {share for share in shares.values()} == {ONE, Mono.of(depth=alpha - 1)}
 
 
@@ -74,6 +76,7 @@ def test_without_a_run_the_horizon_reading_states_its_box():
     assert lazy and all(DECAY_BOX in r.assumes and r.decay_reading is None for r in lazy)
 
 
+@cache
 def _lazy(run):
     return {name: r for name, r in _half_rules(run).items()
             if r.step_share is not None and r.step_share != ONE}
@@ -281,14 +284,15 @@ def test_every_rule_carries_the_runs_tokens_per_step_not_its_own_uses():
                                                   rules["V"].step_positions)
 
 
-@pytest.mark.parametrize("case", ["patches", "mixed", "written", "heads", "envelope"])
+@pytest.mark.parametrize("case", ["patches", "mixed", "written", "untyped", "heads", "envelope"])
 def test_a_feature_dim_a_parameter_is_broadcast_over_decides_the_tokens_per_step_or_refuses(case):
     """A bias broadcast over input patches the graph declares no positions: whether they are tokens is undecided (a
     token-mixing gain over them, or a dim a token-mixing linear writes on their axis, too), so a Run moving them
-    refuses; heads a linear makes carry no data, so no tokens; a use count that is not one scale is undecided."""
-    g = Graph()
+    refuses. A projection followed by pooling alone does not establish heads (one input id makes the same graph a
+    learned token table); paired coverage and an explicit budget identify them. An envelope count is undecided."""
+    g = Graph(paired_features=True)
     patches, c = g.dim("patches", patches=1), g.dim("c", width=1)
-    if case in ("heads", "envelope"):
+    if case in ("untyped", "heads", "envelope"):
         h = g.linear(g.input("x", g.dim("in")), (patches, c), "W")
     else:
         h = g.input("x", (patches, c), encoding="dense")
@@ -298,24 +302,37 @@ def test_a_feature_dim_a_parameter_is_broadcast_over_decides_the_tokens_per_step
     if case == "written":
         h = g.linear(h, (rows, c), "mix")
     h = g.bias(h, "b", dims=(c,))
-    g.loss(g.linear(g.feature_reduce(h, (rows,), (c,), "pool", "mean", (-2,), False), g.dim("out"), "V"))
+    if case in ("heads", "envelope"):
+        g.loss(g.contract(h, h, c, "scores"))
+    else:
+        g.loss(g.linear(g.feature_reduce(h, (rows,), (c,), "pool", "mean", (-2,), False), g.dim("out"), "V"))
     if case == "envelope":
-        g.ops[-1].attrs["uses"] = mono_min([Mono.of(batch=1), Mono.of(seq=1)])
+        h.producer.attrs["uses"] = mono_min([Mono.of(batch=1), Mono.of(seq=1)])
     positions = step_positions(g)
     assert positions == ({"batch"} if case == "heads" else None)
     moved = executed_steps({}, {"patches": 4}, Run(Fraction(40), math.floor), positions)
     assert (moved == (40, 40)) if case == "heads" else "may move along ['patches']" in moved
 
 
-def test_param_groups_refuse_a_run_whose_tokens_per_step_move_along_the_graphs_positions():
+@pytest.mark.parametrize("normalized", [False, True], ids=["fixed-action", "normalized"])
+def test_param_groups_refuse_a_run_whose_tokens_per_step_move_along_the_graphs_positions(normalized):
     """With the graph, a Run's T = D / B misses a move of the positions per example: refused there, a width move and
     each build's own steps admitted."""
     run = RUNS[0]
-    # A position-wise block: a mixing step would refuse the seq move before the run's steps are read.
-    g = Graph(positions=Mono.of(seq=1))
-    width = g.dim("d", width=1)
-    h = g.stream(g.linear(g.input("x", g.dim("in")), width, "embed"), "stream", depth=Mono.of(depth=1))
-    branch = g.linear(g.norm(h, "ln"), width, "W")
+    positions = Mono.of(seq=1)
+    assert step_positions(deep_transformer(branch_scale=HALF, positions=positions)) == {"batch", "seq"}
+    # Both blocks are position-wise: a mixing step would refuse the seq move before reading the run's steps.
+    g = Graph(positions=positions)
+    if normalized:
+        width = g.dim("d", width=1)
+        h = g.stream(g.linear(g.input("x", g.dim("in")), width, "embed"), "stream", depth=Mono.of(depth=1))
+        branch = g.linear(g.norm(h, "ln"), width, "W")
+    else:
+        width = g.dim("d")
+        x = g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), width, "embed")
+        h = g.stream(x, "stream", depth=Mono.of(depth=1))
+        # Keep the block's P_eff fixed: the tested move is the run's, not an lr crossover.
+        branch = g.linear(h, width, "W", positions=ONE)
     g.loss(g.linear(g.residual(h, branch, "res", scale=HALF), g.dim("out"), "V"))
     d = derive_for(g, ADAM)
     name, rule = next((n, r) for n, r in parameterize(d, ADAM, run=run).items() if r.decay_reading is not None)
@@ -407,10 +424,13 @@ def test_an_envelope_share_is_rendered_at_its_actual_value():
         kw = dict(base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=run.steps,
                   moving=lambda value, ratios, what: value, stock=True)
         found.append(inside)
+        with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['granularity'\]"):
+            param_groups(params, {"W_down": rule}, ratios, run.lr, 1e-8, **kw)
+        kw["base_steps"] = (run.steps, run.steps)
         if inside:
             assert param_groups(params, {"W_down": rule}, ratios, run.lr, 1e-8, **kw)[0]["weight_decay"] == wd
         else:
-            with pytest.raises(DerivationError, match="undetermined in c"):
+            with pytest.raises(DerivationError, match="fixed_point reading does not hold"):
                 param_groups(params, {"W_down": rule}, ratios, run.lr, 1e-8, **kw)
     assert found == [True, False]       # both branches exercised: the far size leaves the reading's range
 

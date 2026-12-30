@@ -17,13 +17,17 @@ import functools
 import weakref
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from . import core, dataflow
 from .assumptions import DISTINCT_POSITIONS, VISIBLE_TOKEN_VARIATION, Stated
 from .checks import Fired
+from .errors import DerivationError
 from .graph import ONE_HOT, POSITION_INDEX, Dim, Graph, Op, Tensor, conv_extent, exact_count
 from .physical_layout import holds_features
+
+if TYPE_CHECKING:
+    from .defn.term import JetShift
 
 EVENTUALLY = None           # the floor a transfer runs at for every length large enough (`certified_from`)
 # the lookup encodings whose rows the row analysis reads as differing across positions, on these premises
@@ -164,7 +168,35 @@ class IndexMap:
     pairs: bool = False        # preserves unrestricted pairs without a key-dependent use
     origins: tuple[int, ...] = ()  # value operands whose live position sources the output retains
     indexed: bool = False      # parameter reached only at particular pairs
-    centres: frozenset[int] | None = None    # axes of the first input along which a common shift cancels
+    centres: JetShift | None = None
+
+
+def centred_copies(shifts, copies) -> dict[Op, int]:
+    """Inputs invariant under the declared shifts (Core.Copy.covered_sound). Use each
+    term's full shift contract: the row reader only keeps it for position-wise maps."""
+    from .defn import copy
+    if not core.available():
+        raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check centring on copies")
+    covered = {}
+    for op, shift in shifts.items():
+        slots = copies[op.inputs[shift.i].name]
+        # A grouped statistic also splits its own axis. Warnings can only cause refusal.
+        exposed = slots.split | (slots.packed & shift.partitioned)
+        if copy.covered(shift.axes, slots.exact):
+            covered[op] = shift.i
+        elif exposed and copy.covered(shift.axes, slots.exact | exposed):
+            raise DerivationError(f"{op.output.name}: centring after a mixed radix split, selection or join "
+                                  "needs a copy law for the individual pieces or signed index aliases")
+    return covered
+
+
+def _origins(inputs, decl, copies):
+    """Only the shifted operand loses its origin: it can be replaced by zero independently of the rest."""
+    from .defn import copy
+    shift = decl.centres
+    if shift is not None and copy.covered(shift.axes, copies.get(inputs[shift.i].name, frozenset())):
+        return tuple(i for i in decl.origins if i != shift.i)
+    return decl.origins
 
 
 def lead_axes(t: Tensor, layout) -> tuple[tuple[int, ...], tuple[int, ...]]:
@@ -824,9 +856,7 @@ def _flows(graph, declarations, spans, varied):
         decl = declarations[op.output]
         form, caps = _form(op, decl, spans)
         inputs = [rows[t].text() for t in op.inputs]
-        origins = [rows[op.inputs[i]].life for i in decl.origins]
-        if decl.centres is not None and decl.centres <= copies.get(op.inputs[0].name, frozenset()):
-            origins = []       # centring exact copies gives zero
+        origins = [rows[op.inputs[i]].life for i in _origins(op.inputs, decl, copies)]
         limits = _Rows(one=_token(caps.one), two=_token(caps.two), short=str(int(caps.singleton)))
         result = ask(f"reads.flow {form} {_list(inputs)} {_list(origins)} {limits.text()}")
         rows[op.output] = _Rows(*result.split())
@@ -1052,7 +1082,9 @@ def premised_reads(graph: Graph, cut, edges: dict) -> dict[Stated, frozenset]:
 
 def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list,
               varied: frozenset = frozenset(PREMISED)) -> tuple[dict, dict]:
+    from .defn.signed_reads import cancelled
     from .primitives import of
+    dead = cancelled(graph, cut).tensors
     declarations = {op.output: of(op).index_map(op) for op in graph.ops}
     track = core.available() and any(d.mask is not None for d in declarations.values())
     if track:
@@ -1075,6 +1107,8 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
     def pull(op, out):
         from .defn.reads import with_siblings
         y = op.output
+        if y in dead:
+            return [NONE] * len(op.inputs)
         maps = list(with_siblings(op, spans, declarations[y].inputs))
         managed = set()      # the inputs whose row analysis (`_demand`) governs them: reading a mask's rows
         if track and not out.unread:
@@ -1097,7 +1131,13 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
         found, recorded = _pull(op, out, spans, floors, at, maps, managed)
         thresholds.extend(recorded)
         return found
+    from .onset import feedback_outputs
     seeds = {t: seed(t) for t in graph.loss_inputs}
+    for t in feedback_outputs(graph):
+        seeds.setdefault(t, TOP)  # previous layers may read any position
+        demands.setdefault(t, set()).add("0")
     name = "eventually" if at is EVENTUALLY else f"from {at}"
-    return dataflow.backward(graph, f"index reads {name} varied={','.join(sorted(varied))}", seeds, pull, join, NONE,
-                             cut)
+    values, edges = dataflow.backward(graph, f"index reads {name} varied={','.join(sorted(varied))}", seeds, pull, join,
+                                      NONE, cut)
+    # A cancelled total does not imply its individual consumers did not read it.
+    return values | dict.fromkeys(dead, NONE), edges

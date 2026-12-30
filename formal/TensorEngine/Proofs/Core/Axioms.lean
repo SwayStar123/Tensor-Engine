@@ -1,6 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
-import TensorEngine.Proofs.Core.Alternating
+import TensorEngine.Proofs.AdamTile.Witness
+import TensorEngine.Proofs.Core.AdamLinkExample
 import TensorEngine.Proofs.Core.Alternative
 import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
@@ -8,6 +9,7 @@ import TensorEngine.Proofs.Core.Broadcast
 import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Consumer
 import TensorEngine.Proofs.Core.ContextReads
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
@@ -20,7 +22,6 @@ import TensorEngine.Proofs.Core.InitMoment
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
-import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NetsorGrad
 import TensorEngine.Proofs.Core.NetsorStream
@@ -46,12 +47,12 @@ import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Shift
+import TensorEngine.Proofs.Core.SignedReads
 import TensorEngine.Proofs.Core.SlotPolynomial
 import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.StepCoef
-import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeProgramMean
 import TensorEngine.Proofs.Core.TimeStep
@@ -61,8 +62,96 @@ import TensorEngine.Proofs.Core.ValueRows
 import TensorEngine.Proofs.Core.ValueView
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Witness
+import TensorEngine.Proofs.LocalHead.Gradient
+import TensorEngine.Proofs.LocalHead.Layout
+import TensorEngine.Proofs.LocalHead.Signals
+import TensorEngine.Proofs.LocalHead.Smooth
+import TensorEngine.Proofs.LocalHead.Witness
+
+namespace TensorEngine.Programs.AdamTile
+
+#print axioms width_ray
+#print axioms fan_gauge
+#print axioms ray_gauge
+#print axioms step_tile
+#print axioms Rect.compile_wf
+#print axioms Rect.compile_regPW
+#print axioms Rect.compile_poly
+#print axioms Rect.instr_eq
+#print axioms Rect.pass_eq
+#print axioms Rect.grad_eq
+#print axioms Rect.run_eq
+#print axioms Rect.rows_eq
+#print axioms split_iid
+#print axioms Grid.seed_law
+#print axioms Padded.initial
+#print axioms Padded.forward
+#print axioms Padded.transpose
+#print axioms Padded.step
+#print axioms Rect.seed_law
+#print axioms Rect.exec_eq
+#print axioms Rect.mul_backward_limit
+#print axioms Rect.flat_limit
+#print axioms Witness.admissible
+#print axioms Witness.history
+
+end TensorEngine.Programs.AdamTile
 
 namespace TensorEngine.Core
+
+#print axioms AdamCompile.Product.vjp
+#print axioms AdamCompile.Plan.consumers_eq
+#print axioms AdamCompile.Plan.cot_collect
+#print axioms AdamCompile.Moving.step_moves
+#print axioms AdamCompile.graph_participates
+#print axioms AdamCompile.bindSite_lookup
+#print axioms AdamCompile.checkFloorPolicy_sound
+#print axioms AdamCompile.compileOpen_sound
+#print axioms AdamCompile.compileFixed_sound
+#print axioms AdamCompile.bindOrder_lookup
+#print axioms AdamCompile.compileOrderOpen_sound
+#print axioms AdamCompile.compileOrder_panels
+#print axioms AdamCompile.compile_sound
+#print axioms AdamCompile.Plan.floor_pos
+#print axioms AdamCompile.Plan.gauge_fits
+#print axioms AdamCompile.Plan.rendered
+#print axioms AdamCompile.Plan.realizes_execution
+#print axioms AdamCompile.Plan.Realizes.simulate
+#print axioms AdamCompile.Plan.Realizes.trained
+#print axioms AdamCompile.Plan.Realizes.stored
+#print axioms AdamCompile.Plan.Realizes.raw_vjp
+#print axioms AdamCompile.Plan.Realizes.decoded
+#print axioms AdamCompile.Closed.regular
+#print axioms AdamCompile.Plan.wf
+#print axioms AdamCompile.Plan.poly
+#print axioms AdamCompile.Plan.pass_eq
+#print axioms AdamCompile.Plan.grad_eq
+#print axioms AdamCompile.Plan.update_eq
+#print axioms AdamCompile.Plan.train_eq
+#print axioms AdamCompile.Plan.raw_eq
+#print axioms AdamCompile.Plan.trained_eq
+#print axioms AdamCompile.Plan.Gate.edge_eq
+#print axioms AdamCompile.Plan.Gate.vjp
+#print axioms AdamCompile.Plan.Gate.readings
+#print axioms AdamCompile.Plan.Gate.edge_limit
+#print axioms AdamCompile.Plan.Gate.edge_bounds
+#print axioms AdamCompile.Stream.Libraries.floor_eq
+#print axioms AdamCompile.Stream.Closed.regular
+#print axioms AdamCompile.Stream.Closed.train_prefix
+#print axioms AdamCompile.Stream.sample_index
+#print axioms AdamCompile.Stream.examples
+#print axioms AdamCompile.Stream.lookup_scatter
+#print axioms AdamCompile.Stream.train_eq
+#print axioms AdamCompile.Stream.raw_eq
+#print axioms AdamCompile.Stream.trained_eq
+#print axioms AdamCompile.Stream.decoded
+#print axioms AdamCompile.Stream.edge_eq
+#print axioms AdamCompile.Stream.raw_edge
+#print axioms AdamCompile.Stream.edge_limit
+#print axioms AdamCompile.Stream.readings
+#print axioms AdamCompile.Changing.two_steps
+#print axioms AdamCompile.Closed.floor_readings
+#print axioms TensorEngine.Programs.AdamNet.RowStats.entry_bounds
 
 #print axioms Overlap.inputOf_sound
 #print axioms ValueRows.covered_sound
@@ -74,6 +163,12 @@ namespace TensorEngine.Core
 #print axioms ValueRows.rows_sound
 #print axioms ValueRows.lead_sound
 #print axioms ValueRows.supplement_at
+
+#print axioms Consumer.dominates_sound
+#print axioms SignedReads.cancelled_sound
+#print axioms SignedReads.value_sound
+#print axioms SignedReads.accepts_sound
+#print axioms SignedReads.Binding.direct_sound
 #print axioms Projection.place_sound
 #print axioms Projection.paired_sound
 #print axioms AxisImage.coverage
@@ -127,6 +222,41 @@ namespace TensorEngine.Core
 #print axioms Premises.contracted_sound
 #print axioms Premises.consumed_sound
 #print axioms Copy.support_sound
+#print axioms Copy.covered_sound
+#print axioms Copy.literal_sound
+#print axioms Copy.inheritPaths_sound
+#print axioms Copy.source_sound
+#print axioms Copy.scalar_sound
+#print axioms Copy.negate_sound
+#print axioms Copy.total_scale
+#print axioms Copy.total_join
+#print axioms Copy.multiply_sound
+#print axioms Copy.inside_sound
+#print axioms Copy.move_sound
+#print axioms Copy.joined_sound
+#print axioms Copy.reduce_sound
+#print axioms Copy.contract_sound
+#print axioms Copy.variesApart_sound
+#print axioms Copy.route_sound
+#print axioms Copy.meets_marked
+#print axioms Copy.checked_sound
+#print axioms Copy.misses_sound
+#print axioms Copy.pulse_source
+#print axioms Copy.pulse_literal
+#print axioms Copy.pulse_crop
+#print axioms Copy.pulse_move
+#print axioms Copy.pulse_joined
+#print axioms Copy.pulse_reduce
+#print axioms Copy.pulse_negate
+#print axioms Copy.pulse_route
+#print axioms Copy.pulse_contract
+#print axioms Copy.product_meeting
+#print axioms Copy.contract_meeting
+#print axioms Copy.scalar_meeting
+#print axioms Copy.join_meeting
+#print axioms Copy.normalized_sound
+#print axioms Copy.covered_scalar
+#print axioms Copy.exclusive_sound
 #print axioms Copy.permute_sound
 #print axioms Copy.jointlySymmetric_sound
 #print axioms Copy.anchor_sound
@@ -155,6 +285,7 @@ namespace TensorEngine.Core
 #print axioms ParamUse.coverage
 #print axioms ParamUse.orientation
 #print axioms ParamUse.outer
+#print axioms ParamUse.features_sound
 #print axioms signLog_sound
 #print axioms Scalar.denominator_sound
 #print axioms Scalar.statistic_sound
@@ -765,6 +896,7 @@ end TensorEngine.Core.Lookup
 namespace TensorEngine.Core.Cert
 
 #print axioms termMomentRests_ok
+#print axioms momentChecks_sound
 #print axioms norm_passthrough_premises
 
 end TensorEngine.Core.Cert
@@ -988,6 +1120,7 @@ namespace TensorEngine.Rules
 #print axioms meanFree_terms
 #print axioms broadcast_eval
 #print axioms broadcastValue_mono
+#print axioms trainingMeanGap_sound
 #print axioms meanFree_every
 #print axioms meanFree_pick
 #print axioms meanFree_eval
@@ -1026,6 +1159,7 @@ end TensorEngine.Core.MaxPlus
 
 namespace TensorEngine.Core.Cert
 
+#print axioms gain_coordinates
 #print axioms coefVerdict_sound
 #print axioms Derived.uncredited_sound
 #print axioms coefLines_rejected
@@ -1074,3 +1208,111 @@ namespace TensorEngine.Core.Step
 #print axioms change_sound
 #print axioms value_sound
 end TensorEngine.Core.Step
+
+namespace TensorEngine.Programs.AdamNet.LocalHead
+
+#print axioms Code.pl
+#print axioms Template.link
+#print axioms lower_spec
+#print axioms poly_slope
+#print axioms val_smooth
+#print axioms exp_not_pl
+#print axioms layout
+#print axioms repeat_pair
+#print axioms dense_sizes
+#print axioms val_softmax
+#print axioms val_softBack
+#print axioms val_ce
+#print axioms val_rms
+#print axioms val_rmsBack
+#print axioms val_rotate
+#print axioms val_compile
+#print axioms group_pl
+#print axioms group_gradient
+#print axioms stream
+#print axioms gain_gradient
+#print axioms readout
+#print axioms ce_gradient
+#print axioms gate
+#print axioms trained_group
+#print axioms Witness.admissible
+#print axioms Witness.moves
+#print axioms Witness.positive
+
+end TensorEngine.Programs.AdamNet.LocalHead
+namespace TensorEngine.Programs.AdamNet
+
+#print axioms Batch.union_wf
+#print axioms Batch.union_poly
+#print axioms Batch.pass_copy
+#print axioms Batch.read_copy
+#print axioms Batch.gather_eq
+#print axioms Batch.register
+#print axioms Batch.run_eq
+#print axioms Batch.gauge_transport
+#print axioms Batch.raw_eq
+#print axioms Batch.trained_eq
+#print axioms Batch.decodeW_exec
+#print axioms Batch.avg_limitW
+#print axioms Batch.mom_limitW
+#print axioms Batch.own_limitW
+#print axioms Batch.vown_avgW
+#print axioms Batch.mul_backward_limitW
+#print axioms Batch.rawRow_eq
+#print axioms Batch.raw_mul_backward_rule
+
+#print axioms Net.runW_plain
+#print axioms Net.runW_mat
+#print axioms Net.runW_vec
+#print axioms Group.coeffs
+#print axioms Powers.fits_iff
+#print axioms rendered_fits
+#print axioms Gauge.matrix_reads
+#print axioms Gauge.vector_read
+#print axioms Net.raw_gradient
+#print axioms Net.gauge_transport
+#print axioms Net.gauge_row
+#print axioms Net.decodeW_exec
+#print axioms Net.Poly.kernelW
+#print axioms Net.avg_limitW
+#print axioms Net.own_limitW
+#print axioms Net.mom_limitW
+#print axioms Net.vown_avgW
+#print axioms Net.mul_backward_limitW
+#print axioms Net.raw_mul_backward_rule
+#print axioms Net.unit_productW
+#print axioms SwiGLU.stored_gradient
+#print axioms SwiGLU.scheduled
+#print axioms SquareHead.vector_change
+
+end TensorEngine.Programs.AdamNet
+
+namespace TensorEngine.Core.AdamCompile
+
+#print axioms Link.Jet.column
+#print axioms Link.literal_floor
+#print axioms Link.Program.floor_source
+#print axioms Link.ix_fixed
+#print axioms Link.pull_local
+#print axioms Link.normalized
+#print axioms Link.Program.local
+#print axioms Link.Program.template
+#print axioms Link.Match.sound
+#print axioms Link.Example.copies
+#print axioms Link.Example.wrong_column
+#print axioms Link.Example.reversed
+#print axioms Plan.head_width
+#print axioms Plan.one_head
+#print axioms Plan.dense_seed
+#print axioms Plan.dense_forward
+#print axioms Plan.dense_transpose
+#print axioms Plan.dense_step
+#print axioms Linked.value_eq
+#print axioms Linked.pass_eq
+#print axioms Linked.trained
+#print axioms compileLinked_sound
+#print axioms Bound.factor
+#print axioms Bound.decoded
+#print axioms compileBound_sound
+
+end TensorEngine.Core.AdamCompile

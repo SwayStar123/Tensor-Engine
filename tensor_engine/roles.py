@@ -14,7 +14,6 @@ from .graph import Graph, Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE, Mono
 from .primitives import differs_at_init, of
-from .primitives.stream import stream_updates
 from .primitives.base import MOVES_COORDINATES, PARAM, Passes, couples_slots, sign_symmetric_draw, unknown_value
 from .rulelang import Flag, walk
 
@@ -63,16 +62,57 @@ def blocks(graph: Graph) -> dict[str, Block]:
     computation that does not read the stream, e.g. a block's own projection of a conditioning vector or of an
     encoder's output computed before the stream: written inside the block, it is repeated with its own parameters).
     A tensor computed before the stream starts is computed once and read by every block."""
+    return _blocks(graph, False)
+
+
+def bounded_blocks(graph: Graph) -> dict[str, Block] | None:
+    """The executor's exact blocks, or unknown if expanding their windows exceeds a linear budget."""
+    return _blocks(graph, True)
+
+
+def _state_edges(graph):
+    # Index the Fold state edges once instead of searching each update's prefix for every start.
+    starts, owners, ends = {}, {}, {}
+    work = [0]
+    for i, op in enumerate(graph.ops):
+        work.append(work[-1] + 1 + len(op.inputs))
+        if op.stream_role == "start":
+            owners[op.output] = op.output
+            starts[op.output] = i, []
+        elif op.stream_role == "update":
+            root = owners[op.inputs[op.stream_input]]
+            owners[op.output] = root
+            starts[root][1].append(op)
+            ends[root] = i
+    return starts, ends, work
+
+
+def stream_chains(graph):
+    """Fold starts and their ordered writes, indexed once per evaluation."""
+    from . import rule_memo
+    return rule_memo.once(("fold chains", graph), graph, lambda: {
+        start: updates for start, (_, updates) in _state_edges(graph)[0].items() if updates})
+
+
+def feedback(graph):
+    """The implicit Fold read: a block's next stream value is its last update."""
+    return {start: updates[-1].output for start, updates in stream_chains(graph).items()}
+
+
+def _blocks(graph, bounded):
+    starts, ends, work = _state_edges(graph)
     out = {}
-    for start in [op for op in graph.ops if op.stream_role == "start"]:
-        name = start.output.name
-        residuals = stream_updates(start.output, graph)
+    budget = 2 * work[-1]
+    for stream, (first, residuals) in starts.items():
         if not residuals:
-            continue                    # a stream nothing updates has no repeated block
-        own = {id(op) for op in residuals}
-        first, last = graph.ops.index(start), graph.ops.index(residuals[-1])
+            continue
+        last = ends[stream]
+        if bounded:
+            budget -= work[last + 1] - work[first + 1]
+            if budget < 0:
+                return None
         span = graph.ops[first + 1:last + 1]
-        depends = {start.output}
+        depends = {stream}
         needed: set[int] = set()
         for op in span:
             if any(t in depends for t in op.inputs):
@@ -83,8 +123,23 @@ def blocks(graph: Graph) -> dict[str, Block]:
             if id(op) in needed:
                 needed.update(id(produced[id(t)]) for t in op.inputs if id(t) in produced)
         ops = [op for op in span if id(op) in needed]
-        out[name] = Block(start.output, ops, [o for o in ops if id(o) in own])
+        out[stream.name] = Block(stream, ops, residuals)
     return out
+
+
+def execution_upstream(tensors, blocks, in_block) -> set[Op]:
+    """The executor reads the block's output as the next layer's state at each repeated operation."""
+    needed = set()
+    stack = [t.producer for t in tensors]
+    while stack:
+        op = stack.pop()
+        if op is None or op in needed:
+            continue
+        needed.add(op)
+        if op in in_block:
+            stack.append(blocks[in_block[op]].output.producer)
+        stack.extend(t.producer for t in op.inputs)
+    return needed
 
 
 def containing(graph: Graph) -> dict[int, list[str]]:
@@ -132,11 +187,11 @@ def init_coincident(graph: Graph, stream: str) -> frozenset[int]:
 
 
 def _differing_at_init(graph: Graph, block: Block) -> frozenset[int]:
-    from .onset import onset
-    nonzero = onset(graph, strict=False).nonzero
+    from .onset import zero_at_init
+    _, zeros = zero_at_init(graph)
 
     def zero(t: Tensor) -> bool:
-        return t.name in nonzero and nonzero[t.name] != 0
+        return zeros[t.name]
 
     fixed = all((writes := summed_writes(op)) and set(writes) == set(range(1, len(op.inputs)))
                 and all(zero(op.inputs[i]) for i in writes) for op in block.updates)

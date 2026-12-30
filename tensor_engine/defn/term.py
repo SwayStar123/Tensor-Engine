@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from enum import Enum, auto
+from numbers import Integral
 from types import SimpleNamespace
 from dataclasses import dataclass, field
 
@@ -385,12 +386,23 @@ class Mod:
     extent: object = None
 
 
+def index_vector(ids):
+    """One integer per output position. Nested tables add axes under advanced indexing."""
+    return isinstance(ids, (tuple, list)) and all(isinstance(i, Integral) and not isinstance(i, bool) for i in ids)
+
+
 @dataclass(frozen=True)
 class Gat:
     """Fixed indices along axis. An integer picks one entry and removes the axis."""
     axis: Label
     out: Label | None
     ids: tuple[int, ...] | slice | int
+
+    def __post_init__(self):
+        if not (type(self.ids) is int if self.out is None else isinstance(self.ids, slice) or index_vector(self.ids)):
+            raise ValueError("gather needs an integer pick, slice or one-dimensional integer table")
+        if isinstance(self.ids, list):
+            object.__setattr__(self, "ids", tuple(self.ids))
 
 
 @dataclass(frozen=True)
@@ -521,12 +533,21 @@ class Rec(Term):
 
 
 @dataclass(frozen=True)
+class JetShift:
+    """Kernel contract: shifts of input i constant on these copy.slots leave the value, every executed
+    VJP and every floor statistic unchanged, including definedness. Value invariance alone does not suffice.
+    Empty axes disable coverage certification (unbound or no remaining coordinate)."""
+    i: int
+    axes: frozenset[int]
+    partitioned: frozenset[int] = frozenset()  # a statistic per group rather than per whole axis
+
+
+@dataclass(frozen=True)
 class Defn:
     out: Term
     executes_as: Callable | None = None       # kernel for a primitive; absent for Graph.define
-    # Value contracts: origins hold on any derived map (point, table or draw rows); centres on point rows only.
-    origins: tuple[int, ...] = ()
-    centres: frozenset[int] | None = None
+    origins: tuple[int, ...] = ()  # value origins on any derived map (point, table or draw rows)
+    centres: JetShift | None = None
     # Reading conventions, not part of the executed value compared by correspondence.agrees.
     normalise: tuple[Label, ...] = ()    # base factor includes inverse square root of these extents
     coherence: Mono | None = None        # effective horizon of the moment reading
