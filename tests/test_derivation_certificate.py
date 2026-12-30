@@ -1193,7 +1193,6 @@ def test_internal_moments_preserve_the_square_layer_mark(kernels, kwargs):
 @needs_core
 def test_commuting_either_projection_or_the_finite_factor_preserves_certificate_replay():
     """Commute actual term operands before serialization; keep the two labels of each matrix in storage order."""
-    from tensor_engine.defn import reads
     from tensor_engine.primitives import of
 
     g = _moment_net()
@@ -1322,6 +1321,20 @@ def test_width_limit_checks_the_executor_dimension_after_projection():
     _limit_refusal(report, "W0")
 
 
+def _scaled_by(original, copies):
+    """`original` with W_in's definition multiplied by the `copies` term."""
+    from tensor_engine.defn import term
+    from tensor_engine.defn.run import interpret
+
+    def scaled(op):
+        d = original(op)
+        if op.output.name != "W_in":
+            return d
+        out = term.co("mul", d.out, copies)
+        return replace(d, out=out, executes_as=lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx))
+    return scaled
+
+
 @needs_core
 def test_width_limit_does_not_replace_an_explicit_extent_with_a_count(monkeypatch):
     from tensor_engine import primitives
@@ -1338,12 +1351,7 @@ def test_width_limit_does_not_replace_an_explicit_extent_with_a_count(monkeypatc
         ctx = SimpleNamespace(dtype=None, size=lambda _: n)
         assert interpret(term.Defn(copies), first, [], None, ctx).item() == n + 1
 
-    def scaled(op):
-        d = original(op)
-        if op.output.name != "W_in":
-            return d
-        out = term.co("mul", d.out, copies)
-        return replace(d, out=out, executes_as=lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx))
+    scaled = _scaled_by(original, copies)
 
     monkeypatch.setattr(rule, "defn", scaled)
     _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
@@ -1358,7 +1366,6 @@ def test_width_limit_checks_the_physical_extent_of_a_packed_sum(packing):
     import torch
     from tensor_engine import parameterize, primitives
     from tensor_engine.defn import term
-    from tensor_engine.defn.run import interpret
     from tensor_engine.torch_model import GraphModel, Shape
 
     g = M.mlp()
@@ -1376,19 +1383,15 @@ def test_width_limit_checks_the_physical_extent_of_a_packed_sum(packing):
     rule = primitives.of(g.tensors["W_in"].producer)
     original = rule.defn
 
-    def scaled(op):
-        d = original(op)
-        if op.output.name != "W_in":
-            return d
-        out = term.co("mul", d.out, copies)
-        return replace(d, out=out, executes_as=lambda xs, w, ctx: interpret(term.Defn(out), op, xs, w, ctx))
+    scaled = _scaled_by(original, copies)
 
     with mock.patch.object(rule, "defn", scaled):
         d, emitted = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check(emitted)
     if packing == "copied":
         assert d.scales["W_in"].sigma.get("t") == 0
-        assert d.scales["W_h1"].sigma.get("t") == Fraction(-1, 2)
+        # The copies multiply W_in's output only: the hidden layer's init is the unscaled graph's.
+        assert d.scales["W_h1"].sigma.get("t") == derive_for(g, ADAM).scales["W_h1"].sigma.get("t")
         base = {"in": 3, "hidden": 4, "copies": 4, "out": 2}
         tokens = torch.zeros((1, 1), dtype=torch.long)
         rules = parameterize(d, ADAM)

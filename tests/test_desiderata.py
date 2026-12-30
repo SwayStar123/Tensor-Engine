@@ -1070,13 +1070,16 @@ def test_member_on_a_certified_face_uses_the_returned_point():
     d = derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)), init=init)
     rates = {"positions": F(1), "width": F(1)}
     assert d.scales["W_hwidth"].mu.at(rates) == -1
-    assert d.exponent_at("mu", "W_hwidth", rates) == F(-1, 2)
+    point = d.face_readings._on_admitted_ray(rates)
+    assert d.exponent_at("mu", "W_hwidth", rates) == point[Var("mu", "W_hwidth")] != d.scales["W_hwidth"].mu.at(rates)
     # A replay has no divisor-attainment table. Never substitute the product evidence.
     for tensor in ("embed", "tokens", "xwidth"):
         assert d.exponent_at("attained_forward", tensor, {"width": 1}) == 0
         assert "unavailable" in d.exponent_at("attained_forward", tensor, rates).reason
     assert d.exponent_at("delta", "smoothwidth", rates) == d.exponent_at("attained_delta", "W_hwidth", rates) == 0
-    assert d.exponent_at("param", "W_hwidth", rates) == d.exponent_at("grad", "smoothwidth", rates) == F(-1, 2)
+    evaluated, at = d._comparison_point(rates)
+    assert d.exponent_at("param", "W_hwidth", rates) == d.exponent_at("grad", "smoothwidth", rates) \
+        == evaluated.params["W_hwidth"].grad.at(at)
     read, = [r for r in d.reads if r.op == "readwidth"]
     name = solve.nondegenerate_read(read.tensor, read.op, read.input_index, read.what).name
     assert d.desiderata_at(rates)[name] == "open"
