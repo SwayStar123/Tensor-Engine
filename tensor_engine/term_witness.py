@@ -1,7 +1,7 @@
 """Term witnesses: each op's executed kernel at one seeded generic point, for the core's term-vs-kernel differential
-(`Core/TermBind.lean`). The graph runs once as a float64 `GraphModel` at small extents (`liveness.executed`: every
-growing dim 2, each stream one block), every parameter redrawn from a seeded standard normal (no zero or constant start
-hides a term's parameter), so each op's inputs are a seeded generic point of what it reads in the model (an input a
+(`Core/TermBind.lean`). The graph runs once as a float64 `GraphModel` (`liveness.executed`) at small extents (`sizes`:
+every label at least 2, positions 2 `SIZE` + 1, each stream one block), every parameter redrawn from a seeded standard
+normal (no zero or constant start hides a term's parameter), so each op's inputs are a seeded generic point of what it reads in the model (an input a
 softmax makes positive stays positive). Per op with a valued term, its kernel (`Primitive.run`, the code
 `GraphModel.execute` runs) is rerun forward and `torch.autograd.grad` backward at a seeded cotangent; the interpreter
 (`defn/run.py`) only lays the tensors out over the term's labels and supplies the context leaves (factor, buffers,
@@ -20,12 +20,13 @@ from . import core, primitives
 from .defn import reads, scalar, term
 from .defn.run import _Interpreter
 from .defn.memo import term_for
+from .errors import DerivationError
 from .graph import Dim
 from .liveness import executed
 from .rulecheck_fields import token
 
 LEAVES = (term.Fac, term.Buf, term.Const, term.Pred, term.Draw, term.Param)   # what the interpreter's context supplies
-SIZE = 2        # every growing dim's witness extent: the least at which no label is a singleton
+SIZE = 2        # a dim's witness extent unless a label needs more: the least at which no label is a singleton
 SEED = 0
 
 
@@ -144,7 +145,8 @@ def _witness(op, xs, w, ctx, seed: int) -> Witness:
     for t in prog_nodes:
         interp.value(t)
     prog_extents = _extents(interp, prog_nodes, list(prog_ids), False)
-    prog_leaves = tuple((n, _laid(interp.value(t), t.labels)) for n, t in enumerate(prog_nodes) if isinstance(t, LEAVES))
+    prog_leaves = tuple((n, _laid(interp.value(t), t.labels)) for n, t in enumerate(prog_nodes)
+                        if isinstance(t, LEAVES))
     inputs = {t.index for t in nodes if isinstance(t, term.Input)}
     return Witness(vt_extents, vt_leaves, prog_extents, prog_leaves,
                    tuple(x.detach().reshape(-1) if k in inputs else None for k, x in enumerate(xs)),
@@ -227,13 +229,9 @@ def sizes(graph) -> dict[str, int]:
     return known
 
 
-def witnesses(graph, buffers=None) -> dict[int, Witness | str]:
-    """Each op with a valued term (by index): its witness, or why it has none. The graph runs as a copy with every dim
-    at its witness extent (`sizes`); an op whose term there is not its term in ``graph`` has none."""
-    try:
-        extents = sizes(graph)
-    except Unwitnessed as e:
-        return {i: str(e) for i, op in enumerate(graph.ops) if valued(op) is not None}
+def _run(graph, buffers) -> tuple[list, object]:
+    """The tape of one forward of ``graph`` at the witness extents, every parameter redrawn, and its model."""
+    extents = sizes(graph)
     small = deepcopy(graph, {id(d): replace(d, base_size=extents[d.name]) for d in graph.dims.values()})
     seq = 2 * SIZE + 1      # positions: a window of SIZE fits twice with a tail
     small.counts.position_extents = {key: (seq, scale) for key, (_, scale) in small.counts.position_extents.items()}
@@ -245,11 +243,22 @@ def witnesses(graph, buffers=None) -> dict[int, Witness | str]:
         for key in model.params.keys():
             p = model.params[key]
             p.copy_(torch.randn(p.shape, dtype=p.dtype, generator=gen))
-    model.tape = []
-    with torch.no_grad():
+        model.tape = []
         model(None, inputs=inputs)
     tape, model.tape = model.tape, None
-    index = {id(op): i for i, op in enumerate(small.ops)}
+    return tape, model
+
+
+def witnesses(graph, buffers=None) -> dict[int, Witness | str]:
+    """Each op with a valued term (by index): its witness, or why it has none. The graph runs as a copy with every dim
+    at its witness extent (`sizes`, a fixed dim's too); the core evaluates the op's own term at those extents, so a term
+    holding literals of the model's extents mismatches there."""
+    try:
+        tape, model = _run(graph, buffers)
+    except (Unwitnessed, DerivationError, RuntimeError, ValueError) as e:
+        return {i: f"its graph does not run at the witness extents: {e}" for i, op in enumerate(graph.ops)
+                if valued(op) is not None}
+    index = {id(op): i for i, op in enumerate(model.graph.ops)}
     out = {}
     for op, layer, xs, _ in tape:
         i = index[id(op)]
