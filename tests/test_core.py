@@ -114,6 +114,7 @@ def test_an_entrywise_normalised_capped_flat_step_is_refused(inner):
     """`Desc.wf`: no reading of an entrywise division of a flat step below full rank; uncapped, it stays flat."""
     for op in ("structure", "rank"):
         assert core.request(f"{op} entrywise {inner}").startswith("error "), (op, inner)
+    assert core.structure(inner.removeprefix("entrywise ")) is Structure.FLAT      # the step itself parses
     assert core.structure("entrywise spectral _") is Structure.FLAT
 
 
