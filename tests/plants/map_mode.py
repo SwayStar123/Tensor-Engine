@@ -1,9 +1,15 @@
 """A real cached derivation in test_premerge's isolated map run, including a hit stripped of its dependencies."""
 import functools
+import os
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import pytest
+
+from tensor_engine.defn import memo
 
 from tests import cached, derive_cache, disk_cache, read_stamp, slope_null
 
@@ -103,7 +109,8 @@ def invalidations(tmp_path, monkeypatch):
         assert entry.read_bytes().startswith(derive_cache.MAPPED)
         path.with_name("builder.py").write_text(
             "from pathlib import Path\ndef rewrite(path):\n    value = Path(path).read_bytes()\n"
-            "    Path(path).write_text('disk edit')\n    return value\n")
+            "    Path(path).write_text('disk edit')\n    return value\n"
+            "def fail(path):\n    raise ValueError(Path(path).read_text())\n")
         through_disk = derive_cache.wrap(disk_build)
         assert through_disk(path) == b"changed"
         assert not list(tmp_path.rglob("*.bin"))
@@ -111,6 +118,8 @@ def invalidations(tmp_path, monkeypatch):
         through_child = derive_cache.wrap(child)
         assert through_child(path) == b"disk edit"
         assert through_child(path) == b"changed by parent"
+        with pytest.raises(RuntimeError, match="changed by parent"):
+            disk_cache.payload("failure", "builder:fail", (str(path),), {"PYTHONPATH": str(path.parent)})
 
 
 def fork():
@@ -133,9 +142,11 @@ class File:
         return self.path.read_text()
 
 
-@functools.cache
-def imported(data):
+def text(data):
     return data.text
+
+
+imported = functools.cache(functools.partial(text))
 
 
 def lazy(data):
@@ -164,3 +175,44 @@ def collection_child(tmp_path, monkeypatch, path):
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
     assert derive_cache.wrap(delayed)(path) == b"a"
     assert not list(tmp_path.rglob("*.pkl"))
+
+
+@memo.fact
+def fact(path):
+    return read(path)
+
+
+@functools.cache
+def scoped(path):
+    return fact(path)
+
+
+@functools.cache
+def threaded(path):
+    return read(path)
+
+
+def prewarm(path):
+    with memo.scope():
+        assert fact(path) == scoped(path) == "a"
+    with ThreadPoolExecutor(1) as pool:
+        assert pool.submit(threaded, path).result() == "a"
+
+
+def root_listing(name):
+    return name in os.listdir(read_stamp.REPO)
+
+
+def inherited(name):
+    read_stamp.merge(read_stamp.REPO, {"files": ["."], "versions": {}})
+    return (read_stamp.REPO / name).exists()
+
+
+def root_change(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    with tempfile.TemporaryDirectory(dir=read_stamp.REPO) as folder:
+        name = Path(folder).name
+        readers = [derive_cache.wrap(f) for f in (root_listing, inherited)]
+        assert all(reader(name) for reader in readers)
+    assert not any(reader(name) for reader in readers)

@@ -106,6 +106,8 @@ MACHINERY = {f"tests.{name}" for name in ("map_mode", "read_stamp", "disk_cache"
 
 
 def _relative(path: str) -> str | None:
+    if path == ROOT[:-1]:
+        return "."
     return path[len(ROOT):].replace(os.sep, "/") if path.startswith(ROOT) else None
 
 
@@ -156,6 +158,14 @@ class _Tee(set):
 
 
 def _children(event, args) -> None:
+    if event == "tests.disk_cache.failed":
+        if _stack:
+            _stack[-1].record.complete = False
+            try:
+                _note(read_stamp.journal(args[0])["files"], journal=True)
+            except (OSError, ValueError, KeyError):
+                pass    # still '*' if the journal itself is unavailable
+        return
     if event not in ("os.fork", "os.forkpty", "subprocess.Popen", "os.exec", "os.posix_spawn", "os.system"):
         return
     if _loading:     # no child journal outside items
@@ -196,16 +206,19 @@ def _session() -> coverage.Coverage:
 
 def _watch(wrapper):
     """Keep sight of caches across gc.freeze, and count hits and misses even across cache_clear."""
-    module = getattr(wrapper, "__module__", "")
+    function = getattr(wrapper, "__wrapped__", None)
+    while isinstance(function, functools.partial):
+        function = function.func
+    module = getattr(function, "__module__", "") or ""
     if module.split(".", 1)[0] not in OWN or module in MACHINERY and module != "tests.cached":
         return
     if wrapper in _fillers:
         return
-    totals = [0, 0]
-    code = getattr(wrapper.__wrapped__, "__code__", None)
+    totals = [0, 0, 0]    # hits and misses before clear; misses with attribution
+    code = getattr(function, "__code__", None)
     if code is not None:
         _bodies.add(code)
-    _fillers[wrapper] = totals, _Record(complete=not wrapper.cache_info().currsize and code is not None)
+    _fillers[wrapper] = totals, _Record(complete=not wrapper.cache_info().currsize and code is not None), code
     ref = weakref.ref(wrapper)
 
     def clear():
@@ -249,10 +262,17 @@ def _unwatch_caches():
     _fillers.clear()
 
 
-def _tally():
-    # Keep pre-existing wrappers alive until we have counted hits (even if their last owner lets go).
-    return {cache: (hits + info.hits, misses + info.misses)
-            for cache, ((hits, misses), _) in _fillers.items() for info in [cache.cache_info()]}
+def _tally(*, opening=False, outer=None):
+    """Hold existing wrappers until their last hit is counted. An unexplained miss (e.g. on another
+    collection thread) has no reliable history. The opening call itself already counted one miss."""
+    counts = {}
+    for cache, (totals, history, code) in _fillers.items():
+        info = cache.cache_info()
+        misses = totals[1] + info.misses
+        if opening and misses > totals[2] + int(outer is not None and code is outer):
+            history.complete = False
+        counts[cache] = totals[0] + info.hits, misses
+    return counts
 
 
 def _pause(bucket):
@@ -275,11 +295,12 @@ def _share(record, before, outer=None):
     filled = []
     for cache, (hits, misses) in _tally().items():
         old_hits, old_misses = before.get(cache, (0, 0))
-        _, history = _fillers[cache]
+        totals, history, code = _fillers[cache]
         if hits > old_hits:
             record.merge(history)
         # The outer miss has already been counted on entry to the wrapped function.
-        if misses > old_misses or outer is not None and getattr(cache.__wrapped__, "__code__", None) is outer:
+        if misses > old_misses or outer is not None and code is outer:
+            totals[2] = misses
             filled.append(history)
     for history in filled:
         history.merge(record)
@@ -292,7 +313,11 @@ def _collect(frame, event, arg):
     code = frame.f_code
     if event == "call":
         if _loading is None and code in _bodies:
-            _loading = frame, _Record(), _tally(), {}
+            # A structural memo can hold facts computed outside this collection-time fill.
+            memo = sys.modules.get("tensor_engine.defn.memo")
+            current = getattr(memo, "_current", None)
+            record = _Record(complete=current is None or current.get(None) is None)
+            _loading = frame, record, _tally(opening=True, outer=code), {}
         # Recorder machinery is always a full-suite change. Don't trace its import-time heap walks.
         if not _loading and frame.f_globals.get("__name__") in MACHINERY:
             return None
@@ -316,7 +341,7 @@ def _push(name: str) -> None:
         _pause(_stack[-1])
     else:
         sys.settrace(None)
-    _stack.append(_Bucket(name, _session(), _tally()))
+    _stack.append(_Bucket(name, _session(), _tally(opening=True)))
     _stack[-1].start()
 
 
@@ -328,7 +353,7 @@ def _pop() -> None:
         _stack[-1].record.merge(record)
     else:
         files = _files.setdefault(bucket.name, set())
-        if not record.complete:
+        if not record.complete or "." in record.reads:   # premerge does not index root-level additions
             files.add(FORKED)
         files.update(record.lines)
         files.update(record.reads)
@@ -381,8 +406,8 @@ def _watch_properties(config):
 
     def assign(prop, obj, value):
         vars(obj)[prop.attrname] = value
-        if local := scope():
-            local.pop((prop, id(obj)), None)
+        if (local := scope()) is not None:
+            local[prop, id(obj)] = obj, value
 
     def delete(prop, obj):
         try:

@@ -182,6 +182,9 @@ def _built(path: Path, name: str, root: Path, builder: str, args: tuple, env: di
             file.write(recorded + len(recorded).to_bytes(8, "big"))
         # on Windows this fails while another process maps a damaged entry being rebuilt (a rare, loud failure)
         os.replace(temp, path)
+    except BaseException:
+        sys.audit("tests.disk_cache.failed", journal)    # a caught failure can still affect test selection
+        raise
     finally:
         Path(temp).unlink(missing_ok=True)
         journal.unlink(missing_ok=True)
