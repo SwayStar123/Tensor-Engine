@@ -3317,3 +3317,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   premise where sign-like. Step leaves raise their flats and kinks as hazards
   (h 1[h > 0] states relu's premises). Without the core `Balanced` claims no sign outer product. The unused
   `core.scale_max` / `scale_add` and the core's `max` op are gone.
+- **Bounds items (2026-12-30).** `bounds.scaled` answers None, not an empty truthy `Scaled()`, where its table has no
+  statistics. `bounded_decay` declares its flat piece below `DECAY_CAP_INPUT` (the executed cap) and is no longer
+  strictly monotone: the Kimi K3 replicas now state `INIT_KINK_DENSITY`, coefficients unchanged. `positive_floor`'s
+  "always" says it holds in every executed dtype.

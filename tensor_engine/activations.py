@@ -56,9 +56,10 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   activation has one except a floored one, which is NaN on a Gaussian input's negative half (no moments). Equal to
   the executed function by test, not proof, up to ``program_excess``: sup (program - executed) >= 0, an approximation
   every certified moment states (softplus's program omits torch's threshold: x above 20, log(1 + e^-20) lower).
-* ``positive_floor``: "always" when phi is at least a positive constant (the decay gate), or "bounded_input" when
-  only on a bounded input (sigmoid(-M)), read where a capped activation bounds it at every step
-  (`primitives.act.capped`).
+* ``positive_floor``: "always" when phi is at least a positive constant in every executed float dtype (the decay gate:
+  e^g_min, its exp's argument bounded), or "bounded_input" when only on a bounded input (sigmoid(-M); exp, sigmoid and
+  softplus underflow to 0 in float32 on a large negative one), read where a capped activation bounds it at every
+  step (`primitives.act.capped`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which carry one
   constant and conjunct per activation reading them (a new one adds its own there, or names its own claim).
@@ -161,6 +162,8 @@ class _CertifiedFloat32Contraction:
 
 
 DECAY_CONTRACTION = Float32Contraction(DECAY_FLOAT32_GAP)
+_DECAY_CAPPED = math.log(DECAY_CONTRACTION.consumer_bound) / DECAY_LOG_FLOOR   # sigmoid(x) where the cap starts
+DECAY_CAP_INPUT = math.log(_DECAY_CAPPED / (1 - _DECAY_CAPPED))     # below it the cap holds the value: phi' = 0
 
 
 def _bounded_decay_core(x):
@@ -648,10 +651,12 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                       taylor=(F(0), F(1), F(0), F(-1, 6), F(0), F(1, 120), F(0), F(-1, 5040)),
                       derivative=np.cos, gaussian=Sin, lipschitz=1.0, magnitude=(0.0, 1.0, 1.0),
                       program=lambda b, x: b.sin(x)),
-    # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
+    # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid;
+    # constant at the executed cap below DECAY_CAP_INPUT
     "bounded_decay": Activation("bounded_input", _BOUNDED_DECAY_EXECUTOR, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",), monotone=True,
-                                strictly_monotone=True, one_signed=True, nonnegative=True,
+                                one_signed=True, nonnegative=True, breakpoints=(DECAY_CAP_INPUT,),
+                                flat=((-math.inf, DECAY_CAP_INPUT),),
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5), derivative=_bounded_decay_derivative,
                                 positive_floor="always", gaussian_mean_nonzero=True, lipschitz=0.30197,
