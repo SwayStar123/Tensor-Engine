@@ -121,15 +121,16 @@ or stated, never filled in empirically. Results resting on an approximation say 
 - **A separate agent reviews every change** (branch, PR) before it merges, without the author's reasoning, prompted to
   be ruthless about correctness, shortcuts and silent fallbacks, generality, code quality and bloat, including
   overlong docs. Must-fix items are fixed and the fixes re-reviewed once; a new finding then blocks only if it is a soundness bug, everything else goes to `docs/todo.md`. Never a third round. Review items whose only concern is breakage
-  or compatibility are discarded. New Lean theorems also get the adversarial statement review (`docs/cloud_tasks.md`,
-  "Statement quality bar").
+  or compatibility are discarded. Merges and their conflict resolutions are verified by the merge train's full run, not
+  re-reviewed; commits that change behaviour are reviewed. New Lean theorems also get the adversarial statement review
+  (`docs/cloud_tasks.md`, "Statement quality bar").
   Verified-core code gets one statement review and one code review, never a review-and-fix loop: a hole found
   later becomes a failing test or a corrected statement.
   The lead that finishes a branch may spawn its reviewer as a native subagent from `docs/cloud_leads/review_prompt.md`
   (inputs: branch, base and head sha; it reads the diff, never the author's notes). The reviewer posts its verdict as a
   commit status on the branch's current head (`python tools/verdict.py post <sha> success|failure --task <id> --branch
   <branch>`: `te/review`, and `te/statement-review` when `formal/TensorEngine/{Proofs,Core}` change); a train squashes
-  a branch only with a success at its head. The verdict holds for that exact head sha only; the author cannot post,
+  a branch only with a success at its head. The verdict holds for that head and merges of master or passed heads on it; the author cannot post,
   override or dismiss it, and disputed findings go to the orchestrator, which re-reviews one in five landed verdicts
   with another model.
 - **Claude** leads, verifies (suites, goldens, probes, all in the cloud), adjudicates review findings, and runs the
@@ -186,10 +187,11 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 - The pre-merge gate (`tools/premerge.py` via `python tools/train.py start N <branches...>`) must fit 15 min on one
   xlarge at `-n 14`: it runs the always-on behaviour gates plus the tests whose recorded coverage reaches the change,
   and falls back to the full suite when the change is unmapped. The full suite runs after each landed train on the new
-  master (and at release), records the coverage map and times; a red master is fixed or reverted before the next
-  train. Details: `premerge.py`'s and `train.py`'s docstrings. `tests/test_file_times.py` fails a scheduling unit
-  above 1,200 s. Master's known failures live in `tests/known_reds.txt` (it only shrinks; an addition needs a
-  reviewed PR).
+  master (and at release) and records the times; in map mode instead (master `REFRESH` commits past its newest
+  coverage map, or that map selects the whole suite), it records the map. A red master is fixed or reverted before
+  the next train. Details:
+  `premerge.py`'s and `train.py`'s docstrings. `tests/test_file_times.py` fails a scheduling unit above 1,200 s.
+  Master's known failures live in `tests/known_reds.txt` (it only shrinks; an addition needs a reviewed PR).
 - No change increases suite time: a branch that adds test cost removes at least as much elsewhere
   (`tests/suite_budget.json` ratchets down after each landed train; the train refuses a positive delta).
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
