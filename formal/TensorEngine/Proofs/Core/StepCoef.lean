@@ -96,29 +96,42 @@ private theorem orderIndex_mem (xs : List (String × String)) (key : String × S
     simp only [orderIndex, List.isEmpty_cons, Bool.false_eq_true, ite_false, Option.bind_some,
       eq, indexed_mem, List.contains_iff_mem]
 
-/-- The extra alternative is confined to product pullbacks at outputs
-    checked on this solve. It cannot grant an exact step claim. -/
+/-- A certified coefficient's backward rows are credited from above, its tight ones (`Derived.lower`) from below too,
+    either by a credit row or by the two-sided order proof at an output checked on this solve; its step claims exact,
+    never by that proof. -/
 theorem Derived.uncredited_sound {c : Cert} {d : Derived} (h : d.uncredited c = none) :
     (∀ name out, (name, out) ∈ d.rows → claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
       creditFault c .upper [out] (d.premises.map (·.premise)) name = none ∨
+      (name,out) ∈ c.orderEvidence) ∧
+    (∀ name out, (name, out) ∈ d.lower → claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
+      creditFault c .lower [out] (d.premises.map (·.premise)) name = none ∨
       (name,out) ∈ c.orderEvidence) ∧
     ∀ name ∈ d.claims, claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
       creditFault c .exact d.ops (d.premises.map (·.premise)) name = none := by
   unfold Derived.uncredited at h
   rw [List.findSome?_eq_none_iff] at h
-  constructor
-  · intro name out hn
-    have := h (name, .upper, [out]) (List.mem_append_left _ (List.mem_map.mpr ⟨(name, out), hn, rfl⟩))
-    simp only [beq_self_eq_true, Bool.true_and, List.any_cons, List.any_nil, Bool.or_false,
+  have side : ∀ (sd : Generated.Side), sd ≠ .exact → ∀ name out,
+      (name, sd, [out]) ∈ (d.rows.map fun (name, out) => (name, Generated.Side.upper, [out])) ++
+        (d.lower.map fun (name, out) => (name, Generated.Side.lower, [out])) ++
+        d.claims.map (·, Generated.Side.exact, d.ops) →
+      claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
+        creditFault c sd [out] (d.premises.map (·.premise)) name = none ∨ (name,out) ∈ c.orderEvidence := by
+    intro sd hsd name out hm
+    have := h _ hm
+    have hne : (sd != Generated.Side.exact) = true := by cases sd <;> simp_all
+    simp only [hne, Bool.true_and, List.any_cons, List.any_nil, Bool.or_false,
       c.orderCache.property, orderIndex_mem, Bool.or_eq_true] at this
     split at this
     · tauto
     split at this
     · tauto
     · simp_all
-  · intro name hn
-    have := h (name, .exact, d.ops) (List.mem_append_right _ (List.mem_map.mpr ⟨name, hn, rfl⟩))
-    simp only [show (Generated.Side.exact == .upper) = false by rfl, Bool.false_and,
+  refine ⟨fun name out hn => side .upper (by decide) name out ?_, fun name out hn => side .lower (by decide) name out ?_,
+    fun name hn => ?_⟩
+  · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_map.mpr ⟨(name, out), hn, rfl⟩))
+  · exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map.mpr ⟨(name, out), hn, rfl⟩))
+  · have := h (name, .exact, d.ops) (List.mem_append_right _ (List.mem_map.mpr ⟨name, hn, rfl⟩))
+    simp only [show (Generated.Side.exact != .exact) = false by rfl, Bool.false_and,
       Bool.false_eq_true, ite_false, Bool.or_eq_true] at this
     split at this
     · tauto

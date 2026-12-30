@@ -373,4 +373,9 @@ def termMoments : List (String × String × String) := [
 
 def sumTermMoments : String := "sum term moments"
 
+/-- The premises a gradient's tie at a tensor and at a parameter's uses rests on (`Core/StepCoef.lean`). -/
+def consumerSumNoncancellation : String := "consumer-sum noncancellation"
+
+def useSumNoncancellation : String := "use-sum noncancellation"
+
 end TensorEngine.Generated

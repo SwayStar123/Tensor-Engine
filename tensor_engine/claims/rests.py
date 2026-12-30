@@ -10,7 +10,8 @@ from functools import cache
 
 from ..assumptions import (EXP_CHANGE_MOMENTS, FLIP_JUMP_BOUNDS, INDEPENDENT_FACTORS,
                            MONOMIAL_DOMAIN, MONOMIAL_MOMENTS, MONOMIAL_SCALES, MONOMIAL_SMALL_BALL,
-                           INIT_SUM_SEPARATION, ORTHOGONAL_ADDENDS, ROUTE_MARGIN, SUM_TERM_MOMENTS)
+                           INIT_SUM_SEPARATION, ORTHOGONAL_ADDENDS, ROUTE_MARGIN, SUM_TERM_MOMENTS,
+                           USE_SUM_NONCANCELLATION, consumer_sum_noncancellation)
 
 # the premises of `Claim.rests` stated only where a read logs them (`Claim._read_rests`); every other keeps its hand
 # sites (O36)
@@ -190,4 +191,7 @@ def lean() -> str:
             " count. -/\n"
             "def termMoments : List (String × String × String) := [\n" + _triples(term_moments()) + "\n]\n\n"
             f"def sumTermMoments : String := {_string(SUM_TERM_MOMENTS.name)}\n\n"
+            "/-- The premises a gradient's tie at a tensor and at a parameter's uses rests on (`Core/StepCoef.lean`). -/\n"
+            f"def consumerSumNoncancellation : String := {_string(consumer_sum_noncancellation(()).name)}\n\n"
+            f"def useSumNoncancellation : String := {_string(USE_SUM_NONCANCELLATION.name)}\n\n"
             "end TensorEngine.Generated\n")

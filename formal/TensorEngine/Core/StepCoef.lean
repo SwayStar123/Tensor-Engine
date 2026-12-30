@@ -13,8 +13,10 @@
    A coefficient is certified where its rows give the stated value, every reading is attained with its premises stated,
    every listed LP variable is settled (an exact minimum is cleared first: `Cert.offMinima`; a lookup-led sum's `F`
    is re-checked against its replayed scale instead: `ledFault`), its step claims are
-   credited exact and its backward rows' from above (`coefVerdict`; `Proofs/Core/StepCoef.lean` proves the verdict's
-   gate and that the lines do not depend on the minima's coordinates, not `rowRun`'s checks). Trusted beside the checker's (`Core/Cert.lean`): the rows
+   credited exact, its backward rows' from above and its tight ones' from below too, a tie resting on its
+   noncancellation premise (`coefVerdict`; `Proofs/Core/StepCoef.lean` proves the verdict's gate and that the lines do
+   not depend on the minima's coordinates, `Proofs/Core/MaxPlusOrder.lean` what the gate gives the sizes the rows
+   realize, not `rowRun`'s checks). Trusted beside the checker's (`Core/Cert.lean`): the rows
    are the generated rules' (the engine's refinements of them are not rebuilt: where one moves a value the coefficient
    is uncertified), the `sx` readings' damping and flags are the transforms' (`readingOf` checks the entry against
    `xf`), the seeds the objectives'. `Rules/Step.lean` is a hand-written second source of the optimizer's step rules.
@@ -262,6 +264,8 @@ structure Derived where
   premises : List Source := []
   vars : List Nat := []
   ops : List String := []
+  -- the rows read from below as well: those of the tight contributions (`tightRows`)
+  lower : List (String × String) := []
   -- the engine may size it at a reading not rebuilt (a step of its run): a stated value off it is open, not refuted
   runRead : Bool := false
 
@@ -269,15 +273,37 @@ structure Derived where
 def Derived.least (a b : Derived) : Derived :=
   { value := min a.value b.value, rows := (a.rows ++ b.rows).eraseDups, claims := (a.claims ++ b.claims).eraseDups,
     premises := (a.premises ++ b.premises).eraseDups, vars := (a.vars ++ b.vars).eraseDups,
-    ops := (a.ops ++ b.ops).eraseDups }
+    ops := (a.ops ++ b.ops).eraseDups, lower := (a.lower ++ b.lower).eraseDups }
 
-/-- Parameter `p`'s gradient exponent: the largest over its uses of the use's row on its output's gradient. -/
+/-- A row's largest gain (none: no term). -/
+def BackRow.top (r : BackRow) : Option Rat := r.gains.foldl (fun m q => MaxPlus.omax m (some q)) none
+
+/-- What a row sends from a gradient of value `v`: `v` plus its largest gain. -/
+def BackRow.sends (r : BackRow) (v : Option Rat) : Option Rat := v.bind fun b => r.top.map (b + ·)
+
+/-- A gradient of value `a` summing `parts` (each a row and its source's value) and seed `seed`: the rows sending it `a`
+    (tight), and whether a tight part is the only one at `a`, so strictly above the rest (`passes_dominant`). -/
+def tight (parts : List (BackRow × Option Rat)) (seed : Option Rat) (a : Rat) : List BackRow × Bool :=
+  let rows := (parts.filter fun (r, v) => r.sends v == some a).map (·.1)
+  (rows, rows.length + (if seed == some a then 1 else 0) ≤ 1)
+
+/-- A tie (no strictly dominant part) at a gradient read at `outs` rests on noncancellation premise `premise`, stated
+    there and not decided. -/
+def tieFault (c : Cert) (premise what : String) (outs : List String) (single : Bool) : Option Rejection :=
+  if single || outs.all (c.premised · premise) || c.accepts "noncancellation" then none else
+    some ⟨"noncancellation", s!"{what} sums contributions at its order, none strictly above the rest: {premise} not stated"⟩
+
+/-- Parameter `p`'s gradient exponent: the largest over its uses of the use's row on its output's gradient. The value is
+    read from both sides (`Proofs/Core/MaxPlusOrder.lean`): every row from above, each tight contribution's from below
+    too (`Derived.lower`), at every tensor above `p`'s uses and at `p`, where a tie rests on its noncancellation
+    premise. -/
 def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
   if let some t := repeatedRead c then
     throw (unbuilt s!"{t} is read once per block: its gradient's depth sum is not rebuilt")
   if let some g := c.ops.find? fun g => g.loss && !g.ignored && g.seed.isNone then
     throw (unbuilt s!"the loss input {g.out} states no seed")
   let some values := w.values | throw (unbuilt "the backward rows do not settle")
+  let valueAt := fun t => values.at (w.names.idxOf t)
   let uses := c.ops.zipIdx.filter fun (g, _) => g.param == some p && g.live && !g.ignored
   let outs := uses.map (·.1.out)
   let above := w.above outs
@@ -285,17 +311,31 @@ def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String
   let rows ← sent.mapM fun s => s.row.mapError (·.prefixed s!"the backward row of {s.src} to {s.dst}: ")
   let own ← uses.mapM fun (g, j) => do
     let row ← (useRow c ss j g).mapError (·.prefixed s!"the parameter row of {g.out}: ")
-    pure (row, (values.at (w.names.idxOf g.out)).map fun v => row.gains.map (v + ·))
-  let some value := ((own.flatMap fun (_, vs) => vs.getD []).foldl
+    pure (row, valueAt g.out)
+  let some value := ((own.flatMap fun (row, v) => (v.map fun v => row.gains.map (v + ·)).getD []).foldl
       (fun m v => MaxPlus.omax m (some v)) none)
     | throw (unbuilt s!"no gradient reaches {p}")
   let read := rows ++ own.map (·.1)
   let sources := read.flatMap (·.premises)
   if !w.covers p sources then
     throw ⟨"unstated premise", s!"{Generated.sumTermMoments} not stated for every live use of {p}"⟩
+  let seeds := seedsOf c w.names
+  let consumer := Generated.consumerSumNoncancellation
+  let fans ← above.filterMapM fun t => do
+    let some a := valueAt t | pure none
+    let (rows, single) := tight ((sent.zip rows).filterMap fun (s, r) =>
+      if s.dst == t then some (r, valueAt s.src) else none) (seeds.at (w.names.idxOf t)) a
+    if let some why := tieFault c consumer s!"the gradient of {t}" [t] single then throw why
+    pure (some (rows, single))
+  let useSum := Generated.useSumNoncancellation
+  let (useRows, single) := tight own none value
+  if let some why := tieFault c useSum s!"the gradient of {p}" outs single then throw why
+  let ties := (if fans.all (·.2) then [] else [consumer]) ++ if single then [] else [useSum]
   let ex := exacts c
   let scaled := (scalePremises c rs ex above).map fun premise => ({ premise } : Source)
-  pure { value, rows := (read.flatMap (·.claims)).eraseDups, premises := (sources ++ scaled).eraseDups ++ w.leadPremises,
+  pure { value, rows := (read.flatMap (·.claims)).eraseDups,
+         lower := ((fans.flatMap (·.1) ++ useRows).flatMap (·.claims)).eraseDups,
+         premises := (sources ++ scaled ++ ties.map fun premise => ({ premise } : Source)).eraseDups ++ w.leadPremises,
          vars := readUnion c (readVars c rs ex above w.leadReads) w.leadSupport, ops := above }
 
 /-- `gradRows` with the cached lead gate. Requires `w` from the sweep at this same certificate and scales. -/
@@ -324,7 +364,8 @@ def stepRule (c : Cert) (p : String) (claims : List String) (rule : Exp → Exce
     pure (← (rule (c.along g.value)).mapError unbuilt, g)
   let some value := c.gain 0 e | throw (unbuilt s!"a step rule of {p} is not along {c.axis}")
   let uses := (c.ops.filter (·.param == some p)).map (·.out)
-  pure { value, rows := (base.rows ++ g.rows).eraseDups, claims := (claims ++ base.claims).eraseDups,
+  pure { value, rows := (base.rows ++ g.rows).eraseDups, lower := (base.lower ++ g.lower).eraseDups,
+         claims := (claims ++ base.claims).eraseDups,
          premises := ((← stepRests c p claims) ++ base.premises ++ g.premises).eraseDups,
          vars := (base.vars ++ g.vars).eraseDups, ops := (uses ++ base.ops ++ g.ops).eraseDups }
 
@@ -489,14 +530,15 @@ def Cert.sharedOrders (c : Cert) (w : Swept) (o : Thunk Rescaled)
     simp only [Cert.orderEvidence, hc, hw, Thunk.get, h]⟩
 
 /-- The first claim of `d` not credited for its ops on its premises (`creditFault`): a step claim exact, a backward
-    row's from above at its reading op. Only backward product rows can
+    row's from above at its reading op, a tight one's (`Derived.lower`) from below too. A backward product row can
     instead use the two-sided trained order proof. -/
 def Derived.uncredited (c : Cert) (d : Derived) (cache := c.orderCache) : Option Rejection :=
   let premises := d.premises.map (·.premise)
   let rows := d.rows.map fun (name, out) => (name, Generated.Side.upper, [out])
-  (rows ++ d.claims.map (·, Generated.Side.exact, d.ops)).findSome? fun (name, side, ops) =>
+  let lower := d.lower.map fun (name, out) => (name, Generated.Side.lower, [out])
+  (rows ++ lower ++ d.claims.map (·, Generated.Side.exact, d.ops)).findSome? fun (name, side, ops) =>
     if claimless name || c.accepts s!"credit {name}" then none
-    else if side == .upper && ops.any (fun out => (cache.val.get.bind (· (name,out))).isSome) then none
+    else if side != .exact && ops.any (fun out => (cache.val.get.bind (· (name,out))).isSome) then none
     else (creditFault c side ops premises name).map fun why =>
       ⟨s!"credit {name}", s!"{name}: {why}"⟩
 
