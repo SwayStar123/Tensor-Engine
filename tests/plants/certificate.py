@@ -99,10 +99,10 @@ def _lookup_row() -> int:
 
 def _lookup_checked(enc: str):
     """lookup_mlp's certificate with its embedding's input declared ``enc``, as the bound lines of a derivation, in a
-    what-if (its decided reads and `CREDIT` accepted)."""
+    what-if (its decided reads, `CREDIT` and Python's analyses accepted)."""
     e = _lookup_emitted()
     lines = [line.replace("enc=one_hot", enc) if line.startswith("op ") else line for line in e.text.split("\n")]
-    return certificate.check([certificate.rebound(e, lines)], certificate.DECIDED | CREDIT)[0]
+    return certificate.check([certificate.rebound(e, lines)], certificate.DECIDED | CREDIT | certificate.TRUSTED)[0]
 
 
 def over_claimed(derive) -> tuple:
