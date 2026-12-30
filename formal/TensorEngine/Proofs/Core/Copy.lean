@@ -140,44 +140,32 @@ theorem support_sound {ns : List Slice} (run : Execution v fixed ns) (bad : ¬fi
     · apply ih
       simpa [read, Array.getElem?_push, eq] using ok
 
-/-- The output covers every incoming root, including an unknown set. Marks
-    survive all fan-in. In an accepted additive join with at least two inputs
-    a marked path cannot meet a second path with a common possible root.
-    No assertion that the other sums are nonzero. -/
-theorem route_sound {fresh : Nat} {xs : List Origin} {rs : List (List Nat)} {add : Bool}
-    {out : Origin} (ok : route fresh xs rs add = some out) :
-    (∀ x ∈ xs, out.1 = 0 ∨ out.1 = x.1) ∧
-    (out.2 = true ↔ (∃ x ∈ xs, x.2 = true) ∨ [] ∈ rs) ∧
-    (add = true → 1 < xs.length → (∃ x ∈ xs, x.2 = true) →
-      ∃ x y, xs = [x, y] ∧ x.1 ≠ 0 ∧ y.1 ≠ 0 ∧ x.1 ≠ y.1) := by
-  simp only [route] at ok
-  split at ok
-  · contradiction
-  rename_i accepted
-  cases ok
-  refine ⟨?_, ?_, ?_⟩
-  · intro x hx
-    dsimp
-    split
-    · right
-      rename_i h
-      cases xs with
-      | nil => contradiction
-      | cons a rest =>
-        have mem : x.1 ∈ (a :: rest).map Prod.fst := List.mem_map.mpr ⟨x, hx, rfl⟩
-        exact (List.all_eq_true.mp h _ mem |> eq_of_beq).symm
-    · exact Or.inl rfl
-  · simp
-  · intro ha hn hm
-    have marked := List.any_eq_true.mpr hm
-    have disjoint : apart xs = true := by
-      by_contra h
-      exact accepted (by simp [ha, hn, marked, h])
-    match xs with
-    | [x, y] =>
-      refine ⟨x, y, rfl, ?_⟩
-      simpa [apart, and_assoc] using disjoint
-    | [] | [_] | _ :: _ :: _ :: _ => simp [apart] at disjoint
+/-- Formal coordinates of a transported value: its multiplicative sources
+    and the slice profile at this use. The magnitudes of shape factors are
+    irrelevant for separating two signed rays. -/
+def component (x : Origin) (axes : List Bool) (a : ℝ)
+    (key : List (Nat × Nat) × List Bool) : ℝ :=
+  if (x.powers, axes) = key then (if x.negative then -a else a) else 0
+
+/-- An accepted binary sum involving a transported copy reduction cannot
+    cancel as formal rays, for any two positive multipliers. Distinct formal
+    coordinates are not an independence theorem for numerical inputs. -/
+theorem route_sound {k : Nat} {x y out : Origin} {left right : List Bool}
+    (ok : route k x y left right = some out) (marked : x.reduced || y.reduced)
+    {a b : ℝ} (ha : 0 < a) (hb : 0 < b) :
+    component x left a + component y right b ≠ 0 := by
+  intro cancel
+  have h := congrFun cancel (x.powers, left)
+  simp only [Pi.add_apply, Pi.zero_apply, component, ↓reduceIte] at h
+  by_cases eq : (y.powers, right) = (x.powers, left)
+  · obtain ⟨words, axes⟩ := Prod.mk.inj eq
+    have sameSign : x.negative = y.negative := by
+      by_contra opposite
+      simp [route, words, axes, opposite, marked] at ok
+    rw [ite_eq_left eq, sameSign] at h
+    split at h <;> linarith
+  · rw [ite_eq_right eq, add_zero] at h
+    split at h <;> linarith
 
 /-- Under the graph incidence counts, follow an exclusive edge back to
     either a single-use first move here or an incoming exclusive edge. -/
@@ -212,6 +200,19 @@ theorem covered_sound {R B : Type} [AddZeroClass R] {axes copies : List Nat}
   simp only [covered, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem] at ok
   have all := fun u => shift u x (fibre fun i hi => slices i (ok.2 i hi))
   exact ⟨by simpa using all 0, all⟩
+
+/-- On a copied fibre, every shared coordinate jet J maps a constant
+    perturbation to a constant perturbation. J may be the executed directional
+    derivative, or the finite difference for a shift of the input. -/
+theorem covered_scalar {B C : Type} {axes copies : List Nat}
+    (J : A → B → C) (x : (Nat → Nat) → A) (d : (Nat → Nat) → B)
+    (slices : ∀ i ∈ copies, ∀ p q, (∀ j, j ≠ i → p j = q j) → x p = x q)
+    (ok : covered axes copies)
+    (shift : ∀ p q, (∀ j, j ∉ axes → p j = q j) → d p = d q)
+    (p q : Nat → Nat) (agree : ∀ j, j ∉ axes → p j = q j) :
+    J (x p) (d p) = J (x q) (d q) := by
+  simp only [covered, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem] at ok
+  rw [fibre (fun i hi => slices i (ok.2 i hi)) p q agree, shift p q agree]
 
 /-- A simultaneous permutation acts on the entire evaluation state (including
     inputs and storage). A kernel step appends one value to this state. Its

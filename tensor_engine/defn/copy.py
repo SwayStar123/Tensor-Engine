@@ -256,38 +256,84 @@ def constant_slots(op, defn, copies, shared=False):
 
 
 def routes(terms):
-    """Reduction paths that might meet another path at an additive join."""
-    from ..primitives import of
-    if not any(of(op).sums_operands for op in terms):
+    """The executed DAG, including a Fold's step. A JetShift handles its own internal reductions."""
+    nodes = {op: term.walk(d.out) if d is not None and d.centres is None else () for op, d in terms.items()}
+    if not any(isinstance(t, term.Red) and t.how in ("mean", "sum") for ts in nodes.values() for t in ts):
         return {}
-    # A shift contract handles its own internal reductions. This guard concerns exposed paths.
-    return {op: reds for op, d in terms.items() if d is not None and d.centres is None
-            and (reds := tuple(t for t in term.walk(d.out) if isinstance(t, term.Red)
-                               and t.how in ("sum", "mean") and t.over))}
+    return nodes if any(_sum(t) for ts in nodes.values() for t in ts) else {}
 
 
-def guard_reductions(graph, reductions, copies):
-    """A sum of paths sharing a source after reducing its copies needs a cancellation law.
-    Core.Copy.route_sound checks the join. Keep one summary per output, not a tree of ancestors."""
-    from ..primitives import of
+def _sum(t):
+    return isinstance(t, term.Co) and t.fn in ("add", "sub")
+
+
+def _profiles(op, nodes, copies):
+    """Slice support of reduced coordinates and of both summands on their common output axes."""
+    groups = {}
+    for t in nodes:
+        if isinstance(t, term.Red) and t.how in ("mean", "sum") and t.over:
+            groups[t] = [(t.arg, t.over)]
+        elif _sum(t):
+            groups[t] = [(a, _axes(t.labels)) for a in t.args]
+    if not groups:
+        return {}
+    possible = tuple(copies[t.name].exact | copies[t.name].split for t in op.inputs)
+    requests = tuple((a, l) for pairs in groups.values() for a, axes in pairs for l in axes)
+    rows = iter(_project(op, requests, possible))
+    return {t: [[next(rows) for _ in axes] for _, axes in pairs] for t, pairs in groups.items()}
+
+
+def _path_node(op, t, values, profiles):
+    """The scalar value transported to a join, not every statistic used by its coefficients."""
+    import math
+    from fractions import Fraction
+    from .bounds import CountRatio, NominalCount
+
+    if isinstance(t, term.Fac):
+        q = op.attrs.get("base_factor", 1.)
+        return "lit " + core._fraction(Fraction(q)) if math.isfinite(q) else "atom"
+    if isinstance(t, term.Const) and not t.labels:
+        if isinstance(t.value, (CountRatio, NominalCount)):
+            return "lit 1 1"   # strictly positive count factors
+        if type(t.value) in (float, int, Fraction) and math.isfinite(t.value):
+            return "lit " + core._fraction(Fraction(t.value))
+    if isinstance(t, term.Red) and t in profiles:
+        support, = profiles[t]
+        return f"reduce {values[t.arg]} {_list(s for row in support for s in row)}"
+    if isinstance(t, term.Co) and t.fn in ("add", "sub", "mul", "div", "neg", "sq"):
+        args = " ".join(values[a] for a in t.args)
+        masks = (" " + " ".join(_list(int(bool(row)) for row in rows) for rows in profiles[t])
+                 if _sum(t) else "")
+        return f"{t.fn} {args}{masks}"
+    return "atom"
+
+
+def guard_reductions(graph, routes, copies):
+    """Check each actual addition of value paths, including paths still zero at this state.
+    Only a copied reduction transported to an opposing term on the same formal ray can fire."""
     if not core.available():
         raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check copied reduction paths")
-    ids = {t: i for i, t in enumerate(graph.tensors.values(), 1)}  # zero means mixed roots
-    roots = {t: f"{i} 0" for t, i in ids.items()}
-    for op in graph.ops:
-        # Zero now is no reason to erase a common path: the next step can expose its value.
-        args = _list(roots[t] for t in op.inputs)
-        # Include possible aliases only in this refusal check. Project all reductions in one DAG walk.
-        reds = reductions.get(op, ())
-        possible = tuple(copies[t.name].exact | copies[t.name].split for t in op.inputs)
-        requests = tuple((r.arg, l) for r in reds for l in r.over)
-        rows = iter(_project(op, requests, possible)) if requests else iter(())
-        deps = _list(_list(s for _ in r.over for s in next(rows)) for r in reds)
-        reply = _reply(f"route {ids[op.output]} {args} {deps} {int(of(op).sums_operands)}")
-        if reply == "?":
-            raise DerivationError(f"{op.output.name}: additive paths through a copied reduction need a "
-                                  "common-source cancellation law")
-        roots[op.output] = reply
+    roots = {t: f"1 {i} 1 0 0" for i, t in enumerate(graph.tensors.values(), 1)}
+    fresh = len(roots)
+    for op, nodes in routes.items():
+        profiles = _profiles(op, nodes, copies)
+        values = {}
+        for t in nodes:
+            if isinstance(t, term.Input):
+                values[t] = roots[op.inputs[t.index]]
+            elif isinstance(t, (term.Stop, term.Fold, term.Move)) and len(t.operands) == 1:
+                source, = t.operands
+                values[t] = values[source]
+            else:
+                fresh += 1
+                node = _path_node(op, t, values, profiles)
+                result = _reply(f"route {fresh} {node}")
+                if result == "?":
+                    raise DerivationError(f"{op.output.name}: additive paths through a copied reduction need a "
+                                          "common-source cancellation law")
+                values[t] = result
+        if nodes:
+            roots[op.output] = values[nodes[-1]]
 
 
 def guard_release(graph, lost, first, dead):

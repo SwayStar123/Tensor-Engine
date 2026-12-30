@@ -421,8 +421,8 @@ def test_a_step_only_through_a_mean_need_not_break_the_copies(explicit):
     assert rows.count_nonzero() and torch.equal(rows, rows[:1].expand_as(rows))
     assert not model.head.weight.grad.count_nonzero()
     graph = trace(SharedStep, _example, (2, 4), {"x": "BTF"}, objective=CROSS_ENTROPY).graph
-    # Both branches share delta, whose mean reduces copies in the zero state.
-    reason = "copied reduction"
+    # The independent head and auxiliary projections don't transport the same value.
+    reason = "copied reduction" if explicit else "breaks the copies"
     with pytest.raises(DerivationError, match=reason):
         onset(graph, zero=["delta.weight"], strict=False)
     with pytest.raises(DerivationError, match=reason):
@@ -486,6 +486,7 @@ def test_a_statistic_shift_keeps_varying_data_live(shift):
 
 def test_copied_mean_cancellation_inside_a_fold():
     from tensor_engine.exponents import ONE
+    from tensor_engine.solve import Assumptions, Derivation
     from tensor_engine.torch_model import GraphModel, Shape
 
     g = Graph()
@@ -496,7 +497,10 @@ def test_copied_mean_cancellation_inside_a_fold():
     minus = g.scale(mean, ONE, "minus", base_factor=-1.)
     y = g.residual(s, g.expand(minus, (d,), "broadcast", new=()), "difference", scale=ONE)
     g.loss(y, CROSS_ENTROPY)
-    engine = GraphModel(g, None, {}, Shape({"d": 4, "one": 1}, {}, {"s": 2}))
+    # No learnable parameters or free factors. Supply the empty reading so GraphModel doesn't
+    # request the very onset analysis being checked before it can execute the two blocks.
+    empty = Derivation(g, Assumptions(), {}, {}, {}, {}, {})
+    engine = GraphModel(g, empty, {}, Shape({"d": 4, "one": 1}, {}, {"s": 2}))
     (value,), recorded = engine(None, inputs={"x": torch.arange(15.).reshape(5, 3, 1)}, record=True)
     assert [v.abs().max().item() for v in recorded["mean"]] == [14., 0.]
     assert not _head_live(value)

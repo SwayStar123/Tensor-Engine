@@ -51,21 +51,39 @@ def support (get : Nat → List Nat) : Slice → List Nat
     if fixed && (get s).isEmpty then get t else (get w ++ get t).eraseDups
   | .unknown => [0]
 
-/-- Zero is an unknown set of roots. A marked path passed through a
-    reduction with empty support on every reduced coordinate. -/
-abbrev Origin := Nat × Bool
+/-- A signed multiplicative path, modulo positive scalar factors. Keep powers
+    compressed (a shared square is not two copies of its operand DAG). -/
+structure Origin where
+  powers : List (Nat × Nat)
+  negative : Bool := false
+  reduced : Bool := false
 
-def apart : List Origin → Bool
-  | [x, y] => x.1 != 0 && y.1 != 0 && x.1 != y.1
-  | _ => false
+def atom (k : Nat) : Origin := { powers := [(k, 1)] }
 
-def route (fresh : Nat) (xs : List Origin) (reductions : List (List Nat)) (add : Bool) :
-    Option Origin :=
-  let ids := xs.map Prod.fst
-  let root := if uniform ids then ids.headD fresh else 0
-  let marked := xs.any Prod.snd
-  if add && xs.length > 1 && marked && !apart xs then none
-  else some (root, marked || reductions.any List.isEmpty)
+def literal (k : Nat) (q : Rat) : Origin :=
+  if q == 0 then atom k else { powers := [], negative := q < 0 }
+
+def power (x : Origin) (k : Nat) := (x.powers.lookup k).getD 0
+
+def product (x y : Origin) : Origin :=
+  let keys := (x.powers.map Prod.fst ++ y.powers.map Prod.fst).eraseDups.mergeSort
+  ⟨keys.map fun k => (k, power x k + power y k), x.negative != y.negative, x.reduced || y.reduced⟩
+
+def negate (x : Origin) := { x with negative := !x.negative }
+
+/-- Only a reduction on copied axes transports its summand as a value.
+    Other functions (including coefficients formed from statistics) start new atoms. -/
+def reduce (k : Nat) (x : Origin) (deps : List Nat) :=
+  if deps.isEmpty then { x with reduced := true } else atom k
+
+/-- At the actual sum, compare the transported monomials on their common
+    output coordinates. Equal signs preserve a common ray, opposite signs
+    need a cancellation law if a copied reduction contributes. -/
+def route (k : Nat) (x y : Origin) (left right : List Bool) : Option Origin :=
+  if x.powers == y.powers && left == right then
+    if x.negative == y.negative then some { x with reduced := x.reduced || y.reduced }
+    else if x.reduced || y.reduced then none else some (atom k)
+  else some (atom k)
 
 /-- Witness for a lost copy certificate: a newly live parameter whose
     gradient must have passed through this edge. A fork loses the witness. -/

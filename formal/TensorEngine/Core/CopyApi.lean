@@ -33,6 +33,38 @@ def pull : Parser Pull := do
   | "*" => return .weight (← nat)
   | t => throw s!"unknown coefficient {t}"
 
+def origin : Parser Origin := do
+  let powers ← repeatP (do return (← nat, ← nat)) (← nat)
+  return ⟨powers, ← flag, ← flag⟩
+
+def encode (x : Origin) :=
+  " ".intercalate ([toString x.powers.length] ++
+    x.powers.flatMap (fun p => [toString p.1, toString p.2]) ++
+    [if x.negative then "1" else "0", if x.reduced then "1" else "0"])
+
+def path : Parser String := do
+  let k ← nat
+  let kind ← token
+  match kind with
+  | "lit" => return encode (literal k (← rat))
+  | "neg" => return encode (negate (← origin))
+  | "mul" => return encode (product (← origin) (← origin))
+  | "sq" =>
+    let x ← origin
+    return encode (product x x)
+  | "div" =>
+    let x ← origin
+    let y ← origin
+    return encode (if y.powers.isEmpty then product x y else atom k)
+  | "reduce" => return encode (reduce k (← origin) (← ids))
+  | "add" | "sub" =>
+    let x ← origin
+    let y ← origin
+    let l ← repeatP flag (← nat)
+    let r ← repeatP flag (← nat)
+    return ((route k x (if kind == "sub" then negate y else y) l r).map encode).getD "?"
+  | _ => return encode (atom k)
+
 def run : Parser String := do
   let result ← match ← token with
     | "slices" => do
@@ -41,13 +73,7 @@ def run : Parser String := do
       pure (" ".intercalate (outs.map fun k =>
         let ss := read st k
         " ".intercalate ((ss.length :: ss).map toString)))
-    | "route" => do
-      let fresh ← nat
-      let parents ← repeatP (do return (← nat, ← flag)) (← nat)
-      let reductions ← repeatP ids (← nat)
-      pure (match route fresh parents reductions (← flag) with
-        | none => "?"
-        | some (root, reduced) => s!"{root} {if reduced then 1 else 0}")
+    | "route" => path
     | "exclusive" => pure (toString (exclusive (← nat) (← nat) (← flag) (← repeatP flag (← nat))))
     | "covered" => pure (toString (covered (← ids) (← ids)))
     | "anchor" => do
