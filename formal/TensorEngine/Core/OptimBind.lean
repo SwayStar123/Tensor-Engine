@@ -1,24 +1,12 @@
-/- The optimizer identity, bound: a parameter's transform descriptor (`xf`) is bound where the optimizer the user runs
-   (`torch_optim.EngineOptimizer` on the groups `torch_bridge.param_groups` renders from the derivation's rules)
-   executes, on the certificate's witness (`xw`: a seeded matrix and gradient sequence Python steps at the ray ratio
-   `R = 2^k` the core derives from the `axis` rates, `k` clearing their denominators), the step the core models for
-   that descriptor (`direction`) at the engine's step coefficients: lr, eps and weight decay the witness's base
-   constants times `R` to the stated `coef` exponents, each rendered value inside the core's band (`bands`).
+/- The optimizer identity, bound: a parameter's descriptor (`xf`) is bound where the executed `EngineOptimizer` run on
+   its witness (`xw`, stepped at the core's ray ratio `R`) matches the core's step model of the descriptor at the stated
+   lr, eps and decay, and the witness sees each coefficient and tells the step from every other modelled one.
 
-   Soundness (class 2, a differential): "bound" guarantees that on the witness inputs the executed optimizer's parameter
-   values agree, within `tol` of each step's movement at every step and entry, with the core's step model of the
-   descriptor (momentum form, normalisation, eps placement, decay coupling) run at the stated lr, eps and decay
-   exponents, while the witness is shown to see each of them: a 1% change of any coefficient the step reads, and every
-   other step the core models (`models`), moves the run by at least `sep` of a step's movement. So a stated exponent
-   off by `δ` binds only if `R^δ` is within 1% of 1, and a step coefficient of a bound parameter is one the executed
-   optimizer runs with (`Core/StepCoef.lean`'s `witnessFault`); a bound step reading (`sx`) has that step's damping.
-   An entrywise step's witness speaks for any layout; a block estimator's (rows, columns, factored) only for an
-   ungrouped, untransposed, non-lookup matrix, the witness's own layout. Residual: the witness values are Python's
-   torch run, which the core cannot see (nor the base the run used, only the one the line states); one seeded input
-   sequence of four steps; compared in floats; the betas are the executed group's, not re-derived from the clock rules.
-   Read by the step coefficients and `trainCheck`/`Witness.plain`; the structure and rank replays read the descriptor
-   through the trust guard's binding set (`Cert.optim`), AdamCompile beside its own `adStep` binding of the trainer's
-   groups. Lean core only. -/
+   Soundness (class 2, a differential): on the witness inputs the executed run agrees with the model within `tol` of a
+   step's movement, and a 1% coefficient change or another model moves it by at least `sep`. Residual: the witness is
+   Python's torch run (the core sees neither it nor the base it used); one seeded four-step input; floats; the betas
+   are the executed group's. Structure and rank read the binding through the trust guard (`Cert.optim`); AdamCompile
+   beside its own `adStep` binding. Lean core only. -/
 import TensorEngine.Core.CertData
 
 namespace TensorEngine.Core.Optim
@@ -176,10 +164,13 @@ def fmax (a b : Float) : Float := if a < b then b else a
 def moves (x0 : Array Float) (xs : List (Array Float)) : List Float :=
   ((x0 :: xs).zip xs).map fun (a, b) => (List.range b.size).foldl (fun m i => fmax m (b.getD i 0 - a.getD i 0).abs) 0
 
-/-- The largest entry gap of a run `zs` from the executed `ys`, in units of each step's movement. -/
-def deviation (mv : List Float) (ys zs : List (Array Float)) : Float :=
-  ((mv.zip (ys.zip zs)).map fun (m, y, z) =>
-    (List.range y.size).foldl (fun a i => fmax a ((y.getD i 0 - z.getD i 0).abs / m)) 0).foldl fmax 0
+/-- The largest entry gap of a run `zs` from the executed `ys`, in units of each step's movement; none where any value
+    or gap is not finite. -/
+def deviation (mv : List Float) (ys zs : List (Array Float)) : Option Float :=
+  let gaps := (mv.zip (ys.zip zs)).flatMap fun (m, y, z) =>
+    (List.range y.size).map fun i => (y.getD i 0 - z.getD i 0).abs / m
+  let finite := fun (x : Float) => !x.isNaN && !x.isInf
+  if (ys ++ zs).all (·.all finite) && gaps.all finite then some (gaps.foldl fmax 0) else none
 
 /-- The model's agreement with the execution, in units of a step's movement: IEEE double on both sides, mirrored
     operations, so rounding only. -/
@@ -241,6 +232,9 @@ def bindingOf (c : Cert) (p : String) : Except String Witness := do
       | some e, some q => pure (rendered R e q)
       | _, _ => throw "a damped step without a stated eps coefficient and base eps"
     else pure 0
+  if (coefOf c "eps" p).isSome && !damped d then throw "an eps coefficient on an undamped step"
+  if !(0 < w.lr && ((coefOf c "wd" p).isNone || 0 < w.wd) && (!damped d || w.eps.all (0 < ·))) then
+    throw "a base lr, decay or eps it reads that is not positive"
   let wd := (coefOf c "wd" p).elim 0 (rendered R w.wd)
   let k : Coefs := ⟨rendered R w.lr lr, eps, wd, flt w.b1, flt w.b2, w.l2, w.rows⟩
   let read := [("lr", k.lr, true), ("eps", k.eps, damped d), ("wd", k.wd, k.wd != 0)].filter (·.2.2)
@@ -255,16 +249,16 @@ def bindingOf (c : Cert) (p : String) : Except String Witness := do
   let mv := moves x0 ys
   if mv.any (· == 0) then throw "a witness step that does not move the parameter"
   let some zs := run d k x0 gs | throw s!"no executable step model of descriptor {reprStr d}"
-  let gap := deviation mv ys zs
+  let some gap := deviation mv ys zs | throw "a witness or model value that is not finite"
   if !(gap ≤ tol) then throw s!"the core's model leaves the executed run by {gap} of a step's movement"
   let scaled := fun (name : String) => match name with
     | "lr" => { k with lr := k.lr * 1.01 }
     | "eps" => { k with eps := k.eps * 1.01 }
     | _ => { k with wd := k.wd * 1.01 }
   if let some (name, _, _) := read.find? fun (name, _, _) =>
-      ((run d (scaled name) x0 gs).map (deviation mv ys)).all (· < sep) then
+      !(((run d (scaled name) x0 gs).bind (deviation mv ys)).any (sep ≤ ·)) then
     throw s!"the witness does not see a 1% change of its {name}"
-  if let some a := models.find? fun a => a != d && ((run a k x0 gs).map (deviation mv ys)).all (· < sep) then
+  if let some a := models.find? fun a => a != d && !(((run a k x0 gs).bind (deviation mv ys)).any (sep ≤ ·)) then
     throw s!"the witness does not tell {reprStr d} from {reprStr a}"
   pure w
 

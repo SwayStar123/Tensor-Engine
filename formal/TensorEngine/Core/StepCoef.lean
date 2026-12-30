@@ -17,7 +17,7 @@
    gate and that the lines do not depend on the minima's coordinates, not `rowRun`'s checks). Trusted beside the checker's (`Core/Cert.lean`): the rows
    are the generated rules' (the engine's refinements of them are not rebuilt: where one moves a value the coefficient
    is uncertified), the `sx` readings' damping and flags are the transforms' (`readingOf` checks the entry against
-   `xf`, whose descriptor the optimizer witness binds: `Core/OptimBind.lean`), the seeds the objectives'.
+   `xf`; `Core/OptimBind.lean` binds both), the seeds the objectives'.
    `Rules/Step.lean` is a hand-written second source of the optimizer's step rules.
    Lean core only. -/
 import TensorEngine.Core.AdamCredit
