@@ -167,7 +167,7 @@ theorem compile_factor (hc : compile c = .ok p) {g : GOp} (hg : g ∈ c.ops) :
       (g.factor = some none → Protocol.str g.fields "factorNorm" "_" = "0") := by
   obtain ⟨_, _, _, _, _, _, _, _, hb, _⟩ := compile_spec hc
   have he := hb g hg
-  simp only [representedFactor, Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne] at he
+  simp only [representedFactor, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, bne_iff_ne] at he
   refine ⟨?_, fun h => he.2.resolve_left (not_not.mpr h)⟩
   have hr := he.1
   unfold baseValue at hr ⊢
