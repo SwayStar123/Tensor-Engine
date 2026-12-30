@@ -256,6 +256,9 @@ def test_simplex_sum_does_not_step_logits():
     x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
     mass = t.red("sum", x.labels[-1:], probabilities(x, shift="mean"))
     start = len(g.ops)
+    with pytest.raises(DerivationError, match="simplex"):
+        g.define(t.Defn(t.red("sum", mass.over, co("mul", mass.arg, c(2)))), (h,), "scaled_mass")
+    assert len(g.ops) == start and not g.stated
     y = g.define(t.Defn(mass), (h,), "mass")
     assert y.dims == (d,)
     z = torch.arange(64., requires_grad=True).reshape(1, 2, 8, 4)
@@ -283,6 +286,20 @@ def test_live_max_ties_preserve_source_value_and_pull():
     actual = _expanded(g.ops, {h: z}, y)
     torch.testing.assert_close(actual, source)
     torch.testing.assert_close(torch.autograd.grad(actual, z, seed), torch.autograd.grad(source, z, seed))
+
+
+def test_simplex_carrier_stays_outside_charts_when_a_draw_is_lifted():
+    from tensor_engine.assumptions import CHART_LAW, ROW_SLOPE_ARITHMETIC
+    g = Graph()
+    d, k = g.dim("d", base_size=3), g.dim("k", base_size=4)
+    h = g.input("x", (d, k), encoding="dense")
+    b = g.input("b", d, encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    mass = t.red("sum", x.labels[-1:], t.softmax(x, x.labels[-1]))
+    scaled = co("mul", t.Input(mass.labels, 1), t.Param(mass.labels[-1:]))
+    g.define(t.Defn(co("add", mass, scaled)), (h, b), "shifted")
+    assert ROW_SLOPE_ARITHMETIC in g.stated
+    assert all(CHART_LAW not in of(op).stated(op) for op in g.ops)
 
 
 def test_row_shift_states_real_arithmetic_when_source_rounds_away_a_difference():

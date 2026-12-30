@@ -508,7 +508,8 @@ def _instruction(t, visit, local, region):
             require(t.how == "sum" or core.available(), t,
                     core.UNAVAILABLE.name + ": cannot establish mean correspondence")
             operand = visit(t.arg)
-            require(operand.simplex_axis not in t.over, t, "a certified simplex reduction with zero pull")
+            require(operand.pending_rows.isdisjoint(t.over), t,
+                    "a certified pull for a reduction across a simplex axis")
             return Reading(t, (operand,), program.reduction(t))
         case term.Move():
             return Reading(t, tuple(map(visit, t.args)), program.movement(t))
@@ -568,11 +569,10 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     nodes = term.walk(t)
     scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
     premises = ()
-    materialized = set()
     if not local and not scoped and any(isinstance(x, term.Red) for x in nodes):
         from ..assumptions import ROW_SLOPE_ARITHMETIC
         from .row_slope import stable
-        proposal = stable(t, materialized)
+        proposal = stable(t)
         if proposal is not t:
             premises = (ROW_SLOPE_ARITHMETIC,)
             t = proposal
@@ -593,9 +593,7 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
             sources.clear()
     tables = _tables(t)
 
-    if materialized:
-        materialized = {x for x in term.walk(t) if sources.get(x, x) in materialized}
-    cuts, boundaries = regions.cuts(t, materialized)
+    cuts, boundaries = regions.cuts(t)
     # A join has graph operands, not a single scalar law. Keep arithmetic and registered leaves
     # acting on such a frontier as graph instructions, not charts on an assumed dense input.
     joins = {x for x, base in cuts.items() if isinstance(x, term.Co) and x is base and x not in boundaries}
