@@ -1434,6 +1434,11 @@ class Primitive:
         those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
         raise NotImplementedError(f"{self.kind}: dependence")
 
+    def target_dims(self, op: Op) -> tuple[Dim, ...]:
+        """The dims its output is indexed by besides the ones it sums over (a mix's targets).
+        Top: none, no op counts a target beyond its own dims."""
+        return ()
+
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
         (`Dependence.averaged`); a `graph.SUMMED` count is included in `rules.summed_dims`."""
@@ -2357,7 +2362,7 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Scale = ONE,
     training (over all the terms when there are fewer), over every term at init (claims.EQUICORRELATED_SUM). ``spans``,
     per statistic: the hard uses the parameter multiplies at once (a gain's statistic slots), which the hard count, not
     the nonzero share, must cover."""
-    uses = op.attrs.get("uses", ONE)
+    uses = op.attrs["uses"]
     if not effective.le(uses):
         raise ValueError(f"{op.output.name}: P_eff {effective} exceeds the hard use count {uses}; declare the graph's "
                          "uses (the per-step positions) as well as its positions")
@@ -3323,7 +3328,8 @@ def _same_pairs(out, index):
 def _joined_keys(op, parts, axis):
     restricted = [r for r in parts if r is not None]
     hidden = min((r.hidden for r in restricted), key=lambda h: h != MASKED)
-    if axis.sort in (term.POSITION, term.KEY) and all(r.hidden == hidden for r in restricted):
+    # each batch or query row is one part's row, each key column one part's column
+    if axis.sort in (term.BATCH, term.POSITION, term.KEY) and all(r.hidden == hidden for r in restricted):
         plain = [contracted_pairs(x) for x, r in zip(op.inputs, parts) if r is None]
         if plain and hidden == ZERO:
             return None

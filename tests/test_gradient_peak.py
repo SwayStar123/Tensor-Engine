@@ -145,7 +145,7 @@ def test_an_onset_below_the_peak_is_decided_bounded_not_a_gap(monkeypatch):
     (`PEAK_STEP_ONSET`): short by exactly (G_1 / P) at step 1 and at most by the smaller bracket after, which never
     reaches P (the CLT sum stays unaligned there), so attained only on the training-built alignment; no `NotMaximal`.
     W_out takes its full update from step 1: derived."""
-    monkeypatch.setattr(solve, "gradient_premises", lambda graph, assumptions, scales: {})
+    monkeypatch.setattr(solve, "gradient_premises", lambda graph, assumptions, scales, **_: {})
     monkeypatch.setattr(solve, "nonlinear_gradients", lambda graph, assumptions, scales: frozenset())
     d = derive_for(gated_mix(), SGD)
     gate, run = d.params["W_gate"], orders(d, SGD)
@@ -375,7 +375,7 @@ def test_an_init_sized_step_above_its_training_gradient_is_reported_below_its_up
     d = derive_for(normalised_projection(), SGD, init)
     assert INIT_SIZED_STEP in d.param_stated["W_r"]
     assert not any("W_r: " in o.reason for o in d.decided if o.name == INIT_SIZED_STEP.name)
-    monkeypatch.setattr(solve, "gradient_premises", lambda graph, assumptions, scales: {})
+    monkeypatch.setattr(solve, "gradient_premises", lambda graph, assumptions, scales, **_: {})
     monkeypatch.setattr(solve, "nonlinear_gradients", lambda graph, assumptions, scales: frozenset())
     d = derive_for(normalised_projection(), SGD, init)
     assert INIT_SIZED_STEP not in d.stated

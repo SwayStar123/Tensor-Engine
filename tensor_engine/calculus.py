@@ -110,10 +110,9 @@ class Optimizer:
         return None
 
     def step_reading(self, param, geometry: ParamGeometry) -> str | None:
-        """This parameter's `Transform.step_reading` where its step is its transform's alone (None: a manifold or a
-        reading of its fans or counts reshapes it, which the core's step rules do not rebuild)."""
-        if (self.manifold_for(param, geometry) is not None or geometry.read_fan_in != param.fan_in
-                or self.first_step_reads_counts(param, geometry)):
+        """Resolve on the graph's geometry. The claims rebuilt by `Rules.Step` read only the gradient, so
+        `Chain._stored`'s read fan-in need not equal storage. Manifolds and count-based steps are not rebuilt."""
+        if self.manifold_for(param, geometry) is not None or self.first_step_reads_counts(param, geometry):
             return None
         return self.transform_for(param, geometry).step_reading()
 

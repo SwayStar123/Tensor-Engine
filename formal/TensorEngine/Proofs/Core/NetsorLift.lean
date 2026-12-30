@@ -328,13 +328,22 @@ theorem liftMask_spec {s : Solved} {pins : List ℕ} {op : ℕ} (h : (s.liftMask
       exact ⟨j, mask, hl, hw, hu, hc, h⟩
     · simp [hc] at h
 
-/-- A bound `settle` reports certified has the verdict `ub_lift` reads. -/
+/-- A reported bound has the verdict `ub_lift` reads. Even at a frozen
+    point every full-inventory gap must be explicitly accepted (none in strict mode). -/
 theorem settle_ub {prior : List Solved} {c : Cert} {l : Lift} {j : ℕ} (h : (settle prior c l).ubs[j]? = some none) :
-    ubVerdict c (splitsOf c (replays c)) (errors c) (unmet c) (pinWhy prior c) j = none := by
+    ubVerdict c (splitsOf c (replays c)) (errors c) (unmet c) (pinWhy prior c) j = none ∧
+    (frozenPoint c = true → ∀ e ∈ lacking c false ++ absent c (replays c) false, c.accepts e.family = true) := by
   simp only [settle, List.getElem?_map] at h
   by_cases hj : j < c.ubs.length
-  · rw [List.getElem?_range hj] at h
-    simpa using h
+  · simp only [List.getElem?_range hj, Option.map_some, Option.some.injEq, Option.orElse_eq_or,
+      Option.or_eq_none_iff] at h
+    refine ⟨h.1, fun frozen e he => ?_⟩
+    have ne : c.ubs.isEmpty = false := List.isEmpty_eq_false_iff.mpr (by
+      intro empty
+      simp [empty] at hj)
+    have gap := h.2
+    simp only [boundGap, ne, frozen, Bool.not_true, Bool.or_false, Bool.false_eq_true, ite_false] at gap
+    simpa using List.find?_eq_none.mp gap e he
   · rw [List.getElem?_eq_none (by simpa using hj)] at h
     cases h
 
@@ -361,7 +370,7 @@ theorem report_relabel_sound {prior : List Solved} {c : Cert} {l : Lift} (hl : l
   obtain ⟨j', mask', hr', -, -, -, hm'⟩ := liftMask_spec (s := settle prior c l) hm
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hr.symm.trans hr'))
   exact ⟨hcl, op, hso, fun μ hμ hκ I s hI y hy hd hpy κ' η' τ hB =>
-    ub_lift hc (settle_ub hu) hf hj hs (hmask op hm') μ hμ hκ hI hy hd (fun k hk => hpy k (hpins k hk)) hB⟩
+    ub_lift hc (settle_ub hu).1 hf hj hs (hmask op hm') μ hμ hκ hI hy hd (fun k hk => hpy k (hpins k hk)) hB⟩
 
 /-- **What a report prints (gate a).** A read's reported premises (`Solved.relabelled`) are its own but `bwdPremise`;
     `bwdPremise` unless the read `lifts`; `limitPremise` and the route's bound's premises where it does. Its claims'

@@ -35,6 +35,7 @@ def mixing_reads(graph) -> dict[int, frozenset[str]] | None:
     (`core.context_reads`, `ContextReads.run_sound`) over each op's index map (an op of none mixing), each stream
     update reaching its stream start (whose later layers read it); None without that closure."""
     from .graph import Graph
+    from .index_maps import unknown
     from .primitives import of
     from .primitives.base import laid_out_pairwise
     ids: dict[int, int] = {}
@@ -44,10 +45,8 @@ def mixing_reads(graph) -> dict[int, frozenset[str]] | None:
 
     ops, mapped = [], []
     for op in graph.ops:
-        try:
-            maps = of(op).index_map(op).inputs
-        except (NotImplementedError, ValueError):
-            maps = None
+        declared = of(op).index_map(op)
+        maps = None if declared == unknown(op) else declared.inputs
         mapped.append(maps is not None)
         ops.append((tensor(op.output), laid_out_pairwise(op.output), [
             (tensor(x), False, "top", "top", False, False, False, False, laid_out_pairwise(x)) if maps is None else

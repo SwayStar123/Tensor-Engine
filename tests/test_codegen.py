@@ -237,9 +237,13 @@ def test_generated_setup_sliding_attention_changed_extent_values_and_gradients(f
     traced.apply_multipliers(eager, rules, target)
     traced.init_(eager, rules, target)
     torch.manual_seed(123)
-    runtime = generate(traced, generated, rules, target, 1e-3, 1e-8,
-                       premises=coefficient_premises(d), base_betas=(0.9, 0.99),
-                       reference=traced.bases).load()
+    def emit(rules):
+        return generate(traced, generated, rules, target, 1e-3, 1e-8, premises=coefficient_premises(d),
+                        base_betas=(0.9, 0.99), reference=traced.bases)
+
+    with pytest.raises(DerivationError, match="not derived along the context"):
+        emit(rules)     # steps that mix positions are not derived at a changed context; init and multipliers are
+    runtime = emit({name: replace(rule, step_limits=()) for name, rule in rules.items()}).load()
     runtime["apply_multipliers"](generated)
     runtime["init_"](generated)
 

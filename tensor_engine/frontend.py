@@ -98,6 +98,7 @@ from .graph import (DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, IdMap, Op
                     Tensor, count_value)
 from .init_law import InitLaw, base_law, matrices
 from .norm_ball import NormBall
+from .physical_layout import canonical_extent
 from .param_geometry import contracted
 from . import roundoff
 from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, require_branch,
@@ -188,40 +189,6 @@ def position_axis(n, value: "Value") -> Axis:
     if axis is None:
         raise FrontendError(f"{n.name}: attention operand has no position axis")
     return axis
-
-
-def canonical_extent(extent):
-    """An extent expression with sums and products flattened, integer literals folded, a sum's equal terms combined
-    (those cancelling dropped: a crop to a literal stop is that literal) and operands in a fixed order."""
-    if not isinstance(extent, tuple) or extent[0] == "input":
-        return extent
-    kind, *operands = extent
-    operands = [canonical_extent(operand) for operand in operands]
-    if kind not in ("add", "mul"):
-        return (kind, *operands)
-    operands = [part for operand in operands
-                for part in (operand[1:] if isinstance(operand, tuple) and operand[0] == kind else [operand])]
-    literals = [operand for operand in operands if isinstance(operand, int)]
-    rest = [operand for operand in operands if not isinstance(operand, int)]
-    if kind == "add":
-        rest = _combined_terms(rest)
-    folded = sum(literals) if kind == "add" else math.prod(literals)
-    if folded != (0 if kind == "add" else 1) or not rest:
-        rest.append(folded)
-    return rest[0] if len(rest) == 1 else (kind, *sorted(rest, key=repr))
-
-
-def _combined_terms(terms: list) -> list:
-    """A sum's canonical non-literal terms with equal ones combined: each a term times its integer coefficient."""
-    coefficients = {}
-    for term in terms:
-        factors = term[1:] if isinstance(term, tuple) and term[0] == "mul" else (term,)
-        base = tuple(factor for factor in factors if not isinstance(factor, int))
-        coefficient = math.prod(factor for factor in factors if isinstance(factor, int))
-        found = coefficients.setdefault(repr(base), [base, 0])
-        found[1] += coefficient
-    return [base[0] if len(base) == 1 and coefficient == 1 else canonical_extent(("mul", *base, coefficient))
-            for base, coefficient in coefficients.values() if coefficient]
 
 
 def read_at_runtime(extent) -> bool:
@@ -937,6 +904,9 @@ class Traced:
     # every quantity the builder read from the probe builds: (where, its value in each probe, its law; None: fixed)
     reads: tuple = ()
     unscaled: tuple[Unscaled, ...] = ()          # `lint`'s size_scalar
+    # Trainer evidence in probe order: scale point, eps option, actual input/gain/output dtypes and device.
+    rms_probes: dict[str, tuple] = field(default_factory=dict)
+    sparse_lookups: set[str] = field(default_factory=set)
     # target module -> the scale its forward was checked at (`check_forward`; setup's own parametrizations come after)
     checked: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary, init=False, repr=False,
                                                compare=False)
@@ -6646,6 +6616,8 @@ class _Builder:
             embedding["scale_grad_by_freq"] = True
         if embedding:
             y.producer.attrs["embedding"] = embedding
+        if mod.sparse:
+            self.traced.sparse_lookups.add(y.name)
         self.limit_lookup_rows(y, mod.max_norm, mod.norm_type)
         return Value(y, axes + [Axis("feat", out)])
 
@@ -6762,6 +6734,25 @@ class _Builder:
         return self.group_norm(n, x, tuple(m.num_groups for m in builds), *parameters,
                                tuple(m.eps for m in builds))
 
+    def record_rms(self, y: Tensor, n: fx.Node, path: str | None = None) -> None:
+        """Keep the per-call execution policy, not an epsilon inferred from storage or from the base alone."""
+        if self.targets:  # the probe table belongs to the trace, not to check_forward's replay
+            return
+        rows = []
+        for point, node, modules, record in zip(self.probe_points, self.groups[n.name], self.raw_modules,
+                                                self.records, strict=True):
+            source = record[node_argument(node, "input", 0).name]
+            if path is None:
+                eps = node_argument(node, "eps", 3)
+                weight = node_argument(node, "weight", 2)
+                if isinstance(weight, fx.Node):
+                    weight = record[weight.name]
+            else:
+                eps, weight = modules[path].eps, modules[path].weight
+            rows.append((tuple(point.values()), eps, source.dtype, None if weight is None else weight.dtype,
+                         record[node.name].dtype, source.device.type))
+        self.traced.rms_probes[y.name] = tuple(rows)
+
     def feature_norm_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.LayerNorm`, `nn.RMSNorm` and batch norms (batch or running statistics)."""
         batch_norm = isinstance(mod, _BatchNorm)
@@ -6828,9 +6819,11 @@ class _Builder:
             y = self.g.norm(x.tensor, self.use_name(name, n.name), gain=affine, over=over,
                             gain_dims=gain_dims if affine else None, kind=kind, eps=eps, default_eps=default_eps,
                             param_name=name if affine else None, channel_axis=channel if batch_norm else None)
+            if kind == "rms":
+                self.record_rms(y, n, path)
         feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
         if affine:
-            y.producer.attrs["uses"] = (y.producer.attrs.get("uses", ONE)
+            y.producer.attrs["uses"] = (y.producer.attrs["uses"]
                                         + self.parameter_uses(n.name, feature_axis=feature_axes))
         if getattr(mod, "bias", None) is not None:
             y = self.param_bias(n, y, f"{path}.bias", mod.bias, n.name, feature_axes, dims=gain_dims,
@@ -6975,7 +6968,7 @@ class _Builder:
                         param_name=name if weight is not None else None, channel_axis=executed[1])
         channel = executed[1]
         if weight is not None:
-            y.producer.attrs["uses"] = y.producer.attrs.get("uses", ONE) + self.parameter_uses(n.name, feature_axis=1)
+            y.producer.attrs["uses"] = y.producer.attrs["uses"] + self.parameter_uses(n.name, feature_axis=1)
             self.parameter_use(y, weight)
         if bias is not None:
             y = self.parameter_bias(n, y, bias, n.name, 1, dims=channels, channel_axis=channel)
@@ -7552,9 +7545,11 @@ class _Builder:
                                  gain_dims=over if gain else None, eps=eps, constant_gain=constant_gain,
                                  default_eps=default_eps, kind="layer" if is_layer_norm else "rms",
                                  param_name=name if gain else None)
+            if not is_layer_norm:
+                self.record_rms(output, n1)
             if gain:
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
-                output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
+                output.producer.attrs["uses"] = (output.producer.attrs["uses"]
                                                  + self.parameter_uses(n1.name, feature_axis=feature_axes))
                 self.parameter_use(output, weight)
             bias_node = node_argument(n1, "bias", 3) if is_layer_norm else n1.kwargs.get("bias")
@@ -7589,6 +7584,8 @@ class _Builder:
                 embedding["scale_grad_by_freq"] = True
             if embedding:
                 result.tensor.producer.attrs["embedding"] = embedding
+            if sparse[0]:
+                self.traced.sparse_lookups.add(result.tensor.name)
             self.limit_lookup_rows(result.tensor, max_norm[0], norm_type[0])
             return result
         if t is F.linear:
@@ -8788,7 +8785,7 @@ class _Builder:
                 self.traced.parameter_layouts[gathered.param] = "broadcast"     # rows flattened into one
             output = self.g.score_bias(scores, name, rows, table.tolist(), dims,
                                        zero_init=self.is_zero(gathered.param), param_name=gathered.param)
-            output.producer.attrs["uses"] = output.producer.attrs.get("uses", ONE) + uses
+            output.producer.attrs["uses"] = output.producer.attrs["uses"] + uses
             return output
         return add, visible, fills
 
@@ -9209,7 +9206,7 @@ class _Builder:
                 if not dims:
                     self.preserve_scalar_storage(output.producer, c.param)
                 feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
-                output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
+                output.producer.attrs["uses"] = (output.producer.attrs["uses"]
                                                  + self.parameter_uses(n.name, feature_axis=feature_axes))
                 if order is not None:
                     output = self.g.reshape(output, self.feat_dims(x.axes), n.name + "_gain_restore",
@@ -9300,7 +9297,7 @@ class _Builder:
         output = self.g.lerp(a.tensor, b.tensor, n.name, w.param)
         self.preserve_scalar_storage(output.producer, w.param)
         feature_axes = tuple(i for i, axis in enumerate(a.axes) if axis.role == "feat")
-        output.producer.attrs["uses"] = (output.producer.attrs.get("uses", ONE)
+        output.producer.attrs["uses"] = (output.producer.attrs["uses"]
                                          + self.parameter_uses(n.name, feature_axis=feature_axes))
         return replace(a, tensor=self.parameter_use(output, w))
 
@@ -9566,20 +9563,21 @@ class _Builder:
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
     def runtime_expression(self, value):
-        """A reshape size ``value``'s runtime extent (`runtime_extent`), or its product or floor quotient of such
-        extents and literals as (operation, *operands); None otherwise."""
+        """A reshape size ``value``'s runtime extent (`runtime_extent`), or its sum, difference, product or floor
+        quotient of such extents and literals as a count expression (e.g. a conv output's size the tracer wrote from
+        the input's); None otherwise."""
         direct = self.runtime_extent(value)
         if direct is not None:
             return direct
         if not isinstance(value, fx.Node) or len(value.args) != 2:
             return None
-        operation = {operator.mul: "mul", operator.floordiv: "floordiv"}.get(value.target)
-        if operation is None:
+        operation = SELECTOR_OPERATIONS.get(value.target)
+        if operation not in ("add", "sub", "mul", "floordiv"):
             return None
-        operands = [self.runtime_expression(arg) if isinstance(arg, fx.Node) else arg for arg in value.args]
-        if any(operand is None for operand in operands):
+        left, right = (self.runtime_expression(arg) if isinstance(arg, fx.Node) else arg for arg in value.args)
+        if left is None or right is None:
             return None
-        return (operation, *operands)
+        return ("add", left, ("mul", right, -1)) if operation == "sub" else (operation, left, right)
 
     def reshape(self, n, x: Value) -> Value:
         """Regroup axes. Input and output axes are matched into groups with equal size products

@@ -925,7 +925,57 @@ def _rank_source(rank: Mono):
     return certificate._rank_source(Assumptions(transforms=(("W", "spectral width:1/2"),), update_ranks=(("W", rank),)))
 
 
+@cache
+def _trainer():
+    from tests.test_derivation_certificate_b import _trainer as make, _trainer_rms
+    return make(_trainer_rms)
+
+
+def _emit_trainer():
+    trainer = _trainer()
+    return certificate.emit(lambda: derive_for(trainer.traced.graph, ADAM), ADAM, trainer=trainer)
+
+
+def _without_trainer_core():
+    _trainer()
+    with mock.patch.object(core, "_LIB", None):
+        return _emit_trainer()
+
+
+@cache
+def _wire_args():
+    from tensor_engine.parameterization import parameterize
+    trainer = _trainer()
+    d = derive_for(trainer.traced.graph, ADAM)
+    return d, ADAM, parameterize(d, ADAM, training=trainer.training)
+
+
+def _wire(fault=None):
+    trainer = _trainer()
+    d, optimizer, rules = _wire_args()
+    if fault == "optimizer":
+        optimizer = SGD
+    if fault == "groups":
+        trainer = replace(trainer, groups=replace(trainer.groups, stock=False))
+    if fault == "schedule":
+        trainer = replace(trainer, schedule=(1.,))
+    if fault in ("empty", "duplicate"):
+        from tensor_engine.setup_plan import setup_plan
+
+        def changed(*args, **kwargs):
+            plan = setup_plan(*args, **kwargs)
+            return replace(plan, groups=() if fault == "empty" else plan.groups * 2)
+
+        with mock.patch("tensor_engine.setup_plan.setup_plan", changed):
+            return trainer.wire(d, optimizer, rules)
+    return trainer.wire(d, optimizer, rules)
+
+
 PLANTS = {
+    "tensor_engine.certificate:emit": Plant(_without_trainer_core, _emit_trainer, raises=core.CoreError, core=True),
+    "tensor_engine.certificate:Trainer.wire": tuple(
+        Plant(lambda f=f: _wire(f), _wire, raises=ValueError, core=True)
+        for f in ("optimizer", "groups", "empty", "duplicate", "schedule")),
     "tensor_engine.certificate:_rank_source": Plant(lambda: _rank_source(Mono.of(width=1)),
                                                     lambda: _rank_source(Mono.of(width="1/2")), raises=ValueError,
                                                     core=True),

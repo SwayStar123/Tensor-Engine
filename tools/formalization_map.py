@@ -488,7 +488,7 @@ ASSUMPTION_DISPOSITIONS = {
         "(shown on paper, not in Lean); natural training stayed within [0.58, 3.6]; stated where `backward_scale` "
         "does not certify the use"),
     "product scale coefficient": ("conditional modelling assumption, refuted as stated — the Gaussian band "
-        "(`tall_backward_scale` in Lean) and query-budget result (on paper) certify the product scale, not its "
+        "(`claims.TALL_BACKWARD_SCALE`, in Lean) and query-budget result (on paper) certify the product scale, not its "
         "coefficient 1 (natural training measures 0.58 to 3.6)"),
     "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
     "target mean independence": ("conditional modelling assumption, refuted at random logits — the loss gradient's "

@@ -8,11 +8,13 @@ from unittest import mock
 from urllib.parse import quote
 import pytest
 from tensor_engine import ADAM, Graph, Mono, assumptions, certificate, claims, core, derive_for, parameterize, rules, solve
-from tensor_engine.assumptions import Assumptions, attained_divisors
+from tensor_engine.assumptions import Assumptions, Decision, attained_divisors
 from tensor_engine.calculus import SGD
 from tensor_engine.exponents import Var
 from tensor_engine.graph import DENSE
 from tensor_engine.model_zoo import models as M
+from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.primitives.rope import rotary
 from tests.cached import cache
 from tests.plants import certificate as plants
 from tools.derivation_certificate import checked
@@ -159,6 +161,51 @@ def test_two_sided_forward_scales(rotated):
         assert "contraction forward moments" in report.step_reads["grad", "W_q"][1]
     with mock.patch.object(core, "available", lambda: False):
         assert _head_gradient(e) == certificate.UNAVAILABLE
+
+
+@needs_core
+def test_optional_bound_cannot_change_a_frozen_point():
+    """The tight first cap needs no update. Its optional LP proof still needs the full change recipe."""
+    e = _frozen_heads()
+    u = replace(e, text=e.text + "\nub 0:1 L 0:1")
+    clean, extra = certificate.check([e, u])
+    assert clean.rows == extra.rows and not clean.rejected
+    assert clean.steps["grad", "W_q"] == extra.steps["grad", "W_q"] == "certified"
+    assert clean.justified[Var("sigma", "W_k")] == extra.justified[Var("sigma", "W_k")] == "given"
+    assert not clean.bounds
+    bound, = extra.bounds
+    assert bound.verdict.startswith("uncertified:") and "Dshared" in bound.verdict
+    with mock.patch.object(core, "available", lambda: False):
+        absent, = certificate.check([u])
+    assert absent.steps["grad", "W_q"] == absent.verdicts[Var("sigma", "W_k")] == certificate.UNAVAILABLE
+
+
+@needs_core
+@pytest.mark.parametrize("shift, blocker", [(1, "recipe row"), (-1, "desideratum coverage")])
+def test_frozen_keys_cannot_bypass_the_softmax_regime(shift, blocker):
+    """Only F caps are listed. Growing logits violate stability; shrinking logits
+    miss the enabled nondegenerate read without its member premise."""
+    e = _frozen_heads()
+    k = e.variables.index(Var("sigma", "W_k"))
+    q = e.solution[k] + shift
+    grad = e.steps["grad", "W_q"] + shift
+    lines = [line for line in e.text.splitlines() if not line.startswith("stated nondegenerate%20read")]
+    for i, line in enumerate(lines):
+        if line.startswith("point "):
+            point = line.split()
+            point[k + 1] = str(q)
+            lines[i] = " ".join(point)
+        elif line.startswith(f"given {k} "):
+            lines[i] = f"given {k} {q}"
+        elif line.startswith("coef grad W_q "):
+            lines[i] = f"coef grad W_q {grad}"
+    bad = replace(certificate.rebound(e, lines), solution=e.solution | {k: q}, steps={("grad", "W_q"): grad})
+    report, = certificate.check([bad])
+    assert report.rows[0] == report.rows[1] > 0
+    assert report.step_blockers["grad", "W_q"][0] == blocker
+    assert report.blockers[Var("sigma", "W_k")][0] == blocker
+    if shift < 0:
+        assert "nondegenerate read at scores" in report.steps["grad", "W_q"]
 
 
 @needs_core
@@ -730,6 +777,20 @@ def test_step_coefficients_certify_at_the_rendered_rules_or_name_their_first_rej
 
 
 @needs_core
+def test_bias_pullback_adds_no_power_on_a_renamed_axis():
+    """The readout bias passes the unit seed unchanged; the readout input is also unit."""
+    _, e = _stepped()
+    key = "grad", "W_out"
+    assert e.steps[key] == 0
+    renamed = certificate.rebound(e, e.text.replace("width", "#g").splitlines())
+    forged = replace(renamed, steps=e.steps | {key: Fraction(1)},
+                     text=renamed.text.replace("coef grad W_out 0", "coef grad W_out 1"))
+    clean, bad = certificate.check([renamed, forged])
+    assert clean.steps[key] == "certified"
+    assert bad.step_blockers[key] == ("step value", False)
+
+
+@needs_core
 def test_a_counted_gradient_rests_on_its_terms_moments_at_every_count():
     """Two terms of a counted gradient sum can cancel whatever the count (a norm gain broadcast over
     two rows), so a broadcast parameter's gradient rests on `sum term moments` at every count
@@ -739,11 +800,16 @@ def test_a_counted_gradient_rests_on_its_terms_moments_at_every_count():
     report = _stepped_report()
     assert report.steps["grad", "b_h1"] == "certified"
     assert premise in report.step_reads["grad", "b_h1"][1]
-    lines = [line for line in emitted.text.split("\n") if line.split()[:2] != ["stated", quote(premise, safe="")]]
-    assert len(lines) < len(emitted.text.split("\n"))
-    without = plants._checked(lines, frozenset(), rebound=True, of=lambda: emitted)
-    assert without.step_blockers["grad", "b_h1"][0] == "unstated premise"
-    assert premise in without.steps["grad", "b_h1"]
+    scoped = f"stated {certificate.token(premise)}"
+    lines = [line for line in emitted.text.splitlines() if line != f"{scoped} b_h1"]
+    assert f"{scoped} W_out" in lines and f"s{scoped} b_h1" in lines
+    none = [line for line in lines if not line.startswith(scoped + " ")]
+    without, absent = certificate.check([certificate.rebound(emitted, ls) for ls in (lines, none)])
+    for refused in (without, absent):
+        assert refused.step_blockers["grad", "b_h1"][0] == "unstated premise"
+        assert premise in refused.steps["grad", "b_h1"]
+    assert report.verdicts[Var("mu", "b_h1")] == "certified"
+    assert "no attained gradient path" in without.verdicts[Var("mu", "b_h1")]
 
 
 @needs_core
@@ -905,6 +971,7 @@ def test_a_broadcast_mean_above_one_stays_a_decided_read():
     verdict, blocker = _sized_eps(oversized)
     assert blocker == ("broadcast mean", True)
     assert verdict.startswith("uncertified: at the other gradient scale: the parameter row of W_q:")
+    assert "no single value" not in verdict
 
 
 @needs_core
@@ -917,13 +984,43 @@ def test_an_eps_sized_at_init_needs_a_loss_law_that_keeps_its_seed():
 
 
 @cache
+def _deep_emitted():
+    return certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)
+
+
 def _deep_steps():
-    return certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)[1][0]
+    return _deep_emitted()[1][0]
 
 
 @cache
-def _deep_report():
-    return certificate.check([_deep_steps()])[0]
+def _deep_reports():
+    return certificate.check(_deep_emitted()[1])
+
+
+@needs_core
+def test_growing_copies_explain_the_unchecked_training_only_mean():
+    """The gain is shared over heads: the pick changes with the mean on width and the joint ray, not depth."""
+    d, solves = _deep_emitted()
+    depth, width, ray = _deep_reports()
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable = certificate.check(solves)
+    for gain in ("q_norm", "k_norm"):
+        for step in ("grad", "eps"):
+            key = step, gain
+            assert all(r.steps[key] == certificate.UNAVAILABLE for r in unavailable)
+            assert depth.steps[key] == "certified"
+            for axis, report, solve in (("width", width, solves[1]), ("ray", ray, solves[2])):
+                # Single use, Adam damping power one: remove the common output cotangent from both readings.
+                rates = dict.fromkeys(d.solve_axes if axis == "ray" else (axis,), Fraction(1))
+                g = d.exponent_at("grad", gain, rates)
+                assert isinstance(g, Fraction)
+                x, y = solve.steps["grad", gain] - g, solve.steps["eps", gain] - g
+                assert report.step_blockers[key] == ("broadcast mean", True)
+                why = report.steps[key]
+                assert "decided by the engine: no core fact checker" in why, why
+                assert "unit mean at training and absence at init" in why, why
+                assert f"at fixed training inputs on {axis}: unit mean {x} > absent {y}" in why, why
+                assert "no single value holds across all admissible mean tables" in why, why
 
 
 @cache
@@ -982,6 +1079,7 @@ def test_a_pinned_step_cannot_omit_the_last_writes_depth_bound():
     report, = certificate.check([certificate.rebound(e, lines)])
     assert report.rows[0] == report.rows[1] > 0
     assert "depth-summed" in report.steps["grad", "W_q"], report.steps
+    assert "depth-summed" in report.verdicts[Var("sigma", "W_down")]
 
 
 @needs_core
@@ -1021,7 +1119,7 @@ def test_a_norm_gains_own_update_is_attained_only_on_its_products_moments():
     lines = e.text.split("\n")
     kept = [line for line in lines if not (line.split()[:2] == ["stated", premise] and line.split()[-1] in norms)]
     assert len(lines) - len(kept) == len(norms)
-    report = _deep_report()
+    report = _deep_reports()[0]
     without = plants._checked(kept, frozenset(), rebound=True, of=lambda: e)
     refused = {i: why for i, why in without.rejected.items() if why != report.rejected.get(i)}
     passthrough = r"call \d+: passthrough mu's reading is not shown attained"
@@ -1041,7 +1139,7 @@ def test_a_norms_call_with_no_term_in_a_channel_bounds_nothing_there():
     norms = {line.split()[1] for line in plants._of(lines, "op ") if " kind=norm " in line}
     prop = {f"call {k}: " for k, line in enumerate(plants._of(lines, "call "))
             if line.split()[1] in norms and " channel=prop " in line}
-    report, = certificate.check([e])
+    report = _deep_reports()[0]
     whys = [*report.verdicts.values(), *report.rejected.values(), *(str(b) for b in report.step_blockers.values())]
     assert prop and not any(call in why for why in whys for call in prop), sorted(set(whys))
 
@@ -1052,7 +1150,7 @@ def _q_norm_grad(edit=lambda line: line) -> tuple:
     lines = [edited for line in emitted.text.split("\n") if (edited := edit(line)) is not None]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     edited = replace(emitted, text="\n".join(lines), bound_digest=bound)
-    report = _deep_report() if edited == emitted else certificate.check([edited])[0]
+    report = _deep_reports()[0] if edited == emitted else certificate.check([edited])[0]
     return report.step_blockers.get(("grad", "W_q"), ("certified",))
 
 
@@ -1073,3 +1171,611 @@ def test_a_fixed_norm_group_has_room_on_its_entries_or_its_stated_premise(edit, 
     is attained on the stated `fixed norm group entries`, or on two declared entries (an rms norm's), never on one, which
     the premise does not override."""
     assert (_q_norm_grad(edit)[0] != "unattained") == room
+
+
+def _trainer(build, objective=CROSS_ENTROPY):
+    import torch
+    from tensor_engine import TrainingScale, trace
+    from tensor_engine.setup_plan import Groups
+
+    ids = torch.tensor([[2, 1, 0], [1, 2, 1]])
+    targets = ids.roll(-1, 1)
+    steps = 7
+    tokens = ids.numel() * steps
+    traced = trace(build, lambda _: (ids,), (16, 32), {"input_1": "BT"}, objective=objective,
+                   scale_bases={"batch": ids.size(0), "tokens": tokens})
+    spec = Groups(0.007, (0.82, 0.965), {"width": 32, "batch": 4, "tokens": tokens}, 2e-6, ADAM, 0., stock=True)
+    training = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
+    return certificate.Trainer(traced, build(16), spec, training=training, confirmed=frozenset(), steps=steps,
+                               seq=ids.size(1), batch=(ids.flatten().tolist(), targets.flatten().tolist()),
+                               schedule=None, clip=None, hold_betas=False)
+
+
+def _emit_trainer(trainer):
+    return certificate.emit(lambda: derive_for(trainer.traced.graph, ADAM), ADAM, trainer=trainer)
+
+
+def _check_trainer_groups(trainer, d, e):
+    traced, model, spec = trainer.traced, trainer.model, trainer.groups
+    rules = parameterize(d, ADAM, training=trainer.training)
+    groups = traced.param_groups(model, rules, traced.bases, spec.base_lr, spec.base_eps, optimizer=ADAM,
+                                 base_betas=spec.base_betas, base_weight_decay=spec.base_weight_decay,
+                                 reference=spec.reference, stock=True)
+    fields = [dict(pair.split("=", 1) for pair in line.split()[2:]) for line in e.text.splitlines()
+              if line.startswith("op ")]
+    by_name = {f["pname"]: f for f in fields}
+    for group in groups:
+        name = traced.engine_name(group["name"])
+        law, init = traced.base_init[name]
+        s = Fraction(init) if law == "normal" else 1
+        mu = rules[name].multiplier.value(traced.ratios(traced.bases))
+        op, = [op for op in d.graph.ops if op.param is not None and op.param.name == name]
+        divisor = -d.params[name].sigma.get("width") - (op.factor.get("width") if op.has_factor else 0)
+        assert list(map(Fraction, by_name[name]["adPowers"].split(":"))) == [
+            e.steps[kind, name] for kind in ("lr", "eps", "wd")]
+        assert Fraction(by_name[name]["adUse"]) == Fraction(op.attrs.get("base_factor", 1.0))
+        assert list(map(Fraction, by_name[name]["adGauge"].split(":"))) == [s, mu, divisor]
+        assert list(map(Fraction, by_name[name]["adGroup"].split(":"))) == [
+            Fraction(init) * Fraction(mu), Fraction(group["lr"]) / s, Fraction(group["eps"]) * s]
+    assert "module init redrawn" in certificate.untoken(re.search(r" adSetup=(\S+)", e.text)[1])
+    form, a, b, steps, seq, x, y = re.search(r" adRun=(\S+)", e.text)[1].split(":")
+    assert form == ADAM.transform_for(d.params[name].param, d.params[name].geometry).step_form
+    assert all((Fraction(a), Fraction(b)) == tuple(map(Fraction, g["betas"])) for g in groups)
+    assert (int(steps), int(seq)) == (trainer.steps, trainer.seq)
+    assert (list(map(int, x.split(","))), list(map(int, y.split(",")))) == trainer.batch
+    assert all(g["betas"] != spec.base_betas for g in groups)
+    return rules, by_name
+
+
+@needs_core
+def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
+    """Fixed and indexed CE close for scheduled AdamW, with and without decay."""
+    from torch import nn
+
+    def build(width):
+        return nn.Sequential(nn.Embedding(11, width), nn.Linear(width, width, bias=False),
+                             nn.Linear(width, 11, bias=False))
+
+    trainer = _trainer(build)
+    traced, spec = trainer.traced, trainer.groups
+    ratios = {k: Fraction(value) / Fraction(spec.reference[k]) for k, value in traced.bases.items()}
+
+    def emit(**changes):
+        return _emit_trainer(replace(trainer, **changes))
+
+    d, (e,) = emit()
+    rules, by_name = _check_trainer_groups(trainer, d, e)
+    assert core.ask("adam-compile\n" + e.text) == "closed"
+    certificate.check([e])
+    _, (held,) = emit(hold_betas=True)
+    base = tuple(map(Fraction, spec.base_betas))
+    assert tuple(map(Fraction, re.search(r" adRun=([^ ]+)", held.text)[1].split(":")[1:3])) == base
+    assert core.ask("adam-compile\n" + held.text) == "closed"
+    _, (summed,) = _emit_trainer(_trainer(build, replace(CROSS_ENTROPY, batch="sum")))
+    assert " adReduction=sum:mean:sum" in summed.text
+    with pytest.raises(core.CoreError, match="reduction"):
+        core.ask("adam-compile\n" + summed.text)
+    with pytest.raises(core.CoreError, match="duplicate gs"):
+        core.ask("adam-compile\n" + e.text.replace(" gs=training", " gs=training gs=init"))
+    with pytest.raises(core.CoreError, match="seed"):
+        core.ask("adam-compile\n" + e.text.replace(" seed=1 ", " seed=width:3 "))
+    for field in ("adDecay", "adGroup", "adGauge", "adBase", "adSetup", "adBetas", "adStep", "adInit",
+                  "adReduction", "adUnscaled", "adLookup", "adPowers", "adUse"):
+        with pytest.raises(core.CoreError, match=field):
+            core.ask("adam-compile\n" + re.sub(f" {field}=\\S+", "", e.text, count=1))
+    rates = (0.25, 0.5, 0.75, 1., 0.75, 0.25, 0.)
+    _, (scheduled,) = emit(schedule=rates)
+    assert list(map(Fraction, re.search(r" adSchedule=(\S+)", scheduled.text)[1].split(","))) == list(map(Fraction, rates))
+    decay = replace(spec, base_weight_decay=0.02)
+    _, (decayed,) = emit(groups=decay)
+    for line in decayed.text.splitlines():
+        if " adDecay=" in line:
+            f = dict(pair.split("=", 1) for pair in line.split()[2:])
+            name = f["pname"]
+            wd = rules[name].weight_decay.value(ratios, decay.base_weight_decay)
+            assert Fraction(f["adDecay"]) == Fraction(wd) * Fraction(by_name[name]["adGauge"].split(":")[0])
+    _, (both,) = emit(groups=decay, schedule=rates)
+    _, (stream,) = emit(groups=decay, schedule=rates, batch="Order::1:2")
+    assert " adBatch=Order%3A%3A1%3A2 " in stream.text and ":-:- " in stream.text
+    for other in (scheduled, decayed, both, stream):
+        assert core.ask("adam-compile\n" + other.text) == "closed"
+    _, (changing,) = emit(batch="shuffled")
+    for original in (both, stream):
+        bank = re.search(r" adPowers=\S+", original.text)[0]
+        for invalid in (" adPowers=-:0:0", " adPowers=0:-:0", " adPowers=0:0:-", bank + bank):
+            with pytest.raises(core.CoreError, match="adPowers"):
+                core.ask("adam-compile\n" + original.text.replace(bank, invalid, 1))
+    bad_decay = re.sub(r" adDecay=\S+", " adDecay=0", both.text)
+    short = re.sub(r" adSchedule=\S+", " adSchedule=1/2,1", both.text)
+    wrong_size = stream.text.replace("Order%3A%3A1%3A2", "Order%3A%3A1%3A3")
+    mixed = e.text.replace("adBatch=-", "adBatch=Order%3A%3A1%3A2")
+    for text, reason in [(bad_decay, "decay"), (short, "schedule"), (changing.text, "unsupported changing batch"),
+                         (wrong_size, "token count"), (mixed, "ambiguous changing batch")]:
+        with pytest.raises(core.CoreError, match=reason):
+            core.ask("adam-compile\n" + text)
+    with mock.patch.object(core, "_LIB", None):
+        with pytest.raises(core.CoreError, match="trainer.*unavailable"):
+            emit()
+
+
+def _trainer_rms(width, eps=None):
+    from torch import nn
+
+    model = nn.Sequential(nn.Embedding(11, width), nn.Linear(width, width, bias=False),
+                          nn.RMSNorm(width, eps=eps), nn.Linear(width, 11, bias=False))
+    nn.init.constant_(model[2].weight, 2.)
+    return model
+
+
+@needs_core
+def test_trainer_wire_keeps_runtime_rms_floor_symbolic():
+    """Dtype defaults stay symbolic, even on a scheduled, decayed bf16 run. Literal floors stay exact."""
+    build = _trainer_rms
+    trainer = _trainer(build)
+    mixed = build(16)
+    mixed[2].double()
+    bf16 = _trainer(lambda w: build(w).bfloat16())
+    scheduled = replace(bf16, groups=replace(bf16.groups, base_weight_decay=0.02),
+                        schedule=(0.5, 0., 1., 1., 0.75, 0.5, 0.25))
+    for case in (trainer, replace(trainer, model=build(16).double()), replace(trainer, model=mixed),
+                 _trainer(lambda w: build(w).half()), scheduled):
+        _, (e,) = _emit_trainer(case)
+        assert re.findall(r" adFloor=(\S+)", e.text) == ["runtime"]
+        assert core.ask("adam-compile\n" + e.text) == "closed"
+    certificate.check([e])
+    policy = re.search(r" adFloorPolicy=(\S+)", e.text)[1]
+    for edited in (e.text.replace(" adFloorPolicy=" + policy, ""),
+                   e.text.replace(policy, policy.rsplit(";", 1)[0]),
+                   e.text.replace(policy, policy.replace("bfloat16", "unknown")),
+                   e.text.replace(policy, policy.replace("runtime", "1/128")),
+                   e.text.replace(policy, policy + " adFloorPolicy=" + policy)):
+        with pytest.raises(core.CoreError, match="adFloorPolicy"):
+            core.ask("adam-compile\n" + edited)
+    for floor in ("0", "-1", "unbound", "width:1"):
+        with pytest.raises(core.CoreError, match="adFloor"):
+            core.ask("adam-compile\n" + e.text.replace("adFloor=runtime", f"adFloor={floor}"))
+    with pytest.raises(core.CoreError, match="duplicate adFloor"):
+        core.ask("adam-compile\n" + e.text.replace("adFloor=runtime", "adFloor=1 adFloor=runtime"))
+    with pytest.raises(core.CoreError, match="missing adFloor"):
+        core.ask("adam-compile\n" + re.sub(r" adFloor=\S+", "", e.text))
+    with pytest.raises(core.CoreError, match="digest"):
+        certificate.check([replace(e, text=re.sub(r" adFloor=\S+", " adFloor=1", e.text))])
+
+    _, (varying,) = _emit_trainer(_trainer(lambda w: build(w, 1 / w)))
+    assert " adUnscaled=width:-1" in varying.text
+    with pytest.raises(core.CoreError, match="adUnscaled.*width-dependent"):
+        core.ask("adam-compile\n" + varying.text)
+
+    # A valued literal cannot be reinterpreted as a runtime parameter or changed independently.
+    literal = _trainer(lambda w: build(w, 0.003))
+    d, (other,) = _emit_trainer(literal)
+    _check_trainer_groups(literal, d, other)
+    assert f" adFloor={Fraction(literal.model[2].eps)}" in other.text
+    assert core.ask("adam-compile\n" + other.text) == "closed"
+    for floor in ("runtime", "1"):
+        with pytest.raises(core.CoreError, match="unsupported term"):
+            core.ask("adam-compile\n" + re.sub(r" adFloor=\S+", f" adFloor={floor}", other.text))
+
+
+@needs_core
+def test_trainer_binds_probe_dtypes_and_lookup_pullback():
+    """Equal shapes and forward options do not establish the floor policy or the weight gradient."""
+    import torch
+    from torch import nn
+    from tensor_engine import trace
+    from tensor_engine.setup_plan import Groups
+
+    ids = torch.tensor([[0, 1, 1], [0, 1, 1]])
+    targets = [[1, 1, 3], [1, 1, 0]]
+    groups = Groups(0.007, (0.82, 0.965), {"width": 32}, 2e-6, ADAM, 0.02, stock=True)
+
+    def wire(vary=False, **lookup):
+        def build(width):
+            model = nn.Sequential(nn.Embedding(11, width, **lookup), nn.Linear(width, width, bias=False),
+                                  nn.RMSNorm(width, eps=None if vary else 0.003), nn.Linear(width, 11, bias=False))
+            nn.init.constant_(model[2].weight, 2.)
+            return model if vary and width != 16 else model.double()
+
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(249)
+            traced = trace(build, lambda _: (ids,), (16, 32), {"input_1": "BT"}, objective=CROSS_ENTROPY)
+            trainer = certificate.Trainer(traced, build(16), groups, training=None, confirmed=frozenset(),
+                                          steps=3, seq=3, batch=(ids.flatten().tolist(), sum(targets, [])),
+                                          schedule=(0.5, 0., 1.), clip=None, hold_betas=False)
+            _, (e,) = _emit_trainer(trainer)
+        certificate.check([e])
+        return e
+
+    varying = wire(vary=True)
+    policy = re.search(r" adFloorPolicy=(\S+)", varying.text)[1]
+    assert policy.split(";") == ["3", "16:runtime:float64:float64:float64:cpu",
+                                 "32:runtime:float32:float32:float32:cpu", "64:runtime:float32:float32:float32:cpu"]
+    with pytest.raises(core.CoreError, match="adFloorPolicy.*dtype"):
+        core.ask("adam-compile\n" + varying.text)
+    with pytest.raises(core.CoreError, match="digest"):
+        certificate.check([replace(varying, text=varying.text.replace(policy, policy.replace("float64", "float32")))])
+
+    plain = wire()
+    assert "adLookup=scatter:-:0:0" in plain.text.split()
+    assert core.ask("adam-compile\n" + plain.text) == "closed"
+    for opts, mode in [({"scale_grad_by_freq": True}, "-:1:0"), ({"padding_idx": 0}, "0:0:0"),
+                       ({"sparse": True}, "-:0:1")]:
+        changed = wire(**opts)
+        assert f"adLookup=scatter:{mode}" in changed.text.split()
+        assert changed.bound_digest != plain.bound_digest
+        with pytest.raises(core.CoreError, match="adLookup.*scatter-add"):
+            core.ask("adam-compile\n" + changed.text)
+        with pytest.raises(core.CoreError, match="digest"):
+            certificate.check([replace(changed, text=changed.text.replace(f"scatter:{mode}", "scatter:-:0:0"))])
+
+
+@needs_core
+def test_order_binds_the_embedding_scatter_on_repeated_tokens(tmp_path):
+    """Same ordered windows, but only the plain pullback adds every cotangent."""
+    import json
+    import numpy as np
+    import torch
+    from torch import nn
+    from experiments.release import data, train
+    from tensor_engine import trace
+    from tensor_engine.setup_plan import Groups
+
+    shard = [0, 1, 1, 0, 1, 1, 3, 1, 2, 4, 0, 0, 5, 4, 1, 6, 6, 0, 7]
+    np.asarray(shard, dtype="<u2").tofile(tmp_path / "train.bin")
+    (tmp_path / "manifest.json").write_text(json.dumps({
+        "dtype": "uint16", "splits": {"train": [{"file": "train.bin"}]}}), encoding="utf-8")
+    shards = data.Shards(tmp_path, "train")
+    order = data.Order(shards.windows(3), 91)
+    batches = [order.global_batch(t, 2) for t in range(3)]
+    assert [b.tolist() for b in batches] == [[1, 0], [5, 4], [3, 2]]
+    ids, targets = train._batch(shards, order, batches[0], 3, "cpu")
+    assert ids.tolist() == [[0, 1, 1], [0, 1, 1]] and targets.tolist() == [[1, 1, 3], [1, 1, 0]]
+
+    def run(**options):
+        def build(w):
+            return nn.Sequential(nn.Embedding(11, w, **options), nn.Linear(w, w, bias=False),
+                                 nn.Linear(w, 11, bias=False)).double()
+
+        torch.manual_seed(249)
+        traced = trace(build, lambda _: (ids,), (16, 32), {"input_1": "BT"}, objective=CROSS_ENTROPY)
+        model = build(16)
+        spec = Groups(0.007, (0.82, 0.965), {"width": 32}, 2e-6, ADAM, 0.02, stock=True)
+        trainer = certificate.Trainer(traced, model, spec, training=None, confirmed=frozenset(), steps=3,
+                                      seq=3, batch="Order::91:2", schedule=(0.5, 0., 1.), clip=None, hold_betas=False)
+        d, (e,) = _emit_trainer(trainer)
+        certificate.check([e])
+        assert ":-:- adBatch=Order%3A%3A91%3A2 " in e.text
+        rules = parameterize(d, ADAM)
+        traced.apply_multipliers(model, rules, traced.bases, d.factors)
+        torch.manual_seed(78)
+        traced.init_(model, rules, traced.bases)
+        groups = traced.param_groups(model, rules, traced.bases, spec.base_lr, spec.base_eps, optimizer=ADAM,
+                                     base_betas=spec.base_betas, base_weight_decay=spec.base_weight_decay,
+                                     reference=spec.reference, stock=True)
+        for group in groups:
+            group["lr"] *= trainer.schedule[0]
+        optim = torch.optim.AdamW(groups)
+        emb = model[0](ids)
+        emb.retain_grad()
+        nn.functional.cross_entropy(model[2](model[1](emb)).flatten(0, 1), targets.flatten()).backward()
+        cot = torch.stack([emb.grad[ids == k].sum(dim=0) for k in (0, 1)])
+        weight = model[0].weight
+        grad = weight.grad[:2]
+        optim.step()
+        avg = optim.state[weight]["exp_avg"][:2]
+        torch.testing.assert_close(avg, grad * (1 - spec.base_betas[0]))
+        return e, cot, grad, avg
+
+    with torch.random.fork_rng(devices=[]):
+        plain, cot, grad, avg = run()
+        freq, freq_cot, freq_grad, freq_avg = run(scale_grad_by_freq=True)
+        pad, pad_cot, pad_grad, _ = run(padding_idx=0)
+    torch.testing.assert_close(grad, cot)
+    torch.testing.assert_close(freq_cot, cot)
+    assert cot[1, 0] != 0 and pad_cot[0, 0] != 0
+    torch.testing.assert_close(freq_grad[1], cot[1] / 4)
+    torch.testing.assert_close(freq_avg[1], avg[1] / 4)
+    assert pad_grad[0].count_nonzero() == 0
+    assert "adLookup=scatter:-:0:0" in plain.text.split()
+    assert core.ask("adam-compile\n" + plain.text) == "closed"
+    for other, mode in ((freq, "-:1:0"), (pad, "0:0:0")):
+        assert f"adLookup=scatter:{mode}" in other.text.split()
+        assert other.bound_digest != plain.bound_digest
+        with pytest.raises(core.CoreError, match="adLookup.*scatter-add"):
+            core.ask("adam-compile\n" + other.text)
+    for field in ("adSetup", "adUnscaled", "adLookup"):
+        with pytest.raises(core.CoreError, match=field):
+            core.ask("adam-compile\n" + re.sub(f" {field}=\\S+", "", plain.text, count=1))
+    with pytest.raises(core.CoreError, match="token count"):
+        core.ask("adam-compile\n" + plain.text.replace("Order%3A%3A91%3A2", "Order%3A%3A91%3A3"))
+
+
+@needs_core
+def test_order_checks_rms_policy_on_the_width_probes():
+    """Order shares a single floor policy per site, including with lr schedules and decay."""
+    def emit(builder):
+        t = _trainer(builder)
+        _, (e,) = _emit_trainer(replace(t, batch=f"Order:{'e' * 64}:91:2",
+                                        groups=replace(t.groups, base_weight_decay=0.02),
+                                        schedule=(0.5, 0., 1., 1., 0.75, 0.5, 0.25)))
+        certificate.check([e])
+        return e.text
+
+    bf16 = emit(lambda w: _trainer_rms(w).bfloat16())
+    assert re.findall(r" adFloor=(\S+)", bf16) == ["runtime"]
+    assert core.ask("adam-compile\n" + bf16) == "closed"
+    with pytest.raises(core.CoreError, match="adFloorPolicy"):
+        core.ask("adam-compile\n" + re.sub(r" adFloorPolicy=\S+", "", bf16))
+    varying = emit(lambda w: _trainer_rms(w).double() if w == 16 else _trainer_rms(w))
+    with pytest.raises(core.CoreError, match="adFloorPolicy.*dtype"):
+        core.ask("adam-compile\n" + varying)
+    moving = emit(lambda w: _trainer_rms(w, 1 / w))
+    with pytest.raises(core.CoreError, match="adUnscaled"):
+        core.ask("adam-compile\n" + moving)
+
+
+@needs_core
+def test_trainer_wire_binds_the_executed_score_multiplier():
+    """A fixed power doesn't determine the multiplier: use a nondefault SDPA scale."""
+    from torch import nn
+    from torch.nn import functional as F
+
+    class Attend(nn.Module):
+        def __init__(self, eps):
+            super().__init__()
+            self.eps = eps
+
+        def forward(self, x):
+            b, t, _ = x.shape
+            z = x.reshape(b, t, -1, 4).transpose(1, 2)
+            q = F.rms_norm(z, (4,), eps=self.eps)
+            y = F.scaled_dot_product_attention(q, z, z, is_causal=True, scale=0.37)
+            return y.transpose(1, 2).reshape(b, t, -1)
+
+    def build(width, eps=0.125):
+        return nn.Sequential(nn.Embedding(11, width), Attend(eps), nn.Linear(width, 11, bias=False))
+
+    trainer = _trainer(build)
+    _, (e,) = _emit_trainer(trainer)
+    score, = [op for op in trainer.traced.graph.ops if "base_factor" in op.attrs]
+    fields, = [dict(p.split("=", 1) for p in line.split()[2:]) for line in e.text.splitlines()
+               if line.startswith("op ") and " adFactor=" in line]
+    assert certificate.untoken(fields["out"]) == score.output.name
+    assert Fraction(fields["adFactor"]) == Fraction(score.attrs["base_factor"]) == Fraction(0.37)
+    certificate.check([e])
+    with pytest.raises(core.CoreError, match="digest"):
+        certificate.check([replace(e, text=e.text.replace(f' adFactor={fields["adFactor"]}', ' adFactor=1'))])
+
+    # Compiler probes, not attempts to pass the old digest with a changed graph.
+    def compile_bound(text):
+        return core.ask("adam-compile\n" + text)
+
+    assert " adFloor=1/8" in e.text and compile_bound(e.text) == "closed"
+    _, (runtime,) = _emit_trainer(_trainer(lambda w: build(w, None)))
+    assert " adFloor=runtime" in runtime.text and compile_bound(runtime.text) == "closed"
+    # Changing windows use exactly the same checked head closure and bound factor.
+    _, (stream,) = _emit_trainer(replace(trainer, batch="Order::1:2"))
+    assert " adBatch=Order%3A%3A1%3A2 " in stream.text and compile_bound(stream.text) == "closed"
+    with pytest.raises(core.CoreError, match="adFactor"):
+        compile_bound(re.sub(r" adFactor=\S+", "", stream.text))
+    # Keep the probe declaration consistent, so only the valued leaf can catch the mismatch.
+    for original, old, new in ((e, "1/8", "runtime"), (e, "1/8", "1/4"), (runtime, "runtime", "1/8")):
+        edit = original.text.replace(f"adFloor={old}", f"adFloor={new}").replace(f":{old}:", f":{new}:")
+        with pytest.raises(core.CoreError, match="no local rule"):
+            compile_bound(edit)
+    for value in ("", " adFactor=1/0", " adFactor=1 adFactor=1"):
+        with pytest.raises(core.CoreError, match="adFactor"):
+            compile_bound(re.sub(r" adFactor=\S+", value, e.text))
+    with pytest.raises(core.CoreError, match="adFactor"):
+        compile_bound(e.text.replace("kind=softmax", "kind=softmax adFactor=2"))
+    vt = fields["vt"]
+    assert compile_bound(e.text.replace("kind=contract", "kind=alias")) == "closed"
+    for old, new in (("mul 2 2 3", "mul 2 3 2"), ("ein 4 0 1 4 2 2 0 1", "ein 4 0 1 4 2 2 1 0"),
+                     ("in 0 4 0 1 2 3 in 1 4 0 4 2 3", "in 1 4 0 4 2 3 in 0 4 0 1 2 3")):
+        edit = vt.replace(quote(old), quote(new))
+        assert edit != vt and compile_bound(e.text.replace(vt, edit)) == "closed"
+    with pytest.raises(core.CoreError, match="no local rule.*move"):
+        compile_bound(e.text.replace(quote("radix 2 3 4"), quote("radix 2 4 3")))
+
+
+@needs_core
+def test_trainer_links_grouped_rotary_attention_by_its_index_program():
+    from torch import nn
+    from torch.nn import functional as F
+
+    class Grouped(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.q = nn.Linear(width, width, bias=False)
+            self.kv = nn.Linear(width, width // 2, bias=False)
+
+        def forward(self, x):
+            b, t, _ = x.shape
+            q = rotary(self.q(x).reshape(b, t, -1, 4), position_scale=1.5, base=1000)
+            k = self.kv(x).reshape(b, t, -1, 4).transpose(1, 2)
+            y = F.scaled_dot_product_attention(q.transpose(1, 2), k, k, is_causal=True, enable_gqa=True)
+            return y.transpose(1, 2).reshape(b, t, -1)
+
+    def build(width):
+        return nn.Sequential(nn.Embedding(11, width), Grouped(width), nn.Linear(width, 11, bias=False))
+
+    _, (e,) = _emit_trainer(_trainer(build))
+    assert " adFactor=1/2" in e.text and core.ask("adam-compile\n" + e.text) == "closed"
+    # Change just the exponentiation base to zero in the valued DAG.
+    bad = e.text.replace(quote("c 0x3E8 0x1"), quote("c 0x0 0x1"))
+    assert bad != e.text
+    with pytest.raises(core.CoreError, match="no local rule.*pow"):
+        core.ask("adam-compile\n" + bad)
+
+
+def _gated_trainer(scale=None, *, down=1., query=1.):
+    """Residual product downstream of an optional, explicitly scaled attention branch."""
+    from torch import nn
+
+    class Model(nn.Module):
+        def __init__(self, d):
+            super().__init__()
+            self.x = nn.Embedding(11, d)
+            if scale is not None:
+                self.n = nn.RMSNorm(d)
+                self.q, self.k, self.h, self.o = (nn.Linear(d, d, bias=False) for _ in range(4))
+            self.m = nn.RMSNorm(d)
+            self.u, self.v = (nn.Linear(d, 2 * d, bias=False) for _ in range(2))
+            self.w, self.t = nn.Linear(2 * d, d, bias=False), nn.RMSNorm(d)
+            self.r = nn.Linear(d, 11, bias=False)
+
+        def forward(self, input_1):
+            x = self.x(input_1)
+            if scale is not None:
+                b, t, _ = x.shape
+                y = self.n(x)
+
+                def heads(z):
+                    return z.reshape(b, t, -1, 4).transpose(1, 2)
+
+                q, k, v = heads(self.q(y) * query), heads(self.k(y)), heads(self.h(y))
+                a = nn.functional.scaled_dot_product_attention(q, k, v, is_causal=True, scale=scale)
+                x = x + self.o(a.transpose(1, 2).reshape(b, t, -1))
+            m = self.m(x)
+            return self.r(self.t(x + self.w(nn.functional.silu(self.u(m)) * self.v(m)) * down))
+
+    return _trainer(Model)
+
+
+@needs_core
+def test_trained_order_does_not_make_a_zero_multiplier_an_attained_power():
+    import torch
+
+    for scale in (0.5, 0.):
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(127)
+            trainer = _gated_trainer(scale)
+        for t in (trainer, replace(trainer, batch="Order::3:2")):
+            d, (e,) = _emit_trainer(t)
+            assert not d.unresolved
+            assert re.findall(r" adFactor=(\S+)", e.text) == [str(Fraction(scale))]
+            # Both real-valued programs close. Only the nonzero factor admits order credit.
+            assert core.ask("adam-compile\n" + e.text) == "closed"
+            report, = certificate.check([e])
+            for kind in ("grad", "eps"):
+                for name in ("q.weight", "k.weight"):
+                    key = kind, name
+                    assert e.steps[key] == -1
+                    if scale:
+                        assert report.steps[key] == "certified"
+                        assert "mul_backward" in report.step_reads[key][0]
+                    else:
+                        assert report.step_blockers[key] == ("credit mul_backward", True)
+
+
+@needs_core
+@pytest.mark.parametrize("site, affected", [("w", ("u", "v")), ("q", ("q", "k"))])
+def test_trained_order_binds_fused_literal_on_the_actual_use(site, affected):
+    """Same gauge and monomial, but zero annihilates both paths. No wire edits for this pair."""
+    import torch
+
+    controls = {}
+    for value in (0.5, 0., -1.75):
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(127)
+            trainer = _gated_trainer(down=value) if site == "w" else _gated_trainer(0.5, query=value)
+        for indexed, t in enumerate((trainer, replace(trainer, batch="Order::3:2"))):
+            d, (e,) = _emit_trainer(t)
+            assert not d.unresolved
+            op, = [g for g in d.graph.ops if g.param and g.param.name == site + ".weight"]
+            assert op.attrs["base_factor"] == value
+            line, = [l for l in e.text.splitlines() if l.startswith("op ") and f" pname={site}.weight " in l]
+            literal = f" adUse={Fraction(value)} "
+            assert line.count(" adUse=") == 1 and literal in line and " adFactor=" not in line
+            if indexed in controls:
+                old, base = controls[indexed]
+                assert old.replace(" adUse=1/2 ", literal) == line
+                assert base.bound_digest != e.bound_digest and base.steps == e.steps
+            else:
+                controls[indexed] = line, e
+            assert core.ask("adam-compile\n" + e.text) == "closed"
+            report, = certificate.check([e])
+            keys = [(kind, p + ".weight") for kind in ("grad", "eps") for p in affected]
+            for k in keys:
+                assert e.steps[k] == -1
+                if value:
+                    assert report.steps[k] == "certified"
+                    assert "mul_backward" in report.step_reads[k][0]
+                else:
+                    assert report.step_blockers[k] == ("credit mul_backward", True)
+
+            # W's own gradient would otherwise pass *without* using a
+            # product exception. Its VJP vanishes just as surely as dL/dp.
+            if not value and site == "w":
+                for kind in ("grad", "eps"):
+                    assert report.step_blockers[kind, "w.weight"] == ("step reading", False)
+                    assert "adUse" in report.steps[kind, "w.weight"]
+
+            if value == 0.5:
+                changed = e.text.replace(line, line.replace(literal, " adUse=1 "))
+                with pytest.raises(core.CoreError, match="digest"):
+                    certificate.check([replace(e, text=changed)])
+                for bad in (" ", " adUse=1/2 adUse=1/2 ", " adUse=1/0 "):
+                    wire = certificate.rebound(e, e.text.replace(line, line.replace(literal, bad)).splitlines())
+                    with pytest.raises(core.CoreError, match="adUse"):
+                        core.ask("adam-compile\n" + wire.text)
+                    refused, = certificate.check([wire])
+                    assert all(refused.step_blockers[k] == ("credit mul_backward", True) for k in keys)
+                    assert "certified" not in refused.steps.values()
+
+
+@needs_core
+def test_fused_use_also_guards_ordinary_step_verdicts_without_a_trainer():
+    for value in (0.5, 0.):
+        graph = _gated_trainer(down=value).traced.graph
+        _, (e,) = certificate.emit(lambda: derive_for(graph, ADAM), ADAM)
+        assert " adRun=" not in e.text
+        c, = certificate.check([e])
+        k = "grad", "w.weight"
+        if value:
+            assert c.steps[k] == "certified"
+        else:
+            assert c.step_blockers[k] == ("step reading", False)
+            assert "adUse" in c.steps[k]
+
+
+@needs_core
+def test_refused_bank_cannot_supply_an_unbound_training_power():
+    from tensor_engine.assumptions import DECAY_EQUILIBRIUM
+    from tensor_engine.calculus import Chain
+
+    class Extra(Chain):
+        contract_key = "review@1"
+
+        def weight_decay(self, r, lr, radius="update"):
+            return r.sigma * -2
+
+    opt = Extra(ADAM.transform, "adam")
+    trainer = _gated_trainer()
+    trainer = replace(trainer, groups=replace(trainer.groups, optimizer=opt, base_weight_decay=.125),
+                      schedule=(.5, 1., 1., .75, .5, .25, .125))
+
+    def derive():
+        d = derive_for(trainer.traced.graph, opt)
+        solve.decide(d, DECAY_EQUILIBRIUM, Decision.FAILED, "readout retention unbounded")
+        return d
+
+    for t in (trainer, replace(trainer, batch="Order::3:2")):
+        _, (e,) = certificate.emit(derive, opt, trainer=t)
+        key = "wd", "r.weight"
+        assert e.steps[key] == 2
+        forged = replace(e, text=e.text.replace("coef wd r.weight 2", "coef wd r.weight 1"))
+        assert sum(a != b for a, b in zip(e.text, forged.text, strict=True)) == 1
+        assert forged.bound_digest == e.bound_digest and forged.steps == e.steps
+        for item in (e, forged):
+            with pytest.raises(core.CoreError, match="adPowers"):
+                core.ask("adam-compile\n" + item.text)
+            report, = certificate.check([item])
+            assert "weight_decay_equilibrium rests on decay equilibrium" in report.steps[key]
+            for kind in ("grad", "eps"):
+                assert report.step_blockers[kind, "u.weight"] == ("credit mul_backward", True)
+        # Changing the renderer record as well must invalidate the original digest.
+        edited = forged.text.replace(" adPowers=-1:0:2 ", " adPowers=-1:0:1 ")
+        assert edited != forged.text
+        with pytest.raises(core.CoreError, match="digest"):
+            certificate.check([replace(forged, text=edited)])

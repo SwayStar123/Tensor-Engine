@@ -140,9 +140,9 @@ def test_muon_reads_the_base_count_of_fixed_uses(uses, momentum, rank, structure
 
 
 @cache
-def _undeclared_rank_reference(optimizer):
-    """The explicit regime has no declared count. Share its rules and the fields compared with auto."""
-    d = derive_for(_transformer_with_uses(base_uses=None), optimizer)
+def _rank_reference(optimizer, base_uses=None):
+    """An explicit regime at ``base_uses`` (None: undeclared). Share its rules and the fields compared with auto."""
+    d = derive_for(_transformer_with_uses(base_uses=base_uses), optimizer)
     return d.params, d.param_stated, parameterize(d, optimizer, MultiplierFree())
 
 
@@ -157,7 +157,7 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     auto = AUTO.with_settings(momentum=explicit.transform.momentum)
     graph = _transformer_with_uses(base_uses=base_uses)
     a = derive_for(graph, auto)
-    params, stated, rules_b = _undeclared_rank_reference(explicit)
+    params, stated, rules_b = _rank_reference(explicit, base_uses)  # the same counts: `backward_scale` reads them
     geometry = param_geometry(graph)
     readings = {name: read_rank(geometry[name], auto.transform) for name, p in graph.params.items() if p.is_matrix}
     lookups = {name for name, g in geometry.items() if g.lookup_only}
@@ -175,7 +175,7 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     assert (format_table({n: r for n, r in rules_a.items() if n not in exact})
             == format_table({n: r for n, r in rules_b.items() if n not in exact}))
     full_rank = MUON.with_settings(momentum=explicit.transform.momentum)
-    _, _, rules_full = _undeclared_rank_reference(full_rank)
+    _, _, rules_full = _rank_reference(full_rank)
     assert rules_full.keys() == rules_a.keys()
     assert format_table({n: rules_a[n] for n in exact}) == format_table({n: rules_full[n] for n in exact})
     assert RANK_READING in a.stated

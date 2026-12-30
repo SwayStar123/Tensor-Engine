@@ -709,10 +709,13 @@ def test_multihead_attention_need_weights_false(batch_first, widths):
 
     traced = traced_as(False)
     # x's features grow: q, k and v of it meet across the keys through a Gram the data law sets (an upper bound); the
-    # packed projection is split by its slices, whose value slice its one rule starves: as the fused writing reports
+    # packed projection's one rule holds its value slice at the q and k slices' init, which the output projection's
+    # init makes up (their product is the split graph's), so no slice is below its maximum: as the fused writing reports
     names = {"attn.in_proj_weight": "qkv.weight", "attn.in_proj_bias": "qkv.bias"}
     found = issues(traced.graph, names)
-    assert found == issues(traced_as(True).graph, {}) and len(found) == 3
+    assert found == issues(traced_as(True).graph, {}) == [("str", ())]
+    from tensor_engine.parts import slices_of
+    assert [(s.param, s.reason) for s in slices_of(traced.graph).found] == [("attn.in_proj_weight", None)]
     assert "attn_attended: attend reads attn_probs and attn_v_heads" in [
         str(issue).split(" across ")[0] for issue in derive(traced.graph).issues]
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
@@ -1589,8 +1592,8 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
 
     traced = trace(OffsetGain, lambda m: (torch.randn(2, m.gain.numel()),), (4, 8), {"x": "BF"})
     op = next(op for op in traced.graph.ops if op.kind == "gain")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, base_std={}, unit=False,
-                          multiplier=lambda operation: 3.0)
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4 ** len(dims), base_std={},
+                          unit=False, multiplier=lambda operation: 3.0)     # every dim here has 4 entries
     model = OffsetGain(4).double()
     model.gain = nn.Parameter(torch.full((4,), 3.0, dtype=torch.float64))
     x = torch.tensor([[1., -1., 1., -1.]], dtype=torch.float64, requires_grad=True)
@@ -5863,7 +5866,7 @@ def test_constants_added_are_offsets_whatever_their_magnitude():
     a no-op; a fixed table (buffer) is an offset recording its node; a build-dependent constant is refused."""
     t = trace(AddsConstants, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
     offsets = [op for op in t.graph.ops if op.kind == "offset"]
-    assert offsets[0].attrs == {"value": 1e-6}
+    assert offsets[0].attrs == {"value": 1e-6, "uses": ONE}
     assert offsets[1].attrs["table"] == "table"
     assert torch.isfinite(torch.tensor(offsets[1].attrs["table_value"])).all()
     assert derive(t.graph).unresolved == []
