@@ -416,3 +416,66 @@ def failed_import(path, root):
             disk_cache.payload("bad", "bad_builder:fail", (str(path),), {"PYTHONPATH": str(path.parent)})
     assert path.relative_to(read_stamp.REPO).as_posix() in map_mode._prefix.reads
     _prior[path] = "caught"
+
+
+def opposite(held, tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    shared = derive_cache.wrap(text)
+    assert shared(Deferred(held.path)) == "after"
+    assert list(tmp_path.rglob("*.pkl"))
+    assert shared(held) == "before"     # its retained property did not change when the file changed
+
+
+def items(path):
+    return os.listdir(path)
+
+
+def replacements(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    contents, children = derive_cache.wrap(read), derive_cache.wrap(items)
+    with tempfile.TemporaryDirectory(dir=read_stamp.REPO) as folder:
+        file, directory = Path(folder) / "file", Path(folder) / "dir"
+        file.touch()
+        directory.mkdir()
+        assert contents(file) == "" and children(directory) == []
+        assert len(list(tmp_path.rglob("*.pkl"))) == 2
+        file.unlink()
+        file.mkdir()
+        directory.rmdir()
+        directory.touch()
+        with pytest.raises(OSError):
+            contents(file)
+        with pytest.raises(OSError):
+            children(directory)
+
+
+def load_helper(monkeypatch):
+    import importlib.util
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)     # the imported file must stay stable
+    folder = tempfile.TemporaryDirectory(dir=read_stamp.REPO)
+    path = Path(folder) / "helper.py"
+    path.with_name("input").write_text("a")
+    path.write_text("from tests.plants.map_mode import File, Path\n"
+                    "data = File(Path(__file__).with_name('input'))\ntable = {data: data.path.read_text()}\n"
+                    "def read(x): return table[x] if x in table else x.path.read_text()\n")
+    spec = importlib.util.spec_from_file_location("tests.late_helper", path)
+    module = importlib.util.module_from_spec(spec)
+    module.folder = folder
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+
+
+def use_helper(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    module = sys.modules["tests.late_helper"]
+    shared = derive_cache.wrap(module.read)
+    try:
+        assert shared(module.data) == "a"
+        assert list(tmp_path.rglob("*.pkl"))
+        module.data.path.write_text("changed")
+        assert shared(File(module.data.path)) == "changed"
+    finally:
+        module.folder.cleanup()

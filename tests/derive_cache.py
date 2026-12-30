@@ -62,11 +62,15 @@ class _Plain(pickle.Pickler):
     """Pickles an object without its filled memos (`memos`), so that a call reading one is not taken to edit it (nor
     one editing a memo's value in place: a memo is the object's own state, not an argument)."""
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.checked = set()
+
     def reducer_override(self, obj):
         filled = memos(type(obj)) & getattr(obj, "__dict__", {}).keys()
         if not filled:
             return NotImplemented
-        if recorder and not all(recorder.memoized(obj, name) for name in filled):
+        if recorder and not all(recorder.keyable(obj, name, self.checked) for name in filled):
             raise pickle.PicklingError("unobserved property value may be an override")
         return copyreg.__newobj__, (type(obj),), {k: v for k, v in vars(obj).items() if k not in filled}
 

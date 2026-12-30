@@ -203,7 +203,8 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     for i, mode in enumerate(("cold", "warm", "plant", "no_lines", "off"), 2):
         (suite / f"test_w{i}.py").write_text("from tests.plants.map_mode import probe\n"
                                            f"def test_run(monkeypatch): probe({mode!r}, monkeypatch)\n")
-    for case in ("invalidations", "forked", "root_change", "library_reader"):
+    for case in ("invalidations", "forked", "root_change", "library_reader", "opposite",
+                 "replacements", "load_helper", "use_helper"):
         (suite / f"test_{case}.py").write_text(f"from tests.plants.map_mode import {case} as test_{case}\n")
 
     setup = ("from tests.plants import map_mode as m\nfolder = m.tempfile.TemporaryDirectory(dir=m.read_stamp.REPO)\n"
@@ -263,8 +264,9 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     # Keep a next item for each probe: the final item skips schedule.unit_of(nextitem).
     modes = sorted(suite.glob("test_w*.py"))
     units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
-                modes[:3] + [suite / f"test_{part}.py" for part in ("before", "after", "override")])
-    rest = ("invalidations", "forked", "root_change", "library_reader", "prefix", "resident", "disk", "import",
+                modes[:3] + [suite / f"test_{part}.py" for part in
+                             ("before", "after", "opposite", "load_helper", "use_helper", "override")])
+    rest = ("replacements", "invalidations", "forked", "root_change", "library_reader", "prefix", "resident", "disk", "import",
             "unknown", "threaded", "scoped", "delegated", "raw", "lifetime")
     units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py" for name in rest]))
     # A child filling an import-time memo makes the whole collection prefix non-transferable.

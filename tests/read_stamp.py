@@ -14,6 +14,7 @@ import hashlib
 import importlib.metadata
 import json
 import os
+import stat
 import sys
 from collections.abc import Callable
 from contextvars import ContextVar
@@ -152,20 +153,22 @@ def merge(root: Path, recorded: dict) -> None:
 
 
 def _digest(path: Path) -> str:
-    """The SHA-256 of a file, of a directory's sorted entry names (not hidden, not bytecode's), or 'missing'."""
+    """The filesystem type and SHA-256 of a file, of a directory's sorted entry names (not hidden, not bytecode's), or 'missing'."""
     try:
         status = path.stat()
     except OSError:
         return "missing"
-    key = (str(path), status.st_mtime_ns, status.st_size)
+    kind = stat.S_IFMT(status.st_mode)
+    key = (str(path), kind, status.st_mtime_ns, status.st_size)
     if key not in _digests:
         token = _own.set(True)
         try:
-            if path.is_dir():
+            if stat.S_ISDIR(status.st_mode):
                 names = sorted(name for name in os.listdir(path) if name != "__pycache__" and not name.startswith("."))
-                _digests[key] = hashlib.sha256("\0".join(names).encode()).hexdigest()
+                digest = hashlib.sha256("\0".join(names).encode())
             else:
-                _digests[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+                digest = hashlib.sha256(path.read_bytes())
+            _digests[key] = f"{kind}:{digest.hexdigest()}"
         finally:
             _own.reset(token)
     return _digests[key]

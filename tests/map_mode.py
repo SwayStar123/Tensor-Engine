@@ -97,6 +97,7 @@ _import_lines: dict[str, set[int]] = {}
 _import_reads: dict[str, set[str]] = {}     # reader module: what it read outside any unit
 _fillers = weakref.WeakKeyDictionary()     # functools wrapper -> union of earlier filling buckets
 _prefix = _Record()     # explicit import-time inputs that may have populated namespace memos
+_late = _Record()    # first observations of modules missing from the collection snapshot
 _owner = None
 _collector = None
 _collecting = False
@@ -333,6 +334,8 @@ def _pause(bucket):
         if path.stat().st_size:
             _note(read_stamp.journal(path)["files"], journal=True)
     _share(record, bucket.before)
+    if _snapshot():     # a new namespace can retain values from this computation past the unit
+        _late.merge(record)
 
 
 def _share(record, before, outer=None):
@@ -414,6 +417,7 @@ def _push(name: str) -> None:
     bucket = _Bucket(name, _session(), _tally(opening=True))
     bucket.record.complete = _prefix.complete
     bucket.record.stable = _prefix.stable
+    bucket.record.merge(_late)
     if _stack:
         # A plain dictionary has no hit counter. Collection inputs can survive the snapshot,
         # and a changed namespace can supply any nested computation, including a wider fixture.
@@ -585,9 +589,26 @@ def capture(arguments):
 
 
 def valid(record):
-    if not active() or not isinstance(record, _Record) or not record.lines or not record.complete:
+    return active() and isinstance(record, _Record) and bool(record.lines) and _holds(record)
+
+
+def keyable(obj, name, checked):
+    """The retained value must still be the result of reading the same inputs as a cold caller."""
+    if not memoized(obj, name):
         return False
-    if not record.stable or "" in record.reads.values():
+    record = _property_fills[id(obj), name][2]
+    if id(record) not in checked:
+        if _stack and record is _stack[-1].record:
+            _pause(_stack[-1])     # account for hits made since this bucket opened
+            _stack[-1].start()
+        if not _holds(record):
+            return False
+        checked.add(id(record))
+    return True
+
+
+def _holds(record):
+    if not record.complete or not record.stable or "" in record.reads.values():
         return False
     try:
         return read_stamp.holds(read_stamp.REPO, record.stamp())
@@ -600,12 +621,18 @@ def replay(record):
     read_stamp.merge(read_stamp.REPO, record.stamp())
 
 
-def _snapshot() -> None:
+def _snapshot():
+    """Snapshot new namespaces only. Report additions so later units can inherit their provenance."""
+    added = False
     for name, module in list(sys.modules.items()):
+        if name in _namespaces or module is None:
+            continue
         if name.split(".", 1)[0] in ("tensor_engine", "tests") and name not in MACHINERY:
+            added = True
             space = vars(module)
             _namespaces[name] = (dict(space), {key: type(value)(value) for key, value in space.items()
                                                if type(value) in CONTAINERS})
+    return added
 
 
 def _same(container, copy) -> bool:
