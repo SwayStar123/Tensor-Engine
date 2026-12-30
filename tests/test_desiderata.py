@@ -968,7 +968,7 @@ def test_member_on_a_certified_face_uses_the_returned_point():
     from tensor_engine.rulecheck_fields import token
     lines = certificate._premise_lines(missing)
     assert f"stated {token(name)} {token(read.op)}" in lines and f"stated {token(name)}" not in lines
-    assert name not in dict(certificate._decisions(missing, []))
+    assert name not in {n for n, *_ in certificate._decisions(missing, [])}
 
     def bad_certificate(_):
         raise solve.CertificateValidationError("planted face rejection")
