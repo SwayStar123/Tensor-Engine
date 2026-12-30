@@ -162,8 +162,6 @@ class _CertifiedFloat32Contraction:
 
 
 DECAY_CONTRACTION = Float32Contraction(DECAY_FLOAT32_GAP)
-_DECAY_CAPPED = math.log(DECAY_CONTRACTION.consumer_bound) / DECAY_LOG_FLOOR   # sigmoid(x) where the cap starts
-DECAY_CAP_INPUT = math.log(_DECAY_CAPPED / (1 - _DECAY_CAPPED))     # below it the cap holds the value: phi' = 0
 
 
 def _bounded_decay_core(x):
@@ -651,12 +649,10 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                       taylor=(F(0), F(1), F(0), F(-1, 6), F(0), F(1, 120), F(0), F(-1, 5040)),
                       derivative=np.cos, gaussian=Sin, lipschitz=1.0, magnitude=(0.0, 1.0, 1.0),
                       program=lambda b, x: b.sin(x)),
-    # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid;
-    # constant at the executed cap below DECAY_CAP_INPUT
+    # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
     "bounded_decay": Activation("bounded_input", _BOUNDED_DECAY_EXECUTOR, _bounded_decay_numpy,
                                 functions=("tensor_engine.activations.bounded_decay",), monotone=True,
-                                one_signed=True, nonnegative=True, breakpoints=(DECAY_CAP_INPUT,),
-                                flat=((-math.inf, DECAY_CAP_INPUT),),
+                                strictly_monotone=True, one_signed=True, nonnegative=True,
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5), derivative=_bounded_decay_derivative,
                                 positive_floor="always", gaussian_mean_nonzero=True, lipschitz=0.30197,

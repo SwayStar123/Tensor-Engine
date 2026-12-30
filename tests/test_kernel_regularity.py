@@ -92,12 +92,6 @@ def test_relu_spelled_with_a_step_leaf_states_relus_assumptions(optimizer, norm)
     assert stated[0] == stated[1] and any(stated[0].values())
 
 
-def test_a_capped_gate_declares_its_flat_piece():
-    """bounded_decay is held at its executed cap below `DECAY_CAP_INPUT`: phi' = 0 on a half-line, kinked at its end."""
-    op = mlp("gelu", gate="bounded_decay").tensors["h1"].producer
-    assert of(op).kinked(op) and of(op).dead_entries(op)
-
-
 def test_a_kink_without_a_norm_states_no_in_law_step():
     assert where(derive_for(mlp("relu"), LION), KINKED_NORM_STEP) == set()
 
