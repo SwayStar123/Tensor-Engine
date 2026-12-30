@@ -86,7 +86,8 @@ theorem term_encodes : ∀ (t : Term) (fuel : Nat), (print t).length ≤ fuel �
 theorem run_complete (t : Term) : run.run ("moment" :: print t) = .ok (reply t, []) := by
   have h := (term_encodes t ((print t).length + 1) (by omega)).run []
   rw [List.append_nil] at h
-  simp [run, token, h, StateT.run_bind, Except.bind]
+  simp [run, token, h, StateT.run_bind]
+  rfl
 
 /-- Whatever `run` answers is the reply of a term it read. -/
 theorem run_sound {ts : List String} {s : String} {rest : List String} (h : run.run ts = .ok (s, rest)) :
