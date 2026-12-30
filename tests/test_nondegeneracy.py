@@ -1058,7 +1058,7 @@ def test_a_moved_draw_needs_preserved_variation_at_known_inputs(monkeypatch):
     assert MOVED_VALUES not in nd.onset(g).stated
 
 
-def test_a_gain_moved_before_its_first_live_gradient_charges_the_derivation(monkeypatch):
+def test_a_gain_moved_before_its_first_live_gradient_changes_the_derivation(monkeypatch):
     """Only coupled decay moves the gain while Z is still zero, so the recurrence needs the motion
     premise at step one even though the gradient-only onset never does."""
     from tensor_engine.calculus import Assignment, Chain, Elementwise
@@ -1072,9 +1072,9 @@ def test_a_gain_moved_before_its_first_live_gradient_charges_the_derivation(monk
     assert plain.update["gain"] == 2 and MOVED_VALUES not in plain.stated
     decay = Chain(Elementwise(), "adam", gradient_coupled_l2=True, coupled_decay=.1)
     opt = Assignment([(lambda p, geom: p.zero_init, ADAM, None), (lambda p, geom: True, decay, None)], "l2")
-    result = derive_for(g, opt)
-    assert MOVED_VALUES in orders(result, opt).stated
-    assert MOVED_VALUES in result.stated and MOVED_VALUES in result.param_stated["gain"]
+    # At step one the gain's action meets unknown data: decay changes acceptance, not just a date.
+    with pytest.raises(DerivationError, match="sum: .*step 1"):
+        derive_for(g, opt)
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.warns(CoreUnavailableWarning), rule_memo.scope(fresh=True):
         fallback = derive_for(g, opt)
@@ -1092,7 +1092,7 @@ def _moved_sum(tied: bool) -> Graph:
     b = g.bias(g.zero(x, "zeros"), "b")
     diff = g.bias(g.scale(b, Mono(), "minus", base_factor=-1.), "diff", param_name="b" if tied else "c")
     g.loss(diff)
-    g.loss(g.mul(x, b, "xb"))
+    g.loss(g.scale(b, Mono(), "extra", base_factor=3.))
     return g
 
 
@@ -1105,7 +1105,7 @@ def _moved_action(fixed: bool) -> Graph:
     b = g.bias(h, "b")
     a = g.offset(h if fixed else b, "a", value=1.)
     g.loss(g.linear(a, d, "W", zero_init=True))
-    g.loss(g.mul(x, b, "xb"))
+    g.loss(b)
     return g
 
 
@@ -1124,15 +1124,51 @@ def test_only_qualified_variation_supports_a_moved_sum_or_contraction(monkeypatc
                 assert nd.onset(graph).stated == (core.UNAVAILABLE,)
 
 
-def test_moved_action_does_not_clear_a_cancellation_through_unknown_data():
+@pytest.mark.parametrize("contraction", [False, True])
+def test_moved_action_does_not_clear_a_cancellation_through_unknown_data(contraction, monkeypatch):
     """a = W @ ones varies, but u + (-x)*a is identically zero even when u = x*a moves W."""
     g = Graph()
     d = g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
     one = g.offset(g.zero(x, "zeros"), "one", value=1.)
-    a = g.linear(one, d, "W", zero_init=True)
+    if contraction:
+        a = g.linear(one, d, "W", zero_init=True)
+    else:
+        y = g.gain(one, "W", (d,))
+        a = g.offset(g.offset(y, "minus_one", value=-1.), "a", value=1.)
     u = g.mul(x, a, "u")
     v = g.mul(g.scale(x, Mono(), "minus", base_factor=-1.), a, "v")
     g.loss(g.add(u, g.add(u, v, "q"), "out"))
     with pytest.raises(DerivationError, match="u: .*step 1"):
-        nd.onset(g)
+        nd.onset(g, zero=["W"])
+    monkeypatch.setattr(core, "_LIB", None)
+    assert nd.onset(g, zero=["W"]).stated == (core.UNAVAILABLE,)
+
+
+def _mixed_stream(moving: bool) -> Graph:
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    b = g.bias(g.zero(x, "zeros"), "b")
+    if not moving:
+        g.freeze("b")
+    s = g.stream(b, "s", depth=Mono.of(depth=1))
+    g.loss(g.residual(s, x, "res"))
+    return g
+
+
+def test_a_moved_stream_start_cannot_disappear_into_an_unknown_residual(monkeypatch):
+    from tensor_engine import onset
+    graph = _mixed_stream(True)
+    with pytest.raises(DerivationError, match="res: .*step 1"):
+        nd.onset(graph)
+    # Inspect the deferred diagnostics: both the residual and the next block's start read the mix.
+    token = onset._UNDECIDED.set(errors := [])
+    try:
+        nd.onset(graph)
+    finally:
+        onset._UNDECIDED.reset(token)
+    assert any("s: " in e and "stream mixing" in e for e in errors)
+    monkeypatch.setattr(core, "_LIB", None)
+    for g in (graph, _mixed_stream(False)):
+        assert core.UNAVAILABLE in nd.onset(g).stated
