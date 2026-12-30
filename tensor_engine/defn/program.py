@@ -65,12 +65,8 @@ class Reading:
                 return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
         values = {}
         resources = set()
-        from .layout import dense_sequence, sequence_sources
-        local_layouts = {}
+        from .layout import dense_sequence, sequence_layout, sequence_sources
         number = 0
-
-        def layout(axes, dims):
-            return ("batch", *(graph.counts.seq for _ in axes), *dims)
 
         def apply(cell, axes=()):
             nonlocal number
@@ -90,6 +86,8 @@ class Reading:
                 require(placed(x, t, position), t, "one label per recorded physical input axis")
                 return x  # Input placement is checked per edge, not cached across different roles.
             require(cell.build is not None, t, "a tensor carrier or a registered table contract")
+            carry = (axes == (term.KEY,) and len(cell.operands) == 1
+                     and all(a.node.labels == t.labels for a in cell.operands))
             if cell.sequences:
                 from .. import core
                 xs = tuple(apply(a, roles) for a, roles in zip(cell.operands, cell.sequences, strict=True))
@@ -97,10 +95,10 @@ class Reading:
                     # A pair was checked on its producing edge; ordinary sequence ports need their own domain.
                     if len(roles) == 1:
                         dense_sequence(x, t, graph.counts)
-                    require(core.available() and local_layouts.get(x, x.physical_layout) == layout(roles, x.dims),
+                    require(core.available() and x.physical_layout == sequence_layout(graph.counts.seq, roles, x.dims),
                             t, "a verified sequence position for this contraction")
             else:
-                xs = tuple(apply(a) for a in cell.operands)
+                xs = tuple(apply(a, axes if carry else ()) for a in cell.operands)
             if cell.resource is not None:
                 require(cell.resource not in resources, t, "a joint action law for a repeated parameter or draw")
                 resources.add(cell.resource)
@@ -139,19 +137,15 @@ class Reading:
                 operands = list(cell.operands)
                 operands[i], = operands[i].operands
                 wire = replace(cell, operands=tuple(operands))
-            require(op.inputs == xs and y.dims == dims(t) and agrees(wire, actual, op),
+            require(op.inputs == xs and y.dims == dims(t) and agrees(wire, actual, op, key_role=carry),
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
             if cell.sequences:
                 from .layout import result_placement
-                # Retained positions have checked extents here, not a new layout contract for arbitrary graph readers.
                 kept = [l for l in actual.labels if l.sort in (term.POSITION, term.KEY)]
-                local_layouts[y] = layout(kept, y.dims)
+                y.layout = sequence_layout(graph.counts.seq, kept, y.dims)
                 y.placement = result_placement(op, definition, bind_keys=True)
-            elif any(x in local_layouts for x in xs):
-                from .layout import output_layout
-                local_layouts[y] = output_layout(op, definition, [local_layouts.get(x, x.physical_layout) for x in xs])
             values[cell] = y
             return y
 

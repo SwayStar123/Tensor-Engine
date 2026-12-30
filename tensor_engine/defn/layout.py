@@ -8,6 +8,11 @@ from . import contractions, memo, pointwise, structure, term
 sequence_sources = ContextVar("sequence_sources", default=None)
 
 
+def sequence_layout(seq, axes, dims):
+    """The full physical extent of each retained sequence coordinate, including keys."""
+    return ("batch", *(seq for _ in axes), *dims)
+
+
 def dense_sequence(x, node, counts):
     """Establish every layout from its live parents once per expansion, without inferring support restoration."""
     from ..param_geometry import is_lookup_input
@@ -84,13 +89,18 @@ def _live_ports(op, seq):
         if isinstance(node, term.Param):
             require(op.param is not None and dims(node) == op.param.shape, node, "the ordered parameter axes")
     for port, wire in ports:
-        lead = 2 + len(_keys(term.placement(wire)))
+        keys = _keys(term.placement(wire))
+        lead = 2 + len(keys)
+        if keys:
+            require(wire.physical_layout == sequence_layout(seq, port.labels[1:lead], wire.dims), port,
+                    "the full physical layout of the bound pair")
         require(dims(port) == wire.dims and len(port.labels) == lead + len(wire.dims)
                 and len(set(port.labels)) == len(port.labels) and port.labels[0].sort == term.BATCH
                 and all(l.sort == term.FEATURE for l in port.labels[lead:]), port,
                 "the ordered feature axes of the bound contraction")
-        require(all(l.sort in (term.POSITION, term.KEY) and l.count in (None, seq) and l.extent in (None, "infer")
-                    and l.width in (None, 1) and l.dim is None for l in port.labels[1:lead]), port,
+        require(all(l.sort in (term.POSITION, term.KEY) and l.count in (None, seq)
+                    and (l.extent in (None, "infer") or i in keys and l.extent == seq)
+                    and l.width in (None, 1) and l.dim is None for i, l in enumerate(port.labels[1:lead], 1)), port,
                 "the full sequence counts on bound pair coordinates")
     return definition
 

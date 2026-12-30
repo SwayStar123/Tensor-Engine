@@ -543,6 +543,7 @@ class Graph:
         t.encoding = encoding
         t.origin = origin
         t.layout = ("batch", self.counts.seq, *t.dims)
+        self.tensors[name] = t
         return t
 
     # ----- streams ------------------------------------------------------------------
@@ -681,9 +682,7 @@ class Graph:
     def _tensor(self, name: str, dims: tuple[Dim, ...], producer: Op | None) -> Tensor:
         if name in self.tensors:
             raise ValueError(f"duplicate tensor {name!r}")
-        t = Tensor(name, dims, producer)
-        self.tensors[name] = t
-        return t
+        return Tensor(name, dims, producer)
 
     def _param(self, name: str, out_dims: tuple[Dim, ...], in_dims: tuple[Dim, ...] = (),
                zero_init: bool = False, group_dims: tuple[Dim, ...] = (), shared: bool = False) -> Param:
@@ -736,6 +735,7 @@ class Graph:
         if op.output.layout is None or any(x.placement is not None for x in inputs):
             from .defn.layout import result_placement
             op.output.placement = result_placement(op, definition)
+        self.tensors[name] = op.output
         self.ops.append(op)
         read_by(op)
         return op.output

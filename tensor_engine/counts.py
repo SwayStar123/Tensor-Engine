@@ -188,7 +188,7 @@ def scale_grows(scale: tuple[Mono, ...] | None) -> bool:
     return scale is None or any(power > 0 for term in scale for _, power in term.powers)
 
 
-def layout_lead(t) -> tuple | None:
+def layout_lead(t, *, exclude=()) -> tuple | None:
     """The per-example position entries of ``t``'s physical layout (`lipschitz.layout_of`: its own, or an entrywise
     producer's input's): remove its example axis (leading, or wherever its layout places it, TBF) and each feature dim
     (`lipschitz.feature_axes` places the dims; `validate._lead` also needs them trailing, as the executor reads them);
@@ -196,7 +196,7 @@ def layout_lead(t) -> tuple | None:
     layout = layout_of(t)
     if layout is None:
         return None
-    lead = list(layout)
+    lead = [n for i, n in enumerate(layout) if i not in exclude]
     if (example := next((k for k, entry in enumerate(lead) if _example_axis(entry)), None)) is not None:
         del lead[example]
     for dim in t.dims:
@@ -287,7 +287,9 @@ def layout_positions(t, analysis: CountAnalysis) -> Positions | None:
     """The attained position count of ``t``'s recorded layout (`layout_lead`, `positive_count_scale`), its largest
     term; None where it has none or none is certified (an input's own then: a symbol, so inputs of one unresolved count
     compare equal)."""
-    lead = layout_lead(t)
+    # A bound key axis contributes entries to each row, not more rows (even past a normalisation).
+    slots = t.producer.pair_slots if t.producer is not None else ()
+    lead = layout_lead(t, exclude=slots[-1] if slots else ())
     if lead == ("mul",):
         return POSITION_FREE
     top = None if lead is None else largest_scale(analysis.positive(lead))

@@ -46,6 +46,90 @@ def test_pair_contraction_binds_only_shared_trailing_features():
         torch.testing.assert_close(torch.autograd.grad(result, xs, seed), torch.autograd.grad(reference, xs, seed))
 
 
+def test_growing_pair_positions_after_softmax_match_the_shipped_contraction():
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.counts import position_counts
+    from tensor_engine.objectives import CROSS_ENTROPY
+    from tensor_engine.parameterization import PRODUCT_COEFFICIENTS, rule_for
+    from tests.generality_probes import RESPELLINGS
+
+    length = Mono.of(length=1)
+
+    def coefficients(spelling):
+        g = Graph(seq=length, uses=length)
+        d = g.dim("d", width=1, base_size=8)
+        x = g.linear(g.input("x", g.dim("feats", base_size=8), encoding="dense"), d, "lift")
+        q, k, v = (g.linear(x, d, n) for n in "qkv")
+        if spelling is None:
+            s = g.contract(q, k, q.dims, "scores")
+        else:
+            ports = (t.Input((t.B, axis, t.feature(d)), i)
+                     for i, axis in enumerate((t.P, t.Label("source", t.KEY))))
+            s = g.define(t.Defn(RESPELLINGS[spelling].term(*ports)), [q, k], "scores")
+        p = g.softmax(s, "prob", mask="none")
+        y = g.attend(p, v, "mix")
+        g.loss(g.linear(y, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
+        if spelling is not None:
+            assert p.physical_layout == ("batch", length, length)
+            assert position_counts(g)[p.name].scale == length
+        result = derive_for(g, ADAM)
+        assert not result.unsound and not result.violations and result.stepped == g.params.keys()
+        rules = parameterize(result, ADAM)
+        coefficients = {name: tuple(getattr(rule_for(rules, name, True), field) for field in PRODUCT_COEFFICIENTS)
+                        for name in g.params}
+        return result.grad, result.issues, coefficients
+
+    expected = coefficients(None)
+    for spelling in ("scores_ein", "scores_reduce"):
+        assert coefficients(spelling) == expected
+
+
+def test_a_selected_key_needs_an_adjoint_support_law_before_broadcast():
+    from tests.generality_probes import scores
+
+    g = Graph(seq=Mono.of(length=1))
+    d = g.dim("d", base_size=1)
+    a, b, x, z = (g.input(n, d, encoding="dense") for n in "abxz")
+    q, k = (t.Input((t.B, axis, t.feature(d)), slot)
+            for slot, axis in enumerate((t.P, t.Label("source", t.KEY))))
+    product = t.Defn(scores(q, k))
+    s = g.define(product, [a, b], "s")
+    r = g.define(product, [x, z], "r")
+    with pytest.raises(DerivationError, match="adjoint"):
+        g.slice(r, r.dims, "first", position_index=(2, slice(0, 1)))
+    # An unbound branch can already have made the selection before meeting a bound pair.
+    raw = g.contract(x, z, x.dims, "raw")
+    first = g.slice(raw, raw.dims, "first", position_index=(2, slice(0, 1)))
+    single = g.act(first, "tanh", "single")
+    before = tuple(g.ops)
+    for operands in ((s, single), (single, s)):
+        with pytest.raises(DerivationError, match="axes|full pair layout"):
+            g.add(*operands, "sum")
+        assert "sum" not in g.tensors and tuple(g.ops) == before
+    assert g.add(s, r, "sum") is g.tensors["sum"]
+
+
+def test_coordinatewise_key_producers_bind_the_same_sequence_axis():
+    import torch
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests.generality_probes import scores
+
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    xs = [g.input(n, d, encoding="dense") for n in "qk"]
+    q, k = (t.Input((t.B, axis, t.feature(d)), slot)
+            for slot, axis in enumerate((t.P, t.Label("source", t.KEY))))
+    activated = g.define(t.Defn(scores(q, t.co("tanh", k))), xs, "activated")
+    scaled = g.define(t.Defn(scores(q, t.co("mul", k, t.Const((), .25)))), xs, "scaled")
+    model = GraphModel(g, None, {}, Shape({"d": 1}, {}, {}))
+    a, b = torch.tensor([[[1.], [2.]]]), torch.tensor([[[3.], [5.]]])
+    values = dict(zip(xs, (a, b)))
+    for op in g.ops:
+        values[op.output] = model.execute(op, [values[x] for x in op.inputs], 0)
+    torch.testing.assert_close(values[activated], a @ b.tanh().mT)
+    torch.testing.assert_close(values[scaled], a @ (.25 * b).mT)
+
+
 def test_pair_key_bound_cannot_substitute_equal_growth_for_the_finite_count():
     import torch
     from tensor_engine.lipschitz import certify

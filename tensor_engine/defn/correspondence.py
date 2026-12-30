@@ -50,7 +50,7 @@ def _metadata(x):
     return replace(x, statistic=statistic(x), axes=x.axes or reduction_axes(x))
 
 
-def agrees(cell, actual, op):
+def agrees(cell, actual, op, *, key_role=False):
     """Match the emitted term to the source with a consistent alpha-renaming at this instruction."""
     source = cell.source
     if isinstance(source, (term.Ein, term.Red)) and "base_factor" not in op.attrs:
@@ -58,8 +58,15 @@ def agrees(cell, actual, op):
     labels, inverse, slots = {}, {}, {}
     seen = set()
 
+    if key_role:
+        from .pointwise import same_coordinates
+        if not same_coordinates(actual):
+            return False
+
     def axis(a, b):
-        if not _axis(a, b):
+        # A unary coordinate map reads the same full sequence index that its consumer calls a key.
+        placed = replace(a, sort=term.KEY, count=op.counts.seq) if key_role and a == term.P else a
+        if not _axis(placed, b):
             return False
         # Each concatenated part has its own bound axis, even for equal-length slices.
         if not (isinstance(actual, term.Move) and isinstance(actual.ix, term.Cat) and a in actual.ix.axes):
