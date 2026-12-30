@@ -273,8 +273,8 @@ def _profiles(op, nodes, copies):
     for t in nodes:
         if isinstance(t, term.Red) and t.how in ("mean", "sum") and t.over:
             groups[t] = [(t.arg, t.over)]
-        elif isinstance(t, term.Move) and isinstance(t.ix, term.Cat):
-            groups[t] = [(t, _axes((t.ix.out,)))]
+        elif isinstance(t, term.Move):
+            groups[t] = [(t, _axes(t.labels))]
         elif isinstance(t, term.Co) and t.fn in ("add", "sub", "mul", "div", "sq"):
             groups[t] = [(a, _axes(t.labels)) for a in t.args]
     if not groups:
@@ -311,13 +311,15 @@ def _path_node(op, t, values, profiles):
             return "lit 1 1"   # strictly positive count factors
         if type(t.value) in (float, int, Fraction) and math.isfinite(t.value):
             return "lit " + core._fraction(Fraction(t.value))
-    if isinstance(t, (term.Red, term.Move)) and t in profiles:
+    if isinstance(t, term.Red) and t in profiles:
         support, = profiles[t]
-        deps = _list(s for row in support for s in row)
-        if isinstance(t, term.Move):
-            return f"join {_list(_moved(t, values))} {deps}"
         value, = _moved(t, values)
-        return f"reduce {value} {deps}"
+        return f"reduce {value} {_list(s for row in support for s in row)}"
+    if isinstance(t, term.Move) and isinstance(t.ix, term.Cat):
+        support, = profiles[t]
+        joined = _axes((t.ix.out,))
+        deps = _list(s for l, row in zip(_axes(t.labels), support) if l in joined for s in row)
+        return f"join {_list(_moved(t, values))} {deps}"
     if isinstance(t, term.Move):
         value, = _moved(t, values)
         return "move " + value
@@ -355,6 +357,12 @@ def guard_reductions(graph, routes, copies):
                 fresh += 1
                 node = _path_node(op, t, values, profiles)
                 result = _reply(f"route {fresh} {node}")
+                if result != "?" and isinstance(t, term.Move):
+                    # A restriction can remove the axis that separated two
+                    # summands. Recheck on these axes, adding the empty sum.
+                    support, = profiles[t]
+                    mask = _list(int(bool(row)) for row in support)
+                    result = _reply(f"route {fresh} add {result} 1 0 {mask} 0")
                 if result == "?":
                     raise DerivationError(f"{op.output.name}: additive paths through a copied reduction need a "
                                           "common-source cancellation law or a smaller signed expansion")
