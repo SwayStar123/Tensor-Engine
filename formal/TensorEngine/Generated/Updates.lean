@@ -49,7 +49,7 @@ def sign_update_coherence_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
     (i : Fin m),
-    v ≠ 0 →
+    v ≠ 0 → (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2 ≤ 1 →
     ∀ (hp_conditionally_gaussian_update_coherence : iIndepFun (fun j ω => (X j ω, R i j ω)) volume),
     ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, IndepFun (X j) (R i j) volume),
     ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, HasLaw (X j) (gaussianReal 0 1) volume),

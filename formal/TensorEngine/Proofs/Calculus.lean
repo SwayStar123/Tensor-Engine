@@ -384,7 +384,9 @@ theorem sgd_momentum_scaling_holds : sgd_momentum_scaling := by
 
 
 theorem adam_damping_identity_holds : adam_damping_identity := by
-  refine ⟨?_, ?_, ?_, adamUpdate_scale_damping, adamStep_scale, adamUpdate_small_gradient⟩
+  refine ⟨?_, ?_, ?_, adamUpdate_scale_damping,
+    fun b1 b2 eps c hc a t => by rw [adamUpdate_scale_damping b1 b2 eps c hc a t], adamStep_scale,
+    adamUpdate_small_gradient⟩
   · intro b2 c g v v' hv0 hv0' hv hv' t
     rw [second_moment_scale b2 c g v v' hv0 hv0' hv hv' t, mul_div_assoc]
   · intro b2 m n c e g R R' C C' hR0 hR0' hC0 hC0' hR hR' hC hC' t i j
@@ -491,7 +493,7 @@ theorem adam_step_bound_identity_holds : adam_step_bound_identity := by
   · -- constant gradient and same-sign gradients (round 3, `Proofs/AttnCalc2/AdamTwoSided.lean`)
     intro b1 b2 ε hb1 hb1' hb2 hb2' _hK g m v hm0 hv0 hm hv n
     exact AttnCalc2.adam_constant b1 b2 ε hb1 hb1' hb2 hb2' g m v hm0 hv0 hm hv n
-  · intro b1 b2 ε hb1 hb1' hb2 hb2' _hK hε g m v hm0 hv0 hm hv gmin gmax hpos hg n
+  · intro b1 b2 ε hb1 hb1' hb2 hb2' _hK hε g m v hm0 hv0 hm hv gmin gmax hpos _ hg n
     exact AttnCalc2.adam_same_sign b1 b2 ε hb1 hb1' hb2 hb2' hε g m v hm0 hv0 hm hv gmin gmax hpos hg n
   intro b1 b2 ε hb1 hb1' hb2n hb2' hK hε g m v hm0 hv0 hm hv n
   obtain ⟨hBnn, hx⟩ := adam_hat_le_bound_mul_root hb1 hb1' hb2n hb2' hK g m v hm0 hv0 hm hv n

@@ -96,7 +96,7 @@ theorem sign_update_coherence_identity_holds : sign_update_coherence_identity :=
   · -- the update is linear in its entries: ρ sign(G) acts as ρ times sign(G) (round 3)
     simp only [linear_apply, Finset.sum_mul, Finset.mul_sum]
     exact Finset.sum_congr rfl fun j _ => by ring
-  intro Ω _ _ m n k c v X R i hv hind hXR hX hR
+  intro Ω _ _ m n k c v X R i hv _ hind hXR hX hR
   set μ := Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v) with hμ
   have hv' : (0 : ℝ) < v := lt_of_le_of_ne v.2 (by exact_mod_cast hv.symm)
   have hw : (0 : ℝ) < c i ^ 2 + v := by positivity

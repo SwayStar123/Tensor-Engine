@@ -108,12 +108,12 @@ SIGN_UPDATE_COHERENCE = Claim(
     lean_identity="(" + PROBABILITY + """
   (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
   (i : Fin m),
-  v ≠ 0 →
+  v ≠ 0 → (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2 ≤ 1 →
   ∀ (hp_conditionally_gaussian_update_coherence : iIndepFun (fun j ω => (X j ω, R i j ω)) volume),
   ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, IndepFun (X j) (R i j) volume),
   ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, HasLaw (X j) (gaussianReal 0 1) volume),
   ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, HasLaw (R i j) (gaussianReal 0 v) volume),
-  ∫ ω, (Ops.linear k (fun i' j => Real.sign (c i' * X j ω + R i' j ω)) (fun j => X j ω) i) ^ 2
+  ⟪∫ ω, (Ops.linear k (fun i' j => Real.sign (c i' * X j ω + R i' j ω)) (fun j => X j ω) i) ^ 2⟫
     = k ^ 2 * ((n : ℝ) ^ 2 * (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2
         + n * (1 - (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2))) ∧
 (∀ (b1 b2 : ℝ) (α mα vα : ℕ → ℝ), ∀ (hd_ema_recursion : mα 0 = 0), ∀ (hd_ema_recursion : vα 0 = 0),

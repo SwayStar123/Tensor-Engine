@@ -21,6 +21,33 @@ def independent_update_action_identity_sides : Prop :=
     Pinned.read (∫ ω, (Ops.linear k (fun i' j => D i' j ω) (fun j => X j ω) i) ^ 2)
       = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (X j ω) ^ 2)
 
+/-- `sign_update_coherence_identity` with the quantity its reading is about marked. -/
+def sign_update_coherence_identity_sides : Prop :=
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+    (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
+    (i : Fin m),
+    v ≠ 0 → (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2 ≤ 1 →
+    ∀ (hp_conditionally_gaussian_update_coherence : iIndepFun (fun j ω => (X j ω, R i j ω)) volume),
+    ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, IndepFun (X j) (R i j) volume),
+    ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, HasLaw (X j) (gaussianReal 0 1) volume),
+    ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, HasLaw (R i j) (gaussianReal 0 v) volume),
+    Pinned.read (∫ ω, (Ops.linear k (fun i' j => Real.sign (c i' * X j ω + R i' j ω)) (fun j => X j ω) i) ^ 2)
+      = k ^ 2 * ((n : ℝ) ^ 2 * (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2
+          + n * (1 - (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2))) ∧
+  (∀ (b1 b2 : ℝ) (α mα vα : ℕ → ℝ), ∀ (hd_ema_recursion : mα 0 = 0), ∀ (hd_ema_recursion : vα 0 = 0),
+    ∀ (hd_ema_recursion : ∀ t, mα (t + 1) = b1 * mα t + (1 - b1) * α t),
+    ∀ (hd_ema_recursion : ∀ t, vα (t + 1) = b2 * vα t + (1 - b2) * α t ^ 2),
+    ∀ (G : ℝ) (m v : ℕ → ℝ), ∀ (hd_ema_recursion : m 0 = 0), ∀ (hd_ema_recursion : v 0 = 0),
+      ∀ (hd_ema_recursion : ∀ t, m (t + 1) = b1 * m t + (1 - b1) * (α t * G)),
+      ∀ (hd_ema_recursion : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * (α t * G) ^ 2),
+      ∀ t : ℕ, m t = G * mα t ∧ v t = G ^ 2 * vα t ∧
+        (∀ ε : ℝ, m t / (1 - b1 ^ t) / (Real.sqrt (v t / (1 - b2 ^ t)) + ε)
+          = mα t / (1 - b1 ^ t) * G / (|G| * Real.sqrt (vα t / (1 - b2 ^ t)) + ε)) ∧
+        m t / (1 - b1 ^ t) / (Real.sqrt (v t / (1 - b2 ^ t)) + 0)
+          = Real.sign G * (mα t / (1 - b1 ^ t) / Real.sqrt (vα t / (1 - b2 ^ t)))) ∧
+  ∀ (m n : ℕ) (k ρ : ℝ) (G : Fin m → Fin n → ℝ) (x : Fin n → ℝ) (i : Fin m),
+    Ops.linear k (fun i' j => ρ * Real.sign (G i' j)) x i = ρ * Ops.linear k (fun i' j => Real.sign (G i' j)) x i
+
 /-- `newton_schulz_band_identity` with the quantity its reading is about marked. -/
 def newton_schulz_band_identity_sides : Prop :=
   (∀ (k : ℕ) (t : ℝ), ∀ (hp_orthogonal_saturated_newton_schulz_branch : 5 ≤ k),

@@ -75,7 +75,7 @@ def adam_step_bound_identity_sides : Prop :=
     ∀ (g m v : ℕ → ℝ) (hd_zero_state : m 0 = 0) (hd_zero_state : v 0 = 0)
       (hd_moment_update : ∀ t, m (t + 1) = b1 * m t + (1 - b1) * g t)
       (hd_moment_update : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2),
-      ∀ (gmin gmax : ℝ), 0 < gmin → (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
+      ∀ (gmin gmax : ℝ), 0 < gmin → gmin ≤ gmax → (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
         gmin / (gmax + ε) ≤ Pinned.read (m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)) ∧
           Pinned.read (m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)) ≤ gmax / (gmin + ε)
 
@@ -83,6 +83,42 @@ def adam_step_bound_identity_sides : Prop :=
 def sign_step_identity_sides : Prop :=
   (∀ (x : ℝ) (hp_sign_arguments_nonzero : x ≠ 0), Pinned.read (|((SignType.sign x : SignType) : ℝ)|) = 1) ∧
   (∀ (x c : ℝ) (hd_positive_rescaling : 0 < c), SignType.sign (c * x) = SignType.sign x)
+
+/-- `adam_damping_identity` with the quantity its reading is about marked. -/
+def adam_damping_identity_sides : Prop :=
+  (∀ (b2 c : ℝ) (g v v' : ℕ → ℝ) (hd_zero_state : v 0 = 0) (hd_zero_state : v' 0 = 0)
+      (hd_moment_update : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2)
+      (hd_moment_update : ∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (c * g t) ^ 2),
+      ∀ t : ℕ, v' t / (1 - b2 ^ t) = c ^ 2 * (v t / (1 - b2 ^ t))) ∧
+    (∀ (b2 : ℝ) (m n : ℕ) (c e : ℝ) (g : ℕ → Fin m → Fin n → ℝ) (R R' : ℕ → Fin m → ℝ) (C C' : ℕ → Fin n → ℝ)
+      (hd_zero_state : ∀ i, R 0 i = 0) (hd_zero_state : ∀ i, R' 0 i = 0)
+      (hd_zero_state : ∀ j, C 0 j = 0) (hd_zero_state : ∀ j, C' 0 j = 0)
+      (hd_moment_update : ∀ t i, R (t + 1) i = b2 * R t i + (1 - b2) * ∑ j, (g t i j ^ 2 + e))
+      (hd_moment_update : ∀ t i, R' (t + 1) i = b2 * R' t i + (1 - b2) * ∑ j, ((c * g t i j) ^ 2 + c ^ 2 * e))
+      (hd_moment_update : ∀ t j, C (t + 1) j = b2 * C t j + (1 - b2) * ∑ i, (g t i j ^ 2 + e))
+      (hd_moment_update : ∀ t j, C' (t + 1) j = b2 * C' t j + (1 - b2) * ∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e)),
+      ∀ (t : ℕ) (i : Fin m) (j : Fin n),
+        (R' t i / ∑ k, R' t k) * C' t j / (1 - b2 ^ t) = c ^ 2 * ((R t i / ∑ k, R t k) * C t j / (1 - b2 ^ t))) ∧
+    (∀ (b2 : ℝ) (m n : ℕ) (c e : ℝ) (g : ℕ → Fin m → Fin n → ℝ) (v v' : ℕ → Fin m → ℝ) (w w' : ℕ → Fin n → ℝ)
+      (hd_zero_state : ∀ i, v 0 i = 0) (hd_zero_state : ∀ i, v' 0 i = 0)
+      (hd_zero_state : ∀ j, w 0 j = 0) (hd_zero_state : ∀ j, w' 0 j = 0)
+      (hd_moment_update : ∀ t i, v (t + 1) i = b2 * v t i + (1 - b2) * ((∑ j, (g t i j ^ 2 + e)) / n))
+      (hd_moment_update : ∀ t i, v' (t + 1) i = b2 * v' t i + (1 - b2) * ((∑ j, ((c * g t i j) ^ 2 + c ^ 2 * e)) / n))
+      (hd_moment_update : ∀ t j, w (t + 1) j = b2 * w t j + (1 - b2) * ((∑ i, (g t i j ^ 2 + e)) / m))
+      (hd_moment_update : ∀ t j, w' (t + 1) j = b2 * w' t j + (1 - b2) * ((∑ i, ((c * g t i j) ^ 2 + c ^ 2 * e)) / m)),
+      ∀ t : ℕ, (∀ i, v' t i / (1 - b2 ^ t) = c ^ 2 * (v t i / (1 - b2 ^ t))) ∧
+        (∀ j, w' t j / (1 - b2 ^ t) = c ^ 2 * (w t j / (1 - b2 ^ t)))) ∧
+    (∀ (b1 b2 eps c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
+      Ops.adamUpdate b1 b2 eps (fun k => c * a k) t = Ops.adamUpdate b1 b2 (eps / c) a t) ∧
+    (∀ (b1 b2 eps c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
+      Pinned.read (|Ops.adamUpdate b1 b2 eps (fun k => c * a k) t|) = |Ops.adamUpdate b1 b2 (eps / c) a t|) ∧
+    (∀ (b1 b2 epsBar etaBar c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
+      (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
+        c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧
+    (∀ (b1 b2 eps c : ℝ), 0 < eps → ∀ (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
+      |Ops.adamUpdate b1 b2 eps (fun k => c * a k) t - (c / eps) * ∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| ≤
+        (c ^ 2 / eps ^ 2) * |∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| *
+          Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
 
 /-- `graft_norm_identity` with the quantity its reading is about marked. -/
 def graft_norm_identity_sides : Prop :=

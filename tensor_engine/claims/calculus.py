@@ -643,7 +643,7 @@ ADAM_STEP_BOUND = Claim(
     ∀ n : ℕ, m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) = g / (|g| + ε)) ∧
 ∀ (b1 b2 ε : ℝ) {_beta_hypotheses(ADAM_BETAS)} (hf_nonnegative_eps : 0 ≤ ε),
   ∀ (g m v : ℕ → ℝ) {_adam_moments('g', 'm', 'v')},
-    ∀ (gmin gmax : ℝ), 0 < gmin → (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
+    ∀ (gmin gmax : ℝ), 0 < gmin → gmin ≤ gmax → (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
       gmin / (gmax + ε) ≤ ⟪m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)⟫ ∧
         ⟪m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)⟫ ≤ gmax / (gmin + ε)
 """,
@@ -758,7 +758,8 @@ ADAM_DAMPING = Claim(
                "Adafactor adds eps1 to g^2, so `Elementwise.eps` multiplies the exponent by `power` = 2 there. "
                "So eps must be of the same order as the gradient for the damped ratio to be scale-free "
                "(`adam_step_bound`'s scaling reading). On the executed update (`Ops.adamUpdate`, which "
-               "`Elementwise.execute` runs) scaling every gradient by c > 0 is dividing eps by c, scaling lr and "
+               "`Elementwise.execute` runs) scaling every gradient by c > 0 is dividing eps by c (so the step's "
+               "magnitude, the read quantity, is the update's at eps / c), scaling lr and "
                "eps with c scales the step by c, and with eps fixed the update on gradients c g is (c / eps) m up "
                "to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the "
                "gradient makes Adam momentum SGD with lr / eps."),
@@ -789,6 +790,8 @@ ADAM_DAMPING = Claim(
       (∀ j, w' t j / (1 - b2 ^ t) = c ^ 2 * (w t j / (1 - b2 ^ t)))) ∧
   (∀ (b1 b2 eps c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
     Ops.adamUpdate b1 b2 eps (fun k => c * a k) t = Ops.adamUpdate b1 b2 (eps / c) a t) ∧
+  (∀ (b1 b2 eps c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
+    ⟪|Ops.adamUpdate b1 b2 eps (fun k => c * a k) t|⟫ = |Ops.adamUpdate b1 b2 (eps / c) a t|) ∧
   (∀ (b1 b2 epsBar etaBar c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
     (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
       c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧
