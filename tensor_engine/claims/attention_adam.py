@@ -171,7 +171,7 @@ ATTENTION_ADAM_LIMIT = Claim(
                "executed program with the frozen ideal program, whose inputs read the limit moments in place of "
                "its own, so it is moment-free and obeys the master theorem. The ideal program that reads its own "
                "moments is not rank stable: at the frozen-token uses (their inputs repeat at every step, so their "
-               "pivots vanish, `Net.pRow_repeat`, `Net.not_piv_of_comb`) and, beyond duplicates, at "
+               "pivots vanish, `Net.pRow_repeat`, `GenX.LimProg.not_piv_of_comb`) and, beyond duplicates, at "
                "the step-1 W_O uses for S ≥ 2 (`attention_adam_step1_pivot_vanishes`). This is why the frozen one "
                "is used."),
     terms=(),
@@ -237,9 +237,10 @@ ATTENTION_ADAM_STEP1_PIVOT_VANISHES = Claim(
     name="attention_adam_step1_pivot_vanishes",
     used_by="statement quality: why `attention_adam_limit` uses the frozen ideal program",
     statement=("For every configuration with `AsNet.Reg`, every T ≥ 1 and any two distinct positions p ≠ p' (so "
-               "S ≥ 2), the limit pivots (`Net.piv`) of the step-1 forward uses of W_O at p and p' are not both "
-               "nonzero. In the net encoding the inputs of the frozen-token uses of W_Q, W_K, W_V repeat at every "
-               "step, so their pivots vanish (`Net.pRow_repeat`, `Net.not_piv_of_comb`; not part of this claim). "
+               "S ≥ 2), the limit pivots (`GenX.LimProg.piv` of `Net.limP`) of the step-1 forward uses of W_O at p "
+               "and p' are not both nonzero. In the net encoding the inputs of the frozen-token uses of W_Q, W_K, W_V "
+               "repeat at every step, so their pivots vanish (`Net.pRow_repeat`, `GenX.LimProg.not_piv_of_comb`; not "
+               "part of this claim). "
                "This claim is about the W_O forward class, which has no duplicates: for S ≥ 2 and T ≥ 1 the "
                "step-1 inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) add at most one direction "
                "to span{A_0q}, so at most one step-1 W_O pivot is nonzero, in any order of the step-1 uses. The step-0 "
@@ -253,7 +254,8 @@ ATTENTION_ADAM_STEP1_PIVOT_VANISHES = Claim(
     lean_identity=f"""
 ∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ) (hd_step_index : 1 ≤ T), {_P}.Reg c → ∀ p p' : Fin S,
   ∀ (hd_distinct_indices : p ≠ p'),
-  ¬ (({_P}.net c).piv T (({_P}.net c).slot (.Y p) 1) ∧ ({_P}.net c).piv T (({_P}.net c).slot (.Y p') 1))
+  ¬ ((({_P}.net c).limP T).piv (({_P}.net c).slot (.Y p) 1) ∧
+    (({_P}.net c).limP T).piv (({_P}.net c).slot (.Y p') 1))
 """,
 )
 
