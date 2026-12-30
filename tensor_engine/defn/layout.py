@@ -50,6 +50,16 @@ def _keys(placement):
                  if isinstance(axis, term.Label) and axis.sort == term.KEY)
 
 
+def _fixed_domains(out):
+    """Only literal scalars are known not to expand a singleton through implicit table broadcasting."""
+    from fractions import Fraction
+    from .program import require
+    for node in term.walk(out):
+        if isinstance(node, (term.Const, term.Buf)):
+            require(isinstance(node, term.Const) and not node.labels and type(node.value) in (float, int, Fraction),
+                    node, "fixed operands proven not to expand the sequence layout")
+
+
 def _live_ports(op, seq):
     """Match the ordered feature occurrences of every wire, including a projection's retained prefix."""
     from ..primitives import of
@@ -59,6 +69,7 @@ def _live_ports(op, seq):
     if definition is None:
         require(False, term.Input((), 0), "labelled sequence operands")
     out = definition.out
+    _fixed_domains(out)
     ports = [(out, op.output)]
     for node in term.walk(out):
         # A feature carrying a distinct extent expression need not have its nominal dimension's size.
@@ -93,6 +104,7 @@ def _pair_axes(op, defn, inputs):
     if defn is None:
         require(False, term.Input((), next(iter(bound))), "a labelled use of the bound pair axes")
     out = defn.out
+    _fixed_domains(out)
     require(op.stream_role is None, out, "a contraction law for late stream reads")
     if len(bound) == len(op.inputs) and pointwise.same_coordinates(out, layout=True):
         # Use the established key slots, even if a local kernel calls a key a position.

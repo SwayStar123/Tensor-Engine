@@ -624,6 +624,8 @@ def certify(model, seq_len: int, inputs: Mapping[str, float] | None = None, dtyp
     bounds of dense graph inputs (in "rms"); a dense input not given is the symbol ``|name|``. One-hot and
     position-index inputs have l1 norm 1. ``dtype``: the execution dtype whose overflow an on-range activation's
     known range must stay below (default: the model's)."""
+    from .defn.layout import require_pair_layouts
+    require_pair_layouts(model.graph)
     ctx = replace(model.ctx, seq_len=seq_len, **({} if dtype is None else {"dtype": dtype}))
     given = dict(inputs or {})
     weights = {}

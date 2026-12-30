@@ -47,9 +47,9 @@ def test_pair_contraction_binds_only_shared_trailing_features():
 
 
 def test_pair_key_bound_cannot_substitute_equal_growth_for_the_finite_count():
-    from tensor_engine.defn.layout import require_pair_layouts
-    from tensor_engine.lipschitz import key_count
-    from tensor_engine.torch_ops import Context
+    import torch
+    from tensor_engine.lipschitz import certify
+    from tensor_engine.torch_model import GraphModel, Shape
     from tests.generality_probes import scores
 
     g = Graph()
@@ -59,16 +59,39 @@ def test_pair_key_bound_cannot_substitute_equal_growth_for_the_finite_count():
             for slot, axis in enumerate((t.P, t.Label("source", t.KEY))))
     product = t.Defn(scores(q, k))
     s = g.define(product, [x, memory], "full")
-    ctx = Context(None, None, None, None, None, None, {}, seq_len=2)
-    assert key_count(s.producer, ctx).value == 2
+    result = g.attend(s, memory, "weighted")
+    model = GraphModel(g, None, {}, Shape({"d": 1}, {}, {}))
+    bounds = {"x": 1., "memory": 1., "v": 1.}
+    certificate = certify(model, 2, bounds)
+    ones = torch.ones(1, 2, 1)
+    products = model.execute(s.producer, [ones, ones], 0)
+    actual = model.execute(result.producer, [products, ones], 0)
+    assert actual.max().item() == certificate.tensors["weighted"].size.evaluate({}) == 2
     g.counts.position_extents[("v", 1)] = (1, Mono())
     with pytest.raises(DerivationError, match="common finite"):
         g.attend(s, v, "singleton")
     g.counts.position_extents[("memory", 1)] = (3, Mono())
     with pytest.raises(DerivationError, match="common finite"):
-        require_pair_layouts(g)
+        certify(model, 2, bounds)
     with pytest.raises(DerivationError, match="common finite"):
         g.define(product, [x, memory], "wrong")
+
+
+def test_pair_operands_cannot_gain_positions_or_features_from_a_fixed_table():
+    from tests.generality_probes import scores
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    x = g.input("x", d, encoding="dense")
+    q, k = (t.Input((t.B, axis, t.feature(d)), slot)
+            for slot, axis in enumerate((t.P, t.Label("source", t.KEY))))
+    product = t.Defn(scores(q, k))
+    for j, table in enumerate(([[[1.], [1.], [1.]]], [[[1., 1., 1.]]])):
+        shifted = g.offset(x, f"shift{j}", table="offset")
+        shifted.producer.attrs["table_value"] = table
+        with pytest.raises(DerivationError, match="not to expand"):
+            g.define(product, [x, shifted], "wrong")
+    shifted = g.offset(x, "scalar", value=1.)
+    assert g.define(product, [x, shifted], "full").dims == ()
 
 
 def test_pair_sum_requires_the_executed_feature_extent():
