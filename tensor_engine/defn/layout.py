@@ -11,6 +11,7 @@ sequence_sources = ContextVar("sequence_sources", default=None)
 def dense_sequence(x, node):
     """Check all sources once per expansion. A stream operand can be redirected after construction."""
     from ..param_geometry import is_lookup_input
+    from ..primitives import of
     from .program import require
     known = sequence_sources.get()
     if known is None:
@@ -21,9 +22,12 @@ def dense_sequence(x, node):
         if source not in known:
             known.add(source)
             require(not is_lookup_input(source), node, "a sparse contraction law for lookup inputs")
-            if source.producer is not None:
-                require(source.producer.stream_role is None, node, "a contraction law for late stream reads")
-                pending.extend(source.producer.inputs)
+            if (producer := source.producer) is not None:
+                require(producer.stream_role is None, node, "a contraction law for late stream reads")
+                # The stored shape alone is not evidence after edits to an intermediate wire.
+                require(producer.output is source and of(producer).output_layout(producer) == source.physical_layout,
+                        node, "a sequence layout established by the current producer inputs")
+                pending.extend(producer.inputs)
 
 
 def _keys(placement):
@@ -101,6 +105,10 @@ def require_pair_layouts(graph):
             if definition is None:
                 require(False, term.Input((), 0), "a labelled use of the bound pair axes")
             out = definition.out
+            require(all(l.count in (None, graph.counts.seq) and l.extent in (None, "infer")
+                        for n in term.walk(out) if isinstance(n, term.Input)
+                        for l in n.labels if l.sort in (term.POSITION, term.KEY)), out,
+                    "the full sequence counts on bound pair coordinates")
             require((*inputs, keys) == op.pair_slots, out, "the bound pair axes on the executed operands")
             if any(inputs):
                 require(_pair_axes(op, definition, inputs) == keys, out, "the executed key-axis map")
