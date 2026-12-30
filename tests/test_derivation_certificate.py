@@ -1682,6 +1682,46 @@ def _digit_projection(source, target, digit, *, seq=Mono(), share=False, partial
 
 
 @needs_core
+def test_projection_certificate_needs_the_executed_radix_of_every_packed_feature():
+    """A fixed count is not evidence that the stored axis is the product of its digits."""
+    from tensor_engine.defn import term
+
+    g = _digit_projection(6, 3, 2)
+    span = g.dim("span", base_size=6)
+    unknown = g.dim("unknown")
+    gate = g.tensors["projection"]
+    k, b = gate.dims
+    op = next(op for op in g.ops if gate in op.inputs)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+
+    def bundled(source, divisor, physical=None):
+        size = ("floordiv", term.feature(source), divisor)
+        digits = (term.feature(k, extent=size), term.feature(b))
+        extent = ("mul", size if physical is None else physical, b)
+        bundle = term.Label("bundle", term.FEATURE, extent=extent, packed=digits, width=2)
+        port = term.Input((term.B, term.P, bundle), 0)
+        definition = term.Defn(term.co("relu", port))
+        original = certificate.term_for
+        with mock.patch.object(certificate, "term_for", lambda rule, x: definition if x is op else original(rule, x)):
+            lines = _with_fields(e.text.splitlines(), certificate.token(op.output.name), **certificate.valued_fields(op, g))
+            counts = certificate._count_line(g)
+        return certificate.rebound(e, [counts if line.startswith("counts ") else line for line in lines])
+
+    good = bundled(span, 3)
+    target = Var("sigma", "projection")
+    with mock.patch.object(core, "available", lambda: False):
+        unavailable, = certificate.check([good])
+    assert not unavailable.limit and unavailable.verdicts[target] == certificate.UNAVAILABLE
+    base, packed, mismatch, missing, stale, growing = certificate.check([
+        e, good, bundled(span, 3, 3), bundled(unknown, 3), bundled(replace(span, base_size=7), 3), bundled(b, 3)])
+    assert packed.limit == base.limit and packed.limit["forward"][0] == ("projection",)
+    assert packed.verdicts[target] == "certified"
+    _limit_refusal(mismatch, "packed extent differs")
+    for report in (missing, stale, growing):
+        _limit_refusal(report, "extent")
+
+
+@needs_core
 @pytest.mark.parametrize("target,share", [(4, False), (2, True)])
 def test_undeclared_digit_does_not_hide_inconsistent_products(target, share):
     """6 = 4k has no integral solution; 6 = 2k = 3k has no simultaneous solution."""
