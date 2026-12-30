@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Core.ChartLeaves
-import TensorEngine.Proofs.Core.Program
 import TensorEngine.Proofs.Core.Scalar
 import Mathlib.Analysis.SpecialFunctions.Pow.Continuity
 
