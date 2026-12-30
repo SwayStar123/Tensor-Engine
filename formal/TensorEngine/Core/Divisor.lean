@@ -513,6 +513,14 @@ def absentKind (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (kind : String)
             some ⟨"missing variable", s!"call {k} has a term of {kind}[{g.out}], which is no variable"⟩
         | .error e => some (e.prefixed s!"{g.out} has no variable {kind}; call {k}: ")
 
+/-- A fixed initialization has no change sources or change coordinates and
+    claims no LP optimum or upper bound. Only change-variable existence is
+    inapplicable; all enabled assessments and forward rows still bind the point. -/
+def frozenPoint (c : Cert) : Bool :=
+  c.lp.steps.isEmpty && c.ubs.isEmpty &&
+    c.ops.all (fun g => g.noise.isNone && (g.param.isNone || !g.trainable)) &&
+    c.vars.all fun v => ["F", "sigma", "alpha"].contains v.1
+
 /-- The variables the op lines alone show the certificate lacks: a parameter exponent (`Cert.unnumbered`), a noise
     source's draw and the trained scales, a stream's two changes. A missing variable is a term the rows never bound, or
     an exponent read as frozen or zero. -/
@@ -523,13 +531,17 @@ def lacking (c : Cert) : List Rejection :=
     ⟨"noise channel", s!"{g.out} injects {ch}, whose rows the checker does not rebuild"⟩ ::
       ((("N" ++ ch, g.stream.getD g.out) :: c.ops.map fun o => ("T", o.out)).filter fun (k, o) =>
         (varOf c k o).isNone).map fun (k, o) => ⟨"missing variable", s!"the graph's exponent {k}[{o}] is no variable"⟩) ++
-  c.ops.flatMap fun g => ["Sprop", "S"].filterMap fun kind =>
+  if frozenPoint c then [] else c.ops.flatMap fun g => ["Sprop", "S"].filterMap fun kind =>
     if g.stream.all fun s => (varOf c kind s).isSome then Option.none
     else some ⟨"missing variable", s!"the stream of {g.out} has no variable {kind}"⟩
 
 /-- The forward scales and changes (outside a stream) the certificate lacks, by its calls (`absentKind`). -/
 def absent (c : Cert) (rs : List Replay) : List Rejection :=
-  c.ops.zipIdx.flatMap fun (g, j) =>
+  if frozenPoint c then
+    let index := nameIndex c.vars.toList.zipIdx
+    c.ops.filterMap fun g => if (index ("F", g.out)).isSome then none
+      else some ⟨"missing variable", s!"no forward bound for {g.out}"⟩
+  else c.ops.zipIdx.flatMap fun (g, j) =>
     ("F" :: if g.stream.isSome then [] else ["Dshared", "Dlocal", "Dprop", "Dprop_grown"]).filterMap
       (absentKind c rs j g)
 

@@ -29,6 +29,7 @@ namespace TensorEngine.Core.Cert
 #print axioms nondegenerate_met
 #print axioms named_reported
 #print axioms named_reported_ub
+#print axioms settle_point
 #print axioms chain_sound
 #print axioms relax_implied
 #print axioms justified_holds

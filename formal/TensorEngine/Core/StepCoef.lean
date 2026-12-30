@@ -406,9 +406,10 @@ def Derived.uncredited (c : Cert) (d : Derived) : Option Rejection :=
       ⟨s!"credit {name}", s!"{name}: {why}"⟩
 
 /-- A coefficient stated at `stated` is certified (`none`) where its rows re-derive that value, every listed
-    variable is settled (`settled`, else `refusal`) and every claim is credited; one the engine states no one scale for
-    (`none`) is not. -/
-def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (stated : Option Rat) :
+    variable is settled (`settled`, else `refusal`), every claim is credited and the point passed its recipe.
+    No verdict certifies an unstated value. -/
+def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (fault : Option Rejection)
+    (stated : Option Rat) :
     Checked Derived → Option Rejection
   | r => if stated.isNone then some ⟨"unstated coefficient", "the engine states no one scale for it"⟩ else match r with
   | .error e => some e
@@ -420,7 +421,7 @@ def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (s
       else ⟨"step value", s!"its rows give {d.value}, the certificate states {stated.getD 0}"⟩)
     else match d.vars.find? (!settled.contains ·) with
       | some i => some ((refusal i).prefixed s!"reads variable {i}: ")
-      | none => d.uncredited c
+      | none => (d.uncredited c).orElse fun _ => fault
 
 /-- A rejected coefficient's report lines: its first rejection, and that rejection's family. -/
 def rejectedLines (kind p : String) (why : Rejection) : List String :=
@@ -434,7 +435,7 @@ def coefLines (s : Solved) (rs : List Replay) (solve : List Source) (ss : Scales
     (coef : String × String × Option Rat) : List String :=
   let (kind, p, stated) := coef
   let d := derive s.cert rs ss w o kind p
-  match coefVerdict s.cert s.settled s.refusal stated d, d with
+  match coefVerdict s.cert s.settled s.refusal s.pointFault stated d, d with
   | none, .ok d =>
     let premises := ((solve ++ d.premises).map (·.premise)).eraseDups
     [s!"coef {kind} {Protocol.pctEncode p} certified {d.value} {encode (d.claims ++ (d.rows.map Prod.fst).eraseDups)} {encode premises} {

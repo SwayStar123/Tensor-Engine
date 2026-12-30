@@ -1486,6 +1486,34 @@ def test_two_sided_forward_scales(rotated):
 
 
 @needs_core
+@pytest.mark.parametrize("shift, blocker", [(1, "recipe row"), (-1, "desideratum coverage")])
+def test_frozen_keys_cannot_bypass_the_softmax_regime(shift, blocker):
+    """Only F caps are listed. Growing logits violate stability; shrinking logits
+    miss the enabled nondegenerate read without its member premise."""
+    e = _frozen_heads()
+    k = e.variables.index(Var("sigma", "W_k"))
+    q = e.solution[k] + shift
+    grad = e.steps["grad", "W_q"] + shift
+    lines = [line for line in e.text.splitlines() if not line.startswith("stated nondegenerate%20read")]
+    for i, line in enumerate(lines):
+        if line.startswith("point "):
+            point = line.split()
+            point[k + 1] = str(q)
+            lines[i] = " ".join(point)
+        elif line.startswith(f"given {k} "):
+            lines[i] = f"given {k} {q}"
+        elif line.startswith("coef grad W_q "):
+            lines[i] = f"coef grad W_q {grad}"
+    bad = replace(certificate.rebound(e, lines), solution=e.solution | {k: q}, steps={("grad", "W_q"): grad})
+    report, = certificate.check([bad])
+    assert report.rows[0] == report.rows[1] > 0
+    assert report.step_blockers["grad", "W_q"][0] == blocker
+    assert report.blockers[Var("sigma", "W_k")][0] == blocker
+    if shift < 0:
+        assert "nondegenerate read at scores" in report.steps["grad", "W_q"]
+
+
+@needs_core
 def test_product_law_after_a_shared_use_cannot_be_substituted_by_a_statement():
     """Make the query path read the key draw too. The query draw still provides
     pair flips. Even stating the product law cannot restore the extra witness."""
@@ -2430,6 +2458,7 @@ def test_a_pinned_step_cannot_omit_the_last_writes_depth_bound():
     report, = certificate.check([certificate.rebound(e, lines)])
     assert report.rows[0] == report.rows[1] > 0
     assert "depth-summed" in report.steps["grad", "W_q"], report.steps
+    assert "depth-summed" in report.verdicts[Var("sigma", "W_down")]
 
 
 @needs_core
