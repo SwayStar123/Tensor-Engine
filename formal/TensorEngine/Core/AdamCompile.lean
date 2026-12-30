@@ -272,6 +272,9 @@ def checkGroup (axis : String) (d : Tables) (g : GOp) (op : Op) : Except String 
   let some u := d.point ("mu",q) | throw "missing update power"
   let h : Rat := if op == .linear then 1/2 else 0
   let r : Rat := if op == .readout then 1 else h
+  if let some gauge := g.fields.lookup "adGauge" then
+    let [_, _, divisor] := gauge.splitOn ":" | throw "malformed adGauge"
+    if (← rat divisor) != r then throw "inconsistent gauge divisor"
   let coef := fun k e => d.coef (k,q) == some (some e)
   if a+m != -r || u != a-h || !coef "lr" (a-h) || !coef "eps" (-1-h-a) ||
       !coef "wd" (h-a) then throw "incompatible init, step, eps or decay powers"
@@ -343,7 +346,9 @@ def graph (c : Cert) : Except String (Array Site) := do
 /-- Additional fields are tokens *on the bound lines*, not ambient defaults.
     adRun=adam:<β₁>:<β₂>:<last step>:<seq>:<input ids csv>:<CE targets csv>.
     Fixed batch-major sequences, token-mean CE, constant rates, outside-root eps,
-    bias correction and zero decay. No schedule/decay inferred from sx. -/
+    bias correction and zero decay. adBatch/adSchedule/adClip use - for fixed data,
+    constant lr and no clipping. adStep gives form, plain step, both corrections and coupled L2;
+    adDecay and adBetas come from each actual group, not the step exponents. -/
 structure Run where
   b1 : Rat
   b2 : Rat
@@ -353,21 +358,6 @@ structure Run where
   targets : Array Nat
 deriving Repr
 
-def trajectory (c : Cert) : Except String Run := do
-  if str c.assume "gs" != "training" then throw "not the training gradient scale"
-  if (c.graph.filter (fun l => (Protocol.tokens l).head? == some "assume")).length != 1 then
-    throw "expected one assume line"
-  for field in ["adRun","gs","adSchedule","adBatch","adClip"] do
-    if (c.assume.filter (·.1 == field)).length > 1 then throw s!"duplicate {field}"
-  for field in ["adSchedule","adBatch","adClip"] do
-    if str c.assume field "-" != "-" then throw s!"unsupported {field}"
-  let ["adam", a, b, t, s, x, y] := (str c.assume "adRun").splitOn ":" |
-    throw "missing or unsupported bound adRun (Adam betas, horizon, sequence length and fixed input/target batch)"
-  let r : Run := ⟨← rat a, ← rat b, ← nat t, ← nat s, (← nats x).toArray, (← nats y).toArray⟩
-  unless 0 ≤ r.b1 && r.b1 < 1 && 0 < r.b2 && r.b2 < 1 && r.steps > 0 &&
-      r.seq > 0 && r.ids.size > 0 && r.ids.size % r.seq == 0 && r.ids.size == r.targets.size do throw "Adam domain or sequence"
-  return r
-
 /-- adGroup=<forward constant>:<lr>:<eps>, all in the normalized gauge.
     For constant gains the first field is the gain init. -/
 structure Group where
@@ -375,6 +365,55 @@ structure Group where
   lr : Rat
   eps : Rat
 deriving Repr
+
+private def groupOf (g : GOp) : Except String Group := do
+  let [a,b,e] := (str g.fields "adGroup").splitOn ":" | throw "missing adGroup"
+  return ⟨← rat a, ← rat b, ← rat e⟩
+
+/-- Stored init, lr, eps, wd at n=1 and the change of coordinates (σ, μ, divisor).
+    A gain starts in normalized coordinates already, not at a unit Gaussian draw. -/
+private def normalizedDecay (g : GOp) : Except String Rat := do
+  let [σ, μ, _] ← ((str g.fields "adGauge").splitOn ":").mapM rat | throw "missing adGauge"
+  let [start, lr, eps, wd] ← ((str g.fields "adBase").splitOn ":").mapM rat | throw "missing adBase"
+  let decay ← rat (str g.fields "adDecay")
+  let p ← groupOf g
+  let init := str g.fields "adInit"
+  let law := str g.fields "law"
+  unless (law == "gaussian" && init == "normal" && σ == start) ||
+      (law == "const" && init == "const" && σ == 1 && μ == 1) do throw "unsupported trainer initialization"
+  unless σ > 0 && p.scale == start * μ && p.lr * σ == lr && p.eps == eps * σ && decay == wd * σ do
+    throw "inconsistent normalized group or decay"
+  return decay
+
+def trajectory (c : Cert) : Except String Run := do
+  if str c.assume "gs" != "training" then throw "not the training gradient scale"
+  if (c.graph.filter (fun l => (Protocol.tokens l).head? == some "assume")).length != 1 then throw "expected one assume line"
+  for field in ["gs", "adRun", "adSchedule", "adBatch", "adClip"] do
+    unless (c.assume.filter (·.1 == field)).length == 1 do throw s!"missing or duplicate {field}"
+  let ["adam", a, b, t, s, x, y] := (str c.assume "adRun").splitOn ":" |
+    throw "missing or unsupported bound adRun (Adam betas, horizon, sequence length and fixed input/target batch)"
+  -- Check even the unsupported policies on their original lines, before reading any fixed examples.
+  let mut unsupported : Array String := #[]
+  for g in c.ops do
+    for field in ["adDecay", "adStep", "adBetas", "adInit", "adReduction", "adBase", "adGauge", "adGroup"] do
+      if (g.fields.filter (·.1 == field)).length > 1 then throw s!"duplicate {field}"
+    if g.loss && str g.fields "adReduction" != "sum:mean:mean" then
+      throw "expected token-mean CE reduction (features sum, positions mean, batch mean)"
+    if g.param.isSome then
+      let decay ← normalizedDecay g
+      if decay != 0 && unsupported.isEmpty then unsupported := unsupported.push "AdamW decoupled weight decay"
+      -- StepForm.adam: per-entry m / (sqrt(v) + eps); checkGroup also checks sx damping degree.
+      unless (str g.fields "adStep").splitOn ":" == ["adam", "1", "1", "1", "0"] do
+        throw "expected plain bias-corrected Adam with outside-root eps and no coupled L2"
+      if str g.fields "adBetas" != a ++ ":" ++ b then throw "per-group Adam betas"
+  if str c.assume "adSchedule" != "-" then unsupported := unsupported.push "lr schedule/warmup"
+  if str c.assume "adBatch" != "-" then unsupported := unsupported.push "changing batches"
+  if str c.assume "adClip" != "-" then unsupported := unsupported.push "gradient clipping"
+  unless unsupported.isEmpty do throw ("unsupported " ++ ", ".intercalate unsupported.toList)
+  let r : Run := ⟨← rat a, ← rat b, ← nat t, ← nat s, (← nats x).toArray, (← nats y).toArray⟩
+  unless 0 ≤ r.b1 && r.b1 < 1 && 0 < r.b2 && r.b2 < 1 && r.steps > 0 &&
+      r.seq > 0 && r.ids.size > 0 && r.ids.size % r.seq == 0 && r.ids.size == r.targets.size do throw "Adam domain or sequence"
+  return r
 
 structure Layer extends Site where
   group : Group
@@ -391,16 +430,7 @@ def bindSite (r : Run) (s : Site) : Except String Layer := do
   if s.g.loss && str s.g.fields "adReduction" "sum:mean:mean" != "sum:mean:mean" then
     throw "expected token-mean CE"
   if s.g.param.isSome then
-    -- The trainer's StepForm: m/(sqrt(v)+eps), plain step, both
-    -- bias corrections, no coupled L2. Not an inference from sx or xf.
-    unless (str s.g.fields "adStep").splitOn ":" == ["adam","1","1","1","0"] do
-      throw "expected plain bias-corrected Adam with outside-root epsilon"
-    if (← rat (str s.g.fields "adDecay" "0")) != 0 then throw "weight decay"
-    if let some bs := s.g.fields.lookup "adBetas" then
-      let [b1,b2] ← (bs.splitOn ":").mapM rat | throw "bad adBetas"
-      if b1 != r.b1 || b2 != r.b2 then throw "per-group betas"
-    let [a,b,e] := (str s.g.fields "adGroup").splitOn ":" | throw "missing adGroup"
-    p := ⟨← rat a, ← rat b, ← rat e⟩
+    p ← groupOf s.g
     if p.eps ≤ 0 || p.lr ≤ 0 || p.scale ≤ 0 then throw "nonpositive group constant"
   if let [.fixed v] := s.xs then
     if r.ids.any (· ≥ v) then throw "lookup outside vocabulary"

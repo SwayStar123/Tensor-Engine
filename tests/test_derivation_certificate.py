@@ -2504,3 +2504,87 @@ def test_a_fixed_norm_group_has_room_on_its_entries_or_its_stated_premise(edit, 
     is attained on the stated `fixed norm group entries`, or on two declared entries (an rms norm's), never on one, which
     the premise does not override."""
     assert (_q_norm_grad(edit)[0] != "unattained") == room
+
+
+@needs_core
+def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
+    """An actual fixed-token CE step in tile gauge, versus the same trace with decay or warmup."""
+    import torch
+    from torch import nn
+    from tensor_engine import trace
+    from tensor_engine.setup_plan import Groups
+
+    def build(width, eps=None):
+        model = nn.Sequential(nn.Embedding(11, width), nn.Linear(width, width, bias=False),
+                              nn.RMSNorm(width, eps=eps), nn.Linear(width, 11, bias=False))
+        nn.init.constant_(model[2].weight, 2.)
+        return model
+
+    ids = torch.tensor([[2, 1, 0], [1, 2, 1]])
+    targets = ids.roll(-1, 1)
+    traced = trace(build, lambda _: (ids,), (16, 32), {"input_1": "BT"}, objective=CROSS_ENTROPY)
+    model = build(16)
+    spec = Groups(0.007, (0.82, 0.965), {"width": 32}, 2e-6, ADAM, 0., stock=True)
+    trainer = certificate.Trainer(traced, model, spec, training=None, confirmed=frozenset(), steps=7,
+                                  seq=ids.size(1), batch=(ids.flatten().tolist(), targets.flatten().tolist()),
+                                  schedule=None, clip=None, hold_betas=False)
+
+    def emit(**changes):
+        return certificate.emit(lambda: derive_for(traced.graph, ADAM), ADAM, trainer=replace(trainer, **changes))
+
+    d, (e,) = emit()
+    rules = parameterize(d, ADAM)
+    groups = traced.param_groups(model, rules, traced.bases, spec.base_lr, spec.base_eps, optimizer=ADAM,
+                                 base_betas=spec.base_betas, base_weight_decay=spec.base_weight_decay,
+                                 reference=spec.reference, stock=True)
+    fields = [dict(pair.split("=", 1) for pair in line.split()[2:]) for line in e.text.splitlines()
+              if line.startswith("op ")]
+    by_name = {f["pname"]: f for f in fields}
+    for group in groups:
+        name = traced.engine_name(group["name"])
+        law, init = traced.base_init[name]
+        s = Fraction(init) if law == "normal" else 1
+        mu = rules[name].multiplier.value({"width": 1})
+        op, = [op for op in d.graph.ops if op.param is not None and op.param.name == name]
+        divisor = -d.params[name].sigma.get("width") - (op.factor.get("width") if op.has_factor else 0)
+        assert list(map(Fraction, by_name[name]["adGauge"].split(":"))) == [s, mu, divisor]
+        assert list(map(Fraction, by_name[name]["adGroup"].split(":"))) == [
+            Fraction(init) * Fraction(mu), Fraction(group["lr"]) / s, Fraction(group["eps"]) * s]
+    assert [Fraction(f["adFloor"]) for f in fields if "adFloor" in f] == [Fraction(torch.finfo(model[2].weight.dtype).eps)]
+    assert "module init redrawn" in certificate.untoken(re.search(r" adSetup=(\S+)", e.text)[1])
+    form, a, b, steps, seq, x, y = re.search(r" adRun=(\S+)", e.text)[1].split(":")
+    assert form == ADAM.transform_for(d.params[name].param, d.params[name].geometry).step_form
+    assert all((Fraction(a), Fraction(b)) == tuple(map(Fraction, g["betas"])) for g in groups)
+    assert (int(steps), int(seq)) == (trainer.steps, trainer.seq)
+    assert (list(map(int, x.split(","))), list(map(int, y.split(",")))) == trainer.batch
+    assert core.ask("adam-compile\n" + e.text) == "closed"
+    certificate.check([e])
+    forged = replace(e, text=e.text.replace("adFloor=", "adFloor=1"))
+    with pytest.raises(core.CoreError, match="digest"):
+        certificate.check([forged])
+    # A literal rather than a supplied floor is bound too, but outside the current structural compiler.
+    literal = trace(lambda w: build(w, 0.003), lambda _: (ids,), (16, 32), {"input_1": "BT"}, objective=CROSS_ENTROPY)
+    other_model = build(16, 0.003)
+    _, (other,) = certificate.emit(lambda: derive_for(literal.graph, ADAM), ADAM,
+                                   trainer=replace(trainer, traced=literal, model=other_model))
+    assert f" adFloor={Fraction(other_model[2].eps)}" in other.text
+    with pytest.raises(core.CoreError, match="unsupported term"):
+        core.ask("adam-compile\n" + other.text)
+    rates = tuple((t + 1) / trainer.steps for t in range(trainer.steps))
+    _, (scheduled,) = emit(schedule=rates)
+    assert list(map(Fraction, re.search(r" adSchedule=(\S+)", scheduled.text)[1].split(","))) == list(map(Fraction, rates))
+    decay = replace(spec, base_weight_decay=0.02)
+    _, (decayed,) = emit(groups=decay)
+    for line in decayed.text.splitlines():
+        if " adDecay=" in line:
+            f = dict(pair.split("=", 1) for pair in line.split()[2:])
+            name = f["pname"]
+            wd = rules[name].weight_decay.value({"width": Fraction(1, 2)}, decay.base_weight_decay)
+            assert Fraction(f["adDecay"]) == Fraction(wd) * Fraction(by_name[name]["adGauge"].split(":")[0])
+    _, (changing,) = emit(batch="shuffled")
+    for other, reason in [(decayed, "decay"), (scheduled, "schedule"), (changing, "changing batch")]:
+        with pytest.raises(core.CoreError, match=reason):
+            core.ask("adam-compile\n" + other.text)
+    with mock.patch.object(core, "_LIB", None):
+        with pytest.raises(core.CoreError, match="trainer.*unavailable"):
+            emit()

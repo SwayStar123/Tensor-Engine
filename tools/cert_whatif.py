@@ -17,7 +17,7 @@ from functools import cache
 from itertools import combinations
 
 from tensor_engine import ADAM, certificate, derive_for
-from tools.derivation_certificate import ZOO, checked, plain
+from tools.derivation_certificate import ZOO, checked, inputs
 
 MODELS = ("llama-dense", *ZOO)
 SEARCH = 200_000        # family sets tried per size before the search falls back to greedy
@@ -107,8 +107,9 @@ def credit_targets(done: dict) -> list[tuple[str, tuple[int, int, int]]]:
 
 
 def emit(model: str) -> list[certificate.Emitted]:
-    g = plain(model).graph
-    return certificate.emit(lambda: derive_for(g, ADAM), ADAM)[1]
+    base, trainer = inputs(model)
+    g = base.graph if trainer is None else trainer.traced.graph
+    return certificate.emit(lambda: derive_for(g, ADAM), ADAM, trainer=trainer)[1]
 
 
 def strict(model: str) -> tuple[Counter, Counter]:
