@@ -15,7 +15,7 @@ def Holds : Level → (ℕ → ℝ) → Prop
   | .positive, p => ∃ c > 0, ∀ᶠ n in atTop, c ≤ p n
   | .certain, p => Tendsto p atTop (𝓝 1)
 
-/-- A probability above one that holds, at most one, holds. -/
+/-- A level that holds of `p` holds of any `q` between `p` and one. -/
 theorem Holds.mono {a : Level} {p q : ℕ → ℝ} (h : Holds a p) (le : ∀ n, p n ≤ q n) (one : ∀ n, q n ≤ 1) :
     Holds a q := by
   cases a with
