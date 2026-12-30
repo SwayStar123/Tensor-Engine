@@ -32,10 +32,10 @@ from tensor_engine.graph import Graph
 from tensor_engine.onset import init_reading
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, UserModule, _HeldObjective,
-                                    _auxiliary, _change, _checks, _corresponds, _cotangent, _ModuleRecorder, _module_measure,
-                                    _node_layout, _node_positions, _rms, _structural_zeros, _visible_rows,
-                                    executed_extents, expected_quantities, fired, measured, module_conformance, off,
-                                    powered_seeds)
+                                    _auxiliary, _change, _checks, _corresponds, _cotangent, _ModuleRecorder,
+                                    _module_measure, _node_layout, _node_positions, _rms, _structural_zeros,
+                                    _visible_rows, executed_extents, expected_quantities, fired, measured,
+                                    module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
