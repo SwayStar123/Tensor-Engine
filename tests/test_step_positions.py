@@ -169,3 +169,37 @@ def test_member_copies_are_counted_whether_explicit_or_implicit(explicit):
     assert rules["block"].step_positions is None
     with pytest.raises(DerivationError, match=r"step may move along \['slots'\]"):
         _decay(rules, TRAINER)
+
+
+def test_implicit_queries_reach_the_value_gradient_and_run():
+    g = Graph()
+    d = g.dim("d")
+    q = g.input("q", d, encoding="dense")
+    x = g.input("x", d, encoding="dense")
+    scores = g.contract(q, x, d, "scores", queries=Mono.of(slots=1))
+    p = g.softmax(scores, "weights", mask="none")
+    h = g.attend(p, g.linear(x, d, "values"), "attend")
+    derivation, rules = _render(g, h)
+    shape = Shape(dict(d=4, out=2), dict(slots=1, depth=1), {"stream": 1})
+    model = GraphModel(g, derivation, rules, shape)
+    inputs = {"q": torch.randn(2, 3, 4), "x": torch.randn(2, 2, 4)}
+    logits, tape = model(None, inputs=inputs, record=True, retain_grad=True)
+    logits[0].sum().backward()
+    terms = torch.einsum("brn,bro,bni->roi", tape["weights"][0], tape["attend"][0].grad, inputs["x"])
+    assert terms.shape[0] == 3 and terms.flatten(1).abs().sum(1).gt(0).all()
+    torch.testing.assert_close(model.params["values__0"].grad, terms.sum(0))
+    assert rules["block"].step_positions == {"batch", "slots"}
+    with pytest.raises(DerivationError, match=r"step move along \['slots'\]"):
+        _decay(rules, TRAINER)
+
+
+def test_projected_positions_are_not_the_batch_factor():
+    g = Graph()
+    d = g.dim("d")
+    g.linear(g.input("x", d, encoding="dense"), d, "body", uses=Mono.of(batch=1, seq=1))
+    g = g.along({"batch": Fraction(1), "seq": Fraction(1)}, axis="batch")
+    _, rules = _render(g, g.tensors["body"])
+    assert rules["block"].step_positions is None
+    with pytest.raises(DerivationError, match=r"step may move along \['batch'\]"):
+        _decay(rules, TRAINER, batch=2)
+    assert _decay(rules, (40, 10), batch=2) == RUN.weight_decay
