@@ -97,7 +97,7 @@ def rowRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direction :
   if ts.isEmpty then return ([], read, rests.map fun (claim, premise) => { premise, claim := some claim })
   let some ps := witnesses c { g, channel := env.ctx.channel } direction [taken] claims slot
     | throw (Rejection.mk "unattained" s!"a {direction} reading of {g.out} is not shown attained")
-  let sources := (ps.map fun premise => ({ premise } : Source)) ++
+  let sources := (ps.premises.map fun premise => ({ premise } : Source)) ++
     rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)
   pure (ts, read, sources.eraseDups.map fun s => { s with site := some (j, pass) })
 

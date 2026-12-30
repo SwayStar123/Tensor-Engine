@@ -65,15 +65,16 @@ def _root_.TensorEngine.Rules.Expr.dropOver (env : Env) (own : Own) : Expr → E
       (if overPart env own b then .none else b.dropOver env own)
   | e => e
 
-/-- There are routes, all of them in `gone`. -/
-def allGone (gone rs : List String) : Bool := !rs.isEmpty && rs.all gone.contains
+/-- There are routes, all of them known and in `gone`. -/
+def allGone (gone rs : List (Role Nat)) : Bool := !rs.isEmpty && rs.all (·.among gone)
 
 /-- `e` has routes, all of them in `gone`. -/
-def Routing.covers (rt : Routing) (gone : List String) (lets : List (String × List String)) (e : Expr) : Bool :=
+def Routing.covers (rt : Routing) (gone : List (Role Nat)) (lets : List (String × List (Role Nat))) (e : Expr) :
+    Bool :=
   allGone gone (directRoutes rt lets e)
 
 /-- Parts `i` on of an acting rule, each dropped (`none`) whose routes are all in `gone`. -/
-def dropParts (rt : Routing) (gone : List String) (lets : List (String × List String)) (init grown : List Nat)
+def dropParts (rt : Routing) (gone : List (Role Nat)) (lets : List (String × List (Role Nat))) (init grown : List Nat)
     (toInit toGrown : Option String) (i : Nat) : Parts → Parts
   | .nil => .nil
   | .cons e rest =>
@@ -82,15 +83,15 @@ def dropParts (rt : Routing) (gone : List String) (lets : List (String × List S
 
 /-- A claim read with arguments without the terms whose roles, times `mult` (what it is multiplied by), are all in
     `gone`; through a `sum`, each side times the other's roles (trusted, unproved, as `dropOver`'s). -/
-def _root_.TensorEngine.Rules.Expr.dropSlots (rt : Routing) (gone : List String)
-    (lets : List (String × List String)) (mult : List String) : Expr → Expr
+def _root_.TensorEngine.Rules.Expr.dropSlots (rt : Routing) (gone : List (Role Nat))
+    (lets : List (String × List (Role Nat))) (mult : List (Role Nat)) : Expr → Expr
   | .claim c args present =>
     let slots := claimSlots c (argRoutes rt lets args) present
     let gone? := fun i => (slots.filter (·.1 == i)).any fun (_, rs) =>
-      allGone gone (rs.flatMap fun x => mult.map (joinRoles x))
+      allGone gone (rs.flatMap fun x => mult.map x.join)
     .claim { c with terms := (c.terms.zipIdx.filter fun (_, i) => !gone? i).map (·.1) } args present
   | .sum a b =>
-    let cross := fun (e : Expr) => (directRoutes rt lets e).flatMap fun x => mult.map (joinRoles x)
+    let cross := fun (e : Expr) => (directRoutes rt lets e).flatMap fun x => mult.map x.join
     .sum (a.dropSlots rt gone lets (cross b)) (b.dropSlots rt gone lets (cross a))
   | e => e
 
@@ -98,8 +99,8 @@ def _root_.TensorEngine.Rules.Expr.dropSlots (rt : Routing) (gone : List String)
     through the positions where the rule's result is the sum of its terms (the result, a `let` body, a `cat`, an
     acting rule's parts, an emission ahead of it; a claim's terms in a `sum`, `Expr.dropSlots`): a lower replay of a
     change reads what is left, where the dropped terms are summands of it (trusted, unproved, as `dropOver`'s). -/
-def _root_.TensorEngine.Rules.Expr.dropRoles (rt : Routing) (gone : List String) :
-    List (String × List String) → Expr → Expr
+def _root_.TensorEngine.Rules.Expr.dropRoles (rt : Routing) (gone : List (Role Nat)) :
+    List (String × List (Role Nat)) → Expr → Expr
   | lets, .letE n a b => .letE n a (b.dropRoles rt gone ((n, directRoutes rt lets a) :: lets))
   | lets, .seq (.emit ch a) b =>
     .seq (if rt.covers gone lets (.emit ch a) then .none else .emit ch a) (b.dropRoles rt gone lets)
@@ -110,13 +111,13 @@ def _root_.TensorEngine.Rules.Expr.dropRoles (rt : Routing) (gone : List String)
   | lets, .acting parts init grown dec =>
     let (toInit, toGrown) := actingRoutes rt.channel dec
     .acting (dropParts rt gone lets init grown toInit toGrown 0 parts) init grown dec
-  | lets, e@(.sum ..) => e.dropSlots rt gone lets ["1"]
-  | lets, e@(.claim ..) => e.dropSlots rt gone lets ["1"]
+  | lets, e@(.sum ..) => e.dropSlots rt gone lets [{}]
+  | lets, e@(.claim ..) => e.dropSlots rt gone lets [{}]
   | _, e => e
 
 /-- Every route of `e` is known and none is in `gone`. -/
-def Expr.avoids (rt : Routing) (gone : List String) (e : Expr) : Bool :=
-  (directRoutes rt [] e).all fun r => !r.contains '?' && !gone.contains r
+def Expr.avoids (rt : Routing) (gone : List (Role Nat)) (e : Expr) : Bool :=
+  (directRoutes rt [] e).all fun r => r.known && !gone.any r.same
 
 /-- The value of `x` at the certificate's point (`none`: not along the axis). -/
 def Cert.valueAt (c : Cert) (x : Exp) : Option Rat :=
@@ -151,14 +152,14 @@ def untied (c : Cert) (tables : List String) : Option (List String) :=
     re-read from it. -/
 def lowerReplay (c : Cert) (g : GOp) (rt : Routing) (channel : String) (kept : List (Env × Expr)) (read : List String)
     (terms : List (Exp × Exp)) (eff : Effects) :
-    Option (List (Env × Expr) × List String × List (Exp × Exp) × Effects) := do
+    Option (List (Env × Expr) × List (Role Nat) × List (Exp × Exp) × Effects) := do
   guard (c.premised g.out Generated.noncancellingChange)
   let gone ← unattainedRoles c g "delta" read Option.none rt.unchanged
   guard (!gone.isEmpty)
   let rg := { rt with gains := true }
   let es := kept.map fun (env, e) => (env, e.dropRoles rg gone [])
   let table ← read.eraseDups.mapM fun cl => do
-    pure (cl, ((← attainment c g "delta" cl Option.none rt.unchanged).1.map (·.role)))
+    pure (cl, ((← attainment c g "delta" cl Option.none rt.unchanged).1.map (·.2)))
   guard (es.all fun (_, e) => Expr.avoids { rg with attained := some table } gone e)
   let [(env, e)] := es | Option.none
   let (ts', eff') ← ((pairedTerms env e).run {}).toOption
@@ -292,7 +293,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     -- a lower change replay the full reading does not attain reads its attained roles only (`lowerReplay`)
     let lowered := if lower && call.fn == "delta" && !blocked && full.isNone then
         lowerReplay c g rt channel kept read terms eff else Option.none
-    let (exprs, skip, terms, eff) : List Expr × List String × List (Exp × Exp) × Effects := match lowered with
+    let (exprs, skip, terms, eff) : List Expr × List (Role Nat) × List (Exp × Exp) × Effects := match lowered with
       | some (es, gone, ts', eff') => (es.map (·.2), gone, ts', eff')
       | Option.none => (taken, [], terms, eff)
     let read ← match lowered with
@@ -307,8 +308,8 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     let stated := unmet.isNone
     let conditions := if stated then conditions else []
     let extra := if lowered.isSome then (Generated.noncancellingChange :: conditions).eraseDups else conditions
-    let witness := (if lowered.isNone then full else (witnesses c rt call.fn exprs read Option.none skip)).bind fun ps =>
-      if stated then some (ps ++ extra) else Option.none
+    let witness := (if lowered.isNone then full else (witnesses c rt call.fn exprs read Option.none skip)).bind fun w =>
+      if stated then some (w.premises ++ extra) else Option.none
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads c.axis env e
     let used := (read ++ floor ++ depth ++ if own.averaged then [averagedReading] else []).eraseDups
     let rp : Replayed :=
@@ -318,12 +319,12 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
         -- the upper claims a lower replay reads are shown attained only on its lower conditions, as its witness
         upperOn := if blocked then Except.error "a CLT reading over blocks is an upper bound only"
           else if let some cond := unmet then Except.error s!"the lower condition {cond} is not stated" else do
-          let direct ← (directPremises c rt call.fn Option.none exprs).mapError
+          let direct ← (directWitness c rt call.fn Option.none exprs).mapError
             (s!"{·}'s reading is not shown attained")
           let claims ← read.flatMapM fun cl =>
             (attainedAt c g call.fn cl Option.none rt.unchanged skip).elim
-              (Except.error s!"{cl}'s reading is not shown attained") Except.ok
-          pure (direct ++ claims ++ extra).eraseDups,
+              (Except.error s!"{cl}'s reading is not shown attained") (Except.ok ·.premises)
+          pure (direct.premises ++ claims ++ extra).eraseDups,
         regimes,
         over := (kept.flatMap fun (env, e) => e.minimumReads.overstated env over).eraseDups,
         dropped := drops || lowered.isSome }
