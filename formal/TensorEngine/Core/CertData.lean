@@ -685,11 +685,13 @@ def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (S
 /-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
     premise the engine's Python decided is not stated, even if also listed stated, unless discharged at this use. A
     rule's own premise (its `Rules.statedReading`) the engine states on the parameters whose readings rest on it
-    (`certificate._premise_lines`), not at the op reading it: stated for any op suffices. -/
+    (`certificate._premise_lines`): an op with a parameter needs it stated for itself, one without (a gradient path's
+    or a score's replay) stated for some op. -/
 def unstated (c : Cert) (op : Nat) (rests : List (String × String)) : Option Rejection :=
   let out := ((c.ops[op]?).map (·.out)).getD ""
+  let parameterless := (c.ops[op]?).all (·.param.isNone)
   let held := fun (claim premise : String) =>
-    c.statedFor out premise || claim == Rules.statedReading premise && c.statedAny premise
+    c.statedFor out premise || parameterless && claim == Rules.statedReading premise && c.statedAny premise
   let missing := rests.find? fun (claim, premise) => !held claim premise || (c.decided.lookup premise).isSome
   missing.map fun (claim, premise) =>
     match c.decided.lookup premise with

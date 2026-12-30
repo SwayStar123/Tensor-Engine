@@ -96,7 +96,7 @@ inductive Expr
   -- at init only. The premises are no exponent: `Core/Attained.lean`'s `helperClaims` reads them for the checker
   | under (premises : List String) (over : Expr) (initOnly : Bool) (e : Expr)
   -- `rulelang.OnTestedInput`: `e`, an update of structure `how` acting on its tested input over `fanIn` (`positions`),
-  -- resting on what `rules.tested_use_stated` names (`testedUseStated`; `routed`: a routed member's positions)
+  -- resting on what `rules.tested_use_stated` names (`Core.Linear.testedUsePremises`; `routed`: a routed member's positions)
   | testedUse (how : Str) (fanIn positions : Expr) (routed : Cond) (e : Expr)
 
 /-- A claim's named arguments, in order. -/

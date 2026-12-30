@@ -550,7 +550,6 @@ class RuleSet:
                             | {n.claim for n in nodes if isinstance(n, Scale)}))
 
 
-
 # an input's gradient ``G`` summed over the copies of the axes the input is broadcast along, as its arithmetic
 # accumulation does: the common term at training's gradient scale, the noise term at init (`semantics.pullback`); a
 # rule set of its own (its backward, read at each input) so its arms are recorded and gated as the primitives' are
