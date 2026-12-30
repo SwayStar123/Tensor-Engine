@@ -182,9 +182,22 @@ theorem shared_param (h : Closed c p s) (hg : g ∈ c.ops) (hb : block c g.out =
       exact shared_col W hq k l ((List.getElem?_eq_some_iff.mp he).1.trans_le (Nat.le_add_right ..))
         (fun h => absurd he h) i
     · rfl
+  have hblk : p.blockAt μ (view W k) q = p.blockAt μ (view W l) q := by
+    funext r i j
+    unfold Prog.blockAt
+    split
+    · rename_i hb
+      exact congrFun (congrFun (shared_draw W hq k l (fun hn => absurd (by
+        rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hb.2.2.2).1]
+        exact hb.2.2.2) hn) hb.2.2.1) ⟨i, hb.1⟩) ⟨j, hb.2.1⟩
+    · rfl
+  have hbo : p.blockOf μ (view W k) q = p.blockOf μ (view W l) q := by
+    funext xs
+    unfold Prog.blockOf
+    split <;> simp only [hblk]
   unfold paramAt
-  dsimp only [q] at hsq hv hcol
-  simp only [hsq,hv,hr,hcol]
+  dsimp only [q] at hsq hv hcol hbo
+  simp only [hsq,hv,hr,hcol,hbo]
 
 /-- The projection at an arbitrary layer may be used for a shared row. -/
 def Same (c : Cert) (u : String) (k l : ℕ) := k = l ∨ block c u = none
