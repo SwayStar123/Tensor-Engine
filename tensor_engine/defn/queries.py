@@ -153,7 +153,7 @@ def base_value(y, op, bases, floored):
         c = exact_second_moment(y.fn)
         if c is None or bases[i] is None or not _symmetric(op.inputs[i].producer):
             return None
-        return bases[i].scaled(math.sqrt(c))._replace(centred=frozenset(), mean_over=frozenset())
+        return bases[i].scaled(math.sqrt(c), factor_square=c)._replace(centred=frozenset(), mean_over=frozenset())
     r = radial(y)
     if r is None or r.centred or op.param is not None and not unit_start(op):
         return None

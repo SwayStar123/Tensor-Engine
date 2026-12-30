@@ -27,10 +27,11 @@ def transfer(x):
     # with ||grad D||_2 = O(n^-1/2) on HOMOGENEOUS_ROW_MOMENTS, not an orthogonal projection.
     bound = r.Flag("floor_bound")
     divisor = r.If(bound, r.ONE_, x.value)
-    value = r.Do(r.Regime(x.value.index, "input", False, divisor=True), r.If(bound, x.value, r.ONE_))
-    change = r.If(r.Absent(x.change), r.NOTHING, r.Saturate(r.Sub(x.change, divisor), r.ONE_))
     law = NONZERO_NORM_ROWS, HOMOGENEOUS_ROW_MOMENTS
-    return Transfer(r.Under(law, value, attained=True), r.Under(law, change, attained=False),
+    value = r.Do(r.Regime(x.value.index, "input", False, divisor=True),
+                 r.Under(law, r.If(bound, x.value, r.ONE_), attained=True))
+    change = r.If(r.Absent(x.change), r.NOTHING, r.Saturate(r.Sub(x.change, divisor), r.ONE_))
+    return Transfer(value, r.Under(law, change, attained=False),
                     lambda g: x.pull(r.Under(law, r.Sub(g, divisor), attained=True)), law)
 
 
@@ -80,8 +81,8 @@ def cuts(out):
             if node in owners:
                 for a in node.operands:
                     if not isinstance(a, (term.Input, term.Const)):
-                        require(owners.setdefault(a, owners[node]) is owners[node], out,
-                                "a shared statistic binding across row cuts")
+                        if owners.setdefault(a, owners[node]) is not owners[node]:
+                            return {}  # keep ordinary composition, never duplicate a shared statistic
     return found
 
 
@@ -152,8 +153,22 @@ class Ratio:
 
 def threshold(power, eps, base):
     """Transport a declared RMS bound to the exact moment threshold (Row.bound_sound)."""
-    if core.available() and base is not None and math.isfinite(base.value) and math.isfinite(eps):
+    from .. import certified as rounding
+    if not core.available() or base is None or not math.isfinite(base.value) or not math.isfinite(eps):
+        return None
+    if base.square is None:
         return _threshold(power, Fraction(eps), Fraction(base.value), base.side)
+    # Apply Jensen in units of the declared RMS. Never square a rounded radical.
+    if base.square > 0:
+        scale = rounding.exact_product([(base.square, Fraction(power, 2))])
+        if scale is not None:
+            return _threshold(power, Fraction(eps) / scale, Fraction(1), base.side)
+        # For an irrational scale only use outward evidence, never equality.
+        if base.side in (AT_MOST, EXACT):
+            high = rounding.bound([(base.square, Fraction(1, 2))], up=True)
+            if math.isfinite(high):
+                return _threshold(power, Fraction(eps), Fraction(high), AT_MOST)
+    return None
 
 
 @lru_cache(maxsize=4096)

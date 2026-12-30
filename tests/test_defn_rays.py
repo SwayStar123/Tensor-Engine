@@ -281,17 +281,44 @@ def test_composed_literal_product_keeps_its_side_of_the_floor():
     g, source, _ = _problem()
     h = g.scale(g.scale(source, Mono(), "first", base_factor=1.1), Mono(), "second", base_factor=2.7)
     gain = g.gain(h, "gain", ())
-    assert declared_base(gain).value == Fraction(1.1) * Fraction(2.7)
+    assert declared_base(gain).square == (Fraction(1.1) * Fraction(2.7)) ** 2
     y = g.norm(gain, "probe", gain=False, eps=8.820900000000004)
     assert floor_bound(y.producer)
     _coefficients(g, y)
+
+
+def test_exact_activation_moment_survives_scaling():
+    from fractions import Fraction
+    from tensor_engine import Mono
+    from tensor_engine.primitives.base import declared_base, floor_bound
+
+    g, source, _ = _problem()
+    h = g.scale(g.act(source, "relu"), Mono(), "scale", base_factor=.3)
+    gain = g.gain(h, "gain", ())
+    assert declared_base(gain).square == Fraction(.3)**2 / 2
+    y = g.norm(gain, "probe", gain=False, eps=.045)
+    assert floor_bound(y.producer)
+    _coefficients(g, y)
+
+
+def test_quadratic_composition_keeps_a_shared_statistic():
+    def solve(shared):
+        g, h, x = _problem()
+        def square():
+            return red("mean", x.labels[2:], co("mul", x, x))
+        m = square()
+        def ratio(stat, eps):
+            return co("mul", x, co("rsqrt", co("add", stat, c(eps))))
+        y = co("add", ratio(m, .25), ratio(m if shared else square(), .5))
+        return _coefficients(g, g.define(t.Defn(y), [h], "probe"))
+    assert solve(True) == solve(False)
 
 
 def test_overlapping_cuts_require_shared_statistic_storage():
     g, source, x = _problem()
     m = red("mean", x.labels[2:], co("abs", x))
     ratios = [co("div", x, co("add", m, c(e))) for e in (.25, .5)]
-    with pytest.raises(DerivationError, match="shared statistic binding"):
+    with pytest.raises(DerivationError, match="certified nonzero denominator and inverse moments"):
         g.define(t.Defn(co("add", *ratios)), (source,), "overlap")
 
 

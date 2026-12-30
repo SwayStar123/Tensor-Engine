@@ -653,7 +653,8 @@ class Symbolic:
         return v + Mono.of(**{axis: 1})
 
     def _orders(self, program):
-        """Generate the roles of explicitly stated arithmetic roots, including both branches of a minimum."""
+        """A declared order applies to every branch of an arithmetic root.
+        Union roles across choices and caps; identical roles need the same premises only once."""
         from .. import rulelang as r
 
         @cache
@@ -680,6 +681,8 @@ class Symbolic:
         entries = {}
         for direction, roots in program.roots():
             for i, root in enumerate(roots):
+                while isinstance(root, r.Do):
+                    root = root.then
                 if not isinstance(root, r.Under) or root.attained is None:
                     continue
                 status = ("exact: given " + "; ".join(p.name for p in root.stated) if root.attained else

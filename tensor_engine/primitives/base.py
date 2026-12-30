@@ -2471,15 +2471,25 @@ class Base(NamedTuple):
     them keeps all but one entry's share of the moment. ``mean_over``: dims over which the entries' mean has an RMS
     bounded like the value too (exact copies along them, and stream updates that keep that mean's moment,
     `defn.retention`)."""
-    value: float | Fraction
+    value: float
     side: str
     lower: float | None = None
     centred: frozenset = frozenset()
     mean_over: frozenset = frozenset()
     premises: frozenset = frozenset()       # what ``lower`` rests on
 
-    def scaled(self, factor: float) -> "Base":
-        return self._replace(value=factor * self.value, lower=None if self.lower is None else factor * self.lower)
+    # Exact square when the RMS itself has rounded (a radical, or a chain of declared multipliers).
+    square: Fraction | None = None
+
+    def scaled(self, factor: float, *, factor_square=None) -> "Base":
+        value = factor * self.value
+        square = None
+        if math.isfinite(value):
+            before = self.square if self.square is not None else Fraction(self.value) ** 2
+            exact = before * (Fraction(factor) ** 2 if factor_square is None else factor_square)
+            if exact != Fraction(value) ** 2:
+                square = exact
+        return self._replace(value=value, square=square, lower=None if self.lower is None else factor * self.lower)
 
     def premised(self) -> "Base | None":
         """Its reading under its premises. `AT_MOST` or `PREMISED`: its ``lower`` as `AT_LEAST`, resting on its
@@ -2545,17 +2555,7 @@ def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
 
             def value(bases):
                 found = rule.base_value(op, bases, graph)
-                if found is None:
-                    return None
-                factor = abs(op.attrs.get("base_factor", 1.0))
-                if factor == 1:
-                    return found
-                # Preserve the product of declared binary literals. A rounded
-                # intermediate can switch the branch of a later divisor.
-                result = found.scaled(factor)
-                if math.isfinite(factor) and math.isfinite(result.value):
-                    result = result._replace(value=Fraction(found.value) * Fraction(factor))
-                return result
+                return None if found is None else found.scaled(abs(op.attrs.get("base_factor", 1.0)))
             found = value([plain[x] for x in op.inputs])
             plain[pending.pop()] = None if found is None or found.side == PREMISED else found
             reading = None if found is None else found.premised()
