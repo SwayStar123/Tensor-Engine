@@ -51,10 +51,11 @@ ROOT = str(read_stamp.REPO) + os.sep
 SELF = ("tests/map_mode.py", "tests/read_stamp.py")     # the recorders: never a reader
 FORKED = "*"
 TOOL = sys.monitoring.COVERAGE_ID
-_stack: list[tuple[str, dict[int, CodeType]]] = []      # (bucket, the code it ran): the innermost records
-_codes: dict[int, CodeType] = {}        # the innermost bucket's code
+Code = tuple[str, str, int]     # a code object's file, ``co_qualname`` and first line (never ``id``: an audit event)
+_stack: list[tuple[str, set[Code]]] = []        # (bucket, the code it ran): the innermost records
+_codes: set[Code] = set()               # the innermost bucket's code
 _watching = False                       # whether the innermost bucket is a unit's or a fixture's
-_lazy: dict[int, CodeType] = {}         # code run by an import inside a unit or fixture: import code too
+_lazy: set[Code] = set()                # code run by an import inside a unit or fixture: import code too
 _files: dict[str, set[str]] = {}        # "unit:<unit>" / "fixture:<id>": dependencies (`premerge.dependency`)
 _users: dict[str, set[str]] = {}        # fixture id: the units using it
 _carriers: set[str] = set()             # the fixtures whose value can hold state
@@ -155,9 +156,10 @@ def _importing(frame) -> bool:
 
 
 def _ran(code: CodeType) -> None:
-    _codes[id(code)] = code
+    key = (code.co_filename, code.co_qualname, code.co_firstlineno)
+    _codes.add(key)
     if _watching and _importing(sys._getframe(2)):
-        _lazy[id(code)] = code
+        _lazy.add(key)
         if code.co_name == "<module>":
             sys.monitoring.restart_events()     # what it runs records again, as import code
 
@@ -186,7 +188,7 @@ def _push(bucket: str) -> None:
         _files.setdefault(bucket, set())
         linecache.clearcache()
     _counts.append(_tally())
-    _stack.append((bucket, {}))
+    _stack.append((bucket, set()))
     _codes = _stack[-1][1]
     _watching = bucket != "import"
     sys.monitoring.restart_events()
@@ -195,7 +197,7 @@ def _push(bucket: str) -> None:
 def _pop() -> None:
     global _codes, _watching
     bucket, codes = _stack.pop()
-    _codes = _stack[-1][1] if _stack else {}
+    _codes = _stack[-1][1] if _stack else set()
     _watching = bool(_stack) and _stack[-1][0] != "import"
     sys.monitoring.restart_events()
     before = _counts.pop()
@@ -211,9 +213,8 @@ def _pop() -> None:
     _lazy.clear()
 
 
-def _keys(codes: dict[int, CodeType]) -> set[str]:
-    return {key for code in codes.values()
-            if (key := _dependency(code.co_filename, code.co_qualname, code.co_firstlineno))}
+def _keys(codes: set[Code]) -> set[str]:
+    return {key for code in codes if (key := _dependency(*code))}
 
 
 def _tally() -> dict[int, tuple[int, int]]:
