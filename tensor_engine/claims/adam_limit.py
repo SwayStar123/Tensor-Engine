@@ -367,9 +367,9 @@ ADAM_EPS0_ONE_STEP_LIMIT = Claim(
                "converges in probability to its expectation over the limit row (`trainQ` on `sgU`, `sgZ`); (3)–(4) the "
                "same for iid N(0, 1) weights and zero moments (`netLawD 2`); (5) f*_0 = 0; (6) f*_t = E[v*_t act(h2*_t)]. "
                "Witness: tanh with the logistic loss, every η, β₁ ≠ 1, β₂ ≠ 1. Not covered: T ≥ 2 (the ε = 0 update of "
-               "a history of length ≥ 2 is not of product form; an a.e. version of `Outer.outer_lln` / `OuterClose` is "
-               "missing); other ℓ' with ℓ'(0) = 0 (`adam_eps0_degenerate_no_limit`: ℓ' = id has no limit, ℓ' ≡ 0 "
-               "converges)."),
+               "a history of length ≥ 2 is not of product form; an a.e. version of `Outer.outer_lln` / "
+               "`InProb.close_outer` is missing); other ℓ' with ℓ'(0) = 0 (`adam_eps0_degenerate_no_limit`: ℓ' = id "
+               "has no limit, ℓ' ≡ 0 converges)."),
     terms=(),
     lean_identity="""
 (∀ (c : Programs.AdamMlp.Cfg), Programs.AdamMlp.SgReg c →

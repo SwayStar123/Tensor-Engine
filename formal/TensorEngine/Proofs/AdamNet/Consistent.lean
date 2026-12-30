@@ -8,7 +8,8 @@
    function from the limit of the program whose earlier functions are already defined (`star_fam`, from
    `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). Its kernel Q_t = `oQ` is `Outer.Regular` (`oQ_regular`). -/
 import TensorEngine.Proofs.AdamNet.IdealPW
-import TensorEngine.Proofs.Programs.Adam.OuterClose
+import TensorEngine.Proofs.Programs.InProb.Outer
+import TensorEngine.Proofs.Programs.Outer.Regular
 import TensorEngine.Proofs.Programs.Adam.OuterRec
 import TensorEngine.Proofs.Programs.Adam.ThetaCongr
 
@@ -24,6 +25,33 @@ open Limits (PseudoLipschitz)
 /-! ### The outer kernel is regular -/
 
 section Kernel
+
+lemma norm_prod_le {t D : ℕ} (a b : Fin t → Fin D) (u u' w w' : Fin D → ℝ) :
+    ‖(fun s => u (a s) * w (b s)) - (fun s => u' (a s) * w' (b s))‖ ≤ ‖u - u'‖ * ‖w‖ + ‖u'‖ * ‖w - w'‖ := by
+  have h1 := Outer.norm_prod_sub_le a b u u' w
+  have h2 := Outer.norm_prod_sub_le' a b u' w w'
+  have h3 := norm_sub_le_norm_sub_add_norm_sub (fun s => u (a s) * w (b s)) (fun s => u' (a s) * w (b s))
+    (fun s => u' (a s) * w' (b s))
+  linarith
+
+lemma adam_lipT {t D : ℕ} (U : (Fin t → ℝ) → ℝ) {BU LU : ℝ} (hLU : 0 ≤ LU) (hBU : 0 ≤ BU)
+    (hUB : ∀ x, |U x| ≤ BU) (hUL : ∀ x y, |U x - U y| ≤ LU * ‖x - y‖) (a b : Fin t → Fin D) (cc : Fin D) :
+    InProb.OuterLipT (fun u w => U (fun s => u (a s) * w (b s)) * w cc) LU BU := by
+  intro u u' w w'
+  have hwc : |w cc| ≤ ‖w‖ := by rw [← Real.norm_eq_abs]; exact norm_le_pi_norm w cc
+  have hdc : |w cc - w' cc| ≤ ‖w - w'‖ := by
+    rw [← Real.norm_eq_abs, ← Pi.sub_apply]; exact norm_le_pi_norm (w - w') cc
+  have hsplit : U (fun s => u (a s) * w (b s)) * w cc - U (fun s => u' (a s) * w' (b s)) * w' cc
+      = (U (fun s => u (a s) * w (b s)) - U (fun s => u' (a s) * w' (b s))) * w cc
+        + U (fun s => u' (a s) * w' (b s)) * (w cc - w' cc) := by ring
+  have h1 := (hUL _ _).trans (mul_le_mul_of_nonneg_left (norm_prod_le a b u u' w w') hLU)
+  rw [hsplit]
+  refine (abs_add_le _ _).trans ?_
+  rw [abs_mul, abs_mul]
+  have hn := norm_nonneg w
+  calc _ ≤ LU * (‖u - u'‖ * ‖w‖ + ‖u'‖ * ‖w - w'‖) * ‖w‖ + BU * ‖w - w'‖ :=
+        add_le_add (mul_le_mul h1 hwc (abs_nonneg _) (by positivity)) (mul_le_mul (hUB _) hdc (abs_nonneg _) hBU)
+    _ = _ := by ring
 
 /-- The accumulated Adam update of an entry whose step-r gradient is Σ_p g (r, p), g flattened by `finProdFinEquiv`. -/
 def accSum (c : AdamMlp.Cfg) (t P : ℕ) (g : Fin (t * P) → ℝ) : ℝ :=
@@ -77,7 +105,7 @@ theorem oQ_regular (hreg : net.RegPW) (k : Mat) (t : ℕ) :
       (fun s => u (Fin.castAdd 1 (Fin.castAdd (t * net.oP k) s)) * w (Fin.castAdd 1 (Fin.natAdd (t * net.oP k) s))) *
         w (iC t (net.oP k)) := rfl
   rw [e]
-  exact ⟨⟨L, B, hL0, hB0, AdamMlp.adam_lipT _ hL0 hB0 hB hL _ _ _⟩,
+  exact ⟨⟨L, B, hL0, hB0, adam_lipT _ hL0 hB0 hB hL _ _ _⟩,
     ⟨B, L, hL0, Outer.elementwise_form_regular _ hL0 hB hL _ _ _⟩⟩
 
 end Net

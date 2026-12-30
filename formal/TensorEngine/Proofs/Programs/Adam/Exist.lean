@@ -75,4 +75,8 @@ theorem outerPL_star (hc : RegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dac
   rec_outerPL _ _ (fun _ _ hF hG t => Fform_pl ⟨hc, he, hde, hF, hG⟩ T t)
     (fun _ _ hF hG t => Gform_pl ⟨hc, he, hde, hF, hG⟩ T t)
 
+/-- `outerPL_star` for a Lipschitz act' (the step-free expression). -/
+theorem Reg.outerPL_star (hc : Reg c) (T : ℕ) : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) :=
+  AdamMlp.outerPL_star hc.regA (lipWF_fnE hc.dact).wf (fun _ => rfl) T
+
 end TensorEngine.Programs.AdamMlp
