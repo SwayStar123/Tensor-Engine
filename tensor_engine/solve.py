@@ -1620,12 +1620,12 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
     scratch.deviations = ctx.deviations
     uses = _param_uses(graph, _backward(graph, acts, scales, scratch, symmetry=symmetry, withheld=edges)[0], acts,
                        scales, scratch, seen)
-    failed = _unsound(graph, scratch.violations, ctx.assumptions, scratch.param_reads, scratch)
+    for op in indexed:
+        uses.get(op.param.name, {}).pop(op.output.name, None)
+    failed = scratch.restricted_failures(ctx, uses)
     for name in full:
         if ("param", name) in failed:
             uses.pop(name, None)
-    for op in indexed:
-        uses.get(op.param.name, {}).pop(op.output.name, None)
     proven = {name: mono_max(by.values()) if by else None for name, by in uses.items()}
     return {name: proven.get(name) for name, g in full.items() if proven.get(name) != g}
 
@@ -1704,18 +1704,20 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
                 return False
         return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
     own = _param_uses(graph, attained, acts, scales, scratch, seen, lower=Lowering(typing, paths.typed_uses))
-    failed = _unsound(graph, scratch.violations, ctx.assumptions, {u for by in own.values() for u in by},
-                      scratch)
+    counted = cut - paths.typed_uses
+    for by in own.values():
+        for use in list(by):
+            if use in counted:
+                del by[use]
+    failed = scratch.restricted_failures(ctx, own)
     for name in uses:
         if ("param", name) in failed:
             own.pop(name, None)
     for t in grad:
         if ("grad", t.name) in failed:
             attained[t] = None
-    counted = cut - paths.typed_uses
     params = {name for name, by in uses.items()
-              if not reaches(mono_max(v for u, v in own.get(name, {}).items() if u not in counted),
-                             mono_max(by.values()))}
+              if not reaches(mono_max(own.get(name, {}).values()), mono_max(by.values()))}
     tensors = {t for t in graph.tensors.values() if not reaches(attained.get(t), grad.get(t))}
     return set(weak) | params, set(unattained) | tensors
 
@@ -7820,7 +7822,14 @@ class _EvalContext(_Channels):
         self.forward_failures: list[Violation] = []
         self.edges: set[tuple[int, int]] = set()
         self.shortcuts: set[tuple[str, str]] = set()
+        self.copy_reads: set[str] = set()
         self.layer_failures: dict[tuple[str, str], tuple] = {}
+
+    def restricted_failures(self, source, uses):
+        """A re-run on the same activations inherits their failures, not the original cotangents'."""
+        failures = [v for v in source.violations if v.rule and v.quantity in ("forward", "delta")]
+        failures.extend(self.violations)
+        return _unsound(self.graph, failures, self.assumptions, {u for by in uses.values() for u in by}, self)
 
     def domain_key(self, op, xs, p):
         return (op, exact_key(xs), rule_memo.param_key(p), id(self.assumptions), self.deviation_axis, self.tied)
@@ -8889,11 +8898,12 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         fallback.deviations = ctx.deviations
         alternate = _backward(graph, acts, scales, fallback)[0]
         # Only null parameters take this gradient. Other uses are consulted for reach, not their scales.
-        uses.update(_param_uses(graph, alternate, acts, scales, fallback, seen, null))
+        retained = _param_uses(graph, alternate, acts, scales, fallback, seen, null)
+        uses.update(retained)
         ctx.param_reads.update(fallback.param_reads)
         for why in fallback.unsettled:
             ctx.unsettle(why)
-        failed = _unsound(graph, fallback.violations, assumptions, fallback.param_reads, fallback)
+        failed = fallback.restricted_failures(ctx, retained)
         alternate_failures = {key: vs for key, vs in failed.items() if key[0] == "param"}
         for name in sorted(missing):
             tensor = graph.tensors[name]
@@ -10274,6 +10284,8 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
             if param_live and (parameter_uses is None or out in parameter_uses):
                 param[op.param.name] = (param.get(op.param.name, 0) | mask.get(("param", op.param.name), 0)
                                         | mask.get(("param_activation", out), 0) | grad.get(out, 0) | acts)
+            if trained and sweep is not None and out in sweep.copy_reads:
+                acts |= change.get(out, 0)
             for i, (t, cut) in enumerate(zip(op.inputs, cuts)):
                 if not cut and (sweep is None or (id(op), i) in sweep.edges):
                     grad[t.name] = (grad.get(t.name, 0) | mask.get(("grad", t.name), 0) | grad.get(out, 0)
@@ -11243,6 +11255,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                 return (_largest([_consume(on, op, xs, p, "backward", rules.backward, g, p, factor, ctx.assumptions,
                                            activations=fwd) for xs in corners]),
                         [{} for _ in op.inputs])
+            on.copy_reads.add(op.output.name)
             out = {a: centered[(op.output, a)] for a in axes(op.output)}
             found = [_consume(on, op, xs, p, "backward", rules.copy_backward, g, p, factor, ctx.assumptions,
                               ctx.numeric_scales, symmetry.at(op, fwd[op.output], out), activations=fwd)

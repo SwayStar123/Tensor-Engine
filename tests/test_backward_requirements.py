@@ -196,7 +196,7 @@ def test_broken_symmetry_only_reads_the_parameter_activations_it_keeps(monkeypat
     a, b, c = (graph.input(name, d, encoding="dense") for name in "abc")
     live = graph.linear(a, d, "shared")
     hidden = graph.linear(b, d, "other", shared="shared")
-    null = graph.linear(c, d, "null")
+    null = graph.linear(graph.act(c, "identity", "source"), d, "null")
     gate = graph.act(live, "tanh", "gate")
     graph.loss(graph.add(gate, hidden), MSE)
     graph.loss(graph.act(null, "tanh", "null_gate"), MSE)
@@ -210,6 +210,7 @@ def test_broken_symmetry_only_reads_the_parameter_activations_it_keeps(monkeypat
             acts = acts | {live: Mono.of(width=1), null: Mono.of(width=1)}
         grad, centered = backward(graph, acts, *args, **kwargs)
         if symmetry is not None:
+            args[1].violations.append(solve.Violation("source", "delta", "unsupported activation", Mono.of(width=1)))
             grad[hidden] = grad[null] = None
         return grad, centered
 
@@ -222,8 +223,9 @@ def test_broken_symmetry_only_reads_the_parameter_activations_it_keeps(monkeypat
     assert d.params["null"].grad is not None
     assert ("other" in d.gradient_uses) == (scale == GradientScale.INIT)
     assert ("param", "shared") not in d.unsound
-    failed, = d.unsound["param", "null"]
-    assert failed.tensor == "null_gate" and failed in solve._entered_violations(graph, d, "null")
+    failed = {v.tensor: v for v in d.unsound["param", "null"]}
+    assert ("source" in failed) == (scale == GradientScale.TRAINING)
+    assert failed["null_gate"] in solve._entered_violations(graph, d, "null")
 
 
 def test_a_failed_cut_vjp_cannot_reach_a_siblings_live_input(monkeypatch):
@@ -240,23 +242,30 @@ def test_a_failed_cut_vjp_cannot_reach_a_siblings_live_input(monkeypatch):
     assert ("param", "weight") not in solve._unsound(graph, [v], Assumptions(), graph.params)
 
 
-def test_one_tensor_supplies_one_box_coordinate_to_both_rules(monkeypatch):
+@pytest.mark.parametrize("shared", [True, False])
+def test_one_tensor_supplies_one_box_coordinate_to_both_rules(monkeypatch, shared):
     from tensor_engine import primitives, rulelang as r
 
     graph = Graph()
     x = graph.input("x", graph.dim("d"), encoding="dense")
-    joined = graph.concat([x, x], (graph.dim("joined"),), "join")
+    y = x if shared else graph.input("y", x.dims, encoding="dense")
+    joined = graph.concat([x, y], (graph.dim("joined"),), "join")
     graph.loss(joined, MSE)
     primitive = primitives.of(joined.producer)
     rs = primitive.rule_set
     equal = r.Require(r.Input(0), "repeated operand", bound=r.Input(1))
     monkeypatch.setattr(primitive, "rule_set", replace(rs, forward=r.Do(equal, rs.forward)))
-    a = Assumptions()
+    a = Assumptions(gradient_scale=GradientScale.INIT)
     seed = solve._EvalContext(graph, a, {})
-    seed.low[x] = Mono.of(width=-1)
+    seed.low[x] = seed.low[y] = Mono.of(width=-1)
+    seed.fell = {}
     ctx, acts, _, _ = solve._sweep(graph, {}, a, {}, like=seed)
+    # Independent lowerings of the RHS fail. With the shared input, both occurrences move together.
+    assert ("y" in ctx.fell) == (not shared) and "x" not in ctx.fell
+    ctx.fell.clear()
     solve._backward(graph, acts, {}, ctx)
-    assert not ctx.violations and not any("repeated operand" in issue for issue in ctx.issues)
+    assert ("y" in ctx.fell) == (not shared) and "x" not in ctx.fell
+    assert not ctx.violations and any("no interior requirement bound" in issue for issue in ctx.issues)
 
 
 def test_joint_requirement_is_not_pruned_by_a_constant_vjp(monkeypatch):
@@ -381,3 +390,19 @@ def test_restricted_gradient_inherits_a_failure_through_a_cone_shortcut(monkeypa
     assert ctx.shortcuts and not cone.reads.intersection(ctx.edges)
     failed = solve._unsound(graph, ctx.violations, ctx.assumptions, graph.params, ctx)
     assert ("param", "weight") in failed
+
+def test_copy_vjp_reads_its_own_change_only_at_training_scale():
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.input("x", d, encoding="dense")
+    y = graph.act(x, "tanh", "y")
+    graph.loss(y, MSE)
+    failure = solve.Violation("y", "delta", "invalid change", Mono.of(width=1))
+    for scale in (GradientScale.TRAINING, GradientScale.INIT):
+        a = Assumptions(gradient_scale=scale)
+        ctx = solve._EvalContext(graph, a, {})
+        ctx.edges.add((id(y.producer), 0))
+        assert ("grad", "x") not in solve._unsound(graph, [failure], a, (), ctx)
+        ctx.copy_reads.add("y")
+        affected = solve._unsound(graph, [failure], a, (), ctx)
+        assert (("grad", "x") in affected) == (scale == GradientScale.TRAINING)
