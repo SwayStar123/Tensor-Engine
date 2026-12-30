@@ -4276,6 +4276,8 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     if read is None:
         return names
     sizes, regimes, readings = read
+    if names and isinstance(other, Derivation):
+        _state_consumer_sums(other, report=d, names=names)
     loose = [name for name in names if sizes[name] is not None and any(
         reading.upper or not sizes[name].le(reading.gradient) for reading in readings[name])]
     d.stated = regimes.added_to(d.stated)     # every parameter a reading sizes rests on its regimes
@@ -4563,6 +4565,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         trained = other
         peaked = [name for name, r in d.params.items()
                   if r.mu is not None and r.grad is not None and optimizer.sized_by_peak(r.param, r.geometry)]
+        _state_consumer_sums(trained, report=d, names=peaked)
         d.param_stated = backward_regimes_at(graph, d.assumptions, d.scales, GradientScale.TRAINING,
                                              peaked).merged(d.param_stated)
         premised = _premised_gradients(d)
@@ -5018,23 +5021,27 @@ def _state_one_sided_gradients(d: Derivation, optimizer, geometry) -> None:
         d.param_stated[name] = d.param_stated.get(name, ()) + (stated,)
 
 
-def _state_consumer_sums(d: Derivation) -> None:
+def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, names=None) -> None:
     """State `consumer_sum_noncancellation` on the parameters upstream of each tensor whose gradient sums several
     contributions (`_backward_sweep` reads their largest) where no witness shows the sum attained: one contribution's
     witnessed part (`bound_types.typed_run`, on an attained edge of an attained gradient) strictly above the others on
-    every axis either grows on (`consumer_dominates`, `noncancel_strict_dominance`). Keep the init independence
+    every graph axis (`consumer_dominates`, `noncancel_strict_dominance`). Keep the init independence
     charge, but a fresh parameter alone proves neither an odd pullback nor conditioning on the other parts."""
+    target = d if report is None else report
+    owners = d.params.keys() if names is None else d.params.keys() & set(names)
+    if not owners:
+        return
     graph, a = d.graph, d.assumptions
     init = a.gradient_scale == GradientScale.INIT
     scale = (lambda t: d.forward[t.name]) if init else (lambda t: d.trained(t.name))
     dead = signed_reads.cancelled(graph).tensors
     parameterized = set()  # only presence forward; charge all joins of a premise in one reverse walk
-    axes = graph.scaling_axes | (d.source.scaling_axes if d.source is not None else set())
+    axes = graph.scaling_axes | (target.source.scaling_axes if target.source is not None else set())
     zero = {name for name in graph.params if _zero_init(d.scales.get(name))}
     unattained, cut = _unattained(graph, zero, a), unattained_paths(graph, a, zero).edges
     found: dict[Tensor, list[tuple[Op, Mono, Mono | None]]] = {}
     for op in graph.ops:
-        if (op.param is not None and op.param.name in d.params) or any(t in parameterized for t in op.inputs):
+        if (op.param is not None and op.param.name in owners) or any(t in parameterized for t in op.inputs):
             parameterized.add(op.output)
         g = d.grad.get(op.output.name)
         if g is None:
@@ -5052,7 +5059,6 @@ def _state_consumer_sums(d: Derivation) -> None:
                 continue
             lo = typed.lo.get(i) if attained and (id(op), i) not in cut else None
             found.setdefault(t, []).append((op, gx, mono_max(lo) if lo else None))
-    structure = _init_structure(graph, {name for name, s in d.scales.items() if s.sigma is None}, a) if init else None
 
     def witness(parts) -> str | None:
         """Only dominance discharges the sum. Freshness still incurs the backward-independence premise."""
@@ -5068,17 +5074,21 @@ def _state_consumer_sums(d: Derivation) -> None:
                 return "dominance"
         if not init:
             return None
+        structure = unattained.structure()
         fresh = [op.param.name for op, _, _ in parts
                  if op.param is not None and op.param.name in structure.flip_sources(op)]
         return "fresh" if len(fresh) >= len(parts) - 1 and len(set(fresh)) == len(fresh) else None
 
     def charge(stated: Stated, tensors) -> None:
-        d.stated += (stated,) if stated not in d.stated else ()
-        for name in sorted(upstream_params([graph.tensors[t] for t in tensors]) & d.params.keys()):
-            # Rehashing the full list of sites for every owner is quadratic.
-            held = d.param_stated.get(name, ())
+        # Share even the object identity across scale evaluations: comparing the same
+        # site tuple separately at each owner is quadratic.
+        stated = next((s for s in target.stated if s == stated), stated)
+        if stated not in target.stated:
+            target.stated += (stated,)
+        for name in sorted(upstream_params([graph.tensors[t] for t in tensors]) & owners):
+            held = target.param_stated.get(name, ())
             if stated not in held:
-                d.param_stated[name] = (*held, stated)
+                target.param_stated[name] = (*held, stated)
     how = {t.name: (witness(parts) if d.adjusted_consumers is not None and t.name not in d.adjusted_consumers else None)
            for t, parts in found.items() if len(parts) > 1 and t in parameterized}
     if fresh := [t for t, w in how.items() if w == "fresh"]:

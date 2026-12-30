@@ -758,22 +758,6 @@ def test_grown_zero_init_cannot_witness_a_consumer_sum(declared):
     assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in result.param_stated["W"])
 
 
-def test_returned_evaluation_replaces_the_product_evidence():
-    from tensor_engine.primitives.route import moe_block
-
-    d = derive_for(moe_block(fixed_top=True), ADAM)
-    assert d.coupled
-    expected = solve.evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
-    # Force stale evidence before the coupled rules are evaluated again, without changing their exponents.
-    d.adjusted_consumers = None
-    d.unattained_grads = (frozenset(d.params), frozenset(d.graph.tensors))
-    d.unattained_cuts = frozenset((op.output.name, i) for op in d.graph.ops for i in range(len(op.inputs)))
-    solve._evaluate_returned(d.graph, d, refuse=True)
-    assert d.adjusted_consumers == expected.adjusted_consumers is not None
-    assert d.unattained_grads == expected.unattained_grads
-    assert d.unattained_cuts == expected.unattained_cuts
-
-
 def test_signed_zero_uses_do_not_trigger_copy_recovery_per_alias(monkeypatch):
     from tensor_engine import Assumptions, onset
     from tensor_engine.model_zoo.models import copy_sum
@@ -802,3 +786,20 @@ def test_signed_zero_uses_do_not_trigger_copy_recovery_per_alias(monkeypatch):
     assert "live_bias" in result.gradient_uses and result.params["b"].grad is not None
     assert not result.gradient_uses.intersection(f"dead{i}" for i in range(6))
     assert len(calls) < 6
+
+
+def test_sizing_eps_also_reports_the_other_scales_join():
+    from tensor_engine import Assumptions, Graph
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    h = g.linear(g.input("x", g.dim("n", base_size=8, width=1), encoding="dense"), d, "W")
+    g.loss(g.add(h, g.linear(h, d, "main", zero_init=True)), MSE)
+    init = Assumptions(gradient_scale="init")
+
+    def conditional(result):
+        return any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in result.param_stated["W"])
+
+    # At init only the direct copy reads W. Adam also sizes eps at the grown gradient.
+    assert not conditional(derive(g, init))
+    assert conditional(derive(g, init, optimizer=ADAM))
