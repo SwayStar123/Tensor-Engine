@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import weakref
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -298,7 +299,7 @@ def prefix_hit(tmp_path, monkeypatch, data):
     assert derive_cache.wrap(collection_lookup)(data)
 
 
-_resident = {}
+_resident = OrderedDict()
 
 
 def listing(data):
@@ -315,7 +316,8 @@ def populate(data):
 def from_disk(data, root):
     data.path.with_name("__pycache__").mkdir()     # avoid modifying the listed directory on import
     data.path.with_name("list_builder.py").write_text(
-        "import os\ndef listing(directory): return ' '.join(os.listdir(directory)).encode()\n")
+        "import os\nnames = os.listdir(os.path.dirname(__file__))\n"
+        "def listing(directory): return ' '.join(names).encode()\n")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(disk_cache, "ROOT", root)
         env = {"PYTHONPATH": str(data.path.parent)}
@@ -785,3 +787,19 @@ def machinery_hit(tmp_path, monkeypatch, path):
     path.write_text("changed")
     cached_key.cache_clear()
     assert shared(path) != before
+
+
+def warm_list(directory):
+    args = "list", "list_builder:listing", (str(directory),), {"PYTHONPATH": str(directory)}
+    return bytes(disk_cache.payload(*args)).decode().split()
+
+
+def list_hit(root, monkeypatch, path):
+    monkeypatch.setattr(disk_cache, "ROOT", root)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    shared = derive_cache.wrap(warm_list)
+    assert "added" not in shared(path.parent)
+    assert list(root.rglob("*.pkl"))    # a real disk hit inside a published entry
+    path.with_name("added").touch()
+    assert "added" in shared(path.parent)
+    path.with_name("added").unlink()

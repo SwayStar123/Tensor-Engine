@@ -36,7 +36,7 @@ import tempfile
 import threading
 import types
 import weakref
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping, MutableSequence, MutableSet
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -117,7 +117,6 @@ _namespaces: dict[int, tuple[dict, dict, dict]] = {}   # live namespace, baselin
 _initial_modules = {}
 _path_loaded: dict[int, dict] = {}     # repository globals executed without a sys.modules entry
 _late_exec = False
-CONTAINERS = (dict, list, set, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)
 # the run's own machinery among the test helpers: never reset
 MACHINERY = {f"tests.{name}" for name in ("map_mode", "read_stamp", "disk_cache", "derive_cache", "cached", "conftest",
                                            "schedule", "verdicts", "child_process")}
@@ -825,16 +824,32 @@ def _snapshot(*, detect_only=False):
         return False
     for identity, space in spaces.items():
         if not getattr(space.get("__spec__"), "_initializing", False):
-            _namespaces[identity] = space, dict(space), {k: type(v)(v) for k, v in space.items()
-                                                        if type(v) in CONTAINERS}
+            _namespaces[identity] = space, dict(space), {k: copy for k, v in space.items()
+                                                        if (copy := _contents(v)) is not None}
     return False
+
+
+def _contents(value):
+    """Shallow membership, preserving order and weak semantics without assuming a subclass constructor."""
+    cls = type(value)
+    if issubclass(cls, weakref.WeakKeyDictionary):
+        return weakref.WeakKeyDictionary(value)
+    if issubclass(cls, weakref.WeakValueDictionary):
+        return weakref.WeakValueDictionary(value)
+    if issubclass(cls, MutableMapping):
+        return dict(value)
+    if issubclass(cls, MutableSequence):
+        return list(value)
+    if issubclass(cls, MutableSet):
+        return set(value)
+    return None
 
 
 def _same(container, copy) -> bool:
     """Whether a container still holds its copy's members (by identity)."""
     if isinstance(copy, Mapping):
-        return len(container) == len(copy) and all(key in container and container[key] is value
-                                                   for key, value in copy.items())
+        return len(container) == len(copy) and all(k is key and v is value
+                                                   for (k, v), (key, value) in zip(container.items(), copy.items()))
     return len(container) == len(copy) and all(a is b for a, b in zip(container, copy)) if isinstance(copy, list) \
         else {id(member) for member in container} == {id(member) for member in copy}
 
@@ -861,6 +876,9 @@ def _reset() -> None:
                 space[key].clear()
                 if isinstance(copy, list):
                     space[key].extend(copy)
+                elif isinstance(copy, set):
+                    for value in copy:
+                        space[key].add(value)
                 else:
                     space[key].update(copy)
 

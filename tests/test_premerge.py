@@ -313,8 +313,11 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
 
     (suite / "test_resident.py").write_text(setup + "data = m.File(path)\nm.populate(data)\nassert 'data' in m.listing(data)\n"
                                           "def test_hit(tmp_path, monkeypatch): m.resident_hit(tmp_path, monkeypatch, data)\n")
-    (suite / "test_disk.py").write_text(setup + "data = m.File(path)\nm.from_disk(data, m.Path(__file__).parent / 'entries')\n"
-                                      "def test_hit(tmp_path, monkeypatch): m.resident_hit(tmp_path, monkeypatch, data)\n")
+    (suite / "test_disk.py").write_text(setup + "from tests import schedule\n"
+                                      "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_disk.py'}\n"
+                                      "data = m.File(path)\nm.from_disk(data, m.Path(__file__).parent / 'entries')\n"
+                                      "def test_hit(tmp_path, monkeypatch): m.resident_hit(tmp_path, monkeypatch, data)\n"
+                                      "def test_list(monkeypatch): m.list_hit(m.Path(__file__).parent / 'entries', monkeypatch, path)\n")
     (suite / "test_override.py").write_text(
         "import pytest\nfrom tests.plants import map_mode as m\n@pytest.fixture(scope='module')\n"
         "def assigned():\n    data = m.Input()\n    data.size = 1\n    return data, m.cached.deepcopy(data), data.pair\n"

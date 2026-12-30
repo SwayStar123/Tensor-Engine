@@ -44,12 +44,11 @@ def _by_import_machinery(directory) -> bool:
     if os.path.abspath(directory) not in {os.path.abspath(entry or ".") for entry in sys.path}:
         return False
     frame = sys._getframe(2)
-    for _ in range(8):
-        if frame is None:
-            return False
-        name = frame.f_code.co_filename
-        if name.startswith("<frozen importlib") or "/importlib/" in name or name.endswith("pkgutil.py"):
-            return True
+    while frame is not None:
+        module = (frame.f_globals.get("__name__") or "").partition(".")[0]
+        if module not in ("os", "pathlib", "glob"):
+            # Stop at the listing's caller: repository initializers also have importlib ancestors.
+            return module in ("importlib", "_frozen_importlib", "_frozen_importlib_external", "pkgutil")
         frame = frame.f_back
     return False
 
