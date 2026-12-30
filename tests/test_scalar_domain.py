@@ -73,11 +73,25 @@ def _reply(z, program):
     return core.request(f"scalar exact {z} {program} 0 0 0 0").split()[1:4]   # safe, floor, dominated
 
 
-@pytest.mark.parametrize("divisor, safe", [("0", "0"), ("2", "1")])
-def test_a_fold_stream_dividing_by_zero_is_unsafe(divisor, safe):
+@pytest.mark.parametrize("divisor, stream, safe", [("0", "co div 2 0 1", "0"), ("2", "co div 2 0 1", "1"),
+                                                   ("0", "co reciprocal 1 1", "0")])
+def test_a_fold_stream_dividing_by_zero_is_unsafe(divisor, stream, safe):
     """`Primitive.divisor_nonzero` guards every division, not only the root's operands: a fold's stream counts."""
-    nodes = ["const 1 1 0", f"const {divisor} 1 0", "co div 2 0 1", "const 1 1 0", "fold 2 3 2"]
+    nodes = ["const 1 1 0", f"const {divisor} 1 0", stream, "const 1 1 0", "fold 2 3 2"]
     assert _reply("0", _program(0, 0, nodes, ["0"] * 5))[0] == safe
+
+
+@pytest.mark.parametrize("wrap", [["patch 1 2"], ["const 1 1 0", "co where 3 3 2 2"], ["loop 2 2 2"]])
+def test_a_zero_product_stays_a_zero_slice_through_a_broadcast_where_or_loop(wrap):
+    """`Primitive.eps_dominated`: an RMS norm of a broadcast, `where` or loop of a product with a zero input is set by
+    its eps (the product's sign forgets the zero; its zero slice must not)."""
+    l3, l2 = "3 0 1 2", "2 0 1"
+    x = 2 + len(wrap)
+    norm = [f"co sq 1 {x}", f"red mean 1 2 1 0 1 1 1 {x + 1}", _EPS, f"co add 2 {x + 2} {x + 3}",
+            f"co rsqrt 1 {x + 4}", f"co mul 2 {x} {x + 5}"]
+    labels = [l3, l3, l3, *(["0", l3] if len(wrap) == 2 else [l3]), l3, l2, "0", l2, l2, l3]
+    program = _program(2, 3, ["in 0 _ 0 0 0", "in 1 _ 0 0 0", "co mul 2 0 1", *wrap, *norm], labels)
+    assert _reply("2 1 0", program)[2] == "1" and _reply("2 0 0", program)[2] == "0"
 
 
 def test_a_normaliser_set_by_its_eps_is_dominated_anywhere_in_the_program():
@@ -89,11 +103,12 @@ def test_a_normaliser_set_by_its_eps_is_dominated_anywhere_in_the_program():
         assert _reply("1 1", program)[2] == "1" and _reply("1 0", program)[2] == "0"
 
 
-@pytest.mark.parametrize("zeros, safe", [("3 0 0 1", "0"), ("3 0 0 0", "1")])
-def test_a_weighted_window_guards_its_data_under_the_zero_flags(zeros, safe):
-    """`scalar.window`'s answer is the whole divisor guard: a division in the data by a zero input is unsafe."""
+@pytest.mark.parametrize("zeros, data, safe", [("3 0 0 1", "co div 2 6 7", "0"), ("3 0 0 0", "co div 2 6 7", "1"),
+                                               ("3 0 0 0", "co reciprocal 1 6", "0")])
+def test_a_weighted_window_guards_its_data_under_the_zero_flags(zeros, data, safe):
+    """`scalar.window`'s answer is the whole guard: the data dividing by a zero input, or a reciprocal, is unsafe."""
     kq, q = "2 0 1", "1 1"
-    program = _program(3, 2, _WINDOW, [kq, q, kq, kq, q, kq, kq, kq, kq, kq, q])
+    program = _program(3, 2, [*_WINDOW[:8], data, *_WINDOW[9:]], [kq, q, kq, kq, q, kq, kq, kq, kq, kq, q])
     assert core.request(f"scalar.window {zeros} {program} 3 0 0 0 0 11 {' '.join(['0'] * 11)}") == f"ok {safe}"
 
 

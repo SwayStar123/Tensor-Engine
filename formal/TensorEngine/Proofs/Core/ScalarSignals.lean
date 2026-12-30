@@ -94,7 +94,7 @@ theorem transfer_carries {env st n}
       rename_i eq
       injection eq with name
       subst fn
-    · exact bare _ _
+    · exact ⟨by simp, by simp⟩
     · exact ⟨ab.floor, ab.dominated⟩
     · exact ⟨ab.floor, ab.dominated⟩
     · exact ⟨ab.floor, ab.dominated⟩

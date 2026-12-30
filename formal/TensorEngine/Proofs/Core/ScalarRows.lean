@@ -708,21 +708,22 @@ private theorem window_row {p : Program} {r s k} (shape : window? p = some (r,s,
   · simp at shape
 
 /-- A successful guard identifies the row it certifies (no independently assumed match is needed); each of its rows'
-    exponentials has a positive sum; and under the zero flags every division but the weight's is guarded, the weight's
-    dividing by a sum over one of its rows. -/
+    exponentials has a positive sum; and under the zero flags every node's own failure but the weight's is excluded
+    (`Contained`), every division but the weight's is guarded, and the weight divides by a sum over one of its rows. -/
 theorem windowGuard_sound {zeros : List Bool} {p : Program} {w : Windows} (ok : windowGuard zeros w p = some true) :
     ∃ r s k, window? p = some (r,s,k) ∧
     (∀ (run : WindowRun p w s k) (exp : ℝ → ℝ), (∀ t, 0 ≤ exp t) → exp 0 = 1 →
       let xs := run.row.filterMap id
       ∃ m ∈ xs, (∀ x ∈ xs, x ≤ m) ∧ 0 < (xs.map (fun x => exp (x-m))).sum) ∧
+    Contained { precision := .exact, zeros } p.nodes (some r) ∧
     ∀ K v, Executes K { precision := .exact, zeros } p.nodes v →
       (∀ x d, p.nodes.toArray[r]? = some ⟨.co "div", [x, d]⟩ → ∀ y, v d (some y) →
         ∃ run : WindowRun p w s k, Nonempty (RowSum (run.row.filterMap id ≠ []) y)) →
       Divisions p v none := by
   obtain ⟨⟨r,s,k⟩,shape,_⟩ := Option.map_eq_some_iff.mp ok
-  refine ⟨r,s,k,shape,window_positive shape ok,fun K v run sums => ?_⟩
   have guarded := ok
   simp only [windowGuard,shape,Option.map,Option.some.injEq,windowSafe,Bool.and_eq_true] at guarded
+  refine ⟨r,s,k,shape,window_positive shape ok,contained_of guarded.1,fun K v run sums => ?_⟩
   refine divisions_of_weight (divisorsSafe_sound run guarded.1) (window_row shape) fun x d get y hy => ?_
   obtain ⟨row, ⟨sum⟩⟩ := sums x d get y hy
   obtain ⟨m, mem, -, -⟩ := window_positive shape ok row sum.exp sum.nn sum.atZero

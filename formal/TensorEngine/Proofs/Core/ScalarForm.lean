@@ -1,5 +1,5 @@
-/- What a normalising form means: the program spells it, so a reported `.normalized` value is `c · x / sqrt (mean x² + ε)`
-   (in exact arithmetic) with `c` fixed or a nonzero literal, not merely some product next to a reciprocal root. -/
+/- What a normalising form means: the program spells it (`Spells`, `facts_spelled`), a reported `.normalized` as
+   `c · x · rsqrt (mean x² + ε)` with `c` a fixed parameter or a nonzero literal. Syntax only: no value equation. -/
 import TensorEngine.Proofs.Core.ScalarTerm
 
 namespace TensorEngine.Core.Scalar
@@ -10,7 +10,7 @@ def arg1 (n : Node) (t : Nat) := n.args.getD 1 t
 
 /-- How the program spells each normalising form (`Form`): through aliases, stops and folds, a square `sq x`, its mean
     over local nonempty axes (`rms`), plus a nonnegative literal, its reciprocal root, and `x` times that root times
-    fixed or nonzero literal factors. In exact arithmetic the last is `c · x / sqrt (mean x² + ε)`, `c ≠ 0`. -/
+    fixed parameters or nonzero literals. -/
 inductive Spells (ns : List Node) : Nat → Form → Prop
   | pass {t n f} : ns[t]? = some n → (n.op = .alias ∨ n.op = .stop ∨ (n.op = .fold ∧ arg0 n t ≠ arg1 n t) ∨
       (n.op = .cat ∧ n.args.drop 1 = [])) →
@@ -152,9 +152,12 @@ theorem transfer_spelled (get : ns[st.size]? = some n)
       · rename_i k m f e
         exact .inverse get rfl (spells_of old e trivial)
       · trivial
-    have generic : transfer env st ⟨.co fn, args⟩ = if args.length == 1 then unary fn (arg0 ⟨.co fn, args⟩ st.size)
-        (atNode st (arg0 ⟨.co fn, args⟩ st.size)) else { top with dominated := (atNode st (arg0 ⟨.co fn, args⟩ st.size)).dominated || (atNode st (arg1 ⟨.co fn, args⟩ st.size)).dominated } := by
-      simp [transfer, arg0, arg1]
+    have generic : (transfer env st ⟨.co fn, args⟩).form =
+        if args.length == 1 then
+          (unary fn (arg0 ⟨.co fn, args⟩ st.size) (atNode st (arg0 ⟨.co fn, args⟩ st.size))).form
+        else .other := by
+      simp [transfer, arg0, arg1, top]
+      split <;> rfl
     rw [generic]
     split
     · simp only [unary]
@@ -167,8 +170,10 @@ theorem transfer_spelled (get : ns[st.size]? = some n)
     · trivial
   | red how axes loc one g ne =>
     simp only [transfer]
-    have stat : ∀ (mean l : Bool) row, (how = "mean" ∨ how = "sum") → ((mean && l) = true → how = "mean" ∧ loc = true ∧ ne = true) →
-        Spelled ns st.size (reduce (atNode st) (arg0 ⟨.red how axes loc one g ne, args⟩ st.size) axes mean l g row).form := by
+    have stat : ∀ (mean l : Bool) row, (how = "mean" ∨ how = "sum") →
+        ((mean && l) = true → how = "mean" ∧ loc = true ∧ ne = true) →
+        Spelled ns st.size
+          (reduce (atNode st) (arg0 ⟨.red how axes loc one g ne, args⟩ st.size) axes mean l g row).form := by
       intro mean l row hw hm
       simp only [reduce]
       split
@@ -204,7 +209,8 @@ theorem transfer_spelled (get : ns[st.size]? = some n)
 end
 
 /-- Every form `facts` assigns is spelled by the program. -/
-theorem facts_spelled (env : Env) (ns : List Node) : ∀ i f, (atNode (facts env ns) i).form = f → Spelled ns i f := by
+theorem facts_spelled (env : Env) (ns : List Node) :
+    ∀ i f, (atNode (facts env ns) i).form = f → Spelled ns i f := by
   induction ns using List.reverseRecOn with
   | nil =>
     intro i f e

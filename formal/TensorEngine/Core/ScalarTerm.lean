@@ -121,14 +121,17 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
   | .epsilon => { form := .literal true true, range := { sign := positive } }
   | .mask => { range := { finite := false, masked := true } }
   | .leaf sign _ => { range := { sign } }
-  | .draw | .state => {}
-  | .partialSel _ => { safe := x.safe, range := { sign := { nn := true } } }
+  | .draw => {}
+  | .state => { zeroSlice := true }
+  | .partialSel _ => { safe := x.safe, range := { sign := { nn := true } }, zeroSlice := x.hasZeroSlice }
   | .relation .. => { range := { sign := { nn := true }, bounds := some (0,1) } }
-  | .sel axis => { safe := x.safe, form := .selector axis, range := { sign := { nn := true } } }
+  | .sel axis =>
+    { safe := x.safe, form := .selector axis, range := { sign := { nn := true } }, zeroSlice := x.hasZeroSlice }
   | .co "where" =>
     let z := get (node.args.getD 2 st.size)
     { safe := x.safe && y.safe && z.safe
-      range := { sign := y.sign.join z.sign, finite := y.range.finite && z.range.finite } }
+      range := { sign := y.sign.join z.sign, finite := y.range.finite && z.range.finite }
+      zeroSlice := y.hasZeroSlice || z.hasZeroSlice }
   | .co "add" => add x y false
   | .co "sub" => add x y true
   | .co "mul" => product i j x y
@@ -139,7 +142,9 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
       | .shifted k _ _ => (get k).hasZeroSlice
       | _ => false
     reciprocalRoot x statZero
-  | .co fn => if node.args.length == 1 then unary fn i x else { top with dominated := x.dominated || y.dominated }
+  | .co fn =>
+    if node.args.length == 1 then unary fn i x
+    else { top with dominated := x.dominated || y.dominated, zeroSlice := x.hasZeroSlice || y.hasZeroSlice }
   | .clamp q => normFloor q env.precision x
   | .red how axes localOnly _ groups nonempty =>
     let measured := if env.measured == some st.size then env.statistic else none
@@ -158,9 +163,10 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
   | .fold => if i == j then { safe := x.safe } else x
   | .cat => node.args.drop 1 |>.foldl (fun acc k => cat acc (get k)) x
   | .copy | .radix => { x with raw := false, form := .other }
-  | .patch => { safe := x.safe, range := { sign := x.sign.join zero, finite := x.range.finite } }
-  | .loop => { safe := x.safe && y.safe }
-  | .unsupported => top
+  | .patch =>
+    { safe := x.safe, range := { sign := x.sign.join zero, finite := x.range.finite }, zeroSlice := x.hasZeroSlice }
+  | .loop => { safe := x.safe && y.safe, zeroSlice := x.hasZeroSlice || y.hasZeroSlice }
+  | .unsupported => { top with zeroSlice := true }
 
 def facts (env : Env) (program : List Node) : Array Fact :=
   program.foldl (fun st node => st.push (transfer env st node)) #[]
@@ -173,9 +179,17 @@ def Op.isRsqrt : Op → Bool
   | .co "rsqrt" => true
   | _ => false
 
-/-- Every division and reciprocal root has a safe fact, but a division at `skip` (a row weight, guarded by its row). -/
+/-- The nodes `w` reads, itself included. -/
+def ancestors (ns : List Node) (w : Nat) : Array Bool :=
+  ns.zipIdx.foldr (fun (n, i) acc => if acc.getD i false then n.args.foldl (·.setIfInBounds · true) acc else acc)
+    ((Array.replicate ns.length false).setIfInBounds w true)
+
+/-- Every node is safe or inherits an earlier operand's failure, but the computation of the division at `skip` (a row
+    weight, guarded by its row). A division or reciprocal root never inherits, and only the weight is exempt of them. -/
 def divisorsSafe (st : Array Fact) (ns : List Node) (skip : Option Nat) : Bool :=
-  ns.zipIdx.all fun (n, i) => (atNode st i).safe || (!n.op.isRsqrt && (!n.op.isDiv || skip == some i))
+  let row := skip.map (ancestors ns) |>.getD #[]
+  ns.zipIdx.all fun (n, i) => (atNode st i).safe || (n.op.isDiv && skip == some i) ||
+    (!n.op.isDiv && !n.op.isRsqrt && (row.getD i false || n.args.any fun a => decide (a < i) && !(atNode st a).safe))
 
 /-- Some node is set by its epsilon (`normFloor`'s or `reciprocalRoot`'s `dominated`). -/
 def anyDominated (st : Array Fact) : Bool := st.any (·.dominated)
