@@ -1577,6 +1577,26 @@ def test_visibility_moments_read_each_rows_visible_keys():
     assert joint.keys(8) == 8 + 4 and joint.mask(8)[5].sum() == 2 + 2
 
 
+def test_a_topk_part_over_declared_keys_is_laid_out_over_them():
+    """A top-k over T // 2 pooled keys whose selector is not keymasked: `Keymask.predict` notes the scores' declared
+    key count, so the joint visibility the attend reads (T + T // 2 keys passed) lays the part over 4 keys, not T = 8,
+    and refuses a key count its parts do not sum to. Laid over T, its random selections overlapped half as often: the
+    attended rows' correlation was predicted 0.130 against 0.168 +- 0.006 executed at seq 8 (0.183 now)."""
+    g = Graph()
+    hd, block = g.dim("head_dim"), g.dim("block", base_size=2)
+    q, kv = g.input("q", hd), g.input("kv", hd)
+    pooled = g.contract(q, kv, over=hd, name="scores_far", key_count=("floordiv", None, block))
+    far = g.keymask(pooled, "far", "topk", selector=g.contract(g.input("qi", hd), g.input("ki", hd), over=hd,
+                                                               name="index"), count=2).producer
+    ctx = SimpleNamespace(notes={}, position_count=lambda expr: 8 // 2)
+    of(far).predict(far, [(1.0, 0.0), (1.0, 0.0)], ctx)
+    joint = Visibility.join([Visibility("window", count=4), ctx.notes[far.output]])
+    shown = joint.mask(8, 8 + 4)
+    assert shown.shape == (8, 12) and (shown[:, 8:].sum(axis=1) == 2).all()
+    with pytest.raises(ValueError, match=r"joint visibility over 16 keys: its parts have \[8, 4\]"):
+        joint.mask(8, 16)
+
+
 def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
     """Values = keys (V4's shared K = V head): the attention weights are not independent of the values, which the
     attend's init moment reads them as (claims.ATTEND_MEAN_PLUS_NOISE). The fixed-size input's norm also couples the

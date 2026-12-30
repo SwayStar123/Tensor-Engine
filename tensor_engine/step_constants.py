@@ -759,8 +759,7 @@ def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
                                       g.kurt * constants.act_derivative_kurtosis(fn, r)),
                         along=_derivative_along(hd, correlation, g.along), **radial(g)),)
     h, correlation = constants.act_corr_map(fn, r), _input_correlation(x.along)
-    # an odd function of a centred Gaussian has mean zero exactly
-    mean = 0.0 if activation.odd else constants.act_moment(fn, 1, r) / math.sqrt(constants.act_moment(fn, 2, r))
+    mean = constants.act_mean(fn, r)
     # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece adds its Gaussian
     # mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its per-use factors
     at_zero = float(activation.numpy(np.zeros(()))) ** 2
@@ -2370,14 +2369,22 @@ def _check_sub_damping(name: str, law: "GradientLaw", relative: float, group: di
                                f"to {ratio:.3g} of a step under {transform.name} (eps {eps})")
 
 
+def _moments(x: Stat, rho: float):
+    """``x``'s (rms, rho) for a predict, with its entries' derived nonzero mean (`laws.Law.mean`)."""
+    from .defn.laws import Gram, Law, LawMoments
+    from .defn.term import POSITION
+    mean = None if x.along is None else x.along.mean
+    return LawMoments(Law(x.rms, {POSITION: Gram(rho)}, mean=mean)) if mean else (x.rms, rho)
+
+
 def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, layer) -> tuple[StepRule, Stat]:
     """An op's first-step rule on its inputs' statistics (`Primitive.first_step`), with the executed output scale
     ``factor``, and its output's statistics."""
     from .primitives import of
     from .primitives.base import UnsupportedFirstStepError
     ctx = sc.ctx
-    y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
-    y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
+    y = of(op).predict(op, [_moments(x, x.rho) for x in xs], ctx)
+    y1 = of(op).predict(op, [_moments(x, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
     if op.param is not None and op.output.name in sc.coherent:
         raise UnsupportedFirstStepError(op.kind, op, "its parameter's broadcast copies are read coherent at init "
                                         "(`provenance.coherent_copy_sums`: identical, or a bound); its gradient law "
