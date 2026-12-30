@@ -215,7 +215,10 @@ class Reduction:
     def extent(self) -> int | None:
         """Entries per group at every shape, if known."""
         lengths = [e.extent if isinstance(e, Dim) else exact_count(e.expr) for e in self.extents]
-        return None if None in lengths else math.prod(lengths) // self.groups
+        if None not in lengths:
+            n, remainder = divmod(math.prod(lengths), self.groups)
+            if not remainder:
+                return n
 
     @property
     def couples_examples(self) -> bool:

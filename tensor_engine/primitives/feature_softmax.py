@@ -56,17 +56,7 @@ class FeatureSoftmax(Primitive):
         features = term.features(x.dims)
         over = op.attrs["over"]
         if isinstance(over, Reduction):
-            labels = list(term.laid_out(x, features))
-            for axis, extent_ in zip(over.axes, over.extents, strict=True):
-                if isinstance(extent_, Count):
-                    labels[axis] = replace(labels[axis], count=extent_.scale)
-            scores = term.Input(tuple(labels), 0)
-            axes = tuple(labels[i] for i in over.axes)
-            if op.attrs["centered"]:
-                out = term.softmax(scores, axes)
-            else:
-                e = term.co("exp", scores)
-                out = term.co("div", e, term.red("sum", axes, e, "denominator"))
+            out = _bind_row(op.attrs["row"], term.laid_out(x, features, counted=True))
         elif "groups" not in op.attrs:
             along = term.feature(op.attrs["over"], attr=("over", 0))
             scores = term.Input(term.laid_out(x, (*features[:-1], along)), 0)
@@ -86,6 +76,7 @@ class FeatureSoftmax(Primitive):
             import torch
             if isinstance(over, Reduction):
                 end = tuple(range(-len(over.axes), 0))
+                # `torch.softmax` evaluates the real exponential ratio stably, even for an unshifted source.
                 block = xs[0].movedim(over.axes, end)
                 weights = torch.softmax(block.flatten(end[0]), dim=-1)
                 return weights.reshape_as(block).movedim(end, over.axes)
@@ -98,7 +89,7 @@ class FeatureSoftmax(Primitive):
             return (e / (e @ same.to(e.dtype).T)).movedim(-1, axis)
 
         # The core's normalizer reader names a single feature axis only.
-        restricted = ((out.args[1], scores.index),) if isinstance(over, Reduction) else ()
+        restricted = ((out.args[1], 0),) if isinstance(over, Reduction) else ()
         return term.Defn(out, execute, fixed_sums_of=restricted)
 
     builders = ("feature_softmax", "group_softmax")
@@ -125,23 +116,15 @@ class FeatureSoftmax(Primitive):
             return own_first("it mixes positions, which hold other rows")
 
     @staticmethod
-    def feature_softmax(graph: Graph, x: Tensor, over: Dim | tuple[int, ...], name: str, *, centered=True) -> Tensor:
-        """Normalise along the last feature dim or a block of verified physical axes."""
-        layout = x.physical_layout
-        if isinstance(over, tuple):
-            over = _block(graph, x, over, name)
-        elif not centered:
-            raise DerivationError(f"{name}: the trailing feature kernel uses a stopped maximum")
-        elif not x.dims or x.dims[-1] != over:
+    def feature_softmax(graph: Graph, x: Tensor, over: Dim, name: str) -> Tensor:
+        """Softmax of ``x`` along its last dim ``over``, executed along the last axis."""
+        if not x.dims or x.dims[-1] != over:
             raise ValueError(f"feature_softmax {name}: {x.name}'s last dim must be {over}, not "
                              f"{x.dims[-1] if x.dims else 'absent'}")
-        elif layout is not None and layout[-1] != over:
+        layout = x.physical_layout
+        if layout is not None and layout[-1] != over:
             raise DerivationError(f"feature_softmax {name}: {x.name} is executed with {layout[-1]} last, not {over}")
-        joint = joint_growth(x, over)
-        if joint:
-            raise DerivationError(f"feature_softmax {name}: a softmax over {over} is not validated: {joint}")
-        spelling = dict(centered=centered) if isinstance(over, Reduction) else {}
-        return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=over, **spelling)
+        return _build(graph, x, over, name)
 
     @staticmethod
     def group_softmax(graph: Graph, x: Tensor, axis: int, groups: tuple[int, ...], name: str) -> Tensor:
@@ -163,8 +146,9 @@ class FeatureSoftmax(Primitive):
         # for c the same at every position (a bias)
         if "groups" in op.attrs:
             return [passes(out) | {POSITION}]
-        shift = set() if couples_slots(op) else {FEATURES}
-        return [passes(out) | shift | ({ANY} if op.attrs["over"].extent == 1 else set())]
+        if isinstance(op.attrs["over"], Reduction):
+            return [passes(out)]  # no singleton or per-position cancellation inferred for a block
+        return [passes(out) | {FEATURES} | ({ANY} if op.attrs["over"].extent == 1 else set())]
 
     def local_along(self, op, dim, index):
         # dx_e = p_e (g_e - <p, g>): <p, g> is the loss's derivative along a common scale of the row's weights, which
@@ -308,24 +292,55 @@ def _in_groups(op, mask):
     return counts.movedim(-1, axis)
 
 
-def _block(graph, x, axes, name):
+def _bind_row(row, labels):
+    """Rebind the local DAG to the graph's counts, including on Graph.along. Correspondence checks all metadata."""
+    binding = dict(zip(row.labels, labels, strict=True))
+    wired = {}
+    for node in term.walk(row):
+        match node:
+            case term.Input():
+                y = term.Input(labels, 0)
+            case term.Co(fn=fn, args=args):
+                y = term.co(fn, *(wired[a] for a in args))
+            case term.Stop(arg=a):
+                y = term.Stop(wired[a])
+            case term.Red(how=how, over=over, arg=a):
+                y = term.red(how, tuple(binding[l] for l in over), wired[a], "denominator" if how == "sum" else None)
+            case _:
+                raise DerivationError("unbound softmax row")
+        wired[node] = y
+    return wired[row]
+
+
+def block(graph, x, name, row, axes):
+    """A local normalisation read by `program.block_softmax`, over axes of the bound tensor."""
+    from ..index_maps import extents
     if not core.available():
         raise DerivationError(f"{core.UNAVAILABLE.name}: cannot establish block softmax reads")
     layout = x.physical_layout
-    if not axes or layout is None or any(not 0 <= i < len(layout) for i in axes) or len(set(axes)) != len(axes):
+    if layout is None or len(layout) != len(row.labels):
         raise DerivationError(f"{name}: need distinct softmax axes in a verified layout")
-    extents = []
+    sizes = []
     for axis in axes:
         entry = layout[axis]
         if isinstance(entry, Dim) and entry in x.dims:
-            extents.append(entry)
-        elif is_mono(entry) and "batch" not in entry.axes:
-            extents.append(Count(entry))
-        elif type(entry) is int and entry > 0:
-            extents.append(Count(ONE, entry))
+            sizes.append(entry)
+        elif (x.producer is None and is_mono(entry) and "batch" not in entry.axes
+              and graph.counts.position_extents.get((x.name, axis), (None, None))[1] == entry):
+            sizes.append(Count(entry, ("input", x.name, axis)))
+        elif (axis == 1 and entry == graph.counts.seq and "batch" not in entry.axes
+              and (positions := extents(graph, building=True)[x]).sequence):
+            sizes.append(Count(entry, None if is_mono(positions.axis) else positions.axis))
         else:
             raise DerivationError(f"{name}: axis {axis} needs a feature or position count")
-    return Reduction.of(graph, tuple(extents), name, (axes, len(layout)))
+    over = Reduction.of(graph, tuple(sizes), name, (axes, len(layout)))
+    return _build(graph, x, over, name, row=row)
+
+
+def _build(graph, x, over, name, **attrs):
+    if joint := joint_growth(x, over):
+        raise DerivationError(f"feature_softmax {name}: a softmax over {over} is not validated: {joint}")
+    return graph._op(FeatureSoftmax.kind, (x,), x.dims, name, over=over, **attrs)
 
 
 def joint_growth(x: Tensor, over: Dim | Reduction) -> str | None:

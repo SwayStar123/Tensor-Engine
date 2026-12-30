@@ -602,15 +602,14 @@ def children(x: Term, bodies: bool = True, auxiliary: bool = False) -> tuple[Ter
     return (*below, x.next, x.out) if bodies and isinstance(x, Rec) else below
 
 
-def softmax(x: Term, along: Label | tuple[Label, ...], name="denominator", sink=None) -> Co:
+def softmax(x: Term, along: Label, name="denominator", sink=None) -> Co:
     """Normalise exponentials, optionally with one more logit in the denominator."""
-    axes = along if isinstance(along, tuple) else (along,)
-    shift = red("max", axes, x)
+    shift = red("max", (along,), x)
     if sink is not None:
         shift = co("max", shift, sink)
     shift = Stop(shift)     # the shift cancels: its gradient is exactly zero, so no backward sum reads it
     e = co("exp", co("sub", x, shift))
-    den = red("sum", axes, e, name)
+    den = red("sum", (along,), e, name)
     if sink is not None:
         den = co("add", den, co("exp", co("sub", sink, shift)))
     return co("div", e, den)

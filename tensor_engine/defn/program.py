@@ -296,6 +296,7 @@ def activation(fn):
 
 def block_softmax(t, visit):
     """Explicit rows not covered by the implicit key or trailing feature kernels."""
+    from .correspondence import _local
     match t:
         case term.Co(fn="div", args=(term.Co(fn="exp", args=(z,)) as e,
                                      term.Red(how="sum", arg=total, over=axes, groups=1) as den)) if e is total:
@@ -305,14 +306,17 @@ def block_softmax(t, visit):
                 return None  # the native trailing-axis reader owns this row
             match z:
                 case term.Co(fn="sub", args=(x, term.Stop(arg=term.Red(how="max", groups=1) as shift))) if (
-                        shift.arg is x and shift.over == axes):
-                    centered = True
+                        shift.arg is x and set(shift.over) == set(axes)):
+                    source = x
                 case _:
-                    x, centered = z, False
+                    source = z
+            row = _local(t, {source: term.Input(source.labels, 0)})
+            require(row is not None, t, "a row on a single tensor")
 
             def build(g, name, factor, a):
-                return g.feature_softmax(a, reduction_axes(den), name, centered=centered)
-            return Reading(t, (visit(x),), build)
+                from ..primitives import feature_softmax
+                return feature_softmax.block(g, a, name, row, reduction_axes(den))
+            return Reading(t, (visit(source),), build)
 
 
 def projection(t, parts):

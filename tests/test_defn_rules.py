@@ -309,15 +309,17 @@ def test_softmax_block_counts_physical_occurrences_and_mixes_positions():
     from tensor_engine.index_maps import POSITION_WISE, position_map
     from tensor_engine.primitives import of
     from tensor_engine.primitives.base import FEATURES, POSITION
+    from tensor_engine.primitives.feature_softmax import COUPLED_ROWS
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("d", width=1, base_size=2)
     a = g.input("x", (d, d), encoding="dense")
     x = t.Input((t.B, t.P, *t.features(a.dims)), 0)
     op = g.define(_row(x, (x.labels[-1], t.P)), (a,), "prob").producer
-    data = torch.arange(24, dtype=torch.float64).view(2, 3, 2, 2)
+    data = torch.arange(24, dtype=torch.float64).view(2, 3, 2, 2).sin()
     y = of(op).run(op, [data], None, None)
     torch.testing.assert_close(y, data.exp() / data.exp().sum((1, 3), keepdim=True))
     assert position_map(op) != POSITION_WISE
+    assert COUPLED_ROWS in of(op).stated(op)
     assert not of(op).invariance(op, frozenset(), [frozenset()])[0] & {FEATURES, POSITION}
     n = Mono.of(seq=1, width=1)
     assert rules.backward(op, [Mono()], Mono(), None, None, rules.Assumptions()) == [-n]
@@ -333,6 +335,27 @@ def test_softmax_block_refuses_batch_and_a_different_denominator_row(monkeypatch
         with pytest.raises(DerivationError):
             g.define(_row(x, axes, denominator=denominator), inputs, "wrong")
     monkeypatch.setattr(core, "_LIB", None)
-    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
-        g.define(_row(x, (p, i)), inputs, "unverified")
+    e = t.co("exp", x)
+    bare = t.Defn(t.co("div", e, t.red("sum", (p, i), e)))
+    for row in (_row(x, (p, i)), bare):
+        with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+            g.define(row, inputs, "unverified")
     assert not g.ops
+
+
+def test_block_softmax_does_not_assign_sequence_length_to_another_position():
+    import torch
+    from tensor_engine.primitives import of
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    a = g.input("x", d, encoding="dense")
+    a.layout = ("batch", Mono(), Mono(), d)
+    x = t.Input(t.laid_out(a, t.features(a.dims)), 0)
+    row = _row(x, x.labels[1:3])
+    with pytest.raises(DerivationError, match="position count"):
+        g.define(row, (a,), "unbound")
+    g.counts.position_extents.update({("x", 1): (3, Mono()), ("x", 2): (5, Mono())})
+    op = g.define(row, (a,), "bound").producer
+    data = torch.arange(30, dtype=torch.float64).view(1, 3, 5, 2).sin()
+    y = of(op).run(op, [data], None, None)
+    torch.testing.assert_close(y, data.exp() / data.exp().sum((1, 2), keepdim=True))
