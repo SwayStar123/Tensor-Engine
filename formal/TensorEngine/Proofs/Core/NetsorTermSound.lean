@@ -151,13 +151,13 @@ def inLabels (t : Valued) (k : Nat) : List Nat :=
     | _ => none).getD []
 
 /-- Op `g`'s environment at point `y`, width `n` and draw `W`: a width label has extent n, a batch or position label one
-    (one example at one position), a scalar family its declared count, a fixed label the readout's outputs on the readout and the feature dimension elsewhere; an input is its row at `y`
+    (one example at one position), a scalar family its count (`countOf`), a fixed label the readout's outputs on the readout and the feature dimension elsewhere; an input is its row at `y`
     or the actual fixed feature at the contracted coordinate, a parameter
     `paramAt`, a factor n^`factorAt`. -/
 def envOf (g : GOp) (t : Valued) : Env ℝ where
   ext l := match axAt c g t l with
     | some Ax.width => n
-    | some Ax.band => countOf t l
+    | some Ax.band => countOf g t l
     | some Ax.fixed => if rootFixed c g t then μ.dOut else (featureOf c μ g).dim
     | _ => 1
   input k xs := match g.ins[k]? with
@@ -213,7 +213,7 @@ def vjpOf (g : GOp) (u : String) (ρ : ℚ) (i : ℕ) (r : ℕ := 0) : ℝ := ma
     from multiple readers add before the producer's VJP. -/
 def BandSound (g : GOp) : Prop :=
   ∃ t o es, termOf g = some t ∧ (wires c p false).lookup g.out = some (.band es) ∧
-    oneOf (axAt c g t) .band (t.labelsOf t.term.root) = some o ∧ es.size = countOf t o ∧
+    oneOf (axAt c g t) .band (t.labelsOf t.term.root) = some o ∧ es.size = countOf g t o ∧
     ∀ r < es.size,
       bandAt c p μ y W g.out false r = t.eval (envOf c p μ y W g t) (fun l => if l = o then r else 0) ∧
       bandAt c p μ y W g.out true r = ((c.ops.filter (·.ins.contains g.out)).map fun h =>

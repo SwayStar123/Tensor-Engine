@@ -626,7 +626,7 @@ def FInv (k : Nat) : Cls → Prop
         (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t k) * p.ev p.zeroVec (modelAt c p μ y n) W e ⟨cc w, h⟩
   | .scal e x => units (axAt c g t) (t.labelsOf k) = true ∧ ∀ (cc : Coord) (i : Fin n),
       t.v (envOf c p μ y W g t) k cc = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t k) * p.ev p.zeroVec (modelAt c p μ y n) W e i
-  | .band o es x => oneOf (axAt c g t) .band (t.labelsOf k) = some o ∧ es.size = countOf t o ∧
+  | .band o es x => oneOf (axAt c g t) .band (t.labelsOf k) = some o ∧ es.size = countOf g t o ∧
       ∀ (cc : Coord), cc o < es.size → ∀ i : Fin n,
         t.v (envOf c p μ y W g t) k cc = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t k) *
           p.ev p.zeroVec (modelAt c p μ y n) W (es.getD (cc o) (.lit 0)) i
@@ -1133,7 +1133,7 @@ theorem v_ein_bundle (S : Setup c p y g t n D) {k a lf w b : Nat} {ls args : Lis
     rw [Term.Coord.set_ne _ _ (fun h : b = l => (t.mem_summed.mp hl).2 (h ▸ hb)), hz]
 
 theorem envOf_ext_band {o : Nat} (ho : axAt c g t o = some Ax.band) :
-    (envOf c p μ y W g t).ext o = countOf t o := by simp [envOf, ho]
+    (envOf c p μ y W g t).ext o = countOf g t o := by simp [envOf, ho]
 
 /-- The block occupies distinct initial-vector slots under its own parameter;
     none of these slots reads a zero-start vector. -/

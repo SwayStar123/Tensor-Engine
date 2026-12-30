@@ -548,7 +548,7 @@ lemma Fn.hasDerivAt (f : Fn) (args : List Nat) (F : Nat → ℝ → ℝ) (F' : N
         field_simp
     case exp => exact (Real.hasDerivAt_exp _).comp 0 ha
     case identity => simpa using ha
-    case kernel k => exact (k.hasDerivAt _ hs).comp 0 ha
+    case kernel => exact (Netsor.Kernel.hasDerivAt _ _ hs).comp 0 ha
   | [a, b], har, hF, hs, _ =>
     have ha := hF a (by simp)
     have hb := hF b (by simp)

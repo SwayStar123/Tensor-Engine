@@ -76,7 +76,7 @@ theorem fn_abs (k : Kernel) (x : ℝ) : |k.fn x| ≤ 1 + |x| := by
     exact (Real.sigmoid_lt_one x).le.trans h1
   · exact (Real.abs_sin_le_one x).trans h1
   · exact (Real.abs_cos_le_one x).trans h1
-  · split <;> simpa using h2
+  · split <;> simp
 
 theorem slope_abs (k : Kernel) (x : ℝ) : |k.slope x| ≤ 2 := by
   cases k <;> simp only [slope]
