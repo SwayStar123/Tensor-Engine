@@ -661,7 +661,7 @@ def test_a_failed_non_lazy_member_cannot_pass_as_a_constant():
                                         ("exp", "bounded input range at gate")])
 def test_an_attained_update_reports_the_selected_gradient_path(fn, premise):
     """An unattained update's attained change is no fact (`Holds`, `Demand.fact`): its rows are refused, and a
-    coefficient is uncertified exactly when its bound weighs one (mu[a] behind the bounded gate, unlike mu[b_post] in
+    coefficient is uncertified when its bound weighs one (mu[a] behind the bounded gate, unlike mu[b_post] in
     `test_feedback_bias_reports_only_the_routed_output_cotangent`)."""
     from tensor_engine.rulecheck_fields import token
 

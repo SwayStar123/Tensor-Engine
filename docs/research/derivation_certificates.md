@@ -283,8 +283,8 @@ a symbolic comparison need not give that minimum: a negative unknown can reverse
 
 In the strict check, `certified_maximal` shows `x*` meets the recipe (`Holds`) at its own capped divisor scales
 (`scales_capped`). `Holds` reads an attained change whose update the core does not show attained as no fact
-(`Demand.fact`); `x*` still meets it, so a coefficient whose bound weighs none of its rows is lex-maximal with or
-without it and certifies. Unavailable scales default to 0; `entry_scales` shows those read are available. No point
+(`Demand.fact`): competitors need not meet it, `x*` still does, so a coefficient whose bound weighs none of its
+rows is lex-maximal with or without it and certifies. Unavailable scales default to 0; `entry_scales` shows those read are available. No point
 meeting it at **any** capped divisor scales improves the target while agreeing on earlier targets and pins read.
 `justified_holds` shows why no additional listed rows are needed. Relative to replayed terms, `Divisor.lean` proves
 the cap relaxation (`relax_implied`), recursive maximum (`scales_sound`) and minimum test (`entry_spec`).
