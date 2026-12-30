@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from contextlib import nullcontext
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -1026,6 +1027,17 @@ def _witness_bound(name: str):
                       and r.steps["lr", name] == "certified")
 
 
+def _witness_rows(renders: bool) -> list[str]:
+    """mlp's SGD optimizer witness lines (`certificate._witness_lines`), its groups rendered or (planted) none."""
+    from tensor_engine.parameterization import parameterize
+    d = derive_for(M.mlp(), SGD)
+    with nullcontext() if renders else mock.patch("tensor_engine.torch_bridge.param_groups", lambda *a, **k: []):
+        return certificate._witness_lines(d, SGD, parameterize(d, SGD), {"width": 1})
+
+
+UNRENDERED = "no%20param%20group%20renders"
+
+
 def _damped_on_squares(lines: list[str]) -> list[str]:
     """W_h1's step reading with eps on g^2 (Adafactor's place), where its executed Adam adds it to sqrt(V)."""
     return [line.replace(" adam_damping 1 ", " adam_damping 2 ") if line.startswith("sx W_h1 ") else line
@@ -1503,6 +1515,12 @@ PLANTS = {
               fired=lambda r: "declared hs=1" in r.stated and _certified(CLEAN)(r),
               silent=lambda r: not any(s.startswith("declared hs=") for s in r.stated), core=True),
     ),
+    "tensor_engine.certificate:_binding": Plant(lambda: certificate._binding("bogus"),
+                                                lambda: certificate._binding("bound"), raises=core.CoreError),
+    "tensor_engine.certificate:_witness_lines": Plant(
+        lambda: _witness_rows(False), lambda: _witness_rows(True),
+        fired=lambda rows: bool(rows) and all(UNRENDERED in r for r in rows),
+        silent=lambda rows: bool(rows) and not any(UNRENDERED in r for r in rows)),
     "tensor_engine.term_witness:_laid": Plant(lambda: _laid("a"), lambda: _laid("ab"),
                                               raises=term_witness.Unwitnessed),
     "tensor_engine.term_witness:_extents": tuple(

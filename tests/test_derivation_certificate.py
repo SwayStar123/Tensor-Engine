@@ -2209,7 +2209,7 @@ def test_the_training_check_trains_the_readout_bias():
     reply = core.ask("witness-whatif trusted\n" + emitted.text).split("\n")
     assert "compiles true" in reply, reply
     assert all(line.endswith(" true") for line in reply[1:] if line), reply
-    _, (unbound,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), PLAIN_SGD))
+    unbound, = plants._classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), PLAIN_SGD))[1])
     reply = core.ask("witness-whatif trusted\n" + unbound.text).split("\n")
     assert "plain false: a parameter is not bound plain SGD" in reply, reply
     assert any(line.startswith("compiles false: ") and "its optimizer is not bound" in line for line in reply), reply
