@@ -470,20 +470,19 @@ theorem reduce_sound {out : Path} {deps : List Nat} {n axis : Nat} [NeZero n]
       exact ⟨fun j => congrArg (c * ·) (eq.1 j), mul_pos pos eq.2⟩
     · contradiction
 
-/-- For an actual contraction of nonempty fibres, each positive
-    ordinary factor has certified endpoint signs. A selector is
-    nonnegative with a hit at both assignments. A zero ordinary factor
-    at low makes the whole contraction zero there. -/
+/-- Ordinary factors carry their model. A selector is nonnegative;
+    only the positive endpoint certificate needs a simultaneous hit.
+    A certified zero ordinary factor suffices even for disjoint masks. -/
 theorem contract_sound {args : List (Bool × Path)} {n : Nat}
     (value : Fin args.length → Fin n → Reading)
     (ordinary : ∀ j, args[j].1 = false → ∀ i, Models args[j].2 (value j i))
     (hot : ∀ j, args[j].1 → ∀ i k, 0 ≤ value j i k)
-    (hit : ∀ k, ∃ i, ∀ j, args[j].1 → 0 < value j i k) :
+    (hit : (contract args).pos → ∀ k, ∃ i, ∀ j, args[j].1 → 0 < value j i k) :
     ((contract args).reduced = true ↔ ∃ a ∈ args, a.2.reduced = true) ∧
     Models (contract args) (fun k => ∑ i, ∏ j, value j i k) := by
-  have good (k : Probe) (h : ∀ j, args[j].1 = false → ∀ i, 0 < value j i k) :
+  have good (ok : (contract args).pos) (k : Probe) (h : ∀ j, args[j].1 = false → ∀ i, 0 < value j i k) :
       0 < ∑ i, ∏ j, value j i k := by
-    obtain ⟨i, hi⟩ := hit k
+    obtain ⟨i, hi⟩ := hit ok k
     apply Finset.sum_pos'
     · intro r _
       apply Finset.prod_nonneg
@@ -501,7 +500,7 @@ theorem contract_sound {args : List (Bool × Path)} {n : Nat}
     exact (ok.2 _ (List.get_mem args j)).resolve_left (by simpa using h)
   refine ⟨by simp [contract, inheritPaths], ?_, ?_, ?_,
     by simp [contract, inheritPaths], by simp [contract, inheritPaths]⟩
-  · exact fun ok => good .high (fun j h i => (ordinary j h i).pos (pos ok j h))
+  · exact fun ok => good ok .high (fun j h i => (ordinary j h i).pos (pos ok j h))
   · intro ok
     unfold Starts
     split
@@ -517,7 +516,7 @@ theorem contract_sound {args : List (Bool × Path)} {n : Nat}
       rw [hz] at h
       exact h
     · rename_i nz
-      apply good
+      apply good ok
       intro j h i
       have z : args[j].2.startsZero = false := by
         cases hz : args[j].2.startsZero
@@ -765,7 +764,7 @@ theorem pulse_crop {n : Nat} {lo hi : ℚ} {out : Path} {s : Bool} {kept : List 
     (ok : crop p n lo hi kept = some out) (edge : Prop) (v : ℝ)
     (read : (!inside lo hi) = false → ∃ e, (p.pulse s).Holds e v)
     (rnd : ℚ → ℤ) (mono : Monotone rnd) (fixInt : ∀ i : ℤ, rnd i = i)
-    (direct : p.direct → ∃ k : ℤ, rnd (n * lo) ≤ k ∧ k < rnd (n * hi) ∧
+    (direct : p.direct → misses n lo hi s → ∃ k : ℤ, rnd (n * lo) ≤ k ∧ k < rnd (n * hi) ∧
       (k ≠ (if s then (n:ℤ) - 1 else 0) → v = 0)) :
     (out.pulse s).Holds edge v := by
   unfold crop at ok
@@ -775,7 +774,7 @@ theorem pulse_crop {n : Nat} {lo hi : ℚ} {out : Path} {s : Bool} {kept : List 
   split
   · rename_i h
     obtain ⟨port, excluded⟩ := h
-    obtain ⟨k, l, r, zero⟩ := direct port
+    obtain ⟨k, l, r, zero⟩ := direct port excluded
     exact zero (misses_sound excluded rnd mono fixInt l r)
   exact pulse_move hm edge read
 
@@ -876,16 +875,22 @@ theorem contract_meeting {args : List (Bool × Path)} {n : Nat} {out : Path}
     (v : Fin args.length → Fin n → Reading)
     (ordinary : ∀ j, args[j].1 = false → ∀ i, Models args[j].2 (v j i))
     (hot : ∀ j, args[j].1 → ∀ i k, 0 ≤ v j i k)
-    (hit : ∀ k, ∃ i, ∀ j, args[j].1 → 0 < v j i k)
-    (corner : Bool → Fin n)
-    (align : ∀ (s : Bool) (j : Fin args.length) (i : Fin n),
-      (args[j].2.pulse s).Holds (i = corner s) (v j i (.corner s))) :
+    (hit : (contract args).pos → ∀ k, ∃ i, ∀ j, args[j].1 → 0 < v j i k)
+    (align : ∀ s, (contract args).pulse s = .hit → ∃ corner : Fin n,
+      ∀ (j : Fin args.length) (i : Fin n), (args[j].2.pulse s).Holds (i = corner) (v j i (.corner s))) :
     (out.zero = true ∧ ∀ k, (∑ i, ∏ j, v j i k) = 0) ∨ ∃ k, (∑ i, ∏ j, v j i k) ≠ 0 := by
   have models := (contract_sound v ordinary hot hit).2
   have corners : Corners (contract args) (fun k => ∑ i, ∏ j, v j i k) := by
     intro s
-    apply pulse_contract s (fun j i => v j i (.corner s)) True (corner s)
-    simpa using align s
+    by_cases active : (contract args).pulse s = .hit
+    · obtain ⟨corner, atCorner⟩ := align s active
+      apply pulse_contract s (fun j i => v j i (.corner s)) True corner
+      simpa using atCorner
+    simp only [contract] at active ⊢
+    split
+    · rename_i h
+      simp [h] at active
+    trivial
   have h := checked_sound ok mark models corners
   rw [h.1]
   exact h.2

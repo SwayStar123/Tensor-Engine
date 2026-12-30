@@ -1081,7 +1081,8 @@ def test_a_marked_contrast_cannot_be_gated_by_an_unmarked_complement():
         onset(trace(Gate, example, (2, 4), {"x": "BTF"}, objective=CROSS_ENTROPY).graph)
 
 
-def test_disjoint_copied_paths_without_an_addition():
+def test_disjoint_copied_paths_without_an_addition(monkeypatch):
+    from tensor_engine import core
     from tensor_engine.exponents import ONE
 
     x = torch.arange(15.).reshape(5, 3, 1)
@@ -1096,4 +1097,7 @@ def test_disjoint_copied_paths_without_an_addition():
     r = g.spatial_transform(t, "roll", ("roll", (1,), (2,)), input_shape=("batch", 3, d))
     g.loss(g.linear(g.mul(t, r, "gate"), g.dim("classes"), "head"), CROSS_ENTROPY)
     with pytest.raises(DerivationError, match="copied reduction"):
+        onset(g)
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
         onset(g)
