@@ -205,6 +205,34 @@ structure Run where
   targets : Array Nat
 deriving Repr
 
+/-- adGroup=<forward constant>:<lr>:<eps>, all in the normalized gauge.
+    For constant gains the first field is the gain init. -/
+structure Group where
+  scale : Rat
+  lr : Rat
+  eps : Rat
+deriving Repr
+
+private def groupOf (g : GOp) : Except String Group := do
+  let [a,b,e] := (str g.fields "adGroup").splitOn ":" | throw "missing adGroup"
+  return ⟨← rat a, ← rat b, ← rat e⟩
+
+/-- Stored init, lr, eps, wd at n=1 and the change of coordinates (σ, μ, divisor).
+    A gain starts in normalized coordinates already, not at a unit Gaussian draw. -/
+private def normalizedDecay (c : Cert) (g : GOp) (key : String) : Except String Rat := do
+  let [σ, μ, r] ← ((str g.fields "adGauge").splitOn ":").mapM rat | throw "missing adGauge"
+  let [start, lr, eps, wd] ← ((str g.fields "adBase").splitOn ":").mapM rat | throw "missing adBase"
+  let decay ← rat (str g.fields "adDecay")
+  let p ← groupOf g
+  let init := str g.fields "adInit"
+  let law := str g.fields "law"
+  unless (law == "gaussian" && init == "normal" && σ == start) ||
+      (law == "const" && init == "const" && σ == 1 && μ == 1) do throw "unsupported trainer initialization"
+  unless σ > 0 && p.scale == start * μ && p.lr * σ == lr && p.eps == eps * σ && decay == wd * σ do
+    throw "inconsistent normalized group or decay"
+  if r != -(← Netsor.gauge c g key) then throw "inconsistent gauge divisor"
+  return decay
+
 def trajectory (c : Cert) : Except String Run := do
   if str c.assume "gs" != "training" then throw "not the training gradient scale"
   if (c.graph.filter (·.trimAsciiStart.startsWith "assume ")).length != 1 then throw "expected one assume line"
@@ -215,12 +243,12 @@ def trajectory (c : Cert) : Except String Run := do
   -- Check even the unsupported policies on their original lines, before reading any fixed examples.
   let mut unsupported : Array String := #[]
   for g in c.ops do
-    for field in ["adDecay", "adStep", "adBetas", "adInit", "adReduction"] do
+    for field in ["adDecay", "adStep", "adBetas", "adInit", "adReduction", "adBase", "adGauge", "adGroup"] do
       if (g.fields.filter (·.1 == field)).length > 1 then throw s!"duplicate {field}"
     if g.loss && str g.fields "adReduction" != "sum:mean:mean" then
       throw "expected token-mean CE reduction (features sum, positions mean, batch mean)"
-    if g.param.isSome then
-      let decay ← (rat (str g.fields "adDecay")).mapError (fun _ => "missing or invalid weight decay")
+    if let some key := g.param then
+      let decay ← normalizedDecay c g key
       if decay != 0 && unsupported.isEmpty then unsupported := unsupported.push "AdamW decoupled weight decay"
       if str g.fields "adStep" != "AdamW:adam:1:1" then
         throw "expected bias-corrected stock AdamW with outside-root eps"
@@ -234,32 +262,19 @@ def trajectory (c : Cert) : Except String Run := do
       r.seq > 0 && r.ids.size > 0 && r.ids.size % r.seq == 0 && r.ids.size == r.targets.size do throw "Adam domain or sequence"
   return r
 
-/-- adGroup=<forward constant>:<lr>:<eps>, all in the normalized gauge.
-    For constant gains the first field is the gain init. -/
-structure Group where
-  scale : Rat
-  lr : Rat
-  eps : Rat
-deriving Repr
-
 structure Layer extends Site where
   group : Group
   floor : Rat
 
 def bindSite (r : Run) (s : Site) : Except String Layer := do
-  for field in ["adGroup","adFloor"] do
-    if (s.g.fields.filter (·.1 == field)).length > 1 then throw s!"duplicate {field}"
+  if (s.g.fields.filter (·.1 == "adFloor")).length > 1 then throw "duplicate adFloor"
   if [Op.lookup,.linear,.readout].contains s.op then
     if str s.g.fields "tokenPowers" != "1" ||
         (str s.g.fields "tokenCount").toNat? != some r.ids.size then
       throw "matrix token count must match the fixed batch"
   let mut p : Group := ⟨1,0,1⟩
   if s.g.param.isSome then
-    unless [("gaussian", "normal"), ("const", "const")].contains
-        (str s.g.fields "law", str s.g.fields "adInit") do
-      throw "unsupported trainer initialization"
-    let [a,b,e] := (str s.g.fields "adGroup").splitOn ":" | throw "missing adGroup"
-    p := ⟨← rat a, ← rat b, ← rat e⟩
+    p ← groupOf s.g
     if p.eps ≤ 0 || p.lr ≤ 0 || p.scale ≤ 0 then throw "nonpositive group constant"
   if let [.fixed v] := s.xs then
     if r.ids.any (· ≥ v) then throw "lookup outside vocabulary"

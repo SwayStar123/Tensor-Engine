@@ -234,8 +234,8 @@ def _storage_fields(op: Op) -> dict[str, str]:
 @dataclass(frozen=True)
 class Trainer:
     """Stock training at the trace base (AdamCompile's n=1). A batch is either the repeated batch-major
-    (ids, targets) or a description of a changing source. A schedule description, unlike None, is not
-    a constant rate. Neither changing sources nor schedules are compiled."""
+    (ids, targets) or a description of a changing source. A schedule gives one multiplier per step;
+    None means a constant rate. Neither changing sources nor schedules are compiled."""
     traced: Traced
     model: Module
     groups: Groups
@@ -244,7 +244,7 @@ class Trainer:
     steps: int
     seq: int
     batch: tuple[list[int], list[int]] | str
-    schedule: str | None
+    schedule: tuple[float, ...] | None
     clip: float | None
     hold_betas: bool
 
@@ -277,13 +277,12 @@ class Trainer:
             law, init = starts[key]
             # W = s n^a Z. A constant gain starts at init in Z itself; only draws are standardized.
             s = init if law == "normal" else 1
-            forward = init * Fraction(plan.parameter_multipliers.get(key, 1))
-            lr = Fraction(group["lr"]) / s
-            eps = Fraction(group["eps"]) * s
+            mu = Fraction(plan.parameter_multipliers.get(key, 1))
+            lr, eps, wd = (Fraction(group[k]) for k in ("lr", "eps", "weight_decay"))
             step = (f"{group['stock']}:{transform.step_form}:{int(transform.bias_corrected)}:"
                     f"{int(transform.second_moment_bias_corrected)}")
-            fields[name] = dict(adGroup=f"{forward}:{lr}:{eps}", adInit=law, adBetas=clocks, adStep=step,
-                                adDecay=str(Fraction(group["weight_decay"])))
+            fields[name] = dict(adInit=law, adBetas=clocks, adStep=step, adBase=f"{init}:{lr}:{eps}:{wd}",
+                                adGauge=f"{s}:{mu}", adGroup=f"{init * mu}:{lr / s}:{eps * s}", adDecay=str(wd * s))
         if clock is None:
             raise ValueError("no optimizer groups for the trainer")
         if isinstance(self.batch, str):
@@ -291,16 +290,27 @@ class Trainer:
         else:
             source = "-"
             x, y = (",".join(str(index(v)) for v in row) for row in self.batch)
-        schedule = "-" if self.schedule is None else token(self.schedule)
+        schedule = "-"
+        if self.schedule is not None:
+            if len(self.schedule) != self.steps:
+                raise ValueError("the schedule must supply one lr multiplier per step")
+            schedule = ",".join(str(Fraction(rate)) for rate in self.schedule)
         clip = "-" if self.clip is None else str(Fraction(self.clip))
         run = f"{clock}:{index(self.steps)}:{index(self.seq)}:{x}:{y}"
         return f" adRun={run} adBatch={source} adSchedule={schedule} adClip={clip}", fields
 
 
-def _trainer_fields(graph, op, groups):
-    fields = {} if op.param is None else groups.get(op.param.name, {}).copy()
-    if op.output in graph.objectives:
-        obj = graph.objectives[op.output]
+def _trainer_fields(d, op, groups, enc):
+    fields = {}
+    if op.param is not None and op.param.name in groups:
+        fields = groups[op.param.name].copy()
+        sigma = d.params[op.param.name].sigma
+        factor = d.factors[op.output.name] if op.is_free_scale else op.factor if op.has_factor else Mono()
+        # The effective init carries n^(-r), independently of the storage gauge.
+        divisor = "_" if sigma is None else -sigma.at(enc.weights) - factor.at(enc.weights)
+        fields["adGauge"] += f":{divisor}"
+    if op.output in d.graph.objectives:
+        obj = d.graph.objectives[op.output]
         fields["adReduction"] = f"{obj.features}:{obj.positions}:{obj.batch}"
     defn = term_for(primitives.of(op), op)
     projection = normalise.parts(defn.out) if defn is not None else None
@@ -313,15 +323,15 @@ def _trainer_fields(graph, op, groups):
     return fields
 
 
-def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
-                zeros: dict[str, bool], solve_axes=frozenset(), groups=None) -> list[str]:
+def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zeros: dict[str, bool], groups=None) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
     read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `vt` is the
     op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`; `ord`
     its rank in `Graph.canonical_ops`, the op order of the lex order the core derives), then each repeated block and each
     LP variable's kind and owner."""
     lines = []
-    axes = ",".join(map(token, sorted(graph.scaling_axes | solve_axes))) or "-"
+    graph, a = d.graph, d.assumptions
+    axes = ",".join(map(token, sorted(graph.scaling_axes | d.solve_axes))) or "-"
     weight_reads = None if a.weight_reads is None else dict(a.weight_reads)
     rank = {id(op): k for k, op in enumerate(graph.canonical_ops())}
     maps, mapped = stream_maps(graph), graph.fixed_inits
@@ -357,7 +367,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
         # its declared depth, not `vocabulary.attr`'s earliest-layer read: the core checks that (`Core/DepthRead.lean`)
         fields = {**head, **op_fields(op, a, enc), "depth": opt(op.attrs.get("depth"), enc), **lookup_counts(op, enc)}
         if groups is not None:
-            fields.update(_trainer_fields(graph, op, groups))
+            fields.update(_trainer_fields(d, op, groups, enc))
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += stream_lines(graph)
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
@@ -607,8 +617,7 @@ def emit(run: Callable, optimizer=None, *, trainer: Trainer | None = None) -> tu
             axis = lex.axis if isinstance(lex.axis, str) else "ray"
             weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
             enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
-            lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros,
-                                derivation.solve_axes, groups)
+            lines = graph_lines(derivation, lex.variables, enc, zero_params, zeros, groups)
             lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
                       f"assume {_assume(derivation.assumptions, enc)}{trajectory}",
                       *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms)]

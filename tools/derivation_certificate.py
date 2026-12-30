@@ -34,7 +34,7 @@ def inputs(name: str, optimizer=ADAM):
     """Derivation and, only for a concrete training recipe, the trainer used for emission."""
     if name == "llama-dense":
         from experiments.demos.predictions import TRACE_SEQ, proxy_config
-        from experiments.release import arms
+        from experiments.release import arms, train
         from tensor_engine.setup_plan import Groups
         cfg = proxy_config("dense", seq=TRACE_SEQ)
         traced, d, _ = arms.derived(cfg)
@@ -46,7 +46,8 @@ def inputs(name: str, optimizer=ADAM):
         return d, certificate.Trainer(
             traced, arms.construct(cfg), groups, training=arms.engine_training(d), confirmed=confirmed,
             steps=steps, seq=cfg.seq, batch=f"Order:{cfg.data_identity}:{cfg.seed}:{cfg.batch_seqs}",
-            schedule=f"cosine:{cfg.warmup_frac}:{cfg.final_lr_frac}", clip=cfg.clip, hold_betas=cfg.engine_hold_betas)
+            schedule=tuple(train._schedule(t, steps, cfg.warmup_frac, cfg.final_lr_frac) for t in range(steps)),
+            clip=cfg.clip, hold_betas=cfg.engine_hold_betas)
     return derive_for(GRAPHS[name]() if name in GRAPHS else getattr(M, name)(), optimizer), None
 
 

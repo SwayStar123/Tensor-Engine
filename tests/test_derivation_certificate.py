@@ -2544,6 +2544,9 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
         name = traced.engine_name(group["name"])
         law, init = traced.base_init[name]
         s = Fraction(init) if law == "normal" else 1
+        rule = rules[name]
+        assert list(map(Fraction, by_name[name]["adGauge"].split(":"))) == [
+            s, rule.multiplier.value({"width": 1}), -d.params[name].sigma.get("width")]
         assert list(map(Fraction, by_name[name]["adGroup"].split(":"))) == [
             Fraction(init), Fraction(group["lr"]) / s, Fraction(group["eps"]) * s]
     assert [Fraction(f["adFloor"]) for f in fields if "adFloor" in f] == [Fraction(model[2].eps)]
@@ -2559,9 +2562,19 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
         certificate.check([forged])
     with pytest.raises(core.CoreError, match="unsupported term"):
         core.ask("adam-compile\n" + forged.text)
-    for changes, reason in [(dict(groups=replace(spec, base_weight_decay=0.02)), "decay"),
-                            (dict(schedule="linear warmup"), "schedule"), (dict(batch="shuffled"), "changing batch")]:
-        _, (other,) = emit(**changes)
+    rates = tuple((t + 1) / trainer.steps for t in range(trainer.steps))
+    _, (scheduled,) = emit(schedule=rates)
+    assert list(map(Fraction, re.search(r" adSchedule=(\S+)", scheduled.text)[1].split(","))) == list(map(Fraction, rates))
+    decay = replace(spec, base_weight_decay=0.02)
+    _, (decayed,) = emit(groups=decay)
+    for line in decayed.text.splitlines():
+        if " adDecay=" in line:
+            f = dict(pair.split("=", 1) for pair in line.split()[2:])
+            name = f["pname"]
+            wd = rules[name].weight_decay.value({"width": Fraction(1, 2)}, decay.base_weight_decay)
+            assert Fraction(f["adDecay"]) == Fraction(wd) * Fraction(by_name[name]["adGauge"].split(":")[0])
+    _, (changing,) = emit(batch="shuffled")
+    for other, reason in [(decayed, "decay"), (scheduled, "schedule"), (changing, "changing batch")]:
         with pytest.raises(core.CoreError, match=reason):
             core.ask("adam-compile\n" + other.text)
     with mock.patch.object(core, "_LIB", None):

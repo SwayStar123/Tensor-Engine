@@ -18,8 +18,9 @@ private def dense (a b : String) (i o : String) :=
     ("5 in 0 3 0 1 2 leaf 2 3 2 ein 3 0 1 3 2 0 1 leaf 0 co 3 0 1 3 mul 2 2 3 4 1 1 " ++
      i ++ " 2 1 " ++ o ++ " 3 5 _ p _ f _")
 
-private def param (name : String) :=
+private def param (name divisor : String) :=
   " law=gaussian execTranspose=0 tokenCount=2 tokenPowers=1 adGroup=1:1/10:1" ++
+  " adBase=1:1/10:1:0 adGauge=1:1:" ++ divisor ++
   " adInit=normal adDecay=0 adBetas=9/10:19/20 adStep=AdamW:adam:1:1 pname=" ++ name
 
 private def group (name lr eps wd : String) : List String :=
@@ -35,15 +36,15 @@ def wire : String :=
   let body := panel "3 b 0 0 _ p 0 0 _ f 2 2 d n2"
   let grow := " vd=_;_;w:1;w:1"
   "\n".intercalate ([
-    "op 0 kind=linear in=id enc=one_hot out=x vd=_;_;1;w:1" ++ param "E" ++ dense v d "f2" "n1",
-    "op 1 kind=linear in=x out=u" ++ grow ++ param "U" ++ dense d h "n1" "n2",
+    "op 0 kind=linear in=id enc=one_hot out=x vd=_;_;1;w:1" ++ param "E" "0" ++ dense v d "f2" "n1",
+    "op 1 kind=linear in=x out=u" ++ grow ++ param "U" "1/2" ++ dense d h "n1" "n2",
     "op 2 kind=act fn=silu in=u out=a vd=_;_;w:1" ++ body "2 in 0 3 0 1 2 co 3 0 1 2 silu 1 0 1 1 1 n2 2 1 n2 2 2 _ _",
-    "op 3 kind=linear in=x out=b" ++ grow ++ param "V" ++ dense d h "n1" "n2",
+    "op 3 kind=linear in=x out=b" ++ grow ++ param "V" "1/2" ++ dense d h "n1" "n2",
     "op 4 kind=mul in=a;b out=z vd=_;_;w:1" ++
       body "3 in 0 3 0 1 2 in 1 3 0 1 2 co 3 0 1 2 mul 2 0 1 2 2 1 n2 2 1 n2 2 1 n2 2 3 _ _ _",
-    "op 5 kind=linear in=z out=y" ++ grow ++ param "W" ++ dense h d "n2" "n1",
+    "op 5 kind=linear in=z out=y" ++ grow ++ param "W" "1/2" ++ dense h d "n2" "n1",
     "op 6 kind=linear in=y out=f vd=_;_;w:1;1 loss=1 lossLaw=cross_entropy lossDim=2 adReduction=sum:mean:mean" ++
-      param "R" ++ dense d v "n1" "f2",
+      param "R" "1" ++ dense d v "n1" "f2",
     "axis w", "assume gs=training adRun=adam:9/10:19/20:3:2:0,1:1,0 adSchedule=- adBatch=- adClip=-",
     "var 0 sigma E", "var 1 mu E", "var 2 sigma U", "var 3 mu U", "var 4 sigma V", "var 5 mu V",
     "var 6 sigma W", "var 7 mu W", "var 8 sigma R", "var 9 mu R",
