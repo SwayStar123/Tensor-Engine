@@ -2400,6 +2400,8 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
         _compare_one_projection_gradients(traced, parameters, engine, members, projection, module_gradients,
                                           differentiable_gradients, emulated)
         for input_index, (expected, actual) in enumerate(zip(module_inputs, engine_inputs)):
+            if actual is None and expected is not None:     # the graph reaches no use: the module's must be 0
+                actual = torch.zeros_like(expected)
             if expected is None or actual is None:
                 if expected is not actual:
                     raise FrontendError(f"graph check input gradient differs for input {input_index}")
@@ -2442,12 +2444,12 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
             continue
         if graph_gradient is None:      # the graph reaches no use (e.g. behind an exact zero): the module's must be 0
             graph_gradient = torch.zeros_like(module_gradient)
-        if graph_gradient is not None and _stored_reshaped(traced, engine, engine_name):
+        if _stored_reshaped(traced, engine, engine_name):
             graph_gradient = graph_gradient.reshape_as(parameter)
-        if graph_gradient is not None and graph_gradient.shape != parameter.shape:
+        if graph_gradient.shape != parameter.shape:
             raise FrontendError(f"graph check: parameter gradient {name!r} has shape {tuple(parameter.shape)}, "
                                 f"but the graph gradient has {tuple(graph_gradient.shape)}")
-        missing = module_gradient is None or graph_gradient is None
+        missing = module_gradient is None
         if missing:
             difference = math.inf
         else:
@@ -2589,11 +2591,13 @@ class _ReplayedDraws(_FloatDtype):
 @structural.scope()     # the graph is fixed: each execution of an op reads its term once
 def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphModule,
                  recorded: Mapping[str, Any], ratios: Mapping[str, float] | None = None) -> None:
-    """`_check_graph_at` at ``model``'s parameters, then again with its all-zero ones redrawn (seeded, the same in
-    module and graph): a zero-initialised weight annihilates every path through it, so a stop-gradient or custom
-    backward the trace cannot see (``torch.no_grad()``, an ``autograd.Function``) upstream of it shows only there."""
+    """`_check_graph_at` at ``model``'s parameters, then again with the zero entries of its trainable ones redrawn
+    (seeded, the same in module and graph): a zero-initialised weight (or chunk) annihilates every path through it, so
+    a stop-gradient or custom backward the trace cannot see (``torch.no_grad()``, an ``autograd.Function``) upstream of
+    it shows only there. Frozen zeros stay: the graph may read them as exact zeros."""
     _check_graph_at(traced, model, inputs, gm, recorded, ratios)
-    zero = {name: p for name, p in model.named_parameters() if p.is_floating_point() and p.numel() and not p.any()}
+    zero = {name: p for name, p in model.named_parameters()
+            if p.requires_grad and p.is_floating_point() and not p.all()}
     if not zero:
         return
     held = {name: p.detach().clone() for name, p in zero.items()}
@@ -2601,12 +2605,12 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
     try:
         with torch.no_grad():
             for p in zero.values():
-                p.copy_(torch.randn(p.shape, generator=generator, dtype=p.dtype).to(p.device)
-                        / math.sqrt(p.shape[-1] if p.ndim else 1))
+                drawn = torch.randn(p.shape, generator=generator, dtype=p.dtype).to(p.device)
+                p.copy_(torch.where(p == 0, drawn / math.sqrt(p.shape[-1] if p.ndim else 1), p))
         try:
             _check_graph_at(traced, model, inputs, gm, _exact_record(gm, inputs), ratios)
         except FrontendError as error:
-            raise FrontendError(f"{error} with the zero-initialised parameters {sorted(zero)} redrawn nonzero: the "
+            raise FrontendError(f"{error} with the zero entries of {sorted(zero)} redrawn nonzero: the "
                                 "forward holds a gradient the trace does not see (e.g. torch.no_grad() or a custom "
                                 "autograd.Function backward) behind them") from error
     finally:

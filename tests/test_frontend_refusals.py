@@ -449,22 +449,24 @@ def test_a_hook_based_weight_norm_on_a_build_is_refused():
 
 
 class _DeadBranch(nn.Module):
-    """A branch times an exact zero constant, a literal or a one-element buffer (``zero``)."""
+    """A branch of a second input times an exact zero constant, a literal or a one-element buffer (``zero``)."""
     def __init__(self, width, zero):
         super().__init__()
         self.width, self.zero = width, zero
         self.main, self.aux, self.out = nn.Linear(width, width), nn.Linear(width, width), nn.Linear(width, 4)
         self.register_buffer("gate", torch.zeros(()))
 
-    def forward(self, x):
-        dead = torch.relu(self.aux(x))
+    def forward(self, x, c):
+        dead = torch.relu(self.aux(c))
         return self.out(torch.relu(self.main(x)) + (0.0 * dead if self.zero == "literal" else self.gate * dead))
 
 
 @pytest.mark.parametrize("zero", ["literal", "buffer"])
 def test_a_constant_zero_multiplier_is_an_exact_zero(zero):
-    """It was a live scale of base factor 0 (fused or not), so the dead branch's parameters were stepped."""
-    graph = trace(lambda width: _DeadBranch(width, zero), TOKENS, (8, 16), {"x": "BTF"}).graph
+    """It was a live scale of base factor 0 (fused or not), so the dead branch's parameters were stepped; the graph
+    check reads the gradient the graph does not reach, its input's included, as zero."""
+    graph = trace(lambda width: _DeadBranch(width, zero), lambda m: (*TOKENS(m), *TOKENS(m)), (8, 16),
+                  {"x": "BTF", "c": "BTF"}).graph
     assert [op.kind for op in graph.ops if op.kind in ("zero", "scale")] == ["zero"]
     assert not [op for op in graph.ops if op.attrs.get("base_factor") == 0]
     assert set(derive_for(graph, ADAM).unstepped) == {"aux.weight", "aux.bias"}

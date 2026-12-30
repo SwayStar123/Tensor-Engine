@@ -114,16 +114,18 @@ class _Straight(torch.autograd.Function):
 
 
 class _ZeroBranch(nn.Module):
-    """A zero-initialised projection of tanh of a hidden layer, its gradient stopped as ``stop`` says."""
+    """A zero-initialised projection of tanh of a hidden layer, its gradient stopped as ``stop`` says; a frozen zero
+    offset (read as an exact zero, not redrawn) on the input."""
     def __init__(self, width, stop):
         super().__init__()
         self.stop = stop
         self.inp, self.proj, self.out = nn.Linear(16, width), nn.Linear(width, width), nn.Linear(width, 4)
+        self.offset = nn.Parameter(torch.zeros(16), requires_grad=False)
         nn.init.zeros_(self.proj.weight)
         nn.init.zeros_(self.proj.bias)
 
     def forward(self, x):
-        h = torch.relu(self.inp(x))
+        h = torch.relu(self.inp(x + self.offset))
         if self.stop == "no_grad":
             with torch.no_grad():
                 t = torch.tanh(h)
