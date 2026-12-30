@@ -32,6 +32,7 @@ import io
 import json
 import os
 import pkgutil
+import stat
 import sys
 import tempfile
 import threading
@@ -53,6 +54,7 @@ OWN = ("tensor_engine", "tests", "tools", "experiments")
 ROOT = str(read_stamp.REPO) + os.sep
 SELF = ("tests/map_mode.py", "tests/read_stamp.py")     # the recorders: never a reader
 FORKED = "*"
+_revision = 0     # local ordering only; replay starts a fresh observation
 
 
 @dataclass
@@ -60,7 +62,8 @@ class _Record:
     lines: dict[str, int] = field(default_factory=dict)    # bit n = line n; compact unions across many caches
     reads: dict[str, str] = field(default_factory=dict)    # path -> digest at read; "" if inconsistent
     directories: set[str] = field(default_factory=set)   # even a pre-normalized path can depend on cwd
-    edits: set[str] = field(default_factory=set)    # possible writes in this bucket, including temporary changes
+    observed: dict[str, int] = field(default_factory=dict)    # first observation of each input
+    edits: dict[str, int] = field(default_factory=dict)       # last possible write within this bucket
     property_hit: bool = False
     moved: bool = False       # a counter delta cannot locate a hit relative to a chdir in this bucket
     complete: bool = True     # incomplete: project to '*' (dependencies unknown)
@@ -70,6 +73,7 @@ class _Record:
         self.lines[name] = self.lines.get(name, 0) | bits
 
     def read(self, name, digest):
+        self.observed.setdefault(name, _revision)
         self.reads[name] = digest if self.reads.get(name, digest) == digest else ""
 
     def stamp(self):
@@ -83,6 +87,7 @@ class _Record:
             self.executed(name, lines)
         for name, digest in other.reads.items():
             self.read(name, digest)
+            self.observed[name] = min(self.observed[name], other.observed[name])
 
 
 @dataclass
@@ -214,15 +219,52 @@ def _recording():
     return [_prefix, _loading[1]] if _loading else [_prefix]
 
 
-def _editing(path):
-    """Counters cannot order a hit against a temporary rewrite followed by restoration."""
-    if not isinstance(path, (str, bytes, os.PathLike)):
+def _affects(edit, revision, record):
+    parent = os.path.dirname(edit) or "."
+    return any(revision > first and (name in (edit, parent) or name.startswith(edit + "/"))
+               for name, first in record.observed.items())
+
+
+def _editing(path, descriptor=False):
+    """A temporary change is invisible at pause, but can change the cold branch of a memo.
+    Include parent listings and descendants. Unresolvable writes and hard links may alias any input."""
+    global _revision
+    if read_stamp._own.get():
         return
-    path = os.fsdecode(path)
+    uncertain = not isinstance(path, (str, bytes, os.PathLike))
+    if not uncertain:
+        path = os.fsdecode(path)
+        uncertain = descriptor and not os.path.isabs(path)
+        try:
+            status = os.stat(path)
+        except OSError:
+            pass
+        else:
+            uncertain |= not stat.S_ISDIR(status.st_mode) and status.st_nlink > 1
+    if uncertain:
+        for record in _recording():
+            record.complete = False
+        return
     for source in {os.path.abspath(path), os.path.realpath(path)}:
         if name := _relative(source):
+            _revision += 1
             for record in _recording():
-                record.edits.add(name)
+                record.edits[name] = _revision
+                if _affects(name, _revision, record):
+                    record.complete = False
+
+
+def _trace_namespace(code):
+    """With sysmon the unit has no trace function. Observe just the entry to a late exec,
+    including an unregistered loader's globals, then immediately relinquish the hook."""
+    if sys.gettrace() is not None:
+        return
+
+    def entering(frame, event, arg):
+        if frame.f_code is code:
+            sys.settrace(None)
+            _remember_space(frame)
+    sys.settrace(entering)
 
 
 def _children(event, args) -> None:
@@ -231,6 +273,8 @@ def _children(event, args) -> None:
         if getattr(code, "co_name", None) == "<module>" and _repository_file(code.co_filename):
             if _stack or _namespaces:
                 _late_exec.append(_repository_file(code.co_filename))
+                if _stack:
+                    _trace_namespace(code)
             elif threading.get_ident() != _collector:
                 _late_exec.append(_repository_file(code.co_filename))
                 _prefix.complete = False    # a raw thread need not have the namespace tracer
@@ -243,12 +287,14 @@ def _children(event, args) -> None:
                 record.directories.add(args[0])
         return
     if event == "open" and args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC):
-        _editing(args[0])
+        _editing(args[0], args[1] is None)
         return
-    if event in ("os.remove", "os.mkdir", "os.rmdir", "os.truncate", "os.chmod", "os.rename", "os.link", "os.symlink"):
-        _editing(args[0])
-        if event in ("os.rename", "os.link", "os.symlink"):
-            _editing(args[1])
+    if event in ("os.rename", "os.link"):
+        _editing(args[0], args[2] != -1)
+        _editing(args[1], args[3] != -1)
+        return
+    if event in ("os.remove", "os.mkdir", "os.rmdir", "os.truncate", "os.chmod", "os.symlink"):
+        _editing(args[1] if event == "os.symlink" else args[0], event != "os.truncate" and args[-1] != -1)
         return
     if event == "tests.read_stamp.uncertain":
         record = _stack[-1].record if _stack else _prefix
@@ -387,9 +433,10 @@ def _watch(wrapper, creator=None, finish=None):
     _fillers[wrapper] = totals, _Record(complete=not wrapper.cache_info().currsize and code is not None), code
     ref = weakref.ref(wrapper)
     # Include lifetimes entirely between tallies, without keeping the wrapper alive.
-    if _stack or _loading:
-        before = _stack[-1].before if _stack else _loading[2]
-        before[ref] = 0, 0, _fillers[wrapper][1]
+    for bucket in _stack:
+        bucket.before[ref] = 0, 0, _fillers[wrapper][1]
+    if _loading:
+        _loading[2][ref] = 0, 0, _fillers[wrapper][1]
 
     def clear():
         cache = ref()
@@ -486,7 +533,7 @@ def _pause(bucket):
         _journal(Path(journal))
     # Namespace dictionaries have no counters. They may serve any computation,
     # including one outside a publishing boundary. Check their observations too.
-    if not _unchanged_inputs(_prefix, record):
+    if not _transferable(_prefix, record):
         record.complete = False
     scope = _scope_history()
     for history in (_late, scope):
@@ -600,6 +647,7 @@ def _push(name: str) -> None:
     if _stack:
         # A plain dictionary has no hit counter. Collection inputs can survive the snapshot,
         # and a changed namespace can supply any nested computation, including a wider fixture.
+        bucket.record.directories.update(_prefix.directories)
         for path, digest in _prefix.reads.items():
             bucket.record.read(path, digest)
         if _changed():
@@ -855,9 +903,8 @@ def _transferable(producer, consumer):
 
 def _unchanged_inputs(producer, consumer):
     # A rename can transiently change every descendant and the containing listing.
-    for edit in consumer.edits:
-        if (edit in producer.reads or (os.path.dirname(edit) or ".") in producer.reads
-                or any(name.startswith(edit + "/") for name in producer.reads)):
+    for edit, revision in consumer.edits.items():
+        if _affects(edit, revision, producer):
             return False
     return read_stamp.holds(read_stamp.REPO, producer.stamp())
 
@@ -870,6 +917,7 @@ def _same_directory(record):
 
 
 def replay(record):
+    record.observed = dict.fromkeys(record.reads, _revision)
     _stack[-1].record.merge(record)
     read_stamp.merge(read_stamp.REPO, record.stamp())
 
