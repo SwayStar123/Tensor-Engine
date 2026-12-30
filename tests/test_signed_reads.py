@@ -808,3 +808,42 @@ def test_sizing_eps_also_reports_the_other_scales_join():
     sized = derive(g, init, init={"gate": Mono.of(width=-2)}, optimizer=ADAM)
     assert not conditional(plain)
     assert sized.params["W"].eps_gradient == Mono.of(width=-1) and conditional(sized)
+
+
+def test_an_earliest_layer_mix_cannot_use_the_representative_dominance_witness():
+    from tensor_engine import CROSS_ENTROPY, Graph
+
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack", depth=Mono.of(depth=1))
+    c = g.linear(g.input("cond", vocab), d, "W_c")
+    read = g.depth_read(stack, "read")
+    h = g.add(c, g.mul(read, c, "mix"), "joined")
+    stack = g.depth_push(stack, g.linear(h, d, "W_out"), "push")
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
+    result = derive_for(g, ADAM)
+    assert "W_c" in result.adjusted_consumers
+    assert any(s.name == "consumer-sum noncancellation" and "W_c" in s.at for s in result.param_stated["W_c"])
+
+
+def test_an_init_tie_is_not_discharged_by_the_training_sgd_peak(monkeypatch):
+    from tensor_engine import Graph, SGD
+    from tensor_engine.assumptions import PEAK_STEP_ONSET, SGD_PEAK
+
+    # Isolate the consumer premise from the separate moment and nonlinearity premises.
+    monkeypatch.setattr(solve, "gradient_premises", lambda *args: {})
+    monkeypatch.setattr(solve, "nonlinear_gradients", lambda *args: frozenset())
+    g = Graph()
+    d, n = g.dim("d", base_size=3), g.dim("n", base_size=8, width=1)
+    x = g.input("x", d, encoding="dense")
+    h = g.linear(x, n, "W")
+    gate = g.linear(x, n, "gate")
+    direct = g.scale(g.act(h, "relu"), Mono.of(width=-1), "direct")
+    joined = g.add(direct, g.mul(h, gate))
+    g.loss(g.linear(joined, d, "out"), MSE)
+    result = derive_for(g, SGD, init={"gate": Mono.of(width=-1)})
+    assert result.forward["gate"] == result.forward["direct"] == Mono.of(width=-1)
+    assert result.trained("gate") == Mono() and result.params["W"].grad_peak is not None
+    assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in result.param_stated["W"])
+    assert SGD_PEAK in result.param_stated["W"]
+    assert not any(o.name in {SGD_PEAK.name, PEAK_STEP_ONSET.name} and o.reason.startswith("W:") for o in result.decided)
