@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import struct
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -3263,11 +3264,12 @@ def _factor_as_three(wire: str) -> str:
 
 
 def _moved_output(graph, line):
-    """The first act op's witnessed output, its first entry's bit 40 flipped (a relative change near 2^-12)."""
+    """The first act op's witnessed output, its first entry moved by 1."""
     if not line.startswith(f"wit {_first(graph, 'act')} "):
         return line
     y = re.search(r" y=([0-9A-F]{16})", line).group(1)
-    return line.replace(f" y={y}", f" y={int(y, 16) ^ 2 ** 40:016X}")
+    moved = struct.pack(">d", struct.unpack(">d", bytes.fromhex(y))[0] + 1).hex().upper()
+    return line.replace(f" y={y}", f" y={moved}")
 
 
 DIFFERS = "its output differs from its kernel's"
