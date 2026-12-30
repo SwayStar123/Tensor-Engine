@@ -745,7 +745,9 @@ def emit(run: Callable, optimizer=None, *, trainer: Trainer | None = None) -> tu
                     "-" if (q := step_values.get((kind, name))) is None else str(q)
                     for kind in ("lr", "eps", "wd")))
                 for name, group in groups.items()}
-            lines = graph_lines(derivation, lex.variables, enc, zero_params, zeros, banks, trainer) + witnessed
+            # the witnesses once per derivation: in its first solve's certificate (`Core/TermBind.lean`)
+            lines = graph_lines(derivation, lex.variables, enc, zero_params, zeros, banks, trainer) + (
+                witnessed if k == 0 else [])
             binding = trajectory + f" adUnscaled={monos(unscaled, enc)}" if trainer is not None else ""
             lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
                       f"assume {_assume(derivation.assumptions, enc)}{binding}",
