@@ -77,6 +77,10 @@ def paths : Parser (Option Choices) := do
       else if kind == "div" && !(y.length == 1 && y.all constant) then some [scalar none (x ++ y)]
       else if x.length * y.length > countLimit then none
       else some (product (located x l) (located y r))
+  | "unit" =>
+    let w ← choices
+    let v ← choices
+    return some [[weighted w.flatten v.flatten (← ids)]]
   | "source" => return some [atom (← nat) (← flag)]
   | "scalar" =>
     let fn := Term.Fn.ofName (← token)

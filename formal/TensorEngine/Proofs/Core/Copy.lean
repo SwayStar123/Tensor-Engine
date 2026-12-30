@@ -147,6 +147,23 @@ theorem scalar_sound (f : Option Term.Fn) (xs : Origin) :
     ((scalar f xs).reduced = true ↔ ∃ a ∈ xs, a.reduced = true) := by
   simp [scalar, sources, Function.comp_def]
 
+/-- The unit-sum certificate and the slice contract justify dropping
+    the weights from the source summary on a copied contraction fibre.
+    Otherwise every incoming mark is kept, including the weights'. -/
+theorem weighted_sound {n : Nat} (w v : Origin) (deps : List Nat)
+    (weights values : Fin n → ℝ) (c : ℝ) (unit : ∑ i, weights i = 1)
+    (copies : deps = [] → ∀ i, values i = c) :
+    (deps = [] → ∑ i, weights i * values i = c) ∧
+    ((weighted w v deps).reduced = true ↔
+      (∃ a ∈ v, a.reduced = true) ∨ (deps ≠ [] ∧ ∃ a ∈ w, a.reduced = true)) := by
+  constructor
+  · intro h
+    simp_rw [copies h]
+    rw [← Finset.sum_mul, unit, one_mul]
+  · unfold weighted
+    rw [(scalar_sound _ _).2]
+    cases deps <;> simp [List.mem_append, or_and_right, exists_or, or_comm]
+
 private theorem increasing_sound {f : Term.Fn} (h : increasing (some f)) :
     StrictMono (fun x : ℝ => f.apply [x]) := by
   cases f <;> simp [increasing] at h

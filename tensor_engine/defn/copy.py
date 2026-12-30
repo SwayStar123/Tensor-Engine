@@ -256,30 +256,36 @@ def constant_slots(op, defn, copies, shared=False):
 
 
 def routes(terms):
-    """Only descend into reductions not already covered by a kernel certificate.
-    JetShift handles centring; Alternating.check_sound proves the whole normalized
-    kernel positive. Both still carry the sources and marks of their operands."""
-    from . import alternating
-
+    """The executed DAG, including a Fold's step. A JetShift handles its own internal reductions."""
     nodes = {op: term.walk(d.out) if d is not None and d.centres is None else () for op, d in terms.items()}
     if not any(isinstance(t, term.Red) and t.how in ("mean", "sum") for ts in nodes.values() for t in ts):
         return {}
-    if not any(_sum(t) for ts in nodes.values() for t in ts):
-        return {}
-    if core.available():
-        for op, ts in nodes.items():
-            if ts and alternating.checked(op, ts[-1]) is not None:
-                nodes[op] = ()
-    return nodes
+    return nodes if any(_sum(t) for ts in nodes.values() for t in ts) else {}
 
 
 def _sum(t):
     return isinstance(t, term.Co) and t.fn in ("add", "sub")
 
 
-def _profiles(op, nodes, copies):
+def _unit_mix(op, t):
+    """Find a unit-sum weighting over one contracted coordinate, in either operand order."""
+    from ..primitives import of
+    from . import alternating
+
+    over = contractions.summed(t)
+    if len(over) == 1 and len(t.args) == 2:
+        for w, v in (t.args, t.args[::-1]):
+            if isinstance(w, term.Input) and over[0] in w.labels:
+                x = op.inputs[w.index]
+                if x.producer and (p := alternating.read(of(x.producer), x.producer)) is not None:
+                    if p.fixed and feature_labels(x, w.labels)[p.row] == over[0]:
+                        return w, v, over
+    return None
+
+
+def _profiles(op, nodes, copies, units):
     """Slice support of reduced coordinates and of summands and factors on their common output axes."""
-    groups = {}
+    groups = {t: [(v, axes)] for t, (_, v, axes) in units.items()}
     for t in nodes:
         if isinstance(t, term.Red) and t.how in ("mean", "sum") and t.over:
             groups[t] = [(t.arg, t.over)]
@@ -315,7 +321,7 @@ def _moved(t, values):
         yield f"{values[a]} {_list(refs)}"
 
 
-def _path_node(op, t, values, profiles):
+def _path_node(op, t, values, profiles, units, normalized):
     """The scalar value transported to a join, not every statistic used by its coefficients."""
     import math
     from fractions import Fraction
@@ -329,6 +335,14 @@ def _path_node(op, t, values, profiles):
             return "lit 1 1"   # strictly positive count factors
         if type(t.value) in (float, int, Fraction) and math.isfinite(t.value):
             return "lit " + core._fraction(Fraction(t.value))
+    if t in units:
+        w, v, _ = units[t]
+        (deps,), = profiles[t]
+        return f"unit {values[w]} {values[v]} {_list(deps)}"
+    if normalized and _sum(t):
+        # The verified kernel has positive denominators and output. It
+        # discharges the internal additions only, not the output's marks.
+        return "scalar ? " + _list(values[a] for a in t.args)
     if isinstance(t, term.Red) and t in profiles:
         support, = profiles[t]
         value, = _moved(t, values)
@@ -355,6 +369,8 @@ def guard_reductions(graph, routes, copies):
     """Check each actual addition of value paths, including paths still zero at this state.
     The core checks formal separation and unresolved aliases through scalar maps.
     Only input and parameter storage, not computation occurrences, name sources."""
+    from . import alternating
+
     if not core.available():
         raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check copied reduction paths")
     # Intern sources, not occurrences: every read of a tied parameter
@@ -363,7 +379,9 @@ def guard_reductions(graph, routes, copies):
     roots = {t: _reply(f"route source {i} 1") for i, t in enumerate(inputs, 1)}
     roots.update({p: _reply(f"route source {i} 0") for i, p in enumerate(graph.params.values(), len(inputs) + 1)})
     for op, nodes in routes.items():
-        profiles = _profiles(op, nodes, copies)
+        units = {t: pair for t in nodes if isinstance(t, term.Ein) and (pair := _unit_mix(op, t)) is not None}
+        normalized = bool(nodes) and alternating.checked(op, nodes[-1]) is not None
+        profiles = _profiles(op, nodes, copies, units)
         values = {}
         for t in nodes:
             if isinstance(t, term.Input):
@@ -374,7 +392,7 @@ def guard_reductions(graph, routes, copies):
                 source, = t.operands
                 values[t] = values[source]
             else:
-                node = _path_node(op, t, values, profiles)
+                node = _path_node(op, t, values, profiles, units, normalized)
                 result = _reply(f"route {node}")
                 if result != "?" and isinstance(t, term.Move):
                     # A restriction can remove the axis that separated two

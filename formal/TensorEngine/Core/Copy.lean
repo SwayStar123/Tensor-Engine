@@ -97,6 +97,11 @@ def scalar (fn : Option Term.Fn) (xs : Origin) : Ray :=
     indirect := true
     ordered }
 
+/-- For certified unit-sum weights, the weight path is immaterial
+    exactly where slice support certifies constant values. -/
+def weighted (w v : Origin) (deps : List Nat) :=
+  scalar none (if deps.isEmpty then v else w ++ v)
+
 def constant (x : Ray) := !x.indirect && x.powers.isEmpty
 
 def power (x : Ray) (k : Nat) := (x.powers.lookup k).getD 0

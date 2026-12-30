@@ -766,7 +766,6 @@ def test_shared_projection_transports_scalar_obligations(copied):
             reading()
     else:
         assert reading().update["head.weight"] == 1
-from tests.test_onset_copies import _head_live
 
 
 def test_a_positive_normalizer_still_carries_its_copied_reductions():
