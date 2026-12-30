@@ -15,7 +15,7 @@ from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, GROWN_MAP_ATTAINMENT,
                                        LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
-from tensor_engine.onset import DegenerateInit, loss_ignored, zero_at_init
+from tensor_engine.onset import MOVED_VALUES, DegenerateInit, loss_ignored, orders, zero_at_init
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.lp import verify
 from tests.solver_corpus import NEGATIVE_DELTA, perturbed
@@ -994,7 +994,10 @@ def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen):
     graph = trace(Model, lambda m: (x,), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY).graph
     assert zero_at_init(graph)[1]["mul_1"]
     if frozen:
-        on = nd.onset(graph)
+        d = derive_for(graph, ADAM)
+        on = nd.onset_of(d)
+        assert MOVED_VALUES in d.stated and MOVED_VALUES in d.param_stated["z.weight"]
+        assert MOVED_VALUES in orders(d, ADAM).stated
         assert on.moved["g"] is None and on.nonzero["mul_1"] == 1 and on.update["z.weight"] == 2
     else:
         with pytest.raises(DerivationError, match="mul_1: .*step 1"):
@@ -1005,7 +1008,6 @@ def test_a_moved_zero_override_does_not_recover_the_declared_gain(monkeypatch):
     """q = (g * (1 + Zx) - 1) + 1: the declared start is ones, but g and Z start at zero.
     At step one only g has moved; the offsets preserve its variation."""
     from tensor_engine import core
-    from tensor_engine.onset import MOVED_VALUES
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("in")), d, "Z")
@@ -1015,6 +1017,21 @@ def test_a_moved_zero_override_does_not_recover_the_declared_gain(monkeypatch):
     on = nd.onset(g, zero=["Z", "gain"])
     assert on.nonzero["q"] == 1 and on.update["Z"] == on.update["V"] == 2
     assert MOVED_VALUES in on.stated
+    # The scale rule still requires an initial scale: a zero override must refuse, not leak KeyError.
+    with pytest.raises(DerivationError, match="gain: .*sigma"):
+        derive_for(g, ADAM, init={"Z": "zero", "gain": "zero"})
     monkeypatch.setattr(core, "_LIB", None)
     fallback = nd.onset(g, zero=["Z", "gain"])
-    assert MOVED_VALUES not in fallback.stated and not zero_at_init(g, ["Z", "gain"])[1]["q"]
+    # No certified zeros without the core: neither the initial cancellation nor the delay it causes.
+    assert MOVED_VALUES not in fallback.stated and fallback.nonzero["q"] == 0 and fallback.update["Z"] == 1
+
+
+def test_a_moved_draw_needs_preserved_variation_at_known_inputs():
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.zero(g.input("x", d, encoding="dense"), "zeros")
+    g.loss(g.bias(h, "b", zero_init=False))
+    on = nd.onset(g)
+    assert on.moved["b"] == 1 and MOVED_VALUES in on.stated
+    g.freeze("b")
+    assert MOVED_VALUES not in nd.onset(g).stated
