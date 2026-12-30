@@ -831,7 +831,8 @@ private theorem addsParam_spec {e : Expr} {i : Nat} (h : addsParam e = some i) :
     `Scalar.Sample.atInit_passes`) with no input known zero; or, without a term, an op whose kind's forward rule
     (`Rules.Gen`) is `add_forward` of that input and the parameter's own scale, with a parameter declared exactly zero
     (`law=zero`) and read through no value map. Trusted: the emitted `kind` links that rule shape to the value `x + b`,
-    and the program is the op's term. -/
+    and the program is the op's term. The stream-start guard covers a term-less op too, so a dropped term
+    (`Trust.unterm`) never adds a pass-through. -/
 theorem passes_spec {g : GOp} {i : Nat} (h : g.passes = some i) : g.stream ≠ some g.out ∧
     ((g.prog.isSome = true ∧ ∃ r, g.atInit (g.ins.map fun _ => false) = some r ∧ r.passes = some i) ∨
     (g.prog = none ∧ g.param.isSome = true ∧ g.mapped = false ∧ Protocol.str g.fields "law" "-" = "zero" ∧

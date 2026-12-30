@@ -1146,10 +1146,12 @@ def tokenIndex (ops : List GOp) (indep : List Bool)
     all free of unknowns and read as `r` reads them (`Trust.read`); its `oname` is its output, its `draw` and `unk` its
     parameter's stored law's (`store`: `primitives.base.sign_symmetric_draw`, `unknown_value`). -/
 def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust.Notes) := do
-  let f := Protocol.parseFields tokens
-  if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
-  let out ← Protocol.pctDecode (Protocol.str f "out")
-  let (f, notes) ← Trust.read Trust.opKeys r out f
+  let wire := Protocol.parseFields tokens
+  if let some (key, _) := wire.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
+  let out ← Protocol.pctDecode (Protocol.str wire "out")
+  let (f, notes) ← Trust.read Trust.opKeys r out wire
+  let (f, op) ← Trust.ops r out wire f
+  let notes := { notes with changed := notes.changed ++ op.changed, held := notes.held ++ op.held }
   let store := Protocol.str f "store" "-"
   let budget ← Protocol.parseMono (Protocol.str f "budget" "1")
   let factor ← match Protocol.str f "factor" "_" with

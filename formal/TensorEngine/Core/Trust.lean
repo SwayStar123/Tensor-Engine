@@ -51,6 +51,7 @@ def opKeys : List Entry :=
    bound "vt" "term witness" (some "-"),          -- no carries, no compiled program, no token suffix
    -- the weights' logits (`defn.rows`) and a ranked input's ranking tensor, read off the producers' terms: structural
    bound "reads" "term witness" none,
+   bound "vd" "term witness" (some "-"),          -- the term's label sizes: no program width, nothing compiled
    -- Divisor.forwardTerms and refusedOp refuse split reads, Cert.exactOf and averageScale read none
    trusted "split" (some "1") "0",
    -- a term-less op's output zero: no input fresh or grown-free (Dependence.zeros), no exact scale (Cert.exactOf)
@@ -64,10 +65,18 @@ def opKeys : List Entry :=
    trusted "grpn" (some "_") "_",                 -- NormGroup.room: no fixed entries
    trusted "grpu" (some "0") "0",                 -- NormGroup.room: nothing assumed
    trusted "weightRead" (some "_") "",            -- Spectral.eligible and tokenEligible need `0`
+   -- its parameter read through a value-changing map (`Graph.fixed_inits`): GOp.paramZero, rawTable, Spectral and the
+   -- column carry need `0`, Cert.required adds its step bound, the compilers refuse
+   trusted "mapped" (some "1") "0",
+   trusted "ovs" (some "-") "-",                  -- the carries' sizes: no fixed average, pair volume or norm sizes
    trusted "familyAxes" (some "-") "",            -- Spectral.Tokens.accept: axis `-` is no fan's, so `covers` fails
    -- structural or two-sided (attainment and the gradient's maximum want opposite values): no safe value
+   -- (`sends`, `live`, `ign`, `cut` also where read at their absent spelling: `ops`)
    trusted "budget" none "1", trusted "sends" none "-", trusted "live" none "0", trusted "ign" none "0",
    trusted "cut" none "-", trusted "member_values" none "0", trusted "coherent_members" none "0",
+   -- a use's P_eff after `refresh_use_attrs` divides it by the copy sums it reads coherent; a route's support
+   trusted "positions" none "_", trusted "action_positions" none "_", trusted "backward_action_positions" none "_",
+   trusted "support" none "_",
    trusted "joint_law" none "0", trusted "chart_mode" none "", trusted "chart_value" none "",
    trusted "chart_slope" none "", trusted "chart_value_outer" none "", trusted "chart_slope_outer" none "",
    -- the user's declarations
@@ -84,15 +93,26 @@ def opKeys : List Entry :=
    -- Cert.coreOverlap's collision, floorPremised); `adPowers` only where AdamCompile.checkGroup derives the same
    checked "read_share", checked "mean_collision", checked "stack_depth", checked "hidden_diagonal",
    checked "private_input", checked "subgaussian_input", checked "nonpositive_input", checked "fixed_sums",
-   checked "floor_bound", checked "adPowers"] ++
-  ["in", "out", "stream", "kind", "fn", "pname", "pin", "pout", "transpose", "norm_kind", "selects_entries", "over",
-   "normalized", "inserts_constant", "normalize", "selects_all", "zero_gain", "same", "insizes", "infeat", "outsize",
-   "per", "positions", "action_positions", "backward_action_positions", "keys", "queries", "depth", "size", "top",
-   "rows", "block", "targets", "kernel", "group", "support", "support_over", "batched", "slots", "memory", "erase",
-   "defect", "copy_axis", "copy_axis_size", "routed_group", "routed_output", "grp", "vd", "ovs", "law", "store",
-   "mapped", "noise", "ord", "tr", "lossDim", "lookup_ids", "lookup_uses", "tokenCount", "tokenPowers", "detached",
-   "depthTied", "fanRows", "fanCols", "ball", "groups", "pview", "rawOrder", "reused", "execTranspose", "adUse",
-   "adFactor", "adFloor", "adFloorPolicy", "adLookup", "adInit"].map graph
+   checked "floor_bound", checked "adPowers",
+   -- `certificate._law`: the stored law's (`store`, checked by `ops`), but `zero` off a zero store is the engine's
+   -- (`onset.zero_init_params`), read in the strict check at the stored law's
+   checked "law"] ++
+  -- the op and its wiring, as traced (the frontend's FX sequence and argument check)
+  (["in", "out", "kind", "fn", "pname", "same", "slots", "ord",
+    -- its stream (`stream_of`) where its kind has a stream role (`Primitive.stream_role`)
+    "stream",
+    -- attributes the builder records, read off the module and held to the probe builds' power laws (`_Builder.compare`)
+    "transpose", "norm_kind", "selects_entries", "normalized", "inserts_constant", "normalize", "selects_all",
+    "zero_gain", "per", "keys", "queries", "depth", "size", "top", "rows", "block", "targets", "kernel", "batched",
+    "memory", "erase", "defect", "copy_axis", "copy_axis_size", "support_over", "noise", "adUse", "adFactor", "adFloor",
+    "adLookup",
+    -- traced sizes and counts (dims at the probe builds; `base_uses`; a lookup's ids, `lookup_ids`)
+    "pin", "pout", "over", "grp", "insizes", "infeat", "outsize", "lossDim", "lookup_ids", "lookup_uses", "tokenCount",
+    "tokenPowers", "fanRows", "fanCols", "routed_group", "routed_output",
+    -- the parameter as traced: its sharing, grouping, ball, storage view, trainability, init class, executed transpose,
+    -- detached use, probe floors
+    "group", "reused", "depthTied", "groups", "ball", "pview", "rawOrder", "tr", "store", "adInit", "execTranspose",
+    "detached", "adFloorPolicy"].map graph)
 
 /-- Every `assume` key: the derivation's stated assumptions and the trainer's declared run. -/
 def assumeKeys : List Entry :=
@@ -188,6 +208,37 @@ def read (entries : List Entry) (r : Reading) (scope : String) (f : Protocol.Fie
         if e.key == "prog" then out := unterm out
         notes := { notes with changed := notes.changed ++ [e.key] }
   return (out, notes)
+
+/-- `certificate._law` of a stored law (`parameter_law`): `-` without a parameter. -/
+def storedLaw : String → String
+  | "-" => "-"
+  | "normal" => "gaussian"
+  | "zero" | "const" => "const"
+  | _ => "undrawn"
+
+/-- What `read` leaves to an op line at `scope` (`wire` its fields as sent, `f` as read): its `law` the stored law's or
+    `zero` (refused otherwise), a `zero` off a zero store the engine's, read at the stored law's where substituted; its
+    `sends` one per input; and a two-sided gradient-flow key held where read at its absent spelling (`sends`, `live` of
+    a term-less op with inputs or a parameter, `ign`, `cut` of a term the reading takes). -/
+def ops (r : Reading) (scope : String) (wire f : Protocol.Fields) : Except String (Protocol.Fields × Notes) := do
+  let entry := fun k => (find opKeys k).getD (graph k)
+  let law := Protocol.str f "law" "-"
+  let store := Protocol.str f "store" "-"
+  if law != storedLaw store && law != "zero" then throw s!"law {law}: not its stored law's ({storedLaw store})"
+  let substituted := law == "zero" && store != "zero" && r.substitute && !r.takes scope (entry "law")
+  let f := if substituted then set f "law" (storedLaw store) else f
+  let ins := Protocol.str wire "in" "-"
+  let arity := if ins == "-" then 0 else (ins.splitOn ";").length
+  let sends := Protocol.str wire "sends" "-"
+  if sends != "-" && (sends.splitOn ";").length != arity then throw s!"sends of {arity} inputs: {sends}"
+  let termless := (wire.lookup "prog").isNone
+  let termRead := !termless && r.takes scope (entry "prog")
+  let read := [("sends", termless && arity > 0), ("live", termless && Protocol.str wire "pname" "_" != "_"),
+    ("ign", termRead), ("cut", termRead)]
+  let held := read.filterMap fun (k, applies) =>
+    let e := entry k
+    if applies && Protocol.str wire k e.absent == e.absent && !r.takes scope e then some (k, e.absent) else none
+  return (f, { changed := if substituted then ["law"] else [], held })
 
 -- no op key is an `assume` key: an op line cannot shadow an assumption its replay reads (`callFields`)
 #guard opKeys.all fun e => (find assumeKeys e.key).isNone
