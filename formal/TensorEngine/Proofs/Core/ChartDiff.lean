@@ -304,7 +304,7 @@ lemma partials_sound {op : Binary} {a b : Factor} {l r : Fn} {z : ℝ}
 def tangent (v : List Code) (l : Nat → Bool) (f : Nat → Fn) (z : ℝ) (k : Nat) : ℝ :=
   let read := fun i => if _h : i < k then tangent v l f z i else 0
   if l k then
-    match v[k]? with
+    match v[k]?.map Code.pullback with
     | some .input => 1
     | some (.unary op i) =>
       ((localSlope op i k).bind (·.real f) |>.getD 0) z * read i
@@ -389,9 +389,20 @@ lemma cotangent_eq (op : Binary) (x y : Fn) :
     realBinary (cotangentOp op) x y = some (fun z => x z * y z) := by
   cases op <;> simp [realBinary, cotangentOp, maskMul_eq]
 
+lemma Reads.pullback {c : Code} (h : Reads reals f k c) : Reads reals f k c.pullback := by
+  cases c <;> try exact h
+  case unary op i =>
+    cases op <;> try exact h
+    exact ⟨h.1, h.1, h.2⟩
+
+lemma crossings_pullback (f : Nat → Fn) (c : Code) : crossings f c.pullback = crossings f c := by
+  cases c <;> try rfl
+  case unary op i => cases op <;> rfl
+
 lemma Tape.pull_sound {c : Code} {v : List Code}
     (h : t.pull k c = some u) (hu : Runs reals f u.program)
-    (hs : k < t.bars.size) (hc : Reads reals f k c) (heq : v[k]? = some c) (hl : l k)
+    (hs : k < t.bars.size) (hc : Reads reals f k c) (heq : v[k]?.map Code.pullback = some c)
+    (regular : Regular v f z → z ∉ crossings f c) (hl : l k)
     (hd : ∀ i, i < k → Regular v f z → HasDerivAt (f i) (tangent v l f z i) z) :
     (Regular v f z → HasDerivAt (f k) (tangent v l f z k) z) ∧
     u.mass (tangent v l f z) f z k = t.mass (tangent v l f z) f z (k+1) := by
@@ -432,7 +443,7 @@ lemma Tape.pull_sound {c : Code} {v : List Code}
     have H := partials_sound (z := z) hc.2.2 hp' hl' hr' (tangent v l f z i) (tangent v l f z j)
     rw [hy' _ z k hc.2.1 (by simpa), hx' _ z k hc.1 hs, velocity, velocity]
     simp only [dite_eq_left hc.1, dite_eq_left hc.2.1]
-    refine ⟨fun hz => H.2 (hz _ (List.mem_of_getElem? heq)) (hd i hc.1 hz) (hd j hc.2.1 hz), ?_⟩
+    refine ⟨fun hz => H.2 (regular hz) (hd i hc.1 hz) (hd j hc.2.1 hz), ?_⟩
     rw [H.1]
     ring
 
@@ -494,7 +505,7 @@ lemma sweep_sound {v cs : List Code} (hv : Runs activity l v.toArray)
     have ha := hv k (by simpa)
     rw [List.toList_toArray] at ha
     have step : ∃ u, sweep (table activity v) cs (k+1) (seed v) = some u ∧
-        (if l k then u.pull k c else some u) = some t := by
+        (if l k then u.pull k c.pullback else some u) = some t := by
       unfold sweep at *
       rw [List.zipIdx_cons, List.foldr_cons] at he
       simpa only [ha, bind, Option.bind_some, pure, Option.bind_eq_some_iff] using he
@@ -513,7 +524,11 @@ lemma sweep_sound {v cs : List Code} (hv : Runs activity l v.toArray)
         t.mass (tangent v l f z) f z k = u.mass (tangent v l f z) f z (k+1) := by
       split at hs
       next h =>
-        obtain ⟨hd',hm⟩ := Tape.pull_sound (z := z) hs ht (by omega) hf e h (fun i hi => (hd i hi).1)
+        have reg (hz : Regular v f z) : z ∉ crossings f c.pullback := by
+          rw [crossings_pullback]
+          exact hz _ (List.mem_of_getElem? e)
+        obtain ⟨hd',hm⟩ := Tape.pull_sound hs ht (by omega) hf.pullback (by simp [e]) reg h
+          (fun i hi => (hd i hi).1)
         exact ⟨⟨hd', by simp [h]⟩,hm⟩
       next h =>
         cases hs

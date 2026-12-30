@@ -198,18 +198,56 @@ def _support(out, result, tangent, side, name):
                   + "; ".join(details))
 
 
+def _carrier(x):
+    """Project the verified slot and draw facts; compose only the core's support replies."""
+    from ..primitives import of
+    from ..primitives.base import PARAM, _upstream, scoped_memo
+    from . import writes
+    from .scalar import _list
+    known = scoped_memo("chart carrier")
+    for op in _upstream(x, known):
+        linear = of(op).linear_inputs(op)
+        p = op.param
+        facts = writes.bits(p is not None, writes.fresh(op), p is not None and p.ball is None, PARAM in linear)
+        parents = _list(f"{known.get(t.producer, '0')} {int(i in linear)}" for i, t in enumerate(op.inputs))
+        known[op] = core.ask(f"chart.carrier {facts} {parents}")
+    return known.get(x.producer) == "1"
+
+
+@lru_cache(maxsize=256)
+def _check_joins(sites):
+    return core.ask("chart.joins " + sites)
+
+
+def require_joint_support(graph):
+    """Send all edges, including zero and aliased ports. Only direct chart sites seed marks."""
+    from ..primitives import of
+    from . import scalar
+    from .memo import term_for
+    paths = scalar.chart_paths()
+    if not paths:
+        return
+    marked = [op for op in graph.ops if paths.get(op.output) and of(op).dead_entries(op)]
+    if not marked:
+        return
+    first = marked[0]
+    roots = set(marked)
+    slots = {op: i for i, op in enumerate(graph.ops, 1)}
+    sites = ["0 0"]  # external inputs
+    for op in graph.ops:
+        ports = scalar._list(slots[t.producer] if t.producer is not None else 0 for t in op.inputs)
+        sites.append(f"{int(op in roots)} {ports}")
+    require(core.available() and _check_joins(scalar._list(sites)) == "1",
+            term_for(of(first), first).out, "joint support at a join following a flat scalar chart")
+
+
 def _premises(out, x, name):
     from ..assumptions import bounded_data
     from ..primitives.act import BOUNDED_RANGE, SUBGAUSSIAN_LAW, regime_premise
     from ..primitives.base import bounded, data_premises, entry_tail, subgaussian
-    from . import bounds, init, writes
+    from . import bounds
     if bounds.hazards(out)[0]:
-        # A nonzero row under a fresh Gaussian map has full conditional support.
-        # Gaussian quadrature alone cannot rule out a producer trapped on a flat piece.
-        op = x.producer
-        projection = init.dense(op)
-        require(projection is not None and projection.gaussian(op) and writes.fresh(op),
-                out, "a fresh Gaussian projection for support across a flat scalar chart")
+        require(_carrier(x), out, "a fresh linear image for support across a flat scalar chart")
     keys = _range_obligations(out)
     if not keys:
         return ()

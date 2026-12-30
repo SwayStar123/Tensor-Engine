@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import torch
 
 from tensor_engine import core
+from tensor_engine.defn.diff import adjoint
 from tensor_engine.defn.run import interpret
 from tensor_engine.defn.term import B, Const, Defn, Input, co
 from tests.lean_runner import TOL
@@ -80,17 +81,37 @@ def test_extrema_do_not_silently_drop_unordered_cotangents():
         torch.testing.assert_close(interpret(Defn(slope), None, [x], None, ctx), expected)
 
 
+def _check_pullbacks(expr, x):
+    ctx = SimpleNamespace(dtype=x.dtype)
+    defn = Defn(expr)
+    value = interpret(defn, None, [x], None, ctx)
+    expected, = torch.autograd.grad(value.sum(), x)
+    _, slope = core.chart_profile(expr, False, False)
+    torch.testing.assert_close(interpret(Defn(slope), None, [x], None, ctx), expected, equal_nan=True)
+    actual = interpret(Defn(adjoint(defn)[0]), None, [x], None, ctx, seed=torch.ones_like(value))
+    torch.testing.assert_close(actual, expected, equal_nan=True)
+    return expected
+
+
 def test_losing_extremum_masks_overflow_in_the_incoming_cotangent():
     x = torch.tensor([8.], dtype=torch.float16, requires_grad=True)
-    ctx = SimpleNamespace(dtype=x.dtype)
     for fn, a in (("min", X), ("max", co("neg", X))):
         y = co(fn, a, q(0))
         expr = co("mul", q(16), co("mul", co("pow", X, q(4)), y))
-        _, slope = core.chart_profile(expr, False, False)
-        value = interpret(Defn(expr), None, [x], None, ctx)
-        expected, = torch.autograd.grad(value.sum(), x)
-        assert expected.item() == 0
-        torch.testing.assert_close(interpret(Defn(slope), None, [x], None, ctx), expected)
+        assert _check_pullbacks(expr, x).item() == 0
+
+
+def test_extrema_keep_product_and_square_pullback_order():
+    # Torch accumulates two zero products for x*x, but forms 2*x first for square.
+    x = torch.tensor([40000.], dtype=torch.float16, requires_grad=True)
+    assert _check_pullbacks(co("min", co("mul", X, X), X), x).item() == 1
+    assert torch.isnan(_check_pullbacks(co("min", co("sq", X), X), x)).all()
+
+
+def test_max_with_zero_splits_the_tie_unlike_relu():
+    x = torch.tensor([0.], dtype=torch.float64, requires_grad=True)
+    assert _check_pullbacks(co("max", X, q(0)), x).item() == .5
+    assert torch.autograd.grad(x.relu().sum(), x)[0].item() == 0
 
 
 def test_quadrature_selects_the_correct_envelope_at_an_atom():

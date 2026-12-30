@@ -18,6 +18,7 @@ def power (f : Fn) (q : Rat) : Option Fn :=
 def realUnary (op : Unary) (f : Fn) : Option Fn :=
   match op with
   | .neg => some fun z => -f z
+  | .selfMul => some fun z => f z * f z
   | .rect b => some (rect b ∘ f)
   | .natPow n => some fun z => f z ^ n
   | .inv => inverse f
@@ -202,6 +203,13 @@ lemma Good.unary (hx : Good x f) (op : Unary) : Models (unary op x) (realUnary o
     cases e
     exact h.rectify ht b
   case inv => exact hx.inv
+  case selfMul =>
+    apply Good.models
+    refine hx.map (op := fun u => u*u) (continuous_id.mul continuous_id)
+      (fun z => nonneg (mul_self_nonneg _)) ?_
+    intro p q t z h ht e
+    cases e
+    simpa [pow_two] using h.pow ht 2
   case natPow n =>
     apply Good.models
     refine hx.map (op := fun u => u^n) (continuous_id.pow n) ?_ ?_

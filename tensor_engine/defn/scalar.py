@@ -465,12 +465,6 @@ def uniform_paths():
     return _paths("uniform_paths")
 
 
-@dataclass(frozen=True)
-class ChartPath:
-    direct: bool
-    flat: bool
-
-
 def chart_paths():
     return _paths("chart_paths")
 
@@ -496,13 +490,8 @@ def uniform(op, defn, values):
     charts.pop(op.output, None)
     # ZERO_VALUE can bypass uniform() altogether. Such an edge
     # terminates an earlier path unless the chart itself just emitted it.
-    active = [charts[t] for t, v in zip(op.inputs, values)
-              if t in charts and (v is not ZERO_VALUE or charts[t].direct)]
-    if active:
-        # Positive marginal moments do not witness simultaneous activity of two branches.
-        flat = any(path.flat for path in active)
-        require(not flat or len(op.inputs) == 1, defn.out, "joint support at a join following a flat scalar chart")
-        charts[op.output] = ChartPath(False, flat)
+    if any(t in charts and (v is not ZERO_VALUE or charts[t]) for t, v in zip(op.inputs, values)):
+        charts[op.output] = False
         if (leaf := activation(defn.out)) and leaf.flat:
             require(all(v is not None for v in values), defn.out,
                     f"a support law across a flat registry boundary at {op.output.name}")

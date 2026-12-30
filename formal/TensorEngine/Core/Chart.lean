@@ -164,7 +164,7 @@ def Patch.exp (x : Patch) : Option Patch := do
   return window 0 0 1 k.r
 
 inductive Unary
-  | neg | rect (absolute : Bool) | inv | natPow (n : Nat) | power (q : Rat)
+  | neg | selfMul | rect (absolute : Bool) | inv | natPow (n : Nat) | power (q : Rat)
   | exp | sin | cos | tanh | sigmoid | silu | gelu | softplus
 
 inductive Binary
@@ -204,7 +204,7 @@ def decode (nodes : Array Scalar.Node) (n : Scalar.Node) : Option Code :=
     match fn with
     | "add" => some (.binary .add i j)
     | "sub" => some (.binary .sub i j)
-    | "mul" => some (if i = j then .unary (.natPow 2) i else .binary .mul i j)
+    | "mul" => some (if i = j then .unary .selfMul i else .binary .mul i j)
     | "div" => some (.binary .div i j)
     | "max" => some (.binary (.extreme true) i j)
     | "min" => some (.binary (.extreme false) i j)
@@ -274,6 +274,7 @@ def unary (op : Unary) (x : Summary) : Option Summary :=
   match op with
   | .neg => some x.neg
   | .rect b => some (x.map (fun p => some (p.rectify b)) nn)
+  | .selfMul => some (x.map (fun p => some (p.pow 2)) nn)
   | .natPow n => some (x.map (fun p => some (p.pow n)) (if n % 2 = 0 then nn else {}))
   | .inv => x.inv
   | .power q => if q < 0 then x.inv.bind (·.power (-q)) else x.power q
@@ -358,6 +359,7 @@ def budget : Algebra Nat where
   const _ := 1
   unary op n := do
     let m ← match op with
+      | .selfMul => pure (n*n)
       | .natPow k => do
         if n ≤ 1 then pure 1 else
           guard (k ≤ 8)
@@ -471,7 +473,7 @@ def localSlope (op : Unary) (i k : Nat) : Option Factor :=
   | .silu =>
     let s := one .sigmoid x
     some (two .add s (two .mul x (two .mul s (two .sub (lit 1) s))))
-  | .rect _ | .gelu | .softplus => none
+  | .selfMul | .rect _ | .gelu | .softplus => none
 
 open Factor in
 def partials (op : Binary) (i j k : Nat) : Option (Factor × Factor) :=
@@ -533,10 +535,16 @@ def activity : Algebra Bool :=
 def table {α} (a : Algebra α) (p : List Code) :=
   p.foldl (fun st n => st.push (step a st n)) #[]
 
+/-- A repeated operand has the same value chart as a square, but receives
+    two products on the reverse tape, not a pre-doubled local slope. -/
+def Code.pullback : Code → Code
+  | .unary .selfMul i => .binary .mul i i
+  | c => c
+
 def sweep (live : Array (Option Bool)) (p : List Code) (n : Nat) (seed : Tape) : Option Tape :=
   (p.zipIdx n).foldr (fun (c,k) rest => do
     let t ← rest
-    if ← live[k]?.join then t.pull k c else return t) (some seed)
+    if ← live[k]?.join then t.pull k c.pullback else return t) (some seed)
 
 def seed (v : List Code) : Tape :=
   ⟨v.toArray.push (.const 1), (Array.replicate v.length none).push (some v.length)⟩
@@ -592,6 +600,7 @@ def weights : Algebra Rat where
   unary op d := match op with
     | .neg | .rect _ => some d
     | .inv => some (-d)
+    | .selfMul => some (d+d)
     | .natPow n => some (d*n)
     | .power q => some (d*q)
     | _ => if d = 0 then some 0 else none
@@ -614,7 +623,44 @@ def action (p : List Code) : Option (Option Line × Option Rat) := do
   let line := project lines (fun l => fits l.slope && fits l.bias) p
   return (line, if line.any (fun l => l.bias == 0) then some 1 else project weights fits p)
 
+/-- Conditional linear images start at an unrestricted fresh draw and propagate through
+    unary linear maps. Inputs pair predecessor evidence with slot linearity. -/
+structure Carrier where
+  parameter : Bool
+  fresh : Bool
+  unrestricted : Bool
+  linear : Bool
+  inputs : List (Bool × Bool)
+
+def Carrier.check (c : Carrier) :=
+  if c.parameter then c.fresh && c.unrestricted && c.linear
+  else c.inputs == [(true, true)]
+
+/-- A flat chart only certifies its own marginal support. Do not deduplicate
+    occurrences at a join or clear a mark on a temporarily zero edge. -/
+structure Site where
+  flat : Bool
+  parents : List Nat
+
+def extendSites (st : Array Bool) (s : Site) : Option (Array Bool) := do
+  guard (s.parents.all (· < st.size))
+  let inherited := s.parents.any fun i => st[i]?.getD false
+  guard (!inherited || s.parents.length == 1)
+  return st.push (s.flat || inherited)
+
+def joins (sites : List Site) := (sites.foldlM extendSites #[]).isSome
+
 open Protocol
+
+def runCarrier : Parser String := do
+  let c ← Carrier.mk <$> flag <*> flag <*> flag <*> flag <*> repeatP (Prod.mk <$> flag <*> flag) (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  return if c.check then "1" else "0"
+
+def runJoins : Parser String := do
+  let sites ← repeatP (Site.mk <$> flag <*> ids) (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  return if joins sites then "1" else "0"
 
 def readNode : Parser Scalar.Node := do
   match ← token with

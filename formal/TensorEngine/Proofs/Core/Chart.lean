@@ -413,6 +413,11 @@ private lemma weights_sound : Representation weights Dilation := by
       cases he
       cases hg
       simp [hd c hc x]
+    case selfMul =>
+      cases he
+      cases hg
+      simp only [hd c hc x, Rat.cast_add, Real.rpow_add hc]
+      ring
     case rect b =>
       cases he
       cases hg
@@ -501,6 +506,66 @@ theorem action_sound {p : List Code} {m : Option Line} {d : Option Rat} (h : act
       ring
     exact represents weights_sound hv hk hn
   contradiction
+
+/-- A nonzero conditional linear image has full support under the Gaussian law.
+    This checks the structural induction step, not nondegeneracy or the draw law. -/
+theorem carrier_sound {c : Carrier} (h : c.check) :
+    (c.parameter ∧ c.fresh ∧ c.unrestricted ∧ c.linear) ∨
+    (¬c.parameter ∧ c.inputs = [(true, true)]) := by
+  cases hp : c.parameter <;> simp [Carrier.check, hp, and_assoc] at h ⊢ <;> exact h
+
+/-- A marking closed under every graph edge, not just each distinct predecessor.
+    Every consumer of a marked value has exactly one input port. -/
+def Fenced (sites : List Site) (st : Array Bool) :=
+  st.size = sites.length ∧ ∀ (i : Nat) (s : Site), sites[i]? = some s →
+    (s.flat → st[i]? = some true) ∧
+    ∀ j ∈ s.parents, j < i ∧ (st[j]? = some true → s.parents.length = 1 ∧ st[i]? = some true)
+
+lemma fence_fold {sites : List Site} {st : Array Bool}
+    (h : sites.foldlM extendSites #[] = some st) : Fenced sites st := by
+  induction sites using List.reverseRecOn generalizing st with
+  | nil =>
+    simp at h
+    subst st
+    simp [Fenced]
+  | append_singleton sites s ih =>
+    rw [List.foldlM_append] at h
+    obtain ⟨v,hv,he⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨size,prev⟩ := ih hv
+    have hs : extendSites v s = some st := by simpa using he
+    simp only [extendSites, bind, Option.bind_eq_some_iff, Option.guard_eq_some', pure,
+      Option.some.injEq, List.all_eq_true, decide_eq_true_eq] at hs
+    obtain ⟨_,before,_,ok,rfl⟩ := hs
+    refine ⟨by simp [size], ?_⟩
+    intro i d hi
+    have keep (j : Nat) (hj : j < v.size) (b : Bool) : (v.push b)[j]? = v[j]? := by
+      simp [Array.getElem?_push, hj.ne]
+    by_cases hlt : i < sites.length
+    · rw [List.getElem?_append_left hlt] at hi
+      obtain ⟨root,step⟩ := prev i d hi
+      rw [keep i (by omega)]
+      refine ⟨root, fun j hj => ?_⟩
+      have hji := step j hj
+      rw [keep j (by omega)]
+      exact hji
+    have hlen := (List.getElem?_eq_some_iff.mp hi).1
+    simp only [List.length_append, List.length_singleton] at hlen
+    have eq : i = sites.length := by omega
+    subst i
+    simp at hi
+    subst d
+    rw [← size, Array.getElem?_push_size]
+    refine ⟨fun hflat => by simp [hflat], fun j hj => ?_⟩
+    rw [keep j (before j hj)]
+    refine ⟨before j hj, fun hj' => ?_⟩
+    have inherited : s.parents.any (fun i => v[i]?.getD false) :=
+      List.any_eq_true.mpr ⟨j,hj,by simp [hj']⟩
+    simp [inherited] at ok ⊢
+    exact ok
+
+theorem joins_sound {sites : List Site} (h : joins sites) : ∃ st, Fenced sites st := by
+  obtain ⟨st,hs⟩ := Option.isSome_iff_exists.mp h
+  exact ⟨st, fence_fold hs⟩
 
 end
 end TensorEngine.Core.Chart

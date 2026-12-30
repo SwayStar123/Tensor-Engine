@@ -187,9 +187,12 @@ def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
         pz = pzero[op.param.name] if op.param else None
         xs = [values[t.name] for t in op.inputs]
         return of(op).forward_value(op, xs, pz)
-    return forward_sweep(graph, rule, lambda name: None,
-                         lambda x, previous, start, ops: x if x == ZERO_VALUE and all(
-                             previous[r.output.name] == ZERO_VALUE for r in ops) else None)
+    from .defn import regions
+    result = forward_sweep(graph, rule, lambda name: None,
+                           lambda x, previous, start, ops: x if x == ZERO_VALUE and all(
+                               previous[r.output.name] == ZERO_VALUE for r in ops) else None)
+    regions.require_joint_support(graph)
+    return result
 
 
 def _zero_sources(graph: Graph, zero: frozenset[str]) -> dict[str, frozenset[str]]:

@@ -166,6 +166,8 @@ namespace TensorEngine.Core
 #print axioms ScalarMap.scalar_sound
 #print axioms ScalarMap.Series.compute_sound
 #print axioms Chart.compute_sound
+#print axioms Chart.carrier_sound
+#print axioms Chart.joins_sound
 #print axioms Chart.action_sound
 #print axioms Chart.profile_sound
 #print axioms Chart.derivative_sound

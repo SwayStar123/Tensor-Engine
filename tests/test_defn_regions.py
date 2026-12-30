@@ -180,9 +180,6 @@ def test_replacing_an_executor_invalidates_the_cached_profile(monkeypatch):
 
 
 @pytest.mark.parametrize("expr,reference,expected", [
-    # The upper branch is x+1, not |x|: order zero, not one, near zero.
-    pytest.param(lambda x: co("max", x, co("add", x, c(1))), lambda x: x+1,
-                 ("free", 0, 0, 1, None), id="shifted_max"),
     pytest.param(lambda x: co("max", x, co("sq", x)), lambda x: (x+x*x+(x-x*x).abs())/2,
                  ("free", 1, 0, 2, 1), id="quadratic_envelope"),
     pytest.param(lambda x: co("min", co("neg", co("sq", x)), co("sub", x, c(1))),
@@ -257,6 +254,18 @@ def test_registered_slope_boundaries_compose(expr, reference, named):
     expected = (ref.act(source, named, "named") if named else
                 ref.act(ref.act(source, "silu", "inside"), "tanh", "outside"))
     assert _coefficients(g, y) == _coefficients(ref, expected)
+
+
+def test_envelope_support_survives_linear_changes_of_coordinates():
+    g, h, x = _lift()
+    scaled = g.scale(g.act(h, "identity", "same"), Mono(), base_factor=2.)
+    # max(x, x+1) is x+1, not |x|: order zero, not one, near zero.
+    y = g.define(t.Defn(co("max", x, co("add", x, c(1)))), [scaled], "shift")
+    assert core.chart(of(y.producer).defn(y.producer).out, -1).degree == 0
+    _execution(g, h, y, lambda a: 2*a + 1)
+    ref, source, _ = _lift()
+    scaled_ref = ref.scale(source, Mono(), base_factor=2.)
+    assert _coefficients(g, y) == _coefficients(ref, ref.offset(scaled_ref, "offset", value=1.))
 
 
 def test_envelope_checks_the_tied_slope():

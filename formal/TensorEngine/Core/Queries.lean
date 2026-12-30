@@ -120,6 +120,8 @@ def proved : List (String × List String) :=
    ("step.leaf", ["TensorEngine.Core.Step.leaf_sound", "TensorEngine.Core.Step.change_sound",
      "TensorEngine.Core.Step.value_sound"]),
    ("chart", ["TensorEngine.Core.Chart.compute_sound"]),
+   ("chart.carrier", ["TensorEngine.Core.Chart.carrier_sound"]),
+   ("chart.joins", ["TensorEngine.Core.Chart.joins_sound"]),
    ("chart.action", ["TensorEngine.Core.Chart.action_sound"]),
    ("chart.leaf", ["TensorEngine.Core.Chart.localSlope_sound"]),
    ("chart.profile", ["TensorEngine.Core.Chart.profile_sound", "TensorEngine.Core.Chart.derivative_sound"]),
@@ -221,6 +223,8 @@ def query (request : String) : Except String String :=
     | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
     | some "step.leaf" => Step.run.run' tokens.tail
     | some "chart" => Chart.run.run' tokens.tail
+    | some "chart.carrier" => Chart.runCarrier.run' tokens.tail
+    | some "chart.joins" => Chart.runJoins.run' tokens.tail
     | some "chart.action" => Chart.runAction.run' tokens.tail
     | some "chart.leaf" => Chart.runLeaf.run' tokens.tail
     | some "chart.profile" => Chart.runProfile.run' tokens.tail

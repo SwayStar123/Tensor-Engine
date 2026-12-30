@@ -192,7 +192,8 @@ def _pull(t, g):
                 p = partial(t, i)
                 if p is None:
                     continue
-                args = (g, p)
+                # Mask before contracting the broadcast axes, not after summing cotangents.
+                args = (co("mask_mul", g, p),) if t.fn in ("max", "min") else (g, p)
             yield a, Differential(a.labels, args, like=a)
     elif t.operands:
         raise NotImplementedError(type(t))
