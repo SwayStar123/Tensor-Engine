@@ -256,8 +256,11 @@ def test_closed_value_is_platform_independent():
     for factor, value in ((co("log", co("exp", c(20.))), 20.), (co("exp", co("log", c(4.))), 4.)):
         folded = fold_closed(co("div", a, factor))
         assert type(folded.args[1]) is t.Const and number(folded.args[1]) == value
-    g.define(t.Defn(co("div", a, co("log", co("exp", c(20.))))), [x], "folded")
-    assert CLOSED_ARITHMETIC in g.stated
+    g.define(t.Defn(co("div", a, c(3.))), [x], "plain")
+    assert CLOSED_ARITHMETIC not in g.stated
+    y = g.define(t.Defn(co("div", a, co("log", co("exp", c(20.))))), [x], "folded")
+    g.loss(g.linear(y, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
+    assert CLOSED_ARITHMETIC in derive_for(g, ADAM).stated
 
 
 def test_closed_substitution_checks_original_constructors_and_axes():

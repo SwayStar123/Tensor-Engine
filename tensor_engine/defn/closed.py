@@ -15,8 +15,11 @@ def _unary(n):
 
 
 def exact(q) -> Passed:
-    """The literal states the proved rational itself at every execution precision."""
-    return float(q) == q and fixed_scalar(float(q))
+    """The binary64 literal is the proved rational and survives the narrowest exponent range."""
+    try:
+        return float(q) == q and fixed_scalar(float(q))
+    except OverflowError:
+        return False
 
 
 def fold_closed(root):

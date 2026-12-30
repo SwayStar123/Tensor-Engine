@@ -2104,8 +2104,8 @@ SPREAD_POOLING_DERIVATIVE = Stated(
     "|v|, eps fixed; not derived from the graph): then |J v| >= (a/n) |v - mean v|.")
 CLOSED_ARITHMETIC = Stated(
     "closed scalar arithmetic",
-    "A closed exp/log composition of literals executes as its proved exact value (`Closed.literals_sound`); the "
-    "source's rounding, overflow and underflow inside it are not reproduced.")
+    "A closed exp/log composition of literals is computed finitely and within rounding of its proved exact value "
+    "(`Closed.literals_sound`), which replaces it; e.g. log(exp(20)) overflows in float16 and is still folded.")
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
     "Each of the N weights is in [a/N, b/N], a, b > 0 fixed.")

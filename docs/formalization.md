@@ -109,7 +109,7 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
 <!-- END CREDIT ORDER -->
 
 ## Infrastructure
-- [x] Closed scalar substitutions (`Core/Closed.literals_sound`): each published slot is a positive rational over ℝ, even with opaque slots undefined. Execution dtype checks can only veto.
+- [x] Closed scalar substitutions (`Core/Closed.literals_sound`): each published slot is a positive rational over ℝ, even with opaque slots undefined. Their floating execution is the stated premise `CLOSED_ARITHMETIC`.
 - [x] Single-source claims, generated statements, freshness / sorry test (`test_claims.py`)
 - [x] Negative control: changing a coefficient breaks the proof
 - [x] Primitives as pure torch functions (`torch_ops.py`, bit-identical to the executor)
