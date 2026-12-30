@@ -9,7 +9,8 @@ nothing, and its outcome (the result, or an exception without a cause or context
 object it shares with the arguments, or with an engine module's binding, as a reference to the caller's own (by its
 path from the arguments, through containers and the attributes an object pickles but not sets, or by its module and
 name): a reader gets
-its own copy of the rest, its arguments untouched. A call taking under `MIN_SECONDS` is not stored."""
+its own copy of the rest, its arguments untouched. A call taking under `MIN_SECONDS` is not stored.
+In map mode an entry additionally needs the computation's attribution and a matching stamp of its reads."""
 import ast
 import builtins
 import copyreg
@@ -25,6 +26,7 @@ import tempfile
 import time
 import types
 import warnings
+from contextlib import nullcontext
 from contextvars import ContextVar
 from fractions import Fraction
 from pathlib import Path
@@ -44,6 +46,8 @@ METERS = {("tensor_engine.exponents", "_STEPS")}
 MEMOS = {("tensor_engine.defn.memo", "_current")}
 ATOMS = (int, float, complex, str, bytes, bool, type(None), Fraction)
 depth = [0]
+recorder = None     # tests.map_mode only while recording
+MAPPED = b"map-1\0"
 run = [""]  # the run's nonce (`install`)
 
 
@@ -113,7 +117,7 @@ class Pristine:
     """The engine's module and class bindings as imported (kept alive, compared by identity), no engine module,
     class or container patched through the test runner's monkeypatch or `mock.patch.dict` (`watch`: also a name
     added), every engine `ContextVar` at its import-time value (no log, memo or probe of a caller's open) and no
-    search budget or branch recording open, no profile, trace or `sys.monitoring` tool watching, the suite's steering
+    search budget or branch recording open, no observer but the map recorder, the suite's steering
     variables (`variables`) and torch's default dtype: a call made otherwise is not a function of its input alone, or
     is observed. Not watched: patches inside torch, numpy or the tests' own helpers (an engine binding to such a
     module is compared, the module's contents are not)."""
@@ -242,8 +246,10 @@ class Pristine:
         exponents, semantics = sys.modules.get(f"{ENGINE}.exponents"), sys.modules.get(f"{ENGINE}.rulelang.semantics")
         if self.patching or self.variables() != self.environ or (
                 torch is not None and torch.get_default_dtype() is not torch.float32) or any(     # torch's own default
-                monitoring is not None and monitoring.get_tool(tool) is not None for tool in range(6)) or (
-                sys.getprofile() or sys.gettrace() or semantics is not None and semantics._recording) or any(
+                monitoring is not None and monitoring.get_tool(tool) is not None
+                and not (recorder and recorder.observing(tool)) for tool in range(6)) or (
+                sys.getprofile() or sys.gettrace() and not (recorder and recorder.tracing())
+                or semantics is not None and semantics._recording) or any(
                 var.get(None) is not value for var, value in self.contexts.items()) or (
                 exponents is not None and exponents.search_steps_remaining() is not None):
             return False
@@ -334,7 +340,7 @@ def _objects(root, found: dict) -> dict:
     return {key: follow(root, path) for key, path in found.items()}
 
 
-def store(path, raised: bool, value, root) -> None:
+def store(path, raised: bool, value, root, record=None) -> None:
     if raised and (value.__cause__ is not None or value.__context__ is not None):
         return
     shared = paths(root)
@@ -346,8 +352,30 @@ def store(path, raised: bool, value, root) -> None:
         return
     fd, temp = tempfile.mkstemp(dir=path.parent)
     with os.fdopen(fd, "wb") as file:
+        if record is not None:
+            file.write(MAPPED)
+            pickle.dump(record, file, protocol=5)
         file.write(buffer.getvalue())
     os.replace(temp, path)
+
+
+def _load(path, root):
+    if not path.exists():
+        return None
+    data = io.BytesIO(path.read_bytes())
+    if recorder is not None:
+        if data.read(len(MAPPED)) != MAPPED:
+            return None
+        try:
+            record = pickle.load(data)
+        except (pickle.UnpicklingError, EOFError, AttributeError, ImportError, ValueError):
+            return None
+        if not recorder.valid(record):
+            return None
+        recorder.replay(record)
+    elif data.getvalue().startswith(MAPPED):
+        return None
+    return _Bound(data, root).load()
 
 
 def wrap(original):
@@ -355,9 +383,10 @@ def wrap(original):
 
     def call(*args, **kwargs):
         root = disk_cache.ROOT
-        if depth[0] or root is None:
+        if depth[0] or root is None or recorder and not recorder.active():
             return original(*args, **kwargs)
-        blob = encode_plain((module, name, args, kwargs))
+        arguments = module, name, args, kwargs
+        blob = encode_plain(arguments)
         if blob is None or not pristine.intact():
             return original(*args, **kwargs)
         folder = root / "derive_cache" / run[0]
@@ -365,24 +394,27 @@ def wrap(original):
         key = hashlib.sha256(blob).hexdigest()
         path = folder / f"{key}.pkl"
         with filelock.FileLock(f"{path}.lock"):
-            if path.exists():
-                raised, value = _Bound(io.BytesIO(path.read_bytes()), (module, name, args, kwargs)).load()
+            if (hit := _load(path, arguments)) is not None:
+                raised, value = hit
             else:
                 depth[0] += 1
-                start = time.perf_counter()
                 try:
-                    with warnings.catch_warnings(record=True) as caught:
-                        raised, value = False, original(*args, **kwargs)
-                except Exception as error:
-                    raised, value = True, error
+                    with recorder.capture() if recorder else nullcontext() as record:
+                        start = time.perf_counter()
+                        try:
+                            with warnings.catch_warnings(record=True) as caught:
+                                raised, value = False, original(*args, **kwargs)
+                        except Exception as error:
+                            raised, value = True, error
+                        elapsed = time.perf_counter() - start
                 finally:
                     depth[0] -= 1
                 for warned in caught:   # (shown again under the caller's filters)
                     warnings.warn_explicit(warned.message, warned.category, warned.filename, warned.lineno,
                                            source=warned.source)
-                untouched = encode_plain((module, name, args, kwargs)) == blob
-                if untouched and not caught and time.perf_counter() - start >= MIN_SECONDS:
-                    store(path, raised, value, (module, name, args, kwargs))
+                if (not caught and elapsed >= MIN_SECONDS and encode_plain(arguments) == blob
+                        and (recorder is None or recorder.valid(record))):
+                    store(path, raised, value, arguments, record)
         if raised:
             raise value
         return value
@@ -413,11 +445,6 @@ def noting(original):
                 count[0] = len(sys.modules)
                 pristine.note()
     return imported
-
-
-def disable() -> None:
-    """Every boundary call computes in its own caller from now on (`tests.map_mode`: each unit records what it reads)."""
-    depth[0] = 1
 
 
 def install(nonce: str) -> None:
