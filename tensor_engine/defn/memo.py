@@ -32,6 +32,7 @@ class _Scope:
 
 
 _current = ContextVar("term_facts", default=None)
+_ABSENT = object()      # not yet in a store (a fact or term can be None)
 
 
 @contextmanager
@@ -68,9 +69,10 @@ def fact(fn, *, graph=False):
             return fn(*args, **kwargs)
         key = (fn, *args)
         store = state.facts if graph else state.intrinsic
-        if key not in store:
-            store[key] = fn(*args)
-        return store[key]
+        found = store.get(key, _ABSENT)
+        if found is _ABSENT:
+            found = store[key] = fn(*args)
+        return found
     return lookup
 
 
@@ -83,15 +85,16 @@ def term_for(primitive, op):
     state = _current.get()
     if state is None:
         return certified(op, primitive.defn(op))
-    if op not in state.terms:
+    found = state.terms.get(op, _ABSENT)
+    if found is _ABSENT:
         state.observe(op)
         old, state.binding = state.binding, True
         try:
             # certified's nested term_for stores the term as written; facts memoised there must not read its spelling
-            state.terms[op] = certified(op, primitive.defn(op))
+            found = state.terms[op] = certified(op, primitive.defn(op))
         finally:
             state.binding = old
-    return state.terms[op]
+    return found
 
 
 def read(owner, key):

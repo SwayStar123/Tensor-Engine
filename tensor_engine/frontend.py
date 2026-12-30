@@ -76,6 +76,7 @@ from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WI
                           traced_power_law)
 from .buffers import BufferFamily
 from .checks import Fired
+from .defn import memo as structural
 from .defn import term
 from .defn.surface import numeric_args
 from .errors import DerivationError, FrontendError
@@ -2581,6 +2582,7 @@ class _ReplayedDraws(_FloatDtype):
         return drawn.to(self.dtype, copy=True)
 
 
+@structural.scope()     # the graph is fixed: each execution of an op reads its term once
 def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphModule,
                  recorded: Mapping[str, Any], ratios: Mapping[str, float] | None = None) -> None:
     """Compare every returned tensor and each return's joint deterministic projection gradient."""
