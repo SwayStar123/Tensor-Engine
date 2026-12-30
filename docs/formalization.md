@@ -2195,11 +2195,12 @@ Lean itself, which is noncomputable over ℝ).
 - Proved in Lean: `AdamNet.Batch.run_eq`, `decodeW_exec`, `vgrad_limit` and `raw_mul_backward_rule`
   reduce changing deterministic windows to a single scheduled program with shared weights and EMA histories.
   `compileOrder_panels` checks the same site bindings on each panel. The data reader remains external.
-- Proved in Lean: `Plan.checked_joint`, `Stream.checked_joint` build `GatedW` with proportional positive
-  projection scales. On Order, one missing first-panel class suffices; later targets can include it.
-  `AdamCredit.Indexed.valued` gives positive limiting energy of both executed product pullbacks.
-  `credit_sound` and `verdict_sound` cover closed plans, checked storage powers and both sweeps.
-  No GIA identity or external autograd equivalence follows.
+- Proved in Lean: `Plan.checked_joint` and `Stream.checked_joint` discharge simultaneous support
+  with positive, possibly unequal projection scales. Order requires fewer tokens per panel than classes;
+  a class absent initially may be targeted later. `AdamCredit.Indexed.valued` gives positive limiting
+  energy of both executed product pullbacks. `credit_sound`, `verdict_sound` and `derive_sound` cover
+  closed plans, checked storage powers and both sweeps' sent readings. Neither GIA nor external
+  autograd equivalence follows.
 - Proved in Lean: `AdamLink` checks local SSA constructor rules. `Link.Match.sound`
   and `Bound.decoded` identify compiled values and VJPs on GenX at every positive runtime floor, using
   real extensions for closed powers and masks. `Plan.dense_forward`, `dense_transpose`, `dense_step`

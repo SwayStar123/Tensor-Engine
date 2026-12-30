@@ -1,8 +1,8 @@
 /- Step credit, not a GIA theorem. At the physical product the activation
    has unit scale and the cotangent is the tiled row divided by n. The
    limiting constant is for the JOINT law of those trained rows. -/
-import TensorEngine.Proofs.Core.AdamSupportExample
 import TensorEngine.Proofs.Core.AdamOrder
+import TensorEngine.Proofs.Core.NetsorRowTie
 
 noncomputable section
 open MeasureTheory Filter
@@ -11,31 +11,173 @@ namespace TensorEngine.Core.AdamCredit
 
 open AdamCompile Cert Programs Programs.AdamNet TensorEngine.Rules
 
-/-- All occurrences survive the gate: both sent rows, including a
-    non-maximizing one. This describes the actual inputs to edgesOf. -/
-def Replayed (r : Rescaled) (j : ℕ) (out : String) (d : ℚ) (u v : Exp) (gain : Bool → ℚ) : Prop :=
-  ∃ g vs env own,
-    r.cert.ops[j]? = some g ∧ g.out = out ∧ g.sends = [true, true] ∧
-    r.w.values = some vs ∧ MaxPlus.Values.at vs (r.w.names.idxOf out) = some d ∧
-    backEnv r.cert r.ss j g = .ok (env, own) ∧ env.op.kind = "mul" ∧ env.xs = [u,v] ∧
-    ∀ b : Bool, ∃ row, backRow r.cert r.ss j g b.toNat = .ok row ∧
-      row.claims = [(Claims.MUL_BACKWARD.name, out)] ∧ row.gains = [gain b]
+private lemma indexed_val {K V : Type} [BEq K] [Hashable K] (xs : List (K × V)) :
+    (indexed xs).val = nameIndex xs := (indexed xs).property
 
-private lemma replayed {r : Rescaled} {j : ℕ} {out : String} (ok : r.productAt j out) :
-    Replayed r j out (-1) Exp.one Exp.one (fun _ => 0) := by
-  unfold Rescaled.productAt at ok
-  split at ok
-  · next g vs hg hv =>
-    simp only [Bool.and_eq_true, beq_iff_eq, Option.any_eq_true, List.all_eq_true] at ok
-    obtain ⟨⟨⟨⟨ho,hs⟩,hd⟩,⟨⟨env,own⟩,he,hk,hx⟩⟩,hb⟩ := ok
-    refine ⟨g,vs,env,own,hg,ho,hs,hv,hd,?_,hk,hx,fun b => ?_⟩
-    · cases h : backEnv r.cert r.ss j g <;> simp [h, Except.toOption] at he ⊢
-      exact he
-    · obtain ⟨row,hr,hc,hw⟩ := hb b (by cases b <;> simp)
-      refine ⟨row,?_,hc,hw⟩
-      cases h : backRow r.cert r.ss j g b.toNat <;> simp [h, Except.toOption] at hr ⊢
-      exact hr
-  · contradiction
+/-- A hit in the power index is exactly the least value read at the
+    first occurrence of out. No equal-length hypothesis on the lists. -/
+private lemma dy_at {ns : List String} {vs : MaxPlus.Values} {out : String} {d : ℚ}
+    (h : nameIndex (ns.zip vs) out = some (some d)) :
+    vs.at (ns.idxOf out) = some d := by
+  rw [nameIndex_eq] at h
+  induction ns generalizing vs with
+  | nil => simp at h
+  | cons n ns ih =>
+    cases vs with
+    | nil => simp at h
+    | cons v vs =>
+      by_cases hn : n = out
+      · subst n
+        simpa [MaxPlus.Values.at] using h
+      · simp only [List.zip_cons_cons, List.lookup_cons, beq_eq_false_iff_ne.mpr (Ne.symm hn)] at h
+        rw [List.idxOf_cons, beq_eq_false_iff_ne.mpr hn, ite_eq_right (by decide)]
+        exact ih h
+
+/-- An indexed hit is a sent row with this exact port; synthetic stream
+    edges cannot enter the index. -/
+private lemma port_mem {w : Swept} {k : ℕ × ℕ} {s : Sent} (h : w.index.edges k = some s) :
+    s ∈ w.sent ∧ s.port = some k := by
+  simp only [Swept.index, indexed_val, nameIndex_eq] at h
+  have hm : (k,s) ∈ w.sent.filterMap (fun t => t.port.map (·,t)) := by
+    obtain ⟨_,_,he,_⟩ := List.lookup_eq_some_iff.mp h
+    rw [he]
+    simp
+  obtain ⟨t,ht,he⟩ := List.mem_filterMap.mp hm
+  obtain ⟨k',hk,e⟩ := Option.map_eq_some_iff.mp he
+  cases e
+  exact ⟨ht,hk⟩
+
+private lemma port_origin {c : Cert.Cert} {ss : Scales} {rs : List Replay}
+    {ex : List (String × Exact)} {s : Sent} {j k : ℕ}
+    (hs : s ∈ (sweep c ss rs ex).sent) (hp : s.port = some (j,k)) :
+    ∃ op, c.ops[j]? = some op ∧ op.out = s.src ∧ op.ins[k]? = some s.dst ∧
+      op.sends.getD k false ∧ backRow c ss j op k = s.row := by
+  rcases List.mem_append.mp hs with h | h
+  · obtain ⟨⟨op,j'⟩,hj,h⟩ := List.mem_flatMap.mp h
+    have hg : c.ops[j']? = some op := (List.mem_zipIdx_iff_getElem? (x := (op,j'))).mp hj
+    dsimp only at h
+    split at h
+    · contradiction
+    obtain ⟨i,_,hi⟩ := List.mem_filterMap.mp h
+    split at hi
+    · next send =>
+      obtain ⟨dst,hd,rfl⟩ := Option.map_eq_some_iff.mp hi
+      cases hp
+      exact ⟨op,hg,rfl,hd,send,rfl⟩
+    · contradiction
+  · unfold streamEdges at h
+    obtain ⟨_,_,h⟩ := List.mem_flatMap.mp h
+    obtain ⟨⟨a,b⟩,_,h⟩ := List.mem_filterMap.mp h
+    dsimp only at h
+    split at h <;> cases h
+    contradiction
+
+private lemma row_inputs {c : Cert.Cert} {ss : Scales} {j k : ℕ} {op : GOp} {r : BackRow}
+    (h : backRow c ss j op k = .ok r) :
+    ∃ env own, backEnv c ss j op = .ok (env,own) ∧ r.inputs = env.xs := by
+  cases he : backEnv c ss j op with
+  | error e =>
+    simp [backRow, he, Bind.bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
+    split at h <;> contradiction
+  | ok pair =>
+    obtain ⟨env,own⟩ := pair
+    refine ⟨env,own,rfl,?_⟩
+    simp only [backRow, he, Bind.bind, Except.bind, pure, Except.pure,
+      throw, throwThe, MonadExceptOf.throw] at h
+    repeat' split at h
+    all_goals cases h
+    all_goals rfl
+
+/-- The op field used by the generated rule is the one bound by the
+    typed gate. No executable law selection by kind is needed. -/
+private lemma env_kind {p : Plan} {i : p.Key} {c o : Cert.Cert} {ordered : Bool} (g : p.Gate c i ordered)
+    (same : o.ops = c.ops) {ss : Scales} {op : GOp} {env : Env} {own : Own}
+    (hg : o.ops[i.val]? = some op) (h : backEnv o ss i.val op = .ok (env,own)) :
+    env.op.kind = g.op.kind := by
+  have hw := g.wire
+  rw [← same, hg, Option.map_some] at hw
+  have he := (Prod.mk.inj (Prod.mk.inj (Option.some.inj hw)).2).2
+  have hk : Protocol.str op.fields "kind" = g.op.kind :=
+    he.symm ▸ (Netsor.opInfo_fields g.rule).1.symm
+  unfold backEnv at h
+  simp only [Bind.bind, Except.bind, pure, Except.pure, Except.mapError, throw, throwThe,
+    MonadExceptOf.throw] at h
+  split at h <;> try contradiction
+  next v hf =>
+    obtain ⟨op',f,own'⟩ := v
+    have heq : op = op' := Option.some.inj (hg.symm.trans (Netsor.fieldsOf_op hf))
+    subst op'
+    cases hr : Protocol.opInfo f with
+    | error e => simp [hr] at h
+    | ok info =>
+      obtain ⟨fac,aa,rfl⟩ := Netsor.fieldsOf_fields hf
+      have hh : info.kind = g.op.kind := by
+        rw [(Netsor.opInfo_fields hr).1, Protocol.str,
+          Netsor.callFields_lookup (by decide) (by decide)
+            (Netsor.lookup_of_str hk (by rw [g.kind]; decide))]
+        rfl
+      simp only [hr] at h
+      repeat' split at h
+      all_goals cases h
+      all_goals exact hh
+
+/-- Explicit provenance, including the actual slot and generated
+    backRow, even if the two slots have the same reading label. -/
+def SentRead (r : Rescaled) (j : ℕ) (kind out : String) (b : Bool) (name : String) : Prop :=
+  ∃ op s row env own, r.cert.ops[j]? = some op ∧ op.out = out ∧
+    op.sends.getD b.toNat false ∧ op.ins[b.toNat]? = some s.dst ∧
+    s ∈ r.w.sent ∧ s.port = some (j,b.toNat) ∧ s.src = out ∧ s.row = .ok row ∧
+    backEnv r.cert r.ss j op = .ok (env,own) ∧ env.op.kind = kind ∧ env.xs = [Exp.one,Exp.one] ∧
+    backRow r.cert r.ss j op b.toNat = .ok row ∧ row.gains = [0] ∧ row.claims = [(name,out)]
+
+def Replayed (r : Rescaled) (j : ℕ) (kind out l u : String) : Prop :=
+  (∃ vs, r.w.values = some vs ∧ MaxPlus.Values.at vs (r.w.names.idxOf out) = some (-1)) ∧
+    ∀ b : Bool, SentRead r j kind out b (if b then u else l)
+
+private lemma slot_read {r : Rescaled} {p : Plan} {i : p.Key} {c : Cert.Cert}
+    {ordered : Bool} (g : p.Gate c i ordered) (same : r.cert.ops = c.ops)
+    (sw : r.w = sweep r.cert r.ss r.rs (exacts r.cert)) {out name : String} {b : Bool}
+    (ok : r.w.index.read i.val out b = some name) :
+    r.w.index.dy out = some (some (-1)) ∧ SentRead r i.val g.op.kind out b name := by
+  simp only [SweepIndex.read, Bind.bind, Option.bind_eq_some_iff] at ok
+  obtain ⟨s,hix,_,hg',row,hr,hs⟩ := ok
+  have hout : s.src = out := by
+    by_contra hn
+    simp [guard,hn] at hg'
+  have he' : s.row = .ok row := by
+    cases h : s.row <;> simp [h,Except.toOption] at hr ⊢
+    exact hr
+  have ⟨hm,hk⟩ := port_mem hix
+  rw [sw] at hm
+  obtain ⟨op,hg,ho,hinput,hsend,hrow⟩ := port_origin hm hk
+  unfold reading at hs
+  split at hs <;> try contradiction
+  next label src hclaims =>
+    split at hs <;> try contradiction
+    next h =>
+      cases hs
+      simp only [Bool.and_eq_true,beq_iff_eq] at h
+      obtain ⟨⟨⟨rfl,hdy⟩,hx⟩,hgain⟩ := h
+      have he := hrow.trans he'
+      obtain ⟨env,own,h₁,h₂⟩ := row_inputs he
+      exact ⟨hdy,op,s,row,env,own,hg,ho.trans hout,hsend,hinput,sw ▸ hm,hk,hout,he',
+        h₁,env_kind g same hg h₁,h₂.symm.trans hx,he,hgain,hclaims⟩
+
+private lemma replayed {r : Rescaled} {p : Plan} {i : p.Key} {c : Cert.Cert}
+    {ordered : Bool} (g : p.Gate c i ordered) (same : r.cert.ops = c.ops)
+    (sw : r.w = sweep r.cert r.ss r.rs (exacts r.cert)) {out l u : String}
+    (ok : r.w.index.pair i.val out = some (l,u)) : Replayed r i.val g.op.kind out l u := by
+  simp only [SweepIndex.pair, Bind.bind, Option.bind_eq_some_iff, pure,
+    Option.some.injEq, Prod.mk.injEq] at ok
+  obtain ⟨_,hl,_,hu,rfl,rfl⟩ := ok
+  obtain ⟨hd,h₀⟩ := slot_read g same sw hl
+  have h₁ := (slot_read g same sw hu).2
+  refine ⟨?_,fun b => by cases b <;> assumption⟩
+  cases hv : r.w.values with
+  | none => simp [Swept.index, indexed_val, hv, nameIndex_eq] at hd
+  | some vs =>
+    simp only [Swept.index, indexed_val, hv, Option.getD_some] at hd
+    exact ⟨vs,rfl,dy_at hd⟩
 
 def usePower (axis : String) (d : Tables) (g : GOp) : Option ℚ :=
   match g.factor with
@@ -321,54 +463,70 @@ theorem valued {h : compileOrderOpen c = .ok b} (ok : b.checkSupport h)
 
 end Indexed
 
+def Approval.indexedData : Approval c → Bool
+  | .fixed _ => false
+  | .indexed .. => true
+
+def Approval.source : (b : Approval c) → b.plan.Origin c b.indexedData
+  | .fixed b => Bound.origin b.origin
+  | .indexed b h _ => b.family.origin (Stream.Seal.origin h)
+
 /-- Both forms of closure provide a library for every fixed assignment;
     indexed credit additionally quantifies over *every* data stream. -/
-def Proven : (b : Approval c) → b.plan.Key → Prop
-  | .fixed b, j =>
+def Proven : (b : Approval c) → (i : b.plan.Key) → b.plan.Gate c i b.indexedData → Prop
+  | .fixed b, _, g =>
     compileBound c = .ok b.toBound ∧ trajectory c = .ok b.plan.run ∧
-    b.plan.checkSupport (Bound.origin b.origin) ∧
-    ∃ g, b.plan.gate c j (Bound.origin b.origin) = some g ∧ ∀ δ, Both (b.library δ) g
-  | .indexed b h _, j =>
+    b.plan.checkSupport (Bound.origin b.origin) ∧ ∀ δ, Both (b.library δ) g
+  | .indexed b h _, _, g =>
     compileOrderBound c = .ok b ∧ recipe c = .ok (b.family.header, .order b.family.order) ∧
-    b.family.checkSupport (Stream.Seal.origin h) ∧ ∃ g, b.family.layout.gate c j (b.family.origin (Stream.Seal.origin h)) = some g ∧
-      ∀ D δ, Indexed.Both D (b.libraries D δ) g
+    b.family.checkSupport (Stream.Seal.origin h) ∧ ∀ D δ, Indexed.Both D (b.libraries D δ) g
 
 theorem approved (b : Approval c) (i : b.plan.Key) (op : (b.plan.layer i).op = .mul) :
-    Proven b i := by
+    ∃ g, b.plan.gate c i b.source = some g ∧ Proven b i g := by
   cases b with
   | fixed b =>
-    refine ⟨b.origin, (compileOpen_sound (Bound.origin b.origin).compiled).1, b.checked, ?_⟩
     obtain ⟨g,hg,_⟩ := Plan.checked_joint (b.library fun _ => ⟨1,one_pos⟩) b.checked op
-    refine ⟨g,hg,fun δ => ?_⟩
+    refine ⟨g,hg,b.origin, (compileOpen_sound (Bound.origin b.origin).compiled).1, b.checked, fun δ => ?_⟩
     obtain ⟨g',hg',hj⟩ := Plan.checked_joint (b.library δ) b.checked op
     cases Option.some.inj (hg.symm.trans hg')
     exact both (b.library δ) g hj
   | indexed b h ok =>
     change b.family.layout.Key at i
-    refine ⟨h, (compileOrderOpen_sound (Stream.Seal.origin h)).1, ok, ?_⟩
     have wire := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).2).2
     have present : (b.family.layout.gate c i (b.family.origin (Stream.Seal.origin h))).isSome := by
       change (b.family.layout.layer i).op = .mul at op
       simpa [op] using List.all_eq_true.mp wire i (by simp)
     obtain ⟨g,hg⟩ := Option.isSome_iff_exists.mp present
-    exact ⟨g,hg,fun D δ => Indexed.both D (b.libraries D δ) g ok hg⟩
+    exact ⟨g,hg,h,(compileOrderOpen_sound (Stream.Seal.origin h)).1,ok,fun D δ => Indexed.both D (b.libraries D δ) g ok hg⟩
 
 #print axioms approved
 
-/-- The guarded row route. No support, gauge-fit, independence or
-    convergence premise. The certificate here is the step checker's
-    point (exact minima cleared), not an ambient model or a supplied net. -/
-def Sound (c : Cert.Cert) (out : String) : Prop :=
-  ∃ (B : Approval c) (i : B.plan.Key), Proven B i ∧ (B.plan.layer i).g.out = out ∧
-    c.weights = [(c.axis, 1)] ∧ Pinned c B.plan ∧
-    (∀ r ∈ [c.primary, c.rescaled], Replayed r i.val out (-1) Exp.one Exp.one (fun _ => 0)) ∧
+/-- The guarded row route. The label is taken from the swept read;
+    both slots and both scales get checked, not just its first use. -/
+def Sound (c : Cert.Cert) (name out : String) : Prop :=
+  ∃ (B : Approval c) (i : B.plan.Key) (g : B.plan.Gate c i B.indexedData) (l u : String),
+    B.plan.gate c i B.source = some g ∧ Proven B i g ∧ (B.plan.layer i).g.out = out ∧
+    c.weights = [(c.axis, 1)] ∧ Pinned c B.plan ∧ (name = l ∨ name = u) ∧
+    (∀ r ∈ [c.primary, c.rescaled], Replayed r i.val g.op.kind out l u) ∧
     Exp.val {c.axis} (fun _ => 1) (edgePower c.axis) = (-1 : ℝ) + 0
 
-/-- The approved output is checked in both sweeps and both slots.
-    Neither the stored run nor the normalized energy is supplied to the guard. -/
-theorem credit_sound {out : String} (ok : out ∈ c.adamProducts) :
-    Sound c.offMinima out := by
-  unfold Cert.adamProducts AdamCredit.outputs at ok
+private lemma certified_mem {t s : Option (String × String)} {name out src : String}
+    (h : (name,out) ∈ certified t s src) :
+    src = out ∧ ∃ l u, (name = l ∨ name = u) ∧ t = some (l,u) ∧ s = some (l,u) := by
+  unfold certified at h
+  split at h
+  · next l u =>
+    split at h
+    · next hs =>
+      simp only [List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at h
+      exact ⟨by tauto, l, u, by tauto, rfl, eq_of_beq hs⟩
+    · contradiction
+  · contradiction
+
+/-- Neither the stored run nor the normalized energy is supplied to the guard. -/
+theorem credit_sound {name out : String} (ok : (name,out) ∈ c.orderEvidence) :
+    Sound c.offMinima name out := by
+  unfold Cert.orderEvidence orderReads AdamCredit.orders at ok
   dsimp only at ok
   split at ok
   · contradiction
@@ -381,18 +539,19 @@ theorem credit_sound {out : String} (ok : out ∈ c.adamProducts) :
   next b _ =>
     split at ok
     · next hall =>
-      obtain ⟨i,_,hi⟩ := List.mem_filterMap.mp ok
+      obtain ⟨i,_,hi⟩ := List.mem_flatMap.mp ok
       split at hi
       · next h =>
-        simp only [Bool.and_eq_true, beq_iff_eq] at h
-        cases hi
-        refine ⟨b,i,approved b i h.1,rfl,hwgt,
-          pinned (fun k => List.all_eq_true.mp hall k (by simp)),?_,by rw [edge_val, add_zero]⟩
+        obtain ⟨hs,l,u,hn,ht,ho⟩ := certified_mem hi
+        obtain ⟨g,hg,hp⟩ := approved b i (eq_of_beq h)
+        subst out
+        refine ⟨b,i,g,l,u,hg,hp,rfl,hwgt,
+          pinned (fun k => List.all_eq_true.mp hall k (by simp)),hn,?_,by rw [edge_val, add_zero]⟩
         intro r hm
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
         rcases hm with rfl | rfl
-        · exact replayed h.2.1
-        · exact replayed h.2.2
+        · exact replayed g rfl rfl ht
+        · exact replayed g rfl rfl ho
       · contradiction
     · contradiction
 
@@ -460,41 +619,72 @@ private def sample : String :=
     if s.startsWith "point" then s ++ " 0 0 0 0 0 0 0 0 0" else if i < 10 then s ++ " noise=- " ++ extra.getD i "" else s
   "\n".intercalate (ls ++ fields ++ rests.map fun s => "stated " ++ Protocol.pctEncode s)
 
--- Exercise real generated gradRows, both sweeps and the merged read.
--- The other rows' premises are fixture data, not a proof of an LP.
-private def check (text : String) (param : String) (want : Bool) : Bool := Id.run do
-  let .ok c := Cert.parse text | return false
+-- Change the down map's rule metadata and compensate its training gain
+-- only. The other sweep still sends both slots but reads DY at -3/2.
+private def shifted : String :=
+  let ls := sample.splitOn "\n"
+  "\n".intercalate (ls.map fun l =>
+    if l.startsWith "op 6 " then l.replace "pout=w:1" "pout=1"
+    else if l.startsWith "point " then l ++ " 0"
+    else if l.startsWith "var 22 " then l ++ "\nvar 23 grown W"
+    else if l.startsWith "call 6 " then l.replace "grown=$7:1" "grown=$23:1"
+    else l)
+
+-- Isolate the verdict boundary by treating the LP variables as settled.
+-- Use actual derivations, not a purported minimum of two hand-built reads.
+private def check (text param : String) (supported want : Bool) (otherDY : Rat := -1) : Bool := Id.run do
+  let .ok parsed := Cert.parse text | return false
+  let c := parsed.offMinima
   let .ok _ := compile c | return false
   let r := c.primary
-  let .ok train := gradOf c r.rs r.ss r.w param | return false
-  let .ok start := otherGrad c c.rescaled param | return false
-  if !r.productAt 5 "z" || !c.rescaled.productAt 5 "z" || (approve c).toOption.isSome != want then
+  let o := Thunk.mk fun _ => c.rescaled
+  let id := Claims.MUL_BACKWARD.name
+  let pair := some (id,id)
+  let t := r.w.index
+  let i := o.get.w.index
+  if t.pair 5 "z" != pair || t.dy "z" != some (some (-1)) ||
+      i.dy "z" != some (some otherDY) || (approve c).toOption.isSome != supported then
     return false
-  return [train,train.least start].all fun d =>
-    d.value == -1 && d.rows.contains (Claims.MUL_BACKWARD.name, "z") &&
-    (creditFault c .upper ["z"] (d.premises.map (·.premise)) Claims.MUL_BACKWARD.name).isSome &&
-    match d.uncredited c with
-    | none => want
-    | some e => !want && e.family == "credit mul_backward"
+  if otherDY == -1 && i.pair 5 "z" != pair then return false
+  let cache := c.sharedOrders r.w o (Cert.clear_twice parsed) rfl rfl
+  let verdict := fun result => coefVerdict c (List.range c.vars.size)
+    (fun _ => .other "unsettled") none (some (-1)) result cache
+  let fault := fun result => (verdict result).any (·.family == "credit mul_backward")
+  let .ok start := otherGrad c o.get param | return false
+  let .ok train := gradOf c r.rs r.ss r.w param | return false
+  if otherDY == -1 && (verdict (.ok (train.least start))).isNone != want then return false
+  return ["grad","eps"].all fun kind =>
+    let result := derive c r.rs r.ss r.w o kind param
+    match result with
+    | .error _ => false
+    | .ok d =>
+      d.value == -1 && d.rows.contains (id,"z") &&
+      (creditFault c .upper ["z"] (d.premises.map (·.premise)) id).isSome &&
+      if !want then fault result else
+        (verdict result).isNone &&
+        fault (.ok {d with rows := [(id,"a")]}) &&
+        fault (.ok {d with claims := id :: d.claims}) &&
+        (verdict (.ok {d with rows := [("unknown","z")]})).isSome
 
-#guard check sample "V" true
-#guard check sample "U" true
+#guard check sample "V" true true
+#guard check sample "U" true true
 -- Distinct positive scales, including changing examples.
-#guard check (changeV sample "V") "V" true
+#guard check (changeV sample "V") "V" true true
 private def indexed : String :=
   (((changeV sample "V").replace ":3:2:0,1:1,1" ":3:1:-:-").replace
     "adBatch=-" "adBatch=Order%3A%3A1%3A1").replace "tokenCount=2" "tokenCount=1"
-#guard check indexed "U" true
-#guard check indexed "V" true
-#guard check (indexed.replace "adSchedule=1/2,1,1/4" "adSchedule=100,1,1/4") "V" false
+#guard check indexed "U" true true
+#guard check indexed "V" true true
+#guard check (indexed.replace "adSchedule=1/2,1,1/4" "adSchedule=100,1,1/4") "V" false false
 
 -- Bypassing V now fails even earlier, in the participation check.
 #guard match Cert.parse ((sample.replace "in=a;b" "in=a;a").replace "$17:1;$18:1" "$17:1;$17:1") >>= compileFixed with
   | .error e => e == "op 4 (b): non-participating AdamW parameter: no path to loss"
   | .ok _ => false
 
--- A keep factor of zero erases the selected draw. Still a closed
--- trajectory with the same exponents, but not a checked support proof.
-#guard check (sample.replace "adSchedule=1/2,1,1/4" "adSchedule=100,1,1/4") "V" false
+-- Zero retention erases the selected draw despite unchanged replay powers.
+#guard check (sample.replace "adSchedule=1/2,1,1/4" "adSchedule=100,1,1/4") "V" false false
+-- The primary replay alone cannot confer credit, even when support closes.
+#guard check shifted "V" true false (-3/2)
 
 end TensorEngine.Core.AdamCredit.Example

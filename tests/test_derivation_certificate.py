@@ -2998,6 +2998,11 @@ def test_trainer_wire_binds_the_executed_score_multiplier():
     assert " adFloor=1/8" in e.text and compile_bound(e.text) == "closed"
     _, (runtime,) = _emit_trainer(_trainer(lambda w: build(w, None)))
     assert " adFloor=runtime" in runtime.text and compile_bound(runtime.text) == "closed"
+    # Changing windows use exactly the same checked head closure and bound factor.
+    _, (stream,) = _emit_trainer(replace(trainer, batch="Order::1:2"))
+    assert " adBatch=Order%3A%3A1%3A2 " in stream.text and compile_bound(stream.text) == "closed"
+    with pytest.raises(core.CoreError, match="adFactor"):
+        compile_bound(re.sub(r" adFactor=\S+", "", stream.text))
     # Keep the probe declaration consistent, so only the valued leaf can catch the mismatch.
     for original, old, new in ((e, "1/8", "runtime"), (e, "1/8", "1/4"), (runtime, "runtime", "1/8")):
         edit = original.text.replace(f"adFloor={old}", f"adFloor={new}").replace(f":{old}:", f":{new}:")
