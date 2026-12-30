@@ -349,8 +349,10 @@ class Violation:
     def rows(self, graph: Graph):
         """A VJP produces the input and parameter cotangents, not the incoming output cotangent."""
         if self.quantity == "backward":
-            for t in graph.tensors[self.tensor].producer.inputs:
-                yield "grad", t.name
+            op = graph.tensors[self.tensor].producer
+            for t, cut in zip(op.inputs, backward_cuts(op)[0]):
+                if not cut:
+                    yield "grad", t.name
         elif self.quantity == "param_activation":
             yield "param", graph.tensors[self.tensor].producer.param.name
         else:
@@ -8861,9 +8863,20 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         and op.output.name in loss_upstream(graph)} - loss_ignored(graph)
     broken: set[str] = set()
     if null or missing:
-        alternate = _backward(graph, acts, scales, ctx)[0]
+        fallback = _EvalContext(graph, assumptions, factors, like=ctx)
+        fallback.deviations = ctx.deviations
+        alternate = _backward(graph, acts, scales, fallback)[0]
         # Only null parameters take this gradient. Other uses are consulted for reach, not their scales.
-        uses.update(_param_uses(graph, alternate, acts, scales, ctx, seen, null))
+        uses.update(_param_uses(graph, alternate, acts, scales, fallback, seen, null))
+        ctx.param_reads.update(fallback.param_reads)
+        for why in fallback.unsettled:
+            ctx.unsettle(why)
+        failed = _unsound(graph, fallback.violations, assumptions, fallback.param_reads)
+        for name in graph.params:
+            for v in failed.get(("param", name), ()):
+                issue = f"copies broken for {name}: {v.issue}"
+                ctx.issues.append(issue)
+                ctx.violations.append(replace(v, tensor=name, quantity="param", issue=issue))
         broken = {name for name in missing if alternate[graph.tensors[name]] is not None}
         ctx.issues.extend(f"use {use} of a parameter is zero at the copies' symmetric point: read with the copies "
                           "broken, its data exposure checked (they may break in training)" for use in sorted(broken))
@@ -9918,8 +9931,12 @@ def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions
     """By (quantity, name) the violations an exponent rests on (`rests_on`)."""
     own = defaultdict(dict)
     for v in violations:
-        for row in v.rows(graph):
-            own[row][v] = None
+        if v.quantity == "backward":
+            # Keep the originating edge until the live-edge cut in rests_on. A sibling may read the same tensor.
+            own[v.quantity, v.tensor][v] = None
+        else:
+            for row in v.rows(graph):
+                own[row][v] = None
     return rests_on(graph, {row: tuple(found) for row, found in own.items()}, assumptions,
                     structural_vjp=True, parameter_uses=parameter_uses)
 
@@ -10179,7 +10196,7 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
                 change[out] |= param.get(op.param.name, 0)
             for t in op.inputs:
                 change[out] |= fwd.get(t.name, 0) | change.get(t.name, 0)
-        for op, cuts, param_live in backward:
+        for op, cuts, param_live in reversed(backward):
             out = op.output.name
             acts = 0
             for t in op.inputs:
@@ -10190,7 +10207,7 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
             for t, cut in zip(op.inputs, cuts):
                 if not cut:
                     grad[t.name] = (grad.get(t.name, 0) | mask.get(("grad", t.name), 0) | grad.get(out, 0)
-                                    | fwd.get(out, 0) | acts)
+                                    | mask.get(("backward", out), 0) | fwd.get(out, 0) | acts)
         for rests in (fwd, change, grad):
             streams: dict[str, int] = {}
             for out, stream in members:
@@ -10762,24 +10779,24 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
         operands = rules.operands(op)
         operand_xs = [fwd[t] for t in operands]
-        free = _free(operand_xs, [ctx.low.get(t) for t in operands])
+
         def delta_at(xs, on, op=op, name=name):
             return rule_memo.delta_terms(_delta_terms, op, xs, change, scales.get(name), frozen.get(name), on)
-        probe = _domain_probe(ctx, lambda xs, on: _by_channel(delta_at(xs, on)))
-        free = _falling(probe, operand_xs, free)
+        axes, points, free, probe, corners = _interval(
+            ctx, op, operands, operand_xs, lambda xs, on: _by_channel(delta_at(xs, on)))
         corner_ctx = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)    # the other corners' requirements
         corner_ctx.deviations, corner_ctx.checking = ctx.deviations, ctx.checking
         with claims_used() as used, ctx.rule(op, "delta"):
             terms = delta_at(operand_xs, ctx)
             with corner_ctx.rule(op, "delta"):
-                for corner in _corners(operand_xs, free)[1:]:      # the change at the box's other corners
+                for corner in corners[1:]:      # the change at the box's other corners
                     terms = {c: found + terms[c] for c, found in delta_at(corner, corner_ctx).items()}
-        _box_issues(ctx, op, [t.name for t in operands], free, corner_ctx.issues, "at a corner of")
+        _box_issues(ctx, op, [t.name for t in axes], free, corner_ctx.issues, "at a corner of")
         if free:
-            _boxed(ctx, op, [t.name for t in operands], graph.stream_of(out).name if _in_stream(op) else None, free,
-                   _by_channel(terms), probe, operand_xs)
+            _boxed(ctx, op, [t.name for t in axes], graph.stream_of(out).name if _in_stream(op) else None, free,
+                   _by_channel(terms), probe, points)
         if ctx.fell is not None:
-            _record_falls(ctx, list(operands), operand_xs, free, _by_channel(terms), probe)
+            _record_falls(ctx, axes, points, free, _by_channel(terms), probe)
         claims_ok = not unattained.inputs(op, used, "delta")
         update_ok = name not in ctx.weak_params
         blurred = _blurred(op)
@@ -11145,7 +11162,6 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         p = scales[op.param.name] if op.param else None
         factor = ctx.factor(op) if op.has_factor else None
         xs = [fwd[t] for t in op.inputs]
-        free = _free(xs, [ctx.low.get(t) for t in op.inputs])
 
         def run(corners, on=ctx, op=op, g=g, p=p, factor=factor):
             if primitives.of(op).conditional(op):
@@ -11161,14 +11177,13 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
                     [{a: mono_max(c[i][a] for _, c in found if c[i].get(a) is not None)
                       for a in dict.fromkeys(a for _, c in found for a in c[i])} for i in range(len(found[0][1]))])
 
-        probe = _domain_probe(ctx, lambda xs, on, run=run: run([xs], on)[0])
-        free = _falling(probe, xs, free)
-        corners = _corners(xs, free)
+        inputs, points, free, probe, corners = _interval(
+            ctx, op, op.inputs, xs, lambda xs, on, run=run: run([xs], on)[0])
         gxs, cxs = run(corners)
         if free:
-            _boxed(ctx, op, [t.name for t in op.inputs], stream_of.get(op), free, gxs, probe, xs)
+            _boxed(ctx, op, [t.name for t in inputs], stream_of.get(op), free, gxs, probe, points)
         if ctx.fell is not None:
-            _record_falls(ctx, list(op.inputs), xs, free, gxs, probe)
+            _record_falls(ctx, inputs, points, free, gxs, probe)
         u = mono_max(elsewhere[op.output]) if _partial(positions.get(op.output)) and elsewhere[op.output] else None
 
         def unread_run(corners=corners, op=op, u=u, p=p, factor=factor):
@@ -11241,17 +11256,30 @@ def _free(xs: list, lows: list) -> dict[int, Scale]:
     return found
 
 
-def _domain_probe(ctx, run):
-    """A synthetic lowering is not a real violation. An invalid probe cannot exclude a corner."""
-    def read(xs):
+def _interval(ctx, op, operands, xs, run):
+    """One coordinate per tensor, expanded into every occurrence for actual and synthetic reads."""
+    if not ctx.low and ctx.fell is None:
+        return operands, xs, {}, None, [xs]
+    inputs = list(dict.fromkeys(operands))
+    index = {t: i for i, t in enumerate(inputs)}
+    scales = dict(zip(operands, xs))
+    points = [scales[t] for t in inputs]
+
+    def expand(at):
+        return [at[index[t]] for t in operands]
+
+    def probe(at):
         scratch = _EvalContext(ctx.graph, ctx.assumptions, ctx.factors, like=ctx)
         scratch.deviations = ctx.deviations
-        found = run(xs, scratch)
+        found = run(expand(at), scratch)
         return None if scratch.issues else found
-    return read
+
+    free = _free(points, [ctx.low.get(t) for t in inputs])
+    free = _falling(ctx, op, inputs, probe, points, free)
+    return inputs, points, free, probe, [expand(c) for c in _corners(points, free)]
 
 
-def _falling(run: Callable[[list], list], xs: list, free: dict[int, Scale]) -> dict[int, Scale]:
+def _falling(ctx, op, inputs, run, xs: list, free: dict[int, Scale]) -> dict[int, Scale]:
     """``free`` narrowed to the inputs ``run`` falls in (`_falls`, at the upper corner): over the box of one it does not
     fall in, a max-plus rule's largest value sits at its upper end (P448 Lemma 0)."""
     if not free:
@@ -11260,7 +11288,19 @@ def _falling(run: Callable[[list], list], xs: list, free: dict[int, Scale]) -> d
         upper = run(xs)
     if upper is None:
         return {}       # the real upper call records the failure; there is no valid box to expand
-    return {i: free[i] for i in _falls(run, xs, free, upper, set(range(len(xs))) - free.keys())}
+    invalid = []
+    falling = _falls(run, xs, free, upper, set(range(len(xs))) - free.keys(), invalid)
+    if invalid:
+        # Never turn invalid probes into a Cartesian product. Exhibit a real failure, else refuse the box.
+        with _isolated():
+            for i in invalid:
+                at = list(xs)
+                at[i] = free[i]
+                if run(at) is None:
+                    return {i: free[i]}
+        _box_issues(ctx, op, [t.name for t in inputs], free, ["no valid lowering probe"], "at")
+        return {}
+    return {i: free[i] for i in falling}
 
 
 def _box_issues(ctx, op: Op, names: list[str], free: dict[int, Scale], issues: list[str], where: str) -> None:
@@ -11332,7 +11372,8 @@ def _record_falls(ctx, tensors: list[Tensor], xs: list, free: dict[int, Scale], 
         ctx.fell.setdefault(tensors[i].name, set()).add(bounded[i])
 
 
-def _falls(run: Callable[[list], list], xs: list, free: dict[int, Scale], largest: list, skip: set[int]) -> list[int]:
+def _falls(run: Callable[[list], list], xs: list, free: dict[int, Scale], largest: list, skip: set[int],
+           invalid: list | None = None) -> list[int]:
     """The inputs (outside ``skip``) whose lowering alone (by `LOWERED`) at either end of its box raises some result of
     ``run`` above ``largest`` on some ray: those it falls in (a normaliser divides by its input). Read apart from the
     derivation (`_isolated`); a rule that refuses the probe falls, the conservative reading."""
@@ -11347,6 +11388,8 @@ def _falls(run: Callable[[list], list], xs: list, free: dict[int, Scale], larges
                     raised = run(probed)
                 except (DerivationError, NotUniform):
                     raised = None
+            if raised is None and invalid is not None:
+                invalid.append(i)
             if raised is None or any(r is not None and (h is None or not r.le(h)) for r, h in zip(raised, largest)):
                 found.append(i)
                 break

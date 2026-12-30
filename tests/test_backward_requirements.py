@@ -148,16 +148,35 @@ def test_only_the_actual_parameter_read_can_charge_a_shared_parameter(monkeypatc
     assert ("grad", "b") not in broken
 
 
-def test_invalid_upper_read_does_not_expand_a_box_of_every_input(monkeypatch):
+@pytest.mark.parametrize("lower", [False, True])
+def test_invalid_domain_does_not_expand_a_box_of_every_input(monkeypatch, lower):
+    from tensor_engine import primitives, rulelang as r
+
     graph = Graph()
     d = graph.dim("part", base_size=2)
     xs = [graph.input(f"x{i}", d, encoding="dense") for i in range(8)]
     joined = graph.concat(xs, (graph.dim("joined", base_size=16),), "join")
     graph.loss(joined, MSE)
-    _require_operand(monkeypatch, joined.producer, 0)
+    primitive = primitives.of(joined.producer)
+    rs = primitive.rule_set
+    x = r.Item("input")
+    requirement = r.Each(r.Require(r.Sub(r.ONE_, x) if lower else x, "bounded operand"))
+    monkeypatch.setattr(primitive, "rule_set", replace(rs, forward=r.Do(requirement, rs.forward)))
+    calls = []
+    forward = primitive.forward
+
+    def counted(*args):
+        calls.append(None)
+        return forward(*args)
+
+    monkeypatch.setattr(primitive, "forward", counted)
     ctx = solve._EvalContext(graph, Assumptions(gradient_scale=GradientScale.INIT), {})
-    ctx.low = dict.fromkeys(xs, Mono())
-    solve._backward(graph, dict.fromkeys(graph.tensors.values(), Mono.of(width=1)), {}, ctx)
+    ctx.low = dict.fromkeys(xs, Mono.of(width=-1))
+    acts = dict.fromkeys(graph.tensors.values(), Mono())
+    if not lower:
+        acts[xs[0]] = Mono.of(width=1)
+    solve._backward(graph, acts, {}, ctx)
+    assert len(calls) <= 3 * len(xs)
     failed, = ctx.violations
     assert failed.tensor == "join" and failed.excess == Mono.of(width=1)
 
@@ -171,13 +190,18 @@ def test_broken_symmetry_only_reads_the_parameter_activations_it_keeps(monkeypat
     live = graph.linear(a, d, "shared")
     hidden = graph.linear(b, d, "other", shared="shared")
     null = graph.linear(c, d, "null")
-    graph.loss(graph.add(graph.add(live, hidden), null), MSE)
+    gate = graph.act(live, "tanh", "gate")
+    graph.loss(graph.add(gate, hidden), MSE)
+    graph.loss(null, MSE)
     _require_operand(monkeypatch, live.producer, 0)
     # The symmetric pass suppresses one use and a whole parameter. The broken pass supplies only the latter.
     backward = solve._backward
 
-    def suppress(*args, symmetry=None, **kwargs):
-        grad, centered = backward(*args, **kwargs)
+    def suppress(graph, acts, *args, symmetry=None, **kwargs):
+        # Only the fallback sees an invalid gate VJP into the retained shared parameter.
+        if symmetry is None:
+            acts = acts | {live: Mono.of(width=1)}
+        grad, centered = backward(graph, acts, *args, **kwargs)
         if symmetry is not None:
             grad[hidden] = grad[null] = None
         return grad, centered
@@ -189,3 +213,36 @@ def test_broken_symmetry_only_reads_the_parameter_activations_it_keeps(monkeypat
     d = solve.evaluate_resolved(graph, scales, solve.resolve_assumptions(graph, Assumptions()), {})
     assert d.params["null"].grad is not None and "other" not in d.gradient_uses
     assert ("param", "shared") not in d.unsound
+
+
+def test_a_failed_cut_vjp_cannot_reach_a_siblings_live_input(monkeypatch):
+    from tensor_engine import primitives
+
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.linear(graph.input("x", d, encoding="dense"), d, "weight")
+    stopped = graph.act(x, "tanh", "stopped")
+    graph.loss(stopped, MSE)
+    graph.loss(graph.linear(x, d, "live"), MSE)
+    monkeypatch.setattr(primitives.of(stopped.producer), "backward_zero", lambda *args: ([True], None))
+    v = solve.Violation("stopped", "backward", "invalid VJP", Mono.of(width=1))
+    assert ("param", "weight") not in solve._unsound(graph, [v], Assumptions(), graph.params)
+
+
+def test_one_tensor_supplies_one_box_coordinate_to_both_rules(monkeypatch):
+    from tensor_engine import primitives, rulelang as r
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("d"), encoding="dense")
+    joined = graph.concat([x, x], (graph.dim("joined"),), "join")
+    graph.loss(joined, MSE)
+    primitive = primitives.of(joined.producer)
+    rs = primitive.rule_set
+    equal = r.Require(r.Input(0), "repeated operand", bound=r.Input(1))
+    monkeypatch.setattr(primitive, "rule_set", replace(rs, forward=r.Do(equal, rs.forward)))
+    a = Assumptions()
+    seed = solve._EvalContext(graph, a, {})
+    seed.low[x] = Mono.of(width=-1)
+    ctx, acts, _, _ = solve._sweep(graph, {}, a, {}, like=seed)
+    solve._backward(graph, acts, {}, ctx)
+    assert not ctx.issues
