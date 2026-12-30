@@ -1,6 +1,6 @@
 /- Pair projection. Counts remain references to the term's symbolic labels and
    extents. A guaranteed key requires a witness in the actual coordinate space. -/
-import TensorEngine.Core.ScalarJet
+import TensorEngine.Core.ScalarTerm
 import TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Scalar

@@ -2,9 +2,9 @@
 import Mathlib.Tactic.Linarith
 import TensorEngine.Proofs.Core.ScalarDivisions
 import TensorEngine.Proofs.Core.ScalarEntry
+import TensorEngine.Proofs.Core.ScalarForm
 import TensorEngine.Proofs.Core.ScalarProject
 import TensorEngine.Proofs.Core.ScalarSignals
-import TensorEngine.Proofs.Core.ScalarTerm
 
 namespace TensorEngine.Core.Scalar
 
@@ -154,7 +154,8 @@ structure Correct {p e m b} (r : Interpretation p e m b) (a : Summary) : Prop wh
   divisions : a.value.safe → Divisions p r.values none
   output : ∀ x, r.values (p.nodes.length-1) x → Contains a.value.range x
   placed : a.entries → p.arity = 1 ∧ AffineEntry (r.cells (p.nodes.length-1))
-  origins : Backed (Origin e p.nodes) a.value
+  origins : Carries (Origin e p.nodes) a.value
+  spelled : a.value.form = .normalized → Spells p.nodes (p.nodes.length-1) .normalized
   dominated : a.value.dominated = true ↔ Origin e p.nodes .dominated
   signals :
     match normalized p.nodes.toArray p.labels with
@@ -179,7 +180,7 @@ theorem analyze_sound {p e m b} (r : Interpretation p e m b) :
   split
   · rename_i i k sink eq
     refine ⟨h,guards_sound r.exec,?_,fun x hx => (row_execution_sound (r.rows i k sink eq x hx)).1,
-      by simp,⟨⟨by simp [rowFact],dom.mp⟩,by simp [rowFact]⟩,dom,?_⟩
+      by simp,⟨by simp [rowFact],dom.mp⟩,by simp [rowFact],dom,?_⟩
     · intro safe
       obtain ⟨row, ok⟩ := Bool.and_eq_true_iff.mp safe
       exact divisions_of_row r (divisorsSafe_sound r.exec ok) (normalized_weight eq)
@@ -197,12 +198,15 @@ theorem analyze_sound {p e m b} (r : Interpretation p e m b) :
       | some v =>
         obtain ⟨i,k,s⟩ := v
         exact (no i k s eq).elim
-    have backed : Backed (Origin e p.nodes) ((facts e p.nodes).back?.getD top) := by
+    have backed : Carries (Origin e p.nodes) ((facts e p.nodes).back?.getD top) := by
       rw [Array.back?_eq_getElem?, facts_size]
       exact signals_sound e p.nodes _
     have whole : ∀ t : Fact, t.safe && divisorsSafe (facts e p.nodes) p.nodes none →
         Divisions p r.values none := fun _ ok => divisorsSafe_sound r.exec (Bool.and_eq_true_iff.mp ok).2
-    refine ⟨h,guards_sound r.exec,?_,?_,keeps_sound r.coordinates p.labels p.arity,?_,dom,?_⟩
+    have spelled : ((facts e p.nodes).back?.getD top).form = .normalized →
+        Spells p.nodes (p.nodes.length-1) .normalized := fun f =>
+      facts_spelled e p.nodes (p.nodes.length-1) .normalized (by rwa [Array.back?_eq_getElem?, facts_size] at f)
+    refine ⟨h,guards_sound r.exec,?_,?_,keeps_sound r.coordinates p.labels p.arity,?_,?_,dom,?_⟩
     · split
       · rename_i weights data last
         split
@@ -221,10 +225,14 @@ theorem analyze_sound {p e m b} (r : Interpretation p e m b) :
     · intro x hx
       split <;> first | exact out x hx | skip
       split <;> first | exact out x hx | exact unknown_contains _
-    · split <;> first | exact ⟨⟨backed.floor,dom.mp⟩,backed.rms⟩ | skip
+    · split <;> first | exact ⟨backed.floor,dom.mp⟩ | skip
       split
-      · exact ⟨⟨backed.floor,dom.mp⟩,backed.rms⟩
-      · exact ⟨⟨backed.floor,dom.mp⟩,backed.rms⟩
+      · exact ⟨backed.floor,dom.mp⟩
+      · exact ⟨backed.floor,dom.mp⟩
+    · split <;> first | exact spelled | skip
+      split
+      · exact spelled
+      · exact spelled
     · simp only [noRow]
       split <;> first | exact ⟨rfl,rfl⟩ | skip
       split <;> exact ⟨rfl,rfl⟩

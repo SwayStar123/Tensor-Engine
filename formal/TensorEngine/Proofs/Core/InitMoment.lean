@@ -1,75 +1,110 @@
 import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Linarith
+import Mathlib.Topology.Algebra.Order.Field
 import TensorEngine.Core.InitMoment
 import TensorEngine.Proofs.HyperDepth
 
+open Filter Topology
+
 namespace TensorEngine.Core.InitMoment
 
-/-- Lower bounds on the limiting probability of a row floor. -/
-def Holds : Level → ℝ → Prop
+/-- Lower bounds on the probability `p n` of a row floor at size `n`, as the size grows: certain, it tends to one;
+    positive, it stays above a fixed positive constant. -/
+def Holds : Level → (ℕ → ℝ) → Prop
   | .unknown, _ => True
-  | .positive, p => 0 < p
-  | .certain, p => 1 ≤ p
+  | .positive, p => ∃ c > 0, ∀ᶠ n in atTop, c ≤ p n
+  | .certain, p => Tendsto p atTop (𝓝 1)
+
+/-- A probability above one that holds, at most one, holds. -/
+theorem Holds.mono {a : Level} {p q : ℕ → ℝ} (h : Holds a p) (le : ∀ n, p n ≤ q n) (one : ∀ n, q n ≤ 1) :
+    Holds a q := by
+  cases a with
+  | unknown => trivial
+  | positive =>
+    obtain ⟨c, hc, ev⟩ := h
+    exact ⟨c, hc, ev.mono fun n hn => hn.trans (le n)⟩
+  | certain => exact tendsto_of_tendsto_of_tendsto_of_le_of_le h tendsto_const_nhds le one
+
+/-- The combined level holds of the chain rule's product of the two probabilities, or of the union bound on the two
+    failures. -/
+theorem combine_exact {a b : Level} {p q : ℕ → ℝ} (conditional : Bool) (ha : Holds a p) (hb : Holds b q) :
+    Holds (combine conditional a b) (fun n => if conditional then p n * q n else p n + q n - 1) := by
+  have pos {u v : ℕ → ℝ} (hu : Tendsto u atTop (𝓝 1)) (hv : Holds .positive v) :
+      Holds .positive (fun n => if conditional then u n * v n else u n + v n - 1) := by
+    obtain ⟨c, hc, ev⟩ := hv
+    have near : ∀ᶠ n in atTop, 1 - c / 2 < u n ∧ 1 / 2 < u n :=
+      (hu.eventually (lt_mem_nhds (by linarith : 1 - c / 2 < (1 : ℝ)))).and
+        (hu.eventually (lt_mem_nhds (by norm_num : (1 / 2 : ℝ) < 1)))
+    refine ⟨c / 2, by positivity, (near.and ev).mono fun n ⟨⟨h1, h2⟩, h3⟩ => ?_⟩
+    cases conditional <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> nlinarith
+  have both {u v : ℕ → ℝ} (hu : Holds .positive u) (hv : Holds .positive v) :
+      Holds .positive (fun n => u n * v n) := by
+    obtain ⟨c, hc, ev⟩ := hu
+    obtain ⟨d, hd, ev'⟩ := hv
+    exact ⟨c * d, mul_pos hc hd, (ev.and ev').mono fun n ⟨h1, h2⟩ => mul_le_mul h1 h2 hd.le (hc.le.trans h1)⟩
+  cases a <;> cases b
+  all_goals first
+    | exact trivial
+    | simpa [combine, mul_comm, add_comm] using pos hb ha
+    | simpa [combine] using pos ha hb
+    | cases conditional
+      · exact trivial
+      · simpa [combine] using both ha hb
+    | cases conditional
+      · simpa [combine, Holds] using (ha.add hb).sub_const 1
+      · simpa [combine, Holds] using ha.mul hb
 
 /-- Each fold step preserves the lower probability guarantee, under the chain rule
     for conditional readings or the union bound on the two failures otherwise. -/
-theorem combine_sound {a b : Level} {p q r : ℝ} {conditional : Bool}
-    (ha : Holds a p) (hb : Holds b q) (h : (if conditional then p * q else p + q - 1) ≤ r) :
-    Holds (combine conditional a b) r := by
-  cases conditional <;> cases a <;> cases b <;> simp [Holds, combine] at *
-  · grind
-  · grind
-  · grind
-  · exact (mul_pos ha hb).trans_le h
-  · exact (mul_pos ha (lt_of_lt_of_le zero_lt_one hb)).trans_le h
-  · exact (mul_pos (lt_of_lt_of_le zero_lt_one ha) hb).trans_le h
-  · exact (one_le_mul_of_one_le_of_one_le ha hb).trans h
+theorem combine_sound {a b : Level} {p q r : ℕ → ℝ} {conditional : Bool}
+    (ha : Holds a p) (hb : Holds b q) (h : ∀ n, (if conditional then p n * q n else p n + q n - 1) ≤ r n)
+    (one : ∀ n, r n ≤ 1) :
+    Holds (combine conditional a b) r :=
+  (combine_exact conditional ha hb).mono h one
 
 /-- The probability read at each step may depend on all preceding events.
     No independence is needed for either mode. -/
-theorem events_sound (conditional : Bool) (xs : List Level) (p : ℝ)
-    (bounds : List Level → ℝ → Prop)
+theorem events_sound (conditional : Bool) (xs : List Level) (p : ℕ → ℝ)
+    (bounds : List Level → (ℕ → ℝ) → Prop) (unit : ∀ ys q, bounds ys q → ∀ n, 0 ≤ q n ∧ q n ≤ 1)
     (start : bounds xs p) (finish : ∀ q, bounds [] q → Holds .certain q)
     (step : ∀ x ys q, bounds (x :: ys) q →
-      ∃ r s, Holds x r ∧ bounds ys s ∧ (if conditional then r * s else r + s - 1) ≤ q) :
+      ∃ r s, Holds x r ∧ (∀ n, 0 ≤ r n ∧ r n ≤ 1) ∧ bounds ys s ∧
+        ∀ n, (if conditional then r n * s n else r n + s n - 1) ≤ q n) :
     Holds (xs.foldl (combine conditional) .certain) p := by
-  suffices ∀ a t, Holds a t →
-      Holds (xs.foldl (combine conditional) a) (if conditional then t * p else t + p - 1) by
-    simpa using this .certain 1 (by simp [Holds])
+  let join := fun (u v : ℕ → ℝ) (n : ℕ) => if conditional then u n * v n else u n + v n - 1
+  suffices ∀ a t, Holds a t → (∀ n, (conditional → 0 ≤ t n) ∧ t n ≤ 1) →
+      Holds (xs.foldl (combine conditional) a) (join t p) by
+    simpa [join] using this .certain (fun _ => 1) tendsto_const_nhds (fun _ => by simp)
   induction xs generalizing p with
   | nil =>
-    intro a t ha
-    have := finish p start
-    have h := combine_sound (conditional := conditional) ha this (le_refl _)
+    intro a t ha _
+    have h := combine_exact conditional ha (finish p start)
     cases a <;> exact h
   | cons x xs ih =>
-    intro a t ha
-    obtain ⟨r,s,hr,hs,h⟩ := step x xs p start
-    have aux := ih s hs _ _ (combine_sound (conditional := conditional) ha hr (le_refl _))
+    intro a t ha ht
+    obtain ⟨r, s, hr, hr1, hs, le⟩ := step x xs p start
+    have tr : ∀ n, (conditional → 0 ≤ join t r n) ∧ join t r n ≤ 1 := by
+      intro n
+      obtain ⟨t0, t1⟩ := ht n
+      obtain ⟨r0, r1⟩ := hr1 n
+      cases conditional <;> simp only [join, Bool.false_eq_true, ↓reduceIte, true_implies, false_implies,
+        true_and] at t0 ⊢
+      · linarith
+      · exact ⟨mul_nonneg t0 r0, by nlinarith⟩
+    have aux := ih s hs (combine conditional a x) (join t r) (combine_exact conditional ha hr) tr
     rw [List.foldl_cons]
-    cases a with
-    | unknown =>
-      suffices ∀ l : List Level, l.foldl (combine conditional) .unknown = .unknown by
-        change Holds (xs.foldl (combine conditional) .unknown) _
-        rw [this]
-        trivial
-      intro l
-      induction l with
-      | nil => rfl
-      | cons a l ih => exact ih
-    | certain | positive =>
-      have ht : 0 ≤ t := by simp [Holds] at ha; linarith
-      have le : (if conditional then (if conditional then t * r else t + r - 1) * s
-          else (if conditional then t * r else t + r - 1) + s - 1) ≤
-          (if conditional then t * p else t + p - 1) := by
-        cases conditional <;> simp only [Bool.false_eq_true, ↓reduceIte] at *
-        · linarith
-        · rw [mul_assoc]
-          exact mul_le_mul_of_nonneg_left h ht
-      generalize xs.foldl _ _ = k at aux ⊢
-      cases k <;> simp only [Holds] at *
-      · exact lt_of_lt_of_le aux le
-      · exact aux.trans le
+    refine aux.mono (fun n => ?_) (fun n => ?_)
+    · obtain ⟨t0, _⟩ := ht n
+      have l := le n
+      cases conditional <;> simp only [join, Bool.false_eq_true, ↓reduceIte, true_implies] at t0 l ⊢
+      · linarith
+      · rw [mul_assoc]
+        exact mul_le_mul_of_nonneg_left l t0
+    · obtain ⟨t0, t1⟩ := ht n
+      obtain ⟨p0, p1⟩ := unit _ _ start n
+      cases conditional <;> simp only [join, Bool.false_eq_true, ↓reduceIte, true_implies] at t0 ⊢
+      · linarith
+      · nlinarith
 
 theorem fresh_sound (d : Draw) (ok : d.fresh) :
     d.zero = false ∧ d.symmetric ∧ d.mapped = false ∧ d.upstream = false ∧
@@ -79,34 +114,38 @@ theorem fresh_sound (d : Draw) (ok : d.fresh) :
 
 /-- Uniform conditional variance and kurtosis estimates are stochastic premises
     (PROJECTION_MOMENTS), not conclusions of distinct indexing. Chebyshev gives
-    a vanishing failure bound for growing rows, Paley-Zygmund a positive floor
+    a failure bound vanishing as the rows grow (relative variance `v n → 0`), Paley-Zygmund a positive floor
     also for fixed rows. Multiply by the probability of the input event. -/
 theorem projected_sound {row slices outputs : List Nat} {z i m l pad g : Bool} {input : Level}
     {α : Type} (read : (Nat → Nat) → α)
     (slice : ∀ k ∈ slices, ∀ a b, a k ≠ b k → read a ≠ read b)
-    {p q r : ℝ} (initial : Holds input p)
+    {p q r : ℕ → ℝ} (initial : Holds input p) (prob : ∀ n, q n ≤ 1)
     (estimates : z = false → i → m = false → (l → pad = false) →
       (∀ k ∈ row, k ∈ outputs) →
       (∀ a b, (∃ k ∈ row, a k ≠ b k) → read a ≠ read b) →
-      ∃ K v : ℝ, 0 < K ∧ 1 ≤ 4 * K * q ∧ 1 - q ≤ 4 * v ∧ (g → v = 0))
-    (chain : (if l then 1 else p) * q ≤ r) :
+      ∃ K > 0, (∀ n, 1 ≤ 4 * K * q n) ∧
+        ∃ v : ℕ → ℝ, (∀ n, 1 - q n ≤ 4 * v n) ∧ (g → Tendsto v atTop (𝓝 0)))
+    (chain : ∀ n, (if l then 1 else p n) * q n ≤ r n) (one : ∀ n, r n ≤ 1) :
     Holds (projected row slices outputs z i m l pad g input) r := by
   unfold projected
   split
   · rename_i h
     simp [List.all_eq_true] at h
-    obtain ⟨K,v,hK,hq,hv,hg⟩ := estimates (by grind) (by grind) (by grind) (by grind)
+    obtain ⟨K,hK,hq,v,hv,hg⟩ := estimates (by grind) (by grind) (by grind) (by grind)
       (by grind) (by
         rintro a b ⟨k,hk,hne⟩
         exact slice k (by grind) a b hne)
-    apply combine_sound (conditional := true) _ _ chain
+    apply combine_sound (conditional := true) (p := fun n => if l then 1 else p n) _ _ (by simpa using chain) one
     · cases l
       · exact initial
-      · simp [Holds]
-    · cases g <;> simp [Holds]
-      · by_contra! h
-        nlinarith
-      · linarith [hg rfl]
+      · exact tendsto_const_nhds
+    · cases g
+      · refine ⟨1 / (4 * K), by positivity, Eventually.of_forall fun n => ?_⟩
+        rw [div_le_iff₀ (by positivity)]
+        linarith [hq n]
+      · have low : Tendsto (fun n => 1 - 4 * v n) atTop (𝓝 1) := by
+          simpa using (tendsto_const_nhds (x := (1 : ℝ))).sub ((hg rfl).const_mul 4)
+        exact tendsto_of_tendsto_of_tendsto_of_le_of_le low tendsto_const_nhds (fun n => by linarith [hv n]) prob
   · trivial
 
 /-- Every retained (non-gathered) slot has exactly the output index sent
