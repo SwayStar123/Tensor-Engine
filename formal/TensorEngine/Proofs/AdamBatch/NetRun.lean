@@ -277,17 +277,15 @@ theorem net_reg : (net c e).RegWith ker where
 
 end Reg
 
-/-- x ↦ f(x r) of a Lipschitz f is Lipschitz. -/
-lemma pl_mul {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} (hL : PseudoLipschitz f L 0) (r : ℝ) :
-    PseudoLipschitz (fun x => f fun i => x i * r) (L * |r|) 0 := by
-  intro u u'
-  have h := hL (fun i => u i * r) (fun i => u' i * r)
-  have hn : ‖(fun i => u i * r) - fun i => u' i * r‖ = |r| * ‖u - u'‖ := by
-    rw [show ((fun i => u i * r) - fun i => u' i * r) = r • (u - u') from by
-      ext i
-      simp [mul_sub, mul_comm], norm_smul, Real.norm_eq_abs]
-  simp only [pow_zero, mul_one, hn] at h ⊢
-  exact h.trans_eq (by ring)
+/-- Rescaling the coordinates of the argument keeps a function pseudo-Lipschitz (a diagonal `mv`). -/
+lemma pl_scale {D p : ℕ} {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L p) (s : Fin D → ℝ) :
+    ∃ L', PseudoLipschitz (fun q => f fun e => s e * q e) L' p := by
+  have e : (fun q => f (mv (fun a b => if a = b then s a else 0) q)) = fun q => f fun e => s e * q e := by
+    funext q
+    congr 1
+    funext a
+    simp [mv]
+  exact ⟨_, e ▸ Programs.PseudoLipschitz.comp_mv hf (fun a b => if a = b then s a else 0)⟩
 
 /-- The net's outer functions of a Lipschitz pair are Lipschitz. -/
 lemma outerPL_ofPair {Fs Gs : OuterFns c.B} (hF : OuterPL Fs) (hG : OuterPL Gs) :
@@ -300,9 +298,10 @@ lemma outerPL_ofPair {Fs Gs : OuterFns c.B} (hF : OuterPL Fs) (hG : OuterPL Gs) 
     exact hL x x'
   by_cases h2 : a.val % 3 = 2
   · obtain ⟨L, hL⟩ := hG t (bT c a) (bT c a).isLt
-    refine ⟨L * |(c.B : ℝ)|, fun x x' => ?_⟩
-    simp only [ofPair, h0, h2, ↓reduceIte]
-    exact pl_mul hL _ x x'
+    obtain ⟨L', hL'⟩ := pl_scale hL fun _ => (c.B : ℝ)
+    refine ⟨L', fun x x' => ?_⟩
+    simp only [ofPair, h0, h2, ↓reduceIte, mul_comm _ (c.B : ℝ)]
+    exact hL' x x'
   · exact ⟨0, fun x x' => by simp [ofPair, h0, h2]⟩
 
 end TensorEngine.Programs.AdamBatch.AsNet

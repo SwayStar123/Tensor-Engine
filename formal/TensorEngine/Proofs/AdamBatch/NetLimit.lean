@@ -113,11 +113,10 @@ theorem outerPL_star : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
       have hx : (fun i => x i / c.B * c.B) = x := funext fun i => div_mul_cancel₀ _ hB.ne'
       rw [hx] at this
       exact this.symm
-    exact ⟨L * |(c.B : ℝ)⁻¹|, by
+    obtain ⟨L', hL'⟩ := pl_scale hL fun _ => (c.B : ℝ)⁻¹
+    exact ⟨L', by
       rw [hG]
-      have h := pl_mul hL (c.B : ℝ)⁻¹
-      simp only [← div_eq_mul_inv] at h
-      exact h⟩
+      simpa only [← div_eq_inv_mul] using hL'⟩
 
 /-- **The executed output on x_b after t ≤ T μP Adam steps converges in probability** to E[v*_t act(h2*_(t,b))]. -/
 theorem adam_pw_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :

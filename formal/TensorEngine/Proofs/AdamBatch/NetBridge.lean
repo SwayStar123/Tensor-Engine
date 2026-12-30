@@ -683,7 +683,7 @@ end TensorEngine.Programs.AdamBatch.AsNet
 
 namespace TensorEngine.Programs.AdamBatch
 
-open AsNet
+open AsNet GenX
 
 variable {d : ℕ} {c : Cfg d} (Fs Gs : OuterFns c.B)
 
@@ -704,14 +704,14 @@ lemma idealZ_eO (u m : ℕ → ℝ) {t b : ℕ} (hb : b < c.B) :
     idealZ c Fs Gs u m (eO c.B t b) = m (oI c.B d t b) := by
   rw [idealZ_eq]
   unfold evIdeal
-  rw [if_neg (by unfold eO; omega), if_pos (by unfold eO; omega),
+  rw [ite_eq_right (by unfold eO; omega), ite_eq_left (by unfold eO; omega),
     show eO c.B t b / 3 = t * c.B + b by unfold eO; omega, tOf_slot hb, bOf_slot hb]
 
 /-- Input k of a row reads the row below k and the events e with d + 1 + e < k only. -/
 lemma phiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u' i)
     (hz : ∀ e, e + (d + 1) < k → z e = z' e) : phiRow c k u z = phiRow c k u' z' := by
-  rw [← zs_liftZ z, ← zs_liftZ z', ← phiR_eq (e := NonSmooth.fnE c.dact (.var 0)) _ _ (fun _ => rfl),
-    ← phiR_eq (e := NonSmooth.fnE c.dact (.var 0)) _ _ (fun _ => rfl)]
+  rw [← zs_liftZ (d := d) z, ← zs_liftZ (d := d) z', ← phiR_eq (e := NonSmooth.fnE c.dact (.var 0)) _ _
+    (fun _ => rfl), ← phiR_eq (e := NonSmooth.fnE c.dact (.var 0)) _ _ (fun _ => rfl)]
   refine AdamNet.Net.phiR_congr net_wf hu fun i hi => ?_
   unfold liftZ
   split_ifs
@@ -721,7 +721,7 @@ lemma phiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u'
 /-- The moment summand k of a row reads the row below k and the events e with d + 1 + e < k only. -/
 lemma psiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u' i)
     (hz : ∀ e, e + (d + 1) < k → z e = z' e) : psiRow c k u z = psiRow c k u' z' := by
-  rw [← zs_liftZ z, ← zs_liftZ z', ← psiR_eq (e := NonSmooth.fnE c.dact (.var 0)),
+  rw [← zs_liftZ (d := d) z, ← zs_liftZ (d := d) z', ← psiR_eq (e := NonSmooth.fnE c.dact (.var 0)),
     ← psiR_eq (e := NonSmooth.fnE c.dact (.var 0))]
   refine AdamNet.Net.psiR_congr net_wf hu fun i hi => ?_
   unfold liftZ

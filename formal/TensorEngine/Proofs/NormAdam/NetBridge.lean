@@ -593,7 +593,7 @@ end TensorEngine.Programs.NormAdamExec.AsNet
 
 namespace TensorEngine.Programs.NormAdamExec
 
-open AsNet
+open AsNet GenX
 
 variable {c : Cfg} (Fs Gs : OuterFns)
 
