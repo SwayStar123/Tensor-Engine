@@ -49,6 +49,7 @@ namespace TensorEngine
 #print axioms Rules.forward_gain_sound
 #print axioms Rules.forward_scale_sound
 #print axioms Rules.forward_mul_sound
+#print axioms Rules.forward_mul_joint_sound
 #print axioms Rules.forward_norm_rms_sound
 #print axioms Rules.forward_norm_rms_nogain_sound
 #print axioms Rules.forward_norm_l2_sound
@@ -258,6 +259,7 @@ namespace TensorEngine
 #print axioms Rules.fwdHyp_residualNormalized_of_claim
 #print axioms Rules.fwdHyp_lerp_of_claim
 #print axioms Rules.fwdHyp_mul_of_claim
+#print axioms Rules.fwdHyp_mulJoint_of_claim
 #print axioms Rules.memLp_two_mul_of_indep
 #print axioms Rules.EQ_eq_sum
 #print axioms Rules.EQ_linear_init

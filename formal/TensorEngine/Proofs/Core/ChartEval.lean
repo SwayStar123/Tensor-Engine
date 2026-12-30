@@ -104,9 +104,21 @@ lemma Good.add (hx : Good x f) (hy : Good y g) : Good (x.add y) (fun z => f z + 
   obtain ⟨L, hl⟩ := hy.bounded R
   exact ⟨K+L, fun z hz => (abs_add_le ..).trans (add_le_add (hk z hz) (hl z hz))⟩
 
+lemma holds_times {a b : Scalar.Sign} {u v : ℝ} (h : Scalar.Holds a u) (g : Scalar.Holds b v) :
+    Scalar.Holds (signTimes a b) (u * v) := by
+  have m := h.mul g (r := u * v) ⟨id, id⟩
+  refine ⟨m.nn, m.np, ?_, ?_⟩ <;>
+    simp only [signTimes, Bool.or_eq_true, Bool.and_eq_true]
+  · rintro (p | p)
+    · exact mul_pos (h.pos p.1) (g.pos p.2)
+    · exact mul_pos_of_neg_of_neg (h.neg p.1) (g.neg p.2)
+  · rintro (p | p)
+    · exact mul_neg_of_pos_of_neg (h.pos p.1) (g.neg p.2)
+    · exact mul_neg_of_neg_of_pos (h.neg p.1) (g.pos p.2)
+
 lemma Good.mul (hx : Good x f) (hy : Good y g) : Good (x.mul y) (fun z => f z * g z) := by
   refine hx.zip hy (op := (· * ·)) ?_ Continuous.mul
-    (fun z => (hx.sign z).mul (hy.sign z) ⟨id, id⟩) (fun h k ht => h.mul k ht)
+    (fun z => holds_times (hx.sign z) (hy.sign z)) (fun h k ht => h.mul k ht)
   intro R
   obtain ⟨K, hk⟩ := hx.bounded R
   obtain ⟨L, hl⟩ := hy.bounded R
@@ -171,7 +183,10 @@ lemma Good.power (hx : Good x f) (q : Rat) : Models (x.power q) (power f q) := b
     rw [Chart.power, ite_eq_left hn]
     apply Good.models
     refine hx.map (op := fun u => u ^ (q:ℝ)) (Real.continuous_rpow_const hq.le)
-      (fun z => nonneg (Real.rpow_nonneg (hn _) _)) ?_
+      (fun z => ?_) ?_
+    · split
+      next hp => exact positive (Real.rpow_pos_of_pos ((hx.sign z).pos hp) _)
+      exact nonneg (Real.rpow_nonneg (hn _) _)
     intro p y t z hp ht e
     exact hp.power ht (hn z) h.1 e
   exact fun _ e => nomatch e
@@ -194,9 +209,21 @@ lemma Good.unary (hx : Good x f) (op : Unary) : Models (unary op x) (realUnary o
     apply Good.models
     refine hx.map (op := fun u => u^n) (continuous_id.pow n) ?_ ?_
     · intro z
+      have hs := hx.sign z
       split
-      next h => exact nonneg ((even_iff_two_dvd.mpr (Nat.dvd_of_mod_eq_zero h)).pow_nonneg _)
-      exact unknown _
+      next h =>
+        have ho : Odd n := Nat.odd_iff.mpr h
+        exact ⟨fun a => pow_nonneg (hs.nn a) n, fun a => Odd.pow_nonpos ho (hs.np a),
+          fun a => pow_pos (hs.pos a) n, fun a => Odd.pow_neg ho (hs.neg a)⟩
+      next h =>
+        have he : Even n := Nat.even_iff.mpr (by omega)
+        split
+        next k =>
+          rcases Bool.or_eq_true_iff.mp k with k | k
+          · rw [of_decide_eq_true k, pow_zero]
+            exact positive one_pos
+          · exact positive (he.pow_pos (hs.nonzero k))
+        exact nonneg (he.pow_nonneg _)
     intro p q t z h ht e
     cases e
     exact h.pow ht n

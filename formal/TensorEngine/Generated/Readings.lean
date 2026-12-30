@@ -587,6 +587,7 @@ def readings : List Reading := [
   ⟨"hyper_residual", "delta", "hyper_stream_deviation", "", 0, "dx1+gain+x0", "", ["1", "0"], false, [], []⟩,
   ⟨"hyper_residual", "delta", "hyper_stream_deviation", "", 0, "emit prop_grown: dx0+dx1+gain+gain", "", ["0", "1"], false, [], []⟩,
   ⟨"hyper_residual", "delta", "hyper_stream_deviation", "", 0, "emit prop_grown: dx1+gain+gain+x0", "", ["1", "0"], false, [], []⟩,
+  ⟨"hyper_residual", "delta", "hyper_stream_deviation", "", 0, "emit rescaling: dx1+x0", "", ["1", "0"], false, [], []⟩,
   ⟨"hyper_residual", "delta", "mul_delta", "", 0, "dx2+factor+gain+x3", "", ["2", "3"], true, [], ["change terms not anticorrelated"]⟩,
   ⟨"hyper_residual", "delta", "mul_delta", "", 0, "dx2+factor+x3", "", ["2", "3"], true, [], ["change terms not anticorrelated"]⟩,
   ⟨"hyper_residual", "delta", "mul_delta", "", 1, "dx3+factor+gain+x2", "", ["3", "2"], true, [], ["change terms not anticorrelated"]⟩,
@@ -734,20 +735,20 @@ def readings : List Reading := [
   ⟨"mul", "delta", "mul_delta", "", 1, "dx1+x0", "", ["1", "0"], true, [], ["change terms not anticorrelated"]⟩,
   ⟨"mul", "delta", "mul_delta", "", 2, "dx0+dx1", "", ["0", "1"], true, [], ["change terms not anticorrelated"]⟩,
   ⟨"mul", "forward", "mul_forward", "", 0, "x0+x1", "", ["0", "1"], true, [], []⟩,
-  ⟨"norm", "backward", "l2_norm_backward", "", 0, "in0: g", "0", ["0"], true, ["two entries"], ["bounded radial share"]⟩,
-  ⟨"norm", "backward", "l2_norm_backward", "", 0, "in0: g+sigma", "0", ["0"], true, ["two entries"], ["bounded radial share"]⟩,
-  ⟨"norm", "backward", "l2_norm_backward", "", 0, "in0: g+sigma-x0", "0", ["0"], true, ["two entries"], ["bounded radial share"]⟩,
-  ⟨"norm", "backward", "l2_norm_backward", "", 0, "in0: g-x0", "0", ["0"], true, ["two entries"], ["bounded radial share"]⟩,
+  ⟨"norm", "backward", "l2_norm_backward", "", 0, "in0: g", "0", ["0"], true, ["two entries"], ["bounded radial share", "bounded radial share beyond the sample", "floored divisor gradient at its mean moment at init", "floored divisor gradient at its mean moment in training"]⟩,
+  ⟨"norm", "backward", "l2_norm_backward", "", 0, "in0: g+sigma", "0", ["0"], true, ["two entries"], ["bounded radial share", "bounded radial share beyond the sample", "floored divisor gradient at its mean moment at init", "floored divisor gradient at its mean moment in training"]⟩,
+  ⟨"norm", "backward", "l2_norm_backward", "", 0, "in0: g+sigma-x0", "0", ["0"], true, ["two entries"], ["bounded radial share", "bounded radial share beyond the sample", "floored divisor gradient at its mean moment at init", "floored divisor gradient at its mean moment in training"]⟩,
+  ⟨"norm", "backward", "l2_norm_backward", "", 0, "in0: g-x0", "0", ["0"], true, ["two entries"], ["bounded radial share", "bounded radial share beyond the sample", "floored divisor gradient at its mean moment at init", "floored divisor gradient at its mean moment in training"]⟩,
   ⟨"norm", "backward", "l2_norm_output", "", 0, "in0: g", "0", ["0"], true, [], []⟩,
   ⟨"norm", "backward", "l2_norm_output", "", 0, "in0: g+sigma", "0", ["0"], true, [], []⟩,
-  ⟨"norm", "backward", "layer_norm_backward", "", 0, "in0: g", "0", ["0"], true, ["three centred entries"], ["bounded centred share"]⟩,
-  ⟨"norm", "backward", "layer_norm_backward", "", 0, "in0: g+sigma", "0", ["0"], true, ["three centred entries"], ["bounded centred share"]⟩,
-  ⟨"norm", "backward", "layer_norm_backward", "", 0, "in0: g+sigma-x0", "0", ["0"], true, ["three centred entries"], ["bounded centred share"]⟩,
-  ⟨"norm", "backward", "layer_norm_backward", "", 0, "in0: g-x0", "0", ["0"], true, ["three centred entries"], ["bounded centred share"]⟩,
-  ⟨"norm", "backward", "rms_norm_backward", "", 0, "in0: g", "0", ["0"], true, ["two entries"], ["bounded radial share"]⟩,
-  ⟨"norm", "backward", "rms_norm_backward", "", 0, "in0: g+sigma", "0", ["0"], true, ["two entries"], ["bounded radial share"]⟩,
-  ⟨"norm", "backward", "rms_norm_backward", "", 0, "in0: g+sigma-x0", "0", ["0"], true, ["two entries"], ["bounded radial share"]⟩,
-  ⟨"norm", "backward", "rms_norm_backward", "", 0, "in0: g-x0", "0", ["0"], true, ["two entries"], ["bounded radial share"]⟩,
+  ⟨"norm", "backward", "layer_norm_backward", "", 0, "in0: g", "0", ["0"], true, ["three centred entries"], ["bounded centred share", "floored divisor gradient at its mean moment at init", "floored divisor gradient at its mean moment in training"]⟩,
+  ⟨"norm", "backward", "layer_norm_backward", "", 0, "in0: g+sigma", "0", ["0"], true, ["three centred entries"], ["bounded centred share", "floored divisor gradient at its mean moment at init", "floored divisor gradient at its mean moment in training"]⟩,
+  ⟨"norm", "backward", "layer_norm_backward", "", 0, "in0: g+sigma-x0", "0", ["0"], true, ["three centred entries"], ["bounded centred share", "floored divisor gradient at its mean moment at init", "floored divisor gradient at its mean moment in training"]⟩,
+  ⟨"norm", "backward", "layer_norm_backward", "", 0, "in0: g-x0", "0", ["0"], true, ["three centred entries"], ["bounded centred share", "floored divisor gradient at its mean moment at init", "floored divisor gradient at its mean moment in training"]⟩,
+  ⟨"norm", "backward", "rms_norm_backward", "", 0, "in0: g", "0", ["0"], true, ["two entries"], ["bounded radial share", "bounded radial share beyond the sample", "floored divisor gradient at its mean moment at init", "floored divisor gradient at its mean moment in training"]⟩,
+  ⟨"norm", "backward", "rms_norm_backward", "", 0, "in0: g+sigma", "0", ["0"], true, ["two entries"], ["bounded radial share", "bounded radial share beyond the sample", "floored divisor gradient at its mean moment at init", "floored divisor gradient at its mean moment in training"]⟩,
+  ⟨"norm", "backward", "rms_norm_backward", "", 0, "in0: g+sigma-x0", "0", ["0"], true, ["two entries"], ["bounded radial share", "bounded radial share beyond the sample", "floored divisor gradient at its mean moment at init", "floored divisor gradient at its mean moment in training"]⟩,
+  ⟨"norm", "backward", "rms_norm_backward", "", 0, "in0: g-x0", "0", ["0"], true, ["two entries"], ["bounded radial share", "bounded radial share beyond the sample", "floored divisor gradient at its mean moment at init", "floored divisor gradient at its mean moment in training"]⟩,
   ⟨"norm", "delta", "l2_norm_output", "", 0, "1", "", [], false, [], []⟩,
   ⟨"norm", "delta", "l2_norm_output", "", 0, "dx0", "", ["0"], false, [], []⟩,
   ⟨"norm", "delta", "l2_norm_output", "", 0, "dx0+sigma", "", ["0"], false, [], []⟩,
@@ -755,8 +756,8 @@ def readings : List Reading := [
   ⟨"norm", "delta", "l2_norm_output", "", 0, "dx0-x0", "", ["0"], false, [], []⟩,
   ⟨"norm", "delta", "l2_norm_output", "", 0, "mu+x0", "", ["0"], false, [], []⟩,
   ⟨"norm", "delta", "l2_norm_output", "", 0, "sigma", "", [], false, [], []⟩,
-  ⟨"norm", "delta", "passthrough", "", 0, "mu", "", [], false, [], []⟩,
-  ⟨"norm", "delta", "passthrough", "", 0, "mu+x0", "", ["0"], false, [], []⟩,
+  ⟨"norm", "delta", "passthrough", "", 0, "mu", "", [], true, ["unit mean-square entries"], ["change terms not anticorrelated", "product change moments", "floored divisor attenuation attained in training"]⟩,
+  ⟨"norm", "delta", "passthrough", "", 0, "mu+x0", "", ["0"], true, ["uncentred entries"], ["change terms not anticorrelated", "product change moments", "floored divisor attenuation attained in training"]⟩,
   ⟨"norm", "delta", "rms_norm_output", "", 0, "1", "", [], false, [], []⟩,
   ⟨"norm", "delta", "rms_norm_output", "", 0, "dx0", "", ["0"], false, [], []⟩,
   ⟨"norm", "delta", "rms_norm_output", "", 0, "dx0+sigma", "", ["0"], false, [], []⟩,
@@ -895,12 +896,15 @@ def readings : List Reading := [
   ⟨"scale", "backward", "gain_backward", "", 0, "in0: factor+g", "0", ["0"], true, [], []⟩,
   ⟨"scale", "delta", "gain_forward", "", 0, "dx0+factor", "", ["0"], true, [], []⟩,
   ⟨"scale", "forward", "gain_forward", "", 0, "factor+x0", "", ["0"], true, [], []⟩,
+  ⟨"scan", "backward", "passthrough", "in0", 0, "g", "", [], true, [], []⟩,
   ⟨"scan", "backward", "passthrough", "prod", 0, "in0: g", "0", ["0"], false, [], []⟩,
   ⟨"scan", "backward", "passthrough", "sum", 0, "in0: g", "0", ["0"], true, [], []⟩,
+  ⟨"scan", "delta", "passthrough", "dx0", 0, "", "", [], true, [], []⟩,
   ⟨"scan", "delta", "passthrough", "prod", 0, "dx0", "", ["0"], false, [], []⟩,
   ⟨"scan", "delta", "passthrough", "sum", 0, "dx0", "", ["0"], true, [], []⟩,
   ⟨"scan", "forward", "passthrough", "prod", 0, "x0", "", ["0"], false, [], []⟩,
   ⟨"scan", "forward", "passthrough", "sum", 0, "x0", "", ["0"], true, [], []⟩,
+  ⟨"scan", "forward", "passthrough", "x0", 0, "", "", [], true, [], []⟩,
   ⟨"score_bias", "backward", "add_backward", "", 0, "in0: g", "0", ["0"], true, [], []⟩,
   ⟨"score_bias", "delta", "add_bound", "", 0, "dx0", "", ["0"], true, [], ["change terms not anticorrelated"]⟩,
   ⟨"score_bias", "delta", "add_bound", "", 1, "mu", "", [], true, [], ["change terms not anticorrelated"]⟩,
@@ -995,6 +999,7 @@ def upperClaims : List (String × Nat) := [
   ("attention_sublayer_bounds", 0),
   ("block_softmax_derivative", 1),
   ("bounded_matrix_action", 0),
+  ("coherent_sum", 0),
   ("column_substochastic_transport", 1),
   ("contract_backward_keys", 2),
   ("contract_backward_queries", 2),
@@ -1011,6 +1016,7 @@ def upperClaims : List (String × Nat) := [
   ("gain_delta", 3),
   ("gain_param_gradient", 2),
   ("hyper_depth_sum_coherent", 1),
+  ("hyper_deviation_sum", 1),
   ("hyper_stream_deviation", 1),
   ("lerp_delta", 0),
   ("lerp_forward", 0),
@@ -1126,5 +1132,15 @@ def unattainedClaims : List (String × List String) := [
 
 /-- The premise under which a lower replay of a change may keep its attained terms only. -/
 def noncancellingChange : String := "change terms not anticorrelated"
+
+/-- `param_geometry.LOOKUP_ENCODINGS`: each column-lookup encoding and whether two uses of one example
+    never hold one id (its `collision` None). -/
+def lookupLaws : List (String × Bool) := [("one_hot", false), ("position_index", true)]
+
+/-- The claim a lookup's `read_share` reads (`rulelang.vocabulary.read_share`), and the premise its falling share
+    of shared ids rests on (`Lookup.needsLaw`). -/
+def lookupRows : String := "linear_lookup_rows"
+
+def uniformIdGrowth : String := "uniform id growth"
 
 end TensorEngine.Generated

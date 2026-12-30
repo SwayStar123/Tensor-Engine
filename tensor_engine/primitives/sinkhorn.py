@@ -6,6 +6,7 @@ from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang
+from .._scalar import real_literal
 from ..capture import Law
 from ..assumptions import BOUNDED_LOGITS, Stated
 from ..claims import SINKHORN_COLUMN_SENSITIVITY
@@ -47,6 +48,14 @@ def _copy_defect(op, decay) -> tuple[Stated, ...]:
                    "matrix size"),)
 
 
+def _schedule(name, iters, eps):
+    count = real_literal(iters, f"{name} iteration count")
+    eps = real_literal(eps, f"{name}.eps")
+    if type(count) is not int or count < 1 or eps < 0:
+        raise DerivationError(f"{name}: expected a positive iteration count and nonnegative eps")
+    return count, eps
+
+
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
     sums_operands = False
@@ -56,10 +65,13 @@ class Sinkhorn(Primitive):
     def defn(self, op):
         """softmax(x) + eps over the columns, its columns normalised, then iters - 1 rounds normalising the rows and the
         columns, each y / (sum + eps)."""
+        iters, _ = _schedule(op.output.name, op.attrs.get("iters"), op.attrs.get("eps"))
+        if len(op.inputs) != 1 or len(op.output.dims) < 2 or any(x.dims != op.output.dims for x in op.inputs):
+            raise DerivationError(f"{op.output.name}: expected one matching matrix input")
         x, = op.inputs
         rows, cols = term.features(x.dims)[-2:]
         rows, cols = replace(rows, attr=("rows", 0)), replace(cols, attr=("cols", 0))
-        return alternating.projection(x, rows, cols, alternating.Regularizer(op, "eps", op.attrs["iters"]))
+        return alternating.projection(x, rows, cols, alternating.Regularizer(op, "eps", iters))
 
     builders = ("sinkhorn",)
 
@@ -83,10 +95,7 @@ class Sinkhorn(Primitive):
                              f"{logits.dims}")
         if rows.size != cols.size:
             raise ValueError(f"sinkhorn {name}: a square projection needs rows and cols of one size")
-        if iters < 1:
-            raise ValueError(f"sinkhorn {name}: iters must be >= 1")
-        if not math.isfinite(eps) or eps < 0:
-            raise ValueError(f"sinkhorn {name}: eps must be finite and >= 0")
+        iters, eps = _schedule(name, iters, eps)
         alternating.matrix(logits, *term.features(logits.dims)[-2:])
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps)
 
@@ -102,8 +111,8 @@ class Sinkhorn(Primitive):
         "sinkhorn",
         # the iteration-uniform executed entry bound, valid for every eps >= 0
         forward=Do(Regime(0, "input"), present("SINKHORN_EXECUTED", size=ROWS)),
-        # each step subtracts the relative change's weighted mean (claims.SINKHORN_STEP_DERIVATIVE): ~ v/n; for eps > 0
-        # the constant is 4^iters-type (iters fixed): relative change at most doubles per step, entries Theta(1/n)
+        # each step subtracts the relative change's weighted mean (claims.SINKHORN_STEP_DERIVATIVE): ~ v/n, the composed
+        # constant uniform in iters under bounded logits
         delta=If(Absent(DX), NOTHING,
                  Do(Require(DX, BOUNDED_CHANGE), claim("SINKHORN_STEP_DERIVATIVE", v=DX, size=ROWS))),
         # the adjoint of the change map: the same bound

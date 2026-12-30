@@ -460,6 +460,7 @@ def escape_scaling(d: Derivation, optimizer, left: str, right: str, rules: Mappi
     if len(momentum) > 1 or len(decay) > 1:
         raise DerivationError(f"lambda is undetermined: {left} and {right} have different 1 - beta1 or lr wd exponents")
     cross, curvature = blocks(d, optimizer, left, right, rules)
-    regimes = backward_regimes_at(d.graph, d.assumptions, d.scales, GradientScale.TRAINING, (left, right))
+    regimes = backward_regimes_at(d.graph, d.assumptions, d.scales, GradientScale.TRAINING, (left, right),
+                                  solve_axes=d.solve_axes)
     return EscapeScaling(cross, reduction_seed(d.graph, left, right), *momentum, *(decay or {None}), curvature,
                          gradient_regimes=regimes.flat)
