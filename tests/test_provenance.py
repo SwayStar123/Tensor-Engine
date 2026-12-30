@@ -30,7 +30,8 @@ from tensor_engine.model_zoo.models import deep_transformer, mlp, tied_roundtrip
 from tests.cached import copied
 from tests.coherence import coherent
 from tests.test_transpose_bounds import CHEBYSHEV, TAIL
-from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_autoencoder_tied_back, mlp_zero_readout, tied_through_projection
+from .tp_models import (attention_graph, lora_stack, mlp_autoencoder_tied, mlp_autoencoder_tied_back, mlp_zero_readout,
+                        tied_through_projection)
 
 n = Mono.of
 

@@ -97,8 +97,8 @@ ACT_BOUNDED_FORWARD = Claim(
                "ms(relu6 x) <= ms(x) and ms(hardswish x) <= ms(x), with (1/2 - R/6)^2 ms(x) <= ms(hardswish x) "
                "when R <= 3 (ms = mean square); ms(gelu_tanh x) <= ms(x) and ms(sin x) <= ms(x) for every x (their "
                "lower sides: act_gelu_tanh_lower, act_sin_lower). relu6 has no deterministic lower bound (it is 0 "
-               "on z <= 0, so an all-negative input gives 0), nor has hardswish for R >= 3 (0 on z <= -3): for them the "
-               "rule's [x] "
+               "on z <= 0, so an all-negative input gives 0), nor has hardswish for R >= 3 (0 on z <= -3): for them "
+               "the rule's [x] "
                "is an upper bound only. So for an O(1)-bounded input "
                "the output's scale is at most the input's (exponent x: the rule's [x]), up to constants both ways "
                "for tanh, silu and gelu; for a large "
@@ -1230,7 +1230,8 @@ GAIN_PARAM_GRADIENT = Claim(
                "s^2 the largest s_c^2. With K = N^copies "
                "entries x_c of scale N^x that do not cancel in sum_c x_c (e.g. one sign, or a common part): "
                "exponent max(copies + x + mean, copies/2 + x + noise); for entries x_c of random sign "
-               "(sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate. The engine's x is random: the identity then "
+               "(sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate. The engine's x is random: the "
+               "identity then "
                "needs the products x_c xi_c uncorrelated, which gradient independence (xi independent of x) gives and "
                "this statement does not prove."),
     terms=((("copies", F(1)), ("x", F(1)), ("mean", F(1))), (("copies", F(1, 2)), ("x", F(1)), ("noise", F(1)))),

@@ -1803,7 +1803,8 @@ RANK_ONE_GRADIENT = Stated(
 
 
 def rotated_spread(left: Fraction, right: Fraction) -> Stated:
-    """SOAP's declared or decay-derived rotated spread (`Rotated.spread`): read by its lr and eps, no claim covers it."""
+    """SOAP's declared or decay-derived rotated spread (`Rotated.spread`): read by its lr and eps; no claim covers
+    it."""
     return Stated(f"rotated spread ({left}, {right})",
                   f"With full-rank EMA statistics the rotated gradient's mass spreads over (rotated fan)^s coordinates "
                   f"per rotated side, s = {left} on the output side and {right} on the input side, so the eps and step "

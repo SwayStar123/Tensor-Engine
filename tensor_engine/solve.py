@@ -3061,16 +3061,16 @@ def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> b
 
 def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized, decided: frozenset = frozenset(),
                       placed: dict[int, list[Stated]] | None = None) -> dict[str, tuple[Stated, ...]]:
-    """Per parameter, the premises under the rows its rule reads (`rests_on` at the training gradient scale, a
-    superset of the init one's reads, ``gradient_sized`` its changes reading their parameters' gradients): its uses'
-    forward rows (its init and multiplier) and, trainable, their change rows and its gradient row, and the premises on
-    the change rows its uses feed (where its change is attained; their closure is the other steps', not its own). On
-    the rows: the regimes each row's rule logs, each charged entry's reading (`InitStructure.charged`), only where its
-    op's rule reads it if its rules gate it on a count (`_count_gated`), and each reading an op's certificates leave undischarged (`measurable.stated`) on the rows
-    whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's declared scope, marked
-    `BROAD_PREMISE_EXPORT`), except those the derivation decided at that op (``decided``: (id(op), premise) pairs).
-    ``placed``: filled with the derived premises (`claims.rests.DERIVED`) each op's rows logged, by id(op).
-    `upstream_stated` premises are a separate channel (`_state_upstream_premises`)."""
+    """Per parameter, the premises under the rows its rule reads (`rests_on` at the training gradient scale, a superset
+    of the init one's reads, ``gradient_sized`` its changes reading their parameters' gradients): its uses' forward rows
+    (its init and multiplier) and, trainable, their change rows and its gradient row, and the premises on the change
+    rows its uses feed (where its change is attained; their closure is the other steps', not its own). On the rows: the
+    regimes each row's rule logs, each charged entry's reading (`InitStructure.charged`), only where its op's rule reads
+    it if its rules gate it on a count (`_count_gated`), and each reading an op's certificates leave undischarged
+    (`measurable.stated`) on the rows whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's
+    declared scope, marked `BROAD_PREMISE_EXPORT`), except those the derivation decided at that op (``decided``:
+    (id(op), premise) pairs). ``placed``: filled with the derived premises (`claims.rests.DERIVED`) each op's rows
+    logged, by id(op). `upstream_stated` premises are a separate channel (`_state_upstream_premises`)."""
     own, closure = _row_premises(d, structure, gradient_sized, decided, placed)
     found = {}
     for name, p in d.graph.params.items():
