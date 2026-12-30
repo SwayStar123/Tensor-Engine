@@ -27,14 +27,14 @@ def print : Term → List String
 
 private theorem clean_name (s : String) (h : s ≠ "" ∧ ' ' ∉ s.toList := by decide) : Clean s := h
 
-private theorem Encoding.map' {α β : Type} {p : Parser α} {ts : List String} {x : α} (f : α → β)
+private theorem encodingMap {α β : Type} {p : Parser α} {ts : List String} {x : α} (f : α → β)
     (h : Encoding p ts x) : Encoding (f <$> p) ts (f x) := by
   rw [map_eq_pure_bind]
   exact h.thenPure rfl
 
-private theorem Encoding.seq2 {α β γ : Type} {p : Parser α} {q : Parser β} {ts us : List String} {x : α} {y : β}
+private theorem encodingSeq {α β γ : Type} {p : Parser α} {q : Parser β} {ts us : List String} {x : α} {y : β}
     (f : α → β → γ) (ha : Encoding p ts x) (hb : Encoding q us y) : Encoding (f <$> p <*> q) (ts ++ us) (f x y) :=
-  (ha.map' f).bind (f := fun g => g <$> q) (hb.map' (f x))
+  (encodingMap f ha).bind (f := fun g => g <$> q) (encodingMap (f x) hb)
 
 /-- The printing of a term parses back to it from any budget that covers its tokens. -/
 theorem term_encodes : ∀ (t : Term) (fuel : Nat), (print t).length ≤ fuel → Encoding (term fuel) (print t) t
@@ -45,7 +45,7 @@ theorem term_encodes : ∀ (t : Term) (fuel : Nat), (print t).length ≤ fuel �
   | .const q, f + 1, _ => by
     rw [term]
     exact ((Encoding.one (clean_name "const")).bind (us := [ScaleCodec.showInt q.num, ScaleCodec.showInt q.den])
-      (Encoding.map' _ (Encoding.rational q)))
+      (encodingMap _ (Encoding.rational q)))
   | .relu, f + 1, _ => by
     rw [term]
     exact (Encoding.one (clean_name "relu")).thenPure rfl
@@ -55,7 +55,7 @@ theorem term_encodes : ∀ (t : Term) (fuel : Nat), (print t).length ≤ fuel �
   | .leaky s, f + 1, _ => by
     rw [term]
     exact ((Encoding.one (clean_name "leaky")).bind (us := [ScaleCodec.showInt s.num, ScaleCodec.showInt s.den])
-      (Encoding.map' _ (Encoding.rational s)))
+      (encodingMap _ (Encoding.rational s)))
   | .reluD, f + 1, _ => by
     rw [term]
     exact (Encoding.one (clean_name "reluD")).thenPure rfl
@@ -65,29 +65,28 @@ theorem term_encodes : ∀ (t : Term) (fuel : Nat), (print t).length ≤ fuel �
   | .add a b, f + 1, h => by
     simp only [print, List.length_cons, List.length_append] at h
     rw [term]
-    exact (Encoding.one (clean_name "add")).bind (Encoding.seq2 _ (term_encodes a f (by omega))
+    exact (Encoding.one (clean_name "add")).bind (encodingSeq _ (term_encodes a f (by omega))
       (term_encodes b f (by omega)))
   | .mul a b, f + 1, h => by
     simp only [print, List.length_cons, List.length_append] at h
     rw [term]
-    exact (Encoding.one (clean_name "mul")).bind (Encoding.seq2 _ (term_encodes a f (by omega))
+    exact (Encoding.one (clean_name "mul")).bind (encodingSeq _ (term_encodes a f (by omega))
       (term_encodes b f (by omega)))
   | .neg a, f + 1, h => by
     simp only [print, List.length_cons] at h
     rw [term]
-    exact (Encoding.one (clean_name "neg")).bind (Encoding.map' _ (term_encodes a f (by omega)))
+    exact (Encoding.one (clean_name "neg")).bind (encodingMap _ (term_encodes a f (by omega)))
   | .pow a n, f + 1, h => by
     simp only [print, List.length_cons, List.length_append] at h
     rw [term]
-    exact (Encoding.one (clean_name "pow")).bind (Encoding.seq2 _ (term_encodes a f (by omega))
+    exact (Encoding.one (clean_name "pow")).bind (encodingSeq _ (term_encodes a f (by omega))
       (Encoding.natural n))
 
 /-- Every printed term is accepted, and the answer is its reply. -/
 theorem run_complete (t : Term) : run.run ("moment" :: print t) = .ok (reply t, []) := by
   have h := (term_encodes t ((print t).length + 1) (by omega)).run []
   rw [List.append_nil] at h
-  simp [run, token, h, StateT.run_bind, bind, Except.bind]
-  rfl
+  simp [run, token, h, StateT.run_bind, Except.bind]
 
 /-- Whatever `run` answers is the reply of a term it read. -/
 theorem run_sound {ts : List String} {s : String} {rest : List String} (h : run.run ts = .ok (s, rest)) :
@@ -97,8 +96,14 @@ theorem run_sound {ts : List String} {s : String} {rest : List String} (h : run.
     refine Post.skip fun op => ?_
     dsimp only
     split
-    · exact Post.skip fun _ => Post.skip fun _ => Post.skip fun t => Post.skip fun _ => ?_
-    · sorry
+    · refine Post.skip fun _ => Post.skip fun _ => Post.skip fun t => Post.skip fun _ => ?_
+      split
+      · exact Post.skip fun _ => Post.done ⟨t, rfl⟩
+      · exact Post.done ⟨t, rfl⟩
+    · refine Post.skip fun _ => Post.skip fun t => Post.skip fun _ => ?_
+      split
+      · exact Post.skip fun _ => Post.done ⟨t, rfl⟩
+      · exact Post.done ⟨t, rfl⟩
   exact this.ok h
 
 end TensorEngine.Core.MomentApi
