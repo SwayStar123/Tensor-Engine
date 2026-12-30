@@ -53,28 +53,32 @@ def support (get : Nat → List Nat) : Slice → List Nat
     if fixed && (get s).isEmpty then get t else (get w ++ get t).eraseDups
   | .unknown => [0]
 
-/-- A certificate for a whole expression, not a set of possibly independent
-    summands. All entries use the same two ordered input assignments.
-    A direction bit means strict decrease (true) or strict increase (false).
-    A positive bit is a strict value witness on the second assignment.
-    Neither an unknown support bit nor a source ID is a certificate. -/
+/-- One certificate per expression. Free data and unconstrained normal
+    draws use two common assignments (all zero, all positive). Neither
+    an unknown support bit nor a source ID is a variation certificate. -/
 structure Path where
   reduced : Bool := false
   block : Bool := false
   contrast : Bool := false
-  pos : Bool := false
+  pos : Bool := false       -- positive at high, nonnegative at low
+  startsZero : Bool := false -- when pos: zero at low instead of positive
+  zero : Bool := false      -- identically zero at this state
   direct : Bool := false
-  direction : Option Bool := none
-  factor : Option Bool := none   -- nonzero constant: true means negative
+  direction : Option Bool := none  -- false increasing, true decreasing
+  factor : Option Bool := none     -- nonzero constant: true means negative
+  total : Nat := 0          -- axis with a fixed positive sum; zero if unknown
 
 def source (free pos : Bool) : Path :=
-  { direct := free, direction := if free then some false else none, pos }
+  { direct := free, startsZero := pos, pos }
 
 def literal (q : Rat) : Path :=
-  { pos := 0 < q, factor := if q == 0 then none else some (decide (q < 0)) }
+  { pos := 0 < q, zero := q == 0, factor := if q == 0 then none else some (decide (q < 0)) }
 
-/-- A certified zero cannot supply a strict witness. Keep the obligations. -/
-def zeroed (x : Path) : Path :=
+/-- A positive reading following a zero is a strict change.
+    Positivity by itself is deliberately NOT a change. -/
+def trend (x : Path) := if x.pos && x.startsZero then some false else x.direction
+
+def forget (x : Path) : Path :=
   { reduced := x.reduced, block := x.block, contrast := x.contrast }
 
 /-- Opaque maps can depend on all their arguments. There is deliberately
@@ -88,51 +92,65 @@ def increasing : Option Term.Fn → Bool
 
 def scalar (fn : Option Term.Fn) (xs : List Path) : Path :=
   match xs with
-  | [x] => { zeroed x with
-      direction := if increasing fn then x.direction else none
-      pos := fn == some .rsqrt && x.pos }
+  | [x] => { forget x with
+      direction := if increasing fn then trend x else none
+      pos := fn == some .sigmoid || fn == some .exp || (fn == some .rsqrt && x.pos && !x.startsZero) }
   | _ => inheritPaths xs
 
 def contract (args : List (Bool × Path)) : Path :=
   { inheritPaths (args.map Prod.snd) with
     pos := !args.isEmpty && (args.filter Prod.fst).length ≤ 1 &&
-      args.all (fun a => a.1 || a.2.pos) }
+      args.all (fun a => a.1 || a.2.pos)
+    startsZero := args.any (fun a => !a.1 && a.2.startsZero) }
 
 def negate (x : Path) : Path :=
-  { zeroed x with direction := x.direction.map (!·), factor := x.factor.map (!·) }
+  { forget x with direction := (trend x).map (!·), factor := x.factor.map (!·), zero := x.zero }
 
-def multiply (x y : Path) : Path :=
+def multiply (x y : Path) (leftScalar rightScalar : Bool) : Path :=
   { inheritPaths [x,y] with
     pos := x.pos && y.pos
+    startsZero := x.startsZero || y.startsZero
+    zero := x.zero || y.zero
+    factor := x.factor.bind fun s => y.factor.map (· != s)
+    total := if leftScalar && x.factor == some false then y.total
+      else if rightScalar && y.factor == some false then x.total else 0
     direction := match x.factor, y.factor with
-      | some s, _ => y.direction.map (· != s)
-      | _, some s => x.direction.map (· != s)
+      | some s, _ => (trend y).map (· != s)
+      | _, some s => (trend x).map (· != s)
       | _, _ => none }
 
-/-- The rounded endpoints of a fractional unit-stride window stay
-    inside the source, so no fill value is inserted. -/
+/-- Rounded endpoints of a fractional unit-stride window stay inside
+    the source, so no fill value is inserted. -/
 def inside (lo hi : Rat) := decide (0 ≤ lo ∧ lo ≤ hi ∧ hi ≤ 1)
 
 /-- A selection may destroy a previously used two-coordinate contrast.
     Pointwise strict witnesses survive pure reindexing, not inserts. -/
-def move (x : Path) (inserts : Bool) : Option Path :=
+def move (x : Path) (inserts : Bool) (kept : List Nat) : Option Path :=
   if x.contrast then none
-  else if inserts then some (zeroed x)
-  else some { x with direct := false }
+  else if inserts then some (forget x)
+  else some { x with direct := false, total := if kept.contains x.total then x.total else 0 }
 
-/-- All blocks must witness positivity on the same assignment. -/
-def joined (xs : List Path) (deps : List Nat) : Option Path :=
+/-- All blocks must agree on the low sign. A concatenation has a
+    constant positive total on its joined axis only if every block does. -/
+def joined (xs : List Path) (deps : List Nat) (axis : Nat) : Option Path :=
   let x := inheritPaths xs
+  let z := xs.all Path.startsZero
   if x.contrast then none else
-    some { x with block := x.block || !deps.isEmpty, pos := !xs.isEmpty && xs.all Path.pos }
+    some { x with
+      block := x.block || !deps.isEmpty
+      pos := !xs.isEmpty && xs.all Path.pos && (z || !xs.any Path.startsZero)
+      startsZero := z
+      total := if !xs.isEmpty && xs.all (·.total == axis) then axis else 0 }
 
-/-- On a nonempty fibre, a strict change at every entry in the same
-    direction survives summing or averaging. A possible copy can mark
-    the route, but is never used as evidence of equality or variation. -/
-def reduce (x : Path) (deps : List Nat) : Option Path :=
+/-- On a nonempty fibre, a strict common change survives summing or
+    averaging. Only a certified fixed total on the actual reduced axis
+    gives a new constant. A possible copy can only mark a path. -/
+def reduce (x : Path) (deps : List Nat) (axis : Nat) : Option Path :=
   let marked := deps.isEmpty || x.reduced
   if x.contrast || (x.block && marked && !x.pos) then none else
-    some { x with reduced := marked, direct := false, factor := none }
+    some { x with
+      reduced := marked, direct := false, total := 0
+      factor := if axis != 0 && x.total == axis then some false else none }
 
 /-- Exact extent on a direct input (zero if unknown), and a constancy
     certificate. A false bit makes NO assertion of variation. -/
@@ -141,17 +159,23 @@ abbrev Axis := Nat × Bool
 def variesApart (x : Path) (left right : List Axis) :=
   x.direct && (left.zip right).any fun p => decide (1 < p.1.1) && p.2.2
 
+def fixed (x : Path) := x.zero || x.factor.isSome
+
 def sumPath (x y : Path) : Path :=
   { inheritPaths [x,y] with
     pos := x.pos && y.pos
-    direction := if x.direction == y.direction then x.direction else none }
+    startsZero := x.startsZero && y.startsZero
+    factor := if x.zero then y.factor else if y.zero then x.factor
+      else if x.factor == y.factor then x.factor else none
+    direction := if fixed x then trend y else if fixed y then trend x
+      else if trend x == trend y then trend x else none }
 
-/-- Whitelist for an actual marked addition. Either the whole sum has a
-    strict positive value, both terms move strictly together, or a free
-    port has a contrast against a certified constant shift. -/
+/-- Only a proved nonzero constant, a strict change of every nonconstant
+    contribution in the same direction, or a free-port contrast against
+    a certified constant shift may discharge a marked sum. -/
 def route (x y : Path) (left right : List Axis) : Option Path :=
   let z := sumPath x y
-  if !z.reduced || z.pos || z.direction.isSome then some z
+  if !z.reduced || z.factor.isSome || z.direction.isSome then some z
   else if variesApart x left right || variesApart y right left then some { z with contrast := true }
   else none
 

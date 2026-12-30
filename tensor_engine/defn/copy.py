@@ -298,6 +298,16 @@ def _axis_facts(op, a, axes, rows):
                  for l, row in zip(axes, rows, strict=True))
 
 
+def _axis_tag(labels, lab):
+    """One-based physical axis from the right, zero for an unbound or packed run."""
+    if lab not in labels or lab.sort != term.FEATURE or lab.packed:
+        return 0
+    at = labels.index(lab)
+    if any(l.sort != term.FEATURE or l.packed for l in labels[at:]):
+        return 0
+    return len(labels) - at
+
+
 def _path_node(op, t, values, profiles, normalized):
     """Encode the executed constructor and its certified inputs, not an operation identity."""
     import math
@@ -329,34 +339,48 @@ def _path_node(op, t, values, profiles, normalized):
         support, = profiles[t]
         deps = _list(s for row in support for s in row)
         if isinstance(t, term.Red):
-            return f"reduce {values[t.arg]} {deps}"
-        return f"join {_list(values[a] for a in t.args)} {deps}"
+            tag = _axis_tag(t.arg.labels, t.over[0]) if len(t.over) == t.groups == 1 else 0
+            return f"reduce {values[t.arg]} {deps} {tag}"
+        tag = _axis_tag(t.labels, t.ix.out)
+        parts = t.ix.axes or (t.ix.out,) * len(t.args)
+        if any(_axis_tag(a.labels, l) != tag for a, l in zip(t.args, parts, strict=True)):
+            tag = 0
+        return f"join {_list(values[a] for a in t.args)} {deps} {tag}"
     if isinstance(t, term.Move):
         a, = t.args
+        src, dst, inserts = _indices(t.ix)
+        kept = _list(_axis_tag(a.labels, l) for l in a.labels if l not in src and l not in dst
+                     and l in t.labels and _axis_tag(a.labels, l) == _axis_tag(t.labels, l))
         if isinstance(t.ix, term.Aff):
             ends = interval(t.ix)
             if ends is not None and all(isinstance(e, (int, Fraction)) for e in ends):
-                return f"interval {values[a]} " + " ".join(core._fraction(Fraction(e)) for e in ends)
-        return f"move {values[a]} {int(_indices(t.ix)[2])}"
+                lo, hi = (core._fraction(Fraction(e)) for e in ends)
+                return f"interval {values[a]} {lo} {hi} {kept}"
+        return f"move {values[a]} {int(inserts)} {kept}"
     if _sum(t):
         # The core checks that the port is free and the extent is at
         # least two. Never send nonempty support as a variation witness.
         axes = _axes(t.labels)
         masks = (_axis_facts(op, a, axes, rows) for a, rows in zip(t.args, profiles[t], strict=True))
         return " ".join((t.fn, *(values[a] for a in t.args), *masks))
-    if isinstance(t, term.Co) and t.fn in ("mul", "neg", "sq"):
+    if isinstance(t, term.Co) and t.fn == "mul":
+        a, b = t.args
+        return f"mul {values[a]} {values[b]} {int(not a.labels)} {int(not b.labels)}"
+    if isinstance(t, term.Co) and t.fn in ("neg", "sq"):
         return " ".join((t.fn, *(values[a] for a in t.args)))
     args = _list(values[a] for a in t.operands)
     fn = _function(t) if isinstance(t, term.Co) else "?"
     return f"scalar {fn} {args}"
 
 
-def guard_reductions(graph, routes, copies, zero):
+def guard_reductions(graph, routes, copies, zero, shared):
     """Check each actual addition of value paths, including paths still zero at this state.
     The core requires a witness for the whole sum. Unknown scalar calls
     retain the mark; no independence follows from their inputs' identities."""
+    import math
+    from fractions import Fraction
     from ..graph import DENSE
-    from ..primitives.base import sign_symmetric_draw
+    from ..primitives.base import parameter_law
     from . import alternating
 
     if not core.available():
@@ -368,10 +392,17 @@ def guard_reductions(graph, routes, copies, zero):
             roots[t] = _reply(f"route source {dense} {dense}")
     fixed = zero | graph.fixed_inits
     for p in graph.params.values():
-        free = p.name not in fixed and p.init_use is not None and sign_symmetric_draw(p.init_use)
-        roots[p] = _reply(f"route source 0 {int(free)}")
+        # A normal draw here is the independent-entry init contract, not
+        # merely marginal sign symmetry. All uses share the same assignment.
+        law = parameter_law(p.init_use) if p.init_use is not None and p.name not in fixed else None
+        if p.name in shared and law == "const":
+            q = p.init_constant if p.init_constant is not None else 1.
+            if math.isfinite(q):
+                roots[p] = _reply("route lit " + core._fraction(Fraction(q)))
+                continue
+        roots[p] = _reply(f"route source 0 {int(law == 'normal')}")
     for op, nodes in routes.items():
-        normalized = bool(nodes) and alternating.checked(op, nodes[-1]) is not None
+        projection = alternating.checked(op, nodes[-1]) if nodes else None
         profiles = _profiles(op, nodes, copies)
         values = {}
         for t in nodes:
@@ -383,7 +414,7 @@ def guard_reductions(graph, routes, copies, zero):
                 source, = t.operands
                 values[t] = values[source]
             else:
-                node = _path_node(op, t, values, profiles, normalized)
+                node = _path_node(op, t, values, profiles, projection is not None)
                 result = _reply(f"route {node}")
                 if result == "?":
                     raise DerivationError(f"{op.output.name}: additive paths through a copied reduction need a "
@@ -391,7 +422,12 @@ def guard_reductions(graph, routes, copies, zero):
                 values[t] = result
         if nodes:
             result = values[nodes[-1]]
-            roots[op.output] = _reply(f"route certifiedPositive {result}") if normalized else result
+            if projection is not None:
+                labels = nodes[-1].labels
+                row = feature_labels(op.output, labels)[projection.row]
+                tag = _axis_tag(labels, row) if projection.fixed else 0
+                result = _reply(f"route certifiedPositive {result} {tag}")
+            roots[op.output] = result
         else:
             # Carry all incoming marks even when a JetShift covers the interior.
             args = [roots[t] for t in op.inputs]

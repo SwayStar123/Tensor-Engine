@@ -41,7 +41,7 @@ def sign : Parser (Option Bool) := do
   | _ => throw "invalid sign"
 
 def path : Parser Path := do
-  return ⟨← flag, ← flag, ← flag, ← flag, ← flag, ← sign, ← sign⟩
+  return ⟨← flag, ← flag, ← flag, ← flag, ← flag, ← flag, ← flag, ← sign, ← sign, ← nat⟩
 
 def axes : Parser (List Axis) := do repeatP (do return (← nat, ← flag)) (← nat)
 
@@ -53,30 +53,30 @@ def code : Option Bool → String
   | some true => "2"
 
 def encode (x : Path) :=
-  " ".intercalate [bit x.reduced, bit x.block, bit x.contrast, bit x.pos, bit x.direct,
-    code x.direction, code x.factor]
+  " ".intercalate [bit x.reduced, bit x.block, bit x.contrast, bit x.pos, bit x.startsZero,
+    bit x.zero, bit x.direct, code x.direction, code x.factor, toString x.total]
 
 def paths : Parser (Option Path) := do
   let kind ← token
   match kind with
   | "lit" => return some (literal (← rat))
-  | "zero" => return some (zeroed (← path))
+  | "zero" => return some { forget (← path) with zero := true }
   | "neg" => return some (negate (← path))
-  | "move" => return move (← path) (← flag)
-  | "interval" => return move (← path) (!inside (← rat) (← rat))
-  | "reduce" => return reduce (← path) (← ids)
-  | "join" => return joined (← repeatP path (← nat)) (← ids)
+  | "move" => return move (← path) (← flag) (← ids)
+  | "interval" => return move (← path) (!inside (← rat) (← rat)) (← ids)
+  | "reduce" => return reduce (← path) (← ids) (← nat)
+  | "join" => return joined (← repeatP path (← nat)) (← ids) (← nat)
   | "add" | "sub" =>
     let x ← path
     let y ← path
     return route x (if kind == "sub" then negate y else y) (← axes) (← axes)
-  | "mul" => return some (multiply (← path) (← path))
+  | "mul" => return some (multiply (← path) (← path) (← flag) (← flag))
   | "sq" =>
     let x ← path
-    return some (multiply x x)
+    return some (multiply x x false false)
   | "contract" => return some (contract (← repeatP (do return (← flag, ← path)) (← nat)))
   | "source" => return some (source (← flag) (← flag))
-  | "certifiedPositive" => return some { zeroed (← path) with pos := true }
+  | "certifiedPositive" => return some { forget (← path) with pos := true, total := ← nat }
   | "scalar" => return some (scalar (Term.Fn.ofName (← token)) (← repeatP path (← nat)))
   | t => throw s!"unknown copy path {t}"
 

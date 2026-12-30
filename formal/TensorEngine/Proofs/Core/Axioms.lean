@@ -107,6 +107,8 @@ namespace TensorEngine.Core
 #print axioms Copy.source_sound
 #print axioms Copy.scalar_sound
 #print axioms Copy.negate_sound
+#print axioms Copy.total_scale
+#print axioms Copy.total_join
 #print axioms Copy.multiply_sound
 #print axioms Copy.inside_sound
 #print axioms Copy.move_sound

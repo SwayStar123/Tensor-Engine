@@ -140,12 +140,11 @@ theorem support_sound {ns : List Slice} (run : Execution v fixed ns) (bad : ¬fi
     · apply ih
       simpa [read, Array.getElem?_push, eq] using ok
 
-/- A common experiment on the inputs, shared by all branches and every
-   output coordinate. In the two uniform assignments each free dense entry
-   goes from 1 to 2, holding the same positive free weights. A contrast
-   instead reads two coordinates of one assignment, differing only on one
-   nontrivial axis. The external port, placement and kernel contracts and
-   the lowering to these typed queries are not verified here. -/
+/- Readings are shared by all branches at every coordinate. The common
+   low assignment sets free data and free ordinary weights to zero; high
+   sets them strictly positive. Fixed entries do not move. An axis probe
+   reads two coordinates on one assignment. Domain, layout, feasibility
+   of these assignments and the graph-to-query translation are premises. -/
 inductive Probe where
   | low | high
   | axis (i : Nat) (second : Bool)
@@ -155,48 +154,71 @@ abbrev Reading := Probe → ℝ
 def Change (down : Bool) (x : Reading) : Prop :=
   if down then x .high < x .low else x .low < x .high
 
+def Starts (z : Bool) (a : ℝ) : Prop := if z then a = 0 else 0 < a
+
+def ConstantSign (s : Bool) (x : Reading) :=
+  (∀ i, x i = x .low) ∧ (if s then x .low < 0 else 0 < x .low)
+
 structure Models (p : Path) (x : Reading) : Prop where
   pos : p.pos → 0 < x .high
+  base : p.pos → Starts p.startsZero (x .low)
+  zero : p.zero → ∀ i, x i = 0
   direction : ∀ d, p.direction = some d → Change d x
-  factor : ∀ s, p.factor = some s → x .high = x .low ∧ (if s then x .low < 0 else 0 < x .low)
+  factor : ∀ s, p.factor = some s → ConstantSign s x
 
-/-- Only a free port gets the two distinct uniform readings. -/
+variable {p q : Path} {x y : Reading}
+
+private theorem Models.change (hx : Models p x) {d} (h : trend p = some d) : Change d x := by
+  unfold trend at h
+  split at h
+  · rename_i cert
+    obtain ⟨hp, hz⟩ := Bool.and_eq_true _ _ |>.mp cert
+    have low := hx.base hp
+    simp [Starts, hz] at low
+    cases h
+    simpa [Change, low] using hx.pos hp
+  · exact hx.direction d h
+
+private theorem Models.held (hx : Models p x) (h : Copy.fixed p) (i : Probe) : x i = x .low := by
+  rcases Bool.or_eq_true_iff.mp h with z | f
+  · rw [hx.zero z i, hx.zero z .low]
+  obtain ⟨s, hs⟩ := Option.isSome_iff_exists.mp f
+  exact (hx.factor s hs).1 i
+
+/-- Only sources admitting the common low/high assignments get this certificate. -/
 theorem source_sound {free pos : Bool} (x : Reading)
-    (port : free → x .low = 1 ∧ x .high = 2) (high : pos → 0 < x .high) :
+    (low : pos → x .low = 0) (high : pos → 0 < x .high) :
     Models (source free pos) x := by
-  refine ⟨high, ?_, by simp [source]⟩
-  intro d h
-  cases free <;> simp [source] at h
-  obtain ⟨lo, hi⟩ := port rfl
-  subst d
-  simp [Change, lo, hi]
+  refine ⟨high, ?_, by simp [source], by simp [source], by simp [source]⟩
+  intro h
+  change pos = true at h
+  simp [source, Starts, h, low h]
 
-/-- The factor remains fixed across the assignments. Its base value
-    can be multiplied by an arbitrary positive shape-dependent scale. -/
+/-- A fixed scale of known sign may include a positive shape-dependent factor. -/
 theorem literal_sound (q : ℚ) {c : ℝ} (pos : 0 < c) :
     Models (literal q) (fun _ => (q : ℝ) * c) := by
-  refine ⟨?_, by simp [literal], ?_⟩
-  · intro h
-    have hq : 0 < q := of_decide_eq_true h
-    exact mul_pos (by exact_mod_cast hq) pos
+  have high (h : 0 < q) := mul_pos (show 0 < (q : ℝ) by exact_mod_cast h) pos
+  refine ⟨fun h => high (of_decide_eq_true h), fun h => high (of_decide_eq_true h),
+    ?_, by simp [literal], ?_⟩
+  · simp [literal]
+    rintro rfl
+    simp
   · intro s hs
     by_cases zero : q = 0
     · simp [literal, zero] at hs
     simp [literal, zero] at hs
     subst s
-    refine ⟨rfl, ?_⟩
+    refine ⟨fun _ => rfl, ?_⟩
     by_cases h : q < 0
     · simpa [h] using mul_neg_of_neg_of_pos (show (q : ℝ) < 0 by exact_mod_cast h) pos
-    · have hq : 0 < q := lt_of_le_of_ne (le_of_not_gt h) (Ne.symm zero)
-      simpa [h] using mul_pos (show 0 < (q : ℝ) by exact_mod_cast hq) pos
+    · simpa [h] using high (lt_of_le_of_ne (le_of_not_gt h) (Ne.symm zero))
 
-/-- Top has no requirements on its value. Unknown nodes propagate
-    every incoming reduction, including with no possible source IDs. -/
+/-- Opaque nodes inherit marks but no variation or sign certificate. -/
 theorem inheritPaths_sound (ps : List Path) (v : Reading) :
     ((inheritPaths ps).reduced = true ↔ ∃ p ∈ ps, p.reduced = true) ∧
     Models (inheritPaths ps) v := by
   simp [inheritPaths]
-  exact ⟨by simp, by simp, by simp⟩
+  constructor <;> simp
 
 private theorem increasing_sound {f : Term.Fn} (h : increasing (some f)) :
     StrictMono (fun x : ℝ => f.apply [x]) := by
@@ -207,72 +229,104 @@ private theorem increasing_sound {f : Term.Fn} (h : increasing (some f)) :
   · intro x y lt
     simpa only [Term.Fn.apply, Ops.sigmoid_real] using Real.sigmoid_strictMono lt
 
-/-- An actual unary kernel inherits a strict direction only from a
-    strictly moving operand. Unknown operations keep the mark but no
-    claim of movement follows from the set of possible dependencies. -/
-theorem scalar_sound (f : Term.Fn) {p : Path} {x : Reading} (hx : Models p x) :
+private theorem image_pos {f : Term.Fn} (h : (scalar (some f) [p]).pos) (hx : Models p x) :
+    0 < f.apply [x .high] ∧ 0 < f.apply [x .low] := by
+  simp only [scalar, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
+  rcases h with (h | h) | ⟨⟨h, hp⟩, hz⟩
+  · have eq : f = .sigmoid := by cases f <;> first | rfl | contradiction
+    subst f
+    simp only [Term.Fn.apply, Ops.sigmoid_real]
+    exact ⟨Real.sigmoid_pos _, Real.sigmoid_pos _⟩
+  · have eq : f = .exp := by cases f <;> first | rfl | contradiction
+    subst f
+    exact ⟨Real.exp_pos _, Real.exp_pos _⟩
+  · have eq : f = .rsqrt := by cases f <;> first | rfl | contradiction
+    subst f
+    have low := hx.base hp
+    simp [Starts, hz] at low
+    exact ⟨div_pos one_pos (Real.sqrt_pos.mpr (hx.pos hp)), div_pos one_pos (Real.sqrt_pos.mpr low)⟩
+
+/-- Strict change transfers through an increasing executed kernel.
+    Knowing only an image sign does not give a strict change. -/
+theorem scalar_sound (f : Term.Fn) (hx : Models p x) :
     (scalar (some f) [p]).reduced = p.reduced ∧
     Models (scalar (some f) [p]) (fun i => f.apply [x i]) := by
-  refine ⟨rfl, ?_, ?_, by simp [scalar, zeroed]⟩
-  · intro h
-    simp only [scalar, Bool.and_eq_true] at h
-    have eq : f = .rsqrt := by
-      have test := h.1
-      cases f <;> first | rfl | contradiction
-    subst f
-    exact div_pos one_pos (Real.sqrt_pos.mpr (hx.pos h.2))
-  · intro d h
-    simp only [scalar] at h
-    split at h
-    · rename_i ok
-      have m := increasing_sound ok
-      have hd := hx.direction d h
-      cases d <;> exact m hd
-    · contradiction
+  refine ⟨rfl, fun h => (image_pos h hx).1, fun h => (image_pos h hx).2,
+    by simp [scalar, forget], ?_, by simp [scalar, forget]⟩
+  intro d h
+  simp only [scalar] at h
+  split at h
+  · rename_i ok
+    have m := increasing_sound ok
+    have hd := hx.change h
+    cases d <;> exact m hd
+  · contradiction
 
-theorem negate_sound {p : Path} {x : Reading} (hx : Models p x) :
-    Models (negate p) (-x) := by
-  refine ⟨by simp [negate, zeroed], ?_, ?_⟩
+theorem negate_sound (hx : Models p x) : Models (negate p) (-x) := by
+  refine ⟨by simp [negate, forget], by simp [negate, forget], ?_, ?_, ?_⟩
+  · intro hz i
+    simp [hx.zero hz i]
   · intro d h
     obtain ⟨s, hs, rfl⟩ := Option.map_eq_some_iff.mp h
-    have hd := hx.direction s hs
+    have hd := hx.change hs
     cases s <;> exact neg_lt_neg hd
   · intro d h
     obtain ⟨s, hs, rfl⟩ := Option.map_eq_some_iff.mp h
-    have hf := hx.factor s hs
-    cases s <;> simp_all [Pi.neg_apply]
+    obtain ⟨eq, sign⟩ := hx.factor s hs
+    refine ⟨fun i => by simp [eq i], ?_⟩
+    cases s <;> simpa using sign
 
-private theorem scale_change {d s : Bool} {x y : Reading}
-    (h : Change d x) (c : y .high = y .low ∧ (if s then y .low < 0 else 0 < y .low)) :
+private theorem scale_change {d s : Bool} (h : Change d x) (c : ConstantSign s y) :
     Change (d != s) (x * y) := by
-  cases d <;> cases s <;> simp [Change, c.1] at h c ⊢
-  all_goals first | exact mul_lt_mul_of_pos_right h c | exact mul_lt_mul_of_neg_right h c
+  obtain ⟨eq, sign⟩ := c
+  cases d <;> cases s <;> simp [Change, eq .high] at h sign ⊢
+  all_goals first | exact mul_lt_mul_of_pos_right h sign | exact mul_lt_mul_of_neg_right h sign
 
-/-- A product gets an order witness only by scaling with a nonzero
-    constant of known sign. Neither factor's support suffices. -/
-theorem multiply_sound {p q : Path} {x y : Reading} (hx : Models p x) (hy : Models q y) :
-    Models (multiply p q) (x * y) := by
-  refine ⟨?_, ?_, by simp [multiply, inheritPaths]⟩
+private theorem starts_mul {a b : Bool} {u v : ℝ} (hu : Starts a u) (hv : Starts b v) :
+    Starts (a || b) (u * v) := by
+  cases a <;> cases b <;> simp [Starts] at hu hv ⊢ <;> first | exact mul_pos hu hv | simp [hu, hv]
+
+/-- Products inherit a strict direction from a fixed scale, or
+    witness zero to positive motion by their two endpoint signs. -/
+theorem multiply_sound (hx : Models p x) (hy : Models q y) (l r : Bool) :
+    Models (multiply p q l r) (x * y) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro h
     have h' := Bool.and_eq_true _ _ |>.mp h
     exact mul_pos (hx.pos h'.1) (hy.pos h'.2)
+  · intro h
+    have h' := Bool.and_eq_true _ _ |>.mp h
+    exact starts_mul (hx.base h'.1) (hy.base h'.2)
+  · intro h i
+    rcases Bool.or_eq_true_iff.mp h with a | b
+    · simp [hx.zero a i]
+    · simp [hy.zero b i]
   · intro d h
     cases hs : p.factor with
     | some s =>
       simp only [multiply, hs] at h
       obtain ⟨v, hv, rfl⟩ := Option.map_eq_some_iff.mp h
       rw [mul_comm]
-      exact scale_change (hy.direction v hv) (hx.factor s hs)
+      exact scale_change (hy.change hv) (hx.factor s hs)
     | none =>
       cases ht : q.factor with
       | none => simp [multiply, hs, ht] at h
       | some t =>
         simp only [multiply, hs, ht] at h
         obtain ⟨v, hv, rfl⟩ := Option.map_eq_some_iff.mp h
-        exact scale_change (hx.direction v hv) (hy.factor t ht)
+        exact scale_change (hx.change hv) (hy.factor t ht)
+  · intro d h
+    simp only [multiply, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+    obtain ⟨s, hs, t, ht, rfl⟩ := h
+    obtain ⟨ex, sx⟩ := hx.factor s hs
+    obtain ⟨ey, sy⟩ := hy.factor t ht
+    refine ⟨fun i => by simp [ex i, ey i], ?_⟩
+    cases s <;> cases t <;> simp at sx sy ⊢ <;>
+      first | exact mul_pos sx sy | exact mul_pos_of_neg_of_neg sx sy |
+        exact mul_neg_of_pos_of_neg sx sy | exact mul_neg_of_neg_of_pos sx sy
 
-/-- For any monotone rounding fixing the integer endpoints, every
-    executed coordinate of the certified interval is an input coordinate. -/
+/-- Monotone rounding fixing the integer endpoints puts every read
+    of the certified unit-stride interval inside the source. -/
 theorem inside_sound {lo hi : ℚ} (ok : inside lo hi) (n : ℕ)
     (rounding : ℚ → ℤ) (mono : Monotone rounding)
     (zero : rounding 0 = 0) (last : rounding n = n)
@@ -286,77 +340,190 @@ theorem inside_sound {lo hi : ℚ} (ok : inside lo hi) (n : ℕ)
   rw [mul_one, last] at stop
   omega
 
-/-- A restriction cannot reuse a two-coordinate witness. For a pure
-    reindexing apply this with the reading at the selected coordinate. -/
-theorem move_sound {p out : Path} {inserts : Bool} {x : Reading}
-    (ok : move p inserts = some out) (read : inserts = false → Models p x) :
-    p.contrast = false ∧ Models out x := by
+/-- A restriction cannot reuse a two-coordinate witness. A pure
+    reindexing keeps pointwise certificates on the selected entry,
+    and a total only on an axis carried intact by the index map. -/
+theorem move_sound {out : Path} {inserts : Bool} {kept : List Nat}
+    (ok : move p inserts kept = some out) (read : inserts = false → Models p x) :
+    p.contrast = false ∧ Models out x ∧
+      (out.total ≠ 0 → p.total = out.total ∧ out.total ∈ kept) := by
   cases hc : p.contrast <;> cases he : inserts <;> simp [move, hc, he] at ok
   · subst out
     have h := read he
-    exact ⟨rfl, h.pos, h.direction, h.factor⟩
+    refine ⟨rfl, ⟨h.pos, h.base, h.zero, h.direction, h.factor⟩, ?_⟩
+    by_cases h : p.total ∈ kept <;> simp [h]
   · subst out
-    exact ⟨rfl, by simp [zeroed], by simp [zeroed], by simp [zeroed]⟩
+    refine ⟨rfl, ?_, by simp [forget]⟩
+    constructor <;> simp [forget]
 
-/-- Positivity of a joined output holds for any choice of block. -/
-theorem joined_sound {ps : List Path} {p out : Path} {deps : List Nat} {x : Reading}
-    (ok : joined ps deps = some out) (choice : p ∈ ps) (hx : Models p x) :
+/-- A fixed positive total is preserved under a positive scalar multiplier
+    common to all entries. The scalar flags mean rank-zero operands. -/
+theorem total_scale {n axis : Nat} {l r : Bool} (v w : Fin n → Reading)
+    (cert : (multiply p q l r).total = axis) (nz : axis ≠ 0)
+    (left : p.total = axis → ConstantSign false (fun k => ∑ i, v i k))
+    (right : q.total = axis → ConstantSign false (fun k => ∑ i, w i k))
+    (sv : l → ∃ c, Models p c ∧ ∀ i, v i = c)
+    (sw : r → ∃ c, Models q c ∧ ∀ i, w i = c) :
+    ConstantSign false (fun k => ∑ i, v i k * w i k) := by
+  simp only [multiply] at cert
+  split at cert
+  · rename_i h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨c, hc, eq⟩ := sv h.1
+    have factor := hc.factor false h.2
+    have total := right cert
+    simp only [eq, ← Finset.mul_sum]
+    exact ⟨fun j => congrArg₂ (· * ·) (factor.1 j) (total.1 j), mul_pos factor.2 total.2⟩
+  split at cert
+  · rename_i h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨c, hc, eq⟩ := sw h.1
+    have factor := hc.factor false h.2
+    have total := left cert
+    simp only [eq, ← Finset.sum_mul]
+    exact ⟨fun j => congrArg₂ (· * ·) (total.1 j) (factor.1 j), mul_pos total.2 factor.2⟩
+  exact False.elim (nz cert.symm)
+
+/-- Concatenating whole fibres along the certified axis adds their
+    constant positive totals. No statement about other axes. -/
+theorem total_join {ps : List Path} {out : Path} {deps : List Nat} {axis : Nat}
+    (ok : joined ps deps axis = some out) (nz : out.total ≠ 0)
+    (sizes : Fin ps.length → Nat)
+    (v : (i : Fin ps.length) → Fin (sizes i) → Reading)
+    (totals : ∀ i, ps[i].total = axis → ConstantSign false (fun k => ∑ j, v i j k)) :
+    out.total = axis ∧ ConstantSign false (fun k => ∑ i, ∑ j, v i j k) := by
+  simp only [joined] at ok
+  split at ok
+  · contradiction
+  rw [← Option.some.inj ok] at nz ⊢
+  split at nz
+  · rename_i h
+    have e := h
+    simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
+      List.all_eq_true, beq_iff_eq] at e
+    have : Nonempty (Fin ps.length) := Fin.pos_iff_nonempty.mp (List.length_pos_iff.mpr e.1)
+    have each := fun i => totals i (e.2 _ (List.get_mem ps i))
+    refine ⟨by simp [h], fun k => Finset.sum_congr rfl fun i _ => (each i).1 k, ?_⟩
+    exact Finset.sum_pos (fun i _ => (each i).2) Finset.univ_nonempty
+  contradiction
+
+/-- Entrywise witnesses for any selected part of a concatenation. -/
+theorem joined_sound {ps : List Path} {out : Path} {deps : List Nat} {axis : Nat}
+    (ok : joined ps deps axis = some out) (choice : p ∈ ps) (hx : Models p x) :
     Models out x := by
   simp only [joined] at ok
   split at ok
   · contradiction
   rw [← Option.some.inj ok]
-  refine ⟨?_, by simp [inheritPaths], by simp [inheritPaths]⟩
-  intro h
-  simp only [Bool.and_eq_true, List.all_eq_true] at h
-  exact hx.pos (h.2 _ choice)
+  refine ⟨?_, ?_, by simp [inheritPaths], by simp [inheritPaths], by simp [inheritPaths]⟩
+  · intro h
+    simp only [Bool.and_eq_true, List.all_eq_true] at h
+    exact hx.pos (h.1.2 _ choice)
+  · intro h
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', List.all_eq_true] at h
+    have eq : (ps.all Path.startsZero) = p.startsZero := by
+      rcases h.2 with z | z
+      · exact (List.all_eq_true.mpr z).trans (z _ choice).symm
+      · have : p.startsZero = false := by
+          cases hpos : p.startsZero
+          · rfl
+          · exact False.elim (Bool.false_ne_true (z.symm.trans (List.any_eq_true.mpr ⟨p,choice,hpos⟩)))
+        simp [this]
+        exact ⟨p, choice, this⟩
+    rw [eq]
+    exact hx.base (h.1.2 _ choice)
 
-/-- Any positive multiple of a nonempty sum (in particular its mean)
-    preserves a strict common change and a common positive value. -/
-theorem reduce_sound {p out : Path} {deps : List Nat} {n : Nat} [NeZero n]
-    (ok : reduce p deps = some out) (x : Fin n → Reading) (hx : ∀ i, Models p (x i))
+/-- Sum and mean over nonempty fibres. A fixed-total certificate
+    applies only if the actual reduction axis is the certified axis. -/
+theorem reduce_sound {out : Path} {deps : List Nat} {n axis : Nat} [NeZero n]
+    (ok : reduce p deps axis = some out) (v : Fin n → Reading) (hv : ∀ i, Models p (v i))
+    (total : axis ≠ 0 → p.total = axis → ConstantSign false (fun k => ∑ i, v i k))
     {c : ℝ} (pos : 0 < c) :
     out.reduced = (deps.isEmpty || p.reduced) ∧
-    Models out (fun j => c * ∑ i, x i j) := by
+    Models out (fun j => c * ∑ i, v i j) := by
   simp only [reduce] at ok
   split at ok
   · contradiction
   rw [← Option.some.inj ok]
-  refine ⟨rfl, ?_, ?_, by simp⟩
-  · exact fun h => mul_pos pos (Finset.sum_pos (fun i _ => (hx i).pos h) Finset.univ_nonempty)
+  refine ⟨rfl, ?_, ?_, ?_, ?_, ?_⟩
+  · exact fun h => mul_pos pos (Finset.sum_pos (fun i _ => (hv i).pos h) Finset.univ_nonempty)
+  · intro h
+    have step := fun i => (hv i).base h
+    cases hz : p.startsZero <;> simp [Starts, hz] at step ⊢
+    · exact mul_pos pos (Finset.sum_pos (fun i _ => step i) Finset.univ_nonempty)
+    · simp [step]
+  · intro hz k
+    simp [fun i => (hv i).zero hz k]
   · intro d hd
-    have step := fun i => (hx i).direction d hd
+    have step := fun i => (hv i).direction d hd
     cases d <;> apply mul_lt_mul_of_pos_left _ pos <;>
       exact Finset.sum_lt_sum_of_nonempty Finset.univ_nonempty fun i _ => step i
+  · intro s h
+    split at h
+    · rename_i cert
+      simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at cert
+      have eq := total cert.1 cert.2
+      cases h
+      exact ⟨fun j => congrArg (c * ·) (eq.1 j), mul_pos pos eq.2⟩
+    · contradiction
 
-/-- A nonempty contraction of positive factors at the high assignment,
-    with a nonnegative selector having a hit if present, is positive.
-    Contractions never certify strict change from support. -/
+/-- For an actual contraction of nonempty fibres, each positive
+    ordinary factor has certified endpoint signs. A selector is
+    nonnegative with a hit at both assignments. A zero ordinary factor
+    at low makes the whole contraction zero there. -/
 theorem contract_sound {args : List (Bool × Path)} {n : Nat}
     (value : Fin args.length → Fin n → Reading)
     (ordinary : ∀ j, args[j].1 = false → ∀ i, Models args[j].2 (value j i))
-    (hot : ∀ j, args[j].1 → ∀ i, 0 ≤ value j i .high)
-    (hit : ∃ i, ∀ j, args[j].1 → 0 < value j i .high) :
+    (hot : ∀ j, args[j].1 → ∀ i k, 0 ≤ value j i k)
+    (hit : ∀ k, ∃ i, ∀ j, args[j].1 → 0 < value j i k) :
     ((contract args).reduced = true ↔ ∃ a ∈ args, a.2.reduced = true) ∧
     Models (contract args) (fun k => ∑ i, ∏ j, value j i k) := by
-  refine ⟨by simp [contract, inheritPaths], ?_, by simp [contract, inheritPaths],
-    by simp [contract, inheritPaths]⟩
-  intro ok
-  simp only [contract, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at ok
-  have pos (j : Fin args.length) (h : args[j].1 = false) (i : Fin n) :=
-    (ordinary j h i).pos ((ok.2 _ (List.get_mem args j)).resolve_left (by simpa using h))
-  obtain ⟨i, hi⟩ := hit
-  apply Finset.sum_pos'
-  · intro k _
-    apply Finset.prod_nonneg
-    intro j _
-    cases h : args[j].1
-    · exact (pos j h k).le
-    · exact hot j h k
-  · refine ⟨i, Finset.mem_univ _, Finset.prod_pos fun j _ => ?_⟩
-    cases h : args[j].1
-    · exact pos j h i
-    · exact hi j h
+  have good (k : Probe) (h : ∀ j, args[j].1 = false → ∀ i, 0 < value j i k) :
+      0 < ∑ i, ∏ j, value j i k := by
+    obtain ⟨i, hi⟩ := hit k
+    apply Finset.sum_pos'
+    · intro r _
+      apply Finset.prod_nonneg
+      intro j _
+      cases hj : args[j].1
+      · exact (h j hj r).le
+      · exact hot j hj r k
+    · refine ⟨i, Finset.mem_univ _, Finset.prod_pos fun j _ => ?_⟩
+      cases hj : args[j].1
+      · exact h j hj i
+      · exact hi j hj
+  have pos (ok : (contract args).pos) (j : Fin args.length) (h : args[j].1 = false) :
+      args[j].2.pos = true := by
+    simp only [contract, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at ok
+    exact (ok.2 _ (List.get_mem args j)).resolve_left (by simpa using h)
+  refine ⟨by simp [contract, inheritPaths], ?_, ?_, by simp [contract, inheritPaths],
+    by simp [contract, inheritPaths], by simp [contract, inheritPaths]⟩
+  · exact fun ok => good .high (fun j h i => (ordinary j h i).pos (pos ok j h))
+  · intro ok
+    unfold Starts
+    split
+    · rename_i someZero
+      simp only [contract, List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at someZero
+      obtain ⟨a, ha, notHot, z⟩ := someZero
+      obtain ⟨j, rfl⟩ := List.mem_iff_get.mp ha
+      apply Finset.sum_eq_zero
+      intro i _
+      apply Finset.prod_eq_zero (Finset.mem_univ j)
+      have h := (ordinary j notHot i).base (pos ok j notHot)
+      have hz : args[j].2.startsZero = true := z
+      rw [hz] at h
+      exact h
+    · rename_i nz
+      apply good
+      intro j h i
+      have z : args[j].2.startsZero = false := by
+        cases hz : args[j].2.startsZero
+        · rfl
+        · exact False.elim (nz (List.any_eq_true.mpr ⟨_, List.get_mem args j,
+            Bool.and_eq_true _ _ |>.mpr ⟨by simpa using h, hz⟩⟩))
+      have low := (ordinary j h i).base (pos ok j h)
+      rw [z] at low
+      exact low
 
 /-- The two readings on an axis are of the SAME assignment. The free
     port has two assignable entries only on a certified nontrivial axis.
@@ -378,29 +545,63 @@ theorem variesApart_sound {p q : Path} {l r : List Axis} {x y : Reading}
   rw [hy.flat i _ hb flat]
   exact fun h => hx.free direct i _ ha size (add_right_cancel h)
 
-private theorem sum_models {p q : Path} {x y : Reading} (hx : Models p x) (hy : Models q y) :
+private theorem starts_add {a b : Bool} {u v : ℝ} (hu : Starts a u) (hv : Starts b v) :
+    Starts (a && b) (u + v) := by
+  cases a <;> cases b <;> simp [Starts] at hu hv ⊢ <;> linarith
+
+private theorem sum_models (hx : Models p x) (hy : Models q y) :
     Models (sumPath p q) (x + y) := by
-  refine ⟨?_, ?_, by simp [sumPath, inheritPaths]⟩
+  refine ⟨?_, ?_, by simp [sumPath, inheritPaths], ?_, ?_⟩
   · intro h
     simp only [sumPath, Bool.and_eq_true] at h
     exact add_pos (hx.pos h.1) (hy.pos h.2)
+  · intro h
+    simp only [sumPath, Bool.and_eq_true] at h
+    exact starts_add (hx.base h.1) (hy.base h.2)
   · intro d h
     simp only [sumPath] at h
     split at h
     · rename_i he
-      have hx' := hx.direction d h
-      have hy' := hy.direction d ((beq_iff_eq.mp he).symm.trans h)
+      simpa [Change, hx.held he .high] using hy.change h
+    split at h
+    · rename_i he
+      simpa [Change, hy.held he .high] using hx.change h
+    split at h
+    · rename_i he
+      have hx' := hx.change h
+      have hy' := hy.change ((beq_iff_eq.mp he).symm.trans h)
       cases d <;> exact add_lt_add hx' hy'
     · contradiction
+  · intro s h
+    simp only [sumPath] at h
+    split at h
+    · rename_i hz
+      have eq : x = 0 := funext (hx.zero hz)
+      rw [eq, zero_add]
+      exact hy.factor s h
+    split at h
+    · rename_i hz
+      have eq : y = 0 := funext (hy.zero hz)
+      rw [eq, add_zero]
+      exact hx.factor s h
+    split at h
+    · rename_i same
+      obtain ⟨ex, sx⟩ := hx.factor s h
+      obtain ⟨ey, sy⟩ := hy.factor s ((beq_iff_eq.mp same).symm.trans h)
+      refine ⟨fun i => congrArg₂ (· + ·) (ex i) (ey i), ?_⟩
+      cases s <;> simp at sx sy ⊢ <;> linarith
+    · contradiction
 
-/-- For an accepted marked addition of readings satisfying their local
-    certificates on common assignments, at least one actual real sum is
-    nonzero. This is not a theorem about formal components or independence,
-    nor a verification of the graph-to-query translation. -/
-theorem route_sound {p q out : Path} {l r : List Axis} {x y : Reading}
+/-- An accepted marked addition of readings satisfying their local
+    certificates on common assignments is either a signed nonzero
+    constant or differs on two probes. In particular it cannot vanish
+    identically. The codec, DAG translation and common feasibility of
+    the port/kernel readings are hypotheses, not proved by this result. -/
+theorem route_sound {out : Path} {l r : List Axis}
     (ok : route p q l r = some out) (mark : p.reduced || q.reduced)
     (hx : Models p x) (hy : Models q y) (ax : Positioned p l x) (ay : Positioned q r y) :
-    Models out (x + y) ∧ ∃ i, x i + y i ≠ 0 := by
+    Models out (x + y) ∧
+    ((∃ s, ConstantSign s (x + y)) ∨ ∃ i j, x i + y i ≠ x j + y j) := by
   have sum := sum_models hx hy
   have marked : (sumPath p q).reduced = true := by simpa [sumPath, inheritPaths] using mark
   simp only [route] at ok
@@ -409,22 +610,23 @@ theorem route_sound {p q out : Path} {l r : List Axis} {x y : Reading}
     refine ⟨sum, ?_⟩
     rename_i cert
     simp only [marked, Bool.not_true, Bool.false_or, Bool.or_eq_true, Option.isSome_iff_exists] at cert
-    rcases cert with pos | ⟨d, h⟩
-    · exact ⟨.high, (sum.pos pos).ne'⟩
+    rcases cert with ⟨s, h⟩ | ⟨d, h⟩
+    · exact Or.inl ⟨s, sum.factor s h⟩
     · have change := sum.direction d h
-      by_contra! zero
-      cases d <;> simp [Change, zero] at change
+      right
+      refine ⟨.low, .high, ?_⟩
+      cases d
+      · exact ne_of_lt change
+      · exact ne_of_gt change
   · split at ok
     · rw [← Option.some.inj ok]
-      refine ⟨⟨sum.pos, sum.direction, sum.factor⟩, ?_⟩
+      refine ⟨⟨sum.pos, sum.base, sum.zero, sum.direction, sum.factor⟩, Or.inr ?_⟩
       rename_i cert
-      by_contra! zero
       rcases Bool.or_eq_true_iff.mp cert with h | h
       · obtain ⟨i, ne⟩ := variesApart_sound h ax ay
-        exact ne ((zero _).trans (zero _).symm)
+        exact ⟨_, _, ne⟩
       · obtain ⟨i, ne⟩ := variesApart_sound h ay ax
-        apply ne
-        simpa [add_comm] using (zero (.axis i false)).trans (zero (.axis i true)).symm
+        exact ⟨.axis i false, .axis i true, by simpa [add_comm] using ne⟩
     · contradiction
 
 /-- Under the graph incidence counts, follow an exclusive edge back to
