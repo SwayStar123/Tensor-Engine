@@ -283,8 +283,8 @@ def test_a_feature_dim_a_parameter_is_broadcast_over_decides_the_tokens_per_step
     """A bias broadcast over input patches the graph declares no positions: whether they are tokens is undecided (a
     token-mixing gain over them, or a dim a token-mixing linear writes on their axis, too), so a Run moving them
     refuses. A projection followed by pooling alone does not establish heads (one input id makes the same graph a
-    learned token table); a pairwise contraction identifies them. An envelope use count is undecided."""
-    g = Graph()
+    learned token table); paired coverage and an explicit budget identify them. An envelope count is undecided."""
+    g = Graph(paired_features=True)
     patches, c = g.dim("patches", patches=1), g.dim("c", width=1)
     if case in ("untyped", "heads", "envelope"):
         h = g.linear(g.input("x", g.dim("in")), (patches, c), "W")
@@ -411,10 +411,13 @@ def test_an_envelope_share_is_rendered_at_its_actual_value():
         kw = dict(base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=run.steps,
                   moving=lambda value, ratios, what: value, stock=True)
         found.append(inside)
+        with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['granularity'\]"):
+            param_groups(params, {"W_down": rule}, ratios, run.lr, 1e-8, **kw)
+        kw["base_steps"] = (run.steps, run.steps)
         if inside:
             assert param_groups(params, {"W_down": rule}, ratios, run.lr, 1e-8, **kw)[0]["weight_decay"] == wd
         else:
-            with pytest.raises(DerivationError, match="undetermined in c"):
+            with pytest.raises(DerivationError, match="fixed_point reading does not hold"):
                 param_groups(params, {"W_down": rule}, ratios, run.lr, 1e-8, **kw)
     assert found == [True, False]       # both branches exercised: the far size leaves the reading's range
 

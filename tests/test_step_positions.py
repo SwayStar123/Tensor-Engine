@@ -58,48 +58,86 @@ def test_latent_rows_reach_the_decay_of_a_block_after_pooling(matrix):
     assert rules["W"].step_positions is None and rules["block"].step_positions is None
 
 
-@pytest.mark.parametrize("case", ["append", "registers", "cross", "aux", "identity", "expanded", "packed", "unary", "position"])
-def test_token_table_moves_need_both_step_counts(case, monkeypatch):
+def _table(g, r, d):
+    return g.linear(g.input("id", g.dim("one", base_size=1)), (r, d), "table")
+
+
+def _unresolved(g, rules, monkeypatch):
+    assert rules["block"].step_positions is None
+    with pytest.raises(DerivationError, match=r"step may move along \['slots'\]"):
+        _decay(rules, TRAINER)
+    monkeypatch.setattr(core, "_LIB", None)
+    assert step_positions(g) is None
+
+
+def test_position_table_follows_declared_data_growth():
+    g = Graph()
+    d, r = g.dim("d"), g.dim("r", slots=1)
+    ids = g.input("ids", r, encoding="position_index")
+    table = g.linear(ids, d, "table", uses=r.size)
+    h = g.add(g.input("x", d, encoding="dense"), table, "sum")
+    _, rules = _render(g, h)
+    assert rules["block"].step_positions == {"batch", "slots"}
+    with pytest.raises(DerivationError, match=r"step move along \['slots'\]"):
+        _decay(rules, TRAINER)
+
+
+@pytest.mark.parametrize("growing", ["table", "data", "neither"])
+def test_fixed_registers_and_growing_rows(growing, monkeypatch):
     g = Graph()
     d = g.dim("d")
-    r = g.dim("r", **({} if case == "registers" else {"slots": 1}))
-    if case == "position":
-        ids = g.input("ids", r, encoding="position_index")
-        table = g.linear(ids, d, "table", uses=r.size)
-        h = g.add(g.input("x", d, encoding="dense"), table, "sum")
+    r = g.dim("r", slots=int(growing == "table"))
+    n = g.dim("data", slots=int(growing == "data"))
+    x = g.input("x", (n, d), encoding="dense")
+    z = _table(g, r, d)
+    parts = [x, z] if growing == "table" else [z, x]
+    h = g.concat(parts, (g.dim("joined", slots=int(growing != "neither")), d), "join")
+    h = g.linear(h, d, "W", over=(d,))
+    _, rules = _render(g, g.linear(h, d, "merge"))
+    if growing == "neither":
+        assert rules["block"].step_positions == {"batch"} and _decay(rules, TRAINER) == RUN.weight_decay
     else:
-        n = g.dim("data")
-        expanded = case in ("expanded", "packed", "unary")
-        x = g.input("x", d if expanded else (n, d), encoding="dense")
-        z = g.linear(g.input("id", g.dim("one", base_size=1)), (r, d), "table")
-        if case == "unary":
-            projected = g.linear(x, d, "project")
-            h = g.add(z, g.expand(projected, (r, d), "copies", new=(0,)), "sum")
-        elif expanded:
-            if case == "packed":
-                x = g.expand(x, (g.dim("singleton", base_size=1), d), "unit", new=(0,))
-            kv = g.expand(x, (r, d), "shared", new=() if case == "packed" else (0,))
-            q = g.linear(z, d, "W", over=(d,))
-            scores = g.contract(q, kv, d, "scores")
-            h = g.attend(g.softmax(scores, "weights", mask="none"), kv, "attend")
-        elif case in ("cross", "aux", "identity"):
-            # Q K^T with r queries against n data keys; softmax over n, then sum the data values.
-            q = g.reshape(z, (d, r), "q", order=(0, 1, 3, 2))
-            k = g.reshape(x, (d, n), "k", order=(0, 1, 3, 2))
-            p = g.feature_softmax(g.mix(q, k, d, "scores"), n, "weights")
-            values = g.linear(x, d, "values", over=(d,))
-            h = g.mix(g.reshape(p, (n, r), "p", order=(0, 1, 3, 2)), values, n, "attend")
-            if case == "aux":
-                g.loss(g.contract(h, h, d, "aux"), MSE)
-            if case == "identity":
-                scores = g.contract(h, h, d, "self")
-                h = g.attend(g.softmax(scores, "singleton_weights", mask="none"), h, "same")
-        else:
-            parts = [x, z] if case == "append" else [z, x]
-            h = g.concat(parts, (g.dim("joined", **dict(r.size.powers)), d), "join")
-            h = g.linear(h, d, "W", over=(d,))
-        h = g.linear(h, d, "merge")
-    derivation, rules = _render(g, h)
+        _unresolved(g, rules, monkeypatch)
+
+
+@pytest.mark.parametrize("case", ["expanded", "packed", "unary"])
+def test_activation_copies_need_step_counts(case, monkeypatch):
+    g = Graph(paired_features=True)
+    d, r = g.dim("d"), g.dim("r", slots=1)
+    x = g.input("x", d, encoding="dense")
+    z = _table(g, r, d)
+    if case == "unary":
+        projected = g.linear(x, d, "project")
+        h = g.add(z, g.expand(projected, (r, d), "copies", new=(0,)), "sum")
+    else:
+        if case == "packed":
+            x = g.expand(x, (g.dim("singleton", base_size=1), d), "unit", new=(0,))
+        kv = g.expand(x, (r, d), "shared", new=() if case == "packed" else (0,))
+        q = g.linear(z, d, "W", over=(d,))
+        scores = g.contract(q, kv, d, "scores")
+        h = g.attend(g.softmax(scores, "weights", mask="none"), kv, "attend")
+    _, rules = _render(g, g.linear(h, d, "merge"))
+    _unresolved(g, rules, monkeypatch)
+
+
+@pytest.mark.parametrize("case", ["cross", "aux", "identity"])
+def test_cross_attention_needs_the_query_count(case, monkeypatch):
+    g = Graph(paired_features=True)
+    d, r, n = g.dim("d"), g.dim("r", slots=1), g.dim("data")
+    x = g.input("x", (n, d), encoding="dense")
+    z = _table(g, r, d)
+    # Q K^T with r queries against n data keys; softmax over n, then sum the data values.
+    q = g.reshape(z, (d, r), "q", order=(0, 1, 3, 2))
+    k = g.reshape(x, (d, n), "k", order=(0, 1, 3, 2))
+    p = g.feature_softmax(g.mix(q, k, d, "scores"), n, "weights")
+    values = g.linear(x, d, "values", over=(d,))
+    h = g.mix(g.reshape(p, (n, r), "p", order=(0, 1, 3, 2)), values, n, "attend")
+    if case == "aux":
+        g.loss(g.contract(h, h, d, "aux"), MSE)
+    if case == "identity":
+        scores = g.contract(h, h, d, "self")
+        h = g.attend(g.softmax(scores, "singleton_weights", mask="none"), h, "same")
+    derivation, rules = _render(g, g.linear(h, d, "merge"))
     if case in ("cross", "identity"):
         # No shared projection after attention: the value gradient sums over the queries.
         shape = Shape(dict(one=1, d=4, r=3, data=2, out=2), dict(slots=1, depth=1), {"stream": 1})
@@ -112,24 +150,12 @@ def test_token_table_moves_need_both_step_counts(case, monkeypatch):
         terms = torch.einsum("btrn,btro,btni->roi", tape["weights"][0], tape["attend"][0].grad, x)
         assert terms.shape[0] == 3 and terms.flatten(1).abs().sum(1).gt(0).all()
         torch.testing.assert_close(model.params["values__0"].grad, terms.sum(0))
-    positions = rules["block"].step_positions
-    if case == "registers":
-        assert positions == {"batch"} and _decay(rules, TRAINER) == RUN.weight_decay
-    elif case == "position":
-        assert positions == {"batch", "slots"}
-        with pytest.raises(DerivationError, match=r"step move along \['slots'\]"):
-            _decay(rules, TRAINER)
-    else:
-        assert positions is None
-        with pytest.raises(DerivationError, match=r"step may move along \['slots'\]"):
-            _decay(rules, TRAINER)
-        monkeypatch.setattr(core, "_LIB", None)
-        assert step_positions(g) is None
+    _unresolved(g, rules, monkeypatch)
 
 
 def test_only_linked_heads_are_features_of_a_shared_projection(monkeypatch):
     """Two equal axes, but only the first indexes heads. An unrelated repeat of it has no such witness."""
-    g = Graph(positions=Mono.of(seq=1))
+    g = Graph(positions=Mono.of(seq=1), paired_features=True)
     r, d = g.dim("r", slots=1, base_size=8), g.dim("d")
     x = g.input("x", d, encoding="dense")
     h = g.linear(x, (r, r), "project")
@@ -144,13 +170,14 @@ def test_only_linked_heads_are_features_of_a_shared_projection(monkeypatch):
     with pytest.raises(DerivationError, match=r"step move along \['seq'\]"):
         _decay(rules, TRAINER, seq=2, slots=1)
     assert _decay(rules, (40, 20), seq=2, slots=1) == RUN.weight_decay
-    assert PAIRED_FEATURES in rules["block"].assumes
+    assert all(PAIRED_FEATURES in rule.assumes for rule in rules.values() if rule.step_positions is not None)
     assert _decay(rules, TRAINER, seq=1, slots=2) == RUN.weight_decay
     with monkeypatch.context() as off:
         off.setattr(core, "_LIB", None)
         assert step_positions(g) is None
     g.loss(g.linear(q, d, "also_pooled"))
     assert step_positions(g) is None       # the second reader has no head role
+
 
 @pytest.mark.parametrize("explicit", [False, True])
 def test_member_copies_are_counted_whether_explicit_or_implicit(explicit):
@@ -216,7 +243,7 @@ def test_projected_positions_are_not_the_batch_factor():
 def test_identity_cannot_supply_a_token_budget(paired):
     g = Graph()
     r, d = g.dim("rows", slots=1), g.dim("d")
-    table = g.linear(g.input("id", g.dim("one", base_size=1)), (r, d), "table")
+    table = _table(g, r, d)
     h = g.linear(table, d, "W", over=(d,))
     if paired:
         p = g.softmax(g.contract(h, h, d, "scores"), "p", mask="none")
@@ -265,7 +292,7 @@ def test_pooled_route_uses_run_steps_before_the_equal_local_counts_shortcut():
 
     g = Graph()
     r, d = g.dim("rows", slots=1), g.dim("d", width=1)
-    table = g.linear(g.input("id", g.dim("one", base_size=1)), (r, d), "table")
+    table = _table(g, r, d)
     h = g.linear(table, d, "W", over=(d,))
     pool = g.feature_reduce(h, (r,), (d,), "pool", "mean", (-2,), False)
     x = g.add(g.input("x", d, encoding="dense"), pool, "sum")

@@ -318,11 +318,19 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     require_ray_domain(rule.ray_limits, ratios, rule.multiplier if isinstance(rule.multiplier, Undetermined) else None)
     if reference is not None:
         require_ray_domain(rule.ray_limits, reference)
-    found = [p for p in rule.past_crossover
-             if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
-    if found:
-        off = "; ".join(str(p) if p.tail is None else f"{p}: {p.tail.refusal(reference or {}, ratios, steps)}"
-                        for p in found)
+    reasons = {}
+    for p in rule.past_crossover:
+        if not set(p.fields) & set(fields):
+            continue
+        if p.tail is not None:
+            reason = p.tail.refusal(reference or {}, ratios, steps, run_positions=rule.step_positions)
+            if reason is not None:
+                reasons[p] = f"{p}: {reason}"
+        elif p.excludes(ratios, confirmed, reference, steps):
+            reasons[p] = str(p)
+    if reasons:
+        found = list(reasons)
+        off = "; ".join(reasons.values())
         remedy = premise_remedy(found, confirmed, ratios, kwarg)
         raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {off}{remedy}")
 
@@ -623,8 +631,6 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                 own = base_of(run, name, "run")
                 wd, reading, alternatives, decay_box = readings(name, wd, share, own, name in invariant)
                 chosen = (run_record(own),) if reading is not None else ()
-                if chosen:
-                    decay_box += tuple(position_law)
         beta1, beta2 = ONE, ONE
         if extra:
             lr = _schedule_factor(lr, extra.lr)
@@ -669,7 +675,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             equilibrium = () if coherent or (tangent and name in invariant) else (DECAY_EQUILIBRIUM,)
             decay = (DECAY_STEP_STATIONARITY,) + equilibrium
         rules[name] = Rule(name, _shape(r.param), alpha, init, lr, eps, wd, beta1, beta2,
-                           assumes=tuple(dict.fromkeys(scheduled + stated + decay + decay_box + unit_base)),
+                           assumes=tuple(dict.fromkeys(scheduled + stated + decay + decay_box + unit_base + tuple(position_law))),
                            decided=decided, deduplicated=d.deduplicated.get(name, ()),
                            corrector_status=None if extra is None else extra.corrector_status,
                            offset_certificate_status=None if extra is None else extra.offset_certificate_status,

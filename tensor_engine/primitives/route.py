@@ -604,6 +604,17 @@ class Run:
 Steps = Run | Fraction | tuple[Fraction, Fraction] | None     # `SelectionTail.refusal`'s runs
 
 
+def _position_refusal(reference, target, positions: Collection[str] | None) -> str | None:
+    """Why the trainer's D/B clock alone does not determine the target step count."""
+    axes = set(reference) | set(target) if positions is None else positions
+    if per_step := sorted(axis for axis in axes if (positions is None or axis != "batch")
+                          and _moves(reference, target, ((axis, Fraction(1)),))):
+        return (f"the run's steps at the target are not derived: its tokens per optimizer step "
+                f"{'may move' if positions is None else 'move'} along {per_step} beyond D / B (declare each "
+                "build's steps)")
+    return None
+
+
 def executed_steps(reference, target, steps: Steps,
                    positions: Collection[str] | None) -> tuple[Fraction, Fraction] | str:
     """The executed steps of the builds at ``reference`` and ``target`` from ``steps`` (`SelectionTail.refusal`), or
@@ -613,12 +624,8 @@ def executed_steps(reference, target, steps: Steps,
         return "the run's steps are not declared (base_steps)"
     if isinstance(steps, tuple):
         return Fraction(steps[0]), Fraction(steps[1])
-    axes = set(reference) | set(target) if positions is None else positions
-    if per_step := sorted(axis for axis in axes if (positions is None or axis != "batch")
-                          and _moves(reference, target, ((axis, Fraction(1)),))):
-        return (f"the run's steps at the target are not derived: its tokens per optimizer step "
-                f"{'may move' if positions is None else 'move'} along {per_step} beyond D / B (declare each "
-                "build's steps)")
+    if reason := _position_refusal(reference, target, positions):
+        return reason
     if not isinstance(steps, Run):      # a bare T: the same D / B executes the same steps under any rule
         if _moves(reference, target, RUN_STEPS):
             return ("the run's executed steps at the target are not derived: its trainer's rule for them is not "
@@ -699,18 +706,21 @@ class SelectionTail:
                 raise
             return None
 
-    def _runs(self, reference, target, steps: Steps) -> tuple[Fraction, Fraction] | str:
-        """Each build's `executed_steps`, or why they are not known for this tail's positions."""
-        return executed_steps(reference, target, steps, [axis for axis, order in self.positions[1] if order])
-
-    def refusal(self, reference, target, steps: Steps) -> str | None:
+    def refusal(self, reference, target, steps: Steps, *, run_positions=...) -> str | None:
         """Why its eps does not transfer from a build at ``reference`` to one at ``target`` (ratios to the base build;
         None: it does). ``steps``: a `Run`, each build's executed steps by its trainer's rule; or each build's own
         (T_reference, T_target); a bare T only at the same horizon; None: undeclared. Refused: a move along a
-        `blind` axis; else none where the builds read the same counts over the same steps; else an unlocated tail, runs
+        `blind` axis or one moving the run's positions without explicit step counts. A standalone tail
+        (no rule supplied) tests the local clock; applying a rule always supplies its run-wide axes,
+        including None when unknown. Else none for the same counts over the same steps; else an unlocated tail, runs
         whose steps are not known, or a build outside the region or whose region test is undecided."""
         if blind := [axis for axis in self.blind if _moves(reference, target, ((axis, Fraction(1)),))]:
             return f"its counts have no traced law along {blind}"
+        if run_positions is ...:
+            run_positions = [axis for axis, order in self.positions[1] if order]
+        if not isinstance(steps, tuple):
+            if reason := _position_refusal(reference, target, run_positions):
+                return reason
         counts = not any(_moves(reference, target, orders)
                          for _, orders in (self.selected, self.positions, self.members))
         horizon = (steps[0] == steps[1] if isinstance(steps, tuple)
@@ -719,7 +729,7 @@ class SelectionTail:
             return None
         if self.why is not None:
             return f"unlocated: {self.why}"
-        runs = self._runs(reference, target, steps)
+        runs = executed_steps(reference, target, steps, run_positions)
         if isinstance(runs, str):
             return runs
         inside = {name: self._inside(build, [(run, Fraction(1))])

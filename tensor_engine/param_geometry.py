@@ -110,7 +110,8 @@ def step_positions(graph, *, stated: list[Stated] | None = None) -> frozenset[st
     from .primitives import of
     from .provenance import broadcast_axes, member_axes
 
-    if not core.available():
+    # The trainer infers D / B, not D divided by an arbitrary projection of B.
+    if not core.available() or graph.batch != Mono.of(batch=1):
         return None
     external = graph.positions.axes | graph.counts.seq.axes
     for _, scale in graph.counts.position_extents.values():
@@ -172,6 +173,8 @@ def step_positions(graph, *, stated: list[Stated] | None = None) -> frozenset[st
         return None
     pending = {(t, k) for t, k in broadcast if t.dims[k].size.axes - tokens}
     if pending:
+        if graph.paired_features is not True:
+            return None
         data = {a for d in _data_dims(graph) for a in d.size.axes} - tokens
         if any(t.dims[k].size.axes & data for t, k in pending) or not _features(graph, pending):
             return None
