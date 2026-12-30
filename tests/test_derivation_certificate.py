@@ -2562,7 +2562,8 @@ def test_a_zero_start_writer_is_the_literal_zero_row_downstream(normed):
     """`Ctx.zeroEin`: a contraction of a zero-start matrix is the zero row at every width, so the sum it joins (also
     through a norm with a positive floor) is its other operand's row and the next square layer keeps the forward marks
     the network without the branch has. The zero law was outside the program before. Controls: the writer declared
-    undrawn and a norm of the zero row without a floor (0/0) stay refused; without the core nothing is marked."""
+    undrawn and an unfloored norm (refused for any writer, so also at 0/0) stay refused; without the core nothing is
+    marked."""
     e, report = _limit_of(_zero_branch(normed=normed))
     _, bare = _limit_of(M.mlp(2))
     assert bare.limit["forward"][0] and report.limit["forward"] == bare.limit["forward"]
@@ -2588,8 +2589,9 @@ def _zero_readout(zero: bool) -> Graph:
 
 @needs_core
 def test_a_zero_start_matrix_keeps_its_gradient_and_sends_no_input_cotangent():
-    """The writer's gradient is its output cotangent (here the readout's direct seed) against its input, not zero:
-    `Prog.zmats` registers it and the gradient law marks it as it marks the drawn matrix in its place. Its input's
+    """The writer's output cotangent (here the readout's direct seed) is marked: `Prog.zmats` registers the writer and
+    the gradient law marks it as it marks the drawn matrix in its place (its parameter gradient is that cotangent
+    against its input, nonzero only where the input row is). Its input's
     cotangent is exactly zero, so no op below it is marked, though the drawn twin marks them."""
     _, zero = _limit_of(_zero_readout(True))
     _, drawn = _limit_of(_zero_readout(False))
