@@ -188,8 +188,8 @@ def stream_lines(graph) -> list[str]:
 
 def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
     """``op``'s valued term (`vt`: `reads.valued`'s wire, the term `Core/NetsorTermCompile.lean` compiles and
-    `Core/SliceParity.lean` reads its slice carries from, trusted like `law`) and, given ``enc``, its labels' sizes in
-    wire order (`vd`, `_`: no dim)."""
+    `Core/SliceParity.lean` reads its slice carries from, checked against its kernel's witness by `Core/TermBind.lean`)
+    and, given ``enc``, its labels' sizes in wire order (`vd`, `_`: no dim)."""
     valued = term_witness.valued(op)
     fields = {"vt": "-" if valued is None else token(valued[0])}
     if enc is not None:
@@ -347,9 +347,10 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
                 groups=None, trainer: Trainer | None = None) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
     read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `vt` is the
-    op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`; `ord`
-    its rank in `Graph.canonical_ops`, the op order of the lex order the core derives), then each repeated block and each
-    LP variable's kind and owner."""
+    op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles; `ord` its rank in
+    `Graph.canonical_ops`, the op order of the lex order the core derives), then each repeated block and each LP
+    variable's kind and owner. `emit` adds each op's witness (`term_witness`), against which the core checks `vt` and
+    `prog` (`Core/TermBind.lean`)."""
     lines = []
     graph, a = d.graph, d.assumptions
     axes = ",".join(map(token, sorted(graph.scaling_axes | d.solve_axes))) or "-"
