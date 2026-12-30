@@ -62,8 +62,7 @@ theorem decimal (z : Int) : Encoding int [toString z] z := by
     · rw [String.startsWith_string_iff] at h
       exact absurd (h.subset hp) hx
   simp only [no "0x" (by decide), no "-0x" (by decide), Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-  have h : (toString z).toInt? = some z := Int.toInt?_repr z
-  simp [h]
+  simp
 
 /-- A decimal rational, as the engine writes `leaky` and `const`. -/
 theorem decimalRational (q : Rat) : Encoding rat [toString q.num, toString q.den] q := by
