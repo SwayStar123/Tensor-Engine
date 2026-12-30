@@ -199,19 +199,27 @@ def _support(out, result, tangent, side, name):
 
 
 def _carrier(x):
-    """Project the verified slot and draw facts; compose only the core's support replies."""
+    """Stop at draw boundaries. A draw's effective zero flag belongs to this initialization only."""
+    from .. import provenance
     from ..primitives import of
-    from ..primitives.base import PARAM, _upstream, scoped_memo
-    from . import writes
+    from ..primitives.base import PARAM, _upstream, sign_symmetric_draw
     from .scalar import _list
-    known = scoped_memo("chart carrier")
-    for op in _upstream(x, known):
-        linear = of(op).linear_inputs(op)
-        p = op.param
-        facts = writes.bits(p is not None, writes.fresh(op), p is not None and p.ball is None, PARAM in linear)
-        parents = _list(f"{known.get(t.producer, '0')} {int(i in linear)}" for i, t in enumerate(op.inputs))
-        known[op] = core.ask(f"chart.carrier {facts} {parents}")
-    return known.get(x.producer) == "1"
+    from .writes import bits
+
+    def query():
+        sites, ids = ["t 0"], {None: 0}
+        for op in _upstream(x, boundary=lambda op: op.param is not None):
+            linear = of(op).linear_inputs(op)
+            if (p := op.param) is not None:
+                sites.append("d " + bits(sign_symmetric_draw(op), provenance.zero_at_init(p), op.value_mapped,
+                                         p.tied or p.depth_tied, p.ball is not None, PARAM in linear))
+            else:
+                edges = (f"{ids[t.producer]} {int(i in linear)}" for i, t in enumerate(op.inputs))
+                sites.append("t " + _list(edges))
+            ids[op] = len(sites) - 1
+        return core.ask("chart.carrier " + _list(sites)) == "1"
+
+    return provenance.once_in_scope("chart carrier", id(x), x, query)
 
 
 @lru_cache(maxsize=256)

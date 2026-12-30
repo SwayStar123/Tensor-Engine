@@ -507,12 +507,57 @@ theorem action_sound {p : List Code} {m : Option Line} {d : Option Rat} (h : act
     exact represents weights_sound hv hk hn
   contradiction
 
-/-- A nonzero conditional linear image has full support under the Gaussian law.
-    This checks the structural induction step, not nondegeneracy or the draw law. -/
-theorem carrier_sound {c : Carrier} (h : c.check) :
-    (c.parameter ∧ c.fresh ∧ c.unrestricted ∧ c.linear) ∨
-    (¬c.parameter ∧ c.inputs = [(true, true)]) := by
-  cases hp : c.parameter <;> simp [Carrier.check, hp, and_assoc] at h ⊢ <;> exact h
+/-- Structural support chain on the actual indexed sites. A unary step must
+    point backwards to a certified site, not merely assert a predecessor bit. -/
+inductive Carried (cs : List Carrier) : Nat → Prop
+  | draw {i} (h : cs[i]? = some (.draw true false false false false true)) : Carried cs i
+  | linear {i j} (h : cs[i]? = some (.transport [(j, true)])) (earlier : j < i)
+      (source : Carried cs j) : Carried cs i
+
+lemma Carried.append {cs : List Carrier} {i : Nat} (h : Carried cs i) (c : Carrier) :
+    Carried (cs ++ [c]) i := by
+  induction h with
+  | draw h =>
+    exact .draw (by rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1])
+  | linear h before _ ih =>
+    exact .linear (by rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp h).1]) before ih
+
+lemma carriers_sound (cs : List Carrier) :
+    (carriers cs).size = cs.length ∧ ∀ i, (carriers cs)[i]? = some true → Carried cs i := by
+  induction cs using List.reverseRecOn with
+  | nil => simp [carriers]
+  | append_singleton cs c ih =>
+    have step : carriers (cs ++ [c]) = (carriers cs).push (c.check (carriers cs)) := by
+      simp [carriers, List.foldl_append]
+    rw [step]
+    refine ⟨by simp [ih.1], fun i hi => ?_⟩
+    rw [Array.getElem?_push, ih.1] at hi
+    split at hi
+    next he =>
+      subst i
+      cases c with
+      | draw r z m t b l =>
+        simp [Carrier.check] at hi
+        obtain ⟨⟨⟨⟨⟨rfl,rfl⟩,rfl⟩,rfl⟩,rfl⟩,rfl⟩ := hi
+        exact .draw (by simp)
+      | transport inputs =>
+        rcases inputs with _|⟨⟨j,b⟩,rest⟩
+        · simp [Carrier.check] at hi
+        cases rest <;> cases b <;> simp [Carrier.check] at hi
+        have hj : (carriers cs)[j]? = some true := by
+          cases h : (carriers cs)[j]? <;> simp [h] at hi ⊢
+          exact hi
+        exact .linear (j := j) (by simp) (by simpa [ih.1] using (Array.getElem?_eq_some_iff.mp hj).1)
+          ((ih.2 _ hj).append _)
+    exact (ih.2 i hi).append c
+
+/-- This proves the linear chain to a draw, not the Gaussian law or a nonzero row. -/
+theorem carrier_sound {cs : List Carrier} (h : carrier cs) : Carried cs (cs.length - 1) := by
+  obtain ⟨sz,H⟩ := carriers_sound cs
+  rw [carrier, Array.back?_eq_getElem?, sz] at h
+  apply H
+  cases e : (carriers cs)[cs.length-1]? <;> simp [e] at h ⊢
+  exact h
 
 /-- A marking closed under every graph edge, not just each distinct predecessor.
     Every consumer of a marked value has exactly one input port. -/

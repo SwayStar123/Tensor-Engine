@@ -14,8 +14,17 @@ def _literal(x):
     return Const((), x)
 
 
-def partial(t: Co, i: int):
-    """The local multiplier of operand i. Branches use the executed convention at ties."""
+def partial(t: Co, i: int, *, seed=None):
+    """The multiplier alone, or the factors applying it to a tangent or cotangent."""
+    if t.fn in ("max", "min"):
+        p = co("share", t.args[i], t.args[1 - i], attr=t.fn)
+        # Lose before contracting any broadcast axes, even for an infinite seed.
+        return p if seed is None else (co("mask_mul", seed, p),)
+    p = _multiplier(t, i)
+    return p if seed is None or p is None else (seed, p)
+
+
+def _multiplier(t, i):
     fn, args = t.fn, t.args
     x = args[0]
     if fn in ("isfinite", "zeros_like") or fn in STEPS or fn == "where" and i == 0:
@@ -30,8 +39,6 @@ def partial(t: Co, i: int):
         return co("mul", args[1], co("pow", x, co("sub", args[1], _literal(1))))
     if fn == "where":
         return co("where", x, _literal(int(i == 1)), _literal(int(i == 2)))
-    if fn in ("max", "min"):
-        return co("share", args[i], args[1 - i], attr=fn)
     if fn in ("add", "sub", "neg", "identity"):
         return _literal(-1 if fn == "neg" or fn == "sub" and i else 1)
     if fn == "sq":
@@ -148,8 +155,9 @@ def _push(t, ds, values):
             continue
         if isinstance(t, Ein):
             out = _plus(out, Differential(t.labels, (*t.args[:i], d, *t.args[i + 1:]), like=t))
-        elif isinstance(t, Co) and (p := partial(t, i)) is not None:
-            args = (d, p) if set(t.labels) <= set(d.labels + p.labels) else (d, p, co("ones_like", t))
+        elif (args := partial(t, i, seed=d)) is not None:
+            if set(t.labels).difference(*(x.labels for x in args)):
+                args += (co("ones_like", t),)
             out = _plus(out, Differential(t.labels, args, like=t))
     return out
 
@@ -188,12 +196,8 @@ def _pull(t, g):
                 args = (g, *t.args[:i], *t.args[i + 1:])
                 if set(a.labels).difference(*(x.labels for x in args)):
                     args += (co("ones_like", a),)
-            else:
-                p = partial(t, i)
-                if p is None:
-                    continue
-                # Mask before contracting the broadcast axes, not after summing cotangents.
-                args = (co("mask_mul", g, p),) if t.fn in ("max", "min") else (g, p)
+            elif (args := partial(t, i, seed=g)) is None:
+                continue
             yield a, Differential(a.labels, args, like=a)
     elif t.operands:
         raise NotImplementedError(type(t))

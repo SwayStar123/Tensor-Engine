@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import torch
 
 from tensor_engine import core
-from tensor_engine.defn.diff import adjoint
+from tensor_engine.defn.diff import adjoint, tangent
 from tensor_engine.defn.run import interpret
 from tensor_engine.defn.term import B, Const, Defn, Input, co
 from tests.lean_runner import TOL
@@ -99,6 +99,17 @@ def test_losing_extremum_masks_overflow_in_the_incoming_cotangent():
         y = co(fn, a, q(0))
         expr = co("mul", q(16), co("mul", co("pow", X, q(4)), y))
         assert _check_pullbacks(expr, x).item() == 0
+
+
+def test_extremum_masks_a_losing_infinite_tangent():
+    x = torch.tensor([-1., 1.], dtype=torch.float16)
+    seed = torch.full_like(x, 40000.)
+    ctx = SimpleNamespace(dtype=x.dtype)
+    for fn, action in (("max", torch.maximum), ("min", torch.minimum)):
+        expr = co(fn, co("mul", q(2), X), q(0))
+        _, expected = torch.autograd.functional.jvp(lambda z: action(2*z, z.new_zeros(())), x, seed)
+        actual = interpret(Defn(tangent(Defn(expr), 0)), None, [x], None, ctx, seed=seed)
+        torch.testing.assert_close(actual, expected)
 
 
 def test_extrema_keep_product_and_square_pullback_order():

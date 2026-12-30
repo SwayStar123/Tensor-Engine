@@ -623,18 +623,21 @@ def action (p : List Code) : Option (Option Line × Option Rat) := do
   let line := project lines (fun l => fits l.slope && fits l.bias) p
   return (line, if line.any (fun l => l.bias == 0) then some 1 else project weights fits p)
 
-/-- Conditional linear images start at an unrestricted fresh draw and propagate through
-    unary linear maps. Inputs pair predecessor evidence with slot linearity. -/
-structure Carrier where
-  parameter : Bool
-  fresh : Bool
-  unrestricted : Bool
-  linear : Bool
-  inputs : List (Bool × Bool)
+/-- A parameter is a cut: a fresh unrestricted draw can supply conditional support
+    independently of the rows it multiplies, a reused one cannot. -/
+inductive Carrier
+  | draw (random zero mapped tied restricted linear : Bool)
+  | transport (inputs : List (Nat × Bool))
 
-def Carrier.check (c : Carrier) :=
-  if c.parameter then c.fresh && c.unrestricted && c.linear
-  else c.inputs == [(true, true)]
+def Carrier.check (st : Array Bool) : Carrier → Bool
+  | .draw r z m t b l => r && !z && !m && !t && !b && l
+  | .transport [(i, true)] => st[i]?.getD false
+  | .transport _ => false
+
+def carriers (cs : List Carrier) :=
+  cs.foldl (fun st c => st.push (c.check st)) (#[] : Array Bool)
+
+def carrier (cs : List Carrier) := (carriers cs).back?.getD false
 
 /-- A flat chart only certifies its own marginal support. Do not deduplicate
     occurrences at a join or clear a mark on a temporarily zero edge. -/
@@ -652,10 +655,16 @@ def joins (sites : List Site) := (sites.foldlM extendSites #[]).isSome
 
 open Protocol
 
+def readCarrier : Parser Carrier := do
+  match ← token with
+  | "d" => return .draw (← flag) (← flag) (← flag) (← flag) (← flag) (← flag)
+  | "t" => return .transport (← repeatP (Prod.mk <$> nat <*> flag) (← nat))
+  | _ => throw "invalid chart carrier"
+
 def runCarrier : Parser String := do
-  let c ← Carrier.mk <$> flag <*> flag <*> flag <*> flag <*> repeatP (Prod.mk <$> flag <*> flag) (← nat)
+  let cs ← repeatP readCarrier (← nat)
   if !(← get).isEmpty then throw "trailing input"
-  return if c.check then "1" else "0"
+  return if carrier cs then "1" else "0"
 
 def runJoins : Parser String := do
   let sites ← repeatP (Site.mk <$> flag <*> ids) (← nat)

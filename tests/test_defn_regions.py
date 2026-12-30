@@ -268,6 +268,32 @@ def test_envelope_support_survives_linear_changes_of_coordinates():
     assert _coefficients(g, y) == _coefficients(ref, ref.offset(scaled_ref, "offset", value=1.))
 
 
+def test_envelope_support_requires_a_fresh_draw():
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    first = g.linear(g.input("tokens", d), d, "W")
+    square = g.linear(first, d, "reuse", shared="W")
+    x = t.Input((t.B, t.P, *t.features(square.dims)), 0)
+    # The repeated scalar draw gives W², not a Gaussian.
+    with pytest.raises(DerivationError, match="support across a flat"):
+        _coefficients(g, g.define(t.Defn(co("min", x, c(0))), [square], "dead"))
+
+
+def test_envelope_support_tracks_the_effective_zero_set():
+    from tensor_engine import provenance
+    from tensor_engine.defn import memo, regions
+    _, h, x = _lift()
+    out = co("max", x, c(0))
+    with memo.scope():
+        for init in ({}, {"lift": "zero"}, {}):
+            with provenance.memoized(init):
+                if init:
+                    with pytest.raises(DerivationError, match="support across a flat"):
+                        regions.certificates(out, h)
+                else:
+                    regions.certificates(out, h)
+
+
 def test_envelope_checks_the_tied_slope():
     g, h, x = _lift()
     # At the positive unit atom the two slopes cancel exactly.
@@ -1171,7 +1197,13 @@ def test_shared_pullback_comes_from_the_profile_query(monkeypatch):
 
     # Corrupt the general term differentiator. The chart and both unit moments must be independent of it.
     partial = diff.partial
-    monkeypatch.setattr(diff, "partial", lambda n, i: c(0) if n.fn == "mul" else partial(n, i))
+
+    def broken(n, i, *, seed=None):
+        if n.fn == "mul":
+            return c(0) if seed is None else (seed, c(0))
+        return partial(n, i, seed=seed)
+
+    monkeypatch.setattr(diff, "partial", broken)
     g, h, x = _lift()
     u = co("add", x, co("sq", x))
     y = g.define(t.Defn(co("mul", u, co("add", c(1), u))), [h], "shared")

@@ -3261,8 +3261,8 @@ def scoped_memo(name: str, *kept) -> dict:
     return memo.table((name, *kept) if kept else name)
 
 
-def _upstream(t, known=()) -> list:
-    """The ops ``t`` depends on, each once, inputs first, short of those in ``known`` (ops) and their inputs."""
+def _upstream(t, known=(), *, boundary=None) -> list:
+    """Dependencies once, inputs first. Skip known subgraphs and stop at (including) a boundary."""
     order, seen, stack = [], set(), [] if t.producer is None or t.producer in known else [(t.producer, False)]
     while stack:
         op, expanded = stack.pop()
@@ -3271,7 +3271,8 @@ def _upstream(t, known=()) -> list:
         elif op not in seen and op not in known:
             seen.add(op)
             stack.append((op, True))
-            stack.extend((x.producer, False) for x in op.inputs if x.producer is not None)
+            if boundary is None or not boundary(op):
+                stack.extend((x.producer, False) for x in op.inputs if x.producer is not None)
     return order
 
 
