@@ -29,7 +29,7 @@ def act_gelu_exact_identity : Prop :=
 /-- ReLU as executed (`Ops.relu`: max(x, 0); `torch_ops.act(x, 'relu')`). It is positively homogeneous, relu(c z) = c relu(z) for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). Its Gaussian second moment is decided by the verified core (`Core/Moment.lean`).
     Used by: rules.forward (act, relu: output scale = input scale).
     Read by (generated): primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): defn.queries.instruction, defn.rules._activation, primitives.act.range_claims. -/
+    Mentioned, not read, by (generated): activations.Activation.__post_init__, defn.queries.instruction, defn.rules._activation, primitives.act.range_claims. -/
 def act_relu_forward_identity : Prop :=
   ∀ (c z : ℝ) (hd_nonnegative_rescaling : 0 ≤ c), Ops.relu (c * z) = c * Ops.relu z
 
@@ -37,16 +37,19 @@ def act_relu_forward_identity : Prop :=
 def act_relu_forward_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N → (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
-/-- tanh, SiLU, exact GELU, ReLU6 and hardswish as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`; `Ops.relu6` = min(max(x, 0), 6); `Ops.hardswish` = x min(max(x + 3, 0), 6) / 6). Per entry, deterministic: |tanh z| <= |z|, |tanh z| <= 1, |tanh z| >= |z| / (1 + |z|); |silu z| <= |z|, |silu z| >= |z| / (1 + exp|z|); |gelu z| <= |z|, |gelu z| >= |z| Phi(-|z|); |relu6 z| <= |z|, |relu6 z| <= 6; |hardswish z| <= |z|, |hardswish z| >= |z| (1/2 - |z| / 6). Hence for a vector with every entry bounded by R: ms(x) / (1 + R)^2 <= ms(tanh x) <= min(ms(x), 1), ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x), Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x), ms(relu6 x) <= ms(x) and ms(hardswish x) <= ms(x), with (1/2 - R/6)^2 ms(x) <= ms(hardswish x) when R <= 3 (ms = mean square). relu6 has no deterministic lower bound (it is 0 on z <= 0, so an all-negative input gives 0), nor has hardswish for R >= 3 (0 on z <= -3): for them the rule's [x] is an upper bound only. So for an O(1)-bounded input the output's scale is at most the input's (exponent x: the rule's [x]), up to constants both ways for tanh, silu and gelu; for a large input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT requirement). The two-sided bounds need |x_i| <= R for every entry; a Gaussian input has unbounded entries, which this claim does not cover (it needs a tail bound; for a Gaussian input see act_silu_lower / act_gelu_lower / act_relu6_lower / act_hardswish_lower).
-    Used by: rules.forward (act: tanh, silu, gelu, relu6, hardswish; the BOUNDED_INPUT requirement that the input be O(1)).
+/-- tanh, SiLU, exact GELU, ReLU6 and hardswish as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`; `Ops.relu6` = min(max(x, 0), 6); `Ops.hardswish` = x min(max(x + 3, 0), 6) / 6), tanh-approximated GELU (`Ops.geluTanh`) and sin (`Ops.Scalar.sin`). Per entry, deterministic: |tanh z| <= |z|, |tanh z| <= 1, |tanh z| >= |z| / (1 + |z|); |silu z| <= |z|, |silu z| >= |z| / (1 + exp|z|); |gelu z| <= |z|, |gelu z| >= |z| Phi(-|z|); |relu6 z| <= |z|, |relu6 z| <= 6; |hardswish z| <= |z|, |hardswish z| >= |z| (1/2 - |z| / 6); |gelu_tanh z| <= |z|; |sin z| <= |z|. Hence for a vector with every entry bounded by R: ms(x) / (1 + R)^2 <= ms(tanh x) <= min(ms(x), 1), ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x), Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x), ms(relu6 x) <= ms(x) and ms(hardswish x) <= ms(x), with (1/2 - R/6)^2 ms(x) <= ms(hardswish x) when R <= 3 (ms = mean square); ms(gelu_tanh x) <= ms(x) and ms(sin x) <= ms(x) for every x (their lower sides: act_gelu_tanh_lower, act_sin_lower). relu6 has no deterministic lower bound (it is 0 on z <= 0, so an all-negative input gives 0), nor has hardswish for R >= 3 (0 on z <= -3): for them the rule's [x] is an upper bound only. So for an O(1)-bounded input the output's scale is at most the input's (exponent x: the rule's [x]), up to constants both ways for tanh, silu and gelu; for a large input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT requirement). The two-sided bounds need |x_i| <= R for every entry; a Gaussian input has unbounded entries, which this claim does not cover (it needs a tail bound; for a Gaussian input see act_silu_lower / act_gelu_lower / act_relu6_lower / act_hardswish_lower).
+    Used by: rules.forward (act: tanh, silu, gelu, relu6, hardswish, gelu_tanh, sin; the BOUNDED_INPUT requirement that the input be O(1)).
     Read by (generated): primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
+    Mentioned, not read, by (generated): activations.Activation.__post_init__, defn.rules._activation, primitives.act.range_claims. -/
 def act_bounded_forward_identity : Prop :=
   (∀ z : ℝ, |Ops.tanhAct z| ≤ |z| ∧ |Ops.tanhAct z| ≤ 1 ∧ |z| / (1 + |z|) ≤ |Ops.tanhAct z|) ∧
     (∀ z : ℝ, |Ops.silu z| ≤ |z| ∧ |z| / (1 + Real.exp |z|) ≤ |Ops.silu z|) ∧
     (∀ z : ℝ, |Ops.gelu z| ≤ |z| ∧ |z| * cdf (gaussianReal 0 1) (-|z|) ≤ |Ops.gelu z|) ∧
     (∀ z : ℝ, |Ops.relu6 z| ≤ |z| ∧ |Ops.relu6 z| ≤ 6) ∧
     (∀ z : ℝ, |Ops.hardswish z| ≤ |z| ∧ |z| * (1 / 2 - |z| / 6) ≤ |Ops.hardswish z|) ∧
+    (∀ z : ℝ, |Ops.geluTanh z| ≤ |z| ∧ |Ops.Scalar.sin z| ≤ |z|) ∧
+    (∀ (n : ℕ) (x : Fin n → ℝ), Ops.meanSquare n (fun i => Ops.geluTanh (x i)) ≤ Ops.meanSquare n x ∧
+      Ops.meanSquare n (fun i => Ops.Scalar.sin (x i)) ≤ Ops.meanSquare n x) ∧
     ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
       Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ Ops.meanSquare n x ∧
       Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ 1 ∧
@@ -67,7 +70,7 @@ def act_bounded_forward_scaling : Prop :=
 /-- The sigmoid as executed (`Ops.sigmoid`: 1 / (1 + exp(-x))) is strictly between 0 and 1 and, per entry, sigmoid(z) >= 1 / (1 + exp|z|); so for a vector with every entry bounded by R (and n > 0): 1 / (1 + exp R)^2 <= ms(sigmoid x) <= 1. From the mean square alone (what the rule reads: an input of exponent <= 0 has ms(x) <= M): at most n M / (2M + 1) < n / 2 entries have x_i^2 > 2M + 1 (Markov), so ms(sigmoid x) >= (1 / (1 + exp sqrt(2M + 1)))^2 / 2. The output's scale is therefore Theta(1) (exponent 0) for every O(1) input: sigmoid(0) = 1/2, it does NOT shrink with a small input (the forward rule reads this exponent 0; for the change dsigmoid ~ dx / 4 the delta rule's [dx] is right). Deterministic.
     Used by: primitives.act.Act.rule_set (the forward rule of sigmoid, `Activation.forward_claim`).
     Read by (generated): primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
+    Mentioned, not read, by (generated): activations.Activation.__post_init__, defn.rules._activation, primitives.act.range_claims. -/
 def act_sigmoid_forward_identity : Prop :=
   (∀ z : ℝ, 0 < Ops.sigmoid z ∧ Ops.sigmoid z < 1 ∧ 1 / (1 + Real.exp |z|) ≤ Ops.sigmoid z) ∧
     (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
@@ -83,7 +86,7 @@ def act_sigmoid_forward_scaling : Prop :=
 /-- Hard-sigmoid as executed (`Ops.hardSigmoid`) is clamp(x / 6 + 1/2, 0, 1): per entry 0 <= hardsigmoid(z) <= 1, so the output's mean square is at most 1 whatever the input's law (the forward rule's exponent 0 as an upper bound, deterministic), and its value at zero is 1/2. Under any symmetric input law (z =d -z; the Gaussian N(0, v) among them) pairing z with -z gives 1/4 <= E[hardsigmoid(z)^2] <= 1 (h(z) + h(-z) = 1, so h(z)^2 + h(-z)^2 >= 1/2). Thus even the degenerate shrinking-input witness z = 0 has second moment 1/4, so under a symmetric law the forward exponent is zero; there is no deterministic lower bound (entries <= -3 give 0).
     Used by: rules.forward (act, hardsigmoid: a nonzero bounded output has exponent zero); the symmetric-law lower bound is the per-entry step of the 'symmetric activation input' reading, discharged where `measurable.symmetric_input` certifies the input.
     Read by (generated): primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
+    Mentioned, not read, by (generated): activations.Activation.__post_init__, defn.rules._activation, primitives.act.range_claims. -/
 def act_hardsigmoid_forward_identity : Prop :=
   (∀ z : ℝ, 0 ≤ Ops.hardSigmoid z ∧ Ops.hardSigmoid z ≤ 1) ∧
     Ops.hardSigmoid (0 : ℝ) = 1 / 2 ∧
@@ -98,7 +101,7 @@ def act_hardsigmoid_forward_scaling : Prop :=
 /-- abs as executed (`Ops.absAct` = |x|; `torch_ops.act(x, 'abs')`). It is positively homogeneous, |c z| = c |z| for c >= 0, so scaling the input by N^x scales the output by exactly the same factor whatever the input's distribution: exponent x (deterministic). And |z|^2 = z^2 for every z, so ms(|x|) = ms(x) for every input (deterministic). Its Gaussian second moment is decided by the verified core (`Core/Moment.lean`).
     Used by: rules.forward (act, abs: output scale = input scale).
     Read by (generated): primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): defn.queries.instruction, defn.rules._activation, primitives.act.range_claims. -/
+    Mentioned, not read, by (generated): activations.Activation.__post_init__, defn.queries.instruction, defn.rules._activation, primitives.act.range_claims. -/
 def act_abs_forward_identity : Prop :=
   (∀ (c z : ℝ) (hd_nonnegative_rescaling : 0 ≤ c), Ops.absAct (c * z) = c * Ops.absAct z) ∧
     ∀ z : ℝ, Ops.absAct z ^ 2 = z ^ 2
@@ -110,7 +113,7 @@ def act_abs_forward_scaling : Prop :=
 /-- Leaky ReLU at negative slope s as executed (`Ops.leakyRelu s`: x for x > 0, x s else; F.leaky_relu). For every s (one statement for the family): (1) it is positively homogeneous, phi(c z) = c phi(z) for c >= 0, so an input N^x u (u's law fixed) gives the output N^x phi(u); (2) for 0 <= s <= 1: s^2 z^2 <= phi(z)^2 <= z^2 for every z, so s^2 ms(x) <= ms(phi(x)) <= ms(x) for every input whatever its distribution: exponent x, attained within s^2 when s > 0 (deterministic; at s = 0 only the upper bound, relu's lower one needs the input's law). Its Gaussian second moment is decided by the verified core (`Core/Moment.lean`).
     Used by: rules.forward (act, leaky_relu: output scale = input scale), at every negative slope s the engine runs (activations.Parameter).
     Read by (generated): primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
+    Mentioned, not read, by (generated): activations.Activation.__post_init__, defn.rules._activation, primitives.act.range_claims. -/
 def act_leaky_relu_forward_identity : Prop :=
   (∀ s : ℝ, ∀ (c z : ℝ) (hd_nonnegative_rescaling : 0 ≤ c), Ops.leakyRelu s (c * z) = c * Ops.leakyRelu s z) ∧
     ∀ (s : ℝ) (hf_leaky_slope : 0 ≤ s)
@@ -123,7 +126,7 @@ def act_leaky_relu_forward_scaling : Prop :=
 /-- exp as executed (`Ops.Scalar.exp` = Real.exp; torch.exp) is positive with exp 0 = 1 and, per entry, e^-R <= exp z <= e^R for |z| <= R; so for a vector with every entry bounded by R (n > 0): e^(-2R) <= ms(exp x) <= e^(2R). On a bounded input range (`assumptions.bounded_input_range`, the BOUNDED_INPUT requirement) the output's scale is therefore O(1), exponent 0, also for a shrinking input (exp x -> 1). Deterministic.
     Used by: rules.forward (act, exp: a nonzero output on a bounded input range has exponent zero).
     Read by (generated): primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
+    Mentioned, not read, by (generated): activations.Activation.__post_init__, defn.rules._activation, primitives.act.range_claims. -/
 def act_exp_forward_identity : Prop :=
   Ops.Scalar.exp (0 : ℝ) = 1 ∧ (∀ z : ℝ, 0 < Ops.Scalar.exp z) ∧
     ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n), (∀ i, |x i| ≤ R) →
@@ -268,7 +271,7 @@ def act_exp_nonpositive_backward_scaling : Prop :=
 /-- sqrt as executed (`Ops.sqrtAct`: torch.sqrt) squares back to its nonnegative input, so ms(sqrt x) = mean(x); for a vector with every entry at least m > 0 (n > 0): m <= ms(sqrt x) and ms(sqrt x)^2 = mean(x)^2 <= ms(x). On an O(1) input floored at a positive constant (`assumptions.positive_input_floor`, the BOUNDED_INPUT requirement) the output's scale is therefore O(1), exponent 0. Deterministic.
     Used by: rules.forward (act, sqrt: a nonzero output of an input floored at m > 0 has exponent zero).
     Read by (generated): primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
+    Mentioned, not read, by (generated): activations.Activation.__post_init__, defn.rules._activation, primitives.act.range_claims. -/
 def act_sqrt_forward_identity : Prop :=
   (∀ (z : ℝ) (hf_positive_input_floor : 0 ≤ z), Ops.sqrtAct z ^ 2 = z) ∧
     ∀ (n : ℕ) (m : ℝ) (x : Fin n → ℝ) (hr_at_least_one_term : 0 < n)
@@ -706,7 +709,7 @@ def broadcast_backward_sum_scaling : Prop :=
     (N ^ k) ^ 2 * (N ^ μ) ^ 2 + N ^ k * (N ^ σ) ^ 2
       = (N ^ ((1 : ℝ) * k + (1 : ℝ) * μ)) ^ 2 + (N ^ (((1 : ℝ) / 2) * k + (1 : ℝ) * σ)) ^ 2
 
-/-- The gradient of a gain vector broadcast over K rows (`Ops.gainVjpW dy x j = sum_c dy_cj x_cj`) for incoming gradient entries dy_c = m + xi_c (xi_c mean zero, of finite second moment s_c^2 = E[xi_c^2], pairwise uncorrelated: E[xi_c xi_c'] = 0 for c != c'; independence implies this, `gain_param_gradient_identity_of_indep`, but is not needed) and fixed x: E[(sum_c x_c (m + xi_c))^2] = (sum_c x_c)^2 m^2 + sum_c x_c^2 s_c^2; for a common s_c = s, (sum_c x_c)^2 m^2 + (sum_c x_c^2) s^2 (`gain_param_gradient_identity_equal_moments`). The exponent reading takes the s_c at one scale N^noise; if they differ it is an upper bound with s^2 the largest s_c^2. With K = N^copies entries x_c of scale N^x that do not cancel in sum_c x_c (e.g. one sign, or a common part): exponent max(copies + x + mean, copies/2 + x + noise); for entries x_c of random sign (sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate.
+/-- The gradient of a gain vector broadcast over K rows (`Ops.gainVjpW dy x j = sum_c dy_cj x_cj`) for incoming gradient entries dy_c = m + xi_c (xi_c mean zero, of finite second moment s_c^2 = E[xi_c^2], pairwise uncorrelated: E[xi_c xi_c'] = 0 for c != c'; independence implies this, `gain_param_gradient_identity_of_indep`, but is not needed) and fixed x: E[(sum_c x_c (m + xi_c))^2] = (sum_c x_c)^2 m^2 + sum_c x_c^2 s_c^2; for a common s_c = s, (sum_c x_c)^2 m^2 + (sum_c x_c^2) s^2 (`gain_param_gradient_identity_equal_moments`). The exponent reading takes the s_c at one scale N^noise; if they differ it is an upper bound with s^2 the largest s_c^2. With K = N^copies entries x_c of scale N^x that do not cancel in sum_c x_c (e.g. one sign, or a common part): exponent max(copies + x + mean, copies/2 + x + noise); for entries x_c of random sign (sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate. The engine's x is random: the identity then needs the products x_c xi_c uncorrelated, which gradient independence (xi independent of x) gives and this statement does not prove.
     Used by: rules.param_activation (gain, lerp weight, normalized-residual step).
     Read by (generated): primitives.norm.Norm.rule_set.param_activation, primitives.gain.Gain.rule_set.param_activation, primitives.lerp.Lerp.rule_set.param_activation, primitives.residual.Residual.rule_set.param_activation. -/
 def gain_param_gradient_identity : Prop :=

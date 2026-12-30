@@ -121,6 +121,7 @@ BRIDGES = {
     'norm_sign_equivariant': 'undeclared',
     'normalized_residual_backward': 'one-sided',
     'normalized_residual_forward': 'rule',
+    'normalized_residual_stream_backward': 'conditional',
     'normalized_update_operator': 'rule',
     'orthogonal_damping': 'rule',
     'orthogonal_full_rank_rms': 'rule',

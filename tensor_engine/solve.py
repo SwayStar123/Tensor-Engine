@@ -3061,12 +3061,12 @@ def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> b
 
 def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized, decided: frozenset = frozenset(),
                       placed: dict[int, list[Stated]] | None = None) -> dict[str, tuple[Stated, ...]]:
-    """Per trainable parameter, the premises under the rows its rule reads (`rests_on` at the training gradient scale, a
+    """Per parameter, the premises under the rows its rule reads (`rests_on` at the training gradient scale, a
     superset of the init one's reads, ``gradient_sized`` its changes reading their parameters' gradients): its uses'
-    forward and change rows and its gradient row, and the premises on the change rows its uses feed (where its change
-    is attained; their closure is the other steps', not its own). On the rows: the regimes each row's rule logs, each
-    charged entry's reading (`InitStructure.charged`), only where its op's rule reads it if its rules gate it on a
-    count (`_count_gated`), and each reading an op's certificates leave undischarged (`measurable.stated`) on the rows
+    forward rows (its init and multiplier) and, trainable, their change rows and its gradient row, and the premises on
+    the change rows its uses feed (where its change is attained; their closure is the other steps', not its own). On
+    the rows: the regimes each row's rule logs, each charged entry's reading (`InitStructure.charged`), only where its
+    op's rule reads it if its rules gate it on a count (`_count_gated`), and each reading an op's certificates leave undischarged (`measurable.stated`) on the rows
     whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's declared scope, marked
     `BROAD_PREMISE_EXPORT`), except those the derivation decided at that op (``decided``: (id(op), premise) pairs).
     ``placed``: filled with the derived premises (`claims.rests.DERIVED`) each op's rows logged, by id(op).
@@ -3075,10 +3075,12 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized, d
     found = {}
     for name, p in d.graph.params.items():
         uses = [op.output for op in d.graph.ops if op.param is p]
-        fed = downstream(d.graph, uses)
-        rows = [(quantity, t.name) for t in uses for quantity in ("forward", "delta")] + [("param", name)]
-        crossed = (own.get(("delta", t.name), ()) for t in fed)
-        if p.trainable and (premises := _union(*(closure.get(row, ()) for row in rows), *crossed)):
+        rows = [("forward", t.name) for t in uses]
+        crossed = ()
+        if p.trainable:
+            rows += [("delta", t.name) for t in uses] + [("param", name)]
+            crossed = (own.get(("delta", t.name), ()) for t in downstream(d.graph, uses))
+        if premises := _union(*(closure.get(row, ()) for row in rows), *crossed):
             found[name] = tuple(sorted(premises, key=lambda s: s.name))    # canonical: no op order leaks in
     return found
 
@@ -3119,8 +3121,9 @@ def _row_premises(d: Derivation, structure: InitStructure, gradient_sized, decid
     held = {id(op): measurable.discharged(op, facts) for op in d.graph.ops}
     outputs = {id(op): op.output.name for op in d.graph.ops}
     for (at, row), regimes in logging.items():
-        logged = tuple(r for r in regimes.values()
-                       if r.name not in HELD_KINDS and (at, r) not in decided and r not in held.get(at, ()))
+        # certificates are facts of the init forward pass: they discharge forward rows only
+        logged = tuple(r for r in regimes.values() if r.name not in HELD_KINDS and (at, r) not in decided
+                       and not (row[0] == "forward" and r in held.get(at, ())))
         own[row] = _union(own.get(row, ()), logged)
         if placed is not None:
             placed.setdefault(at, []).extend(r for r in logged if r.name in premises_table.DERIVED
@@ -5362,6 +5365,9 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
     with _certifying(), scoped(init):     # every step reading the zero set: its own (`provenance.zero_set`)
         derivation = _derive(graph, assumptions, init_independent_of, init, limits=limits)
         derivation.source, derivation.unreached, derivation.unstepped = full, unreached, unstepped
+        # the graph the solve reads drops these parameters: every coefficient rests on their verdicts
+        verdicts = tuple(s for why in unstepped.values() for s in why)
+        derivation.stated = tuple(dict.fromkeys(derivation.stated + verdicts))
         for name in (n for n, why in invariant.items() if not why):     # cut by the structure alone: nothing stated
             decide(derivation, GRADIENT_CUT_PARAMETER, Decision.DERIVED,
                    f"{name}: every gradient path is cut by the graph's structure (`onset.gradient_cut`)")
@@ -7820,8 +7826,10 @@ class _EvalContext(_Channels):
                 yield
             self.claim_reads[kept_as or quantity, op.output.name] = reads
             if logged:
-                # Discharge at this read, before the row and the whole sweep collect its premises.
-                if moments := {r.name for _, r in logged if r.name in premises_table.MOMENTS}:
+                # Discharge a forward read, before the row and the whole sweep collect its premises: the moment
+                # facts are of the init forward pass.
+                if quantity == "forward" and (moments := {r.name for _, r in logged
+                                                           if r.name in premises_table.MOMENTS}):
                     fact = measurable.analyse(self.graph).moments.get(op.output.name)
                     if fact in moments:
                         self.moment_decisions.add((fact, op.output.name))

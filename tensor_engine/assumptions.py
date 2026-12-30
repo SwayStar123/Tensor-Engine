@@ -2621,7 +2621,7 @@ ATTAINED_SCAN_GRADIENT = Stated(
     "attained scan gradient",
     "A delta rule's key, write-strength and decay gradients reach the larger of their write- and erasure-path "
     "readings up to a constant, uniformly along the ray (claims.delta_rule_backward_key / _beta / _decay bound "
-    "them above by sqrt(2) times it): each path's pairing of the state gradient with the state, key and value over "
+    "them above by 2 times it): each path's pairing of the state gradient with the state, key and value over "
     "the key and value channels does not cancel below its read channel sums, and with erasure the two paths do not "
     "cancel each other (write/erasure path noncancellation). Likewise a key's or write strength's change through the "
     "state reaches the larger of its two paths' readings up to a constant (no cancellation between them).",
@@ -3336,10 +3336,10 @@ UNCORRELATED_OWN_CHANGES = Stated(
 NORMALIZER_EPS = Stated(
     "normaliser eps",
     "a constant eps > 0 in w = s / (S + eps), S the selected scores' sum: the exponents read S + eps = Theta(S), which "
-    "holds while S does not vanish (a selected mass shrinking on some ray is refused, `defn.selection.upstream`). No "
-    "rule reads the eps-free weights' exact identities: their invariance under a scale of the scores, the constant "
-    "weight of one selected member, the centred change (`selected-mean centering`); with eps far below S these hold "
-    "up to eps / S, which the exponents do not see")
+    "holds while S does not vanish (a selected mass shrinking on some ray is refused, `defn.selection.upstream`). The "
+    "eps-free weights' exact identities (their invariance under a scale of the scores, the constant weight of one "
+    "selected member, the centred change the weights' change reads: `selected-mean centering`) hold up to eps / S, "
+    "which the exponents do not see")
 
 
 SELECTION_BIAS = Stated(

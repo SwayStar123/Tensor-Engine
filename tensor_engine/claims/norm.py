@@ -10,7 +10,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proof
 `formal/TensorEngine/Proofs/Norm.lean`."""
 from __future__ import annotations
 
-from ..assumptions import NONZERO_NORM_ROWS
+from ..assumptions import NONZERO_NORM_ROWS, NORMALIZED_STREAM_TRANSPORT
 from .core import Bounds, F, Claim, claim_exports
 
 AREA = "Norm"
@@ -376,10 +376,40 @@ NORMALIZED_RESIDUAL_BACKWARD = Claim(
 """,
 )
 
+_MIX = "Ops.normResidualMix factor step x br"
+
+NORMALIZED_RESIDUAL_STREAM_BACKWARD = Claim(
+    name="normalized_residual_stream_backward",
+    bounds=Bounds.UPPER,
+    rests=(NORMALIZED_STREAM_TRANSPORT,),
+    used_by="rules.backward (residual, normalized: the stream's gradient [g])",
+    statement=("The stream's backward map of the nGPT residual as executed (`Ops.normResidualVjpX`: dx_i = u_i (1 - "
+               "c_i), u = `Ops.rmsnormVjp eps dy h` at the pre-norm mix h = x + c (branch - x), c_i = factor step_i; "
+               "`normalized_residual_backward` proves it the vector-Jacobian product). With (1 - c_i)^2 <= hi, "
+               "eps >= 0 and ms(h) >= lo > 0 (the normalised-stream transport premise: every pre-normalisation sum "
+               "has RMS bounded below): ms(dx) <= hi ms(dy) / (ms(h) + eps) <= (hi / lo) ms(dy). So the stream's "
+               "gradient is at most the incoming one's scale (exponent g). An upper bound: dy parallel to h gives "
+               "dx = 0, and without the premise a branch cancelling the stream (ms(h) -> 0) makes it unbounded."),
+    terms=((("g", F(1)),),),
+    lean_identity=f"""
+∀ (n : ℕ) (eps factor lo hi : ℝ) (step x br dy : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
+  ∀ (hf_residual_epsilon : 0 ≤ eps),
+  ∀ (hp_normalised_stream_transport : 0 < lo ∧ lo ≤ Ops.meanSquare n ({_MIX})),
+  ∀ (hd_entry_envelope : ∀ i, (1 - factor * step i) ^ 2 ≤ hi),
+  Ops.meanSquare n (Ops.normResidualVjpX eps factor step x br dy)
+      ≤ hi * (Ops.meanSquare n dy / (Ops.meanSquare n ({_MIX}) + eps)) ∧
+    Ops.meanSquare n (Ops.normResidualVjpX eps factor step x br dy) ≤ hi / lo * Ops.meanSquare n dy
+""",
+    lean_scaling="""
+∀ (N γ : ℝ), 0 < N →
+  (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
+""",
+)
+
 CLAIMS = (RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, RMS_NORM_BACKWARD, RMS_NORM_BACKWARD_ADJOINT,
           LAYER_NORM_BACKWARD, LAYER_NORM_BACKWARD_ADJOINT,
           L2_NORM_OUTPUT, L2_NORM_BACKWARD, L2_NORM_BACKWARD_ADJOINT, NORMALIZED_RESIDUAL_FORWARD,
-          NORMALIZED_RESIDUAL_BACKWARD)
+          NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_STREAM_BACKWARD)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()

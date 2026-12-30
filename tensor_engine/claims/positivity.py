@@ -884,9 +884,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # on a nonpositive input (`assumptions.nonpositive_input`): ms(exp x) >= e^(-2 sqrt(2M + 1)) / 2 by Markov
     ('act', 'forward', 'act_exp_nonpositive_forward', 0, 'exp (nonpositive): 1'): 'lower: act_exp_nonpositive_forward',
     ('act', 'forward', 'act_sqrt_forward', 0, 'sqrt: 1'): 'lower: act_sqrt_forward',       # m on the floor
-    ('act', 'forward', 'passthrough', 0, 'gelu_tanh: x0'): 'lower: act_gelu_tanh_lower',
+    ('act', 'forward', 'act_bounded_forward', 0, 'gelu_tanh: x0'): 'lower: act_gelu_tanh_lower',
+    ('act', 'forward', 'act_bounded_forward', 0, 'sin: x0'): 'lower: act_sin_lower',      # x <= 0 (BOUNDED_INPUT)
     ('act', 'forward', 'passthrough', 0, 'identity: x0'): 'exact',
-    ('act', 'forward', 'passthrough', 0, 'sin: x0'): 'lower: act_sin_lower',              # x <= 0 (BOUNDED_INPUT)
     ('act', 'delta', 'act_lipschitz', 0, 'abs: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'gelu: dx0'): _LIPSCHITZ,
     ('act', 'delta', 'act_lipschitz', 0, 'gelu_tanh: dx0'): _LIPSCHITZ,
@@ -1376,6 +1376,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: the stream's own change plus the blocks' changes: ties with the branch terms can "
          'cancel'),
     ('residual', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
+    ('residual', 'backward', 'normalized_residual_stream_backward', 0, 'in0: g'):
+        ("upper_only: through the stream's RMS norm: an incoming gradient parallel to the pre-norm mix gives a zero "
+         'stream gradient'),
     ('residual', 'backward', 'normalized_residual_backward', 0, 'in1: factor+g+sigma'):
         ("upper_only: through the stream's RMS norm (radial cancellation in training; at init the factor of"
          ' rms_norm_backward_lower_init, or radial_share_bound\'s where u is built from the output)'),

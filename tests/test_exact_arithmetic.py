@@ -326,6 +326,7 @@ def test_a_key_bias_relies_on_its_own_invariance_not_on_a_norm_after_the_softmax
     assert invariant_reliance(_attention(rotated=False, norm_after=True)) == {"b_k": ()}
     d = derive_for(_attention(rotated=False, norm_after=True), ADAM)
     assert parameterize(d, ADAM)["b_k"].assumes == (LOSS_INVARIANT_PARAMETER,)
+    assert LOSS_INVARIANT_PARAMETER in d.stated     # the graph every coefficient is solved on drops b_k on it
 
 
 @pytest.mark.parametrize("key, value, reason", [(True, False, LOSS_INVARIANT_PARAMETER),

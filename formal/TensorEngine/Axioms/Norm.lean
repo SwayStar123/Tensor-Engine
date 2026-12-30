@@ -25,5 +25,7 @@ namespace TensorEngine
 #print axioms normalized_residual_forward_scaling_holds
 #print axioms normalized_residual_backward_identity_holds
 #print axioms normalized_residual_backward_scaling_holds
+#print axioms normalized_residual_stream_backward_identity_holds
+#print axioms normalized_residual_stream_backward_scaling_holds
 
 end TensorEngine

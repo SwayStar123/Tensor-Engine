@@ -281,7 +281,7 @@ def writes(x, b):
                  Cat(x.change, moved, Sum(K, UPDATE, Ref("over_depth"), endpoints)))
 
     def pull(g):
-        yield from x.pull(claim("ADD_BACKWARD", g=g))
+        yield from x.pull(If(NORMALIZED, claim("NORMALIZED_RESIDUAL_STREAM_BACKWARD", g=g), claim("ADD_BACKWARD", g=g)))
         yield from b.pull(If(NORMALIZED, claim("NORMALIZED_RESIDUAL_BACKWARD", g=g, factor=BRANCH_FACTOR),
                              claim("RESIDUAL_BACKWARD", g=g, factor=BRANCH_FACTOR)))
     return Transfer(value, change, pull, parameter=Sum(K, broadcast(MaxOf(endpoints))), stated=_stated)

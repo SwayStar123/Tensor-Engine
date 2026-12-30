@@ -199,4 +199,21 @@ def normalized_residual_backward_scaling : Prop :=
   ∀ (N γ κ : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ κ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ)) ^ 2
 
+/-- The stream's backward map of the nGPT residual as executed (`Ops.normResidualVjpX`: dx_i = u_i (1 - c_i), u = `Ops.rmsnormVjp eps dy h` at the pre-norm mix h = x + c (branch - x), c_i = factor step_i; `normalized_residual_backward` proves it the vector-Jacobian product). With (1 - c_i)^2 <= hi, eps >= 0 and ms(h) >= lo > 0 (the normalised-stream transport premise: every pre-normalisation sum has RMS bounded below): ms(dx) <= hi ms(dy) / (ms(h) + eps) <= (hi / lo) ms(dy). So the stream's gradient is at most the incoming one's scale (exponent g). An upper bound: dy parallel to h gives dx = 0, and without the premise a branch cancelling the stream (ms(h) -> 0) makes it unbounded.
+    Used by: rules.backward (residual, normalized: the stream's gradient [g]).
+    Read by (generated): primitives.residual.Residual.rule_set.backward. -/
+def normalized_residual_stream_backward_identity : Prop :=
+  ∀ (n : ℕ) (eps factor lo hi : ℝ) (step x br dy : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
+    ∀ (hf_residual_epsilon : 0 ≤ eps),
+    ∀ (hp_normalised_stream_transport : 0 < lo ∧ lo ≤ Ops.meanSquare n (Ops.normResidualMix factor step x br)),
+    ∀ (hd_entry_envelope : ∀ i, (1 - factor * step i) ^ 2 ≤ hi),
+    Ops.meanSquare n (Ops.normResidualVjpX eps factor step x br dy)
+        ≤ hi * (Ops.meanSquare n dy / (Ops.meanSquare n (Ops.normResidualMix factor step x br) + eps)) ∧
+      Ops.meanSquare n (Ops.normResidualVjpX eps factor step x br dy) ≤ hi / lo * Ops.meanSquare n dy
+
+/-- Exponent reading of `normalized_residual_stream_backward_identity` (coefficients generated from the engine). -/
+def normalized_residual_stream_backward_scaling : Prop :=
+  ∀ (N γ : ℝ), 0 < N →
+    (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
+
 end TensorEngine

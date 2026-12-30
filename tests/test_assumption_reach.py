@@ -774,3 +774,34 @@ def test_a_check_that_raises_is_never_confirmed(monkeypatch):
     monkeypatch.setattr(validate, "floor_branch", broken)
     with pytest.raises(RuntimeError, match="failed to run"):
         _assessed()
+
+
+def test_a_frozen_weight_rests_on_the_premises_of_its_forward_rows():
+    """A frozen hidden matrix's init and multiplier are solved on its use's forward row: its rule (and the export's
+    rests_on, `Rule.assumes`) carries that row's premises, here the init draws' law."""
+    from tensor_engine.assumptions import GAUSSIAN_INIT_DRAWS
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h0")
+    h = g.act(g.linear(h, n, "W_h1"), "tanh", name="h1")
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
+    g.freeze("W_h1")
+    d = derive_for(g, ADAM)
+    assert GAUSSIAN_INIT_DRAWS in parameterize(d, ADAM)["W_h1"].assumes
+
+
+def test_a_certificate_discharges_a_reading_on_forward_rows_only(monkeypatch):
+    """`measurable` certificates are facts of the init forward pass: one an op holds for a reading leaves that reading
+    on the op's gradient rows (here W_out's backward to h1)."""
+    from tensor_engine import measurable, solve
+    from tensor_engine.provenance import scoped, zero_set
+    d = derive_for(GRAPHS["mlp2_relu"](), ADAM)
+    trained = replace(d.assumptions, gradient_scale=solve.GradientScale.TRAINING)
+    (op, reading), = {(op, r) for op in d.graph.ops for (at, row), regimes in solve._op_rows_logging(d, trained).items()
+                      if at == id(op) and op.output.name == "W_out" and row == ("grad", "h1")
+                      for r in regimes.values() if r.name == "trained random backward independence"}
+    monkeypatch.setattr(measurable, "discharged", lambda o, facts: {reading} if o is op else set())
+    with scoped(zero_set(d)):
+        zero = {p for p, s in d.scales.items() if s.sigma is None}
+        own, _ = solve._row_premises(d, solve._init_structure(d.graph, zero, d.assumptions), d.gradient_sized)
+    assert reading in own[("grad", "h1")]

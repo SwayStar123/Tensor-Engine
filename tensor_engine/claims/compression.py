@@ -239,8 +239,9 @@ KEYMASK_HIDDEN_DIAGONAL = Claim(
                "E[S_qk^2] = E[S_qq] E[S_kk] / d; (3) one id, E W^4 = mu4: E[S_qk^2] = factor^2 m^4 (d mu4 + d (d - 1) "
                "sigma^4) = factor^2 m^4 d^2 sigma^4 (1 + (kappa - 1) / d), kappa = mu4 / sigma^4. Stated, not proved "
                "(provenance.GRAM_ACROSS_POSITIONS): the pair-averaged P the engine reads, Theta(1) for a dense "
-               "input's Gram, Theta(pi + 1/d) for ids colliding with chance pi. Upper side: Cauchy-Schwarz "
-               "(contract_self_diagonal). Exponent reading x + overlap (`overlap.gram`), a lower bound, exact for a "
+               "input's Gram, Theta(pi + 1/d) for ids colliding with chance pi. Cauchy-Schwarz "
+               "(contract_self_diagonal) bounds the diagonal by x only, not x + overlap. Exponent reading x + overlap "
+               "(`overlap.gram`), a lower bound, exact for a "
                "lookup; the Lean scaling is only N^x N^o = N^(x + o)."),
     terms=((("x", F(1)), ("overlap", F(1))),),
     lean_identity=f"""
