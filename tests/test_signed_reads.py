@@ -792,14 +792,19 @@ def test_sizing_eps_also_reports_the_other_scales_join():
     from tensor_engine import Assumptions, Graph
 
     g = Graph()
-    d = g.dim("d", base_size=3)
-    h = g.linear(g.input("x", g.dim("n", base_size=8, width=1), encoding="dense"), d, "W")
-    g.loss(g.add(h, g.linear(h, d, "main", zero_init=True)), MSE)
+    d, n = g.dim("d", base_size=3), g.dim("n", base_size=8, width=1)
+    x = g.input("x", d, encoding="dense")
+    h = g.linear(x, n, "W")
+    gate = g.linear(x, n, "gate")
+    joined = g.add(g.act(h, "relu"), g.mul(h, gate))
+    g.loss(g.linear(joined, d, "out"), MSE)
     init = Assumptions(gradient_scale="init")
 
     def conditional(result):
         return any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in result.param_stated["W"])
 
-    # At init only the direct copy reads W. Adam also sizes eps at the grown gradient.
-    assert not conditional(derive(g, init))
-    assert conditional(derive(g, init, optimizer=ADAM))
+    # At init the relu pullback dominates. At the grown gate's scale the two contributions tie.
+    plain = derive(g, init, init={"gate": Mono.of(width=-2)})
+    sized = derive(g, init, init={"gate": Mono.of(width=-2)}, optimizer=ADAM)
+    assert not conditional(plain)
+    assert sized.params["W"].eps_gradient == Mono.of(width=-1) and conditional(sized)
