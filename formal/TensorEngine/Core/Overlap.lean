@@ -209,10 +209,11 @@ def maxCollision : List Exp → Option (Option Exp)
 
 /-- The exponent of P^1/2 of H's Gram across positions. -/
 def gram (a : Analysis) (ops : List Op) (cs : List Carry) (s : Shared) : Option Exp :=
+  if !a.valid then none else
   match lookupsAt a ops cs s.input with
   | some ls => (maxCollision (ls.filterMap (·.1))).bind (lookupGram · s.over)
   | none => match source ops cs ops.length s.input with
-    | some x => if a.valid && fixedInput ops x then some Exp.one else none
+    | some x => if fixedInput ops x then some Exp.one else none
     | none => none
 
 /-- The shared lookups' largest collision chance (none: not lookups, or never). -/

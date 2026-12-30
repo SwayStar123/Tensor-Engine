@@ -670,7 +670,7 @@ def _filter_report(clocks, betas, filt):
 @dataclass(frozen=True)
 class StepBound:
     """Whether a step's numerator is bounded by its denominator: (sum_k a_k x_k)^2 <= constant sum_k b_k x_k^2 for every
-    history. ``verdict``: ``bounded`` (with ``constant``), ``unsupported`` (a_lag != 0 = b_lag), ``growing`` (``ratios``:
+    history. ``verdict``: ``bounded`` (with ``constant``), ``unsupported`` (a_lag != 0 = b_lag, some b_j > 0), ``growing`` (``ratios``:
     a numerator ratio r and the denominator's rho with r^2 >= rho), ``undecided``, ``pole`` or ``unavailable`` (no
     compiled core)."""
     verdict: str

@@ -156,7 +156,7 @@ lemma canonical_ok (t : Valued) (ht : t.evaluable) {n : Nat} (hn : n < t.term.no
     · contradiction
 
 /-- Equal values and VJPs at every environment, whose parameter leaf, if any, is node 0 of both
-    wires: the one weight they read. -/
+    wires. That node 0 is the same weight in both is the caller's premise (`reads._wire`). -/
 theorem equivalent_sound {a b : Valued} (h : equivalent a b = true)
     (ha : a.evaluable) (hb : b.evaluable) (env : Env ℝ) :
     (∀ n, n < a.term.nodes.size → paramLeaf a n → n = 0) ∧

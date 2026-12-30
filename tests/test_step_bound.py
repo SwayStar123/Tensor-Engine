@@ -36,9 +36,11 @@ def test_a_memoryless_second_moment_cannot_support_a_first_moment_with_memory():
     assert adam(0.9, 0.0) == core.StepBound("unsupported", lag=1)
 
 
-def test_a_second_moment_skipping_lag_zero_gets_no_unsupported_verdict():
-    """`stepBound_unsupported_unbounded` needs b_0 > 0, which a lag-0 support failure lacks: undecided, no refusal."""
-    assert core.step_bound((0.9, 0.99), Filter.ema(B1), Filter((0.0, 1.0))).verdict == "undecided"
+def test_an_unsupported_verdict_needs_a_supported_lag():
+    """`stepBound_unsupported_unbounded` holds the history at unit scale on a lag the denominator weighs: a delayed
+    second moment is refused, an all-zero one is undecided."""
+    assert core.step_bound((0.9, 0.99), Filter.ema(B1), Filter((0.0, 1.0))) == core.StepBound("unsupported", lag=0)
+    assert core.step_bound((0.9, 0.99), Filter.ema(B1), Filter((0.0,))).verdict == "undecided"
 
 
 def test_memoryless_filters_give_the_unit_constant():
