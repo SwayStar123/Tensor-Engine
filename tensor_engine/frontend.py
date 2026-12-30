@@ -3544,17 +3544,15 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                 else:
                     setattr(m, target, value)
                 node.target = target
-        with _state_restored(m):
-            gm = grad_modes_as_detach(fx.GraphModule(m, exported.graph), inputs)
-        gm = narrows_as_slices(stacks_as_cat(gm))
-        gm.meta[EXTENT_GUARDS] = tuple(code for guard in guards if guard.code_list and
-                                       str(guard.source).endswith("SHAPE_ENV") for code in guard.code_list)
-        return gm
-    except FrontendError:
-        raise
+        gm = narrows_as_slices(stacks_as_cat(fx.GraphModule(m, exported.graph)))
     except Exception as reconstruction_error:
         raise FrontendError(f"torch.export graph reconstruction failed: {reconstruction_error}") \
             from reconstruction_error
+    with _state_restored(m):
+        gm = grad_modes_as_detach(gm, inputs)
+    gm.meta[EXTENT_GUARDS] = tuple(code for guard in guards if guard.code_list and
+                                   str(guard.source).endswith("SHAPE_ENV") for code in guard.code_list)
+    return gm
 
 
 EXTENT_GUARDS = "tensor_engine_extent_guards"     # an exported graph's ``meta`` key: Dynamo's shape guards (code)

@@ -22,7 +22,7 @@ from tests.plants import Plant, calls
 from tests.test_codegen import FrozenHidden, MappedGain, mapped_setup
 from tests.test_embedding_max_norm import TOKENS as TABLE_TOKENS, Table, _trace as _table_trace
 from tests.test_frontend import SCENARIOS, MaybeUnused, _tabled
-from tests.test_frontend_refusals import TOKENS, _Stacked
+from tests.test_frontend_refusals import TOKENS, _Branched, _Stacked
 from tests.test_frontend_postnorm import (DECLARED, Early, GatedBlock, LaterGated, MixedStream, PostNorm, TupleStack,
                                          example as postnorm_example, stack)
 from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedNorms
@@ -136,6 +136,10 @@ class _ZeroBranch(nn.Module):
 
 def _zero_branch(stop=None):
     return trace(lambda width: _ZeroBranch(width, stop), lambda m: (torch.randn(8, 16),), (16, 32), {"x": "BF"})
+
+
+def _exported(written=False):
+    return trace(lambda width: _Branched(width, written), TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
 
 
 GRAPH_CHECK_FAULTS = (_doubled_executor, lambda: _mlp("lock"), lambda: _mlp("integer parameter"),
@@ -494,6 +498,8 @@ PLANTS = {
     "tensor_engine.frontend:_check_graph": tuple(
         Plant(fault=lambda stop=stop: _zero_branch(stop), clean=_zero_branch, raises=FrontendError)
         for stop in ("no_grad", "function")),
+    "tensor_engine.fx_rewrites:grad_modes_as_detach.<locals>.Run.run_node": Plant(
+        lambda: _exported(written=True), _exported, raises=FrontendError),
     "tensor_engine.frontend:_check_graph_at": tuple(Plant(fault=fault, clean=_mlp, raises=FrontendError)
                                                  for fault in GRAPH_CHECK_FAULTS)
     + (Plant(lambda: _graph_checked(torch.zeros(2, 32, dtype=torch.float64)), _graph_checked,
