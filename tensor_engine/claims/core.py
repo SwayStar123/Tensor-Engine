@@ -11,7 +11,7 @@ from functools import lru_cache
 from typing import Any, Callable, Mapping
 
 from ..assumptions import DEPTH_COHERENCE, SUM_TERM_MOMENTS, Premise, Stated
-from ..exponents import ONE, ZERO, Envelope, Mono, cached_hash, exact_key, sweeping
+from ..exponents import ONE, ZERO, Envelope, Mono, cached_hash, exact_key, metered, sweeping
 from . import rests as premises_table
 
 F = Fraction
@@ -755,8 +755,8 @@ def _restricted(by_id: _ById, indices: tuple[int, ...]) -> Claim:
 
 
 # A claim and its inputs by representation (`exact_key`: an `Envelope` compares by value, not by form) determine the
-# terms, so they are shared.
-@lru_cache(maxsize=1 << 16)
+# terms, so they are shared; a hit charges a `search_budget` the steps they took
+@metered(1 << 16)
 def _reading(by_id: _ById, inputs: tuple[tuple[str, Any], ...]) -> tuple[Mono, ...]:
     # `Envelope` has only ``groups``, so ``key[1]`` (an `exact_key`) rebuilds it exactly
     return tuple(_evaluate(by_id.claim, {name: Envelope(key[1]) if type(key) is tuple else key
