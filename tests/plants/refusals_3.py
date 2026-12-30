@@ -1167,7 +1167,7 @@ def _vjp_fault():
 def _state(by: int, unread: bool = False):
     """`solve.state` of the pre-norm stack shifted ``by``; with ``unread``, an earliest layer giving no reading."""
     d = _derived("prenorm_mlp_stack")
-    with mock.patch.object(solve, "_read_earliest", lambda *args: ({}, {}, ("planted",))) if unread else \
+    with mock.patch.object(solve, "_read_earliest", lambda *args, **kwargs: ({}, {}, ("planted",))) if unread else \
             contextlib.nullcontext():
         return solve.state(d, _shifted(d, by), d.assumptions)
 

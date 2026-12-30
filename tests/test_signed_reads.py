@@ -837,7 +837,7 @@ def test_a_damped_tie_requires_a_new_consumer_premise(monkeypatch, raise_gate):
 def test_a_later_update_is_a_consumer_of_an_intermediate_blocks_input(monkeypatch):
     from tensor_engine.assumptions import SGD_PEAK
 
-    monkeypatch.setattr(solve, "gradient_premises", lambda *args: {})
+    monkeypatch.setattr(solve, "gradient_premises", lambda *args, **kwargs: {})
     monkeypatch.setattr(solve, "nonlinear_gradients", lambda *args: frozenset())
     g = Graph()
     d = g.dim("d", base_size=3)
@@ -876,7 +876,7 @@ def test_an_init_tie_is_not_discharged_by_the_training_sgd_peak(monkeypatch):
     from tensor_engine.assumptions import PEAK_STEP_ONSET, SGD_PEAK
 
     # Isolate the consumer premise from the separate moment and nonlinearity premises.
-    monkeypatch.setattr(solve, "gradient_premises", lambda *args: {})
+    monkeypatch.setattr(solve, "gradient_premises", lambda *args, **kwargs: {})
     monkeypatch.setattr(solve, "nonlinear_gradients", lambda *args: frozenset())
     result = derive_for(_gate_graph(True), SGD, init={"gate": Mono.of(width=-1)})
     assert result.forward["gate"] == result.forward["direct"] == Mono.of(width=-1)
