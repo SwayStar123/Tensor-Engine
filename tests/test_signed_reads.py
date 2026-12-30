@@ -3,7 +3,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MSE, Mono, certificate, core, derive_for, solve
+from tensor_engine import ADAM, MSE, Mono, certificate, core, derive_for, parameterize, solve
 from tensor_engine.frontend import trace
 
 
@@ -16,21 +16,23 @@ def matrix(z):
     return z - z.mT
 
 
-def example(read, rows=False):
+def example(read, rows=False, project=lambda a: a):
     class Module(nn.Module):
         def __init__(self, width):
             super().__init__()
             self.W = nn.Linear(width, 3, bias=False)
 
         def forward(self, x, y):
-            a = self.W(x)
+            a = project(self.W(x))
             z = y + (a[:, :, None, :] if rows else a[:, None, None, :])
             return read(z)
 
     def inputs(m):
         size = (2, 3) if rows else (2,)
-        return torch.arange(1, m.W.in_features + 1).float().expand(*size, -1) + torch.arange(
-            3 if rows else 1).reshape(-1, 1), torch.randn(2, 3, 3, 3)
+        x = torch.arange(1, m.W.in_features + 1).float().expand(*size, -1)
+        if rows:
+            x = x + torch.arange(3).square().reshape(-1, 1)
+        return x, torch.randn(2, 3, 3, 3)
 
     m = Module(8)
     out = m(*inputs(m))
@@ -52,7 +54,15 @@ def test_cancelled_broadcast_gets_no_gradient_or_step(read):
     assert (d.grad["W.weight"], w.grad, w.mu) == (None, None, None)
     assert "W.weight" in d.unstepped and "W.weight" not in d.gradient_uses
     assert solve.position_reads(graph)[0][graph.tensors["W.weight"]].unread
-    assert all(v.kind != "mu" for e in emitted for v in e.variables)
+    assert parameterize(d, ADAM)["W.weight"].lr is None
+    assert emitted and all(v.kind != "mu" for e in emitted for v in e.variables)
+
+
+def test_reflection_symmetric_but_not_constant():
+    graph, grad = example(lambda z: z - torch.flip(z, (1,)), rows=True, project=lambda a: a + a.flip(1))
+    assert not grad.any()
+    d = derive_for(graph, ADAM)
+    assert d.params["W.weight"].grad is None and "W.weight" in d.unstepped
 
 
 @pytest.mark.parametrize("read, rows", [(lambda z: z - 2 * z.transpose(1, 2), False), (antisymmetric, True)])
