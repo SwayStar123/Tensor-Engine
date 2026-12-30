@@ -8,7 +8,8 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
   passes is skipped. On the train: rerun the generators of the failed checks (`tools/regen.py --stale`; never a
   golden), commit what they wrote; refuse if one still fails.
 - cost: paired timings (`tests/suite_budget.py`): added or changed tests on each branch alone on master, less
-  changed or deleted tests on master. Land moves changed rows by their paired differences.
+  changed or deleted tests on master. Land moves changed rows by their paired differences. A branch changing a shared
+  helper (any other `tests/` file but the tables) is not timed: the post-merge budget check judges it.
   Branches with identical master files share a mirror only within one equal-width cohort.
   A branch over its band or raising `tests/suite_budget.json` is dropped with its number before verification.
 - verify: the pre-merge selection (`tools/premerge.py`: the units the train's change can reach, else the whole
@@ -243,7 +244,9 @@ class Train:
 
     def cost(self) -> None:
         """Each branch's paired test cost (`tests.suite_budget.costs`, once per cohort): a branch above its noise band,
-        or raising `tests/suite_budget.json`, is dropped with its number before verification."""
+        or raising `tests/suite_budget.json`, is dropped with its number before verification. A branch changing a shared
+        helper would need the whole suite paired: not timed, judged by the post-merge budget check (owner,
+        2026-12-30)."""
         if "dropping" in self.state:
             self.rebuild(round_=False)      # a drop cut short
         self.unmoved("stale base")
@@ -258,13 +261,14 @@ class Train:
             paths = {path for _, path in map(str.split, changed)}
             if BUDGET in paths and (raises := self.budget_raised(tree)):
                 refused[branch] = f"raises {BUDGET}: {', '.join(raises)}"
-            files = {path for path in paths if TEST_FILE.fullmatch(path)}
-            if helpers := sorted(p for p in paths if p.startswith("tests/") and not TEST_FILE.fullmatch(p)):
-                files |= self.helper_readers(tree, helpers)
-            changed_tests[branch] = sorted(files)
+            if any(p.startswith("tests/") and p not in TABLES and not TEST_FILE.fullmatch(p) for p in paths):
+                self.state["costs"][branch] = "not timed (shared helper: judged post-merge)"
+                continue
+            changed_tests[branch] = sorted(path for path in paths if TEST_FILE.fullmatch(path))
             trees[branch] = tree
         branch_side = {b: [p for p in paths if (trees[b] / p).exists()] for b, paths in changed_tests.items()}
-        self.state["costs"].update({b: None for b, paths in branch_side.items() if not paths})
+        none = "not timed: no test units on the branch (delta <= 0)"
+        self.state["costs"].update({b: none for b, paths in branch_side.items() if not paths})
         if any(branch_side.values()):
             self.time_costs(changed_tests, trees, branch_side)
         for manifest, mirror in self.cost_inputs():
@@ -303,20 +307,6 @@ class Train:
             cohorts.append([control, entries])
         finished(self.parallel(runs, "cost", queue, private_cache=True), runs, "cost")
         (self.logs / "cost-files.json").write_text(json.dumps(cohorts), encoding="utf-8")
-
-    def helper_readers(self, tree: Path, helpers: list[str]) -> set[str]:
-        """The test files whose cost a change of test helpers or data (``helpers``) can move: those importing a helper
-        module (transitively), and those the coverage map has reading a data file or naming it."""
-        index = premerge.Index(tree)
-        modules = {path for path in helpers if path in index.modules}
-        found = {path for path in index.closure(modules) if TEST_FILE.fullmatch(path)}
-        data, _ = premerge.latest(self.repo, self.state["base"])
-        for path in set(helpers) - modules:
-            units = (data or {}).get("units", {})
-            found |= {premerge.schedule.file_of(unit) for unit, read in units.items() if path in read}
-            named = run(["git", "grep", "-lF", Path(path).name, "--", "tests/test_*.py"], tree)
-            found |= set(named.stdout.split())
-        return {path for path in found if (tree / path).exists()}
 
     def cost_inputs(self):
         """One FILES MASTER pair per cohort still on the train, for both costs and adjust."""
@@ -917,8 +907,8 @@ class Train:
         parts += [f"flaky or fails only under map mode (always selected) {node}" for node in state.get("map_only", [])]
         if state.get("round", 1) > 1:
             parts.append(f"{state['round']} rounds")
-        parts += [f"cost {branch} {cost['delta']:+.1f} worker-s (band {cost['band']:.1f})"
-                  if cost is not None else f"cost {branch} not timed: no test units on the branch (delta <= 0)"
+        parts += [f"cost {branch} {cost}" if isinstance(cost, str) else
+                  f"cost {branch} {cost['delta']:+.1f} worker-s (band {cost['band']:.1f})"
                   for branch, cost in state.get("costs", {}).items()]
         if state.get("wall") is not None:
             parts.append(f"wall {state['wall']:.0f} s")

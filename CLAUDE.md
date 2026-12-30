@@ -193,7 +193,8 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   `premerge.py`'s and `train.py`'s docstrings. `tests/test_file_times.py` fails a scheduling unit above 1,200 s.
   Master's known failures live in `tests/known_reds.txt` (it only shrinks; an addition needs a reviewed PR).
 - No change increases suite time: a branch that adds test cost removes at least as much elsewhere
-  (`tests/suite_budget.json` ratchets down after each landed train; the train refuses a positive delta).
+  (`tests/suite_budget.json` ratchets down after each landed train; the train refuses a positive delta, except that a
+  branch changing a shared test helper is not timed: the post-merge budget check judges it).
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
   Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
   code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,

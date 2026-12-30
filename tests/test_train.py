@@ -383,16 +383,16 @@ def test_a_conflicting_branch_is_skipped_and_the_rest_land(toy, fault):
 
 @pytest.mark.parametrize("fault", [False, True])
 def test_a_branch_adding_test_cost_or_raising_the_budget_is_dropped_with_its_number(toy, fault):
-    """Slowing master's test from 1.5 s to 2.5 s through the helper it imports costs 1 worker-s against a band of
+    """Slowing master's test from 1.5 s to 2.5 s costs 1 worker-s against a band of
     3.1 x 10% x sqrt(2.5^2 + 1.5^2) = 0.9 s, and the dropped branch's timing moves no row; speeding it up to 0.2 s
     beside a new 1 s test costs -0.3 s and moves its row."""
     bare, clone, home = toy
-    on_master(clone, {"tests/slow_cases.py": "DELAY = 1.5\n", "tests/file_times.json": json.dumps(
-                      {"seconds": {"tests/test_slow.py": [1.5, 1]}, "wall": None}), "tests/test_slow.py":
-                      "import time\n\nfrom tests.slow_cases import DELAY\n\n\ndef test_slow():\n    time.sleep(DELAY)\n"})
+    slow = "import time\n\n\ndef test_slow():\n    time.sleep({})\n"
+    on_master(clone, {"tests/file_times.json": json.dumps({"seconds": {"tests/test_slow.py": [1.5, 1]}, "wall": None}),
+                      "tests/test_slow.py": slow.format(1.5)})
     added = {"tests/test_new.py": "import time\n\n\ndef test_new():\n    time.sleep(1)\n"}
-    branch(clone, "costly", {"tests/slow_cases.py": "DELAY = 2.5\n"} if fault else
-           {**added, "tests/slow_cases.py": "DELAY = 0.2\n"})
+    branch(clone, "costly", {"tests/test_slow.py": slow.format(2.5)} if fault else
+           {**added, "tests/test_slow.py": slow.format(0.2)})
     budget = json.loads((clone / "tests/suite_budget.json").read_text())
     budget["noise"]["unit"] = 0.2 if fault else 0.05         # a wider band is the owner's call; a narrower one lands
     branch(clone, "light", {"a.txt": "a", "tests/suite_budget.json": json.dumps(budget)})
@@ -848,6 +848,24 @@ def test_land_adjusts_only_survivors_against_their_own_mirror(cost_train):
     train.python = record
     train.write_tables()
     assert calls == [("adjust", {"a": a, "c": c}, "m0"), ("adjust", {"b": b}, "m1")]
+
+
+def test_a_branch_changing_a_shared_helper_is_not_timed_and_one_changing_test_files_is(cost_train, monkeypatch,
+                                                                                      tmp_path):
+    """A table (`known_reds.txt`) is not a helper."""
+    runner, train = cost_train
+    changed = {"h": "M\ttests/conftest.py\nA\ttests/test_a.py", "t": "A\ttests/test_a.py\nM\ttests/known_reds.txt"}
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_a.py").touch()
+    train.state["alone"] = {branch: [str(tmp_path), branch] for branch in changed}
+    train.state["train"] = [["h", "1"], ["t", "2"]]
+    monkeypatch.setattr(runner, "git", lambda cwd, *args: changed[args[-1]])
+    train.unmoved = train.as_built = lambda *args: None
+    timed = []
+    train.time_costs = lambda changed_tests, trees, branch_side: timed.append(branch_side)
+    train.cost()
+    assert timed == [{"t": ["tests/test_a.py"]}]
+    assert train.state["costs"] == {"h": "not timed (shared helper: judged post-merge)"}
 
 
 def test_the_unit_restarts_a_crashed_runner_and_keeps_it_past_an_oom_kill(tmp_path):
