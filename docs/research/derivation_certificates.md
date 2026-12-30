@@ -329,7 +329,7 @@ largest term (`Cert.exactOf`; an added zero-init parameter, decided by `GOp.pass
 choice of the inputs' forms (`choices`). A sum whose addends may cancel (x - x) has none. A decided choice between branches that evaluate to the same terms, with no
 effects, is no read; the untaken branch's claims and reads other than mean-free shifts stay
 (`branchesAgree_eval`: transformer's attend, a count the axis does not grow). An averaged count the engine reads coherent rests on `coherent averages` stated
-(`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
+(`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight is a draw (its stored law, `store`), none is
 zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
 `random forward independence` and `vanishing Z-dot` (`restsOn_iff`), and `contraction forward product law` at a
 contraction the core decides (`Product.decide_sound`: no grown operand, each side's own draws fresh and apart from
@@ -385,8 +385,8 @@ This does not waive the growing count's coherence premise. The network Gram law 
 the conditional expectation over the value matrix, the equality kernel, and the prefix normalization and
 cross-term estimates. The grouped-id bound is not a finite-width lower bound on the realized Gaussian Gram,
 including on a sequence-only ray. The engine's init-coherence read there is the core's only where its flag reads incoherent. A zero is an exactly zero output
-(`zero`, `onset.zero_at_init`) or a parameter without a sigma variable. Trusted: the lines, including `draw`, `psum`
-and `zero`, and independence of distinct copies, noise and data. CLT requires symmetry under individual slice flips.
+(`zero`, `onset.zero_at_init`) or a parameter without a sigma variable. Trusted: the lines (`Core/Trust.lean`), and
+independence of distinct copies, noise and data. CLT requires symmetry under individual slice flips.
 
 `Proofs/Core/Gradient.lean`: a parameter shown attained has a use attaining it, reached from a loss input along edges
 each attained (`updateAttained_sound`). Each attained-change or covered non-lazy row using the update
