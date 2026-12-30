@@ -130,8 +130,7 @@ class Reading:
 
         # A refused candidate must not leave new parameters, readers or outputs on the caller's graph.
         before = len(graph.ops)
-        params, tensors, uses, use_dims = (graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy(),
-                                           graph.use_dims.copy())
+        params, tensors, uses = graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
         readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
         try:
             y = apply(self)
@@ -141,7 +140,7 @@ class Reading:
             return y
         except Exception:
             del graph.ops[before:]
-            graph.params, graph.tensors, graph.base_uses, graph.use_dims = params, tensors, uses, use_dims
+            graph.params, graph.tensors, graph.base_uses = params, tensors, uses
             for op, attrs, pairs in readers:
                 op.attrs, op.own_pairs = attrs, pairs
             raise

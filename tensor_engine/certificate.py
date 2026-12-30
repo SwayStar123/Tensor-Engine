@@ -312,22 +312,6 @@ def _count_leaves(graph, expr, seen):
         yield expr   # a dimension, size monomial or unknown extent
 
 
-@dataclass(frozen=True)
-class _Product:
-    """A count of op ``op``: the product of ``factors`` (sizes or dimensions), each checked on its own."""
-    op: int
-    factors: tuple
-
-
-def _uses(graph, op, index):
-    """``op``'s hard use count: the dimensions `Graph._parameter_uses` multiplied in, after the rest."""
-    dims = graph.use_dims.get(op.output.name, ())
-    rest = op.attrs["uses"]
-    if not dims or not is_mono(rest):
-        return rest
-    return _Product(index, (rest - sum((d.size for d in dims), ONE), *dims))
-
-
 def _count_sources(graph):
     """Counts besides the label sizes, before ray projection or combining counts into a single reduction."""
     for (name, axis), (_, scale) in graph.counts.position_extents.items():
@@ -339,10 +323,8 @@ def _count_sources(graph):
                 continue
             for scale in _count_leaves(graph, expr, seen):
                 yield f"position {t.name}[{i}]", scale
-    for index, op in enumerate(graph.ops):
+    for op in graph.ops:
         out = op.output.name
-        if op.attrs.get("uses") is not None:
-            yield f"{out} uses", _uses(graph, op, index)
         # OpInfo's dimension-valued counts. The reduction domain has its own factors in vs.
         for key, value in op.attrs.items():
             if isinstance(value, Dim) and key != "over":
@@ -380,15 +362,8 @@ def _count_sources(graph):
                 yield f"{out} selection", node.executed_k if isinstance(node.executed_k, Dim) else node.k
 
 
-def _count_source(graph, size):
-    """A size, or a product anchored at its op (`Core/CertData.lean`'s `countSource`)."""
-    if isinstance(size, _Product):
-        return "*".join([f"@{size.op}", *(_size_source(graph, f) for f in size.factors)])
-    return _size_source(graph, size)
-
-
 def _count_line(graph):
-    extra = [f"{token(name)}={_count_source(graph, size)}" for name, size in _count_sources(graph)]
+    extra = [f"{token(name)}={_size_source(graph, size)}" for name, size in _count_sources(graph)]
     counts = (graph.batch, graph.counts.seq, graph.positions, graph.uses)
     return " ".join(["counts", *map(_raw_mono, counts), str(len(extra)), *extra])
 
@@ -407,7 +382,8 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `counts`, `stream` and `var` lines): per op the fields the core's decisions
     read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `vt` is the
-    op's valued term, `factorBase` its scalar, `factorNorm` the number of labels normalizing its free factor,
+    op's valued term, `factorBase` its scalar, `factorNorm` the number of labels normalizing its free factor, `uc`
+    its parameter's hard use count (`Netsor.useFault`),
     and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`; `ord`
     its rank in `Graph.canonical_ops`, the op order of the lex order the core derives), then each repeated block and each
     LP variable's kind and owner."""
@@ -426,6 +402,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
         head = {"reads": ";".join(token(t.name) for t in reads) or "-",
                 "factor": factor, "factorBase": _factor_base(op.attrs.get("base_factor", 1.0)),
                 "factorNorm": str(len(defn.normalise)) if defn is not None else "_",
+                "uc": "-" if op.attrs.get("uses") is None else _raw_mono(op.attrs["uses"]),
                 "budget": enc(solve._own_budget(op, maps)),
                 "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",

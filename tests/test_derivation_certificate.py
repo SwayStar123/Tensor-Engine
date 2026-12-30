@@ -1245,53 +1245,51 @@ def test_width_limit_checks_the_physical_extent_of_a_packed_sum(packing):
         _limit_refusal(report, "extra")
 
 
-def _shared_bias(uses=Mono()):
-    """A hidden layer reading a zero-init scalar bias shared across the width (``uses``: its extra uses per entry)."""
+def _shared_bias(uses=Mono(), dims=()):
+    """A hidden layer reading a zero-init bias over ``dims`` (``uses``: its extra uses per entry)."""
     g = Graph()
     feature = g.dim("feature", width=1)
-    h = g.bias(g.linear(g.input("x", g.dim("in")), feature, "project"), "shared", dims=(), uses=uses)
+    h = g.bias(g.linear(g.input("x", g.dim("in")), feature, "project"), "shared", dims=dims, uses=uses)
     g.loss(g.linear(g.linear(h, feature, "mid"), g.dim("out"), "read"), CROSS_ENTROPY)
     return g
 
 
 @needs_core
-def test_a_use_count_grows_only_as_its_ops_width_label():
-    """A parameter read once per width coordinate is used as often as that label is large: its count is wired as its
-    op's product of factors, each fixed or one of the op's width labels (`Netsor.countFault`), and the program
-    certifies. Each nearest respelling refuses: an unrelated dimension at the same rate, no such op, a dimension
-    counted twice, a product without its op."""
+def test_a_use_count_grows_only_as_the_width_labels_its_parameter_is_read_across():
+    """An op's parameter use count (`uc`) may grow only as the width labels its term reads the parameter leaf across
+    (`Netsor.useFault`): a scalar bias over the width grows like it, and the program certifies. The count is the op's
+    own field, so it cannot be checked against another op's term. Each nearest respelling refuses: a per-feature
+    bias (the leaf carries the label) claiming a growing count, the count moved to an op whose leaf carries the label,
+    an unknown count."""
     _, (e,) = certificate.emit(lambda: derive_for(_shared_bias(), ADAM))
     lines = e.text.splitlines()
-    count, = (line for line in lines if line.startswith("counts "))
-    factors = re.search(r" shared%20uses=(@\d+\*1\*(feature~\S+))", count)
-    assert factors, count
+    assert any(" out=shared " in line and " uc=width:1 " in line for line in lines), lines
     report, = certificate.check([e])
     assert "mid" in report.limit["forward"][0], report.limit
     with mock.patch.object(core, "available", lambda: False):
         unavailable, = certificate.check([e])
     assert not unavailable.limit and certificate.UNAVAILABLE in unavailable.verdicts.values()
 
-    ops = sum(line.startswith("op ") for line in lines)
-    product, dim = factors.groups()
-    for respelt, why in ((product.replace("*feature~", "*hidden~"), "shared uses factor hidden grows at rate 1"),
-                         (re.sub(r"@\d+", f"@{ops}", product), "shared uses factor feature grows at rate 1"),
-                         (f"{product}*{dim}", "shared uses: a dimension counted twice"),
-                         (product.split("*", 1)[1], "shared uses: unknown size")):
-        changed = [line.replace(product, respelt) if line == count else line for line in lines]
+    for changed, why in ((_with_fields(lines, "mid", uc="width:1"), "mid uses grows at rate 1, expected 0"),
+                         (_with_fields(lines, "shared", uc="_"), "shared uses: unknown size")):
         refused, = certificate.check([certificate.rebound(e, changed)])
         _limit_refusal(refused, why)
+    _, (per_feature,) = certificate.emit(lambda: derive_for(_shared_bias(dims=None), ADAM))
+    claimed = _with_fields(per_feature.text.splitlines(), "shared", uc="width:1")
+    refused, = certificate.check([certificate.rebound(per_feature, claimed)])
+    _limit_refusal(refused, "shared uses grows at rate 1, expected 0")
 
 
 @needs_core
 @pytest.mark.parametrize("extra", [Mono.of(width=1), Mono.of(width=-1)], ids=["untracked", "cancelling"])
-def test_a_use_count_factor_outside_the_width_labels_refuses(extra):
-    """Extra uses growing (or shrinking) with the width are no label of the term, even where they cancel in the total."""
-    _rejected_program(_shared_bias(extra), "shared uses factor _ grows at rate")
+def test_a_use_count_beyond_its_read_width_labels_refuses(extra):
+    """Extra uses growing (or shrinking) with the width are no label the parameter is read across."""
+    _rejected_program(_shared_bias(extra), "shared uses grows at rate")
 
 
 @needs_core
 def test_a_per_head_gain_past_its_count_refuses_at_the_separately_read_head_digits():
-    """Past its use count, a per-head norm (a fixed gain read once per head) still marks nothing: the head digit it
+    """Past its use count, a per-head norm (a fixed gain read across the heads) still marks nothing: the head digit it
     reduces over has no law separately from the heads packed with it."""
     g = Graph()
     d, heads, head = g.dim("d", width=1, base_size=8), g.dim("heads", width=1, base_size=2), g.dim("head", base_size=4)

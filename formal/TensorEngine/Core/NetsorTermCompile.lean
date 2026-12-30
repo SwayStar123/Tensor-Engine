@@ -335,6 +335,21 @@ def sumFault (out : String) (t : Valued) (nd : Node) : Option Refusal :=
       else some s!"{out}: a sum over {labelName lab} label {l} without a proved singleton extent"
     | _ => none
 
+/-- The width labels the term's parameter leaves are read across (none without a parameter leaf). -/
+def broadcastWidth (t : Valued) (ax : Nat → Option Ax) : List Nat :=
+  let leaves := (List.range t.term.nodes.size).filterMap fun m => match t.nd m, t.val m with
+    | .leaf ls, .param => some ls
+    | _, _ => none
+  if leaves.isEmpty then [] else
+    (List.range t.term.labels.size).filter fun l => ax l == some .width && !leaves.any (·.contains l)
+
+/-- The op's parameter use count (`uc`) grows exactly as the width labels its leaves are read across. -/
+def useFault (c : Cert) (g : GOp) (t : Valued) (ax : Nat → Option Ax) : Option Refusal :=
+  let s := Protocol.str g.fields "uc" "-"
+  if s == "-" then none
+  else sizeFault s!"{g.out} uses" ((rawMono s).toOption.map (Structure.rate c.weights))
+    (broadcastWidth t ax).length
+
 /-- Check every label, including reduction domains, not just the coordinates surviving at the root. -/
 def opSizeFault (c : Cert) (D : String) (plan : Axes) (g : GOp) : Option Refusal :=
   match termOf g with
@@ -347,6 +362,7 @@ def opSizeFault (c : Cert) (D : String) (plan : Axes) (g : GOp) : Option Refusal
       sizeFault s!"{g.out}: {labelName (labelOf t.term l)} label {l}"
         ((sizes.getD l none).map (Structure.rate c.weights)) (if ax l == some .width then 1 else 0)) <|>
     t.term.nodes.toList.findSome? (sumFault g.out t) <|>
+    useFault c g t ax <|>
     match Protocol.opInfo g.fields with
     | .error why => some s!"{g.out}: unknown replay counts: {why}"
     | .ok op =>
@@ -356,40 +372,14 @@ def opSizeFault (c : Cert) (D : String) (plan : Axes) (g : GOp) : Option Refusal
         | none => some s!"{g.out}: unknown or inconsistent {name} shape"
         | some r => sizeFault s!"{g.out}: {name}" (along c e) r
 
-/-- The dimension a label ranges over, if it is one. -/
-def labelDim (t : Valued) (l : Nat) : Option String :=
-  match (labelOf t.term l).extent with
-  | .dim d => (Protocol.pctDecode d).toOption
-  | _ => none
-
-/-- Count factor `f` is a width label of op `op`'s term: that dimension at that label's bound size. -/
-def widthFactor (c : Cert) (plan : Axes) (op : Option Nat) (f : Option String × Exp) : Bool :=
-  match op.bind (c.ops[·]?) with
-  | none => false
-  | some g => match termOf g with
-    | none => false
-    | some t => (List.range t.term.labels.size).any fun l =>
-      (plan g t).read l == some .width && f.1.isSome && labelDim t l == f.1 &&
-        (labelSizes g t).getD l none == some f.2
-
-/-- Each factor separately: fixed, or one of its op's width labels at rate one, no dimension twice. -/
-def countFault (c : Cert) (plan : Axes) (name : String) : Option Count → Option Refusal
-  | none => some s!"{name}: unknown size"
-  | some k =>
-    let r := fun (f : Option String × Exp) => Structure.rate c.weights f.2
-    (k.factors.findSome? fun f =>
-      if r f == 1 && widthFactor c plan k.op f then none
-      else sizeFault (if k.op.isSome then s!"{name} factor {f.1.getD "_"}" else name) (some (r f))) <|>
-    if ((k.factors.filter (r · != 0)).map Prod.fst).Nodup then none else some s!"{name}: a dimension counted twice"
-
 /-- First obstruction to a width limit on this ray. Check the actual loop sizes before the
-    earliest-layer rule projections, and each count factor separately before any products. -/
+    earliest-layer rule projections, and each count source separately before any products. -/
 def widthOnly (c : Cert) (D : String) : Option Refusal :=
   (c.streams.findSome? fun b => sizeFault s!"{b.start} loop"
     ((rawMono b.loop).toOption.map (Structure.rate c.weights))) <|>
   (match c.counts with
     | none => some "unknown graph counts"
-    | some counts => counts.findSome? fun (name, k) => countFault c (axes c D).read name k) <|>
+    | some counts => counts.findSome? fun (name, e) => sizeFault name (e.map (Structure.rate c.weights))) <|>
   c.ops.findSome? (opSizeFault c D (axes c D).read)
 
 /-- The one label of `ls` with role `r`, the rest units. -/
