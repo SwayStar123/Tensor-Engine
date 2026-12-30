@@ -368,9 +368,7 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
     losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
-        reads = rules.operands(op)[len(op.inputs):]
-        head = {"reads": ";".join(token(t.name) for t in reads) or "-",
-                "factor": factor, "budget": enc(solve._own_budget(op, maps)),
+        head = {"factor": factor, "budget": enc(solve._own_budget(op, maps)),
                 "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
                 "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",

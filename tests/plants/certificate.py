@@ -935,10 +935,13 @@ def _attention() -> certificate.Emitted:
 
 
 def _attend_reads(drop: bool):
-    """Isolate the variable's recipe calls from earlier desideratum checks. Drop attend's extra scores operand."""
+    """Isolate the variable's recipe calls from earlier desideratum checks. Drop the program of the softmax producing
+    attend's weights: the core derives no logits read (`CertData.logitsOf`), so attend's calls find no scores operand."""
+    lines = _attention().text.split("\n")
+    weights = next(re.search(r" in=([^;\s]+)", l).group(1) for l in lines if l.startswith("op ") and " kind=attend " in l)
     lines = [re.sub(r" ds=\S+", " ds=-", line) if line.startswith("assume ")
-             else re.sub(r" reads=\S+", " reads=-", line) if drop and line.startswith("op ") else line
-             for line in _attention().text.split("\n")]
+             else re.sub(r" prog=\S+", " prog=-", line) if drop and line.startswith("op ") and f" out={weights} " in line
+             else line for line in lines]
     return _checked(lines, certificate.DECIDED, rebound=True, of=_attention)
 
 
@@ -1443,7 +1446,7 @@ PLANTS = {
               silent=_certified(CLEAN), core=True),
         Plant(lambda: _op("split", "1"), lambda: _op("split", "0"),
               fired=_uncertified(CLEAN, "W_in's forward reads are split"), silent=_certified(CLEAN), core=True),
-        # the recipe's calls read every operand the op line binds: attend's scores past its inputs
+        # the recipe's calls read every operand the core derives: attend's scores past its inputs
         Plant(lambda: _attend_reads(True), lambda: _attend_reads(False), fired=_reads_unbound,
               silent=lambda r: not _reads_unbound(r), core=True),
         # M3: a desideratum row only where the derivation enables it, at its op's budget, of an op the

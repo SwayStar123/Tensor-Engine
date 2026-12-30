@@ -49,8 +49,6 @@ def opKeys : List Entry :=
   -- leaves the op's gradient flow unknown (`unterm`)
   [bound "prog" "term witness" (some "-"),
    bound "vt" "term witness" (some "-"),          -- no carries, no compiled program, no token suffix
-   -- the weights' logits (`defn.rows`) and a ranked input's ranking tensor, read off the producers' terms: structural
-   bound "reads" "term witness" none,
    bound "vd" "term witness" (some "-"),          -- the term's label sizes: no program width, nothing compiled
    -- Divisor.forwardTerms and refusedOp refuse split reads, Cert.exactOf and averageScale read none
    trusted "split" (some "1") "0",
@@ -86,8 +84,9 @@ def opKeys : List Entry :=
    declared "ovc" "_",                            -- the ids' collision law of their declared encoding
    declared "adReduction" "-", declared "adBetas" "-", declared "adStep" "-", declared "adBase" "-",
    declared "adGauge" "-", declared "adGroup" "-", declared "adDecay" "-",
-   -- decided by the core: GOp.decideSums / decideOdd / termCarries, Lookup.selects, the output, the stored law
-   derived "sums", derived "odd", derived "carry", derived "blocks", derived "regroup", derived "joint",
+   -- decided by the core: GOp.decideSums / decideOdd / termCarries, Lookup.selects, the output, the stored law, the
+   -- reads past the inputs (CertData.withReads)
+   derived "reads", derived "sums", derived "odd", derived "carry", derived "blocks", derived "regroup", derived "joint",
    derived "addends", derived "selects", derived "oname", derived "draw", derived "unk",
    -- read only as a decided read the strict check refuses (Linear.lean), or where the core decides it (Cert.readShare,
    -- Cert.coreOverlap's collision, floorPremised); `adPowers` only where AdamCompile.checkGroup derives the same

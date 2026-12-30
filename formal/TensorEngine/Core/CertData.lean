@@ -24,6 +24,7 @@ import TensorEngine.Core.Trust
 import TensorEngine.Generated.Readings
 import TensorEngine.Generated.Rests
 import TensorEngine.Rules.Gen
+import TensorEngine.Rules.GenReads
 import TensorEngine.Rules.Step
 
 namespace TensorEngine.Core.Cert
@@ -51,7 +52,7 @@ inductive Why
 
 /-- One op of the graph IR. -/
 structure GOp where
-  ins : List String                       -- the tensors its rules read: its inputs, then its `reads` (`rules.operands`)
+  ins : List String                       -- the tensors its rules read: its inputs, then its reads (`withReads`)
   encs : List String                      -- each input's declared encoding (`_`: none)
   out : String
   stream : Option String                  -- the residual stream the op starts or updates
@@ -316,6 +317,30 @@ def GOp.term (g : GOp) : Option ((Scalar.Program × Bool × Bool) × Scalar.Labe
 
 /-- Its term's program. -/
 def GOp.program (g : GOp) : Option (Scalar.Program × Bool × Bool) := g.term.map (·.1)
+
+/-- The input the exponential row of program `p` reads its scores from, itself or masked (`Scalar.directInput`). -/
+def rowInput (p : Scalar.Program) : Option Nat := do Scalar.directInput p (← Scalar.rowSite p)
+
+/-- The logits of weights `t` (`Primitive.logits`, read as `weights_logits(t) or t`): `t` itself where no op produces
+    it, else the input of the exponential row its producer's program computes (`rowInput`); none where neither holds
+    (the engine also walks value-preserving maps and dropout; the core derives no read there). -/
+def logitsOf (ops : List GOp) (t : String) : Option String :=
+  match ops.find? (·.out == t) with
+  | none => some t
+  | some h => do h.ins[← rowInput (← h.program).1]?
+
+/-- What op `g` reads past its inputs (`rules.operands`; its kind's `Gen.readsTable` row): a ranked input's ranking
+    tensor, then its first input's logits (`logitsOf`); none where one is not derived (a ranking tensor never is). -/
+def readsOf (ops : List GOp) (g : GOp) : Option (List String) :=
+  match Gen.readsTable.lookup (Protocol.str g.fields "kind" "") with
+  | none => some []
+  | some (some _, _) => none
+  | some (none, logits) => if logits then (g.ins.head?.bind (logitsOf ops)).map ([·]) else some []
+
+/-- Each op with what it reads past its inputs appended (`readsOf`), none where that is not derived: a rule reading
+    past its inputs then finds no operand there, and its rows are not rebuilt. -/
+def withReads (ops : List GOp) : List GOp :=
+  ops.map fun g => { g with ins := g.ins ++ (readsOf ops g).getD [] }
 
 /-- Its init value's facts (`Scalar.atInit`) with these inputs' zero flags and its parameter's (`paramZero`). -/
 def GOp.atInit (g : GOp) (zeros : List Bool) : Option Scalar.AtInit :=
@@ -1172,7 +1197,7 @@ def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust
         throw "a program not over the op's inputs and parameter"
       pure (some (text, p))
   let g : GOp :=
-    { ins := (← names (Protocol.str f "in" "-")) ++ (← names (Protocol.str f "reads" "-")),
+    { ins := ← names (Protocol.str f "in" "-"),
       encs := ← names (Protocol.str f "enc" "-"),
       out,
       stream := ← match Protocol.str f "stream" "-" with
@@ -1210,7 +1235,7 @@ def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust
         | some "-" => pure none
         | some ch => if noiseChannels.contains ch then pure (some ch) else throw s!"no noise channel {ch}"
         | Option.none => pure (some "?"),     -- not said (the `overlap` request's lines): a source to the checker
-      fields := ("oname", Protocol.pctEncode out) :: f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream",
+      fields := ("oname", Protocol.pctEncode out) :: f.filter fun (k, _) => !["in", "enc", "out", "stream",
         "factor", "budget", "unit", "mapped", "split", "zero", "prog", "psum", "ov", "ovc", "ovf", "ovs", "grp", "mv",
         "loss", "seed", "sends", "csum", "osum", "live", "ign", "cut", "ord", "tr", "noise"].contains k }
   let (cs, overlap) ← termCarries f g.param.isSome g.paramZero g.overlap
@@ -1320,7 +1345,7 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
                         lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
                         calls := #[], whys := [], assume := [], stated := [], decided := [], decidedOps := [] }
   let c ← (text.splitOn "\n").foldlM (line r) empty
-  let c := { c with ops := decideLives (decideZeros c.ops) }
+  let c := { c with ops := decideLives (decideZeros (withReads c.ops)) }
   let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   if let some why := c.varFault then throw why

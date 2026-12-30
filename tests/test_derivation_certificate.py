@@ -1814,9 +1814,9 @@ def test_a_coherent_average_rests_on_its_stated_premise():
 
 
 def _attend_calls(text):
-    """The `call k` labels of the calls of ops reading a second operand (attend's scores)."""
+    """The `call k` labels of the calls of ops reading an operand past their inputs (attend's scores)."""
     lines = text.split("\n")
-    ops = {line.split()[1] for line in plants._of(lines, "op ") if "reads=-" not in line}
+    ops = {line.split()[1] for line in plants._of(lines, "op ") if " kind=attend " in line}
     return {f"call {k}" for k, line in enumerate(plants._of(lines, "call ")) if line.split()[1] in ops}
 
 
