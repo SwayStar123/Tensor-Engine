@@ -76,6 +76,10 @@ def test_gather_along_positions(ids, live):
     data, = _example(None)
     centred = nn.LayerNorm(3, elementwise_affine=False)(data[:, ids].transpose(1, 2))
     assert bool(centred.count_nonzero()) == live
+    head = nn.Linear(4, 3, bias=False)
+    logits = head(centred.transpose(1, 2)).flatten(0, -2)
+    nn.functional.cross_entropy(logits, torch.zeros(len(logits), dtype=torch.long)).backward()
+    assert bool(head.weight.grad.count_nonzero()) == live
     assert onset(graph, strict=False).update == {"head": 1 if live else None}
 
 
@@ -113,11 +117,17 @@ def _pieces(x, n):
     return torch.cat([_expand(x, n), x[..., 1:2].expand(-1, -1, n)], dim=-1)
 
 
+def _rejoin(x, n):
+    y = _pieces(x, 8)
+    return torch.cat([y[..., :4], y[..., 4:8]], dim=-1)
+
+
 @pytest.mark.parametrize("move,over,width", [
     pytest.param(lambda x, n: x.repeat_interleave(8, dim=-1).unflatten(-1, (8, 4)),
                  lambda n: 4, lambda n: 32, id="split-repeat"),
     pytest.param(lambda x, n: _pieces(x, 8).unflatten(-1, (2, 8)), lambda n: 8, lambda n: 16, id="split-join"),
     pytest.param(lambda x, n: _pieces(x, 8)[..., :8], lambda n: 8, None, id="crop-join"),
+    pytest.param(_rejoin, lambda n: 8, None, id="rejoin"),
 ])
 def test_exposing_a_constant_piece_needs_a_digit_law(move, over, width):
     def build(n):
@@ -143,3 +153,17 @@ def test_shift_only_removes_the_covered_origin():
     assert _origins((v, u), decl, {"u": frozenset({0})}) == (0,)
     unknown = replace(decl, centres=JetShift(1, frozenset()))
     assert _origins((v, u), unknown, {"u": frozenset({0})}) == (0, 1)
+
+
+def test_unplaced_position_run_does_not_eliminate_an_origin():
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", 2, 3, d)
+    axes = Reduction.of(g, (Count(g.counts.seq, 2), Count(g.counts.seq, 3)), "h", ((1, 2), 4))
+    op = g.norm(x, "h", gain=False, over=axes, kind="layer").producer
+    definition = of(op).defn(op)
+    assert definition.centres.axes == frozenset()
+    assert definition.origins == (0,)

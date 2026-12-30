@@ -118,9 +118,9 @@ def support(op, out, labels, copies=(), shared=False, axis=None, digits=()):
     def regroup(refs, split, pieces):
         return f"r {_list(refs)} {int(split)} {int(pieces)}"
 
-    def piecewise(node, split=False):
-        # A join or fixed selection can hide copies within parts even if not constant as a whole.
-        return regroup([emit(node)], split, True) if digits else node
+    def piecewise(node, split=False, parts=()):
+        # A join may forget its parts' dependencies. Retain them as extra obligations on this projection.
+        return regroup([emit(node), *parts], split, True) if digits else node
 
     def apply(edges):
         return "a " + _list(visit(a, l) for a, l in edges)
@@ -156,14 +156,15 @@ def support(op, out, labels, copies=(), shared=False, axis=None, digits=()):
             src, dst, inserts = _indices(ix)
             if lab in dst:
                 if isinstance(ix, term.Cat):
-                    if ix.out.packed or not all(isinstance(a, term.Input) for a in t.args):
-                        return piecewise("?")
                     axes = ix.axes or (ix.out,) * len(t.args)
                     pairs = tuple(zip(t.args, axes, strict=True))
+                    refs = [visit(a, l) for a, axis in pairs for l in axis.packed or (axis,)]
+                    if ix.out.packed or len(refs) != len(pairs) or not all(isinstance(a, term.Input) for a in t.args):
+                        return piecewise("?", parts=refs)
                     parts = {}
                     ids = _list(parts.setdefault((op.inputs[a.index], a.labels.index(l)), len(parts))
                                 for a, l in pairs)
-                    return piecewise(f"j {ids} " + _list(visit(a, l) for a, l in pairs))
+                    return piecewise(f"j {ids} {_list(refs)}", parts=refs)
                 a, = t.args
                 if digits and isinstance(ix, term.Radix):
                     return regroup((visit(a, l) for l in src), len(dst) > 1, False)

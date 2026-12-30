@@ -296,8 +296,7 @@ class Norm(Primitive):
         if constant_gain is not None:
             y = term.co("mul", y, term.Const((), constant_gain))
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx),
-                         origins=() if _centred_single(op) or centres is not None and not centres.axes else (0,),
-                         centres=centres)
+                         origins=() if _centred_single(op) else (0,), centres=centres)
 
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(radial.normalise, 1))
     # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)
