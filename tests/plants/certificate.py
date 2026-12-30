@@ -112,6 +112,14 @@ def over_claimed(derive) -> tuple:
         return certificate.emit(derive)
 
 
+def _classes(emitted: list[certificate.Emitted]) -> list[certificate.Emitted]:
+    """``emitted`` with its loss input's class count declared, 10 (a zoo graph's is not: no proved loss law,
+    `certificate._loss_law`), duals re-solved."""
+    def declared(line: str) -> str:
+        return line.replace(" lossDim=0 ", " lossDim=10 ") if line.startswith("op ") and " loss=1 " in line else line
+    return certificate.redual([certificate.rebound(e, list(map(declared, e.text.split("\n")))) for e in emitted])
+
+
 def _lines() -> list[str]:
     return _emitted().text.split("\n")
 
@@ -376,7 +384,8 @@ def _forward(how: str = ""):
 def _forward_dropped(of):
     """``of()``'s certificate without `FORWARD` stated for W_h1: only the limit route may leave sigma[W_h1] free of it."""
     token = f"stated {quote(FORWARD, safe='')} W_h1"
-    return _checked([line for line in of().text.split("\n") if line != token], rebound=True, of=of)
+    e, = _classes([of()])
+    return _checked([line for line in e.text.split("\n") if line != token], rebound=True, of=lambda: e)
 
 
 @cache
@@ -389,7 +398,7 @@ def _callable_emitted() -> certificate.Emitted:
         h = g.act(g.bias(g.linear(h, n, "W_in" if i == 0 else f"W_h{i}"), f"b{i}", zero_init=True), "relu", f"h{i}")
     y = g.bias(g.linear(h, g.dim("out"), "W_out"), "b_out", zero_init=True)
     g.loss(y, Objective(lambda y, targets: y, "sum", "mean", "mean"))
-    return certificate.emit(lambda: derive_for(g, ADAM))[1][0]
+    return _classes(certificate.emit(lambda: derive_for(g, ADAM))[1])[0]
 
 
 def _callable_loss(forged: bool) -> certificate.Report:
@@ -403,12 +412,12 @@ def _callable_loss(forged: bool) -> certificate.Report:
 
 @cache
 def _relu_sgd_emitted() -> certificate.Emitted:
-    return certificate.emit(lambda: derive_for(M.mlp(2), SGD))[1][0]
+    return _classes(certificate.emit(lambda: derive_for(M.mlp(2), SGD))[1])[0]
 
 
 def _knocked(*premises) -> certificate.Report:
     """mlp(2)'s SGD certificate without ``premises`` stated: its gradient route marks W_in, b_in, W_h1 and b_h1."""
-    return knocked_reports([_relu_sgd_emitted()], [p.name for p in premises])[0]
+    return knocked_reports([_relu_sgd_emitted()], [p.name for p in premises], certificate.TRUSTED)[0]
 
 
 def _reads_forward_by_limit(report) -> bool:
@@ -447,7 +456,7 @@ def _cropped_change(crop: bool) -> certificate.Report:
     b = g.linear(a, g.dim("o", base_size=4), "b")
     g.loss(g.spatial_transform(b, "z", ("pad", (-1, 0), 0)) if crop else b)
     emitted, = certificate.emit(lambda: derive_for(g, ADAM))[1]
-    return certificate.check([emitted], certificate.DECIDED | CREDIT)[0]
+    return certificate.check([emitted], certificate.DECIDED | CREDIT | certificate.TRUSTED)[0]
 
 
 def _crop_refused(report) -> bool:
@@ -1061,6 +1070,9 @@ PLANTS = {
               silent=_clean_chain, core=True),
         Plant(lambda: _checked(_lines() + _of(_lines(), "step ")[:1]), _clean, raises=core.CoreError,
               silent=_clean_chain, core=True),
+        # `Core/Trust.lean`: a key the table does not classify is refused
+        Plant(lambda: _checked([line.replace("op 0 ", "op 0 unclassified=1 ", 1) for line in _lines()], rebound=True),
+              _clean, raises=core.CoreError, silent=_clean_chain, core=True),
         # hole 3: no premise justification
         Plant(lambda: _checked([re.sub("^why .*", "why premise what-if", line, count=1) for line in _lines()]),
               _clean, raises=core.CoreError, silent=_clean_chain, core=True),
@@ -1217,7 +1229,7 @@ PLANTS = {
               fired=_uncertified(CLEAN, "an unknown in exact"), silent=_certified(CLEAN), core=True),
         # hole 9: a decided read names its decider (W_in's init coherence, not a draw the core reads CLT); a premise
         # stated and decided is rejected where read
-        Plant(lambda: _op("draw", "0", frozenset()), lambda: _op("draw", "1", frozenset()),
+        Plant(lambda: _op("store", "orthogonal", frozenset()), lambda: _op("store", "normal", frozenset()),
               fired=_uncertified("sigma[W_in]", "init coherence"),
               silent=lambda r: "init coherence" not in _verdict(r, "sigma[W_in]"), core=True),
         # lookup input is the core's, from the bound encodings (`Core/Lookup.lean`): rows built on a lookup do not
@@ -1351,9 +1363,6 @@ PLANTS = {
         # a no-safe trusted value (the loss ignores W_in's output, false) leaves every coefficient uncertified
         Plant(lambda: _ignored(True), lambda: _ignored(False), fired=_every("trusted ign"), silent=_certified(CLEAN),
               core=True),
-        # a key the table does not classify is refused
-        Plant(lambda: _checked([line.replace("op 0 ", "op 0 unclassified=1 ", 1) for line in _lines()], rebound=True),
-              _clean, raises=core.CoreError, silent=_certified(CLEAN), core=True),
         # a declared value is a stated premise of what it certifies
         Plant(lambda: _held_selection("1"), lambda: _held_selection("0"),
               fired=lambda r: "declared hs=1" in r.stated and _certified(CLEAN)(r),

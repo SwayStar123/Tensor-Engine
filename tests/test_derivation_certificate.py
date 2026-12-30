@@ -41,14 +41,6 @@ def _emitted():
     return derivation, emitted
 
 
-def _classes(emitted: list[certificate.Emitted]) -> list[certificate.Emitted]:
-    """``emitted`` with its loss input's class count declared, 10 (a zoo graph's is not: no proved loss law,
-    `certificate._loss_law`), duals re-solved."""
-    def declared(line: str) -> str:
-        return line.replace(" lossDim=0 ", " lossDim=10 ") if line.startswith("op ") and " loss=1 " in line else line
-    return certificate.redual([certificate.rebound(e, list(map(declared, e.text.split("\n")))) for e in emitted])
-
-
 @needs_core
 def test_clean_certifies_the_derivations_exponents():
     derivation, emitted = _emitted()
@@ -910,7 +902,7 @@ def _unstated(e, premises: set[str], op: str | None):
 def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():
     forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
     law = assumptions.GAUSSIAN_INIT_DRAWS.name
-    e, = _classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))[1])
+    e, = plants._classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))[1])
     report, = certificate.check([e], certificate.TRUSTED)
     assert report.limit["forward"] == (("W_h1", "b_h1"), None, "")
     # the init deciders read the zero-init biases as 0 (`Prog.atInit`) and accept the program
@@ -930,7 +922,7 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     why = f"linear_init_forward rests on {law}, not stated"
     refused = {i for i in rows if lawless.get(i, "").endswith(why)}
     assert refused and not refused & without.rejected.keys()
-    e, = _classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))[1])
+    e, = plants._classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))[1])
     report, = certificate.check([e], certificate.TRUSTED)
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
 
@@ -949,7 +941,7 @@ def _norm_net(after_norm=None, kind="rms", gain=True):
 @pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
 def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind, gain):
     """`compile` derives a norm's rows from its valued term; the limit routes then stop at the class check."""
-    e, = _classes(certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=gain), ADAM))[1])
+    e, = plants._classes(certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=gain), ADAM))[1])
     report, = certificate.check([e], certificate.TRUSTED)
     undecided = ((), None, "a norm's limit class is not yet decided")
     assert report.limit == {"forward": undecided, "backward": undecided, "gradient": undecided}
@@ -958,7 +950,7 @@ def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind, gai
 @needs_core
 def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
     """The gain row follows the certificate's `law`: `const` (ones) and `gaussian` compile, `undrawn` (kept) is no one value."""
-    e, = _classes(certificate.emit(lambda: derive_for(_norm_net(), ADAM))[1])
+    e, = plants._classes(certificate.emit(lambda: derive_for(_norm_net(), ADAM))[1])
 
     def limit(law):
         lines = [line.replace(" law=const ", f" law={law} ", 1) if line.startswith("op 2 ") else line
@@ -976,7 +968,7 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
 @pytest.mark.parametrize("kind", ["rms", "layer"])
 def test_the_core_compiles_past_a_norm(kind):
     """The first refusal of a graph with a norm is a later op's (a non-square layer), not the norm."""
-    e, = _classes(certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))[1])
+    e, = plants._classes(certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))[1])
     report, = certificate.check([e], certificate.TRUSTED)
     refused = ((), None, "W_up: W_up is not square")
     assert report.limit == {"forward": refused, "backward": refused, "gradient": refused}
@@ -984,7 +976,7 @@ def test_the_core_compiles_past_a_norm(kind):
 
 @cache
 def _adam_report(name: str) -> certificate.Report:
-    return certificate.check(_classes(certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))[1]),
+    return certificate.check(plants._classes(certificate.emit(lambda: derive_for(GRAPHS[name](), ADAM))[1]),
                              certificate.TRUSTED)[0]
 
 
@@ -993,7 +985,7 @@ def test_the_core_refuses_any_backward_row_until_its_lift_is_proved():
     """No op's init backward call is read through the master theorem (`bwdRefusal`): the strict check compiles no
     program without the ops' valued terms (bound by a witness only, `Core/Trust.lean`), and a what-if reading them as
     sent takes no route."""
-    emitted = _classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))[1])
+    emitted = plants._classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))[1])
     strict, = certificate.check(emitted)
     assert strict.limit["backward"] == ((), None, "no width label")
     sent = certificate.check(emitted, certificate.TRUSTED)[0].limit["backward"]
@@ -2133,7 +2125,7 @@ def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_stat
     """Every coefficient is certified (Python's analyses read as sent), `mu[W_in]` included, whose tested input has a
     width-free fan-in (the stated `UPDATE_INPUT_ALIGNMENT`, not decided: the certificate carries no sample
     configuration). Without it stated at one op, that op's coefficient is not."""
-    emitted, = _classes(certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))[1])
+    emitted, = plants._classes(certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))[1])
     report, = certificate.check([emitted], certificate.TRUSTED)
     assert report.accepted == certificate.TRUSTED
     assert all(verdict == "certified" for verdict in report.verdicts.values()), report.verdicts
@@ -2153,7 +2145,7 @@ def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd(graph, re
     by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. The relu MLP's
     certificate carries relu ops on the gradient path, which the compiler writes as the relu VJPs `kinkFree` and
     `kinkFresh` inspect. Fails, not skips, without the core."""
-    emitted, = _classes(certificate.emit(lambda: derive_for(graph(), SGD))[1])
+    emitted, = plants._classes(certificate.emit(lambda: derive_for(graph(), SGD))[1])
     assert relu == any(" kind=act fn=relu " in line for line in emitted.text.split("\n") if line.startswith("op "))
     reply = core.ask("witness\n" + emitted.text)
     names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
@@ -2175,7 +2167,7 @@ def test_an_input_read_through_storage_labels_leaves_its_axes_unplaced():
 def test_the_training_check_trains_the_readout_bias():
     """`trainCheck` takes zero-init hidden biases (`b_in`, `b_h1`) and the readout bias (`Prog.rbias`, a program
     parameter by the term's structure): mlp2_relu SGD's witness holds in full. Fails, not skips, without the core."""
-    emitted, = _classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))[1])
+    emitted, = plants._classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))[1])
     reply = core.ask("witness\n" + emitted.text).split("\n")
     assert "compiles true" in reply, reply
     assert all(line.endswith(" true") for line in reply if line), reply
@@ -2190,7 +2182,7 @@ def test_the_training_check_trains_the_readout_bias():
 def test_compile_refuses_a_readout_bias_it_cannot_train(out, edit, why):
     """`compile` trains a readout bias only with one entry per logit, no factor, and the loss reading the bias alone
     (`lossLaw`: one loss input, so never two biases)."""
-    emitted, = _classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))[1])
+    emitted, = plants._classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))[1])
     lines = [edit(line) if line.startswith("op ") and f" out={out} " in line else line
              for line in emitted.text.split("\n")]
     assert lines != emitted.text.split("\n")
@@ -2320,7 +2312,7 @@ def test_a_gradient_scaled_step_is_certified_only_through_its_backward_rows():
 
 @cache
 def _attention_steps():
-    return _classes(certificate.emit(lambda: derive_for(M.attention_block(), ADAM), ADAM)[1])
+    return plants._classes(certificate.emit(lambda: derive_for(M.attention_block(), ADAM), ADAM)[1])
 
 
 @cache
@@ -2467,7 +2459,7 @@ def test_an_eps_sized_at_init_needs_a_loss_law_that_keeps_its_seed():
 @cache
 def _deep_emitted():
     d, solves = certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)
-    return d, _classes(solves)
+    return d, plants._classes(solves)
 
 
 def _deep_steps():

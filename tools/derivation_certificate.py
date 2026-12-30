@@ -51,15 +51,17 @@ def checked(emitted: list[certificate.Emitted], accept: frozenset) -> list[certi
     return certificate.check(certificate.redual(emitted, accept) if accept else emitted, accept)
 
 
-def knocked_reports(emitted: list[certificate.Emitted], premises: list[str]) -> list[certificate.Report]:
-    """The strict check of the chain without the stated ``premises`` (each must have been stated)."""
+def knocked_reports(emitted: list[certificate.Emitted], premises: list[str],
+                    accept: frozenset = frozenset()) -> list[certificate.Report]:
+    """The check (strict, or the what-if ``accept``) of the chain without the stated ``premises`` (each must have been
+    stated)."""
     chain = [e.text.split("\n") for e in emitted]
     for premise in premises:
         stated = [line.split(" ")[:2] == ["stated", token(premise)] for lines in chain for line in lines]
         if not any(stated):
             raise SystemExit(f"{premise!r} is not stated by this derivation")
         chain = [[line for line in lines if line.split(" ")[:2] != ["stated", token(premise)]] for lines in chain]
-    return certificate.check([certificate.rebound(e, lines) for e, lines in zip(emitted, chain)])
+    return certificate.check([certificate.rebound(e, lines) for e, lines in zip(emitted, chain)], accept)
 
 
 def lost_rows(graph, e: certificate.Emitted, base: certificate.Report, knock: certificate.Report) -> list[str]:
