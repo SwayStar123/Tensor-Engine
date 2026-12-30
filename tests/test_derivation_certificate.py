@@ -2633,7 +2633,9 @@ def test_trainer_wire_refuses_runtime_rms_floor_without_execution_dtype():
         assert " adFloor=runtime" in e.text
         with pytest.raises(core.CoreError, match="adFloor.*dtype"):
             core.ask("adam-compile\n" + e.text)
-    with pytest.raises(core.CoreError, match="adFloor"):
+    with pytest.raises(core.CoreError, match="duplicate adFloor"):
+        core.ask("adam-compile\n" + e.text.replace("adFloor=runtime", "adFloor=1 adFloor=runtime"))
+    with pytest.raises(core.CoreError, match="missing adFloor"):
         core.ask("adam-compile\n" + re.sub(r" adFloor=\S+", "", e.text))
     with pytest.raises(core.CoreError, match="digest"):
         certificate.check([replace(e, text=re.sub(r" adFloor=\S+", " adFloor=1", e.text))])
