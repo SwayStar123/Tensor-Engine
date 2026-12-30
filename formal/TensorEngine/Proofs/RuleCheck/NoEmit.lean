@@ -106,12 +106,12 @@ macro "ke_tac" : tactic => `(tactic| repeat' (first
 theorem ke_nth {α : Type} (xs : List α) (i : Nat) (w : String) : KE (nth xs i w) := ke_need _ _
 theorem ke_maxOf (ts : List Exp) : KE (maxOf ts) := ke_need _ _
 
-theorem ke_effectiveCount (size : Exp) (how : String) (d : Exp) : KE (effectiveCount size how d) := by
+theorem ke_effectiveCount (size : Exp) (how : String) : KE (effectiveCount size how) := by
   unfold effectiveCount; ke_tac
 
-theorem ke_sumGains (size : Exp) (how : String) (d : Exp) : KE (sumGains size how d) := by
+theorem ke_sumGains (size : Exp) (how : String) : KE (sumGains size how) := by
   unfold sumGains
-  have := ke_effectiveCount size how d
+  have := ke_effectiveCount size how
   ke_tac
 
 theorem ke_l2Shift (op : OpInfo) : KE (l2Shift op) := by unfold l2Shift; ke_tac

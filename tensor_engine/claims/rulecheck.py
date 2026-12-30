@@ -1,7 +1,7 @@
 """Rule-level verification: a Lean model of the engine's per-op exponent rules (rules.forward / delta / backward / param_activation), their soundness from the claims, and graph-level soundness.
 
 The model (`formal/TensorEngine/Rules/Model.lean`, Lean core only) mirrors `tensor_engine/rules.py` case by case and
-reads the claims' coefficients from a file generated from this package (`tests/gen_rulecheck_claims.py`);
+reads the claims' coefficients from a file generated from this package (`rulelang/lean.py`);
 `tests/test_rulecheck_differential.py` checks it equals rules.py on every rule call of real derivations (and on
 perturbed copies of them). The soundness theorems below are about that model.
 

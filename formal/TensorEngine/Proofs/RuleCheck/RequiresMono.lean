@@ -131,12 +131,12 @@ macro "kr_tac" : tactic => `(tactic| repeat' (first
 theorem kr_nth {α : Type} (xs : List α) (i : Nat) (w : String) : KR (nth xs i w) := kr_need _ _
 theorem kr_maxOf (ts : List Exp) : KR (maxOf ts) := kr_need _ _
 
-theorem kr_effectiveCount (size : Exp) (how : String) (d : Exp) : KR (effectiveCount size how d) := by
+theorem kr_effectiveCount (size : Exp) (how : String) : KR (effectiveCount size how) := by
   unfold effectiveCount; kr_tac
 
-theorem kr_sumGains (size : Exp) (how : String) (d : Exp) : KR (sumGains size how d) := by
+theorem kr_sumGains (size : Exp) (how : String) : KR (sumGains size how) := by
   unfold sumGains
-  have := kr_effectiveCount size how d
+  have := kr_effectiveCount size how
   kr_tac
 
 theorem kr_l2Shift (op : OpInfo) : KR (l2Shift op) := by unfold l2Shift; kr_tac

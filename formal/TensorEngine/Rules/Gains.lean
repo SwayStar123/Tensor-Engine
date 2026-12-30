@@ -1,5 +1,6 @@
 /- The rule model's shared gains (`rules.sum_gains`, `aligned_gain`, `update_gains`, `propagation_gain`,
-   `_effective_count`, `_prune`), read by the forward, change and backward rules. Lean core only. -/
+   `_effective_count`, `_prune`), read by the forward, change and backward rules; proved equal to the helpers Python
+   evaluates (`Proofs/RuleCheck/Helpers.lean`). Lean core only. -/
 import TensorEngine.Rules.Claims.AlignedUpdateAction
 import TensorEngine.Rules.Claims.EquicorrelatedSum
 import TensorEngine.Rules.Claims.FlatUpdateAction
@@ -34,18 +35,17 @@ def prune (terms : List Exp) : List Exp :=
 def initGain (size : Exp) : Exp := size.smul (SUM_OF_MEAN_PLUS_NOISE.coef 1 "size")
 
 /-- `rules._effective_count`: K_eff of a sum of K = `size` terms. -/
-def effectiveCount (size : Exp) (how : String) (dilutedBy : Exp := Exp.one) : RuleM Exp := do
+def effectiveCount (size : Exp) (how : String) : RuleM Exp := do
   if how == "aligned" then return size.smul (← EQUICORRELATED_SUM.value "aligned_fraction")
   if how == "independent" then return size.smul (← EQUICORRELATED_SUM.value "independent_fraction")
-  let effective ← if how == "diluted" then pure dilutedBy
-    else pure (size.smul (← need (parseRat how) s!"a rational coherence, got '{how}'"))
+  let effective := size.smul (← need (parseRat how) s!"a rational coherence, got '{how}'")
   -- claims.EQUICORRELATED_SUM's reading needs K_eff >= 1 (a correlation c = 1/K_eff <= 1)
   if !(Exp.one.le effective) then throw s!"effective count K_eff < 1 ({how})"
   return effective
 
 /-- `rules.sum_gains` (claims.EQUICORRELATED_SUM). -/
-def sumGains (size : Exp) (how : String) (dilutedBy : Exp := Exp.one) : RuleM (List Exp) := do
-  let eff ← effectiveCount size how dilutedBy
+def sumGains (size : Exp) (how : String) : RuleM (List Exp) := do
+  let eff ← effectiveCount size how
   return prune (← EQUICORRELATED_SUM.exponent [("size", size), ("effective", eff)])
 
 /-- claims.FLAT_UPDATE_ACTION at rank min(fi, fo), capped by R when there is one. -/
@@ -66,7 +66,7 @@ def updateGains (fi fo : Exp) (how : String) (positions : Exp := Exp.one) (rank 
   if how == "aligned" then return [fi.smul (ALIGNED_UPDATE_ACTION.coef 0 "fan_in")]
   if how == "sign" then return prune (← SIGN_UPDATE_COHERENCE.exponent [("fan_in", fi), ("positions", positions)])
   if how == "independent" then return [fi.smul (INDEPENDENT_UPDATE_ACTION.coef 0 "fan_in")]
-  sumGains fi how positions
+  sumGains fi how
 
 /-- `rules.propagation_gain`: RMS-to-RMS gain of a Gaussian W acting on a change of its input, relative to the change:
     max(CLT gain, coherent gain + share) (claims.PROPAGATION_SPLIT), or the CLT gain alone (claims.LINEAR_INIT_FORWARD)

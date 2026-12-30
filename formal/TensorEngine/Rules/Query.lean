@@ -17,10 +17,10 @@
                                                   prop, prop_grown), `_`-separated; req and emit are not reported)
      backward           xs g                   -> rules.backward(op, xs, g, p, factor, assumptions)
      param_activation   xs                     -> rules.param_activation(op, xs, assumptions, factor or ONE)
-     sum_gains          size how diluted       -> rules.sum_gains(size, how, diluted)
+     sum_gains          size how               -> rules.sum_gains(size, how)
      update_gains       fi fo how positions rank (rank)  -> rules.update_gains(fi, fo, how, positions, rank)
      propagation_gain   fi fo share (opt)      -> [rules.propagation_gain(fi, fo, share)]
-     effective_count    size how diluted       -> [rules._effective_count(size, how, diluted)]
+     effective_count    size how               -> [rules._effective_count(size, how)]
      init_gain          size                   -> [rules.init_gain(size)]
      eval_regime        xs saturates           -> evaluate Regime with xs[0] as operand and xs[1] as gain
      prune              terms                  -> rules._prune(terms)

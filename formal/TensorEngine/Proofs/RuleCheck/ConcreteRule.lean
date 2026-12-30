@@ -18,13 +18,13 @@ theorem pureLike_propagationGain (fi fo : Exp) (s : Option Exp) : PureLike (prop
   unfold propagationGain maxOf Claim.exponent
   cases s <;> pl_tac
 
-theorem pureLike_effectiveCount (size : Exp) (how : String) (d : Exp) : PureLike (effectiveCount size how d) := by
+theorem pureLike_effectiveCount (size : Exp) (how : String) : PureLike (effectiveCount size how) := by
   unfold effectiveCount
   have := pureLike_value
   pl_tac
   all_goals exact this _ _
 
-theorem pureLike_sumGains (size : Exp) (how : String) (d : Exp) : PureLike (sumGains size how d) := by
+theorem pureLike_sumGains (size : Exp) (how : String) : PureLike (sumGains size how) := by
   unfold sumGains Claim.exponent
   have := pureLike_effectiveCount
   pl_tac
@@ -47,7 +47,7 @@ theorem pureLike_updateGains (fi fo : Exp) (how : String) (pos : Exp) (rk : Opti
 /-- An aligned gain is the single term of `sum_gains`. -/
 theorem sumGains_of_alignedGain {size : Exp} {how : String} {ag : Exp} (h : alignedGain size how = pure ag) :
     sumGains size how = pure [ag] := by
-  obtain ⟨e, he⟩ := pureLike_sumGains size how Exp.one
+  obtain ⟨e, he⟩ := pureLike_sumGains size how
   have hrun : (alignedGain size how).run {} = .ok (ag, {}) := by rw [h]; rfl
   unfold alignedGain at hrun
   rw [he] at hrun ⊢

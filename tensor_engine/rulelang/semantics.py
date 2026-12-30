@@ -16,7 +16,7 @@ from ..errors import DerivationError, TermCount
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
-               OnCopies, OnTestedInput, Or, PropagationGain, Prune, PULLBACK, Ref, Regime, Require, RuleSet, Saturate,
+               OnCopies, OnTestedInput, Or, Param, PropagationGain, Prune, PULLBACK, Ref, Regime, Require, RuleSet, Saturate,
                Scale, Str, StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, ITEMS, STRS, VARS, attr, current_item, fixes_sums, slot_index
 
@@ -56,6 +56,7 @@ class _Env:
     bound: dict = field(default_factory=dict)
     held: dict = field(default_factory=dict)        # the regimes and claims each bound value read (`_eval_Let`)
     item: int | None = None     # the input an `Each` is at
+    params: dict = field(default_factory=dict)      # a helper's strings (`Param`)
 
     @property
     def a(self):
@@ -79,6 +80,8 @@ def _opt(terms: list, what: str):
 
 
 def _str(s, env) -> str | None:
+    if isinstance(s, Param):
+        return env.params[s.name]
     return STRS[s.name](env) if isinstance(s, Str) else s
 
 
@@ -535,6 +538,13 @@ def quantity(e: Expr, op, xs=()):
 def condition(c: Cond, op) -> bool:
     """Whether a condition of the op alone holds, outside any rule."""
     return holds(c, _op_env(op))
+
+
+def helper(e: Expr, params: dict, **args) -> list:
+    """The terms of a shared helper (`rulelang.helpers`) at these strings and arguments (None: absent)."""
+    env = _op_env(None)
+    env.params, env.bound = params, {name: _terms(value) for name, value in args.items()}
+    return evaluate(e, env)
 
 
 class _Recorder:
