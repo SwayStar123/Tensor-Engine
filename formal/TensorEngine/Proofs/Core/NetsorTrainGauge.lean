@@ -18,6 +18,7 @@ namespace TensorEngine.Core.Netsor
 /-- `e` reads each column and the seed only through a base constant that undoes its draw's factor: `κ' q * t = κ q`. -/
 inductive Expr.Inv (κ κ' tv : ℕ → ℝ) (tro : ℝ) : Expr → Prop
   | g (j : ℕ) : Expr.Inv κ κ' tv tro (.g j)
+  | c (q : ℕ) : κ' q = κ q → Expr.Inv κ κ' tv tro (.c q)
   | col (q i : ℕ) : κ' q * tv i = κ q → Expr.Inv κ κ' tv tro (.mul (.c q) (.v i))
   | seed (q : ℕ) : κ' q * tro = κ q → Expr.Inv κ κ' tv tro (.mul (.c q) .seed)
   | act (k : Kernel) {e : Expr} : Expr.Inv κ κ' tv tro e → Expr.Inv κ κ' tv tro (.act k e)
@@ -89,11 +90,13 @@ theorem Prog.vecGrad_idx {p : Prog} {j k : ℕ} {g : Expr} (h : p.vecGrad j = so
   obtain ⟨q, hq, t, -, r, -, h⟩ := h
   exact ⟨q, hq, (Prod.mk.inj (Option.some.inj h)).1.symm⟩
 
-theorem Shape.inv {p : Prog} {μ : Model} {κ' : ℕ → ℝ} (τ : ℕ → ℝ) (hκ : ∀ q, κ' q * τ q = μ.κ q) {sd : Bool}
-    {e : Expr} (h : Shape p.params p.vecs p.scale sd e) :
+theorem Shape.inv {p : Prog} {μ : Model} {κ' : ℕ → ℝ} (τ : ℕ → ℝ) (hκ : ∀ q, κ' q * τ q = μ.κ q)
+    (hfix : ∀ q, p.drawless q = true → τ q = 1) {sd : Bool}
+    {e : Expr} (h : Shape p.params p.vecs p.scale p.drawless sd e) :
     e.Inv μ.κ κ' (fun x => p.factor d τ (p.mats.length + x)) (τ p.scale) := by
   induction h with
   | g sd j => exact .g j
+  | c sd q hq => exact .c q (by simpa [hfix q hq] using hκ q)
   | col sd q i n h1 _ h3 => exact .col q i (by rw [Prog.factor_vec h1, h3]; exact hκ _)
   | seed => exact .seed _ (hκ _)
   | act sd k _ ih => exact .act k ih
@@ -101,9 +104,11 @@ theorem Shape.inv {p : Prog} {μ : Model} {κ' : ℕ → ℝ} (τ : ℕ → ℝ)
   | add sd _ _ iha ihb => exact .add iha ihb
   | mul sd _ _ iha ihb => exact .mul iha ihb
 
-/-- Every plain compiled program (no norm) has the gauge of any per-constant factors `τ`, with `κ' q τ q = κ q` and `η' q = τ q ^ 2 η q`. -/
+/-- Every plain compiled program (no norm) has the gauge of any per-constant factors `τ`, with `κ' q τ q = κ q` and
+    `η' q = τ q ^ 2 η q`, one on its drawless constants (a free factor's own, `Prog.drawless`). -/
 theorem compile_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) (hpl : p.plain = true) {μ : Model} {κ' η' : ℕ → ℝ} (τ : ℕ → ℝ)
-    (hκ : ∀ q, κ' q * τ q = μ.κ q) (hη : ∀ q, η' q = τ q ^ 2 * μ.η q) :
+    (hκ : ∀ q, κ' q * τ q = μ.κ q) (hη : ∀ q, η' q = τ q ^ 2 * μ.η q)
+    (hfix : ∀ q, p.drawless q = true → τ q = 1) :
     p.Gauge μ κ' η' (p.factor μ.dOut τ) (τ p.scale) where
   inst k i hk := by
     obtain ⟨⟨q, hq, -, hs⟩, -⟩ := (compile_shaped hc hpl).instrs k i hk
@@ -115,9 +120,9 @@ theorem compile_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) (hpl : p.pl
     exact ⟨hκ _, hη _⟩
   ro _ hr := Prog.factor_ro hr
   scale := ⟨hκ _, hη _⟩
-  input k i hk := ((compile_shaped hc hpl).instrs k i hk).2.inv τ hκ
-  readout := (compile_shaped hc hpl).readout.inv τ hκ
-  rows r hr := ((compile_shaped hc hpl).rows r hr).inv τ hκ
+  input k i hk := ((compile_shaped hc hpl).instrs k i hk).2.inv τ hκ hfix
+  readout := (compile_shaped hc hpl).readout.inv τ hκ hfix
+  rows r hr := ((compile_shaped hc hpl).rows r hr).inv τ hκ hfix
   bias _ hq r _ := by
     rw [Prog.factor_bias hq (show p.mats.length + p.vecs.length + μ.dOut < p.biasBlk μ r by
       unfold Prog.biasBlk
@@ -157,6 +162,7 @@ theorem Prog.ev_inv_expr (W : Idx (p.matrices μ) n → ℝ) {k : ℕ} {sd : Boo
     p.ev z μ' (scaleDraw t W) e i = p.ev z μ W e i := by
   induction hi generalizing i with
   | g j => exact hg j hb i
+  | c q h => exact h
   | col q j h =>
     rw [Prog.ev_mulc, Prog.ev_mulc, Prog.ev_v, Prog.ev_v, hv j hb.2 i, Model.rescale_κ, ← h]
     ring
@@ -387,15 +393,16 @@ end
 section
 
 variable {c : Cert} {p : Prog} {z : ℕ → Bool} {μ : Model} {κ' η' : ℕ → ℝ} (hc : compile c = .ok p) (hpl : p.plain = true) (τ : ℕ → ℝ)
-  (hκ : ∀ q, κ' q * τ q = μ.κ q) (hη : ∀ q, η' q = τ q ^ 2 * μ.η q) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
+  (hκ : ∀ q, κ' q * τ q = μ.κ q) (hη : ∀ q, η' q = τ q ^ 2 * μ.η q) (hfix : ∀ q, p.drawless q = true → τ q = 1)
+  {n : ℕ} (W : Idx (p.matrices μ) n → ℝ)
 
-include hc hpl hκ hη
+include hc hpl hκ hη hfix
 
 /-- **The abc-symmetry of SGD**: scaling each matrix's draw by its constant's factor `τ q`, base constants by `1 / τ q` and
     learning rates by `τ q ^ 2` scales every iterate entrywise by the same factors. -/
 theorem Prog.sgd_gauge (s : ℕ) :
     p.sgd z (μ.rescale κ' η') (scaleDraw (p.factor μ.dOut τ) W) s = scaleDraw (p.factor μ.dOut τ) (p.sgd z μ W s) :=
-  Prog.iterate_gauge (compile_good hc hpl) (compile_gauge hc hpl τ hκ hη) W s
+  Prog.iterate_gauge (compile_good hc hpl) (compile_gauge hc hpl τ hκ hη hfix) W s
 
 /-- Every plain compiled program's (no norm) rows read at the base model, forward and gradient, are unchanged at every
     iterate (the network's, `Prog.model`, where the readout bias is zero, as at `s = 0`). -/
@@ -403,22 +410,22 @@ theorem Prog.sgd_val (s : ℕ) (name : String) (bw : Bool) (i : Fin n) :
     p.val z (μ.rescale κ' η') (p.sgd z (μ.rescale κ' η') (scaleDraw (p.factor μ.dOut τ) W) s) name bw i =
       p.val z μ (p.sgd z μ W s) name bw i := by
   have hG := compile_good hc hpl
-  have hg := compile_gauge hc hpl τ hκ hη
+  have hg := compile_gauge hc hpl τ hκ hη hfix
   unfold Prog.val
   rcases hf : p.rows.find? (fun r => r.tensor == name && r.backward == bw) with _ | r
   · simp only [hf]
   · simp only [hf]
     have hr := List.mem_of_find?_eq_some hf
-    rw [Prog.sgd_gauge hc hpl τ hκ hη W s]
+    rw [Prog.sgd_gauge hc hpl τ hκ hη hfix W s]
     exact Prog.ev_gauge hG hg (p.sgd z μ W s) (hg.rows r hr) (hG.rows r hr) i
 
 /-- Every plain compiled program's (no norm) readout loss argument is unchanged at every iterate. -/
 theorem Prog.sgd_out (s : ℕ) (r : Fin μ.dOut) :
     κ' p.scale * p.out z (μ.rescale κ' η') (p.sgd z (μ.rescale κ' η') (scaleDraw (p.factor μ.dOut τ) W) s) r =
       μ.κ p.scale * p.out z μ (p.sgd z μ W s) r := by
-  rw [Prog.sgd_gauge hc hpl τ hκ hη W s]
+  rw [Prog.sgd_gauge hc hpl τ hκ hη hfix W s]
   have hG := compile_good hc hpl
-  have hg := compile_gauge hc hpl τ hκ hη
+  have hg := compile_gauge hc hpl τ hκ hη hfix
   exact Prog.out_gauge hG hg _ (Prog.fwd_gauge hG hg _) r
 
 end

@@ -1550,38 +1550,55 @@ def Expr.leafWith (owns : String → Nat → Bool) (vec : Nat → Option String)
 def Expr.leafShape (P V : List String) (sc : Nat) (sd : Bool) : Expr → Expr → Bool :=
   leafWith (fun x q => P.contains x && q == P.idxOf x) (V[·]?) sc sd
 
-def Expr.shapeWith (leaf : Expr → Expr → Bool) (e : Expr) (l r : Bool) : Bool := match e with
+def Expr.shapeWith (leaf : Expr → Expr → Bool) (fixed : Nat → Bool) (e : Expr) (l r : Bool) : Bool := match e with
   | .g _ => true
+  | .c q => fixed q
   | .act .. => l
   | .vjp .. | .add .. => l && r
   | .mul a b => leaf a b || (l && r)
   | _ => false
 
-def Expr.shapeStep (P V : List String) (sc : Nat) (sd : Bool) :=
-  shapeWith (leafShape P V sc sd)
+def Expr.shapeStep (P V : List String) (sc : Nat) (sd : Bool) (fixed : Nat → Bool) :=
+  shapeWith (leafShape P V sc sd) fixed
 
-/-- `e` reads each column and the seed (if `sd`) through its own base constant, over G-vars, maps, sums and products. -/
-def Expr.shape (P V : List String) (sc : Nat) (sd : Bool) : Expr → Bool :=
-  Expr.fold false (shapeStep P V sc sd)
+/-- `e` reads each column and the seed (if `sd`) through its own base constant, over G-vars, `fixed` constants, maps,
+    sums and products. -/
+def Expr.shape (P V : List String) (sc : Nat) (sd : Bool) (fixed : Nat → Bool) : Expr → Bool :=
+  Expr.fold false (shapeStep P V sc sd fixed)
 
-/-- A plain program's instructions apply one parameter's matrix at its base constant, and its maps are `Expr.shape`. -/
+/-- Base constant `q` scales no draw: its parameter is no matrix, vector, readout or readout bias (a free factor's own
+    constant, `factorKey`). -/
+def Prog.drawless (p : Prog) (q : Nat) : Bool :=
+  (p.params[q]?).any fun x => !p.mats.contains x && !p.vecs.contains x && q != p.scale && p.rbias != some x
+
+/-- A plain program's instructions apply one parameter's matrix at its base constant, and its maps are `Expr.shape`
+    over its drawless constants. -/
 def Prog.shaped (p : Prog) : Bool :=
   p.instrs.all (fun i => (p.mats[i.mat]?).any (fun q => p.params.contains q && i.scale == p.params.idxOf q) &&
-    i.input.shape p.params p.vecs p.scale true) &&
-  p.readout.shape p.params p.vecs p.scale true && p.rows.all fun r => r.expr.shape p.params p.vecs p.scale true
+    i.input.shape p.params p.vecs p.scale true p.drawless) &&
+  p.readout.shape p.params p.vecs p.scale true p.drawless &&
+    p.rows.all fun r => r.expr.shape p.params p.vecs p.scale true p.drawless
 
 def Prog.shapedIndexed (p : Prog) : Bool :=
   let owns := paramIndex p.params
   let mats := p.mats.toArray
   let vecs := p.vecs.toArray
-  let step := Expr.shapeWith (Expr.leafWith owns (vecs[·]?) p.scale true)
+  let fixed := ((List.range p.params.length).map p.drawless).toArray
+  let step := Expr.shapeWith (Expr.leafWith owns (vecs[·]?) p.scale true) (fixed[·]?.getD false)
   (Expr.batch false step Instr.input (fun i a => mats[i.mat]?.any (fun q => owns q i.scale) && a) p.instrs).all id &&
   p.readout.fold false step && (Expr.batch false step Row.expr (fun _ a => a) p.rows).all id
+
+theorem Prog.drawless_table (p : Prog) :
+    (fun q => (((List.range p.params.length).map p.drawless).toArray[q]?).getD false) = p.drawless := by
+  funext q
+  by_cases hq : q < p.params.length
+  · simp [List.getElem?_range hq]
+  · simp [List.getElem?_eq_none (by simpa using hq), drawless, List.getElem?_eq_none (Nat.le_of_not_lt hq)]
 
 @[csimp] theorem Prog.shaped_eq_indexed : Prog.shaped = Prog.shapedIndexed := by
   funext p
   simp only [shaped, shapedIndexed, Expr.batch_eq_map, List.all_map, Function.comp_def, id_eq, Expr.shape,
-    Expr.shapeStep, Expr.leafShape, paramIndex_eq, List.getElem?_toArray]
+    Expr.shapeStep, Expr.leafShape, paramIndex_eq, List.getElem?_toArray, Prog.drawless_table]
 
 /-- Tensor `t`'s first row (its gradient's if `bw`). -/
 def Prog.rowOf (p : Prog) (t : String) (bw : Bool) : Option Expr :=
