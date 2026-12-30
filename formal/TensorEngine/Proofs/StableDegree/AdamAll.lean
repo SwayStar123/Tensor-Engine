@@ -79,9 +79,9 @@ lemma phiRow_inF (a : ℕ) (u z : ℕ → ℝ) : phiRow c a u z = inF a (trainQ 
 
 lemma pl_inF (a : ℕ) (d : Fin 2) : PseudoLipschitz (fun v : Fin 2 → ℝ => inF a (v d)) 1 0 := by
   by_cases h : 2 ≤ a ∧ (a - 2) % 3 ≠ 1
-  · simp only [inF, h, ↓reduceIte]
+  · rw [show (fun v : Fin 2 → ℝ => inF a (v d)) = fun v => v d from funext fun v => ite_eq_left h]
     exact pseudoLipschitz_coord d
-  · simp only [inF, h, ↓reduceIte]
+  · rw [show (fun v : Fin 2 → ℝ => inF a (v d)) = fun _ => 1 from funext fun v => ite_eq_right h]
     intro u u'
     simp
 
