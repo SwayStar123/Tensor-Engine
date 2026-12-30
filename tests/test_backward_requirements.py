@@ -521,7 +521,7 @@ def test_built_share_cannot_use_an_unsupported_gradient_ratio():
     with rule_memo.scope():
         for _ in range(2):
             by = {part.use: part for part in provenance.built_parts(trained)}
-            assert by["head_b"].share == Mono.of(width=-1) and not by["head_b"].capped
+            assert by["head_b"].share == Mono() and not by["head_b"].capped
             assert by["head_a"].share == Mono() and failure.issue in by["head_a"].capped
     assert trained.assumptions.propagation.share("head_a") == Mono()
     assert any(failure.issue in v.reason and "head_a" in v.owners for v in trained.joint_optimality_unchecked)
@@ -532,7 +532,7 @@ def _guard_identity(monkeypatch, op, effect):
 
     primitive = primitives.of(op)
     rs = primitive._rules(op)
-    monkeypatch.setattr(primitive, "rule_set", replace(rs, source=None, forward=r.Do(effect, rs.forward)))
+    monkeypatch.setattr(primitive, "_rules", lambda current: replace(rs, forward=r.Do(effect, rs.forward)))
 
 
 def test_a_retained_linear_deviation_checks_the_substituted_operand(monkeypatch):
