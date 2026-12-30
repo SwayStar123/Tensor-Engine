@@ -1029,7 +1029,7 @@ def test_internal_moments_preserve_the_square_layer_mark(kernels, kwargs):
 def test_an_executed_extent_counts_an_undeclared_internal_moment_but_never_overrides_a_declared_one():
     """`certificate.emit(shape=...)` binds the run's extents (`ve`): they count a fixed fan-out with no declared base
     size; a run executing a declared fan-out at another size is refused."""
-    from tensor_engine.torch_model import Shape
+    from tensor_engine.torch_model import AxisRatios, Shape
 
     def width_solve(g, shape=None):
         d, emitted = certificate.emit(lambda: derive_for(g, ADAM), shape=shape)
@@ -1039,14 +1039,14 @@ def test_an_executed_extent_counts_an_undeclared_internal_moment_but_never_overr
     sizes = {"d": 8, "alphabet": 4, "k": 3, "classes": 2}
     _, unbound = width_solve(_moment_net(count=None))
     _limit_refusal(certificate.check([unbound])[0], "fixed fan-out")
-    d, bound = width_solve(_moment_net(count=None), Shape(sizes, {"width": 2}, {}))
+    d, bound = width_solve(_moment_net(count=None), Shape(sizes, AxisRatios(width=2), {}))
     _check_unavailable(bound)
     report, = certificate.check([bound])
     assert report.limit["forward"] == (("square",), None, "")
     assert d.scales["square"].sigma.get("width") == Fraction(-1, 2)
     assert _verdict(report, "sigma[square]") == "certified"
     # k: base 3, growing on another axis, executed at 6.
-    _, moved = width_solve(_moment_net(variable=True), Shape(sizes, {"width": 2, "experts": 2}, {}))
+    _, moved = width_solve(_moment_net(variable=True), Shape(sizes, AxisRatios(width=2, experts=2), {}))
     _limit_refusal(certificate.check([moved])[0], "fixed fan-out")
 
 
@@ -1194,7 +1194,7 @@ def _limit_refusal(report, reason):
 @needs_core
 def test_width_limit_checks_the_executor_dimension_after_projection():
     from copy import copy
-    from tensor_engine.torch_model import Shape
+    from tensor_engine.torch_model import AxisRatios, Shape
 
     g = Graph()
     d = g.dim("hidden", width=1)

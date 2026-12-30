@@ -281,12 +281,9 @@ def _physical_source(graph, axis):
 
 def _executed(graph, shape, lab) -> str:
     """A label's extent in the run ``shape`` (`_`: no dimension, or one the run does not size)."""
-    if lab.dim is None:
+    if lab.dim is None or lab.dim.name not in shape.base:
         return "_"
-    try:
-        return str(shape.size(graph, lab.dim.name))
-    except KeyError:
-        return "_"
+    return str(shape.size(graph, lab.dim.name))
 
 
 def valued_fields(op: Op, graph, shape=None) -> dict[str, str]:
