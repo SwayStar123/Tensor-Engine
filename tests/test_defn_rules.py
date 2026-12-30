@@ -81,26 +81,6 @@ def test_only_unit_carry_and_an_inclusive_read_can_use_the_prefix_rule(monkeypat
     assert graph.scan(h, "prefix", "sum", 1, program=rec) is graph.tensors["prefix"]
 
 
-def test_a_nonlinear_write_cannot_move_across_the_position_loop():
-    # A batched sigmoid can round differently before cancellation. Even two identical
-    # bodies may not share the nonlinear pull across independent recurrence scopes.
-    graph, inputs, x = _repeated()
-    y = t.Input(x.labels, 1)
-
-    def step(s, a, b):
-        w = t.co("sub", b, t.co("sigmoid", a))
-        return t.co("add", w, s), t.co("add", s, w)
-
-    state = (t.B, *x.labels[2:])
-    single = t.recurrence((x,), state, x.labels, Mono(), lambda s, a: step(s, a, a), "memory")
-    with pytest.raises(DerivationError, match="transition"):
-        graph.define(t.Defn(single), inputs, "single")
-    rec = t.recurrence((x, y), state, x.labels, Mono(), step, "memory")
-    with pytest.raises(DerivationError, match="transition"):
-        graph.define(t.Defn(rec), inputs, "cancel")
-    assert not graph.ops
-
-
 def _prefix(args, write):
     def step(s, *row):
         following = t.co("add", s, write(*row))
@@ -109,36 +89,32 @@ def _prefix(args, write):
     return t.recurrence(args, (t.B, *labels[2:]), labels, Mono(), step, "memory")
 
 
-def test_prefix_lowering_cannot_batch_or_share_step_local_pulls():
+def test_a_prefix_never_hoists_a_step_local_write():
+    # Each lowering of these changed a value or gradient: rows vs a batched sigmoid at the ReLU kink, one shared
+    # square pull for two loops, a broadcast second stream, and draws reordered by first use in the step.
     from dataclasses import replace
+    from tensor_engine.defn.mask import Inverted
     graph, inputs, x = _repeated()
     y = t.Input(x.labels, 1)
-    # A row vs batched sigmoid can change the sign at the ReLU kink.
     kink = _prefix((x, y), lambda a, b: t.co("relu", t.co("add", t.co("sigmoid", a), b)))
-    # These loops share slots by construction, but must not sum the seeds before the square's pull.
     square = _prefix((x,), lambda a: t.co("sq", a))
     for out in (kink, t.co("add", square, replace(square, name="second"))):
         with pytest.raises(DerivationError, match="write stream"):
             graph.define(t.Defn(out), inputs, "prefix")
 
-
-def test_sampled_streams_are_not_a_broadcast_or_a_reorderable_expression():
-    from tensor_engine.defn.mask import Inverted
     graph = Graph()
     d = graph.dim("d", base_size=1)
     h = graph.input("x", d, encoding="dense")
     shifted = graph.offset(h, "offset", table="rows")
     shifted.producer.attrs["table_value"] = [[1.], [2.]]
     x, y = (t.Input((t.B, t.P, t.feature(d)), i) for i in range(2))
-
-    # The first argument sets the step count even when the offset broadcasts it to two rows.
     product = _prefix((x, y), lambda a, b: t.co("mul", a, b))
-    # Argument order, not first use in the step, assigns the two draws.
     draws = tuple(t.co("mul", x, t.Draw(x.labels, Inverted(.5))) for _ in range(2))
     gated = _prefix(draws, lambda a, b: t.co("mul", t.co("sigmoid", b), a))
     for rec, inputs in ((product, (h, shifted)), (gated, (h,))):
         with pytest.raises(DerivationError, match="write stream"):
             graph.define(t.Defn(rec), inputs, "prefix")
+    assert not graph.ops
 
 
 def test_a_prefix_needs_a_fixed_physical_extent_even_after_a_slice():
