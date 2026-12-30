@@ -173,9 +173,9 @@ def test_crossovers_reach_the_export_and_load_back():
 def test_derivation_conventions_reach_the_export_and_load_back_as_conventions():
     derivation, _ = _head_crossover_case()
     loaded = load_rules(_head_crossover_export()).derivation_conventions
-    assert [(s.name, s.statement, s.convention) for s in loaded] == [
-        (DIAGNOSTIC_CROSSOVER_CONSTANT.name, DIAGNOSTIC_CROSSOVER_CONSTANT.statement, True)]
-    assert [s.name for s in derivation.conventions] == [s.name for s in loaded]
+    assert DIAGNOSTIC_CROSSOVER_CONSTANT in derivation.conventions
+    assert ([(s.name, s.statement, s.convention) for s in loaded]
+            == [(s.name, s.statement, True) for s in derivation.conventions])
 
 
 def test_derivation_diagnostics_reach_the_export():

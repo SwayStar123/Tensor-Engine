@@ -148,7 +148,7 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
     vocabulary is below it ("full"). The readings agree with the explicit regimes."""
     auto = AUTO.with_settings(momentum=explicit.transform.momentum)
     graph = lambda: _transformer_with_uses(base_uses=base_uses)
-    a, b = derive_for(graph(), auto), derive_for(_transformer_with_uses(base_uses=None), explicit)
+    a, b = derive_for(graph(), auto), derive_for(graph(), explicit)  # the same counts: `backward_scale` reads them
     geometry = param_geometry(graph())
     readings = {name: read_rank(geometry[name], auto.transform) for name, p in graph().params.items() if p.is_matrix}
     lookups = {name for name, g in geometry.items() if g.lookup_only}
