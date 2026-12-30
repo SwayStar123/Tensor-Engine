@@ -1239,8 +1239,8 @@ PLANTS = {
     "tensor_engine.markers:scope_markers": guards(_shared_scope, (False,), [(True,)]) + guards(_scope_apply, (False,),
                                                                                              [(True,)]),
     "tensor_engine.markers:marker_value": guards(
-        _marker_read, ("scoped",), [(case,) for case in ("two", "threaded", "unknown", "inside", "plain")],
-        raises=RuntimeError),
+        _marker_read, ("scoped",), [("two",), ("threaded",), ("unknown",)], raises=RuntimeError),
+    "tensor_engine.markers:_owner": guards(_marker_read, ("scoped",), [("inside",), ("plain",)], raises=RuntimeError),
     "tensor_engine.frontend:Traced.unit_factors": (
         Plant(lambda: _unit_factors(derivation=False), _unit_factors, raises=ValueError),
         *_faults((lambda: _unit_factors("twice", apart=True, unmapped=True),
