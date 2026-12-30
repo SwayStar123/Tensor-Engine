@@ -709,7 +709,7 @@ def _even(law, op) -> Law:
 
 
 def evaluate(out, op, xs, ctx) -> Law:
-    from . import selection, scan, structure
+    from . import moment, selection, scan, structure
     from .rec import moments
 
     def read(y):
@@ -734,6 +734,9 @@ def evaluate(out, op, xs, ctx) -> Law:
                 return _normalised(r, op, _even(read(r.source), op), ctx)
             if (r := radial(y, t.Term)) and None not in r.dims:      # a computed source: no row law
                 return _normalised(r, op, _even(read(r.source), op), ctx, ctx.numel(r.dims) // r.square.groups)
+            if ratio := moment.certified(op, y):
+                x = _even(read(ratio.source), op)
+                return Law(ratio.predict(x), x.gram)
             if structure.activation(y):
                 x = _even(read(y.args[0]), op)
                 rms = constants.act_rms(y.fn, x.rms)

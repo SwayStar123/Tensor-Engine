@@ -779,14 +779,22 @@ class Primitive:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
         over a base value of the quantity from ``bases`` (`declared_base`); how that value bounds the quantity's:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
-        from ..defn import laws, queries
+        from ..defn import laws, moment, queries
         from ..defn.normalise import divisor_term
         defn = divisor_term(self, op)
         if defn is None:
             return None
         if r := laws.radial(defn.out):
             return queries.eps_moment(r, op, ins, bases) if self.floored(op) else None
+        if ratio := moment.certified(op, defn.out):
+            return ratio.comparison(ins)
         return queries.composed_moment(defn.out, op, ins)
+
+    def eps_power(self, op):
+        """Power relating the eps moment to the divisor, for the crossover attenuation diagnostic."""
+        from ..defn import moment
+        ratio = moment.at(self, op)
+        return ratio.power if ratio else 2
 
     def exactly_scale_free(self, op):
         return self.floored(op) is False
@@ -1092,8 +1100,10 @@ class Primitive:
     def rescaling(self, op: Op) -> Rescaling:
         """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
         (`rescaling.gauges`) and, through `Rescaling.homogeneous`, the score clip (`score_clip.scaling_param`).
-        Default: every slot pinned, so an op without a rule of its own can hide a gauge but never invent one."""
-        return rescaled(op, {})
+        Default: a certified row ratio's degree-zero ray, all other slots pinned."""
+        from ..defn import moment
+        ratio = moment.at(self, op)
+        return ratio.action(op) if ratio else rescaled(op, {})
 
     def linear_inputs(self, op: Op) -> tuple:
         """Where the output is linear (additive and homogeneous), the rest fixed: `Rescaling` slots (input indices,
@@ -1407,12 +1417,17 @@ class Primitive:
     def carried(self, op: Op) -> tuple:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
         sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
+        if (d := term_for(self, op)) and d.origins and pointwise.same_coordinates(d.out, layout=True):
+            return tuple(op.inputs[i] for i in d.origins)
         raise NotImplementedError(f"{self.kind}: carried")
 
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
         those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
+        from ..defn import moment
+        if len(op.inputs) == 1 and op.param is None and (self.elementwise(op) or moment.parts(_out(self, op))):
+            return Dependence()  # a scalar read, or one row under a stated moment law
         raise NotImplementedError(f"{self.kind}: dependence")
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
@@ -1682,7 +1697,12 @@ class Primitive:
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
         not known one). Default: zero where `forward_zero` holds."""
-        if self.forward_zero(op, [v is not None and v.zero for v in values], pz):
+        from ..defn import moment
+        zeros = [v is not None and v.zero for v in values]
+        if any(zeros):
+            from ..defn.program import require
+            require(not moment.at(self, op), _out(self, op), "a nonzero input for the homogeneous row law")
+        if self.forward_zero(op, zeros, pz):
             return ZERO_VALUE
         defn = term_for(self, op)
         return None if defn is None else uniform(op, defn, values)
@@ -1771,13 +1791,16 @@ class Primitive:
         those of the output (``out``, a subset of `ALL`; `FEATURES`: one value per position added at every feature) and
         the axes (positions) along which each input's slices are identical (``copies``): an operand whose every change is one of the output's invariances
         (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored
-        output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an
+        output's operands are ignored (`passes`); a certified row ratio ignores SCALE. Contract (`liveness`): a kind for an
         operand at out={o} means every change of that kind to it changes the output by an o-change (at out=∅: not at
         all; exactly, or for a rescaling kind under the slot's `Rescaling.stated`, which the readers carry), and the
         rule at ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this
         holds of small changes only (locally constant), which `liveness` and the gradient readers take and finite ones
         (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds
         what ``out`` carries."""
+        from ..defn import moment
+        if moment.at(self, op):
+            return [passes(out) | {SCALE}]
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
     def derived_invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
@@ -1910,6 +1933,9 @@ class Primitive:
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
         """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
+        if len(xs) == 1 and op.param is None:
+            x, = xs
+            return x if self.odd_slots(op) else provenance.par_generic(x)
         raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
 
     def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
@@ -2002,7 +2028,10 @@ class Primitive:
         0.0), None where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None; a statistic that needs ``w``
         then raises `errors.UnsupportedMeasurementError`.
         Top: `validate` raises where `eps_moment` declares an epsilon and this answers None."""
+        from ..defn import moment
         from ..defn.normalise import measure, row_statistic
+        if ratio := moment.at(self, op):
+            return ratio.measure(op, xs)
         if (d := term_for(self, op)) and (r := row_statistic(d.out)):
             return measure(r, op, xs, w, ctx)
 

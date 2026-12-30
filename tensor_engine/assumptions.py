@@ -2383,7 +2383,7 @@ def floor_branch(name: str, bound: bool, bases: str) -> Stated:
     rules read the floor (`floor_read`); ``bases``: what it is read from. The core keys it by the rules' reading
     (`floor_reading`, `claims.rests.by_reading`)."""
     side, branch = ("at most", "floor-bound") if bound else ("above", "eps-free")
-    statement = (f"At the base build the mean of its rows' normalising second moment is {side} its epsilon: the "
+    statement = (f"At the base build the mean of its rows' normalising moment is {side} its epsilon: the "
                  f"rules read the {branch} branch, along the axes the moment moves on up to its recorded crossover "
                  f"(past it undetermined). Read from {bases}, with the data's scale, the init constants and every "
                  "other base constant the rules leave open at 1.")
@@ -2402,7 +2402,7 @@ def floor_reading(bound: bool) -> str:
 NORM_EPS_NEGLIGIBLE = Stated(
     "norm eps negligible",
     "On every row this reading uses, at init and in training, the normaliser's floor is negligible beside its "
-    "normalising second moment m. An added epsilon passes the share rho = eps / (m + eps) of a rescaling of its input "
+    "normalising moment m. An added epsilon passes the share rho = eps / (m + eps) of a rescaling of its input "
     "(x. dF/dx = rho F(x)); a clamp is degree 0 only on rows strictly above it. The reading takes rho = 0: the output "
     "unchanged by the rescaling, the gradient along it zero (m >= eps would only bound rho by 1/2).")
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest

@@ -85,6 +85,7 @@ from tensor_engine.primitives.stream_map import conformance_graph as stream_map_
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.depth_stack import stack_start
 from tensor_engine.primitives.mix import _conformance_graph as mix_graph
+from tensor_engine.primitives.moment_ratio import conformance_graph as moment_graph
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.base import refresh_use_attrs
 from tensor_engine.primitives.shortconv import conformance_graph as shortconv_graph
@@ -547,6 +548,7 @@ GRAPHS = {
     "frontier_unfold": unfold_graph,
     "frontier_zero": zero_graph,
     "frontier_chart": chart_graph,
+    "frontier_moment": moment_graph,
     "frontier_scan": scan_graph,
     "frontier_layer_norm": layer_norm_graph,
     "frontier_zero_gain_norm": zero_gain_norm_graph,
@@ -1999,6 +2001,7 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
 
 NEW_KIND_GRAPHS = {
     "pointwise": chart_graph,
+    "moment_ratio": moment_graph,
     "stop_gradient": stop_gradient_graph,
     "keymask": keymask_graph,
     "pool": pool_graph,

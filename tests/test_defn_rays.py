@@ -1,4 +1,5 @@
 """Normalisers as user definitions, compared with independently built coefficient problems."""
+import math
 from types import SimpleNamespace
 
 import pytest
@@ -70,7 +71,7 @@ def test_quadratic_coefficients(case):
 
 @pytest.mark.parametrize("case", ["powermean4", "pow4", "mean_abs_norm", "mean_abs", "max_norm", "max_neg",
                                   "two_axis_max"])
-def test_missing_profile_refuses_coefficients(case):
+def test_ray_needs_a_row_moment_for_coefficients(case):
     g, h, x = _problem(case == "two_axis_max")
     axes = x.labels[2:]
     magnitude = co("max", x, co("neg", x)) if case == "max_neg" else co("abs", x)
@@ -89,9 +90,85 @@ def test_missing_profile_refuses_coefficients(case):
         assert isinstance(core.degrees(op, definition).inputs[0], core.FloorDegree)
     else:
         assert core.ray(op, definition, x.index, x.labels[:2])
+    if case in ("powermean4", "mean_abs_norm", "mean_abs"):
+        from tensor_engine.defn.moment import ROW_LAW
+        y = g.define(definition, [h], "probe")
+        _, _, stated = _coefficients(g, y)
+        assert ROW_LAW.name in stated and BOUNDED_RADIAL_SHARE.name not in stated
+        assert NONZERO_NORM_ROWS.name in stated
+        # The Gaussian mean-field constant is not the unit RMS of a quadratic normaliser.
+        eps = 0 if case == "mean_abs" else 1.e-6
+        expected = (3 + eps) ** (-.25) if case == "powermean4" else 1 / (math.sqrt(2 / math.pi) + eps)
+        value, _ = of(y.producer).predict(y.producer, [(1., 0.)], SimpleNamespace())
+        assert value == pytest.approx(expected)
+        return
     # The value certificate above is not a coefficient rule.
     with pytest.raises(DerivationError, match="coordinatewise value, finite-change and adjoint claim"):
         _coefficients(g, g.define(definition, [h], "probe"))
+
+
+def test_ratio_needs_degree_one_and_its_own_feature_row():
+    g, source, x = _problem()
+    other = g.input("y", source.dims, encoding="dense")
+    y = t.Input(x.labels, 1)
+    for expr, over in ((t.co("sq", x), x.labels[2:]), (t.co("abs", x), (t.P,)),
+                       (t.co("abs", y), x.labels[2:]), (x, x.labels[2:])):
+        denominator = t.co("add", t.red("mean", over, expr), t.Const((), 1.e-6))
+        with pytest.raises(DerivationError):
+            g.define(t.Defn(t.co("div", x, denominator)), (source, other), "ratio")
+
+
+def test_floor_scales_with_the_raw_moment_not_its_root():
+    import torch
+    from tensor_engine import Mono
+    from tensor_engine.primitives.base import SCALE, UNIT
+
+    g, source, x = _problem()
+    square = t.co("mul", x, x)
+    fourth = t.red("mean", x.labels[2:], t.co("mul", square, square))
+    m = t.co("add", t.Const((), .5), fourth)
+    ratio = t.co("mul", t.co("rsqrt", t.co("sqrt", m)), x)
+    op = g.define(t.Defn(ratio), (source,), "ratio").producer
+    rule = of(op)
+    assert rule.eps_moment(op, [Mono.of(width=-1)], [None]) == (Mono.of(width=-4), .5, UNIT)
+    data = torch.tensor([[[1., 2.], [2., 3.]]])
+    stats, eps, residue = rule.eps_statistic(op, [data], None, None)
+    torch.testing.assert_close(stats, data.double().pow(4).mean(-1))
+    assert eps == .5 and residue == 0.
+    assert not rule.renormalises_output(op)
+    assert rule.rescaling(op).stated == {x.index: (NORM_EPS_NEGLIGIBLE,)}
+    assert SCALE in rule.invariance(op, frozenset(), [frozenset()])[x.index]
+    ctx = SimpleNamespace(dtype=data.dtype)
+    assert not torch.allclose(rule.run(op, [data], None, ctx), rule.run(op, [2 * data], None, ctx))
+
+
+def test_ratio_without_floor_has_an_exact_ray_but_requires_core(monkeypatch):
+    from tensor_engine import Mono
+    from tensor_engine.primitives.base import SCALE
+
+    g, source, x = _problem()
+    stat = t.red("mean", x.labels[2:], t.co("abs", x))
+    definition = t.Defn(t.co("mul", t.co("reciprocal", stat), x))
+    op = g.define(definition, (source,), "ratio").producer
+    rule = of(op)
+    action = rule.rescaling(op)
+    assert action.degrees == {x.index: 0} and not action.stated
+    assert rule.eps_moment(op, [Mono()], [None]) is None
+    monkeypatch.setattr(core, "_LIB", None)
+    assert not rule.rescaling(op).degrees
+    assert SCALE not in rule.invariance(op, frozenset(), [frozenset()])[x.index]
+    fourth = red("mean", x.labels[2:], co("sq", co("sq", x)))
+    for m in (stat, co("add", stat, c(1.e-6)), co("sqrt", co("sqrt", co("add", fourth, c(1.e-6))))):
+        with pytest.raises(DerivationError, match="core unavailable"):
+            g.define(t.Defn(co("div", x, m)), (source,), "unknown")
+
+
+def test_known_zero_row_cannot_use_the_signal_law():
+    g, source, x = _problem()
+    m = red("mean", x.labels[2:], co("abs", x))
+    y = g.define(t.Defn(co("div", x, co("add", m, c(1.e-6)))), (g.zero(source),), "probe")
+    with pytest.raises(DerivationError, match="nonzero input"):
+        _coefficients(g, y)
 
 
 @pytest.mark.parametrize("variant,clamp", [("rms", False), ("layer", False), ("l2", False), ("l2", True)])

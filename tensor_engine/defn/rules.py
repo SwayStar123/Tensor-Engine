@@ -559,7 +559,7 @@ def _tables(root):
 
 def read(t: term.Term, *, local=False, declared=None) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
-    from . import regions
+    from . import moment, regions
     regions.validate_inputs(t)
     ports, paths = regions.registry_paths(t)
     known, sources = {}, {}
@@ -593,6 +593,8 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
 
     def region(node):
         original = sources.get(node, node)
+        if ratio := moment.parts(node):
+            return moment.reading(node, original, visit(ratio[0]))
         base = cuts.get(node)
         on_join = not local and any(a in joins for a in node.args)
         if not local and base in joins and node.fn in ("add", "sub", "mul", "sq"):

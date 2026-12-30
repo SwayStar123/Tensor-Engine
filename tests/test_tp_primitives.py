@@ -2516,9 +2516,9 @@ def test_exact_dimension_extent_rejects_mismatched_executor_base_size():
 
 # ----- coverage: finite-width comparisons or explicit TP refusals -----
 
-@pytest.mark.parametrize("kind", ["pointwise", "step"])
-def test_scalar_charts_and_step_leaves_are_not_tp_series(kind):
-    """A scalar chart, and a step leaf (it jumps at its breakpoints), has no expansion in r: the base refusal."""
+@pytest.mark.parametrize("kind", ["moment_ratio", "pointwise", "step"])
+def test_operations_without_a_series_rule_refuse(kind):
+    """A scalar chart, step leaf or general moment ratio has no implemented expansion in r."""
     from tensor_engine.primitives import PRIMITIVES, of
     op = next(op for op in PRIMITIVES[kind].conformance_case().graph().ops if op.kind == kind)
     with pytest.raises(LimitRefusal, match=f"limit of op kind '{kind}'"):
@@ -2526,8 +2526,9 @@ def test_scalar_charts_and_step_leaves_are_not_tp_series(kind):
 
 
 VALUE_CHECKED = {
-    "pointwise": "test_scalar_charts_and_step_leaves_are_not_tp_series",
-    "step": "test_scalar_charts_and_step_leaves_are_not_tp_series",
+    "moment_ratio": "test_operations_without_a_series_rule_refuse",
+    "pointwise": "test_operations_without_a_series_rule_refuse",
+    "step": "test_operations_without_a_series_rule_refuse",
     "feature_reduce": "test_feature_reduce_limit",
     "zero": "test_zero_limit_has_exact_values_and_backward_runs",
     "position_reduce": "test_position_reduce_limit",
@@ -2558,7 +2559,8 @@ VALUE_CHECKED = {
 }
 def test_every_primitive_has_a_limit_or_an_explicitly_checked_refusal():
     from tensor_engine.primitives import PRIMITIVES, Primitive
-    assert sorted(kind for kind, p in PRIMITIVES.items() if type(p).limit is Primitive.limit) == ["pointwise", "step"]
+    missing = sorted(kind for kind, p in PRIMITIVES.items() if type(p).limit is Primitive.limit)
+    assert missing == ["moment_ratio", "pointwise", "step"]
 
 
 def test_every_primitive_limit_has_a_value_check():

@@ -206,7 +206,8 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]],
     # a crossover the branch holds below (`Crossover.holds`) ends it: past it is off; one it holds above is an onset
     return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
                                "eps-free" if c.leading == 0 else "eps-dominated",     # the far side's: off the base's
-                               min(c.leading + c.dropped, Fraction(0)) / 2, orders(c.tensor), premise(c))
+                               min(c.leading + c.dropped, Fraction(0)) / of(ops[c.tensor]).eps_power(ops[c.tensor]),
+                               orders(c.tensor), premise(c))
                  for c, fields in found.items())
 
 

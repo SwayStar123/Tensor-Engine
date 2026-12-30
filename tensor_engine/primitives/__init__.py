@@ -30,6 +30,7 @@ from .keymask import Keymask
 from .lerp import Lerp
 from .linear import Linear
 from .mix import Mix
+from .moment_ratio import MomentRatio
 from .mul import Mul
 from .norm import Norm
 from .offset import Offset
@@ -61,7 +62,7 @@ PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout(), DeltaRule(), ShortConv(),
     Mix(), Sinkhorn(), HyperResidual(), Grouped(), Route(), Pool(), Keymask(), SinkSoftmax(), StopGradient(),
     DepthStack(), DepthPush(), DepthRead(), SpatialPool(), SpatialTransform(), Unfold(), PositionReduce(),
-    FeatureReduce(), FeatureSoftmax(), Zero(), Step(), ScoreBias(), Scan(), StreamMap(), Pointwise())}
+    FeatureReduce(), FeatureSoftmax(), Zero(), Step(), ScoreBias(), Scan(), StreamMap(), Pointwise(), MomentRatio())}
 KINDS = frozenset(PRIMITIVES)
 
 

@@ -316,6 +316,7 @@ def test_rules_hold_on_the_executed_ops(seed):
     stated to rest on a negligible eps (every norm's input) is checked in that regime, at a negligible eps (at the
     recorded 1e-12 the identity is off by eps / moment, up to ~1e-9 here)."""
     ruled = {kind for kind, p in PRIMITIVES.items() if type(p).rescaling is not Primitive.rescaling}
+    ruled.add("moment_ratio")  # the Defn ray rule, not a rescaling override
     gen = torch.Generator().manual_seed(seed)
     checked = set()
     for name, (build, kwargs) in sorted(GRAPHS.items()):

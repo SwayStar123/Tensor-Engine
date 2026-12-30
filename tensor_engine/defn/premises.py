@@ -77,8 +77,12 @@ def upstream_stated(out, primitive, op, d, optimizer):
 
 
 def post_solve_premises(out, primitive, op, d, readers):
-    from ..primitives.base import floor_read
+    from ..primitives.base import branch_stated, floor_read
     from ..solve import refute_premise
+    from . import moment
+    if moment.at(primitive, op):
+        branch = branch_stated(op, d)
+        return () if branch is None else (branch,)
     if projection := normalise.parts(out):
         if reason := normalise.centred_share_failure(op, d, projection):
             return refute_premise(op, d, BOUNDED_CENTRED_SHARE, reason)

@@ -672,6 +672,8 @@ def copied_hidden(how):
 
 
 HAND = {
+    "row moment": ("moment_ratio", PRIMITIVES["moment_ratio"].conformance_case().graph, "ratio", "training", [
+        ("mean", W, W, STRUCTURAL), ("mean gradient", W, W, TR)]),
     "expand-init": ("expand", lambda: copied_hidden("sum"), "copies", "init", [("copies gradient", W, W, STRUCTURAL)]),
     "expand-init, mean": ("expand", lambda: copied_hidden("mean"), "copies", "init",
                           [("copies gradient", W, W, STRUCTURAL)]),
