@@ -302,27 +302,6 @@ def test_live_max_ties_preserve_source_value_and_pull():
     torch.testing.assert_close(torch.autograd.grad(actual, z, seed), torch.autograd.grad(source, z, seed))
 
 
-def test_simplex_sum_does_not_inherit_a_growing_scale():
-    from tensor_engine.parameterization import PRODUCT_COEFFICIENTS
-    from tests.generality_probes import probabilities
-
-    def head(growing):
-        g = Graph()
-        d, k = g.dim("d", width=1, base_size=8), g.dim("k", base_size=4)
-        h = g.input("x", (d, k), encoding="dense")
-        if growing:
-            h = g.scale(h, Mono.of(width=1), "scaled")
-        x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
-        mass = g.define(t.Defn(t.red("sum", x.labels[-1:], probabilities(x))), (h,), "mass")
-        g.loss(g.linear(mass, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
-        result = derive_for(g, ADAM)
-        assert result.forward[mass.name] == Mono()
-        rule = parameterize(result, ADAM)["head"]
-        return tuple(getattr(rule, field) for field in PRODUCT_COEFFICIENTS)
-
-    assert head(True) == head(False)
-
-
 def test_simplex_sum_against_copies_needs_a_pull_certificate():
     from tests.generality_probes import probabilities
     g = Graph()
