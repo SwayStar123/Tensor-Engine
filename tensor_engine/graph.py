@@ -550,10 +550,11 @@ class Graph:
         Input indices address ``inputs``; a Param declares a fresh weight, Fac uses ``factor``. Shared subterms
         are shared. The result is ``name``, intermediate outputs are ``name_0``, ``name_1``, ... in operand order.
         """
+        from .defn.closed import fold_closed
         from .defn.rules import read
         from .defn.program import require
         require(definition.executes_as is None, definition.out, "a correspondence proof for an external kernel")
-        return read(definition.out).bind(self, inputs, name, factor)
+        return read(fold_closed(definition.out)).bind(self, inputs, name, factor)
 
     def downstream_tensors(self, tensors) -> list[Tensor]:
         """``tensors`` and every tensor computed from them, each once; a stream block's update also reaches its stream

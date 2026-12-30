@@ -184,3 +184,36 @@ def test_a_wrong_proposal_cannot_replace_the_source(monkeypatch):
     with pytest.raises(DerivationError, match="same computation"):
         g.define(t.Defn(co("div", a, c(2))), [x], "wrong")
     assert not g.ops
+
+
+def test_closed_temperature_matches_literal(monkeypatch):
+    from tests.generality_probes import Probe, half_softmax, temperature
+    from tests.test_generality import run
+
+    def scaled(x):
+        return t.softmax(co("div", x, co("exp", co("log", c(2.)))), x.labels[-1])
+
+    probe = Probe(scaled, temperature, shipped=half_softmax)
+    assert run(probe) is None
+    monkeypatch.setattr(core, "_LIB", None)
+    g = Graph()
+    x = g.input("x", g.dim("d", base_size=4), encoding="dense")
+    a = t.Input((t.B, t.P, *t.features(x.dims)), 0)
+    with pytest.raises(DerivationError):
+        g.define(t.Defn(scaled(a)), [x], "refused")
+    assert not g.ops
+
+
+def test_unproved_constant_is_not_a_scale():
+    g = Graph()
+    x = g.input("x", g.dim("d", base_size=4), encoding="dense")
+    a = t.Input((t.B, t.P, *t.features(x.dims)), 0)
+    factors = (
+        co("log", c(1.)), co("sin", c(torch.pi)), co("exp", co("log", c(-2.))),
+        co("log", co("exp", c(20.))),  # overflows inside the half-precision composition
+        co("exp", co("log", t.red("mean", a.labels, a))),  # scalar, not closed
+    )
+    for factor in factors:
+        with pytest.raises(DerivationError):
+            g.define(t.Defn(co("div", a, factor)), [x], "refused")
+        assert not g.ops
