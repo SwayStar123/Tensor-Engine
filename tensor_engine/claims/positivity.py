@@ -1513,10 +1513,11 @@ def activation_lower_bounds(claims):
     for fn, activation in ACTIVATIONS.items():
         claim = claims[(activation.backward_claim or "ACT_BACKWARD").lower()]
         if lower := claim.lower:
-            key = ("act", "backward", claim.name, 0, f"{fn}: in0: g")
-            ATTAINS[key] = f"conditional: {claim.name} given {'; '.join(lower.conditions)}"
-            for premise in lower.premises:
-                add_readings({key: premise})
+            for index, term in enumerate(claim.terms):
+                key = ("act", "backward", claim.name, index, f"{fn}: in0: {render_role(sorted(term))}")
+                ATTAINS[key] = f"conditional: {claim.name} given {'; '.join(lower.conditions)}"
+                for premise in lower.premises:
+                    add_readings({key: premise})
 
 
 def add_readings(extra: dict) -> None:

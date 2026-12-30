@@ -105,10 +105,12 @@ def range_premises(name: str, fn: str, x: Tensor) -> tuple[Stated, ...] | None:
     None for any other input, which no rule reads (`unranged`)."""
     if ACTIVATIONS[fn].floored:
         from ..defn.correspondence import reduction_input
-        from ..defn.regions import reduction_domain
+        from ..defn.regions import floored_leaf
+        if not floored_leaf(fn):
+            return None
         if entry_floor(x) == POSITIVE:
             return (regime_premise(FLOORED, name, fn),)
-        source = reduction_input(x) if reduction_domain(fn) else None
+        source = reduction_input(x)
         if source is not None and entry_floor(source) is not None and entry_ceiling(source) is None:
             return (positive_input_floor(name, fn, range_claims(fn), reduction=True),)
         return None

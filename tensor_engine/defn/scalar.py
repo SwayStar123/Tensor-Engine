@@ -24,8 +24,10 @@ REGISTERED = dict(ACTIVATIONS)
 
 def original_kernel(name):
     """Check both the declaration and the execution table without importing torch for a derivation."""
-    kernel = REGISTERED[name].torch
     current = ACTIVATIONS.get(name)
+    if name not in REGISTERED:
+        return current is None  # a runtime registration may shadow a builtin scalar instruction
+    kernel = REGISTERED[name].torch
     torch_ops = sys.modules.get("tensor_engine.torch_ops")
     return (current is not None and current.torch is kernel
             and (torch_ops is None or torch_ops.ACTIVATIONS.get(name) is resolve(kernel)))
@@ -41,7 +43,7 @@ def _function(t):
     # A family member (`fn@value`) is sent by its family's name: a core table keyed by name (`ScalarParity.fnParity`)
     # must list no family.
     name = t.fn.partition("@")[0]
-    if name in REGISTERED and not original_kernel(name):
+    if not original_kernel(name):
         return "?"
     return core._name(name)
 

@@ -425,6 +425,23 @@ def test_a_replacement_summand_cannot_inherit_the_reduction_domain(monkeypatch):
         g.define(definition, [h], "replaced")
 
 
+def test_activation_replacements_cannot_borrow_builtin_or_floor_claims(monkeypatch):
+    from tensor_engine import torch_ops
+    from tensor_engine.activations import ACTIVATIONS
+    g, h, _ = _lift()
+    with monkeypatch.context() as patched:
+        patched.setitem(ACTIVATIONS, "sq", ACTIVATIONS["tanh"])
+        signed = g.position_reduce(g.act(h, "sq"), "signed")
+        with pytest.raises(DerivationError, match="no positive floor"):
+            g.act(signed, "sqrt")
+    positive = g.act(g.act(h, "tanh"), "sigmoid")
+    reduced = g.position_reduce(g.act(h, "sigmoid"), "reduced")
+    monkeypatch.setitem(torch_ops.ACTIVATIONS, "sqrt", torch.floor)
+    for source in (positive, reduced):
+        with pytest.raises(DerivationError):
+            g.act(source, "sqrt")
+
+
 def test_uniform_region_onset_matches_the_named_offset():
     from tensor_engine.onset import onset
 
