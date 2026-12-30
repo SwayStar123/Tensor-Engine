@@ -25,7 +25,7 @@ from tensor_engine.primitives.rope import rotary
 from . import bands
 from .cached import cache
 from .known_misses import listed
-from .tp_primitive_cases import (ALIBI_BASE, MHC_VIRTUAL, _alibi_attention, _buffer_limit_model, _mhc_compare,
+from .tp_primitive_cases import (ALIBI_BASE, MHC_VIRTUAL, _alibi_attention, _buffer_limit_model, _mhc_compare, smooth_mhc,
                                 _physical_layout_cases, _stored, pairwise_scores)
 from .tp_checks import Family, Sizing, assert_decided, data, limit_vs_finite, series_at
 from tensor_engine.model_zoo.models import dropout_mlp
@@ -996,43 +996,21 @@ def _refusals(cmp) -> dict:
 
 
 def test_hyper_residual_limit():
-    """The limit matches the finite mHC where it decides. Its refusals are exactly the ones below, per layer and phase;
-    a row some draw refuses is not compared in any (`Comparison.partial`)."""
-    from tensor_engine.onset import invariant_layers
-    graph, cmp = _hyper_residual_limit()
+    """The limit matches the finite mHC where it decides: at init. The relu's mask error (gradient RMS r^-1/4,
+    `series.Kink`) lies above the gates' cancelled orders: their gradients, and so every step after init, are refused
+    in every draw."""
+    _, cmp = _hyper_residual_limit()
     with Family() as family:
-        family.match(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8,
-                     refusals=(UNDETERMINED,))
+        keys = family.match(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8,
+                            refusals=(UNDETERMINED,))
+    assert {step for step, _ in keys} == {0}
+    assert not [key for key in cmp.rows if key[0] > 0 and key[1][0].startswith("grad ")]
+    assert not {(0, (f"grad {name}", 0)) for name in ("A", "S_pre")} & set(cmp.rows)
     refused = _refusals(cmp)
-    # `onset.block_null` is "zero in some block"; `invariant_layers` says which: the mixing gates in block 0 only
-    gates = ("S_res", "W_res")
-    assert all(invariant_layers(graph)[g].layers == (True, False) for g in gates)
-
-    def per(names, *suffixes):
-        return {(n + x) for n in names for x in suffixes}
-    # no exact-zero certificate for copy exchangeability (docs/todo.md): block 0's gate gradients are zeros the limit
-    # cannot certify, so the Adam steps they feed are undetermined, and so is block 1's (live, read downstream of it):
-    # the first change is undetermined at B@0 (and B@1), then every tensor reading the gates' steps
-    gradient = per(gates, "@0", "@1", "__0", "__1")
-    after = {"A@1", "B@0", "B@1", "C@1", "act@1", "collapse@0", "head@0", "head_pre@0", "ln@1", "ln_f@0", "read@1",
-             "res@0", "res@1", "xf@0", "xh@1", "W_down@1", "W_up@1", "W_pre@1", "S_pre@1", "W_post@1", "S_post@1",
-             "W_head_pre@0", "S_head_pre@0"} | per(gates, "@0", "@1")
-    expected = ({(n, "gradient") for n in gradient} | {(n, f"update {k}") for n in per(gates, "__0", "__1") for k in (1, 2)}
-                | {(n, "change 1") for n in per(gates, "@0", "@1") | {"B@0", "B@1"}} | {(n, "change 2") for n in after}
-                | {(n, "value") for n in after | per(gates, "__0", "__1") | {
-                    "an op on B@0, copies@0", "an op on B@1, res@0", "an op on C@1, W_down@1", "an op on unnamed values"}})
-    # the head's pre-gate step-1 gradient (finite width's in every seed): the limit refuses it, with what it feeds and
-    # what reaches it, in at least one draw (`listed`: it decides it on the draw's sampled residue, rate undiagnosed)
-    head = per(("W_head_pre", "S_head_pre"), "__0")
-    missed = ({(n, "gradient") for n in head | per(("W_head_pre", "S_head_pre"), "@0") | {"head_pre@0", "xf@0"}}
-              | {(n, ph) for n in head for ph in ("update 2", "value")})
-    assert listed("tp limit hyper residual") and set(refused) == expected | missed
     draws = tuple(range(cmp.sizing.seeds))
-    assert all(cmp.refused_in[refused[pair]] == draws for pair in expected)
-    some = {cmp.refused_in[refused[pair]] for pair in missed}
-    assert all(some), some
-    # every draw, those that compute it (r^-1 or zero to rounding) included, leaves that gradient undetermined: the
-    # expected refusals upstream mark it, so no draw reports a value finite width would contradict
+    gradients = [index for (_, phase), index in refused.items() if phase == "gradient"]
+    assert gradients and all(cmp.refused_in[index] == draws for index in gradients)
+    # finite width's gradients there are not zero: none is reported as one
     for name in ("W_head_pre", "S_head_pre", "head_pre", "xf"):
         limit, finite = cmp.partial[(1, (f"grad {name}", 0))][32]
         assert limit == [None] * len(draws) and min(finite) > 0, (name, limit, finite)
@@ -1046,13 +1024,12 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
     `tests/test_tp_exact_zeros.py`). The mixing gates' zero (a Sinkhorn projection of column-constant gradients) is still
     the executed path's (`Series.flush`). The finite float32 network has rounding (1e-3 of the next block's gradient,
     whose streams the first write made generic)."""
-    from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.tp.finite import finite_trace
     from tensor_engine.tp.program import LimitModel
     from .tp_checks import series_at
     tokens, targets, _ = data(positions=6)
     base = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
-    graph = conformance_graph(random_biases=True, eps=0.0)
+    graph = smooth_mhc(random_biases=True, eps=0.0)
     d = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
     trace = LimitModel(graph, d, rules, ADAM, base, {"stream": 2}, {"depth": 1.0}, base_lr=0.02, virtual=32, sample=256,

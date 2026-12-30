@@ -39,9 +39,9 @@ TRAINED_READER_OPEN = ("trained readers (the fresh-reader CLT, claims.NETWORK_JO
 # Mathematical limit rules not yet backed by a single-source claim/proof.
 NOT_BRIDGED = (
     "gaussian.py:GaussianMatrix._apply_unit - beyond claims.NETSOR_MOMENT_MASTER_JOINTPL (square matrices, which "
-    "`hat_covariance` reads) and claims.CDC_MASTER_REAL_RATIOS / NETSOR_MASTER_VARDIM_REAL_PL (rectangular ones, "
-    "rho = n_out/n_in): non-pseudo-Lipschitz nonlinearities and moment feedback into nonlinearities (unclaimed; "
-    "unproved)",
+    "`hat_covariance` reads) and claims.CDC_MASTER_REAL_RATIOS / NETSOR_MASTER_VARDIM_REAL_PL / "
+    "CDC_PLUS_MASTER_REAL_RATIOS (rectangular ones, rho = n_out/n_in; the last with pseudo-Lipschitz moment "
+    "feedback): non-pseudo-Lipschitz nonlinearities (unclaimed; unproved)",
     "gaussian.py:GaussianMatrix._zdot - beyond the claims of the line above (the square one read by "
     "`zdot_coefficient`): the pre-opposite control variates (their independence from the opposite family's Z-hat) "
     "and the parity zeros of the regression moments (unclaimed; unproved)",

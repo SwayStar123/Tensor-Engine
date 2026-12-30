@@ -13,6 +13,7 @@ from tensor_engine.tp.gaussian import Parts
 from tensor_engine.tp.program import GrownMatrix, LimitModel
 from tensor_engine.tp.claim_bridge import sum_power
 from tensor_engine.provenance import Parity, source
+from tensor_engine.sde import Undetermined
 from tensor_engine.tp.series import (UNDETERMINED, Floor, Kink, Scalar, Series, Term, bilinear as series_bilinear,
                                      smooth)
 from tensor_engine.tp.nulltest import Resolution
@@ -231,7 +232,7 @@ def test_adam_restart_discards_lower_order_gradient_dependencies(monkeypatch):
     fixed = graph.dim("fixed")
     graph.linear(graph.input("x", fixed, encoding="dense"), fixed, "weight")
     layout = Layout(graph, {"fixed": 2}, 1)
-    model = SimpleNamespace(graph=graph, layout=layout)
+    model = SimpleNamespace(graph=graph, layout=layout, stored_order=lambda p: (0, 1))
     rule = ADAM.transform.limit_rule()
     hyper = Hyper(ADAM.transform, Scalar(0.2), Scalar(1e-6), Scalar(1.0))
     state = rule.new_state()
@@ -261,7 +262,7 @@ def test_explicit_update_dependency_reaches_a_later_grown_matrix(optimizer):
     fixed = graph.dim("fixed")
     graph.linear(graph.input("x", fixed, encoding="dense"), fixed, "weight")
     layout = Layout(graph, {"fixed": 2}, 1)
-    model = SimpleNamespace(graph=graph, layout=layout)
+    model = SimpleNamespace(graph=graph, layout=layout, stored_order=lambda p: (0, 1))
     rule = optimizer.transform.limit_rule()
     hyper = Hyper(optimizer.transform, Scalar(0.2), Scalar(1e-6), Scalar(1.0))
     dependency = ("upstream", True)
@@ -1066,6 +1067,11 @@ def test_a_kinked_map_is_floored_where_its_taylor_series_is_wrong():
     assert smooth(torch.relu, [x], [1], kink=Kink(1, (0.0,))).floor.order == Fraction(-3, 4)
     atom = Series.of(x0 * torch.tensor([0.0, 1.0, 1.0], dtype=torch.float64)) + Series.of(x1).scale(1.0, half)
     assert smooth(torch.relu, [atom], [1], kink=Kink(1, (0.0,))).floor.order == half
+    # a zero row is a structural zero: the unknown part does not move it off the kink
+    row = torch.tensor([0.0, 1.0, 1.0], dtype=torch.float64)
+    zero_row = Series.of(x0 * row) + Series.of(x1 * row).scale(1.0, half)
+    step = smooth(lambda a: (a > 0).double(), [zero_row.floored(Floor(Fraction(-3, 2)))], [None], kink=Kink(0, (0.0,)))
+    assert step.floor.order == Fraction(-1, 4)
     graph = Graph()
     d = graph.dim("d")
     layout = Layout(graph, {"d": 3}, 1)
@@ -1123,6 +1129,10 @@ def test_limit_betas_are_the_finite_runs_at_a_batch_ratio():
     taken = {group["name"].rsplit("__", 1)[0]: group["betas"] for group in groups}
     assert taken != {name: (0.9, 0.99) for name in taken}      # the clocks move with the batch
     assert {name: model.hyper[name].betas for name in taken} == taken
+    undetermined = {name: dataclasses.replace(rule, weight_decay=Undetermined("off the family"))
+                    for name, rule in rules.items()}
+    with pytest.raises(LimitRefusal, match="weight_decay is undetermined"):
+        LimitModel(graph, derivation, undetermined, ADAM, base, ratios=ratios, virtual=16, sample=16)
 
 
 def test_a_convolution_by_a_grown_weight_is_refused_not_crashed():

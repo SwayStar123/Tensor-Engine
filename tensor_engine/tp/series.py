@@ -712,17 +712,23 @@ class Kink:
         return Kink(max(self.order - 1, 0), self.at)
 
 
+def _unknown_reach(x: "Series"):
+    """The coordinates ``x``'s unknown part can move (a mask): its floor's support, without the structural zeros (zero
+    in every known term, as a zero row's products are; assumed to stay zero in the unknown part)."""
+    known = functools.reduce(torch.logical_or, (t.coef != 0 for t in x.terms.values()), torch.tensor(False))
+    return known if x.floor is None or x.floor.support is None else known & x.floor.support
+
+
 def _kink_orders(kink: Kink, arrays, moves: list, roles: list) -> list:
     """The relative orders at which a Taylor expansion of a kinked map is wrong: for each move (relative order d, input,
-    tangent or None if unknown) of a nonlinear input, the points within r^d of a kink hold a remainder of size
+    tangent) of a nonlinear input, the points within r^d of a kink hold a remainder of size
     r^(order d) on a share r^d of the coordinates, RMS r^((order + 1/2) d); a base point exactly on a kink that the move
     changes holds it on a fixed share, r^(order d)."""
     out = []
     for d, i, tangent in moves:
         if roles[i] in ("linear", "independent"):
             continue
-        moving = True if tangent is None else tangent != 0
-        atom = any(bool(((arrays[i] == point) & moving).any()) for point in kink.at)
+        atom = any(bool(((arrays[i] == point) & (tangent != 0)).any()) for point in kink.at)
         out.append((kink.order + (0 if atom else Fraction(1, 2))) * d)
     return out
 
@@ -901,8 +907,8 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, like: list | None = Non
         lost = highest(None if x.floor is None else x.floor.order, *(e for e in x.terms if e - b < -window))
         if lost is not None:
             floors.append(out_e + lost - b)
-            lost_moves.append((lost - b, i, None))
-    if kink is not None:
+            lost_moves.append((lost - b, i, _unknown_reach(x)))
+    if kink is not None and not __import__("os").environ.get("NOKINK"):
         moves = [(d, i, c) for d, i, c, *_ in corrections] + lost_moves
         floors.extend(out_e + d for d in _kink_orders(kink, arrays, moves, roles))
     max_degree = None

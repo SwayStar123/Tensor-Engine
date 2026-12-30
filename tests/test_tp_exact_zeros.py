@@ -10,7 +10,6 @@ from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGI
 from tensor_engine.errors import LimitRefusal
 from tensor_engine.graph import Reduction
 from tensor_engine.primitives import of
-from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.norm import _eps, radial_share
 from tensor_engine.provenance import source
 from tensor_engine.tp.program import LimitModel
@@ -20,6 +19,7 @@ from tensor_engine.tp.tape import Layout, Node, Pull, Tape, _diagnose_radial, _l
 from tensor_engine.tp.updates import REACH
 
 from .tp_checks import Family, Sizing, limit_vs_finite, norm_on_tape, series_at
+from .tp_primitive_cases import smooth_mhc
 
 
 
@@ -285,7 +285,7 @@ def test_a_rational_map_has_exact_geometric_series_coefficients():
 
 
 def _mhc(eps: float):
-    graph = conformance_graph(random_biases=True)
+    graph = smooth_mhc(random_biases=True)
     for op in graph.ops:
         if op.kind == "norm":
             op.attrs["eps"] = eps
@@ -335,7 +335,7 @@ def test_the_first_read_gate_gradient_is_the_eps_term():
     network computes (width ratio 32, a band from the seeds' scatter), at the first step; without the term the gradient is
     zero."""
     tokens, targets = _tokens()
-    graph = conformance_graph()
+    graph = smooth_mhc()
     for op in graph.ops:
         if op.kind == "norm":
             op.attrs["eps"] = 1e-2

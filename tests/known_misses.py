@@ -208,14 +208,6 @@ MISSES += (
          "the final norm's output has RMS 1 at finite width; the limit's series RMS exceeds it, as the square of its "
          "top kept order would (undiagnosed beyond that scaling)",
          "todo 'TP limit: a normalised output's series RMS'"),
-    # tests/test_tp_primitives.py::test_hyper_residual_limit: the head pre-gate gradient refused in some draws only
-    Miss("tp limit hyper residual", "head pre-gate step-1 gradient",
-         "finite width 1.3-1.8e-4 at r = 32 in every seed; the limit refuses it outright in some draws (1 of the "
-         "test's 5) and in the rest computes its r^-1 coefficient (~4e-3, agreeing) or zero to rounding (probed over "
-         "8 draws), which the upstream refusals leave unreported in every draw",
-         "undiagnosed: its r^-1/2 order cancels (copy exchangeability) and the limit decides the step-1 remainder on "
-         "the draw's sampled residue",
-         "todo 'TP limit: the mHC head pre-gate's step-1 gradient'"),
 )
 
 

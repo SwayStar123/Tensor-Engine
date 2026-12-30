@@ -386,6 +386,10 @@ def _kept(method):
     return run
 
 
+CONTINUOUS_MAP = Stated("continuous traced map", "A traced parameter map is read as continuous, with derivative kinks "
+                        "anywhere: its limit is floored as a piecewise map's.")
+
+
 class LookupInput(Node):
     """A graph input built from token ``ids`` (batch, positions) by ``build`` (its encoding's) over ``size`` classes,
     held as the ids: a row lookup gathers its rows (`LimitModel.lookup`); its value, the built array, is built on each
@@ -817,7 +821,8 @@ class LimitModel:
         if not parameter_map.value_changing:        # a layout map (a view, reshape or index read): fixed and linear
             return self.tape.linear_map(value, fn, axes, name)
         degree, odd = symmetry(fn, value.shape, self.dtype)
-        # a traced map has no registry entry: continuous (assumed), with kinks anywhere
+        # a traced map has no registry entry: continuous (stated), with kinks anywhere
+        self.rests_on(name, CONTINUOUS_MAP)
         return self.tape.smooth(fn, [value], [degree], axes, odd=odd, name=name, kink=Kink(1))
 
     def stored_order(self, p) -> tuple[int, ...]:
