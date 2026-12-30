@@ -847,3 +847,51 @@ def test_cross_block_reduction_needs_one_positive_witness(scale):
     else:
         with pytest.raises(DerivationError, match="copied reduction"):
             onset(g)
+
+
+def test_reduced_blocks_keep_literal_contributions():
+    from tensor_engine.exponents import ONE
+    from tensor_engine.torch_ops import sinkhorn
+
+    s = sinkhorn(torch.ones(2, 3, 2, 2), iters=2, eps=0.)
+    ones = torch.ones_like(s)
+    value = torch.cat([s, -ones], dim=-2).sum(-2) + ones.mean(-1)
+    assert not value.count_nonzero() and not _head_live(value)
+
+    g = Graph()
+    d, both = g.dim("d", base_size=2), g.dim("both", base_size=4)
+    y = g.input("y", (d, d), encoding=DENSE)
+    s = g.sinkhorn(y, d, d, "s", iters=2, eps=0.)
+    ones = g.offset(g.scale(y, ONE, "zero", base_factor=0.), "ones", value=1.)
+    parts = g.concat([s, g.scale(ones, ONE, "minus", base_factor=-1.)], (both, d), "blocks")
+    left = g.feature_reduce(parts, both, (d,), "left", "sum", (2,), False)
+    right = g.feature_reduce(ones, d, (d,), "right", "mean", (3,), False)
+    g.loss(g.linear(g.add(left, right, "out"), g.dim("classes"), "head"), CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(g)
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_disjoint_block_reductions_can_cancel_internally(both):
+    def block(a, b):
+        p = torch.cat([a, b], dim=-1)
+        q = torch.cat([-a, -b], dim=-1)
+        return (p + q).unsqueeze(-1).expand(-1, -1, -1, 2).mean(-1)
+
+    class Difference(nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.head = nn.Linear(8, 3, bias=False)
+
+        def forward(self, x, y, u, v):
+            left = block(x, y)
+            return self.head(left + block(u, v) if both else left)
+
+    def example(model):
+        return tuple(torch.arange(60.).reshape(5, 3, 4) + j for j in range(4))
+
+    model = Difference(2)
+    _loss(model(*example(model))).backward()
+    assert not model.head.weight.grad.count_nonzero()
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(trace(Difference, example, (2, 4), dict.fromkeys("xyuv", "BTF"), objective=CROSS_ENTROPY).graph)
