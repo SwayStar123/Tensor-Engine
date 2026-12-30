@@ -33,8 +33,11 @@ def axisOf (s : Site) (t : Valued) (axis : String) (j : Nat) (v : String) : Exce
   | .feature =>
     match l.extent with
     | .dim x =>
-      if !x.isEmpty && 0 < l.base && (Rules.Protocol.parseMono v).toOption == some [(axis,1)] then
-        return .grow l.base
+      -- A named size (`Cert.boundSize`) must name this label's dimension.
+      if let some (name, e) := Cert.boundSize v then
+        if !x.isEmpty && 0 < l.base && e == [(axis,1)] &&
+            name.all (some · == (Rules.Protocol.pctDecode x).toOption) then
+          return .grow l.base
     | .lit d => if v == "1" && 0 < l.base && d == l.base then return .fixed l.base
     | .div (.axis a) (.lit n) =>
       let src := labelOf t.term a
