@@ -554,7 +554,8 @@ class GraphModel(torch.nn.Module):
     def init_growth(self, name: str) -> Mono | None:
         """`forward_scale` where no zero-init parameter lies upstream (None there: the forward rules read its grown
         part, not its init)."""
-        return None if name in self._grown_reads else self.forward_scale(name)
+        value = self.forward_scale(name)
+        return None if name in self._grown_reads else value
 
     @cached_property
     def _grown_reads(self) -> frozenset[str]:
@@ -571,18 +572,24 @@ class GraphModel(torch.nn.Module):
         """Every tensor's init scale under the rules: `solve.forward_scales` at sigma = init std x multiplier."""
         if self.derivation is None:
             return None, ()
-        if not refresh and self._init_reading is not None:
-            return self._init_reading
         d = self.derivation
+        if not self.graph.params.keys() <= d.scales.keys():
+            return None, ()
         scales = {}
         for name, s in d.scales.items():
             rule = self.rules.get(name)
             if rule is not None:
                 s = replace(s, sigma=None if rule.init_std is None else rule.init_std + rule.multiplier)
             scales[name] = s
+        from .rule_memo import scales_key
+        key = (self.graph, d.assumptions, scales_key(scales), tuple(self.factor_scales.items()))
+        if not refresh and self._init_reading is not None and key == self._init_reading[0]:
+            return self._init_reading[1]
         self.__dict__.pop("_grown_reads", None)
-        self._init_reading = forward_scales(d, scales, d.assumptions)
-        return self._init_reading
+        executed = replace(d, graph=self.graph, evaluated_factors=self.factor_scales)
+        result = forward_scales(executed, scales, d.assumptions)
+        self._init_reading = key, result
+        return result
 
     def numeric_constant(self, op: Op, attribute: str) -> float:
         """An executed numeric attribute at this shape, relative to its value in the base graph, rounded once

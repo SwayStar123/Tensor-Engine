@@ -7820,6 +7820,7 @@ class _EvalContext(_Channels):
         self.forward_failures: list[Violation] = []
         self.edges: set[tuple[int, int]] = set()
         self.shortcuts: set[tuple[str, str]] = set()
+        self.layer_failures: dict[tuple[str, str], tuple] = {}
 
     def domain_key(self, op, xs, p):
         return (op, exact_key(xs), rule_memo.param_key(p), id(self.assumptions), self.deviation_axis, self.tied)
@@ -8871,7 +8872,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     seen = read_states(graph, DepthScales(assumptions, {t.name: v for t, v in fwd.items()}, _changes(change), scales,
                                           factors, write_means, buffered_means))
     uses = _param_uses(graph, grad, acts, scales, ctx, seen)
-    from .onset import gradient_free, gradient_reach, loss_ignored, loss_read, loss_upstream, untrained
+    from .onset import gradient_free, loss_ignored, loss_read, loss_upstream, untrained
     null = set() if symmetry is None else set(graph.params) - set(uses)
     # a reached parameter's uses zero at the copies' symmetric point: at the training scale the symmetry is the trained
     # deviations', so such a use gets no gradient all run (its residue swamped by the live uses); at the init scale the
@@ -8880,10 +8881,10 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         op.output.name for op in graph.ops if op.param is not None and op.param.name in uses
         and op.output.name not in uses[op.param.name] and not op.attrs.get("parameter_detached")
         and op.output.name in loss_upstream(graph)} - loss_ignored(graph)
-    # Exposure needs reach, not a second numerical VJP for uses whose scales are discarded.
-    broken = missing & gradient_reach(graph)[1] if missing else set()
+    broken = set()
     alternate_failures = {}
-    if null:
+    primary_uses = set(ctx.param_reads)
+    if null or missing:
         fallback = _EvalContext(graph, assumptions, factors, like=ctx)
         fallback.deviations = ctx.deviations
         alternate = _backward(graph, acts, scales, fallback)[0]
@@ -8894,6 +8895,14 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
             ctx.unsettle(why)
         failed = _unsound(graph, fallback.violations, assumptions, fallback.param_reads, fallback)
         alternate_failures = {key: vs for key, vs in failed.items() if key[0] == "param"}
+        for name in sorted(missing):
+            tensor = graph.tensors[name]
+            if alternate[tensor] is not None:
+                broken.add(name)
+            # Exposure uses reach at this state, not the fallback's parameter-activation magnitude.
+            if vs := failed.get(("grad", name)):
+                row = ("param", tensor.producer.param.name)
+                alternate_failures[row] = _union(alternate_failures.get(row, ()), vs)
     if broken:
         ctx.issues.extend(f"use {use} of a parameter is zero at the copies' symmetric point: read with the copies "
                           "broken, its data exposure checked (they may break in training)" for use in sorted(broken))
@@ -8940,9 +8949,11 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 
-    unsound = _unsound(graph, [v for v in ctx.violations if v.rule], assumptions, ctx.param_reads)
-    for row, violations in alternate_failures.items():
-        unsound[row] = _union(unsound.get(row, ()), violations)
+    unsound = _unsound(graph, [v for v in ctx.violations if v.rule], assumptions, primary_uses, ctx)
+    for extra in (alternate_failures, ctx.layer_failures):
+        for row, violations in extra.items():
+            unsound[row] = _union(unsound.get(row, ()), violations)
+    ctx.violations.extend(dict.fromkeys(v for vs in ctx.layer_failures.values() for v in vs))
     for v in dict.fromkeys(v for vs in alternate_failures.values() for v in vs):
         ctx.issues.append(v.issue)
         ctx.violations.append(v)
@@ -9042,9 +9053,11 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         at_seen = {key: v for key, v in seen.items() if key[0] not in inside} | {
             key: v for key, v in read_states(graph, at_scales).items() if key[0] in inside}
         uses = _param_uses(graph, at_grad, acts, scales, ctx, at_seen, own)
-        out.param_reads.update(ctx.param_reads)
         out.issues.extend(prefix + issue for issue in ctx.issues)
-        out.violations.extend(replace(v, issue=prefix + v.issue) for v in ctx.violations if v.rule)
+        violations = [replace(v, issue=prefix + v.issue) for v in ctx.violations if v.rule]
+        for row, failures in _unsound(graph, violations, a, ctx.param_reads, ctx).items():
+            if row[0] == "param" or row[0] == "grad" and row[1] in names:
+                out.layer_failures[row] = _union(out.layer_failures.get(row, ()), failures)
         grads.update({t.name: g for t, g in at_grad.items() if t.name in names})
         for name, by in uses.items():
             (params if name in layered else combined).setdefault(name, []).append(mono_max(by.values()))
@@ -9064,8 +9077,7 @@ def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     grads, params, combined, evaluated = earliest_layer(graph, scales, assumptions, factors, fwd, change, grad, solved,
                                                         seen, forward_at, ctx)
     ctx.issues.extend(evaluated.issues)
-    ctx.param_reads.update(evaluated.param_reads)
-    ctx.violations.extend(evaluated.violations)
+    ctx.layer_failures.update(evaluated.layer_failures)
     tensor_layers = {}
     for t in grad:
         if (g := grads.get(t.name)) is None or grad[t] is not None and g.le(grad[t]) and grad[t].le(g):

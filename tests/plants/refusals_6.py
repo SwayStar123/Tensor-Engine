@@ -777,11 +777,13 @@ def _valued():
 def _unchecked_step(shift):
     """The consumer was handed the clean derivation but a changed init, bypassing its forward check."""
     graph = mlp(1, act="tanh", biases=False)
-    d = derive_for(graph, ADAM)
+    # Identical output names, but the executed activation, not the derivation's, requires bounded inputs.
+    d = derive_for(mlp(1, act="relu", biases=False), ADAM)
     rules = parameterize(d, ADAM)
     model = GraphModel(graph, d, rules, Shape(MLP_BASE, {"width": 1.0}, {}))
     assert model.forward_scale("h0") == ONE
     rules["W_in"] = replace(rules["W_in"], init_std=rules["W_in"].init_std + shift)
+    assert (model.forward_scale("h0") is None) == (shift != ONE)
     try:
         return step_constants(model, ADAM, betas=DEFAULT_BETAS)
     except FirstStepRefused as error:
