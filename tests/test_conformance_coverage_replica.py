@@ -65,6 +65,7 @@ def test_an_update_row_losing_coverage_beside_another_reason_fails_the_gate(monk
     assert "a patched first step" in update.undetermined and "a patched first-step crossing" in update.undetermined
     assert validate.Unresolved.FIRST_STEP_CROSSOVER in update.unresolved
     cells = coverage(declared_d, {"w.weight": rules["w.weight"]}, result, ("width",))
+    assert MODELS
     assert any(p.startswith("coverage lost: update") for p in _gate(MODELS[0], "w.weight", cells, result))
 
 
