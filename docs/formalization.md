@@ -2185,9 +2185,13 @@ Lean itself, which is noncomputable over ℝ).
 - Proved in Lean (no credit change): `Core.AdamCompile` lowers fixed-batch, constant, no-decay Adam
   plans to WF, Poly nets. `Plan.train_eq` and `trained_eq` simulate the tiled rows and both histories;
   `Plan.Gate.vjp`, `readings`, `edge_limit` identify both valued product edges, generated powers and
-  the trained energy limit. Head ports need a local `Plan.Library`; standalone compilation refuses them.
+  the trained energy limit. The head-free entry still refuses bundle calls.
+- Proved in Lean (no credit change): `AdamLink` checks valued fixed-head maps and both VJPs
+  (`Link.Match.sound`, `compileLinked_sound`, `Linked.trained`), extending real SSA for closed powers
+  and masked exponentials. `Plan.dense_forward`, `dense_transpose`, `dense_step` gather rectangular
+  tiles. Concrete `compileBound` needs the score multiplier `adFactor`, not just its exponent.
 - [ ] Traced Adam products: first bind the real trajectory (the emitted sx lacks data and optimizer
-  constants), link the local kernels and prove `Plan.Realizes` for the trainer in tile gauge. Joint
+  constants), emit `adFactor` and prove `Plan.Realizes` for the trainer in tile gauge. Joint
   support for moving gate inputs and cotangents is separate; GIA is not discharged.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
   `transformer_adam_limit` (existential; the constants are the IR's frozen-ideal TP limit by
@@ -3047,8 +3051,8 @@ T9"). Open:
 Proved in Lean (lemmas, no credit change): `Proofs/LocalHead` compiles fixed-channel causal GQA with
 Q/K RMS (ε > 0) and rotate-half RoPE, including the VJP, to AdamNet product rows. `trained_group`
 gives joint PL statistics for such reads on WF, Poly Adam runs. `stream` and `readout` use explicit
-per-channel moment instructions for gained RMS and CE. Open: bind the head ops, floor and layout
-on the entire graph ray to this compiler; trained joint support for the residual graph.
+per-channel moment instructions for gained RMS and CE. The per-site linker above checks the
+fixed-panel ray; fidelity to the physical trace and trained joint support remain separate.
 
 Done 2026-10-04/05 (T10, area `Blocks`, `docs/done.md` "T10"; formalization.md "L4 -- wave 2, T10" and "VarDim"; its
 checklist line "Next (todo P0.7.2)" is the same list in short). Open:
