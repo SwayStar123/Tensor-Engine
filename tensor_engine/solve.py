@@ -119,7 +119,7 @@ from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
 from .objectives import seed as objective_seed, seed_attained
 from .lp import Certificate as SolveCertificate
-from .defn import memo as structural
+from .defn import memo as structural, signed_reads
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import (FeasibleRows, Inexact, Row, adjusted, exact_dual, farkas_support, infeasibility_witness,
                  rational_point, recession, witness_on)
@@ -5026,10 +5026,9 @@ def _state_consumer_sums(d: Derivation) -> None:
     graph, a = d.graph, d.assumptions
     init = a.gradient_scale == GradientScale.INIT
     scale = (lambda t: d.forward[t.name]) if init else (lambda t: d.trained(t.name))
+    dead = signed_reads.cancelled(graph).tensors
     zero = {name for name, p in graph.params.items() if p.zero_init}
     unattained, cut = _unattained(graph, zero, a), unattained_paths(graph, a, zero).edges
-    from .defn.signed_reads import cancelled
-    dead = cancelled(graph).tensors
     found: dict[Tensor, list[tuple[Op, Mono, Mono | None]]] = {}
     for op in graph.ops:
         g = d.grad.get(op.output.name)
@@ -9041,8 +9040,7 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: d
     """By parameter, the gradient entry scale each of its uses a gradient reaches contributes (by the use's output name;
     a shared parameter sums its uses), for ``names`` (default: all). ``seen``: `read_states`. A use in ``lower`` at its
     witnessed activation (none if none is)."""
-    from .defn.signed_reads import cancelled
-    ignored = cancelled(graph).uses
+    ignored = signed_reads.cancelled(graph).uses
     uses: dict[str, dict[str, Mono]] = {}
     tied = _tied_gradient_gains(graph, ctx.assumptions)
     shares = mean_shares(graph)         # a share not derived: `USE_POSITIONS` stated, read as one

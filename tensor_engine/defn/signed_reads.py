@@ -104,7 +104,9 @@ def _query(graph, cut):
         uses[t].append(None)
     for op in reversed(graph.ops):
         y = op.output
-        definition = term_for(of(op), op)
+        primitive = of(op)
+        # GraphModel can multiply the result by a separate unit gain after evaluating the term.
+        definition = None if primitive.unit_constant else term_for(primitive, op)
         if definition is not None:
             bind(y, definition.out)
         slots[y] = put(uses[y])

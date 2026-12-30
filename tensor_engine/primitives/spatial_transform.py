@@ -191,6 +191,8 @@ class SpatialTransform(Gather, Primitive):
             if transform[0] == "interpolate":
                 return F.interpolate(xs[0], scale_factor=transform[1], mode="nearest")
             _, shifts, dims = transform
+            if not dims:
+                return xs[0]
             if None not in shifts:
                 return xs[0].roll(shifts, dims)
             x = xs[0]
