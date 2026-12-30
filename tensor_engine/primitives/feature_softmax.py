@@ -33,7 +33,7 @@ from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (ALL, ANY, FEATURES, POSITION, SCALE, BroadcastShift, Dependence, Primitive, Sums,
-                   attr_axes, coupled_examples, couples_slots, own_first, passes)
+                   _upstream, attr_axes, coupled_examples, couples_slots, own_first, passes)
 from ..constants import checked, midpoint, correlation_midpoint
 from ..softmax_moments import BACKWARD, FORWARD, KEY, MehlerSeries, expect, row_moments
 from .softmax import mean_sum_p2
@@ -192,6 +192,8 @@ class FeatureSoftmax(Primitive):
         r = _verified_row(op, definition)
         if r.flat[0]:
             return [ALL]
+        if isinstance(over, Reduction):
+            _check_joint_paths(*op.inputs)
         labels = definition.out.labels
         features = tuple(l for l in labels if l.sort == term.FEATURE)
         positions = tuple(l for l in labels if l.sort == term.POSITION)
@@ -213,9 +215,11 @@ class FeatureSoftmax(Primitive):
     def _rules(self, op):
         over = _over(op)
         if isinstance(over, Reduction):
-            _verified_row(op, term_for(self, op))
+            r = _verified_row(op, term_for(self, op))
             x, = op.inputs
             _check_growth(x, over, op.output.name)
+            if not r.flat[0]:
+                _check_joint_paths(x)
         return super()._rules(op)
 
     def local_along(self, op, dim, index):
@@ -439,6 +443,27 @@ def block(graph, x, name, row):
         raise DerivationError(f"{name}: need distinct softmax axes in a verified layout")
     over = Reduction.of(graph, _sizes(x, graph.counts, axes), name, (axes, len(layout)))
     return _build(graph, x, over, name, row=row)
+
+
+@dependent
+def _check_joint_paths(x):
+    """Separate shift transfers cannot rule out cancellation between nonlinear or table-weighted paths."""
+    from . import of
+    paths = {x: (1, False)}
+    parameters = {}
+    for step in reversed(_upstream(x)):
+        count, unproved = paths[step.output]
+        if step.param is not None and step.param.trainable:
+            key = step.param.name
+            uses, joint = parameters.get(key, (0, False))
+            if uses + count > 1 and (joint or unproved):
+                raise DerivationError(f"{x.name}: need joint broadcast incidence for reconverging score "
+                                      f"changes of {key} through a non-plain input Jacobian")
+            parameters[key] = uses + count, joint or unproved
+        unproved = unproved or not of(step).parameter_jacobian(step)
+        for t in step.inputs:
+            uses, joint = paths.get(t, (0, False))
+            paths[t] = min(2, uses + count), joint or unproved
 
 
 @dependent
