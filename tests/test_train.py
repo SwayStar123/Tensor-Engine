@@ -852,20 +852,23 @@ def test_land_adjusts_only_survivors_against_their_own_mirror(cost_train):
 
 def test_a_branch_changing_a_shared_helper_is_not_timed_and_one_changing_test_files_is(cost_train, monkeypatch,
                                                                                       tmp_path):
-    """A table (`known_reds.txt`) is not a helper."""
+    """A table (`known_reds.txt`) is not a helper; an untimed branch raising the budget is still dropped."""
     runner, train = cost_train
-    changed = {"h": "M\ttests/conftest.py\nA\ttests/test_a.py", "t": "A\ttests/test_a.py\nM\ttests/known_reds.txt"}
+    changed = {"h": "M\ttests/conftest.py\nA\ttests/test_a.py\nM\ttests/suite_budget.json", "t": "A\ttests/test_a.py\nM\ttests/known_reds.txt"}
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/test_a.py").touch()
     train.state["alone"] = {branch: [str(tmp_path), branch] for branch in changed}
     train.state["train"] = [["h", "1"], ["t", "2"]]
     monkeypatch.setattr(runner, "git", lambda cwd, *args: changed[args[-1]])
     train.unmoved = train.as_built = lambda *args: None
+    train.budget_raised = lambda tree: ["wall 1 -> 2"]
+    train.rebuild = lambda round_: None
     timed = []
     train.time_costs = lambda changed_tests, trees, branch_side: timed.append(branch_side)
     train.cost()
     assert timed == [{"t": ["tests/test_a.py"]}]
     assert train.state["costs"] == {"h": "not timed (shared helper: judged post-merge)"}
+    assert train.state["dropping"] == {"h": "raises tests/suite_budget.json: wall 1 -> 2"}
 
 
 def test_the_unit_restarts_a_crashed_runner_and_keeps_it_past_an_oom_kill(tmp_path):
