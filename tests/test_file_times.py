@@ -26,8 +26,8 @@ LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thi
 # decisions hold for workers starting at 0.35 to 0.75 GiB and a child of 1.8 to 2.2; events are >= 0.6 s apart.
 HELD = 2.0
 RESTART = 4.0       # a replacement worker's start in the synthetic suite (the decisions hold for any under 10 s)
-SYNTHETIC = {"test_e.py": (6.0, 1, 2.3, HELD), "test_x.py": (1.8, 1, 5.0, 0.1), "test_y.py": (2.4, 2, 5.0, 0.1),
-             "test_s.py": (1.8, 3, 0.5, 0.1), "test_t.py": (2.4, 2, 0.5, 0.1)}
+SYNTHETIC = {"test_e.py": (3.6, 1, 2.3, HELD), "test_w.py": (1.2, 1, 4.0, 0.1), "test_x.py": (1.8, 2, 4.0, 0.1),
+             "test_y.py": (1.8, 1, 0.5, 0.1), "test_z.py": (3.6, 2, 6.0, 0.1)}
 SYNTHETIC_CONFTEST = """
 import os
 from pathlib import Path
