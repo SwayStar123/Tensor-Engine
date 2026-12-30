@@ -291,10 +291,11 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
     class Shared(nn.Module):
         def __init__(self, width):
             super().__init__()
+            self.V = nn.Linear(width, width, bias=False)
             self.b = nn.Parameter(torch.randn(width))
 
         def forward(self, x, y):
-            a, b = x + self.b, y + self.b
+            a, b = x + self.b, self.V(y) + self.b
             if shifted == "conjugate":
                 return a.flip(-1).roll(1, -1) - b.roll(-1, -1).flip(-1)
             if shifted:
@@ -310,10 +311,12 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
     assert bool(grad.any()) == (factor != 1)
     g = trace(Shared, inputs, (8, 16), dict(x="BHWF", y="BHWF"), objective=MSE).graph
     d, emitted = certificate.emit(lambda: derive_for(g, ADAM))
-    assert {v.owner for e in emitted for v in e.variables if v.kind == "mu"} == (
-        set() if factor == 1 else {"b"})
+    # The live projection forces a width solve. No checked update for a cancelled total.
+    report, = certificate.check(emitted)
+    assert {v.owner for v in report.verdicts if v.kind == "mu"} == (
+        {"V.weight"} if factor == 1 else {"V.weight", "b"})
     assert not invariances(g).null_uses
-    assert (d.params["b"].grad is None) == (factor == 1)
+    assert d.params["b"].grad == (None if factor == 1 else Mono.of(width=-1))
     assert (parameterize(d, ADAM)["b"].lr is None) == (factor == 1)
     if factor == 1:
         with monkeypatch.context() as patch, rule_memo.scope(fresh=True):
