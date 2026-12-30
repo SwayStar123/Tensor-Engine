@@ -532,13 +532,13 @@ theorem send_ein_row (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls ar
     simp only [ctxOf, ← axAt_eq S.wd, leaveOut_fst] at hq hlaw hlf hlfv hfan hsb hbo hsum hargs
     set lf := Ctx.other args a
     have hls : t.labelsOf k = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
-    obtain rfl : w0 = b := Option.some.inj ((hls ▸ hfk.1).symm.trans hbo)
+    obtain rfl : b = w0 := (Option.some.inj ((hls ▸ hfk.1).symm.trans hbo)).symm
     obtain ⟨hoa, hwa, hoax, hwax, hau⟩ := bandRow_spec hfa.1
     obtain ⟨hos, hws, hosx, -, -⟩ := bandRow_spec hsb
     have hsuma := hsum a hmem'
-    obtain rfl : o' = ob := by
+    obtain rfl : ob = o' := by
       rcases hau o' (hsuma o' hos) (by rw [hosx]; decide) with h' | h'
-      · exact h'
+      · exact h'.symm
       · rw [h', hwax] at hosx
         cases hosx
     obtain ⟨hbl, hbx, hbu⟩ := oneOf_mem hbo
@@ -567,7 +567,7 @@ theorem send_ein_row (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls ar
     have hF : p.forward ≤ js.getD (cc ob) 0 := by simpa using htr.symm
     rw [filter_summed hsuma, getD_map_g (by rw [hjsz]; exact hr), hg ⟨cc wb, hc⟩]
     simp only [show decide (p.forward ≤ js.getD (cc ob) 0) = true from by simpa using hF, ite_true,
-      ← blockAt_eq hmt hr hm]
+      ← blockAt_eq hmt hr hm, Fin.val_mk]
     rw [boxSum_row env.ext hnd' (List.mem_filter.2 ⟨hbl, by simpa using hba⟩) (envOf_ext_width c p μ y W g t hbx)
       (fun l hl hlb' => envOf_ext_unit c p μ y W g t (Classical.byContradiction fun hu =>
         hlb' (hbu l (List.mem_filter.1 hl).1 hu)))
@@ -762,7 +762,7 @@ theorem send_ein_rows (S : Setup c p y g t n D) {cs : Array Cls} {k : Nat} {ls a
       have hF : p.forward ≤ js.getD r 0 := by simpa using htr.symm
       rw [hg ⟨cc v, hc⟩]
       simp only [show decide (p.forward ≤ js.getD r 0) = true from by simpa using hF, ite_true,
-        blockAt_eq hmt (hjsz ▸ hr) hm]), hjsz]
+        ← blockAt_eq hmt (hjsz ▸ hr) hm, Fin.val_mk]), hjsz]
   rw [boxSum_band_row env.ext hnd' (List.mem_filter.2 ⟨hol, by simpa using hoa⟩)
     (List.mem_filter.2 ⟨hbl, by simpa using hba⟩) how ((envOf_ext_band hox).trans hd.symm)
     (envOf_ext_width c p μ y W g t hbx)
