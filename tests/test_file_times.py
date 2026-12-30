@@ -470,8 +470,8 @@ def test_a_reader_goes_to_the_worker_holding_every_unstarted_shard(monkeypatch):
 
 
 def test_a_reader_held_back_by_a_shard_queued_on_another_worker_runs_after_it(monkeypatch):
-    """The reader waits while shard 1 is queued behind shard 0 on its worker; the other worker, refused while it holds
-    an item, is recycled rather than waiting there with it, and the reader runs once shard 1 has started."""
+    """The reader may not go to test_big.py's worker while shard 1 waits, unstarted, behind shard 0 on the other; once
+    shard 0 ends, shard 1's worker takes the reader and runs it after shard 1."""
     units = {0: (4.0, 2.0, -0.2), 1: (3.0, 2.0, 0.0), "reader": (1.0, 0.1, 0.0), "big": (0.5, 0.2, 0.0)}
     starts = _replay(units, 2, 3.5, monkeypatch, readers=["reader"])
     assert starts[1] == 4.0 and starts["reader"] >= starts[1]
