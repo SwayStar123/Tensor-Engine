@@ -47,6 +47,7 @@ def _expand(x, n):
 
 @pytest.mark.parametrize("move,over,width,live", [
     pytest.param(_expand, int, None, False, id="expand"),
+    pytest.param(lambda x, n: _expand(x, 4) + x * 0., lambda n: 4, None, False, id="literal-zero"),
     pytest.param(lambda x, n: _expand(x, 4) + x * nn.functional.layer_norm(_expand(x, 4), (4,), eps=1 / 16),
                  lambda n: 4, None, False, id="zero-add"),
     pytest.param(lambda x, n: _expand(x, n) + x[..., 1:2], int, None, False, id="broadcast"),
@@ -76,11 +77,12 @@ def test_first_gradient(move, over, width, live):
     assert result.nonzero["norm"] == (0 if live else None)
 
 
-@pytest.mark.parametrize("ids,live", [([1, 1, 1], False), ([1, 0, 1], True)])
+@pytest.mark.parametrize("ids,live", [([1, 1, 1], False), ([1, 0, 1], True), (torch.tensor([2, 2, 2]), False)])
 def test_gather_along_positions(ids, live):
     graph = Graph()
     d = graph.dim("d", base_size=4)
     x = graph.input("x", d, encoding=DENSE)
+    x.layout = ("batch", 3, d)
     y = graph.slice(x, (d,), "gather", position_index=(1, ids))
     over = Reduction.of(graph, (Count(graph.counts.seq),), "centre", ((1,), 3))
     h = graph.norm(y, "centre", gain=False, kind="layer", over=over)
@@ -246,3 +248,111 @@ def test_dropped_singleton_does_not_name_the_retained_position(ids, live):
     centred = nn.functional.layer_norm(selected.transpose(1, 2), (3,))
     assert _head_live(centred.transpose(1, 2)) == live
     assert onset(g, strict=False).update == {"head": 1 if live else None}
+
+
+def _trace(build):
+    return trace(build, _example, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY).graph
+
+
+def test_a_defined_floor_preserves_shift_cancellation_but_not_scale():
+    class Project(Read):
+        def __init__(self, n):
+            super().__init__(n, _expand, int, None)
+            self.proj = nn.Linear(4, 1, bias=False)
+            self.norm = nn.LayerNorm(n, eps=1 / 16, elementwise_affine=False)
+
+        def forward(self, x):
+            return self.head(self.norm(self.proj(x).expand(-1, -1, self.n)))
+
+    model = Project(8)
+    with torch.no_grad():
+        model.head.weight[:, 1::2] = -model.head.weight[:, 0::2]
+    _backward(model)
+    assert all(not p.grad.count_nonzero() for p in model.parameters())
+    result = onset(_trace(Project), strict=False)
+    assert result.update == {"head.weight": None, "proj.weight": None}
+    assert result.grad["expand"] == 1 and result.grad["proj.weight"] is None
+    assert result.eps_dominated == ["norm"]
+
+
+def test_copied_gain_is_a_cancellation_not_a_structural_cut():
+    from tensor_engine.onset import gradient_cut, gradient_reach
+    from tensor_engine.solve import unstepped_graph
+
+    class Affine(Read):
+        def __init__(self, n):
+            super().__init__(n, _expand, int, None)
+            self.norm = nn.LayerNorm(n)
+
+    model = Affine(8)
+    logits = model(torch.full((5, 3, 4), 0.7))
+    assert not logits.count_nonzero()
+    _loss(logits).backward()
+    assert model.norm.weight.grad.abs().max() > 0
+    graph = _trace(Affine)
+    assert "norm.weight" not in gradient_cut(graph)
+    assert "norm.weight" not in gradient_reach(graph)[1]
+    assert unstepped_graph(graph, None)[2]["norm.weight"]
+
+
+@pytest.mark.parametrize("ids, live", [([2, -1, 2], False), ([1, 1, 2], True)])
+def test_signed_gather_in_a_traced_module(ids, live):
+    class Gather(nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.register_buffer("idx", torch.tensor(ids))
+            self.norm = nn.GroupNorm(4, 4, eps=1 / 16, affine=False)
+            self.head = nn.Linear(4, 3, bias=False)
+
+        def forward(self, x):
+            y = self.norm(x[:, self.idx, :].transpose(1, 2))
+            return self.head(y.transpose(1, 2))
+
+    model = Gather(8)
+    _backward(model)
+    assert bool(model.head.weight.grad.count_nonzero()) == live
+    result = onset(_trace(Gather), strict=False)
+    assert result.update == {"head.weight": 1 if live else None}
+
+
+def test_copies_are_checked_at_each_endpoint_of_a_step():
+    class Delta(Read):
+        def __init__(self, n):
+            super().__init__(n, _expand, int, None)
+            self.delta = nn.Linear(4, n, bias=False)
+            nn.init.zeros_(self.delta.weight)
+            self.norm = nn.LayerNorm(n, eps=1 / 16, elementwise_affine=False)
+
+        def forward(self, x):
+            return self.head(self.norm(_expand(x, self.n) + self.delta(x)))
+
+    model = Delta(8)
+    opt = torch.optim.SGD(model.parameters(), lr=0.001)
+    _backward(model)
+    assert model.delta.weight.grad.count_nonzero() and not model.head.weight.grad.count_nonzero()
+    opt.step()
+    opt.zero_grad()
+    _backward(model)
+    assert model.head.weight.grad.count_nonzero()
+    result = onset(_trace(Delta), zero=["delta.weight"], strict=False)
+    assert result.update == {"delta.weight": 1, "head.weight": 2}
+    assert result.nonzero["norm"] == result.change["norm"] == 1
+    assert result.eps_dominated == ["norm"]
+
+
+def test_explicit_centring_of_copies_cannot_read_live():
+    class Difference(nn.Module):
+        def __init__(self, n):
+            super().__init__()
+            self.head = nn.Linear(n, 3, bias=False)
+            self.n = n
+
+        def forward(self, x):
+            y = _expand(x, self.n)
+            return self.head(y - y.mean(-1, keepdim=True))
+
+    model = Difference(8)
+    _backward(model)
+    assert not model.head.weight.grad.count_nonzero()
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(_trace(Difference), strict=False)
