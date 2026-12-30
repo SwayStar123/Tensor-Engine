@@ -470,8 +470,14 @@ def headKind (s : Layer) : Option String := match s.op with
   | .head k => some k
   | _ => none
 
+/-- The original Closed fragment resolves no ports. A richer closure can
+    supply a checked resolver without changing compileOpen or Plan. -/
+def missingWith (p : Plan) (resolved : Layer → Bool) : Option (Fin p.layers.size) :=
+  (List.finRange p.layers.size).find? fun i =>
+    !resolved p.layers[i] && (headKind p.layers[i]).isSome
+
 def missing (p : Plan) : Option (Fin p.layers.size) :=
-  (List.finRange p.layers.size).find? fun i => (headKind p.layers[i]).isSome
+  missingWith p (fun _ => false)
 
 /-- Standalone compiler. Linking a local kernel requires the separate
     fixed-bundle lowering and its fidelity theorem. -/
