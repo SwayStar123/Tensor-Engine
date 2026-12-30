@@ -33,10 +33,15 @@ inductive Index where
 
 def Index.reverses (i : Index) : Bool := decide (i = .slice none none (some (-1)))
 
+/-- (output label, literal extent or zero if symbolic) of a row-major view. -/
+abbrev Digits := List (Nat × Nat)
+
+def digits (ds : Digits) := ds.filter fun d => d.2 != 1
+
 /-- The affine fragment of a labelled term, one action per operand. -/
 inductive Rule where
   | copy | add | neg | sub (slot : Nat) | mul (factor : Rat)
-  | rename (axis target : Nat)
+  | radix (axis : Nat) (outs : Digits)
   | drop (axis : Nat)
   | gather (axis : Nat) (target : Option Nat) (ix : Index)
 
@@ -45,6 +50,11 @@ structure Edge where
   output : List Nat
   input : List Nat
   rule : Rule
+
+def Edge.supported (e : Edge) : Bool :=
+  match e.rule with
+  | .radix _ ds => (digits ds).length == 1
+  | _ => true
 
 def Edge.slope (e : Edge) : Rat :=
   match e.rule with
@@ -56,7 +66,8 @@ def Edge.slope (e : Edge) : Rat :=
 def Edge.axis (e : Edge) (l : Nat) : Axis :=
   let same : Axis := ⟨e.output.idxOf? l, []⟩
   match e.rule with
-  | .rename k j => if l = k then ⟨e.output.idxOf? j, []⟩ else same
+  | .radix k ds =>
+    if l = k then ⟨(digits ds).head?.bind (fun d => e.output.idxOf? d.1), []⟩ else same
   | .drop k => if l = k then {} else same
   | .gather k t r =>
     if l = k then ⟨t.bind (e.output.idxOf? ·), [if r.reverses then 0 else e.consumer + 1]⟩ else same
@@ -95,7 +106,7 @@ def extend (a : State) (acc : Option Form) (e : Edge) : Option Form := do
   let f ← acc
   let g ← a[e.consumer]?.join
   let out := g.foldl (fun s t => collect (pull e t) s) f
-  guard (bounded out)
+  guard (bounded out && e.supported)
   return out
 
 def step (a : State) : Node → Option Form
@@ -136,15 +147,15 @@ def instruction : Parser (Option Rule) := do
       | "mul", 2 => sibling.map Rule.mul
       | "neg", 1 => some .neg
       | _, _ => none
+  | "line" => return some (.mul (← rat))  -- Chart.action_sound: global affine slope
   | "in" | "bc" => return some .copy
   | "radix" =>
     let axes ← ids
-    let outs ← repeatP (do pure (← nat, ← flag)) (← nat)
-    -- Removing radix-one digits leaves the row-major address unchanged.
-    return match axes, outs.filter (fun p => !p.2) with
-      | [], _ => some .copy
-      | [a], [(b,_)] => some (.rename a b)
-      | _, _ => none
+    let outs ← repeatP (do pure (← nat, ← nat)) (← nat)
+    return match axes with
+      | [] => some .copy
+      | [a] => some (.radix a outs)
+      | _ => none
   | "drop" => return some (.drop (← nat))
   | "gather" =>
     let axis ← nat

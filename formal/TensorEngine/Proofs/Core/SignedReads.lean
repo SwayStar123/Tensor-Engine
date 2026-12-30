@@ -25,13 +25,34 @@ def coordinate (x : Coord) (a : Axis) : Entry :=
 
 def index (p : Projection) (x : Coord) : Coord := p.map (coordinate move x)
 
+/-- Adjacent coordinates, row major. Each digit stores distances to both ends;
+    its radix is the sum of those distances plus one. -/
+def appendDigit (a d : Entry) : Entry :=
+  let n := d.1 + d.2 + 1
+  (a.1 * n + d.1, a.2 * n + d.2)
+
+/-- A declared one-entry dimension has only coordinate (0,0). Every
+    other extent can vary freely. -/
+def address (ds : Digits) (v : Nat → Entry) (a : Entry) : Entry :=
+  ds.foldl (fun p d => appendDigit p (if d.2 = 1 then 0 else v d.1)) a
+
+private theorem squeeze (ds : Digits) (v : Nat → Entry) (a : Entry) :
+    address ds v a = (digits ds).foldl (fun p d => appendDigit p (v d.1)) a := by
+  unfold address digits
+  induction ds generalizing a with
+  | nil => rfl
+  | cons d ds ih =>
+    by_cases h : d.2 = 1
+    · simp [h, show ∀ p : Entry, appendDigit p 0 = p by simp [appendDigit], ih]
+    · simp [h, ih]
+
 /-- Direct interpretation: on the affected label apply the gather, discard
     the dropped singleton, and look up every other coordinate by its label. -/
 def sample (e : Edge) (x : Coord) : Coord :=
   let atLabel := fun l => (((e.output.idxOf? l).bind (x[·]?)).getD (0 : Entry))
   e.input.map fun l =>
     match e.rule with
-    | .rename k j => if l = k then atLabel j else atLabel l
+    | .radix k ds => if l = k then address ds atLabel 0 else atLabel l
     | .drop k => if l = k then 0 else atLabel l
     | .gather k t r =>
       let y := (t.map atLabel).getD 0
@@ -49,13 +70,16 @@ private theorem local_action (e : Edge) (v : ℝ) : applyRule e v = e.slope * v 
   cases h : e.rule <;> simp [applyRule, Edge.slope, h]
   split <;> simp
 
-private theorem local_index (e : Edge) : sample move e = index move e.axes := by
+private theorem local_index (e : Edge) (ok : e.supported) : sample move e = index move e.axes := by
   funext x
   simp only [sample, index, Edge.axes, List.map_map]
   apply List.map_congr_left
   intro l _
   cases h : e.rule <;> simp [Edge.axis, coordinate, h]
-  · split <;> rfl
+  · rename_i k ds
+    simp [Edge.supported, h] at ok
+    obtain ⟨d,hd⟩ := List.length_eq_one_iff.mp ok
+    by_cases he : l = k <;> simp [he, squeeze, hd, appendDigit]
   · split <;> rfl
   · rename_i k t r
     by_cases he : l = k <;> cases t <;> by_cases hr : r = .slice none none (some (-1)) <;>
@@ -156,12 +180,15 @@ private theorem extends_total {a v} (h : Represents move seed a v) (es : List Ed
         cases o with
         | none => simp [extend, he] at hf
         | some z =>
-          simp only [extend, he, Option.join, id, Option.bind_eq_bind, Option.bind, Option.pure_def, guard] at hf
-          split at hf <;> simp at hf
-          subst f
-          funext d
-          rw [accumulated]
-          simp [send, local_action, local_index, h.2 _ _ he]
+          by_cases ok : e.supported = true
+          · simp only [extend, he, Option.join, id, Option.bind_eq_bind, Option.bind, Option.pure_def, guard,
+              ok, Bool.and_true] at hf
+            split at hf <;> simp at hf
+            subst f
+            funext d
+            rw [accumulated]
+            simp [send, local_action, local_index move e ok, h.2 _ _ he]
+          · simp [extend, he, ok, guard] at hf
 
 private theorem invariant (ns : List Node) :
     Represents move seed (sweep ns) (vjp move seed ns) := by

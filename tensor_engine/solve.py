@@ -2988,9 +2988,9 @@ def _deferred_params(graph: Graph) -> dict[int, list[str]]:
     return out
 
 
-def upstream_ops(tensors: list[Tensor], within: set[int] | None = None) -> list[Op]:
-    """The ops the tensors are computed from (only ops in ``within``, by id, if given)."""
-    found, seen, todo = [], set(), list(tensors)
+def upstream_ops(tensors: list[Tensor], within: set[int] | None = None, *, seen=None) -> list[Op]:
+    """Upstream ops (only in ``within`` if given). Share ``seen`` across roots for a single traversal."""
+    found, seen, todo = [], set() if seen is None else seen, list(tensors)
     while todo:
         t = todo.pop()
         op = t.producer
@@ -4928,10 +4928,14 @@ def _state_invariance_premises(d: Derivation) -> None:
     from .onset import invariances, loss_ignored, loss_scale_invariant      # cycle: onset imports solve
     found = invariances(d.graph)
     read = loss_ignored(d.graph) | (stack_reads(d.graph) & loss_scale_invariant(d.graph))
+    seen = defaultdict(set)
     for op in d.graph.ops:
-        cut = {}
+        cut = defaultdict(dict)
         if op.output.name in read:
-            cut = {name: found.relies[op.output.name] for name in upstream_params([op.output])}
+            for premise in found.relies[op.output.name]:
+                for source in upstream_ops([op.output], seen=seen[premise]):
+                    if source.param is not None:
+                        cut[source.param.name][premise] = None
         elif op.output.name in found.null_uses:
             cut = {op.param.name: found.reliance[op.param.name]}
         for name, premises in cut.items():
@@ -5024,6 +5028,8 @@ def _state_consumer_sums(d: Derivation) -> None:
     scale = (lambda t: d.forward[t.name]) if init else (lambda t: d.trained(t.name))
     zero = {name for name, p in graph.params.items() if p.zero_init}
     unattained, cut = _unattained(graph, zero, a), unattained_paths(graph, a, zero).edges
+    from .defn.signed_reads import cancelled
+    dead = cancelled(graph).tensors
     found: dict[Tensor, list[tuple[Op, Mono, Mono | None]]] = {}
     for op in graph.ops:
         g = d.grad.get(op.output.name)
@@ -5038,7 +5044,7 @@ def _state_consumer_sums(d: Derivation) -> None:
         typed = typed_run(unattained, op, "backward", run)
         attained = typed is not None and op.output.name not in d.unattained_grads[1]
         for i, (t, gx) in enumerate(zip(op.inputs, rules.backward(op, xs, g, p, factor, a))):
-            if gx is None:
+            if gx is None or t in dead:
                 continue
             lo = typed.lo.get(i) if attained and (id(op), i) not in cut else None
             found.setdefault(t, []).append((op, gx, mono_max(lo) if lo else None))

@@ -25,6 +25,23 @@ def _scalar(op, definition, t):
     return "_"
 
 
+def _placed(t):
+    return all(l != term.UNPLACED and l.sort != term.STORAGE and l.width in (None, 1) for l in t.labels)
+
+
+def _line(out, terms):
+    """The chart reader's global affine law, not an asymptotic or a local jet."""
+    from .regions import action
+    if type(out) is not term.Co or not _placed(out):
+        return None
+    if not any(type(t) is term.Input for t in terms):
+        return None
+    if any(type(t) not in (term.Input, term.Const, term.Co) or
+           type(t) is term.Co and _degree_kernel(t.fn) != t.fn for t in terms):
+        return None
+    return action(out)[0]
+
+
 def _instruction(op, definition, ids, t, i):
     if type(t) is term.Co:
         # A registered activation may shadow a scalar instruction.
@@ -42,7 +59,7 @@ def _instruction(op, definition, ids, t, i):
             if len(sizes) != len(ix.outs):
                 return "_"
             axes = (str(ids[l]) for l in ix.axes)
-            outs = (f"{ids[l]} {int(type(n) is int and n == 1)}" for l, n in zip(ix.outs, sizes))
+            outs = (f"{ids[l]} {n if type(n) is int and n > 0 else 0}" for l, n in zip(ix.outs, sizes))
             return " ".join(("radix", str(len(ix.axes)), *axes, str(len(ix.outs)), *outs))
         if type(ix) is term.Drop:
             return f"drop {ids[ix.axis]}"
@@ -103,9 +120,15 @@ def _query(graph, cut):
         def labels(value):
             return " ".join(map(str, (len(value.labels), *(ids[l] for l in value.labels))))
 
+        if len(op.inputs) == 1 and op.param is None and (line := _line(out, terms)) is not None:
+            x, = op.inputs
+            bind(x, out)
+            own = labels(out)
+            uses[x].append(None if (id(op), 0) in cut else f"{slots[y]} {own} {own} line {core._fraction(line[0])}")
+            continue
         for t in reversed(terms):
             j = slots[y] if t is out else put(local[t])
-            placed = all(l != term.UNPLACED and l.sort != term.STORAGE and l.width in (None, 1) for l in t.labels)
+            placed = _placed(t)
             own = labels(t)
             if type(t) is term.Param and op.param is not None:
                 params[op].append(j)

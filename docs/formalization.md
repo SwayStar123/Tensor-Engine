@@ -223,7 +223,7 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
 - [x] attend backward: `Ops.attendBackV/P` (VJP, `attend_vjp`), mean-plus-noise second moments with
   Cauchy–Schwarz bounds (`attend_backward_values`, `attend_backward_probs`)
 - [x] mul / gain / residual / expand backward
-- [x] `Core.SignedReads.cancelled_sound`: a flagged tensor's signed reindexed pullbacks sum to zero for every
+- [ ] Core theorem (not claim credit): `Core.SignedReads.cancelled_sound`: a flagged tensor's signed reindexed pullbacks sum to zero for every
   boundary cotangent and perturbation. Trusted: term serialization and storage bindings (`defn/signed_reads.py`); a
   surviving sum still needs noncancellation.
 

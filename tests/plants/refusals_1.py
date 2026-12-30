@@ -634,7 +634,6 @@ FRONTEND = {
         _net(lambda m, x: F.interpolate(x, scale_factor=2)),
         _net(lambda m, x: F.interpolate(x, scale_factor=1.5), layout="BFT")]),
     "roll": (ROLLED, [
-        _net(lambda m, x: x.flip(_by_width(1, 2)(m.width))),
         _net(lambda m, x: torch.roll(x, _by_width(1, 2)(m.width), 1)),
         _net(lambda m, x: torch.roll(x, 1)),
         _net(lambda m, x: torch.roll(x, m.shift, 1), lambda w: {"shift": torch.tensor(1)}),
@@ -728,6 +727,9 @@ FRONTEND = {
     "count": (GROUP_NORM, [_net(lambda m, x: x + F.normalize(m.emb(torch.arange(m.width)[None].expand(
         x.shape[0], -1)), dim=1).mean(1, keepdim=True), lambda w: {"emb": nn.Embedding(64, w)})]),
 }
+
+PLANTS["tensor_engine.primitives.spatial_transform:SpatialTransform.trace"] = (
+    Plant(_net(lambda m, x: x.flip(_by_width(1, 2)(m.width))), _net(lambda m, x: x.flip(1)), raises=FrontendError),)
 
 PLANTS["tensor_engine.frontend:_Builder.position_axis_of"] = tuple(
     Plant(lambda axes=axes: _Builder.position_axis_of(SimpleNamespace(name="ids"), Value(None, axes, "ids")),

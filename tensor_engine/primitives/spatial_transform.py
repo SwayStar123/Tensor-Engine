@@ -77,6 +77,27 @@ class SpatialTransform(Gather, Primitive):
     first_step_excluded = "spatial transform requires first-step gradient statistics"
     builders = ("spatial_transform",)
 
+    def traced(self):
+        from .. import core
+        if not core.available():
+            return ()
+        import torch
+        return torch.flip, torch.Tensor.flip
+
+    def trace(self, builder, node, args):
+        from ..frontend import FrontendError, Value
+        from ..fx_ops import node_argument
+
+        source = node_argument(node, "input", 0)
+        x = builder.val(source)
+        values = (builder.literal(node, 1, "dims") if len(node.args) <= 2 else
+                  zip(*(builder.literal(node, i) for i in range(1, len(node.args))), strict=True))
+        options = [tuple(v) if isinstance(v, (tuple, list)) else (v,) for v in values]
+        if not isinstance(x, Value) or x.kind != "float" or any(v != options[0] for v in options):
+            raise FrontendError(f"{node.name}: flip requires floating entries and fixed axes")
+        dims = tuple(builder.along(node, x, dim, "flip") for dim in options[0])
+        return builder.rolled_entries(node, source, x, (None,) * len(dims), dims, node.name)
+
     def affine(self, op):
         return True
 

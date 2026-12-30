@@ -2396,6 +2396,8 @@ def test_a_sum_its_graph_makes_identically_zero_refutes_noncancellation(factor, 
     assert (bool(failed), refused, stated, set(d.unstepped)) == (
         (True, {"head"}, set(), {"W", "wte"}) if cancels else (False, set(), {"diff"}, set()))
     assert all(d.params[p].mu is None and d.params[p].grad is None for p in d.unstepped)
+    sites = {t for s in d.stated if s.name == "consumer-sum noncancellation" for t in s.at}
+    assert ("W" in sites) != cancels
 
 
 def test_signed_join_fallback_keeps_the_consumer_premise(monkeypatch):

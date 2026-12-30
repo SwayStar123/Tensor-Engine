@@ -69,7 +69,7 @@ from torch.nn.parameter import UninitializedTensorMixin
 from torch.nn.utils import parametrize
 
 
-from . import aten_lowering, certified, core
+from . import aten_lowering, certified
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
@@ -463,16 +463,6 @@ POOL_MODULES = (nn.AdaptiveAvgPool2d, nn.AvgPool2d, nn.MaxPool2d, nn.AdaptiveMax
 POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_max_pool2d)
 
 
-# Surface argument positions (shifts, dims) for signed cyclic permutations.
-# Only translations have a shifts argument. Reflections need the signed reader.
-AXIS_PERMUTATIONS = {torch.roll: (1, 2), "roll": (1, 2), torch.flip: (None, 1), "flip": (None, 1)}
-
-
-def _permutation_syntax(target):
-    fields = AXIS_PERMUTATIONS.get(target)
-    return fields if fields and (fields[0] is not None or core.available()) else None
-
-
 # The ops the frontend lowers on a physical (executor-order) layout (`_Builder.handles_layout`), besides any function a
 # primitive traces (`_leaf_functions`), a pad and an interpolate: by traced function or method name, by callable and by
 # `op_key`. Entrywise ops, arithmetic, feature splits, gathers and score masks act on entries wherever the layout puts
@@ -480,7 +470,7 @@ def _permutation_syntax(target):
 LAYOUT_NAMES = frozenset({
     "reshape", "view", "flatten", "unsqueeze", "mean", "sum", "amax", "getitem", "softmax", "permute", "transpose",
     "movedim", "size", "sym_size.int", "getattr", "get_attribute", "t", "unfold", "matmul", "expand", "repeat",
-    "repeat_interleave", "cumsum", "cumprod", *VALUE_FREE, "chunk", "split", "tensor_split", "unbind", "cos",
+    "repeat_interleave", "roll", "cumsum", "cumprod", *VALUE_FREE, "chunk", "split", "tensor_split", "unbind", "cos",
     "neg", "clone", "detach", "pow", "square", "rsqrt", "log", "index_select", "masked_fill", "where", "unflatten"})
 LAYOUT_TARGETS = (*POOL_FUNCTIONS, F.group_norm, F.scaled_dot_product_attention, torch.cat)
 LAYOUT_KEYS = frozenset({*ARITHMETIC, *SEGMENT_SUMS})
@@ -2673,11 +2663,19 @@ def _testing_overrides() -> dict:
     return torch.overrides.get_testing_overrides()
 
 
+def _traced_primitive(node):
+    """Registered torch calls include native functions and Tensor methods, already FX leaves."""
+    if node.op not in ("call_method", "call_function"):
+        return None
+    target = getattr(torch.Tensor, node.target, None) if node.op == "call_method" else node.target
+    return traced_functions().get(target)
+
+
 def _leaf_functions() -> dict:
     """The plain Python functions the tracer keeps as single nodes: those a primitive traces (`Primitive.traced`) and
     activations defined as Python functions (`activations.ACTIVATIONS`, e.g. a composite router score)."""
     import types
-    leaves = dict(traced_functions())
+    leaves = {fn: p for fn, p in traced_functions().items() if isinstance(fn, types.FunctionType)}
     for fn in ACTIVATION_FUNCTIONS:
         if isinstance(fn, types.FunctionType):
             leaves.setdefault(fn, None)
@@ -5837,9 +5835,8 @@ class _Builder:
             return True
         trailing = bool(physical) and all(value.axes[-1].role == "feat" for value in physical)
         return (n1.op in ("call_function", "call_method") and target in LAYOUT_NAMES or n1.target in LAYOUT_TARGETS
-                or _permutation_syntax(n1.target) is not None
                 or op_key(n1) in LAYOUT_KEYS or trailing and n1.target in TRAILING_FEATURE_TARGETS
-                or n1.op == "call_function" and n1.target in _leaf_functions() or _is_pad_target(n1.target)
+                or _traced_primitive(n1) is not None or _is_pad_target(n1.target)
                 or _is_interpolate_target(n1.target))
 
     def visit_materialized(self, n1):
@@ -7444,7 +7441,7 @@ class _Builder:
             # free along every traced axis: the width-like builds' and the stacks' depth axes
             free_axes = (*self.axes, *dict.fromkeys(self.stacks.values()))
             return replace(x, tensor=self.g.scale(x.tensor, None, name=name, free_axes=free_axes))
-        primitive = _leaf_functions().get(t) if n1.op == "call_function" else None
+        primitive = _traced_primitive(n1)
         if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
             return primitive.trace(self, n1, args)
         if t in ACTIVATION_FUNCTIONS:
@@ -7625,7 +7622,7 @@ class _Builder:
             return self.spatial_pad(n1, args[0])
         if _is_interpolate_target(t):
             return self.spatial_interpolate(n1, args[0])
-        if _permutation_syntax(t) is not None:
+        if t in (torch.roll, "roll"):
             return self.roll(n1, args[0])
         if t in (torch.cumsum, torch.cumprod, "cumsum", "cumprod"):
             return self.scan(n1, args[0], getattr(t, "__name__", t)[3:])
@@ -8099,18 +8096,8 @@ class _Builder:
         return Value(output, axes, physical_axes=list(x.physical_axes))
 
     def roll(self, n, x: Value) -> Value:
-        """Lower fixed translations and reversals to the same axis permutations."""
-        source = node_argument(n, "input", 0)
-        shifts_arg, dims_arg = _permutation_syntax(n.target)
-        if shifts_arg is None:
-            values = (self.literal(n, dims_arg, "dims") if len(n.args) <= dims_arg + 1 else
-                      zip(*(self.literal(n, i) for i in range(dims_arg, len(n.args))), strict=True))
-            options = [tuple(v) if isinstance(v, (tuple, list)) else (v,) for v in values]
-            if not isinstance(x, Value) or x.kind != "float" or any(v != options[0] for v in options):
-                raise FrontendError(f"{n.name}: flip requires floating entries and fixed axes")
-            dims = tuple(self.along(n, x, dim, "flip") for dim in options[0])
-            return self.rolled_entries(n, source, x, (None,) * len(dims), dims, n.name)
-        options = list(zip(self.literal(n, shifts_arg, "shifts"), self.literal(n, dims_arg, "dims", None)))
+        """torch.roll: a fixed cyclic permutation of entries along position or feature axes."""
+        options = list(zip(self.literal(n, 1, "shifts"), self.literal(n, 2, "dims", None)))
         if any(option != options[0] for option in options[1:]):
             raise FrontendError(f"{n.name}: roll shifts or dims differ between builds")
         shifts, dims = (value if value is None or isinstance(value, (tuple, list)) else (value,)
@@ -8122,12 +8109,12 @@ class _Builder:
             raise FrontendError(f"{n.name}: roll needs one integer shift per rolled dim")
         dims = tuple(self.along(n, x, dim, "roll") for dim in dims)
         if x.kind == "ids" and ops.ENCODINGS[x.encoding].from_ids:
-            source, rolls = x.rolled or (source.name, ())
+            source, rolls = x.rolled or (n.args[0].name, ())
             return replace(x, rolled=(source, rolls + ((shifts, dims),)))       # executed on the lookup's rows
         if x.kind != "float":
             raise FrontendError(f"{n.name}: roll of a {x.kind} value ({x.encoding} encoding for ids) is not "
                                 "supported")
-        return self.rolled_entries(n, source, x, shifts, dims, n.name)
+        return self.rolled_entries(n, n.args[0], x, shifts, dims, n.name)
 
     def rolled_entries(self, n, source, x: Value, shifts: tuple, dims: tuple, name: str) -> Value:
         """``x`` (the value of FX node ``source``) rolled by ``shifts`` along its axes ``dims``."""

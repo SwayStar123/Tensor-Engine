@@ -34,7 +34,7 @@ def example(read, rows=False, project=lambda a: a):
 
     def inputs(m):
         size = (2, 3) if rows else (2,)
-        x = torch.arange(1, m.W.in_features + 1).float().expand(*size, -1)
+        x = (torch.arange(m.W.in_features) % 4 + 1).float().expand(*size, -1)
         if rows:
             x = x + torch.arange(3).square().reshape(-1, 1)
         return x, torch.randn(2, 3, 3, 3)
@@ -81,7 +81,9 @@ def test_surviving_broadcast_keeps_its_conditional_gradient(read, rows):
     assert "consumer-sum noncancellation" in {s.name for s in d.param_stated["W.weight"]}
 
 
-def test_lag_difference_only_trains_the_varying_projection():
+def test_lag_difference_only_trains_the_varying_projection(monkeypatch):
+    from tensor_engine import CoreUnavailableWarning, rule_memo
+
     class Difference(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -105,6 +107,12 @@ def test_lag_difference_only_trains_the_varying_projection():
     assert d.params["W.weight"].grad is None and d.params["V.weight"].grad == Mono()
     assert d.params["V.bias"].grad is None and "V.bias" in d.unstepped
     assert {v.owner for e in emitted for v in e.variables if v.kind == "mu"} == {"V.weight"}
+
+    monkeypatch.setattr(core, "_LIB", None)
+    with rule_memo.scope(fresh=True), pytest.warns(CoreUnavailableWarning):
+        fallback = derive_for(g, ADAM)
+    assert not fallback.unstepped and all(r.lr is not None for r in parameterize(fallback, ADAM).values())
+    assert {core.UNAVAILABLE.name, "consumer-sum noncancellation"} <= {s.name for s in fallback.stated}
 
 
 def test_an_activation_named_neg_is_not_proof_of_negation(monkeypatch):
@@ -163,8 +171,10 @@ def test_symmetric_sum_on_a_shared_dag_and_independent_boundary():
     sym = g.add(a, transpose(a), "sym")
     z = g.add(y, sym, "z")
     g.loss(g.add(z, g.scale(transpose(z), Mono(), base_factor=-1), "out"), MSE)
-    dead = cancelled(g).tensors
-    assert x in dead and y not in dead and sym not in dead
+    from tensor_engine.onset import loss_ignored
+    dead = loss_ignored(g)
+    assert x.name in dead and y.name not in dead and sym.name not in dead
+    assert solve.position_reads(g)[0][x].unread
     assert x not in cancelled(g, frozenset({(id(sym.producer), 1)})).tensors
     g.loss(z, MSE)
     assert x not in cancelled(g).tensors
