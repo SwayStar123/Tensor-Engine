@@ -441,15 +441,16 @@ class Sums(Enum):
 
 @dataclass(frozen=True)
 class MixingBound:
-    """An executed stream mixing's transport and column defect. ``stated``: the assumptions its bounds rest on (the
-    executed matrix's entry and defect bounds, its init reading, and for a positive column defect its leakage over
-    depth). ``doubly_stochastic``: every executed row and column sum is exactly one (a stream's mean is kept,
+    """An executed stream mixing's transport and column defect. ``stated``: the entry and defect bounds and any
+    leakage over depth, under the producer hypotheses in ``gap.assumes`` for a uniform contraction gap.
+    ``doubly_stochastic``: every executed row and column sum is exactly one (a stream's mean is kept,
     `defn.retention.update`). ``retention``: h -> a lower bound on one block's factor on a spread-bounded
     stream's mean square when every logit is within +-h, None where none holds (`defn.retention.start`)."""
     stated: tuple[Stated, ...]
     defect: Mono | None
     doubly_stochastic: bool = False     # Top: no producer's defects are bounded to zero
     retention: Callable[[float], float | None] | None = None        # Top: no premised factor
+    gap: alternating.EntryFloor | None = None  # uniform contraction of disagreements, not retention of the mean
 
 
 @dataclass(frozen=True)
@@ -698,7 +699,10 @@ class Primitive:
         """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
         remainder beside it (`assumptions.beside`)."""
         items = self.own_stated(op, assumptions)
+        # A local rule can add hypotheses but cannot waive those of a transport it uses.
         defn = term_for(self, op)
+        if defn is not None and isinstance(defn.out, term.Fold) and (w := fold.update(self, op)) and w.product:
+            items += tuple(s for s in w.product.stated if s not in items)
         if defn is not None and isinstance(defn.out, term.Co) and defn.out.fn == "add":
             if any(isinstance(t, term.Buf) for t in term.walk(defn.out)):
                 items += loaded_table_stated(self, op)
@@ -885,7 +889,7 @@ class Primitive:
                             readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided | NotDerived, ...]:
         """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise."""
         from ..defn import premises
-        return premises.post_solve_premises(_out(self, op), self, op, d, readers)
+        return premises.post_solve_premises(self, op, d, readers)
 
     def contraction_certificate(self, op: Op):
         """A certificate bounding this op's output in a named execution dtype.
@@ -1012,8 +1016,7 @@ class Primitive:
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
         `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
-        from ..defn.rules import forward
-        return forward(self._rules(op), op, xs, p, ctx)
+        return semantics.forward(self._rules(op), op, xs, p, ctx)
 
     def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
         """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'
@@ -1038,6 +1041,7 @@ class Primitive:
         if declared is None:
             raise NotImplementedError(self.kind)
         if declared.source is None:
+            alternating.read(self, op)  # a declared rule still needs a valid bound schedule
             return declared
         from ..defn.rules import instantiate
         memo = scoped_memo("term exponent rules", declared)
@@ -1725,6 +1729,7 @@ class Primitive:
                 return frozenset({feature_labels(op.output, d.out.labels).index(axis)})
         return frozenset()
 
+
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
         """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
         not a stream mixing.
@@ -1747,9 +1752,15 @@ class Primitive:
         arbitrary pairs of output values have nonnegative product. Not a proof of attainment."""
         return slot_algebra.coherence(self, op, own)
 
-    def equivariant_at(self, op: Op, axis: str) -> bool:
-        """`equivariant` along the dims named ``axis`` (a variant of the kind, or a fixed table, may not be)."""
+    def alike_at(self, op: Op, axis: str) -> bool:
+        """`equivariant` along the dims named ``axis`` with its slices alike (a variant of the kind, or a fixed table,
+        may not be): it maps copies to copies."""
         return alternating.read(self, op) is not None or self.equivariant and copy.alike(op, term_for(self, op), axis)
+
+    def equivariant_at(self, op: Op, axis: str) -> bool:
+        """`alike_at`, or every axis of the name permuted together commuting with it (a table c1 I + c2 11^T over two,
+        whose slices differ: copies in, deviating slices out)."""
+        return self.alike_at(op, axis) or self.equivariant and copy.permutes(op, term_for(self, op), axis)
 
     def permutes(self, op: Op, axis: str) -> bool:
         """Whether the op commutes with one permutation of the slices of every dim named ``axis``, its inputs', output's

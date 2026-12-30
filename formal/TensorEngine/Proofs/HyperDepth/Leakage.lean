@@ -10,25 +10,71 @@ namespace TensorEngine.HyperDepth
 
 open Ops
 
-/-- Every column of the executed Sinkhorn mixer is uniformly substochastic. -/
+/-- One row step of a positive matrix: column `j`'s mass `c` becomes `s` with `s (c + n eps) ≤ n c`
+(per row, `x / (x + eps) (c + n eps)² ≤ c² + n² eps x` is `eps (c - n x)² ≥ 0`). -/
+theorem rows_column_tangent {n : ℕ} {eps : ℝ} (heps : 0 ≤ eps) (X : Fin n → Fin n → ℝ)
+    (hX : ∀ i j, 0 < X i j) (j : Fin n) :
+    (∑ i, sinkhornRows eps X i j) * ((∑ i, X i j) + n * eps) ≤ n * ∑ i, X i j := by
+  set c := ∑ i, X i j
+  have hc : 0 < c := sum_pos (fun i _ => hX i j) ⟨j, mem_univ _⟩
+  have hd : 0 < c + n * eps := by positivity
+  have hterm (i : Fin n) : sinkhornRows eps X i j * (c + n * eps) ^ 2 ≤ c ^ 2 + n ^ 2 * eps * X i j := by
+    have hx := hX i j
+    have hr : X i j ≤ ∑ k, X i k := single_le_sum (fun k _ => (hX i k).le) (mem_univ j)
+    have hxe : 0 < X i j + eps := by linarith
+    rw [sinkhornRows_apply]
+    calc X i j / ((∑ k, X i k) + eps) * (c + n * eps) ^ 2
+        ≤ X i j / (X i j + eps) * (c + n * eps) ^ 2 := by gcongr
+      _ ≤ _ := by
+        rw [div_mul_eq_mul_div, div_le_iff₀ hxe]
+        nlinarith [mul_nonneg heps (sq_nonneg (c - n * X i j))]
+  have hs := sum_le_sum fun i (_ : i ∈ univ) => hterm i
+  rw [← sum_mul, sum_add_distrib, sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul, ← mul_sum] at hs
+  refine le_of_mul_le_mul_right ?_ hd
+  nlinarith [hs]
+
+/-- **The leakage mass bound.** After at least two iterations every column of the executed Sinkhorn mixer, for any
+logits and any `eps ≥ 0`, sums to at most `1 / (1 + eps/n + eps²)`: the last round's row step leaves column mass
+`s ≤ n c / (c + n eps)` from an input column `c ≤ 1`, and its column step maps `s` to `s / (s + eps)`. -/
+theorem sinkhorn_column_mass_le {n iters : ℕ} {eps : ℝ} (heps : 0 ≤ eps) (hiters : 2 ≤ iters)
+    (Z : Fin n → Fin n → ℝ) (j : Fin n) :
+    ∑ i, sinkhorn iters eps Z i j ≤ 1 / (1 + eps / n + eps ^ 2) := by
+  obtain ⟨r, rfl⟩ := Nat.exists_eq_add_of_le hiters
+  set X := sinkhorn (r + 1) eps Z
+  have hX : ∀ i j, 0 < X i j := (sinkhorn_exec_defect eps heps (r + 1) Z).1
+  have hn : (0 : ℝ) < n := by exact_mod_cast Fin.pos j
+  have hc : 0 < ∑ i, X i j := sum_pos (fun i _ => hX i j) ⟨j, mem_univ _⟩
+  have hc1 : ∑ i, X i j ≤ 1 := by
+    have h := (sinkhorn_exec_defect eps heps (r + 1) Z).2.1 j
+    have h0 : 0 ≤ eps / (n * (1 + n * eps) + eps) := by positivity
+    linarith
+  have ht := rows_column_tangent heps X hX j
+  set s := ∑ i, sinkhornRows eps X i j
+  have hs : 0 < s := sum_pos (fun i _ => (rows_step eps heps X hX).1 i j) ⟨j, mem_univ _⟩
+  have hkey : s * (1 + n * eps) ≤ n := by
+    refine le_of_mul_le_mul_right ?_ hc
+    nlinarith [mul_le_mul_of_nonneg_left hc1 (by positivity : 0 ≤ s * n * eps)]
+  unfold sinkhorn
+  rw [show 2 + r - 1 = r + 1 by omega, TensorEngine.sinkhornRounds_succ_last]
+  change ∑ i, sinkhornCols eps (sinkhornRows eps X) i j ≤ _
+  simp only [sinkhornCols_apply]
+  rw [← sum_div, div_le_div_iff₀ (by positivity) (by positivity), one_mul]
+  have he : s * (eps / n) + s * eps ^ 2 = eps * (s * (1 + n * eps)) / n := by
+    field_simp
+  have hle : eps * (s * (1 + n * eps)) / n ≤ eps := by
+    rw [div_le_iff₀ hn]
+    exact mul_le_mul_of_nonneg_left hkey heps
+  linarith
+
+/-- Every column of the executed Sinkhorn mixer is uniformly substochastic (`sinkhorn_column_mass_le`). -/
 theorem sinkhorn_column_sum_le {n iters : ℕ} {eps : ℝ} (hn : 1 ≤ n)
     (heps : 0 < eps) (hiters : 2 ≤ iters) (Z : Fin n → Fin n → ℝ) (j : Fin n) :
     ∑ i, sinkhorn iters eps Z i j ≤ (n : ℝ) / (n + eps) := by
-  obtain ⟨r, rfl⟩ := Nat.exists_eq_add_of_le hiters
-  have hpos : ∀ i j, 0 < sinkhorn (r + 1) eps Z i j :=
-    (sinkhorn_exec_defect eps heps.le (r + 1) Z).1
-  have hrows := rows_step eps heps.le (sinkhorn (r + 1) eps Z) hpos
-  have hd := cols_defect eps (n : ℝ) (sinkhornRows eps (sinkhorn (r + 1) eps Z))
-    hrows.1 heps.le hrows.2
-  have hj := hd.2 j
-  unfold sinkhorn
-  rw [show 2 + r - 1 = r + 1 by omega, TensorEngine.sinkhornRounds_succ_last]
-  change ∑ i, sinkhornCols eps (sinkhornRows eps (sinkhorn (r + 1) eps Z)) i j ≤ _
-  have heq : 1 - eps / ((n : ℝ) + eps) = (n : ℝ) / (n + eps) := by
-    field_simp
-    ring
-  rw [← heq]
-  simpa only [sinkhornCols_apply] using hj
+  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+  refine (sinkhorn_column_mass_le heps.le hiters Z j).trans ?_
+  rw [div_le_div_iff₀ (by positivity) (by positivity)]
+  have h : (n : ℝ) * (eps / n) = eps := by field_simp
+  nlinarith [sq_nonneg eps]
 
 /-- Under bounded logits every column sum of the executed mixer is within `4 exp(8 H) eps` of one:
 the final column step maps a pre-final column sum `s ≥ 1/(4 exp(8 H))` to `s/(s+eps)`. -/
