@@ -91,10 +91,10 @@ def _transformer() -> certificate.Emitted:
 
 @needs_core
 def test_a_transformer_certifies_with_a_norms_exact_minimum_and_a_trained_witness():
-    """With Python's analyses read as sent (`TRUSTED`): the norm's saturated change is an exact minimum `M` (no replay term holds it: the masked LP never reads it) and
-    its scores read the softmax below the gain at init, witnessed by `W_q`'s attained update (`Cert.changeWitness`).
-    Its second block's queries read a lookup-led average whose lookup reaches the sum's replayed scale (`ledFault`), so
-    their gradient certifies."""
+    """With Python's analyses read as sent (`TRUSTED`): the norm's saturated change is an exact minimum `M` (no replay
+    term holds it: the masked LP never reads it) and its scores read the softmax below the gain at init, witnessed by
+    `W_q`'s attained update (`Cert.changeWitness`). Its second block's queries read a lookup-led average whose lookup
+    reaches the sum's replayed scale (`ledFault`), so their gradient certifies."""
     e = _transformer()
     sent, = certificate.check([e], certificate.TRUSTED)
     assert all(verdict == "certified" for verdict in sent.verdicts.values()), sent.verdicts
