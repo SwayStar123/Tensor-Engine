@@ -208,6 +208,9 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
 
     setup = ("from tests.plants import map_mode as m\nfolder = m.tempfile.TemporaryDirectory(dir=m.read_stamp.REPO)\n"
              "path = m.Path(folder.name) / 'data'\npath.write_text('a')\n")
+    (suite / "test_prefix.py").write_text(setup + "data = m.File(path)\nassert m.joined() == 'on worker'\n"
+                                        "assert m.lookup() == m.from_table(data)\nm._table.clear()\n"
+                                        "def test_hit(tmp_path, monkeypatch): m.prefix_hit(tmp_path, monkeypatch, data)\n")
     (suite / "test_import.py").write_text(setup + "data = m.File(path)\nassert data.text == m.imported(data) == 'a'\n"
                                         "def test_hit(tmp_path, monkeypatch): m.collection_hit(tmp_path, monkeypatch, data)\n")
     (suite / "test_child.py").write_text(setup + "assert m.from_child(path) == b'a'\n"
@@ -227,13 +230,17 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
                                "--rootdir", str(suite), "-c", os.devnull, *map(str, files)], cwd=REPO, text=True,
                               capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
         assert done.returncode == 0, done.stdout + done.stderr
-        return premerge.build(records, "sha")["units"]
+        mapping = premerge.build(records, "sha")
+        if name == "producer":
+            from tests.plants.map_mode import uncached_worker
+            assert uncached_worker.__code__.co_firstlineno + 1 in mapping["import_lines"]["tests/plants/map_mode.py"]
+        return mapping["units"]
 
     # A fresh worker hits the producer's entry, then computes the oracle without any producer-side caches.
     # Keep a next item for each probe: the final item skips schedule.unit_of(nextitem).
     modes = sorted(suite.glob("test_w*.py"))
     units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
-                modes[:3] + [suite / f"test_{name}.py" for name in ("import", "child", "unknown", "threaded", "scoped", "delegated")])
+                modes[:3] + [suite / f"test_{name}.py" for name in ("prefix", "import", "child", "unknown", "threaded", "scoped", "delegated")])
     units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py"
                                               for name in ("invalidations", "forked", "root_change", "library_reader")]))
     one, two, three = (units[f"test_{name}.py"] for name in ("one", "two", "three"))
@@ -244,6 +251,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     assert {"tensor_engine/solve.py", "docs/todo.md", "README.md", "tests/slope_null.py"} <= off
     for case in ("forked", "child", "unknown", "scoped", "threaded", "delegated", "root_change", "invalidations"):
         assert "*" in units[f"test_{case}.py"]
+    assert "README.md" in units["test_prefix.py"]
     assert cold == off
     assert warm == off == no_lines
     lines = {name: int((tmp_path / name).read_text(), 16) for name in ("cold", "warm", "no_lines", "off")}

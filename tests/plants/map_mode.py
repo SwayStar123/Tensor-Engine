@@ -80,8 +80,9 @@ def probe(mode, monkeypatch):
     assert compute.calls - before == int(mode in ("cold", "off")), mode
     # Compare line observations before projection to paths in the worker JSON.
     bucket = map_mode._stack[-1]
-    direct = bucket.session.get_data().lines(str(read_stamp.REPO / "tensor_engine/solve.py")) or ()
-    lines = bucket.record.lines.get("tensor_engine/solve.py", 0) | map_mode._bits(direct)
+    map_mode._pause(bucket)      # include any import-time cache fills on the uncached path too
+    bucket.start()
+    lines = bucket.record.lines.get("tensor_engine/solve.py", 0)
     (map_mode.DIR.parent / mode).write_text(hex(lines))
 
 
@@ -147,9 +148,10 @@ class File:
     def __init__(self, path):
         self.path = path
 
-    @functools.cached_property
-    def text(self):
+    def read(self):
         return self.path.read_text()
+
+    text = functools.cached_property(functools.partial(read))
 
 
 def text(data):
@@ -252,3 +254,27 @@ def library_reader(tmp_path, monkeypatch):
         path.write_text("changed")
         use_reader.reader.cache_clear()
         assert shared(path) == "changed"
+
+
+def uncached_worker():
+    return "on worker"
+
+
+def joined():
+    with ThreadPoolExecutor(1) as pool:
+        return pool.submit(uncached_worker).result()
+
+
+@functools.cache
+def from_table(data):
+    return lookup()
+
+
+def collection_lookup(data):
+    return from_table(data)
+
+
+def prefix_hit(tmp_path, monkeypatch, data):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    assert derive_cache.wrap(collection_lookup)(data)

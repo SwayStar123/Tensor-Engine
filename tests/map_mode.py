@@ -96,6 +96,7 @@ _users: dict[str, set[str]] = {}        # fixture id: the units using it
 _import_lines: dict[str, set[int]] = {}
 _import_reads: dict[str, set[str]] = {}     # reader module: what it read outside any unit
 _fillers = weakref.WeakKeyDictionary()     # functools wrapper -> union of earlier filling buckets
+_prefix = _Record()     # explicit import-time inputs that may have populated namespace memos
 _owner = None
 _bodies = set()
 _untraced = set()    # cache bodies called off the collection thread
@@ -132,17 +133,24 @@ def _note(paths, *, journal=False) -> None:
     names = {name for path in paths if (name := _relative(str(path)))}
     if not names:
         return
-    record = _stack[-1].record if _stack else _loading[1] if _loading else None
-    if record is not None:
-        for name in names:
-            try:
-                # A child journals paths at exit, not the contents it saw. Never stamp those after the fact.
-                digest = "" if journal else read_stamp._digest(read_stamp.REPO / name)
-            except OSError:
-                digest = ""
+    records = [_stack[-1].record] if _stack else []
+    if not _stack:
+        if _loading:
+            records.append(_loading[1])
+        if (reader := _reader()) is not None:
+            _import_reads.setdefault(reader, set()).update(names)
+            if reader != "<none>" and reader[:-3].replace("/", ".") not in MACHINERY:
+                records.append(_prefix)
+    if not records:
+        return
+    for name in names:
+        try:
+            # A child journals paths at exit, not the contents it saw. Never stamp those after the fact.
+            digest = "" if journal else read_stamp._digest(read_stamp.REPO / name)
+        except OSError:
+            digest = ""
+        for record in records:
             record.read(name, digest)
-    if not _stack and (reader := _reader()) is not None:
-        _import_reads.setdefault(reader, set()).update(names)
 
 
 class _Tee(set):
@@ -206,11 +214,15 @@ def _session() -> coverage.Coverage:
     return coverage.Coverage(data_file=None, config_file=False, include=[f"{ROOT}{top}{os.sep}*" for top in OWN])
 
 
-def _watch(wrapper, creator=None):
-    """Keep sight of caches across gc.freeze, and count hits and misses even across cache_clear."""
-    function = getattr(wrapper, "__wrapped__", None)
+def _underlying(function):
     while isinstance(function, functools.partial):
         function = function.func
+    return function
+
+
+def _watch(wrapper, creator=None):
+    """Keep sight of caches across gc.freeze, and count hits and misses even across cache_clear."""
+    function = _underlying(getattr(wrapper, "__wrapped__", None))
     module = getattr(function, "__module__", "") or ""
     if module.split(".", 1)[0] not in OWN:
         module = creator or ""
@@ -322,12 +334,18 @@ def _share(record, before, outer=None):
 
 
 def _other_thread(frame, event, arg):
-    """Collection has no cross-thread coverage. A joined call can supply an entire fill or part of one."""
-    if not _stack:
-        if _loading:
-            _loading[1].complete = False
-        if frame.f_code in _bodies:
-            _untraced.add(frame.f_code)
+    """Credit concurrent imports globally; we cannot tie a thread to an individual cache fill."""
+    if _stack:
+        return None
+    if _loading:
+        _loading[1].complete = False
+    if frame.f_code in _bodies:
+        _untraced.add(frame.f_code)
+    name = _relative(frame.f_code.co_filename)
+    if name and name.partition("/")[0] in OWN:
+        if event == "line":
+            _import_lines.setdefault(name, set()).add(frame.f_lineno)
+        return _other_thread
 
 
 def _collect(frame, event, arg):
@@ -341,6 +359,7 @@ def _collect(frame, event, arg):
             memo = sys.modules.get("tensor_engine.defn.memo")
             current = getattr(memo, "_current", None)
             record = _Record(complete=current is None or current.get(None) is None)
+            record.merge(_prefix)
             _loading = frame, record, _tally(opening=True, outer=code), {}
         # Recorder machinery is always a full-suite change. Don't trace its import-time heap walks.
         if not _loading and frame.f_globals.get("__name__") in MACHINERY:
@@ -353,6 +372,8 @@ def _collect(frame, event, arg):
             _import_lines.setdefault(name, set()).add(frame.f_lineno)
             if _loading:
                 _loading[1].executed(name, 1 << frame.f_lineno)
+            elif code.co_name != "<module>":
+                _prefix.executed(name, 1 << frame.f_lineno)
     elif event == "return" and _loading and frame is _loading[0]:
         _, record, before, _ = _loading
         _loading = None
@@ -420,7 +441,10 @@ def _watch_properties(config):
 
     def get(prop, obj, owner=None):
         local = scope()
-        if obj is None or local is None or (getattr(prop.func, "__module__", "") or "").partition(".")[0] not in OWN:
+        if obj is None or local is None:
+            return original(prop, obj, owner)
+        module = getattr(_underlying(prop.func), "__module__", "") or ""
+        if type(obj).__module__.partition(".")[0] not in OWN and module.partition(".")[0] not in OWN:
             return original(prop, obj, owner)
         key = prop, id(obj)
         if key not in local:
