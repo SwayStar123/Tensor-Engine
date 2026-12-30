@@ -76,21 +76,16 @@ def _outcome(check, level: float) -> Outcome:
     return Outcome.BOUNDED if check.side is not None else Outcome.PASSED
 
 
-# rows with no finite-size bias by construction, a move seen against the allowance alone: the first displacement, a
-# scale-invariant step's unit entries or a gradient-linear one's read net of its gradient's error (`_update_checks`)
-UNBIASED = {"update": "its first displacement: unit entries or net of its gradient's measured error"}
-
-
 def identified(check, moved: Mapping[int, float | None], level: float) -> set[str]:
     """The sides of a coefficient ``check`` identifies: ``moved`` (+1 / -1: the coefficient's exponent moved up / down
     by `ALTERNATIVE`) is how far its derived exponent moves there, None where it has none; a side counts where its gate
     fails that move at `POWER` with the finite-size bias the allowance admits opposing it (`Check.power_against`; none
-    for an `UNBIASED` row), on a side the gate closes (an UPPER bound is open below). A deterministic `Finding` has no
+    for a `Check.unbiased` row), on a side the gate closes (an UPPER bound is open below). A deterministic `Finding` has no
     slope: a move beyond the allowance by `DEPARTURE` counts."""
     def seen(move: float) -> bool:
         if isinstance(check, Finding):
             return abs(move) >= SMALL_SIZES + DEPARTURE - SLOPE_ROUNDING
-        bias = 0.0 if check.quantity in UNBIASED else SMALL_SIZES
+        bias = 0.0 if check.unbiased is not None else SMALL_SIZES
         return check.power_against(abs(move) + SLOPE_ROUNDING, SMALL_SIZES, level, bias) >= POWER
     return {SIDES[0] if direction > 0 else SIDES[1] for direction, move in moved.items()
             if move is not None and seen(move) and check.side != (LOWER if move > 0 else UPPER)}

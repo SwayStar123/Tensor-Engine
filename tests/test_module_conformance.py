@@ -50,6 +50,7 @@ MODULE_SIZES = 0.4
 DEPTH_SIZES = 0.12
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule; DEPTH_SIZES: the sweep).
 MODULE_SEEDS = powered_seeds(9)     # the subtracting MLP's damped mid.weight at 8
+DEPTH_SEEDS = powered_seeds(20)     # the ReluStack's damped proj.weight at 8-128 blocks
 # Growing features read out linearly: the outputs' sum, a unit loss gradient per entry (a cross-entropy over them is
 # classes^-1/2 per entry, `assumptions.UNIT_LOSS_GRADIENT`)
 READOUT = Objective("value", "sum", "mean", "mean")
@@ -2190,7 +2191,7 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
     run = partial(module_conformance, ReluStack, example, traced, derivation, ratios={"depth": validate.STACK_RATIOS},
-                  seeds=MODULE_SEEDS)
+                  seeds=DEPTH_SEEDS)
     checks = run(rules, ADAM)
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], DEPTH_SIZES) == []

@@ -260,7 +260,7 @@ VALIDATE = {
     "tensor_engine.validate:Check.margin": Plant(lambda: replace(AT, seeds=1).margin(0.05), lambda: AT.margin(0.05),
                                                  raises=ValueError),
     "tensor_engine.validate:Check.seeds_needed": guards(lambda c, a: c.seeds_needed(a, 0.05), (AT, 0.1), [
-        (replace(AT, se=math.nan), 0.1), (AT, 0.0), (replace(AT, se=1.0), 1e-15)]),
+        (replace(AT, se=math.nan), 0.1), (AT, 0.0), (AT, 1e-15)]),
     "tensor_engine.validate:Deviation.__post_init__": guards(lambda kw: _deviation(**kw), ({"offset": -0.1},), [
         ({"side": "both"},), ({"derived": True},), ({"offset": -0.1, "cap": 0.1},), ({"offset": 0.1},),
         ({"cap": -0.1},), ({"premises": (DENSE_GRADIENT_SUPPORT,)},), ({"offset": 0.0},), ({"offset": math.nan},),

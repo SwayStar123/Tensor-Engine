@@ -296,6 +296,7 @@ class Check:
     # exceed (`POOLED_TAILS`); shown in its message only
     pooled: bool = False
     crossings: tuple = ()   # the crossovers an undetermined row was measured across (`Crossover`; the second sweep's)
+    unbiased: str | None = None     # why its slope carries no finite-size bias (`_update_checks`): moves read unbiased
 
     @property
     def error(self) -> float:
@@ -345,14 +346,13 @@ class Check:
         return 1 - level / (1 if self.side else 2)
 
     def seeds_needed(self, allowance: float, level: float) -> int | None:
-        """None if powered: k se within ``allowance``, or its gate failing a `SHIFT` error at `POWER` against the bias
-        ``allowance`` admits (`power_against`); else the seeds the first rule needs at this spread."""
+        """None if k se is within ``allowance`` (powered), else the seeds the power rule needs at this spread."""
         self._require_calibrated()
         if not math.isfinite(self.se):
             raise ValueError(f"{self.quantity} {self.name}: no finite standard error, so no seed count")
         if not allowance > 0:
             raise ValueError(f"{self.quantity} {self.name}: allowance {allowance}: no seed count brings k se within it")
-        if self.margin(level) <= allowance or self.power_against(SHIFT, allowance, level) >= POWER:
+        if self.margin(level) <= allowance:
             return None
         # t > z at any finite df, so every n up to (z se / allowance)^2 S misses: the scan starts there (less 1e-9 for
         # the float bound's rounding)
@@ -4174,7 +4174,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
         executed_lr = executed.branches.get((name, "lr"))     # a decided branch executed in its envelope's place
         u = first_update(d, name, optimizer, alpha, g1, None if executed_lr is None else executed_lr.side)
         transform = optimizer.transform_for(r.param, r.geometry)
-        offset, why, bound, stated = -engine_slope(alpha, axis, ratios), [], None, d.stated
+        offset, why, bound, stated, unbiased = -engine_slope(alpha, axis, ratios), [], None, d.stated, None
         unresolved = set()      # its coverage lost (`Check.unresolved`): kept whatever other reasons stand beside it
         crossings = []          # the crossovers it was measured across (`Check.crossings`)
         if isinstance(u, Undetermined):
@@ -4194,7 +4194,9 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                        "removing a bounded share of it), not derived at a first step's gradient")
         if not isinstance(u, Undetermined):
             rate = float(step_degree(transform, manifold))
-            if rate:
+            if not rate:
+                unbiased = "a scale-invariant step: its entries fixed by its law at the first gradient"
+            else:
                 c = by_key.get(("param", name))
                 if c is None or c.undetermined is not None:
                     why.append("its step reads its gradient, which has no exponent here: "
@@ -4205,6 +4207,7 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                     offset = offset + rate * (seed_slopes(x, gradient, _POWER["param"],
                                                           varying=("param", name) in executed.varying) - c.engine)
                     stated = c.stated
+                    unbiased = "a gradient-linear step read net of its gradient's measured error"
         if crossed := first_step_crossings(d, name, optimizer, axis, ratios, executed.held):
             why.append(f"{Unresolved.FIRST_STEP_CROSSOVER.value}: {'; '.join(map(str, crossed))}")
             unresolved.add(Unresolved.FIRST_STEP_CROSSOVER)
@@ -4245,7 +4248,8 @@ def _update_checks(d: Derivation, rules, axis: str, ratios, data, checks, grads:
                              unresolved=frozenset(unresolved), crossings=tuple(crossings)))
             continue
         out.append(Check(*key, engine_slope(u, axis, ratios), f.slope, f.se, len(seeds[0]), bound,
-                         stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying))
+                         stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying,
+                         unbiased=None if bound is not None else unbiased))     # a bound's eps or retraction: biased
     return out
 
 

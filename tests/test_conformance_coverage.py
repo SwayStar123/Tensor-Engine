@@ -405,15 +405,16 @@ def _mlp_cells(planted=None, coefficient=None, exponent=0, optimizer=ADAM):
 def test_a_side_counts_only_where_the_declared_alternative_separates():
     """A side counts where the gate fails the move at POWER with the finite-size bias the allowance admits opposing
     it: on a biased row a 1/2 move at `SMALL_SIZES` leaves nothing beyond the band (a 0.5 error read at 0.25 passes),
-    a 1-unit one does; an unbiased row (`coverage.UNBIASED`) sees 1/2 but not 3/16 (max(p, -3/16) at p = 0 moved
-    down); an upper bound closes only the larger side."""
+    a 1-unit one does; an unbiased row (`Check.unbiased`) sees 1/2 but not 3/16 (max(p, -3/16) at p = 0 moved
+    down); an upper bound (biased: its eps or retraction) closes only the larger side."""
     level = validate.ERROR_RATE
     biased = Check("forward", "y", 0.0, 0.0, 0.05, 8)
-    exact, upper = replace(biased, quantity="update"), Check("update", "w", 0.0, 0.0, 0.05, 8, Bound(UPPER, ""))
+    exact = replace(biased, quantity="update", unbiased="planted")
+    upper = Check("update", "w", 0.0, 0.0, 0.05, 8, Bound(UPPER, ""))
     assert identified(biased, {1: ALTERNATIVE, -1: -ALTERNATIVE}, level) == set()
     assert identified(biased, {1: 2 * ALTERNATIVE, -1: -2 * ALTERNATIVE}, level) == {"larger", "smaller"}
     assert identified(exact, {1: ALTERNATIVE, -1: -3 / 16}, level) == {"larger"}
-    assert identified(upper, {1: ALTERNATIVE, -1: -ALTERNATIVE}, level) == {"larger"}
+    assert identified(upper, {1: 2 * ALTERNATIVE, -1: -2 * ALTERNATIVE}, level) == {"larger"}
     # a one-for-one move read off fitted slopes (`engine_slope`) can round just below 1/2, as here or at that rounding
     fitted = engine_slope(Mono.of(width=1.5), "width", (1, 2, 4)) - engine_slope(Mono.of(width=1), "width", (1, 2, 4))
     for move in (fitted, ALTERNATIVE - 1e-12):
