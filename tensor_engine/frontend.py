@@ -3550,6 +3550,8 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
         gm.meta[EXTENT_GUARDS] = tuple(code for guard in guards if guard.code_list and
                                        str(guard.source).endswith("SHAPE_ENV") for code in guard.code_list)
         return gm
+    except FrontendError:
+        raise
     except Exception as reconstruction_error:
         raise FrontendError(f"torch.export graph reconstruction failed: {reconstruction_error}") \
             from reconstruction_error

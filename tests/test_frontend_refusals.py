@@ -522,32 +522,37 @@ def test_attention_weights_returned_unread_are_not_traced():
 
 
 class _Branched(nn.Module):
-    """A hidden layer whose tanh (under ``torch.no_grad()``, beside a cast that returns the layer itself) and sigmoid
-    (under ``torch.inference_mode()``) feed a projection; the layer doubled when the input has more than 4 positions."""
-    def __init__(self, width):
+    """A hidden layer whose tanh and halves (under ``torch.no_grad()``, beside a cast that returns the layer itself)
+    and sigmoid (under ``torch.inference_mode()``) feed a projection; the layer doubled when the input has more than 4
+    positions; ``written``: the layer doubled in place under ``torch.no_grad()``."""
+    def __init__(self, width, written=False):
         super().__init__()
-        self.width = width
+        self.width, self.written = width, written
         self.inp, self.proj, self.out = nn.Linear(width, width), nn.Linear(width, width), nn.Linear(width, 4)
 
     def forward(self, x):
         h = torch.relu(self.inp(x))
         with torch.no_grad():
-            t, same = torch.tanh(h), h.float()
+            if self.written:
+                h.mul_(2)
+            t, same, halves = torch.tanh(h), h.float(), torch.chunk(h, 2, -1)
         with torch.inference_mode():
             s = torch.sigmoid(h)
         if x.shape[1] > 4:
             h = 2 * h
-        return self.out(same + h + self.proj(t + s.clone()))
+        return self.out(same + h * torch.cat(halves, -1) + self.proj(t + s.clone()))
 
 
 def test_an_exported_grad_mode_switch_and_extent_branch_are_read():
     """Dynamo's ``_set_grad_enabled`` nodes were dropped (the no_grad region traced as differentiable) and its guards
     on input extents discarded (the branch specialised silently)."""
     graph = trace(_Branched, TOKENS, (8, 16), {"x": "BTF"}, use_export=True).graph
-    stopped = [op.inputs[0].producer.attrs.get("fn") for op in graph.ops if op.kind == "stop_gradient"]
-    assert sorted(stopped) == ["sigmoid", "tanh"]
+    stopped = [op.inputs[0].producer for op in graph.ops if op.kind == "stop_gradient"]
+    assert sorted(op.attrs.get("fn", op.kind) for op in stopped) == ["reshape", "reshape", "sigmoid", "tanh"]
     (guards,) = [s for s in graph.stated if s.name == "traced extent guards"]
     assert "where 5 <= x.shape[1] (" in guards.statement
+    with pytest.raises(FrontendError, match="an in-place write with grad off to a value with grad"):
+        trace(lambda width: _Branched(width, written=True), TOKENS, (8, 16), {"x": "BTF"}, use_export=True)
 
 
 def test_extent_guards_keep_those_a_branch_sets():

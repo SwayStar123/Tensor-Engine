@@ -263,8 +263,10 @@ GRAD_MODES = frozenset({torch._C._set_grad_enabled, torch.autograd.grad_mode._en
 
 def grad_modes_as_detach(gm: fx.GraphModule, inputs: tuple) -> fx.GraphModule:
     """Drop Dynamo's grad-mode switches (`GRAD_MODES`: ``torch.no_grad()``, ``torch.inference_mode()``), reading each
-    value they cut from autograd through ``.detach()``: a floating tensor made without grad from a value with it, in
-    one run on ``inputs`` (a call that returns its input, ``h.float()``, keeps its grad and is not cut)."""
+    value they cut from autograd through ``.detach()``: in one run on ``inputs``, a floating tensor with no autograd
+    history (a view made with grad off has none either) made from a value with grad, other than that value itself (a
+    call returning its input, ``h.float()``, is not cut). An in-place write to a value with grad, with grad off, is
+    refused: autograd passes that value's gradient through it unchanged."""
     switches = [node for node in gm.graph.nodes if node.op == "call_function" and node.target in GRAD_MODES]
     if not switches:
         return gm
@@ -272,21 +274,30 @@ def grad_modes_as_detach(gm: fx.GraphModule, inputs: tuple) -> fx.GraphModule:
 
     class Run(fx.Interpreter):
         def run_node(self, node):
+            graded = [values[arg] for arg in node.all_input_nodes
+                      if isinstance(values[arg], torch.Tensor) and values[arg].requires_grad]
+            versions = [tensor._version for tensor in graded]
+            off = not torch.is_grad_enabled() or torch.is_inference_mode_enabled()
             values[node] = super().run_node(node)
+            if off and [tensor._version for tensor in graded] != versions:
+                raise FrontendError(f"{node.name}: an in-place write with grad off to a value with grad keeps its "
+                                    "gradient as if unwritten; write it out of place")
             return values[node]
 
-    with torch.enable_grad(), torch.random.fork_rng():
+    with torch.enable_grad(), torch.inference_mode(False), torch.random.fork_rng():
         Run(gm).run(*inputs)
     graded = {}         # a value with grad: a tensor's own, a tuple's any item's
     for node in gm.graph.nodes:
         value = values.get(node)
         graded[node] = value.requires_grad if isinstance(value, torch.Tensor) else isinstance(value, (tuple, list)) \
             and any(graded[arg] for arg in node.all_input_nodes)
-    cut = [node for node, value in values.items() if isinstance(value, torch.Tensor) and value.is_floating_point()
-           and not value.requires_grad and any(graded[arg] for arg in node.all_input_nodes) and node.target != "detach"]
+    cut = [node for node, value in values.items() if node.op != "get_attr" and isinstance(value, torch.Tensor)
+           and value.is_floating_point() and value.grad_fn is None and node.target != "detach"
+           and any(graded[arg] for arg in node.all_input_nodes)
+           and not any(values[arg] is value for arg in node.all_input_nodes)]
     for node in cut:
         with gm.graph.inserting_after(node):
-                detached = gm.graph.call_method("detach", (node,))
+            detached = gm.graph.call_method("detach", (node,))
         inherit_meta(node, [detached])
         node.replace_all_uses_with(detached, delete_user_cb=lambda user: user is not detached)
     for node in reversed(switches):
