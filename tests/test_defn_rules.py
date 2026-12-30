@@ -47,6 +47,8 @@ def test_pair_contraction_binds_only_shared_trailing_features():
 
 
 def test_singleton_key_cannot_borrow_the_full_pair_layout():
+    from tensor_engine.graph import Reduction
+
     g = Graph(seq=Mono.of(length=1))
     h, d = g.dim("heads", base_size=2), g.dim("d", base_size=4)
     xs = [g.input(n, (h, d), encoding="dense") for n in "qk"]
@@ -57,10 +59,13 @@ def test_singleton_key_cannot_borrow_the_full_pair_layout():
     r = g.define(scores, xs, "r")
     weights = t.Input(scores.out.labels, 0)
     total = t.Defn(t.ein(q.labels, weights, k))
+    heads = Reduction((h,), axes=(3,), rank=4)
+    full = g.norm(s, "full", gain=False, over=heads)
     for j, cut in enumerate((slice(0, 1), slice(-1, None))):
         sliced = g.slice(r, r.dims, f"slice{j}", position_index=(2, cut))
         mapped = g.act(sliced, "tanh", f"mapped{j}")
-        for i, operands in enumerate(((s, mapped), (mapped, s))):
+        single = g.norm(sliced, f"single{j}", gain=False, over=heads)
+        for i, operands in enumerate(((s, mapped), (mapped, s), (full, single), (single, full))):
             with pytest.raises(DerivationError, match="matching physical pair axes"):
                 g.add(*operands, f"unproved{j}_{i}")
         with pytest.raises(DerivationError, match="verified sequence position"):

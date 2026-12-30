@@ -3,19 +3,32 @@ from ..physical_layout import factors, fixed_extent
 from . import contractions, pointwise, structure, term
 
 
+def key_slots(x):
+    return tuple(k for k, axis in enumerate(term.placement(x) or ())
+                 if isinstance(axis, term.Label) and axis.sort == term.KEY)
+
+
 def result_placement(op, defn, *, bind_keys=False):
     """The axes known even when their extents are not, for the next operation to bind."""
     if defn is None or any(l == term.UNPLACED or l.sort == term.STORAGE for l in defn.out.labels):
         return None
+    # A local term may name an incoming key as a position. Follow its occurrence, not that local sort.
+    bound = {i: slots for i, x in enumerate(op.inputs) if (slots := key_slots(x))}
+    carried = set()
+    if bound:
+        from .program import require
+        for port in term.walk(defn.out):
+            if isinstance(port, term.Input) and port.index in bound:
+                require(len(port.labels) == len(term.placement(op.inputs[port.index])), port,
+                        "one physical slot per bound pair axis")
+                carried.update(port.labels[k] for k in bound[port.index])
     axes = []
     for i, lab in enumerate(defn.out.labels):
         if lab.sort == term.BATCH:
             axes.append("batch")
         elif lab.sort == term.FEATURE:
             axes.append(("mul", *(l.dim for l in lab.packed)) if lab.packed else lab.dim)
-        elif lab.sort == term.KEY and (bind_keys or any(
-                isinstance(axis, term.Label) and axis.sort == term.KEY
-                for x in op.inputs for axis in term.placement(x) or ())):
+        elif lab in carried or lab.sort == term.KEY and (bind_keys or bound):
             # Preserve a bound role through subsequent labelled operations, never its scale or extent.
             axes.append(term.Label(lab.name, term.KEY))
         else:

@@ -111,8 +111,8 @@ def inputs(op) -> tuple[term.Term, ...]:
                 and lab.sort in (term.BATCH, term.POSITION, term.KEY) and _singleton(t, k - len(gone))} | gone
                for t, gone in zip(op.inputs, lacking)]
     # A key slot is not evidence that two position selections have the same extent.
-    keys = [tuple(k for k, axis in enumerate(term.placement(t) or ())
-                  if isinstance(axis, term.Label) and axis.sort == term.KEY) for t in op.inputs]
+    from .layout import key_slots
+    keys = [key_slots(t) for t in op.inputs]
     if any(keys) and any(t is not x for t in op.inputs):
         from .program import require
         port = term.Input(placed, 0)
