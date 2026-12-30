@@ -249,8 +249,7 @@ lemma vparR_congr_lt {u u' z z' : ℕ → ℝ} (hu : ∀ i < sI c.B d t, u i = u
     (v : Vc d) : (net c e).vparR u (liftZ d z) v t = (net c e).vparR u' (liftZ d z') v t := by
   have h0 : (net c e).slot (h2T c ⟨0, c.Bpos⟩) t = sI c.B d t := by
     rw [slot_h2]
-    unfold fI sI
-    omega
+    simp [fI, sI]
   refine AdamNet.Net.vparR_congr hu (fun i hi => ?_) (fun v => (AdamNet.Net.vslot_lt_slot v _ t).trans_eq h0) v t
     fun b r hr => (AdamNet.Net.slot_lt_slot_step hr _ b).trans_eq h0
   unfold liftZ

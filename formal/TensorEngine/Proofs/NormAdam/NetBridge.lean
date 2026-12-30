@@ -646,6 +646,15 @@ lemma vv_congr (hu : ∀ i < muI t, u i = u' i) (hz : ∀ e < 5 * t, z e = z' e)
     ← vparR_v (e := NonSmooth.fnE c.dact (.var 0))]
   exact vparR_congr_lt t hu hz _
 
+lemma sc_congr (z z' : ℕ → ℝ) (t : ℕ) (hz : ∀ e < 5 * t + 1, z e = z' e) : sc c z t = sc c z' t := by
+  unfold sc
+  rw [hz _ (by omega)]
+
+lemma dx_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < tauI t, u i = u' i) (hz : ∀ e < 5 * t + 4, z e = z' e) :
+    dx c u z t = dx c u' z' t := by
+  unfold dx
+  rw [hu _ (by unfold bI tauI; omega), hz _ (by omega)]
+
 lemma aa_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < muI t, u i = u' i) (hz : ∀ e < 5 * t, z e = z' e) :
     aa c u z t = aa c u' z' t := by
   unfold aa

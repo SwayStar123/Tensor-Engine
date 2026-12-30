@@ -2239,7 +2239,6 @@ formal/TensorEngine/Proofs/Norm.lean
 formal/TensorEngine/Proofs/NormAdam.lean
 formal/TensorEngine/Proofs/NormAdam/AdamLimit.lean
 formal/TensorEngine/Proofs/NormAdam/Cfg.lean
-formal/TensorEngine/Proofs/NormAdam/Congr.lean
 formal/TensorEngine/Proofs/NormAdam/Consistent.lean
 formal/TensorEngine/Proofs/NormAdam/Construction.lean
 formal/TensorEngine/Proofs/NormAdam/Defs.lean
