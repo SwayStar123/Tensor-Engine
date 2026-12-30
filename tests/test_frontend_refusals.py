@@ -431,3 +431,88 @@ def test_zero_pool_logits_are_a_zero_tensor_of_the_values_layout():
 def test_nonzero_fixed_pool_logits_are_refused():
     with pytest.raises(FrontendError, match=r"^pool: pool's fixed logits must be a zero table of the values' shape$"):
         trace(lambda width: _BlockAverage(width, torch.ones_like), TOKENS, (8, 16), {"x": "BTF"})
+
+
+def test_a_hook_based_weight_norm_on_a_build_is_refused():
+    """``weight_norm``'s forward pre-hook computes the weight the module reads (it raised a raw KeyError)."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.inner = torch.nn.utils.weight_norm(nn.Linear(width, width))
+
+        def forward(self, x):
+            return self.inner(x)
+
+    with pytest.raises(FrontendError, match="^inner: module hook WeightNorm runs code the trace does not see"):
+        trace(Model, TOKENS, (8, 16), {"x": "BTF"})
+
+
+class _DeadBranch(nn.Module):
+    """A branch times an exact zero constant, a literal or a one-element buffer (``zero``)."""
+    def __init__(self, width, zero):
+        super().__init__()
+        self.width, self.zero = width, zero
+        self.main, self.aux, self.out = nn.Linear(width, width), nn.Linear(width, width), nn.Linear(width, 4)
+        self.register_buffer("gate", torch.zeros(()))
+
+    def forward(self, x):
+        dead = torch.relu(self.aux(x))
+        return self.out(torch.relu(self.main(x)) + (0.0 * dead if self.zero == "literal" else self.gate * dead))
+
+
+@pytest.mark.parametrize("zero", ["literal", "buffer"])
+def test_a_constant_zero_multiplier_is_an_exact_zero(zero):
+    """It was a live scale of base factor 0 (fused or not), so the dead branch's parameters were stepped."""
+    graph = trace(lambda width: _DeadBranch(width, zero), TOKENS, (8, 16), {"x": "BTF"}).graph
+    assert [op.kind for op in graph.ops if op.kind in ("zero", "scale")] == ["zero"]
+    assert not [op for op in graph.ops if op.attrs.get("base_factor") == 0]
+    assert set(derive_for(graph, ADAM).unstepped) == {"aux.weight", "aux.bias"}
+
+
+class _Rows(nn.Module):
+    """Tokens flattened into rows before the readout, as ``form`` writes it."""
+    def __init__(self, width, form):
+        super().__init__()
+        self.width, self.form = width, form
+        self.inp, self.out, self.flat = nn.Linear(width, width), nn.Linear(width, 4), nn.Flatten(0, 1)
+
+    def forward(self, x):
+        h = torch.relu(self.inp(x))
+        rows = {"reshape": lambda: h.reshape(-1, h.shape[-1]), "flatten": lambda: h.flatten(0, 1),
+                "module": lambda: self.flat(h)}[self.form]()
+        return self.out(rows)
+
+
+def test_flattening_batch_and_positions_is_the_merged_batch_axis():
+    """``flatten(0, 1)`` and ``nn.Flatten(0, 1)`` were refused as a flatten into features; returning the rows failed
+    the graph check (the batch extent read as the rows')."""
+    def ops(form):
+        graph = trace(lambda width: _Rows(width, form), TOKENS, (8, 16), {"x": "BTF"}).graph
+        return [(op.kind, op.output.name, [d.name for d in op.output.dims]) for op in graph.ops]
+
+    assert ops("flatten") == ops("module") == ops("reshape")
+
+
+class _Attention(nn.Module):
+    """``nn.MultiheadAttention`` with its default ``need_weights=True``, the weights unread as ``form`` writes it."""
+    def __init__(self, width, form):
+        super().__init__()
+        self.width, self.form = width, form
+        self.attn, self.out = nn.MultiheadAttention(width, 2, batch_first=True), nn.Linear(width, 4)
+
+    def forward(self, x):
+        if self.form == "unpacked":
+            attended, _ = self.attn(x, x, x)
+        else:
+            attended = self.attn(x, x, x, need_weights=self.form != "unneeded")[0]
+        return self.out(x + attended)
+
+
+def test_attention_weights_returned_unread_are_not_traced():
+    """Refused as averaged weights with no output rule, though nothing read them."""
+    def ops(form):
+        graph = trace(lambda width: _Attention(width, form), TOKENS, (8, 16), {"x": "BTF"}).graph
+        return [(op.kind, op.output.name) for op in graph.ops]
+
+    assert ops("indexed") == ops("unpacked") == ops("unneeded")

@@ -102,6 +102,40 @@ def _doubled_executor():
         return _mlp()
 
 
+class _Straight(torch.autograd.Function):
+    """tanh forward, identity backward: a custom backward the fx trace records as tanh's."""
+    @staticmethod
+    def forward(ctx, x):
+        return torch.tanh(x)
+
+    @staticmethod
+    def backward(ctx, gradient):
+        return gradient
+
+
+class _ZeroBranch(nn.Module):
+    """A zero-initialised projection of tanh of a hidden layer, its gradient stopped as ``stop`` says."""
+    def __init__(self, width, stop):
+        super().__init__()
+        self.stop = stop
+        self.inp, self.proj, self.out = nn.Linear(16, width), nn.Linear(width, width), nn.Linear(width, 4)
+        nn.init.zeros_(self.proj.weight)
+        nn.init.zeros_(self.proj.bias)
+
+    def forward(self, x):
+        h = torch.relu(self.inp(x))
+        if self.stop == "no_grad":
+            with torch.no_grad():
+                t = torch.tanh(h)
+        else:
+            t = _Straight.apply(h) if self.stop == "function" else torch.tanh(h)
+        return self.out(h + self.proj(t))
+
+
+def _zero_branch(stop=None):
+    return trace(lambda width: _ZeroBranch(width, stop), lambda m: (torch.randn(8, 16),), (16, 32), {"x": "BF"})
+
+
 GRAPH_CHECK_FAULTS = (_doubled_executor, lambda: _mlp("lock"), lambda: _mlp("integer parameter"),
                       lambda: _mlp("complex buffer"), _complex_input)
 
@@ -455,7 +489,10 @@ PLANTS = {
               clean=lambda: frontend._mask_positions("m", [True, False, True, False], (4, 4)), raises=FrontendError)
         for mask, extents in (([True, False, True], (4, 4)), ([True, False, True, False], (6, 6)),
                               ([True, False, True, False], (4, 6)))),
-    "tensor_engine.frontend:_check_graph": tuple(Plant(fault=fault, clean=_mlp, raises=FrontendError)
+    "tensor_engine.frontend:_check_graph": tuple(
+        Plant(fault=lambda stop=stop: _zero_branch(stop), clean=_zero_branch, raises=FrontendError)
+        for stop in ("no_grad", "function")),
+    "tensor_engine.frontend:_check_graph_at": tuple(Plant(fault=fault, clean=_mlp, raises=FrontendError)
                                                  for fault in GRAPH_CHECK_FAULTS)
     + (Plant(lambda: _graph_checked(torch.zeros(2, 32, dtype=torch.float64)), _graph_checked,
              raises=FrontendError),),

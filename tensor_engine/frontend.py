@@ -1729,6 +1729,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     built = {None: call(base)} | {a: call({**base, a: v[1]}) for a, v in axes.items()}
     initial = {name: value.detach().clone() for name, value in built[None].named_buffers(remove_duplicate=False)}
     probes = {"the base build": built[None]} | {f"the {a}={v[1]} build": built[a] for a, v in axes.items()}
+    for model in built.values():
+        _refuse_hooks(model, "trace a build without them")
     path, module = next(((path, module) for model in built.values() for path, module in model.named_modules()
                          if parametrize.is_parametrized(module)), (None, None))
     if module is not None:
@@ -2438,6 +2440,8 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
         module_gradient = gradients.get(id(parameter))
         if module_gradient is None and graph_gradient is None:
             continue
+        if graph_gradient is None:      # the graph reaches no use (e.g. behind an exact zero): the module's must be 0
+            graph_gradient = torch.zeros_like(module_gradient)
         if graph_gradient is not None and _stored_reshaped(traced, engine, engine_name):
             graph_gradient = graph_gradient.reshape_as(parameter)
         if graph_gradient is not None and graph_gradient.shape != parameter.shape:
@@ -2585,6 +2589,34 @@ class _ReplayedDraws(_FloatDtype):
 @structural.scope()     # the graph is fixed: each execution of an op reads its term once
 def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphModule,
                  recorded: Mapping[str, Any], ratios: Mapping[str, float] | None = None) -> None:
+    """`_check_graph_at` at ``model``'s parameters, then again with its all-zero ones redrawn (seeded, the same in
+    module and graph): a zero-initialised weight annihilates every path through it, so a stop-gradient or custom
+    backward the trace cannot see (``torch.no_grad()``, an ``autograd.Function``) upstream of it shows only there."""
+    _check_graph_at(traced, model, inputs, gm, recorded, ratios)
+    zero = {name: p for name, p in model.named_parameters() if p.is_floating_point() and p.numel() and not p.any()}
+    if not zero:
+        return
+    held = {name: p.detach().clone() for name, p in zero.items()}
+    generator = torch.Generator().manual_seed(CHECK_SEED)
+    try:
+        with torch.no_grad():
+            for p in zero.values():
+                p.copy_(torch.randn(p.shape, generator=generator, dtype=p.dtype).to(p.device)
+                        / math.sqrt(p.shape[-1] if p.ndim else 1))
+        try:
+            _check_graph_at(traced, model, inputs, gm, _exact_record(gm, inputs), ratios)
+        except FrontendError as error:
+            raise FrontendError(f"{error} with the zero-initialised parameters {sorted(zero)} redrawn nonzero: the "
+                                "forward holds a gradient the trace does not see (e.g. torch.no_grad() or a custom "
+                                "autograd.Function backward) behind them") from error
+    finally:
+        with torch.no_grad():
+            for name, p in zero.items():
+                p.copy_(held[name])
+
+
+def _check_graph_at(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphModule,
+                    recorded: Mapping[str, Any], ratios: Mapping[str, float] | None = None) -> None:
     """Compare every returned tensor and each return's joint deterministic projection gradient."""
     devices = sorted({value.device.index for value in inputs
                       if isinstance(value, torch.Tensor) and value.is_cuda})
@@ -2917,21 +2949,23 @@ def _state_digest(model: nn.Module, contents: list | None = None) -> bytes:
 _MODULE_REGISTRIES = frozenset(vars(nn.Module())) - {"training", "_forward_hooks", "_forward_pre_hooks"}
 
 
-def _refuse_hooks(model: nn.Module) -> None:
-    """Hooks run code the trace does not see: refuse a target with any but setup's own (`setup_runtime.is_setup`), on a
-    module or on a parameter's or buffer's tensor (a gradient hook can mask its gradient)."""
+def _refuse_hooks(model: nn.Module, remedy: str = "register them after setup") -> None:
+    """Hooks run code the trace does not see: refuse a model with any but setup's own (`setup_runtime.is_setup`), on a
+    module (e.g. hook-based ``weight_norm``) or on a parameter's or buffer's tensor (a gradient hook can mask its
+    gradient)."""
     hooks = ("_forward_hooks", "_forward_pre_hooks", "_backward_hooks", "_backward_pre_hooks")
     for path, module in model.named_modules():
-        if any(not is_setup(hook) for name in hooks for hook in getattr(module, name).values()):
-            raise FrontendError(f"{path or 'model'}: module hooks run code the trace does not see; register them "
-                                "after setup")
+        hook = next((hook for name in hooks for hook in getattr(module, name).values() if not is_setup(hook)), None)
+        if hook is not None:
+            what = getattr(hook, "__qualname__", type(hook).__qualname__)
+            raise FrontendError(f"{path or 'model'}: module hook {what} runs code the trace does not see; {remedy}")
     for name, tensor in itertools.chain(model.named_parameters(remove_duplicate=False), model.named_buffers()):
         if tensor._backward_hooks or tensor._post_accumulate_grad_hooks:
-            raise FrontendError(f"{name}: tensor hooks run code the trace does not see; register them after setup")
+            raise FrontendError(f"{name}: tensor hooks run code the trace does not see; {remedy}")
     registry = torch.nn.modules.module
     if any((registry._global_forward_hooks, registry._global_forward_pre_hooks, registry._global_backward_hooks,
             registry._global_backward_pre_hooks)):
-        raise FrontendError("global module hooks run code the trace does not see; register them after setup")
+        raise FrontendError(f"global module hooks run code the trace does not see; {remedy}")
 
 
 def _forward_state(model: nn.Module) -> bytes | None:
@@ -7147,7 +7181,10 @@ class _Builder:
         if len(n.args) < 3:
             raise FrontendError(f"{n.target}: nn.MultiheadAttention requires query, key, and value inputs")
 
-        need_weights = bool(node_argument(n, "need_weights", 4, True))
+        # the weights returned but never read (``attn(q, k, v)[0]``, torch's defaults) trace as not asked for
+        weights_read = not all(user.target is operator.getitem and isinstance(user.args[1], int)
+                               and (user.args[1] == 0 or not user.users) for user in n.users)
+        need_weights = bool(node_argument(n, "need_weights", 4, True)) and weights_read
         average_weights = bool(node_argument(n, "average_attn_weights", 6, True))
         if need_weights and average_weights:
             raise FrontendError(f"{n.target}: averaged nn.MultiheadAttention weights require a "
@@ -9033,8 +9070,9 @@ class _Builder:
     def physical_shape(self, node, axes, indices=None):
         """Physical shape with input position extents read from their runtime source axes."""
         indices = range(len(axes)) if indices is None else indices
-        shape = ["batch" if axes[k].role == "batch" else axes[k].dim if axes[k].role == "feat"
-                 else self.sizes(node, k)[0] for k in indices]
+        # a batch axis merged with positions holds rows times their extents: inferred from the source's entries
+        shape = [("infer" if axes[k].merged else "batch") if axes[k].role == "batch" else axes[k].dim
+                 if axes[k].role == "feat" else self.sizes(node, k)[0] for k in indices]
         for j, k in enumerate(indices):
             if axes[k].runtime_position is not None:
                 shape[j] = axes[k].runtime_position
@@ -9211,6 +9249,10 @@ class _Builder:
             raise FrontendError(f"{n.name}: dividing a constant by a tensor (a reciprocal) is not supported")
         self.reject_runtime_literal(n.args[k], n.name)
         cs = c if isinstance(c, tuple) else self.literal(n, k)    # as each build traced it
+        if not divide and any(v == 0 for v in cs):
+            if not all(v == 0 for v in cs):
+                raise FrontendError(f"{n.name}: a constant multiplier zero in some builds only has no power law")
+            return replace(x, tensor=self.g.zero(x.tensor, n.name))     # exactly zero, as a zero fixed table
         if divide:
             cs = tuple(1 / v for v in cs)
         if all(v == 1 for v in cs):
@@ -9560,12 +9602,13 @@ class _Builder:
             return None
         return (operation, *operands)
 
-    def reshape(self, n, x: Value) -> Value:
+    def reshape(self, n, x: Value, merged: tuple[int, int] | None = None) -> Value:
         """Regroup axes. Input and output axes are matched into groups with equal size products
         (at both widths); each group's output axes take the role of the group's largest input
         axis. So splitting heads keeps features, token merge (2x2 positions folded with the
         channels) gives features, and token split (features unfolded next to positions) gives
-        positions again; ``x.unflatten(dim, sizes)`` keeps the other axes."""
+        positions again; ``x.unflatten(dim, sizes)`` keeps the other axes, as a flatten's axes outside its
+        ``merged`` (start, end) do."""
         if self.shapes(n) == self.shapes(n.args[0]) and x.physical_axes is None \
                 and x.part_roles() == x.storage_axes:
             return x                            # the identity, e.g. flattened token rows flattened again
@@ -9586,7 +9629,12 @@ class _Builder:
               and whole_shape.target == "size" and len(whole_shape.args) == 1):
             whole_source = whole_shape.args[0]
         shaped = self.values.get(whole_source.name) if isinstance(whole_source, fx.Node) else None
-        if op_key(n) == "unflatten":            # x.unflatten(dim, sizes): the other axes kept as they are
+        if merged is not None:
+            start, end = merged
+            shape_args = (None,) * len(outs)
+            runtime_shape = [axis.runtime_position for axis in x.axes[:start]] + [None] + [
+                axis.runtime_position for axis in x.axes[end + 1:]]
+        elif op_key(n) == "unflatten":            # x.unflatten(dim, sizes): the other axes kept as they are
             dim, sizes = node_argument(n, "dim", 1) % len(ins), node_argument(n, "sizes", 2)
             if isinstance(sizes, fx.Node):      # off a traced shape (``y.shape[-2:]``): features have no runtime extent
                 if x.axes[dim].role != "feat":
@@ -9863,6 +9911,8 @@ class _Builder:
         start, end = start % len(x.axes), end % len(x.axes)
         group = x.axes[start:end + 1]
         after = x.axes[end + 1:]
+        if any(a.role == "batch" for a in group):
+            return self.reshape(n, x, (start, end))     # its grouping merges batch-like axes (e.g. tokens into rows)
         if all(a.role == "pos" for a in group):
             sources = [a.runtime_position if a.runtime_position is not None else self.sizes(n.args[0], start + k)[0]
                        for k, a in enumerate(group)]
@@ -10970,7 +11020,7 @@ class _Builder:
         if isinstance(container, tuple):
             if isinstance(index, int) and -len(container) <= index < len(container):
                 value = container[index]
-                if value is not None:
+                if value is not None or not n.users:    # an output not traced, unread (``out, _ = attn(...)``)
                     return value
             raise FrontendError(f"{n.name}: unsupported tuple output index {index!r}")
         raise FrontendError(f"{n.name}: unsupported indexing")
