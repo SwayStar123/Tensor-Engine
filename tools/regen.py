@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GENERATORS = (
     ("rulelang", ["-m", "tensor_engine.rulelang", "--write"]),
     ("rulecheck claims", ["-m", "tests.gen_rulecheck_claims"]),
+    ("gauss references", ["-m", "tests.gauss_references", "--write"]),
     ("claims", ["-m", "tensor_engine.claims", "--write"]),
     ("claim credit", ["-m", "tools.formalization_map", "--credit"]),
     ("obligations", ["-m", "tensor_engine.claims.obligations", "--write"]),
@@ -43,6 +44,7 @@ TWO_STEP = "formal/TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep"
 OUTPUTS = {
     "rulelang": ["formal/TensorEngine/Rules/Gen.lean"],
     "rulecheck claims": ["formal/TensorEngine/Rules/Claims"],
+    "gauss references": ["tests/golden/gauss_references.json"],
     "claims": ["formal/TensorEngine/Generated", "formal/TensorEngine/Axioms", "formal/TensorEngine.lean"],
     "claim credit": ["tensor_engine/claims/credit.py"],
     "obligations": [f"formal/TensorEngine/AbsInt/{name}.lean"

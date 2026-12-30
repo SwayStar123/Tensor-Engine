@@ -4,7 +4,6 @@ quadrature, the several-slot request answers as one request per slot, the parity
 Mehler's series encloses the correlation map."""
 from __future__ import annotations
 
-import datetime
 import json
 import math
 from fractions import Fraction
@@ -270,7 +269,7 @@ def test_mehler_enclosure_contains_the_reference(fn, rho, width):
     its midpoint."""
     lo, hi = act_corr_bound(fn, 1.0, rho)
     with mpmath.workdps(30):
-        reference = gauss_references.reference("program", fn, 1.0, rho)
+        reference = gauss_references.reference(gauss_references.PROGRAM, fn, 1.0, rho)
         assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
     assert hi - lo < width, float(hi - lo)
     assert constants.act_corr(fn, 1.0, rho) == float((lo + hi) / 2)
@@ -282,24 +281,24 @@ def test_derivative_mehler_enclosure_contains_the_reference(fn, rho, width):
     by hand, within its stated width at r = 1, and `constants.act_corr_map` reads its midpoint."""
     lo, hi = act_corr_bound(fn, 1.0, rho, derivative=True)
     with mpmath.workdps(30):
-        reference = gauss_references.reference("derivative", fn, 1.0, rho)
+        reference = gauss_references.reference(gauss_references.DERIVATIVE, fn, 1.0, rho)
         assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
     assert hi - lo < width, float(hi - lo)
     assert constants.act_corr_map(fn, 1.0, derivative=True)(rho) == float((lo + hi) / 2)
 
 
+@pytest.mark.generated("gauss references")
 def test_the_stored_references_are_current():
-    """`golden/gauss_references.json` holds each reference of the tests above (`python -m tests.gauss_references
-    --write`): its integrand's digest matches the current program or hand-written derivative, and one entry per day (in
-    turn) is recomputed to 28 digits, so neither the integrands nor the quadrature can drift unseen."""
+    """`golden/gauss_references.json` holds each reference of the tests above: its digest names the current reference
+    method and program, and `gauss_references.SAMPLE` recomputes to 28 digits (the quadrature's 30-digit promise)."""
     stored, entries = gauss_references.golden(), gauss_references.entries()
     assert stored.keys() == entries.keys()
     for key, (source, fn, _, _) in entries.items():
         assert stored[key]["digest"] == gauss_references.digest(source, fn), key
-    key = sorted(entries)[datetime.date.today().toordinal() % len(entries)]
     with mpmath.workdps(30):
-        difference = abs(mpmath.mpf(gauss_references.compute(*entries[key])) - mpmath.mpf(stored[key]["value"]))
-        assert difference < mpmath.mpf(10) ** -28, key
+        difference = abs(mpmath.mpf(gauss_references.compute(*entries[gauss_references.SAMPLE]))
+                         - mpmath.mpf(stored[gauss_references.SAMPLE]["value"]))
+        assert difference < mpmath.mpf(10) ** -28
 
 
 def test_a_kinked_activation_keeps_its_correlation_on_the_totals_before_the_jump():
@@ -332,7 +331,7 @@ def test_the_higher_totals_certify_derivative_maps_near_one(fn, r, rho):
     assert constants.act_corr_map(fn, r, derivative=True)(rho) == float((lo + hi) / 2)
     if fn in DERIVATIVES:
         with mpmath.workdps(30):
-            reference = gauss_references.reference("derivative", fn, r, rho)
+            reference = gauss_references.reference(gauss_references.DERIVATIVE, fn, r, rho)
             assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
 
 

@@ -1,7 +1,5 @@
-"""30-digit reference Gaussian correlation integrals of `test_gauss_quad`, computed once into `golden/gauss_references.json`
-(`python -m tests.gauss_references --write`) with the digest of the integrand each was computed from."""
+"""Stored 30-digit references of `test_gauss_quad` (`python -m tests.gauss_references --write`)."""
 import hashlib
-import inspect
 import json
 import sys
 from fractions import Fraction
@@ -42,11 +40,6 @@ def program(fn):
     return b, ACTIVATIONS[fn].program(b, b.var())
 
 
-def program_function(fn):
-    b, out = program(fn)
-    return lambda x: run(b.instructions, x, MP)[out]
-
-
 def _sigmoid(x):
     return 1 / (1 + mpmath.exp(-x))
 
@@ -56,9 +49,10 @@ DERIVATIVES = {"tanh": lambda x: 1 - mpmath.tanh(x) ** 2,
                "silu": lambda x: _sigmoid(x) * (1 + x * (1 - _sigmoid(x)))}
 
 # the (fn, r, rho) of each reference: a program's own function, or its hand-written derivative
-CASES = {"program": [("tanh", 1.0, 0.9), ("silu", 1.0, -0.7)],
-         "derivative": [("tanh", 1.0, 0.5), ("silu", 1.0, -0.7), ("tanh", 1.0, 0.9), ("tanh", 1.0, 0.99),
-                        ("silu", 2.0, 0.9)]}
+PROGRAM, DERIVATIVE = "program", "derivative"
+CASES = {PROGRAM: [("tanh", 1.0, 0.9), ("silu", 1.0, -0.7)],
+         DERIVATIVE: [("tanh", 1.0, 0.5), ("silu", 1.0, -0.7), ("tanh", 1.0, 0.9), ("tanh", 1.0, 0.99),
+                      ("silu", 2.0, 0.9)]}
 
 
 def corr_reference(f, r, rho):
@@ -74,10 +68,10 @@ def corr_reference(f, r, rho):
 
 
 def _integrand(source, fn):
-    """The function and the text it is defined by (the digest's input)."""
-    if source == "derivative":
-        return DERIVATIVES[fn], inspect.getsource(DERIVATIVES[fn])
-    return program_function(fn), "\n".join(program(fn)[0].instructions)
+    if source == DERIVATIVE:
+        return DERIVATIVES[fn]
+    b, out = program(fn)
+    return lambda x: run(b.instructions, x, MP)[out]
 
 
 def key(source, fn, r, rho):
@@ -85,12 +79,17 @@ def key(source, fn, r, rho):
 
 
 def digest(source, fn):
-    return hashlib.sha256(_integrand(source, fn)[1].encode()).hexdigest()
+    """Of this module's text (the method, constants and cases) and the program the reference reads."""
+    program_text = "\n".join(program(fn)[0].instructions) if source == PROGRAM else ""
+    return hashlib.sha256((Path(__file__).read_text(encoding="utf-8") + program_text).encode()).hexdigest()
 
 
 def compute(source, fn, r, rho) -> str:
     with mpmath.workdps(30):
-        return mpmath.nstr(corr_reference(_integrand(source, fn)[0], r, rho), DIGITS)
+        return mpmath.nstr(corr_reference(_integrand(source, fn), r, rho), DIGITS)
+
+
+SAMPLE = key(DERIVATIVE, "tanh", 1.0, 0.99)       # recomputed by the staleness test: the cheapest
 
 
 def entries() -> dict[str, tuple]:
