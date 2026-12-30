@@ -232,8 +232,15 @@ structure Normalizer where
   total : Nat
   axis : Nat
   logits : Nat
+  shift : Option Nat
   extra : Bool
   deriving Repr, Inhabited
+
+/-- An exponent's logits and shift along label `k`: a subtrahend constant along `k` is a shift, else none. -/
+def shifted (t : Term) (k a : Nat) : Nat × Option Nat :=
+  match node t a with
+  | .co _ "sub" [z, c] => if (node t c).labels.contains k then (a, none) else (z, some c)
+  | _ => (a, none)
 
 def normalizer (t : Term) (n : Node) : Option Normalizer := do
   let .co _ "div" [e, d] := n | none
@@ -245,8 +252,7 @@ def normalizer (t : Term) (n : Node) : Option Normalizer := do
     | _ => some (d, false)
   let .red _ [k] x true := node t total | none
   guard (x == e && (node t x).labels.contains k)
-  let logits := match node t a with | .co _ "sub" [z,_] => z | _ => a
-  return ⟨total, k, logits, extra⟩
+  return ⟨total, k, (shifted t k a).1, (shifted t k a).2, extra⟩
 
 def normalizers (t : Term) : List (Nat × Option Nat) :=
   t.nodes.toList.filterMap fun n => do
@@ -683,6 +689,8 @@ structure Reading where
   kept : Bool := false
   same : Bool := false
   needsTwo : Bool := false
+  /-- Unsure for a reason a row analysis cannot clear: a widened, cut or unrealized path. -/
+  blind : Bool := false
   deriving Repr, Inhabited
 
 /-- A position singleton inserted or removed by a pure regroup has no effect on a row-major index. -/
@@ -711,6 +719,13 @@ def movedRows (t : Term) : Bool :=
       else slots ls [] != slots (node t a).labels []
     | _ => false
 
+/-- The shift reads input `i` on no path a gradient follows: it is a stop, or no input `i` is below it. -/
+def shiftFree (t : Term) (i : Nat) : Option Nat → Bool
+  | none => true
+  | some c => match node t c with
+    | .stop .. => true
+    | _ => !(below t [c]).any fun n => match node t n with | .input j _ => j == i | _ => false
+
 /-- A key normalizer sees the same logits at every column of its denominator. -/
 structure KeyRow where
   causal : Bool
@@ -725,7 +740,7 @@ def keyRow (t : Term) (i : Nat) : Option KeyRow := do
     | .co _ "where" [p, a, b] => do
       let .pred _ (.le k q) := node t p | none
       let .masked := node t b | none
-      guard (k == r.axis && some q == lead t (node t a).labels)
+      guard (k == r.axis && some q == lead t (node t a).labels && shiftFree t i r.shift)
       some (a, true)
     | .input .. => some (r.logits, false)
     | _ => none
@@ -865,7 +880,7 @@ def project (t : Term) (i : Nat) (x y : Dims) (r : Reach) : Reading :=
              moves := rel == .regroup || spatial},
      keys := ks, keyConsumed := consumed, block, kept,
      local_ := x.map fun (d, _) => locality t ls r localCtx x y d,
-     absent := localAlong t ls localCtx x none}
+     absent := localAlong t ls localCtx x none, blind := widened || cutKept}
 
 def sameWindow (r : Reach) (p : Nat) (rel : Rel) : Bool :=
   match lookup r.indices p, rel with
@@ -878,7 +893,8 @@ def finish (t : Term) (i : Nat) (r : Reach) (ans : Reading) : Reading :=
   let same := (lead t ls).any fun p => sameWindow r p rel
   let ks := ((key t ls).map fun k => keysAt t r k ans.keys).getD (if same then "identity" else ans.keys)
   let m := {ans.map with rel, unsure := ans.map.unsure || (!ans.map.detached && !r.realized)}
-  {ans with map := m, keys := if m.detached then ans.keys else ks, same}
+  let blind := ans.blind || (!ans.map.detached && !r.realized)
+  {ans with map := m, keys := if m.detached then ans.keys else ks, same, blind}
 
 def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
   match reach t hits i with
@@ -889,7 +905,7 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
        keyConsumed := false, through := true, local_ := x.map fun _ => some true, absent := some true}
     else
       {map := {rel := .top, unsure := true}, keys := "top", keyConsumed := false,
-       local_ := x.map fun _ => none, absent := none}
+       local_ := x.map fun _ => none, absent := none, blind := true}
   | some r => finish t i r (keyReading t i (project t i x y r))
 
 def rowFactor (t : Term) : Node → Option Nat

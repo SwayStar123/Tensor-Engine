@@ -585,13 +585,29 @@ theorem analyse_certain (t : Term) (d : Dense t) (b : Build) {i : Nat} {r : Reac
   obtain ⟨hm, ls, hi⟩ := (hmem a).1 ha
   exact ⟨a.node, ls, hi, analyse_witness t d b o a hm har x (box_same hc hx)⟩
 
-/-- A bounded sum must be a denominator over exactly the numerator entries, with at most one extra exponential. -/
+theorem shifted_spec (t : Term) (k a : Nat) :
+    (shifted t k a).1 = a ∧ (shifted t k a).2 = none ∨
+      ∃ u c, node t a = .co u "sub" [(shifted t k a).1, c] ∧ (shifted t k a).2 = some c ∧
+        k ∉ (node t c).labels := by
+  unfold shifted
+  split
+  · rename_i u z c h
+    split
+    · exact .inl ⟨rfl, rfl⟩
+    · rename_i hk
+      exact .inr ⟨u, c, h, rfl, by simpa using hk⟩
+  · exact .inl ⟨rfl, rfl⟩
+
+/-- A bounded sum must be a denominator over exactly the numerator entries, with at most one extra exponential. Its
+    logits are the exponent, or the exponent's minuend where the subtrahend (the shift) lacks the summed label. -/
 theorem normalizer_spec {t : Term} {n : Node} {r : Normalizer} (h : normalizer t n = some r) :
     ∃ ls e d te a z,
       n = .co ls "div" [e, d] ∧ node t e = .co te "exp" [a] ∧ r.axis ∈ te ∧
       node t r.total = .red z [r.axis] e true ∧
       (if r.extra then ∃ u v w y, node t d = .co u "add" [r.total, v] ∧ node t v = .co w "exp" [y]
-       else d = r.total) := by
+       else d = r.total) ∧
+      (r.logits = a ∧ r.shift = none ∨
+        ∃ u c, node t a = .co u "sub" [r.logits, c] ∧ r.shift = some c ∧ r.axis ∉ (node t c).labels) := by
   unfold normalizer at h
   simp only [bind, Option.bind, pure, Pure.pure] at h
   split at h <;> try contradiction
@@ -607,6 +623,7 @@ theorem normalizer_spec {t : Term} {n : Node} {r : Normalizer} (h : normalizer t
     obtain ⟨rfl, hk⟩ := guardOk
     cases h
     simp_all [Node.labels]
+    simpa [Node.labels] using shifted_spec t _ _
   · split at h <;> try contradiction
     simp_all [guard, and_assoc]
     split at h <;> try contradiction
@@ -616,6 +633,38 @@ theorem normalizer_spec {t : Term} {n : Node} {r : Normalizer} (h : normalizer t
     obtain ⟨rfl, hk⟩ := guardOk
     cases h
     simp_all [Node.labels]
+    simpa [Node.labels] using shifted_spec t _ _
+
+/-- A key row's causal mask stands on logits whose shift reads input `i` on no gradient path. -/
+theorem keyRow_shift {t : Term} {i : Nat} {row : KeyRow} (h : keyRow t i = some row) (hc : row.causal = true) :
+    ∃ r, normalizer t (node t t.root) = some r ∧ r.axis = row.axis ∧ shiftFree t i r.shift = true := by
+  unfold keyRow at h
+  cases hr : normalizer t (node t t.root) with
+  | none => simp [hr, bind, Option.bind] at h
+  | some r =>
+    refine ⟨r, rfl, ?_⟩
+    simp only [hr, bind, Option.bind, pure, guard] at h
+    split at h <;> try contradiction
+    split at h
+    · split at h <;> try contradiction
+      split at h <;> try contradiction
+      split at h <;> try contradiction
+      rename_i g
+      have hs : shiftFree t i r.shift = true := by
+        split at g
+        · rename_i cond
+          exact (Bool.and_eq_true_iff.1 cond).2
+        · contradiction
+      simp only at h
+      split at h <;> try contradiction
+      split at h <;> try contradiction
+      cases h
+      exact ⟨rfl, hs⟩
+    · split at h <;> try contradiction
+      split at h <;> try contradiction
+      cases h
+      contradiction
+    · contradiction
 
 /-! ### Recurrences -/
 

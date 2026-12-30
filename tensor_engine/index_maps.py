@@ -118,7 +118,8 @@ class Map:
     features): no position is certain. ``detached``: its value flows, no gradient reads it (a stop-gradient, a
     constant zero). ``lag``: none of its
     positions before it is read (a constant first row, a state's factor before the state exists). ``unsure``: no read
-    through it is certain (a row may show no key)."""
+    through it is certain (a row may show no key); ``blind``: unsure for a reason a row analysis cannot clear (a
+    widened, cut or unrealized path)."""
     positions: object = "identity"
     keys: str = "identity"
     features: tuple = ()
@@ -130,6 +131,7 @@ class Map:
     detached: bool = False
     lag: int = 0
     unsure: bool = False
+    blind: bool = False
     row_use: str = ""          # whole, normalize, sink or partition: the positive whole-key read paths
     unlocated: bool = False    # a visible key, not which key
     through: bool = False       # read through other ops of the graph (a marker's: its `run` takes only their result)
@@ -870,7 +872,7 @@ def _demand(m, use, x, y, needs, others=(), inherited=False, full=False, uniform
     need, key, lag = ask(f"reads.demand {req}").split()
     if lag == "_":
         m = replace(m, unsure=True)
-    elif use == "mask" or lag != "0":
+    elif (use == "mask" or lag != "0") and not m.blind:      # `demand_sound` shows rows, not a blind path
         m = replace(m, unsure=False, lag=int(lag))
     return m, need, key == "1"
 
@@ -886,7 +888,7 @@ def pulled(graph: Graph, op: Op, out: Reads, *, whole_row: bool = False) -> list
     witnessed = ()
     if decl.mask is not None and whole_row and core.available():
         # Local VJP with respect to the scores themselves, not either operand.
-        maps[0] = replace(maps[0], lag=decl.mask.one or 0, unsure=decl.mask.one is None)
+        maps[0] = replace(maps[0], lag=decl.mask.one or 0, unsure=decl.mask.one is None or maps[0].blind)
         # rows from the lag on have a visible key (`maskLag_sound`): the key-existence guard skips the scores
         witnessed = (0,) if decl.mask.one is not None else ()
     return _pull(op, out, spans, _floors(graph, spans), 1, maps, witnessed=witnessed)[0]
