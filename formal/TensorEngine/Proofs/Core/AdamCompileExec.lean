@@ -16,16 +16,16 @@ variable {p : Plan} {r n : ℕ}
 abbrev Cell (n : ℕ) := (Fin n → ℝ) × ℝ
 abbrev Weights (p : Plan) (n : ℕ) := State p.Tile p.Tile n
 
-def E.value (v : p.Before r → Cell n) (w : p.Tile → Fin n → ℝ) (i : Fin n) : p.E r → ℝ
+def E.value (δ : p.Floors) (v : p.Before r → Cell n) (w : p.Tile → Fin n → ℝ) (i : Fin n) : p.E r → ℝ
   | .get a => (v a).1 i
   | .mom a => (v a).2
   | .vec k => w k i
   | .lit q => q
-  | .mul e f => Ops.mulElem (e.value v w i) (f.value v w i)
-  | .sum es => ∑ j, (es j).value v w i
-  | .silu e => Ops.silu (e.value v w i)
-  | .slope e => Ops.siluVjp 1 (e.value v w i)
-  | .rms j e => NormNet.sN (p.layer j).floor (e.value v w i)
+  | .mul e f => Ops.mulElem (e.value δ v w i) (f.value δ v w i)
+  | .sum es => ∑ j, (es j).value δ v w i
+  | .silu e => Ops.silu (e.value δ v w i)
+  | .slope e => Ops.siluVjp 1 (e.value δ v w i)
+  | .rms j e => NormNet.sN (p.floor δ j) (e.value δ v w i)
   | .ce q a y m => Ops.causalSoftmaxRow q (fun j => (v (m j)).2) a - if a.val = y then 1 else 0
 
 variable (lib : p.Library) (S : p.Weights n)
@@ -33,7 +33,7 @@ variable (lib : p.Library) (S : p.Weights n)
 /-- A forward or reverse site, reading only results of preceding stages.
     An auxiliary moment has no row, every other instruction has no moment. -/
 def Line.exec (v : p.Before r → Cell n) (l : p.Line r) : Cell n :=
-  let y := fun (e : p.E r) i => e.value v S.w i
+  let y := fun (e : p.E r) i => e.value lib.floors v S.w i
   match l with
   | .row e => (y e, 0)
   | .fwd k e => (Ops.linear (1 / Real.sqrt n) (S.W k) (y e), 0)
@@ -52,7 +52,7 @@ def observed (a : p.Tag) : Cell n :=
   ((net lib).reW S.W S.w (.row a), (net lib).momW S.W S.w a)
 
 lemma E.observe (e : p.E r) (i : Fin n) :
-    e.value (fun b => observed lib S b.val) S.w i = (net lib).reW S.W S.w e.lower i := by
+    e.value lib.floors (fun b => observed lib S b.val) S.w i = (net lib).reW S.W S.w (e.lower lib.floors) i := by
   induction e with
   | get | vec | lit => rfl
   | mom | ce => simp only [value, lower, Net.reW, Net.ev, RE.eval, mul_one, observed]
@@ -69,21 +69,21 @@ private lemma line_eq (a : p.Tag) (l : p.Line r) (h : (net lib).ins a = l.ins li
   have hw := wf lib
   cases l with
   | row e =>
-    change (net lib).ins a = .row e.lower at h
+    change (net lib).ins a = .row (e.lower lib.floors) at h
     refine Prod.ext (funext fun i => (e.observe lib S i).trans (Net.reW_row_row _ _ hw h i).symm) ?_
     exact (congrArg Prod.snd (Net.pass_row S.W S.w h)).symm
   | fwd k e =>
-    change (net lib).ins a = .fwd k e.lower at h
+    change (net lib).ins a = .fwd k (e.lower lib.floors) at h
     simp only [Line.exec, E.observe]
     unfold observed
     rw [Net.reW_row_fwd _ _ hw h, Net.momW, Net.pass_fwd hw _ _ h]
   | bwd k e =>
-    change (net lib).ins a = .bwd k e.lower at h
+    change (net lib).ins a = .bwd k (e.lower lib.floors) at h
     simp only [Line.exec, E.observe]
     unfold observed
     rw [Net.reW_row_bwd _ _ hw h, Net.momW, Net.pass_bwd hw _ _ h]
   | mom e f =>
-    change (net lib).ins a = .mom e.lower f.lower at h
+    change (net lib).ins a = .mom (e.lower lib.floors) (f.lower lib.floors) at h
     refine Prod.ext (funext fun _ => (Net.rowVal_of_mom h _ _ _).symm) ?_
     simp only [Line.exec, E.observe]
     exact (Net.momW_mom _ _ hw h).symm
@@ -108,8 +108,8 @@ theorem pass_eq (a : p.Tag) : pass lib S a = observed lib S a := by
 /-- Matrix gradient numerator (divide by n√n) or vector numerator
     (take i=j, divide by n). Sum *before* taking Adam moments. -/
 def gradient (matrix : Bool) (k : p.Tile) (i j : Fin n) : ℝ :=
-  ∑ x : p.Pos, ((p.grad matrix k x).1.value (fun a => pass lib S a.val) S.w i) *
-    ((p.grad matrix k x).2.value (fun a => pass lib S a.val) S.w j)
+  ∑ x : p.Pos, ((p.grad matrix k x).1.value lib.floors (fun a => pass lib S a.val) S.w i) *
+    ((p.grad matrix k x).2.value lib.floors (fun a => pass lib S a.val) S.w j)
 
 lemma grad_eq (k : p.Tile) (i j : Fin n) :
     gradient lib S true k i j = (net lib).mOuterW S.W S.w k i j ∧
@@ -225,7 +225,22 @@ open Plan (net wf poly update pass_eq scale total back forward grad cot)
 
 variable {b : Stream} {n : ℕ} (D : b.Windows)
 
-abbrev Libraries (D : b.Windows) := ∀ t, (b.panel D t).Library
+abbrev Floors (b : Stream) := Fin b.layers.size → {ε : ℝ // 0 < ε}
+
+/-- Open ports may be lowered per panel, but runtime RMS floors belong
+    to sites, not panels. Literal floors still come from the layer. -/
+structure Libraries (D : b.Windows) where
+  floors : b.Floors
+  get : ∀ t, (b.panel D t).Library
+  shared : ∀ t, (get t).floors = floors
+
+instance : CoeFun (Libraries D) (fun _ => ∀ t, (b.panel D t).Library) :=
+  ⟨Libraries.get⟩
+
+theorem Libraries.floor_eq (L : Libraries D) (t : b.Step) (i : Fin b.layers.size) :
+    (b.panel D t).floor (L t).floors i = (b.panel D 0).floor L.floors i := by
+  rw [L.shared]
+  rfl
 
 /-- All plan addresses, group constants and physical banks are shared.
     The actual forward, reverse and outer instructions are panel-specific. -/
@@ -313,5 +328,24 @@ theorem examples (t : b.Step) (x : b.Pos)
     rfl
   · simp only [cot, h', beq_self_eq_true, ↓reduceIte, hy]
     rfl
+
+/-- The executed embedding gradient numerator sums every occurrence
+    in the current global panel. No padding exclusion or frequency divisor. -/
+theorem lookup_scatter (t : b.Step) (S : (P).Weights n) {i : (P).Key}
+    (hi : ((P).layer i).op = .lookup) (u a : (P).Col) (ha : a.val < (P).width i) (j : Fin n) :
+    Plan.gradient (L t) S false (i,u,a) j j =
+      (∑ x : b.Pos, if u.val = (b.sample D t x).1 then
+        (Plan.pass (L t) S (i,x,a,.cot)).1 j else 0) * ((P).layer i).group.scale := by
+  let p := b.panel D t
+  have h : (p.layer i).op = .lookup := hi
+  have hw : a.val < p.width i := ha
+  unfold Plan.gradient
+  erw [Finset.sum_mul]
+  refine Finset.sum_congr rfl fun x _ => ?_
+  have hx : p.run.ids[x] = (b.sample D t x).1 := rfl
+  change ((p.grad false (i,u,a) x).1.value _ _ _ _) * ((p.grad false (i,u,a) x).2.value _ _ _ _) = _
+  simp only [grad, h, hx, hw, decide_true, Bool.and_true, beq_iff_eq]
+  split <;> simp only [Plan.signal, Plan.E.value, Rat.cast_zero, zero_mul]
+  rfl
 
 end TensorEngine.Core.AdamCompile.Stream

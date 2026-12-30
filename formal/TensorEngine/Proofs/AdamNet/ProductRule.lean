@@ -24,6 +24,24 @@ private lemma RowStats.bounded {M : ℕ} {F : (n : ℕ) → (Idx M n → ℝ) �
       (mem_univ i)).trans (single_le_sum (f := b) (fun _ _ => sum_nonneg fun _ _ => abs_nonneg _) (mem_range.mpr hn))
   · exact le_max_of_le_right (by linarith [(abs_lt.mp (hN n hn i)).2])
 
+/-- Unscaled, uniform-in-coordinate version shared by ordinary Adam and
+    scheduled AdamW. No nondegeneracy needed for the all-width upper. -/
+theorem RowStats.entry_bounds {M : ℕ} {F : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} {c : ℝ}
+    (h : RowStats F c) :
+    (∃ B : ℝ, ∀ n i, (∫ W, F n W i ∂matsLaw M n) ≤ B) ∧
+    ((∃ l > (0 : ℝ), ∀ᶠ n in atTop, ∀ i, l ≤ ∫ W, F n W i ∂matsLaw M n) ↔ 0 < c) := by
+  refine ⟨h.bounded, ?_⟩
+  constructor
+  · rintro ⟨l,hl,e⟩
+    obtain ⟨n,hn,hu,hc⟩ := ((eventually_gt_atTop 0).and (e.and (h.entry _ (half_pos hl)))).exists
+    let i : Fin n := ⟨0,hn⟩
+    linarith [hu i, (abs_lt.mp (hc i)).2]
+  · intro hc
+    refine ⟨c / 2, half_pos hc, ?_⟩
+    filter_upwards [h.entry _ (half_pos hc)] with n hn
+    intro i
+    linarith [(abs_lt.mp (hn i)).1]
+
 namespace Net
 
 open Exp
@@ -51,7 +69,6 @@ private lemma productScale_of_val {dy gate : RE Tag Vec} (hd : dy.Poly) (hb : ga
   let V := fun (n : ℕ) (W : Idx (net.nMat T) n → ℝ) (i : Fin n) =>
     Ops.mulElem (net.trained T t dy W i) (net.trained T t gate W i) ^ 2
   obtain ⟨_, hs, hpos⟩ := mul_backward_limit hp hwf ht hd hb
-  let L := ∫ ξ, Ops.mulElem (net.productRow T t dy ξ) (net.productRow T t gate ξ) ^ 2 ∂stdPi (2 * net.K T)
   have he (n : ℕ) (i : Fin n) (N : ℝ) (hN : 1 ≤ N) :
       (∫ W, Ops.mulElem (N ^ val A r g * net.trained T t dy W i)
         (N ^ val A r b * net.trained T t gate W i) ^ 2 ∂matsLaw (net.nMat T) n) =
@@ -61,28 +78,19 @@ private lemma productScale_of_val {dy gate : RE Tag Vec} (hd : dy.Poly) (hb : ga
     exact integral_congr_ae (ae_of_all _ fun W => by
       unfold V Ops.mulElem
       ring)
-  obtain ⟨C, hC⟩ := hs.bounded
+  obtain ⟨⟨C, hC⟩,hlower⟩ := hs.entry_bounds
   refine ⟨⟨C, fun n i N hN => ?_⟩, ?_⟩
   · rw [he n i N hN]
     exact mul_le_mul_of_nonneg_right (hC n i) (Real.rpow_nonneg (by linarith) _)
-  rw [← hpos]
+  rw [← hpos, ← hlower]
   constructor
-  · rintro ⟨c, hc, h⟩
-    obtain ⟨n, hn, h1, h2⟩ := ((eventually_gt_atTop 0).and
-      (h.and (hs.entry _ (half_pos hc)))).exists
-    let i := (⟨0, hn⟩ : Fin n)
-    have h3 := h1 i 1 le_rfl
-    rw [he n i 1 le_rfl, Real.one_rpow, mul_one, mul_one] at h3
-    have h4 : |(∫ W, V n W i ∂matsLaw (net.nMat T) n) - L| < c / 2 := h2 i
-    change 0 < L
-    linarith [(abs_lt.mp h4).2]
-  · intro hl
-    refine ⟨L / 2, half_pos hl, ?_⟩
-    filter_upwards [hs.entry _ (half_pos hl)] with n hn
-    intro i N hN
+  · rintro ⟨c,hc,h⟩
+    refine ⟨c,hc,h.mono fun n hn i => ?_⟩
+    simpa only [Real.one_rpow, one_mul, mul_one] using hn i 1 le_rfl
+  · rintro ⟨c,hc,h⟩
+    refine ⟨c,hc,h.mono fun n hn i N hN => ?_⟩
     rw [he n i N hN]
-    have h : |(∫ W, V n W i ∂matsLaw (net.nMat T) n) - L| < L / 2 := hn i
-    exact mul_le_mul_of_nonneg_right (by linarith [(abs_lt.mp h).1]) (Real.rpow_nonneg (by linarith) _)
+    exact mul_le_mul_of_nonneg_right (hn i) (Real.rpow_nonneg (by linarith) _)
 
 /-- Both exponents returned by the shipped backward program, for arbitrary ray
     multipliers on three trained rows. No premise about independence or their moments. -/

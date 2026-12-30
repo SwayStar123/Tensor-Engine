@@ -75,21 +75,55 @@ namespace TensorEngine.Core
 #print axioms AdamCompile.Plan.consumers_eq
 #print axioms AdamCompile.Plan.cot_collect
 #print axioms AdamCompile.Moving.step_moves
+#print axioms AdamCompile.graph_participates
+#print axioms AdamCompile.bindSite_lookup
+#print axioms AdamCompile.checkFloorPolicy_sound
+#print axioms AdamCompile.compileOpen_sound
+#print axioms AdamCompile.compileFixed_sound
+#print axioms AdamCompile.bindOrder_lookup
+#print axioms AdamCompile.compileOrderOpen_sound
+#print axioms AdamCompile.compileOrder_panels
 #print axioms AdamCompile.compile_sound
+#print axioms AdamCompile.Plan.floor_pos
+#print axioms AdamCompile.Plan.gauge_fits
+#print axioms AdamCompile.Plan.rendered
 #print axioms AdamCompile.Plan.realizes_execution
 #print axioms AdamCompile.Plan.Realizes.simulate
 #print axioms AdamCompile.Plan.Realizes.trained
+#print axioms AdamCompile.Plan.Realizes.stored
+#print axioms AdamCompile.Plan.Realizes.raw_vjp
+#print axioms AdamCompile.Plan.Realizes.decoded
 #print axioms AdamCompile.Closed.regular
 #print axioms AdamCompile.Plan.wf
 #print axioms AdamCompile.Plan.poly
 #print axioms AdamCompile.Plan.pass_eq
 #print axioms AdamCompile.Plan.grad_eq
+#print axioms AdamCompile.Plan.update_eq
 #print axioms AdamCompile.Plan.train_eq
+#print axioms AdamCompile.Plan.raw_eq
 #print axioms AdamCompile.Plan.trained_eq
 #print axioms AdamCompile.Plan.Gate.edge_eq
 #print axioms AdamCompile.Plan.Gate.vjp
 #print axioms AdamCompile.Plan.Gate.readings
 #print axioms AdamCompile.Plan.Gate.edge_limit
+#print axioms AdamCompile.Plan.Gate.edge_bounds
+#print axioms AdamCompile.Stream.Libraries.floor_eq
+#print axioms AdamCompile.Stream.Closed.regular
+#print axioms AdamCompile.Stream.Closed.train_prefix
+#print axioms AdamCompile.Stream.sample_index
+#print axioms AdamCompile.Stream.examples
+#print axioms AdamCompile.Stream.lookup_scatter
+#print axioms AdamCompile.Stream.train_eq
+#print axioms AdamCompile.Stream.raw_eq
+#print axioms AdamCompile.Stream.trained_eq
+#print axioms AdamCompile.Stream.decoded
+#print axioms AdamCompile.Stream.edge_eq
+#print axioms AdamCompile.Stream.raw_edge
+#print axioms AdamCompile.Stream.edge_limit
+#print axioms AdamCompile.Stream.readings
+#print axioms AdamCompile.Changing.two_steps
+#print axioms AdamCompile.Closed.floor_readings
+#print axioms TensorEngine.Programs.AdamNet.RowStats.entry_bounds
 
 #print axioms Overlap.inputOf_sound
 #print axioms ValueRows.covered_sound
@@ -1067,6 +1101,25 @@ namespace TensorEngine.Core.Step
 end TensorEngine.Core.Step
 
 namespace TensorEngine.Programs.AdamNet
+
+#print axioms Batch.union_wf
+#print axioms Batch.union_poly
+#print axioms Batch.pass_copy
+#print axioms Batch.read_copy
+#print axioms Batch.gather_eq
+#print axioms Batch.register
+#print axioms Batch.run_eq
+#print axioms Batch.gauge_transport
+#print axioms Batch.raw_eq
+#print axioms Batch.trained_eq
+#print axioms Batch.decodeW_exec
+#print axioms Batch.avg_limitW
+#print axioms Batch.mom_limitW
+#print axioms Batch.own_limitW
+#print axioms Batch.vown_avgW
+#print axioms Batch.mul_backward_limitW
+#print axioms Batch.rawRow_eq
+#print axioms Batch.raw_mul_backward_rule
 
 #print axioms Net.runW_plain
 #print axioms Net.runW_mat

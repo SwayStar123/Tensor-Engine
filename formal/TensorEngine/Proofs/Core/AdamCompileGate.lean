@@ -116,7 +116,6 @@ theorem edge_limit {t : ℕ} (ht : t ≤ p.run.steps) :
   exact hs
 
 open MeasureTheory Filter
-open private TensorEngine.Programs.AdamNet.RowStats.bounded from TensorEngine.Proofs.AdamNet.ProductRule
 
 /-- Uniform entry bounds for either edge on the stored trajectory. The
     two signal units can be arbitrary, in particular powers of any ray
@@ -145,25 +144,43 @@ theorem edge_bounds {t : ℕ} (ht : t ≤ p.run.steps) :
       g.edge_eq lib _ x a ha b j]
     simp only [N, T, pr, train_eq, pass_eq, observed, Ops.mulElem]
     ring
-  obtain ⟨B,hB⟩ := hs.bounded
+  obtain ⟨⟨B,hB⟩,hlower⟩ := hs.entry_bounds
   refine ⟨⟨B, fun m j u v => by rw [he]; exact mul_le_mul_of_nonneg_right (hB m j) (sq_nonneg _)⟩, ?_⟩
-  rw [← hpos]
+  rw [← hpos, ← hlower]
   constructor
   · rintro ⟨l,hl,h⟩
-    obtain ⟨m,hm,hu,hc⟩ := ((eventually_gt_atTop 0).and (h.and (hs.entry _ (half_pos hl)))).exists
-    let j : Fin m := ⟨0,hm⟩
-    have hu' := hu j 1 1
-    rw [he, one_mul, one_pow, mul_one, mul_one] at hu'
-    have hc' : |(∫ z, V m z j ∂matsLaw (N.nMat T) m) - C| < l / 2 := hc j
-    linarith [(abs_lt.mp hc').2]
-  · intro h
-    refine ⟨C / 2, half_pos h, ?_⟩
-    filter_upwards [hs.entry _ (half_pos h)] with m hm
-    intro j u v
+    refine ⟨l,hl,h.mono fun m hm j => ?_⟩
+    simpa only [he, one_mul, one_pow, mul_one] using hm j 1 1
+  · rintro ⟨l,hl,h⟩
+    refine ⟨l,hl,h.mono fun m hm j u v => ?_⟩
     rw [he]
-    have hc : |(∫ z, V m z j ∂matsLaw (N.nMat T) m) - C| < C / 2 := hm j
-    exact mul_le_mul_of_nonneg_right (by linarith [(abs_lt.mp hc).1]) (sq_nonneg _)
+    exact mul_le_mul_of_nonneg_right (hm j) (sq_nonneg _)
 
 end Plan.Gate
+
+/-- The two generated exponents are shared by *every* assignment of
+    positive runtime floors. The limit constants need not be shared. -/
+theorem Closed.floor_readings (b : Closed) {c : Cert.Cert} {i : b.plan.Key}
+    (g : b.plan.Gate c i) (x : b.plan.Pos) (a : b.plan.Col) (ha : a.val < b.plan.width i)
+    (A : Finset String) (ray : String → ℝ) {t : ℕ} (ht : t ≤ b.plan.run.steps)
+    (d u v : Exp) (par : Option ParamScales) (factor : Option Exp) (assumptions : Assumptions)
+    (s : Effects) :
+    let p := b.plan
+    let left := g.pair x a ha false
+    let right := g.pair x a ha true
+    ∃ ml mr, (backward g.op [u,v] d par factor assumptions).run s = .ok ([some ml,some mr],s) ∧
+      ∀ δ : b.plan.Floors,
+        (b.net δ).RawEnergy p.schedule p.gauge A ray p.run.steps t (.row left.1) (.row left.2) d v ml ∧
+        (b.net δ).RawEnergy p.schedule p.gauge A ray p.run.steps t (.row right.1) (.row right.2) d u mr := by
+  let ml := (Exp.one.add d).add v
+  let mr := (Exp.one.add d).add u
+  have h : (backward g.op [u,v] d par factor assumptions).run s = .ok ([some ml,some mr],s) := by
+    simp [backward, g.kind, Claims.MUL_BACKWARD, ml, mr]
+    rfl
+  refine ⟨ml,mr,h,fun δ => ?_⟩
+  obtain ⟨l,r,he,hs⟩ := g.readings (b.library δ) x a ha A ray ht d u v par factor assumptions s
+  rw [h] at he
+  cases he
+  exact hs
 
 end TensorEngine.Core.AdamCompile

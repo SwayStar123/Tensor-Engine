@@ -2187,13 +2187,17 @@ Lean itself, which is noncomputable over ℝ).
   PL result to deterministic per-step/group rates and decay. `mom_limitW`, `own_limitW` and `vown_avgW`
   cover moments and own updates. `SwiGLU.scheduled` witnesses positive trained energy.
 - Proved in Lean (no credit change): `Core.AdamCompile` binds fixed-batch scheduled AdamW to WF, Poly nets.
-  `Plan.train_eq`, `raw_eq`, `Realizes.decoded` simulate tiled rows and both histories. `Realizes.raw_vjp`
-  identifies the valued product edges; `Gate.readings`, `edge_limit`, `edge_bounds` give normalized energy
-  limits and entry bounds on those reads. Positive limits still require joint support.
+  `graph_participates` gives loss paths for all parameter sites. `Plan.train_eq`, `raw_eq`, `Realizes.decoded`
+  simulate tiled rows and both histories. `Realizes.raw_vjp` identifies the valued product edges;
+  `Closed.floor_readings` gives the same powers for every positive width-independent runtime RMS floor
+  (bound literals stay exact). `bindSite_lookup` requires plain scatter-add. `checkFloorPolicy_sound` gives
+  RMS policy agreement on the recorded probes, not beyond. `Gate.edge_limit` and `edge_bounds` need
+  joint support for positivity.
 - Proved in Lean (no credit change): `AdamNet.Batch.run_eq`, `decodeW_exec`, `avg_limitW`, `mom_limitW`,
   `own_limitW` and `raw_mul_backward_rule` cover deterministic, width-independent panels through a fixed
-  horizon. `AdamCompile.compileOrderOpen` binds Order and global size; `Stream.examples`, `decoded` and
-  `edge_limit` use the current window for lookup, CE and the update. Actual data and shuffling are external.
+  horizon. `AdamCompile.compileOrder_panels` proves that every panel passes the concrete site checks.
+  `Stream.Libraries.floor_eq` shares one assignment across panels; `lookup_scatter`, `decoded` and
+  `edge_limit` use the current window. Actual data and shuffling are external.
 - [ ] Traced Adam products: link the first fixed-bundle reshape and its VJP, prove the normalized outer
   sums for the executed trainer and joint support for the scheduled union program. No GIA discharge.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
