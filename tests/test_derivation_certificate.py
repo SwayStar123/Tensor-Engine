@@ -1391,7 +1391,8 @@ def test_width_limit_checks_the_physical_extent_of_a_packed_sum(packing):
     if packing == "copied":
         assert d.scales["W_in"].sigma.get("t") == 0
         # The copies multiply W_in's output only: the hidden layer's init is the unscaled graph's.
-        assert d.scales["W_h1"].sigma.get("t") == derive_for(g, ADAM).scales["W_h1"].sigma.get("t")
+        reference = derive_for(g, ADAM).scales["W_h1"].sigma
+        assert d.scales["W_h1"].sigma == reference and reference.get("t") is not None
         base = {"in": 3, "hidden": 4, "copies": 4, "out": 2}
         tokens = torch.zeros((1, 1), dtype=torch.long)
         rules = parameterize(d, ADAM)
