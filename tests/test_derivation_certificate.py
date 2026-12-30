@@ -1478,13 +1478,13 @@ def test_a_fresh_square_still_needs_a_positive_pivot():
 
 @needs_core
 @pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
-def test_a_positive_floor_certifies_the_normalized_row_and_the_next_matrix_but_not_backward(kind, gain):
+def test_a_positive_floor_preserves_the_forward_matrix_law_but_not_the_backward_gauge(kind, gain):
     d, e, report = _feedback_case(kind, gain)
     for name in ("W_h", "W_post"):
         assert d.scales[name].sigma.get("width") == -0.5
     why = "no input-gauge invariance certificate for a map with a fixed positive floor"
     assert report.limit == {
-        "forward": (("W_h", "ln", "W_post"), None, ""),
+        "forward": (("W_h", "W_post"), None, ""),
         "backward": ((), None, why),
         "gradient": (("W_post",), None, ""),
     }
@@ -1495,20 +1495,23 @@ def test_a_positive_floor_certifies_the_normalized_row_and_the_next_matrix_but_n
         assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
 
 
-@needs_core
-def test_the_update_after_feedback_can_read_a_gated_cotangent_but_not_a_cancelled_input():
-    from tensor_engine.defn import reads, term
-
-    g = Graph()
-    n = g.dim("hidden", width=1, base_size=6)
+def _norm_then(g, n, kind="relu", after=True):
+    """x → U → +zero bias → norm (positive floor) → A → `kind` [→ B]."""
     x = g.bias(g.linear(g.input("x", g.dim("in")), n, "U"), "zero")
     h = g.norm(x, "feedback", gain=False)
-    a = g.linear(h, n, "A")
-    b = g.linear(g.act(a, "relu"), n, "B")
+    a = g.act(g.linear(h, n, "A"), kind)
+    return x, h, a, g.linear(a, n, "B") if after else a
+
+
+@needs_core
+def test_a_gate_after_a_norm_floor_reads_its_cotangent_through_the_master_theorem():
+    """On a tape with moment feedback a gate needs a live leading coordinate at frozen moments (`CotScan.gate`,
+    `Support.Holds.gate_pos`): A's update after the norm's positive floor is read through the master theorem."""
+    g = Graph()
+    *_, b = _norm_then(g, g.dim("hidden", width=1, base_size=6))
     g.loss(g.linear(b, g.dim("out"), "V"), CROSS_ENTROPY)
     d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     r, = certificate.check([e])
-    assert r.limit["forward"][0] == ("feedback", "A", "B")
     assert r.limit["gradient"][0] == ("A", "B")
     target = Var("mu", "A")
     assert d.scales["A"].sigma.get("width") == -0.5
@@ -1518,17 +1521,49 @@ def test_the_update_after_feedback_can_read_a_gated_cotangent_but_not_a_cancelle
         unavailable, = certificate.check([e])
     assert not unavailable.limit and unavailable.verdicts[target] == certificate.UNAVAILABLE
 
-    # A positive denominator does not rescue a numerator with zero energy.
+
+@needs_core
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_a_gate_after_a_norm_needs_a_live_leading_coordinate(cancelled):
+    """A silu gate's derivative vanishes at a fixed point: a gate argument whose leading coordinate may cancel (A - A,
+    kink-free) gets no gradient mark."""
+    from tensor_engine.defn import reads, term
+
+    g = Graph()
+    n = g.dim("hidden", width=1, base_size=6)
+    *_, a = _norm_then(g, n, "silu", after=False)
+    g.loss(g.linear(a, g.dim("out"), "V"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    lines = e.text.splitlines()
+    if cancelled:
+        axes = term.features((n,))
+        port = term.Input(term.laid_out(a.producer.inputs[0], axes), 0)
+        wire, labs = reads.valued(a.producer, term.Defn(term.co("silu", term.co("sub", port, port))), axes=axes)
+        vd = ";".join(certificate._size_source(g, certificate._label_size(g, lab)) for lab in labs)
+        lines = _with_fields(lines, a.name, vt=certificate.token(wire), vd=vd)
+    r, = certificate.check([certificate.rebound(e, lines)])
+    assert ("A" in r.limit["gradient"][0]) is not cancelled, r.limit
+
+
+@needs_core
+def test_a_floor_at_another_gauge_than_its_moment_refuses():
+    """Which of the floor and the moment dominates is not decided: rsqrt over a summed (n-scale) moment refuses."""
+    from tensor_engine.defn import reads, term
+
+    g = Graph()
+    n = g.dim("hidden", width=1, base_size=6)
+    x, h, _, b = _norm_then(g, n)
+    g.loss(g.linear(b, g.dim("out"), "V"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     axes = term.features((n,))
     port = term.Input(term.laid_out(x, axes), 0)
-    ms = term.red("mean", axes, term.co("sq", port))
-    scale = term.co("rsqrt", term.co("add", ms, term.Const((), 0.125)))
-    zero = term.co("sub", port, port)
-    wire, labs = reads.valued(h.producer, term.Defn(term.co("mul", zero, scale)), axes=axes)
+    total = term.red("sum", axes, term.co("sq", port))
+    scale = term.co("rsqrt", term.co("add", total, term.Const((), 0.125)))
+    wire, labs = reads.valued(h.producer, term.Defn(term.co("mul", port, scale)), axes=axes)
     vd = ";".join(certificate._size_source(g, certificate._label_size(g, lab)) for lab in labs)
     edit = _with_fields(e.text.splitlines(), "feedback", vt=certificate.token(wire), vd=vd)
     refused, = certificate.check([certificate.rebound(e, edit)])
-    _limit_refusal(refused, "no positive forward pivot certificate")
+    _limit_refusal(refused, "rsqrt's positive floor is at another gauge than its sum")
 
 
 @needs_core
@@ -1576,8 +1611,7 @@ def test_feedback_bias_reports_only_the_routed_output_cotangent(kind):
     token = quote(law, safe="")
     stated = certificate.rebound(e, lines + ["stated " + token])
     routed, = certificate.check([stated])
-    assert routed.limit["forward"][0] == ("ln", "b_post")
-    assert routed.limit["gradient"] == (("b_post",), None, "")
+    assert not routed.limit["forward"][0] and routed.limit["gradient"] == (("b_post",), None, "")
     assert routed.verdicts[target] == "certified" and law in routed.reads[target][1]
     dropped = _unstated(stated, {law}, None)
     assert dropped.limit["gradient"] == absent
@@ -1605,7 +1639,7 @@ def test_feedback_at_the_readout_and_a_relu_at_an_atom(relus):
         assert report.limit["forward"] == ((), None, "a relu VJP's argument may have an atom at zero")
     else:
         why = "no input-gauge invariance certificate for a map with a fixed positive floor"
-        assert report.limit["forward"] == (("scale",) + ("gate0",) * relus, None, "")
+        assert report.limit["forward"] == ((), None, "no op's init forward row is read through the master theorem")
         assert report.limit["backward"] == ((), None, why)
         reason = "no registered cotangent has direct-seed or gate support"
         assert report.limit["gradient"] == ((), None, reason)
@@ -1681,7 +1715,7 @@ def test_projection_after_a_constant_gain_needs_a_nonzero_start(packed, gain):
         assert all(law.name not in premises for _, premises in r.reads.values())
         assert "linear_init_forward rests on random forward independence" in without_fwd.rejected[row]
     else:
-        assert r.limit["forward"] == without_bound.limit["forward"] == (("projection", "norm"), None, "")
+        assert r.limit["forward"] == without_bound.limit["forward"] == (("projection",), None, "")
         assert law in d.stated and law.name in r.stated
         assert row not in without_fwd.rejected
         lawless = _unstated(e, {law.name}, None)

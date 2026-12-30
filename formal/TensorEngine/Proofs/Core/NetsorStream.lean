@@ -277,7 +277,7 @@ theorem mark_eq (hc : compile c = .ok p) (hs : c.streams.isEmpty = false)
   split at he
   case isFalse => contradiction
   rename_i hcl
-  obtain ⟨-, -, a, r, ha, hfind, -⟩ := limitOps_row hc hi
+  obtain ⟨-, -, a, r, _, ha, hfind, -⟩ := limitOps_row hc hi
   have haeq : a = g := Option.some.inj (ha.symm.trans hg)
   subst a
   have hmatch := List.find?_some hfind
@@ -299,24 +299,21 @@ def rescale (t : ℕ → ℕ → ℝ) (V : Draw c p d μ n) : Draw c p d μ n :=
 
 /-- Independently rescale each slot and copy. A local draw uses the
     layer's factor; every occurrence of a tied draw uses copy zero's factor.
-    The projected matrix law always holds; pointwise product gains require a scaling chain. -/
+    The projected law always holds; pointwise product gains require a scaling chain. -/
 theorem mark_gauge (hc : compile c = .ok p) (hs : c.streams.isEmpty = false)
     (hg : c.ops[i]? = some g) (hk : k ∈ layers c d g.out)
     (hi : (limitOps c .forward)[i]? = some true) :
-    ∃ r, p.rows.find? (fun row => row.tensor == g.out && !row.backward) = some r ∧
-      ∀ j, r.expr.init p.zeroVec = .g j → j < p.forward ∧ p.gSlot j = true ∧
+    ∃ j < p.forward, p.gSlot j = true ∧
       (∀ ν : Model, (Continuous fun q : Fin ν.dOut → ℝ => ν.loss q) →
         ∀ (t : ℕ → ℕ → ℝ) n, p.forwardLaw ν (fun m => t m (slot c p k m)) n j g.out) ∧
       (p.atInit.scales j = true → ∀ (t : ℕ → ℕ → ℝ), (∀ q a, 0 < t q a) →
       ∀ (n : ℕ) (W : Draw c p d μ n) (before after : Values n) (x : Fin n),
         values (solved c) (rescale t W) after (g.out,k) x =
           p.atInit.gain (fun m => t m (slot c p k m)) j * values (solved c) W before (g.out,k) x) := by
-  obtain ⟨a,r,ha,hfind,hm⟩ := limitOps_gauge hc hi
+  obtain ⟨a,_,j,ha,-,-,hj,hslot,hlaw,hgain⟩ := limitOps_gauge hc hi
   have haeq : a = g := Option.some.inj (ha.symm.trans hg)
   subst a
-  refine ⟨r, hfind, fun j he => ?_⟩
-  obtain ⟨hj, hslot, hlaw, hgain⟩ := hm j he
-  refine ⟨hj,hslot,fun ν hν t => hlaw ν hν (fun m => t m (slot c p k m)),
+  refine ⟨j,hj,hslot,fun ν hν t => hlaw ν hν (fun m => t m (slot c p k m)),
     fun hh t ht n V before after x => ?_⟩
   have eq (U : Draw c p d μ n) (v : Values n) :
       values (solved c) U v (g.out,k) = p.val p.zeroVec μ (view U k) g.out false :=

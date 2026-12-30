@@ -1,4 +1,4 @@
-/- The gradient route at init reads Gaussian gate chains and direct seeds through the master theorem
+/- The gradient route at init reads gated chains and direct seeds through the master theorem
    where their rules' form is tied to the row (`gradNode_route_sound`). Only the homogeneous class
    (`chainGauge`) also has the lift across bounded-gain rescalings. -/
 import TensorEngine.Proofs.Core.NetsorRowTie

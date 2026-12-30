@@ -1,6 +1,7 @@
 /- Eligibility of the compiled program's init rows. Forward marks require positive
-   support at the matrix or moment frontier. Output cotangents need a rule-form tie and an effective
-   Gaussian premise; the direct seed at init does not require homogeneous logits.
+   support and a fresh matrix slot. Output cotangents need a rule-form tie and an effective
+   Gaussian premise; the direct seed at init does not require homogeneous logits. A gate on a
+   tape with moment feedback needs a live leading coordinate at frozen moments (`CotScan.gate`).
    Backward lifting remains restricted to plain homogeneous chains. -/
 import TensorEngine.Core.NetsorCount
 import TensorEngine.Core.NetsorKeys
@@ -535,36 +536,17 @@ def Prog.gradMarkedTable (p : Prog) : Prepared (GOp → Bool) :=
 def Prog.gradientTable (init : Prog) (plain chain : Bool) : Prepared (GOp → Bool) × String :=
   if chain then (init.gradMarkedTable, "no eligible homogeneous output cotangent") else init.seedTable plain
 
-/-- A row that reads empirical feedback. The register may have zero limit;
-    only the support of the *whole row* at frozen moments decides positivity. -/
-def Expr.feedbackStep (e : Expr) (l r : Bool) : Bool := match e with
-  | .mom _ => true
-  | _ => l || r
-
-def Expr.frontier (e : Expr) (feedback : Bool) : Bool := match e with
-  | .g _ => true
-  | _ => feedback
-
-/-- Check the matrix and feedback rows in the same support calculus as a
-    forward pivot. Only a separate operand tie can replace a matrix premise. -/
+/-- Under `unshared` the block of each forward matrix slot is independent of
+    its input at every scale. A moment register is not such a slot. -/
 def Prog.forwardMarks (p : Prog) : Prepared (GOp → Bool) :=
-  let rows := Expr.batch false Expr.feedbackStep Row.expr (fun r b => (r, r.expr.frontier b)) p.rows
-  let marks := Expr.batch {} p.analyze (fun a : Row × Bool => a.1.expr)
-    (fun a s => (a.1, a.2 && (s.read p.forward).positive)) rows
-  let n := p.rows.length
-  let index := buckets (fun a => a.1.tensor) n marks
-  ⟨fun g => ((index[bucket n g.out]?.getD []).find? (fun a => a.1.matches g.out false)).any Prod.snd⟩
+  let slots := p.gSlot
+  let rows := p.findRow
+  ⟨fun g => match rows g.out false with
+    | some ⟨_, _, .g j⟩ => decide (j < p.forward) && slots j
+    | _ => false⟩
 
-theorem Prog.forwardMarks_eq (p : Prog) (g : GOp) :
-    p.forwardMarks.read g = (p.findRow g.out false).any fun r =>
-      r.expr.frontier (r.expr.fold false Expr.feedbackStep) && (p.support p.forward r.expr).positive := by
-  simp only [forwardMarks, Expr.batch_eq_map, List.map_map, findRow, buckets_get, Option.getD_some,
-    List.find?_filter, List.find?_map, Function.comp_def]
-  cases p.rows.find? _ <;> simp only [Option.map_none, Option.map_some, Option.any_none, Option.any_some,
-    support_eq_capped, ← Expr.joint_read] <;> rfl
-
-/-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a matrix
-    or feedback row of positive support; backward, `bwdMarked`; gradient, a homogeneous chain, a Gaussian gate chain or a direct seed. -/
+/-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a matrix G-var below the
+    forward pass's end; backward, `bwdMarked`; gradient, a homogeneous chain, a gated chain or a direct seed. -/
 def Prog.markedTable (p : Prog) : Pass → Prepared (GOp → Bool)
   | .forward => p.atInit.forwardMarks
   | .backward =>

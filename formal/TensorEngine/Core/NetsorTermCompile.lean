@@ -853,7 +853,8 @@ def rsqrtArg (cs : Array Cls) (positive : Expr → m Bool) (a : Nat) : m (Expr �
   let .lit q := C.t.val l | throw why
   if h : 0 < q then
     let e ← match cs.getD s default with
-      | .row _ e x | .scal e x => if x == 0 then pure e else throw why
+      | .row _ e x | .scal e x =>
+        if x == 0 then pure e else throw s!"{C.g.out}: rsqrt's positive floor is at another gauge than its sum (n^{x})"
       | _ => throw why
     if ← positive e then pure (e, .rsqrt q h) else throw why
   else throw why

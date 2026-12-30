@@ -456,6 +456,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms FreshRow.gaussian
 #print axioms withLimit_forward
 #print axioms Prog.bwd_pivot
+#print axioms Support.Holds.gate_pos
+#print axioms Prog.Frozen.pivot
 #print axioms Prog.step1_gram_pos
 #print axioms Prog.gateOpen_of
 #print axioms Prog.step1_sq_pos
