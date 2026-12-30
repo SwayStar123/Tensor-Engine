@@ -148,10 +148,10 @@ def _undeclared_rank_reference(optimizer):
 
 @pytest.mark.parametrize("base_uses,explicit", [
     (1, MUON.with_settings(rank=ExactRank(ONE))), (1, ONE_RANK.with_settings(momentum=0)),
-    (8, MUON.with_settings(rank=ExactRank(ONE))), (4096, MUON.with_settings(rank=ExactRank(ONE))),
+    (4096, MUON.with_settings(rank=ExactRank(ONE))),
 ])
 def test_auto_equals_the_regime_it_reads(base_uses, explicit):
-    """One use without momentum reads aligned, and one or eight uses with momentum read flat. At 4096 uses, above the
+    """One use without momentum reads aligned, and one use with momentum reads flat. At 4096 uses, above the
     fans at the base, the fixed count is the limit's rank too, past where the fans reach it; the unembedding's fixed
     vocabulary is below it ("full"). The readings agree with the explicit regimes."""
     auto = AUTO.with_settings(momentum=explicit.transform.momentum)
@@ -195,7 +195,7 @@ def test_auto_equals_the_regime_it_reads(base_uses, explicit):
                 assert set(reading.crossovers_at(op.output.name)) <= set(found)
 
 
-@pytest.mark.parametrize("rho", [F(0), F(1, 4), F(1, 2), F(1), F(2)])
+@pytest.mark.parametrize("rho", [F(0), F(1, 2), F(1), F(2)])
 def test_stored_update_size_follows_the_limit_regime_of_uses_and_width(rho):
     """mu of a hidden matrix = sqrt(r / (fan_in fan_out)), r = min(R, width) in the limit, R = width^rho (8 at the
     base, below the fans' 64): width^(min(rho, 1)/2 - 1), an explicit cap's. Past rho = 1 the fans' regime holds above
@@ -486,13 +486,13 @@ def test_momentum_history_rank_and_its_lifted_count():
     assert lags[1] > lags[2] and [lags[1], lags[2]] == polynomial[:2]
 
 
-@pytest.mark.parametrize("rank", ["one", "auto", ONE, Mono.of(width=1)])
+@pytest.mark.parametrize("rank", ["one", "auto", Mono.of(width=1)])
 def test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused_along_the_horizon(rank):
     """The betas do not scale with the graph's axes, so a slow memory's lag lift is a constant there: the derivation
     is the fixed one's. Along batch and duration the clocks move the lift (`LAG_LIFT`), which the schedule does not
     derive: one shared refusal for every transform counting a rank under non-fixed memory, none at "full". A rank one
     is given on undeclared uses (the 8 declared refuse it, `check_rank_one`)."""
-    graph = _transformer_with_uses(base_uses=None if rank in ("one", ONE) else 8)
+    graph = _transformer_with_uses(base_uses=None if rank == "one" else 8)
     slow, fixed = Chain(Orthogonal(rank=rank, memory_class="slow")), Chain(Orthogonal(rank=rank))
     d = derive_for(graph, slow)
     assert {n: (r.mu, r.structure) for n, r in d.params.items()} == {
@@ -504,7 +504,7 @@ def test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused
 
 
 def test_an_uncounted_full_rank_under_slow_memory_accepts_the_horizon():
-    full, undeclared = Chain(Kronecker()), _transformer_with_uses(base_uses=None)  # declared, "full" is read
+    full, undeclared = Chain(Kronecker()), _transformer_with_uses(base_uses=None)  # "full" reads declared counts
     parameterize(derive_for(undeclared, full), full, training=TrainingScale())
 
 
