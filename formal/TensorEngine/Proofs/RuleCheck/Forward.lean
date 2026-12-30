@@ -263,13 +263,14 @@ theorem forward_scale_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind 
     simp; exact ⟨hkk, hx⟩
   · exact ⟨1, fun N hN => by simp [claimSum, termProd, GAIN_FORWARD, Q, hid N hN]⟩
 
-/-- `forward` of `mul`: claims.MUL_FORWARD, E[(XY)²] = E[X²] E[Y²] for independent factors, or
-    claims.MONOMIAL_EXPONENT where the core shows no independence (`ctx.moment`). -/
+/-- `forward` of `mul`: claims.MUL_FORWARD, or claims.MONOMIAL_EXPONENT where the core shows no independence
+    (`ctx.moment`). The bound E[(XY)²] ≤ K E[X²] E[Y²] is a hypothesis: independence gives it with K = 1, the
+    monomial's moment premises in general. -/
 theorem forward_mul_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "mul") (x y : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (qz qx qy : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (h0 : Nonneg qx ∧ Nonneg qy)
-    (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N * qy N) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
+    (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N * qy N)) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
   by_cases hm : ctx.moment = "independent product factors" ∨ ctx.moment = "unread"
   swap
   · have heq : (forwardPrim op (x :: y :: rest) p ctx).run s
@@ -282,7 +283,7 @@ theorem forward_mul_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = 
       simp; exact ⟨h0.1, h0.2⟩
     · simp only [MONOMIAL_EXPONENT, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
       simp; exact ⟨hx, hy⟩
-    · exact ⟨1, fun N hN => by simp [claimSum, termProd, MONOMIAL_EXPONENT, Q, hid N hN]⟩
+    · exact ⟨K, fun N hN => (hid N hN).trans_eq (by simp [claimSum, termProd, MONOMIAL_EXPONENT, Q])⟩
   have heq : (forwardPrim op (x :: y :: rest) p ctx).run s = (MUL_FORWARD.exponent [("a", x), ("b", y)]).run s := by
     simp [forwardPrim, hk, nth, need, if_pos hm]
   rw [heq] at h
@@ -292,6 +293,6 @@ theorem forward_mul_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = 
     simp; exact ⟨h0.1, h0.2⟩
   · simp only [MUL_FORWARD, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q]
     simp; exact ⟨hx, hy⟩
-  · exact ⟨1, fun N hN => by simp [claimSum, termProd, MUL_FORWARD, Q, hid N hN]⟩
+  · exact ⟨K, fun N hN => (hid N hN).trans_eq (by simp [claimSum, termProd, MUL_FORWARD, Q])⟩
 
 end TensorEngine.Rules

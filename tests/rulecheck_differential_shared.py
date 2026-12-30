@@ -1518,8 +1518,8 @@ def _broadcast_operand_unit(queries: dict) -> None:
 
 def _moment_unit(queries: dict) -> None:
     """A sum and a product of maps of data and of fixed position ids (the core shows their moment laws) and of one map
-    with itself (it does not), each read on its graph (`vocabulary._moment`): the declared forward, or the joint
-    reading in its place (`defn.rules._moment_read`)."""
+    with itself (it does not), each read on its graph (`vocabulary._moment`), so both arms of `defn.rules._moment_read`
+    run. Their values agree; the answer carries no premises, so which arm Lean took is not compared."""
     g = Graph()
     d = g.dim("d", width=1)
     x = g.input("x", g.dim("in"), "dense")

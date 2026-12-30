@@ -3,8 +3,8 @@
 A Transfer reads the ports of one node. Reading holds those ports' producers, so an effect (Emit, Acting,
 Require, Regime) stays in its own scope. Only a single node can be exported as a single RuleSet.
 
-The registry declares the program for Lean replay. Instantiation must recover that program before
-selecting any alternative moment law. Compound programs are checked one wire at a time.
+The registry declares the program for Lean replay. A sum's or product's moment law is read where the core shows it,
+else the joint reading (`_moment_read`). Compound programs are checked one wire at a time.
 """
 from __future__ import annotations
 
@@ -711,7 +711,7 @@ def _moment_read(value, premise: Stated, joint):
 
 
 class ProductRules(r.RuleSet):
-    """Two forward readings of the same ports. Static replay only knows the independence law."""
+    """Two forward readings of the same ports: the independence law, or the monomial where it is not shown."""
 
     @staticmethod
     def read(value):

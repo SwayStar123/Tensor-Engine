@@ -140,14 +140,14 @@ UNREAD = "unread"      # `moment` where the context evaluates no graph binding t
 
 
 def _moment(env) -> str:
-    """The moment premise the core shows at the op ("": none, or no core) on the graph the context evaluates, `UNREAD`
-    where it evaluates none binding the op (a standalone call)."""
+    """The moment premise the core shows at the op on the graph the context evaluates ("": none, the op is not bound
+    to that graph, or no core), `UNREAD` where it evaluates no graph (a standalone call)."""
     from .. import core, measurable, provenance
     graph, op = getattr(env.ctx, "graph", None), env.op
-    if graph is None or not (op.output.producer is op and graph.tensors.get(op.output.name) is op.output
-                             and all(graph.tensors.get(x.name) is x for x in op.inputs)):
+    if graph is None:
         return UNREAD
-    if not core.available():
+    if not (core.available() and op.output.producer is op and graph.tensors.get(op.output.name) is op.output
+            and all(graph.tensors.get(x.name) is x for x in op.inputs)):
         return ""
     facts = provenance.once_in_scope("arithmetic moments", id(graph), graph, lambda: measurable.analyse(graph))
     return facts.moments.get(op.output.name, "")
