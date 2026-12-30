@@ -100,7 +100,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
                           SMOOTH_ZDOT_INPUT, TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT,
                           UNREACHED_PARAMETER, USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION,
-                          ZDOT_OWN_TERM, ZERO_PRODUCTS, Beta,
+                          ZDOT_OWN_TERM, ZERO_PRODUCTS, ZERO_SLICES_TRACKED, Beta,
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
@@ -9627,7 +9627,18 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
         stated.append(BLOCKS_FIT)
     if index_maps.rests_on_counts(graph, _branched(graph)):
         stated.append(EXTENTS_AT_LEAST_ONE)
+    if unset := _eps_unset(graph):
+        stated.append(replace(ZERO_SLICES_TRACKED, at=unset))
     return tuple(dict.fromkeys(stated))
+
+
+def _eps_unset(graph: Graph) -> tuple[str, ...]:
+    """`onset.eps_unset` at the enclosing derive's zero set."""
+    from .onset import eps_unset            # cycle: onset imports solve
+    from .provenance import memoized_state
+    state = memoized_state()
+    init = {} if state is None else state["init"]
+    return eps_unset(graph, [name for name, value in init.items() if value == "zero" and name in graph.params])
 
 
 def _growing_updates(graph: Graph) -> list[Op]:

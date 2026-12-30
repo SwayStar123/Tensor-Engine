@@ -113,6 +113,7 @@ theorem divisions_of_row {p e m b} (r : Interpretation p e m b) {s k sink}
     Divisions p r.values none :=
   divisions_of_weight skip row fun x d get y hy => (r.divisors s k sink x d row get y hy).pos present
 
+/-- The flag is exactly a dominance seed over the facts (not over executions). -/
 theorem anyDominated_iff (e : Env) (ns : List Node) :
     anyDominated (facts e ns) = true ↔ Origin e ns .dominated := by
   constructor
@@ -146,9 +147,11 @@ theorem anyDominated_iff (e : Env) (ns : List Node) :
 
 /-- Every exposed field: the guarded range (including signs and bounds), placement,
     and the normalization flags of the final scalar instruction. A row quotient
-    contributes its own interval, never a norm certificate. `safe` guards every division in the program and every
-    node's own guard but its row weight's computation;
-    `dominated` holds exactly when some clamp or reciprocal root is set by its epsilon. -/
+    contributes its own interval, never a norm certificate. `safe` guards every `div` node's divisor and every
+    reciprocal root's operand but the row weight's, and every node's own guard but its row weight's computation.
+    `dominated` is provenance only: it holds exactly when some clamp or reciprocal root has a seed (`Seed`) over the
+    facts' zero-slice bits. Those bits are conservative by construction but have no execution semantics, so that no
+    flag means no epsilon-set normaliser is not proved (the derivation states `zero slices tracked`). -/
 structure Correct {p e m b} (r : Interpretation p e m b) (a : Summary) : Prop where
   allNodes : Models (facts e p.nodes) r.values
   guards : Guards p e r.values

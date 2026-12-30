@@ -99,7 +99,8 @@ def unary (fn : String) (i : Nat) (x : Fact) : Fact :=
     floor := none
     raw := false
     safe := x.safe && x.range.finite && range.finite
-    zeroSlice := x.zeroSlice || (preservesZero fn && x.hasZeroSlice) }
+    -- a zero slice of the operand stays one unless the output is positive on its range (e.g. exp at a zero input)
+    zeroSlice := x.hasZeroSlice && !range.sign.pos }
 
 def atNode (st : Array Fact) (i : Nat) := st[i]?.getD top
 
@@ -135,7 +136,8 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
   | .co "add" => add x y false
   | .co "sub" => add x y true
   | .co "mul" => product i j x y
-  | .sharedMul => { combine x y with range := { sign := { nn := true } }, zeroSlice := x.hasZeroSlice }
+  | .sharedMul =>
+    { combine x y with range := { sign := { nn := true } }, zeroSlice := x.hasZeroSlice || y.hasZeroSlice }
   | .co "div" => divide x y
   | .co "rsqrt" =>
     let statZero := match x.form with
@@ -160,7 +162,7 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
     let acc := node.args.foldl (fun a b => product st.size b a (get b)) { range := { sign := positive } }
     { acc with form := .other, floor := none }
   | .alias | .stop => x
-  | .fold => if i == j then { safe := x.safe } else x
+  | .fold => if i == j then { safe := x.safe, zeroSlice := true } else x
   | .cat => node.args.drop 1 |>.foldl (fun acc k => cat acc (get k)) x
   | .copy | .radix => { x with raw := false, form := .other }
   | .patch =>
@@ -196,7 +198,8 @@ def divisorsSafe (env : Env) (st : Array Fact) (ns : List Node) (skip : Option (
     | some (w, s) => (n.op.isDiv && w == i) || (!n.op.isDiv && !n.op.isRsqrt && decide (s < i) && row.getD i false)
     | none => false
 
-/-- Some node is set by its epsilon (`normFloor`'s or `reciprocalRoot`'s `dominated`). -/
+/-- Some clamp or reciprocal root is set by its epsilon at a possible zero slice (`normFloor`'s or `reciprocalRoot`'s
+    `dominated`), as far as the facts' zero-slice bits track one. -/
 def anyDominated (st : Array Fact) : Bool := st.any (·.dominated)
 
 /-- A fixed expression, a single input in place up to fixed scalar operations,

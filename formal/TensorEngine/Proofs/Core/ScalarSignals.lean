@@ -1,5 +1,6 @@
 /- A reported floor must originate in an actual clamp or reciprocal root.
-   Epsilon dominance travels independently of exact zeros of whole tensors. -/
+   Epsilon dominance travels independently of exact zeros of whole tensors. A seed reads the facts' zero-slice bits,
+   not executions. -/
 import Mathlib.Data.List.Induction
 import TensorEngine.Core.ScalarTerm
 
@@ -57,14 +58,13 @@ theorem transfer_carries {env st n}
   have a := h (n.args.getD 0 st.size)
   have b := h (n.args.getD 1 st.size)
   have ab : Carries P (combine (atNode st (n.args.getD 0 st.size)) (atNode st (n.args.getD 1 st.size))) := a.combine b
-  have bare : ∀ r safe, Carries P { range := r, safe } := fun _ _ => ⟨by simp, by simp⟩
   rcases n with ⟨op,args⟩
   cases op with
   | «alias» | stop => exact h _
   | fold =>
     simp only [transfer]
     split
-    · exact bare _ _
+    · exact ⟨by simp, by simp⟩
     · exact h _
   | copy | radix => exact ⟨a.floor, a.dominated⟩
   | cat =>

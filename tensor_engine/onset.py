@@ -302,6 +302,19 @@ def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
     return rule_memo.once(("eps dominated", graph, zero), graph, compute)
 
 
+def eps_unset(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
+    """The outputs of the floored normalisers with an input zero at init that `Primitive.eps_dominated` reports not set
+    by their eps: readings of them rest on `ZERO_SLICES_TRACKED`."""
+    zero = frozenset(zero)
+
+    def compute():
+        params = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
+        values = _values(graph, params)
+        return tuple(op.output.name for op in graph.ops if any(z := _read_zeros(op, values)) and of(op).floored(op)
+                     and not of(op).eps_dominated(op, z))
+    return rule_memo.once(("eps unset", graph, zero), graph, compute)
+
+
 class Invariances(NamedTuple):
     """`invariances`' result."""
     kinds: dict[str, frozenset]                 # per tensor, its invariance kinds

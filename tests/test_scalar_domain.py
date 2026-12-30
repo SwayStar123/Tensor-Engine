@@ -94,6 +94,18 @@ def test_a_zero_product_stays_a_zero_slice_through_a_broadcast_where_or_loop(wra
     assert _reply("2 1 0", program)[2] == "1" and _reply("2 0 0", program)[2] == "0"
 
 
+@pytest.mark.parametrize("arity, nodes, zero, nonzero", [
+    (1, ["in 0 _ 0 0 0", "fold 2 0 0", "clamp 1 1000000 1 1"], "1 1", None),
+    (1, ["in 0 _ 0 0 0", "co negative 1 0", "clamp 1 1000000 1 1"], "1 1", "1 0"),
+    (2, ["in 0 _ 0 0 0", "in 1 _ 0 0 0", "square 2 0 1", "clamp 1 1000000 1 2"], "2 0 1", "2 0 0")])
+def test_a_clamp_of_a_fold_stream_a_sign_step_or_a_shared_product_is_eps_set(arity, nodes, zero, nonzero):
+    """`Primitive.eps_dominated`: a fold's own stream may be zero; a sign step and either shared-product factor keep a
+    zero input's slice."""
+    program = _program(arity, 1, nodes, ["1 0"] * len(nodes))
+    assert _reply(zero, program)[2] == "1"
+    assert nonzero is None or _reply(nonzero, program)[2] == "0"
+
+
 def test_a_normaliser_set_by_its_eps_is_dominated_anywhere_in_the_program():
     """`Primitive.eps_dominated` at a zero input: a normaliser behind a `where`, or of a product with the input."""
     l3, l2 = "3 0 1 2", "2 0 1"

@@ -2405,6 +2405,11 @@ NORM_EPS_NEGLIGIBLE = Stated(
     "normalising second moment m. An added epsilon passes the share rho = eps / (m + eps) of a rescaling of its input "
     "(x. dF/dx = rho F(x)); a clamp is degree 0 only on rows strictly above it. The reading takes rho = 0: the output "
     "unchanged by the rescaling, the gradient along it zero (m >= eps would only bound rho by 1/2).")
+ZERO_SLICES_TRACKED = Stated(
+    "zero slices tracked",
+    "At a zero input these normalisers are read as not set by their epsilon (renormalising, scale-invariant), on the "
+    "scalar core's word (`Primitive.eps_dominated`): its zero-slice tracking keeps every possibly-zero slice by "
+    "construction, but is not proved against executions. A zero slice it missed would leave the normaliser at its eps.")
 # The TP limit's reading of a normaliser over a fixed statistic (`norm._tail_guard`): d > 4 is checked, this is the rest
 NORMALISER_TAIL = Stated(
     "normaliser input tail",
