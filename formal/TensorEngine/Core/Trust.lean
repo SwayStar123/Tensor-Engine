@@ -12,8 +12,8 @@
      as `trusted safe`.
    - `trusted safe`: a Python analysis. The strict check reads `safe`, the value under which the checker asserts less, in
      place of the wire's (`Reading.take`); without one, a solve carrying a value off the key's absent spelling is
-     uncertified (`Cert.trust`). A what-if accepting `trusted <key>` reads the wire's. For a line, safe `-` leaves the
-     line out. Lean core only. -/
+     uncertified (`Cert.trust`). A what-if accepting `trusted <key>` (or `trusted`: every key) reads the wire's. For a
+     line, safe `-` leaves the line out. Lean core only. -/
 import TensorEngine.Rules.Fields
 
 namespace TensorEngine.Core.Trust
@@ -47,6 +47,8 @@ def opKeys : List Entry :=
   -- leaves the op's gradient flow unknown (`unterm`)
   [⟨"prog", .bound "term witness" (some "-"), "-", fun _ => true⟩,
    ⟨"vt", .bound "term witness" (some "-"), "-", fun _ => true⟩,  -- no carries, no compiled program, no token suffix
+   -- the weights' logits (`defn.rows`) and a ranked input's ranking tensor, read off the producers' terms: structural
+   ⟨"reads", .bound "term witness" none, "-", fun _ => true⟩,
    -- Divisor.forwardTerms and refusedOp refuse split reads, Cert.exactOf and averageScale read none
    trusted "split" (some "1") "0",
    -- a term-less op's output zero: no input fresh or grown-free (Dependence.zeros), no exact scale (Cert.exactOf)
@@ -61,7 +63,7 @@ def opKeys : List Entry :=
    trusted "weightRead" (some "_") "",               -- Spectral.eligible / tokenEligible need `0`
    trusted "familyAxes" (some "-") "",               -- Spectral.Tokens.accept: axis `-` is no fan's, so `covers` fails
    -- structural or two-sided (attainment and the gradient's maximum want opposite values): no safe value
-   trusted "reads" none "-", trusted "budget" none "1", trusted "sends" none "-", trusted "live" none "0",
+   trusted "budget" none "1", trusted "sends" none "-", trusted "live" none "0",
    trusted "ign" none "0", trusted "cut" none "-", trusted "member_values" none "0", trusted "coherent_members" none "0",
    trusted "joint_law" none "0", trusted "chart_mode" none "", trusted "chart_value" none "",
    trusted "chart_slope" none "", trusted "chart_value_outer" none "", trusted "chart_slope_outer" none "",
@@ -117,6 +119,9 @@ def lineKinds : List Entry :=
 
 def family (key : String) : String := s!"trusted {key}"
 
+/-- The what-if family accepting every trusted key's (as `decided` every decision of the engine's Python). -/
+def everyKey : String := "trusted"
+
 def find (entries : List Entry) (key : String) : Option Entry := entries.find? (·.key == key)
 
 /-- The first of `keys` in `entries`' order. -/
@@ -132,7 +137,7 @@ structure Reading where
 
 /-- The wire's value of `e` at `scope` stands: accepted by a what-if or bound there. -/
 def Reading.takes (r : Reading) (scope : String) (e : Entry) : Bool :=
-  r.accepts.contains (family e.key) || r.bound.contains (scope, e.key)
+  r.accepts.contains (family e.key) || r.accepts.contains everyKey || r.bound.contains (scope, e.key)
 
 /-- The value the reading puts in place of the wire's, if any. -/
 def Reading.safe (r : Reading) (scope : String) (e : Entry) : Option String :=

@@ -950,6 +950,7 @@ def _names(text: str) -> tuple[str, ...]:
 
 
 DECIDED = frozenset({"decided"})      # a what-if accepting every decision of the engine's Python
+TRUSTED = frozenset({"trusted"})      # a what-if accepting every Python analysis the core reads (`Core/Trust.lean`)
 
 
 def what_if_head(accept: frozenset) -> str:
