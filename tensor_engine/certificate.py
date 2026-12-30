@@ -316,6 +316,11 @@ def _trainer_fields(d, op, groups, enc):
         obj = d.graph.objectives[op.output]
         fields["adReduction"] = f"{obj.features}:{obj.positions}:{obj.batch}"
     defn = term_for(primitives.of(op), op)
+    # GraphModel.factor at the trace base: a fixed monomial evaluates to one; the
+    # fused literal (including the forward's SDPA scale) is separate. Never default a free factor.
+    if (op.param is None and op.has_factor and not op.is_free_scale and defn is not None
+            and any(isinstance(t, term.Fac) for t in term.walk(defn.out))):
+        fields["adFactor"] = str(Fraction(op.attrs.get("base_factor", 1.0)))
     projection = normalise.parts(defn.out) if defn is not None else None
     if projection:
         *_, floor, clamp = projection

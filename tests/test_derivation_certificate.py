@@ -2647,3 +2647,31 @@ def test_trainer_wire_refuses_runtime_rms_floor_without_execution_dtype():
     assert f" adFloor={Fraction(literal.model[2].eps)}" in other.text
     with pytest.raises(core.CoreError, match="unsupported term"):
         core.ask("adam-compile\n" + other.text)
+
+
+@needs_core
+def test_trainer_wire_binds_the_executed_score_multiplier():
+    """A fixed power doesn't determine the multiplier: use a nondefault SDPA scale."""
+    from torch import nn
+    from torch.nn import functional as F
+
+    class Attend(nn.Module):
+        def forward(self, x):
+            b, t, _ = x.shape
+            z = x.reshape(b, t, -1, 4).transpose(1, 2)
+            y = F.scaled_dot_product_attention(z, z, z, is_causal=True, scale=0.37)
+            return y.transpose(1, 2).reshape(b, t, -1)
+
+    def build(width):
+        return nn.Sequential(nn.Embedding(11, width), Attend(), nn.Linear(width, 11, bias=False))
+
+    trainer = _trainer(build)
+    _, (e,) = _emit_trainer(trainer)
+    score, = [op for op in trainer.traced.graph.ops if "base_factor" in op.attrs]
+    fields, = [dict(p.split("=", 1) for p in line.split()[2:]) for line in e.text.splitlines()
+               if line.startswith("op ") and " adFactor=" in line]
+    assert certificate.untoken(fields["out"]) == score.output.name
+    assert Fraction(fields["adFactor"]) == Fraction(score.attrs["base_factor"]) == Fraction(0.37)
+    certificate.check([e])
+    with pytest.raises(core.CoreError, match="digest"):
+        certificate.check([replace(e, text=e.text.replace(f' adFactor={fields["adFactor"]}', ' adFactor=1'))])

@@ -2189,10 +2189,9 @@ Lean itself, which is noncomputable over ℝ).
 - Proved in Lean (no credit change): `AdamLink` checks valued fixed-head maps and both VJPs
   (`Link.Match.sound`, `compileLinked_sound`, `Linked.trained`), extending real SSA for closed powers
   and masked exponentials. `Plan.dense_forward`, `dense_transpose`, `dense_step` gather rectangular
-  tiles. Concrete `compileBound` needs the score multiplier `adFactor`, not just its exponent.
-- [ ] Traced Adam products: first bind the real trajectory (the emitted sx lacks data and optimizer
-  constants), emit `adFactor` and prove `Plan.Realizes` for the trainer in tile gauge. Joint
-  support for moving gate inputs and cotangents is separate; GIA is not discharged.
+  tiles. `compileBound` reads the digest-bound `adFactor` emitted from the traced score multiplier.
+- [ ] Traced Adam products: bind runtime RMS floors, handle scheduled decay and changing batches,
+  then prove `Plan.Realizes` for the trainer in tile gauge. Joint support is separate; GIA is not discharged.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
   `transformer_adam_limit` (existential; the constants are the IR's frozen-ideal TP limit by
   `transformer_adam_limit_program`): the upper side for the init, lr, residual and score factors, with ε > 0 a
