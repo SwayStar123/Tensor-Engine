@@ -280,7 +280,7 @@ def _run(graph, buffers) -> tuple[list, object]:
     """The tape of one forward of ``graph`` at the witness extents, every parameter redrawn, and its model."""
     extents = sizes(graph)
     small = deepcopy(graph, {id(d): replace(d, base_size=extents[d.name]) for d in graph.dims.values()})
-    seq = next(p for k in range(1, 10 ** 3) if (p := _prime(k)) not in extents.values())    # a prime no dim holds
+    seq = next(n for n in range(3, 10 ** 3) if n not in extents.values())     # positions: an extent no dim holds
     small.counts.position_extents = {key: (seq, scale) for key, (_, scale) in small.counts.position_extents.items()}
     fixed = {name for op in small.ops for name in primitives.of(op).derived_extents(op, lambda d: extents[d.name])}
     model, inputs = executed(small, {n: k for n, k in extents.items() if n not in fixed}, depth=1, seq=seq,

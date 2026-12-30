@@ -3383,8 +3383,15 @@ def test_a_program_with_a_max_is_unbound_and_without_it_binds():
     assert _bound_terms(plant, "prenorm_mlp_stack")["prog"][i] == "its key visibility (a max) is no value"
 
 
+NO_DATA = "not evaluable: an instruction with no value data"
+UNTIED = "a factor leaf the certificate does not bind"
 ZOO_UNBOUND = {     # model -> projection -> {(kind, the core's reason): ops}
     "lookup_mlp": {"vt": {}, "prog": {}},
+    "prenorm_mlp_stack": {"vt": {("stream", "not evaluable: fold"): 1, ("residual", UNTIED): 1},
+                          "prog": {("stream", NO_DATA): 1, ("residual", NO_DATA): 1}},
+    "attention_block": {"vt": {("contract", UNTIED): 1, ("softmax", "not evaluable: masked"): 1},
+                        "prog": {("contract", UNTIED): 1, ("softmax", "its key visibility (a max) is no value"): 1,
+                                 ("reshape", NO_DATA): 1}},
 }
 
 
