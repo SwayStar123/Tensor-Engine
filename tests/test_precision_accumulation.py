@@ -10,9 +10,9 @@ import torch
 from experiments.precision_emulation import recursive_sum
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, PRODUCT_CHANGE_MOMENTS,
-                                       ROUTED_SELECTION, FIXED_ID_LAW, SWAMPING_AT_RMS_VALUES, TRAINED_GAIN_READING,
-                                       UNIFORM_GROWTH, Assumptions)
+from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, DISTINCT_POSITIONS, NORMALIZED_STREAM_TRANSPORT,
+                                       PRODUCT_CHANGE_MOMENTS, ROUTED_SELECTION, FIXED_ID_LAW, SWAMPING_AT_RMS_VALUES,
+                                       TRAINED_GAIN_READING, UNIFORM_GROWTH, Assumptions)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.formats import BF16
 from tensor_engine.frontend import trace
@@ -939,20 +939,22 @@ def _per_sequence_lookups():
 
 
 def test_incomparable_weight_gradient_counts():
-    """A token table read by `copies` broadcast uses per example, its vocab growing: id t's row sums K = B copies /
-    vocab terms (`UNIFORM_GROWTH`), independent in training over batch x P_eff = B (P_eff = 1): K and B are incomparable
-    (copies raise K, vocab lowers it), so the independent count is min(K, B) ray by ray, and the gain
-    max(K - min(K, B) / 2, K / 2) = max(K / 2, K - B / 2) = max(B^1/2 copies^1/2 vocab^-1/2, B^1/2 copies vocab^-1), a
-    trained reading. At init every term is independent: K / 2."""
-    g = Graph(uses=Mono.of(copies=1))
+    """A token table read by `copies` broadcast uses at each of `seq` positions per example, its vocab growing: id t's
+    row sums K = max(B, B copies seq / vocab) terms (`UNIFORM_GROWTH`; a read row at least once per example,
+    `read_share`), independent in training over batch x P_eff = B seq: K and B seq are incomparable (copies raise K,
+    seq raises B seq more), so the independent count is min(K, B seq) ray by ray, and the gain max(K / 2, K - B seq /
+    2) = max(B^1/2, B^1/2 copies^1/2 seq^1/2 vocab^-1/2, B^1/2 copies seq^1/2 vocab^-1), a trained reading. At init
+    every term is independent: K / 2."""
+    g = Graph(uses=Mono.of(copies=1, seq=1), positions=Mono.of(seq=1))
     x = g.linear(g.input("tokens", g.dim("vocab", vocab=1)), g.dim("d", width=1), "embed")
     g.loss(g.linear(x, g.dim("out"), "W_out"))
     op, half = g.tensors["embed"].producer, Fraction(1, 2)
-    count = Mono.of(batch=1, copies=1, vocab=-1)
-    trained = Mono.of(batch=half, copies=half, vocab=-half).max(Mono.of(batch=half, copies=1, vocab=-1))
+    count = Mono.of(batch=1).max(Mono.of(batch=1, copies=1, seq=1, vocab=-1))
+    trained = mono_max([Mono.of(batch=half), Mono.of(batch=half, copies=half, seq=half, vocab=-half),
+                        Mono.of(batch=half, copies=1, seq=half, vocab=-1)])
     (row,) = of(op).accumulations(op, derive(g))
     assert (row.length, row.gain, row.assumes) == (count, trained, (TRAINED_GAIN_READING, UNIFORM_GROWTH))
-    (row,) = of(op).accumulations(op, derive_for(g, ADAM, Assumptions(gradient_scale="init")))
+    (row,) = of(op).accumulations(op, derive(g, Assumptions(gradient_scale="init")))
     assert (row.length, row.gain, row.assumes) == (count, count * half, (UNIFORM_GROWTH,))
 
 
@@ -960,10 +962,11 @@ def test_declared_lengths_and_gains():
     """Hand derivations (n: width, B: batch, G: groups, c: compression; gains at the training gradient scale):
 
     - lookup, id t's row: the output gradients at the positions holding t. A token id holds 1 / vocab of the B x uses
-      positions: K = B (uses, vocab fixed: any law held fixed, `FIXED_ID_LAW`), B seq (uses seq), B / n (vocab n:
-      `UNIFORM_GROWTH`); terms independent
+      positions, a read row at least one per example (`read_share`): K = B (uses, vocab fixed: any law held fixed,
+      `FIXED_ID_LAW`), B seq (uses seq), B (vocab n outgrowing the uses: the floor, on `UNIFORM_GROWTH`); terms
+      independent
       over batch x P_eff >= K: gain K / 2. A position index: once per sequence, K = B whatever seq, independent
-      examples: B^1/2, nothing stated.
+      examples: B^1/2, on `DISTINCT_POSITIONS` where its rows grow with seq.
     - position_reduce over the seq positions of a graph input (no change): K = seq, independent at init
       (`INDEPENDENT_POSITIONS`): seq^1/2.
     - feature_reduce, the mean over n of h = W_in x: h is Theta(1) with a Theta(1) aligned change, so mean = n^-1 (h
@@ -1005,9 +1008,9 @@ def test_declared_lengths_and_gains():
     assert sums("lookup", "pos_embed") == {"row gradient": (b, b * half, ())}
     per_sequence = derived(_per_sequence_lookups())
     assert sums(None, "embed", per_sequence) == {"row gradient": (b + seq, (b + seq) * half, (FIXED_ID_LAW,))}
-    assert sums(None, "pos_embed", per_sequence) == {"row gradient": (b, b * half, ())}
+    assert sums(None, "pos_embed", per_sequence) == {"row gradient": (b, b * half, (DISTINCT_POSITIONS,))}
     growing_vocab = derived(lookup_mlp())
-    assert sums(None, "embed", growing_vocab)["row gradient"] == (b - n, (b - n) * half, (UNIFORM_GROWTH,))
+    assert sums(None, "embed", growing_vocab)["row gradient"] == (b, b * half, (UNIFORM_GROWTH,))
     routed_graph = derived(topk_moe(True))
     assert sums(None, "expert_up", routed_graph)["input gradient"] == (n, n * half, (trained, ALIGNED_MEMBERS) + routed)
     assert sums(None, "gate", routed_graph)["input gradient"] == (Mono(), Mono(), (trained,) + routed)

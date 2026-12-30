@@ -246,9 +246,20 @@ def _broadcast_mean(means):
     return rules.broadcast_mean(Assumptions(broadcast_means=means(op)), op)
 
 
+def _require_logits(zero):
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    p = g.softmax(g.contract(x, x, d, "scores"), "weights")
+    op = g.attend(g.bias(p, "shift", zero_init=zero), x, "read").producer
+    return rules.require_logits(op)
+
+
 W = Mono.of(width=1)
 
 RULES = {
+    "tensor_engine.rules:require_logits": Plant(lambda: _require_logits(False), lambda: _require_logits(True),
+                                               raises=DerivationError, core=True),
     "tensor_engine.rules:coherent_entry": guards(_coherent_entry, (("hidden",),), [(("ghost",),)], DerivationError),
     "tensor_engine.rules:_effective_count": guards(rules._effective_count, (W, Beta("1/2")), [(W, Beta("-1/2"))],
                                                    DerivationError),

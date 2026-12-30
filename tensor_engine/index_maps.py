@@ -17,17 +17,17 @@ import functools
 import weakref
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 
 from . import core, dataflow
+from .assumptions import DISTINCT_POSITIONS, VISIBLE_TOKEN_VARIATION, Stated
 from .checks import Fired
-from .graph import Dim, Graph, Op, Tensor, conv_extent, exact_count
+from .graph import ONE_HOT, POSITION_INDEX, Dim, Graph, Op, Tensor, conv_extent, exact_count
 from .physical_layout import holds_features
 
-if TYPE_CHECKING:
-    from .assumptions import Stated
-
 EVENTUALLY = None           # the floor a transfer runs at for every length large enough (`certified_from`)
+# the lookup encodings whose rows the row analysis reads as differing across positions, on these premises
+PREMISED = {ONE_HOT: VISIBLE_TOKEN_VARIATION, POSITION_INDEX: DISTINCT_POSITIONS}
 
 
 @dataclass(frozen=True)
@@ -796,16 +796,30 @@ def _form(op, decl, spans):
     return "other", RowSupport()
 
 
+def _distinct_positions(graph, t) -> bool:
+    """Whether position index ``t``'s rows can differ at every two uses of an example (`LookupLaw.collision` never, on
+    `DISTINCT_POSITIONS`) for each op reading it."""
+    from .param_geometry import LOOKUP_ENCODINGS, lookup_ids, sequence_uses
+    law = LOOKUP_ENCODINGS[t.encoding]
+    return all((c := law.collision(lookup_ids(t), sequence_uses(op))) is not None and c.exponent is None
+               for op in graph.ops if t in op.inputs)
+
+
 def _flows(graph, declarations, spans, varied):
+    """``varied``: the encodings whose rows are read as differing across positions, on their premise (`PREMISED`)."""
     from .copies import exact_axes
-    from .graph import DENSE, ONE_HOT, POSITION_INDEX
+    from .graph import DENSE
     copies = exact_axes(graph) if any(d.centres is not None for d in declarations.values()) else {}
     rows, uses = {}, {}
     for t in graph.tensors.values():
         if t.producer is None:
-            tokens = "distinct" if varied and any(d.extent != 1 for d in t.dims) else "live"
-            life = {DENSE: "distinct", POSITION_INDEX: "distinct", ONE_HOT: tokens}.get(t.encoding, "unknown")
-            rows[t] = _Rows(life=life)
+            if t.encoding == ONE_HOT:
+                distinct = ONE_HOT in varied and any(d.extent != 1 for d in t.dims)
+            elif t.encoding == POSITION_INDEX:
+                distinct = POSITION_INDEX in varied and _distinct_positions(graph, t)
+            else:
+                distinct = t.encoding == DENSE
+            rows[t] = _Rows(life="distinct" if distinct else "live" if t.encoding in PREMISED else "unknown")
     for op in graph.ops:
         decl = declarations[op.output]
         form, caps = _form(op, decl, spans)
@@ -1018,20 +1032,26 @@ def _reads_at(graph: Graph, cut, floor: int) -> tuple[dict, dict]:
     return _backward(graph, cut, spans, _floors(graph, spans), floor, [])
 
 
-def token_reads(graph: Graph, cut, edges: dict) -> frozenset:
-    """Edges whose placement is lost without the visible-token variation premise."""
-    from .graph import ONE_HOT
+def premised_reads(graph: Graph, cut, edges: dict) -> dict[Stated, frozenset]:
+    """Per premise an encoding's differing rows rest on (`PREMISED`), the edges whose placement is lost without it; an
+    edge lost only without all of them (a sum's rows differ where any summand's do) rests on each."""
     from .primitives import of
-    if not core.available() or not any(t.encoding == ONE_HOT for t in graph.tensors.values()):
-        return frozenset()
-    if not any(of(op).index_map(op).mask is not None for op in graph.ops):
-        return frozenset()
+    encodings = sorted({t.encoding for t in graph.tensors.values()} & PREMISED.keys())
+    if not core.available() or not encodings or not any(of(op).index_map(op).mask is not None for op in graph.ops):
+        return {}
     spans = _spans(graph)
-    _, without = _backward(graph, cut, spans, _floors(graph, spans), EVENTUALLY, [], varied=False)
-    return frozenset(k for k, r in edges.items() if r.some and not without[k].some)
+
+    def lost(varied: frozenset) -> frozenset:
+        _, without = _backward(graph, cut, spans, _floors(graph, spans), EVENTUALLY, [], varied=varied)
+        return frozenset(k for k, r in edges.items() if r.some and not without[k].some)
+    alone = {encoding: lost(frozenset(PREMISED) - {encoding}) for encoding in encodings}
+    jointly = lost(frozenset()) - frozenset().union(*alone.values()) if len(encodings) > 1 else frozenset()
+    found = {PREMISED[encoding]: edges | jointly for encoding, edges in alone.items()}
+    return {premise: edges for premise, edges in found.items() if edges}
 
 
-def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list, varied=True) -> tuple[dict, dict]:
+def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list,
+              varied: frozenset = frozenset(PREMISED)) -> tuple[dict, dict]:
     from .primitives import of
     declarations = {op.output: of(op).index_map(op) for op in graph.ops}
     track = core.available() and any(d.mask is not None for d in declarations.values())
@@ -1079,4 +1099,5 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
         return found
     seeds = {t: seed(t) for t in graph.loss_inputs}
     name = "eventually" if at is EVENTUALLY else f"from {at}"
-    return dataflow.backward(graph, f"index reads {name} varied={varied}", seeds, pull, join, NONE, cut)
+    return dataflow.backward(graph, f"index reads {name} varied={','.join(sorted(varied))}", seeds, pull, join, NONE,
+                             cut)

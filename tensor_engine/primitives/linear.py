@@ -14,6 +14,7 @@ from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, lookup_ids, sequence_uses)
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..rulelang import semantics
+from ..rulelang.vocabulary import read_share
 from ..defn import matrix, structure, term
 # the linear rule set's parts, bound here so the generated Lean names them (`rulelang.lean.named_parts`)
 from ..defn.matrix import (
@@ -569,14 +570,14 @@ def lookup_law(op) -> LookupLaw:
 
 def _row_gradient(op, d) -> Accumulation:
     """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
-    holding t (the other positions add exact zeros): `weight_gradient` over the share of an example's uses one id
-    holds (`param_geometry.LookupLaw`)."""
+    holding t (the other positions add exact zeros): `weight_gradient` over the share of an example's uses a read
+    row's id holds (`rulelang.vocabulary.read_share`)."""
     from .route import selects_every_member       # cycle: route imports this module
     if "support_over" in op.attrs and not selects_every_member(op):
         raise DerivationError(
             f"{op.output.name}: a routed lookup's row gradient needs the routing's dependence on the looked-up id "
             "(independent of it: the id's share times k / N; the router reading the id's own embedding: all or none "
             "of the id's positions), which the graph structure does not give")
-    law = lookup_law(op)
-    s = weight_gradient(op, d, use_positions(op, d.graph), law.share(lookup_ids(op.inputs[0]), sequence_uses(op)))
-    return replace(s, what="row gradient", assumes=s.assumes + law.stated(lookup_ids(op.inputs[0])))
+    s = weight_gradient(op, d, use_positions(op, d.graph), read_share(op))
+    stated = lookup_law(op).stated(lookup_ids(op.inputs[0]), sequence_uses(op))
+    return replace(s, what="row gradient", assumes=s.assumes + stated)

@@ -1,4 +1,10 @@
 # Done
+- **Train flakes: derivation determinism (2026-12-29).** The replica derivations match their goldens across hash
+  seeds 1-5, torch threads 1-3, a parallel Lean build's load and prior derivations in the process; no budget in a
+  derivation reads wall time or load. Fixed: the Lean dump tests ran `lake env lean` on `PrimCheck.Parse` (and the other
+  libraries' axiom checks) without building them, reading whatever another worker had built (`lean_runner.lean_file`
+  now builds a file's project imports); a cached claim reading (`claims.core._reading`) charged a `search_budget` no
+  steps, so a budget's outcome depended on the process' cache (now `exponents.metered`).
 - **`param_geometry` read once per graph state (2026-12-25).** `parameterize` re-read it outside any memo scope. Kept on the
   graph, keyed on its whole state, logs replayed. Golden shards identical; DeepSeek-V4.1 1052 → 684 s, Kimi-K3 174 → 117 s (4-core VM).
 - **Train landing time (2026-12-27).** Train D0 spent 5 h after its 4:44 run re-running master files and scanning

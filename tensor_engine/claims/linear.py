@@ -175,8 +175,9 @@ LINEAR_LOOKUP_ROWS = Claim(
                "Deterministic except which bound the share obeys: c_t / U <= 1 for any id law, so a fixed V gives "
                "the exponent of max(1/V, 1/U) whatever the law (FIXED_ID_LAW holds its constants); where V grows, a "
                "token id's c_t / U <= C max(1/V, 1/U) is the stated UNIFORM_GROWTH (Zipf ids with s >= 1 break it; "
-               "at U ~ V the largest row carries a log factor, balls into bins); a position index's share is 1/U by "
-               "the injective case."),
+               "at U ~ V the largest row carries a log factor, balls into bins); a position index reads 1 where V or U "
+               "is fixed (c_t / U <= 1 whatever the layout, at least 1/V by the counts' sum) and, where both grow, 1/U "
+               "by the injective case on the stated DISTINCT_POSITIONS, refused where U outgrows V."),
     terms=((("share", F(1)),), (("uses", F(-1)),)),
     counts=("uses",),
     terms_kind="alternatives",

@@ -16,6 +16,7 @@ from ..errors import DerivationError
 from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
+from ..overlap import row_logits
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
                         Scale, averaged_product_delta, claim, common_part, init_under, trained_common)
 from . import softmax
@@ -126,11 +127,10 @@ class Attend(Primitive):
         # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values (and, over a fixed count, the input they
         # share), averaged over the keys. Weights and values of one input meet across the keys through its Gram:
         # o = mean(v) + Cov_s(z_s, v_s) + ..., read coherent, attained at Theta(1) scores (at n^-1/2 scores, along seq
-        # tied to width, T = 64..1024, o / W_v measured slope -0.37, not 0; flat along seq at a fixed width); weights of
-        # no derived logits are read at their own scale
+        # tied to width, T = 64..1024, o / W_v measured slope -0.37, not 0; flat along seq at a fixed width)
         keys = op.attrs["keys"]
         return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),),
-                          logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True, means=(1,))
+                          logits=row_logits(op.inputs[0]), across_moment=True, means=(1,))
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])

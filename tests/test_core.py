@@ -33,7 +33,7 @@ from tensor_engine.sde import Exposure, TrainingScale, Undetermined, schedule
 from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
-from tests.lean_runner import FORMAL, lake, requires_lean
+from tests.lean_runner import FORMAL, lean_file, requires_lean
 
 STANDARD = {"propext", "Classical.choice", "Quot.sound"}
 
@@ -43,7 +43,7 @@ def test_soundness_rests_on_the_standard_axioms_only():
     printed = {}
     for name in ("Axioms", "CertAxioms"):
         module = FORMAL / "TensorEngine" / "Proofs" / "Core" / f"{name}.lean"
-        done = lake("env", "lean", str(module.relative_to(FORMAL)))
+        done = lean_file(module)
         assert done.returncode == 0, done.stdout + done.stderr
         own = dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]", done.stdout))
         own |= dict.fromkeys(re.findall(r"'([^']+)' does not depend on any axioms", done.stdout), "")

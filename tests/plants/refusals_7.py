@@ -649,6 +649,8 @@ def _step_count(step_batch: Fraction):
 
 
 PARAM_GEOMETRY = {
+    "tensor_engine.param_geometry:_position_share": guards(PG._position_share, (SEQ, SEQ), [(WIDE, SEQ)],
+                                                           DerivationError),
     "tensor_engine.param_geometry:ParamGeometry._lookup_rows": guards(
         lambda uses: PG.ParamGeometry(VOCAB, ONE, lookup_only=True, uses=uses)._lookup_rows, (VOCAB,), [(SEQ,)],
         DerivationError),

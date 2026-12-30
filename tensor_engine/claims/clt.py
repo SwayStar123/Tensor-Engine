@@ -738,8 +738,8 @@ LAYERED_GRAM_STATISTIC_JOINT_CLT = Claim(
 
 MLP_GRAM_STATISTIC_JOINT_CLT = Claim(
     name="mlp_gram_statistic_joint_clt",
-    used_by=("validation (tests/test_claims_clt.py): the executed GraphModel MLP's two-input Gram and next-layer "
-             "statistic covariances against this recursion; no engine rule or sampler computes from it"),
+    used_by=("the layered Gram evaluator (tests/test_claims_clt.py) computes this recursion; no engine rule or "
+             "sampler computes from it"),
     statement=("The actual multi-input Gaussian MLP is the layered program with phi_l,a(u)=phi(u_a). For linearly "
                "independent inputs (positive definite input Gram, so k<=d0), sigma!=0 and a continuous, nonconstant, "
                "polynomial-growth phi, every kernel K_l is positive definite, so for continuous polynomial-growth "
@@ -810,9 +810,8 @@ LAYERED_GRAM_STATISTIC_JOINT_CLT_SMOOTH = Claim(
 
 MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH = Claim(
     name="mlp_gram_statistic_joint_clt_smooth",
-    used_by=("validation (tests/test_claims_clt.py): the executed GraphModel MLP on collinear and on repeated inputs "
-             "(singular kernels; for repeated inputs at every layer, with V != 0) against this recursion; no engine "
-             "rule or sampler computes from it"),
+    used_by=("the Hessian-slope evaluator (tests/test_claims_clt.py) computes this recursion on singular kernels; "
+             "no engine rule or sampler computes from it"),
     statement=("The executed multi-input Gaussian MLP with a C^2 activation (phi, phi', phi'' polynomially bounded) "
                "and C^2 tests: the Gram of post_l over any k inputs (k > d0, collinear or repeated allowed) and the "
                "tests of the layer-(l+1) preactivations converge jointly, for every sigma, with the Hessian-slope "
@@ -840,8 +839,8 @@ MLP_GRAM_STATISTIC_JOINT_CLT_SMOOTH = Claim(
 
 NETSOR_CLT = Claim(
     name="netsor_clt",
-    used_by=("validation (tests/test_claims_clt.py): the executed GraphModel tanh residual stack, a used-once NETSOR "
-             "program whose layers read all previous G-vars; no engine rule or sampler computes from it"),
+    used_by=("the NETSOR evaluator (tests/test_claims_clt.py) computes these history statistics; no engine rule or "
+             "sampler computes from it"),
     statement=("History statistics. For a NETSOR program in which every matrix is used once and instruction m "
                "multiplies a fresh Gaussian matrix (factor sigma_m/sqrt(n)) by phi_m of all previous G-vars "
                "(Limits.gvars; the residual stack h_l = h_(l-1) + W_l phi(h_(l-1)) is of this form in law), with "

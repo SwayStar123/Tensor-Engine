@@ -7,9 +7,9 @@ import pytest
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.errors import DerivationError
-from tensor_engine.assumptions import FIXED_ID_LAW, UNIFORM_GROWTH
+from tensor_engine.assumptions import DISTINCT_POSITIONS, FIXED_ID_LAW, UNIFORM_GROWTH
 from tensor_engine.capture import Law
-from tensor_engine.graph import Graph
+from tensor_engine.graph import POSITION_INDEX, Graph
 from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import fixed_fan_in, param_geometry
@@ -139,6 +139,75 @@ def test_rows_read_growing_by_ray_are_refused_and_derived_ray_by_ray(rates):
     ids, uses = param_geometry(graph)["embed"].fan_in, param_geometry(graph)["embed"].uses_per_example
     assert param_geometry(along)["embed"].read_fan_in == Mono.of(t=min(ids.at(rates), uses.at(rates)))
     _rules(along, MUON)
+
+
+def _position_table(rows: Mono, uses: Mono = Mono.of(seq=1), encoding: str = POSITION_INDEX) -> Graph:
+    """A lookup table over ``rows`` read at ``uses`` positions per example."""
+    g = Graph(seq=uses, uses=uses)
+    d = g.dim("d", width=1)
+    table = g.linear(g.input("ids", g.dim("ctx", base_size=8, **dict(rows.powers)), encoding=encoding), d, "table")
+    g.loss(g.linear(g.act(table, "relu", name="h"), g.dim("out", base_size=8), "head"), CROSS_ENTROPY)
+    return g
+
+
+def _measured_share(rows: int, uses: int):
+    """The largest row's mean-loss table gradient over one use's output gradient, all equal (`LINEAR_LOOKUP_ROWS`), the
+    ids spread cyclically over the rows (the most even layout: any other's largest share is at least it)."""
+    import torch
+    table = torch.zeros(rows, 4, requires_grad=True)
+    g = torch.randn(4)
+    (torch.nn.functional.embedding(torch.arange(uses) % rows, table) @ g).mean().backward()
+    return float(table.grad.norm(dim=1).max() / g.norm())
+
+
+def test_a_position_tables_row_share_is_theta_one_unless_rows_and_uses_grow():
+    """A row's share of an example's uses is at least 1 / rows (the counts sum to the uses): a fixed table read at a
+    growing number of positions keeps a Theta(1) share, measured on torch's table gradient (not 1 / uses), and derives
+    the rule of a fixed token table there, with no premise. A table growing with the positions reads 1 / uses on
+    `DISTINCT_POSITIONS`; uses outgrowing growing rows are refused."""
+    from tensor_engine.rulelang.vocabulary import read_share
+    use = lambda g: next(op for op in g.ops if op.param is not None and op.param.name == "table")
+    assert [_measured_share(8, u) for u in (16, 32, 64, 128)] == pytest.approx([1 / 8] * 4)
+    assert read_share(use(_position_table(ONE))) == ONE
+    plain = lambda r: replace(r, role=None, assumes=(), capture=None, deduplicated=())
+    positions, tokens = (_rules(_position_table(ONE, encoding=e), SGD)[1]["table"] for e in (POSITION_INDEX, "one_hot"))
+    assert plain(positions) == plain(tokens) and DISTINCT_POSITIONS not in positions.assumes
+    growing = _position_table(Mono.of(seq=1))
+    assert read_share(use(growing)) == Mono.of(seq=-1)
+    assert DISTINCT_POSITIONS in _rules(growing, SGD)[1]["table"].assumes
+    with pytest.raises(DerivationError, match="not within its n rows: positions repeat"):
+        read_share(use(_position_table(Mono.of(width=1))))
+
+
+def _summed_attention(rows: Mono) -> Graph:
+    """Token and position embeddings summed, normed and read by one attention, every axis on the width: the vocabulary,
+    the uses per example and the keys grow; the position table has ``rows``."""
+    g = Graph(seq=n, uses=n)
+    vocab, d = g.dim("vocab", width=1), g.dim("d", width=1)
+    heads, head = g.dim("heads", width=1), g.dim("head", base_size=8)
+    positions = g.input("positions", g.dim("ctx", base_size=8, **dict(rows.powers)), encoding=POSITION_INDEX)
+    h = g.add(g.linear(g.input("tokens", vocab), d, "wte"), g.linear(positions, d, "wpe"), "embed")
+    a = g.norm(h, "ln")
+    q, k, v = (g.linear(a, (heads, head), f"W_{c}") for c in "qkv")
+    scores = g.contract(q, k, over=head, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
+    g.loss(g.linear(g.norm(g.add(h, g.linear(o, d, "W_o"), "res"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+def test_attention_over_a_fixed_position_table_reads_its_repeated_rows():
+    """Uses outgrowing a fixed position table repeat its rows (`LookupLaw.collision` Theta(1), no premise): the core
+    reads the summed lookups' Gram as Theta(1) (P36), not the tokens' 1 / vocabulary. A table growing with the uses
+    never collides on `DISTINCT_POSITIONS`, which the read of max(1 / vocabulary, 1 / width) rests on with the tokens'
+    `UNIFORM_GROWTH`; the derivation states both at the average."""
+    from tensor_engine.overlap import decide, premises
+    fixed, grown = _summed_attention(ONE), _summed_attention(n)
+    assert decide(fixed, frozenset())["attn"] == (ONE, ONE) and premises(fixed, frozenset()) == {}
+    assert decide(grown, frozenset())["attn"] == (Mono.of(width="-1/2"), -n)
+    assert set(premises(grown, frozenset())["attn"]) == {DISTINCT_POSITIONS, UNIFORM_GROWTH}
+    d = derive_for(grown, ADAM)
+    assert d.assumptions.across_overlaps == (("attn", Mono.of(width="-1/2")),)
+    assert {s.name for s in d.stated if s.at == ("attn",)} >= {DISTINCT_POSITIONS.name, UNIFORM_GROWTH.name}
 
 
 @pytest.mark.usefixtures("one_thread")

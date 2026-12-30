@@ -8,8 +8,7 @@ The batch-1 case is `adam_limit.py`.
 The network is the MLP of `adam_limit.py` with an input layer of fixed fan-in d, x -> <v, act(W act(U x)/sqrt(n))>_n
 (readout multiplier 1/n, U : n x d), trained on a fixed batch x_0, ..., x_(B-1) by the shipped Adam with the muP
 learning rates / epsilons of this gauge (U, v: lr eta, eps eps0/n; W: lr eta/sqrt(n), eps eps0/(n sqrt(n))) on the
-batch-mean loss; tests/test_claims_adam_batch.py checks that the program is the shipped optimizer's run, that this is
-the engine's muP Adam rule set in another gauge and validates the limit numerically.
+batch-mean loss; tests/test_claims_adam_batch.py checks that this is the engine's muP Adam rule set in another gauge.
 """
 from __future__ import annotations
 
@@ -153,11 +152,11 @@ ADAM_BATCH_PW_LIMIT = Claim(
 
 ADAM_BATCH_LIMIT = Claim(
     name="adam_batch_limit",
-    used_by=("validation (tests/test_claims_adam_batch.py): the infinite-width limit of T executed μP Adam steps "
+    used_by=("no engine rule reads it: the infinite-width limit of T executed μP Adam steps "
              "(entrywise, with ε, batch-mean gradient) of an MLP with an n x n hidden matrix on a batch of B > 1 "
              "inputs exists and is the ideal NETSOR⊤+ program's limit (Tensor Programs IVb): under the engine's μP Adam "
              "rules the training dynamics of a hidden matrix trained by Adam on a batch have a finite, width-independent "
-             "limit (O(1)); that the limit moves (Θ(1) feature learning) is checked numerically, not proved; it is the instance of "
+             "limit (O(1)); that the limit moves (Θ(1) feature learning) is not proved; it is the instance of "
              "`adam_batch_pw_limit` with e = `fnE act' (var 0)`"),
     statement=(_NET + " Hypotheses: act, act', ℓ'_b (b < B) Lipschitz; act' bounded; 0 < β₂ < 1; ε > 0 "
                "(`AdamBatch.RegA`). act need not be bounded (e.g. act' bounded and Lipschitz, as for SiLU or GELU). "
@@ -229,8 +228,7 @@ ADAM_BATCH_RELU_LIMIT_DISJOINT = Claim(
     name="adam_batch_relu_limit_disjoint",
     used_by=("executed batch Adam on relu MLPs under the engine's μP rules has a finite, width-independent limit "
              "equal to the frozen ideal program's (Tensor Programs IVb) for nonzero inputs with disjoint supports "
-             "(validation: tests/test_claims_adam_batch.py checks that the executed outputs concentrate and approach "
-             "the frozen program's Monte Carlo limit)"),
+             "(no engine rule reads it)"),
     statement=(_RELU_NET + " " + _RELU_DISJ + " Conclusion and scope as `adam_batch_pw_limit`; proof: "
                "`adam_batch_relu_null_top` and `adam_batch_relu_limit`. From iid N(0, 1) weights: "
                "`adam_batch_relu_network_law`."),

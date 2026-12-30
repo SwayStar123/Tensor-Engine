@@ -626,7 +626,7 @@ ENCODINGS: dict[str, Encoding] = {
     ONE_HOT: Encoding(lambda tokens, size: F.one_hot(tokens, size).to(torch.get_default_dtype()),
                       lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho),
                       from_ids=True, identical_across=lambda size, seq_len: 1.0 / size, ids=_one_hot_ids),
-    # different positions never share an index
+    # the executed ids are arange(seq_len) (`_position_ids`, refused past the rows): different positions never share one
     POSITION_INDEX: Encoding(_position_ids, lambda size, input_rho: (1.0, 0.0),
                              identical_across=lambda size, seq_len: 1.0 / min(seq_len, size),
                              indices=lambda seq_len: seq_len),

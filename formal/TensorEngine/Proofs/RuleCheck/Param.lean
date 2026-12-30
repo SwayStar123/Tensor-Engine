@@ -83,10 +83,11 @@ theorem param_activation_linear_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
     example (use u: one-hot input at `ids N u`, output gradient `dy N u`, fused factor `fk N`). Still assumed: each
     use's output gradient within `qg` (`hdy`), the factor within `kk` (`hfk`), the one-hot input's nonzero entry 1
     within `qx` (`hx1`: the engine reads graph inputs at O(1) entries; a one-hot read at its RMS V^(-1/2) would
-    violate it), and the id law (`hshare`: the row's share c_t / U within `qs`: any id law at a fixed V,
-    UNIFORM_GROWTH where V grows;
-    `param_activation_lookup_injective_sound` derives it for a position index). The executed lookup has no prefix: the
-    rule's prefix factor n² qm + n is at least one (its exponent `hv` is nonnegative). -/
+    violate it), and the id law (`hshare`: the row's squared share (c_t / U)² within K `qs`, `qs` the square of
+    `read_share`'s max(share, 1 / U): a token id's on FIXED_ID_LAW at a fixed V, UNIFORM_GROWTH where V grows; a
+    position index's c_t / U ≤ 1 where V or U is fixed and, where both grow, `param_activation_lookup_injective_sound`
+    from injective ids, the stated DISTINCT_POSITIONS). The executed lookup has no prefix: the rule's prefix factor
+    n² qm + n is at least one (its exponent `hv` is nonnegative). -/
 theorem param_activation_lookup_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
     (hk : op.kind = "linear" ∨ op.kind = "grouped")
     (hsel : op.selects = true) (a : Assumptions) (x k g : Exp) (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects)
@@ -129,8 +130,8 @@ theorem param_activation_lookup_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
     _ ≤ K * (qg N * qx N * kk N * qs N) * (n N ^ 2 * qm N + n N) := le_mul_of_one_le_right hb0 hf
     _ = _ := by ring
 
-/-- `param_activation_lookup_sound` for injective ids (a position index within an example): `hshare` is derived
-    from claims.LINEAR_LOOKUP_ROWS (c_t / U ≤ 1 / U) with qs = 1 / U², K = 1. -/
+/-- `param_activation_lookup_sound` for injective ids (a position index within an example, DISTINCT_POSITIONS):
+    `hshare` is derived from claims.LINEAR_LOOKUP_ROWS (c_t / U ≤ 1 / U) with qs = 1 / U², K = 1. -/
 theorem param_activation_lookup_injective_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo)
     (hk : op.kind = "linear" ∨ op.kind = "grouped")
     (hsel : op.selects = true) (a : Assumptions) (x k g : Exp) (xr : List Exp) (s : Effects) (m : Exp) (s' : Effects)
