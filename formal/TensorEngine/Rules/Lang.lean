@@ -195,7 +195,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .stackDepth => pure env.op.stackDepth.toList
   | .rowsSize => do return [← need env.op.rows "attrs[rows].size"]
   | .copyAxisSize => do return [← need env.op.copyAxisSize "attrs[copy_axis].size"]
-  | .targetsSize => pure [env.op.targets.getD Exp.one]
+  | .targetsSize => do return [← need env.op.targets "attrs[targets]"]
   | .readShare => pure env.op.readShare.toList
   | .coherentSize => pure [coherentSizeOf env.op env.ctx.assumptions]
   | .hiddenDiagonal => pure env.op.hiddenDiagonal.toList
@@ -303,8 +303,19 @@ def combinations : List (String × List Exp) → List (List (String × Exp))
   | (_, []) :: rest => combinations rest
   | (name, ts) :: rest => ts.flatMap fun t => (combinations rest).map ((name, t) :: ·)
 
+/-- `rulelang._claim_combinations`' refusal: an argument of several terms that `c` reads negatively (term by term is
+    then no max). -/
+@[simp] def refuseNegated (c : Claim) : List (String × List Exp) → RuleM Unit
+  | [] => pure ()
+  | (name, _ :: _ :: _) :: rest =>
+    if c.terms.any (·.any fun (n, k) => n == name && decide (k < 0)) then
+      throw s!"claim {c.name}: argument {name} has several terms and a negative coefficient"
+    else refuseNegated c rest
+  | _ :: rest => refuseNegated c rest
+
 /-- A claim's terms for every combination of its arguments' terms (`rulelang._claim`). -/
-def claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) : RuleM (List Exp) :=
+def claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) : RuleM (List Exp) := do
+  refuseNegated c args
   (combinations args).foldlM (init := []) fun acc env => do
     let ts ← if present then c.present (env.map fun (n, v) => (n, some v)) else c.exponent env
     return acc ++ ts
@@ -323,7 +334,8 @@ def presentEach (c : Claim) (inputs : List (String × Option Exp)) : Nat → Lis
 
 /-- `semantics._components` of a present claim: for every combination of its arguments' terms (first argument
     outermost), each claim term's index and its value if its inputs are all present. -/
-def claimComponents (c : Claim) (args : List (String × List Exp)) : RuleM (List (Nat × List Exp)) :=
+def claimComponents (c : Claim) (args : List (String × List Exp)) : RuleM (List (Nat × List Exp)) := do
+  refuseNegated c args
   (combinations args).foldlM (init := []) fun acc env => do
     return acc ++ (← presentEach c (env.map fun (n, v) => (n, some v)) 0 c.terms)
 
@@ -338,6 +350,11 @@ def Env.atExact (env : Env) : Env :=
     whole; any other rank argument is a cap. -/
 def Expr.readsRank : Expr → Bool
   | .var .rank => true
+  | _ => false
+
+/-- A `regime`'s operand when it is the parameter's (`rulelang.lean.PARAM_OPERAND`; an input's is `input` or `item`). -/
+def Expr.readsParam : Expr → Bool
+  | .orElse (.var .sigma) (.var .grown) => true
   | _ => false
 
 mutual
@@ -413,8 +430,11 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     return []
   | .fail what => throw s!"refused: {what}"
   | .regime operand gain saturates _ => do
-    let x ← oneTerm (← eval env operand)
+    let xs ← eval env operand
     let g ← oneTerm (← eval env gain)
+    -- no init, accumulated value or live update to constrain (`semantics._eval_Regime`)
+    if operand.readsParam && xs.isEmpty && (!saturates || (env.p.bind (·.mu)).isNone) then return []
+    let x ← oneTerm xs
     if saturates then requireLe (x.add g) Exp.one
     return []
   | .emit channel e => do emitAll channel (← eval env e); return []

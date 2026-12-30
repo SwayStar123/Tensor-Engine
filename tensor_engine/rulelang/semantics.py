@@ -114,9 +114,6 @@ def _components(e: Expr, env) -> list[tuple[int, list]]:
     if isinstance(e, Cat):
         return [(i, evaluate(part, env)) for i, part in enumerate(e.parts)]
     c, combos = _claim_combinations(e, env)
-    if c.counts:
-        raise ValueError(f"claim {c.name}: an Acting reads each term as a single-term claim, which would drop its "
-                         "crossovers (it declares counts)")
     return [(i, rules._present_terms(c, (i,), **combo)) for combo in combos for i in range(len(c.terms))]
 
 
@@ -367,7 +364,8 @@ class _InputNames:
 
 
 def _eval_Fail(node, env) -> list:
-    named = {name: _one(evaluate(e, env), f"fail argument {name}") for name, e in node.args}
+    with unrecorded():
+        named = {name: _one(evaluate(e, env), f"fail argument {name}") for name, e in node.args}
     raise DerivationError(node.what.format(kind=env.op.kind, name=env.op.output.name, inputs=_InputNames(env.op),
                                            **named))
 
@@ -416,7 +414,7 @@ def _eval_Do(node, env) -> list:
 
 @contextlib.contextmanager
 def unrecorded():
-    """Evaluation of what Lean does not read (`walk(lean=True)`): its branches are not the model's."""
+    """An evaluation outside the model's (`walk(lean=True)`, or a re-read of a rule): its branches are not recorded."""
     saved = _recording[:]
     _recording.clear()
     try:
@@ -430,8 +428,7 @@ def _eval_Under(node, env) -> list:
         return evaluate(node.e, env)
     count = None
     if node.over is not None:
-        with unrecorded():
-            count = _one(evaluate(node.over, env), "summed count")
+        count = _one(evaluate(node.over, env), "summed count")
     read_under(*node.stated, over=count)
     return evaluate(node.e, env)
 
@@ -449,9 +446,8 @@ def _eval_UpdateGains(node, env) -> list:
 def _eval_OnTestedInput(node, env) -> list:
     tied = env.ctx is not None and env.ctx.channel == rules.Channel.DEVIATION and env.ctx.tied   # set on copy runs only
     if node.fan_in is not None:
-        with unrecorded():
-            fan_in = _one(evaluate(node.fan_in, env), "fan_in")
-            positions = ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")
+        fan_in = _one(evaluate(node.fan_in, env), "fan_in")
+        positions = ONE if node.positions is None else _one(evaluate(node.positions, env), "positions")
         routed = node.routed is not None and holds(node.routed, env)
         read_under(*rules.tested_use_stated(rules.param_structure(env.op, env.a), positions, fan_in, routed, tied))
         return evaluate(node.e, env)

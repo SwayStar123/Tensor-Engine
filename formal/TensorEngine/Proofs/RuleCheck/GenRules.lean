@@ -105,12 +105,34 @@ theorem combinations_opts : ∀ args : List (String × Option Exp),
   | (n, none) :: rest => by simp [combinations, combinations_opts rest]
   | (n, some x) :: rest => by simp [combinations, combinations_opts rest]
 
+theorem refuseNegated_opts (c : Claim) : ∀ args : List (String × Option Exp),
+    refuseNegated c (args.map fun a => (a.1, a.2.toList)) = pure ()
+  | [] => rfl
+  | (_, none) :: rest | (_, some _) :: rest => by simp [refuseNegated_opts c rest]
+
+/-- `refuseNegated`'s test of a unit coefficient, which `simp` leaves undecided on `Rat`. -/
+@[simp] theorem not_one_lt_zero_rat : ¬ (1 : Rat) < 0 := by decide
+
+/-- A claim without a negative coefficient refuses no argument. -/
+theorem refuseNegated_nonneg (c : Claim) (h : (c.terms.all (·.all fun t => !decide (t.2 < 0))) = true) :
+    ∀ args : List (String × List Exp), refuseNegated c args = pure ()
+  | [] => rfl
+  | (_, []) :: rest | (_, [_]) :: rest => by simp [refuseNegated_nonneg c h rest]
+  | (name, _ :: _ :: _) :: rest => by
+    have : (c.terms.any (·.any fun (n, k) => n == name && decide (k < 0))) = false := by
+      simp only [List.all_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at h
+      rw [List.any_eq_false]
+      intro t ht
+      simp only [List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq, not_exists, not_and]
+      exact fun p hp _ => h t ht p hp
+    simp [this, refuseNegated_nonneg c h rest]
+
 /-- A `present` claim on arguments each absent or one term is the claim's `present` on them: the per-op theorems
     state a generated rule's claim this way (`rw [← claimTerms_opts]`, then unfold both sides). -/
 theorem claimTerms_opts (c : Claim) (args : List (String × Option Exp)) :
     claimTerms c (args.map fun a => (a.1, a.2.toList)) true = c.present args := by
-  rw [claimTerms, combinations_opts]
-  simp only [List.foldlM_cons, List.foldlM_nil, ite_true, List.nil_append, bind_pure]
+  rw [claimTerms, refuseNegated_opts, combinations_opts]
+  simp only [pure_bind, List.foldlM_cons, List.foldlM_nil, ite_true, List.nil_append, bind_pure]
   have h := filterMap_some_pairs (args.filterMap fun a => a.2.map fun x => (a.1, x))
   unfold Claim.present
   simp only [h]

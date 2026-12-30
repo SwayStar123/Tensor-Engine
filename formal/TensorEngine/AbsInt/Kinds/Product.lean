@@ -39,7 +39,7 @@ theorem mul_rule_val (hk : op.kind = "mul") (hng : pretrainedShape p = false)
     the one term 0. -/
 theorem sumGains_sub_self (o : Exp) : sumGains (o.sub o) "independent" = pure [Exp.one] := by
   rw [show o.sub o = Exp.one by simp [Exp.sub, Exp.combine, Exp.build, Exp.one]]
-  exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
+  exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
 
 /-- The rule's output exponent for `contract` on its coherent branch (same inputs, or init-coherent along every
     contracted dim: claims.CONTRACT_SELF_DIAGONAL): the inputs' sum, the contracted size and the factor. -/
