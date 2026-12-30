@@ -59,6 +59,7 @@ structure Ray where
   negative : Bool := false
   reduced : Bool := false
   profile : List Bool := []
+  block : Bool := false
   deriving DecidableEq
 
 abbrev Origin := List Ray
@@ -74,7 +75,8 @@ def multiply (x y : Ray) : Ray :=
   let keys := (x.powers.map Prod.fst ++ y.powers.map Prod.fst).eraseDups.mergeSort
   -- Both factors are located on the product axes before distributing.
   let axes := x.profile.zipWith (· || ·) y.profile
-  ⟨keys.map fun k => (k, power x k + power y k), x.negative != y.negative, x.reduced || y.reduced, axes⟩
+  ⟨keys.map fun k => (k, power x k + power y k), x.negative != y.negative, x.reduced || y.reduced,
+    axes, x.block || y.block⟩
 
 def product (x y : Origin) := (x.flatMap fun a => y.map (multiply a)).eraseDups
 
@@ -96,6 +98,10 @@ def reduce (k : Nat) (x : Origin) (deps : List Nat) :=
     separation of the actual pair. Unknown alignment may cost a refusal. -/
 abbrev Choices := List Origin
 
+def joined (parts : List Choices) (deps : List Nat) : Choices :=
+  let mark := fun (x : Origin) => x.map fun a => { a with block := a.block || !deps.isEmpty }
+  (parts.flatten.map mark).eraseDups
+
 def combine (xs ys : Choices) (f : Origin → Origin → Option Origin) : Option Choices := do
   let pairs := xs.flatMap fun x => ys.map (f x)
   return (← pairs.mapM id).eraseDups
@@ -112,6 +118,11 @@ def opposes (a b : Ray) :=
 def route (x y : Origin) (left right : List Bool) : Option Origin :=
   let rays := (located x left ++ located y right).eraseDups
   if rays.any Ray.reduced && rays.all (fun a => rays.any (opposes a)) then none else some rays
+
+/-- Whole-axis variation does not separate rays on a proper block. In
+    that case route on the signed sources alone, for both operands. -/
+def aligned (x y : Origin) (l r : List Bool) :=
+  if x.any Ray.block || y.any Ray.block then route x y [] [] else route x y l r
 
 /-- Witness for a lost copy certificate: a newly live parameter whose
     gradient must have passed through this edge. A fork loses the witness. -/

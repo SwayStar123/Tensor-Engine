@@ -273,6 +273,8 @@ def _profiles(op, nodes, copies):
     for t in nodes:
         if isinstance(t, term.Red) and t.how in ("mean", "sum") and t.over:
             groups[t] = [(t.arg, t.over)]
+        elif isinstance(t, term.Move) and isinstance(t.ix, term.Cat):
+            groups[t] = [(t, _axes((t.ix.out,)))]
         elif isinstance(t, term.Co) and t.fn in ("add", "sub", "mul", "div", "sq"):
             groups[t] = [(a, _axes(t.labels)) for a in t.args]
     if not groups:
@@ -309,13 +311,16 @@ def _path_node(op, t, values, profiles):
             return "lit 1 1"   # strictly positive count factors
         if type(t.value) in (float, int, Fraction) and math.isfinite(t.value):
             return "lit " + core._fraction(Fraction(t.value))
-    if isinstance(t, term.Move):
-        paths = list(_moved(t, values))
-        return "join " + _list(paths) if len(paths) != 1 else "move " + paths[0]
-    if isinstance(t, term.Red) and t in profiles:
+    if isinstance(t, (term.Red, term.Move)) and t in profiles:
         support, = profiles[t]
+        deps = _list(s for row in support for s in row)
+        if isinstance(t, term.Move):
+            return f"join {_list(_moved(t, values))} {deps}"
         value, = _moved(t, values)
-        return f"reduce {value} {_list(s for row in support for s in row)}"
+        return f"reduce {value} {deps}"
+    if isinstance(t, term.Move):
+        value, = _moved(t, values)
+        return "move " + value
     if isinstance(t, term.Co) and t.fn in ("add", "sub", "mul", "div", "neg", "sq"):
         args = " ".join(values[a] for a in t.args)
         masks = (" " + " ".join(_list(int(bool(row)) for row in rows) for rows in profiles[t])
@@ -330,7 +335,7 @@ def guard_reductions(graph, routes, copies):
     could be opposed. No raw graph ancestry is treated as evidence of cancellation."""
     if not core.available():
         raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check copied reduction paths")
-    roots = {t: f"1 1 1 {i} 1 0 0 0" for i, t in enumerate(graph.tensors.values(), 1)}
+    roots = {t: f"1 1 1 {i} 1 0 0 0 0" for i, t in enumerate(graph.tensors.values(), 1)}
     fresh = len(roots)
     for op, nodes in routes.items():
         profiles = _profiles(op, nodes, copies)

@@ -35,7 +35,7 @@ def pull : Parser Pull := do
 
 def ray : Parser Ray := do
   let powers ← repeatP (do return (← nat, ← nat)) (← nat)
-  return ⟨powers, ← flag, ← flag, ← repeatP flag (← nat)⟩
+  return ⟨powers, ← flag, ← flag, ← repeatP flag (← nat), ← flag⟩
 
 def origin : Parser Origin := do repeatP ray (← nat)
 
@@ -50,7 +50,7 @@ def bit (b : Bool) := if b then "1" else "0"
 
 def encode (x : Ray) :=
   [toString x.powers.length] ++ x.powers.flatMap (fun p => [toString p.1, toString p.2]) ++
-    [bit x.negative, bit x.reduced, toString x.profile.length] ++ x.profile.map bit
+    [bit x.negative, bit x.reduced, toString x.profile.length] ++ x.profile.map bit ++ [bit x.block]
 
 def encodeOrigin (x : Origin) := toString x.length :: x.flatMap encode
 
@@ -64,7 +64,7 @@ def paths (k : Nat) : Parser (Option Choices) := do
     let xs ← moved
     let deps ← ids
     return some (xs.map fun x => reduce k x deps)
-  | "join" => return some (← repeatP moved (← nat)).flatten.eraseDups
+  | "join" => return some (joined (← repeatP moved (← nat)) (← ids))
   | "mul" | "sq" | "div" | "add" | "sub" =>
     let xs ← choices
     let ys ← if kind == "sq" then pure xs else choices
@@ -72,7 +72,7 @@ def paths (k : Nat) : Parser (Option Choices) := do
     let r ← if kind == "sq" then pure l else repeatP flag (← nat)
     if xs.length * ys.length > countLimit then return none
     return combine xs ys fun x y =>
-      if kind == "add" || kind == "sub" then route x (if kind == "sub" then negate y else y) l r
+      if kind == "add" || kind == "sub" then aligned x (if kind == "sub" then negate y else y) l r
       else if kind == "div" && !(y.length == 1 && y.all (·.powers.isEmpty)) then some (atom k)
       else if x.length * y.length > countLimit then none
       else some (product (located x l) (located y r))
