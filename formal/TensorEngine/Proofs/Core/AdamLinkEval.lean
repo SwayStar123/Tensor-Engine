@@ -1,7 +1,7 @@
 /- Compile Jacobian columns and pair with the incoming cotangent. The
    ordinary Valued reverse sweep is exactly this pairing (vjp_eq). This
-   also specifies real input VJPs for the two missing constructors:
-   closed powers and masked exponentials. -/
+   also specifies real input VJPs for the two constructors a term
+   `evaluable` refuses may hold: closed powers and masked exponentials. -/
 import TensorEngine.Proofs.Core.TermEval
 
 noncomputable section
