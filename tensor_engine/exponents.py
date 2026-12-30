@@ -194,6 +194,7 @@ def metered(maxsize: int):
             if _steps() == start:       # read from the cache (or computed with no step): charge its steps
                 _spend(steps)
             return result
+        run.cache_info, run.cache_clear = cached.cache_info, cached.cache_clear
         return run
     return decorate
 
