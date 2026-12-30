@@ -519,12 +519,13 @@ def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (f
       | some i => some ((refusal i).prefixed s!"reads variable {i}: ")
       | none => (d.uncredited c cache).orElse fun _ => fault
 
-/-- Why step coefficient `kind` of `p` is not the executed optimizer's: its descriptor unbound (`Optim.bindingOf`), or
-    decay its witness adds to the gradient (L2), which the decay rule does not read; none for its gradient. -/
+/-- Why step coefficient `kind` of `p` is not the executed optimizer's: its descriptor or step reading unbound
+    (`Optim.readingBindingOf`), or decay its witness adds to the gradient (L2), which the decay rule does not read; none
+    for its gradient. -/
 def witnessFault (c : Cert) (kind p : String) : Option Rejection :=
-  if kind == "grad" then none else match Optim.bindingOf c p with
+  if kind == "grad" then none else match Optim.readingBindingOf c p with
     | .error why => some ⟨"optimizer witness", s!"{p}'s optimizer is not bound: {why}"⟩
-    | .ok w => if kind == "wd" && w.l2 then
+    | .ok () => if kind == "wd" && (Optim.bindingOf c p).toOption.any (·.l2) then
         some (unbuilt s!"{p}'s decay is added to its gradient (L2), which the decay rule does not read")
       else none
 

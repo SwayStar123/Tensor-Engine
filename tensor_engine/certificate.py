@@ -508,9 +508,10 @@ class Report:
     steps: dict = field(default_factory=dict)
     step_reads: dict = field(default_factory=dict)
     step_blockers: dict = field(default_factory=dict)
-    # per trained parameter with a transform descriptor: None where the descriptor is bound to the executed optimizer
-    # (`Core/OptimBind.lean`), else why not
+    # per trained parameter with a transform descriptor: None where the descriptor (`bindings`) and its step reading
+    # (`reading_bindings`) are bound to the executed optimizer (`Core/OptimBind.lean`), else why not
     bindings: dict = field(default_factory=dict)
+    reading_bindings: dict = field(default_factory=dict)
 
 
 def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
@@ -1021,6 +1022,15 @@ def _decode(text: str) -> str:
     return value
 
 
+def _binding(text: str) -> str | None:
+    """An `xbind` field: None for ``bound``, else why not (``unbound:<why>``)."""
+    if text == "bound":
+        return None
+    if not text.startswith("unbound:"):
+        raise core.CoreError("cert: malformed binding")
+    return _decode(text.removeprefix("unbound:"))
+
+
 def _names(text: str) -> tuple[str, ...]:
     return () if text == "-" else tuple(_decode(n) for n in text.split(","))
 
@@ -1064,7 +1074,7 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     targets = {str(i): emitted.variables[i] for i in emitted.solution}
     stated, indep, limit, covered, rejected, blocked = [], None, {}, None, {}, []
     verdicts, certified, reads, fragment, pins, given, justified_pins, bounds = {}, {}, {}, {}, {}, {}, {}, []
-    steps, step_reads, step_blockers, bindings = {}, {}, {}, {}
+    steps, step_reads, step_blockers, bindings, reading_bindings = {}, {}, {}, {}, {}
     values = bound_values(emitted.text)
     step = 0
     rational = re.compile(r"-?[0-9]+(?:/[1-9][0-9]*)?")
@@ -1122,11 +1132,8 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
                     (kind, _decode(name)) not in step_blockers):
                 step_blockers[kind, _decode(name)] = (_decode(family), state == "open")
                 continue
-            case ["xbind", name, "bound"] if (param := _decode(name)) not in bindings:
-                bindings[param] = None
-                continue
-            case ["xbind", name, "unbound", why] if (param := _decode(name)) not in bindings:
-                bindings[param] = _decode(why)
+            case ["xbind", name, descriptor, reading] if (param := _decode(name)) not in bindings:
+                bindings[param], reading_bindings[param] = map(_binding, (descriptor, reading))
                 continue
             case ["ub", j, "uncertified:", why] if j == str(len(bounds)):
                 bounds.append(BoundVerdict("uncertified: " + _decode(why)))
@@ -1183,4 +1190,4 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
         raise core.CoreError("cert: step blocker lines not one per uncertified step coefficient")
     return Report(accept, (int(justified), int(total)), _decode(assume.removeprefix("assume ")), tuple(stated),
                   verdicts, rejected, reads, fragment, blockers, covered, indep, limit, pins, justified_pins, given,
-                  certified, tuple(bounds), steps, step_reads, step_blockers, bindings)
+                  certified, tuple(bounds), steps, step_reads, step_blockers, bindings, reading_bindings)

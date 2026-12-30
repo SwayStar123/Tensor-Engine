@@ -157,16 +157,35 @@ def bindingOf (c : Cert) (p : String) : Except String Witness := do
   if let some why := runs.findSome? fun (i, x, steps) => entryFault d k i x steps then throw why
   pure w
 
-/-- Each trained parameter with a transform descriptor, and why its descriptor is not bound (none: bound). -/
-def bindings (c : Cert) : List (String × Option String) :=
-  ((c.ops.filterMap fun g => if g.trainable then g.param else none).eraseDups.filter fun p => (descOf c p).isSome).map
-    fun p => (p, match bindingOf c p with
-      | .ok _ => none
-      | .error why => some why)
+/-- The eps power of a descriptor's step: Adam's eps on `√V` (1) or on `g²` (2). -/
+def epsPower : Desc → Option Rat
+  | .normalised _ p true _ => some (p : Rat)
+  | _ => none
 
-/-- The report's lines: `xbind <p> bound` or `xbind <p> unbound <why>`. -/
+/-- Parameter `p`'s step reading (`sx`) where the witness covers it: its descriptor bound, the step not weight-relative,
+    and its damping the executed one's (undamped, or eps at the descriptor's power); else why not. Its entry claim is
+    checked against the descriptor where read (`readingOf`); its sizing flags are the engine's, not the optimizer's. -/
+def readingBindingOf (c : Cert) (p : String) : Except String Unit := do
+  if let .error why := bindingOf c p then throw s!"its descriptor is not bound: {why}"
+  let some r := c.sxs.lookup p | throw "no step reading"
+  let some d := descOf c p | throw "no transform descriptor"
+  if r.relative then throw "a weight-relative step reading"
+  if r.eps.map (·.2) != epsPower d then throw "its damping is not the executed step's"
+
+/-- Why a binding fails, none where it holds. -/
+def reason {α : Type} : Except String α → Option String
+  | .error why => some why
+  | .ok _ => none
+
+/-- Each trained parameter with a transform descriptor, and why its descriptor (`xf`) and its step reading (`sx`) are
+    not bound (none: bound). -/
+def bindings (c : Cert) : List (String × Option String × Option String) :=
+  ((c.ops.filterMap fun g => if g.trainable then g.param else none).eraseDups.filter fun p => (descOf c p).isSome).map
+    fun p => (p, reason (bindingOf c p), reason (readingBindingOf c p))
+
+/-- The report's lines: `xbind <p> <xf> <sx>`, each `bound` or `unbound:<why>`. -/
 def bindLines (c : Cert) : List String :=
-  (bindings c).map fun (p, why) =>
-    s!"xbind {Protocol.pctEncode p} " ++ (why.elim "bound" fun w => s!"unbound {Protocol.pctEncode w}")
+  let word := fun (why : Option String) => why.elim "bound" fun w => s!"unbound:{Protocol.pctEncode w}"
+  (bindings c).map fun (p, xf, sx) => s!"xbind {Protocol.pctEncode p} {word xf} {word sx}"
 
 end TensorEngine.Core.Optim
