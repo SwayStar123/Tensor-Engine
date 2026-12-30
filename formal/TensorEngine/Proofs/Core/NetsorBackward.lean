@@ -262,7 +262,7 @@ theorem Prog.Frozen.pivot (h : p.Frozen μ) : ∀ j, p.atInit.cotOk p.plain j = 
   intro hj
   rcases hi : p.instrs[j]? with _ | i
   · have hn : (p.atInit.cotTable p.plain).size ≤ j := by
-      simpa [Prog.cotTable, Prog.scan, scan_size] using List.getElem?_eq_none_iff.mp hi
+      simpa [Prog.cotTable, Prog.scan, scan_size, Prog.atInit] using List.getElem?_eq_none_iff.mp hi
     simp [Prog.cotOk, Array.getElem?_eq_none hn] at hj
   rw [Prog.cotOk_eq _ (p.atInit_instr hi), Bool.and_eq_true] at hj
   obtain ⟨hd, hcot⟩ := hj
