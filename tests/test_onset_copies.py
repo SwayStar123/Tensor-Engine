@@ -7,7 +7,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.frontend import trace
 from tensor_engine.graph import Count, DENSE, Graph, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.onset import onset
+from tensor_engine.onset import changed_alone, onset
 
 
 class Read(nn.Module):
@@ -346,7 +346,9 @@ def test_copies_are_checked_at_each_endpoint_of_a_step():
     opt.zero_grad()
     _backward(model)
     assert model.head.weight.grad.count_nonzero()
-    result = onset(_trace(Delta), zero=["delta.weight"], strict=False)
+    graph = _trace(Delta)
+    result = onset(graph, zero=["delta.weight"], strict=False)
+    assert "norm" in changed_alone(graph, "delta.weight", zero=["delta.weight"])
     assert result.update == {"delta.weight": 1, "head.weight": 2}
     assert result.nonzero["norm"] == result.change["norm"] == 1
     assert result.eps_dominated == ["norm"]
@@ -388,7 +390,8 @@ def test_unbound_signed_gather_refuses_shape_dependent_aliases():
         onset(g)
 
 
-def test_a_step_only_through_a_mean_need_not_break_the_copies():
+@pytest.mark.parametrize("explicit", [False, True])
+def test_a_step_only_through_a_mean_need_not_break_the_copies(explicit):
     class SharedStep(Read):
         def __init__(self, n):
             super().__init__(n, _expand, int, None)
@@ -399,10 +402,15 @@ def test_a_step_only_through_a_mean_need_not_break_the_copies():
 
         def forward(self, x):
             d = self.delta(x)
-            h = self.norm(_expand(x, self.n) + d)
+            y = _expand(x, self.n)
+            if explicit:
+                y = y * d
+                h = y - y.mean(-1, keepdim=True)
+            else:
+                h = self.norm(y + d)
             return self.head(h * h) + self.aux(d.mean(-1, keepdim=True))
 
-    model = SharedStep(8)
+    model = SharedStep(2)  # two equal entries average exactly
     opt = torch.optim.SGD(model.parameters(), lr=0.001)
     _backward(model)
     opt.step()
@@ -411,8 +419,12 @@ def test_a_step_only_through_a_mean_need_not_break_the_copies():
     rows = model.delta.weight
     assert rows.count_nonzero() and torch.equal(rows, rows[:1].expand_as(rows))
     assert not model.head.weight.grad.count_nonzero()
-    with pytest.raises(DerivationError, match="breaks the copies"):
-        onset(_trace(SharedStep), zero=["delta.weight"], strict=False)
+    graph = trace(SharedStep, _example, (2, 4), {"x": "BTF"}, objective=CROSS_ENTROPY).graph
+    reason = "copied reduction" if explicit else "breaks the copies"
+    with pytest.raises(DerivationError, match=reason):
+        onset(graph, zero=["delta.weight"], strict=False)
+    with pytest.raises(DerivationError, match=reason):
+        changed_alone(graph, "delta.weight", zero=["delta.weight"])
 
 
 def test_distributing_a_common_factor_does_not_hide_a_reduction():
@@ -431,3 +443,21 @@ def test_distributing_a_common_factor_does_not_hide_a_reduction():
     assert not model.head.weight.grad.count_nonzero()
     with pytest.raises(DerivationError, match="copied reduction"):
         onset(_trace(Distributed), strict=False)
+
+
+def test_defined_centring_checks_the_expanded_reduction_paths():
+    from tensor_engine.defn import term as t
+
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    copies = g.expand(g.input("x", g.dim("one", base_size=1), encoding=DENSE), (d,), "copies", new=())
+    a = t.feature(d)
+    x = t.Input((t.B, t.P, a), 0)
+    mean = t.red("mean", (a,), x)
+    with pytest.raises(DerivationError, match="matching axes"):
+        g.define(t.Defn(t.co("sub", x, mean)), [copies], "implicit")
+    broadcast = t.move(x.labels, t.Bc(a, d), mean)
+    y = g.define(t.Defn(t.co("sub", x, broadcast)), [copies], "center")
+    g.loss(g.linear(y, g.dim("out"), "head"))
+    with pytest.raises(DerivationError, match="copied reduction"):
+        onset(g, strict=False)
