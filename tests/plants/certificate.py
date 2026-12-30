@@ -927,7 +927,7 @@ def _rank_source(rank: Mono):
 
 @cache
 def _trainer():
-    from tests.test_derivation_certificate import _trainer as make, _trainer_rms
+    from tests.test_derivation_certificate_b import _trainer as make, _trainer_rms
     return make(_trainer_rms)
 
 
