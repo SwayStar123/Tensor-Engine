@@ -486,9 +486,7 @@ class Derivation(DesiderataReport):
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]] = field(default_factory=dict)
     # coupled rules, by variable: either certified on the cone or certificate-checked on sampled rays
     coupled: dict[str, Verdict] = field(default_factory=dict)
-    # the inits a joint-ray solve floats (`_couplings`); where a component's atlas is uncertified it holds them, the
-    # owners of that `Checked.HELD` verdict (on another share iterate they may float: `_derived_propagation` reads both)
-    floated_inits: tuple[str, ...] = ()
+    floated_inits: tuple[str, ...] = ()   # the inits a joint-ray solve floats (`_couplings`), its held ones included
     held_inits: tuple[str, ...] = ()      # the other solved inits, held at their per-axis products on joint rays
     # (quantity, output) -> the regimes its forward or change rule logged (`claims.core.regimes_read`, gated by count)
     row_regimes: dict[tuple[str, str], tuple] = field(default_factory=dict, repr=False, compare=False)
@@ -4523,10 +4521,25 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + below))
 
 
+def _check_init(graph: Graph, init: dict | None) -> None:
+    """Refuses a given init the solver cannot pin exactly: neither a `Mono` nor "zero", or along an axis the graph does
+    not scale along (before `unstepped_graph` drops the cut parameters' entries)."""
+    init = init or {}
+    malformed = sorted(name for name, m in init.items() if not is_mono(m) and not (isinstance(m, str) and m == "zero"))
+    if malformed:
+        raise DerivationError(f"init given for {malformed} is neither a Mono nor \"zero\" (a piecewise Envelope "
+                              "included: one effective init per parameter)")
+    foreign = {name: sorted(m.axes - graph.scaling_axes) for name, m in init.items()
+               if is_mono(m) and m.axes - graph.scaling_axes}
+    if foreign:
+        raise DerivationError(f"init given along axes the graph does not scale along: {foreign}")
+
+
 def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
     if refused := _excluded_derivation(graph, assumptions):
         return refused
+    _check_init(graph, init)
     stepped = unstepped_graph(graph, init)              # `_for`'s entries name only what the derivation steps
     d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
     if d.outside_domain is not None:
@@ -5322,6 +5335,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     from .provenance import memoized     # cycle: provenance imports solve
     if refused := _excluded_derivation(graph, assumptions):
         return refused
+    _check_init(graph, init)
     stepped = unstepped_graph(graph, init)
     # one memo for the solve and the steps after it, at its own zero set (not an enclosing derive's: a pretraining
     # solve's)
@@ -5751,14 +5765,6 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     unknown = set(init) - set(graph.params)
     if unknown:
         raise DerivationError(f"init given for unknown parameters: {sorted(unknown)}")
-    malformed = sorted(name for name, m in init.items() if not is_mono(m) and not (isinstance(m, str) and m == "zero"))
-    if malformed:
-        raise DerivationError(f"init given for {malformed} is neither a Mono nor \"zero\" (a piecewise Envelope "
-                              "included: one effective init per parameter)")
-    foreign = {name: sorted(m.axes - graph.scaling_axes) for name, m in init.items()
-               if is_mono(m) and m.axes - graph.scaling_axes}
-    if foreign:
-        raise DerivationError(f"init given along axes the graph does not scale along: {foreign}")
     # the solver's zero init scales (a pretrained one's grown part is its init: `build`)
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
     pinned = graph.fixed_inits
@@ -7216,8 +7222,9 @@ def _admitted_faces(limits: tuple[RayLimit, ...], axes: list[str]) -> list[list[
 def _couplings(graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
                desiderata=None, violated=None, unmet=None, conflicts=None, describe=None, held=False, bound=None,
                *, limits=()):
-    """Return coupled envelopes, their certification notes, product rules left unchecked and the crossed fans whose
-    init a joint-ray solve floated (none if ``held``: every init is held at its per-axis product).
+    """Return coupled envelopes, their certification notes, product rules left unchecked and the inits a joint-ray solve
+    floats (none if ``held``: every init is held at its per-axis product; an uncertified component holds its own, the
+    owners of its `Checked.HELD` verdict).
 
     Fixed-support component atlases are exact; all fallback and cross-component compositions are labelled with the
     sampling boundary that was checked before they are returned. Face atlases of an excluded component are returned
@@ -11463,9 +11470,9 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
     each block's own random weights), else that of their grown parts, which carry the stream's gradient (the init parts
     do not, an upper bound): the transpose of the grown maps acting on a change, so read as the forward reads those
     ("prop_grown", `rules.depth_coherence`). A read into a gate zero at init (`_built_repeated_reads`) reads at that
-    coherence at init too: its term is already the gate's grown part. A read with a path to the stream passing no
-    per-block random parameter (`_free_reads`) is aligned at any scale: every copy maps the stream's common gradient
-    through the same Jacobian (an upper bound where it varies by layer). A tensor of a stream the block updates (its
+    coherence at init too: its term is already the gate's grown part. A read with a path to the stream on which no
+    per-block value gates it (`_free_reads`) is aligned at any scale: every copy maps the stream's common gradient
+    through a common part of that path's Jacobian. A tensor of a stream the block updates (its
     own, or one it advances together with it) is left out: a stream op's output stands for the stream at one typical
     layer, read once per layer."""
     found = _block_reads(graph)
@@ -11541,22 +11548,32 @@ def _block_reads(graph: Graph) -> list[tuple[Block, dict[tuple[int, int], bool]]
 
 def _free_reads(graph: Graph) -> frozenset[tuple[int, int]]:
     """The reads of `_block_reads` and `_branch_reads` with a forward path to a stream op (the block's write) passing
-    no per-block random parameter (`primitives.differs_at_init`, not depth-tied) and no zero-init gate of it
-    (`Primitive.backward_zero`): each copy's term is that path's Jacobian, the same in every block, acting on the
-    stream's gradient at its layer, which all layers share through the identity path."""
+    no per-block random parameter (`primitives.differs_at_init`, not depth-tied), no zero-init gate of it and no op
+    whose per-block operand (computed in a block) gates it (`Primitive.backward_zero` at that operand's zero: the
+    Jacobian is then proportional to it, mean zero over the copies): each copy's term carries a part of that path's
+    Jacobian common to every block, acting on the stream's gradient at its layer, which all layers share through the
+    identity path."""
     from .provenance import cached, zero_at_init     # cycle: provenance imports solve
+    from .roles import containing
 
     def compute():
-        consumers, memo = _consumers(graph), {}
+        consumers, memo, per_block = _consumers(graph), {}, containing(graph)
+
+        def gated(op: Op, i: int) -> bool:
+            p, n = op.param, len(op.inputs)
+            if p is not None and zero_at_init(p):
+                return primitives.of(op).backward_zero(op, [False] * n, True)[0][i]
+            if p is not None and primitives.differs_at_init(op) and not p.depth_tied:
+                return True
+            pz = None if p is None else False
+            return any(primitives.of(op).backward_zero(op, [k == j for k in range(n)], pz)[0][i]
+                       for j, t in enumerate(op.inputs) if j != i and t.producer is not None
+                       and id(t.producer) in per_block)
 
         def free(op: Op, i: int) -> bool:
-            p = op.param
             if _in_stream(op):
                 return True
-            if p is not None and zero_at_init(p):
-                if primitives.of(op).backward_zero(op, [False] * len(op.inputs), True)[0][i]:
-                    return False
-            elif p is not None and primitives.differs_at_init(op) and not p.depth_tied:
+            if gated(op, i):
                 return False
             if id(op) not in memo:
                 memo[id(op)] = any(free(c, j) for c, j in consumers.get(id(op.output), ()))
