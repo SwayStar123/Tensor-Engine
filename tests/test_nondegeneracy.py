@@ -1118,3 +1118,17 @@ def test_only_qualified_variation_supports_a_moved_sum_or_contraction(monkeypatc
             m.setattr(core, "_LIB", None)
             for graph in (clean, fault):
                 assert nd.onset(graph).stated == (core.UNAVAILABLE,)
+
+
+def test_moved_action_does_not_clear_a_cancellation_through_unknown_data():
+    """a = W @ ones varies, but u + (-x)*a is identically zero even when u = x*a moves W."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    one = g.offset(g.zero(x, "zeros"), "one", value=1.)
+    a = g.linear(one, d, "W", zero_init=True)
+    u = g.mul(x, a, "u")
+    v = g.mul(g.scale(x, Mono(), "minus", base_factor=-1.), a, "v")
+    g.loss(g.add(u, g.add(u, v, "q"), "out"))
+    with pytest.raises(DerivationError, match="u: .*step 1"):
+        nd.onset(g)
