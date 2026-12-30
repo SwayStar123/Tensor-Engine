@@ -262,19 +262,20 @@ theorem report_relabel_sound {prior : List Solved} {c : Cert} {l : Lift} (hl : l
     ub_lift hc (settle_ub hu) hf hj hs (hmask op hm') μ hμ hκ hI hy hd (fun k hk => hpy k (hpins k hk)) hB⟩
 
 /-- **What a report prints (gate a).** A read's reported premises (`Solved.relabelled`) are its own but `bwdPremise`;
-    `bwdPremise` unless the read `lifts`; `limitPremise` and the route's bound's premises where it does. Its claims are
-    its own, and the bound's where it lifts. -/
+    `bwdPremise` unless the read `lifts`; `limitPremise` and the route's bound's premises where it does. Its claims'
+    names are its own, and the bound's where it lifts. -/
 theorem relabelled_spec (s : Solved) (gain : Read) (pins : List ℕ) (r : Read) :
     (∀ q, q ∈ (s.relabelled gain pins r).2.1 ↔
       (q ∈ r.2.1.map (·.premise) ∧ (q ≠ bwdPremise ∨ Source.lifts (s.liftMask pins) r.2.1 = false)) ∨
       ((q = limitPremise ∨ q ∈ gain.2.1.map (·.premise)) ∧ Source.lifts (s.liftMask pins) r.2.1 = true)) ∧
-    (∀ cl ∈ r.1, cl ∈ (s.relabelled gain pins r).1) ∧
-    (Source.lifts (s.liftMask pins) r.2.1 = true → ∀ cl ∈ gain.1, cl ∈ (s.relabelled gain pins r).1) := by
+    (∀ cl ∈ r.1, cl.1 ∈ (s.relabelled gain pins r).1) ∧
+    (Source.lifts (s.liftMask pins) r.2.1 = true → ∀ cl ∈ gain.1, cl.1 ∈ (s.relabelled gain pins r).1) := by
   refine ⟨fun q => ?_, fun cl hcl => ?_, fun hl cl hcl => ?_⟩
   · simp only [Solved.relabelled, relabel_iff, List.mem_cons]
-  · simp only [Solved.relabelled]
-    split <;> simp [hcl]
-  · simp [Solved.relabelled, hl, hcl]
+  · simp only [Solved.relabelled, List.mem_eraseDups, List.mem_map]
+    exact ⟨cl, by split <;> simp [hcl], rfl⟩
+  · simp only [Solved.relabelled, hl, List.mem_eraseDups, List.mem_map]
+    exact ⟨cl, by simp [hcl], rfl⟩
 
 /-- A member premise the solve names (`Named`) is reported with every step, relabelled: as itself unless it is
     `bwdPremise` at a read that lifts (`named_reported`, pre-relabel). -/

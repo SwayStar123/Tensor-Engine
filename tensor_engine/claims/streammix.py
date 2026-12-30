@@ -1,7 +1,7 @@
 """Finite weighted sums, executed Sinkhorn bounds, and multi-stream residual identities."""
 from __future__ import annotations
 
-from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, LowerCredit, PROBABILITY, claim_exports
 from .positivity import ALIGNED_ROW, COMMON_PART, TIES_CONDITIONAL
 from ..assumptions import (BOUNDED_LOGITS, COEFFICIENT_GRADIENT_INDEPENDENCE, COHERENT_AVERAGE, ORTHOGONAL_TERMS,
                           STREAM_GRADIENT_INDEPENDENCE)
@@ -41,6 +41,37 @@ WEIGHTED_SUM_COHERENT = Claim(
     = (N ^ ({c0_size} * k + {c0_weight} * a + {c0_x} * ξ + {c0_factor} * κ)) ^ 2
 """,
     rests=(COHERENT_AVERAGE,),
+)
+
+COHERENT_SUM = Claim(
+    name="coherent_sum",
+    bounds=Bounds.UPPER,
+    used_by=("the derivation certificate checker (`Core/Linear.lean`'s `averagedReading`): an op whose "
+             "`Assumptions.init_coherent` entry is its averaged count alone reads that average coherent, as its "
+             "Cauchy-Schwarz bound, attained on `coherent averages`"),
+    statement=("A sum of n terms u_i in L^2 (any joint law) has E[(sum_i u_i)^2] <= n sum_i E[u_i^2] (Cauchy-Schwarz, "
+               "every draw): the coherent bound, which grows with the count. Below, on `coherent averages` read as "
+               "every term's mean at least mu > 0 with E[u_i^2] <= C mu^2 (the operands' cross moment E[u_i] does not "
+               "vanish with the count, on the terms' scale): E[(sum_i u_i)^2] >= (sum_i E[u_i])^2 >= (n mu)^2 "
+               "(Jensen), so n sum_i E[u_i^2] <= C E[(sum_i u_i)^2], the coherent bound attained up to C, whatever "
+               "the count. A normalised average puts its weights in the u_i. The forward average only: the op's other "
+               "calls rest on their own claims."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (u : Fin n → Ω → ℝ) (hr_memlp_two : ∀ i, MemLp (u i) 2 volume),
+  ∫ ω, (∑ i, u i ω) ^ 2 ≤ (n : ℝ) * ∑ i, ∫ ω, (u i ω) ^ 2
+""",
+    rests=(COHERENT_AVERAGE,),
+    lower=LowerCredit(
+        conditions=(COHERENT_AVERAGE.name,),
+        lean=PROBABILITY + """
+  (n : ℕ) (u : Fin n → Ω → ℝ) (hr_memlp_two : ∀ i, MemLp (u i) 2 volume) (μ C : ℝ) (hd_nonnegative_constant : 0 ≤ C)
+  (hp_coherent_averages : 0 < μ) (hp_coherent_averages : ∀ i, μ ≤ ∫ ω, u i ω)
+  (hp_coherent_averages : ∀ i, ∫ ω, (u i ω) ^ 2 ≤ C * μ ^ 2),
+  ((n : ℝ) * μ) ^ 2 ≤ ∫ ω, (∑ i, u i ω) ^ 2 ∧
+    (n : ℝ) * ∑ i, ∫ ω, (u i ω) ^ 2 ≤ C * ∫ ω, (∑ i, u i ω) ^ 2
+""",
+    ),
 )
 
 WEIGHTED_SUM_ORTHOGONAL = Claim(
@@ -442,7 +473,7 @@ HYPER_DEPTH_SUM_COHERENT = Claim(
 """,
 )
 
-CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, WEIGHTED_SUM_VJP,
+CLAIMS = (WEIGHTED_SUM_COHERENT, COHERENT_SUM, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, WEIGHTED_SUM_VJP,
           SINKHORN_STEP_DERIVATIVE, SINKHORN_EXECUTED,
           FIXED_SUM_ANNIHILATION, HYPER_STREAM_DEVIATION, COLUMN_SUBSTOCHASTIC_TRANSPORT, HYPER_DEPTH_BOUND,
           HYPER_DEPTH_SUM_COHERENT)
