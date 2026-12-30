@@ -432,14 +432,21 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     for key in (("delta", "res"), ("delta", "collapse")):
         assert reached[key]
         # An artificial displacement that leaves the forward domain is not a quantitative response.
-        outside = [r for r in reached[key] if any("input of " in v.issue for v in r.violations)]
-        assert {r.crossover.tensor for r in outside} >= {"W_post", "W_res"}
+        # Lifting a delta of the pre, residual or post maps makes the bounded gate / Sinkhorn input
+        # grow. Only the collapse reads the head pre-map. Deviation probes leave those domains intact.
+        domains = {"W_pre": "A", "W_res": "B", "W_post": "C"}
+        if key == ("delta", "collapse"):
+            domains["W_head_pre"] = "head_pre"
+        outside = {(tensor, "delta", claim) for tensor in domains
+                   for claim in ("sign_update_coherence", "propagation_split")}
+        assert {(r.crossover.tensor, r.crossover.quantity, r.crossover.claim)
+                for r in reached[key] if r.coefficient is None} == outside
         for r in reached[key]:
-            if r in outside:
+            if (r.crossover.tensor, r.crossover.quantity, r.crossover.claim) in outside:
                 assert r.direction == MIXED and r.coefficient is None and "forward requirement" in r.why
+                assert {v.tensor for v in r.violations} == {domains[r.crossover.tensor]}
             else:
                 assert r.direction == LOWERS and r.coefficient == 1 and r.why is None
-        assert {r.crossover.tensor for r in reached[key]} >= {"W_res", "W_post"}
     assert CYCLE_RATE in d.conventions
     c = next(c for c in d.crossovers["delta", "res"]
              if (c.tensor, c.quantity, c.claim) == ("W_res", "deviation@n", "propagation_split"))

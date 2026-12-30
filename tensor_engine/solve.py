@@ -7821,6 +7821,9 @@ class _EvalContext(_Channels):
         self.domains: dict[tuple, Assumptions] = {}
         self.forward_failures: list[Violation] = []
         self.invalid_vjps: set[str] = set()
+        self.absent: dict[Op, set[int]] = {}
+        self.absent_uses: set[str] = set()
+        self.held: set[Tensor] = set()
         self.edges: set[tuple[int, int]] = set()
         self.shortcuts: dict[str, set[str]] = defaultdict(set)
         self.copy_reads: set[str] = set()
@@ -9053,6 +9056,7 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         if seed is not None:
             seed.low = {t: v for t, v in like.low.items() if t.name not in names}
         ctx, at_fwd, at_change, _ = _sweep(graph, scales, a, factors, forward=forward, held=held, like=seed)
+        ctx.held = set(held)
         acts = _activations(a, at_fwd, at_change)
         symmetry = _copy_symmetry(graph, ctx, at_fwd, scales, a)
         floor = {t: g for t, g in grad.items() if t.name not in names}
@@ -9177,7 +9181,9 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, scales: dict, ctx: _EvalCo
         if op.param is None or (names is not None and op.param.name not in names) or op.attrs.get("parameter_detached"):
             continue
         g = grad[op.output]
-        if g is not None:
+        if g is None:
+            ctx.absent_uses.add(op.output.name)
+        else:
             xs = [seen.get((id(op), i), acts[t]) for i, t in enumerate(op.inputs)]
 
             def run(op=op, xs=xs):
@@ -10298,6 +10304,10 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
         for op, scaled in reads:
             out = op.output.name
             fwd[out] = fwd.get(out, 0) | mask.get(("forward", out), 0)
+            if sweep is not None and op.output in sweep.held:
+                # A held value has its representative support, not that of the local block's operands.
+                change[out] = change.get(out, 0) | mask.get(("delta", out), 0)
+                continue
             for name in scaled:
                 fwd[out] |= fwd.get(name, 0)
             for t in operands[op][len(op.inputs):]:
@@ -10309,6 +10319,19 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
                 change[out] |= fwd.get(t.name, 0) | change.get(t.name, 0)
         for op, cuts, param_live in reversed(backward):
             out = op.output.name
+            if sweep is not None and op in sweep.absent:
+                # Absent only because of a failed downstream reading? Carry that uncertainty through the
+                # independently live edges, without importing unrelated failures from unconsumed values.
+                if unsupported := grad.get(out, 0):
+                    if param_live and out in sweep.absent_uses:
+                        param[op.param.name] = param.get(op.param.name, 0) | unsupported
+                    for i in sweep.absent[op]:
+                        if not cuts[i]:
+                            name = op.inputs[i].name
+                            grad[name] = grad.get(name, 0) | unsupported
+                    for source in sweep.shortcuts.get(out, ()):
+                        grad[source] = grad.get(source, 0) | unsupported
+                continue
             acts = 0
             for t in operands[op]:
                 acts |= fwd.get(t.name, 0) | (change.get(t.name, 0) if trained else 0)
@@ -11268,7 +11291,13 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             found = parts.get((op.output, a), []) + ([typical] if typical is not None else [])
             centered[(op.output, a)] = mono_max(found) if found else None
         if g is None:
+            ctx.absent[op] = {i for i in range(len(op.inputs)) if (id(op), i) not in drop
+                              and (id(op), i) not in withheld and (id(op), i) not in cut}
+            for source, k in exits.get(op.output, ()):
+                if fwd[source] is not None or k == 0:
+                    ctx.shortcuts[op.output.name].add(source.name)
             continue
+        ctx.absent.pop(op, None)
         for source, k in exits.get(op.output, ()):     # phi_e'(u) g: u^k g, none at an exact zero u with k > 0
             if fwd[source] is not None or k == 0:
                 order = ONE if k == 0 else fwd[source] * k

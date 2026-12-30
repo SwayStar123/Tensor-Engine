@@ -390,7 +390,11 @@ def test_invalid_perturbation_is_not_a_crossover_coefficient_or_a_stationary_rea
                                              for r in readings["delta", "head"])
     if later:
         assert all(r.violations for r in readings["delta", "head"])
-    assert any(r.coefficient is not None for r in readings["delta", "W1"])
+        # Unaffected rows keep the sign only when the probe fails to settle.
+        assert any(r.direction != crossover.MIXED and r.coefficient is None
+                   and "do not grow periodically" in r.why for r in readings["delta", "W1"])
+    else:
+        assert any(r.coefficient is not None for r in readings["delta", "W1"])
 
 
 def test_restricted_gradient_inherits_a_failure_through_a_cone_shortcut(monkeypatch):
@@ -443,20 +447,39 @@ def test_earliest_only_edge_inherits_a_held_forward_failure():
     _, _, _, early = solve.earliest_layer(graph, scales, a, {}, fwd, change, grad, {}, {}, like=ctx)
     assert failure in early.layer_failures["param", "W1"]
 
-def test_an_invalid_empty_vjp_cannot_certify_its_own_absence(monkeypatch):
+@pytest.mark.parametrize("separate", [False, True])
+def test_an_invalid_empty_vjp_cannot_certify_its_own_absence(monkeypatch, separate):
     graph = Graph()
     d = graph.dim("d", base_size=4)
-    x = graph.linear(graph.input("x", d, encoding="dense"), d, "weight")
-    bad = graph.act(x, "tanh", "bad")
+    raw = graph.input("x", d, encoding="dense")
+    x = graph.linear(raw, d, "weight")
+    value = graph.act(x, "identity", "middle") if separate else x
+    bad = graph.act(value, "tanh", "bad")
     graph.loss(bad, MSE)
-    graph.loss(graph.linear(x, d, "live"), MSE)
+    graph.loss(graph.linear(raw, d, "live", shared="weight") if separate else graph.linear(x, d, "live"), MSE)
     ctx = solve._EvalContext(graph, solve.resolve_assumptions(graph, Assumptions()), {})
     acts = dict.fromkeys(graph.tensors.values(), Mono())
-    acts[x] = Mono.of(width=1)
+    acts[value] = Mono.of(width=1)
     scales = dict.fromkeys(graph.params, solve.ParamScales(Mono(), Mono(), Mono()))
     original = solve.rules.backward
     monkeypatch.setattr(solve.rules, "backward", lambda op, *args: [None] if op is bad.producer else original(op, *args))
     grad, _ = solve._backward(graph, acts, scales, ctx)
-    assert grad[x] is not None
-    failed = solve._unsound(graph, ctx.violations, ctx.assumptions, graph.params, ctx)
+    assert (grad[x] is None) == separate
+    assert "weight" in solve._param_grads(graph, grad, acts, scales, ctx, {})
+    failed = solve._unsound(graph, ctx.violations, ctx.assumptions, ctx.param_reads, ctx)
     assert ("param", "weight") in failed
+
+
+def test_a_local_failure_does_not_replace_a_held_value():
+    graph = Graph()
+    d = graph.dim("d", base_size=4)
+    x = graph.act(graph.input("x", d, encoding="dense"), "tanh", "a")
+    held = graph.linear(x, d, "held")
+    graph.loss(graph.linear(held, d, "reader"), MSE)
+    ctx = solve._EvalContext(graph, solve.resolve_assumptions(graph, Assumptions()), {})
+    ctx.held = {held}
+    local = solve.Violation("a", "forward", "invalid in local block", Mono.of(width=1))
+    row = ("param", "reader")
+    assert row not in solve._unsound(graph, [local], ctx.assumptions, graph.params, ctx)
+    inherited = {("forward", "held"): (local,)}
+    assert row in solve._unsound(graph, [], ctx.assumptions, graph.params, ctx, inherited)
