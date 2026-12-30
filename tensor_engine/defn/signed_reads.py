@@ -138,13 +138,13 @@ class Cancelled(NamedTuple):
     shared: frozenset  # zero at shared storage, not necessarily at each use
 
 
-def _boundaries(graph):
+def _boundaries(graph, tensors):
     """Use the executor's actual block and input bindings. A late read of the start reads the final state."""
     from .. import roles
     blocks = roles.bounded_blocks(graph)
     if blocks is None:
         return None
-    roots = set(graph.loss_inputs)
+    roots = set(tensors)
     if not blocks:
         return roots, {}
     owners = {op: name for name, block in blocks.items() for op in block.ops}
@@ -158,13 +158,19 @@ def _boundaries(graph):
     return roots, owners
 
 
+def executed_upstream(graph, tensors):
+    """Include the executor's implicit state reads in a premise walk. Unresolved clocks: charge all."""
+    bindings = _boundaries(graph, tensors)
+    return set(graph.ops) if bindings is None else set(graph.upstream_ops(tuple(bindings[0])))
+
+
 def _query(graph, cut):
     from ..primitives import of
 
     nodes, slots, ranks = [], {}, {}
     uses, params = defaultdict(list), defaultdict(list)
     storage = defaultdict(list)
-    bindings = _boundaries(graph)
+    bindings = _boundaries(graph, graph.loss_inputs)
     if bindings is None:
         return Cancelled(frozenset(), frozenset(), frozenset())
     roots, inside = bindings

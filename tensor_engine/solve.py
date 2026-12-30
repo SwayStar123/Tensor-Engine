@@ -4273,16 +4273,17 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
                 d.unsettled += (why,)
                 d.eps_unsettled += (why,)
                 d.issues = [*d.issues, why]     # a copy's own (`eps_sized_for`)
+    if names and isinstance(other, Derivation) and other.settled:
+        # A falling step retains the training reading even if the remaining sizing fails.
+        _state_consumer_sums(other, report=d, names=names)
     read = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else ({}, ReadRegimes({}), {})
     if read is None:
+        _state_consumer_sums(d, names=names, recurrence=True)
         return names
     sizes, regimes, readings = read
-    if names and isinstance(other, Derivation):
-        from .onset import orders
-        _state_consumer_sums(other, report=d, names=names)
-        run = orders(d, optimizer, damping=False)  # bracketed in labelled_eps_readings
-        _state_consumer_sums(d, names=names, recurrence=True,
-                             uniform=run.uniform_consumers & run.lower.uniform_consumers)
+    from .onset import orders     # cycle: onset imports solve
+    free = orders(d, optimizer, damping=False) if names else None  # bracketed in labelled_eps_readings
+    uniform = free.uniform_consumers & free.lower.uniform_consumers if free is not None else set()
     loose = [name for name in names if sizes[name] is not None and any(
         reading.upper or not sizes[name].le(reading.gradient) for reading in readings[name])]
     d.stated = regimes.added_to(d.stated)     # every parameter a reading sizes rests on its regimes
@@ -4301,15 +4302,20 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
                 d.stated = tuple(dict.fromkeys(d.stated + crossover.stated(crossed)))
                 d.conventions = tuple(dict.fromkeys(d.conventions + crossover.conventions(crossed)))
     found = [name for name, size in sizes.items() if size is None or name in loose]
-    if not found:
+    if not found and not uniform:
+        _state_consumer_sums(d, names=names, recurrence=True)
         return found
-    from .onset import orders     # cycle: onset imports solve
     try:        # a step its eps still damps changes the others' gradients: read them in the damped recurrence
         run = orders(d, optimizer)
     except DerivationError:
+        _state_consumer_sums(d, names=names, recurrence=True)
         return names
     if not run.bracketed:
+        _state_consumer_sums(d, names=names, recurrence=True)
         return names
+    # Epsilon sizing reads both trajectories. Keep only witnesses valid in every bracket.
+    uniform &= run.uniform_consumers & run.lower.uniform_consumers
+    _state_consumer_sums(d, names=names, recurrence=True, uniform=uniform)
     return found + [name for name in names if name not in found and (
         any(step[name] is not None and not d.params[name].eps_gradient.le(step[name])
             for step in (*run.grad, *run.lower.grad))
@@ -5063,7 +5069,7 @@ def _step_consumers(remaining, d, ctx, acts, scales, grad, adjusted):
     # A term passing through an adjusted row or any upper-only edge is not a lower witness here.
     uncertain = {t for op in graph.ops for i, t in enumerate(op.inputs) if (id(op), i) in paths.edges}
     uncertain.update(graph.tensors[t] for t in adjusted)
-    unsafe = {op.output for op in graph.upstream_ops(tuple(uncertain))} | paths.tensors
+    unsafe = {op.output for op in signed_reads.executed_upstream(graph, uncertain)} | paths.tensors
     found = defaultdict(list)
     for op in graph.ops:
         if grad[op.output] is None or not any(t.name in remaining for t in op.inputs):
@@ -5091,7 +5097,6 @@ def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, nam
     owners = d.params.keys() if names is None else d.params.keys() & set(names)
     if not owners:
         return set()
-    from .onset import loss_upstream
     graph, a = d.graph, d.assumptions
     init = a.gradient_scale == GradientScale.INIT
     scale = (lambda t: d.forward[t.name]) if init else (lambda t: d.trained(t.name))
@@ -5101,12 +5106,13 @@ def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, nam
     zero = {name for name in graph.params if _zero_init(d.scales.get(name))}
     unattained, cut = _unattained(graph, zero, a), unattained_paths(graph, a, zero).edges
     found: dict[Tensor, list[tuple[Op, Mono | None, Mono | None]]] = {}
-    reached = loss_upstream(graph) if recurrence else None
+    reached = signed_reads.executed_upstream(graph, graph.loss_inputs) if recurrence else None
     for op in graph.ops:
-        if (op.param is not None and op.param.name in owners) or any(t in parameterized for t in op.inputs):
+        if (op.stream_role is not None or op.param is not None and op.param.name in owners
+                or any(t in parameterized for t in op.inputs)):
             parameterized.add(op.output)
         if recurrence:
-            if op.output.name in reached and op.output not in dead:
+            if op in reached and op.output not in dead:
                 for t, stopped in zip(op.inputs, backward_cuts(op)[0]):
                     if not stopped and t not in dead and t.name not in uniform:
                         found.setdefault(t, []).append((op, None, None))
@@ -5135,15 +5141,18 @@ def _state_consumer_sums(d: Derivation, *, report: Derivation | None = None, nam
         return "fresh" if len(fresh) >= len(parts) - 1 and len(set(fresh)) == len(fresh) else None
 
     def charge(stated: Stated, tensors) -> set[str]:
+        sources = signed_reads.executed_upstream(graph, (graph.tensors[t] for t in tensors))
+        charged = {op.param.name for op in sources if op.param is not None} & owners
+        if not charged:
+            return set()
         # Share even the object identity across scale evaluations: comparing the same
         # site tuple separately at each owner is quadratic.
         stated = next((s for s in target.stated if s == stated), stated)
         if stated not in target.stated:
             target.stated += (stated,)
-        charged = upstream_params([graph.tensors[t] for t in tensors]) & owners
         for name in sorted(charged):
             held = target.param_stated.get(name, ())
-            if stated not in held:
+            if all(item is not stated for item in held):
                 target.param_stated[name] = (*held, stated)
         return charged
     steady = not recurrence and not d.unsettled and d.adjusted_consumers is not None
@@ -9090,8 +9099,9 @@ def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     if adjusted is not None:
         # Even an unchanged maximum can hide a tie at the earliest layer.
         adjusted.update(grads)
-        adjusted.update(t.name for op in graph.upstream_ops(tuple(graph.tensors[name] for name in grads))
-                        for t in op.inputs)
+        if grads:
+            upstream = signed_reads.executed_upstream(graph, (graph.tensors[name] for name in grads))
+            adjusted.update(t.name for op in upstream for t in op.inputs)
     tensor_layers = {}
     for t in grad:
         if (g := grads.get(t.name)) is None or grad[t] is not None and g.le(grad[t]) and grad[t].le(g):
