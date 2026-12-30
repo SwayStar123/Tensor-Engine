@@ -8,7 +8,8 @@ gradient at theta_{k-1} is (every update transform has T(g) = 0 iff g = 0: the p
 step), which moves from step 1. A parameter whose gradient is zero at the analysis's fixed point never moves: an exact saddle
 (zero_gradient_fixed_point), reported as `DegenerateInit` (`solve.derive` rejects it), not as a rate; so is a selection
 whose ranking is zero or copied along the ranked dim at init (every position ties). Generically: a sum
-of structurally nonzero terms is nonzero (analyticity makes exact cancellation non-generic).
+of structurally nonzero terms is nonzero. Readings involving moved values at known inputs are conditional
+on `Onset.stated`; without the core only possible liveness is reported.
 
 Floats: a zero that is a product with an exact zero is exact in IEEE arithmetic under any rounding or summation order
 while every value is finite and no eps vanishes in the state dtype (`compounding.vanishes`); a zero by cancellation
@@ -71,9 +72,16 @@ MOVED_VALUES = Stated(
     "to the contraction's kernel: at least one output entry varies with it.",
 )
 
+JOINT_MOTION = Stated(
+    "joint support of moved paths",
+    "On the forward, backward and finite-change paths reading a moved value, varying factors have overlapping "
+    "support and the surviving terms do not exactly cancel one another, including across uses, other changed "
+    "operands and steps. Positive outputs alone say nothing about cancellation of their changes.",
+)
+
 PERSISTENT_SUPPORT = Stated(
     "persistent support of a moved value",
-    "A moved value already live at known inputs stays live when its operands cease to be known. On each backward "
+    "A value already live at known inputs stays live when it moves and its operands cease to be known. On each backward "
     "and finite-change path reading it, its support still overlaps the other factors and their contributions "
     "do not exactly cancel. The earlier variation certificate alone gives neither guarantee.",
 )
@@ -226,7 +234,7 @@ _LOST = _Unevaluated(frozenset(), True)
 
 
 def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (), step: int = 0,
-            stated: set[Stated] | None = None, carried: set[str] | None = None) -> dict:
+            stated: set[Stated] | None = None, carried: dict[str, bool] | None = None) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero).
     The parameter at this step is its init (``initial`` zero flags) plus all changes through the step (``moved``).
     A constant the engine does not evaluate reads as unknown (not identically zero) only where its term certifies it
@@ -244,14 +252,16 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
         action = _uses_motion(known)
         mixed = None in known or _LOST in known or _draws(op)
         if mixed and stated is not None and carried is not None and op.output.name in carried:
-            stated.add(PERSISTENT_SUPPORT)
-            return _LOST
+            # First motion may coincide with losing the input certificate.
+            if changed or carried[op.output.name]:
+                stated.update((PERSISTENT_SUPPORT, JOINT_MOTION))
+                return _LOST
         if mixed and not action:
             return None
         if not mixed and changed:
             if stated is None:      # changed_alone only needs proven zeros; unknown means it may change
                 return None
-            stated.add(MOVED_VALUES)
+            stated.update((MOVED_VALUES, JOINT_MOTION))
         if not mixed and _generic(graph, op, initial_zero):
             if not action:
                 return None
@@ -284,7 +294,7 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
         raise error
     values = forward_sweep(graph, rule, lambda name: None, combine)
     if carried is not None:
-        carried.update(t for t, v in values.items() if isinstance(v, _Unevaluated) and v.moved)
+        carried.update((t, v.moved or carried.get(t, False)) for t, v in values.items() if isinstance(v, _Unevaluated))
     return {name: None if isinstance(v, _Unevaluated) else v for name, v in values.items()}
 
 
@@ -1076,7 +1086,7 @@ def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict:
     zero = zero_params(graph, zero)
     initial = {p: p in zero for p in graph.params}
     moved: dict[str, int] = {}
-    carried: set[str] = set()
+    carried: dict[str, bool] = {}     # previously live at known inputs; whether motion was read there
     stated: set[Stated] = set() if core.available() else {core.UNAVAILABLE}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
