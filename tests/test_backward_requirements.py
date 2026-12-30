@@ -354,7 +354,8 @@ def test_restricted_vjp_only_charges_retained_edges():
     assert ("grad", "weight") not in solve._unsound(graph, ctx.violations, assumptions, graph.params, ctx)
 
 
-def test_invalid_perturbation_is_not_a_crossover_coefficient_or_a_stationary_read(monkeypatch):
+@pytest.mark.parametrize("later", [False, True])
+def test_invalid_perturbation_is_not_a_crossover_coefficient_or_a_stationary_read(monkeypatch, later):
     from tensor_engine import ADAM, crossover
     from tests.test_crossovers import head
 
@@ -364,13 +365,31 @@ def test_invalid_perturbation_is_not_a_crossover_coefficient_or_a_stationary_rea
     def probe(along, shift, *args):
         rows, settled = original(along, shift, *args)
         if shift is not None:
-            rows.invalid.add(("delta", "head"))
+            if later:
+                settled = shift[1] > 0
+            else:
+                rows.invalid.add(("delta", "head"))
         return rows, settled
 
+    if later:
+        hop = solve._hop
+
+        def failing(*args):
+            streams, deviations, ctx, rows = hop(*args)
+            if solve._PROBE.get() is not None:
+                rows.invalid.add(("delta", "head"))
+                rows.violations["delta", "head"] = (solve.Violation("head", "forward", "failed hop", Mono.of(t=1)),)
+            return streams, deviations, ctx, rows
+
+        monkeypatch.setattr(solve, "_hop", failing)
+        monkeypatch.setattr(solve, "_periodic_rates", lambda *args: None)
+        monkeypatch.setattr(solve, "PROBE_HOPS", 2)
     monkeypatch.setattr(solve, "_probed_rows", probe)
     readings = d.crossover_reach("width")
     assert readings["delta", "head"] and all(r.direction == crossover.MIXED and r.coefficient is None
                                              for r in readings["delta", "head"])
+    if later:
+        assert all(r.violations for r in readings["delta", "head"])
     assert any(r.coefficient is not None for r in readings["delta", "W1"])
 
 
@@ -423,3 +442,21 @@ def test_earliest_only_edge_inherits_a_held_forward_failure():
     grad = dict.fromkeys(fwd, Mono())
     _, _, _, early = solve.earliest_layer(graph, scales, a, {}, fwd, change, grad, {}, {}, like=ctx)
     assert failure in early.layer_failures["param", "W1"]
+
+def test_an_invalid_empty_vjp_cannot_certify_its_own_absence(monkeypatch):
+    graph = Graph()
+    d = graph.dim("d", base_size=4)
+    x = graph.linear(graph.input("x", d, encoding="dense"), d, "weight")
+    bad = graph.act(x, "tanh", "bad")
+    graph.loss(bad, MSE)
+    graph.loss(graph.linear(x, d, "live"), MSE)
+    ctx = solve._EvalContext(graph, solve.resolve_assumptions(graph, Assumptions()), {})
+    acts = dict.fromkeys(graph.tensors.values(), Mono())
+    acts[x] = Mono.of(width=1)
+    scales = dict.fromkeys(graph.params, solve.ParamScales(Mono(), Mono(), Mono()))
+    original = solve.rules.backward
+    monkeypatch.setattr(solve.rules, "backward", lambda op, *args: [None] if op is bad.producer else original(op, *args))
+    grad, _ = solve._backward(graph, acts, scales, ctx)
+    assert grad[x] is not None
+    failed = solve._unsound(graph, ctx.violations, ctx.assumptions, graph.params, ctx)
+    assert ("param", "weight") in failed

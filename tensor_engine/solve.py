@@ -7820,6 +7820,7 @@ class _EvalContext(_Channels):
         self.required: dict[tuple[str, str], set[str]] = {}
         self.domains: dict[tuple, Assumptions] = {}
         self.forward_failures: list[Violation] = []
+        self.invalid_vjps: set[str] = set()
         self.edges: set[tuple[int, int]] = set()
         self.shortcuts: dict[str, set[str]] = defaultdict(set)
         self.copy_reads: set[str] = set()
@@ -7877,6 +7878,8 @@ class _EvalContext(_Channels):
             self.issues.append(issue)
             if (row := self.reading or at) is not None:
                 self.violations.append(Violation(*row, issue, expr - bound, self.reading is not None))
+                if self.reading and row[1] in ("forward", "backward"):
+                    self.invalid_vjps.add(row[0])
 
     @contextmanager
     def rule(self, op: Op, quantity: str, kept_as: str | None = None):
@@ -9033,9 +9036,10 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     own = set(graph.params) - set(_tied_gradient_gains(graph, assumptions))
     grads, params, combined = {}, {}, {}
     out = _EvalContext(graph, assumptions, factors)
-    support = {} if like is None else _unsound(
+    layers = blocks(graph)
+    support = {} if like is None or not layers else _unsound(
         graph, [v for v in like.violations if v.rule], assumptions, (), like)
-    for block in blocks(graph).values():
+    for block in layers.values():
         names = tuple(op.output.name for op in (block.stream.producer, *block.ops))
         layered = {op.param.name for op in block.ops if op.param is not None}
         held = {t: (fwd[t], change[t]) for t in fwd if t.producer is not None and t.name not in names}
@@ -10113,6 +10117,7 @@ def _reach(d: Derivation, axis: str) -> dict:
             probes.append((rows, settled))
         (lowered, _), (raised, raised_settled), (far, _) = probes
         diverging = raised is not None and not raised_settled
+        hopped = None
         if diverging:
             start = start or _fixed_point(along)
             try:
@@ -10120,10 +10125,13 @@ def _reach(d: Derivation, axis: str) -> dict:
             except DerivationError as error:
                 hopped = None
                 failed.append(f"its raised probe's hops fail ({error})")
-            if hopped is not None:
+            if hopped is not None and hopped[1] is not None:
                 raised, grown = hopped
                 diverging = False
-        diagnostics = _ProbeRows({}, sources=[rows for rows, _ in probes] + [raised])
+        sources = [rows for rows, _ in probes]
+        if hopped is not None:
+            sources.append(hopped[0])
+        diagnostics = _ProbeRows({}, sources=sources)
         for key, slope in base.items():
             if key in diagnostics.invalid:
                 reached = crossover.Reach(c, crossover.MIXED, None, "probe violates a forward requirement")
@@ -10166,9 +10174,9 @@ def _hop(along, state: tuple, like):
     return streams, deviations, ctx, _rows(ctx, fwd, change)
 
 
-def _hop_rates(along, start: tuple, probe: tuple[dict, Fraction]) -> tuple[dict, set] | None:
+def _hop_rates(along, start: tuple, probe: tuple[dict, Fraction]) -> tuple[dict, set | None]:
     """A raised probe whose sweep does not settle, hopped `PROBE_HOPS` times from the fixed point ``start``
-    (`_fixed_point`; `crossover.CYCLE_RATE`): `_periodic_rates`, None where none is periodic."""
+    (`_fixed_point`; `crossover.CYCLE_RATE`): `_periodic_rates`, or just the diagnostics and None."""
     streams, deviations, ctx, base = start
     trail = []
     token = _PROBE.set(probe)
@@ -10179,7 +10187,8 @@ def _hop_rates(along, start: tuple, probe: tuple[dict, Fraction]) -> tuple[dict,
                 trail.append(rows)
     finally:
         _PROBE.reset(token)
-    return _periodic_rates(trail, base)
+    periodic = None if base is None else _periodic_rates(trail, base)
+    return periodic if periodic is not None else (_ProbeRows({}, sources=trail), None)
 
 
 def _periodic_rates(trail: list[dict], base: dict) -> tuple[dict, set] | None:
@@ -11309,6 +11318,9 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             read = edge_reads.get((id(op), i))
             if (id(op), i) in drop:
                 continue
+            # A failed VJP cannot establish its own absence. Independent structural, cone and withheld cuts stand.
+            if op.output.name in ctx.invalid_vjps and (id(op), i) not in cut and (id(op), i) not in withheld:
+                ctx.edges.add((id(op), i))
             cx_of, ux, ux_of = cxs[i], None, uxs[i]
             if lowered is not None and (id(op), i) in lower.sites:   # its witnessed part (no centered part attained)
                 gx, cx_of, ux_of = lowered[0][i], {}, lowered[1][i]
