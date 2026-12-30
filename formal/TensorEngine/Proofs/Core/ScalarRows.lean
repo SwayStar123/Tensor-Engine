@@ -582,6 +582,33 @@ private theorem shift_sound {r : RowSite} {size e m d sink} {varies : List Nat} 
   simp_rw [same, Real.exp_add, ← Finset.sum_mul]
   rw [mul_div_mul_right _ _ (Real.exp_ne_zero (-shift)),mul_div_mul_right _ _ (Real.exp_ne_zero (offset j))]
 
+private theorem accepts_meet (a b : Broadcast) (xs : List Nat) :
+    (a.meet b).accepts xs ↔ a.accepts xs ∧ b.accepts xs := by
+  cases a <;> cases b <;> simp [Broadcast.meet, Broadcast.accepts, List.all_eq_true]
+  exact ⟨fun h => ⟨fun i hi => (h i hi).1, fun i hi => (h i hi).2⟩,
+    fun h i hi => ⟨h.1 i hi, h.2 i hi⟩⟩
+
+/-- At every join the returned domain describes exactly the broadcasts admitted by *all*
+    consumers. In particular, accepting the bias's axis occurrences gives the same real
+    quotient for any such change at every row certifying a consumer domain. -/
+theorem broadcastReply_sound (users : List Broadcast) (varies : List Nat) :
+    (∀ xs, (broadcastReply users varies).1.accepts xs ↔ ∀ b ∈ users, b.accepts xs) ∧
+    ((broadcastReply users varies).2 ↔ ∀ b ∈ users, b.accepts varies) ∧
+    ((broadcastReply users varies).2 → ∀ axes, Broadcast.limit axes ∈ users →
+      ∀ {p : Program} {r : RowSite} {size}, RowShift p r size axes → RowShift p r size varies) := by
+  have meet (xs) : (users.foldr Broadcast.meet .free).accepts xs ↔ ∀ b ∈ users, b.accepts xs := by
+    induction users with
+    | nil => simp [Broadcast.accepts]
+    | cons b tail ih => simp only [List.foldr_cons,accepts_meet,ih,List.forall_mem_cons]
+  refine ⟨meet,meet varies,?_⟩
+  intro ok axes mem p r size h
+  have subset := (meet varies).mp ok (.limit axes) mem
+  simp only [Broadcast.accepts,List.all_eq_true,List.contains_iff_mem] at subset
+  refine ⟨h.1,?_⟩
+  intro ρ v u scores offset coord finite read
+  exact h.2 v u scores offset coord finite fun i j agree =>
+    read i j fun k hk hv => agree k hk (subset k hv)
+
 /-- The unbound arithmetic cut. It asserts an identity on finite real scores, not that
     unshifted exponentiation is a safe floating-point program. -/
 theorem sourceAt_sound {i x}

@@ -8,7 +8,7 @@ from ..capture import shifted
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
-from ..defn import pointwise, term
+from ..defn import pointwise, rows, term
 from .base import (ALL, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Tail, broadcasts, equal, heavier, pairwise_contractions, param_along,
                    passes, rescaled, scaled_tail,
@@ -148,7 +148,7 @@ class Bias(AddedParameter):
         if shifts and not invisible:
             labels = pointwise.parameter_labels(op.inputs[0], op.attrs.get("bias_dims", op.param.out_dims),
                                                 op.attrs.get("channel_axis"), name=op.param.name)
-            invisible = any(shift.allowed.issuperset(labels) for shift in shifts)
+            _, invisible = rows.broadcast((out,), labels)
         return [passes(out, SHIFTS) | shifts, ALL if invisible else passes(out)]
 
     def limit(self, op, model, xs, layer, name):

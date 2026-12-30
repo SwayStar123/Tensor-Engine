@@ -203,7 +203,7 @@ class FeatureSoftmax(Primitive):
         if not accepts(allowed):
             raise DerivationError("cannot establish the joint broadcast shift")
         kinds = {BroadcastShift(frozenset(allowed))}
-        if len(allowed) == len(features):
+        if accepts(features):
             kinds.add(POSITION)
         if accepts(positions):
             kinds.add(FEATURES)

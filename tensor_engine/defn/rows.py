@@ -93,6 +93,34 @@ def source(out):
     return sources(out).get(out)
 
 
+def broadcast(users, varies=()):
+    """The common broadcast domain and whether the bias's feature occurrences are in it."""
+    from ..primitives.base import ANY, FEATURES, POSITION, BroadcastShift, broadcasts
+    if not core.available():
+        return frozenset(), False
+    ids = {}
+
+    def axes(labels):
+        return _list(ids.setdefault(l, len(ids)) for l in labels)
+
+    def domain(kinds):
+        if kinds & {ANY, POSITION}:
+            return "*"
+        if shifts := broadcasts(kinds):
+            shift, = shifts
+            return "+ " + axes(shift.allowed)
+        return "+ 0" if FEATURES in kinds else "?"
+
+    encoded = _list(domain(k) for k in users)
+    ok, tag, *support = core.ask(f"scalar.broadcast {encoded} {axes(varies)}").split()
+    labels = tuple(ids)
+    if tag == "+":
+        result = frozenset({BroadcastShift(frozenset(labels[int(i)] for i in support))})
+    else:
+        result = frozenset({POSITION}) if tag == "*" else frozenset()
+    return result, ok == "1"
+
+
 def row(op, defn, graph=None, *, varies=()):
     """The bound row. Its shift bit is for this exact support (by default a scalar)."""
     if not core.available() or not candidate(defn.out):

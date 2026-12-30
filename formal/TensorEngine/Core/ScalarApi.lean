@@ -176,6 +176,22 @@ def rowDirection : Parser String := do
   if factors.length != p.nodes.length || !(← get).isEmpty then throw "invalid factor evidence"
   return bit (direction p ⟨axes, factors.toArray, base⟩)
 
+def broadcast : Parser String := do
+  let users ← repeatP (do
+    match ← token with
+    | "*" => pure Broadcast.free
+    | "?" => pure Broadcast.unknown
+    | "+" => Broadcast.limit <$> ids
+    | _ => throw "invalid broadcast domain") (← nat)
+  let varies ← ids
+  if !(← get).isEmpty then throw "trailing input"
+  let (shared, ok) := broadcastReply users varies
+  let support := match shared with
+    | .free => "*"
+    | .unknown => "?"
+    | .limit axes => " ".intercalate ("+" :: axes.map toString)
+  return bit ok ++ " " ++ support
+
 def sources : Parser String := do
   let p ← program
   if !(← get).isEmpty then throw "trailing input"

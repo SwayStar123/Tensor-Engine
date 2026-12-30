@@ -97,6 +97,27 @@ def sourceAt (ns : Array Node) (reads : Array Term.Node) (i : Nat) : Option (Nat
     guard (a == x && !k.isEmpty)
     return (x,k)
 
+/-- The feature coordinates on which an invisible additive shift may depend.
+    `limit []` admits a scalar, `unknown` does not. -/
+inductive Broadcast
+  | free
+  | limit (axes : List Nat)
+  | unknown
+
+def Broadcast.meet : Broadcast → Broadcast → Broadcast
+  | .unknown, _ | _, .unknown => .unknown
+  | .free, s | s, .free => s
+  | .limit a, .limit b => .limit (a.filter b.contains)
+
+def Broadcast.accepts (varies : List Nat) : Broadcast → Bool
+  | .unknown => false
+  | .free => true
+  | .limit axes => varies.all axes.contains
+
+def broadcastReply (users : List Broadcast) (varies : List Nat) : Broadcast × Bool :=
+  let shared := users.foldr Broadcast.meet .free
+  (shared, shared.accepts varies)
+
 /-- A nonempty piece concatenated along a particular axis. The encoder binds these
     indices to Cat, and the padding indices to moves inserting negative infinity. -/
 structure Windows where

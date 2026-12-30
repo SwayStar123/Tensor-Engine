@@ -40,7 +40,7 @@ from .exponents import ONE, Mono, Scale, exact_key, is_envelope, is_mono, mono_m
 from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, POSITION, SCALE, BroadcastShift, backward_cuts,
+from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts,
                               broadcasts, gets_gradient, pairwise_contractions, passes, signed)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, BoxDiverges, DerivationError,
@@ -454,12 +454,10 @@ def _joined(kinds: list[frozenset]) -> frozenset:
     if not kinds:
         return frozenset()
     every = frozenset.intersection(*kinds)
-    if len(kinds) > 1 and POSITION not in every and any(broadcasts(k) for k in kinds):
-        # POSITION allows every feature, FEATURES allows a scalar. Intersect the actual
-        # supports, not sets of downstream consumers (bounded by rank even on a shared DAG).
-        supports = [next((s.allowed for s in broadcasts(k)), frozenset()) for k in kinds if not k & {ANY, POSITION}]
-        if supports and all(k & {ANY, POSITION, FEATURES} or broadcasts(k) for k in kinds):
-            every = (every - broadcasts(every)) | {BroadcastShift(frozenset.intersection(*supports))}
+    if len(kinds) > 1 and any(broadcasts(k) for k in kinds):
+        from .defn.rows import broadcast
+        shared, _ = broadcast(kinds)
+        every = (every - broadcasts(every)) | shared
     return every | frozenset.union(*kinds) & {LOCAL} if every - {LOCAL} else every
 
 
