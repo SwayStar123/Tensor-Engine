@@ -226,6 +226,8 @@ def labelled(t):
     if isinstance(t, term.Red):
         if len(set(t.over)) != len(t.over) or not set(t.over) <= set(t.arg.labels):
             return False
+        if t.groups != 1 and not any(l.dim is not None for l in t.over):
+            return False
         if t.axes and reduction_axes(t) != t.axes:
             return False
         return t.labels == term.red(t.how, t.over, t.arg, groups=t.groups).labels
