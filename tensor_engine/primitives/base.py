@@ -285,7 +285,7 @@ SHIFTS = frozenset({POSITION, KEYS})
 @dataclass(frozen=True)
 class BroadcastShift:
     """Every additive change reading only these feature occurrences is invisible."""
-    allowed: frozenset[term.Label]
+    allowed: frozenset[term.Label] | None    # None: every feature, still no position coordinates
     through_sum: bool = False   # another summand may carry the same parameter change
 
 

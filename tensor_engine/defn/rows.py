@@ -127,17 +127,21 @@ def broadcast(users, varies=()):
             return "*"
         if shifts := broadcasts(kinds):
             shift, = shifts
-            return "+ " + axes(shift.allowed)
+            return "*" if shift.allowed is None else "+ " + axes(shift.allowed)
         return "+ 0" if kinds & {FEATURES, KEYS} else "?"
 
     encoded = _list(domain(k) for k in users)
     ok, tag, *support = _broadcast(f"{encoded} {axes(varies)}")
     labels = tuple(ids)
+    shifts = [s for k in users for s in broadcasts(k)]
+    mixed = any(s.through_sum for s in shifts)
     if tag == "+":
-        mixed = any(s.through_sum for k in users for s in broadcasts(k))
         result = frozenset({BroadcastShift(frozenset(labels[int(i)] for i in support), mixed)})
+    elif tag == "*":
+        # A table upstream still needs a position-incidence check on a feature-unrestricted row.
+        result = frozenset({POSITION, BroadcastShift(None, mixed)} if shifts else {POSITION})
     else:
-        result = frozenset({POSITION}) if tag == "*" else frozenset()
+        result = frozenset()
     return result, ok == "1"
 
 
