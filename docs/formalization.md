@@ -2206,7 +2206,8 @@ Lean itself, which is noncomputable over ℝ).
   normalized group scale times the traced literal (`adUse`), both nonzero. In `Pinned.linear` the
   forward, transpose and weight pullback use this same product. Every verdict of a solve (exponents,
   pins, bounds, step coefficients) requires a unique nonzero literal on every parameter use and on every
-  stated literal of a parameter-free op, an SDPA scale's included (`Cert.settled_uses`, `Cert.step_uses`).
+  stated literal of a parameter-free op, an SDPA scale's included (`Cert.settled_uses`, `Cert.step_uses`);
+  which ops state one is trusted emission.
   `Pinned.storage` ties scheduled lr, eps and decay to
   the digest-bound powers even for refused coefficients. Stored Adam ε scales as n^(-1-h-a);
   the RMS floor δ stays width-independent.

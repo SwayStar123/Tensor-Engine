@@ -299,7 +299,7 @@ theorem lossLaw_proved {c : Cert} {x : String × Nat} (h : lossLaw c = .ok x) : 
   · simp at h
   · simp at h
 
-/-- The model's loss is the certificate's declared law: its width, and a target class (cross-entropy) or all-one
+/-- The model's loss is the certificate's declared law: its classes per row (`lossDim`), and a target class (cross-entropy) or all-one
     gradients (a traced value). The only link between the compiled law and the model, trusted as `lossLaw`'s fields. -/
 def Model.Proved (μ : Model) (c : Cert) : Prop :=
   ∀ law d, lossLaw c = .ok (law, d) → μ.dOut = d ∧
