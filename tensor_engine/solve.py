@@ -11550,7 +11550,8 @@ def _free_reads(graph: Graph) -> frozenset[tuple[int, int]]:
     """The reads of `_block_reads` and `_branch_reads` with a forward path to a stream op (the block's write) passing
     no per-block random parameter (`primitives.differs_at_init`, not depth-tied), no zero-init gate of it and no op
     whose per-block operand (computed in a block) gates it (`Primitive.backward_zero` at that operand's zero: the
-    Jacobian is then proportional to it, mean zero over the copies): each copy's term carries a part of that path's
+    Jacobian is then proportional to it, whose common part over the copies is not derived, so read independent as a
+    read behind a random parameter is): each copy's term carries a part of that path's
     Jacobian common to every block, acting on the stream's gradient at its layer, which all layers share through the
     identity path."""
     from .provenance import cached, zero_at_init     # cycle: provenance imports solve
