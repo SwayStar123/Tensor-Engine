@@ -583,8 +583,9 @@ def _difference(x):
     lambda x, y, m: _blocks(x[..., :1]) - _blocks(m),
     _blocks_product,
     lambda x, y, m: x - torch.cat([m, x[..., 1:4]], dim=-1),
+    lambda x, y, m: (x + nn.functional.layer_norm(y, (4,), eps=1 / 16)) - torch.cat([m, x[..., 1:4]], dim=-1),
 ], ids=["translated", "joined", "reassociated", "nested-join", "mixed-join", "recopied", "distributed", "blocks",
-        "blocks-product", "partition"])
+        "blocks-product", "partition", "partition-zero"])
 def test_copied_difference_keeps_its_value_through_transport(difference):
     class Difference(nn.Module):
         def __init__(self, n):
