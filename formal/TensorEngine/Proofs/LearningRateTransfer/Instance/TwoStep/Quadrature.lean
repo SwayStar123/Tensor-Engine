@@ -399,7 +399,7 @@ private lemma integral_env : ∫ x, env x ∂γ = 2 := by
   have h : ∫ x, x ^ 2 ∂γ = 1 := integral_sq_std
   unfold env
   rw [integral_add (integrable_const 1) (by simpa using (memLp_id_gaussianReal' (μ := 0) (v := 1) 2
-    (by norm_num)).integrable_sq), ← h]
+    (by norm_num)).integrable_sq), h]
   simp
   norm_num
 
