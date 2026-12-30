@@ -945,3 +945,148 @@ def test_an_intermediate_tie_sizes_adam_eps_despite_strict_endpoint_dominance():
     assert lower.tensor_grad[1]["small"] == lower.tensor_grad[1]["product"] == Mono.of(width=-1)
     assert lower.tensor_grad[1]["W"] == d.params["W"].eps_gradient == Mono.of(width=-2)
     assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in d.param_stated["W"])
+
+
+def _execute(g, inputs, blocks=None, width=1.):
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    r = derive_for(g, ADAM)
+    rules = parameterize(r, ADAM)
+    shape = Shape({n: d.base_size for n, d in g.dims.items()}, {"width": width, "depth": 1.}, blocks or {})
+    model = GraphModel(g, r, rules, shape)
+    outputs, tape = model(None, inputs=inputs, record=True)
+    return r, rules, model, outputs, tape
+
+
+@pytest.mark.parametrize("stack, diagnostic", [(False, False), (True, False), (False, True)])
+def test_feedback_survives_a_cancelled_direct_path(stack, diagnostic):
+    from tensor_engine import Graph, onset
+
+    g = Graph()
+    n, d = g.dim("n", base_size=8, width=1), g.dim("d", base_size=3)
+    h = g.linear(g.input("x", n, encoding="dense"), d, "W")
+    a = g.scale(h, Mono(), "A", base_factor=2)
+    s = (g.depth_stack if stack else g.stream)(g.input("y", d, encoding="dense"), "s", Mono.of(depth=1))
+    base = g.depth_read(s, "read") if stack else s
+    out = g.add(g.add(base, a, "z"), g.scale(a, Mono(), "minus", base_factor=-1), "out")
+    step = g.depth_push(s, h, "step") if stack else g.residual(s, h, "step", scale=Mono.of(depth=-1))
+    g.loss(out, MSE)
+    if diagnostic:
+        g.return_inputs.append(step)
+    r, rules, model, (v,), tape = _execute(g, {"x": torch.ones(1, 2, 8), "y": torch.ones(1, 2, 3)}, {"s": 3})
+    w = model.params[model.key("W", 0)]
+    grad, = torch.autograd.grad(v.sum(), w)
+    assert len(tape["step"]) == 3 and grad.abs().min() > 0
+    assert "W" not in onset.untrained(g) and "W" in onset.gradient_reach(g)[1]
+    assert r.grad["W"] is not None and r.params["W"].grad is not None and rules["W"].lr is not None
+
+
+def test_gather_table_rank_cannot_hide_a_varying_coordinate():
+    from tensor_engine import Graph, onset
+    from tensor_engine.defn import term
+    from tensor_engine.primitives import of
+
+    # Advanced indexing adds a physical axis, unlike a vector gather.
+    ids = ((0, 1, 2),)
+    a = torch.arange(9.).reshape(1, 3, 3).requires_grad_()
+    take = a[:, ids, :]
+    z = take + torch.ones_like(a)
+    out = z - z.roll(1, -2)
+    grad, = torch.autograd.grad(out.square().sum(), a)
+    assert take.shape == (1, 1, 3, 3) and grad[0, :, 0].tolist() == [-18., 0., 18.]
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+    with pytest.raises(ValueError, match="one-dimensional"):
+        g.slice(x, (d,), "nested", position_index=(1, ids))
+    with pytest.raises(ValueError, match="one-dimensional"):
+        term.Gat(term.P, term.P, ids)
+    for indices in ((0,), (0, 1, 2)):
+        t = g.slice(x, (d,), "take", position_index=(1, indices))
+        z = g.add(t, y)
+        b = g.spatial_transform(z, "roll", ("roll", (1,), (-2,)), input_shape=z.physical_layout)
+        end = g.add(z, g.scale(b, Mono(), "neg", base_factor=-1))
+        g.loss(end, MSE)
+        values = {x: a, y: torch.ones_like(a)}
+        from types import SimpleNamespace
+        for op in g.ops:
+            values[op.output] = of(op).run(op, [values[i] for i in op.inputs], None,
+                                          SimpleNamespace(factor=lambda _: -1., size=lambda dim: dim.base_size))
+        grad, = torch.autograd.grad(values[end].square().sum(), a)
+        assert ("x" in onset.loss_ignored(g)) == solve.position_reads(g)[0][x].unread == (not grad.any())
+        g = Graph()
+        d = g.dim("d", base_size=3)
+        x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+
+
+@pytest.mark.parametrize("normalise", [False, True])
+def test_mask_sentinel_is_not_a_real_zero(normalise):
+    from tensor_engine import Graph, CROSS_ENTROPY
+
+    g = Graph()
+    n, heads, d = g.dim("n", base_size=8, width=1), g.dim("heads", base_size=2), g.dim("d", base_size=3)
+    x = g.input("x", n, encoding="dense")
+    q, k, v = (g.linear(x, (heads, d), name) for name in ("W", "K", "V"))
+    a = g.contract(q, k, d, "dot")
+    b = g.keymask(a, "window", "window", count=2)
+    if normalise:
+        b = g.softmax(b, "p", mask="none")
+    s = g.add(b, g.contract(v, k, d, "other"), "mixed")
+    out = g.add(s, g.scale(g.add(s, a, "sum"), Mono(), "neg", base_factor=-1), "out")
+    g.loss(out, CROSS_ENTROPY)
+    g.return_inputs.append(out)
+    r, _, model, (logits,), _ = _execute(g, {"x": torch.randn(1, 4, 8)})
+    loss = nn.functional.cross_entropy(logits.movedim(2, 1), torch.zeros(1, 4, 2, dtype=torch.long))
+    grad, = torch.autograd.grad(loss, model.params[model.key("V", 0)])
+    assert (not grad.any()) if normalise else grad.isnan().any()
+    assert ("V" in r.unstepped) == normalise
+
+
+@pytest.mark.parametrize("mode", ["transpose", "flip", "twice", "offset"])
+def test_forward_annihilation_also_removes_the_downstream_update(mode):
+    class Module(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.W = nn.Linear(8, width, bias=False)
+            self.head = nn.Linear(width, 3, bias=False)
+
+        def forward(self, x, y):
+            a = self.W(x)
+            move = (lambda t: t.flip(1)) if mode == "flip" else (lambda t: t.transpose(1, 2))
+            z = a + move(a)
+            u = a - move(move(a)) if mode == "twice" else z - move(z)
+            return y + self.head(u + 2 if mode == "offset" else u)
+
+    inputs = lambda _: (torch.randn(2, 3, 3, 8), torch.randn(2, 3, 3, 3))  # noqa: E731
+    m = Module(8)
+    x, y = inputs(m)
+    out = m(x, y)
+    w, head = torch.autograd.grad(out.square().mean(), (m.W.weight, m.head.weight))
+    assert not w.any() and bool(head.any()) == (mode == "offset")
+    g = trace(Module, inputs, (8, 16), dict(x="BHWF", y="BHWF"), objective=MSE).graph
+    r = derive_for(g, ADAM)
+    rule = parameterize(r, ADAM)["head.weight"]
+    assert "W.weight" in r.unstepped
+    if mode == "offset":
+        assert r.params["head.weight"].grad is not None
+    else:
+        assert torch.equal(out, y)
+        assert rule.lr is None or any("identically zero" in why for why in rule.refused)
+
+
+@pytest.mark.parametrize("third", [False, True])
+def test_a_consumed_loss_seed_is_a_competitor(third):
+    from tensor_engine import Graph
+    from tensor_engine.objectives import Objective
+
+    g = Graph()
+    n, d = g.dim("n", base_size=8, width=1), g.dim("d", base_size=3)
+    h = g.linear(g.input("x", n, encoding="dense"), d, "W")
+    for t in (h, g.scale(h, Mono(), "negative", base_factor=-1)):
+        g.loss(t, Objective("value", "sum", "mean", "mean"))
+    if third:
+        g.loss(g.scale(h, Mono.of(width=-1), "small"), Objective("value", "sum", "mean", "mean"))
+    r, _, model, outputs, _ = _execute(g, {"x": torch.ones(1, 2, 32)}, width=4.)
+    grad, = torch.autograd.grad(sum(t.mean((0, 1)).sum() for t in outputs), model.params[model.key("W", 0)])
+    assert (grad == (.25 if third else 0.)).all()
+    assert "W" not in r.strict_consumers and _conditional(r)
