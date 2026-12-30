@@ -99,7 +99,7 @@ lemma fresh_four_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (T : ((Fin k 
     (((CvP.const (μ := μ) Bc).mul hw).mul
       (CvP.of_tendsto tendsto_one_div_atTop_nhds_zero_nat)).congr_lim (by simp)
   refine Rate.CvI.of_dom Rate.rateClosed_probRate (hvh 1 one_pos) (Rate.CvI.abs_sub hU) fun n ω hω' => ?_
-  have hω := not_le.1 hω'
+  have hω : |vh n ω - q| < 1 := not_le.1 hω'
   rw [sub_zero]
   have hvl : vh n ω < q + 1 := by linarith [(abs_lt.1 hω).2]
   have hx : ∀ i, |Real.sqrt (G n ω i, vh n ω).2| ≤ R := fun i => by

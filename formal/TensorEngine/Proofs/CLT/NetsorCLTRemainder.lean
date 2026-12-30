@@ -58,7 +58,7 @@ theorem variance_replacement_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (
     simpa only [mul_zero] using hU
   have hUc := cvp_iff_cvpDist.2 (cvpDist_of_tendstoInDistribution_const hU0)
   refine Rate.CvI.of_dom Rate.rateClosed_probRate (hvh _ (half_pos hq)) (Rate.CvI.abs_sub hUc) fun n ω hω' => ?_
-  have hω := not_le.1 hω'
+  have hω : |vh n ω - q| < q / 2 := not_le.1 hω'
   rw [sub_zero]
   set v := vh n ω with hv
   set E : Fin n → ℝ := fun i => scaleMean ψ (G n ω i) (Real.sqrt v) - scaleMean ψ (G n ω i) (Real.sqrt q) -

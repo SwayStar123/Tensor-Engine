@@ -28,7 +28,7 @@ lemma toZero_of_le {Y Y' : RV M} (h : ∀ n Ws, |Y n Ws| ≤ |Y' n Ws|) (hY' : T
 
 /-- `ToZero` is convergence to 0 in the rate calculus. -/
 lemma toZero_iff {Y : RV M} : ToZero Y P ↔ Rate.CvI Rate.ProbRate P Y 0 :=
-  ⟨fun h ε hε => by simpa only [sub_zero] using h ε hε, fun h ε hε => by simpa only [sub_zero] using h ε hε⟩
+  ⟨fun h ε hε => by simpa only [sub_zero, Rate.ProbRate] using h ε hε, fun h ε hε => by simpa only [sub_zero, Rate.ProbRate] using h ε hε⟩
 
 lemma toZero_zero : ToZero (M := M) (fun _ _ => 0) P := toZero_iff.2 (Rate.CvI.const Rate.rateClosed_probRate 0)
 
