@@ -1133,4 +1133,14 @@ def unattainedClaims : List (String × List String) := [
 /-- The premise under which a lower replay of a change may keep its attained terms only. -/
 def noncancellingChange : String := "change terms not anticorrelated"
 
+/-- `param_geometry.LOOKUP_ENCODINGS`: each column-lookup encoding and whether two uses of one example
+    never hold one id (its `collision` None). -/
+def lookupLaws : List (String × Bool) := [("one_hot", false), ("position_index", true)]
+
+/-- The claim a lookup's `read_share` reads (`rulelang.vocabulary.read_share`), and the premise its falling share
+    of shared ids rests on (`Lookup.needsLaw`). -/
+def lookupRows : String := "linear_lookup_rows"
+
+def uniformIdGrowth : String := "uniform id growth"
+
 end TensorEngine.Generated

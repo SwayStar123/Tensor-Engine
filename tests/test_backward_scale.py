@@ -2,14 +2,16 @@
 at the CLT exponent, at init and in training, and what stays stated where not. The executed checks run the shipped
 GraphModel path (`validate`)."""
 import math
+from functools import cache
+from unittest import mock
 
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, Graph, Mono, derive, derive_for
+from tensor_engine import ADAM, Graph, Mono, derive, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
 from tensor_engine.assumptions import (PRODUCT_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDENCE,
-                                       TRAINED_RANDOM_BACKWARD_INDEPENDENCE, Assumptions, Decision)
+                                       TOKEN_PULLBACK, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, Assumptions, Decision)
 from tensor_engine.backward_scale import Budget, band, budgets, width_threshold
 from tensor_engine.graph import Count, Reduction
 from tensor_engine.calculus import Chain, Elementwise, Identity, Sphere
@@ -30,7 +32,7 @@ def chain(width: int = 256, out: int = 16, uses=None, base_uses: int | None = US
 
 
 def regimes(d) -> dict[str, set[str]]:
-    read = {RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, PRODUCT_SCALE_COEFFICIENT}
+    read = {RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, PRODUCT_SCALE_COEFFICIENT, TOKEN_PULLBACK}
     return {name: {s.name for s in found if s in read} for name, found in d.param_stated.items()}
 
 
@@ -44,11 +46,16 @@ def reason(graph, steps=3, **kwargs) -> str:
     return ("certified: " if found.certified else "") + found.reason
 
 
+@cache
+def _three_steps():
+    return derive_for(chain(), ADAM, Assumptions(steps=3))
+
+
 def test_a_square_source_within_its_query_budget_is_certified_in_training():
     """Q = 4 uses x (3 + 1) snapshots = 16 queries, d* = 256 >= 4Q - 2 = 62: W's trained backward reads at the CLT
     exponent, so V rests on its coefficient alone; R is tall (16 / 256), certified at any Q, its own backward row on
     the coefficient too."""
-    d = derive_for(chain(), ADAM, Assumptions(steps=3))
+    d = _three_steps()
     assert regimes(d) == {"V": {PRODUCT_SCALE_COEFFICIENT.name}, "W": {PRODUCT_SCALE_COEFFICIENT.name},
                           "R": {PRODUCT_SCALE_COEFFICIENT.name}}
     assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE not in d.stated
@@ -114,7 +121,7 @@ def test_a_zero_init_parameter_is_not_a_certified_random_source():
 
 def test_the_certified_records_name_the_gaussian_draw_the_init_law_restates():
     from tensor_engine.init_law import InitLaw, stated
-    d = derive_for(chain(), ADAM, Assumptions(steps=3))
+    d = _three_steps()
     assert "init_law.stated" in decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)[Decision.DERIVED]
     assert {RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE} <= set(stated(InitLaw.UNIFORM, d.graph))
 
@@ -132,7 +139,7 @@ def test_no_optimizer_leaves_a_trained_source_uncertified():
         reasons = decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
         assert "W at W: no optimizer" in reasons[Decision.UNDECIDED] and "R at R: no optimizer" in reasons[Decision.UNDECIDED]
         assert Decision.DERIVED not in reasons
-    assert "R at R: tall" in decided(derive_for(chain(), ADAM, Assumptions(steps=3)),
+    assert "R at R: tall" in decided(_three_steps(),
                                      TRAINED_RANDOM_BACKWARD_INDEPENDENCE)[Decision.DERIVED]
 
 
@@ -190,16 +197,19 @@ def test_each_use_is_certified_in_its_own_orientation():
 
 def test_a_broadcast_stack_is_tall_only_when_the_stacked_matrix_is():
     """A broadcast stack's backward sums its members' W_m^T g_m: the stacked (G k x d) matrix's transpose. Four 8 x 64
-    members stack to 32 < 64 (tall); four 32 x 64 members to 128, so the count decides."""
-    def stack(rows):
+    members stack to 32 < 64. Four 32 x 64 members are wide at the base but eventually tall for fixed rows;
+    if rows grow like the input they stay wide."""
+    def stack(rows, power=0):
         g = Graph()
         n, group = g.dim("hidden", width=1, base_size=64), g.dim("experts", base_size=4)
         h = g.act(g.linear(g.input("x", g.dim("in", base_size=8), encoding="dense"), n, "V", base_uses=USES), "tanh",
                   "a")
-        g.loss(g.act(g.grouped(h, group, g.dim("rows", base_size=rows), "W", base_uses=USES), "tanh", "h"))
+        g.loss(g.act(g.grouped(h, group, g.dim("rows", width=power, base_size=rows), "W", base_uses=USES), "tanh", "h"))
         return g
     assert reason(stack(8)).startswith("certified: W at W: tall, fan_out / fan_in = 32/64")
-    assert reason(stack(32)) == "W at W: d* grows along no axis, and the certificate is a width limit"
+    assert reason(stack(32)).startswith("certified: W at W: tall, fan_out / fan_in = 128/64")
+    assert reason(stack(8, 1)).startswith("certified: W at W: tall, fan_out / fan_in = 32/64")
+    assert reason(stack(32, 1)).startswith("W at W: query budget exceeded")
 
 
 @pytest.mark.parametrize("steps", [-1, True, 2.5])
@@ -253,14 +263,11 @@ EXCEEDED = "W at W: query budget exceeded, Q = 262144 uses per step x 1 snapshot
 MIXES = "an op downstream reads a tensor it reaches off its own token (`separable.separable`)"
 
 
-def per_token(family: str, base: str, finite: str) -> str:
-    return (f"used once, no op downstream mixes tokens: per token, eps = {family} at every build from the base up "
-            f"(Q = {TOKENS}, base eps {base}; ln(3Q / delta) / fan nonincreasing along the family), within {finite} of "
-            "the CLT size and about [10^0.00, 10^0.30] in the width limit; Q at the base build's batch: a batch "
-            "transfer at fixed width is not checked, eps grows like sqrt(log B / d*) (claims.PER_TOKEN_STEP0_BACKWARD)")
-
-
-RELEASE = per_token("0.177", "0.177", "[0.823, 2.354]")
+RELEASE = ("used once, no op downstream mixes tokens: per token, eps ≈ 0.177 within the declared monomial envelope "
+           f"(Q = {TOKENS}, base eps 0.177; ln(3Q / delta) / fan at most its base value inside the envelope), "
+           "within [1 - eps, (1 + eps)(1 + rho)] of the CLT size (rho = this build's fan-out / fan-in) "
+           "and about [10^0.00, 10^0.30] in the width limit; Q at the base build's batch: a batch "
+           "transfer at fixed width is not checked, eps grows like sqrt(log B / d*) (claims.PER_TOKEN_STEP0_BACKWARD)")
 
 
 def test_a_use_once_before_token_separable_ops_is_certified_per_token_at_init():
@@ -270,9 +277,62 @@ def test_a_use_once_before_token_separable_ops_is_certified_per_token_at_init():
     assert budgets(separated(), INIT)["W"].reason == "W at W: " + RELEASE
     d = derive_for(separated(), ADAM, INIT)
     assert RANDOM_BACKWARD_INDEPENDENCE not in d.stated
-    assert PRODUCT_SCALE_COEFFICIENT.name in regimes(d)["V"]
+    assert {PRODUCT_SCALE_COEFFICIENT.name, TOKEN_PULLBACK.name} <= regimes(d)["V"]
+    assert TOKEN_PULLBACK in parameterize(d, ADAM)["V"].assumes
     assert RANDOM_BACKWARD_INDEPENDENCE.name not in regimes(d)["V"]
     assert "W at W: " + RELEASE in decided(d, RANDOM_BACKWARD_INDEPENDENCE)[Decision.DERIVED]
+
+
+@pytest.mark.parametrize("detached", [False, True])
+def test_only_consumed_transposes_charge_token_pullbacks(detached):
+    g = Graph()
+    d = g.dim("hidden", width=1, base_size=256)
+    x = g.linear(g.input("x", d, encoding="dense"), d, "first", base_uses=8192)
+    if detached:
+        branch = g.linear(g.stop_gradient(x, "cut"), d, "project", base_uses=8192)
+        x = g.add(x, branch, "skip")
+    g.loss(x, MSE)
+    found = budgets(g, INIT)
+    assert set(found) == ({"first", "project"} if detached else {"first"})
+    assert all(b.certified and TOKEN_PULLBACK in b.premises for b in found.values())
+    derived = derive_for(g, ADAM)
+    assert TOKEN_PULLBACK not in derived.stated
+    assert all(TOKEN_PULLBACK not in rs for rs in derived.op_stated.values())
+    assert all(TOKEN_PULLBACK not in r.assumes for r in parameterize(derived, ADAM).values())
+
+
+def test_a_budget_scans_once_and_only_for_viable_sources():
+    from tensor_engine import core, separable
+
+    for size, grants in [(64, 0), (256, 8)]:
+        g = Graph()
+        d = g.dim("hidden", width=1, base_size=size)
+        x = g.input("x", d, encoding="dense")
+        for i in range(8):
+            x = g.linear(x, d, f"w{i}", base_uses=8192)
+        g.loss(x, MSE)
+        separable._decided.cache_clear()
+        with mock.patch.object(separable, "own", wraps=separable.own) as own, mock.patch.object(
+                core, "ask", wraps=core.ask) as ask:
+            found = budgets(g, INIT)
+        assert {use for use, b in found.items() if b.certified} == {f"w{i}" for i in range(grants)}
+        assert [c.args[0] for c in own.call_args_list] == (g.ops if grants else [])
+        assert sum(c.args[0].startswith("separable") for c in ask.call_args_list) == bool(grants)
+
+
+def test_stream_feedback_is_indexed_without_rewalking_update_chains():
+    from tensor_engine import separable
+    g = Graph()
+    d = g.dim("hidden", width=1, base_size=256)
+    x = g.input("x", d, encoding="dense")
+    h = start = g.stream(x, "start", depth=Mono.of(depth=1))
+    for i in range(8):
+        h = g.residual(h, x, f"r{i}", scale=Mono())
+    g.scan(start, "mix", "sum", 1)
+    with mock.patch.object(Graph, "stream_of", wraps=Graph.stream_of) as walk:
+        _, downstream = separable.Batch(g).flags
+    walk.assert_not_called()
+    assert {name for name, flag in downstream.items() if flag} == {"mix"}
 
 
 def test_the_last_block_of_a_decoder_is_certified_per_token_at_a_release_token_count():
@@ -284,7 +344,9 @@ def test_the_last_block_of_a_decoder_is_certified_per_token_at_a_release_token_c
     graph = transformer()
     base = {dim.name: WIDE for t in graph.tensors.values() for dim in t.dims}
     found = budgets(at_measurement(graph, base, {}, batch=64, seq=4096), INIT)
-    assert {use for use, b in found.items() if b.certified} == {"W_o1", "W_up1", "W_down1"}
+    assert {use for use, b in found.items() if b.certified} == {"W_o1", "W_up1", "W_down1", "unembed"}
+    # A fixed vocabulary and growing width give a tall transpose in the limit even at a square base.
+    assert found["unembed"].reason.startswith("unembed at unembed: tall, fan_out / fan_in = 4096/4096")
     assert found["W_up1"].reason == "W_up1 at W_up1: " + RELEASE
     assert found["W_q1"].reason.startswith("W_q1 at W_q1: query budget exceeded, Q = 262144")
     assert found["W_q1"].reason.endswith("; per token: " + MIXES)
@@ -312,9 +374,12 @@ def test_an_op_mixing_tokens_downstream_keeps_the_query_budget(graph):
     """Attention (positions read as keys), a batch statistic, a scan and a short convolution over positions read W's
     output off its own token: the decider refuses through their index maps, so W keeps its failed query budget."""
     from tensor_engine.separable import separable
-    assert not separable(graph(), "W")
-    reason = budgets(graph(), INIT)["W"].reason
-    assert reason.startswith(EXCEEDED) and reason.endswith("; per token: " + MIXES)
+    g = graph()
+    assert not separable(g, "W")
+    result = budgets(g, INIT)["W"]
+    # A batch-only ray fixes the fans: numerical coverage refuses before the scan.
+    why = "the token band lacks a certified margin or growing fans on every scaling ray" if "batch" in g.scaling_axes else MIXES
+    assert not result.certified and result.reason.startswith(EXCEEDED) and result.reason.endswith("; per token: " + why)
 
 
 def test_a_delta_rule_downstream_is_not_token_separable():
@@ -371,11 +436,13 @@ def test_a_narrow_base_build_or_tokens_outgrowing_the_fans_are_not_certified_per
                           "ln(3Q / delta) = 27.39 times its fan-in's exponent 0: eps grows along it")
 
 
-def test_the_family_condition_is_exact_at_its_boundary():
+def test_the_family_condition_uses_a_conservative_log_lower_bound():
     """Positions per example growing as width^a with fans ~ width: ln(3Q / delta) / n stays at most its base value
-    exactly when a <= ln(3Q / delta) = 27.39 at the base build, so a = 27 certifies and a = 28 refuses."""
+    for a ≤ ln(3Q / delta) ≈ 27.39. The core uses 39 × .693 = 27.027, so 27.1 already refuses."""
     certified = budgets(separated(context=Mono.of(width=27)), INIT)["W"]
     assert certified.certified and certified.reason.endswith(RELEASE)
+    from fractions import Fraction
+    assert not budgets(separated(context=Mono.of(width=Fraction(271, 10))), INIT)["W"].certified
     refused = budgets(separated(context=Mono.of(width=28)), INIT)["W"].reason
     assert refused.endswith("; per token: its tokens per example grow along width as width^28, faster than "
                             "ln(3Q / delta) = 27.39 times its fan-in's exponent 1: eps grows along it")
@@ -425,11 +492,10 @@ def test_the_per_step_count_reads_the_steps_batch():
                                                     "whole count")
 
 
-def test_a_batch_family_axis_is_a_stated_premise_not_a_refusal():
-    """W's per-step count carrying batch^1 (as `trace` records a traced batch): its queries grow with the batch, which
-    d* does not, and per token the batch is the stated premise, not a refusal (no per-example growth)."""
+def test_a_global_token_band_cannot_cover_a_batch_only_ray_with_fixed_fans():
+    """The finite bound at the declared batch is not a family certificate."""
     found = budgets(separated(uses=Mono.of(batch=1)), INIT)["W"]
-    assert found.certified and found.reason == "W at W: " + RELEASE
+    assert not found.certified and "growing fans on every scaling ray" in found.reason
 
 
 def test_a_grouped_depth_tied_or_detached_use_is_not_certified_per_token():
@@ -457,7 +523,6 @@ def test_a_use_off_its_own_token_or_of_unknown_tokens_is_not_certified_per_token
     """No shipped primitive applies a matrix off its own token (a convolution is refused earlier, `_refusal`), so the
     branch is reached through W's index map alone planted as unknown (`index_maps.unknown`); a use with no base count
     at the base build."""
-    from unittest import mock
 
     from tensor_engine.index_maps import unknown
     from tensor_engine.primitives import of
@@ -477,11 +542,14 @@ def test_a_use_off_its_own_token_or_of_unknown_tokens_is_not_certified_per_token
 
 def test_without_the_core_a_use_keeps_its_query_budget():
     """The decider's conservative fallback: not separable, so nothing is certified per token, and the reason says so."""
-    from unittest import mock
 
     from tensor_engine import core
     with mock.patch.object(core, "_LIB", None):
-        reason = budgets(separated(), INIT)["W"].reason
+        found = budgets(separated(), INIT)
+        assert not found["R"].certified
+        within = budgets(chain(), INIT)["W"]
+        assert not within.certified and "verified core is unavailable" in within.reason
+        reason = found["W"].reason
     assert reason.startswith(EXCEEDED)
     assert reason.endswith("; per token: the verified core is unavailable, so token separability is not decided")
 
@@ -536,7 +604,6 @@ def test_a_nested_pretraining_solve_reads_its_backward_regimes_under_its_own_zer
     """A tall Gaussian W after a trainable V on one branch, a pretrained head on the other, W zero-init outside: the
     head's pretraining solve draws W at random, so V's record there rests on W's product scale coefficient, as the same
     graph derived on its own (init-scale gradients) does."""
-    from unittest import mock
 
     from tensor_engine import solve
     from tensor_engine.assumptions import GradientScale
@@ -611,3 +678,35 @@ def test_each_token_of_a_certified_use_lies_in_the_per_token_band_on_graphmodel(
     eps = PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=n, n_out=n, tokens=batch * seq, delta=1e-3)
     assert batch * seq > n and eps < 0.3
     assert 1 - eps <= ratio.min() and ratio.max() <= (1 + eps) * 2
+
+
+def test_a_rounded_build_can_leave_the_finite_token_envelope():
+    """The full powers predict 192√2 but the growing extent still rounds to one.
+    This is not a finite certificate at every rounded intermediate build."""
+    from fractions import Fraction
+    from tensor_engine.claims import PER_TOKEN_STEP0_BACKWARD
+
+    g = Graph(seq=Mono.of(width=10), uses=Mono.of(width=10))
+    dims = (g.dim("fixed", base_size=192), g.dim("grow", base_size=1, width=Fraction(1, 2)))
+    g.loss(g.linear(g.input("x", dims, encoding="dense"), dims, "map", base_uses=8192), CROSS_ENTROPY)
+    found = budgets(g, INIT)["map"]
+    assert found.certified and "within the declared monomial envelope" in found.reason
+    n = 192 * round(math.sqrt(2))
+    bounds = [PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=n, n_out=n, tokens=8192 * r**10, delta=1e-6) for r in (1, 2)]
+    assert bounds[0] < 1 < bounds[1]
+
+
+def test_a_rounded_build_inside_the_envelope_needs_its_actual_aspect():
+    """Both fans reach their monomials, but rounding up two output extents
+    raises the ratio. An epsilon bound is not a bound on the aspect."""
+    from fractions import Fraction
+    g = Graph()
+    d = g.dim("input", base_size=8192, width=1)
+    fixed = g.dim("fixed", base_size=8192)
+    a, b = (g.dim(name, base_size=1, width=Fraction(1, 2)) for name in ("a", "b"))
+    g.loss(g.linear(g.input("x", d, encoding="dense"), (fixed, a, b), "map", base_uses=8192), CROSS_ENTROPY)
+    found = budgets(g, INIT)["map"]
+    n, m = 8192 * 3, 8192 * round(math.sqrt(3))**2
+    assert n == 24576 and m == 32768 and m > n
+    assert found.certified and "rho = this build's fan-out / fan-in" in found.reason
+    assert "(1 + eps)(1 + rho)" in found.reason

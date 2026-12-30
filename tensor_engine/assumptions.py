@@ -773,7 +773,8 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
 
 GAUSSIAN_INIT_DRAWS = Stated(
     "Gaussian init draws",
-    "Every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. Gaussian (the default "
+    "Every draw the compiled init program (`Core/Netsor.lean`), tall or per-token backward band reads is i.i.d. Gaussian "
+    "(the default "
     "`InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero base constant: each "
     "matrix, the input embedding's column and any drawn bias; a zero-law bias reads as identically zero. The "
     "certificate checker then reads through the master theorem the init forward rows and output gradients the "
@@ -841,15 +842,36 @@ SUMMED_BACKWARD_NONCANCELLATION = Stated(
     "keeps one use's is `use-sum noncancellation`.",
 )
 
+MATRIX_FAN_SIZES = Stated(
+    "matrix fan leading sizes",
+    "On each growth ray every matrix extent divided by its declared power of width tends to its declared base "
+    "size. This allows bounded rounding error on growing extents, not a rounded reference size standing in for "
+    "a different leading constant. A trace alone does not establish this contract.",
+)
+
+TOKEN_PULLBACK = Stated(
+    "step-zero token pullback",
+    "At this use the standardized Gaussian draw is jointly independent of all other parameters, inputs, "
+    "buffers, noise and targets. These data determine the pre-use values and measurable input rows. The "
+    "actual initial cotangent is the jointly measurable partial derivative in the product panel of the sum "
+    "of declared per-entry losses, executing the bound downstream terms with the recorded token layout and "
+    "all remaining data held fixed. The number of tokens is polynomial on each covered ray. The finite "
+    "epsilon bound additionally requires actual token counts at most the declared count monomial and "
+    "actual fans at least the declared fan monomials; rounding need not preserve these inequalities.",
+)
+
 PRODUCT_SCALE_COEFFICIENT = Stated(
     "product scale coefficient",
     "The backward product W0^T g at a use `backward_scale` certifies is read at its CLT size s^2 fan_out ms(g) with "
-    "coefficient 1, every coordinate and slice alike. Only the whole vector's scale is certified (refereed on paper, "
-    "not in Lean): the coefficient and that delocalisation are assumed. Certified for a Gaussian source tall on the "
-    "whole family (any g, any training), else read only through causal products with Q queries per orientation fixed "
+    "coefficient 1, every coordinate and slice alike. Only the whole vector's scale is certified; "
+    "the coefficient and that delocalisation are assumed. The Gaussian band (claims.TALL_BACKWARD_SCALE) "
+    "applies for any g on growing fan-in rays with a strict limiting aspect gap and the stated matrix fan "
+    "leading sizes. The base need not be tall if the aspect tends to zero. Other routes: on paper through "
+    "causal products with Q queries per orientation fixed "
     "along the axes the traced uses carry and d* >= 4Q - 2 at the base build, within `backward_scale.band`, or at init "
     "per token for a source used once whose downstream is token-separable into per-entry loss laws, ln(3Q / delta) / "
-    "fan nonincreasing along every family axis and eps < 1 from the base build up, within band(1, aspect) "
+    "fan at most its base value and eps < 1 within the declared monomial envelope "
+    "(`step-zero token pullback`), within band(1, aspect) in the width limit "
     "(claims.PER_TOKEN_STEP0_BACKWARD, in Lean; the trained budget's Q is unchanged): Q is the base build's per-step "
     "count, a batch transfer at fixed width is not checked (eps grows like sqrt(log B / d*)). In training that Q "
     "counts the stated run length (`Assumptions.steps`): the premise is that the run length is fixed, the certificate "
