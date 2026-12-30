@@ -279,8 +279,9 @@ class Trainer:
             s = init if law == "normal" else 1
             mu = Fraction(plan.parameter_multipliers.get(key, 1))
             lr, eps, wd = (Fraction(group[k]) for k in ("lr", "eps", "weight_decay"))
-            step = (f"{group['stock']}:{transform.step_form}:{int(transform.bias_corrected)}:"
-                    f"{int(transform.second_moment_bias_corrected)}")
+            flags = (transform.plain_step, transform.bias_corrected, transform.second_moment_bias_corrected,
+                     rules[name].gradient_coupled_l2)
+            step = ":".join([str(transform.step_form), *(str(int(b)) for b in flags)])
             fields[name] = dict(adInit=law, adBetas=clocks, adStep=step, adBase=f"{init}:{lr}:{eps}:{wd}",
                                 adGauge=f"{s}:{mu}", adGroup=f"{init * mu}:{lr / s}:{eps * s}", adDecay=str(wd * s))
         if clock is None:
@@ -297,7 +298,9 @@ class Trainer:
             schedule = ",".join(str(Fraction(rate)) for rate in self.schedule)
         clip = "-" if self.clip is None else str(Fraction(self.clip))
         run = f"{clock}:{index(self.steps)}:{index(self.seq)}:{x}:{y}"
-        return f" adRun={run} adBatch={source} adSchedule={schedule} adClip={clip}", fields
+        # Execution premises are bound, but never available as proof premises for coefficient credit.
+        setup = "|".join(dict.fromkeys(token(p.line) for p in plan.stated)) or "-"
+        return f" adRun={run} adBatch={source} adSchedule={schedule} adClip={clip} adSetup={setup}", fields
 
 
 def _trainer_fields(d, op, groups, enc):
@@ -590,6 +593,8 @@ def emit(run: Callable, optimizer=None, *, trainer: Trainer | None = None) -> tu
     """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`); with the
     ``optimizer`` it was derived for, each certificate also states the step coefficients (`_step_lines`).
     A concrete `Trainer` also binds the setup and trajectory for the independent Adam compiler."""
+    if trainer is not None and not core.available():
+        raise core.CoreError("trainer emission refused: verified core unavailable")
     box = {}
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()), returned_only=True)

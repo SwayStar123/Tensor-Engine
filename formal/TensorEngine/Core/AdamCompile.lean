@@ -66,14 +66,12 @@ def point (t : Term.Valued) (fn : String) : Bool :=
   | [.input 0 [0,1,2], .input 1 [0,1,2], .co [0,1,2] f [0,1]] => t.term.root == 2 && f == fn
   | _ => false
 
-private def streamRms (t : Term.Valued) (floor : String) : Bool :=
+private def streamRms (t : Term.Valued) : Bool :=
   match t.term.nodes.toList, t.vals.toList with
   | [.input 0 [0,1,2], .co [0,1,2] "sq" [0], .red [0,1] [2] 1 _, .leaf [],
      .co [0,1] "add" [2,3], .co [0,1] "rsqrt" [4], .co [0,1,2] "mul" [0,5],
      .leaf [2], .co [0,1,2] "mul" [6,7]],
-    [.none,.none,.how .mean,eps,.none,.none,.none,.param,.none] =>
-      -- A buffer is supplied by the trainer. A literal already binds the floor in vt.
-      t.term.root == 8 && (eps == .buffer || (parseRat floor).any fun q => eps == .lit q)
+    [.none,.none,.how .mean,.buffer,.none,.none,.none,.param,.none] => t.term.root == 8
   | _, _ => false
 
 private def classify (g : GOp) (k : String) (t : Term.Valued) (xs : List Shape) (y : Shape) :
@@ -88,7 +86,7 @@ private def classify (g : GOp) (k : String) (t : Term.Valued) (xs : List Shape) 
       (str g.fields "lossDim").toNat? == some v)
     return .readout
   | "norm", [.stream n], .stream m =>
-    guard (n == m && streamRms t (str g.fields "adFloor") && str g.fields "norm_kind" == "rms")
+    guard (n == m && streamRms t && str g.fields "norm_kind" == "rms")
     return .rms
   | "act", [.stream n], .stream m =>
     let [.input 0 [0,1,2], .co [0,1,2] "silu" [0]] := t.term.nodes.toList | none
@@ -130,6 +128,9 @@ def checkGroup (c : Cert) (g : GOp) (op : Op) : Except String Unit := do
   let a := c.lp.at j
   let h : Rat := if op == .linear then 1/2 else 0
   let r : Rat := if op == .readout then 1 else h
+  if let some gauge := g.fields.lookup "adGauge" then
+    let [_, _, divisor] := gauge.splitOn ":" | throw "malformed adGauge"
+    if (← rat divisor) != r then throw "inconsistent gauge divisor"
   let coef := fun k e => c.coefs.contains (k, q, some e)
   if a+m != -r || c.lp.at u != a-h || !coef "lr" (a-h) || !coef "eps" (-1-h-a) ||
       !coef "wd" (h-a) then throw "incompatible init, step, eps or decay powers"
@@ -194,7 +195,7 @@ def graph (c : Cert) : Except String (Array Site) := do
     adRun=adam:<β₁>:<β₂>:<last step>:<seq>:<input ids csv>:<CE targets csv>.
     Fixed batch-major sequences, token-mean CE, constant rates, outside-root eps,
     bias correction and zero decay. adBatch/adSchedule/adClip use - for fixed data,
-    constant lr and no clipping. adStep gives stock class, form and both corrections;
+    constant lr and no clipping. adStep gives form, plain step, both corrections and coupled L2;
     adDecay and adBetas come from each actual group, not the step exponents. -/
 structure Run where
   b1 : Rat
@@ -219,8 +220,8 @@ private def groupOf (g : GOp) : Except String Group := do
 
 /-- Stored init, lr, eps, wd at n=1 and the change of coordinates (σ, μ, divisor).
     A gain starts in normalized coordinates already, not at a unit Gaussian draw. -/
-private def normalizedDecay (c : Cert) (g : GOp) (key : String) : Except String Rat := do
-  let [σ, μ, r] ← ((str g.fields "adGauge").splitOn ":").mapM rat | throw "missing adGauge"
+private def normalizedDecay (g : GOp) : Except String Rat := do
+  let [σ, μ, _] ← ((str g.fields "adGauge").splitOn ":").mapM rat | throw "missing adGauge"
   let [start, lr, eps, wd] ← ((str g.fields "adBase").splitOn ":").mapM rat | throw "missing adBase"
   let decay ← rat (str g.fields "adDecay")
   let p ← groupOf g
@@ -230,7 +231,6 @@ private def normalizedDecay (c : Cert) (g : GOp) (key : String) : Except String 
       (law == "const" && init == "const" && σ == 1 && μ == 1) do throw "unsupported trainer initialization"
   unless σ > 0 && p.scale == start * μ && p.lr * σ == lr && p.eps == eps * σ && decay == wd * σ do
     throw "inconsistent normalized group or decay"
-  if r != -(← Netsor.gauge c g key) then throw "inconsistent gauge divisor"
   return decay
 
 def trajectory (c : Cert) : Except String Run := do
@@ -247,11 +247,12 @@ def trajectory (c : Cert) : Except String Run := do
       if (g.fields.filter (·.1 == field)).length > 1 then throw s!"duplicate {field}"
     if g.loss && str g.fields "adReduction" != "sum:mean:mean" then
       throw "expected token-mean CE reduction (features sum, positions mean, batch mean)"
-    if let some key := g.param then
-      let decay ← normalizedDecay c g key
+    if g.param.isSome then
+      let decay ← normalizedDecay g
       if decay != 0 && unsupported.isEmpty then unsupported := unsupported.push "AdamW decoupled weight decay"
-      if str g.fields "adStep" != "AdamW:adam:1:1" then
-        throw "expected bias-corrected stock AdamW with outside-root eps"
+      -- StepForm.adam: per-entry m / (sqrt(v) + eps); checkGroup also checks sx damping degree.
+      unless (str g.fields "adStep").splitOn ":" == ["adam", "1", "1", "1", "0"] do
+        throw "expected plain bias-corrected Adam with outside-root eps and no coupled L2"
       if str g.fields "adBetas" != a ++ ":" ++ b then throw "per-group Adam betas"
   if str c.assume "adSchedule" != "-" then unsupported := unsupported.push "lr schedule/warmup"
   if str c.assume "adBatch" != "-" then unsupported := unsupported.push "changing batches"

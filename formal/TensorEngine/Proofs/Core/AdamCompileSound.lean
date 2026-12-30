@@ -21,7 +21,7 @@ private def dense (a b : String) (i o : String) :=
 private def param (name divisor : String) :=
   " law=gaussian execTranspose=0 tokenCount=2 tokenPowers=1 adGroup=1:1/10:1" ++
   " adBase=1:1/10:1:0 adGauge=1:1:" ++ divisor ++
-  " adInit=normal adDecay=0 adBetas=9/10:19/20 adStep=AdamW:adam:1:1 pname=" ++ name
+  " adInit=normal adDecay=0 adBetas=9/10:19/20 adStep=adam:1:1:1:0 pname=" ++ name
 
 private def group (name lr eps wd : String) : List String :=
   ["xf " ++ name ++ " elementwise", "sx " ++ name ++ " adam_step_bound adam_damping 1 0 0 0",

@@ -2514,9 +2514,9 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
     from tensor_engine import trace
     from tensor_engine.setup_plan import Groups
 
-    def build(width):
+    def build(width, eps=None):
         model = nn.Sequential(nn.Embedding(11, width), nn.Linear(width, width, bias=False),
-                              nn.RMSNorm(width, eps=0.003), nn.Linear(width, 11, bias=False))
+                              nn.RMSNorm(width, eps=eps), nn.Linear(width, 11, bias=False))
         nn.init.constant_(model[2].weight, 2.)
         return model
 
@@ -2544,15 +2544,17 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
         name = traced.engine_name(group["name"])
         law, init = traced.base_init[name]
         s = Fraction(init) if law == "normal" else 1
-        rule = rules[name]
-        assert list(map(Fraction, by_name[name]["adGauge"].split(":"))) == [
-            s, rule.multiplier.value({"width": 1}), -d.params[name].sigma.get("width")]
+        mu = rules[name].multiplier.value({"width": 1})
+        op, = [op for op in d.graph.ops if op.param is not None and op.param.name == name]
+        divisor = -d.params[name].sigma.get("width") - (op.factor.get("width") if op.has_factor else 0)
+        assert list(map(Fraction, by_name[name]["adGauge"].split(":"))) == [s, mu, divisor]
         assert list(map(Fraction, by_name[name]["adGroup"].split(":"))) == [
-            Fraction(init), Fraction(group["lr"]) / s, Fraction(group["eps"]) * s]
-    assert [Fraction(f["adFloor"]) for f in fields if "adFloor" in f] == [Fraction(model[2].eps)]
+            Fraction(init) * Fraction(mu), Fraction(group["lr"]) / s, Fraction(group["eps"]) * s]
+    assert [Fraction(f["adFloor"]) for f in fields if "adFloor" in f] == [Fraction(torch.finfo(model[2].weight.dtype).eps)]
+    assert "module init redrawn" in certificate.untoken(re.search(r" adSetup=(\S+)", e.text)[1])
     form, a, b, steps, seq, x, y = re.search(r" adRun=(\S+)", e.text)[1].split(":")
     assert form == ADAM.transform_for(d.params[name].param, d.params[name].geometry).step_form
-    assert (Fraction(a), Fraction(b)) == tuple(map(Fraction, spec.base_betas))
+    assert all((Fraction(a), Fraction(b)) == tuple(map(Fraction, g["betas"])) for g in groups)
     assert (int(steps), int(seq)) == (trainer.steps, trainer.seq)
     assert (list(map(int, x.split(","))), list(map(int, y.split(",")))) == trainer.batch
     assert core.ask("adam-compile\n" + e.text) == "closed"
@@ -2560,8 +2562,14 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
     forged = replace(e, text=e.text.replace("adFloor=", "adFloor=1"))
     with pytest.raises(core.CoreError, match="digest"):
         certificate.check([forged])
+    # A literal rather than a supplied floor is bound too, but outside the current structural compiler.
+    literal = trace(lambda w: build(w, 0.003), lambda _: (ids,), (16, 32), {"input_1": "BT"}, objective=CROSS_ENTROPY)
+    other_model = build(16, 0.003)
+    _, (other,) = certificate.emit(lambda: derive_for(literal.graph, ADAM), ADAM,
+                                   trainer=replace(trainer, traced=literal, model=other_model))
+    assert f" adFloor={Fraction(other_model[2].eps)}" in other.text
     with pytest.raises(core.CoreError, match="unsupported term"):
-        core.ask("adam-compile\n" + forged.text)
+        core.ask("adam-compile\n" + other.text)
     rates = tuple((t + 1) / trainer.steps for t in range(trainer.steps))
     _, (scheduled,) = emit(schedule=rates)
     assert list(map(Fraction, re.search(r" adSchedule=(\S+)", scheduled.text)[1].split(","))) == list(map(Fraction, rates))
@@ -2578,5 +2586,5 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
         with pytest.raises(core.CoreError, match=reason):
             core.ask("adam-compile\n" + other.text)
     with mock.patch.object(core, "_LIB", None):
-        with pytest.raises(core.CoreError, match="not built"):
-            core.ask("adam-compile\n" + e.text)
+        with pytest.raises(core.CoreError, match="trainer.*unavailable"):
+            emit()
