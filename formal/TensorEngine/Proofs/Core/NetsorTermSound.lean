@@ -130,8 +130,13 @@ def Prog.blockAt (q : String) (r i j : Nat) : ℝ :=
   if h : i < n ∧ j < n ∧ p.mats.idxOf q + r < p.matrices μ ∧ p.mats[p.mats.idxOf q + r]? = some q then
     W (⟨p.mats.idxOf q + r, h.2.2.1⟩, ⟨i, h.1⟩, ⟨j, h.2.1⟩) else 0
 
-/-- The coordinate `xs` gives label `l` of `ls` (0 if absent). -/
-def coordOf (ls xs : List Nat) (l : Nat) : Nat := ((ls.zip xs).lookup l).getD 0
+/-- A band's block entry from its non-unit labels' (role, coordinate) pairs: band coordinate, then the two widths in
+    order. -/
+def Prog.blockOf (q : String) : List (Option Ax × Nat) → ℝ
+  | [(some .band, r), (some .width, i), (some .width, j)]
+  | [(some .width, i), (some .band, r), (some .width, j)]
+  | [(some .width, i), (some .width, j), (some .band, r)] => p.blockAt μ W q r i j
+  | _ => 0
 
 /-- Gaussian row or column r of q's block of initial vectors. -/
 def Prog.column (q : String) (r : Nat) (i : Fin n) : ℝ :=
@@ -149,9 +154,7 @@ def paramAt (g : GOp) (t : Valued) (ls xs : List Nat) : ℝ :=
   let ax := axAt c g t
   match Protocol.str g.fields "law" "-", ((ls.zip xs).filter (ax ·.1 != some Ax.unit)).map fun (l, x) => (ax l, x) with
   | "const", _ => w
-  | "gaussian", [_, _, _] => match blockFans ax ls with
-    | some (o, b, a) => w * p.blockAt μ W q (coordOf ls xs o) (coordOf ls xs b) (coordOf ls xs a)
-    | none => 0
+  | "gaussian", [x₁, x₂, x₃] => w * p.blockOf μ W q [x₁, x₂, x₃]
   | "gaussian", [(some Ax.width, i)] => w * coord (p.vector p.zeroVec μ W q) i
   | "gaussian", [(some Ax.width, i), (some Ax.fixed, j)] =>
     w * (featureOf c μ g).row (μ.table q i) (coord (p.vector p.zeroVec μ W q) i) j

@@ -864,20 +864,18 @@ def other (args : List Nat) (x : Nat) : Nat := (args.erase x).headD 0
     fan `b`. Its fans are `[b, w]`, `w` being `a`'s width and contracted; the band is contracted too iff `band`. -/
 def block (ls args : List Nat) (a lf w : Nat) (band : Bool) : Except Refusal (String × Nat × Nat) := do
   let q ← C.param
-  let why := s!"{C.g.out}: {q} is no block of square matrices over one band"
-  if C.law != "gaussian" then throw s!"{C.g.out}: {q}'s init law {C.law} is outside the program"
-  if !(args == [a, lf] || args == [lf, a]) || !(match C.t.nd lf, C.t.val lf with
-      | .leaf _, .param => true
-      | _, _ => false) then throw why
+  let why := s!"{C.g.out}: {q} is no Gaussian block of square matrices over one band, contracted on its fan-in"
   let summed := C.t.summed ls args
-  if !(args.all fun i => joined summed (C.t.labelsOf i)) then throw s!"{C.g.out}: a contraction not over whole labels"
-  if !(C.t.labelsOf lf).all (fun l => (labelOf C.t.term l).sort == .feature) then
-    throw s!"{C.g.out}: a matrix indexed by a non-feature"
   let some (o, b, a') := blockFans C.ax (C.t.labelsOf lf) | throw why
-  if a' != w then throw s!"{C.g.out}: {q} contracted on its fan-out (a transposed use)"
-  if !(if band then bandRow C.ax summed == some (o, w) && oneOf C.ax .width ls == some b
-      else oneOf C.ax .width summed == some w && bandRow C.ax ls == some (o, b)) then throw why
-  pure (q, o, b)
+  let leaf := match C.t.nd lf, C.t.val lf with
+    | .leaf _, .param => true
+    | _, _ => false
+  let shape := if band then bandRow C.ax summed == some (o, w) && oneOf C.ax .width ls == some b
+    else oneOf C.ax .width summed == some w && bandRow C.ax ls == some (o, b)
+  if C.law == "gaussian" && (args == [a, lf] || args == [lf, a]) && leaf && a' == w && shape &&
+      args.all (fun i => joined summed (C.t.labelsOf i)) &&
+      (C.t.labelsOf lf).all (fun l => (labelOf C.t.term l).sort == .feature) then pure (q, o, b)
+  else throw why
 
 /-- A row `e` (`x`, width `w`) through a block of square matrices `lf` (band `o`): one G-var per block, a band of
     rows. -/
@@ -1040,15 +1038,15 @@ def co (cs : Array Cls) (ls : List Nat) (fn : String) (args : List Nat) : m Cls 
   | .mul, [.band o es x, .scal b y] | .mul, [.scal b y, .band o es x] =>
     if b.isLit 1 && oneOf C.ax .band ls == some o then pure (.band o es (x + y))
     else throw s!"{C.g.out}: a finite family times a non-unit factor or broadcast"
-  | .mul, [.rows o w es x, .scal b y] | .mul, [.scal b y, .rows o w es x] =>
-    if b.isLit 1 && bandRow C.ax ls == some (o, w) then pure (.rows o w es (x + y))
-    else throw s!"{C.g.out}: a band of rows times a non-unit factor or broadcast"
   | _, [.band o es x] =>
     match point fn with
     | some a =>
       if x == 0 && oneOf C.ax .band ls == some o then pure (.band o (es.map a.apply) 0)
       else throw s!"{C.g.out}: a fixed map needs moment-scale inputs on one label"
     | none => throw s!"{C.g.out}: no fixed-coordinate limit and VJP law for {fn}"
+  | .mul, [.rows o w es x, .scal b y] | .mul, [.scal b y, .rows o w es x] =>
+    if b.isLit 1 && bandRow C.ax ls == some (o, w) then pure (.rows o w es (x + y))
+    else throw s!"{C.g.out}: a band of rows times a non-unit factor or broadcast"
   | _, [.rows o w es x] =>
     match point fn with
     | some a =>
