@@ -451,10 +451,11 @@ def test_the_head_read_sees_the_copies_rescaling_through_the_mean_s_drift(monkey
                        Assumptions(gradient_scale=gradient_scale))
         return [d.grad[name] for name in ("W_head_pre", "S_head_pre")], d
 
-    (init, _), (trained, d) = grads(GradientScale.INIT), grads(GradientScale.TRAINING)
+    init = grads(GradientScale.INIT)[0]
+    trained, d = grads(GradientScale.TRAINING)
     assert d.delta["res"] == d.forward["res"]
     monkeypatch.setattr(copies, "mean_drift", lambda *args: (ONE, ONE))
-    (whole_init, _), (whole_trained, _) = grads(GradientScale.INIT), grads(GradientScale.TRAINING)
+    whole_init, whole_trained = grads(GradientScale.INIT)[0], grads(GradientScale.TRAINING)[0]
     assert all(a.le(b) and a != b for a, b in zip(init, whole_init)) and trained == whole_trained
 
 

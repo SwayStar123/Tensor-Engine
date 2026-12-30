@@ -6,7 +6,6 @@ from collections import Counter
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from types import SimpleNamespace
 
 from . import core, provenance, rules
 from .assumptions import EXACT_COPIES, Propagation, Stated
@@ -657,13 +656,25 @@ def rescaled(graph: Graph) -> frozenset[str]:
     return frozenset(found)
 
 
+class _ReadsCall(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class _OpOnly:
+    op: Op
+
+    def __getattr__(self, name):
+        raise _ReadsCall(name)
+
+
 def _flag(c, op: Op) -> bool | None:
     """A `Flag` op alone settles (None: any other condition, or a flag reading more than op: undecided, both arms)."""
     if not isinstance(c, Flag):
         return None
     try:
-        return bool(vocabulary.FLAGS[c.name](SimpleNamespace(op=op)))
-    except AttributeError:      # it reads the call's scales or assumptions
+        return bool(vocabulary.FLAGS[c.name](_OpOnly(op)))
+    except _ReadsCall:  # it reads the call's scales or assumptions
         return None
 
 
