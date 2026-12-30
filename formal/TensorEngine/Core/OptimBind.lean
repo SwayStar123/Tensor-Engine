@@ -7,9 +7,10 @@
    Soundness (class 2, a differential): "bound" guarantees that on the witness inputs the executed optimizer's parameter
    values agree, within `tol` at every step and entry, with the core's step model of the descriptor (momentum form,
    normalisation, eps placement, decay coupling) run at the stated lr, eps and decay exponents, so a step coefficient of
-   a bound parameter is one the executed optimizer runs with (`Core/StepCoef.lean`'s `readingOf`). Residual: the witness
-   values are Python's torch run, which the core cannot see; one seeded input sequence of a few steps; compared in
-   floats; the betas are the executed group's, not re-derived from the clock rules. Lean core only. -/
+   a bound parameter is one the executed optimizer runs with (`Core/StepCoef.lean`'s `witnessFault`); a bound step
+   reading (`sx`) has that step's damping. Residual: the witness values are Python's torch run, which the core cannot
+   see; one seeded input sequence of a few steps; compared in floats; the betas are the executed group's, not
+   re-derived from the clock rules. Lean core only. -/
 import TensorEngine.Core.CertData
 
 namespace TensorEngine.Core.Optim
@@ -31,13 +32,12 @@ structure Witness where
   grads : List (List Rat)
   xs : List (List Rat)
 
-def rat (t : String) : Except String Rat := (parseRat t).elim (throw s!"bad rational '{t}'") pure
-
-def rats (t : String) : Except String (List Rat) := (t.splitOn ",").mapM rat
+def rats (t : String) : Except String (List Rat) := (t.splitOn ",").mapM Structure.rat
 
 /-- `<ratio> <lr> <eps|-> <wd> <beta1> <beta2> <l2 0|1> <x0> <g1;g2;..> <x1;x2;..>`, entries comma-separated. -/
 def Witness.parse : List String → Except String Witness
   | [r, lr, e, wd, b1, b2, l2, x0, gs, xs] => do
+    let rat := Structure.rat
     pure { ratio := ← rat r, lr := ← rat lr, eps := ← if e == "-" then pure none else some <$> rat e, wd := ← rat wd,
            b1 := ← rat b1, b2 := ← rat b2, l2 := ← Structure.bool l2, x0 := ← rats x0,
            grads := ← (gs.splitOn ";").mapM rats, xs := ← (xs.splitOn ";").mapM rats }
@@ -84,7 +84,7 @@ def direction (k : Coefs) (t : Nat) (s : State) (g : Float) : Desc → Option (F
       | .nesterovEma => m * k.b1 + g * (1 - k.b1)
       | _ => m
     some (u, { s with m })
-  | .normalised .entry power true amsgrad =>
+  | .normalised .entry power true amsgrad => if power != 1 && power != 2 then none else
     let m := s.m * k.b1 + (1 - k.b1) * g
     let v := s.v * k.b2 + (1 - k.b2) * (g * g)
     let v := if power == 2 then v + k.eps * (1 - k.b2) else v
@@ -115,7 +115,7 @@ def entryFault (d : Desc) (k : Coefs) (i : Nat) (x : Float) (steps : List (Float
   let rec go (t : Nat) (s : State) (x : Float) : List (Float × Float) → Option String
     | [] => none
     | (g, y) :: rest => match step d k t s x g with
-      | none => some s!"no executable step model of its descriptor"
+      | none => some s!"no executable step model of descriptor {reprStr d}"
       | some (x', s') =>
         if (x' - y).abs ≤ tol * (if y.abs < 1 then 1 else y.abs) then go (t + 1) s' x' rest
         else some s!"step {t}, entry {i}: the core's model gives {x'}, the executed optimizer {y}"
