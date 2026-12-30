@@ -2,7 +2,7 @@
 from contextvars import ContextVar
 
 from ..physical_layout import factors, fixed_extent
-from . import contractions, pointwise, structure, term
+from . import contractions, memo, pointwise, structure, term
 
 
 sequence_sources = ContextVar("sequence_sources", default=None)
@@ -147,9 +147,11 @@ def result_placement(op, defn, *, bind_keys=False):
     return tuple(axes)
 
 
+@memo.scope()
 def require_pair_layouts(graph):
     """Replay full-pair obligations on the live operands, including after pruning and stream redirection."""
-    from ..primitives.base import key_position_count
+    from ..primitives import of
+    from ..primitives.base import KEPT, MASKED, NARROWED, key_position_count, visible_keys
     from .program import require
     if not any(op.pair_slots for op in graph.ops):
         return
@@ -167,6 +169,10 @@ def require_pair_layouts(graph):
             require((*inputs, keys) == op.pair_slots, out, "the bound pair axes on the executed operands")
             if any(inputs):
                 require(_pair_axes(op, definition, inputs) == keys, out, "the executed key-axis map")
+                # The input norm excludes masked entries. They cannot silently re-enter the output bound.
+                if any((held := visible_keys(x)) is not None and held.hidden == MASKED for x in op.inputs):
+                    require(of(op).hidden_after(op, MASKED) in (KEPT, NARROWED), out,
+                            "a magnitude law for released or unresolved masked entries")
             else:
                 require(contractions.pairs(definition).scores and definition.normalise, out,
                         "the executed pair contraction over a nonempty feature suffix")

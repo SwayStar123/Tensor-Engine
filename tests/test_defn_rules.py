@@ -77,6 +77,32 @@ def test_pair_key_bound_cannot_substitute_equal_growth_for_the_finite_count():
         g.define(product, [x, memory], "wrong")
 
 
+def test_pair_certificate_cannot_ignore_hidden_entries_made_finite():
+    import torch
+    from tensor_engine.lipschitz import certify
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests.generality_probes import scores
+
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    x = g.input("x", d, encoding="dense")
+    q, k = (t.Input((t.B, axis, t.feature(d)), slot)
+            for slot, axis in enumerate((t.P, t.Label("source", t.KEY))))
+    s = g.define(t.Defn(scores(q, k)), [x, x], "scores")
+    masked = g.keymask(s, "masked", "window", count=1)
+    g.stop_gradient(masked, "held")
+    model = GraphModel(g, None, {}, Shape({"d": 1}, {}, {}))
+    assert "held" in certify(model, 2, {"x": .5}).tensors
+    y = g.act(masked, "tanh", "released")
+    model = GraphModel(g, None, {}, Shape({"d": 1}, {}, {}))
+    data = torch.full((1, 2, 1), .5)
+    raw = model.execute(s.producer, [data, data], 0)
+    hidden = model.execute(masked.producer, [raw], 0)
+    assert model.execute(y.producer, [hidden], 0).abs().max() == 1
+    with pytest.raises(DerivationError, match="masked entries"):
+        certify(model, 2, {"x": .5})
+
+
 def test_pair_operands_cannot_gain_positions_or_features_from_a_fixed_table():
     from tests.generality_probes import scores
     g = Graph()
