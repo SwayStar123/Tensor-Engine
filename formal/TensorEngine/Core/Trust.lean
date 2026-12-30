@@ -32,12 +32,13 @@ structure Entry where
   key : String
   source : Source
   absent : String := "-"                       -- the core's reading of an absent key
-  quiet : String → Bool := (· == absent)       -- a declared value the report need not state
+  quiet : String → Bool                        -- a declared value the report need not state
 
 private def derived (key : String) : Entry := ⟨key, .derived, "-", fun _ => true⟩
 private def checked (key : String) : Entry := ⟨key, .checked, "-", fun _ => true⟩
 private def graph (key : String) : Entry := ⟨key, .graph, "-", fun _ => true⟩
-private def declared (key absent : String) : Entry := { key, source := .declared, absent }
+private def declared (key absent : String) : Entry :=
+  { key, source := .declared, absent, quiet := fun v => v == absent || v == "-" || v == "_" }  -- or nothing listed
 private def trusted (key : String) (safe : Option String) (absent : String) : Entry := ⟨key, .trusted safe, absent, fun _ => true⟩
 
 /-- Every `op` key, in the order a blocker names the first (`firstOf`). -/

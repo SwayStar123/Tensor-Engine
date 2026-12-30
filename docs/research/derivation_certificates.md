@@ -13,15 +13,14 @@ strict count and first blockers; inputs counted separately as `given`).
 
 ## Trusted boundary
 
-Trusted: each request holds solves of one derivation (each digest binds only its own solve), the bound lines,
-the generated rule sets (`Rules/Gen.lean`) and the claim → premise table
-(`Generated/Rests.lean`, from every `Stated`). The bound lines: the graph IR (`op`: inputs, encodings, output, stream,
-factor, own-change budget and fields; `stream`: block start, output, local parameters and ops by output, from
-`roles.blocks` and `provenance.local_sources`; `var`: kind and owner), which
-`frontend.trace` builds and checks equal to the module in Python (differential tests, not Lean), and the derivation's
-axis (a ray's rates included), assumptions (enabled desiderata included), each parameter's transform descriptor (`xf`,
-`Transform.descriptor`), pins, given exponents, stated premises and decided list. Their SHA-256
-(computed in Lean) is echoed; `check` refuses any other and a verdict set other than the solve's solved and pinned
+Trusted: each request holds solves of one derivation (each digest binds only its own solve), the generated rule sets
+(`Rules/Gen.lean`) and the claim → premise table (`Generated/Rests.lean`, from every `Stated`). What the checker reads
+from Python is one table, `Core/Trust.lean`: each `op` and `assume` key and line kind with its source (decided or checked
+by the core, traced graph data, a user declaration, a fact a witness check binds, or a Python analysis). A key not
+listed is refused. The strict check reads each analysis at its safe value (the one under which the checker asserts
+less), and a coefficient certified only with the sent value is uncertified `trusted <key>`; an analysis without a safe
+value, sent off its absent spelling, leaves every coefficient of its solve uncertified; each declared value is a stated
+premise `declared <key>=<value> [at <op>]`. The bound lines' SHA-256 (computed in Lean) is echoed; `check` refuses any other and a verdict set other than the solve's solved and pinned
 exponents. The lex order is the core's (`Cert.objective`: op rank, each parameter's init then update scale at first
 use, then a free multiplier; unjustified pins stay objectives), and a `var` line naming no exponent of the graph is
 refused (`Cert.varFault`), as is a graph exponent with no `var` line (`Cert.unnumbered`, `Divisor.absent`: an absent
@@ -35,8 +34,7 @@ and a rule or require call leaves out no input change its channel has; what the 
 axis or deviations, an update the core does not show attained, `Linear.decided` reads) is rejected in the strict
 check, naming the decider; facts the core decides itself are not: init coherence and forward independence (below),
 an attained update (`Core/Gradient.lean`), a non-contraction's share (`Env.shareFree`), a lower-bound row's share
-(read at none), lookup input from the bound graph (`Core/Lookup.lean`,
-the op line's `selects` ignored), update structure and rank from the `xf` lines (`Core/Structure.lean`,
+(read at none), lookup input from the bound graph (`Core/Lookup.lean`), update structure and rank from the `xf` lines (`Core/Structure.lean`,
 `Core/Rank.lean`, the engine's own source; `st` and `ur` ignored there, but an exact rank's value, which only `ur`
 carries), a whole propagation gain's share at its bound 1 in an upper-bound position (below) and desideratum coverage
 (below); `x*` satisfies every row; the steps up to a certified one are the start of the core's lex order and each certifies (`verdict_prefix`), so its value is the only lex maximum (`certified_unique`).
@@ -47,10 +45,7 @@ are built from; each mapped parameter's step bound. Every coefficient is uncerti
 replay error, a missing divisor scale, a unit tensor, split forward reads, a variable kind
 outside the recipe, and in the strict check a copy axis; and on `x*` violating a rebuilt row
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
-engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`), `budget`, `unit`, `mapped`,
-`split`, `zero` (exactly zero at init, `onset.zero_at_init`), `draw`, `unk` (its parameter's value is unknown at init,
-`unknown_value`), `psum`, `loss`, `sends`, `csum`, `osum` and
-`live` are Python analyses.
+engine's LP.
 
 ## Credit
 
