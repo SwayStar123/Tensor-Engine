@@ -427,7 +427,7 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
         assert done.returncode == 0, done.stdout + done.stderr
         print(phase, done.stdout)
         if phase == "cold":
-            assert done.stdout.count("EXEC hidden") == 1    # unchanged input really hit
+            assert done.stdout.count("EXEC hidden") == done.stdout.count("EXEC discovery") > 0    # unchanged input really hit
         return premerge.build(records, "sha")["units"]
 
     with tempfile.TemporaryDirectory(dir=REPO) as folder:
