@@ -789,6 +789,43 @@ def _relu_sgd():
     return e
 
 
+def _position_band(layout, kind="rms"):
+    g = Graph()
+    d, n = g.dim("id", base_size=3), g.dim("n", width=1)
+    x = g.input("source", d, encoding=DENSE)
+    x.layout = ("batch", layout, d)
+    over = Reduction.of(g, (Count(Mono(), 2), d), "mix", ((1, 2), 3))
+    x = g.norm(x, "mix", gain=False, over=over, kind=kind)
+    h = g.linear(g.bias(g.linear(x, n, "Z"), "b"), n, "H")
+    g.loss(g.linear(h, g.dim("out", base_size=2), "R"), CROSS_ENTROPY)
+    return g
+
+
+@needs_core
+@pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
+def test_a_fixed_position_band_can_feed_a_certified_square_layer(kind):
+    """The input statistic reads both positions; the width program sees each normalized feature."""
+    d, (e,) = certificate.emit(lambda: derive_for(_position_band(2, kind), ADAM))
+    report, = certificate.check([e])
+    target = Var("sigma", "H")
+    assert d.scales["H"].sigma.get("width") == Fraction(-1, 2)
+    assert report.limit["forward"] == (("H",), None, "")
+    assert report.verdicts[target] == "certified"
+    assert assumptions.GAUSSIAN_INIT_DRAWS.name in report.reads[target][1]
+    with mock.patch.object(core, "available", lambda: False):
+        off, = certificate.check([e])
+    assert not off.limit and off.verdicts[target] == certificate.UNAVAILABLE
+
+
+@needs_core
+@pytest.mark.parametrize("layout", [Mono(), 0, Mono.of(width=1)])
+def test_a_growth_rate_is_not_a_positive_physical_position_band(layout):
+    """Even a declared statistic count does not establish a matching physical input box."""
+    _, (e,) = certificate.emit(lambda: derive_for(_position_band(layout), ADAM))
+    report, = certificate.check([e])
+    _limit_refusal(report, "position")
+
+
 def _input_chain(*, encoding=DENSE, extent=2, preprocess=False, seq=Mono(), before=None, after=None):
     g = Graph(seq=seq)
     n = g.dim("n", width=1)
