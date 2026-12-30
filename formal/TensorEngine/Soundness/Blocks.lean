@@ -174,7 +174,7 @@ lemma tight_fourth_in (x : Fin d → ℝ) :
   have h := CvP.pi_mean (stdPi d) hm
   have h2 := CvP.transport (μ' := fun n => law k d n) (f := fun n z i a => z (.inl (i, a)))
     (fun n => (mp_in n).measurable) (fun n => (mp_in n).map_eq) h
-  exact tight_of_cvP h2
+  exact Programs.Tight.of_tendsto _ h2
 
 /-! ### The readout given the rest -/
 

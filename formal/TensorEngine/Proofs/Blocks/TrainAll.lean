@@ -483,18 +483,18 @@ abbrev aMomLim (t : ℕ) : Fin (aN S) → ℝ :=
     theorem's expectation at the limit moments. No rank, pivot or nondegeneracy hypothesis (the program is moment
     free). -/
 theorem train_all_program_limit :
-    (∀ t i, BCvP (allSpec S dh τ hdh) (fun m W => aMomSeq S dh τ η ys hdh t m W i) (aMomLim S dh τ η ys hdh t i)) ∧
+    (∀ t i, CvP (denseLaw (allSpec S dh τ hdh)) (fun m W => aMomSeq S dh τ η ys hdh t m W i) (aMomLim S dh τ η ys hdh t i)) ∧
     ∀ (g : (Fin (S * dh + S * dh + S * dh + S * dh + dh) → ℝ) → ℝ), PLx g →
-      BCvP (allSpec S dh τ hdh)
+      CvP (denseLaw (allSpec S dh τ hdh))
         (fun m W => (∑ j, g (aVec S dh (aSt1 S dh τ η ys
           (joint (aMomSeq S dh τ η ys hdh 2 m W) (bvars (allSpec S dh τ hdh) m W (aK S) j))))) / m)
         (blockLimit (allSpec S dh τ hdh) (aK S)
           (fun r => g (aVec S dh (aSt1 S dh τ η ys (joint (aMomLim S dh τ η ys hdh 2) r))))) := by
   have hPL := allSpec_blockPL S dh τ hdh
   have hMF := allSpec_momentFree S dh τ hdh
-  have hmom : ∀ t i, BCvP (allSpec S dh τ hdh) (fun m W => aMomSeq S dh τ η ys hdh t m W i)
+  have hmom : ∀ t i, CvP (denseLaw (allSpec S dh τ hdh)) (fun m W => aMomSeq S dh τ η ys hdh t m W i)
       (aMomLim S dh τ η ys hdh t i) :=
-    momSeq_bcvp hPL hMF (plx_aPsi S dh τ η ys) _ _ (fun i => bcvp_const 0)
+    momSeq_bcvp hPL hMF (plx_aPsi S dh τ η ys) _ _ (fun i => CvP.const 0)
   refine ⟨hmom, fun g hg => ?_⟩
   have hH : PLx (fun v : JA S dh => g (aVec S dh (aSt1 S dh τ η ys v))) :=
     PLx.comp_pl hg (fun i => plx_aVec S dh τ η ys i)

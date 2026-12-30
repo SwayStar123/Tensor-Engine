@@ -1489,7 +1489,6 @@ formal/TensorEngine/Proofs/CLT/LayeredPL.lean
 formal/TensorEngine/Proofs/CLT/LayeredVector.lean
 formal/TensorEngine/Proofs/CLT/LayeredWitness.lean
 formal/TensorEngine/Proofs/CLT/NetsorCLT.lean
-formal/TensorEngine/Proofs/CLT/NetsorCLTCvP.lean
 formal/TensorEngine/Proofs/CLT/NetsorCLTFresh.lean
 formal/TensorEngine/Proofs/CLT/NetsorCLTLaw.lean
 formal/TensorEngine/Proofs/CLT/NetsorCLTLinear.lean

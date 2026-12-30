@@ -82,6 +82,6 @@ lemma momBdd_of_local_tests (h : LocalConclusion p ProbRate) : MomBdd (p.rows p.
       change |‖u‖^q| ≤ 1 * (1 + ‖u‖)^q
       rw [abs_of_nonneg (by positivity), one_mul]
       exact pow_le_pow_left₀ (norm_nonneg _) (by linarith) q⟩
-  exact Stab.bddInProb_of_tendsto (p.expect f) (h.2 f hf)
+  exact Programs.Tight.of_tendsto (p.expect f) (h.2 f hf)
 
 end TensorEngine.Programs.GenX.ParamControlled

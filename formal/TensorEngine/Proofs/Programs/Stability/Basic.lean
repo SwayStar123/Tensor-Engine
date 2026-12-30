@@ -5,6 +5,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Stability.Defs
+import TensorEngine.Proofs.Programs.Rate.Ideal
 import TensorEngine.Proofs.Programs.Tight
 
 open MeasureTheory ProbabilityTheory Filter Finset
@@ -119,17 +120,13 @@ lemma tendsto_measure_zero_of_subset {S A B : (n : ℕ) → Set (Idx M n → ℝ
     (hs : ∀ n, S n ⊆ A n ∪ B n)
     (hA : Tendsto (fun n => P n (A n)) atTop (nhds 0))
     (hB : Tendsto (fun n => P n (B n)) atTop (nhds 0)) :
-    Tendsto (fun n => P n (S n)) atTop (nhds 0) := by
-  have hAB : Tendsto (fun n => P n (A n) + P n (B n)) atTop (nhds 0) := by
-    simpa using hA.add hB
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hAB (fun _ => zero_le) fun n => ?_
-  exact (measure_mono (hs n)).trans (measure_union_le _ _)
+    Tendsto (fun n => P n (S n)) atTop (nhds 0) :=
+  Rate.rateClosed_probRate.subset hs (Rate.rateClosed_probRate.union hA hB)
 
 lemma tendsto_measure_zero_of_subset' {S A : (n : ℕ) → Set (Idx M n → ℝ)} (hs : ∀ n, S n ⊆ A n)
     (hA : Tendsto (fun n => P n (A n)) atTop (nhds 0)) :
     Tendsto (fun n => P n (S n)) atTop (nhds 0) :=
-  tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hA (fun _ => zero_le)
-    fun n => measure_mono (hs n)
+  Rate.rateClosed_probRate.subset hs hA
 
 lemma msApprox_zero_iff {V : (n : ℕ) → (Idx M n → ℝ) → Fin n → ℝ} : MsApprox 0 V P ↔ MsToZero V P := by
   simp only [MsApprox, MsToZero, zero_add]

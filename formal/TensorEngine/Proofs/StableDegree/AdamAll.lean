@@ -192,7 +192,7 @@ theorem inv_pivot_bI_bdd (hc : Reg c) {s : ℕ} (hs : s < T)
   have hne : cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T))
       (K T) ((limP c T (Fstar c T) (Gstar c T)).star (K T))) (bI s) (bI s) ≠ 0 :=
     (GenX.chol_stage _ _ _ _ hφ (bI_lt_K hs)).trans_ne (hpiv s le_rfl)
-  exact Stab.bddInProb_of_tendsto _ fun ε hε => (hP.comp (fun x => x⁻¹) (continuousAt_inv₀ hne)) ε hε
+  exact Programs.Tight.of_tendsto _ fun ε hε => (hP.comp (fun x => x⁻¹) (continuousAt_inv₀ hne)) ε hε
 
 end Pivots
 

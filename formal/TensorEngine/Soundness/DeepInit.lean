@@ -133,8 +133,9 @@ private lemma cvP_succ (hS : Hyp S)
     have hcomp : CvP (law k d) (fun n z => (∑ i, hidIn m S p (hidSplit m z).1 i ^ 2) / n)
         (∫ y, S.φ (S.scale m * y) ^ 2 ∂gaussianReal 0 1) :=
       CvP.congr (fun n z => by simp only [hidIn_split, Function.comp_apply]) hih
-    exact (cvP_of_mp (μ := fun n => stdG (HidRest k d n m)) (μ' := fun n => law k d n)
-      (f := fun n z => (hidSplit m z).1) (fun n => measurePreserving_fst.comp (mp_hidSplit m n)) hX hcomp).sqrt
+    exact CvP.sqrt (Rate.CvI.of_measurePreserving (I := Rate.ProbRate) (μ := fun n => stdG (HidRest k d n m))
+      (μ' := fun n => law k d n) (f := fun n z => (hidSplit m z).1) (fun n => measurePreserving_fst.comp (mp_hidSplit m n))
+      hX hcomp)
   -- the law of large numbers with the random scale `c rms (hidIn)`
   have hr : LocReg (fun θ (x : Fin 1 → ℝ) => F (θ * x 0)) (c * ρ) := by
     obtain ⟨_, _, h⟩ := hF
@@ -161,7 +162,7 @@ private lemma cvP_succ (hS : Hyp S)
   have hGm : ∀ n, Measurable fun q : (HidRest k d n m → ℝ) × (Fin n → ℝ) => (∑ i, F (c * q.2 i)) / n :=
     fun n => (Finset.measurable_sum _ fun i _ => (hF.continuous.measurable.comp
       (measurable_const.mul ((measurable_pi_apply i).comp measurable_snd)))).div_const _
-  have hν := cvP_of_mp (μ := fun n => ((stdG (HidRest k d n m)).prod (stdG (Fin n))).map fun q =>
+  have hν := Rate.CvI.of_measurePreserving (I := Rate.ProbRate) (μ := fun n => ((stdG (HidRest k d n m)).prod (stdG (Fin n))).map fun q =>
       (q.1, fun i => rms (hidIn m S p q.1) * q.2 i))
     (μ' := fun n => (stdG (HidRest k d n m)).prod (stdG (Fin n)))
     (f := fun n q => (q.1, fun i => rms (hidIn m S p q.1) * q.2 i)) (fun n => ⟨hT'm n, rfl⟩) hGm
@@ -173,7 +174,7 @@ private lemma cvP_succ (hS : Hyp S)
   -- reassemble the draw
   have hXm : ∀ n, Measurable fun z : Par k d n → ℝ => (∑ i, F (S.hInit p z (m + 1) i)) / n := fun n =>
     (Finset.measurable_sum _ fun i _ => hF.continuous.measurable.comp (measurable_hInit S hφc p _ i)).div_const _
-  refine cvP_of_mp (μ := fun n => law k d n)
+  refine Rate.CvI.of_measurePreserving (I := Rate.ProbRate) (μ := fun n => law k d n)
     (μ' := fun n => (stdG (HidRest k d n m)).prod (stdG (Fin n × Fin n)))
     (f := fun n w => hidAsm m w.1 w.2) (fun n => mp_hidAsm m n) hXm ?_
   have hlim : ∫ x, F (c * ρ * x) ∂gaussianReal 0 1 = ∫ y, F (S.scale (m + 1) * y) ∂gaussianReal 0 1 := by
@@ -212,7 +213,7 @@ theorem deepInit_all (k : ℕ) : DeepInit k := by
   have hid : PL1 fun t : ℝ => t := PL1.of_lipschitz LipschitzWith.id
   have hq' := integral_sq_scale_pos hid (by simp) (S.scale_pos hS hS.input m).ne'
   have hrms' : CvP (law k d) (fun _ z => rms (S.hInit (xstar k) z m)) _ := (cvP_hInit S hS m.isLt hid.sq).sqrt
-  exact ⟨aboveP_of_cvP (Real.sqrt_pos.2 hq) hrms, tight_of_cvP (h4.comp₂ hrms (fun a b => a / b ^ 4)
+  exact ⟨aboveP_of_cvP (Real.sqrt_pos.2 hq) hrms, Programs.Tight.of_tendsto _ (h4.comp₂ hrms (fun a b => a / b ^ 4)
     (continuousAt_fst.div (continuousAt_snd.pow 4) (pow_ne_zero 4 (Real.sqrt_pos.2 hq).ne'))),
     aboveP_of_cvP (Real.sqrt_pos.2 hq') hrms'⟩
 

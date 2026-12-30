@@ -161,13 +161,6 @@ lemma CvPM.gramTr {P Q : ∀ n, Ω n → Matrix (Fin K) (Fin K) ℝ} {A B : Matr
     CvP ν (fun n ω => gramTr (P n ω) (Q n ω) C) (gramTr A B C) :=
   ((((CvPM.const Cᵀ).mul hP).mul (CvPM.const C)).mul hQ).trace
 
-/-- If X = Y on events E_n whose complements have probability → 0, and Y → c, then X → c. -/
-lemma cvp_of_eq_on {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (hY : CvP ν Y c) {E : ∀ n, Set (Ω n)}
-    (hE : Tendsto (fun n => ν n (E n)ᶜ) atTop (𝓝 0)) (heq : ∀ n ω, ω ∈ E n → X n ω = Y n ω) : CvP ν X c := by
-  have h := cvp_zero_of_le_on (Y := fun n ω => X n ω - c) (Z := fun n ω => |Y n ω - c|)
-    (fun ε hε => by simpa using hY ε hε) hE (Eventually.of_forall fun n ω hω => by rw [heq n ω hω])
-  exact fun ε hε => by simpa using h ε hε
-
 end CvPM
 
 /-! ### The limit -/
@@ -281,13 +274,15 @@ theorem muon_exec_limit (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (hκ : 0 < 
         exact eg_mom _ (lt_of_lt_of_le hb this)
     exact ⟨muPhi_nz _ _ k _ u hc, muPsi_nz _ _ k _ u hc⟩
   refine ⟨fun b hb => ?_, fun f L p hf => ?_, fun t htT => ?_⟩
-  · exact cvp_of_eq_on (hM b hb.le) hE fun n Ws hWs => (heq n Ws hWs).2 b hb
-  · exact cvp_of_eq_on (hG f L p hf) hE fun n Ws hWs => by rw [(heq n Ws hWs).1]
+  · exact Rate.CvI.congr_off Rate.rateClosed_probRate hE (fun n Ws hWs => (heq n Ws (of_not_not hWs)).2 b hb)
+      (hM b hb.le)
+  · exact Rate.CvI.congr_off Rate.rateClosed_probRate hE (fun n Ws hWs => by rw [(heq n Ws (of_not_not hWs)).1])
+      (hG f L p hf)
   · have hk : outIdx T t < tK T := idx_lt_tK T (by unfold bsz; omega) htT
-    refine cvp_of_eq_on (hM _ hk.le) hE fun n Ws hWs => ?_
+    refine Rate.CvI.congr_off Rate.rateClosed_probRate hE (fun n Ws hWs => ?_) (hM _ hk.le)
     rw [(muState_out (T := T) (μ := μ) (ks := ks) (act := act) (dact := dact) (dl := dl) (η := η) (lam := lam)
       (ε0 := ε0) (Ws := Ws) htT).1]
-    exact (heq n Ws hWs).2 _ hk
+    exact (heq n Ws (of_not_not hWs)).2 _ hk
 
 end Limit
 

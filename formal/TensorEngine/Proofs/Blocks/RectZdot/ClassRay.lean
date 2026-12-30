@@ -156,7 +156,7 @@ theorem class_ray_witness_block (d : Fin rayP.C → ℕ) (hd : ∀ c, 0 < d c) {
       have : (N : ℝ) ≠ 0 := by exact_mod_cast hN.ne'
       push_cast
       field_simp)).2
-  exact prob_limit_unique (fun N => cLaw rayP (fun c => N * d c))
-    (fun N W => cAvg rayP (fun c => N * d c) W 2 1 (fun r => r 1)) h1 h2
+  exact Programs.CvP.unique (μ := (fun N => cLaw rayP (fun c => N * d c)))
+    (X := fun N W => cAvg rayP (fun c => N * d c) W 2 1 (fun r => r 1)) h1 h2
 
 end TensorEngine.Blocks

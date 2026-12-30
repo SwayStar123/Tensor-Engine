@@ -1,5 +1,7 @@
 /- The `CvI` calculus only needs closure of the class of bad-event probabilities.
    For a null class such as a rate ideal it implies convergence in probability; `CvI ProbRate` is `CvP`. -/
+import Mathlib.Dynamics.Ergodic.MeasurePreserving
+import Mathlib.MeasureTheory.Constructions.BorelSpace.Real
 import TensorEngine.Proofs.Programs.Rate.Ideal
 
 open MeasureTheory Filter Topology
@@ -47,21 +49,27 @@ lemma CvI.congr_lim {X : ∀ n, Ω n → ℝ} {c c' : ℝ} (h : CvI I μ X c) (e
 lemma CvI.abs_sub {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvI I μ X c) : CvI I μ (fun n ω => |X n ω - c|) 0 :=
   fun ε hε => by simpa only [sub_zero, abs_abs] using h ε hε
 
-/-- Continuous mapping of a finite tuple. -/
-lemma CvI.comp_pi (hI : RateClosed I) {κ : Type*} [Fintype κ] {X : κ → ∀ n, Ω n → ℝ} {a : κ → ℝ}
-    (h : ∀ i, CvI I μ (X i) (a i)) (F : (κ → ℝ) → ℝ) (hF : ContinuousAt F a) :
-    CvI I μ (fun n ω => F (fun i => X i n ω)) (F a) := by
+/-- Continuous mapping of a finite tuple that stays in a set, F continuous within it. -/
+lemma CvI.comp_pi_within (hI : RateClosed I) {κ : Type*} [Fintype κ] {X : κ → ∀ n, Ω n → ℝ} {a : κ → ℝ}
+    (h : ∀ i, CvI I μ (X i) (a i)) {s : Set (κ → ℝ)} (hs : ∀ n ω, (fun i => X i n ω) ∈ s) (F : (κ → ℝ) → ℝ)
+    (hF : ContinuousWithinAt F s a) : CvI I μ (fun n ω => F (fun i => X i n ω)) (F a) := by
   intro ε hε
-  obtain ⟨δ, hδ, hball⟩ := Metric.continuousAt_iff.mp hF ε hε
+  obtain ⟨δ, hδ, hball⟩ := Metric.continuousWithinAt_iff.mp hF ε hε
   refine hI.subset (fun n ω hω => ?_) (hI.biUnion Finset.univ fun i _ => h i δ hδ)
   by_contra hc
   have hd : dist (fun i => X i n ω) a < δ :=
     (dist_pi_lt_iff hδ).2 fun i => by
       rw [Real.dist_eq]
       exact lt_of_not_ge fun hi => hc (Set.mem_iUnion₂.mpr ⟨i, Finset.mem_univ i, hi⟩)
-  have hf := hball hd
+  have hf := hball (hs n ω) hd
   rw [Real.dist_eq] at hf
   exact hf.not_ge hω
+
+/-- Continuous mapping of a finite tuple. -/
+lemma CvI.comp_pi (hI : RateClosed I) {κ : Type*} [Fintype κ] {X : κ → ∀ n, Ω n → ℝ} {a : κ → ℝ}
+    (h : ∀ i, CvI I μ (X i) (a i)) (F : (κ → ℝ) → ℝ) (hF : ContinuousAt F a) :
+    CvI I μ (fun n ω => F (fun i => X i n ω)) (F a) :=
+  CvI.comp_pi_within hI h (fun _ _ => Set.mem_univ _) F hF.continuousWithinAt
 
 /-- Continuous mapping in two variables. -/
 lemma CvI.comp₂ (hI : RateClosed I) {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvI I μ X a) (hY : CvI I μ Y b)
@@ -128,6 +136,31 @@ theorem CvI.of_approx (hI : RateClosed I) {X : ∀ n, Ω n → ℝ} {c : ℝ}
   · exact Or.inl hb
   · exact Or.inr ((sub_le_sub_right (le_trans hω (hle n ω hb)) y).trans (le_abs_self _))
 
+/-- Equality off an event in I transfers the limit. -/
+lemma CvI.congr_off (hI : RateClosed I) {B : ∀ n, Set (Ω n)} {X Y : ∀ n, Ω n → ℝ} {c : ℝ}
+    (hB : I fun n => μ n (B n)) (h : ∀ n ω, ω ∉ B n → X n ω = Y n ω) (hY : CvI I μ Y c) : CvI I μ X c :=
+  .of_approx hI fun _ hε => ⟨B, _, 0, hB, hY.abs_sub, hε, fun n ω hω => by rw [h n ω hω]⟩
+
+/-- Deviation probabilities depend only on the laws: equal laws transfer the limit. -/
+lemma CvI.of_map_eq {Ω' : ι → Type*} [∀ n, MeasurableSpace (Ω' n)] {μ' : ∀ n, Measure (Ω' n)}
+    {X : ∀ n, Ω n → ℝ} {Y : ∀ n, Ω' n → ℝ} {c : ℝ} (hX : ∀ n, Measurable (X n)) (hY : ∀ n, Measurable (Y n))
+    (hlaw : ∀ n, (μ n).map (X n) = (μ' n).map (Y n)) (h : CvI I μ' Y c) : CvI I μ X c := by
+  intro ε hε
+  have hs : MeasurableSet {v : ℝ | ε ≤ |v - c|} := measurableSet_le measurable_const
+    (continuous_abs.measurable.comp (measurable_id.sub_const c))
+  have he (n : ι) : μ n {ω | ε ≤ |X n ω - c|} = μ' n {ω | ε ≤ |Y n ω - c|} := by
+    have := congrArg (fun m : Measure ℝ => m {v : ℝ | ε ≤ |v - c|}) (hlaw n)
+    rw [Measure.map_apply (hX n) hs, Measure.map_apply (hY n) hs] at this
+    exact this
+  simpa only [he] using h ε hε
+
+/-- A limit along measure-preserving maps is a limit under the target laws. -/
+lemma CvI.of_measurePreserving {Ω' : ι → Type*} [∀ n, MeasurableSpace (Ω' n)] {μ' : ∀ n, Measure (Ω' n)}
+    {f : ∀ n, Ω' n → Ω n} (hf : ∀ n, MeasurePreserving (f n) (μ' n) (μ n)) {X : ∀ n, Ω n → ℝ}
+    (hX : ∀ n, Measurable (X n)) {c : ℝ} (h : CvI I μ' (fun n ω => X n (f n ω)) c) : CvI I μ X c :=
+  of_map_eq hX (fun n => (hX n).comp (hf n).measurable)
+    (fun n => by rw [← (hf n).map_eq, Measure.map_map (hX n) (hf n).measurable] <;> rfl) h
+
 /-- A sequence dominated by one that tends to 0 with rate I, off an event in I, tends to 0 with rate I. -/
 lemma CvI.of_dom (hI : RateClosed I) {B : ∀ n, Set (Ω n)} {X Y : ∀ n, Ω n → ℝ} (hB : I fun n => μ n (B n))
     (hY : CvI I μ Y 0) (h : ∀ n ω, ω ∉ B n → |X n ω| ≤ Y n ω) : CvI I μ X 0 :=
@@ -144,5 +177,20 @@ lemma CvI.norm_pi (hI : RateClosed I) {κ : Type*} [Fintype κ] {Z : κ → ∀ 
   (CvI.comp_pi hI h (fun x => ‖x - z‖) (continuous_id.sub continuous_const).norm.continuousAt).congr_lim (by simp)
 
 end CvI
+
+section Ideal
+
+variable {I : (ℕ → ℝ≥0∞) → Prop} {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
+
+/-- A deterministic convergent sequence converges with bad events in every rate ideal. -/
+lemma CvI.of_tendsto {s : ℕ} (hI : RateIdeal I s) [∀ n, IsProbabilityMeasure (μ n)] {a : ℕ → ℝ} {c : ℝ}
+    (h : Tendsto a atTop (𝓝 c)) : CvI I μ (fun n _ => a n) c := by
+  intro ε hε
+  refine hI.mono_eventually (fun _ => prob_le_one) ?_ hI.zero
+  filter_upwards [Metric.tendsto_nhds.1 h ε hε] with n hn
+  rw [Real.dist_eq] at hn
+  simp [not_le.mpr hn]
+
+end Ideal
 
 end TensorEngine.Rate

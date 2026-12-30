@@ -37,6 +37,6 @@ theorem master_iff_momBdd (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) (K : �
   | zero =>
       exact (tight_const (1 : ℝ)).mono (Eventually.of_forall fun n Ws => by simpa using div_self_le_one (n : ℝ))
   | succ q =>
-      exact Stab.bddInProb_of_tendsto _ fun ε hε => h q _ _ (StableDeg.pseudoLipschitz_normPow q) ε hε
+      exact Programs.Tight.of_tendsto _ fun ε hε => h q _ _ (StableDeg.pseudoLipschitz_normPow q) ε hε
 
 end TensorEngine.Programs.NoRank

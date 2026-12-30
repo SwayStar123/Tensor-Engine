@@ -1,6 +1,5 @@
 /- Tools of the forward-init limit (`Soundness/DeepInit.lean`): pseudo-Lipschitz functions of one variable and
-   their Gaussian L² bounds, convergence in probability pulled back along measure-preserving
-   maps, and the deterministic scales `Setup.scale` (positive for every layer). -/
+   their Gaussian L² bounds, and the deterministic scales `Setup.scale` (positive for every layer). -/
 import Mathlib.Probability.Distributions.Gaussian.Real
 import TensorEngine.Proofs.Limits.GaussianRows
 import TensorEngine.Proofs.Programs.NonSmooth.Scalar
@@ -76,18 +75,6 @@ lemma PL1.memLp_scale {F : ℝ → ℝ} (hF : PL1 F) (a : ℝ) (v : NNReal) :
         gcongr
         exact one_add_mul_le a y
     _ = C * (1 + |a|) ^ q * (1 + |y|) ^ q := by rw [mul_pow, mul_assoc]
-
-/-! ### Convergence in probability along measure-preserving maps -/
-
-/-- A limit in probability of `X ∘ f` under the source law is a limit of `X` under the image law. -/
-lemma cvP_of_mp {Ω Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] [∀ n, MeasurableSpace (Ω' n)]
-    {μ : ∀ n, Measure (Ω n)} {μ' : ∀ n, Measure (Ω' n)} {f : ∀ n, Ω' n → Ω n}
-    (hf : ∀ n, MeasurePreserving (f n) (μ' n) (μ n)) {X : ∀ n, Ω n → ℝ} (hX : ∀ n, Measurable (X n))
-    {c : ℝ}
-    (h : CvP μ' (fun n ω => X n (f n ω)) c) : CvP μ X c := by
-  intro ε hε
-  refine (h ε hε).congr fun n => (hf n).measure_preimage ?_
-  exact (measurableSet_le measurable_const (continuous_abs.measurable.comp ((hX n).sub_const c))).nullMeasurableSet
 
 /-! ### The scales -/
 

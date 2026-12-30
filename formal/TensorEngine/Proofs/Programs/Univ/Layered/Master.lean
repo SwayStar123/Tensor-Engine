@@ -105,13 +105,13 @@ theorem tight_level (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x|
       ((measurable_gvarsR mat σ hφm (K0 + b)).comp (measurable_join0 n))))
   -- the prefix average of (1 + ‖R‖)^q
   have hA : Tight P (fun n ω => (∑ i, (1 + ‖pre n ω i‖) ^ q) / n) := by
-    have := cvp_tight (restIH_of hμ hB hIH (Limits.pseudoLipschitz_one_add_norm_pow (k := K0) q))
+    have := Programs.Tight.of_tendsto _ (restIH_of hμ hB hIH (Limits.pseudoLipschitz_one_add_norm_pow (k := K0) q))
     refine Tight.mono (Eventually.of_forall fun n ω => ?_) this
     refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg n)
     exact pow_le_pow_right₀ (by linarith [norm_nonneg (pre n ω i)]) (Nat.le_succ q)
   -- the second moments of the block inputs
   have hV : Tight P (fun n ω => ∑ j, ‖X n ω j‖ ^ 2) := by
-    have := (cvp_tight (restIH_of hμ hB hIH
+    have := (Programs.Tight.of_tendsto _ (restIH_of hμ hB hIH
       (Limits.pseudoLipschitz_one_add_norm_pow (k := K0) (2 * qg)))).const_mul (sq_nonneg ((B : ℝ) * G))
     exact Tight.mono (Eventually.of_forall fun n ω => sq_le hB hG hGq n (join m 0 ω)) this
   have hZ := tight_rows hμ hmom hX_m hV q
