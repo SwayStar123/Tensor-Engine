@@ -630,7 +630,8 @@ theorem limitOps_gauge {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ}
     revert hp
     simp only [Prog.support, Expr.support, Expr.fold, Expr.supportStep]
     split
-    · exact fun _ => by simpa using ‹_›
+    · rename_i h
+      exact fun _ => by simpa using h
     · simp [Support.positive, Support.ae]
   refine ⟨hj.1, hj.2, fun _ => Prog.fresh_forward hU hj.1 hj.2 hfind hrx,
     fun hh μ t ht n W x => ?_⟩
