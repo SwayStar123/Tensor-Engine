@@ -2152,7 +2152,7 @@ theorem inv_zeroEin (S : Setup c p y g t n D) {k : Nat} {ls args : List Nat} {pr
   obtain ⟨q, -, h⟩ := h
   rw [Time.bind_ok] at h
   obtain ⟨-, -, h⟩ := h
-  refine inv_shaped S hls h fun cc _ _ => ?_
+  refine inv_shaped S hls (mapError_ok.1 h) fun cc _ _ => ?_
   rw [v_ein_zero S hk hnd hlf hlaw hfl cc, evAt_lit]
   simp
 

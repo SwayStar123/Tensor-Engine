@@ -2,7 +2,8 @@
    `Core/TermEval`'s term of the op) to a NETSOR⊤+ program: one recursion over the term's nodes per op forward, one
    reverse sweep per op backward mirroring `Valued.cotangents`. A node compiles to a row over the program's width (its
    value n^x times an `Expr` at its width coordinate), a constant (n^x times an `Expr`), a parameter leaf a contraction
-   reads, a finite family, a fixed input or the readout; anything else is refused with a reason. The exponent x tracks the powers
+   reads, a finite family, a fixed input or the readout (a contraction of a zero-start matrix: the literal zero); anything
+   else is refused with a reason. The exponent x tracks the powers
    of n a node's value carries apart from its row (init scales, factors, sums over the width); every row the program
    keeps carries none. The passes run twice: once adding the program's entries as they are met (`Entries.build`), then
    reading them from the built program alone (`Entries.lookup`), which the proofs read; the program's shape checks
@@ -844,10 +845,12 @@ def zeroRead (cs : Array Cls) (args : List Nat) : Bool :=
     | _ => false
 
 /-- Contraction `ls` of a zero-start matrix: the literal zero row or constant at every width. Its parameter's gradient
-    is its output cotangent against its input, so it stays registered (`Prog.zmats`). -/
+    is its output cotangent against its input, so it stays registered (`Prog.zmats`). A zero readout or finite family
+    (its cotangents vanish too) has no law here. -/
 def zeroEin (ls : List Nat) : m Cls := do
   E.zero (← liftE C.param)
-  liftE (C.shaped ls (oneOf C.ax .width ls) (.lit 0) 0)
+  liftE ((C.shaped ls (oneOf C.ax .width ls) (.lit 0) 0).mapError
+    fun _ => s!"{C.g.out}: a zero-start matrix whose output is no width row or constant")
 
 /-- The row or constant shape of a `co` node's operands: their width label, none if all constants. -/
 def shapeOf : List Cls → Except Refusal (Option Nat × List (Expr × Rat))
