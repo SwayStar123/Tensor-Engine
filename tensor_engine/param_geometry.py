@@ -37,7 +37,7 @@ from itertools import groupby
 
 from . import core
 from .assumptions import DENSE_GRADIENT_SUPPORT, FIXED_ID_LAW, UNIFORM_GROWTH, Stated, beside
-from .errors import DerivationError
+from .errors import DerivationError, UnlinkedAxes
 from .exponents import ONE, Mono, freed, is_mono, sweeping
 from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, batch_factor, total_size, use_batch
 from .unit_ball import UnitBall
@@ -84,13 +84,16 @@ def step_uses(op, graph) -> tuple[Mono, int | None]:
 
 
 def step_positions(graph) -> frozenset[str] | None:
-    """Run-wide growth axes of the positions summed over per step, including upstream of a pool.
+    """The run's token axes, or None if a growing coordinate's role is unknown.
 
-    Every matrix application declares its repeated axes as gradient positions (`declared_positions`): its
-    `step_uses` counts one outer product per position, including each carried prefix coordinate. A vector
-    broadcast alone does not declare positions: a gain may be shared across heads. Where such an axis can
-    hold data but no use declares it a position, or a use count is not one scale, return None.
+    Hard uses count external positions and every coordinate a weight is shared over. The latter sum
+    gradients for both tokens and features, even for a matrix. Unless already a token axis, require
+    a feature witness on the same coordinate, not just growth absent from the data.
     """
+    from .primitives import of
+    from .primitives.base import linked_slots
+    from .provenance import broadcast_axes
+
     tokens, broadcast = set(graph.positions.axes | graph.counts.seq.axes), set()
     for op in graph.ops:
         count = op.attrs.get("uses", ONE)
@@ -98,11 +101,51 @@ def step_positions(graph) -> frozenset[str] | None:
             continue
         if not is_mono(count):
             return None
-        uses, dims = _tokens(op, graph)
+        uses = step_uses(op, graph)[0]
+        if op.param is not None:
+            try:
+                linked = linked_slots(op, of(op).axis_links(op))
+            except UnlinkedAxes:
+                return None
+            if any(d.size.axes and ("out", k) not in linked for k, d in enumerate(op.output.dims)):
+                return None
+            for k in broadcast_axes(op, linked):
+                uses -= op.output.dims[k].size
+                broadcast.add((op.output, k))
         tokens |= uses.axes
-        broadcast |= set(dims)
-    data = {axis for dim in _data_dims(graph) for axis in dim.size.axes}
-    return None if any(set(dim.size.axes) - tokens & data for dim in broadcast) else frozenset(tokens)
+    pending = {(t, k) for t, k in broadcast if t.dims[k].size.axes - tokens}
+    if pending:
+        data = {a for d in _data_dims(graph) for a in d.size.axes} - tokens
+        if any(t.dims[k].size.axes & data for t, k in pending) or not core.available():
+            return None
+        if not pending <= _feature_slots(graph):
+            return None
+    return frozenset(tokens)
+
+
+def _feature_slots(graph) -> set:
+    """Per-head coordinates of a pairwise action, through declared tensor axis links only. A
+    broadcast into that space need not index distinct heads (e.g. data expanded over queries)."""
+    from .primitives import of
+    from .tp.spaces import Union
+
+    spaces, heads, copies = Union(), set(), set()
+    for op in graph.ops:
+        prim = of(op)
+        try:
+            groups = prim.axis_links(op)
+        except UnlinkedAxes:
+            return set()
+        per_head = prim.spread_heads(op)
+        for group in groups:
+            inputs = [(op.inputs[s[1]], s[2]) for s in group if s[0] == "in"]
+            outputs = [(op.output, s[1]) for s in group if s[0] == "out"]
+            spaces.join(inputs + outputs)
+            if per_head and len(inputs) > 1:       # retained by the contraction, not its summed feature
+                heads.update(outputs)
+        copies.update((op.output, k) for k in prim.copy_axes(op))
+    features = {spaces.find(s) for s in heads} - {spaces.find(s) for s in copies}
+    return {s for s in spaces.parent if spaces.find(s) in features}
 
 
 def _data_dims(graph) -> set:
@@ -114,21 +157,6 @@ def _data_dims(graph) -> set:
         if op.param is None and dims & data - set(op.output.dims):
             data |= set(op.output.dims) - dims
     return data
-
-
-def _tokens(op, graph) -> tuple[Mono, list]:
-    """Hard gradient positions and the other broadcast coordinates in `Graph._parameter_uses`."""
-    from .defn.structure import use
-    from .primitives import of
-    from .primitives.base import linked_slots
-    from .provenance import broadcast_axes
-
-    uses = step_uses(op, graph)[0]
-    if op.param is None or use(op).matrix:
-        return uses, []
-    linked = linked_slots(op, of(op).axis_links(op))
-    broadcast = [op.output.dims[k] for k in broadcast_axes(op, linked)]
-    return uses - total_size(broadcast), broadcast
 
 
 def step_count(graph, base: int | None, name: str) -> int | None:

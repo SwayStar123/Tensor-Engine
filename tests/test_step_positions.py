@@ -44,10 +44,10 @@ def test_latent_rows_reach_the_decay_of_a_block_after_pooling(matrix):
     assert decay((40, 20)) == run.weight_decay
     with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['slots'\]"):
         decay(Run(Fraction(40), math.floor))
-    assert rules["W"].step_positions is rules["block"].step_positions is None
+    assert rules["W"].step_positions is None and rules["block"].step_positions is None
 
 
-@pytest.mark.parametrize("case", ["append", "registers", "cross", "position"])
+@pytest.mark.parametrize("case", ["append", "registers", "cross", "expanded", "position"])
 def test_token_table_moves_need_both_step_counts(case, monkeypatch):
     g = Graph()
     d = g.dim("d")
@@ -58,9 +58,13 @@ def test_token_table_moves_need_both_step_counts(case, monkeypatch):
         h = g.add(g.input("x", d, encoding="dense"), table, "sum")
     else:
         n = g.dim("data")
-        x = g.input("x", (n, d), encoding="dense")
+        x = g.input("x", d if case == "expanded" else (n, d), encoding="dense")
         z = g.linear(g.input("id", g.dim("one", base_size=1)), (r, d), "table")
-        if case == "cross":
+        if case == "expanded":
+            kv = g.expand(x, (r, d), "shared", new=(0,))
+            scores = g.contract(z, kv, d, "scores")
+            h = g.attend(g.softmax(scores, "weights", mask="none"), kv, "attend")
+        elif case == "cross":
             # Q K^T with r queries against n data keys; softmax over n, then sum the data values.
             q = g.reshape(z, (d, r), "q", order=(0, 1, 3, 2))
             k = g.reshape(x, (d, n), "k", order=(0, 1, 3, 2))
