@@ -37,6 +37,7 @@ from itertools import groupby
 
 from . import core
 from .assumptions import DENSE_GRADIENT_SUPPORT, FIXED_ID_LAW, UNIFORM_GROWTH, Stated, beside
+from .defn import memo as structural
 from .errors import DerivationError, UnlinkedAxes
 from .exponents import ONE, Mono, freed, is_mono, sweeping
 from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, batch_factor, total_size, use_batch
@@ -83,26 +84,41 @@ def step_uses(op, graph) -> tuple[Mono, int | None]:
     return graph.batch + sequence_uses(op), step_count(graph, graph.base_uses.get(op.output.name), op.output.name)
 
 
-def step_positions(graph) -> frozenset[str] | None:
-    """The run's token axes, or None if a growing coordinate's role is unknown.
+PAIRED_FEATURES = Stated(
+    "paired feature budget",
+    "The trainer counts coordinates shared only across paired feature maps (heads) as features, not tokens. "
+    "If these also represent tokens, supply each build's executed step count.")
 
-    Hard uses count external positions and every coordinate a weight is shared over. The latter sum
-    gradients for both tokens and features, even for a matrix. Unless already a token axis, require
-    a feature witness on the same coordinate, not just growth absent from the data.
-    """
+
+@structural.dependent
+def _links(op):
     from .primitives import of
     from .primitives.base import linked_slots
+    return linked_slots(op, of(op).axis_links(op))
+
+
+@structural.scope()
+def step_positions(graph, *, stated: list[Stated] | None = None) -> frozenset[str] | None:
+    """The run's token axes, or None if a growing coordinate's role is unknown.
+
+    External uses declare positions. Copies and one-sided coordinates also sum into an
+    activation, whatever its later readers do. For parameter sharing alone require all
+    readers to establish a paired feature, under the trainer convention `PAIRED_FEATURES`.
+    """
+    from .primitives import of
     from .provenance import broadcast_axes
 
-    tokens, broadcast = set(graph.positions.axes | graph.counts.seq.axes), set()
+    if not core.available():
+        return None
+    tokens, indirect, broadcast = set(graph.positions.axes | graph.counts.seq.axes), set(), set()
     for op in graph.ops:
-        linked = {}
+        for k in of(op).copy_axes(op, repeated=True):
+            indirect.update(op.output.dims[k].size.axes)
         if op.param is not None or len(op.inputs) > 1:
             try:
-                linked = linked_slots(op, of(op).axis_links(op))
+                linked = _links(op)
             except UnlinkedAxes:
                 return None
-            # A coordinate a peer alone supplies is summed by the other operand's pullback.
             for k, dim in enumerate(op.output.dims):
                 if not dim.size.axes:
                     continue
@@ -110,7 +126,7 @@ def step_positions(graph) -> frozenset[str] | None:
                 if not group and op.param is not None:
                     return None
                 if 0 < len({s[1] for s in group if s[0] == "in"}) < len(op.inputs):
-                    broadcast.add((op.output, k))
+                    indirect.update(dim.size.axes)
         count = op.attrs.get("uses", ONE)
         if count is None:                   # no parameter use (a parameter-free residual)
             continue
@@ -122,13 +138,15 @@ def step_positions(graph) -> frozenset[str] | None:
                 uses -= op.output.dims[k].size
                 broadcast.add((op.output, k))
         tokens |= uses.axes
+    if indirect - tokens:
+        return None
     pending = {(t, k) for t, k in broadcast if t.dims[k].size.axes - tokens}
     if pending:
         data = {a for d in _data_dims(graph) for a in d.size.axes} - tokens
-        if any(t.dims[k].size.axes & data for t, k in pending) or not core.available():
+        if any(t.dims[k].size.axes & data for t, k in pending) or not _features(graph, pending):
             return None
-        if not _features(graph, pending):
-            return None
+        if stated is not None:
+            stated.append(PAIRED_FEATURES)
     return frozenset(tokens)
 
 
@@ -137,9 +155,7 @@ def _features(graph, pending) -> bool:
     unplaced input is an open port. A paired operand declares only its retained shared features."""
     from .defn.contractions import pairs
     from .defn.evidence import sequence
-    from .defn.memo import term_for
     from .primitives import of
-    from .primitives.base import linked_slots
 
     slots = {(op.output, k): [] for op in reversed(graph.ops) for k in range(len(op.output.dims))}
     index = {slot: i for i, slot in enumerate(slots)}
@@ -147,16 +163,13 @@ def _features(graph, pending) -> bool:
     for (t, _), ports in slots.items():
         if t in exposed:
             ports.append("0 0 0")
-    axes = {a for t, k in pending for a in t.dims[k].size.axes}
     for op in graph.ops:
         prim = of(op)
-        if any(op.output.dims[k].size.axes & axes for k in prim.copy_axes(op, repeated=True)):
-            return False
         try:
-            linked = linked_slots(op, prim.axis_links(op))
+            linked = _links(op)
         except UnlinkedAxes:
             return False
-        role = pairs(term_for(prim, op))
+        role = pairs(structural.term_for(prim, op))
         paired = int(role.scores or bool(role.weights))
         ports = {}
         for slot, group in linked.items():

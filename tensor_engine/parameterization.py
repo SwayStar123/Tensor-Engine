@@ -570,7 +570,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
     unit_base = (UNIT_BASE_RATIOS,) if gauge.unit else ()     # where a stepped rule's base lr and eps act
     exposures = parameter_exposures(d.graph, d.trained_uses)
-    run_positions = step_positions(d.graph)      # the same for every rule: tokens per step are the run's
+    position_law = []
+    run_positions = step_positions(d.graph, stated=position_law)   # tokens per step are the run's
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
@@ -622,6 +623,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                 own = base_of(run, name, "run")
                 wd, reading, alternatives, decay_box = readings(name, wd, share, own, name in invariant)
                 chosen = (run_record(own),) if reading is not None else ()
+                if chosen:
+                    decay_box += tuple(position_law)
         beta1, beta2 = ONE, ONE
         if extra:
             lr = _schedule_factor(lr, extra.lr)
