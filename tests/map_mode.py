@@ -87,7 +87,7 @@ class _Bucket:
 _stack: list[_Bucket] = []
 _files: dict[str, set[str]] = {}        # "unit:<unit>" / "fixture:<id>": executed and read paths
 _users: dict[str, set[str]] = {}        # fixture id: the units using it
-_import_lines: dict[str, int] = {}
+_import_lines: dict[str, set[int]] = {}
 _import_reads: dict[str, set[str]] = {}     # reader module: what it read outside any unit
 _fillers = weakref.WeakKeyDictionary()     # functools wrapper -> union of earlier filling buckets
 _owner = None
@@ -275,8 +275,10 @@ def _pop() -> None:
             files.update(record.reads)
         for name, lines in record.lines.items():
             ran = lines if importing else lines & _module_level(name)
-            if ran:
-                _import_lines[name] = _import_lines.get(name, 0) | ran
+            while ran:
+                line = ran.bit_length() - 1
+                _import_lines.setdefault(name, set()).add(line)
+                ran ^= 1 << line
     if _stack:
         _stack[-1].start()
 
@@ -430,7 +432,6 @@ def pytest_sessionfinish(session):
         return {key.split(":", 1)[1]: sorted(files) for key, files in _files.items() if key.startswith(kind)}
     data = {"units": listed("unit:"), "fixtures": listed("fixture:"),
             "users": {fixture: sorted(units) for fixture, units in _users.items()},
-            "import_lines": {name: [n for n in range(bits.bit_length()) if bits & (1 << n)]
-                             for name, bits in _import_lines.items()},
+            "import_lines": {name: sorted(lines) for name, lines in _import_lines.items()},
             "import_reads": {module: sorted(reads) for module, reads in _import_reads.items()}}
     (DIR / f"{worker}.json").write_text(json.dumps(data), encoding="utf-8")
