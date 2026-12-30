@@ -73,7 +73,7 @@ section Stage
 variable (c : Cfg) (T : ℕ) (Fs Gs : OuterFns)
 
 /-- The ideal program's layout (its limit pivots: `GenX.ParamControlled.Spec.piv`). -/
-abbrev limP : GenX.ParamControlled.Spec _ :=
+abbrev limP : GenX.ParamControlled.Spec (K T + 1) :=
   ⟨aMat T, aTr, fun _ => 1, idealPhi c Fs Gs, idealPsi c Fs Gs, K T⟩
 
 /-- The limit output f*_t, as the transposed use bI t reads it. -/
@@ -237,29 +237,21 @@ theorem piv_all : ∀ t < T, (limP c T Fs Gs).piv (fI t) ∧ (limP c T Fs Gs).pi
         set Z := idealZ c Fs Gs r0 mo (3 * t' + 2)
         set Dh := c.dact (h1 c r0 (idealZ c Fs Gs r0 mo) t')
         -- the row with the G-var of bI t' moved to y
-        have hrow : ∀ y : ℝ, let ξ := Function.update ξ0 ⟨bI t', hj⟩ (ξ0 ⟨bI t', hj⟩ + (y - a0) / L)
-            h1 c ((limP c T Fs Gs).pRow u ξ) (idealZ c Fs Gs ((limP c T Fs Gs).pRow u ξ) mo) (t' + 1)
+        have hrow : ∀ y : ℝ, h1 c ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ0 y))
+            (idealZ c Fs Gs ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ0 y)) mo) (t' + 1)
               = h1 c r0 (idealZ c Fs Gs r0 mo) t' - c.η * adS c (fun r : Fin (t' + 1) => if (r : ℕ) = t' then
                   (y - c.η * Z) * Dh else d1 c r0 (idealZ c Fs Gs r0 mo) r * c.dact (h1 c r0 (idealZ c Fs Gs r0 mo) r)) := by
           intro y
-          simp only
-          rw [piv_h1_succ r0 _ mo t' fun i hi => (ParamControlled.Spec.pRow_update_lt _ _ _ hi).symm]
-          have hval : (limP c T Fs Gs).pRow u (Function.update ξ0 ⟨bI t', hj⟩ (ξ0 ⟨bI t', hj⟩ + (y - a0) / L)) (bI t') = y := by
-            have := ParamControlled.Spec.pRow_update_self (P := limP c T Fs Gs) ξ0 ⟨bI t', hj⟩
-              (ξ0 ⟨bI t', hj⟩ + (y - a0) / L)
-            simp only at this
-            rw [this]
-            show a0 + L * (ξ0 ⟨bI t', hj⟩ + (y - a0) / L - ξ0 ⟨bI t', hj⟩) = y
-            field_simp
-            ring
-          rw [hval]
+          rw [piv_h1_succ r0 _ mo t' fun i hi => (ParamControlled.Spec.mvRow_lt ⟨bI t', hj⟩ ξ0 y hi).symm,
+            ParamControlled.Spec.mvRow_self ⟨bI t', hj⟩ hLne]
         refine GenX.pivot_ne_of_dep (aMat T) aTr (fun _ => 1) (idealPsi c Fs Gs) hφ hFK hj hprev
           (fun s hs hcl => by
             have hcs := piv_cls_fI T (hs.trans hFK) hcl
             unfold fI bI at *; omega)
-          ⟨Function.update ξ0 ⟨bI t', hj⟩ (ξ0 ⟨bI t', hj⟩ + (c.η * Z - 1 - a0) / L),
-            ξ0 ⟨bI t', hj⟩ + (c.η * Z + 1 - a0) / L, ?_⟩
-        rw [Function.update_idem, piv_inp, piv_inp, phiRow_fI, phiRow_fI]
+          ⟨(limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ0 (c.η * Z - 1), ξ0 ⟨bI t', hj⟩ + (c.η * Z + 1 - a0) / L, ?_⟩
+        rw [show Function.update ((limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ0 (c.η * Z - 1)) _ _
+            = (limP c T Fs Gs).mvRow ⟨bI t', hj⟩ ξ0 (c.η * Z + 1) from Function.update_idem _ _ _,
+          piv_inp, piv_inp, phiRow_fI, phiRow_fI]
         unfold x1
         intro h
         have h2 := hinj h

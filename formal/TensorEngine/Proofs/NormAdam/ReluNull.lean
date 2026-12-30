@@ -203,7 +203,7 @@ omit H0 in
 lemma dkA_upd_self :
     dkA c T Fs Gs r (Function.update ξ j x) = dkA c T Fs Gs r ξ
       + gmk c T Fs Gs r ξ * c.scale ((limP c T Fs Gs).pMom (K T) (muI r)) * GenX.pg ((limP c T Fs Gs).star (K T)) 0 j j * (x - ξ j) := by
-  have hself := ParamControlled.Spec.pRow_update_self (P := limP c T Fs Gs) ξ j x
+  have hself := ParamControlled.Spec.pRow_update_self (p := limP c T Fs Gs) ξ j x
   rw [hj] at hself
   unfold dkA dA dx aa
   have h3 := z_upd (c := c) (T := T) (Fs := Fs) (Gs := Gs) ξ j x hj (e := 5 * r + 3) (by
@@ -225,7 +225,7 @@ omit H0 in
 lemma dkG_upd_self :
     dkG c T Fs Gs r (Function.update ξ j x) = dkG c T Fs Gs r ξ
       + c.scale ((limP c T Fs Gs).pMom (K T) (muI r)) * kap c T Fs Gs r ξ * GenX.pg ((limP c T Fs Gs).star (K T)) 0 j j * (x - ξ j) := by
-  have hself := ParamControlled.Spec.pRow_update_self (P := limP c T Fs Gs) ξ j x
+  have hself := ParamControlled.Spec.pRow_update_self (p := limP c T Fs Gs) ξ j x
   rw [hj] at hself
   have h3 := z_upd (c := c) (T := T) (Fs := Fs) (Gs := Gs) ξ j x hj (e := 5 * r + 3) (by
     unfold bI

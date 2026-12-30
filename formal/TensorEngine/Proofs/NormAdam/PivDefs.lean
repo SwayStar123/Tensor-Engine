@@ -12,7 +12,7 @@ namespace TensorEngine.Programs.NormAdamExec
 open GenX
 
 /-- The ideal program's layout (its limit pivots: `GenX.ParamControlled.Spec.piv`). -/
-abbrev limP (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) : GenX.ParamControlled.Spec _ :=
+abbrev limP (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) : GenX.ParamControlled.Spec (K T + 1) :=
   ⟨aMat T, aTr, fun _ => 1, idealPhi c Fs Gs, idealPsi c Fs Gs, K T⟩
 
 /-- Every use of W the run reads has a nonzero limit pivot: fI t (t ≤ T) and bI t (t < T); `bI T`, the step-T

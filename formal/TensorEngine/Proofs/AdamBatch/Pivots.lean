@@ -30,7 +30,7 @@ section Stage
 variable (c : Cfg d) (T : ℕ) (Fs Gs : OuterFns c.B)
 
 /-- The ideal program's layout (its limit pivots: `GenX.ParamControlled.Spec.piv`). -/
-abbrev limP : GenX.ParamControlled.Spec _ :=
+abbrev limP : GenX.ParamControlled.Spec (K c.B d T + 1) :=
   ⟨aMat c.B d T, aTr d, fun _ => 1, idealPhi c Fs Gs, idealPsi c Fs Gs, K c.B d T⟩
 
 /-- The limit output f*_(t,b), as the transposed use bI t b reads it. -/

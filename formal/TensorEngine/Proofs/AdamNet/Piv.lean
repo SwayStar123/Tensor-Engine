@@ -251,7 +251,7 @@ variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] (net : N
 namespace Net
 
 /-- The layout of the net's ideal program under the outer functions Of (by default the constructed ones). -/
-abbrev limP (Of : net.OuterFns := net.Ostar T) : ParamControlled.Spec _ :=
+abbrev limP (Of : net.OuterFns := net.Ostar T) : ParamControlled.Spec (net.nMat T) :=
   ⟨net.pMat T, net.pTr, fun _ => 1, net.idealPhi Of, net.idealPsi Of, net.K T⟩
 
 variable {net T} {Of : net.OuterFns}

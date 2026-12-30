@@ -75,7 +75,7 @@ lemma sd1_update_self (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) {r b : ℕ} (hj
     sd1 c T Fs Gs a r b (Function.update ξ j x)
       = sd1 c T Fs Gs a r b ξ + GenX.pg ((limP c T Fs Gs).star a) 0 j j * (x - ξ j) := by
   unfold sd1 d1
-  have hself := ParamControlled.Spec.pRow_update_self (P := limP c T Fs Gs) ξ j x
+  have hself := ParamControlled.Spec.pRow_update_self (p := limP c T Fs Gs) ξ j x
   rw [hj] at hself
   rw [hj, hself, sEv_update_lt ξ j x (e := eB c.B r b) (by
     unfold bI eB at *

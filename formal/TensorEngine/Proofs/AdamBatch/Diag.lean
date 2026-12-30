@@ -216,27 +216,19 @@ theorem pivot_fI_step {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
       set Dh := c.dact (lam b * hh c r0 (idealZ c Fs Gs r0 mo) t0 (σ b)) with hDhdef
       have hDh : Dh ≠ 0 := hdact _
       have hrow : ∀ y : ℝ,
-          hh c ((limP c T Fs Gs).pRow u (Function.update ξ0 ⟨j, hju⟩ (ξ0 ⟨j, hju⟩ + (y - a0) / L)))
-              (idealZ c Fs Gs ((limP c T Fs Gs).pRow u (Function.update ξ0 ⟨j, hju⟩ (ξ0 ⟨j, hju⟩ + (y - a0) / L))) mo)
-              (t0 + 1) (σ b)
+          hh c ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨j, hju⟩ ξ0 y))
+              (idealZ c Fs Gs ((limP c T Fs Gs).pRow u ((limP c T Fs Gs).mvRow ⟨j, hju⟩ ξ0 y)) mo) (t0 + 1) (σ b)
             = hh c r0 (idealZ c Fs Gs r0 mo) t0 (σ b) - c.η * adS c (fun r : Fin (t0 + 1) =>
                 if (r : ℕ) = t0 then ((y - c.η * Z) * Dh * lam b) / c.B
                 else (d1 c r0 (idealZ c Fs Gs r0 mo) r b * c.dact (lam b * hh c r0 (idealZ c Fs Gs r0 mo) r (σ b))
                   * lam b) / c.B) := by
         intro y
-        rw [hh_diag_shift hD hbB r0 _ mo t0 (fun i hi => (ParamControlled.Spec.pRow_update_lt ξ0 ⟨j, hju⟩ _ hi).symm)]
-        have hval : (limP c T Fs Gs).pRow u (Function.update ξ0 ⟨j, hju⟩ (ξ0 ⟨j, hju⟩ + (y - a0) / L)) (bI c.B d t0 b) = y := by
-          have := ParamControlled.Spec.pRow_update_self (P := limP c T Fs Gs) ξ0 ⟨j, hju⟩
-            (ξ0 ⟨j, hju⟩ + (y - a0) / L)
-          simp only at this
-          rw [this]
-          show a0 + L * (ξ0 ⟨j, hju⟩ + (y - a0) / L - ξ0 ⟨j, hju⟩) = y
-          field_simp
-          ring
-        rw [hval]
-      refine ⟨Function.update ξ0 ⟨j, hju⟩ (ξ0 ⟨j, hju⟩ + (c.η * Z - 1 - a0) / L),
-        ξ0 ⟨j, hju⟩ + (c.η * Z + 1 - a0) / L, ?_⟩
-      rw [Function.update_idem, inp_fwd c.Bpos hbB le_rfl, inp_fwd c.Bpos hbB le_rfl]
+        rw [hh_diag_shift hD hbB r0 _ mo t0 (fun i hi => (ParamControlled.Spec.mvRow_lt ⟨j, hju⟩ ξ0 y hi).symm),
+          ParamControlled.Spec.mvRow_self ⟨j, hju⟩ hLne]
+      refine ⟨(limP c T Fs Gs).mvRow ⟨j, hju⟩ ξ0 (c.η * Z - 1), ξ0 ⟨j, hju⟩ + (c.η * Z + 1 - a0) / L, ?_⟩
+      rw [show Function.update ((limP c T Fs Gs).mvRow ⟨j, hju⟩ ξ0 (c.η * Z - 1)) _ _
+          = (limP c T Fs Gs).mvRow ⟨j, hju⟩ ξ0 (c.η * Z + 1) from Function.update_idem _ _ _,
+        inp_fwd c.Bpos hbB le_rfl, inp_fwd c.Bpos hbB le_rfl]
       unfold x1 h1
       rw [h1of_diag hD hbB, h1of_diag hD hbB]
       intro h
