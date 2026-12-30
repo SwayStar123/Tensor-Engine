@@ -10,7 +10,7 @@ noncomputable section
 
 namespace TensorEngine.Core.Netsor
 
-open MeasureTheory ProbabilityTheory TensorEngine.Programs
+open MeasureTheory ProbabilityTheory TensorEngine.Programs Matrix
 open TensorEngine.Rules Cert
 
 variable {ι : Type*} [Fintype ι] [DecidableEq ι] {T D : ℕ}
@@ -36,8 +36,8 @@ theorem gram_mixOf (X : Fin T × Fin D → ℝ) (t t' : Fin T) :
 /-- **Frame law.** Rows `r` of an i.i.d. N(0, 1) table `W` projected on T fixed features have the joint law of the
     Cholesky mix `Σ_s L_ts Z(r, s)` of i.i.d. N(0, 1) rows `Z`, for every Gram (zero pivots kill their columns). -/
 theorem frame_law (X : Fin T × Fin D → ℝ) :
-    (stdG (ι × Fin D)).map (fun W rt => ∑ j, W (rt.1, j) * X (rt.2, j)) =
-      (stdG (ι × Fin T)).map (fun Z rt => ∑ s, mixOf X rt.2 s * Z (rt.1, s)) := by
+    (stdG (ι × Fin D)).map (fun W (rt : ι × Fin T) => ∑ j, W (rt.1, j) * X (rt.2, j)) =
+      (stdG (ι × Fin T)).map (fun Z (rt : ι × Fin T) => ∑ s, mixOf X rt.2 s * Z (rt.1, s)) := by
   have hA : (fun W : ι × Fin D → ℝ => fun rt : ι × Fin T => ∑ j, W (rt.1, j) * X (rt.2, j)) =
       fun W => Blocks.bdMat (ι := ι) (fun t j => X (t, j)) *ᵥ W := by
     funext W rt
@@ -66,8 +66,9 @@ theorem Feature.score_cast (x : Feature) (hD : x.dim = D) (a : Fin D → ℝ) :
     (`Projection.load`: row r's score on slice s's feature) are jointly the Cholesky mix of T i.i.d. rows on the
     slices' features, each divided by its slice's scale (the factor `Projection.model` moves into the base constant). -/
 theorem slices_law (c : Cert) (μs : Fin T → Model) (g : GOp) (hD : ∀ s, (featureOf c (μs s) g).dim = D) :
-    (stdG (ι × Fin D)).map (fun W rs => (featureOf c (μs rs.2) g).score fun j => W (rs.1, Fin.cast (hD rs.2) j)) =
-      (stdG (ι × Fin T)).map (fun Z rs =>
+    (stdG (ι × Fin D)).map (fun W (rs : ι × Fin T) =>
+        (featureOf c (μs rs.2) g).score fun j => W (rs.1, Fin.cast (hD rs.2) j)) =
+      (stdG (ι × Fin T)).map (fun Z (rs : ι × Fin T) =>
         (∑ s, mixOf (sliceFeatures c μs g) rs.2 s * Z (rs.1, s)) / (featureOf c (μs rs.2) g).scale) := by
   let div : (ι × Fin T → ℝ) → ι × Fin T → ℝ := fun v rs => v rs / (featureOf c (μs rs.2) g).scale
   have hdiv : Measurable div := by fun_prop
@@ -101,24 +102,28 @@ theorem condition_feature {c : Cert} {p : Prog} {μ : Model} (hl : d.Live c p) {
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (he'.symm.trans he))
     rfl
 
+/-- The conditioned model at each slice. -/
+def models (c : Cert) (p : Prog) (μ : Model) (ss : Fin T → List ℕ) (hl : ∀ s, (d.slice (ss s)).Live c p) (s : Fin T) :
+    Model :=
+  (d.slice (ss s)).condition c p μ (hl s)
+
 /-- **All positions of the data.** A body op projecting a fixed output: its conditioned input scores at slices
     `ss 0, …, ss (T-1)` of one Gaussian table are jointly the Cholesky mix of T i.i.d. rows on the T slices' columns of
     that output (`slices_law` at the shipped conditioned models). -/
 theorem slices_law {c : Cert} {p : Prog} (μ : Model) (ss : Fin T → List ℕ) (hl : ∀ s, (d.slice (ss s)).Live c p)
     {b g : GOp} {t : _root_.TensorEngine.Core.Term.Valued}
     (hs : source (inputCut c).body b = some g.out) (he : producer c p g.out = some (g, t)) :
-    let μs := fun s => (d.slice (ss s)).condition c p μ (hl s)
-    ∃ hD : ∀ s, (featureOf (inputCut c).body (μs s) b).dim = d.size c g t,
-      (∀ s j, sliceFeatures (inputCut c).body μs b (s, j) = (d.slice (ss s)).column c g t j) ∧
-      (stdG (ι × Fin (d.size c g t))).map
-          (fun W rs => (featureOf (inputCut c).body (μs rs.2) b).score fun j => W (rs.1, Fin.cast (hD rs.2) j)) =
-        (stdG (ι × Fin T)).map (fun Z rs =>
-          (∑ s, mixOf (sliceFeatures (inputCut c).body μs b) rs.2 s * Z (rs.1, s)) /
-            (featureOf (inputCut c).body (μs rs.2) b).scale) := by
-  intro μs
+    ∃ hD : ∀ s, (featureOf (inputCut c).body (d.models c p μ ss hl s) b).dim = d.size c g t,
+      (∀ s j, sliceFeatures (inputCut c).body (d.models c p μ ss hl) b (s, j) = (d.slice (ss s)).column c g t j) ∧
+      (stdG (ι × Fin (d.size c g t))).map (fun W (rs : ι × Fin T) =>
+          (featureOf (inputCut c).body (d.models c p μ ss hl rs.2) b).score fun j => W (rs.1, Fin.cast (hD rs.2) j)) =
+        (stdG (ι × Fin T)).map (fun Z (rs : ι × Fin T) =>
+          (∑ s, mixOf (sliceFeatures (inputCut c).body (d.models c p μ ss hl) b) rs.2 s * Z (rs.1, s)) /
+            (featureOf (inputCut c).body (d.models c p μ ss hl rs.2) b).scale) := by
+  let μs := d.models c p μ ss hl
   have hf (s : Fin T) : featureOf (inputCut c).body (μs s) b =
       ⟨d.size c g t, (d.slice (ss s)).column c g t, hl s g.out g t he⟩ := by
-    simp only [featureOf, hs, Option.getD_some, μs]
+    simp only [featureOf, hs, Option.getD_some, μs, models]
     exact condition_feature (d.slice (ss s)) (hl s) he
   have hD (s : Fin T) : (featureOf (inputCut c).body (μs s) b).dim = d.size c g t := by rw [hf s]; rfl
   refine ⟨hD, fun s j => ?_, _root_.TensorEngine.Core.Netsor.slices_law _ μs b hD⟩
