@@ -7,7 +7,7 @@ The bound lines (`op`: each op's fields, inputs, output, stream, factor, own-cha
 op order, whether its parameter is trained, the noise channel and any trainer bank powers; `stream`: the repeated blocks;
 `var`: the LP variables' numbering; axis and ray rates, assumptions, each parameter's transform descriptor (`xf`, whose update
 structure and rank the core decides), step reading (`sx`) and step premises (`sstated`), pins, x* (`point`), given
-values and premises) are bound (what each may claim: `Core/Trust.lean`): the core reports their SHA-256 and `check`
+values and premises, each stepped parameter's optimizer witness, `xw`) are bound (what each may claim: `Core/Trust.lean`): the core reports their SHA-256 and `check`
 refuses a report of other lines, of the other mode, of other exponents than the solve's or of a value other than the
 engine's. The lex order is the core's, from the graph (`Cert.objective`): no
 line states it, and a step certifies only with every earlier lex step at the one x* (`verdict_prefix`,
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import random
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -56,11 +57,15 @@ if TYPE_CHECKING:
 
 UNAVAILABLE = "uncertified (core unavailable)"
 PASSES = ("forward", "backward", "gradient")    # the master theorem routes: init rows per pass, init gradients
-BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "sx ", "sstated ", "pin ", "point ", "given ", "stated ",
-         "decided ")
+BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "sx ", "xw ", "sstated ", "pin ", "point ", "given ",
+         "stated ", "decided ")
 STEP_KINDS = ("grad", "lr", "eps", "wd")     # the step coefficients a certificate states (`coef` lines, `Core/StepCoef.lean`)
 DECIDED = frozenset({"decided"})      # a what-if accepting every decision of the engine's Python
 TRUSTED = frozenset({"trusted"})      # a what-if accepting every Python analysis the core reads (`Core/Trust.lean`)
+# an optimizer witness's rendered lr, eps and decay, inside the core's bands (`Core/OptimBind.lean`'s `bands`)
+WITNESS_TARGETS = {"lr": Fraction(1, 16), "eps": Fraction(1, 16), "weight_decay": Fraction(1, 4)}
+# per witness step, its gradient's scale: a small third gradient lets the second moment fall (amsgrad shows)
+WITNESS_SCALES = (Fraction(1, 8), Fraction(1, 8), Fraction(1, 256), Fraction(1, 8))
 
 
 @dataclass(frozen=True)
@@ -506,6 +511,10 @@ class Report:
     steps: dict = field(default_factory=dict)
     step_reads: dict = field(default_factory=dict)
     step_blockers: dict = field(default_factory=dict)
+    # per trained parameter with a transform descriptor: None where the descriptor (`bindings`) and its step reading
+    # (`reading_bindings`) are bound to the executed optimizer (`Core/OptimBind.lean`), else why not
+    bindings: dict = field(default_factory=dict)
+    reading_bindings: dict = field(default_factory=dict)
 
 
 def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
@@ -622,6 +631,83 @@ def _step_lines(d, optimizer, rendered: dict, weights: dict) -> tuple[list[str],
     return bound, coefs, values
 
 
+class _Ratios(dict):
+    """Axis size ratios, 1 along an axis not listed."""
+
+    def __missing__(self, axis):
+        return 1
+
+
+def _witness_lines(d, optimizer, rendered: dict, weights: dict) -> list[str]:
+    """Each stepped parameter's optimizer witness (`xw`, `Core/OptimBind.lean`): its group as `torch_bridge.param_groups`
+    renders it at the core's ratio R = 2^k along the solve's ray (k clears the rates' denominators, so every axis ratio
+    is exact), from base constants `WITNESS_TARGETS` times R to minus their stated exponents (so each renders at its
+    target), run by `torch_optim.EngineOptimizer` on a seeded (2, 3) float64 parameter and one gradient per
+    `WITNESS_SCALES` entry in the group's own transform, betas and decay coupling (as one matrix: a stack's or stored
+    layout is the group's view, which the core checks for a block estimator); ``- <why>`` where none runs."""
+    try:
+        import torch
+    except ImportError:
+        torch = None
+    from .errors import DerivationError, UnsupportedMeasurementError
+    from .torch_bridge import param_groups
+    from .torch_optim import DEFAULT_BETAS, EngineOptimizer, layout_item
+    k = math.lcm(*(Fraction(w).denominator for w in weights.values()))
+    ratios = _Ratios({axis: Fraction(2) ** (k * Fraction(w)) for axis, w in weights.items()})
+    draws = random.Random(0)
+
+    def draw(scale: Fraction):
+        return torch.tensor([[float(draws.choice((-1, 1)) * draws.randint(1, 8) * scale) for _ in range(3)]
+                             for _ in range(2)], dtype=torch.float64)
+
+    def entries(t) -> str:
+        return ",".join(str(Fraction(v)) for v in t.flatten().tolist())
+
+    def base(rule, field: str) -> float:
+        """The base whose rendered value at R is the field's target (any positive one where it renders none)."""
+        scale = getattr(rule, field)
+        if not isinstance(scale, Mono):
+            return float(WITNESS_TARGETS[field])
+        return float(WITNESS_TARGETS[field]) * float(2 ** k) ** float(-scale.at(weights))
+
+    lines = []
+    for name, rule in rendered.items():
+        r = d.params.get(name)
+        if torch is None or r is None or r.mu is None or not isinstance(rule.lr, Mono):
+            why = ("torch unavailable" if torch is None else "its lr is not one power law" if r is not None and
+                   r.mu is not None else "not stepped by the derivation")
+            lines.append(f"xw {token(name)} - {token(why)}")
+            continue
+        x0, grads = draw(Fraction(1, 8)), [draw(scale) for scale in WITNESS_SCALES]
+        p = x0.clone().requires_grad_(True)
+        lr, eps, wd = (base(rule, field) for field in ("lr", "eps", "weight_decay"))
+        try:
+            groups = param_groups({name: p}, rendered, ratios, lr, eps, base_betas=DEFAULT_BETAS, optimizer=optimizer,
+                                  graph=d.graph, base_weight_decay=wd)
+            if not groups:
+                raise UnsupportedMeasurementError("no param group renders")
+            (group,) = groups
+            group.update(group_ndim=0, out_ndim=1)
+            group.pop("member_shape", None)
+            group["contract"] = (*(i for i in group["contract"] if not i.startswith("layout: ")), layout_item(group))
+            run = EngineOptimizer([group])
+            xs = []
+            for g in grads:
+                p.grad = g.clone()
+                run.step()
+                xs.append(p.detach().clone())
+        except (ValueError, DerivationError, UnsupportedMeasurementError) as why:
+            lines.append(f"xw {token(name)} - {token(str(why))}")
+            continue
+        executed = run.param_groups[0]
+        b1, b2 = (Fraction(b) for b in executed["betas"])
+        damping = Fraction(eps) if executed.get("eps") is not None else "-"
+        lines.append(f"xw {token(name)} {Fraction(lr)} {damping} {Fraction(wd)} {b1} {b2} "
+                     f"{int(executed['gradient_coupled_l2'])} {x0.shape[0]} {entries(x0)} "
+                     f"{';'.join(map(entries, grads))} {';'.join(map(entries, xs))}")
+    return lines
+
+
 def emit(run: Callable, optimizer=None, *, trainer: Trainer | None = None) -> tuple[object, list[Emitted]]:
     """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`); with the
     ``optimizer`` it was derived for, each certificate also states the step coefficients (`_step_lines`).
@@ -672,6 +758,8 @@ def emit(run: Callable, optimizer=None, *, trainer: Trainer | None = None) -> tu
                       f"assume {_assume(derivation.assumptions, enc)}{binding}",
                       *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms)]
             lines += readings
+            if optimizer is not None:
+                lines += _witness_lines(derivation, optimizer, rendered, weights)
             if isinstance(lex.axis, str):
                 lines += _given(derivation, axis, enc.index)
             pins = [f"pin {i}" for i in cert.pins]
@@ -949,6 +1037,15 @@ def _decode(text: str) -> str:
     return value
 
 
+def _binding(text: str) -> str | None:
+    """An `xbind` field: None for ``bound``, else why not (``unbound:<why>``)."""
+    if text == "bound":
+        return None
+    if not text.startswith("unbound:"):
+        raise core.CoreError("cert: malformed binding")
+    return _decode(text.removeprefix("unbound:"))
+
+
 def _names(text: str) -> tuple[str, ...]:
     return () if text == "-" else tuple(_decode(n) for n in text.split(","))
 
@@ -991,7 +1088,7 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     targets = {str(i): emitted.variables[i] for i in emitted.solution}
     stated, indep, limit, covered, rejected, blocked = [], None, {}, None, {}, []
     verdicts, certified, reads, fragment, pins, given, justified_pins, bounds = {}, {}, {}, {}, {}, {}, {}, []
-    steps, step_reads, step_blockers = {}, {}, {}
+    steps, step_reads, step_blockers, bindings, reading_bindings = {}, {}, {}, {}, {}
     values = bound_values(emitted.text)
     step = 0
     rational = re.compile(r"-?[0-9]+(?:/[1-9][0-9]*)?")
@@ -1049,6 +1146,9 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
                     (kind, _decode(name)) not in step_blockers):
                 step_blockers[kind, _decode(name)] = (_decode(family), state == "open")
                 continue
+            case ["xbind", name, descriptor, reading] if (param := _decode(name)) not in bindings:
+                bindings[param], reading_bindings[param] = map(_binding, (descriptor, reading))
+                continue
             case ["ub", j, "uncertified:", why] if j == str(len(bounds)):
                 bounds.append(BoundVerdict("uncertified: " + _decode(why)))
                 continue
@@ -1104,4 +1204,4 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
         raise core.CoreError("cert: step blocker lines not one per uncertified step coefficient")
     return Report(accept, (int(justified), int(total)), _decode(assume.removeprefix("assume ")), tuple(stated),
                   verdicts, rejected, reads, fragment, blockers, covered, indep, limit, pins, justified_pins, given,
-                  certified, tuple(bounds), steps, step_reads, step_blockers)
+                  certified, tuple(bounds), steps, step_reads, step_blockers, bindings, reading_bindings)

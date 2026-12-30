@@ -26,7 +26,7 @@ private def param (name divisor powers : String) :=
   " adPowers=" ++ powers ++ " adInit=normal adDecay=1/10 adBetas=9/10:19/20 adStep=adam:1:1:1:0 pname=" ++ name
 
 private def group (name lr eps wd : String) : List String :=
-  ["xf " ++ name ++ " elementwise", "sx " ++ name ++ " adam_step_bound adam_damping 1 0 0 0",
+  ["xf " ++ name ++ " normalised entry 1 1 0", "sx " ++ name ++ " adam_step_bound adam_damping 1 0 0 0",
    "coef lr " ++ name ++ " " ++ lr, "coef eps " ++ name ++ " " ++ eps, "coef wd " ++ name ++ " " ++ wd]
 
 /-- Fixed, two distinct tokens. A diamond: SiLU(U E) * V E, followed by W

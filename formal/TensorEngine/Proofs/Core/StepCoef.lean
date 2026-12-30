@@ -127,9 +127,13 @@ theorem Derived.uncredited_sound {c : Cert} {d : Derived} (h : d.uncredited c = 
 /-- A rejected coefficient's report lines are its rejection and blocker: never a certified line. -/
 theorem coefLines_rejected {s : Solved} {rs : List Replay} {solve : List Source} {ss : Scales} {w : Swept}
     {o : Thunk Rescaled} {kind p : String} {stated : Option Rat} {why : Rejection}
-    (h : coefVerdict s.cert s.settled s.refusal s.pointFault stated (derive s.cert rs ss w o kind p) = some why) :
+    (h : coefVerdict s.cert s.settled s.refusal (s.stepFault kind p) stated (derive s.cert rs ss w o kind p) = some why) :
     coefLines s rs solve ss w o s.cert.orderCache (kind, p, stated) = rejectedLines kind p why := by
   simp only [coefLines, h]
+
+/-- A gradient coefficient passes its point's recipe alone: no optimizer sets it. -/
+theorem Solved.stepFault_grad (s : Solved) (p : String) : s.stepFault "grad" p = s.pointFault := by
+  cases h : s.pointFault <;> simp [Solved.stepFault, witnessFault, h]
 
 /-- A swept backward pass's gradients meet every rebuilt row and seed, and are at most any other values that do. -/
 theorem sweep_least {c : Cert} {ss : Scales} {v : MaxPlus.Values} (h : (sweep c ss).values = some v) :
@@ -273,7 +277,7 @@ theorem stepLines_grad {s : Solved} {p : String} {stated : Option Rat} (solve : 
     refine .inl ⟨why, rfl, fun l h => ?_⟩
     simp only [stepLines_cached, Cert.primary, ne, Bool.false_eq_true, ite_false]
     refine List.mem_flatMap.mpr ⟨_, mem, ?_⟩
-    rw [coefLines_rejected (why := why) (by exact hv)]
+    rw [coefLines_rejected (why := why) (by rw [Solved.stepFault_grad]; exact hv)]
     exact h
   | none =>
     obtain ⟨d, hg, hd, ht, _⟩ := coefVerdict_sound hv
@@ -282,7 +286,7 @@ theorem stepLines_grad {s : Solved} {p : String} {stated : Option Rat} (solve : 
     · exact hr (ledVars_read ha hi)
     · simp only [stepLines_cached, Cert.primary, ne, Bool.false_eq_true, ite_false]
       refine List.mem_flatMap.mpr ⟨_, mem, ?_⟩
-      simp only [coefLines, derive]
+      simp only [coefLines, derive, Solved.stepFault_grad]
       erw [hv, hg]
       exact List.mem_singleton_self _
 

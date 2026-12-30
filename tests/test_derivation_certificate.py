@@ -16,7 +16,7 @@ from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, cl
                            param_geometry, parameterize, provenance, rules, solve)
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Decided, Decision, Structure,
                                       attained_divisors)
-from tensor_engine.calculus import SGD, SHAMPOO
+from tensor_engine.calculus import SGD, SHAMPOO, Chain, Identity, MemoryClass
 from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
@@ -33,6 +33,7 @@ from tools.derivation_certificate import ZOO, checked
 CREDIT = ("credit propagation_split", True)
 ACCEPTED_CREDIT = frozenset({CREDIT[0]})  # what-if: the rows read propagation_split, credited only under its unstated canonical built part
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
+PLAIN_SGD = Chain(Identity(memory_class=MemoryClass.FIXED, form=None), "sgd")     # momentum-free: `plain`
 
 
 @cache
@@ -2144,8 +2145,9 @@ def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd(graph, re
     """Non-vacuity of `EndToEnd.end_to_end` (row W of `docs/research/end_to_end.md`): the core's witness deciders, sound
     by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. The relu MLP's
     certificate carries relu ops on the gradient path, which the compiler writes as the relu VJPs `kinkFree` and
-    `kinkFresh` inspect. Fails, not skips, without the core."""
-    emitted, = plants._classes(certificate.emit(lambda: derive_for(graph(), SGD))[1])
+    `kinkFresh` inspect. Emitted with its optimizer: the witness binds each plain descriptor (`Optim.unboundXf`). Fails,
+    not skips, without the core."""
+    emitted, = plants._classes(certificate.emit(lambda: derive_for(graph(), PLAIN_SGD), PLAIN_SGD)[1])
     assert relu == any(" kind=act fn=relu " in line for line in emitted.text.split("\n") if line.startswith("op "))
     reply = core.ask("witness\n" + emitted.text)
     names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
@@ -2166,11 +2168,16 @@ def test_an_input_read_through_storage_labels_leaves_its_axes_unplaced():
 
 def test_the_training_check_trains_the_readout_bias():
     """`trainCheck` takes zero-init hidden biases (`b_in`, `b_h1`) and the readout bias (`Prog.rbias`, a program
-    parameter by the term's structure): mlp2_relu SGD's witness holds in full. Fails, not skips, without the core."""
-    emitted, = plants._classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))[1])
+    parameter by the term's structure): mlp2_relu SGD's witness holds in full. Emitted without its optimizer, no
+    descriptor is bound to the run, so neither `plain` nor `trainCheck` holds. Fails, not skips, without the core."""
+    emitted, = plants._classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), PLAIN_SGD), PLAIN_SGD)[1])
     reply = core.ask("witness\n" + emitted.text).split("\n")
     assert "compiles true" in reply, reply
     assert all(line.endswith(" true") for line in reply if line), reply
+    _, (unbound,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), PLAIN_SGD))
+    reply = core.ask("witness\n" + unbound.text).split("\n")
+    assert "plain false: a parameter is not bound plain SGD" in reply, reply
+    assert any(line.startswith("compiles false: ") and "its optimizer is not bound" in line for line in reply), reply
 
 
 @pytest.mark.parametrize("out, edit, why", [
@@ -2265,6 +2272,8 @@ def test_a_counted_gradient_rests_on_its_terms_moments_at_every_count():
 
 @needs_core
 def test_plant_a_misstated_step_coefficient_is_uncertified():
+    """A misstated lr is refused by its rows; W_h1's witness no longer reproduces the executed run at it
+    (`Optim.bindingOf`), so its decay is not certified either; another parameter's is."""
     _, emitted = _stepped()
     stated = f"coef lr W_h1 {emitted.steps['lr', 'W_h1']}"
     assert stated in emitted.text.split("\n")
@@ -2272,7 +2281,8 @@ def test_plant_a_misstated_step_coefficient_is_uncertified():
                                 certificate.TRUSTED)
     assert report.steps["lr", "W_h1"].startswith("uncertified: its rows give")
     assert report.step_blockers["lr", "W_h1"] == ("step value", False)
-    assert report.steps["wd", "W_h1"] == "certified"
+    assert report.step_blockers["wd", "W_h1"] == ("optimizer witness", True)
+    assert report.steps["wd", "W_out"] == "certified"
 
 
 @needs_core

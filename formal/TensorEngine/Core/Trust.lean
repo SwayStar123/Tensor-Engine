@@ -108,6 +108,7 @@ def lineKinds : List Entry :=
   -- the optimizer identity (W2 binds it to the executed step): without either line no step coefficient is rebuilt
   -- (StepCoef.readingOf) and a structure or rank read is a decided read (Linear.lean)
   [bound "xf" "optimizer identity" (some "-"), bound "sx" "optimizer identity" (some "-"),
+   checked "xw",                                  -- witness data, read only by its binder (Optim.bindingOf)
    graph "op",
    graph "stream",                                -- the traced blocks (`roles.blocks`); Dependence.wellFormed
    checked "var",                                 -- Cert.varFault, unnumbered

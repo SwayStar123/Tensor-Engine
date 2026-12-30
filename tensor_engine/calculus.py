@@ -589,7 +589,9 @@ class MomentStatistic:
 
 class Transform:
     """A gradient transform Q: one optimizer (see module docstring for what a subclass states)."""
-    descriptor = "plain"    # the fields its update structure reads (`Core/Structure.lean`'s `Desc`): the core decides it
+    # the fields its structure and step read (`Core/Structure.lean`'s `Desc`), from its own fields: the core decides its
+    # structure and rank and binds it to the executed step (`Core/OptimBind.lean`); none declared: refused by the core
+    descriptor = "undeclared"
     executable = False      # whether `execute` runs this instance on torch tensors
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
@@ -1031,13 +1033,17 @@ class Wrapper(Transform):
     separate_damping = _inner("separate_damping")
     shifted_quantities = _inner("shifted_quantities")
     centred_response = _inner("centred_response")
-    descriptor = _inner("descriptor")
     cap = _inner("cap")
     clip_premise = _inner("clip_premise")
     step_size_fixed = _inner("step_size_fixed")
     unresolved_rank = _inner("unresolved_rank")
     spectral = _inner("spectral")
     input_law = _inner("input_law")
+
+    @property
+    def descriptor(self):
+        # the inner's structure; its own step, which the core does not execute
+        return f"wrapped {self.inner.descriptor}"
 
     @property
     def uncorrected_damped_moment(self):
@@ -1221,6 +1227,10 @@ class Identity(Transform):
         except ValueError:
             raise ValueError(f"transform sgd: unknown momentum form {self.form!r}") from None
         object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class, False))
+
+    @property
+    def descriptor(self):
+        return "plain" if self.form is None else f"momentum {self.form.value}"
 
     def __repr__(self):
         form = "" if self.form is Momentum.HEAVY_BALL else f", form={self.form!r}"     # default unprinted: goldens
@@ -1487,7 +1497,6 @@ class Elementwise(Transform):
     memory_class: MemoryClass | None = None
     moment: SecondMoment = SecondMoment.ENTRY
     amsgrad: bool = False
-    descriptor = "elementwise"
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
     covariant = True
@@ -1495,6 +1504,10 @@ class Elementwise(Transform):
     def __repr__(self):
         shown = (f.name for f in dataclasses.fields(self) if f.name != "amsgrad" or self.amsgrad)  # default unprinted
         return f"{type(self).__qualname__}({', '.join(f'{name}={getattr(self, name)!r}' for name in shown)})"
+
+    @property
+    def descriptor(self):
+        return f"normalised {self.moment.value} {self.power} {int(self.damped)} {int(self.amsgrad)}"
 
     @property
     def bias_corrected(self) -> bool:
@@ -3300,7 +3313,7 @@ class Grafted(Transform):
 
     @property
     def descriptor(self):
-        return self.direction.descriptor
+        return f"wrapped {self.direction.descriptor}"
 
     @property
     def keeps_sign(self):

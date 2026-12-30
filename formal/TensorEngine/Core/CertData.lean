@@ -158,6 +158,8 @@ structure Cert where
   decidedOps : List (String × Option (List String))   -- per decided line: the ops it decided at (none: every op)
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   sxs : List (String × Rules.Step.Reading) := []    -- each stepped parameter's step reading (`sx`; trusted as `xf` is)
+  xws : List (String × List String) := []    -- each stepped parameter's optimizer witness tokens (`xw`, `Core/OptimBind.lean`)
+  optim : List (String × Option String × Option String) := []  -- `Optim.bindings`, computed once by `Chain.prepare`
   coefs : List (String × String × Option Rat) := []  -- the step coefficients: kind, parameter, exponent (none: no one scale)
   stepStated : List (String × String) := []   -- (premise, parameter): a rendered rule's, for its step coefficients only
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
@@ -1282,6 +1284,10 @@ def line (r : Trust.Reading) (c : Cert) (l : String) : Except String Cert := do
     let c := { c with graph := c.graph ++ [l] }
     if dropped r "sx" name then pure { c with substituted := c.substituted ++ [("sx", name)] }
     else pure { c with sxs := c.sxs ++ [(name, reading)] }
+  | "xw" :: n :: ts => do
+    let name ← Protocol.pctDecode n
+    if c.xws.any (·.1 == name) then throw s!"two xw lines of {name}"
+    pure { c with graph := c.graph ++ [l], xws := c.xws ++ [(name, ts)] }
   | ["sstated", n, p] => do
     pure { c with graph := c.graph ++ [l], stepStated := c.stepStated ++ [(← Protocol.pctDecode n, ← Protocol.pctDecode p)] }
   | ["coef", kind, n, q] => do

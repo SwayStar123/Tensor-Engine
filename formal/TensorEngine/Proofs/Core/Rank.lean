@@ -19,7 +19,8 @@ theorem rank_unread (fi fo : Exp) (how : String) (pos : Exp) (r : Option RankSet
 
 /-- The rank table: none for a structure other than flat (the rule model's gain reads none there); for a flat
     orthogonalised or two-sided SOAP step its declared cap (a restatement of the descriptor, no link to the
-    gradient's rank); for a flat balanced step whose descriptor flags a rank-one gradient, one. -/
+    gradient's rank); for a flat balanced step whose descriptor flags a rank-one gradient, one; a wrapped step's its
+    inner's. -/
 inductive RankSpec : Desc → Cap → Prop
   | unread (d : Desc) (k : Kind) : Spec d k → k ≠ .flat →
       (∀ fi fo pos r part,
@@ -32,20 +33,40 @@ inductive RankSpec : Desc → Cap → Prop
       rank is at most the gradient's (the fact). -/
   | balanced (n : Nat) : Spec (.balanced true n) .flat → balanced_diagonal_step_rank_at_most_gradient_rank →
       RankSpec (.balanced true n) Cap.one
+  | wrapped (d : Desc) (c : Cap) : RankSpec d c → RankSpec (.wrapped d) c
 
 theorem Kind.str_flat {k : Kind} (h : k ≠ .flat) : k.str ≠ "flat" := by
   cases k <;> simp_all [Kind.str]
 
+theorem Desc.rank_wrapped (d : Desc) : (Desc.wrapped d).rank = d.rank := by
+  simp [Desc.rank, Desc.decide, Desc.cap]
+
+/-- A descriptor whose structure is not flat reads no rank. -/
+private theorem rank_unflat {d : Desc} (hf : d.decide ≠ .flat) : RankSpec d d.rank := by
+  have hr : d.rank = .none := by simp [Desc.rank, hf]
+  rw [hr]
+  exact .unread d d.decide (Desc.decide_sound d) hf fun fi fo pos r part =>
+    rank_unread fi fo _ pos r part (Kind.str_flat hf)
+
 theorem Desc.rank_sound (d : Desc) : RankSpec d d.rank := by
-  have hs := Desc.decide_sound d
-  by_cases hf : d.decide = .flat
-  · have hr : d.rank = d.cap := by simp [Desc.rank, hf]
-    rw [hr]
-    rw [hf] at hs
-    cases d with
-    | plain | elementwise => simp [Desc.decide] at hf
-    | spectral c => exact .spectral c hs
-    | rotated l r sl sr b c =>
+  induction d with
+  | wrapped d ih =>
+    rw [Desc.rank_wrapped]
+    exact .wrapped d d.rank ih
+  | spectral c =>
+    by_cases hf : (Desc.spectral c).decide = .flat
+    · have hs := Desc.decide_sound (.spectral c)
+      have hr : (Desc.spectral c).rank = c := by simp [Desc.rank, hf, Desc.cap]
+      rw [hr]
+      rw [hf] at hs
+      exact .spectral c hs
+    · exact rank_unflat hf
+  | rotated l r sl sr b c =>
+    by_cases hf : (Desc.rotated l r sl sr b c).decide = .flat
+    · have hs := Desc.decide_sound (.rotated l r sl sr b c)
+      have hr : (Desc.rotated l r sl sr b c).rank = c := by simp [Desc.rank, hf, Desc.cap]
+      rw [hr]
+      rw [hf] at hs
       have hrf : rotatedFlat l r c = true := by
         by_contra hn
         have hn' : rotatedFlat l r c = false := by simpa using hn
@@ -53,21 +74,27 @@ theorem Desc.rank_sound (d : Desc) : RankSpec d d.rank := by
       simp only [rotatedFlat, Bool.and_eq_true, bne_iff_ne] at hrf
       obtain ⟨⟨rfl, rfl⟩, _⟩ := hrf
       exact .rotated sl sr b c hs
-    | balanced one n =>
+    · exact rank_unflat hf
+  | balanced one n =>
+    by_cases hf : (Desc.balanced one n).decide = .flat
+    · have hs := Desc.decide_sound (.balanced one n)
+      rw [hf] at hs
       cases one
       · simp [Desc.decide] at hf
-      · exact .balanced n hs balanced_diagonal_step_rank_at_most_gradient_rank_holds
-  · have hr : d.rank = .none := by simp [Desc.rank, hf]
-    rw [hr]
-    exact .unread d d.decide hs hf fun fi fo pos r part => rank_unread fi fo _ pos r part (Kind.str_flat hf)
+      · have hr : (Desc.balanced true n).rank = Cap.one := by simp [Desc.rank, hf, Desc.cap]
+        rw [hr]
+        exact .balanced n hs balanced_diagonal_step_rank_at_most_gradient_rank_holds
+    · exact rank_unflat hf
+  | plain | momentum _ | elementwise | normalised _ _ _ _ => exact rank_unflat (by simp [Desc.decide])
 
 /-- `RankSpec` relates a descriptor to one rank only, `rank`'s. -/
 theorem RankSpec.deterministic {d : Desc} {c : Cap} (h : RankSpec d c) : d.rank = c := by
-  cases h with
+  induction h with
   | unread d k hs hk _ => simp [Desc.rank, Spec.deterministic hs, hk]
   | spectral c hs => simp [Desc.rank, Spec.deterministic hs, Desc.cap]
   | rotated sl sr b c hs => simp [Desc.rank, Spec.deterministic hs, Desc.cap]
   | balanced n hs _ => simp [Desc.rank, Spec.deterministic hs, Desc.cap]
+  | wrapped d c _ ih => rw [Desc.rank_wrapped, ih]
 
 end TensorEngine.Core.Structure
 

@@ -95,7 +95,7 @@ def coefReport (s : Solved) (solve : List Source) : List String :=
   | none => stepLines s solve
 
 /-- The report: each certified read relabelled by the backward route (`Solved.relabelled`), then the step coefficients'
-    lines (`coefReport`, then `coefs`). -/
+    lines (`coefReport`, then `coefs`) and the optimizer bindings (`Optim.bindLines`). -/
 def report (s : Solved) (coefs : List String → List String := id) : List String :=
   let s := s.guarded
   let rs := replays s.cert
@@ -104,7 +104,7 @@ def report (s : Solved) (coefs : List String → List String := id) : List Strin
   let gain := s.gain rs solve t
   s.lines (covered s.cert rs) (fun k => s.stepRead rs solve gain k t)
     (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j s.splits t)) ++
-    coefs (coefReport s solve)
+    coefs (coefReport s solve) ++ Optim.bindLines s.cert
 
 /-- Each coefficient's lines: a certified one's line, or a rejected one's two (`rejectedLines`). -/
 private def coefGroups : List String → List (List String)
@@ -132,8 +132,11 @@ def prepare (c : Cert) : Cert × Lift :=
   let w := Netsor.withLimit c
   ({ w.1 with updated := attainedUpdates w.1 }, w.2)
 
-/-- The certificate of `prepare`. -/
-def ready (c : Cert) : Cert := (prepare c).1
+/-- `c` with its optimizer bindings computed once (`Optim.bindings`, read through `Cert.optim`). -/
+def Cert.withOptim (c : Cert) : Cert := { c with optim := Optim.bindings c }
+
+/-- The certificate of `prepare`, with its optimizer bindings. -/
+def ready (c : Cert) : Cert := (prepare c).1.withOptim
 
 /-- One request for a derivation. Both directions separate consecutive solves with a `solve` line. The solves read
     each trusted key at its safe value (`Trust.Reading`); where that changed one, they are read again as sent, once, to
@@ -143,7 +146,9 @@ def answer (text : String) (whatIf : List String := []) : Except String String :
     throw s!"cert-whatif: no what-if accepts family '{f}'"
   let blocks := text.splitOn "\nsolve\n"
   let solves := fun (substitute : Bool) => do
-    pure (chain (← blocks.mapM fun block => do pure (prepare { (← parse block ⟨substitute, whatIf, []⟩) with whatIf })))
+    pure (chain (← blocks.mapM fun block => do
+      let (c, lift) := prepare { (← parse block ⟨substitute, whatIf, []⟩) with whatIf }
+      pure (c.withOptim, lift)))
   let strict ← solves true
   let reports ← if strict.all (·.cert.substituted.isEmpty) then pure (strict.map (report ·)) else do
     let wire ← solves false

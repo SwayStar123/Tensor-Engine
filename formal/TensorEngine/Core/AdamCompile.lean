@@ -303,7 +303,7 @@ def checkGroup (axis : String) (d : Tables) (g : GOp) (op : Op) : Except String 
   if !g.trainable || g.mapped || str g.fields "execTranspose" != "0" ||
       ["detached", "depthTied", "ball"].any (Rules.Protocol.bool g.fields) ||
       str g.fields "law" != (if op == .rms then "const" else "gaussian") then throw "parameter law or view"
-  if d.xf (str g.fields "pname") != some .elementwise ||
+  if d.xf (str g.fields "pname") != some (.normalised .entry 1 true false) ||
       !(d.sx q).any scaleReading then throw "incompatible step scaling"
   let some a := d.point ("sigma",q) | throw "missing init power"
   let some u := d.point ("mu",q) | throw "missing update power"

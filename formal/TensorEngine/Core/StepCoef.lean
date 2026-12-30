@@ -17,11 +17,13 @@
    gate and that the lines do not depend on the minima's coordinates, not `rowRun`'s checks). Trusted beside the checker's (`Core/Cert.lean`): the rows
    are the generated rules' (the engine's refinements of them are not rebuilt: where one moves a value the coefficient
    is uncertified), the `sx` readings' damping and flags are the transforms' (`readingOf` checks the entry against
-   `xf`), the seeds the objectives'. `Rules/Step.lean` is a hand-written second source of the optimizer's step rules.
+   `xf`; `Core/OptimBind.lean` binds both), the seeds the objectives'.
+   `Rules/Step.lean` is a hand-written second source of the optimizer's step rules.
    Lean core only. -/
 import TensorEngine.Core.AdamCredit
 import TensorEngine.Core.Cert
 import TensorEngine.Core.MaxPlus
+import TensorEngine.Core.OptimBind
 import TensorEngine.Core.Pins
 
 namespace TensorEngine.Core.Cert
@@ -328,11 +330,12 @@ def stepRule (c : Cert) (p : String) (claims : List String) (rule : Exp → Exce
          premises := ((← stepRests c p claims) ++ base.premises ++ g.premises).eraseDups,
          vars := (base.vars ++ g.vars).eraseDups, ops := (uses ++ base.ops ++ g.ops).eraseDups }
 
-/-- The power of the stored gradient a step of transform descriptor `d` reads (`Structure.Desc`): a plain step is
-    linear in it, an entrywise normalised one scale-invariant; none: a descriptor the step rules do not rebuild. -/
+/-- The power of the stored gradient a step of transform descriptor `d` reads (`Structure.Desc`): SGD's is linear in
+    it whatever its momentum, an entrywise normalised one scale-invariant; none: a descriptor the step rules do not
+    rebuild (a wrapped step's is its own). -/
 def entryPower : Structure.Desc → Option Rat
-  | .plain => some 1
-  | .elementwise => some 0
+  | .plain | .momentum _ => some 1
+  | .elementwise | .normalised .. => some 0
   | _ => none
 
 /-- Parameter `p`'s step reading, one the rules rebuild, cross-checked against its transform descriptor (`xf`): the
@@ -517,6 +520,20 @@ def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (f
       | some i => some ((refusal i).prefixed s!"reads variable {i}: ")
       | none => (d.uncredited c cache).orElse fun _ => fault
 
+/-- Why step coefficient `kind` of `p` is not the executed optimizer's: its descriptor or step reading unbound
+    (`Optim.unboundSx`), or decay its witness adds to the gradient (L2), which the decay rule does not read; none
+    for its gradient. -/
+def witnessFault (c : Cert) (kind p : String) : Option Rejection :=
+  if kind == "grad" then none else match Optim.unboundSx c p with
+    | some why => some ⟨"optimizer witness", s!"{p}'s optimizer is not bound: {why}"⟩
+    | none => if kind == "wd" && Optim.coupled c p then
+        some (unbuilt s!"{p}'s decay is added to its gradient (L2), which the decay rule does not read")
+      else none
+
+/-- What a step coefficient of `s` must also pass: its point's recipe, then its optimizer witness. -/
+def Solved.stepFault (s : Solved) (kind p : String) : Option Rejection :=
+  s.pointFault.orElse fun _ => witnessFault s.cert kind p
+
 /-- A rejected coefficient's report lines: its first rejection, and that rejection's family. -/
 def rejectedLines (kind p : String) (why : Rejection) : List String :=
   let state := if refusedFamilies.contains why.family then "refused" else "open"
@@ -529,7 +546,7 @@ def coefLines (s : Solved) (rs : List Replay) (solve : List Source) (ss : Scales
     (cache := s.cert.orderCache) : String × String × Option Rat → List String := fun coef =>
   let (kind, p, stated) := coef
   let d := derive s.cert rs ss w o kind p
-  match coefVerdict s.cert s.settled s.refusal s.pointFault stated d cache, d with
+  match coefVerdict s.cert s.settled s.refusal (s.stepFault kind p) stated d cache, d with
   | none, .ok d =>
     let premises := ((solve ++ d.premises).map (·.premise)).eraseDups
     [s!"coef {kind} {Protocol.pctEncode p} certified {d.value} {encode (d.claims ++ (d.rows.map Prod.fst).eraseDups)} {encode premises} {
