@@ -1,51 +1,60 @@
 """Map mode (`-p tests.map_mode`, with ``TE_COVERAGE_MAP=<dir>``): each scheduling unit's dependencies for the coverage
 map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the session's end.
 
-- Executed files: a fresh sysmon coverage session per unit, per setup of a non-function-scoped fixture (its users get
-  its files) and one for everything else (imports, collection). A sysmon session records a line on its first hit
-  only, so one session per unit records every line the unit runs (a context switch inside one session would not:
-  coverage warns ``no-sysmon-context``).
+- Executed code: the repository code objects that start, resume or are thrown into (`sys.monitoring`) per unit, per
+  setup of a non-function-scoped fixture (its users get its code) and outside both (imports, collection), each keyed
+  ``file::co_qualname`` when the file at the run's commit has that scope around its first line (`premerge.scopes`),
+  else by its whole file. An event is disabled after its first hit and every bucket switch re-enables them all, so
+  each bucket records every code object it runs.
 - Reads: every repository file or directory the unit's process and its Python children read (`tests.read_stamp`'s
-  record, including the stamps of the `tests.disk_cache` entries it used); reads outside any unit go to the innermost
-  repository module on the stack, the module doing them.
-- Import lines: the lines run outside any unit, and the module-level lines a unit ran (a lazy import).
-- Forks: a unit or fixture whose process forked is marked ``*`` (coverage loses a forked child's lines and reads).
+  record, including the stamps of the `tests.disk_cache` entries it used; a child's imported modules count as whole
+  files); `linecache` is emptied per bucket, so each source read is recorded by its reader; reads outside any unit go
+  to the innermost repository module on the stack, the module doing them.
+- Forks: a unit or fixture whose process forked is marked ``*`` (its child's code and reads are lost).
+- Fixtures: the users of a wider fixture whose value can hold state (not an atom, nor an object bound at a module's
+  top level, which the reset below covers) share their dependencies: one may compute lazily what another reads.
 - Imports: every module of `tensor_engine` is imported first, so its module-level code runs outside every unit.
 - No sharing between units, so each unit runs, and records, what it computes: before each unit every `tensor_engine`
   and test module's namespace (the run's machinery aside) is put back as it was after collection (names bound or
   rebound since, e.g. a lazy ``global``, and the members of its top-level dicts, lists, sets and weak dictionaries,
   e.g. a memo); `tests.derive_cache` is off. `functools` caches are kept (they intern: code compares their results by
   identity), so a unit or fixture that hit a cache also records what every unit or fixture filling it on that worker
-  executed (a cache filled at import: its lines are import lines). Not reset (assumed not to carry results between
-  units): state nested inside those containers or held in attributes of other objects (a class attribute, an
-  instance)."""
+  executed (a cache filled at import: its code is import code). Not reset (assumed not to carry results between
+  units, so each unit executes what it would run first on a worker): state nested inside those containers or held in
+  attributes of other objects (a class attribute, an instance) outside a fixture's value, and modules a unit imports
+  lazily."""
 import ast
 import functools
 import gc
 import importlib
 import json
+import linecache
 import os
 import pkgutil
 import sys
 import tempfile
 import weakref
 from collections.abc import Mapping
-from pathlib import Path
+from pathlib import Path, PurePath
+from types import CodeType
 
-import coverage
 import pytest
 
 from tests import derive_cache, disk_cache, read_stamp, schedule
+from tools import premerge
 
 DIR = Path(os.environ["TE_COVERAGE_MAP"]) if "TE_COVERAGE_MAP" in os.environ else None
 OWN = ("tensor_engine", "tests", "tools", "experiments")
 ROOT = str(read_stamp.REPO) + os.sep
 SELF = ("tests/map_mode.py", "tests/read_stamp.py")     # the recorders: never a reader
 FORKED = "*"
-_stack: list[tuple[str, coverage.Coverage]] = []    # (bucket, its session): the innermost runs, the others paused
-_files: dict[str, set[str]] = {}        # "unit:<unit>" / "fixture:<id>": executed and read paths
+TOOL = sys.monitoring.COVERAGE_ID
+_stack: list[tuple[str, dict[int, CodeType]]] = []      # (bucket, the code it ran): the innermost records
+_codes: dict[int, CodeType] = {}        # the innermost bucket's code
+_files: dict[str, set[str]] = {}        # "unit:<unit>" / "fixture:<id>": dependencies (`premerge.dependency`)
 _users: dict[str, set[str]] = {}        # fixture id: the units using it
-_import_lines: dict[str, set[int]] = {}
+_carriers: set[str] = set()             # the fixtures whose value can hold state
+_import_code: set[str] = set()
 _import_reads: dict[str, set[str]] = {}     # reader module: what it read outside any unit
 _counts: list[dict[int, tuple[int, int]]] = []    # per open bucket: the caches' counts when it opened
 _fillers: dict[int, set[str]] = {}      # a cache: the buckets that added an entry
@@ -106,37 +115,65 @@ def _forks(event, args) -> None:
 
 
 @functools.cache
-def _module_level(name: str) -> frozenset[int]:
-    """The lines of a repository file outside every function body (they run only at import)."""
+def _spans(name: str) -> dict[str, list[tuple[int, float]]]:
+    """Per ``co_qualname``, the lines its scopes span in a repository file (not a read of the run)."""
+    read_stamp._own[0] += 1
     try:
         tree = ast.parse(Path(ROOT, name).read_bytes())
     except (OSError, SyntaxError, ValueError):
-        return frozenset()
-    lines = set(range(1, max((getattr(n, "end_lineno", 0) or 0 for n in ast.walk(tree)), default=0) + 1))
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            body = node.body if isinstance(node.body, list) else [node.body]
-            lines -= set(range(body[0].lineno, node.end_lineno + 1))
-    return frozenset(lines)
+        return {}
+    finally:
+        read_stamp._own[0] -= 1
+    found: dict[str, list[tuple[int, float]]] = {}
+    for qualname, node in premerge.scopes(tree):
+        found.setdefault(qualname, []).append(premerge.span(node))
+    return found
 
 
-def _session() -> coverage.Coverage:
-    return coverage.Coverage(data_file=None, config_file=False, include=[f"{ROOT}{top}{os.sep}*" for top in OWN])
+@functools.cache
+def _dependency(filename: str, qualname: str, first: int) -> str | None:
+    """A code object's key: ``file::co_qualname``, its whole file when the file has no such scope around its first
+    line, None outside the repository."""
+    name = _relative(os.path.abspath(filename))
+    if name is None or name.split("/", 1)[0] not in OWN:
+        return None
+    return f"{name}::{qualname}" if any(a <= first <= b for a, b in _spans(name).get(qualname, ())) else name
+
+
+def _started(code: CodeType, offset: int):
+    _codes[id(code)] = code
+    return sys.monitoring.DISABLE
+
+
+def _thrown(code: CodeType, offset: int, exception: BaseException) -> None:
+    _codes[id(code)] = code
+
+
+def _monitor() -> None:
+    events = sys.monitoring.events
+    sys.monitoring.use_tool_id(TOOL, "tests.map_mode")
+    for event in (events.PY_START, events.PY_RESUME):
+        sys.monitoring.register_callback(TOOL, event, _started)
+    sys.monitoring.register_callback(TOOL, events.PY_THROW, _thrown)
+    sys.monitoring.set_events(TOOL, events.PY_START | events.PY_RESUME | events.PY_THROW)
 
 
 def _push(bucket: str) -> None:
-    if _stack:
-        _stack[-1][1].stop()
+    global _codes
     if bucket != "import":
         _files.setdefault(bucket, set())
+        linecache.clearcache()
     _counts.append(_tally())
-    _stack.append((bucket, _session()))
-    _stack[-1][1].start()
+    _stack.append((bucket, {}))
+    _codes = _stack[-1][1]
+    sys.monitoring.restart_events()
 
 
 def _pop() -> None:
-    bucket, session = _stack.pop()
-    session.stop()
+    global _codes
+    bucket, codes = _stack.pop()
+    _codes = _stack[-1][1] if _stack else {}
+    sys.monitoring.restart_events()
     before = _counts.pop()
     if bucket != "import":
         for cache, (hits, misses) in _tally().items():
@@ -145,19 +182,8 @@ def _pop() -> None:
                 _fillers.setdefault(cache, set()).add(bucket)
             if hits > old_hits:
                 _hitters.setdefault(bucket, set()).add(cache)
-    data = session.get_data()
-    for path in data.measured_files():
-        if (name := _relative(path)) is None:
-            continue
-        lines = set(data.lines(path) or ())
-        if bucket == "import":
-            _import_lines.setdefault(name, set()).update(lines)
-        else:
-            _files[bucket].add(name)
-            if ran := lines & _module_level(name):
-                _import_lines.setdefault(name, set()).update(ran)
-    if _stack:
-        _stack[-1][1].start()
+    found = {_dependency(code.co_filename, code.co_qualname, code.co_firstlineno) for code in codes.values()}
+    (_import_code if bucket == "import" else _files[bucket]).update(found - {None})
 
 
 def _tally() -> dict[int, tuple[int, int]]:
@@ -169,16 +195,31 @@ def _tally() -> dict[int, tuple[int, int]]:
             and item.__module__ not in MACHINERY for info in [item.cache_info()]}
 
 
-def _shared() -> None:
-    """Each bucket that hit a cache depends on what the buckets filling that cache executed, transitively."""
-    grown = True
-    while grown:
-        grown = False
-        for bucket, caches in _hitters.items():
-            reached = set().union(*(_files[filler] for cache in caches for filler in _fillers.get(cache, ())))
-            if reached - _files[bucket]:
-                _files[bucket] |= reached
-                grown = True
+def _shared() -> bool:
+    """Each bucket that hit a cache depends on what the buckets filling it ran, and each user of a fixture holding state
+    on what its other users ran; whether a bucket grew."""
+    groups = [(bucket, {filler for cache in caches for filler in _fillers.get(cache, ())})
+              for bucket, caches in _hitters.items()]
+    for fixture in _carriers:
+        users = {f"unit:{unit}" for unit in _users.get(fixture, ())}
+        groups += [(user, users) for user in users]
+    grown = False
+    for bucket, sources in groups:
+        if reached := set().union(*(_files.get(source, ()) for source in sources)) - _files[bucket]:
+            _files[bucket] |= reached
+            grown = True
+    return grown
+
+
+def _inert(value) -> bool:
+    """Whether a fixture's value holds no state of its own: an atom, a tuple or frozenset of them, or an object bound at
+    its module's top level (which a unit reaches without the fixture)."""
+    if value is None or isinstance(value, (bool, int, float, complex, str, bytes, range, PurePath)):
+        return True
+    if type(value) in (tuple, frozenset):
+        return all(map(_inert, value))
+    module = sys.modules.get(getattr(value, "__module__", None) or "")
+    return module is not None and getattr(module, getattr(value, "__qualname__", None) or "", None) is value
 
 
 def _snapshot() -> None:
@@ -223,15 +264,15 @@ def pytest_configure(config):
         raise pytest.UsageError("tests.map_mode needs TE_COVERAGE_MAP (the directory its records go to)")
     if config.pluginmanager.hasplugin("_cov"):
         raise pytest.UsageError("tests.map_mode runs its own coverage sessions: drop the --cov options")
-    os.environ["COVERAGE_CORE"] = "sysmon"
     sys.addaudithook(_forks)
-    read_stamp.install()        # (the suite's conftest installs it first; a run without it records reads from here)
+    read_stamp.install(journaled=False)     # (the conftest's install records only in a journaled process)
     read_stamp._files = _Tee(read_stamp._files)
     derive_cache.disable()
     site = Path(tempfile.mkdtemp())     # Python children journal their reads (`disk_cache.SITECUSTOMIZE`)
     (site / "sitecustomize.py").write_text(disk_cache.SITECUSTOMIZE)
     os.environ["PYTHONPATH"] = os.pathsep.join([str(site), str(read_stamp.REPO),
                                                 *filter(None, [os.environ.get("PYTHONPATH")])])
+    _monitor()
     _push("import")
     import tensor_engine
     for module in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
@@ -242,11 +283,15 @@ def pytest_configure(config):
 def pytest_fixture_setup(fixturedef, request):
     if fixturedef.scope == "function":
         return (yield)
-    _push(f"fixture:{fixturedef.argname}@{fixturedef.baseid}")
+    fixture = f"{fixturedef.argname}@{fixturedef.baseid}"
+    _push(f"fixture:{fixture}")
     try:
-        return (yield)
+        value = yield
     finally:
         _pop()
+    if not _inert(value):
+        _carriers.add(fixture)
+    return value
 
 
 @pytest.hookimpl(wrapper=True)
@@ -281,9 +326,11 @@ def pytest_runtest_teardown(item):
 
 
 def pytest_sessionfinish(session):
+    sys.monitoring.set_events(TOOL, 0)
     while _stack:
         _pop()
-    _shared()
+    while _shared():
+        pass
     worker = os.environ.get("PYTEST_XDIST_WORKER", "controller")
     DIR.mkdir(parents=True, exist_ok=True)
 
@@ -291,6 +338,6 @@ def pytest_sessionfinish(session):
         return {key.split(":", 1)[1]: sorted(files) for key, files in _files.items() if key.startswith(kind)}
     data = {"units": listed("unit:"), "fixtures": listed("fixture:"),
             "users": {fixture: sorted(units) for fixture, units in _users.items()},
-            "import_lines": {name: sorted(lines) for name, lines in _import_lines.items()},
+            "import_code": sorted(_import_code),
             "import_reads": {module: sorted(reads) for module, reads in _import_reads.items()}}
     (DIR / f"{worker}.json").write_text(json.dumps(data), encoding="utf-8")

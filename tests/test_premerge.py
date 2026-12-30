@@ -1,6 +1,6 @@
 """The pre-merge selection (`tools/premerge.py`) and the map recorder (`tests/map_mode.py`): the units a change reaches
-by the name rule, the importer closure when a statement does more than bind, and the whole suite when the change or
-the map cannot be trusted (each fallback planted beside a clean case)."""
+by the function rule and the name rule, the importer closure when a statement does more than bind, and the whole suite
+when the change or the map cannot be trusted (each fallback planted beside a clean case)."""
 import gzip
 import json
 import os
@@ -25,10 +25,10 @@ FILES = {
     "tests/test_c.py": "from tensor_engine.c import h\n\n\ndef test_h():\n    assert h() == 3\n",
     "docs/notes.md": "notes\n",
 }
-# what each unit executed: test_b reads DOUBLE through b alone, never running a line of a
-UNITS = {"tests/test_a.py": ["tensor_engine/a.py", "tests/test_a.py"],
-         "tests/test_b.py": ["tensor_engine/b.py", "tests/test_b.py"],
-         "tests/test_c.py": ["tensor_engine/c.py", "tests/test_c.py"]}
+# what each unit executed: test_b reads DOUBLE through b alone, never running code of a
+UNITS = {"tests/test_a.py": ["tensor_engine/a.py::f", "tests/test_a.py::test_f"],
+         "tests/test_b.py": ["tensor_engine/b.py::g", "tests/test_b.py::test_g"],
+         "tests/test_c.py": ["tensor_engine/c.py::h", "tests/test_c.py::test_h"]}
 
 
 def git(repo, *args):
@@ -56,7 +56,8 @@ def change(repo, name, text):
 
 
 def mapped(repo, **rows):
-    return {"sha": git(repo, "rev-parse", "HEAD"), "units": UNITS, "import_lines": {}, "import_reads": {}, **rows}
+    return {"format": premerge.FORMAT, "sha": git(repo, "rev-parse", "HEAD"), "units": UNITS, "import_code": [],
+            "import_reads": {}, **rows}
 
 
 def picked(repo, data, head):
@@ -77,10 +78,52 @@ def test_the_name_rule_reaches_the_readers_of_what_changed(repo, text, expected)
     assert picked(repo, data, change(repo, "tensor_engine/a.py", text)) == expected
 
 
+SCOPED = '''K = 1
+
+
+def f(x):
+    def inner():
+        return x
+    return inner() + K
+
+
+def f2():
+    """Doc."""
+    return (lambda: 2)()
+
+
+def f3(k=1): return k
+'''
+# test_a ran f but not inner, test_b only code nested in f and f2, test_c read a.py as data
+SCOPED_UNITS = {"tests/test_a.py": ["tensor_engine/a.py::f"],
+                "tests/test_b.py": ["tensor_engine/a.py::f.<locals>.inner", "tensor_engine/a.py::f2.<locals>.<lambda>"],
+                "tests/test_c.py": ["tensor_engine/a.py"]}
+ABC = {"tests/test_a.py", "tests/test_b.py", "tests/test_c.py"}
+
+
+@pytest.mark.parametrize("old,new,rows,expected", [
+    ("inner() + K", "K + inner()", {}, ABC),                                    # code nested in it ran too
+    ("return x\n", "return x + 0\n", {}, {"tests/test_b.py", "tests/test_c.py"}),     # a nested body alone
+    ("(lambda: 2)", "(lambda: 3)", {}, {"tests/test_b.py", "tests/test_c.py"}),       # a lambda in a body
+    ("    return inner", "    # note\n    return inner", {}, {"tests/test_c.py"}),   # a comment: the readers only
+    ('"""Doc."""', '"""Docs."""', {}, ABC),                                     # a docstring runs at the def
+    ("k=1", "k=2", {}, ABC),                                                    # a default on the body's line
+    ("(lambda: 2)", "(lambda: 3)", {"import_code": ["tensor_engine/a.py::f2"]}, ABC),     # ran at import
+    ("return x\n", "return x + 0\n", {"import_code": ["tensor_engine/a.py"]}, ABC),       # import code not keyed
+], ids=["outer-body", "nested-body", "lambda", "comment", "docstring", "one-line-default", "ran-at-import",
+        "unkeyed-import"])
+def test_a_function_body_change_reaches_the_units_that_ran_it(repo, old, new, rows, expected):
+    """A body change selects the units that executed the function or code nested in it and those reading its file;
+    a header change (docstring, default) or a function that ran at import keeps the name rule or the closure."""
+    change(repo, "tensor_engine/a.py", SCOPED)
+    data = mapped(repo, units=SCOPED_UNITS, **rows)
+    assert picked(repo, data, change(repo, "tensor_engine/a.py", SCOPED.replace(old, new))) == expected
+
+
 @pytest.mark.parametrize("text,rows", [
     (A + "\nTABLE = f(2)\n", {}),                                           # a call at import
     (A.replace("K = 1", "import tensor_engine.noisy\nK = 1"), {}),          # an import that runs code
-    (A.replace("x + K", "K + x"), {"import_lines": {"tensor_engine/a.py": [5]}}),   # a body that ran at import
+    (A.replace("x + K", "K + x"), {"import_code": ["tensor_engine/a.py::f"]}),      # a body that ran at import
 ], ids=["call", "noisy-import", "ran-at-import"])
 def test_a_statement_doing_more_than_binding_reaches_the_importer_closure(repo, text, rows):
     data = mapped(repo, **rows)
@@ -102,7 +145,7 @@ AB = {"tests/test_a.py", "tests/test_b.py"}
      "tensor_engine/a.py", "= 1", "= 2", {}, AB),                                       # from a class body
     ({"tensor_engine/a.py": "K = 1\n\n\ndef _f(x):\n    return x + K\n\n\nT = tuple(map(_f, [0]))\n",
       "tensor_engine/b.py": reads("T")},
-     "tensor_engine/a.py", "K = 1", "K = 2", {"import_lines": {"tensor_engine/a.py": [5]}}, AB),  # via a function
+     "tensor_engine/a.py", "K = 1", "K = 2", {"import_code": ["tensor_engine/a.py::_f"]}, AB),  # via a function
     ({"tensor_engine/a.py": "from contextvars import ContextVar\n\nVAR = ContextVar('v')\n_t = VAR.set(1)\n",
       "tensor_engine/b.py": reads("VAR")},
      "tensor_engine/a.py", "set(1)", "set(2)", {}, AB),                                 # a method that acts
@@ -121,7 +164,7 @@ AB = {"tests/test_a.py", "tests/test_b.py"}
      "tensor_engine/c.py", "= 1", "= 2", {}, AB | {"tests/test_c.py"}),                 # through a local alias
     ({"tensor_engine/a.py": "K = 1\n\n\ndef _f(x):\n    return x + K\n\n\nT = tuple(map(_f, [0]))\n",
       "tensor_engine/b.py": reads("T")},
-     "tensor_engine/a.py", "K = 1", "# moved\n# down\nK = 2", {"import_lines": {"tensor_engine/a.py": [5]}},
+     "tensor_engine/a.py", "K = 1", "# moved\n# down\nK = 2", {"import_code": ["tensor_engine/a.py::_f"]},
      AB),                                                                               # lines moved since the map
     ({"tensor_engine/a.py": "K = 1\n", "tensor_engine/b.py":
       "import tensor_engine.a\n\n\ndef g():\n    return vars(tensor_engine.a)\n"},
@@ -184,32 +227,54 @@ def test_a_stale_or_missing_map_runs_the_whole_suite(repo, tmp_path_factory, mon
 
 
 def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path):
-    """Two units running the same function each record its file (one sysmon session per unit), a module fixture's
-    files reach its users, and a unit hitting a cache another filled records what filling it executed; a dead
-    `weakref.proxy` on the heap (whose ``__class__`` raises) does not stop the recorder."""
+    """Two units running the same function each record its code object (each re-enables the events), a module
+    fixture's code reaches its users, a unit hitting a cache another filled records what filling it executed, the
+    users of a session fixture holding state share their code (one holding an atom shares nothing), and two units
+    reading the same source each record the read; a dead `weakref.proxy` on the heap (whose ``__class__`` raises) does
+    not stop the recorder."""
     suite = tmp_path / "suite"
     suite.mkdir()
     (suite / "memo.py").write_text("import functools\nfrom tests import slope_null\n\n"
                                    "slope = functools.cache(slope_null.log_slope)\n"
                                    "import weakref\n\n\nclass Gone:\n    pass\n\n\ndead = weakref.proxy(Gone())\n")
-    shared = ("import pytest\nfrom tests import schedule\n\n\n@pytest.fixture(scope='module')\ndef table():\n"
-              "    from tests import child_process\n    return child_process.cores()\n\n\n")
+    (suite / "conftest.py").write_text("import pytest\n\n\n@pytest.fixture(scope='session')\ndef store():\n"
+                                       "    return {}\n\n\n@pytest.fixture(scope='session')\ndef label():\n"
+                                       "    return 'atom'\n")
+    shared = ("import inspect\nimport pytest\nfrom tests import schedule\n\n\n@pytest.fixture(scope='module')\n"
+              "def table():\n    from tests import child_process\n    return child_process.cores()\n\n\n")
     shared += "from memo import slope\n\n\n"
     unit_of, memo = "    assert schedule.unit_of('x::y') == 'x'\n", "    assert slope((1.0, 2.0), (1.0, 2.0)) > 0\n"
-    (suite / "test_one.py").write_text(shared + "def test_one(table):\n" + unit_of + memo)
-    (suite / "test_two.py").write_text(shared + "def test_two():\n" + unit_of)
-    (suite / "test_three.py").write_text(shared + "def test_three():\n" + memo)     # hits test_one's entry
+    source = "    assert inspect.getsource(schedule.file_of)\n"
+    (suite / "test_one.py").write_text(shared + "def test_one(table, label):\n" + unit_of + memo)
+    (suite / "test_three.py").write_text(shared + "def test_three(store):\n" + memo +      # hits test_one's entry
+                                         "    store.setdefault('k', schedule.file_of('a::b'))\n")
+    (suite / "test_two.py").write_text(shared + "def test_two(store, label):\n" + unit_of +
+                                       "    assert store['k'] == 'a'\n")             # reads test_three's
+    for name in ("test_five.py", "test_four.py"):       # the same source, read in turn
+        (suite / name).write_text(shared + "def test_source():\n" + source)
     records = tmp_path / "records"
     done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.map_mode",
                            "--rootdir", str(suite), "-c", os.devnull, str(suite)], cwd=REPO, text=True,
                           capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
     assert done.returncode == 0, done.stdout + done.stderr
     data = premerge.build(records, "sha")
-    one, two, three = (next(deps for unit, deps in data["units"].items() if unit.endswith(name))
-                       for name in ("test_one.py", "test_two.py", "test_three.py"))
-    assert "tests/schedule.py" in one and "tests/schedule.py" in two
-    assert "tests/child_process.py" in one and "tests/child_process.py" not in two
-    assert "tests/slope_null.py" in one and "tests/slope_null.py" in three
+    one, two, three, four, five = (next(deps for unit, deps in data["units"].items() if unit.endswith(name))
+                                   for name in ("_one.py", "_two.py", "_three.py", "_four.py", "_five.py"))
+    assert "tests/schedule.py::unit_of" in one and "tests/schedule.py::unit_of" in two
+    assert "tests/child_process.py::cores" in one and "tests/child_process.py::cores" not in two
+    assert "tests/slope_null.py::log_slope" in one and "tests/slope_null.py::log_slope" in three
+    assert "tests/schedule.py::file_of" in two
+    assert "tests/schedule.py" in four and "tests/schedule.py" in five and "tests/schedule.py" not in one
+
+
+def test_map_mode_keys_a_code_object_only_by_a_scope_of_its_file():
+    """A code object whose ``co_qualname`` has no scope around its first line (``global`` in a nested def, code
+    compiled under the file's name) depends on its whole file."""
+    from tests import map_mode
+    code = premerge.select.__code__
+    assert map_mode._dependency(code.co_filename, "select", code.co_firstlineno) == "tools/premerge.py::select"
+    assert map_mode._dependency(code.co_filename, "select", 1) == "tools/premerge.py"
+    assert map_mode._dependency(code.co_filename, "nowhere", code.co_firstlineno) == "tools/premerge.py"
 
 
 def test_a_read_outside_any_unit_is_its_reading_modules(monkeypatch):

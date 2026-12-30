@@ -4,20 +4,28 @@ only break a test that executes code or reads data it changed (the tests are det
 `select(map, change)` = ALWAYS ∪ COVERED ∪ TOUCHED, or the whole suite with the reason:
 
 - ALWAYS: the core's smoke test (the `generated` currency checks run in the train's preflight), and the units that
-  failed only under map mode (``unmapped``).
+  failed only under map mode or have no record (``unmapped``).
 - TOUCHED: a changed test file runs whole.
-- COVERED: units whose recorded dependencies (`tests/map_mode.py`: files executed by the unit or by a wider fixture it
-  uses, files and directories read by it or its Python children) reach the change:
-  - a Python change: the units that executed a module reading a name it rebinds (`changed_names`, `Index.readers`);
+- COVERED: units whose recorded dependencies (`tests/map_mode.py`: the code objects executed by the unit or by a wider
+  fixture it uses, keyed ``file::co_qualname``; files read by it or its Python children, or holding an executed code
+  object the map cannot key, as whole files) reach the change:
+  - a changed function body (`changed_code`): the units that executed that function or code nested in it, or depend
+    on its whole file;
+  - any other Python change: the units that executed a module reading a name it rebinds (`changed_code`,
+    `Index.readers`);
   - a data file: the units that read it; one read outside any unit counts as a change of its reader's whole module;
   - an added file: also the units that listed its directory; a `formal/` path: the units running the core's library
-    or Lean; any change: every unit with a forked process (``*``: its child's reads and lines are lost).
+    or Lean; any change: every unit with a forked process (``*``: its child's reads and code are lost).
 - FULL: a path deciding how tests run or are recorded (`FULL`), a deleted module, a read outside any unit by no
-  repository module, no map within `MAX_CHURN` commits of the base.
+  repository module, no map of this `FORMAT` within `MAX_CHURN` commits of the base.
 
-Soundness of the name rule. A changed line inside a function body that did not run at import changes behaviour only
-when the function runs, so only units that executed the file can see it. Any other changed top-level statement is
-classified (`Index.binds`): if all it does at import is bind names in its module or mutate values the module created
+Soundness of the function rule. A line strictly inside a function body (after its decorators, signature and
+docstring, which run where the def runs) belongs to that function's code object, which acts only when executed: a
+unit that executed neither it nor code nested in it (keyed by ``co_qualname``, stable across line shifts) cannot see
+the change. A code object on one side only is created by its changed def line (a change of the enclosing scope), else
+the importer closure; one that ran at import may have computed module values: the importer closure.
+
+Soundness of the name rule. Any other changed top-level statement is classified (`Index.binds`): if all it does at import is bind names in its module or mutate values the module created
 (pure decorators, defaults, bases and values: `BUILTINS`, `CONSTRUCTORS`, `METHODS`, a higher-order one given only
 lambdas or those; no base whose subclassing runs code; an import only of modules already loaded or that only bind
 names), the change reaches the rest of the program only through those names' values. Code reads them by executing the
@@ -29,7 +37,9 @@ of a changed class reaches code only through something that referenced the class
 those modules cannot see the change. Anything else falls back to the units executing a module in the importer closure.
 Assumed: the callees and decorators named as pure have no other effect (a method name is trusted on any receiver);
 a module's names are not read through a module object reached other than by an import alias, a name assigned from one
-or a loop over them; third-party imports do not change repository state.
+or a loop over them; third-party imports do not change repository state; a unit reads code it did not execute (its
+line numbers, ``__code__``) only within its process or by reading the source (recorded); map mode's per-unit reset
+leaves a unit executing what it would run first on a worker (`tests/map_mode.py`).
 
 The map is relative to its own commit: the change is the diff from the map's commit to the train tree (master's own
 drift included). Maps live outside the source tree, ``~/train/maps/<sha>.json.gz`` (``TRAIN_HOME``), written by the
@@ -65,7 +75,8 @@ FULL = re.compile(r"(^|/)conftest\.py$|^pyproject\.toml$|^setup\.cfg$|^pytest\.i
                   r"|(^|/)sitecustomize\.py$|^tests/(schedule|map_mode|verdicts|read_stamp|disk_cache|derive_cache"
                   r"|cached|child_process)\.py$|^tools/(premerge|train|verdict|build_core)\.py$|^setup\.py$"
                   r"|^formal/lean-toolchain$")
-FORKED = "*"        # a unit's dependency marking a node that forked: its children's lines are not recorded
+FORKED = "*"        # a unit's dependency marking a node that forked: its children's code is not recorded
+FORMAT = 2          # the map's layout: dependencies ``file`` (whole) or ``file::co_qualname`` (a code object)
 
 
 @dataclass
@@ -90,30 +101,32 @@ class Selection:
 
 # the map
 
-def build(records: Path, sha: str, unmapped: set[str] = frozenset()) -> dict:
+def build(records: Path, sha: str, unmapped: set[str] = frozenset(), ran: set[str] = frozenset()) -> dict:
     """The map from the `tests.map_mode` records of a run: per unit its dependencies (with those of the wider fixtures
-    it uses), per file the lines run outside any unit, per data file the modules that read it outside any unit;
-    ``unmapped``: units that failed under map mode alone (their record is not their normal run's), always selected."""
+    it uses), the code run outside any unit, per data file the modules that read it outside any unit; ``unmapped``,
+    always selected: units that failed under map mode alone (their record is not their normal run's) and those of
+    ``ran`` (the run's units) without a record (a worker that died)."""
     units: dict[str, set[str]] = defaultdict(set)
     fixtures: dict[str, set[str]] = defaultdict(set)
     users: dict[str, set[str]] = defaultdict(set)
-    import_lines: dict[str, set[int]] = defaultdict(set)
+    import_code: set[str] = set()
     import_reads: dict[str, set[str]] = defaultdict(set)
     for record in sorted(records.glob("*.json")):
         data = json.loads(record.read_text(encoding="utf-8"))
-        for table, rows in ((units, data["units"]), (fixtures, data["fixtures"]), (users, data["users"]),
-                            (import_lines, data["import_lines"])):
+        for table, rows in ((units, data["units"]), (fixtures, data["fixtures"]), (users, data["users"])):
             for key, values in rows.items():
                 table[key].update(values)
+        import_code.update(data["import_code"])
         for module, files in data["import_reads"].items():
             for path in files:
                 import_reads[path].add(module)
     for fixture, using in users.items():
         for unit in using:
             units[unit] |= fixtures[fixture]
-    return {"sha": sha, "unmapped": sorted(unmapped),
+    unmapped = set(unmapped) | set(ran) - units.keys()
+    return {"format": FORMAT, "sha": sha, "unmapped": sorted(unmapped),
             "units": {unit: sorted(files) for unit, files in units.items() if unit not in unmapped},
-            "import_lines": {path: sorted(lines) for path, lines in import_lines.items()},
+            "import_code": sorted(import_code),
             "import_reads": {path: sorted(modules) for path, modules in import_reads.items()}}
 
 
@@ -134,12 +147,21 @@ def git(repo: Path, *args: str) -> str:
 
 
 def latest(repo: Path, base: str) -> tuple[dict | None, str]:
-    """The newest stored map on ``base``'s first-parent line within `MAX_CHURN` commits, or why there is none."""
+    """The newest stored map of this `FORMAT` on ``base``'s first-parent line within `MAX_CHURN` commits, or why there
+    is none."""
     line = git(repo, "rev-list", "--first-parent", f"--max-count={MAX_CHURN + 1}", base).split()
     for sha in line:
-        if (path := MAPS / f"{sha}.json.gz").exists():
-            return json.loads(gzip.decompress(path.read_bytes())), ""
-    return None, f"no coverage map within {MAX_CHURN} commits of {base[:10]} in {MAPS}"
+        if (path := MAPS / f"{sha}.json.gz").exists() and \
+                (data := json.loads(gzip.decompress(path.read_bytes()))).get("format") == FORMAT:
+            return data, ""
+    return None, f"no coverage map of format {FORMAT} within {MAX_CHURN} commits of {base[:10]} in {MAPS}"
+
+
+def dependency(entry: str) -> tuple[str, str | None]:
+    """A recorded dependency: (its file, the ``co_qualname`` of a code object it executed there, or None: the whole
+    file)."""
+    path, _, qualname = entry.partition("::")
+    return path, qualname or None
 
 
 # the static index: imports, name references, bindings
@@ -628,26 +650,44 @@ def dotted(module: str) -> str:
     return module.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
 
 
-def ran_bodies(repo: Path, sha: str, import_lines: dict[str, list[int]]) -> Callable[[str], list[set[str] | None]]:
-    """Per module, what each function whose body ran at import in the map's run reads, its lines numbered at
-    ``sha`` (None: unknown)."""
+def at_import(entries: list[str]) -> dict[str, set[str] | None]:
+    """Per file, the ``co_qualname`` of each code object run outside any unit (None: one the map could not key)."""
+    found: dict[str, set[str] | None] = {}
+    for path, qualname in map(dependency, entries):
+        if qualname is None:
+            found[path] = None
+        elif found.setdefault(path, set()) is not None:
+            found[path].add(qualname)
+    return found
+
+
+def nests(qualname: str, keys) -> bool:
+    """Whether a recorded ``co_qualname`` among ``keys`` is the code of ``qualname`` or code nested in it."""
+    return any(key == qualname or key.startswith(f"{qualname}.") for key in keys)
+
+
+def ran_bodies(repo: Path, sha: str, ran: dict[str, set[str] | None]) -> Callable[[str], list[set[str] | None]]:
+    """Per module, what each function whose body ran at import in the map's run (`at_import`) reads, at ``sha``
+    (None: unknown)."""
     found: dict[str, list[set[str] | None]] = {}
 
-    def ran(path: str) -> list[set[str] | None]:
+    def bodies(path: str) -> list[set[str] | None]:
         if path not in found:
-            lines = set(import_lines.get(path, ()))
+            keys = ran.get(path, set())
+            if keys is None:
+                found[path] = [None]        # unknown: it may read anything
+                return found[path]
             shown = subprocess.run(["git", "show", f"{sha}:{path}"], cwd=repo, text=True, capture_output=True) \
-                if lines else None
+                if keys else None
             try:
                 tree = ast.parse(shown.stdout) if shown and shown.returncode == 0 else ast.Module(body=[])
             except (SyntaxError, ValueError):
-                found[path] = [None]        # unknown: it may read anything
+                found[path] = [None]
                 return found[path]
-            found[path] = [{i for n in ast.walk(f) for i in identifiers(n)} for f in ast.walk(tree)
-                           if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))
-                           and lines & set(range(f.body[0].lineno, f.end_lineno + 1))]
+            found[path] = [{i for n in ast.walk(f) for i in identifiers(n)} for qualname, f in scopes(tree)
+                           if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and nests(qualname, keys)]
         return found[path]
-    return ran
+    return bodies
 
 
 def never_at_import(test: ast.expr) -> bool:
@@ -667,19 +707,68 @@ def hunks(repo: Path, old: str, new: str, path: str) -> list[tuple[int, int, int
             for a, b, c, d in re.findall(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", out, re.M)]
 
 
-def functions(tree: ast.Module) -> list[tuple[str, int, int]]:
-    """Every function: (qualified name, first body line, last line)."""
-    found = []
+CODE_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, ast.GeneratorExp)
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
-    def visit(node, prefix):
+
+def outside(node: ast.AST) -> list[ast.AST]:
+    """The parts of a code-object node evaluated in its enclosing scope, where it is defined."""
+    if isinstance(node, (*FUNCTIONS, ast.Lambda)):
+        arguments = node.args
+        parts = [*arguments.defaults, *filter(None, arguments.kw_defaults)]
+        if not isinstance(node, ast.Lambda):
+            every = [*arguments.posonlyargs, *arguments.args, *filter(None, [arguments.vararg]), *arguments.kwonlyargs,
+                     *filter(None, [arguments.kwarg])]
+            parts += [*node.decorator_list, *(a.annotation for a in every if a.annotation), *filter(None, [node.returns])]
+        return parts
+    if isinstance(node, ast.ClassDef):
+        return [*node.decorator_list, *node.bases, *node.keywords]
+    return [node.generators[0].iter] if isinstance(node, ast.GeneratorExp) else []
+
+
+def scopes(tree: ast.Module) -> list[tuple[str, ast.AST]]:
+    """Each node compiling to a code object of its own, with its ``co_qualname``: the module, classes, functions,
+    lambdas and generator expressions (Python 3.12 inlines comprehensions)."""
+    found: list[tuple[str, ast.AST]] = [("<module>", tree)]
+
+    def visit(node: ast.AST, prefix: str, skip: frozenset[int]) -> None:
+        if id(node) in skip:
+            return
+        if not isinstance(node, CODE_NODES):
+            for child in ast.iter_child_nodes(node):
+                visit(child, prefix, skip)
+            return
+        name = prefix + getattr(node, "name", "<lambda>" if isinstance(node, ast.Lambda) else "<genexpr>")
+        found.append((name, node))
+        enclosing = outside(node)
+        for part in enclosing:
+            visit(part, prefix, skip)
+        inner = f"{name}." if isinstance(node, ast.ClassDef) else f"{name}.<locals>."
         for child in ast.iter_child_nodes(node):
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                name = f"{prefix}{child.name}"
-                if not isinstance(child, ast.ClassDef):
-                    found.append((name, child.body[0].lineno, child.end_lineno))
-                visit(child, f"{name}.")
-    visit(tree, "")
+            visit(child, inner, skip | {id(part) for part in enclosing})
+    for top in tree.body:
+        visit(top, "", frozenset())
     return found
+
+
+def span(node: ast.AST) -> tuple[int, float]:
+    """The lines a code-object node spans, its decorators included (``co_firstlineno`` lies within)."""
+    if isinstance(node, ast.Module):
+        return 0, float("inf")
+    return min([node.lineno, *(d.lineno for d in getattr(node, "decorator_list", ()))]), node.end_lineno
+
+
+def body(node: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[int, int] | None:
+    """The lines strictly inside a function's body: after its header (decorators, signature, docstring), which runs
+    where the def runs."""
+    header = max([node.lineno, *(n.end_lineno for part in outside(node) for n in ast.walk(part)
+                                 if getattr(n, "end_lineno", None))])
+    statements = node.body
+    if isinstance(statements[0], ast.Expr) and isinstance(statements[0].value, ast.Constant) and \
+            isinstance(statements[0].value.value, str):
+        header = max(header, statements[0].end_lineno)
+        statements = statements[1:]
+    return (max(statements[0].lineno, header + 1), node.end_lineno) if statements else None
 
 
 def in_strings(tree: ast.Module) -> set[int]:
@@ -688,10 +777,12 @@ def in_strings(tree: ast.Module) -> set[int]:
             and n.end_lineno > n.lineno for line in range(n.lineno, n.end_lineno + 1)}
 
 
-def changed_names(repo: Path, old: str, new: str, path: str, ran_at_import: set[int], index: Index) -> set[str] | None:
-    """The names whose values a change of ``path`` can alter at import: those bound by each changed top-level
-    statement (old or new side) outside a function body that did not run at import; None when one of them does more
-    than bind (`Index.binds`)."""
+def changed_code(repo: Path, old: str, new: str, path: str, ran: set[str] | None,
+                 index: Index) -> tuple[set[str], set[str]] | None:
+    """What a change of ``path`` can alter: the names whose values it can alter at import (bound by each changed
+    top-level statement outside every function body, old or new side), and the functions (``co_qualname``) whose
+    bodies it changes. None when a statement does more than bind (`Index.binds`), a changed function ran at import
+    (``ran``: what did, None: unknown) or is on one side only though its def line is unchanged."""
     sides = []
     for commit in (old, new):
         shown = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=repo, text=True, capture_output=True)
@@ -700,39 +791,45 @@ def changed_names(repo: Path, old: str, new: str, path: str, ran_at_import: set[
             tree = ast.parse(source)
         except (SyntaxError, ValueError):
             return None
-        sides.append((source.splitlines(), tree, functions(tree), in_strings(tree)))
+        defined = [(qualname, node, region) for qualname, node in scopes(tree) if isinstance(node, FUNCTIONS)
+                   for region in [body(node)]]
+        sides.append((source.splitlines(), tree, defined, in_strings(tree)))
     package = path.rsplit("/", 1)[0].replace("/", ".")
-    names: set[str] = set()
-    changed: list[tuple[int, set[int]]] = []
+    changed: dict[int, set[int]] = {0: set(), 1: set()}
     for a, b, c, d in hunks(repo, old, new, path):
-        changed += [(0, set(range(a, a + b)) if b else set()), (1, set(range(c, c + d)) if d else set())]
+        changed[0] |= set(range(a, a + b)) if b else set()
+        changed[1] |= set(range(c, c + d)) if d else set()
     touched: dict[int, set[ast.stmt]] = {0: set(), 1: set()}
-    for side, lines in changed:
+    code: set[str] = set()
+    for side, lines in changed.items():
         source, tree, defined, strings = sides[side]
+        others = {qualname for qualname, _, _ in sides[1 - side][2]}
         for line in lines:
             text = source[line - 1].strip() if 0 < line <= len(source) else ""
             if (not text or text.startswith("#")) and line not in strings:
                 continue
-            inner = [f for f in defined if f[1] <= line <= f[2]]      # inside a function body
-            ran = [f for f in sides[0][2] if f[0] in {g[0] for g in inner}
-                   and ran_at_import & set(range(f[1], f[2] + 1))]
-            if ran:
-                return None     # a function that ran at import: whatever it computed there may change
-            if inner:
-                continue        # runs when called: the units that executed the file
+            inner = [(qualname, node, region) for qualname, node, region in defined
+                     if region and region[0] <= line <= region[1]]
+            if inner:       # the innermost function whose body holds the line
+                qualname, node, _ = max(inner, key=lambda found: found[2][0])
+                if ran is None or nests(qualname, ran) or qualname not in others and node.lineno not in lines:
+                    return None
+                code.add(qualname)
+                continue
             holder = next((top for top in tree.body if top_start(top) <= line <= top.end_lineno), None)
             if holder is None:
                 return None
             touched[side].add(holder)
     kept = index.loaded({m for top in sides[1][1].body if isinstance(top, (ast.Import, ast.ImportFrom))
                          and top not in touched[1] for m in index.imported(top, package)})
+    names: set[str] = set()
     for side, statements in touched.items():
         created = fresh(sides[side][1].body)
         for statement in statements:
             if (bound := index.binds(statement, path, created, kept)) is None:
                 return None
             names |= bound
-    return names
+    return names, code
 
 
 def top_start(node: ast.stmt) -> int:
@@ -764,10 +861,14 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
         if (tree / schedule.file_of(unit)).exists():
             chosen.add(unit, "failed only under map mode: no record of its normal run")
     units = data["units"]
-    by_path: dict[str, set[str]] = defaultdict(set)
+    by_path: dict[str, set[str]] = defaultdict(set)     # a file: the units executing code in it or depending on it whole
+    whole: dict[str, set[str]] = defaultdict(set)       # a file: the units depending on it whole
+    by_code: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))    # file: co_qualname: units
     for unit, deps in units.items():
-        for dep in deps:
-            by_path[dep].add(unit)
+        for path, qualname in map(dependency, deps):
+            by_path[path].add(unit)
+            (by_code[path][qualname] if qualname else whole[path]).add(unit)
+    ran_at_import = at_import(data["import_code"])
     mapped_files = {schedule.file_of(unit) for unit in units}
     suite = sorted(path.relative_to(tree).as_posix() for path in (tree / "tests").glob("test_*.py"))
     index = ran = None
@@ -788,10 +889,10 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
             return chosen
         if path.endswith(".py") and kind == "M" and not modules:
             index = index if index is not None else Index(tree)
-            ran = ran if ran is not None else ran_bodies(repo, old, data["import_lines"])
+            ran = ran if ran is not None else ran_bodies(repo, old, ran_at_import)
             try:
-                names = changed_names(repo, old, head, path, set(data["import_lines"].get(path, ())), index)
-                readers = index.readers(path, names, ran) if names is not None else None
+                names, code = changed_code(repo, old, head, path, ran_at_import.get(path, set()), index) or (None, ())
+                readers = None if names is None else index.readers(path, names, ran) if names else set()
             except Opaque as opaque:
                 chosen.full = str(opaque)
                 return chosen
@@ -800,6 +901,8 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
             else:
                 reached = set().union(*(by_path.get(m, set()) for m in readers))
                 reached |= {f for f in readers if re.fullmatch(r"tests/test_\w+\.py", f) and (tree / f).exists()}
+                reached |= {unit for key, executed in by_code[path].items() if any(nests(q, [key]) for q in code)
+                            for unit in executed}
         elif path.endswith(".py"):
             modules.add(path)
         if path.startswith("formal/"):     # Lean: what runs the core's library or a Lean build
@@ -809,7 +912,7 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
             modules = index.closure(modules)
             reached |= set().union(*(by_path.get(m, set()) for m in modules))
             reached |= {f for f in modules if re.fullmatch(r"tests/test_\w+\.py", f) and (tree / f).exists()}
-        reached |= by_path.get(path, set()) | by_path.get(FORKED, set())     # (a forked child's reads die with it)
+        reached |= whole.get(path, set()) | whole.get(FORKED, set())     # (a forked child's reads die with it)
         if kind == "A" and "/" in path:     # an added file: whoever listed its directory
             reached |= by_path.get(path.rsplit("/", 1)[0], set())
         for unit in reached:
