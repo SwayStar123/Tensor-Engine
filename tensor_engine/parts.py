@@ -132,7 +132,7 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
                            "scale.", at=tuple(dict.fromkeys(s.param for s in unchecked)),
                            reasons=tuple(f"{s.param}: {s.reason}" for s in unchecked))
         _state(steps, statement, [s.param for s in unchecked])
-    free = [slices.parts[name].param for name, grad in _gradients_by_slice(d, slices, None).items() if grad is None]
+    free = [slices.parts[name].param for name, grad in _gradients_by_slice(d, slices, None, steps).items() if grad is None]
     if free := [name for name in free if name in steps_of]:
         _state(steps, GRADIENT_FREE_SLICE, free)
     shared = [s.param for s in trained if steps_of[s.param].row_blocks is RowBlocks.EQUAL] + [
@@ -233,11 +233,11 @@ def _state(steps: RowBlockSteps, statement: Stated, params: list[str]) -> None:
         steps.param_stated[name] = tuple(dict.fromkeys(steps.param_stated.get(name, ()) + (statement,)))
 
 
-def _gradients_by_slice(d, slices: Slices, gradient_scale: GradientScale | None) -> dict[str, Mono | None]:
+def _gradients_by_slice(d, slices: Slices, gradient_scale: GradientScale | None, steps) -> dict[str, Mono | None]:
     """Each slice's gradient at ``d``'s point on the split graph (at ``gradient_scale`` if given); None where it is
     identically zero (no gradient reaches it). Refused (`solve.Unsettled`) where the split graph's evaluation does not
     settle."""
-    return {} if slices.graph is None else _by_slice(d, slices, _split_evaluation(d, slices, gradient_scale))
+    return {} if slices.graph is None else _by_slice(steps, slices, _split_evaluation(d, slices, gradient_scale))
 
 
 def _split_evaluation(d, slices: Slices, gradient_scale: GradientScale | None) -> solve.Derivation:
@@ -246,13 +246,17 @@ def _split_evaluation(d, slices: Slices, gradient_scale: GradientScale | None) -
                                 gradient_scale)
 
 
-def _by_slice(d, slices: Slices, at: solve.Derivation, owners=None) -> dict[str, Mono | None]:
+def _by_slice(steps, slices: Slices, at: solve.Derivation, owners=None) -> dict[str, Mono | None]:
     """Each slice's gradient in ``at``; None where no gradient reaches it."""
-    return {name: r.grad if (r := solve.parameter_read(d, at, name, part.param)) is not None else None
-            for name, part in slices.parts.items() if owners is None or part.param in owners}
+    support = {}
+    result = {name: r.grad if (r := solve.parameter_read(support, at, name, part.param)) is not None else None
+              for name, part in slices.parts.items() if owners is None or part.param in owners}
+    for owner, failures in support.items():
+        steps.issues.extend(NotDerived(v.issue, (owner,)) for v in failures)
+    return result
 
 
-def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slices | None = None, *, owners=None):
+def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slices | None = None, *, owners=None, support=None):
     """Each sliced parameter's slices' gradient readings on the split graph (at ``gradient_scale`` if given): each
     slice's representative layer's then each differing earliest one's (`solve.ParamResult.layer_grads`), none where no
     gradient reaches it; ``regimes(params)``: the backward regimes the slices of ``params`` rest on
@@ -264,7 +268,7 @@ def slice_gradients(d, gradient_scale: GradientScale | None = None, slices: Slic
     found: dict[str, list[tuple]] = {}
     for name, part in slices.parts.items():
         if part.param in d.params and (owners is None or part.param in owners):
-            r = solve.parameter_read(d, evaluated, name, part.param)
+            r = solve.parameter_read(support, evaluated, name, part.param)
             layers = () if r is None or r.grad is None else r.layer_grads or (r.grad,)
             found.setdefault(part.param, []).append(layers)
     weak = {name for name in slices.parts if name in evaluated.unattained_grads[0]}
@@ -278,7 +282,7 @@ def _split_regimes(slices: Slices, evaluated: solve.Derivation, params) -> ReadR
                                evaluated.assumptions.gradient_scale, [n for n in owner if owner[n] in params], owner)
 
 
-def slice_steps(d, optimizer, slices: Slices | None = None, owners=None) -> dict[str, list]:
+def slice_steps(d, optimizer, slices: Slices | None = None, owners=None, support=None) -> dict[str, list]:
     """Each sliced parameter's slices' gradients at every step of the undamped onset recurrence on the split graph
     (`onset.orders`, both brackets), as `solve.EpsReading`s (``upper``: an upper reading, or the slice's gradient only
     an upper bound in the split evaluation), a step before a slice's onset left out. Refused
@@ -295,7 +299,7 @@ def slice_steps(d, optimizer, slices: Slices | None = None, owners=None) -> dict
     found: dict[str, list] = {}
     for name, part in slices.parts.items():
         if part.param in d.params and (owners is None or part.param in owners):
-            solve.parameter_read(d, at, name, part.param)
+            solve.parameter_read(support, at, name, part.param)
             weak = name in at.unattained_grads[0]
             found.setdefault(part.param, []).extend(
                 solve.EpsReading(step[name], step=k, bracket=bracket, slice=part.reader,
@@ -325,8 +329,8 @@ def _slice_gradients(d, optimizer, slices: Slices, coupled: set[str], steps: Row
         regimes = _split_regimes(slices, evaluated, params)
         steps.stated = regimes.added_to(steps.stated)
         steps.param_stated = regimes.merged(steps.param_stated)
-    at = _by_slice(d, slices, readings[0][0], coupled)
-    at_init = _by_slice(d, slices, readings[1][0], peaked) if len(readings) > 1 else None
+    at = _by_slice(steps, slices, readings[0][0], coupled)
+    at_init = _by_slice(steps, slices, readings[1][0], peaked) if len(readings) > 1 else None
     roots = {s.param: d.graph.ops[s.uses[0]].output for s in slices.found if s.param in coupled}
     blocks: dict[str, dict[str, tuple[Mono, Mono]]] = {}
     for name, part in slices.parts.items():

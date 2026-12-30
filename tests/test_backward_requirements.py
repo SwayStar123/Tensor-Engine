@@ -547,10 +547,17 @@ def test_a_retained_linear_deviation_checks_the_substituted_operand(monkeypatch)
     _guard_identity(monkeypatch, out.producer, r.Require(r.ONE_, "not shrinking", bound=r.Input(0)))
     assert copies.linear_in(out.producer, "m") == {0}
     a = solve.resolve_assumptions(graph, Assumptions())
-    ctx, *_ = solve._sweep(graph, {"b": solve.ParamScales(Mono.of(width=-1), None, None)}, a, {})
+    ctx, fwd, change, _ = solve._sweep(graph, {"b": solve.ParamScales(Mono.of(width=-1), None, None)}, a, {})
     assert ctx.deviations[out, "m"] == Mono.of(width=-1)
-    assert any(v.tensor == "prod" and v.quantity == "delta" and "not shrinking" in v.issue
-               for v in ctx.violations)
+    failure = next(v for v in ctx.violations if v.tensor == "prod" and "not shrinking" in v.issue)
+    assert failure.quantity == "delta" and failure.forward_domain
+    ordinary = replace(failure, forward_domain=False)
+    token = solve._PROBE.set(({}, 1))
+    try:
+        for ctx.violations in ([ordinary, failure], [failure, ordinary]):
+            assert ("delta", "prod") in solve._rows(ctx, fwd, change).invalid
+    finally:
+        solve._PROBE.reset(token)
 
 
 def test_channel_specific_domain_survives_cold_warm_and_unchecked_replay(monkeypatch):
@@ -566,11 +573,17 @@ def test_channel_specific_domain_survives_cold_warm_and_unchecked_replay(monkeyp
     a = Assumptions()
     growing = Mono.of(width=1)
 
+    runs = []
+
+    def compute(*args):
+        runs.append(None)
+        return solve._delta_terms(*args)
+
     def read(checking, scale=growing):
         ctx = solve._EvalContext(graph, a, {})
         ctx.checking = checking
         with ctx.rule(op, "delta"):
-            values = rule_memo.delta_terms(solve._delta_terms, op, [scale], change, None, None, ctx)
+            values = rule_memo.delta_terms(compute, op, [scale], change, None, None, ctx)
         assert values[Channel.LOCAL] == [Mono()]
         return ctx.violations
 
@@ -581,6 +594,7 @@ def test_channel_specific_domain_survives_cold_warm_and_unchecked_replay(monkeyp
     with rule_memo.scope():
         cold = read(True)
         assert read(True) == cold
+    assert len(runs) == 3   # two distinct fills in the first scope, one in the second
     assert cold == warm and len(cold) == 1
     assert cold[0].excess == growing and "local input" in cold[0].issue
 
@@ -617,7 +631,43 @@ def test_slice_and_layer_failures_follow_the_slice_owner(monkeypatch):
         return replace(evaluated, unsound={("param", "W_ab@a"): (failure,)})
 
     monkeypatch.setattr(parts, "_split_evaluation", invalid)
-    layers, *_ = parts.slice_gradients(d, GradientScale.INIT, split)
-    assert any(len(row) == 2 for row in layers["W_ab"])
-    rules = parameterize(d, ADAM)
+    # Sizing, not an earlier diagnostic call, must transfer the failure to the owner's rule.
+    fresh = replace(d, eps_sized=None)
+    rules = parameterize(fresh, ADAM)
     assert failure.issue in rules["W_ab"].refused and not rules["W_in"].refused
+    with pytest.raises(solve.InvalidState, match="invalid split layer"):
+        parts.slice_gradients(d, GradientScale.INIT, split)
+    readings, sizes = solve.executed_eps_readings(d, ADAM, ["W_ab", "W_in"], {"W_ab"})
+    assert not readings["W_ab"] and sizes["W_ab"] is None and readings["W_in"]
+    assert not parameterize(d, ADAM)["W_ab"].refused
+
+def test_an_invalid_empty_input_change_is_not_independence(monkeypatch):
+    from tensor_engine import provenance, rulelang as r
+
+    graph = Graph()
+    d = graph.dim("d", width=1, base_size=8)
+    x = graph.input("x", d, encoding="dense")
+    guarded = graph.act(x, "identity", "checked")
+    for value, name in ((guarded, "a"), (x, "b")):
+        graph.loss(graph.linear(value, graph.dim("out_" + name, base_size=4), name), MSE)
+    clean = derive_for(graph, SGD)
+    _guard_identity(monkeypatch, guarded.producer,
+                    r.Require(r.ONE_, "invalid empty", bound=r.Sub(r.ONE_, r.Var("output_size"))))
+    by = {part.use: part for part in provenance.built_parts(clean)}
+    assert by["a"].change is None and by["a"].share == Mono() and "invalid empty" in by["a"].capped
+    assert by["b"].change is None and by["b"].capped is None
+
+
+def test_the_seed_port_follows_the_contracted_value(monkeypatch):
+    from tensor_engine import provenance
+    from tensor_engine.defn import structure
+
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    x, y = (graph.input(name, d, encoding="dense") for name in "xy")
+    op = graph.linear(x, graph.dim("out"), "weight").producer
+    use = structure.use(op)
+    # The same contracted value supplied after an auxiliary input instead of before it.
+    permuted = replace(op, inputs=(y, x))
+    monkeypatch.setattr(structure, "use", lambda op: replace(use, source=replace(use.source, index=1)))
+    assert provenance._contract_input(permuted) == (1, x)

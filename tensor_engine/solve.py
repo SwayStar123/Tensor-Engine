@@ -333,7 +333,7 @@ class ParamResult:
     # The gradient lower bound without each conditional index-read premise, where weaker.
     eps_support: tuple[tuple[Stated, Scale | None], ...] = ()
     # Dependencies of the rendered coefficient beyond the primary parameter gradient (other scale or slice).
-    coefficient_failures: tuple[Violation, ...] = ()
+    eps_failures: tuple[Violation, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -347,7 +347,7 @@ class Violation:
     issue: str
     excess: Mono
     rule: bool = True
-    forward_domain: bool = field(default=False, compare=False)  # forward effect consumed by another rule
+    forward_domain: bool = False   # delta row from a forward effect, rather than a change cap
 
     def dependency(self):
         """For backwards requirements, use the op's own operand dependencies, not a joined cotangent.
@@ -935,6 +935,12 @@ def _proof(expr: Affine) -> bool:
 def rule_forward(op: Op, xs: list, p, ctx, phase: str = "forward") -> list:
     """`rules.forward`, logged under ``phase`` where ``ctx`` is an LP context and a `row_log` is live."""
     log = _row_log.get()
+    if isinstance(ctx, _EvalContext):
+        outer, ctx.in_domain = ctx.in_domain, True
+        try:
+            return rules.forward(op, xs, p, ctx)
+        finally:
+            ctx.in_domain = outer
     if log is None or not isinstance(ctx, _LPContext):
         return rules.forward(op, xs, p, ctx)
     return log.called(ctx, op, phase, (xs, None, p), lambda: rules.forward(op, xs, p, ctx), "forward")
@@ -4165,7 +4171,7 @@ class EpsReading(NamedTuple):
 
 
 def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
-                          scale: GradientScale, rows: Collection[str] | None = None):
+                          scale: GradientScale, rows: Collection[str] | None = None, support=None):
     """Each of ``names``' readings (`EpsReading`): both gradient scales' (``other`` read at ``scale``); where eps is per
     entry (not `WHOLE_MATRIX_EPS`, or ``rows``: the parameters per entry as executed) each row slice's at both scales
     and at each step of the split graph's recurrence (`parts.slice_steps`); each step of the undamped onset recurrence
@@ -4178,9 +4184,9 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
         run = orders(d, optimizer, damping=False)
         per_row = {n for n in names if (optimizer.transform_for(d.params[n].param, d.params[n].geometry).row_blocks
                                         not in WHOLE_MATRIX_EPS if rows is None else n in rows)}
-        sliced, sliced_regimes, sliced_weak = zip(*(parts.slice_gradients(d, s, owners=per_row)
+        sliced, sliced_regimes, sliced_weak = zip(*(parts.slice_gradients(d, s, owners=per_row, support=support)
                                                     for s in (d.assumptions.gradient_scale, scale)))
-        stepped = parts.slice_steps(d, optimizer, None, per_row)
+        stepped = parts.slice_steps(d, optimizer, None, per_row, support)
     except DerivationError:
         return None
     if not run.bracketed:      # a bracket refused or cut: its readings are not all read
@@ -4193,7 +4199,8 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
     for name in names:
         r = d.params[name]
         # the other gradient scale's reading too: a state at no one time (an extra reading only lowers eps)
-        alternate = parameter_read(d, other, name)
+        r = parameter_read(support, d, name)
+        alternate = parameter_read(support, other, name)
         readings = [EpsReading(r.grad, scales[0]),
                     EpsReading(alternate.grad if alternate is not None else None, scales[1])]
         # a block parameter's layers' readings, the earliest one's too (`earliest_layer`): its attainment not refined
@@ -4236,27 +4243,26 @@ def labelled_eps_readings(d: Derivation, optimizer, names: list[str], other: Der
     return found, by_slice, per_entry_names, sliced_regimes
 
 
-def parameter_read(d: Derivation, at: Derivation, name: str, owner: str | None = None) -> ParamResult | None:
-    """Read a parameter (including its layer readings), charging its support to the coefficient that uses it."""
-    result = at.params.get(name)
-    target = d.params.get(name if owner is None else owner)
-    if target is not None:
-        failures = at.unsound.get(("param", name), ())
-        if failures:
-            target.coefficient_failures = _union(target.coefficient_failures, failures)
-    return result
+def parameter_read(support: dict | None, at: Derivation, name: str, owner: str | None = None) -> ParamResult | None:
+    """Read the whole parameter row (including layers). Charge the caller's local support or refuse."""
+    if failures := at.unsound.get(("param", name)):
+        if support is None:
+            raise InvalidState(f"unsupported gradient of {name}: {failures[0].issue}")
+        key = name if owner is None else owner
+        support[key] = _union(support.get(key, ()), failures)
+    return at.params.get(name)
 
 
-def training_gradient(d: Derivation, other: Derivation | DerivationError, name: str) -> Scale | None:
+def training_gradient(d: Derivation, other: Derivation | DerivationError, name: str, support=None) -> Scale | None:
     """``name``'s training-scale gradient, which a falling step is sized by and its eps defaults to (`onset._eps_at`):
     ``d``'s, or ``other``'s where ``d`` reads the init scale (None where that evaluation was refused)."""
     at = d if d.assumptions.gradient_scale is GradientScale.TRAINING else other
-    r = None if isinstance(at, DerivationError) else parameter_read(d, at, name)
+    r = None if isinstance(at, DerivationError) else parameter_read(support, at, name)
     return None if r is None else r.grad
 
 
 def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation | DerivationError,
-                 scale: GradientScale, rows: Collection[str] | None = None
+                 scale: GradientScale, rows: Collection[str] | None = None, support=None
                  ) -> tuple[dict[str, Mono | Envelope | None], ReadRegimes, dict[str, list[EpsReading]]] | None:
     """Each of ``names``' eps size: the smallest gradient of every reading of its run (`labelled_eps_readings`), so it
     damps no step; a falling step's, its sizing gradient (`training_gradient`), even where a reading sits below it
@@ -4264,7 +4270,7 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
     regimes those readings rest on, by parameter: ``other``'s, and a per-entry eps's split evaluations' at both scales
     (the split recurrence reads those two), and the readings themselves. None where a reading is refused or not
     settled."""
-    read = labelled_eps_readings(d, optimizer, names, other, scale, rows)
+    read = labelled_eps_readings(d, optimizer, names, other, scale, rows, support)
     if read is None:
         return None
     found, by_slice, per_entry, sliced_regimes = read
@@ -4275,7 +4281,7 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
         if any(g is None for g in readings) or (name in per_entry and _column_blocks_unread(d, other, name)):
             sizes[name] = None          # a zero or unplaced gradient, or column blocks unread: no size derived
         elif optimizer.noise_powers(r.param, r.geometry)[0] < 0:   # eps caps a falling step at its sizing gradient
-            sizes[name] = r.eps_gradient or training_gradient(d, other, name)   # None: neither derived
+            sizes[name] = r.eps_gradient or training_gradient(d, other, name, support)   # None: neither derived
         else:       # an envelope where readings cross: `Transform.eps`, the rules, their export and range read one
             sizes[name] = mono_min(readings)
     regimes = backward_regimes_at(d.graph, other.assumptions, other.scales, scale, names).merged({})
@@ -4293,8 +4299,14 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
 def executed_eps_readings(d: Derivation, optimizer, names: list[str], rows: Collection[str]):
     """``names``' `EpsReading`s and eps sizes, as `size_eps` reads them but per entry exactly where ``rows`` (as
     executed: `validate`'s damped rows); None where refused."""
-    read = eps_readings(d, optimizer, names, _at_other_scale(d), _other_scale(d), rows)
-    return None if read is None else (read[2], read[0])
+    support = {}
+    read = eps_readings(d, optimizer, names, _at_other_scale(d), _other_scale(d), rows, support)
+    if read is None:
+        return None
+    sizes, _, readings = read
+    for name in support:
+        readings[name], sizes[name] = [], None
+    return readings, sizes
 
 
 def _other_scale(d: Derivation) -> GradientScale:
@@ -4307,16 +4319,20 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     damped recurrence those change, or with a reading below its size (a falling step's) or one not certified attained
     (`EpsReading.upper`: its true gradient may sit below the size), so the allowlist states the rest exactly."""
     d.eps_sized = optimizer
+    mandatory = {}
     for name in names:      # a falling step's size needs no reading: the recurrence and execution read it (`_eps_at`)
         r = d.params[name]
         if optimizer.noise_powers(r.param, r.geometry)[0] < 0 and r.eps_gradient is None:
-            r.eps_gradient = training_gradient(d, other, name)
+            r.eps_gradient = training_gradient(d, other, name, mandatory)
+            r.eps_failures = mandatory.get(name, ())
             if r.eps_gradient is None:
                 why = f"{name}: its falling step's eps has no training-scale gradient to be sized at"
                 d.unsettled += (why,)
                 d.eps_unsettled += (why,)
                 d.issues = [*d.issues, why]     # a copy's own (`eps_sized_for`)
-    read = eps_readings(d, optimizer, names, other, _other_scale(d)) if names else ({}, ReadRegimes({}), {})
+    support = {}
+    read = eps_readings(d, optimizer, names, other, _other_scale(d), support=support) if names else (
+        {}, ReadRegimes({}), {})
     if read is None:
         return names
     sizes, regimes, readings = read
@@ -4327,6 +4343,7 @@ def size_eps(d: Derivation, optimizer, names: list[str], other: Derivation | Der
     for name, size in sizes.items():
         if size is not None:
             d.params[name].eps_gradient = size
+            d.params[name].eps_failures = _union(mandatory.get(name, ()), support.get(name, ()))
             premises = tuple(p for at in (d, other) if name in at.params for p, bound in at.params[name].eps_support
                              if bound is None or above_somewhere(size, bound))
             if premises:
@@ -4417,7 +4434,7 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
     if d.eps_sized == optimizer:
         return d
     out = copy.copy(d)
-    out.params = {name: replace(r, eps_gradient=None) for name, r in d.params.items()}
+    out.params = {name: replace(r, eps_gradient=None, eps_failures=()) for name, r in d.params.items()}
     out.param_stated = d.param_stated.copy()
     out.unsettled = tuple(u for u in d.unsettled if u not in d.eps_unsettled)
     out.issues = [i for i in d.issues if not (isinstance(i, str) and i in d.eps_unsettled)]
@@ -4613,7 +4630,11 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
         for name, r in d.params.items():
             if r.mu is None or r.grad is None or not optimizer.sized_by_peak(r.param, r.geometry):
                 continue
-            alternate = parameter_read(d, trained, name)
+            support = {}
+            alternate = parameter_read(support, trained, name)
+            if name in support:
+                d.issues.extend(NotDerived(v.issue, (name,)) for v in support[name])
+                continue
             grown = alternate.grad if alternate is not None else None
             stated = not trained.settled or grown is None or above_somewhere(grown, r.grad) or name in premised
             if stated:
@@ -7919,7 +7940,8 @@ class _EvalContext(_Channels):
                     self.failed_checks.add((check, quantity))
             self.issues.append(issue)
             if (row := self.reading or at) is not None:
-                self.violations.append(Violation(*row, issue, expr - bound, self.reading is not None, self.in_domain))
+                self.violations.append(Violation(*row, issue, expr - bound, self.reading is not None,
+                                                 self.in_domain and row[1] == "delta"))
 
     @contextmanager
     def rule(self, op: Op, quantity: str, kept_as: str | None = None):
