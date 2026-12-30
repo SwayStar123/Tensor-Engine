@@ -89,16 +89,30 @@ def _reply(wire):
     return core.ask("copies " + wire)
 
 
+def placed(layout, rank):
+    """Original storage coordinates of the executed axes, also after dropping singleton positions."""
+    from ..exponents import ONE
+    from ..graph import Dim
+
+    if layout is None:
+        return None
+    if len(layout) == rank:
+        return tuple(range(rank))
+    kept = tuple(i for i, e in enumerate(layout) if isinstance(e, (Dim, str)) or e not in (1, ONE))
+    return kept if len(kept) == rank else None
+
+
 @dependent
 def slots(x, labels):
     """Logical feature slots, plus physical axes where each label binds a single axis."""
     if any(l.sort == term.STORAGE for l in labels):
         return {}
     result = {l: j for j, l in enumerate(feature_labels(x, labels))}
-    placement = term.placement(x)
-    if (placement is not None and len(placement) == len(labels) and term.UNPLACED not in labels
-            and all(l.width in (None, 1) for l in labels)):
-        result.update((l, len(x.dims) + j) for j, l in enumerate(labels) if l.sort != term.FEATURE)
+    layout = x.physical_layout or term.placement(x)
+    kept = placed(layout, len(labels))
+    if (kept is not None and term.UNPLACED not in labels and all(l.width in (None, 1) for l in labels)
+            and (len(layout) == len(labels) or all(l.width == 1 for l in labels if l.sort == term.POSITION))):
+        result.update((l, len(x.dims) + j) for l, j in zip(labels, kept) if l.sort != term.FEATURE)
     return result
 
 

@@ -27,8 +27,18 @@ def _example(model):
 
 
 def _backward(model):
-    logits = model(*_example(model)).flatten(0, -2)
-    nn.functional.cross_entropy(logits, torch.zeros(len(logits), dtype=torch.long)).backward()
+    _loss(model(*_example(model))).backward()
+
+
+def _loss(output):
+    logits = output.flatten(0, -2)
+    return nn.functional.cross_entropy(logits, torch.zeros(len(logits), dtype=torch.long))
+
+
+def _head_live(x):
+    head = nn.Linear(x.shape[-1], 3, bias=False)
+    _loss(head(x)).backward()
+    return bool(head.weight.grad.count_nonzero())
 
 
 def _expand(x, n):
@@ -78,10 +88,7 @@ def test_gather_along_positions(ids, live):
     data, = _example(None)
     centred = nn.LayerNorm(3, elementwise_affine=False)(data[:, ids].transpose(1, 2))
     assert bool(centred.count_nonzero()) == live
-    head = nn.Linear(4, 3, bias=False)
-    logits = head(centred.transpose(1, 2)).flatten(0, -2)
-    nn.functional.cross_entropy(logits, torch.zeros(len(logits), dtype=torch.long)).backward()
-    assert bool(head.weight.grad.count_nonzero()) == live
+    assert _head_live(centred.transpose(1, 2)) == live
     assert onset(graph, strict=False).update == {"head": 1 if live else None}
 
 
@@ -184,6 +191,7 @@ def test_gather_on_both_axes_of_a_position_run(ids, live, rms):
         u = nn.functional.rms_norm(u, (2, 3), eps=1 / 16)
     centred = nn.functional.layer_norm(u, (2, 3))
     assert bool(centred.count_nonzero()) == live
+    assert _head_live(centred.permute(0, 2, 3, 1)) == live
     result = onset(g, strict=False)
     assert result.nonzero["h"] == (0 if live else None)
     assert result.update == {"head": 1 if live else None}
@@ -219,4 +227,22 @@ def test_a_group_can_fix_the_only_varying_coordinate(groups, live):
     data = torch.arange(8.).reshape(2, 4, 1).expand(2, 4, 8)
     centred = nn.functional.group_norm(data, groups)
     assert bool(centred.count_nonzero()) == live
+    assert onset(g, strict=False).update == {"head": 1 if live else None}
+
+
+@pytest.mark.parametrize("ids,live", [([0, 1, 2], True), ([1, 1, 1], False)])
+def test_dropped_singleton_does_not_name_the_retained_position(ids, live):
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", 2, 3, d)
+    a = g.slice(x, (d,), "a", position_index=(1, [0]))
+    b = g.slice(a, (d,), "b", position_index=(2, ids))
+    axes = Reduction.of(g, (Count(g.counts.seq, 3),), "h", ((1,), 3))
+    h = g.norm(b, "h", gain=False, over=axes, kind="layer")
+    g.loss(g.linear(h, g.dim("out"), "head"), CROSS_ENTROPY)
+    data = torch.arange(48.).reshape(2, 2, 3, 4)
+    selected = data[:, [0]][:, :, ids].squeeze(1)
+    centred = nn.functional.layer_norm(selected.transpose(1, 2), (3,))
+    assert _head_live(centred.transpose(1, 2)) == live
     assert onset(g, strict=False).update == {"head": 1 if live else None}

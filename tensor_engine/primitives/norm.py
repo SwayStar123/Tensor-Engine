@@ -135,7 +135,7 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
             rank = len(x.dims) + 2
         elif rank is None:
             rank = len(layout)
-        elif not _fits(layout, rank):
+        elif copy.placed(layout, rank) is None:
             # a layout recorded before a metadata-only unsqueeze: its one position run absorbs the extra axes
             if rank <= len(layout) or sum(lab.sort == term.POSITION and lab.dim is None
                                           for lab in term.laid_out(x, features)) != 1:
@@ -146,11 +146,13 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     batch = next((e.scale for e in reduction.extents if isinstance(e, Count) and e.expr == "batch"), None)
     b = term.Label("b", term.BATCH, count=batch)
 
+    kept = copy.placed(layout, rank)
+
     def position(k: int) -> "term.Label":
         # Never fuse separately indexed positions. A recorded count also witnesses nonempty support.
-        fixed = layout is not None and len(layout) == rank and type(layout[k]) is int
+        extent = layout[kept[k]] if kept is not None else None
         return term.Label(f"p{k}", term.POSITION, count=scales.get(k), width=1,
-                          extent=layout[k] if fixed else "infer")
+                          extent=extent if type(extent) is int else "infer")
 
     order = entries = _entries(x, reduction, channel, name, features, b, position, rank, axes)
     if reduction.axes is None:
@@ -178,12 +180,6 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     return order, tuple(over), entries
 
 
-def _fits(layout: tuple, rank: int) -> bool:
-    """Whether a tensor of ``rank`` axes is the layout's, or without all its size-1 entries (the default sequence
-    count among them, which a module's tensor drops)."""
-    return len(layout) - rank in (0, sum(not isinstance(e, (Dim, str)) and e in (1, ONE) for e in layout))
-
-
 def _entries(x, reduction, channel: int | None, name: str, features, b, position, rank: int, axes: tuple) -> tuple:
     """One label per executed axis: the recorded layout's (without its size-1 entries, the default sequence count
     among them, where a module's tensor drops them and its rank is shorter), else the engine's (batch, positions,
@@ -191,11 +187,10 @@ def _entries(x, reduction, channel: int | None, name: str, features, b, position
     the named axes leave the batch or the features' placement undetermined."""
     layout = x.physical_layout
     if layout is not None:
-        if not _fits(layout, rank):
+        kept = copy.placed(layout, rank)
+        if kept is None:
             raise ValueError(f"{name}: the layout {layout} does not place the {rank} executed axes")
-        kept = layout if len(layout) == rank else tuple(
-            e for e in layout if isinstance(e, (Dim, str)) or e not in (1, ONE))
-        return term.laid_out(x, features, b, axis=position, layout=kept)
+        return term.laid_out(x, features, b, axis=position, layout=tuple(layout[k] for k in kept))
     if reduction.axes is None:
         return (b, position(1), *features)
     at = {}
@@ -231,17 +226,17 @@ def _shift(x, xs, reduction, entries):
     """Only coordinates that can change within one executed statistic need a copy proof."""
     from ..index_maps import at_least
 
-    slots = copy.slots(x, xs.labels)
+    slots = copy.slots(x, entries)
     split = reduction.split(len(entries))
     axes, parts = set(), set()
     for a in reduction.executed(len(entries)):
         lab = entries[a]
-        k = slots[lab] if lab.sort == term.FEATURE else len(x.dims) + a
+        k = slots.get(lab)
+        if k is None:
+            # No placement binds this coordinate. Never borrow another slot's certificate.
+            return term.JetShift(xs.index, frozenset())
         grouped = split is not None and split[0] == a
-        n = lab.dim.extent if lab.sort == term.FEATURE else None
-        if n is None and x.physical_layout is not None and len(x.physical_layout) == len(entries):
-            size = x.physical_layout[a]
-            n = size if type(size) is int else None
+        n = lab.dim.extent if lab.sort == term.FEATURE else lab.extent if type(lab.extent) is int else None
         # Legal partitions are nonempty: groups >= extent fixes the coordinate within each fibre.
         if n is not None and at_least(reduction.groups if grouped else 1, n):
             continue
