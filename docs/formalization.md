@@ -2182,8 +2182,13 @@ Lean itself, which is noncomputable over ℝ).
   mean power, plus entry expectations. `Net.mul_backward_rule` bounds both generated readings on
   ray-rescaled rows; attainment iff the factors are nonzero at a common limit point. `SwiGLU.trained_both`
   attains both with unit input and unit output cotangent, not a trained residual stream.
-- [ ] Traced Adam products: first prove the bound graph compiles to these executed rows in the checked
-  gauge, and joint support for moving gate inputs and cotangents. GIA is not discharged.
+- Proved in Lean (no credit change): `Core.AdamCompile` lowers fixed-batch, constant, no-decay Adam
+  plans to WF, Poly nets. `Plan.train_eq` and `trained_eq` simulate the tiled rows and both histories;
+  `Plan.Gate.vjp`, `readings`, `edge_limit` identify both valued product edges, generated powers and
+  the trained energy limit. Head ports need a local `Plan.Library`; standalone compilation refuses them.
+- [ ] Traced Adam products: first bind the real trajectory (the emitted sx lacks data and optimizer
+  constants), link the local kernels and prove `Plan.Realizes` for the trainer in tile gauge. Joint
+  support for moving gate inputs and cotangents is separate; GIA is not discharged.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1
   `transformer_adam_limit` (existential; the constants are the IR's frozen-ideal TP limit by
   `transformer_adam_limit_program`): the upper side for the init, lr, residual and score factors, with ε > 0 a

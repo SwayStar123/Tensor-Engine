@@ -117,6 +117,7 @@ def checkGroup (c : Cert) (g : GOp) (op : Op) : Except String Unit := do
     return
   let some q := g.param | throw "missing parameter"
   if !g.trainable || g.mapped || str g.fields "execTranspose" != "0" ||
+      ["detached", "depthTied", "ball", "groups"].any (Rules.Protocol.bool g.fields) ||
       str g.fields "law" != (if op == .rms then "const" else "gaussian") then throw "parameter law or view"
   let key := str g.fields "pname"
   if c.xfOf key != some .elementwise ||
@@ -124,7 +125,6 @@ def checkGroup (c : Cert) (g : GOp) (op : Op) : Except String Unit := do
         false, false, false⟩ then throw "not a direct Adam reading"
   let some j := varOf c "sigma" q | throw "missing init power"
   let some u := varOf c "mu" q | throw "missing update power"
-  if j ≥ c.lp.point.length || u ≥ c.lp.point.length then throw "incomplete point"
   let a := c.lp.at j
   let h : Rat := if op == .linear then 1/2 else 0
   let r : Rat := if op == .readout then 1 else h
@@ -167,13 +167,19 @@ structure Site extends Block where
     The extra read on attend is metadata, not a third operand of vt. -/
 def graph (c : Cert) : Except String (Array Site) := do
   if !c.streams.isEmpty || Netsor.sharedParam c then throw "stream feedback or shared parameter"
+  if c.lp.point.length != c.vars.size then throw "incomplete point"
   let mut sites : Array Site := #[]
+  let mut tokens : Option String := none
   for g in c.ops do
     let err := atOp sites.size g
     let b ← (block c g).mapError err
     if sites.any (·.g.out == g.out) then throw (err "two producers")
     let mut ps := []
-    if b.op != .lookup then
+    if b.op == .lookup then
+      let [t] := g.ins | throw (err "expected a single lookup input")
+      if produced c t || tokens.any (· != t) then throw (err "expected one external token stream")
+      tokens := some t
+    else
       for (name, x) in g.ins.zip b.xs do
         let some j := sites.findIdx? (·.g.out == name) | throw (err s!"unknown input {name}")
         unless sites[j]?.any (fun site => site.y == x && site.op != .readout) do throw (err s!"shape of {name}")
@@ -183,24 +189,26 @@ def graph (c : Cert) : Except String (Array Site) := do
   return sites
 
 /-- Additional fields are tokens *on the bound lines*, not ambient defaults.
-    adRun=adam:<β₁>:<β₂>:<last step>:<input ids csv>:<CE targets csv>.
-    One fixed sequence, token-mean CE, constant rates, outside-root eps,
+    adRun=adam:<β₁>:<β₂>:<last step>:<seq>:<input ids csv>:<CE targets csv>.
+    Fixed batch-major sequences, token-mean CE, constant rates, outside-root eps,
     bias correction and zero decay. No schedule/decay inferred from sx. -/
 structure Run where
   b1 : Rat
   b2 : Rat
   steps : Nat
+  seq : Nat
   ids : Array Nat
   targets : Array Nat
 deriving Repr
 
 def trajectory (c : Cert) : Except String Run := do
   if str c.assume "gs" != "training" then throw "not the training gradient scale"
-  let ["adam", a, b, t, x, y] := (str c.assume "adRun").splitOn ":" |
-    throw "missing or unsupported bound adRun (Adam betas, horizon and fixed input/target sequence)"
-  let r : Run := ⟨← rat a, ← rat b, ← nat t, (← nats x).toArray, (← nats y).toArray⟩
+  if (c.assume.filter (·.1 == "adRun")).length > 1 then throw "duplicate adRun"
+  let ["adam", a, b, t, s, x, y] := (str c.assume "adRun").splitOn ":" |
+    throw "missing or unsupported bound adRun (Adam betas, horizon, sequence length and fixed input/target batch)"
+  let r : Run := ⟨← rat a, ← rat b, ← nat t, ← nat s, (← nats x).toArray, (← nats y).toArray⟩
   unless 0 ≤ r.b1 && r.b1 < 1 && 0 < r.b2 && r.b2 < 1 && r.steps > 0 &&
-      r.ids.size > 0 && r.ids.size == r.targets.size do throw "Adam domain or sequence"
+      r.seq > 0 && r.ids.size > 0 && r.ids.size % r.seq == 0 && r.ids.size == r.targets.size do throw "Adam domain or sequence"
   return r
 
 /-- adGroup=<forward constant>:<lr>:<eps>, all in the normalized gauge.
@@ -216,6 +224,12 @@ structure Layer extends Site where
   floor : Rat
 
 def bindSite (r : Run) (s : Site) : Except String Layer := do
+  for field in ["adGroup","adFloor"] do
+    if (s.g.fields.filter (·.1 == field)).length > 1 then throw s!"duplicate {field}"
+  if [Op.lookup,.linear,.readout].contains s.op then
+    if str s.g.fields "tokenPowers" != "1" ||
+        (str s.g.fields "tokenCount").toNat? != some r.ids.size then
+      throw "matrix token count must match the fixed batch"
   let mut p : Group := ⟨1,0,1⟩
   if s.g.param.isSome then
     let [a,b,e] := (str s.g.fields "adGroup").splitOn ":" | throw "missing adGroup"

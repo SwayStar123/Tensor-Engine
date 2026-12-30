@@ -1,6 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
-import TensorEngine.Proofs.Core.AdamCompileGate
+import TensorEngine.Proofs.Core.AdamCompileSound
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.Alternative
 import TensorEngine.Proofs.Core.AxisImage
@@ -70,6 +70,10 @@ import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms AdamCompile.compile_sound
+#print axioms AdamCompile.Plan.realizes_execution
+#print axioms AdamCompile.Plan.Realizes.simulate
+#print axioms AdamCompile.Plan.Realizes.trained
 #print axioms AdamCompile.Closed.regular
 #print axioms AdamCompile.Plan.wf
 #print axioms AdamCompile.Plan.poly

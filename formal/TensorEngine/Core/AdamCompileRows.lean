@@ -23,14 +23,14 @@ abbrev Key := Fin p.layers.size
 abbrev Pos := Fin p.run.ids.size
 
 def layer (i : p.Key) := p.layers[i]
-def width (i : p.Key) := (p.layer i).y.channels p.run.ids.size
+def width (i : p.Key) := (p.layer i).y.channels p.run.seq
 def fan (i : p.Key) (second : Bool := false) : Nat :=
-  (((p.layer i).xs[second.toNat]?).map (Shape.channels p.run.ids.size)).getD 0
+  (((p.layer i).xs[second.toNat]?).map (Shape.channels p.run.seq)).getD 0
 
 /-- Common padded address space; all contractions are restricted to the
     actual fan. Fixed columns (including vocabulary) are not growing axes. -/
 def cap : Nat := p.layers.foldl (fun m l =>
-  (l.y :: l.xs).foldl (fun k s => max k (s.channels p.run.ids.size)) m) 0 + 1
+  (l.y :: l.xs).foldl (fun k s => max k (s.channels p.run.seq)) m) 0 + 1
 
 abbrev Col := Fin p.cap
 abbrev Tile := p.Key × p.Col × p.Col

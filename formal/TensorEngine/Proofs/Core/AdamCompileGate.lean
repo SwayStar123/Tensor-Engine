@@ -20,23 +20,23 @@ private lemma point_nodes (v : Term.Valued) (h : point v "mul") :
     exact ⟨Array.toList_inj.mp (h.2 ▸ hn), h.1⟩
   · contradiction
 
-private def coord (x k : ℕ) := Term.Coord.put (fun _ => 0) [0,1,2] [0,x,k]
+private def coord (u x k : ℕ) := Term.Coord.put (fun _ => 0) [0,1,2] [u,x,k]
 
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 800000 in
 private lemma point_vjp (v : Term.Valued) (h : point v "mul") (env : Term.Env ℝ)
-    (dy : Term.Tensor ℝ) (x k : ℕ) (b : Bool) :
-    v.vjpInput env dy b.toNat [0,x,k] =
-      Ops.mulElem (dy (coord x k)) (env.input (!b).toNat [0,x,k]) := by
+    (dy : Term.Tensor ℝ) (u x k : ℕ) (b : Bool) :
+    v.vjpInput env dy b.toNat [u,x,k] =
+      Ops.mulElem (dy (coord u x k)) (env.input (!b).toNat [u,x,k]) := by
   obtain ⟨ns,hr⟩ := point_nodes v h
   rcases v with ⟨⟨ls, nodes, root, masks⟩, vals⟩
   dsimp only at ns hr
   subst nodes root
   cases b
-  · change 0 + (0 + dy (coord x k) * env.input 1 [0,x,k]) = _
+  · change 0 + (0 + dy (coord u x k) * env.input 1 [u,x,k]) = _
     rw [zero_add, zero_add]
     rfl
-  · change 0 + (0 + dy (coord x k) * env.input 0 [0,x,k]) = _
+  · change 0 + (0 + dy (coord u x k) * env.input 0 [u,x,k]) = _
     rw [zero_add, zero_add]
     rfl
 
@@ -56,15 +56,15 @@ def panel (src : p.Pos → p.Col → p.Tag) (x k : ℕ) : ℝ :=
   else 0
 
 def env : Term.Env ℝ where
-  ext := fun l => if l == 0 then 1 else if l == 1 then p.run.ids.size else n * p.width i
+  ext := fun l => if l == 0 then p.run.ids.size / p.run.seq else if l == 1 then p.run.seq else n * p.width i
   input := fun b xs => panel (i := i) lib S
     (fun x a => (p.up (i := i) (if b == 0 then g.left else g.right), x, a, .value))
-    (xs.getD 1 0) (xs.getD 2 0)
+    (xs.getD 1 0 + p.run.seq * xs.getD 0 0) (xs.getD 2 0)
   leaf := fun _ _ => 0
   draw := fun _ _ => 0
 
 def dy (k : Term.Coord) : ℝ :=
-  panel (i := i) lib S (fun x a => (i,x,a,.cot)) (k 1) (k 2)
+  panel (i := i) lib S (fun x a => (i,x,a,.cot)) (k 1 + p.run.seq * k 0) (k 2)
 
 variable (x : p.Pos) (a : p.Col) (ha : a.val < p.width i) (b : Bool) (j : Fin n)
 include ha
@@ -90,12 +90,16 @@ theorem edge_eq :
     Line.exec, E.value, incoming, pair, Bool.false_eq_true, ↓reduceIte]
 
 /-- The op's actual `Valued.vjpInput`, not a product inferred from its name.
-    Batch 0, position x, physical channel (j,a), on the two executed inputs. -/
+    Batch-major token x, physical channel (j,a), on the two executed inputs. -/
 theorem vjp :
     g.vt.vjpInput (g.env lib S) (dy (i := i) lib S) b.toNat
-      [0,x.val,p.width i * j.val + a.val] = (pass lib S (i,x,a,.edge b)).1 j := by
+      [x.val / p.run.seq,x.val % p.run.seq,p.width i * j.val + a.val] = (pass lib S (i,x,a,.edge b)).1 j := by
   rw [point_vjp _ g.body, edge_eq g lib S x a ha b j]
-  have hh := panel_at lib S x a ha j
+  have hh (src : p.Pos → p.Col → p.Tag) :
+      panel (i := i) lib S src (x.val % p.run.seq + p.run.seq * (x.val / p.run.seq))
+        (p.width i * j.val + a.val) = (pass lib S (src x a)).1 j := by
+    rw [Nat.mod_add_div]
+    exact panel_at lib S x a ha j src
   cases b <;> simp only [dy, env, pair, Bool.not_false, Bool.not_true, Bool.toNat,
     Bool.false_eq_true, ↓reduceIte] <;> exact congrArg₂ Ops.mulElem (hh _) (hh _)
 
