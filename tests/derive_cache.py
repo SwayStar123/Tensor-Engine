@@ -33,7 +33,7 @@ from pathlib import Path
 
 import filelock
 
-from tests import cached, disk_cache
+from tests import cached, disk_cache, read_stamp
 
 BOUNDARIES = (("tensor_engine.solve", "derive"), ("tensor_engine.solve", "derive_for"))
 ENGINE = "tensor_engine"
@@ -95,7 +95,12 @@ def own_state(file: str | None) -> frozenset:
     own classes (a class held memo): the module's own state, rebound by its code."""
     if file is None or not file.endswith(".py"):
         return frozenset()
-    tree = ast.parse(Path(file).read_text(encoding="utf-8"))
+    # This is the cache inspecting its own guard, not a read by the computation.
+    token = read_stamp._own.set(True)
+    try:
+        tree = ast.parse(Path(file).read_text(encoding="utf-8"))
+    finally:
+        read_stamp._own.reset(token)
     classes = {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
     functions = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
     targets = [target for function in functions for node in ast.walk(function)

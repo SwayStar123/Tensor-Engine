@@ -210,6 +210,18 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
 
     setup = ("from tests.plants import map_mode as m\nfolder = m.tempfile.TemporaryDirectory(dir=m.read_stamp.REPO)\n"
              "path = m.Path(folder.name) / 'data'\npath.write_text('a')\n")
+    (suite / "test_key.py").write_text(setup + "data = m.File(path)\nm.build_key(data)\n"
+                                     "def test_hit(tmp_path, monkeypatch): m.key_hit(tmp_path, monkeypatch, data)\n")
+    (suite / "test_scope.py").write_text(
+        "import pytest\nfrom tests.plants import map_mode as m\nfrom tests import schedule\n"
+        "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_scope.py'}\n"
+        "path = m.read_stamp.REPO / 'docs/cloud_leads/codex_preamble.md'\n"
+        "@pytest.fixture(scope='module')\ndef facts():\n    with m.memo.scope(): yield\n"
+        "def test_a(facts): assert m.fact(path)\n"
+        "def test_b(facts, tmp_path, monkeypatch):\n    assert m.scoped(path)\n"
+        "    monkeypatch.setattr(m.disk_cache, 'ROOT', tmp_path)\n"
+        "    monkeypatch.setattr(m.derive_cache, 'MIN_SECONDS', 0)\n"
+        "    assert m.derive_cache.wrap(m.through_scope)(path)\n    assert list(tmp_path.rglob('*.pkl'))\n")
     (suite / "test_retain.py").write_text(setup + "data = m.File(path)\nassert data.text == 'a'\n"
                                         "def test_retain(): m.retain(data)\n")
     (suite / "test_prefix.py").write_text(setup + "data = m.File(path)\nassert m.joined() == 'on worker'\n"
@@ -275,13 +287,14 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     modes = sorted(suite.glob("test_w*.py"))
     units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
                 modes[:3] + [suite / f"test_{part}.py" for part in
-                             ("before", "after", "opposite", "load_helper", "use_helper", "override")])
+                             ("scope", "before", "after", "opposite", "load_helper", "use_helper", "override")])
     rest = ("aliases", "returned_child", "factory_before_restore", "factory", "moved_owner", "replacements", "invalidations", "forked",
-            "root_change", "library_reader", "prefix", "resident", "disk", "import", "unknown", "threaded",
+            "root_change", "library_reader", "key", "prefix", "resident", "disk", "import", "unknown", "threaded",
             "scoped", "delegated", "raw", "lifetime", "retain", "conflict", "build_child_errors", "patch", "unpatched")
     units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py" for name in rest]))
     # A child filling an import-time memo makes the whole collection prefix non-transferable.
     units.update(run("incomplete", [suite / f"test_{case}.py" for case in ("nested", "child", "failure")]))
+    assert "docs/cloud_leads/codex_preamble.md" in units["test_scope.py::test_b"]
     assert "test_patch.py::test_a" in units and "test_patch.py::test_b" in units
     assert "*" in units["test_build_child_errors.py"]
     assert "*" in units["test_factory_before_restore.py"]

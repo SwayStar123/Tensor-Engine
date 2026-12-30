@@ -744,3 +744,24 @@ def factory_before_restore(tmp_path, monkeypatch):
         assert not list(tmp_path.rglob("*.pkl"))
         data.path = second
         make.cache_clear()
+
+
+def build_key(data):
+    if data not in _resident:
+        _resident[data] = disk_cache.build_key([data.path])
+    return _resident[data]
+
+
+def key_hit(tmp_path, monkeypatch, data):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    shared = derive_cache.wrap(build_key)
+    before = shared(data)
+    assert list(tmp_path.rglob("*.pkl"))
+    data.path.write_text("changed")
+    assert shared(File(data.path)) != before
+    data.path.write_text("a")
+
+
+def through_scope(path):
+    return scoped(path)

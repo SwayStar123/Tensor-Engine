@@ -27,12 +27,14 @@ import functools
 import gc
 import hashlib
 import importlib
+import io
 import json
 import os
 import pkgutil
 import sys
 import tempfile
 import threading
+import types
 import weakref
 from collections.abc import Mapping
 from contextlib import contextmanager
@@ -99,6 +101,7 @@ _import_reads: dict[str, set[str]] = {}     # reader module: what it read outsid
 _fillers = weakref.WeakKeyDictionary()     # functools wrapper -> union of earlier filling buckets
 _prefix = _Record()     # explicit import-time inputs that may have populated namespace memos
 _late = _Record()    # first observations of modules missing from the collection snapshot
+_structural = weakref.WeakKeyDictionary()    # a fact scope can span units through a wider fixture
 _owner = None
 _collector = None
 _collecting = False
@@ -163,7 +166,7 @@ def _note(paths, *, journal=False, merged=False) -> None:
             _import_reads.setdefault(reader, set()).update(names)
         # A joined worker can call a builtin directly, with no repository frame of its own.
         if (merged or threading.get_ident() != _collector or
-                reader not in (None, "<none>") and reader[:-3].replace("/", ".") not in MACHINERY):
+                reader not in (None, "<none>")):
             records.append(_prefix)
     if not records:
         return
@@ -375,6 +378,13 @@ def _journal(path):
         _note(child["files"], journal=True)
 
 
+def _scope_history():
+    module = sys.modules.get("tensor_engine.defn.memo")
+    current = getattr(module, "_current", None)
+    if current is not None and (scope := current.get(None)) is not None:
+        return _structural.setdefault(scope, _Record())
+
+
 def _pause(bucket):
     """Close over previous fills before publishing this bucket (also its prefix before a nested capture)."""
     bucket.session.stop()
@@ -385,7 +395,12 @@ def _pause(bucket):
             record.executed(name, _bits(data.lines(path) or ()))
     if journal := os.environ.get(read_stamp.JOURNAL):
         _journal(Path(journal))
+    scope = _scope_history()
+    if scope is not None:
+        record.merge(scope)
     _share(record, bucket.before)
+    if scope is not None:
+        scope.merge(record)
     if _snapshot(detect_only=True):     # a new namespace can retain values from this computation past the unit
         _late.merge(record)
 
@@ -470,6 +485,8 @@ def _push(name: str) -> None:
     bucket.record.complete = _prefix.complete
     bucket.record.stable = _prefix.stable
     bucket.record.merge(_late)
+    if (scope := _scope_history()) is not None:
+        bucket.record.merge(scope)
     if _stack:
         # A plain dictionary has no hit counter. Collection inputs can survive the snapshot,
         # and a changed namespace can supply any nested computation, including a wider fixture.
@@ -522,11 +539,25 @@ def active():
             and coverage.Coverage.current() is _stack[-1].session)
 
 
+class _Local(derive_cache._Plain):
+    """Like the argument key, but for comparisons within a process: even an unnamed function has
+    an identity here. This encoding is never used as a shared key or unpickled."""
+
+    def reducer_override(self, obj):
+        if isinstance(obj, types.FunctionType):
+            cells = tuple(cell.cell_contents for cell in obj.__closure__ or ())
+            return tuple, ((id(obj), id(obj.__code__), obj.__defaults__, obj.__kwdefaults__, cells),)
+        return super().reducer_override(obj)
+
+
 def _fingerprint(value, checked=None):
     """A property is a memo of the owner state it actually observed, not any later state."""
-    # A legitimate nested property fill (e.g. Expression.grades) is not a change to the value.
-    blob = derive_cache.encode_plain(value, checked=checked)
-    return hashlib.sha256(blob).digest() if blob is not None else None
+    buffer = io.BytesIO()
+    try:
+        _Local(buffer, checked).dump(value)
+    except Exception:
+        return None
+    return hashlib.sha256(buffer.getbuffer()).digest()
 
 
 def _state(obj, checked=None):
