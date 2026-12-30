@@ -923,7 +923,10 @@ def _channel_premise(binding):
     primitive = primitives.of(op)
     rs = primitive._rules(op)
     requirement = r.Require(r.Var("output_size"), "local bound")
-    if binding == "grown":
+    if binding in ("grown", "conditional update"):
+        # Even the same symbolic update bound is uncovered if only the synthetic call executes it.
+        if binding == "conditional update":
+            requirement = r.Require(r.UPDATE, "conditional update bound")
         effect = r.If(r.Absent(r.Var("mu")), r.NOTHING, r.If(r.Absent(r.Var("grown")), requirement, r.NOTHING))
         guarded = replace(rs, delta=r.Do(effect, rs.delta))
     else:
@@ -940,7 +943,8 @@ def _channel_premise(binding):
 PLANTS = {
     "tensor_engine.certificate:emit": tuple(
         Plant(lambda b=binding: _channel_premise(b), lambda: certificate.emit(lambda: derive_for(M.mlp(), ADAM)),
-              raises=solve.DerivationError, core=True) for binding in ("channel", "frozen", "grown")),
+              raises=solve.DerivationError, core=True)
+        for binding in ("channel", "frozen", "grown", "conditional update")),
     "tensor_engine.certificate:_rank_source": Plant(lambda: _rank_source(Mono.of(width=1)),
                                                     lambda: _rank_source(Mono.of(width="1/2")), raises=ValueError,
                                                     core=True),
