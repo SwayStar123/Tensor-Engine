@@ -7821,7 +7821,7 @@ class _EvalContext(_Channels):
         self.domains: dict[tuple, Assumptions] = {}
         self.forward_failures: list[Violation] = []
         self.edges: set[tuple[int, int]] = set()
-        self.shortcuts: set[tuple[str, str]] = set()
+        self.shortcuts: dict[str, set[str]] = defaultdict(set)
         self.copy_reads: set[str] = set()
         self.layer_failures: dict[tuple[str, str], tuple] = {}
 
@@ -8979,7 +8979,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    grad={t.name: v for t, v in grad.items()},
                    gradient_uses=frozenset(use for by in uses.values() for use in by) | broken,
                    tensor_layers=tensor_layers,
-                   issues=ctx.issues, violations=tuple(ctx.violations),
+                   issues=ctx.issues, violations=tuple(dict.fromkeys(ctx.violations)),
                    unsound=unsound,
                    crossovers=crossovers,
                    assumed=_own_row_notes(graph, own_fractions),
@@ -9033,6 +9033,8 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     own = set(graph.params) - set(_tied_gradient_gains(graph, assumptions))
     grads, params, combined = {}, {}, {}
     out = _EvalContext(graph, assumptions, factors)
+    support = {} if like is None else _unsound(
+        graph, [v for v in like.violations if v.rule], assumptions, (), like)
     for block in blocks(graph).values():
         names = tuple(op.output.name for op in (block.stream.producer, *block.ops))
         layered = {op.param.name for op in block.ops if op.param is not None}
@@ -9065,7 +9067,19 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         uses = _param_uses(graph, at_grad, acts, scales, ctx, at_seen, own)
         out.issues.extend(prefix + issue for issue in ctx.issues)
         violations = [replace(v, issue=prefix + v.issue) for v in ctx.violations if v.rule]
-        for row, failures in _unsound(graph, violations, a, ctx.param_reads, ctx).items():
+        # Held activations, gradient floors and solved stream seeds carry their representative support.
+        inherited = {}
+        for (quantity, name), failures in support.items():
+            if quantity == "param":
+                continue
+            t = graph.tensors[name]
+            if quantity == "grad":
+                if floor.get(t) is None and not (t.producer and _in_stream(t.producer)):
+                    continue
+            elif t not in held:
+                continue
+            inherited[quantity, name] = failures
+        for row, failures in _unsound(graph, violations, a, ctx.param_reads, ctx, inherited).items():
             if row[0] == "param" or row[0] == "grad" and row[1] in names:
                 out.layer_failures[row] = _union(out.layer_failures.get(row, ()), failures)
         grads.update({t.name: g for t, g in at_grad.items() if t.name in names})
@@ -9977,14 +9991,21 @@ class OwnExponents:
 
 
 def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions, parameter_uses: Collection,
-             sweep=None) -> dict:
+             sweep=None, inherited=None) -> dict:
     """By (quantity, name) the violations an exponent rests on (`rests_on`)."""
     own = defaultdict(dict)
+    for row, failures in (inherited or {}).items():
+        own[row].update(dict.fromkeys(failures))
     for v in violations:
         # Keep the originating edge until the live-edge cut in rests_on. A sibling may read the same tensor.
         own[v.quantity, v.tensor][v] = None
-    return rests_on(graph, {row: tuple(found) for row, found in own.items()}, assumptions,
-                    structural_vjp=True, parameter_uses=parameter_uses, sweep=sweep)
+    seeds = {row: tuple(found) for row, found in own.items()}
+    found = rests_on(graph, seeds, assumptions, structural_vjp=True, parameter_uses=parameter_uses, sweep=sweep)
+    if seeds and not core_available():
+        # No verified cuts: never lose a failure the uncut graph would report.
+        for row, failures in rests_on(graph, seeds, assumptions).items():
+            found[row] = _union(found.get(row, ()), failures)
+    return found
 
 
 def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: dict[Tensor, Mono]) -> dict:
@@ -10262,6 +10283,7 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
     else:
         backward = [(op, (False,) * len(op.inputs), op.param is not None) for op, _ in reads]
     fwd, change, grad, param = {}, {}, {}, {}
+    grad.update((name, bits) for (quantity, name), bits in mask.items() if quantity == "grad")
     while True:
         before = tuple(dict(rests) for rests in (fwd, change, grad, param))
         for op, scaled in reads:
@@ -10290,10 +10312,10 @@ def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assum
                 if not cut and (sweep is None or (id(op), i) in sweep.edges):
                     grad[t.name] = (grad.get(t.name, 0) | mask.get(("grad", t.name), 0) | grad.get(out, 0)
                                     | mask.get(("backward", out), 0) | fwd.get(out, 0) | acts)
-        if sweep is not None:
-            for exit_name, source in sweep.shortcuts:
-                grad[source] = (grad.get(source, 0) | grad.get(exit_name, 0) | fwd.get(source, 0)
-                                | (change.get(source, 0) if trained else 0))
+            if sweep is not None:
+                for source in sweep.shortcuts.get(out, ()):
+                    grad[source] = (grad.get(source, 0) | grad.get(out, 0) | fwd.get(source, 0)
+                                    | (change.get(source, 0) if trained else 0))
         for rests in (fwd, change, grad):
             streams: dict[str, int] = {}
             for out, stream in members:
@@ -11242,7 +11264,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
             if fwd[source] is not None or k == 0:
                 order = ONE if k == 0 else fwd[source] * k
                 contributions[source].append(g + order)
-                ctx.shortcuts.add((op.output.name, source.name))
+                ctx.shortcuts[op.output.name].add(source.name)
                 for a in axes(source):
                     if centered.get((op.output, a)) is not None:
                         parts.setdefault((source, a), []).append(centered[(op.output, a)] + order)

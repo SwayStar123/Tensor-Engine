@@ -781,9 +781,9 @@ def _unchecked_step(shift):
     d = derive_for(mlp(1, act="relu", biases=False), ADAM)
     rules = parameterize(d, ADAM)
     model = GraphModel(graph, d, rules, Shape(MLP_BASE, {"width": 1.0}, {}))
-    assert model.forward_scale("h0") == ONE
+    assert model.ctx.forward_scale("h0") == ONE
     rules["W_in"] = replace(rules["W_in"], init_std=rules["W_in"].init_std + shift)
-    assert (model.forward_scale("h0") is None) == (shift != ONE)
+    assert (model.ctx.forward_scale("h0") is None) == (shift != ONE)
     try:
         return step_constants(model, ADAM, betas=DEFAULT_BETAS)
     except FirstStepRefused as error:

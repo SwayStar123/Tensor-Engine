@@ -147,6 +147,9 @@ def test_only_the_actual_parameter_read_can_charge_a_shared_parameter(monkeypatc
 
     clean = read(unit)
     assert ("forward", "a") in clean and ("forward", "shared") in clean and ("param", "shared") not in clean
+    with monkeypatch.context() as offline:
+        offline.setattr(core, "_LIB", None)
+        assert ("param", "shared") in read(unit)   # keep master's uncut support without the core
     broken = read(growing)
     failed, = broken["param", "shared"]
     assert failed.tensor == "other" and failed.quantity == "param_activation"
@@ -406,3 +409,17 @@ def test_copy_vjp_reads_its_own_change_only_at_training_scale():
         ctx.copy_reads.add("y")
         affected = solve._unsound(graph, [failure], a, (), ctx)
         assert (("grad", "x") in affected) == (scale == GradientScale.TRAINING)
+
+def test_earliest_only_edge_inherits_a_held_forward_failure():
+    from tests.test_violations import outgrown_stream
+
+    graph, scales = outgrown_stream(Mono.of(depth=-1))
+    a = solve.resolve_assumptions(graph, Assumptions())
+    ctx, fwd, change, streams = solve._sweep(graph, scales, a, {})
+    # The representative has no backward edges. The earliest pass reads the held head and sends its gradient.
+    failure = solve.Violation("head", "forward", "unsupported held head", Mono.of(width=1))
+    ctx.violations.append(failure)
+    assert ("param", "W1") not in solve._unsound(graph, ctx.violations, a, graph.params, ctx)
+    grad = dict.fromkeys(fwd, Mono())
+    _, _, _, early = solve.earliest_layer(graph, scales, a, {}, fwd, change, grad, {}, {}, like=ctx)
+    assert failure in early.layer_failures["param", "W1"]
