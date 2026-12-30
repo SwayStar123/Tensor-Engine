@@ -1626,10 +1626,11 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   (`compile_ext`). These are still one-example, one-position equations, not full fixed-batch reductions.
   Body ops: `compile_positionLocal` requires a proved singleton for any batch or position label summed by a
   reduction, contraction or broadcast VJP into a tensor; `compile_slices` makes their values and input VJPs
-  independent of every other batch/position extent, and `compile_positions` makes each position's value and input VJPs
-  the op's at extent 1 on that position's inputs. Fixed (pre-boundary) ops may sum a positive literal or
+  independent of each batch/position label's extent that is not a literal 1, and `compile_positions` makes each
+  position's value and input VJPs the op's at extent 1 on that position's inputs. Fixed (pre-boundary) ops may sum a positive literal or
   domain-slot band (`compile_band`). `compile_domains` requires matching physical domains across tensor operands;
-  `frame_law` / `Inputs.Data.slices_law` give the joint law of one input table's projections at T slices.
+  `Blocks.map_yRows` / `Inputs.Data.slices_law` give the joint law of one input table's projections at T slices
+  (not yet used by the compiler).
 - [x] Compiled init programs with scalar feedback. `Prog.support_sound` certifies positive pivots and excludes
   ReLU atoms at frozen moments; tied leading ranks retain a dependence bound (`Support.Holds.add_bounded`).
   `limitOps_sound` gives a positive limit at init. At a forward premise replacement the declared matrix is
