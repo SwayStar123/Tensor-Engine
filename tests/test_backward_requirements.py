@@ -41,7 +41,9 @@ def test_trained_vjp_requires_a_bounded_input_even_when_the_forward_was_bounded(
     assert ("param", "out.weight") not in init.unsound
     assert ("grad", "tanh") not in trained.unsound  # the incoming cotangent
     rule = parameterize(trained, SGD)["out.weight"]
-    assert rule.refused, rule.lr
+    assert trained.trained("out.weight") == Mono.of(width=1)
+    failure, = trained.unsound["param", "out.weight"]
+    assert failure.quantity == "backward" and failure.issue in rule.refused
     for row in ("grad", "out.weight"), ("param", "out.weight"), ("param", "proj.weight"):
         assert any("input of act tanh must be O(1)" in v.issue and v.excess == Mono.of(width=1)
                    for v in trained.unsound[row])
@@ -483,3 +485,101 @@ def test_a_local_failure_does_not_replace_a_held_value():
     assert row not in solve._unsound(graph, [local], ctx.assumptions, graph.params, ctx)
     inherited = {("forward", "held"): (local,)}
     assert row in solve._unsound(graph, [], ctx.assumptions, graph.params, ctx, inherited)
+
+
+def test_falling_eps_inherits_only_the_training_gradient_it_reads():
+    from tensor_engine import SHAMPOO2
+
+    graph = trace(Readout, lambda _: (torch.randn(2, 5, 8),), (8, 16), {"x": "BTF"}, objective=MSE).graph
+    d = derive_for(graph, SHAMPOO2, Assumptions(gradient_scale=GradientScale.INIT))
+    assert not parameterize(d, SHAMPOO2)["out.weight"].refused
+    proj = d.scales["proj.weight"]
+    init = validate.reading(d, d.scales | {"proj.weight": replace(proj, mu=proj.mu + Mono.of(width=1))})
+    trained = validate.reading(d, init.scales, gradient_scale=GradientScale.TRAINING)
+    failed, = trained.unsound["param", "out.weight"]
+    assert failed.quantity == "backward" and failed.excess == Mono.of(width=1)
+    assert ("param", "out.weight") not in init.unsound
+    rate = parameterize(init, SHAMPOO2)["out.weight"]
+    assert failed.issue in rate.refused, rate.eps
+    assert ("param", "out.weight") not in init.unsound
+
+
+def test_built_share_cannot_use_an_unsupported_gradient_ratio():
+    from tensor_engine import provenance
+
+    graph = Graph()
+    d = graph.dim("d", width=1, base_size=8)
+    for branch in ("a", "b"):
+        x = graph.input(branch, graph.dim("in_" + branch, base_size=4), encoding="dense")
+        hidden = graph.linear(x, d, "proj_" + branch)
+        y = graph.linear(hidden, graph.dim("out_" + branch, base_size=4), "head_" + branch)
+        graph.loss(graph.act(y, "tanh", "gate_" + branch), MSE)
+    clean = derive_for(graph, SGD)
+    head = clean.scales["head_a"]
+    trained = validate.reading(clean, clean.scales | {"head_a": replace(head, mu=head.mu + Mono.of(width=1))})
+    failure, = trained.unsound["param", "head_a"]
+    with rule_memo.scope():
+        for _ in range(2):
+            by = {part.use: part for part in provenance.built_parts(trained)}
+            assert by["head_b"].share == Mono.of(width=-1) and not by["head_b"].capped
+            assert by["head_a"].share == Mono() and failure.issue in by["head_a"].capped
+    assert trained.assumptions.propagation.share("head_a") == Mono()
+    assert any(failure.issue in v.reason and "head_a" in v.owners for v in trained.joint_optimality_unchecked)
+
+
+def _guard_identity(monkeypatch, op, effect):
+    from tensor_engine import primitives, rulelang as r
+
+    primitive = primitives.of(op)
+    rs = primitive._rules(op)
+    monkeypatch.setattr(primitive, "rule_set", replace(rs, source=None, forward=r.Do(effect, rs.forward)))
+
+
+def test_a_retained_linear_deviation_checks_the_substituted_operand(monkeypatch):
+    from tensor_engine import copies, rulelang as r
+
+    graph = Graph()
+    m, d = graph.dim("m", base_size=3), graph.dim("d", width=1)
+    x = graph.input("x", d, encoding="dense")
+    expanded = graph.expand(x, (m, d), "copies", new=(0,))
+    out = graph.act(graph.bias(expanded, "b", dims=(m, d), zero_init=False), "identity", "prod")
+    graph.loss(out, MSE)
+    _guard_identity(monkeypatch, out.producer, r.Require(r.ONE_, "not shrinking", bound=r.Input(0)))
+    assert copies.linear_in(out.producer, "m") == {0}
+    a = solve.resolve_assumptions(graph, Assumptions())
+    ctx, *_ = solve._sweep(graph, {"b": solve.ParamScales(Mono.of(width=-1), None, None)}, a, {})
+    assert ctx.deviations[out, "m"] == Mono.of(width=-1)
+    assert any(v.tensor == "prod" and v.quantity == "delta" and "not shrinking" in v.issue
+               for v in ctx.violations)
+
+
+def test_channel_specific_domain_survives_cold_warm_and_unchecked_replay(monkeypatch):
+    from tensor_engine import rulelang as r
+    from tensor_engine.rules import Channel
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("d"), encoding="dense")
+    op = graph.act(x, "identity", "out").producer
+    effect = r.If(r.StrIn(r.Str("channel"), ("local",)), r.Require(r.Input(0), "local input"), r.NOTHING)
+    _guard_identity(monkeypatch, op, effect)
+    change = {x: solve.NO_CHANGE | {Channel.LOCAL: Mono()}}
+    a = Assumptions()
+    growing = Mono.of(width=1)
+
+    def read(checking, scale=growing):
+        ctx = solve._EvalContext(graph, a, {})
+        ctx.checking = checking
+        with ctx.rule(op, "delta"):
+            values = rule_memo.delta_terms(solve._delta_terms, op, [scale], change, None, None, ctx)
+        assert values[Channel.LOCAL] == [Mono()]
+        return ctx.violations
+
+    with rule_memo.scope():
+        assert not read(False)
+        assert not read(True, Mono())
+        warm = read(True)
+    with rule_memo.scope():
+        cold = read(True)
+        assert read(True) == cold
+    assert cold == warm and len(cold) == 1
+    assert cold[0].excess == growing and "local input" in cold[0].issue
