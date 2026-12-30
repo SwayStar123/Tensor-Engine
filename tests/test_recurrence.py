@@ -232,17 +232,22 @@ def test_read_scale_with_a_growing_head_dim():
     assert d.forward["o"] == n(Fraction(-1, 2)) and d.delta["o"] == Mono()
 
 
+@pytest.fixture(scope="module")
+def unit_scan():
+    from tensor_engine.parameterization import UnitInit
+    graph = _kda_graph(head_dim_grows=False, decay_transforms=("identity",))
+    d = derive_for(graph, ADAM)
+    return graph, d, parameterize(d, ADAM, UnitInit())
+
+
 @pytest.mark.parametrize("derived", [True, False])
 @pytest.mark.parametrize("width", [1.0, 2.0])
-def test_unit_scaling_leaves_the_gates_the_scan_reads_by_value_in_their_range(width, derived):
+def test_unit_scaling_leaves_the_gates_the_scan_reads_by_value_in_their_range(width, derived, unit_scan):
     """The unit gauge divides activations by their init RMS, but not the gates the scan's short memory reads by value
     (`Primitive.fact_producers`; an identity on the way, which has a unit constant, is followed): a unit decay would
     exceed 1 and its scan grow geometrically (K3's head norm read 1e24 to 1e34 at T = 64). Execution meets the ranges
     and the scan stays O(1) at three seeds, with or without the derivation (its assumptions resolved from the graph)."""
-    from tensor_engine.parameterization import UnitInit
-    graph = _kda_graph(head_dim_grows=False, decay_transforms=("identity",))
-    d = derive_for(graph, ADAM)
-    rules = parameterize(d, ADAM, UnitInit())
+    graph, d, rules = unit_scan
     base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 4}
     gates = {"beta", "decay", "decay_identity"}
     for seed in range(3):
@@ -375,11 +380,11 @@ def test_certified_decay_gap_rejects_growing_memory(monkeypatch, transforms):
         derivative_at_zero=0.0), "bounded_decay")
     gate = ACTIVATIONS["certified_decay"].torch(torch.tensor([-100.0, 0.0, 100.0]))
     assert torch.all(gate <= 0.5)
-    direct = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay"), ADAM).issues
+    # The empty transform tuple exercises the direct gate against the same exact diagnostic.
     wrapped = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay",
                                   decay_transforms=transforms), ADAM).issues
-    assert direct == wrapped == ["o: delta_rule declares growing memory seq next to a decay gate whose primitive rule "
-                                 "establishes the float32 contraction gap 0.5"]
+    assert wrapped == ["o: delta_rule declares growing memory seq next to a decay gate whose primitive rule "
+                       "establishes the float32 contraction gap 0.5"]
 
 
 def test_contraction_certificate_is_enforced_and_only_value_preserving_ops_carry_it(monkeypatch):
@@ -1169,11 +1174,19 @@ def test_use_sum_noncancellation_keeps_count_product_limit_premise():
         assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
+def _check_direct_sum(g):
+    """For x → W → loss, W's use is always live. The only varying input to solve._use_sum_stated is its
+    position count, read identically by every path through _derive_stepped. The large divisor and
+    count-product controls above check the same direct use through all three public derivation paths."""
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    d = derive(g)
+    assert USE_SUM_NONCANCELLATION in d.stated
+    assert {name for name, stated in d.param_stated.items() if USE_SUM_NONCANCELLATION in stated} == {"W"}
+
+
 @pytest.mark.parametrize("numerator", [-1, ("mul", -1, 1)])
 def test_use_sum_noncancellation_keeps_signed_floor_rounding_premise(numerator):
     """A negative numerator rounds down to -1 even when its ratio tends to zero, so the layout has T positions."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
     g = Graph()
     d, length = g.dim("d"), g.dim("length", seq=1)
@@ -1186,16 +1199,12 @@ def test_use_sum_noncancellation_keeps_signed_floor_rounding_premise(numerator):
             assert expr == length
             return T
         assert count_value(count, leaf) == T
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+    _check_direct_sum(g)
 
 
 @pytest.mark.parametrize("step", [("mul", -1, 1), ("add", -2, 1)])
 def test_use_sum_noncancellation_keeps_unresolved_slice_direction_premise(step):
     """The expression step is -1: [:3:step] grows as T-4, even though its stop is a positive constant."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
     g = Graph()
     d, length = g.dim("d"), g.dim("length", seq=1)
@@ -1208,9 +1217,7 @@ def test_use_sum_noncancellation_keeps_unresolved_slice_direction_premise(step):
             assert expr == length
             return T
         assert count_value(count, leaf) == T - 4
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+    _check_direct_sum(g)
 
 
 @pytest.mark.parametrize("stride_kind", ["signed cancellation", "zero product", "vanishing quotient", "empty slice"])
@@ -1218,8 +1225,6 @@ def test_use_sum_noncancellation_keeps_unresolved_slice_direction_premise(step):
 def test_use_sum_noncancellation_keeps_uncertified_divisor_premise(stride_kind, length_kind):
     """Each stride is exactly one, so the layout has T positions, not a fixed count. An unattained upper bound
     on the stride would omit the premise needed for unit per-use gradients whose mean is only 2/T."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
     g = Graph(seq=Mono.of(seq=1))
     d, length = g.dim("d"), g.dim("length", seq=1)
@@ -1244,10 +1249,7 @@ def test_use_sum_noncancellation_keeps_uncertified_divisor_premise(stride_kind, 
             return T
         assert count_value(stride, leaf) == 1
         assert count_value(count, leaf) == T
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert {name for name, stated in derivation.param_stated.items()
-                if USE_SUM_NONCANCELLATION in stated} == {"W"}
+    _check_direct_sum(g)
 
 
 def test_use_sum_noncancellation_follows_the_primitives_own_weight_gradient_positions():

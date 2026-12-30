@@ -511,6 +511,7 @@ class Share:
 
 
 UNRECORDED = Share(None, None)      # the share of a routed member whose route recorded no exposure
+EVERY = Share(ONE, Fraction(1))     # a route selecting every member at every size: the unrouted gradient
 
 
 def op_share(op) -> Share:

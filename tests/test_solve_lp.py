@@ -998,20 +998,23 @@ def test_conflict_rows_are_minimal():
         solve._solve_axis(rows, [A, B], [B], "width", {})
 
 
-@pytest.mark.parametrize("cases", [False, True])
-def test_conflict_is_the_reverse_order_deletion_filter(cases):
+@pytest.fixture(scope="module", params=[False, True])
+def clean_conflicts(request):
+    """The steered witnesses exercise the first 20 systems of the same seeded sequence."""
+    return [(system, _conflict(*system)) for system in _random_infeasible_systems(80, request.param)]
+
+
+def test_conflict_is_the_reverse_order_deletion_filter(clean_conflicts):
     """On random infeasible systems (some with pins; with ``cases``, some elements are case splits) the named elements
     and pins are exactly the plain reverse deletion filter's."""
-    for elements, n, pins in _random_infeasible_systems(80, cases):
-        assert _conflict(elements, n, pins) == _deletion_filter(elements, n, pins), (elements, pins)
+    for system, conflict in clean_conflicts:
+        assert conflict == _deletion_filter(*system), system
 
 
-@pytest.mark.parametrize("cases", [False, True])
-def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch, cases):
+def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch, clean_conflicts):
     """Witnesses steered by random objectives, and case splits chosen at random vertices (as another HiGHS build may
     return), differ, yet the named elements and pins do not."""
-    systems = list(_random_infeasible_systems(20, cases))
-    expected = [_conflict(*system) for system in systems]
+    systems = clean_conflicts[:20]
     searches = [set() for _ in systems]
     real = solve.Polyhedron
     for seed in range(5):
@@ -1030,9 +1033,9 @@ def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch, cases):
 
         monkeypatch.setattr(solve, "farkas_support", steered)
         monkeypatch.setattr(solve, "Polyhedron", Vertex)
-        for k, system in enumerate(systems):
+        for k, (system, expected) in enumerate(systems):
             seen.clear()
-            assert _conflict(*system) == expected[k]
+            assert _conflict(*system) == expected
             searches[k].add(tuple(seen))
     assert sum(len(supports) > 1 for supports in searches) >= 5
 

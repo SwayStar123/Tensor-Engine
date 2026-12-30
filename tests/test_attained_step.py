@@ -72,14 +72,13 @@ def _step(transform, scale=1.0, eps=1e-8):
     return u
 
 
-def _eps_enters(transform) -> bool:
-    reference = _step(transform)
+def _eps_enters(transform, reference) -> bool:
     return bool((_step(transform, eps=1e3) - reference).norm() > 1e-2 * reference.norm())
 
 
-def _gradient_free(transform) -> bool:
+def _gradient_free(transform, reference) -> bool:
     """The executed step does not scale with the gradient (float64, powers of two scale exactly; eps negligible)."""
-    return bool(torch.allclose(_step(transform, 2.0 ** 20), _step(transform), rtol=1e-6))
+    return bool(torch.allclose(_step(transform, 2.0 ** 20), reference, rtol=1e-6))
 
 
 def _check_attainment(graph, optimizer) -> set:
@@ -91,7 +90,8 @@ def _check_attainment(graph, optimizer) -> set:
     seen = set()
     for name, assumptions in stated.items():
         transform = optimizer.transform_for(graph.params[name], geometry[name])
-        expected = _eps_enters(transform) or _gradient_free(transform)
+        reference = _step(transform)
+        expected = _eps_enters(transform, reference) or _gradient_free(transform, reference)
         assert (ATTAINED_STEP_MAGNITUDE in assumptions) == expected, (optimizer.name, name)
         seen.add(expected)
     return seen
@@ -128,7 +128,7 @@ def _check_damped(transform):
         for scale in (2.0 ** -40, 2.0 ** 40):
             assert torch.equal(_step(transform, scale), scale ** degree * reference)
         return
-    assert _eps_enters(transform)
+    assert _eps_enters(transform, reference)
     if any(grade.gradient > 0 for quantity in transform.damping for grade in quantity.grades):
         scale = 2.0 ** -40
         expected = scale ** degree * reference

@@ -21,6 +21,7 @@ from tensor_engine.exponents import Mono
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.series import Origin, Series
+from tests.cached import cache
 
 
 DTYPE = torch.float64
@@ -28,7 +29,8 @@ HALF_ORDER = Fraction(-1, 2)
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 
-def _witness(*, inputs=1, outputs=1, base_width=1, virtual=1, fluctuations=True):
+@cache
+def _linear_witness():
     graph = Graph()
     fixed = graph.dim("input")
     width = graph.dim("width", width=1)
@@ -36,7 +38,11 @@ def _witness(*, inputs=1, outputs=1, base_width=1, virtual=1, fluctuations=True)
     hidden = graph.linear(graph.input("x", fixed, encoding="dense"), width, "hidden")
     graph.loss(graph.linear(hidden, out, "readout"))
     derivation = derive_for(graph, SGD)
-    rules = parameterize(derivation, SGD)
+    return graph, derivation, parameterize(derivation, SGD)
+
+
+def _witness(*, inputs=1, outputs=1, base_width=1, virtual=1, fluctuations=True):
+    graph, derivation, rules = _linear_witness()
     base = {"input": inputs, "width": base_width, "output": outputs}
     model = LimitModel(graph, derivation, rules, SGD, base, virtual=virtual, fluctuations=fluctuations)
     return model, derivation

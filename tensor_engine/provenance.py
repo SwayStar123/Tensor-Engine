@@ -1189,6 +1189,13 @@ def core_overlaps(graph: Graph, init: dict | None = None) -> dict[str, tuple[Mon
     return _cached("overlaps", graph, init, lambda given: decide(graph, zero_params(graph, given)))
 
 
+def core_fresh(graph: Graph, init: dict | None = None) -> dict[str, str]:
+    """The core's fresh draws for ``graph`` (`core.fresh_draws`: output -> parameter), once per graph and zero set."""
+    from .certificate import overlap_lines
+    return _cached("fresh", graph, init, lambda given: core.fresh_draws("\n".join(overlap_lines(graph, zero_params(
+        graph, given)))))
+
+
 def overlap_premises(graph: Graph, assumptions) -> tuple[Stated, ...]:
     """The lookup laws the core's overlap decisions read by ``assumptions`` (`Assumptions.across_overlaps`,
     `hidden_diagonals`) rest on (`overlap.premises`), each at the ops reading it."""

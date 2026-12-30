@@ -67,8 +67,9 @@ def analyse(case, seed, exact=True, points=96):
         check(graph, seed, exact, sizes=sizes)
         support, nonzero = {}, {}
         for point in range(1 if exact else points):
-            model, inputs = generic_model(graph, seed + 100 * point, sizes=sizes)
-            more, grads = autograd_support(model, inputs, roots, seed + 100 * point)
+            # The liveness and root forwards above already built point zero at this seed in eval mode.
+            current = generic_model(graph, seed + 100 * point, sizes=sizes) if point else (model, inputs)
+            more, grads = autograd_support(*current, roots, seed + 100 * point)
             support = {k: m | support.get(k, m) for k, m in more.items()}
             nonzero = {k: (g != 0) | nonzero.get(k, g != 0) for k, g in grads.items()}
         for key, seen in support.items():

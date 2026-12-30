@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import dataclasses
 from functools import cache
+from itertools import groupby
+from operator import itemgetter
 
 import pytest
 
@@ -15,14 +17,15 @@ from tensor_engine.claims.attainment import (InitStructure, Key, Symbolic, Unatt
 from tensor_engine.claims.core import Bounds, shifted
 from tensor_engine.exponents import carries_axis
 from tensor_engine.onset import zero_at_init
-from tests.test_claims_positivity import (GRAPHS, _calls, _default_assumptions, _param_variants, distinct_ops,
-                                          returned)  # noqa: F401  (`returned`: every key the rules return)
+from tensor_engine.provenance import memoized
+from tests.test_claims_positivity import GRAPHS, _calls, _param_variants, distinct_ops
 
 
-def test_every_claim_a_rule_reads_declares_its_bounds(returned):
-    """The claims behind every term the rules return, over the positivity graphs and configurations, declare what
-    their Lean conclusion pins: a term's type starts from its claim's."""
-    read = {key[2] for key in returned} - {"passthrough"}
+def test_every_claim_a_rule_reads_declares_its_bounds():
+    """Every source behind a rule term declares what its Lean conclusion pins. `test_attains_covers_every_returned_term`
+    requires each returned key in the table. Check its entire source set, including `Table.__missing__` defaults."""
+    read = {key[2] for key in attains_table()} - {"passthrough"}
+    read.update(name for name, claim in CLAIMS.items() if claim.unattained)
     assert not sorted(name for name in read if CLAIMS[name].bounds is None)
 
 
@@ -38,14 +41,13 @@ def _exposure(factor) -> str:
     return "upper_only row of an EXACT or LOWER claim"
 
 
-def _upper_terms(op, graph, a, table):
+def _upper_terms(op, a, table, structure, unattained):
     """(call, role, exposure) of every term a rule call returns at op on symbolic inputs that rests on a factor every
     alternative of which is upper_only at op (`attainment.gated`), and whether the typed run tagged it."""
-    structure = InitStructure(graph, *zero_at_init(graph, set()), Assumptions())
-    unattained = Unattained(graph, lambda: structure)
     found = []
+    calls = _calls(op)
     for params in _param_variants(op):
-        for direction, channel, sign, present in _calls(op):
+        for direction, channel, sign, present in calls:
             p = params
             if p is not None and direction == "delta" and channel not in ("shared", "deviation"):
                 p = rules.ParamScales(p.sigma, None, p.grown)
@@ -72,10 +74,14 @@ def _untagged() -> dict[str, frozenset]:
     table, defaults = attains_table(), {}
     ops = distinct_ops(((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops), defaults)
     found: dict[str, set] = {}
-    for op, graph in ops:
-        for call, role, exposure, tagged in _upper_terms(op, graph, _default_assumptions(graph, defaults), table):
-            if not tagged:
-                found.setdefault(exposure, set()).add((op.kind, call[0], role))
+    for graph, pairs in groupby(ops, key=itemgetter(1)):
+        with memoized({}):
+            structure = InitStructure(graph, *zero_at_init(graph, set()), Assumptions())
+            unattained = Unattained(graph, lambda: structure)
+            for op, _ in pairs:
+                for call, role, exposure, tagged in _upper_terms(op, defaults[graph], table, structure, unattained):
+                    if not tagged:
+                        found.setdefault(exposure, set()).add((op.kind, call[0], role))
     return {exposure: frozenset(rows) for exposure, rows in found.items()}
 
 

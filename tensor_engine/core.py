@@ -501,7 +501,7 @@ def _passes_reply(lines: str) -> str:
 
 
 def _no_graph_facts(lines: str) -> dict:
-    """The fallback shows neither pass-throughs nor moment facts."""
+    """The fallback shows no graph facts."""
     return {}
 
 
@@ -520,8 +520,23 @@ def _moment_reply(lines: str) -> str:
 @verified(_no_graph_facts)
 def moment_facts(lines: str) -> dict[str, str]:
     """Output -> moment premise discharged by the certificate checker on these bound graph lines."""
-    return {_unname(name): _unname(premise) for name, premise in
-            (row.split(" ") for row in _moment_reply(lines).splitlines())}
+    return _pairs(_moment_reply(lines))
+
+
+def _pairs(reply: str) -> dict[str, str]:
+    return {_unname(key): _unname(value) for key, value in (row.split(" ") for row in reply.splitlines())}
+
+
+@lru_cache(maxsize=256)
+def _fresh_reply(lines: str) -> str:
+    return ask("fresh\n" + lines)
+
+
+@verified(_no_graph_facts)
+def fresh_draws(lines: str) -> dict[str, str]:
+    """Output -> its parameter, where the op reads it unmapped, it is a draw at every use and the op's inputs do not
+    depend on it across layers (`Cert.fresh`, `Proofs/Core/Fresh.lean`: `fresh_sound`)."""
+    return _pairs(_fresh_reply(lines))
 
 
 @lru_cache(maxsize=256)

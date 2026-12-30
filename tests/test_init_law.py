@@ -92,10 +92,16 @@ def test_traced_init_refuses_a_model_built_at_another_scale(convolutions):
             traced.init_(Convolutions(32), rules, {"width": 64}, init_law=law)
 
 
-def test_traced_init_draws_a_transposed_embedding_orthogonal():
-    """nn.Embedding stores the engine's (d, vocab) matrix as (vocab, d); a tied head reads the same matrix."""
+@pytest.fixture(scope="module")
+def tied_embedding():
     traced = trace(lambda w: GPT(w, tied=True), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
-    rules = parameterize(derive(traced.graph), ADAM)
+    d = derive(traced.graph)
+    return traced, d, parameterize(d, ADAM)
+
+
+def test_traced_init_draws_a_transposed_embedding_orthogonal(tied_embedding):
+    """nn.Embedding stores the engine's (d, vocab) matrix as (vocab, d); a tied head reads the same matrix."""
+    traced, _, rules = tied_embedding
     model = GPT(64, tied=True)
     traced.init_(model, rules, {"width": 64}, init_law="orthogonal")
     plan = {name: value for name, kind, value in traced.init_plan(model, rules, {"width": 64}, "orthogonal")}
@@ -104,13 +110,12 @@ def test_traced_init_draws_a_transposed_embedding_orthogonal():
             _assert_orthogonal(p, 1, p.shape[0], plan[name][0])
 
 
-def test_graph_model_draws_a_raw_stored_table_orthogonal():
+def test_graph_model_draws_a_raw_stored_table_orthogonal(tied_embedding):
     """A traced graph's GraphModel stores nn.Embedding's table raw, (vocab, d), and reads it through a transposing
     parameter map: the draw is orthogonal in that layout."""
-    traced = trace(lambda w: GPT(w, tied=True), lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
-    d = derive(traced.graph)
+    traced, d, rules = tied_embedding
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
-    model = GraphModel(traced.graph, d, parameterize(d, ADAM), Shape(base, traced.ratios({"width": 32}), {}),
+    model = GraphModel(traced.graph, d, rules, Shape(base, traced.ratios({"width": 32}), {}),
                        init_law="orthogonal")
     table = model.params["wte.weight__0"]
     assert table.shape == (64, 32)
@@ -156,16 +161,22 @@ def test_haar_inv_width_is_the_ratio_of_expectations(classes, rows, cols, draws)
     assert measured == pytest.approx(predicted, rel=5 * (tr_h2.std() / tr_h2.mean()).item() / draws ** 0.5 + 1e-9)
 
 
-@pytest.mark.parametrize("hidden", [32, 256])
-def test_first_step_constants_read_the_orthogonal_readout_anisotropy(hidden):
-    """A parameter just below a readout of fan-in d to V logits: logit moment 1 + (V + 1) / d under Gaussian init
-    (`readout_coherence`), 1 + (V + 1) haar_inv_width(0, d, V) under orthogonal init, exactly 1 when d >= V."""
+@pytest.fixture(scope="module")
+def mlp_rules():
     graph = mlp(depth=2)
     d = derive_for(graph, ADAM)
+    return graph, d, parameterize(d, ADAM)
+
+
+@pytest.mark.parametrize("hidden", [32, 256])
+def test_first_step_constants_read_the_orthogonal_readout_anisotropy(hidden, mlp_rules):
+    """A parameter just below a readout of fan-in d to V logits: logit moment 1 + (V + 1) / d under Gaussian init
+    (`readout_coherence`), 1 + (V + 1) haar_inv_width(0, d, V) under orthogonal init, exactly 1 when d >= V."""
+    graph, d, rules = mlp_rules
     shape = Shape({"in": 32, "hidden": hidden, "out": 64}, {"width": 1.0}, {})
     moments = {}
     for law in ("gaussian", "orthogonal"):
-        model = GraphModel(graph, d, parameterize(d, ADAM), shape, init_law=law)
+        model = GraphModel(graph, d, rules, shape, init_law=law)
         out = step_constants(model, ADAM, batch=4, betas=DEFAULT_BETAS)
         moments[law] = {key[0]: p.logit_moment for key, p in out.params.items()}["b_h1"]
     assert moments["gaussian"] == pytest.approx(1 + 65 / hidden)
@@ -221,13 +232,19 @@ class MLP(nn.Module):
 MODULE_SIZES, MODULE_SEEDS = 0.4, 40
 
 
-def _module_checks(init_law, seeds, edit=lambda rules: rules):
+@pytest.fixture(scope="module")
+def module_setup():
     def example(model):
         return (torch.randn(2, 8),)
 
     traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
     d = derive_for(traced.graph, ADAM)
-    checks = validate.module_conformance(MLP, example, traced, d, edit(parameterize(d, ADAM)), ADAM, ratios=(4, 8, 16),
+    return example, traced, d, parameterize(d, ADAM)
+
+
+def _module_checks(module_setup, init_law, seeds, edit=lambda rules: rules):
+    example, traced, d, rules = module_setup
+    checks = validate.module_conformance(MLP, example, traced, d, edit(rules.copy()), ADAM, ratios=(4, 8, 16),
                                          seeds=seeds, init_law=init_law)
     stepped = {(q, name) for q in ("step", "own", "update", "eps", "decay", "signal", "init") for name in d.params
                if name in traced.graph.params}
@@ -236,13 +253,13 @@ def _module_checks(init_law, seeds, edit=lambda rules: rules):
 
 
 @pytest.mark.parametrize("init_law", ["uniform", "orthogonal"])
-def test_traced_module_exponents_hold_under_non_gaussian_init(init_law):
+def test_traced_module_exponents_hold_under_non_gaussian_init(init_law, module_setup):
     """The library path: `Traced.init_(init_law=...)` on the user's own module, checked by `module_conformance` as the
     README checks the Gaussian init."""
-    assert off(_module_checks(init_law, MODULE_SEEDS), MODULE_SIZES) == []
+    assert off(_module_checks(module_setup, init_law, MODULE_SEEDS), MODULE_SIZES) == []
 
 
-def test_the_module_gate_fires_on_a_mutated_init():
+def test_the_module_gate_fires_on_a_mutated_init(module_setup):
     """The middle layer's lr raised by n^1: its own per-step change at its use leaves the engine's exponent."""
     def mutate(rules):
         rule = rules["fc2.weight"]
@@ -250,7 +267,7 @@ def test_the_module_gate_fires_on_a_mutated_init():
         return rules
 
     # its own change's error (+0.82) has 80% power at 20 seeds under the random loss cotangent (`Check.seeds_for`)
-    found = fired(_module_checks("uniform", validate.powered_seeds(20), mutate), MODULE_SIZES)
+    found = fired(_module_checks(module_setup, "uniform", validate.powered_seeds(20), mutate), MODULE_SIZES)
     assert any(f.startswith("own     fc2.weight ") for f in found)
 
 

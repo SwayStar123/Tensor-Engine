@@ -118,8 +118,8 @@ def _exponents(fn: str, depth: int, adam: bool, biases: bool) -> dict[str, tuple
             for k, r in d.scales.items()}
 
 
-def _readout_coefficient(fn: str, step: dict[str, float], depth: int = 2, adam: bool = False, n: int = 1024,
-                         seed: int = 0, init_in: float = 0.3, biases: bool = False) -> float:
+def _readout_sweep(fn: str, depth: int = 2, adam: bool = False, n: int = 1024,
+                   seed: int = 0, init_in: float = 0.3, biases: bool = False):
     """(1/n) sum_j Z_out,j (phi(h') - phi(h))_j of the last hidden layer after one step of the Lean model's update
     (`Soundness.step`: normalised SGD c n^mu g / rms(g), or Adam's first step c n^mu g / (|g| + rms(g))), not the
     shipped optimizer: a check of the theory the stated condition rests on, for the MLP at the engine's exponents,
@@ -147,13 +147,17 @@ def _readout_coefficient(fn: str, step: dict[str, float], depth: int = 2, adam: 
     before = last_hidden(w)
     loss = ((w["W_out"] @ before + (w["b_out"] if biases else 0)).squeeze() - 1) ** 2 / 2
     grads = dict(zip(w, torch.autograd.grad(loss, list(w.values()))))
-    with torch.no_grad():
-        moved = {}
-        for k in w:
-            rms = grads[k].pow(2).mean().sqrt()
-            direction = grads[k] / (grads[k].abs() + rms) if adam else grads[k] / rms
-            moved[k] = w[k] - step.get(k, 1.0) * n ** exponents[k][1] * direction
+    # A step constant first enters after the backward and direction normalisation.
+    directions = {}
+    for k, grad in grads.items():
+        rms = grad.pow(2).mean().sqrt()
+        directions[k] = grad / (grad.abs() + rms) if adam else grad / rms
+
+    @torch.no_grad()
+    def coefficient(step):
+        moved = {k: w[k] - step.get(k, 1.0) * n ** exponents[k][1] * direction for k, direction in directions.items()}
         return (z["W_out"].squeeze() * (last_hidden(moved) - before)).mean().item()
+    return coefficient
 
 
 def test_the_witness_coefficient_changes_sign_with_the_hidden_step_constant(witness):
@@ -165,22 +169,24 @@ def test_the_witness_coefficient_changes_sign_with_the_hidden_step_constant(witn
     y = resolve(ACTIVATIONS[witness].torch)(torch.linspace(-8, 8, 4001, dtype=torch.float64))
     assert (y.diff() > 0).all() and y.min() < 0 < y.max() and not torch.allclose(y.flip(0), -y)    # as declared
 
-    def coefficient(fn, first, hidden, adam=False):
-        return _readout_coefficient(fn, {"W_in": first, "W_h1": hidden, "W_out": 1.0}, adam=adam)
-    assert coefficient(witness, 5.0, 1.0) > 0.3 and coefficient(witness, 5.0, 10.0) < -1.0
+    coefficient = _readout_sweep(witness)
+    assert coefficient({"W_in": 5.0, "W_h1": 1.0}) > 0.3
+    assert coefficient({"W_in": 5.0, "W_h1": 10.0}) < -1.0
     for fn in ("tanh", "softplus"):
         for adam in (False, True):
+            coefficient = _readout_sweep(fn, adam=adam)
             for first in (0.5, 5.0):
                 for hidden in (0.3, 1.0, 3.0, 10.0, 30.0):
-                    assert coefficient(fn, first, hidden, adam) > 0.05, (fn, adam, first, hidden)
+                    assert coefficient({"W_in": first, "W_h1": hidden}) > 0.05, (fn, adam, first, hidden)
 
 
 def test_the_witness_keeps_its_sign_at_depth_one(witness):
     """At depth 1 the witness feeds only the readout, and the stated condition holds at every constant: the coefficient
     stays positive over W_in's step constants 1 to 100 with SGD and Adam (the Lean model's step)."""
     for adam in (False, True):
+        coefficient = _readout_sweep(witness, depth=1, adam=adam)
         for first in (1.0, 3.0, 10.0, 30.0, 100.0):
-            value = _readout_coefficient(witness, {"W_in": first, "W_out": 1.0}, depth=1, adam=adam)
+            value = coefficient({"W_in": first})
             assert value > 0.1, (adam, first, value)
 
 
@@ -195,10 +201,12 @@ def test_the_coefficient_keeps_its_sign_at_the_derived_exponents_numerically(fn,
     the stated text cites."""
     for adam in (False, True):
         for depth in (2, 3):
-            for seed, init_in, first, hidden in itertools.product((0, 1), (0.3, 3.0), (0.5, 5.0), (0.3, 3.0, 30.0)):
-                step = {"W_in": first, **{f"W_h{i}": hidden for i in range(1, depth)}}
-                value = _readout_coefficient(fn, step, depth, adam, 512, seed, init_in, biases)
-                assert value > 1e-3, (fn, biases, adam, depth, seed, init_in, first, hidden, value)
+            for seed, init_in in itertools.product((0, 1), (0.3, 3.0)):
+                coefficient = _readout_sweep(fn, depth, adam, 512, seed, init_in, biases)
+                for first, hidden in itertools.product((0.5, 5.0), (0.3, 3.0, 30.0)):
+                    step = {"W_in": first, **{f"W_h{i}": hidden for i in range(1, depth)}}
+                    value = coefficient(step)
+                    assert value > 1e-3, (fn, biases, adam, depth, seed, init_in, first, hidden, value)
 
 
 def test_own_term_needs_a_product_of_one_sign_even_across_opposite_inputs():

@@ -131,9 +131,8 @@ def _extents(interp, nodes, labels):
     return {lab: extent(lab) for lab in labels}
 
 
-def prepare(op, defn, xs, w, ctx, seed=0):
+def prepare(op, defn, xs, w, ctx, wire, labels, seed=0):
     """The Lean query of an op Lean found evaluable, and the interpreter's values and autograd's cotangents."""
-    wire, labels = reads.valued(op, defn)
     first, nodes = _run(op, defn, xs, w, ctx)
     supplied = [t for t in nodes if _tag(t) in SUPPLIED]
     draws = [t for t in nodes if isinstance(t, term.Draw)]
@@ -168,8 +167,8 @@ def prepare(op, defn, xs, w, ctx, seed=0):
 def evaluate(ops):
     """(op, defn, xs, w, ctx) -> its checked `Case` (with Lean's answer as ``case.got``) or why it is excluded."""
     exe = build_exe(PRIMCHECK)
-    wires = [None if reads._unplaced(defn) else reads.valued(op, defn)[0] for op, defn, *_ in ops]
-    verdicts = iter(run_exe(exe, [w for w in wires if w is not None]))
+    wires = [None if reads._unplaced(defn) else reads.valued(op, defn) for op, defn, *_ in ops]
+    verdicts = iter(run_exe(exe, [w[0] for w in wires if w is not None]))
     results = []
     for (op, defn, xs, w, ctx), wire in zip(ops, wires):
         if wire is None:
@@ -181,7 +180,7 @@ def evaluate(ops):
             continue
         assert verdict == "error: unexpected end of input", (op.kind, verdict)
         try:
-            results.append(prepare(op, defn, xs, w, ctx))
+            results.append(prepare(op, defn, xs, w, ctx, *wire))
         except Excluded as e:
             results.append(str(e))
     cases = [r for r in results if isinstance(r, Case)]
@@ -229,7 +228,9 @@ def _corpus_ops():
         model = build(g, base=own if base is None else base)
         model.tape = []
         torch.manual_seed(1)
-        model(None, inputs=inputs(model))
+        # Only tape values feed the checks. prepare builds a fresh autograd graph for each op.
+        with torch.no_grad():
+            model(None, inputs=inputs(model))
         for op, layer, xs, _ in model.tape:
             defn = of(op).defn(op)
             if defn is not None and f"{name}/{op.output.name}" not in ops:
@@ -435,12 +436,18 @@ HAND = {"repeated_operand": _square, "repeated_operand_and_shared_summed_label":
         "prime_extents_norm": lambda: _shipped(*_norm(3, 1, 7))}
 
 
+@pytest.fixture(scope="module")
+def hand_results():
+    """One batched eligibility query and one value/VJP query, with a separate verdict per case."""
+    return dict(zip(HAND, evaluate([make() for make in HAND.values()]), strict=True))
+
+
 @pytest.mark.parametrize("name", HAND)
-def test_a_hand_built_case_has_the_interpreters_values_and_autograds_cotangents(name):
+def test_a_hand_built_case_has_the_interpreters_values_and_autograds_cotangents(name, hand_results):
     """`Core/TermEval` = `defn/run.py` and torch autograd on a repeated operand, a shared summed label, an empty batch
     (zero rows: the parameter's cotangent is an empty sum), extents 1 and 7, and the moves', predicates' and max's
     edge cases."""
-    (result,) = evaluate([HAND[name]()])
+    result = hand_results[name]
     assert isinstance(result, Case), result
     compare(result)
     # Replay only the small hand-built edge cases, not the corpus queries.

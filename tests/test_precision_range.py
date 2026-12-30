@@ -92,10 +92,15 @@ def test_stored_exponents_follow_the_gauge(graph):
     assert any(t.rms.get("width") < 0 for t in unit.values() if t.kind is Kind.GRADIENT)
 
 
-def test_mlp_exponents_by_hand():
+@pytest.fixture(scope="module")
+def mlp_range():
     d = derive(mlp(2))
-    mup = by_key(stored_tensors(d, ADAM)[0])
-    unit = by_key(stored_tensors(d, ADAM, UnitInit())[0])
+    return d, stored_tensors(d, ADAM), stored_tensors(d, ADAM, UnitInit())
+
+
+def test_mlp_exponents_by_hand(mlp_range):
+    _, (mup_rows, _), (unit_rows, _) = mlp_range
+    mup, unit = by_key(mup_rows), by_key(unit_rows)
     assert mup[Kind.WEIGHT, "W_h1", INIT].rms == N * "-1/2" and unit[Kind.WEIGHT, "W_h1", INIT].rms == Mono()
     assert mup[Kind.GRADIENT, "W_h1", TRAINED].rms == -N and unit[Kind.GRADIENT, "W_h1", TRAINED].rms == N * "-3/2"
     assert mup[Kind.UPDATE, "W_h1", TRAINED].rms == -N and unit[Kind.UPDATE, "W_h1", TRAINED].rms == N * "-1/2"
@@ -112,13 +117,13 @@ def test_mlp_exponents_by_hand():
     assert mup[Kind.WEIGHT, "b_h1", TRAINED].rms == Mono()
 
 
-def test_second_moment_only_where_the_transform_keeps_one():
-    d = derive(mlp(2))
+def test_second_moment_only_where_the_transform_keeps_one(mlp_range):
+    d, (_, adam_stated), _ = mlp_range
     tensors, stated = stored_tensors(d, SGD)
     assert {t.kind for t in tensors if t.param == "W_h1"} == {
         Kind.ACTIVATION, Kind.BACKWARD, Kind.EFFECTIVE_WEIGHT, Kind.WEIGHT, Kind.GRADIENT, Kind.UPDATE}
     assert INSTANTANEOUS_SQUARE not in stated
-    assert INSTANTANEOUS_SQUARE in stored_tensors(d, ADAM)[1]
+    assert INSTANTANEOUS_SQUARE in adam_stated
 
 
 def test_a_moment_of_other_than_the_gradient_has_no_gradient_square_row():
@@ -440,17 +445,12 @@ def test_coupled_l2_statistics_are_refused_for_every_partition_and_consumer(mome
         assert e.statistic is None
 
 
-def _lookup_gradient(batch: int, seed: int, detached_readout: bool = False) -> tuple[float, float, float]:
+def _lookup_gradient(d, rules, batch: int, seed: int) -> tuple[float, float, float]:
     """The executed mean-loss gradient of `lookup_mlp`'s embedding (vocab 1024) on ``batch`` distinct ids: its read
     column share, nonzero-entry RMS and first factored column-statistic RMS on its support, over 1 - beta2."""
     from tensor_engine.torch_model import GraphModel, Shape
-    graph = lookup_mlp(vocab_grows=True, tied=detached_readout)
-    if detached_readout:
-        graph.loss_inputs[0].producer.attrs["parameter_detached"] = True
-    d = derive_for(graph, SGD)
     torch.manual_seed(seed)
-    model = GraphModel(d.graph, d, parameterize(d, SGD), Shape({"vocab": 1024, "hidden": 64, "out": 8},
-                                                                {"width": 1.0}, {})).double()
+    model = GraphModel(d.graph, d, rules, Shape({"vocab": 1024, "hidden": 64, "out": 8}, {"width": 1.0}, {})).double()
     # Equal columns and targets fix the per-token derivative while distinct ids keep disjoint gradient support.
     with torch.no_grad():
         embedding = model.params["embed__0"]
@@ -475,24 +475,24 @@ def test_a_lookups_batch_law_rests_on_row_step_hits(detached_readout):
     The engine derives the dense law for the gradient only on `ROW_STEP_HITS` (its statistics on `ROW_MEMORY`), which
     `validate.row_step_hits` and `validate.row_memory` refute there: a uniform law over 1024 ids expects B / 1024 < 1
     hits per row and step, and B / 1024 / (1 - beta2) < 1 within v's memory."""
+    graph = lookup_mlp(vocab_grows=True, tied=detached_readout)
+    if detached_readout:
+        graph.loss_inputs[0].producer.attrs["parameter_detached"] = True
+    sgd = derive_for(graph, SGD)
+    rules = parameterize(sgd, SGD)
     batches = (4, 32)
-    measured = [[sum(x) / 3 for x in zip(*(_lookup_gradient(b, seed, detached_readout) for seed in range(3)))]
+    measured = [[sum(x) / 3 for x in zip(*(_lookup_gradient(sgd, rules, b, seed) for seed in range(3)))]
                 for b in batches]
     share, read, column = (_slope([m[i] for m in measured], batches) for i in range(3))
     assert (share, read, column) == pytest.approx((1, -1, -2), abs=1e-10)
-    def derived(optimizer):
-        graph = lookup_mlp(vocab_grows=True, tied=detached_readout)
-        if detached_readout:
-            graph.loss_inputs[0].producer.attrs["parameter_detached"] = True
-        return derive_for(graph, optimizer)
-    for optimizer in (Chain(Elementwise(moment="factored")), ADAM):
-        d = derived(optimizer)
+    adam = derive_for(graph, ADAM)
+    factored = Chain(Elementwise(moment="factored"))
+    for optimizer, d in ((factored, derive_for(graph, factored)), (ADAM, adam)):
         rows = [t for t in stored_tensors(d, optimizer, training=MATCHED_SCALE)[0] if t.param == "embed"]
         gradients = [t for t in rows if t.kind is Kind.GRADIENT]
         statistics = [t for t in rows if t.kind is Kind.SECOND_MOMENT]
         assert gradients and all(t.open is None and ROW_STEP_HITS in t.assumes for t in gradients), gradients
         assert statistics and all(t.open is None and ROW_MEMORY in t.assumes for t in statistics), statistics
-    adam = derived(ADAM)
     e = compounding.exponents(adam, ADAM, training=MATCHED_SCALE)["embed"]
     assert not isinstance(e.flush, Undetermined) and ROW_STEP_HITS in e.assumes
     model, runs = ShippedModel(adam, ADAM, data=DataLaw(tokens=(1 / 1024,) * 1024)), tuple(
@@ -693,11 +693,10 @@ def test_crossings_reach_the_bounds():
     assert past.size < 256 and past.why == "past the bound at the base already"
 
 
-def test_fixed_scale_drift_needs_no_base_value():
-    d = derive(mlp(2))
+def test_fixed_scale_drift_needs_no_base_value(mlp_range):
+    _, (mup, _), (unit, _) = mlp_range
     sizes = {"width": 64}
-    for gauge, weight_drifts in ((MultiplierFree(), True), (UnitInit(), False)):
-        tensors = stored_tensors(d, ADAM, gauge)[0]
+    for tensors, weight_drifts in ((mup, True), (unit, False)):
         placed = fixed_scale(tensors, E4M3, 0.5, 1e-6, 1e-2)
         out = [c for c in crossings(tensors, E4M3, placed, sizes, 1e-6, 1e-2) if c.tensor.name == "W_h1"]
         assert all((c.size is None) is (c.tensor.kind is Kind.SECOND_MOMENT) for c in out)    # v: temporal law unknown
@@ -779,11 +778,11 @@ def _agree(measured: float, predicted: float, n: int):
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
 @pytest.mark.parametrize("name", ["fp16", "bf16", "e4m3", "e5m2"])
-def test_cast_fractions_follow_the_entry_law_along_a_derived_exponent(name, seed):
+def test_cast_fractions_follow_the_entry_law_along_a_derived_exponent(name, seed, mlp_range):
     """Entries with the derived RMS of mlp's muP gradient (n^-1) at a base RMS put events inside the sweep."""
     fmt, dtype = FORMATS[name], DTYPES[name]
-    d = derive(mlp(2))
-    exponent = by_key(stored_tensors(d, ADAM)[0])[Kind.GRADIENT, "W_h1", TRAINED].rms
+    _, (mup, _), _ = mlp_range
+    exponent = by_key(mup)[Kind.GRADIENT, "W_h1", TRAINED].rms
     n = 400_000
     gen = torch.Generator().manual_seed(seed)
     bounds = window(fmt, 1, 1e-6, 0.05)

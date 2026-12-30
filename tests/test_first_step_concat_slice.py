@@ -239,13 +239,15 @@ def _selection_graph(folded: bool = False, **slice_args):
 def test_a_selection_states_that_its_kept_entries_are_representative(slice_args, repeats):
     """A selection reads `select_forward` ([x], not the selected entries' own mean square): it states
     `REPRESENTATIVE_SELECTION`, and `REPEATED_SELECTION` unless its index map takes each entry once (a slice keeping its
-    dims is the identity; one changing them regroups positions into features row-major, a bijection); a plain
-    reshape states neither."""
-    from tensor_engine import derive_for
+    dims is the identity; one changing them regroups positions into features row-major, a bijection)."""
     from tensor_engine.assumptions import REPEATED_SELECTION, REPRESENTATIVE_SELECTION
     d = derive_for(_selection_graph(**slice_args), SGD)
     assert REPRESENTATIVE_SELECTION in d.stated
     assert (REPEATED_SELECTION in d.stated) is repeats
+
+
+def test_a_plain_reshape_states_neither_selection_assumption():
+    from tensor_engine.assumptions import REPEATED_SELECTION, REPRESENTATIVE_SELECTION
     graph = Graph()
     x = graph.input("x", graph.dim("feats"), encoding="dense")
     graph.loss(graph.linear(graph.reshape(x, x.dims, "same"), graph.dim("out"), "W"))

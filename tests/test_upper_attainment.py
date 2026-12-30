@@ -11,6 +11,7 @@ from tensor_engine.claims.attainment import attains_table
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.solve import evaluate_resolved, resolve_assumptions, unattained_paths
+from tests.cached import cache
 
 
 _BACKWARD = {"softplus": "act_softplus_backward", "sqrt_softplus": "act_softplus_backward", "relu": "act_backward"}
@@ -53,13 +54,18 @@ def _init_width(g):
     return bounds(d, init, "width", None)
 
 
+@cache
+def _single_reader_bounds():
+    return _init_width(conformance_graph())
+
+
 @pytest.mark.parametrize("act, how", [("softplus", "upper_only"), ("relu", "lower")])
 def test_an_independence_reading_needs_every_other_cut_of_its_reader_counted(act, how):
     """The mixing B's gradient reads `COEFFICIENT_GRADIENT` (counted, discounted at init along width: two-sided there,
     `bound_types._independence_counts`). A second reader of B whose backward entry is upper_only (softplus's
     `act_softplus_backward`) cuts it by an uncounted source, so the reading is an upper bound; an attained one
     (relu's) leaves it two-sided."""
-    assert ("grad", "B") not in _init_width(conformance_graph())
+    assert ("grad", "B") not in _single_reader_bounds()
     assert attains_table()[("act", "backward", _BACKWARD[act], 0, f"{act}: in0: g")][0] == how
     g = conformance_graph()
     g.loss(g.linear(g.act(g.tensors["B"], act, name="read_B"), g.dim("extra"), "W_extra"))

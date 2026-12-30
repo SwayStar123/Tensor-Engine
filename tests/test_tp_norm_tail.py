@@ -78,23 +78,24 @@ def build(variant: str, kind: str = "rms", clamp: bool = False, eps: float = 0.0
     return g, x.name
 
 
-def measured_order(graph: Graph, name: str) -> tuple[float, float]:
+@torch.no_grad()
+def measured_order(graph: Graph, name: str, d) -> tuple[float, float]:
     """The executed model's order of the normaliser's input (positions = 1: the delta rule's first read)."""
-    net = _executed(graph, {**BASE, "hv_out": 32})
+    net = _executed(graph, {**BASE, "hv_out": 32}, d)
     gen = torch.Generator().manual_seed(0)
     x = torch.randn(ROWS, 1, BASE["in"], generator=gen, dtype=torch.float64)
     _, recorded = net(None, record=True, inputs={"x": x})
     return order(recorded[name][0].norm(dim=-1).flatten(), 0.1, 2.0)
 
 
-def _executed(graph: Graph, base: dict) -> GraphModel:
+def _executed(graph: Graph, base: dict, d) -> GraphModel:
     """The engine-rendered model at ``base`` in float64."""
-    d = derive_for(graph, ADAM)
     return GraphModel(graph, d, parameterize(d, ADAM), Shape(base, _ratios_of({"width": 1.0}), {})).double()
 
 
-def limit_of(graph: Graph) -> LimitModel:
-    d = derive_for(graph, ADAM)
+def limit_of(graph: Graph, d=None) -> LimitModel:
+    if d is None:
+        d = derive_for(graph, ADAM)
     limit = LimitModel(graph, d, parameterize(d, ADAM), ADAM, {**BASE, "hv_out": 32}, virtual=8, sample=32, seed=0)
     tokens, _, inputs = data(positions=4, dense=8)
     limit.forward(tokens, inputs=inputs)
@@ -122,10 +123,11 @@ def test_a_low_order_input_behind_any_producer_refuses_the_gradient_through_its_
     (`measured_order`: 100k first-position rows, quantile 0.1 against half of it). The gradient through the normaliser
     is refused at eps 0 (`Tape.refuse_gradient`); at eps 1e-12 it rests on `FIXED_EPS_PARTICLES` instead."""
     graph, name = build(variant, kind, clamp)
-    k, se = measured_order(graph, name)
+    d = derive_for(graph, ADAM)
+    k, se = measured_order(graph, name, d)
     assert k + 3 * se <= 4, (k, se)
     assert Orders(None).of(graph.tensors[name], 8) == DERIVED[variant]
-    limit = limit_of(graph)
+    limit = limit_of(graph, d)
     assert _refused_by_on(limit), (limit.refusals, [s.name for _, s in limit.stated])
     limit = limit_of(build(variant, kind, clamp, 1e-12)[0])
     assert not _refused_by_on(limit) and ("on", FIXED_EPS_PARTICLES) in limit.stated, limit.refusals
@@ -135,9 +137,10 @@ def test_the_control_of_independent_vectors_vanishes_fast_and_stays_stated():
     """Negative control: x = a plain projection, Gaussian over 8 entries: order > 4 measured, the
     tail only stated at eps 0, nothing at eps 1e-12 (eps kept, the order above the threshold), no gradient refused."""
     graph, name = build("control")
-    k, se = measured_order(graph, name)
+    d = derive_for(graph, ADAM)
+    k, se = measured_order(graph, name, d)
     assert k - 3 * se > 4, (k, se)
-    limit = limit_of(graph)
+    limit = limit_of(graph, d)
     assert limit.refusals == [] and ("on", NORMALISER_TAIL) in limit.stated
     limit = limit_of(build("control", eps=1e-12)[0])
     assert limit.refusals == [] and not [s for n, s in limit.stated if n == "on"], limit.stated
@@ -189,11 +192,12 @@ def test_a_fixed_fan_in_map_vanishes_with_its_inputs_order_over_the_fan_in():
     o = g.norm(y, "on", gain=False, over=(dv,), eps=0.0)
     g.loss(g.linear(g.reshape(o, (g.dim("hv_out", width=1),), "merge"), g.dim("out"), "W_out"))
     base = {**BASE, "four": 4, "hv_out": 32}
-    _, recorded = _executed(g, base)(None, record=True, inputs={"x": torch.randn(ROWS // 4, 1, BASE["in"], dtype=torch.float64,
-                                                                     generator=torch.Generator().manual_seed(2))})
+    d = derive_for(g, ADAM)
+    with torch.no_grad():
+        inputs = torch.randn(ROWS // 4, 1, BASE["in"], dtype=torch.float64, generator=torch.Generator().manual_seed(2))
+        _, recorded = _executed(g, base, d)(None, record=True, inputs={"x": inputs})
     k, se = order(recorded["xn"][0].norm(dim=-1).flatten(), 0.1, 2.0)
     assert k + 3 * se < 5, (k, se)     # not above 4 (the asymptotic rho^4 sets in below this quantile)
-    d = derive_for(g, ADAM)
     limit = LimitModel(g, d, parameterize(d, ADAM), ADAM, base, virtual=8, sample=32, seed=0)
     assert Orders(limit.ctx).of(y, 8) == 4
     tokens, _, inputs = data(positions=4, dense=8)

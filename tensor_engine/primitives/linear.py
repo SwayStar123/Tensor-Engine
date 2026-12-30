@@ -11,7 +11,8 @@ from .. import lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_CLT_CONSTANT, TRAINED_GAIN_READING)
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, lookup_ids, sequence_uses)
+from ..param_geometry import (EVERY, LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, lookup_ids, op_share,
+                              sequence_uses)
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..rulelang import semantics
 from ..rulelang.vocabulary import read_share
@@ -572,8 +573,7 @@ def _row_gradient(op, d) -> Accumulation:
     """A lookup's weight gradient: the one-hot contraction gives id t's row the output gradients at the positions
     holding t (the other positions add exact zeros): `weight_gradient` over the share of an example's uses a read
     row's id holds (`rulelang.vocabulary.read_share`)."""
-    from .route import selects_every_member       # cycle: route imports this module
-    if "support_over" in op.attrs and not selects_every_member(op):
+    if "support_over" in op.attrs and op_share(op) != EVERY:
         raise DerivationError(
             f"{op.output.name}: a routed lookup's row gradient needs the routing's dependence on the looked-up id "
             "(independent of it: the id's share times k / N; the router reading the id's own embedding: all or none "

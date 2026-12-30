@@ -2009,6 +2009,24 @@ EXPERT_CONTRAST = Stated(
     "The post-step members' Gram form is at least lambda > 0 on zero-sum weights over A u B (on paper): the flip "
     "term's lower side, which no rule reads.")
 
+# what a fresh Gaussian read of a route's ranking proves (`defn.selection.fresh_decided`): decided; restated by
+# `init_law.stated` under another law
+ROUTE_MARGIN_EXPONENT = Stated(
+    "route margin exponent",
+    "At a fresh Gaussian read (the derivation's init law; `init_law.stated` restates others), on an input independent "
+    "of the router, the cutoff gap has the small-gap law with beta = 1 at each position's scale S / m "
+    "(`RouteFlips.Gaussian.fresh_margin_one`, `linear_fresh`; `fresh_flip` for any step; through strictly increasing "
+    "maps `routeSel_comp_eq_of_strictTopK`, decreasing ones `RouteFlips.Exposure.neg_fresh`): the flip term's default "
+    "beta, proved there; reading one RMS scale across positions, and how the scale grows with N, stay "
+    "`route margin`'s.")
+
+SELECTION_EXPOSURE_AT_INIT = Stated(
+    "selection exposure at init",
+    "At a fresh Gaussian read, given a nonzero input independent of the router and through any order-preserving map "
+    "of the scores, each member is selected with probability exactly k / N (`RouteFlips.Exposure.linear_rate`, from "
+    "member-permutation symmetry and an almost surely strict cutoff, `exact_rate`): the expected share only; its "
+    "concentration over positions and in training stays `balanced exposure`.")
+
 ROUTE_MARGIN = Stated(
     "route margin",
     "A route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, "

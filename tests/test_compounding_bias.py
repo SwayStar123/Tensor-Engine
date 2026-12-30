@@ -322,10 +322,20 @@ def test_noisy_grad_accumulation_follows_the_mean_field(sd):
     assert predicted > accumulation_path(1 / count, 0.0, count, store)[-1]
 
 
-def test_exponents_on_gpt():
+@pytest.fixture(scope="module")
+def gpt_adam():
     d = derive_for(gpt(), ADAM)
+    return d, exponents(d, ADAM, training=MATCHED_SCALE)
+
+
+@pytest.fixture(scope="module")
+def gpt_sgd():
+    return derive_for(gpt(), SGD)
+
+
+def test_exponents_on_gpt(gpt_adam, gpt_sgd):
+    d, trained = gpt_adam
     plain = exponents(d, ADAM)
-    trained = exponents(d, ADAM, training=MATCHED_SCALE)
     n = Mono.of(width=1)
     assert plain["W_q0"].freeze == Mono() and plain["W_q0"].flush == -n
     assert plain["W_q0"].update == Mono.of(width="-1/2")      # lr n^-1 times a unit Adam step over an n^-1/2 init
@@ -341,7 +351,7 @@ def test_exponents_on_gpt():
     assert lookups == {"wte", "wpe"} and trained["wte"].flush == trained["wpe"].flush == q.flush
     assert ROW_STEP_HITS in trained["wte"].assumes and ROW_STEP_HITS not in trained["wpe"].assumes
     assert all(e.eps == e.flush for e in trained.values())
-    sgd = exponents(derive_for(gpt(), SGD), SGD, training=MATCHED_SCALE)["W_q0"]
+    sgd = exponents(gpt_sgd, SGD, training=MATCHED_SCALE)["W_q0"]
     assert sgd.freeze is sgd.flush is sgd.eps is None
     assert sgd.update == q.update
 
@@ -483,8 +493,8 @@ def test_a_fixed_block_mean_rounds_to_the_zero_gain_tie():
     assert isinstance(onset, Undetermined) and "intermediate-rounding" in onset.reason
 
 
-def test_onsets_solve_their_conditions():
-    e = exponents(derive_for(gpt(), ADAM), ADAM, training=MATCHED_SCALE)["W_q0"]
+def test_onsets_solve_their_conditions(gpt_adam, gpt_sgd):
+    e = gpt_adam[1]["W_q0"]
     store = FORMAT_OF[torch.float16]
     base = Base(update=1e-2, micro_batches=4, one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-6)
     sizes = {"width": 64.0, "tokens": 1e6, "batch": 32.0}
@@ -500,7 +510,7 @@ def test_onsets_solve_their_conditions():
     assert base.update * (out["quantise"]["tokens"] / 1e6) ** -0.5 == pytest.approx(2 * u)
     assert out["accumulate"]["batch"] == pytest.approx(32 / (u * base.micro_batches))
     assert out["accumulate"]["width"] is None
-    sgd = exponents(derive_for(gpt(), SGD), SGD)["W_q0"]
+    sgd = exponents(gpt_sgd, SGD)["W_q0"]
     assert set(onsets(sgd, Base(update=1e-2, micro_batches=4), sizes, store, 0.5)) == {"stall", "quantise",
                                                                                       "accumulate"}
     with pytest.raises(ValueError):
@@ -547,9 +557,9 @@ def test_zero_inputs_take_their_limit_or_are_refused_not_divided_by():
         update_bias(0.1, 0.0, store)
 
 
-def test_a_condition_on_a_quantity_zero_at_the_base_holds_at_every_size():
+def test_a_condition_on_a_quantity_zero_at_the_base_holds_at_every_size(gpt_adam):
     """Every condition but ``accumulate`` (1 / micro-batches, not zero) reads a zero base value."""
-    e = exponents(derive_for(gpt(), ADAM), ADAM, training=MATCHED_SCALE)["W_q0"]
+    e = gpt_adam[1]["W_q0"]
     store = FORMAT_OF[torch.float16]
     sizes = {"width": 64.0, "tokens": 1e6, "batch": 32.0}
     out = onsets(e, Base(update=0.0, micro_batches=4, one_minus_beta2=0.0, gradient_rms=0.0, eps=0.0), sizes, store,
@@ -562,8 +572,8 @@ def test_a_condition_on_a_quantity_zero_at_the_base_holds_at_every_size():
     (Base(update=1e-2, micro_batches=4, one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-6), 0.0, "flush level 0.0"),
     (Base(update=1e-2, micro_batches=4, one_minus_beta2=1e-2, gradient_rms=1e-2, eps=1e-6), 1.0, "flush level 1.0"),
 ], ids=["no-micro-batches", "level-0", "level-1"])
-def test_onsets_refuse_the_inputs_that_have_no_value(base, level, message):
-    e = exponents(derive_for(gpt(), ADAM), ADAM, training=MATCHED_SCALE)["W_q0"]
+def test_onsets_refuse_the_inputs_that_have_no_value(base, level, message, gpt_adam):
+    e = gpt_adam[1]["W_q0"]
     with pytest.raises(DerivationError, match=message):
         onsets(e, base, {"width": 64.0}, FORMAT_OF[torch.float16], level=level)
 

@@ -507,9 +507,9 @@ class RuleSet:
     param_activation: Expr | None = None
     forward_homogeneity: str | None = None      # the Lean theorem that its forward is covariant under exponent shifts
     # an input the op ranks along its last dim (a top-k): its delta also reads, after the inputs, the tensor where that
-    # ranking is formed (`rules.operands`); such an op declares ``attrs["selects_all"]`` (k = N at every size: its
-    # selection never changes, `rules.reselects`), ``attrs["top"]`` (how k grows, a `Mono`) and
-    # ``attrs["exposure_constant"]`` (k / N at the base build)
+    # ranking is formed (`rules.operands`); such an op declares ``attrs["top"]`` (how k grows, a `Mono`) and carries
+    # ``attrs["selects_all"]`` (k = N at every size: its selection never changes, `rules.reselects`), refreshed from its
+    # term's selection (`defn.selection.exposure`)
     ranks: int | None = None
     # reads its weights' logits after its inputs (`rules.operands`) and its input's Gram overlap (`overlap`)
     reads_logits: bool = False

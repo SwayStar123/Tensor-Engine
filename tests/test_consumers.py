@@ -20,6 +20,7 @@ from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Rule, St
 from tensor_engine.sde import Undetermined
 from tensor_engine.solve import Derivation, RayLimit
 from tensor_engine.verification import Level
+from tests.cached import cache
 from tests.setup_cases import CASES, derived_case
 from tests.test_setup_oracle import LR, _graph_model_leg, _generated_leg, _initialised, _setup, _traced_leg
 
@@ -201,12 +202,18 @@ RUNS = sorted({(row[0], row[1]) for rows in EXECUTABLE.values() for row in rows.
               key=lambda run: (run[0], run[1] is not None))
 
 
+@cache
+def _baseline(name, shared, steps):
+    """Read-only outputs of the first clean run. The repeatability check executes its second run independently."""
+    return _outputs(name, shared, steps)
+
+
 @pytest.mark.parametrize("name, shared", RUNS, ids=[f"{n}-{'chosen' if s else 'plain'}" for n, s in RUNS])
 def test_the_unperturbed_consumers_run_alike_twice(name, shared):
     """The null: without a perturbation every consumer runs, and runs identically, so a changed output is the
     field's."""
     steps = STEPS if shared is not None else None
-    first, second = _outputs(name, shared, steps), _outputs(name, shared, steps)
+    first, second = _baseline(name, shared, steps), _outputs(name, shared, steps)
     assert not [c for c in CONSUMERS if _refused(first[c])], first
     assert all(_equal(first[c], second[c]) for c in CONSUMERS)
 
@@ -216,7 +223,7 @@ def test_the_unperturbed_consumers_run_alike_twice(name, shared):
 def test_a_perturbed_field_changes_every_consumer_executing_it(kind, field):
     name, shared, perturbation, consumers, refusal = EXECUTABLE[kind][field]
     steps = STEPS if shared is not None else None
-    base = _outputs(name, shared, steps)
+    base = _baseline(name, shared, steps)
     perturbed = _outputs(name, perturbation if shared is None else _then(shared, perturbation), steps)
     assert not [c for c in consumers if _equal(base[c], perturbed[c])], perturbed
     said = {c: refusal[c] if isinstance(refusal, dict) else refusal for c in consumers}

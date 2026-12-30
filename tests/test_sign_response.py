@@ -9,6 +9,7 @@ interval around the derived response, which excludes the covariance prediction; 
 explicit two-sided bounds at each size (tanh: polynomial bounds on tanh; GELU: the uniform bound (35)). Integrals are
 numerical (mpmath quadrature at dps 40, its error estimate checked below 1e-30 and a 1e-25 tolerance allowed), carried
 in mpmath intervals; closed forms and the tanh moment bounds are explicit. The Rademacher case is exact."""
+import functools
 import itertools
 import math
 from fractions import Fraction
@@ -20,6 +21,7 @@ import torch
 
 from tensor_engine import probes
 from tensor_engine.calculus import Elementwise
+from tests.cached import cache
 
 DPS = 40
 QUAD_ESTIMATE = mp.mpf(10) ** -30   # mp.quad's error estimate (an estimate, not a bound) must fall below this ...
@@ -241,6 +243,16 @@ def _shared_bounds(eps, k):
     return mu, _divide(cross, (root[0] * gradient[0], root[1] * gradient[1]))
 
 
+@cache
+def _tanh_moments(eps):
+    """The latent law depends only on eps. Each k still has its own sign cut and response."""
+    def tanh(x, c=1):
+        return mp.tanh(c * eps * x)
+    terms = (lambda x: tanh(x) ** 2, lambda x: tanh(x) * tanh(x, 2), lambda x: tanh(x, 2) ** 2)
+    cov = tuple(_expect(f) for f in terms)
+    return cov, _expect(lambda x: abs(tanh(x)))
+
+
 @pytest.mark.parametrize("k", [3.0, 2.0, 2 * math.log(2)])
 def test_shared_latent_tanh_family_separates_response_from_covariance(k):
     """(8)-(10): latent inputs (eps Z, 2 eps Z), g = (2 k eps^2 - 2, 1), tested x = tanh(eps Z). The exact response
@@ -255,12 +267,10 @@ def test_shared_latent_tanh_family_separates_response_from_covariance(k):
         g = (2 * k * eps ** 2 - 2, 1.0)
         k_g = (mp.mpf(g[0]) + 2) / (2 * mp.mpf(eps) ** 2)      # the k of the rounded g
         bounds = _shared_bounds(eps, k_g)
-        tanh = lambda x, c=1: mp.tanh(c * eps * x)
-        cov = [_expect(f) for f in (lambda x: tanh(x) ** 2, lambda x: tanh(x) * tanh(x, 2), lambda x: tanh(x, 2) ** 2)]
+        cov, absolute = _tanh_moments(eps)
         signed = _probe([[cov[0], cov[1]], [cov[1], cov[2]]], g)
         cut = mp.atanh(mp.sqrt(k_g * eps ** 2 / (1 - k_g * eps ** 2))) / eps
-        numerator = (_expect(lambda x: abs(tanh(x))) - _expect(lambda x: 2 * tanh(abs(x)) * (abs(x) > cut),
-                                                               (-cut, 0, cut))) / eps
+        numerator = (absolute - _expect(lambda x: 2 * mp.tanh(eps * abs(x)) * (abs(x) > cut), (-cut, 0, cut))) / eps
         energy = cov[0] / eps ** 2
         (mu_lo, mu_hi), signed_bounds = bounds
         assert mu_lo > 0 and _meets(numerator / mp.iv.sqrt(energy), mu_lo, mu_hi)
@@ -314,10 +324,15 @@ def _gelu(s):
     return lambda z: z * mp.ncdf(s * z)
 
 
-def _moments(act, points):
+@cache
+def _gelu_moments(s):
+    """At the module's fixed precision the three gradient choices integrate the same activation law."""
+    act = _gelu(s)
+    points = (-mp.mpf(8) / s, 0, mp.mpf(8) / s)
     m = _expect(act, points)
     q = _expect(lambda z: act(z) ** 2, points)
-    return {"m": m, "q": q, "var": q - m ** 2, "cross": _expect(lambda z: act(z) * act(-z), points) - m ** 2}
+    cross = _expect(lambda z: act(z) * act(-z), points) - m ** 2
+    return points, {"m": m, "q": q, "var": q - m ** 2, "cross": cross}
 
 
 def _covariance(moments, g):
@@ -338,6 +353,7 @@ def _response(act, g, inverse, points):
     below psi(Z) = g_1 act(Z) + g_2 act(-Z) with probability 2 Phi(r(psi / k)) - 1, r the inverse of e on [0, inf)."""
     k = -mp.mpf(g[2])
 
+    @functools.cache     # the two integrals share nodes and the bracketed inverse at each one
     def h(z):
         psi = g[0] * act(z) + g[1] * act(-z)
         return -1 if psi <= 0 else 4 * mp.ncdf(inverse(psi / k)) - 3
@@ -462,8 +478,7 @@ def _gelu_case(s, g, centred):
     """Moments, response and probe fraction of f_s, and the (35) bounds on their distance from ReLU at the same g
     (`test_exact_gelu_lower_family_response_vanishes_while_covariance_does_not`)."""
     act = _gelu(s)
-    points = (-mp.mpf(8) / s, 0, mp.mpf(8) / s)
-    moments = _moments(act, points)
+    points, moments = _gelu_moments(s)
     kink = mp.findroot(lambda u: g[0] * mp.ncdf(u) - g[1] * mp.ncdf(-u), 0) / s     # psi's zero: h ~ sqrt(psi)
     response = _response(act, g, _gelu_inverse(s), (*points, kink))
     exact = _tested(response, moments, moments["m"] if centred else 0)

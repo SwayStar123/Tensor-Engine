@@ -23,6 +23,7 @@ from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.relative import Relative
+from tests.cached import cache
 from tests.patching import patch_claim
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -37,10 +38,23 @@ def _rules(opt, graph=None, **kw):
     return d, parameterize(d, opt, **kw)
 
 
+@cache
+def _transformer(opt):
+    """The default decay reading and its derivation, shared across radius and gauge comparisons."""
+    return _rules(opt, deep_transformer(modern=True))
+
+
+@cache
+def _mlp(opt):
+    graph = mlp(2)
+    assert not any(op.kind == "norm" for op in graph.ops)
+    return _rules(opt, graph)
+
+
 @pytest.mark.parametrize("opt", [ADAM, SGD, MUON], ids=lambda o: o.name)
 def test_update_reading_is_the_lr_wd_invariant(opt):
     """The default reading (radius = the updates' scale) gives back wd = -lr for every parameter."""
-    _, rules = _rules(opt, deep_transformer(modern=True))
+    _, rules = _transformer(opt)
     for r in rules.values():
         if r.lr is not None and r.weight_decay is not None:
             assert r.weight_decay == -r.lr, r.param
@@ -57,17 +71,17 @@ def test_derived_decay_states_its_equilibrium_assumption():
     sphere's radius replaces decay; the coherence is stated or decided at the use. On a graph with no norm (no op of
     degree 0 in a weight, so no weight is scale-invariant) it is the stated `DECAY_EQUILIBRIUM`."""
     from tensor_engine.assumptions import DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY
-    for opt in (ADAM, SGD, MUON, Sphere(MUON, edge=ADAM)):
-        _, rules = _rules(opt, deep_transformer(modern=True))
+    sphere = Sphere(MUON, edge=ADAM)
+    for opt in (ADAM, SGD, MUON, sphere):
+        _, rules = _transformer(opt)
         decayed = [r for r in rules.values() if r.weight_decay is not None]
         assert decayed
         for r in rules.values():
             coherence = (DECAY_EQUILIBRIUM in r.assumes) + _tangent(r)
             assert coherence == (r.weight_decay is not None) == (DECAY_STEP_STATIONARITY in r.assumes)
-        graph = mlp(2)
-        assert not any(op.kind == "norm" for op in graph.ops)
-        assert all(DECAY_EQUILIBRIUM in r.assumes for r in _rules(opt, graph)[1].values() if r.weight_decay is not None)
-    sphere_rules = _rules(Sphere(MUON, edge=ADAM), deep_transformer(modern=True))[1]
+        _, plain = _mlp(opt)
+        assert all(DECAY_EQUILIBRIUM in r.assumes for r in plain.values() if r.weight_decay is not None)
+    _, sphere_rules = _transformer(sphere)
     assert any(r.weight_decay is None and r.lr is not None for r in sphere_rules.values())
 
 
@@ -141,7 +155,8 @@ def test_schedule_undetermined_decay_states_no_equilibrium_assumption():
 @pytest.mark.parametrize("opt", [ADAM, SGD, MUON], ids=lambda o: o.name)
 def test_init_reading_holds_the_init_radius(opt):
     """wd = 2 (mu - sigma) - lr; zero-initialised weights fall back to the grown scale (wd = -lr)."""
-    d, rules = _rules(opt, deep_transformer(modern=True), decay_radius="init")
+    d, _ = _transformer(opt)
+    rules = parameterize(d, opt, decay_radius="init")
     for name, r in rules.items():
         p = d.params[name]
         if r.lr is None or r.weight_decay is None:
@@ -168,8 +183,8 @@ def test_hidden_matrix_decays_weaker_under_the_init_reading():
     """muP MLP: the hidden matrix (sigma n^-1/2, mu n^-1) gets wd ~ n^0 under Adam (lr n^-1) instead of n^1, and
     n^-1 instead of n^0 under SGD; the readout (sigma = mu = n^-1) and the zero-init biases do not change."""
     for opt, before, after in ((ADAM, n, Mono()), (SGD, Mono(), -n)):
-        _, update = _rules(opt)
-        _, init = _rules(opt, decay_radius="init")
+        d, update = _mlp(opt)
+        init = parameterize(d, opt, decay_radius="init")
         assert (update["W_h1"].weight_decay, init["W_h1"].weight_decay) == (before, after)
         for name in ("W_out", "b_in", "b_h1", "b_out", "W_in"):
             assert update[name].weight_decay == init[name].weight_decay, name
@@ -177,7 +192,7 @@ def test_hidden_matrix_decays_weaker_under_the_init_reading():
 
 def test_init_reading_is_gauge_invariant():
     """lr * wd (the per-step decay) does not depend on how sigma is split between multiplier and init."""
-    d = derive_for(deep_transformer(modern=True), ADAM)
+    d, _ = _transformer(ADAM)
     a = parameterize(d, ADAM, MultiplierFree(), decay_radius="init")
     b = parameterize(d, ADAM, UnitInit(), decay_radius="init")
     for name in a:

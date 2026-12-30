@@ -19,6 +19,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.route import SPREAD_ROUTING
 from tensor_engine.solve import derive_for
 from tests import bands
+from tests.cached import cache
 from tests.test_claims_positivity import _divided
 from tests.measurable_cases import build
 from tests.test_routing import _fixed_route
@@ -266,14 +267,10 @@ def _grows_past_the_null(planted):
     assert bands.grows(small, large), (small, large)
 
 
-def _read_past_bias(biased: bool, n: int, seeds: range):
-    """x -> W1 (+ b, zero-init, if ``biased``) -> W2, its derivation and per seed the executed ms(W2 h) and the CLT
-    reading k^2 s^2 n ms(h), after the bias steps once along its gradient (W2^T g summed over the batch) to
-    the size of h at init (the grown size the rules read it at: `Facts.grown`)."""
+@cache
+def _bias_case(biased):
     from tensor_engine.calculus import SGD
-    from tensor_engine.graph import Graph
     from tensor_engine.parameterization import parameterize
-    from tensor_engine.torch_model import GraphModel, Shape
     g = Graph()
     din, w, out = g.dim("din", width=1), g.dim("w", width=1), g.dim("out")
     h = g.linear(g.input("x", din, encoding="dense"), w, "W1")
@@ -281,10 +278,19 @@ def _read_past_bias(biased: bool, n: int, seeds: range):
     y = g.linear(h, out, "W2")
     g.loss(y)
     d = derive_for(g, SGD)
+    return d, parameterize(d, SGD), g, h, y
+
+
+def _read_past_bias(biased: bool, n: int, seeds: range):
+    """x -> W1 (+ b, zero-init, if ``biased``) -> W2, per seed the executed ms(W2 h) and the CLT
+    reading k^2 s^2 n ms(h), after the bias steps once along its gradient (W2^T g summed over the batch) to
+    the size of h at init (the grown size the rules read it at: `Facts.grown`)."""
+    from tensor_engine.torch_model import GraphModel, Shape
+    d, rules, g, h, y = _bias_case(biased)
     num, den = [], []
     for seed in seeds:
         torch.manual_seed(seed)
-        m = GraphModel(g, d, parameterize(d, SGD), Shape({"din": n, "w": n, "out": 4}, {"width": 1.0}, {})).double()
+        m = GraphModel(g, d, rules, Shape({"din": n, "w": n, "out": 4}, {"width": 1.0}, {})).double()
         xs = torch.randn(8, 1, n, dtype=torch.float64)
         logits, rec = m(None, inputs={"x": xs}, record=True)
         (logits[0] * torch.randn_like(logits[0])).sum().backward()
@@ -296,7 +302,7 @@ def _read_past_bias(biased: bool, n: int, seeds: range):
             _, rec = m(None, inputs={"x": xs}, record=True)
         num.append(rec["W2"][0].pow(2).mean().item())
         den.append(m.factor(y.producer) ** 2 * m.weight_std(y.producer) ** 2 * n * rec[h.name][0].pow(2).mean().item())
-    return d, np.array(num), np.array(den)
+    return np.array(num), np.array(den)
 
 
 def test_a_zero_init_bias_keeps_the_next_weights_forward_premises_stated():
@@ -307,12 +313,12 @@ def test_a_zero_init_bias_keeps_the_next_weights_forward_premises_stated():
     from tensor_engine.assumptions import RANDOM_FORWARD_INDEPENDENCE
     premises = {RANDOM_FORWARD_INDEPENDENCE.name, VANISHING_Z_DOT.name}
     for biased in (True, False):
-        d, *_ = _read_past_bias(biased, 32, range(1))
+        d, *_ = _bias_case(biased)
         assert (premises <= {s.name for s in d.stated}) is biased, biased
         assert (premises <= {x.name for x in d.decided if "W2" in x.reason}) is not biased, biased
-    _grows_past_the_null([_read_past_bias(True, n, range(PLANTED_SEEDS))[1:] for n in (32, 256)])
+    _grows_past_the_null([_read_past_bias(True, n, range(PLANTED_SEEDS)) for n in (32, 256)])
     for n in (32, 256):
-        _, num, den = _read_past_bias(False, n, range(20))
+        num, den = _read_past_bias(False, n, range(20))
         ratio = num.mean() / den.mean()
         assert abs(ratio - 1) < bands.ratio(num, den, 1.0, tests=GROWN_BANDS), (n, ratio)
 
@@ -382,10 +388,11 @@ def _score_ratio(zero_query: bool, n: int, seeds: range):
     scores = g.contract(q, k, over=hd, name="scores", scale=None)
     g.loss(scores)
     derived = derive_for(g, SGD)
+    rules = parameterize(derived, SGD)
     num, den = [], []
     for seed in seeds:
         torch.manual_seed(seed)
-        m = GraphModel(g, derived, parameterize(derived, SGD), Shape({"d": n, "hd": n}, {"width": 1.0}, {})).double()
+        m = GraphModel(g, derived, rules, Shape({"d": n, "hd": n}, {"width": 1.0}, {})).double()
         xs = torch.randn(4, 8, n, dtype=torch.float64)
         if zero_query:
             out = m(None, inputs={"x": xs})[0]
@@ -432,15 +439,22 @@ CAPTURE_BANDS = 4
 CAPTURE_SEEDS = bands.seeds(math.log(16) / 2, 0.45, CAPTURE_BANDS)
 
 
-def _fresh_over_own(optimizer, width: int, seeds) -> tuple:
-    """The derivation and per seed ms(dW x) and ms(dW x') / ms(dW x): dW the shipped first step (`EngineOptimizer`)
-    built on batch x, x' an independent batch."""
-    from tensor_engine import EngineOptimizer, parameterize, trace
+@cache
+def _one_map(optimizer):
+    from tensor_engine import parameterize, trace
     from tensor_engine.objectives import MSE
     traced = trace(_OneMap, lambda m: (torch.randn(4, m.fc.in_features),), widths=(8, 16), layouts={"x": "BF"},
                    objective=MSE)
     d = derive_for(traced.graph, optimizer)
-    rules, scale, own, out = parameterize(d, optimizer), {"width": width}, [], []
+    return traced, d, parameterize(d, optimizer)
+
+
+def _fresh_over_own(optimizer, width: int, seeds) -> tuple:
+    """The derivation and per seed ms(dW x) and ms(dW x') / ms(dW x): dW the shipped first step (`EngineOptimizer`)
+    built on batch x, x' an independent batch."""
+    from tensor_engine import EngineOptimizer
+    traced, d, rules = _one_map(optimizer)
+    scale, own, out = {"width": width}, [], []
     for seed in seeds:
         torch.manual_seed(seed)
         model = _OneMap(width).double()

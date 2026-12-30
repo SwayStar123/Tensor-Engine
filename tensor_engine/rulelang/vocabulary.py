@@ -301,7 +301,7 @@ FLAGS: dict[str, Callable] = {
     "coherent_members": lambda env: bool(env.op.attrs.get("coherent_members")),
     # route: its values are a member-private matrix use (`route.member_values`)
     "member_values": lambda env: bool(env.op.attrs.get("member_values")),
-    # route: k = N at every size (`route._exposure`)
+    # route: k = N at every size, from its selection (`route.refresh_routed_support`)
     "selects_all": lambda env: bool(env.op.attrs.get("selects_all")),
     # the step's top-k selections are held (`Assumptions.held_selection`)
     "held_selection": lambda env: env.a.held_selection,

@@ -14,7 +14,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Graph, Mono, claims, rules
+from tensor_engine import Graph, Mono, claims, rules, torch_ops
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.activations import ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, resolve
 from tensor_engine.assumptions import BroadcastMean
@@ -30,6 +30,7 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD, SELECT_BACKWARD_SCATTER, SELECT_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
+from tensor_engine.primitives import of
 from tensor_engine.primitives.act import Act
 from tensor_engine.rulelang import Claim, walk
 from tests import bands
@@ -696,37 +697,28 @@ def test_concat_without_a_dominant_part_is_refused_by_the_builder_and_read_only_
 # ----- numeric sanity of a few claims (statements are proved in Lean; this guards against vacuous readings) -----------------
 
 def test_relu_second_moment_half():
-    gen = torch.Generator().manual_seed(1)
-    z = torch.randn(1000000, generator=gen, dtype=torch.float64) * 3.0
-    relu_sq = torch.relu(z).pow(2)
-    assert (relu_sq.mean() / z.pow(2).mean()).item() == pytest.approx(0.5, abs=bands.ratio(relu_sq, z.pow(2), 0.5))
+    """The two signs at each radius exhaust the conditional law of a symmetric input."""
+    z = torch.tensor([[-3.0, 3.0], [-0.5, 0.5], [0.0, 0.0]], dtype=torch.float64)
+    assert torch.equal(torch_ops.act(z, "relu").square().mean(1), z.square().mean(1) / 2)
 
 
 def test_mul_second_moment_product_of_second_moments():
-    gen = torch.Generator().manual_seed(2)
-    a = torch.randn(1000000, generator=gen, dtype=torch.float64) * 2.0 + 0.7       # not mean zero: independence only
-    b = torch.randn(1000000, generator=gen, dtype=torch.float64) * 0.5
-    a2, b2 = a.pow(2), b.pow(2)
-    ratio = (a2 * b2).mean() / (a2.mean() * b2.mean())
-    linearised = a2 * b2 / (a2.mean() * b2.mean()) - a2 / a2.mean() - b2 / b2.mean() + 1    # mean = ratio - 1
-    assert ratio.item() == pytest.approx(1.0, abs=bands.mean(linearised))
+    """Independent two-node Gaussian rules integrate the square of the product exactly, even at a nonzero mean."""
+    z = torch.tensor([-1.0, 1.0], dtype=torch.float64)
+    a, b = torch.meshgrid(2 * z + 0.7, z * 0.5, indexing="ij")
+    product = of(MUL_OP).run(MUL_OP, [a, b], None, _Ctx())
+    assert product.square().mean().item() == pytest.approx((4 + 0.7 ** 2) * 0.25, rel=1e-14)
 
 
 def test_residual_stack_second_moment():
-    """E[(x0 + a sum_l b_l)^2] = x0^2 + L a^2 s^2 for independent mean-zero branches."""
-    gen = torch.Generator().manual_seed(3)
+    """The sum of L independent Gaussian branches is Gaussian with variance L s². A two-node rule is exact."""
     L, a, s, x0 = 64, 0.25, 0.8, 1.0
-    b = torch.randn(20000, L, generator=gen, dtype=torch.float64) * s
-    out = x0 + a * b.sum(1)
-    var = L * a * a * s * s                                 # out ~ N(x0, var): E out^4 = x0^4 + 6 x0^2 var + 3 var^2
-    kurtosis = (x0 ** 4 + 6 * x0 ** 2 * var + 3 * var ** 2) / (x0 ** 2 + var) ** 2
-    sixth = (x0 ** 6 + 15 * x0 ** 4 * var + 45 * x0 ** 2 * var ** 2 + 15 * var ** 3) / (x0 ** 2 + var) ** 3
-    assert out.pow(2).mean().item() == pytest.approx(x0 ** 2 + var,
-                                                     rel=bands.second_moment_rel(out.numel(), kurtosis, sixth=sixth))
+    summed = torch.tensor([-1.0, 1.0], dtype=torch.float64) * (math.sqrt(L) * s)
+    out = torch_ops.residual(torch.full_like(summed, x0), summed, a)
+    assert out.square().mean().item() == pytest.approx(x0 ** 2 + L * a * a * s * s, rel=1e-14)
 
 
 def test_normalized_residual_unit_rms():
-    from tensor_engine import torch_ops
     gen = torch.Generator().manual_seed(4)
     x, br = torch.randn(5, 7, 128, generator=gen, dtype=torch.float64), torch.randn(5, 7, 128, generator=gen, dtype=torch.float64) * 30
     step = torch.rand(128, generator=gen, dtype=torch.float64) * 0.5
@@ -738,8 +730,6 @@ def test_normalized_residual_unit_rms():
 # The family xi_c = S_c Z (independent random signs S_c, ONE shared Gaussian Z) is mean zero and pairwise
 # uncorrelated, E[S_c S_c' Z^2] = 0, but dependent (xi_c^2 = Z^2 for every c). The weakened claims cover it; the
 # old iIndepFun / IndepFun statements did not (they are kept as the `*_identity_of_indep` corollaries).
-
-from tensor_engine import torch_ops  # noqa: E402  (the executed ops the claims are about)
 
 def test_relu_change_floor_holds_on_symmetric_pairs_and_fails_on_the_inactive_half():
     """ACT_RELU_CHANGE through `torch_ops.act`: Delta(x, d) - Delta(-x, -d) = d exactly; on jointly sign-symmetric pairs
@@ -788,14 +778,16 @@ def test_saturating_change_floor_holds_in_range_and_collapses_when_saturated(fn)
     assert ratios == sorted(ratios, reverse=True) and ratios[-1] < 1e-6
 
 
-def _uncorrelated_dependent(samples, K, seed, s=1.0):
-    gen = torch.Generator().manual_seed(seed)
-    z = torch.randn(samples, 1, generator=gen, dtype=torch.float64)
-    signs = torch.randint(0, 2, (samples, K), generator=gen).to(torch.float64) * 2 - 1
-    xi = signs * z * s
-    # the family is dependent (equal squares) yet uncorrelated (the hypothesis of the weakened claims)
+def _uncorrelated_dependent(K, s=1.0):
+    """Exact moments of S_c Z. Each square reads at most two signs, so nonconstant Hadamard columns
+    give all needed sign moments. The product counterexample squares both signs and reads E Z^4 = 3,
+    integrated exactly by the three-point Gaussian rule with weights (1, 4, 1) / 6."""
+    from scipy.linalg import hadamard
+    signs = torch.as_tensor(hadamard(1 << K.bit_length())[:, 1:K + 1], dtype=torch.float64)
+    z = torch.tensor([-math.sqrt(3), 0, 0, 0, 0, math.sqrt(3)], dtype=torch.float64)
+    xi = (signs[:, None, :] * z[None, :, None] * s).reshape(-1, K)
     assert torch.equal(xi[:, 0].pow(2), xi[:, 1].pow(2))
-    assert abs((xi[:, 0] * xi[:, 1]).mean().item()) < bands.mean(xi[:, 0] * xi[:, 1])
+    torch.testing.assert_close(xi.T @ xi / len(xi), torch.eye(K, dtype=xi.dtype) * s ** 2, rtol=1e-13, atol=1e-14)
     return xi
 
 
@@ -816,55 +808,54 @@ def test_weakened_claims_state_the_uncorrelated_hypothesis():
 
 def test_broadcast_backward_sum_uncorrelated_dependent_copies():
     """E[(sum_c (m + xi_c))^2] = K^2 m^2 + K s^2 via torch autograd of torch_ops.bias (the bias's gradient)."""
-    samples, K, m, s = 400000, 8, 0.3, 1.5
-    xi = _uncorrelated_dependent(samples, K, seed=11, s=s)
-    x = torch.zeros(samples, K, 1, dtype=torch.float64)
-    b = torch.zeros(samples, 1, 1, dtype=torch.float64, requires_grad=True)    # one bias per sample, K rows
+    K, m, s = 8, 0.3, 1.5
+    xi = _uncorrelated_dependent(K, s)
+    x = torch.zeros(len(xi), K, 1, dtype=torch.float64)
+    b = torch.zeros(len(xi), 1, 1, dtype=torch.float64, requires_grad=True)    # one bias per sample, K rows
     torch_ops.bias(x, b).backward((m + xi).unsqueeze(-1))
-    assert b.grad.pow(2).mean().item() == pytest.approx(K * K * m * m + K * s * s, abs=bands.mean(b.grad.pow(2).flatten()))
+    assert b.grad.pow(2).mean().item() == pytest.approx(K * K * m * m + K * s * s, rel=1e-13)
 
 
 def test_gain_param_gradient_uncorrelated_dependent_copies():
     """E[(sum_c x_c (m + xi_c))^2] = (sum x)^2 m^2 + (sum x^2) s^2 via torch autograd of torch_ops.gain."""
-    samples, K, m, s = 400000, 8, 0.4, 1.2
-    xi = _uncorrelated_dependent(samples, K, seed=12, s=s)
+    K, m, s = 8, 0.4, 1.2
+    xi = _uncorrelated_dependent(K, s)
     xc = torch.linspace(0.2, 1.6, K, dtype=torch.float64)
-    x = xc.view(1, K, 1).expand(samples, K, 1)
-    w = torch.ones(samples, 1, 1, dtype=torch.float64, requires_grad=True)
+    x = xc.view(1, K, 1).expand(len(xi), K, 1)
+    w = torch.ones(len(xi), 1, 1, dtype=torch.float64, requires_grad=True)
     torch_ops.gain(x, w).backward((m + xi).unsqueeze(-1))
     expected = xc.sum().item() ** 2 * m * m + xc.pow(2).sum().item() * s * s
-    assert w.grad.pow(2).mean().item() == pytest.approx(expected, abs=bands.mean(w.grad.pow(2).flatten()))
+    assert w.grad.pow(2).mean().item() == pytest.approx(expected, rel=1e-13)
 
 
 def test_residual_stack_uncorrelated_dependent_branches():
     """E[(x0 + a sum_l b_l)^2] = x0^2 + L a^2 s^2 through torch_ops.residual L times, dependent branches."""
-    samples, L, a, s, x0 = 400000, 16, 0.25, 0.8, 1.0
-    b = _uncorrelated_dependent(samples, L, seed=13, s=s)
-    h = torch.full((samples,), x0, dtype=torch.float64)
+    L, a, s, x0 = 16, 0.25, 0.8, 1.0
+    b = _uncorrelated_dependent(L, s)
+    h = torch.full((len(b),), x0, dtype=torch.float64)
     for layer in range(L):
         h = torch_ops.residual(h, b[:, layer], a)
-    assert h.pow(2).mean().item() == pytest.approx(x0 ** 2 + L * a * a * s * s, abs=bands.mean(h.pow(2)))
+    assert h.pow(2).mean().item() == pytest.approx(x0 ** 2 + L * a * a * s * s, rel=1e-13)
 
 
 def test_add_and_lerp_uncorrelated_dependent_parts():
     """E[(X + Y)^2] = E[X^2] + E[Y^2] and E[lerp(X, Y, w)^2] = (1 - w)^2 E[X^2] + w^2 E[Y^2] for E[XY] = 0."""
-    xi = _uncorrelated_dependent(400000, 2, seed=14)
+    xi = _uncorrelated_dependent(2)
     X, Y = xi[:, 0] * 1.3, xi[:, 1] * 0.6 + 0.5          # Y not even mean zero: only E[XY] = 0 is used
     ex2, ey2 = X.pow(2).mean().item(), Y.pow(2).mean().item()
-    cross = X * Y                                         # the sum's square exceeds ex2 + ey2 by 2 mean(XY)
-    assert torch_ops.bias(X, Y).pow(2).mean().item() == pytest.approx(ex2 + ey2, abs=bands.mean(2 * cross, tests=2))
+    assert torch_ops.bias(X, Y).pow(2).mean().item() == pytest.approx(ex2 + ey2, rel=1e-13)
     w = 0.3
     assert torch.lerp(X, Y, w).pow(2).mean().item() == pytest.approx(
-        (1 - w) ** 2 * ex2 + w * w * ey2, abs=bands.mean(2 * w * (1 - w) * cross, tests=2))
+        (1 - w) ** 2 * ex2 + w * w * ey2, rel=1e-13)
 
 
 def test_mul_needs_more_than_uncorrelated():
     """The product identity E[(XY)^2] = E[X^2] E[Y^2] FAILS for the uncorrelated dependent pair (it is 3x):
     why mul_forward / mul_backward keep independence."""
-    xi = _uncorrelated_dependent(400000, 2, seed=15)
+    xi = _uncorrelated_dependent(2)
     X, Y = xi[:, 0], xi[:, 1]
     ratio = (X * Y).pow(2).mean().item() / (X.pow(2).mean().item() * Y.pow(2).mean().item())
-    assert ratio == pytest.approx(3.0, rel=0.05)
+    assert ratio == pytest.approx(3.0, rel=1e-13)
 
 
 @pytest.mark.parametrize("prenorm", [True, False])

@@ -354,7 +354,7 @@ def test_first_step_crossings_are_the_counted_rank_crossovers(batch, ratios, cro
 
 
 def _full_moe():
-    """An MoE whose route selects every expert (k = N = 4) at every size (`route.selects_every_member`)."""
+    """An MoE whose route selects every expert (k = N = 4) at every size (`param_geometry.EVERY`)."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ff", width=1)
