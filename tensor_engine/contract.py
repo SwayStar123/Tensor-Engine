@@ -109,6 +109,27 @@ def _selected(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple[Opt
     return (optimizer, *_selected(optimizer._update(param, geometry)[0], param, geometry))
 
 
+DECAY_MOTION = item("nonzero decoupled decay", True)
+NO_DECAY_MOTION = item("nonzero decoupled decay", False)
+COUPLED_L2 = item("coupled l2", True)
+# The existing contract records the base lambda, not a separate motion flag. Compare its canonical items
+# (None or any numeric zero in _PLAIN, including signed zero) without parsing contract text.
+_NO_L2_MOTION = frozenset(item("coupled l2 decay", v) for v in (None, False, 0, 0.0, -0.0, Fraction(0)))
+
+
+def require_motion(name: str, update: tuple[str, ...], group: dict) -> None:
+    """Check onset's motion assumptions on the effective settings at render, admission and resume."""
+    if group.get("lr") is None or not group["lr"] > 0:
+        raise ValueError(f"{name}: onset requires a positive learning rate on a trained group")
+    if NO_DECAY_MOTION in update and group["weight_decay"]:
+        raise ValueError(f"{name}: onset requires no decay; check base_weight_decay")
+    if DECAY_MOTION in update and not (group["weight_decay"] > 0 and not group.get("gradient_coupled_l2")):
+        raise ValueError(f"{name}: onset requires a nonzero decoupled decay step; check base_lr and base_weight_decay")
+    if COUPLED_L2 in update and _NO_L2_MOTION.isdisjoint(update):
+        if not (group.get("gradient_coupled_l2") and group["weight_decay"] > 0):
+            raise ValueError(f"{name}: onset requires positive weight decay coupled into the gradient")
+
+
 def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Contract:
     """The contract of ``optimizer`` for one parameter: the schema, the selected descriptors, its resolved update
     (transform, manifold, coupled L2, clocks; undeclared clocks as its memory class's, `MemoryClocks.default`), the
@@ -132,6 +153,9 @@ def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Con
     declared = (item("schema", SCHEMA), item("descriptor", _selected(optimizer, param, geometry)),
                 item("transform", transform), item("manifold", manifold), item("coupled l2", bool(coupled)),
                 item("stock", stock_of((transform, manifold, coupled, None))))
+    decay = optimizer.decoupled_decay_for(param, geometry)
+    if decay is not None:
+        declared += (DECAY_MOTION if decay else NO_DECAY_MOTION,)
     return Contract(optimizer.name, declared + tuple(read(label, r) for label, r in reads.items()))
 
 

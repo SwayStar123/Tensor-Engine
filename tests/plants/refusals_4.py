@@ -96,6 +96,8 @@ def _read(faults: str | None = None):
     kind = {"class": torch.optim.NAdam, "subclass": type("Sub", (torch.optim.SGD,), {})}.get(faults, torch.optim.SGD)
     if faults == "groups":
         groups[1]["lr"] = 0.2
+    if faults == "zero_lr":
+        groups[0]["lr"] = 0.
     if faults == "untrained":
         groups.pop()
     if faults == "foreign":
@@ -192,9 +194,11 @@ CALCULUS = {
         Plant(lambda: _assigned(False), lambda: _assigned(True), raises=DerivationError)),
     "tensor_engine.calculus:Assignment.with_settings_for": Plant(
         lambda: _assigned(False, settings=True), lambda: _assigned(True, settings=True), raises=DerivationError),
-    "tensor_engine.calculus:Chain.__init__": Plant(
-        lambda: Chain(Identity(), coupled_decay=0.1),
-        lambda: Chain(Identity(), gradient_coupled_l2=True, coupled_decay=0.1), raises=ValueError),
+    "tensor_engine.calculus:Chain.__init__": (
+        Plant(lambda: Chain(Identity(), coupled_decay=0.1),
+              lambda: Chain(Identity(), gradient_coupled_l2=True, coupled_decay=0.1), raises=ValueError),
+        Plant(lambda: Chain(Identity(), gradient_coupled_l2=True, coupled_decay=0., decoupled_decay=True),
+              lambda: Chain(Identity(), decoupled_decay=True), raises=ValueError)),
     "tensor_engine.calculus:Chain.step_entry": Plant(
         lambda: Chain(Clipped(Identity())).lr(replace(hidden()[2], grad_peak=W), ONE),
         lambda: Chain(Clipped(Identity())).lr(hidden()[2], ONE), raises=DerivationError),
@@ -212,7 +216,7 @@ CALCULUS = {
                                                lambda: _asgd({"lambd": 0.0, "weight_decay": 0.0}), raises=ValueError),
     "tensor_engine.stock_reading:read_optimizer": tuple(
         Plant(lambda f=f: _read(f), _read, raises=ValueError)
-        for f in ("class", "subclass", "maximize", "setting", "foreign", "untrained", "groups")),
+        for f in ("class", "subclass", "maximize", "setting", "foreign", "untrained", "groups", "zero_lr")),
     "tensor_engine.stock_reading:_rmsprop": tuple(
         Plant(lambda f=f: _rmsprop({**RMSPROP, **f}), lambda: _rmsprop(RMSPROP), raises=ValueError)
         for f in ({"centered": True}, {"momentum": 0.9})),

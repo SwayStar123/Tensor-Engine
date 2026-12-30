@@ -197,6 +197,15 @@ class Optimizer:
         declared, or no coupled L2)."""
         return None
 
+    def decoupled_decay_for(self, param, geometry: ParamGeometry) -> bool | None:
+        """Declared decoupled shrinkage (absent or present), or None when not fixed by the descriptor."""
+        return None
+
+    def moves_at_zero_gradient(self, param, geometry: ParamGeometry) -> bool:
+        """Any declared movement of a nonzero parameter, not necessarily a full normalized step."""
+        return (self.decoupled_decay_for(param, geometry) or bool(self.coupled_l2_decay(param, geometry))
+                or self.steps_at_zero_gradient(param, geometry))
+
     def steps_at_zero_gradient(self, param, geometry: ParamGeometry) -> bool:
         """Whether a nonzero parameter moves on an exactly zero gradient by a full step: a declared lambda > 0 coupled
         into the gradient of a step not linear in it, which normalises lambda W alone to an lr-sized step (`onset`'s
@@ -3551,12 +3560,16 @@ class Chain(Optimizer):
     eps from the transform, update structure per parameter. Vectors (biases, gains) run the transform's
     vector rule (`Transform.vectors`)."""
     first_step = False      # `first_step_probe`
+    decoupled_decay = None     # no base decay declared
 
     def __init__(self, transform: Transform, name: str | None = None, *,
                  memory_clocks: MemoryClocks | None = None, gradient_coupled_l2: bool = False,
-                 coupled_decay: float | None = None):
+                 coupled_decay: float | None = None, decoupled_decay: bool | None = None):
         """``coupled_decay``: the base L2 lambda coupled in (`coupled_l2_decay`), where declared; `param_groups` then
-        requires its ``base_weight_decay`` to match."""
+        requires its ``base_weight_decay`` to match. ``decoupled_decay`` fixes whether the separate
+        shrinkage step is present; its magnitude remains a base value."""
+        if decoupled_decay is not None and gradient_coupled_l2:
+            raise ValueError("declare decay either decoupled or coupled into the gradient, not both")
         if coupled_decay is not None and not gradient_coupled_l2:
             raise ValueError("a declared coupled_decay is the coupled L2 lambda: set gradient_coupled_l2")
         self.transform = transform
@@ -3565,6 +3578,8 @@ class Chain(Optimizer):
         self.memory_clocks = memory_clocks
         self.gradient_coupled_l2 = gradient_coupled_l2
         self.coupled_decay = coupled_decay
+        if decoupled_decay is not None:
+            self.decoupled_decay = bool(decoupled_decay)
 
     def _for(self, param, geometry: ParamGeometry) -> Transform:
         """The transform for matrices, its vector rule for vectors, with the settings the parameter's geometry
@@ -3655,6 +3670,9 @@ class Chain(Optimizer):
 
     def coupled_l2_decay(self, param, geometry: ParamGeometry) -> float | None:
         return self.coupled_decay
+
+    def decoupled_decay_for(self, param, geometry: ParamGeometry) -> bool | None:
+        return self.decoupled_decay
 
     @staticmethod
     def _stored(r, alpha, grad: Mono | None = None) -> tuple[Mono, Mono, Mono]:
@@ -4076,6 +4094,10 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         # a manifold has no L2 (the radius replaces decay), and `parameterize` then runs no plain step
         return manifold is None and optimizer.gradient_coupled_l2_for(param, geometry)
+
+    def decoupled_decay_for(self, param, geometry):
+        optimizer, manifold = self._update(param, geometry)
+        return None if manifold is not None and manifold.fixed_radius else optimizer.decoupled_decay_for(param, geometry)
 
     def coupled_l2_decay(self, param, geometry):
         optimizer, manifold = self._update(param, geometry)
