@@ -58,7 +58,7 @@ from tests.test_fused_slices import Attention, SwiGLU, derived, tied_halves
 from tests.test_frozen_reads import _final
 from tests.test_lineage import _weighted_read
 from tests.test_nondegeneracy import (_delayed_input, _draw_on_motion, _mixed_stream, _moved_action, _moved_sum,
-                                      _simultaneous_motion, _zero_to_mixed)
+                                      _simultaneous_motion)
 from tests.test_provenance import _copy_bias_graph, _tanh_feature_sum, undecided_reductions
 from tests.test_rank_reading import FEW, _graph as _counted
 from tests.test_routing import _rebased
@@ -1011,8 +1011,6 @@ def _zeroed_draw() -> Graph:
 STRUCTURE = {
     "tensor_engine.onset:onset": (
         Plant(lambda: onset(_unevaluated()), lambda: onset(_unevaluated(False)), raises=DerivationError),
-        Plant(lambda: onset(_zero_to_mixed(True), stepping=("gain",)),
-              lambda: onset(_zero_to_mixed(False), stepping=("gain",)), raises=DerivationError),
         Plant(lambda: onset(_simultaneous_motion(True)), lambda: onset(_simultaneous_motion(False)),
               raises=DerivationError),
         Plant(lambda: onset(_delayed_input(True)), lambda: onset(_delayed_input(False)), raises=DerivationError),

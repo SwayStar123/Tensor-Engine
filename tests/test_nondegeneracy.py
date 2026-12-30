@@ -998,7 +998,25 @@ def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen, monkeypa
         assert (after < 0).any()
 
     graph = trace(Model, lambda m: (x,), (4, 8), {"x": "BF"}, objective=CROSS_ENTROPY).graph
-    assert zero_at_init(graph)[1]["mul_1"]
+    # Observe the certificate consumed by the shipped sweep, without changing its inputs or result.
+    from tensor_engine import onset
+    signs = {}
+    read = onset._op_signs
+
+    def observe(op, *args):
+        result = read(op, *args)
+        if op.param is not None:
+            signs.setdefault(op.param.name, []).append(result)
+        return result
+
+    monkeypatch.setattr(onset, "_op_signs", observe)
+    assert zero_at_init(graph)[1]["mul_1"] and onset.POS in signs["g"][0]
+    try:
+        nd.onset(graph)
+    except DerivationError as error:
+        if frozen or "mul_1: whether it is zero after step 1" not in str(error):
+            raise
+    assert all(onset.POS in s for s in signs["g"]) is frozen, (after.detach(), signs["g"])
     if frozen:
         d = derive_for(graph, SGD)
         on = nd.onset_of(d)
@@ -1285,8 +1303,26 @@ def test_a_moved_gain_leaving_a_zero_input_needs_support_not_persistence(monkeyp
     on = nd.onset(clean, stepping=("gain",))
     assert on.nonzero["gain"] == 1 and on.possible_only
     assert JOINT_MOTION in on.stated and PERSISTENT_SUPPORT not in on.stated
-    with pytest.raises(DerivationError, match="negative: .*step 1"):
-        nd.onset(fault, stepping=("gain",))
+    # q cancels identically, violating JOINT_MOTION. No candidate date is unconditional.
+    cancelled = nd.onset(fault, stepping=("gain",))
+    assert cancelled.possible_only and JOINT_MOTION in cancelled.stated
     monkeypatch.setattr(core, "_LIB", None)
     for graph in (clean, fault):
         assert core.UNAVAILABLE in nd.onset(graph, stepping=("gain",)).stated
+
+
+def test_forward_zero_does_not_hide_a_moved_gain_from_a_late_gradient(monkeypatch):
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    b = g.zero(x, "b")
+    a = g.gain(b, "scaled", (d,), param_name="gain")
+    h = g.linear(x, d, "Z", zero_init=True)
+    g.loss(h)
+    g.loss(g.mul(a, h, "out"))
+    for stepping in ((), ("gain",)):
+        on = nd.onset(g, strict=False, stepping=stepping)
+        assert on.nonzero["scaled"] is None and on.grad["b"] == 2
+        assert (MOVED_VALUES in on.stated) == bool(stepping)
+    monkeypatch.setattr(core, "_LIB", None)
+    assert core.UNAVAILABLE in nd.onset(g, strict=False, stepping=("gain",)).stated

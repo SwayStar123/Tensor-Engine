@@ -249,6 +249,9 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
         pz = initial_zero and not changed
         known = [values[t.name] for t in op.inputs]
         value = of(op).forward_value(op, [None if isinstance(v, _Unevaluated) else v for v in known], pz)
+        if changed and stated is not None and value is not None:
+            # A zero output need not cut the backward read of the moved parameter.
+            stated.update((MOVED_VALUES, JOINT_MOTION))
         if value is not None or not known:
             return value
         action = _uses_motion(known)
@@ -257,8 +260,9 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
             # First motion may coincide with losing the input certificate.
             previous = carried[op.output.name]
             if previous is None and changed and not action:
+                # Neither a known sign nor persistence. The entire mixed path is only a candidate.
                 stated.add(JOINT_MOTION)
-                return _Unevaluated(frozenset({FINITE, DEP, SOME}), True)
+                return None
             if previous is not None and (changed or previous):
                 stated.update((PERSISTENT_SUPPORT, JOINT_MOTION))
                 return _LOST
@@ -307,6 +311,8 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
                 carried[name] = v.moved or bool(carried.get(name))
             elif v is ZERO_VALUE and op.param is not None and all(values[t.name] is not None for t in op.inputs):
                 carried[name] = None
+            else:
+                carried.pop(name, None)
     return {name: None if isinstance(v, _Unevaluated) else v for name, v in values.items()}
 
 
