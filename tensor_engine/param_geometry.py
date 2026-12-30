@@ -105,9 +105,9 @@ def step_positions(graph, *, stated: list[Stated] | None = None) -> frozenset[st
     activation, whatever its later readers do. For parameter sharing alone require all
     readers to establish a paired feature, under the trainer convention `PAIRED_FEATURES`.
     """
+    from .defn import term
     from .defn.copy import broadcasts
     from .primitives import of
-    from .primitives.base import own_counts
     from .provenance import broadcast_axes, member_axes
 
     if not core.available():
@@ -119,13 +119,20 @@ def step_positions(graph, *, stated: list[Stated] | None = None) -> frozenset[st
         external.update(scale.axes)
     indirect, broadcast = set(), set()
     for op in graph.ops:
-        if of(op).contracts_pairs(op):
-            counts = own_counts(op)       # the declared positions, before any mask
-            for scale in (counts.queries, counts.keys):
-                if not is_mono(scale):
-                    return None
-                external.update(scale.axes)
-        for k, source in broadcasts(op, structural.term_for(of(op), op)):
+        definition = structural.term_for(of(op), op)
+        if definition is None:
+            return None
+        # The uncounted position label uses the graph/layout declarations above. Counted
+        # labels also occur on consumers without a producer (e.g. supplied pair weights).
+        scales = [lab.terms for t in term.walk(definition.out) for lab in t.labels
+                  if lab.sort in (term.POSITION, term.KEY) and (lab.count is not None or lab.dim is not None)]
+        if op.own_pairs is not None:          # include the original extents before masking
+            scales.extend((op.own_pairs.queries, op.own_pairs.keys))
+        for scale in scales:
+            if not is_mono(scale):
+                return None
+            external.update(scale.axes)
+        for k, source in broadcasts(op, definition):
             size = op.output.dims[k].size
             if source is not None:        # a packed repetition adds only its copy digit
                 i, j = source
