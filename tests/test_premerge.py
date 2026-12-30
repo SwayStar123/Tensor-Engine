@@ -476,6 +476,10 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
         (alias / "links/cycle").symlink_to("../loop")
         (alias / "new/cycle").symlink_to("../b")
         (alias / "loop").symlink_to("links/cycle")
+        # Non-strict realpath can collapse the absent component and return the input spelling.
+        (alias / "links/unresolved").symlink_to("../absent/../missing")
+        (alias / "new/unresolved").symlink_to("../b")
+        (alias / "missing").symlink_to("links/unresolved")
         results = []
         for phase in ("warm", "off"):
             for name in ("raw", "data", *SAME):

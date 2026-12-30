@@ -14,7 +14,7 @@ from tests import cached, derive_cache, disk_cache, read_stamp
 from tests.plants.map_mode import File, listing, read, threaded
 
 PLANTS = {}
-TRANSIENT = ("link", "hop", "loop", "plain")
+TRANSIENT = ("link", "hop", "loop", "missing", "plain")
 CROSS = ("hidden", "discovery", "entry_type")
 LOCAL = ("bytes", "memo", "cwd", "absolute")
 SAME = ("same", "restore", "property", "ephemeral", "rename", "handle", "replace")
@@ -52,13 +52,13 @@ def read_link(path):
     try:
         return read(path)
     except OSError as error:
-        if error.errno != errno.ELOOP:
+        if error.errno not in (errno.ELOOP, errno.ENOENT):
             raise
         return None
 
 
 scan = cached.cache(is_directory)
-readers = {case: functools.cache(read_link) for case in ("hop", "loop", "plain")}
+readers = {case: functools.cache(read_link) for case in TRANSIENT if case != "link"}
 
 
 def transient_change(case, root):
@@ -77,8 +77,8 @@ def transient_change(case, root):
             (root / "save").rename(target)
     reader = read_link if off else readers[case]
     path = root / ("view" if case == "hop" else case)
-    assert reader(path) == (None if case == "loop" else "a")
-    if case in ("hop", "loop"):
+    assert reader(path) == (None if case in ("loop", "missing") else "a")
+    if case != "plain":
         (root / "links").rename(root / "old")
         (root / "new").rename(root / "links")
         try:
