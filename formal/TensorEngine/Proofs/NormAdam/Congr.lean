@@ -1,6 +1,6 @@
 /- Causality of the NormAdam programs (`Construction.lean`): every row function at step t reads only earlier
-   G-vars and events, every event e reads the columns below e + 3 and the events below e (ideal: the moments below
-   e + 4), and instruction k reads the columns below k and the events e with e + 3 < k.
+   G-vars and events, and every event e reads the columns below e + 3 and the events below e (ideal: the moments
+   below e + 4).
 
    Reading bounds: h1_t, the gain g_t, act(h1_t), v_t read u below `muI t` and z below 5t; x1_t also z (5t); h2_t,
    f_t read u below `oI t` and z below 5t + 2; δh2_t z below 5t + 3; δx1_t, dA_t read u below `tauI t` and z below
@@ -145,37 +145,6 @@ lemma dd_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < oI t, u i = u' 
   rw [hz _ (by omega), vv_congr u u' z z' t (fun i hi => hu i (by unfold oI muI at *; omega))
       (fun e he => hz e (by omega)),
     h2_congr u u' z z' t hu (fun e he => hz e (by omega))]
-
-lemma phiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u' i) (hz : ∀ e, e + 3 < k → z e = z' e) :
-    phiRow c k u z = phiRow c k u' z' := by
-  unfold phiRow
-  by_cases h1 : 3 ≤ k ∧ (k - 3) % 5 = 1
-  · rw [ite_eq_left h1, ite_eq_left h1]
-    exact x1_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega))
-  rw [ite_eq_right h1, ite_eq_right h1]
-  by_cases h3 : 3 ≤ k ∧ (k - 3) % 5 = 3
-  · rw [ite_eq_left h3, ite_eq_left h3]
-    exact dd_congr u u' z z' _ (fun i hi => hu i (by unfold oI at hi; omega)) (fun e he => hz e (by omega))
-  rw [ite_eq_right h3, ite_eq_right h3]
-
-lemma psiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u' i) (hz : ∀ e, e + 3 < k → z e = z' e) :
-    psiRow c k u z = psiRow c k u' z' := by
-  unfold psiRow
-  by_cases h0 : 3 ≤ k ∧ (k - 3) % 5 = 0
-  · rw [ite_eq_left h0, ite_eq_left h0,
-      aa_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega))]
-  rw [ite_eq_right h0, ite_eq_right h0]
-  by_cases h2 : 3 ≤ k ∧ (k - 3) % 5 = 2
-  · rw [ite_eq_left h2, ite_eq_left h2,
-      vv_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega)),
-      h2_congr u u' z z' _ (fun i hi => hu i (by unfold oI at hi; omega)) (fun e he => hz e (by omega))]
-  rw [ite_eq_right h2, ite_eq_right h2]
-  by_cases h4 : 3 ≤ k ∧ (k - 3) % 5 = 4
-  · rw [ite_eq_left h4, ite_eq_left h4,
-      gm_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega)),
-      dx_congr u u' z z' _ (fun i hi => hu i (by unfold tauI at hi; omega)) (fun e he => hz e (by omega)),
-      aa_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega))]
-  rw [ite_eq_right h4, ite_eq_right h4]
 
 end Row
 
