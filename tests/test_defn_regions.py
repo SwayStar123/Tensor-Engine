@@ -394,7 +394,7 @@ def test_reduction_floor_is_a_local_premise_not_a_structural_bound(monkeypatch):
     for signed in (x, co("pow", x, c(3))):
         with pytest.raises(DerivationError, match="no positive floor"):
             g.define(t.Defn(co("sqrt", t.red("mean", (t.P,), signed))), [h], "signed")
-    total = t.red("sum", (t.P,), co("pow", x, c(2)))
+    total = t.red("sum", (t.P,), co("pow", co("tanh", x), c(2)))
     y = g.define(t.Defn(co("sqrt", total)), [h], "length")
     g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)

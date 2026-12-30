@@ -221,21 +221,34 @@ def _premises(out, x, name):
     return (*[regime_premise(regime, name, key) for key in keys], *map(bounded_data, data_premises(x)))
 
 
-def action(out):
+def _coordinates(out):
     """Only dense same-place reads, fixed literals and the original scalar functions."""
     if not isinstance(out, term.Co) or not core.available():
-        return None, None
+        return False
     torch_ops = sys.modules.get("tensor_engine.torch_ops")
     for n in term.walk(out):
         if isinstance(n, term.Input):
             if n.labels != out.labels:
-                return None, None
+                return False
         elif isinstance(n, term.Co):
             if (leaf := _REGISTERED.get(n.fn)) is not None and not _original(n.fn, leaf, torch_ops):
-                return None, None
+                return False
         elif number(n) is None:
-            return None, None
-    return core.chart_action(out)
+            return False
+    return True
+
+
+def action(out):
+    return core.chart_action(out) if _coordinates(out) else (None, None)
+
+
+def nonnegative(out):
+    """Chart.compute_sound's Good.sign is global. Recheck the executed literals, not just the real DAG."""
+    def proved(expr):
+        witness = core.chart(expr, 1)
+        return witness is not None and witness.nonnegative
+    return (_coordinates(out) and proved(out) and
+            all(proved(rounded) for _, rounded, _ in _executed_constants(out, out)))
 
 
 def _original(key, leaf, torch_ops):

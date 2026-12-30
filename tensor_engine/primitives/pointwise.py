@@ -7,7 +7,7 @@ from ..defn import regions, rules, scalar, term
 from ..defn.canonical import rebuild
 from ..defn.program import require
 from ..defn.run import interpret
-from .base import ANY, FEATURES, SHIFTS, Dependence, Primitive, Sums, _upstream, passes, rescaled
+from .base import ANY, FEATURES, NONNEGATIVE, SHIFTS, Dependence, Primitive, Sums, _upstream, passes, rescaled
 
 
 def _copy_path(source):
@@ -68,6 +68,13 @@ class Pointwise(Primitive):
             return interpret(term.Defn(expr), op, xs, w, ctx)
 
         return term.Defn(out, execute, origins=(0,))
+
+    def entry_floor(self, op, floors):
+        from ..defn.memo import term_for
+        floor = super().entry_floor(op, floors)
+        if floor is None and regions.nonnegative(term_for(self, op).out):
+            return NONNEGATIVE
+        return floor
 
     def forward_value(self, op, values, pz):
         value = super().forward_value(op, values, pz)

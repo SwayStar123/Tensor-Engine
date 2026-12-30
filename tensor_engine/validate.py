@@ -1432,11 +1432,15 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             def batch_and_targets(dtype) -> tuple:
                 inputs = {n: x.to(dtype) if x.is_floating_point() else x
                           for n, x in _inputs(graph, shape, batch, T).items()}
-                if not single:
-                    return inputs, None
-                boundary, = graph.loss_inputs
-                grid = (batch,) if _lead(boundary) == ("batch",) else (batch, T)
-                return inputs, torch.randint(0, _classes(graph, shape), grid)
+                return inputs, torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
+
+            def batch_loss(logits, targets):
+                # Preserve the pre-forward draw on the input grid. On another grid draw at the actual logits.
+                if targets is not None:
+                    y, = logits
+                    if targets.shape != y.shape[:-1]:
+                        targets = None
+                return mean_loss(graph, logits, targets, batch, shape.ratios)
 
             runs, measured, damped, widened = [torch.get_default_dtype()], {}, {}, []
             for again, dtype in enumerate(runs):    # a float64 rerun is appended when a unit reads at roundoff
@@ -1454,7 +1458,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         if again or update not in live:     # the rerun takes the measured steps unmeasured
                             opt.zero_grad()
                             logits, _ = model(None, inputs=inputs)
-                            mean_loss(graph, logits, targets, batch, shape.ratios).backward()
+                            batch_loss(logits, targets).backward()
                             opt.step()
                             trained.append(damped_sizes(opt, _layer_name))
                             continue
@@ -1466,7 +1470,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                             opt.zero_grad()
                             masks = generator_states()    # the after-step forward redraws the same random ops (dropout)
                             logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-                            mean_loss(graph, logits, targets, batch, shape.ratios).backward()
+                            batch_loss(logits, targets).backward()
                             if uncounted := _verify_use_counts(
                                     graph, _expected_uses(step_counted, shape.ratios),
                                     lambda t: [inputs[t.name]] if t.producer is None else rec[t.name],
@@ -6624,7 +6628,8 @@ def draw_targets(graph, data, outputs: Sequence[torch.Tensor], batch: int, seq: 
         elif law != "cross_entropy":
             raise UnsupportedMeasurementError(f"{t.name}: a supplied cotangent law's targets are not drawn")
         else:
-            grid = (batch,) if logits.ndim == 2 else (batch, seq)
+            # Pairwise losses draw visible keys separately in _objective; retain their RNG reservation.
+            grid = (batch, seq) if logits.dim() == 3 + len(t.dims) else logits.shape[:-1]
             if data is None or data.targets is None:
                 out[t] = torch.randint(0, logits.shape[-1], grid)
             else:

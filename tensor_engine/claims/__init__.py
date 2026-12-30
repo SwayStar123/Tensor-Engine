@@ -321,6 +321,7 @@ for _m in AREAS.values():
     if _m is not positivity:     # its own READINGS is the table `add_readings` extends
         positivity.add_readings(getattr(_m, "READINGS", {}))
     positivity.STRUCTURAL.update(getattr(_m, "STRUCTURAL", {}))
+positivity.activation_lower_bounds(CLAIMS)
 positivity.add_readings(positivity.gradient_readings())
 positivity.add_readings(positivity.gaussian_readings())
 positivity.add_readings(positivity.sum_term_readings())

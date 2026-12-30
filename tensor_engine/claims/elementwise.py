@@ -514,7 +514,7 @@ ACT_SQRT_BACKWARD = Claim(
 ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
 """,
     lower=LowerCredit(
-        conditions=(BOUNDED_INPUT_GRADIENT_MASS.name,),
+        premises=(BOUNDED_INPUT_GRADIENT_MASS,),
         lean="""
 ∀ (n : ℕ) (dy x : Fin n → ℝ) (M ρ : ℝ)
   (hf_positive_input_floor : ∀ i, 0 < x i)
@@ -938,7 +938,7 @@ MUL_DELTA = Claim(
   (N ^ ({c2_da} * δa + {c2_db} * δb)) ^ 2 = (N ^ δa) ^ 2 * (N ^ δb) ^ 2
 """,
     lower=LowerCredit(
-        conditions=(NONCANCELLING_CHANGE_TERMS.name, PRODUCT_CHANGE_MOMENTS.name),
+        premises=(NONCANCELLING_CHANGE_TERMS, PRODUCT_CHANGE_MOMENTS),
         lean="""
 ∀ (n : ℕ) (a b da db : Fin n → ℝ)
   (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (a i) (db i))
@@ -1028,7 +1028,7 @@ ADD_BOUND = Claim(
   2 * ((N ^ α) ^ 2 + (N ^ β) ^ 2) = 2 * ((N ^ ({c0_a} * α)) ^ 2 + (N ^ ({c1_b} * β)) ^ 2)
 """,
     lower=LowerCredit(
-        conditions=(NONCANCELLING_CHANGE_TERMS.name,),
+        premises=(NONCANCELLING_CHANGE_TERMS,),
         lean="""
 ∀ (n : ℕ) (x y : Fin n → ℝ) (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, x i * y i),
   Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i)) ∧

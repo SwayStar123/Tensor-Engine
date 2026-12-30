@@ -881,6 +881,7 @@ class Chart:
     growth: Fraction
     positive: bool
     negative: bool
+    nonnegative: bool   # Good.sign on every input, not a supported half-line
     tail: tuple[Patch, Patch]
     germ: tuple[Patch | None, Patch | None]
 
@@ -1009,7 +1010,7 @@ def chart(expr, s) -> Chart | None:
         return None
     tokens = iter(answer.split())
     result = Chart(_read_fraction(tokens), _read_fraction(tokens), _read_fraction(tokens),
-                   _truth(next(tokens)), _truth(next(tokens)),
+                   _truth(next(tokens)), _truth(next(tokens)), _truth(next(tokens)),
                    (_patch(tokens), _patch(tokens)), (_patch(tokens), _patch(tokens)))
     if next(tokens, None) is not None or None in result.tail:
         raise CoreError("invalid chart reply")

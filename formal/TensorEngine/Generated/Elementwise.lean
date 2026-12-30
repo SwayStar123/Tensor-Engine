@@ -306,7 +306,7 @@ def act_sqrt_backward_identity : Prop :=
 def act_sqrt_backward_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
-/-- A lower bound of `act_sqrt_backward_identity`'s change, on the premises gradient mass on bounded inputs. -/
+/-- A lower bound for `act_sqrt_backward_identity`, on the premises gradient mass on bounded inputs. -/
 def act_sqrt_backward_lower : Prop :=
   ∀ (n : ℕ) (dy x : Fin n → ℝ) (M ρ : ℝ)
     (hf_positive_input_floor : ∀ i, 0 < x i)
@@ -551,7 +551,7 @@ def mul_delta_scaling : Prop :=
     (N ^ ((1 : ℝ) * α + (1 : ℝ) * δb)) ^ 2 = (N ^ α) ^ 2 * (N ^ δb) ^ 2 ∧
     (N ^ ((1 : ℝ) * δa + (1 : ℝ) * δb)) ^ 2 = (N ^ δa) ^ 2 * (N ^ δb) ^ 2
 
-/-- A lower bound of `mul_delta_identity`'s change, on the premises change terms not anticorrelated, product change moments. -/
+/-- A lower bound for `mul_delta_identity`, on the premises change terms not anticorrelated, product change moments. -/
 def mul_delta_lower : Prop :=
   ∀ (n : ℕ) (a b da db : Fin n → ℝ)
     (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, Ops.mulElem (da i) (b i) * Ops.mulElem (a i) (db i))
@@ -610,7 +610,7 @@ def add_bound_scaling : Prop :=
   ∀ (N α β : ℝ), 0 < N →
     2 * ((N ^ α) ^ 2 + (N ^ β) ^ 2) = 2 * ((N ^ ((1 : ℝ) * α)) ^ 2 + (N ^ ((1 : ℝ) * β)) ^ 2)
 
-/-- A lower bound of `add_bound_identity`'s change, on the premises change terms not anticorrelated. -/
+/-- A lower bound for `add_bound_identity`, on the premises change terms not anticorrelated. -/
 def add_bound_lower : Prop :=
   ∀ (n : ℕ) (x y : Fin n → ℝ) (hp_change_terms_not_anticorrelated : 0 ≤ ∑ i, x i * y i),
     Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i)) ∧
