@@ -819,3 +819,31 @@ def test_unit_weighting_keeps_the_cancellation_obligation():
     g.loss(g.linear(diff, g.dim("classes"), "head", over=(d,)), CROSS_ENTROPY)
     with pytest.raises(DerivationError, match="copied reduction"):
         onset(g)
+
+
+@pytest.mark.parametrize("scale", [-2., 2.])
+def test_cross_block_reduction_needs_one_positive_witness(scale):
+    from tensor_engine.exponents import ONE
+    from tensor_engine.torch_ops import sinkhorn
+
+    y = torch.arange(24.).reshape(2, 3, 2, 2)
+    s = sinkhorn(y.unsqueeze(-1).expand(2, 3, 2, 2, 2).mean(-1), iters=2, eps=0.)
+    u = sinkhorn(torch.ones_like(y), iters=2, eps=0.)
+    value = torch.cat([s, scale * u], dim=-2).sum(-2) + s.sum(-2)
+    assert _head_live(value) == (scale > 0)
+
+    g = Graph()
+    d, k, both = g.dim("d", base_size=2), g.dim("k", base_size=2), g.dim("both", base_size=4)
+    y = g.expand(g.input("y", (d, d), encoding=DENSE), (d, d, k), "copies", new=(2,))
+    y = g.feature_reduce(y, k, (d, d), "mean", "mean", (4,), False)
+    s = g.sinkhorn(y, d, d, "s", iters=2, eps=0.)
+    u = g.sinkhorn(g.input("u", (d, d), encoding=DENSE), d, d, "weights", iters=2, eps=0.)
+    parts = g.concat([s, g.scale(u, ONE, "scaled", base_factor=scale)], (both, d), "blocks")
+    left = g.feature_reduce(parts, both, (d,), "left", "sum", (2,), False)
+    right = g.feature_reduce(s, d, (d,), "right", "sum", (2,), False)
+    g.loss(g.linear(g.add(left, right, "out"), g.dim("classes"), "head"), CROSS_ENTROPY)
+    if scale > 0:
+        assert onset(g).update["head"] == 1
+    else:
+        with pytest.raises(DerivationError, match="copied reduction"):
+            onset(g)
