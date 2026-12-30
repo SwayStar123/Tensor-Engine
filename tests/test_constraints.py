@@ -12,7 +12,8 @@ from tensor_engine import (ADAM, DUAL, MUON, DerivationError, Manifold, Mono, Sp
                            derive_for, parameterize)
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
 from tensor_engine.errors import UnsupportedMeasurementError
-from tensor_engine.calculus import ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, Assignment, Chain, transform_named
+from tensor_engine.calculus import (ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE, Assignment, Chain, Elementwise,
+                                    transform_named)
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.param_geometry import is_matrix, is_vector, param_geometry
 from tensor_engine.torch_optim import EngineOptimizer, update_config
@@ -196,6 +197,16 @@ def test_ball_radius_is_the_init_spectral_norm_and_weight_decay_applies():
     assert torch.allclose(p.detach(), p0 * (1 - 0.1 * 0.5), rtol=1e-12)
 
 
+def test_ball_radius_under_coupled_l2_is_the_init_spectral_norm():
+    """Coupled L2 adds wd W to the gradient and shrinks nothing before the step, so the radius is the init's norm."""
+    p = _param(6, 4)
+    r = torch.linalg.matrix_norm(p.detach(), ord=2)
+    optimizer = EngineOptimizer([_group(p, "spectral_ball", lr=0.1, weight_decay=0.5, gradient_coupled_l2=True)])
+    p.grad = torch.zeros_like(p)
+    optimizer.step()
+    assert torch.allclose(optimizer.state[p]["radius"], r, rtol=1e-12)
+
+
 def test_ball_refuses_a_first_step_that_decays_the_init_away():
     p = _param(6, 4)
     optimizer = EngineOptimizer([_group(p, "spectral_ball", lr=0.5, weight_decay=2.0)])
@@ -283,6 +294,21 @@ def test_ball_rules_are_the_unconstrained_optimizers(optimizer):
         assert ball.below_damping_degree(param, g) == optimizer.below_damping_degree(param, g)
         assert ball.memory_class_for(param, g) == optimizer.memory_class_for(param, g)
     assert any(r.weight_decay is not None for r in ball_rules.values())
+
+
+def test_coupled_l2_is_the_inner_optimizers_in_a_ball_and_refused_at_a_fixed_radius():
+    """A spectral ball keeps the inner's gradient-coupled L2 and its declared lambda, so its rules refuse a missing
+    training scale as the free optimizer's do; a fixed radius replaces decay, so coupled L2 there is refused."""
+    l2 = Chain(Elementwise(), "adam_l2", gradient_coupled_l2=True, coupled_decay=0.1)
+    graph = mlp(2)
+    param, g = graph.params["W_h1"], param_geometry(graph)["W_h1"]
+    ball = _assignment(l2, SpectralBall())
+    assert ball.gradient_coupled_l2_for(param, g) and ball.coupled_l2_decay(param, g) == 0.1
+    for optimizer in (l2, ball):
+        with pytest.raises(ValueError, match="gradient-coupled L2 requires batch/duration training assumptions"):
+            _rules(optimizer)
+    with pytest.raises(DerivationError, match="fixed radius replaces decay"):
+        _assignment(l2, Manifold()).gradient_coupled_l2_for(param, g)
 
 
 @pytest.mark.parametrize("step", ["normalized", "raw"])

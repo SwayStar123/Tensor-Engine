@@ -39,7 +39,7 @@ from . import core
 from .assumptions import BALANCED_ROW_ENERGY, DENSE_RANK_ONE_FACTOR, ExactRank, NOMINAL_SHAPE_RMS, Stated, Structure
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise, Identity,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
-                       _checked_rank, _crossings, _inner, _limit, read_rank, scaled_l2)
+                       _checked_rank, _crossings, _inner, _limit, read_rank, scaled_l2, spread)
 from .claims import BALANCED_UNIT_ROWS, QK_CLIP, UNIT_RMS_RESCALE
 from .crossover import BaseCount, Crossover
 from .damped import consumed
@@ -165,6 +165,13 @@ class UnitRMS(Wrapper):
         ratio = ONE if self.by == "actual" else inner - self.inner.full_rank().entry(g, fi, fo)
         (out,) = UNIT_RMS_RESCALE.exponent(gamma=ONE, ratio=ratio)     # gamma: a constant
         return out
+
+    def concentration(self, g, read, fi, fo):
+        """By "actual" the RMS is over every stored entry; by "shape" rho is the full-rank RMS at the stored shape."""
+        if self.by == "actual":
+            return spread(read, fi)
+        full = self.inner.full_rank()
+        return self.inner.concentration(g, read, fi, fo) + full.entry(g, read, fo) - full.entry(g, fi, fo)
 
     def below_damping_degree(self):
         if self.by == "actual" and self.inner.below_damping_degree() is not None:
@@ -712,6 +719,10 @@ class PostSecondMoment(Wrapper):
 
     def entry(self, g, fi, fo):
         return ONE      # |Q| <= sqrt(V / (1 - beta)), so |u| <= (1 - beta)^-1/2 per entry (row RMS for rows): O(1), degree 0
+
+    def concentration(self, g, read, fi, fo):
+        # Q / sqrt(V) divides out the inner's; a row's mean runs over every stored column
+        return spread(read, fi) if self.block is SecondMoment.ROWS else ONE
 
     def eps(self, g, fi, fo):
         own = self.inner.entry(g, fi, fo)          # sqrt(V): the RMS of the inner's entries over a block
