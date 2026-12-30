@@ -1,7 +1,6 @@
 /- A scalar product at the root of any evaluable valued DAG. The inputs
    and labels need not be numbered in any particular order. A dead
    subgraph may receive zero reverse seeds; it cannot change the result. -/
-import TensorEngine.Core.AdamCompile
 import TensorEngine.Proofs.Core.NetsorTermBwd
 
 noncomputable section

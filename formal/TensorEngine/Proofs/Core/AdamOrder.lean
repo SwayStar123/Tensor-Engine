@@ -1,9 +1,8 @@
 /- Trained support on the selected panel of the actual union. In particular
    no requirement that auxiliary registers retain their initial values. -/
-import TensorEngine.Core.AdamOrder
+import TensorEngine.Proofs.AdamNet.BatchSupport
 import TensorEngine.Proofs.Core.AdamLink
 import TensorEngine.Proofs.Core.AdamSupportExample
-import TensorEngine.Proofs.AdamNet.BatchSupport
 
 noncomputable section
 

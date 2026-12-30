@@ -1,5 +1,4 @@
 import TensorEngine.Core.Copy
-import TensorEngine.Core.Protocol
 
 namespace TensorEngine.Core.Copy
 

@@ -1,7 +1,6 @@
 /- Normalize each stream by its lookup coefficient. In a gain gradient
    the projection multiplier in the sites is undone in the reverse bank. -/
 import TensorEngine.Proofs.Core.AdamSupportMix
-import TensorEngine.Proofs.TrainedSupport.ScheduledGain
 
 open Finset
 noncomputable section
