@@ -189,17 +189,17 @@ def companions (t : Valued) (raw : Nat → Option Ax) (uses : Array Incidence) :
     if raw w == some .width then a.modify (slot w) (w :: ·) else a) (Array.replicate n [])
   ⟨fun l => (tab.getD (slot l) []).find? fun w => uses[w]? == uses[l]?⟩
 
-/-- A digit can split its growing mate only while the mate's declared base is short of the common
-    total `B`; next to a mate at the full total it is a separate coordinate, a band of rows. -/
-def splits (B : Nat) (t : Valued) (w : Nat) : Bool :=
-  B == 0 || (labelOf t.term w).base == 0 || (labelOf t.term w).base < B
+/-- Digit `f` can split its growing mate `w` only if both fit in the common total `B`; a digit that would
+    overflow it is a separate coordinate, a band of rows. Undeclared sizes are left to `Packing.fault`. -/
+def splits (B : Nat) (t : Valued) (w f : Nat) : Bool :=
+  B == 0 || (labelOf t.term w).base * (labelOf t.term f).base ≤ B
 
 /-- Fixed digits packed with a width have canonical extent one: the growing digit carries the
     entire product. `Split` transports values and cotangents to arbitrary factorisations. -/
 def packedAxis (t : Valued) (raw : Nat → Option Ax) (uses : Array Incidence) (mate : Nat → Option Nat)
     (enabled : Bool) (B : Nat) (l : Nat) : Option Ax :=
   if raw l == some .fixed && enabled && (mate l).any fun w =>
-      raw w == some .width && uses[w]?.isSome && uses[w]? == uses[l]? && splits B t w then some .unit
+      raw w == some .width && uses[w]?.isSome && uses[w]? == uses[l]? && splits B t w l then some .unit
   else raw l
 
 /-- The selected axis can have several rate-one features. Their actual base sizes
