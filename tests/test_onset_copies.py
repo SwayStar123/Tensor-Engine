@@ -109,14 +109,37 @@ def test_copy_needs_a_defined_divisor():
         onset(g)
 
 
-def test_split_a_mixed_radix():
+def _pieces(x, n):
+    return torch.cat([_expand(x, n), x[..., 1:2].expand(-1, -1, n)], dim=-1)
+
+
+@pytest.mark.parametrize("move,over,width", [
+    pytest.param(lambda x, n: x.repeat_interleave(8, dim=-1).unflatten(-1, (8, 4)),
+                 lambda n: 4, lambda n: 32, id="split-repeat"),
+    pytest.param(lambda x, n: _pieces(x, 8).unflatten(-1, (2, 8)), lambda n: 8, lambda n: 16, id="split-join"),
+    pytest.param(lambda x, n: _pieces(x, 8)[..., :8], lambda n: 8, None, id="crop-join"),
+])
+def test_exposing_a_constant_piece_needs_a_digit_law(move, over, width):
     def build(n):
-        def move(x, n):
-            return x.repeat_interleave(8, dim=-1).unflatten(-1, (8, 4))
-        return Read(n, move, lambda n: 4, lambda n: 32)
+        return Read(n, move, over, width)
 
     model = build(8)
     _backward(model)
     assert not model.head.weight.grad.count_nonzero()
     with pytest.raises(DerivationError, match="mixed radix"):
         trace(build, _example, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+
+
+def test_shift_only_removes_the_covered_origin():
+    """Boundary of the row reader: for v + centre(u) a copied u cannot erase v's origin."""
+    from dataclasses import replace
+    from tensor_engine.defn.term import JetShift
+    from tensor_engine.index_maps import IndexMap, Map, _origins
+
+    graph = Graph()
+    d = graph.dim("d", base_size=4)
+    v, u = (graph.input(name, d, encoding=DENSE) for name in ("v", "u"))
+    decl = IndexMap((Map(), Map()), origins=(0, 1), centres=JetShift(1, frozenset({0})))
+    assert _origins((v, u), decl, {"u": frozenset({0})}) == (0,)
+    unknown = replace(decl, centres=JetShift(1, frozenset()))
+    assert _origins((v, u), unknown, {"u": frozenset({0})}) == (0, 1)

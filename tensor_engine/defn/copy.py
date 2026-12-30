@@ -107,11 +107,20 @@ def support(op, out, labels, copies=(), shared=False, axis=None, digits=()):
         return (frozenset({UNKNOWN}),) * len(labels)
     nodes = []
 
-    @lru_cache(None)
-    def visit(t, lab):
-        node = encode(t, lab)
+    def emit(node):
         nodes.append(node)
         return len(nodes) - 1
+
+    @lru_cache(None)
+    def visit(t, lab):
+        return emit(encode(t, lab))
+
+    def regroup(refs, split, pieces):
+        return f"r {_list(refs)} {int(split)} {int(pieces)}"
+
+    def piecewise(node, split=False):
+        # A join or fixed selection can hide copies within parts even if not constant as a whole.
+        return regroup([emit(node)], split, True) if digits else node
 
     def apply(edges):
         return "a " + _list(visit(a, l) for a, l in edges)
@@ -148,23 +157,27 @@ def support(op, out, labels, copies=(), shared=False, axis=None, digits=()):
             if lab in dst:
                 if isinstance(ix, term.Cat):
                     if ix.out.packed or not all(isinstance(a, term.Input) for a in t.args):
-                        return "?"
+                        return piecewise("?")
                     axes = ix.axes or (ix.out,) * len(t.args)
                     pairs = tuple(zip(t.args, axes, strict=True))
                     parts = {}
                     ids = _list(parts.setdefault((op.inputs[a.index], a.labels.index(l)), len(parts))
                                 for a, l in pairs)
-                    return f"j {ids} " + _list(visit(a, l) for a, l in pairs)
-                if inserts:
-                    return "?"
+                    return piecewise(f"j {ids} " + _list(visit(a, l) for a, l in pairs))
                 a, = t.args
                 if digits and isinstance(ix, term.Radix):
-                    return f"r {_list(visit(a, l) for l in src)} {int(len(dst) > 1)}"
+                    return regroup((visit(a, l) for l in src), len(dst) > 1, False)
                 if isinstance(ix, term.Gat) and isinstance(ix.ids, tuple) and ix.ids and not ix.axis.packed:
                     ids = {}
                     keys = _list(ids.setdefault(i, len(ids)) for i in ix.ids)
-                    return f"g {keys} {visit(a, ix.axis)}"
-                return apply((a, l) for l in src)
+                    return piecewise(f"g {keys} {visit(a, ix.axis)}", split=True)
+                if digits and isinstance(ix, (term.Aff, term.Gat, term.Mod)):
+                    # A restriction may expose one block. Padding is an additional unknown source.
+                    refs = [visit(a, l) for l in src]
+                    if inserts:
+                        refs.append(emit("?"))
+                    return regroup(refs, True, True)
+                return "?" if inserts else apply((a, l) for l in src)
         if isinstance(t, term.Red) and t.first is not None:
             return apply(((t.arg, lab), (t.first, lab)))
         if isinstance(t, term.Sel) and lab == t.along:

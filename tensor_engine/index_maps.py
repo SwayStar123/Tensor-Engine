@@ -181,9 +181,18 @@ def centred_copies(shifts, copies) -> dict[Op, int]:
         if copy.covered(shift.axes, slots.exact):
             covered[op] = shift.i
         elif slots.split and copy.covered(shift.axes, slots.exact | slots.split):
-            raise DerivationError(f"{op.output.name}: centring after a mixed radix split needs a copy law "
-                                  "for the individual digits")
+            raise DerivationError(f"{op.output.name}: centring after a mixed radix split or selection "
+                                  "needs a copy law for the individual pieces")
     return covered
+
+
+def _origins(inputs, decl, copies):
+    """Only the shifted operand loses its origin: it can be replaced by zero independently of the rest."""
+    from .defn import copy
+    shift = decl.centres
+    if shift is not None and copy.covered(shift.axes, copies.get(inputs[shift.i].name, frozenset())):
+        return tuple(i for i in decl.origins if i != shift.i)
+    return decl.origins
 
 
 def lead_axes(t: Tensor, layout) -> tuple[tuple[int, ...], tuple[int, ...]]:
@@ -829,9 +838,7 @@ def _flows(graph, declarations, spans, varied):
         decl = declarations[op.output]
         form, caps = _form(op, decl, spans)
         inputs = [rows[t].text() for t in op.inputs]
-        origins = [rows[op.inputs[i]].life for i in decl.origins]
-        if (shift := decl.centres) is not None and shift.axes <= copies.get(op.inputs[shift.i].name, frozenset()):
-            origins = []       # centring exact copies gives zero
+        origins = [rows[op.inputs[i]].life for i in _origins(op.inputs, decl, copies)]
         limits = _Rows(one=_token(caps.one), two=_token(caps.two), short=str(int(caps.singleton)))
         result = ask(f"reads.flow {form} {_list(inputs)} {_list(origins)} {limits.text()}")
         rows[op.output] = _Rows(*result.split())
