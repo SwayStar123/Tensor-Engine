@@ -5,9 +5,9 @@
    and ideal events, the executed Adam run), `Congr` (causality), `Exec` (the run IS the executed program),
    `AdamMap` (adS bounded and Lipschitz), `IdealPL` (pseudo-Lipschitz calculus; the ideal program is NETSOR⊤+),
    `ThetaCongr` / `OuterDefs` / `Consistent` (the limit outer functions), `IdealProg` (the stored limit moments),
-   `RowPW` / `IdealPW` (act' a piecewise expression: the rows are piecewise, the no-atom hypothesis), `Exist` (the
-   constructed pair is Lipschitz), `BatchRows` / `NetBridge` / `Limit` (the limit theorems: the batch Adam limit at
-   B = d = 1 read on this network), `Pivots` (the transposed pivots are nonzero), `TanhAdam` (tanh with the logistic
+   `RowPW` / `IdealPW` (act' a piecewise expression: the rows are piecewise, the no-atom hypothesis), `BatchRows` /
+   `NetBridge` / `Limit` (the limit outer functions are the batch MLP's at B = d = 1, consistent and Lipschitz; the
+   limit theorems: the batch Adam limit read on this network), `Pivots` (the transposed pivots are nonzero), `TanhAdam` (tanh with the logistic
    loss), `Eps0` / `Eps0Pos` / `Eps0Limit` (Adam at ε = 0: the sign update, the first forward pivot, no limit in
    probability), `Eps0SignDefs` / `Eps0SignProg` / `Eps0SignStab` / `Eps0SignLimit` (one ε = 0 step at ℓ'(0) ≠ 0:
    the sign program, its kinks, its stability, the limit). -/

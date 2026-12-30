@@ -153,8 +153,6 @@ section Limits
 
 variable {e : NonSmooth.PExpr 1}
 
-lemma regA_b (hc : RegA c) : AdamBatch.RegA (toBatch c) := ⟨hc.act, fun _ _ => hc.dl, hc.β₂pos, hc.β₂lt, hc.εpos⟩
-
 lemma measurable_dact (he : e.LipWF) (hde : ∀ x, e.eval ![x] = c.dact x) : Measurable c.dact := by
   rw [show c.dact = fun x => e.eval ![x] from funext fun x => (hde x).symm]
   exact (NonSmooth.PExpr.measurable_eval e he.wf).comp (measurable_pi_iff.2 fun i => by fin_cases i; exact measurable_id)

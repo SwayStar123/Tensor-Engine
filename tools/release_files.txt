@@ -2384,7 +2384,6 @@ formal/TensorEngine/Proofs/Programs/Adam/Eps0SignLimit.lean
 formal/TensorEngine/Proofs/Programs/Adam/Eps0SignProg.lean
 formal/TensorEngine/Proofs/Programs/Adam/Eps0SignStab.lean
 formal/TensorEngine/Proofs/Programs/Adam/Exec.lean
-formal/TensorEngine/Proofs/Programs/Adam/Exist.lean
 formal/TensorEngine/Proofs/Programs/Adam/FrzNull.lean
 formal/TensorEngine/Proofs/Programs/Adam/IdealPL.lean
 formal/TensorEngine/Proofs/Programs/Adam/IdealPW.lean

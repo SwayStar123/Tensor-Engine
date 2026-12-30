@@ -109,8 +109,9 @@ ADAM_OUTER_CONSISTENT = Claim(
     statement=("For every configuration with act and ℓ' Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamMlp.RegA`) and act' a "
                "well-formed piecewise expression e (`NonSmooth.PExpr`: pseudo-Lipschitz functions and unit steps, so "
                "act' may jump, e.g. relu' = step(var 0); a Lipschitz act' is `fnE act' (var 0)`), and every T, the pair "
-               "of limit outer functions (`Fstar`, `Gstar`, defined by recursion over the events, `recPair`) is "
-               "Lipschitz (`OuterPL`) and CONSISTENT (`Consistent`): "
+               "of limit outer functions (`Fstar`, `Gstar`: the batch MLP's at B = d = 1, `AdamBatch.Fstar`, defined "
+               "by recursion over the events of its `AdamNet` encoding, `AdamNet.Net.Ostar`) is Lipschitz (`OuterPL`) "
+               "and CONSISTENT (`Consistent`) at every step t ≤ T (the steps the program reads): "
                "Fs_t(a) = E[Uf_t(a ⊙ X1_(<t)) X1_t] and Gs_t(b) = E[Uf_t(Δ_(<t) ⊙ b) Δ_t] (`Outer.outerLim` of the "
                "Adam outer forms QF, QG, Uf_t(p) = Σ_(s<t) adS(p_0..p_s)), where (X1_r, Δ_r) = (x1_r, δh2_r) of the "
                "limit row (`uStar`, `zStar`) of the ideal program built from the same pair: the NETSOR⊤+ program "
@@ -121,7 +122,8 @@ ADAM_OUTER_CONSISTENT = Claim(
                "with act and act' unbounded or discontinuous: the rows x1_r, δh2_r are piecewise expressions of the "
                "limit row map (no atom condition), measurable with polynomial growth (`NonSmooth.ProgWF.pb_row`), hence "
                "square integrable, so the limit of an outer average of the Adam form is Lipschitz in the outer row "
-               "(`Outer.outerLim_pl`)."),
+               "(`Outer.outerLim_pl`; `AdamNet.Net.outerPL_star`, for net kernels of any growth). Not covered: "
+               "consistency at steps t > T, which the program never reads."),
     terms=(),
     lean_identity="""
 ∀ (c : Programs.AdamMlp.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c → e.WF →

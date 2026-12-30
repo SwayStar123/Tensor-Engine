@@ -528,8 +528,8 @@ lemma close_eval (hK : CloseCls C Kk A Z A' Z' U Zs) {bdd : Vec → Prop} {P : T
     ∀ e : RE Tag Vec, e.RegPW bdd → e.Reads P →
       e.Sites (fun p e' => Kk p fun u z => e'.eval (ρ u z) (μ z) (ω u z)) →
       RowClose A Z A' Z' fun u z => e.eval (ρ u z) (μ z) (ω u z) := by
-  have hcP := fun (e : RE Tag Vec) he hs => hK.cls.eval (bdd := bdd) (P := fun _ => True) (fun b _ => hρP b) hμP hωP
-    e he (RE.reads_true e) hs
+  have hcP := fun (e : RE Tag Vec) (he : e.RegPW bdd) hs => hK.cls.eval (P := fun _ => True) (fun b _ => hρP b) hμP
+    hωP e he (RE.reads_true e) hs
   intro e
   induction e with
   | row a => exact fun _ hr _ => hρ a hr

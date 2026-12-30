@@ -2926,8 +2926,8 @@ forward-only reuse, one forward/backward pair per matrix and fresh matrices foll
   for h2*_(t,b) that avoids a fresh Cholesky coordinate (cf. the ξ_d-section argument under Adam + ReLU above).
 - **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch`, `AttentionAdam` and
   `NormAdam` ported to the net; `Programs/Adam`'s limit claims routed through `AdamBatch` at B = d = 1 (`Adam/Limit`,
-  `AdamNet/Horizon`; its Exist / Consistent / Pivots / Exec / Eps0 chain stays, read by claims outside the
-  limits); still forked: the relu/pivot layer (the stage / slope / row lemmas are shared, `GenX/PivotRow`) of
+  `AdamNet/Horizon`; its limit outer functions are the batch MLP's (`Fstar`, consistent at t ≤ T, Lipschitz by
+  `AdamNet.Net.outerPL_star`); its Pivots / Exec / Eps0 chain stays, read by claims outside the limits); still forked: the relu/pivot layer (the stage / slope / row lemmas are shared, `GenX/PivotRow`) of
   AdamBatch, NormAdam and `Programs/Adam`: RowPW `KinksBelow` / `pw_idealZ` / `PairHyp` / `zV`, `kinkFree_step_iff` / `NullTop`, `piv_all`)
   and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu work added
   `RowPW` to each.
