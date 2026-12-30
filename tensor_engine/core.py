@@ -1005,6 +1005,29 @@ class Profile:
     slope_outer: Fraction | None
 
 
+@verified(lambda ops, streams: None)
+def context_reads(ops, streams) -> list[frozenset[tuple[int, bool]]] | None:
+    """`ContextReads.run`: per tensor id, every (op index, keyed) read some path of its cotangent reaches (`run_sound`);
+    None where the core is unavailable or its sweep is not closed. ``ops``: (output id, pairwise output, slots), a slot
+    (source id, mapped, positions kind, keys, moves, through, unsure, detached, pairwise input); ``streams``: (a stream
+    update's output id, its stream start's id)."""
+    def bit(b):
+        return str(int(bool(b)))
+    words = [str(len(ops))]
+    for out, pair_out, slots in ops:
+        words += [str(out), bit(pair_out), str(len(slots))]
+        for src, mapped, kind, keys, *flags in slots:
+            words += [str(src), bit(mapped), kind, keys, *map(bit, flags)]
+    words += [str(len(streams)), *(str(i) for pair in streams for i in pair)]
+    answer = ask("context.reads " + " ".join(words))
+    if answer == "_":
+        return None
+    tokens, found = iter(answer.split()), []
+    for count in tokens:
+        found.append(frozenset((int(next(tokens)), next(tokens) == "1") for _ in range(int(count))))
+    return found
+
+
 @verified(lambda out, positive, negative, rounded=None: None)
 def chart_profile(out, positive, negative, rounded=None):
     """The certified profile and its reverse tape. Rounded arithmetic can only veto a reply."""
