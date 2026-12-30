@@ -153,12 +153,12 @@ def merge(root: Path, recorded: dict) -> None:
 
 
 def _digest(path: Path) -> str:
-    """The filesystem type and SHA-256 of a file, of a directory's sorted entry names (not hidden, not bytecode's), or 'missing'."""
+    """The mode and digest of a file or directory listing, or the stat error for an inaccessible path."""
     try:
         status = path.stat()
-    except OSError:
-        return "missing"
-    kind = stat.S_IFMT(status.st_mode)
+    except OSError as error:
+        return f"stat:{error.errno}"
+    kind = status.st_mode
     key = (str(path), kind, status.st_mtime_ns, status.st_size)
     if key not in _digests:
         token = _own.set(True)

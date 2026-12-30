@@ -204,11 +204,13 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
         (suite / f"test_w{i}.py").write_text("from tests.plants.map_mode import probe\n"
                                            f"def test_run(monkeypatch): probe({mode!r}, monkeypatch)\n")
     for case in ("invalidations", "forked", "root_change", "library_reader", "opposite",
-                 "replacements", "load_helper", "use_helper"):
+                 "replacements", "load_helper", "use_helper", "conflict"):
         (suite / f"test_{case}.py").write_text(f"from tests.plants.map_mode import {case} as test_{case}\n")
 
     setup = ("from tests.plants import map_mode as m\nfolder = m.tempfile.TemporaryDirectory(dir=m.read_stamp.REPO)\n"
              "path = m.Path(folder.name) / 'data'\npath.write_text('a')\n")
+    (suite / "test_retain.py").write_text(setup + "data = m.File(path)\nassert data.text == 'a'\n"
+                                        "def test_retain(): m.retain(data)\n")
     (suite / "test_prefix.py").write_text(setup + "data = m.File(path)\nassert m.joined() == 'on worker'\n"
                                         "assert m.lookup() == m.from_table(data)\nm._table.clear()\n"
                                         "def test_hit(tmp_path, monkeypatch): m.prefix_hit(tmp_path, monkeypatch, data)\n")
@@ -267,7 +269,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
                 modes[:3] + [suite / f"test_{part}.py" for part in
                              ("before", "after", "opposite", "load_helper", "use_helper", "override")])
     rest = ("replacements", "invalidations", "forked", "root_change", "library_reader", "prefix", "resident", "disk", "import",
-            "unknown", "threaded", "scoped", "delegated", "raw", "lifetime")
+            "unknown", "threaded", "scoped", "delegated", "raw", "lifetime", "retain", "conflict")
     units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py" for name in rest]))
     # A child filling an import-time memo makes the whole collection prefix non-transferable.
     units.update(run("incomplete", [suite / f"test_{case}.py" for case in ("nested", "child", "failure")]))

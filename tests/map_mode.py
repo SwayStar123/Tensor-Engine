@@ -421,7 +421,8 @@ def _push(name: str) -> None:
     if _stack:
         # A plain dictionary has no hit counter. Collection inputs can survive the snapshot,
         # and a changed namespace can supply any nested computation, including a wider fixture.
-        bucket.record.reads.update(_prefix.reads)
+        for path, digest in _prefix.reads.items():
+            bucket.record.read(path, digest)
         if _changed():
             for parent in _stack:
                 bucket.record.merge(parent.record)
@@ -629,6 +630,9 @@ def _snapshot():
             continue
         if name.split(".", 1)[0] in ("tensor_engine", "tests") and name not in MACHINERY:
             added = True
+            # Keep crediting the loading prefix, but never restore half-initialized bindings.
+            if getattr(getattr(module, "__spec__", None), "_initializing", False):
+                continue
             space = vars(module)
             _namespaces[name] = (dict(space), {key: type(value)(value) for key, value in space.items()
                                                if type(value) in CONTAINERS})

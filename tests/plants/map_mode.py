@@ -182,6 +182,7 @@ def collection_hit(tmp_path, monkeypatch, data):
     assert list(tmp_path.rglob("*.pkl"))
     data.path.write_text("changed")
     assert shared(File(data.path)) == "changed"
+    data.path.write_text("a")
 
 
 def delayed(path):
@@ -431,6 +432,13 @@ def items(path):
     return os.listdir(path)
 
 
+def optional(path):
+    try:
+        return read(path)
+    except FileNotFoundError:
+        return None
+
+
 def replacements(tmp_path, monkeypatch):
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
@@ -440,7 +448,9 @@ def replacements(tmp_path, monkeypatch):
         file.touch()
         directory.mkdir()
         assert contents(file) == "" and children(directory) == []
-        assert len(list(tmp_path.rglob("*.pkl"))) == 2
+        absent = derive_cache.wrap(optional)
+        assert absent(directory / "absent") is None
+        assert len(list(tmp_path.rglob("*.pkl"))) == 3
         file.unlink()
         file.mkdir()
         directory.rmdir()
@@ -449,22 +459,24 @@ def replacements(tmp_path, monkeypatch):
             contents(file)
         with pytest.raises(OSError):
             children(directory)
+        with pytest.raises(NotADirectoryError):
+            absent(directory / "absent")
 
 
-def load_helper(monkeypatch):
-    import importlib.util
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)     # the imported file must stay stable
+def load_helper(tmp_path, monkeypatch):
+    import importlib
+    import tests
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     folder = tempfile.TemporaryDirectory(dir=read_stamp.REPO)
-    path = Path(folder.name) / "helper.py"
+    path = Path(folder.name) / "late_helper.py"
     path.with_name("input").write_text("a")
-    path.write_text("from tests.plants.map_mode import File, Path\n"
+    path.write_text("from tests.plants.map_mode import File, Path, Input, compute, derive_cache\n"
                     "data = File(Path(__file__).with_name('input'))\ntable = {data: data.path.read_text()}\n"
+                    "enabled = False\nassert derive_cache.wrap(compute)(Input()) > 0\nenabled = True\n"
                     "def read(x): return table[x] if x in table else x.path.read_text()\n")
-    spec = importlib.util.spec_from_file_location("tests.late_helper", path)
-    module = importlib.util.module_from_spec(spec)
-    module.folder = folder
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    monkeypatch.setattr(tests, "__path__", [folder.name, *tests.__path__])
+    importlib.import_module("tests.late_helper").folder = folder
 
 
 def use_helper(tmp_path, monkeypatch):
@@ -473,9 +485,35 @@ def use_helper(tmp_path, monkeypatch):
     module = sys.modules["tests.late_helper"]
     shared = derive_cache.wrap(module.read)
     try:
+        assert module.enabled
         assert shared(module.data) == "a"
         assert list(tmp_path.rglob("*.pkl"))
         module.data.path.write_text("changed")
         assert shared(File(module.data.path)) == "changed"
     finally:
         module.folder.cleanup()
+
+
+def retain(data):
+    import types
+    data = File(data.path)
+    module = types.ModuleType("tests.retained")
+    data.path.write_text("during import")
+    module.table = {data: data.path.read_text()}
+    sys.modules[module.__name__] = module
+    data.path.write_text("a")
+
+
+def retained(data):
+    table = sys.modules["tests.retained"].table
+    return table[data] if data in table else data.path.read_text()
+
+
+def conflict(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    shared = derive_cache.wrap(retained)
+    data, = sys.modules["tests.retained"].table
+    assert shared(data) == "during import"
+    assert not list(tmp_path.rglob("*.pkl"))
+    assert shared(File(data.path)) == "a"
