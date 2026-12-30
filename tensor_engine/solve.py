@@ -5027,10 +5027,10 @@ def _state_consumer_sums(d: Derivation) -> None:
     init = a.gradient_scale == GradientScale.INIT
     scale = (lambda t: d.forward[t.name]) if init else (lambda t: d.trained(t.name))
     dead = signed_reads.cancelled(graph).tensors
+    parameterized = set()  # only presence forward; charge all joins of a premise in one reverse walk
     zero = {name for name, p in graph.params.items() if p.zero_init}
     unattained, cut = _unattained(graph, zero, a), unattained_paths(graph, a, zero).edges
     found: dict[Tensor, list[tuple[Op, Mono, Mono | None]]] = {}
-    parameterized = set()
     for op in graph.ops:
         if (op.param is not None and op.param.name in d.params) or any(t in parameterized for t in op.inputs):
             parameterized.add(op.output)
