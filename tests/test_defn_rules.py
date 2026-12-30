@@ -176,6 +176,10 @@ def test_pair_certificate_cannot_ignore_hidden_entries_made_finite(monkeypatch):
     q, k = (t.Input((t.B, axis, t.feature(d)), slot)
             for slot, axis in enumerate((t.P, t.Label("source", t.KEY))))
     s = g.define(t.Defn(scores(q, k)), [x, x], "scores")
+    with monkeypatch.context() as patch:
+        patch.setattr(s.producer, "pair_slots", ())
+        with pytest.raises(DerivationError, match="bound pair axes"):
+            certify(GraphModel(g, None, {}, Shape({"d": 1}, {}, {})), 2, {"x": .5})
     masked = g.keymask(s, "masked", "window", count=1)
     g.stop_gradient(masked, "held")
     model = GraphModel(g, None, {}, Shape({"d": 1}, {}, {}))
@@ -321,7 +325,15 @@ def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):
         view.producer.inputs = (shortened,)
         with pytest.raises(DerivationError, match="current producer inputs"):
             derive_for(g, ADAM)
+    with monkeypatch.context() as patch:
+        patch.setattr(view, "producer", None)
+        with pytest.raises(DerivationError, match="live producer"):
+            derive_for(g, ADAM)
     view.producer.inputs = (inputs[1],)
+    with monkeypatch.context() as patch:
+        patch.setattr(pairs.producer, "pair_slots", ())
+        with pytest.raises(DerivationError, match="bound pair axes"):
+            derive_for(g, ADAM)
     for encoding in ("one_hot", "position_index"):
         sparse = g.input(encoding, d, encoding=encoding)
         stopped = g.stop_gradient(sparse, f"stopped_{encoding}")

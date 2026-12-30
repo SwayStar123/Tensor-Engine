@@ -174,20 +174,24 @@ def require_pair_layouts(graph):
     from ..primitives import of
     from ..primitives.base import KEPT, MASKED, NARROWED, key_position_count, visible_keys
     from .program import require
-    if not any(op.pair_slots for op in graph.ops):
+    if not any(op.pair_slots for op in graph.ops) and not any(
+            x.placement and _keys(x.placement) for x in graph.tensors.values()):
         return
     require(core.available(), term.Input((), 0), core.UNAVAILABLE.name + ": cannot replay the bound pair domain")
-    live = set()
+    live = {x for name, x in graph.tensors.items() if x.name == name and x.producer is None
+            and x.encoding is not None and not _keys(term.placement(x))}
     token = sequence_sources.set(set())
     try:
         for op in graph.ops:
+            y = op.output
+            linked = (y.producer is op and graph.tensors.get(y.name) is y and all(x in live for x in op.inputs))
             inputs = tuple(_keys(term.placement(x)) for x in op.inputs)
-            keys = _keys(term.placement(op.output))
+            keys = _keys(term.placement(y))
             if not op.pair_slots and not any(inputs) and not keys:
+                if linked:
+                    live.add(y)
                 continue
-            require(op.output.producer is op and graph.tensors.get(op.output.name) is op.output
-                    and all(x in live for x, slots in zip(op.inputs, inputs) if slots),
-                    term.Input((), 0), "the live producer of each bound pair")
+            require(linked, term.Input((), 0), "the live producer of each bound pair and sequence operand")
             definition = _live_ports(op, graph.counts.seq)
             out = definition.out
             require(op.counts is graph.counts and key_position_count(op) is None, out,
@@ -204,8 +208,7 @@ def require_pair_layouts(graph):
                         "the executed pair contraction over a nonempty feature suffix")
                 for x in op.inputs:
                     dense_sequence(x, out, graph.counts)
-            if keys:
-                live.add(op.output)
+            live.add(y)
     finally:
         sequence_sources.reset(token)
 
