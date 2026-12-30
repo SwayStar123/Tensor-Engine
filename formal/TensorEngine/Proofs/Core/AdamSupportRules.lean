@@ -137,20 +137,85 @@ namespace TensorEngine.Core.AdamCompile.Plan
 
 open Programs Programs.AdamNet
 
+private lemma gated_supports {p : Plan} {i : p.Key} (h : p.supportsGated i) : p.supports i := by
+  obtain ⟨n,h⟩ := Bool.and_eq_true_iff.mp h
+  refine Bool.and_eq_true_iff.mpr ⟨n,?_⟩
+  split at h
+  · next _ _ e => rw [e]; rfl
+  · contradiction
+
+private lemma exact_at {p : Plan} {c : Cert.Cert} {src : p.Origin c} (ok : p.checkSupport src)
+    {i : p.Key} (op : (p.layer i).op = .mul) : p.supportsGated i := by
+  have h := (Bool.and_eq_true_iff.mp ok).1
+  simpa [op, supportsGated] using List.all_eq_true.mp h i (by simp)
+
+theorem checkSupport_edges {p : Plan} {c : Cert.Cert} {src : p.Origin c}
+    (ok : p.checkSupport src) : p.checkEdges src := by
+  refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr ?_, (Bool.and_eq_true_iff.mp ok).2⟩
+  intro i _
+  by_cases op : (p.layer i).op = .mul
+  · exact Bool.or_eq_true_iff.mpr (.inr (gated_supports (exact_at ok op)))
+  · simp [op]
+
+private lemma pair_tag {p : Plan} {c : Cert.Cert} {i : p.Key} (g : p.Gate c i)
+    (f : Support.Fork p i) (x : p.Pos) (a : p.Col) (ha : a.val < p.width i) (b : Bool) :
+    g.pair x a ha b = ((i,x,a,.cot), ((if b = f.b then f.act else f.v),x,a,.value)) := by
+  have e : p.src i (!b) = some (if b = f.b then f.act else f.v) := by
+    split
+    · next h => rw [h]; exact f.active
+    · next h =>
+      have h' : (!b) = f.b := by cases b <;> cases hb : f.b <;> simp [hb] at *
+      rw [h']
+      exact f.linear
+  cases b <;> simp only [src, Bool.not_false, Bool.not_true, g.in0, g.in1,
+    Option.map_some, Option.some.injEq] at e <;> simp [Gate.pair, e]
+
+/-- Every checked product is bound to the same compiled wire. A single
+    Gated identifies both reverse slots at each real panel coordinate. -/
+theorem checkSupport_sound {p : Plan} {c : Cert.Cert} (L : p.Library) {src : p.Origin c}
+    (ok : p.checkSupport src) {i : p.Key} (op : (p.layer i).op = .mul) :
+    ∃ g, p.gate c i src = some g ∧ p.supports i ∧
+      ∃ f : Support.Fork p i, ∀ (x : p.Pos) (a : p.Col) (ha : a.val < p.width i),
+        ∃ B : (net L).Gated p.run.steps, ∀ b : Bool,
+          let pr := g.pair x a ha b
+          pr = ((i,x,a,.cot), ((if b = f.b then f.act else f.v),x,a,.value)) ∧
+          ∀ s ≤ p.run.steps, ∀ ξ,
+            (B.dy.row B.i).out p.run.steps s ξ =
+              Support.coef p f.v * Support.P L s (.row pr.1) ξ ∧
+            Support.P L s (.row pr.2) ξ =
+              if b = f.b then Ops.silu ((B.act.row B.i).out p.run.steps s ξ)
+              else B.lin.out p.run.steps s ξ := by
+  have hg := exact_at ok op
+  have h := (Bool.and_eq_true_iff.mp ok).2
+  have he : (p.gate c i src).isSome := by simpa [op] using List.all_eq_true.mp h i (by simp)
+  obtain ⟨g,eg⟩ := Option.isSome_iff_exists.mp he
+  obtain ⟨f,hf⟩ := Support.gated_sound L hg
+  refine ⟨g,eg,gated_supports hg,f,?_⟩
+  intro x a ha
+  obtain ⟨B,hB⟩ := hf x a ha
+  refine ⟨B,fun b => ⟨pair_tag g f x a ha b,?_⟩⟩
+  intro s hs ξ
+  obtain ⟨hu,hv,hd⟩ := hB s hs ξ
+  rw [pair_tag g f x a ha b]
+  refine ⟨hd,?_⟩
+  split
+  · exact hu.symm
+  · exact hv.symm
+
 /-- At each typed product the successful bound check supplies its gate
     *and* a positive limit on each of its executed valued-term VJPs. -/
-theorem checkSupport_sound {p : Plan} {c : Cert.Cert} (L : p.Library) (ok : p.checkSupport c)
+theorem checkEdges_sound {p : Plan} {c : Cert.Cert} (L : p.Library) {src : p.Origin c} (ok : p.checkEdges src)
     {i : p.Key} (op : (p.layer i).op = .mul) :
-    ∃ g, p.gate c i = some g ∧ ∀ (x : p.Pos) (a : p.Col), a.val < p.width i →
+    ∃ g, p.gate c i src = some g ∧ ∀ (x : p.Pos) (a : p.Col), a.val < p.width i →
       ∀ (s : ℕ), s ≤ p.run.steps → ∀ b : Bool,
       let N := net L
       let T := p.run.steps
       ∃ C > (0 : ℝ), RowStats (M := N.nMat T) (fun _ z j =>
         let S := train L (N.W0 T z) (N.g0 T z) s
-        (g.vt.vjpInput (g.env L S) (Gate.dy (i := i) L S) b.toNat
+        (g.vt.vjpInput (g.env L S) (g.dy L S) b.toNat
           [x.val / p.run.seq,x.val % p.run.seq,p.width i * j.val + a.val]) ^ 2) C := by
   obtain ⟨hall,h⟩ := Bool.and_eq_true_iff.mp ok
-  have he : (p.gate c i).isSome := by simpa [op] using List.all_eq_true.mp h i (by simp)
+  have he : (p.gate c i src).isSome := by simpa [op] using List.all_eq_true.mp h i (by simp)
   obtain ⟨g,hg⟩ := Option.isSome_iff_exists.mp he
   refine ⟨g,hg,?_⟩
   intro x a ha s hs b N T

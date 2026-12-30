@@ -53,7 +53,10 @@ def Carry.streams (path : Carry p i) : Streams L i := by
   induction path with
   | @seed i op pos ids =>
     have bounds (x : p.Pos) : p.run.ids[x] < p.fan i ∧ p.run.ids[x] < p.cap := by
-      simpa only [Bool.and_eq_true, decide_eq_true_eq] using List.all_eq_true.mp ids x (by simp)
+      have hx : p.run.ids[x] ≤ maxId p :=
+        (List.max?_eq_some_iff.mp (List.max?_cons' (x := 0) (xs := p.run.ids.toList))).2 _
+          (List.mem_cons_of_mem _ (Array.mem_toList_iff.mpr (Array.getElem_mem _)))
+      exact ⟨hx.trans_lt ids.1, hx.trans_lt ids.2⟩
     let id := fun x : p.Pos => (⟨p.run.ids[x],(bounds x).2⟩ : p.Col)
     let empty : (net L).Mix false :=
       ⟨0,Fin.elim0,Fin.elim0,Fin.elim0,Fin.elim0,fun j => j.elim0⟩

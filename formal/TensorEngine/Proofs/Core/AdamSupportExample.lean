@@ -13,7 +13,7 @@ private def unary (body : String) : String :=
 
 private def rms (input name : String) : String :=
   "kind=norm norm_kind=rms in=" ++ input ++ " out=" ++ name ++ " pname=" ++ name ++
-    " law=const execTranspose=0 adGroup=2:1/10:1 adFloor=1/100" ++
+    " groups=0 adStep=adam:1:1:1:0 law=const execTranspose=0 adGroup=2:1/10:1 adFloor=1/100" ++
     unary ("9 in 0 3 0 1 2 co 3 0 1 2 sq 1 0 red 2 0 1 1 2 1 leaf 0 co 2 0 1 add 2 2 3 " ++
       "co 2 0 1 rsqrt 1 4 co 3 0 1 2 mul 2 0 5 leaf 1 2 co 3 0 1 2 mul 2 6 7 8 " ++
       "1 1 n1 2 1 n1 2 9 _ _ mean b _ _ _ p _")
@@ -38,33 +38,56 @@ private def normalized : String :=
     else [l.replace "0,1:1,0" "0,1:1,1"]
   "\n".intercalate ([ls[0]!] ++ ops ++ fields ++ gain "m" ++ gain "t")
 
-private def probe (w : String) (k : Nat) : Except String String := do
+-- All checks must reach the gate reader. An early parser or compiler
+-- refusal is not an acceptable negative result.
+private def probe (w : String) : Except String (List Bool × Bool × Bool) := do
   let c ← Cert.parse w
-  let B ← compile c
-  let p := B.plan
-  if h : k < p.layers.size then
-    let i : p.Key := ⟨k,h⟩
-    let some _ := p.gate c i | throw "no wire match"
-    if !p.supportsAll then
-      if !p.supports i && (p.uses i).isEmpty then return "dead"
-      return "refused"
-    let _ ← compileSupported c
-    match Support.check p i with
-    | some ⟨_,.gated _⟩ =>
-      if p.supportsGated i then return "gated"
-      return "proportional"
-    | some ⟨_,.direct ..⟩ =>
-      if p.layers.all (fun l => l.op != .rms) then return "direct"
-      throw "unexpected gain"
-    | none => throw "not checked"
-  throw "index"
+  match h : compile c with
+  | .error e => throw e
+  | .ok b =>
+    let p := b.plan
+    let src := Closed.origin h
+    let sites := (List.finRange p.layers.size).filter (fun i => (p.layer i).op == .mul)
+    unless p.wireGates src do throw "unbound product"
+    let full := (compileSupported c).toOption.isSome
+    unless full == p.checkSupport src do throw "closed verdict mismatch"
+    return (sites.map p.supportsGated, full, p.checkEdges src)
 
-#guard (probe wire 4).toOption == some "direct"
-#guard (probe normalized 5).toOption == some "gated"
-#guard (probe (normalized.replace "in=a;b" "in=b;a") 5).toOption == some "gated"
-#guard (probe (normalized.replace "3:1/10:1 pname=V" "5:1/10:1 pname=V") 5).toOption ==
-  some "proportional"
-#guard (probe (wire.replace "in=z " "in=a ") 4).toOption == some "dead"
+#guard (probe wire).toOption == some ([false],false,true)
+#guard (probe normalized).toOption == some ([true],true,true)
+#guard (probe (normalized.replace "in=a;b" "in=b;a")).toOption == some ([true],true,true)
+#guard (probe (normalized.replace "3:1/10:1 pname=V" "5:1/10:1 pname=V")).toOption ==
+  some ([false],false,true)
+#guard (probe (wire.replace "in=z " "in=a ")).toOption == some ([false],false,false)
+
+-- Insert a second residual fork with distinct matrix and gain keys.
+private def stacked : String :=
+  let ls := normalized.splitOn "\n"
+  let copy := ((ls.drop 1).take 7).mapIdx fun j l =>
+    let body := (l.drop 5).toString
+    let renamed := ["m","u","a","b","z","y","s"].foldl (fun t k =>
+      ((t.replace ("out=" ++ k ++ " ") ("out=" ++ k ++ "2 ")).replace
+        ("in=" ++ k ++ " ") ("in=" ++ k ++ "2 "))) body
+    let renamed := (((renamed.replace "in=x " "in=s ").replace "in=a;b " "in=a2;b2 ").replace
+      "in=x;y " "in=s;y2 ").replace "pname=m " "pname=m2 "
+    "op " ++ toString (j+8) ++ " " ++ ["U","V","W"].foldl
+      (fun t k => t.replace ("pname=" ++ k ++ " ") ("pname=" ++ k ++ "2 ")) renamed
+  let last := ["op 15 " ++ ((ls[8]!.drop 5).toString.replace "in=s " "in=s2 "),
+    "op 16 " ++ (ls[9]!.drop 5).toString]
+  let fields := (ls.drop 10).flatMap fun l =>
+    if l.startsWith "point " then
+      ["var 14 sigma m2","var 15 mu m2","var 16 sigma U2","var 17 mu U2",
+       "var 18 sigma V2","var 19 mu V2","var 20 sigma W2","var 21 mu W2", l ++ " 0 0 -1/2 -1 -1/2 -1 -1/2 -1"]
+    else [l]
+  let groups := ["U","V","W"].flatMap fun k =>
+    (ls.filter (fun l => l.contains (" " ++ k ++ " ") && !l.startsWith "op ")).map fun l =>
+      l.replace (" " ++ k ++ " ") (" " ++ k ++ "2 ")
+  "\n".intercalate (ls.take 8 ++ copy ++ last ++ fields ++ gain "m2" ++ groups)
+
+#guard (probe stacked).toOption == some ([true,true],true,true)
+#guard (probe (stacked.replace "3:1/10:1 pname=V2" "5:1/10:1 pname=V2")).toOption ==
+  some ([true,false],false,true)
+#guard (probe (stacked.replace "in=z2 " "in=a2 ")).toOption == some ([true,false],false,false)
 
 variable {p : Plan} (L : p.Library)
 
@@ -105,11 +128,11 @@ private def layers (md : Cert.GOp) : Array Layer :=
     mk .rms [d] d [7],
     mk .readout [d] (.fixed 2) [8]]
 
-private def closed (md : Cert.GOp) : Closed :=
-  let p : Plan := ⟨⟨9/10,19/20,3,2,#[0,1],#[1,1]⟩, layers md, by
+private def residualBlock (md : Cert.GOp) : Closed :=
+  let p := Plan.build ⟨9/10,19/20,3,2,#[0,1],#[1,1]⟩ (layers md) (by
     norm_num [ready, layers]
     intro i
-    fin_cases i <;> norm_num⟩
+    fin_cases i <;> norm_num)
   ⟨p, by rfl⟩
 
 private def md : Cert.GOp :=
@@ -119,7 +142,7 @@ private def md : Cert.GOp :=
     addends := false, joins := false, overlap := {}, loss := false, sends := [], csum := false, osum := false,
     live := false, ignored := false, cut := [], fields := [] }
 
-def trainedBlock : Closed := closed md
+def trainedBlock : Closed := residualBlock md
 
 local notation "Q" => Closed.plan trainedBlock
 local notation "Lib" => Closed.library trainedBlock
@@ -154,6 +177,8 @@ theorem moving :
 #print axioms Plan.Gate.edge_positive
 #print axioms Plan.Gate.attained
 #print axioms Plan.checkSupport_sound
+#print axioms Plan.checkSupport_edges
+#print axioms Plan.checkEdges_sound
 #print axioms no_gain
 #print axioms dead
 
