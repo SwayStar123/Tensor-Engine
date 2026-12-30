@@ -292,7 +292,7 @@ def test_token_band_requires_a_single_source_use():
     """Plant another read in the local suffix. No nominal role or axis changed."""
     _, e = _tokens()
     lines = [l.replace("pname=_", "pname=middle").replace("law=-", "law=gaussian").replace(
-        "draw=0 unk=0", "draw=1 unk=1") if " out=smooth " in l else l for l in e.text.splitlines()]
+        "store=-", "store=normal") if " out=smooth " in l else l for l in e.text.splitlines()]
     result = _check_edit(e, lines).steps["grad", "first"]
     assert "middle to first" in result and assumptions.RANDOM_BACKWARD_INDEPENDENCE.name in result
 
