@@ -580,6 +580,7 @@ class GraphModel(torch.nn.Module):
             if rule is not None:
                 s = replace(s, sigma=None if rule.init_std is None else rule.init_std + rule.multiplier)
             scales[name] = s
+        self.__dict__.pop("_grown_reads", None)
         self._init_reading = forward_scales(d, scales, d.assumptions)
         return self._init_reading
 

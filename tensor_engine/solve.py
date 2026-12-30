@@ -355,8 +355,6 @@ class Violation:
             yield "param", graph.tensors[self.tensor].producer.param.name
         else:
             yield self.quantity, self.tensor
-            if self.quantity == "forward" and self.rule and (op := graph.tensors[self.tensor].producer).param:
-                yield "param", op.param.name
 
 
 @dataclass(frozen=True)
@@ -7810,13 +7808,16 @@ class _EvalContext(_Channels):
     def domain_key(self, op, xs, p):
         return (op, exact_key(xs), rule_memo.param_key(p), id(self.assumptions), self.deviation_axis, self.tied)
 
-    def domain(self, op, xs, p, quantity):
-        """Re-read the forward effects at a consumer's operands. The value isn't a term of that consumer."""
+    def domain(self, op, xs, p, quantity, activations=None):
+        """Check forward effects at a consumer's scales. A VJP supplies direct inputs, not auxiliary reads."""
         if not self.checking:
             return
+        if activations is not None and (extra := rules.operands(op)[len(op.inputs):]):
+            local = dict(zip(op.inputs, xs))
+            xs = [*xs, *(local[t] if t in local else activations[t] for t in extra)]
         key = self.domain_key(op, xs, p)
-        # A checked forward already reaches the change and both cotangents (Violation.rows and rests_on).
-        if (key, "forward") in self.domains or (key, quantity) in self.domains:
+        # A checked forward already reaches changes and input VJPs (rests_on), not the op's parameter.
+        if (key, quantity) in self.domains or (quantity != "param_activation" and (key, "forward") in self.domains):
             return
         outer, self.reading = self.reading, (op.output.name, quantity)
         try:
@@ -9086,7 +9087,7 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, scales: dict, ctx: _EvalCo
         if g is not None:
             xs = [seen.get((id(op), i), acts[t]) for i, t in enumerate(op.inputs)]
             if primitives.of(op).conditional(op):
-                ctx.domain(op, xs, scales[op.param.name], "param_activation")
+                ctx.domain(op, xs, scales[op.param.name], "param_activation", acts)
 
             def run(op=op, xs=xs):
                 return {0: [rules.param_activation(op, xs, ctx.assumptions, ctx.factor(op) if op.has_factor else ONE)]}
@@ -9903,11 +9904,11 @@ class OwnExponents:
 
 def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions) -> dict:
     """By (quantity, name) the violations an exponent rests on (`rests_on`)."""
-    own: dict[tuple[str, str], tuple] = {}
+    own = defaultdict(dict)
     for v in violations:
         for row in v.rows(graph):
-            own[row] = _union(own.get(row, ()), (v,))
-    return rests_on(graph, own, assumptions)
+            own[row][v] = None
+    return rests_on(graph, {row: tuple(found) for row, found in own.items()}, assumptions)
 
 
 def _crossovers(graph: Graph, ctx: _EvalContext, assumptions: Assumptions, fwd: dict[Tensor, Mono]) -> dict:
@@ -11136,7 +11137,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         def run(corners, on=ctx, op=op, g=g, p=p, factor=factor):
             if primitives.of(op).conditional(op):
                 for corner in corners:
-                    on.domain(op, corner, p, "backward")
+                    on.domain(op, corner, p, "backward", fwd)
             if symmetry is None:
                 return (_largest([rules.backward(op, xs, g, p, factor, ctx.assumptions) for xs in corners]),
                         [{} for _ in op.inputs])
