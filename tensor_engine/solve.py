@@ -3195,6 +3195,9 @@ def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozens
             d.stated = tuple(dict.fromkeys(d.stated + tuple(s for s in stated if s.name not in HELD_KINDS)))
             if len(stated) < len(found):        # some rule reads a premise placed on all its op's rows
                 d.conventions = tuple(dict.fromkeys(d.conventions + (BROAD_PREMISE_EXPORT,)))
+        # Every public gradient report, including evaluation at given scales,
+        # reads consumer sums under the zero set of these very rows.
+        _state_consumer_sums(d)
 
 
 class RowSource(NamedTuple):
@@ -4547,7 +4550,6 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
     _state_one_sided_gradients(d, optimizer, geometry)
-    _state_consumer_sums(d)
     _state_upstream_premises(d, optimizer)
     _state_invariance_premises(d)
     _state_read_premises(d)
@@ -5461,7 +5463,6 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         # the premises its rows rest on, every step read as sized from its gradient: `parameterize` may take another
         # optimizer (over-inclusive)
         _export_premises(d, frozenset(name for name, p in d.graph.params.items() if p.trainable))
-        _state_consumer_sums(d)
         if optimizer is not None:       # after the export, as `eps_sized_for` sizes a derivation made without it
             _size_all_eps(d, optimizer)
         _decide_product_scales(d)
@@ -5537,6 +5538,10 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         )
         derivation.issues[:0] = [f"parameter {name} does not reach the loss"
                                  for name in unstepped if name in unreached] + pruned
+    return _core_status(derivation)
+
+
+def _core_status(derivation: Derivation) -> Derivation:
     if not core_available() and UNAVAILABLE not in derivation.stated:   # its fallbacks answered in its place
         derivation.stated += (UNAVAILABLE,)
     return derivation
@@ -8043,7 +8048,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     if d.outside_domain is None and not d.unsettled:     # the premises its rows rest on, as a derivation's
         _export_premises(d, d.gradient_sized, zero=zero)
     d.ray_limits = limits
-    return d
+    return _core_status(d)
 
 
 def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono] | None,
