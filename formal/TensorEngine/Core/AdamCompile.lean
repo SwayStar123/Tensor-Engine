@@ -112,7 +112,7 @@ private def classify (g : GOp) (k : String) (t : Term.Valued) (xs : List Shape) 
     a+m=-r, lr=a-h, eps=-1-h-a, wd=-lr, h=1/2 for matrix tiles and 0 otherwise. -/
 def checkGroup (c : Cert) (g : GOp) (op : Op) : Except String Unit := do
   let m ← Netsor.factor c g
-  if ![Op.lookup,.linear,.readout,.rms].contains op then
+  if !([Op.lookup,.linear,.readout,.rms].contains op) then
     if g.param.isSome || m != 0 then throw "unexpected parameter or multiplier"
     return
   let some q := g.param | throw "missing parameter"
