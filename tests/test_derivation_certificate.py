@@ -345,9 +345,10 @@ def test_gradient_only_step_certifies_when_the_read_fan_is_smaller_than_storage(
     report, = certificate.check([e])
     with mock.patch.object(core, "available", lambda: False):
         absent, = certificate.check([e])
-    for coefficient, value in (("lr", 0), ("eps", -1), ("wd", 0)):
+    rule = parameterize(d, ADAM)["embed"]
+    for coefficient, value in (("lr", rule.lr), ("eps", rule.eps), ("wd", rule.weight_decay)):
         key = coefficient, "embed"
-        assert e.steps[key] == value
+        assert e.steps[key] == value.get("width")
         assert absent.steps[key] == certificate.UNAVAILABLE
         assert report.steps[key] == "certified", report.steps[key]
 
@@ -1040,6 +1041,7 @@ def test_the_core_decides_lookup_input_whatever_the_op_line_says():
     flipped, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
     report, = certificate.check([e], accept=certificate.DECIDED)
     assert flipped.verdicts == report.verdicts and flipped.rejected == report.rejected
+    assert flipped.steps == report.steps
     assert any(verdict == "certified" for verdict in report.verdicts.values())
 
 
