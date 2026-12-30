@@ -161,11 +161,7 @@ class Scan(Primitive):
             from ..defn.run import interpret
             rec = _bind(program, fn, axis, labels)
 
-            def execute(xs, w, ctx):
-                x, = xs
-                return interpret(term.Defn(rec), op, xs, w, ctx) if x.shape[axis] else x
-
-            return term.Defn(rec, execute)
+            return term.Defn(rec, lambda xs, w, ctx: interpret(term.Defn(rec), op, xs, w, ctx))
         source = labels[axis]
         row = term.Label("row", source.sort, source.dim, extent=source)
         prefix = term.pred(("<=", source, row))

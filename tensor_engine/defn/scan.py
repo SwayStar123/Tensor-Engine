@@ -25,20 +25,21 @@ def translation(t):
     from types import SimpleNamespace
     from .. import core
     from ..exponents import ONE
-    from .reads import SORTS, valued
-    from .run import is_run
+    from .reads import valued
 
     if not core.available() or t.reverse or t.memory != ONE or len(t.args) != 1 or len(t.at) != 1:
         return None
     stream, = t.args
     at, = t.at
-    axis = next((i for i, l in enumerate(t.labels) if l.sort == term.POSITION), None)
-    if (axis is None or stream.labels != t.labels or t.state is at or sum(map(is_run, t.labels)) > 1
-            or len(set(t.labels)) != len(t.labels)):
+    # The scan's prefix read is over one position grid, immediately after the example axis.
+    if (stream.labels != t.labels or t.state is at or len(set(t.labels)) != len(t.labels)
+            or tuple(l.sort for l in t.labels[:2]) != (term.BATCH, term.POSITION)
+            or any(l.sort != term.FEATURE for l in t.labels[2:])):
         return None
+    axis = 1
     row = t.labels[:axis] + t.labels[axis + 1:]
     if (type(t.state) is not term.Slot or type(at) is not term.Slot or t.state.labels != row
-            or at.labels != row or any(l.packed or l.width not in (None, 1) or l.sort not in SORTS
+            or at.labels != row or any(l.packed or l.width not in (None, 1)
                                        or l.sort == term.FEATURE and (l.dim is None or not l.dim.name)
                                        for l in t.labels)):
         return None

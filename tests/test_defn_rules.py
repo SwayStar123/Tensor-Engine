@@ -56,6 +56,7 @@ def test_only_unit_carry_and_an_inclusive_read_can_use_the_prefix_rule(monkeypat
 
     for step in (lambda s, a: both(t.co("add", t.co("mul", t.Const((), 2.), s), a)),
                  lambda s, a: both(t.co("mul", s, a)),
+                 lambda s, a: (t.co("add", s, a), t.co("sub", s, a)),
                  lambda s, a: (t.co("add", s, a), s)):
         with pytest.raises(DerivationError, match="transition"):
             bind(step)
@@ -106,40 +107,48 @@ def test_a_translation_preserves_recurrent_rounding_in_both_directions():
     from tensor_engine.defn.run import interpret
     from tensor_engine.primitives import of
 
-    graph = Graph()
-    d = graph.dim("d", base_size=1)
-    h = graph.input("x", d, encoding="dense")
-    seq = Mono.of(seq=1)
-    h.layout = ("batch", Mono(), seq, d)
+    from tensor_engine.liveness import liveness
+    from tensor_engine.soundness import Site, check_index_map
+    from tensor_engine.torch_model import GraphModel, Shape
 
-    def definition(second):
-        x = t.Input((t.B, t.P, second, t.feature(d)), 0)
+    graph = Graph()
+    d = graph.dim("d", width=1, base_size=2)
+    h = graph.input("x", d, encoding="dense")
+
+    def definition(labels):
+        x = t.Input(labels, 0)
 
         def step(s, a):
             y = t.co("add", a, s)
             return y, y
 
-        return t.Defn(t.recurrence((x,), (t.B, second, t.feature(d)), x.labels, Mono(), step, "memory"))
+        return t.Defn(t.recurrence((x,), tuple(l for l in labels if l != t.P), labels, Mono(), step, "memory"))
 
+    f = t.feature(d)
+    source = definition((t.B, t.P, f))
+    op = graph.define(source, [h], "prefix").producer
+    permuted = graph.reshape(h, (d,), "perm", order=(0, 2, 1))
     with pytest.raises(DerivationError, match="transition"):
-        graph.define(definition(t.Label("p2", t.POSITION)), [h], "ambiguous")
+        graph.define(definition((t.B, f, t.P)), [permuted], "permuted")
     with pytest.raises(DerivationError, match="transition"):
-        graph.define(definition(t.feature(d)), [h], "duplicate")
-    source = definition(t.Label("p2", t.POSITION, count=seq, width=1))
+        graph.define(definition((t.B, t.P, f, f)), [h], "duplicate")
     ordinary = graph.scan(h, "ordinary", "sum", 1).producer
     assert not agrees(rules.read(source.out), of(ordinary).defn(ordinary).out, ordinary)
-    op = graph.define(source, [h], "prefix").producer
-    mapped = graph.along({"seq": 1}).tensors["prefix"].producer
-    assert of(mapped).defn(mapped).out.labels[2].count == Mono.of(t=1)
+    graph.return_inputs.append(op.output)
+    model = GraphModel(graph, None, {}, Shape({"d": 2}, {}, {})).double()
+    assert check_index_map(Site(model, op, 0, (torch.ones(1, 3, 2, dtype=torch.float64),), None)) == []
     # Unit increments stop changing a bfloat16 state at 256, in the reverse sweep too.
-    x = torch.ones(1, 260, 1, 1, dtype=torch.bfloat16, requires_grad=True)
+    x = torch.ones(1, 260, 2, dtype=torch.bfloat16, requires_grad=True)
     expected = interpret(source, None, [x], None, None)
     actual = of(op).run(op, [x], None, None)
-    assert torch.equal(actual, expected) and actual[0, -1].item() == 256
+    assert torch.equal(actual, expected) and actual[0, -1, 0].item() == 256
     grad, = torch.autograd.grad(actual.sum(), x)
-    assert torch.equal(grad, torch.autograd.grad(expected.sum(), x)[0]) and grad[0, 0].item() == 256
-    empty = x[:, :0].detach().requires_grad_()
-    assert torch.autograd.grad(of(op).run(op, [empty], None, None).sum(), empty)[0].shape == empty.shape
+    assert torch.equal(grad, torch.autograd.grad(expected.sum(), x)[0]) and grad[0, 0, 0].item() == 256
+    empty = x[:, :0].detach()
+    with pytest.raises(DerivationError, match="nonempty"):
+        interpret(source, None, [empty], None, None)
+    with pytest.raises(DerivationError, match="nonempty"):
+        liveness(model, inputs={"x": empty.double()})
 
 
 def test_reverse_scan_is_not_a_forward_prefix():

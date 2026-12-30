@@ -438,7 +438,11 @@ def _grouping(t: Red, x: _Value):
 def _unrolled(t: Rec, args: list, extent) -> tuple[dict, int, list]:
     """A recurrence's position axis in each argument, its step count and its state's axes (with their extents)."""
     axes = {id(a): _axis(v, next(lab for lab in a.labels if lab.sort == POSITION)) for a, v in zip(t.args, args)}
-    return axes, args[0].tensor.shape[axes[id(t.args[0])]], [(lab, extent(lab, args)) for lab in t.state.labels]
+    steps = args[0].tensor.shape[axes[id(t.args[0])]]
+    if not steps:
+        from ..errors import DerivationError
+        raise DerivationError("Rec requires a nonempty position axis to stack its outputs")
+    return axes, steps, [(lab, extent(lab, args)) for lab in t.state.labels]
 
 
 def _slots(t: Rec, args: list, axes: dict, i: int) -> dict:
