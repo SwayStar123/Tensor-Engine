@@ -333,10 +333,10 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
         (suite / f"test_{case}.py").write_text(setup + "m.prewarm(path)\n"
                                               f"def test_hit(): assert m.{case}(path) == 'a'\n")
 
-    def run(name, files):
+    def run(name, files, cwd=REPO):
         records = tmp_path / name
         done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "tests.map_mode",
-                               "--rootdir", str(suite), "-c", os.devnull, *map(str, files)], cwd=REPO, text=True,
+                               "--rootdir", str(suite), "-c", os.devnull, *map(str, files)], cwd=cwd, text=True,
                               capture_output=True, env=child_env(TE_COVERAGE_MAP=str(records)))
         assert done.returncode == 0, done.stdout + done.stderr
         mapping = premerge.build(records, "sha")
@@ -352,7 +352,11 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
                 modes[:3] + [suite / f"test_{part}.py" for part in
                              ("by_path", "relative", "machinery", "scope", "before", "after", "opposite", "late_alias", "load_helper", "use_helper", "override")])
-    rest = ("link", "spellings", "aliases", "returned_child", "factory_before_restore", "factory", "moved_owner", "replacements", "invalidations", "forked",
+    # Exercise default/bytes directory spellings with a stable collection cwd.
+    import tempfile
+    with tempfile.TemporaryDirectory(dir=REPO) as folder:
+        units.update(run("spellings", [suite / "test_spellings.py"], folder))
+    rest = ("link", "aliases", "returned_child", "factory_before_restore", "factory", "moved_owner", "replacements", "invalidations", "forked",
             "root_change", "library_reader", "key", "prefix", "resident", "disk", "import", "unknown", "threaded",
             "scoped", "delegated", "raw", "lifetime", "dirfd", "retain", "conflict", "build_child_errors", "patch", "unpatched")
     units.update(run("consumer", modes[3:] + [suite / f"test_{name}.py" for name in rest]))
@@ -439,10 +443,18 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
         shadow = root / "a" / root.name / "b/data"
         shadow.parent.mkdir(parents=True)
         shadow.write_text("a")
+        shadow.with_name("added").touch()
+        (root / "short").write_text("a")
+        faults = [unit("table", "local_table()"), unit("shift", "shifted_table(monkeypatch)")]
+        released = suite / "test_release.py"
+        released.write_text("from tests.plants.map_changes import transient, release as test_release\n")
+        faults.append(str(released))
+        if os.rename in os.supports_dir_fd:
+            faults.append(unit("via_fd", "via_fd()"))
         (root / "b/data").write_text("b")
         cold = run("cold", [unit(case, f"derive({case!r})") for case in CROSS] + [
             unit("again", "derive('hidden')"), unit("late", "late()"),
-            unit("fork", "sys.audit('os.fork')"), unit("clean", "read(p.read_stamp.REPO / 'README.md')")])
+            unit("fork", "sys.audit('os.fork')"), unit("clean", "read(p.read_stamp.REPO / 'README.md')"), *faults])
         assert len(list((tmp_path / "cache").rglob("*.pkl"))) == len(CROSS)
         (root / "flags/.ready").touch()
         (root / "pkg/new.py").touch()
@@ -451,7 +463,9 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
         results = []
         for phase in ("warm", "off"):
             for name in ("raw", "data", *SAME):
-                (root / name).write_text("b" if phase == "off" and name in ("raw", "data") else "a")
+                (root / name).write_text("b" if phase == "off" else "a")
+            if phase == "off":
+                (root / "a/data").unlink()
             files = [unit(case, f"consume({case!r}, monkeypatch)") for case in CROSS]
             for case in LOCAL:
                 if phase == "warm":
@@ -469,4 +483,6 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
             if "*" not in warm[name] and (lost := needed.difference(warm[name])):
                 missing[case] = sorted(lost)
         assert not missing, missing
+        for path in faults:
+            assert "*" in cold[Path(path).name]
         assert "*" in cold["test_fork.py"] and "*" not in cold["test_clean.py"]

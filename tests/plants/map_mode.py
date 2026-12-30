@@ -829,15 +829,15 @@ def spellings(tmp_path, monkeypatch):
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
     implicit.calls = 0
-    with tempfile.TemporaryDirectory(dir=read_stamp.REPO) as folder, monkeypatch.context() as change:
-        change.chdir(folder)
-        scan, names = derive_cache.wrap(implicit), derive_cache.wrap(byte_names)
-        assert scan() == names() == []
-        assert scan() == names() == [] and implicit.calls == 1
-        assert len(list(tmp_path.rglob("*.pkl"))) == 2
-        assert Path(folder).relative_to(read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads
-        Path("added").touch()
-        assert scan() == ["added"] and names() == [b"added"]
+    folder = Path.cwd()
+    assert folder.parent == read_stamp.REPO
+    scan, names = derive_cache.wrap(implicit), derive_cache.wrap(byte_names)
+    assert scan() == names() == []
+    assert scan() == names() == [] and implicit.calls == 1
+    assert len(list(tmp_path.rglob("*.pkl"))) == 2
+    assert Path(folder).relative_to(read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads
+    Path("added").touch()
+    assert scan() == ["added"] and names() == [b"added"]
 
 
 def relative(directory):

@@ -3,12 +3,14 @@ import functools
 import os
 import pkgutil
 import sys
+
+import pytest
 from pathlib import Path
 
 from tensor_engine import ADAM, Graph
 from tensor_engine.model_zoo.models import mlp
 from tests import derive_cache, disk_cache, read_stamp
-from tests.plants.map_mode import File, read, threaded
+from tests.plants.map_mode import File, listing, read, threaded
 
 PLANTS = {}
 CROSS = ("hidden", "discovery", "entry_type")
@@ -26,6 +28,9 @@ within = {case: functools.cache(read) for case in SAME}
 
 
 def configure():
+    global resident
+    resident = File(relative(Path(os.environ["INPUT"])))
+    assert "added" not in listing(resident)
     derive_cache.install("same-run")
     derive_cache.MIN_SECONDS = 0
     disk_cache.ROOT = None if os.environ["PHASE"] == "off" else Path(os.environ["ENTRIES"])
@@ -107,35 +112,38 @@ def consume(case, monkeypatch):
 
 
 def same_bucket(case):
-    path = Path(os.environ["INPUT"]) / case
-    if os.environ["PHASE"] == "off":
-        reader = read
+    root = Path(os.environ["INPUT"])
+    path = root / ("a/data" if case == "rename" else case)
+    warm = os.environ["PHASE"] != "off"
+    if not warm:
+        reader = read     # independent worker begins at the point of consumption
     elif case == "property":
         owner = File(path)
+
         def reader(path):
             return owner.text
     elif case == "ephemeral":
         reader = functools.cache(read)
     else:
         reader = within[case]
-    if case == "rename":
-        live, saved = path.parent / "a", path.parent / "away"
-        assert reader(live / "data") == "a"
-        live.rename(saved)
-        try:
-            reader(live / "data")
-        except FileNotFoundError:
-            assert (read_stamp.REPO / "AGENTS.md").read_bytes()
-        finally:
-            saved.rename(live)
-        return
-    assert reader(path) == "a"
-    path.write_text("b")
-    if reader(path) == "b":
+    if warm:
+        assert reader(path) == "a"
+        if case == "rename":
+            path.parent.rename(root / "away")
+        else:
+            path.write_text("b")
+    try:
+        changed = reader(path) == "b"
+    except FileNotFoundError:
+        assert case == "rename"
+        changed = True
+    if changed:
         assert (read_stamp.REPO / "AGENTS.md").read_bytes()
     del reader
-    if case == "restore":
+    if warm and case == "restore":
         path.write_text("a")
+    if warm and case == "rename":
+        (root / "away").rename(path.parent)
 
 
 def late():
@@ -144,3 +152,51 @@ def late():
     module.__file__ = __file__
     sys.modules[module.__name__] = module
     exec(compile("memo = {}", __file__, "exec"), vars(module))
+
+@pytest.fixture(scope="module")
+def transient():
+    return [functools.cache(read)]
+
+
+def release(transient):
+    reader = transient.pop()
+    path = Path(os.environ["INPUT"]) / "short"
+    assert reader(path) == "a"
+    path.write_text("b")
+    if reader(path) == "b":
+        assert (read_stamp.REPO / "AGENTS.md").read_bytes()
+    del reader
+
+
+def local_table():
+    root = Path(os.environ["INPUT"])
+    data = File(root / "entries/node")
+    assert "added" not in listing(data)
+    path = root / "entries/added"
+    path.touch()
+    if "added" in listing(data):
+        assert (read_stamp.REPO / "AGENTS.md").read_bytes()
+    path.unlink()
+
+
+def shifted_table(monkeypatch):
+    monkeypatch.chdir(Path(os.environ["INPUT"]) / "a")
+    if "added" in listing(resident):
+        assert (read_stamp.REPO / "AGENTS.md").read_bytes()
+
+
+def via_fd():
+    root = Path(os.environ["INPUT"])
+    path = root / "a/data"
+    reader = functools.cache(read)
+    assert reader(path) == "a"
+    fd = os.open(root, os.O_RDONLY)
+    try:
+        os.rename("a", "away", src_dir_fd=fd, dst_dir_fd=fd)
+        try:
+            reader(path)
+        except FileNotFoundError:
+            assert (read_stamp.REPO / "AGENTS.md").read_bytes()
+        os.rename("away", "a", src_dir_fd=fd, dst_dir_fd=fd)
+    finally:
+        os.close(fd)
