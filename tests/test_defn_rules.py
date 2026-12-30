@@ -46,6 +46,21 @@ def test_pair_contraction_binds_only_shared_trailing_features():
         torch.testing.assert_close(torch.autograd.grad(result, xs, seed), torch.autograd.grad(reference, xs, seed))
 
 
+def test_pair_sum_requires_the_executed_feature_extent():
+    from tests.generality_probes import scores
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    resized = g.spatial_transform(x, "resize", ("interpolate", 1.5), x.layout)
+    q, k = (t.Input((t.B, axis, t.feature(d)), slot)
+            for slot, axis in enumerate((t.P, t.Label("source", t.KEY))))
+    product = t.Defn(scores(q, k))
+    for other in (x, resized):
+        with pytest.raises(DerivationError, match="feature extents"):
+            g.define(product, [other, resized], "wrong")
+    assert g.define(product, [x, x], "full").dims == ()
+
+
 def test_pair_replay_checks_the_live_projection_prefix():
     from tensor_engine.defn.layout import require_pair_layouts
     g = Graph()

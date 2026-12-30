@@ -58,6 +58,13 @@ def _live_ports(op, seq):
     out = definition.out
     ports = [(out, op.output)]
     for node in term.walk(out):
+        # A feature carrying a distinct extent expression need not have its nominal dimension's size.
+        require(all(l.dim is not None and l.extent == "infer" and not l.packed
+                    for l in node.labels if l.sort == term.FEATURE), node,
+                "feature extents established by the declared dimensions")
+        if isinstance(node, term.Move):
+            require(all(a.labels == node.labels for a in node.args), node,
+                    "an extent-preserving coordinate domain for sequence operands")
         if isinstance(node, term.Input):
             ports.append((node, op.inputs[node.index]))
         if isinstance(node, term.Param):
@@ -69,7 +76,8 @@ def _live_ports(op, seq):
                 and all(l.sort == term.FEATURE for l in port.labels[lead:]), port,
                 "the ordered feature axes of the bound contraction")
         require(all(l.sort in (term.POSITION, term.KEY) and l.count in (None, seq) and l.extent in (None, "infer")
-                    for l in port.labels[1:lead]), port, "the full sequence counts on bound pair coordinates")
+                    and l.width in (None, 1) and l.dim is None for l in port.labels[1:lead]), port,
+                "the full sequence counts on bound pair coordinates")
     return definition
 
 
