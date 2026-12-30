@@ -18,6 +18,15 @@ def boundGap (c : Cert) (rs : List Replay) : Option Rejection :=
   if c.ubs.isEmpty || !frozenPoint c then none
   else (lacking c false ++ absent c rs false).find? fun why => !c.accepts why.family
 
+/-- A zero fused use kills its own parameter gradient even if that
+    gradient does not need the trained product exception. The sweeps
+    track powers, not exact zeros: require every use to have a finite
+    power before reporting step coefficients. Scan once per solve. -/
+def useFault (c : Cert) : Option Rejection :=
+  (c.ops.find? fun g =>
+    g.param.isSome && !(AdamCompile.useLiteral g).any (· != 0)).map fun g =>
+      ⟨"step reading", s!"{g.out}: missing, duplicate, invalid or zero parameter-use scalar (adUse)"⟩
+
 def settle (prior : List Solved) (c : Cert) (lift : Lift) : Solved :=
   let rs := replays c
   let t := lazyThunk c rs
@@ -31,7 +40,8 @@ def settle (prior : List Solved) (c : Cert) (lift : Lift) : Solved :=
   let gap := boundGap c rs
   let ubs := (List.range c.ubs.length).map fun j =>
     (ubVerdict c ds errs recipe (pinWhy prior c) j).orElse fun _ => gap
-  ⟨c, ds, errs, steps, ubs, c.lp.pins.map fun i => (i, checkedPin recipe (justify prior c i)), recipe, lift⟩
+  ⟨c, ds, errs, steps, ubs, c.lp.pins.map fun i => (i, checkedPin recipe (justify prior c i)),
+    recipe.orElse (fun _ => useFault c), lift⟩
 
 def chain (cs : List (Cert × Lift)) : List Solved :=
   cs.foldl (fun prior p => prior ++ [settle prior p.1 p.2]) []

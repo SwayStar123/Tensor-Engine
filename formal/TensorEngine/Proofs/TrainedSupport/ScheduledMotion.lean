@@ -15,16 +15,16 @@ include hp hw ht
 
 private lemma first_grad : ∃ ξ, 0 < net.vgradW σ T (B.panel 0).mid.gain 0 ξ := by
   obtain ⟨x, hx⟩ := B.first_point hp hw
-  obtain ⟨ξ, hξ⟩ := probeW σ hp hw (fun _ => 1)
+  obtain ⟨ξ, hξ⟩ := probeW σ hp hw (fun _ => (B.panel 0).midDir)
     (fun k b => if b then (B.panel 0).branchBack.select k else 0) (fun _ _ => x)
   refine ⟨ξ, ?_⟩
   rw [B.mg 0 ht]
   dsimp only
   refine sum_pos (fun j _ => ?_) ⟨(B.panel 0).i, mem_univ _⟩
-  have he : ((B.panel 0).mid.S j).valW σ T 0 ξ = 1 := by
+  have he : ((B.panel 0).mid.S j).valW σ T 0 ξ = (B.panel 0).midDir := by
     rw [Stream.valW, vec_initialW, initR, ((B.panel 0).mid.S j).free, Mix.initialW _ hξ]
     simp [hξ.seed, Mix.leadW]
-  simp only [he, mul_one, Mix.initialW _ hξ, ite_true, (B.panel 0).branchBack.leadW]
+  simp only [he, Mix.initialW _ hξ, ite_true, (B.panel 0).branchBack.leadW]
   exact mul_pos ((B.panel 0).ms _ (Nat.zero_le T) j) (mul_pos ((B.panel 0).branchBack.pos j) (hx j))
 
 include hη hr

@@ -13,7 +13,7 @@ private def unary (body : String) : String :=
 
 private def rms (input name : String) : String :=
   "kind=norm norm_kind=rms in=" ++ input ++ " out=" ++ name ++ " pname=" ++ name ++
-    " groups=0 adStep=adam:1:1:1:0 law=const execTranspose=0 adGroup=2:1/10:1 adFloor=1/100" ++
+    " adUse=1 groups=0 adStep=adam:1:1:1:0 law=const execTranspose=0 adGroup=2:1/10:1 adFloor=1/100" ++
     " adFloorPolicy=2;1:1/100:float32:float32:float32:cpu;2:1/100:float32:float32:float32:cpu" ++
     " adBase=2:1/10:1:1/10 adGauge=1:1:0 adPowers=0:-1:0 adInit=const adDecay=1/10 adBetas=9/10:19/20" ++
     unary ("9 in 0 3 0 1 2 co 3 0 1 2 sq 1 0 red 2 0 1 1 2 1 leaf 0 co 2 0 1 add 2 2 3 " ++
@@ -61,6 +61,25 @@ private def changeV (s name : String) : String :=
     if l.contains ("pname=" ++ name ++ " ") then
       (l.replace "adGroup=3:" "adGroup=5:").replace "adGauge=2:3/2:" "adGauge=2:5/2:"
     else l)
+
+-- All five projection uses, including lookup and readout. At U,V,W
+-- the unfused group scale is 3. Check magnitude as well as support:
+-- dropping or squaring the literal would still be nonzero.
+#guard Id.run do
+  let text := normalized.replace "factor=1 adUse=1" "factor=1 adUse=-1/2"
+  let .ok c := Cert.parse text | return false
+  let .ok b := compileSupported c | return false
+  let gs := (b.plan.layers.toList.filter (·.g.factor.isSome)).map (·.group)
+  return gs.map Group.scale == [-1/2,-3/2,-3/2,-3/2,-1/2] &&
+    gs.all (fun g => g.lr == 1/10 && g.eps == 1 && g.decay == 1/10)
+
+-- A zero down projection is executable, but has no support. A gain
+-- without a factor port cannot absorb another literal into its init.
+#guard Id.run do
+  let text := "\n".intercalate ((normalized.splitOn "\n").map fun l =>
+    if l.contains "in=z " then l.replace "adUse=1" "adUse=0" else l)
+  return (probe text).toOption == some ([false],false,false)
+#guard (probe (normalized.replace "adUse=1 groups=0 adStep" "adUse=2 groups=0 adStep")).toOption == none
 
 -- The same structural fork and a valid trainer. The second update erases
 -- the draw exactly at 100; a negative retention at 101 is admissible.
@@ -125,24 +144,25 @@ theorem dead {i : p.Key} (op : (p.layer i).op = .mul) (h : p.uses i = [])
   rw [Support.collect (Support.fixed L) ξ (by rw [op]; decide), h]
   rfl
 
-/- Kernel witness on a typed plan. Metadata is immaterial here: no
+/- Kernel witness on a typed plan with signed, unequal, nonunit
+   projection literals. Metadata is immaterial here: no
    assertion of wire matching for this separate constructed example. -/
 private def layers (md : Cert.GOp) : Array Layer :=
-  let mk := fun op xs y ps => Layer.mk
+  let mk := fun op xs y ps lit => Layer.mk
     ⟨⟨md, op, xs, y, if op == .readout then -1 else if op == .linear then -1/2 else 0⟩, ps⟩
-    ⟨2,1,1,1/10,1,1/10,by decide⟩ .runtime
+    ⟨2,1,1,1/10,1,1/10,lit,by decide⟩ .runtime
   let d := Shape.stream 1
   let h := Shape.stream 2
-  #[mk .lookup [.fixed 2] d [],
-    mk .rms [d] d [0],
-    mk .linear [d] h [1],
-    mk .silu [h] h [2],
-    mk .linear [d] h [1],
-    mk .mul [h,h] h [3,4],
-    mk .linear [h] d [5],
-    mk .add [d,d] d [0,6],
-    mk .rms [d] d [7],
-    mk .readout [d] (.fixed 2) [8]]
+  #[mk .lookup [.fixed 2] d [] (-2),
+    mk .rms [d] d [0] 1,
+    mk .linear [d] h [1] (-3/4),
+    mk .silu [h] h [2] 1,
+    mk .linear [d] h [1] (1/4),
+    mk .mul [h,h] h [3,4] 1,
+    mk .linear [h] d [5] (-1/2),
+    mk .add [d,d] d [0,6] 1,
+    mk .rms [d] d [7] 1,
+    mk .readout [d] (.fixed 2) [8] (-3)]
 
 private def residualBlock (md : Cert.GOp) : Closed :=
   let p := Plan.build ⟨9/10,19/20,3,2,#[0,1],#[1,1],![1/2,1,1/4]⟩ (layers md) (by

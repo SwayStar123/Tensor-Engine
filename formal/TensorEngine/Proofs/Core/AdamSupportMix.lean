@@ -118,14 +118,14 @@ namespace Fork
 
 variable (f : Fork p i)
 
-def dy := bwd L f.down a f.wd (coef_pos f.sv)
+def dy := bwd L f.down a f.wd one_pos
 def actChan := fwd L f.left a f.fu
 def linChan := fwd L f.right a f.fv
 
 lemma dy_eq (ξ : Noise L) :
-    ((f.dy L a).row x).outW L.σ p.run.steps s ξ = coef p f.v * cotan L s i x a ξ := by
+    ((f.dy L a).row x).outW L.σ p.run.steps s ξ = cotan L s i x a ξ := by
   rw [single L ξ (by rw [f.mul]; decide) f.only]
-  exact reverse_out L f.down x a _ ξ false
+  exact (reverse_out L f.down x a 1 ξ false).trans (one_mul _)
 
 lemma active_eq (ξ : Noise L) :
     ((f.actChan L a).row x).outW L.σ p.run.steps s ξ = val L s f.u x a ξ :=

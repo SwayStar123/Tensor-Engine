@@ -13,7 +13,7 @@ open Plan Programs
 -- then two logits and token-mean CE. Same label on both examples.
 private def layers (md : Cert.GOp) : Array Layer :=
   let make := fun op xs y ps => Layer.mk
-    ⟨⟨md, op, xs, y, if op == .readout then -1 else 0⟩, ps⟩ ⟨2,1/2,2,1/5,1/2,1/20,by decide⟩ (.fixed 1 (by decide))
+    ⟨⟨md, op, xs, y, if op == .readout then -1 else 0⟩, ps⟩ ⟨2,1/2,2,1/5,1/2,1/20,3/4,by decide⟩ (.fixed 1 (by decide))
   #[make .lookup [.fixed 2] (.stream 1) [],
     make .mul [.stream 1, .stream 1] (.stream 1) [0,0],
     make .readout [.stream 1] (.fixed 2) [1]]
@@ -52,9 +52,9 @@ private lemma emb (j : Fin n) (x : Fin 2) : 0 < row md j 0 x 0 .value := by
   simp only [Plan.scale, Plan.total, Plan.E.value, Ops.mulElem]
   erw [Fin.sum_univ_three]
   fin_cases x
-  · change 0 < ((2 * (1/2) : Rat) : ℝ) * (1 + ((0 : Rat) : ℝ) + ((0 : Rat) : ℝ))
+  · change 0 < ((2 * (1/2) * (3/4) : Rat) : ℝ) * (1 + ((0 : Rat) : ℝ) + ((0 : Rat) : ℝ))
     norm_num
-  · change 0 < ((2 * (1/2) : Rat) : ℝ) * (((0 : Rat) : ℝ) + 2 + ((0 : Rat) : ℝ))
+  · change 0 < ((2 * (1/2) * (3/4) : Rat) : ℝ) * (((0 : Rat) : ℝ) + 2 + ((0 : Rat) : ℝ))
     norm_num
 
 private lemma product (j : Fin n) (x : Fin 2) : 0 < row md j 1 x 0 .value := by
@@ -76,8 +76,8 @@ private lemma loss (j : Fin n) (x : Fin 2) : 0 < row md j 2 x 1 .cot := by
 private lemma grad (j : Fin n) : 0 < gradient L (S md n 0) false (out md) j j := by
   unfold gradient
   erw [Fin.sum_univ_two]
-  exact add_pos (mul_pos (loss md j 0) (mul_pos (show 0 < ((2 * (1/2) : Rat) : ℝ) by norm_num) (product md j 0)))
-    (mul_pos (loss md j 1) (mul_pos (show 0 < ((2 * (1/2) : Rat) : ℝ) by norm_num) (product md j 1)))
+  exact add_pos (mul_pos (loss md j 0) (mul_pos (show 0 < ((2 * (1/2) * (3/4) : Rat) : ℝ) by norm_num) (product md j 0)))
+    (mul_pos (loss md j 1) (mul_pos (show 0 < ((2 * (1/2) * (3/4) : Rat) : ℝ) by norm_num) (product md j 1)))
 
 /-- At every width the first warmup step strictly exceeds pure decay in
     magnitude. The squared hidden input is the executed product row. -/

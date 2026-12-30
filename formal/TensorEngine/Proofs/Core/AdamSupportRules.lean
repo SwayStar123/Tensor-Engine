@@ -21,7 +21,7 @@ private lemma live (hk : (net A).Retained p.schedule s) (hs : s ≤ p.run.steps)
   let S := path.streams (fixed A)
   let R := Net.rayW p.schedule (poly A) (wf A) (T := p.run.steps) (fun _ => 1) 0 0
   obtain ⟨r, hr⟩ := ((S.S x).slopeW R (poly A) hs (fun _ => rfl)).eventually_ne (mul_ne_zero (hk.2 _) one_ne_zero) |>.exists
-  exact ⟨R.pt r, by rw [S.eq]; exact mul_ne_zero S.pos.ne' hr⟩
+  exact ⟨R.pt r, by rw [S.eq]; exact mul_ne_zero S.ne hr⟩
 
 private lemma joint (hk : (net A).Retained p.schedule s) (hs : s ≤ p.run.steps) (ha : a.val < p.width i) (path : Route f)
     (e : p.Row) (he : e ∈ [((f.linChan (fixed A) a).row x).expr,
@@ -35,19 +35,19 @@ private lemma joint (hk : (net A).Retained p.schedule s) (hs : s ≤ p.run.steps
       refine ⟨live A x hk hs path,?_⟩
       obtain ⟨v, hv⟩ := C.direct (fixed A) hk (by rw [f.down]; decide) hs x
       refine Net.Mix.hitsW _ ((f.dy (fixed A) a).pick x) (hk.1 _) ⟨v, ?_⟩
-      exact ne_of_eq_of_ne (bwd_in (fixed A) f.down x a f.wd (coef_pos f.sv) v)
-        (mul_ne_zero (coef_pos f.sd).ne' hv)
+      exact ne_of_eq_of_ne (bwd_in (fixed A) f.down x a f.wd one_pos v)
+        (mul_ne_zero (coef_ne f.sd) hv)
   obtain ⟨⟨u, hu⟩, hd⟩ := sides
   simp only [List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl
   · have h := Net.Mix.hitsW _ ((f.linChan (fixed A) a).pick x) (hk.1 _)
       (T := p.run.steps) (t := s) ⟨u,ne_of_eq_of_ne (fwd_in (fixed A) f.right x a f.fv f.second u)
-        (mul_ne_zero (coef_pos f.sv).ne' hu)⟩
+        (mul_ne_zero (coef_ne f.sv) hu)⟩
     obtain ⟨ξ, hy, hz⟩ := Net.joint_projectionsW (poly A) (wf A) hs h hd
     exact ⟨ξ,hz,hy⟩
   · have h := Net.Mix.hitsW _ ((f.actChan (fixed A) a).pick x) (hk.1 _)
       (T := p.run.steps) (t := s) ⟨u,ne_of_eq_of_ne (fwd_in (fixed A) f.left x a f.fu f.first u)
-        (mul_ne_zero (coef_pos f.su).ne' hu)⟩
+        (mul_ne_zero (coef_ne f.su) hu)⟩
     obtain ⟨ξ, hy, hz⟩ := Net.joint_projectionsW (poly A) (wf A) hs h hd
     refine ⟨ξ,hz,?_⟩
     change Ops.silu (((f.actChan (fixed A) a).row x).outW p.schedule p.run.steps s ξ) ≠ 0
@@ -63,7 +63,7 @@ theorem supports_sound (hk : (net A).Retained p.schedule s) (ok : p.supports i) 
   have hd (ξ : Noise (fixed A)) (h : ((f.dy (fixed A) a).row x).outW p.schedule p.run.steps s ξ ≠ 0) :
       cotan (fixed A) s i x a ξ ≠ 0 := by
     rw [f.dy_eq] at h
-    exact right_ne_zero_of_mul h
+    exact h
   by_cases e : b = f.b
   · have eq : j = f.v := Option.some.inj (hj.symm.trans (e.symm ▸ f.linear))
     obtain ⟨ξ,h,h'⟩ := joint A x a hk hs ha path ((f.linChan (fixed A) a).row x).expr (by simp)
@@ -183,7 +183,7 @@ theorem checkSupport_sound {p : Plan} {c : Cert.Cert} (L : p.Library) {src : p.O
           pr = ((i,x,a,.cot), ((if b = f.b then f.act else f.v),x,a,.value)) ∧
           ∀ s ≤ p.run.steps, ∀ ξ,
             ((B.panel s).dy.row (B.panel s).i).outW p.schedule p.run.steps s ξ =
-              Support.coef p f.v * Support.P (Support.fixed L) s (.row pr.1) ξ ∧
+              Support.P (Support.fixed L) s (.row pr.1) ξ ∧
             Support.P (Support.fixed L) s (.row pr.2) ξ =
               if b = f.b then Ops.silu (((B.panel s).act.row (B.panel s).i).outW p.schedule p.run.steps s ξ)
               else (B.panel s).lin.outW p.schedule p.run.steps s ξ := by
@@ -222,7 +222,7 @@ theorem checked_joint {p : Plan} {c : Cert.Cert} (L : p.Library) {src : p.Origin
   let e := if b = f.b then RE.lip Ops.silu ((B.panel t).act.row (B.panel t).i).expr else (B.panel t).lin.expr
   obtain ⟨ξ,hd,he⟩ := h e (by unfold e; split <;> simp)
   have heq := (hB b).2 t ht ξ
-  refine ⟨ξ, right_ne_zero_of_mul (ne_of_eq_of_ne heq.1.symm hd), ne_of_eq_of_ne heq.2 ?_⟩
+  refine ⟨ξ, ne_of_eq_of_ne heq.1.symm hd, ne_of_eq_of_ne heq.2 ?_⟩
   unfold e at he
   split <;> rename_i hb <;> simp only [hb, ↓reduceIte] at he <;> exact he
 

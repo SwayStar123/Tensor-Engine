@@ -195,7 +195,7 @@ private def bundle : List Shape → Shape → Bool
   | [.scores h], .scores k => h == k
   | _, _ => false
 
-private def classify (literalFloor : Option Rat) (t : Term.Valued) (ax : Nat → Option Netsor.Ax)
+private def classify (hasFactor : Bool) (literalFloor : Option Rat) (t : Term.Valued) (ax : Nat → Option Netsor.Ax)
     (xs : List Shape) (y : Shape) : Except String Op := do
   if t.vals.size != t.term.nodes.size then throw "incomplete valuation"
   if bundle xs y then
@@ -210,6 +210,10 @@ private def classify (literalFloor : Option Rat) (t : Term.Valued) (ax : Nat →
   let mut cs := #[]
   for j in [:t.term.nodes.size] do cs := cs.push (inferNode literalFloor t ax cs j)
   unless panel t (t.labelsOf t.term.root) do throw "not a batch-position panel"
+  -- Only a projection consumes a factor in the closed panel grammar.
+  -- In particular a gain has no factor slot; heads check their own DAG.
+  if hasFactor != (cs[t.term.root]? matches some .projection) then
+    throw "factor port disagrees with valued term"
   match cs[t.term.root]?, xs, y with
   | some .projection, [.fixed _], .stream _ => return .lookup
   | some .projection, [.stream _], .stream _ => return .linear
@@ -327,7 +331,7 @@ def blockAt (c : Cert) (d : Tables) (g : GOp) : Except String Block := do
     let some ls := sources.lookup i | throw "bad input slot"
     shape t ax ls ds
   let y ← shape t ax (t.labelsOf t.term.root) out
-  let op ← classify ((g.fields.lookup "adFloor").bind parseRat) t ax xs y
+  let op ← classify g.factor.isSome ((g.fields.lookup "adFloor").bind parseRat) t ax xs y
   if op == .lookup && g.encs != ["one_hot"] then throw "not a one-hot selection"
   if g.loss != (op == .readout) || !g.cut.isEmpty || g.ignored || g.stream.isSome then
     throw "objective, cut or stream"
@@ -507,9 +511,13 @@ structure Group where
   lr0 : Rat
   eps0 : Rat
   wd0 : Rat
+  literal : Rat
   pos : 0 < σ
 
-def Group.scale (g : Group) := g.start * g.multiplier
+def Group.baseScale (g : Group) := g.start * g.multiplier
+/-- The coefficient of one use, shared by forward, both pullbacks and
+    support. The fused literal changes neither storage nor Adam units. -/
+def Group.scale (g : Group) := g.baseScale * g.literal
 def Group.lr (g : Group) := g.lr0 / g.σ
 def Group.eps (g : Group) := g.eps0 * g.σ
 def Group.decay (g : Group) := g.wd0 * g.σ
@@ -518,12 +526,20 @@ private def numbers (g : GOp) (field : String) : Except String (List Rat) := do
   let some data := g.fields.lookup field | throw s!"missing {field}"
   ((data.splitOn ":").mapM rat).mapError fun e => s!"{field}: {e}"
 
+/-- A scalar on the parameter use, not the monomial in factor or a
+    component of adGauge. Require even an identity to be explicit. -/
+def useLiteral (g : GOp) : Option Rat := do
+  let [(_,v)] := g.fields.filter (·.1 == "adUse") | none
+  parseRat v
+
 private def groupOf (β₁ β₂ : Rat) (g : GOp) : Except String Group := do
   -- StepForm.adam: per-entry m / (sqrt(v) + eps); checkGroup also checks sx damping degree.
   unless (str g.fields "adStep").splitOn ":" == ["adam", "1", "1", "1", "0"] do
     throw "adStep: expected plain bias-corrected Adam with outside-root eps and no coupled L2"
   let [b1,b2] ← numbers g "adBetas" | throw "malformed adBetas"
   if b1 != β₁ || b2 != β₂ then throw "adBetas: per-group Adam betas"
+  let some s := useLiteral g | throw "missing, duplicate or invalid adUse"
+  if g.factor.isNone && s != 1 then throw "nonunit adUse without a factor port"
   let [σ, μ, _] ← numbers g "adGauge" | throw "malformed adGauge"
   let [start, lr, eps, wd] ← numbers g "adBase" | throw "malformed adBase"
   let [a,b,e] ← numbers g "adGroup" | throw "malformed adGroup"
@@ -533,8 +549,8 @@ private def groupOf (β₁ β₂ : Rat) (g : GOp) : Except String Group := do
   unless (law == "gaussian" && init == "normal" && σ == start) ||
       (law == "const" && init == "const" && σ == 1 && μ == 1) do throw "adInit: unsupported trainer initialization"
   if h : 0 < σ then
-    let p : Group := ⟨start, μ, σ, lr, eps, wd, h⟩
-    unless a == p.scale && b == p.lr && e == p.eps && decay == p.decay do
+    let p : Group := ⟨start, μ, σ, lr, eps, wd, s, h⟩
+    unless a == p.baseScale && b == p.lr && e == p.eps && decay == p.decay do
       throw "inconsistent normalized group or decay (adGroup/adDecay vs adBase/adGauge)"
     if a ≤ 0 || b ≤ 0 || e ≤ 0 || decay < 0 then throw "invalid group constant"
     return p
@@ -606,7 +622,8 @@ private def bindPanel (β₁ β₂ : Rat) (tokens : Nat) (s : Site) : Except Str
       throw "matrix token count must match the global batch"
   if s.g.loss && str s.g.fields "adReduction" != "sum:mean:mean" then
     throw "adReduction: expected token-mean CE reduction (features sum, positions mean, batch mean)"
-  let p ← if s.g.param.isSome then groupOf β₁ β₂ s.g else pure ⟨1,1,1,0,1,0,by decide⟩
+  if s.g.param.isNone && (s.g.fields.lookup "adUse").isSome then throw "adUse without parameter"
+  let p ← if s.g.param.isSome then groupOf β₁ β₂ s.g else pure ⟨1,1,1,0,1,0,1,by decide⟩
   return ⟨s, p, ← floorOf s⟩
 
 def bindSite (r : Run) (s : Site) : Except String Layer := do

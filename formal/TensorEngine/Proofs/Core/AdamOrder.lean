@@ -124,7 +124,7 @@ private def trajectory : (B).union.GatedW clock T where
     split_ifs <;> first | rfl | tauto
   mg := fun t ht => r.gradient (F t) a ha t ht rfl
   fg := fun t ht => (r.endPull (F t)).C.gradient (F t) (r.endPull (F t)).N t ht rfl
-  first := fun y => mul_pos ((r.endPull (F 0)).sign rfl y) one_pos
+  first := (r.endPull (F 0)).sign rfl
   score := fun t _ => (r.endPull (F t)).C.score_ne (F t) t x (r.endPull (F t)).real
 
 local notation "G" => trajectory ok D L r v hv hy x a ha
@@ -153,7 +153,7 @@ theorem checkSupport_sound (ok : b.checkSupport h) {i : b.layout.Key}
       let J := A.panel t
       pr = ((i,x,a,.cot), ((if slot = f.b then f.act else f.v),x,a,.value)) ∧ ∀ ξ,
         (J.dy.row J.i).outW clock T t ξ =
-          coef (P) f.v * (B).limitW (P).schedule t (.row pr.1) ξ ∧
+          (B).limitW (P).schedule t (.row pr.1) ξ ∧
         (B).limitW (P).schedule t (.row pr.2) ξ =
           if slot = f.b then Ops.silu ((J.act.row J.i).outW clock T t ξ)
           else J.lin.outW clock T t ξ := by
@@ -199,7 +199,7 @@ theorem checked_joint (ok : b.checkSupport h) {i : b.layout.Key}
   let e := if slot = f.b then RE.lip Ops.silu (J.act.row J.i).expr else J.lin.expr
   obtain ⟨ξ,hd,hv⟩ := A.support (B).union_poly (B).union_wf ht hk e (by unfold e; split <;> simp [J])
   have heq := (he slot).2 ξ
-  refine ⟨ξ, right_ne_zero_of_mul (ne_of_eq_of_ne heq.1.symm hd), ne_of_eq_of_ne heq.2 ?_⟩
+  refine ⟨ξ, ne_of_eq_of_ne heq.1.symm hd, ne_of_eq_of_ne heq.2 ?_⟩
   unfold e at hv
   split <;> rename_i hb <;> simp only [hb, ↓reduceIte] at hv <;> exact hv
 

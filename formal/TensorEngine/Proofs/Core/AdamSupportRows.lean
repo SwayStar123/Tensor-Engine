@@ -104,7 +104,7 @@ def weight (s : ℕ) (k : p.Tile) := P L s (.vpar (L.key k))
 
 def coef (p : Plan) (i : p.Key) : ℝ := (p.layer i).group.scale
 
-lemma coef_pos (h : 0 < (p.layer i).group.scale) : 0 < coef p i := by
+lemma coef_ne (h : (p.layer i).group.scale ≠ 0) : coef p i ≠ 0 := by
   unfold coef
   exact_mod_cast h
 

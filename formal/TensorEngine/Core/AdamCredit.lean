@@ -17,16 +17,25 @@ def bound (axis : String) (d : Tables) (l : Layer) : Bool :=
 
 /-- A linked factor leaf has to denote a nonzero coefficient, not just
     a finite power. Link.multiplier also returns zero on unused slots;
-    those are not factors. Parameter uses have their own gauge scalar. -/
+    those are not factors. A parameter use has a separate literal on
+    top of its group scale, including when its power is zero. -/
 def finiteFactors (l : Layer) : Bool :=
-  l.group.multiplier != 0 &&
+  l.group.multiplier != 0 && l.group.scale != 0 &&
     (!(headKind l).isSome || !l.g.factor.isSome || (Link.multiplier l).any (· != 0))
+
+/-- The normalized group coefficient *before* fusion, and the actual
+    traced literal. Neither is reconstructed from a power. -/
+def renderedUse (g : GOp) : Option (Rat × Rat) := do
+  let [(_,v)] := g.fields.filter (·.1 == "adGroup") | none
+  let [a,_,_] := v.splitOn ":" | none
+  return (← TensorEngine.Rules.parseRat a, ← useLiteral g)
 
 /-- The op line belongs to the digest, unlike the proposed coef lines.
     Check the actual parameter and fields at the compiled layer index. -/
 def checkedLayer (axis : String) (d : Tables) (ops : Array GOp) (i : Nat) (l : Layer) : Bool :=
   bound axis d l && finiteFactors l &&
-    ops[i]?.any (fun g => g.param == l.g.param && g.fields == l.g.fields)
+    ops[i]?.any (fun g => g.param == l.g.param && g.fields == l.g.fields &&
+      (g.param.isNone || renderedUse g == some (l.group.baseScale, l.group.literal)))
 
 inductive Approval (c : Cert.Cert) where
   | fixed (b : Supported c)

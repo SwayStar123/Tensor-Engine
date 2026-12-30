@@ -222,7 +222,7 @@ private lemma group_power {axis : String} {d : Tables} {l : Layer} {q : String}
 /-- Charged multipliers are nonzero. An absent local factor is not
     charged: its sentinel value can safely be zero. -/
 def NonzeroFactors (p : Plan) : Prop :=
-  ∀ i : p.Key, (p.layer i).group.multiplier ≠ 0 ∧
+  ∀ i : p.Key, (p.layer i).group.multiplier ≠ 0 ∧ (p.layer i).group.scale ≠ 0 ∧
     ∀ s, (p.layer i).op = .head s → (p.layer i).g.factor.isSome →
       ∃ q, Link.multiplier (p.layer i) = some q ∧ q ≠ 0
 
@@ -233,14 +233,16 @@ theorem NonzeroFactors.used {axis : String} {b : Bound axis} (h : NonzeroFactors
     (hk : Link.scalarUsed (b.toLinked.matched i hi).vt) : b.scalar i ≠ 0 := by
   have fg : (b.plan.layer i).g.factor = some (some []) :=
     (b.toLinked.matched i hi).factor.trans (ite_eq_left hk)
-  obtain ⟨q,hq,hn⟩ := (h i).2 s hi (by rw [fg]; rfl)
+  obtain ⟨q,hq,hn⟩ := (h i).2.2 s hi (by rw [fg]; rfl)
   have he : some (b.scalar i) = some q := (Option.some_get (b.supplied i)).trans hq
   exact ne_of_eq_of_ne (Option.some.inj he) hn
 
 private lemma finite_sound {p : Plan} (ok : ∀ i, finiteFactors (p.layer i)) : NonzeroFactors p := by
   intro i
-  obtain ⟨hm,h⟩ := Bool.and_eq_true_iff.mp (ok i)
-  refine ⟨bne_iff_ne.mp hm,?_⟩
+  have h := ok i
+  simp only [finiteFactors, Bool.and_eq_true, bne_iff_ne] at h
+  obtain ⟨⟨hm,hs⟩,h⟩ := h
+  refine ⟨hm,hs,?_⟩
   intro s hi hf
   simpa only [headKind, hi, Option.isSome_some, hf, Bool.not_true, Bool.false_or,
     Option.any_eq_true, bne_iff_ne] using h
@@ -260,7 +262,8 @@ def Pinned (c : Cert.Cert) (p : Plan) : Prop :=
       d.coef ("eps",q) = some (some u.eps) ∧ d.coef ("wd",q) = some (some u.wd) ∧
       G.toPowers = ⟨u.a,u.mult,u.lr,u.eps,u.wd⟩ ∧
       ∃ op, c.ops[k.1.val]? = some op ∧ op.param = some q ∧
-        renderedPowers op = some (u.lr,u.eps,u.wd)
+        renderedPowers op = some (u.lr,u.eps,u.wd) ∧
+        renderedUse op = some (l.group.baseScale,l.group.literal)
 
 /-- The op-bound renderer vector gives the actual stored AdamW coefficients
     for every replication and schedule step. No acceptance hypothesis for
@@ -276,8 +279,56 @@ theorem Pinned.storage {c : Cert.Cert} {p : Plan} (h : Pinned c p) (k : p.Tile) 
         G.eps n g.eps = (g.eps0 : ℝ) * (n : ℝ) ^ (eps : ℝ) ∧
         G.wd n ((p.clock k).decay t) = (g.wd0 : ℝ) * (n : ℝ) ^ (wd : ℝ) := by
   intro m G g
-  obtain ⟨_,_,_,_,_,_,_,op,ho,hq',hv⟩ := h k q hq
+  obtain ⟨_,_,_,_,_,_,_,op,ho,hq',hv,_⟩ := h k q hq
   exact ⟨op,_,_,_,ho,hq',hv,Plan.rendered k m⟩
+
+/-- The common coefficient in dense_forward, dense_transpose, dense_step,
+    lookup and readout is the product of the two digest-bound scalars,
+    not just the first one. This holds even on an otherwise unsupported
+    bank upstream of a credited product. -/
+theorem Pinned.use {c : Cert.Cert} {p : Plan} (h : Pinned c p) (nz : NonzeroFactors p)
+    (k : p.Tile) {q : String} (hq : (p.layer k.1).g.param = some q) :
+    ∃ op a s, c.ops[k.1.val]? = some op ∧ op.param = some q ∧
+      renderedUse op = some (a,s) ∧ (p.group k).scale = a * s ∧ a ≠ 0 ∧ s ≠ 0 := by
+  obtain ⟨_,_,_,_,_,_,_,op,ho,hq',_,hu⟩ := h k q hq
+  have hn := (nz k.1).2.1
+  exact ⟨op,_,_,ho,hq',hu,rfl,left_ne_zero_of_mul hn,right_ne_zero_of_mul hn⟩
+
+open Plan Blocks in
+/-- Both pullbacks and the forward at an arbitrary trained state, with
+    the literal from this op (not from any other use) exposed. In the
+    plan's gauge delta is n times the physical cotangent. -/
+theorem Pinned.linear {c : Cert.Cert} {p : Plan} (h : Pinned c p) (nz : NonzeroFactors p)
+    (i : p.Key) {q : String} (hq : (p.layer i).g.param = some q) (hi : (p.layer i).op = .linear) :
+    ∃ op a s, c.ops[i.val]? = some op ∧ op.param = some q ∧
+      renderedUse op = some (a,s) ∧ s ≠ 0 ∧
+      ∀ {n : ℕ} (L : p.Library) (A : p.Weights n) (x : p.Pos)
+        (u : Fin (p.width i)) (v : Fin (p.fan i)) (j k : Fin n),
+      let d := ((a * s : Rat) : ℝ)
+      let r := Fin.castLE (outBound i) u
+      let b := Fin.castLE (inBound i) v
+      let X := fun y => flatIn n (p.fan i) (source L A i y)
+      let D := fun y => flatIn n (p.width i) (Plan.delta L A i y)
+      (pass L A (i,x,r,.value)).1 j =
+          Ops.linear (d / Real.sqrt n) (dense A i) (X x) (finProdFinEquiv (j,u)) ∧
+      (pass L A (i,x,b,.edge false)).1 k =
+          Ops.linearT (d / Real.sqrt n) (dense A i) (D x) (finProdFinEquiv (k,v)) ∧
+      gradient L A true (i,r,b) j k / (n * Real.sqrt n) =
+          Ops.linearWeightVjp (d / (n * Real.sqrt n)) D X
+            (finProdFinEquiv (j,u)) (finProdFinEquiv (k,v)) := by
+  obtain ⟨op,a,s,ho,hq',hu,he,_,hs⟩ := h.use nz (i,p.zero,p.zero) hq
+  change (p.layer i).group.scale = a * s at he
+  refine ⟨op,a,s,ho,hq',hu,hs,?_⟩
+  intro n L A x u v j k d r b X D
+  dsimp only [d,r,b,X,D]
+  rw [← he, dense_forward L A i hi, dense_transpose L A i hi]
+  refine ⟨rfl,rfl,?_⟩
+  simp only [Ops.linearWeightVjp_apply, flatIn_flat (outBound i), flatIn_flat (inBound i)]
+  rw [div_mul_eq_mul_div, Finset.mul_sum]
+  unfold gradient
+  refine congrArg (· / (n * Real.sqrt n)) (Finset.sum_congr rfl fun y _ => ?_)
+  simp [grad,hi,u.isLt,v.isLt,signal,scale,E.value,Plan.delta,input_source,Ops.mulElem]
+  ring
 
 theorem checkedLayer_sound {c : Cert.Cert} {p : Plan}
     (h : ∀ i : p.Key, checkedLayer c.axis (tables c) c.ops.toArray i.val (p.layer i)) :
@@ -286,13 +337,14 @@ theorem checkedLayer_sound {c : Cert.Cert} {p : Plan}
     beq_iff_eq] at h
   refine ⟨?_,finite_sound (fun i => (h i).1.2)⟩
   intro k q hq l mat u G d
-  obtain ⟨op,ho,hparam,hfields⟩ := (h k.1).2
+  obtain ⟨op,ho,⟨hparam,hfields⟩,hs⟩ := (h k.1).2
+  simp only [hparam, hq, Option.isNone_some, Bool.false_or, beq_iff_eq] at hs
   obtain ⟨hm,ha,hu',hl,he,hw,hp⟩ := group_power (l := p.layer k.1) (h k.1).1.1 hq
   have hu : u = units l.initPower (l.op == .linear) (l.op == .readout) := by
     dsimp only [u,mat,l,Plan.bank]
     cases (p.layer k.1).op <;> rfl
   rw [hu]
-  refine ⟨hm,ha,hu',hl,he,hw,?_,op,ho,hparam.trans hq,?_⟩
+  refine ⟨hm,ha,hu',hl,he,hw,?_,op,ho,hparam.trans hq,?_,hs⟩
   · rw [← hu]
     dsimp only [G,u]
     cases mat <;> rfl
@@ -302,6 +354,8 @@ theorem checkedLayer_sound {c : Cert.Cert} {p : Plan}
 
 #print axioms NonzeroFactors.used
 #print axioms Pinned.storage
+#print axioms Pinned.use
+#print axioms Pinned.linear
 #print axioms checkedLayer_sound
 
 variable {p : Plan} {i : p.Key} {c : Cert.Cert}
@@ -679,7 +733,7 @@ private def rests : List String := [
 
 private def sample : String :=
   let lines := ((normalized.replace "gs=" "ic=- aa=aligned bm=b>1>1|u>1>1 gs=").replace
-    "law=gaussian" "law=gaussian factor=1 weightRead=0").splitOn "\n"
+    "law=gaussian" "law=gaussian weightRead=0").splitOn "\n"
   let ls := lines.mapIdx fun i s =>
     if s.startsWith "point" then s ++ " 0 0 0 0 0 0 0 0 0" else if i < 10 then s ++ " noise=- " ++ extra.getD i "" else s
   "\n".intercalate (ls ++ fields ++ rests.map fun s => "stated " ++ Protocol.pctEncode s)
@@ -738,6 +792,8 @@ private def check (text param : String) (supported want : Bool) (otherDY : Rat :
 private def indexed : String :=
   (((changeV sample "V").replace ":3:2:0,1:1,1" ":3:1:-:-").replace
     "adBatch=-" "adBatch=Order%3A%3A1%3A1").replace "tokenCount=2" "tokenCount=1"
+#guard check (sample.replace "factor=1 adUse=1" "factor=1 adUse=-1/2") "U" true true
+#guard check (indexed.replace "factor=1 adUse=1" "factor=1 adUse=-1/2") "V" true true
 #guard check indexed "U" true true
 #guard check indexed "V" true true
 #guard check (indexed.replace "adSchedule=1/2,1,1/4" "adSchedule=100,1,1/4") "V" false false

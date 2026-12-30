@@ -56,7 +56,7 @@ structure Pull {i : p.Key} (path : Tail p i) where
   v : p.Col
   keys : (last,C.r,v) = path.keys
   real : (L.pick v).val < p.width C.r
-  sign : L.active 0 → ∀ x, 0 < C.score L 0 x (L.pick v)
+  sign : L.active 0 → ∀ x, 0 < C.score L 0 x (L.pick v) * coef p C.r
   rest : ℕ → p.Pos → Noise L → ℝ
   skip : ∀ t ≤ p.run.steps, ∀ x, L.N.SkipW L.σ p.run.steps t (L.key (C.col (L.pick v))) (rest t x)
   eq : ∀ t ≤ p.run.steps, ∀ x ξ, cotan L t i x p.zero ξ =
@@ -67,7 +67,7 @@ def Tail.pull (path : Tail p i) (h : (p.layer i).op ≠ .readout) : Pull L path 
   | last j only N C v real unused =>
     refine ⟨j,N,C,v,rfl,L.real C v real,?_,fun t x ξ => N.proj L t x * ((N.path.streams L).S x).valW L.σ p.run.steps t ξ,
       fun t _ x => .mul _ (.stream _ (C.fresh L _ x _)),?_⟩
-    · exact fun h x => C.score_pos L 0 x (L.real C v real) (L.first h v unused x)
+    · exact fun h x => C.score_oriented L 0 x (L.real C v real) (L.first h v unused x)
     · intro t ht x ξ
       rw [single L ξ h only, N.reverse L ht, C.pull_eq L (by rw [N.op]; decide) ht]
   | next j b only add _ ih =>

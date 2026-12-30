@@ -396,6 +396,10 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
                 "noise": primitives.of(op).noise_channel(op) or "-"}
         # its declared depth, not `vocabulary.attr`'s earliest-layer read: the core checks that (`Core/DepthRead.lean`)
         fields = {**head, **op_fields(op, a, enc), "depth": opt(op.attrs.get("depth"), enc), **lookup_counts(op, enc)}
+        if op.param is not None:
+            # GraphModel.factor: the fused literal at this use, independent of
+            # the monomial, storage gauge and initialization. Absent means identity.
+            fields["adUse"] = str(Fraction(op.attrs.get("base_factor", 1.0)))
         if trainer is not None:
             fields.update(_trainer_fields(d, op, groups, enc, trainer.traced))
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))

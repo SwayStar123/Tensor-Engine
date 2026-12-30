@@ -2666,6 +2666,7 @@ def _check_trainer_groups(trainer, d, e):
         divisor = -d.params[name].sigma.get("width") - (op.factor.get("width") if op.has_factor else 0)
         assert list(map(Fraction, by_name[name]["adPowers"].split(":"))) == [
             e.steps[kind, name] for kind in ("lr", "eps", "wd")]
+        assert Fraction(by_name[name]["adUse"]) == Fraction(op.attrs.get("base_factor", 1.0))
         assert list(map(Fraction, by_name[name]["adGauge"].split(":"))) == [s, mu, divisor]
         assert list(map(Fraction, by_name[name]["adGroup"].split(":"))) == [
             Fraction(init) * Fraction(mu), Fraction(group["lr"]) / s, Fraction(group["eps"]) * s]
@@ -2712,7 +2713,7 @@ def test_trainer_wire_uses_the_rendered_groups_and_refuses_other_trajectories():
     with pytest.raises(core.CoreError, match="seed"):
         core.ask("adam-compile\n" + e.text.replace(" seed=1 ", " seed=width:3 "))
     for field in ("adDecay", "adGroup", "adGauge", "adBase", "adSetup", "adBetas", "adStep", "adInit",
-                  "adReduction", "adUnscaled", "adLookup", "adPowers"):
+                  "adReduction", "adUnscaled", "adLookup", "adPowers", "adUse"):
         with pytest.raises(core.CoreError, match=field):
             core.ask("adam-compile\n" + re.sub(f" {field}=\\S+", "", e.text, count=1))
     rates = (0.25, 0.5, 0.75, 1., 0.75, 0.25, 0.)
@@ -3060,7 +3061,7 @@ def test_trainer_links_grouped_rotary_attention_by_its_index_program():
         core.ask("adam-compile\n" + bad)
 
 
-def _gated_trainer(scale=None):
+def _gated_trainer(scale=None, *, down=1., query=1.):
     """Residual product downstream of an optional, explicitly scaled attention branch."""
     from torch import nn
 
@@ -3085,11 +3086,11 @@ def _gated_trainer(scale=None):
                 def heads(z):
                     return z.reshape(b, t, -1, 4).transpose(1, 2)
 
-                q, k, v = heads(self.q(y)), heads(self.k(y)), heads(self.h(y))
+                q, k, v = heads(self.q(y) * query), heads(self.k(y)), heads(self.h(y))
                 a = nn.functional.scaled_dot_product_attention(q, k, v, is_causal=True, scale=scale)
                 x = x + self.o(a.transpose(1, 2).reshape(b, t, -1))
             m = self.m(x)
-            return self.r(self.t(x + self.w(nn.functional.silu(self.u(m)) * self.v(m))))
+            return self.r(self.t(x + self.w(nn.functional.silu(self.u(m)) * self.v(m)) * down))
 
     return _trainer(Model)
 
@@ -3118,6 +3119,77 @@ def test_trained_order_does_not_make_a_zero_multiplier_an_attained_power():
                         assert "mul_backward" in report.step_reads[key][0]
                     else:
                         assert report.step_blockers[key] == ("credit mul_backward", True)
+
+
+@needs_core
+@pytest.mark.parametrize("site, affected", [("w", ("u", "v")), ("q", ("q", "k"))])
+def test_trained_order_binds_fused_literal_on_the_actual_use(site, affected):
+    """Same gauge and monomial, but zero annihilates both paths. No wire edits for this pair."""
+    import torch
+
+    controls = {}
+    for value in (0.5, 0., -1.75):
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(127)
+            trainer = _gated_trainer(down=value) if site == "w" else _gated_trainer(0.5, query=value)
+        for indexed, t in enumerate((trainer, replace(trainer, batch="Order::3:2"))):
+            d, (e,) = _emit_trainer(t)
+            assert not d.unresolved
+            op, = [g for g in d.graph.ops if g.param and g.param.name == site + ".weight"]
+            assert op.attrs["base_factor"] == value
+            line, = [l for l in e.text.splitlines() if l.startswith("op ") and f" pname={site}.weight " in l]
+            literal = f" adUse={Fraction(value)} "
+            assert line.count(" adUse=") == 1 and literal in line and " adFactor=" not in line
+            if indexed in controls:
+                old, base = controls[indexed]
+                assert old.replace(" adUse=1/2 ", literal) == line
+                assert base.bound_digest != e.bound_digest and base.steps == e.steps
+            else:
+                controls[indexed] = line, e
+            assert core.ask("adam-compile\n" + e.text) == "closed"
+            report, = certificate.check([e])
+            keys = [(kind, p + ".weight") for kind in ("grad", "eps") for p in affected]
+            for k in keys:
+                assert e.steps[k] == -1
+                if value:
+                    assert report.steps[k] == "certified"
+                    assert "mul_backward" in report.step_reads[k][0]
+                else:
+                    assert report.step_blockers[k] == ("credit mul_backward", True)
+
+            # W's own gradient would otherwise pass *without* using a
+            # product exception. Its VJP vanishes just as surely as dL/dp.
+            if not value and site == "w":
+                for kind in ("grad", "eps"):
+                    assert report.step_blockers[kind, "w.weight"] == ("step reading", False)
+                    assert "adUse" in report.steps[kind, "w.weight"]
+
+            if value == 0.5:
+                changed = e.text.replace(line, line.replace(literal, " adUse=1 "))
+                with pytest.raises(core.CoreError, match="digest"):
+                    certificate.check([replace(e, text=changed)])
+                for bad in (" ", " adUse=1/2 adUse=1/2 ", " adUse=1/0 "):
+                    wire = certificate.rebound(e, e.text.replace(line, line.replace(literal, bad)).splitlines())
+                    with pytest.raises(core.CoreError, match="adUse"):
+                        core.ask("adam-compile\n" + wire.text)
+                    refused, = certificate.check([wire])
+                    assert all(refused.step_blockers[k] == ("credit mul_backward", True) for k in keys)
+                    assert "certified" not in refused.steps.values()
+
+
+@needs_core
+def test_fused_use_also_guards_ordinary_step_verdicts_without_a_trainer():
+    for value in (0.5, 0.):
+        graph = _gated_trainer(down=value).traced.graph
+        _, (e,) = certificate.emit(lambda: derive_for(graph, ADAM), ADAM)
+        assert " adRun=" not in e.text
+        c, = certificate.check([e])
+        k = "grad", "w.weight"
+        if value:
+            assert c.steps[k] == "certified"
+        else:
+            assert c.step_blockers[k] == ("step reading", False)
+            assert "adUse" in c.steps[k]
 
 
 @needs_core

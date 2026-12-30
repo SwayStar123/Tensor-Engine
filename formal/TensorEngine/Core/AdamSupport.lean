@@ -54,16 +54,16 @@ def batch : Batch p :=
     none
   ⟨⟨maxId p,rfl⟩,⟨maxLabel p,rfl⟩,gap⟩
 
-/-- A positive lookup and additive dense writes. -/
+/-- A nonzero lookup and additive dense writes. -/
 inductive Carry (p : Plan) : p.Key → Type where
-  | seed {i} (op : (p.layer i).op = .lookup) (pos : 0 < (p.layer i).group.scale)
+  | seed {i} (op : (p.layer i).op = .lookup) (ne : (p.layer i).group.scale ≠ 0)
       (ids : maxId p < p.fan i ∧ maxId p < p.cap) : Carry p i
   | add {i} (op : (p.layer i).op = .add) (b : Bool) (u w : p.Key)
       (prev : p.src i b = some u) (write : p.src i (!b) = some w)
       (lin : (p.layer w).op = .linear) (path : Carry p u) : Carry p i
 
 def carry (B : Batch p) (paths : Table (Carry p)) (i : p.Key) : Option (Carry p i) := do
-  if h : (p.layer i).op = .lookup ∧ 0 < (p.layer i).group.scale ∧
+  if h : (p.layer i).op = .lookup ∧ (p.layer i).group.scale ≠ 0 ∧
       B.input.val < p.fan i ∧ B.input.val < p.cap then
     return .seed h.1 h.2.1 (by simpa only [B.input.property] using h.2.2)
   if h : (p.layer i).op = .add then
@@ -79,14 +79,14 @@ def carry (B : Batch p) (paths : Table (Carry p)) (i : p.Key) : Option (Carry p 
 structure Norm (i : p.Key) where
   u : p.Key
   op : (p.layer i).op = .rms
-  pos : 0 < (p.layer i).group.scale
+  pos : 0 < (p.layer i).group.baseScale
   wide : 0 < p.width i
   input : p.src i false = some u
   path : Carry p u
 
 def norm (paths : Table (Carry p)) (i : p.Key) : Option (Norm p i) := do
   let some u := p.src i false | none
-  if e : (p.layer i).op = .rms ∧ 0 < (p.layer i).group.scale ∧
+  if e : (p.layer i).op = .rms ∧ 0 < (p.layer i).group.baseScale ∧
       0 < p.width i ∧ p.src i false = some u then
     return ⟨u,e.1,e.2.1,e.2.2.1,e.2.2.2,← read paths u⟩
   none
@@ -95,7 +95,7 @@ structure CE (i : p.Key) where
   r : p.Key
   only : p.uses i = [(r,false)]
   op : (p.layer r).op = .readout
-  pos : 0 < (p.layer r).group.scale
+  ne : (p.layer r).group.scale ≠ 0
   classes : 2 ≤ p.width r
   fits : p.width r ≤ p.cap
   labels : maxLabel p < p.width r
@@ -103,10 +103,10 @@ structure CE (i : p.Key) where
 def ce (B : Batch p) (i : p.Key) : Option (CE p i) := do
   let [(r,false)] := p.uses i | none
   if e : p.uses i = [(r,false)] ∧ (p.layer r).op = .readout ∧
-      0 < (p.layer r).group.scale ∧ 2 ≤ p.width r ∧ p.width r ≤ p.cap ∧
+      (p.layer r).group.scale ≠ 0 ∧ 2 ≤ p.width r ∧ p.width r ≤ p.cap ∧
       B.label.val < p.width r then
-    let ⟨only,op,pos,classes,fits,labels⟩ := e
-    return ⟨r,only,op,pos,classes,fits,by rwa [← B.label.property]⟩
+    let ⟨only,op,ne,classes,fits,labels⟩ := e
+    return ⟨r,only,op,ne,classes,fits,by rwa [← B.label.property]⟩
   none
 
 def Two (xs : List p.Use) (a b : p.Use) := xs = [a,b] ∨ xs = [b,a]
@@ -184,11 +184,11 @@ structure Fork (i : p.Key) where
   second : p.src v false = some m
   fu : 0 < p.fan u
   fv : 0 < p.fan v
-  su : 0 < (p.layer u).group.scale
-  sv : 0 < (p.layer v).group.scale
+  su : (p.layer u).group.scale ≠ 0
+  sv : (p.layer v).group.scale ≠ 0
   only : p.uses i = [(d,false)]
   down : (p.layer d).op = .linear
-  sd : 0 < (p.layer d).group.scale
+  sd : (p.layer d).group.scale ≠ 0
   wd : 0 < p.width d
   actual : 0 < p.width i ∧ p.width i ≤ p.cap ∧ p.width i ≤ p.width u ∧
     p.width i ≤ p.width v ∧ p.width i ≤ p.fan d
@@ -203,9 +203,9 @@ def fork (i : p.Key) (b : Bool) : Option (Fork p i) := do
       (p.layer a).op = .silu ∧ p.src a false = some u ∧
       (p.layer u).op = .linear ∧ (p.layer v).op = .linear ∧
       p.src u false = some m ∧ p.src v false = some m then
-    if h : 0 < p.fan u ∧ 0 < p.fan v ∧ 0 < (p.layer u).group.scale ∧
-        0 < (p.layer v).group.scale ∧ p.uses i = [(d,false)] ∧ (p.layer d).op = .linear ∧
-        0 < (p.layer d).group.scale ∧ 0 < p.width d then
+    if h : 0 < p.fan u ∧ 0 < p.fan v ∧ (p.layer u).group.scale ≠ 0 ∧
+        (p.layer v).group.scale ≠ 0 ∧ p.uses i = [(d,false)] ∧ (p.layer d).op = .linear ∧
+        (p.layer d).group.scale ≠ 0 ∧ 0 < p.width d then
       if w : 0 < p.width i ∧ p.width i ≤ p.cap ∧ p.width i ≤ p.width u ∧
           p.width i ≤ p.width v ∧ p.width i ≤ p.fan d then
         let ⟨mul,act,lin,silu,arg,left,right,first,second⟩ := e

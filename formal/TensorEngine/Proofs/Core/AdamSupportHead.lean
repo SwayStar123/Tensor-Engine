@@ -34,12 +34,13 @@ def error (s : ℕ) (x : p.Pos) (v : p.Col) :=
 def score (s : ℕ) (x : p.Pos) (v : p.Col) :=
   if v.val < p.width C.r then coef p C.r * C.error L s x v else 0
 
-lemma score_pos (s : ℕ) (x : p.Pos) {v : p.Col} (hv : v.val < p.width C.r)
-    (hy : v.val ≠ L.data.run.targets.getD x.val 0) : 0 < C.score L s x v := by
+lemma score_oriented (s : ℕ) (x : p.Pos) {v : p.Col} (hv : v.val < p.width C.r)
+    (hy : v.val ≠ L.data.run.targets.getD x.val 0) : 0 < C.score L s x v * coef p C.r := by
   rw [score, ite_eq_left hv, error, ite_eq_right hy, sub_zero, causalSoftmaxRow_expW _ _ 0]
   have h : v ≤ C.last := Fin.le_def.mpr (by unfold last; dsimp; omega)
   have hn : 0 < p.run.ids.size := Nat.zero_lt_of_lt x.isLt
-  refine mul_pos (coef_pos C.pos) (mul_pos (by positivity) (div_pos ?_ (expW_sum_pos _ _ _ _)))
+  rw [mul_right_comm]
+  refine mul_pos (mul_self_pos.mpr (coef_ne C.ne)) (mul_pos (by positivity) (div_pos ?_ (expW_sum_pos _ _ _ _)))
   rw [expW, ite_eq_left h]
   exact Real.exp_pos _
 
@@ -50,7 +51,7 @@ lemma score_ne (s : ℕ) (x : p.Pos) {v : p.Col} (hv : v.val < p.width C.r) :
   by_cases hy : v.val = L.data.run.targets.getD x.val 0
   · rw [score, ite_eq_left hv, error, ite_eq_left hy, causalSoftmaxRow_expW _ _ 0]
     have hn : 0 < p.run.ids.size := Nat.zero_lt_of_lt x.isLt
-    refine mul_ne_zero (coef_pos C.pos).ne' (mul_ne_zero (by positivity)
+    refine mul_ne_zero (coef_ne C.ne) (mul_ne_zero (by positivity)
       (sub_ne_zero.mpr ((div_lt_one (expW_sum_pos _ _ _ _)).mpr ?_).ne))
     have hc := C.classes
     have hf := C.fits
@@ -61,7 +62,7 @@ lemma score_ne (s : ℕ) (x : p.Pos) {v : p.Col} (hv : v.val < p.width C.r) :
     apply lt_of_lt_of_le _ (single_le_sum (fun k _ => expW_nonneg _ _ _ k _) (mem_erase.mpr ⟨hj,mem_univ j⟩))
     rw [expW, ite_eq_left hw]
     exact Real.exp_pos _
-  exact (C.score_pos L s x hv hy).ne'
+  exact left_ne_zero_of_mul (C.score_oriented L s x hv hy).ne'
 
 lemma cot_eq (hs : s ≤ p.run.steps) (x : p.Pos) (v : p.Col) (ξ : Noise L) :
     cotan L s C.r x v ξ = C.error L s x v := by
@@ -125,15 +126,14 @@ lemma direct (hk : L.N.Retained L.σ s) (h : (p.layer i).op ≠ .readout) (hs : 
   have hw := C.classes
   have hc := C.fits
   let v : p.Col := ⟨if L.data.run.targets.getD x.val 0 = 0 then 1 else 0, by split <;> omega⟩
-  have hv : 0 < C.score L s x v :=
-    C.score_pos L s x (by unfold v; dsimp; split <;> omega) (by unfold v; dsimp; split <;> omega)
+  have hv := C.score_ne L s x (v := v) (by unfold v; dsimp; split <;> omega)
   classical
   let w : L.Vec → ℝ := fun k => if k = L.key (C.col v) then 1 else 0
   let R := Net.rayW L.σ L.poly L.wf (T := p.run.steps) w 0 0
   have H := Net.Slope.sum (F := fun u r => C.score L s x u * weight L s (C.col u) (R.pt r))
     (fun u => (R.vec L.poly s (C.free L u)).mul _)
   have hn : (∑ u, C.score L s x u * (L.N.retainV L.σ s (L.key (C.col u)) * w (L.key (C.col u)))) ≠ 0 := by
-    simpa [w, L.inj.eq_iff, col] using mul_ne_zero hv.ne' (hk.2 (L.key (C.col v)))
+    simpa [w, L.inj.eq_iff, col] using mul_ne_zero hv (hk.2 (L.key (C.col v)))
   obtain ⟨r, hr⟩ := (H.eventually_ne hn).exists
   exact ⟨R.pt r, by rw [C.pull_eq L h hs]; exact hr⟩
 

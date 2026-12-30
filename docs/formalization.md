@@ -2196,13 +2196,17 @@ Lean itself, which is noncomputable over ℝ).
   reduce changing deterministic windows to a single scheduled program with shared weights and EMA histories.
   `compileOrder_panels` checks the same site bindings on each panel. The data reader remains external.
 - Proved in Lean: `Plan.checked_joint` and `Stream.checked_joint` discharge simultaneous support
-  with positive, possibly unequal projection scales. Order requires fewer tokens per panel than classes;
+  with nonzero, possibly signed and unequal projection scales. Order requires fewer tokens per panel than classes;
   a class absent initially may be targeted later. `AdamCredit.Indexed.valued` gives positive limiting
   energy of both executed product pullbacks. `credit_sound`, `verdict_sound` and `derive_sound` cover
   closed plans, checked storage powers and both sweeps' sent readings. Neither GIA nor external
   autograd equivalence follows.
 - Proved in Lean: `AdamCredit.NonzeroFactors.used` excludes zero-valued factor leaves from trained
-  order credit, not unused slots. `Pinned.storage` ties the bank's scheduled lr, eps and decay to
+  order credit, not unused slots. `Pinned.use` binds each bank's use coefficient to the
+  normalized group scale times the traced literal (`adUse`), both nonzero. In `Pinned.linear` the
+  forward, transpose and weight pullback use this same product. Even ordinary step verdicts
+  require a unique nonzero literal on every parameter use (`Cert.step_uses`).
+  `Pinned.storage` ties scheduled lr, eps and decay to
   the digest-bound powers even for refused coefficients. Stored Adam ε scales as n^(-1-h-a);
   the RMS floor δ stays width-independent.
 - Proved in Lean: `AdamLink` checks local SSA constructor rules. `Link.Match.sound`

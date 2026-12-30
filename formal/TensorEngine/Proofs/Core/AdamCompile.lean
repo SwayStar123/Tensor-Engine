@@ -194,7 +194,7 @@ def factors (p : Plan) (δ : p.Floors) (matrix : Bool) (k : p.Tile) : AdamNet.Ou
   ⟨p.run.ids.size, fun x => (p.grad matrix k x).1.lower δ, fun x => (p.grad matrix k x).2.lower δ⟩
 
 def vstart (p : Plan) (k : p.Tile) : Option ℝ :=
-  if (p.layer k.1).op == .rms then some (p.layer k.1).group.scale else none
+  if (p.layer k.1).op == .rms then some (p.layer k.1).group.baseScale else none
 
 /-- All unrolling is done by AdamNet, not the compiler. Matrix and vector
     banks have separate keys, even when indexed by the same triple. -/

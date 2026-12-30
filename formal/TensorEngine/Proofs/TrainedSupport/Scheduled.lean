@@ -12,8 +12,8 @@ variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat]
   {net : Net Tag Mat Vec} {T t : ℕ} {σ : Schedule Mat Vec}
 
 /-- Site equations needed for one hidden tile and one residual-stream tile.
-    Only these selected connections need positive coefficients; every other
-    tile and every learned shift is retained. -/
+    The coefficients may be signed. Orient probes, not weights: a single
+    direction per stream suffices even with repeated tokens. -/
 structure GatedPanel (net : Net Tag Mat Vec) (σ : Schedule Mat Vec) (T : ℕ) where
   mid : net.Sites T
   i : Fin mid.n
@@ -21,22 +21,27 @@ structure GatedPanel (net : Net Tag Mat Vec) (σ : Schedule Mat Vec) (T : ℕ) w
   lin : net.Mix false
   dy : net.Channel mid.n true
   pl : lin.Pick
-  ms : ∀ s ≤ T, ∀ j, 0 < mid.scale s j
-  xa : ∀ s ≤ T, ∀ j, net.limitW σ T s (act.src j) = mid.normW σ s j
-  ratio : ℝ
-  pos : 0 < ratio
-  xl : ∀ s ≤ T, ∀ ξ, net.limitW σ T s (lin.input pl.i) ξ = ratio * mid.normW σ s i ξ
+  midDir : ℝ
+  ms : ∀ s ≤ T, ∀ j, 0 < mid.scale s j * midDir
+  u : ℝ
+  vScale : ℝ
+  su : u ≠ 0
+  sv : vScale ≠ 0
+  xa : ∀ s ≤ T, ∀ j ξ, net.limitW σ T s (act.src j) ξ = u * mid.normW σ s j ξ
+  xl : ∀ s ≤ T, ∀ ξ, net.limitW σ T s (lin.input pl.i) ξ = vScale * mid.normW σ s i ξ
   branchBack : net.Channel mid.n true
   vjp : ∀ j ξ, net.limitW σ T 0 (branchBack.src j) ξ =
-    (dy.row j).outW σ T 0 ξ * Ops.silu ((act.row j).outW σ T 0 ξ)
+    vScale * (dy.row j).outW σ T 0 ξ * Ops.silu ((act.row j).outW σ T 0 ξ)
   last : net.Sites T
   head : last.Head
   p : Fin mid.n → Fin last.n
   v : Fin head.k
   sign : ℝ
-  fs : ∀ j, 0 < last.scale 0 j
+  lastDir : ℝ
+  fs : ∀ j, 0 < last.scale 0 j * lastDir
   α : ℕ → Fin mid.n → ℝ
-  main : ∀ s ≤ T, ∀ j, 0 < α s j
+  downDir : ℝ
+  main : ∀ s ≤ T, ∀ j, 0 < α s j * downDir
   rest : ℕ → Fin mid.n → net.Noise T → ℝ
   skip : ∀ s ≤ T, ∀ j, net.SkipW σ T s (head.col v) (rest s j)
   xd : ∀ s ≤ T, ∀ j, net.limitW σ T s (dy.src j) = head.cotW σ (p j) s (α s j) (rest s j)
@@ -63,9 +68,10 @@ lemma dy_hits (ht : t ≤ T) (hk : net.retainM σ t (B.panel t).dy.key ≠ 0)
     ((B.panel t).dy.row (B.panel t).i).HitsW σ T t := by
   have h0 : (∑ j, (B.panel 0).last.scale 0 j * (B.panel 0).head.coeff 0 j (B.panel 0).v) ≠ 0 := by
     intro h
-    have H : 0 < (∑ j, (B.panel 0).last.scale 0 j * (B.panel 0).head.coeff 0 j (B.panel 0).v) * (B.panel 0).sign := by
+    have H : 0 < (∑ j, (B.panel 0).last.scale 0 j * (B.panel 0).head.coeff 0 j (B.panel 0).v) *
+        ((B.panel 0).lastDir * (B.panel 0).sign) := by
       rw [sum_mul]
-      exact sum_pos (fun j _ => by rw [mul_assoc]; exact mul_pos ((B.panel 0).fs j) (B.first j))
+      exact sum_pos (fun j _ => by rw [mul_mul_mul_comm]; exact mul_pos ((B.panel 0).fs j) (B.first j))
         ⟨(B.panel 0).p (B.panel 0).i, mem_univ _⟩
     simp [h] at H
   refine ((B.panel t).dy.row (B.panel t).i).hitsW ((B.panel t).dy.pick (B.panel t).i) (by rw [(B.panel t).dy.shared]; exact hk) ?_
@@ -73,14 +79,15 @@ lemma dy_hits (ht : t ≤ T) (hk : net.retainM σ t (B.panel t).dy.key ≠ 0)
   rw [(B.panel t).xd t ht (B.panel t).i]
   exact Sites.Head.liveW (F := fun s => (B.panel s).last) (fun s => (B.panel s).head)
     hp hw ht (fun s => B.lastKey s t) B.fg _ (fun s => (B.panel s).v) (fun s => B.seed s t)
-    h0 hg hr (B.score _ ht) ((B.panel t).main _ ht _).ne' ((B.panel t).skip _ ht _)
+    h0 hg hr (B.score _ ht) (left_ne_zero_of_mul ((B.panel t).main _ ht _).ne') ((B.panel t).skip _ ht _)
 
 /-- Start the gain-gradient history: a single raw probe makes all the
     selected activated projections and reverse projections positive. -/
 theorem first_point : ∃ ξ, ∀ j, 0 < net.limitW σ T 0 ((B.panel 0).branchBack.src j) ξ := by
   classical
-  let w := fun k => if k = (B.panel 0).head.col (B.panel 0).v then (B.panel 0).sign * (B.panel 0).last.base else 0
-  obtain ⟨x, hx⟩ := probeW σ hp hw (fun _ => (B.panel 0).mid.base) (T := T) 0 0
+  let w := fun k => if k = (B.panel 0).head.col (B.panel 0).v then
+    (B.panel 0).sign * (B.panel 0).last.base * (B.panel 0).downDir * (B.panel 0).vScale else 0
+  obtain ⟨x, hx⟩ := probeW σ hp hw (fun _ => (B.panel 0).mid.base * (B.panel 0).midDir * (B.panel 0).u) (T := T) 0 0
   obtain ⟨y, hy⟩ := probeW σ hp hw w (T := T) 0 0
   obtain ⟨ξ, hξ⟩ := probeW σ hp hw 0
     (fun k b => if b then (B.panel 0).dy.select k else (B.panel 0).act.select k) (fun _ b => if b then y else x)
@@ -90,15 +97,19 @@ theorem first_point : ∃ ξ, ∀ j, 0 < net.limitW σ T 0 ((B.panel 0).branchBa
     rw [Mix.initialW _ hξ]
     change 0 < ((B.panel 0).act.row j).leadW σ 0 (B.panel 0).act.select (fun _ => x)
     rw [(B.panel 0).act.leadW, (B.panel 0).xa _ h0, Sites.norm_firstW _ hx]
-    exact mul_pos ((B.panel 0).act.pos j) (mul_pos ((B.panel 0).ms _ h0 j) (mul_self_pos.mpr (B.panel 0).mid.ne))
-  have hd : 0 < ((B.panel 0).dy.row j).outW σ T 0 ξ := by
+    refine mul_pos ((B.panel 0).act.pos j) ?_
+    convert mul_pos ((B.panel 0).ms _ h0 j)
+      (mul_pos (mul_self_pos.mpr (B.panel 0).mid.ne) (mul_self_pos.mpr (B.panel 0).su)) using 1
+    ring
+  have hd : 0 < (B.panel 0).vScale * ((B.panel 0).dy.row j).outW σ T 0 ξ := by
     rw [Mix.initialW _ hξ]
-    change 0 < ((B.panel 0).dy.row j).leadW σ 0 (B.panel 0).dy.select (fun _ => y)
+    change 0 < (B.panel 0).vScale * ((B.panel 0).dy.row j).leadW σ 0 (B.panel 0).dy.select (fun _ => y)
     rw [(B.panel 0).dy.leadW, (B.panel 0).xd _ h0,
       (B.panel 0).head.cot_firstW _ (B.panel 0).v ((B.panel 0).skip _ h0 j) hy (fun k e => by simp [w, e])]
     simp only [w, ite_true]
-    refine mul_pos ((B.panel 0).dy.pos j) (mul_pos ((B.panel 0).main _ h0 j) ?_)
-    convert mul_pos (B.first ((B.panel 0).p j)) (mul_self_pos.mpr (B.panel 0).last.ne) using 1
+    convert mul_pos ((B.panel 0).dy.pos j) (mul_pos ((B.panel 0).main _ h0 j)
+      (mul_pos (B.first ((B.panel 0).p j))
+        (mul_pos (mul_self_pos.mpr (B.panel 0).last.ne) (mul_self_pos.mpr (B.panel 0).sv)))) using 1
     ring
   rw [(B.panel 0).vjp, Ops.silu_real]
   exact mul_pos hd (mul_pos ha (Real.sigmoid_pos _))
@@ -114,9 +125,13 @@ theorem norm_live (ht : t ≤ T) (hg : net.retainV σ t (B.panel t).mid.gain ≠
   let Q := rayW σ hp hw (fun _ => 1)
     (fun k b => if b then -(B.panel 0).branchBack.select k else 0) (fun _ _ => ξ)
   let u := fun s j => ((B.panel s).branchBack.row j).leadW σ s (B.panel 0).branchBack.select (fun _ => ξ)
-  have hu : 0 < ∑ j, (B.panel 0).mid.scale 0 j * u 0 j := by
+  have hu : (∑ j, (B.panel 0).mid.scale 0 j * u 0 j) ≠ 0 := by
+    suffices 0 < (∑ j, (B.panel 0).mid.scale 0 j * u 0 j) * (B.panel 0).midDir from
+      left_ne_zero_of_mul this.ne'
+    rw [sum_mul]
     refine sum_pos (fun j _ => ?_) ⟨(B.panel 0).i, mem_univ _⟩
     rw [show u 0 j = _ from (B.panel 0).branchBack.leadW (σ := σ) j ξ]
+    rw [mul_right_comm]
     exact mul_pos ((B.panel 0).ms _ (Nat.zero_le T) j) (mul_pos ((B.panel 0).branchBack.pos j) (hx j))
   have hS (s : ℕ) (h : s ≤ T) (j : Fin (B.panel s).mid.n) :
       Slope (fun r => ((B.panel s).mid.S j).valW σ T s (R.pt r)) (net.retainV σ s ((B.panel s).mid.S j).emb) := by
@@ -125,7 +140,7 @@ theorem norm_live (ht : t ≤ T) (hg : net.retainV σ t (B.panel t).mid.gain ≠
       Slope (fun r => ((B.panel s).mid.S j).valW σ T s (Q.pt r)) (net.retainV σ s ((B.panel s).mid.S j).emb) := by
     simpa only [mul_one] using ((B.panel s).mid.S j).slopeW Q hp h (fun _ => rfl)
   obtain ⟨b, c, e, hb, hc⟩ := Sites.pairedW (F := fun s => (B.panel s).mid) hp ht
-    (fun s => B.midKey s t) B.mg (p := R.pt) (q := Q.pt) (u := u) hu.ne'
+    (fun s => B.midKey s t) B.mg (p := R.pt) (q := Q.pt) (u := u) hu
     (fun s h => hS s (h.le.trans ht)) (fun s h => hQ s (h.le.trans ht))
     (fun s h j => ((B.panel s).branchBack.row j).slopeW R hp (h.le.trans ht)) (fun s h j => by
       simpa only [Mix.leadW, Q, u, ite_true, neg_mul, mul_neg, sum_neg_distrib] using
@@ -135,7 +150,7 @@ theorem norm_live (ht : t ≤ T) (hg : net.retainV σ t (B.panel t).mid.gain ≠
       (hd : Tendsto (fun r => net.limitW σ T t (.vpar (B.panel t).mid.gain) (p r)) atTop (𝓝 d))
       (hne : d ≠ 0) : ∃ ξ, (B.panel t).mid.normW σ t (B.panel t).i ξ ≠ 0 := by
     obtain ⟨r, hr, h'⟩ := ((h.eventually_ne he).and (hd.eventually_ne hne)).exists
-    exact ⟨p r, mul_ne_zero ((B.panel t).ms t ht (B.panel t).i).ne' (mul_ne_zero h' hr)⟩
+    exact ⟨p r, mul_ne_zero (left_ne_zero_of_mul ((B.panel t).ms t ht (B.panel t).i).ne') (mul_ne_zero h' hr)⟩
   by_cases h : b = 0
   · have hne := mul_ne_zero two_ne_zero (mul_ne_zero hg (B.panel t).mid.ne)
     exact live (hQ t ht (B.panel t).i) hc (by simpa [h] using ne_of_eq_of_ne e hne)
@@ -167,11 +182,13 @@ theorem support (ht : t ≤ T) (hk : B.Keeps t) (e : RE Tag Vec)
   rcases he with rfl | rfl
   · obtain ⟨x,hx⟩ := hx
     have hn : ∃ ξ, net.limitW σ T t ((B.panel t).lin.input (B.panel t).pl.i) ξ ≠ 0 :=
-      ⟨x, ne_of_eq_of_ne ((B.panel t).xl t ht x) (mul_ne_zero (B.panel t).pos.ne' hx)⟩
+      ⟨x, ne_of_eq_of_ne ((B.panel t).xl t ht x) (mul_ne_zero (B.panel t).sv hx)⟩
     obtain ⟨ξ, hu, hd⟩ := joint_projectionsW hp hw ht ((B.panel t).lin.hitsW (B.panel t).pl hk.lin hn) hd
     exact ⟨ξ, hd, hu⟩
-  · rw [← (B.panel t).xa _ ht (B.panel t).i] at hx
-    obtain ⟨ξ, hu, hd⟩ := joint_projectionsW hp hw ht (((B.panel t).act.row (B.panel t).i).hitsW ((B.panel t).act.pick (B.panel t).i) (by rw [(B.panel t).act.shared]; exact hk.act) hx) hd
+  · obtain ⟨x,hx⟩ := hx
+    have hn : ∃ ξ, net.limitW σ T t ((B.panel t).act.src (B.panel t).i) ξ ≠ 0 :=
+      ⟨x, ne_of_eq_of_ne ((B.panel t).xa t ht _ x) (mul_ne_zero (B.panel t).su hx)⟩
+    obtain ⟨ξ, hu, hd⟩ := joint_projectionsW hp hw ht (((B.panel t).act.row (B.panel t).i).hitsW ((B.panel t).act.pick (B.panel t).i) (by rw [(B.panel t).act.shared]; exact hk.act) hn) hd
     refine ⟨ξ, hd, ?_⟩
     change Ops.silu (((B.panel t).act.row (B.panel t).i).outW σ T t ξ) ≠ 0
     rw [Ops.silu_real]

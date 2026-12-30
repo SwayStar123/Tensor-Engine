@@ -21,7 +21,7 @@ private def dense (a b : String) (i o : String) :=
      i ++ " 2 1 " ++ o ++ " 3 5 _ p _ f _")
 
 private def param (name divisor powers : String) :=
-  " groups=0 law=gaussian execTranspose=0 tokenCount=2 tokenPowers=1 adGroup=1:1/10:1" ++
+  " factor=1 adUse=1 groups=0 law=gaussian execTranspose=0 tokenCount=2 tokenPowers=1 adGroup=1:1/10:1" ++
   " adBase=2:1/5:1/2:1/20 adGauge=2:1/2:" ++ divisor ++
   " adPowers=" ++ powers ++ " adInit=normal adDecay=1/10 adBetas=9/10:19/20 adStep=adam:1:1:1:0 pname=" ++ name
 
@@ -738,9 +738,9 @@ private lemma emb (j : Fin n) (t : Fin 3) (ht : t.val < 2) : 0 < row md j t 0 0 
   simp only [Plan.scale, Plan.total, Plan.E.value, Ops.mulElem]
   erw [Fin.sum_univ_three]
   fin_cases t
-  · change 0 < ((2 * (1/2) : Rat) : ℝ) * (1 + ((0 : Rat) : ℝ) + ((0 : Rat) : ℝ))
+  · change 0 < ((2 * (1/2) * (3/4) : Rat) : ℝ) * (1 + ((0 : Rat) : ℝ) + ((0 : Rat) : ℝ))
     norm_num
-  · change 0 < ((2 * (1/2) : Rat) : ℝ) *
+  · change 0 < ((2 * (1/2) * (3/4) : Rat) : ℝ) *
       (((0 : Rat) : ℝ) + (state md n 1).w (unused md) j + ((0 : Rat) : ℝ))
     rw [fresh]
     norm_num
@@ -771,7 +771,7 @@ private def grad (j : Fin n) (t : Fin 3) :=
 
 private lemma signs (j : Fin n) : 0 < grad md j 0 ∧ grad md j 1 < 0 := by
   have hn : (0 : ℝ) < n := by exact_mod_cast Fin.pos j
-  have hs : 0 < ((2 * (1/2) : Rat) : ℝ) := by norm_num
+  have hs : 0 < ((2 * (1/2) * (3/4) : Rat) : ℝ) := by norm_num
   unfold grad gradient
   erw [Fin.sum_univ_one, Fin.sum_univ_one]
   exact ⟨div_pos (mul_pos (loss md j).1 (mul_pos hs (product md j 0 (by decide)))) hn,

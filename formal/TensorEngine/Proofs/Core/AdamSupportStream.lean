@@ -14,7 +14,7 @@ variable {p : Plan} (L : Frame p) {s : ℕ} {i j : p.Key}
 
 structure Streams (i : p.Key) where
   c : ℝ
-  pos : 0 < c
+  ne : c ≠ 0
   S : p.Pos → L.N.Stream
   lookup : ∀ x k, (S x).emb = L.key k → (p.layer k.1).op = .lookup
   eq : ∀ s x ξ, val L s i x p.zero ξ = c * (S x).valW L.σ p.run.steps s ξ
@@ -52,7 +52,7 @@ private lemma lookup_eq (op : (p.layer i).op = .lookup)
 
 def Carry.streams (path : Carry p i) : Streams L i := by
   induction path with
-  | @seed i op pos ids =>
+  | @seed i op ne ids =>
     have bounds (x : p.Pos) : L.ids x < p.fan i ∧ L.ids x < p.cap := by
       have hx := L.bounds x
       exact ⟨hx.trans_lt ids.1, hx.trans_lt ids.2⟩
@@ -62,17 +62,17 @@ def Carry.streams (path : Carry p i) : Streams L i := by
     have free (x : p.Pos) : L.N.vinit (L.key (i,id x,p.zero)) = none := by
       rw [L.init]
       simp [vstart, op]
-    refine ⟨_,coef_pos pos,fun x => ⟨L.key (i,id x,p.zero),free x,empty⟩,fun _ _ h => L.inj h ▸ op,?_⟩
+    refine ⟨_,coef_ne ne,fun x => ⟨L.key (i,id x,p.zero),free x,empty⟩,fun _ _ h => L.inj h ▸ op,?_⟩
     intro s x ξ
     rw [lookup_eq L op x (id x) rfl (bounds x).1]
     simp [Net.Stream.valW, Net.Mix.outW, empty, weight, P]
   | add op b u w prev write lin _ A =>
-    refine ⟨A.c,A.pos,fun x => ⟨(A.S x).emb,(A.S x).free,
+    refine ⟨A.c,A.ne,fun x => ⟨(A.S x).emb,(A.S x).free,
       join L (A.S x).writes (forwardMix L lin x p.zero A.c⁻¹)⟩, A.lookup, ?_⟩
     intro s x ξ
     rw [sum_eq L op prev write, A.eq]
     simp only [Net.Stream.valW, join_out, forward_out]
-    have := A.pos.ne'
+    have := A.ne
     field_simp
     ring
 
@@ -83,22 +83,23 @@ variable (N : Norm p i)
 def gain (p : Plan) (i : p.Key) : p.Tile := (i,p.zero,p.zero)
 
 include N in
-lemma init : L.N.vinit (L.key (gain p i)) = some (coef p i) := by
+lemma init : L.N.vinit (L.key (gain p i)) = some ((p.layer i).group.baseScale : ℝ) := by
   rw [L.init]
-  simp [gain, vstart, N.op, coef]
+  simp [gain, vstart, N.op]
 
 def sites (d : ℝ) : L.N.Sites p.run.steps where
   n := p.run.ids.size
   S := (N.path.streams L).S
   scale := fun t x => d * rms L t i x * (N.path.streams L).c
   gain := L.key (gain p i)
-  base := coef p i
+  base := (p.layer i).group.baseScale
   init := N.init L
-  ne := (coef_pos N.pos).ne'
+  ne := by exact_mod_cast N.pos.ne'
 
-lemma positive {d : ℝ} (hd : 0 < d) (s : ℕ) (x : p.Pos) :
-    0 < (N.sites L d).scale s x :=
-  mul_pos (mul_pos hd (rms_pos L _ _ _)) (N.path.streams L).pos
+lemma oriented (s : ℕ) (x : p.Pos) :
+    0 < (N.sites L 1).scale s x * (N.path.streams L).c := by
+  simp only [sites, one_mul, mul_assoc]
+  exact mul_pos (rms_pos L _ _ _) (mul_self_pos.mpr (N.path.streams L).ne)
 
 lemma norm_eq (hs : s ≤ p.run.steps) (d : ℝ) (x : p.Pos) (ξ : Noise L) :
     d * val L s i x p.zero ξ = (N.sites L d).normW L.σ s x ξ := by
