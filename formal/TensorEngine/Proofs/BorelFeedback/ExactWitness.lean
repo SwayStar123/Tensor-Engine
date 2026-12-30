@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.BorelFeedback.ModeGeometry
 import TensorEngine.Proofs.BorelFeedback.G4
 import TensorEngine.Proofs.BorelFeedback.RankModel
@@ -107,7 +108,7 @@ private lemma exactWitness_pivot_two : 0 < exactWitness.pivot 2 := by
     rw [first_pop_constant_law exactWitness rfl,
       Programs.Measurable.integral_limLaw_one (fun _ => measurable_const) (by norm_num)
         ((measurable_pi_apply 0).pow_const 2)]
-    exact standard_gaussian_square
+    exact integral_sq_std
   simp only [Program.pivot, Programs.Measurable.qStar, hr, ← hm', hbase]
   exact one_pos
 
@@ -279,7 +280,7 @@ lemma witness_24 :
       ∫ u : Row 2, u 0 ^ 2 ∂(g4.pop 2).law from hm), first_pop_constant_law g4 rfl,
       Programs.Measurable.integral_limLaw_one (fun _ => measurable_const) (by norm_num)
         ((measurable_pi_apply (0 : Fin 1)).pow_const 2)]
-    exact standard_gaussian_square
+    exact integral_sq_std
   have hker (v : Row 2) : v ∈ matrixKer (populationGram g4 witnessGram) ↔ v 0 + v 1 = 0 := by
     rw [hg]
     unfold matrixKer
