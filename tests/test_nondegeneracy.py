@@ -1218,3 +1218,51 @@ def test_a_moved_read_keeps_its_condition_at_later_steps_and_through_draws(monke
     for build in (_delayed_input, _draw_on_motion):
         for fault in (False, True):
             assert nd.onset(build(fault)).stated == (core.UNAVAILABLE,)
+
+
+def _simultaneous_motion(cancel: bool) -> Graph:
+    """The gain and the input to it first move together: no intervening state with only one change."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    ones = g.offset(g.zero(x, "zeros"), "ones", value=1.)
+    g.loss(g.linear(ones, d, "W", zero_init=True))
+    h = g.stop_gradient(g.linear(x, d, "h", shared="W"), "stop")
+    a = g.gain(g.offset(h, "one", value=1.), "gain", (d,))
+    g.loss(a)
+    if cancel:
+        u = g.mul(h, a, "u")
+        v = g.mul(g.scale(h, Mono(), "neg", base_factor=-1.), a, "v")
+        g.loss(g.add(u, g.add(u, v, "q"), "out"))
+    return g
+
+
+def test_a_gain_moving_with_its_operand_keeps_its_motion_dependency(monkeypatch):
+    from tensor_engine.onset import PERSISTENT_SUPPORT
+    clean, fault = _simultaneous_motion(False), _simultaneous_motion(True)
+    on = nd.onset(clean)
+    assert on.moved["gain"] == on.moved["W"] == 1 and PERSISTENT_SUPPORT in on.stated
+    with pytest.raises(DerivationError, match="u: .*step 1"):
+        nd.onset(fault)
+    monkeypatch.setattr(core, "_LIB", None)
+    for graph in (clean, fault):
+        assert core.UNAVAILABLE in nd.onset(graph).stated
+
+
+def test_change_of_positive_summands_requires_joint_noncancellation(monkeypatch):
+    """Both sigmoid(a) + sigmoid(-a) and sigmoid(a) + sigmoid(a) are positive. Only the second
+    changes: the common structural change date requires the joint change premise, false for the first."""
+    from tensor_engine.onset import JOINT_MOTION
+    g = Graph()
+    d = g.dim("d", width=1)
+    ones = g.offset(g.zero(g.input("x", d, encoding="dense"), "zeros"), "ones", value=1.)
+    a = g.linear(ones, d, "W", zero_init=True)
+    pos = g.act(a, "sigmoid", "pos")
+    neg = g.act(g.scale(a, Mono(), "minus", base_factor=-1.), "sigmoid", "neg")
+    g.loss(a)
+    g.loss(g.add(pos, neg, "constant"))
+    g.loss(g.add(pos, pos, "varying"))
+    on = nd.onset(g)
+    assert on.change["constant"] == on.change["varying"] == 1 and JOINT_MOTION in on.stated
+    monkeypatch.setattr(core, "_LIB", None)
+    assert core.UNAVAILABLE in nd.onset(g).stated
