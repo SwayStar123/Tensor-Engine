@@ -312,9 +312,10 @@ def test_pooled_route_uses_run_steps_before_the_equal_local_counts_shortcut(grow
     rules = parameterize(derivation, ADAM)
     for ratio, rows in ((1, 6), (0.5, 3)):
         shape = Shape(dict(one=1, d=4, rows=6, experts=4, top=2), dict(width=1, experts=1, slots=ratio), {})
-        model = GraphModel(g, derivation, rules, shape)
-        logits, tape = model(torch.zeros(128, 1, dtype=torch.long), inputs={"x": torch.randn(128, 1, 4)},
-                             record=True, retain_grad=True)
+        # The reference sums by row, autograd by flattened example/row. Keep both reductions in float64.
+        model = GraphModel(g, derivation, rules, shape).double()
+        inputs = {"x": torch.randn(128, 1, 4, dtype=torch.float64)}
+        logits, tape = model(torch.zeros(128, 1, dtype=torch.long), inputs=inputs, record=True, retain_grad=True)
         logits[0].sum().backward()
         assert tape["expert"][0].shape == (128, 1, 4, 4)
         terms = torch.einsum("btro,btri->roi", tape["W"][0].grad, tape["table"][0])
