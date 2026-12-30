@@ -12,9 +12,9 @@ namespace TensorEngine.Core.Structure
 open TensorEngine.Rules
 
 /-- The structure table (`calculus.Transform.structure`): SGD aligned in every momentum form; an entrywise sign-like
-    step sign; an orthogonalised step of rank one aligned, of more directions flat; SOAP flat two-sided off rank one, aligned unblocked in the gradient's own eigenbases, else
-    sign-like; the balanced step aligned at rank one from 2k + 3 normalisations, else flat at rank one, sign-like on
-    more terms; a wrapped step its inner's. -/
+    step sign; an orthogonalised step of rank one aligned, of more directions flat; SOAP flat two-sided off rank one,
+    aligned unblocked in the gradient's own eigenbases, else sign-like; the balanced step aligned at rank one from
+    2k + 3 normalisations, else flat at rank one, sign-like on more terms; a wrapped step its inner's. -/
 inductive Spec : Desc → Kind → Prop
   | plain : Spec .plain .aligned
   | momentum (f : Momentum) : Spec (.momentum f) .aligned

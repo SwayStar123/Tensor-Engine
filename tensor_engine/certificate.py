@@ -60,8 +60,10 @@ PASSES = ("forward", "backward", "gradient")    # the master theorem routes: ini
 BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "sx ", "xw ", "sstated ", "pin ", "point ", "given ",
          "stated ", "decided ")
 STEP_KINDS = ("grad", "lr", "eps", "wd")     # the step coefficients a certificate states (`coef` lines, `Core/StepCoef.lean`)
-WITNESS_BASE = (Fraction(1, 8), Fraction(1, 64), Fraction(1, 4))    # an optimizer witness's base lr, eps and decay
-WITNESS_STEPS = 3       # steps of a witness: momentum and bias correction show from the second
+# an optimizer witness's rendered lr, eps and decay, inside the core's bands (`Core/OptimBind.lean`'s `bands`)
+WITNESS_TARGETS = {"lr": Fraction(1, 16), "eps": Fraction(1, 16), "weight_decay": Fraction(1, 4)}
+# per witness step, its gradient's scale: a small third gradient lets the second moment fall (amsgrad shows)
+WITNESS_SCALES = (Fraction(1, 8), Fraction(1, 8), Fraction(1, 256), Fraction(1, 8))
 
 
 @dataclass(frozen=True)
@@ -637,42 +639,52 @@ class _Ratios(dict):
 
 def _witness_lines(d, optimizer, rendered: dict, weights: dict) -> list[str]:
     """Each stepped parameter's optimizer witness (`xw`, `Core/OptimBind.lean`): its group as `torch_bridge.param_groups`
-    renders it at ratio R = 2^k along the solve's ray (k clears the rates' denominators, so every axis ratio is exact
-    and its lr, eps and decay are `WITNESS_BASE` times R to their exponents), run by `torch_optim.EngineOptimizer` on a
-    seeded (2, 3) float64 parameter and `WITNESS_STEPS` gradients in the group's own transform, betas and decay coupling
-    (as one matrix: a stack's or stored layout is the group's view, not its step); ``- <why>`` where none renders. No
-    lines without torch."""
+    renders it at the core's ratio R = 2^k along the solve's ray (k clears the rates' denominators, so every axis ratio
+    is exact), from base constants `WITNESS_TARGETS` times R to minus their stated exponents (so each renders at its
+    target), run by `torch_optim.EngineOptimizer` on a seeded (2, 3) float64 parameter and one gradient per
+    `WITNESS_SCALES` entry in the group's own transform, betas and decay coupling (as one matrix: a stack's or stored
+    layout is the group's view, which the core checks for a block estimator); ``- <why>`` where none runs."""
     try:
         import torch
     except ImportError:
-        return []
+        torch = None
     from .errors import DerivationError, UnsupportedMeasurementError
     from .torch_bridge import param_groups
     from .torch_optim import DEFAULT_BETAS, EngineOptimizer, layout_item
     k = math.lcm(*(Fraction(w).denominator for w in weights.values()))
     ratios = _Ratios({axis: Fraction(2) ** (k * Fraction(w)) for axis, w in weights.items()})
-    lr, eps, wd = WITNESS_BASE
     draws = random.Random(0)
 
-    def draw():
-        return torch.tensor([[draws.choice((-1, 1)) * draws.randint(1, 8) / 8 for _ in range(3)] for _ in range(2)],
-                            dtype=torch.float64)
+    def draw(scale: Fraction):
+        return torch.tensor([[float(draws.choice((-1, 1)) * draws.randint(1, 8) * scale) for _ in range(3)]
+                             for _ in range(2)], dtype=torch.float64)
 
     def entries(t) -> str:
         return ",".join(str(Fraction(v)) for v in t.flatten().tolist())
 
+    def base(rule, field: str) -> float:
+        """The base whose rendered value at R is the field's target (any positive one where it renders none)."""
+        scale = getattr(rule, field)
+        if not isinstance(scale, Mono):
+            return float(WITNESS_TARGETS[field])
+        return float(WITNESS_TARGETS[field]) * float(2 ** k) ** float(-scale.at(weights))
+
     lines = []
-    for name in rendered:
+    for name, rule in rendered.items():
         r = d.params.get(name)
-        if r is None or r.mu is None:
+        if torch is None or r is None or r.mu is None or not isinstance(rule.lr, Mono):
+            why = ("torch unavailable" if torch is None else "its lr is not one power law" if r is not None and
+                   r.mu is not None else "not stepped by the derivation")
+            lines.append(f"xw {token(name)} - {token(why)}")
             continue
-        x0, grads = draw(), [draw() for _ in range(WITNESS_STEPS)]
+        x0, grads = draw(Fraction(1, 8)), [draw(scale) for scale in WITNESS_SCALES]
         p = x0.clone().requires_grad_(True)
+        lr, eps, wd = (base(rule, field) for field in ("lr", "eps", "weight_decay"))
         try:
-            groups = param_groups({name: p}, rendered, ratios, float(lr), float(eps), base_betas=DEFAULT_BETAS,
-                                  optimizer=optimizer, graph=d.graph, base_weight_decay=float(wd))
+            groups = param_groups({name: p}, rendered, ratios, lr, eps, base_betas=DEFAULT_BETAS, optimizer=optimizer,
+                                  graph=d.graph, base_weight_decay=wd)
             if not groups:
-                continue
+                raise UnsupportedMeasurementError("no param group renders")
             (group,) = groups
             group.update(group_ndim=0, out_ndim=1)
             group.pop("member_shape", None)
@@ -688,9 +700,10 @@ def _witness_lines(d, optimizer, rendered: dict, weights: dict) -> list[str]:
             continue
         executed = run.param_groups[0]
         b1, b2 = (Fraction(b) for b in executed["betas"])
-        damping = str(eps) if executed.get("eps") is not None else "-"
-        lines.append(f"xw {token(name)} {2 ** k} {lr} {damping} {wd} {b1} {b2} {int(executed['gradient_coupled_l2'])} "
-                     f"{x0.shape[0]} {entries(x0)} {';'.join(map(entries, grads))} {';'.join(map(entries, xs))}")
+        damping = Fraction(eps) if executed.get("eps") is not None else "-"
+        lines.append(f"xw {token(name)} {Fraction(lr)} {damping} {Fraction(wd)} {b1} {b2} "
+                     f"{int(executed['gradient_coupled_l2'])} {x0.shape[0]} {entries(x0)} "
+                     f"{';'.join(map(entries, grads))} {';'.join(map(entries, xs))}")
     return lines
 
 

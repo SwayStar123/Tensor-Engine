@@ -32,10 +32,10 @@ def isPlain : Option Structure.Desc → Bool
   | some .plain => true
   | _ => false
 
-/-- Plain SGD for every trained parameter. -/
+/-- Plain SGD for every trained parameter, its descriptor bound to the executed optimizer (`Optim.unboundXf`). -/
 def plain (c : Cert) : Bool :=
   c.ops.all fun g => match g.param with
-    | some q => isPlain (c.xfOf q)
+    | some q => isPlain (c.xfOf q) && (Optim.unboundXf c q).isNone
     | none => true
 
 /-- The conjuncts on the compiled program, compiled once: the SGD check and the program checks. -/
@@ -65,7 +65,7 @@ def conjuncts (c : Cert) : List (String × Bool × String) :=
   [("accepted", accepted c, "a coefficient is not strictly certified"), ("ray", ray c, "not one axis at rate one"),
    ("depth", depth c, "a repeated block"), ("given", given c, "an exponent is given"),
    ("targets", targets c, "a certified coefficient is neither sigma nor mu"),
-   ("live", live c, "a parameter gets no gradient"), ("plain", plain c, "a parameter is not plain SGD")] ++
+   ("live", live c, "a parameter gets no gradient"), ("plain", plain c, "a parameter is not bound plain SGD")] ++
   progConjuncts c
 
 def all (c : Cert) : Bool := (conjuncts c).all (·.2.1)

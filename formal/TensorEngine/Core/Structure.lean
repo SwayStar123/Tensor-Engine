@@ -1,7 +1,8 @@
-/- Update structure (`assumptions.Structure`, the rules' `structure`): how an optimizer's matrix update acts on a layer's
-   input (`rules.update_gains`), decided from its transform's descriptor (`calculus.Transform.descriptor`: the fields its
-   structure and step read, bound to the executed optimizer by `Core/OptimBind.lean`). The engine's `Transform.structure` is this decision (`tensor_engine/core.py`
-   `structure`), and a certificate's replay reads it from the `xf` lines in place of the `st` entry (`Core/Cert.lean`).
+/- Update structure (`assumptions.Structure`, the rules' `structure`): how an optimizer's matrix update acts on a
+   layer's input (`rules.update_gains`), decided from its transform's descriptor (`calculus.Transform.descriptor`: the
+   fields its structure and step read, bound to the executed optimizer by `Core/OptimBind.lean`). The engine's
+   `Transform.structure` is this decision (`tensor_engine/core.py` `structure`), and a certificate's replay reads it
+   from the `xf` lines in place of the `st` entry (`Core/Cert.lean`).
    Soundness: `Proofs/Core/Structure.lean`. Lean core only. -/
 import TensorEngine.Rules.Fields
 
@@ -76,8 +77,9 @@ def ownEigenbases (left right : Bool) (spreadLeft spreadRight : Rat) (blocked : 
     at least `signIterations`. -/
 def signOuter (iterations : Nat) : Bool := iterations % 2 == 1 && signIterations ≤ iterations
 
-/-- The structure: SGD aligned (every momentum form is a linear filter of the gradients); an orthogonalised step of rank one, SOAP's unit rank-one step (`rotated_rank_one`) and the balanced
-    sign outer product (`balanced_rank_one_sign`) aligned; an orthogonalised step of more directions, two-sided SOAP
+/-- The structure: SGD aligned (every momentum form is a linear filter of the gradients); an orthogonalised step of
+    rank one, SOAP's unit rank-one step (`rotated_rank_one`) and the balanced sign outer product
+    (`balanced_rank_one_sign`) aligned; an orthogonalised step of more directions, two-sided SOAP
     off rank one and a rank-one gradient's balanced step of too few normalisations (`balanced_diagonal`) flat; an
     entrywise normalised step and the other SOAP and balanced steps sign-like; a wrapped step the inner's. -/
 def Desc.decide : Desc → Kind

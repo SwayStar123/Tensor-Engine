@@ -89,10 +89,11 @@ def report (s : Solved) : List String :=
     (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j s.splits t)) ++
     stepLines s solve ++ Optim.bindLines s.cert
 
-/-- The certificate a block's checks run on: its forward master-theorem mask (`withLimit`), then its attained updates. -/
+/-- The certificate a block's checks run on: its forward master-theorem mask (`withLimit`), then its attained updates
+    and its optimizer bindings. -/
 def prepare (c : Cert) : Cert × Lift :=
   let w := Netsor.withLimit c
-  ({ w.1 with updated := attainedUpdates w.1 }, w.2)
+  ({ w.1 with updated := attainedUpdates w.1, optim := Optim.bindings w.1 }, w.2)
 
 /-- The certificate of `prepare`. -/
 def ready (c : Cert) : Cert := (prepare c).1

@@ -2127,8 +2127,9 @@ def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd(graph, re
     """Non-vacuity of `EndToEnd.end_to_end` (row W of `docs/research/end_to_end.md`): the core's witness deciders, sound
     by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. The relu MLP's
     certificate carries relu ops on the gradient path, which the compiler writes as the relu VJPs `kinkFree` and
-    `kinkFresh` inspect. Fails, not skips, without the core."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(graph(), PLAIN_SGD))
+    `kinkFresh` inspect. Emitted with its optimizer: the witness binds each plain descriptor (`Optim.unboundXf`). Fails,
+    not skips, without the core."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(graph(), PLAIN_SGD), PLAIN_SGD)
     assert relu == any(" kind=act fn=relu " in line for line in emitted.text.split("\n") if line.startswith("op "))
     reply = core.ask("witness\n" + emitted.text)
     names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
@@ -2149,11 +2150,16 @@ def test_an_input_read_through_storage_labels_leaves_its_axes_unplaced():
 
 def test_the_training_check_trains_the_readout_bias():
     """`trainCheck` takes zero-init hidden biases (`b_in`, `b_h1`) and the readout bias (`Prog.rbias`, a program
-    parameter by the term's structure): mlp2_relu SGD's witness holds in full. Fails, not skips, without the core."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), PLAIN_SGD))
+    parameter by the term's structure): mlp2_relu SGD's witness holds in full. Emitted without its optimizer, no
+    descriptor is bound to the run, so neither `plain` nor `trainCheck` holds. Fails, not skips, without the core."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), PLAIN_SGD), PLAIN_SGD)
     reply = core.ask("witness\n" + emitted.text).split("\n")
     assert "compiles true" in reply, reply
     assert all(line.endswith(" true") for line in reply if line), reply
+    _, (unbound,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), PLAIN_SGD))
+    reply = core.ask("witness\n" + unbound.text).split("\n")
+    assert "plain false: a parameter is not bound plain SGD" in reply, reply
+    assert any(line.startswith("compiles false: ") and "its optimizer is not bound" in line for line in reply), reply
 
 
 @pytest.mark.parametrize("out, edit, why", [

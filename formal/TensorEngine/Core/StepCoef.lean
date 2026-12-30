@@ -17,7 +17,8 @@
    gate and that the lines do not depend on the minima's coordinates, not `rowRun`'s checks). Trusted beside the checker's (`Core/Cert.lean`): the rows
    are the generated rules' (the engine's refinements of them are not rebuilt: where one moves a value the coefficient
    is uncertified), the `sx` readings' damping and flags are the transforms' (`readingOf` checks the entry against
-   `xf`, whose descriptor the optimizer witness binds: `Core/OptimBind.lean`), the seeds the objectives'. `Rules/Step.lean` is a hand-written second source of the optimizer's step rules.
+   `xf`, whose descriptor the optimizer witness binds: `Core/OptimBind.lean`), the seeds the objectives'.
+   `Rules/Step.lean` is a hand-written second source of the optimizer's step rules.
    Lean core only. -/
 import TensorEngine.Core.AdamCredit
 import TensorEngine.Core.Cert
@@ -520,12 +521,12 @@ def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (f
       | none => (d.uncredited c cache).orElse fun _ => fault
 
 /-- Why step coefficient `kind` of `p` is not the executed optimizer's: its descriptor or step reading unbound
-    (`Optim.readingBindingOf`), or decay its witness adds to the gradient (L2), which the decay rule does not read; none
+    (`Optim.unboundSx`), or decay its witness adds to the gradient (L2), which the decay rule does not read; none
     for its gradient. -/
 def witnessFault (c : Cert) (kind p : String) : Option Rejection :=
-  if kind == "grad" then none else match Optim.readingBindingOf c p with
-    | .error why => some ⟨"optimizer witness", s!"{p}'s optimizer is not bound: {why}"⟩
-    | .ok () => if kind == "wd" && (Optim.bindingOf c p).toOption.any (·.l2) then
+  if kind == "grad" then none else match Optim.unboundSx c p with
+    | some why => some ⟨"optimizer witness", s!"{p}'s optimizer is not bound: {why}"⟩
+    | none => if kind == "wd" && Optim.coupled c p then
         some (unbuilt s!"{p}'s decay is added to its gradient (L2), which the decay rule does not read")
       else none
 

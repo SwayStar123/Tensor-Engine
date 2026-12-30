@@ -43,7 +43,7 @@ theorem plain_sound {c : Cert} (h : plain c = true) : ∀ g ∈ c.ops, ∀ q, g.
   intro g hg q hq
   have := List.all_eq_true.mp h g hg
   rw [hq] at this
-  exact isPlain_sound this
+  exact isPlain_sound (Bool.and_eq_true_iff.mp this).1
 
 theorem bwdAll_sound {p : Netsor.Prog} (h : p.bwdAll = true) :
     ∀ j < p.instrs.length, p.forward ≤ j → p.bwdOk j = true :=
