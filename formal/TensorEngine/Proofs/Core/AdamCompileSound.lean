@@ -76,15 +76,6 @@ private def runProbe (text : String) : Except String String := do
     throw "wrong rows"
 
 -- Execution checks, not a kernel proof of the string parser.
-#eval match (Cert.parse wire) with
-  | .error e => "parse: " ++ e
-  | .ok c => match compileFixed c with
-    | .error e => "compileFixed: " ++ e
-    | .ok _ => "fixed ok"
-#eval match (Cert.parse wire).bind compile with
-  | .error e => "compile: " ++ e
-  | .ok _ => "compile ok"
-#eval runProbe wire
 def smoke := runProbe wire
 #guard smoke.toOption == some "both gate edges"
 
