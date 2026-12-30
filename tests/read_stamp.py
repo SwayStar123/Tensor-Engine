@@ -21,6 +21,9 @@ from contextvars import ContextVar
 from pathlib import Path
 
 JOURNAL = "DISK_CACHE_JOURNAL"
+BUILD_ROOT = "DISK_CACHE_BUILD_ROOT"
+_root = os.environ.get(BUILD_ROOT)
+_observed: dict[str, str] = {}     # absolute path -> digest when read in a build; "" on disagreement
 # the audit events `_record` reads (it returns first on any other)
 EVENTS = frozenset({"open", "os.listdir", "os.scandir", "ctypes.dlopen", "os.exec", "subprocess.Popen",
                     "os.posix_spawn"})
@@ -71,7 +74,18 @@ def _record(event: str, args: tuple) -> None:
             return
     elif event not in ("ctypes.dlopen", "subprocess.Popen", "os.exec", "os.posix_spawn"):
         return
-    _files.add(os.path.abspath(path))
+    path = os.path.abspath(path)
+    _files.add(path)
+    if _root and (path == _root or path.startswith(_root + os.sep)):
+        try:
+            digest = _digest(Path(path))
+        except OSError:
+            digest = ""
+        _observe(_observed, path, digest)
+
+
+def _observe(table, path, digest):
+    table[path] = digest if table.get(path, digest) == digest else ""
 
 
 def install() -> None:
@@ -134,7 +148,7 @@ def _flush(journal: str) -> None:
     """Append this process's `record` to ``journal`` in one write, which is atomic on an append-only descriptor."""
     fd = os.open(journal, os.O_WRONLY | os.O_APPEND)
     try:
-        os.write(fd, (json.dumps(record()) + "\n").encode())
+        os.write(fd, (json.dumps(dict(record(), observed=_observed)) + "\n").encode())
     finally:
         os.close(fd)
 
@@ -142,12 +156,19 @@ def _flush(journal: str) -> None:
 def journal(path: Path) -> dict:
     """The union of the records every process appended to ``path``."""
     lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-    return {"files": sorted({file for line in lines for file in line["files"]}),
+    observed = {}
+    for line in lines:
+        for name, digest in line["observed"].items():
+            _observe(observed, name, digest)
+    return {"observed": observed, "files": sorted({file for line in lines for file in line["files"]}),
             "versions": {name: version for line in lines for name, version in line["versions"].items()}}
 
 
 def merge(root: Path, recorded: dict) -> None:
     """Count the reads of a stamp under ``root`` (an entry this process used) as this process's own."""
+    if _root:
+        for name, digest in recorded["files"].items():
+            _observe(_observed, str(root / name), digest)
     _files.update(str(root / name) for name in recorded["files"])
     _versions.update(recorded["versions"])
 
@@ -184,7 +205,10 @@ def stamp(root: Path, recorded: dict, keep: Callable[[str, bool], bool], extra: 
         except ValueError:
             continue
         if keep(name.as_posix(), (root / name).is_dir()):
-            files[name.as_posix()] = _digest(root / name)
+            digest = _digest(root / name)
+            _observe(files, name.as_posix(), digest)
+            if path in recorded.get("observed", {}):
+                _observe(files, name.as_posix(), recorded["observed"][path])
     return {"files": files, "versions": recorded["versions"]}
 
 

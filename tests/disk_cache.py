@@ -109,7 +109,7 @@ def payload(name: str, builder: str, args: tuple = (), env=None, wait: bool = Tr
     if ROOT is None and env is None:
         return getattr(importlib.import_module(module), function)(*args)
     env = dict(sorted((env or {}).items()))
-    if owned := {"DISK_CACHE_ROOT", read_stamp.JOURNAL} & env.keys():
+    if owned := {"DISK_CACHE_ROOT", read_stamp.JOURNAL, read_stamp.BUILD_ROOT} & env.keys():
         raise ValueError(f"env sets the cache's own variables {sorted(owned)}")
     from tensor_engine import core, core_sources
     built = core_sources.digest() if core.available() else None     # the core the build runs on, by its sources
@@ -161,7 +161,8 @@ def _built(path: Path, name: str, root: Path, builder: str, args: tuple, env: di
     site = Path(tempfile.mkdtemp())
     (site / "sitecustomize.py").write_text(SITECUSTOMIZE)
     try:
-        environ = _with(child_env(DISK_CACHE_ROOT=str(root), **{read_stamp.JOURNAL: str(journal)}), env)
+        environ = _with(child_env(DISK_CACHE_ROOT=str(root), **{read_stamp.JOURNAL: str(journal),
+                                                          read_stamp.BUILD_ROOT: str(REPO)}), env)
         environ["PYTHONPATH"] = os.pathsep.join([str(site), *filter(None, [environ.get("PYTHONPATH")])])
         marker.touch()
         start = marker.stat().st_mtime_ns       # (the file system's clock, as the files' mtimes)
@@ -175,7 +176,7 @@ def _built(path: Path, name: str, root: Path, builder: str, args: tuple, env: di
         # the core's library is probed by `exists`, which no audit event reports
         stamped = read_stamp.stamp(REPO, recorded, repo_input, (core.LIBRARY,))
         read_stamp.merge(REPO, stamped)
-        if read_stamp.modified_since(REPO, stamped, start):
+        if "" in stamped["files"].values() or read_stamp.modified_since(REPO, stamped, start):
             sys.audit("tests.disk_cache.unstable", journal)
             return Path(temp).read_bytes()[64:]
         recorded = json.dumps(stamped).encode()

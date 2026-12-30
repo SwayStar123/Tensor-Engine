@@ -110,6 +110,10 @@ def disk_build(path):
     return bytes(disk_cache.payload("edit", "builder:rewrite", (str(path),), {"PYTHONPATH": str(path.parent)}))
 
 
+def deleted_input(path):
+    return bytes(disk_cache.payload("delete", "builder:delete", (str(path),), {"PYTHONPATH": str(path.parent)}))
+
+
 def invalidations(tmp_path, monkeypatch):
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
@@ -127,11 +131,18 @@ def invalidations(tmp_path, monkeypatch):
         path.with_name("builder.py").write_text(
             "from pathlib import Path\ndef rewrite(path):\n    value = Path(path).read_bytes()\n"
             "    Path(path).write_text('disk edit')\n    return value\n"
-            "def fail(path):\n    raise ValueError(Path(path).read_text())\n")
+            "def fail(path):\n    raise ValueError(Path(path).read_text())\n"
+            "def delete(path):\n    value = Path(path).read_bytes()\n    Path(path).unlink()\n    return value\n")
         through_disk = derive_cache.wrap(disk_build)
         assert through_disk(path) == b"changed"
         assert not list(tmp_path.rglob("*.bin"))
         assert through_disk(path) == b"disk edit"
+        through_delete = derive_cache.wrap(deleted_input)
+        assert through_delete(path) == b"disk edit"
+        assert not list(tmp_path.rglob("*.bin"))
+        with pytest.raises(RuntimeError, match="FileNotFoundError"):
+            through_delete(path)
+        path.write_text("disk edit")
         through_child = derive_cache.wrap(child)
         assert through_child(path) == b"disk edit"
         assert through_child(path) == b"changed by parent"
@@ -476,7 +487,10 @@ def load_helper(tmp_path, monkeypatch):
                     "enabled = False\nassert derive_cache.wrap(compute)(Input()) > 0\nenabled = True\n"
                     "def read(x): return table[x] if x in table else x.path.read_text()\n")
     monkeypatch.setattr(tests, "__path__", [folder.name, *tests.__path__])
-    importlib.import_module("tests.late_helper").folder = folder
+    module = importlib.import_module("tests.late_helper")
+    module.folder = folder
+    monkeypatch.setattr(module, "enabled", False)
+    assert derive_cache.wrap(compute)(Input()) > 0      # not a restoration baseline
 
 
 def use_helper(tmp_path, monkeypatch):
@@ -517,3 +531,21 @@ def conflict(tmp_path, monkeypatch):
     assert shared(data) == "during import"
     assert not list(tmp_path.rglob("*.pkl"))
     assert shared(File(data.path)) == "a"
+
+
+def moved_owner(tmp_path, monkeypatch):
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0)
+    shared = derive_cache.wrap(text)
+    with tempfile.TemporaryDirectory(dir=read_stamp.REPO) as folder:
+        first, second = Path(folder) / "a", Path(folder) / "b"
+        first.write_text("first")
+        second.write_text("second")
+        held = File(first)
+        assert held.text == "first"
+        held.path = second
+        assert shared(held) == "first"
+        assert not list(tmp_path.rglob("*.pkl"))
+        assert shared(File(second)) == "second"
+        assert list(tmp_path.rglob("*.pkl"))
+        assert shared(held) == "first"

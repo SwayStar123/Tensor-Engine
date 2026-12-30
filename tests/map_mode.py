@@ -25,9 +25,11 @@ lines and stamped reads, including earlier cache fills it hit. A hit contributes
 import ast
 import functools
 import gc
+import hashlib
 import importlib
 import json
 import os
+import pickle
 import pkgutil
 import sys
 import tempfile
@@ -334,7 +336,7 @@ def _pause(bucket):
         if path.stat().st_size:
             _note(read_stamp.journal(path)["files"], journal=True)
     _share(record, bucket.before)
-    if _snapshot():     # a new namespace can retain values from this computation past the unit
+    if _snapshot(detect_only=True):     # a new namespace can retain values from this computation past the unit
         _late.merge(record)
 
 
@@ -470,6 +472,18 @@ def active():
             and coverage.Coverage.current() is _stack[-1].session)
 
 
+def _fingerprint(value):
+    """A property is a memo of the owner state it actually observed, not any later state."""
+    try:
+        return hashlib.sha256(pickle.dumps(value, protocol=5)).digest()
+    except Exception:
+        return None
+
+
+def _state(obj):
+    return _fingerprint({k: v for k, v in vars(obj).items() if k not in derive_cache.memos(type(obj))})
+
+
 def memoized(obj, name):
     """Only observed descriptor fills may be erased from keys."""
     entry = _property_fills.get((id(obj), name))
@@ -504,6 +518,7 @@ def _watch_properties(config):
                 _loading = None, _Record(), _tally(opening=True), {}
                 _loading[1].merge(_prefix)
             producer = _stack[-1].record if _stack else _loading[1]
+            state = _state(obj)
             try:
                 value = original(prop, obj, owner)
             finally:
@@ -513,7 +528,7 @@ def _watch_properties(config):
                     _share(producer, before)
             try:
                 ref = weakref.ref(obj, lambda ref: _property_fills.pop(slot, None))
-                _property_fills[slot] = ref, id(value), producer
+                _property_fills[slot] = ref, id(value), producer, state, _fingerprint(value)
             except TypeError:
                 pass    # cannot track this owner: a later read takes the conservative branch
             return value
@@ -597,7 +612,9 @@ def keyable(obj, name, checked):
     """The retained value must still be the result of reading the same inputs as a cold caller."""
     if not memoized(obj, name):
         return False
-    record = _property_fills[id(obj), name][2]
+    _, _, record, state, value = _property_fills[id(obj), name]
+    if state is None or value is None or _state(obj) != state or _fingerprint(vars(obj)[name]) != value:
+        return False
     if id(record) not in checked:
         if _stack and record is _stack[-1].record:
             _pause(_stack[-1])     # account for hits made since this bucket opened
@@ -622,13 +639,15 @@ def replay(record):
     read_stamp.merge(read_stamp.REPO, record.stamp())
 
 
-def _snapshot():
-    """Snapshot new namespaces only. Report additions so later units can inherit their provenance."""
+def _snapshot(*, detect_only=False):
+    """Report new namespaces during execution, but only save their bindings outside the unit, after teardown."""
     added = False
     for name, module in list(sys.modules.items()):
         if name in _namespaces or module is None:
             continue
         if name.split(".", 1)[0] in ("tensor_engine", "tests") and name not in MACHINERY:
+            if detect_only:
+                return True
             added = True
             # Keep crediting the loading prefix, but never restore half-initialized bindings.
             if getattr(getattr(module, "__spec__", None), "_initializing", False):
@@ -660,6 +679,7 @@ def _changed():
 
 def _reset() -> None:
     """Each module's namespace as `_snapshot` took it."""
+    _snapshot()
     for name, (space, contents) in _namespaces.items():
         if (module := sys.modules.get(name)) is None:
             continue
