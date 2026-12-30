@@ -1621,6 +1621,8 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
     scratch.deviations = ctx.deviations
     uses = _param_uses(graph, _backward(graph, acts, scales, scratch, symmetry=symmetry, withheld=edges)[0], acts,
                        scales, scratch, seen)
+    if scratch.violations:       # no positive support from an invalid restricted reading
+        return dict.fromkeys(full)
     for op in indexed:
         uses.get(op.param.name, {}).pop(op.output.name, None)
     proven = {name: mono_max(by.values()) if by else None for name, by in uses.items()}
@@ -1701,6 +1703,8 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
                 return False
         return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
     own = _param_uses(graph, attained, acts, scales, scratch, seen, lower=Lowering(typing, paths.typed_uses))
+    if scratch.violations:
+        return set(weak) | set(uses), set(unattained) | set(grad)
     counted = cut - paths.typed_uses
     params = {name for name, by in uses.items()
               if not reaches(mono_max(v for u, v in own.get(name, {}).items() if u not in counted),
@@ -8889,6 +8893,11 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen, limit)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
         refined = _sweep(graph, scales, assumptions, factors, weak=weak)[0]
+        previous = set(ctx.violations)
+        for violation in refined.violations:
+            if violation.rule and violation not in previous:
+                ctx.issues.append(violation.issue)
+                ctx.violations.append(violation)
         ctx.attained_change, ctx.unattained_change, ctx.attained_own = (
             refined.attained_change, refined.unattained_change, refined.attained_own)
         ctx.weak_params, ctx.unattained = weak
@@ -10021,6 +10030,8 @@ def _reach(d: Derivation, axis: str) -> dict:
     ray = {axis: Fraction(1)}
     along = along_ray(d, ray)
     base, settled = _probed_rows(along, None)
+    if base is None:
+        return unprobed("the derivation's sweep on the ray violates a rule requirement")
     if not settled:
         return unprobed(f"the derivation's sweep re-run on the ray does not settle within {MAX_STREAM_ITERATIONS} "
                         "sweeps")
@@ -10039,6 +10050,8 @@ def _reach(d: Derivation, axis: str) -> dict:
             except DerivationError as error:
                 rows, settled = None, False
                 failed.append(f"its {side} probe's sweep fails ({error})")
+            if rows is None and not failed:
+                failed.append(f"its {side} probe violates a rule requirement")
             if rows is not None and not settled and share > 0:
                 failed.append(f"its {side} probe's sweep does not settle within {PROBE_SWEEPS} sweeps")
             probes.append((rows, settled))
@@ -10091,19 +10104,23 @@ def _hop(along, state: tuple, like):
                                       None, like, streams, (like.weak_params, like.unattained))
     deviations = _trained_deviations(graph, copies.flows(graph), fwd, change, scales, ctx,
                                      previous=like.deviation_parts)
-    return streams, deviations, ctx, _rows(fwd, change)
+    return streams, deviations, ctx, _rows(ctx, fwd, change)
 
 
 def _hop_rates(along, start: tuple, probe: tuple[dict, Fraction]) -> tuple[dict, set] | None:
     """A raised probe whose sweep does not settle, hopped `PROBE_HOPS` times from the fixed point ``start``
     (`_fixed_point`; `crossover.CYCLE_RATE`): `_periodic_rates`, None where none is periodic."""
     streams, deviations, ctx, base = start
+    if base is None:
+        return None
     trail = []
     token = _PROBE.set(probe)
     try:
         with rule_memo.scope(fresh=True):
             for _ in range(PROBE_HOPS):
                 streams, deviations, ctx, rows = _hop(along, (streams, deviations), ctx)
+                if rows is None:
+                    return None
                 trail.append(rows)
     finally:
         _PROBE.reset(token)
@@ -10129,8 +10146,10 @@ def _periodic_rates(trail: list[dict], base: dict) -> tuple[dict, set] | None:
     return None
 
 
-def _rows(fwd: dict, change: dict) -> dict:
-    """{(forward or delta, tensor): slope along the ray, None: no change} of a sweep's scales."""
+def _rows(ctx, fwd: dict, change: dict) -> dict | None:
+    """Slopes of a crossover probe, or no reading if it breaches a rule domain, even if settled."""
+    if any(v.rule for v in ctx.violations):
+        return None
     rows = {}
     for t, v in fwd.items():
         rows["forward", t.name] = v.get("t")
@@ -10152,7 +10171,7 @@ def _probed_rows(along, probe: tuple[dict, Fraction] | None, sweeps: int | None 
                                          sweeps=sweeps)
     finally:
         _PROBE.reset(token)
-    return _rows(fwd, change), ctx.settled
+    return _rows(ctx, fwd, change), ctx.settled
 
 
 def rests_on(graph: Graph, own: dict[tuple[str, str], tuple], assumptions: Assumptions,
@@ -11256,6 +11275,9 @@ def _free(xs: list, lows: list) -> dict[int, Scale]:
     return found
 
 
+MAX_DOMAIN_AXES = 4    # at most sixteen joint reads before requiring a symbolic domain bound
+
+
 def _interval(ctx, op, operands, xs, run):
     """One coordinate per tensor, expanded into every occurrence for actual and synthetic reads."""
     if not ctx.low and ctx.fell is None:
@@ -11275,11 +11297,23 @@ def _interval(ctx, op, operands, xs, run):
         return None if scratch.issues else found
 
     free = _free(points, [ctx.low.get(t) for t in inputs])
-    free = _falling(ctx, op, inputs, probe, points, free)
+    if free and primitives.of(op).conditional(op):
+        # A value's monotonicity says nothing about a joint requirement. Check the full box or refuse it.
+        with _isolated():
+            if probe(points) is None:
+                return inputs, points, {}, probe, [xs]
+            low = [free.get(i, x) for i, x in enumerate(points)]
+            if probe(low) is None:
+                return inputs, points, free, probe, [xs, expand(low)]
+        if len(free) > MAX_DOMAIN_AXES:
+            _box_issues(ctx, op, [t.name for t in inputs], free, ["no joint requirement bound"], "over")
+            return inputs, points, {}, probe, [xs]
+    else:
+        free = _falling(probe, points, free)
     return inputs, points, free, probe, [expand(c) for c in _corners(points, free)]
 
 
-def _falling(ctx, op, inputs, run, xs: list, free: dict[int, Scale]) -> dict[int, Scale]:
+def _falling(run, xs: list, free: dict[int, Scale]) -> dict[int, Scale]:
     """``free`` narrowed to the inputs ``run`` falls in (`_falls`, at the upper corner): over the box of one it does not
     fall in, a max-plus rule's largest value sits at its upper end (P448 Lemma 0)."""
     if not free:
@@ -11288,19 +11322,7 @@ def _falling(ctx, op, inputs, run, xs: list, free: dict[int, Scale]) -> dict[int
         upper = run(xs)
     if upper is None:
         return {}       # the real upper call records the failure; there is no valid box to expand
-    invalid = []
-    falling = _falls(run, xs, free, upper, set(range(len(xs))) - free.keys(), invalid)
-    if invalid:
-        # Never turn invalid probes into a Cartesian product. Exhibit a real failure, else refuse the box.
-        with _isolated():
-            for i in invalid:
-                at = list(xs)
-                at[i] = free[i]
-                if run(at) is None:
-                    return {i: free[i]}
-        _box_issues(ctx, op, [t.name for t in inputs], free, ["no valid lowering probe"], "at")
-        return {}
-    return {i: free[i] for i in falling}
+    return {i: free[i] for i in _falls(run, xs, free, upper, set(range(len(xs))) - free.keys())}
 
 
 def _box_issues(ctx, op: Op, names: list[str], free: dict[int, Scale], issues: list[str], where: str) -> None:
@@ -11372,8 +11394,7 @@ def _record_falls(ctx, tensors: list[Tensor], xs: list, free: dict[int, Scale], 
         ctx.fell.setdefault(tensors[i].name, set()).add(bounded[i])
 
 
-def _falls(run: Callable[[list], list], xs: list, free: dict[int, Scale], largest: list, skip: set[int],
-           invalid: list | None = None) -> list[int]:
+def _falls(run: Callable[[list], list], xs: list, free: dict[int, Scale], largest: list, skip: set[int]) -> list[int]:
     """The inputs (outside ``skip``) whose lowering alone (by `LOWERED`) at either end of its box raises some result of
     ``run`` above ``largest`` on some ray: those it falls in (a normaliser divides by its input). Read apart from the
     derivation (`_isolated`); a rule that refuses the probe falls, the conservative reading."""
@@ -11388,8 +11409,6 @@ def _falls(run: Callable[[list], list], xs: list, free: dict[int, Scale], larges
                     raised = run(probed)
                 except (DerivationError, NotUniform):
                     raised = None
-            if raised is None and invalid is not None:
-                invalid.append(i)
             if raised is None or any(r is not None and (h is None or not r.le(h)) for r, h in zip(raised, largest)):
                 found.append(i)
                 break

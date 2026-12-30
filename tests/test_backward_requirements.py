@@ -37,6 +37,7 @@ def test_trained_vjp_requires_a_bounded_input_even_when_the_forward_was_bounded(
     trained = validate.reading(d, scales)
     init = validate.reading(d, scales, gradient_scale=GradientScale.INIT)
     assert trained.forward == init.forward == d.forward
+    assert solve._probed_rows(trained, None) == (None, True)  # settled is not sufficient for a slope
     assert ("param", "out.weight") not in init.unsound
     assert ("grad", "tanh") not in trained.unsound  # the incoming cotangent
     rule = parameterize(trained, SGD)["out.weight"]
@@ -177,8 +178,7 @@ def test_invalid_domain_does_not_expand_a_box_of_every_input(monkeypatch, lower)
         acts[xs[0]] = Mono.of(width=1)
     solve._backward(graph, acts, {}, ctx)
     assert len(calls) <= 3 * len(xs)
-    failed, = ctx.violations
-    assert failed.tensor == "join" and failed.excess == Mono.of(width=1)
+    assert {(v.tensor, v.excess) for v in ctx.violations} == {("join", Mono.of(width=1))}
 
 
 def test_broken_symmetry_only_reads_the_parameter_activations_it_keeps(monkeypatch):
@@ -246,3 +246,21 @@ def test_one_tensor_supplies_one_box_coordinate_to_both_rules(monkeypatch):
     ctx, acts, _, _ = solve._sweep(graph, {}, a, {}, like=seed)
     solve._backward(graph, acts, {}, ctx)
     assert not ctx.issues
+
+
+def test_joint_requirement_is_not_pruned_by_a_constant_vjp(monkeypatch):
+    from tensor_engine import primitives, rulelang as r
+
+    graph = Graph()
+    d = graph.dim("part", base_size=2)
+    xs = [graph.input(name, d, encoding="dense") for name in "xy"]
+    joined = graph.concat(xs, (graph.dim("joined", base_size=4),), "join")
+    graph.loss(joined, MSE)
+    primitive = primitives.of(joined.producer)
+    rs = primitive.rule_set
+    joint = r.Require(r.ONE_, "one nonshrinking input", bound=r.MaxOf(r.Each(r.Item("input"))))
+    monkeypatch.setattr(primitive, "rule_set", replace(rs, forward=r.Do(joint, rs.forward)))
+    ctx = solve._EvalContext(graph, Assumptions(gradient_scale=GradientScale.INIT), {})
+    ctx.low = dict.fromkeys(xs, Mono.of(width=-1))
+    solve._backward(graph, dict.fromkeys(graph.tensors.values(), Mono()), {}, ctx)
+    assert any("one nonshrinking input" in v.issue and v.excess == Mono.of(width=1) for v in ctx.violations)

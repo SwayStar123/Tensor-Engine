@@ -1123,6 +1123,26 @@ def _evaluate(patches=()):
         return solve.evaluate(d.graph, d.scales, factors=d.evaluated_factors)
 
 
+def _bypassed_vjp(skip):
+    """The VJP skips its check on a held, invalid input. Its sibling change must still guard that reading."""
+    d = tensor_engine.derive_for(M.mlp(1, act="tanh", biases=False), tensor_engine.ADAM)
+    forward = dict(d.forward)
+    if skip:
+        forward["W_in"] = Mono.of(width=1)
+    domain = solve._EvalContext.domain
+
+    def bypass(ctx, op, xs, p, quantity, *args):
+        if not skip or quantity != "backward":
+            domain(ctx, op, xs, p, quantity, *args)
+
+    with mock.patch.object(solve._EvalContext, "domain", bypass):
+        try:
+            return solve.state(d, d.scales, d.assumptions, forward)
+        except solve.InvalidState as error:
+            assert "input of act h0 must be O(1)" in str(error)
+            raise
+
+
 def _state(by: int, unread: bool = False):
     """`solve.state` of the deep transformer shifted ``by``; with ``unread``, an earliest layer giving no reading."""
     d = _derived("deep_transformer")
@@ -1172,7 +1192,9 @@ EVALUATE = {
     "tensor_engine.solve:_evaluation": guards(_evaluation, (True,), [(False,)], DerivationError),
     "tensor_engine.solve:_evaluate": guards(_evaluate, (), [([("_grown_starts", _alternating("stream"))],)],
                                             DerivationError),
-    "tensor_engine.solve:state": guards(_state, (0,), [(3,), (0, True)], solve.InvalidState),
+    "tensor_engine.solve:state": (*guards(_state, (0,), [(3,), (0, True)], solve.InvalidState),
+                                  Plant(lambda: _bypassed_vjp(True), lambda: _bypassed_vjp(False),
+                                        raises=solve.InvalidState)),
     "tensor_engine.solve:path_change": guards(_path_change, (), [
         ([("_sweep", _swept("unsettled"))],), ([("_sweep", _swept("issues"))],)], DerivationError),
     "tensor_engine.solve:_evaluate_returned": guards(_evaluate_returned, (False, (), False), [
