@@ -111,6 +111,10 @@ def _selected(optimizer: Optimizer, param, geometry: ParamGeometry) -> tuple[Opt
 
 DECAY_MOTION = item("nonzero decoupled decay", True)
 NO_DECAY_MOTION = item("nonzero decoupled decay", False)
+COUPLED_L2 = item("coupled l2", True)
+# The existing contract records the base lambda, not a separate motion flag. Compare its canonical items
+# (None or any numeric zero in _PLAIN, including signed zero) without parsing contract text.
+_NO_L2_MOTION = frozenset(item("coupled l2 decay", v) for v in (None, False, 0, 0.0, -0.0, Fraction(0)))
 
 
 def require_motion(name: str, update: tuple[str, ...], group: dict) -> None:
@@ -121,6 +125,9 @@ def require_motion(name: str, update: tuple[str, ...], group: dict) -> None:
         raise ValueError(f"{name}: onset requires no decay; check base_weight_decay")
     if DECAY_MOTION in update and not (group["weight_decay"] > 0 and not group.get("gradient_coupled_l2")):
         raise ValueError(f"{name}: onset requires a nonzero decoupled decay step; check base_lr and base_weight_decay")
+    if COUPLED_L2 in update and _NO_L2_MOTION.isdisjoint(update):
+        if not (group.get("gradient_coupled_l2") and group["weight_decay"] > 0):
+            raise ValueError(f"{name}: onset requires positive weight decay coupled into the gradient")
 
 
 def update_contract(optimizer: Optimizer, param, geometry: ParamGeometry) -> Contract:

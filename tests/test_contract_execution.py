@@ -382,22 +382,29 @@ def test_module_conformance_respects_stock_decay(decay, monkeypatch):
         assert "contract" in result.unchecked["width"]["decay", name]
 
 
-def test_coupled_motion_requires_effective_decay_even_with_the_declared_base():
-    """Dropping the coefficient keeps the contract and the declared base lambda but renders no decay."""
+def _coupled_groups(declared, **rule_edits):
     from tensor_engine.torch_bridge import param_groups as render
 
-    desc = Chain(ADAM.transform, gradient_coupled_l2=True, coupled_decay=.1)
+    desc = Chain(ADAM.transform, gradient_coupled_l2=True, coupled_decay=declared)
     graph = M.mlp(biases=False)
     rule = parameterize(derive_for(graph, desc), desc, training=_l2_training())["W_h1"]
+    return render({"W_h1": torch.nn.Parameter(torch.ones(4, 4))}, {"W_h1": dataclasses.replace(rule, **rule_edits)},
+                  {"width": 1, "batch": 1, "tokens": 1}, .1, 1e-8, optimizer=desc, graph=graph,
+                  base_betas=(.9, .99), base_weight_decay=declared)
 
-    def groups(r):
-        return render({"W_h1": torch.nn.Parameter(torch.ones(4, 4))}, {"W_h1": r},
-                      {"width": 1, "batch": 1, "tokens": 1}, .1, 1e-8, optimizer=desc, graph=graph,
-                      base_betas=(.9, .99), base_weight_decay=.1)
 
-    assert groups(rule)[0]["weight_decay"] > 0
+def test_coupled_motion_requires_effective_decay_even_with_the_declared_base():
+    """Dropping the coefficient keeps the contract and the declared base lambda but renders no decay."""
+    assert _coupled_groups(.1)[0]["weight_decay"] > 0
     with pytest.raises(ValueError, match="onset requires"):
-        groups(dataclasses.replace(rule, weight_decay=None))
+        _coupled_groups(.1, weight_decay=None)
+
+
+@pytest.mark.parametrize("declared", [None, 0, -0.0])
+def test_coupling_without_positive_lambda_does_not_require_motion(declared):
+    live = EngineOptimizer(_coupled_groups(declared))
+    live.load_state_dict(live.state_dict())
+    assert live.param_groups[0]["weight_decay"] == 0
 
 
 def test_module_conformance_probes_only_the_class_with_unconstrained_decay(monkeypatch):

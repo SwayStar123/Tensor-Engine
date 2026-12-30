@@ -94,8 +94,8 @@ def _decay_motion(base_weight_decay, declared=True, lr=.1, *, stock=True):
                         base_eps=1e-8, base_weight_decay=base_weight_decay, base_betas=(0.9, 0.99))
 
 
-def _execute_motion(resume, **edit):
-    groups = _decay_motion(None, False, stock=False)
+def _execute_motion(resume, *, coupled=False, **edit):
+    groups = _coupled(.01) if coupled else _decay_motion(None, False, stock=False)
     if resume:
         opt = EngineOptimizer(groups)
         state = opt.state_dict()
@@ -291,7 +291,10 @@ PLANTS = {
         Plant(fault=lambda: _decay_motion(None), clean=lambda: _decay_motion(.1), raises=ValueError),
         Plant(fault=lambda: _execute_motion(False, weight_decay=.1), clean=lambda: _execute_motion(False),
               raises=ValueError),
-        Plant(fault=lambda: _execute_motion(True, lr=0.), clean=lambda: _execute_motion(True), raises=ValueError)),
+        Plant(fault=lambda: _execute_motion(True, lr=0.), clean=lambda: _execute_motion(True), raises=ValueError),
+        *(Plant(fault=lambda resume=resume: _execute_motion(resume, coupled=True, weight_decay=0.),
+                clean=lambda resume=resume: _execute_motion(resume, coupled=True), raises=ValueError)
+          for resume in (False, True))),
     "tensor_engine.torch_bridge:param_groups": (
         Plant(fault=lambda: _coupled(0.02), clean=lambda: _coupled(0.01), raises=ValueError),
         Plant(fault=_mixed, clean=_generated, raises=UnsupportedMeasurementError),
