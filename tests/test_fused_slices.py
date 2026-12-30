@@ -1035,12 +1035,13 @@ def test_a_spanned_steps_shares_follow_the_largest_blocks_spectrum(step, ranks, 
 # SGD executes the derived per-slice gradient shift on the module; Adam's eps far above the gradients', sized at the
 # hidden slice, damps neither (the rule end). Muon's bracket ends are read on the executed step
 # (`test_a_spanned_steps_shares_follow_the_largest_blocks_spectrum`)
-@pytest.mark.parametrize("optimizer, base_eps, end", [(SGD, BASE_EPS, "ratio"), (ADAM, 10.0, "fill")],
-                         ids=["sgd", "adam"])
-def test_slices_move_at_their_realised_steps(float64, optimizer, base_eps, end):
+@pytest.mark.parametrize("optimizer, base_eps, end, probed", [(SGD, BASE_EPS, "ratio", "update"),
+                                                                       (ADAM, 10.0, "fill", "own")], ids=["sgd", "adam"])
+def test_slices_move_at_their_realised_steps(float64, optimizer, base_eps, end, probed):
     """Measured on the module: the hidden slice's delta moves by the rule times its gradient ratio (SGD: derived) or at
     the rule (Adam); the other end lies outside the band. Only that row is measured (`module_conformance`'s ``rows``),
-    equal to the full conformance's row at one seed set."""
+    equal to the full conformance's rows at one seed set, with a parameter row that keeps the class probes or
+    the gradient signals (own: the probes, update: the signals) beside it."""
     traced, d, (a, z) = pooled(optimizer)
     rendered = parameterize(d, optimizer)
     assert not any(rule.refused for rule in rendered.values())
@@ -1054,12 +1055,15 @@ def test_slices_move_at_their_realised_steps(float64, optimizer, base_eps, end):
     assert mean.within(expected), (mean, expected)
     assert mean.rejects(other, at=expected), (mean, other)
     (axis,) = traced.build_axes
+    rows = [row, (probed, "fused.weight")]
     full, narrowed = ([c for c in module_conformance(Pooled, features(), traced, d, _unrefused(rendered), optimizer,
                                                      RATIOS, seeds=2, base_eps=base_eps, **only)[axis]
-                       if (c.quantity, c.name) == row] for only in ({}, {"rows": [row]}))
-    assert narrowed == full != []
+                       if (c.quantity, c.name) in rows] for only in ({}, {"rows": rows}))
+    assert narrowed == full and {(c.quantity, c.name) for c in full} == set(rows)
     with pytest.raises(ValueError, match="not measurable"):
         module_conformance(Pooled, features(), traced, d, _unrefused(rendered), optimizer, RATIOS, rows=[("delta", "x")])
+    with pytest.raises(ValueError, match="empty selection"):
+        module_conformance(Pooled, features(), traced, d, _unrefused(rendered), optimizer, RATIOS, rows=[])
 
 
 def stated_sets(d) -> dict[str, bool]:

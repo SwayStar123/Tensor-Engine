@@ -3458,8 +3458,8 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     under the loss boundary's declared objective (`_HeldObjective`, ``data_law`` its targets'): (`measure`'s data and
     `Executed` with no null check, the rows left unchecked, the signal and the unread rows (`_unverified_rows`, an open
     coefficient's `_rows_reached`)), and the null blocks' residues (`_live_blocks`); a gradient row at the layer its
-    init reading selects (`earliest_on`). ``keep``: the rows kept (None: all); the class probes serve only the "own"
-    rows, the gradient signals only the rows a residue gradient drops ("param", "own", "update")."""
+    init reading selects (`earliest_on`). ``keep``: the rows kept (None: all); the class probes serve only "own" rows, the
+    gradient signals only "param", "own" and "update" rows."""
     if traced.objective_reduction is not None:
         raise UnsupportedMeasurementError("the module returns its objective, a reduction over the batch: module "
                                           "conformance reads per-example values, return them")
@@ -4366,8 +4366,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     from ``first_seed``. ``seq_len``: a unit gauge's (`Traced.apply_multipliers`). The gradients are measured
     before any step, so they are compared with the derivation's init reading (`gradient_reading`). ``axes``: the
     traced axes measured (default: all). ``rows``: only these (quantity, name) rows of `expected_quantities` are
-    measured and checked (default: all), the class probes and gradient signals that serve only other rows skipped
-    (so their findings are not reported). The gradients and updates read the declared objective (`_HeldObjective`;
+    measured and checked (default: all, not an empty selection; the damped rows are not measured under it), the
+    probes and signals serving only other rows skipped (their findings are not reported). The gradients and updates read the declared objective (`_HeldObjective`;
     ``data_law``: a squared error's targets). ``level``: the gate's, which the own rows' `FIRST_STEP_ALIGNMENT` verdicts
     read (`aligned_rows`; default: this call's tests' share, `ModuleConformance.level`). ``past``: where the axis's
     sweep crosses a located meeting its rows read or an open lr's (`_past_sweep`), also measure it at ``ratios`` carried
@@ -4388,6 +4388,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         raise ValueError("the trace has no scaling axes")
     if not expected_quantities(derivation.graph):
         raise ValueError("module conformance: the derivation has no quantity to measure")
+    if rows is not None and not rows:
+        raise ValueError("rows: an empty selection")
     if rows is not None and (unknown := set(rows) - expected_quantities(derivation.graph, first_step=steps == 1)):
         raise ValueError(f"rows {sorted(unknown)}: not measurable quantities of this derivation (`expected_quantities`)")
     if measured_axes is not None and (not measured_axes or set(measured_axes) - set(axes)):
@@ -4427,9 +4429,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     result.loss = _loss_read(derivation.graph, derivation.graph.return_inputs[0])
     # the eps checks' reading: `_module_measure` records the gradients before any step, whatever ``steps``
     compared = gradient_reading(derivation, derivation.assumptions.gradient_scale, True)[0].params
-    # the eps rows no selected row asked for: `_checks` holds the damped rows to `eps_params`
-    left_out = frozenset() if rows is None else frozenset(
-        ("damped", name) for name in eps_params(derivation, optimizer) if ("damped", name) not in rows)
+    # `_checks` holds the damped rows to `eps_params`: under ``rows`` none is measured
+    left_out = frozenset() if rows is None else frozenset(("damped", name) for name in eps_params(derivation, optimizer))
     for axis in axes if measured_axes is None else measured_axes:
         base_size = traced.bases[axis]
         executed_ratios = tuple(size / base_size for size in executed_sizes[axis])
