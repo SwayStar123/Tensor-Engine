@@ -3,41 +3,51 @@ from ..physical_layout import factors, fixed_extent
 from . import contractions, pointwise, structure, term
 
 
-def key_slots(x):
-    return tuple(k for k, axis in enumerate(term.placement(x) or ())
-                 if isinstance(axis, term.Label) and axis.sort == term.KEY)
+def _pair_axes(op, defn):
+    """A full pair can be used coordinatewise or contracted over all keys. No selected extent is inferred."""
+    from .program import require
+    bound = {}
+    for i, x in enumerate(op.inputs):
+        slots = tuple(k for k, axis in enumerate(term.placement(x) or ())
+                      if isinstance(axis, term.Label) and axis.sort == term.KEY)
+        if slots:
+            bound[i] = slots
+    if not bound:
+        return ()
+    if defn is None:
+        require(False, term.Input((), next(iter(bound))), "a labelled use of the bound pair axes")
+    out = defn.out
+    if len(bound) == len(op.inputs) and pointwise.same_coordinates(out, layout=True):
+        # Use the established key slots, even if a local kernel calls a key a position.
+        keys = next(iter(bound.values()))
+        for i, slots in bound.items():
+            source = op.inputs[i]
+            placed = term.bind_axes(term.placement(source), source.dims, term.features(source.dims))
+            require(keys == slots and len(out.labels) == len(placed) and all(
+                lab != term.UNPLACED and (lab.sort == slot.sort or slot.sort == term.KEY and lab.sort == term.POSITION)
+                for lab, slot in zip(out.labels, placed)), out, "consistent physical roles for bound pair axes")
+        return keys
+    action = contractions.pairs(defn).weights
+    require(action, out, "a full pair layout or an extent and adjoint law for this coordinate map")
+    weights, values = action
+    v = op.inputs[values]
+    require(bound.keys() == {weights} and v.physical_layout == ("batch", op.counts.seq, *v.dims), out,
+            "full sequence values for the key contraction")
+    return ()
 
 
 def result_placement(op, defn, *, bind_keys=False):
     """The axes known even when their extents are not, for the next operation to bind."""
-    from .program import require
-    bound = {i: slots for i, x in enumerate(op.inputs) if (slots := key_slots(x))}
+    retained = _pair_axes(op, defn)
     if defn is None or any(l == term.UNPLACED or l.sort == term.STORAGE for l in defn.out.labels):
-        if bound:
-            witness = defn.out if defn is not None else term.Input((), next(iter(bound)))
-            require(False, witness, "a placement for every bound pair axis")
         return None
-    # A local term may name an incoming key as a position. Follow its occurrence, not that local sort.
-    carried = set()
-    if bound:
-        for port in term.walk(defn.out):
-            if isinstance(port, term.Input) and port.index in bound:
-                source = op.inputs[port.index]
-                placed = term.bind_axes(term.placement(source), source.dims, term.features(source.dims))
-                require(len(port.labels) == len(placed) and all(
-                    lab.sort == slot.sort or slot.sort == term.KEY and lab.sort == term.POSITION
-                    for lab, slot in zip(port.labels, placed)), port, "consistent physical roles for bound pair axes")
-                carried.update(port.labels[k] for k in bound[port.index])
-        require(any(l in carried or l.sort == term.KEY for l in defn.out.labels)
-                or bound.keys() <= set(contractions.pairs(defn).weights), defn.out,
-                "a retained key coordinate or a key contraction")
     axes = []
     for i, lab in enumerate(defn.out.labels):
         if lab.sort == term.BATCH:
             axes.append("batch")
         elif lab.sort == term.FEATURE:
             axes.append(("mul", *(l.dim for l in lab.packed)) if lab.packed else lab.dim)
-        elif lab in carried or lab.sort == term.KEY and (bind_keys or bound):
+        elif i in retained or bind_keys and lab.sort == term.KEY:
             # Preserve a bound role through subsequent labelled operations, never its scale or extent.
             axes.append(term.Label(lab.name, term.KEY))
         else:

@@ -31,6 +31,8 @@ def _axis(a, b):
 
 
 def placed(x, t, position=term.P):
+    if not core.available() and any(l.sort == term.KEY for l in t.labels):
+        return False
     layout = term.placement(x)
     if layout is None or len(layout) != len(t.labels):
         return False

@@ -107,24 +107,8 @@ def inputs(op) -> tuple[term.Term, ...]:
         raise DerivationError(f"{op.output.name}: the axes of operand {unknown} are unknown (no recorded layout, and "
                               f"its rank is not the op's), so the broadcast between them is not derived")
     lacking = [set(range(n)) for n in gone]
-    singles = [{k for k, lab in enumerate(placed) if k not in gone
-                and lab.sort in (term.BATCH, term.POSITION, term.KEY) and _singleton(t, k - len(gone))} | gone
-               for t, gone in zip(op.inputs, lacking)]
-    # A key slot is not evidence that two position selections have the same extent.
-    from .layout import key_slots
-    keys = [key_slots(t) for t in op.inputs]
-    if any(keys) and any(t is not x for t in op.inputs):
-        from .program import require
-        port = term.Input(placed, 0)
-        layouts = [t.physical_layout for t in op.inputs]
-        require(all(positions == keys[0] for positions in keys)
-                and all(shape is not None and len(shape) == len(placed) for shape in layouts),
-                port, "matching physical pair axes")
-        for k, sizes in enumerate(zip(*layouts, strict=True)):
-            # Drop checks the recorded singleton at execution. Do not guess other broadcast multiplicities.
-            peers = [n for n, axes in zip(sizes, singles) if k not in keys[0] or k not in axes]
-            require(None not in peers and all(n == peers[0] for n in peers), port,
-                    "equal pair extents or an established singleton key broadcast")
+    singles = [{k for k, lab in enumerate(placed) if k not in gone and lab.sort in (term.BATCH, term.POSITION)
+                and _singleton(t, k - len(gone))} | gone for t, gone in zip(op.inputs, lacking)]
     common = set.intersection(*singles)
     copies = set.union(*singles) - common
     labels = tuple(replace(lab, count=_peer(op, k)) if k in copies else lab

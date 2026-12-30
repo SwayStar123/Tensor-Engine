@@ -46,8 +46,10 @@ def test_pair_contraction_binds_only_shared_trailing_features():
         torch.testing.assert_close(torch.autograd.grad(result, xs, seed), torch.autograd.grad(reference, xs, seed))
 
 
-def test_singleton_key_cannot_borrow_the_full_pair_layout():
-    from tensor_engine.graph import Reduction
+def test_only_full_key_rows_supply_the_softmax_count():
+    from types import SimpleNamespace
+    import torch
+    from tensor_engine.primitives import of
 
     g = Graph(seq=Mono.of(length=1))
     h, d = g.dim("heads", base_size=2), g.dim("d", base_size=4)
@@ -56,34 +58,18 @@ def test_singleton_key_cannot_borrow_the_full_pair_layout():
     q, k = (t.Input((t.B, axis, *t.features((h, d))), slot) for slot, axis in enumerate((t.P, key)))
     scores = t.Defn(t.ein((t.B, t.P, key, t.feature(h)), q, k))
     s = g.define(scores, xs, "s")
-    r = g.define(scores, xs, "r")
-    weights = t.Input(scores.out.labels, 0)
-    total = t.Defn(t.ein(q.labels, weights, k))
-    heads = Reduction((h,), axes=(3,), rank=4)
-    full = g.norm(s, "full", gain=False, over=heads)
-    for j, cut in enumerate((slice(0, 1), slice(-1, None))):
-        sliced = g.slice(r, r.dims, f"slice{j}", position_index=(2, cut))
-        mapped = g.act(sliced, "tanh", f"mapped{j}")
-        single = g.norm(sliced, f"single{j}", gain=False, over=heads)
-        for i, operands in enumerate(((s, mapped), (mapped, s), (full, single), (single, full))):
-            with pytest.raises(DerivationError, match="matching physical pair axes"):
-                g.add(*operands, f"unproved{j}_{i}")
-        with pytest.raises(DerivationError, match="verified sequence position"):
-            g.define(total, [mapped, xs[1]], "incomplete")
-        # A local declaration of batch at slot zero cannot override a permuted key.
-        moved = g.reshape(sliced, sliced.dims, f"moved{j}", order=(2, 1, 0, 3))
-        with pytest.raises(DerivationError, match="consistent physical roles"):
-            g.norm(moved, f"wrong_batch{j}", gain=False, over=heads)
-        # A non-trailing feature leaves the final selection without a labelled map.
-        extra = g.slice(sliced, sliced.dims, f"insert{j}", position_index=(1, None))
-        permuted = g.reshape(extra, extra.dims, f"perm{j}", order=(0, 2, 3, 4, 1))
-        with pytest.raises(DerivationError, match="placement for every bound pair axis"):
-            g.slice(permuted, permuted.dims, f"drop{j}", position_index=(4, 0))
-        with pytest.raises(ValueError, match="no verified physical layout"):
-            g.feature_reduce(sliced, h, (), "reduce", "sum", (3,), False)
-    all_keys = g.slice(s, s.dims, "all_keys", position_index=(2, slice(None)))
-    with pytest.raises(ValueError, match="without a verified physical layout"):
-        g.scan(all_keys, "prefix", "sum", 2)
+    mapped = g.act(s, "tanh", "mapped")
+    for j, cut in enumerate((slice(0, 1), slice(-1, None), slice(0, 2), slice(-2, None))):
+        with pytest.raises(DerivationError, match="full pair layout"):
+            g.slice(mapped, mapped.dims, f"slice{j}", position_index=(2, cut))
+    with pytest.raises(DerivationError, match="full pair layout"):
+        g.reshape(s, s.dims, "permuted", order=(2, 1, 0, 3))
+    weights = t.softmax(t.Input(scores.out.labels, 0), key)
+    op = g.define(t.Defn(weights), [mapped], "weights").producer
+    ctx = SimpleNamespace(regime=lambda *args: None, require_le=lambda *args: None)
+    assert of(op).forward(op, [Mono()], None, ctx) == [-g.counts.seq]
+    logits = torch.zeros(1, 4, 4, 2)
+    torch.testing.assert_close(of(op).run(op, [logits], None, None), torch.full_like(logits, .25))
 
 
 def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):

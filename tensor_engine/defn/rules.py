@@ -555,11 +555,11 @@ def _peer_source(t):
         require(axis.count is not None, t, "a bound extent for the peer broadcast")
         match t.args:
             case (term.Move(ix=term.Drop(axis=slot), args=(source,)) as dropped,) if (
-                    slot.extent == 1 and slot.sort == axis.sort and slot.sort in (term.BATCH, term.POSITION, term.KEY)
+                    slot.extent == 1 and slot.sort == axis.sort and slot.sort in (term.BATCH, term.POSITION)
                     and axis in t.labels and dropped.labels == tuple(l for l in t.labels if l != axis)
                     and source.labels == tuple(slot if l == axis else l for l in t.labels)):
                 t = source
-            case (source,) if (axis.sort in (term.BATCH, term.POSITION, term.KEY)
+            case (source,) if (axis.sort in (term.BATCH, term.POSITION)
                                and t.labels == (axis, *source.labels) and axis not in source.labels):
                 # A missing leading axis broadcasts without dropping a singleton first.
                 t = source
