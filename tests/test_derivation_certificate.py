@@ -1258,7 +1258,7 @@ def _shared_bias(uses=Mono()):
 def test_a_use_count_grows_only_as_its_ops_width_label():
     """A parameter read once per width coordinate is used as often as that label is large: its count is wired as its
     op's product of factors, each fixed or one of the op's width labels (`Netsor.countFault`), and the program
-    certifies. Each nearest respelling refuses: an unrelated dimension at the same rate, another op, a dimension
+    certifies. Each nearest respelling refuses: an unrelated dimension at the same rate, no such op, a dimension
     counted twice, a product without its op."""
     _, (e,) = certificate.emit(lambda: derive_for(_shared_bias(), ADAM))
     lines = e.text.splitlines()
@@ -1271,10 +1271,10 @@ def test_a_use_count_grows_only_as_its_ops_width_label():
         unavailable, = certificate.check([e])
     assert not unavailable.limit and certificate.UNAVAILABLE in unavailable.verdicts.values()
 
-    read = next(line.split()[1] for line in lines if line.startswith("op ") and " out=read " in line)
+    ops = sum(line.startswith("op ") for line in lines)
     product, dim = factors.groups()
     for respelt, why in ((product.replace("*feature~", "*hidden~"), "shared uses factor hidden grows at rate 1"),
-                         (re.sub(r"@\d+", f"@{read}", product), "shared uses factor feature grows at rate 1"),
+                         (re.sub(r"@\d+", f"@{ops}", product), "shared uses factor feature grows at rate 1"),
                          (f"{product}*{dim}", "shared uses: a dimension counted twice"),
                          (product.split("*", 1)[1], "shared uses: unknown size")):
         changed = [line.replace(product, respelt) if line == count else line for line in lines]
@@ -1290,15 +1290,15 @@ def test_a_use_count_factor_outside_the_width_labels_refuses(extra):
 
 
 @needs_core
-def test_width_count_of_a_shared_gain_is_not_an_independent_vector_draw():
-    """Heads can be counted on a renamed ray; their gain still needs a summed leaf cotangent."""
+def test_a_per_head_gain_past_its_count_refuses_at_the_separately_read_head_digits():
+    """Past its use count, a per-head norm (a fixed gain read once per head) still marks nothing: the head digit it
+    reduces over has no law separately from the heads packed with it."""
     g = Graph()
-    d = g.dim("lane", base_size=3)
-    w = g.dim("bank", copies=1, base_size=2)
-    x = g.linear(g.input("x", g.dim("in")), (w, d), "project")
-    h = g.norm(x, "shared", over=(d,), gain_dims=(d,))
-    g.loss(g.linear(h, g.dim("out"), "read"), CROSS_ENTROPY)
-    _rejected_program(g.along({"copies": 1}), "width-summed parameter")
+    d, heads, head = g.dim("d", width=1, base_size=8), g.dim("heads", width=1, base_size=2), g.dim("head", base_size=4)
+    q = g.linear(g.linear(g.input("x", g.dim("in")), d, "embed"), (heads, head), "W_q")
+    h = g.norm(q, "q_norm", over=(head,), gain_dims=(head,))
+    g.loss(g.linear(g.linear(g.reshape(h, (d,), "merge"), d, "W_o"), g.dim("out"), "read"), CROSS_ENTROPY)
+    _rejected_program(g, "q_norm: input W_q needs a law for separately observed fixed digits")
 
 
 @needs_core
