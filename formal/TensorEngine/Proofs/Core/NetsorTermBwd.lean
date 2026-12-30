@@ -1250,8 +1250,8 @@ theorem send_co_band (S : Setup c p y g t n D) {cs : Array Cls}
         rw [hdy _ hd i, hfa.2.2 _ hc i, hk0, ha0]
         simp only [Rat.cast_zero, sub_zero, add_zero, Real.rpow_zero, one_mul, Array.getD_eq_getD_getElem?,
           Array.getElem?_zipWith, Array.getElem?_eq_getElem hc, Array.getElem?_eq_getElem hd,
-          Option.getD_some, point_eq hb, Prog.ev_vjp, Kernel.vjp, Fn.partial,
-          mul_assoc]
+          Option.getD_some, point_eq hb, Fn.partial, mul_assoc]
+        rfl
       · refuse h
     · refuse h
   all_goals rename_i hfm hcls

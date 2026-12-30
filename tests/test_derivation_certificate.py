@@ -1026,22 +1026,28 @@ def test_internal_moments_preserve_the_square_layer_mark(kernels, kwargs):
 
 
 @needs_core
-def test_the_executed_shape_supplies_a_finite_moment_but_a_growth_rate_alone_does_not():
+def test_an_executed_extent_counts_an_undeclared_internal_moment_but_never_overrides_a_declared_one():
+    """`certificate.emit(shape=...)` binds the run's extents (`ve`): they count a fixed fan-out with no declared base
+    size; a run executing a declared fan-out at another size is refused."""
     from tensor_engine.torch_model import Shape
 
-    g = _moment_net(count=None)
-    shape = Shape({"d": 8, "alphabet": 4, "k": 3, "classes": 2}, {"width": 2}, {})
-    _, (unbound,) = certificate.emit(lambda: derive_for(g, ADAM))
+    def width_solve(g, shape=None):
+        d, emitted = certificate.emit(lambda: derive_for(g, ADAM), shape=shape)
+        e, = (e for e in emitted if "axis width" in e.text.splitlines())
+        return d, e
+
+    sizes = {"d": 8, "alphabet": 4, "k": 3, "classes": 2}
+    _, unbound = width_solve(_moment_net(count=None))
     _limit_refusal(certificate.check([unbound])[0], "fixed fan-out")
-    d, (bound,) = certificate.emit(lambda: derive_for(g, ADAM), shape=shape)
+    d, bound = width_solve(_moment_net(count=None), Shape(sizes, {"width": 2}, {}))
     _check_unavailable(bound)
     report, = certificate.check([bound])
     assert report.limit["forward"] == (("square",), None, "")
     assert d.scales["square"].sigma.get("width") == Fraction(-1, 2)
     assert _verdict(report, "sigma[square]") == "certified"
-    # Shape is evidence about the execution, not a way to override an exact declaration.
-    _, (bad,) = certificate.emit(lambda: derive_for(_moment_net(count=2), ADAM), shape=shape)
-    _limit_refusal(certificate.check([bad])[0], "extent")
+    # k: base 3, growing on another axis, executed at 6.
+    _, moved = width_solve(_moment_net(variable=True), Shape(sizes, {"width": 2, "experts": 2}, {}))
+    _limit_refusal(certificate.check([moved])[0], "fixed fan-out")
 
 
 @needs_core
