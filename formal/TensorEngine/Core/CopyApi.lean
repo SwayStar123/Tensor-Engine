@@ -9,6 +9,7 @@ def slice : Parser Slice := do
   match ← token with
   | "p" => return .port (← nat) (← flag)
   | "t" => return .table (← ids)
+  | "g" => return .gather (← ids) (← nat)
   | "a" => return .apply (← ids)
   | "j" => return .join (← ids) (← ids)
   | "m" => return .transport (← nat) (← nat) (← nat) (← flag)
@@ -39,6 +40,7 @@ def run : Parser String := do
       pure (" ".intercalate (outs.map fun k =>
         let ss := read st k
         " ".intercalate ((ss.length :: ss).map toString)))
+    | "covered" => pure (toString (covered (← ids) (← ids)))
     | "anchor" => do
       let ns ← repeatP pull (← nat)
       pure (toString (anchor ns (← nat) (← nat)))

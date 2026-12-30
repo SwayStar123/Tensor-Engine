@@ -71,3 +71,30 @@ def test_gather_along_positions(ids, live):
     centred = nn.LayerNorm(3, elementwise_affine=False)(data[:, ids].transpose(1, 2))
     assert bool(centred.count_nonzero()) == live
     assert onset(graph, strict=False).update == {"head": 1 if live else None}
+
+
+def test_affine_centre_delays_the_head_but_not_its_bias():
+    class Affine(Read):
+        def __init__(self, n):
+            super().__init__(n, _expand, int, None)
+            self.norm = nn.LayerNorm(n)
+
+    model = Affine(8)
+    model(*_example(model)).sum().backward()
+    assert {k for k, p in model.named_parameters() if p.grad.count_nonzero()} == {"norm.bias"}
+    graph = trace(Affine, _example, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY).graph
+    result = onset(graph, strict=False)
+    assert result.update == {"head.weight": 2, "norm.bias": 1, "norm.weight": None}
+
+
+def test_copy_needs_a_defined_divisor():
+    from tensor_engine.errors import DerivationError
+
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", g.dim("one", base_size=1), encoding=DENSE)
+    copies = g.expand(x, (d,), "copies", new=())
+    g.loss(g.norm(copies, "centre", gain=False, kind="layer", eps=0.0))
+    assert torch.nn.functional.layer_norm(torch.ones(4), (4,), eps=0).isnan().all()
+    with pytest.raises(DerivationError, match="centre.*whether it is zero"):
+        onset(g)

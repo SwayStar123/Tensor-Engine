@@ -6,6 +6,7 @@ namespace TensorEngine.Core.Copy
 inductive Slice
   | port (source : Nat) (shared : Bool)
   | table (rows : List Nat)
+  | gather (indices : List Nat) (arg : Nat)
   | apply (args : List Nat)
   | join (parts args : List Nat)
   | transport (weight target source : Nat) (fixedSum : Bool)
@@ -13,9 +14,13 @@ inductive Slice
 
 def uniform (xs : List Nat) := xs.all (· == xs.headD 0)
 
+/-- All axes of a shift fibre are copies. An empty axis declaration gives no information. -/
+def covered (axes copies : List Nat) := !axes.isEmpty && axes.all copies.contains
+
 def support (get : Nat → List Nat) : Slice → List Nat
   | .port s shared => if shared then [] else [s]
   | .table rows => if uniform rows then [] else [0]
+  | .gather ids a => if uniform ids then [] else get a
   | .apply args => (args.flatMap get).eraseDups
   | .join parts args => if uniform parts then (args.flatMap get).eraseDups else [0]
   | .transport w t s fixed =>

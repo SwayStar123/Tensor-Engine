@@ -32,6 +32,8 @@ def Shared (v : Nat → Nat → A) (k : Nat) (args : List Nat) :=
 def Law (v : Nat → Nat → A) (fixed : Nat → Prop) (k : Nat) : Slice → Prop
   | .port s shared => shared = true ∨ fixed s → Constant (v k)
   | .table rows => Same rows → Constant (v k)
+  | .gather ids a => ∃ (resolve index : Nat → Nat), (∀ i, index i ∈ ids) ∧
+      ∀ i, v k i = v a (resolve (index i))
   | .apply args => Constant (v k) ∨ Shared v k args
   | .join parts args => Same parts → Constant (v k) ∨ Shared v k args
   | .transport w t s exactSum =>
@@ -69,6 +71,14 @@ private theorem local_sound {st : Array (List Nat)} {n : Slice}
     split at ok
     · exact law (same ‹_›)
     · exact (bad (ok 0 (by simp))).elim
+  | gather ids a =>
+    obtain ⟨resolve, index, mem, val⟩ := law
+    intro i j
+    rw [val, val]
+    simp only [support] at ok
+    split at ok
+    · rw [same ‹_› _ (mem i) _ (mem j)]
+    · exact h a ok _ _
   | apply args => exact map args law ok
   | join parts args =>
     simp only [support] at ok
@@ -111,6 +121,33 @@ theorem support_sound {ns : List Slice} (run : Execution v fixed ns) (bad : ¬fi
       simpa [read] using ok
     · apply ih
       simpa [read, Array.getElem?_push, eq] using ok
+
+/-- Equal slices on each axis imply equality on their product, by changing one coordinate at a time. -/
+private theorem fibre {x : (Nat → Nat) → A} {axes : List Nat}
+    (each : ∀ i ∈ axes, ∀ p q, (∀ j, j ≠ i → p j = q j) → x p = x q)
+    (p q : Nat → Nat) (agree : ∀ j, j ∉ axes → p j = q j) : x p = x q := by
+  induction axes generalizing p with
+  | nil => exact congrArg x (funext fun j => agree j (by simp))
+  | cons i axes ih =>
+    let r := fun j => if j = i then q j else p j
+    refine (each i (by simp) p r (fun j hj => by simp [r, hj])).trans ?_
+    apply ih (fun j hj => each j (by simp [hj]))
+    intro j hj
+    by_cases h : j = i
+    · simp [r, h]
+    · simpa [r, h] using agree j (by simp [hj, h])
+
+/-- The index map's centring contract is invariance under arbitrary shifts constant on each
+    reduction fibre. For a covered operand, evaluate at zero with all other operands fixed.
+    Coordinates can be extended to Nat by clamping on each nonempty axis. -/
+theorem covered_sound {R B : Type} [AddZeroClass R] {axes copies : List Nat}
+    (x : (Nat → Nat) → R) (F : ((Nat → Nat) → R) → B)
+    (shift : ∀ u d, (∀ p q, (∀ j, j ∉ axes → p j = q j) → d p = d q) → F (u + d) = F u)
+    (slices : ∀ i ∈ copies, ∀ p q, (∀ j, j ≠ i → p j = q j) → x p = x q)
+    (ok : covered axes copies) : F x = F 0 ∧ ∀ u, F (u + x) = F u := by
+  simp only [covered, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem] at ok
+  have all := fun u => shift u x (fibre fun i hi => slices i (ok.2 i hi))
+  exact ⟨by simpa using all 0, all⟩
 
 /-- A simultaneous permutation acts on the entire evaluation state (including
     inputs and storage). A kernel step appends one value to this state. Its

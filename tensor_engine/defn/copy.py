@@ -75,6 +75,19 @@ def _reply(wire):
 
 
 @dependent
+def slots(x, labels):
+    """Logical feature slots, plus physical axes where each label binds a single axis."""
+    if any(l.sort == term.STORAGE for l in labels):
+        return {}
+    result = {l: j for j, l in enumerate(feature_labels(x, labels))}
+    placement = term.placement(x)
+    if (placement is not None and len(placement) == len(labels) and term.UNPLACED not in labels
+            and all(l.width in (None, 1) for l in labels)):
+        result.update((l, len(x.dims) + j) for j, l in enumerate(labels) if l.sort != term.FEATURE)
+    return result
+
+
+@dependent
 def support(op, out, labels, copies=(), shared=False, axis=None):
     """Source ids per requested label. A named substitution copies the corresponding input and storage axes."""
     if not core.available():
@@ -95,9 +108,9 @@ def support(op, out, labels, copies=(), shared=False, axis=None):
             return "a 0"
         if isinstance(t, term.Input):
             x = op.inputs[t.index]
-            k = feature_labels(x, t.labels).index(lab) if lab.sort == term.FEATURE else None
-            same = k is not None and (x.dims[k].extent == 1 or
-                                      (k in copies[t.index] if copies else axis is not None and _named(lab) == axis))
+            k = slots(x, t.labels).get(lab)
+            singleton = k is not None and k < len(x.dims) and x.dims[k].extent == 1
+            same = singleton or (k in copies[t.index] if copies else axis is not None and _named(lab) == axis)
             return f"p {INPUT + t.index} {int(same)}"
         if isinstance(t, term.Param):
             stored = _storage(op, t, lab)
@@ -127,6 +140,10 @@ def support(op, out, labels, copies=(), shared=False, axis=None):
                 if inserts:
                     return "?"
                 a, = t.args
+                if isinstance(ix, term.Gat) and isinstance(ix.ids, tuple) and not ix.axis.packed:
+                    ids = {}
+                    keys = _list(ids.setdefault(i, len(ids)) for i in ix.ids)
+                    return f"g {keys} {visit(a, ix.axis)}"
                 return apply((a, l) for l in src)
         if isinstance(t, term.Red) and t.first is not None:
             return apply(((t.arg, lab), (t.first, lab)))
@@ -150,6 +167,19 @@ def support(op, out, labels, copies=(), shared=False, axis=None):
     outs = _list(visit(out, l) for l in labels)
     reply = iter(_reply(f"slices {_list(nodes)} {outs}").split())
     return tuple(frozenset(int(next(reply)) for _ in range(int(next(reply)))) for _ in labels)
+
+
+def constant_slots(op, defn, copies):
+    """Copies for arbitrary parameter values, including along separately placed positions."""
+    if defn is None:
+        return frozenset()
+    axes = slots(op.output, defn.out.labels)
+    deps = support(op, defn.out, tuple(axes), tuple(copies))
+    return frozenset(k for k, s in zip(axes.values(), deps) if not s)
+
+
+def covered(axes, copies):
+    return core._truth(_reply(f"covered {_list(axes)} {_list(copies)}"))
 
 
 def flow(op, defn, copies, shared):

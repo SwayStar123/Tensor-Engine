@@ -101,6 +101,7 @@ namespace TensorEngine.Core
 #print axioms Premises.contracted_sound
 #print axioms Premises.consumed_sound
 #print axioms Copy.support_sound
+#print axioms Copy.covered_sound
 #print axioms Copy.permute_sound
 #print axioms Copy.anchor_sound
 #print axioms Copy.contrast_zero

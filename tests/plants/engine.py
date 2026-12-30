@@ -996,7 +996,18 @@ def _zeroed_draw() -> Graph:
     return g
 
 
+def _centred_copy() -> Graph:
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", g.dim("one", base_size=1), encoding="dense")
+    g.loss(g.norm(g.expand(x, (d,), "copies", new=()), "centre", gain=False, kind="layer"))
+    return g
+
+
 STRUCTURE = {
+    "tensor_engine.index_maps:centred_copies": Plant(
+        lambda: _unbuilt(zero_at_init, _centred_copy()), lambda: zero_at_init(_centred_copy()),
+        raises=DerivationError, core=True),
     "tensor_engine.onset:onset": (
         Plant(lambda: onset(_unevaluated()), lambda: onset(_unevaluated(False)), raises=DerivationError),
         Plant(lambda: onset(_moved_bias()), lambda: onset(_moved_bias(False)), raises=DerivationError)),

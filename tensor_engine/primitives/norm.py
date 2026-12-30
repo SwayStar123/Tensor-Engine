@@ -18,7 +18,7 @@ from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..tp import MOVED_TOL
 from ..defn.scalar import machine_epsilon
-from ..defn import accumulate, normalise as radial, pointwise, term
+from ..defn import accumulate, copy, normalise as radial, pointwise, term
 from ..defn import rules as exponents
 from .base import (Accumulation, backward_sum, gradient_formed, ANY, FEATURES, MAPS, NORMALISED, POSITION, SCALE,
                    Dependence, Primitive, Sums, Tail,
@@ -238,8 +238,8 @@ def _projection(x, reduction, channel, kind, name):
     y = xs = term.Input(labels, 0)
     centres = None
     if kind == "layer":
-        centres = (frozenset(reduction.executed(len(x.dims))) if reduction.axes is None
-                   else radial.copy_statistic_axes(x, reduction))
+        slots = copy.slots(x, labels)
+        centres = frozenset(slots[l] for l in over) if slots.keys() >= set(over) else frozenset()
         mean = term.red("mean", over, xs, "mean", reduction.groups)
         y = term.co("sub", xs, mean)
     if channel is not None:

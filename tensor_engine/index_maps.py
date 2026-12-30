@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from . import core, dataflow
 from .checks import Fired
+from .errors import DerivationError
 from .graph import Dim, Graph, Op, Tensor, conv_extent, exact_count
 from .physical_layout import holds_features
 
@@ -165,6 +166,20 @@ class IndexMap:
     origins: tuple[int, ...] = ()  # value operands whose live position sources the output retains
     indexed: bool = False      # parameter reached only at particular pairs
     centres: frozenset[int] | None = None    # axes of the first input along which a common shift cancels
+
+
+def centred_copies(shifts, copies) -> frozenset[Op]:
+    """Unary index maps invariant to adding their operand (Core.Copy.covered_sound). Use each
+    term's full shift contract: the row reader only keeps it for position-wise maps."""
+    from .defn import copy
+    if not core.available():
+        raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check centring on copies")
+    covered = set()
+    for op, axes in shifts.items():
+        source, = op.inputs
+        if copy.covered(axes, copies[source.name]):
+            covered.add(op)
+    return frozenset(covered)
 
 
 def lead_axes(t: Tensor, layout) -> tuple[tuple[int, ...], tuple[int, ...]]:
