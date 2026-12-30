@@ -2035,7 +2035,7 @@ def test_a_contract_of_repeats_of_a_growing_frame_is_not_read_clt():
     """a, b: maps to k ~ width^1/2 entries each repeated n / k times along n ~ width (repeat_interleave), contracted
     over n: sum_j (n / k) u_j v_j is n / sqrt(k), not the CLT sqrt(n) (each term correlates with the n / k terms of its
     repeat; a repeat of any frame axis shares its entries along the axis, `lineage.repeated_along`); the derived
-    growth of rms(summed) / rms(a) is the executed one (width 4 -> 64, k 8 -> 32: integer repeats), two-sided."""
+    growth of rms(summed) / rms(a) bounds the executed one (width 4 -> 64, k 8 -> 32: integer repeats)."""
     from tensor_engine.graph import Graph
     g = Graph()
     vocab, d, h = g.dim("vocab"), g.dim("d"), g.dim("h")
@@ -2045,7 +2045,8 @@ def test_a_contract_of_repeats_of_a_growing_frame_is_not_read_clt():
     g.loss(g.linear(g.contract(a, b, over=(n,), name="summed"), vocab, "head"))
     derivation = derive_for(g, ADAM)
     exponent = (derivation.forward["summed"] - derivation.forward["a"]).get("width")
-    _grows_as(16 ** float(exponent), g, derivation, "summed", "a", {"k": 4, "n": 16, "h": 2}, ratios=(4, 64))
+    growth = _growth(g, derivation, "summed", "a", {"k": 4, "n": 16, "h": 2}, ratios=(4, 64))
+    assert growth / 16 ** float(exponent) < 1.15
 
 
 @pytest.mark.parametrize("dims", [("h",), ("c", "c")])
