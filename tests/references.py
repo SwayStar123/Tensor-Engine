@@ -138,10 +138,9 @@ NGPT_SCALARS = {
 HYPERP_TABLE1 = {("input", "lr"): ONE, ("hidden", "lr"): ONE, ("output", "lr"): ONE}
 
 # DeepSeek V4.1-Flash (`docs/papers/deepseek_v41_flash.md`, §4, [383-386]): its Sinkhorn-balanced update (token
-# embeddings, Engram tables, the head) has no weight decay. No coefficient claim: a base weight decay of 0, an O(1)
-# base constant the engine leaves to the user (`param_groups(base_weight_decay={name: 0, ...})`), which the derived wd
-# exponent (`geometry.DEEPSEEK_V41`: embedding 1, head n) renders as 0 at every width.
-DEEPSEEK_V41_BALANCED_BASE_DECAY = {"embedding": 0, "engram": 0, "head": 0}
+# embeddings, Engram tables, the head) has no weight decay. No coefficient claim, so no record: a base weight decay of
+# 0, an O(1) base constant the engine leaves to the user (`param_groups(base_weight_decay={<param>: 0, ...})`), which
+# the derived wd exponent (`geometry.DEEPSEEK_V41`: embedding 1, head n) renders as 0 at every width.
 
 # Kimi K3 dimensions and Per-Head Muon rule (`docs/papers/kimi_k3.md:36-43`): the report gives 96 heads and width
 # 7,168; the pinned released configuration gives KDA head dimension 128. Neither states which fans the RMS multiplier reads.
@@ -284,18 +283,19 @@ for _reference in ("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EP
         ("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")]
     KNOWN_DISAGREEMENTS.update({(_reference, name, "eps"): _QK_NORM_EPS for name in ("q_norm", "k_norm")})
 
-# The engine's value at each CompleteP disagreement that is not a gauge fold (an unembedding cell agrees once the
-# multiplier is folded in) or lr * wd constant (a weight decay): pinned with the reason, so a disagreement pins both
-# sides.
 KNOWN_DISAGREEMENTS[("HYPERP_TABLE1_FIXED_RANK", "hidden", "lr")] = (
     "A differing regime, not a differing rule: a normalised sphere step's action reads its update's rank r "
     "(||dW||_op = lr ||W||_F / sqrt(r)). Table 1 holds where r grows with the fans (tokens per step >= width), where "
-    "the engine agrees; with a per-step rank R fixed below the fans (a trace's example batch) its limit reads r = R "
+    "the engine's exponent agrees (its rule there still carries the onset its base lies off); with a per-step rank "
+    "R fixed below the fans (a trace's example batch) its limit reads r = R "
     "and hidden lr n^-1/2, which holds only past width R: the rule carries that crossover (`rank_crossovers`) and "
     "`param_groups` refuses a build off it. Measured one-step dW x RMS per unit lr is flat below width R and grows "
     "n^1/2 above (findings_log 2026-12-30)."
 )
 
+# The engine's value at each CompleteP disagreement that is not a gauge fold (an unembedding cell agrees once the
+# multiplier is folded in) or lr * wd constant (a weight decay): pinned with the reason, so a disagreement pins both
+# sides.
 DISAGREEMENT_ENGINE_VALUES = {
     **{(reference, "unembed", "multiplier"): ONE for reference in ("COMPLETEP_ALPHA_HALF", "COMPLETEP_ALPHA_ONE")},
     **{(reference, name, "eps"): Mono.of(depth=depth, width=-2)

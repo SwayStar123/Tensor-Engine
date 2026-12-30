@@ -63,7 +63,7 @@ def _balanced_on(side, _param, geometry) -> bool:
 
 # V4.1-Flash (docs/papers/deepseek_v41_flash.md §4): AdamW on vectors, the Sinkhorn-balanced update on id-read tables
 # and class readouts, RMS-matched Muon on every other matrix (a stack per member). Its no-decay Balanced is a base weight
-# decay of 0, no coefficient (`tests/references.py` DEEPSEEK_V41_BALANCED_BASE_DECAY).
+# decay of 0, no coefficient (`tests/references.py`, DeepSeek V4.1 note).
 DEEPSEEK_V41 = Assignment(
     [(is_vector, ADAM, None)]
     + [(partial(_balanced_on, side), Chain(Balanced(side=side)), None) for side in ("out", "in")]

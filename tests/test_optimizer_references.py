@@ -245,3 +245,4 @@ def test_hyperp_width_lr_at_full_rank_and_past_a_fixed_rank():
     for name, base, uses in (("HYPERP_TABLE1", 8, Mono.of(width=2)), ("HYPERP_TABLE1_FIXED_RANK", 256, Mono())):
         rules = _rules(HYPERP, _rank_graph("dense", base, uses))
         _compare(name, {(role, "lr"): rules[param].lr for role, param in roles.items()}, "HYPERP_TABLE1")
+    assert rules["W"].lr == Mono.of(width="-1/2")

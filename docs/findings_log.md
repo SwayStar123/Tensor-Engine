@@ -13,9 +13,10 @@ normalised sphere step); eps where its eps moves (Shampoo). Muon, UnitRMS and Ad
 gain. A located branch the base lies off (the limit term above the trace sizes) transfers to no other build
 (`PastCrossover.base_off`). Measured (one MuonH step through `param_groups` -> `EngineOptimizer`, y = W x, R = 64,
 3 seeds): RMS(dW x) / lr 0.90-1.04 at n = 16-64 (theory 1); 1.33-1.37, 1.97-2.00, 2.83-2.86, 4.08-4.09 at
-n = 128-1024 (theory sqrt(n / R): 1.41, 2, 2.83, 4). HyperP's Table 1 (no width factor) is the full-rank side:
-`HYPERP_TABLE1`, the fixed-rank side a known disagreement. Open: a real run's R (tokens per step >> width) puts it on
-the full-rank side, which a trace at a small example batch does not read.
+n = 128-1024 (theory sqrt(n / R): 1.41, 2, 2.83, 4). HyperP's Table 1 (no width factor) is the full-rank side's
+exponent (`HYPERP_TABLE1`; its rule still carries the onset its base lies off), the fixed-rank side a known
+disagreement. Open: a real run's R (tokens per step >> width) puts it on the full-rank side, which a trace at a small
+example batch does not read.
 
 ## 2026-12-28 — tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width
 
