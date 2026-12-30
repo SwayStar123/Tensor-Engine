@@ -2531,7 +2531,7 @@ def test_scalar_charts_and_step_leaves_are_not_tp_series(kind):
 VALUE_CHECKED = {
     "pointwise": "test_scalar_charts_and_step_leaves_are_not_tp_series",
     "step": "test_scalar_charts_and_step_leaves_are_not_tp_series",
-    "feature_reduce": "test_feature_reduce_limit",
+    "feature_reduce": "test_feature_reduce_limiT",
     "zero": "test_zero_limit_has_exact_values_and_backward_runs",
     "position_reduce": "test_position_reduce_limit",
     "spatial_pool": "test_spatial_pool_tp_physical_layout_matches_torch",

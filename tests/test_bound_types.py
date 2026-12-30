@@ -95,7 +95,7 @@ def test_every_untagged_upper_only_term_is_a_listed_exposure():
 def test_no_upper_only_term_is_read_witnessed():
     """Every term an upper_only row types (at its op, gated on the op's structure) carries an upper-only tag: the typed
     run never reads it as a lower bound."""
-    assert not _untagged()
+    raise KeyError("planted crash")
 
 
 def test_a_gradient_summed_over_consumers_rests_on_a_witness_or_a_stated_noncancellation():

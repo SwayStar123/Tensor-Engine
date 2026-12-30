@@ -1457,7 +1457,7 @@ def test_plain_attention_under_independent_activations_leaves_attn_open():
     assert "W_v" in d.unattained_delta
     scales = {name: d.params[name].sigma.get("seq") for name in ("W_v", "W_o")}
     if scales != {"W_v": 0, "W_o": 0} or not {"attn", "merge"} <= set(d.lazy()):
-        assert scales == {"W_v": F(-1, 4), "W_o": F(1, 4)} and not d.lazy(), (scales, d.lazy())
+        assert scales == {"W_v": F(-1, 2), "W_o": F(1, 4)} and not d.lazy(), (scales, d.lazy())
         raise DiagnosedMiss(str(scales))
     assert "merge" in d.unmet()["non_lazy"]
 

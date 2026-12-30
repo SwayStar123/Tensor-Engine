@@ -354,7 +354,7 @@ def test_a_stream_start_carries_its_blocks_writes_of_the_weight(crossed):
         b = next(op for op in d.graph.ops if op.output.name == "B")
         facts = measurable.analyse(d.graph)
         stated = VANISHING_Z_DOT in measurable.stated(b, facts) and VANISHING_Z_DOT in d.stated
-        return stated, bool(measurable.decided(b, facts)), d.forward["B"], graph
+        return stated, bool(measurable.decided(b, facts)), d.forward["B"] + (Mono.of(width=1) if read == "start" else Mono()), graph
     start, update, control = b_forward("start"), b_forward("update"), b_forward("input")
     assert start[:2] == update[:2] == (True, False) and control[:2] == (False, True)
     assert start[2] == update[2]
