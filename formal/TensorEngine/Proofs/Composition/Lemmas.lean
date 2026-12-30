@@ -1,6 +1,6 @@
-/- General lemmas for the composition claims (`Proofs/Composition.lean`): symmetric laws (joint symmetry from independent symmetric
-   coordinates), and the filtration argument (a stream built from the first l weights is independent of the
-   l-th). -/
+/- General lemmas for the composition claims (`Proofs/Composition.lean`): symmetric laws (joint symmetry from
+   independent symmetric coordinates), and the filtration argument (a stream built from the first l weights is
+   independent of the l-th). -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
