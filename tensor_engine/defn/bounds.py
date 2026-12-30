@@ -86,7 +86,7 @@ def _extrema(table):
     if table is None or callable(table):
         return None
     import torch
-    x = torch.as_tensor(table, dtype=torch.float64)
+    x = torch.as_tensor(table, dtype=torch.float64, device="cpu")   # concrete constants, whatever the ambient device
     if x.numel():
         return x.min().item(), x.max().item(), x.abs().min().item()
 
@@ -141,7 +141,7 @@ def precisions(value):
     """The executable representations used for both table and scalar scale checks."""
     import torch
     for dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
-        yield torch.as_tensor(value, dtype=dtype)
+        yield torch.as_tensor(value, dtype=dtype, device="cpu")
 
 
 @dependent

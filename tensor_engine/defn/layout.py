@@ -1,5 +1,5 @@
 """Physical output layouts of labelled terms."""
-from ..physical_layout import factors, fixed_extent
+from ..physical_layout import factors, fixed_extent, same_layout
 from . import contractions, pointwise, structure, term
 
 
@@ -59,7 +59,7 @@ def output_layout(op, defn, layouts=None):
         layouts = [tensor.physical_layout for tensor in op.inputs]
         if len(layouts) == 1:
             layouts[0] = source_layout(op)
-    if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
+    if layouts and layouts[0] is not None and all(same_layout(layout, layouts[0]) for layout in layouts[1:]):
         if pointwise.same_coordinates(defn.out, layout=True):
             return layouts[0]
     nodes = term.walk(defn.out)
