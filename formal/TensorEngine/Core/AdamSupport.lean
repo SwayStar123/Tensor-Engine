@@ -2,6 +2,7 @@
    padded program or evaluation of real weights, moments or innovations.
    The result retains indices and proofs for the ket interpreter. -/
 import TensorEngine.Core.AdamCompileRows
+import Std.Data.HashSet.Basic
 
 namespace TensorEngine.Core.AdamCompile.Plan
 
@@ -267,13 +268,22 @@ def supportsAll : Bool := p.products (p.supportsAt (Support.tables p))
 def wireGates {c : Cert.Cert} (src : p.Origin c) : Bool :=
   p.products fun i => (p.gate c i src).isSome
 
+/-- Exclude every exact draw erasure, not sign changes. Index the schedule
+    once: each group forbids at most one rate, since the storage units cancel. -/
+def checkRetention : Bool :=
+  let rates := Std.HashSet.ofList ((List.finRange p.run.steps).map p.run.rates)
+  (List.finRange p.layers.size).all fun i =>
+    let g := (p.layer i).group
+    let d := g.lr0 * g.wd0
+    d == 0 || !rates.contains (1 / d)
+
 /-- Positive VJP route, also for direct CE and proportional inputs. -/
 def checkEdges {c : Cert.Cert} (src : p.Origin c) : Bool :=
-  p.supportsAll && p.wireGates src
+  p.checkRetention && p.supportsAll && p.wireGates src
 
 /-- Exact Gated evidence AND a bound wire gate at every product. -/
 def checkSupport {c : Cert.Cert} (src : p.Origin c) : Bool :=
-  p.products (p.gatedAt (Support.tables p)) && p.wireGates src
+  p.checkRetention && p.products (p.gatedAt (Support.tables p)) && p.wireGates src
 
 end TensorEngine.Core.AdamCompile.Plan
 

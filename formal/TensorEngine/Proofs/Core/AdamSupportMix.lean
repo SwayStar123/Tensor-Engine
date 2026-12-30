@@ -1,6 +1,6 @@
 /- Tile sums, including the complete reverse bank at a shared gain. -/
 import TensorEngine.Proofs.Core.AdamSupportRows
-import TensorEngine.Proofs.TrainedSupport.Block
+import TensorEngine.Proofs.TrainedSupport.Scheduled
 
 open Finset
 noncomputable section
@@ -28,8 +28,8 @@ def join (m n : (net L).Mix b) : (net L).Mix b where
     | inr l => exact n.use l
 
 lemma join_out (m n : (net L).Mix b) (ξ : Noise L) :
-    (join L m n).out p.run.steps s ξ = m.out p.run.steps s ξ + n.out p.run.steps s ξ := by
-  unfold Net.Mix.out
+    (join L m n).outW p.schedule p.run.steps s ξ = m.outW p.schedule p.run.steps s ξ + n.outW p.schedule p.run.steps s ξ := by
+  unfold Net.Mix.outW
   erw [← Equiv.sum_comp (finSumFinEquiv (m := m.n) (n := n.n)), Fintype.sum_sum_type]
   simp only [join, Function.comp_apply, Equiv.symm_apply_apply, Sum.elim_inl, Sum.elim_inr]
 
@@ -63,7 +63,7 @@ def reverseMix (h : (p.layer i).op = .linear) (x : p.Pos) (a : p.Col) (c : ℝ) 
 variable (h : (p.layer i).op = .linear) (x : p.Pos) (a : p.Col)
 
 lemma forward_out (c : ℝ) (ξ : Noise L) :
-    (forwardMix L h x a c).out p.run.steps s ξ = c * val L s i x a ξ := by
+    (forwardMix L h x a c).outW p.schedule p.run.steps s ξ = c * val L s i x a ξ := by
   have he : p.code (i,x,a,.value) = .row (total (p.fan i)
       fun j => .get ⟨(i,x,a,.aux j), Nat.lt_succ_self _⟩) := by
     simp only [code, forward]
@@ -75,7 +75,7 @@ lemma forward_out (c : ℝ) (ξ : Noise L) :
     split <;> first | rfl | simp
 
 lemma reverse_out (c : ℝ) (ξ : Noise L) (slot : Bool) :
-    (reverseMix L h x a c).out p.run.steps s ξ = c * edgeAt L s x a (i,slot) ξ := by
+    (reverseMix L h x a c).outW p.schedule p.run.steps s ξ = c * edgeAt L s x a (i,slot) ξ := by
   have he : p.code (i,x,a,.edge slot) = .row (total (p.width i)
       fun j => .get ⟨(i,x,j,.dual a), Nat.lt_succ_self _⟩) := by
     simp only [code, edge]
@@ -120,16 +120,16 @@ def actChan := fwd L f.left a f.fu
 def linChan := fwd L f.right a f.fv
 
 lemma dy_eq (ξ : Noise L) :
-    ((f.dy L a).row x).out p.run.steps s ξ = coef p f.v * cotan L s i x a ξ := by
+    ((f.dy L a).row x).outW p.schedule p.run.steps s ξ = coef p f.v * cotan L s i x a ξ := by
   rw [single L ξ (by rw [f.mul]; decide) f.only]
   exact reverse_out L f.down x a _ ξ false
 
 lemma active_eq (ξ : Noise L) :
-    ((f.actChan L a).row x).out p.run.steps s ξ = val L s f.u x a ξ :=
+    ((f.actChan L a).row x).outW p.schedule p.run.steps s ξ = val L s f.u x a ξ :=
   (forward_out L f.left x a 1 ξ).trans (one_mul _)
 
 lemma linear_eq (ξ : Noise L) :
-    ((f.linChan L a).row x).out p.run.steps s ξ = val L s f.v x a ξ :=
+    ((f.linChan L a).row x).outW p.schedule p.run.steps s ξ = val L s f.v x a ξ :=
   (forward_out L f.right x a 1 ξ).trans (one_mul _)
 
 end Fork

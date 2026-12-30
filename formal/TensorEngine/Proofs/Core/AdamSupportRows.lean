@@ -1,8 +1,8 @@
 /- The trained ket interpreter on the actual compiler rows. Collect *all*
    reverse occurrences before recognizing a transpose or residual path. -/
 import TensorEngine.Core.AdamSupport
-import TensorEngine.Proofs.Core.AdamCompile
-import TensorEngine.Proofs.TrainedSupport.Move
+import TensorEngine.Proofs.Core.AdamCompileExec
+import TensorEngine.Proofs.TrainedSupport.ScheduledMove
 
 open Finset
 noncomputable section
@@ -14,7 +14,7 @@ open Programs Programs.AdamNet
 variable {p : Plan} (L : p.Library) {s : ℕ} {i j : p.Key}
 
 abbrev Noise := (net L).Noise p.run.steps
-abbrev P := (net L).productRow p.run.steps
+abbrev P := (net L).limitW p.schedule p.run.steps
 
 def val (s : ℕ) (i : p.Key) (x : p.Pos) (a : p.Col) := P L s (.row (i,x,a,.value))
 def cotan (s : ℕ) (i : p.Key) (x : p.Pos) (a : p.Col) := P L s (.row (i,x,a,.cot))
@@ -33,8 +33,8 @@ def ev (s : ℕ) (e : p.E r) := P L s e.lower
 
 lemma row {a : p.Tag} {e : p.E (p.rank a)} (h : p.code a = .row e) :
     P L s (.row a) ξ = ev L s e ξ := by
-  exact Net.reR_row_row ((net L).raw _ ξ) ((net L).regR _ ξ) s (wf L)
-    (b := a) (e := e.lower) (by change (p.code a).ins L = _; rw [h]; rfl)
+  exact Net.rowVal_row (wf L) (a := a) (e := e.lower)
+    (by change (p.code a).ins L = _; rw [h]; rfl) _ _ _
 
 lemma lit (q : ℚ) : ev L s (r := r) (.lit q) ξ = q := rfl
 lemma vec (k : p.Tile) : ev L s (r := r) (.vec k) ξ = weight L s k ξ := rfl
@@ -65,12 +65,12 @@ lemma input_eq {b : Bool} (e : p.src i b = some j) (h : 2*i.val ≤ r)
     rw [input, hp]
     rfl
 
-def moment (s : ℕ) (a : p.Tag) := (net L).momR ((net L).regR p.run.steps 0) s a
+def moment (s : ℕ) (a : p.Tag) := (net L).momR ((net L).limitTape p.schedule p.run.steps 0).2 s a
 
 lemma mom (hs : s ≤ p.run.steps) (a : p.Before r) :
     ev L s (.mom a) ξ = moment L s a.val := by
-  change (net L).momR ((net L).regR p.run.steps ξ) s a.val * 1 = _
-  rw [mul_one, Net.mom_const hs _ ξ 0]
+  change (net L).momR ((net L).limitTape p.schedule p.run.steps ξ).2 s a.val * 1 = _
+  rw [mul_one, Net.mom_constW p.schedule hs _ ξ 0]
   rfl
 
 def rms (s : ℕ) (i : p.Key) (x : p.Pos) :=
@@ -94,10 +94,9 @@ lemma collect (h : (p.layer i).op ≠ .readout) (x : p.Pos) (a : p.Col) :
     cotan L s i x a ξ = ((p.uses i).map (fun u => edgeAt L s x a u ξ)).sum := by
   unfold cotan
   rw [row L ξ (a := (i,x,a,.cot)) (e := p.cot i x a) rfl]
-  let u := (net L).raw p.run.steps ξ
-  let z := (net L).regR p.run.steps ξ
-  exact cot_collect h x a (fun tag => P L s (.row tag) ξ) ((net L).momR z s)
-    (fun k => (net L).vparR u z k s)
+  let z := (net L).limitTape p.schedule p.run.steps ξ
+  exact cot_collect h x a (fun tag => P L s (.row tag) ξ) ((net L).momR z.2 s)
+    (fun k => (net L).vecW p.schedule z k s)
 
 lemma single (h : (p.layer i).op ≠ .readout) {u : p.Use} (e : p.uses i = [u])
     (x : p.Pos) (a : p.Col) : cotan L s i x a ξ = edgeAt L s x a u ξ := by
