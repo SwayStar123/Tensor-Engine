@@ -19,7 +19,6 @@ def linear : Fact → Option Rat
   | _ => none
 
 def binary (a : Nat) : Fn → Fact → Fact → Option Fact
-  | .add, x, y => do return affine ((← linear x) + (← linear y))
   | .sub, x, y => do return affine ((← linear x) - (← linear y))
   | .mul, .fixed q, .fixed r => some (fixed (q * r))
   | .mul, .affine q, .fixed r => some (affine (q * r))
@@ -35,7 +34,8 @@ def reduction (a : Nat) : How → Fact → Fact
 
 /-- Precision veto, not an equality test. Do not elide arbitrary offsets such
     as mass sums or rescaled extrema. A row statistic used directly as an
-    offset must be in the convex hull of the very operand being shifted. -/
+    offset must be subtracted and in the convex hull of the very operand
+    being shifted. Adding it can amplify a common offset at every step. -/
 def projection (t : Valued) (a b : Nat) : Bool :=
   let r := match t.nd b with
     | .stop _ i => i
@@ -45,7 +45,7 @@ def projection (t : Valued) (a b : Nat) : Bool :=
   | _, _ => false
 
 def eligible (t : Valued) (a b : Nat) : Fn → Bool
-  | .add | .sub => projection t a b || projection t b a
+  | .sub => projection t a b
   | _ => true
 
 def step (k : Nat) (t : Valued) (f : Nat → Option Fact) (n : Nat) : Option Fact :=

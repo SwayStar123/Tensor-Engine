@@ -242,14 +242,22 @@ def test_row_shift_preserves_compound_producer_coefficients(name):
     assert run(_compound(name)) is None
 
 
-def test_a_scaled_row_mass_is_not_a_precision_safe_shift():
+@pytest.mark.parametrize("repeat", [False, True])
+def test_row_offsets_cannot_amplify_a_common_mode(repeat):
     g = Graph()
     h = g.input("x", g.dim("d", base_size=4), encoding="dense")
     x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
     axis = x.labels[-1]
-    mass = t.red("sum", (axis,), x)
-    source = t.Defn(t.softmax(co("sub", x, co("mul", mass, c(256))), axis))
-    z = torch.tensor([[[2., 2.25, 2.5, 2.75]]], dtype=torch.float16, requires_grad=True)
+    if repeat:
+        logits = x
+        for _ in range(10):
+            logits = co("add", logits, t.Stop(t.red("max", (axis,), logits)))
+        values = [1.5, 2., 2., 2.]
+    else:
+        logits = co("sub", x, co("mul", t.red("sum", (axis,), x), c(256)))
+        values = [2., 2.25, 2.5, 2.75]
+    source = t.Defn(t.softmax(logits, axis))
+    z = torch.tensor([[values]], dtype=torch.float16, requires_grad=True)
     actual = interpret(source, None, [z], None, SimpleNamespace(dtype=z.dtype))
     collapsed = z.softmax(-1)
     assert not torch.allclose(actual, collapsed)

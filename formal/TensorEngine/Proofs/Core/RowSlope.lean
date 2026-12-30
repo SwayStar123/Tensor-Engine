@@ -95,13 +95,6 @@ lemma binary_ok {a : Nat} {f g r : Fact} {op : Fn}
     have G := linear_ok hz hq c i
     simp [double, Fn.apply, Fn.partial]
     constructor <;> linarith
-  · simp [Option.bind_eq_some_iff] at h
-    obtain ⟨p, hp, q, hq, rfl⟩ := h
-    intro c i
-    have H := linear_ok hy hp c i
-    have G := linear_ok hz hq c i
-    simp [double, Fn.apply, Fn.partial]
-    constructor <;> linarith
   · cases h
     simp only [Good] at hy hz ⊢
     simp [hy, hz, literal, double, Fn.apply, Fn.partial]
