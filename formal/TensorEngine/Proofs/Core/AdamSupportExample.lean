@@ -2,7 +2,7 @@
    routes, both operand orders, and a compiled loss bypassing the gate. -/
 import TensorEngine.Proofs.Core.AdamSupportRules
 import TensorEngine.Proofs.Core.AdamCompileSound
-import TensorEngine.Proofs.TrainedSupport.Motion
+import TensorEngine.Proofs.TrainedSupport.ScheduledMotion
 
 namespace TensorEngine.Core.AdamCompile.Example
 
@@ -14,6 +14,7 @@ private def unary (body : String) : String :=
 private def rms (input name : String) : String :=
   "kind=norm norm_kind=rms in=" ++ input ++ " out=" ++ name ++ " pname=" ++ name ++
     " groups=0 adStep=adam:1:1:1:0 law=const execTranspose=0 adGroup=2:1/10:1 adFloor=1/100" ++
+    " adBase=2:1/10:1:1/10 adGauge=1:1:0 adInit=const adDecay=1/10 adBetas=9/10:19/20" ++
     unary ("9 in 0 3 0 1 2 co 3 0 1 2 sq 1 0 red 2 0 1 1 2 1 leaf 0 co 2 0 1 add 2 2 3 " ++
       "co 2 0 1 rsqrt 1 4 co 3 0 1 2 mul 2 0 5 leaf 1 2 co 3 0 1 2 mul 2 6 7 8 " ++
       "1 1 n1 2 1 n1 2 9 _ _ mean b _ _ _ p _")
@@ -28,7 +29,8 @@ private def normalized : String :=
   let add := "kind=add in=x;y out=s" ++ unary
     "3 in 0 3 0 1 2 in 1 3 0 1 2 co 3 0 1 2 add 2 0 1 2 2 1 n1 2 1 n1 2 1 n1 2 3 _ _ _"
   let body := ((ls.drop 1).take 5).map fun l =>
-    (((l.drop 5).toString).replace "in=x " "in=m ").replace "adGroup=1:" "adGroup=3:"
+    let op := ((l.drop 5).toString).replace "in=x " "in=m "
+    (op.replace "adGroup=1:" "adGroup=3:").replace "adGauge=2:1/2:" "adGauge=2:3/2:"
   let read := ((ls[6]!.drop 5).toString).replace "in=y " "in=t "
   let ops := (rms "x" "m" :: body ++ [add,rms "s" "t",read]).mapIdx fun j l =>
     "op " ++ toString (j+1) ++ " " ++ l
@@ -53,10 +55,21 @@ private def probe (w : String) : Except String (List Bool × Bool × Bool) := do
     unless full == p.checkSupport src do throw "closed verdict mismatch"
     return (sites.map p.supportsGated, full, p.checkEdges src)
 
+private def changeV (s name : String) : String :=
+  "\n".intercalate ((s.splitOn "\n").map fun l =>
+    if l.contains ("pname=" ++ name ++ " ") then
+      (l.replace "adGroup=3:" "adGroup=5:").replace "adGauge=2:3/2:" "adGauge=2:5/2:"
+    else l)
+
+-- The same structural fork and a valid trainer. The second update erases
+-- the draw exactly at 100; a negative retention at 101 is admissible.
+#guard (probe (normalized.replace "1/2,1,1/4" "1/2,100,1/4")).toOption == some ([true],false,false)
+#guard (probe (normalized.replace "1/2,1,1/4" "1/2,101,1/4")).toOption == some ([true],true,true)
+
 #guard (probe wire).toOption == some ([false],false,true)
 #guard (probe normalized).toOption == some ([true],true,true)
 #guard (probe (normalized.replace "in=a;b" "in=b;a")).toOption == some ([true],true,true)
-#guard (probe (normalized.replace "3:1/10:1 pname=V" "5:1/10:1 pname=V")).toOption ==
+#guard (probe (changeV normalized "V")).toOption ==
   some ([false],false,true)
 #guard (probe (wire.replace "in=z " "in=a ")).toOption == some ([false],false,false)
 
@@ -85,7 +98,7 @@ private def stacked : String :=
   "\n".intercalate (ls.take 8 ++ copy ++ last ++ fields ++ gain "m2" ++ groups)
 
 #guard (probe stacked).toOption == some ([true,true],true,true)
-#guard (probe (stacked.replace "3:1/10:1 pname=V2" "5:1/10:1 pname=V2")).toOption ==
+#guard (probe (changeV stacked "V2")).toOption ==
   some ([true,false],false,true)
 #guard (probe (stacked.replace "in=z2 " "in=a2 ")).toOption == some ([true,false],false,false)
 
@@ -94,7 +107,7 @@ variable {p : Plan} (L : p.Library)
 /-- In particular, Gated cannot be the success criterion for the
     unmodified wire: there is no constant-initialized gain. -/
 theorem no_gain (h : p.layers.all fun l => l.op != .rms) :
-    IsEmpty ((net L).Gated p.run.steps) := by
+    IsEmpty ((net L).GatedW p.schedule p.run.steps) := by
   constructor
   intro B
   have hn : (p.layer B.mid.gain.1).op ≠ .rms := by
@@ -114,7 +127,9 @@ theorem dead {i : p.Key} (op : (p.layer i).op = .mul) (h : p.uses i = [])
 /- Kernel witness on a typed plan. Metadata is immaterial here: no
    assertion of wire matching for this separate constructed example. -/
 private def layers (md : Cert.GOp) : Array Layer :=
-  let mk := fun op xs y ps => Layer.mk ⟨⟨md, op, xs, y⟩, ps⟩ ⟨2,1/10,1⟩ 1
+  let mk := fun op xs y ps => Layer.mk
+    ⟨⟨md, op, xs, y, if op == .readout then -1 else if op == .linear then -1/2 else 0⟩, ps⟩
+    ⟨2,1,1,1/10,1,1/10,by decide⟩ 1
   let d := Shape.stream 1
   let h := Shape.stream 2
   #[mk .lookup [.fixed 2] d [],
@@ -129,10 +144,10 @@ private def layers (md : Cert.GOp) : Array Layer :=
     mk .readout [d] (.fixed 2) [8]]
 
 private def residualBlock (md : Cert.GOp) : Closed :=
-  let p := Plan.build ⟨9/10,19/20,3,2,#[0,1],#[1,1]⟩ (layers md) (by
+  let p := Plan.build ⟨9/10,19/20,3,2,#[0,1],#[1,1],![1/2,1,1/4]⟩ (layers md) (by
     norm_num [ready, layers]
     intro i
-    fin_cases i <;> norm_num)
+    fin_cases i <;> norm_num [Group.eps])
   ⟨p, by rfl⟩
 
 private def md : Cert.GOp :=
@@ -155,20 +170,57 @@ theorem accepted : (Q).supportsGated product := by decide +kernel
 
 set_option maxRecDepth 8192 in
 /-- An accepted two-position plan where a constant-initialized gain
-    genuinely moves in limiting mean square after one update. -/
+    moves beyond pure decay in limiting mean square after one update. -/
 theorem moving :
     let N := net Lib
     let T := (Q).run.steps
     ∃ k base, N.vinit k = some base ∧ ∃ c > (0 : ℝ), RowStats (M := N.nMat T) (fun _ z j =>
-      (N.trained T 1 (.vpar k) z j - base)^2) c := by
+      (N.trainedW (Q).schedule T z 1 (.vpar k) j - N.retainV (Q).schedule 1 k * base)^2) c := by
   obtain ⟨f,h⟩ := Support.gated_sound Lib accepted
   obtain ⟨B,_⟩ := h ⟨0,by decide⟩ (Q).zero (by decide +kernel)
   have rate : ∀ i : Fin 10, ((Q).layer i).group.lr ≠ 0 := by decide +kernel
   have hr : (net Lib).vlr B.mid.gain ≠ 0 := by
     change (((Q).layer B.mid.gain.1).group.lr : ℝ) ≠ 0
     exact_mod_cast rate B.mid.gain.1
-  exact ⟨B.mid.gain,B.mid.base,B.mid.init,B.movement (poly Lib) (wf Lib) (by decide) hr⟩
+  have hw : ((Q).schedule.vec B.mid.gain).rate 0 ≠ 0 := by
+    change ((Q).run.rate 0 : ℝ) ≠ 0
+    exact_mod_cast (show (Q).run.rate 0 ≠ 0 by decide +kernel)
+  exact ⟨B.mid.gain,B.mid.base,B.mid.init,B.movement (poly Lib) (wf Lib) (by decide) hr hw⟩
 
+set_option maxRecDepth 8192 in
+theorem retains : (Q).checkRetention := by
+  apply checkRetention_iff.mpr
+  have h : ∀ (i : Fin 10) (t : Fin 3),
+      let g := ((Q).layer i).group
+      1 - g.lr0 * (Q).run.rate t * g.wd0 ≠ 0 := by decide +kernel
+  exact fun i t ht => h i ⟨t,ht⟩
+
+set_option maxRecDepth 8192 in
+/-- Global multiplier 100 makes the second retention exactly zero. -/
+theorem erasure_refused : ¬ ((Q).scaledRates 100).checkRetention := by
+  intro h
+  have he := checkRetention_iff.mp h (⟨1,by decide⟩) 1 (by decide)
+  apply he
+  decide +kernel
+
+set_option maxRecDepth 8192 in
+/-- Both product VJPs at every step of the three-update witness. -/
+theorem scheduled_both :
+    let N := net Lib
+    let T := (Q).run.steps
+    ∃ B : N.GatedW (Q).schedule T, ∀ t ≤ T,
+      ∀ e ∈ [B.lin.expr, RE.lip Ops.silu (B.act.row B.i).expr],
+      ∃ c > (0 : ℝ), RowStats (M := N.nMat T) (fun _ z j =>
+        Ops.mulElem (N.trainedW (Q).schedule T z t (B.dy.row B.i).expr j)
+          (N.trainedW (Q).schedule T z t e j) ^ 2) c := by
+  obtain ⟨f,h⟩ := Support.gated_sound Lib accepted
+  obtain ⟨B,_⟩ := h ⟨0,by decide⟩ (Q).zero (by decide +kernel)
+  refine ⟨B,fun t ht e he => ?_⟩
+  exact ⟨_, B.trained (poly Lib) (wf Lib) ht (B.keeps (retained Lib retains ht)) e he⟩
+
+#print axioms retains
+#print axioms erasure_refused
+#print axioms scheduled_both
 #print axioms accepted
 #print axioms moving
 #print axioms Plan.Support.Residual.sources_iff

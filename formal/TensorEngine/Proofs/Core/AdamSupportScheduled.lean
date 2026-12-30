@@ -63,6 +63,33 @@ theorem retained (L : p.Library) (ok : p.checkRetention) {s : ℕ} (hs : s ≤ p
     | succ s ih => exact mul_ne_zero (keep k s hs) (ih (Nat.le_of_succ_le hs))
   exact ⟨ret,ret⟩
 
+/-- Vary the global schedule multiplier on a fixed typed plan. This
+    does not transport certificate provenance to the modified plan. -/
+def scaledRates (p : Plan) (z : ℚ) : Plan :=
+  { p with run := { p.run with rates := fun t => z * p.run.rates t }
+           checked := p.checked
+           sized := p.sized }
+
+/-- Only finitely many global multipliers fail the retention test.
+    This is not a claim that every rejected trajectory loses support. -/
+theorem finite_erasures (p : Plan) :
+    Set.Finite {z : ℚ | ¬ (p.scaledRates z).checkRetention} := by
+  let d := fun q : p.Key × Fin p.run.steps =>
+    let g := (p.layer q.1).group
+    g.lr0 * p.run.rates q.2 * g.wd0
+  refine (Set.finite_range fun q => (d q)⁻¹).subset ?_
+  intro z hz
+  change ¬ (p.scaledRates z).checkRetention at hz
+  rw [checkRetention_iff] at hz
+  push Not at hz
+  obtain ⟨i,t,ht,h⟩ := hz
+  refine ⟨(i,⟨t,ht⟩), (eq_inv_of_mul_eq_one_left ?_).symm⟩
+  rw [Run.rate, dite_eq_left ht] at h
+  have he := (sub_eq_zero.mp (not_ne_iff.mp h)).symm
+  change (p.layer i).group.lr0 * (z * p.run.rates ⟨t,ht⟩) * (p.layer i).group.wd0 = 1 at he
+  simpa only [d, mul_assoc, mul_comm, mul_left_comm] using he
+
+#print axioms finite_erasures
 #print axioms checkRetention_iff
 #print axioms retained
 
