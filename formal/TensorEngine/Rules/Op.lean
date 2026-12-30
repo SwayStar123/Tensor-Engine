@@ -112,6 +112,10 @@ structure OpInfo where
   fixedSums : List Bool := []        -- per input: its producer fixes its sums over the copy axis (`Primitive.fixed_sums`)
   defect : Option Exp := none        -- attrs.get("defect") (none: exact)
   insertsConstant : Bool := false    -- spatial_transform: padding inserts a nonzero constant
+  -- per input of a multi-input op, the copies of the broadcast axes its gradient sums (`vocabulary.broadcast_copies`;
+  -- none: none or one); `broadcastUnbound`: some such extent is unbound (the read raises)
+  broadcastCopies : List (Option Exp) := []
+  broadcastUnbound : Bool := false
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
     (`ctx.factor(op)`, `none` if the op has no `factor` attr) and the norm's input scale `exact` (which evaluation's

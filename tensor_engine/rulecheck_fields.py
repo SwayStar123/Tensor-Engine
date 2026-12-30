@@ -13,6 +13,7 @@ from urllib.parse import quote, unquote
 
 from . import rules
 from .assumptions import Assumptions, ExactRank, Propagation
+from .errors import DerivationError
 from .exponents import Affine, Var, is_envelope
 from .graph import total_size
 from .param_geometry import is_lookup_input
@@ -200,6 +201,11 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     f["copy_axis_size"] = opt(at["copy_axis"].size, enc) if "copy_axis" in at else "_"
     fixed = [str(int(fixes_sums(op, i, "copy_axis"))) for i in range(len(op.inputs))] if "copy_axis" in at else []
     f["fixed_sums"] = ";".join(fixed) or "-"
+    try:
+        copies = [vocabulary.broadcast_copies(op, i) for i in range(len(op.inputs))]
+        f["bcopies"], f["bunbound"] = ("-" if all(c is None for c in copies) else monos(copies, enc)), "0"
+    except DerivationError:
+        f["bcopies"], f["bunbound"] = "-", "1"
     # a route is read through the parameter (`vocabulary._active_members`, `_routed_output`): defined with one
     if p is None or over is None:
         f["routed_group"], f["routed_output"] = "0", "_"

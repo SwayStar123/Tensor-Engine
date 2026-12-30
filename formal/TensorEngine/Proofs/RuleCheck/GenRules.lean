@@ -227,8 +227,8 @@ private theorem selectedLinearGains_bind {α : Type} (op : OpInfo) (how : String
 
 private theorem eval_selectedLinearGains (env : Env) (gain : Expr) :
     eval env (.ite (.and (.strIn (.var .structure) ["flat"]) (.not (.absent (.var .routedOutput))))
-      (.claim SELECTED_RMS
-        (.cons "x" gain (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false)
+      (.under ["polar router rows"] .none false (.claim SELECTED_RMS
+        (.cons "x" gain (.cons "total" (.var .routedOutput) (.cons "active" (.attr .support) .nil))) false))
       gain) = (do
         let how ← structureOf env.op env.ctx.assumptions
         selectedLinearGains env.op how (eval env gain)) := by

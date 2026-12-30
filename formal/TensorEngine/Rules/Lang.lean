@@ -42,7 +42,7 @@ inductive Flag
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
-  | input | change | size | featureSize
+  | input | change | size | featureSize | broadcastCopies
 
 inductive Str
   | var (v : StrVar)
@@ -91,6 +91,12 @@ inductive Expr
   | updateGains (fanIn fanOut : Expr) (how : Str) (positions rank : Expr) (part : String)
   | sumGains (size : Expr) (how : Str)
   | propagationGain (fanIn fanOut share : Expr) (part : String)
+  -- `rulelang.Under`: `e`, read resting on the named premises about a sum over `over` (`.none`: no count); `initOnly`:
+  -- at init only. The premises are no exponent: `Core/Attained.lean`'s `helperClaims` reads them for the checker
+  | under (premises : List String) (over : Expr) (initOnly : Bool) (e : Expr)
+  -- `rulelang.OnTestedInput`: `e`, an update of structure `how` acting on its tested input over `fanIn` (`positions`),
+  -- resting on what `rules.tested_use_stated` names (`testedUseStated`; `routed`: a routed member's positions)
+  | testedUse (how : Str) (fanIn positions : Expr) (routed : Cond) (e : Expr)
 
 /-- A claim's named arguments, in order. -/
 inductive Args
@@ -225,6 +231,9 @@ def Env.itemRead (env : Env) (i : Nat) : ItemRead → RuleM (List Exp)
   | .change => do return (← nth env.dxs i "dxs[i]").toList
   | .size => do return [← nth env.op.inputSizes i "inputs[i].size"]
   | .featureSize => do return (← nth env.op.inFeatures i "inputs[i].dims[-1].size").toList
+  | .broadcastCopies => do
+    if env.op.broadcastUnbound then throw "a bound extent for the peer broadcast"
+    return (env.op.broadcastCopies[i]?).join.toList
 
 def Env.attr (env : Env) : Attr → List Exp
   | .positions => env.op.positions.toList
@@ -431,6 +440,8 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     let fo ← oneTerm (← eval env fo)
     let share ← optTerm (← eval env share)
     propagationGainPart fi fo share part
+  | .under _ _ _ e => eval env e
+  | .testedUse _ _ _ _ e => eval env e
 
 def evalArgs (env : Env) : Args → RuleM (List (String × List Exp))
   | .nil => pure []

@@ -318,6 +318,7 @@ theorem kr_eval (env : Env) : ∀ e : Expr, KR (eval env e)
   | .need e what => by
     have := kr_eval env e
     simp only [eval]; kr_tac
+  | .under _ _ _ e | .testedUse _ _ _ _ e => by simp only [eval]; exact kr_eval env e
   | .letE name value body => by
     have := kr_eval env value
     have := kr_eval { env with bound := (name, []) :: env.bound } body

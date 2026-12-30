@@ -175,6 +175,22 @@ def _feature_size(env, index):
     return dims[-1].size if dims else None
 
 
+def broadcast_copies(op, index):
+    """The copies of the broadcast axes the gradient of input ``index`` of a multi-input op sums (`pointwise.summed`;
+    None: none, or one copy); a DerivationError where an extent is unbound."""
+    from ..defn import pointwise
+    from ..defn.memo import term_for
+    from ..primitives import of
+    defn = term_for(of(op), op) if len(op.inputs) > 1 else None
+    axes = pointwise.summed(defn).get(index) if defn is not None else None
+    if not axes:
+        return None
+    length = pointwise.copies(op, axes)
+    if length is None:
+        raise DerivationError(f"{op.output.name}: a bound extent for the peer broadcast")
+    return None if length == ONE else length
+
+
 def _floor_bound(env) -> bool:
     from ..primitives.base import floor_bound
     return floor_bound(env.op)
@@ -186,6 +202,7 @@ ITEMS: dict[str, Callable] = {
     "change": lambda env, index: env.dxs[index],
     "size": lambda env, index: env.op.inputs[index].size,
     "feature_size": _feature_size,
+    "broadcast_copies": lambda env, index: broadcast_copies(env.op, index),
 }
 
 # name -> resolver(env) giving a monomial or None (absent)

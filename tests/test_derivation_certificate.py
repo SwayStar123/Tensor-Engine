@@ -68,6 +68,18 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
 
 
 @needs_core
+@pytest.mark.parametrize("graph, premise", [("mlp2_relu", "tested-use noncancellation"),
+                                            ("mlp2_relu", "declared P_eff")])
+def test_a_rule_premise_binds_the_coefficients_it_reads(graph, premise):
+    """A premise a rule states (`rulelang.Under`, `OnTestedInput`, Lean's `.under` / `.testedUse`) is the checker's
+    to require: the coefficients its reading reaches are refused without it."""
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS[graph](), ADAM))
+    assert set(_members(e, certificate.DECIDED).verdicts.values()) == {"certified"}
+    refused = _members(e, certificate.DECIDED, drop=(premise,))
+    assert any(f"rests on {premise}, not stated" in w for w in refused.verdicts.values()), refused.verdicts
+
+
+@needs_core
 def test_nothing_reads_an_exact_minimum_and_a_relabelled_variable_certifies_nothing():
     """`free`: the core refuses a call field naming an `M` variable (call lines are outside the digest) and a listed row
     reading one; a capped variable relabelled `M` (digest recomputed) loses its bound and rows, so it certifies nothing."""

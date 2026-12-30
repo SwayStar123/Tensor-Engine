@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from functools import cache
 
-from ..assumptions import (EXP_CHANGE_MOMENTS, FLIP_JUMP_BOUNDS, INDEPENDENT_FACTORS,
+from ..assumptions import (EXP_CHANGE_MOMENTS, FLIP_JUMP_BOUNDS, INDEPENDENT_FACTORS, SUM_TERM_MOMENTS,
                            MONOMIAL_DOMAIN, MONOMIAL_MOMENTS, MONOMIAL_SCALES, MONOMIAL_SMALL_BALL,
                            INIT_SUM_SEPARATION, ORTHOGONAL_ADDENDS, ROUTE_MARGIN)
 
@@ -35,11 +35,39 @@ def by_kind() -> tuple[tuple[str, str, str], ...]:
 
 
 @cache
+def tested_use() -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """The premise names `rules.tested_use_stated` reads: an aligned update's; a sign update's where its fan-in grows;
+    and those a routed member's growing positions add."""
+    from ..assumptions import Structure
+    from ..exponents import ONE, Mono
+    from ..rules import tested_use_stated
+    grown = Mono.of(width=1)
+
+    def names(*args, **kw):
+        return tuple(s.name for s in tested_use_stated(*args, **kw))
+    sign = names(Structure.SIGN, ONE, grown)
+    return names(Structure.ALIGNED, ONE, grown), sign, names(Structure.SIGN, grown, grown, routed=True)[len(sign):]
+
+
+@cache
+def stated_premises() -> tuple[str, ...]:
+    """Every premise a rule states through `rulelang.Under` or `OnTestedInput` (with a count, the sum's term moments),
+    sorted: each is the premise of its `stated <premise>` reading (`Core/Linear.lean`'s `statedReading`)."""
+    from ..assumptions import SUM_TERM_MOMENTS
+    from ..rulelang import Under, walk
+    from ..rulelang.lean import branch_rule_sets
+    roots = [r for rs in branch_rule_sets() for _, rs_roots in rs.roots() for r in rs_roots]
+    under = {s.name for r in roots for n in walk(r) if isinstance(n, Under) for s in n.stated}
+    return tuple(sorted(under | {name for names in tested_use() for name in names} | {SUM_TERM_MOMENTS.name}))
+
+
+@cache
 def readings() -> tuple[tuple[str, str], ...]:
-    """(reading, premise): a rule reading no claim carries, resting on a premise: an averaged count read coherent."""
+    """(reading, premise): a rule reading no claim carries, resting on a premise: an averaged count read coherent, and
+    each premise a rule states (`stated_premises`)."""
     from ..assumptions import COHERENT_AVERAGE
     from ..provenance import AVERAGED_READING
-    return ((AVERAGED_READING, COHERENT_AVERAGE.name),)
+    return ((AVERAGED_READING, COHERENT_AVERAGE.name), *((f"stated {p}", p) for p in stated_premises()))
 
 
 @cache
@@ -114,6 +142,10 @@ def lean() -> str:
             "def restsByKind : List (String × String × String) := [\n" + _triples(by_kind()) + "\n]\n\n"
             "def restsAt : List (String × String) := [\n" + _table(by_family()) + "\n]\n\n"
             "def readingsAt : List (String × String) := [\n" + _table(by_reading()) + "\n]\n\n"
+            f"def sumTermMoments : String := {_string(SUM_TERM_MOMENTS.name)}\n\n"
+            "/-- `rules.tested_use_stated`'s premises: an aligned update's, a sign update's, a routed member's. -/\n"
+            + "".join(f"def testedUse{k} : List String := [{', '.join(map(_string, names))}]\n"
+                      for k, names in zip(("Aligned", "Sign", "Routed"), tested_use())) + "\n"
             "/-- (kind, direction, claim, premise) and the count whose growth needs that premise. -/\n"
             "def gradientCounts : List ((String × String × String × String) × Rules.Expr) := [\n"
             + _gradient_counts() + "\n]\n\n"

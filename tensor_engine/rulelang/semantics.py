@@ -16,8 +16,8 @@ from ..errors import DerivationError, TermCount
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
-               OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
-               StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
+               OnCopies, OnTestedInput, Or, PropagationGain, Prune, PULLBACK, Ref, Regime, Require, RuleSet, Saturate,
+               Scale, Str, StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var)
 from .vocabulary import FLAGS, ITEMS, STRS, VARS, attr, current_item, fixes_sums, slot_index
 
 _recording: list[set] = []
@@ -619,6 +619,17 @@ def backward(rs: RuleSet, op, xs: list, g, p, factor, a) -> list:
     for i in _items(0, env) if each else range(len(rs.backward)):
         with gradient_of(i):        # the readings of input i's gradient
             out.append(_max(evaluate(rs.backward.body if each else rs.backward[i], env)))
+    return out
+
+
+def pullback(op, gradients: list, a) -> list:
+    """Each input's gradient (None: none) summed over the copies its input is broadcast along (`rulelang.PULLBACK`)."""
+    env = _Env(PULLBACK, "backward", op, [], [], None, None, None, lambda: a, lambda: None)
+    out = []
+    for i, g in enumerate(gradients):
+        env.g, env.item = g, i
+        with gradient_of(i):
+            out.append(None if g is None else _max(evaluate(PULLBACK.backward[0], env)))
     return out
 
 

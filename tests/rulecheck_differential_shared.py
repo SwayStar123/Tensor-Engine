@@ -1485,6 +1485,22 @@ def _frontier_shortconv_growing_unit(queries: dict) -> None:
         assumptions=Assumptions(activation_alignment="independent")))
 
 
+def _broadcast_operand_unit(queries: dict) -> None:
+    """An add and a mul whose second operand is laid out (d,) against (batch, position, group, d): its gradient sums
+    the group's copies (`rulelang.PULLBACK`; the mul's rule set refuses the broadcast term)."""
+    g = Graph()
+    group, d = g.dim("group", width=1), g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), (group, d), "W_x")
+    y = g.input("y", (group, d), encoding="dense")
+    y.layout = (d,)
+    xs = [Mono.of(width=Fraction(-1, 2)), Mono.of(width=Fraction(-1, 3))]
+    for kind in ("add", "mul"):
+        getattr(g, kind)(h, y, kind)
+        for scale in ("init", "training"):
+            queries.update(_direct_query(g, kind, "backward", xs, assumptions=Assumptions(gradient_scale=scale),
+                                         expected_error=kind == "mul"))
+
+
 def _builtin(queries: dict, name: str, args) -> None:
     """A sweep the Lean model also defines. Where solve's scales are piecewise, the Lean model's componentwise ones
     (on its own multi-axis graph) bound them globally; the separate `sweep` comparisons cover only `_rays`."""
@@ -1546,6 +1562,7 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
     "coherent_members": ((), lambda queries: queries.update(_coherent_members_queries())),
     "route_flip": ((), lambda queries: queries.update(_route_flip_queries())),
     "copy_tie": ((), lambda queries: queries.update(_copy_tie_queries())),
+    "broadcast_operand": ((), _broadcast_operand_unit),
 }
 
 
@@ -1661,11 +1678,11 @@ def test_every_rule_set_branch_is_exercised():
     answers are computed, or are listed with a reason (`tests.test_rulecheck.UNEXERCISED_RULE_ARMS`). A branch several
     rule sets share (grouped's linear rules) is one Lean definition: it counts once, labelled with all of them. Only the
     arms the model reads count."""
-    from tensor_engine.rulelang.lean import arms, rule_sets
+    from tensor_engine.rulelang.lean import arms, branch_rule_sets
     from tests.test_rulecheck import UNEXERCISED_RULE_ARMS
     owners: dict = {}
     numbers = _node_numbers()
-    for rs in rule_sets():
+    for rs in branch_rule_sets():
         for (_, direction, node_id, arm), (name, _, text, _) in arms(rs).items():
             names, _ = owners.get((direction, numbers[node_id], arm), ((), text))
             owners[direction, numbers[node_id], arm] = (names + (name,), text)
@@ -3071,9 +3088,9 @@ def _gc_paused():
 def _node_numbers() -> dict:
     """The number of each rule-set node in a fixed walk order: its id differs between processes, its number not."""
     from tensor_engine.rulelang import walk
-    from tensor_engine.rulelang.lean import rule_sets
+    from tensor_engine.rulelang.lean import branch_rule_sets
     numbers: dict = {}
-    for rs in rule_sets():
+    for rs in branch_rule_sets():
         for _, roots in rs.roots():
             for root in roots:
                 for node in walk(root):

@@ -119,19 +119,19 @@ def _forward(e, xs=(), ctx=None):
 
 
 def test_under_declares_its_assumptions_and_lean_reads_its_expression():
-    """`Under` declares its stated assumptions when evaluated (`claims.core.read_under`); the Lean model, which states
-    none, reads its expression alone."""
+    """`Under` declares its stated assumptions when evaluated (`claims.core.read_under`); Lean carries them
+    (`.under`), its `eval` reads the expression alone and the checker requires them (`Core/Linear.lean`)."""
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     from tensor_engine.claims.core import regimes_read
     with regimes_read(1) as log:
         assert _forward(Under((BACKWARD_ALIGNMENT,), Input(0)), [W]) == [W]
     assert log == [(0, BACKWARD_ALIGNMENT)]
-    assert expr(Under((BACKWARD_ALIGNMENT,), Input(0))) == expr(Input(0))
+    assert expr(Under((BACKWARD_ALIGNMENT,), Input(0))) == '(.under ["backward alignment"] .none false (.input 0))'
 
 
 def test_the_count_an_under_sums_over_is_python_only():
-    """Lean never reads ``over``: the Lean-facing walk (arms, claims, named parts) skips it, the Python one sees it, and
-    its branches are not recorded as the model's."""
+    """Lean's `eval` never reads ``over`` (the checker does, `underPremises`): the Lean-facing walk (arms, named parts)
+    skips it, the Python one sees it, and its branches are not recorded as the model's."""
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     from tensor_engine.rulelang import Flag
     count, e = If(Flag("has_param"), ONE_, ONE_), Input(0)
@@ -166,8 +166,8 @@ def test_a_backward_entry_declares_its_regime_for_its_own_input(entry):
 @pytest.mark.parametrize("how", ["sign", "flat", "aligned"])
 def test_update_gains_state_the_tested_use_only_under_tested_use(how):
     """`UpdateGains` itself reads no assumption, in any direction; `OnTestedInput` reads the tested-use conditions of
-    its structure over a growing fan-in only: a sign update's noncancellation and P_eff, an aligned update's alignment
-    with its input, nothing for a flat one."""
+    its structure (`rules.tested_use_stated`): a sign update's noncancellation and P_eff over a growing fan-in, an
+    aligned update's alignment with its input at any fan-in, nothing for a flat one."""
     from tensor_engine.assumptions import TESTED_USE_NONCANCELLATION, UPDATE_INPUT_ALIGNMENT, declared_positions
     from tensor_engine.claims.core import regimes_read
     expected = {"sign": [TESTED_USE_NONCANCELLATION, declared_positions(ONE)], "flat": [],
@@ -182,8 +182,8 @@ def test_update_gains_state_the_tested_use_only_under_tested_use(how):
     assert [r for _, r in log] == expected
     with regimes_read(1) as log:
         _forward(OnTestedInput(gains), [ONE])
-    assert log == []
-    assert expr(OnTestedInput(gains)) == expr(gains)         # Lean's model states no assumptions
+    assert [r for _, r in log] == (expected if how == "aligned" else [])
+    assert expr(OnTestedInput(gains)) == f'(.testedUse (.lit "{how}") (.input 0) .unit (.strIn (.lit "") []) {expr(gains)})'
     with pytest.raises(TypeError, match="not an UpdateGains"):
         OnTestedInput(Input(0))
 
@@ -191,7 +191,7 @@ def test_update_gains_state_the_tested_use_only_under_tested_use(how):
 def test_activation_gains_state_the_alignment_over_a_growing_count_only():
     """`activation_gains` reads `Assumptions.activation_alignment` and, in a change rule read under a log
     (`regimes_read(None)`), states `ACTIVATION_ALIGNMENT` where its count grows and its terms' moments at any count;
-    Lean reads the bare sum."""
+    Lean carries both over the count (`.under`)."""
     from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, SUM_TERM_MOMENTS, Coherence
     from tensor_engine.claims.core import regimes_read
     from tensor_engine.rulelang import SumGains, activation_gains
@@ -204,7 +204,7 @@ def test_activation_gains_state_the_alignment_over_a_growing_count_only():
                 found = run_delta(RuleSet("t", NOTHING, gains, ()), _Op(), [x], [], None, ctx)
             assert found == rules.sum_gains(x, how)
             assert log == [(None, r) for r in expected]
-    assert expr(gains) == expr(SumGains(Input(0), Str("activation_alignment")))
+    assert expr(gains) == f'(.under ["activation alignment"] (.input 0) false {expr(SumGains(Input(0), Str("activation_alignment")))})'
 
 
 def test_a_reading_is_stated_only_where_its_terms_are_used():

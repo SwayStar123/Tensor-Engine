@@ -7,8 +7,8 @@ from pathlib import Path
 
 from . import (DIRECTIONS, Absent, Acting, And, Attr, Case, Cat, Change, Claim, DeviatingAlong, Deviation, Do, Each,
                EffectiveCount, Else, Emit, Expr, Fail, FixedSums, Flag, If, Input, Item, Le, Let, MaxOf, Need, Not,
-               OnCopies, OnTestedInput, Or, PropagationGain, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
-               StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var, walk)
+               OnCopies, OnTestedInput, Or, PropagationGain, Prune, PULLBACK, Ref, Regime, Require, RuleSet, Saturate,
+               Scale, Str, StrIn, Sub, Sum, SumGains, Term, Times, Under, Unit, UpdateGains, Var, walk)
 
 LEAVES = (Input, Change, Var, Item, Attr, Unit)       # not worth a name of their own
 TARGET = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Rules" / "Gen.lean"
@@ -140,8 +140,16 @@ def expr(n, names: dict | None = None) -> str:
         return f"(.actingClaim Claims.{n.e.name} {_args(n.e, names)} {routed})"
     if isinstance(n, Do):
         return f"(.seq {expr(n.effect, names)} {expr(n.then, names)})"
-    if isinstance(n, (Under, OnTestedInput)):        # the Lean model states no assumptions
-        return expr(n.e, names)
+    if isinstance(n, Under):
+        premises = f"[{', '.join(_string(s.name) for s in n.stated)}]"
+        over = ".none" if n.over is None else expr(n.over, names)
+        return f"(.under {premises} {over} {'true' if n.init_only else 'false'} {expr(n.e, names)})"
+    if isinstance(n, OnTestedInput):
+        fan_in, positions, how = ((n.fan_in, n.positions or Unit(), Str("structure")) if n.fan_in is not None
+                                  else (n.e.fan_in, n.e.positions, n.e.how))
+        routed = NEVER if n.routed is None else cond(n.routed, names)
+        return (f"(.testedUse {str_(how)} {expr(fan_in, names)} {expr(positions, names)} {routed} "
+                f"{expr(n.e, names)})")
     if isinstance(n, UpdateGains):
         _rank_argument(n.rank)
         rank = "(.var .rank)" if isinstance(n.rank, Var) and n.rank.name == "rank" else expr(n.rank, names)
@@ -153,6 +161,9 @@ def expr(n, names: dict | None = None) -> str:
         return (f"(.propagationGain {expr(n.fan_in, names)} {expr(n.fan_out, names)} {expr(n.share, names)} "
                 f"{_string(n.part)})")
     raise TypeError(n)
+
+
+NEVER = "(.strIn (.lit \"\") [])"      # a condition that never holds (an `OnTestedInput` without ``routed``)
 
 
 def _args(n: Claim, names: dict) -> str:
@@ -204,6 +215,11 @@ def rule_sets() -> list[RuleSet]:
     if len(set(names)) != len(names):
         raise ValueError(f"two rule sets share a name: {names}")
     return sets
+
+
+def branch_rule_sets() -> list[RuleSet]:
+    """The registry's rule sets and `PULLBACK`: every rule whose branches Lean evaluates."""
+    return [*rule_sets(), PULLBACK]
 
 
 def arms(rs: RuleSet) -> dict[tuple, tuple]:
@@ -274,9 +290,10 @@ def _imported(module: str, seen: set | None = None) -> set[str]:
 
 
 def imports() -> list[str]:
-    """`Rules/Lang.lean` and the coefficient modules (`Rules/Claims/`) of the claims the rule sets read that it does
-    not already import."""
-    names = {name for rs in rule_sets() for name in rs.claims(lean=True)}
+    """`Rules/Lang.lean` and the coefficient modules (`Rules/Claims/`) of the claims the rule sets and `PULLBACK` read,
+    in any field (the checker evaluates an `Under`'s count), that it does not already import."""
+    roots = [r for rs in branch_rule_sets() for _, rs_roots in rs.roots() for r in rs_roots]
+    names = {n.name if isinstance(n, Claim) else n.claim for r in roots for n in walk(r) if isinstance(n, (Claim, Scale))}
     claims = {"TensorEngine.Rules.Claims." + "".join(w.capitalize() for w in name.split("_")) for name in names}
     return ["TensorEngine.Rules.Lang", *sorted(claims - _imported("TensorEngine.Rules.Lang"))]
 
@@ -300,6 +317,8 @@ def render() -> str:
         lines += [f"/-- `{rs.name}` -/", f"@[simp] def {rs.name} : RuleSet where",
                   f"  forward := {expr(rs.forward, names)}", f"  delta := {expr(rs.delta, names)}",
                   f"  backward := {backward}", f"  paramActivation := {param}", ""]
+    lines += ["/-- `rulelang.PULLBACK`: an input's gradient summed over its broadcast copies (`Rules.pullback`). -/",
+              "def pullback : Expr :=", f"  {expr(PULLBACK.backward[0], names)}", ""]
     for direction, kinds in dispatch().items():
         table = textwrap.wrap(", ".join(f"({_string(kind)}, {rs.name})" for kind, rs in kinds.items()), 112,
                               break_long_words=False, break_on_hyphens=False)

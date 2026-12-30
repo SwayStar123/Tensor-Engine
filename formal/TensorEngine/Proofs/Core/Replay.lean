@@ -253,6 +253,7 @@ structure Env.Fixed (env : Env) : Prop where
   attr : ∀ a, ∀ t ∈ env.attr a, t.Plain
   sizes : ∀ t ∈ env.op.inputSizes, t.Plain
   features : ∀ o ∈ env.op.inFeatures, ∀ t ∈ o, t.Plain
+  copies : ∀ o ∈ env.op.broadcastCopies, ∀ t ∈ o, t.Plain
   var : ∀ v : Var, v.unknown = false → ∀ s ts s', (env.var v).run s = .ok (ts, s') → ∀ t ∈ ts, t.Plain
 
 /-- `m'` is `m` at the point `x`: run from the substituted effects, it gives `m`'s value mapped by `f` and its
@@ -432,6 +433,7 @@ theorem Env.Fixed.congr {env env' : Env} (h : env.Fixed) (hop : env'.op = env.op
   attr a := Env.attr_congr hop a ▸ h.attr a
   sizes := hop ▸ h.sizes
   features := hop ▸ h.features
+  copies := hop ▸ h.copies
   var v hv := Env.var_congr hop ha hv ▸ h.var v hv
 
 theorem Env.lifted_str (env : Env) (s : Str) : Lifted (env.str s) := by
@@ -474,6 +476,14 @@ theorem Env.itemRead_commutes (env : Env) (hf : env.Fixed) (i : Nat) (r : ItemRe
       | some t => exact congrArg some (Exp.subst_plain axis x (hf.features _ ho t rfl))
     rw [hfix] at h
     exact Commutes.bind h fun o => Commutes.pure_eq (toList_map_subst o)
+  · simp only [throw_bind]
+    repeat' first | exact Commutes.throw _ | refine Commutes.ite ?_ ?_
+    refine Commutes.pure_eq ?_
+    simp only [Env.subst]
+    rcases ho : env.op.broadcastCopies[i]? with _ | _ | t
+    · rfl
+    · rfl
+    · simp [Exp.subst_plain axis x (hf.copies _ (List.mem_of_getElem? ho) t rfl)]
 
 theorem Env.copyDeviation_commutes (env : Env) (input : Nat) (a : String) :
     Commutes axis x (Option.map (List.map (Exp.subst axis x))) (env.copyDeviation input a)
@@ -708,6 +718,10 @@ theorem eval_commutes (env : Env) (hf : env.Fixed) : ∀ e : Expr, e.substFrag �
     cases count <;> dsimp only
     all_goals repeat' first | exact Commutes.throw _ | refine Commutes.ite ?_ ?_
     all_goals exact Commutes.bind (Commutes.nth _ _ _) fun _ => Commutes.pure _
+  | .under _ _ _ e, h | .testedUse _ _ _ _ e, h => by
+    simp only [Expr.substFrag] at h
+    simp only [eval]
+    exact eval_commutes env hf e h
   | .need e what, h => by
     simp only [Expr.substFrag] at h
     simp only [eval]

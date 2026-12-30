@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
-from ..assumptions import ACTIVATION_ALIGNMENT, Stated
+from ..assumptions import ACTIVATION_ALIGNMENT, TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS, Stated
 
 class Expr:
     """A rule expression; its value is a list of exponent terms."""
@@ -34,7 +34,7 @@ class Var(Expr):
 
 @dataclass(frozen=True, eq=False)
 class Item(Expr):
-    what: str                   # a read of an input: its scale, change, size or feature size (`ITEMS`)
+    what: str                   # a read of an input: its scale, change, size, feature size or broadcast copies (`ITEMS`)
     slot: str | None = None     # the input the op names so (`attrs["slots"]`; absent if it has none); None: the one an
                                 # `Each` is at
 
@@ -276,7 +276,7 @@ class Under(Expr):
     e: Expr
     over: Expr | None = None
     init_only: bool = False
-    python_only: ClassVar[tuple[str, ...]] = ("over",)      # fields `walk(lean=True)` skips
+    python_only: ClassVar[tuple[str, ...]] = ("over",)      # fields Lean's `eval` does not run (`walk(lean=True)`)
 
 
 @dataclass(frozen=True, eq=False)
@@ -284,7 +284,8 @@ class OnTestedInput(Expr):
     """The `UpdateGains` ``e`` acting on its tested input: it reads the tested-use conditions of its structure
     (`rules.tested_use_stated`), ``routed`` where its positions are a routed member's M. Given ``fan_in`` (and
     ``positions``, default 1), ``e`` is any reading of the parameter's update or grown part acting coherently on its
-    tested input over ``fan_in``, at the parameter's structure. Lean reads ``e``."""
+    tested input over ``fan_in``, at the parameter's structure. Lean's `eval` reads ``e``; the certificate checker the
+    premises (`Rules/Lang.lean`'s `testedUse`)."""
     e: Expr
     routed: Cond | None = None
     fan_in: Expr | None = None
@@ -490,6 +491,14 @@ def averaged_product_delta(weight: Expr, dweights: Expr, values: Expr, dvalues: 
         Sum(present("MUL_DELTA", da=Ref("moved"), db=dvalues), Ref("gain")))))
 
 
+SUMMED_COPIES = Item("broadcast_copies")     # the copies of the broadcast axes the input's gradient sums (`ITEMS`)
+
+
+def _copy_sum(term: int, stated: Stated) -> Under:
+    return Under((stated,), Term(claim("BROADCAST_BACKWARD_SUM", copies=SUMMED_COPIES, mean=G, noise=G), term, 2),
+                 over=SUMMED_COPIES)
+
+
 # ----- rule sets ---------------------------------------------------------------------------------------------------
 
 DIRECTIONS = ("forward", "delta", "backward", "param_activation")
@@ -541,6 +550,13 @@ class RuleSet:
                             | {n.claim for n in nodes if isinstance(n, Scale)}))
 
 
+
+# an input's gradient ``G`` summed over the copies of the axes the input is broadcast along, as its arithmetic
+# accumulation does: the common term at training's gradient scale, the noise term at init (`semantics.pullback`); a
+# rule set of its own (its backward, read at each input) so its arms are recorded and gated as the primitives' are
+PULLBACK = RuleSet("pullback", NOTHING, NOTHING, (If(Absent(SUMMED_COPIES), G, If(
+    TRAINING, _copy_sum(0, TRAINED_GAIN_READING), _copy_sum(1, UNCORRELATED_COPY_GRADIENTS))),))
+
 def identity(name: str, forward_homogeneity: str | None = None) -> RuleSet:
     """The rules of an op whose output is its input at the exponent level: forward, change and gradient pass."""
     return RuleSet(name, forward=X, delta=DX, backward=(G,), forward_homogeneity=forward_homogeneity)
@@ -561,8 +577,8 @@ def linear_reduction(name: str, size, coherent: bool = False) -> RuleSet:
 
 
 def walk(node, lean: bool = False):
-    """The node and everything under it (expressions, conditions, strings), in pre-order; ``lean``: only what Lean
-    reads (not a node's `python_only` fields)."""
+    """The node and everything under it (expressions, conditions, strings), in pre-order; ``lean``: only what Lean's
+    `eval` runs (not a node's `python_only` fields)."""
     yield node
     for child in children(node, lean):
         yield from walk(child, lean)
