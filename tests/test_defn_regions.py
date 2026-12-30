@@ -21,6 +21,11 @@ def c(q):
     return t.Const((), q)
 
 
+def _clipped_envelope(x):
+    upper = (x + x.square() + (x - x.square()).abs()) / 2
+    return (upper + 2*x - (upper - 2*x).abs()) / 2
+
+
 def _gelu(x):
     cubic = co("mul", c(.044715), co("pow", x, c(3)))
     u = co("mul", c(math.sqrt(2 / math.pi)), co("add", x, cubic))
@@ -184,7 +189,7 @@ def test_replacing_an_executor_invalidates_the_cached_profile(monkeypatch):
                  lambda x: (x-1-x*x-(x-1+x*x).abs())/2,
                  ("free", 0, 0, 2, 1), id="shifted_lower_envelope"),
     pytest.param(lambda x: co("min", co("max", x, co("sq", x)), co("mul", c(2), x)),
-                 lambda x: torch.where(x < 0, 2*x, torch.where(x <= 1, x, torch.where(x < 2, x*x, 2*x))),
+                 _clipped_envelope,
                  ("free", 1, 0, None, None), id="clipped_quadratic_envelope"),
     # x²+2x has a simple zero and a quadratic tail.
     pytest.param(lambda x: co("add", co("sq", x), co("mul", c(2), x)),
@@ -260,6 +265,19 @@ def test_envelope_checks_the_tied_slope():
     positive = g.act(h, "relu", "positive")
     with pytest.raises(DerivationError, match="positive derivative"):
         g.define(t.Defn(co("min", x, co("sub", c(2), x))), [positive], "tie")
+
+
+@pytest.mark.parametrize("layout", ["fused", "aliased", "separate"])
+def test_disjoint_envelope_support_refuses_coefficients(layout):
+    g, h, x = _lift()
+    a = co("max", x, c(0))
+    b = co("min", t.Input(x.labels, 1) if layout == "aliased" else x, c(0))
+    with pytest.raises(DerivationError, match="positive value|joint support"):
+        if layout == "separate":
+            y = g.mul(g.define(t.Defn(a), [h], "a"), g.define(t.Defn(b), [h], "b"))
+        else:
+            y = g.define(t.Defn(co("mul", a, b)), [h, h] if layout == "aliased" else [h], "product")
+        _coefficients(g, y)
 
 
 def test_max_of_two_ports_is_not_a_scalar_chart():

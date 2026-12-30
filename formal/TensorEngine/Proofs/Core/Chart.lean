@@ -449,6 +449,7 @@ private lemma weights_sound : Representation weights Dilation := by
       simp only [hd c hc x, he c hc x, Rat.cast_sub, Real.rpow_sub hc, mul_inv_rev, div_eq_mul_inv]
       ring
     case share => contradiction
+    case maskMul => contradiction
     case extreme b =>
       split at hk
       next h =>

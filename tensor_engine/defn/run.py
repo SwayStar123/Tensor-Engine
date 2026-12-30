@@ -170,6 +170,8 @@ class _Interpreter:
             return _Value(_slope(xs[0], *t.attr), out)
         if t.fn == "equal":
             return _Value((xs[0] == xs[1]).to(self.ctx.dtype), out)
+        if t.fn == "mask_mul":
+            return _Value(torch.where(xs[1] == 0, 0., xs[0] * xs[1]), out)
         if t.fn == "share":
             # Torch passes the full cotangent to both unordered operands.
             win = ~(xs[0] <= xs[1]) if t.attr == "max" else ~(xs[0] >= xs[1])

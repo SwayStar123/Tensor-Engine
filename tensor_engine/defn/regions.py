@@ -24,7 +24,7 @@ _REGISTERED = dict(ACTIVATIONS)
 _ARITY = {
     **dict.fromkeys((*_REGISTERED, *STEPS, "identity", "sq", "sqrt", "sqrt0", "rsqrt", "neg", "reciprocal", "cos",
                     "abs", "exp", "log", "sin", "clamp", "slope", "zeros_like", "ones_like", "isfinite"), 1),
-    **dict.fromkeys(("add", "sub", "mul", "div", "pow", "max", "min", "winner", "equal", "share"), 2),
+    **dict.fromkeys(("add", "sub", "mul", "div", "pow", "max", "min", "winner", "equal", "share", "mask_mul"), 2),
     "where": 3,
 }
 
@@ -475,6 +475,8 @@ def _instruction(b, n, x, y=None):
     if fn in ("max", "min"):
         offset = b.abs(b.sub(x, y))
         return b.scaled(Fraction(1, 2), (b.add if fn == "max" else b.sub)(b.add(x, y), offset))
+    if fn == "mask_mul":
+        return b.mul(x, y)  # Chart.maskMul_eq over the reals
     if fn == "share" and n.attr == "max":
         return b.scaled(Fraction(1, 2), b.add(b.rat(1), b.sign(b.sub(x, y))))
     if fn == "reciprocal":

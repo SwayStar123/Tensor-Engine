@@ -35,6 +35,11 @@ def extreme (upper : Bool) (x y : ℝ) := if upper then max x y else min x y
 
 def share (d : ℝ) : ℝ := (1 + Real.sign d) / 2
 
+def maskMul (x y : ℝ) := if y = 0 then 0 else x * y
+
+lemma maskMul_eq (x y : ℝ) : maskMul x y = x * y := by
+  by_cases h : y = 0 <;> simp [maskMul, h]
+
 def realBinary (op : Binary) (f g : Fn) : Option Fn :=
   match op with
   | .add => some fun z => f z + g z
@@ -43,6 +48,7 @@ def realBinary (op : Binary) (f g : Fn) : Option Fn :=
   | .div => (inverse g).map fun h z => f z * h z
   | .extreme b => some fun z => extreme b (f z) (g z)
   | .share => some fun z => share (f z - g z)
+  | .maskMul => some fun z => maskMul (f z) (g z)
 
 def reals : Algebra Fn := ⟨id, fun q _ => q, realUnary, realBinary⟩
 
@@ -320,6 +326,8 @@ lemma Good.binary (hx : Good x f) (hy : Good y g) (op : Binary) :
     exact hy.inv.bind (fun h => (hx.mul h).models)
   · exact (hx.extreme hy _).models
   · exact (hx.share hy).models
+  · simp only [maskMul_eq]
+    exact (hx.mul hy).models
 
 lemma good_input : Good calculus.input id := by
   refine ⟨compact_of_cont continuous_id, fun _ => continuous_id, fun _ => unknown _,?_⟩

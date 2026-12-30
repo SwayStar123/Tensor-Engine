@@ -168,7 +168,7 @@ inductive Unary
   | exp | sin | cos | tanh | sigmoid | silu | gelu | softplus
 
 inductive Binary
-  | add | sub | mul | div | extreme (upper : Bool) | share
+  | add | sub | mul | div | extreme (upper : Bool) | share | maskMul
 
 inductive Code
   | input
@@ -209,6 +209,7 @@ def decode (nodes : Array Scalar.Node) (n : Scalar.Node) : Option Code :=
     | "max" => some (.binary (.extreme true) i j)
     | "min" => some (.binary (.extreme false) i j)
     | "share" => some (.binary .share i j)
+    | "mask_mul" => some (.binary .maskMul i j)
     | "pow" => do
       let some ⟨.const q,[]⟩ := nodes[j]? | none
       return .unary (if q = (q.num.natAbs : Rat) then .natPow q.num.natAbs else .power q) i
@@ -296,7 +297,7 @@ def binary (op : Binary) (x y : Summary) : Option Summary :=
   match op with
   | .add => some (x.add y)
   | .sub => some (x.add y.neg)
-  | .mul => some (x.mul y)
+  | .mul | .maskMul => some (x.mul y)
   | .div => y.inv.map x.mul
   | .extreme b => some (x.extreme y b)
   | .share => some (x.share y)
@@ -383,7 +384,7 @@ def budget : Algebra Nat where
       | .extreme b => n + m + (if b then m else n)
       | .share => n + m
       | .div => n
-      | .mul => n * m
+      | .mul | .maskMul => n * m
     guard (k ≤ 256)
     return k
 
@@ -483,7 +484,7 @@ def partials (op : Binary) (i j k : Nat) : Option (Factor × Factor) :=
     let l := two .share (ref i) (ref j)
     let r := two .share (ref j) (ref i)
     some (if b then (l,r) else (r,l))
-  | .share => none
+  | .share | .maskMul => none
 
 def Factor.emit (p : Array Code) : Factor → Array Code × Nat
   | .ref i => (p, i)
@@ -508,6 +509,11 @@ def Tape.send (t : Tape) (i : Nat) (a : Factor) : Tape :=
   let (p,r) := e.emit t.program
   ⟨p, t.bars.setIfInBounds i (some r)⟩
 
+/-- At a competitive boundary mask a lost cotangent, even if it overflowed. -/
+def cotangentOp : Binary → Binary
+  | .extreme _ => .maskMul
+  | _ => .mul
+
 def Tape.pull (t : Tape) (k : Nat) (c : Code) : Option Tape := do
   let r ← t.bars[k+1]?.join
   match c with
@@ -518,7 +524,8 @@ def Tape.pull (t : Tape) (k : Nat) (c : Code) : Option Tape := do
     return t.send (i+1) (.two .mul (.ref r) a)
   | .binary op i j =>
     let (a,b) ← partials op i j k
-    return (t.send (i+1) (.two .mul (.ref r) a)).send (j+1) (.two .mul (.ref r) b)
+    let prod := cotangentOp op
+    return (t.send (i+1) (.two prod (.ref r) a)).send (j+1) (.two prod (.ref r) b)
 
 def activity : Algebra Bool :=
   ⟨true, fun _ => false, fun _ a => some a, fun _ a b => some (a || b)⟩
@@ -577,7 +584,7 @@ def lines : Algebra Line where
     | .sub => some (x.add y.neg)
     | .mul => x.mul y
     | .div => y.inv.bind x.mul
-    | .extreme _ | .share => none
+    | .extreme _ | .share | .maskMul => none
 
 def weights : Algebra Rat where
   input := 1
@@ -590,7 +597,7 @@ def weights : Algebra Rat where
     | _ => if d = 0 then some 0 else none
   binary op d e := match op with
     | .add | .sub | .extreme _ => if d = e then some d else none
-    | .share => none
+    | .share | .maskMul => none
     | .mul => some (d+e)
     | .div => some (d-e)
 
@@ -661,6 +668,7 @@ def showCode : Code → String
       | .add => "add" | .sub => "sub" | .mul => "mul" | .div => "div"
       | .extreme b => if b then "max" else "min"
       | .share => "share"
+      | .maskMul => "mask_mul"
     s!"{name} 2 {i} {j}"
   | .input => "_"
 

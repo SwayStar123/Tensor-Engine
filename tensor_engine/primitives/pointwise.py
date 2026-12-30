@@ -83,7 +83,9 @@ class Pointwise(Primitive):
         require(ok, op.attrs["region"].out, "a uniform-input onset certificate for the value and derivative")
         # A local moment does not certify support at a later flat piece.
         scalar.uniform_paths()[op.output] = True
-        scalar.chart_paths()[op.output] = True
+        charts = scalar.chart_paths()
+        path = charts.get(op.output)
+        charts[op.output] = scalar.ChartPath(True, self.dead_entries(op) or (path is not None and path.flat))
         return value
 
     def rescaling(self, op):

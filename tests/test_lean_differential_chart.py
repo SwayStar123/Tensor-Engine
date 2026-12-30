@@ -80,6 +80,19 @@ def test_extrema_do_not_silently_drop_unordered_cotangents():
         torch.testing.assert_close(interpret(Defn(slope), None, [x], None, ctx), expected)
 
 
+def test_losing_extremum_masks_overflow_in_the_incoming_cotangent():
+    x = torch.tensor([8.], dtype=torch.float16, requires_grad=True)
+    ctx = SimpleNamespace(dtype=x.dtype)
+    for fn, a in (("min", X), ("max", co("neg", X))):
+        y = co(fn, a, q(0))
+        expr = co("mul", q(16), co("mul", co("pow", X, q(4)), y))
+        _, slope = core.chart_profile(expr, False, False)
+        value = interpret(Defn(expr), None, [x], None, ctx)
+        expected, = torch.autograd.grad(value.sum(), x)
+        assert expected.item() == 0
+        torch.testing.assert_close(interpret(Defn(slope), None, [x], None, ctx), expected)
+
+
 def test_quadrature_selects_the_correct_envelope_at_an_atom():
     from tensor_engine.defn import regions
     for fn, moments in (("max", (4, 4)), ("min", (1, 0))):

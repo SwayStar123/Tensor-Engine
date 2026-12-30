@@ -255,7 +255,7 @@ def binarySlope (op : Binary) (x y w dx dy : ℝ) : ℝ :=
   | .mul => y * dx + x * dy
   | .div => y⁻¹ * dx + (-w * y⁻¹) * dy
   | .extreme b => selectSlope b x y dx dy
-  | .share => 0 -- rejected by partials
+  | .share | .maskMul => 0 -- rejected by partials
 
 lemma partials_sound {op : Binary} {a b : Factor} {l r : Fn} {z : ℝ}
     (hy : realBinary op (f i) (f j) = some (f k)) (hp : partials op i j k = some (a,b))
@@ -265,6 +265,7 @@ lemma partials_sound {op : Binary} {a b : Factor} {l r : Fn} {z : ℝ}
       HasDerivAt (f k) (binarySlope op (f i z) (f j z) (f k z) dx dy) z) := by
   cases op
   case share => contradiction
+  case maskMul => contradiction
   case extreme upper =>
     simp only [realBinary, Option.some.injEq] at hy
     rw [← hy]
@@ -384,6 +385,10 @@ variable {l : Nat → Bool}
 def Regular (v : List Code) (f : Nat → Fn) (z : ℝ) :=
   ∀ c ∈ v, z ∉ crossings f c
 
+lemma cotangent_eq (op : Binary) (x y : Fn) :
+    realBinary (cotangentOp op) x y = some (fun z => x z * y z) := by
+  cases op <;> simp [realBinary, cotangentOp, maskMul_eq]
+
 lemma Tape.pull_sound {c : Code} {v : List Code}
     (h : t.pull k c = some u) (hu : Runs reals f u.program)
     (hs : k < t.bars.size) (hc : Reads reals f k c) (heq : v[k]? = some c) (hl : l k)
@@ -420,7 +425,7 @@ lemma Tape.pull_sound {c : Code} {v : List Code}
     obtain ⟨⟨a,b⟩,hp',rfl⟩ := he
     obtain ⟨hp,y,hy,hy'⟩ := send_sound hu
     obtain ⟨_,x,hx,hx'⟩ := send_sound hp
-    simp only [Factor.real, Option.bind_some, realBinary, Option.bind_eq_some_iff,
+    simp only [Factor.real, Option.bind_some, cotangent_eq, Option.bind_eq_some_iff,
       Option.some.injEq] at hx hy
     obtain ⟨l',hl',rfl⟩ := hx
     obtain ⟨r',hr',rfl⟩ := hy
