@@ -402,8 +402,10 @@ def test_measuring_the_damped_statistic_leaves_every_other_measurement_alone(mon
 # hidden widths 64-1024 at batch 1 x 1 position: as tests/test_conformance.py's MLP cases
 MLP = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1, seeds=8)
 ALLOWANCE = 0.15            # tests/test_conformance.py's MLP_SIZES
-SEED_SETS = 8
-CALIBRATION_LEVEL = 1e-3        # the margin calibration's rate of failing a calibrated gate (`_calibration`)
+# the margin calibration's (`_calibration`) rate of failing a calibrated gate, and its seed sets: 5 give it power >= 0.98
+# against each planted miscalibration (normal seeds at the rows' measured correlation; 4 sets: 0.93)
+CALIBRATION_LEVEL = 0.01
+SEED_SETS = 5
 FAMILIES = {"adam": (ADAM, Elementwise), "adafactor": (ADAFACTOR, Elementwise), "ademamix": (ADEMAMIX, Elementwise),
             "muon": (MUON, Orthogonal), "shampoo": (SHAMPOO, Kronecker), "soap": (SOAP, Rotated),
             "normuon": (NORMUON, PostSecondMoment)}
@@ -482,7 +484,7 @@ def _miscalibrated(monkeypatch, factor: float | None):
 
 
 @pytest.mark.parametrize("step", [1, 3])
-def test_the_damped_rows_hold_their_error_rate_under_the_null(step, monkeypatch):
+def test_the_damped_rows_hold_their_error_rate_under_the_null(step):
     """The null at the operating point: the shipped engine on an MLP, SEED_SETS seed sets of each damped family held out
     from the planted runs', measured at steps 1 and 3. The gate's margin is calibrated: no damped row's z
     (`_calibration`) leaves the two-sided CALIBRATION_LEVEL band, Bonferroni over the rows, and a margin planted half
@@ -502,7 +504,7 @@ def test_the_damped_rows_hold_their_error_rate_under_the_null(step, monkeypatch)
     band = scipy.stats.norm.isf(CALIBRATION_LEVEL / (2 * len(z)))
     assert all(abs(v) <= band for v in z.values()), z
     for factor, side in ((0.5, 1), (2.0, -1), (None, 1)):
-        with monkeypatch.context() as planted:
+        with pytest.MonkeyPatch.context() as planted:
             _miscalibrated(planted, factor)
             assert any(side * v > band for v in _calibration(runs).values()), factor
     share = max(ERROR_RATE * n_tests([c for c in _damped(checks) if c.undetermined is None]) / n_tests(checks)
