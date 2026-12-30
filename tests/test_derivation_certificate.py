@@ -104,7 +104,7 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
     planted = replace(e, text="\n".join(line.replace(" store=normal ", " store=orthogonal ") if " out=W_q0 " in line else line
                                         for line in e.text.splitlines()))
     assert planted.text != e.text
-    refused = _members(planted, frozenset(), drop=(member,))
+    refused = _members(planted, certificate.TRUSTED, drop=(member,))
     assert not refused.reads and all(f"needs {member}," in w for w in refused.verdicts.values()), refused.verdicts
 
 
@@ -254,7 +254,7 @@ def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
     declared = {s for s in report.stated if re.match(r"declared \w+=", s)}      # `Core/Trust.lean`'s declared values
     assert set(report.stated) - declared == stated and "declared loss=1 at b_out" in declared
     assert report.assume.startswith("ua=") and " aas=" in report.assume
-    assert report.accepted == certificate.DECIDED
+    assert report.accepted == certificate.DECIDED | certificate.TRUSTED
     assert report.reads.keys() == report.fragment.keys() == {v for v, verdict in report.verdicts.items()
                                                               if verdict == "certified"}
     for claims, premises in report.reads.values():
@@ -402,9 +402,10 @@ def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refuta
 @needs_core
 def test_a_strict_step_reading_no_decided_fact_certifies():
     """`plants._strict_clean`: `mu[b_h1]`'s step weighing only its change bound's rule term and recipe bound reads no
-    decided fact; with the recipe's rows rebuilt from facts the core decides, it certifies."""
+    decided fact; with the recipe's rows rebuilt from facts the core decides, it certifies (Python's analyses read as
+    sent, `TRUSTED`: nothing else accepted)."""
     report = plants._strict_clean()
-    assert not report.accepted
+    assert report.accepted == certificate.TRUSTED
     assert report.verdicts[_emitted()[1].variables[plants._index(plants.CLEAN)]] == "certified"
 
 
@@ -936,7 +937,7 @@ def _norm_net(after_norm=None, kind="rms", gain=True):
     h = g.norm(g.linear(g.linear(g.input("x", g.dim("in")), n, "W_in"), n, "W_h"), "ln", kind=kind, gain=gain)
     if after_norm:
         h = g.linear(h, g.dim("ff", width=1), after_norm)
-    g.loss(g.linear(h, g.dim("out", base_size=10), "W_out"), CROSS_ENTROPY)
+    g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 
@@ -944,7 +945,7 @@ def _norm_net(after_norm=None, kind="rms", gain=True):
 @pytest.mark.parametrize("kind,gain", [("rms", True), ("rms", False), ("layer", True), ("layer", False)])
 def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind, gain):
     """`compile` derives a norm's rows from its valued term; the limit routes then stop at the class check."""
-    _, (e,) = certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=gain), ADAM))
+    e, = _classes(certificate.emit(lambda: derive_for(_norm_net(kind=kind, gain=gain), ADAM))[1])
     report, = certificate.check([e], certificate.TRUSTED)
     undecided = ((), None, "a norm's limit class is not yet decided")
     assert report.limit == {"forward": undecided, "backward": undecided, "gradient": undecided}
@@ -953,7 +954,7 @@ def test_the_core_compiles_a_norm_and_states_its_limit_class_undecided(kind, gai
 @needs_core
 def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
     """The gain row follows the certificate's `law`: `const` (ones) and `gaussian` compile, `undrawn` (kept) is no one value."""
-    _, (e,) = certificate.emit(lambda: derive_for(_norm_net(), ADAM))
+    e, = _classes(certificate.emit(lambda: derive_for(_norm_net(), ADAM))[1])
 
     def limit(law):
         lines = [line.replace(" law=const ", f" law={law} ", 1) if line.startswith("op 2 ") else line
@@ -970,7 +971,7 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
 @pytest.mark.parametrize("kind", ["rms", "layer"])
 def test_the_core_compiles_past_a_norm(kind):
     """The first refusal of a graph with a norm is a later op's (a non-square layer), not the norm."""
-    _, (e,) = certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))
+    e, = _classes(certificate.emit(lambda: derive_for(_norm_net("W_up", kind=kind), ADAM))[1])
     report, = certificate.check([e], certificate.TRUSTED)
     refused = ((), None, "W_up: W_up is not square")
     assert report.limit == {"forward": refused, "backward": refused, "gradient": refused}
@@ -984,10 +985,11 @@ def _adam_report(name: str) -> certificate.Report:
 
 @needs_core
 def test_the_core_refuses_any_backward_row_until_its_lift_is_proved():
-    """No op's init backward call is read through the master theorem (`bwdRefusal`), even where a route has a bound."""
-    report = _adam_report("mlp2_relu")
+    """No op's init backward call is read through the master theorem (`bwdRefusal`), even where a route has a bound:
+    in the strict check that bound itself rests on Python's analyses (`Core/Trust.lean`)."""
+    report, = certificate.check(_classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))[1]))
     assert report.limit["backward"][:2] == ((), None)
-    assert "lift across the LP's feasible set is unproved" in report.limit["backward"][2]
+    assert re.search(r"the route's bound ub \d+ is uncertified: .*Core/Trust\.lean", report.limit["backward"][2])
 
 
 @needs_core
@@ -2284,7 +2286,7 @@ def test_exponent_verdicts_do_not_read_the_step_lines():
     assert any(line.startswith("sstated ") for line in emitted.text.split("\n"))
     assert [line for line in emitted.text.split("\n") if line.startswith("stated ")] == [
         line for line in plain.text.split("\n") if line.startswith("stated ")]
-    stepped, bare = _stepped_report(), *certificate.check([plain])
+    stepped, bare = _stepped_report(), *certificate.check([plain], certificate.TRUSTED)
     assert (stepped.verdicts, stepped.reads) == (bare.verdicts, bare.reads)
 
 

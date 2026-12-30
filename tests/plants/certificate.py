@@ -117,11 +117,11 @@ def _lines() -> list[str]:
 
 
 def _checked(lines: list[str], accept: frozenset = certificate.DECIDED, rebound: bool = False, of=_emitted):
-    """``lines`` checked as ``of()``'s, a what-if (``accept``) reading every trusted key as sent; ``rebound``: as a
-    derivation whose bound lines they are (their digest recomputed)."""
+    """``lines`` checked as ``of()``'s, a what-if reading every trusted key as sent (with ``accept`` and `CREDIT`);
+    ``rebound``: as a derivation whose bound lines they are (their digest recomputed)."""
     e = of()
     emitted = certificate.rebound(e, lines) if rebound else replace(e, text="\n".join(lines))
-    return certificate.check([emitted], accept | CREDIT | certificate.TRUSTED if accept else accept)[0]
+    return certificate.check([emitted], accept | CREDIT | certificate.TRUSTED if accept else certificate.TRUSTED)[0]
 
 
 def _index(name: str) -> int:
@@ -261,7 +261,7 @@ def _missing(drop: set[int]):
     (`UNSTATED`), checked in a what-if."""
     emitted = _without_rows(drop)
     lines = [*emitted.text.split("\n"), *(f"stated {quote(p, safe='')}" for p in UNSTATED)]
-    return certificate.check([certificate.rebound(emitted, lines)], certificate.DECIDED | CREDIT)[0]
+    return certificate.check([certificate.rebound(emitted, lines)], certificate.DECIDED | CREDIT | certificate.TRUSTED)[0]
 
 
 def _emitted_term(report) -> bool:
@@ -397,7 +397,7 @@ def _callable_loss(forged: bool) -> certificate.Report:
     e = _callable_emitted()
     text = e.text.replace("lossLaw=callable", "lossLaw=cross_entropy") if forged else e.text
     bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
-    return certificate.check([replace(e, text=text, bound_digest=bound)])[0]
+    return certificate.check([replace(e, text=text, bound_digest=bound)], certificate.TRUSTED)[0]
 
 
 @cache

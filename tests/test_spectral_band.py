@@ -26,7 +26,7 @@ def _projection(size=16):
 def test_tall_backward_certifies_the_upstream_gradient():
     """Both uses are tall: no unrelated square use supplies the draw law."""
     e = _projection()
-    report, = certificate.check([e])
+    report, = certificate.check([e], certificate.TRUSTED)
     key = "grad", "first"
     assert report.steps[key] == "certified", report.steps
     read, premises, _ = report.step_reads[key]
@@ -34,7 +34,7 @@ def test_tall_backward_certifies_the_upstream_gradient():
     assert assumptions.RANDOM_BACKWARD_INDEPENDENCE.name not in premises
     assert {assumptions.GAUSSIAN_INIT_DRAWS.name, assumptions.PRODUCT_SCALE_COEFFICIENT.name} <= set(premises)
     with patch.object(core, "available", lambda: False):
-        unavailable, = certificate.check([e])
+        unavailable, = certificate.check([e], certificate.TRUSTED)
         assert unavailable.steps[key] == certificate.UNAVAILABLE
 
 
@@ -69,7 +69,7 @@ def test_a_wide_fixed_fan_ray_keeps_independence_on_the_rendered_rule():
     assert not any(v.name in laws and v.outcome == assumptions.Decision.DERIVED and
                    (not v.at or "project" in v.at) for v in ds.decided)
     reports = {next(l for l in e.text.splitlines() if l.startswith("axis ")): r
-               for e, r in zip(es, certificate.check(es), strict=True)}
+               for e, r in zip(es, certificate.check(es, certificate.TRUSTED), strict=True)}
     assert {"axis copies", "axis width"} <= reports.keys()
     for r in reports.values():
         key = "grad", "first"
@@ -114,7 +114,7 @@ def test_a_width_gap_does_not_discharge_a_fixed_fan_ray():
 
 def _check_edit(e, lines):
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    report, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)])
+    report, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.TRUSTED)
     return report
 
 
@@ -209,7 +209,7 @@ def test_transpose_swaps_base_sizes_even_when_both_powers_are_equal():
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
     line, = [l for l in e.text.splitlines() if " out=project " in l]
     assert "fanRows=1;64~width:1 fanCols=1;16~width:1" in line and " transpose=1 " in line
-    report, = certificate.check([e])
+    report, = certificate.check([e], certificate.TRUSTED)
     key = "grad", "first"
     assert report.steps[key] == "certified", report.steps
     assert "tall_backward_scale" in report.step_reads[key][0]
@@ -233,7 +233,7 @@ def _tokens():
 
 def test_token_band_keeps_the_trained_signal_law():
     g, e = _tokens()
-    report, = certificate.check([e])
+    report, = certificate.check([e], certificate.TRUSTED)
     key = "grad", "first"
     assert report.steps[key] == "certified", report.steps[key]
     claims, rests, _ = report.step_reads[key]
@@ -245,7 +245,7 @@ def test_token_band_keeps_the_trained_signal_law():
     init = assumptions.Assumptions(gradient_scale="init", weight_reads=())
     assert not backward_scale.budgets(g, init, solve_axes={"extra"})["middle"].certified
     with patch.object(core, "available", lambda: False):
-        assert certificate.check([e])[0].steps[key] == certificate.UNAVAILABLE
+        assert certificate.check([e], certificate.TRUSTED)[0].steps[key] == certificate.UNAVAILABLE
         assert not backward_scale.budgets(g, init)["middle"].certified
 
 
