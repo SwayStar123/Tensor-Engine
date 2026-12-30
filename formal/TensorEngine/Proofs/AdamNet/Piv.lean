@@ -305,7 +305,7 @@ lemma pRow_repeat (hwf : net.WF) (hφ : JointPL (net.idealPhi Of)) {a : Tag} {k 
     simp only [phiR, lab_slot, ha]
     exact hfr _ _) ξ
   simp only [eg, hu, hi, ↓reduceDIte]
-  rw [hz, one_mul]
+  exact hz.trans (one_mul _)
 
 /-- The row of a forward use is its G-var minus lr times its event. -/
 lemma reR_row_fwd (u z : ℕ → ℝ) (t : ℕ) {b : Tag} {k : Mat} {e : RE Tag Vec} (h : net.ins b = .fwd k e) :

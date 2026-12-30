@@ -130,7 +130,9 @@ lemma kap_rec (ξ : Fin (K T) → ℝ) (s : ℕ) :
       = fun i : Fin (s + 1) => c.dact (h1 c ((limP c T Fs Gs).pRow (K T) ξ) (idealZ c Fs Gs ((limP c T Fs Gs).pRow (K T) ξ)
         ((limP c T Fs Gs).pMom (K T))) i) * dA c ((limP c T Fs Gs).pRow (K T) ξ) (idealZ c Fs Gs ((limP c T Fs Gs).pRow (K T) ξ)
         ((limP c T Fs Gs).pMom (K T))) i :=
-    funext fun i => by simp only [gEnt, dkA, kap, H0.dact, mul_comm]
+    funext fun i => by
+      simp only [gEnt, dkA, kap, H0.dact]
+      ring
   rw [this]
   exact h1_succ c _ _ s
 

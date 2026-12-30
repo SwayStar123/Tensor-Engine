@@ -208,9 +208,9 @@ theorem inv_pivot_bI_bdd (hc : Reg c) {s : ℕ} (hs : s < T)
       (bI s)) (cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1)
         (idealPhi c (Fstar c T) (Gstar c T)) (K T) ((limP c T (Fstar c T) (Gstar c T)).star (K T))) (bI s) (bI s)) :=
     CvP.congr (fun n Ws => ((gs_chol (cls (aMat T) aTr) (GenX.xin (Xexec c) (aG c T Ws)) (bI s)).2).symm) hlim
-  have hne := hpiv s le_rfl
-  unfold ParamControlled.Spec.piv at hne
-  rw [← GenX.chol_stage _ _ _ _ hφ (bI_lt_K hs)] at hne
+  have hne : cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T))
+      (K T) ((limP c T (Fstar c T) (Gstar c T)).star (K T))) (bI s) (bI s) ≠ 0 :=
+    (GenX.chol_stage _ _ _ _ hφ (bI_lt_K hs)).trans_ne (hpiv s le_rfl)
   exact Stab.bddInProb_of_tendsto _ fun ε hε => (hP.comp (fun x => x⁻¹) (continuousAt_inv₀ hne)) ε hε
 
 end Pivots

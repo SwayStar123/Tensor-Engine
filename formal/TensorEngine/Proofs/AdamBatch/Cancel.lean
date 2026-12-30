@@ -98,6 +98,8 @@ lemma mom_out0 (hF : OuterPL Fs) (hG : OuterPL Gs) {u b : ℕ} (hb : b < c.B) (h
       then GenX.pg ((limP c T Fs Gs).star k) 0 kf s * eg ξ s else 0) + GenX.pg ((limP c T Fs Gs).star k) 0 kf kf * eg ξ kf with hL
   have hZ : ∀ ξ, (limP c T Fs Gs).pRow k ξ kf = L ξ := fun ξ => by
     simp only [eg, dif_pos hkfk]
+    show GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) k (GenX.thetaStarG (aMat c.B d T) (aTr d)
+      (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K c.B d T) k) ξ ⟨kf, hkfk⟩ = L ξ
     rw [GenX.zG_decomp _ _ _ _ _ hφ hkK hkfk ξ]
     refine (add_eq_left.2 (Finset.sum_eq_zero fun t _ => ?_)).trans rfl
     split_ifs with h
