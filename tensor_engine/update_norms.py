@@ -36,7 +36,8 @@ import math
 from dataclasses import dataclass
 
 from . import core
-from .assumptions import BALANCED_ROW_ENERGY, DENSE_RANK_ONE_FACTOR, ExactRank, NOMINAL_SHAPE_RMS, Stated, Structure
+from .assumptions import (BALANCED_ROW_ENERGY, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, DENSE_RANK_ONE_FACTOR, ExactRank,
+                          NOMINAL_SHAPE_RMS, Stated, Structure)
 from .calculus import (FULL_RANK_GRADIENT, MOMENTUM, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain, Elementwise, Identity,
                        MemoryClass, Momentum, OneUseDirection, Orthogonal, RowBlocks, SecondMoment, Transform, Wrapper,
                        _checked_rank, _crossings, _inner, _limit, read_rank, scaled_l2)
@@ -714,10 +715,12 @@ class PostSecondMoment(Wrapper):
     def own_assumptions(self):
         if self.inner.structure == Structure.FLAT:
             shape = ENTRY_MOMENTS_SPREAD if self.block is SecondMoment.ENTRY else BLOCK_MOMENTS_COMPARABLE
-        else:   # an entrywise normalised gradient sum is sign-like: Adam's readings, stated by its structure
+        else:
             aligned = self.block is SecondMoment.ENTRY and self.structure == Structure.ALIGNED
             shape = ENTRY_REWEIGHT_ALIGNED if aligned else None
-        return (SHARED_DAMPING,) + (() if shape is None else (shape,))
+        # a sign-like step's gain is Adam's Stein reading (`rules.update_gains`), on Adam's premise
+        sign = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) if self.structure == Structure.SIGN else ()
+        return (SHARED_DAMPING, *sign) + (() if shape is None else (shape,))
 
     def entry(self, g, fi, fo):
         return ONE      # |Q| <= sqrt(V / (1 - beta)), so |u| <= (1 - beta)^-1/2 per entry (row RMS for rows): O(1), degree 0

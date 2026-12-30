@@ -14,7 +14,8 @@ import torch
 from tensor_engine.errors import DerivationError
 from tensor_engine import Mono, TrainingScale, core, derive_for, parameterize
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
-from tensor_engine.assumptions import BALANCED_ROW_ENERGY, CLIP_AS_MULTIPLIER, Assumptions, ExactRank, Structure
+from tensor_engine.assumptions import (BALANCED_ROW_ENERGY, CLIP_AS_MULTIPLIER, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
+                                      Assumptions, ExactRank, Structure)
 from tensor_engine.calculus import (ADAM, FULL_RANK_GRADIENT, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain,
                                     Elementwise, Grafted, OneUseDirection, Identity, Orthogonal, executed_transforms,
                                     read_rank, transform_named, transform_rule_data, with_settings)
@@ -443,6 +444,14 @@ def test_an_entrywise_normalised_gradient_sum_has_adams_sign_structure():
     assert adam == Structure.SIGN
     assert rmsprop.structure == Grafted(Orthogonal(), rmsprop).structure == adam
     assert ENTRY_REWEIGHT_ALIGNED not in rmsprop.assumes
+    assert CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE in set(rmsprop.assumes) & set(Elementwise().assumes)  # Adam's
+    graph = Graph(positions=n)      # P_eff grows: an aligned reading would lower the readout's lr
+    x = graph.input("x", graph.dim("in", base_size=8), encoding="dense")
+    h = graph.act(graph.linear(x, graph.dim("d", width=1, base_size=64), "W_in"), "tanh")
+    graph.loss(graph.linear(h, graph.dim("out", base_size=8), "head"))
+    lrs = [{name: r.lr for name, r in parameterize(derive_for(graph, o), o).items()}
+           for o in (Chain(Elementwise(memory_class="fixed")), Chain(rmsprop))]
+    assert lrs[0] == lrs[1]
     assert PostSecondMoment(Identity(memory_class="fixed", form=None), "rows").structure == Structure.ALIGNED
 
 

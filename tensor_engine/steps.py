@@ -40,9 +40,9 @@ class Step:
 
     @property
     def image(self) -> tuple[int, int]:
-        """Its flat pieces and breakpoints around 0 (`Core/ScalarBounds.lean`'s `Hazard.image`): every piece is flat."""
-        breaks = len(self.breakpoints(self.spacing or 0.0))
-        return breaks + 1, breaks
+        """`Core/ScalarBounds.lean`'s `Hazard.image` counts, of which only nonzero is read: every piece is flat, between
+        breakpoints."""
+        return 1, 1
 
 
 STEPS = {

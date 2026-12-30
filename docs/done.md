@@ -3313,6 +3313,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Core boundary fixes (2026-12-30).** A wrapper's structure descriptor is its inner's only for a positive-scalar
   multiple (`Wrapper.scalar_multiple`); `PostSecondMoment` per entry sends `entrywise <inner>`, which the core decides
   sign for a plain gradient sum (RMSprop: Adam's lr, measured first step sign(G) / sqrt(1 - alpha)) and the inner's
-  structure otherwise (`Spec.entrywise*`, `RankSpec.entrywise`). Step leaves raise their flats and kinks as hazards
+  structure otherwise (`Spec.entrywise*`; a flat one reads no cap, `RankSpec.entrywise`), stating Adam's coherence
+  premise where sign-like. Step leaves raise their flats and kinks as hazards
   (h 1[h > 0] states relu's premises). Without the core `Balanced` claims no sign outer product. The unused
   `core.scale_max` / `scale_add` and the core's `max` op are gone.
