@@ -15,7 +15,7 @@ from tests.plants.map_mode import File, listing, read, threaded
 PLANTS = {}
 CROSS = ("hidden", "discovery", "entry_type")
 LOCAL = ("bytes", "memo", "cwd", "absolute")
-SAME = ("same", "restore", "property", "ephemeral", "rename")
+SAME = ("same", "restore", "property", "ephemeral", "rename", "handle")
 
 # Distinct wrappers: one stale history must not make a different fault pass.
 @functools.cache
@@ -126,6 +126,15 @@ def same_bucket(case):
         reader = functools.cache(read)
     else:
         reader = within[case]
+    if warm and case == "handle":
+        with path.open("r+b", buffering=0) as writer:
+            assert reader(path) == "a"
+            writer.write(b"b")
+            if reader(path) == "b":
+                assert (read_stamp.REPO / "AGENTS.md").read_bytes()
+            writer.seek(0)
+            writer.write(b"a")
+        return
     if warm:
         assert reader(path) == "a"
         if case == "rename":
@@ -152,6 +161,7 @@ def late():
     module.__file__ = __file__
     sys.modules[module.__name__] = module
     exec(compile("memo = {}", __file__, "exec"), vars(module))
+
 
 @pytest.fixture(scope="module")
 def transient():
