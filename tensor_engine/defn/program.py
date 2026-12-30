@@ -28,6 +28,14 @@ def require(ok, node, missing):
         raise DerivationError(f"{type(node).__name__}{fn}[{labels}]: need {missing}")
 
 
+def validate_source(root):
+    for leaf in term.walk(root, auxiliary=True):
+        require(type(leaf) in CONSTRUCTORS, leaf, "an execution law for this constructor")
+        require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
+        if isinstance(leaf, term.Param):
+            require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
+
+
 def dims(t):
     return tuple(l.dim for l in t.labels if l.sort == term.FEATURE)
 
@@ -52,11 +60,7 @@ class Reading:
         return self.node if self.original is None else self.original
 
     def bind(self, graph, inputs, name, factor=ONE, *, storage=frozenset(), draws=frozenset()):
-        for leaf in term.walk(self.source, auxiliary=True):
-            require(type(leaf) in CONSTRUCTORS, leaf, "an execution law for this constructor")
-            require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
-            if isinstance(leaf, term.Param):
-                require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
+        validate_source(self.source)
         if not storage:
             expanded, lifted = _carriers(self.source, self.carriers)
             if lifted:

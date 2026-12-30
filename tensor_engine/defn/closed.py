@@ -17,12 +17,14 @@ def _unary(n):
 
 def fold_closed(root):
     """The core reads the original DAG. Opaque sites include all labelled and context-dependent leaves."""
+    from .program import validate_source
     from .regions import validate_inputs
     nodes = term.walk(root, auxiliary=True)
     # Protocol.countLimit: DAG width, unlike nesting depth, can exhaust the recursive wire parser.
     if not core.available() or len(nodes) > 256 or not any(map(_unary, nodes)):
         return root
     validate_inputs(root)
+    validate_source(root)  # Rebuilding an ancestor must not hide an unsupported constructor.
     ids = {n: i for i, n in enumerate(nodes)}
 
     def encode(n):

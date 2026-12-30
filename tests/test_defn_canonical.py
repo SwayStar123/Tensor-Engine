@@ -208,7 +208,9 @@ def test_closed_scales_match_literals(monkeypatch):
 
     assert core.available()
     assert run(Probe(scaled, temperature, shipped=half_softmax)) is None
-    assert run(Probe(lambda x: co("mul", x, co("log", co("exp", c(3.)))), lambda x: 3*x,
+    unit = co("log", co("log", co("exp", co("exp", c(1.)))))
+    three = co("log", co("exp", c(3.)))
+    assert run(Probe(lambda x: co("mul", co("mul", x, unit), three), lambda x: 3*x,
                      shipped=lambda g, x: g.scale(x, Mono(), "probe", base_factor=3.))) is None
     monkeypatch.setattr(core, "_LIB", None)
     g = Graph()
@@ -239,3 +241,19 @@ def test_unproved_constant_is_not_a_scale():
         with pytest.raises(DerivationError, match="scalar chart|precision|denominator"):
             g.define(t.Defn(source), [x], "refused")
         assert not g.ops
+
+
+def test_closed_substitution_cannot_erase_unknown_ancestors():
+    class UnknownStop(t.Stop):
+        pass
+
+    assert core.available()
+    g = Graph()
+    x = g.input("x", g.dim("d", base_size=4), encoding="dense")
+    a = t.Input((t.B, t.P, *t.features(x.dims)), 0)
+    z = co("div", a, co("exp", co("log", c(2.))))
+    shift = UnknownStop(t.red("max", a.labels[-1:], z))
+    e = co("exp", co("sub", z, shift))
+    with pytest.raises(DerivationError, match="execution law for this constructor"):
+        g.define(t.Defn(co("div", e, t.red("sum", a.labels[-1:], e))), [x], "refused")
+    assert not g.ops
