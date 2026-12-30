@@ -214,10 +214,11 @@ def Prog.gateFresh : Bool :=
     | some (.vjp f _ x) => !decide (p.forward ≤ j) || p.inFresh (.act f x) p.forward
     | _ => true
 
-/-- Every relu VJP's pre-activation is Gaussian at init (`Expr.init`) and moved freshly by step 1 (`inFresh` at
-    `Prog.kinkFree`'s bounds). -/
+/-- Every kinked VJP's pre-activation is Gaussian at init (`Expr.init`) and moved freshly by step 1 (`inFresh` at
+    `Prog.kinkFree`'s bounds). `.act .relu` only wraps the pre-activation for `preArg`; `colGrad` then matches only a
+    relu VJP, so another kink is refused here (conservative). -/
 def Prog.trainKinkFresh : Bool :=
-  p.reluAll fun b x => (x.init p.zeroVec).gauss p.params.length p.vecs.length b && p.inFresh (.act .relu x) b
+  p.kinkAll fun b x => (x.init p.zeroVec).gauss p.params.length p.vecs.length b && p.inFresh (.act .relu x) b
 
 /-- Every forward instruction passes `fwdFresh`. -/
 def Prog.fwdAll : Bool := (List.range p.forward).all p.fwdFresh

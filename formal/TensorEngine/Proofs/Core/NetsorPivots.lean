@@ -72,29 +72,29 @@ theorem Prog.plain_isG (h : p.Good) {s : ℕ} (hs : s < p.vectors μ + p.forward
       omega
     exact Or.inr ((Prog.gSlot_iff hl).2 (Prog.plain_matrix h.plain hl))
 
-theorem Expr.reluAll_of_vjpFree {ok : Expr → Bool} : ∀ {e : Expr}, e.vjpFree = true → e.reluAll ok = true
+theorem Expr.kinkAll_of_vjpFree {ok : Expr → Bool} : ∀ {e : Expr}, e.vjpFree = true → e.kinkAll ok = true
   | .g _, _ | .v _, _ | .c _, _ | .lit _, _ | .mom _, _ | .seed, _ => rfl
   | .act _ e, h | .map _ e, h => by
-    simp only [Expr.reluAll, Expr.fold, Expr.vjpFree] at h ⊢
-    exact Expr.reluAll_of_vjpFree h
+    simp only [Expr.kinkAll, Expr.fold, Expr.vjpFree] at h ⊢
+    exact Expr.kinkAll_of_vjpFree h
   | .add x y, h | .mul x y, h => by
-    simp only [Expr.reluAll, Expr.fold, Expr.vjpFree, Bool.and_eq_true] at h ⊢
-    exact ⟨Expr.reluAll_of_vjpFree h.1, Expr.reluAll_of_vjpFree h.2⟩
+    simp only [Expr.kinkAll, Expr.fold, Expr.vjpFree, Bool.and_eq_true] at h ⊢
+    exact ⟨Expr.kinkAll_of_vjpFree h.1, Expr.kinkAll_of_vjpFree h.2⟩
   | .vjp .., h => absurd h (by simp [Expr.vjpFree, Expr.fold])
 
-theorem Prog.reluAll_iff {ok : ℕ → Expr → Bool} : p.reluAll ok = true ↔
-    (∀ k (i : Instr), p.instrs[k]? = some i → i.input.reluAll (ok (min k p.forward)) = true) ∧
-      ∀ r ∈ p.rows, r.expr.reluAll (ok p.forward) = true := by
-  simp only [Prog.reluAll, List.getElem_toArray, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, true_implies]
+theorem Prog.kinkAll_iff {ok : ℕ → Expr → Bool} : p.kinkAll ok = true ↔
+    (∀ k (i : Instr), p.instrs[k]? = some i → i.input.kinkAll (ok (min k p.forward)) = true) ∧
+      ∀ r ∈ p.rows, r.expr.kinkAll (ok p.forward) = true := by
+  simp only [Prog.kinkAll, List.getElem_toArray, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, true_implies]
   refine and_congr_left' ⟨fun h k i hi => ?_, fun h k => h k _ (List.getElem?_eq_getElem k.2)⟩
   obtain ⟨hk, rfl⟩ := List.getElem?_eq_some_iff.1 hi
   exact h ⟨k, hk⟩
 
 theorem Prog.kinkFree_iff : p.kinkFree = true ↔ p.gaussFwd = true ∧ p.readout.vjpFree = true ∧
     (∀ k (i : Instr), p.instrs[k]? = some i →
-      i.input.reluAll (fun x => (p.support (min k p.forward) x).ae) = true) ∧
-      ∀ r ∈ p.rows, r.expr.reluAll (fun x => (p.support p.forward x).ae) = true := by
-  rw [Prog.kinkFree, Bool.and_eq_true, Bool.and_eq_true, Prog.reluAll_iff, and_assoc]
+      i.input.kinkAll (fun x => (p.support (min k p.forward) x).ae) = true) ∧
+      ∀ r ∈ p.rows, r.expr.kinkAll (fun x => (p.support p.forward x).ae) = true := by
+  rw [Prog.kinkFree, Bool.and_eq_true, Bool.and_eq_true, Prog.kinkAll_iff, and_assoc]
 
 theorem Tape.denote_gvar {t : Tape} {a m sc : ℕ} {tr : Bool} {e : Term} (h : t.stages[a]? = some (.gvar m tr sc e)) :
     (t.denote μ).σ a = μ.κ sc ∧ (∀ mm u : Fin a → ℝ, (t.denote μ).φ a mm u = e.eval μ (coord u) (coord mm) 0) ∧
@@ -434,30 +434,30 @@ theorem Prog.ae_not_kinked_expr (d : ℕ) {a : ℕ} {z : ℕ → Bool} (U : (Fin
     (r : ℕ) {ok : Expr → Bool}
     (hne : ∀ x : Expr, ok x = true → x.ZFree z →
       ∀ᵐ ξ ∂(stdPi a), (p.lower d x).eval μ (U ξ) M r ≠ 0) :
-    ∀ e : Expr, e.ZFree z → e.reluAll ok = true →
+    ∀ e : Expr, e.ZFree z → e.kinkAll ok = true →
       ∀ᵐ ξ ∂(stdPi a), ¬ (p.lower d e).Kinked μ (U ξ) M r := by
   intro e
   induction e with
   | g j | v i | c q | seed | lit q | mom b =>
     exact fun _ _ => ae_of_all _ fun ξ => Prog.lower_not_kinked_of_vjpFree d rfl
-  | act k e ih => exact fun h0 h => ih h0 (by simpa [Expr.reluAll, Expr.fold] using h)
-  | map f e ih => exact fun h0 h => ih h0 (by simpa [Expr.reluAll, Expr.fold] using h)
+  | act k e ih => exact fun h0 h => ih h0 (by simpa [Expr.kinkAll, Expr.fold] using h)
+  | map f e ih => exact fun h0 h => ih h0 (by simpa [Expr.kinkAll, Expr.fold] using h)
   | add x y ihx ihy =>
     intro h0 h
     simp only [Expr.ZFree] at h0
-    simp only [Expr.reluAll, Expr.fold, Bool.and_eq_true] at h
+    simp only [Expr.kinkAll, Expr.fold, Bool.and_eq_true] at h
     filter_upwards [ihx h0.1 h.1, ihy h0.2 h.2] with ξ h1 h2
     simp [Prog.lower, Term.Kinked, h1, h2]
   | mul x y ihx ihy =>
     intro h0 h
     simp only [Expr.ZFree] at h0
-    simp only [Expr.reluAll, Expr.fold, Bool.and_eq_true] at h
+    simp only [Expr.kinkAll, Expr.fold, Bool.and_eq_true] at h
     filter_upwards [ihx h0.2.1 h.1, ihy h0.2.2 h.2] with ξ h1 h2
     simp [Prog.lower, Term.Kinked, h1, h2]
   | vjp k dy x ihd ihx =>
     intro h0 h
     simp only [Expr.ZFree] at h0
-    simp only [Expr.reluAll, Expr.fold, Bool.and_eq_true] at h
+    simp only [Expr.kinkAll, Expr.fold, Bool.and_eq_true] at h
     obtain ⟨⟨hd, hx⟩, hk⟩ := h
     have h3 : ∀ᵐ ξ ∂(stdPi a), k.kink → (p.lower d x).eval μ (U ξ) M r ≠ 0 := by
       by_cases h : k.kink
@@ -628,7 +628,7 @@ theorem Prog.ae_not_kinked (hU : p.unshared = true) (hG : p.atInit.gaussFwd = tr
     (U : (Fin a → ℝ) → ℕ → ℝ)
     (hU' : ∀ ξ c, c < p.vectors μ + p.forward → p.IsG μ c →
       U ξ c = (p.denote p.zeroVec μ).pivotStar c * coord ξ c) {e : Expr}
-    (he : e.reluAll (fun x => (p.atInit.support b x).ae) = true) (h0 : e.ZFree p.zeroVec) (M : ℕ → ℝ)
+    (he : e.kinkAll (fun x => (p.atInit.support b x).ae) = true) (h0 : e.ZFree p.zeroVec) (M : ℕ → ℝ)
     (r : ℕ) : ∀ᵐ ξ ∂(stdPi a), ¬ (p.lower μ.dOut e).Kinked μ (U ξ) M r := by
   refine Prog.ae_not_kinked_expr μ.dOut U M r (fun x hx hx0 => ?_) e h0 he
   exact (Prog.support_sound hκ hb hba hva (fun t ht => Prog.pivot_pos hU hG hκ t (by omega))

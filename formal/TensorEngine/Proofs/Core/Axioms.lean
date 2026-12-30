@@ -564,8 +564,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.gateFresh_refuses
 #print axioms Expr.leaves_mono
 #print axioms Expr.gauss_mono
-#print axioms Expr.reluAll_of_vjpFree
-#print axioms Prog.reluAll_iff
+#print axioms Expr.kinkAll_of_vjpFree
+#print axioms Prog.kinkAll_iff
 #print axioms Prog.kinkFree_iff
 #print axioms Term.not_kinked_of_noVjp
 #print axioms Term.noVjp_addAll

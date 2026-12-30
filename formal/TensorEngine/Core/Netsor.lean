@@ -264,8 +264,8 @@ def Expr.gaussIndexed (np nv b : Nat) (e : Expr) : Bool := (e.scanLeaves np nv b
     simp only [Option.bind_some, insertLeaf_iff, Dag.Tree.get, implies_true, and_true, decide_eq_true_eq]
     simp only [List.Nodup, List.pairwise_map, ne_eq, leafIndex_inj]
 
-/-- Every relu VJP in `e` passes `ok` at its pre-activation. -/
-def Expr.reluAll (ok : Expr → Bool) : Expr → Bool :=
+/-- Every kinked VJP in `e` passes `ok` at its pre-activation. -/
+def Expr.kinkAll (ok : Expr → Bool) : Expr → Bool :=
   Expr.fold true fun e l r => match e with
   | .vjp k _ x => l && r && (if k.kink then ok x else true)
   | .act .. | .map .. => l
@@ -461,13 +461,13 @@ theorem Expr.joint_read (g v : Nat → Support) (np b : Nat) (e : Expr) :
   | _ => simp [capped, support, fold, supportStep, joint, jointStep, Summary.read]
 
 theorem Expr.joint_gates (g v : Nat → Support) (np b : Nat) (e : Expr) :
-    (e.joint g v np).gates.allows b = e.reluAll (fun x => (x.capped g v np b).ae) := by
+    (e.joint g v np).gates.allows b = e.kinkAll (fun x => (x.capped g v np b).ae) := by
   induction e with
   | vjp k _ _ il ir =>
-    cases k <;> simp only [joint, fold, jointStep, Gates.both_eq, Summary.gate_eq, reluAll, Kernel.kink, ↓reduceIte, Bool.false_eq_true] at *
+    cases k <;> simp only [joint, fold, jointStep, Gates.both_eq, Summary.gate_eq, kinkAll, Kernel.kink, ↓reduceIte, Bool.false_eq_true] at *
     all_goals simp only [il, ir, ← joint_read, joint, Bool.and_true]
   | _ =>
-    simp only [joint, fold, jointStep, Gates.both_eq, reluAll] at *
+    simp only [joint, fold, jointStep, Gates.both_eq, kinkAll] at *
     have yes : Gates.allows {} b = true := by simp [Gates.allows]
     simp only [*, Bool.and_true]
 
@@ -533,17 +533,17 @@ def Prog.forwardIndexedTable (p : Prog) (sums : Fin p.instrs.length → Summary)
 
 def Prog.gaussFwd (p : Prog) : Bool := (List.finRange p.instrs.length).all p.forwardOk
 
-/-- Every instruction's (at bound `min i forward`) and row's (at `forward`) relu VJPs pass `ok` at that bound. -/
-def Prog.reluAll (p : Prog) (ok : Nat → Expr → Bool) : Bool :=
+/-- Every instruction's (at bound `min i forward`) and row's (at `forward`) kinked VJPs pass `ok` at that bound. -/
+def Prog.kinkAll (p : Prog) (ok : Nat → Expr → Bool) : Bool :=
   let ins := p.instrs.toArray
   (List.finRange p.instrs.length).all (fun i =>
-    (ins[i.val]'(by simp [ins])).input.reluAll (ok (min i p.forward))) &&
-  p.rows.all fun r => r.expr.reluAll (ok p.forward)
+    (ins[i.val]'(by simp [ins])).input.kinkAll (ok (min i p.forward))) &&
+  p.rows.all fun r => r.expr.kinkAll (ok p.forward)
 
-/-- No relu VJP sees a pre-activation with an unexcluded atom at zero. -/
+/-- No kinked VJP sees a pre-activation with an unexcluded atom at zero. -/
 def Prog.kinkFree (p : Prog) : Bool :=
   let classify := p.support
-  p.gaussFwd && p.readout.vjpFree && p.reluAll fun b x => (classify b x).ae
+  p.gaussFwd && p.readout.vjpFree && p.kinkAll fun b x => (classify b x).ae
 
 def Prog.kinkIndexed (p : Prog) : Bool :=
   let sums := p.summaries
@@ -555,7 +555,7 @@ def Prog.kinkIndexed (p : Prog) : Bool :=
   funext p
   simp only [kinkFree, kinkIndexed, gaussFwd, forwardOk_eq_indexed, forwardIndexed, summaries_eq,
     Expr.joint_gates, Expr.batch_eq_map, List.all_map,
-    Function.comp_def, id_eq, reluAll, support_eq_capped, List.getElem_toArray]
+    Function.comp_def, id_eq, kinkAll, support_eq_capped, List.getElem_toArray]
   unfold analyze
   have h := fun b e => Expr.joint_gates p.laws.1 p.laws.2 p.params.length b e
   unfold Expr.joint at h
