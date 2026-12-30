@@ -688,20 +688,18 @@ def _trusting(es: list[certificate.Emitted], but: str) -> frozenset:
 
 
 @cache
-def _copy_sum() -> certificate.Emitted:
-    """copy_sum's certificate under Adam: the expand into its copies sums their gradients, a bounded copy sum
-    (`csum=1`)."""
-    with mock.patch.object(certificate, "redual", lambda emitted: emitted):
-        return certificate.emit(lambda: derive_for(M.copy_sum(), ADAM), ADAM)[1][0]
+def _tied_roundtrip() -> certificate.Emitted:
+    """tied_roundtrip's certificate under Adam: one op's forward reads are split (`split=1`, `solve.reads_own_row`)."""
+    return certificate.emit(lambda: derive_for(M.tied_roundtrip(), ADAM), ADAM)[1][0]
 
 
-def _uncut(forged: bool) -> certificate.Report:
-    """copy_sum's certificate, its copy sum ``forged`` uncut (`csum=0`, false), with every other trusted key read as
-    sent: the strict reading's `csum=1` is its safe value."""
-    e = _copy_sum()
-    lines = [line.replace(" csum=1 ", " csum=0 ") if forged else line for line in e.text.split("\n")]
-    assert not forged or lines != e.text.split("\n")
-    return certificate.check([certificate.rebound(e, lines)], _trusting([e], "trusted csum"))[0]
+def _unsplit(forged: bool) -> certificate.Report:
+    """tied_roundtrip's certificate, its split reads ``forged`` unsplit (`split=0`, false), with every other trusted key
+    the forgery's checks name read as sent: the strict reading's `split=1` is its safe value."""
+    e = _tied_roundtrip()
+    forgery = certificate.rebound(e, [line.replace(" split=1 ", " split=0 ") for line in e.text.split("\n")])
+    assert forgery.text != e.text
+    return certificate.check([forgery if forged else e], _trusting([forgery], "trusted split"))[0]
 
 
 def _names(family: str):
@@ -1358,8 +1356,8 @@ PLANTS = {
         Plant(lambda: _calls(r"xs=\$(\d+):1", lambda m: f"xs=${_index('sigma[W_in]')}:1"), _clean,
               fired=_uncertified(CLEAN, "not read at its forward variable"), silent=_certified(CLEAN), core=True),
         # `Core/Trust.lean`: a trusted key off its safe value, false, names the coefficients only it certifies
-        Plant(lambda: _uncut(True), lambda: _uncut(False), fired=_names("trusted csum"),
-              silent=lambda r: not _names("trusted csum")(r), core=True),
+        Plant(lambda: _unsplit(True), lambda: _unsplit(False), fired=_names("trusted split"),
+              silent=lambda r: not _names("trusted split")(r), core=True),
         # a no-safe trusted value (the loss ignores W_in's output, false) leaves every coefficient uncertified
         Plant(lambda: _ignored(True), lambda: _ignored(False), fired=_every("trusted ign"), silent=_certified(CLEAN),
               core=True),
