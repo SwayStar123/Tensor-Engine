@@ -256,11 +256,21 @@ def constant_slots(op, defn, copies, shared=False):
 
 
 def routes(terms):
-    """The executed DAG, including a Fold's step. A JetShift handles its own internal reductions."""
+    """Only descend into reductions not already covered by a kernel certificate.
+    JetShift handles centring; Alternating.check_sound proves the whole normalized
+    kernel positive. Both still carry the sources and marks of their operands."""
+    from . import alternating
+
     nodes = {op: term.walk(d.out) if d is not None and d.centres is None else () for op, d in terms.items()}
     if not any(isinstance(t, term.Red) and t.how in ("mean", "sum") for ts in nodes.values() for t in ts):
         return {}
-    return nodes if any(_sum(t) for ts in nodes.values() for t in ts) else {}
+    if not any(_sum(t) for ts in nodes.values() for t in ts):
+        return {}
+    if core.available():
+        for op, ts in nodes.items():
+            if ts and alternating.checked(op, ts[-1]) is not None:
+                nodes[op] = ()
+    return nodes
 
 
 def _sum(t):
@@ -279,10 +289,18 @@ def _profiles(op, nodes, copies):
             groups[t] = [(a, _axes(t.labels)) for a in t.args]
     if not groups:
         return {}
+    # A possible copy is enough to flag a reduction, never enough to
+    # certify the constant side of a varying-input plus shift comparison.
+    exact = tuple(copies[t.name].exact for t in op.inputs)
     possible = tuple(copies[t.name].exact | copies[t.name].split for t in op.inputs)
-    requests = tuple((a, l) for pairs in groups.values() for a, axes in pairs for l in axes)
-    rows = iter(_project(op, requests, possible))
-    return {t: [[next(rows) for _ in axes] for _, axes in pairs] for t, pairs in groups.items()}
+    result = {}
+    for reduction, mask in ((True, possible), (False, exact)):
+        part = {t: pairs for t, pairs in groups.items() if isinstance(t, term.Red) == reduction}
+        if part:
+            requests = tuple((a, l) for pairs in part.values() for a, axes in pairs for l in axes)
+            rows = iter(_project(op, requests, mask))
+            result.update({t: [[next(rows) for _ in axes] for _, axes in pairs] for t, pairs in part.items()})
+    return result
 
 
 def _moved(t, values):
@@ -329,8 +347,6 @@ def _path_node(op, t, values, profiles):
                  if t in profiles else "")
         return f"{t.fn} {args}{masks}"
     args = _list(values[a] for a in t.operands)
-    if isinstance(t, term.Ein) and contractions.summed(t):
-        return "contract " + args
     fn = _function(t) if isinstance(t, term.Co) else "?"
     return f"scalar {fn} {args}"
 
@@ -343,9 +359,9 @@ def guard_reductions(graph, routes, copies):
         raise DerivationError(f"{core.UNAVAILABLE.name}: cannot check copied reduction paths")
     # Intern sources, not occurrences: every read of a tied parameter
     # can contribute the same factor on either side of a reconvergence.
-    inputs = (t for t in graph.tensors.values() if t.producer is None)
-    sources = (*inputs, *graph.params.values())
-    roots = {t: _reply(f"route source {i}") for i, t in enumerate(sources, 1)}
+    inputs = tuple(t for t in graph.tensors.values() if t.producer is None)
+    roots = {t: _reply(f"route source {i} 1") for i, t in enumerate(inputs, 1)}
+    roots.update({p: _reply(f"route source {i} 0") for i, p in enumerate(graph.params.values(), len(inputs) + 1)})
     for op, nodes in routes.items():
         profiles = _profiles(op, nodes, copies)
         values = {}

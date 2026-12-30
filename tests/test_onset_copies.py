@@ -709,7 +709,6 @@ def test_opaque_calls_keep_their_sources_and_marks(difference):
         onset(_trace(Difference))
 
 
-
 def test_reversed_product_cannot_certify_variation_for_scalar_separation():
     class Reverse(nn.Module):
         def __init__(self, n):

@@ -66,11 +66,12 @@ structure Ray where
   block : Bool := false
   indirect : Bool := false
   ordered : Bool := false
+  direct : Bool := false   -- unreindexed graph input, never a derived value
   deriving DecidableEq
 
 abbrev Origin := List Ray
 
-def atom (k : Nat) : Origin := [{ powers := [(k, 1)] }]
+def atom (k : Nat) (direct : Bool := false) : Origin := [{ powers := [(k, 1)], direct }]
 
 def literal (q : Rat) : Origin :=
   if q == 0 then [] else [{ powers := [], negative := q < 0 }]
@@ -83,11 +84,12 @@ def increasing : Option Term.Fn → Bool
   | _ => false
 
 /-- No occurrence ID. A scalar may depend on any input source, including
-    through another scalar. Only a single signed monomial gives a direction. -/
+    through another scalar. Only one signed source to the first power
+    gives a direction: it can be read at two ordered values. -/
 def scalar (fn : Option Term.Fn) (xs : Origin) : Ray :=
   let keys := (xs.flatMap sources).eraseDups
-  let ordered := increasing fn && xs.length == 1 && !keys.isEmpty &&
-    !xs.any Ray.indirect && !xs.any Ray.block
+  let ordered := increasing fn && xs.length == 1 && keys.length == 1 &&
+    xs.all (fun a => a.powers == keys.map (·, 1)) && !xs.any Ray.indirect && !xs.any Ray.block
   { powers := keys.map (·, 1)
     negative := ordered && xs.any Ray.negative
     reduced := xs.any Ray.reduced
@@ -105,7 +107,7 @@ def multiply (x y : Ray) : Ray :=
   let axes := x.profile.zipWith (· || ·) y.profile
   ⟨keys.map fun k => (k, power x k + power y k), x.negative != y.negative, x.reduced || y.reduced,
     axes, x.block || y.block, x.indirect || y.indirect,
-    (x.ordered && constant y) || (y.ordered && constant x)⟩
+    (x.ordered && constant y) || (y.ordered && constant x), false⟩
 
 def product (x y : Origin) := (x.flatMap fun a => y.map (multiply a)).eraseDups
 
@@ -114,13 +116,13 @@ def negate (x : Origin) := x.map fun a => { a with negative := !a.negative }
 /-- Move a summand's variation along the source coordinates of each output.
     New coordinates and not-yet-located atoms defer to the current slice support. -/
 def reindex (x : Origin) (refs : List (List Nat)) :=
-  x.map fun a => { a with profile := refs.map fun (src : List Nat) =>
+  x.map fun a => { a with direct := false, profile := refs.map fun (src : List Nat) =>
     src.isEmpty || src.any fun i => a.profile[i]?.getD true }
 
 /-- Only a reduction on copied axes transports its summand as a value.
     Other reductions retain possible sources, but do not add a mark. -/
 def reduce (x : Origin) (deps : List Nat) :=
-  if deps.isEmpty then x.map fun a => { a with reduced := true } else [scalar none x]
+  if deps.isEmpty then x.map fun a => { a with reduced := true, direct := false } else [scalar none x]
 
 /-- A join selects one block, not all rays of all blocks at once. Check
     possible pairs separately: an impossible cross term cannot witness
@@ -142,10 +144,10 @@ def located (x : Origin) (axes : List Bool) :=
 def opposes (a b : Ray) :=
   a.powers == b.powers && a.profile == b.profile && a.negative != b.negative
 
-/-- A raw or strictly ordered varying coordinate can separate a shift
-    constant on that axis. Never use an opaque map's *possible* variation. -/
+/-- Only a free input has independently assignable coordinates. Support
+    of a derived value is not evidence that it actually varies. -/
 def variesApart (a b : Ray) :=
-  (!a.indirect || a.ordered) && (a.profile.zip b.profile).any fun p => p.1 && !p.2
+  a.direct && (a.profile.zip b.profile).any fun p => p.1 && !p.2
 
 def common (a b : Ray) :=
   ((sources a).isEmpty && (sources b).isEmpty) || (sources a).any (sources b).contains

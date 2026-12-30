@@ -164,11 +164,16 @@ def signed (flip : Bool) (x : ℝ) := if flip then -x else x
     Two changes with the same direction cannot cancel. -/
 theorem ordered_sound {f : Term.Fn} {xs : Origin} (h : (scalar (some f) xs).ordered)
     (flip : Bool) {c x y : ℝ} (pos : 0 < c) (lt : x < y) :
+    (∃ a k, xs = [a] ∧ a.powers = [(k, 1)]) ∧
     let value := fun z => c * signed flip (f.apply [signed (xs.any Ray.negative) z])
     0 < signed ((scalar (some f) xs).negative != flip) (value y - value x) := by
-  have inc : increasing (some f) = true := by
-    simp only [scalar, Bool.and_eq_true] at h
-    exact h.1.1.1.1
+  have facts := h
+  simp only [scalar, Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at facts
+  obtain ⟨⟨⟨⟨⟨inc, one⟩, key⟩, powers⟩, _⟩, _⟩ := facts
+  obtain ⟨a, ha⟩ := List.length_eq_one_iff.mp one
+  obtain ⟨k, hk⟩ := List.length_eq_one_iff.mp key
+  refine ⟨⟨a, k, ha, ?_⟩, ?_⟩
+  · simpa only [hk, List.map_cons, List.map_nil] using powers a (by simp [ha])
   have mono := increasing_sound inc
   have neg : (scalar (some f) xs).negative = xs.any Ray.negative := by
     change ((scalar (some f) xs).ordered && xs.any Ray.negative) = xs.any Ray.negative
@@ -179,6 +184,34 @@ theorem ordered_sound {f : Term.Fn} {xs : Origin} (h : (scalar (some f) xs).orde
     ite_true, ite_false, bne_self_eq_false, Bool.false_bne, Bool.true_bne, Bool.not_false,
     mul_neg, neg_sub, neg_sub_neg] <;> apply sub_pos.mpr <;> apply mul_lt_mul_of_pos_left _ pos
   all_goals first | exact mono lt | exact mono (neg_lt_neg lt)
+
+/-- A direct free port can be assigned unequal entries on a nontrivial
+    axis. Even a shift depending on the entire input cannot cancel them
+    both if it is constant along that axis. No converse to support_sound. -/
+theorem variesApart_sound {a b : Ray} (ok : variesApart a b)
+    (shift : ((Nat → Nat) → ℝ) → (Nat → Nat) → ℝ)
+    (fixed : ∀ i : Nat, b.profile[i]? = some false → ∀ x p q,
+      (∀ j, j ≠ i → p j = q j) → shift x p = shift x q) :
+    a.direct = true ∧ ∃ i : Nat, a.profile[i]? = some true ∧ b.profile[i]? = some false ∧
+      ∃ (x : (Nat → Nat) → ℝ) (p : Nat → Nat), x p + shift x p ≠ 0 := by
+  simp only [variesApart, Bool.and_eq_true, List.any_eq_true, Bool.not_eq_true'] at ok
+  obtain ⟨direct, ⟨u, v⟩, mem, hu, hv⟩ := ok
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
+  obtain ⟨ha, hb⟩ := List.getElem?_zip_eq_some.mp hi
+  change u = true at hu
+  change v = false at hv
+  subst u v
+  let x := fun p : Nat → Nat => (p i : ℝ)
+  let p := fun _ : Nat => 0
+  let q := fun j : Nat => if j = i then 1 else 0
+  refine ⟨direct, i, ha, hb, x, ?_⟩
+  have eq := fixed i hb x p q (fun j hj => by simp [p, q, hj])
+  by_contra! h
+  have hp := h p
+  have hq := h q
+  rw [← eq] at hq
+  simp [x, p, q] at hp hq
+  linarith
 
 /-- The signed coordinate of one summand along a reference ray. -/
 def component (x : Ray) (gain : Ray → ℝ) (y : Ray) :=

@@ -35,7 +35,7 @@ def pull : Parser Pull := do
 
 def ray : Parser Ray := do
   let powers ← repeatP (do return (← nat, ← nat)) (← nat)
-  return ⟨powers, ← flag, ← flag, ← repeatP flag (← nat), ← flag, ← flag, ← flag⟩
+  return ⟨powers, ← flag, ← flag, ← repeatP flag (← nat), ← flag, ← flag, ← flag, ← flag⟩
 
 def origin : Parser Origin := do repeatP ray (← nat)
 
@@ -51,7 +51,7 @@ def bit (b : Bool) := if b then "1" else "0"
 def encode (x : Ray) :=
   [toString x.powers.length] ++ x.powers.flatMap (fun p => [toString p.1, toString p.2]) ++
     [bit x.negative, bit x.reduced, toString x.profile.length] ++ x.profile.map bit ++
-    [bit x.block, bit x.indirect, bit x.ordered]
+    [bit x.block, bit x.indirect, bit x.ordered, bit x.direct]
 
 def encodeOrigin (x : Origin) := toString x.length :: x.flatMap encode
 
@@ -77,17 +77,12 @@ def paths : Parser (Option Choices) := do
       else if kind == "div" && !(y.length == 1 && y.all constant) then some [scalar none (x ++ y)]
       else if x.length * y.length > countLimit then none
       else some (product (located x l) (located y r))
-  | "source" => return some [atom (← nat)]
+  | "source" => return some [atom (← nat) (← flag)]
   | "scalar" =>
     let fn := Term.Fn.ofName (← token)
     let args ← repeatP choices (← nat)
     let single := args.length == 1 && args.all (·.length == 1)
     return some [[scalar (if single then fn else none) args.flatten.flatten]]
-  | "contract" =>
-    -- A contraction consumes statistics as coefficients; unlike a
-    -- pointwise map, it does not transport their values as copied rays.
-    let x := scalar none (← repeatP choices (← nat)).flatten.flatten
-    return some [[{ x with reduced := false }]]
   | t => throw s!"unknown copy path {t}"
 
 def run : Parser String := do
