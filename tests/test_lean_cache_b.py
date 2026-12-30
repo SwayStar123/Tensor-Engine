@@ -191,7 +191,6 @@ def test_a_real_archive_passes_the_content_check_and_one_with_its_olean_changed_
 @requires_lean
 def test_a_build_directory_hardlinked_from_a_tree_that_rebuilt_a_module_is_cleared(
         toy, toy_artifacts, built_toy, tmp_path, capsys):
-    """Y rewrites a trace in place that X shares: X's trace then carries the new input hash over X's older olean."""
     store = toy_artifacts                                   # X: the built toy, its build, record and Lake cache
     # X: the built toy, its build, record and Lake cache (`toy_artifacts`)
     shutil.copytree(built_toy / "A" / ".lake", tmp_path / "A" / ".lake", dirs_exist_ok=True)
