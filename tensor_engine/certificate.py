@@ -139,7 +139,7 @@ def _const_start(p) -> str:
     if p.init_law != "const":
         return "-"
     c = p.init_constant
-    if not isinstance(c, (Rational, float)) or isinstance(c, float) and not math.isfinite(c):
+    if not isinstance(c, (Rational, float)) or (isinstance(c, float) and not math.isfinite(c)):
         return "-"
     return str(Fraction(c))
 
@@ -379,7 +379,7 @@ def _count_line(graph):
 
 def _factor_base(value) -> str:
     """Exact scalar supplied to GraphModel.factor, or the unknown wire value."""
-    if type(value) not in (int, float, Fraction) or isinstance(value, float) and not math.isfinite(value):
+    if type(value) not in (int, float, Fraction) or (isinstance(value, float) and not math.isfinite(value)):
         return "_"
     return str(Fraction(value))
 
