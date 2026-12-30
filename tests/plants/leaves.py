@@ -4,7 +4,7 @@ from fractions import Fraction
 from unittest.mock import patch
 
 from tensor_engine import DerivationError, Graph, Mono
-from tensor_engine.defn import bounds, memo, rules, term as t
+from tensor_engine.defn import bounds, closed, memo, rules, term as t
 from tensor_engine.primitives import of
 from tests.plants import Plant, guards
 
@@ -81,7 +81,14 @@ def _divisor(value, certify):
         return rules.instantiate(op, out, of(op).rule_set)
 
 
+def _roundtrip(q):
+    expr = t.co("exp", t.co("log", t.Const((), q)))
+    return closed.agrees(expr, Fraction(q), {})
+
+
 PLANTS = {
+    # The real identities agree, but exp(log(4)) rounds to 3.984375 in bfloat16.
+    "tensor_engine.defn.closed:agrees": Plant(lambda: _roundtrip(4.), lambda: _roundtrip(2.), core=True),
     "tensor_engine.defn.program:Reading.bind.<locals>.apply": guards(_bind, (False,), [(True,)], DerivationError),
     "tensor_engine.defn.rules:_binary": guards(
         _product, (lambda x: x, t.Input((), 1)),

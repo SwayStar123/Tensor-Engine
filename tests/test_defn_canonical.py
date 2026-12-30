@@ -230,9 +230,11 @@ def test_unproved_constant_is_not_a_scale():
     g = Graph()
     x = g.input("x", g.dim("d", base_size=4), encoding="dense")
     a = t.Input((t.B, t.P, *t.features(x.dims)), 0)
+    with torch.device("meta"), pytest.raises(DerivationError, match="scalar chart"):
+        g.define(t.Defn(co("mul", a, co("exp", co("log", c(2.))))), [x], "meta")
+    assert not g.ops
     factors = (
         co("log", c(1.)), co("sin", c(torch.pi)), co("exp", co("log", c(-2.))),
-        co("exp", co("log", c(4.))),  # finite but not 4 in bfloat16
         co("log", co("exp", c(20.))),  # overflows inside the half-precision composition
         co("exp", co("log", t.red("mean", a.labels, a))),  # scalar, not closed
     )
