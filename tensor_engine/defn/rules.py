@@ -561,13 +561,17 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     from . import regions
     regions.validate_inputs(t)
+    nodes = term.walk(t)
+    scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
+    if not local and not scoped:
+        from .row_slope import stable
+        t = stable(t)
+        nodes = term.walk(t)
     ports, paths = regions.registry_paths(t)
     known, sources = {}, {}
     carriers = set()
     bounded = set()
     # The correspondence wire can name only one stored weight. Never reorder across allocations.
-    nodes = term.walk(t)
-    scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
     if not scoped:
         proposal = canonical(t, sources=sources, port=_peer_source)
         regions.validate_inputs(proposal)  # reassociation can deepen a balanced product

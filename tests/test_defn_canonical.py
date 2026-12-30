@@ -184,3 +184,38 @@ def test_a_wrong_proposal_cannot_replace_the_source(monkeypatch):
     with pytest.raises(DerivationError, match="same computation"):
         g.define(t.Defn(co("div", a, c(2))), [x], "wrong")
     assert not g.ops
+
+
+def test_row_equivalence_requires_the_same_fibre_and_exponential():
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    h = g.input("x", (d, d), encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    other, axis = x.labels[-2:]
+    e = co("exp", x)
+
+    def norm(z):
+        a = co("exp", z)
+        return co("div", a, t.red("sum", (axis,), a))
+
+    for bad in (norm(co("sub", x, x)),
+                norm(co("sub", x, t.red("sum", (other,), x))),
+                co("div", e, t.red("sum", (axis,), co("exp", co("neg", x)))),
+                norm(co("div", co("sub", x, t.red("mean", (axis,), x)), x)),
+                norm(co("div", x, t.red("sum", (other,), t.softmax(x, axis))))):
+        with pytest.raises(DerivationError):
+            g.define(t.Defn(bad), (h,), "bad")
+    assert g.define(t.Defn(norm(x)), (h,), "ok").dims == h.dims
+
+
+def test_new_row_equivalences_need_the_core(monkeypatch):
+    from tests.test_generality import PROBES
+    g = Graph()
+    h = g.input("x", g.dim("d", base_size=4), encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    core.clear_cache()
+    monkeypatch.setattr(core, "_LIB", None)
+    for name in ("softmax_noshift", "softmax_mean_shift", "softmax_live_max",
+                 "softmax_temp_hand", "temp_reordered", "temp_inner_simplex"):
+        with pytest.raises(DerivationError):
+            g.define(t.Defn(PROBES[name].term(x)), (h,), name)

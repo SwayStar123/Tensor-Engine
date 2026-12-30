@@ -1,0 +1,79 @@
+/- Affine logits modulo row constants. Sum addresses refer to this DAG, not to
+   the exponential's slope: different offsets give different denominators. -/
+import TensorEngine.Core.TermEvalApi
+
+namespace TensorEngine.Core.Term.RowSlope
+
+inductive Fact where
+  | fixed (q : Rat)
+  | affine (q : Rat)
+  | exponential (q : Rat)
+  | total (a : Nat)
+  | probability (q : Rat)
+
+open Fact
+
+def linear : Fact → Option Rat
+  | .affine q => some q
+  | .fixed _ | .total _ => some 0
+  | _ => none
+
+def binary (a : Nat) : Fn → Fact → Fact → Option Fact
+  | .add, x, y => do return affine ((← linear x) + (← linear y))
+  | .sub, x, y => do return affine ((← linear x) - (← linear y))
+  | .mul, .fixed q, .fixed r => some (fixed (q * r))
+  | .mul, .affine q, .fixed r => some (affine (q * r))
+  | .mul, .fixed q, .affine r => some (affine (q * r))
+  | .div, .affine q, .fixed r => if r = 0 then none else some (affine (q / r))
+  | .div, .exponential q, .total b => if a = b then some (probability q) else none
+  | _, _, _ => none
+
+def reduction (a : Nat) : How → Fact → Fact
+  | .sum, .probability _ => fixed 1
+  | .sum, .exponential _ => total a
+  | _, _ => affine 0
+
+def step (k : Nat) (t : Valued) (f : Nat → Option Fact) (n : Nat) : Option Fact :=
+  match t.nd n with
+  | .input 0 ls => if ls = t.labelsOf t.term.root then some (affine 1) else none
+  | .leaf _ => match t.val n with
+    | .lit q => some (fixed q)
+    | _ => none
+  | .stop ls _ => if k ∈ ls then none else some (affine 0)
+  | .co _ name [a] => do
+    guard (Fn.ofName name = some .exp)
+    return exponential (← linear (← f a))
+  | .co _ name [a,b] => do binary a (← Fn.ofName name) (← f a) (← f b)
+  | .red ls over a _ => do
+    guard (over = [k] ∧ k ∉ ls)
+    let .how h := t.val n | none
+    return reduction a h (← f a)
+  | _ => none
+
+-- Bound rational growth through shared scalar products.
+def small (q : Rat) : Bool := q.num.natAbs.log2 < 1023 && q.den.log2 < 1023
+
+def bounded : Option Fact → Option Fact
+  | some (.fixed q) => if small q then some (.fixed q) else none
+  | some (.affine q) => if small q then some (.affine q) else none
+  | x => x
+
+def facts (k : Nat) (t : Valued) : Array (Option Fact) :=
+  (List.range t.term.nodes.size).foldl
+    (fun vs n => vs.push (bounded (step k t (vs.getD · none) n))) #[]
+
+def slope (k : Nat) (t : Valued) : Option Rat := do
+  let vs := facts k t
+  guard (vs.all Option.isSome)
+  let some (.probability q) := vs.getD t.term.root none | none
+  guard (q ≠ 0)
+  return q
+
+def query : Protocol.Parser String := do
+  let k ← Protocol.nat
+  let t ← Valued.parse
+  if t.evaluable then
+    if let some q := slope k t then return s!"{q.num} {q.den}"
+  return "_"
+
+end TensorEngine.Core.Term.RowSlope

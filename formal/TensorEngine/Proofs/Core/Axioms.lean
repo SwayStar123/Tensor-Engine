@@ -3,7 +3,6 @@
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
-import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
@@ -25,6 +24,7 @@ import TensorEngine.Proofs.Core.Premises
 import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
+import TensorEngine.Proofs.Core.RowSlope
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
 import TensorEngine.Proofs.Core.ScalarFlat
@@ -84,6 +84,7 @@ namespace TensorEngine.Core
 #print axioms InitMoment.budget_sound
 #print axioms Alternating.check_sound
 #print axioms Term.Canonical.equivalent_sound
+#print axioms Term.RowSlope.same_sound
 #print axioms Degree.ray_sound
 #print axioms Degree.exact_sound
 #print axioms Degree.floor_sound

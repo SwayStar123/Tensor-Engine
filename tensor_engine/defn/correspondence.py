@@ -181,15 +181,17 @@ def _checked_unscaled(actual, op):
     return replace(body, how="mean") if op.factor == -count and body.how == how and over else actual
 
 
-def _local(node, ports, leaves=None):
+def _local(node, ports, leaves=None, *, limit=None):
     if node not in ports:
+        if limit is not None and len(ports) >= limit:
+            return None
         if isinstance(node, term.Input) and leaves:
             ports[node] = leaves.get((node.index, node.labels, node.one_hot))
             return ports[node]
         if isinstance(node, (term.Input, term.Param)):
             return None
         for child in term.children(node, auxiliary=True):
-            if _local(child, ports, leaves) is None:
+            if _local(child, ports, leaves, limit=limit) is None:
                 return None
         ports[node] = rebuild(node, ports)
     return ports[node]
