@@ -2373,10 +2373,11 @@ def test_growing_copies_explain_the_unchecked_training_only_mean():
             key = step, gain
             assert all(r.steps[key] == certificate.UNAVAILABLE for r in unavailable)
             assert depth.steps[key] == "certified"
-            for report in (width, ray):
+            for axis, report in (("width", width), ("ray", ray)):
                 assert report.step_blockers[key] == ("broadcast mean", True)
                 why = report.steps[key]
                 assert "present training mean" in why and "init contribution" in why, why
+                assert f"on {axis}: unit mean 1 > absent 1/2" in why, why
                 assert "broadcast_pick_invariant_iff" in why, why
 
 

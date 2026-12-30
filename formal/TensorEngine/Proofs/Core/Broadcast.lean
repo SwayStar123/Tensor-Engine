@@ -193,31 +193,30 @@ private theorem broadcastValue_eq_of_le {x y : Exp} {m : Option Exp} (hc : y.Can
       exact le_max_right _ _
 
 /-- The complete absence test at a replacement table. The two unshifted terms need not coincide. -/
-theorem broadcast_pick_value {env : Env} {a t b : Expr} {x y : Exp}
-    (ha : a.meanOperand = true) (ht : t.meanOperand = true) (hb : b.meanOperand = true)
-    (hz : (eval env a).run' {} = .ok [y])
+theorem broadcast_pick_value {env : Env} {t b : Expr} {x y : Exp}
+    (ht : t.meanOperand = true) (hb : b.meanOperand = true)
     (hx : (eval env t).run' {} = .ok [x]) (hy : (eval env b).run' {} = .ok [y])
     (ms : List (String × Option Exp × Bool)) {m : Option Exp}
     (hm : (broadcastMeanOf env.op (env.withMeans ms).ctx.assumptions).run' {} = .ok m) :
-    eval (env.withMeans ms) (.ite (.absent (.var .broadcastMean)) a
+    eval (env.withMeans ms) (.ite (.absent (.var .broadcastMean)) b
       (.maxOf (.cat (.sum t (.var .broadcastMean)) b))) = pure [broadcastValue x y m] := by
   have hm' := mean_ok (env := env.withMeans ms) hm
-  have hz' := operand_value ha hz ms
-  have hmax := broadcast_eval (operand_value ht hx ms) (operand_value hb hy ms) hm'
+  have hy' := operand_value hb hy ms
+  have hmax := broadcast_eval (operand_value ht hx ms) hy' hm'
   rw [eval, holds, eval, Env.var, hm']
-  cases m <;> simp only [pure_bind, hmax, hz'] <;> rfl
+  cases m <;> simp only [pure_bind, hmax, hy'] <;> rfl
 
 /-- At fixed inputs the independent term is the answer at *every* admissible table exactly when it
     dominates the unshifted coherent term. Canonicality matters for literal evaluator equality. -/
-theorem broadcast_pick_invariant_iff {env : Env} {a t b : Expr} {x y : Exp}
-    (ha : a.meanOperand = true) (ht : t.meanOperand = true) (hb : b.meanOperand = true)
-    (hz : (eval env a).run' {} = .ok [y])
+theorem broadcast_pick_invariant_iff {env : Env} {t b : Expr} {x y : Exp}
+    (ht : t.meanOperand = true) (hb : b.meanOperand = true)
     (hx : (eval env t).run' {} = .ok [x]) (hy : (eval env b).run' {} = .ok [y]) :
     (∀ ms m, (broadcastMeanOf env.op (env.withMeans ms).ctx.assumptions).run' {} = .ok m →
       (∀ e ∈ m, e.le Exp.one = true) →
-      eval (env.withMeans ms) (.ite (.absent (.var .broadcastMean)) a
-        (.maxOf (.cat (.sum t (.var .broadcastMean)) b))) = pure [y]) ↔
+      eval (env.withMeans ms) (.ite (.absent (.var .broadcastMean)) b
+        (.maxOf (.cat (.sum t (.var .broadcastMean)) b))) = eval env b) ↔
       y.Canon ∧ x.le y = true := by
+  have hbase : eval env b = pure [y] := operand_value hb hy env.ctx.assumptions.broadcastMeans
   constructor
   · intro h
     let top := [(env.op.outputName, some Exp.one, false)]
@@ -225,7 +224,7 @@ theorem broadcast_pick_invariant_iff {env : Env} {a t b : Expr} {x y : Exp}
       simp only [top, Env.withMeans, broadcastMeanOf, List.find?_cons, beq_self_eq_true]
       rfl
     have hh := h top _ hm (by simp [Exp.le, Exp.one])
-    rw [broadcast_pick_value ha ht hb hz hx hy top hm] at hh
+    rw [broadcast_pick_value ht hb hx hy top hm, hbase] at hh
     have he : (x.add Exp.one).max y = y := by
       have hh' := congrFun hh {}
       simpa [pure, StateT.pure, Except.pure, broadcastValue] using hh'
@@ -234,37 +233,38 @@ theorem broadcast_pick_invariant_iff {env : Env} {a t b : Expr} {x y : Exp}
     intro k
     simpa [Exp.get_max] using congrArg (fun e : Exp => e.get k) he
   · rintro ⟨hc, hxy⟩ ms m hm hle
-    rw [broadcast_pick_value ha ht hb hz hx hy ms hm, broadcastValue_eq_of_le hc hxy hle]
+    rw [broadcast_pick_value ht hb hx hy ms hm, hbase, broadcastValue_eq_of_le hc hxy hle]
 
-/-- The diagnostic witnesses a unit training entry hidden at init, and failure of the every-mean
-    identity on the actual rejected expression. The table is not evidence that the orders hold. -/
+/-- At fixed training inputs, the two admissible tables give different exponents for the actual
+    expression, regardless of spelling. Neither table is evidence about the realized network. -/
 theorem trainingMeanGap_sound {env : Env} {axis : String} {e : Expr} {x y : Exp}
     (h : Core.Cert.trainingMeanGap axis env e = some (x, y)) :
     env.ctx.assumptions.gradientScale = "training" ∧
     (broadcastMeanOf env.op env.ctx.assumptions).run' {} = .ok (some Exp.one) ∧
     (broadcastMeanOf env.op { env.ctx.assumptions with gradientScale := "init" }).run' {} = .ok none ∧
+    (eval env e).run' {} = .ok [x] ∧
+    (eval (env.withMeans [(env.op.outputName, none, false)]) e).run' {} = .ok [y] ∧
     y.get axis < x.get axis ∧
-    (∀ ms m, (broadcastMeanOf env.op (env.withMeans ms).ctx.assumptions).run' {} = .ok m →
-      eval (env.withMeans ms) e = pure [broadcastValue x y m]) ∧
-    ¬ (∀ ms m, (broadcastMeanOf env.op (env.withMeans ms).ctx.assumptions).run' {} = .ok m →
-      (∀ d ∈ m, d.le Exp.one = true) → eval (env.withMeans ms) e = pure [y]) := by
-  unfold Core.Cert.trainingMeanGap at h
+    ¬ ∃ r : Exp, ∀ ms m, (broadcastMeanOf env.op (env.withMeans ms).ctx.assumptions).run' {} = .ok m →
+      (∀ d ∈ m, d.le Exp.one = true) → (eval (env.withMeans ms) e).run' {} = .ok [r] := by
+  dsimp only [Core.Cert.trainingMeanGap] at h
   split at h <;> try contradiction
-  dsimp only at h
-  split at h <;> try contradiction
-  next hg =>
-    simp only [Bool.and_eq_true, beq_iff_eq] at hg
-    obtain ⟨⟨⟨gs, ha⟩, ht⟩, hb⟩ := hg
+  next gs =>
     split at h <;> try contradiction
-    next z u v hm hi hz hu hv =>
+    next u v hm hi hu hv =>
       split at h <;> try contradiction
       next gap =>
-        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at gap
-        obtain ⟨rfl, hlt⟩ := gap
         cases h
-        refine ⟨gs, hm, hi, hlt, fun ms _ hr => broadcast_pick_value ha ht hb hz hu hv ms hr, ?_⟩
-        have he := broadcast_pick_invariant_iff ha ht hb hz hu hv
-        exact fun hall => (not_le_of_gt hlt) ((Exp.le_true_iff _ _).mp (he.mp hall).2 axis)
+        refine ⟨eq_of_beq gs, hm, hi, hu, hv, gap, ?_⟩
+        rintro ⟨r, hr⟩
+        let absent := [(env.op.outputName, (none : Option Exp), false)]
+        have ha : (broadcastMeanOf env.op (env.withMeans absent).ctx.assumptions).run' {} = .ok none := by
+          simp only [absent, Env.withMeans, broadcastMeanOf, List.find?_cons, beq_self_eq_true]
+          rfl
+        have h₁ := hu.symm.trans (hr env.ctx.assumptions.broadcastMeans _ hm (by simp [Exp.le, Exp.one]))
+        have h₂ := hv.symm.trans (hr absent _ ha (by simp))
+        exact gap.ne (congrArg (fun z : Exp => z.get axis)
+          (List.cons.inj (Except.ok.inj (h₂.trans h₁.symm))).1)
 
 private theorem broadcastValue_eq {x : Exp} (hc : x.Canon) {m : Option Exp} (hle : ∀ e ∈ m, e.le Exp.one = true) :
     broadcastValue x x m = x :=
@@ -493,7 +493,13 @@ private def broadcastChecks : Bool := Id.run do
   let grows := pick (.ite (.strIn (.var .gradientScale) ["init"]) (.sum i i) i)
   let hidden := Expr.ite (.flag .hasParam) (.var .stackDepth) .unit
   let large := { trained with ctx.assumptions.broadcastMeans := [("y", some [("width", 1)], true)] }
-  return check env (pick i) == ("ok", true) &&
+  -- A swapped sum, a reversed maximum and a common factor outside the choice have the same endpoints.
+  let choose (u v : Expr) := Expr.ite (.absent m) .unit (.maxOf (.cat u v))
+  let shifted := Expr.sum i m
+  let gap (e : Expr) := trainingMeanGap c.axis trained e == some ([("width", 2)], Exp.one)
+  return gap (choose (.sum m i) .unit) && gap (choose .unit shifted) &&
+    gap (.sum .unit (choose shifted .unit)) &&
+    check env (pick i) == ("ok", true) &&
     check env (pick v) == ("unstated premise", false) &&
     check env shared == ("broadcast mean", false) && check trained shared == ("broadcast mean", false) &&
     check trained (alt v) == ("unstated premise", false) &&

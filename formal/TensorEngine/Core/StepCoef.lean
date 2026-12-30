@@ -52,20 +52,18 @@ def scaleAt (c : Cert) (ss : Scales) (t : String) : Checked Exp :=
 def Cert.gain (c : Cert) (k : Rat) (t : Exp) : Option Rat :=
   if t.get gradAxis == k && t.axes.all (fun a => a == gradAxis || a == c.axis) then some (t.get c.axis) else none
 
-/-- A training-only unit mean whose broadcast pick actually changes on this axis.
-    Equal singleton values suffice for the two independent arms; see `trainingMeanGap_sound`. -/
-def trainingMeanGap (axis : String) (env : Env) : Expr → Option (Exp × Exp)
-  | .ite (.absent (.var .broadcastMean)) a (.maxOf (.cat (.sum t (.var .broadcastMean)) b)) =>
-    let assumptions := env.ctx.assumptions
-    if assumptions.gradientScale == "training" && a.meanOperand && t.meanOperand && b.meanOperand then
-      match (broadcastMeanOf env.op assumptions).run' {},
-          (broadcastMeanOf env.op { assumptions with gradientScale := "init" }).run' {},
-          (eval env a).run' {}, (eval env t).run' {}, (eval env b).run' {} with
-      | .ok (some []), .ok none, .ok [z], .ok [x], .ok [y] =>
-        if z == y && decide (y.get axis < x.get axis) then some (x, y) else none
-      | _, _, _, _, _ => none
-    else none
-  | _ => none
+/-- Witness sensitivity of the rejected row itself. Vary only the mean, not the gradient scale.
+    Equal endpoints would not suffice to drop the read. -/
+def trainingMeanGap (axis : String) (env : Env) (e : Expr) : Option (Exp × Exp) :=
+  let a := env.ctx.assumptions
+  let absent := { env with ctx.assumptions.broadcastMeans := [(env.op.outputName, none, false)] }
+  if a.gradientScale == "training" then
+    match (broadcastMeanOf env.op a).run' {}, (broadcastMeanOf env.op { a with gradientScale := "init" }).run' {},
+        (eval env e).run' {}, (eval absent e).run' {} with
+    | .ok (some []), .ok none, .ok [x], .ok [y] =>
+      if y.get axis < x.get axis then some (x, y) else none
+    | _, _, _, _ => none
+  else none
 
 /-- A rule expression's terms in `env`, the claims they read and the premises they rest on: every branch fixed by a
     bound field or a fact the core decides, every claim's premises stated (`restsOn`) and every reading attained
@@ -82,8 +80,9 @@ def rowRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direction :
       if let some (x, y) := trainingMeanGap c.axis env e then
         throw (Rejection.mk (label item)
           (s!"the {direction} rule reads a present training mean of order one; no checked row establishes " ++
-           "that order or bounds the init contribution. The broadcast pick is not invariant " ++
-           s!"on {c.axis}: coherent {x.get c.axis} > independent {y.get c.axis} (broadcast_pick_invariant_iff)"))
+           "that order or bounds the init contribution. The reading is not invariant " ++
+           s!"on {c.axis}: unit mean {x.get c.axis} > absent {y.get c.axis} " ++
+           "(exact broadcast pick criterion: broadcast_pick_invariant_iff)"))
     throw (Rejection.mk (label item)
       s!"the {direction} rule of {env.op.kind} reads {item}, decided by the engine: no core fact checker")
   let some used := (usedExpr env [] taken).all | throw (.other s!"{g.out}: cannot resolve a gain helper's claims")
