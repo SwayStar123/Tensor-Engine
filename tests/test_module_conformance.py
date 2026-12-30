@@ -33,6 +33,7 @@ from tensor_engine.onset import init_reading
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _HeldObjective, _auxiliary,
                                     _change, _checks, _corresponds, _cotangent, _ModuleRecorder, _module_measure,
+                                    UserModule,
                                     _node_layout, _node_positions, _rms, _structural_zeros, _visible_rows,
                                     executed_extents, expected_quantities, fired, measured, module_conformance, off,
                                     powered_seeds)
@@ -2751,3 +2752,59 @@ def test_a_pass_through_node_records_its_own_gradient_not_the_tensor_it_returns(
     recorder.run(*inputs).sum().backward()
     grads = {name: recorder.values[name].grad.unique().tolist() for name in ("up", "same", "drop")}
     assert grads == {"up": [7.0], "same": [2.0], "drop": [4.0]}
+
+
+class CappedMLP(BiaslessMLP):
+    """``up``'s output passes through an in-place capped activation."""
+
+    def __init__(self, width, act):
+        super().__init__(width)
+        self.act = act(inplace=True)
+
+    def forward(self, x):
+        return self.down(self.act(self.up(x) * 10))
+
+
+def _as_built(build, example, layout, **options):
+    """`UserModule` of ``build`` on ``example``."""
+    traced = trace(build, example, (16, 32), layout, **options)
+    d = derive_for(traced.graph, ADAM)
+    return UserModule(build, example, traced, d, parameterize(d, ADAM))
+
+
+@pytest.mark.parametrize("act, cap", [(nn.ReLU, (0.0, math.inf)), (nn.ReLU6, (0.0, 6.0))])
+def test_an_in_place_activation_keeps_the_recorded_pre_activation(act, cap):
+    """Module conformance reads an activation's input as the module computed it, not as an in-place activation left it
+    (its forward and gradient rows could not fail); a rerun leaves it too."""
+    module = _as_built(partial(CappedMLP, act=act), EXAMPLE, {"x": "BF"})
+    d = module.derivation
+    (op,) = [op for op in d.graph.ops if op.kind == "act"]
+    ((x,), _, _), = module.executions([op], 0)[op]
+    assert x.min() < cap[0] or x.max() > cap[1]
+    down, = [o for o in d.graph.ops if o.param is not None and o.param.name == "down.weight"]
+    found = module.gradients([op, down], ["down.weight"], 0)
+    (use,), (read,) = found.uses[op], found.uses[down]
+    before = use.inputs[0].clone(), read.inputs[0].clone()
+    torch.testing.assert_close(use.run(list(use.inputs)), read.inputs[0])
+    assert torch.equal(use.inputs[0], before[0]) and torch.equal(read.inputs[0], before[1])
+    assert (before[0] < cap[0]).any() or (before[0] > cap[1]).any()
+
+
+class UntiedLM(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.emb, self.head = nn.Embedding(32, width), nn.Linear(width, 32, bias=False)
+
+    def forward(self, idx):
+        return self.head(self.emb(idx))
+
+
+def test_an_untied_embeddings_use_contributes_its_gradient():
+    """`GradientPass.contribution` of a lookup, whose only input is ids, is its weight's gradient."""
+    example = lambda model: (torch.randint(0, 32, (2, 8)),)  # noqa: E731
+    module = _as_built(UntiedLM, example, {"idx": "BT"}, objective=CROSS_ENTROPY)
+    (op,) = [op for op in module.derivation.graph.ops if op.param is not None and op.param.name == "emb.weight"]
+    found = module.gradients([op], ["emb.weight"], 0)
+    (use,) = found.uses[op]
+    (contributed,) = found.contribution("emb.weight", use)
+    torch.testing.assert_close(contributed, found.stored["emb.weight"][0][1].grad)
