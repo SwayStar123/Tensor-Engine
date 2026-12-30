@@ -401,6 +401,8 @@ class Gat:
     def __post_init__(self):
         if not (type(self.ids) is int if self.out is None else isinstance(self.ids, slice) or index_vector(self.ids)):
             raise ValueError("gather needs an integer pick, slice or one-dimensional integer table")
+        if isinstance(self.ids, list):
+            object.__setattr__(self, "ids", tuple(self.ids))
 
 
 @dataclass(frozen=True)

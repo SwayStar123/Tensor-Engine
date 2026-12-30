@@ -5,6 +5,7 @@ cotangents; only the core composes the maps or combines paths.
 """
 import math
 from collections import defaultdict
+from numbers import Rational, Real
 from typing import NamedTuple
 
 from .. import core, rule_memo
@@ -182,16 +183,44 @@ def _real_domain(graph):
     from ..primitives.base import MASKED, visible_keys
     from . import keys, scalar
 
+    def nonfinite(v):
+        if v is None or callable(v) or isinstance(v, Rational):
+            return False
+        if isinstance(v, Real):
+            return not math.isfinite(v)
+        if isinstance(v, (tuple, list)):
+            return any(map(nonfinite, v))
+        if hasattr(v, "isfinite"):
+            return not v.isfinite().all().item()
+        import numpy as np
+        return not np.isfinite(v).all()
+
     masked = set()
+    active = executed_upstream(graph, graph.loss_inputs)
     for op in graph.ops:
-        definition = term_for(of(op), op)
-        nodes = term.walk(definition.out) if definition is not None else ()
-        sentinels = [t for t in nodes if type(t) is term.Const and type(t.value) is float
-                     and not math.isfinite(t.value)]
-        reads = any(x in masked for x in op.inputs)
-        if not reads and not sentinels:
+        if op not in active:
             continue
-        if definition is not None and keys.keys(op, definition).kind == "weights" and scalar.divisor(op, definition, ()):
+        definition = term_for(of(op), op)
+        if definition is None:
+            return False
+        nodes = term.walk(definition.out)
+        sentinels = False
+        for t in nodes:
+            if type(t) is term.Const and nonfinite(t.value):
+                if not isinstance(t.value, Real) or t.value != -math.inf:
+                    return False
+                sentinels = True
+            if (type(t) is term.Fac and nonfinite(op.attrs.get("base_factor"))
+                    or type(t) is term.Buf and nonfinite(t.recorded)
+                    or type(t) is term.Move and type(t.ix) is term.Aff and nonfinite(t.ix.fill)):
+                return False
+        reads = any(x in masked for x in op.inputs)
+        # No zero input may be assumed away. Check the divisor law with arbitrary inputs.
+        if not reads and not sentinels:
+            if not scalar.divisor(op, definition, ()):
+                return False
+            continue
+        if keys.keys(op, definition).kind == "weights" and scalar.divisor(op, definition, ()):
             continue
         restriction = visible_keys(op.output)
         if reads or restriction is None or restriction.hidden != MASKED:
@@ -246,7 +275,8 @@ def _values(graph):
         if len(op.inputs) == 1 and _placed(out):
             x, = op.inputs
             line = _line(out, terms)
-            if line is None and op.has_factor and not definition.normalise:
+            if (line is None and op.has_factor and not definition.normalise
+                    and all(type(t) is not term.Co or _degree_kernel(t.fn) == t.fn for t in terms)):
                 multiple = primitive.scalar_multiplier(op)
                 if multiple is not None and multiple[2] == ONE:
                     line = multiple[1], 0

@@ -4814,21 +4814,28 @@ def _tied_updates(d: Derivation) -> None:
 
 def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, str | None]):
     """Withhold product coefficients reading a premise with a counterexample on its recorded ray."""
-    name = op.output.name
-    own = {(row, name): (premise,) for row in ("forward", "delta")}
-    cuts, param_cut = backward_cuts(op)
-    own.update({("grad", t.name): (premise,) for t, cut in zip(op.inputs, cuts) if not cut})
-    if op.param is not None and not param_cut:
-        own["param", op.param.name] = (premise,)
+    return _refute_sites([op], d, premise, failure)
+
+
+def _refute_sites(ops, d, premise, failure):
+    """Union the initial rows of one refutation before taking its dependency closure."""
+    own = {}
+    sites = {op.output.name: op for op in ops}
+    for name, op in sites.items():
+        own.update({(row, name): (premise,) for row in ("forward", "delta")})
+        cuts, param_cut = backward_cuts(op)
+        own.update({("grad", t.name): (premise,) for t, cut in zip(op.inputs, cuts) if not cut})
+        if op.param is not None and not param_cut:
+            own["param", op.param.name] = (premise,)
     trainable = {p for p, r in d.params.items() if r.param.trainable}
-    inert = frozenset(o.output.name for o in d.graph.ops if o is not op and o.param is None
+    inert = frozenset(o.output.name for o in d.graph.ops if o.output.name not in sites and o.param is None
                       and primitives.of(o).forward_zero(o, [False] * len(o.inputs), False))
     closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), trainable,
                        inert=inert, structural_vjp=True)
     params = tuple(sorted(p for p in trainable if ("param", p) in closure))
     why, ray = failure
     where = f" on ray {ray}" if ray else ""
-    reason = f"{name}: {why}{where}"
+    reason = f"{', '.join(sites)}: {why}{where}"
     return (Decided(premise.name, Decision.FAILED, reason, ray),
             NotDerived(f"{reason} (refuted premise: {premise.name})", params))
 
@@ -4838,12 +4845,14 @@ def _cancelled_sums(d: Derivation) -> None:
     coefficients that read it."""
     zeros = signed_reads.zero_values(d.graph)
     failed = {c.op for c in correlated_operands(d.graph)[0] if c.cancels}
-    for op in d.graph.ops:
-        if op.output.name in failed or len(op.inputs) > 1 and op.output.name in zeros:
-            decided, refusal = refute_premise(op, d, NONCANCELLING, (
-                "a fixed linear combination whose coefficients cancel: identically zero", None))
-            decide(d, decided, decided.outcome, decided.reason)
-            d.issues.append(refusal)
+    # A sum of already zero operands merely transports the original zero.
+    roots = [op for op in d.graph.ops if (op.output.name in failed or len(op.inputs) > 1 and op.output.name in zeros)
+             and any(t.name not in zeros for t in op.inputs)]
+    if roots:
+        decided, refusal = _refute_sites(roots, d, NONCANCELLING, (
+            "a fixed linear combination whose coefficients cancel: identically zero", None))
+        decide(d, decided, decided.outcome, decided.reason)
+        d.issues.append(refusal)
 
 
 def _post_solve_premises(d: Derivation) -> None:
@@ -5042,7 +5051,7 @@ def _consumer_rows(op, xs, g, p, factor, a, unattained, cut, attained):
     typed = typed_run(unattained, op, "backward", run) if attained else None
     upper = run() if typed is None else typed.hi
     for i, t in enumerate(op.inputs):
-        if upper[i]:
+        if upper.get(i):
             lo = typed.lo.get(i) if typed is not None and (id(op), i) not in cut else None
             yield t, upper[i][0], mono_max(lo) if lo else None
 

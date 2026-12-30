@@ -898,7 +898,7 @@ def _execute(g, inputs, blocks=None, width=1.):
 
 
 @pytest.mark.parametrize("stack, diagnostic", [(False, False), (True, False), (False, True)])
-def test_feedback_survives_a_cancelled_direct_path(stack, diagnostic):
+def test_feedback_survives_a_cancelled_direct_path(stack, diagnostic, monkeypatch):
     g = Graph()
     n, d = g.dim("n", base_size=8, width=1), g.dim("d", base_size=3)
     h = g.linear(g.input("x", n, encoding="dense"), d, "W")
@@ -916,6 +916,10 @@ def test_feedback_survives_a_cancelled_direct_path(stack, diagnostic):
     assert len(tape["step"]) == 3 and grad.abs().min() > 0
     assert "W" not in onset.untrained(g) and "W" in onset.gradient_reach(g)[1]
     assert r.grad["W"] is not None and r.params["W"].grad is not None and rules["W"].lr is not None
+    if not diagnostic:
+        monkeypatch.setattr(core, "_LIB", None)
+        with rule_memo.scope(fresh=True):
+            assert "W" in onset.gradient_reach(g)[1] and "W" not in onset.untrained(g)
 
 
 def test_gather_table_rank_cannot_hide_a_varying_coordinate():
@@ -932,7 +936,9 @@ def test_gather_table_rank_cannot_hide_a_varying_coordinate():
     def inputs():
         g = Graph()
         d = g.dim("d", base_size=3)
-        return g, d, *(g.input(k, d, encoding="dense") for k in ("x", "y"))
+        x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+        x.layout = y.layout = ("batch", 3, d)
+        return g, d, x, y
 
     g, d, x, _ = inputs()
     with pytest.raises(ValueError, match="one-dimensional"):
@@ -977,7 +983,7 @@ def test_mask_sentinel_is_not_a_real_zero(normalise):
 
 
 @pytest.mark.parametrize("mode", ["transpose", "flip", "twice", "offset"])
-def test_forward_annihilation_also_removes_the_downstream_update(mode):
+def test_forward_annihilation_also_removes_the_downstream_update(mode, monkeypatch):
     class Module(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -1005,7 +1011,12 @@ def test_forward_annihilation_also_removes_the_downstream_update(mode):
         assert r.params["head.weight"].grad is not None and not rule.refused
     else:
         assert torch.equal(out, y)
-        assert rule.lr is None or any("identically zero" in why for why in rule.refused)
+        assert any("identically zero" in why for why in rule.refused)
+    if mode == "transpose":
+        from tensor_engine.defn.signed_reads import zero_values
+        monkeypatch.setattr(core, "_LIB", None)
+        with rule_memo.scope(fresh=True):
+            assert not zero_values(g) and not cancelled(g).tensors
 
 
 @pytest.mark.parametrize("third", [False, True])
@@ -1019,7 +1030,68 @@ def test_a_consumed_loss_seed_is_a_competitor(third):
         g.loss(t, Objective("value", "sum", "mean", "mean"))
     if third:
         g.loss(g.scale(h, Mono.of(width=-1), "small"), Objective("value", "sum", "mean", "mean"))
+    g.return_inputs.extend(g.loss_inputs)
     r, _, model, outputs, _ = _execute(g, {"x": torch.ones(1, 2, 32)}, width=4.)
     grad, = torch.autograd.grad(sum(t.mean((0, 1)).sum() for t in outputs), model.params[model.key("W", 0)])
     assert (grad == (.25 if third else 0.)).all()
     assert "W" not in r.strict_consumers and _conditional(r)
+
+
+def test_nonfinite_padding_cannot_supply_a_real_affine_identity():
+    from tensor_engine.defn.signed_reads import zero_values
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+    x.layout, y.layout = ("batch", 2, d), ("batch", 4, d)
+    pad = g.spatial_transform(x, "pad", ("pad", (0, 0, 1, 1), -torch.inf), input_shape=x.layout)
+    s = g.add(pad, y)
+    out = g.add(s, g.scale(s, Mono(), base_factor=-1))
+    g.loss(out, MSE)
+    padded = of(pad.producer).run(pad.producer, [torch.ones(1, 2, 3)], None, None)
+    a = torch.ones(1, 4, 3, requires_grad=True)
+    b = padded + a
+    grad, = torch.autograd.grad((b - b).square().sum(), a)
+    assert grad.isnan().any()
+    assert y not in cancelled(g).tensors and out.name not in zero_values(g)
+
+
+@pytest.mark.parametrize("eps", [0., .1])
+def test_unknown_divisor_cannot_authorize_an_affine_cut(eps):
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x, y = (g.input(k, d, encoding="dense") for k in ("x", "y"))
+    zero = g.add(x, g.scale(x, Mono(), base_factor=-1))
+    norm = g.norm(zero, "norm", gain=False, eps=eps)
+    s = g.add(norm, y)
+    g.loss(g.add(s, g.scale(s, Mono(), base_factor=-1)), MSE)
+    a = torch.ones(1, 2, 3, requires_grad=True)
+    b = of(norm.producer).run(norm.producer, [a - a], None, None) + a
+    grad, = torch.autograd.grad((b - b).square().sum(), a)
+    assert (not grad.any()) if eps else grad.isnan().any()
+    assert (y in cancelled(g).tensors) == bool(eps)
+
+
+def test_cancelled_prefix_has_one_refusal_walk_after_doubling(monkeypatch):
+    visits = []
+    real = solve.rests_on
+
+    def counted(*args, **kw):
+        if kw.get("structural_vjp"):
+            visits.append(len(args[0].ops))
+        return real(*args, **kw)
+
+    monkeypatch.setattr(solve, "rests_on", counted)
+    g = Graph()
+    n, d = g.dim("n", base_size=8, width=1), g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    h = g.linear(x, n, "W")
+    u = g.add(h, g.scale(h, Mono(), "negative", base_factor=-1), "root")
+    for i in range(10):
+        u = g.add(u, u, f"again{i}")
+    g.loss(g.linear(u, d, "head"), MSE)
+    g.loss(g.linear(x, d, "independent"), MSE)
+    rules = parameterize(derive_for(g, ADAM), ADAM)
+    assert any("identically zero" in why for why in rules["head"].refused)
+    assert not rules["independent"].refused
+    assert sum(visits) <= 2 * len(g.ops)
