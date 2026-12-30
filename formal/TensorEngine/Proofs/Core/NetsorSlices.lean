@@ -367,7 +367,9 @@ theorem v_pin (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (s : Nat) :
     dsimp only
     cases Fn.ofName fn with
     | none => rfl
-    | some f => exact congrArg _ (List.map_congr_left fun a ha => IH a (by simpa [Node.operands] using ha) c)
+    | some f =>
+      dsimp only
+      exact congrArg f.apply (List.map_congr_left fun a ha => IH a (by simpa [Node.operands] using ha) c)
   case red ls over a b =>
     have hIH : ∀ c, t.v env a (c.set l s) = t.v (pinEnv t env l s) a c := IH a (by simp [Node.operands])
     dsimp only
@@ -430,7 +432,7 @@ theorem send_pin (hU : Unsummed t l) (ht : t.evaluable) {n : Nat} (hn : n < t.te
         first
         | exact hdd c
         | (simp only [hdd c, pinEnv]; done)
-        | simp only [boxSum_set _ s over h, Term.winnersAt, hv a ha, hv n hn, hdd c, pinEnv]
+        | (simp only [boxSum_set _ s over h, Term.winnersAt, hv a ha, hv n hn, hdd c, pinEnv]; rfl)
     all_goals exact .nil
   all_goals exact .nil
 
