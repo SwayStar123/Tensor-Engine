@@ -458,19 +458,21 @@ def _check_joint_paths(x):
     from ..defn.evidence import sequence
     from . import of
     known, ids = table("score paths"), table("score parameter numbers")
-    copied = table("flat score branches")
+    opaque = table("unresolved score variation")
     for step in _upstream(x, known):
         spans = [known.get(t.producer, (0, 0)) for t in step.inputs]
-        definition = term_for(of(step), step)
-        row = rows.row(step, definition) if definition else None
-        # A learned function of a constant branch may itself be broadcast on the outer row.
-        # Flatness is a reason to require a joint law here, never evidence to cut this parameter.
-        fixed_input = any(t.producer in copied for t in step.inputs)
-        if fixed_input or row and any(row.flat):
-            copied[step] = True
+        # An affine transfer need not survive a nonlinear map, and a learned map of
+        # nonlinear weights can be constant on every position (including grouped rows).
+        upstream = any(t.producer in opaque for t in step.inputs)
+        affine = of(step).affine(step)
+        if upstream or not affine:
+            opaque[step] = True
+        if not affine and any(a != b for a, b in spans):
+            raise DerivationError(f"{x.name}: need joint broadcast incidence through nonlinear score maps")
         if step.param is not None and step.param.trainable:
-            if fixed_input:
-                raise DerivationError(f"{x.name}: need joint broadcast incidence for a learned map of flat weights")
+            if upstream or not affine:
+                raise DerivationError(f"{x.name}: need joint broadcast incidence for a learned map of flat weights "
+                                      "or other nonlinear score coordinates")
             slot = ids.setdefault(step.param.name, len(ids))
             spans.append((slot, slot + 1))
         wire = sequence(f"{a} {b}" for a, b in sorted(spans))
