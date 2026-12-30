@@ -2218,9 +2218,10 @@ theorem widthOnly_local {c : Cert} {D : String} (h : widthOnly c D = none) :
   rw [hb] at hs
   exact sumFault_local hs
 
-/-- A batch/position label summed before the input boundary, in a node's sum or its
-    reverse broadcast, has a positive literal or checked physical length with a
-    non-growing size, not merely a growth rate. -/
+/-- The band check's guarantee: a batch/position label summed before the input boundary, in a node's sum or
+    its reverse broadcast, has a non-growing size and a positive `positionSize` (a literal, or a domain-table
+    slot equal to the label's declared count when it has one; `domainFault` validates the table). It does not
+    relate that size to the evaluator's `Data.count`. -/
 theorem compile_band {c : Cert} {p : Prog} (hc : compile c = .ok p) {g : GOp}
     (hg : g ∈ (inputCut c).fixed) {t : Valued} (ht : termOf g = some t) {j l : ℕ}
     (hj : j < t.term.nodes.size) (hl : l ∈ sumAxes t (t.nd j))

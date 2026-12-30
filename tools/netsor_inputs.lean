@@ -66,7 +66,7 @@ private def run (text target : String) : Parser (List Float) := do
     let some f := oneOf ax .fixed (t.labelsOf a) | throw "expected a fixed feature"
     let some r := (t.labelsOf a).find? (fun i => (labelOf t.term i).sort == .position) |
       throw "missing position"
-    let len := (positionSize domains.read g t r).getD 1
+    let some len := positionSize domains.read g t r | throw "unchecked position band"
     unless len == positions do throw "unexpected position band"
     let prior := x
     let env : Core.Term.Env Float := {

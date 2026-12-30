@@ -1,4 +1,4 @@
-/- The width body is position-local in value and VJP (`compile_slices`): at a successful compile, no body op's value or
+/- The width body is extent-independent in value and VJP (`compile_slices`): at a successful compile, no body op's value or
    input VJP reads the extent of a batch or position label that is not a literal singleton, so setting it to any number
    of examples or positions leaves them as at extent 1, where `compile_sound` runs the passes. The term law
    (`Unsummed`: the label is in no forward sum and no reverse broadcast into a tracked operand) gives the values

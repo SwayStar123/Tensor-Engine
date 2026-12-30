@@ -1624,9 +1624,11 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
 - [x] `Netsor.compile_width` guards the bound label, loop and count data on the solve ray. In the representative
   tape's forward and VJP environments, rate-one labels have extent n and rate-zero labels have unchanged extent
   (`compile_ext`). These are still one-example, one-position equations, not full fixed-batch reductions.
-  `compile_positionLocal` requires a proved singleton for any batch or position label summed by a
-  reduction, contraction or broadcast VJP into a tensor. `compile_domains` also requires the retained
-  batch and position labels to have matching physical domains across tensor operands.
+  Body ops: `compile_positionLocal` requires a proved singleton for any batch or position label summed by a
+  reduction, contraction or broadcast VJP into a tensor, and `compile_slices` makes their values and input VJPs
+  independent of every other batch/position extent. Fixed (pre-boundary) ops may sum a positive literal or
+  domain-slot band (`compile_band`). `compile_domains` requires matching physical domains across tensor operands;
+  `frame_law` / `Inputs.Data.slices_law` give the joint law of one input table's projections at T slices.
 - [x] Compiled init programs with scalar feedback. `Prog.support_sound` certifies positive pivots and excludes
   ReLU atoms at frozen moments; tied leading ranks retain a dependence bound (`Support.Holds.add_bounded`).
   `limitOps_sound` gives a positive limit at init. At a forward premise replacement the declared matrix is
