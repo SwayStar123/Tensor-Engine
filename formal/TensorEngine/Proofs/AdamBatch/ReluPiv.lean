@@ -221,7 +221,7 @@ lemma ReluDisj.regA (R : ReluDisj c) : RegA c := ⟨R.act ▸ lip_relu, R.dl, R.
 
 /-- The Lipschitz pair with act' = step(var 0). -/
 lemma ReluDisj.pair (R : ReluDisj c) (hF : OuterPL Fs) (hG : OuterPL Gs) :
-    PairHyp c (.step (.var 0)) Fs Gs := ⟨R.regA, trivial, eval_step_var R.dact, hF, hG⟩
+    PairHyp c (.step (.var 0)) Fs Gs := ⟨R.regA, ⟨1, fun x => R.dact ▸ abs_heav_le x⟩, trivial, eval_step_var R.dact, hF, hG⟩
 
 lemma ReluDisj.supp (R : ReluDisj c) {b : ℕ} (hb : b < c.B) : ∃ j : Fin d, c.xs b j ≠ 0 := by
   by_contra h

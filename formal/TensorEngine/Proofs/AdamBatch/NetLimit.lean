@@ -92,20 +92,6 @@ lemma star_ab (ξ : Fin ((net c e).K T) → ℝ) (ξ' : Fin (K c.B d T) → ℝ)
   rw [← ofPair_star hde T]
   exact ⟨(limit_ab hde T _ _ ξ ξ' hξ).1, zStar_ab hde T _ _ ξ ξ' hξ⟩
 
-omit hc hdb hl hde hk in
-private lemma pl_div {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} (hL : PseudoLipschitz f L 0) {r : ℝ} (hr : 0 < r) :
-    PseudoLipschitz (fun x => f fun i => x i / r) (L / r) 0 := by
-  intro u u'
-  have h := hL (fun i => u i / r) (fun i => u' i / r)
-  have hn : ‖(fun i => u i / r) - fun i => u' i / r‖ = ‖u - u'‖ / r := by
-    rw [show ((fun i => u i / r) - fun i => u' i / r) = r⁻¹ • (u - u') from by
-      ext i
-      simp [div_eq_inv_mul, mul_sub], norm_smul, norm_inv, Real.norm_eq_abs, abs_of_pos hr]
-    ring
-  simp only [pow_zero, mul_one, hn] at h ⊢
-  have h' : L * (‖u - u'‖ / r) = L / r * ‖u - u'‖ := by ring
-  linarith [h]
-
 omit hk in
 /-- **The limit outer functions are Lipschitz.** -/
 theorem outerPL_star : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
@@ -127,9 +113,11 @@ theorem outerPL_star : OuterPL (Fstar c T) ∧ OuterPL (Gstar c T) := by
       have hx : (fun i => x i / c.B * c.B) = x := funext fun i => div_mul_cancel₀ _ hB.ne'
       rw [hx] at this
       exact this.symm
-    exact ⟨L / c.B, by
+    obtain ⟨L', hL'⟩ := pl_scale hL fun _ => (c.B : ℝ)⁻¹
+    simp only [← div_eq_inv_mul] at hL'
+    exact ⟨L', by
       rw [hG]
-      exact pl_div hL hB⟩
+      exact hL'⟩
 
 /-- **The executed output on x_b after t ≤ T μP Adam steps converges in probability** to E[v*_t act(h2*_(t,b))]. -/
 theorem adam_pw_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :

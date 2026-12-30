@@ -1,16 +1,11 @@
-/- The row functions of the NormAdam program (`h1`, the gain `gm`, `x1`, `h2`, `vv`, `dd`, `dA`, `gG`, ... of
-   `Construction.lean`) and the ideal events are piecewise-expressible (`PW`) when act and the norm scale are Lipschitz
-   and act' is a well-formed piecewise expression e (`fnE act' (var 0)` for a Lipschitz act', `step (var 0)` for
-   relu'), as `AdamMlp.RowPW`. act' enters only through e(h1_r) (in the Adam histories of the first layer) and e(h2_r)
-   (in δh2_r), so the kinks of a row function of step t are those of e along h1_r (r < t) and h2_r (r ≤ t).
+/- The first-layer and gain row functions of the NormAdam program (`h1`, the gain `gm`, `dA`, `h2`, ... of
+   `Construction.lean`) are piecewise-expressible (`PW`) when act and the norm scale are Lipschitz and act' is a
+   well-formed piecewise expression e (`step (var 0)` for relu'): act' enters `h1` and `gm` only through e(h1_r) (in
+   the Adam histories of the first layer), so their kinks at step t are those of e along h1_r (r < t).
 
-   Generic part: the row u and the events z are functions U v, Zs v of the d variables v with piecewise coordinates;
-   then every row function is, as soon as the events it reads are and e has no atom along the pre-activations it is
-   applied to (`KinksBelow`). Ideal part (stage a, variables v = (moments, row)): with moments M v the events are
-   piecewise (`pw_idealZ`). With the zero measure (no atom condition) the ideal program of every Lipschitz pair is a
-   program with well-formed piecewise nonlinearities (`PairHyp.prog`). -/
-import TensorEngine.Proofs.NormAdam.Congr
-import TensorEngine.Proofs.Programs.Adam.RowPW
+   Ideal part (stage a, variables v = (moments, row)): the ideal program of every Lipschitz pair has well-formed
+   piecewise nonlinearities (`PairHyp.prog`, the net's `AdamNet.pw0_prog` through `idealPhi_ab`). -/
+import TensorEngine.Proofs.NormAdam.NetLimit
 
 open MeasureTheory
 
@@ -29,9 +24,6 @@ def KinksBelow (c : Cfg) (e : PExpr 1) (μ : Measure Ω) (pt : Ω → Fin d → 
     (a : ℕ) : Prop :=
   ∀ r, (5 * r + 7 ≤ a → NoKinkAlong μ pt e fun v => h1 c (U v) (Zs v) r) ∧
     (5 * r + 5 ≤ a → NoKinkAlong μ pt e fun v => h2 c (U v) (Zs v) r)
-
-lemma KinksBelow.mono {U Zs : (Fin d → ℝ) → ℕ → ℝ} {a b : ℕ} (hab : a ≤ b) (h : KinksBelow c e μ pt U Zs b) :
-    KinksBelow c e μ pt U Zs a := fun r => ⟨fun hr => (h r).1 (hr.trans hab), fun hr => (h r).2 (hr.trans hab)⟩
 
 variable (hc : RegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) {U Zs : (Fin d → ℝ) → ℕ → ℝ}
   (hU : ∀ b, PW μ pt fun v => U v b) {E : ℕ} (hZ : ∀ e < E, PW μ pt fun v => Zs v e)
@@ -99,81 +91,15 @@ lemma pw_gm {t : ℕ} (ht : 5 * t ≤ E) (hn : ∀ r < t, NoKinkAlong μ pt e fu
   (pw_hg hc he hde hU hZ t ht hn).2
 
 include hc he hde hU hZ in
-lemma pw_aa {t : ℕ} (ht : 5 * t ≤ E) (hn : ∀ r < t, NoKinkAlong μ pt e fun v => h1 c (U v) (Zs v) r) :
-    PW μ pt fun v => aa c (U v) (Zs v) t :=
-  (pw_h1 hc he hde hU hZ ht hn).fn hc.act
-
-include hc he hde hU hZ in
 lemma pw_dA {t : ℕ} (ht : 5 * t + 4 < E) (hn : ∀ r < t, NoKinkAlong μ pt e fun v => h1 c (U v) (Zs v) r) :
     PW μ pt fun v => dA c (U v) (Zs v) t :=
   pw_dA_of (pw_h1 hc he hde hU hZ (by omega) hn) (pw_gm hc he hde hU hZ (by omega) hn) (pw_dx hU hZ (by omega))
     (pw_sc hc hZ (by omega)) (hZ _ ht) hc.act
 
-include hc he hde hU hZ in
-lemma pw_x1 {t : ℕ} (ht : 5 * t < E) (hn : ∀ r < t, NoKinkAlong μ pt e fun v => h1 c (U v) (Zs v) r) :
-    PW μ pt fun v => x1 c (U v) (Zs v) t :=
-  ((pw_gm hc he hde hU hZ ht.le hn).mul (pw_aa hc he hde hU hZ ht.le hn)).mul (pw_sc hc hZ ht)
-
 include hU hZ in
 lemma pw_h2 {t : ℕ} (ht : 5 * t + 1 < E) : PW μ pt fun v => h2 c (U v) (Zs v) t := by
   unfold h2
   exact (hU _).sub ((PW.const _).mul (hZ _ ht))
-
-include hc hU hZ in
-lemma pw_gV {r : ℕ} (hr : 5 * r + 2 < E) : PW μ pt fun v => gV c (U v) (Zs v) r := by
-  unfold gV
-  exact ((hZ _ hr).fn hc.dl).mul ((pw_h2 hU hZ (by omega)).fn hc.act)
-
-include hc hU hZ in
-lemma pw_vv {t : ℕ} (ht : 5 * t ≤ E) : PW μ pt fun v => vv c (U v) (Zs v) t := by
-  unfold vv
-  refine (hU 1).sub ((PW.const _).mul (PW.sum fun s => ?_))
-  obtain ⟨L, hL⟩ := AdamMlp.adS_pl hc.adam (s + 1)
-  refine PW.comp ⟨L, 0, hL⟩ (F := fun (r : Fin (s + 1)) v => gV c (U v) (Zs v) r) fun r => ?_
-  have := r.isLt
-  have := s.isLt
-  exact pw_gV hc hU hZ (by omega)
-
-include hc he hde hU hZ in
-lemma pw_dd {t : ℕ} (ht : 5 * t + 2 < E) (hn : NoKinkAlong μ pt e fun v => h2 c (U v) (Zs v) t) :
-    PW μ pt fun v => dd c (U v) (Zs v) t := by
-  unfold dd
-  exact (((hZ _ ht).fn hc.dl).mul (pw_vv hc hU hZ (by omega))).mul
-    (PW.dact he hde (pw_h2 hU hZ (by omega)) hn)
-
-include hc he hde hU hZ in
-lemma pw_phiRow (k : ℕ) (hk : k ≤ E + 3) (hn : KinksBelow c e μ pt U Zs k) :
-    PW μ pt fun v => phiRow c k (U v) (Zs v) := by
-  unfold phiRow
-  by_cases h1 : 3 ≤ k ∧ (k - 3) % 5 = 1
-  · simp only [ite_eq_left h1]
-    exact pw_x1 hc he hde hU hZ (by omega) fun r hr => (hn r).1 (by omega)
-  simp only [ite_eq_right h1]
-  by_cases h3 : 3 ≤ k ∧ (k - 3) % 5 = 3
-  · simp only [ite_eq_left h3]
-    exact pw_dd hc he hde hU hZ (by omega) ((hn ((k - 3) / 5)).2 (by omega))
-  simp only [ite_eq_right h3]
-  exact PW.const 1
-
-include hc he hde hU hZ in
-lemma pw_psiRow (k : ℕ) (hk : k ≤ E + 3) (hn : KinksBelow c e μ pt U Zs k) :
-    PW μ pt fun v => psiRow c k (U v) (Zs v) := by
-  unfold psiRow
-  by_cases h0 : 3 ≤ k ∧ (k - 3) % 5 = 0
-  · simp only [ite_eq_left h0]
-    have h := pw_aa hc he hde hU hZ (t := (k - 3) / 5) (by omega) fun r hr => (hn r).1 (by omega)
-    exact (h.mul h).congr fun v => (sq _).symm
-  simp only [ite_eq_right h0]
-  by_cases h2 : 3 ≤ k ∧ (k - 3) % 5 = 2
-  · simp only [ite_eq_left h2]
-    exact (pw_vv hc hU hZ (by omega)).mul ((pw_h2 hU hZ (by omega)).fn hc.act)
-  simp only [ite_eq_right h2]
-  by_cases h4 : 3 ≤ k ∧ (k - 3) % 5 = 4
-  · simp only [ite_eq_left h4]
-    exact ((pw_gm hc he hde hU hZ (by omega) fun r hr => (hn r).1 (by omega)).mul (pw_dx hU hZ (by omega))).mul
-      (pw_aa hc he hde hU hZ (by omega) fun r hr => (hn r).1 (by omega))
-  simp only [ite_eq_right h4]
-  exact PW.const 0
 
 end Row
 
@@ -186,83 +112,38 @@ variable {a : ℕ}
 /-- The ideal events of the variables, read at their moments. -/
 abbrev zV (c : Cfg) (Fs Gs : OuterFns) (v : Fin (a + a) → ℝ) : ℕ → ℝ := idealZ c Fs Gs (rowV v) (momV v)
 
-variable {c : Cfg} {Fs Gs : OuterFns} {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {pt : Ω → Fin (a + a) → ℝ}
-  {e : PExpr 1}
-
-/-- **Every ideal event up to e' ≤ B is piecewise-expressible** (Fs_t, Gs_t Lipschitz) when the moments M v are and e
-    has no atom along the pre-activations below B. -/
-theorem pw_idealZ (hc : RegA c) (he : e.WF) (hde : ∀ x, e.eval ![x] = c.dact x) (hF : AdamMlp.OuterPL Fs)
-    (hG : AdamMlp.OuterPL Gs) {M : (Fin (a + a) → ℝ) → ℕ → ℝ} (hM : ∀ b, PW μ pt fun v => M v b) {B : ℕ}
-    (hN : KinksBelow c e μ pt rowV (fun v => idealZ c Fs Gs (rowV v) (M v)) B) :
-    ∀ e', e' ≤ B → PW μ pt fun v => idealZ c Fs Gs (rowV v) (M v) e' := by
-  intro e'
-  induction e' using Nat.strong_induction_on with
-  | _ e' ih =>
-  intro hea
-  have hZ : ∀ e'' < e', PW μ pt fun v => idealZ c Fs Gs (rowV v) (M v) e'' :=
-    fun e'' he'' => ih e'' he'' (he''.le.trans hea)
-  have hq : (fun v : Fin (a + a) → ℝ => idealZ c Fs Gs (rowV v) (M v) e')
-      = fun v => evIdeal c Fs Gs (rowV v) (M v) (idealZ c Fs Gs (rowV v) (M v)) e' :=
-    funext fun v => idealZ_eq Fs Gs _ _ e'
-  rw [hq]
-  unfold evIdeal
-  have := Nat.div_mul_le_self e' 5
-  have := Nat.mod_add_div e' 5
-  by_cases h0 : e' % 5 = 0
-  · simp only [ite_eq_left h0]
-    exact hM _
-  simp only [ite_eq_right h0]
-  by_cases h1 : e' % 5 = 1
-  · simp only [ite_eq_left h1]
-    obtain ⟨L, hL⟩ := hF (e' / 5)
-    refine PW.comp ⟨L, 0, hL⟩ (F := fun (r : Fin (e' / 5)) v => dd c (rowV v) (idealZ c Fs Gs (rowV v) (M v)) r)
-      fun r => ?_
-    have := r.isLt
-    exact pw_dd hc he hde AdamMlp.pw_rowV hZ (by omega) ((hN r).2 (by omega))
-  simp only [ite_eq_right h1]
-  by_cases h2 : e' % 5 = 2
-  · simp only [ite_eq_left h2]
-    exact hM _
-  simp only [ite_eq_right h2]
-  by_cases h3 : e' % 5 = 3
-  · simp only [ite_eq_left h3]
-    obtain ⟨L, hL⟩ := hG (e' / 5)
-    refine PW.comp ⟨L, 0, hL⟩ (F := fun (r : Fin (e' / 5)) v => x1 c (rowV v) (idealZ c Fs Gs (rowV v) (M v)) r)
-      fun r => ?_
-    have := r.isLt
-    exact pw_x1 hc he hde AdamMlp.pw_rowV hZ (by omega) fun r' hr' => (hN r').1 (by omega)
-  simp only [ite_eq_right h3]
-  exact hM _
-
-lemma atV_idealPhi (k : ℕ) : atV (idealPhi c Fs Gs k) = fun v => phiRow c k (rowV v) (zV c Fs Gs v) := rfl
-
-lemma atV_idealPsi (k : ℕ) : atV (idealPsi c Fs Gs k) = fun v => psiRow c k (rowV v) (zV c Fs Gs v) := rfl
+variable {c : Cfg} {Fs Gs : OuterFns} {e : PExpr 1}
 
 lemma kinksBelow_zero {d : ℕ} (B : ℕ) {U Zs : (Fin d → ℝ) → ℕ → ℝ} :
     KinksBelow c e (0 : Measure Unit) (fun _ => 0) U Zs B := fun _ =>
   ⟨fun _ => PExpr.noKinkAtom_zero _ e, fun _ => PExpr.noKinkAtom_zero _ e⟩
 
-/-- A Lipschitz pair (Fs, Gs) for a configuration with act' the well-formed piecewise expression e. -/
+/-- A Lipschitz pair (Fs, Gs) for a configuration with act' the bounded, Lipschitz-well-formed piecewise expression
+    e. -/
 structure PairHyp (c : Cfg) (e : PExpr 1) (Fs Gs : OuterFns) : Prop where
   hc : RegA c
-  he : e.WF
+  hdb : ∃ B, ∀ x, |c.dact x| ≤ B
+  hl : e.LipWF
   hde : ∀ x, e.eval ![x] = c.dact x
   hF : AdamMlp.OuterPL Fs
   hG : AdamMlp.OuterPL Gs
 
+lemma PairHyp.reg (H : PairHyp c e Fs Gs) : (AsNet.net c e).RegPW :=
+  AsNet.net_reg (ker := fun _ => True) H.hc H.hdb H.hl trivial H.hde
+
 /-- Every ideal event is a well-formed piecewise expression of the variables (no atom condition). -/
 lemma PairHyp.pw0Z (H : PairHyp c e Fs Gs) (e' : ℕ) :
-    PW (0 : Measure Unit) (fun _ => (0 : Fin (a + a) → ℝ)) fun v => zV c Fs Gs v e' :=
-  pw_idealZ H.hc H.he H.hde H.hF H.hG AdamMlp.pw_momV (kinksBelow_zero e') e' le_rfl
+    PW (0 : Measure Unit) (fun _ => (0 : Fin (a + a) → ℝ)) fun v => zV c Fs Gs v e' := by
+  simpa only [AsNet.idealZ_ab H.hde] using
+    AdamNet.pw0_idealZ (a := a) H.reg (AsNet.outerPL_ofPair H.hF H.hG) (3 + e')
 
 /-- **The ideal program of a Lipschitz pair has well-formed piecewise nonlinearities** (no atom condition). -/
-theorem PairHyp.prog (H : PairHyp c e Fs Gs) : ProgWF (idealPhi c Fs Gs) (idealPsi c Fs Gs) :=
-  ⟨fun k => by
-    rw [atV_idealPhi]
-    exact pw_phiRow H.hc H.he H.hde AdamMlp.pw_rowV (E := k) (fun e' _ => H.pw0Z e') k (by omega) (kinksBelow_zero _),
-  fun k => by
-    rw [atV_idealPsi]
-    exact pw_psiRow H.hc H.he H.hde AdamMlp.pw_rowV (E := k) (fun e' _ => H.pw0Z e') k (by omega) (kinksBelow_zero _)⟩
+theorem PairHyp.prog (H : PairHyp c e Fs Gs) : ProgWF (idealPhi c Fs Gs) (idealPsi c Fs Gs) := by
+  have hφ : (AsNet.net c e).idealPhi (AsNet.ofPair Fs Gs) = idealPhi c Fs Gs :=
+    funext (AsNet.idealPhi_ab H.hde Fs Gs)
+  have hψ : (AsNet.net c e).idealPsi (AsNet.ofPair Fs Gs) = idealPsi c Fs Gs :=
+    funext (AsNet.idealPsi_ab H.hde Fs Gs)
+  exact hφ ▸ hψ ▸ AdamNet.pw0_prog H.reg (AsNet.outerPL_ofPair H.hF H.hG)
 
 end Ideal
 

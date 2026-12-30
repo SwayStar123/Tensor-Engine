@@ -33,7 +33,8 @@ variable {c : Cfg} {T : ℕ} {Fs Gs : OuterFns} (H0 : ReluHyp c Fs Gs)
 include H0
 
 /-- The Lipschitz pair with act' = step(var 0). -/
-lemma ReluHyp.pair : PairHyp c (.step (.var 0)) Fs Gs := ⟨H0.hc, trivial, eval_step_var H0.dact, H0.hF, H0.hG⟩
+lemma ReluHyp.pair : PairHyp c (.step (.var 0)) Fs Gs := ⟨H0.hc, ⟨1, fun x => H0.dact ▸ abs_heav_le x⟩, trivial,
+  eval_step_var H0.dact, H0.hF, H0.hG⟩
 
 /-! ### Measurability of the stage-a rows -/
 

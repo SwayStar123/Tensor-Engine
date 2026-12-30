@@ -2,7 +2,6 @@
    stated limit E[v*_t act(h2*_(t,b))] of the executed output (`fLim_eq`, `fLim_eq_pair`: stage invariance of the limit parameters and
    of the row map, and the marginal of N(0, I_K) on the first coordinates), and it is at most 1 + |η| B in absolute
    value when |act| ≤ 1 and the Adam readout update is bounded by B (`abs_outLim_le`: v*_t = ξ_d − η Uf). -/
-import TensorEngine.Proofs.AdamBatch.Consistent
 import TensorEngine.Proofs.AdamBatch.Pivots
 import TensorEngine.Proofs.AdamBatch.RowPW
 import TensorEngine.Proofs.Programs.Adam.IdealProg
@@ -58,7 +57,7 @@ lemma fLim_eq_pair {e : NonSmooth.PExpr 1} (H : PairHyp c e Fs Gs) {t b : ℕ} (
 /-- **The same under `Reg c`.** -/
 lemma fLim_eq (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs) {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
     fLim c T Fs Gs t b = outStar c T Fs Gs t b :=
-  fLim_eq_pair (e := NonSmooth.fnE c.dact (.var 0)) ⟨hc.regA, (AdamMlp.lipWF_fnE hc.dact).wf, fun _ => rfl, hF, hG⟩ ht hb
+  fLim_eq_pair (e := NonSmooth.fnE c.dact (.var 0)) ⟨hc.regA, hc.dactB, AdamMlp.lipWF_fnE hc.dact, fun _ => rfl, hF, hG⟩ ht hb
 
 /-- ℓ'_b nonzero at the stated limit outputs is ℓ'_b nonzero at the outputs the pivot theorems read. -/
 lemma dl_fLim_pair {e : NonSmooth.PExpr 1} (H : PairHyp c e Fs Gs)

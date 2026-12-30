@@ -2928,7 +2928,7 @@ forward-only reuse, one forward/backward pair per matrix and fresh matrices foll
   `NormAdam` ported to the net; `Programs/Adam`'s limit claims routed through `AdamBatch` at B = d = 1 (`Adam/Limit`,
   `AdamNet/Horizon`; its Exist / Consistent / Pivots / Exec / Close / Eps0 chain stays, read by claims outside the
   limits); still forked: the relu/pivot layer (the stage / slope / row lemmas are shared, `GenX/PivotRow`) of
-  AdamBatch, NormAdam and `Programs/Adam`: RowPW `KinksBelow` / `pw_idealZ` / `PairHyp` / `zV`, `kinkFree_step_iff` / `NullTop`, `piv_all`;
+  AdamBatch, NormAdam and `Programs/Adam`: RowPW `KinksBelow` / `PairHyp` (the ideal events' PW is the net's `pw0_idealZ`), `kinkFree_step_iff` / `NullTop`, `piv_all`;
   `genPW_rowF/G` and the rowF / rowG by-cases in `Programs/Adam`)
   and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu work added
   `RowPW` to each.
