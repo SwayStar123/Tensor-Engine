@@ -85,7 +85,9 @@ def test_surviving_broadcast_keeps_its_conditional_gradient(read, rows):
     assert grad.any()
     d = derive_for(graph, ADAM)
     assert d.params["W.weight"].grad == Mono() and d.params["W.weight"].mu is not None
-    assert "consumer-sum noncancellation" in {s.name for s in d.param_stated["W.weight"]}
+    audit = solve.evaluate(graph, d.scales, d.assumptions, d.evaluated_factors)
+    for result in (d, audit):
+        assert "consumer-sum noncancellation" in {s.name for s in result.param_stated["W.weight"]}
     if not rows:
         assert "consumer-sum noncancellation" in {s.name for s in derive(graph).param_stated["W.weight"]}
 
@@ -158,7 +160,9 @@ def test_without_core_no_signed_cut(monkeypatch):
         assert "consumer-sum noncancellation" in {s.name for s in d.stated}
         with pytest.warns(CoreUnavailableWarning):
             plain = derive(graph)
-        assert {core.UNAVAILABLE.name, "consumer-sum noncancellation"} <= {s.name for s in plain.stated}
+        audit = solve.evaluate(graph, d.scales, d.assumptions, d.evaluated_factors)
+        for result in (plain, audit):
+            assert {core.UNAVAILABLE.name, "consumer-sum noncancellation"} <= {s.name for s in result.stated}
 
 
 def test_symmetric_sum_on_a_shared_dag_and_independent_boundary():
@@ -906,8 +910,9 @@ def test_an_intermediate_tie_sizes_adam_eps_despite_strict_endpoint_dominance():
     assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in d.param_stated["W"])
 
 
-def _execute(g, inputs, blocks=None, width=1.):
-    r = derive_for(g, ADAM)
+def _execute(g, inputs, blocks=None, width=1., r=None):
+    if r is None:
+        r = derive_for(g, ADAM)
     rules = parameterize(r, ADAM)
     shape = Shape({n: d.base_size for n, d in g.dims.items()}, {"width": width, "depth": 1.}, blocks or {})
     model = GraphModel(g, r, rules, shape)
@@ -928,7 +933,12 @@ def test_feedback_survives_a_cancelled_direct_path(stack, diagnostic, monkeypatc
     g.loss(out, MSE)
     if diagnostic:
         g.return_inputs.append(step)
-    r, rules, model, (v,), tape = _execute(g, {"x": torch.ones(1, 2, 8), "y": torch.ones(1, 2, 3)}, {"s": 3})
+    r, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    _, rules, model, (v,), tape = _execute(g, {"x": torch.ones(1, 2, 8), "y": torch.ones(1, 2, 3)}, {"s": 3}, r=r)
+    assert emitted
+    for cert, report in zip(emitted, certificate.check(emitted), strict=True):
+        write, = (line.split() for line in cert.text.splitlines() if line.startswith("op ") and "feedback=1" in line)
+        assert "out=step" in write and "loss=0" in write and report.rows is not None
     w = model.params[model.key("W", 0)]
     grad, = torch.autograd.grad(v.sum(), w)
     assert len(tape["step"]) == 3 and grad.abs().min() > 0
@@ -1055,7 +1065,9 @@ def test_a_consumed_loss_seed_is_a_competitor(third):
     r, _, model, outputs, _ = _execute(g, {"x": torch.ones(1, 2, 32)}, width=4.)
     grad, = torch.autograd.grad(sum(t.mean((0, 1)).sum() for t in outputs), model.params[model.key("W", 0)])
     assert (grad == (.25 if third else 0.)).all()
-    assert "W" not in r.strict_consumers and _conditional(r)
+    audit = solve.evaluate(g, r.scales, r.assumptions, r.evaluated_factors)
+    for result in (r, audit):
+        assert "W" not in result.strict_consumers and _conditional(result)
 
 
 @pytest.mark.parametrize("diagnostic", [False, True])
@@ -1134,9 +1146,12 @@ def test_cancelled_prefix_has_one_refusal_walk_after_doubling(monkeypatch):
         u = g.add(u, u, f"again{i}")
     g.loss(g.linear(u, d, "head"), MSE)
     g.loss(g.linear(x, d, "independent"), MSE)
-    rules = parameterize(derive_for(g, ADAM), ADAM)
+    result = derive_for(g, ADAM)
+    rules = parameterize(result, ADAM)
     assert any("identically zero" in why for why in rules["head"].refused)
+    assert "W" not in result.unstepped and result.params["W"].grad is not None
     assert not rules["independent"].refused
+    assert rules["W"].refused  # the surviving loss keeps W live, not independently justified
     assert 0 < sum(visits) <= 16 * sum(len(op.inputs) for op in g.ops)
 
 
