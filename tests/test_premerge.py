@@ -233,6 +233,22 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
         "    assert list(tmp_path.rglob('*.pkl'))\n"
         "    assert path.relative_to(m.read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads\n"
         "    path.write_text('new data')\n    assert shared(m.File(path)) != before\n")
+    (suite / "test_late_alias.py").write_text(
+        setup + "import importlib.util, pytest\nfrom tests import map_mode, schedule\n"
+        "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_late_alias.py'}\n"
+        "@pytest.fixture(scope='module')\ndef late():\n"
+        "    spec = importlib.util.spec_from_file_location('late', m.__file__)\n"
+        "    mod = importlib.util.module_from_spec(spec)\n    spec.loader.exec_module(mod)\n"
+        "    assert map_mode._late_exec\n    return mod, m.File(path)\n"
+        "def test_a(late): assert late[0].build_key(late[1])\n"
+        "def test_b(late, tmp_path, monkeypatch):\n    mod, data = late\n"
+        "    monkeypatch.setattr(m.disk_cache, 'ROOT', tmp_path)\n"
+        "    monkeypatch.setattr(m.derive_cache, 'MIN_SECONDS', 0)\n"
+        "    assert m.derive_cache.wrap(mod.build_key)(data)\n    entry, = tmp_path.rglob('*.pkl')\n"
+        "    assert path.relative_to(m.read_stamp.REPO).as_posix() in map_mode._stack[-1].record.reads\n"
+        "    path.write_text('edited')\n"
+        "    assert m.derive_cache._load(entry, ('late', 'build_key', (m.File(path),), {})) is None\n"
+        "    path.write_text('a')\n")
     (suite / "test_machinery.py").write_text(
         setup + "from tests import schedule\n"
         "schedule.PER_TEST = set(schedule.PER_TEST) | {'test_machinery.py'}\n"
@@ -313,7 +329,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     modes = sorted(suite.glob("test_w*.py"))
     units = run("producer", [suite / f"test_{name}.py" for name in ("one", "two", "three")] +
                 modes[:3] + [suite / f"test_{part}.py" for part in
-                             ("by_path", "machinery", "scope", "before", "after", "opposite", "load_helper", "use_helper", "override")])
+                             ("by_path", "machinery", "scope", "before", "after", "opposite", "late_alias", "load_helper", "use_helper", "override")])
     rest = ("aliases", "returned_child", "factory_before_restore", "factory", "moved_owner", "replacements", "invalidations", "forked",
             "root_change", "library_reader", "key", "prefix", "resident", "disk", "import", "unknown", "threaded",
             "scoped", "delegated", "raw", "lifetime", "retain", "conflict", "build_child_errors", "patch", "unpatched")
@@ -322,6 +338,7 @@ def test_map_mode_records_each_unit_whole_and_fixtures_for_their_users(tmp_path)
     units.update(run("incomplete", [suite / f"test_{case}.py" for case in ("nested", "child", "failure")]))
     assert "docs/cloud_leads/codex_preamble.md" in units["test_scope.py::test_b"]
     assert all(f"test_by_path.py::test_{name}" in units for name in "abcd")
+    assert all(f"test_late_alias.py::test_{name}" in units for name in "ab")
     assert "test_machinery.py::test_a" in units and "test_machinery.py::test_b" in units
     assert "test_patch.py::test_a" in units and "test_patch.py::test_b" in units
     assert "*" in units["test_build_child_errors.py"]

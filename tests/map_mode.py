@@ -38,6 +38,7 @@ import types
 import weakref
 from collections.abc import Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -198,6 +199,12 @@ class _Tee(set):
 
 
 def _children(event, args) -> None:
+    global _late_exec
+    if event == "exec" and _stack:
+        code = args[0]
+        if getattr(code, "co_name", None) == "<module>" and _source("", code).partition(".")[0] in OWN:
+            _late_exec = True     # the loader need not register the new module
+        return
     if event == "tests.read_stamp.uncertain":
         record = _stack[-1].record if _stack else _prefix
         record.complete = False
@@ -616,6 +623,8 @@ def _watch_properties(config):
         module = _repository_callable(_underlying(prop.func))
         return _source(type(obj).__module__).partition(".")[0] in OWN or module.partition(".")[0] in OWN
 
+    filling = ContextVar("property_fill", default=False)
+
     def get(prop, obj, owner=None):
         global _loading
         if obj is None or not owned(prop, obj):
@@ -634,9 +643,11 @@ def _watch_properties(config):
                 _loading[1].merge(_prefix)
             producer = _stack[-1].record if _stack else _loading[1]
             state = _state(obj)
+            token = filling.set(True)
             try:
                 value = original(prop, obj, owner)
             finally:
+                filling.reset(token)
                 if importing:
                     _, _, before, _ = _loading
                     _loading = None
@@ -647,14 +658,18 @@ def _watch_properties(config):
             except TypeError:
                 pass    # cannot track this owner: a later read takes the conservative branch
             return value
-        if not memoized(obj, prop.attrname) or not _unchanged(obj, prop.attrname):
-            # Neither copied overrides nor stale owners reveal what a cold read would execute.
+        if not memoized(obj, prop.attrname):
+            _uncertain_property()
+            return original(prop, obj, owner)
+        producer = _property_fills[slot][2]
+        record = _stack[-1].record if _stack else _loading[1] if _loading else _prefix
+        # An internal fill is already in this recording: other work in the same computation can
+        # legitimately mutate the owner. Validate at the boundaries that transfer a memo.
+        if (producer is not record or filling.get() or id(obj) in _factories) and not _unchanged(obj, prop.attrname):
             _uncertain_property()
             return original(prop, obj, owner)
         if local is None:
             return original(prop, obj, owner)
-        producer = _property_fills[slot][2]
-        record = _stack[-1].record if _stack else _loading[1]
         if producer is not record and id(producer) not in local:
             record.merge(producer)
             local[id(producer)] = producer     # never retain the property owner or value
