@@ -562,7 +562,9 @@ def test_a_constant_gain_shares_only_until_its_first_step():
 @pytest.mark.parametrize("difference", [
     lambda x, y, m: (x + y) - (x + m),
     lambda x, y, m: y - torch.cat([m] * 4, dim=-1),
-], ids=["translated", "joined"])
+    lambda x, y, m: ((x + y) - m) - x,
+    lambda x, y, m: y - torch.cat([m, torch.cat([m] * 3, dim=-1)], dim=-1),
+], ids=["translated", "joined", "reassociated", "nested-join"])
 def test_copied_difference_keeps_its_value_through_transport(difference):
     class Difference(nn.Module):
         def __init__(self, n):
