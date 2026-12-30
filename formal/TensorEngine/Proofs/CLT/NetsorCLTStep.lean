@@ -98,7 +98,9 @@ lemma fresh_four_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (T : ((Fin k 
   have hU : CvP μ (fun n ω => Bc * ((∑ i, (1 + ‖G n ω i‖) ^ (4 * p + 3 + 1)) / n) * (1 / (n : ℝ))) 0 :=
     (((CvP.const (μ := μ) Bc).mul hw).mul
       (CvP.of_tendsto tendsto_one_div_atTop_nhds_zero_nat)).congr_lim (by simp)
-  refine cvp_zero_of_dom one_pos hvh hU (fun n ω hω => ?_)
+  refine Rate.CvI.of_dom Rate.rateClosed_probRate (hvh 1 one_pos) hU.abs_sub fun n ω hω' => ?_
+  have hω := not_le.1 hω'
+  rw [sub_zero]
   have hvl : vh n ω < q + 1 := by linarith [(abs_lt.1 hω).2]
   have hx : ∀ i, |Real.sqrt (G n ω i, vh n ω).2| ≤ R := fun i => by
     rw [abs_of_nonneg (Real.sqrt_nonneg _)]
@@ -238,7 +240,7 @@ theorem netsor_step_clt (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (hG : ∀ 
         ((Finset.measurable_sum _ fun i _ => h2 i).div_const _)).const_mul _ |>.sub
         ((((hvhm n).sub_const q).const_mul _).const_mul _)
     exact h3.comp measurable_fst
-  have hRcvp := cvp_prod_fst (fun n => Measure.pi fun _ : Fin n => gaussianReal 0 1) hR
+  have hRcvp := CvP.prod_fst (ν := fun n => Measure.pi fun _ : Fin n => gaussianReal 0 1) hR
   have hfin := varying_continuous_comp_prodMk_const
     (μ := fun n => (μ n).prod (Measure.pi fun _ : Fin n => gaussianReal 0 1)) hsum' hRm hRcvp
     (g := fun x : ℝ × ℝ => x.1 + x.2) (by fun_prop)

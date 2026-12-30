@@ -47,8 +47,7 @@ structure Coupling (M : ℕ) (Ω : Type*) [MeasurableSpace Ω] (P : Measure Ω) 
 lemma Coupling.cvI {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} {I : (ℕ → ℝ≥0∞) → Prop} (W : Coupling M Ω P)
     {Y : ∀ n, (Idx M n → ℝ) → ℝ} {c : ℝ} (hm : ∀ n, Measurable (Y n))
     (h : CvI I (fun _ => P) (fun n ω => Y n (W.weights n ω)) c) : CvI I (matsLaw M) Y c :=
-  CvI.of_map_eq hm (fun n => (hm n).comp (W.measurable n))
-    (fun n => by rw [← W.marginal n, Measure.map_map (hm n) (W.measurable n)] <;> rfl) h
+  CvI.of_measurePreserving (fun n => ⟨W.measurable n, W.marginal n⟩) hm h
 
 /-- Test reading the terminal moment, the external parameter, and the row. -/
 abbrev ExtSpec.Test := ((Fin (e.K+1) → ℝ) × (Fin l → ℝ)) → (Fin e.K → ℝ) → ℝ

@@ -303,13 +303,9 @@ theorem fixed_time_transport (η y : ℝ) (t : ℕ)
     (h : FixedTimeLimits η y) :
     CvP weightsLaw (fun _n w => netOut Real.tanh (run η y w t).W
       (run η y w t).U (run η y w t).v input) (fixedLimit η y t) := by
-  have hX (n : ℕ) : Measurable fun w => netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input :=
-    (measurable_out n).comp (measurable_run η y t n)
-  have hφ := measurePreserving_init t
-  refine Rate.CvI.of_map_eq (I := Rate.ProbRate) (μ' := fun n => matsLaw (tK t + 1) n) hX
-    (fun n => (hX n).comp (hφ n).measurable) (fun n => ?_) fun ε hε => ?_
-  · rw [← (hφ n).map_eq, Measure.map_map (hX n) (hφ n).measurable]
-  · simpa only [CvP, Rate.ProbRate, Function.comp_apply, tState_eq_run, fixedLimit, input] using h t ε hε
+  refine Rate.CvI.of_measurePreserving (I := Rate.ProbRate) (measurePreserving_init t)
+    (fun n => (measurable_out n).comp (measurable_run η y t n)) fun ε hε => ?_
+  simpa only [CvP, Rate.ProbRate, Function.comp_apply, tState_eq_run, fixedLimit, input] using h t ε hε
 
 end
 

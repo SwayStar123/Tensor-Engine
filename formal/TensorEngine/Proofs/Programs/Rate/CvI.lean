@@ -1,5 +1,6 @@
 /- The `CvI` calculus only needs closure of the class of bad-event probabilities.
    For a null class such as a rate ideal it implies convergence in probability; `CvI ProbRate` is `CvP`. -/
+import Mathlib.Dynamics.Ergodic.MeasurePreserving
 import Mathlib.MeasureTheory.Constructions.BorelSpace.Real
 import TensorEngine.Proofs.Programs.Rate.Ideal
 
@@ -152,6 +153,13 @@ lemma CvI.of_map_eq {Ω' : ι → Type*} [∀ n, MeasurableSpace (Ω' n)] {μ' :
     rw [Measure.map_apply (hX n) hs, Measure.map_apply (hY n) hs] at this
     exact this
   simpa only [he] using h ε hε
+
+/-- A limit along measure-preserving maps is a limit under the target laws. -/
+lemma CvI.of_measurePreserving {Ω' : ι → Type*} [∀ n, MeasurableSpace (Ω' n)] {μ' : ∀ n, Measure (Ω' n)}
+    {f : ∀ n, Ω' n → Ω n} (hf : ∀ n, MeasurePreserving (f n) (μ' n) (μ n)) {X : ∀ n, Ω n → ℝ}
+    (hX : ∀ n, Measurable (X n)) {c : ℝ} (h : CvI I μ' (fun n ω => X n (f n ω)) c) : CvI I μ X c :=
+  of_map_eq hX (fun n => (hX n).comp (hf n).measurable)
+    (fun n => by rw [← (hf n).map_eq, Measure.map_map (hX n) (hf n).measurable] <;> rfl) h
 
 /-- A sequence dominated by one that tends to 0 with rate I, off an event in I, tends to 0 with rate I. -/
 lemma CvI.of_dom (hI : RateClosed I) {B : ∀ n, Set (Ω n)} {X Y : ∀ n, Ω n → ℝ} (hB : I fun n => μ n (B n))

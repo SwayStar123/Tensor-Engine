@@ -18,10 +18,6 @@ namespace TensorEngine.Programs.Univ
 variable {B n' : ℕ}
 
 /-- If |Y| ≤ Z and Z → 0 in probability then Y → 0 in probability. -/
-lemma CvP.of_abs_le {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {P : ∀ n, Measure (Ω n)}
-    {Y Z : ∀ n, Ω n → ℝ} (hZ : CvP P Z 0) (h : ∀ n ω, |Y n ω| ≤ Z n ω) : CvP P Y 0 :=
-  Rate.CvI.zero_of_abs_le Rate.rateClosed_probRate hZ h
-
 /-- A partial second derivative is bounded by the norm of the second Fréchet derivative. -/
 lemma abs_hess_le {f : (Fin B → ℝ) → ℝ} (c a : Fin B) (x : Fin B → ℝ) :
     |hess f c a x| ≤ ‖iteratedFDeriv ℝ 2 f x‖ := by
@@ -39,14 +35,6 @@ lemma measurable_rowS_joint {Ω : Type*} [MeasurableSpace Ω] {n : ℕ} {X : Ω 
 
 
 /-- Transfer a limit in probability along the second factor of a product with a probability law. -/
-lemma CvP.prod_snd {Ω₁ Ω₂ : ℕ → Type*} [∀ n, MeasurableSpace (Ω₁ n)] [∀ n, MeasurableSpace (Ω₂ n)]
-    {μ₁ : ∀ n, Measure (Ω₁ n)} [∀ n, IsProbabilityMeasure (μ₁ n)] {μ₂ : ∀ n, Measure (Ω₂ n)}
-    [∀ n, SFinite (μ₂ n)] {Y : ∀ n, Ω₂ n → ℝ} {c : ℝ} (h : CvP μ₂ Y c) :
-    CvP (fun n => (μ₁ n).prod (μ₂ n)) (fun n q => Y n q.2) c := by
-  refine CvP.transport (μ' := fun n => (μ₁ n).prod (μ₂ n)) (f := fun n q => q.2) (fun n => measurable_snd)
-    (fun n => ?_) h
-  exact (measurePreserving_snd (μ := μ₁ n) (ν := μ₂ n)).map_eq
-
 /-- The converse: an observable of the second factor converging under the product law converges under that factor. -/
 lemma CvP.of_prod_snd {Ω₁ Ω₂ : ℕ → Type*} [∀ n, MeasurableSpace (Ω₁ n)] [∀ n, MeasurableSpace (Ω₂ n)]
     {μ₁ : ∀ n, Measure (Ω₁ n)} [∀ n, IsProbabilityMeasure (μ₁ n)] {μ₂ : ∀ n, Measure (Ω₂ n)}
@@ -182,7 +170,7 @@ theorem block_step (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x| 
     have hZ : CvP P (fun n ω => K0 * C3 * ∑ j, ‖X n ω j‖ ^ 3) 0 := by
       have := (CvP.const (μ := P) (K0 * C3)).mul hcube
       simpa using this
-    refine CvP.of_abs_le hZ fun n ω => ?_
+    refine Rate.CvI.zero_of_abs_le Rate.rateClosed_probRate hZ fun n ω => ?_
     simp only [hE1, hE2]
     rw [← sub_div, ← Finset.sum_sub_distrib]
     refine abs_avg_le (by positivity) fun i => ?_
@@ -203,7 +191,7 @@ theorem block_step (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x| 
         simpa using this
       have := (CvP.const (μ := P) (C2 / 2)).mul hsum
       simpa using this
-    refine CvP.of_abs_le hZ fun n ω => ?_
+    refine Rate.CvI.zero_of_abs_le Rate.rateClosed_probRate hZ fun n ω => ?_
     simp only [hE2, hE3]
     rw [← sub_div, ← Finset.sum_sub_distrib]
     refine abs_avg_le (by positivity) fun i => ?_
@@ -216,7 +204,7 @@ theorem block_step (hμ : Std μ) (hmom : ∀ k : ℕ, Integrable (fun x => |x| 
     have := (t2.add t3).add t4
     rw [show (0 : ℝ) + 0 + 0 = 0 by norm_num] at this
     exact CvP.congr (fun n ω => by ring) this
-  have t6 := (CvP.prod_snd (μ₁ := fun n => blockLaw μ n) t5).add t1
+  have t6 := (CvP.prod_snd (ν := fun n => blockLaw μ n) t5).add t1
   have := t6.add (CvP.const (μ := fun n => (blockLaw μ n).prod (P n)) c)
   rw [show (0 : ℝ) + 0 + c = c by norm_num] at this
   exact CvP.congr (fun n q => by simp only [hE1]; ring) this

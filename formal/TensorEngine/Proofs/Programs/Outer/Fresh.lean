@@ -169,17 +169,7 @@ end Transfer
 
 section Fresh
 
-variable (P : ∀ n, Measure (Ω n))
-
-private lemma cvp_fst {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP P X c) :
-    CvP (fun n => (P n).prod (stdG (Fin n))) (fun n q => X n q.1) c :=
-  h.transport (fun _ => measurable_fst) fun n => (measurePreserving_fst (μ := P n) (ν := stdG (Fin n))).map_eq
-
-variable [∀ n, IsProbabilityMeasure (P n)]
-
-private lemma cvp_snd {Y : ∀ n, (Fin n → ℝ) → ℝ} {c : ℝ} (h : CvP (fun n => stdG (Fin n)) Y c) :
-    CvP (fun n => (P n).prod (stdG (Fin n))) (fun n q => Y n q.2) c :=
-  h.transport (fun _ => measurable_snd) fun n => (measurePreserving_snd (μ := P n) (ν := stdG (Fin n))).map_eq
+variable (P : ∀ n, Measure (Ω n)) [∀ n, IsProbabilityMeasure (P n)]
 
 /-- A unit-bounded linear form of standard normals is of smaller order than any root of n. -/
 private lemma proj_tail {n : ℕ} {c : Fin n → ℝ} (hc : ∑ i, c i ^ 2 ≤ 1) (hn : 0 < n) {ε : ℝ} (hε : 0 < ε)
@@ -308,7 +298,7 @@ theorem lawConv_snoc {Φ : (Fin j → ℝ) → Fin k → ℝ} (hΦ : CoordPL Φ)
             field_simp
       · rw [lintegral_add_right _ measurable_const, lintegral_indicator_one hE, lintegral_const, measure_univ,
           mul_one]
-  exact ((hT.add (cvp_fst P (hlaw _ _ _ hcA))).congr fun n q => by ring).congr_lim (by rw [zero_add, hlim])
+  exact ((hT.add (CvP.prod_fst (ν := fun n => stdG (Fin n)) (hlaw _ _ _ hcA))).congr fun n q => by ring).congr_lim (by rw [zero_add, hlim])
 
 include hb in
 /-- Fresh standard normals behind frozen rows obey the row law of large numbers at every pseudo-Lipschitz test. -/
@@ -332,15 +322,15 @@ theorem lawConv_fresh (Φ : (Fin j → ℝ) → Fin k → ℝ) (hΦ : CoordPL Φ
   simp only [Fin.init_snoc, Fin.snoc_last] at hideal
   refine hideal.transfer fun r => ?_
   have hq : Even (2 * r + 2) := ⟨r + 1, by ring⟩
-  have hγ := cvp_fst P ((hβ.sub (CvP.const β₀)).comp (fun x => x ^ (2 * r + 2)) (by fun_prop))
+  have hγ := CvP.prod_fst (ν := fun n => stdG (Fin n)) ((hβ.sub (CvP.const β₀)).comp (fun x => x ^ (2 * r + 2)) (by fun_prop))
   have hζ : CvP (fun n => stdG (Fin n)) (fun n y => (∑ i, (1 + |y i|) ^ (2 * r + 2)) / n)
       (∫ z, (1 + |z|) ^ (2 * r + 2) ∂gaussianReal 0 1) :=
     CvP.pi_mean (gaussianReal 0 1) (ψ := fun z => (1 + |z|) ^ (2 * r + 2))
       ((memLp_two_iff_integrable_sq (by fun_prop)).2 (by
         simpa only [← pow_mul] using Limits.integrable_one_add_abs_pow ((2 * r + 2) * 2) 1))
   have hZ := (CvP.const (μ := fun n => (P n).prod (stdG (Fin n))) ((4 : ℝ) ^ (2 * r + 2))).mul
-    ((cvp_fst P (cvp_even_moment hdrift hmom r)).add (((hγ.mul (cvp_snd P hζ))).add
-      ((cvp_fst P (hβ.comp (fun x => x ^ (2 * r + 2)) (by fun_prop))).mul (cvp_proj P hdm hdir r))))
+    ((CvP.prod_fst (ν := fun n => stdG (Fin n)) (cvp_even_moment hdrift hmom r)).add (((hγ.mul (CvP.prod_snd (ν := P) hζ))).add
+      ((CvP.prod_fst (ν := fun n => stdG (Fin n)) (hβ.comp (fun x => x ^ (2 * r + 2)) (by fun_prop))).mul (cvp_proj P hdm hdir r))))
   refine Rate.CvI.zero_of_abs_le Rate.rateClosed_probRate (hZ.congr_lim (by simp)) fun n q => ?_
   rw [abs_of_nonneg (by positivity)]
   have he : ∀ i, |dir n q.1 i| ≤ 1 := fun i => (sq_le_one_iff_abs_le_one _).1

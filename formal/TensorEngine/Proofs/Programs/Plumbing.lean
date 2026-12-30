@@ -190,6 +190,18 @@ lemma CvP.transport {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)] {μ' 
     CvP μ' (fun n ω => X n (f n ω)) c :=
   Rate.CvI.transport Rate.rateClosed_probRate hf hmap h
 
+/-- A limit of the first factor holds under a product law. -/
+lemma CvP.prod_fst {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)] {ν : ∀ n, Measure (Ω' n)}
+    [∀ n, IsProbabilityMeasure (ν n)] {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) :
+    CvP (fun n => (μ n).prod (ν n)) (fun n p => X n p.1) c :=
+  h.transport (fun _ => measurable_fst) fun n => by rw [Measure.map_fst_prod, measure_univ, one_smul]
+
+/-- A limit of the second factor holds under a product law. -/
+lemma CvP.prod_snd {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)] {ν : ∀ n, Measure (Ω' n)}
+    [∀ n, IsProbabilityMeasure (ν n)] [∀ n, SFinite (μ n)] {Y : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ Y c) :
+    CvP (fun n => (ν n).prod (μ n)) (fun n p => Y n p.2) c :=
+  h.transport (fun _ => measurable_snd) fun n => by rw [Measure.map_snd_prod, measure_univ, one_smul]
+
 /-- Continuous mapping in two variables. -/
 lemma CvP.comp₂ {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) (F : ℝ → ℝ → ℝ)
     (hF : ContinuousAt (fun p : ℝ × ℝ => F p.1 p.2) (a, b)) :

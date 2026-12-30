@@ -1,6 +1,5 @@
 /- Replacing the random variance of the new coordinate by its limit changes the history average of the
    conditional mean by the variance fluctuation times the average slope, up to a term vanishing in probability. -/
-import TensorEngine.Proofs.CLT.NetsorCLTCvP
 import TensorEngine.Proofs.CLT.NetsorCLTTaylor
 import TensorEngine.Proofs.CLT.VectorDelta
 
@@ -58,7 +57,9 @@ theorem variance_replacement_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (
         |(∑ i, slopeTest ψ q (G n ω i)) / n - d|)) atTop (fun _ : Ξ => (0 : ℝ)) μ ρ := by
     simpa only [mul_zero] using hU
   have hUc := cvp_iff_cvpDist.2 (cvpDist_of_tendstoInDistribution_const hU0)
-  refine cvp_zero_of_dom (half_pos hq) hvh hUc (fun n ω hω => ?_)
+  refine Rate.CvI.of_dom Rate.rateClosed_probRate (hvh _ (half_pos hq)) hUc.abs_sub fun n ω hω' => ?_
+  have hω := not_le.1 hω'
+  rw [sub_zero]
   set v := vh n ω with hv
   set E : Fin n → ℝ := fun i => scaleMean ψ (G n ω i) (Real.sqrt v) - scaleMean ψ (G n ω i) (Real.sqrt q) -
     slopeTest ψ q (G n ω i) * (v - q) with hE
