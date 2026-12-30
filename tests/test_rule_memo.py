@@ -2,6 +2,7 @@
 entry is replayed only where everything it read of the context is the same."""
 import dataclasses
 import functools
+import gc
 from dataclasses import dataclass, replace
 from fractions import Fraction as F
 from types import SimpleNamespace
@@ -9,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 import tensor_engine
-from tensor_engine import ADAM, DUAL, SGD, Graph, derive_for, provenance, rule_memo, solve
+from tensor_engine import ADAM, DUAL, SGD, Graph, collection, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import Optimizer
 from tensor_engine.assumptions import Propagation, Stated
 from tensor_engine.claims.core import (_USED, Claim, attributing, claim_reads, claims_used, log_claim_reads, read_under,
@@ -885,4 +886,35 @@ def test_a_scope_shares_entry_floors_and_sees_an_edit_between_readings():
         assert memo.table("entry floors")[out.producer] == first
         out.producer.attrs["fn"] = "tanh"
         assert entry_floor(out) is None and first is not None
+
+
+def test_a_derivation_runs_with_a_relaxed_collector_and_leaves_the_thresholds_as_found(monkeypatch):
+    """`derive_for` collects young garbage rarely while it runs (7-11 % of a derivation's CPU otherwise), whatever
+    its outcome, and leaves the interpreter's thresholds as it found them."""
+    seen = []
+
+    def probe(*args, **kwargs):
+        seen.append(gc.get_threshold())
+        raise RuntimeError("probe")
+
+    monkeypatch.setattr(solve, "derive_uncertified", probe)
+    before = gc.get_threshold()
+    with pytest.raises(RuntimeError, match="probe"):
+        derive_for(Graph(), ADAM)
+    assert seen == [tuple(map(max, before, collection.THRESHOLD))] and gc.get_threshold() == before
+
+
+def test_the_last_of_nested_relaxed_blocks_restores_the_thresholds_it_found():
+    """An inner block's exit leaves the outer's thresholds; a larger threshold the caller set is kept inside."""
+    before = gc.get_threshold()
+    gc.set_threshold(10 ** 7, 5, 5)
+    try:
+        found = gc.get_threshold()
+        with collection.relaxed():
+            with collection.relaxed():
+                inner = gc.get_threshold()
+            assert gc.get_threshold() == inner == tuple(map(max, found, collection.THRESHOLD))
+        assert gc.get_threshold() == found
+    finally:
+        gc.set_threshold(*before)
 

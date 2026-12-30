@@ -71,8 +71,8 @@ from typing import TYPE_CHECKING
 import highspy
 import numpy as np
 
-from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
-               index_maps, kernel_regularity, measurable, parts, provenance,
+from . import (absorption, backward_scale, certified, collection, coordinates, copies, crossover, entrywise_cones,
+               fixpoint, index_maps, kernel_regularity, measurable, parts, provenance,
                primitives, rule_memo, rules)
 from .core import UNAVAILABLE, available as core_available, sign_of_product
 from .crossover import BaseCount, Crossover, Rise
@@ -3998,7 +3998,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     from .provenance import memoized     # cycle: provenance imports solve
     # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
     # readings of it after (`onset.orders`' recurrence repeats its rule calls)
-    with claims_computed() as read, memoized(dict(init or {})), rule_memo.scope():
+    with claims_computed() as read, memoized(dict(init or {})), rule_memo.scope(), collection.relaxed():
         d = derive_uncertified(graph, optimizer, assumptions, init_independent_of, init)
         if d.exchanges:
             from .exchange import certify     # cycle: exchange re-derives through this module
