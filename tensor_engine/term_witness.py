@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import struct
+from copy import deepcopy
 from dataclasses import dataclass, replace
 
 import torch
@@ -187,9 +188,16 @@ def sizes(graph) -> dict[str, int]:
     return known
 
 
-def witnesses(graph, buffers=None) -> dict[str, Witness | str]:
-    """Each op with a valued term (by output name): its witness, or why it has none."""
-    model, inputs = executed(graph, sizes(graph), depth=1, buffers=buffers)
+def witnesses(graph, buffers=None) -> dict[int, Witness | str]:
+    """Each op with a valued term (by index): its witness, or why it has none. The graph runs as a copy with every dim
+    at its witness extent (`sizes`); an op whose term there is not its term in ``graph`` has none."""
+    try:
+        extents = sizes(graph)
+    except Unwitnessed as e:
+        return {i: str(e) for i, op in enumerate(graph.ops) if valued(op) is not None}
+    small = deepcopy(graph, {id(d): replace(d, base_size=extents[d.name]) for d in graph.dims.values()})
+    fixed = {name for op in small.ops for name in primitives.of(op).derived_extents(op, lambda d: extents[d.name])}
+    model, inputs = executed(small, {n: k for n, k in extents.items() if n not in fixed}, depth=1, buffers=buffers)
     gen = torch.Generator().manual_seed(SEED)
     with torch.no_grad():
         for key in model.params.keys():
@@ -199,14 +207,18 @@ def witnesses(graph, buffers=None) -> dict[str, Witness | str]:
     with torch.no_grad():
         model(None, inputs=inputs)
     tape, model.tape = model.tape, None
+    index = {id(op): i for i, op in enumerate(small.ops)}
     out = {}
     for op, layer, xs, _ in tape:
-        if op.output.name in out or valued(op) is None:
+        i = index[id(op)]
+        if i in out or (wire := valued(graph.ops[i])) is None:
             continue
         w = None if op.param is None else model.used_parameter(op, layer)
         ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
         try:
-            out[op.output.name] = _witness(op, xs, w, ctx, SEED + len(out))
+            if valued(op)[0] != wire[0]:
+                raise Unwitnessed("its term at the witness extents is not its term")
+            out[i] = _witness(op, xs, w, ctx, SEED + i)
         except (Unwitnessed, NotImplementedError, RuntimeError, ValueError) as e:
-            out[op.output.name] = str(e)
+            out[i] = str(e)
     return out
