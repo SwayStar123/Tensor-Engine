@@ -1014,7 +1014,7 @@ def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen, monkeypa
     if frozen:
         nd.onset(graph)
     else:
-        with pytest.raises(DerivationError, match="mul_1: .*step 1"):
+        with pytest.raises(DerivationError, match="mul_1: .*step 1.*noncancelling variation"):
             nd.onset(graph)
     assert all(onset.POS in s for s in signs["g"]) is frozen, (after.detach(), signs["g"])
     if frozen:
@@ -1024,7 +1024,7 @@ def test_onset_does_not_use_a_moved_gains_initial_sign(initial, frozen, monkeypa
         assert MOVED_VALUES in orders(d, SGD).stated
         assert on.moved["g"] is None and on.nonzero["mul_1"] == 1 and on.update["z.weight"] == 2
     else:
-        with pytest.raises(DerivationError, match="mul_1: .*step 1"):
+        with pytest.raises(DerivationError, match="mul_1: .*step 1.*noncancelling variation"):
             derive_for(graph, SGD)
 
     # The value reader certifies the gain's initial sign, not its magnitude: a*a is nonzero,
@@ -1091,7 +1091,7 @@ def test_a_gain_moved_before_its_first_live_gradient_changes_the_derivation(monk
         nd.onset(g)
     decay = Chain(Elementwise(), "adam", gradient_coupled_l2=True, coupled_decay=.1)
     opt = Assignment([(lambda p, geom: p.zero_init, ADAM, None), (lambda p, geom: True, decay, None)], "l2")
-    with pytest.raises(DerivationError, match="sum: .*step 1"):
+    with pytest.raises(DerivationError, match="sum: .*step 1.*joint support at mixed inputs"):
         derive_for(g, opt)
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.warns(CoreUnavailableWarning), rule_memo.scope(fresh=True):
@@ -1230,7 +1230,7 @@ def test_a_moved_read_keeps_its_condition_at_later_steps_and_through_draws(monke
         nd.onset(_delayed_input(True))
     drawn = nd.onset(_draw_on_motion(False))
     assert drawn.nonzero["R"] == 1 and DRAW_ON_MOTION in drawn.stated
-    with pytest.raises(DerivationError, match="R: .*step 1"):
+    with pytest.raises(DerivationError, match="R: .*step 1.*conditional support of a repeated draw"):
         nd.onset(_draw_on_motion(True))
     monkeypatch.setattr(core, "_LIB", None)
     for build in (_delayed_input, _draw_on_motion):
@@ -1292,7 +1292,7 @@ def _zero_to_mixed(cancel: bool) -> Graph:
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", d, encoding="dense"), d, "Z", zero_init=True)
-    a = g.gain(h, "gain", (d,))
+    a = g.gain(h, "scaled", (d,), param_name="gain")
     g.loss(a)
     if cancel:
         g.loss(g.add(a, g.scale(a, Mono(), "negative", base_factor=-1.), "q"))
@@ -1303,7 +1303,7 @@ def test_a_moved_gain_leaving_a_zero_input_needs_support_not_persistence(monkeyp
     from tensor_engine.onset import JOINT_MOTION, PERSISTENT_SUPPORT
     clean, fault = _zero_to_mixed(False), _zero_to_mixed(True)
     on = nd.onset(clean, stepping=("gain",))
-    assert on.nonzero["gain"] == 1 and on.possible_only
+    assert (on.nonzero["gain"], on.nonzero["scaled"]) == (0, 1) and on.possible_only
     assert JOINT_MOTION in on.stated and PERSISTENT_SUPPORT not in on.stated
     # q cancels identically, violating JOINT_MOTION. No candidate date is unconditional.
     cancelled = nd.onset(fault, stepping=("gain",))

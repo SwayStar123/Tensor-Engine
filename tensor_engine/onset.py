@@ -281,19 +281,21 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
             if stated is None:      # changed_alone only needs proven zeros; unknown means it may change
                 return None
             stated.update((MOVED_VALUES, JOINT_MOTION))
+        law = "joint support at mixed inputs" if mixed else "noncancelling variation at known inputs"
         if not mixed and _generic(graph, op, initial_zero):
             if not action:
                 return None
             if not op.param.tied and stated is not None:
                 stated.add(DRAW_ON_MOTION)
                 return _Unevaluated(frozenset({SOME, DEP}), True)
-            mixed = True      # a repeated draw can act on its own update
+            law = "conditional support of a repeated draw on moved operands"
+            mixed = True
         param = _param_signs(op, pz, changed)
         if not mixed and SOME in (signs := _op_signs(op, known, param)):
             return _Unevaluated(signs, action or changed)
         what = f"{op.kind} of {', '.join(t.name for t in op.inputs)}" + (
             f" and {op.param.name}, of unknown value" if DEP in param else "")
-        if _collected(error := _unevaluated(op.output.name, what, step), graph, initial):
+        if _collected(error := _unevaluated(op.output.name, what, step, law), graph, initial):
             return None if mixed else _Unevaluated(frozenset({SOME}))
         raise error
 
@@ -307,7 +309,7 @@ def _values(graph: Graph, initial: dict[str, bool], moved: Collection[str] = (),
             return x if x == ZERO_VALUE or isinstance(x, _Unevaluated) else _Unevaluated(_leaf(x))
         else:
             reason = "a stream of known residual outputs"
-        error = _unevaluated(start.output.name, reason, step)
+        error = _unevaluated(start.output.name, reason, step, "noncancellation across stream writes")
         if _collected(error, graph, initial):
             return _Unevaluated(frozenset({SOME}))
         raise error
@@ -569,11 +571,11 @@ def _collected(error: DerivationError, graph: Graph, pzero: dict[str, bool]) -> 
     return False
 
 
-def _unevaluated(name: str, what: str, step: int) -> DerivationError:
+def _unevaluated(name: str, what: str, step: int, law: str) -> DerivationError:
     if step:
-        return DerivationError(f"{name}: whether it is zero after step {step} is not derived ({what})")
+        return DerivationError(f"{name}: whether it is zero after step {step} is not derived ({what}); need {law}")
     return DerivationError(f"{name}: computed from constants at init ({what}) that the engine does not evaluate, so "
-                           "whether it is zero at init is not derived")
+                           f"whether it is zero at init is not derived; need {law}")
 
 
 def _zero_sources(graph: Graph, zero: frozenset[str]) -> dict[str, frozenset[str]]:
