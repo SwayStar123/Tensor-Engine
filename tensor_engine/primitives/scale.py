@@ -7,10 +7,10 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import bounds, pointwise, rows, term
-from ..defn.memo import dependent, term_for
+from ..defn.memo import dependent, table, term_for
 from .base import (ANY, NONNEGATIVE, POSITION, POSITIVE,
                    Dependence, Primitive, Sums,
-                   additive_shifts, broadcasts, loaded_table_tail, passes, rescaled)
+                   _upstream, additive_shifts, broadcasts, loaded_table_tail, passes, rescaled)
 from .offset import _constant, fixed_table
 
 
@@ -92,6 +92,9 @@ class Scale(Primitive):
             _, admitted = rows.broadcast((out,), support)
             if admitted:
                 shifts |= broadcasts(out)
+            elif not _plain_prefix(op):
+                raise DerivationError(f"{op.output.name}: need joint broadcast incidence for a varying table "
+                                      "composed with a non-plain input Jacobian")
         return [shifts] + [passes(out)] * (op.param is not None)
 
     def init_parity(self, op, xs, sweep):
@@ -123,6 +126,17 @@ class Scale(Primitive):
                                "joint law with the fixed table")
         f = model.factor(op)
         return exponent + f.exp, coef * abs(f.coef)
+
+
+def _plain_prefix(op):
+    """The multiplier alone cannot witness variation if another table may undo it upstream."""
+    from . import of
+    known = table("plain input Jacobian paths")
+    x, = op.inputs
+    for step in _upstream(x, known):
+        known[step] = (of(step).parameter_jacobian(step)
+                       and all(known.get(t.producer, True) for t in step.inputs))
+    return known.get(x.producer, True)
 
 
 @dependent

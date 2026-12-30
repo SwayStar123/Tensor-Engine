@@ -629,3 +629,15 @@ def test_table_broadcast_can_preserve_a_shared_shift_but_not_across_the_row():
     mul.producer.attrs["table_value"] = [[[1.]], [[2.]]]
     with pytest.raises(DerivationError, match="position incidence"):
         gradient_free(g)
+
+
+def test_a_product_of_varying_tables_can_restore_a_cancelled_bias():
+    from tensor_engine.onset import gradient_free
+    g, inputs, x = _repeated()
+    mul = g.scale(g.bias(inputs[0], "scalar", ()), Mono(), "table")
+    mul.producer.attrs["table_value"] = [[1., 2.]]
+    inverse = g.scale(mul, Mono(), "inverse")
+    inverse.producer.attrs["table_value"] = [[1., .5]]
+    g.loss(g.define(_row(x, (t.P, x.labels[-1])), (inverse,), "composed"))
+    with pytest.raises(DerivationError, match="joint broadcast incidence"):
+        gradient_free(g)
