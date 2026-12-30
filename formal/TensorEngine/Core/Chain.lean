@@ -89,21 +89,24 @@ def report (s : Solved) : List String :=
     (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j s.splits t)) ++
     stepLines s solve ++ Optim.bindLines s.cert
 
-/-- The certificate a block's checks run on: its forward master-theorem mask (`withLimit`), then its attained updates
-    and its optimizer bindings. -/
+/-- The certificate a block's checks run on: its forward master-theorem mask (`withLimit`), then its attained updates. -/
 def prepare (c : Cert) : Cert × Lift :=
   let w := Netsor.withLimit c
-  ({ w.1 with updated := attainedUpdates w.1, optim := Optim.bindings w.1 }, w.2)
+  ({ w.1 with updated := attainedUpdates w.1 }, w.2)
 
-/-- The certificate of `prepare`. -/
-def ready (c : Cert) : Cert := (prepare c).1
+/-- `c` with its optimizer bindings computed once (`Optim.bindings`, read through `Cert.optim`). -/
+def Cert.withOptim (c : Cert) : Cert := { c with optim := Optim.bindings c }
+
+/-- The certificate of `prepare`, with its optimizer bindings. -/
+def ready (c : Cert) : Cert := (prepare c).1.withOptim
 
 /-- One request for a derivation. Both directions separate consecutive solves with a `solve` line. -/
 def answer (text : String) (whatIf : List String := []) : Except String String := do
   if let some f := whatIf.find? fun f => f.isEmpty || refusedFamilies.contains f then
     throw s!"cert-whatif: no what-if accepts family '{f}'"
   let cs ← (text.splitOn "\nsolve\n").mapM fun block => do
-    pure (prepare { (← parse block) with whatIf })
+    let (c, lift) := prepare { (← parse block) with whatIf }
+    pure (c.withOptim, lift)
   return "\nsolve\n".intercalate ((chain cs).map fun s => "\n".intercalate (report s))
 
 /-- Per solve (separated as in `answer`), its `relaxedRows`: `<bound> <form> <why>` in the certificate's spelling. -/

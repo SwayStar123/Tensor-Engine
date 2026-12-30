@@ -290,7 +290,7 @@ def reason {α : Type} : Except String α → Option String
   | .ok _ => none
 
 /-- Each trained parameter with a transform descriptor, and why its descriptor (`xf`) and its step reading (`sx`) are
-    not bound (none: bound). `Chain.prepare` computes it once into `Cert.optim`. -/
+    not bound (none: bound). `Cert.withOptim` computes it once into `Cert.optim`. -/
 def bindings (c : Cert) : List (String × Option String × Option String) :=
   ((c.ops.filterMap fun g => if g.trainable then g.param else none).eraseDups.filter fun p => (descOf c p).isSome).map
     fun p => let xf := reason (bindingOf c p)
