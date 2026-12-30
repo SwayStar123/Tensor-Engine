@@ -274,7 +274,7 @@ def checkGroup (axis : String) (d : Tables) (g : GOp) (op : Op) : Except String 
   let r : Rat := if op == .readout then 1 else h
   if let some gauge := g.fields.lookup "adGauge" then
     let [_, _, divisor] := gauge.splitOn ":" | throw "malformed adGauge"
-    if (← rat divisor) != r then throw "inconsistent gauge divisor"
+    if parseRat divisor != some r then throw "inconsistent adGauge divisor"
   let coef := fun k e => d.coef (k,q) == some (some e)
   if a+m != -r || u != a-h || !coef "lr" (a-h) || !coef "eps" (-1-h-a) ||
       !coef "wd" (h-a) then throw "incompatible init, step, eps or decay powers"
@@ -366,50 +366,58 @@ structure Group where
   eps : Rat
 deriving Repr
 
+private def numbers (g : GOp) (field : String) : Except String (List Rat) := do
+  let some data := g.fields.lookup field | throw s!"missing {field}"
+  ((data.splitOn ":").mapM rat).mapError fun e => s!"{field}: {e}"
+
 private def groupOf (g : GOp) : Except String Group := do
-  let [a,b,e] := (str g.fields "adGroup").splitOn ":" | throw "missing adGroup"
-  return ⟨← rat a, ← rat b, ← rat e⟩
+  let [a,b,e] ← numbers g "adGroup" | throw "malformed adGroup"
+  return ⟨a,b,e⟩
 
 /-- Stored init, lr, eps, wd at n=1 and the change of coordinates (σ, μ, divisor).
     A gain starts in normalized coordinates already, not at a unit Gaussian draw. -/
 private def normalizedDecay (g : GOp) : Except String Rat := do
-  let [σ, μ, _] ← ((str g.fields "adGauge").splitOn ":").mapM rat | throw "missing adGauge"
-  let [start, lr, eps, wd] ← ((str g.fields "adBase").splitOn ":").mapM rat | throw "missing adBase"
-  let decay ← rat (str g.fields "adDecay")
+  let [σ, μ, _] ← numbers g "adGauge" | throw "malformed adGauge"
+  let [start, lr, eps, wd] ← numbers g "adBase" | throw "malformed adBase"
+  let [decay] ← numbers g "adDecay" | throw "malformed adDecay"
   let p ← groupOf g
   let init := str g.fields "adInit"
   let law := str g.fields "law"
   unless (law == "gaussian" && init == "normal" && σ == start) ||
-      (law == "const" && init == "const" && σ == 1 && μ == 1) do throw "unsupported trainer initialization"
+      (law == "const" && init == "const" && σ == 1 && μ == 1) do throw "adInit: unsupported trainer initialization"
   unless σ > 0 && p.scale == start * μ && p.lr * σ == lr && p.eps == eps * σ && decay == wd * σ do
     throw "inconsistent normalized group or decay"
   return decay
 
 def trajectory (c : Cert) : Except String Run := do
-  if str c.assume "gs" != "training" then throw "not the training gradient scale"
   if (c.graph.filter (fun l => (Protocol.tokens l).head? == some "assume")).length != 1 then
     throw "expected one assume line"
-  for field in ["adRun", "gs", "adSchedule", "adBatch", "adClip"] do
+  for field in ["adRun", "gs", "adSchedule", "adBatch", "adClip", "adSetup"] do
     unless (c.assume.filter (·.1 == field)).length == 1 do throw s!"missing or duplicate {field}"
+  if str c.assume "gs" != "training" then throw "gs: not the training gradient scale"
   let ["adam", a, b, t, s, x, y] := (str c.assume "adRun").splitOn ":" |
     throw "missing or unsupported bound adRun (Adam betas, horizon, sequence length and fixed input/target batch)"
   -- Check even the unsupported policies on their original lines, before reading any fixed examples.
   let mut unsupported : Array String := #[]
+  let mut runtimeFloor := false
   for g in c.ops do
-    for field in ["groups", "adDecay", "adStep", "adBetas", "adInit", "adReduction", "adBase", "adGauge", "adGroup"] do
+    for field in ["groups", "adDecay", "adStep", "adBetas", "adInit", "adReduction", "adBase",
+                  "adGauge", "adGroup", "adFloor"] do
       if (g.fields.filter (·.1 == field)).length > 1 then throw s!"duplicate {field}"
+    if str g.fields "adFloor" == "runtime" then runtimeFloor := true
     if g.loss && str g.fields "adReduction" != "sum:mean:mean" then
-      throw "expected token-mean CE reduction (features sum, positions mean, batch mean)"
+      throw "adReduction: expected token-mean CE reduction (features sum, positions mean, batch mean)"
     if g.param.isSome then
       let decay ← normalizedDecay g
       if decay != 0 && unsupported.isEmpty then unsupported := unsupported.push "AdamW decoupled weight decay"
       -- StepForm.adam: per-entry m / (sqrt(v) + eps); checkGroup also checks sx damping degree.
       unless (str g.fields "adStep").splitOn ":" == ["adam", "1", "1", "1", "0"] do
-        throw "expected plain bias-corrected Adam with outside-root eps and no coupled L2"
-      if str g.fields "adBetas" != a ++ ":" ++ b then throw "per-group Adam betas"
+        throw "adStep: expected plain bias-corrected Adam with outside-root eps and no coupled L2"
+      if str g.fields "adBetas" != a ++ ":" ++ b then throw "adBetas: per-group Adam betas"
   if str c.assume "adSchedule" != "-" then unsupported := unsupported.push "lr schedule/warmup"
   if str c.assume "adBatch" != "-" then unsupported := unsupported.push "changing batches"
   if str c.assume "adClip" != "-" then unsupported := unsupported.push "gradient clipping"
+  if runtimeFloor then unsupported := unsupported.push "adFloor: RMS execution/accumulation dtype and floor convention unbound"
   unless unsupported.isEmpty do throw ("unsupported " ++ ", ".intercalate unsupported.toList)
   let r : Run := ⟨← rat a, ← rat b, ← nat t, ← nat s, (← nats x).toArray, (← nats y).toArray⟩
   unless 0 ≤ r.b1 && r.b1 < 1 && 0 < r.b2 && r.b2 < 1 && r.steps > 0 &&
@@ -421,7 +429,6 @@ structure Layer extends Site where
   floor : Rat
 
 def bindSite (r : Run) (s : Site) : Except String Layer := do
-  if (s.g.fields.filter (·.1 == "adFloor")).length > 1 then throw "duplicate adFloor"
   if [Op.lookup,.linear,.readout].contains s.op then
     if str s.g.fields "tokenPowers" != "1" ||
         (str s.g.fields "tokenCount").toNat? != some r.ids.size then
@@ -439,8 +446,9 @@ def bindSite (r : Run) (s : Site) : Except String Layer := do
       t.term.nodes.any fun node => match node with
         | .co _ name _ => Term.Fn.ofName name == some .rsqrt
         | _ => false) then
-    floor ← rat (str s.g.fields "adFloor")
-    if floor ≤ 0 then throw "nonpositive or missing RMS floor"
+    let [eps] ← numbers s.g "adFloor" | throw "malformed adFloor"
+    if eps ≤ 0 then throw "adFloor: nonpositive RMS floor"
+    floor := eps
   return ⟨s, p, floor⟩
 
 /-- Strictly earlier producers only. This second check on the result, not a

@@ -45,7 +45,7 @@ def wire : String :=
     "op 5 kind=linear in=z out=y" ++ grow ++ param "W" "1/2" ++ dense h d "n2" "n1",
     "op 6 kind=linear in=y out=f vd=_;_;w:1;1 loss=1 seed=1 lossLaw=cross_entropy lossDim=2 adReduction=sum:mean:mean" ++
       param "R" "1" ++ dense d v "n1" "f2",
-    "axis w", "assume gs=training adRun=adam:9/10:19/20:3:2:0,1:1,0 adSchedule=- adBatch=- adClip=-",
+    "axis w", "assume gs=training adRun=adam:9/10:19/20:3:2:0,1:1,0 adSchedule=- adBatch=- adClip=- adSetup=-",
     "var 0 sigma E", "var 1 mu E", "var 2 sigma U", "var 3 mu U", "var 4 sigma V", "var 5 mu V",
     "var 6 sigma W", "var 7 mu W", "var 8 sigma R", "var 9 mu R",
     "point 0 0 -1/2 -1 -1/2 -1 -1/2 -1 -1 -1"] ++

@@ -34,7 +34,7 @@ from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .defn import normalise, reads, term
 from .defn.memo import term_for
-from .defn.scalar import guarded, machine_epsilon
+from .defn.scalar import guarded
 from .defn.structure import op_position_moves
 from .exponents import Mono, Var, is_envelope
 from .graph import Op, StorageOrder
@@ -42,7 +42,7 @@ from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import seed as objective_seed
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .param_geometry import is_lookup_input, sequence_uses
-from .primitives.base import PARAM, backward_cuts, default_eps, sign_symmetric_draw, unknown_value
+from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, opt, param_fields, token, untoken
@@ -319,10 +319,9 @@ def _trainer_fields(d, op, groups, enc):
     projection = normalise.parts(defn.out) if defn is not None else None
     if projection:
         *_, floor, clamp = projection
-        if not clamp:
-            value = default_eps(op) if floor.value is machine_epsilon else floor.value
-            if value is not None and not callable(value):
-                fields["adFloor"] = str(Fraction(value))
+        # A callback reads execution context. Neither the traced dtype nor storage fixes accumulation.
+        if not clamp and floor.value is not None:
+            fields["adFloor"] = "runtime" if callable(floor.value) else str(Fraction(floor.value))
     return fields
 
 
