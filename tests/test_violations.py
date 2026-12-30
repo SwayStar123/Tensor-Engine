@@ -109,11 +109,13 @@ def test_a_change_rule_violation_leaves_forward_scales_sound():
     violation = Violation("phi", "delta", "violated: input change of act phi must be O(1) (scale n)", n(width=1))
     d = evaluate(g, scales)
     assert "violated: W changes by O(1) per step (shared) (scale n)" in d.issues
+    backward = Violation("phi", "backward", "violated: input of act phi must be O(1) (scale n)", n(width=1))
     assert d.unsound == {
         **{("delta", name): (violation,) for name in ("phi", "head")},
-        # trained activations: the head reads phi's change, so the gradients behind phi and the head's row rest on it
-        **{("grad", name): (violation,) for name in ("tokens", "embed", "W", "phi")},
-        **{("param", name): (violation,) for name in ("embed", "W", "head")}}
+        # The head reads phi's change. Only the VJP through phi also needs its trained input bounded.
+        ("grad", "phi"): (violation,), ("param", "head"): (violation,),
+        **{("grad", name): (violation, backward) for name in ("tokens", "embed", "W")},
+        **{("param", name): (violation, backward) for name in ("embed", "W")}}
 
 
 def test_a_violation_is_unsound_only_along_the_rays_it_fails_on():

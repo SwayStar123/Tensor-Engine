@@ -2044,6 +2044,13 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     from .torch_optim import DEFAULT_EPS
 
     graph = model.graph
+    from .primitives import of
+    forward, failed = model.init_reading
+    missing = [op.output.name for op in graph.ops
+               if op.output.name not in (forward or {}) and of(op).conditional(op)]
+    if failed or missing:
+        why = [v.issue for v in failed] + [f"{name}: no forward reading" for name in missing]
+        raise FirstStepRefused("first-step constants: " + "; ".join(why))
     if graph.depth_tied:
         raise FirstStepRefused("first-step constants for depth-tied parameters require aggregation of shared-use "
                                "gradient laws, which is not implemented: none exists for a depth-tied graph")

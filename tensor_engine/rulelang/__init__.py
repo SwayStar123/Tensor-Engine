@@ -3,6 +3,7 @@ lists."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, ClassVar
 
 from ..assumptions import ACTIVATION_ALIGNMENT, Stated
@@ -520,6 +521,11 @@ class RuleSet:
     def __post_init__(self):
         if isinstance(self.backward, Each) and self.backward.first:
             raise ValueError(f"{self.name}: a backward Each reads every input, not from {self.backward.first}")
+
+    @cached_property
+    def conditional(self) -> bool:
+        """Whether the forward can emit a requirement, including one nested in a branch or binding."""
+        return any(isinstance(n, Require) or isinstance(n, Regime) and n.saturates for n in walk(self.forward))
 
     @property
     def exchangeable(self) -> bool:

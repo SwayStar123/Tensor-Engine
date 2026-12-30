@@ -33,3 +33,28 @@ def test_trained_vjp_requires_a_bounded_input_even_when_the_forward_was_bounded(
     for row in ("grad", "out.weight"), ("param", "out.weight"), ("param", "proj.weight"):
         assert any("input of act tanh must be O(1)" in v.issue and v.excess == Mono.of(width=1)
                    for v in trained.unsound[row])
+
+
+def test_a_step_reusing_forward_scales_checks_them_even_after_an_unchecked_memo_fill(monkeypatch):
+    from tensor_engine import Assumptions, Graph, core, rule_memo, solve
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("d"), encoding="dense")
+    y = graph.act(x, "tanh", "bounded")
+    op = y.producer
+    a = Assumptions()
+    monkeypatch.setattr(core, "_LIB", None)
+
+    def read(checking, scale):
+        ctx = solve._EvalContext(graph, a, {})
+        ctx.checking = checking
+        with ctx.rule(op, "delta"):
+            rule_memo.delta_terms(solve._delta_terms, op, [scale], {x: solve.NO_CHANGE}, None, None, ctx)
+        return ctx.violations
+
+    growing = Mono.of(width=1)
+    with rule_memo.scope():
+        assert not read(False, growing)
+        assert not read(True, Mono())
+        violation, = read(True, growing)
+        assert (violation.quantity, violation.tensor, violation.excess) == ("delta", "bounded", growing)

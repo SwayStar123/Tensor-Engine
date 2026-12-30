@@ -336,8 +336,8 @@ class ParamResult:
 
 @dataclass(frozen=True)
 class Violation:
-    """A failed requirement of the ``quantity`` row ("forward" or "delta") of ``tensor`` (an op's output, or a stream
-    for its O(1) check), on the rays where ``excess`` (the checked scale over its bound) grows; no bound is claimed past
+    """A failed requirement of a forward, delta or backward reading at ``tensor`` (an op's output, or a stream for its
+    O(1) check), on the rays where ``excess`` (the checked scale over its bound) grows; no bound is claimed past
     it. ``issue``: its text in `Derivation.issues`; ``rule``: the requirement is a rule's (`_EvalContext.rule`), else a
     tensor's, stream's or noise channel's O(1) check."""
     tensor: str
@@ -345,6 +345,18 @@ class Violation:
     issue: str
     excess: Mono
     rule: bool = True
+
+    def rows(self, graph: Graph):
+        """A VJP produces the input and parameter cotangents, not the incoming output cotangent."""
+        if self.quantity != "backward":
+            yield self.quantity, self.tensor
+        if self.quantity in ("forward", "backward") and self.rule:
+            op = graph.tensors[self.tensor].producer
+            if op.param is not None:
+                yield "param", op.param.name
+            if self.quantity == "backward":
+                for t in op.inputs:
+                    yield "grad", t.name
 
 
 @dataclass(frozen=True)
@@ -458,13 +470,13 @@ class Derivation(DesiderataReport):
     # weight zero at init (`unattained_paths`)
     unattained_cuts: frozenset[tuple[str, int]] = frozenset()
     issues: list[str] = field(default_factory=list)       # violated checks after solving
-    # (quantity, name) -> the violations of forward and change rules (`Violation.rule`) its exponent rests on
+    # (quantity, name) -> the violations of rule readings (`Violation.rule`) its exponent rests on
     # (`_unsound`); quantity: forward, delta, grad, param (an own component above its use's input, `_own_fractions`,
     # too)
     unsound: dict[tuple[str, str], tuple[Violation, ...]] = field(default_factory=dict)
     # every failed requirement attributed to a row: the rules' and the O(1) checks'. Unattributed, in `issues` only:
     # the unit-scale check (`_propagate`), primitives' `issues` and `issue` calls (rope's), `_across_issues`,
-    # `_buffer_issues` and gradient rules' checks
+    # `_buffer_issues`
     violations: tuple[Violation, ...] = ()
     # (quantity, name) -> the crossovers its exponent rests on (`_crossovers`: a closure that over-includes;
     # `crossover_reach` keeps the rows each one moves, with its direction); a gradient row's: the floored divisors'
@@ -841,6 +853,9 @@ class _Channels:
     emitted: dict[str, list]
     deviations: dict
 
+    def domain(self, op, xs, p, quantity):
+        """The LP imposes forward requirements in its forward rows; evaluation checks each concrete reading."""
+
     def emit(self, channel: Channel, term) -> None:
         self.emitted[channel].append(term)
 
@@ -930,6 +945,8 @@ def rule_forward(op: Op, xs: list, p, ctx, phase: str = "forward") -> list:
 
 def rule_delta(op: Op, xs: list, dxs: list, p, ctx) -> list:
     """`rules.delta` in ``ctx``'s channel, logged where ``ctx`` is an LP context and a `row_log` is live."""
+    if primitives.of(op).conditional(op):
+        ctx.domain(op, xs, p, "delta")
     log = _row_log.get()
     if log is None or not isinstance(ctx, _LPContext):
         return rules.delta(op, xs, dxs, p, ctx)
@@ -1603,7 +1620,7 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
     scratch.deviations = ctx.deviations
     uses = _param_uses(graph, _backward(graph, acts, scales, scratch, symmetry=symmetry, withheld=edges)[0], acts,
-                       scratch, seen)
+                       scales, scratch, seen)
     for op in indexed:
         uses.get(op.param.name, {}).pop(op.output.name, None)
     proven = {name: mono_max(by.values()) if by else None for name, by in uses.items()}
@@ -1683,7 +1700,7 @@ def _attained_by_order(graph: Graph, grad: dict, uses: dict, acts: dict, scales:
             except NoLimit:
                 return False
         return whole is None or (part is not None and mono_max([part, whole]) == mono_max([part]))
-    own = _param_uses(graph, attained, acts, scratch, seen, lower=Lowering(typing, paths.typed_uses))
+    own = _param_uses(graph, attained, acts, scales, scratch, seen, lower=Lowering(typing, paths.typed_uses))
     counted = cut - paths.typed_uses
     params = {name for name, by in uses.items()
               if not reaches(mono_max(v for u, v in own.get(name, {}).items() if u not in counted),
@@ -5709,7 +5726,7 @@ def _entered_violations(graph: Graph, d: Derivation, name: str) -> list[Violatio
     # a stream's O(1) change check is on the stream's name; `rests_on` keys its members
     reads |= {("delta", graph.stream_of(op.output).name) for op in graph.ops
               if _in_stream(op) and ("delta", op.output.name) in reads}
-    return [v for v in d.violations if (v.quantity, v.tensor) in reads]
+    return [v for v in d.violations if any(row in reads for row in v.rows(graph))]
 
 
 def _use_factor(op: Op, factors: dict[str, Mono]) -> Mono:
@@ -7788,6 +7805,23 @@ class _EvalContext(_Channels):
         self.row_regimes: dict[tuple[str, str], tuple] = {}     # (quantity, output) -> those its rule's readings log
         # by `reading`, the requirements its rule applied and met where checked (a failed one is a violation)
         self.required: dict[tuple[str, str], set[str]] = {}
+        self.domains: dict[tuple, Assumptions] = {}
+
+    def domain(self, op, xs, p, quantity):
+        """Re-read the forward effects at a consumer's operands. The value isn't a term of that consumer."""
+        if not self.checking:
+            return
+        key = (op, quantity, exact_key(xs), rule_memo.param_key(p), id(self.assumptions),
+               self.deviation_axis, self.tied)
+        if key in self.domains:
+            return
+        outer, self.reading = self.reading, (op.output.name, quantity)
+        try:
+            with unlogged(), unrecorded(), shifted(None):
+                rules.forward(op, xs, p, self)
+            self.domains[key] = self.assumptions
+        finally:
+            self.reading = outer
 
     def require_le(self, expr: Mono, bound: Mono, why: str, at: tuple[str, str] | None = None) -> None:
         """``at``: the (tensor, quantity) row a check outside a rule (`reading`) is on."""
@@ -7795,9 +7829,11 @@ class _EvalContext(_Channels):
             self.required.setdefault(self.reading, set()).add(why)
         if self.checking and not expr.le(bound):
             issue = f"violated: {why} (scale {expr})"
-            self.issues.append(issue)
+            self.issue(issue)
             if (row := self.reading or at) is not None:
-                self.violations.append(Violation(*row, issue, expr - bound, self.reading is not None))
+                failed = Violation(*row, issue, expr - bound, self.reading is not None)
+                if failed not in self.violations and replace(failed, quantity="forward") not in self.violations:
+                    self.violations.append(failed)
 
     @contextmanager
     def rule(self, op: Op, quantity: str, kept_as: str | None = None):
@@ -8023,7 +8059,7 @@ def under_read(d: Derivation, shares: Propagation) -> dict[str, Verdict]:
     resting = rests_on(d.graph, {("delta", use): (use,) for use in above}, d.assumptions)
     out = {}
     for use, (share, per_axis) in above.items():
-        failed = [v for v in d.violations if use in resting.get((v.quantity, v.tensor), ())]
+        failed = [v for v in d.violations if any(use in resting.get(row, ()) for row in v.rows(d.graph))]
         owners = share_owners(d.graph, use)
         with message():
             head = f"built share of {use}: {share}, above its per-axis product {per_axis} on some ray"
@@ -8801,7 +8837,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     geometry = param_geometry(graph)
     seen = read_states(graph, DepthScales(assumptions, {t.name: v for t, v in fwd.items()}, _changes(change), scales,
                                           factors, write_means, buffered_means))
-    uses = _param_uses(graph, grad, acts, ctx, seen)
+    uses = _param_uses(graph, grad, acts, scales, ctx, seen)
     from .onset import gradient_free, loss_ignored, loss_read, loss_upstream, untrained     # cycle: onset imports solve
     null = set() if symmetry is None else set(graph.params) - set(uses)
     # a reached parameter's uses zero at the copies' symmetric point: at the training scale the symmetry is the trained
@@ -8813,7 +8849,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         and op.output.name in loss_upstream(graph)} - loss_ignored(graph)
     broken: set[str] = set()
     if null or missing:
-        found = _param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, ctx, seen)
+        found = _param_uses(graph, _backward(graph, acts, scales, ctx)[0], acts, scales, ctx, seen)
         # zero at the copies' symmetric point only: the rule is the reading with the copies broken
         uses.update({name: by for name, by in found.items() if name in null})
         broken = {use for by in found.values() for use in by} & missing     # the parameter's gradient stays the same
@@ -8941,8 +8977,9 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         symmetry = _copy_symmetry(graph, ctx, at_fwd, scales, a)
         floor = {t: g for t, g in grad.items() if t.name not in names}
         at_grad, _ = _backward(graph, acts, scales, ctx, symmetry=symmetry, at=streams, floor=floor)
-        out.issues.extend(f"at the earliest layer of {block.stream.name}: {issue}" for issue in ctx.issues)
+        prefix = f"at the earliest layer of {block.stream.name}: "
         if ctx.unsettled:
+            out.issues.extend(prefix + issue for issue in ctx.issues)
             out.unsettle(f"at the earliest layer of {block.stream.name}: not settled, no reading taken: "
                          + "; ".join(ctx.unsettled))
             continue
@@ -8951,7 +8988,9 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
         inside = {id(op) for op in graph.ops if op.output.name in names}
         at_seen = {key: v for key, v in seen.items() if key[0] not in inside} | {
             key: v for key, v in read_states(graph, at_scales).items() if key[0] in inside}
-        uses = _param_uses(graph, at_grad, acts, ctx, at_seen, own)
+        uses = _param_uses(graph, at_grad, acts, scales, ctx, at_seen, own)
+        out.issues.extend(prefix + issue for issue in ctx.issues)
+        out.violations.extend(replace(v, issue=prefix + v.issue) for v in ctx.violations if v.rule)
         grads.update({t.name: g for t, g in at_grad.items() if t.name in names})
         for name, by in uses.items():
             (params if name in layered else combined).setdefault(name, []).append(mono_max(by.values()))
@@ -8971,6 +9010,7 @@ def _read_earliest(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     grads, params, combined, evaluated = earliest_layer(graph, scales, assumptions, factors, fwd, change, grad, solved,
                                                         seen, forward_at, ctx)
     ctx.issues.extend(evaluated.issues)
+    ctx.violations.extend(v for v in evaluated.violations if v not in ctx.violations)
     tensor_layers = {}
     for t in grad:
         if (g := grads.get(t.name)) is None or grad[t] is not None and g.le(grad[t]) and grad[t].le(g):
@@ -9030,8 +9070,8 @@ class Lowering(NamedTuple):
     sites: frozenset
 
 
-def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: dict, names: set[str] | None = None,
-                lower: Lowering | None = None) -> dict:
+def _param_uses(graph: Graph, grad: dict, acts: dict, scales: dict, ctx: _EvalContext, seen: dict,
+                names: set[str] | None = None, lower: Lowering | None = None) -> dict:
     """By parameter, the gradient entry scale each of its uses a gradient reaches contributes (by the use's output name;
     a shared parameter sums its uses), for ``names`` (default: all). ``seen``: `read_states`. A use in ``lower`` at its
     witnessed activation (none if none is)."""
@@ -9044,6 +9084,8 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: d
         g = grad[op.output]
         if g is not None:
             xs = [seen.get((id(op), i), acts[t]) for i, t in enumerate(op.inputs)]
+            if primitives.of(op).conditional(op):
+                ctx.domain(op, xs, scales[op.param.name], "backward")
 
             def run(op=op, xs=xs):
                 return {0: [rules.param_activation(op, xs, ctx.assumptions, ctx.factor(op) if op.has_factor else ONE)]}
@@ -9062,10 +9104,10 @@ def _param_uses(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: d
     return uses
 
 
-def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: dict) -> dict[str, Mono]:
+def _param_grads(graph: Graph, grad: dict, acts: dict, scales: dict, ctx: _EvalContext, seen: dict) -> dict[str, Mono]:
     """Each parameter's gradient entry scale (the largest of its uses'). A parameter none of whose uses gets a gradient
     is absent."""
-    uses = _param_uses(graph, grad, acts, ctx, seen)
+    uses = _param_uses(graph, grad, acts, scales, ctx, seen)
     return {name: mono_max(values.values()) for name, values in uses.items()}
 
 
@@ -9098,15 +9140,15 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     grad, _ = _backward(d.graph, acts, scales, ctx)
     seen = read_states(d.graph, DepthScales(a, {t.name: v for t, v in fwd.items()}, _changes(change), scales,
                                             d.evaluated_factors, *_mean_scales(d.graph, fwd, scales, ctx)))
-    param_grads = _param_grads(d.graph, grad, acts, ctx, seen)
+    param_grads = _param_grads(d.graph, grad, acts, scales, ctx, seen)
     if ctx.issues:
         raise _refused(ctx, ctx.issues)
     read = {}
     if layers:          # a step whose earliest layer gives no reading has no smallest reading: refused
         read, _, missing = _read_earliest(d.graph, scales if earliest is None else earliest, a, d.evaluated_factors,
                                           fwd, change, ctx.stream_gradients, seen, ctx, grad, param_grads, forward_at)
-        if missing:
-            raise _refused(ctx, missing)
+        if missing or ctx.issues:
+            raise _refused(ctx, [*missing, *ctx.issues])
     return ({t.name: mono_max(v for v in change[t].values() if v is not None) for t in d.graph.tensors.values()},
             {t.name: v for t, v in grad.items()}, param_grads, read)
 
@@ -9862,7 +9904,8 @@ def _unsound(graph: Graph, violations: list[Violation], assumptions: Assumptions
     """By (quantity, name) the violations an exponent rests on (`rests_on`)."""
     own: dict[tuple[str, str], tuple] = {}
     for v in violations:
-        own[v.quantity, v.tensor] = _union(own.get((v.quantity, v.tensor), ()), (v,))
+        for row in v.rows(graph):
+            own[row] = _union(own.get(row, ()), (v,))
     return rests_on(graph, own, assumptions)
 
 
@@ -11104,6 +11147,9 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
 
         free = _falling(lambda xs, run=run: run([xs])[0], xs, free)
         corners = _corners(xs, free)
+        if primitives.of(op).conditional(op):
+            for corner in corners:
+                ctx.domain(op, corner, p, "backward")
         gxs, cxs = run(corners)
         if free:
             _boxed(ctx, op, [t.name for t in op.inputs], stream_of.get(op), free, gxs,

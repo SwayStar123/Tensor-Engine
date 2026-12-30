@@ -530,6 +530,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rule.ray_limits = d.ray_limits
         rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
         rule.contract = (d.contract or {}).get(name)
+        if rule.lr is not None:
+            rule.refused += tuple(v.issue for v in d.unsound.get(("param", name), ()))
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
             if name not in rules:

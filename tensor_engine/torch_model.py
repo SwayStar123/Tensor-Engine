@@ -547,7 +547,8 @@ class GraphModel(torch.nn.Module):
         """How tensor ``name``'s init RMS grows under the model's rules (None without a derivation, or where the rules
         fail a forward requirement: no scale is then read). A zero-init parameter is read at its grown part, an upper
         bound: safe where a larger scale gates (logits); `init_growth` where it would drop a flag (sum parts)."""
-        return None if self._init_forward is None else self._init_forward[name]
+        forward, failed = self.init_reading
+        return None if forward is None or failed else forward[name]
 
     def init_growth(self, name: str) -> Mono | None:
         """`forward_scale` where no zero-init parameter lies upstream (None there: the forward rules read its grown
@@ -566,10 +567,10 @@ class GraphModel(torch.nn.Module):
         return frozenset(reads)
 
     @cached_property
-    def _init_forward(self) -> dict[str, Mono] | None:
+    def init_reading(self) -> tuple:
         """Every tensor's init scale under the rules: `solve.forward_scales` at sigma = init std x multiplier."""
         if self.derivation is None:
-            return None
+            return None, ()
         d = self.derivation
         scales = {}
         for name, s in d.scales.items():
@@ -577,8 +578,7 @@ class GraphModel(torch.nn.Module):
             if rule is not None:
                 s = replace(s, sigma=None if rule.init_std is None else rule.init_std + rule.multiplier)
             scales[name] = s
-        found, violations = forward_scales(d, scales, d.assumptions)
-        return None if violations else found
+        return forward_scales(d, scales, d.assumptions)
 
     def numeric_constant(self, op: Op, attribute: str) -> float:
         """An executed numeric attribute at this shape, relative to its value in the base graph, rounded once

@@ -190,6 +190,10 @@ class _View:
     def sound(self, x):
         return self._read("sound", x)
 
+    def domain(self, op, xs, p, quantity):
+        # Even an unchecked probe must leave the obligation for a checked replay.
+        self._effect("domain", op, xs, p, quantity)
+
     def require_le(self, expr, bound, why: str) -> None:
         self._effect("require_le", expr, bound, why)
 

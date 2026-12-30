@@ -1033,6 +1033,9 @@ class Primitive:
         ops with a parameter define it."""
         return semantics.param_activation(self._rules(op), op, xs, a, factor)
 
+    def conditional(self, op: Op) -> bool:
+        return self._rules(op).conditional
+
     def _rules(self, op):
         declared = self.rule_set
         if declared is None:
