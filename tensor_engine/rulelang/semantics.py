@@ -534,6 +534,13 @@ def quantity(e: Expr, op, xs=()):
     return _one(evaluate(e, _op_env(op, xs)), "quantity")
 
 
+def bound_term(e: Expr, **values):
+    """The one term of an expression outside any op, each name bound to one term (`calculus.STEP_RULES`)."""
+    env = _op_env(None)
+    env.bound = {name: [value] for name, value in values.items()}
+    return _one(evaluate(e, env), "bound term")
+
+
 def condition(c: Cond, op) -> bool:
     """Whether a condition of the op alone holds, outside any rule."""
     return holds(c, _op_env(op))

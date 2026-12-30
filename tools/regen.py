@@ -41,7 +41,7 @@ FROZEN = {"derivation golden", "demos predictions", "seed designs"}
 TWO_STEP = "formal/TensorEngine/Proofs/LearningRateTransfer/Instance/TwoStep"
 # what each generator a check marks writes (git pathspecs): a train commits these and nothing else
 OUTPUTS = {
-    "rulelang": ["formal/TensorEngine/Rules/Gen.lean"],
+    "rulelang": ["formal/TensorEngine/Rules/Gen.lean", "formal/TensorEngine/Rules/StepRules.lean"],
     "rulecheck claims": ["formal/TensorEngine/Rules/Claims"],
     "claims": ["formal/TensorEngine/Generated", "formal/TensorEngine/Axioms", "formal/TensorEngine.lean"],
     "claim credit": ["tensor_engine/claims/credit.py"],

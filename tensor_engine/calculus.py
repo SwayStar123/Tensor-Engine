@@ -39,7 +39,7 @@ from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE, CONDITIONA
                           Structure)
 
 
-from . import certified, core
+from . import certified, core, rulelang as rl
 from ._scalar import full_rank_rms_width
 from .capture import Law
 from .checks import Passed
@@ -53,8 +53,7 @@ from .claims import (ADAM_DAMPING, ADAM_FIRST_STEP_PAIRING, ADAM_SDE_CENTRING, A
                      ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, SHAMPOO_STEP_BOUND, FLAT_SINGULAR_VALUE,
                      GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, POWER_DIRECTION_BOUND,
-                     ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE, STEP_BOUND, ENTRY_FROBENIUS,
-                     WEIGHT_DECAY_EQUILIBRIUM)
+                     ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE, STEP_BOUND, ENTRY_FROBENIUS)
 from .claims.core import BetaHypothesis, Claim, claims_used
 from .damped import consumed, reused
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
@@ -74,6 +73,14 @@ from .working_precision import working_dtype
 if TYPE_CHECKING:
     from .solve import ParamResult
     from .step_constants import StepResponse
+
+
+# The optimizer step rules, run here and generated into `Rules/StepRules.lean` (`rulelang.lean.render_step`), which
+# the certificate checker re-derives the step coefficients with (`Rules/Step.lean`).
+STEP_LR = rl.Sub(rl.Ref("update"), rl.Ref("entry"))          # `Optimizer.lr`: the stored update less the step's entry
+DECAY = rl.claim("WEIGHT_DECAY_EQUILIBRIUM", ratio=rl.Ref("ratio"), lr=rl.Ref("lr"))    # `Optimizer.weight_decay`
+UPDATE_DECAY = rl.Let("ratio", rl.Unit(), DECAY)              # at the update radius: ratio 1
+STEP_RULES = {"lr": STEP_LR, "weightDecay": UPDATE_DECAY}     # Lean name -> rule
 
 
 class Optimizer:
@@ -296,9 +303,10 @@ class Optimizer:
     def lr(self, r: ParamResult, alpha: Mono) -> Mono:
         """lr = stored update - `step_entry` at the gradient the step is sized by (`step_gradient`), so that no step is
         larger than the update the rules ask for."""
+        from .rulelang.semantics import bound_term
         from .sde import Undetermined
         step = self.step_entry(r, alpha, self.step_gradient(r))
-        return step if isinstance(step, Undetermined) else (r.mu - alpha) - step
+        return step if isinstance(step, Undetermined) else bound_term(STEP_LR, update=r.mu - alpha, entry=step)
 
     def eps(self, r: ParamResult, alpha: Mono) -> Mono | None:
         return None
@@ -324,14 +332,15 @@ class Optimizer:
         step is below its stored weight, `decay_reading` picks its reading). "init" holds the random-walk radius
         under incoherent steps; ratio is capped at 1, as a zero-init weight has no init radius and no decay holds a
         radius below the step (the claim's (a), (d))."""
+        from .rulelang.semantics import bound_term
         from .sde import Undetermined
         if isinstance(lr, Undetermined):       # (a weight-relative step without a weight scale, `Chain.lr`)
             return lr
-        radius = DecayRadius(radius).value
         # the radius is the step's own scale (ratio 1) unless the init reading has an init at or above it to hold
         # ratio 1 is r*^2 = step^2 / (1 - a^2) at its limit a -> 0: the largest step / radius any decay holds
-        ratio = (r.mu - r.sigma).min(ONE) if radius == "init" and r.sigma is not None else ONE
-        return WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=ratio, lr=lr)[0]
+        if DecayRadius(radius).value == "init" and r.sigma is not None:
+            return bound_term(DECAY, ratio=(r.mu - r.sigma).min(ONE), lr=lr)
+        return bound_term(UPDATE_DECAY, lr=lr)
 
 
 H = Mono.of(batch=1, tokens=-1)     # the horizon B/D: a scaling moment clock's exponent

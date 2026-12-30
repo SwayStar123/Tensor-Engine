@@ -15,9 +15,9 @@ from tensor_engine.claims import Claim
 
 RULES = Path(__file__).resolve().parent.parent / "formal" / "TensorEngine" / "Rules"
 TARGET = RULES / "Claims"
-# The rule model's modules (`Gen`: the generated rule sets; `Step`: the optimizer step rules).
+# The rule model's modules (`Gen`, `StepRules`: the generated rule sets and step rules; `Step` runs the latter).
 MODEL_MODULES = ("Op", "Parse", "Gains", "Read", "Lang", "Gen", "Forward", "Delta", "Backward", "ParamActivation",
-                 "Model", "Step")
+                 "Model", "StepRules", "Step")
 
 
 def model_source() -> str:

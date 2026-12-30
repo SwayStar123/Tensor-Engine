@@ -206,10 +206,10 @@ readings'; a reading-carried or what-if-accepted claim is exempt, as for rows). 
 a bounded copy sum, a manifold, count-reading, weight-relative or non-entrywise step, a step sized at the peak
 gradient, an eps sized at an onset step's reading) and `unstated coefficient` are open: a limitation, never a refutation or a
 value. Trusted beside the boundary above: the `sx` line's damped claim, power and flags (its entry claim is checked
-against `xf`), the op lines' `seed` (the objective's), and that the generated rules are the engine's rows. Debt:
-`Rules/Step.lean` is hand-written over the generated claims, a second source of `calculus.Optimizer`'s lr, eps and
-weight decay; it omits `step_gradient`'s peak and `eps_gradient` (hence the two flags; the core rebuilds the latter's two
-gradient scales, not its onset steps).
+against `xf`), the op lines' `seed` (the objective's), and that the generated rules are the engine's rows.
+`Rules/Step.lean` runs the step rules `calculus.Optimizer` runs (`calculus.STEP_RULES`, generated into
+`Rules/StepRules.lean`) on the generated claims; it omits `step_gradient`'s peak and `eps_gradient` (hence the two
+flags; the core rebuilds the latter's two gradient scales, not its onset steps).
 
 The variable list (`Derived.vars`) is conservative support, not an exact read trace. Shared lead roots can add an
 ancestor's update variable even if its forward forms do not use it. `readVars` excludes exact minima; the checker

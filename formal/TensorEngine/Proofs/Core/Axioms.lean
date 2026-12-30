@@ -1115,6 +1115,8 @@ namespace TensorEngine.Core.Cert
 #print axioms fieldsOf_otherScale_gs
 #print axioms otherGrad_seeds
 #print axioms epsOf_sized
+#print axioms step_lr_eq
+#print axioms step_weightDecay_eq
 
 end TensorEngine.Core.Cert
 
