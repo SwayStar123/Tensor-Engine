@@ -80,7 +80,17 @@ def _record(event: str, args: tuple) -> None:
             return
     elif event not in ("ctypes.dlopen", "subprocess.Popen", "os.exec", "os.posix_spawn"):
         return
-    path = os.path.abspath(path)
+    # abspath normalizes ".." lexically, before symlinks are traversed. Credit the actual
+    # filesystem target and refuse to certify a route whose parents could change its meaning.
+    raw = os.fspath(path)
+    path = os.path.abspath(raw)
+    if os.pardir in raw.split(os.sep):
+        target = os.path.realpath(raw)
+        if any(p == root or p.startswith(root + os.sep) for p in (path, target)
+               for root in filter(None, (_root, str(REPO)))):
+            _complete = False
+            sys.audit("tests.read_stamp.uncertain")
+            _files.add(target)
     _files.add(path)
     if _root and (path == _root or path.startswith(_root + os.sep)):
         try:

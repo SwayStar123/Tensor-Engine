@@ -533,6 +533,22 @@ def conflict(tmp_path, monkeypatch):
     assert shared(File(data.path)) == "a"
 
 
+class Payload(list):
+    @functools.cached_property
+    def text(self):
+        return self[0].read_text()
+
+
+class Parent(File):
+    @functools.cached_property
+    def child(self):
+        return File(self.path)
+
+
+def child_text(data):
+    return data.child.text
+
+
 class Slotted(File):
     __slots__ = ("path",)
 
@@ -562,6 +578,9 @@ def moved_owner(tmp_path, monkeypatch):
         for path in (first, second):
             slotted = Slotted(path)
             assert slotted.text == shared(slotted) == path.read_text()
+        for path in (first, second, first):
+            payload = Payload([path])
+            assert payload.text == shared(payload) == path.read_text()
         assert not list(tmp_path.rglob("*.pkl"))
         assert shared(File(second)) == "second"
         assert list(tmp_path.rglob("*.pkl"))
@@ -575,6 +594,14 @@ def moved_owner(tmp_path, monkeypatch):
         other = derive_cache.wrap(again)
         assert other(nested) == "first"
         assert other(Nested(second)) == "second"
+
+        parent = Parent(second)
+        parent.child.path = first
+        assert parent.child.text == "first"
+        parent.child.path = second
+        indirect = derive_cache.wrap(child_text)
+        assert indirect(parent) == "first"
+        assert indirect(Parent(second)) == "second"
 
 
 @pytest.fixture(scope="module")
@@ -623,3 +650,18 @@ def build_child_errors(tmp_path, monkeypatch):
             link.unlink()
             with pytest.raises(RuntimeError, match="FileNotFoundError"):
                 through_link()
+
+            parent = path.with_name("sub")
+            (parent / "deeper").mkdir(parents=True)
+            link.symlink_to(parent / "deeper")
+            path.with_name("input").write_text("lexical")
+            (parent / "input").write_text("actual")
+            route = link / ".." / "input"
+            shared = derive_cache.wrap(read)
+
+            def built():
+                return bytes(disk_cache.payload("route", "nested_builder:read", (str(route),), {"PYTHONPATH": folder}))
+
+            assert shared(route) == "actual" and built() == b"actual"
+            (parent / "input").write_text("edited target")
+            assert shared(route) == "edited target" and built() == b"edited target"

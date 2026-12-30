@@ -42,7 +42,7 @@ from pathlib import Path
 import coverage
 import pytest
 
-from tests import derive_cache, disk_cache, read_stamp, schedule
+from tests import cached, derive_cache, disk_cache, read_stamp, schedule
 
 DIR = Path(os.environ["TE_COVERAGE_MAP"]) if "TE_COVERAGE_MAP" in os.environ else None
 OWN = ("tensor_engine", "tests", "tools", "experiments")
@@ -178,6 +178,12 @@ class _Tee(set):
 
 
 def _children(event, args) -> None:
+    if event == "tests.read_stamp.uncertain":
+        record = _stack[-1].record if _stack else _prefix
+        record.complete = False
+        if _loading:
+            _loading[1].complete = False
+        return
     if event in ("tests.disk_cache.failed", "tests.disk_cache.unstable"):
         record = _stack[-1].record if _stack else _prefix
         record.stable = False
@@ -477,17 +483,17 @@ def active():
             and coverage.Coverage.current() is _stack[-1].session)
 
 
-def _fingerprint(value):
+def _fingerprint(value, checked=None):
     """A property is a memo of the owner state it actually observed, not any later state."""
     # A legitimate nested property fill (e.g. Expression.grades) is not a change to the value.
-    blob = derive_cache.encode_plain(value, verify=False)
+    blob = derive_cache.encode_plain(value, checked=checked)
     return hashlib.sha256(blob).digest() if blob is not None else None
 
 
-def _state(obj):
-    if any(getattr(c, "__slots__", ()) for c in type(obj).__mro__):
+def _state(obj, checked=None):
+    if not cached._plain(type(obj)):
         return None
-    return _fingerprint({k: v for k, v in vars(obj).items() if k not in derive_cache.memos(type(obj))})
+    return _fingerprint({k: v for k, v in vars(obj).items() if k not in derive_cache.memos(type(obj))}, checked)
 
 
 def memoized(obj, name):
@@ -620,17 +626,21 @@ def valid(record):
     return active() and isinstance(record, _Record) and bool(record.lines) and _holds(record)
 
 
-def _unchanged(obj, name):
+def _unchanged(obj, name, checked=None):
     _, _, _, state, value = _property_fills[id(obj), name]
-    return (state is not None and value is not None and _state(obj) == state
-            and _fingerprint(vars(obj)[name]) == value)
+    return (state is not None and value is not None and _state(obj, checked) == state
+            and _fingerprint(vars(obj)[name], checked) == value)
 
 
 def keyable(obj, name, checked):
     """The retained value must still be the result of reading the same inputs as a cold caller."""
-    if not memoized(obj, name) or not _unchanged(obj, name):
+    slot = id(obj), name
+    if slot in checked:
+        return True
+    checked.add(slot)     # recurse through the owner's fields and through returned values, once per memo
+    if not memoized(obj, name) or not _unchanged(obj, name, checked):
         return False
-    record = _property_fills[id(obj), name][2]
+    record = _property_fills[slot][2]
     if id(record) not in checked:
         if _stack and record is _stack[-1].record:
             _pause(_stack[-1])     # account for hits made since this bucket opened
