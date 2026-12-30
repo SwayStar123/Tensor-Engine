@@ -96,7 +96,7 @@ def registry_paths(out):
     return ports, paths
 
 
-def _frontier(out, split):
+def cuts(out):
     """The unique tensor frontier of each Co, stopping at a mixed node. None denotes a closed scalar."""
     source, boundaries = {}, set()
     for x in term.walk(out):
@@ -106,21 +106,12 @@ def _frontier(out, split):
             leaves = {source[a] for a in x.args if source[a] is not None}
             # A registry-only partial is an instruction boundary, not a
             # chart slope. Closed nodes still need exact quadrature programs.
-            if (split and leaves and x.fn.partition("@")[0] in ACTIVATIONS and
+            if (leaves and x.fn.partition("@")[0] in ACTIVATIONS and
                     (leaves & boundaries or core.chart_leaf(x.fn) != "slope")):
                 boundaries.add(x)
             source[x] = x if x in boundaries or len(leaves) > 1 else next(iter(leaves), None)
         else:
             source[x] = x
-    return source, boundaries
-
-
-def cuts(out):
-    source, boundaries = _frontier(out, True)
-    # A full derivative can exist even when an intermediate has a kink.
-    # This only proposes fusion; builder rechecks the original, not the normal form.
-    if boundaries and core.chart_profile(out, False, False) is not None:
-        source, boundaries = _frontier(out, False)
     # Propagate maximal-region owners backwards. A fanout crossing region boundaries is
     # a shared producer, not two copies; diamonds inside a single region remain fused.
     owners, shared = {}, set()
@@ -138,6 +129,16 @@ def cuts(out):
                 bases = {a if a in shared else source[a] for a in x.args if source[a] is not None}
                 source[x] = next(iter(bases)) if len(bases) == 1 else x
     return source, boundaries
+
+
+def chart_port(out):
+    """Retry a refused registry crossing only for a certified whole scalar on one port."""
+    nodes = term.walk(out)
+    if not all(isinstance(n, (term.Input, term.Co)) or number(n) is not None for n in nodes):
+        return None
+    if core.chart_profile(out, False, False) is None:
+        return None
+    return next((n for n in nodes if isinstance(n, term.Input) and n.labels == out.labels), None)
 
 
 def builder(out, base):
@@ -498,8 +499,10 @@ def _instruction(b, n, x, y=None):
         for _ in range(q.denominator.bit_length() - 1):
             x = b.sqrt(x)
         return b.power(x, abs(q.numerator))
-    if fn == "slope" and n.attr == ("abs", None):
-        return b.sign(x)
+    if fn == "slope" and n.attr is not None:
+        key, attr = n.attr
+        require(attr is None and key in _REGISTERED, n, "a registered scalar slope program")
+        return b.derivative(gauss_quad._activation(key, b, x), x)
     if fn == "cos":
         return b.sin(b.add(x, b.scaled(Fraction(1, 2), b.pi())))
     require(y is None and fn in _REGISTERED and core.chart_leaf(fn) != "_",

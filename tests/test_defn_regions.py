@@ -761,6 +761,16 @@ def test_reverse_overflow_at_a_signed_atom_is_a_refusal():
     _coefficients(g, g.define(t.Defn(co("mul", x, c(8))), [a], "safe"))
 
 
+def test_factoring_preserves_an_existing_product_and_its_premises():
+    from tensor_engine.assumptions import PRODUCT_CHANGE_MOMENTS
+    g, h, x = _lift()
+    y = g.define(t.Defn(co("mul", co("mul", x, co("abs", x)), c(512))), [h], "scaled")
+    assert any(PRODUCT_CHANGE_MOMENTS in of(op).stated(op) for op in g.ops[1:])
+    ref, source, _ = _lift()
+    product = ref.mul(source, ref.act(source, "abs", "magnitude"), "product")
+    assert _coefficients(g, y) == _coefficients(ref, ref.scale(product, Mono(), "scaled", base_factor=512))
+
+
 def test_factored_slope_cannot_hide_reverse_overflow_or_underflow():
     g, h, x = _lift()
     a = g.act(h, "relu", "positive")

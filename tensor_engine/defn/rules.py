@@ -634,7 +634,17 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
                 cell = replace(cell, build=reflect)
             known[node] = cell if cell.node is original else replace(cell, original=original)
         return known[node]
-    result = visit(t)
+    try:
+        result = visit(t)
+    except DerivationError:
+        # Keep every existing graph expansion and its premises. A kink inside
+        # an otherwise refused region may disappear from the whole derivative.
+        original = sources.get(t, t)
+        port = regions.chart_port(original) if boundaries and use_chart else None
+        if port is None:
+            raise
+        operand = Reading(port, transfer=_port(port.index))
+        return Reading(t, (operand,), regions.builder(original, port), chart, original=original)
     if local and bounded:
         require(result.transfer is not None and result.transfer.stated is _fixed_stated, t,
                 "a multiplier contract for the whole fixed expression")
