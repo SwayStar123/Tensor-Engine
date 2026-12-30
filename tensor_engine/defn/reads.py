@@ -538,6 +538,13 @@ def with_siblings(op, tensors, maps):
     return _read(op, definition, (src, parts)).index_map.inputs
 
 
+def rests_on_terms(graph) -> bool:
+    """Whether an op's reads are its term's (`assumptions.TERM_READ_FIELDS`): a placed term read through the core."""
+    from ..primitives import of
+    from ..primitives.base import term_for
+    return core.available() and any((d := term_for(of(op), op)) is not None and not _unplaced(d) for op in graph.ops)
+
+
 @core.verified(_top)
 def reads(op: Op, defn: term.Defn) -> Reads:
     return _read(op, defn, None)

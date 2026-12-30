@@ -10,8 +10,11 @@
    unless a `sel` in an operand of an instruction on its path selects along it (route's values beside its top-k
    weights: the other experts are read by none). Inside a recurrence the state's reading is the least fixpoint of its
    reading by the output and by the next state; an operand reaching the next state only as a factor of the state
-   (a decay) is never read at the first position (the state is zero there). Soundness:
-   `Proofs/Core/Term.lean`. -/
+   (a decay) is never read at the first position (the state is zero there). Proved (`Proofs/Core/Term.lean`,
+   `readings_sound`): each read's position and key bounds, a dense term's live path to each read entry, a same
+   window's frame; `keyRow_shift`. The other fields Python reads (lag, feature links, moves, a permute's or regroup's
+   one-to-one positions, detached, through, consumed, locality verdicts, row count) are stated
+   (`assumptions.TERM_READ_FIELDS`), not proved. -/
 import TensorEngine.Core.Reads
 import TensorEngine.Core.Step
 import TensorEngine.Core.TermIndex

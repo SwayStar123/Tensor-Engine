@@ -2770,6 +2770,14 @@ READER_TOUCHES_SHOWN = Stated(
     "a read certain through a masked score rests on its downstream reader touching, in each row it reads, a slot the "
     "mask shows (a row-wide use: a softmax, a weighted sum), not only masked ones: `ReadsMask.mask_shows`'s `hneed`.")
 
+TERM_READ_FIELDS = Stated(
+    "term reads hold of the executed op",
+    "an op's reads composed from its term (`defn.reads`, the core's `reads.term`) hold of its executed run where no "
+    "theorem gives them: `readings_sound` proves each read's position and key bounds and, on a dense term, a live path "
+    "to each read entry; its lag, feature links, moves, a permute's or regroup's one-to-one positions, detached and "
+    "through flags, consumed key, locality verdicts and row count are checked per executed site "
+    "(`soundness.check_index_map`), not proved.")
+
 EXTENTS_AT_LEAST_ONE = Stated(
     "input extents at least one",
     "an input whose position count is not derived (`index_maps._Count`) has at least one position: a read certain to "

@@ -617,7 +617,7 @@ def _anywhere(inputs: list[Input], out_span, out_dims: tuple, out: Reads, at) ->
 @core.verified(_anywhere)
 def transfer(inputs: list[Input], out_span, out_dims: tuple, out: Reads, at) -> tuple[list[Reads], tuple]:
     """(per input, what the op reads of it for the output's ``out``; the (free leaves, threshold) pairs recorded):
-    `pullAt` at floor ``at``, `pullEventually` at `EVENTUALLY` (`Proofs/Core/ReadsPull.lean`)."""
+    `pullAt` at floor ``at``, `pullEventually` at `EVENTUALLY` (`Proofs/Core/ReadsLevels.lean`)."""
     e = _Encoder()
     encoded = [" ".join([e.map(x.map), e.span(x.span), "_" if x.floor is None else e.expr(x.floor),
                          str(len(x.dims)), *map(e.id, x.dims)]) for x in inputs]
