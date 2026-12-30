@@ -194,15 +194,17 @@ def test_preferred_duals_are_no_harder_than_highs(results, name):
             assert 0 < mine <= highs * Fraction(1000001, 1000000)
 
 
-# the attained-change variables: a weight's own update is attained only where its update action is
-# (Adam's sign coherence; SGD's / Muon's update-action claims are upper-only, so the core drops that role)
-ATTAINED = {"MlpSgd": (62, ("b_h1", "b_in", "b_out", "h0", "h1")),
+# the attained-change variables: a weight's own update is attained only where its update action is (Adam's sign
+# coherence; W_in's one-hot lookup, x^T x = 1, under every optimizer, so W_in, b_in and h0 change wholly attained).
+# SGD's / Muon's update action on W_h1's and W_out's dense inputs is upper-only, so their rows compare their attained
+# terms alone (`Build.attained_compared`): the same variables as Adam's, without Adam's two grown rows
+ATTAINED = {"MlpSgd": (64, ("W_h1", "W_out", "b_h1", "b_out", "h1")),
             "MlpAdam": (66, ("W_h1", "W_out", "b_h1", "b_out", "h1")),
-            "MlpMuon": (62, ("b_h1", "b_in", "b_out", "h0", "h1"))}
+            "MlpMuon": (64, ("W_h1", "W_out", "b_h1", "b_out", "h1"))}
 
 
 def test_preferred_supports_are_short(results):
-    """The plan's prototype: 22 / 52 rows (MLPs; 62 / 66 with the attained-change variables and their bounds,
+    """The plan's prototype: 22 / 52 rows (MLPs; 64 / 66 with the attained-change variables and their bounds,
     `solve._build_rows`' ``partial``, relu changes among them: attained by claims.ACT_RELU_CHANGE; Adam's two grown
     rows below) and 38 / 198 (deep transformer, depth solve)."""
     for name, (rows, attained) in ATTAINED.items():

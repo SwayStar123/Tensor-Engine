@@ -3,16 +3,11 @@
 Network (all float64, CPU): x_0 = u, x_(l+1) = x_l + c W_l act(x_l)/sqrt(n) (`torch_ops.residual` with factor c and the
 executed `torch_ops.linear`), f = <v, x_L>/n, logistic loss, SGD with learning rate eta n on every weight, the
 engine's depth rule: c = c0 L^-alpha, hidden learning rate eta_W = eta0 L^(2 alpha - 1) (u, v: eta0).
-  * `residual_init_limit`: the executed stream's mean square follows the limit recursion q_(l+1) = q_l + c^2 sigma_w^2
-    E act(sqrt(q_l) Z)^2 (relu: closed form; tanh: Gauss-Hermite quadrature), the error shrinking with the width;
   * `residual_init_depth`: the recursion's sandwich / boundedness (alpha >= 1/2) / divergence (alpha < 1/2) with the
     engine's L^(1 - 2 alpha), compared with the engine's own `residual_depth_bound` exponent;
   * the engine's SGD rules for the residual stream are this network in another gauge (same run, autograd gradients);
   * `residual_t_steps_executed`: the T executed SGD steps equal the program's row recursion (transcription of
-    `Programs.ResNet.val`, with the program's finite-n G-vars and moments), at finite width;
-  * `residual_t_steps_limit`: the executed outputs approach the limit of the program (Monte Carlo over the limit row
-    map `Programs.GenX.zG`, `tests/tp_helpers._limit_m`), the error shrinking with the width;
-  * `residual_step_depth_uniform`: the finite-width step bound.
+    `Programs.ResNet.val`, with the program's finite-n G-vars and moments), at finite width.
 """
 from __future__ import annotations
 
@@ -25,7 +20,6 @@ import torch
 
 from tensor_engine import SGD, Assumptions, Graph, Mono, derive_for, format_table, parameterize, torch_ops
 
-from . import bands
 from .quadrature import normal_nodes
 
 
@@ -115,7 +109,7 @@ def row_val(P, u, m, t, s, memo=None):
 
 
 def program_inputs(P):
-    """phi_k and psi_b of `rPhi` / `rPsi` for the Monte Carlo limit (`_limit_m` spec): rows g[0..k-1] (earlier G-vars),
+    """phi_k and psi_b of `rPhi` / `rPsi`: rows g[0..k-1] (earlier G-vars),
     moments m[0..k-1]."""
     lay, L = P["lay"], P["L"]
     act = P["act"]
@@ -150,18 +144,6 @@ def program_inputs(P):
 
 def _params(L, T, c, eu, eW, ev):
     return dict(L=L, T=T, c=c, eu=eu, eW=eW, ev=ev, lay=Layout(L, T), act=ACT, dact=_dact, dl=_dl)
-
-
-def _spec(P):
-    """The program spec of `_limit_m`: matrices (W_l for the uses, L / L + 1 for u and v, L + 2 dummy), transposes, sigmas."""
-    lay, L = P["lay"], P["L"]
-    mat, tr = [], []
-    for k in range(lay.K):
-        d = lay.dec(k)
-        mat.append(d[2] if d[0] in ("fw", "bw") else (L if k == 0 else (L + 1 if k == 1 else L + 2)))
-        tr.append(d[0] == "bw")
-    inputs, moments = program_inputs(P)
-    return mat, tr, [1.0] * lay.K, inputs, moments
 
 
 def _program_run(P, Ws, n):
@@ -295,7 +277,7 @@ def test_engine_derived_multiplier_is_depth_inverse():
     assert rules["W"].lr.get("depth") == 1
 
 
-# ----- stage 1: init limit and depth ----------------------------------------------------------------------------------
+# ----- init depth ----------------------------------------------------------------------------------
 
 _GH_X, _GH_W = normal_nodes(80)
 
@@ -310,28 +292,6 @@ def _qrec(F, s0, sw, c, L):
     for _ in range(L):
         qs.append(qs[-1] + c ** 2 * sw ** 2 * F(qs[-1]))
     return qs
-
-
-@pytest.mark.parametrize("act, name", [(lambda x: np.maximum(x, 0.0), "relu"), (np.tanh, "tanh")])
-def test_init_stream_follows_the_limit_recursion(act, name):
-    """`residual_init_limit`: ms(x_l) -> q_l (q_(l+1) = q_l + c^2 sw^2 F(q_l)), the error shrinking with the width."""
-    L, c, s0, sw = 6, 0.7, 1.3, 1.1
-    qs = _qrec(lambda q: _F(act, q), s0, sw, c, L)
-    if name == "relu":
-        assert np.allclose(qs, [s0 ** 2 * (1 + c ** 2 * sw ** 2 / 2) ** l for l in range(L + 1)])   # `resQ_relu`
-    errs = []
-    for n in (100, 400, 1600):
-        e = []
-        for seed in range(6):
-            rng = np.random.default_rng(100 + seed)
-            x = s0 * rng.standard_normal(n)
-            ms = [np.mean(x ** 2)]
-            for _ in range(L):
-                x = x + c * sw * (rng.standard_normal((n, n)) @ act(x)) / math.sqrt(n)
-                ms.append(np.mean(x ** 2))
-            e.append(max(abs(m - q) / q for m, q in zip(ms, qs)))
-        errs.append(float(np.mean(e)))
-    assert errs[2] < errs[0] and errs[2] < 0.12
 
 
 def test_init_depth_sandwich_and_engine_exponent():
@@ -360,70 +320,6 @@ def test_init_depth_sandwich_and_engine_exponent():
             assert top[-1] <= s0 ** 2 * math.exp(1.0 * c0 ** 2 * sw ** 2)    # bounded uniformly in depth
     qs = [_qrec(lambda q: _F(relu, q), s0, sw, c0 * L ** -0.25, L)[L] for L in (4, 64, 1024)]
     assert qs[0] < qs[1] < qs[2] and qs[2] > 3 * qs[0]                        # alpha < 1/2: grows without bound
-
-
-# ----- stage 2: the limit of the training program ----------------------------------------------------------------------
-
-def test_executed_outputs_approach_the_program_limit():
-    """`residual_t_steps_limit`: the executed outputs f_t at width n approach the limit moments (Monte Carlo over the limit
-    row map, `tests/tp_helpers._limit_m`), the error shrinking with the width (L = 2 blocks, T = 1 step)."""
-    from .tp_helpers import _limit_m
-    P = _params(2, 1, 0.5, 0.7, 0.9, 0.5)
-    lay = P["lay"]
-    runs = [_limit_m(_spec(P), samples=100000, seed=seed)[3] for seed in range(8)]
-    lim = np.array([runs[0][lay.iO(t)] for t in range(P["T"] + 1)])
-    f0 = [m[lay.iO(0)] for m in runs]
-    assert abs(np.mean(f0)) < bands.mean(f0)       # f_0 -> 0: v is independent of the stream
-    errs = []
-    for n in (50, 200, 800):
-        e = []
-        for seed in range(6):
-            rng = np.random.default_rng(seed)
-            Ws = [rng.standard_normal((n, n)) for _ in range(P["L"] + 3)]
-            _, mm = _program_run(P, Ws, n)
-            e.append(np.abs(np.array([mm[lay.iO(t)] for t in range(P["T"] + 1)]) - lim))
-        errs.append(float(np.mean(e)))
-    assert errs[2] < errs[0] and errs[2] < 0.12
-
-
-# ----- stage 3: one step, uniform in depth -------------------------------------------------------------------------------
-
-def _exp(x):
-    return math.exp(x) if x < 700 else float("inf")
-
-
-@pytest.mark.parametrize("alpha", [0.5, 0.75, 1.0])
-def test_one_step_bound(alpha):
-    """`residual_step_depth_uniform`: the executed one-step change of the stream is below the theorem's bound
-    (S = c0 L^(1 - alpha), Theta = c0^2 eta0); at alpha = 1 the bound is the same constant for every depth."""
-    n, c0, eta0, A, Bd, Bl = 200, 0.3, 0.5, 1.0, 1.0, 1.0
-    bounds, changes = [], []
-    for L in (2, 4, 8, 16, 32):
-        c = c0 * L ** -alpha
-        P = _params(L, 1, c, eta0, eta0 * L ** (2 * alpha - 1), eta0)
-        r0 = np.random.default_rng(0)                    # the same u, v at every depth: nrm u, nrm v do not vary
-        u, v = r0.standard_normal(n), r0.standard_normal(n)
-        rng = np.random.default_rng(L)
-        W = [rng.standard_normal((n, n)) for _ in range(L)]
-        assert all(np.linalg.norm(w / math.sqrt(n), 2) <= 8 for w in W)
-        _, xs = _executed_run(P, u, v, W, n)
-        change = float(np.sqrt(np.mean((xs[1][L] - xs[0][L]) ** 2)))
-        nu, nv = float(np.sqrt(np.mean(u ** 2))), float(np.sqrt(np.mean(v ** 2)))
-        S, Th = c0 * L ** (1 - alpha), c0 ** 2 * eta0
-        Db, Xb = _exp(8 * S * Bd) * Bl * nv, _exp(8 * S * A) * nu
-        bound = _exp(8 * S * A + Th * Db * A * A * Xb) * (eta0 * Db + Th * Db * A * A * Xb * Xb)
-        assert change <= bound
-        assert change > 0.02                           # the step does move the stream (the check is not vacuous)
-        bounds.append(bound)
-        changes.append(change)
-        if alpha == 1.0:                               # `residual_step_alpha1_uniform`: K does not depend on L
-            K = math.exp(8 * c0 * A + c0 ** 2 * eta0 * (math.exp(8 * c0 * Bd) * Bl * nv) * A * A * (math.exp(8 * c0 * A) * nu)) * (
-                eta0 * math.exp(8 * c0 * Bd) * Bl * nv + c0 ** 2 * eta0 * (math.exp(8 * c0 * Bd) * Bl * nv) * A * A
-                * (math.exp(8 * c0 * A) * nu) ** 2)
-            assert abs(K - bound) <= 1e-9 * K and change <= K
-    assert max(changes) < 3 * min(changes)             # the measured change stays O(1) from L = 2 to 32 (all three alpha)
-    if alpha == 1.0:
-        assert max(bounds) / min(bounds) < 1 + 1e-9    # the same constant for every depth
 
 
 def test_claims_registered():

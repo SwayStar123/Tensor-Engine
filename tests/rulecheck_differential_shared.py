@@ -99,6 +99,7 @@ from tensor_engine.primitives.unfold import conformance_graph as unfold_graph
 from tensor_engine.primitives.zero import conformance_graph as zero_graph
 from tensor_engine.primitives.scan import conformance_graph as scan_graph
 from tensor_engine import rulecheck_fields as rf
+from tensor_engine.defn import rules as defn_rules
 from tensor_engine import rulelang
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
 from tensor_engine.rulelang import lean as rulelang_lean
@@ -647,8 +648,9 @@ class _Context:
     deviations of the op's inputs (per input, None: all absent); it records the rule's `require_le` and `emit` calls."""
 
     def __init__(self, assumptions, channel="shared", factor=None, exact=None,
-                 deviation_axis="", deviations=None, inputs=(), tied=False):
+                 deviation_axis="", deviations=None, inputs=(), tied=False, joint_law=False):
         self.assumptions, self.channel, self._factor, self._exact = assumptions, channel, factor, exact
+        self.joint_law = joint_law      # `defn.rules.joint_law` on the recorded call's graph (`_replayed_joint_law`)
         self.requires, self.emits = [], []
         self.deviation_axis, self.tied = deviation_axis, tied
         self.deviations = {}
@@ -739,6 +741,21 @@ _MOVE_COVERAGE: list[tuple[set, set]] = []
 
 
 @contextlib.contextmanager
+def _replayed_joint_law():
+    """A replay on a standalone `_Context` reads the recorded call's `defn.rules.joint_law` (computed on its graph by
+    `_record`, sent to Lean as `joint_law`) where the engine reads the graph's moment facts."""
+    real = defn_rules.joint_law
+
+    def joint_law(declared, op, xs, p, ctx):
+        return ctx.joint_law if isinstance(ctx, _Context) else real(declared, op, xs, p, ctx)
+    defn_rules.joint_law = joint_law
+    try:
+        yield
+    finally:
+        defn_rules.joint_law = real
+
+
+@contextlib.contextmanager
 def _rule_window():
     """`window()`, and the rule-set arms (`semantics.record_branches`) taken inside it."""
     with window(), semantics.record_branches() as taken:
@@ -764,7 +781,8 @@ def _op_fields(op, a) -> dict:
     return memo[key][2]
 
 
-def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis="", deviations=None) -> dict:
+def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis="", deviations=None,
+                 joint_law=False) -> dict:
     """The fields of `_call`'s query."""
     # the op's own activation alignment (`rules.activation_alignment`): the per-op override resolved as the rules read it
     fields = {**_op_fields(op, a), **rf.assumption_fields(a, op), "aa": rules.activation_alignment(op, a),
@@ -773,7 +791,7 @@ def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviatio
         fields.update(rf.param_fields(p), channel=channel,
                       factor=rf.opt(factor if "factor" in op.attrs else None), exact=rf.opt(exact),
                       deviation_axis=rf.token(deviation_axis) if deviation_axis else "-",
-                      deviations=rf.deviations(op, deviations))
+                      deviations=rf.deviations(op, deviations), joint_law="1" if joint_law else "0")
         if fn == "delta":
             fields.update(dxs=rf.monos(dxs))
     elif fn == "backward":
@@ -790,15 +808,15 @@ def _call(impl: dict, fn: str, *args, tied=False):
 
 
 def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
-                     deviation_axis="", deviations=None, tied=False):
+                     deviation_axis="", deviations=None, joint_law=False, tied=False):
     """The answer of `_call`'s rule: ``ERROR`` where the rule raises, `rf.Piecewise` where a term is piecewise."""
     has_factor = "factor" in op.attrs
     try:
         # the rule runs inside `window()`: the branches taken here are the ones the comparison exercises
         if fn in ("forward", "delta"):
             ctx = _Context(a, channel, factor if has_factor else None, exact, deviation_axis, deviations, op.inputs,
-                           tied)
-            with _rule_window():
+                           tied, joint_law)
+            with _rule_window(), _replayed_joint_law():
                 out = (impl["forward"](op, xs, p, ctx) if fn == "forward" else impl["delta"](op, xs, dxs, p, ctx))
             expected = _expected(out, ctx.requires, ctx.emits)
         elif fn == "backward":
@@ -852,6 +870,12 @@ def _map_devs(devs, f):
     return None if devs is None else [None if d is None else [f(t) for t in d] for d in devs]
 
 
+def _joint_law(op, xs, p, ctx) -> bool:
+    """`defn.rules.joint_law` of a forward call on its evaluation context (False for a kind without a rule set)."""
+    primitive = primitives.of(op)
+    return primitive.rule_set is not None and defn_rules.joint_law(primitive._rules(op), op, xs, p, ctx)
+
+
 def _declares_own_parameter_regime_read(op) -> bool:
     return op.param is not None and any(read.input_index is None for read in primitives.of(op).regime_reads(op))
 
@@ -903,17 +927,17 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
 
     made: dict = {}     # a call's arguments (by value; op and assumptions by id) -> (its calls, piecewise, op, a)
 
-    def made_calls(fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs) -> tuple[list, bool]:
+    def made_calls(fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs, joint) -> tuple[list, bool]:
         """The call's (query, answer) pairs, along rays where it is piecewise (`_rays`), and whether it is; made once
         per arguments: the rules are pure, and a call is often repeated (one ray call of many piecewise calls, one
         move or missing parameter of many calls)."""
         key = (fn, id(op), exact_key(list(xs)), exact_key(list(dxs)), exact_key(g), rule_memo.param_key(p),
-               exact_key(factor), exact_key(exact), id(a), channel, axis,
+               exact_key(factor), exact_key(exact), id(a), channel, axis, joint,
                None if devs is None else tuple(None if d is None else exact_key(d) for d in devs))
         if key in made:
             return made[key][:2]
         try:
-            calls, piecewise = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs)], False
+            calls, piecewise = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs, joint)], False
         except rf.Piecewise:
             calls, piecewise = [], True
             for rates in _rays(_axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p else ()),
@@ -922,13 +946,13 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
                 calls += made_calls(fn, hop, [_along(x, rates) for x in xs], [_along(d, rates) for d in dxs],
                                     _along(g, rates), _along_param(p, rates), _along(factor, rates),
                                     _along(exact, rates), along_assumptions(a, rates, graph, h), channel, axis,
-                                    _map_devs(devs, lambda t: _along(t, rates)))[0]
+                                    _map_devs(devs, lambda t: _along(t, rates)), joint)[0]
         made[key] = calls, piecewise, op, a
         return calls, piecewise
 
-    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies) -> bool:
+    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies, joint) -> bool:
         """Add the call's queries; whether it is piecewise (made along rays)."""
-        calls, piecewise = made_calls(fn, op, xs, dxs, g, p, factor, exact, a, channel, *copies)
+        calls, piecewise = made_calls(fn, op, xs, dxs, g, p, factor, exact, a, channel, *copies, joint)
         for q, expected in calls:
             if checked:
                 assert expected != ERROR, q
@@ -938,12 +962,12 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
         return piecewise
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared",
-            copies=("", None)):
+            copies=("", None), joint=False):
         if (only is not None and only != (fn, op.kind)) or claims_core.attribution() is not None:
             return      # under attribution a rule's readings are tagged (`attainment.Symbolic`): not the plain rule's
 
         def compute():
-            piecewise = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
+            piecewise = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies, joint)
             axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
             scaled = [(role, ax) for role, m in _scales(xs, dxs, g, p, factor, copies[1]) if m is not None
                       for ax in axes]
@@ -960,15 +984,15 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
                     moves_made |= kind_read
                 for ys, dys, h, q, f, devs in _moved(xs, dxs, g, p, factor, copies[1], axes):
                     record(fn, op, ys, dys, h, q, f, ys[0] if exact is not None else None, a, channel, False,
-                           (copies[0], devs))
+                           (copies[0], devs), joint)
             if p is not None and not (fn == "forward" and _declares_own_parameter_regime_read(op)):
                 # The Lean model cannot represent this malformed missing-scales call.
-                record(fn, op, xs, dxs, g, None, factor, exact, a, channel, False, copies)
+                record(fn, op, xs, dxs, g, None, factor, exact, a, channel, False, copies, joint)
 
         devs = None if copies[1] is None else tuple(None if d is None else exact_key(d) for d in copies[1])
         with unlogged(), shifted(None):     # the probes stay out of the rule's claim reads and tags (`bound_types`)
             once((fn, id(op), exact_key(list(xs)), exact_key(list(dxs)), exact_key(g), rule_memo.param_key(p),
-                  exact_key(factor), exact_key(exact), id(a), channel, copies[0], devs), (op, a), compute)
+                  exact_key(factor), exact_key(exact), id(a), channel, copies[0], devs, joint), (op, a), compute)
 
     def factor_of(op, ctx):
         return ctx.factor(op) if "factor" in op.attrs else None
@@ -977,7 +1001,7 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
         # a pretrained weight's grown part is read through the op's delta rule, which a norm gives its input's exact
         # scale (evaluation reads the input scale itself)
         add("forward", op, xs, p=p, factor=factor_of(op, ctx), exact=xs[0] if xs else None, a=ctx.assumptions,
-            channel=ctx.channel, copies=_copies(op, ctx))
+            channel=ctx.channel, copies=_copies(op, ctx), joint=_joint_law(op, xs, p, ctx))
         return real["forward"](op, xs, p, ctx)
 
     def delta(op, xs, dxs, p, ctx):
@@ -1787,6 +1811,11 @@ def _flag_mismatches(queries: dict) -> list[str]:
             for q, ans in zip(expected, _run_lean(list(expected))) if ans != expected[q]]
 
 
+def _sent_as_false(queries: dict, field: str) -> dict:
+    """``queries`` with ``field`` sent to Lean as 0 (the plant), Python's readings unchanged."""
+    return {re.sub(rf" {field}=1(?= |$)", f" {field}=0", q): read for q, read in queries.items()}
+
+
 @requires_lean
 def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
     """Lean reads every flag of every rule call on `range_graph` as Python does, each on-range activation's
@@ -1801,11 +1830,8 @@ def test_lean_takes_the_flag_arms_python_takes_on_the_range_graph():
         assert seen == {(rule, fn, value) for rule in rules_ for fn in fns for value in (False, True)}, (flag, seen)
     mismatches = _flag_mismatches(queries)
     assert not mismatches, "\n".join(mismatches[:10])
-    real = rf.op_fields
     for flag in ("subgaussian_input", "nonpositive_input"):
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(rf, "op_fields", lambda op, a: {**real(op, a), flag: "0"})
-            assert _flag_mismatches(_flag_queries(("act_ranges",))), flag
+        assert _flag_mismatches(_sent_as_false(queries, flag)), flag
 
 
 @requires_lean
@@ -1818,10 +1844,7 @@ def test_lean_takes_the_floor_bound_arms_python_takes():
     assert seen == {(rule, value) for rule in ("forward", "delta", "backward") for value in (False, True)}, seen
     mismatches = _flag_mismatches(queries)
     assert not mismatches, "\n".join(mismatches[:10])
-    real = rf.op_fields
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(rf, "op_fields", lambda op, a: {**real(op, a), "floor_bound": "0"})
-        assert _flag_mismatches(_flag_queries(graphs))
+    assert _flag_mismatches(_sent_as_false(queries, "floor_bound"))
 
 
 @requires_lean
@@ -1860,6 +1883,10 @@ def test_the_queries_reach_every_kind_channel_and_reading():
                    for q in lines), kind
     assert any(re.search(r" dxs_g=\S*[^_;\-\s]", q) for q in lines if q.startswith("delta_terms ")), \
         "a delta_terms query with a prop_grown change"
+    # the tied streams and the copy sums with and without a common part (`dt` / `cc`)
+    assert any(" dt=" in q and " dt=- " not in q for q in lines), "no tied stream among the queries"
+    assert any(" cc=" in q and " cc=_ " not in q and " cc=- " not in q for q in lines)
+    assert any(" cc=- " in q and " kind=expand " in q for q in lines), "no copy sum without a common part"
     # dropout in every rule direction, per coordinate and per example, and the noise channels' rules of other ops
     for fn in ("forward", "delta", "backward"):
         for per in ("coordinate", "example"):
@@ -1888,15 +1915,6 @@ def test_the_queries_reach_every_kind_channel_and_reading():
     assert any(grown != "_" for _, grown in stream_values), "a stream with a prop_grown value"
 
 
-def _rewired(kind: str, fn: str, wrong):
-    """rules.<fn> with op kind ``kind`` rewired to ``wrong(real, *args)``: a wiring bug."""
-    real = getattr(rules, fn)
-
-    def patched(op, *args):
-        return wrong(real, op, *args) if op.kind == kind else real(op, *args)
-    return patched
-
-
 @cached.cache
 def _plant_args(gname: str):
     """The graph's final evaluation under the real rules (a plant derives before it patches: the cache is shared)."""
@@ -1910,67 +1928,6 @@ def _plant_queries(derived: list) -> dict:
     for args in derived:
         _record(cached.deepcopy(args), queries, moves=False)
     return queries
-
-
-# Re-introduce the two rule bugs found earlier (and one more wiring slip) into rules.py, in memory: the comparison must
-# see each one. 1: attention backward to the values without the sum over the keys; 2: sigmoid read as a bounded
-# activation (output scale = the input's); 3: contract backward with the operands swapped.
-WIRING_BUGS = {
-    "attend_values_no_key_sum": ("ATTEND_BACKWARD_VALUES", None),
-    "sigmoid_as_bounded": ("forward", _rewired("act", "forward", lambda real, op, xs, p, ctx:
-                                               [xs[0]] if op.attrs["fn"] == "sigmoid" else real(op, xs, p, ctx))),
-    "contract_backward_swapped": ("backward", _rewired("contract", "backward", lambda real, op, xs, g, p, f, a:
-                                                       real(op, xs[::-1], g, p, f, a))),
-}
-
-
-@pytest.mark.parametrize("bug", sorted(WIRING_BUGS))
-@requires_lean
-def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
-    derived = [_plant_args(gname) for gname in ("attn_norm_unit", "structural")]
-    name, value = WIRING_BUGS[bug]
-    if value is None:      # the claim without the sum: count's coefficient dropped from the coherent term
-        original = getattr(claims, name)
-        value = replace(original, terms=(tuple((k, c) for k, c in original.terms[0] if k != "count"),)
-                        + original.terms[1:])
-    else:
-        original = getattr(rules, name)
-    # Patch every module that holds the object (rules may move into per-primitive modules), not only `rules`.
-    patch_everywhere(monkeypatch, name, original, value)
-    assert _mismatches(_plant_queries(derived)), bug
-
-
-@requires_lean
-def test_comparison_sees_the_tied_and_copy_sum_readings(monkeypatch):
-    """The `dt` / `cc` assumptions reach the Lean model: the tied graphs and the copy-sum graphs agree with the real rules,
-    and a rule that ignores which streams are tied, or which copy sums have a common part, is seen."""
-    derived = [_plant_args(gname) for gname in ("deep_tied", "copy_sum_trainable", "copy_sum_frozen")]
-    clean = _plant_queries(derived)       # their clean comparison is the corpus' (`test_lean_rule_model_equals_rules_py`)
-    assert any(" dt=" in q and " dt=- " not in q for q in clean), "no tied stream among the queries"
-    assert any(" cc=" in q and " cc=_ " not in q and " cc=- " not in q for q in clean)
-    assert any(" cc=- " in q and " kind=expand " in q for q in clean), "no copy sum without a common part"
-    with monkeypatch.context() as m:
-        m.setitem(vocabulary.FLAGS, "copy_common", lambda env: True)            # every sum read as having a common part
-        assert _mismatches(_plant_queries(derived))
-    with monkeypatch.context() as m:
-        m.setattr(rules, "stream_depth_tied", lambda op, a: False)               # every stream read as untied
-        assert _mismatches(_plant_queries(derived))
-
-
-@requires_lean
-def test_comparison_sees_a_dropout_wiring_bug(monkeypatch):
-    """The dropout cases are compared (with the real rules they agree: the corpus), and a per-example mask injecting
-    into the per-coordinate channel (the channel its noise term goes to is a wiring choice), or the noise claim read
-    without the ratio (as a Python-side claim edit the model copies), is seen by the comparison where the model's
-    own reading differs."""
-    derived = [_plant_args(gname) for gname in ("dropout_mlp_example", "dropout_stack")]
-    with monkeypatch.context() as m:
-        m.setitem(vocabulary.STRS, "per", lambda env: "coordinate")
-        assert _mismatches(_plant_queries(derived))
-    original = claims.DROPOUT_FORWARD       # the forward identity read as if the mask had no noise ratio
-    patch_everywhere(monkeypatch, "DROPOUT_FORWARD", original,
-                     replace(original, terms=original.terms[:1]))
-    assert _mismatches(_plant_queries(derived))
 
 
 @pytest.mark.parametrize("direction", ("forward", "delta", "backward"))
@@ -3297,24 +3254,6 @@ def test_attribute_corpus_preserves_mutated_query_owners():
     assert preserves_versions
 
 
-def test_a_call_answers_what_expected_answer_does():
-    """The witness search compares `_expected_answer`s, not `_call`s (`_encoding_witness`)."""
-    impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
-    compared = errors = 0
-    for factory in (GRAPHS["frontier_mix"], GRAPHS["frontier_grouped"], GRAPHS["frontier_shortconv"],
-                    GRAPHS["frontier_depth_stack"], GRAPHS["mlp2_relu"], GRAPHS["structural"]):
-        for op in factory().ops:
-            for args in itertools.islice(_attribute_rule_args(impl, op), 0, None, 11):
-                try:
-                    _, answer = _call(*args)
-                except rf.Piecewise:
-                    continue
-                assert answer == _expected_answer(*args)
-                compared += 1
-                errors += answer == ERROR
-    assert compared > 500 and 0 < errors < compared
-
-
 def _attribute_supplemental_calls():
     impl = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     factories = [*GRAPHS.values(), growing_mix_graph, depth_push_graph, routed_linear_graph,
@@ -3886,19 +3825,6 @@ def test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_at
     assert "attrs" not in vars(type(op)) and op.attrs == {"replaced": 1}
 
 
-def test_supplemental_calls_are_built_independently():
-    first_candidates, first = _attribute_supplemental_calls()
-    second_candidates, second = _attribute_supplemental_calls()
-    assert len(first) == len(second) > 0 and len(first_candidates) == len(second_candidates)
-    first_ops = {id(op) for _, op in first_candidates}
-    second_ops = {id(op) for _, op in second_candidates}
-    assert not first_ops & second_ops
-    assert {id(args[2]) for args in first} <= first_ops and {id(args[2]) for args in second} <= second_ops
-    for _, op in first_candidates:
-        op.attrs["probe"] = Mono()
-    assert not any("probe" in op.attrs for _, op in second_candidates)
-
-
 def test_serialization_caches_equal_fresh_formatting():
     names = ["W", "h.0.attn q", "a/b", "w%1", "é"]
     assert [rf.token(n) for n in names] == [rf.token(n) for n in names] == [quote(n, safe="") for n in names]
@@ -4232,11 +4158,12 @@ def test_comparison_sees_a_lookup_wiring_bug(monkeypatch):
     the fields moved there, the patch reached the query too and both sides misread it)."""
     from tensor_engine import param_geometry
     assert not _mismatches(_lookup_queries())
+    derived = [_plant_args("lookup_growing")]       # the smallest lookup that shows both misreadings
     with monkeypatch.context() as m:
         for holder in holders_of("is_lookup_input", param_geometry.is_lookup_input):
             if holder is not rulecheck_fields:      # the rules misread the lookup; the query still describes it
                 m.setattr(holder, "is_lookup_input", lambda t: False)
-        assert _mismatches(_lookup_queries())
+        assert _mismatches(_plant_queries(derived))
     original = claims.LINEAR_LOOKUP
     patch_everywhere(monkeypatch, "LINEAR_LOOKUP", original, replace(original, constants=(("fan_in", Fraction(1)),)))
-    assert _mismatches(_lookup_queries())
+    assert _mismatches(_plant_queries(derived))

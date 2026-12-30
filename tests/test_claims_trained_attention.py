@@ -16,7 +16,7 @@ logits by the shipped `EngineOptimizer` (Adam) with the parameterization `derive
   * `test_heads_concentration`: the deterministic finding (`oneRow`: a bounded change of the input puts the whole output
     into one head, H times the average share, inside the operator-norm event) and its numerical counterpart: an Adam-trained
     block with H heads of fixed head_dim has a head share that grows only like a logarithm, the per-head score maxima
-    grow slowly (polylogarithmically: P43, `test_head_score_tails.py`); with bounded heads the share is at most H;
+    grow slowly (polylogarithmically: P43); with bounded heads the share is at most H;
   * `test_repeated_tokens_break_value_independence`: at init the attention output's scale is ms(v) / T only for DISTINCT tokens
     (the base-point claim `fZ`), Theta(ms v) when tokens repeat (why the witness does not grow `seq`);
   * `test_base_point_claims_at_init`: the scores' / logits' CLT bounds `fS` / `fU` at init.

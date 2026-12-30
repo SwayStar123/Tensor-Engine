@@ -26,7 +26,6 @@ from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.validate import draw_inputs
-from tests.cached import cache
 from tests.defn_corpus import coordinatewise
 
 from .lipschitz_harness import HEADS, SEQ, OpCheck, _adam_setup, _logits, build
@@ -1279,58 +1278,20 @@ def test_a_zero_rate_stays_derived_and_a_zero_depth_rate_is_the_width_only_ray()
     assert all(per["zero depth"] == per["width"] for per in rows.values())
 
 
-GROWING = [pytest.param("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WIDTH, (8, 16, 32, 64, 128), False,
-                        id="mlp"),
-           *(pytest.param(*case, id=case[0]) for case in (
-               ("gpt", models.gpt, HEADS, WIDTH, (8, 16, 32, 64, 128), False),
-               ("gpt_typical", models.gpt, HEADS, WIDTH, (8, 16, 32, 64, 128), True),
-               ("prenorm_stack", models.prenorm_mlp_stack, None, DEPTH, (8, 16, 32, 64, 128), False)))]
+GROWING = [("mlp", lambda: models.mlp(depth=3, act="tanh"), None, WIDTH, False),
+           ("gpt", models.gpt, HEADS, WIDTH, False), ("gpt_typical", models.gpt, HEADS, WIDTH, True),
+           ("prenorm_stack", models.prenorm_mlp_stack, None, DEPTH, False)]
 
 
-@cache
-def _growth_case(name):
-    builder, base, ray, ratios, typical = next(p.values[1:] for p in GROWING if p.values[0] == name)
-    return builder, tuple((base or {}).items()), tuple(ray.items()), ratios, typical
-
-
-_GROWTH_CERTIFICATES = {}
-
-
-@pytest.fixture(scope="module", autouse=True)
-def _clear_growth_certificates():
-    yield
-    _GROWTH_CERTIFICATES.clear()
-
-
-@cache
-def _growth_sample(builder, base, ray, ratio, seed):
-    graph, d, rules = _adam_setup(builder)
-    model = build(graph, base, derivation=d, rules=rules, seed=seed, ratios={a: float(ratio) ** r for a, r in ray})
-    key = builder, base, ray, ratio     # no seed: the weights enter as symbols, valued per seed by `weight_norms`
-    if key not in _GROWTH_CERTIFICATES:
-        _GROWTH_CERTIFICATES[key] = L.certify(model, SEQ)
-    certificate = _GROWTH_CERTIFICATES[key]
-    return certificate, L.weight_norms(certificate, model)
-
-
-@cache
-def _growing_exponents(name):
-    builder, base, ray, ratios, typical = _growth_case(name)
-    _, d, _ = _adam_setup(builder)
-    certificate, _ = _growth_sample(builder, base, ray, ratios[-1], 0)
-    return _growth_exponents(certificate, d, dict(ray), typical)
-
-
-GROWING_NAMES = [pytest.param(p.values[0], marks=p.marks, id=p.id) for p in GROWING]
-
-
-@pytest.mark.parametrize("name", GROWING_NAMES)
-def test_derived_exponents_at_growing_shapes_are_powers(name):
+@pytest.mark.parametrize("name, builder, base, ray, typical", GROWING, ids=[c[0] for c in GROWING])
+def test_derived_growth_exponents_are_powers(name, builder, base, ray, typical):
     """Every constant's derived growth is a power law (gpt's worst case grows: its first layer's sources like width^3,
     worst-case inputs concentrating in one head; its typical case does not; the stack's block parameters fall like
     1 / depth). That a constant the draw does not enter converges to it at growing shapes is unverified: no bound on a
     certified constant's subleading terms is derived."""
-    derived = _growing_exponents(name)
+    graph, d, rules = _adam_setup(builder)
+    certificate = L.certify(build(graph, base, derivation=d, rules=rules), SEQ)    # symbolic: the base shape suffices
+    derived = _growth_exponents(certificate, d, ray, typical)
     for label, g in derived.items():
         assert g.kind == "power", (label, g)
     expected = {"gpt": ("input:tokens", 3), "gpt_typical": ("input:tokens", 0), "prenorm_stack": ("W_a|W_a", -1)}

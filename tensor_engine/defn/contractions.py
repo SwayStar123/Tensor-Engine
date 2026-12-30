@@ -95,6 +95,7 @@ class Pairs(NamedTuple):
     weights: tuple = ()
     heads: tuple = ()
     carried: tuple = ()
+    contracted: tuple = ()
 
 
 @fact
@@ -124,7 +125,8 @@ def pairs(defn):
         return Pairs()
     if (query in a.labels and k not in a.labels and k in b.labels and query not in b.labels
             and tuple(l for l in a.labels if l != query) == tuple(l for l in b.labels if l != k)):
-        return Pairs(scores=True, heads=tuple((x.index, shared) for x in out.args) if shared else ())
+        return Pairs(scores=True, contracted=summed(out),
+                     heads=tuple((x.index, shared) for x in out.args) if shared else ())
     return Pairs(carried=tuple(x.index for x in out.args if query in x.labels and k in x.labels))
 
 

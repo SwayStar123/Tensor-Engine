@@ -5,12 +5,15 @@ import re
 from dataclasses import replace
 from fractions import Fraction
 from unittest import mock
+from urllib.parse import quote
 import pytest
-from tensor_engine import ADAM, Graph, Mono, assumptions, certificate, core, derive_for, rules
+from tensor_engine import ADAM, Graph, Mono, assumptions, certificate, claims, core, derive_for, parameterize, rules, solve
 from tensor_engine.assumptions import Assumptions, attained_divisors
 from tensor_engine.calculus import SGD
+from tensor_engine.exponents import Var
 from tensor_engine.graph import DENSE
 from tensor_engine.model_zoo import models as M
+from tests.cached import cache
 from tests.plants import certificate as plants
 from tools.derivation_certificate import checked
 from tests.test_derivation_certificate import (
@@ -21,19 +24,37 @@ from tests.test_derivation_certificate import (
     _attention_block,
     _context,
     _embeddings,
+    _edited,
+    _frozen_heads,
     _grid,
+    _head_gradient,
     _heads_split_emitted,
     _members,
     _rejections,
     _stack,
+    _stack_chain,
     _summed_attention,
     _summed_emitted,
     _tanh,
     _two_embeddings,
     _unstated,
+    _verdict,
+    _with_fields,
     _zero_bias_cert,
     needs_core,
 )
+
+
+@needs_core
+def test_an_untied_stacks_residual_claims_need_no_depth_premise_and_a_tied_one_stays_refused():
+    """`Cert.flipShows`: the core's mean-zero writes show the residual claims' depth premises at an untied update; read
+    depth tied, the update is refused."""
+    e = _stack()
+    (untied,) = certificate.check([e])
+    assert set(untied.verdicts.values()) == {"certified"}, untied.verdicts
+    (tied,) = certificate.check([_edited(e, lambda lines: [line.replace(" dt=- ", " dt=res ") for line in lines])])
+    refused = [verdict for verdict in tied.verdicts.values() if "reads depth tying (Assumptions.depth_tied)" in verdict]
+    assert len(refused) == len(tied.verdicts), tied.verdicts
 
 
 @needs_core
@@ -56,6 +77,56 @@ def test_the_nondegenerate_reads_are_rebuilt_at_exact_scales():
 
 
 @needs_core
+@pytest.mark.parametrize("fault", [
+    lambda line: re.sub(r" el=\S+", " el=stream", line) if line.startswith("assume ") else line,
+    lambda line: line.replace(" depth=depth:1 ", " depth=depth:1/2 ") if " out=res " in line else line],
+    ids=["earliest layer", "not its stream's depth"])
+def test_a_stream_updates_depth_read_is_the_cores_only_at_its_streams_declared_depth(fault):
+    """`DepthRead.decide`: the stack's residual reads its stream's declared depth, so no coefficient is blocked on its
+    `depth` read (with `depth tying`, which reads first, accepted); its stream read at the earliest layer (`el`,
+    emitted from `Assumptions.earliest`), or a depth other than the stream start's, puts it back."""
+    assert " el=stream|res" in " " + certificate._assume(Assumptions(earliest=("stream", "res")), None)
+    def blocked(lines):
+        report = plants._checked(lines, frozenset({"depth tying"}), rebound=True, of=_stack)
+        return {family for family, _ in (*report.blockers.values(), *report.step_blockers.values())}
+    lines = _stack().text.split("\n")
+    assert "depth" not in blocked(lines)
+    faulty = [fault(line) for line in lines]
+    assert faulty != lines and "depth" in blocked(faulty)
+
+
+@needs_core
+def test_a_rejected_exact_minimum_row_gives_way_to_the_recipe_operand_the_core_justifies():
+    """`Cert.relaxedRows`: the stack's final norm bounds its change by an exact minimum, a row no justification may
+    read; the emitter lists the cap-relaxed recipe operand the core proposes in its place, so with the stack's depth
+    premises stated every exponent certifies. That row forged back to the minimum's leaves `sigma[W_out]` refused."""
+    premises = ("per-layer buffers differ", "writes mean zero over depth", "depth-tied blocks")
+    chain = [e.text.split("\n") + [f"stated {certificate.token(p)}" for p in premises] for e in _stack_chain()]
+    check = lambda texts: certificate.check([certificate.rebound(e, t) for e, t in zip(_stack_chain(), texts)])
+    assert all(v == "certified" for report in check(chain) for v in report.verdicts.values())
+    lines = chain[1]
+    rows, whys = plants._of(lines, "row "), plants._of(lines, "why ")
+    minimum = {int(line.split()[1]) for line in plants._of(lines, "var ") if line.split()[2] == "M"}
+    read = next(i for i, row in enumerate(rows) if minimum & set(certificate.entries(row.split()[2]))
+                and whys[i] == whys[-1])
+    forged = [rows[read] if line == rows[-1] else line for line in lines]
+    sigma = next(v for v in _stack_chain()[1].variables if str(v) == "sigma[W_out]")
+    assert "reads an exact minimum" in check([chain[0], forged, chain[2]])[1].verdicts[sigma]
+
+
+def test_listed_rows_go_after_the_solves_own_and_move_its_split_alternatives_past_them():
+    """`_listed`: a proposed row follows the listed rows, its justification theirs; a proof's or bound's alternative
+    row (an index past the listed rows) moves past it, a listed row's index stays."""
+    text = "\n".join(["row 0 0:1", "row 0 1:1", "point 0 0", "proof 0 S 0 2 L 0:1,2:1 L 1:1,2:1", "ub 1:1 E 2:1,1:1",
+                      "why bound 0", "why bound 1"])
+    e = certificate._listed(certificate.Emitted(text, [], "", {}), [["0", "0:1,1:-1", "rule 0 -"]])
+    assert e.text.split("\n") == ["row 0 0:1", "row 0 1:1", "row 0 0:1,1:-1", "point 0 0",
+                                  "proof 0 S 0 2 L 0:1,3:1 L 1:1,3:1", "ub 1:1 E 1:1,3:1", "why bound 0", "why bound 1",
+                                  "why rule 0 -"]
+    assert e.appended == 1
+
+
+@needs_core
 def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error():
     """Only rebuild nondegenerate rows. The producer's forward call sets an op field, a model error even there."""
     lines = [re.sub(r" ds=\S+", " ds=nondegenerate", line) if line.startswith("assume ") else line
@@ -72,8 +143,154 @@ def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error()
 def test_split_rotated_scores_read_clt_by_slices():
     """`Slices`: W_q's row slices pass the head split (a regroup) and rope (pairs), so the scores' head_dim sum is
     a sum of orthogonal pairs, read CLT (the carries are the core's, `Core/SliceParity.lean`)."""
-    report = certificate.check(_heads_split_emitted())[0]
+    report, = certificate.check([_heads_split_emitted()])
     assert not any("contract reads init coherence" in v for v in report.rejected.values())
+
+
+@needs_core
+@pytest.mark.parametrize("rotated", [False, True])
+def test_two_sided_forward_scales(rotated):
+    e = _frozen_heads() if rotated else _heads_split_emitted(False)
+    report, = certificate.check([e])
+    assert report.steps["grad", "W_q"] == "certified", report.steps
+    if rotated:
+        assert "contraction forward moments" in report.step_reads["grad", "W_q"][1]
+    with mock.patch.object(core, "available", lambda: False):
+        assert _head_gradient(e) == certificate.UNAVAILABLE
+
+
+@needs_core
+def test_product_law_after_a_shared_use_cannot_be_substituted_by_a_statement():
+    """Make the query path read the key draw too. The query draw still provides
+    pair flips. Even stating the product law cannot restore the extra witness."""
+    e = _frozen_heads()
+    lines = e.text.splitlines()
+    i = next(i for i, line in enumerate(lines) if " out=left " in line)
+    slot = e.variables.index(Var("sigma", "W_k"))
+    lines[i] = lines[i].replace("pname=_", "pname=W_k").replace("draw=0 unk=0", "draw=1 unk=1").replace(
+        "law=-", "law=gaussian")
+    lines = [line.replace(" p=0 ", f" p=1 sigma=${slot}:1 mu=_ grown=_ ") if line.startswith(f"call {i} forward ")
+             else line for line in lines]
+    assert "contraction forward product law, decided by the engine" in _head_gradient(certificate.rebound(e, lines))
+    premise = quote("contraction forward product law")
+    lines = [f"stated {premise} scores" if line.startswith(f"decided {premise} ") else line for line in lines]
+    assert "divisor rests on attained divisors at scores," in _head_gradient(certificate.rebound(e, lines))
+
+
+@needs_core
+def test_missing_post_transform_moments():
+    e = _frozen_heads()
+    lines = [line for line in e.text.splitlines() if line != "stated contraction%20forward%20moments scores"]
+    assert lines != e.text.splitlines()
+    assert "contraction forward moments, not stated" in _head_gradient(certificate.rebound(e, lines))
+
+
+@needs_core
+@pytest.mark.parametrize("out,old,new", [
+    ("replicate", "%20p%20", "%20k%20"),
+    ("unflatten", "%20p%20", "%20k%20"),
+    ("W_v", " ov=M:0:_ ", " ov=M:0:0 "),
+    ("embed", " mapped=0 ", " mapped=1 "),
+    ("embed", " mapped=0 ", " "),
+    ("embed", " ball=0 ", " ball=1 "),
+    ("embed", " pview=0 ", " pview=1 "),
+])
+def test_unwitnessed_average(out, old, new):
+    e = _heads_split_emitted(False)
+    lines = [line.replace(old, new, 1) if f" out={out} " in line else line for line in e.text.splitlines()]
+    assert lines != e.text.splitlines()
+    assert "divisor rests on attained divisors at avg," in _head_gradient(certificate.rebound(e, lines))
+
+
+@needs_core
+def test_omitted_feature_is_not_a_total_view():
+    """The copy before the radix omits the last source label, then it reappears
+    at the output. Position still matches but Term.Valued.pull can pad."""
+    e = _frozen_heads()
+    lines = [line.replace(quote("move 5 0 1 2 4 3"), quote("move 4 0 1 2 4"))
+             if " out=replicate " in line else line for line in e.text.splitlines()]
+    assert lines != e.text.splitlines()
+    assert "divisor rests on attained divisors at avg," in _head_gradient(certificate.rebound(e, lines))
+
+
+@needs_core
+@pytest.mark.parametrize("role", ["Q:1;K:0", "Q:0;K:0"])
+def test_moments_do_not_waive_the_joined_volume(role):
+    # The free heads axis grows. The contraction is over the fixed feature axis.
+    e = _frozen_heads()
+    lines = [line.replace(" ov=Q:1;K:1 ", f" ov={role} ") for line in e.text.splitlines()]
+    assert lines != e.text.splitlines()
+    result = _head_gradient(certificate.rebound(e, lines))
+    assert "divisor rests on attained divisors at scores," in result
+
+
+@needs_core
+@pytest.mark.parametrize("out", ["W_q", "W_v"])
+def test_an_undrawn_projection_fails_before_the_dot_or_average(out):
+    e = _frozen_heads()
+    lines = [line.replace(" draw=1 ", " draw=0 ") if f" out={out} " in line else line for line in e.text.splitlines()]
+    assert lines != e.text.splitlines()
+    assert "reads init coherence (Assumptions.init_coherent), decided by the engine" in _head_gradient(certificate.rebound(e, lines))
+
+
+@needs_core
+@pytest.mark.parametrize("old,new,success", [
+    ("2 0 1 leaf 0", "2 1 0 leaf 0", True),
+    ("mul 2 2 3", "mul 2 3 2", True),
+    ("mul 2 2 3", "div 2 2 3", False),
+    ("leaf 2 3 2", "leaf 2 2 3", False),
+])
+def test_one_hot_requires_a_column_in_storage_order(old, new, success):
+    """The input encoding and scalar-program fields alone cannot grant the lookup."""
+    e = _heads_split_emitted(False)
+    lines = e.text.splitlines()
+    i = next(i for i, line in enumerate(lines) if " out=embed " in line)
+    head, vt = lines[i].split(" vt=")
+    assert quote(old) in vt
+    lines[i] = head + " vt=" + vt.replace(quote(old), quote(new), 1)
+    result = _head_gradient(certificate.rebound(e, lines))
+    if success:
+        assert result == "certified"
+    else:
+        assert "divisor rests on attained divisors at avg," in result
+
+
+@needs_core
+@pytest.mark.parametrize("order,ok", [("1,0", True), ("0,1", True), ("0,0", False), ("0,2", False), ("0", False)])
+def test_column_storage_order(order, ok):
+    e = _heads_split_emitted(False)
+    lines = [re.sub(r" pview=0( rawOrder=\S+)? ", f" pview=1 rawOrder={order} ", line) if " out=embed " in line
+             else line for line in e.text.splitlines()]
+    assert lines != e.text.splitlines()
+    result = _head_gradient(certificate.rebound(e, lines))
+    if ok:
+        assert result == "certified"
+    else:
+        assert "divisor rests on attained divisors at avg," in result
+
+
+@needs_core
+@pytest.mark.parametrize("functional", [True, False])
+def test_traced_storage_order_is_the_executed_view_not_nominal_axes(functional):
+    from tests.test_embedding_max_norm import _trace
+    from tensor_engine.graph import StorageOrder
+
+    traced, model = _trace(functional)
+    op = next(op for op in traced.graph.ops if op.attrs.get("parameter_map") is not None)
+    view = op.attrs["parameter_map"]
+    weight = model.embed.weight
+    assert view.apply(weight).equal(weight.T)
+    assert certificate._storage_fields(op)["rawOrder"] == "1,0"
+    # Same nominal axes but an arbitrary action must not inherit the permutation.
+    op.attrs["parameter_map"] = replace(view, apply=lambda w: w.T[:1].expand_as(w.T))
+    assert certificate._storage_fields(op)["rawOrder"] == "-"
+
+    class Overridden(StorageOrder):
+        def __call__(self, value):
+            return value.T[:1].expand_as(value.T)
+
+    op.attrs["parameter_map"] = replace(view, apply=Overridden((1, 0)))
+    assert certificate._storage_fields(op)["rawOrder"] == "-"
 
 
 @needs_core
@@ -141,12 +358,12 @@ def test_a_choice_between_agreeing_branches_reads_nothing():
     calls = _attend_calls(emitted[0].text)
     rejected = [why for r in reports for why in r.rejected.values()]
     assert calls and not any(why.split(":")[0] in calls for why in rejected)      # none at attend's own calls
-    # its lowered change's `mul_delta` read is credited on `product change moments` stated for attend: stated only at
-    # the scores op (also stating it) it is refused, one row fewer justified
+    # its lowered change's `mul_delta` read rests on `product change moments` stated for attend, the lower condition of
+    # its credit: stated only at the scores op (also stating it), the change bounds no demand
     moments = assumptions.PRODUCT_CHANGE_MOMENTS.name
     without = _unstated(emitted[0], {moments}, "attn")
-    assert without.rows[0] == reports[0].rows[0] - 1
-    assert any(f"mul_delta: conditional on {moments}" in why for why in without.rejected.values())
+    assert without.rows[0] == reports[0].rows[0] - 1                                  # the one product read at attn
+    assert any(f"the lower condition {moments} is not stated" in why for why in without.rejected.values())
     assert not any("mul_delta: " in why for why in rejected)
     assert not any("attend reads init coherence" in why for why in whys)
     lines = [line for line in plants._attention().text.split("\n") if line != "stated coherent%20averages"]
@@ -189,6 +406,30 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     attention, masked = M.attention_block(), self_masked_attention("blocks", False, grown=False)
     assert decided(attention, frozenset())["attn"][0] == Mono() and "attn" not in decided(attention, {"embed"})
     assert decided(masked, frozenset())["scores"][0] == Mono() and "scores" not in decided(masked, {"W_in"})
+
+    # A declared zero is available when binding the operand list. A solve-only zero must not
+    # let replay restore the overlap without a bound score operand.
+    from tests.test_sequence import _normed_attention
+    for declared in (True, False):
+        g = _normed_attention(False, Mono.of(width=2), mask="none",
+                              wrap=lambda g, p: g.bias(p, "pb", zero_init=declared))
+        d, emitted = certificate.emit(lambda: solve.derive(g, init={} if declared else {"pb": "zero"}))
+        assert emitted
+        if not declared:
+            assert d.forward["o"] == d.forward["W_v"]
+            assert any(i.startswith("o: no verified source") for i in d.issues)
+        for e, report in zip(emitted, certificate.check(emitted), strict=True):
+            rows = e.text.splitlines()
+            op, = [line for line in plants._of(rows, "op ") if " out=o " in line]
+            assert (" reads=scores " if declared else " reads=- ") in op
+            calls = {f"call {i}" for i, line in enumerate(plants._of(rows, "call "))
+                     if line.split()[1] == op.split()[1]}
+            assert calls
+            rejected = [why for why in report.rejected.values() if why.split(":")[0] in calls]
+            if declared:
+                assert not rejected
+            else:
+                assert any("attend reads across overlap" in why for why in rejected)
 
 
 @needs_core
@@ -289,8 +530,8 @@ def test_attends_prune_over_unknowns_replays():
 def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation():
     """With its member premises dropped and the downstream norm's supplied, attend's lower change replay drops the two
     first-order terms of `mul_delta` the table leaves unattained and keeps `dx0 dx1`, resting on the stated
-    noncancellation and `product change moments`, which credit its lower `mul_delta` read. Without the moments it is
-    refused for that conditional credit; with noncancellation unstated, as unattained. Attend's attained change is
+    noncancellation and `product change moments`, which credit its lower `mul_delta` read. Without the moments, its
+    credit's lower condition, it bounds no demand; likewise with noncancellation unstated. Attend's attained change is
     planted (the engine drops it: softmax's change is unattained)."""
     e = _attention_block(over=True)[1][0]
     product = "contraction forward product law"
@@ -310,11 +551,12 @@ def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation()
     assert not any("mul_delta: " in why for why in report.rejected.values()), _rejections(report)
     moments = assumptions.PRODUCT_CHANGE_MOMENTS.name
     without = _members(e, accept, drop=(*drop, moments), add=add)
-    assert any(f"mul_delta: conditional on {moments}" in why for why in without.rejected.values()), \
+    assert any(f"the lower condition {moments} is not stated" in why for why in without.rejected.values()), \
         _rejections(without)
     unstated = _members(e, accept, drop=(*drop, noncancelling), add=add)
     assert noncancelling not in unstated.stated
-    assert any(re.search(unattained, why) for why in unstated.rejected.values()), _rejections(unstated)
+    assert any(f"the lower condition {noncancelling} is not stated" in why for why in unstated.rejected.values()), \
+        _rejections(unstated)
     assert not any("prune" in v for v in _rejections(report))
 
 
@@ -334,10 +576,11 @@ def test_a_call_is_snapshot_as_it_ran():
 
 def test_without_the_core_nothing_is_certified():
     emitted = certificate.Emitted("axis width\nstep 0 0:1\npin 1", ["x", "y", "z"], "g",
-                                  {0: Fraction(0), 1: Fraction(0)})
+                                  {0: Fraction(0), 1: Fraction(0)}, {("eps", "W_q"): Fraction(-1)})
     with mock.patch.object(core, "available", lambda: False):
         report, = certificate.check([emitted])
     assert report.verdicts == {"x": certificate.UNAVAILABLE, "y": certificate.UNAVAILABLE}
+    assert report.steps == {("eps", "W_q"): certificate.UNAVAILABLE}
 
 
 @needs_core
@@ -359,11 +602,12 @@ def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
 
 @needs_core
 @pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
-def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault):
+def test_a_divisor_is_read_attained_where_the_core_decides_its_scale(fault):
     """`Cert.exactScale`: x + 0's forward replay does not show its scale attained, but the core decides its exact scale
-    (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading it as a divisor needs no stated
-    premise. With the bias declared drawn or value-mapped it has no exact scale and the divisor rests on the premise,
-    which the engine does not state (it shows the divisor attained)."""
+    (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading the sum as a divisor needs no stated
+    premise. With the bias value-mapped it has no exact scale, but the sum's scale is still its embedding term's: the
+    bias's term, read at its bound (`upperOf`), stays below it, so no divisor premise is read either (the engine's own
+    reading, `solve._unattained_divisors`)."""
     premise = attained_divisors("b").name
     emitted = _zero_bias_cert(fault)
     assert certificate.token(premise) not in emitted.text
@@ -375,7 +619,7 @@ def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault
     if fault == "law=gaussian":     # declared drawn with no init exponent numbered: refused before any row
         assert verdicts and all("sigma[b] is no variable" in v for v in verdicts), verdicts
         return
-    assert verdicts and unstated == ([] if fault is None else verdicts), verdicts
+    assert verdicts and not unstated, verdicts
 
 
 @needs_core
@@ -443,3 +687,386 @@ def test_compile_refuses_a_readout_bias_it_cannot_train(out, edit, why):
     assert lines != emitted.text.split("\n")
     reply = core.ask("witness\n" + "\n".join(lines)).split("\n")
     assert f"compiles false: {why}" in reply, reply
+
+
+@cache
+def _stepped(optimizer=ADAM):
+    derivation, (emitted,) = certificate.emit(lambda: derive_for(M.mlp(), optimizer), optimizer)
+    return derivation, emitted
+
+
+@cache
+def _stepped_report() -> certificate.Report:
+    """mlp's Adam certificate, checked strictly."""
+    return certificate.check([_stepped()[1]])[0]
+
+
+@needs_core
+def test_step_coefficients_certify_at_the_rendered_rules_or_name_their_first_rejection():
+    """Adam's lr and weight decay rest on the step claims alone; its eps on the gradient the backward rows rebuild; a
+    lookup's gradient on the read share the core decides from its bound counts (`Cert.readShare`), which with its
+    shared ids' share falling rests on the uniform id law: unstated, the engine's share is read and refused."""
+    derivation, emitted = _stepped()
+    report = _stepped_report()
+    rendered = parameterize(derivation, ADAM)
+    for kind, field in zip(certificate.STEP_KINDS[1:], ("lr", "eps", "weight_decay")):
+        assert report.steps[kind, "W_h1"] == "certified"
+        assert emitted.steps[kind, "W_h1"] == getattr(rendered["W_h1"], field).get("width")
+    assert report.step_reads["lr", "W_h1"][0] == ("adam_step_bound",)
+    assert set(report.step_reads["wd", "W_h1"][0]) == {"weight_decay_equilibrium", "adam_step_bound"}
+    assert {"decay step stationarity", "decay equilibrium"} <= set(report.step_reads["wd", "W_h1"][1])
+    assert "adam_damping" in report.step_reads["eps", "W_h1"][0]
+    assert report.steps["grad", "W_h1"] == "certified"
+    assert report.steps["grad", "W_in"] == "certified"
+    assert report.steps["lr", "W_in"] == "certified"
+    counts = " lookup_ids=1 lookup_uses=1"
+    lines = [line.replace(counts, " lookup_ids=width:1 lookup_uses=width:1") for line in emitted.text.split("\n")]
+    assert sum(counts in line for line in emitted.text.split("\n")) == 1
+    falling = plants._checked(lines, frozenset(), rebound=True, of=lambda: emitted)
+    assert falling.step_blockers["grad", "W_in"] == ("read_share", True)
+
+
+@needs_core
+def test_a_counted_gradient_rests_on_its_terms_moments_at_every_count():
+    """Two terms of a counted gradient sum can cancel whatever the count (a norm gain broadcast over
+    two rows), so a broadcast parameter's gradient rests on `sum term moments` at every count
+    (`Core/Attained.lean`'s `termMomentRests`): it reports it, and with it unstated its gradient is refused."""
+    _, emitted = _stepped()
+    premise = assumptions.SUM_TERM_MOMENTS.name
+    report = _stepped_report()
+    assert report.steps["grad", "b_h1"] == "certified"
+    assert premise in report.step_reads["grad", "b_h1"][1]
+    lines = [line for line in emitted.text.split("\n") if line.split()[:2] != ["stated", quote(premise, safe="")]]
+    assert len(lines) < len(emitted.text.split("\n"))
+    without = plants._checked(lines, frozenset(), rebound=True, of=lambda: emitted)
+    assert without.step_blockers["grad", "b_h1"][0] == "unstated premise"
+    assert premise in without.steps["grad", "b_h1"]
+
+
+@needs_core
+def test_plant_a_misstated_step_coefficient_is_uncertified():
+    _, emitted = _stepped()
+    stated = f"coef lr W_h1 {emitted.steps['lr', 'W_h1']}"
+    assert stated in emitted.text.split("\n")
+    report, = certificate.check([replace(emitted, text=emitted.text.replace(stated, "coef lr W_h1 5"))])
+    assert report.steps["lr", "W_h1"].startswith("uncertified: its rows give")
+    assert report.step_blockers["lr", "W_h1"] == ("step value", False)
+    assert report.steps["wd", "W_h1"] == "certified"
+
+
+@needs_core
+def test_plant_a_step_reading_other_than_the_transforms_is_refused():
+    """`readingOf`: an `sx` line whose entry claim reads the gradient at another power than the `xf` descriptor's."""
+    _, emitted = _stepped()
+    lines = [line.replace(" adam_step_bound ", " sgd_momentum ") if line.startswith("sx W_h1 ") else line
+             for line in emitted.text.split("\n")]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    report, = certificate.check([replace(emitted, text="\n".join(lines), bound_digest=bound)])
+    assert bound != emitted.bound_digest
+    assert report.step_blockers["lr", "W_h1"] == ("step reading", False)
+
+
+@needs_core
+def test_exponent_verdicts_do_not_read_the_step_lines():
+    """A rendered rule's premises are stated for its step coefficients only (`sstated`): the exponents' verdicts and
+    reads are those of the certificate without an optimizer."""
+    _, emitted = _stepped()
+    plain = _grid("mlp2_relu", ADAM)
+    assert any(line.startswith("sstated ") for line in emitted.text.split("\n"))
+    assert [line for line in emitted.text.split("\n") if line.startswith("stated ")] == [
+        line for line in plain.text.split("\n") if line.startswith("stated ")]
+    stepped, bare = _stepped_report(), *certificate.check([plain])
+    assert (stepped.verdicts, stepped.reads) == (bare.verdicts, bare.reads)
+
+
+@needs_core
+def test_a_gradient_scaled_step_is_certified_only_through_its_backward_rows():
+    """SGD's lr reads the stored gradient: where a backward row is not shown attained it is uncertified there."""
+    _, emitted = _stepped(SGD)
+    report, = certificate.check([emitted])
+    assert report.steps["lr", "W_out"] == "certified" and "sgd_momentum" in report.step_reads["lr", "W_out"][0]
+    assert report.step_blockers["lr", "W_h1"] == ("unattained", True)
+    assert report.step_blockers["eps", "W_h1"] == ("unstated coefficient", True)
+
+
+@cache
+def _attention_steps():
+    return certificate.emit(lambda: derive_for(M.attention_block(), ADAM), ADAM)[1]
+
+
+@cache
+def _attention_reports():
+    return certificate.check(_attention_steps())
+
+
+@needs_core
+def test_a_fixed_id_space_attains_the_average_even_over_growing_keys():
+    """The sequence solve has growing positions but only a fixed table's worth of distinct values."""
+    i = next(i for i, e in enumerate(_attention_steps()) if "axis seq" in e.text.splitlines())
+    report = _attention_reports()[i]
+    assert report.steps["grad", "W_q"] == "certified", report.steps["grad", "W_q"]
+    with mock.patch.object(core, "available", lambda: False):
+        absent = certificate.check(_attention_steps())[i]
+    assert absent.steps["grad", "W_q"] == certificate.UNAVAILABLE
+
+
+@needs_core
+@pytest.mark.parametrize("fault", ["support", "axis"])
+def test_a_growing_average_needs_fixed_ids_on_the_key_axis(fault):
+    """Neither an unchanged collision field nor an unchanged map role suffices."""
+    e = next(e for e in _attention_steps() if "axis seq" in e.text.splitlines())
+    lines = e.text.splitlines()
+    if fault == "support":
+        lines = _with_fields(lines, "embed", insizes="seq:1")
+    else:
+        # Keep the feature layout, but remove the position label from the value map.
+        lines = [line.replace("%20p%20", "%20k%20", 1) if " out=W_v " in line else line for line in lines]
+    assert lines != e.text.splitlines()
+    report, = certificate.check([certificate.rebound(e, lines)])
+    assert "divisor rests on attained divisors at attn, not stated" in report.steps["grad", "W_q"], report.steps
+
+
+@needs_core
+def test_an_average_read_coherent_is_credited_by_its_claim():
+    """`claims.COHERENT_SUM`: attention_block's attend average, read coherent on `coherent averages`, credits the rows
+    reading it, so its second solve certifies W_o's exponents and step."""
+    report = _attention_reports()[1]
+    for name in ("sigma[W_o]", "mu[W_o]"):
+        assert _verdict(report, name) == "certified"
+        claims_read, premises = {str(v): r for v, r in report.reads.items()}[name][:2]
+        assert claims.COHERENT_SUM.name in claims_read and assumptions.COHERENT_AVERAGE.name in premises
+    assert report.steps["lr", "W_o"] == report.steps["wd", "W_o"] == "certified"
+
+
+@needs_core
+@pytest.mark.parametrize("gain", ["ln", "ln_f"])
+def test_a_norm_gains_gradient_reads_no_claim_of_a_branch_it_does_not_take(gain):
+    """`Expr.specialize`: an rms norm's gain gradient drops its coherent term (mean-free) and a decided choice between
+    agreeing branches, noting only the claims of the branches they take, so no l2 output claim's unattained role is
+    charged."""
+    assert _attention_reports()[1].step_blockers.get(("grad", gain), ("certified",))[0] != "unattained"
+
+
+@needs_core
+def test_no_step_coefficient_reads_an_exact_minimum():
+    """`stepLines_minima`: the steps are re-derived with x*'s exact minima cleared, so attention_block's gradients
+    through its norm, whose saturated change is an unsettled minimum, certify without reading it."""
+    report = _attention_reports()[1]
+    minima = [v for v in _attention_steps()[1].variables if v.kind == "M"]
+    assert any(report.verdicts.get(v) != "certified" and v not in report.justified for v in minima)
+    assert report.steps["grad", "W_q"] == report.steps["eps", "W_o"] == "certified"
+    assert not {v for reads in report.step_reads.values() for v in reads[2]} & set(minima)
+
+
+@needs_core
+def test_a_step_reading_an_unsettled_variable_is_refused():
+    """`coefVerdict`: mlp's W_h1 gradient reads the variable the solve's last lex step settles; with that step's dual
+    cut short the variable is unsettled and the gradient is refused on reading it."""
+    _, emitted = _stepped()
+    lines = emitted.text.split("\n")
+    last = [line for line in lines if line.startswith("step ")][-1]
+    target = int(last.split()[1])
+    report = _stepped_report()
+    assert target in [emitted.variables.index(v) for v in report.step_reads["grad", "W_h1"][2]]
+    planted, = certificate.check([replace(emitted, text="\n".join(f"step {target} 0:1" if line == last else line
+                                                                  for line in lines))])
+    assert planted.steps["grad", "W_h1"].startswith(f"uncertified: reads variable {target}: "), planted.steps
+
+
+def _sized_eps(edit) -> tuple[str, tuple]:
+    """attention_block's width-solve eps of W_q, which the engine sizes at its init gradient (`size_eps`), each line
+    edited by ``edit``: its verdict and first blocker."""
+    e = _attention_steps()[1]
+    report, = certificate.check([certificate.rebound(e, [edit(line) for line in e.text.split("\n")])])
+    return report.steps["eps", "W_q"], report.step_blockers.get(("eps", "W_q"))
+
+
+@needs_core
+def test_an_eps_sized_at_another_reading_is_rebuilt_at_both_gradient_scales():
+    """`Core/StepCoef.lean` `epsOf`: W_q's eps is the damping claim at the smaller of its gradients at both scales, the
+    init one replayed with `gs` flipped. Its copies do not grow and the gradient reads no unsettled minimum, so both
+    certify. A size below the rebuilt one may use a reading not rebuilt (open); one above is refused."""
+    report = _attention_reports()[1]
+    assert report.steps["eps", "W_q"] == report.steps["grad", "W_q"] == "certified"
+    resized = lambda q: lambda line: f"coef eps W_q {q}" if line == "coef eps W_q -1" else line
+    assert _sized_eps(resized(-2))[1] == ("not implemented", True)
+    assert _sized_eps(resized(0))[1] == ("step value", False)
+
+
+@needs_core
+def test_a_broadcast_mean_above_one_stays_a_decided_read():
+    """Replay init first: only the other scale can see W_q's oversized training-only mean."""
+    def oversized(line):
+        return line.replace("gs=training", "gs=init").replace("W_q>1>1", "W_q>width:1>1")
+
+    verdict, blocker = _sized_eps(oversized)
+    assert blocker == ("broadcast mean", True)
+    assert verdict.startswith("uncertified: at the other gradient scale: the parameter row of W_q:")
+
+
+@needs_core
+def test_an_eps_sized_at_init_needs_a_loss_law_that_keeps_its_seed():
+    """`otherGrad`: at init the rows read the loss seed as attained, which only a proved law keeps
+    (`Netsor.provedLoss`); mse's vanishes as its output nears its target, so the sized eps is not rebuilt."""
+    verdict, blocker = _sized_eps(lambda line: line.replace("lossLaw=cross_entropy", "lossLaw=mse"))
+    assert blocker == ("not implemented", True)
+    assert verdict == "uncertified: the loss input unembed's law is not proved to keep its seed at init"
+
+
+@cache
+def _deep_steps():
+    return certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)[1][0]
+
+
+@cache
+def _deep_report():
+    return certificate.check([_deep_steps()])[0]
+
+
+@cache
+def _pinned_stream():
+    """Only F caps are listed. All parameters are frozen with given scale 1, all forward
+    coordinates are 0, and both residual factors are 1/L. No lex step checks the recipe."""
+    e = _deep_steps()
+    assert "axis depth" in e.text.splitlines()
+    keep = {i: v for i, v in enumerate(e.variables) if v.kind in ("F", "sigma")}
+    slots = {i: k for k, i in enumerate(keep)}
+    variables = list(keep.values())
+    pins = {k: Fraction(0) for k, v in enumerate(variables) if v.kind == "sigma"}
+    lines = []
+    for line in e.text.splitlines():
+        if line.startswith("op "):
+            scale = "depth:-1" if " stream=stream " in line else "1"
+            lines.append(line.replace(" tr=1 ", " tr=0 ").replace(" factor=free ", f" factor={scale} "))
+        elif line.startswith(("stream ", "axis ", "assume ", "xf ", "stated ", "decided ")):
+            lines.append(line)
+        elif line.startswith("call ") and line.split()[2] == "forward":
+            # Keep the ordinary F calls, not auxiliary affine reruns.
+            xs = line.split(" xs=")[1].split()[0]
+            if any(e.variables[int(i)].kind != "F" for i in re.findall(r"\$(\d+)", xs)):
+                continue
+            frozen = re.sub(r" (mu|grown)=\S+", r" \1=_", line)
+            lines.append(re.sub(r"\$(\d+)", lambda m: f"${slots[int(m[1])]}", frozen))
+    for k, v in enumerate(variables):
+        lines.append(f"var {k} {v.kind} {v.owner}")
+        if k in pins:
+            lines.extend([f"given {k} 0", f"pin {k}"])
+        else:
+            lines.extend([f"row 0 {k}:1", f"why bound {k}"])
+    for premise in (assumptions.PER_LAYER_BUFFERS_DIFFER, assumptions.WRITES_MEAN_ZERO_OVER_DEPTH,
+                    assumptions.DEPTH_TIED_BLOCKS):
+        lines.append("stated " + quote(premise.name, safe=""))
+    lines.extend(["point " + " ".join("0" for _ in variables), "coef grad W_q -1"])
+    return certificate.rebound(certificate.Emitted("", variables, "", pins, {("grad", "W_q"): Fraction(-1)}), lines)
+
+
+@needs_core
+def test_the_streams_lookup_survives_the_writes_before_the_attention_average():
+    """Both depth sums fit the incoming scale; the step passes without any lex steps."""
+    e = _pinned_stream()
+    report, = certificate.check([e])
+    assert report.steps["grad", "W_q"] == "certified", report.steps
+    with mock.patch.object(core, "available", lambda: False):
+        absent, = certificate.check([e])
+    assert absent.steps["grad", "W_q"] == certificate.UNAVAILABLE
+
+
+@needs_core
+def test_a_pinned_step_cannot_omit_the_last_writes_depth_bound():
+    """The listed rows still hold, but L unscaled writes swamp the embedding."""
+    e = _pinned_stream()
+    lines = _with_fields(e.text.splitlines(), "res_mlp", factor="1")
+    report, = certificate.check([certificate.rebound(e, lines)])
+    assert report.rows[0] == report.rows[1] > 0
+    assert "depth-summed" in report.steps["grad", "W_q"], report.steps
+
+
+@needs_core
+@pytest.mark.parametrize("write", ["shared", "cancel", "nonlocal"])
+def test_a_write_without_a_fresh_copy_keeps_the_attention_average_upper_only(write):
+    """Feed U twice, subtract that same U, or reuse a layer's draw."""
+    e = _pinned_stream()
+    lines = e.text.splitlines()
+    if write == "nonlocal":
+        i = next(i for i, line in enumerate(lines) if line.startswith("stream "))
+        stream, start, end, own, block = lines[i].split()
+        draws = own.split(";")
+        draws.remove("W_down")
+        lines[i] = " ".join((stream, start, end, ";".join(draws), block))
+    else:
+        lines = _with_fields(lines, "res_mlp", **{"in": "res_attn;W_o"})
+        f = {v.owner: i for i, v in enumerate(e.variables) if v.kind == "F"}
+        lines = [line.replace(f";${f['W_down']}:1", f";${f['W_o']}:1") if line.startswith("call ") else line
+                 for line in lines]
+        if write == "cancel":
+            edited = [line.replace("%20add%20", "%20sub%20") if " out=res_mlp " in line else line for line in lines]
+            assert edited != lines
+            lines = edited
+    report, = certificate.check([certificate.rebound(e, lines)])
+    assert "divisor rests on attained divisors at attn, not stated" in report.steps["grad", "W_q"], report.steps
+
+
+@needs_core
+def test_a_norm_gains_own_update_is_attained_only_on_its_products_moments():
+    """A gain shared by norms of complementary entries can step where one norm's entries are small, so
+    a norm gain's own update rows (`positivity.NORM_OWN_UPDATE`) rest on `product change moments`, which the
+    engine states at each trainable norm: withdrawn there, the rows reading that update attained are refused, and the
+    norm's desideratum is no longer covered by it."""
+    e = _deep_steps()
+    premise = quote(assumptions.PRODUCT_CHANGE_MOMENTS.name, safe="")
+    norms = {op.output.name for op in M.deep_transformer().ops if op.kind == "norm" and op.param is not None}
+    lines = e.text.split("\n")
+    kept = [line for line in lines if not (line.split()[:2] == ["stated", premise] and line.split()[-1] in norms)]
+    assert len(lines) - len(kept) == len(norms)
+    report = _deep_report()
+    without = plants._checked(kept, frozenset(), rebound=True, of=lambda: e)
+    refused = {i: why for i, why in without.rejected.items() if why != report.rejected.get(i)}
+    passthrough = r"call \d+: passthrough mu's reading is not shown attained"
+    covers = rf"the core does not show the desideratum covers ({'|'.join(norms)}): .*"
+    assert any(re.fullmatch(passthrough, why) for why in refused.values()), refused
+    assert any(re.fullmatch(covers, why) for why in refused.values()), refused
+    assert all(re.fullmatch(passthrough, why) or re.fullmatch(covers, why) for why in refused.values()), refused
+
+
+@needs_core
+def test_a_norms_call_with_no_term_in_a_channel_bounds_nothing_there():
+    """deep_transformer's norms also read their input's propagated change (channel `prop`, frozen gain), a call putting
+    no term in `shared`: their gains' attained shared changes need no attained reading of it (`Core/Divisor.lean`,
+    `unprojected`), so the rows' rebuild does not stop there."""
+    e = _deep_steps()
+    lines = e.text.split("\n")
+    norms = {line.split()[1] for line in plants._of(lines, "op ") if " kind=norm " in line}
+    prop = {f"call {k}: " for k, line in enumerate(plants._of(lines, "call "))
+            if line.split()[1] in norms and " channel=prop " in line}
+    report, = certificate.check([e])
+    whys = [*report.verdicts.values(), *report.rejected.values(), *(str(b) for b in report.step_blockers.values())]
+    assert prop and not any(call in why for why in whys for call in prop), sorted(set(whys))
+
+
+def _q_norm_grad(edit=lambda line: line) -> tuple:
+    """The first blocker of deep_transformer's W_q gradient, each certificate line edited by ``edit`` (None: dropped)."""
+    emitted = _deep_steps()
+    lines = [edited for line in emitted.text.split("\n") if (edited := edit(line)) is not None]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    edited = replace(emitted, text="\n".join(lines), bound_digest=bound)
+    report = _deep_report() if edited == emitted else certificate.check([edited])[0]
+    return report.step_blockers.get(("grad", "W_q"), ("certified",))
+
+
+def _q_norm(**fields):
+    return lambda line: _with_fields([line], "q_norm", **fields)[0]
+
+
+@needs_core
+@pytest.mark.parametrize("edit, room", [
+    (lambda line: line, True),
+    (lambda line: None if line == "stated fixed%20norm%20group%20entries" else line, False),
+    (_q_norm(grpu=0), False),
+    (_q_norm(grpu=0, grpn=2), True),
+    (_q_norm(grpn=1), False),
+], ids=["undeclared stated", "undeclared unstated", "unknown", "two entries", "one declared entry stated"])
+def test_a_fixed_norm_group_has_room_on_its_entries_or_its_stated_premise(edit, room):
+    """`Core/NormGroup.lean`: deep_transformer's q_norm runs over a fixed head dim of undeclared extent; its backward
+    is attained on the stated `fixed norm group entries`, or on two declared entries (an rms norm's), never on one, which
+    the premise does not override."""
+    assert (_q_norm_grad(edit)[0] != "unattained") == room

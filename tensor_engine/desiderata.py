@@ -1,13 +1,23 @@
-"""Desiderata, their case-split enforcement, and derivation reporting."""
+"""Desiderata, their case-split enforcement, and derivation reporting.
+
+For a lower target b on a scale X, let L be the witnessed maximum and U the all-terms maximum.
+L <= X <= U under the recorded premises: L >= b suffices, U < b refutes, and the gap is open.
+Intersect over comparisons: the witness search may find a solution, but only infeasibility of the
+necessary system establishes a conflict. This comparison assumes the supplied witness terms are
+attained; it does not prove the replay's input premises. The extra refutation terms never select coefficients.
+"""
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from functools import cached_property
+from urllib.parse import quote
 
 from .bound_types import Lowered
 from .checks import Fired
-from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, sweeping, witness
+from .core import available as core_available, le as core_le
+from .exponents import ONE, Affine, Mono, Var, freed, is_mono, mono_max, ray_label, sweeping
 from .errors import CaseSplitLimitError, DerivationError
 from . import lp
 
@@ -97,12 +107,14 @@ class Read:
 
 @dataclass(frozen=True)
 class Below:
-    """A `Desideratum.form`: a witness term t's alternative ``offset - t``, ``-t`` without one (picklable, as a
-    derivation is)."""
+    """An alternative t suffices if it reaches the target offset (zero by default). For a capped target
+    min(offset, cap), reaching either suffices. Both alternatives are derived from the same t."""
     offset: Affine | None = None
+    cap: Affine | None = None
 
     def __call__(self, term) -> tuple:
-        return (-term if self.offset is None else self.offset - term,)
+        primary = -term if self.offset is None else self.offset - term
+        return (primary,) if self.cap is None else (primary, self.cap - term)
 
 
 @dataclass(frozen=True)
@@ -126,6 +138,14 @@ class Desideratum:
     frozen: bool = False        # a stability split on `Frozen` term rows (`solve._frozen_note`)
     witness: Lowered | None = field(default=None, compare=False)    # what a `WITNESSED` family's alternatives read
     form: Callable | None = field(default=None, compare=False, repr=False)  # a witness term -> its alternatives
+    # Additional alternatives for refutation only. Never lower bounds or used to select coefficients.
+    possible: tuple[Affine, ...] = field(default=(), repr=False)
+
+    def necessary(self) -> Desideratum:
+        """Allow every term, including upper-only paths."""
+        if not self.possible:
+            return self
+        return Desideratum("necessary", self.alternatives + self.possible, self.why)
 
     def __post_init__(self):
         if self.family not in WITNESSED:
@@ -139,7 +159,30 @@ class Desideratum:
     def mapped(self, fn: Callable, **changes) -> Desideratum:
         """This row with every alternative (and its form, so they stay derived from the witness) mapped by ``fn``."""
         form = None if self.form is None else _Mapped(self.form, fn)
-        return replace(self, alternatives=tuple(map(fn, self.alternatives)), form=form, **changes)
+        return replace(self, alternatives=tuple(map(fn, self.alternatives)), form=form,
+                       possible=tuple(map(fn, self.possible)), **changes)
+
+
+@dataclass(frozen=True)
+class RayScale:
+    """A diagnostic known only on one face ray. Never extrapolate it to other directions."""
+    rates: tuple[tuple[str, Fraction], ...]
+    exponent: Fraction
+
+    @classmethod
+    def projected(cls, scale, rates):
+        return cls(tuple(sorted((a, Fraction(q)) for a, q in rates.items() if q)), scale.get("t"))
+
+    def at(self, rates):
+        axis, rate = self.rates[0]
+        factor = rates.get(axis, 0) / rate
+        if (factor <= 0 or any(not isinstance(q, (int, Fraction)) for q in rates.values())
+                or {a: q for a, q in rates.items() if q} != {a: q * factor for a, q in self.rates}):
+            raise DerivationError("the scale is known only on its reported ray")
+        return factor * self.exponent
+
+    def __str__(self):
+        return f"{Mono.of(t=self.exponent)} at " + ", ".join(f"{quote(a, safe='')}={q}" for a, q in self.rates)
 
 
 class DesiderataReport:
@@ -171,30 +214,57 @@ class DesiderataReport:
         upstream-most scale of each is set at its largest allowed value."""
         return self.uniqueness().gauge()
 
+    @cached_property
+    def _face_regimes(self):
+        """A sampled face can refute the read or make an otherwise witnessed reading uncertain."""
+        from .assumptions import nondegenerate_read
+        reads = {nondegenerate_read(r.tensor, r.op, r.input_index, r.what).name: r for r in self.reads}
+        found, gaps = {}, {}
+        for rates, members in self._face_samples.values():
+            for name, read in reads.items():
+                m = members.get(name)
+                outcome = m.at({"t": Fraction(1)}) if m else "undetermined"
+                if outcome == "failed":
+                    found.setdefault(read, (rates, RayScale.projected(m.comparisons[0][1], rates)))
+                if m and m.row_witness is not None and core_le(ONE, m.row_witness) is False:
+                    gaps.setdefault(read, RayScale.projected(m.row_witness, rates))
+        return found, gaps
+
     def regimes(self) -> dict[Read, dict[str, Fraction] | None | str]:
         """Classify reads as a vanishing-ray witness, nondegenerate (`None`), or `"unknown"`."""
+        self._require_comparison_point()
         self._structure()
         result = {}
         for read in self.reads:
-            ray = _vanishing_ray(read.scale(self))
+            ray = self._admitted_failure(ONE, read.scale(self))
             attained = read.attained_scale(self)
-            result[read] = ray if ray is not None else (None if attained is not None and ONE.le(attained) else "unknown")
+            # A product proof cannot establish coverage over independently solved faces.
+            covered = self.face_readings is None and attained is not None and core_le(ONE, attained) is True
+            result[read] = ray if ray is not None else (None if covered else "unknown")
+        if self.face_readings is not None:
+            failures, _ = self._face_regimes
+            result.update({r: ray for r, (ray, _) in failures.items()})
         return result
 
     def _read(self, r: Read):
+        if self.face_readings is not None and r in self._face_regimes[0]:
+            return self._face_regimes[0][r][1]
         return r.scale(self)
 
-    def degenerate(self) -> dict[Read, Mono]:
-        """The enforced reads `regimes` finds vanishing, with their read scale. Empty for a derived parameterization
-        unless nothing stable avoids it (`Assumptions.desiderata`)."""
+    def degenerate(self) -> dict[Read, Mono | RayScale]:
+        """The enforced reads whose upper bounds vanish at this point, with their read scales."""
         return {r: self._read(r) for r, ray in self.regimes().items()
                 if r.enforced and ray not in (None, "unknown")}
 
-    def unwitnessed(self) -> dict[Read, Mono]:
-        """The reads whose nondegenerate row the solver finds unmet (`unwitnessed`) on a ray, with their witnessed
-        scale: an open read met by its change is premised (`nondegenerate_read`), not violated."""
-        return {r: s for r in self.reads if (s := r.witnessed_scale(self)) is not None
-                and (ray := _vanishing_ray(s)) is not None and unwitnessed(r, self, ray)}
+    def unwitnessed(self) -> dict[Read, Mono | RayScale]:
+        """The reads whose witness falls short on a ray. This alone does not establish degeneracy."""
+        self._require_comparison_point()
+        self._structure()
+        found = {r: s for r in self.reads if (s := r.witnessed_scale(self)) is not None
+                 and (ray := self._admitted_failure(ONE, s)) is not None and unwitnessed(r, self, ray)}
+        if self.face_readings is not None:
+            found.update({r: s for r, s in self._face_regimes[1].items() if r.enforced})
+        return found
 
     def degenerate_issues(self) -> list[str]:
         """An issue per ordinary or enforced read `regimes` finds vanishing, naming a ray where it does."""
@@ -205,6 +275,8 @@ class DesiderataReport:
         return self._regime_messages(diagnostic=True)
 
     def _regime_messages(self, *, diagnostic: bool) -> list[str]:
+        if self.outside_domain is not None or not self.settled:
+            return []
         return [f"degenerate: {r.kind} {r.op} reads its {r.what} {r.tensor} below "
                 f"{'its trained scale' if r.ratio else 'its own O(1) scale'} on the ray {ray_label(ray)}: the read "
                 f"({'init / trained' if r.ratio else 'trained: init scale or change'}) {self._read(r)} vanishes there"
@@ -214,19 +286,25 @@ class DesiderataReport:
         """Fill `reads`, `exempt` and `attained_compared` where the derivation was built by `evaluate` (not solved):
         read them off the graph's desiderata build, which makes the non-lazy rows."""
         if self.reads is None or self.exempt is None or self.attained_compared is None:
-            zero = {name for name, p in self.graph.params.items() if p.zero_init}
-            from . import solve
-            built = solve.build(self.graph, solve.resolve_assumptions(self.graph, self.assumptions), {}, zero, {}, True)
+            from . import provenance, solve
+            zero = {name for name, p in self.graph.params.items()
+                    if (self.scales[name].sigma is None if name in self.scales else p.zero_init)}
+            grown = {name: s.grown for name, s in self.scales.items() if s.mu is None and s.grown is not None}
+            with provenance.scoped(dict.fromkeys(zero, "zero")):
+                resolved = solve.resolve_assumptions(self.graph, self.assumptions)
+                built = solve.build(self.graph, resolved, {}, zero, grown, True)
             self.reads, self.exempt, self.attained_compared = built.reads, built.exempt, built.attained_compared
+            self.carried_reads, self.met = built.carried_reads, built.met
 
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them
-        (``"nondegenerate"``: `unwitnessed`, ``"non_lazy"``: `lazy`), restricted to the enabled and violated ones.
-        ``"coupled"``: the rays where enforcement fell back to the order's solution (case split abandoned at its limit,
-        or its maximum fails the exact check), with the reason. ``"conflict"``: the rays where stability proves the
-        desiderata infeasible (a forced tradeoff, not a failed derivation), with the reason."""
+        (``"nondegenerate"``: `degenerate`, ``"non_lazy"``: `lazy`), restricted to the enabled and violated ones.
+        ``"coupled"``: enforcement fell back without proving impossibility. ``"conflict"``: the necessary
+        system is infeasible, subject to the reported qualifications. A witness shortage alone is open.
+        An exempt own update is still diagnosed in lazy() and desiderata_at(), but only the total is enforced."""
+        self._require_comparison_point()
         self._structure()
-        found = {"nondegenerate": self.unwitnessed(),
+        found = {"nondegenerate": self.degenerate(),
                  "non_lazy": self.lazy(reported=True)}
         result = {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}
         if self.coupled_unmet:
@@ -404,34 +482,49 @@ def enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, 
     return split([], range(len(choices)))
 
 
-def _vanishing_ray(scale) -> dict[str, Fraction] | None:
-    """A ray on which ``scale`` vanishes (an axis where one does), or None."""
-    if ONE.le(scale):
-        return None
-    axis = next((a for a in sorted(scale.axes) if scale.get(a) < 0), None)
-    return {axis: Fraction(1)} if axis is not None else witness(ONE, scale)
-
-
 def _held(entries, point) -> bool:
     """Whether an alternative of a projected desideratum (`SearchRows.alternatives`) holds exactly at ``point``."""
     return desideratum_level([row for _, row in entries], point) >= 0
 
 
 def unwitnessed(read: Read, d, weights: dict[str, Fraction]) -> Fired:
-    """Whether the enforced ``read``'s nondegenerate row is unmet along ``weights``: its witnessed alternatives
-    (`Read.witnessed_scale`) vanish there; one with none violates nothing."""
-    return read.enforced and (s := read.witnessed_scale(d)) is not None and s.at(weights) < 0
+    """Whether an enforced read has a witness but that witness vanishes along ``weights``."""
+    from .solve import _project_reads
+    point, along = d._comparison_point(weights)
+    if point is not d:
+        read, = _project_reads((read,), weights)
+    return _short_witness(read, point, along)
 
 
-def violates(d, a, weights: dict[str, Fraction]) -> tuple[str, ...]:
-    """The enabled desiderata (`Assumptions.desiderata`) the evaluated derivation ``d`` (its `reads`, `exempt` and
-    `attained_compared` set) violates along ``weights`` (axis -> rate): `Derivation.degenerate` and `lazy` read exactly
-    on those axes' exponents."""
+def _short_witness(read, d, weights):
+    from .solve import _projected_le
+    return (read.enforced and (s := read.witnessed_scale(d)) is not None
+            and _projected_le(ONE, s, weights) is False)
+
+
+def violates(d, a, weights: dict[str, Fraction], seek_witness: bool = False) -> tuple[str, ...]:
+    """Failures at the upper bound. With ``seek_witness``, also return shortages worth a witness search."""
+    point, along = d._comparison_point(weights)
+    return point_violations(point, a, along, seek_witness)
+
+
+def point_violations(d, a, weights, seek_witness=False):
+    """The solver has already projected to its own ray. Even a constant projected graph
+    (no remaining scaling axes) can have a comparison to check on that ray."""
+    from .solve import _projected_le
+    d._require_comparison_point()
+    if not core_available():
+        return ()    # no order comparison: retain the order point and state the members
+    if a.desiderata:
+        d._structure()
+
     def lazy() -> bool:
-        return bool(d.lazy(weights, reported=True))
+        return any(d._lazy_change(t.name, weights, attained=seek_witness and t.name in d.attained_compared,
+                                  reported=True) for t in d._learning())
 
     def degenerate() -> bool:
-        return any(unwitnessed(r, d, weights) for r in d.reads)
+        return any(r.enforced and (_projected_le(ONE, r.scale(d), weights) is False
+                                   or seek_witness and _short_witness(r, d, weights)) for r in d.reads)
 
     checks = {"non_lazy": lazy, "nondegenerate": degenerate}
     return tuple(name for name in a.desiderata if checks[name]())

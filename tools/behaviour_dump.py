@@ -306,7 +306,7 @@ def _role(raw):
 
 def _decided(raw) -> tuple:
     from tensor_engine.assumptions import Decided
-    return tuple(Decided(**d) for d in raw)
+    return tuple(Decided(**{**d, "at": tuple(d.get("at", ()))}) for d in raw)
 
 
 def _verification(raw):
@@ -343,8 +343,8 @@ RULE_RECORD = {
     **{f: (_mono_json, _mono) for f in RULE_FIELDS},
     "ray_limits": (_limits_json, _limits),
     "refused": (list, tuple),
-    "decided": (lambda found: [{"name": d.name, "outcome": d.outcome.value, "reason": d.reason, "ray": d.ray}
-                               for d in found], _decided),
+    "decided": (lambda found: [{"name": d.name, "outcome": d.outcome.value, "reason": d.reason, "ray": d.ray,
+                                **({"at": list(d.at)} if d.at else {})} for d in found], _decided),
     "past_crossover": (_none_json, tuple),
     "verification": (lambda found: None if found is None else {c: v.level.value for c, v in found.items()},
                      _verification),

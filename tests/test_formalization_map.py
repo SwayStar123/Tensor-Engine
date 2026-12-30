@@ -592,7 +592,16 @@ _SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True,
 
 
 @pytest.fixture(scope="module")
-def fixture_dump(tmp_path_factory):
+def dump_source():
+    source, targets = fm.dump_inputs()
+    # As in lean_cache.build, restore cache hits where `lake env lean` can import them.
+    build = lake("build", *targets, env={"LAKE_RESTORE_ARTIFACTS": "true"})
+    assert build.returncode == 0, failure(build)
+    return source
+
+
+@pytest.fixture(scope="module")
+def fixture_dump(tmp_path_factory, dump_source):
     """One `lean_decl_deps.lean` run over the classifier fixtures (loading the environment dominates its cost)."""
     tmp = tmp_path_factory.mktemp("fixture_dump")
     roots, areas, dump, demote = tmp / "roots.txt", tmp / "areas.txt", tmp / "deps.txt", tmp / "demote.txt"
@@ -602,8 +611,6 @@ def fixture_dump(tmp_path_factory):
                      + "".join(f"{group} {_NAME(n)} Fixtures\n" for group, n in _CREDIT_ROOTS), encoding="utf-8")
     areas.write_text(f"{_FIXTURES} Fixtures\n", encoding="utf-8")
     demote.write_text(f"{_DEMOTED} {fm.CONDITIONAL}\n", encoding="utf-8")
-    build = lake("build", "TensorEngine")
-    assert build.returncode == 0, failure(build)
     proc = _dump(roots, areas, dump, demote)
     assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
     return dump, probes, (roots, areas, demote)
@@ -611,16 +618,12 @@ def fixture_dump(tmp_path_factory):
 
 def _dump(roots, areas, dump, demote):
     """One `lean_decl_deps.lean` run."""
-    import os
-    import subprocess
-    return subprocess.run(["lake", "env", "lean", str(fm.ROOT / "tools/lean_decl_deps.lean")], cwd=fm.FORMAL,
-                          capture_output=True, text=True, env=os.environ | {
-                              "TE_ROOTS": str(roots), "TE_OUT": str(dump), "TE_AREAS": str(areas),
-                              "TE_MODEL_ENTRY": " ".join(fm.MODEL_EVALUATOR), "TE_MODEL_ALGEBRA": fm.MODEL_ALGEBRA,
-                              "TE_MODEL_GROUP": fm.MODEL_BRIDGE.replace(" ", "_"), "TE_DEMOTE": str(demote),
-                              "TE_UPPER": " ".join(fm.UPPER_PREDICATES), "TE_LOWER": " ".join(fm.LOWER_PREDICATES),
-                              "TE_ONE_SIDED_GROUP": fm.ONE_SIDED, "TE_EXACT": " ".join(fm.EXACT_HEADS),
-                              "TE_SIDES": " ".join(fm.SIDE_MARKERS)})
+    return lake("env", "lean", str(fm.DEPS_SCRIPT), env={
+        "TE_ROOTS": str(roots), "TE_OUT": str(dump), "TE_AREAS": str(areas),
+        "TE_MODEL_ENTRY": " ".join(fm.MODEL_EVALUATOR), "TE_MODEL_ALGEBRA": fm.MODEL_ALGEBRA,
+        "TE_MODEL_GROUP": fm.MODEL_BRIDGE.replace(" ", "_"), "TE_DEMOTE": str(demote),
+        "TE_UPPER": " ".join(fm.UPPER_PREDICATES), "TE_LOWER": " ".join(fm.LOWER_PREDICATES),
+        "TE_ONE_SIDED_GROUP": fm.ONE_SIDED, "TE_EXACT": " ".join(fm.EXACT_HEADS), "TE_SIDES": " ".join(fm.SIDE_MARKERS)})
 
 
 @requires_lean
@@ -633,12 +636,12 @@ def test_lean_dump_fails_on_a_root_that_exhausts_the_unfolding_fuel(fixture_dump
 
 
 @pytest.fixture(scope="module")
-def claim_statements(tmp_path_factory, fixture_dump):
-    """The statement lines of every claim theorem of the real tree, from one Lean run (after ``fixture_dump`` built it).
+def claim_statements(tmp_path_factory, dump_source):
+    """The statement lines of every claim theorem of the real tree, from one Lean run.
     Only the claim theorems are requested: `check_hypotheses` reads no other root, and reports a missing one."""
     dump = tmp_path_factory.mktemp("claim_statements") / "deps.txt"
     theorems = {f"TensorEngine.{t}" for claim in fm.CLAIMS.values() for t in claim.theorems()}
-    fm.run_lean([(theorem, "claim", "-") for theorem in sorted(theorems)], dump, None)
+    fm.run_lean([(theorem, "claim", "-") for theorem in sorted(theorems)], dump, None, source=dump_source)
     return fm.read_statements(dump)
 
 

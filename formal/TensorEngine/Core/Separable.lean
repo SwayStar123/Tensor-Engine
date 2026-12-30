@@ -32,4 +32,37 @@ def certifies (ops : List Op) (start : Nat) (r : List Nat) : Bool :=
 def separable (ops : List Op) (start : Nat) : Bool :=
   certifies ops start (reach ops (ops.length + 1) [start])
 
+/-- Predecessor lists in the graph including feedback. Tensor ids on the
+    batched wire range from 0 to size - 1. -/
+def reverseEdges (size : Nat) (ops : List Op) : Array (List Nat) :=
+  ops.foldl (fun back o =>
+    back.modify o.out fun prev => o.ins.foldl (fun xs i => i.1 :: xs) prev) (Array.replicate size [])
+
+/-- Remove every tensor from which a mixing read is reachable. Each tensor
+    enqueues its predecessors only on the first visit, even around a cycle. -/
+def prune (back : Array (List Nat)) : Nat → List Nat → Array Bool → Array Bool
+  | _, [], ok => ok
+  | 0, _ :: _, ok => Array.replicate ok.size false
+  | fuel + 1, x :: todo, ok =>
+    if ok.getD x false then
+      prune back fuel (back.getD x [] ++ todo) (ok.setIfInBounds x false)
+    else prune back fuel todo ok
+
+/-- All surviving tensors must simultaneously form a closed set of
+    own-token reads. Validate once for all sources, not once per query. -/
+def closed (ops : List Op) (ok : Array Bool) : Bool :=
+  ops.all fun o => o.ins.all fun i =>
+    !ok.getD i.1 false || (i.2 && ok.getD o.out false)
+
+/-- Reverse multi-source reachability, linear in the graph. The initial
+    worklist has at most one entry per edge, as does all subsequent work. -/
+def batch (size : Nat) (ops : List Op) : Array Bool :=
+  let bad := ops.flatMap fun o => o.ins.filterMap fun i => if i.2 then none else some i.1
+  let edges := ops.foldl (fun n o => n + o.ins.length) 0
+  let ok := prune (reverseEdges size ops) (bad.length + edges) bad (Array.replicate size true)
+  if closed ops ok then ok else Array.replicate size false
+
+/-- The immediate reads of the use itself, distinct from its output's cone. -/
+def ownInputs (o : Op) : Bool := o.ins.all Prod.snd
+
 end TensorEngine.Core.Separable

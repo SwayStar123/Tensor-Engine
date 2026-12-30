@@ -39,7 +39,8 @@ def _report(graph, optimizer, steps=3):
 
 
 def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypatch):
-    """A linear stream reaches the same fixed point in all three steps, with the exact solve forced after one sweep."""
+    """A linear stream reaches the same fixed point in all three steps, with the exact solve forced after one sweep (the
+    pass from no change not taken as confirmed, `solve._repeats`)."""
     graph = Graph()
     x = graph.input("x", graph.dim("in", width=1), encoding="dense")
     graph.loss(graph.stream(graph.linear(x, graph.dim("out", base_size=2), "W"), "stream", depth=ONE))
@@ -49,6 +50,7 @@ def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypa
     def solve_early(*args):
         with monkeypatch.context() as patch:
             patch.setattr(solve, "SOLVE_AFTER", 1)
+            patch.setattr(solve, "_repeats", lambda updated, stream_ops: False)
             return evaluate(*args)
 
     monkeypatch.setattr(step_damping, "evaluate_with_shares", solve_early)
@@ -184,6 +186,24 @@ def test_stream_memo_replays_only_when_its_search_steps_fit(monkeypatch):
     assert (memo.calls, memo.hits) == (3, 1)
 
 
+@exponents.unmetered()
+def test_a_claim_reading_charges_its_search_steps_whether_cached_or_not():
+    """A `search_budget` reads a shared claim reading (`claims.core._reading`) as its computation, so what an earlier
+    caller in the process cached changes no budget's outcome."""
+    from tensor_engine.claims import CLAIMS
+    from tensor_engine.claims.core import _evaluate
+    n, depth = Mono.of(width=1), Mono.of(depth=1)
+    inputs = {"update": ONE, "fan_in": n + depth, "rank": n.min(depth), "x": ONE, "cap": n}
+    claim = CLAIMS["flat_update_action"]
+
+    def charged(read) -> int:
+        start = exponents._steps()
+        read()
+        return exponents._steps() - start
+    computed = charged(lambda: _evaluate(claim, inputs))
+    assert computed > 0 and [charged(lambda: claim.exponent(**inputs)) for _ in range(2)] == [computed] * 2
+
+
 def test_stream_memo_accounts_for_solver_context():
     """Classify every module-level ContextVar in Tensor Engine for exact stream replay."""
     # The fixed-point solver receives the formed equations and uses scale arithmetic and cell feasibility.
@@ -198,6 +218,7 @@ def test_stream_memo_accounts_for_solver_context():
         "claims.core._REQUIRING": "The solver reads no claims, so no requirement's (`claims.core.requiring`).",
         "claims.core._SHIFT": "`rule_memo.must_run` bypasses active claim shifts.",
         "claims.core._USED": "The solver reads no claims. `Logs` forwards recorded claim uses.",
+        "defn.memo._current": "The solver reads no primitive's term definition or its structural facts.",
         "damped._SINK": "The solver executes no optimizer step: nothing records a damped quantity.",
         "exchange.exchange_orders": "Alias of `solve.exchange_orders`, used for exchange re-derivations.",
         "exponents._BUDGET": "`scale_context_key` keys the monomial budget.",
@@ -212,6 +233,8 @@ def test_stream_memo_accounts_for_solver_context():
         "fixpoint._SOLVES": "`_stream_solve` selects the memo or bypasses it when the scope is absent.",
         "parametric_explore._work_budget": "Alias of the LP work budget checked by `mutable_lp_state_active`.",
         "primitives.base._FACT_READS": "The solver never enters `fact_producers`, so the recorder stays unset.",
+        "primitives.base._PAIR_LAYOUT": "The solver walks no producer graph to lay out pair sources.",
+        "primitives.base._PAIRWISE": "The solver walks no producer graph to read a pairwise layout.",
         "primitives.base._VISIBLE": "The solver walks no producer graph to compute visible keys.",
         "provenance._CEILINGS": "The solver reads no built shares or their ratio ceilings.",
         "provenance._memo": "The solver reads no graph provenance or initialization zero set.",

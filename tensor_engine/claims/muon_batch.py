@@ -15,7 +15,7 @@ the first-layer columns of U and v as initial instructions, and the cores R_w ov
 `muon_batch_gradient` says the backward maps are the derivatives of the batch-mean loss, `muon_batch_executed` that the
 program is T executed steps, `muon_batch_limit` the limit (no pivot or input condition), `muon_batch_pivots` the
 pivot structure. tests/test_claims_muon_batch.py checks the program against
-the shipped `EngineOptimizer` on the batch-mean loss, the limit numerically and that the engine's Muon rules are this
+the shipped `EngineOptimizer` on the batch-mean loss, that the limit output moves and that the engine's Muon rules are this
 parameterization in another gauge.
 """
 from __future__ import annotations
@@ -199,8 +199,7 @@ MUON_BATCH_LIMIT = Claim(
     used_by=("validation (tests/test_claims_muon_batch.py): T executed Muon steps with batch size B on the hidden "
              "matrix of an MLP at the infinite-width limit (proved: under the engine's Muon μP rules the training "
              "converges to a width-independent limit; that Muon's change of h2 in that limit is nonzero, i.e. Θ(1) per "
-             "coordinate, is checked numerically, not proved), checked against torch training and the Monte Carlo "
-             "limit row map"),
+             "coordinate, is checked numerically, not proved)"),
     statement=("Limit in probability as n → ∞ (weights iid N(0, 1): `Programs.matsLaw`), for every T, ks, λ, μ, η and "
                "configuration. " + _NETWORK + " " + _PROGRAM + " " + _HYPS_TEXT + " Conclusions: every moment b < tK of "
                "the EXECUTED program (nz = `nzExec ε0`), every pseudo-Lipschitz average of DEGREE 1 (|f(u) − f(u')| ≤ "

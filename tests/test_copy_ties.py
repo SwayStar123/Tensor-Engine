@@ -13,6 +13,8 @@ from tensor_engine.exponents import ONE
 from tensor_engine.graph import Reduction
 from tensor_engine.primitives import of
 from tensor_engine.model_zoo import models as M
+from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.primitives.hyper_residual import identity
 from tensor_engine.claims.core import captured_regimes, log_regimes
 from tests import copy_deviation_audit as audit
 
@@ -132,15 +134,19 @@ def test_the_tied_reading_is_a_decided_bound():
 
 
 def test_the_checker_refuses_a_tied_call():
-    """A row reading a call that sets the tie is refused naming it (`Core/CertData.lean`'s `decidedFields`)."""
+    """A row reading a call that sets the tie is refused naming it (`Core/CertData.lean`'s `decidedFields`), and so is
+    every verdict: each rests on a row, recipe row or non-lazy row reading the call."""
     _, (cert,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM))
+    clean, = certificate.check([cert], accept=frozenset({"init coherence"}))
+    assert set(clean.verdicts.values()) == {"certified"}, clean.verdicts
     lines = cert.text.split("\n")
     first = next(i for i, line in enumerate(lines) if line.startswith("call 0 "))
     lines[first] += " tie=1"
     report, = certificate.check([replace(cert, text="\n".join(lines))], accept=frozenset({"init coherence"}))
-    refused = ("uncertified: row 0: call 0: call 0 sets tie (an exact tie, its update read whole: copies.ties), decided "
-               "by the engine: no core fact checker")
-    assert report.verdicts[next(iter(report.verdicts))] == refused
+    refused = ("call 0 sets tie (an exact tie, its update read whole: copies.ties), decided by the engine: no core "
+               "fact checker")
+    assert report.rejected[0] == f"call 0: {refused}"
+    assert all(v.startswith("uncertified: ") and refused in v for v in report.verdicts.values()), report.verdicts
 
 
 def test_one_executed_step_keeps_tied_copies_exact():
@@ -153,3 +159,29 @@ def test_one_executed_step_keeps_tied_copies_exact():
     drawn = audit.tied_copies("drawn")
     assert audit.copy_spread(drawn, audit.stepped_copies(drawn), "W_tied", "n") > 1e-6
     assert not audit.tie_refuted(graph)
+
+
+def _paired_tie() -> Graph:
+    """A zero-init bias P over (n, n) on a shared scalar, the identity table added and the result squared, its mean read
+    out by a shared random readout: an exact tie along n, P's gradient 2 (P + I) only jointly symmetric
+    (c1 I + c2 11^T)."""
+    g = Graph()
+    vocab, d, n, classes = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=audit.COPIES), g.dim("classes")
+    P = g.bias(g.expand(g.linear(g.input("tokens", vocab), (), "u"), (n, n), "un", new=(0, 1)), "P", zero_init=True)
+    V = g.offset(P, "V", table="eye", table_value=identity(n))
+    mean = g.feature_reduce(g.mul(V, V, "sq"), (n, n), (), "mean", "mean", (-2, -1), False)
+    g.loss(g.linear(g.expand(mean, (d,), "spread", new=(0,)), classes, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def test_a_tie_reads_an_update_over_two_copy_dims_as_untied():
+    """A tie keeps every update invariant under permuting the copies: over two copy dims that is c1 I + c2 11^T, not
+    alike (the executed step's P differs across copies), so its deviation run is a per-copy one, no tied call (P is
+    the only parameter on n)."""
+    graph = _paired_tie()
+    (flow,) = [f for f in copies.flows(graph) if f.axis == "n"]
+    assert flow.tie
+    assert audit.copy_spread(graph, audit.stepped_copies(graph), "P", "n") > 1e-6
+    assert not audit.tie_refuted(graph)
+    _, (cert,) = certificate.emit(lambda: derive_for(graph, SGD))
+    assert not [line for line in cert.text.split("\n") if line.endswith(" tie=1")]

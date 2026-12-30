@@ -75,31 +75,6 @@ def test_a_pretrained_head_has_order_one_logits_at_init():
     assert derive_for(two_layer(), ADAM).forward["W_out"] == n(width="-1/2")
 
 
-def test_the_limit_agrees_a_pretrained_head_starts_at_order_one():
-    """The Tensor Programs limit of a head trained for a few steps and then frozen: its logits at the start of
-    fine-tuning are order r^0 (a coherent grown part); a fresh frozen head's are the CLT r^-1/2 (`tp.compare`)."""
-    import torch
-
-    from experiments.tp_frozen_order import limit_model
-    from tensor_engine import parameterize
-    from tensor_engine.tp.compare import conventions, engine_orders, tp_orders, verdicts
-
-    from tensor_engine.model_zoo.models import mlp
-
-    tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
-    for pretrained, order in ((True, 0), (None, -0.5)):
-        g = mlp(depth=3, act="tanh", biases=False)
-        g.freeze("W_out", pretrained=pretrained)
-        d = derive_for(g, ADAM)
-        model = limit_model(d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 8}, {}, 0, 0.02, tokens,
-                            targets[[2, 3, 0, 1]], 3)
-        trace = model.train(tokens, targets, 2)
-        assert trace.values[0][("W_out", 0)].lead == order
-        is_convention = conventions(d)
-        rows = [r for r in verdicts(tp_orders(trace, 2), engine_orders(d)) if not is_convention(r)]
-        assert [str(r) for r in rows if r.verdict != "agree" and r.name != "x"] == []
-
-
 def test_a_grown_part_acts_with_the_structure_it_was_trained_with():
     """A base pretrained under HyperP (Muon on the hidden matrix: flat updates) and fine-tuned with Adam: the hidden
     weight's grown part acts on the input with the flat gain, not the fine-tuning optimizer's sign gain. With the

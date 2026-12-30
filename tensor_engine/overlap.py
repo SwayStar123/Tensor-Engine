@@ -49,6 +49,48 @@ def through(t: Tensor) -> Tensor:
     return t
 
 
+def row_logits(weights: Tensor, *, require_plain: bool = True) -> Tensor | None:
+    """Bind the row's verified score input through copies. Certificate operands need declared starts
+    and plain support (`Core.Overlap.rowsBehind`); head premises use the solve's effective initialization."""
+    from . import provenance
+    from .defn import memo, rows, term
+    from .defn.queries import init_copy
+    from .primitives import of
+    from .primitives.base import weights_logits
+    if not core.available():
+        return weights_logits(weights)   # keep the missing row proof's refusal, including noncanonical spellings
+    state = None if require_plain else provenance.memoized_state()
+    scope = state.setdefault("head row scope", object()) if state and state["init"] else None
+    cache = memo.table(("overlap logits", scope))
+    path = []
+    t = weights
+    while t not in cache and (op := t.producer) is not None:
+        path.append(t)
+        d = memo.term_for(of(op), op)
+        row = rows.row(op, d) if d is not None else None
+        if op.stream_role is None and row and row.axis.sort == term.KEY and row.direct is not None:
+            cache[t] = (op, op.inputs[row.direct])
+            break
+        if op.stream_role is None and _declared(op) == (Carry(Role.SAME),):
+            t, = op.inputs
+            continue
+        weights_logits(t)   # retain the refusal for an exponential row lacking a verified reading
+        p = op.param
+        zero = p is not None and (p.zero_init if require_plain else provenance.zero_at_init(p))
+        i = init_copy(op, zero)
+        if i is None:
+            break
+        t = op.inputs[i]
+    binding = cache.get(t)
+    cache.update(dict.fromkeys(path, binding))
+    if binding is None:
+        return None
+    row_op, scores = binding
+    if require_plain and (_declared(row_op) != (Carry(Role.ROWS),) or weights_logits(row_op.output) is not scores):
+        return None
+    return scores
+
+
 def producer(t: Tensor, *roles: Role) -> tuple[Op, tuple[Carry, ...]] | None:
     """The op behind ``t`` (past `through`) with its carries, None unless it declares exactly ``roles``."""
     op = through(t).producer
@@ -108,6 +150,9 @@ def fields(op: Op, enc=None) -> dict[str, str]:
     dims = op.inputs[0].dims if Role.QUERIES in roles else op.output.dims
     sizes = [mono(d.size, enc) for d in dims] if {Role.NORM, Role.QUERIES} & roles else \
         [mono(n, enc) for c in carries if c is not None for n in c.counts]
+    # Without a bound score operand neither the overlap query nor certificate replay may refine this average.
+    if Role.WEIGHTS in roles and (not core.available() or of(op).dependence(op).logits is None):
+        carries = [None if c is not None and c.role is Role.WEIGHTS else c for c in carries]
     return {"ov": ";".join(map(_token, carries)) or "-",
             "ovc": opt(_collision(op.inputs[0]), enc) if Role.LOOKUP in roles else "_",
             "ovf": ";".join("1" if f else "0" for f in fixed) if any(fixed) else "-",
@@ -116,8 +161,8 @@ def fields(op: Op, enc=None) -> dict[str, str]:
 
 def decide(graph, zero: frozenset[str]) -> dict[str, tuple[Mono | None, Mono | None]]:
     """The core's decision (`Core/Overlap.lean`) per op of ``graph``, whose parameters ``zero`` are zero at init: for an
-    average reading its score-value covariance (P36) the exponent of P^1/2 of its shared input's Gram (None: not
-    derived) and its shared lookup's collision floor; for a pairwise contraction the exponent of P^1/2 of its first
-    operand's Gram, no floor. An op it cannot decide has no entry."""
+    average reading its score-value covariance (P36) the exponent of the structural contribution to P^1/2 (None: not
+    derived; the noise term covers the finite-count diagonal) and the shared lookup's collision floor; for a pairwise
+    contraction the exponent of P^1/2 of its first operand's Gram, no floor. An undecided op has no entry."""
     from . import certificate
     return core.overlaps("\n".join(certificate.overlap_lines(graph, zero)))

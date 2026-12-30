@@ -192,6 +192,12 @@ def test_the_limiting_unit_is_kept():
     assert units[:3] == pytest.approx([1.0, 1e-3, None]) and isinstance(units[3], validate.AtRoundoff)
     sizes, roundoff = validate.smallest_damped([{"w": [layer(1.0), layer(1e-5)]}], {})
     assert sizes == {"w": [1.0, math.inf]} and roundoff == {"w": {1: {0: pytest.approx(1e-5)}}}
+    # a layer whose gradient cancels by structure is read again whatever its float32 size (the last flag for the rest)
+    null = validate.damped_units([layer(1e-2), layer(1.0), layer(0.5)], None, (True, False))
+    assert isinstance(null[0], validate.AtRoundoff) and null[1:] == pytest.approx([1.0, 0.5])
+    sizes, roundoff = validate.smallest_damped([{"w": [layer(1e-2), layer(1.0)]}], {},
+                                               lambda step: {("param", "w"): (True, False)})
+    assert sizes == {"w": [math.inf, 1.0]} and roundoff == {"w": {0: {0: pytest.approx(1e-2)}}}
     assert validate.limiting_unit([(1.0, 1e-3, math.inf), (0.9, 2e-3, math.inf)]) == ([1e-3, 2e-3], False)
     assert validate.limiting_unit([(1.0, 0.5), (0.4, 0.6)]) == ([1.0, 0.6], False)
     assert validate.limiting_unit([(1.0, math.inf), (0.9, 0.1), (0.8, 0.2)]) == ([1.0, 0.1, 0.2], False)   # live units
@@ -350,8 +356,8 @@ def test_a_damped_row_dropping_different_units_at_roundoff_is_undetermined(read,
     dropped everywhere and the row is still judged (and passes, never as a pass: `Check.unmeasured`)."""
     real_smallest, calls = validate.smallest_damped, []
 
-    def smallest(steps, blocks):
-        sizes, _ = real_smallest(steps, blocks)
+    def smallest(steps, blocks, *null):
+        sizes, _ = real_smallest(steps, blocks, *null)
         return ({name: units + [math.inf] for name, units in sizes.items()},
                 {name: {len(units): {len(steps) - 1: validate.AtRoundoff(1e-7)}} for name, units in sizes.items()})
 

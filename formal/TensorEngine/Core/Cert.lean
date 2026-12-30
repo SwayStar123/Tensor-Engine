@@ -33,18 +33,24 @@ def spineRegimes : Expr → Option (List (Expr × Expr × Bool × String))
 
 private def coverage (why : String) : Rejection := ⟨"desideratum coverage", why⟩
 
-/-- Resolve the slot before substituting exact scales. Only saturating or explicitly required reads count. -/
+/-- Resolve concrete and named operands alike, before substituting exact scales. -/
+def regimeSlot (op : OpInfo) : Expr → Checked (String × Option Nat)
+  | .input i => pure (toString i, some i)
+  | .item .input (some n) => do
+    let some i := op.slots.findIdx? (· == n) | throw (Rejection.other s!"no input {n}")
+    pure (n, some i)
+  | .var .sigma | .var .grown => pure ("param", Option.none)
+  | _ => throw (coverage "a regime read of neither an input nor a parameter")
+
+def enforcedRead (op : OpInfo) (key : String) (saturates : Bool) : Bool :=
+  saturates || Generated.desideratumReads.contains (op.kind, key)
+
+/-- Only saturating or explicitly required reads count. -/
 def regimeReads (axis : String) (env : Env) (e : Expr) : Checked (List RegimeRead) := do
   let some reads := spineRegimes e | throw (coverage "a regime read off its rule's effect spine")
   let reads : List (Option RegimeRead) ← reads.mapM fun (x, g, saturates, what) => do
-    let (key, input) ← match x with
-      | .input i => pure (toString i, some i)
-      | .item .input (some n) => do
-        let some i := env.op.slots.findIdx? (· == n) | throw (Rejection.other s!"no input {n}")
-        pure (n, some i)
-      | .var .sigma | .var .grown => pure ("param", Option.none)
-      | _ => throw (coverage "a regime read of neither an input nor a parameter")
-    if !saturates && !Generated.desideratumReads.contains (env.op.kind, key) then return Option.none
+    let (key, input) ← regimeSlot env.op x
+    if !enforcedRead env.op key saturates then return Option.none
     let [t] ← ((eval env g).run' {}).mapError .other | throw (coverage "a regime gain is not one term")
     let some r := termRow axis t [] | throw (Rejection.other s!"a regime gain is not along {axis}")
     if !r.form.isEmpty then throw (coverage "a regime gain reads an unknown")
@@ -152,7 +158,7 @@ def untied (c : Cert) (tables : List String) : Option (List String) :=
 def lowerReplay (c : Cert) (g : GOp) (rt : Routing) (channel : String) (kept : List (Env × Expr)) (read : List String)
     (terms : List (Exp × Exp)) (eff : Effects) :
     Option (List (Env × Expr) × List String × List (Exp × Exp) × Effects) := do
-  guard (c.statedFor g.out Generated.noncancellingChange && (c.decided.lookup Generated.noncancellingChange).isNone)
+  guard (c.premised g.out Generated.noncancellingChange)
   let gone ← unattainedRoles c g "delta" read Option.none rt.unchanged
   guard (!gone.isEmpty)
   let rg := { rt with gains := true }
@@ -166,6 +172,38 @@ def lowerReplay (c : Cert) (g : GOp) (rt : Routing) (channel : String) (kept : L
     ts.map (channel, ·) ++ eff.emits.map fun (ch, t) => (ch, (t, t))
   guard (carries (← c.taggedValues (tag terms eff)) (← c.taggedValues (tag ts' eff')))
   pure (es, gone, ts', eff')
+
+/-- The first of a lower replay's `conditions` (`lowerConditions`) not stated for op `g` (`none`: all are). -/
+def lowerUnmet (c : Cert) (g : GOp) (conditions : List String) : Option String :=
+  conditions.find? (!conditionStated c [g.out] ·)
+
+def pairMoments : String := "contraction forward moments"
+
+/-- The joined feature volume, not the size of the parity classes. -/
+def pairVolume (d : Overlap.Data) : Option Exp := do
+  let [some (.queries qa), some (.keys ka)] := d.roles | none
+  guard (!qa.isEmpty && qa == ka)
+  let sizes ← qa.mapM (d.sizes[·]?)
+  return sizes.foldl (· + ·) Exp.one
+
+/-- Block flips alone allow cancellation. A conditional isotropic moment **after**
+    the transforms, and the core's product law, give both sides for the forward
+    dot product. Check the actual term and that this reading keeps that premise;
+    no change witness, alternative moment law or backward coherence follows. -/
+def pairWitness (c : Cert) (j : Nat) (g : GOp) (claims : List String)
+    (xs : List Exp) (factor : Option Exp) (ts : List (Exp × Exp)) : Bool :=
+  match xs, factor, pairVolume g.overlap with
+  | [x,y], some f, some d =>
+    let e := f + x + y + d.smul (1/2)
+    ts == [(e,e)] && c.product.getD j false && c.premised g.out pairMoments &&
+      (restsOn c j .forward claims).any fun (cl, p) =>
+        p == pairMoments && (claimRests c j claims).contains (cl, productPremise)
+  | _, _, _ => false
+
+def blocksWitness (c : Cert) (k : Nat) (call : Call) (g : GOp) (claims : List String)
+    (xs : List Exp) (factor : Option Exp) (ts : List (Exp × Exp)) (ordinary : Bool) : Bool :=
+  c.coreUpperOnly call.op && !(ordinary && call.fn == "forward" && (c.coreAverage call.op).isNone &&
+    recipeCall c "F" call.op "forward" k && pairWitness c call.op g claims xs factor ts)
 
 /-- Call `k`'s replay; with `exact`, rerun at those input scales (its inputs' exact forms) in place of its own; with
     `lower`, at the op's share none (`Own.lower`): its terms then bound a lower-bound row (`Proofs/Core/Share.lean`,
@@ -230,7 +268,9 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   let body := (runs.zip taken).flatMap fun ((env, _), e) => e.claims.map (env, ·)
   let unresolved := Rejection.other s!"call {k} cannot resolve a gain helper's claims"
   let some names := replayClaims (body ++ branches) | throw unresolved
-  let claims := (names ++ floor ++ if own.averaged then [averagedReading] else []).eraseDups
+  -- a depth reading rests on its premise (`Core/DepthTie.lean`)
+  let depth := DepthTie.readings ((runs.zip taken).map fun ((env, _), e) => (env, e))
+  let claims := (names ++ floor ++ depth ++ if own.averaged then [averagedReading] else []).eraseDups
   let some used := (runs.zip taken).flatMapM (fun ((env, _), e) => (usedExpr env [] e).all) | throw unresolved
   -- the lower reading (share none) under-states: not an over-statement
   let over := { own with lower := false }
@@ -243,8 +283,8 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     let terms ← if drops || taken.any (·.has fun | .saturate .. => true | _ => false) then
         (pairedRuns kept).mapError .other
       else pure (ts.map fun t => (t, t))
-    -- a CLT reading over blocks of terms bounds the sums from above only: no lower witness rests on it
-    let blocked := c.coreUpperOnly call.op
+    let blocked := blocksWitness c k call g claims xs ctx.factor terms
+      (exact.isNone && !lower && eff.emits.isEmpty)
     -- an operand with no change in this call has none of the terms that read it
     let rt : Routing :=
       { g, channel := ctx.channel,
@@ -269,21 +309,26 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
     -- a lower replay's reads rest on the conditions of the lower credit rows of the claims it reads, each stated for
     -- this op (`lowerConditions`); a replay missing one is unattained
     let conditions := if lower then ((lowerConditions.filter (read.contains ·.1)).map (·.2)).eraseDups else []
-    let stated := conditions.all (conditionStated c [g.out])
+    let unmet := lowerUnmet c g conditions
+    let stated := unmet.isNone
     let conditions := if stated then conditions else []
     let extra := if lowered.isSome then (Generated.noncancellingChange :: conditions).eraseDups else conditions
     let witness := (if lowered.isNone then full else (witnesses c rt call.fn exprs read Option.none skip)).bind fun ps =>
       if stated then some (ps ++ extra) else Option.none
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads c.axis env e
-    let used := (read ++ floor ++ if own.averaged then [averagedReading] else []).eraseDups
+    let used := (read ++ floor ++ depth ++ if own.averaged then [averagedReading] else []).eraseDups
     let rp : Replayed :=
       { op := call.op, channel, terms,
         effects := eff, claims, used, frag := runs.all (·.2.substFrag),
         attained := witness.isSome, premises := witness.getD [],
-        upperOn := if blocked then Except.error "a CLT reading over blocks" else do
-          let direct ← directPremises c rt call.fn Option.none exprs
+        -- the upper claims a lower replay reads are shown attained only on its lower conditions, as its witness
+        upperOn := if blocked then Except.error "a CLT reading over blocks is an upper bound only"
+          else if let some cond := unmet then Except.error s!"the lower condition {cond} is not stated" else do
+          let direct ← (directPremises c rt call.fn Option.none exprs).mapError
+            (s!"{·}'s reading is not shown attained")
           let claims ← read.flatMapM fun cl =>
-            (attainedAt c g call.fn cl Option.none rt.unchanged skip).elim (Except.error cl) Except.ok
+            (attainedAt c g call.fn cl Option.none rt.unchanged skip).elim
+              (Except.error s!"{cl}'s reading is not shown attained") Except.ok
           pure (direct ++ claims ++ extra).eraseDups,
         regimes,
         over := (kept.flatMap fun (env, e) => e.minimumReads.overstated env over).eraseDups,
@@ -337,7 +382,7 @@ def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Ex
       return ← (g.ins[i]?).elim (pure Option.none) (exactInput known)
   -- an average decided from both sides has its values' scale (`Overlap.averageAt`): the values' exact scale, no replay
   if c.coreAverage j == some true && !g.split && !(g.node c).zero then
-    return ← (g.ins[1]?).elim (pure Option.none) (exactInput known)
+    return ← (g.overlap.valueInput g.ins).elim (pure Option.none) (exactInput known)
   let some (choices, ps) ← inputExacts known g | return Option.none
   if g.split || (g.node c).zero then return Option.none
   let some k := (recipeCalls c "F" j "forward").head? |
@@ -441,7 +486,7 @@ def noChange (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (l : Lazy) : Chec
 
 def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) :
     Checked (List Lazy) := do
-  if failedHere c g then throw (Rejection.mk "recipe row" s!"{nonLazyPremise g} failed on this solve")
+  if failedHere c (nonLazyPremise g) then throw (Rejection.mk "recipe row" s!"{nonLazyPremise g} failed on this solve")
   let ls ← lazyData c rs ex j g
   for l in ls do
     -- an empty change with a dropped part is a lower bound, not no change: `uncovered` leaves the op a gap
@@ -476,7 +521,7 @@ def lazyAssessment (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (
   | .error e => fallback c (nonLazyPremise g) [.error (e.prefixed s!"{g.out}'s non-lazy row: ")]
   | .ok ls =>
     let why := ls.findSome? (uncovered c rs g)
-    let rows := ls.flatMap fun l => (lazyRows c g l).flatMap (lazyChoice c g why)
+    let rows := ls.flatMap fun l => (lazyRows c g l).flatMap (lazyChoice c g why (l.reruns.any (·.dropped)))
     let exactPremises := (ls.flatMap (·.exactPremises)).eraseDups
     if why.isNone then
       { rows, assumed := (exactPremises.map fun premise => { premise }) ++
@@ -505,13 +550,15 @@ def regimeScale (c : Cert) (ss : Scales) (r : RegimeRead) (t : String) : Option 
   else if produced c t then (ss.lookup t).bind Except.toOption
   else some 0
 
+def producerOf (c : Cert) (t : String) : Option (Nat × GOp) :=
+  (List.range c.ops.length).findSome? fun j => (c.ops[j]?).bind fun g =>
+    if g.out == t then some (j, g) else Option.none
+
 /-- What lower-bounds `t`'s trained scale beside its init forms (accounted structurally, with no semantic lower-bound
     theorem): its producer's attained own change, where the op has
     one choice of input forms and the non-laziness desideratum covers it (`uncovered`); with the premises it rests on. -/
 def changeWitness (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (t : String) : List Exp × List String :=
-  let producer := (List.range c.ops.length).findSome? fun j => (c.ops[j]?).bind fun g =>
-    if g.out == t then some (j, g) else Option.none
-  match producer with
+  match producerOf c t with
   | some (j, g) => match lazyData c rs ex j g with
     | .ok [l] => match uncovered c rs g l, affine l.own, ownPaths c l with
       | Option.none, .ok own, some paths => (own, l.exactPremises ++ paths.map (·.premise))
@@ -532,12 +579,32 @@ def regimeExact (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (rp 
 def nondegenerateRow (c : Cert) (r : RegimeRead) (x : Exp) : Option Row :=
   termRow c.axis (Exp.one.sub (x.add [(c.axis, r.gain)])) []
 
-/-- Impose the exact row even if missed. Otherwise require an attained value at x* or the member premise. -/
+/-- A trained read can have an exact *init* and a replayed own term but no certified
+    gradient path. On the read's own premise, match every rebuilt arm against a
+    certificate disjunction and impose a met change row. This does not establish
+    search provenance, attainment or permission to split a dual on this choice. -/
+def conditionalRow (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (r : RegimeRead)
+    (t name : String) (xs : List Exp) (row : Row) : Option Row := do
+  guard (decide (row.bound < Solver.eval row.form c.lp.at) && r.input.isSome && statedMember c name)
+  let (j, g) ← producerOf c t
+  let .ok [l] := lazyData c rs ex j g | none
+  guard ((ownPaths c l).isNone && (uncovered c rs g l false).isNone)
+  let own ← (affine l.own).toOption
+  let initial ← xs.mapM (nondegenerateRow c r)
+  let changes ← own.mapM (nondegenerateRow c r)
+  guard (changes.all fun a => a.form.all fun (i, _) => c.vars[i]?.any fun (kind, _) => free kind && kind != "M")
+  guard (c.disjs.contains (initial ++ changes))
+  changes.find? fun a => decide (Solver.eval a.form c.lp.at ≤ a.bound)
+
+/-- Impose a rebuilt arm for an exact read. Otherwise require an attained value at x* or the member premise. -/
 def regimeAssessment (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (g : GOp)
     (rp : Replayed) (r : RegimeRead) : Assessment :=
   match r.tensor g with
   | none => { rows := [.error (.other s!"missing regime operand at {g.out}")] }
   | some t =>
+    if failedHere c (regimePremise g r t) then
+      { rows := [.error ⟨"recipe row", s!"{regimePremise g r t} failed on this solve"⟩] }
+    else
     let what := s!"the nondegenerate read of {t} at {g.out}"
     match regimeExact c rs ex rp r t with
     | .error e => { rows := [.error (e.prefixed s!"{what}: ")] }
@@ -547,7 +614,11 @@ def regimeAssessment (c : Cert) (rs : List Replay) (ex : List (String × Exact))
       let valueAt := fun (x : Exp) => (c.valueAt x).getD 0
       let x := xs.foldl (fun m x => if valueAt x > valueAt m then x else m) (xs.headD Exp.one)
       match nondegenerateRow c r x with
-      | some row => { rows := [.ok (what, row)], assumed := ps.map fun premise => { premise } }
+      | some row =>
+        let name := regimePremise g r t
+        match conditionalRow c rs ex r t name xs row with
+        | some alt => { rows := [.ok (what, alt)], assumed := (name :: ps).map fun premise => { premise } }
+        | none => { rows := [.ok (what, row)], assumed := ps.map fun premise => { premise } }
       | none => { rows := [.error (.other s!"{what} is not along {c.axis}")] }
     | .ok none =>
       if (regimeScale c ss r t).any (fun q => 0 ≤ q + r.gain) then
@@ -561,6 +632,38 @@ def regimeCalls (c : Cert) (j : Nat) (g : GOp) : List Nat :=
     if (Gen.deltaRules (Protocol.str g.fields "kind" "")).any (·.delta.has regime) then
       (callChannels "D").flatMap fun ch => recipeCalls c ("D" ++ ch) j ch
     else []
+
+/-- A declaration may be behind an unresolved branch (e.g. a choice of parameter scales).
+    This binds the member's key only. Credit still requires replay at the actual call. -/
+def declaresRead (g : GOp) (op : OpInfo) (name : String) : Expr → Bool
+  | .regime x _ saturates what => x.has fun leaf =>
+    (regimeSlot op leaf).toOption.any fun (key, input) =>
+      let r : RegimeRead := ⟨input, 0, what⟩
+      enforcedRead op key saturates && (r.tensor g).any fun t => name == regimePremise g r t
+  | _ => false
+
+/-- Bind scoped keys to the graph, independently of whether a member needs fallback. -/
+def scopedMember (c : Cert) (name : String) : Bool :=
+  let ds := (Protocol.str c.assume "ds" "-").splitOn "|"
+  c.ops.any fun g =>
+    (ds.contains "non_lazy" && g.stream.isNone && name == nonLazyPremise g) ||
+      (ds.contains "nondegenerate" && name.endsWith s!" at {g.out}" &&
+        (Protocol.opInfo g.fields).toOption.any fun op =>
+          (Gen.forwardRules op.kind).any (·.forward.has (declaresRead g op name)) ||
+          (Gen.deltaRules op.kind).any (·.delta.has (declaresRead g op name)))
+
+/-- Check both sides, including orphan permits and failures on unused names. -/
+def scopedNames (c : Cert) : List String :=
+  c.statedOn.map (·.1) ++ c.decided.filterMap fun (n, how) =>
+    if how.startsWith "failed:" then some n else none
+
+def memberNames (c : Cert) : List String :=
+  (c.stated ++ c.statedAt.map (·.1)).filter fun n =>
+    n.startsWith (memberName "non_lazy" "") || n.startsWith (memberName "nondegenerate" "")
+
+def validRecords (c : Cert) : Bool :=
+  (memberNames c).all (singleMode c) && (scopedNames c).all fun n =>
+    singleMode c n && (scopedRecord c n).isSome && scopedMember c n
 
 def nondegenerateRows (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales)
     (j : Nat) (g : GOp) : List Assessment :=
@@ -586,7 +689,42 @@ def assessments (c : Cert) (rs : List Replay) : List Assessment :=
 
 def desideratumEntries (c : Cert) (rs : List Replay) : List Entry := (assessments c rs).flatMap (·.rows)
 
-def lowerCall (c : Cert) : Lower := fun k call => replay c k call Option.none true
+/-- A partial input with no attained part has a full D call and a rerun with no
+    input changes (`solve._attained_change`). For a terminal A slot only, check that
+    the latter replays to precisely the non-D terms and these are exactly its LP
+    rows. D still checks the full call. Keep *all* the original witness obligations. -/
+def projectedTerms (c : Cert) (k : Nat) (call : Call) (rp : Replayed) : Option (List (Exp × Exp)) := do
+  let ds := (changeVars c k).filterMap id
+  guard (!ds.isEmpty && ds.all fun i => c.vars[i]?.any (·.1.startsWith "D"))
+  let g ← c.ops[call.op]?
+  let i ← varOf c ("A" ++ rp.channel) g.out
+  guard (rp.effects.emits.isEmpty && c.statedFor g.out Generated.noncancellingChange &&
+    (c.decided.lookup Generated.noncancellingChange).isNone &&
+    rp.upperOn.toOption.any (·.contains Generated.noncancellingChange))
+  let kept := rp.terms.filter fun (a, b) => !(unknowns (a ++ b)).any ds.contains
+  guard (!kept.isEmpty && kept != rp.terms)
+  let fields := fun (x : Call) => x.fields.filter (·.1 != "dxs")
+  let some (_, j) := c.calls.toList.zipIdx.find? fun (x, j) =>
+    x.op == call.op && x.fn == call.fn && fields x == fields call &&
+    changeVars c j == g.ins.map (fun _ => Option.none) | none
+  let other ← c.calls[j]?
+  let sparse ← (replay c j other Option.none true).toOption
+  guard (sparse.terms == kept && sparse.effects.emits.isEmpty)
+  let rows ← kept.mapM fun (a, b) => do
+    guard (a == b)
+    termRow c.axis a [(i, -1)]
+  let reads := fun (f : Form) => f.any (·.1 == i)
+  let listed := c.lp.rows.filter fun r => reads r.form
+  let rebuilt := Row.mk [(i, 1)] 0 :: rows
+  guard (rebuilt.all (fun r => listed.any (sameRow r)) && listed.all (fun r => rebuilt.any (sameRow r)))
+  guard (!c.lp.pins.contains i && !c.lp.steps.any (·.target == i) && !c.ubs.any (reads ·.1) &&
+    !c.disjs.any (fun d => d.any (reads ·.form)) &&
+    !(List.range c.calls.size).any fun j => (changeVars c j).contains (some i))
+  return kept
+
+def lowerCall (c : Cert) : Lower := fun k call => do
+  let rp ← replay c k call Option.none true
+  return { rp with terms := (projectedTerms c k call rp).getD rp.terms }
 
 /-- Row `r`'s check; `t` is `lazyThunk c rs`, which a caller checking many rows shares. -/
 def checkRow (c : Cert) (rs : List Replay) (r : Row) (w : Why) (t := lazyThunk c rs) : Checked Read :=
@@ -607,7 +745,8 @@ def rowError (c : Cert) (replays : List Replay) (r : Row) (w : Why) (t := lazyTh
 variable of a capped kind: its bound `x ≤ 0` and, for each op owning it, the terms in its kind's channels (own and
 emitted) and the requires of the op's calls reading every input as the recipe does (`recipeCall`), in every channel its
 kind's rows are built from (`callChannels`). The graph fixes such a call but for what the engine decides (an attained
-update): the certificate's calls supply that, the strict check refuses it. Also: a mapped parameter's step bound, and a refusal of each variable
+update): the certificate's calls supply that; where the core does not show the update attained, its rows bind x* only
+and the strict check refuses each row resting on them (`Demand.fact`). Also: a mapped parameter's step bound, and a refusal of each variable
 the graph has and the certificate lacks (`lacking`, `absent`). Not rebuilt, so refused: a variable of another kind than these and the free ones (a trained stream read `T`; an exact minimum `M` is read by
 no replay, as `fieldsOf` refuses a call field naming one), an exactly
 unit tensor, an op whose forward reads are split, and in the strict check an op with a copy axis (its deviations are
@@ -638,21 +777,38 @@ def required (c : Cert) (rs : List Replay) : Checked (List (String × Row)) := (
 
 def replays (c : Cert) : List Replay := (List.range c.calls.size).zipWith (replay c) c.calls.toList
 
-/-- Why `x*` is not shown to satisfy every row the recipe imposes (`none`: it is); `rs` is `replays c`. -/
+/-- Why `x*` is not shown to satisfy every row the recipe imposes (`none`: it is), or a lookup-led average active
+    for the divisor is not shown so at the replayed scales (`ledFault`); `rs` is `replays c`. -/
 def unmet (c : Cert) (rs := replays c) : Option Rejection :=
   match required c rs with
   | .error e => some (e.prefixed "the recipe's rows are not rebuilt: ")
-  | .ok rows => (rows.find? fun (_, r) => !decide (Solver.eval r.form c.lp.at ≤ r.bound)).map fun (what, _) =>
-    ⟨"recipe row", s!"x* violates a row the recipe imposes ({what})"⟩
+  | .ok rows => (ledFault c rs (scales c rs (exacts c))).orElse fun _ =>
+    (rows.find? fun (_, r) => !decide (Solver.eval r.form c.lp.at ≤ r.bound)).map fun (what, _) =>
+      ⟨"recipe row", s!"x* violates a row the recipe imposes ({what})"⟩
 
 /-- Each row's rejection (`none`: justified); `rs` is `replays c`, `t` as in `checkRow`. -/
 def errors (c : Cert) (rs := replays c) (t := lazyThunk c rs) : List (Option Rejection) :=
   (c.lp.rows.zip c.whys).map fun (r, w) => rowError c rs r w t
 
+/-- For each rejected rule or require row, the rows its calls' demands justify in its place (`relaxedOperands`) that
+    check, `x*` meets and no listed row repeats, with its justification: untrusted proposals a certificate may list. -/
+def relaxedRows (c : Cert) (rs := replays c) (t := lazyThunk c rs) : List (Row × Why) :=
+  let fresh := fun (r : Row) (w : Why) => (rowError c rs r w t).isNone &&
+    decide (Solver.eval r.form c.lp.at ≤ r.bound) && !c.lp.rows.any (sameRow r)
+  let proposed := ((c.lp.rows.zip c.whys).zip (errors c rs t)).flatMap fun ((_, w), e) =>
+    let own := match w with
+      | .rule var calls => some (some var, calls)
+      | .require calls => some (Option.none, calls)
+      | _ => Option.none
+    match e, own with
+    | some _, some (own, calls) => ((relaxedOperands (lowerCall c) c rs own calls).filter (fresh · w)).map (·, w)
+    | _, _ => []
+  proposed.foldl (fun kept p => if kept.any (sameRow p.1 ·.1) then kept else kept ++ [p]) []
+
 def solvePremises (c : Cert) (rs : List Replay) : List Source :=
   let members := assessments c rs
   let ex := exacts c
-  let scaled := (scalePremises c rs ex (members.flatMap (·.roots))).map fun premise => ({ premise } : Source)
+  let scaled := (scalePremises c rs ex (members.flatMap (·.roots) ++ ledSums c.leadTable)).map fun premise => ({ premise } : Source)
   (members.flatMap (·.assumed) ++ scaled ++ divisorPremises (lowerCall c) c rs ex).eraseDups
 
 /-- The disjunctions a proof may split on (`splits`); `t` as in `checkRow`. -/

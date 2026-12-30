@@ -27,6 +27,7 @@ A slope and its standard error come from the seeds (`fit`); finite sizes bias sl
 from __future__ import annotations
 
 import ctypes
+import functools
 import gc
 import inspect
 import itertools
@@ -584,12 +585,15 @@ class ConformanceCase:
     known: tuple[Deviation, ...] = ()               # measured deviations (`Deviation.derived` False)
     derived: Callable[[], tuple[Deviation, ...]] = tuple    # the derived offsets, built on use (none: `tuple`)
     misses: tuple[Miss, ...] = ()
+    axis_ratios: tuple = ()                         # ((axis, ratios), ...): an axis's own ratios over kwargs'
 
     def __post_init__(self) -> None:
         if not self.allowance < SHIFT:
             raise ValueError(f"allowance {self.allowance} hides a {SHIFT} exponent shift of the case's own rule")
         if offsets := [d.name for d in self.known if d.derived]:
             raise ValueError(f"known deviations of {offsets} carry a derived offset: build them in `derived`")
+        if stray := {axis for axis, _ in self.axis_ratios} - set(self.axes):
+            raise ValueError(f"ratios for {sorted(stray)}, not among the case's axes {self.axes}")
 
     def deviations(self) -> tuple[Deviation, ...]:
         found = self.derived()
@@ -597,10 +601,15 @@ class ConformanceCase:
             raise ValueError(f"`derived` built the measured deviations of {measured}: list them in `known`")
         return self.known + found
 
+    def run_kwargs(self, axis: str) -> dict:
+        """The `conformance` keywords of the run along ``axis``."""
+        return {**dict(self.kwargs), **({"ratios": dict(self.axis_ratios)[axis]} if axis in dict(self.axis_ratios)
+                                        else {})}
+
     def measure(self, axis: str, optimizer) -> list[Check]:
         """One run's checks, the deviations along ``axis`` attached."""
         graph = self.graph()
-        kwargs = dict(self.kwargs)
+        kwargs = self.run_kwargs(axis)
         step = kwargs.get("step", 1)
         if not (expected := expected_quantities(graph, first_pass=step == 1, first_step=first_step_rows(
                 step, kwargs.get("positions", ONE), axis))):
@@ -1414,6 +1423,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                  if key in measures})
     earliest = per_step(lambda s: earliest_on(gradient_reading(d, gradient_scale, s == 1)[0], axis, ratios))
     flags = per_step(lambda s: _null_flags(d, s))
+    null_at = functools.cache(lambda s: _null_flags(d, s))       # every step a damped size is read at
     residues, pooled, units_unread, dropped = ({s: {} for s in steps} for _ in range(4))
     unfed = unfed_first_layer(graph)
     uses = _class_uses(d, rules)
@@ -1559,7 +1569,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     continue
                 for s in tuple(live):
                     with deferred(lambda s=s: live.index(s)):
-                        damped[s] = smallest_damped(measured[s][0], blocks)
+                        damped[s] = smallest_damped(measured[s][0], blocks, null_at)
                 if wide := [s for s in live if any(damped[s][1].values())]:     # each such step reads its prefix
                     runs.append(torch.float64)
             for s in tuple(live):
@@ -1569,8 +1579,10 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     acc = accs[s]
                     unread_units = set()
                     if s in wide:
-                        narrow, wide_units = ([{name: damped_units(layers, blocks.get(name))
-                                                for name, layers in sizes_at.items()} for sizes_at in by_step]
+                        narrow, wide_units = ([{name: damped_units(layers, blocks.get(name),
+                                                                   null_at(k + 1).get(("param", name), ()))
+                                                for name, layers in sizes_at.items()}
+                                               for k, sizes_at in enumerate(by_step)]
                                               for by_step in (trained, widened[:s]))
                         unread_units = resolved_roundoff(sizes, roundoff, narrow, wide_units)
                         for name, unit in unread_units:
@@ -1696,21 +1708,23 @@ def _unit_rows(uses, engine_rows: bool, blocks) -> list:
     return masks
 
 
-def damped_units(layers: list[tuple], blocks) -> list[float | None]:
+def damped_units(layers: list[tuple], blocks, null: tuple[bool, ...] = ()) -> list[float | None]:
     """One parameter's damped statistic at one step per independently executed unit (each layer, each use: a stack's
     member, a max of uses' group; each row slice (``blocks``: `slice_rows`) of a use keeping the parameter's rows; each
     quantity: one eps damps them all), in a fixed order: the self-weighted mean (`damped.Sizes`); None where nothing is
-    damped (a zero gradient); `AtRoundoff` below sqrt of its dtype's unit roundoff of the quantity's largest unit, which
+    damped (a zero gradient); `AtRoundoff` below sqrt of its dtype's unit roundoff of the quantity's largest unit, or on
+    a layer whose gradient cancels (``null``: its "param" row's `_null_flags`, the last for every later layer), which
     one dtype cannot tell from an exact cancellation (`resolved_roundoff`)."""
-    units = [(i, use.size(mask), use.roundoff) for engine_rows, quantities in layers
+    units = [(i, use.size(mask), use.roundoff, bool(null) and null[min(b, len(null) - 1)])
+             for b, (engine_rows, quantities) in enumerate(layers)
              for i, uses in enumerate(quantities) for use, mask in _unit_rows(uses, engine_rows, blocks)]
-    if not all(size is None or math.isfinite(size) for _, size, _ in units):
+    if not all(size is None or math.isfinite(size) for _, size, _, _ in units):
         raise UnsupportedMeasurementError(f"a non-finite damped size among {units}")
     largest: dict[int, float] = {}
-    for i, size, _ in units:
+    for i, size, _, _ in units:
         largest[i] = max(largest.get(i, 0.0), size or 0.0)
-    return [AtRoundoff(size) if size is not None and size < math.sqrt(roundoff) * largest[i] else size
-            for i, size, roundoff in units]
+    return [AtRoundoff(size) if size is not None and (cancels or size < math.sqrt(roundoff) * largest[i]) else size
+            for i, size, roundoff, cancels in units]
 
 
 def row_keyed(steps: list[dict[str, list[tuple]]]) -> set[str]:
@@ -1719,16 +1733,17 @@ def row_keyed(steps: list[dict[str, list[tuple]]]) -> set[str]:
             if any(use.rows for _, quantities in layers for uses in quantities for use in uses)}
 
 
-def smallest_damped(steps: list[dict[str, list[tuple]]], blocks: Mapping
+def smallest_damped(steps: list[dict[str, list[tuple]]], blocks: Mapping,
+                    null: Callable[[int], Mapping] = lambda step: {}
                     ) -> tuple[dict[str, list[float]], dict[str, dict[int, dict[int, float]]]]:
     """Each parameter's units' damped statistics (`damped_units`) at their smallest over ``steps`` (each
-    `damped_sizes`), where eps damps most, inf where a unit damped nothing or is at roundoff; and its units at roundoff,
-    by step index."""
+    `damped_sizes`; ``null(step)``: that step's `_null_flags`), where eps damps most, inf where a unit damped nothing or
+    is at roundoff; and its units at roundoff, by step index."""
     found: dict[str, list[float]] = {}
     roundoff: dict[str, dict[int, dict[int, float]]] = {}
     for k, step in enumerate(steps):
         for name, layers in step.items():
-            units = damped_units(layers, blocks.get(name))
+            units = damped_units(layers, blocks.get(name), null(k + 1).get(("param", name), ()))
             low = roundoff.setdefault(name, {})
             for i, size in enumerate(units):
                 if isinstance(size, AtRoundoff):
@@ -2362,7 +2377,7 @@ def _regimes(d: Derivation, scale: GradientScale) -> tuple:
     """The backward regimes ``d``'s gradients read at ``scale`` state (none at its own)."""
     if scale == d.assumptions.gradient_scale:
         return ()
-    return backward_regimes_at(d.graph, d.assumptions, d.scales, scale, d.params).flat
+    return backward_regimes_at(d.graph, d.assumptions, d.scales, scale, d.params, solve_axes=d.solve_axes).flat
 
 
 # the rows read off the first gradient: undetermined where its init reading does not settle (`gradient_reading`)

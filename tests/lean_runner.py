@@ -45,28 +45,49 @@ def lean_required() -> bool:
     return value == "1"
 
 
-def lake(*args: str, timeout: float | None = None) -> subprocess.CompletedProcess:
-    """`lake <args>` in formal/ (text output); builds of one checkout are serialised (concurrent ones race on the tree's
-    object files) by an OS lock under `formal/.lake`, released if the process dies; `timeout` bounds the lock wait and the run each."""
+def lake(*args: str, timeout: float | None = None, env: dict | None = None,
+         input_text: str | None = None) -> subprocess.CompletedProcess:
+    """`lake <args>` in formal/ (text output; ``env`` added to this process's, ``input_text`` on stdin); builds of one
+    checkout are serialised (concurrent ones race on the tree's object files) by an OS lock under `formal/.lake`,
+    released if the process dies; `timeout` bounds the lock wait and the run each."""
     if args[0] == "build":
         (FORMAL / ".lake").mkdir(exist_ok=True)
         lock = filelock.FileLock(BUILD_LOCK, timeout=-1 if timeout is None else timeout)
     else:
         lock = contextlib.nullcontext()
     with lock:
-        return subprocess.run([LAKE, *args], cwd=FORMAL, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                              encoding="utf-8", timeout=timeout)
+        return subprocess.run([LAKE, *args], cwd=FORMAL, capture_output=True, text=True, encoding="utf-8",
+                              timeout=timeout, env=None if env is None else os.environ | env,
+                              **({"stdin": subprocess.DEVNULL} if input_text is None else {"input": input_text}))
 
 
-def lean_file(path: str | Path, *options: str) -> subprocess.CompletedProcess:
-    """`lake env lean <options> <path>` in formal/: elaborate one file (path relative to formal/ or absolute)."""
-    return lake("env", "lean", *options, str(path))
+def project_imports(text: str) -> list[str]:
+    """The modules a Lean source imports that have a source under formal/: Lean reads whatever object files of them the
+    build holds (none: it fails), so they are built before it runs."""
+    lines = re.findall(r"^(?:public\s+)?import\s+(?:all\s+)?([^\n]*?)\s*(?:--[^\n]*)?$", text, re.M)
+    modules = [module for line in lines for module in line.split()]
+    return [module for module in modules if (FORMAL / Path(*module.split("."))).with_suffix(".lean").is_file()]
+
+
+_BUILT: set[str] = set()     # the modules `lean_file` built in this process (nothing in a run edits a Lean source)
+
+
+def lean_file(path: str | Path, *options: str, env: dict | None = None, input_text: str | None = None,
+              timeout: float | None = None) -> subprocess.CompletedProcess:
+    """`lake env lean <options> <path>` in formal/ (path relative to formal/ or absolute), its `project_imports` built
+    first (a failed build is returned); ``timeout`` bounds the run (a build under load is no failure)."""
+    if imports := [module for module in project_imports((FORMAL / path).read_text(encoding="utf-8"))
+                   if module not in _BUILT]:
+        build = lake("build", *imports)
+        if build.returncode:
+            return build
+        _BUILT.update(imports)
+    return lake("env", "lean", *options, str(path), env=env, input_text=input_text, timeout=timeout)
 
 
 def run_lean_file(path: str | Path, input_text: str, timeout: float | None = None) -> subprocess.CompletedProcess:
-    """Run a Lean file through ``lake env lean --run``, feeding text to its executable entry point."""
-    return subprocess.run([LAKE, "env", "lean", "--run", str(path)], cwd=FORMAL, input=input_text,
-                          capture_output=True, text=True, encoding="utf-8", timeout=timeout)
+    """Run a Lean file through ``lake env lean --run`` (`lean_file`), feeding text to its executable entry point."""
+    return lean_file(path, "--run", input_text=input_text, timeout=timeout)
 
 
 def failure(proc: subprocess.CompletedProcess) -> str:
@@ -147,12 +168,16 @@ def check(lean_out: list[torch.Tensor], refs: list[torch.Tensor], what: str, tol
         assert err <= tol, f"{what} case {i}: Lean and torch_ops differ by {err:.3e} (> {tol})"
         worst = max(worst, err)
     print(f"{what}: {len(refs)} cases, max relative difference {worst:.2e}")
-    if directory := os.environ.get("TE_PRIMCHECK_CASES_DIR"):    # Coverage replays only checked outputs.
-        for got in lean_out:
-            if case := getattr(got, "primcheck_case", None):
-                exe_name, query, answer = case
-                with (Path(directory) / f"{exe_name}.jsonl").open("a", encoding="utf-8") as recorded:
-                    recorded.write(json.dumps({"query": query, "answer": answer}) + "\n")
+    for got in lean_out:
+        if case := getattr(got, "primcheck_case", None):
+            record(*case)
+
+
+def record(exe_name: str, query: str, answer: str) -> None:
+    """Keep a query whose answer a test has checked: coverage replays only checked outputs."""
+    if directory := os.environ.get("TE_PRIMCHECK_CASES_DIR"):
+        with (Path(directory) / f"{exe_name}.jsonl").open("a", encoding="utf-8") as recorded:
+            recorded.write(json.dumps({"query": query, "answer": answer}) + "\n")
 
 
 def primcheck_dispatch(source: str, function: str) -> dict[str, str]:

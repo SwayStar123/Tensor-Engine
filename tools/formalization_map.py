@@ -66,7 +66,7 @@ files such roots, and every model root whose conclusion is one-sided, under thos
 a demoted claim's proof lines that an engine root also uses still count for that root's bridge.
 
 Run: ``python -m tools.formalization_map --write`` (runs Lean twice: the statement lines, which decide the total
-claims, then the dump, ~20 min; ``--deps FILE`` reuses a dump). Needs the built formal/ tree. The map is a whole-repo
+claims, then the dump, ~20 min; ``--deps FILE`` reuses a dump). Builds its Lean imports first. The map is a whole-repo
 aggregate, so only an integration train writes it, on its clean verified head, stamped with that commit; task PRs
 never touch it. ``--check`` fails when the published block differs from a fresh report (release verification).
 Generated Lean (the claims' statements and axiom checks, `Rules/Claims/`, and the generated
@@ -280,9 +280,10 @@ ASSUMPTION_DISPOSITIONS = {
     "dropout read in eval mode": ("conditional modelling assumption, not proved — a read through a dropout map reads "
                                   "the eval-mode network; a training step's fresh mask zeroes the dropped entries' "
                                   "gradients"),
-    "Gaussian init draws": ("conditional modelling assumption, not proved — every draw the compiled init program "
-                            "reads at a square ungrouped matrix is i.i.d. Gaussian with a nonzero base constant; a "
-                            "uniform or orthogonal init is an unproved extension"),
+    "Gaussian init draws": ("conditional modelling assumption, not proved — the init program and the tall backward "
+                            "band require i.i.d. Gaussian draws; uniform and orthogonal init are unproved extensions"),
+    "matrix fan leading sizes": ("conditional shape assumption — each matrix extent has the declared leading size "
+                                 "on each growth ray; a rounded reference need not be that leading constant"),
     "grown regroup cells divide": ("conditional modelling assumption, not proved — a growing dim a feature regroup "
                                    "merges or splits has, at every shape, an extent the traced builds' cells divide"),
     "reader touches a shown slot": ("conditional modelling assumption, not proved — a read certain through a masked "
@@ -479,9 +480,9 @@ ASSUMPTION_DISPOSITIONS = {
     "trained random backward independence": ("conditional modelling assumption, refuted in general — past the query "
         "budget at fan_out / fan_in >= 1 gradient descent can drive W0^T g to s_min^2 ~ d^-2 or into W0^T's kernel "
         "(P60c); natural training stayed within [0.58, 3.6]; stated where `backward_scale` does not certify the use"),
-    "product scale coefficient": ("conditional modelling assumption, refuted as stated — P60b / P60c (on paper, "
-        "refereed, not in Lean) certify a Gaussian source's product scale by shape or within its query budget, not "
-        "its coefficient 1 (natural training measures 0.58 to 3.6)"),
+    "product scale coefficient": ("conditional modelling assumption, refuted as stated — the Gaussian band "
+        "(`tall_backward_scale` in Lean) and query-budget result (on paper) certify the product scale, not its "
+        "coefficient 1 (natural training measures 0.58 to 3.6)"),
     "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
     "target mean independence": ("conditional modelling assumption, refuted at random logits — the loss gradient's "
                                  "target mean follows each use's input, read independent where its coherent part is "
@@ -1398,7 +1399,8 @@ RESEARCH_AREA_REASONS = {
                         "GenX programs (per-vector bounds with probability >= 1 - delta at d_w >= 64 ln 9 (1 + rho) cap "
                         "/ eps^2 or more, no realistic width; research toward task 129's sum lemma), behind the stated "
                         "random backward independence and bounded radial share beyond the sample; the unordered bounds "
-                        "are the triangle inequality, evidence for neither; not a shipped rule"),
+                        "are the triangle inequality, evidence for neither. The checker reads the uniform tall Gaussian "
+                        "band for a backward product's exponent, not its coefficient."),
     "ActLower": ("activation moment bounds on the executed ops (`Ops.silu`, `Ops.gelu`, ...) that ATTAINS names; the "
                  "rule model's AbsInt witnesses use the identity theorems, but no engine root uses the exponent-reading "
                  "scaling theorems, so no claim is wholly read"),
@@ -1551,19 +1553,38 @@ def sidedness_mismatches(one_sided_roots: set[str]) -> list[str]:
             and any(f"TensorEngine.{t}" in one_sided_roots for t in c.theorems())]
 
 
-def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None) -> None:
+DEPS_SCRIPT = ROOT / "tools" / "lean_decl_deps.lean"
+
+
+def dump_inputs() -> tuple[str, list[str]]:
+    """The dump source (including non-default libraries' axiom checks) and its local imports and claim libraries."""
+    from tools.lean_import_closure import imports
+
+    source = DEPS_SCRIPT.read_text(encoding="utf-8")
+    modules = {m for m in imports(source) if module_path(m).is_file()}
+    libs = {c.library for c in CLAIMS.values()}
+    extra = (m for lib in sorted(libs - {DEFAULT_LIBRARY}) for m in axiom_modules(lib))
+    return "".join(f"import {m}\n" for m in extra) + source, sorted(modules | libs)
+
+
+def build_dump() -> str:
+    """Build the dump's local imports and all claim libraries; return the source for both passes."""
+    source, targets = dump_inputs()
+    subprocess.run([sys.executable, "tools/lean_cache.py", "build", *targets], cwd=ROOT, stdout=2, check=True)
+    return source
+
+
+def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None, *,
+             source: str | None = None) -> None:
     """The dump of `lean_decl_deps.lean`. ``total`` None: only its statement lines, which decide ``total``."""
     lake = shutil.which("lake")
     if lake is None:
-        raise SystemExit("lake not found: the map needs the built formal/ tree")
-    # the claims a non-default library proves are roots too: import its axiom checks (that library must be built)
-    others = sorted({c.library for c in CLAIMS.values()} - {DEFAULT_LIBRARY})
+        raise SystemExit("lake not found: the map needs Lean")
     texts = {"roots": "\n".join(f"{category.replace(' ', '_')} {r} {area}" for r, category, area in root_list) + "\n",
              "areas": "\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n",
              "demote": "" if total is None else "".join(f"{root} {group}\n"
                                                          for root, group in demoted_roots(total).items()),
-             "deps": "".join(f"import {m}\n" for library in others for m in axiom_modules(library))
-             + (ROOT / "tools" / "lean_decl_deps.lean").read_text(encoding="utf-8")}
+             "deps": build_dump() if source is None else source}
     paths = {}
     try:
         for key, text in texts.items():
@@ -1851,7 +1872,6 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "scan_transition": "the transition propagator starts at the identity and composes one scan step at a time",
     "score_tie": "z is the common score at the tie being evaluated",
     "second_moment_average": "v is defined as the average second moment of the terms",
-    "selection_indicator": "a membership indicator takes only the values zero and one",
     "selection_size": "k names the number selected, including the swapped member",
     "share_case": "selects the present or absent case of the optional built share",
     "significand_bits": "the significand bit count includes the implicit leading bit",
@@ -1914,6 +1934,7 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "arctan_bracket": "claims.coefficient_certificates.atom_ok_arctan",
     "candidate_search": "fixpoint._least_candidate",
     "cdf_bracket": "claims.act_lower.cdf_ok",
+    "chart_witness": "core.chart",
     "coefficient_certificate": "claims.coefficient_certificates.verify",
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
     "decay_log_floor": "activations._bounded_decay_core",
@@ -2234,9 +2255,10 @@ def credit_text(total: dict[str, str]) -> str:
 def report(deps_file: Path | None = None) -> tuple[str, frozenset[str]]:
     if deps_file is None:
         deps_file = Path(tempfile.gettempdir()) / "te_lean_decl_deps.txt"
-        run_lean(roots(frozenset()), deps_file, None)
+        source = build_dump()
+        run_lean(roots(frozenset()), deps_file, None, source=source)
         found = total_claims(read_statements(deps_file))
-        run_lean(roots(found), deps_file, found)
+        run_lean(roots(found), deps_file, found, source=source)
     statements = read_statements(deps_file)
     by_statement = total_claims(statements)
     root_list = roots(by_statement)

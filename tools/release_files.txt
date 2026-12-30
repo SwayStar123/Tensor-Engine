@@ -501,6 +501,7 @@ formal/TensorEngine/Core/Lp.lean
 formal/TensorEngine/Core/Mehler.lean
 formal/TensorEngine/Core/MehlerApi.lean
 formal/TensorEngine/Core/Member.lean
+formal/TensorEngine/Core/Memory.lean
 formal/TensorEngine/Core/Moment.lean
 formal/TensorEngine/Core/MomentApi.lean
 formal/TensorEngine/Core/Nest.lean
@@ -1524,7 +1525,10 @@ formal/TensorEngine/Proofs/Calculus/Moments.lean
 formal/TensorEngine/Proofs/Calculus/Semi.lean
 formal/TensorEngine/Proofs/Calculus/Tangent.lean
 formal/TensorEngine/Proofs/Capture.lean
+formal/TensorEngine/Proofs/ChainBound.lean
+formal/TensorEngine/Proofs/ChainReverse.lean
 formal/TensorEngine/Proofs/CharSupport.lean
+formal/TensorEngine/Proofs/ChainBudget.lean
 formal/TensorEngine/Proofs/Chart.lean
 formal/TensorEngine/Proofs/Coefficients.lean
 formal/TensorEngine/Proofs/Coefficients/ActSups.lean
@@ -1601,6 +1605,7 @@ formal/TensorEngine/Proofs/Core/Mehler.lean
 formal/TensorEngine/Proofs/Core/MehlerFits.lean
 formal/TensorEngine/Proofs/Core/MehlerFormula.lean
 formal/TensorEngine/Proofs/Core/Member.lean
+formal/TensorEngine/Proofs/Core/Memory.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean
 formal/TensorEngine/Proofs/Core/Moment.lean
 formal/TensorEngine/Proofs/Core/MomentActs.lean
@@ -1759,7 +1764,6 @@ formal/TensorEngine/Proofs/DepthRay/Suffix.lean
 formal/TensorEngine/Proofs/DepthRay/SuffixBound.lean
 formal/TensorEngine/Proofs/DepthRay/TStep.lean
 formal/TensorEngine/Proofs/DepthRay/Trunc.lean
-formal/TensorEngine/Proofs/DiscreteGronwall.lean
 formal/TensorEngine/Proofs/Dropout.lean
 formal/TensorEngine/Proofs/Dropout/Basic.lean
 formal/TensorEngine/Proofs/Dropout/Pair.lean
@@ -3138,6 +3142,7 @@ formal/TensorEngine/Proofs/Readouts/GeometricChaining.lean
 formal/TensorEngine/Proofs/Readouts/Transfer.lean
 formal/TensorEngine/Proofs/Readouts/UniformLimits.lean
 formal/TensorEngine/Proofs/Recurrence.lean
+formal/TensorEngine/Proofs/Recurrence/Backward.lean
 formal/TensorEngine/Proofs/Recurrence/DecayWeights.lean
 formal/TensorEngine/Proofs/Recurrence/Erasure.lean
 formal/TensorEngine/Proofs/Recurrence/ErasureWitness.lean
@@ -4558,6 +4563,7 @@ tensor_engine/defn/alternating.py
 tensor_engine/defn/bases.py
 tensor_engine/defn/bounds.py
 tensor_engine/defn/canonical.py
+tensor_engine/defn/chain.py
 tensor_engine/defn/constants.py
 tensor_engine/defn/contract_premises.py
 tensor_engine/defn/contractions.py
@@ -5037,7 +5043,6 @@ tests/test_claims_linear.py
 tests/test_claims_lora_onset.py
 tests/test_claims_muon_batch.py
 tests/test_claims_net_law.py
-tests/test_claims_nonsmooth.py
 tests/test_claims_norm.py
 tests/test_claims_norm_adam.py
 tests/test_claims_norm_limit.py
@@ -5245,7 +5250,6 @@ tests/test_lean_differential_elementwise.py
 tests/test_lean_differential_hyper_residual.py
 tests/test_lean_differential_linear.py
 tests/test_lean_differential_norm.py
-tests/test_lean_differential_order_one.py
 tests/test_lean_differential_recurrence.py
 tests/test_lean_differential_route.py
 tests/test_lean_differential_sinkhorn.py
@@ -5347,11 +5351,9 @@ tests/test_refused_rules.py
 tests/test_regen.py
 tests/test_regimes.py
 tests/test_relative.py
-tests/test_release_design.py
 tests/test_release_premises.py
 tests/test_release_seeds.py
 tests/test_release_stage1.py
-tests/test_release_train.py
 tests/test_release_tree.py
 tests/test_representable_second_moment.py
 tests/test_role_gates.py
@@ -5415,7 +5417,6 @@ tests/test_stream_gradient_fixed_point.py
 tests/test_stream_map.py
 tests/test_stream_map_decay.py
 tests/test_stream_map_premises.py
-tests/test_stream_reaches_compose.py
 tests/test_stream_sweeps.py
 tests/test_streammix.py
 tests/test_structural.py

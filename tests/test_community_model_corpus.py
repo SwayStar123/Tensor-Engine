@@ -355,18 +355,22 @@ WHISPER_PLACED = ({**_moves(("model.model.decoder.layer_norm.bias", "model.model
                       "k_proj.weight", "q_proj.bias", "q_proj.weight")), -1, 4))
 # the one (last) block's text queries, which its image-only readout never reaches; gauges: the text stream (read
 # through norms only), the joint attention's q against k and v against to_out; a placement: the growing head's fixed
-# 1/sqrt(head dim); one-sided (#484): the feed-forward's first projection, whose gradient only an upper bound reaches
-SD3_LINT = ("dead", "dead", "one_sided", *("gauge",) * 4)
+# 1/sqrt(head dim)
+SD3_LINT = ("dead", "dead", *("gauge",) * 4)
 # theory: as `ROPE_PLACED`, carried by the live q and k of both streams (weights and biases), n^(-1/4) each
 SD3_PLACED = (_moves(tuple(f"model.transformer_blocks.0.attn.{p}.{s}" for p in ("add_k_proj", "to_k", "to_q")
                            for s in ("bias", "weight")), -1, 4),)
 # per layer, the output-like router (experts fixed in width) reads its selection margin, its logits' init, below their
 # trained scale (a diagnostic); gauges in two unstacked layers: the final norm against the head, the stream's writers,
 # per layer the router and gate_up_proj against post_attention_layernorm; Qwen3-MoE's q / k norms also cancel each
-# projection's scale and trade their gains; no fixed multiplier: no placement
+# projection's scale and trade their gains
 # Qwen3-MoE's per-head q / k norm gains: their gradient's coherent sum over the heads is an upper bound only
 MIXTRAL_LINT = ("vanishing",) * 2 + ("gauge",) * 4
-QWEN3_MOE_LINT = ("vanishing",) * 2 + ("one_sided",) + ("gauge",) * 10
+# Qwen3's fixed intermediate width: gate and up start at n^-1/2, so their product starts at n^-1 but
+# can change by 1. Freeing the routes lets down_proj start at n (unit output); stability needs a route
+# factor n^-1, carried instead by each down_proj with the fixed routes (factor absorbers, ab0adca77).
+QWEN3_MOE_PLACED = (_moves(tuple(f"model.model.layers.{i}.mlp.experts.down_proj" for i in range(2)), -1, 1),)
+QWEN3_MOE_LINT = ("vanishing",) * 2 + ("one_sided",) + ("gauge",) * (10 + len(QWEN3_MOE_PLACED))
 
 # expected: None when the model traces, else the exact rejection
 CASES = (
@@ -391,7 +395,7 @@ CASES = (
                {"tokens": "BT"}, None, lint=MIXTRAL_LINT),
     CorpusCase("hf_qwen3_moe_batched_mm", "transformers",
                _batched_mm(_causal_lm("Qwen3MoeConfig", num_hidden_layers=2, **QWEN3_MOE)), TOKEN_INPUT,
-               {"tokens": "BT"}, None, lint=QWEN3_MOE_LINT),
+               {"tokens": "BT"}, None, lint=QWEN3_MOE_LINT, placed=QWEN3_MOE_PLACED),
     CorpusCase("hf_t5", "transformers", _t5, SEQ2SEQ_INPUT, {"tokens": "BT", "decoder_tokens": "BT"},
                None, lint=T5_LINT, placed=T5_PLACED),
     CorpusCase("hf_whisper", "transformers", _whisper(False), SPEECH_INPUT,

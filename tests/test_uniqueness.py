@@ -7,6 +7,7 @@ Here: for every certified derivation (tests/solver_corpus.py) the choices left t
 the gauge directions on the derivation's tensors (not in Lean); the analysis on small synthetic LPs (a gauge, a choice,
 a rigid pivot, a case split, a forced violation); and the derivation's own report."""
 import contextlib
+import dataclasses
 import random
 from fractions import Fraction
 
@@ -38,7 +39,8 @@ def _as_report_evaluates(d):
 # ----- every certified derivation --------------------------------------------------------------------
 
 # Expected lexicographic choices after regime-read scales are pinned.
-CHOICES = {"DeepTiedAdam": {"width": ["sigma[embed]"]}, "PrenormTanhHalfSgd": {"width": ["sigma[U]"]}}
+CHOICES = {"DeepTiedAdam": {"width": ["sigma[embed]"]}, "PrenormTanhHalfSgd": {"width": ["sigma[U]"]},
+           "AttentionScaledAdam": {axis: ["sigma[ln]", "sigma[W_v]"] for axis in ("seq", "width")}}
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
@@ -50,6 +52,34 @@ def test_every_certified_solve_classifies_each_pivot(name):
                                               | {str(t.objective) for t in a.tradeoffs})
     for a in analyses(name):
         assert solve_verdict(a).startswith("ok")
+
+
+def test_an_uncapped_value_path_can_rescale_without_preserving_every_held_alternative():
+    """Both old directions rescale the tensors. The interior of a free multiplier has target min(F, 0):
+    F - D and -D are both tight at merge. Lowering V preserves the first but not the second. A certified
+    gauge must keep *every* held alternative, so these two pivots are trades on each unpinned axis."""
+    name = "AttentionScaledAdam"
+    d = certificates(name)[1]
+    checked = set()
+    for a in analyses(name):
+        axis = a.call.axis
+        if not isinstance(axis, str):
+            continue
+        for pivot in ("ln", "W_v"):
+            direction = {Var(kind, owner): F(sign) for kind in ("sigma", "mu")
+                         for owner, sign in ((pivot, -1), ("W_o", 1))}
+            if pivot == "ln":
+                if axis == "seq":
+                    direction.update({Var(kind, qk): F(1) for kind in ("sigma", "mu") for qk in ("W_q", "W_k")})
+                else:
+                    direction[Var("alpha", "scores")] = F(2)
+            assert not uq.symmetry_problems(d, a.call, direction)
+            moved = {v: a.call.solution[v] + step for v, step in direction.items()}
+            effects = uq.effects_at(d, a.call, moved)
+            assert effects["forward[merge]"] == effects["delta[merge]"] == -1
+            assert all(not (k.startswith("delta[") and v > 0) for k, v in effects.items())
+            checked.add((axis, pivot))
+    assert checked == {(axis, p) for axis in ("seq", "width") for p in ("ln", "W_v")}
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
@@ -247,6 +277,65 @@ def _pinned_dropout_tradeoffs():
     return tuple(d.undetermined())
 
 
+def test_a_new_witness_shortage_is_not_an_exact_alternative():
+    g = Graph()
+    x = g.linear(g.input("x", g.dim("in")), g.dim("n", width=1), "map")
+    t = g.scale(g.act(x, "silu", "smooth"), Mono(), "scaled")
+    g.loss(g.linear(g.act(t, "tanh", "read"), g.dim("out"), "out"))
+    d = derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)))
+    call = d.uniqueness().solves[0].call
+    sigma = Var("sigma", "map")
+    assert call.solution[sigma] == 0 and uq.exact_at(d, call, {})
+    # The update upper bound stays unit, but the only witness, the init, no longer reaches tanh.
+    assert uq.exact_at(d, call, {sigma: F(-1)}) is False
+
+
+def test_an_open_score_can_lose_its_witness_while_its_upper_bound_stays_unit(monkeypatch):
+    from tensor_engine import core
+    from tests.plants.desiderata import open_scores
+    g = open_scores()
+    d = derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)))
+    call = d.uniqueness().solves[0].call
+    slower = {Var("mu", name): F(-2) for name in ("W_q", "W_k")}
+    assert uq.exact_at(d, call, {}) and uq.exact_at(d, call, slower) is False
+    monkeypatch.setattr(core, "_LIB", None)
+    assert uq.exact_at(d, call, {}) is None and uq.exact_at(d, call, slower) is None
+
+
+def test_an_override_and_a_declared_zero_init_have_the_same_exactness(monkeypatch):
+    from tensor_engine import provenance
+    from tensor_engine.assumptions import Decision, non_lazy_tensor
+    for declared in (False, True):
+        g = Graph()
+        width = g.dim("w", width=1)
+        h = g.stream(g.linear(g.input("tokens", g.dim("in")), width, "embed"), "stream", depth=Mono())
+        g.loss(g.linear(g.residual(h, g.linear(h, width, "W"), "res"), g.dim("out"), "out", zero_init=declared))
+        d = derive_for(g, ADAM, init={} if declared else {"out": "zero"})
+        call = d.uniqueness().solves[0].call
+        slower = {Var("mu", "W"): F(-2)}
+        _, _, evaluate = uq._along(d, call)
+        moved, _, _ = evaluate({**call.solution, **slower})
+        assert "W" in d.exempt and moved.exempt == d.exempt
+        fresh = dataclasses.replace(moved, reads=None, exempt=None, attained_compared=None)
+        assert fresh.lazy()["W"] == Mono.of(t=-1) and fresh.exempt == d.exempt
+        from tensor_engine import linting
+        assert fresh.delta["W"] == Mono() and fresh.own["W"] == Mono.of(t=-1)
+        own, = [item for item in linting._lazy(fresh.graph, fresh) if item.kind == "lazy" and "W" in item.params]
+        assert "own update" in own.reason and own.scaling == "own update t^-1 per step with budget 1"
+        solve._decide_desiderata(moved.graph, moved)
+        assert any(x.name == non_lazy_tensor("W").name and x.outcome is Decision.FAILED for x in moved.decided)
+        evaluate, seen = solve._evaluated, []
+
+        def observe(graph, *args, **kwargs):
+            seen.append(provenance.zero_at_init(graph.params["out"]))
+            return evaluate(graph, *args, **kwargs)
+
+        with monkeypatch.context() as replay:
+            replay.setattr(solve, "_evaluated", observe)
+            assert uq.exact_at(d, call, slower) is False
+        assert seen and all(seen)
+
+
 def test_every_witness_is_exact():
     """The pure-order transformers' choices and the pinned SP dropout MLP's choice have exact witnesses."""
     found = []
@@ -383,6 +472,15 @@ def test_uniqueness_readers_refuse_an_unsettled_evaluation(monkeypatch):
     call = next(c for c in certificates("DeepTransformerAdam")[2] if c.axis == "depth")
     with _as_report_evaluates(d):
         assert uq.effects_at(d, call, {}) == {} and uq.exact_at(d, call, {}) is not None
+
+    def reject(*args, **kwargs):
+        raise CertificateValidationError("rejected replay")
+
+    with monkeypatch.context() as replay:
+        replay.setattr(solve, "_evaluated", reject)
+        for reader in (uq.effects_at, uq.exact_at, uq.symmetry_problems):
+            with pytest.raises(CertificateValidationError, match="rejected replay"):
+                reader(d, call, {})
 
     def refuse(*args):
         raise solve.Unsolved("test refusal")
