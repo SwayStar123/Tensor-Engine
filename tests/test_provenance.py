@@ -30,7 +30,7 @@ from tensor_engine.model_zoo.models import deep_transformer, mlp, tied_roundtrip
 from tests.cached import copied
 from tests.coherence import coherent
 from tests.test_transpose_bounds import CHEBYSHEV, TAIL
-from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_zero_readout, tied_through_projection
+from .tp_models import attention_graph, lora_stack, mlp_autoencoder_tied, mlp_autoencoder_tied_back, mlp_zero_readout, tied_through_projection
 
 n = Mono.of
 
@@ -434,6 +434,14 @@ def test_weight_reuse_makes_init_contractions_coherent():
 
 def test_transpose_after_matrix_is_a_z_dot_site():
     assert init_provenance(mlp_autoencoder_tied()).zdot == {"W_dec": ("h0",)}     # W_enc's input fed the other side
+
+
+def test_an_own_component_read_through_a_z_dot_term_states_its_premise():
+    """W_back's own rows reach it through the Z-dot site W_dec: the Stein reading's premise is stated."""
+    from tensor_engine.assumptions import SMOOTH_ZDOT_INPUT, ZDOT_OWN_TERM
+    stated = derive_for(mlp_autoencoder_tied_back(), ADAM).stated
+    assert SMOOTH_ZDOT_INPUT in stated and ZDOT_OWN_TERM not in stated
+    assert SMOOTH_ZDOT_INPUT not in derive_for(mlp_autoencoder_tied(), ADAM).stated
 
 
 READS = {    # a code-sized output of the sum over hidden of a, b (target "s")

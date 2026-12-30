@@ -53,6 +53,19 @@ def mlp_autoencoder_tied() -> Graph:
     return g
 
 
+def mlp_autoencoder_tied_back() -> Graph:
+    """`mlp_autoencoder_tied` read back through W_in's transpose: W_in's own rows reach that use through the Z-dot
+    site W_dec."""
+    g = Graph()
+    d_in, n, m, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("code", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
+    z = g.act(g.linear(h, m, "W_enc"), "tanh", name="code_act")
+    h2 = g.act(g.linear(z, n, "W_dec", shared="W_enc"), "tanh", name="h2")
+    y = g.act(g.linear(h2, d_in, "W_back", shared="W_in"), "tanh", name="y2")
+    g.loss(g.linear(y, d_out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
 def attention_graph(shared_qk: bool = False, zero_out: bool = False, scale_heads: bool = True,
                     cross: bool = False) -> Graph:
     """A pre-norm transformer layer (residual adds, depth fixed) with options:

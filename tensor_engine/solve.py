@@ -4908,16 +4908,14 @@ def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
 
 
 def _state_upstream_premises(d: Derivation, optimizer) -> None:
-    """State each op's `Primitive.upstream_stated` premises, at any gradient scale, on the trainable parameters
-    upstream of it, and record its decided obligations and its refusals (with or without a parameter upstream: a
-    refusal names the parameters it concerns)."""
+    """State each op's `Primitive.upstream_stated` premises, at any gradient scale, and on the trainable parameters
+    upstream of it; record its decided obligations and its refusals. With no parameter upstream they are still
+    stated: the op's output scale, which every coefficient downstream reads, rests on them."""
     for op in d.graph.ops:
         names = upstream_params(list(primitives.of(op).premise_reach(op, d.graph))) & d.params.keys()
         for premise in primitives.of(op).upstream_stated(op, d, optimizer):
             if isinstance(premise, NotDerived):
                 d.issues.append(premise)
-                continue
-            if not names:
                 continue
             if isinstance(premise, Decided):
                 decide(d, premise, premise.outcome, premise.reason)
@@ -8892,7 +8890,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    + _tied_stated(graph, assumptions)
                    + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
                    + tuple(coherent_copies_stated(c) for c in _stated_copy_sums(graph, assumptions))
-                   + crossover.stated(c for cs in crossovers.values() for c in cs),
+                   + crossover.stated(c for cs in crossovers.values() for c in cs)
+                   + _zdot_stated(graph, own_fractions),
                    conventions=crossover.conventions(c for cs in crossovers.values() for c in cs),
                    noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                           for t in graph.tensors.values()} if noise else {},
@@ -10361,6 +10360,24 @@ def _zdot_own(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, own: dict)
                     notes |= terms[term]
                 terms[term] = notes
     return terms
+
+
+def _zdot_stated(graph: Graph, fractions: dict[str, OwnFraction]) -> tuple[Stated, ...]:
+    """What the own components read through a Z-dot term (`_zdot_own`) rest on: `SMOOTH_ZDOT_INPUT`, and
+    `ZDOT_OWN_TERM` where a site is outside claims.TRANSPOSE_REUSE_STEIN's case (`_zdot_uncovered`)."""
+    from .provenance import OWN, init_provenance      # cycle: provenance imports solve
+    found = init_provenance(graph)
+    out: list[Stated] = []
+    for target in graph.ops:
+        if target.output.name not in fractions:
+            continue
+        key = target.param.name + OWN
+        for op in Graph.upstream_ops(target.inputs):
+            fed = found.zdot.get(op.output.name)
+            if fed is None or key not in found.parity[op.output.name] or primitives.of(op).own_gains(op) is not None:
+                continue
+            out += [SMOOTH_ZDOT_INPUT, *([ZDOT_OWN_TERM] if _zdot_uncovered(graph, op, fed) else [])]
+    return tuple(dict.fromkeys(out))
 
 
 def _zdot_uncovered(graph: Graph, op: Op, fed: tuple[str, ...]) -> str | None:
