@@ -10,7 +10,6 @@ from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGI
 from tensor_engine.errors import LimitRefusal
 from tensor_engine.graph import Reduction
 from tensor_engine.primitives import of
-from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.norm import _eps, radial_share
 from tensor_engine.provenance import source
 from tensor_engine.tp.program import LimitModel
@@ -285,8 +284,8 @@ def test_a_rational_map_has_exact_geometric_series_coefficients():
         torch.testing.assert_close(result.coef(-Fraction(degree, 12)), expected, rtol=1e-12, atol=1e-14)
 
 
-def _mhc(eps: float):
-    graph = conformance_graph(random_biases=True)
+def _mhc(eps: float, fn: str):
+    graph = mhc(fn, random_biases=True)
     for op in graph.ops:
         if op.kind == "norm":
             op.attrs["eps"] = eps
@@ -301,14 +300,16 @@ def _tokens(positions=6):
 MHC_BASE = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
 
 
-def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero():
+@pytest.mark.parametrize("fn", ["relu", "gelu"])
+def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(fn):
     """mHC's first block reads n copies of the embedding, read = (sum A) x, into a norm with eps = 0: the read weights
     A, and the gates that make them, get exactly no gradient and no update at the first step, read from the closed-form
     radial moment (never sampled: no null test on A's sums), while the normaliser's input carries three orders whose
     coefficients are not proportional (the leading-order derivative alone would leave a lower-order residue there).
-    Under Adam, whose step would raise any residue to order 1."""
+    Under Adam, whose step would raise any residue to order 1. Block 1's gate is live: a relu leaves it
+    undetermined."""
     optimizer, lr = ADAM, 0.02
-    graph = _mhc(0.0)
+    graph = _mhc(0.0, fn)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
     tokens, targets = _tokens()
     trace = LimitModel(graph, d, parameterize(d, optimizer), optimizer, MHC_BASE, {"stream": 2}, {"depth": 1.0},
@@ -320,8 +321,10 @@ def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero():
     grads, updates = trace.grads[0], trace.updates[0]
     assert all((name, 0) not in grads for name in ("A", "S_pre", "W_pre"))
     assert updates["S_pre__0"] is None and updates["W_pre__0"] is None
-    # block 1's gate is behind the relu's mask-error floor (`series.Kink`): undetermined, no update
-    assert grads[("S_pre", 1)].undetermined and updates["S_pre__1"] is None
+    if fn == "relu":        # block 1's gate is behind the relu's mask-error floor (`series.Kink`)
+        assert grads[("S_pre", 1)].undetermined and updates["S_pre__1"] is None
+    else:
+        assert not grads[("S_pre", 1)].undetermined and updates["S_pre__1"] is not None
     # a step carries its gradient's floor into the copies, identical only above it: their zero (which `onset.block_null`
     # derives) is copy exchangeability, which the TP limit cannot prove (not a parity fact): undetermined, refused
     for name in ("A", "S_pre", "W_pre"):
