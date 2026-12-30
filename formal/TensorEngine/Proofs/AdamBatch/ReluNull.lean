@@ -29,14 +29,14 @@ section Top
 
 variable {c : Cfg d} {T : ℕ} {Fs Gs : OuterFns c.B}
 
-lemma mStar_eq_pMom : mStar c T Fs Gs = pMom c T Fs Gs (K c.B d T) := (eg_pg_diag _).symm
+lemma mStar_eq_pMom : mStar c T Fs Gs = (limP c T Fs Gs).pMom (K c.B d T) := (eg_pg_diag _).symm
 
 lemma zStar_eq_top (ξ : Fin (K c.B d T) → ℝ) : zStar c T Fs Gs ξ = sEv c T Fs Gs (K c.B d T) ξ := by
   unfold zStar
   rw [mStar_eq_pMom]
   rfl
 
-lemma uStar_eq_top (ξ : Fin (K c.B d T) → ℝ) : uStar c T Fs Gs ξ = pRow c T Fs Gs (K c.B d T) ξ := rfl
+lemma uStar_eq_top (ξ : Fin (K c.B d T) → ℝ) : uStar c T Fs Gs ξ = (limP c T Fs Gs).pRow (K c.B d T) ξ := rfl
 
 end Top
 
@@ -46,27 +46,27 @@ variable {c : Cfg d} {T : ℕ} {Fs Gs : OuterFns c.B}
 
 /-- **No atom at 0 for h2*_(t,b)** (t ≤ T), from the nonzero pivot of the forward use of the slot. -/
 theorem null_h2 (H : PairHyp c (.step (.var 0)) Fs Gs) {t b : ℕ} (htT : t ≤ T) (hb : b < c.B)
-    (hp : pPiv c T Fs Gs (fI c.B d t b)) :
+    (hp : (limP c T Fs Gs).piv (fI c.B d t b)) :
     stdPi (K c.B d T) {ξ | h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t b = 0} = 0 := by
   have hjlt : fI c.B d t b < K c.B d T := fI_lt_K htT hb
   set j : Fin (K c.B d T) := ⟨fI c.B d t b, hjlt⟩ with hjdef
-  have hL : GenX.pg (pTh c T Fs Gs (K c.B d T)) 0 (fI c.B d t b) (fI c.B d t b) ≠ 0 :=
+  have hL : GenX.pg ((limP c T Fs Gs).pTh (K c.B d T)) 0 (fI c.B d t b) (fI c.B d t b) ≠ 0 :=
     piv_slope_pw H.prog hjlt hp
   have e : {ξ : Fin (K c.B d T) → ℝ | h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t b = 0}
-      = {ξ | (fun ξ : Fin (K c.B d T) → ℝ => h2 c (pRow c T Fs Gs (K c.B d T) ξ)
+      = {ξ | (fun ξ : Fin (K c.B d T) → ℝ => h2 c ((limP c T Fs Gs).pRow (K c.B d T) ξ)
           (sEv c T Fs Gs (K c.B d T) ξ) t b) ξ = 0} := by
     ext ξ
     change h2 c _ _ t b = 0 ↔ h2 c _ _ t b = 0
     rw [zStar_eq_top, uStar_eq_top]
   rw [e]
   refine stdPi_zero_null_of_affine j (meas_sh2 H (K c.B d T) t b)
-    fun ξ => ⟨GenX.pg (pTh c T Fs Gs (K c.B d T)) 0 (fI c.B d t b) (fI c.B d t b),
-      h2 c (pRow c T Fs Gs (K c.B d T) ξ) (sEv c T Fs Gs (K c.B d T) ξ) t b
-        - GenX.pg (pTh c T Fs Gs (K c.B d T)) 0 (fI c.B d t b) (fI c.B d t b) * ξ j, hL, fun x => ?_⟩
-  have hsh := piv_shift_fI (c := c) (Fs := Fs) (Gs := Gs) (pRow c T Fs Gs (K c.B d T) ξ)
-    (pRow c T Fs Gs (K c.B d T) (Function.update ξ j x)) (pMom c T Fs Gs (K c.B d T)) t b
-    (GenX.pg (pTh c T Fs Gs (K c.B d T)) 0 (fI c.B d t b) (fI c.B d t b) * (x - ξ j))
-    (fun i hi => (piv_row_update_lt ξ j x hi).symm) (piv_row_update_self ξ j x)
+    fun ξ => ⟨GenX.pg ((limP c T Fs Gs).pTh (K c.B d T)) 0 (fI c.B d t b) (fI c.B d t b),
+      h2 c ((limP c T Fs Gs).pRow (K c.B d T) ξ) (sEv c T Fs Gs (K c.B d T) ξ) t b
+        - GenX.pg ((limP c T Fs Gs).pTh (K c.B d T)) 0 (fI c.B d t b) (fI c.B d t b) * ξ j, hL, fun x => ?_⟩
+  have hsh := piv_shift_fI (c := c) (Fs := Fs) (Gs := Gs) ((limP c T Fs Gs).pRow (K c.B d T) ξ)
+    ((limP c T Fs Gs).pRow (K c.B d T) (Function.update ξ j x)) ((limP c T Fs Gs).pMom (K c.B d T)) t b
+    (GenX.pg ((limP c T Fs Gs).pTh (K c.B d T)) 0 (fI c.B d t b) (fI c.B d t b) * (x - ξ j))
+    (fun i hi => (LimProg.pRow_update_lt ξ j x hi).symm) (LimProg.pRow_update_self ξ j x)
   rw [hsh.1]
   ring
 
@@ -87,13 +87,13 @@ include R H hb
 
 /-- For r ≤ s < T, the set {h1*_(r,b) > 0, level of the frozen history at r = 0} is null (the transposed use at r has
     a nonzero pivot). -/
-lemma null_Fz {r s : ℕ} (hrs : r ≤ s) (hsT : s < T) (hp : pPiv c T Fs Gs (bI c.B d r b)) :
+lemma null_Fz {r s : ℕ} (hrs : r ≤ s) (hsT : s < T) (hp : (limP c T Fs Gs).piv (bI c.B d r b)) :
     stdPi (K c.B d T) {ξ | 0 < sh1 c T Fs Gs (K c.B d T) r b ξ ∧ sh1 c T Fs Gs (K c.B d T) r b ξ
       - c.η * AdamMlp.frzSum (AdamMlp.adSw c.ad (c.xs b))
         (AdamMlp.gEnt (fun i => sh1 c T Fs Gs (K c.B d T) i b ξ) (fun i => sd1 c T Fs Gs (K c.B d T) i b ξ / c.B))
         r s (sd1 c T Fs Gs (K c.B d T) r b ξ / c.B) = 0} = 0 := by
   have hjlt : bI c.B d r b < K c.B d T := bI_lt_K (by omega) hb
-  have hL : GenX.pg (pTh c T Fs Gs (K c.B d T)) 0 (bI c.B d r b) (bI c.B d r b) ≠ 0 :=
+  have hL : GenX.pg ((limP c T Fs Gs).pTh (K c.B d T)) 0 (bI c.B d r b) (bI c.B d r b) ≠ 0 :=
     piv_slope_pw H.prog hjlt hp
   have hBne : (c.B : ℝ) ≠ 0 := Nat.cast_ne_zero.2 c.Bpos.ne'
   have hsI : ∀ i ≤ r, sI c.B d i ≤ bI c.B d r b := fun i hi => by
@@ -104,7 +104,7 @@ lemma null_Fz {r s : ℕ} (hrs : r ≤ s) (hsT : s < T) (hp : pPiv c T Fs Gs (bI
   have hnull := AdamMlp.null_level (A := AdamMlp.adSw c.ad (c.xs b)) (η := c.η) (r := r) (s := s)
     (y := fun i => sh1 c T Fs Gs (K c.B d T) i b) (d := fun i ξ => sd1 c T Fs Gs (K c.B d T) i b ξ / c.B)
     (h := fun i => sh1 c T Fs Gs (K c.B d T) i b)
-    (M := fun _ => GenX.pg (pTh c T Fs Gs (K c.B d T)) 0 (bI c.B d r b) (bI c.B d r b) / c.B) ⟨bI c.B d r b, hjlt⟩
+    (M := fun _ => GenX.pg ((limP c T Fs Gs).pTh (K c.B d T)) 0 (bI c.B d r b) (bI c.B d r b) / c.B) ⟨bI c.B d r b, hjlt⟩
     (fun g C α L hL => AdamMlp.frz_null_w H.hc.ad R.β₁0 R.β₁lt R.η (c.xs b) (R.supp hb) g hrs C α L hL)
     (fun t => (AdamMlp.continuous_adSw H.hc.ad (c.xs b) t).measurable) (meas_sh1 H _ · b)
     (fun i => (meas_sd1 H _ i b).div_const _) (meas_sh1 H _ · b) measurable_const

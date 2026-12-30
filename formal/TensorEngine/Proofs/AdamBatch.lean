@@ -43,7 +43,7 @@ theorem adam_batch_tanh_weighted_limit_identity_holds : adam_batch_tanh_weighted
 
 theorem adam_batch_cancel_pivot_zero_identity_holds : adam_batch_cancel_pivot_zero_identity := by
   have neg : ∀ {d : ℕ} (c : Programs.AdamBatch.Cfg d) (T : ℕ), Programs.AdamBatch.Reg c → ∀ b < c.B, c.dl b 0 = 0 →
-      ¬ Programs.AdamBatch.pPiv c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)
+      ¬ (Programs.AdamBatch.limP c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T)).piv
         (Programs.AdamBatch.bI c.B d 0 b) := fun c T hc b hb h0 =>
     Programs.AdamBatch.bI0_pivot_zero hc (hc.outerPL_star T).1
       (hc.outerPL_star T).2 hb h0

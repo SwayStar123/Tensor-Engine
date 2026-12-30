@@ -27,8 +27,8 @@ include hc hF hG hsep hact hη hdact hβ0 hβ1
 /-- **One slot of the forward pivots**: if the pivots of the transposed uses of the previous step are nonzero, so is
     that of the forward use. -/
 theorem pivot_fI_step_sep {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
-    (hslope : ∀ t0, t = t0 + 1 → ∀ a < c.B, pPiv c T Fs Gs (bI c.B d t0 a)) :
-    pPiv c T Fs Gs (fI c.B d t b) := by
+    (hslope : ∀ t0, t = t0 + 1 → ∀ a < c.B, (limP c T Fs Gs).piv (bI c.B d t0 a)) :
+    (limP c T Fs Gs).piv (fI c.B d t b) := by
   intro h0
   obtain ⟨β, R, hrel⟩ := fwd_rel hc hF hG hact hη hdact hβ0 hβ1 htT hbB hslope fun h => h h0
   exact hsep b hbB β R hrel
@@ -38,14 +38,14 @@ include hdact2 hdl
 /-- **The pivots of all uses of W are nonzero when act' separates the inputs**: the forward and the transposed use of
     every slot (t ≤ T, b < B). Hypotheses: Reg c; `RidgeSep act' xs B`; act differentiable with derivative act' never 0
     and not constant; η ≠ 0; ℓ_b' nonzero at the limit outputs f*_(t,b); 0 ≤ β₁ < 1. -/
-theorem sep_pivots : ∀ t ≤ T, ∀ b < c.B, pPiv c T Fs Gs (fI c.B d t b) ∧ pPiv c T Fs Gs (bI c.B d t b) := by
+theorem sep_pivots : ∀ t ≤ T, ∀ b < c.B, (limP c T Fs Gs).piv (fI c.B d t b) ∧ (limP c T Fs Gs).piv (bI c.B d t b) := by
   have key : ∀ p t b, t * c.B + b = p → t ≤ T → b < c.B →
-      pPiv c T Fs Gs (fI c.B d t b) ∧ pPiv c T Fs Gs (bI c.B d t b) := by
+      (limP c T Fs Gs).piv (fI c.B d t b) ∧ (limP c T Fs Gs).piv (bI c.B d t b) := by
     intro p
     induction p using Nat.strong_induction_on with
     | _ p ih =>
     intro t b hp htT hbB
-    have hf : pPiv c T Fs Gs (fI c.B d t b) :=
+    have hf : (limP c T Fs Gs).piv (fI c.B d t b) :=
       pivot_fI_step_sep hc hF hG hsep hact hη hdact hβ0 hβ1 htT hbB (fun t0 ht0 a ha => by
         subst ht0
         have hmul : (t0 + 1) * c.B = t0 * c.B + c.B := by ring
@@ -67,10 +67,10 @@ include hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hx
 
 /-- **tanh, logistic loss, nonzero inputs pairwise distinct up to sign: all pivots are nonzero** (any rank). -/
 lemma sep_pivots_tanhCfg : ∀ t ≤ T, ∀ b < B,
-    pPiv (tanhCfg B hB ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)
-      (Gstar (tanhCfg B hB ys xs η β₁ β₂ ε) T) (fI B d t b) ∧
-    pPiv (tanhCfg B hB ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)
-      (Gstar (tanhCfg B hB ys xs η β₁ β₂ ε) T) (bI B d t b) := by
+    (limP (tanhCfg B hB ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)
+      (Gstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)).piv (fI B d t b) ∧
+    (limP (tanhCfg B hB ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)
+      (Gstar (tanhCfg B hB ys xs η β₁ β₂ ε) T)).piv (bI B d t b) := by
   obtain ⟨-, hd, -, -, -⟩ := tanh_logistic_T_hyps
   exact sep_pivots (reg_tanhCfg hβ₂ hβ₂' hε) ((reg_tanhCfg hβ₂ hβ₂' hε).outerPL_star T).1
     ((reg_tanhCfg hβ₂ hβ₂' hε).outerPL_star T).2 (ridgeSep_tanh xs hx) hasDerivAt_tanh hη hd dact_tanhCfg

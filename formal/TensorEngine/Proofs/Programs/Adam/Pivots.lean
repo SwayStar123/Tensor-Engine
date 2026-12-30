@@ -96,6 +96,11 @@ lemma piv_phi_lt_two {k : ℕ} (hk : k < 2) (m u : Fin k → ℝ) : idealPhi c F
   unfold idealPhi phiRow
   rw [ite_eq_right (fun h => by omega), ite_eq_right (fun h => by omega)]
 
+/-- The first two G-vars (h1_0 = U_0 x0 and v_0) are the Gaussian coordinates ξ_0, ξ_1 at every later stage. -/
+lemma piv_row_first {u k : ℕ} (hk : k < 2) (hu : k < u) (ξ : Fin u → ℝ) :
+    (limP c T Fs Gs).pRow u ξ k = ξ ⟨k, hu⟩ :=
+  (limP c T Fs Gs).pRow_first hu (piv_phi_lt_two c Fs Gs hk) (piv_first_two T hk) ξ
+
 end Stage
 
 /-! ### Shifting one G-var of an ideal row -/
@@ -216,8 +221,7 @@ theorem piv_all : ∀ t < T, (limP c T Fs Gs).piv (fI t) ∧ (limP c T Fs Gs).pi
           have := piv_cls_fI T (hs.trans hFK) hcl; unfold fI; omega)) (fun _ => x0) ?_
         rw [piv_inp, phiRow_fI]
         unfold x1
-        rw [h1_zero, (limP c T Fs Gs).pRow_first (k := 0) (by unfold fI; omega) (piv_phi_lt_two c Fs Gs (by norm_num))
-          (piv_first_two T (by norm_num))]
+        rw [h1_zero, piv_row_first c T Fs Gs (k := 0) (by norm_num) (by unfold fI; omega)]
         exact hx0
     | succ t' =>
         have hj : bI t' < fI (t' + 1) := by unfold bI fI; omega
@@ -312,8 +316,7 @@ theorem piv_all : ∀ t < T, (limP c T Fs Gs).piv (fI t) ∧ (limP c T Fs Gs).pi
     · exact ⟨y1, h1⟩
   have hone : r0 1 = R := by
     show (limP c T Fs Gs).pRow u ξ0 1 = R
-    rw [(limP c T Fs Gs).pRow_first (k := 1) (show 1 < u by rw [hu]; unfold bI; omega)
-      (piv_phi_lt_two c Fs Gs (by norm_num)) (piv_first_two T (by norm_num))]
+    rw [piv_row_first c T Fs Gs (k := 1) (by norm_num) (show 1 < u by rw [hu]; unfold bI; omega)]
     simp [hξ0]
   have hv0 : vv c r0 (idealZ c Fs Gs r0 mo) t ≠ 0 := by
     have hvv : vv c r0 (idealZ c Fs Gs r0 mo) t

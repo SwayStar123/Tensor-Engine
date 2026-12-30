@@ -100,11 +100,11 @@ lemma hh_dev (hc : Reg c) (t : ℕ) : ∃ R, ∀ (u z : ℕ → ℝ) (j : Fin d)
 /-! ### Rows of the limit below a coordinate -/
 
 lemma pRow_congr_lt {u j : ℕ} (hj : j ≤ u) (ξ ξ' : Fin u → ℝ) (h : ∀ i : Fin u, (i : ℕ) < j → ξ' i = ξ i) :
-    ∀ i < j, pRow c T Fs Gs u ξ' i = pRow c T Fs Gs u ξ i := by
+    ∀ i < j, (limP c T Fs Gs).pRow u ξ' i = (limP c T Fs Gs).pRow u ξ i := by
   intro i hi
   have hiu : i < u := lt_of_lt_of_le hi hj
   simp only [eg, dif_pos hiu]
-  exact GenX.MuonBatch.zG_congr_lt (aMat c.B d T) (aTr d) (fun _ => 1) (pTh c T Fs Gs u) ξ ξ' j h ⟨i, hiu⟩ hi
+  exact GenX.MuonBatch.zG_congr_lt (aMat c.B d T) (aTr d) (fun _ => 1) ((limP c T Fs Gs).pTh u) ξ ξ' j h ⟨i, hiu⟩ hi
 
 /-! ### The forward uses -/
 
@@ -119,8 +119,8 @@ include hc hF hG hact hη hdact hβ0 hβ1
     step are nonzero and that of the forward use of slot (t, b) is 0, there are β and R such that every Z ∈ ℝ^d has a
     first-layer row w with |w_j − Z_j| ≤ R and act'(⟨w, x_b⟩) x_b = Σ_(i<b) β_i act'(⟨w, x_i⟩) x_i. -/
 theorem fwd_rel {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
-    (hslope : ∀ t0, t = t0 + 1 → ∀ a < c.B, pPiv c T Fs Gs (bI c.B d t0 a))
-    (h0 : ¬ pPiv c T Fs Gs (fI c.B d t b)) :
+    (hslope : ∀ t0, t = t0 + 1 → ∀ a < c.B, (limP c T Fs Gs).piv (bI c.B d t0 a))
+    (h0 : ¬ (limP c T Fs Gs).piv (fI c.B d t b)) :
     ∃ (β : ℕ → ℝ) (R : ℝ), ∀ Z : Fin d → ℝ, ∃ w : Fin d → ℝ, (∀ j, |w j - Z j| ≤ R) ∧
       ∀ j, c.dact (h1of c w b) * c.xs b j = ∑ i ∈ range b, β i * c.dact (h1of c w i) * c.xs i j := by
   have hφ := jointPL_idealPhi hc hF hG
@@ -143,26 +143,26 @@ theorem fwd_rel {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
   -- the abstract derivative identity along a family of rows
   have hkey : ∀ (ξτ : ℝ → Fin (fI c.B d t b) → ℝ) (Hf : ℕ → ℝ → ℝ) (hd : ℕ → ℝ),
       (∀ τ, ∀ t' b', t' < t → b' < c.B →
-        GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs (fI c.B d t b)) (fI c.B d t b) (fI c.B d t' b')
+        GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).pTh (fI c.B d t b)) (fI c.B d t b) (fI c.B d t' b')
             (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (fI c.B d t b)
-              (pTh c T Fs Gs (fI c.B d t b)) (ξτ τ))
-          = GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs (fI c.B d t b)) (fI c.B d t b)
+              ((limP c T Fs Gs).pTh (fI c.B d t b)) (ξτ τ))
+          = GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).pTh (fI c.B d t b)) (fI c.B d t b)
             (fI c.B d t' b') (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (fI c.B d t b)
-              (pTh c T Fs Gs (fI c.B d t b)) (ξτ 0))) →
+              ((limP c T Fs Gs).pTh (fI c.B d t b)) (ξτ 0))) →
       (∀ b'' < b, ∀ τ,
-        GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs (fI c.B d t b)) (fI c.B d t b) (fI c.B d t b'')
+        GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).pTh (fI c.B d t b)) (fI c.B d t b) (fI c.B d t b'')
             (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (fI c.B d t b)
-              (pTh c T Fs Gs (fI c.B d t b)) (ξτ τ)) = c.act (Hf b'' τ)) →
-      (∀ τ, GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs (fI c.B d t b)) (fI c.B d t b) (fI c.B d t b)
+              ((limP c T Fs Gs).pTh (fI c.B d t b)) (ξτ τ)) = c.act (Hf b'' τ)) →
+      (∀ τ, GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).pTh (fI c.B d t b)) (fI c.B d t b) (fI c.B d t b)
             (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (fI c.B d t b)
-              (pTh c T Fs Gs (fI c.B d t b)) (ξτ τ)) = c.act (Hf b τ)) →
+              ((limP c T Fs Gs).pTh (fI c.B d t b)) (ξτ τ)) = c.act (Hf b τ)) →
       (∀ b'' ≤ b, HasDerivAt (Hf b'') (hd b'') 0) →
       c.dact (Hf b 0) * hd b - ∑ b'' ∈ range b, β (fI c.B d t b'') * (c.dact (Hf b'' 0) * hd b'') = 0 := by
     intro ξτ Hf hd hconstE hI hIu hH
     refine span_deriv (u := fI c.B d t b)
-      (fun τ s => GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs (fI c.B d t b)) (fI c.B d t b) s
+      (fun τ s => GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).pTh (fI c.B d t b)) (fI c.B d t b) s
         (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (fI c.B d t b)
-          (pTh c T Fs Gs (fI c.B d t b)) (ξτ τ)))
+          ((limP c T Fs Gs).pTh (fI c.B d t b)) (ξτ τ)))
       (fun s => cls (aMat c.B d T) (aTr d) s = cls (aMat c.B d T) (aTr d) (fI c.B d t b)) β
       (fun b'' => fI c.B d t b'') b c.act c.dact hact (fun τ => hβ (ξτ τ)) ?_ ?_ ?_ ?_ Hf hI hIu hd hH
     · intro b'' hb''
@@ -192,7 +192,7 @@ theorem fwd_rel {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
     have hku : ∀ k : Fin d, (k : ℕ) < fI c.B d 0 b := fun k => by have := k.isLt; unfold fI; omega
     set ξτ : ℝ → Fin (fI c.B d 0 b) → ℝ := fun τ =>
       Function.update (ξZ Z (fI c.B d 0 b)) ⟨k0, hku k0⟩ (Z k0 + τ) with hξτ
-    have hrow : ∀ τ (j : Fin d), pRow c T Fs Gs (fI c.B d 0 b) (ξτ τ) j = Z j + if j = k0 then τ else 0 := by
+    have hrow : ∀ τ (j : Fin d), (limP c T Fs Gs).pRow (fI c.B d 0 b) (ξτ τ) j = Z j + if j = k0 then τ else 0 := by
       intro τ j
       rw [piv_row_first c T Fs Gs (hσ j) (hku j)]
       by_cases h : j = k0
@@ -202,9 +202,9 @@ theorem fwd_rel {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
         rw [Function.update_of_ne (fun h' => h (Fin.ext (by simpa using congrArg Fin.val h')))]
         simp [hξZ]
     have hH : ∀ b'' ≤ b, ∀ τ,
-        GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs (fI c.B d 0 b)) (fI c.B d 0 b) (fI c.B d 0 b'')
+        GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).pTh (fI c.B d 0 b)) (fI c.B d 0 b) (fI c.B d 0 b'')
             (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) (fI c.B d 0 b)
-              (pTh c T Fs Gs (fI c.B d 0 b)) (ξτ τ)) = c.act (h1of c Z b'' + c.xs b'' k0 * τ) := by
+              ((limP c T Fs Gs).pTh (fI c.B d 0 b)) (ξτ τ)) = c.act (h1of c Z b'' + c.xs b'' k0 * τ) := by
       intro b'' hb'' τ
       have hle : fI c.B d 0 b'' ≤ fI c.B d 0 b := by unfold fI; omega
       rw [inp_fwd c.Bpos (lt_of_le_of_lt hb'' hbB) hle (ξτ τ)]
@@ -226,15 +226,15 @@ theorem fwd_rel {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
     have hJu : ∀ a, a < c.B → bI c.B d t0 a < fI c.B d (t0 + 1) b := fun a ha => by
       unfold bI fI; omega
     have hJm : StrictMono (fun a => bI c.B d t0 a) := fun a a' h => by show bI c.B d t0 a < bI c.B d t0 a'; unfold bI; omega
-    have hsl : ∀ a < c.B, GenX.pg (pTh c T Fs Gs (fI c.B d (t0 + 1) b)) 0 (bI c.B d t0 a) (bI c.B d t0 a) ≠ 0 :=
+    have hsl : ∀ a < c.B, GenX.pg ((limP c T Fs Gs).pTh (fI c.B d (t0 + 1) b)) 0 (bI c.B d t0 a) (bI c.B d t0 a) ≠ 0 :=
       fun a ha => slope_ne _ _ _ _ hφ (hJu a ha) (hslope t0 rfl a ha)
     obtain ⟨R1, hR1⟩ := hh_dev hc (c := c) t0
     obtain ⟨C, -, hC⟩ := AdamMlp.adS_bound (c := c.ad) hc.β₂pos hc.β₂lt hc.εpos (t0 + 1)
     refine ⟨R1 + |c.η| * C, fun Z => ?_⟩
     set u := fI c.B d (t0 + 1) b with hu
     set ξ0 : Fin u → ℝ := ξZ Z u with hξ0
-    set mo := pMom c T Fs Gs u with hmo
-    set r0 := pRow c T Fs Gs u ξ0 with hr0
+    set mo := (limP c T Fs Gs).pMom u with hmo
+    set r0 := (limP c T Fs Gs).pRow u ξ0 with hr0
     set hh0 : Fin d → ℝ := fun j => hh c r0 (idealZ c Fs Gs r0 mo) t0 j with hhh0
     set D : ℕ → ℝ := fun a => c.dact (h1of c (hh c r0 (idealZ c Fs Gs r0 mo) t0) a) with hD
     set oldF : Fin d → ℕ → ℝ := fun j r =>
@@ -252,10 +252,10 @@ theorem fwd_rel {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
         - ∑ i ∈ range b, (β (fI c.B d (t0 + 1) i) * c.dact (H0 i)) * (∑ j, c.xs i j * lam j * c.xs a0 j) = 0 := by
       intro a0 ha0
       obtain ⟨ξτ, hξ1, hξ2⟩ : ∃ ξτ : ℝ → Fin u → ℝ, (∀ τ (i : Fin u), (i : ℕ) < bI c.B d t0 0 → ξτ τ i = ξ0 i) ∧
-          ∀ τ, ∀ a < c.B, pRow c T Fs Gs u (ξτ τ) (bI c.B d t0 a)
+          ∀ τ, ∀ a < c.B, (limP c T Fs Gs).pRow u (ξτ τ) (bI c.B d t0 a)
             = c.η * idealZ c Fs Gs r0 mo (eB c.B t0 a) + (if a = a0 then τ else 0) := by
         have := fun τ : ℝ => GenX.MuonBatch.exists_coords (aMat c.B d T) (aTr d) (fun _ => 1)
-          (φ := idealPhi c Fs Gs) (pTh c T Fs Gs u) (fun a => bI c.B d t0 a) hJm c.B (fun a ha => hJu a ha) hsl ξ0
+          (φ := idealPhi c Fs Gs) ((limP c T Fs Gs).pTh u) (fun a => bI c.B d t0 a) hJm c.B (fun a ha => hJu a ha) hsl ξ0
           (fun a => c.η * idealZ c Fs Gs r0 mo (eB c.B t0 a) + (if a = a0 then τ else 0))
         choose ξτ h1 h2 using this
         refine ⟨ξτ, fun τ i hi => h1 τ i (fun k hk hik => ?_), fun τ a ha => h2 τ a ha⟩
@@ -263,17 +263,17 @@ theorem fwd_rel {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
         have hik' : (i : ℕ) = bI c.B d t0 k := hik
         omega
       have hb0u : bI c.B d t0 0 ≤ u := (hJu 0 c.Bpos).le
-      have hagree : ∀ τ, ∀ i < bI c.B d t0 0, pRow c T Fs Gs u (ξτ τ) i = r0 i := fun τ =>
+      have hagree : ∀ τ, ∀ i < bI c.B d t0 0, (limP c T Fs Gs).pRow u (ξτ τ) i = r0 i := fun τ =>
         pRow_congr_lt hb0u ξ0 (ξτ τ) (hξ1 τ)
-      have hshift : ∀ τ (j : Fin d), hh c (pRow c T Fs Gs u (ξτ τ)) (idealZ c Fs Gs (pRow c T Fs Gs u (ξτ τ)) mo)
+      have hshift : ∀ τ (j : Fin d), hh c ((limP c T Fs Gs).pRow u (ξτ τ)) (idealZ c Fs Gs ((limP c T Fs Gs).pRow u (ξτ τ)) mo)
           (t0 + 1) j = hh0 j - c.η * adS c (fun r : Fin (t0 + 1) => if (r : ℕ) = t0 then τ * sF a0 j else oldF j r) := by
         intro τ j
-        rw [hh_shift_gen r0 (pRow c T Fs Gs u (ξτ τ)) mo t0 (fun i hi => (hagree τ i hi).symm) j]
+        rw [hh_shift_gen r0 ((limP c T Fs Gs).pRow u (ξτ τ)) mo t0 (fun i hi => (hagree τ i hi).symm) j]
         congr 3
         funext r
         by_cases hr : (r : ℕ) = t0
         · simp only [if_pos hr, hsF]
-          have hsum : ∀ a ∈ range c.B, (pRow c T Fs Gs u (ξτ τ) (bI c.B d t0 a) - c.η * idealZ c Fs Gs r0 mo (eB c.B t0 a))
+          have hsum : ∀ a ∈ range c.B, ((limP c T Fs Gs).pRow u (ξτ τ) (bI c.B d t0 a) - c.η * idealZ c Fs Gs r0 mo (eB c.B t0 a))
               * c.dact (h1of c (hh c r0 (idealZ c Fs Gs r0 mo) r) a) * c.xs a j
               = if a = a0 then τ * (c.dact (h1of c (hh c r0 (idealZ c Fs Gs r0 mo) r) a) * c.xs a j) else 0 := by
             intro a ha
@@ -288,8 +288,8 @@ theorem fwd_rel {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
           rfl
       have hle : ∀ b'', b'' ≤ b → fI c.B d (t0 + 1) b'' ≤ u := fun b'' hb'' => by rw [hu]; unfold fI; omega
       have hHx : ∀ b'' ≤ b, ∀ τ,
-          GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs u) u (fI c.B d (t0 + 1) b'')
-              (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u) (ξτ τ))
+          GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).pTh u) u (fI c.B d (t0 + 1) b'')
+              (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u ((limP c T Fs Gs).pTh u) (ξτ τ))
             = c.act (Hf a0 b'' τ) := by
         intro b'' hb'' τ
         rw [inp_fwd c.Bpos (lt_of_le_of_lt hb'' hbB) (hle b'' hb'') (ξτ τ)]
@@ -297,10 +297,10 @@ theorem fwd_rel {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
         congr 1
         exact Finset.sum_congr rfl fun j _ => by rw [hshift τ j]
       have hconstE : ∀ τ t' b', t' < t0 + 1 → b' < c.B →
-          GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs u) u (fI c.B d t' b')
-              (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u) (ξτ τ))
-            = GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) (pTh c T Fs Gs u) u (fI c.B d t' b')
-              (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u) (ξτ 0)) := by
+          GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).pTh u) u (fI c.B d t' b')
+              (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u ((limP c T Fs Gs).pTh u) (ξτ τ))
+            = GenX.inpM (fun _ => 1) (idealPhi c Fs Gs) ((limP c T Fs Gs).pTh u) u (fI c.B d t' b')
+              (GenX.zG (aMat c.B d T) (aTr d) (fun _ => 1) (idealPhi c Fs Gs) u ((limP c T Fs Gs).pTh u) (ξτ 0)) := by
         intro τ t' b' ht' hb'
         have hle' : fI c.B d t' b' ≤ u := by
           rw [hu]; unfold fI

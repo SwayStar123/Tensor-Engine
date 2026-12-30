@@ -68,7 +68,7 @@ lemma mvRow_ne {u : ℕ} (j : Fin u) (ξ : Fin u → ℝ) (y : ℝ) {i : Fin u} 
   Function.update_of_ne h _ _
 
 /-- **A first use of its matrix with unit input is its Gaussian coordinate** at every later stage. -/
-lemma pRow_first {u k : ℕ} (hu : k < u) (h1 : ∀ m x, P.φ k m x = 1) (hfirst : ∀ s < k, P.mat s ≠ P.mat k)
+lemma pRow_first (P : LimProg) {u k : ℕ} (hu : k < u) (h1 : ∀ m x, P.φ k m x = 1) (hfirst : ∀ s < k, P.mat s ≠ P.mat k)
     (ξ : Fin u → ℝ) : P.pRow u ξ k = ξ ⟨k, hu⟩ := by
   have hgram : gramG P.mat P.tr (fun _ => 1) P.φ k (P.pTh k) k k = 1 := by
     unfold gramG inpM

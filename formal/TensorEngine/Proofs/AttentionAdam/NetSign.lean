@@ -226,7 +226,7 @@ lemma lam_bO0 (hc : Reg c) (hT : 1 ≤ T) (p : Fin S) :
   change GenX.pg (((net c).limP T).pTh ((net c).K T)) 3 _ _ = _
   rw [((net c).limP T).pg_lam (jpl hc) (slot_lt_K0 .bO),
     ite_eq_left ⟨(net c).slot (.Y p) 1, mem_Ioo.2 ⟨slot_bO_lt_Y1 p, Net.slot_lt_K hT _⟩,
-      by rw [Net.pMat_fwd T (ins_Y p), Net.pMat_bwd T ins_bO]⟩]
+      show (net c).pMat T _ = (net c).pMat T _ by rw [Net.pMat_fwd T (ins_Y p), Net.pMat_bwd T ins_bO]⟩]
 
 /-! ### The token Gram of the W_V rows -/
 
@@ -271,7 +271,7 @@ lemma inner_V (hc : Reg c) (hx : LinearIndependent ℝ c.x) (a b : Fin S) :
     ∑ j : Fin ((net c).K T), ((net c).limP T).pL ((net c).slot (.v a) 0) j * ((net c).limP T).pL ((net c).slot (.v b) 0) j =
       ∑ e, c.x a e * c.x b e := by
   rw [((net c).limP T).pL_inner (slot_lt_K0 _) (slot_lt_K0 _)
-    ((cls_eq_iff _ _).2 ⟨by rw [Net.pMat_fwd T (ins_v a), Net.pMat_fwd T (ins_v b)],
+    ((cls_eq_iff ((net c).pMat T) (net c).pTr).2 ⟨by rw [Net.pMat_fwd T (ins_v a), Net.pMat_fwd T (ins_v b)],
       by rw [Net.pTr_fwd (ins_v a), Net.pTr_fwd (ins_v b)]⟩)
     (by rcases min_choice ((net c).slot (.v a) 0) ((net c).slot (.v b) 0) with h | h <;> rw [h] <;>
       exact pL_V_ne hc hx _)]
@@ -515,7 +515,7 @@ lemma inner_cG [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT : 1 
   have h1 : ∀ p : Fin S, ∑ j : Fin ((net c).K T), ((net c).limP T).pL ((net c).slot (.Y 0) 1) j *
       ((net c).limP T).pL ((net c).slot (.Y p) 0) j = ∑ q, P0 c T p q * ∑ e, c.x 0 e * c.x q e := fun p => by
     rw [((net c).limP T).pL_inner (Net.slot_lt_K hT _) (slot_lt_K0 _)
-      ((cls_eq_iff _ _).2 ⟨by rw [Net.pMat_fwd T (ins_Y 0), Net.pMat_fwd T (ins_Y p)],
+      ((cls_eq_iff ((net c).pMat T) (net c).pTr).2 ⟨by rw [Net.pMat_fwd T (ins_Y 0), Net.pMat_fwd T (ins_Y p)],
         by rw [Net.pTr_fwd (ins_Y 0), Net.pTr_fwd (ins_Y p)]⟩)
       (by rw [min_eq_right (slot_Y0_lt_Y1 p 0).le]; exact pL_Y0_ne hc hx p), gram_Y10_Y0 hc hx hT]
   calc ∑ j : Fin ((net c).K T), cG c T j * ((net c).limP T).pL ((net c).slot (.Y 0) 1) j
