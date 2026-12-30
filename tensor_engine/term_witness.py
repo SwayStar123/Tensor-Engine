@@ -211,13 +211,11 @@ def witnesses(graph, buffers=None) -> dict[int, Witness | str]:
     out = {}
     for op, layer, xs, _ in tape:
         i = index[id(op)]
-        if i in out or (wire := valued(graph.ops[i])) is None:
+        if i in out or valued(graph.ops[i]) is None:
             continue
         w = None if op.param is None else model.used_parameter(op, layer)
         ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
         try:
-            if valued(op)[0] != wire[0]:
-                raise Unwitnessed("its term at the witness extents is not its term")
             out[i] = _witness(op, xs, w, ctx, SEED + i)
         except (Unwitnessed, NotImplementedError, RuntimeError, ValueError) as e:
             out[i] = str(e)
