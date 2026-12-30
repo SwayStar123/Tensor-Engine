@@ -94,7 +94,9 @@ class Reading:
                 from .. import core
                 xs = tuple(apply(a, roles) for a, roles in zip(cell.operands, cell.sequences, strict=True))
                 for x, roles in zip(xs, cell.sequences, strict=True):
-                    dense_sequence(x, t)
+                    # A pair was checked on its producing edge; ordinary sequence ports need their own domain.
+                    if len(roles) == 1:
+                        dense_sequence(x, t, graph.counts.seq)
                     require(core.available() and local_layouts.get(x, x.physical_layout) == layout(roles, x.dims),
                             t, "a verified sequence position for this contraction")
             else:

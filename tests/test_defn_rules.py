@@ -86,15 +86,17 @@ def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):
     out = t.feature(d, "/out")
     readout = t.ein((t.B, t.P, out), gated, t.Param((out, t.feature(d))))
     two = g.slice(inputs[1], inputs[1].dims, "two", position_index=(1, slice(0, 2)))
-    view = g.act(inputs[1], "tanh", "view")
+    strided = g.slice(inputs[1], inputs[1].dims, "step", position_index=(1, slice(0, 4, 2)))
+    view = g.spatial_transform(inputs[1], "view", ("roll", (1,), (1,)), input_shape=inputs[1].physical_layout)
     pairs = g.define(t.Defn(scores(q, k)), [inputs[0], view], "pairs")
     weights = g.act(g.scale(pairs, Mono(), "scaled", base_factor=.25), "sigmoid", "gate")
     dense = g.attend(weights, inputs[2], "dense")
     g.loss(g.linear(dense, g.dim("classes", base_size=4), "head"), CROSS_ENTROPY)
     reader = dense.producer
-    view.producer.inputs = (two,)
-    with pytest.raises(DerivationError, match="current producer inputs"):
-        derive_for(g, ADAM)
+    for shortened in (two, strided):
+        view.producer.inputs = (shortened,)
+        with pytest.raises(DerivationError, match="current producer inputs"):
+            derive_for(g, ADAM)
     view.producer.inputs = (inputs[1],)
     for encoding in ("one_hot", "position_index"):
         sparse = g.input(encoding, d, encoding=encoding)
