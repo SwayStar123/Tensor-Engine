@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import time
 from collections import Counter
+from fractions import Fraction
 from pathlib import Path
 
 from tensor_engine import ADAM, certificate, core, derive_for
@@ -26,11 +27,27 @@ ZOO = ("mlp", "lookup_mlp", "prenorm_mlp_stack", "transformer", "gpt", "deep_tra
 
 def plain(name: str, optimizer=ADAM):
     """The model's derivation without emission."""
+    return inputs(name, optimizer)[0]
+
+
+def inputs(name: str, optimizer=ADAM):
+    """Derivation and, only for a concrete training recipe, the trainer used for emission."""
     if name == "llama-dense":
         from experiments.demos.predictions import TRACE_SEQ, proxy_config
         from experiments.release import arms
-        return arms.derived(proxy_config("dense", seq=TRACE_SEQ))[1]
-    return derive_for(GRAPHS[name]() if name in GRAPHS else getattr(M, name)(), optimizer)
+        from tensor_engine.setup_plan import Groups
+        cfg = proxy_config("dense", seq=TRACE_SEQ)
+        traced, d, _ = arms.derived(cfg)
+        confirmed = arms.premised(d)
+        groups = Groups(2**cfg.log2_lr, tuple(cfg.betas), arms.tuned_scale(cfg), cfg.eps, ADAM, cfg.weight_decay,
+                        arms.reference_run(cfg), confirmed, stock=True)
+        # train.main: whole global batches from Order, with _schedule applied to the initial group rates.
+        steps = arms.EXECUTED(Fraction(cfg.tokens, cfg.batch_seqs * cfg.seq))
+        return d, certificate.Trainer(
+            traced, arms.construct(cfg), groups, training=arms.engine_training(d), confirmed=confirmed,
+            steps=steps, seq=cfg.seq, batch=f"Order:{cfg.data_identity}:{cfg.seed}:{cfg.batch_seqs}",
+            schedule=f"cosine:{cfg.warmup_frac}:{cfg.final_lr_frac}", clip=cfg.clip, hold_betas=cfg.engine_hold_betas)
+    return derive_for(GRAPHS[name]() if name in GRAPHS else getattr(M, name)(), optimizer), None
 
 
 def checked(emitted: list[certificate.Emitted], accept: frozenset) -> list[certificate.Report]:
@@ -88,11 +105,11 @@ def main() -> None:
     optimizer = OPTIMIZERS[args.optimizer or "adam"]
     accept = args.accept or "decided"
     start = time.perf_counter()
-    base = plain(args.model, optimizer)
-    g = base.graph
+    base, trainer = inputs(args.model, optimizer)
+    g = base.graph if trainer is None else trainer.traced.graph
     print(f"trace and derive {time.perf_counter() - start:.1f} s, {len(g.ops)} ops")
     start = time.perf_counter()
-    derivation, emitted = certificate.emit(lambda: derive_for(g, optimizer), optimizer)
+    derivation, emitted = certificate.emit(lambda: derive_for(g, optimizer), optimizer, trainer=trainer)
     print(f"derive with emission {time.perf_counter() - start:.1f} s")
     print(f"exponents equal to a plain derive's: {derivation.scales == base.scales}")
     start = time.perf_counter()

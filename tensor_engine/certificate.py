@@ -26,13 +26,15 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from operator import index
+from typing import TYPE_CHECKING
 
 from . import core, measurable, overlap, primitives, rule_memo, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .defn import normalise, reads, term
 from .defn.memo import term_for
-from .defn.scalar import guarded
+from .defn.scalar import guarded, machine_epsilon
 from .defn.structure import op_position_moves
 from .exponents import Mono, Var, is_envelope
 from .graph import Op, StorageOrder
@@ -40,11 +42,17 @@ from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import seed as objective_seed
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .param_geometry import is_lookup_input, sequence_uses
-from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
+from .primitives.base import PARAM, backward_cuts, default_eps, sign_symmetric_draw, unknown_value
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, opt, param_fields, token, untoken
 from .uniqueness import Space
+
+if TYPE_CHECKING:
+    from torch.nn import Module
+    from .frontend import Traced
+    from .sde import TrainingScale
+    from .setup_plan import Groups
 
 UNAVAILABLE = "uncertified (core unavailable)"
 PASSES = ("forward", "backward", "gradient")    # the master theorem routes: init rows per pass, init gradients
@@ -223,8 +231,90 @@ def _storage_fields(op: Op) -> dict[str, str]:
             "reused": str(int(op.param.tied)), "execTranspose": str(int(bool(op.attrs.get("execution_transpose"))))}
 
 
+@dataclass(frozen=True)
+class Trainer:
+    """Stock training at the trace base (AdamCompile's n=1). A batch is either the repeated batch-major
+    (ids, targets) or a description of a changing source. A schedule description, unlike None, is not
+    a constant rate. Neither changing sources nor schedules are compiled."""
+    traced: Traced
+    model: Module
+    groups: Groups
+    training: TrainingScale | None
+    confirmed: frozenset[str]
+    steps: int
+    seq: int
+    batch: tuple[list[int], list[int]] | str
+    schedule: str | None
+    clip: float | None
+    hold_betas: bool
+
+    def wire(self, d, optimizer, rules) -> tuple[str, dict[str, dict[str, str]]]:
+        from .parameterization import factor_branches
+        from .sde import base_of
+        from .setup_plan import Multipliers, setup_plan
+
+        if (self.traced.graph is not d.source or self.groups.optimizer is not optimizer
+                or d.row_steps is None or d.row_steps[0] is not optimizer):
+            raise ValueError("the trainer must use the derivation's trace and optimizer")
+        if not self.groups.stock or self.groups.base_weight_decay is None:
+            raise ValueError("trainer wire needs stock groups and explicit weight decay")
+        plan = setup_plan(self.traced, self.model, rules, self.traced.bases, init=True, groups=self.groups,
+                          multipliers=Multipliers(d.factors, factor_branches(d), d, self.seq), confirmed=self.confirmed)
+        starts = {key: (law, Fraction(value)) for key, law, value in plan.init}
+        fields = {}
+        clock = None
+        for group in plan.groups:
+            key = group["name"]
+            name = self.traced.engine_name(key)
+            if name in fields or key not in starts or "betas" not in group or "eps" not in group:
+                raise ValueError(f"{name}: need one initialized group with both betas and eps")
+            r = d.params[name]
+            transform = optimizer.transform_for(r.param, r.geometry)
+            betas = base_of(self.groups.base_betas, name, "base_betas") if self.hold_betas else group["betas"]
+            clocks = ":".join(str(Fraction(b)) for b in betas)
+            if clock is None:  # proposed common form and betas; the compiler compares every group
+                clock = f"{transform.step_form}:{clocks}"
+            law, init = starts[key]
+            # W = s n^a Z. A constant gain starts at init in Z itself; only draws are standardized.
+            s = init if law == "normal" else 1
+            forward = init * Fraction(plan.parameter_multipliers.get(key, 1))
+            lr = Fraction(group["lr"]) / s
+            eps = Fraction(group["eps"]) * s
+            step = (f"{group['stock']}:{transform.step_form}:{int(transform.bias_corrected)}:"
+                    f"{int(transform.second_moment_bias_corrected)}")
+            fields[name] = dict(adGroup=f"{forward}:{lr}:{eps}", adInit=law, adBetas=clocks, adStep=step,
+                                adDecay=str(Fraction(group["weight_decay"])))
+        if clock is None:
+            raise ValueError("no optimizer groups for the trainer")
+        if isinstance(self.batch, str):
+            source, x, y = token(self.batch), "-", "-"
+        else:
+            source = "-"
+            x, y = (",".join(str(index(v)) for v in row) for row in self.batch)
+        schedule = "-" if self.schedule is None else token(self.schedule)
+        clip = "-" if self.clip is None else str(Fraction(self.clip))
+        run = f"{clock}:{index(self.steps)}:{index(self.seq)}:{x}:{y}"
+        return f" adRun={run} adBatch={source} adSchedule={schedule} adClip={clip}", fields
+
+
+def _trainer_fields(graph, op, groups):
+    fields = {} if op.param is None else groups.get(op.param.name, {}).copy()
+    if op.output in graph.objectives:
+        obj = graph.objectives[op.output]
+        fields["adReduction"] = f"{obj.features}:{obj.positions}:{obj.batch}"
+    defn = term_for(primitives.of(op), op)
+    projection = normalise.parts(defn.out) if defn is not None else None
+    if projection:
+        *_, floor, clamp = projection
+        if not clamp:
+            value = default_eps(op) if floor.value is machine_epsilon else floor.value
+            if value is not None and not callable(value):
+                fields["adFloor"] = str(Fraction(value))
+    return fields
+
+
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
-                zeros: dict[str, bool], solve_axes=frozenset()) -> list[str]:
+                zeros: dict[str, bool], solve_axes=frozenset(), groups=None) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): per op the fields the core's decisions
     read (`Core/{Coherence,Slices,Overlap,Gradient,NetsorLimit}.lean`; each key names its source where set; `vt` is the
     op's valued term and `vd` its labels' sizes, which `Core/NetsorTermCompile.lean` compiles, trusted like `law`; `ord`
@@ -266,6 +356,8 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "noise": primitives.of(op).noise_channel(op) or "-"}
         # its declared depth, not `vocabulary.attr`'s earliest-layer read: the core checks that (`Core/DepthRead.lean`)
         fields = {**head, **op_fields(op, a, enc), "depth": opt(op.attrs.get("depth"), enc), **lookup_counts(op, enc)}
+        if groups is not None:
+            fields.update(_trainer_fields(graph, op, groups))
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += stream_lines(graph)
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
@@ -484,9 +576,10 @@ def _step_lines(d, optimizer, rendered: dict, weights: dict) -> tuple[list[str],
     return bound, coefs, values
 
 
-def emit(run: Callable, optimizer=None) -> tuple[object, list[Emitted]]:
+def emit(run: Callable, optimizer=None, *, trainer: Trainer | None = None) -> tuple[object, list[Emitted]]:
     """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`); with the
-    ``optimizer`` it was derived for, each certificate also states the step coefficients (`_step_lines`)."""
+    ``optimizer`` it was derived for, each certificate also states the step coefficients (`_step_lines`).
+    A concrete `Trainer` also binds the setup and trajectory for the independent Adam compiler."""
     box = {}
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()), returned_only=True)
@@ -496,7 +589,9 @@ def emit(run: Callable, optimizer=None) -> tuple[object, list[Emitted]]:
         graph = derivation.graph
         zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
         from .parameterization import parameterize        # cycle: parameterization imports this module's users
-        rendered = None if optimizer is None else parameterize(derivation, optimizer)
+        training = None if trainer is None else trainer.training
+        rendered = None if optimizer is None else parameterize(derivation, optimizer, training=training)
+        trajectory, groups = ("", None) if trainer is None else trainer.wire(derivation, optimizer, rendered)
         stated = _premise_lines(derivation)
         decided = list(_decisions(derivation, lexes))
         passed = core.passes("\n".join(overlap_lines(graph, zero_params)))
@@ -512,9 +607,10 @@ def emit(run: Callable, optimizer=None) -> tuple[object, list[Emitted]]:
             axis = lex.axis if isinstance(lex.axis, str) else "ray"
             weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
             enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
-            lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros, derivation.solve_axes)
+            lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros,
+                                derivation.solve_axes, groups)
             lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
-                      f"assume {_assume(derivation.assumptions, enc)}",
+                      f"assume {_assume(derivation.assumptions, enc)}{trajectory}",
                       *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms)]
             readings, coefs, step_values = ([], [], {}) if optimizer is None else _step_lines(
                 derivation, optimizer, rendered, weights)

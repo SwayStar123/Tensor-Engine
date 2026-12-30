@@ -19,7 +19,8 @@ private def dense (a b : String) (i o : String) :=
      i ++ " 2 1 " ++ o ++ " 3 5 _ p _ f _")
 
 private def param (name : String) :=
-  " law=gaussian execTranspose=0 tokenCount=2 tokenPowers=1 adGroup=1:1/10:1 pname=" ++ name
+  " law=gaussian execTranspose=0 tokenCount=2 tokenPowers=1 adGroup=1:1/10:1" ++
+  " adInit=normal adDecay=0 adBetas=9/10:19/20 adStep=AdamW:adam:1:1 pname=" ++ name
 
 private def group (name lr eps wd : String) : List String :=
   ["xf " ++ name ++ " elementwise", "sx " ++ name ++ " adam_step_bound adam_damping 1 0 0 0",
@@ -41,9 +42,9 @@ def wire : String :=
     "op 4 kind=mul in=a;b out=z vd=_;_;w:1" ++
       body "3 in 0 3 0 1 2 in 1 3 0 1 2 co 3 0 1 2 mul 2 0 1 2 2 1 n2 2 1 n2 2 1 n2 2 3 _ _ _",
     "op 5 kind=linear in=z out=y" ++ grow ++ param "W" ++ dense h d "n2" "n1",
-    "op 6 kind=linear in=y out=f vd=_;_;w:1;1 loss=1 lossLaw=cross_entropy lossDim=2" ++
+    "op 6 kind=linear in=y out=f vd=_;_;w:1;1 loss=1 lossLaw=cross_entropy lossDim=2 adReduction=sum:mean:mean" ++
       param "R" ++ dense d v "n1" "f2",
-    "axis w", "assume gs=training adRun=adam:9/10:19/20:3:2:0,1:1,0",
+    "axis w", "assume gs=training adRun=adam:9/10:19/20:3:2:0,1:1,0 adSchedule=- adBatch=- adClip=-",
     "var 0 sigma E", "var 1 mu E", "var 2 sigma U", "var 3 mu U", "var 4 sigma V", "var 5 mu V",
     "var 6 sigma W", "var 7 mu W", "var 8 sigma R", "var 9 mu R",
     "point 0 0 -1/2 -1 -1/2 -1 -1/2 -1 -1 -1"] ++

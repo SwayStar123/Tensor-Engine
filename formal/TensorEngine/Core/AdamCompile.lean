@@ -66,12 +66,14 @@ def point (t : Term.Valued) (fn : String) : Bool :=
   | [.input 0 [0,1,2], .input 1 [0,1,2], .co [0,1,2] f [0,1]] => t.term.root == 2 && f == fn
   | _ => false
 
-private def streamRms (t : Term.Valued) : Bool :=
+private def streamRms (t : Term.Valued) (floor : String) : Bool :=
   match t.term.nodes.toList, t.vals.toList with
   | [.input 0 [0,1,2], .co [0,1,2] "sq" [0], .red [0,1] [2] 1 _, .leaf [],
      .co [0,1] "add" [2,3], .co [0,1] "rsqrt" [4], .co [0,1,2] "mul" [0,5],
      .leaf [2], .co [0,1,2] "mul" [6,7]],
-    [.none,.none,.how .mean,.buffer,.none,.none,.none,.param,.none] => t.term.root == 8
+    [.none,.none,.how .mean,eps,.none,.none,.none,.param,.none] =>
+      -- A buffer is supplied by the trainer. A literal already binds the floor in vt.
+      t.term.root == 8 && (eps == .buffer || (parseRat floor).any fun q => eps == .lit q)
   | _, _ => false
 
 private def classify (g : GOp) (k : String) (t : Term.Valued) (xs : List Shape) (y : Shape) :
@@ -86,7 +88,7 @@ private def classify (g : GOp) (k : String) (t : Term.Valued) (xs : List Shape) 
       (str g.fields "lossDim").toNat? == some v)
     return .readout
   | "norm", [.stream n], .stream m =>
-    guard (n == m && streamRms t && str g.fields "norm_kind" == "rms")
+    guard (n == m && streamRms t (str g.fields "adFloor") && str g.fields "norm_kind" == "rms")
     return .rms
   | "act", [.stream n], .stream m =>
     let [.input 0 [0,1,2], .co [0,1,2] "silu" [0]] := t.term.nodes.toList | none
@@ -191,7 +193,9 @@ def graph (c : Cert) : Except String (Array Site) := do
 /-- Additional fields are tokens *on the bound lines*, not ambient defaults.
     adRun=adam:<β₁>:<β₂>:<last step>:<seq>:<input ids csv>:<CE targets csv>.
     Fixed batch-major sequences, token-mean CE, constant rates, outside-root eps,
-    bias correction and zero decay. No schedule/decay inferred from sx. -/
+    bias correction and zero decay. adBatch/adSchedule/adClip use - for fixed data,
+    constant lr and no clipping. adStep gives stock class, form and both corrections;
+    adDecay and adBetas come from each actual group, not the step exponents. -/
 structure Run where
   b1 : Rat
   b2 : Rat
@@ -203,9 +207,28 @@ deriving Repr
 
 def trajectory (c : Cert) : Except String Run := do
   if str c.assume "gs" != "training" then throw "not the training gradient scale"
-  if (c.assume.filter (·.1 == "adRun")).length > 1 then throw "duplicate adRun"
+  if (c.graph.filter (·.trimAsciiStart.startsWith "assume ")).length != 1 then throw "expected one assume line"
+  for field in ["adRun", "adSchedule", "adBatch", "adClip"] do
+    unless (c.assume.filter (·.1 == field)).length == 1 do throw s!"missing or duplicate {field}"
   let ["adam", a, b, t, s, x, y] := (str c.assume "adRun").splitOn ":" |
     throw "missing or unsupported bound adRun (Adam betas, horizon, sequence length and fixed input/target batch)"
+  -- Check even the unsupported policies on their original lines, before reading any fixed examples.
+  let mut unsupported : Array String := #[]
+  for g in c.ops do
+    for field in ["adDecay", "adStep", "adBetas", "adInit", "adReduction"] do
+      if (g.fields.filter (·.1 == field)).length > 1 then throw s!"duplicate {field}"
+    if g.loss && str g.fields "adReduction" != "sum:mean:mean" then
+      throw "expected token-mean CE reduction (features sum, positions mean, batch mean)"
+    if g.param.isSome then
+      let decay ← (rat (str g.fields "adDecay")).mapError (fun _ => "missing or invalid weight decay")
+      if decay != 0 && unsupported.isEmpty then unsupported := unsupported.push "AdamW decoupled weight decay"
+      if str g.fields "adStep" != "AdamW:adam:1:1" then
+        throw "expected bias-corrected stock AdamW with outside-root eps"
+      if str g.fields "adBetas" != a ++ ":" ++ b then throw "per-group Adam betas"
+  if str c.assume "adSchedule" != "-" then unsupported := unsupported.push "lr schedule/warmup"
+  if str c.assume "adBatch" != "-" then unsupported := unsupported.push "changing batches"
+  if str c.assume "adClip" != "-" then unsupported := unsupported.push "gradient clipping"
+  unless unsupported.isEmpty do throw ("unsupported " ++ ", ".intercalate unsupported.toList)
   let r : Run := ⟨← rat a, ← rat b, ← nat t, ← nat s, (← nats x).toArray, (← nats y).toArray⟩
   unless 0 ≤ r.b1 && r.b1 < 1 && 0 < r.b2 && r.b2 < 1 && r.steps > 0 &&
       r.seq > 0 && r.ids.size > 0 && r.ids.size % r.seq == 0 && r.ids.size == r.targets.size do throw "Adam domain or sequence"
@@ -232,6 +255,9 @@ def bindSite (r : Run) (s : Site) : Except String Layer := do
       throw "matrix token count must match the fixed batch"
   let mut p : Group := ⟨1,0,1⟩
   if s.g.param.isSome then
+    unless [("gaussian", "normal"), ("const", "const")].contains
+        (str s.g.fields "law", str s.g.fields "adInit") do
+      throw "unsupported trainer initialization"
     let [a,b,e] := (str s.g.fields "adGroup").splitOn ":" | throw "missing adGroup"
     p := ⟨← rat a, ← rat b, ← rat e⟩
     if p.eps ≤ 0 || p.lr ≤ 0 || p.scale ≤ 0 then throw "nonpositive group constant"
