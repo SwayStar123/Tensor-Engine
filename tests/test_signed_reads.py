@@ -1,4 +1,5 @@
 """Loss gradients through reconverging, differently indexed paths."""
+import numpy as np
 import pytest
 import torch
 from torch import nn
@@ -993,6 +994,50 @@ def test_gather_table_rank_cannot_hide_a_varying_coordinate():
                                           SimpleNamespace(factor=lambda _: -1., size=lambda dim: dim.base_size))
         grad, = torch.autograd.grad(values[end].square().sum(), a)
         assert ("x" in onset.loss_ignored(g)) == solve.position_reads(g)[0][x].unread == (not grad.any())
+
+
+def _position_projection(index):
+    g = Graph()
+    n, d = g.dim("n", base_size=8, width=1), g.dim("d", base_size=3)
+    x = g.input("x", n, encoding="dense")
+    x.layout = ("batch", 4, n)
+    return g, g.slice(g.linear(x, d, "W"), (d,), "take", position_index=(1, index))
+
+
+@pytest.mark.parametrize("index", [np.uint8(1), np.array([3, 1], np.int16), np.array([3, 1], np.uint16)],
+                         ids=["uint8-pick", "int16-vector", "uint16-vector"])
+def test_position_integer_indices_keep_their_executed_rows_and_step(index):
+    g, take = _position_projection(index)
+    g.loss(take, MSE)
+    r, rules, model, (out,), tape = _execute(g, {"x": torch.arange(32.).reshape(1, 4, 8)})
+    assert torch.equal(out, tape["W"][0][:, index, :])
+    grad, = torch.autograd.grad(out.sum(), model.params[model.key("W", 0)])
+    assert grad[0, :3].tolist() == ([8, 9, 10] if np.isscalar(index) else [32, 34, 36])
+    assert r.params["W"].grad == Mono() and rules["W"].lr == Mono.of(width=-1) and not rules["W"].refused
+
+
+@pytest.mark.parametrize("index", [slice(1, 1, -1), slice(0, 1, -1), slice(2, 1, -1), slice(None, None, -1)])
+def test_negative_stride_concat_needs_a_supported_position_map(index):
+    def run():
+        g, take = _position_projection(index)
+        y = g.input("y", *take.dims, encoding="dense")
+        y.layout = ("batch", 4, *take.dims)
+        z = g.concat([y, take], take.dims, "combined", along="positions", physical_axis=1)
+        g.loss(z, MSE)
+        g.return_inputs.append(z)
+        inputs = {"x": torch.ones(1, 4, 8), "y": torch.ones(1, 4, 3)}
+        r, rules, model, (out,), tape = _execute(g, inputs)
+        grad, = torch.autograd.grad(out.square().mean(), model.params[model.key("W", 0)])
+        expected = torch.cat([inputs["y"], tape["W"][0][:, list(range(4)[index])]], dim=1)
+        assert torch.equal(out, expected)
+        assert bool(grad.any()) == (r.params["W"].grad is not None and rules["W"].lr is not None)
+        assert out.shape[1] == 8 and grad.any() and not rules["W"].refused
+
+    if index.start is None:
+        run()
+    else:
+        with pytest.raises(ValueError, match="negative stride"):
+            run()
 
 
 def test_typed_position_tables_are_indices_not_masks():
