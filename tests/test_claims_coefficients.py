@@ -537,13 +537,17 @@ def _readout_change(name, ratios, seeds, base, vocab_in, positions, loss_at_last
     return predicted, draws, t.exact
 
 
+PLANTED_ERROR = 1.2        # a coefficient off by 20% must leave the band
+SEED_SD = 0.15             # single seeds scatter by ~15% (one input column sets the hidden scale)
+
+
 def test_sgd_readout_coefficient_is_exact_on_the_executed_mlp():
-    """MlpSgd, base sizes 64 / 64 / 10 classes, base lr 1e-2, width ratio 8, 10 seeds: the orthant formula (arctan atom)
-    equals the measured mean square of W_out(0) (relu(a + k db) - relu(a)) within sampling error (one input column sets
-    the hidden scale, so single seeds fluctuate by ~15%; 24 seeds at ratios 2 / 8 / 32 agree to a few percent)."""
-    predicted, draws, exact = _readout_change("MlpSgd", {"width": 8.0}, 10, {"in": 64, "hidden": 64, "out": 10}, 64,
+    """MlpSgd, base sizes 64 / 64 / 10 classes, base lr 1e-2, width ratio 8: the orthant formula (arctan atom) equals the
+    measured mean square of W_out(0) (relu(a + k db) - relu(a)) within the seeds' t-band, whose seeds leave out a 20%
+    error with chance `bands.POWER`."""
+    seeds = bands.seeds(math.log(PLANTED_ERROR), SEED_SD, 1, sides=1)
+    predicted, draws, exact = _readout_change("MlpSgd", {"width": 8.0}, seeds, {"in": 64, "hidden": 64, "out": 10}, 64,
                                               1, False)
-    print("S5DRAWS", [d / predicted for d in draws])
     assert exact and abs(np.mean(draws) / predicted - 1) <= bands.mean_rel(draws, predicted)
 
 
