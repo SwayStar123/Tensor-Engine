@@ -42,7 +42,7 @@ from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import seed as objective_seed
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .param_geometry import is_lookup_input, sequence_uses
-from .primitives.base import PARAM, backward_cuts, default_eps, sign_symmetric_draw, unknown_value
+from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, opt, param_fields, token, untoken
@@ -235,7 +235,7 @@ def _storage_fields(op: Op) -> dict[str, str]:
 class Trainer:
     """Stock training at the trace base (AdamCompile's n=1). A batch is either the repeated batch-major
     (ids, targets) or a description of a changing source. A schedule gives one multiplier per step;
-    None means a constant rate. Neither changing sources nor schedules are compiled."""
+    None means a constant rate. Fixed batches support scheduled AdamW; changing sources refuse."""
     traced: Traced
     model: Module
     groups: Groups
@@ -319,10 +319,12 @@ def _trainer_fields(d, op, groups, enc):
     projection = normalise.parts(defn.out) if defn is not None else None
     if projection:
         *_, floor, clamp = projection
-        if not clamp:
-            value = default_eps(op) if floor.value is machine_epsilon else floor.value
-            if value is not None and not callable(value):
-                fields["adFloor"] = str(Fraction(value))
+        # The dtype default is a positive constant, not the trace dtype's epsilon.
+        if not clamp and floor.value is not None:
+            if floor.value is machine_epsilon:
+                fields["adFloor"] = "runtime"
+            else:
+                fields["adFloor"] = "unbound" if callable(floor.value) else str(Fraction(floor.value))
     return fields
 
 
@@ -607,6 +609,8 @@ def emit(run: Callable, optimizer=None, *, trainer: Trainer | None = None) -> tu
         training = None if trainer is None else trainer.training
         rendered = None if optimizer is None else parameterize(derivation, optimizer, training=training)
         trajectory, groups = ("", None) if trainer is None else trainer.wire(derivation, optimizer, rendered)
+        # Builder scalars that change across probes while the graph keeps only their base values.
+        unscaled = [] if trainer is None else [Mono.from_dict(r.law.exponents) for r in trainer.traced.unscaled]
         stated = _premise_lines(derivation)
         decided = list(_decisions(derivation, lexes))
         passed = core.passes("\n".join(overlap_lines(graph, zero_params)))
@@ -623,8 +627,9 @@ def emit(run: Callable, optimizer=None, *, trainer: Trainer | None = None) -> tu
             weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
             enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
             lines = graph_lines(derivation, lex.variables, enc, zero_params, zeros, groups)
+            binding = trajectory + f" adUnscaled={monos(unscaled, enc)}" if trainer is not None else ""
             lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
-                      f"assume {_assume(derivation.assumptions, enc)}{trajectory}",
+                      f"assume {_assume(derivation.assumptions, enc)}{binding}",
                       *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms)]
             readings, coefs, step_values = ([], [], {}) if optimizer is None else _step_lines(
                 derivation, optimizer, rendered, weights)

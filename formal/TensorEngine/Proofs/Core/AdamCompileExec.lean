@@ -17,16 +17,16 @@ variable {p : Plan} {r n : ℕ}
 abbrev Cell (n : ℕ) := (Fin n → ℝ) × ℝ
 abbrev Weights (p : Plan) (n : ℕ) := State p.Tile p.Tile n
 
-def E.value (v : p.Before r → Cell n) (w : p.Tile → Fin n → ℝ) (i : Fin n) : p.E r → ℝ
+def E.value (δ : p.Floors) (v : p.Before r → Cell n) (w : p.Tile → Fin n → ℝ) (i : Fin n) : p.E r → ℝ
   | .get a => (v a).1 i
   | .mom a => (v a).2
   | .vec k => w k i
   | .lit q => q
-  | .mul e f => Ops.mulElem (e.value v w i) (f.value v w i)
-  | .sum es => ∑ j, (es j).value v w i
-  | .silu e => Ops.silu (e.value v w i)
-  | .slope e => Ops.siluVjp 1 (e.value v w i)
-  | .rms j e => NormNet.sN (p.layer j).floor (e.value v w i)
+  | .mul e f => Ops.mulElem (e.value δ v w i) (f.value δ v w i)
+  | .sum es => ∑ j, (es j).value δ v w i
+  | .silu e => Ops.silu (e.value δ v w i)
+  | .slope e => Ops.siluVjp 1 (e.value δ v w i)
+  | .rms j e => NormNet.sN (p.floor δ j) (e.value δ v w i)
   | .ce q a y m => Ops.causalSoftmaxRow q (fun j => (v (m j)).2) a - if a.val = y then 1 else 0
 
 variable (lib : p.Library) (S : p.Weights n)
@@ -34,7 +34,7 @@ variable (lib : p.Library) (S : p.Weights n)
 /-- A forward or reverse site, reading only results of preceding stages.
     An auxiliary moment has no row, every other instruction has no moment. -/
 def Line.exec (v : p.Before r → Cell n) (l : p.Line r) : Cell n :=
-  let y := fun (e : p.E r) i => e.value v S.w i
+  let y := fun (e : p.E r) i => e.value lib.floors v S.w i
   match l with
   | .row e => (y e, 0)
   | .fwd k e => (Ops.linear (1 / Real.sqrt n) (S.W k) (y e), 0)
@@ -53,7 +53,7 @@ def observed (a : p.Tag) : Cell n :=
   ((net lib).reW S.W S.w (.row a), (net lib).momW S.W S.w a)
 
 lemma E.observe (e : p.E r) (i : Fin n) :
-    e.value (fun b => observed lib S b.val) S.w i = (net lib).reW S.W S.w e.lower i := by
+    e.value lib.floors (fun b => observed lib S b.val) S.w i = (net lib).reW S.W S.w (e.lower lib.floors) i := by
   induction e with
   | get | vec | lit => rfl
   | mom | ce => simp only [value, lower, Net.reW, Net.ev, RE.eval, mul_one, observed]
@@ -70,21 +70,21 @@ private lemma line_eq (a : p.Tag) (l : p.Line r) (h : (net lib).ins a = l.ins li
   have hw := wf lib
   cases l with
   | row e =>
-    change (net lib).ins a = .row e.lower at h
+    change (net lib).ins a = .row (e.lower lib.floors) at h
     refine Prod.ext (funext fun i => (e.observe lib S i).trans (Net.reW_row_row _ _ hw h i).symm) ?_
     exact (congrArg Prod.snd (Net.pass_row S.W S.w h)).symm
   | fwd k e =>
-    change (net lib).ins a = .fwd k e.lower at h
+    change (net lib).ins a = .fwd k (e.lower lib.floors) at h
     simp only [Line.exec, E.observe]
     unfold observed
     rw [Net.reW_row_fwd _ _ hw h, Net.momW, Net.pass_fwd hw _ _ h]
   | bwd k e =>
-    change (net lib).ins a = .bwd k e.lower at h
+    change (net lib).ins a = .bwd k (e.lower lib.floors) at h
     simp only [Line.exec, E.observe]
     unfold observed
     rw [Net.reW_row_bwd _ _ hw h, Net.momW, Net.pass_bwd hw _ _ h]
   | mom e f =>
-    change (net lib).ins a = .mom e.lower f.lower at h
+    change (net lib).ins a = .mom (e.lower lib.floors) (f.lower lib.floors) at h
     refine Prod.ext (funext fun _ => (Net.rowVal_of_mom h _ _ _).symm) ?_
     simp only [Line.exec, E.observe]
     exact (Net.momW_mom _ _ hw h).symm
@@ -109,8 +109,8 @@ theorem pass_eq (a : p.Tag) : pass lib S a = observed lib S a := by
 /-- Matrix gradient numerator (divide by n√n) or vector numerator
     (take i=j, divide by n). Sum *before* taking Adam moments. -/
 def gradient (matrix : Bool) (k : p.Tile) (i j : Fin n) : ℝ :=
-  ∑ x : p.Pos, ((p.grad matrix k x).1.value (fun a => pass lib S a.val) S.w i) *
-    ((p.grad matrix k x).2.value (fun a => pass lib S a.val) S.w j)
+  ∑ x : p.Pos, ((p.grad matrix k x).1.value lib.floors (fun a => pass lib S a.val) S.w i) *
+    ((p.grad matrix k x).2.value lib.floors (fun a => pass lib S a.val) S.w j)
 
 lemma grad_eq (k : p.Tile) (i j : Fin n) :
     gradient lib S true k i j = (net lib).mOuterW S.W S.w k i j ∧

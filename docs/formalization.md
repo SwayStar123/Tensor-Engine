@@ -2187,9 +2187,10 @@ Lean itself, which is noncomputable over ℝ).
   PL result to deterministic per-step/group rates and decay. `mom_limitW`, `own_limitW` and `vown_avgW`
   cover moments and own updates. `SwiGLU.scheduled` witnesses positive trained energy.
 - Proved in Lean (no credit change): `Core.AdamCompile` binds fixed-batch scheduled AdamW to WF, Poly nets.
-  `Plan.train_eq`, `raw_eq`, `Realizes.decoded` simulate tiled rows and both histories. `Realizes.raw_vjp`
-  identifies the valued product edges; `Gate.readings`, `edge_limit`, `edge_bounds` give normalized energy
-  limits and entry bounds on those reads. Positive limits still require joint support.
+  `graph_participates` gives loss paths for all parameter sites. `Plan.train_eq`, `raw_eq`, `Realizes.decoded`
+  simulate tiled rows and both histories. `Realizes.raw_vjp` identifies the valued product edges;
+  `Closed.floor_readings` gives the same powers for every positive width-independent runtime RMS floor
+  (bound literals stay exact). `Gate.edge_limit` and `edge_bounds` need joint support for positivity.
 - [ ] Traced Adam products: bind each changing batch, link the first fixed-bundle reshape and its VJP,
   prove `Plan.Realizes` for the trainer and joint support for `limitW`. No GIA discharge.
 - [x] The transformer (`Proofs/Transformer/`): end-goal Props in `Statement.lean`; G1

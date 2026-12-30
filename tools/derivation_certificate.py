@@ -25,11 +25,6 @@ from tests.derivation_grid import GRAPHS, OPTIMIZERS
 ZOO = ("mlp", "lookup_mlp", "prenorm_mlp_stack", "transformer", "gpt", "deep_transformer", "attention_block")
 
 
-def plain(name: str, optimizer=ADAM):
-    """The model's derivation without emission."""
-    return inputs(name, optimizer)[0]
-
-
 def inputs(name: str, optimizer=ADAM):
     """Derivation and, only for a concrete training recipe, the trainer used for emission."""
     if name == "llama-dense":
