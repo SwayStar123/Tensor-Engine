@@ -10,6 +10,36 @@ from .reads import valued
 from .scalar import _nonempty
 
 
+def pending_rows(definition, inputs):
+    """Feature slots where a later sum may still supply a uniform cotangent. Veto only.
+
+    Follow the bound labels, not dimension names, even across separate Graph.define calls.
+    """
+    from .rules import softmax_parts
+    if definition is None:
+        return frozenset()
+    out = definition.out
+    pair = softmax_parts(out)
+    if not pair and not any(x.pending_rows for x in inputs):
+        return frozenset()
+
+    def features(x):
+        return (a for a in x.labels if a.sort == term.FEATURE)
+
+    rows = {}
+    for x in term.walk(out):
+        if isinstance(x, term.Input):
+            slots = inputs[x.index].pending_rows
+            rows[x] = {a for i, a in enumerate(features(x)) if i in slots}
+        else:
+            axes = set().union(*(rows[a] for a in x.operands))
+            # A regroup can mix the row with any surviving axis.
+            rows[x] = set(x.labels) if axes and isinstance(x, term.Move) else axes.intersection(x.labels)
+    if pair:
+        rows[out].add(pair[1])
+    return frozenset(i for i, a in enumerate(features(out)) if a in rows[out])
+
+
 def _fact(out, base, *, source=True):
     axes = base.labels
     ports = {base: term.Input(axes, 0)}

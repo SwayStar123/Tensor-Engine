@@ -426,9 +426,9 @@ def _coordinate(t, visit, local, region):
     if pair := softmax_parts(t):
         x, axis = pair
         if axis.sort == term.KEY:
-            return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"), simplex_axis=axis)
+            return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"))
         require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
-        return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n), simplex_axis=axis)
+        return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
     if t.fn in STEPS:
         return Reading(t, (visit(t.args[0]),), program.step(t.fn), step())
     if cell := region(t):
@@ -507,10 +507,7 @@ def _instruction(t, visit, local, region):
         case term.Red(how="sum" | "mean", groups=1) if t.over:
             require(t.how == "sum" or core.available(), t,
                     core.UNAVAILABLE.name + ": cannot establish mean correspondence")
-            operand = visit(t.arg)
-            require(operand.pending_rows.isdisjoint(t.over), t,
-                    "a certified pull for a reduction across a simplex axis")
-            return Reading(t, (operand,), program.reduction(t))
+            return Reading(t, (visit(t.arg),), program.reduction(t))
         case term.Move():
             return Reading(t, tuple(map(visit, t.args)), program.movement(t))
         case term.Red():

@@ -8,7 +8,6 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from functools import cached_property
 from typing import TYPE_CHECKING
 
 from ..errors import DerivationError
@@ -49,21 +48,10 @@ class Reading:
     carriers: frozenset = frozenset()
     domain: Callable | None = None
     premises: tuple[Stated, ...] = ()
-    simplex_axis: term.Label | None = None
 
     @property
     def source(self):
         return self.node if self.original is None else self.original
-
-    @cached_property
-    def pending_rows(self):
-        """A veto, not a cancellation proof: intervening maps may still give a uniform cotangent."""
-        axes = {axis for child in self.operands for axis in child.pending_rows}
-        if self.simplex_axis is not None:
-            axes.add(self.simplex_axis)
-        if axes and isinstance(self.node, term.Move):
-            return frozenset(self.node.labels)  # a regroup can mix the row with any surviving axis
-        return frozenset(axes.intersection(self.node.labels))
 
     def bind(self, graph, inputs, name, factor=ONE, *, storage=frozenset(), draws=frozenset()):
         for leaf in term.walk(self.source, auxiliary=True):

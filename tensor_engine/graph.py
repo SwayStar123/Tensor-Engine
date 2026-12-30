@@ -328,6 +328,7 @@ class Tensor(Editable):
     ids: IdMap | None = None            # a lookup input's computed ids, enumerated; None: token ids or not enumerated
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
     placement: tuple | None = field(default=None, init=False, repr=False)  # axis links only, never extents
+    pending_rows: frozenset[int] = field(default=frozenset(), init=False, repr=False)  # physical feature slots
 
     @property
     def physical_layout(self):
@@ -710,6 +711,7 @@ class Graph:
         from .primitives import of
         from .primitives.base import read_by, term_for
         from .defn.fold import role
+        from .defn.row_slope import pending_rows
 
         reductions = self._untracked_position_reductions(inputs) if param is not None and param.trainable else ()
         if reductions:
@@ -729,6 +731,7 @@ class Graph:
         primitive = of(op)
         op.output.layout = primitive.output_layout(op)
         definition = term_for(primitive, op)
+        op.output.pending_rows = pending_rows(definition, inputs)
         op.stream_role, op.stream_input = role(definition)
         if op.stream_role != primitive.stream_role:
             raise AssertionError(f"{name}: declared stream role {primitive.stream_role} but term gives {op.stream_role}")

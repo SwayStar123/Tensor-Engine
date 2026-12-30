@@ -242,6 +242,8 @@ def test_new_row_equivalences_need_the_core(monkeypatch):
         g.define(t.Defn(t.red("sum", x.labels[-1:], t.softmax(x, x.labels[-1]))), (h,), "mass")
     with pytest.raises(DerivationError):
         g.define(t.Defn(t.Const(x.labels, 0., like=t.Stop(x))), (h,), "shape")
+    with pytest.raises(DerivationError):
+        g.define(t.Defn(co("add", t.Const(x.labels, 0., like=x), c(1))), (h,), "ones")
     assert not g.stated
 
 
@@ -271,6 +273,10 @@ def test_simplex_sum_does_not_step_logits():
     assert parameterize(result, ADAM)["W_logits"].status is Status.UNSTEPPED
     assert result.stated.count(ROW_SLOPE_ARITHMETIC) == 1
     assert not {CHART_LAW, SPREAD_MEMBERS_DERIVATIVE}.intersection(result.stated)
+    # A new definition sees only an input, not a local fixed-root proof.
+    p = g.define(t.Defn(mass.arg), (h,), "probabilities")
+    with pytest.raises(DerivationError, match="simplex"):
+        g.define(t.Defn(t.red("sum", mass.over, x)), (p,), "split_mass")
 
 
 def test_live_max_ties_preserve_source_value_and_pull():

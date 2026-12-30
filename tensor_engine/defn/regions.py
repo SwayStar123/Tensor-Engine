@@ -103,7 +103,8 @@ def cuts(out):
     for x in term.walk(out):
         # A shape-only carrier stays shape-only under reduction. Bind its arithmetic as
         # graph instructions, not charts that assume a dense input law.
-        if isinstance(x, term.Const) and x.like is not None or isinstance(x, term.Red) and x.arg in shapes:
+        if (isinstance(x, term.Const) and x.like is not None and core.available()
+                or isinstance(x, term.Red) and x.arg in shapes):
             shapes.add(x)
         if number(x) is not None:
             source[x] = None
