@@ -230,3 +230,18 @@ def test_a_causal_row_lags_only_past_a_shift_that_reads_no_position(shift, lag, 
     e = term.co("exp", term.co("sub", z, c))
     m = _probe(term.co("div", e, term.red("sum", (k,), e)), x).index_map.inputs[0]
     assert (m.lag, m.keys) == (lag, keys)
+
+
+def test_a_shift_varying_along_keys_leaves_the_row_unsure():
+    """exp(z - sum_P x) / sum_k exp(z - sum_P x) over causal scores z: the subtrahend varies along the keys, so neither
+    every key nor a lag is claimed, and no row demand clears the read (`keyReading_varies`)."""
+    from tensor_engine.index_maps import _demand, _Rows
+    term, f = _labels()
+    k = term.Label("k", term.KEY)
+    x = term.Input((term.B, term.P, k), 0)
+    z = term.Co(x.labels, "where", (term.Pred((term.P, k), ("<=", k, term.P)), x, term.Const((), float("-inf"))))
+    e = term.co("exp", term.co("sub", z, term.red("sum", (term.P,), x)))
+    m = _probe(term.co("div", e, term.red("sum", (k,), e)), x).index_map.inputs[0]
+    assert m.unsure and m.blind and m.lag == 0 and m.keys != "all"
+    demanded, _, _ = _demand(m, "mask", _Rows(), _Rows("masked", "live", "3"), ("1",))
+    assert demanded.unsure

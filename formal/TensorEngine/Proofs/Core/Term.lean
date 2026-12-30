@@ -658,9 +658,32 @@ theorem keyReading_lag (t : Term) (i : Nat) (a : Reading) :
     simp only
     split
     · rename_i hc
-      exact .inr (.inr ⟨r, hr, hf ▸ (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1
-        (Bool.and_eq_true_iff.1 hc).1).1).2⟩)
+      simp only [Bool.and_eq_true] at hc
+      exact .inr (.inr ⟨r, hr, hf ▸ hc.1.1.1.2⟩)
     · exact .inr (.inl rfl)
+
+theorem keyRow_varies {t : Term} {i : Nat} {row : KeyRow} (h : keyRow t i = some row) :
+    ∃ r, normalizer t (node t t.root) = some r ∧
+      ((∃ u z c, node t r.logits = .co u "sub" [z, c]) → row.varies = true) := by
+  unfold keyRow at h
+  cases hr : normalizer t (node t t.root) with
+  | none => simp [hr, bind, Option.bind] at h
+  | some r =>
+    refine ⟨r, rfl, fun ⟨u, z, c, hs⟩ => ?_⟩
+    simp only [hr, bind, Option.bind, pure, guard, hs] at h
+    repeat (first | contradiction | (split at h) | (cases h; rfl) | simp only at h)
+
+/-- A key row whose exponent is a difference still varying along the keys (`normalizer_spec`: no shift) leaves the
+    reading unsure and blind: no row analysis clears it. -/
+theorem keyReading_varies {t : Term} {i : Nat} {row : KeyRow} (a : Reading) (h : keyRow t i = some row)
+    (hv : ∃ r, normalizer t (node t t.root) = some r ∧ ∃ u z c, node t r.logits = .co u "sub" [z, c]) :
+    (keyReading t i a).map.unsure = true ∧ (keyReading t i a).blind = true := by
+  obtain ⟨r, hr, hs⟩ := keyRow_varies h
+  obtain ⟨r', hr', sub⟩ := hv
+  cases hr.symm.trans hr'
+  have hvar := hs sub
+  unfold keyReading
+  simp [h, hvar]
 
 /-! ### Recurrences -/
 

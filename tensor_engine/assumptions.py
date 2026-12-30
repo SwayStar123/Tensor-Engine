@@ -2775,10 +2775,13 @@ TERM_READ_FIELDS = Stated(
     "an op's reads composed from its term (`defn.reads`, the core's `reads.term`) hold of its executed run where no "
     "theorem gives them. `readings_sound` proves pointwise position bounds (identity, prefix, pick, slice, table, part), "
     "identity and prefix key bounds and, on a dense term only, a live path to each read entry; `keyReading_lag` that "
-    "a key row's lag rests on a shift free of the input. Unproved: certain reads of a non-dense term (a mask, a "
-    "guard, a recurrence), a window's, block's, permute's or regroup's position laws, the lag, feature links, moves, "
-    "detached and through flags, consumed key, locality verdicts and row count. Tested on the conformance sites "
-    "(`soundness.check_index_map`), not on the user's model.")
+    "a key row's lag rests on a shift free of the input; `keyReading_varies` that a shift varying along the keys "
+    "leaves the row unsure. Unproved: certain reads of a non-dense term (a mask, a guard, a recurrence), a window's, "
+    "block's, permute's or regroup's position laws, a gather's one-to-one law, the lag, feature links, moves, detached "
+    "and through flags, consumed key, locality verdicts and row count. Tested on the conformance sites only: "
+    "`soundness.check_index_map` checks the pulled positions (may and must, so the lag), feature parts, every-ness and "
+    "all-key and causal key reads against the executed backward, skipping reads through other ops; `check_local_along` "
+    "the locality verdicts. Moves, detached flags, the consumed key and the row count are tested by none.")
 
 EXTENTS_AT_LEAST_ONE = Stated(
     "input extents at least one",
