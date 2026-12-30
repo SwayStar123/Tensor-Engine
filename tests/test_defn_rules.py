@@ -624,3 +624,6 @@ def test_table_broadcast_can_preserve_a_shared_shift_but_not_across_the_row():
     assert "scalar" in gradient_free(g)
     mul.producer.attrs["table_value"] = [[1., 2.]]
     assert "scalar" not in gradient_free(g)
+    mul.producer.attrs["table_value"] = [[[1.]], [[2.]]]
+    with pytest.raises(DerivationError, match="position incidence"):
+        gradient_free(g)

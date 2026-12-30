@@ -142,6 +142,8 @@ def _table_support(op, definition):
             if labels != t.labels or len(shape) > len(labels) or any(l.packed for l in labels):
                 raise DerivationError(f"{op.output.name}: unverified table axes for a broadcast shift")
             support.extend(l for l, n in zip(labels[-len(shape):], shape) if n != 1)
+    if any(l.sort != term.FEATURE for l in support):
+        raise DerivationError(f"{op.output.name}: a broadcast shift needs the table's position incidence law")
     return tuple(support)
 
 
