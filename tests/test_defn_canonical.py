@@ -245,6 +245,11 @@ def test_new_row_equivalences_need_the_core(monkeypatch):
     with pytest.raises(DerivationError):
         g.define(t.Defn(co("add", t.Const(x.labels, 0., like=x), c(1))), (h,), "ones")
     assert not g.stated
+    from tensor_engine import rules
+    zero = g.zero(h, "zero").producer
+    ctx = SimpleNamespace(assumptions=rules.Assumptions(), saturate=lambda op, value, cap: value.min(cap))
+    assert rules.forward(zero, [Mono.of(width=1)], None, ctx) == [Mono()]
+    assert rules.forward(zero, [Mono.of(width=-1)], None, ctx) == [Mono.of(width=-1)]
 
 
 def test_simplex_sum_does_not_step_logits():
@@ -277,6 +282,9 @@ def test_simplex_sum_does_not_step_logits():
     p = g.define(t.Defn(mass.arg), (h,), "probabilities")
     with pytest.raises(DerivationError, match="simplex"):
         g.define(t.Defn(t.red("sum", mass.over, x)), (p,), "split_mass")
+    regrouped = g.reshape(p, (k, d), "regrouped")
+    with pytest.raises(DerivationError, match="simplex"):
+        g.feature_reduce(regrouped, (d,), (k,), "regrouped_mass", "sum", (3,), False)
 
 
 def test_live_max_ties_preserve_source_value_and_pull():

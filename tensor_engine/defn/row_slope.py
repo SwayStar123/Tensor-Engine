@@ -34,9 +34,12 @@ def pending_rows(op, definition):
             rows[x] = {a for i, a in enumerate(features(x)) if i in slots}
         else:
             axes = set().union(*(rows[a] for a in x.operands))
-            # Permutations and inserted broadcasts retain the original label.
-            if isinstance(x, term.Move) and not axes.issubset(x.labels):
-                axes.update(x.labels)
+            if isinstance(x, term.Move):
+                # Regrouping can change a retained label's coordinates; a pure permutation cannot.
+                if isinstance(x.ix, term.Radix) and axes.intersection(x.ix.axes):
+                    axes.update(x.ix.outs)
+                elif not axes.issubset(x.labels):
+                    axes.update(x.labels)
             rows[x] = axes.intersection(x.labels)
     if pair:
         rows[out].add(pair[1])
