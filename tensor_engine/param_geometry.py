@@ -86,8 +86,8 @@ def step_uses(op, graph) -> tuple[Mono, int | None]:
 
 PAIRED_FEATURES = Stated(
     "paired feature budget",
-    "The trainer counts coordinates shared only across paired feature maps (heads) as features, not tokens. "
-    "If these also represent tokens, supply each build's executed step count.")
+    "The trainer excludes every coordinate shared only across paired feature maps from its token budget, "
+    "even for singleton attention acting as the identity. If any count as tokens, supply both builds' step counts.")
 
 
 @structural.dependent
@@ -112,6 +112,8 @@ def step_positions(graph, *, stated: list[Stated] | None = None) -> frozenset[st
 
     # The trainer infers D / B, not D divided by an arbitrary projection of B.
     if not core.available() or graph.batch != Mono.of(batch=1):
+        return None
+    if graph.blind_axes:        # a runtime base records no law for changes in uses
         return None
     external = graph.positions.axes | graph.counts.seq.axes
     for _, scale in graph.counts.position_extents.values():

@@ -172,6 +172,10 @@ def test_only_linked_heads_are_features_of_a_shared_projection(monkeypatch):
     derivation, rules = _render(g, _route(g, merged, d))
     tail, = eps_selections(derivation, ADAM)["expert"]
     assert PAIRED_FEATURES in tail.under
+    data = export_rules(derivation, rules, optimizer=ADAM, run=RUN, base_sizes=dict(depth=1, seq=1, slots=8))
+    restored = load_rules(json.loads(json.dumps(data))).rules["expert"]
+    restored_tail, = (p.tail for p in restored.past_crossover if p.tail is not None)
+    assert PAIRED_FEATURES in restored_tail.under
     assert rules["shared"].step_positions == rules["block"].step_positions == {"batch", "seq"}
     with pytest.raises(DerivationError, match=r"step move along \['seq'\]"):
         _decay(rules, TRAINER, seq=2, slots=1)
@@ -418,6 +422,7 @@ def test_runtime_only_sequence_needs_both_clocks():
         assert reference(TRAINER) == reference((40, 40)) == target((40, 40)) == RUN.weight_decay
         with pytest.raises(DerivationError, match="horizon reading does not hold"):
             target((40, 160))
-        with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['seq'\]"):
-            target(TRAINER)
+        for inferred in (TRAINER, RUN.steps):
+            with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['seq'\]"):
+                target(inferred)
     assert rules["blocks.0.w.weight"].step_positions is None

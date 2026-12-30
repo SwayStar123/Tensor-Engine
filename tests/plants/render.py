@@ -28,6 +28,7 @@ from tests.test_batch_duration import ranged
 from tests.test_codegen import TOKENS as GPT_TOKENS, MarkerGPT
 from tests.test_frontend_refusals import TOKENS, _Stacked
 from tests.test_rules_data import _premised_export
+from tests.test_step_positions import TRAINER, _runtime_build
 
 FIXED_MEMORY = Chain(Elementwise(memory_class="fixed"))
 # a skewed response below sqrt(duration): lr, eps and weight decay have no scalar transfer rule (`Undetermined`)
@@ -270,6 +271,8 @@ PLANTS = {
         Plant(fault=lambda: _groups(_adam()[1], stock=False), clean=lambda: _groups(_adam()[1]), raises=ValueError),
         *(Plant(fault=lambda rule=rule, call=call: _clocked(rule, **call), clean=_clocked, raises=error)
           for rule, call, error in GROUP_FAULTS.values()),
+        Plant(fault=lambda: _runtime_build(3)[1](TRAINER), clean=lambda: _runtime_build(12)[1](TRAINER),
+              raises=DerivationError),
         Plant(fault=lambda: _run_chosen(base_steps=None), clean=_run_chosen, raises=ValueError),
         Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError),
         Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError),

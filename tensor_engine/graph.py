@@ -479,9 +479,10 @@ class Graph:
         power of B: a target mean shared across uses makes it fall with B toward that mean's limit
         (`effective_positions.collisions`).
         ``uses``: hard per-step use count for rank caps (default ONE; no correlation discount).
-        ``paired_features``: declare that the trainer excludes coordinates shared only across paired
-        feature maps (heads) from its token budget. Without this declaration a paired operation
-        alone cannot establish that convention; supply the two builds' step counts instead."""
+        ``paired_features``: declare that the trainer excludes every coordinate shared only across
+        paired feature maps from its token budget, regardless of names. This includes singleton
+        attention acting as the identity. If any such rows are tokens, leave this off and supply
+        the two builds' executed step counts instead."""
         # first, so a copy or pickle reaches each op in order before a `Param.init_use` names it (no producer recursion)
         self.ops: list[Op] = []
         self.counts = CountContext(seq)
