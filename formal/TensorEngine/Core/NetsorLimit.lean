@@ -1,5 +1,5 @@
 /- Eligibility of the compiled program's init rows. Forward marks require positive
-   support and a fresh matrix slot. Output cotangents need a rule-form tie and an effective
+   support at the matrix or moment frontier. Output cotangents need a rule-form tie and an effective
    Gaussian premise; the direct seed at init does not require homogeneous logits.
    Backward lifting remains restricted to plain homogeneous chains. -/
 import TensorEngine.Core.NetsorCount
@@ -200,32 +200,9 @@ def Prog.bwdOk (p : Prog) (j : Nat) : Bool :=
 termination_by j
 decreasing_by omega
 
-/-- Ordinary backward eligibility is intentionally weaker than homogeneous
-    eligibility: any accepted Gaussian preactivation suffices. -/
-def cotStep (np nv fw : Nat) : StageTest Bool :=
-  fun j prior i => decide (fw ≤ j ∧ i.scale < np ∧ i.mom = false) && i.input.cot np nv fw prior
-
-def Prog.cotTable (p : Prog) := p.scan false (cotStep p.params.length p.vecs.length p.forward)
-
-theorem Prog.cotTable_eq (p : Prog) (j : Nat) : p.cotTable[j]?.getD false = p.bwdOk j := by
-  induction j using Nat.strongRecOn with
-  | ind j ih =>
-    rw [Prog.bwdOk]
-    cases hi : p.instrs[j]? with
-    | none =>
-      have hn : p.cotTable.size ≤ j := by
-        simpa [Prog.cotTable, Prog.scan, scan_size] using List.getElem?_eq_none_iff.mp hi
-      simp [Array.getElem?_eq_none hn]
-    | some i =>
-      have hp : (fun k => if k < j then p.cotTable[k]?.getD false else false) =
-          fun k => if k < j then p.bwdOk k else false := by
-        funext k
-        split
-        · exact ih k (by assumption)
-        · rfl
-      unfold cotTable at hp ⊢
-      rw [p.scan_eq _ _ hi, hp]
-      rfl
+def Support.leading : Support → Bool
+  | .affine _ => true
+  | _ => false
 
 namespace CotScan
 
@@ -233,46 +210,91 @@ def argument : Expr → Expr
   | .vjp _ _ x => x
   | _ => .seed
 
-def check (np : Nat) (prior : Nat → Bool) (e : Expr) (gaussian : Bool) :=
+def check (np : Nat) (prior : Nat → Bool) (e : Expr) (gate : Bool) :=
   match e with
-  | .vjp _ d _ => d.cotBase np prior && gaussian
+  | .vjp _ d _ => d.cotBase np prior && gate
   | _ => e.cotBase np prior
 
-theorem check_eq (np nv fw : Nat) (prior : Nat → Bool) (e : Expr) :
-    check np prior e ((argument e).gauss np nv fw) = e.cot np nv fw prior := by
+/-- Gate arguments on a plain tape are sums of distinct Gaussian leaves.
+    With feedback we need a live leading coordinate at frozen moments;
+    a moment slot is not a Gaussian leaf. -/
+def gate (p : Prog) (plain : Bool) (e : Expr) :=
+  if plain then e.gauss p.params.length p.vecs.length p.forward else (p.support p.forward e).leading
+
+def valid (p : Prog) (plain : Bool) (prior : Nat → Bool) (e : Expr) :=
+  check p.params.length prior e (gate p plain (argument e))
+
+theorem valid_plain (p : Prog) (prior : Nat → Bool) (e : Expr) :
+    valid p true prior e = e.cot p.params.length p.vecs.length p.forward prior := by
   cases e <;> rfl
 
-/-- Share the sparse disjoint-leaf summaries below all gate arguments,
-    including subtrees shared by distinct sums. -/
-def batch {α β : Type} (np nv fw : Nat) (get : α → Expr) (emit : α → Bool → β) (items : List α) :=
-  Expr.batch none (Expr.keyStep np nv fw) (fun x => argument (get x)) (fun x s => emit x s.isSome) items
+/-- Share gate summaries even across overlapping roots. -/
+def batch {α β : Type} (p : Prog) (plain : Bool) (get : α → Expr) (emit : α → Bool → β) (items : List α) :=
+  if plain then
+    Expr.batch none (Expr.keyStep p.params.length p.vecs.length p.forward)
+      (fun x => argument (get x)) (fun x s => emit x s.isSome) items
+  else
+    Expr.batch {} p.analyze (fun x => argument (get x)) (fun x s => emit x (s.read p.forward).leading) items
 
-theorem batch_eq {α β : Type} (np nv fw : Nat) (get : α → Expr) (emit : α → Bool → β) (items : List α) :
-    batch np nv fw get emit items = items.map fun x => emit x ((argument (get x)).gauss np nv fw) := by
-  simp only [batch, Expr.batch_eq_map, Expr.keySet_gauss]
+theorem batch_eq {α β : Type} (p : Prog) (plain : Bool) (get : α → Expr) (emit : α → Bool → β) (items : List α) :
+    batch p plain get emit items = items.map fun x => emit x (gate p plain (argument (get x))) := by
+  cases plain <;> simp only [batch, gate, Bool.false_eq_true, ite_true, ite_false, Expr.batch_eq_map,
+    Expr.keySet_gauss, Prog.support_eq_capped, ← Expr.joint_read] <;> rfl
 
-def emit (np fw : Nat) (a : Array Bool) (i : Instr) (gaussian : Bool) :=
+def emit (np fw : Nat) (a : Array Bool) (i : Instr) (openGate : Bool) :=
   a.push (decide (fw ≤ a.size ∧ i.scale < np ∧ i.mom = false) &&
-    check np (a[·]?.getD false) i.input gaussian)
+    check np (a[·]?.getD false) i.input openGate)
 
-def annotate (np nv fw : Nat) (prior : Nat → Bool) (xs : List (Row × Support)) :=
-  batch np nv fw (fun x => x.1.expr) (fun x g =>
-    (x.1, x.2 == .diffuse || check np prior x.1.expr g)) xs
+def annotate (p : Prog) (plain : Bool) (prior : Nat → Bool) (xs : List (Row × Support)) :=
+  batch p plain (fun x => x.1.expr) (fun x g =>
+    (x.1, x.2 == .diffuse || check p.params.length prior x.1.expr g)) xs
 
-theorem annotate_eq (np nv fw : Nat) (prior : Nat → Bool) (xs : List (Row × Support)) :
-    annotate np nv fw prior xs = xs.map fun x => (x.1, x.2 == .diffuse || x.1.expr.cot np nv fw prior) := by
-  simp only [annotate, batch_eq, check_eq]
+theorem annotate_eq (p : Prog) (plain : Bool) (prior : Nat → Bool) (xs : List (Row × Support)) :
+    annotate p plain prior xs = xs.map fun x => (x.1, x.2 == .diffuse || valid p plain prior x.1.expr) := by
+  simp only [annotate, batch_eq, valid]
 
 end CotScan
 
-def Prog.cotIndexed (p : Prog) :=
-  let verdicts := CotScan.batch p.params.length p.vecs.length p.forward Instr.input Prod.mk p.instrs
+def Prog.cotStep (p : Prog) (plain : Bool) : StageTest Bool :=
+  fun j prior i => decide (p.forward ≤ j ∧ i.scale < p.params.length ∧ i.mom = false) &&
+    CotScan.valid p plain prior i.input
+
+def Prog.cotTable (p : Prog) (plain : Bool) := p.scan false (p.cotStep plain)
+
+def Prog.cotIndexed (p : Prog) (plain : Bool) :=
+  let verdicts := CotScan.batch p plain Instr.input Prod.mk p.instrs
   verdicts.foldl (fun a z => CotScan.emit p.params.length p.forward a z.1 z.2) #[]
 
 @[csimp] theorem Prog.cotTable_eq_indexed : Prog.cotTable = Prog.cotIndexed := by
-  funext p
-  simp only [cotIndexed, CotScan.batch_eq, List.foldl_map, CotScan.emit, CotScan.check_eq]
+  funext p plain
+  simp only [cotIndexed, CotScan.batch_eq, List.foldl_map, CotScan.emit]
   rfl
+
+def Prog.cotOk (p : Prog) (plain : Bool) (j : Nat) := (p.cotTable plain)[j]?.getD false
+
+theorem Prog.cotOk_eq {p : Prog} (plain : Bool) {j : Nat} {i : Instr} (hi : p.instrs[j]? = some i) :
+    p.cotOk plain j = (decide (p.forward ≤ j ∧ i.scale < p.params.length ∧ i.mom = false) &&
+      CotScan.valid p plain (fun k => if k < j then p.cotOk plain k else false) i.input) :=
+  p.scan_eq _ (p.cotStep plain) hi
+
+theorem Prog.cotOk_plain (p : Prog) : p.cotOk true = p.bwdOk := by
+  funext j
+  induction j using Nat.strongRecOn with
+  | ind j ih =>
+    rw [Prog.bwdOk]
+    cases hi : p.instrs[j]? with
+    | none =>
+      have hn : (p.cotTable true).size ≤ j := by
+        simpa [Prog.cotTable, Prog.scan, scan_size] using List.getElem?_eq_none_iff.mp hi
+      simp [cotOk, Array.getElem?_eq_none hn]
+    | some i =>
+      have hp : (fun k => if k < j then p.cotOk true k else false) =
+          fun k => if k < j then p.bwdOk k else false := by
+        funext k
+        split
+        · exact ih k (by assumption)
+        · rfl
+      rw [cotOk_eq true hi, hp, CotScan.valid_plain]
 
 /-- A backward input's VJPs are relus at one forward atom (`Expr.homog`): each derivative is 0-homogeneous. -/
 def Expr.cotHom (fw : Nat) : Expr → Bool
@@ -462,14 +484,14 @@ def Prog.bwdGauge (p : Prog) := p.homog p.forward && p.readout.homog p.forward
     deterministic scalars inherit this property, independently of order and bracketing.
     Products of diffuse factors may also be diffuse; the separate rule-form tie
     restricts consumption to a chain with the compiled readout's scale.
-    On plain programs a Gaussian gate needs only positive second moment. -/
+    A gate needs positive support, not exact homogeneity. -/
 def Prog.seedMarked (p : Prog) : GOp → Bool :=
   let rows := p.findRow
   let registered := members (p.mats ++ p.vecs)
   fun g => g.param.any registered &&
     ((rows g.out true).map Row.expr).any fun e =>
       (e.init p.zeroVec).support (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse == .diffuse ||
-      p.plain && (e.init p.zeroVec).cot p.params.length p.vecs.length p.forward p.atInit.bwdOk
+      CotScan.valid p.atInit p.plain (p.atInit.cotOk p.plain) (e.init p.zeroVec)
 
 /-- All direct-seed queries use the same zero mask and seed law. Keep the
     first-match semantics of `findRow` on the annotated rows. -/
@@ -478,26 +500,21 @@ def Prog.seedTable (p : Prog) (plain : Bool) : Prepared (GOp → Bool) × String
   let step := Expr.supportStep (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse
   let rows := Expr.batch .unknown step Row.expr (fun r a => (r, a)) p.rows
   let registered := members (p.mats ++ p.vecs)
-  let marks := if plain then
-      let cot := p.cotTable
-      CotScan.annotate p.params.length p.vecs.length p.forward (cot[·]?.getD false) rows
-    else rows.map fun x => (x.1, x.2 == .diffuse)
+  let cot := p.cotTable plain
+  let marks := CotScan.annotate p plain (cot[·]?.getD false) rows
   let index := buckets (fun a => a.1.tensor) n marks
   let marked := fun g : GOp => g.param.any registered &&
     ((index[bucket n g.out]?.getD []).find? (fun a => a.1.tensor == g.out && a.1.backward == true)).any
       Prod.snd
-  let why := if plain then "no registered cotangent has direct-seed or Gaussian gate support"
-    else if rows.any (fun a => a.1.backward && a.2 == .diffuse) then
-      "no op with a matrix or vector parameter has a certified direct-seed cotangent"
-    else "no direct-seed support certificate for any output cotangent"
+  let why := "no registered cotangent has direct-seed or gate support"
   (⟨marked⟩, why)
 
 theorem Prog.seedTable_eq (p : Prog) : (p.atInit.seedTable p.plain).1.read = p.seedMarked := by
   funext g
-  cases hp : p.plain <;> simp only [hp, Bool.false_eq_true, ite_true, ite_false, CotScan.annotate_eq,
+  simp only [CotScan.annotate_eq,
     seedMarked, seedTable, Row.matches, Expr.batch_eq_map, atInit, List.map_map, List.length_map,
     findRow, buckets_get, Option.getD_some, List.find?_filter, List.find?_map, Function.comp_def, Expr.support]
-  all_goals cases p.rows.find? _ <;> simp [Prog.cotTable_eq]
+  cases p.rows.find? _ <;> rfl
 
 /-- The extra premise for the bounded-logits lift: exact scaling of a moment-free
     chain, including its readout. The direct seed at init does not need this premise. -/
@@ -518,17 +535,36 @@ def Prog.gradMarkedTable (p : Prog) : Prepared (GOp → Bool) :=
 def Prog.gradientTable (init : Prog) (plain chain : Bool) : Prepared (GOp → Bool) × String :=
   if chain then (init.gradMarkedTable, "no eligible homogeneous output cotangent") else init.seedTable plain
 
-/-- Under `unshared` the block of each forward matrix slot is independent of
-    its input at every scale. A moment register is not such a slot. -/
-def Prog.forwardMarks (p : Prog) : Prepared (GOp → Bool) :=
-  let slots := p.gSlot
-  let rows := p.findRow
-  ⟨fun g => match rows g.out false with
-    | some ⟨_, _, .g j⟩ => decide (j < p.forward) && slots j
-    | _ => false⟩
+/-- A row that reads empirical feedback. The register may have zero limit;
+    only the support of the *whole row* at frozen moments decides positivity. -/
+def Expr.feedbackStep (e : Expr) (l r : Bool) : Bool := match e with
+  | .mom _ => true
+  | _ => l || r
 
-/-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a matrix G-var below the
-    forward pass's end; backward, `bwdMarked`; gradient, a homogeneous chain, a Gaussian gate chain or a direct seed. -/
+def Expr.frontier (e : Expr) (feedback : Bool) : Bool := match e with
+  | .g _ => true
+  | _ => feedback
+
+/-- Check the matrix and feedback rows in the same support calculus as a
+    forward pivot. Only a separate operand tie can replace a matrix premise. -/
+def Prog.forwardMarks (p : Prog) : Prepared (GOp → Bool) :=
+  let rows := Expr.batch false Expr.feedbackStep Row.expr (fun r b => (r, r.expr.frontier b)) p.rows
+  let marks := Expr.batch {} p.analyze (fun a : Row × Bool => a.1.expr)
+    (fun a s => (a.1, a.2 && (s.read p.forward).positive)) rows
+  let n := p.rows.length
+  let index := buckets (fun a => a.1.tensor) n marks
+  ⟨fun g => ((index[bucket n g.out]?.getD []).find? (fun a => a.1.matches g.out false)).any Prod.snd⟩
+
+theorem Prog.forwardMarks_eq (p : Prog) (g : GOp) :
+    p.forwardMarks.read g = (p.findRow g.out false).any fun r =>
+      r.expr.frontier (r.expr.fold false Expr.feedbackStep) && (p.support p.forward r.expr).positive := by
+  simp only [forwardMarks, Expr.batch_eq_map, List.map_map, findRow, buckets_get, Option.getD_some,
+    List.find?_filter, List.find?_map, Function.comp_def]
+  cases p.rows.find? _ <;> simp only [Option.map_none, Option.map_some, Option.any_none, Option.any_some,
+    support_eq_capped, ← Expr.joint_read] <;> rfl
+
+/-- Whether pass `pass`'s init row of op `g` is read through the master theorem: forward, a matrix
+    or feedback row of positive support; backward, `bwdMarked`; gradient, a homogeneous chain, a Gaussian gate chain or a direct seed. -/
 def Prog.markedTable (p : Prog) : Pass → Prepared (GOp → Bool)
   | .forward => p.atInit.forwardMarks
   | .backward =>

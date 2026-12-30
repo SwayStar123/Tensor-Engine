@@ -22,16 +22,18 @@ theorem gaugeGain_bwdClass (c : Cert) (p : Prog) (μ : Model) (y : ℕ → ℝ) 
 /-- **The forward mask at every LP point.** The producing matrix's law given its
     instruction input needs no pin. Homogeneous chains also have a pointwise product gain. -/
 theorem limitOps_modelAt (hc : compile c = .ok p) {i : ℕ} (hi : (limitOps c .forward)[i]? = some true) :
-    ∃ g r j, c.ops[i]? = some g ∧
+    ∃ g r, c.ops[i]? = some g ∧
       p.rows.find? (fun row => row.tensor == g.out && !row.backward) = some r ∧
-      r.expr.init p.zeroVec = .g j ∧ j < p.forward ∧
+      ∀ j, r.expr.init p.zeroVec = .g j → j < p.forward ∧
       (∀ (μ : Model) (y : ℕ → ℝ), μ.Proved c → ∀ n, p.forwardLaw (modelAt c p μ y n) (fun _ => 1) n j g.out) ∧
       (p.atInit.scales j = true → ∀ (μ : Model) (y : ℕ → ℝ) (n : ℕ)
           (W : Idx (p.matrices μ) n → ℝ) (x : Fin n),
         p.val p.zeroVec (modelAt c p μ y n) W g.out false x =
           p.atInit.gainK (gaugeGain c p y n) j * p.val p.zeroVec μ W g.out false x) := by
-  obtain ⟨g, r, j, hg, hf, he, hj, -, law, -⟩ := limitOps_gauge hc hi
-  refine ⟨g, r, j, hg, hf, he, hj, fun μ y hμ n =>
+  obtain ⟨g, r, hg, hf, hm⟩ := limitOps_gauge hc hi
+  refine ⟨g, r, hg, hf, fun j he => ?_⟩
+  obtain ⟨hj, -, law, -⟩ := hm j he
+  refine ⟨hj, fun μ y hμ n =>
     law (modelAt c p μ y n) (Model.Proved.loss hc hμ).1 _ n, fun hh μ y n W x => ?_⟩
   have hv : ∀ (ν : Model) (V : Idx (p.matrices ν) n → ℝ),
       p.val p.zeroVec ν V g.out false x = p.ev p.zeroVec ν V (.g j) x := by
@@ -72,7 +74,7 @@ theorem limitOps_atInputs (hc : compile c = .ok p) {i : ℕ}
   let m := Projection.model a p ν
   obtain ⟨g, hg, L, hpos, hcv⟩ :=
     limitOps_sound hc hi m hμ (Projection.nonzero a p ν hκ) hI
-  obtain ⟨_, _, g', r, _, hg', hr, _⟩ := limitOps_row hc hi
+  obtain ⟨_, _, g', r, hg', hr, _⟩ := limitOps_row hc hi
   have hgg : g' = g := Option.some.inj (hg'.symm.trans hg)
   subst g'
   have hrprop := List.find?_some hr
@@ -110,24 +112,23 @@ theorem limitOps_atInputs (hc : compile c = .ok p) {i : ℕ}
   rw [hv] at hval
   exact congrArg (· ^ 2) hval
 
-private theorem forward_operands {g : GOp} {r : Row} {j : ℕ}
+private theorem forward_operands {g : GOp} {r : Row}
     (ht : (p.forwardTies p.atInit c).read g = true)
-    (hr : p.rows.find? (fun row => row.tensor == g.out && !row.backward) = some r)
-    (he : r.expr.init p.zeroVec = .g j) :
-    ∃ q x i s f, g.param = some q ∧ g.ins = [x] ∧ p.instrs[j]? = some i ∧
+    (hr : p.rows.find? (fun row => row.tensor == g.out && !row.backward) = some r) :
+    ∃ j q x i s f, r.expr.init p.zeroVec = .g j ∧ g.param = some q ∧ g.ins = [x] ∧ p.instrs[j]? = some i ∧
       q ∈ p.mats ∧ i.mat = p.mats.idxOf q ∧ q ∈ p.params ∧ i.scale = p.params.idxOf q ∧
       p.rows.find? (fun row => row.tensor == x && !row.backward) = some s ∧ s.expr = i.input ∧
       (size c g "pin").toOption = some 1 ∧ gaugeForm c q = some f ∧
       Solver.eval f c.lp.at + fixedFactor c g = -1/2 := by
-  have hout : p.atInit.findRow g.out false = some {r with expr := .g j} := by
-    simp only [Prog.findRow_false, Prog.atInit, List.find?_map, Function.comp_def, hr, Option.map_some, he]
+  have hout : p.atInit.findRow g.out false = some {r with expr := r.expr.init p.zeroVec} := by
+    simp only [Prog.findRow_false, Prog.atInit, List.find?_map, Function.comp_def, hr, Option.map_some]
   simp only [Prog.forwardTies, hout] at ht
   simp only [paramIndex_eq, indexedGauge_eq, List.getElem?_toArray,
     Prog.findRow_false, Intern.equalRows_eq] at ht
   split at ht
   · rename_i q x _ _ k hq hx hrow
-    have hj : j = k := by simpa [Row.mk.injEq] using (congrArg (fun o => o.map Row.expr) hrow)
-    subst k
+    have he : r.expr.init p.zeroVec = .g k := by
+      simpa using (congrArg (fun o => o.map Row.expr) hrow)
     simp only [Option.any_eq_true, Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq,
       decide_eq_true_eq, List.cons.injEq, and_true] at ht
     obtain ⟨i, hi, ⟨⟨⟨⟨hm, em⟩, hp, ep⟩, s, hs, es⟩, hn⟩, f, hf, ef⟩ := ht
@@ -135,7 +136,7 @@ private theorem forward_operands {g : GOp} {r : Row} {j : ℕ}
       funext k
       simp only [Certificate.at, List.getD_eq_getElem?_getD]
     rw [point] at ef
-    exact ⟨q, x, i, s, f, hq, hx, hi, hm, em, hp, ep, hs, congrArg Row.expr es, hn, hf, ef⟩
+    exact ⟨k, q, x, i, s, f, he, hq, hx, hi, hm, em, hp, ep, hs, congrArg Row.expr es, hn, hf, ef⟩
   · contradiction
 
 private theorem forward_scale {g : GOp} {q : String} {f : Form} (hc : compile c = .ok p)
@@ -179,13 +180,14 @@ theorem withLimit_forward {i : ℕ} (hi : (withLimit c).1.limit.replaces i = tru
   cases hc : compile c with
   | error why => simp [limitOps, hc, List.getElem?_replicate] at h
   | ok p =>
-    obtain ⟨g, r, j, hg, hr, he, hj, hlaw, -⟩ := limitOps_modelAt hc h
+    obtain ⟨g, r, hg, hr, hm⟩ := limitOps_modelAt hc h
     obtain ⟨hu, hk, -⟩ := limitOps_marked hc h
     have htie : (p.forwardTies p.atInit c).read g = true := by
       simpa only [withLimit, limitOf, hc, hu, hk, Bool.and_self, ite_true, List.getElem?_toArray,
         List.getElem?_map, hg, Option.map_some, Option.getD_some] using hop
-    obtain ⟨q, x, ins, s, f, hq, hx, hins, hmat, em, hp, ep, hs, es, hpin, hf, ef⟩ :=
-      forward_operands htie hr he
+    obtain ⟨j, q, x, ins, s, f, he, hq, hx, hins, hmat, em, hp, ep, hs, es, hpin, hf, ef⟩ :=
+      forward_operands htie hr
+    obtain ⟨-, hlaw, -⟩ := hm j he
     refine ⟨p, g, q, x, rfl, hg, hq, hx, hmat, hp, hpin, fun μ hμ y n hn => ?_⟩
     have ha := List.any_eq_true.mpr ⟨r, List.mem_of_find?_eq_some hr, List.find?_some hr⟩
     have eq (W : Idx (p.matrices μ) n → ℝ) (z : Fin n) :=

@@ -465,7 +465,7 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.rateNondeg_of_single
 #print axioms Prog.rateOk_of_sign
 #print axioms Prog.pre1_lead
-#print axioms Prog.Env.cot_cv
+#print axioms Prog.Frozen.cot_cv
 #print axioms Prog.HomGrad.cv
 #print axioms bwdLimitOps_sound
 #print axioms Prog.bwd_linear

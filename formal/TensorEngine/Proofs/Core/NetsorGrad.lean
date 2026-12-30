@@ -50,12 +50,12 @@ theorem gradLimitOps_lift_bounded {c : Cert} (hc : compile c = .ok p) {i : ℕ}
   exact ⟨g, q, hg, hq, hm, h.lift_bounded hc μ hμ hκ hI hcl B hB⟩
 
 /-- A matrix or vector parameter (including a zero-start bias) whose op-output
-    cotangent has a direct seed or Gaussian gate certificate at init. -/
+    cotangent has a direct seed or gate certificate at init. -/
 theorem Prog.seedMarked_row {g : GOp} (h : p.seedMarked g = true) :
     ∃ q r, g.param = some q ∧ (q ∈ p.mats ∨ q ∈ p.vecs) ∧
       p.rows.find? (fun r => r.tensor == g.out && r.backward) = some r ∧
       ((r.expr.init p.zeroVec).support (fun _ => .unknown) (fun _ => .unknown) p.params.length .diffuse = .diffuse ∨
-      p.plain = true ∧ (r.expr.init p.zeroVec).cot p.params.length p.vecs.length p.forward p.atInit.bwdOk = true) := by
+      CotScan.valid p.atInit p.plain (p.atInit.cotOk p.plain) (r.expr.init p.zeroVec) = true) := by
   simp only [Prog.seedMarked, Bool.and_eq_true, Prog.findRow_true] at h
   obtain ⟨hq, hr⟩ := h
   obtain ⟨q, hq, hm⟩ := (Option.any_eq_true _ _).mp hq
@@ -117,9 +117,12 @@ theorem gradLimitOps_sound {c : Cert} (hc : compile c = .ok p) {i : ℕ}
     simp [Prog.marked, Prog.markedTable, Prog.gradientTable, hl, Prog.seedTable_eq] at hm
     obtain ⟨q, r, hq, hqm, hf, hr⟩ := Prog.seedMarked_row hm
     refine ⟨g, q, hg, hq, hqm, ?_⟩
-    rcases hr with hs | ⟨hp, hcot⟩
+    rcases hr with hs | hcot
     · exact Prog.seed_cv hU hK hf hs μ hℓ hne hκ hI
-    · exact (Prog.env_of_plain hc hU hK hp hℓ (hne _) hκ).cot_cv hf hcot hI
+    · have env : p.Frozen μ :=
+        ⟨hU, (Prog.kinkFree_iff.mp hK).1, hκ, hℓ, Prog.noKink hU hK hκ,
+          fun _ hs => Prog.seed_lead_at hU hs _ (hne _)⟩
+      exact env.cot_cv hf hcot hI
 
 /-- Every candidate cotangent has a limit mark and a matching rule form. -/
 theorem withLimit_grad {c : Cert} {j : ℕ} (h : (withLimit c).1.limit.grad.getD j false = true) :
