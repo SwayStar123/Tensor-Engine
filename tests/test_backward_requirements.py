@@ -857,3 +857,94 @@ def test_an_empty_seed_depends_on_its_activation_only_where_the_update_reaches(m
                 assert by["W"].share == Mono() and "seed input" in (by["W"].capped or "")
             else:
                 assert not by["W"].capped
+
+
+def _sink_graph(zero):
+    graph = Graph()
+    d, w = graph.dim("d"), graph.dim("w", width=1)
+    a = graph.act(graph.input("inp", w), "identity", "a")
+    y = graph.sink_softmax(a, "p", sink="sink", zero_init=zero, keys=Mono(), queries=Mono())
+    graph.loss(graph.bias(graph.linear(y, d, "b"), "out"), MSE)
+    return graph
+
+
+def test_a_zero_current_parameter_can_take_a_bounded_first_step():
+    from tensor_engine import ADAM
+
+    d = derive_for(_sink_graph(True), ADAM, Assumptions(desiderata=("nondegenerate",)))
+    assert not d.issues and not d.unsound
+    assert d.scales["sink"].sigma is None and d.scales["sink"].mu == Mono()
+
+
+def test_a_parameter_regime_checks_current_and_pending_parts_on_replay():
+    graph = _sink_graph(True)
+    op = graph.tensors["p"].producer
+    n = Mono.of(width=1)
+    calls = []
+
+    def compute(*args):
+        calls.append(None)
+        return solve._delta_terms(*args)
+
+    def read(mu, grown=None, x=Mono(), checking=True):
+        ctx = solve._EvalContext(graph, Assumptions(), {})
+        ctx.checking = checking
+        p = solve.ParamScales(None, mu, grown)
+        with ctx.rule(op, "delta"):
+            rule_memo.delta_terms(compute, op, [x], {op.inputs[0]: solve.NO_CHANGE}, p, replace(p, mu=None), ctx)
+        return ctx.violations
+
+    with rule_memo.scope():
+        assert not read(Mono())
+        assert not read(n, checking=False)
+        failed, = read(n)
+        assert failed.excess == n and "change" in failed.issue and not failed.forward_domain
+        assert len(calls) == 2
+        current, = read(Mono(), grown=n)
+        assert current.forward_domain and current.excess == n and "sink logit" in current.issue
+        other, = read(Mono(), x=n)
+        assert other.forward_domain and other.excess == n and "input" in other.issue
+
+
+@pytest.mark.skipif(not core.available(), reason="needs the certificate checker")
+def test_a_random_parameters_replayed_update_bound_preserves_its_init_certificate():
+    from tensor_engine import ADAM, certificate
+    from tensor_engine.exponents import Var
+
+    d, (emitted,) = certificate.emit(
+        lambda: derive_for(_sink_graph(False), ADAM, Assumptions(desiderata=("nondegenerate",))))
+    assert not d.unsound
+    strict, = certificate.check([emitted])
+    assert strict.verdicts[Var("sigma", "sink")] == "certified"
+
+
+@pytest.mark.parametrize("layout", ["readout", "normalized", "single_writer"])
+def test_first_step_checks_a_zero_writers_proxy_against_the_trained_start(layout):
+    from tensor_engine import ADAM
+    from tensor_engine.model_zoo.models import readout_into_stack
+    from tensor_engine.objectives import CROSS_ENTROPY
+    from tensor_engine.step_constants import step_constants
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.torch_optim import DEFAULT_BETAS
+
+    if layout == "single_writer":
+        graph = Graph()
+        outer, inner = graph.dim("a", outer=1), graph.dim("b", inner=1)
+        h = graph.linear(graph.input("tokens", graph.dim("in")), outer, "embed")
+        m = graph.stream(graph.linear(h, inner, "merge"), "mid", depth=Mono.of(depth=1))
+        writer = "writer"
+        write = graph.linear(graph.norm(m, "norm", gain=False), inner, writer, zero_init=True)
+        m = graph.residual(m, write, "res", scale=None, free_axes=("depth",))
+        graph.loss(graph.linear(graph.norm(m, "final", gain=False), graph.dim("out"), "out"), CROSS_ENTROPY)
+    else:
+        graph = readout_into_stack(final_norm=layout == "normalized")
+        writer = "mid.down"
+    d = derive_for(graph, ADAM)
+    assert d.assumptions.grown_starts == ("mid",) and not d.unsound
+    shape = Shape({"a": 16, "b": 8, "f": 16, "in": 8, "out": 4},
+                  {"inner": 1., "outer": 1., "depth": 1.}, {"mid": 2})
+    model = GraphModel(graph, d, parameterize(d, ADAM), shape)
+    assert all(not torch.count_nonzero(model.params[model.key(writer, layer)]) for layer in (0, 1))
+    steps = step_constants(model, ADAM, batch=4, seq_len=2, betas=DEFAULT_BETAS)
+    assert {(writer, 0), (writer, 1), ("merge", 0)} <= steps.params.keys()
+    assert {name for name, _ in steps.params} == graph.params.keys()
