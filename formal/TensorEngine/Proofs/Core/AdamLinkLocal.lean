@@ -209,4 +209,44 @@ theorem Program.local (p : Program k f t) (he : Uses f ε) (τ : ℝ)
       simp [Fn.ofName,Fn.apply,Fn.partial,List.zipIdx]
       exact (by have ee := (X.reg ha).live w; rw [← ee])
 
+/-- Neither the grade nor the location of the bound leaf is a hypothesis.
+    Follow the references of any checked shifted inverse root. -/
+theorem Program.floor_source (p : Program k f t) {j a u v l : ℕ} {ls ds : List ℕ}
+    (hj : j < t.term.nodes.size) (hr : t.nd j = .co ls "rsqrt" [a])
+    (hs : t.nd a = .co ds "add" [u,v]) (hl : l ∈ [u,v]) (hn : t.nd l = .leaf []) :
+    (t.val l = .buffer ∧ f = .runtime) ∨
+      ∃ q, t.val l = .lit q ∧ ∀ ε, Uses f ε → (ofRat q : ℝ) = ε := by
+  have ha := (p.earlier j hj a (by simp [hr,Node.operands])).trans hj
+  have hlt := (p.earlier a ha l (by rw [hs]; exact hl)).trans ha
+  have tag : p.grade a = .raised := by
+    have H := Program.rule k f t j p hj
+    generalize t.nd j = n at H hr
+    generalize p.grade j = d at H
+    cases H <;> simp at hr
+    grind
+  have pair : plusType (p.grade u) (p.grade v) = .raised := by
+    have H := Program.rule k f t a p ha
+    generalize t.nd a = n at H hs
+    generalize e : p.grade a = d at H tag
+    cases H <;> simp at hs
+    grind
+  have ltg : p.grade l = .nn ∨ p.grade l = .floor := by
+    unfold plusType at pair
+    split at pair
+    · rename_i h
+      simp only [Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq] at h
+      simp only [List.mem_cons] at hl
+      grind
+    · split at pair <;> contradiction
+  have H := Program.rule k f t l p hlt
+  rw [hn] at H
+  generalize p.grade l = d at H ltg
+  cases H with
+  | factor => simp at ltg
+  | buffer hv h =>
+    exact Or.inl ⟨hv,by cases f <;> first | rfl | contradiction⟩
+  | literal hv =>
+    refine Or.inr ⟨_,hv,fun ε he => literal_floor he _ ?_⟩
+    exact ltg.resolve_left (by cases f <;> simp only [litType,beq_iff_eq] <;> split_ifs <;> simp)
+
 end TensorEngine.Core.AdamCompile.Link
