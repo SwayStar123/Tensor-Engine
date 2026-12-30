@@ -1026,3 +1026,35 @@ def test_marked_contrasts_need_a_common_product_witness(joined, other):
     else:
         with pytest.raises(DerivationError, match="copied reduction"):
             reading()
+
+
+@pytest.mark.parametrize("other", [1, 0], ids=["complementary", "same"])
+def test_marked_contrasts_need_a_common_contraction_witness(other):
+    from fractions import Fraction
+    from tensor_engine.exponents import ONE
+    from tensor_engine.primitives.mix import mix_values
+
+    x = torch.arange(30.).reshape(5, 3, 2, 1) / 16 - 1
+    a, b = (x - x[..., i:i + 1, :].expand_as(x).mean(-2, keepdim=True) for i in (0, other))
+    out = mix_values(a, b, 1, n_targets=1)
+    assert a.count_nonzero() and b.count_nonzero()
+    assert _head_live(out) == (other == 0)
+
+    g = Graph()
+    d, k, f = g.dim("d", base_size=2), g.dim("k", base_size=1), g.dim("f", base_size=1)
+    x = g.input("x", (d, f), encoding=DENSE)
+
+    def contrast(i, name):
+        selected = g.slice(x, (k, f), name + "pick", {0: (Fraction(i, 2), Fraction(i + 1, 2))})
+        copies = g.expand(selected, (d, f), name + "copies", new=())
+        m = g.feature_reduce(copies, d, (k, f), name + "mean", "mean", (2,), True)
+        neg = g.scale(m, ONE, name + "minus", base_factor=-1.)
+        return g.add(x, g.expand(neg, (d, f), name + "shift", new=()), name)
+
+    mix = g.mix(contrast(0, "a"), contrast(other, "b"), d, "mixed")
+    g.loss(g.linear(mix, g.dim("classes"), "head"), CROSS_ENTROPY)
+    if other == 0:
+        assert onset(g).update["head"] == 1
+    else:
+        with pytest.raises(DerivationError, match="copied reduction"):
+            onset(g)
