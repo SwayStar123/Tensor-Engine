@@ -223,7 +223,7 @@ theorem scalar_close_I :
     refine sum_congr rfl fun i _ => ?_
     rw [← congrFun (hrP n Ws) i]
   -- the column errors accumulate through the frozen prefix driver, the moments refresh by `hmom`
-  let XF := xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)
+  let XF : InMap := xM σ (phiFrozen mat tr σ (atS φ c₀) (atS ψ c₀) K) (atS ψ c₀)
   let d (k n : ℕ) (Ws : Idx M n → ℝ) (s : Fin k) :=
     ms fun i => gvarsT mat tr XF n k Ws i s - gvarsT mat tr (xS σ φ ψ c) n k Ws i s
   let D (k n : ℕ) (Ws : Idx M n → ℝ) := ∑ s, d k n Ws s

@@ -186,11 +186,12 @@ theorem block_master_stat_loc (hPL : BlockPL S) (hMF : BlockMomentFree S) (K N :
     exact h'
   set Γ : ℝ := blockLimit S K (fun r : Fin K → Fin D → ℝ => G (rowsFlat r))
   have h₀ : CvP (denseLaw S) (fun m W => (∑ j, Fh (joint μs (bvars S m W K j))) / m)
-      (blockLimit S K (fun r => Fh (joint μs r))) := block_master_free S hPL hMF K _ hfpl
+      (blockLimit S K (fun r => Fh (joint μs r))) :=
+    block_master_free S hPL hMF K (fun r => Fh (joint μs r)) hfpl
   have hD (j : ℕ) : CvP (denseLaw S) (fun m W => (∑ i, |L| * G (rowsFlat (bvars S m W K i)) / ((j : ℝ) + 1)) / m)
       (|L| * Γ / ((j : ℝ) + 1)) := by
     have hG : CvP (denseLaw S) (fun m W => (∑ i, G (rowsFlat (bvars S m W K i))) / m) Γ :=
-      block_master_free S hPL hMF K _ hGpl
+      block_master_free S hPL hMF K (fun r => G (rowsFlat r)) hGpl
     refine (((CvP.const (|L| / ((j : ℝ) + 1))).mul hG).congr fun m W => ?_).congr_lim (by ring)
     simp only [Finset.sum_div, Finset.mul_sum]
     exact Finset.sum_congr rfl fun i _ => by ring
