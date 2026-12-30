@@ -113,7 +113,7 @@ def inputs(op) -> tuple[term.Term, ...]:
     # A key slot is not evidence that two position selections have the same extent.
     keys = [tuple(k for k, axis in enumerate(term.placement(t) or ())
                   if isinstance(axis, term.Label) and axis.sort == term.KEY) for t in op.inputs]
-    if any(keys):
+    if any(keys) and any(t is not x for t in op.inputs):
         from .program import require
         port = term.Input(placed, 0)
         layouts = [t.physical_layout for t in op.inputs]

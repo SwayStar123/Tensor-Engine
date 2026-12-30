@@ -46,39 +46,30 @@ def test_pair_contraction_binds_only_shared_trailing_features():
         torch.testing.assert_close(torch.autograd.grad(result, xs, seed), torch.autograd.grad(reference, xs, seed))
 
 
-def test_singleton_key_sums_the_peer_extent_in_either_order():
-    import torch
-    from tensor_engine import Assumptions
-    from tensor_engine.primitives import of
-
+def test_singleton_key_cannot_borrow_the_full_pair_layout():
     g = Graph(seq=Mono.of(length=1))
-    d = g.dim("d", base_size=2)
-    xs = [g.input(n, d, encoding="dense") for n in "qk"]
+    h, d = g.dim("heads", base_size=2), g.dim("d", base_size=4)
+    xs = [g.input(n, (h, d), encoding="dense") for n in "qk"]
     key = t.Label("source", t.KEY)
-    q, k = (t.Input((t.B, axis, t.feature(d)), slot) for slot, axis in enumerate((t.P, key)))
-    scores = t.Defn(t.ein((t.B, t.P, key), q, k))
+    q, k = (t.Input((t.B, axis, *t.features((h, d))), slot) for slot, axis in enumerate((t.P, key)))
+    scores = t.Defn(t.ein((t.B, t.P, key, t.feature(h)), q, k))
     s = g.define(scores, xs, "s")
     r = g.define(scores, xs, "r")
-    sliced = g.slice(r, r.dims, "first", position_index=(2, slice(0, 1)))
-    first = g.act(sliced, "tanh", "mapped")
-    single = torch.ones(1, 3, 1, requires_grad=True)
-    data = {s: torch.zeros(1, 3, 3), first: single}
-    for i, operands in enumerate(((s, first), (first, s))):
-        op = g.add(*operands, f"broadcast{i}").producer
-        result = of(op).run(op, [data[x] for x in operands], None, None)
-        torch.testing.assert_close(torch.autograd.grad(result.sum(), single)[0], 3 * single)
-        gradients = of(op).backward(op, [Mono(), Mono()], Mono(), None, Mono(), Assumptions())
-        assert gradients == [g.counts.seq if x is first else Mono() for x in operands]
-    last = g.slice(r, r.dims, "last", position_index=(2, slice(-1, None)))
-    mapped = g.act(last, "tanh", "mapped_last")
-    for i, operands in enumerate(((s, mapped), (mapped, s))):
-        with pytest.raises(DerivationError, match="singleton key broadcast"):
-            g.add(*operands, f"unproved{i}")
     weights = t.Input(scores.out.labels, 0)
     total = t.Defn(t.ein(q.labels, weights, k))
-    with pytest.raises(DerivationError, match="verified sequence position"):
-        g.define(total, [first, xs[1]], "incomplete")
-    assert g.define(total, [s, xs[1]], "full").dims == (d,)
+    for j, cut in enumerate((slice(0, 1), slice(-1, None))):
+        sliced = g.slice(r, r.dims, f"slice{j}", position_index=(2, cut))
+        mapped = g.act(sliced, "tanh", f"mapped{j}")
+        for i, operands in enumerate(((s, mapped), (mapped, s))):
+            with pytest.raises(DerivationError, match="matching physical pair axes"):
+                g.add(*operands, f"unproved{j}_{i}")
+        with pytest.raises(DerivationError, match="verified sequence position"):
+            g.define(total, [mapped, xs[1]], "incomplete")
+        with pytest.raises(ValueError, match="no verified physical layout"):
+            g.feature_reduce(sliced, h, (), "reduce", "sum", (3,), False)
+    all_keys = g.slice(s, s.dims, "all_keys", position_index=(2, slice(None)))
+    with pytest.raises(ValueError, match="without a verified physical layout"):
+        g.scan(all_keys, "prefix", "sum", 2)
 
 
 def test_pair_sum_refuses_sparse_value_coefficients_and_needs_core(monkeypatch):

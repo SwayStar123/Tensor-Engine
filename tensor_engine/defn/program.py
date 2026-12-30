@@ -66,6 +66,7 @@ class Reading:
         values = {}
         resources = set()
         sequence_sources = set()
+        local_layouts = {}
         number = 0
 
         def layout(axes, dims):
@@ -75,7 +76,7 @@ class Reading:
             # Reject lookup ancestry before emitting a consumer. No wrapper proves support restoration.
             from .. import core
             from ..param_geometry import is_lookup_input
-            require(core.available() and x.physical_layout == layout(axes, x.dims),
+            require(core.available() and local_layouts.get(x, x.physical_layout) == layout(axes, x.dims),
                     node, "a verified sequence position for this contraction")
             pending = [x]
             while pending:
@@ -154,10 +155,13 @@ class Reading:
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
             if cell.sequences:
                 from .layout import result_placement
-                # Every retained position is one of the checked full sequence axes.
+                # Retained positions have checked extents here, not a new layout contract for arbitrary graph readers.
                 kept = [l for l in actual.labels if l.sort in (term.POSITION, term.KEY)]
-                y.layout = layout(kept, y.dims)
+                local_layouts[y] = layout(kept, y.dims)
                 y.placement = result_placement(op, definition, bind_keys=True)
+            elif any(x in local_layouts for x in xs):
+                from .layout import output_layout
+                local_layouts[y] = output_layout(op, definition, [local_layouts.get(x, x.physical_layout) for x in xs])
             values[cell] = y
             return y
 
