@@ -29,7 +29,9 @@ def transfer(x):
     divisor = r.If(bound, r.ONE_, x.value)
     value = r.Do(r.Regime(x.value.index, "input", False, divisor=True), r.If(bound, x.value, r.ONE_))
     change = r.If(r.Absent(x.change), r.NOTHING, r.Saturate(r.Sub(x.change, divisor), r.ONE_))
-    return Transfer(value, change, lambda g: x.pull(r.Sub(g, divisor)), (NONZERO_NORM_ROWS, HOMOGENEOUS_ROW_MOMENTS))
+    law = NONZERO_NORM_ROWS, HOMOGENEOUS_ROW_MOMENTS
+    return Transfer(r.Under(law, value, attained=True), r.Under(law, change, attained=False),
+                    lambda g: x.pull(r.Under(law, r.Sub(g, divisor), attained=True)), law)
 
 
 def _wire(op, out, nodes):
@@ -70,7 +72,17 @@ def cuts(out):
         return {}
     x, program = wire
     _, *sites = core.ask("degree.cuts " + program).split()
-    return {nodes[int(i)]: x for i in sites}
+    found = {nodes[int(i)]: x for i in sites}
+    if len(found) > 1:
+        # A local rule would re-embed the whole shared prefix in each kernel.
+        owners = {node: node for node in found}
+        for node in reversed(nodes):
+            if node in owners:
+                for a in node.operands:
+                    if not isinstance(a, (term.Input, term.Const)):
+                        require(owners.setdefault(a, owners[node]) is owners[node], out,
+                                "a shared statistic binding across row cuts")
+    return found
 
 
 @dataclass(frozen=True)
@@ -162,16 +174,16 @@ def at(rule, op):
 
 
 def certified(op, out):
-    if core.available() and op.param is None and len(op.inputs) == 1 and isinstance(out, term.Co):
-        return _certified(op, out)
+    from .normalise import parts
+    if (core.available() and op.param is None and len(op.inputs) == 1 and isinstance(out, term.Co)
+            and not parts(out)):
+        return _profile(op, out)
 
 
 @dependent
-def _certified(op, out):
+def _profile(op, out):
     """One labelled slot; all powers representable in every execution precision."""
-    from .normalise import fixed_entries, parts
-    if parts(out):
-        return None  # The projection's stronger law has its own floor and pullback premises.
+    from .normalise import fixed_entries
     nodes = term.walk(out)
     wire = _wire(op, out, nodes)
     if wire is None:
@@ -209,16 +221,38 @@ def _certified(op, out):
         return Ratio(x, stat, p, eps or None)
 
 
+def equivalent(op, actual, local):
+    """After port and label correspondence: the same proved real map on every row."""
+    if op.param is None and len(op.inputs) == 1 and core.available():
+        left = _profile(op, actual)
+        right = _profile(op, local) if left else None
+        return right is not None and (left.power, left.eps) == (right.power, right.eps)
+    return False
+
+
 def reading(out, original, operand):
+    from . import normalise
     from .rules import summary
+
+    source = operand.source
+    port = replace(source, index=0)
+    local = _local(original, {source: port}, {(source.index, source.labels, source.one_hot): port})
+    require(local is not None, out, "the same input on every edge of the moment")
+    # Propose the stronger projection whenever the certified moment is quadratic.
+    # Correspondence checks both full profiles, including layout, before binding.
+    wire = _wire(None, local, term.walk(local))
+    require(wire is not None, local, "a complete local row")
+    reply = core.ask("degree.row " + wire[1])
+    if reply != "_":
+        _, p, num, den = (int(s, 0) for s in reply.split())
+        if p == 2:
+            eps = Fraction(num, den)
+            require(not eps or fixed_scalar(eps) and float(eps) == eps, out, "an exactly representable floor")
+            return Reading(out, (operand,), lambda g, name, factor, x: g.norm(x, name, gain=False, eps=float(eps)),
+                           summary(normalise.normalise, 1))
 
     def build(g, name, factor, x):
         from ..primitives import moment_ratio
-        require(core.available(), out, core.UNAVAILABLE.name + ": cannot certify a row moment")
-        source = operand.source
-        port = replace(source, index=0)
-        local = _local(original, {source: port}, {(source.index, source.labels, source.one_hot): port})
-        require(local is not None, out, "the same input on every edge of the moment")
         return moment_ratio.build(g, x, name, local)
 
     def domain(op):

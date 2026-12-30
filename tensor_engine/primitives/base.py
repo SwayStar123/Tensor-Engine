@@ -2471,7 +2471,7 @@ class Base(NamedTuple):
     them keeps all but one entry's share of the moment. ``mean_over``: dims over which the entries' mean has an RMS
     bounded like the value too (exact copies along them, and stream updates that keep that mean's moment,
     `defn.retention`)."""
-    value: float
+    value: float | Fraction
     side: str
     lower: float | None = None
     centred: frozenset = frozenset()
@@ -2545,7 +2545,17 @@ def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
 
             def value(bases):
                 found = rule.base_value(op, bases, graph)
-                return None if found is None else found.scaled(abs(op.attrs.get("base_factor", 1.0)))
+                if found is None:
+                    return None
+                factor = abs(op.attrs.get("base_factor", 1.0))
+                if factor == 1:
+                    return found
+                # Preserve the product of declared binary literals. A rounded
+                # intermediate can switch the branch of a later divisor.
+                result = found.scaled(factor)
+                if math.isfinite(factor) and math.isfinite(result.value):
+                    result = result._replace(value=Fraction(found.value) * Fraction(factor))
+                return result
             found = value([plain[x] for x in op.inputs])
             plain[pending.pop()] = None if found is None or found.side == PREMISED else found
             reading = None if found is None else found.premised()

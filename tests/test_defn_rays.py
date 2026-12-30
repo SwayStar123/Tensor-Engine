@@ -257,10 +257,15 @@ def test_rms_comparison_is_exact_across_a_rounded_square():
         expected = values / (values.square().mean(-1, True) + eps).sqrt()
         torch.testing.assert_close(actual, expected)
         torch.testing.assert_close(torch.autograd.grad(actual.sum(), values), torch.autograd.grad(expected.sum(), values))
-        g.loss(g.linear(y, g.dim("out", base_size=4), "head"), CROSS_ENTROPY)
+        # A later floor needs the quadratic output bound, not just the first ratio's exponent.
+        hidden = g.gain(g.linear(y, scaled.dims, "next"), "later", ())
+        final = g.norm(hidden, "second", gain=False, eps=2.)
+        assert floor_bound(final.producer)
+        g.loss(g.linear(final, g.dim("out", base_size=4), "head"), CROSS_ENTROPY)
         d = derive_for(g, ADAM)
         rules = parameterize(d, ADAM)
         assert not d.unsound and not d.issues and NORM_EPS_NEGLIGIBLE in d.unstepped["gain"]
+        assert "later" in d.stepped and rules["later"].lr is not None
         return d.forward[y.name], {k: tuple(getattr(r, f) for f in PRODUCT_COEFFICIENTS) for k, r in rules.items()}
 
     reference = solve(None)
@@ -268,13 +273,40 @@ def test_rms_comparison_is_exact_across_a_rounded_square():
         assert solve(form) == reference
 
 
-def test_reading_back_the_unit_statistic_has_no_transverse_gradient():
+def test_composed_literal_product_keeps_its_side_of_the_floor():
+    from fractions import Fraction
+    from tensor_engine import Mono
+    from tensor_engine.primitives.base import declared_base, floor_bound
+
+    g, source, _ = _problem()
+    h = g.scale(g.scale(source, Mono(), "first", base_factor=1.1), Mono(), "second", base_factor=2.7)
+    gain = g.gain(h, "gain", ())
+    assert declared_base(gain).value == Fraction(1.1) * Fraction(2.7)
+    y = g.norm(gain, "probe", gain=False, eps=8.820900000000004)
+    assert floor_bound(y.producer)
+    _coefficients(g, y)
+
+
+def test_overlapping_cuts_require_shared_statistic_storage():
     g, source, x = _problem()
     m = red("mean", x.labels[2:], co("abs", x))
-    y = g.define(t.Defn(co("div", x, m)), (source,), "ratio")
+    ratios = [co("div", x, co("add", m, c(e))) for e in (.25, .5)]
+    with pytest.raises(DerivationError, match="shared statistic binding"):
+        g.define(t.Defn(co("add", *ratios)), (source,), "overlap")
+
+
+@pytest.mark.parametrize("eps", [0., 2.])
+def test_reading_back_the_unit_statistic_has_no_transverse_gradient(eps):
+    g, source, x = _problem()
+    m = red("mean", x.labels[2:], co("abs", x))
+    y = g.define(t.Defn(co("div", x, co("add", m, c(eps)) if eps else m)), (source,), "ratio")
     g.loss(g.feature_reduce(g.act(y, "abs"), y.dims, (), "stat", "mean", (-1,), False))
-    with pytest.raises(DerivationError, match="transverse cotangent"):
-        derive_for(g, ADAM)
+    if eps:
+        # m/(m+eps) has a surviving radial derivative, eps/(m+eps)^2.
+        assert "lift" in derive_for(g, ADAM).stepped
+    else:
+        with pytest.raises(DerivationError, match="transverse cotangent"):
+            derive_for(g, ADAM)
 
 
 def test_ratio_refuses_a_copied_scalar():

@@ -1541,9 +1541,10 @@ HOMOGENEOUS_ROW_MOMENTS = Stated(
     "For m = mean |x|^p: at init and in training each row's RMS and m^(1/p) are comparable to "
     "its nonzero input scale s, with mean |x|^(2p-2) = O(s^(2p-2)); finite changes have comparable Lp "
     "and RMS. These bounds (including inverse moments) hold jointly with the changes and cotangents "
-    "weighting rows, on the stated side of the floor. A live cotangent keeps a nonvanishing share "
-    "outside the span of the divisor gradient; changes read as attained stay separated from radial "
-    "cancellation. All forward and adjoint intermediates stay finite and rounding preserves these "
+    "weighting rows. On signal reads a live cotangent keeps a nonvanishing share outside the span "
+    "of the divisor gradient; changes read as attained stay separated from radial cancellation. "
+    "On floor-bound reads eps/(m+eps) is bounded below, retaining even the radial derivative. "
+    "All forward and adjoint intermediates stay finite and rounding preserves these "
     "comparisons. RMS prediction alone replaces m by its Gaussian expectation; no unit RMS is implied.")
 
 

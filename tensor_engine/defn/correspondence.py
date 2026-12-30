@@ -152,7 +152,8 @@ def agrees(cell, actual, op):
         actual = _local(actual, {x: term.Const((), op.attrs["base_factor"]) if isinstance(x, term.Fac) else x
                                  for x in term.walk(actual)
                                  if isinstance(x, (term.Input, term.Fac))})
-    return _verified(op, actual, local, labels)
+    from . import moment
+    return _verified(op, actual, local, labels) or moment.equivalent(op, actual, local)
 
 
 def _checked_unscaled(actual, op):
