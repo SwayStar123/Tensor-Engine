@@ -579,18 +579,29 @@ class Reshape(Gather, Primitive):
                     and isinstance(position_index[0], int)):
                 raise ValueError(f"{name}: position_index must be (axis, index), got {position_index!r}")
             index = position_index[1]
-            if index is not None and not isinstance(index, slice):
+            if isinstance(index, Integral) and not isinstance(index, (bool, np.bool_)):
+                index = int(index)  # a scalar pick, even for an unsigned byte
+            elif isinstance(index, slice):
+                # Only a full reversal has a supported negative-stride position map.
+                if index.step is not None and index.step < 0 and index != slice(None, None, -1):
+                    raise ValueError(f"{name}: negative stride requires a full position reversal [::-1]")
+            elif index is not None:
                 array = np.asarray(index)
                 seq = isinstance(index, (list, tuple))
                 if array.dtype in (bool, np.uint8) or seq and any(isinstance(k, (bool, np.bool_)) for k in index):
                     raise ValueError(f"{name}: a boolean or byte position index; a mask enters as the table of the "
                                      "positions it keeps, checked against the axis extent (`frontend._mask_positions`)")
-                if not isinstance(index, Integral):
-                    # Validate typed vectors before tolist() can lose rank or dtype.
-                    valid = term.index_vector(index) if seq else array.dtype in (np.int32, np.int64)
-                    if array.ndim != 1 or not valid:
-                        raise ValueError(f"{name}: gather needs a one-dimensional integer table")
-                    index = index[:] if seq else array.tolist()
+                # Validate before tolist() can lose rank or dtype. NumPy integer
+                # arrays are position lists; tensor indices require int32 or int64.
+                if seq:
+                    valid = term.index_vector(index)
+                elif isinstance(index, np.ndarray):
+                    valid = np.issubdtype(array.dtype, np.integer)
+                else:
+                    valid = array.dtype in (np.int32, np.int64)
+                if array.ndim != 1 or not valid:
+                    raise ValueError(f"{name}: gather needs a one-dimensional integer table")
+                index = index[:] if seq else array.tolist()
             attrs["position_index"] = position_index[0], index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
