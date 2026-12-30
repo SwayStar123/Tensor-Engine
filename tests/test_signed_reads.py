@@ -41,6 +41,8 @@ def example(read, rows=False, project=lambda a: a):
 
     m = Module(8)
     out = m(*inputs(m))
+    if isinstance(out, tuple):
+        out = out[0]
     grad, = torch.autograd.grad(out, m.W.weight, cotangent(out))
     graph = trace(Module, inputs, (8, 16), dict(x="BHF" if rows else "BF", y="BHWF"), objective=MSE).graph
     return graph, grad
@@ -49,6 +51,7 @@ def example(read, rows=False, project=lambda a: a):
 @pytest.mark.parametrize("read", [
     antisymmetric, matrix, lambda z: z.transpose(1, 2) - z, lambda z: torch.sub(z, z.transpose(1, 2)),
     lambda z: z + (-1) * z.permute(0, 2, 1, 3), lambda z: z - z.flip(1),
+    lambda z: (antisymmetric(z), -z), lambda z: (antisymmetric(z), torch.sigmoid(z)),
 ])
 def test_cancelled_broadcast_gets_no_gradient_or_step(read):
     graph, grad = example(read)
@@ -327,6 +330,12 @@ def test_shared_storage_total_is_not_an_individual_zero(factor, shifted, monkeyp
             with pytest.warns(CoreUnavailableWarning):
                 fallback = derive_for(g, ADAM)
             assert core.UNAVAILABLE in fallback.stated and "b" not in fallback.unstepped
+        # An unrelated repeated block does not change the bias's storage binding.
+        from tensor_engine.onset import untrained
+        feature = g.dim("extra", base_size=4)
+        stream = g.stream(g.input("extra_x", feature, encoding="dense"), "stream", Mono.of(depth=1))
+        g.loss(g.residual(stream, g.act(stream, "tanh"), "residual"), MSE)
+        assert "b" in untrained(g)
         # A detached occurrence does not have the same pullback as its live peer.
         next(op for op in g.ops if op.param is g.params["b"]).attrs["parameter_detached"] = True
         assert not invariances(g).null["b"]
@@ -435,7 +444,7 @@ def test_cancelled_zero_bias_chain_is_bypassed_as_a_whole():
     g.return_inputs.append(z)
     flipped = g.spatial_transform(z, "reverse", ("roll", (None,), (1,)), input_shape=x.layout)
     g.loss(g.add(z, g.scale(flipped, Mono(), base_factor=-1), "delta"), MSE)
-    stepped, _, reasons = solve.unstepped_graph(g)
+    stepped, _, reasons = solve.unstepped_graph(g, None)
     assert set(reasons) == set(g.params) and not stepped.params
     assert stepped.return_inputs == [stepped.tensors["x"]]
     assert stepped.tensors["reverse"].producer.inputs == (stepped.tensors["x"],)
@@ -454,3 +463,31 @@ def test_integer_coefficients_agree_in_both_directions():
     g.loss(residual, MSE)
     assert list(affine_lineage.terms(residual, lambda _: False).values()) == [1]
     assert x not in cancelled(g).tensors
+
+
+def test_a_movements_declared_frame_cannot_override_the_actual_roll_period():
+    from tensor_engine import Graph
+    from tensor_engine.defn.signed_reads import cancelled
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    d, other = g.dim("d", base_size=4), g.dim("other", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 4, d)
+    moved = g.spatial_transform(x, "moved", ("roll", (3,), (1,)), input_shape=("batch", other, d))
+    g.loss(g.add(x, g.scale(moved, Mono(), base_factor=-1)), MSE)
+    a = torch.ones(1, 4, 4, requires_grad=True)
+    b = of(moved.producer).run(moved.producer, [a], None, None)
+    grad, = torch.autograd.grad(a - b, a, cotangent(a))
+    assert grad.any() and x not in cancelled(g).tensors
+
+
+def test_without_core_a_dominance_candidate_keeps_the_premise(monkeypatch):
+    from tensor_engine import CoreUnavailableWarning, rule_memo
+    from tests.test_bound_types import _summed
+
+    monkeypatch.setattr(core, "_LIB", None)
+    with rule_memo.scope(fresh=True), pytest.warns(CoreUnavailableWarning):
+        d = derive_for(_summed("relu"), ADAM)
+    assert core.UNAVAILABLE in d.stated
+    assert any(s.name == "consumer-sum noncancellation" and "W" in s.at for s in d.param_stated["W"])

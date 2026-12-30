@@ -42,6 +42,20 @@ def _line(out, terms):
     return action(out)[0]
 
 
+def _period(op, operand, axis):
+    """Only an established tensor frame can license a period, not a use's own input_shape."""
+    if type(operand) is not term.Input or axis.dim is None or axis.extent != "infer":
+        return 0
+    x = op.inputs[operand.index]
+    layout = term.placement(x)
+    if layout is None or len(layout) != len(operand.labels) or axis not in operand.labels:
+        return 0
+    slot = operand.labels.index(axis)
+    if layout[slot] != axis.dim or axis.dim not in x.dims:
+        return 0
+    return axis.dim.extent or 0
+
+
 def _instruction(op, definition, ids, t, i):
     if type(t) is term.Co:
         # A registered activation may shadow a scalar instruction.
@@ -64,9 +78,8 @@ def _instruction(op, definition, ids, t, i):
         if type(ix) is term.Drop:
             return f"drop {ids[ix.axis]}"
         if type(ix) is term.Mod and ix.extent is None and type(ix.shift) is int:
-            lab = ix.axis
-            period = lab.dim.extent if lab.dim is not None and lab.extent == "infer" else None
-            return f"roll {ids[lab]} {ids[ix.out]} {period or 0} {core._integer(ix.shift)}"
+            period = _period(op, t.args[i], ix.axis)
+            return f"roll {ids[ix.axis]} {ids[ix.out]} {period} {core._integer(ix.shift)}"
         if type(ix) in (term.Mod, term.Gat):
             data = "0"
             if type(ix) is term.Gat and isinstance(ix.ids, slice):
@@ -83,14 +96,38 @@ class Cancelled(NamedTuple):
     shared: frozenset  # zero at shared storage, not necessarily at each use
 
 
+def _boundaries(graph):
+    """Seed losses and the implicit next-layer reads of each reached block, never a diagnostic return."""
+    from ..roles import blocks
+    inside = defaultdict(list)
+    for block in blocks(graph).values():
+        for op in block.ops:
+            inside[op].append(block)
+    roots = set(graph.loss_inputs)
+    if inside:
+        pending, seen, seeded = list(roots), set(), set()
+        while pending:
+            op = pending.pop().producer
+            if op is None or op in seen:
+                continue
+            seen.add(op)
+            pending.extend(op.inputs)
+            for block in inside.get(op, ()):
+                if block.stream not in seeded:
+                    seeded.add(block.stream)
+                    for update in block.updates:
+                        roots.add(update.output)
+                        pending.append(update.output)
+    return roots, inside
+
+
 def _query(graph, cut):
     from ..primitives import of
 
     nodes, slots, ranks = [], {}, {}
     uses, params = defaultdict(list), defaultdict(list)
     storage = defaultdict(list)
-    # A representative layer is not a storage identity across executions.
-    folded = any(op.stream_role is not None for op in graph.ops)
+    roots, inside = _boundaries(graph)
     dim_ids = {None: 0}
 
     def dims(values):
@@ -113,10 +150,12 @@ def _query(graph, cut):
         nodes.append(" ".join((str(len(edges)), *edges)) if edges and None not in edges else "0")
         return j
 
-    for t in graph.loss_inputs:
+    for t in roots:
         uses[t].append(None)
     for op in reversed(graph.ops):
         y = op.output
+        if y not in uses:
+            continue  # absent from the loss DAG, not an arbitrary seed
         primitive = of(op)
         shared = op.param is not None and op.param.tied
         if shared:
@@ -155,7 +194,7 @@ def _query(graph, cut):
                     from .structure import parameter
                     # The fan labels are exactly those read by Primitive.base_gain.
                     fan = parameter(out).labels("in") if leaves == 1 else ()
-                    facts = (folded, op.attrs.get("parameter_detached"), op.attrs.get("parameter_map") is not None,
+                    facts = (op in inside, op.attrs.get("parameter_detached"), op.attrs.get("parameter_map") is not None,
                              op.attrs.get("raw_parameter_view"), t.differential is not None)
                     binding = (dims(op.param.shape), dims(l.dim for l in t.labels), dims(l.dim for l in fan),
                                str(leaves), *(str(int(bool(f))) for f in facts))
@@ -173,7 +212,7 @@ def _query(graph, cut):
             if i not in linked:
                 uses[x].append(None)
     for t in graph.tensors.values():
-        if t.producer is None:
+        if t.producer is None and t in uses:
             slots[t] = put(uses[t])
     owners = {name: put(edges) for name, edges in storage.items() if len(edges) > 1}
     reply = core.ask(" ".join(("reads.signed", str(len(nodes)), *nodes)))

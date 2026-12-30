@@ -74,7 +74,7 @@ import numpy as np
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
                index_maps, kernel_regularity, measurable, parts, provenance,
                primitives, rule_memo, rules)
-from .core import UNAVAILABLE, available as core_available, sign_of_product
+from .core import UNAVAILABLE, available as core_available, consumer_dominates, sign_of_product
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
@@ -5060,9 +5060,10 @@ def _state_consumer_sums(d: Derivation) -> None:
         for i, (_, v, lo) in enumerate(parts):
             if candidate is None or not _strictly_below(v, parts[candidate][2]):
                 candidate = i if lo is not None else None
-        if candidate is not None and all(j == candidate or _strictly_below(v, parts[candidate][2])
-                                         for j, (_, v, _) in enumerate(parts)):
-            return "dominance"
+        if candidate is not None:
+            others = [v for j, (_, v, _) in enumerate(parts) if j != candidate]
+            if consumer_dominates(parts[candidate][2], others):
+                return "dominance"
         if not init:
             return None
         fresh = [op.param.name for op, _, _ in parts

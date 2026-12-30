@@ -6,6 +6,7 @@ import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Consumer
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.Fold
@@ -55,6 +56,7 @@ import TensorEngine.Proofs.Core.Witness
 
 namespace TensorEngine.Core
 
+#print axioms Consumer.dominates_sound
 #print axioms SignedReads.cancelled_sound
 #print axioms SignedReads.Binding.direct_sound
 #print axioms Projection.place_sound
