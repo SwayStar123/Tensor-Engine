@@ -652,3 +652,15 @@ def test_composed_tables_can_restore_a_cancelled_bias(parallel):
     g.loss(g.define(_row(x, (t.P, x.labels[-1])), (y,), "composed"))
     with pytest.raises(DerivationError, match="joint broadcast incidence"):
         gradient_free(g)
+
+
+def test_a_nonlinear_learned_function_of_flat_weights_can_be_a_shared_shift():
+    from tensor_engine.onset import gradient_free
+    g = Graph()
+    a = g.input("x", (g.dim("one", base_size=1), g.dim("d", base_size=3)), encoding="dense")
+    x = t.Input((t.B, t.P, *t.features(a.dims)), 0)
+    fixed = g.define(_row(x, (x.labels[2],)), (a,), "fixed")
+    branch = g.act(g.bias(fixed, "bias", a.dims[-1:]), "tanh", "shift")
+    g.loss(g.define(_row(x, (t.P,)), (g.add(a, branch),), "prob"))
+    with pytest.raises(DerivationError, match="learned map of flat weights"):
+        gradient_free(g)
