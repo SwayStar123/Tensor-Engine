@@ -403,7 +403,7 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
     """The warm map must cover the independent oracle's changed branch, even on a nested hit."""
     import tempfile
     from pathlib import Path
-    from tests.plants.map_changes import CROSS, LOCAL
+    from tests.plants.map_changes import CROSS, LOCAL, SAME
 
     suite = tmp_path / "suite"
     suite.mkdir()
@@ -445,17 +445,18 @@ def test_changed_inputs_reach_every_derivation_consumer(tmp_path):
         (root / "entries/node").mkdir()
         results = []
         for phase in ("warm", "off"):
-            for name in ("raw", "data", "same"):
+            for name in ("raw", "data", *SAME):
                 (root / name).write_text("a")
             files = [unit(case, f"consume({case!r}, monkeypatch)") for case in CROSS]
             for case in LOCAL:
                 if phase == "warm":
                     files.append(unit(f"fill_{case}", f"prepare({case!r}, monkeypatch)"))
                 files.append(unit(case, f"consume({case!r}, monkeypatch)"))
-            results.append(run(phase, [*files, unit("same", "same_bucket()")]))
+            files.extend(unit(case, f"same_bucket({case!r})") for case in SAME)
+            results.append(run(phase, files))
         warm, off = results
         missing = {}
-        for case in (*CROSS, *LOCAL, "same"):
+        for case in (*CROSS, *LOCAL, *SAME):
             name = f"test_{case}.py"
             assert "AGENTS.md" in off[name] and "*" not in off[name]
             needed = {p for p in off[name] if p.startswith(root.name + "/") or p == "AGENTS.md"}

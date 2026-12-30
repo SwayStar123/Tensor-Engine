@@ -8,14 +8,20 @@ from pathlib import Path
 from tensor_engine import ADAM, Graph
 from tensor_engine.model_zoo.models import mlp
 from tests import derive_cache, disk_cache, read_stamp
-from tests.plants.map_mode import read, threaded
+from tests.plants.map_mode import File, read, threaded
 
 PLANTS = {}
 CROSS = ("hidden", "discovery", "entry_type")
-LOCAL = ("bytes", "memo", "cwd")
+LOCAL = ("bytes", "memo", "cwd", "absolute")
+SAME = ("same", "restore", "property")
 # Distinct wrappers: one stale history must not make a different fault pass.
-relative = functools.cache(read)
-within = functools.cache(read)
+@functools.cache
+def absolute(path):
+    return read(path.absolute())
+
+
+directories = {"cwd": functools.cache(read), "absolute": absolute}
+within = {case: functools.cache(read) for case in SAME}
 
 
 def configure():
@@ -41,10 +47,10 @@ def changed(case, root):
             return any(entry.is_dir() for entry in entries)
     if case == "bytes":
         return read(root / "raw") == "b"
-    reader = relative if case == "cwd" else threaded
+    reader = directories.get(case, threaded)
     if os.environ["PHASE"] == "off":
         reader = read
-    return reader(Path("data") if case == "cwd" else root / "data") == "b"
+    return reader(Path("data") if case in directories else root / "data") == "b"
 
 
 class Probe(Graph):
@@ -72,16 +78,16 @@ def prime(monkeypatch):
 
 def prepare(case, monkeypatch):
     root = Path(os.environ["INPUT"])
-    if case == "cwd":
+    if case in directories:
         monkeypatch.chdir(root / "a")
-        assert relative(Path("data")) == "a"
+        assert directories[case](Path("data")) == "a"
     else:
         derive(case)
 
 
 def consume(case, monkeypatch):
     root = Path(os.environ["INPUT"])
-    if case == "cwd":
+    if case in directories:
         monkeypatch.chdir(root / "b")
     elif case == "bytes":
         path = root / "raw"
@@ -94,13 +100,22 @@ def consume(case, monkeypatch):
     derive(case)
 
 
-def same_bucket():
-    path = Path(os.environ["INPUT"]) / "same"
-    reader = read if os.environ["PHASE"] == "off" else within
+def same_bucket(case):
+    path = Path(os.environ["INPUT"]) / case
+    if os.environ["PHASE"] == "off":
+        reader = read
+    elif case == "property":
+        owner = File(path)
+        def reader(path):
+            return owner.text
+    else:
+        reader = within[case]
     assert reader(path) == "a"
     path.write_text("b")
     if reader(path) == "b":
         assert (read_stamp.REPO / "AGENTS.md").read_bytes()
+    if case == "restore":
+        path.write_text("a")
 
 
 def late():
