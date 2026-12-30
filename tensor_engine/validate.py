@@ -3492,10 +3492,17 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     unverified = _unverified_rows(d, unverified)
     unchecked = {}
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
-    # step one's change rows lacking every own step at some block, where zero-gradient rows take no step (no decay
-    # here, no whole-matrix manifold); each row slice they rest on is checked to cancel there (``residues``)
-    changed_null, rests = (null_changes(d.graph, lambda p: p not in d.params or optimizer.manifold_for(
-        d.params[p].param, d.params[p].geometry) is None, zero_init_params(d)) if steps == 1 else ({}, {}))
+    # When the descriptor fixes decay motion, both the measured step and every class probe must respect it.
+    # Otherwise compare the usual two endpoints, zero and DECAY_PROBE, for that class alone.
+    fixed_decay = {name: DECAY_PROBE if motion else None for name, r in d.params.items()
+                   if name in uses and (motion := optimizer.decoupled_decay_for(r.param, r.geometry)) is not None}
+    base_decay = {name: fixed_decay.get(name) for name in rules}
+    probe_decay = {name: fixed_decay.get(name, DECAY_PROBE) for name in rules}
+    # Step one's change rows lacking every own step at some block: a null slice needs zero-gradient rows to
+    # take no step (no decay, no whole-matrix manifold). Each row slice is checked to cancel there (residues).
+    changed_null, rests = (null_changes(d.graph, lambda p: p not in d.params or (
+        not base_decay.get(p) and optimizer.manifold_for(d.params[p].param, d.params[p].geometry) is None),
+        zero_init_params(d)) if steps == 1 else ({}, {}))
     changed_null = _without_slices(changed_null, rests, frozenset(
         key[1] for key in changed_null if key[0] == "grad" and (key[1] not in positions or key in traced.unobservable)),
         "a row slice it rests on is not recorded", unchecked)
@@ -3557,7 +3564,8 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                     moving = (_open_at_base(opened, finite_width.moving(d, axis, branched, (min(ratios), max(ratios))),
                                             pasts, d, axis) if steps == 1 else joint)
                     groups = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
-                                                 base_betas=base_betas, reference=traced.bases, moving=moving)
+                                                 base_betas=base_betas, base_weight_decay=base_decay,
+                                                 reference=traced.bases, moving=moving)
                     opt = EngineOptimizer(groups, record_damping=True)
                     damped = []
                     held_fixed = {name: p.detach().clone() for name, p in model.named_parameters()
@@ -3621,9 +3629,11 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                             for name, found in (found_signal or {}).items():
                                 signal.setdefault(ratio, {})[name] = tuple(map(max, signal.get(ratio, {}).get(
                                     name, (0.0, 0.0)), found))      # residue at every seed
-                            decayed = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
-                                                          base_betas=base_betas, base_weight_decay=DECAY_PROBE,
-                                                          reference=traced.bases, moving=moving)
+                            decayed = None
+                            if uses.keys() - fixed_decay.keys():
+                                decayed = traced.param_groups(model, rules, scale, base_lr, eps, optimizer=optimizer,
+                                                              base_betas=base_betas, base_weight_decay=probe_decay,
+                                                              reference=traced.bases, moving=moving)
 
                             def probe() -> tuple:    # every probe pass on one path: the measured passes', eval mode
                                 held.rewind()
@@ -3639,7 +3649,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
 
                             engine = {id(p): traced.engine_name(name) for name, p in model.named_parameters()}
                             changes, skipped, probed = _class_changes(model, engine, rules, groups, decayed, probe,
-                                                                      uses, d.graph)
+                                                                      uses, d.graph, fixed_decay=fixed_decay)
                             for key, found in probed.items():
                                 class_off.setdefault(key, set()).update(found)
                             unchecked.update(skipped)
@@ -3979,7 +3989,7 @@ def _class_uses(d: Derivation, rules) -> dict[str, list[str]]:
 
 
 def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, probe: Callable,
-                   uses, graph) -> tuple[dict, dict, dict]:
+                   uses, graph, *, fixed_decay=()) -> tuple[dict, dict, dict]:
     """Per stepped parameter class (``engine``: its name by torch parameter id), from its first step alone, the
     gradients held: the RMS change of its use outputs ("own", ``uses``: by class) and of the loss inputs ("step"), and
     the loss inputs' part its weight decay makes ("decay": the step with ``decayed``'s decay less the one without; None:
@@ -3987,7 +3997,7 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
     ``graph`` read off their branch at its probe's endpoints (`_evidence`: the step alone, and for "decay" also the
     decayed step). ``probe``: (loss values, None where the step is not read, {use output: values}, its recorded
     tensors) of one pass; every reading takes the same path, from the same buffers and random state. ``groups``: one
-    per torch parameter."""
+    per torch parameter. Classes in ``fixed_decay`` cannot run the two-endpoint comparison."""
     params = [(p, p.detach().clone()) for p in model.parameters()]
     buffers = [(b, b.detach().clone()) for b in model.buffers()]
     state = generator_states()
@@ -4025,6 +4035,9 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
                 changes["own", cls] = _rms([_change(x, y) for t in uses[cls]
                                             for x, y in zip(stepped_uses[t], before_uses[t])])
         rule = rules[cls]
+        if cls in fixed_decay:
+            skipped["decay", cls] = "the optimizer contract does not allow both zero and nonzero decay"
+            continue
         if decayed is None or rule.weight_decay is None or isinstance(rule.weight_decay, Undetermined):
             continue
         if not any(p.any() for p in model.parameters() if engine[id(p)] == cls):
@@ -4347,6 +4360,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     ``DEFAULT_RATIOS``); a stack needs at least 2 blocks (from a base depth of 1, e.g. ``STACK_RATIOS``), and sits
     at its smallest size while another axis is measured. The first block of any stack has no in-stack update upstream:
     an O(1/L) share of the block average.
+    A declared decoupled decay runs with base weight decay `DECAY_PROBE`; where the contract fixes decay presence
+    or absence, its two-endpoint decay comparison is listed unchecked.
     Probes run in eval mode; steps run in training mode; a module whose mode selects its traced function (BatchNorm's
     statistics) runs in its traced mode throughout (`Traced.hold_modes`). With multiple steps, delta is cumulative and
     comparison uses a one-step prediction. Top-k selections (keys, routes) are held fixed through the measured passes
