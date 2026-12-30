@@ -3,6 +3,7 @@ independent quadrature over exhaustively enumerated id assignments, its own cert
 draw."""
 import itertools
 import math
+from functools import cache
 
 import numpy as np
 import pytest
@@ -18,6 +19,7 @@ def _two_mode(lam1, lam2):
     return lam1 + lam2 - math.sqrt(lam1 * lam2)
 
 
+@cache
 def _block_ratio(counts):
     """E[sum c^2 Z^2 / sum c Z^2] for blocks of sizes ``counts``, by scipy's adaptive quadrature of the Laplace
     integrand (independent of the module's trapezoid)."""
@@ -37,7 +39,7 @@ def _brute(total, probs):
     acc = 0.0
     for ids in itertools.product(range(len(probs)), repeat=total):
         weight = math.prod(probs[i] for i in ids)
-        acc += weight * _block_ratio(np.bincount(ids, minlength=len(probs)))
+        acc += weight * _block_ratio(tuple(np.bincount(ids, minlength=len(probs))))
     return acc / total
 
 
@@ -193,8 +195,9 @@ def test_shared_mean_exact_against_enumeration(total, probs, targets):
     """Exact path with a shared target mean: every id assignment, each conditional by `_given_counts`."""
     beta, white = _shared(targets)
 
-    def given(c):       # `_given_counts`' integrand by scipy's adaptive quadrature (few ids: a slow power-law tail)
-        c = c[c > 0].astype(float)
+    @cache
+    def given(counts):  # identical counts give the same conditional integral for every ordering of the ids
+        c = np.array([x for x in counts if x > 0], dtype=float)
 
         def integrand(t):
             d = 1 + 2 * t * white * c
@@ -202,7 +205,7 @@ def test_shared_mean_exact_against_enumeration(total, probs, targets):
             moment = (c - 1) * (white * c / d + beta * c ** 2 / (d ** 2 * r))
             return float(np.prod(d ** -0.5) / math.sqrt(r) * moment.sum())
         return sum(quad(integrand, a, b, epsabs=0, epsrel=1e-13, limit=200)[0] for a, b in ((0, 1), (1, np.inf)))
-    expected = (1 + sum(math.prod(probs[i] for i in ids) * given(np.bincount(ids, minlength=len(probs)))
+    expected = (1 + sum(math.prod(probs[i] for i in ids) * given(tuple(np.bincount(ids, minlength=len(probs))))
                         for ids in itertools.product(range(len(probs)), repeat=total))) / total
     r = ep.collisions(1, total, list(probs), targets=list(targets))
     assert _method(r).startswith("exact") and r.bracket is None and r.certified

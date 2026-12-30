@@ -9,13 +9,14 @@ from tensor_engine import ADAM, SGD, Mono, derive_for, lint, primitives, seeded
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import (Assignment, Chain, Grafted, Identity, ManifoldStep, MemoryClass, Orthogonal,
                                     SpectralBall, Sphere, Stiefel)
+from tensor_engine.assumptions import DISTINCT_POSITIONS, UNIFORM_GROWTH
 from tensor_engine.errors import DerivationError, LimitRefusal
 from tensor_engine.filter_transforms import Corrected
 from tensor_engine.graph import ONE_HOT, POSITION_INDEX, Graph, along_scale
 from tensor_engine.linting import _seeded
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.onset import DegenerateInit, linearized_log_growth_factor
-from tensor_engine.param_geometry import LOOKUP_ENCODINGS, op_share, sequence_uses
+from tensor_engine.param_geometry import op_share, sequence_uses
 from tensor_engine.parameterization import parameterize
 from tensor_engine.relative import Relative
 from tensor_engine.sde import TrainingScale, schedule
@@ -401,14 +402,16 @@ def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(
     def failing(*args):
         raise DerivationError("invalid training state: probe")
 
+    graph = _copied_pair()
+    d = derive_for(graph, SGD)
     monkeypatch.setattr(seeded, "state", failing)
     with pytest.raises(DerivationError, match="lambda is undetermined: invalid training state: probe"):
-        blocks(derive_for(_copied_pair(), SGD), SGD, "W_1", "W_2")
-    (finding,) = [f for f in lint(_copied_pair(), SGD) if f.kind == "seeded"]
+        blocks(d, SGD, "W_1", "W_2")
+    (finding,) = [f for f in lint(graph, SGD, derivation=d) if f.kind == "seeded"]
     assert finding.scaling.startswith("escape time undetermined (lambda is undetermined: invalid training state: probe")
     monkeypatch.setattr(seeded, "state", lambda *args: ({}, {}, {}, {}))    # the state holds no parameter gradient
     with pytest.raises(DerivationError, match="W_1: lambda is undetermined: no gradient reaches it at the training state"):
-        blocks(derive_for(_copied_pair(), SGD), SGD, "W_1", "W_2")
+        blocks(d, SGD, "W_1", "W_2")
 
 
 def _frozen_between():
@@ -550,20 +553,20 @@ def test_examples_are_the_weight_gradients_hard_addends():
 
 
 def test_a_lookups_examples_count_one_entrys_addends():
-    """A table read at position ids gives each entry one use per sequence: B addends, not B seq; a token table's row
-    the uses holding its id (`LookupLaw`, under `FIXED_ID_LAW`). The forward selects a column: no fan-in sum."""
-    seq = Mono.of(seq=1)
-    for encoding, ids in ((POSITION_INDEX, Mono.of(seq=1)), (ONE_HOT, Mono.of(vocab=1))):
+    """A table read at position ids gives each entry one use per sequence: B addends, not B seq, on
+    `DISTINCT_POSITIONS`; a token table's row the uses holding its id, at least one per example (`read_share`'s floor:
+    B where the vocabulary outgrows the positions), on `UNIFORM_GROWTH`. The forward selects a column: no fan-in sum."""
+    seq, batch = Mono.of(seq=1), Mono.of(batch=1)
+    tokens = batch.max(Mono.of(batch=1, seq=1, vocab=-1))
+    for encoding, ids, examples, law in ((POSITION_INDEX, seq, batch, DISTINCT_POSITIONS),
+                                         (ONE_HOT, Mono.of(vocab=1), tokens, UNIFORM_GROWTH)):
         g = Graph(seq=seq, uses=seq)
         d = g.dim("d", width=1)
         x = g.input("ids", g.dim("ids", **dict(ids.powers)), encoding=encoding)
         g.loss(g.linear(g.linear(x, d, "table"), d, "W"))
-        table = next(op for op in g.ops if op.param.name == "table")
-        assert reductions(g, "table") == {
-            "fan-out": Mono.of(width=1),
-            "examples": g.batch + sequence_uses(table) + LOOKUP_ENCODINGS[encoding].share(ids, sequence_uses(table))}
+        assert reductions(g, "table") == {"fan-out": Mono.of(width=1), "examples": examples}
         assert reductions(g, "W")["examples"] == Mono.of(batch=1, seq=1)
-    assert reductions(g, "table")["examples"] == Mono.of(batch=1, seq=1, vocab=-1)
+        assert seeded.reduction_stated(g, "table", "W") == (law,)
     # a gain on the ids declares no column gradient: refused, not counted densely
     g = Graph(seq=seq, uses=seq)
     d = g.dim("d", width=1)
@@ -664,8 +667,9 @@ def test_no_zoo_model_has_a_symmetric_saddle_for_lint_to_report(model):
 
 def test_lint_reports_the_seeded_escape():
     graph = _copied_pair()
-    (sgd,) = [f for f in lint(graph, SGD) if f.kind == "seeded"]
-    scaling = escape_scaling(derive_for(graph, SGD), SGD, "W_1", "W_2")
+    d = derive_for(graph, SGD)
+    (sgd,) = [f for f in lint(graph, SGD, derivation=d) if f.kind == "seeded"]
+    scaling = escape_scaling(d, SGD, "W_1", "W_2")
     assert sgd.params == ("W_1", "W_2") and "'copies'" in sgd.reason and "EXACT_COPIES" in sgd.reason
     assert sgd.scaling == (f"escapes after ln(c / s) / lambda steps, lambda ~ {scaling.growth} (heavy ball: coupling "
                            f"x ~ {scaling.coupling}, 1 - beta1 ~ {scaling.momentum}, decay lr wd ~ {scaling.decay}), "
@@ -674,7 +678,6 @@ def test_lint_reports_the_seeded_escape():
     (adam,) = [f for f in lint(graph, ADAM) if f.kind == "seeded"]
     assert adam.scaling.startswith("escape time undetermined") and "not linear in the gradient" in adam.scaling
     # where only the decay leaves lambda undetermined (here unequal lr wd exponents), the finding is conditional on it
-    d = derive_for(graph, SGD)
     rules = parameterize(d, SGD)
     rules["W_2"] = dataclasses.replace(rules["W_2"], weight_decay=rules["W_2"].weight_decay + Mono.of(width=-1))
     undecayed = escape_scaling(d, SGD, "W_1", "W_2", rules, decayed=False)
@@ -685,8 +688,9 @@ def test_lint_reports_the_seeded_escape():
     assert "; under a nonzero one undetermined (lambda is undetermined: W_1 and W_2 have different" in finding.scaling
     assert not [f for f in lint(_copied_pair(right_zero=False), SGD) if f.kind == "seeded"]
     tanh_graph = _neuron()
-    (tanh,) = [f for f in lint(tanh_graph, SGD) if f.kind == "seeded"]
-    tanh_scaling = escape_scaling(derive_for(tanh_graph, SGD), SGD, *tanh.params)
+    tanh_d = derive_for(tanh_graph, SGD)
+    (tanh,) = [f for f in lint(tanh_graph, SGD, derivation=tanh_d) if f.kind == "seeded"]
+    tanh_scaling = escape_scaling(tanh_d, SGD, *tanh.params)
     assert "coupling x ~ 1, path curvature ~ 1," in tanh.scaling and tanh.scaling.endswith(
         f"assumes {', '.join(item.name for item in tanh_scaling.stated)}")
 

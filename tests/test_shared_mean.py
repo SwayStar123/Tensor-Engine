@@ -59,16 +59,24 @@ def _reduce(chain, f_size: dict) -> Graph:
     return g
 
 
-def _run(d, ratio: float, seed: int) -> dict:
-    torch.manual_seed(seed)
-    model = GraphModel(d.graph, d, parameterize(d, ADAM), Shape(BASE, AxisRatios({AXIS: ratio}), {})).double()
-    torch.manual_seed(100 + seed)
+def _models(d, sizes, ratios):
+    rules = parameterize(d, ADAM)
+    return [GraphModel(d.graph, d, rules, Shape(sizes, AxisRatios({AXIS: ratio}), {})).double() for ratio in ratios]
+
+
+@torch.no_grad()
+def _run(model, seed: int) -> dict:
+    torch.default_generator.manual_seed(seed)
+    # Draw in the constructor's order and default dtype, then widen as in GraphModel(...).double().
+    for key, value in model.initial_params().items():
+        model.params[key].copy_(value)
+    torch.default_generator.manual_seed(100 + seed)
     return model(None, record=True, inputs=draw_inputs(model, 4, 3))[1]
 
 
-def _slope(d, seed: int) -> float:
+def _slope(models, seed: int) -> float:
     """One seed's executed RMS slope of the sum along AXIS."""
-    small, large = (_run(d, r, seed)["sum"][0].pow(2).mean().sqrt().item() for r in RATIOS)
+    small, large = (_run(model, seed)["sum"][0].pow(2).mean().sqrt().item() for model in models)
     return math.log(large / small) / math.log(RATIOS[1] / RATIOS[0])
 
 
@@ -77,7 +85,8 @@ def _slope(d, seed: int) -> float:
 def test_sum_over_a_non_width_axis_grows_as_derived(build, name):
     d = derive_for(build(CHAINS[name], {AXIS: 1}), ADAM)
     derived = float(d.forward["sum"].get(AXIS))
-    executed = Mean.of([_slope(d, seed) for seed in range(SEEDS)])
+    models = _models(d, BASE, RATIOS)
+    executed = Mean.of([_slope(models, seed) for seed in range(SEEDS)])
     assert all(executed.resolves(derived, derived + s * HALF) for s in (-1, 1)), (name, derived, executed)
 
 
@@ -86,8 +95,9 @@ def _cross_t(d) -> float:
     operands' cross moments z_i z_j, i < j along F."""
     upper = torch.triu_indices(BASE["f"], BASE["f"], 1)
     operands = [t.name for t in d.graph.tensors["sum"].producer.inputs]
+    (model,) = _models(d, BASE, (1,))
     units = torch.tensor([sum((z := run[name][0].reshape(-1, BASE["f"]))[:, upper[0]].mul(z[:, upper[1]]).mean().item()
-                              for name in operands) for run in (_run(d, 1, seed) for seed in range(DRAWS))])
+                              for name in operands) for run in (_run(model, seed) for seed in range(DRAWS))])
     return (units.mean() / (units.std() / units.numel() ** 0.5)).item()
 
 
@@ -172,17 +182,8 @@ def test_a_matrix_after_its_transpose_reads_its_mean_where_the_summed_side_outgr
     derived = float(d.forward["sum"].get(AXIS))
     gap = float((total_size((g.dims["f"],)) - total_size((g.dims["d"],))).get(AXIS)) / 2
     sizes = {"vocab": 8, "d": 32, "f": 32, "k": 4}
-    rules = parameterize(d, ADAM)
-
-    def slope(seed):
-        rms = []
-        for ratio in RATIOS:
-            torch.manual_seed(seed)
-            model = GraphModel(g, d, rules, Shape(sizes, AxisRatios({AXIS: ratio}), {})).double()
-            torch.manual_seed(100 + seed)
-            rms.append(model(None, record=True, inputs=draw_inputs(model, 4, 3))[1]["sum"][0].pow(2).mean().sqrt())
-        return math.log(rms[1] / rms[0]) / math.log(RATIOS[1] / RATIOS[0])
-    executed = Mean.of([slope(seed) for seed in range(SEEDS)])
+    models = _models(d, sizes, RATIOS)
+    executed = Mean.of([_slope(models, seed) for seed in range(SEEDS)])
     assert all(executed.resolves(derived, derived + s * gap) for s in (-1, 1)), (derived, executed)
 
 

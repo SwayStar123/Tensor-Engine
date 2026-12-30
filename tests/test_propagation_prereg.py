@@ -17,7 +17,7 @@ import copy
 
 import pytest
 
-from tensor_engine import Assumptions
+from tensor_engine import Assumptions, Mono, derive_for
 from tests import propagation_cases as P
 from tests.propagation_prereg_shared import (CASE_KEYS, DATA, DERIVED, MOE_ISSUES, OLD, Issue)
 
@@ -224,6 +224,11 @@ def _at(value, path):
 NON_LAZY_TIED = ("8566d08bf5: the non-lazy exact check reads an attained-compared row's attained terms, so it excludes "
                  "the frozen point (W init n^-1/2: the tied uses' attained change below the forward's); non-lazy along "
                  "width takes W's init n^-1")
+# The amended point is sufficient, not forced. With W at n^-1/2 the whole changes of Wt and
+# Wf reach their inits (n^-1/2 and 1); only the witnessed parts fall short. The original prediction
+# therefore holds without a pin. Keep the amended ledger as the stronger, explicitly pinned control.
+TIED_INIT_CONTROL = {f"tied_roundtrip/{opt}": {"W": Mono.of(width=-1)} for opt in ("adam", "muon", "sgd")}
+
 # key -> (reason, {path: (frozen, amended)})
 AMENDED = {f"tied_roundtrip/{opt}": (NON_LAZY_TIED, {
     ("params", "R"): (["1", "n^(-1/2)"], ["1", "1"]),
@@ -346,10 +351,14 @@ NARROW_EXPERTS = ("gate / up narrow along granularity, but their change is read 
 
 @pytest.mark.parametrize("key", sorted(POSTHOC_DERIVED))
 def test_posthoc_derived_predictions_are_frozen(key):
-    from tensor_engine import Assumptions
     case = {c.name: c for c in P.POSTHOC}[key.split("/")[0]]
-    got = P.snapshot(case.build(), P.OPTIMIZERS[key.split("/")[1]], Assumptions(), ())
-    assert got == amended(key, POSTHOC_DERIVED[key]["engine"])
+    optimizer = P.OPTIMIZERS[key.split("/")[1]]
+    got = P.snapshot(case.build(), optimizer, Assumptions(), ())
+    frozen = POSTHOC_DERIVED[key]["engine"]
+    if key in TIED_INIT_CONTROL:
+        assert got == frozen
+        got = P.read_snapshot(derive_for(case.build(), optimizer, init=TIED_INIT_CONTROL[key]))
+    assert got == amended(key, frozen)
 
 
 # Besides NARROW_EXPERTS, under Muon the router's mu is min(experts^(-1/2) n^(-1/2), granularity^(1/2) n^-1) (a polar
@@ -360,7 +369,7 @@ POSTHOC_CHANGED = {
     "moe_granularity/muon": {"W_gate", "W_up", "W_router"},
     # R reads a = W^T c, c fixed-size: R's gradient reaches c only through finitely many sums, so a's change carries no
     # coordinate of R^T g (`solve._backward_sweep`'s cut) and R takes the CLT init 1, the TP limit's order. Frozen
-    # with a at n^-1/2; W's later init n^-1 (a and R's input change at n^-1) is in AMENDED, not here
+    # with a at n^-1/2. AMENDED keeps the stronger n^-1 choice as a separate pinned control.
     **{f"tied_roundtrip/{optimizer}": {"R"} for optimizer in ("adam", "sgd", "muon")},
 }
 
@@ -421,13 +430,18 @@ def test_the_share_iteration_ends_at_one_fixed_point_from_every_start(name, opt)
     from fractions import Fraction
 
     from tensor_engine import Mono, Propagation
+    from tensor_engine.provenance import memoized
+
     case = {c.name: c for c in (*P.CASES, *P.POSTHOC)}[name]
     iio = ("depth",) if name not in {c.name for c in P.POSTHOC} else ()
     starts = {"whole": Propagation(), "nothing": Propagation(default=None),
               "weak": Propagation(default=Mono.of(width=Fraction(-1, 4)))}
     ends = {}
     for label, start in starts.items():
-        d = P.derived_from(case.build(), P.OPTIMIZERS[opt], start, Assumptions(**case.assumptions), iio)
+        graph = case.build()
+        # derived_from enters _derive directly. Give each start derive_for's own empty-init provenance memo.
+        with memoized({}):
+            d = P.derived_from(graph, P.OPTIMIZERS[opt], start, Assumptions(**case.assumptions), iio)
         ends[label] = (str(d.assumptions.propagation), {n: (str(r.sigma), str(r.mu)) for n, r in d.params.items()},
                        tuple(d.issues))
     assert ends["whole"] == ends["nothing"] == ends["weak"], ends

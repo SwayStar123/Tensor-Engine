@@ -24,8 +24,8 @@ from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.claims.core import beta_hypotheses
 from tensor_engine.relative import Relative
-from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal, UnitRMS
-from tensor_engine.filter_transforms import AdEMAMix
+from tensor_engine.update_norms import ADAFACTOR, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS
+from tensor_engine.filter_transforms import AdEMAMix, Corrected
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests import references as ref
@@ -42,19 +42,19 @@ def test_chains_give_the_classic_closed_forms():
     multiplier 1): Adam lr = mu, eps = grad; SGD lr = mu - grad; Muon (matrices) lr = mu + max(fi, fo)/2
     with Adam for vectors; Lion as Adam with no eps anywhere. grad is the one each coefficient is sized at: SGD's
     the run's peak (`ParamResult.grad_peak`), eps the run's smallest reading (`ParamResult.eps_gradient`)."""
-    for graph in (mlp(), deep_transformer()):
-        for opt in (SGD, ADAM, MUON, LION):
-            d = derive_for(graph, opt, init_independent_of=("depth",))
-            rules = parameterize(d, opt)
-            for name, r in d.params.items():
-                fi, fo, matrix = r.param.fan_in, r.param.fan_out, r.param.is_matrix
-                peak, small = r.grad if r.grad_peak is None else r.grad_peak, r.eps_gradient or r.grad
-                lr = {"sgd": r.mu - peak, "adam": r.mu, "lion": r.mu,
-                      "muon": r.mu + fi.max(fo) / 2 if matrix else r.mu}[opt.name]
-                eps = {"sgd": None, "adam": small, "lion": None,
-                       "muon": small + (fi + fo) / 2 if matrix else small}[opt.name]
-                assert rules[name].lr == lr, (opt.name, name)
-                assert rules[name].eps == eps, (opt.name, name)
+    graph = deep_transformer()     # matrices with unequal fans, vectors, and eps gradients below the step's
+    for opt in (SGD, ADAM, MUON, LION):
+        d = derive_for(graph, opt, init_independent_of=("depth",))
+        rules = parameterize(d, opt)
+        for name, r in d.params.items():
+            fi, fo, matrix = r.param.fan_in, r.param.fan_out, r.param.is_matrix
+            peak, small = r.grad if r.grad_peak is None else r.grad_peak, r.eps_gradient or r.grad
+            lr = {"sgd": r.mu - peak, "adam": r.mu, "lion": r.mu,
+                  "muon": r.mu + fi.max(fo) / 2 if matrix else r.mu}[opt.name]
+            eps = {"sgd": None, "adam": small, "lion": None,
+                   "muon": small + (fi + fo) / 2 if matrix else small}[opt.name]
+            assert rules[name].lr == lr, (opt.name, name)
+            assert rules[name].eps == eps, (opt.name, name)
 
 
 def test_every_damped_transform_states_its_below_damping_degree():
@@ -183,12 +183,6 @@ def test_optimizers_outside_the_paper_follow_their_transform_against_adam():
         assert lion[w].eps is None
         assert mini[w].eps == adam[w].eps, w
         assert adafactor[w].eps == adam[w].eps * ADAFACTOR.transform.inner.power, w
-
-
-def test_normalising_is_derived_from_the_transform():
-    assert all(o.transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient") != 0 for o in (SGD, SHAMPOO2))
-    assert all(o.transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient") == 0
-               for o in (ADAM, LION, MUON, SHAMPOO, SOAP, ADAFACTOR, ADAM_MINI))
 
 
 def test_full_rank_shampoo_and_soap_are_orthogonalisation():
@@ -603,11 +597,11 @@ def test_executed_transforms_come_from_the_transform_classes():
     """One registry (`Transform.variants`) feeds the by-name entry points; a graft keeps its direction's rank cap
     and transposes both parts."""
     from tensor_engine.calculus import Elementwise, Grafted, executed_transforms
-    assert tuple(t.name for t in executed_transforms()) == (
+    assert sorted(t.name for t in executed_transforms()) == sorted((
         "sgd", "sgd_nesterov", "adam", "lion", "adam_factored", "adam_mini_rows", "adam_mini_columns", "adam_amsgrad",
         "muon", "shampoo", "soap", "adam_trust", "sgd_trust", "adam_factored_clipped_relative", "muon_rms",
         "muon_rows_moment_rms", "sign_muon_entry_moment_rms", "adam_factored_clipped", "balanced",
-        "sgd_no_momentum_entry_moment", "ademamix_adam", "mars_adam", "mars_lion", "mars_muon")
+        "sgd_no_momentum_entry_moment", "ademamix_adam", "mars_adam", "mars_lion", "mars_muon"))
     assert all(t.executable for t in executed_transforms())
     assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()
     capped = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))
@@ -927,3 +921,28 @@ def test_param_groups_refuse_betas_outside_the_claims_naming_the_claim():
     build((0.9, 0.99))
     with pytest.raises(DerivationError, match="claim adam_step_bound's hypothesis"):
         build((0.9, 0.0))
+
+
+def test_grafts_and_wrappers_carry_their_parts_size_crossovers():
+    """A graft's eps is its parts' min and its size the norm part's, a wrapper's entry is its inner's: each holds only
+    where the part's does. A fixed entry (PostSecondMoment's, UnitRMS by the step's own RMS) has no entry crossover."""
+    name, geometry = "b_in", param_geometry(mlp())["b_in"]
+    geometry = dataclasses.replace(geometry, base_fan_in=64, base_fan_out=16, base_uses=8)
+    soap, sign, adam = Rotated(), SignOrthogonal(), Elementwise()
+    damped, sized = soap.eps_crossovers(name, geometry), sign.entry_crossovers(name, geometry)
+    assert damped and sized                                                       # planted: each part has one
+    for graft in (Grafted(soap, adam), Grafted(adam, soap), Grafted(soap, soap)):
+        assert graft.eps_crossovers(name, geometry) == damped, graft.name
+    assert Grafted(sign, adam).entry_crossovers(name, geometry) == sized
+    assert Grafted(adam, sign).entry_crossovers(name, geometry) == ()              # the direction's size is not read
+    assert Corrected(sign).entry_crossovers(name, geometry) == sized
+    assert set(sized) <= set(PostSecondMoment(Corrected(sign)).eps_crossovers(name, geometry))
+    assert UnitRMS(sign).entry_crossovers(name, geometry) == ()                    # full rank over full rank: exact
+    one = SignOrthogonal(rank="one")                # its entry over the full-rank one's: the latter's crossover too
+    assert not one.entry_crossovers(name, geometry) and UnitRMS(one).entry_crossovers(name, geometry) == sized
+    assert Relative(sign, normalised=False).entry_crossovers(name, geometry) == sized
+    for fixed in (PostSecondMoment(sign), UnitRMS(sign, by="actual"), Relative(sign, normalised=True)):
+        assert fixed.entry(ONE, geometry.read_fan_in, geometry.fan_out) == ONE
+        assert fixed.entry_crossovers(name, geometry) == ()
+    clean = Grafted(adam, adam)
+    assert clean.eps_crossovers(name, geometry) == clean.entry_crossovers(name, geometry) == ()

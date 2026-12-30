@@ -17,6 +17,7 @@ import math
 from fractions import Fraction
 
 from .. import certified
+from ..assumptions import GAUSSIAN_INIT_DRAWS, MATRIX_FAN_SIZES, PRODUCT_SCALE_COEFFICIENT, TOKEN_PULLBACK
 from .core import Bounds, Claim, claim_exports
 
 AREA = "TransposeBounds"
@@ -29,7 +30,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("TransposeBounds.sandwich_witness", "Transpos
                                    "TransposeBounds.sandwich_limit_reuse_witness",
                                    "TransposeBounds.sandwich_limit_ordered_witness",
                                    "TransposeBounds.event_core_witness", "TransposeBounds.event_program_witness",
-                                   "TransposeBounds.per_token_witness")
+                                   "TransposeBounds.per_token_witness", "TransposeBounds.tall_band_witness")
 
 _SPACE = "∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]"
 
@@ -346,8 +347,8 @@ PER_TOKEN_STEP0_BACKWARD = Claim(
     name="per_token_step0_backward",
     used_by=("backward_scale._per_token: a Gaussian source used once whose downstream `separable.separable` finds "
              "token-separable reads at the CLT exponent at init per token, eps = `evaluate` at the base build's n_in, "
-             "n_out, per-step Q and delta, bounded from the base build up while ln(3Q / delta) / fan does not grow "
-             "along any family axis (refused at eps >= 1), band(1, aspect) in the width limit, "
+             "n_out, per-step Q and delta, bounded within the monomial envelope where ln(3Q / delta) / fan is "
+             "at most its base value (refused at eps >= 1), band(1, aspect) in the width limit, "
              "PRODUCT_SCALE_COEFFICIENT"),
     statement=("The per-token step-0 backward band of a Gaussian weight used once (Lean "
                "`TransposeBounds.per_token_band`): W0 an n_out x n_in table of iid N(0, 1) entries "
@@ -366,16 +367,14 @@ PER_TOKEN_STEP0_BACKWARD = Claim(
                "(`TransposeBounds.per_token_witness`): every hypothesis discharged at n_out = 10923, n_in = 4096, Q = "
                "2^18 inputs h_q(theta) = (1 + q / 4096 + theta^2) e_{q mod 4096} spanning R^4096 and reading the theta "
                "~ N(0, 1) that g_q = (z_i^3 + q theta)_i also reads (nonconstant in z and theta), failure <= 10^-6 < "
-               "1. Not formalised: that the engine's traced graph meets the hypotheses (a Gaussian source used once, "
-               "every h_q independent of it, decided by `backward_scale._per_token`; a token-separable downstream, "
-               "decided in the verified core, `Core/Separable.lean`, from the primitives' index maps; each loss term "
-               "a function of its own token's boundary entry, premised from the declared per-entry laws "
-               "`objectives.LAWS`, a supplied cotangent law refused); that the family eps from the base build "
-               "(`backward_scale._family_eps`) bounds `evaluate` at every larger build while ln(3Q / delta) / n is "
-               "nonincreasing and n_in does not shrink (a hand argument, tested numerically); and floating-point "
-               "rounding."),
+               "1. For a checked token-local suffix, Core.Token proves locality of the real term evaluator and "
+               "of the partial derivatives of sums of per-token losses. Core.Cert.Spectral supplies the three "
+               "inequalities under a monomial envelope and, separately, eventually on every covered growing "
+               "ray at polynomial token counts with the declared limiting fan sizes. The exact rounded display "
+               "of eps, the trace and gradient semantics, measurability and independent draw law remain external."),
     terms=(),
     constants=(("eps", Fraction(177, 1000)), ("delta", Fraction(1, 1000000))),
+    rests=(GAUSSIAN_INIT_DRAWS, MATRIX_FAN_SIZES, PRODUCT_SCALE_COEFFICIENT, TOKEN_PULLBACK),
     evaluator=_per_token_eps,
     facts={"any_token_count": _PER_TOKEN_BAND},
     bounds=Bounds.EXACT,
@@ -391,7 +390,28 @@ PER_TOKEN_STEP0_BACKWARD = Claim(
 """,
 )
 
+TALL_BACKWARD_SCALE = Claim(
+    name="tall_backward_scale",
+    used_by="the certificate checker (Core.Spectral), in place of the exponent reading of LINEAR_BACKWARD_RANDOM",
+    statement=("An a by b standard Gaussian matrix with a <= rho b, rho < 1. Except with probability at most "
+               "3 exp(-b), simultaneously for every g and gain k (including entry std), the squared norm of "
+               "Ops.linearT k W g is between (exp(-6/(1-rho))/2)^2 and 25 times b k^2 sum_i g_i^2. For b > 0 "
+               "divide by b for the mean square. Exponent-exact, coefficient not claimed. No independence of g, "
+               "use order or budget; no coordinate law."),
+    terms=(),
+    bounds=Bounds.EXACT,
+    rests=(GAUSSIAN_INIT_DRAWS, MATRIX_FAN_SIZES, PRODUCT_SCALE_COEFFICIENT),
+    lean_identity="""
+∀ {a b : ℕ} {ρ : ℝ}, ∀ (hd_aspect_gap : ρ < 1), ∀ (hd_tall : (a : ℝ) ≤ ρ * b),
+  Limits.weightLaw a b {W | ∃ (g : Fin a → ℝ) (k : ℝ),
+    ¬ ((Real.exp (-(6 / (1 - ρ))) / 2) ^ 2 * b * (k ^ 2 * ∑ i, g i ^ 2) ≤ ∑ j, Ops.linearT k W g j ^ 2 ∧
+      ∑ j, Ops.linearT k W g j ^ 2 ≤ 25 * b * (k ^ 2 * ∑ i, g i ^ 2))} ≤
+    ENNReal.ofReal (3 * Real.exp (-(b : ℝ)))
+""",
+)
+
+
 CLAIMS = (TRANSPOSE_SANDWICH, TRANSPOSE_SANDWICH_LIMIT, TRANSPOSE_EVENT_CORE, TRANSPOSE_EVENT_PROGRAM,
-          TRANSPOSE_UNORDERED, RADIAL_SHARE_BOUND, PER_TOKEN_STEP0_BACKWARD)
+          TRANSPOSE_UNORDERED, RADIAL_SHARE_BOUND, PER_TOKEN_STEP0_BACKWARD, TALL_BACKWARD_SCALE)
 
 __all__ = claim_exports(globals())

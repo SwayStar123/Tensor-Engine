@@ -8,11 +8,12 @@ from unittest import mock
 from collections import Counter
 from types import SimpleNamespace
 
-from tensor_engine import copies, solve
+from tensor_engine import copies, core, roles, solve
+from tensor_engine.defn import fold
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.hyper_residual import DEVIATION_DELTA, conformance_graph
-from tensor_engine.rulelang import (NOTHING, Absent, And, Cat, Change, DeviatingAlong, Each, Else, If, Item, Le, MaxOf,
-                                    Not, Or, Ref, Var)
+from tensor_engine.rulelang import (NOTHING, Absent, And, Cat, Change, DeviatingAlong, Each, Else, Emit, If, Item, Le,
+                                    MaxOf, Not, Or, Ref, Var)
 from tensor_engine.primitives.base import PARAM
 from tensor_engine.primitives.scale import Scale
 from tests import copy_deviation_audit as audit
@@ -127,7 +128,22 @@ def _undrawn(op) -> bool:
     return False
 
 
+def _centered(tied=False, unavailable=False):
+    g = conformance_graph(near_identity=True, streams=4)
+    if tied:
+        g.tie_depth("W_res")  # D no longer has a local mean-zero draw; the branch still does
+    op = g.tensors["res"].producer
+    transport = fold.transport(op)
+    if unavailable:
+        with mock.patch.object(core, "_LIB", None):
+            return roles.centered_additions(g, op, transport)
+    return roles.centered_additions(g, op, transport)
+
+
 PLANTS = {
+    "tensor_engine.roles:centered_additions": (
+        Plant(lambda: _centered(tied=True), _centered, core=True),
+        Plant(lambda: _centered(unavailable=True), _centered, core=True)),
     "tests.copy_deviation_audit:tie_refuted": (
         # a per-copy random readout read as undrawn: the decider claims a tie that one executed step refutes
         Plant(lambda: _without(copies, "differs_at_init", _undrawn, audit.tie_refuted, audit.tied_copies("drawn")),
@@ -211,5 +227,7 @@ PLANTS = {
                           # terms emitted while one slot is absent and another present
                           (If(And(Absent(Change(0)), Not(Absent(Change(1)))), Change(2), NOTHING), {}),
                           # the absence's own arm, which presence swaps out
-                          (If(Absent(Change(0)), Change(2), Change(1)), {}))),
+                          (If(Absent(Change(0)), Change(2), Change(1)), {}),
+                          # terms emitted to a channel the deviation run drops
+                          (Emit("shared", Change(0)), {}))),
 }

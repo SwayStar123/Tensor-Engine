@@ -7,35 +7,36 @@ import pytest
 from tensor_engine import derive_for
 from tensor_engine.exponents import ray_label
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
-from tests.ray_restriction_audit import check_ray_restriction, diagonals, stated_conflict
+from tests.ray_restriction_audit import OPEN, check_ray_restriction, diagonals
 
 CASES = (
     ("readout_stack", "sgd"),       # a zero-init writer, its joint solve the per-axis product; a multiplier free on depth
     ("deep_alpha_half", "adam"),    # the score multiplier free on width alone: a gauge against the q / k norm gains
-    ("deep_modern_tied_pos", "adam"),   # three axes, positions among them; tied unembed lazy jointly on positions-width
+    ("deep_modern_tied_pos", "adam"),   # three axes, positions among them; tied unembed open on positions-width
     ("deep_biases_posembed", "sgd"),    # a pruned key bias
     ("hourglass", "adam"),          # crossed fans: a coupled init
     ("moe", "sgd"),                 # experts, width and tokens
 )
 
 
-# Diagonals where the separate point differs and the separate derivation states its desiderata conflict, with the
-# parameters whose init or update differ there. deep_modern_tied_pos: the tied unembed's attained change
-# max(positions^-1/2, n^-1/2) is lazy on that diagonal only; the joint solve meets it with ln_f's init t^-1/2.
-CONFLICTED = {("deep_modern_tied_pos", "adam"): {
+# max(positions^-1/2, n^-1/2) is small on the diagonal, but only bounds the witnessed part.
+# The separate point is open, whereas the direct ray solve obtains a witness with ln_f at t^-1/2.
+OPEN_DIAGONALS = {("deep_modern_tied_pos", "adam"): {
     ("positions", "width"): ["ln_f's init and update move apart: t^(-1/2), 1 to 1, 1"]}}
 
 
 @pytest.mark.parametrize("graph,optimizer", CASES, ids=["/".join(case) for case in CASES])
 def test_separate_rules_restrict_to_the_rules_derived_on_each_diagonal(graph, optimizer):
     g = GRAPHS[graph]()
-    stated = derive_for(g, OPTIMIZERS[optimizer]).desiderata_conflicts
+    d = derive_for(g, OPTIMIZERS[optimizer])
     found = check_ray_restriction(g, OPTIMIZERS[optimizer], diagonals(g))
-    expected = CONFLICTED.get((graph, optimizer), {})
+    expected = OPEN_DIAGONALS.get((graph, optimizer), {})
     assert set(found) == set(expected), found
     for ray, moved in expected.items():
-        conflict, *problems = found[ray]
-        assert conflict == stated_conflict(stated[ray_label(dict.fromkeys(ray, Fraction(1)))])
+        label = ray_label(dict.fromkeys(ray, Fraction(1)))
+        assert label in d.open_rays and label not in d.desiderata_conflicts
+        note, *problems = found[ray]
+        assert note == OPEN
         assert [p for p in problems if "move apart" in p] == moved, problems
 
 

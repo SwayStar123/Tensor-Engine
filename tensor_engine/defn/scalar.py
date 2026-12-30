@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import threading
+from types import SimpleNamespace
 import weakref
 from collections import Counter
 from numbers import Real
@@ -483,7 +484,7 @@ def uniform(op, defn, values):
     paths = uniform_paths()
     paths[op.output] = any(v is not None or paths.get(t, t.producer is not None)
                            for t, v in zip(op.inputs, values))
-    from .structure import activation, added
+    from .structure import activation
     from .entrywise import program
     from .program import require
     charts = chart_paths()
@@ -496,19 +497,16 @@ def uniform(op, defn, values):
             require(all(v is not None for v in values), defn.out,
                     f"a support law across a flat registry boundary at {op.output.name}")
     t = defn.out
-    if isinstance(added(t), term.Const) and not op.has_factor:
+    # arithmetic on known inputs is known: an exact cancellation (offsets through a product) reads as zero
+    read = {n.index for n in term.walk(t) if isinstance(n, term.Input)}
+    if not (op.param or activation(t)) and all(values[i] is not None for i in read):
         from ..jets import Jet
-        slot, = (a.index for a in t.args if isinstance(a, term.Input))
-        x = values[slot]
-        if x is not None:
-            inputs = [Jet.constant(0)] * len(values)
-            inputs[slot] = Jet.constant(x.exact)
-            if series := program(op, t).jet(inputs):
-                def execute(v):
-                    xs = [None] * len(values)
-                    xs[slot] = v
-                    return defn.executes_as(xs, None, None)
-                return x.through(execute, series.value[0])
+        xs = [values[i] if i in read else ZERO_VALUE for i in range(len(values))]
+        if series := program(op, t).jet([Jet.constant(x.exact) for x in xs]):
+            def execute(*xs):
+                ctx = SimpleNamespace(factor=lambda o: o.attrs.get("base_factor", 1.0))     # a series factor is ONE
+                return defn.executes_as(list(xs), None, ctx)
+            return Uniform.through(xs, execute, series.value[0])
     if isinstance(t, term.Co) and len(t.args) == 1 and isinstance(t.args[0], term.Input):
         v = values[t.args[0].index]
         if v is not None:

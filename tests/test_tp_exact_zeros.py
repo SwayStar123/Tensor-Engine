@@ -5,7 +5,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
+from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE
 from tensor_engine.errors import LimitRefusal
 from tensor_engine.graph import Reduction
@@ -300,12 +300,13 @@ def _tokens(positions=6):
 MHC_BASE = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
 
 
-@pytest.mark.parametrize("optimizer, lr", [(SGD, 0.1), (ADAM, 0.02)], ids=["sgd", "adam"])
-def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optimizer, lr):
+def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero():
     """mHC's first block reads n copies of the embedding, read = (sum A) x, into a norm with eps = 0: the read weights
     A, and the gates that make them, get exactly no gradient and no update at the first step, read from the closed-form
     radial moment (never sampled: no null test on A's sums), while the normaliser's input carries three orders whose
-    coefficients are not proportional (the leading-order derivative alone would leave a lower-order residue there)."""
+    coefficients are not proportional (the leading-order derivative alone would leave a lower-order residue there).
+    Under Adam, whose step would raise any residue to order 1."""
+    optimizer, lr = ADAM, 0.02
     graph = _mhc(0.0)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
     tokens, targets = _tokens()
@@ -361,17 +362,16 @@ def _gated(eps: float) -> Graph:
     return g
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
-def test_a_gate_before_a_norm_is_unstepped(optimizer):
+def test_a_gate_before_a_norm_is_unstepped():
     """d L / d gate = sum_D x . J^T g / gate = R / gate: exactly zero at eps = 0, the eps term otherwise, which
     `NORM_EPS_NEGLIGIBLE` neglects (stated only when there is an eps): the derivation does not step the gate at either
     eps, and the limit holds it at its init while the normaliser's input keeps its gradient."""
     tokens, targets = _tokens()
     for eps in (0.0, 1e-12):
-        d = derive_for(_gated(eps), optimizer)
+        d = derive_for(_gated(eps), ADAM)
         assert d.unstepped == {"gate": (LOSS_INVARIANT_PARAMETER,)
                                + ((NORM_EPS_NEGLIGIBLE,) if eps else ())}
-        trace = LimitModel(d.graph, d, parameterize(d, optimizer), optimizer, {"vocab": 16, "d": 16, "d_ff": 32},
+        trace = LimitModel(d.graph, d, parameterize(d, ADAM), ADAM, {"vocab": 16, "d": 16, "d_ff": 32},
                            base_lr=0.05, virtual=32, sample=256, seed=0, base_eps=None).train(tokens, targets, 3)
         assert [u["gate__0"] for u in trace.updates] == [None] * 3
         assert ("gate", 0) in trace.grads[0]

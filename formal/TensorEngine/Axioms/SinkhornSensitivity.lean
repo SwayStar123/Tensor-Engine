@@ -3,6 +3,7 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.SinkhornSensitivity
+import TensorEngine.Proofs.SinkhornSensitivity.EnergyChain
 
 namespace TensorEngine
 
@@ -17,5 +18,9 @@ namespace TensorEngine
 #print axioms SinkhornSensitivity.sinkhorn_rows_floor
 #print axioms SinkhornSensitivity.sinkhorn_column_value
 #print axioms SinkhornSensitivity.sinkhorn_log_sensitivity
+#print axioms SinkhornSensitivity.sinkhorn_chain_jvp
+#print axioms SinkhornSensitivity.sinkhorn_chain_vjp
+#print axioms SinkhornSensitivity.sinkhorn_chain_delta
+#print axioms HyperDepth.sinkhorn_stack_response
 
 end TensorEngine

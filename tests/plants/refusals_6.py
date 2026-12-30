@@ -93,7 +93,8 @@ ASSUMPTIONS = {
     "tensor_engine.assumptions:Beta.__new__": guards(Beta, ("1/2",), [(1.5,), ("x",)]),
     "tensor_engine.assumptions:DataLaw.__post_init__": guards(lambda law: DataLaw(tokens=law), ((0.5, 0.5),),
                                                                [((0.5,),)]),
-    "tensor_engine.assumptions:Decided.__post_init__": guards(Decided, ("n", "derived", "r"), [("", "derived", "r")]),
+    "tensor_engine.assumptions:Decided.__post_init__": guards(Decided, ("n", "failed", "r"), [
+        ("", "derived", "r"), ("n", "failed", "r", None, ("h",))]),
     "tensor_engine.assumptions:Stated.__post_init__": guards(
         lambda kw: Stated("data law", "s", **kw), ({"irreducible": _supplied_mark()},),
         [({"irreducible": "x"},), ({"irreducible": A.Irreducible(DataLaw, (("tokens", None), ("targets", None)))},),
@@ -245,9 +246,20 @@ def _broadcast_mean(means):
     return rules.broadcast_mean(Assumptions(broadcast_means=means(op)), op)
 
 
+def _require_logits(zero):
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    p = g.softmax(g.contract(x, x, d, "scores"), "weights")
+    op = g.attend(g.bias(p, "shift", zero_init=zero), x, "read").producer
+    return rules.require_logits(op)
+
+
 W = Mono.of(width=1)
 
 RULES = {
+    "tensor_engine.rules:require_logits": Plant(lambda: _require_logits(False), lambda: _require_logits(True),
+                                               raises=DerivationError, core=True),
     "tensor_engine.rules:coherent_entry": guards(_coherent_entry, (("hidden",),), [(("ghost",),)], DerivationError),
     "tensor_engine.rules:_effective_count": guards(rules._effective_count, (W, Beta("1/2")), [(W, Beta("-1/2"))],
                                                    DerivationError),
@@ -292,7 +304,7 @@ def _shortconv_centered_case():
 
 def _centered(relative):
     op = _shortconv_centered_case()
-    sym = OpSymmetry((frozenset({"n"}),), ({"n": ONE},), frozenset({"n"}), {"n": ONE}, ONE, {"n": None},
+    sym = OpSymmetry((frozenset({"n"}),), ({"n": ONE},), ({"n": ONE},), frozenset({"n"}), {"n": ONE}, ONE, {"n": None},
                      {"n": relative}, frozenset())
     return PRIMITIVES["shortconv"].copy_backward(op, [ONE], ONE, rules.ParamScales(None, ONE), ONE, Assumptions(), {},
                                                   sym)
@@ -718,7 +730,7 @@ OFFSETS = {
         (fault,) for fault in ("operation", "none", "over", "layout", "rank", "twice", "selects", "out")]),
     "tensor_engine.primitives.offset:Offset.offset": guards(
         lambda kw: Graph().offset(Graph().input("x", Graph().dim("d")), "o", **kw), ({"value": 1.0},),
-        [({"buffer": "b"},)]),
+        [({"buffer": "b"},), ({"table_value": [1.0]},), ({"value": 2.0, "table": "eye"},)]),
     "tensor_engine.primitives.offset:_constant": (
         Plant(lambda: offset_module._constant(_offset_op(table_value=[1.0], table_selection=("x",)), torch.zeros(())),
               lambda: offset_module._constant(_offset_op()), raises=ValueError),

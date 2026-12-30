@@ -9,13 +9,15 @@ from functools import cache
 import pytest
 import torch
 
-from tensor_engine import (ADAM, SGD, DerivationError, Envelope, Mono, derive, derive_for, export_rules, load_rules,
-                           parameterize)
+from tensor_engine import (ADAM, SGD, DerivationError, Envelope, Graph, Mono, derive, derive_for, export_rules,
+                           load_rules, parameterize)
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.decay_reading import (DECAY_BOX, DECAY_EDGE, DECAY_FIXED_POINT, DECAY_HORIZON, DecayReading,
                                          DecayRun, holds_at, readings, step_shares)
 from tensor_engine.exponents import ONE, mono_min
+from tensor_engine.param_geometry import step_positions
 from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.primitives.route import Run, executed_steps
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.validate import _ratios
@@ -34,7 +36,7 @@ def _derived(name, optimizer=ADAM):
 
 @pytest.mark.parametrize("name", sorted(GRAPHS))
 def test_a_zero_init_stores_only_its_steps(name):
-    d = _derived(name)
+    d = _derived(name, ADAM)
     shares = step_shares(d)
     assert all(shares[param] == ONE for param, r in d.params.items() if r.mu is not None and r.sigma is None)
 
@@ -61,21 +63,26 @@ def test_unit_share_groups_move_no_coefficient(name, optimizer):
                 assert rule.decay_readings == () and DECAY_BOX not in rule.assumes
 
 
+@cache
+def _half_rules(run=None):
+    return parameterize(_derived("deep_alpha_half", ADAM), ADAM, run=run)
+
+
 def test_without_a_run_the_horizon_reading_states_its_box():
-    rules = parameterize(_derived("deep_alpha_half"), ADAM)
+    rules = _half_rules()
     lazy = [r for r in rules.values() if r.step_share is not None and r.step_share != ONE]
     assert lazy and all(DECAY_BOX in r.assumes and r.decay_reading is None for r in lazy)
 
 
 def _lazy(run):
-    return {name: r for name, r in parameterize(_derived("deep_alpha_half"), ADAM, run=run).items()
+    return {name: r for name, r in _half_rules(run).items()
             if r.step_share is not None and r.step_share != ONE}
 
 
 def test_the_runs_c_chooses_the_reading():
     """Below the horizon reading's edge it is chosen; past it a run not declared coherent is undetermined in c, never a
     default, and a coherent one takes lr wd ~ step share, the horizon rule times the share."""
-    plain = parameterize(_derived("deep_alpha_half"), ADAM)
+    plain = _half_rules()
     small, band, large = (_lazy(run) for run in RUNS)
     for name, rule in small.items():
         assert rule.decay_reading is DecayReading.HORIZON and rule.weight_decay == plain[name].weight_decay
@@ -164,13 +171,15 @@ def test_no_decay_has_one_reading():
     assert readings("g", ONE, HALF, DecayRun(1e-2, 0.0, 100), False)[1:3] == (DecayReading.HORIZON, ())
 
 
+@cache
+def _half_export(run):
+    return export_rules(_derived("deep_alpha_half", ADAM), _half_rules(run), optimizer=ADAM,
+                        base_sizes={"width": 16, "depth": 2}, run=run)
+
+
 @pytest.mark.parametrize("run", RUNS)
 def test_readings_round_trip_the_rules_data(run):
-    d = _derived("deep_alpha_half")
-    rules = parameterize(d, ADAM, run=run)
-    raw = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 16, "depth": 2},
-                                             run=run)))
-    assert load_rules(raw).rules == rules
+    assert load_rules(json.loads(json.dumps(_half_export(run)))).rules == _half_rules(run)
 
 
 @pytest.mark.parametrize("run", RUNS)
@@ -178,17 +187,16 @@ def test_a_reading_chosen_at_the_edge_rests_on_its_unit_sizes(run):
     """`readings` places the edge between the horizon and fixed-point readings with ||W_0|| / U at 1 (`DECAY_EDGE`):
     every decaying group's reading states it, and its rule rests on it, exported as such."""
     assert DECAY_EDGE in readings("g", ONE, HALF, run, False)[3]
-    d = _derived("deep_alpha_half")
-    rules = parameterize(d, ADAM, run=run)
+    rules = _half_rules(run)
     lazy = [name for name, r in rules.items() if r.step_share is not None and r.step_share != ONE]
     assert lazy and all(DECAY_EDGE in rules[name].assumes for name in lazy)
-    raw = export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 16, "depth": 2}, run=run)
+    raw = _half_export(run)
     assert all(DECAY_EDGE.name in [s["name"] for s in raw["parameters"][name]["rests_on"]] for name in lazy)
 
 
 def test_run_is_refused_beside_the_init_radius():
     with pytest.raises(ValueError, match="reading of its own"):
-        parameterize(_derived("deep_alpha_half"), ADAM, decay_radius="init", run=RUNS[0])
+        parameterize(_derived("deep_alpha_half", ADAM), ADAM, decay_radius="init", run=RUNS[0])
 
 
 def test_the_horizon_edge_follows_the_box_bound():
@@ -231,6 +239,100 @@ def test_param_groups_refuse_an_infeasible_decay_step():
                      base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=run.steps, stock=True)
 
 
+def test_param_groups_read_a_decay_reading_s_range_at_this_build_s_steps():
+    """The run record is the base run's; the retention q = (1 - lr wd)^T is this build's: a horizon reading chosen at
+    40 steps does not hold over 4e6, given as a pair's second count or by a trainer's rule at a moved D / B."""
+    run = RUNS[0]
+    name, rule = next(iter(_lazy(run).items()))
+    assert rule.decay_reading is DecayReading.HORIZON
+    params = {name: torch.zeros(2, requires_grad=True)}
+
+    def groups(steps, rule=rule, **moved):
+        return param_groups(params, {name: rule}, {"depth": 1.0, "width": 1.0, **moved}, run.lr, 1e-8,
+                            base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=steps, stock=True)
+
+    trainer = Run(Fraction(int(run.steps)), math.floor)
+    for steps in (run.steps, (run.steps, run.steps), trainer):
+        assert groups(steps)[0]["weight_decay"] == run.weight_decay
+    assert groups((run.steps, run.steps), tokens=1e5)[0]["weight_decay"] == run.weight_decay
+    for steps, moved in (((run.steps, 1e5 * run.steps), {}), (trainer, {"tokens": 1e5})):
+        with pytest.raises(DerivationError, match="undetermined in c"):
+            groups(steps, **moved)
+    with pytest.raises(DerivationError, match="executed steps at the target are not derived"):
+        groups(run.steps, tokens=1e5)
+    assert rule.step_positions == {"batch"} and groups(trainer, width=2.0)[0]["weight_decay"] == run.weight_decay
+    with pytest.raises(DerivationError, match=r"tokens per optimizer step move along \['seq'\]"):
+        groups(trainer, seq=4.0, rule=replace(rule, step_positions=frozenset({"seq"})))
+    with pytest.raises(DerivationError, match=r"tokens per optimizer step may move along \['width'\]"):
+        groups(trainer, width=2.0, rule=replace(rule, step_positions=None))     # not rendered: any axis
+    assert groups((run.steps, run.steps), seq=4.0)[0]["weight_decay"] == run.weight_decay
+
+
+def test_every_rule_carries_the_runs_tokens_per_step_not_its_own_uses():
+    """A head reading one vector per example (after pooling) has per-step uses B, the body B seq: the tokens per step
+    are the run's, so the head's rule names seq too, and its decay steps refuse a Run moving seq."""
+    g = Graph()
+    x = g.input("x", g.dim("in"))
+    body = g.linear(x, g.dim("d", width=1), "W", uses=Mono.of(seq=1))
+    g.loss(g.linear(body, g.dim("out"), "V"))
+    rules = parameterize(derive_for(g, ADAM), ADAM)
+    assert rules["V"].step_positions == rules["W"].step_positions == {"batch", "seq"}
+    assert "move along ['seq']" in executed_steps({}, {"seq": 4}, Run(Fraction(40), math.floor),
+                                                  rules["V"].step_positions)
+
+
+@pytest.mark.parametrize("case", ["patches", "mixed", "written", "heads", "envelope"])
+def test_a_feature_dim_a_parameter_is_broadcast_over_decides_the_tokens_per_step_or_refuses(case):
+    """A bias broadcast over input patches the graph declares no positions: whether they are tokens is undecided (a
+    token-mixing gain over them, or a dim a token-mixing linear writes on their axis, too), so a Run moving them
+    refuses; heads a linear makes carry no data, so no tokens; a use count that is not one scale is undecided."""
+    g = Graph()
+    patches, c = g.dim("patches", patches=1), g.dim("c", width=1)
+    if case in ("heads", "envelope"):
+        h = g.linear(g.input("x", g.dim("in")), (patches, c), "W")
+    else:
+        h = g.input("x", (patches, c), encoding="dense")
+    if case == "mixed":
+        h = g.gain(h, "mix", (patches, c))
+    rows = g.dim("q", patches=1) if case == "written" else patches
+    if case == "written":
+        h = g.linear(h, (rows, c), "mix")
+    h = g.bias(h, "b", dims=(c,))
+    g.loss(g.linear(g.feature_reduce(h, (rows,), (c,), "pool", "mean", (-2,), False), g.dim("out"), "V"))
+    if case == "envelope":
+        g.ops[-1].attrs["uses"] = mono_min([Mono.of(batch=1), Mono.of(seq=1)])
+    positions = step_positions(g)
+    assert positions == ({"batch"} if case == "heads" else None)
+    moved = executed_steps({}, {"patches": 4}, Run(Fraction(40), math.floor), positions)
+    assert (moved == (40, 40)) if case == "heads" else "may move along ['patches']" in moved
+
+
+def test_param_groups_refuse_a_run_whose_tokens_per_step_move_along_the_graphs_positions():
+    """With the graph, a Run's T = D / B misses a move of the positions per example: refused there, a width move and
+    each build's own steps admitted."""
+    run = RUNS[0]
+    # A position-wise block: a mixing step would refuse the seq move before the run's steps are read.
+    g = Graph(positions=Mono.of(seq=1))
+    width = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in")), width, "embed"), "stream", depth=Mono.of(depth=1))
+    branch = g.linear(g.norm(h, "ln"), width, "W")
+    g.loss(g.linear(g.residual(h, branch, "res", scale=HALF), g.dim("out"), "V"))
+    d = derive_for(g, ADAM)
+    name, rule = next((n, r) for n, r in parameterize(d, ADAM, run=run).items() if r.decay_reading is not None)
+    params = {name: torch.zeros(*[2] * len(d.graph.params[name].shape), requires_grad=True)}
+    trainer = Run(Fraction(int(run.steps)), math.floor)
+
+    def groups(steps, **moved):
+        return param_groups(params, {name: rule}, {"depth": 1.0, "width": 1.0, "seq": 1.0, **moved}, run.lr, 1e-8,
+                            base_betas=(0.9, 0.99), base_weight_decay=run.weight_decay, base_steps=steps,
+                            optimizer=ADAM, graph=d.graph)
+
+    with pytest.raises(DerivationError, match=r"tokens per optimizer step move along \['seq'\]"):
+        groups(trainer, seq=4.0)
+    for steps, moved in ((trainer, {"width": 2.0}), ((run.steps, run.steps), {"seq": 4.0})):
+        assert groups(steps, **moved)[0]["weight_decay"] == run.weight_decay
+
+
 def test_the_range_reads_the_actual_share_and_recurrence():
     """An envelope share min(X^-1, Y^-1) at X = Y = 2 is 1/2, not the per-axis product 1/4: the coherent fixed-point
     group at base lr 0.1, wd 1, 20 steps renders lr wd 0.05, retention 0.95^20 below its box's share 1 - q, so it holds;
@@ -259,25 +361,25 @@ def test_coherent_must_be_a_bool():
 
 def test_a_run_is_refused_beside_batch_and_duration_schedules():
     with pytest.raises(ValueError, match="schedules"):
-        parameterize(_derived("deep_alpha_half"), ADAM, training=MATCHED_SCALE, run=RUNS[0])
+        parameterize(_derived("deep_alpha_half", ADAM), ADAM, training=MATCHED_SCALE, run=RUNS[0])
 
 
 def test_unequal_tied_shares_and_an_unled_forward_are_undetermined():
     """One decay coefficient cannot serve uses with unequal shares (a tied embedding read as its readout); a use whose
     forward does not carry the parameter's own init has no stored scale to read the share against."""
-    tied = step_shares(_derived("deep_modern_tied_pos"))["embed"]
+    d = _derived("deep_modern_tied_pos", ADAM)
+    tied = step_shares(d)["embed"]
     assert isinstance(tied, Undetermined) and "unequal" in tied.reason
-    unled = [s for s in step_shares(_derived("deep_normalized_alpha_half")).values() if isinstance(s, Undetermined)]
+    unled = [s for s in step_shares(_derived("deep_normalized_alpha_half", ADAM)).values() if isinstance(s, Undetermined)]
     assert unled and all("does not carry its own init apart from other terms" in s.reason for s in unled)
-    rules = parameterize(_derived("deep_modern_tied_pos"), ADAM, run=RUNS[2])
+    rules = parameterize(d, ADAM, run=RUNS[2])
     assert isinstance(rules["embed"].weight_decay, Undetermined)
-    assert parameterize(_derived("deep_modern_tied_pos"), ADAM, run=RUNS[0])["embed"].decay_reading \
-        is DecayReading.HORIZON
+    assert parameterize(d, ADAM, run=RUNS[0])["embed"].decay_reading is DecayReading.HORIZON
 
 
 def test_a_nonzero_bias_added_to_a_larger_input_reads_its_own_stored_scale():
     """y = x + b with x = Theta(1): the share is b's step over b's init, not over y."""
-    d = _derived("mlp2_unitbias")
+    d = _derived("mlp2_unitbias", ADAM)
     shares = step_shares(d)
     for name in ("b_in", "b_h1", "b_out"):
         assert d.params[name].sigma is not None
@@ -289,7 +391,7 @@ def test_an_envelope_share_is_rendered_at_its_actual_value():
     rendered sizes, so a coherent fixed-point group renders where `holds_at` at that value says it holds and is refused
     where it says it does not."""
     run = DecayRun(1e-2, 10, 400, coherent=True)
-    rule = parameterize(_derived("moe"), ADAM, run=run)["W_down"]
+    rule = parameterize(_derived("moe", ADAM), ADAM, run=run)["W_down"]
     # its eps's selection tail is not under test: unlocated on a graph recording no positions per step
     # (`route.SelectionTail`), it refuses any move of N, granularity's included
     rule = replace(rule, past_crossover=tuple(p for p in rule.past_crossover if p.tail is None))
@@ -314,7 +416,7 @@ def test_an_envelope_share_is_rendered_at_its_actual_value():
 
 
 def test_an_undetermined_share_round_trips_and_holds_only_at_the_base():
-    d = _derived("deep_modern_tied_pos")
+    d = _derived("deep_modern_tied_pos", ADAM)
     rules = parameterize(d, ADAM, run=RUNS[0])
     raw = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 16, "depth": 2,
                                                                                    "positions": 16}, run=RUNS[0])))

@@ -17,7 +17,7 @@ from torch import nn
 from tensor_engine import (ADAM, SGD, Mono, compounding, constants, derive, derive_for, init_law,
                            parameterize, parametric_explore)
 from tensor_engine.along import Along
-from tensor_engine.assumptions import Stated
+from tensor_engine.assumptions import DEPTH_TIED_BLOCKS, Stated
 from tensor_engine.buffers import BufferFamily
 from tensor_engine.calculus import MomentStatistic, Sphere
 from tensor_engine.claims import clt
@@ -49,7 +49,7 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import feature_softmax, lerp
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.rope import rotary
-from tensor_engine.primitives.route import _exposure, executed_k, route
+from tensor_engine.primitives.route import executed_k, route
 from tensor_engine.primitives.spatial_transform import _moved_axes
 from tensor_engine.sde import Undetermined
 from tensor_engine.softmax_moments import BACKWARD, MehlerSeries
@@ -230,7 +230,8 @@ TWO = ((("x", Fraction(1)),), (("x", Fraction(2)),))
 PREMISE = Stated("premise", "said")
 CLAIM_FAULTS = ({"over": "y"}, {"terms": TWO}, {"terms": TWO, "counts": ()}, {"identity_under": PREMISE},
                 {"counts": ("y",)}, {"constant_terms": (("k", (0,)),)}, {"term_constants": (1.0, 2.0)},
-                {"terms_kind": "bound"}, {"regime": PREMISE, "discharges": ("premise",)})
+                {"terms_kind": "bound"}, {"regime": PREMISE, "discharges": ("premise",)},
+                {"flip_shown": (DEPTH_TIED_BLOCKS,)})
 
 
 def _coef(gated: bool):
@@ -570,7 +571,8 @@ def _route(fault=None):
     scores, values = g.input("s", over, encoding="dense"), g.input("v", (over, g.dim("d", base_size=2)),
                                                                    encoding="dense")
     top, top_base = {"outgrows": lambda: (WIDE, 2), "base": lambda: (Mono(), None),
-                     "derived": lambda: (g.dim("k", base_size=2), 2)}.get(fault,
+                     "derived": lambda: (g.dim("k", base_size=2), 2),
+                     "exceeds": lambda: (g.dim("k", base_size=5), None)}.get(fault,
                                                                           lambda: (g.dim("k", base_size=2), None))()
     misused = {"eps": {"eps": 0.5, "normalize": False}, "negative": {"eps": -0.5}, "buffer": {"buffer": "bias"}}
     return g.route(values if fault == "scores" else scores, scores if fault == "values" else values, over, top,
@@ -595,10 +597,29 @@ def _routed(fault=None) -> Graph:
     return g
 
 
+def _fresh_rows(mapped: bool):
+    """`selection.fresh_rows` of `_routed`'s route, its router read as drawn (it fires) or through 1 + w (silent)."""
+    from tensor_engine.defn.selection import fresh_rows
+    from tensor_engine.frontend import ParameterMap
+    g = _routed()
+    if mapped:
+        g.tensors["router"].producer.attrs["parameter_map"] = ParameterMap(1.0, 1.0, lambda v: v + 1,
+                                                                           value_changing=True)
+    return fresh_rows(g.tensors["routed"].producer, g)
+
+
 def _routed_limit(fault=None):
     buffers = {"bias": torch.arange(4.0)} if fault == "biased" else {}
     return _limit(_routed(fault), buffers=buffers).forward(
         TOKENS, inputs={"x": torch.ones(2, 3, 2, dtype=torch.float64)})
+
+
+def _share(top):
+    """`selection.exposure` of a top-``top`` selection along 4 members (None: no reference k)."""
+    from tensor_engine.defn import selection, term
+    members = term.feature(Dim("e", Mono(), 4))
+    count = Dim("k", Mono(), top)
+    return selection.exposure(term.Sel((members,), term.Input((members,), 0), members, count))
 
 
 def _executed_k(fault, ratios=None, k=4):
@@ -652,14 +673,14 @@ def _route_trace(fault=None):
 
 ROUTE = {
     "tensor_engine.primitives.route:Route.route": _keyed(lambda fault=None: _route(fault), [
-        {"fault": f} for f in ("scores", "values", "outgrows", "base", "derived", "missing", "eps", "negative",
-                               "buffer")]),
+        {"fault": f} for f in ("scores", "values", "outgrows", "base", "derived", "exceeds", "missing", "eps",
+                               "negative", "buffer")]),
     "tensor_engine.primitives.route:Route.limit": _keyed(_routed_limit, [{"fault": "wide"}, {"fault": "biased"}],
                                                                   LimitRefusal),
     "tensor_engine.primitives.route:Route.trace": _keyed(_route_trace, [
         {"fault": f} for f in ("configured", "transposed", "values", "normalize", "eps", "bias")], FrontendError),
-    "tensor_engine.primitives.route:_exposure": guards(_exposure, ("r", Mono(), Dim("e", Mono(), 4), 2),
-                                                       [("r", Mono(), Dim("e", Mono(), 4), 5)]),
+    "tensor_engine.defn.selection:exposure": guards(_share, (2,), [(5,), (None,)], DerivationError),
+    "tensor_engine.defn.selection:fresh_rows": Plant(lambda: _fresh_rows(False), lambda: _fresh_rows(True), core=True),
     "tensor_engine.primitives.route:carried_selections": _keyed(_selections, [{"fault": "mixed"}, {"fault": "twice"}],
                                                                 DerivationError),
     "tensor_engine.defn.term:ScaledCount.resolve": guards(_executed_k, ("mono", {"experts": 1}), [

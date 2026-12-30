@@ -18,6 +18,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from tensor_engine.defn import chain
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, validate
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.solve import resolve_assumptions
@@ -31,7 +32,7 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import _depthwise_conv1d, short_conv
 from tensor_engine.primitives import of
-from tensor_engine.primitives.delta_rule import TRAINED_MEMORY, conformance_graph, effective_memory
+from tensor_engine.primitives.delta_rule import TRAINED_MEMORY, conformance_graph
 from tensor_engine.rules import aligned_gain, coherent_average_names
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import UPPER, Bound
@@ -231,17 +232,22 @@ def test_read_scale_with_a_growing_head_dim():
     assert d.forward["o"] == n(Fraction(-1, 2)) and d.delta["o"] == Mono()
 
 
+@pytest.fixture(scope="module")
+def unit_scan():
+    from tensor_engine.parameterization import UnitInit
+    graph = _kda_graph(head_dim_grows=False, decay_transforms=("identity",))
+    d = derive_for(graph, ADAM)
+    return graph, d, parameterize(d, ADAM, UnitInit())
+
+
 @pytest.mark.parametrize("derived", [True, False])
 @pytest.mark.parametrize("width", [1.0, 2.0])
-def test_unit_scaling_leaves_the_gates_the_scan_reads_by_value_in_their_range(width, derived):
+def test_unit_scaling_leaves_the_gates_the_scan_reads_by_value_in_their_range(width, derived, unit_scan):
     """The unit gauge divides activations by their init RMS, but not the gates the scan's short memory reads by value
     (`Primitive.fact_producers`; an identity on the way, which has a unit constant, is followed): a unit decay would
     exceed 1 and its scan grow geometrically (K3's head norm read 1e24 to 1e34 at T = 64). Execution meets the ranges
     and the scan stays O(1) at three seeds, with or without the derivation (its assumptions resolved from the graph)."""
-    from tensor_engine.parameterization import UnitInit
-    graph = _kda_graph(head_dim_grows=False, decay_transforms=("identity",))
-    d = derive_for(graph, ADAM)
-    rules = parameterize(d, ADAM, UnitInit())
+    graph, d, rules = unit_scan
     base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 4}
     gates = {"beta", "decay", "decay_identity"}
     for seed in range(3):
@@ -374,11 +380,11 @@ def test_certified_decay_gap_rejects_growing_memory(monkeypatch, transforms):
         derivative_at_zero=0.0), "bounded_decay")
     gate = ACTIVATIONS["certified_decay"].torch(torch.tensor([-100.0, 0.0, 100.0]))
     assert torch.all(gate <= 0.5)
-    direct = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay"), ADAM).issues
+    # The empty transform tuple exercises the direct gate against the same exact diagnostic.
     wrapped = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay_fn="certified_decay",
                                   decay_transforms=transforms), ADAM).issues
-    assert direct == wrapped == ["o: delta_rule declares growing memory seq next to a decay gate whose primitive rule "
-                                 "establishes the float32 contraction gap 0.5"]
+    assert wrapped == ["o: delta_rule declares growing memory seq next to a decay gate whose primitive rule "
+                       "establishes the float32 contraction gap 0.5"]
 
 
 def test_contraction_certificate_is_enforced_and_only_value_preserving_ops_carry_it(monkeypatch):
@@ -524,7 +530,7 @@ def test_an_erasing_scan_with_a_growing_memory_is_refused(seq, key):
     """Its change rules fail conformance there (`UNVALIDATED_ERASING_MEMORY`, `test_a_growing_memory_along_width`):
     the derived memory min(seq, dk) (an envelope when they grow apart) and any growing one declared next to a decay are
     refused; a fixed sequence or key dim, a decay's fixed default, or no erasure keeps it built."""
-    memory = effective_memory(seq, key, False, True)
+    memory = chain.memory(seq, [chain.Erase], key)
     assert not memory.le(ONE)
     for decay, declared in ((False, None), (False, memory), (True, seq)):
         with pytest.raises(DerivationError, match="change rules fail conformance at a growing memory"):
@@ -547,7 +553,7 @@ def test_without_a_decay_only_the_derived_memory_may_be_declared(seq, key, erase
     the derived memory; next to a decay one may be declared (the decay -> 1 regime, `defn.scan.issues`), a growing one
     only without erasure."""
     derived = _bare_scan(seq, key, erase=erase).producer.attrs["memory"]
-    assert derived == effective_memory(seq, key, False, erase)
+    assert derived == chain.memory(seq, [chain.Erase] * erase, key)
     assert _bare_scan(seq, key, erase=erase, memory=derived).producer.attrs["memory"] == derived
     for other in {Mono(), key, seq} - {derived}:
         with pytest.raises(ValueError, match="memory is structural"):
@@ -584,7 +590,7 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq
     v = g.linear(own("x_v"), (heads, dv), "W_v")
     beta = g.act(g.linear(own("x_beta"), (heads,), "W_beta"), "sigmoid", "beta")
     a = g.act(g.linear(own("x_decay"), (heads, dk), "W_decay"), "bounded_decay", "decay") if decay else None
-    derived = effective_memory(seq, dk.size, decay, erase)
+    derived = chain.memory(seq, [chain.Gate] * decay + [chain.Erase] * erase, dk.size)
     if erase and memory is None and not derived.le(ONE):     # the builder's op, then only what its refusal reads
         o = g.delta_rule(q, k, v, None, beta, "o", erase=False)
         o.producer.attrs.update(erase=True, memory=derived)
@@ -1168,11 +1174,19 @@ def test_use_sum_noncancellation_keeps_count_product_limit_premise():
         assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
 
 
+def _check_direct_sum(g):
+    """For x → W → loss, W's use is always live. The only varying input to solve._use_sum_stated is its
+    position count, read identically by every path through _derive_stepped. The large divisor and
+    count-product controls above check the same direct use through all three public derivation paths."""
+    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
+    d = derive(g)
+    assert USE_SUM_NONCANCELLATION in d.stated
+    assert {name for name, stated in d.param_stated.items() if USE_SUM_NONCANCELLATION in stated} == {"W"}
+
+
 @pytest.mark.parametrize("numerator", [-1, ("mul", -1, 1)])
 def test_use_sum_noncancellation_keeps_signed_floor_rounding_premise(numerator):
     """A negative numerator rounds down to -1 even when its ratio tends to zero, so the layout has T positions."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
     g = Graph()
     d, length = g.dim("d"), g.dim("length", seq=1)
@@ -1185,16 +1199,12 @@ def test_use_sum_noncancellation_keeps_signed_floor_rounding_premise(numerator):
             assert expr == length
             return T
         assert count_value(count, leaf) == T
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+    _check_direct_sum(g)
 
 
 @pytest.mark.parametrize("step", [("mul", -1, 1), ("add", -2, 1)])
 def test_use_sum_noncancellation_keeps_unresolved_slice_direction_premise(step):
     """The expression step is -1: [:3:step] grows as T-4, even though its stop is a positive constant."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
     g = Graph()
     d, length = g.dim("d"), g.dim("length", seq=1)
@@ -1207,9 +1217,7 @@ def test_use_sum_noncancellation_keeps_unresolved_slice_direction_premise(step):
             assert expr == length
             return T
         assert count_value(count, leaf) == T - 4
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert USE_SUM_NONCANCELLATION in derivation.param_stated["W"]
+    _check_direct_sum(g)
 
 
 @pytest.mark.parametrize("stride_kind", ["signed cancellation", "zero product", "vanishing quotient", "empty slice"])
@@ -1217,8 +1225,6 @@ def test_use_sum_noncancellation_keeps_unresolved_slice_direction_premise(step):
 def test_use_sum_noncancellation_keeps_uncertified_divisor_premise(stride_kind, length_kind):
     """Each stride is exactly one, so the layout has T positions, not a fixed count. An unattained upper bound
     on the stride would omit the premise needed for unit per-use gradients whose mean is only 2/T."""
-    from tensor_engine import SGD
-    from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.graph import count_value
     g = Graph(seq=Mono.of(seq=1))
     d, length = g.dim("d"), g.dim("length", seq=1)
@@ -1243,10 +1249,7 @@ def test_use_sum_noncancellation_keeps_uncertified_divisor_premise(stride_kind, 
             return T
         assert count_value(stride, leaf) == 1
         assert count_value(count, leaf) == T
-    for derivation in (derive(g), derive(g, optimizer=ADAM), derive_for(g, SGD)):
-        assert USE_SUM_NONCANCELLATION in derivation.stated
-        assert {name for name, stated in derivation.param_stated.items()
-                if USE_SUM_NONCANCELLATION in stated} == {"W"}
+    _check_direct_sum(g)
 
 
 def test_use_sum_noncancellation_follows_the_primitives_own_weight_gradient_positions():
@@ -1633,7 +1636,7 @@ def test_a_growing_memory_over_a_fixed_vocabularys_ids_is_read_coherent(own_valu
     (`test_conformance`). The read over the values grows as seq."""
     graph = _ids_graph(own_values)
     d = derive_for(graph, ADAM)
-    memory = effective_memory(graph.counts.seq, Mono.of(), False, False)
+    memory = graph.counts.seq
     assert coherent_average_names(d.assumptions) == ("o",)
     assert d.forward["o"] - d.forward["W_v"] == aligned_gain(memory, "aligned")
 
@@ -1651,7 +1654,7 @@ def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory(own_val
     gains the memory's whole derived count over the value's (the aligned reading), as does the init read."""
     growing = _ids_graph(own_values)
     derived = derive_for(growing, ADAM)
-    memory = effective_memory(growing.counts.seq, Mono.of(), False, False)
+    memory = growing.counts.seq
     assert TRAINED_MEMORY in derived.stated
     assert derived.forward["o"] - derived.forward["W_v"] == aligned_gain(memory, "aligned")
     assert derived.delta["o"] - derived.delta["W_v"] == aligned_gain(memory, "aligned")

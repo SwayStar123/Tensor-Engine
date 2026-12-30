@@ -91,11 +91,16 @@ def test_a_bounded_activation_or_a_sphere_pins_it():
     assert gauges(readout(), Sphere(ADAM)) == []
 
 
-def test_bilinear_score_and_value_output_gauges():
+@pytest.fixture(scope="module")
+def adam_attention():
+    return gauges(attention(), ADAM)
+
+
+def test_bilinear_score_and_value_output_gauges(adam_attention):
     """q . k under a softmax: W_q against W_k; attention's value path: W_v against the readout (zero-initialised: no
     init scale to measure the drift against). The scaling is the derivation's relative step of the hidden maps (muP
     Adam: n^-1 / n^-1/2)."""
-    qk, vo = gauges(attention())
+    qk, vo = adam_attention
     assert (qk.params, vo.params) == (("W_k", "W_q"), ("W_out", "W_v"))
     assert qk.reason == "the loss is invariant to rescaling W_k by c^-1, W_q by c"
     assert vo.reason == "the loss is invariant to rescaling W_out by c^-1, W_v by c"
@@ -105,10 +110,10 @@ def test_bilinear_score_and_value_output_gauges():
     assert vo.scaling.endswith("; W_out starts at zero: no init scale to measure it against")
 
 
-def test_a_fixed_score_multiplier_adds_only_its_placement():
+def test_a_fixed_score_multiplier_adds_only_its_placement(adam_attention):
     """q . k at multiplier 1 (derived: 1/head dim): the same loss gauges, and one more finding, the placement W_q and
     W_k carry, half each (their exchange split equally; `rescaling.placements`)."""
-    derived = {(f.params, f.reason) for f in gauges(attention())}
+    derived = {(f.params, f.reason) for f in adam_attention}
     found = gauges(attention(scale=ONE))
     extra = [f for f in found if (f.params, f.reason) not in derived]
     assert len(found) == len(derived) + 1 and [f.params for f in extra] == [("W_k", "W_q")]
@@ -157,14 +162,14 @@ def test_names_do_not_break_ties():
     assert gauge.scopes == twin.scopes
 
 
-def test_a_gradient_step_moves_it_at_second_order():
+def test_a_gradient_step_moves_it_at_second_order(adam_attention):
     """Under SGD (the update is the gradient) the cross term vanishes without momentum: the bound is squared."""
     qk, _ = gauges(attention(), SGD)
     assert qk.scaling == ("sum_p v_p ||theta_p||^2 / eta_p (eta_p its lr) is conserved by gradient flow, restored by "
                           "nothing: it drifts with the steps, each moving it by O(n^(-1/2)) relative to the init scale "
                           "(O(n^-1) without momentum, beta1 = 0: a gradient step moves it by exactly "
                           "sum_p v_p eta_p ||g_p||^2, its cross term vanishes)")
-    assert "not conserved" not in qk.scaling and "exactly" not in gauges(attention(), ADAM)[0].scaling
+    assert "not conserved" not in qk.scaling and "exactly" not in adam_attention[0].scaling
 
 
 def test_per_parameter_rates_weight_the_conserved_quantity():

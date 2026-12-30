@@ -1,7 +1,10 @@
 """The architecture-lint demo (`experiments/lint_demo.py`) on real Hugging Face / timm / diffusers models: the README's
-claims, pinned at the versions of `requirements-corpus.txt`. Each model's lint findings (kind, parameters), or the exact
-`FrontendError` the frontend rejects it with, and a pinned part of some reasons. A case listed in `FOCUS` pins only
-the kinds it demonstrates."""
+claims, pinned at the versions of `requirements-corpus.txt`. Each model's lint findings (kind, parameters) and a pinned
+part of some reasons. A case listed in `FOCUS` pins only the kinds it demonstrates.
+
+Normalised OLMoE pins two down_proj findings absent from Qwen3. The raw OLMoE router uses Qwen3's router findings.
+``hf_glm4_moe`` is not traced: ``hf_glm4_moe_experts`` includes all its findings. Both SD3 tables are traced to check
+their projection gradients."""
 import os
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
@@ -10,8 +13,8 @@ import pytest
 import torch
 
 from experiments.lint_demo import CASES, WIDTHS, causal_lm, traced
-from tensor_engine import ADAM, derive_for, lint, solve
-from tensor_engine.frontend import FrontendError
+from tensor_engine import ADAM, derive_for, lint, parameterize, solve
+from tensor_engine.assumptions import ACT_GRADIENT_INDEPENDENCE
 from tensor_engine.rescaling import STREAM, gauges
 from tests.cached import cache
 from tests.test_community_model_corpus import require_pinned
@@ -31,10 +34,9 @@ SD3_QK = tuple(SD3_ATTN + f"{p}.{s}" for p in ("add_k_proj", "to_k", "to_q") for
 # the one block is the last: its attention keeps the image tokens only, which the text queries never reach
 SD3_READOUT = ("never reaches the loss (all of it): spatial_transform 'hidden_states_8'@0 reads only axis 1 [0-15] of "
                "19 of input 0")
+SD3_TABLES = ("sd3_cropped_table", "sd3_sincos_table")
 SD3 = [
     *(("dead", (SD3_ATTN + f"add_q_proj.{s}",), SD3_READOUT) for s in ("bias", "weight")),
-    # the feed-forward's first projection: only an upper bound reaches its gradient, its eps read from it
-    ("one_sided", tuple(f"model.transformer_blocks.0.ff.net.0.proj.{s}" for s in ("bias", "weight"))),
     # the text stream is read through parameter-free norms only
     ("gauge", ("model.context_embedder.bias", "model.context_embedder.weight")),
     # the fixed 1/sqrt(head dim) of a growing head carried by the live q and k of both streams, n^(-1/4) each
@@ -105,8 +107,8 @@ DENSE = tuple(sorted(("model.lm_head.weight", MOE + "embed_tokens.weight", MOE +
                                    "v_proj.weight")))))))
 
 
-def undetermined(dense, members):
-    return [("undetermined", params, f"{field}: duration exponent not asserted") for params in (dense, members)
+def undetermined(*groups):
+    return [("undetermined", params, f"{field}: duration exponent not asserted") for params in groups
             for field in ("lr", "weight_decay")]
 
 
@@ -114,7 +116,8 @@ STARVED = "falls as experts^-1, and these rules do not follow it: `training=` le
 
 
 def raw_experts(*one_sided):
-    return [MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")),
+    return [("unchecked", (), "residual stream gradients diverge (derived)"),
+            MARGIN, ("fading", (*EXPERTS, ROUTER, MOE_LAYER + "post_attention_layernorm.weight")),
             ("starved", EXPERTS, STARVED), *one_sided, *MOE_GAUGES, *QK_NORM_GAUGES,
             *undetermined(tuple(sorted((*DENSE, ROUTER))), EXPERTS)]
 # the routed write's fixed multiplier 1 where the derived one is L^-1 (the depth budget), carried by down_proj
@@ -124,9 +127,15 @@ ROUTE_PLACEMENT = ("gauge", (MOE_LAYER + "mlp.experts.down_proj",))
 ROUTED_GAUGES = [*MOE_GAUGES[:2], ROUTE_PLACEMENT, MOE_GAUGES[2]]
 
 
-def normalized_experts(*one_sided):
+DOWN_PROJ_CHANGES = [
+    ("undetermined", (EXPERTS[0],), f"{EXPERTS[0]} are not shown to learn: the attained {change} change "
+                                    "does not reach their scale")
+    for change in ("own", "total")]
+
+
+def normalized_experts(*one_sided, down_proj=()):
     return [MARGIN, ("starved", (*EXPERTS, ROUTER), STARVED), *one_sided, *ROUTED_GAUGES, *QK_NORM_GAUGES,
-            *undetermined(DENSE, (*EXPERTS, ROUTER))]
+            *undetermined(DENSE), *down_proj, *undetermined((*EXPERTS, ROUTER))]
 # the linears whose fan-in grows with width (the embedding's is the fixed vocabulary); the gauges are hf_llama's
 LLAMA_WIDE = ["model.lm_head.weight", *(LLAMA_LAYER + p + ".weight" for p in (
     "mlp.down_proj", "mlp.gate_proj", "mlp.up_proj", "self_attn.k_proj", "self_attn.o_proj", "self_attn.q_proj",
@@ -189,28 +198,31 @@ EXPECTED = {
     "hf_gpt2": [GPT2_REDUNDANT],
     "hf_mixtral": [MARGIN, MOE_GAUGES[0], ("gauge", (MOE + "embed_tokens.weight", *(MOE_LAYER + p for p in (
         "input_layernorm.weight", "mlp.experts.down_proj",
-        *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2]],
+        *(f"self_attn.{p}_proj.weight" for p in "koqv"))))), ROUTE_PLACEMENT, MOE_GAUGES[2],
+        *DOWN_PROJ_CHANGES],
     "hf_qwen3_moe": [MARGIN, QK_NORM_ONE_SIDED, *ROUTED_GAUGES, *QK_NORM_GAUGES],
     "hf_olmoe": [OLMOE_PADDING, MARGIN, *ROUTED_GAUGES, *QK_NORM_GAUGES],
     "hf_qwen3_moe_experts": raw_experts(QK_NORM_ONE_SIDED),
     "hf_qwen3_moe_normalized_experts": normalized_experts(QK_NORM_ONE_SIDED),
-    "hf_olmoe_experts": [OLMOE_PADDING, *raw_experts()],
-    "hf_olmoe_normalized_experts": [OLMOE_PADDING, *normalized_experts()],
+    "hf_olmoe_normalized_experts": [OLMOE_PADDING, *normalized_experts(down_proj=DOWN_PROJ_CHANGES)],
     # MLA: the latent's norm gain against kv_b_proj, the shared rotary key part with kv_b_proj against q_proj
     "hf_deepseek_v3": sigmoid_routed(("kv_a_layernorm", "kv_a_proj_with_mqa", "kv_b_proj", "o_proj", "q_proj")),
-    "hf_glm4_moe": GLM_FINDINGS,
     "hf_glm4_moe_experts": SIGMOID_EXPERTS,
     "hf_glm4_moe_raw_experts": SIGMOID_EXPERTS,
-    "sd3_cropped_table": SD3,
-    "sd3_sincos_table": SD3,
+    **dict.fromkeys(SD3_TABLES, SD3),
 }
 FOCUS = {"hf_llama_target": {"finite_width"}, "timm_convnext_target": {"finite_width"}, "hf_gpt2": {"redundant"}}
 PACKAGES = {"hf": "transformers", "timm": "timm", "sd3": "diffusers"}
 
 
 @cache
+def _traced(name: str):
+    return traced(name)
+
+
+@cache
 def _llama_case():
-    model = traced("hf_llama")
+    model = _traced("hf_llama")
     return model, derive_for(model.graph, ADAM)
 
 
@@ -219,7 +231,7 @@ def test_a_zero_init_head_makes_every_gradient_upstream_of_it_one_sided():
     """timm's JAX init zeroes the head: the parameters upstream of its input (structure of the traced graph) have
     one-sided gradients, cut at the head."""
     require_pinned("timm")
-    model = traced("timm_vit_zero_head")
+    model = _traced("timm_vit_zero_head")
     graph = model.graph
     (head,) = [op for op in graph.ops if op.param is not None and op.param.zero_init and op.kind == "linear"]
     upstream = sorted(solve.upstream_params([head.inputs[0]]))
@@ -230,21 +242,34 @@ def test_a_zero_init_head_makes_every_gradient_upstream_of_it_one_sided():
         one_sided.reason)
 
 
+def _assert_sd3_projection(d):
+    """Fixed output count and order-one gates preserve the readout scale. For centred Gaussian input and independent
+    gradient, gelu_tanh passes at least 1/8 of the incoming second moment (act_backward_lower, #650)."""
+    scale = d.params["model.proj_out.weight"].sigma
+    assert scale is not None
+    assert d.params["model.transformer_blocks.0.ff.net.2.bias"].grad == scale
+    rules = parameterize(d, ADAM)
+    for suffix in ("bias", "weight"):
+        name = f"model.transformer_blocks.0.ff.net.0.proj.{suffix}"
+        assert name in d.stepped and name not in d.unattained_grads[0]
+        assert d.params[name].grad == rules[name].eps == scale
+        assert ACT_GRADIENT_INDEPENDENCE in rules[name].assumes
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("name", EXPECTED)
 def test_lint_demo(name):
     require_pinned(PACKAGES[name.split("_")[0]])
     expected = EXPECTED[name]
-    if isinstance(expected, str):
-        with pytest.raises(FrontendError) as error:
-            traced(name)
-        assert str(error.value) == expected
-        return
-    if name == "hf_llama":
+    if name in ("hf_llama", "hf_llama_target"):     # one model and derivation, two targets
         model, derivation = _llama_case()
-        found = lint(model, derivation=derivation)
+    elif name in SD3_TABLES:
+        model = _traced(name)
+        derivation = derive_for(model.graph, ADAM)
+        _assert_sd3_projection(derivation)
     else:
-        found = lint(traced(name), **CASES[name].lint)
+        model, derivation = _traced(name), None
+    found = lint(model, derivation=derivation, **CASES[name].lint)
     found = [f for f in found if name not in FOCUS or f.kind in FOCUS[name]]
     assert [(f.kind, f.params) for f in found] == [e[:2] for e in expected]
     if name == "hf_llama_target":
@@ -305,16 +330,19 @@ def test_llama_gauge_directions_leave_the_real_logits_invariant():
             assert deviation(vector, per_layer, only=p) > control, (vector, p)
 
 
+TWINS = {"hf_olmoe_experts": "hf_qwen3_moe_experts"}
+
+
 @pytest.mark.slow
-@pytest.mark.parametrize("name", ["hf_qwen3_moe_experts", "hf_qwen3_moe_normalized_experts", "hf_olmoe_experts",
-                                  "hf_olmoe_normalized_experts", "hf_glm4_moe_experts", "hf_glm4_moe_raw_experts"])
+@pytest.mark.parametrize("name", ["hf_qwen3_moe_experts", "hf_qwen3_moe_normalized_experts", "hf_glm4_moe_experts",
+                                  "hf_glm4_moe_raw_experts", *TWINS, "hf_olmoe_normalized_experts"])
 def test_unselected_router_logits_get_gradient_exactly_where_lint_reads_the_router_dense(name):
     """On the real model (float64, 8 experts): the router's logits of the unselected experts get a gradient at every
     position, relative to the selected ones', exactly where `test_lint_demo` finds the router not starved
     (unnormalised softmax weights); under normalised softmax weights only the float32 rounding of the model's softmax is
     left, and sigmoid scores, normalised or not, give them none."""
     require_pinned("transformers")
-    exposed = any(finding[0] == "starved" and ROUTER in finding[1] for finding in EXPECTED[name])
+    exposed = any(finding[0] == "starved" and ROUTER in finding[1] for finding in EXPECTED[TWINS.get(name, name)])
     torch.manual_seed(0)
     model = CASES[name].build(WIDTHS[-1], 8).double()
     captured = []
@@ -402,4 +430,4 @@ def test_sd3_gauge_directions_leave_the_real_output_invariant():
     for module in model.modules():
         if isinstance(module, torch.nn.LayerNorm):
             module.eps = 0.0
-    assert_directions_hold(traced("sd3_cropped_table"), model, tuple(x.double() for x in case.example(model)))
+    assert_directions_hold(_traced("sd3_cropped_table"), model, tuple(x.double() for x in case.example(model)))

@@ -13,6 +13,7 @@ from functools import lru_cache, reduce, wraps
 from math import gcd, lcm
 from itertools import product
 from operator import attrgetter
+from urllib.parse import quote
 from typing import Annotated, Collection, Iterable, Mapping, Union
 
 from . import certified
@@ -114,7 +115,7 @@ def free_budget():
 @dataclass
 class _Steps:
     """The steps (`_choose` branches) the normal-form searches have taken in this context, counted alike whether a
-    result is computed or replayed from a cache (`_metered`, `rule_memo.Logs`), and the count past which a
+    result is computed or replayed from a cache (`metered`, `rule_memo.Logs`), and the count past which a
     `search_budget` refuses them (with its message)."""
     taken: int = 0
     limit: int | None = None
@@ -177,7 +178,7 @@ def unmetered():
         counter.taken, counter.limit = taken, limit
 
 
-def _metered(maxsize: int):
+def metered(maxsize: int):
     """`lru_cache` whose hits charge the steps (`_spend`) their computation took, so a `search_budget` reads a cached
     search as its computation."""
     def decorate(f):
@@ -233,6 +234,11 @@ def is_mono(x) -> bool:
         with message():
             raise NotUniform(f"a type test of {x} along the free axes {sorted(_FREE.get())}")
     return isinstance(x, Mono)
+
+
+def same_type(a, b) -> bool:
+    """Whether ``a`` and ``b`` have one type: a structural comparison's type test, refused as `is_mono` is on a scale."""
+    return is_mono(a) == is_mono(b) and type(a) is type(b)
 
 
 def is_envelope(x) -> bool:
@@ -642,7 +648,8 @@ def ray_label(rates: Mapping[str, Fraction]) -> str:
     scale = lcm(*(r.denominator for r in rates.values()))
     ints = {a: int(r * scale) for a, r in rates.items() if r}
     common = gcd(*ints.values())
-    return ", ".join(f"{a}={x // common}" for a, x in sorted(ints.items()))
+    # Delimiters in an axis label cannot alias a different ray's support.
+    return ", ".join(f"{quote(a, safe='')}={x // common}" for a, x in sorted(ints.items()))
 
 
 def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:
@@ -653,14 +660,20 @@ def witness(x: Scale, y: Scale) -> dict[str, Fraction] | None:
     return None if ray is None else dict(ray)
 
 
-def nonnegative_ray(x: Scale, axes: Collection[str]) -> Annotated[dict[str, Fraction] | None, Record]:
-    """A nonzero nonnegative ray with x >= 0. LP proposals are checked at exact rational rates."""
+def nonnegative_ray(x: Scale, axes: Collection[str], growing: Mono | None = None
+                    ) -> Annotated[dict[str, Fraction] | None, Record]:
+    """A nonzero nonnegative ray with x >= 0, on which the size ``growing`` grows if given. LP proposals are checked
+    at exact rational rates."""
     from .lp import Inexact, Polyhedron, rational_point
-    axes = tuple(sorted(set(axes) | x.axes))
+    axes = tuple(sorted(set(axes) | x.axes | (set() if growing is None else growing.axes)))
     if not axes:
         return None
     zero, one = Fraction(0), Fraction(1)
-    total = dict.fromkeys(range(len(axes)), one)
+    total = dict.fromkeys(range(len(axes)), one)     # the ray's normalisation: total . rates = 1
+    if growing is not None:
+        total = {i: growing.get(axis) for i, axis in enumerate(axes) if growing.get(axis)}
+        if not total:
+            return None
     nonnegative = [({i: -one}, zero) for i in range(len(axes))]
     for group in _groups(x):
         rows = nonnegative + [({i: -m.get(axis) for i, axis in enumerate(axes) if m.get(axis)}, zero)
@@ -669,7 +682,7 @@ def nonnegative_ray(x: Scale, axes: Collection[str]) -> Annotated[dict[str, Frac
         if not proposed.optimal:
             continue
         try:
-            point = rational_point(rows + [(total, one), (dict.fromkeys(total, -one), -one)], {}, proposed.x)
+            point = rational_point(rows + [(total, one), ({i: -v for i, v in total.items()}, -one)], {}, proposed.x)
         except Inexact:
             continue
         ray = {axis: rate for axis, rate in zip(axes, point) if rate}
@@ -802,7 +815,7 @@ def _unswept(groups) -> None:
 
 
 @_exact
-@_metered(1 << 16)
+@metered(1 << 16)
 def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> tuple[Scale, int]:
     """(the irredundant form, its monomials)."""
     groups = tuple(tuple(m for m in g if not any(o.le(m) and o != m for o in g)) for g in groups)
@@ -813,7 +826,7 @@ def _reduced(groups: tuple[tuple[Mono, ...], ...]) -> tuple[Scale, int]:
     return result, sum(map(len, _groups(result)))
 
 
-@_metered(1 << 16)
+@metered(1 << 16)
 def _normal_form(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
     """Return an irredundant sorted form; the representation is not proven unique. Every group or monomial dropped is
     one whose removal `_violation` proves leaves the max unchanged on every ray, so the value is exact."""
@@ -874,7 +887,7 @@ def _same(f, g) -> bool:
 
 
 @_exact
-@_metered(1 << 16)       # results are shared: callers must not mutate a ray
+@metered(1 << 16)       # results are shared: callers must not mutate a ray
 def _violation(f, g) -> dict[str, Fraction] | None:
     """Return a nonnegative ray where f > g, or None."""
     for group in f:
@@ -887,7 +900,7 @@ def _violation(f, g) -> dict[str, Fraction] | None:
 
 
 @_exact
-@_metered(1 << 16)
+@metered(1 << 16)
 def _summands(f, g) -> list[tuple[tuple[Mono, ...], tuple[Mono, ...]]]:
     """Return group pairs that attain f + g on an open set of rays."""
     def options(groups):

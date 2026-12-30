@@ -472,7 +472,8 @@ def test_fading_per_example_dropout_has_the_rare_event_limit_and_correct_order()
         for seed in range(trials):
             torch.manual_seed(seed)
             finite = GraphModel(graph, derivation, rules, Shape(base, {"width": width}, {}))
-            _, values = finite(None, record=True, inputs=inputs)
+            with torch.no_grad():  # only the mask statistics of the recorded activations are read
+                _, values = finite(None, record=True, inputs=inputs)
             before, after = values[op.inputs[0].name][0], values[op.output.name][0]
             ratio = after.flatten(1).norm(dim=1) / before.flatten(1).norm(dim=1)
             dropped += int((ratio == 0).sum())
@@ -581,9 +582,9 @@ def test_depth_tied_stack_finite_width_converges_to_limit():
     limits = [LimitModel(graph, d, rules, SGD, base, {"stream": 3},
                          virtual=128, sample=256, base_lr=0.5, seed=s)
               .train(tokens, targets, 1, inputs=inputs) for s in range(SEEDS)]
+    finite_inputs = {"x": inputs["x"].float()}
     finite = [finite_trace(graph, d, rules, SGD, base, {"width": 32}, tokens, targets, 1,
-                           base_depth={"stream": 3}, base_lr=0.5, seed=s,
-                           inputs={"x": inputs["x"].float()}) for s in range(SEEDS)]
+                           base_depth={"stream": 3}, base_lr=0.5, seed=s, inputs=finite_inputs) for s in range(SEEDS)]
     keys = [("res", 2), ("act", 2), ("W_out", 0)]
     for key in keys:
         lim_sq = [(t.values[1][key] - t.values[0][key]).value_rms(32) ** 2 for t in limits]

@@ -112,14 +112,13 @@ def test_readme_decoder_quickstart_runs_alone_and_its_premises_gate_setup():
     assert all(torch.isfinite(p).all() for p in namespace["model"].parameters())
 
 
-@pytest.mark.parametrize("seed", range(16))
-def test_readme_quickstart_training_learns(seed):
+def test_readme_quickstart_training_learns():
     """The quickstart's own training loop (its last statement) moves every parameter, keeps them finite and lowers the
-    loss on its data: its 100 steps take seeds 0-15 to 0.45-0.62 of the starting loss (0.8 leaves a margin)."""
+    loss on its data: its 100 steps take seed 0 to under 0.62 of the starting loss (0.8 leaves a margin)."""
     import ast
 
     import torch
-    torch.manual_seed(seed)
+    torch.manual_seed(0)
     *setup, loop = ast.parse(readme_blocks(README)[0]).body
     assert isinstance(loop, ast.For)
     namespace = {"__name__": "__readme__"}

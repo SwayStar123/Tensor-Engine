@@ -9,18 +9,25 @@ AREA = "HyperDepth"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.Sinkhorn", "TensorEngine.Proofs.HyperDepth.Stack")
 # a lazy doubly stochastic mixer (not Sinkhorn: zero column defect) with the mixer's scale derivative instantiates the
 # generic stack lemmas; zero logits instantiate the executed disagreement bound with a nonzero defect term
-EXTRA_THEOREMS: tuple[str, ...] = ("HyperDepth.depth_scaled_stack_witness", "HyperDepth.sinkhorn_zero_logit_witness")
+EXTRA_THEOREMS: tuple[str, ...] = tuple(f"HyperDepth.{t}" for t in (
+    "depth_scaled_stack_witness", "sinkhorn_zero_logit_witness", "hyper_stack_budget", "hyper_stack_near_identity",
+    "hyper_stack_lr", "hyper_stack_lower", "hyper_stack_lr_sharp", "Dynamic.normalized_cost", "Dynamic.projected_cost",
+    "Dynamic.mixer_secant", "Dynamic.increment_secant", "Dynamic.hyper_stack_dynamic", "Dynamic.hyper_stack_dynamic_lr"))
+# near-identity mixers: CHAIN's e^c response, the sharp mixer lr exponent -1 - a - s and the state-dependent mixer's
+# stream cost n (u + v) behind hyper_residual's near-identity budget row (NEAR_IDENTITY_BUDGET)
+AXIOM_IMPORTS = ("TensorEngine.Proofs.HyperDepth.NearIdentity", "TensorEngine.Proofs.HyperDepth.Dynamic")
 
 SINKHORN_LEAKAGE = Claim(
     name="sinkhorn_leakage",
     used_by=("a special case of the \"Sinkhorn leakage over depth\" assumption (defn/alternating.py `_leakage`, "
              "iters >= 2); no rule reads it"),
-    statement=("For at least two iterations and any logits, every column sum of the executed mixer is at most "
-               "n/(n+eps), so each column leaks at least eps/(n+eps) of a copy-constant stream."),
+    statement=("For at least two iterations, any logits and eps >= 0, every column sum of the executed mixer is at "
+               "most 1/(1 + eps/n + eps^2) (at most n/(n+eps)): the last row step leaves column mass s with "
+               "s (c + n eps) <= n c from an input column c <= 1, and the column step maps s to s/(s+eps)."),
     terms=(),
     lean_identity="""
-∀ {n iters : ℕ} {eps : ℝ}, 1 ≤ n → 0 < eps → 2 ≤ iters → ∀ (Z : Fin n → Fin n → ℝ) (j : Fin n),
-  ∑ i, Ops.sinkhorn iters eps Z i j ≤ (n : ℝ) / (n + eps)
+∀ {n iters : ℕ} {eps : ℝ}, 0 ≤ eps → 2 ≤ iters → ∀ (Z : Fin n → Fin n → ℝ) (j : Fin n),
+  ∑ i, Ops.sinkhorn iters eps Z i j ≤ 1 / (1 + eps / n + eps ^ 2)
 """,
 )
 
@@ -28,26 +35,28 @@ SINKHORN_STACK_SUP = Claim(
     name="sinkhorn_stack_sup",
     used_by=("a special case of the \"Sinkhorn leakage over depth\" assumption (defn/alternating.py `_leakage`, "
              "its \"only if\"); no rule reads it"),
-    statement=("Executed stack: with mixers Ops.sinkhorn iters eps Z_l (eps > 0, iters >= 2, any logits) the "
+    statement=("Executed stack: with mixers Ops.sinkhorn iters eps Z_l (eps >= 0, iters >= 2, any logits) the "
                "sup norm of the streams obeys |X_l| <= q^l |X_0| + sum_{j<l} q^(l-1-j) |write_j|, "
-               "q = n/(n+eps), and, writes bounded by W, |X_l| <= q^l |X_0| + W (n+eps)/eps. So "
-               "the stream collapses once eps L / n -> infinity and W n / eps -> 0 (any depth-scaled "
-               "write at fixed eps, not if eps shrinks with depth); the factor is large: (n+eps)/eps ~ 4.0e6 at the "
-               "default eps = 1e-6 with n = 4 streams (mHC), and the bound halves a write-free stream in "
-               "ln 2 / ln(1+eps/n) ~ 2.8e6 blocks; executed column sums measure 1 - eps (|Z| <= 1, float64), not "
-               "n/(n+eps), so a copy-constant stream halves about n = 4 times sooner (~6.9e5 blocks)."),
+               "q = 1/(1 + eps/n + eps^2) (SINKHORN_LEAKAGE), and, for eps > 0 and writes bounded by W, "
+               "|X_l| <= q^l |X_0| + W (1 + eps/n + eps^2)/(eps/n + eps^2). So the stream collapses once "
+               "(eps/n + eps^2) L -> infinity and W / (eps/n + eps^2) -> 0 (any depth-scaled write at fixed eps, not "
+               "if eps shrinks with depth); the factor is large: ~ n/eps ~ 4.0e6 at the default eps = 1e-6 with "
+               "n = 4 streams (mHC), and the bound halves a write-free stream in ~ ln 2 / (eps/n) ~ 2.8e6 blocks; "
+               "executed column sums measure 1 - eps (|Z| <= 1, float64), not q, so a copy-constant stream halves "
+               "about n = 4 times sooner (~6.9e5 blocks)."),
     terms=(),
     lean_identity="""
-(∀ {n d iters : ℕ} {eps σ : ℝ}, 0 < eps → 2 ≤ iters → ∀ (Z : ℕ → Fin n → Fin n → ℝ)
+(∀ {n d iters : ℕ} {eps σ : ℝ}, 0 ≤ eps → 2 ≤ iters → ∀ (Z : ℕ → Fin n → Fin n → ℝ)
     (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ),
     (∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)) →
-    ∀ l, ‖X l‖ ≤ ((n : ℝ) / (n + eps)) ^ l * ‖X 0‖ +
-      ∑ j ∈ Finset.range l, ((n : ℝ) / (n + eps)) ^ (l - 1 - j) * ‖fun k r => σ * (c j k * b j r)‖) ∧
+    ∀ l, ‖X l‖ ≤ (1 / (1 + eps / n + eps ^ 2)) ^ l * ‖X 0‖ +
+      ∑ j ∈ Finset.range l, (1 / (1 + eps / n + eps ^ 2)) ^ (l - 1 - j) * ‖fun k r => σ * (c j k * b j r)‖) ∧
   (∀ {n d iters : ℕ} {eps σ : ℝ}, 0 < eps → 2 ≤ iters → ∀ (Z : ℕ → Fin n → Fin n → ℝ)
     (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ) (W : ℝ),
     (∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)) →
     (∀ j, ‖fun k r => σ * (c j k * b j r)‖ ≤ W) →
-    ∀ l, ‖X l‖ ≤ ((n : ℝ) / (n + eps)) ^ l * ‖X 0‖ + W * ((n + eps) / eps))
+    ∀ l, ‖X l‖ ≤ (1 / (1 + eps / n + eps ^ 2)) ^ l * ‖X 0‖ +
+      W * ((1 + eps / n + eps ^ 2) / (eps / n + eps ^ 2)))
 """,
 )
 

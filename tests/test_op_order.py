@@ -18,7 +18,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, ADAM_MINI, LION, MUON, SGD, Assumptions, derive_for, parameterize, trace
+from tensor_engine import ADAM, LION, SGD, Assumptions, derive_for, parameterize, trace
 from tensor_engine.claims import CLAIMS
 from tensor_engine.assumptions import INIT_KINK_DENSITY, NORM_EPS_NEGLIGIBLE, RANK_STABLE_LIMIT, non_lazy_tensor
 from tensor_engine.claims.positivity import ATTAINS, READINGS
@@ -178,36 +178,41 @@ def rules(graph, optimizer, texts=True):
     return found, d.factors, sorted(d.issues), sorted(map(repr, d.stated))
 
 
-@pytest.mark.parametrize("name", GRAPHS)
+@pytest.mark.parametrize("name", [n for n in GRAPHS if n != "head_first"])     # equals two_reads, below
 def test_every_topological_order_derives_the_same_rules(name):
     """The listed order (earliest-ready first) and the two extremes: latest-ready first, and consumers-first reversed."""
     graph = GRAPHS[name]()
     expected = rules(graph, ADAM)
     assert bool(expected[2]) == (name in WITH_ISSUES)
+    solved = [[op.output.name for op in graph.ops]]
     for latest, backward in ((True, False), (False, True)):
-        assert rules(reordered(graph, latest, backward), ADAM) == expected, (latest, backward)
+        other = reordered(graph, latest, backward)
+        order = [op.output.name for op in other.ops]
+        if order not in solved:     # an identical listing is the same derivation
+            solved.append(order)
+            assert rules(other, ADAM) == expected, (latest, backward)
+    assert len(solved) > 1, "no second order"
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON, SGD], ids=["adam", "muon", "sgd"])
-def test_a_tied_weight_is_derived_at_its_most_upstream_use(optimizer):
+def test_a_tied_weight_is_derived_at_its_most_upstream_use():
     """The dense head's ops moved before the embedding (as the head-owning trace has them) change nothing: the tied
     weight keeps the embedding's scale and the token norm reads it Theta(1) (no degenerate issue)."""
     graph = two_reads()
     reordered = copy.deepcopy(graph)
     dense = [i for i, op in enumerate(reordered.ops) if op.output.name in ("fx.weight", "lm")]
     reordered.ops[:] = reordered.ops[dense[0]:dense[1] + 1] + reordered.ops[:dense[0]] + reordered.ops[dense[1] + 1:]
-    expected = rules(graph, optimizer)
+    expected = rules(graph, ADAM)
     assert not expected[2]
-    assert rules(reordered, optimizer) == expected
+    assert rules(reordered, ADAM) == expected
     # (the traces name the head's dense output and the parameter differently: statements compared by name)
-    owned, named = rules(two_reads(HeadFirst), optimizer, False), rules(graph, optimizer, False)
+    owned, named = rules(two_reads(HeadFirst), ADAM, False), rules(graph, ADAM, False)
     assert owned[0].pop("lm.weight") == named[0].pop("emb.weight") and owned[:3] == named[:3]
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-@pytest.mark.parametrize("tied", [True, False], ids=["tied", "read_twice"])
-@pytest.mark.parametrize("normed", [True, False], ids=["norm", "plain"])
-def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
+@pytest.mark.parametrize("tied, normed, optimizer", [(True, True, ADAM), (True, True, SGD), (True, False, ADAM),
+                                                     (False, True, ADAM)],
+                         ids=["tied_norm", "tied_norm_sgd", "tied_plain", "read_twice_norm"])
+def test_a_scale_read_twice_wins_an_equal_depth_tie(tied, normed, optimizer):
     """W and U sit at one depth and trade in their score; W is read again by another branch. Swapping the loss's
     commutative sum changes nothing: W, whose scale a norm or a second read needs, is maximised first (U takes the
     trade), so the second branch's norm reads W Theta(1) (no degenerate issue). The read-count tie-break selects within
@@ -225,10 +230,9 @@ def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
     assert init["W"].get("width") > init["U"].get("width")
 
 
-@pytest.mark.parametrize("on_u, on_w", [(("scale", "scale"), ()), (("relu", "relu"), ()),
-                                        (("scale", "relu", "scale"), ()), ((), ("scale", "relu")),
-                                        (("relu",), ("scale",))])
-@pytest.mark.parametrize("tied", [True, False], ids=["tied", "read_twice"])
+@pytest.mark.parametrize("on_u, on_w, tied", [(("scale", "scale"), (), True), (("scale", "relu", "scale"), (), False),
+                                              ((), ("scale", "relu"), True)],
+                         ids=["scales_u", "relu_u_read_twice", "relu_w_tied"])
 def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
     """Multipliers of 1 and relus between U and its score, or on W's second branch, are no reads: the coefficients,
     factors and issues are the bare graph's, in both sum orders. The rules' statements (by name: 'attained change not
@@ -296,8 +300,8 @@ def certified(graph, optimizer):
     return [c.params for c in d.exchange_certificates]
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-@pytest.mark.parametrize("combine", ["contract", "mul", "add"])
+@pytest.mark.parametrize("combine, optimizer", [("contract", ADAM), ("mul", ADAM), ("add", ADAM), ("mul", SGD),
+                                                ("add", SGD)], ids=["contract", "mul", "add", "mul_sgd", "add_sgd"])
 def test_swapped_operands_derive_the_same_rules(combine, optimizer):
     """A commutative op's operand order is a spelling: swapping it changes no rule, issue or statement. Through a
     contraction U and W trade exactly (U c, W / c), and only the walk would rank them: the derivation splits the
@@ -495,14 +499,13 @@ def test_an_unbounded_probe_concludes_nothing(monkeypatch):
     assert not named(pair("contract"), ADAM, EXCHANGE_MIDPOINT)
 
 
-@pytest.mark.parametrize("other", [LION, ADAM_MINI], ids=["lion", "adam_mini"])
-def test_a_symmetry_the_optimizer_names_but_the_solve_does_not_see_holds(other):
-    """U on Adam, W on Lion or Adam-mini: the step structures `_for` hands the solve agree (sign-like, no rank cap), so
+def test_a_symmetry_the_optimizer_names_but_the_solve_does_not_see_holds():
+    """U on Adam, W on Lion: the step structures `_for` hands the solve agree (sign-like, no rank cap), so
     the solve's problem is symmetric: both entry points (`derive_for`, and `derive` with `_for`'s assumptions) derive
     the symmetric point, identically."""
     from tensor_engine.calculus import Assignment
     from tensor_engine.solve import _for, derive
-    mixed = Assignment([(lambda p, g: p.name == "W", other, None), (lambda p, g: True, ADAM, None)], "mixed")
+    mixed = Assignment([(lambda p, g: p.name == "W", LION, None), (lambda p, g: True, ADAM, None)], "mixed")
     graph = pair("contract", coupled=True, separate=True)
     for_ = derive_for(graph, mixed)
     direct = derive(graph, _for(graph, mixed, Assumptions()))

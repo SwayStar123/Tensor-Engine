@@ -284,8 +284,8 @@ def test_an_exposed_parameter_under_a_summed_objective_derives_at_the_gradient_s
 
 @pytest.mark.parametrize("route", [True, False])
 def test_exposed_schedules_state_the_selection_premises_and_unexposed_ones_do_not(route):
-    stated = parameter_schedules(derive_for(routed_graph("mean", route), ADAM), ADAM, ROUTED)["W"].assumes
     d = derive_for(routed_graph("mean", route), ADAM)
+    stated = parameter_schedules(d, ADAM, ROUTED)["W"].assumes
     assert (LIMITING_MEMBER_TAIL in stated) is route
     assert (ROUTED_SELECTION in d.param_stated["W"]) is route      # the routed use states it already
 
@@ -2231,3 +2231,22 @@ def test_polar_steps_transmit_no_first_moment_gain():
         result = schedule(step, WEAK, eps=0)
         assert result.gain == -DRIFT and result.lr == Mono.of(batch=1, tokens="-1/2")
         assert matched_horizon(schedule(step, replace(WEAK, duration_exponent=None), eps=0).lr) == -1
+
+
+@pytest.mark.parametrize("wrapper", [
+    AdEMAMix(), Corrected(), Corrected(Elementwise(damped=False)), Corrected(Grafted(Elementwise(), Identity())),
+], ids=["ademamix", "mars", "mars_lion", "corrected_graft"])
+def test_a_filtering_wrappers_step_scale_filter_applies_its_filter_to_the_inners(wrapper):
+    """The step's scale reads the inner's scale filter through the wrapper's own filter (the slow EMA added, the
+    correction convolved); where the inner's scale and direction filters agree it is the executed filter."""
+    betas, lags = (0.9, 0.99), np.arange(40)
+    inner = wrapper.inner
+    if isinstance(wrapper, AdEMAMix):
+        alpha, beta3 = wrapper.mixture(wrapper.warmup, betas[0])
+        expected = inner.step_scale_filter(betas) + Filter.ema(beta3).scaled(alpha)
+    else:
+        expected = inner.step_scale_filter(betas).convolved((1 + wrapper.gain, -wrapper.gain))
+    np.testing.assert_allclose(wrapper.step_scale_filter(betas)(lags), expected(lags), rtol=1e-12)
+    if not isinstance(inner, Grafted):
+        np.testing.assert_allclose(wrapper.step_scale_filter(betas)(lags), wrapper.momentum_filter(betas)(lags),
+                                   rtol=1e-12)

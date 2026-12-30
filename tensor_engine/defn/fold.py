@@ -1,19 +1,27 @@
 """Fold over blocks. Sum changes of the writes, not copies of the incoming stream."""
-from dataclasses import dataclass, field
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from typing import Annotated
 
 from .. import core
-from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_WRITES, Stated
+from ..assumptions import (FORCING_ALONG_THE_MEAN, MIXER_ROW_BOUND, MIXER_STREAM_SENSITIVITY, NEAR_IDENTITY_SKIP,
+                           NORMALIZED_STREAM_TRANSPORT, ORTHOGONAL_BLOCK_DEVIATIONS, UNCORRELATED_WRITES, Stated)
 from ..capture import CaptureScales, factor_scale
 from ..checks import Record
 from ..errors import DerivationError
-from ..exponents import Mono, mono_max, ray_label
+from ..exponents import ONE, Mono, mono_max, ray_label
+from ..graph import Dim, Graph, Tensor
 from ..index_maps import ask
 from ..rulelang import (K, NOTHING, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
 from . import term
-from .memo import dependent, fact, term_for
+from .alternating import EntryFloor
+from .memo import dependent, fact, scope, term_for
 from .reads import valued
+
+CLAIMS = ("HYPER_DEVIATION_SUM",)
 
 
 @fact
@@ -26,7 +34,7 @@ def role(defn):
 
 @dataclass(frozen=True)
 class Write:
-    """The structural scope of a bound step; a transport still needs its declared mixing bound."""
+    """Structural scope of a bound step, with its product contract for a mixed write."""
     depth: Mono
     state: int
     mode: str
@@ -34,6 +42,8 @@ class Write:
     coefficients: tuple[int, ...]
     deferred: tuple[int, ...]
     scaled: tuple[int, ...]
+    source: term.Label | None = None
+    product: Product | None = None
 
     def scale(self, op, scales):
         value = mono_max(scales[op.inputs[i].name] for i in self.subjects)
@@ -49,9 +59,9 @@ class Write:
         return value
 
 
-def _scope(op, query):
+def _scope(op, query, native):
     """No fallback may guess the subjects of a sum or an Euler projection."""
-    if not core.available():
+    if not native:
         raise DerivationError(f"{op.output.name}: {core.UNAVAILABLE.name}; cannot establish stream write or history scope")
     reply = ask(query)
     if reply == "_":
@@ -60,15 +70,93 @@ def _scope(op, query):
 
 
 @dataclass(frozen=True)
+class Summable:
+    """Bounded products under the stated summability of this additive perturbation."""
+    source: object = field(repr=False)
+    premise = NEAR_IDENTITY_SKIP
+
+
+@dataclass(frozen=True)
+class Product:
+    """Live reading. Only the source tokens and evidence survive a graph copy, not scales or tensors."""
+    evidence: EntryFloor | Summable
+    stated: tuple[Stated, ...]
+    defect: Mono | None
+    doubly_stochastic: bool
+    learned: Tensor | None = None
+
+
+def _not_identity(fixed, x, out, n) -> str | None:
+    """Rejection guard for the stated skip. Only leading singleton broadcasts preserve the recorded matrix."""
+    import numpy as np
+    from ..attributes import _List
+
+    def literal(v):
+        return all(map(literal, v)) if type(v) in (tuple, _List) else type(v) in (int, float, bool, Fraction)
+
+    if type(fixed) is not term.Const or not literal(fixed.value):
+        return "records no fixed values"
+    if n.extent is None:
+        return f"cannot be checked against {n.name}, whose extent is not recorded"
+    table = np.asarray(fixed.value, dtype=object)
+    axes = fixed.labels[-2:]
+    if (x.labels == out.labels and fixed.labels == x.labels[len(x.labels) - table.ndim:]
+            and len(fixed.labels) == table.ndim and tuple(l.dim for l in axes) == (n, n) and len(set(axes)) == 2
+            and all(l.sort == term.FEATURE and not l.packed for l in axes)
+            and all(k == 1 for k in table.shape[:-2]) and table.shape[-2:] == (n.extent, n.extent)
+            and np.array_equal(table.reshape(n.extent, n.extent), np.eye(n.extent))):
+        return None
+    return f"is not the identity eye({n.extent})"
+
+
+@dependent
+def product(mixing, axis, depth, state):
+    """A producer's entry floor or an aligned fixed table plus an input. A bad recorded table names the fault."""
+    from ..primitives import of
+    from .structure import added_input, projected_affine
+    producer = mixing.producer
+    if producer is None or producer.output is not mixing or not producer.inputs:
+        return None
+    primitive = of(producer)
+    bound = primitive.mixing_bound(producer, axis.name, depth)
+    if bound is not None and bound.gap is not None:
+        stated = (bound.gap.premise,) + bound.gap.assumes + bound.stated
+        return Product(bound.gap, stated, bound.defect, bound.doubly_stochastic)
+    d = term_for(primitive, producer)
+    if d is None or not (pair := added_input(d.out)):
+        return None
+    fixed, x = pair
+    if fixed.table is None and not fixed.labels:
+        return None  # a scalar shift is not a recorded matrix
+    if why := _not_identity(fixed, x, d.out, axis):
+        name = fixed.table.name if fixed.table else None
+        return f"adds fixed table {name!r}, which {why}"
+    if not 0 <= x.index < len(producer.inputs):
+        return None
+    learned = producer.inputs[x.index]
+    source = producer.bound_source(x.index)
+    if source is None or learned.dims != mixing.dims:
+        return None
+    evidence = Summable(source)
+    # Column sums are free: a mixing change acts on the stream's mean in full.
+    cost = MIXER_ROW_BOUND if projected_affine(learned) is state else MIXER_STREAM_SENSITIVITY
+    stated = (evidence.premise, ORTHOGONAL_BLOCK_DEVIATIONS, FORCING_ALONG_THE_MEAN, cost)
+    return Product(evidence, stated, ONE, False, learned)
+
+
+@dataclass(frozen=True)
 class BoundPort:
-    """Which input supplied a bound at construction. Tensor.source survives structural graph copies."""
+    """Source tokens check live edges but do not distinguish isomorphic wirings."""
     index: int
     source: object = field(repr=False, compare=False)
+    state: object = field(repr=False, compare=False)
+    axis: Dim
+    evidence: EntryFloor | Summable = field(compare=False)
 
 
 def _binding(op):
     bound = op.attrs.get("mixing_port")
-    if bound is None:
+    if not isinstance(bound, BoundPort) or type(bound.index) is not int or not 0 <= bound.index < len(op.inputs):
         return "_ 0 0"
     sources = [x.source for x in op.inputs]
     ids = {x: j for j, x in enumerate([bound.source, *sources])}
@@ -76,17 +164,92 @@ def _binding(op):
 
 
 @dependent
+def _on_grid(op, out, lead):
+    """Match every executed port against the common leading coordinates and its own ordered feature block."""
+    sorts = tuple(l.sort for l in lead)
+    for leaf in term.walk(out):
+        if isinstance(leaf, term.Input):
+            tensor = op.inputs[leaf.index]
+            prefix, features = leaf.labels[:len(lead)], leaf.labels[len(lead):]
+            if (term.leading(tensor) != lead or tuple(l.sort for l in prefix) != sorts
+                    or any(l.sort != term.FEATURE or l.packed for l in features)
+                    or tuple(l.dim for l in features) != tensor.dims):
+                return False
+    return True
+
+
+def _transport(op, out, w, source):
+    """The matrix rank fixes the contraction position. Check both the Fold and the producer on this grid."""
+    from ..primitives import of
+    port = op.attrs["mixing_port"]
+    matrix, = w.deferred
+    n = source.dim
+    state, mixing = op.inputs[w.state], op.inputs[matrix]
+    lead = term.leading(state)
+    leaf, = (t for t in term.walk(out.stream) if isinstance(t, term.Input))
+    if (w.state != op.stream_input or state.source is not port.state or port.axis != n
+            or source not in leaf.labels or leaf.labels.index(source) != len(lead)
+            or mixing.dims != (n, n) or out.labels != out.step.labels
+            or not any(l.extent == source and l.dim == n for l in out.labels)
+            or term.UNPLACED in lead or not _on_grid(op, out, lead)):
+        raise DerivationError(f"{op.output.name}: mixed Fold ports do not bind the same stream and copy axis")
+    start = Graph.stream_of(state)
+    if (start.name != op.attrs.get("stream") or w.depth is None or w.depth != op.attrs.get("depth")
+            or w.depth != of(start.producer).stream_depth(start.producer)):
+        raise DerivationError(f"{op.output.name}: mixed Fold count does not match the live stream")
+    live = product(mixing, n, w.depth, state)
+    p = mixing.producer
+    if (not isinstance(live, Product) or live.evidence != port.evidence
+            or not _on_grid(p, term_for(of(p), p).out, lead)
+            or op.attrs.get("near_identity") is not isinstance(live.evidence, Summable)
+            or "defect" not in op.attrs or op.attrs["defect"] != live.defect
+            or op.attrs.get("doubly_stochastic") is not live.doubly_stochastic):
+        raise DerivationError(f"{op.output.name}: mixed Fold lacks its declared product bound on the live matrix")
+    return replace(w, source=source, product=live)
+
+
 def update(primitive, op):
-    if op.stream_role != "update":
+    if op.stream_role != "update" and primitive.stream_role != "update":
         return None
-    defn = term_for(primitive, op)
-    wire, labels = valued(op, defn, "fold")
-    # Only an axis explicitly bound to a transport contract can compose over depth.
-    copies = [str(i) for i, lab in enumerate(labels) if lab.attr and lab.dim is not None
-              and lab.attr == ("copy_axis", 0) and lab.dim == op.attrs.get("copy_axis") and "mixing_bound" in op.attrs]
-    request = " ".join([wire, str(len(copies)), *copies, _binding(op)])
-    state, mode, *ports = _scope(op, request).split()
-    return Write(defn.out.count, int(state), mode, *(tuple(map(int, p.split(","))) if p != "_" else () for p in ports))
+    # Core availability can change without a graph edit, even within a structural memo scope.
+    return _update(primitive, op, core.available())
+
+
+@dependent
+def _update(primitive, op, native):
+    defn = term_for(primitive, op) if op.inputs else None
+    if op.stream_role != "update" or defn is None or not isinstance(defn.out, term.Fold):
+        raise DerivationError(f"{op.output.name}: no verified stream write without a Fold update")
+    try:
+        wire, labels = valued(op, defn, "fold")
+        copies = [i for i, lab in enumerate(labels) if lab.attr == ("copy_axis", 0) and lab.dim is not None
+                  and lab.dim == op.attrs.get("copy_axis")]
+        request = " ".join([wire, str(len(copies)), *map(str, copies), _binding(op)])
+        state, mode, *ports = _scope(op, request, native).split()
+        args = (tuple(map(int, p.split(","))) if p != "_" else () for p in ports)
+        w = Write(defn.out.count, int(state), mode, *args)
+    except (ValueError, core.CoreError) as e:
+        raise DerivationError(f"{op.output.name}: no verified stream write with these bindings: {e}") from e
+    if w.deferred:
+        i, = copies
+        return _transport(op, defn.out, w, labels[i])
+    return w
+
+
+def transport(op):
+    """The graph-dependent mixed Write, with its source label and live product evidence."""
+    from ..primitives import of
+    with scope():
+        w = update(of(op), op)
+        return w if w and w.product else None
+
+
+def kept_count(op, axis):
+    """Only bounded products without a contraction gap keep every block's added disagreement."""
+    w = transport(op)
+    if w and w.source.dim.name == axis and isinstance(w.product.evidence, Summable):
+        return w.depth
+    return None
 
 
 def copy_term(x, b, zero):
@@ -131,7 +294,7 @@ def state_projection(op, defn, i, premise):
     origin, _ = valued(start, term_for(of(start), start), "fold.history")
     ids = {x: j for j, x in enumerate((*start.inputs, *op.inputs))}
     request = " ".join([wire, origin.partition(" ")[2], str(i), _identities(op.inputs, ids), _identities(start.inputs, ids)])
-    return tuple(map(int, _scope(op, request).split(","))), premise
+    return tuple(map(int, _scope(op, request, core.available()).split(","))), premise
 
 
 SUMMED_BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"

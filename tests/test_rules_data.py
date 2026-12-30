@@ -22,14 +22,14 @@ from tensor_engine.crossover import DIAGNOSTIC_CROSSOVER_CONSTANT, FLOORED_DIVIS
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import SCHEMA_VERSION, _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
-from tensor_engine.parameterization import Status
-from tensor_engine.sde import ISO_HORIZON, TrainingScale
+from tensor_engine.parameterization import Status, factor_branches, require_factor_branch
+from tensor_engine.sde import ISO_HORIZON, BaseHyperparameters, TrainingScale
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 
 from tensor_engine.model_zoo.models import hdit_graph, mlp
-from .cached import cache
+from .cached import cache, copied
 from .patching import patch_depth_coherence
 from tensor_engine.model_zoo.torch_models import GPT, MLP
 
@@ -42,6 +42,19 @@ def _hand_graph(hidden=True):
     h = graph.act(graph.linear(x, width, "in"), "relu")
     graph.loss(graph.linear(h, fixed, "out"), CROSS_ENTROPY)
     return graph
+
+
+@cache
+def _hand_case():
+    derivation = derive(_hand_graph())
+    return derivation, parameterize(derivation, ADAM)
+
+
+@copied
+def _hand_export():
+    """Every malformed document starts with an independent copy of the same clean export."""
+    derivation, rules = _hand_case()
+    return export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
 
 
 def _check_rests_on(loaded, derivation, rules):
@@ -96,8 +109,7 @@ def test_conformed_rules_round_trip():
     miss on every coefficient, so the levels the loader expects hold."""
     from tensor_engine.coverage import Cell
     from tensor_engine.verification import Level, Outcome, conformed
-    derivation = derive(_hand_graph())
-    rules = parameterize(derivation, ADAM)
+    derivation, rules = _hand_case()
     first, second = sorted(rules)
     cells = {first: {"lr": {"width": Cell(Outcome.FAILED, "fails: own")}},
              second: {"eps": {"width": Cell(Outcome.CONSISTENT, "the law agrees")}}}
@@ -125,9 +137,7 @@ def test_derivation_assumed_notes_round_trip():
 ])
 @pytest.mark.parametrize("key", ["derivation_assumed", "diagnostics"])
 def test_derivation_notes_reject_malformed_json(key, malformed):
-    derivation = derive(_hand_graph())
-    rules = parameterize(derivation, ADAM)
-    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
+    data = _hand_export()
     data[key] = malformed
     with pytest.raises(ValueError, match=f"{key}: expected a list of nonempty strings"):
         load_rules(data)
@@ -222,6 +232,12 @@ def _premised_export(monkeypatch):
     return json.loads(json.dumps(export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes=traced.bases)))
 
 
+@copied
+def _premised_document():
+    with pytest.MonkeyPatch.context() as patch:
+        return _premised_export(patch)
+
+
 @pytest.mark.parametrize("damage,match", [
     (lambda data, name: data["parameters"][name]["premises"].clear(), r"\.init_std: invalid status"),
     (lambda data, name: data["parameters"][name]["premises"][0].update(statement="other"), r"premises: not among its"),
@@ -229,10 +245,10 @@ def _premised_export(monkeypatch):
     (lambda data, name: data["factors"].update({name: {"expression": {"kind": "mono", "exponents": {}},
                                                        "premises": []}}), r"named as parameters with other premises"),
 ], ids=["dropped", "not rested on", "wrong kind", "factor named as a parameter with other premises"])
-def test_a_loaded_premise_must_agree_with_its_parameter(monkeypatch, damage, match):
+def test_a_loaded_premise_must_agree_with_its_parameter(damage, match):
     """A parameter's premises qualify its entries and rest in its rests_on, of a qualifying kind; a factor named
     as a parameter has its premises. Each disagreement is refused on load."""
-    data = _premised_export(monkeypatch)
+    data = _premised_document()
     name = "fc1.weight"
     assert data["parameters"][name]["premises"] and load_rules(data).premises[name]
     damage(data, name)
@@ -248,11 +264,17 @@ def _free_gain(first: Mono, second: Mono) -> Graph:
     return g
 
 
+@cache
+def _envelope_factor():
+    derivation = derive_for(_free_gain(Mono.of(a=-1), Mono.of(b=-1)), ADAM)
+    data = json.loads(json.dumps(export_rules(derivation, {}, optimizer=ADAM, base_sizes={"a": 4, "b": 8})))
+    return derivation, data
+
+
 def test_an_envelope_factor_round_trips():
     """The gain's input is max(a^-1, b^-1): its factor min(a, b) is no monomial, and is exported and loaded as is."""
-    derivation = derive_for(_free_gain(Mono.of(a=-1), Mono.of(b=-1)), ADAM)
+    derivation, data = _envelope_factor()
     assert str(derivation.factors["gain"]) == "min(a, b)"
-    data = json.loads(json.dumps(export_rules(derivation, {}, optimizer=ADAM, base_sizes={"a": 4, "b": 8})))
     assert load_rules(data).factors == derivation.factors
 
 
@@ -262,11 +284,28 @@ def test_an_envelope_factor_round_trips():
     ({"kind": "min", "terms": ["a"]}, r"terms\[0\]: unknown expression kind"),
 ], ids=["string", "no kind", "no exponents", "no terms", "bad term"])
 def test_a_malformed_factor_expression_is_refused_by_its_field(expression, match):
-    derivation = derive_for(_free_gain(Mono.of(a=-1), Mono.of(b=-1)), ADAM)
-    data = json.loads(json.dumps(export_rules(derivation, {}, optimizer=ADAM, base_sizes={"a": 4, "b": 8})))
+    data = deepcopy(_envelope_factor()[1])
     data["factors"]["gain"]["expression"] = expression
     with pytest.raises(ValueError, match=r"factors\.gain\.expression.*" + match):
         load_rules(data)
+
+
+def test_a_factor_s_past_crossovers_round_trip_without_ray_limits():
+    """A factor with no joint-ray domain keeps its floored-divisor crossover: loaded it refuses where live does."""
+    graph = Graph()
+    d_in, n, d_out = graph.dim("in", base_size=16), graph.dim("hidden", base_size=32, width=1), graph.dim("out",
+                                                                                                      base_size=8)
+    h = graph.scale(graph.linear(graph.input("x", d_in), n, "W_in"), Mono.of(width=-1), "scaled")
+    gained = graph.scale(graph.norm(h, "norm", eps=1e-1), None, "free")
+    graph.loss(graph.linear(gained, d_out, "W_out"), CROSS_ENTROPY)
+    derivation = derive_for(graph, ADAM)
+    assert not derivation.ray_limits and factor_branches(derivation)["free"]
+    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
+    loaded = load_rules(json.loads(json.dumps(data)))
+    assert loaded.factor_branches == factor_branches(derivation)
+    require_factor_branch(loaded.factor_branches, ["free"], {"width": 2})
+    with pytest.raises(DerivationError, match="free: "):
+        require_factor_branch(loaded.factor_branches, ["free"], {"width": 100})
 
 
 def test_a_factor_s_axes_need_their_reference_sizes():
@@ -509,7 +548,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 38     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 39     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -611,17 +650,15 @@ def test_stated_evidence_and_decided_obligations_round_trip(monkeypatch):
 
 
 def test_malformed_rational_names_coefficient():
-    derivation = derive(_hand_graph())
-    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
+    data = _hand_export()
     data["parameters"]["out"]["entries"]["lr"]["expression"]["exponents"]["width"] = "bad"
     with pytest.raises(ValueError, match=r"out\.lr\.width: malformed rational"):
         load_rules(data)
 
 
 def test_structural_roles_round_trip_and_reject_malformed_gate_references():
-    derivation = derive(_hand_graph())
-    rules = parameterize(derivation, ADAM)
-    data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
+    _, rules = _hand_case()
+    data = _hand_export()
     assert data["parameters"]["in"]["role"] == {
         "key": list(rules["in"].role.role_key), "gates": list(rules["in"].role.gates)}
     assert load_rules(json.loads(json.dumps(data))).rules["in"].role == rules["in"].role
@@ -661,8 +698,7 @@ def test_coupled_envelope_round_trip():
     ("lr", "zero_init"),
 ])
 def test_load_rejects_status_for_wrong_coefficient(coefficient, status):
-    derivation = derive(_hand_graph())
-    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
+    data = _hand_export()
     data["parameters"]["out"]["entries"][coefficient] = {"status": status}
     with pytest.raises(ValueError, match=rf"out\.{coefficient}: invalid status"):
         load_rules(data)
@@ -672,25 +708,23 @@ def test_load_rejects_status_for_wrong_coefficient(coefficient, status):
 @pytest.mark.parametrize("operation", ["export", "load"])
 @pytest.mark.parametrize("axis", ["width", "unused"])
 def test_base_sizes_must_be_finite_positive_numbers(value, operation, axis):
-    derivation = derive(_hand_graph())
-    rules = parameterize(derivation, ADAM)
     if operation == "export":
+        derivation, rules = _hand_case()
         with pytest.raises(ValueError, match=rf"base_sizes.{axis}"):
             export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32, axis: value})
     else:
-        data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
+        data = _hand_export()
         data["base_sizes"][axis] = value
         with pytest.raises(ValueError, match=rf"base_sizes.{axis}"):
             load_rules(data)
 
 
 def test_load_requires_referenced_base_and_nonempty_envelopes():
-    derivation = derive(_hand_graph())
-    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
+    data = _hand_export()
     data["base_sizes"] = {}
     with pytest.raises(ValueError, match="missing axes.*width"):
         load_rules(data)
-    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
+    data = _hand_export()
     data["parameters"]["out"]["entries"]["lr"]["expression"] = {"kind": "min", "terms": []}
     with pytest.raises(ValueError, match="nonempty list of terms"):
         load_rules(data)
@@ -941,9 +975,23 @@ def test_failed_ablation_diagnostic_round_trip(monkeypatch):
                                           for label, messages in data["provenance"]["requires"].items()}
 
 
+def test_provenance_renders_each_ablation_at_the_export_s_base(monkeypatch):
+    """Lion's lr is undetermined at base beta2 = 0 and derived with no base: an ablation that changes nothing must
+    attribute nothing, so it is rendered at the export's base."""
+    derivation = derive_for(_hand_graph(), LION)
+    options = {"training": TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)),
+               "base": BaseHyperparameters((0.9, 0.0), 1e-8)}
+    rules = parameterize(derivation, LION, **options)
+    assert rules != parameterize(derivation, LION, training=options["training"])
+    monkeypatch.setattr("tensor_engine.rules_data.derive", lambda *args, **kwargs: derivation)
+    data = export_rules(derivation, rules, optimizer=LION, base_sizes={"width": 32}, include_provenance=True, **options)
+    assert not data["provenance"]["requires"]
+    assert {(name, coefficient) for name, parameter in data["parameters"].items()
+            for coefficient, entry in parameter["entries"].items() if entry["depends_on"]} == set()
+
+
 def test_default_export_does_not_derive_again(monkeypatch):
-    derivation = derive(_hand_graph())
-    rules = parameterize(derivation, ADAM)
+    derivation, rules = _hand_case()
     calls = 0
 
     def counted(*args, **kwargs):
@@ -961,8 +1009,7 @@ def test_default_export_does_not_derive_again(monkeypatch):
 
 @pytest.mark.parametrize("error", [ValueError("implementation bug"), CertificateValidationError("bad certificate")])
 def test_provenance_propagates_unexpected_derivation_errors(monkeypatch, error):
-    derivation = derive(_hand_graph())
-    rules = parameterize(derivation, ADAM)
+    derivation, rules = _hand_case()
 
     def broken(*args, **kwargs):
         raise error
@@ -974,8 +1021,7 @@ def test_provenance_propagates_unexpected_derivation_errors(monkeypatch, error):
 
 
 def test_provenance_derives_each_distinct_alternative_once(monkeypatch):
-    derivation = derive(_hand_graph())
-    rules = parameterize(derivation, ADAM)
+    derivation, rules = _hand_case()
     expected = [resolve_assumptions(derivation.graph, assumptions)
                 for _, assumptions in _ablations(derivation)
                 if resolve_assumptions(derivation.graph, assumptions) != derivation.assumptions]
@@ -1023,7 +1069,7 @@ BETAS = (Beta(0), Beta(1))
     ("gradient_scale", tuple(GradientScale)),
 ])
 def test_multivalued_knobs_enumerate_every_other_value(field, vocabulary):
-    derivation = derive(_hand_graph())
+    derivation, _ = _hand_case()
     baselines = (*vocabulary, Beta("1/2")) if Beta(0) in vocabulary else vocabulary
     for value in baselines:
         baseline = replace(derivation, assumptions=replace(derivation.assumptions, **{field: value}))
@@ -1034,16 +1080,14 @@ def test_multivalued_knobs_enumerate_every_other_value(field, vocabulary):
 
 @pytest.mark.parametrize("bad", [True, 1.0])
 def test_exposure_constant_must_be_integer_rational(bad):
-    derivation = derive(_hand_graph())
-    data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM, base_sizes={"width": 32})
+    data = _hand_export()
     data["parameters"]["out"]["exposure"]["constant"]["numerator"] = bad
     with pytest.raises(ValueError, match=r"out\.exposure\.constant: malformed rational"):
         load_rules(data)
 
 
 def test_export_never_serializes_a_rule_without_a_derived_role():
-    d = derive(_hand_graph())
-    rules = parameterize(d, ADAM)
+    d, rules = _hand_case()
     name = next(iter(rules))
     rules = {**rules, name: replace(rules[name], role=None)}
     with pytest.raises(ValueError, match="do not match the derivation"):
@@ -1101,9 +1145,7 @@ def test_a_crossover_constant_round_trips_as_a_rational():
 
 @pytest.mark.parametrize("refused", ["", {}, None, [""], [3], "why"])
 def test_a_malformed_refusal_is_rejected(refused):
-    derivation = derive(_hand_graph())
-    rules = parameterize(derivation, ADAM)
-    raw = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})))
+    raw = json.loads(json.dumps(_hand_export()))
     name = next(iter(raw["parameters"]))
     raw["parameters"][name]["refused"] = refused
     with pytest.raises(ValueError, match=f"{name}.refused: expected a list of nonempty strings"):
@@ -1142,6 +1184,7 @@ def test_a_crossovers_other_counts_round_trip():
     assert _load_crossover(json.loads(json.dumps(_crossover(c)))) == c
 
 
+@cache
 def _muon_export():
     derivation = derive_for(mlp(depth=1), MUON)
     rules = parameterize(derivation, MUON)
@@ -1180,7 +1223,8 @@ def _evidenced_parent(record, parameter, **evidence):
      "reported nowhere"),
 ])
 def test_a_tampered_deduplicated_record_is_refused(tamper, message):
-    derivation, _, data = _muon_export()
+    derivation, _, clean = _muon_export()
+    data = deepcopy(clean)
     name = next(iter(derivation.deduplicated))
     parameter = data["parameters"][name]
     tamper(parameter["deduplicated"][0], parameter)

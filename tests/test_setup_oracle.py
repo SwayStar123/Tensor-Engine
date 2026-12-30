@@ -4,8 +4,6 @@ hides momentum and coupled decay), for models with free modules, multiplier mark
 constants (held at their traced value, written by setup; computed by the forward), under both gauges and every
 optimizer a stock class executes; every order of the three setup steps; and the rendered coefficients against the
 rules' exponents evaluated directly, which a rendering error shared by every leg would not survive."""
-import itertools
-
 import pytest
 import torch
 
@@ -151,15 +149,21 @@ def _same(got, expected, exact=False):
 @pytest.mark.parametrize("optimizer, decay", [(ADAM, 0.1), (SGD, None)], ids=["adamw", "sgd"])
 @pytest.mark.parametrize("name", CASES)
 def test_graph_model_traced_stock_and_codegen_take_the_same_two_steps(name, optimizer, decay, gauge):
+    """Compare all four consumers and both admitted setup orders under AdamW (apply first, `test_setup_path`)."""
     if (name, gauge) in REFUSED:
         _refused_alike(name, optimizer, gauge, decay)
         return
     _, _, engine, _ = _traced_leg(name, optimizer, gauge, decay, stock=False)
-    _, _, stock, _ = _traced_leg(name, optimizer, gauge, decay, stock=True)
-    generated, _ = _generated_leg(name, optimizer, gauge, decay)
+    order = ("apply", "init", "groups")
+    _, _, stock, _ = _traced_leg(name, optimizer, gauge, decay, stock=True, order=order)
+    generated, _ = _generated_leg(name, optimizer, gauge, decay, order=order)
     _same(stock, generated, exact=True)         # one runtime, one plan, one torch class
     _same(engine, stock)                        # EngineOptimizer's step is the stock class's
     _same(_graph_model_leg(name, optimizer, gauge, decay, *_initialised(name, optimizer, gauge))[0], engine)
+    if optimizer is ADAM:
+        order = ("apply", "groups", "init")
+        _same(_traced_leg(name, optimizer, gauge, decay, stock=True, order=order)[2], stock, exact=True)
+        _same(_generated_leg(name, optimizer, gauge, decay, order=order)[0], stock, exact=True)
 
 
 def test_the_oracle_fails_on_a_planted_coefficient_and_a_planted_update():
@@ -300,20 +304,6 @@ def test_a_moved_numeric_constant_is_its_exact_value_rounded_once_by_every_consu
     traced.apply_multipliers(model, rules, deep)
     traced.init_(model, rules, deep)
     assert [block.eps for block in model.blocks] == [1e-6 * (1 / 9)] * 9
-
-
-@pytest.mark.parametrize("gauge", GAUGES)
-@pytest.mark.parametrize("name", CASES)
-def test_every_order_of_the_setup_steps_gives_the_same_outputs_gradients_and_weights(name, gauge):
-    if (name, gauge) in REFUSED:
-        _refused_alike(name, ADAM, gauge, 0.1)
-        return
-    orders = list(itertools.permutations(("init", "apply", "groups")))
-    orders = [order for order in orders if order[0] == "apply"]     # both refuse the others (`test_setup_path`)
-    traced_runs = [_traced_leg(name, ADAM, gauge, 0.1, stock=True, order=order)[2] for order in orders]
-    generated_runs = [_generated_leg(name, ADAM, gauge, 0.1, order=order)[0] for order in orders]
-    for run in traced_runs[1:] + generated_runs:
-        _same(run, traced_runs[0], exact=True)
 
 
 @pytest.mark.parametrize("optimizer, decay", [(ADAM, 0.1), (SGD, None)], ids=["adamw", "sgd"])

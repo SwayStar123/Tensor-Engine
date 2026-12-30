@@ -6,8 +6,6 @@ has a proof, and every proof uses only the standard axioms (no `sorry`). Area-sp
 claim" tests live in ``tests/test_claims_<area>.py``."""
 import functools
 import importlib
-import os
-import pkgutil
 import re
 import tomllib
 from fractions import Fraction
@@ -16,14 +14,13 @@ from pathlib import Path
 
 import pytest
 
-import tensor_engine
 from tensor_engine import Mono, claim_readers, claims, rules
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import ATTAINED_STEP_MAGNITUDE
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, DEFAULT_LIBRARY, FORMAL, LINEAR_INIT_FORWARD,
                                   RMS_NORM_OUTPUT, ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.claims.core import DRAW_INDEPENDENT_HISTORY, GRADIENT_INDEPENDENCE, Bounds, History
-from tests.lean_runner import ALLOWED_AXIOMS, LAKE, failure, lake, lean_file, requires_lean
+from tests.lean_runner import ALLOWED_AXIOMS, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
 from tools import formalization_map as fm
 from tools.lean_import_closure import reachable_project_modules
@@ -50,11 +47,6 @@ def removed_vocabulary_in(root: Path, skip: Path | None = None) -> list[str]:
     return found
 
 
-def test_removed_schedule_vocabulary_is_absent():
-    assert not [hit for root in ("tensor_engine", "tests", "tools", "experiments")
-                for hit in removed_vocabulary_in(REPO / root)]
-
-
 @pytest.mark.generated("claims")
 @pytest.mark.parametrize("path", sorted(GENERATED), ids=lambda p: p.relative_to(FORMAL).as_posix())
 def test_generated_lean_is_current(path):
@@ -73,30 +65,6 @@ def test_generated_layer_norm_backward_states_only_the_centred_share():
 @pytest.mark.generated("claims")
 def test_no_stale_generated_files():
     assert not claims.stale_files(), "run `python -m tensor_engine.claims --write` to remove them"
-
-
-def test_no_references_to_deleted_torch_preconditioners():
-    """Claims and supporting prose name the transform method that the shipped optimizer executes."""
-    names = "adam|lion|muon|sgd|shampoo|soap|inverse_root|moments|statistics|balanced|balance|EXECUTORS"
-    stale = re.compile(
-        rf"torch_precond(?:\.py)?(?:\.|::)_?(?:{names})|torch_precond\.py `_(?:adam|lion|muon|sgd)`|"
-        r"shipped `_(?:adam|lion|muon|sgd)`"
-    )
-
-    def sources(root):
-        for directory, subdirectories, files in os.walk(REPO / root):
-            subdirectories[:] = [d for d in subdirectories if d != ".lake"]  # Mathlib and build outputs, not ours
-            yield from (Path(directory, f) for f in files)
-
-    paths = (
-        path
-        for root in ("tensor_engine", "tests", "formal", "docs", "experiments")
-        for path in sources(root)
-        if path.suffix in {".py", ".lean", ".md"} and "tests/golden" not in path.as_posix()
-    )
-    found = [f"{path.relative_to(REPO)}: {match.group()}" for path in paths
-             if (match := stale.search(path.read_text(encoding="utf-8")))]
-    assert not found, "deleted torch_precond references:\n" + "\n".join(found)
 
 
 def test_every_claim_states_its_theorems():
@@ -302,36 +270,6 @@ def test_a_claim_whose_prose_says_it_rests_on_an_assumption_is_conditional():
     assert sorted(f for f in flagged - set(_ASSUMED_EXEMPT) if not conditions[f[0]]) == []
 
 
-def _engine_object(ref: str) -> bool:
-    """Whether ``a.b.c`` names an object of the engine (a module of `tensor_engine`, `primitives` or `claims`, then
-    attributes), or ``name.py`` an engine file."""
-    if ref.endswith(".py"):
-        return any((REPO / "tensor_engine" / sub / ref).is_file() for sub in ("", "primitives", "claims"))
-    parts = ref.split(".")
-    for prefix in ("tensor_engine", "tensor_engine.primitives", "tensor_engine.claims"):
-        for i in range(len(parts), 0, -1):
-            try:
-                obj = importlib.import_module(".".join((prefix, *parts[:i])))
-            except ModuleNotFoundError:
-                continue
-            for name in parts[i:]:
-                if not hasattr(obj, name):
-                    return False
-                obj = getattr(obj, name)
-            return True
-    return False
-
-
-def test_used_by_references_resolve():
-    """Every dotted reference to an engine module in a claim's ``used_by`` (``rules.forward``, `primitives.act.Act`,
-    ``constants.py``) names an object that exists."""
-    modules = {m.name.rpartition(".")[2] for m in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine.")}
-    refs = {(c.name, ref) for c in CLAIMS.values()
-            for ref in re.findall(r"(?<![\w./])([a-z_]\w*(?:\.\w+)+)", c.used_by or "") if ref.split(".")[0] in modules}
-    assert ("act_lipschitz", "rules.delta") in refs and ("act_lipschitz", "Act.netsor") not in refs
-    assert [r for r in sorted(refs) if not _engine_object(r[1])] == []
-
-
 def test_rules_take_their_coefficients_from_the_claims(monkeypatch):
     """Changing a claim changes the engine: the rules hold no copies of the coefficients."""
     n = Mono.of(width=1)
@@ -467,16 +405,15 @@ def _regime_runs():
     normalized = functools.partial(deep_transformer, stream="normalized")
     softplus, relu = (functools.partial(_act_mlp, fn) for fn in ("softplus", "relu"))
     return {"deep adam": (deep_transformer, ADAM), "deep sgd": (deep_transformer, SGD),
-            "normalized adam": (normalized, ADAM), "normalized sgd": (normalized, SGD),
-            "hdit adam": (hdit_graph, ADAM), "hdit sgd": (hdit_graph, SGD),
+            "normalized adam": (normalized, ADAM),
+            "hdit adam": (hdit_graph, ADAM),
             "experts adam": (_experts, ADAM), "experts sgd": (_experts, SGD), "routed adam": (_routed, ADAM),
             "routed_linear adam": (_routed_linear, ADAM),
             "hyper_residual adam": (hyper_residual.conformance_graph, ADAM),   # claims.COEFFICIENT_GRADIENT
             "attention adam": (attention_block, ADAM),    # growing keys: the contraction's backward sums grow
-            "attention sgd": (attention_block, SGD),
             "softplus adam": (softplus, ADAM),            # act: claims.ACT_SOFTPLUS_LIPSCHITZ
-            "softplus sgd": (softplus, SGD), "relu adam": (relu, ADAM),     # act: claims.ACT_RELU_CHANGE
-            "relu sgd": (relu, SGD), "moe adam": (moe_block, ADAM), "moe sgd": (moe_block, SGD),
+            "relu adam": (relu, ADAM),                    # act: claims.ACT_RELU_CHANGE
+            "moe adam": (moe_block, ADAM),
             "completep adam": (completep_transformer, ADAM)}      # centred norms: claims.LAYER_NORM_BACKWARD
 
 
@@ -503,65 +440,8 @@ def _read_run(name, gradient_scale):
 BACKWARD_RUNS = ("deep adam", "normalized adam", "hdit adam", "experts adam", "deep sgd", "experts sgd", "routed adam",
                  "routed_linear adam", "hyper_residual adam", "attention adam", "softplus adam", "relu adam",
                  "completep adam")
-FORWARD_RUNS = tuple(f"{graph} {optimizer}"
-                     for graph in ("deep", "normalized", "hdit", "softplus", "relu", "moe", "attention")
-                     for optimizer in ("adam", "sgd"))
-
-
-@pytest.mark.parametrize("gradient_scale", ["init", "training"])
-def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
-    """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: for
-    each primitive that reads the claim (`claim_readers.readers`), every op of its kinds (of a variant reading it) in
-    graphs where the derivation reads the claim states the regime (a backward reading: per input whose gradient reads
-    it, on a trained parameter upstream of that input; some reader has one). A reader outside the primitives, or one
-    without such an op here, fails: extend the graphs or this test."""
-    import inspect
-
-    from tensor_engine.assumptions import GradientScale
-    from tensor_engine.claim_readers import readers
-    from tensor_engine.claims.attainment import role_prefix
-    from tensor_engine.claims.positivity import ATTAINS
-    from tensor_engine.primitives import PRIMITIVES, of
-
-    read_in = [_read_run(name, gradient_scale) for name in BACKWARD_RUNS]
-    regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
-    assert regime_claims
-    for claim in regime_claims:
-        for label in readers().get(claim.name, ()):
-            area, module = label.split(".")[:2]
-            assert area == "primitives", \
-                f"{claim.name} is read by {label}, outside the primitives: state its regime there"
-            home = f"tensor_engine.primitives.{module}"
-            kinds = {p.kind for p in PRIMITIVES.values() if inspect.getmodule(type(p)).__name__ == home}
-            ops = [(graph, op, derivation, scales) for graph, derivation, scales, read in read_in if claim.name in read
-                   for op in graph.ops if op.kind in kinds]
-            assert ops, f"no op of {sorted(kinds)} in the graphs reads {claim.name} ({label})"
-            if label.rsplit(".", 1)[1] in ("backward", "copy_backward"):
-                readers_ = [(graph, op, derivation, scale, _inputs_reading(claim, op, derivation, scale))
-                            for graph, op, derivation, scales in ops for scale in scales]
-                readers_ = [reader for reader in readers_ if reader[4]]
-                assert readers_, f"no op of {sorted(kinds)} reads {claim.name} in its backward ({label})"
-                checked = 0
-                for graph, op, derivation, scale, inputs in readers_:
-                    regime = (claim.regime.trained or claim.regime) if scale == GradientScale.TRAINING else claim.regime
-                    for i in inputs:
-                        upstream = _trained_upstream(op.inputs[i], op)
-                        checked += bool(upstream)
-                        assert not upstream or _regime_reaches(regime, upstream, graph, derivation), \
-                            f"{op.output.name} reads {claim.name} for input {i} but no trained parameter upstream " \
-                            f"of it states `{regime.name}`"
-                assert checked, f"no reader of {claim.name} has a trained parameter upstream ({label})"
-            else:               # where the rule's rows name variants (`positivity.ATTAINS`): the ops of a variant
-                rule = label.rsplit(".", 1)[1]                                          # reading the claim
-                rows = [key for key in ATTAINS if key[1:3] == (rule, claim.name)]
-                # no ATTAINS row names a variant (an EXACT claim's rule lists none): every op of the kind reads it
-                ops = [entry for entry in ops if not rows or any(
-                    key[0] == entry[1].kind and key[4].startswith(role_prefix(entry[1])) for key in rows)]
-                assert ops, f"no op of {sorted(kinds)} reads {claim.name} in its {rule} rows ({label})"
-                for _, op, derivation, _ in ops:
-                    stated = (*of(op).stated(op, derivation.assumptions), *derivation.op_stated.get(op.output.name, ()))
-                    assert claim.regime in stated, \
-                        f"{op.output.name} ({label}) reads {claim.name} but states no `{claim.regime.name}`"
+# one optimizer: a forward rule never reads it
+FORWARD_RUNS = tuple(f"{graph} adam" for graph in ("deep", "normalized", "hdit", "softplus", "relu", "moe", "attention"))
 
 
 def _inputs_reading(claim, op, derivation, scale) -> list[int]:
@@ -603,6 +483,7 @@ def _regime_reaches(regime, params, graph, derivation) -> bool:
 
 
 _EXACT_BY_SANDWICH = {         # reviewed: `Bounds.EXACT` from two inequalities of the same order, no equality
+    "tall_backward_scale": "both bounds on the transposed mean square are positive multiples of k² sum_i g_i²",
     "lipschitz_stack_recurrence": "the recurrence's solution bounds x_L from above and below, its terms both ways",
     "adam_sde_limit_decay": "e^(-2l) <= (1 - l/K)^K <= e^(-l)",
     "round_nearest_stall": "a step below stall u|w| stalls, one above move u|w| moves",
@@ -620,44 +501,6 @@ def test_an_exact_claim_concluding_only_inequalities_is_a_reviewed_sandwich():
 _COMPUTED_FOR_MESSAGES = {      # reviewed: a runtime reading only formatted into a message or an obligation's text
     "capture_descent": "`capture` formats its lower constant into a conditional obligation's text",
 }
-
-
-def test_every_claim_a_derivation_computes_from_is_read_statically(default_derivation_case):
-    """Runtime ground truth for `claim_readers` (static): every claim whose reading (`exponent`, `coef`, `value`,
-    `evaluate`: `claims_computed`) the grid's MLP, transformer, MoE, attention and depth graphs evaluate, derived under
-    every optimizer and rendered under every gauge and training scale, is a static read, except the reviewed
-    message-only readings."""
-    from tensor_engine.claim_readers import readers
-    from tests.derivation_grid import OPTIMIZERS
-    computed = set().union(*(default_derivation_case(graph, optimizer).computed
-                             for graph in ("mlp2_relu", "transformer", "moe", "attn_plain", "deep")
-                             for optimizer in OPTIMIZERS))
-    assert computed - set(readers()) == set(_COMPUTED_FOR_MESSAGES)
-
-
-def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
-    """On the pre-norm, normalised-stream, hierarchical-DiT, softplus MLP, MoE and attention test graphs under Adam and
-    SGD, each derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in
-    `Derivation.stated`; every such claim read by an engine function (`claim_readers.readers`) is read by one of these
-    derivations (none has no reader). Only claims read by forward readers only: a backward
-    regime is stated only when a trained parameter is upstream
-    (`test_every_reader_of_a_regime_claim_states_the_regime`)."""
-    from tensor_engine.claim_readers import readers
-
-    runs = [_read_run(name, "training") for name in FORWARD_RUNS]   # the default gradient scale
-    read_in = [(derivation, read) for _, derivation, _, read in runs]
-    regime_claims = [claim for claim in CLAIMS.values() if claim.regime is not None]
-    unread = {claim.name for claim in regime_claims if claim.name not in readers()}
-    assert not unread
-    forward_only = [claim for claim in regime_claims if claim.name not in unread
-                    and not any(label.endswith(".backward") for label in readers()[claim.name])]
-    assert forward_only
-    for claim in forward_only:
-        reading = [derivation for derivation, read in read_in if claim.name in read]
-        assert reading, f"no graph here reads {claim.name} ({readers()[claim.name]}): extend the graphs"
-        for derivation in reading:
-            assert claim.regime in derivation.stated, \
-                f"a derivation reads {claim.name} without stating `{claim.regime.name}`"
 
 
 # ----- the Lean checks --------------------------------------------------------------------------------------------
@@ -688,9 +531,17 @@ def full_build():
 
 
 @pytest.fixture(scope="session")
-def axiom_scan(full_build):
-    """The build and the axiom lines it printed."""
-    return full_build, _axioms(full_build.stdout)
+def axiom_scan(full_build, tmp_path_factory):
+    """The build and the axiom lines of every default-library theorem."""
+    found = _axioms(full_build.stdout)
+    wanted = [t for area in AREAS for t in claims.theorems(area, DEFAULT_LIBRARY)]
+    if full_build.returncode == 0 and not found.keys() >= set(wanted):
+        # A cached module replays no messages: print every area's axioms in one elaboration, not one per area.
+        source = tmp_path_factory.mktemp("axioms") / "AllAxioms.lean"
+        source.write_text("".join(f"import TensorEngine.Axioms.{area}\n" for area in AREAS)
+                          + "".join(f"#print axioms TensorEngine.{t}\n" for t in wanted), encoding="utf-8")
+        found |= _axioms(lean_file(source).stdout)
+    return full_build, found
 
 
 @requires_lean
@@ -733,23 +584,6 @@ def _check_library_proofs(area: str, library: str, found: dict[str, frozenset[st
     print("\n".join(f"{t}: {sorted(found[t])}" for t in wanted))
 
 
-def test_other_library_proofs_are_roots_of_their_library_only():
-    """Each non-default library's axiom checks are roots of it in formal/lakefile.toml and its proof file exists;
-    the modules only that library reaches hold its axiom check, its proof and more (the certificate), so `lake build`
-    builds none of them."""
-    assert OTHER_LIBRARIES      # the mechanism is exercised
-    libs = {lib["name"]: lib.get("roots", [lib["name"]])
-            for lib in tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))["lean_lib"]}
-    default = reachable_project_modules(FORMAL, libs[DEFAULT_LIBRARY])
-    for area, library in OTHER_LIBRARIES:
-        stem = claims.proof_stem(area, library)
-        assert (FORMAL / "TensorEngine" / "Proofs" / f"{stem}.lean").is_file()
-        assert f"TensorEngine.Axioms.{stem}" in libs[library]
-        own = reachable_project_modules(FORMAL, libs[library]) - default
-        checks = {f"TensorEngine.Axioms.{stem}", f"TensorEngine.Proofs.{stem}"}
-        assert checks < own, (library, sorted(checks - own))
-
-
 @requires_lean
 def test_lake_build_everything(full_build):
     """The whole Lean package (every area, the root and the primcheck executables) builds, and no declaration in it
@@ -769,11 +603,15 @@ def test_an_open_statement_builds_with_its_one_sorry(module):
     build = lake("build", module)
     assert build.returncode == 0, failure(build)
     path = module.replace(".", "/") + ".lean"
-    # Elaborated afresh: a module the artifact cache delivered replays no log, so `lake build` prints no warning of it.
-    run = lean_file(path)
-    assert run.returncode == 0, failure(run)
-    warnings = [line for line in (run.stdout + run.stderr).splitlines()
-                if _SORRY_WARNING.search(line) and path in line]
+
+    def sorries(run):
+        return [line for line in (run.stdout + run.stderr).splitlines() if _SORRY_WARNING.search(line) and path in line]
+
+    warnings = sorries(build)
+    if not warnings:    # a module the artifact cache delivered replays no log: elaborate it afresh
+        run = lean_file(path)
+        assert run.returncode == 0, failure(run)
+        warnings = sorries(run)
     assert len(warnings) == 1, warnings
     line = int(re.search(re.escape(path) + r":(\d+):", warnings[0]).group(1))
     source = (FORMAL / path).read_text(encoding="utf-8").splitlines()

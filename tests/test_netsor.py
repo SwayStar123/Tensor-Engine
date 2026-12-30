@@ -3,6 +3,8 @@ import math
 from fractions import Fraction
 from types import SimpleNamespace
 
+import pytest
+
 from tensor_engine import SGD, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.graph import Graph
@@ -25,9 +27,14 @@ def op_of(graph, name):
     return next(op for op in graph.ops if op.output.name == name)
 
 
-def test_linear_is_a_matrix_with_the_effective_std_and_fan_in():
+@pytest.fixture(scope="module")
+def two_layer():
     graph = mlp(depth=2)
-    model = model_of(graph)
+    return model_of(graph)
+
+
+def test_linear_is_a_matrix_with_the_effective_std_and_fan_in(two_layer):
+    graph, model = two_layer.graph, two_layer
     op = op_of(graph, "W_h1")
     instruction = of(op).netsor(op, model.ctx)
     assert instruction == MatMul("W_h1", model.weight_std(op) * model.ctx.factor(op), 64, op.param.in_dims,
@@ -115,10 +122,10 @@ def test_every_declared_homogeneity_claim_proves_homogeneity_of_its_activation()
         assert homogeneity in getattr(claims, name).lean_identity, (fn, name, homogeneity)
 
 
-def stream_model(graph, depth, width=1.0):
+def stream_model(graph, depth, width=1.0, *, derivation=None):
     """The executed model whose op coefficients are under test: refused rules (a sum of the stream and its scaled copy
     is refused, `Rule.refused`: copies may cancel) are executed as validation executes them."""
-    d = derive_for(graph, SGD)
+    d = derivation or derive_for(graph, SGD)
     shape = Shape({"in": 8, "d": 16, "v": 8, "out": 4}, {"width": width, "depth": float(depth)}, {"stream": 1})
     return GraphModel(graph, d, _unrefused(parameterize(d, SGD)), shape).double()
 
@@ -182,9 +189,11 @@ def test_program_unrolls_a_repeated_block_layer_by_layer():
 
 def test_a_matrix_tied_across_depth_is_outside():
     graph = stream_graph(tie=True)
-    tied = program(stream_model(graph, 3), graph.tensors["W"])
+    d = derive_for(graph, SGD)
+    tied = program(stream_model(graph, 3, derivation=d), graph.tensors["W"])
     assert isinstance(tied, Outside) and "'W'" in tied.reason and "tied weight" in tied.reason
-    assert not isinstance(program(stream_model(graph, 1), graph.tensors["W"]), Outside)     # one layer: one draw
+    single = stream_model(graph, 1, derivation=d)
+    assert not isinstance(program(single, graph.tensors["W"]), Outside)     # one layer: one draw
 
 
 def test_a_coordinate_table_is_not_a_scalar_combination():
@@ -223,10 +232,8 @@ def test_default_is_outside_for_every_other_primitive():
     assert of(op_of(g, "G")).netsor(op_of(g, "G"), ctx) == Outside("grouped 'G': not a NETSOR instruction at init")
 
 
-def test_program_is_the_upstream_chain_in_order():
-    graph = mlp(depth=2)
-    model = model_of(graph)
-    steps = program(model, graph.tensors["W_h1"])
+def test_program_is_the_upstream_chain_in_order(two_layer):
+    steps = program(two_layer, two_layer.graph.tensors["W_h1"])
     assert [s.op.output.name for s in steps] == ["W_in", "b_in", "h0", "W_h1"]
     assert [type(s.instruction) for s in steps] == [MatMul, Identity, Nonlin, MatMul]
     assert all(s.scale == 1.0 for s in steps)

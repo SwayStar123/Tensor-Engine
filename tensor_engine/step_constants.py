@@ -65,6 +65,7 @@ import numpy as np
 from scipy.special import gammaln
 
 from . import constants
+from ._scalar import matches_ratio
 from .activations import ACTIVATIONS
 from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, SUMMED_LOSS_COTANGENTS,
                           TARGET_MEAN_INDEPENDENCE, UNDRAWN_ACTION, USE_TRACE_ROUNDING, DataLaw, SpectralProbe, Stated)
@@ -529,7 +530,7 @@ def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
     """The rule of y = c T from that of T on inputs ``xs``: E|y|, an explicit RMS and the atoms' floors (inherited ones
     resolved) scale, the derived mean along fixed axes takes c's sign, a covariance is dropped, and the gradients reaching
     T are c times y's (a scaled gradient's target mean is not scaled with it: dropped). c = 0 is the fixed zero."""
-    if c == 1.0:
+    if matches_ratio(c, 1):
         return rule
     atoms = {}
     for k, resolved in inherited_atoms(xs).items():
@@ -547,7 +548,8 @@ def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
     along = rule.along
     if c < 0 and along is not None and along.mean:
         along = replace(along, mean=-along.mean)
-    return replace(rule, backward=lambda g: rule.backward(through(g)), gradient=gradient, covariance=None, along=along,
+    pullback = rule.backward
+    return replace(rule, backward=lambda g: pullback(through(g)), gradient=gradient, covariance=None, along=along,
                    abs_mean=None if rule.abs_mean is None else abs(c) * rule.abs_mean,
                    rms=None if rule.rms is None else abs(c) * rule.rms, **atoms)
 
@@ -763,8 +765,10 @@ def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
     mean = 0.0 if activation.odd else constants.act_moment(fn, 1, r) / math.sqrt(constants.act_moment(fn, 2, r))
     # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece adds its Gaussian
     # mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its per-use factors
+    # The declared zero fact, not the squared floor: a nonzero f(0) can square to zero by underflow.
     at_zero = float(activation.numpy(np.zeros(()))) ** 2
-    atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0, zero=a.zero and at_zero == 0.0)
+    atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0,
+                                                    zero=a.zero and activation.zero_at_zero)
                       for a in (x.atom, x.row_atom))
     if activation.zero_pieces and r > 0:
         share = sum(0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2))))
@@ -1418,7 +1422,7 @@ def ns_divided_difference(steps: int, s: float, t: float) -> float:
     return QUINTIC_DIVIDED_DIFFERENCE.evaluate(steps=steps, s=s, t=t)
 
 
-def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
+def spectrum_of(stat: Stat | None, n: int) -> np.ndarray:
     """The relative eigenvalues (mean 1) of the covariance of ``stat``'s ``n`` feature coordinates: the probe's measured
     spectrum when it has one for this many features, else flat (independent coordinates)."""
     s = None if stat is None else stat.spectrum
@@ -1440,8 +1444,8 @@ DRAWN_STEP = Stated(
 
 
 def _row_scale(law: GradientLaw) -> np.ndarray:
-    """The rows' relative variances in a draw: the signal's coordinate profile, else its covariance spectrum (`_spectrum`)."""
-    spectrum = _spectrum(law.delta, law.rows)
+    """The rows' relative variances in a draw: the signal's coordinate profile, else its covariance spectrum (`spectrum_of`)."""
+    spectrum = spectrum_of(law.delta, law.rows)
     if law.delta.profile is None:
         return spectrum
     if not np.allclose(spectrum, 1.0):
@@ -1485,12 +1489,12 @@ def _draw(law: GradientLaw, rng: np.random.Generator):
         # the uses' correlations are colourings of the Gaussian signals and inputs: G = Delta X^T with both coloured, so a
         # part shared by all uses is a spike above the bulk
         return (draw(coh.signals, coh.batch, m, rng, _row_scale(law)),
-                draw(coh.inputs, coh.batch, int(law.cols), rng, _spectrum(law.x, int(law.cols))))
+                draw(coh.inputs, coh.batch, int(law.cols), rng, spectrum_of(law.x, int(law.cols))))
     if _many_uses(law):                                  # the sum is an i.i.d. Gaussian matrix
         g = rng.standard_normal((m, int(law.cols)))
-        return g * np.sqrt(np.outer(_row_scale(law), _spectrum(law.x, int(law.cols)))), None
+        return g * np.sqrt(np.outer(_row_scale(law), spectrum_of(law.x, int(law.cols)))), None
     return (rng.standard_normal((m, k)) * np.sqrt(_row_scale(law))[:, None],
-            rng.standard_normal((int(law.cols), k)) * np.sqrt(_spectrum(law.x, int(law.cols)))[:, None])
+            rng.standard_normal((int(law.cols), k)) * np.sqrt(spectrum_of(law.x, int(law.cols)))[:, None])
 
 
 def gradient_spectrum(law: GradientLaw) -> tuple[np.ndarray, float]:
@@ -1745,7 +1749,7 @@ def _span_action(law: GradientLaw, transform, betas) -> float:
         law.context.state(DRAWN_STEP)
     rng = np.random.default_rng(0)
     m, n, k = law.rows, int(round(law.cols)), int(round(law.uses))
-    spectrum = _spectrum(law.x, n)
+    spectrum = spectrum_of(law.x, n)
     bartlett = np.tril(rng.standard_normal((m, m)), -1) + np.diag(np.sqrt(rng.chisquare(k - np.arange(m))))
     factor = np.sqrt(_row_scale(law))[:, None] * bartlett
     y = rng.standard_normal((m, n)) * np.sqrt(spectrum)

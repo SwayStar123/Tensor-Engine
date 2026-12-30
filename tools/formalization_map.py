@@ -66,7 +66,7 @@ files such roots, and every model root whose conclusion is one-sided, under thos
 a demoted claim's proof lines that an engine root also uses still count for that root's bridge.
 
 Run: ``python -m tools.formalization_map --write MAP`` (runs Lean twice: the statement lines, which decide the total
-claims, then the dump, ~20 min; ``--deps FILE`` reuses a dump). Needs the built formal/ tree. The map is a whole-repo
+claims, then the dump, ~20 min; ``--deps FILE`` reuses a dump). Builds its Lean imports first. The map is a whole-repo
 aggregate, so only an integration train writes it, on its clean verified head, stamped with that commit; task PRs
 never touch it. ``--check MAP`` fails when the published block differs from a fresh report (release verification).
 Generated Lean (the claims' statements and axiom checks, `Rules/Claims/`, and the generated
@@ -173,6 +173,9 @@ INTENTIONAL_RULE_GAPS = {
     "unfold": "a fixed sliding-window gather; its exponent rule is the identity",
     "stop_gradient": "a structural gradient cut; its zero backward is definitional and needs no asymptotic claim",
     "stream": "a structural source annotation; it performs no exponent computation to justify",
+    "step": ("a step leaf's value and change bounds are its range from the verified core (`core.step_leaf`, "
+             "value_sound and change_sound in Proofs/Core/Step.lean), not a claim; their attainment is stated "
+             "(`STEP_ATTAINMENT`)"),
     "zero": "an exact-zero tensor; every value, change and gradient is zero by definition, so there is no asymptotic claim",
     "Wrapper": "the forwarding base: it computes no exponent of its own",
     "Clipped": "forwards its inner's exponents; the clip is an O(1) rescale (stated, `UPDATE_CLIPPING`)",
@@ -279,9 +282,10 @@ ASSUMPTION_DISPOSITIONS = {
     "dropout read in eval mode": ("conditional modelling assumption, not proved — a read through a dropout map reads "
                                   "the eval-mode network; a training step's fresh mask zeroes the dropped entries' "
                                   "gradients"),
-    "Gaussian init draws": ("conditional modelling assumption, not proved — every draw the compiled init program "
-                            "reads at a square ungrouped matrix is i.i.d. Gaussian with a nonzero base constant; a "
-                            "uniform or orthogonal init is an unproved extension"),
+    "Gaussian init draws": ("conditional modelling assumption, not proved — the init program and the tall backward "
+                            "band require i.i.d. Gaussian draws; uniform and orthogonal init are unproved extensions"),
+    "matrix fan leading sizes": ("conditional shape assumption — each matrix extent has the declared leading size "
+                                 "on each growth ray; a rounded reference need not be that leading constant"),
     "grown regroup cells divide": ("conditional modelling assumption, not proved — a growing dim a feature regroup "
                                    "merges or splits has, at every shape, an extent the traced builds' cells divide"),
     "reader touches a shown slot": ("conditional modelling assumption, not proved — a read certain through a masked "
@@ -304,6 +308,9 @@ ASSUMPTION_DISPOSITIONS = {
     "common part along a position axis": "conditional modelling assumption, an upper bound on the gain (stated) — exact for identical copies; for a bounded copy sum the prefix's per-copy parts can make the sign step less coherent than read",
     "use-sum noncancellation": "checked at init on declared data and loss at the base build (`validate.use_sum_noncancellation`) — a parameter's gradient contributions within an example need not be positively aligned beyond independent sign-symmetric ones",
     "use-sum noncancellation beyond the sample": "conditional modelling assumption — a parameter's gradients can cancel across its uses as their count grows and in training",
+    "joint context count": "conditional modelling assumption — along seq a use's declared P_eff is the joint Gram statistic of its inputs and cotangents; its cotangent mixes no positions (`context_count`)",
+    "context count of a fresh tested use": "conditional modelling assumption — the declared count is a fresh tested use's; the in-batch signal self cross term 2 phi / B is not included",
+    "context clocks not derived": "stated limit — the betas' clocks and weight decay along the context are not derived",
     "use effective positions": "conditional modelling assumption — a use's effective positions are the graph's declared P_eff where its position count is not derived (a pool's, a traced conv's)",
     "use positions": "conditional modelling assumption — a parameter's uses and the loss may sit at different position counts the lineage does not derive",
     "use trace rounding": ("conditional modelling approximation — a use trace within 2^-48 of its absolute trace "
@@ -480,9 +487,9 @@ ASSUMPTION_DISPOSITIONS = {
         "budget at fan_out / fan_in >= 1 gradient descent can drive W0^T g to s_min^2 ~ d^-2 or into W0^T's kernel "
         "(shown on paper, not in Lean); natural training stayed within [0.58, 3.6]; stated where `backward_scale` "
         "does not certify the use"),
-    "product scale coefficient": ("conditional modelling assumption, refuted as stated — the paper results "
-        "(refereed, not in Lean) certify a Gaussian source's product scale by shape or within its query budget, not "
-        "its coefficient 1 (natural training measures 0.58 to 3.6)"),
+    "product scale coefficient": ("conditional modelling assumption, refuted as stated — the Gaussian band "
+        "(`tall_backward_scale` in Lean) and query-budget result (on paper) certify the product scale, not its "
+        "coefficient 1 (natural training measures 0.58 to 3.6)"),
     "gaussian backward law": "conditional modelling assumption, not proved — a formed gradient read as a Gaussian law in a step constant (`step_constants.gaussian_read`); the claims give its second moment only",
     "target mean independence": ("conditional modelling assumption, refuted at random logits — the loss gradient's "
                                  "target mean follows each use's input, read independent where its coherent part is "
@@ -580,6 +587,8 @@ ASSUMPTION_DISPOSITIONS = {
     "grown update operator": "decided, never stated (`Derivation.decided`) — derived where a grown map's tested gain reaches the Frobenius ceiling (claims.NORMALIZED_UPDATE_OPERATOR) or its transform's history-wide operator bound is within it, failed where its gain is below the floor; otherwise stated per structure (the grown update operator: sign, independent, fractional coherence readings)",
     "expert contrast": "decided, never stated (`Derivation.decided`) — derived: the flip term's lower side, which `claims.route_flips.ROUTE_FLIP` (`Claim.unattained`) never reads",
     "gradient-linear step onset": "decided, never stated (`Derivation.decided`) — each step's shortfall below a peak-sized step's update, exact at step 1 and bounded by the smaller bracket of onset's recurrence after (`solve._peak_onset`): derived where none, bounded otherwise (a refused or cut recurrence leaves the derivation unsettled)",
+    "route margin exponent": "decided, never stated (`Derivation.decided`) — proved: beta = 1 at a fresh Gaussian read of the ranking (RouteFlips.Gaussian, Exposure.neg_fresh), decided by `defn.selection.fresh_decided`",
+    "selection exposure at init": "decided, never stated (`Derivation.decided`) — proved: each member's chance k / N at a fresh Gaussian read (RouteFlips.Exposure.linear_rate); its concentration stays `balanced exposure`",
     "route crossing": "decided, never stated (`Derivation.decided`) — derived: the flip term's lower side, which `claims.route_flips.ROUTE_FLIP` (`Claim.unattained`) never reads",
     "contracted concat axis": "conditional modelling assumption — stated at any gradient scale, on the parameters upstream of a feature concat a reader does not contract along its joined axis (`contractions.contracts_joined_axis`, from `Primitive.axis_links`): its parts' slices then follow the downstream rows' gradients (tests/test_rule_findings.py section 7)",
     "input-proportional consumer update": "conditional modelling assumption — holds for SGD / Muon consumers, a column-normalised (Adam, sign, Lion) one violates it; decided where `solve._concat_built` derives the slices the readers build (a reading above them reported `assumptions.NotMaximal`); stated otherwise (tests/test_rule_findings.py section 7)",
@@ -1065,6 +1074,24 @@ ASSUMPTION_DISPOSITIONS = {
                              "upper bounds (value_sound, change_sound in Proofs/Core/Step.lean, read by "
                              "`core.step_leaf`); read as attained they need Theta(1) input mass on more than one piece "
                              "and a change moving a Theta(1) fraction across a breakpoint (small ball, no density law)"),
+    "scalar chart law": ("conditional modelling assumption, not proved — the input's squared-multiplier weighted law "
+                         "(bounded moment, fixed supported-annulus mass, unit-scale convergence, signed secants "
+                         "tracking slopes, rounding keeping comparisons); `claims.CHART_TRANSFER` proves the RMS "
+                         "transfer given it"),
+    "scalar support at " + PREFIX_MARK: ("conditional modelling assumption, not proved — the scalar region's input "
+                                         "variation and pullbacks survive its copies, joins and nonlinearities at "
+                                         "each onset sweep; the core's chart witness (`core.chart`) is only the "
+                                         "support it is stated over"),
+    "mean-state noise response": ("conditional transfer regime, not proved — mean-dominated, the readout's "
+                                  "first-order noise response has a nonzero DC gain at the mean state (Adam's "
+                                  "chi = eps / (A + eps)^2 on paper); the verified core proves only where it is "
+                                  "attached (Proofs/Core/TimeProgramEvidence.lean), not its content"),
+    "mean-state covariance bound": ("conditional transfer regime, not proved — a grade-0 entrywise readout has no "
+                                    "first-order noise response at the mean state (Euler's slope is zero at grade 0, "
+                                    "proved in TimeProgramMean.susceptible_sound), so the lr matches the drift alone "
+                                    "and diffusion^2 / drift^2 <= c (sigma / (A sqrt(D)))^2 with c undetermined: a "
+                                    "bounded error, not a limit; the covariance law itself stays stated "
+                                    "(`assumptions.CENTRED_RESPONSE_LAW`)"),
     "run-max second moment tracks V": ("conditional modelling assumption, not proved — AMSGrad's step is at most "
                                        "Adam's (`calculus.RUN_MAX_SECOND_MOMENT`); read as attained it needs the "
                                        "run max of V to share V's exponent (the gradient's peak scale its training "
@@ -1285,6 +1312,8 @@ ASSUMPTION_DISPOSITIONS = {
                    "statistics follow the dense law"),
     "row step hits": ("checked from the declared token law (`validate.row_step_hits`) — every read row hit many times "
                       "per step, so a lookup's stored gradient follows the dense batch law"),
+    "distinct positions": ("conditional modelling assumption — a growing position table is read at distinct positions "
+                           "within an example, so a row's share falls as 1 / uses"),
     "uniform id growth": ("conditional modelling assumption — a growing vocabulary keeps uniform ids, so a row's "
                           "share falls as 1 / vocabulary"),
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
@@ -1437,7 +1466,8 @@ RESEARCH_AREA_REASONS = {
                         "GenX programs (per-vector bounds with probability >= 1 - delta at d_w >= 64 ln 9 (1 + rho) cap "
                         "/ eps^2 or more, no realistic width; research toward the open sum lemma), behind the stated "
                         "random backward independence and bounded radial share beyond the sample; the unordered bounds "
-                        "are the triangle inequality, evidence for neither; not a shipped rule"),
+                        "are the triangle inequality, evidence for neither. The checker reads the uniform tall Gaussian "
+                        "band for a backward product's exponent, not its coefficient."),
     "ActLower": ("activation moment bounds on the executed ops (`Ops.silu`, `Ops.gelu`, ...) that ATTAINS names; the "
                  "rule model's AbsInt witnesses use the identity theorems, but no engine root uses the exponent-reading "
                  "scaling theorems, so no claim is wholly read"),
@@ -1590,19 +1620,38 @@ def sidedness_mismatches(one_sided_roots: set[str]) -> list[str]:
             and any(f"TensorEngine.{t}" in one_sided_roots for t in c.theorems())]
 
 
-def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None) -> None:
+DEPS_SCRIPT = ROOT / "tools" / "lean_decl_deps.lean"
+
+
+def dump_inputs() -> tuple[str, list[str]]:
+    """The dump source (including non-default libraries' axiom checks) and its local imports and claim libraries."""
+    from tools.lean_import_closure import imports
+
+    source = DEPS_SCRIPT.read_text(encoding="utf-8")
+    modules = {m for m in imports(source) if module_path(m).is_file()}
+    libs = {c.library for c in CLAIMS.values()}
+    extra = (m for lib in sorted(libs - {DEFAULT_LIBRARY}) for m in axiom_modules(lib))
+    return "".join(f"import {m}\n" for m in extra) + source, sorted(modules | libs)
+
+
+def build_dump() -> str:
+    """Build the dump's local imports and all claim libraries; return the source for both passes."""
+    source, targets = dump_inputs()
+    subprocess.run([sys.executable, "tools/lean_cache.py", "build", *targets], cwd=ROOT, stdout=2, check=True)
+    return source
+
+
+def run_lean(root_list: list[tuple[str, str, str]], out: Path, total: frozenset[str] | None, *,
+             source: str | None = None) -> None:
     """The dump of `lean_decl_deps.lean`. ``total`` None: only its statement lines, which decide ``total``."""
     lake = shutil.which("lake")
     if lake is None:
-        raise SystemExit("lake not found: the map needs the built formal/ tree")
-    # the claims a non-default library proves are roots too: import its axiom checks (that library must be built)
-    others = sorted({c.library for c in CLAIMS.values()} - {DEFAULT_LIBRARY})
+        raise SystemExit("lake not found: the map needs Lean")
     texts = {"roots": "\n".join(f"{category.replace(' ', '_')} {r} {area}" for r, category, area in root_list) + "\n",
              "areas": "\n".join(f"{module} {area}" for module, area in file_areas().items()) + "\n",
              "demote": "" if total is None else "".join(f"{root} {group}\n"
                                                          for root, group in demoted_roots(total).items()),
-             "deps": "".join(f"import {m}\n" for library in others for m in axiom_modules(library))
-             + (ROOT / "tools" / "lean_decl_deps.lean").read_text(encoding="utf-8")}
+             "deps": build_dump() if source is None else source}
     paths = {}
     try:
         for key, text in texts.items():
@@ -1909,7 +1958,6 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "scan_transition": "the transition propagator starts at the identity and composes one scan step at a time",
     "score_tie": "z is the common score at the tie being evaluated",
     "second_moment_average": "v is defined as the average second moment of the terms",
-    "selection_indicator": "a membership indicator takes only the values zero and one",
     "selection_size": "k names the number selected, including the swapped member",
     "share_case": "selects the present or absent case of the optional built share",
     "significand_bits": "the significand bit count includes the implicit leading bit",
@@ -1974,6 +2022,7 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "arctan_bracket": "claims.coefficient_certificates.atom_ok_arctan",
     "candidate_search": "fixpoint._least_candidate",
     "cdf_bracket": "claims.act_lower.cdf_ok",
+    "chart_witness": "core.chart",
     "coefficient_certificate": "claims.coefficient_certificates.verify",
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
     "decay_log_floor": "activations._bounded_decay_core",
@@ -2294,9 +2343,10 @@ def credit_text(total: dict[str, str]) -> str:
 def report(deps_file: Path | None = None) -> tuple[str, frozenset[str]]:
     if deps_file is None:
         deps_file = Path(tempfile.gettempdir()) / "te_lean_decl_deps.txt"
-        run_lean(roots(frozenset()), deps_file, None)
+        source = build_dump()
+        run_lean(roots(frozenset()), deps_file, None, source=source)
         found = total_claims(read_statements(deps_file))
-        run_lean(roots(found), deps_file, found)
+        run_lean(roots(found), deps_file, found, source=source)
     statements = read_statements(deps_file)
     by_statement = total_claims(statements)
     root_list = roots(by_statement)

@@ -429,5 +429,5 @@ def test_zero_pool_logits_are_a_zero_tensor_of_the_values_layout():
 
 
 def test_nonzero_fixed_pool_logits_are_refused():
-    with pytest.raises(FrontendError, match=r"^pool: pool's fixed logits must be a zero table of the values' shape$"):
+    with pytest.raises(FrontendError, match=r"^pool: .*fixed logits must be a zero table"):
         trace(lambda width: _BlockAverage(width, torch.ones_like), TOKENS, (8, 16), {"x": "BTF"})

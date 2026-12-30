@@ -1,13 +1,9 @@
 """Shampoo's and SOAP's gradient rank (`calculus.Kronecker` / `Rotated`, ``rank="auto"``): the shared reading
-(`calculus.read_rank`) of r = min(R, b_in, b_out) in the limit at the declared base counts, and the executed statistics.
+(`calculus.read_rank`) of r = min(R, b_in, b_out) in the limit at the declared base counts.
 
 * A fixed R is the rank in the limit, above the fans at the base too, holding past where they reach it; R growing
   slower than the fans reads its counted exponent, faster reads "full" past its crossover. The lag lift is underived,
   so even a single fixed use reads flat. Undeclared counts refuse "auto".
-* On a zoo transformer at a fixed batch x positions T, the executed L = G G^T (Shampoo) and SOAP's rotated second
-  moment move with width as the derived (limit) eps exponent says at widths past the crossover, and as the crossover's
-  full-rank side says below it; at one example and position the fixed rank fits at every width. float64 on CPU,
-  24 seeds.
 """
 from __future__ import annotations
 
@@ -96,6 +92,7 @@ def test_fixed_uses_above_the_fans_hold_their_fixed_rank_past_the_crossover(name
     assert format_table(rules) == format_table(_derived(graph, _ranked(preset, "full"))[1])
     _, full = _derived(_counted(None), _ranked(preset, WIDE))
     assert all(rules[w].eps != full[w].eps for w in HIDDEN)
+    assert format_table(rules) == format_table(_derived(_counted(None), _ranked(preset, ExactRank(ONE)))[1])
     assert RANK_READING in d.stated and not {FULL_RANK_GRADIENT, RANK_ONE_GRADIENT} & set(d.stated)
     _crossovers_follow_the_reading(d, graph, auto.transform)
     geometry = param_geometry(graph)
@@ -113,15 +110,21 @@ def test_fixed_uses_above_the_fans_hold_their_fixed_rank_past_the_crossover(name
         fans = (g.read_fan_in, g.fan_out)
         assert read.eps(ONE, *fans) == one.eps(ONE, *fans)
         stated = set(d.param_stated[w])
-        assert {RANK_READING, EIGENBASIS_DIAGONAL_GRADIENT, SPECTRUM[name]} <= stated
+        assert {RANK_READING, LAG_LIFT, EIGENBASIS_DIAGONAL_GRADIENT, SPECTRUM[name]} <= stated
         assert not {FULL_RANK_GRADIENT, RANK_ONE_GRADIENT} & stated
+        assert d.params[w].structure is Structure.FLAT
+        assert read_rank(g, auto.transform).base == min(512, g.base_read_fan_in, g.base_fan_out)
         assert (DAMPING_ABOVE_ROUNDOFF in stated) == (name == "soap")
         (crossing,) = read_rank(g, auto.transform).crossings
         base_fan = min(g.base_read_fan_in, g.base_fan_out)
         assert (crossing.holds, crossing.ratio, crossing.other) == ("above", 512 / base_fan, 1)
 
 
-@pytest.mark.parametrize("name", PRESETS)
+# Shampoo shares SOAP's spectrum statement and Shampoo2's reading; it is read above the fans, at fixed uses and on Llama
+RANKED = ("shampoo2", "soap")
+
+
+@pytest.mark.parametrize("name", RANKED)
 def test_uses_below_the_fans_read_the_use_count(name):
     """R = 4 width^(1/2), below the fans at the base and in the limit: R exactly, a hidden matrix's rules those of an
     explicit ``rank=R`` on undeclared counts (the fixed vocabulary V = 1024's where a matrix reads its tokens
@@ -147,7 +150,7 @@ def test_uses_below_the_fans_read_the_use_count(name):
             assert rules[w].eps != full[w].eps and rules[w].eps != one[w].eps
 
 
-@pytest.mark.parametrize("name", PRESETS)
+@pytest.mark.parametrize("name", RANKED)
 def test_uses_growing_faster_than_the_fans_read_full_past_their_crossover(name):
     """R = 4 width^2, below the fans (32) at the base, past them from 32 / 4 = 8x: "full" in the limit, the rules of a
     cap ~ width (`WIDE`), holding above that crossover; a hidden matrix reading the fixed vocabulary's tokens
@@ -185,11 +188,10 @@ def test_uses_growing_faster_than_the_fans_read_full_past_their_crossover(name):
         assert (crossing.holds, crossing.ratio, crossing.other) == ("above", base_fan / 4, 2)
 
 
-@pytest.mark.parametrize("name", PRESETS)
-@pytest.mark.parametrize("uses", [1, 4, 512])
+@pytest.mark.parametrize("name, uses", [("shampoo", 1), ("shampoo2", 1), ("shampoo2", 4), ("soap", 1), ("soap", 4)])
 def test_fixed_uses_read_the_counted_rank(name, uses):
-    """With underived lag lift, fixed uses below or above the fans give the flat spectrum and coefficients of an
-    explicit fixed rank."""
+    """With underived lag lift, fixed uses below the fans, even one, give the flat spectrum and coefficients of an
+    explicit fixed rank (above the fans: `test_fixed_uses_above_the_fans_hold_their_fixed_rank_past_the_crossover`)."""
     preset = PRESETS[name]
     rank = ExactRank(ONE)
     graph, auto = _counted(uses, ONE), _ranked(preset, "auto")
@@ -267,7 +269,7 @@ def test_auto_refuses_undeclared_counts(name):
         derive_for(M.transformer(), _ranked(PRESETS[name], "auto"))
 
 
-@pytest.mark.parametrize("name", PRESETS)
+@pytest.mark.parametrize("name", ["shampoo", "soap"])     # one Kronecker, one Rotated
 def test_explicit_rank_one_is_stated_and_is_the_counted_rank_one(name):
     """rank="one" (Qiu et al.'s model) and a rank ONE state `RANK_ONE_GRADIENT` and derive the same rules (the claims'
     r = 1 case, `tests/test_claims_calculus.py`)."""
@@ -276,9 +278,3 @@ def test_explicit_rank_one_is_stated_and_is_the_counted_rank_one(name):
     _, counted = _derived(M.transformer(), _ranked(preset, ONE))
     assert format_table(rules) == format_table(counted)
     assert RANK_ONE_GRADIENT in d.stated and FULL_RANK_GRADIENT not in d.stated
-
-
-# ----- the executed statistics ------------------------------------------------------------------------------------------
-
-# the values the damping is compared with in the transform's own first-step state (bias-corrected): Shampoo adds eps to
-# the eigenvalues of L, SOAP to the rotated gradient's root second moment

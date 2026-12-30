@@ -7,14 +7,15 @@ import pytest
 
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono, copies, derive, derive_for, parameterize, primitives, rules, solve
+from tensor_engine import (ADAM, MUON, SGD, Graph, Mono, copies, derive, derive_for, parameterize, primitives, rule_memo,
+                           rules, solve)
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.exponents import Affine, Var, mono_max
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, GROWN_MAP_ATTAINMENT,
                                        LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
-from tensor_engine.onset import DegenerateInit
+from tensor_engine.onset import DegenerateInit, loss_ignored, zero_at_init
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.lp import verify
 from tests.solver_corpus import NEGATIVE_DELTA, perturbed
@@ -194,15 +195,17 @@ def test_preferred_duals_are_no_harder_than_highs(results, name):
             assert 0 < mine <= highs * Fraction(1000001, 1000000)
 
 
-# the attained-change variables: a weight's own update is attained only where its update action is
-# (Adam's sign coherence; SGD's / Muon's update-action claims are upper-only, so the core drops that role)
-ATTAINED = {"MlpSgd": (62, ("b_h1", "b_in", "b_out", "h0", "h1")),
+# the attained-change variables: a weight's own update is attained only where its update action is (Adam's sign
+# coherence; W_in's one-hot lookup, x^T x = 1, under every optimizer, so W_in, b_in and h0 change wholly attained).
+# SGD's / Muon's update action on W_h1's and W_out's dense inputs is upper-only, so their rows compare their attained
+# terms alone (`Build.attained_compared`): the same variables as Adam's, without Adam's two grown rows
+ATTAINED = {"MlpSgd": (64, ("W_h1", "W_out", "b_h1", "b_out", "h1")),
             "MlpAdam": (66, ("W_h1", "W_out", "b_h1", "b_out", "h1")),
-            "MlpMuon": (62, ("b_h1", "b_in", "b_out", "h0", "h1"))}
+            "MlpMuon": (64, ("W_h1", "W_out", "b_h1", "b_out", "h1"))}
 
 
 def test_preferred_supports_are_short(results):
-    """The plan's prototype: 22 / 52 rows (MLPs; 62 / 66 with the attained-change variables and their bounds,
+    """The plan's prototype: 22 / 52 rows (MLPs; 64 / 66 with the attained-change variables and their bounds,
     `solve._build_rows`' ``partial``, relu changes among them: attained by claims.ACT_RELU_CHANGE; Adam's two grown
     rows below) and 38 / 198 (deep transformer, depth solve)."""
     for name, (rows, attained) in ATTAINED.items():
@@ -852,3 +855,100 @@ def test_a_rerun_max_keeps_its_pieces_together_and_read_whole():
     whole = attainment.whole([attainment.Reading(((key[f.factors[0][0][0]],),), f.instances) for f in flipped])
     found = {key["lower"]: ("lower", ""), key["upper"]: ("upper_only", "")}
     assert not attainment.attained(((whole,),), found)
+
+
+def _cancelling(readout: str) -> Graph:
+    """x -> zero-init W -> h; a = h + 1; q = a * a - 1 (identically 0 at init); loss reads q * q or q * Vx."""
+    g = Graph()
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    a = g.offset(g.linear(x, d, "W", zero_init=True), "a", value=1.0)
+    q = g.offset(g.mul(a, a, "b"), "q", value=-1.0)
+    g.loss(g.mul(q, q if readout == "square" else g.linear(x, d, "V"), "out"))
+    return g
+
+
+def test_an_exact_cancellation_of_offsets_is_zero_at_init():
+    """q = (h + 1)^2 - 1 is exactly zero at h = 0, so q * q is an exact saddle and V gets no step-1 gradient."""
+    assert zero_at_init(_cancelling("square"))[1]["q"]
+    with pytest.raises(DegenerateInit, match="exact saddle"):
+        nd.onset(_cancelling("square"))
+    on = nd.onset(_cancelling("linear"))                    # clean: q * Vx moves W at step 1, V once q is nonzero
+    assert on.nonzero["q"] == on.nonzero["out"] == 1
+    assert (on.update["W"], on.update["V"]) == (1, 2)
+    assert zero_at_init(_cancelling("linear"))[1]["b"] is False
+
+
+def test_an_exact_cancellation_through_a_scaled_sum_is_zero_at_init():
+    """a = h + 1 is 1 at init, so a + (-1) * a is exactly zero and a + (-2) * a is not."""
+    for factor, zero in ((-1.0, True), (-2.0, False)):
+        g = Graph()
+        x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+        a = g.offset(g.linear(x, d, "W", zero_init=True), "a", value=1.0)
+        g.loss(g.add(a, g.scale(a, Mono(), "minus", base_factor=factor), "q"))
+        assert zero_at_init(g)[1]["q"] is zero
+    g = Graph()                     # a size-dependent factor cancels only at the base: refused, not read
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    a = g.offset(g.linear(x, d, "W", zero_init=True), "a", value=1.0)
+    g.loss(g.add(a, g.scale(a, Mono.of(width="-1/2"), "minus", base_factor=-1.0), "q"))
+    with pytest.raises(DerivationError, match="constants at init .* is not derived"):
+        zero_at_init(g)
+
+
+@pytest.mark.parametrize("through", ["reshape", "bias", "gain", "act", "dropout"])
+def test_an_unevaluated_constant_meeting_arithmetic_is_not_read_as_nonzero(through):
+    """b = op(h + 1) is a constant at init the engine does not evaluate (p = 0 dropout draws nothing), so b * b - 1 may
+    cancel: refused, not nonzero."""
+    g = Graph()
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    a = g.offset(g.linear(x, d, "W", zero_init=True), "a", value=1.0)
+    b = {"reshape": lambda: g.reshape(a, (d,), "b"), "bias": lambda: g.bias(a, "b"),
+         "gain": lambda: g.gain(a, "b", (d,)), "act": lambda: g.act(a, "relu", "b"),
+         "dropout": lambda: g.dropout(a, 0.0, "b")}[through]()
+    g.loss(g.mul(g.offset(g.mul(b, b, "m"), "q", value=-1.0), g.linear(x, d, "V"), "out"))
+    with pytest.raises(DerivationError, match="constants at init .* is not derived"):
+        nd.onset(g)
+
+
+@pytest.mark.parametrize("op, meets", [("layer_norm", "linear"), ("layer_norm", "mul"), ("keymask", "mul")])
+def test_an_uncertified_constant_meeting_a_random_operand_is_refused(op, meets):
+    """LayerNorm(h + 1) centres a constant to an exact 0, which U b or b * W x keeps; a window mask of h = 0 is 0 if
+    its window holds every key, which no term rule decides: no certificate that b is nonzero, refused."""
+    g = Graph()
+    x, d = g.input("x", g.dim("positions")), g.dim("d", width=1)
+    h = g.linear(x, d, "Z", zero_init=True)
+    b = (g.norm(g.offset(h, "a", value=1.0), "b", gain=False, kind="layer") if op == "layer_norm" else
+         g.keymask(g.contract(g.linear(x, d, "Q"), h, over=d, name="s"), "b", "window", count=2))
+    random = g.linear(x, d, "W") if op == "layer_norm" else g.contract(g.linear(x, d, "K"), g.linear(x, d, "R"),
+                                                                        over=d, name="r")
+    out = g.linear(b, d, "U") if meets == "linear" else g.mul(b, random, "out")
+    g.loss(out if op == "keymask" else g.linear(out, g.dim("out"), "V"))
+    with pytest.raises(DerivationError, match="b: computed from constants at init"):
+        nd.onset(g)
+
+
+@pytest.mark.parametrize("through", ["sigmoid", "softmax", "dropout"])
+def test_an_unevaluated_constant_meeting_a_random_operand_derives(through):
+    """A zero-init sigmoid gate or softmax, or a p = 0.1 dropout of h + 1, meets only random operands: no cancellation
+    to refuse."""
+    g = Graph()
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    h = g.linear(x, d, "G", zero_init=True)
+    b = {"sigmoid": lambda: g.mul(g.act(h, "sigmoid", "s"), g.linear(x, d, "W"), "b"),
+         "softmax": lambda: g.softmax(h, "b"),
+         "dropout": lambda: g.dropout(g.offset(h, "a", value=1.0), 0.1, "b")}[through]()
+    g.loss(g.linear(b, g.dim("out"), "V"))
+    derive_for(g, ADAM)
+
+
+def test_a_reading_cached_under_a_deferred_refusal_is_not_served_after_it():
+    """Onset defers its refusal of b * b - 1 to after its degeneracies, computing `loss_ignored` meanwhile: within one
+    derivation's memo a later call recomputes it, and refuses, instead of replaying the unrefused reading."""
+    g = Graph()
+    x, d = g.input("x", g.dim("in")), g.dim("d", width=1)
+    b = g.act(g.offset(g.linear(x, d, "Z", zero_init=True), "a", value=1.0), "sigmoid", "b")
+    g.loss(g.mul(g.offset(g.mul(b, b, "m"), "q", value=-1.0), g.linear(x, d, "W"), "out"))
+    with rule_memo.scope():
+        with pytest.raises(DerivationError, match="q: computed from constants at init"):
+            nd.onset(g)
+        with pytest.raises(DerivationError, match="q: computed from constants at init"):
+            loss_ignored(g, ("Z",))

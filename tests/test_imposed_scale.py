@@ -64,6 +64,8 @@ def test_executed_branch_mean_square_follows_imposed_scale(build, writer, base, 
     multiplier's -2 alpha."""
     graph = build(Mono.of(depth=-alpha))
     derivation = derive_for(graph, ADAM, Assumptions())
+    rules = parameterize(derivation, ADAM)
+    residual = next(op for op in graph.ops if op.kind == "residual" and op.inputs[1].name == writer)
     exponents = []
     for seed in range(7, 7 + SEEDS):
         measurements = []
@@ -71,14 +73,14 @@ def test_executed_branch_mean_square_follows_imposed_scale(build, writer, base, 
             torch.manual_seed(seed)
             generator = torch.Generator().manual_seed(seed)
             shape = Shape(base, {"width": 1.0, "depth": float(depth)}, {"stream": 2})
-            model = GraphModel(graph, derivation, parameterize(derivation, ADAM), shape)
-            if dense:
-                inputs = {"x": torch.randn(8, 8, base["in"], generator=generator)}
-                _, recorded = model(None, inputs=inputs, record=True)
-            else:
-                _, recorded = model(torch.randint(0, base["vocab"], (8, 8), generator=generator), record=True)
+            model = GraphModel(graph, derivation, rules, shape)
+            with torch.no_grad():
+                if dense:
+                    inputs = {"x": torch.randn(8, 8, base["in"], generator=generator)}
+                    _, recorded = model(None, inputs=inputs, record=True)
+                else:
+                    _, recorded = model(torch.randint(0, base["vocab"], (8, 8), generator=generator), record=True)
             branch = recorded[writer][0]
-            residual = next(op for op in graph.ops if op.kind == "residual" and op.inputs[1].name == writer)
             measurements.append((branch * model.ctx.factor(residual)).square().mean().item())
         exponents.append(math.log(measurements[1] / measurements[0], 4))
     assert statistics.fmean(exponents) == pytest.approx(-2 * float(alpha), abs=bands.mean(exponents))

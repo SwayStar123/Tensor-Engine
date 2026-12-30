@@ -31,6 +31,18 @@ def rendered(d, rename=lambda name: name):
 
 
 @cache
+def t5(causal=True, manual=False):
+    return trace(lambda width, depth: T5(width, depth, causal=causal, manual=manual), t5_example, None, T5_LAYOUTS,
+                 axes=AXES)
+
+
+@cache
+def carried(memory_first=False):
+    return trace(lambda width, depth: Carried(width, depth, memory_first), carried_example, None, {"idx": "BT"},
+                 axes=AXES)
+
+
+@cache
 def mamba(conv="unfold", drive="expanded"):
     return derived(lambda width, depth: Mamba(width, depth, conv, drive), mamba_example, {"tokens": "BT"})
 
@@ -43,9 +55,8 @@ def neox(qkv):
 def test_a_stack_level_score_bias_is_not_taken_for_the_residual_stream():
     """The bias the stack adds to every block's scores is outside the block but not what the blocks carry: the rules
     are those of the same bias passed as SDPA's mask."""
-    manual = derived(lambda width, depth: T5(width, depth, causal=False, manual=True), t5_example, T5_LAYOUTS)
-    sdpa = derived(lambda width, depth: T5(width, depth, causal=False), t5_example, T5_LAYOUTS)
-    assert rendered(manual) == rendered(sdpa)
+    manual, sdpa = t5(causal=False, manual=True), t5(causal=False)
+    assert rendered(derive_for(manual.graph, ADAM)) == rendered(derive_for(sdpa.graph, ADAM))
 
 
 def test_a_stack_level_table_read_by_every_block_is_one_tensor_along_depth():
@@ -54,7 +65,7 @@ def test_a_stack_level_table_read_by_every_block_is_one_tensor_along_depth():
     projection: mean zero at init (a CLT sum), with a common part the trained weights after them build (coherent at
     the training scale; `provenance.depth_copy_sums`)."""
     from tensor_engine.provenance import depth_copy_sums
-    traced = trace(lambda width, depth: T5(width, depth, causal=False), t5_example, None, T5_LAYOUTS, axes=AXES)
+    traced = t5(causal=False)
     assert traced.graph.depth_tied == {"encoder.relative_attention_bias.weight", "decoder.relative_attention_bias.weight"}
     assert {traced.graph.tensors[c.site].producer.param.name: (c.identical, c.common, c.bound)
             for c, _ in depth_copy_sums(traced.graph)} == dict.fromkeys(traced.graph.depth_tied, (False, True, None))
@@ -62,9 +73,8 @@ def test_a_stack_level_table_read_by_every_block_is_one_tensor_along_depth():
 
 def test_a_causal_mask_filled_into_the_scores_is_sdpas_mask():
     """``scores.masked_fill(~tril, -inf).softmax(-1)`` is SDPA's softmax under the same fixed mask."""
-    manual = derived(lambda width, depth: T5(width, depth, manual=True), t5_example, T5_LAYOUTS)
-    sdpa = derived(lambda width, depth: T5(width, depth), t5_example, T5_LAYOUTS)
-    assert rendered(manual) == rendered(sdpa)
+    manual, sdpa = t5(manual=True), t5()
+    assert rendered(derive_for(manual.graph, ADAM)) == rendered(derive_for(sdpa.graph, ADAM))
 
 
 @pytest.mark.parametrize("memory_first", [False, True])
@@ -72,8 +82,7 @@ def test_the_stream_is_the_value_a_deeper_build_carries_from_block_to_block(memo
     """Both ``x`` and ``memory`` enter an add from outside the block, in either order; the next block reads the previous
     one's output where the first reads ``x``, so the stream starts on ``x``'s embedding. With no deeper build, the
     choice is refused."""
-    traced = trace(lambda width, depth: Carried(width, depth, memory_first), carried_example, None, {"idx": "BT"},
-                   axes=AXES)
+    traced = carried(memory_first)
     (stream,) = [op for op in traced.graph.ops if op.output.name == stack_stream("blocks")]
     assert [t.name for t in stream.inputs] == ["embed.weight"]
     with pytest.raises(FrontendError, match=r"updates add \['embed', 'memory'\]; no deeper build shows"):
@@ -93,7 +102,7 @@ def test_where_blocks_of_another_structure_carry_the_stream_does_not_apply():
 def test_measuring_a_users_stack_reads_its_stream_where_a_deeper_build_carries_it():
     """The recorder of the user's module places its stream where the trace's deeper build carries it: at the base
     depth, whose one block cannot show it, as at a deeper one, whose blocks also show it themselves."""
-    traced = trace(Carried, carried_example, None, {"idx": "BT"}, axes=AXES)
+    traced = carried(False)
     for depth in (1, 2):
         model = Carried(32, depth)
         recorder = _ModuleRecorder(canonical_graph(model, carried_example(model))[0], traced)

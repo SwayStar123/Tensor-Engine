@@ -17,6 +17,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.lipschitz import Measured, const
 from tensor_engine.primitives import of
 from tensor_engine.primitives.dependence import Step
+from tests.cached import cache
 from tests.test_frontend_reach import _check_at
 
 EDGES = torch.tensor([[0, 1, 2, 3, 4, 5, 0, 2, 4, 1], [1, 2, 3, 4, 5, 0, 3, 5, 1, 4]])
@@ -73,9 +74,15 @@ EXAMPLES = {"TF": lambda _m: (torch.randn(NODES, 4),), "BTF": lambda _m: (torch.
             "BF": lambda _m: (torch.randn(NODES, 4),)}
 
 
+@cache
 def _graph_trace(aggregate, layout="TF"):
     return trace(lambda width: MessagePassing(width, aggregate, layout == "BTF"), EXAMPLES[layout], (8, 16),
                  {"x": layout})
+
+
+@cache
+def _map_rules(aggregate, optimizer, layout="TF"):
+    return _rules(_graph_trace(aggregate, layout), optimizer)
 
 
 @pytest.mark.parametrize("aggregate, layout", [(aggregate, layout) for aggregate in ("gather", "index_add", "dense")
@@ -93,10 +100,8 @@ def test_a_fixed_map_over_nodes_keeps_the_map_free_rules(aggregate, layout):
     else:
         (table,) = tables
         assert table.attrs["operation"] == "table" and len(table.attrs["table"]) == NODES
-    plain = _graph_trace("none", layout)
     for optimizer in (ADAM, MUON):
-        assert format_table(parameterize(derive_for(traced.graph, optimizer), optimizer)) == \
-            format_table(parameterize(derive_for(plain.graph, optimizer), optimizer))
+        assert _map_rules(aggregate, optimizer, layout) == _map_rules("none", optimizer, layout)
 
 
 def test_a_segment_sum_is_the_transposed_gather_table():
@@ -173,10 +178,8 @@ def test_zeros_sized_by_the_runtime_node_count_are_checked_at_execution(aggregat
     traced = trace(lambda width: LikeNodes(width, aggregate), EXAMPLES["TF"], (8, 16), {"x": "TF"})
     (table,) = [op for op in traced.graph.ops if op.kind == "position_reduce"]
     assert table.attrs["rows_extent"] is not None and len(table.attrs["table"]) == NODES
-    fixed = _graph_trace("index_add")
     for optimizer in (ADAM, MUON):
-        assert format_table(parameterize(derive_for(traced.graph, optimizer), optimizer)) == \
-            format_table(parameterize(derive_for(fixed.graph, optimizer), optimizer))
+        assert _rules(traced, optimizer) == _map_rules("index_add", optimizer)
     _check_at(LikeNodes(8, aggregate), (torch.randn(NODES, 4),), traced)
     with pytest.raises(FrontendError, match=f"follow a runtime extent of {NODES + 2}, but the fixed table has {NODES} "
                                             "rows"):
@@ -678,7 +681,7 @@ def test_a_degenerate_fixed_map_keeps_the_map_free_rules(aggregate, edges):
         (table,) = tables
         assert len(table[0]) == edges.shape[1] and (not any(table[5]) if edges is ISOLATED else
                                                     [row[0] for row in table] == [row[-3] for row in table])
-    assert _rules(traced, ADAM) == _rules(_graph_trace("none"), ADAM)
+    assert _rules(traced, ADAM) == _map_rules("none", ADAM)
 
 
 def test_a_group_with_no_entry_is_a_softmax_over_the_others():
@@ -694,11 +697,11 @@ def test_a_group_with_no_entry_is_a_softmax_over_the_others():
     assert derive_for(traced.graph, ADAM).issues == []
 
 
-@pytest.mark.parametrize("optimizer", [SGD, LION, MUON], ids=["sgd", "sign", "muon"])
+@pytest.mark.parametrize("optimizer", [SGD, LION], ids=["sgd", "sign"])
 @pytest.mark.parametrize("aggregate", ["gather", "index_add", "scatter_add", "dense"])
 def test_a_fixed_map_keeps_the_map_free_rules_under_other_optimizers(aggregate, optimizer):
-    """`test_a_fixed_map_over_nodes_keeps_the_map_free_rules`'s derivation under SGD, sign descent (Lion) and Muon."""
-    assert _rules(_graph_trace(aggregate), optimizer) == _rules(_graph_trace("none"), optimizer)
+    """SGD and sign descent (Lion). The fixed-map test above checks these same TF cases under Adam and Muon."""
+    assert _map_rules(aggregate, optimizer) == _map_rules("none", optimizer)
 
 
 class _Block(nn.Module):

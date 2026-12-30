@@ -22,6 +22,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+import contextvars
+from types import SimpleNamespace
 import functools
 import math
 from typing import Callable, Collection, Iterable, NamedTuple
@@ -40,8 +42,9 @@ from .exponents import ONE, Mono, Scale, exact_key, is_envelope, is_mono, mono_m
 from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
-from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
-                              pairwise_contractions, passes, signed)
+from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, couples_slots, default_start,
+                              gets_gradient, pairwise_contractions, parameter_law, passes, sign_symmetric_draw, signed,
+                              term_for, unknown_value)
 from .uniform_value import ZERO_VALUE
 from .solve import (BROADCAST_MEAN_PREFIX, COPY_COMMON_PREFIX, UNSETTLED_SHARES, BoxDiverges, DerivationError,
                     InvalidState, Unsettled, evaluate_resolved, evaluate_with_shares, forward_scales,
@@ -181,15 +184,267 @@ def _zero_flags(values: dict) -> dict[str, bool]:
     return {t: v is not None and v.zero for t, v in values.items()}
 
 
+_UNDECIDED: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("undecided", default=None)
+POS, NONNEG, NONZERO, SOME, FINITE = "pos", "nonneg", "nonzero", "some", "finite"     # `_signs`' properties
+# a function of a parameter of unknown value (`_unknown_param`); one some entry of which varies with it (a draw's, or
+# the steps' of a moved one), so not identically zero for a generic value
+DEP, GEN = "dep", "gen"
+
+
+@dataclass(frozen=True)
+class _Unevaluated:
+    """`_values`: a constant at init (known inputs, no draw) the engine does not evaluate, with its certified signs."""
+    signs: frozenset[str]
+
+
 def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
-    """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero)."""
+    """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero).
+    A constant the engine does not evaluate reads as unknown (not identically zero) only where its term certifies it
+    nonzero from the known values (`_signs`); elsewhere it refuses: it may be an exact zero read as nonzero.
+    Inside `onset` refusals are collected and raised after its degeneracies; elsewhere a degeneracy at init found by
+    `onset` is the more specific reason, if any."""
     def rule(op, values):
         pz = pzero[op.param.name] if op.param else None
-        xs = [values[t.name] for t in op.inputs]
-        return of(op).forward_value(op, xs, pz)
-    return forward_sweep(graph, rule, lambda name: None,
-                         lambda x, previous, start, ops: x if x == ZERO_VALUE and all(
-                             previous[r.output.name] == ZERO_VALUE for r in ops) else None)
+        known = [values[t.name] for t in op.inputs]
+        value = of(op).forward_value(op, [None if isinstance(v, _Unevaluated) else v for v in known], pz)
+        if value is not None or not known or None in known or _draws(op) or _generic(graph, op, pz):
+            return value
+        if SOME in (signs := _op_signs(op, known, pz)):
+            return _Unevaluated(signs)
+        what = f"{op.kind} of {', '.join(t.name for t in op.inputs)}" + (
+            f" and {op.param.name}, of unknown value"
+            if _unknown_param(op, pz) else "")
+        if _collected(error := _unevaluated(op.output.name, what), graph, pzero):
+            return _Unevaluated(frozenset({SOME}))
+        raise error
+
+    def combine(x, previous, start, ops):
+        residuals = [previous[r.output.name] for r in ops]
+        if x is None or None in residuals:
+            return None
+        if all(r == ZERO_VALUE for r in residuals):
+            return x if x == ZERO_VALUE else _Unevaluated(_leaf(x))
+        if _collected(error := _unevaluated(start.output.name, "a stream of known residual outputs"), graph, pzero):
+            return _Unevaluated(frozenset({SOME}))
+        raise error
+    values = forward_sweep(graph, rule, lambda name: None, combine)
+    return {name: None if isinstance(v, _Unevaluated) else v for name, v in values.items()}
+
+
+def _generic(graph: Graph, op: Op, pz: bool | None) -> bool:
+    """Whether a parameter op's output at known inputs is generic: its parameter an entrywise independent draw
+    (`sign_symmetric_draw`; a moved or pretrained one may be one value along an axis, as its gradient was) varying
+    along every output axis (`copy_flow` at copied inputs), and no op after it reduces over batch or positions
+    (`couples_slots`), along which it is one value too: a centring along an axis it is one value along cancels."""
+    copied = [frozenset(range(len(t.dims))) for t in op.inputs]
+    return (op.param is not None and not pz and sign_symmetric_draw(op) and not of(op).copy_flow(op, copied, False)
+            and not any(couples_slots(t.producer) for t in graph.downstream_tensors([op.output])))
+
+
+def _unknown_param(op: Op, pz: bool | None) -> bool:
+    """Whether ``op``'s parameter is nonzero of unknown value: drawn, pretrained, or zero-init and moved."""
+    return op.param is not None and not pz and (unknown_value(op) is not None or parameter_law(op) == "zero")
+
+
+def _op_signs(op: Op, known: list, pz: bool | None) -> frozenset[str]:
+    """The signs every entry of ``op``'s output certainly has, from its term at the inputs' known values."""
+    defn = term_for(of(op), op)
+    factor = op.attrs.get("base_factor", 1.0)          # the multiplier: its base value times a positive power
+    leaves = {"param": _param_signs(op, pz), "factor": _closed({POS} if factor > 0 else {NONZERO} if factor else set()),
+              "divisor": _closed({NONZERO} if of(op).divisor_nonzero(op, [_zero(v) for v in known]) else set())}
+    return frozenset() if defn is None else _signs(defn.out, [_leaf(v) for v in known], leaves)
+
+
+def _zero(value) -> bool:
+    """Whether a known value (`Uniform`) or an unevaluated one is identically zero."""
+    return not isinstance(value, _Unevaluated) and value.zero
+
+
+def _leaf(value) -> frozenset[str]:
+    """The certified signs of a known value (`Uniform`, exact and executed) or an unevaluated one."""
+    if isinstance(value, _Unevaluated):
+        return value.signs
+    points = [x for x, _ in value.points()]
+    return _closed({FINITE} | ({NONNEG} if all(x >= 0 for x in points) else set())
+                   | ({NONZERO} if all(x != 0 for x in points) else set()))
+
+
+def _param_signs(op: Op, pz: bool | None) -> frozenset[str]:
+    """A known-init parameter's signs: zero, its traced constant, or its leaf's default start (`term.Start`)."""
+    from .defn import term
+    if op.param is None:
+        return frozenset()
+    if pz:
+        return frozenset({NONNEG, FINITE})
+    if _unknown_param(op, pz):          # a draw or a moved one varies; a pretrained or kept one is fixed
+        return _closed({FINITE, DEP} | ({GEN} if parameter_law(op) in ("normal", "zero") else set()))
+    c = op.param.init_constant
+    if c is None:
+        return _closed({POS, FINITE}) if default_start(op) is not term.Start.DRAW else frozenset({FINITE})
+    return _closed({FINITE} | ({POS} if c > 0 else {NONZERO} if c != 0 else {NONNEG}))
+
+
+def _closed(signs: set[str]) -> frozenset[str]:
+    signs = set(signs)
+    if NONNEG in signs and NONZERO in signs:
+        signs.add(POS)
+    if POS in signs:
+        signs |= {NONNEG, NONZERO}
+    if NONZERO in signs or GEN in signs:
+        signs.add(SOME)
+    if GEN in signs:
+        signs.add(DEP)
+    return frozenset(signs)
+
+
+def _signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str]], memo: dict | None = None
+           ) -> frozenset[str]:
+    """The signs every entry of term ``t`` certainly has: an exact-arithmetic rule per node (none for an unlisted one),
+    so an output certified `SOME` is not identically zero. ``leaves``: the parameter's and the multiplier's; ``memo``:
+    by node, its signs (a term shares subterms)."""
+    memo = {} if memo is None else memo
+    if id(t) not in memo:
+        memo[id(t)] = _node_signs(t, inputs, leaves, memo)
+    return memo[id(t)]
+
+
+def _node_signs(t, inputs: list[frozenset[str]], leaves: dict[str, frozenset[str]], memo: dict) -> frozenset[str]:
+    from .defn import term
+    if isinstance(t, term.Input):
+        return inputs[t.index]
+    if isinstance(t, term.Param):
+        return leaves["param"]
+    if isinstance(t, term.Fac):
+        return leaves["factor"]
+    if isinstance(t, term.Draw):
+        mean, second = t.law.moments(_BASE_STEP)
+        return _closed({FINITE, POS}) if second == mean ** 2 and mean > 0 else frozenset()    # no variance: its mean
+    if isinstance(t, term.Const):
+        try:
+            v = t.resolve(_BASE_STEP)
+        except (AttributeError, KeyError, TypeError):      # it reads more of a step than the base gives: no sign
+            return frozenset()
+        return _number_signs(v)
+    if isinstance(t, term.Stop):
+        return _signs(t.arg, inputs, leaves, memo)
+    if isinstance(t, term.Move) and len(t.args) == 1:
+        return _moved_signs(t.ix, _signs(t.args[0], inputs, leaves, memo))
+    args = [_signs(a, inputs, leaves, memo) for a in t.operands]
+    return _closed(_arith(t, args, leaves) | _varying(t, args))
+
+
+def _varying(t, args: list[frozenset[str]]) -> set[str]:
+    """`DEP` where an operand depends on an unknown parameter; `GEN` where the one that does varies with it and the
+    others, constants, keep that: added to, or multiplying by a nonzero constant, or exp / square of it."""
+    from .defn import term
+    deps = [DEP in a for a in args]
+    if not any(deps):
+        return set()
+    one = deps.count(True) == 1 and GEN in args[deps.index(True)]
+    fn = t.fn if isinstance(t, term.Co) else None
+    varies = (fn in ("add", "sub") and one
+              or fn == "mul" and one and all(NONZERO in a for a, d in zip(args, deps) if not d)
+              or fn == "div" and one and deps[0] and NONZERO in args[1]
+              or fn in ("exp", "sq") and one)
+    return {DEP} | ({GEN} if varies else set())
+
+
+def _arith(t, args: list[frozenset[str]], leaves: dict[str, frozenset[str]]) -> frozenset[str]:
+    """The exact signs of an arithmetic node from its operands'."""
+    from .activations import ACTIVATIONS
+    from .defn import term
+    every = (lambda *names: {n for n in names if all(n in a for a in args)})
+    if isinstance(t, term.Red) and t.how in ("sum", "mean") or isinstance(t, term.Fold):
+        return _closed(every(POS, NONNEG, FINITE))
+    if isinstance(t, term.Red) and t.how == "max":
+        return _closed(every(POS, NONNEG, FINITE))
+    if not isinstance(t, term.Co):
+        return frozenset()
+    fn = t.fn
+    if fn == "mul":
+        return _closed(every(POS, NONNEG, NONZERO, FINITE))
+    if fn == "add":
+        positive = NONNEG in every(NONNEG) and any(POS in a for a in args)      # nonnegative terms, one positive
+        return _closed(every(NONNEG, FINITE) | ({POS} if positive else set()))
+    if fn == "sub":
+        return _closed(every(FINITE))
+    if fn == "div":
+        n, d = args
+        # n / sum(n): sums to one where the op's divisors are proven nonzero (`Primitive.divisor_nonzero`)
+        normalised = isinstance(t.args[1], term.Red) and t.args[1].how == "sum" and t.args[1].arg is t.args[0]
+        signs = (every(POS, NONNEG, NONZERO) | ({FINITE} if FINITE in n and NONZERO in d else set())
+                 | ({SOME, NONNEG} if normalised and NONNEG in n and NONZERO in leaves["divisor"] else set()))
+        return _closed(signs)
+    if fn == "where":
+        return _closed(set.intersection(*map(set, args[1:])) - {SOME, GEN})
+    if fn == "exp":
+        return _closed({NONNEG} | ({POS, FINITE} if FINITE in args[0] else set()))
+    if fn in ("sq", "abs"):
+        return _closed({NONNEG} | ({POS} if NONZERO in args[0] else set()) | (args[0] & {FINITE}))
+    if fn == "rsqrt":
+        return _closed({POS, FINITE} if POS in args[0] and FINITE in args[0] else set())
+    a = ACTIVATIONS.get(fn.partition("@")[0])
+    if a is not None and a.strictly_positive and FINITE in args[0]:
+        return _closed({POS})                               # its finite outputs are positive
+    return frozenset()
+
+
+def _number_signs(v) -> frozenset[str]:
+    """A number's signs (none for a non-finite or non-numeric one)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float, Fraction)) or not math.isfinite(v):
+        return frozenset()
+    return _closed({FINITE} | ({NONNEG} if v >= 0 else set()) | ({NONZERO} if v != 0 else set()))
+
+
+def _moved_signs(ix, signs: frozenset[str]) -> frozenset[str]:
+    """A one-operand move's signs: every entry is one of the operand's (a relayout, a broadcast, a selection) or, past a
+    window's bounds, its fill; a selection may miss every nonzero entry, so `SOME` holds only where no entry is dropped
+    (a relayout, a broadcast, a whole-axis shift, dense windows at stride 1)."""
+    from .defn import term
+    if isinstance(ix, (term.Bc, term.Drop, term.Radix, term.Cat)) or isinstance(ix, term.Mod) and ix.extent is None:
+        return signs
+    if not isinstance(ix, term.Aff):
+        return _closed(set(signs) - {SOME, GEN})
+    frames = ix.frames()
+    if ix.mode == "zeros" and any(not (type(v) is int and v <= 0) for frame in frames for v in frame[:2]):
+        signs = signs & (_number_signs(ix.fill) | {SOME, GEN, DEP})         # it may read its fill past the bounds
+    if all(type(lo) is int and type(hi) is int and lo >= 0 and hi >= 0 and stride == 1 and 1 in (dilation, kernel)
+           for lo, hi, stride, dilation, kernel in frames):                 # dense padded windows: every entry kept
+        return _closed(signs)
+    return _closed(set(signs) - {SOME, GEN})
+
+
+# a training step at the base: its multipliers and numeric constants as declared (a draw's, a constant's context)
+_BASE_STEP = SimpleNamespace(training=True, factor=lambda o: o.attrs.get("base_factor", 1.0),
+                             numeric=lambda o, attribute: o.attrs[attribute])
+
+
+def _draws(op: Op) -> bool:
+    """Whether the op draws a fresh sample of positive variance at a training step at the base (p = 0 dropout does not)."""
+    from .defn import term
+    defn = term_for(of(op), op)
+    return defn is not None and any(isinstance(n, term.Draw) and (moments := n.law.moments(_BASE_STEP))[1] >
+                                    moments[0] ** 2 for n in term.walk(defn.out))
+
+
+def _collected(error: DerivationError, graph: Graph, pzero: dict[str, bool]) -> bool:
+    """Whether `onset` collects ``error`` to raise after its degeneracies; else those found at ``pzero`` are raised
+    first, the more specific reason."""
+    if (undecided := _UNDECIDED.get()) is not None:
+        undecided.append(str(error))
+        return True
+    token = _UNDECIDED.set(deferred := [])
+    try:
+        with rule_memo.discarding(lambda: deferred):
+            _onset(graph, [p for p, z in pzero.items() if z], (), True)
+    finally:
+        _UNDECIDED.reset(token)
+    return False
+
+
+def _unevaluated(name: str, what: str) -> DerivationError:
+    return DerivationError(f"{name}: computed from constants at init ({what}) that the engine does not evaluate, so "
+                           "whether it is zero at init is not derived")
 
 
 def _zero_sources(graph: Graph, zero: frozenset[str]) -> dict[str, frozenset[str]]:
@@ -729,6 +984,21 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
     """Structural onset analysis, with the parameters `zero_params` zero at init. ``strict``: raise `DegenerateInit` on
     an exact saddle (else it is listed in ``Onset.never``). ``stepping``: the parameters whose step is nonzero on a
     zero gradient (`Optimizer.steps_at_zero_gradient`); nonzero at init, they move from step 1."""
+    if _UNDECIDED.get() is not None:                # within an onset: the outermost raises
+        return _onset(graph, zero, stepping, strict)
+    undecided: list[str] = []                       # raised after the degeneracies, which refuse more specifically
+    token = _UNDECIDED.set(undecided)
+    try:
+        with rule_memo.discarding(lambda: undecided):     # what was read under a deferred refusal is not replayed
+            result = _onset(graph, zero, stepping, strict)
+    finally:
+        _UNDECIDED.reset(token)
+    if undecided:
+        raise DerivationError(undecided[0])
+    return result
+
+
+def _onset(graph: Graph, zero: Iterable[str], stepping: Collection[str], strict: bool) -> Onset:
     zero = zero_params(graph, zero)
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
@@ -1551,7 +1821,8 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     if aligned:
         readings.append((read, GradientScale.TRAINING))
     for assumptions, scale in readings:
-        regimes = provenance.backward_regimes_at(graph, assumptions, scales, scale, trained)
+        regimes = provenance.backward_regimes_at(graph, assumptions, scales, scale, trained,
+                                                 solve_axes=derivation.solve_axes)
         out.stated = regimes.added_to(out.stated)
     last = max((k for flags in (on.update, on.grad, on.change) for k in flags.values() if k is not None), default=1)
     fixed_start = max(1, last)

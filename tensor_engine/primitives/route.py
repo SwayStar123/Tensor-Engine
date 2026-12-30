@@ -38,7 +38,7 @@ from ..objectives import CROSS_ENTROPY
 import dataclasses
 import functools
 import math
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from fractions import Fraction
 from types import MappingProxyType
 
@@ -56,12 +56,11 @@ from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
-from ..param_geometry import routed_share, UNRECORDED, op_share, step_uses
+from ..param_geometry import EVERY, UNRECORDED, op_share, step_uses
 from ..defn import reads, selection, term
 from ..defn.selected_updates import spreads, update_stated
 from ..defn import rules as exponents
 from ..rulelang import semantics
-from ..sde import Exposure
 from .base import term_for
 from .base import (ALL, LOCAL, SCALE, Dependence, Primitive,
                    Sums, passes, rescaled)
@@ -71,46 +70,15 @@ def _centering(op: Op, size, uses: int, degrees) -> float:
     off the output gradient and, where every update upstream of the scores is linear in the gradient (degree 1),
     (k^2 - 1) / (k^2 + 2k) along it; otherwise the along part is not derived and read at 1."""
     top = op.attrs["top_dim"]
-    k = size(top) if top is not None else top_base(op) * size(op.attrs["top"])
+    k = size(top) if top is not None else op.attrs["top_base"] * size(op.attrs["top"])
     along = (k * k - 1) / (k * k + 2 * k) if degrees(op.inputs[0]) == {1} else 1.0
     return math.sqrt(min((k - 1) / k, along))
-
-
-def selection_constant(op: Op) -> bool:
-    """Whether the normalised weights' simplex has dimension k - 1 = 0 at every size: k fixed at one member, whose
-    weight s / s is 1 (s / (s + eps) is not)."""
-    return op.attrs["top"] == ONE and top_base(op) == 1 and not op.attrs["eps"]
-
-
-def reference_top(op) -> int:
-    """Route ``op``'s reference k: its top Dim's base size, else the k its exposure was built with."""
-    top = op.attrs["top_dim"]
-    if top is not None:
-        return top.base_size
-    from ..rules import ranked
-    member, = ranked(op).dims
-    return routed_share(member.base_size, op.attrs["exposure_constant"],
-                        f"route {op.output.name}: reference k")
-
-
-def selection_count(op):
-    return op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], reference_top(op))
-
-
-def top_base(op: Op) -> Fraction:
-    """A route's k at the base build: its exposure constant k / N times N's base size."""
-    return op.attrs["exposure_constant"] * op.inputs[0].dims[0].base_size
 
 
 def _trained_upstream(op: Op, index: int) -> bool:
     """Whether a trained parameter is upstream of the route's input ``index``."""
     from ..solve import upstream_ops
     return any(o.param is not None and o.param.trainable for o in upstream_ops([op.inputs[index]]))
-
-
-def _trained_router(op: Op) -> bool:
-    """Whether a trained parameter is upstream of the route's scores."""
-    return _trained_upstream(op, 0)
 
 
 def _product_read(op: Op) -> bool:
@@ -155,11 +123,6 @@ ALIGNED_ROUTED_PRODUCT = Stated(
     "rate; finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, on paper). "
     "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative.")
 
-def _flips(op, assumptions) -> bool:
-    """Whether ``op``'s rules read a flip term (`FLIP`): it re-selects, and the selection is not held."""
-    return not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
-
-
 def _run(op, xs, ctx):
     from .. import torch_ops        # the torch side: only on execution, so a derivation runs without torch
     return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
@@ -194,7 +157,7 @@ class Route(Primitive):
         bias = (term.Buf((n,), term.FixedRead(lambda ctx: executed_bias(op, ctx.buffer)), moving=True)
                 if op.attrs["selection_bias"] else None)
         out = _expression(op.attrs["normalize"], n, s, v, tuple(lab for lab in v.labels if lab != n), bias=bias,
-                          count=selection_count(op),
+                          count=selection.count(op),
                           eps=op.attrs["eps"], scale=op.attrs["base_scale"])
 
         return term.Defn(out, lambda xs, w, ctx: _run(op, xs, ctx))
@@ -206,14 +169,15 @@ class Route(Primitive):
     def own_stated(self, op, assumptions=None):
         # the weights' change splits on member-private values at the init reading (`selection.WEIGHTS`)
         split = _weights_split(op, assumptions)
-        flips = _flips(op, assumptions)         # whether `selection.FLIP` is read: `SELECTION_BIAS`, `decided` key on it
+        # whether `selection.FLIP` is read: `SELECTION_BIAS`, `decided` key on it
+        flips = rules.reselects(op) and (assumptions is None or not assumptions.held_selection)
         return (spreads(op) + self.assumes
                 + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
                 + ((ALIGNED_ROUTED_PRODUCT,) if _product_read(op) else ())
-                # keys on `_flips` (the re-selection), not the `FLIP` read: covers bias flips the graph does not model
+                # keys on the re-selection, not the `FLIP` read: covers bias flips the graph does not model
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
                 + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
-                + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
+                + ((ROUTER_MAXIMALITY,) if _trained_upstream(op, 0) else ())
                 + ((ROUTER_OWN_DESCENT,) if split else ())
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] and not op.attrs["eps"] else ())
                 + ((NORMALIZER_EPS,) if op.attrs["eps"] else ())
@@ -280,20 +244,18 @@ class Route(Primitive):
             if isinstance(top_base_size, bool) or not isinstance(top_base_size, int) or top_base_size <= 0:
                 raise ValueError(f"route {name}: top_base_size must be a positive integer when top is a Mono, "
                                  f"got {top_base_size!r}")
-            support_base = top_base_size
-        else:
-            if top_base_size is not None:
-                raise ValueError(f"route {name}: top_base_size is derived from the top Dim")
-            support_base = top_dim.base_size
+        elif top_base_size is not None:
+            raise ValueError(f"route {name}: top_base_size is derived from the top Dim")
         missing = [dim.name for dim in (over, top_dim) if dim is not None and dim.base_size is None]
-        if over.base_size is None or support_base is None:
-            if over.base_size is None and over.name not in missing:
-                missing.append(over.name)
+        if missing:
             raise ValueError(f"route {name}: exact reference size is required for dimensions {', '.join(missing)}")
+        reference = top_base_size if top_dim is None else top_dim.base_size
+        if reference > over.base_size:
+            raise ValueError(f"route {name}: reference k = {reference} exceeds {over} = {over.base_size}")
         out = graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
-                        normalize=normalize, factor=scale, base_scale=base_scale, free_axes=free_axes,
-                        selection_bias=selection_bias, eps=eps, **({} if buffer is None else {"buffer": buffer}),
-                        **_exposure(name, k, over, support_base))
+                        top_base=top_base_size, normalize=normalize, factor=scale, base_scale=base_scale,
+                        free_axes=free_axes, selection_bias=selection_bias, eps=eps,
+                        **({} if buffer is None else {"buffer": buffer}))
         refresh_routed_support(graph)
         return out
 
@@ -312,8 +274,9 @@ class Route(Primitive):
         # a small change keeps the selection: a per-position factor on the scores leaves normalised weights
         # s_e / sum s unchanged and scales unnormalised ones (so the output), one on the values scales the output.
         # Normalised weights over one selected member are 1: the scores' gradient is identically zero (LOCAL: a finite
-        # change re-selects). s_e / (eps + sum s) is neither invariant nor scaled
-        if op.attrs["normalize"] and selection_constant(op):
+        # change re-selects): k fixed at one member. s_e / (eps + sum s) is neither invariant nor scaled
+        one = op.attrs["top"] == ONE and selection.count(op).base_size == 1
+        if op.attrs["normalize"] and not op.attrs["eps"] and one:
             return [ALL | {LOCAL}, passes(out, {SCALE})]
         if op.attrs["eps"]:
             return [frozenset(), passes(out, {SCALE})]
@@ -441,24 +404,19 @@ ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant"
 SELECTION_ATTRS = ROUTED_ATTRS + ("private_input",)      # all `refresh_routed_support` marks a member use with
 
 
-def _exposure(name: str, k: Mono, over: Dim, top_base: int) -> dict:
-    """A route's exposure attrs: k / N (growth k / ``over``, constant the reference k over ``over``'s base size) and
-    ``selects_all``, k = N at every size (no selection boundary, so no flip term)."""
-    if top_base > over.base_size:
-        raise ValueError(f"route {name}: reference k = {top_base} exceeds {over} = {over.base_size}")
-    exposure = Exposure(k - over.size, Fraction(top_base, over.base_size))
-    return dict(exposure_scale=exposure.scale, exposure_constant=exposure.constant, selects_all=exposure == Exposure())
-
-
-def rebase_routes(graph: Graph, mono_tops: dict[str, int]) -> None:
-    """Re-derive every route's exposure at its dims' current base sizes, and its members' (`refresh_routed_support`);
-    ``mono_tops``: the reference k of each route (by output name) whose top is a Mono (`reference_top`)."""
+def rebase_routes(graph: Graph) -> None:
+    """Re-decide each route's k = N and its members' exposure at the dims' current base sizes."""
     for op in graph.ops:
-        if op.kind == Route.kind:
-            top = op.attrs["top_dim"]
-            op.attrs.update(_exposure(op.output.name, op.attrs["top"], op.inputs[0].dims[0],
-                                      top.base_size if top is not None else mono_tops[op.output.name]))
+        op.attrs.pop("selects_all", None)
     refresh_routed_support(graph)
+
+
+def chosen(op: Op) -> term.Sel:
+    """Route ``op``'s selection, at its dims' current base sizes."""
+    from . import of
+    return selection.selection(term_for(of(op), op).out)
+
+
 DENSE = "dense"
 
 
@@ -469,8 +427,11 @@ def refresh_routed_support(graph: Graph) -> None:
     ``member_values`` (`member_values`), from the whole graph (`solve.derive` re-runs it, so a consumer added after the
     route counts). A support declared on a use no route carries keeps its attrs, its spread `SPREAD_ROUTING` unless
     declared."""
-    groups = {op.inputs[0].dims[0] for op in graph.ops if op.kind == Route.kind}
-    with provenance.refreshing(graph, SELECTION_ATTRS + ("member_values",)):
+    routes = [op for op in graph.ops if op.kind == Route.kind]
+    groups = {op.inputs[0].dims[0] for op in routes}
+    # each route's share k / N at the current base sizes, checked whether or not a member parameter reads it
+    shares = {id(op): selection.exposure(chosen(op)) for op in routes}
+    with provenance.refreshing(graph, SELECTION_ATTRS + ("member_values", "selects_all")):
         for op in graph.ops:
             if op.kind != Route.kind and op.attrs.get("support_over") in groups:
                 for attr in SELECTION_ATTRS:
@@ -484,22 +445,18 @@ def refresh_routed_support(graph: Graph) -> None:
                 if "support_over" in op.attrs:
                     raise DerivationError(f"{op.output.name} carries the selections of routes over "
                                           f"{op.attrs['support_over']} and {over}: nested routing is not derived")
-                op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], route.attrs["exposure_scale"],
-                                                   route.attrs["exposure_constant"],
+                share = shares[id(route)]
+                op.attrs.update(zip(ROUTED_ATTRS, (over, route.attrs["top"], share.scale, share.constant,
                                                    spreads(route))))   # Mono attrs: `Graph.along` maps them
                 op.attrs["private_input"] = bool(op.inputs) and member_private(op.inputs[0], over)
         for op in graph.ops:
             if op.kind == Route.kind:
                 op.attrs["member_values"] = member_values(op)
+                # k = N at every size (no flip), decided on the whole family: a ray's copy keeps it
+                op.attrs.setdefault("selects_all", chosen(op).every)
             elif op.attrs.get("support_over") not in (None, *groups):
                 # a support declared on the use with no route carrying it: nothing decides its spread
                 op.attrs.setdefault("support_spreads", (SPREAD_ROUTING,))
-
-
-def selects_every_member(op: Op) -> bool:
-    """Whether a routed parameter use's route selects every member at every size (exposure exactly one): the routing
-    is constant, so the use's output gradient is the unrouted one; not where no exposure is recorded."""
-    return op.attrs.get("exposure_scale") == ONE and op.attrs.get("exposure_constant") == 1
 
 
 def support_stated(op: Op) -> tuple[Stated, ...]:
@@ -516,7 +473,7 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
     the use's per-step count, `step_uses`), a "below" crossover of its change at c = 1, of the coverage
     P(selected) = 1 - (1 - k / N)^P (each of its P positions selects it independently, `BALANCED_EXPOSURE`), terms 1
     and c; none for an unrecorded exposure (its growth unknown: stated only) or a route selecting every member."""
-    if op.param is None or "support_over" not in op.attrs or selects_every_member(op):
+    if op.param is None or "support_over" not in op.attrs or op_share(op) == EVERY:
         return ()
     uses, base = step_uses(op, graph)
     terms = _selected(op, uses, base)
@@ -550,11 +507,13 @@ def coherence_crossovers(op: Op, graph: Graph, structure) -> tuple[Crossover, ..
     if structure != rules.Structure.SIGN or not _routed_member(op):
         return ()
     from . import of        # cycle: the registry imports this module
+    from ..defn.matrix import DENSE_POSITIONS
+    from ..rulelang import semantics
     counts = of(op).base_counts(op, graph)
     fan_in = next((c for c in counts if c.input == "fan_in"), None)
     if fan_in is None:
         return ()
-    effective = {"positions": op.attrs.get("positions", ONE), "top": op.attrs["support"],
+    effective = {"positions": semantics.quantity(DENSE_POSITIONS, op), "top": op.attrs["support"],
                  "members": op.attrs["support_over"].size}
     return tuple(crossover.composed(op.output.name, "delta", claim_set.SIGN_UPDATE_COHERENCE, {"fan_in": fan_in.size},
                                     "positions", claim_set.ROUTED_EFFECTIVE_POSITIONS, effective, counts))
@@ -602,6 +561,31 @@ class Run:
 
 
 Steps = Run | Fraction | tuple[Fraction, Fraction] | None     # `SelectionTail.refusal`'s runs
+
+
+def executed_steps(reference, target, steps: Steps,
+                   positions: Collection[str] | None) -> tuple[Fraction, Fraction] | str:
+    """The executed steps of the builds at ``reference`` and ``target`` from ``steps`` (`SelectionTail.refusal`), or
+    why they are not known. ``positions``: the axes the positions per step grow along (None: not known, so any axis
+    off D / B), whose move a Run or a bare T does not see."""
+    if steps is None:
+        return "the run's steps are not declared (base_steps)"
+    if isinstance(steps, tuple):
+        return Fraction(steps[0]), Fraction(steps[1])
+    axes = set(reference) | set(target) if positions is None else positions
+    if per_step := sorted(axis for axis in axes if axis not in dict(RUN_STEPS)
+                          and _moves(reference, target, ((axis, Fraction(1)),))):
+        return (f"the run's steps at the target are not derived: its tokens per optimizer step "
+                f"{'may move' if positions is None else 'move'} along {per_step}, not the batch (declare each "
+                "build's steps)")
+    if not isinstance(steps, Run):      # a bare T: the same D / B executes the same steps under any rule
+        if _moves(reference, target, RUN_STEPS):
+            return ("the run's executed steps at the target are not derived: its trainer's rule for them is not "
+                    "declared (declare a Run, the floor or ceil of D / B, or each build's steps)")
+        return Fraction(steps), Fraction(steps)
+    moved = certified.exact_product(_moved(reference, target, RUN_STEPS))
+    runs = Fraction(steps.steps()), Fraction(steps.steps(moved))
+    return "a build's run executes no step" if 0 in runs else runs
 
 
 def _selected(op: Op, uses: Mono, base: int | None) -> tuple[Mono, Fraction | None] | None:
@@ -658,9 +642,9 @@ class SelectionTail:
     def under(self) -> tuple[Stated, ...]:
         return (BALANCED_EXPOSURE,) + ((LIMITING_MEMBER_TAIL,) if self.why is None else ())
 
-    def _inside(self, ratios, steps: Terms) -> bool:
-        """Whether a build at ``ratios`` (to the base build), its run of ``steps``, lies in the region, decided on
-        certified intervals (`certified.sign`; on its boundary, which it holds, where undecided)."""
+    def _inside(self, ratios, steps: Terms) -> bool | None:
+        """Whether a build at ``ratios`` (to the base build), its run of ``steps``, lies in the region (its boundary
+        included where k = N), decided on certified intervals (`certified.sign`; None: undecided)."""
         every = _at(self.selected, ratios) + [(x, -g) for x, g in _at(self.positions, ratios)]
         if core.sign_of_product(every) == 0:     # k = N: c = P
             return True
@@ -672,33 +656,18 @@ class SelectionTail:
         except ValueError as error:
             if str(error) != certified.UNDECIDED:
                 raise
-            return True
+            return None
 
     def _runs(self, reference, target, steps: Steps) -> tuple[Fraction, Fraction] | str:
-        """Each build's executed steps from ``steps`` (`refusal`), or why they are not known."""
-        if steps is None:
-            return "the run's steps are not declared (base_steps)"
-        if isinstance(steps, tuple):
-            return Fraction(steps[0]), Fraction(steps[1])
-        if per_step := [axis for axis, order in self.positions[1] if order and axis not in dict(RUN_STEPS)
-                        and _moves(reference, target, ((axis, Fraction(1)),))]:
-            return (f"the run's steps at the target are not derived: its tokens per optimizer step move along "
-                    f"{per_step}, not the batch (declare each build's steps)")
-        if not isinstance(steps, Run):      # a bare T: the same D / B executes the same steps under any rule
-            if _moves(reference, target, RUN_STEPS):
-                return ("the run's executed steps at the target are not derived: its trainer's rule for them is not "
-                        "declared (declare a Run, the floor or ceil of D / B, or each build's steps)")
-            return Fraction(steps), Fraction(steps)
-        moved = certified.exact_product(_moved(reference, target, RUN_STEPS))
-        runs = Fraction(steps.steps()), Fraction(steps.steps(moved))
-        return "a build's run executes no step" if 0 in runs else runs
+        """Each build's `executed_steps`, or why they are not known for this tail's positions."""
+        return executed_steps(reference, target, steps, [axis for axis, order in self.positions[1] if order])
 
     def refusal(self, reference, target, steps: Steps) -> str | None:
         """Why its eps does not transfer from a build at ``reference`` to one at ``target`` (ratios to the base build;
         None: it does). ``steps``: a `Run`, each build's executed steps by its trainer's rule; or each build's own
         (T_reference, T_target); a bare T only at the same horizon; None: undeclared. Refused: a move along a
         `blind` axis; else none where the builds read the same counts over the same steps; else an unlocated tail, runs
-        whose steps are not known, or a build outside the region."""
+        whose steps are not known, or a build outside the region or whose region test is undecided."""
         if blind := [axis for axis in self.blind if _moves(reference, target, ((axis, Fraction(1)),))]:
             return f"its counts have no traced law along {blind}"
         counts = not any(_moves(reference, target, orders)
@@ -712,8 +681,13 @@ class SelectionTail:
         runs = self._runs(reference, target, steps)
         if isinstance(runs, str):
             return runs
-        outside = [name for name, build, run in zip(("reference", "target"), (reference, target), runs)
-                   if not self._inside(build, [(run, Fraction(1))])]
+        inside = {name: self._inside(build, [(run, Fraction(1))])
+                  for name, build, run in zip(("reference", "target"), (reference, target), runs)}
+        outside = [name for name, verdict in inside.items() if verdict is False]
+        undecided = [name for name, verdict in inside.items() if verdict is None]
+        if undecided and not outside:
+            return (f"the region test of the {' and the '.join(undecided)} build"
+                    f"{'s' if len(undecided) > 1 else ''} is {certified.UNDECIDED}, so not certified inside it")
         if not outside:
             return None
         return f"the {' and the '.join(outside)} build{'s lie' if len(outside) > 1 else ' lies'} outside it"
@@ -748,7 +722,7 @@ def eps_selections(d, optimizer) -> dict[str, tuple[SelectionTail, ...]]:
     found = {}
     for name in eps_params(d, optimizer):
         ops = uses.get(name, [])
-        if ops and all("support_over" in op.attrs and not selects_every_member(op) for op in ops):
+        if ops and all("support_over" in op.attrs and op_share(op) != EVERY for op in ops):
             r = d.params[name]
             coupled = optimizer.gradient_coupled_l2_for(r.param, r.geometry)
             found[name] = tuple(dict.fromkeys(_tail(op, d.graph, coupled) for op in ops))
@@ -861,7 +835,7 @@ def members_sum(weights, values):
 def executed_k(op, ctx) -> int:
     """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
     which must be an integer within 1..members (never rounded; the float error of the powers is allowed for)."""
-    count = selection_count(op)
+    count = selection.count(op)
     k = ctx.size(count) if isinstance(count, Dim) else count.resolve(ctx, f"route {op.output.name}")
     members = ctx.size(op.inputs[0].dims[0])
     if not 0 < k <= members:

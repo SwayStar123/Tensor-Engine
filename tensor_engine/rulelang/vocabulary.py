@@ -61,10 +61,16 @@ def read_share(op) -> Mono:
     """The mean-loss gradient of a lookup use's row read in a step over one use's (`claims.LINEAR_LOOKUP_ROWS`): the
     share of an example's uses holding its id (`param_geometry.LookupLaw`), at least the one use reading it,
     max(1 / size, 1 / uses) for a token id (any id law at a fixed size, `FIXED_ID_LAW`; `UNIFORM_GROWTH` where it
-    grows; an envelope where the two grow along different axes) and 1 / uses for a position index. The rule model
-    reads it as the op's input (`readShare`)."""
-    uses = sequence_uses(op)
-    share = LOOKUP_ENCODINGS[op.inputs[0].encoding].share(lookup_ids(op.inputs[0]), uses)
+    grows; an envelope where the two grow along different axes) and, for a position index, 1 where the size or the uses
+    are fixed and 1 / uses where both grow (`DISTINCT_POSITIONS`). The rule model reads it as the op's input
+    (`readShare`)."""
+    return lookup_share(op.inputs[0], sequence_uses(op))
+
+
+def lookup_share(t, uses: Mono):
+    """`read_share` of lookup input ``t`` read by ``uses`` uses per example: the share of them holding one id, at least
+    the one use reading it; what it rests on is the encoding's `LookupLaw.stated`."""
+    share = LOOKUP_ENCODINGS[t.encoding].share(lookup_ids(t), uses)
     return mono_max(LINEAR_LOOKUP_ROWS.exponent(share=share, uses=uses))
 
 
@@ -145,10 +151,18 @@ def _gradient_coherence(env):
     return Coherence.ALIGNED if env.a.gradient_scale == GradientScale.TRAINING else Coherence.INDEPENDENT
 
 
+def _across_overlap(env):
+    """Check at the point of use too: a ray carries resolved assumptions onto its own graph."""
+    overlap = env.a.overlap_of(env.op.output.name)
+    if overlap is not None:
+        rules.require_logits(env.op)
+    return overlap
+
+
 def _across_effective_count(env):
     """Cap T^beta by 1/pi: the table mean persists even when the score-value covariance vanishes."""
     effective = rules._effective_count(env.op.attrs["keys"], env.a.value_independence)
-    collision = dict(env.a.mean_collisions or ()).get(env.op.output.name)
+    collision = env.a.collision_of(env.op.output.name)
     return effective if collision is None else mono_min([effective, -collision])
 
 
@@ -215,7 +229,7 @@ VARS: dict[str, Callable] = {
     # a lookup use's `read_share` (read under `selects` only)
     "read_share": _read_share,
     # the op's `Assumptions.across_overlaps` entry (absent: none)
-    "across_overlap": lambda env: dict(env.a.across_overlaps or ()).get(env.op.output.name),
+    "across_overlap": _across_overlap,
     "across_effective_count": _across_effective_count,
     # the size of the summed dims `Assumptions.init_coherent` reads the op's sum coherent along
     "coherent_size": lambda env: rules.coherent_size(env.op, env.a),
@@ -244,6 +258,13 @@ STRS: dict[str, Callable] = {
     # route: beta of the margin law, a positive fraction (`Assumptions.route_margin_exponent`)
     "route_margin_exponent": lambda env: env.a.route_margin_exponent,
 }
+
+
+def _joint_law(env):
+    from ..defn.rules import joint_law
+    return joint_law(env.rule_set, env.op, env.xs, env.p, env.ctx)
+
+
 FLAGS: dict[str, Callable] = {
     # the call reads parameter scales (a call on the op's inputs alone has none)
     "has_param": lambda env: env.p is not None,
@@ -267,6 +288,8 @@ FLAGS: dict[str, Callable] = {
     # residual: the stream is normalised (nGPT)
     "normalized": lambda env: bool(env.op.attrs.get("normalized")),
     "erase": lambda env: bool(env.op.attrs.get("erase")),
+    # hyper_residual: the mixing is a fixed table plus a learned part (`HyperResidual.hyper_residual`)
+    "near_identity": lambda env: bool(env.op.attrs.get("near_identity")),
     # route: the selected scores are renormalised over the selection
     "normalize": lambda env: bool(env.op.attrs["normalize"]),
     "batched": lambda env: bool(env.op.attrs.get("batched")),
@@ -278,7 +301,7 @@ FLAGS: dict[str, Callable] = {
     "coherent_members": lambda env: bool(env.op.attrs.get("coherent_members")),
     # route: its values are a member-private matrix use (`route.member_values`)
     "member_values": lambda env: bool(env.op.attrs.get("member_values")),
-    # route: k = N at every size (`route._exposure`)
+    # route: k = N at every size, from its selection (`route.refresh_routed_support`)
     "selects_all": lambda env: bool(env.op.attrs.get("selects_all")),
     # the step's top-k selections are held (`Assumptions.held_selection`)
     "held_selection": lambda env: env.a.held_selection,
@@ -286,4 +309,6 @@ FLAGS: dict[str, Callable] = {
     "subgaussian_input": _subgaussian_input,
     # act: an on-range activation reads its input under `assumptions.nonpositive_input` (`act.nonpositive_read`)
     "nonpositive_input": _nonpositive_input,
+    # a product or sum whose graph does not prove its declared law of the inputs (`defn.rules.joint_law`)
+    "joint_law": _joint_law,
 }

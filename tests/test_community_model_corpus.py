@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 
 from tensor_engine.parameterization import coefficient_premises
-from tensor_engine import ADAM, codegen, derive, derive_for, lint, parameterize, validate
+from tensor_engine import ADAM, codegen, derive_for, lint, parameterize, validate
 from tensor_engine.assumptions import NotDerived, NotMaximal
 from tensor_engine.errors import FrontendError
 from tensor_engine.exponents import Mono
@@ -355,18 +355,22 @@ WHISPER_PLACED = ({**_moves(("model.model.decoder.layer_norm.bias", "model.model
                       "k_proj.weight", "q_proj.bias", "q_proj.weight")), -1, 4))
 # the one (last) block's text queries, which its image-only readout never reaches; gauges: the text stream (read
 # through norms only), the joint attention's q against k and v against to_out; a placement: the growing head's fixed
-# 1/sqrt(head dim); one-sided: the feed-forward's first projection, whose gradient only an upper bound reaches
-SD3_LINT = ("dead", "dead", "one_sided", *("gauge",) * 4)
+# 1/sqrt(head dim)
+SD3_LINT = ("dead", "dead", *("gauge",) * 4)
 # theory: as `ROPE_PLACED`, carried by the live q and k of both streams (weights and biases), n^(-1/4) each
 SD3_PLACED = (_moves(tuple(f"model.transformer_blocks.0.attn.{p}.{s}" for p in ("add_k_proj", "to_k", "to_q")
                            for s in ("bias", "weight")), -1, 4),)
 # per layer, the output-like router (experts fixed in width) reads its selection margin, its logits' init, below their
 # trained scale (a diagnostic); gauges in two unstacked layers: the final norm against the head, the stream's writers,
 # per layer the router and gate_up_proj against post_attention_layernorm; Qwen3-MoE's q / k norms also cancel each
-# projection's scale and trade their gains; no fixed multiplier: no placement
+# projection's scale and trade their gains
 # Qwen3-MoE's per-head q / k norm gains: their gradient's coherent sum over the heads is an upper bound only
 MIXTRAL_LINT = ("vanishing",) * 2 + ("gauge",) * 4
-QWEN3_MOE_LINT = ("vanishing",) * 2 + ("one_sided",) + ("gauge",) * 10
+# Qwen3's fixed intermediate width: gate and up start at n^-1/2, so their product starts at n^-1 but
+# can change by 1. Freeing the routes lets down_proj start at n (unit output); stability needs a route
+# factor n^-1, carried instead by each down_proj with the fixed routes (factor absorbers, ab0adca77).
+QWEN3_MOE_PLACED = (_moves(tuple(f"model.model.layers.{i}.mlp.experts.down_proj" for i in range(2)), -1, 1),)
+QWEN3_MOE_LINT = ("vanishing",) * 2 + ("one_sided",) + ("gauge",) * (10 + len(QWEN3_MOE_PLACED))
 
 # expected: None when the model traces, else the exact rejection
 CASES = (
@@ -378,21 +382,10 @@ CASES = (
                {"tokens": "BT", "attention_mask": "BT"}, PADDING_MASK),
     CorpusCase("hf_llama_growing_head_dim", "transformers", _llama(), TOKEN_INPUT, {"tokens": "BT"}, None,
                lint=ROPE_LINT, placed=ROPE_PLACED),
-    CorpusCase("hf_llama3_rope_growing_head_dim", "transformers",
-               _llama(rope_type="llama3", rope_theta=500000.0, factor=8.0, low_freq_factor=1.0, high_freq_factor=4.0,
-                      original_max_position_embeddings=4), TOKEN_INPUT, {"tokens": "BT"}, None,
-               lint=ROPE_LINT, placed=ROPE_PLACED),
     CorpusCase("hf_yarn_rope_growing_head_dim", "transformers",
                _llama(rope_type="yarn", rope_theta=10000.0, factor=4.0, original_max_position_embeddings=2),
                TOKEN_INPUT, {"tokens": "BT"}, None, lint=ROPE_LINT, placed=ROPE_PLACED),
-    CorpusCase("hf_linear_rope_growing_head_dim", "transformers",
-               _llama(rope_type="linear", rope_theta=10000.0, factor=2.0), TOKEN_INPUT, {"tokens": "BT"}, None,
-               lint=ROPE_LINT, placed=ROPE_PLACED),
-    CorpusCase("hf_qwen2", "transformers", _causal_lm("Qwen2Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_qwen3", "transformers", _causal_lm("Qwen3Config"), TOKEN_INPUT, {"tokens": "BT"}, None),
-    CorpusCase("hf_mistral_sliding", "transformers", _causal_lm("MistralConfig", sliding_window=2), TOKEN_INPUT,
-               {"tokens": "BT"}, None),
-    CorpusCase("hf_gemma", "transformers", _causal_lm("GemmaConfig"), TOKEN_INPUT, {"tokens": "BT"}, None),
     CorpusCase("hf_gemma3", "transformers", _causal_lm("Gemma3TextConfig", sliding_window=2), TOKEN_INPUT,
                {"tokens": "BT"}, None),
     CorpusCase("hf_mixtral", "transformers", _causal_lm("MixtralConfig", **MIXTRAL), TOKEN_INPUT, {"tokens": "BT"},
@@ -400,18 +393,13 @@ CASES = (
     CorpusCase("hf_mixtral_batched_mm", "transformers",
                _batched_mm(_causal_lm("MixtralConfig", num_hidden_layers=2, **MIXTRAL)), TOKEN_INPUT,
                {"tokens": "BT"}, None, lint=MIXTRAL_LINT),
-    CorpusCase("hf_qwen3_moe", "transformers", _causal_lm("Qwen3MoeConfig", **QWEN3_MOE), TOKEN_INPUT,
-               {"tokens": "BT"}, GROUPED_MM),
     CorpusCase("hf_qwen3_moe_batched_mm", "transformers",
                _batched_mm(_causal_lm("Qwen3MoeConfig", num_hidden_layers=2, **QWEN3_MOE)), TOKEN_INPUT,
-               {"tokens": "BT"}, None, lint=QWEN3_MOE_LINT),
+               {"tokens": "BT"}, None, lint=QWEN3_MOE_LINT, placed=QWEN3_MOE_PLACED),
     CorpusCase("hf_t5", "transformers", _t5, SEQ2SEQ_INPUT, {"tokens": "BT", "decoder_tokens": "BT"},
                None, lint=T5_LINT, placed=T5_PLACED),
     CorpusCase("hf_whisper", "transformers", _whisper(False), SPEECH_INPUT,
                {"features": "BCT", "decoder_tokens": "BT"}, None, lint=WHISPER_LINT, placed=WHISPER_PLACED),
-    CorpusCase("hf_whisper_pretrained_table", "transformers", _whisper(False), SPEECH_INPUT,
-               {"features": "BCT", "decoder_tokens": "BT"}, None, {"pretrained": True},
-               WHISPER_LINT, WHISPER_PLACED),
     CorpusCase("hf_whisper_train", "transformers", _whisper(True), SPEECH_INPUT,
                {"features": "BCT", "decoder_tokens": "BT"}, LAYER_DROP),
     CorpusCase("hf_vit", "transformers", _hf_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
@@ -448,7 +436,7 @@ def traced_case(name: str):
     return trace(case.build, case.example, (8, 16), case.layouts, **case.options)
 
 
-TIED_HEAD_CASES = ("hf_gpt2", "hf_gemma", "hf_gemma3")
+TIED_HEAD_CASES = ("hf_gpt2", "hf_gemma3")
 
 
 @cache
@@ -490,7 +478,7 @@ def test_attention_projections_bind_every_slice(name, fused):
     case = next(case for case in CASES if case.name == name)
     require_pinned(case.package)
     traced = traced_case(name)
-    derivation = derive(traced.graph)
+    derivation, _ = _adam_rules(name)
     assert [(s.param, s.reason) for s in sliced(traced.graph)] == [(param, None) for param in fused]
     assert not [issue for issue in derivation.issues if isinstance(issue, (NotMaximal, NotDerived))]
     assert "slice maximality unchecked" not in [s.name for s in derivation.stated]

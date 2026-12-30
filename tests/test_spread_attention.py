@@ -34,21 +34,26 @@ RHO = 0.5           # equicorrelation C = (1 - rho) I + rho 11^T
 SQUARED, LINEAR = (lambda f: (f - 1) ** 2 / 2), (lambda f: -f)
 
 
-def _step2_scores(gram: np.ndarray, a: float, dloss) -> np.ndarray:
+def _equicorrelated(x: np.ndarray) -> np.ndarray:
+    """C X for C = (1 - rho) I + rho 11ᵀ, in one pass over the columns."""
+    return (1 - RHO) * x + RHO * x.sum(0)
+
+
+def _step2_scores(cmul, size: int, a: float, dloss) -> np.ndarray:
     """Limit scores after two SGD steps, sum loss with coefficient ``a`` on every weight (`closed_form` takes
     orthonormal tokens and squared targets only):
     w = C U^T e, e_p = l_p'(0); D_pq = -3a l_p'(-3a (U w)_p) U_pq (w_q - (U w)_p); s = -2a C D C."""
-    size = len(gram)
-    window = np.tril(np.ones((size, size))) / np.arange(1, size + 1)[:, None]
-    w = gram @ (window.T @ dloss(np.zeros(size)))
+    window = np.tri(size) / np.arange(1, size + 1)[:, None]
+    w = cmul(window.T @ dloss(np.zeros(size)))
     uw = window @ w
     d = -3 * a * dloss(-3 * a * uw)[:, None] * window * (w[None, :] - uw[:, None])
-    return -2 * a * gram @ d @ gram
+    return -2 * a * cmul(cmul(d).T).T       # C is symmetric
 
 
 def _softmax_rows(scores: np.ndarray) -> np.ndarray:
     """Causal row softmax (entries q <= p), computed in place."""
-    scores[np.triu_indices(len(scores), 1)] = -np.inf
+    for i, row in enumerate(scores):        # avoid two quadratic index arrays
+        row[i + 1:] = -np.inf
     scores -= scores.max(1, keepdims=True)
     np.exp(scores, out=scores)
     scores /= scores.sum(1, keepdims=True)
@@ -126,8 +131,9 @@ def _certified_k_eff(row: np.ndarray) -> float:
     """An upper bound on K_eff / S from the scores alone (`softmax_concentration`): the keys A within h of the top
     carry mass >= 1 - (S - |A|) e^-h, so K_eff <= |A| / (that mass)^2; the least bound over h with S e^-h < 1."""
     size, gaps = len(row), row.max() - row
-    bounds = [(gaps <= h).sum() / (1 - (gaps > h).sum() * np.exp(-h)) ** 2 / size
-              for h in np.unique(gaps) if size * np.exp(-h) < 1]
+    heights, counts = np.unique(gaps, return_counts=True)
+    bounds = [n / (1 - (size - n) * np.exp(-h)) ** 2 / size
+              for h, n in zip(heights, counts.cumsum()) if size * np.exp(-h) < 1]
     return min(bounds, default=1.0)
 
 
@@ -142,17 +148,16 @@ def test_three_updates_concentrate_at_the_critical_rate():
     `_certified_k_eff` on the t = 3 row lies below the floor `_range_floor` that the t = 2 row's range guarantees,
     and the t = 2 row stays within that floor at every size (the proved range scale keys^(59/3) passes log S near 3000,
     so the smaller sizes certify nothing at t = 3)."""
-    rho, eta = RHO, 1 / 100
-    c = 1 - rho
+    eta = 1 / 100
     for size in (2048, 4096, 8192):
-        s2, s3 = _step3_scores(lambda x: c * x + rho * x.sum(0), size, eta * size ** (-1 / 3), np.array([size - 1]))
+        s2, s3 = _step3_scores(_equicorrelated, size, eta * size ** (-1 / 3), np.array([size - 1]))
         assert _row_stats(s2[0])[0] >= _range_floor(s2[0]) > 0.99, size
     assert _certified_k_eff(s3[0]) < _range_floor(s2[0]), (_certified_k_eff(s3[0]), _range_floor(s2[0]))
 
 
 def test_score_rate_depends_on_loss_and_gram():
     y = np.random.default_rng(0).uniform(-1, 1, 6)
-    assert np.allclose(_step2_scores(np.eye(6), 0.7, lambda f: f - y), closed_form(0.7, y)["score2"], atol=1e-12)
+    assert np.allclose(_step2_scores(lambda x: x, 6, 0.7, lambda f: f - y), closed_form(0.7, y)["score2"], atol=1e-12)
 
     d = derive_for(M.attention_block(), SGD)
     rules = parameterize(d, SGD)
@@ -165,8 +170,8 @@ def test_score_rate_depends_on_loss_and_gram():
     for dloss, growth, limit in (squared, linear):
         gaps = []
         for size in (256, 512, 1024, 2048):
-            gram = (1 - RHO) * np.eye(size) + RHO
-            gaps.append(abs(_mean_square(_step2_scores(gram, size ** e, dloss)) / size ** growth / limit - 1))
+            scores = _step2_scores(_equicorrelated, size, size ** e, dloss)
+            gaps.append(abs(_mean_square(scores) / size ** growth / limit - 1))
         assert all(b < a for a, b in zip(gaps, gaps[1:])), gaps        # converges to the limit at this growth
     # no exponent keeps both Theta(1) (squared: e = -1/3, linear: e = 0), so the derived one is stated
     assert KEY_COUNT_SCORE_RATE in d.stated
@@ -213,13 +218,12 @@ def test_gaussian_scores_spread_without_c_over_keys():
         scores = (math.sqrt(RHO) * torch.randn(draws, 1, 1, generator=gen, dtype=torch.float64)
                   + sigma * torch.randn(draws, 1, keys, generator=gen, dtype=torch.float64))
         p = softmax(scores, "none")[:, 0]
+        logs.append(torch.log(keys * p.max(-1).values))
         bias = _finite_key_bias(keys, sigma)
         for values, expected, shift in ((1 / p.square().sum(-1) / keys, math.exp(-sigma ** 2), bias[0]),
-                                        (torch.log(keys * p.max(-1).values),
-                                         sigma * _expected_max(keys) - sigma ** 2 / 2, bias[1])):
+                                        (logs[-1], sigma * _expected_max(keys) - sigma ** 2 / 2, bias[1])):
             band = bands.mean(values.numpy(), tests)
             assert abs(values.mean().item() - expected - shift) < band, (keys, values.mean().item(), expected, band)
-        logs.append(torch.log(keys * p.max(-1).values))
     for low, high in zip(logs, logs[1:]):
         error = math.sqrt((low.var() + high.var()).item() / draws)
         assert high.mean().item() - low.mean().item() > bands.t(draws - 1, tests) * error     # keys p_max grows: no C / keys

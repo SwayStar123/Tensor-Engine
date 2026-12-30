@@ -4,18 +4,22 @@ from __future__ import annotations
 import functools
 from collections import Counter
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 
 from . import core, provenance, rules
 from .assumptions import EXACT_COPIES, Propagation, Stated
-from .exponents import Mono, message, mono_max
+from .defn import copy, fold
+from .exponents import ONE, Mono, Scale as Exponent, message, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
 from .rules import CHANGE_CHANNELS, Channel, ParamScales
+from .claims import HYPER_DEVIATION_SUM
 from .claims.core import claim_reads
-from .rulelang import (Absent, And, Cat, Change, Claim, Cond, Deviation, DeviatingAlong, Each, Expr, FixedSums, If,
-                       Item, Let, Not, OnCopies, Or, Ref, Scale, Str, StrIn, Sum, Times)
+from .rulelang import (Absent, And, Cat, Change, Claim, Cond, Deviation, DeviatingAlong, Each, Emit, Expr, FixedSums,
+                       Flag, If, Item, Let, Not, OnCopies, Or, Ref, Scale, Str, StrIn, Sum, Times)
+from .rulelang import vocabulary
 from .rulelang.vocabulary import fixes_sums
 
 COPY_DEVIATION = Stated(
@@ -28,7 +32,8 @@ COPY_DEVIATION = Stated(
     "part met by its operands' changes keeps its init reading (second order). No deviation is capped at its tensor's "
     "trained scale: an over-stated one can make a derivation falsely infeasible. Centered gradients use each "
     "primitive's Jacobian rule (first order), else the whole gradient; activation-kink crossings assume bounded input "
-    "density at each kink.")
+    "density at each kink. On a mixed Fold's matrix input only, the null on its copy axis is a I + b 11ᵀ: "
+    "it transports constant streams to constant streams under transpose, not necessarily with equal slices.")
 
 
 CENTERED_BUILT = Stated(
@@ -37,6 +42,12 @@ CENTERED_BUILT = Stated(
     "with the other operands' changes) read each contraction's input change as built entirely through the weight's "
     "transpose (the operator-norm bound): the propagation analysis tracks the whole change's built share, which a "
     "centered change need not share (over-states where the centered change is independent of the weight)")
+
+
+# runs read a deviation's projection off the copies' mean (`projected`): the (init, trained) drifts of the mean its
+# rules' `Channel.RESCALING` is read through (`mean_drift`); None: the whole deviation
+_PROJECTED = ContextVar("projected", default=None)
+_DRIFT = ContextVar("drift", default=None)          # the drift of the part being run (None: the whole rescaling)
 
 
 @dataclass(frozen=True)
@@ -98,7 +109,8 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
     out = []
     for axis in names:
         tensors = frozenset(name for name, t in graph.tensors.items() if any(d.name == axis for d in t.dims))
-        per_copy, derived, sources = {}, set(), {}
+        per_copy, derived, sources, paired = {}, set(), {}, set()
+        unpaired = {t.name for t in graph.loss_inputs + graph.return_inputs}
         for op in graph.ops:
             near = op.output.name in tensors or any(t.name in tensors for t in op.inputs)
             if op.param is not None and near and any(d.name == axis for d in op.param.shape):
@@ -107,9 +119,16 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
             name = op.output.name
             carried = any(t.name in tensors for t in op.inputs) or axis in {op.output.dims[j].name
                                                                              for j in of(op).copy_axes(op)}
-            if name in tensors and of(op).equivariant_at(op, axis) and carried:
+            whole = _unpaired(op, axis)
+            unpaired.update(whole)
+            if (name in tensors and of(op).equivariant_at(op, axis) and carried
+                    and paired.isdisjoint(whole)):
                 derived.add(name)
+                if not of(op).alike_at(op, axis):
+                    paired.add(name)
                 sources[name] = [t.name for t in op.inputs if t.name in tensors] + streams.get(name, [])
+        # a paired tensor read by any other rule, or by the loss or a return, deviates fully
+        derived -= paired & unpaired
         # the largest set closed under: exact sources, no per-copy parameter (one not indexed by the axis is shared)
         exact = set(derived)
         while broken := {name for name in exact if any(s not in exact for s in sources[name])
@@ -119,6 +138,12 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
             out.append(Flow(axis, tensors, frozenset(derived), frozenset(exact), per_copy,
                             deviating_streams(graph, tensors, exact, per_copy), ties(graph, axis)))
     return tuple(out)
+
+
+def _unpaired(op: Op, axis: str) -> set[str]:
+    """Any occurrence outside the transport null counts, even another occurrence of the very same tensor."""
+    paired = copy.paired(op, axis)
+    return {t.name for i, t in enumerate(op.inputs) if i not in paired}
 
 
 def _no_tie(graph: Graph, axis: str) -> bool:
@@ -131,8 +156,8 @@ def ties(graph: Graph, axis: str) -> bool:
     """Whether copy axis ``axis`` (every dim of that name, as `flows`) is an exact tie (`Core/Ties.lean`,
     `tie_invariant`): every op touching it commutes with permuting them (`Primitive.permutes`) with no parameter drawn
     per copy (`differs_at_init`), and no graph input or loss boundary carries it. Then the loss is invariant under
-    permuting the copies, so from a tied init every step's gradient and update is identical across copies
-    (`tied_trajectory`, its trusted hypotheses `COPY_TIE_PAIRING`'s)."""
+    permuting the copies, so from a tied init every step's gradient and update is invariant under permuting them
+    (`tied_trajectory`, its trusted hypotheses `COPY_TIE_PAIRING`'s): identical across copies over one copy dim."""
     ids = {name: k for k, name in enumerate(graph.tensors)}
     on = [ids[name] for name, t in graph.tensors.items() if any(d.name == axis for d in t.dims)]
     inputs = [ids[name] for name, t in graph.tensors.items() if t.producer is None]
@@ -219,7 +244,9 @@ def _rule_run(op: Op, xs: list, ins: list, q: ParamScales | None, ctx, flow: Flo
     ctx.assumptions = base if noise is None else rules.noise_assumptions(base, noise)
     ctx.channel, ctx.deviation_axis, ctx.tied = Channel.DEVIATION, flow.axis, tied
     ctx.emitted = {c: [] for c in Channel}
-    return rule_delta(op, xs, ins, q, ctx) + ctx.emitted[Channel.DEVIATION]
+    terms = rule_delta(op, xs, ins, q, ctx) + ctx.emitted[Channel.DEVIATION]
+    drift = _DRIFT.get()
+    return terms + [e if drift is None else e + drift for e in ctx.emitted[Channel.RESCALING]]
 
 
 @contextmanager
@@ -279,7 +306,9 @@ def _own_arms(node, op: Op, axis: str) -> list:
     return [found for c in _children(node) if isinstance(c, Expr) for found in _own_arms(c, op, axis)]
 
 
-_TERMWISE = (Cat, Sum, Scale, Times, Claim, Each, Let, Ref, If)    # terms each a term of the run on more slots
+# terms each a term of the run on more slots (an `Emit` to a channel `_rule_run` collects joins every run's terms)
+_TERMWISE = (Cat, Sum, Scale, Times, Claim, Each, Let, Ref, If, Emit)
+_COLLECTED = (Channel.DEVIATION, Channel.RESCALING)
 
 
 def _executed(node, decide):
@@ -317,6 +346,8 @@ def _monotone(arm, lets: dict, decide=lambda cond: None) -> str | None:
     for node in reached(arm):
         if isinstance(node, Cond) or not reads(node) or isinstance(node, (Change, Deviation, Item)):
             continue
+        if isinstance(node, Emit) and node.channel not in _COLLECTED:
+            return f"emits to {node.channel}, which its deviation run drops"
         if not isinstance(node, _TERMWISE):
             return f"combines its slots' terms through {type(node).__name__}"
         if isinstance(node, If) and reads(node.cond):
@@ -416,7 +447,9 @@ def trained_terms(op: Op, xs: list, inits: list, trains: list, changes: dict, p:
     of them as built through each weight's transpose (`CENTERED_BUILT`): the share `Assumptions.propagation` tracks is
     the whole change's."""
     per_copy = op.param is not None and op.param.name in flow.per_copy
-    tied = per_copy and flow.tie
+    # a tie keeps an update invariant under permuting the copies: alike across them only over one copy dim (over two,
+    # c1 I + c2 11^T)
+    tied = per_copy and flow.tie and sum(d.name == flow.axis for d in op.param.shape) == 1
     own = update if per_copy and not tied else None
     with _deviation_rule(op, ctx, flow) as base:
         outer = ctx.checking, ctx.requirements_only
@@ -535,13 +568,22 @@ def deviation_of(op: Op, xs: list, parts: list, changes: dict, p, update, ctx, f
     """The (init, trained) parts of op's output deviation along the flow's axis (None: none), from the operands' parts
     and changes by channel (`trained_terms`)."""
     inits, trains = [part[0] for part in parts], [part[1] for part in parts]
-    init = None if op.output.name in flow.exact else mono_max(init_terms(op, xs, inits, p, ctx, flow))
-    return init, mono_max(trained_terms(op, xs, inits, trains, changes, p, update, ctx, flow))
+    drifts = _PROJECTED.get() or (None, None)
+    with _drifted(drifts[0]):
+        init = None if op.output.name in flow.exact else mono_max(init_terms(op, xs, inits, p, ctx, flow))
+    with _drifted(drifts[1]):
+        return init, mono_max(trained_terms(op, xs, inits, trains, changes, p, update, ctx, flow))
 
 
 def total(parts: tuple):
     """A deviation from its (init, trained) parts (None: exact)."""
-    return mono_max(part for part in parts if part is not None)
+    return mono_max(part for part in parts[:2] if part is not None)
+
+
+def projected(parts: tuple):
+    """A deviation off the copies' mean (`Channel.RESCALING` through the mean's drift) from `deviation_pass`'s parts
+    (None: none)."""
+    return mono_max(part for part in parts[2:] if part is not None)
 
 
 def deviations(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: dict, updates: dict, ctx,
@@ -563,6 +605,97 @@ def deviations(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: dict, 
     return parts
 
 
+def kept_over_depth(graph: Graph, op: Op, axis: str, init_terms: list, trained_terms: list,
+                    a) -> tuple[list, list]:
+    """A stream update's added deviation terms, each block's (its run without the incoming stream's deviation), kept
+    over its `fold.kept_count` blocks (O(1) so far at its block's earliest layer, as `rulelang` reads a
+    stream op's depth). Untied blocks passing the centering screen assume orthogonality at init
+    (claims.HYPER_DEVIATION_SUM); otherwise add coherently. Training uses the deviation channel's coherence."""
+    from . import roles
+    depth = ONE if vocabulary.earliest(op, op.output, a) else fold.kept_count(op, axis)
+    gain = rules.aligned_gain(depth, rules.depth_coherence(Channel.DEVIATION, op, a))
+    orthogonal = not rules.stream_depth_tied(op, a) and roles.centered_additions(graph, op, fold.transport(op))
+    init = ([e for t in init_terms for e in HYPER_DEVIATION_SUM.exponent(depth=depth, deviation=t)] if orthogonal else
+            [t + depth for t in init_terms])
+    return init, [t + gain for t in trained_terms]
+
+
+def cut_stream(op: Op, values: list) -> list:
+    """A stream update's per-operand ``values`` with its incoming stream's (whose deviation op transports) None: the
+    run of one block's added deviation (`kept_over_depth`)."""
+    return [None if t is op.inputs[op.stream_input] else v for t, v in zip(rules.operands(op), values)]
+
+
+@functools.cache
+def rescales(kind: str) -> bool:
+    """Whether a primitive's deviation rule can hand back a part along the copies' mean (`Channel.RESCALING`)."""
+    from .primitives import PRIMITIVES
+    rs = PRIMITIVES[kind].rule_set
+    return rs is not None and any(isinstance(n, Emit) and n.channel == Channel.RESCALING
+                                  for n in _executed(rs.delta, lambda cond: None))
+
+
+def rescales_at(op: Op) -> bool:
+    """Whether op's deviation rule, its flags read off op, hands back a part along the copies' mean: op's readings of
+    the copies rest on a reader blind to their scale projecting it out (`FORCING_ALONG_THE_MEAN`)."""
+    if not rescales(op.kind):
+        return False
+    rs = of(op).rule_set
+    decide = lambda c: _evaluate(c, lambda atom: _flag(atom, op))     # noqa: E731
+    return any(isinstance(n, Emit) and n.channel == Channel.RESCALING for n in _executed(rs.delta, decide))
+
+
+def rescaled(graph: Graph) -> frozenset[str]:
+    """The tensors whose copy deviation may carry a part along the copies' mean: the outputs of ops handing one back
+    (`rescales_at`), the streams they update and what reads them."""
+    streams = {Graph.stream_of(op.output).name for op in graph.ops if op.stream_role == "update" and rescales_at(op)}
+    found: set[str] = set()
+    for op in graph.ops:
+        if rescales_at(op) or op.output.name in streams or any(t.name in found for t in op.inputs):
+            found.add(op.output.name)
+    return frozenset(found)
+
+
+class _ReadsCall(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class _OpOnly:
+    op: Op
+
+    def __getattr__(self, name):
+        raise _ReadsCall(name)
+
+
+def _flag(c, op: Op) -> bool | None:
+    """A `Flag` op alone settles (None: any other condition, or a flag reading more than op: undecided, both arms)."""
+    if not isinstance(c, Flag):
+        return None
+    try:
+        return bool(vocabulary.FLAGS[c.name](_OpOnly(op)))
+    except _ReadsCall:  # it reads the call's scales or assumptions
+        return None
+
+
+@contextmanager
+def _projection(drifts: tuple | None):
+    token = _PROJECTED.set(drifts)
+    try:
+        yield
+    finally:
+        _PROJECTED.reset(token)
+
+
+@contextmanager
+def _drifted(drift: Mono | None):
+    token = _DRIFT.set(drift)
+    try:
+        yield
+    finally:
+        _DRIFT.reset(token)
+
+
 def deviation_pass(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: dict, updates: dict, ctx,
                    previous: dict) -> dict:
     """One sweep of `deviations` at the init scales ``fwd`` and changes ``change`` (by tensor and channel): each
@@ -570,22 +703,62 @@ def deviation_pass(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: di
     equivariant op derived deviates fully, its init scale at init and its change in training."""
     starts = stream_updates(graph)
     trained = {t: mono_max([fwd[t], *(v for v in change[t].values() if v is not None)]) for t in fwd}
-    parts: dict[Tensor, tuple] = {t: (fwd[t], None) for t in inputs(graph, flow)}
+    parts: dict[Tensor, tuple] = {t: (fwd[t], None) * 2 for t in inputs(graph, flow)}
     for op in graph.ops:
         out = op.output
         if out.name not in flow.tensors:
             continue
-        operands = rules.operands(op)
         if out.name not in flow.derived:
-            found = (fwd[out], mono_max(v for v in change[out].values() if v is not None))
+            found = (fwd[out], mono_max(v for v in change[out].values() if v is not None)) * 2
         else:
-            channels = {c: [change[t][c] for t in operands] for c in CHANGE_CHANNELS}
-            found = deviation_of(op, [trained[t] for t in operands], [parts.get(t, (None, None)) for t in operands],
-                                 channels, scales.get(op.param.name) if op.param else None,
-                                 updates.get(op.param.name) if op.param else None, ctx, flow)
+            found = _derived_parts(graph, op, parts, fwd, trained, change, scales, updates, ctx, flow)
         joined = [found, *(previous[r] for r in starts.get(out.name, ()) if r in previous)]
-        parts[out] = tuple(mono_max(part[k] for part in joined if part[k] is not None) for k in range(2))
+        parts[out] = tuple(mono_max(part[k] for part in joined if part[k] is not None) for k in range(4))
     return parts
+
+
+def mean_drift(op: Op, fwd: dict, change: dict, factor) -> tuple[Exponent, Exponent | None]:
+    """Relative drift seen through a rescaling. Even at earliest the full Fold count can lie ahead."""
+    from .claims import HYPER_DEPTH_SUM_COHERENT
+    w = fold.transport(op)
+    if w is None:
+        return ONE, None
+    write, = w.coefficients
+    branch, = w.subjects
+    init = mono_max(HYPER_DEPTH_SUM_COHERENT.exponent(
+        factor=factor, depth=w.depth, write=fwd[op.inputs[write]], branch=fwd[op.inputs[branch]],
+        stream=fwd[op.inputs[w.state]]))
+    moved = mono_max(v for v in change[op.output].values() if v is not None)
+    return init, None if moved is None else moved - fwd[op.output]
+
+
+def _derived_parts(graph: Graph, op: Op, parts: dict, fwd: dict, trained: dict, change: dict, scales: dict,
+                   updates: dict, ctx, flow: Flow) -> tuple:
+    """A derived tensor's (init, trained) deviation and their projections off the copies' mean (`projected`): read
+    on the operands' projections, its rescaling part through the mean's drift, where op's rule hands back one
+    (`rescales`), else the whole."""
+    operands = rules.operands(op)
+    channels = {c: [change[t][c] for t in operands] for c in CHANGE_CHANNELS}
+    p, update = (scales.get(op.param.name), updates.get(op.param.name)) if op.param else (None, None)
+    kept = fold.kept_count(op, flow.axis) is not None
+    xs = [trained[t] for t in operands]
+
+    def run(drifts: tuple | None) -> tuple:
+        k = 0 if drifts is None else 2
+        at = [parts.get(t, (None,) * 4)[k:k + 2] for t in operands]
+        with _projection(drifts):
+            found = deviation_of(op, xs, at, channels, p, update, ctx, flow)
+            if not kept:
+                return found
+            alone = deviation_of(op, xs, [a or (None, None) for a in cut_stream(op, at)], channels, p, update, ctx,
+                                 flow)
+        added = kept_over_depth(graph, op, flow.axis, *([] if v is None else [v] for v in alone), ctx.assumptions)
+        return tuple(mono_max(([] if f is None else [f]) + a) for f, a in zip(found, added))
+    whole = run(None)
+    if not rescales(op.kind):
+        return whole + whole
+    init, moved = mean_drift(op, fwd, change, ctx.factor(op))
+    return whole + run((init, init if moved is None else mono_max([init, moved])))
 
 
 # ----- gradients ----------------------------------------------------------------------------------------------------
@@ -595,6 +768,7 @@ class OpSymmetry:
     """Copy-axis state for one primitive's backward rule."""
     axes: tuple[frozenset[str], ...]
     devs: tuple[dict, ...]
+    shown: tuple[dict, ...]     # the inputs' deviations off the copies' mean (`projected`)
     out_axes: frozenset[str]
     out_dev: dict
     out_scale: Mono
@@ -608,6 +782,7 @@ class Symmetry:
     """Copy-axis state read by a backward pass."""
     flows: tuple[Flow, ...]
     deviations: dict
+    shown: dict                 # by (tensor, axis): its deviation off the copies' mean (`projected`)
     relative: dict
     invariance: dict[str, frozenset]
 
@@ -615,10 +790,11 @@ class Symmetry:
         return frozenset(f.axis for f in self.flows if t.name in f.tensors)
 
     def at(self, op: Op, out_scale: Mono, centered_part: dict) -> OpSymmetry:
-        def devs(t):
-            return {a: self.deviations[(t, a)] for a in self.axes(t)}
+        def devs(t, of=self.deviations):
+            return {a: of[(t, a)] for a in self.axes(t)}
         name = op.param.name if op.param else None
         return OpSymmetry(tuple(self.axes(t) for t in op.inputs), tuple(devs(t) for t in op.inputs),
+                          tuple(devs(t, self.shown) for t in op.inputs),
                           self.axes(op.output), devs(op.output), out_scale, centered_part,
                           {a: r for (p, a), r in self.relative.items() if p == name},
                           self.invariance.get(op.output.name, frozenset()))

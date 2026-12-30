@@ -57,7 +57,6 @@ from tests.test_frontend_cases_heads import along_derivation
 from tests.test_imposed_scale import _additive_branch_graph
 from tests.test_scalar_temperature import clip
 from tests.tp_primitive_cases import pairwise_scores
-from tests.test_tp_reference import _keys_joined_from_a_zero_part
 from tests.tp_checks import norm_on_tape
 from tests.witnessed_rows import witnessed
 
@@ -570,9 +569,8 @@ TRACES = {
 # ---- the onset calculator ---------------------------------------------------------------------------------------
 @functools.cache
 def _derived(model: str, optimizer: str = "ADAM"):
-    """The derivation of a zoo model (or of tests.test_tp_reference's ``keys_joined`` graph) under an optimizer."""
-    graph = _keys_joined_from_a_zero_part() if model == "keys_joined" else getattr(M, model)()
-    return tensor_engine.derive_for(graph, getattr(tensor_engine, optimizer))
+    """The derivation of a zoo model under an optimizer."""
+    return tensor_engine.derive_for(getattr(M, model)(), getattr(tensor_engine, optimizer))
 
 
 def _shifted(d, by: int) -> dict:
@@ -582,11 +580,11 @@ def _shifted(d, by: int) -> dict:
             for p, s in d.scales.items()}
 
 
-def _forward_at(model: str, by: int = 0):
+def _forward_at(model: str, by: int = 0, limitless: bool = False):
+    """``limitless``: a live forward planted with no limit as the zero parameters vanish (`onset._vanishing`)."""
     d = _derived(model)
-    if model == "keys_joined":
-        return onset.orders(d, tensor_engine.ADAM)
-    return onset._forward_at(d, _shifted(d, by), d.assumptions, set(), set(d.graph.tensors))
+    with mock.patch.object(onset, "_vanishing", lambda v, zetas: (None, v)) if limitless else contextlib.nullcontext():
+        return onset._forward_at(d, _shifted(d, by), d.assumptions, set(), set(d.graph.tensors))
 
 
 def _start(unsettled: bool):
@@ -666,7 +664,7 @@ ONSET = {
     "tensor_engine.onset:_vanishing": guards(lambda m: onset._vanishing(m, {"z1", "z2"}), (Mono.of(width=1),), [
         (Mono.of(z1=-1, z2=1),), (Mono.of(z1=1),)], onset.NoLimit),
     "tensor_engine.onset:_forward_at": guards(_forward_at, ("prenorm_mlp_stack",), [
-        ("prenorm_mlp_stack", 3), ("keys_joined",)], (onset.InvalidState, onset.NoLimit)),
+        ("prenorm_mlp_stack", 3), ("prenorm_mlp_stack", 0, True)], (onset.InvalidState, onset.NoLimit)),
     "tensor_engine.onset:_start": guards(_start, (False,), [(True,)], onset.Unsettled),
     "tensor_engine.onset:_recurrence": guards(_undamped, ("mlp", False),
                                               [("two_stage_stack", True), ("mlp", False, "unbuilt"), ("mlp", False, "refused")],
@@ -1124,8 +1122,8 @@ def _evaluate(patches=()):
 
 
 def _state(by: int, unread: bool = False):
-    """`solve.state` of the deep transformer shifted ``by``; with ``unread``, an earliest layer giving no reading."""
-    d = _derived("deep_transformer")
+    """`solve.state` of the transformer shifted ``by``; with ``unread``, an earliest layer giving no reading."""
+    d = _derived("transformer")
     with mock.patch.object(solve, "_read_earliest", lambda *args: ({}, {}, ("planted",))) if unread else \
             contextlib.nullcontext():
         return solve.state(d, _shifted(d, by), d.assumptions)

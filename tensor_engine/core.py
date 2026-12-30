@@ -17,6 +17,7 @@ rank), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
+import math
 import operator
 import os
 import sys
@@ -40,7 +41,8 @@ UNAVAILABLE = Stated("verified core unavailable",
                      "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
                      "update rank, so a flat or sign-like update's coefficients can differ from the core's, and "
-                     "a normalising term outside `norm` as having no floor")
+                     "a normalising term outside `norm` as having no floor. Where desiderata were requested, "
+                     "the returned order is stability-only: desiderata unchecked, not shown to hold.")
 REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"
 
 
@@ -132,6 +134,47 @@ def request(text: str) -> str:
 def ask(text: str) -> str:
     """The core's answer to ``text``; its refusal raises, named by the request's op."""
     return decode_reply(text, request(text))
+
+
+def chain_memory(count: Mono, factors) -> Scale:
+    """min(count, each factor's horizon) (`Core/Memory.lean`); ``factors``: (kind, Mono) pairs, "gap" or "horizon"."""
+    words = " ".join(f"{kind} {_mono(m)}" for kind, m in factors)
+    return decode(ask(f"chain.memory {_mono(count)} {len(factors)} {words}"))
+
+
+def family_powers(size) -> str:
+    """An unprojected scaling monomial on the certificate wire."""
+    from .rulecheck_fields import token
+    return ",".join(f"{token(axis)}:{power}" for axis, power in size.powers) or "1"
+
+
+def fan_side(dims) -> str:
+    """One matrix side: extent count, then each size and unprojected powers (zero size: unknown)."""
+    def extent(dim):
+        return f"{dim.base_size or 0}~{family_powers(dim.size)}"
+    return ";".join([str(len(dims)), *map(extent, dims)])
+
+
+def spectral(rows, cols, axes) -> str | None:
+    """The oriented family's band on all declared axes, only on growing rays, or absent."""
+    from .rulecheck_fields import token
+
+    if not available():
+        return None
+    scope = " ".join(map(token, axes))
+    reply = ask(f"spectral {fan_side(rows)} {fan_side(cols)} {scope}")
+    if reply not in {"tall", "partial", "other", "invalid"}:
+        raise CoreError(f"unrecognized spectral reply: {reply!r}")
+    return reply
+
+
+def token_band(rows, cols, count, sequence, axes) -> bool:
+    """Does the initial token bound cover this complete matrix family?"""
+    from .rulecheck_fields import token
+    if not available():
+        return False
+    scope = " ".join(map(token, axes))
+    return _truth(ask(f"spectral-token {fan_side(rows)} {fan_side(cols)} {count} {family_powers(sequence)} {scope}"))
 
 
 def equivalent(a: str, b: str) -> bool:
@@ -458,7 +501,7 @@ def _passes_reply(lines: str) -> str:
 
 
 def _no_graph_facts(lines: str) -> dict:
-    """The fallback shows neither pass-throughs nor moment facts."""
+    """The fallback shows no graph facts."""
     return {}
 
 
@@ -477,8 +520,23 @@ def _moment_reply(lines: str) -> str:
 @verified(_no_graph_facts)
 def moment_facts(lines: str) -> dict[str, str]:
     """Output -> moment premise discharged by the certificate checker on these bound graph lines."""
-    return {_unname(name): _unname(premise) for name, premise in
-            (row.split(" ") for row in _moment_reply(lines).splitlines())}
+    return _pairs(_moment_reply(lines))
+
+
+def _pairs(reply: str) -> dict[str, str]:
+    return {_unname(key): _unname(value) for key, value in (row.split(" ") for row in reply.splitlines())}
+
+
+@lru_cache(maxsize=256)
+def _fresh_reply(lines: str) -> str:
+    return ask("fresh\n" + lines)
+
+
+@verified(_no_graph_facts)
+def fresh_draws(lines: str) -> dict[str, str]:
+    """Output -> its parameter, where the op reads it unmapped, it is a draw at every use and the op's inputs do not
+    depend on it across layers (`Cert.fresh`, `Proofs/Core/Fresh.lean`: `fresh_sound`)."""
+    return _pairs(_fresh_reply(lines))
 
 
 @lru_cache(maxsize=256)
@@ -930,10 +988,9 @@ def _chart_nodes(expr):
             source = key
             wire.append("x")
         elif isinstance(x, Const) and x.table is None and type(x.value) in (float, int, Fraction):
-            try:
-                wire.extend(("q", _fraction(Fraction(x.value))))
-            except (ValueError, OverflowError):
+            if isinstance(x.value, float) and not math.isfinite(x.value):
                 return None
+            wire.extend(("q", _fraction(Fraction(x.value))))
         elif isinstance(x, Co) and x.attr is None and x.fn.isidentifier():
             wire.extend(("f", x.fn, str(len(x.args)), *(str(ids[a]) for a in x.args)))
         else:
@@ -970,6 +1027,29 @@ class Profile:
     slope_outer: Fraction | None
 
 
+@verified(lambda ops, streams: None)
+def context_reads(ops, streams) -> list[frozenset[tuple[int, bool]]] | None:
+    """`ContextReads.run`: per tensor id, every (op index, keyed) read some path of its cotangent reaches (`run_sound`);
+    None where the core is unavailable or its sweep is not closed. ``ops``: (output id, pairwise output, slots), a slot
+    (source id, mapped, positions kind, keys, moves, through, unsure, detached, pairwise input); ``streams``: (a stream
+    update's output id, its stream start's id)."""
+    def bit(b):
+        return str(int(bool(b)))
+    words = [str(len(ops))]
+    for out, pair_out, slots in ops:
+        words += [str(out), bit(pair_out), str(len(slots))]
+        for src, mapped, kind, keys, *flags in slots:
+            words += [str(src), bit(mapped), kind, keys, *map(bit, flags)]
+    words += [str(len(streams)), *(str(i) for pair in streams for i in pair)]
+    answer = ask("context.reads " + " ".join(words))
+    if answer == "_":
+        return None
+    tokens, found = iter(answer.split()), []
+    for count in tokens:
+        found.append(frozenset((int(next(tokens)), next(tokens) == "1") for _ in range(int(count))))
+    return found
+
+
 @verified(lambda out, positive, negative, rounded=None: None)
 def chart_profile(out, positive, negative, rounded=None):
     """The certified profile and its reverse tape. Rounded arithmetic can only veto a reply."""
@@ -1004,14 +1084,14 @@ def chart_profile(out, positive, negative, rounded=None):
     return result, slots[-1]
 
 
-@verified(lambda expr, s: None)
-def chart(expr, s) -> Chart | None:
-    """The core's analytic witness (`Core/Chart.lean`: tail and germ interval polynomials) for one real input. No
-    probabilistic transfer or float-rounding guarantee."""
+@verified(lambda expr, s, side=None: None)
+def chart(expr, s, side=None) -> Chart | None:
+    """The core's analytic witness (`Core/Chart.lean`: tail and germ interval polynomials) for one real input,
+    on its half-line for side ±1. No probabilistic transfer or float-rounding guarantee."""
     nodes = _chart_nodes(expr)
     if nodes is None:
         return None
-    answer = ask(f"chart {_fraction(Fraction(s))} {nodes}")
+    answer = ask(f"chart {int(side == 1)} {int(side == -1)} {_fraction(Fraction(s))} {nodes}")
     if answer == "_":
         return None
     tokens = iter(answer.split())
@@ -1044,7 +1124,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ",
+        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "spectral ", "time.", "unit-shift ", "sign-log ",
                             "chart ", "chart.leaf ", "chart.action ", "chart.profile ")):
             if request(text) != logged:
                 differences += 1

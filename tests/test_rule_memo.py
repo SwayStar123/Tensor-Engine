@@ -11,7 +11,7 @@ import pytest
 import tensor_engine
 from tensor_engine import ADAM, DUAL, SGD, Graph, derive_for, provenance, rule_memo, solve
 from tensor_engine.calculus import Optimizer
-from tensor_engine.assumptions import Propagation, Stated
+from tensor_engine.assumptions import SUM_TERM_MOMENTS, Propagation, Stated
 from tensor_engine.claims.core import (_USED, Claim, attributing, claim_reads, claims_used, log_claim_reads, read_under,
                                        regimes_read, shifted)
 from tensor_engine.claims.linear import LINEAR_INIT_FORWARD
@@ -29,13 +29,29 @@ L = Mono.of(depth=1)
 OPTIMIZERS = (SGD, ADAM, DUAL)
 
 
+def _claim_log(claims):
+    """Print each live object once per log, retaining every occurrence and distinguishing equal but differently
+    printed claims. A single claim's Lean statements can otherwise be printed thousands of times per derivation."""
+    distinct = {id(c): c for c in claims}
+    printed = {key: repr(c) for key, c in distinct.items()}
+    return tuple(printed[id(c)] for c in claims)
+
+
+@dataclass(frozen=True)
+class _Observation:
+    rows: str
+    claims: tuple
+    branches: tuple
+
+
 def observed(run):
     """The derivation or evaluation ``run()`` makes, and every observable of it by representation (so order and printing
     count), with the claim reads and rule branches it recorded."""
     with claims_used() as claims, semantics.record_branches() as branches:
         d = run()
-    return d, repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.evaluated_factors,
-                    d.assumptions.propagation, d.crossovers, d.unsound, claims, sorted(map(repr, branches))))
+    rows = repr((d.issues, d.forward, d.delta, d.grad, d.stated, d.params, d.scales, d.factors, d.evaluated_factors,
+                 d.assumptions.propagation, d.crossovers, d.unsound))
+    return d, _Observation(rows, _claim_log(claims), tuple(sorted(map(repr, branches))))
 
 
 def counted_replays(monkeypatch) -> list:
@@ -59,8 +75,11 @@ def free_multiplier_case():
     (each rule's `require_le`)."""
     graph = conformance_graph(scale=None)
     assert [op.output.name for op in graph.free_scales] == ["res"]
-    return graph, lambda derived: [lambda f=f: solve.evaluate(graph, derived.scales, derived.assumptions, {"res": f})
-                                   for f in (ONE, L, L * -1)]
+    return graph, _free_multiplier_evaluations
+
+
+def _free_multiplier_evaluations(graph, derived):
+    return [lambda f=f: solve.evaluate(graph, derived.scales, derived.assumptions, {"res": f}) for f in (ONE, L, L * -1)]
 
 
 def tied_depth_stack_case():
@@ -74,7 +93,7 @@ def tied_depth_stack_case():
     stack = graph.depth_push(stack, block, "push")
     graph.loss(graph.linear(graph.norm(graph.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed", shared="embed",
                             scale=None, free_axes=("width",)))
-    return graph, functools.partial(_tied_depth_stack_evaluations, graph)
+    return graph, _tied_depth_stack_evaluations
 
 
 def _tied_depth_stack_evaluations(graph, derived):
@@ -85,13 +104,25 @@ def _tied_depth_stack_evaluations(graph, derived):
     return [shifted("W_down", L), shifted("embed", ONE), shifted("embed", L * -1)]
 
 
+@copied
+def _representative(case, optimizer):
+    """One clean branch recording and comparison baseline. Each mutation or evaluation gets its own input graph."""
+    graph, evaluations_of = case()
+    d, observation = observed(lambda: derive_for(graph, optimizer))
+    inputs = SimpleNamespace(scales=d.scales, assumptions=d.assumptions, factors=d.factors)
+    return graph, evaluations_of, inputs, observation
+
+
 def branch_sets(optimizer):
     """The rule branches ``optimizer``'s derivation reaches on each of the two graphs."""
     sets = []
     for case in (free_multiplier_case, tied_depth_stack_case):
-        with semantics.record_branches() as branches:
-            derive_for(case()[0], optimizer)
-        sets.append(frozenset(map(repr, branches)))
+        if any(optimizer is o for o in OPTIMIZERS):
+            sets.append(frozenset(_representative(case, optimizer)[3].branches))
+        else:
+            with semantics.record_branches() as branches:
+                derive_for(case()[0], optimizer)
+            sets.append(frozenset(map(repr, branches)))
     return tuple(sets)
 
 
@@ -122,45 +153,43 @@ def test_a_rule_patched_between_two_calls_reaches_the_second(monkeypatch):
     `evaluate` has no `provenance.memoized` state to key them apart) changes the second, which equals its unmemoised
     result under the patch."""
     graph = tied_depth_stack_case()[0]
-    derived = derive_for(graph, ADAM)
+    derived, original = observed(lambda: derive_for(graph, ADAM))
     runs = [lambda: derive_for(graph, ADAM),
             lambda: solve.evaluate(graph, derived.scales, derived.assumptions, derived.factors)]
-    before = [observed(run)[1] for run in runs]
+    before = [original, observed(runs[1])[1]]
     linear = type(tensor_engine.primitives.PRIMITIVES["linear"])
     forward = linear.forward
     monkeypatch.setattr(linear, "forward", lambda self, op, xs, p, ctx: [t + L for t in forward(self, op, xs, p, ctx)])
     patched = [observed(run)[1] for run in runs]
     memo_off(monkeypatch)
-    assert all(map(str.__ne__, patched, before)) and patched == [observed(run)[1] for run in runs]
+    assert all(a != b for a, b in zip(patched, before)) and patched == [observed(run)[1] for run in runs]
+
+
+@copied
+def _unbounded(case, optimizer):
+    graph, evaluations_of, inputs, derivation = _representative(case, optimizer)
+    evaluations = evaluations_of(graph, inputs)
+    with pytest.MonkeyPatch.context() as patch:
+        replays = counted_replays(patch)
+        with_memo = [derivation] + [observed(run)[1] for run in evaluations]
+    assert "violated" in with_memo[1].rows and replays      # the memo replayed calls in the evaluations compared
+    return graph, evaluations_of, inputs, with_memo
 
 
 @pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)
 @pytest.mark.parametrize("case", [free_multiplier_case, tied_depth_stack_case])
 def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeypatch, case, optimizer):
-    graph, evaluations_of = case()
-    derived, derivation = observed(lambda: derive_for(graph, optimizer))
-    evaluations = evaluations_of(derived)
-    replays = counted_replays(monkeypatch)
-    with_memo = [derivation] + [observed(run)[1] for run in evaluations]
-    assert "violated" in with_memo[1] and replays      # the memo replayed calls in the evaluations compared
-    monkeypatch.undo()
+    graph, evaluations_of, inputs, with_memo = _unbounded(case, optimizer)
+    evaluations = evaluations_of(graph, inputs)
     memo_off(monkeypatch)
     assert with_memo == [observed(lambda: derive_for(graph, optimizer))[1]] + [observed(run)[1] for run in evaluations]
-
-
-@copied
-def _unbounded_tied_adam():
-    graph, evaluations_of = tied_depth_stack_case()
-    derived, derivation = observed(lambda: derive_for(graph, ADAM))
-    inputs = SimpleNamespace(scales=derived.scales, assumptions=derived.assumptions, factors=derived.factors)
-    return graph, inputs, [derivation] + [observed(run)[1] for run in evaluations_of(inputs)]
 
 
 def _bounded_run_equals_unbounded(monkeypatch):
     """The restarts (sizes before, sizes after, whether `once`'s memo) of a run with `MAX_KEYS` at 8, whose results
     equal the unbounded run's."""
-    graph, inputs, unbounded = _unbounded_tied_adam()
-    evaluations = _tied_depth_stack_evaluations(graph, inputs)
+    graph, evaluations_of, inputs, unbounded = _unbounded(tied_depth_stack_case, ADAM)
+    evaluations = evaluations_of(graph, inputs)
     restarts = []
     restart = rule_memo._restart_at
 
@@ -200,8 +229,7 @@ def _mutated(value) -> None:
 
 
 def _evaluated_case():
-    graph = tied_depth_stack_case()[0]
-    derived = derive_for(graph, ADAM)
+    graph, _, derived, _ = _representative(tied_depth_stack_case, ADAM)
     return graph, derived, lambda: solve._evaluated(graph, derived.scales, derived.assumptions, derived.factors)
 
 
@@ -330,7 +358,8 @@ def test_a_claims_shared_reading_is_its_evaluation_by_representation():
 
 
 def test_a_cached_claim_reading_inside_regimes_read_still_logs_its_regime():
-    """A `Claim.exponent` served from the shared reading logs its regime on every read, not only the first."""
+    """A `Claim.exponent` served from the shared reading logs its regime and its counted terms' moments on every read,
+    not only the first."""
     from tensor_engine.claims import CONTRACT_BACKWARD_KEYS as claim, core
     inputs = dict(grad=ONE, factor=ONE, count=Mono.of(seq=1), mean=ONE, noise=ONE)
     with regimes_read(1) as log:
@@ -338,7 +367,7 @@ def test_a_cached_claim_reading_inside_regimes_read_still_logs_its_regime():
         hits = core._reading.cache_info().hits
         claim.exponent(**inputs)
         assert core._reading.cache_info().hits == hits + 1          # the second read was a hit
-    assert log == [(0, claim.regime)] * 2
+    assert log == [(0, claim.regime), (0, SUM_TERM_MOMENTS)] * 2
 
 
 def built_parts_observed(monkeypatch, d, swept_memo: bool):
@@ -349,11 +378,11 @@ def built_parts_observed(monkeypatch, d, swept_memo: bool):
     with monkeypatch.context() as patch:
         patch.setattr(solve, "_sweep", lambda *args, **kwargs: sweeps.append(1) or real(*args, **kwargs))
         if not swept_memo:
-            patch.setattr(provenance, "rule_memo", SimpleNamespace(
-                param_key=lambda p: object(), recorded=rule_memo.recorded, delta_terms=rule_memo.delta_terms))
+            patch.setattr(provenance, "rule_memo", SimpleNamespace(**{**vars(rule_memo),
+                                                                      "scales_key": lambda scales: object()}))
         with claims_used() as claims, semantics.record_branches() as branches:
             parts = provenance.built_parts(d)
-    return repr((parts, claims, sorted(map(repr, branches)))), len(sweeps)
+    return _Observation(repr(parts), _claim_log(claims), tuple(sorted(map(repr, branches)))), len(sweeps)
 
 
 @pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)
@@ -441,10 +470,11 @@ def test_a_change_regimes_log_is_replayed_from_the_entry_recorded_inside_one():
         with regimes_read(None) as log:
             call()
             call()
-        assert len(runs) == 2 and log == [(None, regime)] * 2       # recorded outside: run again, then replayed
+        read = [regime, SUM_TERM_MOMENTS]       # `read_under` over a count states its terms' moments too
+        assert len(runs) == 2 and log == [(None, r) for r in read] * 2      # recorded outside: run again, then replayed
         with regimes_read(1) as log:
             call()
-        assert len(runs) == 3 and log == [(0, regime)]              # a backward log: run
+        assert len(runs) == 3 and log == [(0, r) for r in read]             # a backward log: run
 
 
 def test_an_entry_is_not_replayed_for_an_equal_envelope_printed_differently():
@@ -767,7 +797,7 @@ def test_the_held_retry_reuses_the_first_attempts_evaluations_and_changes_nothin
     real = solve.derive_propagation
     monkeypatch.setattr(solve, "derive_propagation", lambda d: implied.append(id(d)) or real(d))
     memoised = observed(lambda: derive_for(moe_block(), SGD))
-    assert "every crossed fan's init: held" in memoised[1] and len(implied) == len(set(implied))
+    assert "every crossed fan's init: held" in memoised[1].rows and len(implied) == len(set(implied))
     calls = len(implied)
     implied.clear()
     memo_off(monkeypatch)

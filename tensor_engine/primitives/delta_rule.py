@@ -18,7 +18,7 @@ unnormalised sum over the effective memory of positions (like `attend` without t
 both sums are CLT sums (random-sign scores, claims.DELTA_RULE_READOUT_MOMENT; the memory's coherent part on paper,
 `UNCORRELATED_SCORES`), read aligned once trained (over a growing memory an upper bound, `TRAINED_MEMORY`). The memory
 is the op's ``memory``, by default min(sequence, decay horizon Theta(1), erasure horizon Theta(dk))
-(`effective_memory`); an erasing scan whose memory grows, default or declared, is refused
+(`defn.chain.memory`); an erasing scan whose memory grows, default or declared, is refused
 (`UNVALIDATED_ERASING_MEMORY`).
 With erasure the transition is a contraction exactly when beta ||k||^2 <= 2 (claims.DELTA_RULE_CONTRACTION): the rule
 requires beta ||k||^2 = O(1) at init and once trained, and reads beta and the key's length Theta(1) (a desideratum:
@@ -35,12 +35,12 @@ from ..assumptions import (ACTIVATION_ALIGNMENT, TRAINED_GAIN_READING, Coherence
                            Stated)
 from .. import claims as claim_registry
 from ..capture import Law, averaged
-from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
+from ..exponents import ONE, Mono, is_envelope, mono_max
 from ..graph import DENSE, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, const, extent, least
 from ..defn import rules as exponents
-from ..defn import term
+from ..defn import chain, term
 from ..defn.surface import Surface
 from .base import term_for
 from .base import (Accumulation, Dependence, Primitive, forward_accumulation, rescaled,
@@ -132,17 +132,6 @@ INTEGRABLE_READ = Stated(
     "gradient (SGD) sized from the bulk over-steps those heads. At a width-free mean square the norm keeps its eps: "
     "each head's gradient is at most eps^-1/2 times its cotangent, so their mean square over the heads converges")
 
-
-
-def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:
-    """min(sequence, decay horizon Theta(1), erasure horizon Theta(dk)) (`EFFECTIVE_MEMORY`); the decay horizon is ONE
-    whatever its claim's coefficient."""
-    horizons = [seq]
-    if decay:                                     # 1 / (1 - rho) = O(1)
-        horizons.append(mono_max(claim_registry.DELTA_RULE_DECAY_WEIGHTS.exponent(horizon=ONE)))
-    if erase:                                     # dk / h, h = Theta(1)
-        horizons.append(mono_max(claim_registry.DELTA_RULE_STATE_CAP.exponent(key=key)))
-    return mono_min(horizons)
 
 
 WRITE_ERASURE_NONCANCELLATION = Stated(
@@ -382,7 +371,7 @@ class DeltaRule(Primitive):
                    name: str, memory: Mono | None = None, erase: bool = True) -> Tensor:
         """The gated delta-rule scan over positions (see the module docstring). q, k: (*lead, dk); v: (*lead, dv);
         decay: (*lead, dk) per channel, (*lead,) per head, or None (no decay); beta: (*lead,) or None (beta = 1).
-        ``memory``: how the number of past positions the state holds grows, by default `effective_memory`; without a
+        ``memory``: how the number of past positions the state holds grows, by default the chain's (`defn.chain.memory`); without a
         decay it is structural, so only that one may be declared. Raises on an envelope memory, one above ``seq``, and a
         growing one on an erasing scan (`UNVALIDATED_ERASING_MEMORY`). ``erase``: False is gated linear attention."""
         if q.dims != k.dims or not q.dims:
@@ -403,7 +392,8 @@ class DeltaRule(Primitive):
             inputs.append(decay)
             slots.append("decay")
             per = {"per": "channel" if decay.dims == q.dims else "head"}
-        derived = effective_memory(graph.counts.seq, q.dims[-1].size, decay is not None, erase)
+        derived = chain.memory(graph.counts.seq, [chain.Erase] * erase + [chain.Gate] * (decay is not None),
+                               q.dims[-1].size)
         if memory is None:
             memory = derived
         elif decay is None and memory != derived:
@@ -558,23 +548,12 @@ class DeltaRule(Primitive):
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
-        from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
+        from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
         return ConformanceCase(
             conformance_graph, allowance=SMALL_SIZES, axes=("width",), optimizers=("adam",),
             kwargs=(("base", {"in": 16, "d": 64, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16}),
                     ("ratios", (1, 4, 16)), ("seq", 16), ("batch", 1), ("seeds", powered_seeds(9)),
-                    ("gradient_scale", "init")),
-            known=(Deviation("delta", "W_out", "upper",
-                       "the readout's change after one step is ~ n^-1/2 (measured -0.6 to -0.7), not the engine's "
-                       "Theta(1) from spectral propagation (W_out acting on the read's Theta(1) change, attained by "
-                       "changes built by backprop through W_out^T): the read's change from its scores, sum_s dc_ts v_s, "
-                       "lies in the span of the memory's few values, a random subspace of R^dv, so it overlaps W_out's "
-                       "rows only by ~ (memory / dv)^1/2. The derived built part (`provenance.built_parts`) cannot see it: the "
-                       "readout is the loss's only consumer, so its share is 0, and a built part keeps its size through "
-                       "the read's pooling over the memory (a scalar score times a value: its dependence on W_out^T y "
-                       "vanishes coordinatewise in the Tensor Programs limit, which the engine does not model). The K3 "
-                       "regime (heads grow, head dim fixed) has no such deviation (tests/test_recurrence.py::"
-                       "test_heads_regime_conforms)"),))
+                    ("gradient_scale", "init")))
 
 
 def conformance_graph() -> Graph:

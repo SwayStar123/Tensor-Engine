@@ -170,6 +170,36 @@ private lemma measure_le_of_real {D : ℕ} {s : Set (Fin D → ℝ)} {r : ℝ}
   rw [← ENNReal.ofReal_toReal (measure_ne_top (chiLaw D) s)]
   exact ENNReal.ofReal_le_ofReal h
 
+/-- Small ball at radius exp(-t) √D. Unlike the additive lower tail this buys a factor
+    exp(-t) per coordinate, enough for a fine net even just below aspect one. -/
+theorem chi_sq_small (D : ℕ) (t : ℝ) :
+    (Measure.pi fun _ : Fin D => gaussianReal 0 1)
+      {z | ∑ i, z i ^ 2 ≤ Real.exp (-t) ^ 2 * D} ≤ ENNReal.ofReal (Real.exp ((1/2 - t) * D)) := by
+  let s := -Real.exp (2*t) / 2
+  have hs : s ≤ 0 := by
+    unfold s
+    linarith [Real.exp_pos (2*t)]
+  obtain ⟨hint, hcgf⟩ := chi_cgf (D := D) (show s < 1 / 2 by linarith)
+  have h := measure_le_le_exp_cgf (μ := chiLaw D) (X := fun z : Fin D → ℝ => ∑ i, z i ^ 2)
+    (Real.exp (-t) ^ 2 * D) hs hint
+  rw [hcgf] at h
+  refine measure_le_of_real (h.trans (Real.exp_le_exp.mpr ?_))
+  have hl : 2*t ≤ Real.log (1 - 2*s) := by
+    rw [Real.le_log_iff_exp_le (by linarith)]
+    unfold s
+    linarith
+  have he : Real.exp (2*t) * Real.exp (-t) ^ 2 = 1 := by
+    rw [sq, ← Real.exp_add, ← Real.exp_add]
+    ring_nf
+    exact Real.exp_zero
+  have ha : -s * (Real.exp (-t) ^ 2 * D) = (D : ℝ) / 2 := by
+    unfold s
+    calc
+      _ = (D : ℝ) / 2 * (Real.exp (2*t) * Real.exp (-t) ^ 2) := by ring
+      _ = _ := by rw [he, mul_one]
+  rw [ha]
+  nlinarith [mul_le_mul_of_nonneg_left hl (Nat.cast_nonneg D : (0 : ℝ) ≤ D)]
+
 /-- Laurent–Massart upper tail of `χ²_D`. -/
 theorem chi_sq_upper (D : ℕ) {u : ℝ} (hu : 0 ≤ u) :
     (Measure.pi fun _ : Fin D => gaussianReal 0 1)

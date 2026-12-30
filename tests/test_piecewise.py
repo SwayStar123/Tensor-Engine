@@ -247,8 +247,8 @@ ROUTED_OWN_UPDATE = tuple(("linear", "delta", "routed_effective_positions", term
 
 def test_a_routed_block_with_small_scores_reads_them_at_their_scale(monkeypatch):
     """The normaliser divides by the scores (width^-1 here): the LP reads their exact scale and the derivation settles.
-    The router's own update unattained (`ROUTED_OWN_UPDATE`), the read rests on its vanishing init: unknown, its
-    desideratum unmet, and the conflict keeps W_down's attained change below its init scale (non-lazy unmet). Read
+    With the router's own update unattained, its init and W_down's attained change fall short, but both
+    full changes reach one. These are open, not a conflict. Read
     attained, its Theta(1) change makes the read nondegenerate and the enforced solve non-lazy."""
     def derived():
         d = derive_for(_routed_block(-N), ADAM)
@@ -257,9 +257,10 @@ def test_a_routed_block_with_small_scores_reads_them_at_their_scale(monkeypatch)
         assert d.forward["W_router"] == N * Fraction(-1, 2) and d.trained("W_router") == ONE
         return d, next(read for read in d.reads if read.op == "gate")
     d, read = derived()
-    unmet = d.unmet()
-    assert d.regimes()[read] == "unknown" and set(unmet) == {"conflict", "nondegenerate", "non_lazy"}
-    assert unmet["non_lazy"] == {"W_down": d.attained_own["W_down"]} and d.attained_own["W_down"].strictly_below(ONE)
+    assert d.regimes()[read] == "unknown" and not d.unmet() and d.open_rays == {"width=1"}
+    assert d.unwitnessed()[read] == d.attained_own["W_down"] == -N / 2
+    assert d.own["W_down"] == ONE
+    assert any(p.name == "non-lazy tensor at W_down" and "unwitnessed" in p.line for p in d.stated)
     _exempt(monkeypatch, *ROUTED_OWN_UPDATE)
     d, read = derived()
     assert d.regimes()[read] is None and d.unmet() == {} and d.enforced == {"non_lazy": ("width",)}
@@ -489,7 +490,8 @@ def test_a_free_block_holds_more_than_the_size_bound_and_its_forms_stay_bounded_
 
 def _has_positive_ray(rows) -> bool:
     """An independent oracle (HiGHS, floating point): max s over s <= r . w, w >= 0, sum w = 1 is positive."""
-    if any(not r.powers for r in rows):
+    # No nonnegative weights can make a componentwise nonpositive row strictly positive.
+    if any(all(power <= 0 for _, power in r.powers) for r in rows):
         return False
     axes = sorted({a for r in rows for a in r.axes})
     result = linprog([0.0] * len(axes) + [-1.0], A_ub=[[-float(r.get(a)) for a in axes] + [1.0] for r in rows],
@@ -585,8 +587,9 @@ def test_a_sum_drops_only_pairs_that_never_attain_it(seed):
     x = mono_max([mono_min([a, b]), mono_min([a, c]), mono_min(_random_groups(rng, 1, 3, axes)[0])])
     y = mono_max([mono_min(g) for g in _random_groups(rng, 4, 3, axes)])
     every_pair = Envelope(tuple(tuple(m + h for m in g for h in k) for g in _groups(x) for k in _groups(y)))
-    assert x + y == every_pair
-    assert all((x + y).at(w) == x.at(w) + y.at(w) for w in _rays(rng))
+    total = x + y
+    assert total == every_pair
+    assert all(total.at(w) == x.at(w) + y.at(w) for w in _rays(rng))
 
 
 def test_redundant_expansion_is_reduced_before_the_size_bound():

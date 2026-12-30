@@ -192,18 +192,40 @@ def margin_reads(op: Op) -> tuple[RegimeRead, ...]:
     return (RegimeRead(None, "selection margin", False, ratio_of=rules.operands(op)[-1], diagnostic=True),)
 
 
+def _logit_step(rule, op):
+    """The direct score, or the preceding weights whose score is read."""
+    from ..defn import rows, structure
+    if d := term_for(rule, op):
+        if (r := rows.row(op, d)) and (i := r.direct) is not None:
+            return op.inputs[i], None
+        if signal := structure.draw_signal(d.out):
+            return None, op.inputs[signal.index]
+    kept = rule.value_preserving_inputs(op)
+    return None, op.inputs[kept[0]] if kept else None
+
+
 def weights_logits(t: Tensor) -> Tensor | None:
-    """`Primitive.logits` of ``t``'s producer (None for a graph input)."""
+    """Iterate the same `_logit_step` as `Primitive.logits`, validating unknown rows inside out. Share path suffixes."""
     from . import of
     from ..defn import rows
-    if (op := t.producer) is None:
-        return None
-    rule = of(op)
-    logits = rule.logits(op)
-    if logits is None and (d := term_for(rule, op)):
-        if rows.candidate(d.out) and rows.row(op, d) is None:
-            why = core.UNAVAILABLE.name if not core.available() else f"unknown exponential row at {t.name}"
-            raise DerivationError(f"{why}: the score-value overlap needs the verified source of the weights' logits")
+    cache = scoped_memo("weights logits", core.available())
+    path = []
+    while t not in cache and (op := t.producer) is not None:
+        path.append(t)
+        scores, previous = _logit_step(of(op), op)
+        if scores is not None:
+            cache[t] = scores
+        if previous is None:
+            break
+        t = previous
+    logits = cache.get(t)
+    if logits is None:
+        for x in reversed(path):
+            op = x.producer
+            if (d := term_for(of(op), op)) and rows.candidate(d.out) and rows.row(op, d) is None:
+                why = core.UNAVAILABLE.name if not core.available() else f"unknown exponential row at {x.name}"
+                raise DerivationError(f"{why}: the score-value overlap needs the verified source of the weights' logits")
+    cache.update(dict.fromkeys(path, logits))
     return logits
 
 
@@ -441,15 +463,16 @@ class Sums(Enum):
 
 @dataclass(frozen=True)
 class MixingBound:
-    """An executed stream mixing's transport and column defect. ``stated``: the assumptions its bounds rest on (the
-    executed matrix's entry and defect bounds, its init reading, and for a positive column defect its leakage over
-    depth). ``doubly_stochastic``: every executed row and column sum is exactly one (a stream's mean is kept,
+    """An executed stream mixing's transport and column defect. ``stated``: the entry and defect bounds and any
+    leakage over depth, under the producer hypotheses in ``gap.assumes`` for a uniform contraction gap.
+    ``doubly_stochastic``: every executed row and column sum is exactly one (a stream's mean is kept,
     `defn.retention.update`). ``retention``: h -> a lower bound on one block's factor on a spread-bounded
     stream's mean square when every logit is within +-h, None where none holds (`defn.retention.start`)."""
     stated: tuple[Stated, ...]
     defect: Mono | None
     doubly_stochastic: bool = False     # Top: no producer's defects are bounded to zero
     retention: Callable[[float], float | None] | None = None        # Top: no premised factor
+    gap: alternating.EntryFloor | None = None  # uniform contraction of disagreements, not retention of the mean
 
 
 @dataclass(frozen=True)
@@ -698,7 +721,10 @@ class Primitive:
         """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
         remainder beside it (`assumptions.beside`)."""
         items = self.own_stated(op, assumptions)
+        # A local rule can add hypotheses but cannot waive those of a transport it uses.
         defn = term_for(self, op)
+        if defn is not None and isinstance(defn.out, term.Fold) and (w := fold.update(self, op)) and w.product:
+            items += tuple(s for s in w.product.stated if s not in items)
         if defn is not None and isinstance(defn.out, term.Co) and defn.out.fn == "add":
             if any(isinstance(t, term.Buf) for t in term.walk(defn.out)):
                 items += loaded_table_stated(self, op)
@@ -886,7 +912,7 @@ class Primitive:
                             readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided | NotDerived, ...]:
         """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise."""
         from ..defn import premises
-        return premises.post_solve_premises(_out(self, op), self, op, d, readers)
+        return premises.post_solve_premises(self, op, d, readers)
 
     def contraction_certificate(self, op: Op):
         """A certificate bounding this op's output in a named execution dtype.
@@ -974,18 +1000,10 @@ class Primitive:
         return held_coordinates(op, term_for(self, op), held)
 
     def logits(self, op: Op) -> Tensor | None:
-        """The tensor whose scale sets the output's departure from uniform where an average reads it as weights (a
-        softmax's logits); None: not derived. Default: a value-preserving input's."""
-        from ..defn import term
-        from ..defn.rows import row
-        if d := term_for(self, op):
-            if (r := row(op, d)) and (i := r.direct) is not None:
-                return op.inputs[i]
-            match d.out:
-                case term.Co(fn="mul", args=(term.Input(index=i), term.Draw())):
-                    return weights_logits(op.inputs[i])
-        kept = self.value_preserving_inputs(op)
-        return weights_logits(op.inputs[kept[0]]) if kept else None
+        """Raw score provenance, also through multiplicative noise, which can add variation of its own.
+        An overlap reading needs the stronger init equality checked by `overlap.row_logits`."""
+        scores, previous = _logit_step(self, op)
+        return scores if previous is None else weights_logits(previous)
 
     def order_preserving(self, op: Op, dim: Dim) -> bool:
         """Whether, per position, each output entry along ``dim`` is one strictly monotone function of input 0's entry
@@ -1013,8 +1031,7 @@ class Primitive:
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
         `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
-        from ..defn.rules import forward
-        return forward(self._rules(op), op, xs, p, ctx)
+        return semantics.forward(self._rules(op), op, xs, p, ctx)
 
     def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
         """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'
@@ -1039,6 +1056,7 @@ class Primitive:
         if declared is None:
             raise NotImplementedError(self.kind)
         if declared.source is None:
+            alternating.read(self, op)  # a declared rule still needs a valid bound schedule
             return declared
         from ..defn.rules import instantiate
         memo = scoped_memo("term exponent rules", declared)
@@ -1726,6 +1744,7 @@ class Primitive:
                 return frozenset({feature_labels(op.output, d.out.labels).index(axis)})
         return frozenset()
 
+
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
         """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
         not a stream mixing.
@@ -1748,9 +1767,15 @@ class Primitive:
         arbitrary pairs of output values have nonnegative product. Not a proof of attainment."""
         return slot_algebra.coherence(self, op, own)
 
-    def equivariant_at(self, op: Op, axis: str) -> bool:
-        """`equivariant` along the dims named ``axis`` (a variant of the kind, or a fixed table, may not be)."""
+    def alike_at(self, op: Op, axis: str) -> bool:
+        """`equivariant` along the dims named ``axis`` with its slices alike (a variant of the kind, or a fixed table,
+        may not be): it maps copies to copies."""
         return alternating.read(self, op) is not None or self.equivariant and copy.alike(op, term_for(self, op), axis)
+
+    def equivariant_at(self, op: Op, axis: str) -> bool:
+        """`alike_at`, or every axis of the name permuted together commuting with it (a table c1 I + c2 11^T over two,
+        whose slices differ: copies in, deviating slices out)."""
+        return self.alike_at(op, axis) or self.equivariant and copy.permutes(op, term_for(self, op), axis)
 
     def permutes(self, op: Op, axis: str) -> bool:
         """Whether the op commutes with one permutation of the slices of every dim named ``axis``, its inputs', output's
@@ -2324,7 +2349,7 @@ def forward_accumulation(op: Op, what: str, gain: Scale, assumes: tuple[Stated, 
     return Accumulation(what, declared[0].length, gain, assumes, forward=True)
 
 
-def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE,
+def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Scale = ONE,
                     spans: tuple[Mono, ...] = ()) -> Accumulation:
     """A weight gradient's sum over its hard per-step count, the batch times `sequence_uses`, times ``share`` (<= 1:
     the fraction of those terms one entry's gradient reads nonzero; the others add exact zeros) and a routed use's own
@@ -2884,13 +2909,6 @@ def _upstream_ops(t: Tensor) -> list[Op]:
         found.append(x.producer)
         pending += x.producer.inputs
     return found
-
-
-def _upstream_params(t: Tensor) -> frozenset[str]:
-    """The parameters ``t`` is computed from: once per tensor within a `provenance.memoized` derive (producers and
-    inputs are fixed at trace)."""
-    params = lambda: frozenset(op.param.name for op in _upstream_ops(t) if op.param is not None)     # noqa: E731
-    return provenance.once_in_scope("upstream_params", id(t), t, params, False)
 
 
 def fresh_use(op: Op) -> bool:

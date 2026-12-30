@@ -13,6 +13,7 @@ from .. import core
 from ..activations import ACTIVATIONS
 from ..checks import Passed
 from ..exponents import Mono
+from ..formats import FP16
 from ..graph import total_size
 from . import term
 from .memo import dependent, fact, term_for
@@ -129,21 +130,16 @@ def fixed_gain(op):
 def fixed_scalar(value) -> Passed:
     """A literal must survive conversion through the narrowest supported exponent range."""
     from struct import pack, unpack
-    try:
-        if not known_scalar(value):
-            return False
-        rounded, = unpack("e", pack("e", value))
-    except OverflowError:
+    limit = FP16.overflow  # Bound huge rationals first; conversion to float can itself round up to the midpoint.
+    if not isinstance(value, Real) or not -limit < value < limit or not known_scalar(value):
         return False
-    return known_scalar(rounded)
+    x = float(value)
+    return abs(x) < limit and known_scalar(unpack("e", pack("e", x))[0])
 
 
 def precisions(value):
     """The executable representations used for both table and scalar scale checks."""
-    try:
-        import torch
-    except ImportError:
-        return
+    import torch
     for dtype in (torch.float16, torch.bfloat16, torch.float32, torch.float64):
         yield torch.as_tensor(value, dtype=dtype)
 

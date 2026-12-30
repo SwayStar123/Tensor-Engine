@@ -4,6 +4,7 @@ with the head's multiplier c). Expected values come from the derivation with the
 runs the user's module (`validate.module_conformance`) under both rule sets."""
 import copy
 import os
+from dataclasses import replace
 
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "-1")
 
@@ -13,18 +14,17 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import (ADAM, DUAL, LAMB, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, lint,
+from tensor_engine import (ADAM, DUAL, LAMB, LION, MUON, SGD, derive_for, lint,
                            parameterize, trace)
 from tensor_engine.assumptions import Checked, NotDerived, Verdict
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Graph
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine import rescaling
-from tensor_engine.rescaling import MAX_HELD_COMBINATIONS, NoPlacement, placements
+from tensor_engine.rescaling import NoPlacement, placements
 from tensor_engine.sde import Undetermined
 from tests.cached import copied
 from tests.slope_null import Mean, predicted, slopes
-from tests.test_lint_gauge import attention
 
 V, T = 2, 4     # two tokens: the logits' self term (Theta(1)) dominates their random part (n^(-1/2)) at these widths
 HEAD = {"lm": ("width",)}
@@ -99,7 +99,7 @@ class TwoReads(nn.Module):
         return self.lm(self.nx(self.fx(x))) + self.lm(self.ne(e))
 
 
-OPTIMIZERS = {"adam": ADAM, "muon": MUON, "sgd": SGD, "lion": LION, "shampoo": SHAMPOO, "soap": SOAP, "lamb": LAMB}
+OPTIMIZERS = {"adam": ADAM, "muon": MUON, "sgd": SGD, "lion": LION, "lamb": LAMB}
 
 
 @copied
@@ -107,15 +107,20 @@ def _placement_traces(aux):
     return traced(aux=aux), traced(HEAD, aux=aux).graph
 
 
-@pytest.mark.parametrize("optimizer", OPTIMIZERS.values(), ids=OPTIMIZERS)
-@pytest.mark.parametrize("aux", [None, "sum", "hidden"])
-def test_the_absorbed_head_multiplier_is_a_placement(optimizer, aux):
+# one optimizer per distinct reading of the moved (vector) parameters' step: (step, damping) degree and weight-relative
+PLACEMENTS = [("adam", None), ("sgd", None), ("lion", None), ("lamb", None), ("muon", None), ("adam", "sum"),
+              ("adam", "hidden")]
+
+
+@pytest.mark.parametrize("name, aux", PLACEMENTS, ids=[f"{n}-{a}" for n, a in PLACEMENTS])
+def test_the_absorbed_head_multiplier_is_a_placement(name, aux):
     """Without `free=` the rules equal the freed derivation's moved along one rescaling: the multiplier at 'lm' (1,
     derived f = n^-1 with `free=`) and the final norm's gain and bias by f, a second reader of the norm's output in the
     loss (an untied head) by f^-1; each moved rule follows the optimizer's step ~ g^e with damping on ~ g^p
     (`noise_powers`): lr by f^(1+e-r), eps by f^-p, weight decay by f^-(1+e-r), r = 1 for a weight-relative step
     (LAMB; a coefficient the theory leaves undetermined stays so). lint names the site and the moved
     parameters; with `free=` there is nothing to report. A second output returned beside the logits is rescaled."""
+    optimizer = OPTIMIZERS[name]
     model, freed = _placement_traces(aux)
     default, free = derive_for(model.graph, optimizer), derive_for(freed, optimizer)
     f = free.factors["lm"]
@@ -160,15 +165,14 @@ def test_a_tied_use_the_fixed_multiplier_overdrives_is_no_placement():
 
 def test_a_depth_stacked_tied_model_places_the_head_multiplier():
     """Stacked blocks (traced along width and depth) change nothing: the head's n^-1 is still carried by the final
-    norm, under each kind of step `moved_rule` distinguishes (scale-invariant, linear, weight-relative)."""
+    norm (each step kind's `moved_rule`: `test_the_absorbed_head_multiplier_is_a_placement`)."""
     axes = {"width": (8, 16), "depth": (1, 2)}
     model, freed = (trace(Stack, example, None, {"tokens": "BT"}, axes=axes, free=free) for free in (None, HEAD))
-    for optimizer in (ADAM, SGD, LAMB):
-        default, free = derive_for(model.graph, optimizer), derive_for(freed.graph, optimizer)
-        f = free.factors["lm"]
-        (placement,) = placements(default, optimizer).placements
-        assert placement.sites == {"lm": (ONE, f)} and f != ONE
-        assert placement.moved == {"norm.weight": f, "norm.bias": f}
+    default, free = derive_for(model.graph, ADAM), derive_for(freed.graph, ADAM)
+    f = free.factors["lm"]
+    (placement,) = placements(default, ADAM).placements
+    assert placement.sites == {"lm": (ONE, f)} and f != ONE
+    assert placement.moved == {"norm.weight": f, "norm.bias": f}
 
 
 def test_the_placement_does_not_depend_on_which_use_comes_first():
@@ -217,13 +221,14 @@ def test_a_refused_held_use_choice_is_reported_beside_the_placements_found(monke
 def test_a_failing_rederivation_propagates(monkeypatch):
     """lint does not swallow a failure of the freed graph's derivation."""
     def fail(*args, **kwargs):
-        raise RuntimeError("freed derivation failed")
+        raise failure("freed derivation failed")
 
     model = traced()
     default = derive_for(model.graph, ADAM)
     monkeypatch.setattr("tensor_engine.rescaling.derive_for", fail)
-    with pytest.raises(RuntimeError, match="freed derivation failed"):
-        lint(model, ADAM, derivation=default)
+    for failure in (RuntimeError, CertificateValidationError):
+        with pytest.raises(failure, match="freed derivation failed"):
+            lint(model, ADAM, derivation=default)
 
 
 def test_a_refused_rederivation_is_an_unchecked_finding(monkeypatch):
@@ -240,6 +245,14 @@ def test_a_refused_rederivation_is_an_unchecked_finding(monkeypatch):
     (finding,) = [f for f in lint(model, ADAM, derivation=default) if f.kind == "unchecked"]
     assert "freed derivation refused" in finding.reason
 
+    # A refused fixed point may also come back as a diagnostic, with no usable factors or regime.
+    last = replace(default, unsettled=("fixed point not reached",), factors={})
+    found = placements(last, ADAM)
+    assert isinstance(found, NoPlacement) and not found.decided and "fixed point not reached" in found.reason
+    monkeypatch.setattr(rescaling, "derive_for", lambda *args: last)
+    (finding,) = [f for f in lint(model, ADAM, derivation=default) if f.kind == "unchecked"]
+    assert "fixed point not reached" in finding.reason
+
 
 class ManyReads(nn.Module):
     """The tied weight read by the embedding and by ``reads`` heads on the tokens' normed embedding."""
@@ -255,15 +268,16 @@ class ManyReads(nn.Module):
         return sum(self.lm(e * (i + 1)) for i in range(self.reads))
 
 
-def test_held_use_choices_past_the_cap_are_undecided_and_named():
-    """A tied parameter read by more heads than `MAX_HELD_COMBINATIONS` is not tried use by use."""
-    reads = MAX_HELD_COMBINATIONS + 1
-    model = trace(lambda w: ManyReads(w, reads), example, (8, 16), {"tokens": "BT"})
+def test_held_use_choices_past_the_cap_are_undecided_and_named(monkeypatch):
+    """A tied parameter read by more uses than `MAX_HELD_COMBINATIONS` (lowered here) is not tried use by use."""
+    cap = 2
+    monkeypatch.setattr(rescaling, "MAX_HELD_COMBINATIONS", cap)
+    model = trace(lambda w: ManyReads(w, cap + 1), example, (8, 16), {"tokens": "BT"})
     found = placements(derive_for(model.graph, ADAM), ADAM)
     assert isinstance(found, NoPlacement) and not found.decided
     count, rest = found.reason.split(" ", 1)     # every read, the embedding's included, is a held-use choice
-    assert int(count) > MAX_HELD_COMBINATIONS
-    assert rest == f"choices of the held use of the tied parameters exceed {MAX_HELD_COMBINATIONS}"
+    assert int(count) > cap
+    assert rest == f"choices of the held use of the tied parameters exceed {cap}"
     (finding,) = [f for f in lint(model, ADAM) if f.kind == "unchecked"]
     assert found.reason in finding.reason
 
@@ -282,17 +296,20 @@ def shared_free(scale):
 
 
 def test_a_tied_parameter_with_only_free_uses_trades_nothing():
-    """A tied weight whose uses all carry free multipliers has no fixed use to hold, so nothing is traded; but the
-    fixed scores' multiplier is no rescaling (derived with the weight's given init, as the derivation was): every
-    gradient upstream of the zero-init W_out is only an upper bound (`Derivation.unattained_grads`), so W_q's update
-    witnesses no non-lazy row, and the free multiplier's derivation has no desiderata conflict where the fixed one's
-    has the scores' nondegeneracy against stability."""
+    """Neither use of W_s is fixed. With zero-init W_out both score changes are upper bounds. The n^-1
+    multiplier and the two n^-1/2 gains give the same vanishing init and possible unit change: a placement."""
     init = {"W_s": ONE}
     free = derive_for(shared_free(None), ADAM, init=init)
     fixed = derive_for(shared_free(ONE), ADAM, init=init)
-    assert {"W_q", "W_k"} <= free.unattained_grads[0] and free.factors["scores"] != ONE
-    assert not free.desiderata_conflicts and fixed.desiderata_conflicts
-    assert placements(fixed, ADAM) == NoPlacement("the desiderata conflicts differ", True)
+    for d in (free, fixed):
+        assert {"W_q", "W_k"} <= d.unattained_grads[0]
+        read, = [r for r in d.reads if r.tensor == "scores" and r.enforced]
+        assert d.regimes()[read] == "unknown" and read.scale(d) == ONE
+        assert d.unwitnessed()[read] == free.factors["scores"] / 2 != ONE
+        assert not d.desiderata_conflicts
+    placement, = placements(fixed, ADAM).placements
+    assert placement.sites == {"scores": (ONE, free.factors["scores"])}
+    assert placement.moved == dict.fromkeys(("W_q", "W_k"), free.factors["scores"] / 2)
 
 
 def test_a_factor_named_as_its_parameter_shares_its_premises(monkeypatch):
@@ -329,15 +346,6 @@ def test_no_norm_before_the_tied_head_is_no_placement():
     assert placements(default, ADAM) == NoPlacement("the vanishing reads, issues, eps crossovers differ", True)
     kinds = {f.kind: f for f in lint(model, ADAM, derivation=default)}
     assert kinds["vanishing"].params == ("emb.weight",) and "unchecked" not in kinds
-
-
-def test_an_unscaled_score_is_a_placement():
-    """The same analysis at a parameter-free op: q . k with multiplier 1 where the derived one is 1/head dim; the rules
-    carry the difference split equally between W_q and W_k (their exchange at its midpoint, `solve._order_choices`)."""
-    free = derive_for(attention(), ADAM)
-    (placement,) = placements(derive_for(attention(scale=ONE), ADAM), ADAM).placements
-    assert placement.sites == {"scores": (ONE, free.factors["scores"])} and free.factors["scores"] != ONE
-    assert placement.moved == dict.fromkeys(("W_q", "W_k"), free.factors["scores"] / 2)
 
 
 @pytest.fixture

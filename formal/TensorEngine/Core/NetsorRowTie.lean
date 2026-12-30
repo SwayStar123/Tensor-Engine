@@ -88,7 +88,7 @@ open Transfer
 /-- For the fixed shared backward call we need only the fields of `fieldsOf`,
     not the `Own` attainment metadata (rank, overlap, coherence etc.). Keep
     the portions before and after the shared assumptions separate for lookup. -/
-def tieParts (varAt : String → String → Option Nat) (makes : String → Bool)
+def tieParts (c : Cert) (varAt : String → String → Option Nat) (makes : String → Bool)
     (global : Option String) (own : String → Option String) (g : GOp) :
     Option (Protocol.Fields × Protocol.Fields) := do
   let factor ← match g.factor with
@@ -97,14 +97,15 @@ def tieParts (varAt : String → String → Option Nat) (makes : String → Bool
     | some none => (varAt "alpha" g.out).map fun i => s!"${i}:1"
   let aa ← global
   let alignment := (own (Protocol.str g.fields "oname")).getD aa
-  return (("selects", if Lookup.selects makes g.ins g.encs then "1" else "0") :: g.fields,
+  return (("selects", if Lookup.selects makes g.ins g.encs then "1" else "0") ::
+    ((c.readShare g).map fun e => ("read_share", e.toStr)).toList ++ g.fields,
     [("channel","shared"), ("factor",factor), ("aa",alignment)])
 
 /-- Field projection of the fixed call; the omitted `Own` record is not a rule input. -/
 def tieFields (c : Cert) (varAt : String → String → Option Nat) (makes : String → Bool)
     (g : GOp) : Option Protocol.Fields := do
   let own := TieContext.first ((Protocol.str c.assume "aas" "-").splitOn "|")
-  let (early, late) ← tieParts varAt makes (c.assume.lookup "aa") own g
+  let (early, late) ← tieParts c varAt makes (c.assume.lookup "aa") own g
   return early ++ c.assume.filter (·.1 != "aa") ++ late
 
 def opInfoAt (c : Cert) (varAt : String → String → Option Nat) (makes : String → Bool)
@@ -125,7 +126,7 @@ def preparedInfo (c : Cert) (varAt : String → String → Option Nat) (makes : 
   let base := c.assume.filter (·.1 != "aa")
   let defaults := TieContext.prepare base
   ⟨fun g => do
-    let (early, late) ← tieParts varAt makes global own.read g
+    let (early, late) ← tieParts c varAt makes global own.read g
     let op ← (Protocol.opInfo (early ++ base ++ late)).toOption
     guard (TieContext.valid defaults early late)
     guard (op.paramFanIn.all (·.1 == c.axis) && op.paramFanOut.all (·.1 == c.axis))
@@ -136,7 +137,7 @@ theorem preparedInfo_eq (c : Cert) (varAt : String → String → Option Nat) (m
     (preparedInfo c varAt makes).read = opInfoAt c varAt makes := by
   funext g
   simp only [preparedInfo, opInfoAt, tieFields, TieContext.alignments_eq, TieContext.valid_eq]
-  cases tieParts _ _ _ _ g with
+  cases tieParts c _ _ _ _ g with
   | none => rfl
   | some parts =>
     obtain ⟨early,late⟩ := parts

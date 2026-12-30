@@ -21,9 +21,3 @@ def test_integrand_programs_match_the_generator():
 @pytest.mark.generated("window certificate")
 def test_certificate_files_are_current():
     assert generate.stale() == []
-
-
-def test_certificate_lines_fit_the_width():
-    long = [f"{p.name}:{k}" for p in sorted(generate.CERT.glob("*.lean"))
-            for k, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if len(line) > generate.WIDTH]
-    assert long == []

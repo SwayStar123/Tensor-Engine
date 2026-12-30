@@ -108,6 +108,13 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
 
 <!-- END CREDIT ORDER -->
 
+## Lookup-led averages in derivation certificates
+
+`Proofs/Core/LedClosure`, `LedScale`, `LedGram`, `LedGaussian`, `StepCoef` and `StepClear`: solve-wide lead gate,
+row-scale induction, per-position variance shares and a fresh Gaussian value moment lower bound. Open:
+`RowLaws` for executed graphs, physical power realization, empirical normalized Gram error and syntactic
+support of replayed forms; [hypotheses and scope](research/derivation_certificates.md#proved-proofscore).
+
 ## Infrastructure
 - [x] Single-source claims, generated statements, freshness / sorry test (`test_claims.py`)
 - [x] Negative control: changing a coefficient breaks the proof
@@ -184,6 +191,14 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   range R has smallest weight <= e^-R; a tied group's 1/|G| is attained as its score -> infinity (tied keys: SpreadAttention)
 - [x] head shares (`head_share_sup`): per-head shares <= beta of q, k, v and their changes give `HeadSup beta`
 - [x] attend: E[(Σp v)²] = (Σp)²m² + (Σp²)s² for independent values (`attend_mean_plus_noise`)
+- [ ] Instantiate the conditional score and viewed-value laws on executed graphs. `blocksWitness_sound`
+  checks the ordinary dot-product term and retained post-transform moments; `pair_rms` proves both sides
+  given those moments. `rotated_projection` supplies isotropy for uniform gain, not the uniform lower bound.
+  `ValueRows.view_sound` and `column_sound` prove the index and one-hot actions; `lead_sound` proves
+  the graph path. Still needed: concentration of the lookup and mixed entries in `value_lower`.
+- [ ] Connect the additive carry and fixed-id checks to the network Gram law (trusted).
+  `Overlap.carried_sound` proves the path; `gradOf_stream_bound` checks the depth bound under local upper laws.
+  `stream_gram_lower` and `id_gram_lower` are conditional inequalities. First missing: joint row flips for projected writes.
 - [x] residual: stack E[out²] = x0² + L a² s² for independent branches at init (`residual_forward`)
 - [x] normalized residual (nGPT): output RMS 1 (deterministic, eps stated)
 - [x] lerp, offset, concat, expand (HDiT ops)
@@ -203,6 +218,15 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   E[(Wᵀg)_j²] = k² s² Σ g_i² for W independent of g (`linear_backward_random`, gradient-independence
   stated as an assumption); grown aligned part (a xᵀ)ᵀ g = x (a·g) (`linear_backward_aligned`; flat / sign
   / independent structures still go through `update_gains`)
+- [x] Tall Gaussian transpose (`tall_backward_scale`): for fan-out a ≤ ρ b, b = fan-in, ρ < 1, all signals at once
+  have CLT mean-square scale up to fixed factors outside probability 3 exp(−b). `Spectral.reading_sound` on growing
+  fan-in rays requires a limiting gap, not necessarily a tall base: a strictly smaller output power suffices.
+  Each nonshrinking extent must have its declared leading size. No per-coordinate coefficient or square-limit band.
+- [x] Per-token step-zero transpose in a checked explicit suffix: `Token.signal_local` factors the
+  partial derivative of a sum of per-token losses through one product row. `Spectral.Site.band` uses
+  the finite monomial envelope; `Site.limit` allows rounded leading sizes and polynomial counts.
+- [ ] Instantiate the suffix law on arbitrary traced reverse programs. First missing: equivalence of
+  their pullbacks to these partial derivatives (including custom gradients). No training law follows.
 - [x] norm backward (rms and l2): `Ops.rmsnormVjp` / `l2normVjp` are the VJP (HasDerivAt); exact
   mean(dx²) = mean(u²)/(ms+ε) − T²(2 − ms/(ms+ε))/(n²(ms+ε)²), T = Σ u x, so ≤ mean(u²)/(ms+ε) with
   equality iff T = 0 (`rms_norm_backward`, `l2_norm_backward`); the rule reads the bound (over-estimates a
@@ -540,7 +564,31 @@ Since done (`docs/done.md`):
   proofs remain open (todo P0.8.1);
 - every primitive's Tensor Programs limit (T12, "Tensor Programs limits for every primitive").
 
+## CHAIN contraction certificates (P505–P507; `Proofs/Dobrushin.lean`, `Core/Dobrushin.lean`)
+- **Dobrushin** (proved): rows summing to 1 contract oscillation by δ(P) = 1 − min pairwise overlap, the least such
+  constant (`dobrushin`, `delta_le_overlap_iff`, `delta_optimal`); entry floor α/|J| ⇒ δ ≤ 1 − α; `stochastic_chain`
+  feeds `chain_bound` with ρ_t = δ(A_t). Floor decider `Core.Dobrushin.check` / `checkExp` with `check_sound`,
+  `chain_memory` (a `gap` factor of `Core.Memory`) and `sinkhorn_floor` (executed Sinkhorn at ε = 0, any K). Open: a
+  core query and an engine reader (the decider is outside `Core.Api`).
+- **Near-identity mixers** (proved, `HyperDepth/NearIdentity.lean`): `near_identity_budget` (Σ q_t ≤ c ⇒ e^c × marginal);
+  `hyper_stack_budget` / `_near_identity` on `Ops.hyperUpdate`; `hyper_stack_lr` (r ≤ −1 − a − s ⇒ budget n H K) and
+  `hyper_stack_lr_sharp` (sign-like steps grow n H K L^(a+r+s+1)). Not read: replacing hyper_residual's
+  "constrain it with g.sinkhorn" refusal needs a mixer-lr desideratum row and a feedback premise for state-dependent
+  mixers (first missing lemma: a producer rule bounding a learned mixer's stream Lipschitz cost).
+- **Sinkhorn** (proved): `potDeriv_osc` and `potDeriv_second_uniform` now run through `Chain.dobrushin` and
+  `contractive_invariant` (SINKHORN_COLUMN_SENSITIVITY re-credited, statement unchanged);
+  `SinkhornSensitivity/EnergyChain.lean` gives the K- and n-uniform Frobenius gain e^B e^(4H)/n of `Ops.sinkhorn`
+  (`sinkhorn_chain_jvp`, `_vjp`, `_delta`), now cited by SINKHORN_STEP_DERIVATIVE's prose. Open: register it as a claim
+  the primitive's delta/backward read (it cannot fold into the one-step identity: import cycle). Leakage is a mass bound
+  δ cannot give (identical rows have δ = 0): `sinkhorn_stack_response` is its depth chain; SINKHORN_STACK_SUP's proof
+  can migrate onto it.
+
 ## L1 — solver
+
+Broadcast gradient replay (`Proofs/Core/Broadcast.lean`): under `meanFree`, the rule evaluator gives the independent
+term at every resolved relative mean at most 1 or absent (`meanFree_every`), including the untaken choice at init
+(`agreeingReads_subst` under `Env.Fixed`).
+
 - [x] Stream fixed points (`Fixpoint`): at one ray, with slopes >= 0, `_holds`' piece test is the pre-fixed
   inequality, the least pre-fixed candidate is the least fixed point of the floored max-min-affine map, a pre-fixed
   candidate has a least one and none means no pre-fixed point (`_least_candidate`, `Diverges`), and `_least`'s fast-path
@@ -618,7 +666,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   change channels with requirements and emits, backward, param_activation and their helpers, every kind; claims'
   coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
   by the `rulecheck` exe
-- [x] One source for 44 of 44 kinds in the Lean model (P0.8.2): their rules are rule-language data
+- [x] One source for 46 of 46 kinds in the Lean model (P0.8.2): their rules are rule-language data
   (`tensor_engine/rulelang`, `Primitive.rule_set`) generated into `Rules/Gen.lean` (`python -m tensor_engine.rulelang
   --write`) and run by
   `Rules/Lang.lean`'s `eval`; `Proofs/RuleCheck/GenRules.lean` evaluates their named parts for the per-op proofs.
@@ -786,7 +834,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   weight VJP of the mean loss over U uses, row t is k Σ_{uses holding t} g_u / U, so ms(row) ≤ (c_t/U)² k² max ms(g_u);
   counts sum to U, a read row's share is in [1/U, 1], injective ids give ≤ 1/U. `rulelang.vocabulary.read_share` reads it;
   `param_activation_lookup_sound` derives the lookup case of `param_activation_linear_sound`'s `hid` from it, leaving
-  only the id law assumed (any law at a fixed V, UNIFORM_GROWTH where V grows)
+  only the id law assumed (any law at a fixed V, UNIFORM_GROWTH where V grows). The certificate checker decides the
+  share on one axis from the bound counts (`Core/Lookup.readShare`: contracted ids, uses, positions): `readShare_sound`
+  shows it is the largest read row's share up to constants, both sides; distinct position ids need no more uses than
+  ids or positions, and shared ids whose share falls rest on UNIFORM_GROWTH, reported on every row reading it
 - [x] Round 5, the TRAINED pre-norm residual stack without GIA, depth growing (`claims/trained_deep.py`; graph
   `Rules/PreNormStack.lean`: dense x → W_e → stream → [RMS norm → W_a → relu → W_b] over L = N^depth blocks, multiplier
   depth^−α → RMS norm → W_out, Adam, α = 1 derived and α = ½ imposed; `prenorm_stack_adam` / `prenorm_stack_half_adam` in the
@@ -2457,6 +2508,9 @@ Lean: only propext / Classical.choice / Quot.sound; `lake build` of the T9 branc
 - [x] The lower side and node instances (`SplitTight.lean`, `SplitNode.lean`, `SplitNodeB.lean`): `propagation_split_tight` (the gain is attained by b = k W^T v: E sum z^2 >= k^2 s^2 ((m + p - 1) E|b|^2 + p E|e|^2), from `transpose_reuse_mixed` and s^4 <= mu4);
   `node_split_has_instances` (`nodeHyp_linear_split` on a concrete layer at the share N^-1/2: fan-in ceil(N) + 1, fan-out 1, Gaussian row of W0, nonzero independent input change truncated to the operator-norm event, B = 0, zero own update);
   `node_split_has_instances_built` (the same layer with the input change the truncation of B + Ee, B_j = N^-1/2 Z_j built through W0^T and nonzero, Ee independent Gaussians, `hshare` with qs = 2 N^-1).
+- [x] Untied residual writes at init (`Proofs/Core/DepthFlips.lean`): `DepthTie.decide_flips` derives the residual
+  claims' `Flips` on the unrolled block from the core decision, the scheduled graph and valued terms, and single-copy
+  sign symmetry with buffers and other data fixed. This does not decide the trained change channels.
 - [x] Tied residuals and copy sums (`Proofs/RuleCheck/ForwardTied.lean`, `Lower.lean`): the rule model's `depthTied`, `copyCommon`, `copyCommonAt` (the generated `copyCommon` flag), the `residualTied` constructors of `FwdHyp` / `LowHyp`, `chHow` over the op; `forward_residual_tied_sound` (with the requirements the rule records,
   E[out^2] <= K (x0^2 + L^2 k^2 s^2) has the stream's scale: the coherent worst case, Cauchy-Schwarz K = 2 for ANY branch correlation), `forward_residual_tied_lower`, `backward_expand_sound` (the picked term by `copyCommonAt`); the differential test's `dt` / `cc` keys (graphs `deep_tied`, `deep_tied_modern`, `copy_sum_trainable`, `copy_sum_frozen`, with a wiring-bug test for each).
 - Not covered: the share's derivation (`provenance.derive_propagation`, an engine computation whose injected sweep is not in the Lean sweep model); the built part of a TRAINED network's change (its size enters as the hypothesis `hshare`);
@@ -3352,7 +3406,7 @@ numbering starts at 2; item 1 is gone):
 
 ### P0.8 Close the gap between the engine and the formalization (2026-10-03 review)
 
-The Lean rule model is generated from the engine's rule sets for 44 of the 44 kinds (P0.8.2; `docs/done.md` "Task 29").
+The Lean rule model is generated from the engine's rule sets for 46 of the 46 kinds (P0.8.2; `docs/done.md` "Task 29").
 
 ### P0.8.1 Coverage gate
 
@@ -3371,7 +3425,7 @@ collected queries and supplemental contexts) and executable protocol-consumption
 
 ### P0.8.2 One source for the rules
 
-44 of 44 kinds generated (`done.md`; formalization.md "Rule-level verification"). Open:
+46 of 46 kinds generated (`done.md`; formalization.md "Rule-level verification"). Open:
 - the vocabulary is a closed list mirrored by hand in Lean (`Env.var` / `attr` / `str` / `flag`), with one Var per
   attribute size (`block_size`, `kernel_size`, `rows_size`, `copy_axis_size`); generic attribute reads need `OpInfo` to
   carry an attribute map (a protocol change);

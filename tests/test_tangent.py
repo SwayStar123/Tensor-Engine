@@ -1,7 +1,6 @@
 """The tangent step (`calculus.ManifoldStep.TANGENT`, `tangent.steepest`): steepest descent on a Stiefel manifold's or a
 sphere's tangent space in a transform's norm. Its execution against independent solves, its rules in `Assignment`, and
 a derive-and-execute check through `GraphModel`, `param_groups` and `EngineOptimizer`."""
-import functools
 import math
 
 import numpy as np
@@ -23,6 +22,7 @@ from tensor_engine.torch_bridge import param_groups as bridge_param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.update_norms import Clipped, SignOrthogonal
+from tests.cached import cache
 
 DOUBLE = dict(dtype=torch.float64)
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -108,10 +108,7 @@ def _independent_upper(g, w, ball, constraint, per, side):
 
 
 def _independent_lower(g, w, balls, constraint, per, side):
-    """The value of a feasible point found without ADMM: the LP optimum (one entries ball); else SLSQP over a tangent
-    basis with each block of every ball at most r, rescaled into the balls."""
-    if len(balls) == 1 and balls[0].blocks == "entries":
-        return _independent_upper(g, w, balls[0], constraint, per, side)
+    """SLSQP over a tangent basis with each block of every ball at most r, rescaled into the balls."""
     basis, shape = _tangent_basis(w, constraint, per, side), w.shape
 
     def constraint_values(t):
@@ -133,7 +130,7 @@ def _gap(ball):
 
 def _check_step(g, w, ball, constraint, per, side):
     """The executed step is tangent to 1e-10 relative and of unit norm; its value is at most an independent upper
-    bound (it is feasible) and at least (1 - 10 gap) times it (the bound is tight on these cases). Returns it."""
+    bound (it is feasible) and at least (1 - 10 gap) times it. Returns the value and the upper bound."""
     gap = _gap(ball)
     step = steepest(g, w, ball, constraint, per, side, gap, 100000, {})
     a, w_np, g_np = step.numpy(), w.numpy(), g.numpy()
@@ -142,7 +139,7 @@ def _check_step(g, w, ball, constraint, per, side):
     assert ball.norm(step) == pytest.approx(1, abs=1e-12)
     upper, value = _independent_upper(g_np, w_np, ball, constraint, per, side), float(np.sum(g_np * a))
     assert (1 - 10 * gap) * upper <= value <= upper * (1 + 1e-12)
-    return value
+    return value, upper
 
 
 @pytest.mark.parametrize("ball", BALLS, ids=lambda b: b.blocks)
@@ -152,8 +149,11 @@ def test_tangent_step_matches_an_independent_solve(constraint, per, side, shape,
     """`_check_step`, and the value is within the certified gap of an independent feasible point's (SLSQP)."""
     for seed in range(3):
         w, g = _point(constraint, shape, seed)
-        value = _check_step(g, w, ball, constraint, per, side)
-        assert value >= _independent_lower(g.numpy(), w.numpy(), [ball], constraint, per, side) * (1 - _gap(ball))
+        value, upper = _check_step(g, w, ball, constraint, per, side)
+        # For entries the upper bound is the LP optimum, also the feasible lower value.
+        lower = upper if ball.blocks == "entries" else _independent_lower(
+            g.numpy(), w.numpy(), [ball], constraint, per, side)
+        assert value >= lower * (1 - _gap(ball))
 
 
 @pytest.mark.parametrize("ball", BALLS, ids=lambda b: b.blocks)
@@ -429,18 +429,19 @@ def test_an_executed_step_is_the_lmo_of_its_filtered_gradient(transform):
 TIED_CASES = [(2, 5, True), (4, 64, False), (16, 64, False)]       # (d, vocab, whether the step is rescaled)
 
 
-@functools.cache
+@cache
 def _tied_rules(manifold):
     graph = deep_transformer(tied=True)
     assignment = _assignment(STILL, manifold(step="tangent"))
-    return graph, assignment, parameterize(derive_for(graph, assignment), assignment)
+    derivation = derive_for(graph, assignment)
+    return graph, assignment, derivation, parameterize(derivation, assignment)
 
 
 def _tied_step(manifold, rows, cols, seed, **extra):
     """The shipped path (`param_groups` of the tied embedding of deep_transformer(tied=True) as a (rows, cols) table,
     `EngineOptimizer`) takes one tangent step of a Gaussian gradient. Returns (group, w, g, the executed step per unit
     lr, before the retraction)."""
-    graph, assignment, rules = _tied_rules(manifold)
+    graph, assignment, _, rules = _tied_rules(manifold)
     generator = torch.Generator().manual_seed(seed)
     table = torch.nn.Parameter(torch.randn(rows, cols, generator=generator, **DOUBLE))
     (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,
@@ -543,7 +544,7 @@ def test_a_tied_matrix_whose_gradient_has_no_tangent_part_takes_a_zero_step(mani
     """The tied embedding on a Stiefel manifold or a sphere, its gradient exactly zero or in the normal space (S W, S
     symmetric; 2 W): the tangent step before the retraction is exactly zero, no ADMM iteration runs, and the matrix
     stays on its manifold."""
-    graph, assignment, rules = _tied_rules(manifold)
+    graph, assignment, _, rules = _tied_rules(manifold)
     table = torch.nn.Parameter(point())
     (group,) = bridge_param_groups({"embed": table}, rules, {"width": 1.0, "depth": 1.0}, 1.0, 1e-12,
                                    optimizer=assignment, graph=graph, base_betas=(0.9, 0.99))
@@ -570,10 +571,8 @@ def test_a_tied_matrix_derives_and_executes_a_tangent_step():
     tangent step's stated assumption), its group steps in its derived uses' balls (the governing use's, carrying all
     uses), and one executed step is tangent and in every use's ball."""
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-    graph = deep_transformer(tied=True)
-    tangent, raw = _assignment(STILL, Stiefel(step="tangent")), _assignment(STILL, Stiefel(step="raw"))
-    derivation = derive_for(graph, tangent)
-    rules = parameterize(derivation, tangent)
+    graph, tangent, derivation, rules = _tied_rules(Stiefel)
+    raw = _assignment(STILL, Stiefel(step="raw"))
     n = Mono.of(width=1)
     assert (rules["embed"].lr, rules["embed"].eps, rules["embed"].weight_decay) == (n, None, None)
     assert rules["embed"].lr == parameterize(derive_for(graph, raw), raw)["embed"].lr

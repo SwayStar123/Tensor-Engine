@@ -36,7 +36,7 @@ from fractions import Fraction
 from itertools import groupby
 
 from . import core
-from .assumptions import DENSE_GRADIENT_SUPPORT, FIXED_ID_LAW, UNIFORM_GROWTH, Stated, beside
+from .assumptions import DENSE_GRADIENT_SUPPORT, DISTINCT_POSITIONS, FIXED_ID_LAW, UNIFORM_GROWTH, Stated, beside
 from .errors import DerivationError
 from .exponents import ONE, Mono, freed, is_mono, sweeping
 from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, batch_factor, total_size, use_batch
@@ -44,25 +44,68 @@ from .unit_ball import UnitBall
 
 
 @dataclass(frozen=True)
+class Collision:
+    """The exponent (of the ids' size) of the chance two distinct uses of an example hold one id, None: never; and what
+    it rests on."""
+    exponent: Mono | None
+    stated: tuple[Stated, ...] = ()
+
+
+@dataclass(frozen=True)
 class LookupLaw:
-    """A column-lookup encoding's ``share``: the share of an example's uses holding one given id, an exponent of (the
-    input's size, the uses per example); ``collision``: the exponent (of the input's size) of the chance two distinct
-    uses hold one id, None: never; ``stated``: what they rest on, at the ids' size (`lookup_ids`)."""
+    """A column-lookup encoding's laws at (the ids' size, `lookup_ids`; the uses per example): ``share``, the exponent
+    of the share of an example's uses holding one given id; ``collision``, two uses' (None: undetermined); ``stated``,
+    what the share rests on."""
     share: Callable[[Mono, Mono], Mono]
-    collision: Callable[[Mono], Mono] | None = None
-    stated: Callable[[Mono], tuple[Stated, ...]] = lambda size: ()
+    collision: Callable[[Mono, Mono], Collision | None]
+    stated: Callable[[Mono, Mono], tuple[Stated, ...]]
+    distinct_share: bool  # the certificate reads a falling share under distinct uses (`Lookup.readShare`)
 
 
-def _token_law(size: Mono) -> tuple[Stated, ...]:
+def _token_law(size: Mono, uses: Mono) -> tuple[Stated, ...]:
     """A fixed table's exponents hold for any id law held fixed; a growing one's read the uniform law's."""
     return (FIXED_ID_LAW,) if size == ONE else (UNIFORM_GROWTH,)
 
 
-# the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token
-# id holds 1 / size of the uses (two share it with chance 1 / size; size: the ids reached, `lookup_ids`), a position
-# index one
-LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size, lambda size: -size, _token_law),
-                    POSITION_INDEX: LookupLaw(lambda size, uses: -uses)}
+def _distinct(size: Mono, uses: Mono) -> bool | None:
+    """Whether an example's uses of a position index can hold distinct rows (`DISTINCT_POSITIONS`): not where they
+    outgrow a fixed table (they repeat, by the counts' sum); None where they outgrow growing rows, whose layout
+    (broadcast copies, wrapped or clamped ids) the graph does not record."""
+    if size == ONE:
+        return uses == ONE
+    return True if uses.le(size) else None
+
+
+def _position_share(size: Mono, uses: Mono) -> Mono:
+    """A row's share c_t / U is at most 1 whatever the layout, and Theta(1) where the rows or the uses are fixed; where
+    both grow, 1 / uses on `DISTINCT_POSITIONS` (`claims.LINEAR_LOOKUP_ROWS`), refused past the rows (`_distinct`)."""
+    if ONE in (size, uses):
+        return ONE
+    if _distinct(size, uses) is None:
+        raise DerivationError(f"a position index read by {uses} uses per example, not within its {size} rows: "
+                              "positions repeat, and how (broadcast copies, wrapped or clamped ids) sets a row's share, "
+                              "which the graph does not record")
+    return -uses
+
+
+def _position_law(size: Mono, uses: Mono) -> tuple[Stated, ...]:
+    return () if ONE in (size, uses) else (DISTINCT_POSITIONS,)
+
+
+def _position_collision(size: Mono, uses: Mono) -> Collision | None:
+    """Never on `DISTINCT_POSITIONS`; Theta(1) where the uses outgrow a fixed table (the counts c_t sum to U over V
+    rows: sum c_t (c_t - 1) / (U (U - 1)) >= (U / V - 1) / (U - 1), and at most 1); undetermined past growing rows."""
+    distinct = _distinct(size, uses)
+    return None if distinct is None else Collision(None, (DISTINCT_POSITIONS,)) if distinct else Collision(ONE)
+
+
+# the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token id holds
+# 1 / size of the uses and two share it with chance 1 / size (size: the ids reached, `lookup_ids`); a position index
+# `_position_share` and `_position_collision`
+LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size,
+                                       lambda size, uses: Collision(-size, _token_law(size, uses)), _token_law,
+                                       distinct_share=False),
+                    POSITION_INDEX: LookupLaw(_position_share, _position_collision, _position_law, distinct_share=True)}
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
 
@@ -81,6 +124,51 @@ def step_uses(op, graph) -> tuple[Mono, int | None]:
     """A use's hard per-step count, the batch times `sequence_uses` (`base.weight_gradient`'s), and its base value: the
     traced count at the step's batch (`Graph.step_batch`); None where the graph records no base count."""
     return graph.batch + sequence_uses(op), step_count(graph, graph.base_uses.get(op.output.name), op.output.name)
+
+
+def step_positions(graph) -> frozenset[str] | None:
+    """The axes the run's tokens per optimizer step grow along: every op's per-step uses (`step_uses`) without the
+    feature dims a parameter is broadcast over (`Graph._parameter_uses` counts them), the graph's positions and
+    sequence. A property of the run, not of one parameter (a head after pooling sees fewer). A broadcast dim growing
+    along no axis data is laid out along (heads a linear makes) carries no tokens; None, undecided, where it grows
+    along such an axis (`_data_dims`: patches, or a dim a token mixing writes) not declared a token axis, or a use
+    count is not one scale."""
+    tokens, broadcast = set(graph.positions.axes | graph.counts.seq.axes), set()
+    for op in graph.ops:
+        count = op.attrs.get("uses", ONE)
+        if count is None:                   # no parameter use (a parameter-free residual)
+            continue
+        if not is_mono(count):
+            return None
+        uses, dims = _tokens(op, graph)
+        tokens |= uses.axes
+        broadcast |= set(dims)
+    data = {axis for dim in _data_dims(graph) for axis in dim.size.axes}
+    return None if any(set(dim.size.axes) - tokens & data for dim in broadcast) else frozenset(tokens)
+
+
+def _data_dims(graph) -> set:
+    """The feature dims data can be laid out along: a graph input's, or one a parameter-free op makes from them (a
+    relayout of a dim it drops)."""
+    data = {dim for t in graph.tensors.values() if t.producer is None for dim in t.dims}
+    for op in graph.ops:
+        dims = {dim for t in op.inputs for dim in t.dims}
+        if op.param is None and dims & data - set(op.output.dims):
+            data |= set(op.output.dims) - dims
+    return data
+
+
+def _tokens(op, graph) -> tuple[Mono, list]:
+    """``op``'s per-step uses over the tokens (`step_uses` without its parameter's broadcast feature dims), and those
+    dims."""
+    uses = step_uses(op, graph)[0]
+    if op.param is None or not op.inputs:
+        return uses, []
+    indexed = {*op.param.out_dims, *op.param.in_dims, *op.param.group_dims}
+    broadcast = [dim for dim in op.inputs[0].dims if dim not in indexed]
+    for dim in broadcast:
+        uses = uses - dim.size
+    return uses, broadcast
 
 
 def step_count(graph, base: int | None, name: str) -> int | None:
@@ -423,6 +511,7 @@ class Share:
 
 
 UNRECORDED = Share(None, None)      # the share of a routed member whose route recorded no exposure
+EVERY = Share(ONE, Fraction(1))     # a route selecting every member at every size: the unrouted gradient
 
 
 def op_share(op) -> Share:

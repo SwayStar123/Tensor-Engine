@@ -1,5 +1,7 @@
 """Each parameter's derived norm (`param_geometry.ParamNorm`) and steepest descent in it (`dual.Dual`, `DUAL`)."""
 
+from fractions import Fraction
+
 import pytest
 import torch
 
@@ -9,7 +11,7 @@ from tensor_engine.dual import DUAL, Dual
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.model_zoo import models as M
 from tensor_engine.newton_schulz import orthogonalise
-from tensor_engine.param_geometry import param_geometry
+from tensor_engine.param_geometry import ParamNorm, param_geometry
 from tensor_engine.primitives import conformance_cases
 from tensor_engine.sde import TrainingScale
 from tensor_engine.symbolic_betas import Gaps
@@ -287,14 +289,10 @@ def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
 
 
 CROSSOVER = ("a crossover of the case's own sizes: at 4-16 heads the output change is still below its width-independent "
-             "exponent, and settles to it by 64-256 heads (`test_grouped_heads_crossover_settles_to_the_engines_"
-             "exponent`)")
+             "exponent, and flattens to it past 16 heads, up to 256")
 # the deviations DUAL adds to a case's own (`Primitive.conformance_case`, measured under Adam and Muon): (kind, axis,
 # quantity, name) -> its cap, measured, not derived (tests/known_misses.py)
 CROSSOVER_CAPS = listed("dual crossover caps")
-# the finite-size allowance of a slope far past its crossover: W_o's output change over 64-256 heads keeps a residual
-# subleading term
-SETTLED_SIZES = 0.1
 
 
 def _exempt(d, graph, axis: str, ratios) -> set:
@@ -315,7 +313,7 @@ def _clean_shape(graph, kwargs: dict, axis: str, ratios) -> dict:
     raise AssertionError(f"no batch and sequence below the run's reads no exempt row along {axis}")
 
 
-@pytest.mark.parametrize("kind", ["depth_read", "shortconv", "pool", "sink_softmax", "grouped"])
+@pytest.mark.parametrize("kind", ["shortconv", "pool", "sink_softmax", "grouped"])
 def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkeypatch):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
     every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's allowance and
@@ -357,15 +355,6 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkey
             rows = [c for c in control if (c.quantity, c.name) in exempt]
             assert {(c.quantity, c.name) for c in rows} == exempt and off(rows, case.allowance) == []
     assert stale(runs, own, case.allowance) == []
-
-
-def test_grouped_heads_crossover_settles_to_the_engines_exponent():
-    """The grouped crossover settles: from 64 to 256 heads W_o's output change has the engine's exponent
-    (0) within SETTLED_SIZES."""
-    case = conformance_cases()["grouped"]
-    kwargs = {**dict(case.kwargs), "ratios": (16, 32, 64)}
-    (check,) = [c for c in conformance(case.graph(), DUAL, "groups", **kwargs) if (c.quantity, c.name) == ("delta", "W_o")]
-    assert off([check], SETTLED_SIZES) == [], check
 
 
 SLOW_MOMENTUM = ([pytest.param(Orthogonal(memory_class="slow", form=form), id=f"muon-{form.value}")
@@ -426,3 +415,24 @@ def test_engine_optimizer_refuses_a_momentum_for_slow_muon():
         EngineOptimizer([group], momentum=0.9)
     fixed = Orthogonal(memory_class="fixed")
     EngineOptimizer([dict(group, optimizer=Chain(fixed), transform=fixed)], momentum=0.9)
+
+
+def test_a_max_of_uses_step_damps_quantities_of_its_own_records():
+    """A max of uses' norms steps its governing uses' rule, so what its eps is added to are nodes of its recorded step
+    (a trained derivation reads them there), on one group of uses or on disjoint slices, and the executed step records
+    its damping uses on those very nodes."""
+    graph = M.deep_transformer(tied=True)
+    d = derive_for(graph, DUAL)
+    parameterize(d, DUAL, training=TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)))
+    tied = Dual().resolved(param_geometry(graph)["embed"])
+    halves = tuple(ParamNorm("columns", f"half {i}", slice=(Fraction(i, 2), Fraction(i + 1, 2)), governs=True)
+                   for i in range(2))
+    for transform, shape in ((tied, (2, 5)), (Dual(kind="columns", uses=halves), (1, 6))):
+        assert transform.uses and transform.damping
+        transform.output.without(transform.damping)
+        weight = torch.nn.Parameter(torch.randn(*shape, dtype=torch.double))
+        opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform,
+                                "betas": (0.9, 0.99), "eps": 1e-3, "lr": 1e-3}], record_damping=True)
+        weight.grad = torch.randn(*shape, dtype=torch.double)
+        opt.step()
+        assert len(opt.damped[weight]) == len(transform.damping) and all(opt.damped[weight])

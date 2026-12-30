@@ -38,12 +38,17 @@ STREAM_FORWARD = ("stream", "res1", "res2")
 CHANGES = ("stream", "ln1", "W1", "res1", "ln2", "W2", "res2", "ln_f", "head")
 
 
-def test_a_branch_outgrowing_the_stream_leaves_what_rests_on_its_dropped_term_unsound():
+@pytest.fixture(scope="module")
+def outgrown():
+    graph, scales = outgrown_stream()
+    return graph, evaluate(graph, scales)
+
+
+def test_a_branch_outgrowing_the_stream_leaves_what_rests_on_its_dropped_term_unsound(outgrown):
     """The violation is res1's forward rule's; the stream's forward (every op on it: the stream at a typical layer) rests
     on it, the norms' do not (invariant to their input's scale), and every change downstream of the stream or on it
     does (the embedding's, upstream, does not)."""
-    g, scales = outgrown_stream()
-    d = evaluate(g, scales)
+    _, d = outgrown
     violation = Violation("res1", "forward", OUTGROWN, n(depth="1/2"))
     assert OUTGROWN in d.issues
     forward_and_change = {key: rests for key, rests in d.unsound.items() if key[0] in ("forward", "delta")}
@@ -71,10 +76,10 @@ def test_the_gradients_and_parameter_rows_rest_on_the_scales_their_backward_pass
                         **{("param", name): (violation,) for name in params}}
 
 
-def test_a_norm_is_invariant_to_its_input_forward_violation_but_its_change_rests_on_it():
+def test_a_norm_is_invariant_to_its_input_forward_violation_but_its_change_rests_on_it(outgrown):
     """ln1 reads res1's input, the stream: at eps 0 its forward is untouched by the stream's violation, its change is
     not. A floored norm is scale-free only under a statement, so its forward rests on it too (`solve._scale_free`)."""
-    d = evaluate(*outgrown_stream())
+    _, d = outgrown
     assert ("forward", "ln1") not in d.unsound and ("delta", "ln1") in d.unsound
     assert ("forward", "ln_f") not in d.unsound and ("delta", "ln_f") in d.unsound
     floored = evaluate(*outgrown_stream(eps=1e-6))
@@ -116,8 +121,8 @@ def test_a_change_rule_violation_leaves_forward_scales_sound():
         **{("param", name): (violation,) for name in ("embed", "W", "head")}}
 
 
-def test_a_violation_is_unsound_only_along_the_rays_it_fails_on():
-    d = evaluate(*outgrown_stream())
+def test_a_violation_is_unsound_only_along_the_rays_it_fails_on(outgrown):
+    _, d = outgrown
     assert d.unsound_along({"depth": Fraction(1)}) == d.unsound
     assert d.unsound_along({"width": Fraction(1)}) == {}
 
@@ -132,9 +137,8 @@ def test_a_stream_members_violation_is_unsound_along_its_streams_depth_too():
 
 
 @pytest.mark.parametrize("key", [("delta", "head"), ("grad", "embed")])
-def test_conformance_reports_an_exponent_unsound_along_its_axis_undetermined(key):
-    g, scales = outgrown_stream()
-    d = evaluate(g, scales)
+def test_conformance_reports_an_exponent_unsound_along_its_axis_undetermined(key, outgrown):
+    g, d = outgrown
     data = {ratio: {key: [float(ratio)]} for ratio in (1, 2, 4)}    # one seed each
     (check,) = compare(g, d, "depth", (1, 2, 4), data)    # one seed
     assert (check.quantity, check.name) == key and math.isnan(check.engine)
@@ -145,9 +149,8 @@ def test_conformance_reports_an_exponent_unsound_along_its_axis_undetermined(key
     assert (check.quantity, check.name) == key and check.undetermined is None
 
 
-def test_conformance_reports_a_parameter_row_resting_on_a_violation_undetermined():
-    g, scales = outgrown_stream()
-    d = evaluate(g, scales)
+def test_conformance_reports_a_parameter_row_resting_on_a_violation_undetermined(outgrown):
+    g, d = outgrown
     data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
     earliest = earliest_on(gradient_reading(d, d.assumptions.gradient_scale, True)[0], "depth", (1, 2, 4))
     executed = Executed(tuple(np.log([1.0, 2.0, 4.0])), None, True, earliest=earliest)
@@ -171,9 +174,8 @@ def test_attribution_returns_to_the_enclosing_rule():
     assert len(ctx.issues) == 3 and ctx.reading is None
 
 
-def test_compare_refuses_a_parameter_row_without_the_rules():
-    g, scales = outgrown_stream()
-    d = evaluate(g, scales)
+def test_compare_refuses_a_parameter_row_without_the_rules(outgrown):
+    g, d = outgrown
     data = {ratio: {("param", "W1"): [float(ratio)]} for ratio in (1, 2, 4)}
     with pytest.raises(ValueError, match="need the rules' multipliers"):
         compare(g, d, "width", (1, 2, 4), data)

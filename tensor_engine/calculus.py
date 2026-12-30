@@ -109,6 +109,14 @@ class Optimizer:
         """The manifold this parameter is kept on (None: unconstrained)."""
         return None
 
+    def step_reading(self, param, geometry: ParamGeometry) -> str | None:
+        """This parameter's `Transform.step_reading` where its step is its transform's alone (None: a manifold or a
+        reading of its fans or counts reshapes it, which the core's step rules do not rebuild)."""
+        if (self.manifold_for(param, geometry) is not None or geometry.read_fan_in != param.fan_in
+                or self.first_step_reads_counts(param, geometry)):
+            return None
+        return self.transform_for(param, geometry).step_reading()
+
     def with_settings(self, moving: bool = False, **settings) -> Optimizer:
         """This optimizer with ``settings`` reaching every transform it runs (`calculus.with_settings`): e.g. a preset
         with ``rank="auto"``, its rank read off the declared counts (a conformance measurement's) instead of its
@@ -730,6 +738,31 @@ class Transform:
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
 
+    def step_reading(self) -> str:
+        """Its step as the verified core reads it (`Rules/Step.lean`'s `Reading`, a certificate's `sx` line): the claim
+        its entry exponent is, the claim and power of what its eps is added to (`-`: undamped), and whether its step
+        is per unit of its weight's scale. `?`: not one claim's reading of the stored gradient."""
+        probe = (Mono.of(**{"step gradient": 1}), Mono.of(**{"step fan-in": 1}), Mono.of(**{"step fan-out": 1}))
+
+        def reading(rule) -> tuple[str, Fraction]:
+            with claims_used() as read:
+                value = rule(*probe)
+            if value is None:
+                return "-", Fraction(1)
+            names = {claim.name: claim for claim in read}
+            if len(names) != 1:
+                return "?", Fraction(1)
+            (claim,) = names.values()
+            if len(claim.terms) != 1 or {name for name, _ in claim.terms[0]} != {"grad"}:
+                return "?", Fraction(1)
+            (base,) = claim.exponent(grad=probe[0])
+            power = Fraction(1) if base == ONE else frac(value.get("step gradient")) / base.get("step gradient")
+            return (claim.name if base * power == value else "?"), power
+
+        entry, power = reading(self.entry)
+        eps, eps_power = reading(self.eps)
+        return f"{entry if power == 1 else '?'} {eps} {eps_power} {int(self.weight_relative)}"
+
     def beta_domain(self) -> dict[str, tuple[BetaHypothesis, ...]]:
         """The beta hypotheses (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
         and of the `also_reads` of it and of every transform it holds, each bound (`at`) at the transform declaring
@@ -1015,6 +1048,7 @@ class Wrapper(Transform):
     entry = _inner_hook("entry")
     eps = _inner_hook("eps")
     eps_crossovers = _inner_hook("eps_crossovers")
+    entry_crossovers = _inner_hook("entry_crossovers")
     below_damping_degree = _inner_hook("below_damping_degree")
     stored_rows = _inner_hook("stored_rows")
     second_moment_statistics = _inner_hook("second_moment_statistics")
@@ -1778,7 +1812,7 @@ class Elementwise(Transform):
         # amsgrad: |m_hat| / sqrt(max_s V_s) <= max_s |g_s| / sqrt(V_s) (m_hat a convex combination of past g, each V_s
         # <= max V): the pair on g itself, bounded at every betas, where Adam's pair may grow
         if self.amsgrad:
-            return ((Filter((1.0,)), self.second_moment_filter(betas)),)
+            return ((Filter((1,)), self.second_moment_filter(betas)),)
         return super().step_bounds(betas)
 
     def second_moment_filter(self, betas):
@@ -3313,6 +3347,14 @@ class Grafted(Transform):
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
         return out
+
+    def entry_crossovers(self, tensor, geometry):
+        return self.norm.entry_crossovers(tensor, geometry)     # its size is the norm part's
+
+    def eps_crossovers(self, tensor, geometry):
+        """Either part's: the parts' one eps (`eps`) holds only where both readings do."""
+        return tuple(dict.fromkeys(c for part in (self.norm, self.direction)
+                                   for c in part.eps_crossovers(tensor, geometry)))
 
     def full_rank(self):
         return Grafted(self.norm.full_rank(), self.direction.full_rank())

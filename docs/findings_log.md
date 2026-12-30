@@ -15,6 +15,23 @@ rules (`test_frontend.py::test_linear_through_a_layout_view_traces_as_the_stored
 the premise as a built lookup does; no coefficient moved on the cases run. Its check on a module
 (`validate.dense_gradient_support`) then met a lookup read from held ids, which `_ModuleRecorder.rerun` held
 detached; the use's own node now reruns.
+## 2026-12-25 — Along seq a use's count is a joint Gram statistic; a step whose cotangent mixes positions is not derived
+
+`context_count` (refereed corrections to F200-V13, `fleet/V13`). One sequence's gradient G = Σ_u g_u x_uᵀ has P_eff = T
+Σ|x_u|²|g_u|² / tr(K_x K_g): a joint statistic of input and cotangent, the product of their coherences only for
+independent ones (one-hot lookup rows whose cotangent carries the token, share a: joint a / V, product a / V²). The
+brief's V13 "up to 5.8x joint over product" is not reproduced: no count or coherence ratio of `results.json` gives it
+(max 1.68). Levels, not slopes: an equicorrelated joint kernel gives T / (1 + (T − 1)ρ), within 2x of min(T, 1/ρ). On a
+causal value map the law gives P = T for distinct inputs and H_T ~ ln T for identical ones. The (ln T)²/(3ζ(3)) of an
+earlier draft (Σ_j (Σ_{i≥j} 1/i²)² → 3ζ(3), not the brief's ζ(2)) is a participation ratio of energies, not this
+statistic, so it is not stated. The engine's read analysis only refuses: a stepped parameter whose cotangent reaches any
+mixing read (a key side, a value average, a pool, an op of no index map, a softmax coupling one query's keys for a use
+on the scores; any path) has its lr, eps and decay refused where the context grows or shrinks (`Rule.step_limits`: the
+declared seq, P_eff or use count, a traced input's position extent, a key or query count; a stream update reaches its
+later layers' reads; decided in the verified core, `ContextReads.run_sound`), their other axes' exponents and its
+forward kept. Equal causal weighting is not decided from the graph (ALiBi gives an O(1) window, so Θ(T)), so no value
+map reads T^0. The others read the declared P_eff, stated with the in-batch 2φ/B omitted. Clocks and decay along seq are
+not derived. Position-row gradient T^−1 holds (V13 −0.99, −1.00).
 
 ## 2026-12-28 — tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width
 

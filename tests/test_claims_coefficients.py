@@ -295,6 +295,7 @@ def test_readout_targets_are_certified(name):
     assert t.entries[0].label.split(":")[0] in text
 
 
+@pytest.mark.generated("coefficient certificates")
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_lean_certificate_files_carry_the_readout_targets(name):
     """The generated Lean file of each derivation is the emitter's current output (readout targets included)."""
@@ -442,8 +443,9 @@ def test_adam_readout_bound_formula():
     """-E[u G] >= H(L) (k E|u| - eps) / k with H(L) >= L (1 - Phi(L / sqrt(v))), L <= k eta / 2, for G = -1[s > 0] min(m, s),
     m = k eta psi(k u), psi(g) = g / (|g| + eps) (the Adam step on the bias), checked at several (k eta, eps, v)."""
     n = 4_000_000
+    u = _gauss(n, 4)
     for k_eta, eps, v in ((0.01, 1e-8, 1.0), (0.3, 1e-3, 0.5), (4.0, 0.2, 2.0)):
-        s, u = _gauss(n, 3, v ** 0.5), _gauss(n, 4)
+        s = _gauss(n, 3, v ** 0.5)
         g = u * (s > 0)
         m = k_eta * g / (g.abs() + eps)
         shifted = torch.relu(s - m * (s > 0))
@@ -467,8 +469,10 @@ def test_adam_smooth_readout_bound_formula(fn, s2):
         (g,) = torch.autograd.grad(act(z).sum(), z)
         return g.detach()
     assert float((deriv(torch.linspace(-6, 6, 4001, dtype=torch.float64)).abs().max())) <= 1.0
+    u = _gauss(n, 8)
+    mean_abs_u = u.abs().mean().item()
     for k_eta, eps, v in ((0.01, 1e-8, 1.0), (0.3, 1e-3, 0.5), (4.0, 0.2, 2.0)):
-        s, u = _gauss(n, 7, v ** 0.5), _gauss(n, 8)
+        s = _gauss(n, 7, v ** 0.5)
         dF = deriv(s)
         g = u * dF
         delta = -k_eta * g / (g.abs() + eps)
@@ -476,19 +480,20 @@ def test_adam_smooth_readout_bound_formula(fn, s2):
         measured = -(u * G).mean().item()
         L = k_eta / 2
         sup1 = {"tanh": 1.0, "sigmoid": 0.25}[fn]
-        bound = L * (u.abs().mean().item() * ((dF ** 2).mean().item() / sup1 - L * s2 / 2) - eps)
+        bound = L * (mean_abs_u * ((dF ** 2).mean().item() / sup1 - L * s2 / 2) - eps)
         assert measured >= bound * 0.98 and measured > 0, (fn, k_eta, eps, v, measured, bound)
 
 
 def test_adam_gain_bound_formula():
     """-E[u G] >= eta (k E|x| E|u| - eps) for G = -k eta x psi(k x u) (a norm gain's Adam step): u G = -eta g psi(g)."""
     n = 4_000_000
+    x, u = _gauss(n, 5), _gauss(n, 6, 0.7)
+    g = x * u
+    product = x.abs().mean().item() * u.abs().mean().item()
     for eta, eps in ((0.1, 1e-8), (1.0, 0.3)):
-        x, u = _gauss(n, 5), _gauss(n, 6, 0.7)
-        g = x * u
         G = -eta * x * g / (g.abs() + eps)
         measured = -(u * G).mean().item()
-        assert measured >= eta * (x.abs().mean().item() * u.abs().mean().item() - eps) * 0.995
+        assert measured >= eta * (product - eps) * 0.995
 
 
 # --- the certified coefficient against the executed model (SGD exact; Adam lower bounds) ------------------------------
@@ -509,16 +514,19 @@ def _readout_change(name, ratios, seeds, base, vocab_in, positions, loss_at_last
     predicted = cc.value(t.entries[0].expr, point)
     readout = cc._op_of(d.graph, target[:-1].split("[")[1])
     src, chain = cc._readout_source(readout)
+    rules = parameterize(d, optimizer)
+    shape = Shape(base, ratios, {"stream": 2} if positions > 1 else {})
     total = 0.0
     for seed in range(seeds):
         torch.manual_seed(seed)
         tokens = torch.randint(0, vocab_in, (1, positions))
-        model = GraphModel(d.graph, d, parameterize(d, optimizer), Shape(base, ratios, {"stream": 2} if positions > 1 else {}))
+        model = GraphModel(d.graph, d, rules, shape)
         opt = EngineOptimizer(param_groups(model, 1e-2, 1e-12, optimizer=optimizer, base_betas=(0.9, 0.99)))
         (logits,), rec = model(tokens, record=True)
         y = torch.randint(0, logits.shape[-1], (1,))
         loss = F.cross_entropy(logits[:, -1] if loss_at_last else logits[0], y)
-        before = {k: v.detach().clone() for k, v in model.params.items()}
+        before = {f"{p.name}__0": model.params[f"{p.name}__0"].detach().clone()
+                  for p in (src.param, readout.param)}
         out_t = rec[src.output.name][-1].detach().clone()
         pre = out_t.reshape(-1, out_t.shape[-1])[-1]
         loss.backward()
@@ -598,28 +606,29 @@ def test_elementary_suprema_of_the_derivatives(fn):
 
 
 @pytest.mark.parametrize("fn", ["tanh", "sigmoid", "silu", "gelu"])
-@pytest.mark.parametrize("rho", [0.05, 0.3, 1.0])
-def test_sgd_taylor_readout_bound_formula(fn, rho):
+def test_sgd_taylor_readout_bound_formula(fn):
     """SGD: -E[u G] >= c E[F'(s)^2] (E u^2 - S2 sqrt(2/pi) c (E u^2)^(3/2)) for G = F(s - c F'(s) u) - F(s), s ~ N(0, v) and
     u ~ N(0, tau^2) independent (rho = c tau); and the bound is below the exact value (Stein: -E[u G] = c tau^2 E[F'(s)
     F'(s - c F'(s) u)])."""
     v, tau = 1.3, 0.8
-    c = rho / tau
     n = 3_000_000
     s, u = _gauss(n, 11, v ** 0.5).numpy(), _gauss(n, 12, tau).numpy()
     d1 = FIRST_DERIVATIVES[fn](s)
-    taylor = -(u * (FUNCTIONS[fn](s - c * d1 * u) - FUNCTIONS[fn](s)))
-    stein_draws = c * tau ** 2 * d1 * FIRST_DERIVATIVES[fn](s - c * d1 * u)
-    measured, stein = taylor.mean(), stein_draws.mean()
-    assert measured == pytest.approx(stein, abs=bands.mean(taylor - stein_draws))     # equal means (Stein's lemma)
+    initial = FUNCTIONS[fn](s)
     moment = (d1 ** 2).mean()
-    bound = c * moment * (tau ** 2 - float(cc.TAYLOR_OR_SUP[fn]) * math.sqrt(2 / math.pi) * c * tau ** 3)
-    assert bound <= measured * (1 + 0.01) + 2e-4
+    for rho in (0.05, 0.3, 1.0):
+        c = rho / tau
+        shifted = s - c * d1 * u
+        taylor = -(u * (FUNCTIONS[fn](shifted) - initial))
+        stein_draws = c * tau ** 2 * d1 * FIRST_DERIVATIVES[fn](shifted)
+        measured, stein = taylor.mean(), stein_draws.mean()
+        assert measured == pytest.approx(stein, abs=bands.mean(taylor - stein_draws)), rho
+        bound = c * moment * (tau ** 2 - float(cc.TAYLOR_OR_SUP[fn]) * math.sqrt(2 / math.pi) * c * tau ** 3)
+        assert bound <= measured * (1 + 0.01) + 2e-4, rho
 
 
 @pytest.mark.parametrize("fn", ["silu", "gelu"])
-@pytest.mark.parametrize("eta", [0.01, 0.1, 0.25])
-def test_adam_taylor_readout_bound_formula(fn, eta):
+def test_adam_taylor_readout_bound_formula(fn):
     """Adam: -E[u G] >= eta (k E|u| (E F'(s)^2 / sup |F'| - S2 k eta / 2) - eps) for G = F(s - k eta psi(g)) - F(s), g = k F'(s) u
     (k = 1), s ~ N(0, v), u ~ N(0, tau^2) independent."""
     v, tau, eps = 1.3, 0.8, 1e-8
@@ -627,11 +636,14 @@ def test_adam_taylor_readout_bound_formula(fn, eta):
     s, u = _gauss(n, 13, v ** 0.5).numpy(), _gauss(n, 14, tau).numpy()
     d1 = FIRST_DERIVATIVES[fn](s)
     g = d1 * u
-    step = eta * g / (np.abs(g) + eps)
-    measured = -(u * (FUNCTIONS[fn](s - step) - FUNCTIONS[fn](s))).mean()
-    bound = eta * (np.abs(u).mean() * ((d1 ** 2).mean() / float(cc.SUP_DERIVATIVE[fn])
-                                       - float(cc.TAYLOR_OR_SUP[fn]) * eta / 2) - eps)
-    assert 0 < bound <= measured * (1 + 0.01)
+    initial = FUNCTIONS[fn](s)
+    mean_abs_u, moment = np.abs(u).mean(), (d1 ** 2).mean()
+    for eta in (0.01, 0.1, 0.25):
+        step = eta * g / (np.abs(g) + eps)
+        measured = -(u * (FUNCTIONS[fn](s - step) - initial)).mean()
+        bound = eta * (mean_abs_u * (moment / float(cc.SUP_DERIVATIVE[fn])
+                                    - float(cc.TAYLOR_OR_SUP[fn]) * eta / 2) - eps)
+        assert 0 < bound <= measured * (1 + 0.01), eta
 
 
 def test_unembed_readout_coefficient_through_the_final_norm_gain():

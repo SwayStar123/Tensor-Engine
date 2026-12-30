@@ -32,9 +32,9 @@ theorem cross_moment {A : ι → Ω → ℝ} {x y : ι} (h : Negates μ A x) (hn
 
 variable {s : Finset ι} {A : ι → Ω → ℝ}
 
-/-- Terms of which, for each pair, one flips alone: the sum's second moment is the sum of the terms' (each in `L²`). -/
-theorem sum_second_moment (hL : ∀ x ∈ s, MemLp (A x) 2 μ)
-    (hpair : ∀ x ∈ s, ∀ y ∈ s, x ≠ y → Negates μ A x ∨ Negates μ A y) :
+/-- Terms with pairwise vanishing cross moments: the sum's second moment is the sum of the terms' (each in `L²`). -/
+theorem sum_second_moment_of_cross (hL : ∀ x ∈ s, MemLp (A x) 2 μ)
+    (hcross : ∀ x ∈ s, ∀ y ∈ s, y ≠ x → ∫ ω, A x ω * A y ω ∂μ = 0) :
     ∫ ω, (∑ x ∈ s, A x ω) ^ 2 ∂μ = ∑ x ∈ s, ∫ ω, A x ω ^ 2 ∂μ := by
   have hint : ∀ x ∈ s, ∀ y ∈ s, Integrable (fun ω => A x ω * A y ω) μ := fun x hx y hy =>
     (hL x hx).integrable_mul (hL y hy)
@@ -45,13 +45,19 @@ theorem sum_second_moment (hL : ∀ x ∈ s, MemLp (A x) 2 μ)
   refine Finset.sum_congr rfl fun x hx => ?_
   rw [integral_finsetSum _ fun y hy => hint x hx y hy, Finset.sum_eq_single x]
   · simp only [sq]
-  · intro y hy hne
+  · exact fun y hy hne => hcross x hx y hy hne
+  · intro hx'
+    exact absurd hx hx'
+
+/-- Terms of which, for each pair, one flips alone: the sum's second moment is the sum of the terms' (each in `L²`). -/
+theorem sum_second_moment (hL : ∀ x ∈ s, MemLp (A x) 2 μ)
+    (hpair : ∀ x ∈ s, ∀ y ∈ s, x ≠ y → Negates μ A x ∨ Negates μ A y) :
+    ∫ ω, (∑ x ∈ s, A x ω) ^ 2 ∂μ = ∑ x ∈ s, ∫ ω, A x ω ^ 2 ∂μ :=
+  sum_second_moment_of_cross hL fun x hx y hy hne => by
     rcases hpair x hx y hy (Ne.symm hne) with h | h
     · exact cross_moment h hne
     · rw [show (fun ω => A x ω * A y ω) = fun ω => A y ω * A x ω from funext fun ω => mul_comm _ _]
       exact cross_moment h (Ne.symm hne)
-  · intro hx'
-    exact absurd hx hx'
 
 /-- Blocks that each flip alone are orthogonal. -/
 theorem blocks_orthogonal (hL : ∀ x ∈ s, MemLp (A x) 2 μ) (hall : ∀ x ∈ s, Negates μ A x) :
@@ -73,6 +79,14 @@ theorem block_second_moment {T : ι → Ω → ℝ} (hL : ∀ j ∈ s, MemLp (T 
         integral_mono hlhs (hsum.const_mul _) fun ω => sq_sum_le_card_mul_sum_sq
     _ = s.card * ∑ j ∈ s, ∫ ω, T j ω ^ 2 ∂μ := by
         rw [integral_const_mul, integral_finsetSum _ hsq]
+
+/-- An average's upper side whatever its values (`Core/Overlap.lean`'s `averages`): weights `p` nonnegative summing to
+    one, so each coordinate of `sum_j p_j v_j` squares to at most `sum_j p_j v_j^2`, at most the largest `v_j^2`
+    (Jensen). -/
+theorem convex_upper {m : ℕ} (p v : Fin m → ℝ) (hp : ∀ i, 0 ≤ p i) (hs : ∑ i, p i = 1) :
+    (∑ i, p i * v i) ^ 2 ≤ ∑ i, p i * v i ^ 2 := by
+  simpa [smul_eq_mul] using
+    (even_two.convexOn_pow).map_sum_le (t := Finset.univ) (fun i _ => hp i) hs (fun i _ => Set.mem_univ (v i))
 
 /-- An average's second moment over a lookup-built input (`Core/Overlap.lean`'s `averages`): the weights `p` are
     nonnegative and sum to one over `m` positions, the Gram is a convex combination `sum_k s_k B_k` of equality

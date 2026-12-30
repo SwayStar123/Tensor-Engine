@@ -9,7 +9,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Schedules.lean`; 
 from __future__ import annotations
 
 from .core import Bounds, Claim, F, PROBABILITY, claim_exports
-from ..assumptions import (AT_LEAST_ONE_STEP, BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, DECAY_EQUILIBRIUM, FILTERED_RMS,
+from ..assumptions import (AT_LEAST_ONE_STEP, BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, DECAY_EQUILIBRIUM,
+                           DECAY_STEP_STATIONARITY, FILTERED_RMS,
                           PER_SAMPLE_NOISE, STEP_DIFFUSION_RESPONSE)
 
 AREA = "Schedules"
@@ -233,7 +234,7 @@ SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
 (∀ (A γ b s v r : ℝ),
   2 * (A + γ - ({k_filtered_noise} * b + {k_filtered_averaging} * v + γ) + r) -
     ({c0_readout} * r + {c0_dominant} * b + {c0_step_noise} * s + {c0_averaging} * v) = 2 * (A - s)) ∧
-∀ (φ : ℝ → ℝ → ℝ) (p a b : ℝ), (∀ t, 0 < t → φ (t * a) (t * b) = t ^ p * φ a b) →
+∀ (φ : ℝ → ℝ → ℝ) (p a b : ℝ) (hp_centred_fixed_memory_response_law : ∀ t, 0 < t → φ (t * a) (t * b) = t ^ p * φ a b),
   HasDerivAt (fun x => φ ((1 + x) * a) ((1 + x) * b)) (p * φ a b) 0
 """,
     lean_scaling="""
@@ -491,7 +492,7 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
     lean_scaling="""
 ∀ (N q l : ℝ), 0 < N → (N ^ q) ^ 2 / N ^ l = N ^ ({c0_ratio} * q + {c0_lr} * l)
 """,
-    rests=(DECAY_EQUILIBRIUM,),
+    rests=(DECAY_STEP_STATIONARITY, DECAY_EQUILIBRIUM),
 )
 
 CLAIMS: tuple[Claim, ...] = (

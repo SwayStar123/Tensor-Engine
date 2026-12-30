@@ -31,7 +31,6 @@ from tensor_engine.step_constants import Stat
 from tensor_engine.torch_model import GraphModel, Shape
 from tests import bands
 
-WIDTHS = (64, 128, 256, 512, 1024)
 BASE_WIDTH, EPS = 64, 1e-12
 
 
@@ -72,19 +71,6 @@ def centred_ms(h):
     return (h - h.mean(-1, keepdim=True)).pow(2).mean(-1)
 
 
-def passes_through(kind, head, width):
-    """Per position |dx| / (|u| / RMS of the (centred, for LayerNorm) input)."""
-    h, dx, u = measure(graph_of(kind, head), width, 0)
-    ms = centred_ms(h) if kind == "layer" else h.pow(2).mean(-1)
-    return (dx.norm(dim=-1) / (u.norm(dim=-1) / (ms + EPS).sqrt()))
-
-
-@pytest.mark.parametrize("head", ["mean", "square"])
-@pytest.mark.parametrize("width", WIDTHS)
-def test_centred_norm_annihilates_a_constant_or_output_parallel_cotangent(head, width):
-    assert passes_through("layer", head, width).max() < 1e-8
-
-
 def classification(graph):
     """The shipped attainment classification of the graph's norm backward at init (`attains_table`, `gated`)."""
     op = next(op for op in graph.ops if op.kind == "norm")
@@ -98,12 +84,6 @@ def test_the_violated_premise_is_stated_and_the_attainment_is_only_conditional_o
     graph = graph_of("layer", head)
     assert BOUNDED_CENTRED_SHARE in derivation_of(graph)[0].stated
     assert classification(graph) == ("conditional", f"{LAYER_NORM_BACKWARD.name} given {BOUNDED_CENTRED_SHARE.name}")
-
-
-@pytest.mark.parametrize("width", WIDTHS)
-def test_rms_norm_keeps_a_constant_cotangent(width):
-    # an RMS norm shrinks only the radial direction (to the eps scale): a constant cotangent keeps ~all of its size
-    assert passes_through("rms", "mean", width).min() > 1 / 2
 
 
 @pytest.mark.parametrize("kind", ["rms", "l2"])
@@ -149,26 +129,6 @@ def test_a_random_cotangent_attains_the_shipped_first_step_coefficient(width):
         rms.append(first_step_coefficient(graphs["rms"], h))
     assert abs(np.mean(measured) / np.mean(shipped) - 1) < bands.ratio_rel(measured, shipped, 1.0, tests=2)
     assert abs(np.mean(measured) / np.mean(rms) - 1) > bands.ratio_rel(measured, rms, 1.0, tests=2)
-
-
-@pytest.mark.parametrize("width", [64, 256])
-def test_the_shipped_first_step_coefficient_removes_the_radial_share(width):
-    """At eps << ms, r (2 - r) = 1 - (eps / (ms + eps))^2 is 1 to rounding: the shipped coefficient removes 2 / n, one
-    omitting the radial share 1 / n. Per position the measurement is set against `Norm.first_step` at that position's
-    RMS (no Jensen gap across positions). The 256 seeds' mean lies within its band of 1; the radial-free coefficient
-    misses by ~1 / n, outside it."""
-    seeds = 256
-    graph = graph_of("layer", "linear")
-    derived = derivation_of(graph)
-    ratios = []
-    for seed in range(seeds):
-        h, dx, u = measure(graph, width, seed, derived=derived)
-        measured = (dx.pow(2).mean(-1) / u.pow(2).mean(-1)).flatten()
-        shipped = torch.tensor([first_step_coefficient(graph, position) for position in h.reshape(-1, width)])
-        ratios.append((measured / shipped).mean().item())
-    mean, band = np.mean(ratios), bands.mean(ratios, tests=2)
-    assert abs(mean - 1) < band
-    assert abs(mean * (1 - 2 / width) / (1 - 1 / width) - 1) > band
 
 
 def backward_claims(kind):

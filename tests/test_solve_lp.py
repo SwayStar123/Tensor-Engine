@@ -6,6 +6,7 @@ import threading
 import traceback
 from contextlib import contextmanager
 from copy import deepcopy
+from dataclasses import fields, replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -34,6 +35,13 @@ from tests.test_stream_fixed_point import CAPPED, capped_stream
 
 F = Fraction
 A, B, C = Var("mu", "a"), Var("mu", "b"), Var("mu", "c")
+
+
+def _results(d) -> dict:
+    """``d``'s compared fields, each parameter by name and no graph: a derive steps its own copy of the graph
+    (`solve.unstepped_graph`)."""
+    return {**{f.name: getattr(d, f.name) for f in fields(d) if f.compare}, "graph": None,
+            "params": {name: replace(r, param=name) for name, r in d.params.items()}}
 
 
 def _rows(rows):
@@ -137,7 +145,8 @@ def test_derive_memo_is_exact_and_per_call(monkeypatch):
     calls.clear()
     without_memo = derive_for(graph, ADAM)
     assert memo_calls < len(calls)
-    assert with_memo.params == without_memo.params and with_memo.factors == without_memo.factors
+    assert _results(with_memo)["params"] == _results(without_memo)["params"]
+    assert with_memo.factors == without_memo.factors
     assert (with_memo.forward, with_memo.delta, with_memo.grad) == (without_memo.forward, without_memo.delta,
                                                                     without_memo.grad)
     assert with_memo.coupled == without_memo.coupled
@@ -149,7 +158,7 @@ def test_memo_does_not_leak_between_derive_calls_or_failures():
     """A second `derive` of the same graph is a fresh memo; a failing `derive` resets it too."""
     graph = mlp()
     first, second = derive(graph), derive(graph)
-    assert first is not second and first.params == second.params
+    assert first is not second and _results(first)["params"] == _results(second)["params"]
     assert solve._solve_memo.get() is None
     with pytest.raises(solve.DerivationError):
         derive(Graph())                   # no loss
@@ -205,7 +214,7 @@ def test_solver_memory_optimizations_preserve_results_and_search_charges(monkeyp
     monkeypatch.setattr(solve, "_built", build_without_row_keys)
     reference, reference_steps = derive_with_search_charge()
 
-    assert optimized == reference
+    assert _results(optimized) == _results(reference)
     assert optimized.certificates and optimized.certificates == reference.certificates
     assert optimized_steps == reference_steps
     if optimizer is ADAM:
@@ -432,7 +441,8 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     solve._couplings(graph, [], (), lambda w: (), [variable], [variable], ["width", "depth"],
                      {variable: {}}, lambda w, hold=False: {}, lambda values, w: object(),
                      lambda: (object(),), lambda d, w: ("non_lazy",), unmet=unmet,
-                     conflicts=conflicts, describe=lambda error, w: solve._conflict(error, ""))
+                     conflicts=conflicts, describe=lambda error, w, pinned, point, candidate: (
+                         solve._conflict(error, "") if infeasible else solve._still_violates(error)))
     ray = "depth=1, width=1"
     if infeasible:     # stability proves the desiderata infeasible on the ray: a conflict, not a kept fallback
         assert unmet == {} and set(conflicts) == {ray}
@@ -560,6 +570,97 @@ def test_solve_composes_certified_and_budget_sampled_components(monkeypatch):
     assert "(c, d): sampled-on-budget: budget exhausted after 0 work units" in derivation.coupled[str(variable)].reason
 
 
+def test_joint_witness_shortages_do_not_survive_rejection_of_the_whole_vector(monkeypatch):
+    from tensor_engine.errors import ScaleTooComplex
+    g = Graph(positions=Mono.of(positions=1))
+    n = g.dim("n", width=1)
+    x = g.act(g.linear(g.input("x", g.dim("in")), n, "W_in"), "relu")
+    y = g.act(g.linear(x, n, "W_h"), "silu", "smooth")
+    g.loss(g.linear(g.act(y, "tanh", "read"), g.dim("out"), "out"), CROSS_ENTROPY)
+
+    def derive():
+        return derive_for(g, ADAM, Assumptions(desiderata=("nondegenerate",)), init={"W_h": Mono.of(width=-1)})
+
+    coupled = derive()
+    assert coupled.coupled and coupled.open_rays == {"width=1", "positions=1, width=1"}
+    evaluate = solve._evaluated
+
+    def capped(graph, scales, *args, **kwargs):
+        if any(isinstance(s.mu, Envelope) for s in scales.values()):
+            raise ScaleTooComplex("probe limit")
+        return evaluate(graph, scales, *args, **kwargs)
+
+    # A boundary sample is labelled like an axis, but its diagnostic still belongs to the joint trial.
+    couplings = solve._couplings
+    boundary = solve.ray_label({"positions": F(1), "width": F(0)})
+    assert boundary == "positions=1"
+
+    def sampled(*args, **kwargs):
+        result = couplings(*args, **kwargs)
+        kwargs["opened"].add(boundary)
+        return result
+
+    monkeypatch.setattr(solve, "_couplings", sampled)
+    monkeypatch.setattr(solve, "_evaluated", capped)
+    kept = derive()
+    assert not kept.coupled and kept.open_rays == {"width=1"}
+    assert kept.trained("smooth").at({"positions": 1, "width": 1}) == F(-1, 2)
+    assert any(r.op == "read" for r in kept.degenerate())
+
+
+@pytest.mark.parametrize("outcome", [None, "failed exact check", solve.DesiderataConflict("conflict", None)])
+def test_a_floated_trials_diagnostics_are_discarded_with_its_component(monkeypatch, outcome):
+    """On the diagonal the floated init is -1 and misses the witness. Without an atlas this trial is
+    discarded; the retry at the held product -2 meets the witness."""
+    graph = Graph()
+    graph.params["weight"] = Param("weight", ())
+    sigma = Var("sigma", "weight")
+    rows = [(Affine(Mono.of(**{axis: 1}), ((sigma, F(1)),)), "init bound") for axis in ("a", "b")]
+    wanted = witnessed("non_lazy", (Affine.var(sigma),), "sigma <= 0")
+    seen, opened, conflicts, unmet, described = set(), set(), {}, {}, []
+
+    def pins(w, hold=False):
+        return {sigma: -sum(w.values())} if hold else {}
+
+    def evaluated(solution, weights):
+        value = solution[sigma]["t"]
+        seen.add(value)
+        return SimpleNamespace(value=value, params={})
+
+    def describe(error, w, held, point, candidate):
+        described.append((point.value, candidate.value))
+        return outcome
+
+    monkeypatch.setattr(solve, "PARAMETRIC_REGION_BUDGET", 0)
+    _, _, notes, _, _ = solve._couplings(
+        graph, rows, (), lambda w: (), [sigma], [sigma], ["a", "b"], {sigma: {"a": F(-1), "b": F(-1)}},
+        pins, evaluated, lambda: (wanted,), lambda d, w: ("non_lazy",) if d.value == -1 else (),
+        conflicts=conflicts, unmet=unmet, describe=describe, opened=opened)
+    assert described == [(-1, -1)] and seen == {-1, -2} and any(note.kind is Checked.HELD for note in notes)
+    assert not opened and not conflicts and not unmet
+
+
+@pytest.mark.parametrize("outcome", [None, "failed exact check", solve.DesiderataConflict("conflict", None)])
+def test_a_rejected_composition_keeps_no_diagnostics_of_its_trials(outcome):
+    """The pairwise caps compose to -max(a,b)-max(c,d); a further cap at -3/5 of the sum
+    breaks that fit on the diagonal, so mu reverts to -a-b-c-d."""
+    v = Var("mu", "W")
+    rows = [(Affine(Mono.of(**{i: 1, j: 1}), ((v, F(1)),)), "pair") for i in "ab" for j in "cd"]
+    rows.append((Affine(Mono.of(**dict.fromkeys("abcd", F(3, 5))), ((v, F(1)),)), "extra"))
+    wanted = witnessed("non_lazy", (-Affine.var(v),), "mu >= 0")
+    opened, conflicts, unmet, trials = set(), {}, {}, []
+    def describe(error, w, pinned, point, candidate):
+        trials.append(w)
+        return outcome
+    maps, _, notes, _, _ = solve._couplings(
+        Graph(), rows, (), lambda w: (), [v], [v], list("abcd"), {v: dict.fromkeys("abcd", F(-1))},
+        lambda *_: {}, lambda p, w: SimpleNamespace(params={}, rates=w), lambda: (wanted,),
+        lambda d, w: ("non_lazy",) if len(d.rates) == 4 else (), describe=describe,
+        opened=opened, conflicts=conflicts, unmet=unmet)
+    assert trials and not maps and any(note.kind is Checked.KEPT for note in notes)
+    assert not opened and not conflicts and not unmet
+
+
 @pytest.mark.parametrize("bounds, adopted", [((Mono.of(a=3), Mono.of(b=3)), False), ((Mono.of(a=1, b=1),), True)])
 def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypatch, bounds, adopted):
     """mu <= -a, mu <= -b, desideratum mu <= -bound for some bound: the order violates it on the joint rays. Enforced
@@ -589,7 +690,7 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
         return solve.Derivation(g, assumptions, {"weight": SimpleNamespace(mu=scales["weight"].mu, grad=Mono())},
                                 {}, {}, {}, {})
 
-    def violates(d, assumptions, weights):
+    def violates(d, assumptions, weights, seek_witness=False):
         rates = getattr(d.graph, "rates", weights)
         value = d.params["weight"].mu.get(next(iter(weights)))
         return ("non_lazy",) if all(value > -bound.at(rates) for bound in bounds) else ()
@@ -608,6 +709,26 @@ def test_a_joint_ray_binds_only_where_its_enforced_solution_is_returned(monkeypa
     for label in d.enforced.get("non_lazy", ()):
         rates = {axis: F(rate) for axis, rate in (item.split("=") for item in label.split(", "))}
         assert d.params["weight"].mu.at(rates) == max(-bound.at(rates) for bound in bounds) < -max(rates.values())
+
+
+def test_a_joint_only_witness_gap_keeps_the_stable_order_point():
+    """mu <= 0. The sufficient row mu <= -min(a,b) has a feasible, strictly
+    smaller optimum only on the joint ray. The full term is unit at mu = 0."""
+    from dataclasses import replace
+    v = Var("mu", "W")
+    rows = [(Affine.var(v), "stability")]
+    witnesses = tuple(Affine.var(v) + Mono.of(**{axis: 1}) for axis in ("a", "b"))
+    row = replace(witnessed("non_lazy", witnesses, "partial"), possible=(Affine.var(v),))
+    diagonal = {"a": F(1), "b": F(1)}
+    assert solve._solve_axis(rows, [v], [v], diagonal, {}, (row,))[v] == -1
+    assert solve._solve_axis(rows, [v], [v], diagonal, {}, (row.necessary(),))[v] == 0
+    opened, bound = set(), []
+    maps, _, _, _, _ = solve._couplings(
+        Graph(), rows, (), lambda w: (), [v], [v], list(diagonal), {v: dict.fromkeys(diagonal, F(0))},
+        lambda *_: {}, lambda p, w: SimpleNamespace(params={}, mu=p[v]["t"], limit=-min(w.values())),
+        lambda: (row,), lambda d, w: ("non_lazy",) if d.mu > d.limit else (),
+        needs_enforcement=lambda d, w: d.mu > 0, opened=opened, bound=bound)
+    assert not maps and not bound and opened == {"a=1, b=1"}
 
 
 def test_coupled_piece_slopes_remain_exact_above_denominator_64(monkeypatch):
@@ -877,20 +998,23 @@ def test_conflict_rows_are_minimal():
         solve._solve_axis(rows, [A, B], [B], "width", {})
 
 
-@pytest.mark.parametrize("cases", [False, True])
-def test_conflict_is_the_reverse_order_deletion_filter(cases):
+@pytest.fixture(scope="module", params=[False, True])
+def clean_conflicts(request):
+    """The steered witnesses exercise the first 20 systems of the same seeded sequence."""
+    return [(system, _conflict(*system)) for system in _random_infeasible_systems(80, request.param)]
+
+
+def test_conflict_is_the_reverse_order_deletion_filter(clean_conflicts):
     """On random infeasible systems (some with pins; with ``cases``, some elements are case splits) the named elements
     and pins are exactly the plain reverse deletion filter's."""
-    for elements, n, pins in _random_infeasible_systems(80, cases):
-        assert _conflict(elements, n, pins) == _deletion_filter(elements, n, pins), (elements, pins)
+    for system, conflict in clean_conflicts:
+        assert conflict == _deletion_filter(*system), system
 
 
-@pytest.mark.parametrize("cases", [False, True])
-def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch, cases):
+def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch, clean_conflicts):
     """Witnesses steered by random objectives, and case splits chosen at random vertices (as another HiGHS build may
     return), differ, yet the named elements and pins do not."""
-    systems = list(_random_infeasible_systems(20, cases))
-    expected = [_conflict(*system) for system in systems]
+    systems = clean_conflicts[:20]
     searches = [set() for _ in systems]
     real = solve.Polyhedron
     for seed in range(5):
@@ -909,9 +1033,9 @@ def test_conflict_does_not_depend_on_the_solver_witness(monkeypatch, cases):
 
         monkeypatch.setattr(solve, "farkas_support", steered)
         monkeypatch.setattr(solve, "Polyhedron", Vertex)
-        for k, system in enumerate(systems):
+        for k, (system, expected) in enumerate(systems):
             seen.clear()
-            assert _conflict(*system) == expected[k]
+            assert _conflict(*system) == expected
             searches[k].add(tuple(seen))
     assert sum(len(supports) > 1 for supports in searches) >= 5
 

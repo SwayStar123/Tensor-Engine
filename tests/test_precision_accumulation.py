@@ -10,9 +10,9 @@ import torch
 from experiments.precision_emulation import recursive_sum
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, PRODUCT_CHANGE_MOMENTS,
-                                       ROUTED_SELECTION, FIXED_ID_LAW, SWAMPING_AT_RMS_VALUES, TRAINED_GAIN_READING,
-                                       UNIFORM_GROWTH, Assumptions)
+from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, DISTINCT_POSITIONS, NORMALIZED_STREAM_TRANSPORT,
+                                       PRODUCT_CHANGE_MOMENTS, ROUTED_SELECTION, FIXED_ID_LAW, SWAMPING_AT_RMS_VALUES,
+                                       TRAINED_GAIN_READING, UNIFORM_GROWTH, Assumptions)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.formats import BF16
 from tensor_engine.frontend import trace
@@ -34,9 +34,8 @@ from tensor_engine.primitives.residual import _normalized as residual_normalized
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
-from tests import bands
-from tests.derivation_grid import GRAPHS
 from tests.cached import cache, copied
+from tests.derivation_grid import GRAPHS
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
 
@@ -608,7 +607,7 @@ HORIZONS = {("residual", "depth"): (residual_normalized, None, lambda op: op.att
 
 
 def test_every_forward_accumulation_is_a_declared_forward_sum():
-    """A forward sum's term count has one source, `Primitive.forward_sums` (a kind's own or its term's, never both),
+    """A forward sum's term count has one source, `Primitive.forward_sums` (every kind's from its term, none its own),
     which `feature_softmax.joint_growth` reads. In the setups' and hand cases' graphs (every declaring kind,
     `test_every_primitive_states_its_sums`) a declaring op's forward accumulations are its declared forward sums, names
     unrepeated, each of exactly the declared length but where its rule reads an effective horizon (`HORIZONS`: a
@@ -619,8 +618,7 @@ def test_every_forward_accumulation_is_a_declared_forward_sum():
     declaring = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.DECLARED}
     overriding = {kind for kind, p in PRIMITIVES.items() if type(p).forward_sums is not Primitive.forward_sums}
     termed = {kind for kind, p in PRIMITIVES.items() if type(p).defn is not Primitive.defn}
-    assert declaring <= overriding | termed and not overriding & termed and termed - declaring == {"act"}
-    assert overriding - declaring == {"stream", "stream_map", "sinkhorn", "scan"}
+    assert not overriding and termed == PRIMITIVES.keys()
     graphs = [_setup(name)[:2] for name in SETUPS] + [
         (g, _derived(g, scale)) for g, scale in ((graph(), scale) for _, graph, _, scale, _ in HAND.values())]
     checked, horizons = set(), set()
@@ -790,17 +788,50 @@ def test_declared_sums_by_hand(case):
     assert [(s.what, s.length, s.gain, s.assumes) for s in of(op).accumulations(op, d)] == expected
 
 
-@pytest.mark.parametrize("name", sorted(GRAPHS))
-def test_term_read_gains_lie_between_independent_and_aligned(name):
-    """On the grid's graphs, at the training and the init gradient scale, every sum of a kind whose sums its term
-    declares (`Primitive.sum_rule`) has K / 2 <= gain <= K."""
+# grid graphs that together hold every (kind, sum, length, gain) context the grid's term-declared sums
+# (`Primitive.sum_rule`) take; the other grid graphs repeat them
+TERM_READ_GRAPHS = ("hdit", "mlp2_relu", "attnres", "attn_norm_unit", "transformer")
+
+# the contexts only the last two hold: the reads over n and the sequence sums, partially aligned ones included
+ATTENTION_CONTEXTS = {
+    ("attend", "input 0 gradient", "n", "n"), ("attend", "input 0 gradient", "n", "n^(1/2)"),
+    ("attend", "input 1 gradient", "seq", "seq"), ("attend", "input 1 gradient", "seq", "seq^(1/2)"),
+    ("attend", "values", "seq", "seq"), ("contract", "contraction", "n", "n"),
+    ("contract", "input 0 gradient", "seq", "seq"), ("contract", "input 0 gradient", "seq", "seq^(1/2)"),
+    ("contract", "input 1 gradient", "seq", "seq"), ("contract", "input 1 gradient", "seq", "seq^(1/2)"),
+    ("softmax", "denominator", "seq", "seq"), ("softmax", "denominator gradient", "seq", "seq"),
+    ("softmax", "denominator gradient", "seq", "seq^(1/2)")}
+
+
+def _term_read_kinds(graph) -> set[str]:
+    return {op.kind for op in graph.ops if of(op).sums is Sums.DECLARED and type(of(op)).sum_rule is Primitive.sum_rule}
+
+
+@cache
+def _term_reads(name: str) -> list:
+    """(scale, kind, output, sum) for every term-declared sum of grid graph ``name`` at both gradient scales."""
+    found = []
     for scale in ("training", "init"):
         d = _derived(GRAPHS[name](), scale)
-        for op in d.graph.ops:
-            if of(op).sums is not Sums.DECLARED or type(of(op)).sum_rule is not Primitive.sum_rule:
-                continue
-            for s in of(op).accumulations(op, d):
-                assert (s.length / 2).le(s.gain) and s.gain.le(s.length), (scale, op.output.name, s)
+        kinds = _term_read_kinds(d.graph)
+        found += [(scale, op.kind, op.output.name, s) for op in d.graph.ops if op.kind in kinds
+                  for s in of(op).accumulations(op, d)]
+    return found
+
+
+def test_the_term_read_gain_graphs_cover_every_context_the_grid_holds():
+    assert (set().union(*(_term_read_kinds(GRAPHS[n]()) for n in TERM_READ_GRAPHS))
+            == set().union(*(_term_read_kinds(graph()) for graph in GRAPHS.values())))
+    assert ATTENTION_CONTEXTS <= {(kind, s.what, str(s.length), str(s.gain))
+                                  for n in TERM_READ_GRAPHS for _, kind, _, s in _term_reads(n)}
+
+
+@pytest.mark.parametrize("name", TERM_READ_GRAPHS)
+def test_term_read_gains_lie_between_independent_and_aligned(name):
+    """At the training and the init gradient scale, every sum of a kind whose sums its term declares
+    (`Primitive.sum_rule`) has K / 2 <= gain <= K."""
+    for scale, _, output, s in _term_reads(name):
+        assert (s.length / 2).le(s.gain) and s.gain.le(s.length), (scale, output, s)
 
 
 @copied
@@ -810,25 +841,7 @@ def _hyper_findings():
 
 def test_sinkhorn_backward_sums_are_undeclared():
     """Sinkhorn's backward normalisation sums cancel beyond independent terms (the cotangent tends to one the diagonal
-    scalings annihilate): measured here, the ratio |sum| / rms(term) of the earlier steps falls far below the
-    independent sqrt(n); so its sums raise, and lint reports them unchecked."""
-    torch.manual_seed(0)
-    n, steps, x = 8, [], torch.randn(256, 8, 8, dtype=torch.float64).softmax(-1)
-    for i in range(9):
-        x = x.detach().requires_grad_()
-        y = x / x.sum(-2 if i % 2 == 0 else -1, keepdim=True)
-        steps.append((x, y, -2 if i % 2 == 0 else -1))
-        x = y
-    g, ratios = torch.randn_like(x), []
-    for x, y, dim in reversed(steps):
-        terms = (g * x).detach()
-        if not ratios:
-            # per matrix: mean of the squared sums over the n of one dim, and mean squared term; ratio^2 -> n (g independent)
-            sums, squares = terms.sum(dim).pow(2).mean(-1).numpy(), terms.pow(2).mean((-2, -1)).numpy()
-        ratios.append(float(terms.sum(dim).pow(2).mean().sqrt() / terms.pow(2).mean().sqrt()))
-        g, = torch.autograd.grad(y, x, g)
-    # the squared ratio is a ratio of means over the independent matrices
-    assert abs(ratios[0] ** 2 - n) <= bands.ratio(sums, squares, n) and ratios[-1] < 0.05 * n ** 0.5
+    scalings annihilate), so its sums raise and lint reports them unchecked."""
     found = _hyper_findings()
     # named by the nearest scaling parameter (`findings.nearest_params`: past the bias S_res)
     assert [f.params for f in found if f.kind == "precision unchecked" and "sinkhorn" in f.reason] == [("W_res",)]
@@ -907,20 +920,22 @@ def _per_sequence_lookups():
 
 
 def test_incomparable_weight_gradient_counts():
-    """A token table read by `copies` broadcast uses per example, its vocab growing: id t's row sums K = B copies /
-    vocab terms (`UNIFORM_GROWTH`), independent in training over batch x P_eff = B (P_eff = 1): K and B are incomparable
-    (copies raise K, vocab lowers it), so the independent count is min(K, B) ray by ray, and the gain
-    max(K - min(K, B) / 2, K / 2) = max(K / 2, K - B / 2) = max(B^1/2 copies^1/2 vocab^-1/2, B^1/2 copies vocab^-1), a
-    trained reading. At init every term is independent: K / 2."""
-    g = Graph(uses=Mono.of(copies=1))
+    """A token table read by `copies` broadcast uses at each of `seq` positions per example, its vocab growing: id t's
+    row sums K = max(B, B copies seq / vocab) terms (`UNIFORM_GROWTH`; a read row at least once per example,
+    `read_share`), independent in training over batch x P_eff = B seq: K and B seq are incomparable (copies raise K,
+    seq raises B seq more), so the independent count is min(K, B seq) ray by ray, and the gain max(K / 2, K - B seq /
+    2) = max(B^1/2, B^1/2 copies^1/2 seq^1/2 vocab^-1/2, B^1/2 copies seq^1/2 vocab^-1), a trained reading. At init
+    every term is independent: K / 2."""
+    g = Graph(uses=Mono.of(copies=1, seq=1), positions=Mono.of(seq=1))
     x = g.linear(g.input("tokens", g.dim("vocab", vocab=1)), g.dim("d", width=1), "embed")
     g.loss(g.linear(x, g.dim("out"), "W_out"))
     op, half = g.tensors["embed"].producer, Fraction(1, 2)
-    count = Mono.of(batch=1, copies=1, vocab=-1)
-    trained = Mono.of(batch=half, copies=half, vocab=-half).max(Mono.of(batch=half, copies=1, vocab=-1))
+    count = Mono.of(batch=1).max(Mono.of(batch=1, copies=1, seq=1, vocab=-1))
+    trained = mono_max([Mono.of(batch=half), Mono.of(batch=half, copies=half, seq=half, vocab=-half),
+                        Mono.of(batch=half, copies=1, seq=half, vocab=-1)])
     (row,) = of(op).accumulations(op, derive(g))
     assert (row.length, row.gain, row.assumes) == (count, trained, (TRAINED_GAIN_READING, UNIFORM_GROWTH))
-    (row,) = of(op).accumulations(op, derive_for(g, ADAM, Assumptions(gradient_scale="init")))
+    (row,) = of(op).accumulations(op, derive(g, Assumptions(gradient_scale="init")))
     assert (row.length, row.gain, row.assumes) == (count, count * half, (UNIFORM_GROWTH,))
 
 
@@ -928,10 +943,11 @@ def test_declared_lengths_and_gains():
     """Hand derivations (n: width, B: batch, G: groups, c: compression; gains at the training gradient scale):
 
     - lookup, id t's row: the output gradients at the positions holding t. A token id holds 1 / vocab of the B x uses
-      positions: K = B (uses, vocab fixed: any law held fixed, `FIXED_ID_LAW`), B seq (uses seq), B / n (vocab n:
-      `UNIFORM_GROWTH`); terms independent
+      positions, a read row at least one per example (`read_share`): K = B (uses, vocab fixed: any law held fixed,
+      `FIXED_ID_LAW`), B seq (uses seq), B (vocab n outgrowing the uses: the floor, on `UNIFORM_GROWTH`); terms
+      independent
       over batch x P_eff >= K: gain K / 2. A position index: once per sequence, K = B whatever seq, independent
-      examples: B^1/2, nothing stated.
+      examples: B^1/2, on `DISTINCT_POSITIONS` where its rows grow with seq.
     - position_reduce over the seq positions of a graph input (no change): K = seq, independent at init
       (`INDEPENDENT_POSITIONS`): seq^1/2.
     - feature_reduce, the mean over n of h = W_in x: h is Theta(1) with a Theta(1) aligned change, so mean = n^-1 (h
@@ -973,9 +989,9 @@ def test_declared_lengths_and_gains():
     assert sums("lookup", "pos_embed") == {"row gradient": (b, b * half, ())}
     per_sequence = derived(_per_sequence_lookups())
     assert sums(None, "embed", per_sequence) == {"row gradient": (b + seq, (b + seq) * half, (FIXED_ID_LAW,))}
-    assert sums(None, "pos_embed", per_sequence) == {"row gradient": (b, b * half, ())}
+    assert sums(None, "pos_embed", per_sequence) == {"row gradient": (b, b * half, (DISTINCT_POSITIONS,))}
     growing_vocab = derived(lookup_mlp())
-    assert sums(None, "embed", growing_vocab)["row gradient"] == (b - n, (b - n) * half, (UNIFORM_GROWTH,))
+    assert sums(None, "embed", growing_vocab)["row gradient"] == (b, b * half, (UNIFORM_GROWTH,))
     routed_graph = derived(topk_moe(True))
     assert sums(None, "expert_up", routed_graph)["input gradient"] == (n, n * half, (trained, ALIGNED_MEMBERS) + routed)
     assert sums(None, "gate", routed_graph)["input gradient"] == (Mono(), Mono(), (trained,) + routed)

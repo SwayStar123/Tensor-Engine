@@ -11,6 +11,7 @@ from tensor_engine.frontend import multiplier
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.objectives import CROSS_ENTROPY
 from tests import references as ref
+from tests.cached import cache
 from .patching import patch_depth_coherence
 from .test_codegen import TOKENS as GPT_TOKENS, MarkerGPT
 
@@ -44,11 +45,16 @@ def check(d, alpha, completep, vector_eps):
             assert got == expected, f"{name}/{quantity}: engine {got}, expected {expected}"
 
 
+@cache
+def _imposed(alpha):
+    return derive(deep_transformer(branch_scale=Mono.of(depth=-alpha), biases=True), init_independent_of=("depth",))
+
+
 @pytest.mark.parametrize(("alpha", "reference_name"), [
     (Fraction(1, 2), "COMPLETE_D_P_REST_WD_ALPHA_HALF"), (Fraction(1), "COMPLETE_D_P_REST_WD_ALPHA_ONE")])
 def test_hidden_norm_weight_decay_against_complete_d_p_rest_row(alpha, reference_name):
     """The engine's decay keeps lr*weight_decay constant, the table's 'Rest' row has no depth factor."""
-    d = derive(deep_transformer(branch_scale=Mono.of(depth=-alpha), biases=True), init_independent_of=("depth",))
+    d = _imposed(alpha)
     rule = parameterize(d, ADAM)["ln_attn"]
     claimed = getattr(ref, reference_name)[("ln_attn", "weight_decay")]
     assert rule.weight_decay == -rule.lr
@@ -68,7 +74,7 @@ def test_free_branch_scale_derives_complete_p():
 
 def test_imposed_alpha_half_gives_depth_mup_and_lazy_blocks():
     """alpha = 1/2 is stable and matches Complete(d)P's alpha=1/2 rules, but every block is lazy (CompleteP D3)."""
-    d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), init_independent_of=("depth",))
+    d = _imposed(Fraction(1, 2))
     assert d.unresolved == []
     check(d, Fraction(1, 2), ref.COMPLETEP_ALPHA_HALF, "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF")
     lazy = d.lazy()
@@ -123,17 +129,27 @@ def test_prop_coherence_separates_alpha_one_from_alpha_half(monkeypatch):
     (claims.RESIDUAL_DEPTH_SUMS). At alpha = 1 both readings give the same rules (so the trained-network theorems need
     no orthogonality of the propagated changes); at alpha = 1/2 the coherent reading has no stable parameterization:
     Complete(d)P's alpha = 1/2 rests on a robust-propagation bound for the init-map channel."""
-    from tensor_engine import DerivationError
+    from tensor_engine import DerivationError, rules
 
-    def rules(alpha, prop):
-        patch_depth_coherence(monkeypatch, prop=prop)
-        d = derive(deep_transformer(branch_scale=Mono.of(depth=alpha), biases=True), init_independent_of=("depth",))
+    def coefficients(d):
         assert d.unresolved == []
         return {k: (r.lr, r.eps, r.init_std) for k, r in parameterize(d, ADAM).items()}
-    assert rules("-1", "aligned") == rules("-1", "independent")
-    rules("-1/2", "independent")
+
+    # For untied blocks the shipped prop policy is the independent control at both exponents.
+    def independent(alpha):
+        d = _imposed(alpha)
+        assert {rules.depth_coherence(rules.Channel.PROP, op, d.assumptions)
+                for op in d.graph.ops if op.kind == "residual"} == {"independent"}
+        return coefficients(d)
+
+    baseline = independent(Fraction(1))
+    independent(Fraction(1, 2))
+    patch_depth_coherence(monkeypatch, prop="aligned")
+    aligned = derive(deep_transformer(branch_scale=Mono.of(depth=-1), biases=True), init_independent_of=("depth",))
+    assert coefficients(aligned) == baseline
     with pytest.raises(DerivationError):
-        rules("-1/2", "aligned")
+        coefficients(derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True),
+                            init_independent_of=("depth",)))
 
 
 def test_depth_coherence_recorded_reference_table_consistency():

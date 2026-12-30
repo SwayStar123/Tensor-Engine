@@ -249,7 +249,7 @@ def test_a_vector_control_leaves_the_unused_matrix_transform_alone():
 @pytest.mark.parametrize("optimizer", [ADAM, MUON])
 def test_unknown_uses_need_no_count_without_a_lift(optimizer):
     """Adam's and Muon's readings are the same at rank one: an unknown count leaves nothing to refuse (ADAMUON's lift
-    is refused, `test_an_unknown_use_count_refuses_a_lift`)."""
+    is refused: `tests/plants/refusals_9.py`, "uses unknown")."""
     d = derive_for(dense_tanh_mlp(), optimizer)
     assert all(r.geometry.base_uses is None for r in d.params.values())
     assert rank_one_lifts(d, "width", optimizer) == {}
@@ -722,14 +722,6 @@ def test_only_gradient_contributing_applications_count_towards_rank(detached):
                                lambda dim: dim.base_size, first=True)
 
 
-def test_an_unknown_use_count_refuses_a_lift():
-    """Without the measured counts a first gradient's rank is not decided: a nonzero lift is refused, not assumed."""
-    d = derive_for(mlp(biases=False), ADAMUON)
-    assert d.params["W_h1"].geometry.base_uses is None
-    with pytest.raises(UnsupportedMeasurementError, match="uses per step at the measured counts are unknown"):
-        rank_one_lifts(d, "width", ADAMUON)
-
-
 def _tied_block(depths):
     """stream -> A -> W -> tanh -> B -> residual, W shared by every layer (`Graph.tie_depth`), at batch = sequence = 1
     with ``depths`` blocks recorded per stream."""
@@ -844,17 +836,15 @@ def test_a_tied_parameter_counts_every_layer_it_runs_in():
                                                                                      "depth": Fraction(1)})
 
 
-@pytest.mark.parametrize("layers, tokens, width", [(2, 32, 64), (2, 4, 64)],
-                         ids=["layers-meet-the-base-width", "layers-below-widths"])
-def test_a_tied_parameters_measured_change_matches_its_limit_rank(layers, tokens, width):
-    """Executed through `measure` (W trained alone, 1-4x the base width 64). L T = 64 meets it, L T = 8 is below it:
-    both read the fixed rank the layers' count makes in the limit (entry n^-1 along width), measured at or past its
-    crossover, and the measured change of W's output matches the engine's exponent. Negative control: W stepped with
+def test_a_tied_parameters_measured_change_matches_its_limit_rank():
+    """Executed through `measure` (W trained alone, 1-4x the base width 64). L T = 64 meets it: the engine reads the
+    fixed rank the layers' count makes in the limit (entry n^-1 along width), measured at or past its crossover, and the measured change of W's output matches the engine's exponent. Negative control: W stepped with
     the full-rank lr (entry n^-1/2: the lr n^1/2 smaller) moves that change's slope by -1/2, and the check fails."""
     from dataclasses import replace
     from tensor_engine.validate import compare, measure
 
-    g = _looped(layers, tokens, width)
+    layers, tokens = 2, 32
+    g = _looped(layers, tokens, 64)
     g.freeze("B", "head")
     d = derive_for(g, AUTO_MUON)
     r = d.params["W"]

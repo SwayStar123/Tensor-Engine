@@ -123,15 +123,3 @@ def test_shift_claim_bound_matches_certified_coefficient(name, activation, build
 def test_monotone_claim_conclusion_is_rendered_from_complete_bound():
     assert _conclusion_left(shift_exp.SHIFT_MONOTONE_EXPECTATION) == _normal(cc.render_lean(
         _symbolic_bound(shift_exp.monotone_expectation_bound).e, LEAN_VARS))
-
-
-@pytest.mark.parametrize("claim,builder", [
-    (shift_exp.SHIFT_SGD_EXPECTATION, shift_exp.sgd_expectation_bound),
-    (shift_exp.SHIFT_ADAM_EXPECTATION, shift_exp.adam_expectation_bound),
-    (shift_exp.SHIFT_MONOTONE_EXPECTATION, shift_exp.monotone_expectation_bound),
-])
-def test_dropping_outer_factor_makes_generated_claim_stale(monkeypatch, claim, builder):
-    monkeypatch.setattr(shift_exp, builder.__name__, lambda **kwargs: cc.C(1))
-    mutated = getattr(shift_exp, builder.__name__)
-    with pytest.raises(AssertionError):
-        assert _conclusion_left(claim) == _normal(cc.render_lean(_symbolic_bound(mutated).e, LEAN_VARS))

@@ -410,6 +410,11 @@ def unroll(t, transition):
     return build
 
 
+def prefix(t):
+    axis = next(i for i, lab in enumerate(t.labels) if lab.sort == term.POSITION)
+    return lambda g, name, factor, x: g.scan(x, name, "sum", axis)
+
+
 def step(fn):
     return lambda g, name, factor, x: g.step(x, fn, name)
 

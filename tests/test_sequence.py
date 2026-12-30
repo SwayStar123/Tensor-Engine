@@ -9,7 +9,7 @@ import torch
 
 from tensor_engine import ADAM, Assumptions, Graph, Mono, derive, derive_for, parameterize, validate
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.graph import AVERAGED, Count, Reduction, along_scale
+from tensor_engine.graph import AVERAGED, Count, Reduction
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
 from tensor_engine.provenance import across_overlaps, along_ray, core_overlaps
@@ -29,6 +29,12 @@ T = lambda p: Mono.of(seq=p)  # noqa: E731
 N = lambda p: Mono.of(width=p)  # noqa: E731
 
 
+@lru_cache(maxsize=None)
+def _token_read(assumptions, **options):
+    """Share the identical default and independent controls across the score-factor and width checks."""
+    return derive(attention_block(**options), assumptions)
+
+
 @pytest.mark.parametrize("score_factor", [1., 100.])
 def test_fixed_head_gaussian_overlap_explicitly_assumes_the_missing_moment_regime(score_factor):
     """The review's scalar-head counterexample must never be reported as an unconditional Gaussian theorem."""
@@ -45,7 +51,7 @@ def test_fixed_head_gaussian_overlap_explicitly_assumes_the_missing_moment_regim
     assert "head_dim > 32 s_0 eventually" in text and "lambda <= s_0" in text
     assert "not checked from exponents or base constants" in text
     assert "bounded-score theorem does not prove that case" in SCORE_REMAINDER.statement
-    independent = derive(attention_block(seq=N(1), vocab=N(3), own_values=True))
+    independent = _token_read(Assumptions(), seq=N(1), vocab=N(3), own_values=True)
     assert GAUSSIAN_SCORE_MOMENT_REGIME not in independent.stated
 
 
@@ -76,7 +82,7 @@ def test_attention_over_a_fixed_vocabulary_keeps_its_values_scale(beta):
     and the score-value covariance keeps sd(scores) = Theta(1) of the values' scale, decided (no issue).
     A raw-torch draw at vocab 8, causal rows, d = 32, 128, 512 measured rms(attn) / rms(v) 0.50, 0.48, 0.48 (the d^-1/2
     read: 0.18, 0.09, 0.04)."""
-    d = derive(attention_block(), Assumptions(value_independence=beta))
+    d = _token_read(Assumptions(value_independence=beta))
     assert across_overlaps(attention_block()) == (("attn", Mono()),)
     assert d.forward["scores"] == Mono() and d.forward["attn"] == d.forward["W_v"] and d.issues == []
 
@@ -337,7 +343,7 @@ def test_attention_over_one_token_input_falls_with_its_scores_where_seq_grows_wi
 
 
 def test_width_rules_do_not_depend_on_sequence_length():
-    rules = parameterize(derive(attention_block()), ADAM)
+    rules = parameterize(_token_read(Assumptions()), ADAM)
     for r in rules.values():
         assert r.lr.get("seq") == 0 and r.init_std.get("seq") == 0
 
@@ -434,7 +440,8 @@ def test_attention_over_beta_half_tokens_follows_the_derived_read():
 
 
 def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features: int = 0,
-                      coupled: bool = False, key_order: tuple | None = None, score_order: tuple | None = None) -> Graph:
+                      coupled: bool = False, key_order: tuple | None = None, score_order: tuple | None = None,
+                      mask: str = "causal", wrap=None) -> Graph:
     """q, k, v maps of one input of ``features`` width powers (0: fixed size), ``normed`` (``coupled``: its statistic
     summed over positions too; ``own_values``: v of an input of their own), scores contracted over a growing head dim at
     a derived multiplier, softmax over ``seq`` positions; ``key_order`` / ``score_order``: the keys' / the completed
@@ -454,7 +461,8 @@ def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features
     scores = g.contract(q, k, over=hd, name="scores", scale=None)
     if score_order is not None:
         scores = g.reshape(scores, scores.dims, "permuted_scores", order=score_order)
-    o = g.attend(g.softmax(scores, "probs"), v, "o")
+    weights = g.softmax(scores, "probs", mask=mask)
+    o = g.attend(weights if wrap is None else wrap(g, weights), v, "o")
     g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
@@ -511,6 +519,116 @@ def test_attention_whose_logits_shrink_reads_their_scale(beta, read):
         assert scores == N("-1/2")
         want = N(read) if own else mono_max([N(read), scores])
         assert d.forward["o"] - d.forward["W_v"] == want and d.issues == []
+
+
+def test_masked_head_premise_survives_an_identity_without_certifying_a_gram():
+    """Mask support blocks a Gram, not the score reading over growing heads at fixed head size."""
+    from tensor_engine.assumptions import HEAD_AVERAGED_SCORES
+    from tensor_engine.defn import memo
+    from tensor_engine.overlap import row_logits
+    from tensor_engine.provenance import scoped
+    from tensor_engine.primitives import of
+
+    g = Graph(seq=N(1))
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("hd")
+    x = g.norm(g.linear(g.input("x", g.dim("f"), encoding="dense"), d, "embed"), "norm")
+    q, k, v = (g.linear(x, (heads, hd), name) for name in "qkv")
+    scores = g.contract(q, k, over=hd, name="scores", scale=None)
+    masked = g.keymask(scores, "masked", "window", count=4)
+    p = g.softmax(masked, "p", mask="none")
+    for weights in (p, g.act(p, "identity", "wrap")):
+        op = g.attend(weights, v, f"out_{weights.name}").producer
+        assert HEAD_AVERAGED_SCORES in of(op).own_stated(op)
+        assert row_logits(weights) is None
+    shifted = g.bias(p, "shift", zero_init=False)
+    read = g.attend(shifted, v, "out_shift").producer
+    with memo.scope():
+        assert row_logits(shifted, require_plain=False) is None
+        with scoped({"shift": "zero"}):
+            assert HEAD_AVERAGED_SCORES in of(read).own_stated(read)
+            assert row_logits(shifted) is None
+        assert row_logits(shifted, require_plain=False) is None
+    assert across_overlaps(g) == ()
+
+
+def test_shared_head_diagnostics_visit_the_score_prefix_once(monkeypatch):
+    """Fixed heads and fixed contraction: cache the absence of both directional growth witnesses."""
+    from tensor_engine.assumptions import HEAD_AVERAGED_SCORES
+    from tensor_engine.defn import memo
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import Primitive
+
+    g = Graph()
+    d = g.dim("d")
+    q, k, v = (g.input(name, d, encoding="dense") for name in "qkv")
+    scores = g.contract(q, k, over=d, name="scores")
+    for i in range(16):
+        scores = g.scale(scores, Mono(), f"scale{i}")
+    weights = g.act(g.softmax(scores, "p", mask="none"), "identity", "wrap")
+    readers = [g.attend(weights, v, f"out{i}").producer for i in range(16)]
+    visits = []
+    contracts_pairs = Primitive.contracts_pairs
+
+    def counted(self, op):
+        visits.append(op.output)
+        return contracts_pairs(self, op)
+
+    with memo.scope():
+        # Bind the row before counting the score walk: its key extent separately queries its immediate input.
+        row = g.tensors["p"].producer
+        memo.term_for(of(row), row)
+        monkeypatch.setattr(Primitive, "contracts_pairs", counted)
+        for op in readers:
+            assert of(op).declared_regime_reads(op) == ()
+            assert HEAD_AVERAGED_SCORES not in of(op).own_stated(op)
+    assert len(visits) == len(set(visits)) == 17 and g.tensors["scores"] in visits
+
+
+def test_standalone_overlap_shares_the_weight_copy_walk():
+    """The public query needs no caller-supplied memo to share the path back to a normalised row."""
+    from collections import Counter
+    from unittest.mock import patch
+    from tensor_engine import certificate, overlap
+
+    g = _normed_attention(False, N(1))
+    w = g.tensors["probs"]
+    copies = []
+    for i in range(8):
+        w = g.bias(w, f"shift{i}")
+        copies.append(w.producer)
+    for i in range(8):
+        g.attend(w, g.tensors["W_v"], f"read{i}")
+    with patch.object(overlap, "_declared", wraps=overlap._declared) as visits:
+        found = dict(across_overlaps(g))
+    assert found == {name: Mono() for name in ("o", *(f"read{i}" for i in range(8)))}
+    counts = Counter(c.args[0] for c in visits.call_args_list)
+    assert all(counts[op] == 1 for op in copies)
+    with patch.object(overlap, "_declared", wraps=overlap._declared) as visits:
+        lines = certificate.overlap_lines(g, frozenset())
+    counts = Counter(c.args[0] for c in visits.call_args_list)
+    assert all(counts[op] == 1 for op in copies)
+    assert {line.split(" out=")[1].split()[0] for line in lines if " ov=W;V " in line} == found.keys()
+
+
+def test_an_init_identity_on_probabilities_preserves_the_score_read():
+    """T=n²: the true n^-1/2 logits beat the n^-1 common part. Substituting n^-2 probabilities loses that term."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import GAUSSIAN_SCORE_MOMENT_REGIME, SCORE_REMAINDER
+    for wrap in (None, lambda g, p: g.bias(p, "pb", zero_init=True)):
+        g = _normed_attention(False, N(2), mask="none", wrap=wrap)
+        d = derive(g, Assumptions(value_independence="1"))
+        assert d.forward["probs"] == N(-2) and d.forward["scores"] == N("-1/2")
+        assert d.forward["o"] - d.forward["W_v"] == N("-1/2")
+        assert d.issues == [] and GAUSSIAN_SCORE_MOMENT_REGIME in d.stated and SCORE_REMAINDER in d.stated
+        # The conditional exponent doesn't make the weights and values marginally independent.
+        model = GraphModel(g, d, parameterize(d, SGD), Shape(NORMED_ATTENTION["base"], AxisRatios(), {}))
+        assert "its init moment has no rule for correlated operands" in model.unpredicted["o"]
+
+
+def test_a_gram_override_cannot_supply_missing_logits():
+    g = _normed_attention(False, N(2), mask="none", wrap=lambda g, p: g.bias(p, "pb", zero_init=False))
+    with pytest.raises(DerivationError, match="verified source of the weights' logits"):
+        derive(g, Assumptions(across_overlaps=(("o", Mono()),)))
 
 
 def test_attention_over_an_unnormed_input_keeps_its_coherent_upper_bound():
@@ -755,6 +873,10 @@ def test_an_overlap_assumption_replaces_the_derived_one():
     override = N("-1/4")
     d = derive(attention_block(vocab=N(1)), Assumptions(value_independence="1", across_overlaps=(("attn", override),)))
     assert d.forward["attn"] - d.forward["W_v"] == mono_max([T("-1/2"), d.forward["scores"] + override])
+    # Along seq alone both the lookup collision and the rows floor are fixed, as is the projected override.
+    ray = along_ray(d, {"seq": Fraction(1)})
+    assert across_overlaps(ray.graph) == (("attn", Mono()),)
+    assert ray.assumptions.across_overlaps == (("attn", Mono()),)
     with pytest.raises(DerivationError, match="across_overlaps names no average"):
         derive(attention_block(), Assumptions(across_overlaps=(("scores", Mono()),)))
     with pytest.raises(DerivationError, match="across_overlaps names averages not read coherent"):
@@ -763,13 +885,15 @@ def test_an_overlap_assumption_replaces_the_derived_one():
 
 
 def test_a_ray_keeps_an_overlap_override_the_structure_does_not_derive():
-    """Along seq the structure derives no overlap for attn (`provenance.across_overlaps`), but attn is still read
-    coherent along its averaged count: the user's overlap stays, mapped onto the ray (`solve._along_assumptions`)."""
-    override = N("-1/4")
-    d = derive(attention_block(vocab=N(1)), Assumptions(value_independence="1", across_overlaps=(("attn", override),)))
-    ray = along_ray(d, {"seq": Fraction(1)})
+    """Growing dense features leave P to the data law. At width=t², seq=t⁴ the stated width^-1/4 becomes
+    t^-1/2, so the covariance term t^-3/2 beats the common part t^-2."""
+    g = _normed_attention(False, T(1), features=1)
+    d = derive(g, Assumptions(value_independence="1", across_overlaps=(("o", N("-1/4")),)))
+    rates = {"width": Fraction(2), "seq": Fraction(4)}
+    ray = along_ray(d, rates)
     assert across_overlaps(ray.graph) == ()
-    assert ray.assumptions.across_overlaps == (("attn", along_scale(override, {"seq": Fraction(1)})),)
+    assert ray.assumptions.across_overlaps == (("o", Mono.of(t="-1/2")),)
+    assert (d.forward["o"] - d.forward["W_v"]).at(rates) == Fraction(-3, 2)
 
 
 def test_attention_over_growing_features_keeps_its_coherent_upper_bound():
@@ -790,6 +914,43 @@ def test_a_falling_read_leaves_the_eps_of_norms_downstream_uncertified():
     assert d.eps_crossovers() == set() and issue.endswith(
         "; the floored divisors of o_norm downstream read their eps crossovers (`floored divisor`) at that bound: "
         "where the read falls below it their eps-free branch ends earlier")
+
+
+def test_shared_floor_warnings_keep_the_ordered_reader_relation(monkeypatch):
+    """The compact warning must recover every reader of each affected divisor, without including unrelated ones."""
+    import json
+    from tensor_engine import solve
+
+    g = _normed_attention(False, N(1), features=1)
+    first = g.tensors["o"]
+    second = g.attend(g.tensors["probs"], g.tensors["W_v"], "0")
+    g.norm(second, "solo")
+    both = g.add(first, second, "both")
+    g.norm(g.add(first, both, "again"), "diamond")
+    with monkeypatch.context() as patch:
+        patch.setattr(solve, "_INLINE_FLOORS", 1)
+        grouped = solve._across_issues(g, {t: Mono() for t in g.tensors.values()}, Assumptions())
+    assert {issue.split(":")[0]: issue.split("floored divisors of ")[1].split(" downstream")[0]
+            for issue in grouped} == {"o": "diamond", "0": "solo, diamond"}
+    g.norm(both, "shared")
+    g.norm(g.tensors["W_v"], "unrelated")
+    fwd = {t: Mono() for t in g.tensors.values()}
+    flat = solve._across_issues(g, fwd, Assumptions())
+    assert {issue.split(":")[0]: issue.split("floored divisors of ")[1].split(" downstream")[0]
+            for issue in flat} == {"o": "diamond, shared", "0": "solo, diamond, shared"}
+    monkeypatch.setattr(solve, "_INLINE_FLOORS", 1)
+    issues = solve._across_issues(g, fwd, Assumptions())
+    assert {issue.split(":")[0] for issue in issues[:-1]} == {"o", "0"}
+    table = json.loads(issues[-1].split("Shared dependencies: ")[1])
+    groups = []
+
+    def readers(parts):
+        return set().union(*(groups[p] if isinstance(p, int) else {p} for p in parts))
+
+    for parts in table["groups"]:
+        groups.append(readers(parts))
+    assert [(name, readers(parts)) for name, parts in table["floors"]] == [
+        ("solo", {"0"}), ("diamond", {"0", "o"}), ("shared", {"0", "o"})]
 
 
 def test_a_decided_read_derives_the_eps_crossover_of_norms_downstream():

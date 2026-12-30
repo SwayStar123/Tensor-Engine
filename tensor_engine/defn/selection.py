@@ -1,11 +1,12 @@
 """Sum over a detached selection. The VJP holds it fixed; a finite change can also cross its boundary."""
 import math
+from fractions import Fraction
 
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST, RESCALED_ROUTED_UPDATE,
-                           ROUTE_CROSSING, SPREAD_ROUTING, UNSPLIT_ROUTER_UPDATE, Decided, Decision, Stated)
+                           ROUTE_CROSSING, ROUTE_MARGIN_EXPONENT, SELECTION_EXPOSURE_AT_INIT, SPREAD_ROUTING,
+                           UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, Stated)
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..param_geometry import routed_share
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
                         Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
                         present, present_, str_eq)
@@ -14,12 +15,30 @@ from .rules import JointCapture, Transfer
 from .memo import fact
 
 
+def selection(t) -> term.Sel | None:
+    """The one detached top-k of term ``t`` (None: none, or several), the node every selection fact is read from."""
+    found = [x for x in term.walk(t) if isinstance(x, term.Sel)]
+    return found[0] if len(found) == 1 else None
+
+
+def exposure(sel: term.Sel):
+    """Each entry's share k / N of ``sel`` (an `sde.Exposure`: growth and base value; `BALANCED_EXPOSURE`)."""
+    from ..sde import Exposure      # the solver's: it imports the primitives, which import this module
+    members, count = sel.along.dim, sel.executed_k
+    top = count if isinstance(count, int) else count.base_size
+    if members.base_size is None or top is None or top > members.base_size:
+        raise DerivationError(f"a selection along {members.name}: reference k = {top} of N = {members.base_size} "
+                              "is not a known share")
+    return Exposure(sel.k - members.size, Fraction(top, members.base_size))
+
+
 @fact
 def parts(t):
-    """A selected sum, optionally divided by the sum of those same scores."""
+    """A selected sum over ``t``'s one `selection`, optionally divided by the sum of those same scores."""
+    sel = selection(t)
     match t:
         case term.Co(fn="mul", args=(term.Ein(args=(a, v)) as total,
-                                    term.Co(fn="mul", args=(term.Const(labels=()) as scale, term.Fac())))):
+                                    term.Co(fn="mul", args=(term.Const(labels=()) as scale, term.Fac())))) if sel:
             pass
         case _:
             return None
@@ -29,18 +48,20 @@ def parts(t):
                 term.Red(how="sum", over=(axis,), arg=u), term.Const(labels=()) as eps)))) if u is w:
             a = w
     match a:
-        case term.Co(fn="mul", args=(s, term.Sel(finite=False) as sel)):
+        case term.Co(fn="mul", args=(s, term.Sel(finite=False) as found)) if found is sel:
             n = sel.along
             if (axis is not None and n != axis or n.sort != term.FEATURE
                     or s.labels[-1:] != (n,) or v.labels[:len(s.labels)] != s.labels
                     or any(lab.sort == term.FEATURE for lab in s.labels[:-1])
                     or total.labels != tuple(lab for lab in v.labels if lab != n)):
                 return None
-            if sel.arg is s:
-                return s, v, sel, axis is not None, eps, scale
+            # the ranking is the scores, or the scores shifted by a fixed per-member bias (order changed only there)
             match sel.arg:
                 case term.Co(fn="add", args=(x, term.Buf(labels=(bias,)))) if x is s and bias == n:
-                    return s, v, sel, axis is not None, eps, scale
+                    pass
+                case ranking if ranking is not s:
+                    return None
+            return s, v, sel, axis is not None, eps, scale
     return None
 
 
@@ -49,21 +70,23 @@ def matches(normalize, parts_):
             and (normalize is None or normalize == parts_[3]))
 
 
-RECORDED = ("normalize", "top", "exposure_scale", "selects_all", "selection_bias", "eps", "base_scale")
+def count(op):
+    """Route ``op``'s k: a top Dim, or a top Mono at its reference count ``top_base``."""
+    return op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], op.attrs["top_base"])
+
+
+RECORDED = ("normalize", "top", "top_base", "selects_all", "selection_bias", "eps", "base_scale")
 
 
 def applies(op, parts_):
     if missing := [a for a in RECORDED if a not in op.attrs]:
         raise DerivationError(f"{op.kind} {op.output.name}: a selected sum records no {', '.join(missing)}")
     scores, _, sel, normalized, floor, scale = parts_
-    # Registration is the only boundary where the term is checked against the
-    # rule language's recorded attributes; premise readers use the selection.
-    count = op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], routed_share(
-        sel.along.dim.base_size, op.attrs["exposure_constant"], f"route {op.output.name}: reference k"))
+    # Registration is the only boundary where the term is checked against the rule language's recorded attributes;
+    # its exposure and `every` are the selection's own, refreshed onto the op (`route.refresh_routed_support`).
     return (matches(op.attrs["normalize"], parts_) and sel.labels == scores.labels
             and op.inputs[scores.index].dims == (sel.along.dim,)
-            and sel.executed_k == count and sel.k == op.attrs["top"]
-            and sel.k - sel.along.dim.size == op.attrs["exposure_scale"]
+            and sel.executed_k == count(op) and sel.k == op.attrs["top"]
             # A global no-flip certificate must still hold on a ray. A ray alone cannot certify the whole family.
             and (not op.attrs["selects_all"] or sel.every)
             and (sel.arg is not scores) == op.attrs["selection_bias"]
@@ -132,6 +155,38 @@ def _decided(op, assumptions):
     return spread + tuple(Decided(s.name, Decision.DERIVED, unread) for s in (ROUTE_CROSSING, EXPERT_CONTRAST))
 
 
+def fresh_rows(op, graph) -> str | None:
+    """The parameter whose rows rank ``op``'s unbiased re-selection (`route.private_rows`), a fresh unmapped draw for
+    that use (the core's `provenance.core_fresh`); None otherwise."""
+    from .. import rules
+    from ..primitives.route import private_rows
+    from ..provenance import core_fresh
+    if not rules.reselects(op) or op.attrs["selection_bias"]:
+        return None
+    ranked = rules.ranked(op)
+    producer = rules.ranking_tensor(ranked).producer
+    fresh = producer is not None and core_fresh(graph).get(producer.output.name)
+    return fresh if fresh and private_rows(producer, ranked.dims[-1]) else None
+
+
+def fresh_decided(op, d, optimizer, ordered: bool = False) -> tuple[Decided, ...]:
+    """What a fresh read of an unconstrained parameter's rows (`fresh_rows`) proves: each member's chance k / N at init
+    through any order-preserving map (`Exposure.linear_rate`) and, at the init reading under the default beta, beta = 1
+    (`Gaussian.linear_fresh`, `fresh_margin_one`; reversed by a decreasing map, `Exposure.neg_fresh`); ``ordered``: a
+    map orders only within `ORDERED_SCORE_RANGE`, on which both then rest."""
+    name = fresh_rows(op, d.graph)
+    r = d.params.get(name) if name else None
+    if r is None or r.param.ball is not None or optimizer.manifold_for(r.param, r.geometry) is not None:
+        return ()
+    read = f"{op.output.name}: ranked by {r.param.name}'s Gaussian init rows on a nonzero (trusted) input free of them"
+    if ordered:
+        read += ", under 'ordered score range'"
+    a = d.assumptions
+    margin = (Decided(ROUTE_MARGIN_EXPONENT.name, Decision.DERIVED, f"{read}: beta = 1"),) if (
+        a.gradient_scale == GradientScale.INIT and a.route_margin_exponent == 1 and not a.held_selection) else ()
+    return (Decided(SELECTION_EXPOSURE_AT_INIT.name, Decision.DERIVED, f"{read}: k / N"),) + margin
+
+
 def selected(s, v):
     def pull(g):
         yield from s.pull(D_SCORES)
@@ -146,15 +201,14 @@ def issues(op, assumptions, parts_):
                  "gets no gradient there (nor along any axis k does not grow with) and its base constants cannot "
                  "be tuned at the reference; declare a reference k >= 2",)
     exact = normalized and not floor.value
-    count = sel.executed_k
-    base = count if isinstance(count, int) else count.base_size
+    base = getattr(sel.executed_k, "base_size", sel.executed_k)
     return ((reference if exact and sel.k != ONE and base == 1 else ())
             + unsplit_router(op, assumptions) + rescaled_refused(op, assumptions))
 
 
 def upstream(op, d, optimizer, parts_):
-    """Refuse a vanishing denominator; state the ranking's executed order range; test two-scale selection at the
-    trained ranking scale."""
+    """Refuse a vanishing denominator; state the ranking's executed order range; decide what a fresh read proves; test
+    two-scale selection at the trained ranking scale."""
     from .. import rules
     from ..assumptions import (BOUNDARY_AVOIDANCE, ORDERED_SCORE_RANGE, TWO_SCALE_SELECTION, Decided, Decision,
                                NotDerived)
@@ -182,9 +236,9 @@ def upstream(op, d, optimizer, parts_):
             f"normaliser's eps = {floor.value} vanishes on some ray: the weights leave s / S for "
             "s / eps, which no rule reads", names),)
 
-    if rules.reselects(op) and any(math.isfinite(of(p).ordered_below(p))
-                                   for p in rules.ranking_maps(rules.ranked(op))):
-        premises += (ORDERED_SCORE_RANGE,)
+    ordered = rules.reselects(op) and any(math.isfinite(of(p).ordered_below(p))
+                                          for p in rules.ranking_maps(rules.ranked(op)))
+    premises += (ORDERED_SCORE_RANGE,) * ordered + fresh_decided(op, d, optimizer, ordered)
 
     reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
     r = None if reader is None else d.params.get(reader.param.name)

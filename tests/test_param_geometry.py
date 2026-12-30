@@ -11,7 +11,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.calculus import Assignment, Manifold
 from tensor_engine.compounding import exponents
 from tensor_engine.errors import DerivationError
-from tensor_engine.geometry import DEEPSEEK_V41, HYPERP, NGPT, SYNTHESIS
+from tensor_engine.geometry import DEEPSEEK_V41, HYPERP, NGPT
 from tensor_engine.graph import along_scale
 from tensor_engine.param_geometry import (ParamGeometry, _param_geometry, both_fans_grow, is_class_readout, is_matrix,
                                          param_geometry, reads_ids)
@@ -150,8 +150,8 @@ HEADS = {"gain": (lambda g, h: g.gain(h, "G", dims=h.dims), "G"), "norm": (lambd
          "linear": (lambda g, h: g.linear(h, g.dim("m", width=1, base_size=32), "W"), "W")}
 
 
-@pytest.mark.parametrize("zero", [True, False], ids=["zero-part", "dense-control"])
-@pytest.mark.parametrize("head", list(HEADS))
+@pytest.mark.parametrize("head, zero", [("gain", True), ("norm", True), ("linear", True), ("linear", False)],
+                         ids=["gain", "norm", "linear", "linear-dense-control"])
 def test_full_gradient_support_states_its_dense_premise(head, zero):
     """Behind a concat with a zero part the executed backward reaches the head parameter's cat coordinates through the
     16 tanh entries only; with a tanh part instead (the dense control) through all 80. A primitive's "full" declaration
@@ -204,7 +204,8 @@ def test_per_entry_maps_declare_full_support_unless_sliced():
     from tensor_engine.primitives import sink_softmax
 
     hdit = M.hdit_graph()
-    assert {name: param_geometry(hdit)[name].gradient_support for name in ("map_in", "fac", "enc.scale")} == {
+    geometry = param_geometry(hdit)
+    assert {name: geometry[name].gradient_support for name in ("map_in", "fac", "enc.scale")} == {
         "map_in": "full", "fac": "full", "enc.scale": "full"}
     assert param_geometry(M.prenorm_mlp_stack(stream="normalized"))["step"].gradient_support == "full"
     assert param_geometry(sink_softmax.conformance_graph())["sink"].gradient_support == "full"
@@ -234,10 +235,11 @@ def test_unread_applications_declare_no_support(change):
 def test_adapters_and_routers_by_their_fans():
     """LoRA's A (d -> r) has a fixed fan-out, B (r -> d) a fixed fan-in; a router (d -> experts) a fixed fan-out:
     their geometry is that of a head / a stem, and an assignment treats them so."""
-    geo = param_geometry(_lora())
+    graph = _lora()
+    geo = param_geometry(graph)
     assert str(geo["A"]) == "RMS[n]→RMS[1]" and str(geo["B"]) == "RMS[1]→RMS[n]"
     assert str(param_geometry(_router())["router"]) == "RMS[n]→RMS[1]"
-    a, b = _lora().params["A"], _lora().params["B"]
+    a, b = graph.params["A"], graph.params["B"]
     assert HYPERP.transform_for(a, geo["A"]) == ADAM.transform and HYPERP.manifold_for(a, geo["A"]) == Manifold()
     assert HYPERP.manifold_for(b, geo["B"]) is None                         # fixed fan-in (and zero init)
 
@@ -293,18 +295,18 @@ def test_assignment_predicate_receives_parameter_and_geometry():
     assert received == [(param, geometry)]
 
 
-@pytest.mark.parametrize("pretrained", [HYPERP, Sphere(MUON, edge=ADAM, exclude_input=True)], ids=["preset", "sphere"])
-def test_a_base_pretrained_under_an_assignment(pretrained):
+def test_a_base_pretrained_under_an_assignment():
     """`Graph.freeze(pretrained=<assignment>)`: the pretraining copy is derived under the assignment, by geometry
     (the preset and its `Sphere(...)` agree), and fine-tuning with Adam derives."""
-    g = _lora()
-    g.freeze("embed", "W", pretrained=pretrained)
-    d = derive_for(g, ADAM)
-    assert set(d.pretraining) == {"embed", "W"}
-    reference = _lora()
-    reference.freeze("embed", "W", pretrained=HYPERP)
-    assert derive_for(reference, ADAM).pretraining == d.pretraining
-    assert parameterize(d, ADAM)["A"].lr is not None
+    def pretraining(assignment):
+        g = _lora()
+        g.freeze("embed", "W", pretrained=assignment)
+        d = derive_for(g, ADAM)
+        assert set(d.pretraining) == {"embed", "W"}
+        assert parameterize(d, ADAM)["A"].lr is not None
+        return d.pretraining
+
+    assert pretraining(HYPERP) == pretraining(Sphere(MUON, edge=ADAM, exclude_input=True))
 
 
 GRAPHS = {
@@ -331,6 +333,9 @@ def test_preset_assignments_equal_the_sphere_constructor(preset, graph):
     for name, p in g.params.items():
         for method in ("transform_for", "manifold_for", "structure_for", "rank_for", "noise_powers"):
             assert getattr(assignment, method)(p, geo[name]) == getattr(sphere, method)(p, geo[name]), (name, method)
+        assert assignment._update(p, geo[name]) == sphere._update(p, geo[name]), name
+    if graph != "router":
+        return      # every per-parameter read goes through `_update`, equal above; one graph checks the whole path
     d, by_preset = (derive_for(g, o, init_independent_of=("depth",)) for o in (sphere, assignment))
     assert by_preset.unstepped == d.unstepped
     # each derivation steps its own copy of a graph it prunes (`Param` compares by identity): compare by name

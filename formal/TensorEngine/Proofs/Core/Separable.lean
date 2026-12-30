@@ -78,11 +78,10 @@ theorem step_agrees {ops : List Op} {start : ℕ} {r : List ℕ} (h : certifies 
 
 /-- A certified separable graph: from environments that differ only at the start, and there off token `p`, every
     tensor agrees at `p` after any run of the traced ops (in any order and number). -/
-theorem run_agrees {ops : List Op} {start : ℕ} (h : separable ops start = true)
+private theorem certified_run {ops : List Op} {start : ℕ} {r : List ℕ} (h : certifies ops start r = true)
     (xs : List (Op × ((ℕ → P → A) → P → A))) (hxs : ∀ x ∈ xs, x.1 ∈ ops ∧ Reads x.1 x.2) {p : P}
     {e e' : ℕ → P → A} (off : ∀ t, t ≠ start → e t = e' t) (at_p : e start p = e' start p) (t : ℕ) :
     run xs e t p = run xs e' t p := by
-  set r := reach ops (ops.length + 1) [start]
   have start_mem : start ∈ r := (of_certifies h).1
   have keep : ∀ xs : List (Op × ((ℕ → P → A) → P → A)), (∀ x ∈ xs, x.1 ∈ ops ∧ Reads x.1 x.2) →
       ∀ e e', Agrees r p e e' → Agrees r p (run xs e) (run xs e') := by
@@ -101,6 +100,47 @@ theorem run_agrees {ops : List Op} {start : ℕ} (h : separable ops start = true
       split <;> simp [this]
   have := keep xs hxs e e' start_agrees t
   split at this <;> simp_all
+
+theorem run_agrees {ops : List Op} {start : ℕ} (h : separable ops start = true)
+    (xs : List (Op × ((ℕ → P → A) → P → A))) (hxs : ∀ x ∈ xs, x.1 ∈ ops ∧ Reads x.1 x.2) {p : P}
+    {e e' : ℕ → P → A} (off : ∀ t, t ≠ start → e t = e' t) (at_p : e start p = e' start p) (t : ℕ) :
+    run xs e t p = run xs e' t p :=
+  certified_run (r := reach ops (ops.length + 1) [start]) h xs hxs off at_p t
+
+private lemma true_mem (ok : Array Bool) (x : ℕ) :
+    x ∈ (List.range ok.size).filter (fun i => ok.getD i false) ↔ ok.getD x false = true := by
+  by_cases hx : x < ok.size <;> simp [hx]
+
+/-- Every granted start belongs to the same closed set. In particular
+    this does not assume that operations were supplied in DAG order. -/
+theorem batch_certifies {ops : List Op} {size start : ℕ} (h : (batch size ops).getD start false = true) :
+    ∃ r, certifies ops start r = true := by
+  dsimp only [batch] at h
+  generalize prune _ _ _ _ = ok at h
+  split at h
+  · rename_i hc
+    refine ⟨(List.range ok.size).filter (fun i => ok.getD i false), ?_⟩
+    simp only [closed, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true', Bool.and_eq_true] at hc
+    simp only [certifies, Bool.and_eq_true, List.contains_iff_mem, true_mem, List.all_eq_true,
+      Bool.or_eq_true, Bool.not_eq_true', List.any_eq_false]
+    refine ⟨h, fun o ho => ⟨?_, fun i hi => ?_⟩⟩
+    · by_cases hw : ok.getD o.out false = true
+      · exact Or.inr hw
+      exact Or.inl fun i hi => Bool.not_eq_true _ |>.mpr ((hc o ho i hi).resolve_right (fun hs => hw hs.2))
+    simp only [← Bool.not_eq_true, List.contains_iff_mem, true_mem]
+    exact (hc o ho i hi).imp (Bool.not_eq_true _).mpr And.left
+  · by_cases hs : start < size <;> simp [hs] at h
+
+/-- Immediate locality of an operation read from the same wire. -/
+theorem ownInputs_iff (o : Op) : ownInputs o = true ↔ ∀ i ∈ o.ins, i.2 = true := List.all_eq_true
+
+/-- The same execution guarantee for the public batch as for one source. -/
+theorem batch_agrees {ops : List Op} {size start : ℕ} (h : (batch size ops).getD start false = true)
+    (xs : List (Op × ((ℕ → P → A) → P → A))) (hxs : ∀ x ∈ xs, x.1 ∈ ops ∧ Reads x.1 x.2) {p : P}
+    {e e' : ℕ → P → A} (off : ∀ t, t ≠ start → e t = e' t) (at_p : e start p = e' start p) (t : ℕ) :
+    run xs e t p = run xs e' t p := by
+  obtain ⟨_, hr⟩ := batch_certifies h
+  exact certified_run hr xs hxs off at_p t
 
 /-! ### Witnesses -/
 

@@ -28,12 +28,14 @@ from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError, EngineBug
 from .graph import Tensor
 from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
+from .context_count import CONTEXT_CLOCKS, CONTEXT_IN_BATCH, CONTEXT_JOINT_COUNT, context_reading
 from .contract import Contract, mismatch
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .exponents import ONE, Envelope, Mono, is_envelope
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure,
                   TrainingScale, Undetermined, base_of, parameter_exposures, parameter_schedules)
+from .param_geometry import step_positions
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, RayLimit, downstream, eps_mismatch,
@@ -314,9 +316,10 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     (`validate.divisor_rows` on `validate.UserModule` at its ``scale``: they place only that build on an eps-free
     divisor's branch). ``reference``: the build the base values hold at, ``steps``: the run's steps there
     (`PastCrossover.excludes`). ``kwarg``: the caller's name for ``confirmed``, which a refusal's remedy names."""
-    require_ray_domain(rule.ray_limits, ratios, rule.multiplier if isinstance(rule.multiplier, Undetermined) else None)
+    limits = rule.ray_limits + (rule.step_limits if set(fields) & set(STEP_FIELDS) else ())
+    require_ray_domain(limits, ratios, rule.multiplier if isinstance(rule.multiplier, Undetermined) else None)
     if reference is not None:
-        require_ray_domain(rule.ray_limits, reference)
+        require_ray_domain(limits, reference)
     found = [p for p in rule.past_crossover
              if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
     if found:
@@ -349,6 +352,8 @@ class Rule:
     one_minus_beta1: Mono | Envelope | Undetermined | None = ONE
     one_minus_beta2: Mono | Envelope | Undetermined | None = ONE
     exposure: Exposure = field(default_factory=Exposure, kw_only=True)
+    # the axes the run's tokens per optimizer step grow along (`param_geometry.step_positions`); None: not rendered
+    step_positions: frozenset[str] | None = field(default=None, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     deduplicated: tuple[Deduplicated, ...] = field(default=(), kw_only=True)    # dropped beside a parent in ``assumes``
     decided: tuple[Decided, ...] = field(default=(), kw_only=True)    # obligations decided at this use, under a guard
@@ -363,6 +368,7 @@ class Rule:
     # the premises (of ``assumes``) qualifying its `PRODUCT_COEFFICIENTS` (`coefficient_premises`); empty: none
     qualified_by: tuple[Stated, ...] = field(default=(), kw_only=True)
     ray_limits: tuple[RayLimit, ...] = field(default=(), kw_only=True)
+    step_limits: tuple[RayLimit, ...] = field(default=(), kw_only=True)      # where its step is undetermined
     role: ParamRole | None = field(kw_only=True)    # None: not derived (the multi-axis check graph)
     # the `torch.optim` class that executes its step from its group's scalars (`Transform.stock` of a plain step: no
     # manifold or coupled L2); None: `EngineOptimizer` only
@@ -439,9 +445,8 @@ def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
     return rules[name]
 
 
-def refusal(d: Derivation, optimizer: Optimizer,
-            training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Exception | None:
-    """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it)."""
+def optimizer_refusal(d: Derivation, optimizer: Optimizer) -> Exception | None:
+    """Why ``d``, derived for other steps or eps than ``optimizer``'s, cannot be read under it (None: it can)."""
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
         streams = ", ".join(d.assumptions.grown_starts)
         return ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
@@ -454,6 +459,14 @@ def refusal(d: Derivation, optimizer: Optimizer,
         r = d.params[name]
         if (why := mismatch(recorded, optimizer, r.param, r.geometry)) is not None:
             return ValueError(f"{name}: the derivation was {why}")
+    return None
+
+
+def refusal(d: Derivation, optimizer: Optimizer,
+            training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Exception | None:
+    """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it)."""
+    if (error := optimizer_refusal(d, optimizer)) is not None:
+        return error
     if not d.settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
                                + "; ".join(d.unsettled) + ")")
@@ -524,6 +537,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         return rules
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base)
+    _read_context(d, rules)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
@@ -538,6 +552,25 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if misfiled := {s.name for s in d.stated + tuple(s for r in rules.values() for s in r.assumes) if s.convention}:
         raise EngineBug(f"conventions filed as premises: {sorted(misfiled)}")
     return rules
+
+
+def _read_context(d: Derivation, rules: dict[str, Rule]) -> None:
+    """Along a moving context (`context_count.context_reading`): a stepped parameter whose cotangent mixes positions gets
+    its step not derived where the context grows or shrinks (``step_limits``; its other axes' exponents and its forward
+    kept), another whose step reads a context axis its declared count stated; clocks and decay stated as not derived."""
+    growths, mixed = context_reading(d.graph)
+    if not growths:
+        return
+    axes = {axis for growth in growths for axis in growth.axes}
+    for name, rule in rules.items():
+        if rule.lr is None:
+            continue
+        clocks = (CONTEXT_CLOCKS,) if rule.one_minus_beta1 is not None or rule.weight_decay is not None else ()
+        if name in mixed:
+            rule.step_limits += tuple(RayLimit(name, sign * growth, mixed[name]) for growth in growths for sign in (1, -1))
+        reads = name not in mixed and any(isinstance(c, (Mono, Envelope)) and c.axes & axes
+                                          for c in (rule.lr, rule.eps, rule.weight_decay))
+        rule.assumes = tuple(dict.fromkeys(rule.assumes + clocks + (CONTEXT_JOINT_COUNT, CONTEXT_IN_BATCH) * reads))
 
 
 def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run,
@@ -560,6 +593,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
     unit_base = (UNIT_BASE_RATIOS,) if gauge.unit else ()     # where a stepped rule's base lr and eps act
     exposures = parameter_exposures(d.graph, d.trained_uses)
+    run_positions = step_positions(d.graph)      # the same for every rule: tokens per step are the run's
     roles = parameter_roles(d.graph)
     coupled = {name: r for name, r in d.params.items()
                if r.mu is not None and optimizer.gradient_coupled_l2_for(r.param, r.geometry)}
@@ -665,6 +699,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            optimizer.rule_data_for(r.param, r.geometry).memory_class.value,
                            response_source=None if extra is None else extra.response_source,
                            gradient_coupled_l2=coupled_l2, capture=capture, exposure=exposures[name],
+                           step_positions=run_positions,
                            qualified_by=premises[name],
                            role=roles[name], stock=stock_class(optimizer, r.param, r.geometry),
                            status=Status.STEPPED,
@@ -700,7 +735,8 @@ def format_table(rules: dict[str, Rule]) -> str:
     `PRODUCT_COEFFICIENTS` are not shown maximal, a ``~`` one with excluded ray directions
     (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``^``
     one with fields valid only on one side of a floored divisor's crossover (`Rule.past_crossover`), a ``!`` one the
-    derivation refuses (`Rule.refused`: its coefficients are not derived), each with its footer. A traced shape names
+    derivation refuses (`Rule.refused`: its coefficients are not derived), a ``%`` one whose step is not derived where
+    an axis moves (`Rule.step_limits`; the footer lists each limit once, its growing direction), each with its footer. A traced shape names
     each dim by its base size: ``n4`` scales along an axis, ``f8`` is fixed."""
     if not isinstance(rules, Mapping):
         raise TypeError("format_table takes the rules parameterize(derivation, optimizer) returns")
@@ -712,7 +748,7 @@ def format_table(rules: dict[str, Rule]) -> str:
         premises = {s.name for s in r.qualified_by}
         return (r.param + "*" * bool(premises - {EXCLUDED_RULE_DIRECTIONS})
                 + "~" * (EXCLUDED_RULE_DIRECTIONS in premises) + "+" * (UNIT_LOSS_GRADIENT in r.assumes)
-                + "^" * bool(r.past_crossover) + "!" * bool(r.refused))
+                + "^" * bool(r.past_crossover) + "!" * bool(r.refused) + "%" * bool(r.step_limits))
 
     rows = [header] + [(name(r), r.shape, str(r.multiplier),
                         "0" if r.init_std is None else str(r.init_std), cell(r.lr), cell(r.eps),
@@ -730,6 +766,8 @@ def format_table(rules: dict[str, Rule]) -> str:
     if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
         lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
     lines += [f"! {r.param}: not derived, not to be applied: {reason}" for r in rules.values() for reason in r.refused]
+    lines += [f"% {r.param}: its lr, eps and decay where {limit.growth} grows or shrinks: {limit.reason}" for r in rules.values()
+              for limit in r.step_limits if limit.growth.at({a: Fraction(1) for a in limit.growth.axes}) > 0]
     lines += [f"{r.param}: its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers)} crossover); "
               "declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"
               if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which no declared "

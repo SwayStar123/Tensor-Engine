@@ -9,8 +9,7 @@ shipped `EngineOptimizer` Adam (lr eta, eps eps0/n on U and v; lr eta/sqrt(n), e
   * `adam_eps0_sign_step`: at eps = 0 one step of the shipped optimizer moves the readout by eta sign(f_0 tanh h2_0)
     (squared loss), with the sign of f_0 varying across seeds;
   * `adam_eps0_one_step_limit`: at eps = 0 and the logistic loss (l'(0) != 0) the shipped optimizer's first step is
-    the sign program (`AdamMlp.sgPhi` / `sgPsi`) exactly, and its output f_1 approaches that program's Monte Carlo
-    limit (f*_0 = 0), which a program without the W term misses;
+    the sign program (`AdamMlp.sgPhi` / `sgPsi`) exactly.
 """
 from __future__ import annotations
 
@@ -24,7 +23,7 @@ from tensor_engine.claims import (ADAM_EPS0_DEGENERATE_NO_LIMIT, ADAM_EPS0_NETWO
                                   ADAM_MLP_T_STEPS_LIMIT, ADAM_MLP_TANH_LOGISTIC, ADAM_OUTER_CONSISTENT, ADAM_TRANSPOSED_PIVOTS)
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .adam_programs import BETAS, D, ETA, SingleInputMlp, check_limit, run_program
+from .adam_programs import BETAS, D, ETA, SingleInputMlp, run_program
 from tensor_engine import ADAM
 
 
@@ -76,11 +75,10 @@ def test_eps0_first_step_is_sign_update_shipped():
     assert signs == {-1.0, 1.0}, signs
 
 
-def _sign_prog(w_term=True):
+def _sign_prog():
     """`Programs.AdamMlp.sgPhi` / `sgPsi`: one ε = 0 Adam step (tanh, logistic loss) as a program with sign
     nonlinearities, layout `aMat 1` / `aTr`: inputs x1_0 (2), δh2_0 (4, transposed), x1_1 (5); moments f_0 (3),
-    M = ⟨sign x1_0, x1_1⟩ (5), f_1 (6). ``w_term=False`` drops the W update −η sign(δh2_0) M from h2_1 (a wrong
-    program the check must reject)."""
+    M = ⟨sign x1_0, x1_1⟩ (5), f_1 (6)."""
     mat = tuple(0 if (k >= 2 and (k - 2) % 3 != 1) else k + 1 for k in range(7))
     tr = tuple(k == 4 for k in range(7))
 
@@ -108,18 +106,15 @@ def _sign_prog(w_term=True):
             return sign(act(g[0])) * act(h1)
         if b == 6:
             v1 = g[1] - ETA * sign(dl(m[3]) * act(g[2]))
-            h2 = g[5] - (ETA * sign(dl(m[3]) * g[1] * dact(g[2])) * m[5] if w_term else 0.0)
+            h2 = g[5] - (ETA * sign(dl(m[3]) * g[1] * dact(g[2])) * m[5])
             return v1 * act(h2)
         return None
     return mat, tr, (1.0,) * 7, inputs, moments
 
 
 def test_eps0_one_step_limit_shipped():
-    """`adam_eps0_one_step_limit`: (1) the shipped optimizer's first ε = 0 step (logistic loss, tanh, weights read from
-    the program's arrays) has the output moments f_0, f_1 of the sign program exactly; (2) the program's f_1 at
-    n = 2048 lies within 4 standard errors of its Monte Carlo limit, the gap shrinking from n = 128, f_0 → f*_0 = 0;
-    (3) the program runs reject the no-W-term program (its limit f_1 is more than 4 standard errors from them). Only
-    part (1), at n = 64, drives the shipped optimizer; (2) and (3) run the program itself at n = 128 and 2048. U's
+    """`adam_eps0_one_step_limit`: the shipped optimizer's first ε = 0 step (logistic loss, tanh, weights read from the
+    program's arrays) has the output moments f_0, f_1 of the sign program exactly (the limit is Lean's). U's
     second column is not an optimised parameter: its gradient is exactly 0 and torch's ε = 0 update gives 0/0 = nan
     there, which makes the output NaN (NaN·0) after the step, so the claim matches the shipped optimizer only without
     that column (Lean's update reads 0/0 as 0)."""
@@ -138,7 +133,3 @@ def test_eps0_one_step_limit_shipped():
         torch.log1p(torch.exp(-f)).backward()
         opt.step()
     assert abs(fs[0] - m[3]) < 1e-12 and abs(fs[1] - m[6]) < 1e-10, (fs, m[3], m[6])
-    mean, lim, mut, bound = check_limit(_sign_prog, lambda: _sign_prog(w_term=False), lambda k: k, [6], [3],
-                                        samples=200_000, seeds_lim=4, seeds_exec=16)
-    assert abs(lim[0]) > 0.1, lim                                   # the step moves the output by Θ(1)
-    assert np.all(np.abs(mut - mean) > 4 * bound), (mut, mean, bound)

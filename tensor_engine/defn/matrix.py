@@ -1,9 +1,9 @@
 """A parameter contraction and its transpose, including the split by source of a change."""
 from .. import provenance, rules
-from ..assumptions import (BACKWARD_ALIGNMENT, COMMON_PART_POSITIONS, PER_BLOCK_ACTION,
-                           POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
+from ..assumptions import (BACKWARD_ALIGNMENT, COMMON_PART_POSITIONS, GAUSSIAN_INIT_DRAWS, MATRIX_FAN_SIZES,
+                           PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
                            UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
-from ..param_geometry import lookup_ids
+from ..param_geometry import lookup_ids, sequence_uses
 from ..rulelang import semantics
 from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do,
                         Else, Emit, Expr, Flag, If, Le, Let, MaxOf, OnTestedInput, Or, PropagationGain, Ref, Scale,
@@ -202,13 +202,18 @@ def stated(self, op, assumptions=None):
     update = () if assumptions is None else rules.tested_use_stated(
         rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],
         semantics.condition(READS_M, op))
-    rows = lookup_law(op).stated(lookup_ids(op.inputs[0])) if selects_rows(op) else ()      # `read_share`'s law
+    # `read_share`'s law
+    rows = lookup_law(op).stated(lookup_ids(op.inputs[0]), sequence_uses(op)) if selects_rows(op) else ()
     rows += (COMMON_PART_POSITIONS,) if op.attrs.get("common_part") else ()
     rows += (SPAN_RANK_POSITIONS,) if op.attrs.get("span_rank") else ()
     if provenance.zero_at_init(op.param):
         return self.assumes + update + rows
-    undrawn = () if provenance.drawn(op.param) else (UNDRAWN_INIT_READING,)
-    forward = () if selects_rows(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)
+    law, undrawn = (), ()
+    if not provenance.drawn(op.param):
+        undrawn = (UNDRAWN_INIT_READING,)
+    elif all(dim.base_size is not None for dim in op.param.shape):
+        law = (GAUSSIAN_INIT_DRAWS, MATRIX_FAN_SIZES)
+    forward = () if selects_rows(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE) + law
     return self.assumes + forward + undrawn + update + rows
 
 

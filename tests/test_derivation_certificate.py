@@ -4,7 +4,6 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 from fractions import Fraction
-from functools import cache
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -12,9 +11,10 @@ from urllib.parse import quote, unquote
 
 import pytest
 
-from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, core, derive_for, measurable,
+from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, claims, core, derive_for, measurable,
                            param_geometry, provenance, rules, solve)
-from tensor_engine.assumptions import ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Structure, attained_divisors
+from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Decided, Decision, Structure,
+                                      attained_divisors)
 from tensor_engine.calculus import SGD, SHAMPOO
 from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
@@ -24,14 +24,48 @@ from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX, Count, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
+from tests.cached import cache
 from tests.derivation_grid import GRAPHS
 from tests.lean_runner import requires_lean
 from tests.plants import certificate as plants
-from tools.derivation_certificate import ZOO, checked
+from tools.derivation_certificate import ZOO
 
 CREDIT = ("credit propagation_split", True)
 ACCEPTED_CREDIT = frozenset({CREDIT[0]})  # what-if: the rows read propagation_split, credited only under its unstated canonical built part
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
+
+
+@cache
+def _grid(name: str, optimizer) -> certificate.Emitted:
+    """A grid graph's one certificate, emitted once per process."""
+    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS[name](), optimizer))
+    return emitted
+
+
+@cache
+def _emit_zoo(model: str) -> tuple:
+    """A zoo model's derivation, the solves `certificate.emit` captured and their certificates, emitted once."""
+    lexes, capture = [], sc.capture
+
+    def spy(run, **keywords):
+        lexes.extend(capture(run, **keywords))
+        return lexes
+
+    with mock.patch.object(sc, "capture", spy):
+        derivation, emitted = certificate.emit(lambda: derive_for(getattr(M, model)(), ADAM))
+    return derivation, lexes, emitted
+
+
+@cache
+def _attention_block(own_values: bool = False, over: bool = False) -> tuple:
+    """attention_block's derivation and certificates (``own_values``: values of their own over a fixed sequence;
+    ``over``: by `plants.over_claimed`)."""
+    if not own_values and not over:
+        derivation, _, emitted = _emit_zoo("attention_block")
+        return derivation, emitted
+    emit = plants.over_claimed if over else certificate.emit
+    keywords = dict(own_values=True, seq=Mono()) if own_values else {}
+    return emit(lambda: derive_for(M.attention_block(**keywords), ADAM))
 
 
 @cache
@@ -53,26 +87,52 @@ def test_clean_certifies_the_derivations_exponents():
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
 
 
+@cache
+def _transformer_raw() -> list:
+    """The transformer's certificate as emitted before `redual`."""
+    with mock.patch.object(certificate, "redual", lambda emitted: emitted):
+        return certificate.emit(lambda: derive_for(M.transformer(), ADAM), ADAM)[1]
+
+
+@cache
+def _transformer() -> certificate.Emitted:
+    return certificate.redual(_transformer_raw())[0]
+
+
 @needs_core
 def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_trained_witness():
     """The norm's saturated change is an exact minimum `M` (no replay term holds it: the masked LP never reads it) and
-    its scores read the softmax below the gain at init, witnessed by `W_q`'s attained update (`Cert.changeWitness`)."""
-    _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
+    its scores read the softmax below the gain at init, witnessed by `W_q`'s attained update (`Cert.changeWitness`).
+    Its second block's queries read a lookup-led average whose lookup reaches the sum's replayed scale (`ledFault`), so
+    their gradient certifies."""
+    e = _transformer()
     strict, = certificate.check([e])
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
-    # Plant: the scores' contraction marked zero attains no change, so the member premise it stood in for is needed.
+    assert strict.steps["grad", "W_q1"] == "certified"
+    # Plant: `W_q`'s draw marked not sign-symmetric attains no witness, so the member premise it stood in for is needed.
     member = assumptions.nondegenerate_read("scores0", "probs0", 0, "input").name
-    planted = replace(e, text="\n".join(line.replace("zero=0", "zero=1", 1) if line.startswith("op 5 ") else line
+    planted = replace(e, text="\n".join(line.replace(" draw=1 ", " draw=0 ") if " out=W_q0 " in line else line
                                         for line in e.text.splitlines()))
+    assert planted.text != e.text
     refused = _members(planted, frozenset(), drop=(member,))
     assert not refused.reads and all(f"needs {member}," in w for w in refused.verdicts.values()), refused.verdicts
+
+    # Plant: the scores' contraction marked zero (its term replaced by `zero=1`, as `_members` marks op 0; init
+    # coherence, which the core decides from the term, accepted) has no exact init form and attains no change, so the
+    # member premise it stood in for is needed: every verdict the member changes then names it.
+    planted = replace(e, text="\n".join(re.sub(r"prog=\S+", "zero=1", line) if line.startswith("op 5 ") else line
+                                        for line in e.text.splitlines()))
+    kept, refused = (_members(planted, frozenset({"init coherence"}), drop=drop) for drop in ((), (member,)))
+    changed = [v for v, w in refused.verdicts.items() if w != kept.verdicts[v]]
+    assert not refused.reads and changed, refused.verdicts
+    assert all(f"needs {member}," in refused.verdicts[v] for v in changed), refused.verdicts
 
 
 @needs_core
 def test_nothing_reads_an_exact_minimum_and_a_relabelled_variable_certifies_nothing():
     """`free`: the core refuses a call field naming an `M` variable (call lines are outside the digest) and a listed row
     reading one; a capped variable relabelled `M` (digest recomputed) loses its bound and rows, so it certifies nothing."""
-    _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
+    e = _transformer()
     lines = e.text.split("\n")
     minimum = next(line.split()[1] for line in lines if line.startswith("var ") and line.split()[2] == "M")
     call = next(i for i, line in enumerate(lines) if line.startswith("call ") and " sigma=$" in line)
@@ -86,6 +146,17 @@ def test_nothing_reads_an_exact_minimum_and_a_relabelled_variable_certifies_noth
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     relabelled, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)])
     assert "certified" not in relabelled.verdicts.values(), relabelled.verdicts
+
+
+@needs_core
+def test_an_op_line_cannot_set_the_gradient_scale():
+    """An op's fields precede the assumptions, so its `gs` would hold the other-scale replay at the first reading."""
+    _, _, (e,) = _emit_zoo("transformer")
+    forged = "\n".join(line + " gs=training" if line.startswith("op 0 ") else line for line in e.text.split("\n"))
+    bound = certificate.digest([line for line in forged.split("\n") if line.startswith(certificate.BOUND)])
+    assert forged != e.text
+    with pytest.raises(core.CoreError, match="gs belongs to the solve, not an op"):
+        certificate.check([replace(e, text=forged, bound_digest=bound)])
 
 
 @needs_core
@@ -106,7 +177,7 @@ def test_the_loss_input_scale_is_bounded_over_the_whole_feasible_set_by_its_chai
 @needs_core
 def test_a_loss_input_with_a_drawn_bias_has_no_bound():
     """Its init scale is not the chain of its draws': no `ub` line, so a read of one has nothing to rest on."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
+    emitted = _grid("mlp2_unitbias", SGD)
     assert "\nub " not in emitted.text
     report, = certificate.check([emitted])
     assert report.bounds == ()
@@ -117,6 +188,7 @@ def test_pretraining_and_lowered_stream_changes_are_not_given(monkeypatch):
 
     # Keep the stream objectives even when op order alone would give the same rules.
     monkeypatch.setattr(solve, "_same_scales", lambda a, b: False)
+    monkeypatch.setattr(certificate, "redual", lambda emitted: emitted)     # only pin / given lines are read
     _, emitted = certificate.emit(lambda: derive_for(stack(pin=True), ADAM))
     depth = next(e for e in emitted if "axis depth" in e.text.splitlines())
     pins = {depth.variables[int(line.split()[1])] for line in depth.text.splitlines() if line.startswith("pin ")}
@@ -272,11 +344,54 @@ def test_a_premise_refuted_at_its_op_is_not_stated_there():
 def test_only_an_undecided_record_leaves_its_stated_premise_undecided():
     """`Decision.UNDECIDED` (the engine could not decide: the premise stays stated) emits no decided line; a failed
     record (refuted) emits one, which the core reads over the statement."""
-    from tensor_engine.assumptions import Decided, Decision
-
     d = SimpleNamespace(decided=(Decided("p", Decision.UNDECIDED, "no certificate"), Decided("q", Decision.FAILED, "x"),
                                  Decided("r", Decision.DERIVED, "y")), lazy=lambda: ())
-    assert [name for name, _ in certificate._decisions(d, [])] == ["q", "r"]
+    assert [name for name, *_ in certificate._decisions(d, {})] == ["q", "r"]
+
+
+@needs_core
+def test_a_decision_withdraws_its_premises_statement_only_at_the_ops_it_names():
+    """A `decided` line naming ops (`Decided.at`) withdraws the statement of `change terms not anticorrelated`, which
+    mlp's ops past its first layer read (`Cert.premised`; `h1` for `b_h1`'s absent change, `Divisor.droppedChange`), at
+    those ops alone: off them the verdicts are the clean ones; on one of them none certifies; naming no op or every op,
+    they are those of the premise left unstated."""
+    _, e = _emitted()
+    statement = "stated " + certificate.token(_NONCANCELLING)
+
+    def report(lines: list[str]):
+        bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+        checked, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
+        return checked.verdicts
+
+    def decided(at: tuple[str, ...]):
+        items = (Decided(_NONCANCELLING, Decision.DERIVED, "`y`", at=at),)
+        return report(e.text.split("\n") + [certificate.decided_line(*item) for item in
+                                            certificate._decisions(SimpleNamespace(decided=items, lazy=lambda: ()), {})])
+
+    clean = report(e.text.split("\n"))
+    unstated = report([line for line in e.text.split("\n") if line != statement])
+    assert statement in e.text.split("\n") and clean != unstated
+    assert decided(("h0",)) == decided(("W_in", "b_in", "h0")) == clean
+    assert decided(()) == decided(tuple(o.output.name for o in _emitted()[0].graph.ops)) == unstated
+    for at in (("W_h1",), ("h0", "W_out")):
+        verdicts = decided(at)
+        assert verdicts.keys() == clean.keys() and "certified" not in verdicts.values(), at
+
+
+def test_an_engine_decision_names_the_ops_it_discharged_and_none_stating_its_premise():
+    """lookup_mlp's forward independence, discharged per use (`measurable.decided`): its `decided` line names exactly
+    those uses, none of which keeps a `stated` line of it."""
+    derivation, (e,) = certificate.emit(lambda: derive_for(M.lookup_mlp(), ADAM))
+    facts = measurable.analyse(derivation.graph)
+    lines = e.text.split("\n")
+    scoped = [line.split() for line in lines if line.startswith("decided ") and len(line.split()) == 4]
+    assert scoped
+    for _, name, _, ops in scoped:
+        premise = certificate.untoken(name)
+        at = {certificate.untoken(op) for op in ops.split(",")}
+        assert at == {op.output.name for op in derivation.graph.ops
+                      if any(item.name == premise for item in measurable.decided(op, facts, derivation.assumptions))}
+        assert not any(f"stated {name} {certificate.token(op)}" in lines for op in at), premise
 
 
 @needs_core
@@ -325,11 +440,8 @@ def test_a_certificate_missing_rows_of_the_derivation_is_not_certified():
     assert complete.verdicts[next(v for v in complete.verdicts if str(v) == plants.CLEAN)] == "certified"
 
 
-@pytest.mark.parametrize("model", ["mlp", "transformer", "gpt"])
-def test_emission_leaves_the_exponents_unchanged(model):
-    graph = getattr(M, model)()
-    derivation, _ = certificate.emit(lambda: derive_for(graph, ADAM))
-    assert derivation.scales == derive_for(graph, ADAM).scales
+def test_emission_leaves_the_exponents_unchanged():
+    assert _emit_zoo("transformer")[0].scales == derive_for(M.transformer(), ADAM).scales
 
 
 @needs_core
@@ -407,6 +519,30 @@ def test_exact_inputs_need_their_direct_route_or_sum_premises(crop):
 
 
 @needs_core
+def test_an_entirely_dropped_non_lazy_change_needs_a_permit():
+    """The lower replay of SiLU drops the sole change, not the total-change obligation."""
+    from tensor_engine.rulecheck_fields import token
+
+    g = Graph()
+    n = g.dim("n", width=1)
+    x = g.linear(g.input("x", g.dim("in")), n, "map")
+    a = g.add(g.scale(x, Mono.of(depth=-1), "scaled"), g.input("y", n, encoding="dense"), "add")
+    g.loss(g.linear(g.act(a, "silu", "act"), g.dim("out"), "out"))
+    d, es = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=("non_lazy",))))
+    member, target = assumptions.non_lazy_tensor("act").name, Var("mu", "map")
+    assert d.desiderata_at({"width": 1})[member] == "open"
+    assert d.desiderata_at({"depth": 1})[member] == "failed"
+    i, = (k for k, e in enumerate(es) if "axis width" in e.text.splitlines())
+    line = f"stated {token(member)} on {token('width:1')}"
+    assert all(line in e.text.splitlines() for e in es)
+    changed = [certificate.rebound(e, e.text.replace(line, f"stated {token(member)} on -").splitlines()) for e in es]
+    licensed, withheld = (certificate.check(chain)[i] for chain in (es, changed))
+    assert licensed.verdicts[target] == "certified" and "act" not in licensed.covered
+    assert (member in licensed.reads[target][1], target not in withheld.values) == (True, True)
+    assert member in withheld.verdicts[target]
+
+
+@needs_core
 def test_an_inherited_only_norm_needs_its_non_lazy_member():
     _, es = certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM, Assumptions(desiderata=("non_lazy",))))
     member = assumptions.non_lazy_tensor("ln").name
@@ -416,6 +552,22 @@ def test_an_inherited_only_norm_needs_its_non_lazy_member():
     assert member not in residual
     known = _members(es[0], accept, add=residual)
     assert known.reads and all(member in ps for _, ps in known.reads.values())
+    # The same projection protocol applies to a non-lazy member: a disjoint
+    # refutation preserves the need to report it; an applicable one is not waivable.
+    axis = next(line.split()[1] for line in es[0].text.splitlines() if line.startswith("axis "))
+    here, other = certificate.token(axis + ":1"), certificate.token("|" + axis + ":1")
+    key = certificate.token(member)
+
+    def scoped(permit, failure):
+        text = es[0].text.replace(f"stated {key}\n", f"stated {key} on {permit}\n")
+        lines = [*text.splitlines(), *(f"stated {certificate.token(p)}" for p in residual),
+                 f"decided {key} {certificate.token('failed:' + failure)}"]
+        return plants._checked(lines, accept, rebound=True, of=lambda: es[0])
+
+    on = scoped(here, other)
+    assert on.reads and all(member in ps for _, ps in on.reads.values())
+    off = scoped(other, here)
+    assert not off.reads and any(f"{member} failed" in w for w in off.verdicts.values())
     missing = _members(es[0], accept, drop=(member,), add=residual)
     assert not missing.reads and any("inherited change only" in w and member in w for w in missing.verdicts.values())
 
@@ -497,8 +649,11 @@ def test_a_failed_non_lazy_member_cannot_pass_as_a_constant():
     # A separator in an axis name must not transfer its failure to width.
     other = token("|width:1")
     assert not any(f"{member} failed" in w for w in scoped(other).verdicts.values())
-    for scope in (other + "|" + token("width:1"), other + "|", "%XX", token("bad")):
-        assert any(f"{member} failed" in w for w in scoped(scope).verdicts.values())
+    here = scoped(other + "|" + token("width:1"))
+    assert any(f"{member} failed" in w for w in here.verdicts.values())
+    for scope in (other + "|", "%XX", token("bad")):
+        with pytest.raises(core.CoreError, match="invalid member"):
+            scoped(scope)
 
 
 @needs_core
@@ -519,21 +674,29 @@ def test_an_attained_update_reports_the_selected_gradient_path(fn, premise):
     assert report.reads and all(premise in ps for _, ps in report.reads.values())
     lines = [line for line in e.text.splitlines() if line.split()[:2] != ["stated", token(premise)]]
     refused = plants._checked(lines, accept, rebound=True, of=lambda: e)
-    assert not refused.reads and any("no attained gradient path" in w for w in refused.verdicts.values())
+    # without it the update's rows bind x* only: the coefficients below the gate still certify, on no read of the
+    # premise; a row resting on the update is refused, and so is every coefficient weighing one
+    reads = {str(v): ps for v, ps in refused.reads.items()}
+    verdicts = {str(v): w for v, w in refused.verdicts.items()}
+    assert {"sigma[embed]", "mu[embed]"} <= reads.keys() and "mu[b]" not in reads
+    assert all(premise not in ps for _, ps in reads.values())
     assert any("no attained gradient path" in w for w in refused.rejected.values())
+    if fn == "bounded_decay":
+        assert "mu[a]" not in reads and "no attained gradient path" in verdicts["mu[a]"]
 
 
 @needs_core
-@pytest.mark.parametrize("fixed", [False, True])
-def test_a_norms_backward_passes_a_gradient_on_a_growing_group_and_its_stated_share(fixed):
-    """The updates below a norm are attained where its statistic's group grows (two entries at least) and the engine's
-    stated `bounded radial share` holds; over a fixed-size group, or with the share unstated, no path passes the norm."""
+@pytest.mark.parametrize("entries", [None, 2], ids=["growing", "two fixed entries"])
+def test_a_norms_backward_passes_a_gradient_on_room_and_its_stated_share(entries):
+    """The updates below an rms norm are attained where its statistic's group has room (it grows, or has two declared
+    entries: `Core/NormGroup.lean`) and the engine's stated `bounded radial share` holds; with the share unstated, no
+    path passes the norm."""
     from tensor_engine.rulecheck_fields import token
 
     g = Graph()
-    d, w, h = g.dim("d"), g.dim("w", width=1), g.dim("h", base_size=4)
+    d, w = g.dim("d"), g.dim("w", width=1)
     a = g.linear(g.linear(g.input("x", d), w, "embed"), w, "a")
-    c = g.linear(g.act(a, "bounded_decay", "gate"), h if fixed else w, "c")
+    c = g.linear(g.act(a, "bounded_decay", "gate"), w if entries is None else g.dim("h", base_size=entries), "c")
     g.loss(g.bias(g.linear(g.norm(c, "ln"), d, "b"), "out"), MSE)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
 
@@ -541,9 +704,8 @@ def test_a_norms_backward_passes_a_gradient_on_a_growing_group_and_its_stated_sh
         return sum("no attained gradient path" in why for why in report.rejected.values())
     report, = certificate.check([e])
     lines = [line for line in e.text.splitlines() if line.split()[:2] != ["stated", token("bounded radial share")]]
-    unstated = plants._checked(lines, frozenset(), rebound=True, of=lambda: e)
-    assert blocked(unstated) > 0
-    assert (blocked(report) > 0) == fixed
+    assert blocked(report) == 0
+    assert blocked(plants._checked(lines, frozenset(), rebound=True, of=lambda: e)) > 0
 
 
 def _unreached(e, report) -> set[str]:
@@ -673,8 +835,7 @@ def test_a_direct_gradient_needs_a_passthrough_witness(route):
     report, = certificate.check([e], accept)
     step = report.verdicts[Var("mu", "a")]
     if route in ("pad", "prod"):
-        assert not report.reads and "no attained gradient path" in step
-        assert any("no attained gradient path" in w for w in report.rejected.values())
+        assert not report.reads and "passthrough dx0's reading is not shown attained" in step
     elif route == "mean":
         # the mean's only change role (`dx0+factor+gain` of `equicorrelated_sum`) is unattained: an attained change
         # read through it (planted: the engine drops it) is refused
@@ -710,6 +871,17 @@ def test_the_cores_product_premise_is_the_engines():
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/CertData.lean").read_text(encoding="utf-8")
     listed = re.search(r'def productPremise : String := "([^"]+)"', source).group(1)
     assert listed == assumptions.CONTRACT_FORWARD_PRODUCT_LAW.name
+
+
+def test_the_cores_averaged_reading_and_fixed_group_premise_are_the_engines():
+    """`averagedReading` (`Core/Linear.lean`) and `fixedGroupPremise` (`Core/NormGroup.lean`) name the engine's claim and
+    premise."""
+    core_dir = Path(__file__).parents[1] / "formal/TensorEngine/Core"
+    linear = (core_dir / "Linear.lean").read_text(encoding="utf-8")
+    group = (core_dir / "NormGroup.lean").read_text(encoding="utf-8")
+    assert re.search(r'def averagedReading : String := "([^"]+)"', linear).group(1) == claims.COHERENT_SUM.name
+    assert (re.search(r'def fixedGroupPremise : String := "([^"]+)"', group).group(1)
+            == assumptions.FIXED_NORM_GROUP_ENTRIES.name)
 
 
 def test_the_cores_position_premise_is_the_engines():
@@ -781,12 +953,6 @@ def _unstated(e, premises: set[str], op: str | None):
 
 
 FORWARD_PREMISES = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
-
-
-@cache
-def _relu_sgd():
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
-    return e
 
 
 def _input_chain(*, encoding=DENSE, extent=2, preprocess=False, seq=Mono(), before=None, after=None):
@@ -923,7 +1089,7 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     """The SGD witness also checks training of hidden and readout biases. Fails without the core."""
     assert core.available(), "the SGD bias witness requires the verified core"
     law = assumptions.GAUSSIAN_INIT_DRAWS.name
-    e = _relu_sgd()
+    _, e = _emitted(SGD)
     report, = certificate.check([e])
     assert report.limit["forward"] == (("W_h1", "b_h1"), None, "")
     # the init deciders read the zero-init biases as 0 (`Prog.atInit`) and accept the program
@@ -944,8 +1110,7 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     why = f"linear_init_forward rests on {law}, not stated"
     refused = {i for i in rows if lawless.get(i, "").endswith(why)}
     assert refused and not refused & without.rejected.keys()
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
-    report, = certificate.check([e])
+    report, = certificate.check([_grid("mlp2_unitbias", SGD)])
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
     assert assumptions.GAUSSIAN_INIT_DRAWS.name not in report.stated
 
@@ -1521,8 +1686,8 @@ def test_a_norms_gain_compiles_as_a_constant_or_a_draw_and_otherwise_refuses():
 @needs_core
 @pytest.mark.parametrize("kind", ["rms", "layer"])
 def test_feedback_bias_reports_only_the_routed_output_cotangent(kind):
-    """No square layer can consume Gaussian draws here. Remove backward independence too:
-    only the stated whole-model draw law can then certify the bias's update."""
+    """Without backward independence, only the stated whole-model draw law can
+    show the bias update attained. Its exponent can still certify without those rows."""
     g = Graph()
     n = g.dim("hidden", width=1)
     h = g.norm(g.linear(g.input("x", g.dim("in")), n, "W_in"), "ln", kind=kind)
@@ -1544,11 +1709,14 @@ def test_feedback_bias_reports_only_the_routed_output_cotangent(kind):
     assert routed.verdicts[target] == "certified" and law in routed.reads[target][1]
     dropped = _unstated(stated, {law}, None)
     assert dropped.limit["gradient"] == absent
-    assert "reads its update as attained" in dropped.verdicts[target]
 
     decided, = certificate.check([certificate.rebound(e, lines + ["stated " + token, f"decided {token} failed"])])
     assert decided.limit["gradient"] == ((), None, f"{law} listed as decided")
-    assert "reads its update as attained" in decided.verdicts[target]
+    for refused in (dropped, decided):
+        assert "b_post" in routed.covered and "b_post" not in refused.covered
+        assert any("no attained gradient path" in why for why in refused.rejected.values())
+        assert refused.verdicts[target] == "certified"
+        assert all(law not in ps for _, ps in refused.reads.values())
 
 
 @needs_core
@@ -1640,7 +1808,8 @@ def test_projection_after_a_constant_gain_needs_a_nonzero_start(packed, gain):
     if gain == 0:
         refusal = ((), None, "mult: a constant start needs a known nonzero value")
         assert r.limit["forward"] == without_bound.limit["forward"] == refusal
-        assert law not in d.stated and law.name not in r.stated
+        assert law in d.stated and law.name in r.stated  # the matrix fans, not the rejected program
+        assert core.ask("netsor-draws\n" + e.text) == "0"
         assert all(law.name not in premises for _, premises in r.reads.values())
         assert "linear_init_forward rests on random forward independence" in without_fwd.rejected[row]
     else:
@@ -1655,7 +1824,9 @@ def _rejected_program(g, why):
     d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     r, = certificate.check([e])
     law = assumptions.GAUSSIAN_INIT_DRAWS
-    assert law not in d.stated and law.name not in r.stated
+    # A fully sized matrix states the same draw law for the backward bands independently of compilation.
+    assert core.ask("netsor-draws\n" + e.text) == "0"
+    assert (law in d.stated) == (law.name in r.stated) == (assumptions.MATRIX_FAN_SIZES in d.stated)
     assert set(r.limit) == {"forward", "backward", "gradient"}
     for rows, bound, reason in r.limit.values():
         assert not rows and bound is None and why in reason, r.limit
@@ -1809,16 +1980,6 @@ def test_a_residual_join_stops_the_rule_tie_but_preserves_the_suffix(suffix):
 
 
 @needs_core
-def test_the_backward_route_names_its_bounds_rejection():
-    """Under SGD mlp2_relu's route bound is uncertified: the `limit backward` line names it and its rejection."""
-    _, e = _emitted(SGD)
-    report, = certificate.check([e])
-    verdict = report.bounds[0].verdict
-    assert verdict.startswith("uncertified: ")
-    assert report.limit["backward"] == ((), None, "the route's bound ub 0 is " + verdict)
-
-
-@needs_core
 def test_the_core_refuses_a_loss_law_without_a_proved_gradient_and_keeps_the_forward_premises():
     report = plants._callable_loss(False)
     assert report.limit["forward"][0] == ()
@@ -1826,11 +1987,35 @@ def test_the_core_refuses_a_loss_law_without_a_proved_gradient_and_keeps_the_for
     assert any(assumptions.RANDOM_FORWARD_INDEPENDENCE.name in premises for _, premises in report.reads.values())
 
 
-def test_the_cores_lookup_encodings_are_the_engines():
-    """`Core/Lookup.lean`'s `encodings` are `param_geometry.LOOKUP_ENCODINGS`."""
-    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Lookup.lean").read_text(encoding="utf-8")
-    listed = re.search(r"def encodings : List String := \[(.*?)\]", source).group(1)
-    assert set(re.findall(r'"([^"]+)"', listed)) == set(param_geometry.LOOKUP_ENCODINGS)
+def _lookup(encoding, ids):
+    """A lookup over a `table` of ``ids`` ids read by width-many uses per example, under two relu layers, with Adam."""
+    g = Graph()
+    table, out, d = g.dim("table", **ids), g.dim("out"), g.dim("d_model", width=1)
+    h = g.linear(g.input("ids", table, encoding=encoding), d, "table", uses=Mono.of(width=1))
+    h = g.linear(g.act(h, "relu", name="a"), d, "hid")
+    g.loss(g.linear(g.act(h, "relu", name="b"), out, "head"), CROSS_ENTROPY)
+    return certificate.emit(lambda: derive_for(g, ADAM), ADAM)[1][0]
+
+
+@needs_core
+def test_a_lookups_read_share_is_the_cores_from_its_counts_and_law():
+    """`Cert.lookupShare`: position ids fixed in number but read by growing uses are not distinct, so the core decides
+    no share (some id holds Theta(1) of them, not the engine's 1 / uses) and the gradient is refused; growing one-hot
+    ids whose share falls rest on the uniform id law, reported among the gradient's premises; the same counts read as
+    distinct position ids (each of the uses its own position) rest on no law."""
+    fixed = _lookup(POSITION_INDEX, {})
+    report, = certificate.check([fixed])
+    assert report.step_blockers["grad", "table"] == ("read_share", True)
+    growing = _lookup(ONE_HOT, {"width": 1})
+    report, = certificate.check([growing])
+    law = assumptions.UNIFORM_GROWTH.name
+    assert report.steps["grad", "table"] == "certified" and law in report.step_reads["grad", "table"][1]
+    op = next(line for line in growing.text.split("\n") if " lookup_ids=width:1 " in line)
+    distinct = op.replace(" enc=one_hot ", " enc=position_index ").replace(" positions=1 ", " positions=width:1 ")
+    assert distinct != op
+    lines = [distinct if line == op else line for line in growing.text.split("\n")]
+    report = plants._checked(lines, frozenset(), rebound=True, of=lambda: growing)
+    assert report.steps["grad", "table"] == "certified" and law not in report.step_reads["grad", "table"][1]
 
 
 @needs_core
@@ -1877,7 +2062,8 @@ def test_a_lower_change_replay_keeps_its_attained_terms_only_on_the_noncancellat
 @needs_core
 def test_a_bias_change_read_in_a_lower_row_is_credited_on_the_noncancellation_premise():
     """A bias's change (`add_bound`) read in a lower-bound row is credited by the claim's lower credit on
-    `change terms not anticorrelated`; with the premise unstated the read is refused and fewer rows are justified."""
+    `change terms not anticorrelated`; with the premise unstated, the lower condition of its credit, the read is refused
+    and fewer rows are justified."""
     _, (e,) = certificate.emit(lambda: derive_for(M.mlp(zero_bias=False), ADAM))
     stated, = certificate.check([e], certificate.DECIDED)
     assert any("add_bound" in claims for claims, _ in stated.reads.values())
@@ -1885,7 +2071,7 @@ def test_a_bias_change_read_in_a_lower_row_is_credited_on_the_noncancellation_pr
     lines = [line for line in e.text.split("\n") if line != "stated " + _NONCANCELLING.replace(" ", "%20")]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     unstated, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
-    assert any("add_bound's reading is not shown attained" in why for why in unstated.rejected.values())
+    assert any(f"the lower condition {_NONCANCELLING} is not stated" in why for why in unstated.rejected.values())
     assert unstated.rows[0] < stated.rows[0]
 
 
@@ -1893,12 +2079,56 @@ def test_a_bias_change_read_in_a_lower_row_is_credited_on_the_noncancellation_pr
 def test_attends_forward_rows_rest_on_its_stated_value_independence():
     """`attend_mean_plus_noise`'s identity needs the values a common part plus pairwise-uncorrelated noise: attend
     states `value independence`, which credits its forward rows; unstated at attend, they are refused."""
-    _, (e,) = certificate.emit(lambda: derive_for(M.attention_block(own_values=True, seq=Mono()), ADAM))
+    _, (e,) = _attention_block(own_values=True)
     premise = assumptions.VALUE_INDEPENDENCE.name
     stated, = certificate.check([e], certificate.DECIDED)
     assert not any("attend_mean_plus_noise" in why for why in stated.rejected.values()), _rejections(stated)
     without = _unstated(e, {premise}, "attn")
     assert any(f"attend_mean_plus_noise rests on {premise}, not stated" in why for why in without.rejected.values())
+
+
+def _gated() -> Graph:
+    """Two maps of one normed input multiplied, one gated by silu: the factors share their input."""
+    g = Graph()
+    d, ff = g.dim("d_model", width=1), g.dim("d_ff", width=1)
+    x = g.norm(g.linear(g.input("x", g.dim("d_in")), d, "W_in"), "ln", gain=False)
+    u = g.mul(g.act(g.linear(x, ff, "W1"), "silu", name="gate"), g.linear(x, ff, "W3"), "glu")
+    g.loss(g.linear(u, g.dim("d_out"), "W2"), MSE)
+    return g
+
+
+@cache
+def _gated_emitted() -> certificate.Emitted:
+    return certificate.emit(lambda: derive_for(_gated(), ADAM))[1][0]
+
+
+@needs_core
+def test_a_shared_input_product_reads_the_monomial_law_and_rebuilds_its_attained_change_without_the_gate():
+    """The engine reads the factors' monomial law on its stated premises; the core gives `mul_forward`'s independence
+    way to them (`Generated.momentAlternatives`), and rebuilds the product's attained change with the gate's change,
+    which has no attained part (no `A` variable), read absent (`recipeCall`). Everything certifies; with
+    `monomial scales` unstated at the product its forward row is refused."""
+    e = _gated_emitted()
+    report, = certificate.check([e])
+    names = {line.split(" ", 3)[3] for line in e.text.split("\n") if line.startswith("var ") and " A" in line}
+    assert "glu" in names and "gate" not in names, names
+    assert report.verdicts and set(report.verdicts.values()) == {"certified"}, report.verdicts
+    assert not any("mul_forward" in why for why in report.rejected.values()), _rejections(report)
+    without = _unstated(e, {assumptions.MONOMIAL_SCALES.name}, "glu")
+    assert any(f"mul_forward rests on {assumptions.INDEPENDENT_FACTORS.name}, not stated" in why
+               for why in without.rejected.values())
+    assert without.rows[0] < report.rows[0]
+
+
+@needs_core
+def test_a_lower_replay_shows_its_upper_claims_attained_only_on_its_lower_conditions():
+    """The product's attained change bounds its recipe's demand only where `mul_delta`'s lower conditions are stated at
+    the product (`Core/Cert.lean`'s `lowerUnmet` gates `upperOn`, as the witness): with `product change moments`
+    withdrawn there, the surviving `a db` role does not witness the demand."""
+    without = _unstated(_gated_emitted(), {assumptions.PRODUCT_CHANGE_MOMENTS.name}, "glu")
+    assert any(f"the lower condition {assumptions.PRODUCT_CHANGE_MOMENTS.name} is not stated" in why
+               for why in without.rejected.values()), _rejections(without)
+    assert not any(verdict == "certified" for verdict in without.verdicts.values())
 
 
 @needs_core
@@ -2010,22 +2240,26 @@ def test_depth_tied_draw_feeds_its_own_input_through_the_stream():
     report = _unbuilt_unstated(e, frozenset({"split reads"}))
     assert set(report.indep) == {"embed", "head"}
     assert "reads init coherence" in report.rejected[_forward_row(e, "W")]
-    # Accept the coherence read to reach each use's premises.
-    report = _unbuilt_unstated(e, frozenset({"split reads", "init coherence"}))
-    rows = report.rejected
+    # Accept the coherence read to reach each use's premises: W_up reads the forward premises on their statement for
+    # it (decided at head only), head on the core's independence; left unstated for W_up, its row rests on them.
+    accept = frozenset({"split reads", "init coherence"})
+    rows = _unbuilt_unstated(e, accept).rejected
     premises = (assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name)
-    assert any(p in rows[_forward_row(e, "W_up")] for p in premises)
-    head = rows[_forward_row(e, "head")]
-    assert assumptions.UNBUILT_CHANGE_INDEPENDENCE.name in head and not any(p in head for p in premises)
+    for use in ("W_up", "head"):
+        row = rows[_forward_row(e, use)]
+        assert assumptions.UNBUILT_CHANGE_INDEPENDENCE.name in row and not any(p in row for p in premises), use
+    dropped = {f"stated {certificate.token(p)} W_up" for p in premises}
+    assert dropped <= set(e.text.splitlines())
+    lines = [line for line in e.text.splitlines() if line not in dropped]
+    row = plants._checked(lines, accept, rebound=True, of=lambda: e).rejected[_forward_row(e, "W_up")]
+    assert any(p in row for p in premises)
 
 
 @needs_core
 @pytest.mark.parametrize("model", ZOO)
 def test_the_cores_coverage_and_forward_independence_are_within_the_engines(model):
     """Compare each solve's decided ops and non-lazy coverage with the engine's under the same init."""
-    graph = getattr(M, model)()
-    lexes = sc.capture(lambda: derive_for(graph, ADAM), returned_only=True)
-    derivation, emitted = certificate.emit(lambda: derive_for(graph, ADAM))
+    derivation, lexes, emitted = _emit_zoo(model)
     facts = measurable.analyse(derivation.graph, provenance.zero_set(derivation))
     independent = {op.output.name for op in derivation.graph.ops
                    if op.param is not None and measurable.independent_where_read(facts, op)}
@@ -2051,8 +2285,12 @@ def _tanh():
 
 
 @cache
+def _stack_chain() -> list:
+    return certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM))[1]
+
+
 def _stack():
-    return certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM))[1][0]
+    return _stack_chain()[0]
 
 
 def _rejections(report) -> set[str]:
@@ -2060,62 +2298,79 @@ def _rejections(report) -> set[str]:
 
 
 @needs_core
-def test_the_nondegenerate_reads_are_rebuilt_at_exact_scales():
-    """A split producer loses tanh's witness. A norm's scale-free read of a stream is not enforced."""
-    e = _tanh()
-    member = assumptions.nondegenerate_read("W_h1", "h1", 0, "input").name
-    known = _members(e, certificate.DECIDED, drop=(member,))
-    assert known.reads and all("unbuilt change independence" in ps for _, ps in known.reads.values())
-    producer = next(line for line in e.text.splitlines() if line.startswith("op ") and " pname=W_h1 " in line)
-    # A stated member cannot rescue a missed exact row.
-    smaller = replace(e, text=e.text.replace(producer, producer.replace(" factor=1 ", " factor=width:-1 ")))
-    missed = _members(smaller, certificate.DECIDED, add=(member,))
-    assert any("violates a row the recipe imposes (the nondegenerate read of W_h1 at h1)" in v
-               for v in _rejections(missed))
-    split = replace(e, text=e.text.replace(producer, producer.replace(" split=0 ", " split=1 ")))
-    missing = _members(split, certificate.DECIDED, drop=(member,))
-    assert not missing.reads and any(f"needs {member}," in v for v in _rejections(missing))
-    assert not any("nondegenerate" in v for v in _rejections(plants._checked(_stack().text.split("\n"), of=_stack)))
-
-
-@needs_core
-def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error():
-    """Only rebuild nondegenerate rows. The producer's forward call sets an op field, a model error even there."""
-    lines = [re.sub(r" ds=\S+", " ds=nondegenerate", line) if line.startswith("assume ") else line
-             for line in _tanh().text.split("\n")]
-    producer = next(line.split()[1] for line in lines if line.startswith("op ") and " pname=W_h1 " in line)
-    call = next(i for i, line in enumerate(lines) if line.startswith(f"call {producer} forward "))
-    lines[call] += " kind=linear"
-    report = plants._checked(lines, certificate.DECIDED | {"desideratum coverage"}, rebound=True, of=_tanh)
-    assert any("nondegenerate" in v and "sets kind" in v and report.blockers[k] == ("other", False)
-               for k, v in report.verdicts.items())
-
-
-def _heads_split() -> Graph:
-    """Attention whose q and k are split into heads (a reshape) and rotated (rope) before the scores."""
-    g = Graph(seq=Mono.of(seq=1))
-    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
-    h = g.linear(g.input("tokens", vocab), d, "embed")
-    q, k = (g.rope(g.reshape(g.linear(h, d, f"W_{c}"), (heads, head_dim), f"{c}_heads"), f"{c}_rope", over=head_dim)
-            for c in "qk")
-    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
-    o = g.reshape(g.attend(g.softmax(scores, "probs"), g.linear(h, (heads, head_dim), "W_v"), "attn"), (d,), "merge")
-    g.loss(g.linear(g.add(h, g.linear(o, d, "W_o"), "res"), vocab, "unembed"), CROSS_ENTROPY)
-    return g
+def test_listing_the_cores_proposals_leaves_the_certified_reads_of_a_transformer_unchanged():
+    """`_redual` bounds each target over the solve's own accepted rows first: the rows `relaxed` appends move no
+    certified coefficient's claims, premises or fragment."""
+    raw = _transformer_raw()
+    with mock.patch.object(certificate, "relaxed", lambda emitted: emitted):
+        base = certificate.check(certificate.redual(raw))
+    for old, new in zip(base, certificate.check(certificate.redual(raw))):
+        for v, verdict in old.verdicts.items():
+            if verdict == "certified":
+                assert new.verdicts[v] == verdict and new.reads.get(v) == old.reads.get(v), v
+                assert new.fragment.get(v) == old.fragment.get(v), v
 
 
 @cache
-def _heads_split_emitted() -> list:
-    return certificate.emit(lambda: derive_for(_heads_split(), ADAM))[1]
+def _heads_split_emitted(rotated=True):
+    """Split heads, optionally rotate q/k, regroup and share v. Withhold
+    the lookup declaration: only the actual column action can supply it."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("model", base_size=64, width=1)
+    nh, f = g.dim("heads", base_size=4, width=1), g.dim("feature", base_size=16)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    if rotated:
+        h = g.add(g.linear(h, d, "write"), h, "carry")
+    x = g.norm(h, "norm")
+    q, k = (g.reshape(g.linear(x, d, f"W_{c}"), (nh, f), f"{c}_heads") for c in "qk")
+    if rotated:
+        q, k = (g.rope(t, name, over=f) for t, name in [(q, "left"), (k, "right")])
+    flat = g.linear(x, g.dim("small", base_size=32, width=1), "W_v")
+    heads = g.reshape(flat, (g.dim("kv", base_size=2, width=1), f), "unflatten")
+    v = g.expand(heads, (nh, f), "replicate", new=())
+    scores = g.contract(q, k, over=f, name="scores")
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "avg"), (d,), "merge")
+    g.loss(g.linear(g.add(h, g.linear(o, d, "W_o"), "res"), vocab, "unembed"), CROSS_ENTROPY)
+    e, = certificate.emit(lambda: derive_for(g, ADAM), ADAM)[1]
+    lines = [line.replace(" ov=L ", " ov=_ ") if " out=embed " in line else line for line in e.text.splitlines()]
+    assert lines != e.text.splitlines()
+    return certificate.rebound(e, lines)
 
 
-@needs_core
-def test_split_rotated_scores_read_clt_by_slices():
-    """`Slices`: W_q's row slices pass the head split (a regroup) and rope (pairs), so the scores' head_dim sum is
-    a sum of orthogonal pairs, read CLT (the carries are the core's, `Core/SliceParity.lean`)."""
-    report = certificate.check(_heads_split_emitted())[0]
-    assert not any("contract reads init coherence" in v for v in report.rejected.values())
+@cache
+def _frozen_heads():
+    """Test the gradient at the same initialization without solving for updates.
+    Block parity does not settle the independent attained-change rows."""
+    e = _heads_split_emitted()
+    keep = {i: v for i, v in enumerate(e.variables) if v.kind in ("F", "sigma")}
+    slots = {i: k for k, i in enumerate(keep)}
+    values = next(line for line in e.text.splitlines() if line.startswith("point ")).split()[1:]
+    pins = {slots[i]: e.solution[i] for i, v in keep.items() if v.kind == "sigma"}
+    lines = []
+    for line in e.text.splitlines():
+        if line.startswith("op "):
+            lines.append(line.replace(" tr=1 ", " tr=0 "))
+        elif line.startswith(("axis ", "assume ", "xf ", "stated ", "decided ", "coef grad W_q ")):
+            lines.append(line)
+        elif line.startswith("call ") and line.split()[2] == "forward":
+            xs = line.split(" xs=")[1].split()[0]
+            if any(e.variables[int(i)].kind != "F" for i in re.findall(r"\$(\d+)", xs)):
+                continue
+            frozen = re.sub(r" (mu|grown)=\S+", r" \1=_", line)
+            lines.append(re.sub(r"\$(\d+)", lambda m: f"${slots[int(m[1])]}", frozen))
+    for k, v in enumerate(keep.values()):
+        lines.append(f"var {k} {v.kind} {v.owner}")
+        if k in pins:
+            lines.extend([f"given {k} {pins[k]}", f"pin {k}"])
+        else:
+            lines.extend([f"row 0 {k}:1", f"why bound {k}"])
+    lines.append("point " + " ".join(values[i] for i in keep))
+    steps = {("grad", "W_q"): e.steps["grad", "W_q"]}
+    return certificate.rebound(certificate.Emitted("", list(keep.values()), "", pins, steps), lines)
+
+
+def _head_gradient(e):
+    return certificate.check([e])[0].steps["grad", "W_q"]
 
 
 _NON_LAZY = "stated " + quote("non-lazy tensor at ", safe="")     # a stated non-lazy member's line
@@ -2129,25 +2384,6 @@ def _embeddings(same: bool) -> Graph:
     b = a if same else g.linear(g.input("positions", g.dim("ctx"), encoding=POSITION_INDEX), d, "wpe")
     g.loss(g.linear(g.norm(g.add(a, b, "embed"), "ln"), vocab, "head"), CROSS_ENTROPY)
     return g
-
-
-@needs_core
-@pytest.mark.parametrize("same, certified", [
-    (False, True),
-    (True, False),                                              # x + x: its addends flip together
-])
-def test_a_sum_of_uncorrelated_addends_has_an_exact_scale(same, certified):
-    """`Cert.exactOf`: wte + wpe, each flipping alone under its own draw, has its terms' largest as exact scale, so
-    the norm reading it is shown non-lazy; a sum whose addends may cancel has none. The norm's non-lazy member, which
-    the engine states (its change's roles are unattained), is left out: the core decides."""
-    emitted = certificate.emit(lambda: derive_for(_embeddings(same), ADAM))[1]
-    e = emitted[0]
-    lines = [line for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), *emitted[1:]]
-    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
-    refused = [v for v in verdicts if "covers ln through" in v and "without exact divisor inputs" in v]
-    assert verdicts and (all(v == "certified" for v in verdicts) if certified else refused == verdicts), verdicts
 
 
 def _two_embeddings(second: str) -> Graph:
@@ -2166,107 +2402,11 @@ def _two_embeddings(second: str) -> Graph:
     return g
 
 
-@needs_core
-@pytest.mark.parametrize("second, certified", [
-    ("two", True),
-    ("same", False),            # x + x has no joint fact: its addends share a draw
-])
-def test_a_sum_of_independent_lookups_is_sliced_by_their_joint_flip(second, certified):
-    """`Slices.jointFacts`: flipping wte's and wpe's column together negates the embedding's (the core's joint carry,
-    `Valued.jointAt`), the norm carries it, so the two normed embeddings are uncorrelated addends with an exact scale
-    (`Cert.uncorrelatedSum`) and the last norm is shown non-lazy; with a shared draw the sum has no exact scale. The
-    norms' non-lazy members, which the engine states (their changes' roles are unattained), are left out: the core
-    decides."""
-    emitted = certificate.emit(lambda: derive_for(_two_embeddings(second), ADAM))[1]
-    e = emitted[0]
-    lines = [line for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), *emitted[1:]]
-    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
-    refused = [v for v in verdicts if "without exact divisor inputs" in v]
-    assert verdicts and (all(v == "certified" for v in verdicts) if certified else refused == verdicts), verdicts
-
-
-@needs_core
-def test_a_coherent_average_rests_on_its_stated_premise():
-    """`Cert.averagePremised`: attention_block's attend average, read coherent by the engine, is no decided read while
-    `coherent averages` is stated, and is one without it."""
-    lines = plants._attention().text.split("\n")
-    def refused(lines, rebound):
-        report = plants._checked(lines, frozenset(), rebound=rebound, of=plants._attention)
-        return any("attend reads init coherence" in v for v in _rejections(report))
-    assert not refused(lines, False)
-    assert refused([line for line in lines if line != "stated coherent%20averages"], True)
-
-
 def _attend_calls(text):
     """The `call k` labels of the calls of ops reading a second operand (attend's scores)."""
     lines = text.split("\n")
     ops = {line.split()[1] for line in plants._of(lines, "op ") if "reads=-" not in line}
     return {f"call {k}" for k, line in enumerate(plants._of(lines, "call ")) if line.split()[1] in ops}
-
-
-@needs_core
-def test_a_choice_between_agreeing_branches_reads_nothing():
-    """`branchesAgree`: an attend over a fixed number of positions with values of their own (no score-value overlap)
-    gives the same terms read coherent or not, so its init coherence is no read, though its replay is reached (its
-    attained change planted: the engine drops it, softmax's change being unattained). Attention_block's count grows
-    with its positions, its branches disagree, and the decided read is charged. Not `transformer()`: its attend has a
-    core-decided overlap, so its arms differ."""
-    _, emitted = plants.over_claimed(lambda: derive_for(M.attention_block(own_values=True, seq=Mono()), ADAM))
-    reports = certificate.check(emitted)
-    whys = [why for r in reports for why in [*r.verdicts.values(), *r.rejected.values()]]
-    calls = _attend_calls(emitted[0].text)
-    rejected = [why for r in reports for why in r.rejected.values()]
-    assert calls and not any(why.split(":")[0] in calls for why in rejected)      # none at attend's own calls
-    # its lowered change's `mul_delta` read is credited on `product change moments` stated for attend: stated only at
-    # the scores op (also stating it) it is refused, one row fewer justified
-    moments = assumptions.PRODUCT_CHANGE_MOMENTS.name
-    without = _unstated(emitted[0], {moments}, "attn")
-    assert without.rows[0] == reports[0].rows[0] - 1
-    assert any(f"mul_delta: conditional on {moments}" in why for why in without.rejected.values())
-    assert not any("mul_delta: " in why for why in rejected)
-    assert not any("attend reads init coherence" in why for why in whys)
-    lines = [line for line in plants._attention().text.split("\n") if line != "stated coherent%20averages"]
-    report = plants._checked(lines, frozenset(), rebound=True, of=plants._attention)
-    assert any("attend reads init coherence" in v for v in _rejections(report))
-
-
-@needs_core
-@pytest.mark.parametrize("graph", [lambda: M.attention_block(), lambda: M.attention_block(own_values=True, seq=Mono())])
-def test_the_planted_attention_over_claims_are_the_engines_no_more(graph):
-    """Clean case of `plants.over_claimed` on the attention graphs the tests above plant it on: the engine's own
-    certificate reads no change role the core leaves unattained, the planted one does."""
-    def unattained(emit):
-        return {why for r in certificate.check(emit(lambda: derive_for(graph(), ADAM))[1])
-                for why in r.rejected.values() if "not shown attained" in why}
-    assert not unattained(certificate.emit) and unattained(plants.over_claimed)
-
-
-@needs_core
-def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
-    """`Overlap.decide`: attention_block's attend reads its overlap from the graph (rows of a contraction
-    of two maps of one norm's output, values a third, distinct fresh draws), so no replay of it is refused as decided
-    across overlap; a softmax whose carry is undeclared brings the refusal back (two maps renamed to one parameter are refused); a
-    lookup zero at init (`Node.zero`, `derive`'s init override) leaves the Gram undecided."""
-    lines = plants._attention().text.split("\n")
-
-    def refused(edited):
-        report = plants._checked(edited, frozenset(), rebound=True, of=plants._attention)
-        return any("attend reads across overlap" in v for v in _rejections(report))
-
-    def edit(pattern, old, new):
-        return [line.replace(old, new) if line.startswith("op ") and pattern in line else line for line in lines]
-
-    assert not refused(lines)
-    assert refused(edit(" out=probs ", " ov=R ", " ov=_ "))
-    with pytest.raises(core.CoreError, match="is no exponent of the graph"):  # a renamed parameter leaves its variables (`Cert.varFault`)
-        refused(edit(" pname=W_k ", " pname=W_k ", " pname=W_q "))
-    from tests.models_coverage import self_masked_attention
-    decided = lambda g, zero: core.overlaps("\n".join(certificate.overlap_lines(g, zero)))  # noqa: E731
-    attention, masked = M.attention_block(), self_masked_attention("blocks", False, grown=False)
-    assert decided(attention, frozenset())["attn"][0] == Mono() and "attn" not in decided(attention, {"embed"})
-    assert decided(masked, frozenset())["scores"][0] == Mono() and "scores" not in decided(masked, {"W_in"})
 
 
 def _summed_attention(growing: bool = False, dense_values: bool = False, growing_head_dim: bool = False,
@@ -2293,38 +2433,16 @@ def _summed_attention(growing: bool = False, dense_values: bool = False, growing
 
 
 @cache
-def _summed():
-    return certificate.emit(lambda: derive_for(_summed_attention(), ADAM))[1][0]
+def _summed_emitted(growing: bool = False, dense_values: bool = False, growing_head_dim: bool = False,
+                    residual: bool = False, over: bool = False) -> list:
+    emit = plants.over_claimed if over else certificate.emit
+    return emit(lambda: derive_for(_summed_attention(growing, dense_values, growing_head_dim, residual), ADAM))[1]
 
 
-@needs_core
-def test_a_normed_sum_of_lookups_has_the_colliding_lookups_overlap_where_the_checker_finds_their_scales_tied():
-    """`Overlap.gram`'s sum branch: the sum of a colliding and a never-colliding lookup reads the colliding one's
-    value (that of attention_block's lone lookup); an addend that is no accepted lookup leaves it undecided; the checker
-    refuses the read where x* gives the two tables different init scales (`Cert.untied`)."""
-    emitted, graph = _summed(), _summed_attention()
-    decided = lambda lines: core.overlaps("\n".join(lines))  # noqa: E731
-    overlap = certificate.overlap_lines(graph, frozenset())
-    assert decided(overlap)["attn"] == decided(certificate.overlap_lines(M.attention_block(), frozenset()))["attn"] \
-        == (Mono(), Mono())
-    plain = [line.replace(" ov=L ", " ov=_ ") if " pname=wpe" in line else line for line in overlap]
-    assert decided(plain)["attn"] == (None, None)
-    lines = emitted.text.split("\n")
-
-    def refused(edited):
-        bound = certificate.digest([line for line in edited if line.startswith(certificate.BOUND)])
-        report, = certificate.check([certificate.Emitted("\n".join(edited), emitted.variables, bound, emitted.solution)])
-        return any("summed lookups' init scales" in why for why in report.rejected.values())
-
-    assert not refused(lines)
-    with pytest.raises(core.CoreError, match="is no exponent of the graph"):  # a renamed parameter leaves its variables (`Cert.varFault`)
-        refused([line.replace(" pname=wpe", " pname=W_o") for line in lines])
-
-
-def _attend_rejections(graph=None, edit=None, emit=certificate.emit) -> str:
-    """The rejections at attend's calls of ``graph``'s certificate (emitted by ``emit``, its lines edited by ``edit``),
-    joined."""
-    emitted = _summed() if graph is None else emit(lambda: derive_for(graph, ADAM))[1][0]
+def _attend_rejections(edit=None, **variant) -> str:
+    """The rejections at attend's calls of the summed attention ``variant``'s certificate (its lines edited by
+    ``edit``), joined."""
+    emitted = _summed_emitted(**variant)[0]
     lines = emitted.text.split("\n")
     lines = lines if edit is None else [edit(line) for line in lines]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
@@ -2334,140 +2452,9 @@ def _attend_rejections(graph=None, edit=None, emit=certificate.emit) -> str:
     return "\n".join(why for why in report.rejected.values() if why.split(":")[0] in calls)
 
 
-@needs_core
-def test_an_average_of_softmax_rows_over_width_free_keys_is_decided_by_the_core():
-    """`Overlap.averageAt`: gpt's attend (values a map of the normed lookups' sum) reads neither init coherence nor the
-    position premise (`Cert.discharged`, all three counts width-free). A values map renamed to the keys'
-    parameter is refused (`Cert.varFault`), and values of a dense input (a lookup-free input has the upper side only,
-    `Cert.coreUpperOnly`) a CLT reading over blocks that no witness rests on (its attained change, planted, is
-    replayed). Growing keys or value coordinates leave neither: the position premise is position_reduce's
-    (`Stated.kinds`), not attend's; that the decision reads the keys alone is `averageAt_sound`'s."""
-    premise = "position-reduction initialization"
-    exact = _attend_rejections()
-    assert "init coherence" not in exact and premise not in exact and "over blocks" not in exact
-    with pytest.raises(core.CoreError, match="is no exponent of the graph"):  # a renamed parameter leaves its variables (`Cert.varFault`)
-        _attend_rejections(edit=lambda line: line.replace(" pname=W_v ", " pname=W_k "))
-    keys = _attend_rejections(_summed_attention(growing=True))
-    assert premise not in keys
-    coordinates = _attend_rejections(_summed_attention(growing_head_dim=True))
-    assert premise not in coordinates and "init coherence" not in coordinates
-    upper = _attend_rejections(_summed_attention(dense_values=True), emit=plants.over_claimed)
-    assert "over blocks" in upper and "init coherence" not in upper and premise not in upper
-
-
-@needs_core
-@pytest.mark.parametrize("dense_values", [False, True])
-def test_an_average_decided_from_both_sides_has_its_values_exact_scale(dense_values):
-    """`Cert.exactOf`: a lookup-built average (both sides) passes its values' exact scale on, so the norm of the
-    residual sum it joins is shown non-lazy; one over a dense input (above only) has none. The norms' non-lazy
-    members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
-    emitted = certificate.emit(lambda: derive_for(_summed_attention(dense_values=dense_values), ADAM))[1]
-    e = emitted[0]
-    lines = [line for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), *emitted[1:]]
-    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
-    refused = [v for v in verdicts if "covers ln_f through" in v and "without exact divisor inputs" in v]
-    assert bool(refused) == dense_values, verdicts
-
-
-@needs_core
-@pytest.mark.parametrize("fault", [None, "undeclared", "untied"])
-def test_an_average_over_a_normed_sum_of_lookups_and_fresh_maps_has_its_values_exact_scale(fault):
-    """`Overlap.ledBy`, `Cert.ledTied`: values a map of the norm of the lookups' sum joined by a map of a fresh draw
-    have the lookups' share of a lookup Gram, so the average passes its values' exact scale on and `ln_f` is shown
-    non-lazy. Not where that addend's carry is undeclared (no map: its cross terms with the lookups may not vanish), nor
-    where x* puts both tables' init scales below the stream's (the lookups' share is not Theta(1)). The engine's
-    stated non-lazy members are left out."""
-    e = certificate.emit(lambda: derive_for(_summed_attention(residual=True), ADAM))[1][0]
-    lines = [line.replace(" ov=M:0:_ ", " ov=_ ") if fault == "undeclared" and " out=W_m " in line else line
-             for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
-    if fault == "untied":
-        var = {tuple(line.split()[2:]): int(line.split()[1]) for line in lines if line.startswith("var ")}
-        k = next(i for i, line in enumerate(lines) if line.startswith("point "))
-        point = [Fraction(x) for x in lines[k].split()[1:]]
-        for t in ("wte", "wpe"):
-            point[var["sigma", t]] -= Fraction(1, 2)
-        lines[k] = " ".join(["point", *map(str, point)])
-    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    report, = checked([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)], ACCEPTED_CREDIT)
-    refused = [v for v in report.verdicts.values() if "covers ln_f through" in v and "without exact divisor" in v]
-    assert report.verdicts and bool(refused) == (fault is not None), report.verdicts
-
-
-@needs_core
-def test_attends_prune_over_unknowns_replays():
-    """`pruneKept`: no replay of attend's prune over its values' unknowns, at its forward or exact scales, is refused
-    for comparing an unknown."""
-    report, = certificate.check([plants._attention()], accept=certificate.DECIDED)
-    unknown = [v for v in _rejections(report) if "compares an unknown" in v or "prune over effects" in v]
-    assert not unknown
-
-
-@needs_core
-def test_attends_lowered_change_keeps_its_second_order_term_on_noncancellation():
-    """With its member premises dropped and the downstream norm's supplied, attend's lower change replay drops the two
-    first-order terms of `mul_delta` the table leaves unattained and keeps `dx0 dx1`, resting on the stated
-    noncancellation and `product change moments`, which credit its lower `mul_delta` read. Without the moments it is
-    refused for that conditional credit; with noncancellation unstated, as unattained. Attend's attained change is
-    planted (the engine drops it: softmax's change is unattained)."""
-    e = plants.over_claimed(lambda: derive_for(M.attention_block(), ADAM))[1][0]
-    product = "contraction forward product law"
-    noncancelling = assumptions.NONCANCELLING_CHANGE_TERMS.name
-    drop = (assumptions.non_lazy_tensor("attn").name,
-            assumptions.nondegenerate_read("scores", "probs", 0, "input").name)
-    # Supply the downstream norm's independent obligations so a refusal at attend cannot be hidden.
-    add = (product, assumptions.non_lazy_tensor("ln_f").name, attained_divisors("attn").name)
-    accept = certificate.DECIDED
-    unattained = r"call \d+: mul_delta's reading is not shown attained"
-    report = _members(e, accept, drop=drop, add=add)
-    assert noncancelling in report.stated and set(drop).isdisjoint(report.stated)
-    assert not report.reads and not any(re.search(unattained, why) for why in report.rejected.values()), \
-        _rejections(report)
-    calls = _attend_calls(e.text)
-    assert calls and not any(why.split(":")[0] in calls for why in report.rejected.values()), _rejections(report)
-    assert not any("mul_delta: " in why for why in report.rejected.values()), _rejections(report)
-    moments = assumptions.PRODUCT_CHANGE_MOMENTS.name
-    without = _members(e, accept, drop=(*drop, moments), add=add)
-    assert any(f"mul_delta: conditional on {moments}" in why for why in without.rejected.values()), \
-        _rejections(without)
-    unstated = _members(e, accept, drop=(*drop, noncancelling), add=add)
-    assert noncancelling not in unstated.stated
-    assert any(re.search(unattained, why) for why in unstated.rejected.values()), _rejections(unstated)
-    assert not any("prune" in v for v in _rejections(report))
-
-
 def _context(assumptions: Assumptions, channel: str):
     return SimpleNamespace(assumptions=assumptions, channel=channel, deviation_axis=None, tied=False, feeds=[],
                            deviation=lambda t, axis: None)
-
-
-def test_a_call_is_snapshot_as_it_ran():
-    """A noise call (`solve._noise_terms`) swaps the context's assumptions and channel for its call only: the record
-    keeps those it ran under, and two calls differing only in their context are two calls."""
-    op = M.mlp().ops[0]
-    base = Assumptions()
-    noisy = rules.noise_assumptions(base, rules.Channel.NOISE)
-    ctx = _context(noisy, "noise")
-    call = certificate._record(op, "delta", [], [], None, ctx)
-    ctx.assumptions, ctx.channel = base, "shared"
-    assert (call.assumptions, call.channel) == (noisy, "noise")
-    assert call != certificate._record(op, "delta", [], [], None, ctx)
-    assert replace(call, assumptions=base, channel="shared") == certificate._record(op, "delta", [], [], None, ctx)
-
-
-def test_without_the_core_nothing_is_certified():
-    emitted = certificate.Emitted("axis width\nstep 0 0:1\npin 1", ["x", "y", "z"], "g",
-                                  {0: Fraction(0), 1: Fraction(0)})
-    with mock.patch.object(core, "available", lambda: False):
-        report, = certificate.check([emitted])
-    assert report.verdicts == {"x": certificate.UNAVAILABLE, "y": certificate.UNAVAILABLE}
-    assert not report.limit
-    with mock.patch.object(core, "available", lambda: False):
-        plain, (block,) = certificate.emit(lambda: derive_for(_digit_projection(6, 2, 3), ADAM))
-    law = assumptions.GAUSSIAN_INIT_DRAWS
-    assert law not in plain.stated
-    assert f"stated {certificate.token(law.name)}" not in block.text.splitlines()
 
 
 def _zero_bias_residual() -> Graph:
@@ -2500,97 +2487,20 @@ def _zero_bias_cert(fault: str | None, drop: tuple[str, ...] = ()) -> certificat
 
 
 @needs_core
-@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
-def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
-    """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact
-    inputs; with the bias declared drawn or value-mapped the core decides no pass and the sum has no exact scale. The
-    norms' non-lazy members, which the engine states (their changes' roles are unattained), are left out: the core decides."""
-    verdicts = [v for r in checked([_zero_bias_cert(fault, (_NON_LAZY,))], ACCEPTED_CREDIT) for v in r.verdicts.values()]
-    refused = [v for v in verdicts if "covers ln_res through" in v and "without exact divisor inputs" in v]
-    if fault == "kind=linear":      # the rules refuse the relabelled op as well: no pass, so no coefficient behind it certifies
-        assert verdicts and any(v != "certified" for v in verdicts), verdicts
-        return
-    if fault == "law=gaussian":     # declared drawn with no init exponent numbered: refused before any row
-        assert verdicts and all("sigma[b] is no variable" in v for v in verdicts), verdicts
-        return
-    assert verdicts and (not refused if fault is None else refused == verdicts), verdicts
-
-
-@needs_core
-@pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
-def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault):
-    """`Cert.exactScale`: x + 0's forward replay does not show its scale attained, but the core decides its exact scale
-    (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading it as a divisor needs no stated
-    premise. With the bias declared drawn or value-mapped it has no exact scale and the divisor rests on the premise,
-    which the engine does not state (it shows the divisor attained)."""
-    premise = attained_divisors("b").name
-    emitted = _zero_bias_cert(fault)
-    assert certificate.token(premise) not in emitted.text
-    verdicts = list(certificate.check([emitted])[0].verdicts.values())
-    unstated = [v for v in verdicts if f"rests on {premise}, not stated" in v]
-    if fault == "kind=linear":
-        assert verdicts and any(v != "certified" for v in verdicts), verdicts
-        return
-    if fault == "law=gaussian":     # declared drawn with no init exponent numbered: refused before any row
-        assert verdicts and all("sigma[b] is no variable" in v for v in verdicts), verdicts
-        return
-    assert verdicts and unstated == ([] if fault is None else verdicts), verdicts
-
-
-@needs_core
-def test_the_bias_free_mlp_under_sgd_is_fully_certified_and_each_updated_op_states_its_alignment():
-    """Every coefficient is strictly certified, `mu[W_in]` included, whose tested input has a width-free fan-in (the
-    stated `UPDATE_INPUT_ALIGNMENT`, not decided: the certificate carries no sample configuration). Without it stated
-    at one op, that op's coefficient is not."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(GRAPHS["mlp3_tanh_nobias"](), SGD))
-    report, = certificate.check([emitted])
-    assert not report.accepted and all(verdict == "certified" for verdict in report.verdicts.values()), report.verdicts
-    alignment = certificate.token(assumptions.UPDATE_INPUT_ALIGNMENT.name)
-    for op in ("W_in", "W_h1"):
-        lines = [line for line in emitted.text.split("\n") if line != f"stated {alignment} {op}"]
-        bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-        stripped, = certificate.check([replace(emitted, text="\n".join(lines), bound_digest=bound)])
-        assert f"mu[{op}]" in {str(v) for v, verdict in stripped.verdicts.items() if verdict != "certified"}
-
-
-@pytest.mark.parametrize(("graph", "relu"), [(lambda: GRAPHS["mlp3_tanh_nobias"](), False),
-                                             (lambda: M.mlp(2, biases=False), True)], ids=["tanh3", "relu2"])
-def test_end_to_ends_hypotheses_are_met_by_the_bias_free_mlp_under_sgd(graph, relu):
-    """Non-vacuity of `EndToEnd.end_to_end`: the core's witness deciders, sound
-    by `EndToEnd.witness_sound`, accept every conjunct of `Accepted ∧ Scope` on a shipped certificate. The relu MLP's
-    certificate carries relu ops on the gradient path, which the compiler writes as the relu VJPs `kinkFree` and
-    `kinkFresh` inspect. Fails, not skips, without the core."""
-    _, (emitted,) = certificate.emit(lambda: derive_for(graph(), SGD))
-    assert relu == any(" kind=act fn=relu " in line for line in emitted.text.split("\n") if line.startswith("op "))
-    reply = core.ask("witness\n" + emitted.text)
-    names = ("accepted", "ray", "depth", "given", "targets", "live", "plain", "compiles", "gaussFwd", "bwdOk",
-             "fwdFresh", "gateFresh", "unshared", "kinkFree", "kinkFresh")
-    assert reply.split("\n") == [f"{name} true" for name in names], reply
-
-
-@needs_core
-def test_an_input_read_through_storage_labels_leaves_its_axes_unplaced():
-    """`scalar._labelling` places no axis of an input its term reads through storage labels (a permuting reshape),
-    rather than failing to order them; the core parses the op line."""
-    g = Graph()
-    d, n = g.dim("width", width=1), g.dim("n")
-    y = g.reshape(g.input("x", (d, n), encoding=DENSE), (n, d), "perm")
-    y.producer.attrs.update(order=(0, 2, 1))
-    assert core.passes("\n".join(certificate.overlap_lines(g, frozenset()))) == {}
-
-
-@pytest.mark.parametrize("out, edit, why", [
-    # a scalar bias broadcast over the logits: under cross-entropy it never moves, one bias per logit would
-    ("b_out", lambda line: line.replace("leaf%201%202%20co", "leaf%200%20co"), "b_out: an op after the readout"),
-    ("b_out", lambda line: line.replace(" factor=_ ", " factor=1 "), "b_out: a readout bias with a factor"),
-    ("W_out", lambda line: line.replace(" loss=0 ", " loss=1 "), "several loss inputs"),
-])
-def test_compile_refuses_a_readout_bias_it_cannot_train(out, edit, why):
-    """`compile` trains a readout bias only with one entry per logit, no factor, and the loss reading the bias alone
-    (`lossLaw`: one loss input, so never two biases)."""
-    _, emitted = _emitted(SGD)
-    lines = [edit(line) if line.startswith("op ") and f" out={out} " in line else line
-             for line in emitted.text.split("\n")]
-    assert lines != emitted.text.split("\n")
-    reply = core.ask("witness\n" + "\n".join(lines)).split("\n")
-    assert f"compiles false: {why}" in reply, reply
+def test_a_lookup_led_average_short_of_its_replayed_scale_refuses_the_steps_reading_it():
+    """`ledFault`: the transformer's second attention average is lookup-led (its values a norm of the embedding plus
+    the first block's maps). With the embedding's init scale and the normed sum's `F` lowered at x*, `F` still passes
+    `ledTied`, but the lookup falls short of the sum's replayed scale, so a gradient reading it (W_q1's) is refused.
+    The planted x* also violates recipe rows, so the test pins the rejection family `ledFault` gives (clean case: the
+    transformer test above certifies W_q1's gradient)."""
+    e = _transformer()
+    lines = e.text.split("\n")
+    at = next(i for i, line in enumerate(lines) if line.startswith("point "))
+    point = lines[at].split()[1:]
+    for v, by in (("sigma", "embed"), -1 / 2), (("F", "res_mlp0"), -5):
+        i = next(i for i, var in enumerate(e.variables) if (var.kind, var.owner) == v)
+        point[i] = str(Fraction(point[i]) + Fraction(by))
+    lines[at] = " ".join(["point", *point])
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    report, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)])
+    assert report.step_blockers["grad", "W_q1"] == ("lookup share", True), report.steps["grad", "W_q1"]

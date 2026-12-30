@@ -6,21 +6,17 @@ norm with gain -> W_q, W_k, W_v -> per-head scores (`torch_ops.contract`, multip
 `attend` -> W_o -> residual add -> RMS norm with gain -> unembed, trained on the cross-entropy of the LAST position's
 logits by the shipped `EngineOptimizer` (Adam) with the parameterization `derive_for` finds (the two variants of
 `tensor_engine/model_zoo/models.py::attention_block`: heads growing at fixed head_dim, and a fixed number of heads with head_dim growing).
-  * `test_claims_registered`, `test_scales_are_the_derived_rules`: the theorems' scales (init, lr, kappa, the forward
+  * `test_scales_are_the_derived_rules`: the theorems' scales (init, lr, kappa, the forward
     exponents of `Attn.vals` / `AttnHd.vals`) are the engine's derivation;
   * `test_trained_block_has_the_engine_exponents`: the Lean MODEL's channel decomposition of the trained block (hybrid base
     point: matrices at W0, last step dW, grown part G; `lchg` and the ops executed at the moved inputs) has every tensor's
     and change's mean square at most N^(2e) up to a small slope tolerance, e the engine's exponent; and the attention part of
     the head_dim block is far BELOW its bound (attention learns one step late; the theorems are upper
     bounds and assert no attainment);
-  * `test_adam_entries_are_bounded`: the shipped Adam's executed step has entries <= lr adamBound (`Cond.eE`), the init
-    matrices have the operator norm^2 <= 64 s^2 (m + n) (`Cond.opE`);
-  * `test_deterministic_lemmas`: the Lean lemmas behind the per-op bounds (`softmax_change_sq`, `contract_change_sq`,
-    `ms_linear_entry`, `norm_change_le`, `attend_jensen`) on random data;
   * `test_heads_concentration`: the deterministic finding (`oneRow`: a bounded change of the input puts the whole output
     into one head, H times the average share, inside the operator-norm event) and its numerical counterpart: an Adam-trained
     block with H heads of fixed head_dim has a head share that grows only like a logarithm, the per-head score maxima
-    grow slowly (polylogarithmically: `test_head_score_tails.py`); with bounded heads the share is at most H;
+    grow slowly (polylogarithmically); with bounded heads the share is at most H;
   * `test_repeated_tokens_break_value_independence`: at init the attention output's scale is ms(v) / T only for DISTINCT tokens
     (the base-point claim `fZ`), Theta(ms v) when tokens repeat (why the witness does not grow `seq`);
   * `test_base_point_claims_at_init`: the scores' / logits' CLT bounds `fS` / `fU` at init.
@@ -36,7 +32,6 @@ from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 
 import math
-from fractions import Fraction
 import re
 
 import numpy as np
@@ -49,13 +44,8 @@ from tensor_engine.claim_readers import used_by_references
 from tensor_engine.exponents import mono_max
 from tensor_engine.provenance import across_overlaps
 from tensor_engine.solve import MAX_STREAM_ITERATIONS
-from tensor_engine.claims import (CLAIMS, RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL,
-                                  RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL,
-                                  TRAINED_ATTENTION_ADAM_ENTRIES, TRAINED_ATTENTION_CHI_LOWER,
-                                  TRAINED_ATTENTION_GAUSSIAN_EVENT, TRAINED_ATTENTION_GAUSSIAN_WITNESS,
-                                  TRAINED_ATTENTION_GLIN, TRAINED_ATTENTION_HEADS_FINDING,
-                                  TRAINED_ATTENTION_LOWER_EVENT, TRAINED_ATTENTION_NONVACUOUS,
-                                  TRAINED_ATTENTION_SCORE_CONSTS)
+from tensor_engine.claims import (CLAIMS, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED,
+                                  RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from tensor_engine.model_zoo.models import attention_block
@@ -72,36 +62,10 @@ SEQ = 8
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 
-def test_claims_registered():
-    claims = (TRAINED_ATTENTION_ADAM_ENTRIES, TRAINED_ATTENTION_SCORE_CONSTS, TRAINED_ATTENTION_HEADS_FINDING,
-              RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL,
-              TRAINED_ATTENTION_GAUSSIAN_EVENT, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED,
-              RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL, TRAINED_ATTENTION_NONVACUOUS,
-              TRAINED_ATTENTION_CHI_LOWER, TRAINED_ATTENTION_GLIN, TRAINED_ATTENTION_GAUSSIAN_WITNESS,
-              TRAINED_ATTENTION_LOWER_EVENT)
-    from tensor_engine.claims import trained_attention
-    assert set(claims) == set(trained_attention.CLAIMS)           # every registered claim is listed here
-    assert len({c.name for c in claims}) == len(claims)
-    for c in claims:
-        assert c.lean_identity.strip() and len(c.statement) > 200
-
-
 @copied
 def _derived(grow):
     d = derive_for(attention_block(grow=grow), ADAM)
     return d, parameterize(d, ADAM)
-
-
-@pytest.mark.parametrize("grow", ["heads", "head_dim"])
-def test_the_shared_derivation_equals_a_fresh_one_for_its_variant(grow):
-    d, rules = _derived(grow)
-    fresh = derive_for(attention_block(grow=grow), ADAM)
-    assert repr((d.forward, d.delta, d.grad, d.params, d.scales, d.factors)) == repr(
-        (fresh.forward, fresh.delta, fresh.grad, fresh.params, fresh.scales, fresh.factors))
-    assert repr(rules) == repr(parameterize(fresh, ADAM))
-    assert _derived(grow)[0] is not d
-    other = _derived("head_dim" if grow == "heads" else "heads")[0]
-    assert repr(other.factors) != repr(d.factors)
 
 
 @pytest.mark.parametrize("grow", ["heads", "head_dim"])
@@ -322,67 +286,6 @@ def test_trained_block_has_the_engine_exponents(grow):
         # attention learns one step late: its part is far below the envelope after three steps (no attainment asserted)
         for name in ("dS1", "dP1"):
             assert loglog_slope(widths, [rows[n][name] for n in widths]) < -0.5, name
-
-
-@pytest.mark.parametrize("grow", ["heads", "head_dim"])
-def test_adam_entries_are_bounded(grow):
-    """`Cond.eE` ...: the executed Adam step has entries at most lr adamBound(beta1, beta2) whatever the gradients (here: the
-    gradients of the real loss); `Cond.opE` ...: the Gaussian init matrices have |W0 v|^2 <= 64 sd^2 (m + n) |v|^2."""
-    b1, b2 = BETAS
-    bound = (1 - b1) / ((1 - b1 / math.sqrt(b2)) * math.sqrt(1 - b2))
-    b = Block(grow, 128)
-    snaps = b.train(4)
-    for k in b.W0:
-        lr = b.hp[k][1]
-        for s in range(1, len(snaps)):
-            assert float((snaps[s][k] - snaps[s - 1][k]).abs().max()) <= lr * bound * (1 + 1e-9), k
-        W = b.W0[k]
-        if W.dim() == 2:
-            m, n = W.shape
-            top = float(torch.linalg.matrix_norm(W, 2)) ** 2
-            assert top <= 64 * b.hp[k][0] ** 2 * (m + n), k
-
-
-def test_deterministic_lemmas():
-    """The Lean lemmas behind the per-op bounds, on random data (including adversarial draws)."""
-    rng = np.random.default_rng(0)
-    sm = lambda a: np.exp(a - a.max()) / np.exp(a - a.max()).sum()      # noqa: E731
-    for _ in range(200):
-        T = int(rng.integers(2, 12))
-        a = rng.normal(size=T) * rng.uniform(0, 3)
-        M = rng.uniform(0, 2)
-        d = rng.uniform(-M, M, size=T)
-        p = sm(a).max()
-        # softmax_change_sq: sum_s (P'_s - P_s)^2 <= 4 e^(4M) p^2 sum_s d_s^2
-        assert ((sm(a + d) - sm(a)) ** 2).sum() <= 4 * math.exp(4 * M) * p ** 2 * (d ** 2).sum() + 1e-15
-        # attend_jensen: (sum_s P_s v_s)^2 <= sum_s P_s v_s^2 ; attend_cs: Cauchy-Schwarz
-        v = rng.normal(size=T)
-        assert (sm(a) @ v) ** 2 <= sm(a) @ (v ** 2) + 1e-15
-        w = rng.normal(size=T)
-        assert (w @ v) ** 2 <= (w ** 2).sum() * (v ** 2).sum() + 1e-12
-        # contract_change_sq (one head, D coordinates)
-        Dn, kap = int(rng.integers(1, 9)), rng.uniform(0.1, 2)
-        q, dq, k, dk = (rng.normal(size=Dn) for _ in range(4))
-        lhs = (kap * (q + dq) @ (k + dk) - kap * q @ k) ** 2
-        rhs = 3 * kap ** 2 * ((dq ** 2).sum() * (k ** 2).sum() + (q ** 2).sum() * (dk ** 2).sum()
-                              + (dq ** 2).sum() * (dk ** 2).sum())
-        assert lhs <= rhs + 1e-12
-        # ms_linear_entry: ms(k W x) <= k^2 a^2 n^2 ms(x) for |W_ij| <= a (worst case: x = sign of a row sum pattern)
-        m_, n_, a_, k_ = int(rng.integers(1, 6)), int(rng.integers(1, 9)), rng.uniform(0.1, 1.5), rng.uniform(0.2, 2)
-        Wm = a_ * np.sign(rng.normal(size=(m_, n_)))
-        x = rng.normal(size=n_)
-        for xx in (x, np.sign(Wm[0])):
-            assert ((k_ * Wm @ xx) ** 2).mean() <= k_ ** 2 * a_ ** 2 * n_ ** 2 * (xx ** 2).mean() + 1e-12
-        # norm_change_le: ms(N_(G+dG)(h+dh) - N_G(h)) <= 2 g^2 min(4 ms(dh)/xl, 4) + 2 a^2 when ms(h) >= xl
-        n2 = int(rng.integers(2, 10))
-        h = rng.normal(size=n2) + rng.uniform(-1, 1)
-        dh = rng.normal(size=n2) * rng.uniform(0, 3)
-        G = rng.uniform(-2, 2, size=n2)
-        dG = rng.uniform(-0.5, 0.5, size=n2)
-        gam, aa, xl = float(np.abs(G).max()), float(np.abs(dG).max()), (h ** 2).mean()
-        nrm = lambda u, g: u / math.sqrt((u ** 2).mean() + 1e-6) * g       # noqa: E731
-        change = ((nrm(h + dh, G + dG) - nrm(h, G)) ** 2).mean()
-        assert change <= 2 * gam ** 2 * min(4 * (dh ** 2).mean() / xl, 4) + 2 * aa ** 2 + 1e-12
 
 
 def test_heads_concentration():

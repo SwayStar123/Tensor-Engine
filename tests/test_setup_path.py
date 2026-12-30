@@ -17,6 +17,7 @@ from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.parameterization import (MultiplierFree, PastCrossover, UnitInit, coefficient_premises,
                                             factor_branches)
+from tensor_engine.setup_plan import SetAt
 from tests.setup_cases import CASES, rules_case, derived_case, traced_case
 
 BETAS = (0.9, 0.99)
@@ -203,6 +204,21 @@ def test_markers_set_as_plain_values_are_refused_as_set_without_ratios(isolated_
     frontend._MULTIPLIERS.update({key: float(value) for key, value in frontend._MULTIPLIERS.items()})
     with pytest.raises(ValueError, match="markers .* were set without ratios"):
         traced.init_(build(scale), rules, scale)
+
+
+def test_markers_set_at_ratios_missing_a_moved_axis_are_stale(isolated_markers):
+    """An axis a marker's ratios do not name is read at 1: missing a moved axis refuses, naming extra axes at 1 runs."""
+    name, scale = "marker", CASES["marker"][3]
+    d = derived_case(name)
+    rules, traced, build = parameterize(d, ADAM, gauge=MultiplierFree()), traced_case(name), CASES[name][0]
+    traced.set_multipliers(d.factors, scale, factor_branches(d))
+    written = dict(frontend._MULTIPLIERS)
+    assert any(ratio != 1 for value in written.values() for ratio in value.ratios.values())
+    frontend._MULTIPLIERS.update({key: SetAt(value, {}) for key, value in written.items()})
+    with pytest.raises(ValueError, match="markers .* were set at ratios"):
+        traced.init_(build(scale), rules, scale)
+    frontend._MULTIPLIERS.update({key: SetAt(value, {**value.ratios, "unmoved": 1}) for key, value in written.items()})
+    traced.init_(build(scale), rules, scale)
 
 
 def test_markers_written_by_the_generated_module_at_one_scale_are_stale_for_a_traced_run_at_another(isolated_markers):

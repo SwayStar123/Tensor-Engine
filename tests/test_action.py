@@ -11,12 +11,14 @@ from dataclasses import replace
 
 from tensor_engine import step_constants as sc
 from tensor_engine.action import action_ratio
-from tensor_engine.assumptions import INDEPENDENT_INPUT_COORDINATES, LOOKUP_COLUMN_ACTION, UNDRAWN_ACTION
+from tensor_engine.assumptions import (GAUSSIAN_PROBE_INPUT, INDEPENDENT_INPUT_COORDINATES, LOOKUP_COLUMN_ACTION,
+                                       UNDRAWN_ACTION)
 from tensor_engine.calculus import Elementwise, Identity, Orthogonal
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.newton_schulz import Orthogonaliser
 from tensor_engine.relative import LAMB, LARS
 from tensor_engine.use_kernels import Uses, coherence, equicorrelated
+from tests import bands
 
 BETAS = (0.9, 0.999)
 SIGN, POLAR = Elementwise(damped=False), Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR)
@@ -159,14 +161,20 @@ def test_polar_action_closes_on_a_coherence_from_its_structures_ranks(inputs, si
     (SIGN, lambda n, k: 1 + (n - 1) * 2 / math.pi / k),
     (POLAR, lambda n, k: (n + k - 32) / k),
 ])
-def test_many_uncorrelated_uses_are_drawn_through_their_span(transform, expected):
+def test_many_uncorrelated_uses_are_drawn_through_their_span(transform, expected, monkeypatch):
     """K = 1024 > 8 max(m, n) uncorrelated uses: the draw reads the step's action through the signals' span
-    (`step_constants._span_action`), within its one draw's band (R - 1 of order n / K, to 15%) of each closed form."""
+    (`step_constants._span_action`); over 16 of its seeds (the shipped one, 0, among them) R - 1's mean is each closed
+    form's within its t band."""
     m, n, k = 32, 48, 1024
     context = Context()
-    ratio = sc.drawn_action(replace(_law(m, n, k, 0.0), context=context), transform, BETAS)
-    assert ratio - 1 == pytest.approx(expected(n, k) - 1, rel=0.15)
+    sc.drawn_action(replace(_law(m, n, k, 0.0), context=context), transform, BETAS)
     assert context.stated == [sc.DRAWN_STEP]
+    rng = np.random.default_rng
+    draws = []
+    for seed in range(16):
+        monkeypatch.setattr(np.random, "default_rng", lambda _, seed=seed: rng(seed))
+        draws.append(sc.drawn_action(_law(m, n, k, 0.0), transform, BETAS) - 1)
+    assert abs(np.mean(draws) - (expected(n, k) - 1)) < bands.mean(draws)
 
 
 def test_a_quintic_muon_step_is_drawn_and_one_over_the_cap_is_read_isotropic(monkeypatch):
@@ -282,3 +290,20 @@ def test_a_weight_relative_action_is_its_inner_transforms_draw(relative):
     wrapper = relative.transform
     law = replace(_law(16, 24, 4, 0.0), uses=4.0, mean=0.05)
     assert action_ratio(law, wrapper, BETAS) == sc.drawn_action(law, wrapper.inner, BETAS)
+
+
+def test_a_one_use_step_on_a_declared_input_spectrum_reads_it():
+    """One use on a Gaussian input of covariance eigenvalues s (mean 1): SGD's R = E|x|^4 / (E|x|^2 E x^2) =
+    n + 2 mean(s^2), not the equal-variance n + 2; Sign's independent-coordinate form does not apply (the draw)."""
+    n = 24
+    s = np.zeros(n)
+    s[:2] = n / 2
+    for spectrum, expected in ((s, n + 2.0 * n / 2), (np.ones(n), n + 2.0)):
+        context = Context()
+        law = replace(_law(16, n, 1, 0.0, x=sc.Stat(1.0, spectrum=spectrum)), context=context)
+        assert action_ratio(law, Identity(), BETAS) == pytest.approx(expected, rel=1e-12)
+        assert context.stated == [GAUSSIAN_PROBE_INPUT]
+    context = Context()
+    law = replace(_law(16, n, 1, 0.0, x=sc.Stat(1.0, spectrum=s)), context=context)
+    assert action_ratio(law, SIGN, BETAS) == sc.drawn_action(replace(law, context=None), SIGN, BETAS)
+    assert context.stated == [sc.DRAWN_STEP]

@@ -11,7 +11,7 @@ from functools import lru_cache
 from typing import Any, Callable, Mapping
 
 from ..assumptions import DEPTH_COHERENCE, SUM_TERM_MOMENTS, Premise, Stated
-from ..exponents import ONE, ZERO, Envelope, Mono, cached_hash, exact_key, sweeping
+from ..exponents import ONE, ZERO, Envelope, Mono, cached_hash, exact_key, metered, sweeping
 from . import rests as premises_table
 
 F = Fraction
@@ -516,6 +516,9 @@ class Claim:
     ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
     its `premises`. ``entails``: (parent, child) names of `Stated` assumptions it proves the first implies the second
     (`Stated.entails`).
+    ``flip_shown``: the `rests` its Lean statement does not need at a stream update whose writes flip over the earlier
+    layers (`Core/DepthTie.lean`'s mean-zero fact, untied): the statement follows from that fact
+    (`Proofs/Core/DepthTieClaims.lean`).
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -549,6 +552,7 @@ class Claim:
     entails: tuple[tuple[str, str], ...] = ()
     betas: tuple[BetaHypothesis, ...] = ()
     lower: LowerCredit | None = None
+    flip_shown: tuple[Premise, ...] = ()
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}
@@ -573,6 +577,8 @@ class Claim:
         sided = TERMS_BOUNDS.get(self.terms_kind)
         if sided is not None and self.bounds is not sided:
             raise ValueError(f"claim {self.name}: terms_kind {self.terms_kind!r} declares bounds={sided}")
+        if set(self.flip_shown) - set(self.rests):
+            raise ValueError(f"claim {self.name}: flip_shown names premises it does not rest on")
         if circular := sorted(set(self.discharges) & self.premises):
             raise ValueError(f"claim {self.name}: cannot discharge {circular}, a premise of its own reading")
 
@@ -749,8 +755,8 @@ def _restricted(by_id: _ById, indices: tuple[int, ...]) -> Claim:
 
 
 # A claim and its inputs by representation (`exact_key`: an `Envelope` compares by value, not by form) determine the
-# terms, so they are shared.
-@lru_cache(maxsize=1 << 16)
+# terms, so they are shared; a hit charges a `search_budget` the steps they took
+@metered(1 << 16)
 def _reading(by_id: _ById, inputs: tuple[tuple[str, Any], ...]) -> tuple[Mono, ...]:
     # `Envelope` has only ``groups``, so ``key[1]`` (an `exact_key`) rebuilds it exactly
     return tuple(_evaluate(by_id.claim, {name: Envelope(key[1]) if type(key) is tuple else key

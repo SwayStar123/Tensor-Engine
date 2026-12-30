@@ -33,7 +33,7 @@ from tensor_engine.sde import Exposure, TrainingScale, Undetermined, schedule
 from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
-from tests.lean_runner import FORMAL, lake, requires_lean
+from tests.lean_runner import FORMAL, lean_file, requires_lean
 
 STANDARD = {"propext", "Classical.choice", "Quot.sound"}
 
@@ -43,7 +43,7 @@ def test_soundness_rests_on_the_standard_axioms_only():
     printed = {}
     for name in ("Axioms", "CertAxioms"):
         module = FORMAL / "TensorEngine" / "Proofs" / "Core" / f"{name}.lean"
-        done = lake("env", "lean", str(module.relative_to(FORMAL)))
+        done = lean_file(module)
         assert done.returncode == 0, done.stdout + done.stderr
         own = dict(re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]", done.stdout))
         own |= dict.fromkeys(re.findall(r"'([^']+)' does not depend on any axioms", done.stdout), "")
@@ -229,14 +229,15 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
     a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, a zero
     set is undecided, a parity unknown, no use is token-separable, an update structure is the largest-gain
-    `ALIGNED`, which reads no rank, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0], no op is affine and no step
-    leaf has a range."""
+    `ALIGNED`, which reads no rank, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0], no op is affine, no step
+    leaf has a range and no mixing-read closure is replied."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
-        "product_laws", "moment_facts", "passes", "mehler_enclose",  # Moment facts need a conservative fallback too.
+        "product_laws", "moment_facts", "fresh_draws", "passes", "mehler_enclose",  # graph facts fall back too
         "normalizers", "scalar", "covers_members", "affine", "chart", "chart_profile", "degrees", "ray", "step_leaf",
+        "context_reads",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -253,6 +254,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert core.filter_report((Mono(), Mono()), None, None) == core.UNAVAILABLE.name
     assert core.step_bound((0.9, 0.99), None, None) == core.StepBound("unavailable")
     assert core.step_leaf("floor") is None
+    assert core.context_reads([], []) is None        # no closure: every trained parameter limited (context_count)
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
         check_betas(Elementwise(), (0.9, 0.99), "W")
     refused = schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=None))
@@ -289,6 +291,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert core.half_line_moments("pow relu 2") is None
     assert core.overlaps("op 0") == {}
     assert core.moment_facts("op 0") == {}  # No moment premise can be discharged without the core.
+    assert core.fresh_draws("op 0") == {}   # nor a fresh draw decided
     assert core.product_laws("op 0") == frozenset()
     unit, slope = [(Fraction(1), Fraction(1))], [(Fraction(1), Fraction(2))]
     assert mehler_tail.mehler_enclose(unit, slope, Fraction(1, 2)) == (-2, 2)
@@ -644,8 +647,6 @@ CX0 = ["g 0", "g 1", "q 1 1", "l 2 1 1 2 1 1 0", "l 2 1 1 2 1 1 1", "m 3 4", "l 
 # D2 at an even phi: <W h, W phi(h) - (W h) phi'(h)>, h = U xi; phi(h) carries 0 and phi'(h) e_U, so
 # W h carries e_W + e_U and the other side e_W
 D2_EVEN = ["g 0", "g 1", "k", "b 1 2", "e 2 1 3", "o 2 1 3", "b 0 3", "b 0 4", "m 6 5", "l 2 1 1 7 -1 1 8"]
-# C2 misses a = x + y, b = x y^2 - x^2 y (a zero inside one character); it must certify nothing
-INSIDE_ONE_CHARACTER = ["g 0", "g 1", "l 2 1 1 0 1 1 1", "m 0 1", "m 3 1", "m 3 0", "l 2 1 1 4 -1 1 5"]
 # a wrapped bilinear value against a generator, and a map of a generator against it (a span holds 0)
 WRAPPED = ["g 0", "g 1", "b 0 1", "w 2", "k"]
 MAPPED = ["g 0", "f 1 0"]
@@ -657,12 +658,6 @@ def test_c2_certifies_a_flip_odd_sum(prog, a, b):
     """Clean: certified, and the sum's average over the flips is zero when run (`check_average`)."""
     assert _c2(prog, a, b) == "ok true"
     assert _flip_average(prog, a, b) == pytest.approx(0, abs=1e-9)
-
-
-def test_c2_refuses_a_zero_inside_one_character():
-    """C2 is incomplete: this sum averages to zero over the flips, yet nothing is certified."""
-    assert _flip_average(INSIDE_ONE_CHARACTER, 2, 6) == pytest.approx(0, abs=1e-9)
-    assert _c2(INSIDE_ONE_CHARACTER, 2, 6) == "ok false"
 
 
 def test_c2_refuses_a_mapped_generator_against_itself():

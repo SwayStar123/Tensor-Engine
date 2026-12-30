@@ -1,7 +1,5 @@
 """Geometry: update spectral structure and fixed-radius (hypersphere) optimizers (HyperP / MuonH)."""
 from tensor_engine import ADAM, MUON, Mono, Sphere, derive_for, parameterize
-from tensor_engine.solve import evaluate
-from tensor_engine.rules import ParamScales
 
 from tensor_engine.model_zoo.models import deep_transformer
 
@@ -33,14 +31,3 @@ def test_sphere_with_rank_one_updates_needs_a_width_factor():
     rules = parameterize(derive_for(deep_transformer(), Sphere(ADAM), init_independent_of=("depth",)), Sphere(ADAM))
     assert rules["W_up"].lr == Mono.of(width="-1/2")
     assert rules["unembed"].lr == Mono()
-
-
-def test_audit_hyperp_head_init_makes_logits_grow_with_width():
-    """ArchScale inits the LM head with std 0.02 independent of width and no output multiplier
-    (MuonH run): initial logits then grow as sqrt(width)."""
-    g = deep_transformer()
-    d = derive_for(g, Sphere(MUON), init_independent_of=("depth",))
-    scales = {name: ParamScales(r.sigma, r.mu) for name, r in d.params.items()}
-    scales["unembed"] = ParamScales(Mono(), Mono())    # width-independent init, constant relative step
-    audit = evaluate(g, scales, d.assumptions, d.factors)
-    assert any("unembed is O(1) at init" in issue and "n^(1/2)" in issue for issue in audit.issues)

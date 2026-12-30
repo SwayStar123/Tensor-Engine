@@ -111,9 +111,12 @@ def test_the_unit_constant_carries_the_ids_gram_across_positions():
     ms = []
     for seed in range(300):
         torch.manual_seed(seed)
-        executed = _model(graph, d, rules, "unit", shape)
+        # The constructor samples these same parameters in graph order. Unit scales depend only on the rules and shape.
+        for key, value in model.initial_params().items():
+            model.params[key] = value
         tokens = torch.randint(0, vocab, (8, 8), generator=torch.Generator().manual_seed(10_000 + seed))
-        _, rec = executed(tokens, record=True)
+        with torch.no_grad():
+            _, rec = model(tokens, record=True)
         ms.append(float(rec[attn][0].pow(2).mean()))
     ms = torch.tensor(ms, dtype=torch.float64)
     band = bands.mean(ms.numpy(), tests=2)                    # the mean square's band; the RMS is its monotone image

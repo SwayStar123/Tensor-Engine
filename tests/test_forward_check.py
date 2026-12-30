@@ -1,5 +1,6 @@
 """Setup on the target refuses a forward that is not the traced graph at the target's scale (`Traced.check_forward`)."""
 import math
+from dataclasses import replace
 from fractions import Fraction
 
 import numpy as np
@@ -15,6 +16,7 @@ from tensor_engine.forward_check import Law
 from tensor_engine.frontend import _forward_state, _state_of
 from tensor_engine.read_log import REGISTRIES
 from tensor_engine.parameterization import UnitInit, factor_branches
+from tests.cached import cache
 
 SETUP = ("init_", "apply_multipliers", "param_groups")
 
@@ -87,10 +89,17 @@ class Denoiser(nn.Module):
         return self.head(torch.relu(self.mid(torch.relu(self.inp(x))))) * self.output_gain
 
 
-def _denoiser(capped):
+@cache
+def _denoiser_reference(capped):
     traced = trace(lambda width: Denoiser(width, capped), lambda _: (torch.randn(2, 3, 8, 8),), (16, 32),
                    {"x": "BCHW"})
     return traced, *_rules(traced)
+
+
+def _denoiser(capped):
+    traced, derivation, rules = _denoiser_reference(capped)
+    # Traced.checked and Traced.passed are init=False. Each test starts with both caches empty.
+    return replace(traced), derivation, rules
 
 
 def test_a_constant_gain_denoiser_reaches_optimizer_setup_at_256():
@@ -251,9 +260,15 @@ class RoundedScale(nn.Module):
         return self.out(torch.relu(self.mid(torch.relu(self.inp(x)))) * self.scale)
 
 
-def _rounded():
+@cache
+def _rounded_reference():
     traced = trace(RoundedScale, lambda _: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
     return traced, *_rules(traced)
+
+
+def _rounded():
+    traced, derivation, rules = _rounded_reference()
+    return replace(traced), derivation, rules
 
 
 def test_a_rounded_extent_and_its_power_continue_their_laws_at_the_target():

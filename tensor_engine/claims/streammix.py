@@ -1,10 +1,10 @@
 """Finite weighted sums, executed Sinkhorn bounds, and multi-stream residual identities."""
 from __future__ import annotations
 
-from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .core import Bounds, F, Claim, LowerCredit, PROBABILITY, claim_exports
 from .positivity import ALIGNED_ROW, COMMON_PART, TIES_CONDITIONAL
-from ..assumptions import (BOUNDED_LOGITS, COEFFICIENT_GRADIENT_INDEPENDENCE, COHERENT_AVERAGE, ORTHOGONAL_TERMS,
-                          STREAM_GRADIENT_INDEPENDENCE)
+from ..assumptions import (BOUNDED_LOGITS, COEFFICIENT_GRADIENT_INDEPENDENCE, COHERENT_AVERAGE,
+                           ORTHOGONAL_BLOCK_DEVIATIONS, ORTHOGONAL_TERMS, STREAM_GRADIENT_INDEPENDENCE)
 
 AREA = "StreamMix"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -41,6 +41,37 @@ WEIGHTED_SUM_COHERENT = Claim(
     = (N ^ ({c0_size} * k + {c0_weight} * a + {c0_x} * ξ + {c0_factor} * κ)) ^ 2
 """,
     rests=(COHERENT_AVERAGE,),
+)
+
+COHERENT_SUM = Claim(
+    name="coherent_sum",
+    bounds=Bounds.UPPER,
+    used_by=("the derivation certificate checker (`Core/Linear.lean`'s `averagedReading`): an op whose "
+             "`Assumptions.init_coherent` entry is its averaged count alone reads that average coherent, as its "
+             "Cauchy-Schwarz bound, attained on `coherent averages`"),
+    statement=("A sum of n terms u_i in L^2 (any joint law) has E[(sum_i u_i)^2] <= n sum_i E[u_i^2] (Cauchy-Schwarz, "
+               "every draw): the coherent bound, which grows with the count. Below, on `coherent averages` read as "
+               "every term's mean at least mu > 0 with E[u_i^2] <= C mu^2 (the operands' cross moment E[u_i] does not "
+               "vanish with the count, on the terms' scale): E[(sum_i u_i)^2] >= (sum_i E[u_i])^2 >= (n mu)^2 "
+               "(Jensen), so n sum_i E[u_i^2] <= C E[(sum_i u_i)^2], the coherent bound attained up to C, whatever "
+               "the count. A normalised average puts its weights in the u_i. The forward average only: the op's other "
+               "calls rest on their own claims."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (u : Fin n → Ω → ℝ) (hr_memlp_two : ∀ i, MemLp (u i) 2 volume),
+  ∫ ω, (∑ i, u i ω) ^ 2 ≤ (n : ℝ) * ∑ i, ∫ ω, (u i ω) ^ 2
+""",
+    rests=(COHERENT_AVERAGE,),
+    lower=LowerCredit(
+        conditions=(COHERENT_AVERAGE.name,),
+        lean=PROBABILITY + """
+  (n : ℕ) (u : Fin n → Ω → ℝ) (hr_memlp_two : ∀ i, MemLp (u i) 2 volume) (μ C : ℝ) (hd_nonnegative_constant : 0 ≤ C)
+  (hp_coherent_averages : 0 < μ) (hp_coherent_averages : ∀ i, μ ≤ ∫ ω, u i ω)
+  (hp_coherent_averages : ∀ i, ∫ ω, (u i ω) ^ 2 ≤ C * μ ^ 2),
+  ((n : ℝ) * μ) ^ 2 ≤ ∫ ω, (∑ i, u i ω) ^ 2 ∧
+    (n : ℝ) * ∑ i, ∫ ω, (u i ω) ^ 2 ≤ C * ∫ ω, (∑ i, u i ω) ^ 2
+""",
+    ),
 )
 
 WEIGHTED_SUM_ORTHOGONAL = Claim(
@@ -158,10 +189,13 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "ymax^2 2 (1 + n ymax) sum_i w_i^2 (m^2 <= (sum_k y_k) sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). "
                "With entries ymax <= kappa^2 / n "
                "(`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), "
-               "independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with "
-               "P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the "
-               "same: exponent v - size, an upper bound (the composition's constant is not optimised, and the "
-               "lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
+               "independent of n. Composed over any count K >= 1 with |logits| <= H, the executed map's Frobenius "
+               "JVP, VJP and finite change have gain exp(B) exp(4 H) / n, B independent of K and n "
+               "(`SinkhornSensitivity.sinkhorn_chain_jvp`, `_vjp`, `_delta`: the potentials' increments summed as a "
+               "chain under the Dobrushin contraction): exponent v - size uniformly in the count, an upper bound "
+               "(the lower bound is not proved; B depends on eps and H only, is H (exp(2 H) - 1) at eps = 0 and is "
+               "unbounded as eps -> 1-: an O(1) constant, not a usable number). The first step's softmax is the same "
+               "map with x = exp(logits)."),
     terms=((("v", F(1)), ("size", F(-1))),),
     unattained=("two-sided only on the cotangent's part S-weighted orthogonal to the gauge matrices a 1^T + 1 b^T "
                 "(unproved, checked on the executed ops: `tests/test_streammix.py`); gauge parts pass only through "
@@ -352,6 +386,32 @@ HYPER_STREAM_DEVIATION = Claim(
 """,
 )
 
+HYPER_DEVIATION_SUM = Claim(
+    name="hyper_deviation_sum",
+    rests=(ORTHOGONAL_BLOCK_DEVIATIONS,),
+    bounds=Bounds.UPPER,
+    used_by=("the multi-stream residual's deviation (`Channel.DEVIATION`) under a near-identity mixing, which has no "
+             "consensus contraction: the init part of the streams' deviation from their mean is every block's added "
+             "deviation transported by the later blocks' mixings, summed over depth"),
+    statement=("A coordinate of the sum of L blocks' transported added deviations, x = sum_l x_l (x_l in L^2 block "
+               "l's contribution after the later blocks' mixings), pairwise orthogonal (E[x_l x_m] = 0 for l != m), "
+               "has exactly E[x^2] = sum_l E[x_l^2], so at most L B where every E[x_l^2] <= B. Exponent reading with "
+               "L = N^depth and one block's transported deviation N^deviation: depth/2 + deviation (a CLT sum over "
+               "depth, not the L of an aligned one)."),
+    terms=((("depth", F(1, 2)), ("deviation", F(1))),),
+    lean_identity=PROBABILITY + """
+  (L : ℕ) (B : ℝ) (x : Fin L → Ω → ℝ)
+  (hr_memlp_two : ∀ l, MemLp (x l) 2 volume)
+  (hp_orthogonal_block_deviations : ∀ l m, l ≠ m → ∫ ω, x l ω * x m ω = 0),
+  ∫ ω, (∑ l, x l ω) ^ 2 = ∑ l, ∫ ω, x l ω ^ 2 ∧
+    ((∀ l, ∫ ω, x l ω ^ 2 ≤ B) → ∫ ω, (∑ l, x l ω) ^ 2 ≤ L * B)
+""",
+    lean_scaling="""
+∀ (N k v : ℝ), 0 < N →
+  N ^ k * (N ^ v) ^ 2 = (N ^ ({c0_depth} * k + {c0_deviation} * v)) ^ 2
+""",
+)
+
 COLUMN_SUBSTOCHASTIC_TRANSPORT = Claim(
     name="column_substochastic_transport",
     bounds=Bounds.UPPER,
@@ -443,10 +503,10 @@ HYPER_DEPTH_SUM_COHERENT = Claim(
 """,
 )
 
-CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, WEIGHTED_SUM_VJP,
+CLAIMS = (WEIGHTED_SUM_COHERENT, COHERENT_SUM, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, WEIGHTED_SUM_VJP,
           SINKHORN_STEP_DERIVATIVE, SINKHORN_EXECUTED,
-          FIXED_SUM_ANNIHILATION, HYPER_STREAM_DEVIATION, COLUMN_SUBSTOCHASTIC_TRANSPORT, HYPER_DEPTH_BOUND,
-          HYPER_DEPTH_SUM_COHERENT)
+          FIXED_SUM_ANNIHILATION, HYPER_STREAM_DEVIATION, HYPER_DEVIATION_SUM, COLUMN_SUBSTOCHASTIC_TRANSPORT,
+          HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT)
 
 # further Lean theorems whose axioms the tests check
 # the Sinkhorn response's cross-ratio invariance, its sup-norm round bound and the weighted-L2 one-step contraction;
@@ -467,8 +527,8 @@ _TIES = ("ties with possibly negative correlation can cancel (changes are correl
 _DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)"
 _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
               "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")
-_SINKHORN = ("upper_only: the composition of the per-step bounds of sinkhorn_step_derivative (constant C(kappa, "
-             "iters)); no lower bound is proved")
+_SINKHORN = ("upper_only: the composed sinkhorn_step_derivative (constant C(eps, H), uniform in iters); no lower "
+             "bound is proved")
 _HYPER_DELTA = {
     "dx0+dx1+gain+gain": ("the mixing's change on the stream's change, its deviation (fixed_sum_annihilation) and, "
                           "with a column defect, its mean (hyper_stream_deviation): bounded by the change; "),
@@ -556,6 +616,9 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
        for role, prefix in (("dev0+dx1+gain+gain", ""), ("dev0+dx1+gain+gain", "emit prop_grown: "),
                             ("dx0+dx1+gain", ""))},
     ("hyper_residual", "delta", "hyper_stream_deviation", 0, "dx1+gain+x0"):
+        "upper_only: " + _HYPER_DEVIATION["dx1+gain+x0"] + _TIES,
+    # the same reading, sent as the part along the copies' mean (`Channel.RESCALING`)
+    ("hyper_residual", "delta", "hyper_stream_deviation", 0, "emit rescaling: dx1+x0"):
         "upper_only: " + _HYPER_DEVIATION["dx1+gain+x0"] + _TIES,
     **{("hyper_residual", "delta", "equicorrelated_sum", term, prefix + "dev0+dx1+gain+gain"):
        _DEPTH_COHERENT if term == 0 else _DEPTH_CLT for term in (0, 1) for prefix in ("", "emit prop_grown: ")},

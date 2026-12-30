@@ -96,16 +96,19 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
 
 def _uncertified(graph) -> tuple[Stated, ...]:
     """The regimes read for Gaussian draws only (`backward_scale`'s backward ones, the propagation split's), restated
-    where a random matrix reads, and the Z-dot own term (claims.TRANSPOSE_REUSE_STEIN's Stein step) where a Z-dot site
-    is."""
-    from .assumptions import (RANDOM_BACKWARD_INDEPENDENCE, SPLIT_DRAW_LAW, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
-                              ZDOT_OWN_TERM)
+    where a random matrix reads, the Z-dot own term (claims.TRANSPOSE_REUSE_STEIN's Stein step) where a Z-dot site is,
+    and a fresh read's selection laws (`selection.fresh_decided`) where one ranks a route."""
+    from .assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTE_MARGIN_EXPONENT, SELECTION_EXPOSURE_AT_INIT,
+                              SPLIT_DRAW_LAW, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, ZDOT_OWN_TERM)
+    from .defn.selection import fresh_rows
     from .primitives import of
     from .provenance import init_provenance
     drawn = any(of(op).applies_matrix(op) and not op.param.zero_init for op in graph.ops if op.param is not None)
     regimes = (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, SPLIT_DRAW_LAW)
     zdot = (ZDOT_OWN_TERM,) if init_provenance(graph).zdot else ()
-    return (*regimes, *zdot) if drawn else ()
+    fresh = any(fresh_rows(op, graph) for op in graph.ops)
+    selected = (SELECTION_EXPOSURE_AT_INIT, ROUTE_MARGIN_EXPONENT) if fresh else ()
+    return ((*regimes, *zdot) if drawn else ()) + selected
 
 
 def _subgaussian_sites(graph) -> list[str]:

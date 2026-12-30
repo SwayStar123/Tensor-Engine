@@ -176,10 +176,11 @@ def hsu_rate(sizes, sds, shift: float, tests: int = 1) -> float:
     z = np.linspace(-9, 9, GRID + 1)
     z, weight = (z[1:] + z[:-1]) / 2, np.diff(stats.norm.cdf(z))     # normal scores: the tails' mass kept
     va, vb = (sd ** 2 * stats.chi2.ppf(stats.norm.cdf(z), n - 1) / (n - 1) / n for n, sd in zip(sizes, sds))
-    va, vb = np.meshgrid(va, vb)
-    half = stats.t.isf(ALPHA / 2 / tests, min(sizes) - 1) * np.sqrt(va + vb)
+    half = stats.t.isf(ALPHA / 2 / tests, min(sizes) - 1) * np.sqrt(va[None, :] + vb[:, None])
     sd = math.sqrt(sum(s ** 2 / n for n, s in zip(sizes, sds)))
-    tails = stats.norm.sf((half - shift) / sd) + stats.norm.cdf((-half - shift) / sd)
+    # The standard normal survival function at z is Phi(-z). At the null both tails coincide.
+    upper = special.ndtr((shift - half) / sd)
+    tails = 2 * upper if shift == 0 else upper + special.ndtr((-half - shift) / sd)
     return float(weight @ tails @ weight / weight.sum() ** 2)
 
 

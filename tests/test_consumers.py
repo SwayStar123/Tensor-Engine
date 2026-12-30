@@ -20,6 +20,7 @@ from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Rule, St
 from tensor_engine.sde import Undetermined
 from tensor_engine.solve import Derivation, RayLimit
 from tensor_engine.verification import Level
+from tests.cached import cache
 from tests.setup_cases import CASES, derived_case
 from tests.test_setup_oracle import LR, _graph_model_leg, _generated_leg, _initialised, _setup, _traced_leg
 
@@ -133,7 +134,8 @@ RECORDS = {
     Rule: {"param", "shape", "exposure", "assumes", "corrector_status", "offset_certificate_status", "biased_drift",
            "augmented_state", "memory_class", "response_source", "capture", "role", "decay_readings",
            "lr_crossovers",     # a hint on which build decides the lr's branch, not a claim the step reads
-           "deduplicated"},     # premises dropped beside a parent in ``assumes``: what the rule states, not executes
+           "deduplicated",      # premises dropped beside a parent in ``assumes``: what the rule states, not executes
+           "step_positions"},   # read only at a moved build, which these cases do not reach (`test_decay_reading`)
     Derivation: {
         "graph", "assumptions", "params", "forward", "delta", "own", "grad", "attained_delta", "unattained_delta",
         "attained_own", "unattained_grads", "unattained_cuts", "issues", "unsound", "violations", "crossovers", "rises",
@@ -143,11 +145,13 @@ RECORDS = {
         "capture", "pretraining", "noise", "deviation", "streams", "grown_operators", "gradient_uses", "tensor_layers",
         "derived_with", "source", "unstepped", "unreached", "given_inits", "scales", "evaluated_factors",
         "orders_memo", "eps_sized", "reads", "exempt", "enforced", "bound", "ray_binding", "coupled_unmet",
-        "desiderata_conflicts", "desiderata_built", "pruning", "uniqueness_report",
+        "desiderata_conflicts", "open_rays", "axis_reports", "desiderata_built", "pruning", "uniqueness_report",
         "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach", "exchanges",
         "exchange_certificates", "uncertified_exchanges", "carried_reads", "met", "deduplicated",
         "conventions", "eps_unsettled", "face_readings", "refusal_only_attainment", "refuted_premises",
         "row_regimes",      # the regimes each row's rule logged, which `_premises_by_rule` places premises on
+        "op_stated",        # the derived premises each op's rows logged, what `stated_at` reports
+        "attained_compared",    # the tensors whose desideratum rows compare attained change terms (`lazy` reads)
         "contract"},     # read by parameterize into each `Rule.contract`, which the consumers execute
 }
 
@@ -198,12 +202,18 @@ RUNS = sorted({(row[0], row[1]) for rows in EXECUTABLE.values() for row in rows.
               key=lambda run: (run[0], run[1] is not None))
 
 
+@cache
+def _baseline(name, shared, steps):
+    """Read-only outputs of the first clean run. The repeatability check executes its second run independently."""
+    return _outputs(name, shared, steps)
+
+
 @pytest.mark.parametrize("name, shared", RUNS, ids=[f"{n}-{'chosen' if s else 'plain'}" for n, s in RUNS])
 def test_the_unperturbed_consumers_run_alike_twice(name, shared):
     """The null: without a perturbation every consumer runs, and runs identically, so a changed output is the
     field's."""
     steps = STEPS if shared is not None else None
-    first, second = _outputs(name, shared, steps), _outputs(name, shared, steps)
+    first, second = _baseline(name, shared, steps), _outputs(name, shared, steps)
     assert not [c for c in CONSUMERS if _refused(first[c])], first
     assert all(_equal(first[c], second[c]) for c in CONSUMERS)
 
@@ -213,7 +223,7 @@ def test_the_unperturbed_consumers_run_alike_twice(name, shared):
 def test_a_perturbed_field_changes_every_consumer_executing_it(kind, field):
     name, shared, perturbation, consumers, refusal = EXECUTABLE[kind][field]
     steps = STEPS if shared is not None else None
-    base = _outputs(name, shared, steps)
+    base = _baseline(name, shared, steps)
     perturbed = _outputs(name, perturbation if shared is None else _then(shared, perturbation), steps)
     assert not [c for c in consumers if _equal(base[c], perturbed[c])], perturbed
     said = {c: refusal[c] if isinstance(refusal, dict) else refusal for c in consumers}

@@ -23,6 +23,7 @@ import TensorEngine.OpsReal.HyperResidual
 import TensorEngine.OpsReal.Sinkhorn
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Gram
+import TensorEngine.Proofs.L2Basics
 
 open MeasureTheory ProbabilityTheory
 
@@ -70,6 +71,37 @@ theorem weighted_sum_coherent_scaling_holds : weighted_sum_coherent_scaling := b
   intro N k κ a ξ hN
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
   congr 1; ring
+
+/-! ### coherent_sum -/
+
+theorem coherent_sum_identity_holds : coherent_sum_identity := by
+  intro Ω _ _ n u hu
+  have hsum : MemLp (fun ω => ∑ i, u i ω) 2 volume := memLp_finsetSum _ fun i _ => hu i
+  have hpt : ∀ ω, (∑ i, u i ω) ^ 2 ≤ (n : ℝ) * ∑ i, (u i ω) ^ 2 := fun ω => by
+    simpa using weighted_mean_sq_le (fun _ : Fin n => (1 : ℝ)) (fun i => u i ω) (fun _ => zero_le_one)
+  calc ∫ ω, (∑ i, u i ω) ^ 2 ≤ ∫ ω, (n : ℝ) * ∑ i, (u i ω) ^ 2 :=
+        integral_mono hsum.integrable_sq
+          ((integrable_finsetSum _ fun i _ => (hu i).integrable_sq).const_mul _) hpt
+    _ = (n : ℝ) * ∑ i, ∫ ω, (u i ω) ^ 2 := by
+        rw [integral_const_mul, integral_finsetSum _ fun i _ => (hu i).integrable_sq]
+
+theorem coherent_sum_lower_holds : coherent_sum_lower := by
+  intro Ω _ _ n u hu μ C hC hμ hmean hsec
+  have hsum : MemLp (fun ω => ∑ i, u i ω) 2 volume := memLp_finsetSum _ fun i _ => hu i
+  have hint : ∫ ω, ∑ i, u i ω = ∑ i, ∫ ω, u i ω :=
+    integral_finsetSum _ fun i _ => (hu i).integrable one_le_two
+  have hlow : (n : ℝ) * μ ≤ ∫ ω, ∑ i, u i ω := by
+    rw [hint]
+    simpa using Finset.sum_le_sum fun i (_ : i ∈ Finset.univ) => hmean i
+  have hcoh : ((n : ℝ) * μ) ^ 2 ≤ ∫ ω, (∑ i, u i ω) ^ 2 :=
+    (pow_le_pow_left₀ (mul_nonneg (Nat.cast_nonneg n) hμ.le) hlow 2).trans (L2.sq_integral_le hsum)
+  have hsq : ∑ i, ∫ ω, (u i ω) ^ 2 ≤ (n : ℝ) * (C * μ ^ 2) := by
+    simpa using Finset.sum_le_sum fun i (_ : i ∈ Finset.univ) => hsec i
+  refine ⟨hcoh, ?_⟩
+  calc (n : ℝ) * ∑ i, ∫ ω, (u i ω) ^ 2 ≤ (n : ℝ) * ((n : ℝ) * (C * μ ^ 2)) :=
+        mul_le_mul_of_nonneg_left hsq (Nat.cast_nonneg n)
+    _ = C * ((n : ℝ) * μ) ^ 2 := by ring
+    _ ≤ C * ∫ ω, (∑ i, u i ω) ^ 2 := mul_le_mul_of_nonneg_left hcoh hC
 
 /-! ### weighted_sum_orthogonal -/
 
@@ -1956,6 +1988,22 @@ theorem hyper_stream_deviation_identity_holds : hyper_stream_deviation_identity 
 theorem hyper_stream_deviation_scaling_holds : hyper_stream_deviation_scaling := by
   intro N e c μ hN
   simp only [one_mul, ← Real.rpow_add hN]
+
+/-! ### hyper_deviation_sum -/
+
+theorem hyper_deviation_sum_identity_holds : hyper_deviation_sum_identity := by
+  intro Ω _ _ L B x hx hO
+  have h := Gram.expand_orth x (fun _ => 1) (Gram.pairInt_of_memLp hx) hO
+  simp only [one_mul, one_pow] at h
+  refine ⟨h, fun hB => ?_⟩
+  rw [h]
+  calc ∑ l, ∫ ω, x l ω ^ 2 ≤ ∑ _l : Fin L, B := Finset.sum_le_sum fun l _ => hB l
+    _ = L * B := by simp
+
+theorem hyper_deviation_sum_scaling_holds : hyper_deviation_sum_scaling := by
+  intro N k v hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
+  congr 1; ring
 
 /-! ### column_substochastic_transport -/
 

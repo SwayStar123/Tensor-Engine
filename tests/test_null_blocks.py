@@ -21,10 +21,17 @@ BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
 DEPTHS = (1, 2, 4)      # of a base depth of 2 blocks
 
 
-def _graph_measure(**kwargs):
+@pytest.fixture(scope="module")
+def graph_derivation():
+    """The same at-measurement solve as validate.measure, before any executor fault is planted."""
     graph = conformance_graph(random_biases=True, eps=1e-6)
-    return validate.measure(graph, ADAM, "depth", DEPTHS, BASE, {"stream": 2}, batch=2, seq=4, seeds=2,
-                            init_independent_of=(), **kwargs)
+    measured = validate.at_measurement(graph, BASE, {"stream": 2}, batch=2, seq=4)
+    return derive_for(measured, ADAM, init_independent_of=())
+
+
+def _graph_measure(d):
+    return validate.measure(d.graph, ADAM, "depth", DEPTHS, BASE, {"stream": 2}, batch=2, seq=4, seeds=2,
+                            derivation=d)
 
 
 def _spied(monkeypatch) -> dict:
@@ -58,9 +65,10 @@ def _assert_pooled_live(d, data, ratios, calls, nulls, slices=frozenset()):
     assert set(nulls.residues) == left | slices and differs, (set(nulls.residues) ^ (left | slices), differs)
 
 
-def test_the_graph_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero(monkeypatch):
+def test_the_graph_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero(
+        graph_derivation, monkeypatch):
     calls = _spied(monkeypatch)
-    d, _, data, executed = _graph_measure()
+    d, _, data, executed = _graph_measure(graph_derivation)
     _assert_pooled_live(d, data, DEPTHS, calls, executed.nulls)
     assert executed.nulls.seeds == (0,), executed.nulls       # the float64 rerun: the first seed
     assert all(residue <= NULL_RESIDUE for residue in executed.nulls.residues.values()), executed.nulls
@@ -72,25 +80,35 @@ def test_a_non_finite_block_is_rejected_before_pooling():
         validate._live_blocks(("param", "W"), {0: math.nan, 1: 1.0}, {("param", "W"): (True, False)}, {})
 
 
-def test_a_live_block_called_null_fails(monkeypatch):
+def test_a_live_block_called_null_fails(graph_derivation, monkeypatch):
     """Block 1 of W_pre (live) planted as null, block 0 (a real cancellation) as live: its float64 reading fires."""
     monkeypatch.setattr(validate, "null_blocks", lambda graph, zero: {("param", "W_pre"): (False, True)})
     with pytest.raises(ValueError, match=r"measure live.*'param', 'W_pre', 1\)"):
-        _graph_measure()
+        _graph_measure(graph_derivation)
 
 
-def _module_run():
+@pytest.fixture(scope="module")
+def module_case():
+    """Only the trace and rules are shared. The reader spies and forced failures each need a fresh measurement."""
     torch.manual_seed(0)
     traced = trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
                    axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
-    return d, validate._module_measure(
-        lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d, parameterize(d, ADAM),
-        ADAM, "depth", (2, 4, 8), base_lr=1e-3, base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS,
+    return traced, d, parameterize(d, ADAM)
+
+
+def _module_run(module_case, axis="depth"):
+    traced, d, rules = module_case
+    ratios = (2, 4, 8) if axis == "depth" else (1, 2, 4)
+    torch.manual_seed(0)
+    return validate._module_measure(
+        lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d, rules,
+        ADAM, axis, ratios, base_lr=1e-3, base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS,
         seeds=2, steps=1, device="cpu", stack_sizes={"depth": 2})
 
 
-def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero(monkeypatch):
+def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero(
+        module_case, monkeypatch):
     calls, pooled, pooled_changes, real = _spied(monkeypatch), [], [], validate._change_rms
 
     def spy(key, changes, flags):
@@ -99,7 +117,8 @@ def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_
         pooled_changes.append((key, list(changes), found))
         return found
     monkeypatch.setattr(validate, "_change_rms", spy)
-    d, (data, executed, *_) = _module_run()
+    _, d, _ = module_case
+    data, executed, *_ = _module_run(module_case)
     # the gate chain's change rows pool the later blocks only (the live blocks' RMS), and the row slice they rest on
     # cancels at block 0 on the training backward
     changed = onset.null_changes(d.graph, lambda _: True, onset.zero_init_params(d)).flags
@@ -118,10 +137,11 @@ def _every_slice(stepper, positions, changed_null, residues):
     return frozenset(key[1] for key in changed_null if key[0] == "grad")
 
 
-def test_a_row_slice_without_a_training_gradient_leaves_its_rows_unchecked_not_pooled(monkeypatch):
+def test_a_row_slice_without_a_training_gradient_leaves_its_rows_unchecked_not_pooled(module_case, monkeypatch):
     """No recorded slice gradient (forced): the change rows resting on it are unchecked with why, none pooled."""
     monkeypatch.setattr(validate, "_slices_unrecorded", _every_slice)
-    d, (data, _, unchecked, *_) = _module_run()
+    _, d, _ = module_case
+    data, _, unchecked, *_ = _module_run(module_case)
     rows = {k for k in onset.null_changes(d.graph, lambda _: True, onset.zero_init_params(d)).flags if k[0] == "delta"}
     assert rows and all("records no training gradient" in unchecked[k] for k in rows)
     assert not any(k in by_key for by_key in data.values() for k in rows)
@@ -137,7 +157,7 @@ def test_an_unrecorded_slice_unchecks_only_the_rows_resting_on_it():
     assert kept == {("delta", "on_params"): (True, False)} and set(unchecked) == {("delta", "on_slice")}
 
 
-def test_a_row_slice_gradient_missing_after_an_earlier_pass_read_it_raises(monkeypatch):
+def test_a_row_slice_gradient_missing_after_an_earlier_pass_read_it_raises(module_case, monkeypatch):
     """Null blocks left out at one pass and not at a later one would mix in one row: it raises instead (forced)."""
     real, passes = validate._slices_unrecorded, []
 
@@ -146,25 +166,26 @@ def test_a_row_slice_gradient_missing_after_an_earlier_pass_read_it_raises(monke
         return (real if len(passes) == 1 else _every_slice)(*args)
     monkeypatch.setattr(validate, "_slices_unrecorded", once)
     with pytest.raises(ValueError, match="recorded at an earlier pass"):
-        _module_run()
+        _module_run(module_case)
 
 
-def test_a_float32_omission_the_float64_rerun_does_not_check_refuses(monkeypatch):
+def test_a_float32_omission_the_float64_rerun_does_not_check_refuses(module_case, monkeypatch):
     """The float32 run leaves null blocks out; its float64 rerun loses their slice's gradient (forced in the rerun
     alone), so it records no cancellation of them: the omission refuses, not accepted unchecked."""
     real = validate._slices_unrecorded
     monkeypatch.setattr(validate, "_slices_unrecorded", lambda *args: (
         _every_slice if torch.get_default_dtype() == torch.float64 else real)(*args))
     with pytest.raises(UnsupportedMeasurementError, match="float64 rerun records no cancellation"):
-        _module_run()
+        _module_run(module_case)
 
 
-def test_a_pooled_row_with_one_nonzero_seed_at_a_ratio_has_no_jackknife_slope(monkeypatch):
+def test_a_pooled_row_with_one_nonzero_seed_at_a_ratio_has_no_jackknife_slope(graph_derivation, monkeypatch):
     """A row pooling a varying block count (W_pre along depth) reads the seeds' mean square, jackknifed: one nonzero
     seed at a ratio leaves the jackknife without it a zero mean, so it refuses (forced: real seeds are never 0)."""
     real = validate.measure
 
     def zeroed(*args, **kwargs):
+        kwargs.setdefault("derivation", graph_derivation)  # the float64 rerun already supplies it
         d, rules, data, executed = real(*args, **kwargs)
         first = next(iter(data))
         assert ("param", "W_pre") in executed.varying
@@ -215,17 +236,12 @@ def test_the_graph_executor_reads_varying_exactly_the_rows_whose_executed_copies
 
 
 @pytest.mark.parametrize("axis", ["depth", "width"])
-def test_the_module_executor_reads_varying_exactly_the_parameters_whose_copies_vary(axis):
+def test_the_module_executor_reads_varying_exactly_the_parameters_whose_copies_vary(module_case, axis):
     """On the traced mHC module: a parameter row is read varying exactly when its torch copies per build change across
     the ratios (the blocks along depth; none along width); along width no row is."""
-    traced = trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
-                   axes={"width": (32, 64), "depth": (1, 2)})
-    d = derive_for(traced.graph, ADAM)
+    traced, _, _ = module_case
     ratios = (2, 4, 8) if axis == "depth" else (1, 2, 4)
-    data, executed, *_ = validate._module_measure(
-        lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d, parameterize(d, ADAM), ADAM,
-        axis, ratios, base_lr=1e-3, base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS, seeds=2, steps=1,
-        device="cpu", stack_sizes={"depth": 2})
+    data, executed, *_ = _module_run(module_case, axis)
     copies = {}
     for ratio in ratios:
         sizes = {"width": 32, "depth": 2, axis: round({"width": 32, "depth": 1}[axis] * ratio)}
@@ -298,9 +314,9 @@ def test_negative_control_rows_another_live_reader_overlaps_are_not_null():
     Not null: a live reader of every row overlapping them; a tensor the gate's change reaches beside a live parameter's
     own step (the read's norm gain); a live gain feeding the projection (its step reaches the rows through their input);
     a depth-tied bias on the projection's rows before the slices (every block's gradient steps it)."""
-    assert {("delta", "pre"), ("grad", "pre"), ("delta", "read")} <= set(onset.null_changes(_sliced_gate(),
-                                                                                            _everywhere).flags)
-    assert ("delta", "ln") not in onset.null_changes(_sliced_gate(), _everywhere).flags
+    sliced = onset.null_changes(_sliced_gate(), _everywhere).flags
+    assert {("delta", "pre"), ("grad", "pre"), ("delta", "read")} <= set(sliced)
+    assert ("delta", "ln") not in sliced
     assert ("delta", "pre") not in onset.null_changes(_sliced_gate(), lambda p: p != "W").flags
     for variant in ("overlapped", "gain", "tied"):
         assert ("delta", "pre") not in onset.null_changes(_sliced_gate(variant), _everywhere).flags, variant

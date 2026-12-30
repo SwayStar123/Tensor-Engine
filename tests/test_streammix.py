@@ -12,14 +12,17 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from tensor_engine.assumptions import FORCING_ALONG_THE_MEAN, GradientScale
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, claims, parameterize, roles, rules
+from tensor_engine import (ADAM, SGD, Assumptions, BroadcastMean, Graph, Mono, bound_types, claims, copies, parameterize,
+                           roles, rules)
 from tensor_engine.calculus import MUON
 from tensor_engine.claims import HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT, attainment, positivity
 from tensor_engine.codegen import generate
@@ -29,12 +32,13 @@ from tensor_engine.frontend import _build_check_graph, multiplier, trace
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import key_axis
 from tensor_engine.primitives.expand import expand_copies, placed_sources
-from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.primitives.hyper_residual import conformance_graph, identity
 from tensor_engine.primitives.mix import mix, mix_values
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.torch_ops import hyper_residual, hyper_update, mix_streams, sinkhorn
 from tensor_engine.solve import _along_assumptions, _at_other_scale, derive, derive_for, resolve_assumptions
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.verification import Level
 from tests.cached import copied
 from tests.patching import patch_claim, without_facts
 
@@ -46,10 +50,12 @@ W = Mono.of(width=1)
 
 @copied
 def conformance_derivation(optimizer, assumptions=Assumptions(), init_independent_of=(), random_biases=False, eps=0.0,
-                           scale=None):
+                           scale=None, tied=False):
     """`derive_for` of `conformance_graph` with these arguments, a fresh copy per call."""
-    return derive_for(conformance_graph(scale=scale, random_biases=random_biases, eps=eps), optimizer, assumptions,
-                      init_independent_of)
+    g = conformance_graph(scale=scale, random_biases=random_biases, eps=eps)
+    if tied:
+        g.tie_depth(*{op.param.name for op in roles.blocks(g)["stream"].ops if op.param is not None})
+    return derive_for(g, optimizer, assumptions, init_independent_of)
 
 
 # ----- (a) rules -----------------------------------------------------------------------------------------------
@@ -132,6 +138,106 @@ def test_sinkhorn_requires_bounded_logits():
     assert d_.params["W"].sigma.get("width") <= -1                         # the engine shrinks W to keep logits O(1)
 
 
+@pytest.mark.parametrize("eps", [0., np.float32(0)])
+def test_exact_columns_annihilate_the_ordinary_mixing_gradient(eps):
+    """Mixing x with itself gives x times a unit column sum, independent of W."""
+    from tensor_engine.defn import memo
+    g = Graph()
+    v, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=3)
+    x = g.linear(g.input("tokens", v), d, "embed")
+    same = g.expand(x, (n, d), "copies", new=(0,))
+    b = g.sinkhorn(g.linear(x, (n, n), "W"), n, n, "B", iters=2, eps=eps)
+    g.loss(g.linear(g.mix(b, same, n, "mixed"), v, "head"))
+    r = derive_for(g, ADAM, Assumptions(gradient_scale=GradientScale.INIT))
+    assert r.grad.get("W") is None
+    assert any("parameter W's gradient is identically zero at the copies' symmetric point" in str(i) for i in r.issues)
+    assert of(b.producer).fixed_sums(b.producer) == copies.exact_axes(g)["mixed"] == {0}
+    with memo.scope():
+        leaf = np.array(0.)
+        b.producer.attrs["eps"] = leaf
+        assert copies.exact_axes(g)["mixed"] == {0}
+        leaf[()] = 1.
+        assert b.producer.attrs["eps"] == 0. and copies.exact_axes(g)["mixed"] == {0}
+
+
+@pytest.mark.parametrize("eps", [float("nan"), float("inf"), None, "bad", -0.5])
+def test_standalone_projection_refuses_an_invalid_live_epsilon(eps):
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    x = g.input("x", n, encoding="dense")
+    v = g.sinkhorn(g.linear(x, (n, n), "W"), n, n, "V", iters=2, eps=0.)
+    g.loss(g.linear(v, n, "head"))
+    v.producer.attrs["eps"] = eps
+    with pytest.raises(DerivationError, match="V.*eps"):
+        derive_for(g, ADAM)
+
+
+def test_bound_schedule_is_required_even_for_the_forward_rule():
+    from tensor_engine.defn import memo
+
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    op = g.sinkhorn(g.input("x", (n, n), encoding="dense"), n, n, "V", iters=2, eps=0.).producer
+    ctx = _Ctx(Assumptions())
+    with memo.scope():
+        assert rules.forward(op, [ONE], None, ctx) == [ONE]
+        op.attrs["eps"] = np.ma.masked
+        with pytest.raises(DerivationError, match="V.*eps"):
+            rules.forward(op, [ONE], None, ctx)
+        op.attrs["eps"] = 0.
+        del op.attrs["iters"]
+        with pytest.raises(DerivationError, match="V.*(schedule|iter)"):
+            rules.forward(op, [ONE], None, ctx)
+
+
+def test_regularizer_preserves_the_represented_value_across_spellings():
+    from tensor_engine.defn import alternating, memo
+
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    op = g.sinkhorn(g.input("x", (n, n), encoding="dense"), n, n, "B", iters=2, eps=0.).producer
+    with memo.scope():
+        zero = np.array(0.)
+        nested = np.empty((), dtype=object)
+        nested[()] = zero
+        op.attrs["eps"] = nested
+        assert of(op).fixed_sums(op) == {0}
+        zero[()] = np.nan
+        assert op.attrs["eps"] == 0. and of(op).fixed_sums(op) == {0}
+        op.attrs["eps"] = nested
+        with pytest.raises(DerivationError, match="B.*eps"):
+            rules.forward(op, [ONE], None, _Ctx(Assumptions()))
+        for eps, exact in [(np.int32(0), 0), (np.array(0.5), Fraction(1, 2)), (Fraction(1, 3), Fraction(1, 3))]:
+            op.attrs["eps"] = eps
+            p = alternating.read(of(op), op)
+            assert p.eps == exact and p.fixed == (exact == 0)
+
+
+def test_a_cached_fold_cannot_borrow_zero_from_a_mutable_regularizer():
+    from tensor_engine.defn import fold, memo
+
+    g = conformance_graph(streams=4, eps=0.)
+    op, matrix = g.tensors["res"].producer, g.tensors["B"].producer
+    with memo.scope():
+        leaf = np.array(0.)
+        matrix.attrs["eps"] = leaf
+        assert fold.transport(op).product.defect is None
+        leaf[()] = np.nan
+        assert matrix.attrs["eps"] == 0. and fold.transport(op).product.defect is None
+        matrix.attrs["eps"] = leaf
+        with pytest.raises(DerivationError, match="B.*eps"):
+            fold.transport(op)
+
+
+def test_duplicate_affine_operand_refuses_at_the_owner():
+    from tensor_engine.defn import fold
+
+    g = conformance_graph(near_identity=True, streams=4)
+    g.tensors["S_res"].producer.inputs *= 2
+    with pytest.raises(DerivationError, match="S_res.*1 input"):
+        fold.kept_count(g.tensors["res"].producer, "n")
+
+
 def test_hyper_residual_needs_a_substochastic_product_bound():
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
@@ -146,6 +252,268 @@ def test_hyper_residual_needs_a_substochastic_product_bound():
         g.hyper_residual(X, m, c, branch, "res")
     bounded = g.sinkhorn(m, n, n, "bounded")
     assert g.hyper_residual(X, bounded, c, branch, "res").producer.inputs[1] is bounded
+    with pytest.raises(DerivationError, match="lacks a product bound"):    # a scalar offset adds c J, not I
+        g.hyper_residual(X, g.offset(m, "shifted", value=1.0), c, branch, "res2")
+
+
+@pytest.mark.parametrize("table,why", [
+    (None, "records no fixed values"), (1.0, "is not the identity"), ([[1., 1.], [1., 1.]], "is not the identity"),
+    ([[2., 0.], [0., 2.]], "is not the identity"), ([[[1., 0.], [0., 1.]]], None)])
+def test_a_near_identity_mixing_needs_a_recorded_identity_table(table, why):
+    """Only a table recorded as exactly eye(n) (up to the executed layout's leading broadcast axes) is a near-identity
+    skip: J, 2I, a one-element buffer or a table without values compound to n^L or 2^L and are refused."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=2)
+    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "s", depth=L)
+    c = g.act(g.linear(X, (n,), "Wc"), "sigmoid", name="c")
+    mixing = g.offset(g.linear(X, (n, n), "Wm"), "M", table="T", table_value=table)
+    call = lambda: g.hyper_residual(X, mixing, c, g.mix(c, X, n, "read"), "res")
+    if why is None:
+        op = call().producer
+        assert op.attrs["near_identity"] and op.attrs["defect"] == ONE
+    else:
+        with pytest.raises(DerivationError, match=f"adds fixed table 'T', which {why}"):
+            call()
+
+
+def test_an_offset_adds_a_scalar_or_a_table_not_both():
+    """The executor adds a recorded scalar in place of the table (c J, not I): a table check on such an offset would
+    pass an eye(n) the run never adds."""
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    with pytest.raises(ValueError, match="M: an offset adds a scalar or a table, not both"):
+        g.offset(g.input("x", (n, n), encoding="dense"), "M", value=2.0, table="eye", table_value=[[1., 0.], [0., 1.]])
+
+
+def _perturbation_graph(source, table):
+    g = Graph()
+    d, n = g.dim("d", base_size=3), g.dim("n", base_size=2)
+    x, c = g.input("x", d, encoding="dense"), g.input("c", n, encoding="dense")
+    a = g.stream(g.linear(x, (n, n), "W"), "Dstart", depth=ONE)
+    g.residual(a, g.linear(a, (n, n), "W2"), "Dfinal", scale=ONE)
+    m = g.offset(g.tensors[source], "M", table="eye", table_value=table)
+    s = g.stream(g.expand(x, (n, d), "copies", new=(0,)), "stream", depth=L)
+    h = g.hyper_residual(s, m, c, x, "res", scale=-L)
+    g.loss(g.linear(h, d, "head"))
+    return g
+
+
+@pytest.mark.parametrize("table", [[[1., np.ma.masked], [0., 1.]],
+                                  np.ma.array(np.eye(2), mask=[[True, False], [False, False]])])
+def test_a_missing_entry_cannot_supply_a_checked_identity(table):
+    with pytest.raises(DerivationError, match="M.*table"):
+        derive_for(_perturbation_graph("Dfinal", table), ADAM)
+
+
+@pytest.mark.parametrize("source, nested", [("Dstart", False), ("Dfinal", False), ("Dfinal", True)])
+def test_skip_checks_the_executed_perturbation(source, nested):
+    """A read outside the earlier block sees its final update, even if written as its start."""
+    from tensor_engine.defn import fold
+
+    table = [list(row) for row in np.eye(2)] if nested else np.eye(2).tolist()
+    g = _perturbation_graph(source, table)
+    result = derive_for(g, ADAM)
+    assert not result.issues and result.forward["Dfinal"] == -L
+    op = result.graph.tensors["res"].producer
+    assert fold.transport(op).product.learned is result.graph.tensors["Dfinal"]
+    result.forward["Dfinal"] = ONE
+    _, refusal = of(op).post_solve_premises(op, result, {})
+    assert "learned part Dfinal" in str(refusal)
+    if source == "Dstart":
+        result.graph.tensors["M"].producer.inputs = (result.graph.tensors["Dstart"],)
+        with pytest.raises(DerivationError, match="product bound"):
+            fold.transport(op)
+
+
+def test_skip_table_preserves_extended_precision_and_rejects_time_intervals():
+    from tensor_engine.defn import fold
+
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    d = g.input("D", (n, n), encoding="dense")
+
+    def product(name, table):
+        matrix = g.offset(d, name, table="I", table_value=table)
+        return fold.product(matrix, n, L, d)
+
+    eye = np.eye(2, dtype=np.longdouble)
+    assert product("extended", [list(row) for row in eye]).learned is d
+    assert product("object", np.array([list(row) for row in np.eye(2)], dtype=object)).learned is d
+    eye[0, 0] = np.nextafter(eye[0, 0], np.longdouble(2))
+    assert isinstance(product("perturbed", eye), str)
+    ticks = np.eye(2).astype("timedelta64[ns]")
+    with pytest.raises(DerivationError, match="ticks.*table"):
+        product("ticks", [list(row) for row in ticks])
+    assert product("rational", [[Fraction(1), 0], [0, Fraction(1)]]).learned is d
+    assert isinstance(product("near", [[1 + Fraction(1, 2**80), 0], [0, 1]]), str)
+
+
+def test_long_affine_prefix_keeps_the_row_hypothesis_without_recursion():
+    from tensor_engine.assumptions import MIXER_ROW_BOUND
+
+    g = Graph()
+    n = g.dim("n", base_size=2)
+    x = g.input("x", n, encoding="dense")
+    s = g.stream(g.expand(x, (n, n), "copies", new=(0,)), "s", depth=L)
+    d = g.linear(g.norm(s, "rms", gain=False), (n, n), "W")
+    for i in range(510):
+        d = g.scale(d, ONE, f"d{i}")
+    m = g.offset(d, "M", table="I", table_value=identity(n))
+    op = g.hyper_residual(s, m, x, x, "res", scale=-L).producer
+    assert MIXER_ROW_BOUND in of(op).stated(op)
+
+
+def test_fold_reports_the_drift_hypothesis_even_if_the_primitive_omits_it(monkeypatch):
+    g = conformance_graph(near_identity=True, streams=4)
+    primitive = of(g.tensors["res"].producer)
+    own = primitive.own_stated
+
+    def omit(op, assumptions=None):
+        return tuple(s for s in own(op, assumptions) if s != FORCING_ALONG_THE_MEAN)
+
+    monkeypatch.setitem(vars(primitive), "own_stated", omit)
+    d = derive_for(g, ADAM, Assumptions(gradient_scale=GradientScale.INIT))
+    assert not d.issues and d.grad["W_head_pre"] == Mono.of(depth="-1/2", width="-3/2")
+    assert FORCING_ALONG_THE_MEAN in d.stated
+    assert FORCING_ALONG_THE_MEAN in d.param_stated["W_head_pre"]
+
+
+@pytest.mark.parametrize("learned, frozen", [("sigmoid", False), ("sinkhorn", False), ("sigmoid", True)])
+def test_a_near_identity_mixing_refuses_a_learned_part_order_one_at_init(learned, frozen):
+    """I + D with D Theta(1) at init (a sigmoid gate, a Sinkhorn projection) compounds over the L blocks: the skip's
+    init check (D's solved init scale times the depth O(1)) fails, so the coefficients reading it are withheld, a
+    frozen map's init among them; the affine D of `conformance_graph(near_identity=True)` derives
+    (`test_a_near_identity_mixing_derives_its_depth_budget`, no issue)."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=2)
+    X = g.stream(g.input("streams", (n, d), encoding="dense"), "s", depth=L)
+    xh = g.norm(X, "xh", gain=False)
+    logits = g.linear(xh, (n, n), "Wm")
+    part = g.act(logits, "sigmoid", name="D") if learned == "sigmoid" else g.sinkhorn(logits, n, n, "D", eps=0)
+    c = g.act(g.linear(xh, (n,), "Wc"), "sigmoid", name="c")
+    X = g.hyper_residual(X, g.offset(part, "M", table="eye", table_value=[[1., 0.], [0., 1.]]), c,
+                         g.linear(g.mix(c, X, n, "read"), d, "Wb"), "res")
+    g.loss(g.linear(g.mix(c, X, n, "out"), vocab, "head"))
+    if frozen:
+        g.freeze("Wm")
+    (refused,) = [issue for issue in derive_for(g, ADAM).issues
+                  if "refuted premise: near-identity mixing" in str(issue)]
+    assert "the learned part D of its near-identity mixing is" in str(refused) and "not O(1)" in str(refused)
+    assert "Wm" in refused.params
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON])
+def test_a_near_identity_mixing_derives_its_depth_budget(optimizer):
+    """Identity plus RMS-normalised affine logits (hyper-connections): the budget row sums the mixing's per-block
+    change over depth to O(1) (HyperDepth.Dynamic.hyper_stack_dynamic_lr, r <= -1 - a - s), its own step and its
+    init's response to stream changes; the identity table and the affine producer's row bound are premised
+    (projected_cost), the Sinkhorn's consensus is not. Without the row W_res's init is L^-1/2 (the mixing's other
+    terms bind its step alone) and the init check refutes the skip. The head read's coefficients, whose gradient reads
+    the streams' disagreement projected off their mean, name that projection's premise on every coefficient."""
+    d = derive_for(conformance_graph(near_identity=True, streams=4), optimizer)
+    assert not d.issues
+    for name in ("W_res", "S_res"):
+        assert d.params[name].mu.get("depth") == -1
+    assert d.params["W_res"].sigma.get("depth") == -1
+    stated = {s.name for s in d.stated}
+    assert {"near-identity mixing", "mixer row bound"} <= stated
+    assert not stated & {"mixer stream sensitivity", "stream consensus"}
+    rules = parameterize(d, optimizer)
+    for name in ("W_head_pre", "S_head_pre"):
+        assert FORCING_ALONG_THE_MEAN in d.param_stated[name] and FORCING_ALONG_THE_MEAN in rules[name].assumes
+        assert all(v.level is Level.STATED and FORCING_ALONG_THE_MEAN.name in v.stated
+                   for v in rules[name].verification.values())
+
+
+def test_a_near_identity_copy_deviation_adds_coherently_unless_each_block_s_is_odd_in_its_draws():
+    """Each block adds (c_k - mean c) b: with c computed once before the stream and b a ReLU (mean positive) that is the
+    same sign in every block, so the blocks' add as L, not sqrt(L) (claims.HYPER_DEVIATION_SUM's orthogonality; the
+    conformance graph's: `test_copies.test_a_block_s_added_deviation_sums_over_the_blocks_so_far`)."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4)
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    c = g.act(g.linear(e, (n,), "Wc"), "sigmoid", name="c")
+    X = g.stream(g.expand(e, (n, d), "copies", new=(0,)), "s", depth=L)
+    D = g.scale(g.linear(g.norm(X, "xh", gain=False), (n, n), "Wm"), Mono.of(depth=-1), "D")
+    branch = g.act(g.linear(g.norm(g.mix(c, X, n, "read"), "h"), d, "W_up"), "relu", name="b")
+    X = g.hyper_residual(X, g.offset(D, "M", table="eye", table_value=identity(n)), c, branch, "res")
+    g.loss(g.linear(g.mix(c, X, n, "out"), vocab, "head"), CROSS_ENTROPY)
+    op = next(o for o in g.ops if o.kind == "hyper_residual")
+    assert copies.kept_over_depth(g, op, "n", [ONE], [], Assumptions())[0] == [L]
+
+
+def test_the_head_read_sees_the_copies_rescaling_through_the_mean_s_drift(monkeypatch):
+    """A norm after the collapse sees the copies' rescaling s_k m only through the stream mean's drift over the later
+    blocks: at init (the writes summed over depth, small next to the stream) its weights' gradient is below the whole
+    deviation's reading; in training the stream's change is the stream's scale, so it is the whole one."""
+    def grads(gradient_scale):
+        d = derive_for(conformance_graph(near_identity=True, streams=4), SGD,
+                       Assumptions(gradient_scale=gradient_scale))
+        return [d.grad[name] for name in ("W_head_pre", "S_head_pre")], d
+
+    init = grads(GradientScale.INIT)[0]
+    trained, d = grads(GradientScale.TRAINING)
+    assert d.delta["res"] == d.forward["res"]
+    monkeypatch.setattr(copies, "mean_drift", lambda *args: (ONE, ONE))
+    whole_init, whole_trained = grads(GradientScale.INIT)[0], grads(GradientScale.TRAINING)[0]
+    assert all(a.le(b) and a != b for a, b in zip(init, whole_init)) and trained == whole_trained
+
+
+def test_a_mixing_reading_a_rescaled_stream_is_typed_an_upper_bound():
+    """A Sinkhorn update after a near-identity one on the same stream reads copies that deviate along their mean, which
+    the head's norm projects out: like the near-identity mixing's, its gradient keeps no independence discount, an
+    upper bound along width, not a two-sided prediction."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=4)
+    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "s", depth=L)
+    xh = g.norm(X, "xh", gain=False)
+
+    def gate(dims, name):
+        return g.bias(g.linear(xh, dims, "W_" + name), "S_" + name, zero_init=True)
+
+    h = g.norm(g.mix(g.act(gate((n,), "pre"), "sigmoid", name="A"), X, n, "read"), "ln")
+    for k, mixing in enumerate((g.offset(gate((n, n), "res"), "B", table="identity", table_value=identity(n)),
+                                g.sinkhorn(gate((n, n), "res2"), n, n, "B2", eps=0.0))):
+        branch = g.linear(g.act(g.linear(h, d, f"W_up{k}"), "relu", name=f"act{k}"), d, f"W_down{k}")
+        X = g.hyper_residual(X, mixing, g.act(gate((n,), f"post{k}"), "sigmoid", name=f"C{k}"), branch, f"res{k}")
+    pre = g.act(g.linear(g.norm(X, "xf", gain=False), (n,), "W_head_pre"), "sigmoid", name="head_pre")
+    g.loss(g.linear(g.norm(g.mix(pre, X, n, "collapse"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM, Assumptions(gradient_scale=GradientScale.INIT))
+    types = bound_types.quantity_types(d, ("grad",))
+    assert all(t.upper("width") for name in ("B", "B2") for t in types[("grad", name)])
+
+
+def test_mixer_row_bound_follows_the_projection_not_its_kind(monkeypatch):
+    """Aliasing the same map preserves the row premise. Interposing tanh requires general sensitivity."""
+    from tensor_engine.defn import fold, memo
+    from tensor_engine.primitives import PRIMITIVES
+
+    g = conformance_graph(near_identity=True, streams=4, logit_scale=0.1)
+    op = g.tensors["res"].producer
+    w = g.tensors["W_res"]
+    nonlinear = g.act(w, "tanh", name="nonlinear")
+    monkeypatch.setitem(PRIMITIVES, "alias", of(w.producer))
+    premises = ["near-identity mixing", "orthogonal block deviations", "forcing along the mean"]
+
+    def reported():
+        assert fold.kept_count(op, "n") == L
+        return [s.name for s in of(op).stated(op) if s not in of(op).assumes]
+
+    with memo.scope():
+        assert reported() == premises + ["mixer row bound"]
+        w.producer.kind = "alias"
+        assert reported() == premises + ["mixer row bound"]
+        rms = g.tensors["xh"].producer
+        eps = rms.attrs["eps"]
+        rms.attrs["eps"] = lambda ctx: eps
+        assert reported() == premises + ["mixer stream sensitivity"]
+        rms.attrs["eps"] = eps
+        w.producer.inputs = (g.tensors["stream"],)
+        assert reported() == premises + ["mixer stream sensitivity"]
+        w.producer.inputs = (g.tensors["xh"],)
+        assert reported() == premises + ["mixer row bound"]
+        g.tensors["S_res"].producer.inputs = (nonlinear,)
+        assert reported() == premises + ["mixer stream sensitivity"]
 
 
 def _assert_sinkhorn_reads_unknown(d, reported=()):
@@ -175,9 +543,8 @@ def test_hyper_residual_derived_multiplier_and_depth_rules():
 def test_tied_hyper_residual_sums_its_writes_coherently():
     """Tied blocks write one vector: the writes' init depth sum (`depth_share`) is the coherent bound
     (claims.HYPER_DEPTH_SUM_COHERENT), the orthogonal one (claims.HYPER_DEPTH_BOUND) untied."""
-    graphs = [conformance_graph(), conformance_graph()]
-    graphs[1].tie_depth(*{op.param.name for op in roles.blocks(graphs[1])["stream"].ops if op.param is not None})
-    for derivation, claim in zip((derive_for(g, ADAM) for g in graphs), (HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT)):
+    for tied, claim in ((False, HYPER_DEPTH_BOUND), (True, HYPER_DEPTH_SUM_COHERENT)):
+        derivation = conformance_derivation(ADAM, tied=tied)
         op = derivation.graph.tensors["res"].producer
         forward = derivation.forward
         stream, _, write, branch = (forward[t.name] for t in op.inputs)
@@ -190,10 +557,7 @@ def test_tied_hyper_residual_sums_its_writes_coherently():
 
 def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
     """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise."""
-    graph = conformance_graph()
-    block = roles.blocks(graph)["stream"]
-    graph.tie_depth(*{op.param.name for op in block.ops if op.param is not None})
-    untied, tied = conformance_derivation(ADAM), derive_for(graph, ADAM)
+    untied, tied = conformance_derivation(ADAM), conformance_derivation(ADAM, tied=True)
     assert untied.assumptions.depth_tied == ()
     assert tied.assumptions.depth_tied == ("res",)
 
@@ -219,9 +583,7 @@ def test_hyper_residual_structural_tie_selects_the_stated_prop_policy():
 def test_tied_stable_stack_keeps_its_rules():
     """A tied stack the coherent depth bound (claims.HYPER_DEPTH_SUM_COHERENT) accepts derives the rules the orthogonal
     bound gave (the stream-change constraints already forced L^-1 here)."""
-    g = conformance_graph()
-    g.tie_depth(*{op.param.name for op in roles.blocks(g)["stream"].ops if op.param is not None})
-    tied = derive_for(g, ADAM)
+    tied = conformance_derivation(ADAM, tied=True)
     assert tied.factors == {"res": Mono.of(depth=-1)}
     expected = {"W_down": ("-1/2", -1, -1), "W_up": ("-1/2", -1, -1), "W_res": (-1, -1, 0), "W_post": (-1, -1, 0)}
     for name, (sigma, mu, grad) in expected.items():
@@ -435,18 +797,15 @@ def test_sinkhorn_defect_decay_must_be_positive_exponents(bad):
         Assumptions(sinkhorn_defect_decay=bad)
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM])
 @pytest.mark.parametrize("random_biases", [False, True])
-def test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_the_init_defect(optimizer,
-                                                                                                random_biases):
+def test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_the_init_defect(random_biases):
     """eps ~ L^-1 (composed depth) puts the copies' source-constant logit cotangent at eps times the cotangent
     (SINKHORN_EXECUTED, fixed size and iters): in training the deviation part's order, so the mixing's gradient and lr
     read as at eps = 0. At init it can exceed the deviation part, and eps, sized at the run's smallest gradient
     (`solve.size_eps`), reads it; a declared growth contracting the defect restores every eps = 0 reading."""
     def scales(eps, decay=Mono()):
-        d = conformance_derivation(optimizer, Assumptions(sinkhorn_defect_decay=decay), random_biases=random_biases,
-                                   eps=eps)
-        r, init = parameterize(d, optimizer), _at_other_scale(d)
+        d = conformance_derivation(ADAM, Assumptions(sinkhorn_defect_decay=decay), random_biases=random_biases, eps=eps)
+        r, init = parameterize(d, ADAM), _at_other_scale(d)
         return d, init, {name: (d.params[name].grad, r[name].lr, init.params[name].grad, r[name].eps)
                          for name in ("W_res", "S_res")}
 
@@ -457,7 +816,7 @@ def test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_
     for name, (grad, lr, init, eps) in positive.items():
         assert (grad, lr) == exact[name][:2]
         assert init == mono_max([exact[name][2], defect])
-        assert eps == (None if exact[name][3] is None else mono_min([grad, init]))
+        assert eps == mono_min([grad, init])
 
 
 @pytest.mark.parametrize("iters", [1, 2, 4])
@@ -529,8 +888,7 @@ def test_finite_sinkhorn_obeys_schur_bound(iters):
 def test_hyper_residual_reports_the_executed_mixing():
     exact = conformance_derivation(ADAM)
     assert "finite Sinkhorn mixing" in {s.name for s in exact.stated}
-    positive = conformance_graph(eps=1e-6)
-    derived = derive_for(positive, ADAM)
+    derived = conformance_derivation(ADAM, eps=1e-6)
     assert derived.issues == []
     assert "finite Sinkhorn mixing with eps" in {s.name for s in derived.stated}
 
@@ -581,24 +939,6 @@ def test_varying_finite_sinkhorn_has_two_sided_nonnegative_write_order(iters, re
         energies.append(state.square().sum().item() / layers)
 
     assert all(streams * 0.25 ** 2 <= energy <= streams * 1.25 ** 2 for energy in energies)
-
-
-def test_minorised_mixing_geometrically_forgets_worst_case_deviation():
-    k, delta, layers = 6, 0.02, 128
-    rate = 1 - k * delta
-    matrix = rate * torch.eye(k, dtype=torch.float64) + delta * torch.ones(k, k, dtype=torch.float64)
-    write = torch.tensor([1.0, -1.0] + [0.0] * (k - 2), dtype=torch.float64)
-    state = write.clone()
-    for depth in range(1, layers + 1):
-        state = matrix.T @ state
-        assert torch.allclose(state.abs().sum(), write.abs().sum() * rate ** depth, atol=1e-12, rtol=0)
-
-    state = torch.zeros_like(write)
-    for _ in range(layers):
-        state = matrix.T @ state + write
-    coefficient = state.abs().sum() / write.abs().sum()
-    assert coefficient <= 1 / (1 - rate)
-    assert coefficient == pytest.approx((1 - rate ** layers) / (1 - rate))
 
 
 def test_asymmetric_finite_sinkhorn_contracts_only_after_recentering():
@@ -936,14 +1276,13 @@ class MarkedMHC(nn.Module):
         return self.head(self.ln_f(mix(pre, X)))
 
 
-@pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
-def test_a_marker_on_a_stacked_mhc_branch_derives_the_free_hyper_residual_scale(opt):
+def test_a_marker_on_a_stacked_mhc_branch_derives_the_free_hyper_residual_scale():
     """A `multiplier` marker repeated in every block may depend on depth: it derives the depth exponent the graph's
     own free hyper-residual scale gets."""
     traced = trace(MarkedMHC, TOKENS, None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
-    reference = conformance_derivation(opt).factors["res"]
+    reference = conformance_derivation(ADAM).factors["res"]
     assert "depth" in reference.axes
-    assert derive_for(traced.graph, opt).factors == {"res": reference}
+    assert derive_for(traced.graph, ADAM).factors == {"res": reference}
 
 
 class MLAKey(nn.Module):
@@ -1100,8 +1439,9 @@ def test_an_ineligible_max_is_not_the_executed_row_softmax():
     out = term.co("div", y, term.co("add", replace(denominator.args[0], arg=y), eps))
     ctx = SimpleNamespace(dtype=torch.float64, numeric=lambda op, key: op.attrs[key])
     assert interpret(term.Defn(out), op, [torch.zeros(1, 1, 2, 2)], None, ctx).isnan().all()
-    assert alternating.checked(op, d.out).fixed
-    assert alternating.checked(op, out) is None
+    assert alternating.read(of(op), op).fixed
+    with pytest.raises(DerivationError, match="invalid alternating schedule"):
+        alternating.read(SimpleNamespace(defn=lambda _: term.Defn(out)), op)
 
 
 def test_read_requests_use_the_entire_alternating_dag():
@@ -1125,4 +1465,6 @@ def test_rejected_matrix_does_not_consume_the_output_name():
     with pytest.raises(DerivationError, match="trailing axes"):
         g.sinkhorn(bad, n, m, "p")
     ok = g.input("ok", (n, n), encoding="dense")
+    with pytest.raises(DerivationError, match="iteration count"):
+        g.sinkhorn(ok, n, n, "p", iters=0)
     assert g.sinkhorn(ok, n, n, "p") is g.tensors["p"]

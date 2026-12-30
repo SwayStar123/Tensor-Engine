@@ -1,7 +1,7 @@
 """The nondegenerate row's check: an open read (`Read.change_open`) is met by its change, the same read without it is
 not. The non-lazy comparison (`Derivation._lazy_change`): an attained-compared tensor whose attained own change falls
-below its init scale while its whole own change does not fails, in `unmet` and the decided premises alike; so does one
-whose whole change falls below it while its attained own change does not. An `exempt` tensor is reported (``reported``:
+below its init scale alone is open, not failed. One whose whole change falls below it fails, even when its attained
+own change does not. An `exempt` tensor is reported (``reported``:
 `unmet`, `desiderata.violates`) where its whole change falls below its init scale, not where its own part alone does."""
 from dataclasses import replace
 from functools import cache
@@ -54,16 +54,18 @@ def _attained_short(short: str | None):
     d = _mlp()
     if short == "attained":
         d = replace(d, attained_own={**d.attained_own, "W_h1": Mono.of(width=-1)})
-        assert not replace(d, attained_compared=())._lazy_change("W_h1")       # the whole change alone meets it
+        assert not d._lazy_change("W_h1")       # the whole change alone meets it
     if short == "whole":
         d = replace(d, delta={**d.delta, "W_h1": Mono.of(width=-1)})
     decided = replace(d, stated=(), decided=(), param_stated={})
     solve._decide_desiderata(decided.graph, decided)
     member = non_lazy_tensor("W_h1").name
     failed = {item.name for item in decided.decided if item.outcome is Decision.FAILED}
-    assert ("W_h1" in d.unmet().get("non_lazy", {})) == (member in failed) == bool(short)
-    assert (member in {s.name for s in decided.stated}) == (not short)
-    return d._lazy_change("W_h1")
+    assert ("W_h1" in d.unmet().get("non_lazy", {})) == (member in failed) == (short == "whole")
+    stated = {s.name: s for s in decided.stated}
+    assert (member in stated) == (short != "whole")
+    assert (member in stated and "unwitnessed" in stated[member].line) == (short == "attained")
+    return d._lazy_change("W_h1", attained=True)
 
 
 @cache

@@ -434,14 +434,20 @@ def test_limit_numeric():
     assert errors[-1] < 0.05, errors
 
 
-def test_limit_numeric_after_training():
+@pytest.fixture(scope="module")
+def trained_limit():
+    """The seed-zero two-step row map shared by the width and feature-learning comparisons."""
+    x, y = _setup(2, 2, 2, seed=3)
+    ap = AttnProgram(2, 2, 2, x, 1.0, y)
+    return ap, _limit_m(ap.prog(), samples=40_000, seed=0)[3]
+
+
+def test_limit_numeric_after_training(trained_limit):
     """T = 2 SGD steps (eta = 1, where feature learning in attention is visible): the program at width 512 and 2048
     (equal to the executed network, `attention_t_steps_executed`) has the limit scores of steps 1 and 2 and the limit
     backward signal dP_1 up to the Monte Carlo error of the limit and the 1/sqrt(n) fluctuation of the width."""
-    S, d, T, eta = 2, 2, 2, 1.0
-    x, y = _setup(S, d, T, seed=3)
-    ap = AttnProgram(S, d, T, x, eta, y)
-    c, L, z, m = _limit_m(ap.prog(), samples=40_000)
+    ap, m = trained_limit
+    S = ap.S
     keys = [("sc", 1, p, q) for p in range(S) for q in range(p + 1)] +            [("sc", 2, p, q) for p in range(S) for q in range(p + 1)] +            [("dp", 1, p, q) for p in range(S) for q in range(p + 1)]
     target = np.array([m[ap.idx[k]] for k in keys])
     assert np.abs(target).max() > 0.1                                         # a nontrivial comparison
@@ -450,7 +456,7 @@ def test_limit_numeric_after_training():
         gen = torch.Generator().manual_seed(700 + width)
         sims = []
         for _ in range(3):
-            apw = AttnProgram(S, d, T, x, eta, y)
+            apw = AttnProgram(S, ap.d, ap.T, ap.x, ap.eta, ap.y)
             gw, mw, _ = _run_program(apw, width, gen)
             sims.append([mw[apw.idx[k]] for k in keys])
         sims = np.array(sims)
@@ -490,16 +496,15 @@ def test_init_scores_vanish():
     assert rms[0] / rms[1] > 1.8, rms                                         # ~ sqrt(512/64) = 2.8
 
 
-def test_feature_learning_in_attention():
+def test_feature_learning_in_attention(trained_limit):
     """Numeric only (not proved): the limit scores stay 0 through the first SGD step (the first-step gradient at the
     attention probabilities, dP_0 = <gA_0, V_0>_n, is a correlation of independent Gaussians and vanishes in the limit,
     so Q and K do not move at first order) and are nonzero from the second step on (V and W_O have moved and
     correlate): feature learning in attention is delayed by one step. Stable under the Monte Carlo seed."""
-    S, d, T = 2, 2, 2
-    x, y = _setup(S, d, T, seed=3)
-    for seed in (0, 1):
-        ap = AttnProgram(S, d, T, x, 1.0, y)
-        c, L, z, m = _limit_m(ap.prog(), samples=40_000, seed=seed)
+    ap, first = trained_limit
+    S = ap.S
+    other = AttnProgram(S, ap.d, ap.T, ap.x, ap.eta, ap.y)
+    for m in (first, _limit_m(other.prog(), samples=40_000, seed=1)[3]):
         dp0 = [abs(m[ap.idx[("dp", 0, p, q)]]) for p in range(S) for q in range(S)]
         dp1 = [abs(m[ap.idx[("dp", 1, p, q)]]) for p in range(S) for q in range(S)]
         s1 = [abs(m[ap.idx[("sc", 1, p, q)]]) for p in range(S) for q in range(S)]

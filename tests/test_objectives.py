@@ -19,6 +19,7 @@ from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.tp.finite import finite_trace
 from tensor_engine.tp.program import LimitModel
 from tests import bands
+from tests.cached import cache
 
 BASE, TARGET = 4, 64
 BASE_SIZES = {"in": 8, "hidden": 8}
@@ -59,6 +60,7 @@ class _SquaredError(_Regressor):
         return torch.randn(2, 8), torch.randn(2, model.fc2.out_features)
 
 
+@cache
 def _derived(build, module=_Regressor, objective=None, optimizer=SGD):
     traced = trace(build, module.example, widths=(BASE, 2 * BASE), layouts=module.layouts, objective=objective)
     derivation = derive_for(traced.graph, optimizer)
@@ -278,12 +280,17 @@ def test_the_seed_follows_the_boundary_through_graph_maps():
     assert seed(along, along.loss_inputs[0]) == -Mono.of(t=2)
 
 
-def _models(objective, ratio=4.0, zero=False):
+@cache
+def _model_rules(objective):
     graph = _hand_built(objective)
     derivation = derive_for(graph, SGD)
+    return graph, derivation, parameterize(derivation, SGD)
+
+
+def _models(objective, ratio=4.0, zero=False):
+    graph, derivation, rules = _model_rules(objective)
     torch.manual_seed(0)
-    model = GraphModel(graph, derivation, parameterize(derivation, SGD),
-                       Shape(BASE_SIZES, AxisRatios({"width": ratio}), {}))
+    model = GraphModel(graph, derivation, rules, Shape(BASE_SIZES, AxisRatios({"width": ratio}), {}))
     if zero:
         with torch.no_grad():
             next(p for k, p in model.params.items() if k.startswith("W_out")).zero_()
@@ -393,9 +400,8 @@ def test_the_limit_backward_binds_the_law_and_seed():
     x = torch.randn(2, 1, 8, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
     batch, positions = x.shape[:2]
     for features in ("mean", "sum"):
-        graph = _hand_built(Objective("mse", features, "mean", "mean"))
-        derivation = derive_for(graph, SGD)
-        limit = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, BASE_SIZES, virtual=16)
+        graph, derivation, rules = _model_rules(Objective("mse", features, "mean", "mean"))
+        limit = LimitModel(graph, derivation, rules, SGD, BASE_SIZES, virtual=16)
         (t,) = graph.loss_inputs
         targets = torch.zeros(limit.forward(torch.zeros(2, 1).long(), inputs={"x": x})[(t.name, 0)].shape,
                               dtype=torch.float64)
@@ -412,9 +418,8 @@ def test_the_limit_backward_binds_the_law_and_seed():
             torch.testing.assert_close(grads["mean"][key].terms[e - 1].coef, term.coef)
     explicit = {}
     for features in ("mean", "sum"):
-        graph = _hand_built(Objective("mse", features, "mean", "mean"))
-        derivation = derive_for(graph, SGD)
-        limit = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, BASE_SIZES, virtual=16)
+        graph, derivation, rules = _model_rules(Objective("mse", features, "mean", "mean"))
+        limit = LimitModel(graph, derivation, rules, SGD, BASE_SIZES, virtual=16)
         (t,) = graph.loss_inputs
         shape = limit.forward(torch.zeros(2, 1).long(), inputs={"x": x})[(t.name, 0)].shape
         cotangent = torch.randn(shape, generator=torch.Generator().manual_seed(3), dtype=torch.float64)
@@ -464,8 +469,8 @@ def test_module_conformance_steps_on_the_declared_objective(monkeypatch):
             y.reshape(-1, y.shape[-1]), self.targets.reshape(-1), reduction="sum") * self.seed)
         seen.append((self, self.targets))
         return loss
-    monkeypatch.setattr(validate._HeldObjective, "__call__", spy)
     traced, derivation, rules = _derived(_Regressor, objective=CROSS_ENTROPY, optimizer=ADAM)
+    monkeypatch.setattr(validate._HeldObjective, "__call__", spy)
     result = validate.module_conformance(_Regressor, _Regressor.example, traced, derivation, rules, ADAM,
                                          ratios=(1, 2, 4), seeds=1, steps=2)
     (boundary,) = derivation.graph.return_inputs
@@ -483,9 +488,7 @@ def test_the_executors_seed_a_batch_sum():
     batch = x.shape[0]
     finite, limit_grads = {}, {}
     for reduction in ("mean", "sum"):
-        graph = _hand_built(Objective("mse", "sum", "mean", reduction))
-        derivation = derive_for(graph, SGD)
-        rules = parameterize(derivation, SGD)
+        graph, derivation, rules = _model_rules(Objective("mse", "sum", "mean", reduction))
         targets = torch.randn(batch, 1, 32, generator=torch.Generator().manual_seed(1))
         finite[reduction] = finite_trace(graph, derivation, rules, SGD, BASE_SIZES, {"width": 4.0},
                                          torch.zeros(batch, 1).long(), targets, 1, inputs={"x": x.float()})["grads"][0]
