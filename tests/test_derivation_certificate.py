@@ -1050,22 +1050,32 @@ def test_an_executed_extent_counts_an_undeclared_internal_moment_but_never_overr
     _limit_refusal(certificate.check([moved])[0], "fixed fan-out")
 
 
+@cache
+def _mlp_report(act):
+    _, (e,) = certificate.emit(lambda: derive_for(M.mlp(act=act, biases=False), ADAM))
+    return certificate.check([e])[0]
+
+
 @needs_core
-@pytest.mark.parametrize("kernel", ["gelu", "gelu_tanh", "sin", "sigmoid", "abs"])
-def test_a_live_gate_delivers_the_hidden_init_and_gradient_marks(kernel):
-    g = M.mlp(act=kernel, biases=False)
-    d, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
-    report, = certificate.check([e])
-    assert d.scales["W_h1"].sigma.get("width") == Fraction(-1, 2)
-    assert "W_h1" in report.limit["forward"][0], report.limit
-    assert "W_h1" in report.limit["gradient"][0], report.limit
+@pytest.mark.parametrize("kernel", ["gelu", "gelu_tanh", "sigmoid", "sin", "abs"])
+def test_a_kernel_class_activation_compiles_and_marks_as_tanh_does(kernel):
+    """Every registry entry of the kernel class (`Core/Kernel.lean`, proved once in `Proofs/Core/Kernel.lean`) is in
+    the value semantics and the NETSOR program: on an MLP it gets tanh's marks and refusals, and its certified scale."""
+    reference, report = _mlp_report("tanh"), _mlp_report(kernel)
+    assert reference.limit["gradient"][0]
+    assert report.limit == reference.limit
     assert _verdict(report, "sigma[W_h1]") == "certified"
 
 
 @needs_core
-def test_a_smooth_but_exponential_gate_has_no_polynomial_growth_witness():
-    _, (e,) = certificate.emit(lambda: derive_for(M.mlp(act="exp", biases=False), ADAM))
-    _limit_refusal(certificate.check([e])[0], "outside the program")
+def test_a_map_without_a_polynomial_growth_bound_stays_outside_the_program():
+    """exp is in the value semantics but not the kernel class: its row is refused even of a bounded input."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh"), "exp", name="h")
+    g.loss(g.linear(g.act(g.linear(h, n, "W_h1"), "tanh"), d_out, "W_out"), CROSS_ENTROPY)
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    _limit_refusal(certificate.check([e])[0], "h: a map outside the program")
 
 
 @needs_core
