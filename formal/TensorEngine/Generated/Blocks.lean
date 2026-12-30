@@ -77,7 +77,7 @@ def block_square_case_identity : Prop :=
       (Programs.matsLaw M n).map (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n k)
         = (Limits.weightLaw n k).map (Programs.GenX.resGen mat tr (Programs.GenX.xM σ φ ψ) k))
 
-/-- Witness on a growing ray with ratio d ≠ 1 (d = 4: an MLP with expansion 4), for every d ≥ 1. One dense matrix U with d m rows and m columns (block sizes dO = d, dI = 1; `Blocks.expSpec`) is used FORWARD on the constant input 1 (the hidden layer g1 = `Ops.linear (1/√m) U 1`, d m coordinates, iid N(0, 1) exactly) and then TRANSPOSED on its own output (g2 = `Ops.linearT (1/√m) U g1`, m coordinates: the gradient of ½‖g1‖² at the input; a FwdThenBwd program in which the transposed use reuses the forward matrix, so its Ż term is the whole effect). (1) The hypotheses of `block_master_free` hold (`Blocks.BlockPL`, moment-free; the nonlinearities are the constant 1 and a coordinate projection). (2) EXACT adjoint identity at every width m > 0 and every weight value: (1/m) Σ_j g2_j = d · ms(g1) (⟨Uᵀ g1, 1⟩ = ⟨g1, U 1⟩ and g1 = U 1/√m, so the ratio d = n_out / n_in is the coefficient). (3) E (ms(g1) − 1)² = 2/(d m) exactly (`Limits.layer_concentration`, rectangular), hence (1/m) Σ_j g2_j → d in probability, by Chebyshev, with probability bound 2d/(ε² m) (nontrivial from m ≈ 2d/ε²: not an astronomical width). (4) The block master theorem's limit of the test function 'coordinate of g2' is therefore exactly d (limits in probability are unique, `Blocks.prob_limit_unique`): `blockLimit (expSpec d) 2 expTest = d`, while the gradient-independence prediction (a fresh matrix for the transposed use) is 0. For d = 1 this is the square value (Programs `gia_fails_example`: b* = σ); the Ż coefficient of a rectangular matrix scales with n_out / n_in. Nondegenerate: nonzero limit, d ≠ 1 allowed, rate explicit.
+/-- Witness on a growing ray with ratio d ≠ 1 (d = 4: an MLP with expansion 4), for every d ≥ 1. One dense matrix U with d m rows and m columns (block sizes dO = d, dI = 1; `Blocks.expSpec`) is used FORWARD on the constant input 1 (the hidden layer g1 = `Ops.linear (1/√m) U 1`, d m coordinates, iid N(0, 1) exactly) and then TRANSPOSED on its own output (g2 = `Ops.linearT (1/√m) U g1`, m coordinates: the gradient of ½‖g1‖² at the input; a FwdThenBwd program in which the transposed use reuses the forward matrix, so its Ż term is the whole effect). (1) The hypotheses of `block_master_free` hold (`Blocks.BlockPL`, moment-free; the nonlinearities are the constant 1 and a coordinate projection). (2) EXACT adjoint identity at every width m > 0 and every weight value: (1/m) Σ_j g2_j = d · ms(g1) (⟨Uᵀ g1, 1⟩ = ⟨g1, U 1⟩ and g1 = U 1/√m, so the ratio d = n_out / n_in is the coefficient). (3) E (ms(g1) − 1)² = 2/(d m) exactly (`Limits.layer_concentration`, rectangular), hence (1/m) Σ_j g2_j → d in probability, by Chebyshev, with probability bound 2d/(ε² m) (nontrivial from m ≈ 2d/ε²: not an astronomical width). (4) The block master theorem's limit of the test function 'coordinate of g2' is therefore exactly d (limits in probability are unique, `Programs.CvP.unique`): `blockLimit (expSpec d) 2 expTest = d`, while the gradient-independence prediction (a fresh matrix for the transposed use) is 0. For d = 1 this is the square value (Programs `gia_fails_example`: b* = σ); the Ż coefficient of a rectangular matrix scales with n_out / n_in. Nondegenerate: nonzero limit, d ≠ 1 allowed, rate explicit.
     Used by: validation (tests/test_claims_blocks.py): the Ż coefficient of a transposed use of a RECTANGULAR matrix carries the ratio n_out / n_in; the TP calculator's `GaussianMatrix(rho)` (variance and Ż coefficient of Wᵀ y scale with rho = n_out / n_in) and `transpose_reuse_action` (exact m²/p) are the same ratio. -/
 def block_zdot_ratio_identity : Prop :=
   ∀ (d : ℕ) (hr_block_width : 0 < d),
@@ -184,12 +184,12 @@ def block_train_exec_identity : Prop :=
     Used by: validation (tests/test_claims_blocks.py::test_training_program_is_executed_sgd, test_training_limit_numeric_and_nondegenerate): the T-step SGD training of multi-head attention at FIXED head_dim with H = m heads, the fixed-head_dim counterpart of `heads_t_steps_limit` (head_dim = n). -/
 def block_train_limit_identity : Prop :=
   ∀ (S dh T : ℕ) (τ η : ℝ) (ys : Fin S → ℝ) (hr_block_width : 0 < dh),
-    (∀ p p', Blocks.BCvP (Blocks.trainSpec S dh hr_block_width) (fun m W => Blocks.eGram (Blocks.exX hr_block_width W) p p') (Blocks.tsGs hr_block_width p p')) ∧
-    (∀ (t : ℕ) (hd_step_index : t < T + 1) (p : Fin S), Blocks.BCvP (Blocks.trainSpec S dh hr_block_width)
+    (∀ p p', Programs.CvP (Blocks.denseLaw (Blocks.trainSpec S dh hr_block_width)) (fun m W => Blocks.eGram (Blocks.exX hr_block_width W) p p') (Blocks.tsGs hr_block_width p p')) ∧
+    (∀ (t : ℕ) (hd_step_index : t < T + 1) (p : Fin S), Programs.CvP (Blocks.denseLaw (Blocks.trainSpec S dh hr_block_width))
       (fun m W => Blocks.eF S dh m τ (Blocks.exX hr_block_width W) (Blocks.exRun hr_block_width τ η ys W t) p)
       (Blocks.tsLim hr_block_width T τ η ys (t + 1) (Blocks.idxF ⟨t, hd_step_index⟩ p))) ∧
     ∀ (g : (Fin (S * dh + S * dh + S * dh + dh) → ℝ) → ℝ), Blocks.PLx g → ∀ t, ∀ (hd_step_index : t ≤ T + 1),
-      Blocks.BCvP (Blocks.trainSpec S dh hr_block_width) (fun m W => (∑ j, g (Blocks.tsVec (Blocks.exState hr_block_width τ η ys W t j))) / m)
+      Programs.CvP (Blocks.denseLaw (Blocks.trainSpec S dh hr_block_width)) (fun m W => (∑ j, g (Blocks.tsVec (Blocks.exState hr_block_width τ η ys W t j))) / m)
         (Blocks.blockLimit (Blocks.trainSpec S dh hr_block_width) (4 * S + 1)
           (fun r => g (Blocks.tsVec (Blocks.stateAt S dh T τ η ys (Blocks.joint (Blocks.tsLim hr_block_width T τ η ys t) r) t))))
 
@@ -203,13 +203,13 @@ def block_train_all_one_identity : Prop :=
           (Blocks.bvars (Blocks.allSpec S dh τ hr_block_width) m Wd (Blocks.aK S) j))
         = Blocks.aState S dh m (Blocks.aW1 S dh τ η ys hr_block_width Wd) j) ∧
     (∀ (g : (Fin (S * dh + S * dh + S * dh + S * dh + dh) → ℝ) → ℝ), Blocks.PLx g →
-      Blocks.BCvP (Blocks.allSpec S dh τ hr_block_width)
+      Programs.CvP (Blocks.denseLaw (Blocks.allSpec S dh τ hr_block_width))
         (fun m W => (∑ j, g (Blocks.aVec S dh (Blocks.aState S dh m (Blocks.aW1 S dh τ η ys hr_block_width W) j))) / m)
         (Blocks.blockLimit (Blocks.allSpec S dh τ hr_block_width) (Blocks.aK S)
           (fun r => g (Blocks.aVec S dh (Blocks.aSt1 S dh τ η ys (Blocks.joint (Blocks.aMomLim S dh τ η ys hr_block_width 2) r)))))) ∧
-    (∀ p : Fin S, Blocks.BCvP (Blocks.allSpec S dh τ hr_block_width) (fun m W => Blocks.aF S dh m τ (Blocks.aW0 S dh τ hr_block_width W) p)
+    (∀ p : Fin S, Programs.CvP (Blocks.denseLaw (Blocks.allSpec S dh τ hr_block_width)) (fun m W => Blocks.aF S dh m τ (Blocks.aW0 S dh τ hr_block_width W) p)
       (Blocks.aMomLim S dh τ η ys hr_block_width 2 ⟨p, by simp only [Blocks.aN]; omega⟩)) ∧
-    (∀ p : Fin S, Blocks.BCvP (Blocks.allSpec S dh τ hr_block_width)
+    (∀ p : Fin S, Programs.CvP (Blocks.denseLaw (Blocks.allSpec S dh τ hr_block_width))
       (fun m W => Blocks.aF S dh m τ (Blocks.aW1 S dh τ η ys hr_block_width W) p)
       (Blocks.blockLimit (Blocks.allSpec S dh τ hr_block_width) (Blocks.aK S)
         (fun r => Blocks.aOutStat S dh τ p (Blocks.aSt1 S dh τ η ys (Blocks.joint (Blocks.aMomLim S dh τ η ys hr_block_width 2) r)))))
@@ -229,14 +229,14 @@ def block_train_witness_identity : Prop :=
     (∀ p, Blocks.twMom1 S dh hr_block_width T τ η ys (Blocks.idxF (⟨0, Nat.succ_pos T⟩ : Fin (T + 1)) p) = 0) ∧
     (η ≠ 0 → ys ⟨S - 1, by omega⟩ ≠ 0 →
       0 < Blocks.twLimit S dh hr_block_width hr_at_least_one_term T τ η ys ∧
-      Blocks.BCvP (Blocks.trainWit S dh hr_block_width) (fun m W => (∑ j, Blocks.twStat hr_block_width hr_at_least_one_term T τ η ys
+      Programs.CvP (Blocks.denseLaw (Blocks.trainWit S dh hr_block_width)) (fun m W => (∑ j, Blocks.twStat hr_block_width hr_at_least_one_term T τ η ys
           (Blocks.joint (Blocks.momSeq (Blocks.trainWit S dh hr_block_width) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
             (fun m W => Blocks.trMom0 S T (Blocks.twGram S)) 1 m W)
             (Blocks.bvars (Blocks.trainWit S dh hr_block_width) m W (4 * S + 1) j))) / m)
         (Blocks.twLimit S dh hr_block_width hr_at_least_one_term T τ η ys)) ∧
     (2 ≤ S → η ≠ 0 → τ ≠ 0 → ys ⟨S - 1, by omega⟩ ≠ 0 →
       0 < Blocks.twAttnLimit hr_block_width hr_at_least_one_term T τ η ys ∧
-      Blocks.BCvP (Blocks.trainWit S dh hr_block_width) (fun m W => (∑ j, Blocks.twAttnStat hr_at_least_one_term T τ η ys
+      Programs.CvP (Blocks.denseLaw (Blocks.trainWit S dh hr_block_width)) (fun m W => (∑ j, Blocks.twAttnStat hr_at_least_one_term T τ η ys
           (Blocks.joint (Blocks.momSeq (Blocks.trainWit S dh hr_block_width) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
             (fun m W => Blocks.trMom0 S T (Blocks.twGram S)) 1 m W)
             (Blocks.bvars (Blocks.trainWit S dh hr_block_width) m W (4 * S + 1) j))) / m)
@@ -256,13 +256,13 @@ def block_moe_group_softmax_identity : Prop :=
                       - Blocks.blockLimit (Blocks.moeGroupSpec ds df N act hr_input_width hr_block_width hr_at_least_one_term) K f|})
         Filter.atTop (nhds 0)
 
-/-- Mixture of experts with m experts (`Blocks.moeSpec`, gate a Lipschitz function of the expert's logit, act Lipschitz) whose gates are normalised by their mean M = (1/m) sum_e gate(r_e), a block moment: the normalised output is y / M. The matrix inputs of `moeSpec` do not read M (the normalisation acts outside the matrix uses), so the program is moment free and needs no rank or pivot hypothesis. If the limit mean gate M* = `blockLimit` (gate(r)) is nonzero, the head average of the normalised output energy (y_c / M)² converges in probability to A* / M*², A* the limit energy `blockLimit` (y_c²) (continuous mapping of the two block averages, `Blocks.bcvp_comp`; more general statistics of y / M need the locally pseudo-Lipschitz statistics theorem `Blocks.block_master_stat_loc`, whose slab hypothesis is the user's to check). NOT covered: the SOFTMAX normaliser exp(r_e) / sum exp(r_e'): exp is not polynomially bounded, so the unnormalised input exp(r) act(u) is not pseudo-Lipschitz and the master theorem's hypothesis fails; the hypothesis M* ≠ 0 is stated, not derived (it holds for strictly positive gates).
+/-- Mixture of experts with m experts (`Blocks.moeSpec`, gate a Lipschitz function of the expert's logit, act Lipschitz) whose gates are normalised by their mean M = (1/m) sum_e gate(r_e), a block moment: the normalised output is y / M. The matrix inputs of `moeSpec` do not read M (the normalisation acts outside the matrix uses), so the program is moment free and needs no rank or pivot hypothesis. If the limit mean gate M* = `blockLimit` (gate(r)) is nonzero, the head average of the normalised output energy (y_c / M)² converges in probability to A* / M*², A* the limit energy `blockLimit` (y_c²) (continuous mapping of the two block averages, `Rate.CvI.comp_pi`; more general statistics of y / M need the locally pseudo-Lipschitz statistics theorem `Blocks.block_master_stat_loc`, whose slab hypothesis is the user's to check). NOT covered: the SOFTMAX normaliser exp(r_e) / sum exp(r_e'): exp is not polynomially bounded, so the unnormalised input exp(r) act(u) is not pseudo-Lipschitz and the master theorem's hypothesis fails; the hypothesis M* ≠ 0 is stated, not derived (it holds for strictly positive gates).
     Used by: validation (tests/test_claims_blocks.py::test_moe_normalised_gate_energy): mixture of experts whose gates are normalised by a MOMENT (a growing number of experts: gate_e / sum_e' gate_e', e.g. sigmoid gates normalised by their sum, as DeepSeek-V3), covered by the moment-carrying statistics theorem. -/
 def block_moe_normalised_gate_identity : Prop :=
   ∀ (ds df : ℕ) (act gate : ℝ → ℝ) (hr_input_width : 0 < ds) (hr_block_width : 0 < df) (Ca Cg : ℝ), 0 ≤ Ca → 0 ≤ Cg →
     (∀ x y, |act x - act y| ≤ Ca * |x - y|) → (∀ x y, |gate x - gate y| ≤ Cg * |x - y|) → ∀ (c : ℕ),
     ∀ (hp_m_0 : Blocks.blockLimit (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) 4 (fun r => gate (Blocks.rdc r 1 0)) ≠ 0),
-    Blocks.BCvP (Blocks.moeSpec ds df act gate hr_input_width hr_block_width)
+    Programs.CvP (Blocks.denseLaw (Blocks.moeSpec ds df act gate hr_input_width hr_block_width))
       (fun m W => ((∑ j, (Blocks.rdc (Blocks.bvars (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) m W 4 j) 3 c) ^ 2) / m)
         / ((∑ j, gate (Blocks.rdc (Blocks.bvars (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) m W 4 j) 1 0)) / m) ^ 2)
       (Blocks.blockLimit (Blocks.moeSpec ds df act gate hr_input_width hr_block_width) 4 (fun r => (Blocks.rdc r 3 c) ^ 2)
@@ -502,8 +502,8 @@ def block_master_stat_piecewise_identity : Prop :=
     ∀ (Fh : Programs.GenX.NonSmooth.PExpr (N + K * D)), Fh.WF → ∀ (μs : Fin N → ℝ),
     Fh.NoKinkAtom (Programs.stdPi (K * (D * D))) (fun ξ => Blocks.joint μs (Blocks.blockZ S K ξ)) →
     ∀ (Mm : ∀ m, (Fin m → Fin K → Fin D → ℝ) → Fin N → ℝ), ∀ (hr_measurable : (∀ m, Measurable (Mm m))),
-    (∀ i, Blocks.BCvP S (fun m W => Mm m (Blocks.bvars S m W K) i) (μs i)) →
-    Blocks.BCvP S (fun m W => (∑ j, Fh.eval (Blocks.joint (Mm m (Blocks.bvars S m W K)) (Blocks.bvars S m W K j))) / m)
+    (∀ i, Programs.CvP (Blocks.denseLaw S) (fun m W => Mm m (Blocks.bvars S m W K) i) (μs i)) →
+    Programs.CvP (Blocks.denseLaw S) (fun m W => (∑ j, Fh.eval (Blocks.joint (Mm m (Blocks.bvars S m W K)) (Blocks.bvars S m W K j))) / m)
       (∫ ξ, Fh.eval (Blocks.joint μs (Blocks.blockZ S K ξ)) ∂(Programs.stdPi (K * (D * D))))
 
 /-- One SGD step of a top-k MoE layer (round 4). `Blocks.mtSpec ds df N`: m groups (the growing width), each N experts with its own router (N logits per group) and hidden size df per expert; frozen stream x = W_0 1/√m (ds per group), dense router R (m N x m ds), W_up (m N df x m ds), W_down (m ds x m N df), iid N(0, 1), fused factors of `Ops.linear`. Forward: logits r = R x, pre-activations u = W_up x, gate g_e = softmax of the logits over the selected set `topSet k r` (0 off it), ĝ = g act(u), y = W_down ĝ, readout f = (1/n) Σ y (n = m ds); loss (f − y*)²/2; one SGD step with learning rate η n on R, W_up and W_down (stream and readout frozen), backward with the selection held fixed (`Blocks.mxStep`, as torch's autograd). Step-0 block rows: x, r0, u0 and the readout adjoint a = W_downᵀ 1/√(m N df); moments c_x = (1/n) Σ x² and f0. Step-1 block maps (`Blocks.r1v`, `u1v`, `a1v`, `g1v`, `f1v`): r1 = r0 − η (f0 − y*) c_x J0ᵀ w (J0 the softmax-on-the-selected-set Jacobian `jacN`, w_e = Σ_c a act(u0)), u1 = u0 − η (f0 − y*) c_x a g0 act'(u0), a1 = a − η (f0 − y*) (ds/(N df)) g0 act(u0), f1 = (1/m) Σ_j (1/ds) Σ a1 g1 act(u1) with g1 the top-k gate of r1. Block-local level: if df ≥ 1, act is Lipschitz with a Lebesgue-null zero set and act' is Lipschitz, then (i) for EVERY moment value μ the step-1 logits of a group have no ties under the limit law (`Blocks.mt_r1_noTie`: proved, not assumed; a tie is a nonconstant affine equation in the Gaussian coordinate of an expert's own router row, or, where the step-0 selection is a singleton or excludes the expert, in its step-0 logit), so every kink of the step-1 selection is atom-free; (ii) the block average of f1v at the executed moments converges in probability to E f1v(μ*, blockZ) (`Blocks.moe_train_f1_limit`); (iii) the fraction of groups whose step-1 top-k contains expert e0 converges in probability (`Blocks.moe_train_sel_limit`). Both by `block_master_stat_piecewise` with every hypothesis discharged (single use, so rank stable; step-0 ties null by `Blocks.mt_r0_noTie`; the moment hypothesis by `Blocks.mtMom_bcvp`). Convergence in probability, no rate; one step only.
@@ -514,11 +514,11 @@ def block_moe_train_step_identity : Prop :=
     (∀ x y, |act' x - act' y| ≤ Cd * |x - y|) →
     (∀ μv : Fin 2 → ℝ, Blocks.R1NoTie df (N := N) kk η ys (act := act) (Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))
       (fun ξ => Blocks.joint μv (Blocks.blockZ (Blocks.mtSpec ds df N hr_input_width) 4 ξ))) ∧
-    Blocks.BCvP (Blocks.mtSpec ds df N hr_input_width) (fun m W => (∑ j, Blocks.f1v (ds := ds) df N kk η ys act act'
+    Programs.CvP (Blocks.denseLaw (Blocks.mtSpec ds df N hr_input_width)) (fun m W => (∑ j, Blocks.f1v (ds := ds) df N kk η ys act act'
         (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m W 4)) (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m W 4 j))) / m)
       (∫ ξ, Blocks.f1v (ds := ds) df N kk η ys act act' (Blocks.joint (Blocks.mtMomLim hr_input_width df N kk act) (Blocks.blockZ (Blocks.mtSpec ds df N hr_input_width) 4 ξ))
         ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) ∧
-    ∀ e0 : Fin N, Blocks.BCvP (Blocks.mtSpec ds df N hr_input_width) (fun m W => (∑ j, Blocks.selInd kk (Blocks.r1v df N kk η ys act
+    ∀ e0 : Fin N, Programs.CvP (Blocks.denseLaw (Blocks.mtSpec ds df N hr_input_width)) (fun m W => (∑ j, Blocks.selInd kk (Blocks.r1v df N kk η ys act
         (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m W 4)) (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m W 4 j))) e0) / m)
       (∫ ξ, Blocks.selInd kk (Blocks.r1v df N kk η ys act (Blocks.joint (Blocks.mtMomLim hr_input_width df N kk act)
         (Blocks.blockZ (Blocks.mtSpec ds df N hr_input_width) 4 ξ))) e0 ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))))
@@ -538,10 +538,10 @@ def block_moe_train_exec_identity : Prop :=
               (Blocks.bvars (Blocks.mtSpec ds df N hr_input_width) m Wd 4 j))) / m)) ∧
     (∀ (hr_at_least_one_term : 0 < df), ∀ (hr_at_least_one_term : 0 < N), ∀ (Ca Cd : ℝ), 0 ≤ Ca → (∀ x y, |act x - act y| ≤ Ca * |x - y|) →
       MeasureTheory.volume {x : ℝ | act x = 0} = 0 → 0 ≤ Cd → (∀ x y, |act' x - act' y| ≤ Cd * |x - y|) →
-      Blocks.BCvP (Blocks.mtSpec ds df N hr_input_width) (fun m W => Blocks.mxF kk act (Blocks.mtX hr_input_width W) (Blocks.mxStep kk η ys act act' (Blocks.mtX hr_input_width W) (Blocks.mtW0 hr_input_width W)))
+      Programs.CvP (Blocks.denseLaw (Blocks.mtSpec ds df N hr_input_width)) (fun m W => Blocks.mxF kk act (Blocks.mtX hr_input_width W) (Blocks.mxStep kk η ys act act' (Blocks.mtX hr_input_width W) (Blocks.mtW0 hr_input_width W)))
         (∫ ξ, Blocks.f1v (ds := ds) df N kk η ys act act' (Blocks.joint (Blocks.mtMomLim hr_input_width df N kk act) (Blocks.blockZ (Blocks.mtSpec ds df N hr_input_width) 4 ξ))
           ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) ∧
-      ∀ e0 : Fin N, Blocks.BCvP (Blocks.mtSpec ds df N hr_input_width) (fun m W => (∑ j, Blocks.selInd kk
+      ∀ e0 : Fin N, Programs.CvP (Blocks.denseLaw (Blocks.mtSpec ds df N hr_input_width)) (fun m W => (∑ j, Blocks.selInd kk
           (Blocks.mxRB (Blocks.mtX hr_input_width W) (Blocks.mxStep kk η ys act act' (Blocks.mtX hr_input_width W) (Blocks.mtW0 hr_input_width W)) j) e0) / m)
         (∫ ξ, Blocks.selInd kk (Blocks.r1v df N kk η ys act (Blocks.joint (Blocks.mtMomLim hr_input_width df N kk act)
           (Blocks.blockZ (Blocks.mtSpec ds df N hr_input_width) 4 ξ))) e0 ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))))
