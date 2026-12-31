@@ -25,7 +25,8 @@ def factorLiteral (g : GOp) : Option Rat := do
 
 /-- A zero fused literal kills the gradient through its op, so the rows' attained powers there do not hold. The sweeps
     track powers, not exact zeros: require every parameter use (`adUse`) and every stated literal of a parameter-free op
-    (`adFactor`) to be a unique nonzero rational. Scan once per solve. -/
+    (`adFactor`) to be a unique nonzero rational. Trusted: which parameter-free ops state one (the engine's emission);
+    an absent `adFactor` is read as no literal. Scan once per solve. -/
 def useFault (c : Cert) : Option Rejection :=
   (c.ops.find? fun g =>
     if g.param.isSome then !(AdamCompile.useLiteral g).any (· != 0)
@@ -34,13 +35,13 @@ def useFault (c : Cert) : Option Rejection :=
 
 /-- The recipe at the original point, then the uses: every verdict of a solve (steps, bounds, pins, step coefficients)
     rests on both, since a zero use leaves its parameters' exponents and the bounds through them unjustified. -/
-def fault (c : Cert) : Option Rejection := (unmet c).orElse fun _ => useFault c
+def fault (c : Cert) (rs := replays c) : Option Rejection := (unmet c rs).orElse fun _ => useFault c
 
 def settle (prior : List Solved) (c : Cert) (lift : Lift) : Solved :=
   let rs := replays c
   let t := lazyThunk c rs
   let errs := errors c rs t
-  let recipe := fault c
+  let recipe := fault c rs
   let ds := splitsOf c rs t
   -- each step's own verdict and the lex order once: `verdict` at every step (`chain_sound`)
   let own := (List.range c.lp.steps.length).map (stepVerdict c ds errs recipe (pinWhy prior c))

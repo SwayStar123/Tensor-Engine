@@ -898,6 +898,14 @@ def _merge(*readings) -> tuple[tuple[str, ...], tuple[str, ...]]:
     return tuple(cites), tuple(assumptions)
 
 
+def _zero(op: Op) -> Unavailable | None:
+    """Why nothing is read through op (its fused literal is zero: its output and the gradients through it vanish
+    identically), or None."""
+    if op.has_factor and Fraction(op.attrs.get("base_factor", 1)) == 0:
+        return Unavailable(f"undetermined: {op.output.name}'s fused literal is zero")
+    return None
+
+
 class Config:
     """The constants a derivation's coefficients use (names in order of use) and the parameterisation's
     exponents."""
@@ -968,6 +976,8 @@ def _unsupported_norm(op: Op) -> str | None:
 def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), stream_hi=None):
     from ..rules import init_coherent
     stream_hi = stream_hi or {}
+    if (zero := _zero(op)) is not None:
+        return zero
     k, p = op.kind, op.param.name if op.param is not None else None
     # a residual's lower bound reads only its stream (the branch is orthogonal at init) and attend's only its values
     # (sum_k p_k^2 >= 1 / K for any weights), so the other input may be unavailable; every other reading needs all
@@ -1072,8 +1082,9 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         if op.inputs[0] is op.inputs[1] or init_coherent(op, cfg.d.assumptions):
             return Unavailable(f"{op.output.name}: a coherent (self) contraction has no random-sum reading")
         d = cfg.size(op.attrs["over"])
-        # a given scale (`base_factor`: SDPA's scale=, a fused constant) replaces the default 1 / sqrt(d)
-        factor = cfg.factor(op) if "base_factor" in op.attrs else cfg.factor(op) * d.sqrt().inv()
+        # as executed (`GraphModel.factor`): a fixed scale is the graph's (SDPA's scale=), a free one is normalised by
+        # 1 / sqrt(d) (`Primitive.base_factor`)
+        factor = cfg.factor(op) * d.sqrt().inv() if op.is_free_scale else cfg.factor(op)
         cites, assumptions = _merge(a, b)
         gain = factor.sq() * d
         hi = None if a.ms_hi is None or b.ms_hi is None else gain * a.ms_hi * b.ms_hi
@@ -1249,6 +1260,8 @@ def _loss_gradient(t, fwd, cfg: Config, law, seed: Mono, occurrences):
 
 def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config, forward_occurrences=None):
     from .. import primitives     # lazy: the primitives import the claims
+    if (zero := _zero(op)) is not None:
+        return zero
     forward_occurrences = forward_occurrences or {}
     forward_dependencies = forward_occurrences.get(op.inputs[0].name, ())
     k, p = op.kind, op.param.name if op.param is not None else None
@@ -1579,6 +1592,9 @@ def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_d
 
 def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> None:
     p = op.param.name
+    if (zero := _zero(op)) is not None:
+        t.reason = zero.reason
+        return
     delta = bwd.get(op.output.name)
     if delta is None or isinstance(delta, Unavailable):
         t.reason = f"gradient of {op.output.name}: " + (delta.reason if delta is not None else "not reached")
@@ -1895,7 +1911,10 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
         t.reason = (f"readout {op.output.name} through {chain[0]}: needs a bias source with an exact-scale centred "
                     "Gaussian input")
         return
-    eta, k, eps = cfg.lr(p), cfg.use(op), cfg.eps(p)
+    if (zero := _zero(op) or _zero(src)) is not None:
+        t.reason = zero.reason
+        return
+    eta, k, eps = cfg.lr(p), cfg.use(src), cfg.eps(p)
     s2, n = cfg.init(op).sq(), cfg.size(op.inputs[0].dims)
     cites, assumptions = _merge(*[r for r in (u, delta, pre, x) if r is not None and isinstance(r, Reading)])
     side = []

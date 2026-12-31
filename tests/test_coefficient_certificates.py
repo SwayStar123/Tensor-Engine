@@ -458,34 +458,49 @@ def test_an_interval_containing_zero_is_undetermined_not_forced():
     assert not t.certified
 
 
-def test_a_fused_literal_scales_the_coefficient_and_zero_is_undetermined():
-    """`Linear(x) * c` executes c W x (`GraphModel.factor`): the coefficients through it carry c as a constant, so c = 0
-    (an identically zero output) is undetermined, not certified, and c = 1/4 moves its init coefficient by 1/16."""
+def test_a_fused_literal_scales_the_coefficients_and_zero_is_undetermined():
+    """`Linear(x) * c` and SDPA's `scale=c` execute c W x and c q.k (`GraphModel.factor`): the coefficients through them
+    carry c as a constant, so c = 0 (identically zero outputs and gradients) is undetermined, never certified or a
+    division by zero (Adam's pairing), and c = 1/4 moves their mean squares by 1/16."""
     from torch import nn
-    from tensor_engine import SGD, UnitInit, derive_for, trace
+    from tensor_engine import ADAM, UnitInit, derive_for, trace
 
     def certified(c):
         def build(d):
             class Model(nn.Module):
                 def __init__(self):
                     super().__init__()
-                    self.a, self.b, self.o = nn.Embedding(11, d), nn.Linear(d, d, bias=False), nn.Linear(d, 5, bias=False)
+                    self.x, self.o = nn.Embedding(11, d), nn.Linear(d, 11, bias=False)
+                    self.q, self.k, self.v = (nn.Linear(d, d, bias=False) for _ in range(3))
 
-                def forward(self, x):
-                    return self.o(torch.relu(self.b(torch.relu(self.a(x))) * c))
+                def forward(self, ids):
+                    x = self.x(ids)
+                    b, t, _ = x.shape
+
+                    def heads(z):
+                        return z.reshape(b, t, -1, 4).transpose(1, 2)
+
+                    a = F.scaled_dot_product_attention(heads(self.q(x)), heads(self.k(x)), heads(self.v(x) * c),
+                                                       is_causal=True, scale=c)
+                    return self.o(a.transpose(1, 2).reshape(b, t, -1))
             return Model()
 
-        traced = trace(build, lambda _: (torch.tensor([[2, 1, 0], [1, 2, 1]]),), (16, 32), {"x": "BT"},
+        traced = trace(build, lambda _: (torch.tensor([[2, 1, 0], [1, 2, 1]]),), (16, 32), {"ids": "BT"},
                        objective=CROSS_ENTROPY)
-        _, tgts, _ = cc.certify_derivation(lambda: derive_for(traced.graph, SGD), SGD, UnitInit())
-        return {t.target: t for t in tgts}
+        d, tgts, _ = cc.certify_derivation(lambda: derive_for(traced.graph, ADAM), ADAM, UnitInit())
+        scores, = (op.output.name for op in d.graph.ops if op.kind == "contract")
+        reading = cc.forward_readings(cc.Config(d.graph, d, parameterize(d, ADAM, UnitInit())))[scores]
+        return {t.target: t for t in tgts}, reading
 
-    zero, quarter, one = certified(0.), certified(.25), certified(1.)
-    assert zero["sigma[a.weight]"].certified
-    for target in ("sigma[b.weight]", "mu[b.weight]", "mu[o.weight]"):
-        assert not zero[target].certified and zero[target].reason.startswith("undetermined")
+    (zero, zero_scores), (quarter, quarter_scores), (one, one_scores) = certified(0.), certified(.25), certified(1.)
+    assert zero["sigma[x.weight]"].certified
+    for target in ("sigma[v.weight]", "mu[v.weight]", "mu[o.weight]"):
+        assert not zero[target].certified and "fused literal is zero" in zero[target].reason
         assert quarter[target].certified and one[target].certified
-    assert math.isclose(quarter["sigma[b.weight]"].values[0] * 16, one["sigma[b.weight]"].values[0])
+    assert math.isclose(quarter["sigma[v.weight]"].values[0] * 16, one["sigma[v.weight]"].values[0])
+    assert isinstance(zero_scores, cc.Unavailable)
+    point = cc.point_of(cc.thetas(one_scores.ms.e))
+    assert math.isclose(cc.value(quarter_scores.ms.e, point) * 16, cc.value(one_scores.ms.e, point))
 
 
 # ----- what is certified, and why the rest is not ------------------------------------------------------------
