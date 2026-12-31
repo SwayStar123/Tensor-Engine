@@ -402,10 +402,11 @@ def test_measuring_the_damped_statistic_leaves_every_other_measurement_alone(mon
 # hidden widths 64-1024 at batch 1 x 1 position: as tests/test_conformance.py's MLP cases
 MLP = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1, seeds=8)
 ALLOWANCE = 0.15            # tests/test_conformance.py's MLP_SIZES
-# the margin calibration's (`_calibration`) rate of failing a calibrated gate, and its seed sets: 5 give it power >= 0.98
-# against each planted miscalibration (normal seeds at the rows' measured correlation; 4 sets: 0.93)
-CALIBRATION_LEVEL = 0.01
-SEED_SETS = 5
+# the margin calibration's (`_calibration`) two-sided level per step, and its seed sets: at 7, power >= 0.996 against
+# each planted miscalibration, so a correct tree fails the band or a plant ~1.0% of the time over both steps (normal
+# seeds at the rows' measured correlation; 6 sets at 0.005: 2.4%)
+CALIBRATION_LEVEL = 0.003
+SEED_SETS = 7
 FAMILIES = {"adam": (ADAM, Elementwise), "adafactor": (ADAFACTOR, Elementwise), "ademamix": (ADEMAMIX, Elementwise),
             "muon": (MUON, Orthogonal), "shampoo": (SHAMPOO, Kronecker), "soap": (SOAP, Rotated),
             "normuon": (NORMUON, PostSecondMoment)}
@@ -445,13 +446,15 @@ def _family_derivation(family):
 def _implied_se(check, level: float) -> float:
     """The standard error ``check``'s gate margin at ``level`` claims: the margin over Student t's quantile on n - 1
     degrees of freedom, the mean's of n i.i.d. normal paired seed slopes (`validate.fit`)."""
+    # Check._quantile's side logic copied, its df not: the shipped df is what the df plant moves
     return check.margin(level) / scipy.stats.t.ppf(1 - level / (1 if check.side else 2), check.seeds - 1)
 
 
 def _calibration(runs) -> dict[str, float]:
     """Per damped row, Stouffer's z over the families (independent seeds) of its seed sets' one-way F: the spread of the
     sets' slopes over the mean square of their margin-implied standard errors (`_implied_se`, at the gate's level).
-    The sets share the row's true slope, finite-size bias included, so under a calibrated margin and normal seeds F is
+    The sets share the row's true slope, finite-size bias included, so where the implied standard error is the
+    slope's and the seeds are normal F is
     exactly F(K - 1, K (n - 1)) at K sets of n seeds, and each z standard normal; a margin c times too wide divides F by
     c^2."""
     sets = defaultdict(lambda: defaultdict(list))
@@ -486,8 +489,9 @@ def _miscalibrated(monkeypatch, factor: float | None):
 @pytest.mark.parametrize("step", [1, 3])
 def test_the_damped_rows_hold_their_error_rate_under_the_null(step):
     """The null at the operating point: the shipped engine on an MLP, SEED_SETS seed sets of each damped family held out
-    from the planted runs', measured at steps 1 and 3. The gate's margin is calibrated: no damped row's z
-    (`_calibration`) leaves the two-sided CALIBRATION_LEVEL band, Bonferroni over the rows, and a margin planted half
+    from the planted runs', measured at steps 1 and 3. The standard error the gate's margin implies matches the seed
+    sets' spread: no damped row's z (`_calibration`) leaves the two-sided CALIBRATION_LEVEL band, Bonferroni over the
+    rows, and a margin planted half
     or twice its width, or on the normal quantile, leaves it on its side. The production gate (the margin plus the
     finite-size allowance, which covers the slopes' finite-size bias) rejects a damped row in at most the binomial 99.9%
     quantile of the runs at the damped rows' share of ERROR_RATE; the rows across an eps crossover (SOAP's matrices
