@@ -89,8 +89,8 @@ from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENT
                      VARYING_READS, Recorded, Written, attribute, call_key, identity_root, node_argument, op_key,
                      overwritten, returns_input, size_read, storages)
 from .fx_rewrites import (CLAMPS, AugmentedProxy, canonical_activations, canonical_addmm, canonical_depth_to_space,
-                          canonical_functionals, canonical_maps, einsums_as_matmul, operands_by_position, inherit_inserted, inherit_meta,
-                          narrows_as_slices, out_of_place_augmented, parameter_matmuls_as_linear,
+                          canonical_functionals, canonical_maps, einsums_as_matmul, inherit_inserted, inherit_meta,
+                          narrows_as_slices, operands_by_position, out_of_place_augmented, parameter_matmuls_as_linear,
                           parameter_repeats_as_broadcast, parameter_splits_as_indexing, positional_shapes,
                           slice_writes_as_cat, stacks_as_cat, summed_stacks_promote_nothing)
 from .objectives import REDUCTIONS, Objective
