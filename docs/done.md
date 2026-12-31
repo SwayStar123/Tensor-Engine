@@ -3295,6 +3295,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Context axis (2026-12-25).** `context_count`: along a moving context (declared seq, P_eff and use counts, traced
+  position extents, key and query counts), a stepped parameter whose cotangent mixes positions on any path (stream
+  updates reaching later layers; decided in the verified core, `ContextReads.run_sound`) has its step refused where the
+  context grows or shrinks (`Rule.step_limits`, checked by `require_branch`); the others read the declared P_eff (joint
+  Gram count stated). Clocks and decay along the context are stated as not derived.
 - **Fixed-memory covariance at the dominant moment (T07 rule A).** `prepare` reads Gamma = 2(u - b + s) - v, so the
   mean-dominated rows match on the family: 740 golden refusals become lr = Delta B D^-1 rows (joint where the noise
   response is nonzero, drift-only under `COVARIANCE_BOUND` where it vanishes, diffusion refused there); the readout
