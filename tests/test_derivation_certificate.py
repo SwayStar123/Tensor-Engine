@@ -1,6 +1,7 @@
 """The derivation certificate boundary: capture, emission, verdicts and what-ifs against the engine."""
 from __future__ import annotations
 
+import base64
 import re
 import struct
 from collections import Counter
@@ -3297,14 +3298,30 @@ def _factor_as_three(op, wire: str) -> str:
     return " ".join([*tokens[:k], "c", "3", "1", *tokens[k + 1:]])
 
 
+def _values(value: str) -> list[float]:
+    """A witness tensor's entries (base64 of big-endian float64s)."""
+    data = base64.b64decode(value)
+    return list(struct.unpack(f">{len(data) // 8}d", data))
+
+
+def _tensor(values: list[float]) -> str:
+    return base64.b64encode(struct.pack(f">{len(values)}d", *values)).decode()
+
+
 def _moved(op, value: str) -> str:
     """A tensor's first entry moved by 1."""
-    first, *rest = value.split(",")
-    return ",".join([struct.pack(">d", struct.unpack(">d", bytes.fromhex(first))[0] + 1).hex().upper(), *rest])
+    first, *rest = _values(value)
+    return _tensor([first + 1, *rest])
 
 
 def _zeroed(op, value: str) -> str:
-    return ",".join(["0" * 16] * len(value.split(",")))
+    return _tensor([0.0] * len(_values(value)))
+
+
+def _shortened(op, value: str) -> str:
+    """The first input less its first entry."""
+    first, *rest = value.split(";")
+    return ";".join([_tensor(_values(first)[1:]), *rest])
 
 
 def _same_dim_apart(op, ve: str) -> str:
@@ -3353,7 +3370,7 @@ TERM_PLANTS = {
                   "a malformed witness: no dw field"),
     "no parameter gradient": (_line_edit("linear", "wit", _raw("dw", lambda op, v: "_")), "linear", "vt",
                               "a witness not of its op's inputs and parameter"),
-    "box": (_line_edit("act", "wit", _raw("x", lambda op, v: v.split(",", 1)[1])), "act", "vt",
+    "box": (_line_edit("act", "wit", _raw("x", _shortened)), "act", "vt",
             "a witnessed tensor not over its node's box"),
     "degenerate": (_line_edit("act", "wit", _raw("y", _zeroed)), "act", "vt", "a degenerate witness"),
     "untied factor": (_line_edit("linear", "op", lambda op, l: re.sub(r" adUse=\S+", "", l)), "linear", "vt",

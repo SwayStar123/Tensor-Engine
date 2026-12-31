@@ -12,8 +12,9 @@
    it shares (`pm`), its input floors holding of the witnessed inputs, and no max (whose key visibility is no value).
    This is a finite differential at one point (class 2): not a proof that the term is the kernel. Free witness data
    the core does not tie: the values of buffer and table leaves and of draws (a term reading one is bound relative to
-   those values), and `prog`'s labelling. Residual: the witnessed values are Python's torch run (trace faithfulness),
-   compared in floats. `tol` = 10⁻¹²: float64 round-off at these extents is ~10⁻¹⁶ of the scale (largest seen on
+   those values), and `prog`'s labelling. `pm` is the emitter's node correspondence, trusted as witness data: the core
+   checks extents along it, but a wrong `pm` can give a program leaf another `vt` node's (free) leaf data. Residual:
+   the witnessed values are Python's torch run (trace faithfulness), compared in floats. `tol` = 10⁻¹²: float64 round-off at these extents is ~10⁻¹⁶ of the scale (largest seen on
    llama-dense and the model zoo: 6·10⁻¹⁶). -/
 import TensorEngine.Core.CertData
 
@@ -38,15 +39,37 @@ structure Witness where
   dw : Option (Array Float)
   du : List Bool                      -- per input, then the parameter: no autograd path to it
 
-/-- A float as its IEEE-754 binary64 bit pattern, 16 upper-case hex digits. -/
-def hexFloat (s : String) : Except String Float := do
-  if s.length != 16 then throw s!"a float of {s.length} hex digits"
-  match Core.Protocol.hexNat s.toUTF8 0 16 with
-  | some n => pure (Float.ofBits (UInt64.ofNat n))
-  | none => throw s!"a malformed float {s}"
+/-- A base64 digit's value. -/
+def digit (c : Char) : Option Nat :=
+  if 'A' ≤ c && c ≤ 'Z' then some (c.toNat - 'A'.toNat)
+  else if 'a' ≤ c && c ≤ 'z' then some (c.toNat - 'a'.toNat + 26)
+  else if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat + 52)
+  else if c == '+' then some 62 else if c == '/' then some 63 else none
 
-def tensor (s : String) : Except String (Array Float) :=
-  if s == "-" then pure #[] else (·.toArray) <$> (s.splitOn ",").mapM hexFloat
+/-- Padded base64 as bytes. -/
+def unbase64 (s : String) : Except String (Array UInt8) := do
+  let cs := s.toList.reverse.dropWhile (· == '=') |>.reverse
+  if s.length % 4 != 0 || s.length - cs.length > 2 then throw "malformed base64"
+  let mut acc := 0
+  let mut bits := 0
+  let mut out : Array UInt8 := #[]
+  for c in cs do
+    let some v := digit c | throw s!"a base64 digit {c}"
+    acc := acc * 64 + v
+    bits := bits + 6
+    if 8 ≤ bits then
+      bits := bits - 8
+      out := out.push (acc / 2 ^ bits).toUInt8
+      acc := acc % 2 ^ bits
+  pure out
+
+/-- A tensor: its float64 entries, big-endian, in base64 (`-`: none). -/
+def tensor (s : String) : Except String (Array Float) := do
+  if s == "-" then return #[]
+  let b ← unbase64 s
+  if b.size % 8 != 0 then throw "not a whole number of floats"
+  pure ((List.range (b.size / 8)).map fun k =>
+    Float.ofBits ((List.range 8).foldl (fun acc j => acc * 256 + (b[8 * k + j]!).toUInt64) 0)).toArray
 
 def items (s : String) : List String := if s == "-" then [] else s.splitOn ";"
 
@@ -257,7 +280,8 @@ def witnessed (g : GOp) (i : Nat) (ws : Array (Except String Witness)) : Except 
 /-- The `vt` context leaf of node `n`. -/
 def vtLeaf (w : Witness) (n : Nat) : Option (Array Float) := (w.vl.find? (·.1 == n)).map (·.2)
 
-/-- Per op with a valued term (`vt`): none where its witness binds it, else why not. -/
+/-- Per op with a valued term (`vt`): none where its witness binds it, else why not. The witnesses sit in a
+    derivation's first solve's certificate only: on a later solve every op reads `no witness`. -/
 def vtBinding (c : Cert) : List (Nat × Option String) :=
   let ws := witnesses c
   c.ops.zipIdx.filterMap fun (g, i) => (vtTerm g).map fun _ => (i, match witnessed g i ws with
@@ -275,7 +299,8 @@ def sharedFault (p : Scalar.Program) (t : Valued) (w : Witness) : Option String 
       if a.length == b.length then a == b else a.foldl (· * ·) 1 == b.foldl (· * ·) 1) then none
   else some "its program's extents are not its term's"
 
-/-- Per op with a scalar program (`prog`): none where its witness binds it, else why not. -/
+/-- Per op with a scalar program (`prog`): none where its witness binds it, else why not; from the first solve's
+    certificate only, as `vtBinding`. -/
 def progBinding (c : Cert) : List (Nat × Option String) :=
   let ws := witnesses c
   c.ops.zipIdx.filterMap fun (g, i) => g.program.map fun (p, _) => (i, match witnessed g i ws with
