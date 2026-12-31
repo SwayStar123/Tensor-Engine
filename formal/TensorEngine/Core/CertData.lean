@@ -1538,19 +1538,18 @@ def line (r : Trust.Reading) (mapped : List String) (c : Cert) (l : String) : Ex
   | ["dim", d, m] => c.withDim l d m
   | ts => throw s!"bad certificate line {ts.take 3}"
 
-/-- Per op, whether it is a fresh map (`Split.decide`'s `maps`): a map summing all its input's features
-    (`Overlap.carries`) of a draw no input of it depends on (`Dependence.Analysis.fresh`). -/
-def freshMaps (ops : List GOp) (ns : List Dependence.Node) (cs : List Dependence.Carry) : List Bool :=
-  let a := Dependence.analyse ns cs
-  List.zipWith (fun (g : GOp) n => n.param.any (a.fresh n ·) && match g.overlap.roles with
+/-- Per op, whether its carry is a map summing all its input's features (`Overlap.carries`; `Split.freshMaps`). -/
+def mapShapes (ops : List GOp) : List Bool :=
+  ops.map fun g => match g.overlap.roles with
     | [some (.map _ kept)] => kept.all Option.isNone
-    | _ => false) ops ns
+    | _ => false
 
 /-- Per op output, the core's cuts (`Cut`), `mean` its stream updates' writes shown mean zero (`DepthTie.decide`). -/
 def Cert.decideCuts (c : Cert) (mean : List Bool) : List (String × Cut) :=
   let a := (Protocol.assumptions c.assume).toOption
   let ns := c.ops.map (·.node c)
-  let split := Split.decide ns c.streams mean (freshMaps c.ops ns c.streams) fun out => a.all (coherentAt · out)
+  let maps := Split.freshMaps ns c.streams (mapShapes c.ops)
+  let split := Split.decide ns c.streams mean maps fun out => a.all (coherentAt · out)
   List.zipWith (fun g s => let (i, o) := g.copyCuts c.streams a; (g.out, ⟨s, i, o⟩)) c.ops split
 
 /-- Op `out`'s cuts; all, refusing, where the core decided none. -/

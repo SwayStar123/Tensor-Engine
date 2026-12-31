@@ -578,6 +578,7 @@ namespace TensorEngine.Core.Split
 
 #print axioms decide_false
 #print axioms decide_false_flips
+#print axioms freshMaps_spec
 
 end TensorEngine.Core.Split
 
