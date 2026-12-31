@@ -4960,7 +4960,6 @@ tests/ray_restriction_audit.py
 tests/read_levels_grid.py
 tests/read_stamp.py
 tests/references.py
-tests/release_coord.py
 tests/requirements-corpus.txt
 tests/rule_quantities.py
 tests/rulecheck_differential_shared.py
@@ -5115,7 +5114,6 @@ tests/test_core.py
 tests/test_crossovers.py
 tests/test_damped.py
 tests/test_damping.py
-tests/test_damping_observation.py
 tests/test_decay_reading.py
 tests/test_defn.py
 tests/test_defn_axes.py
@@ -5349,9 +5347,6 @@ tests/test_regen.py
 tests/test_regimes.py
 tests/test_relative.py
 tests/test_release_design.py
-tests/test_release_premises.py
-tests/test_release_seeds.py
-tests/test_release_stage1.py
 tests/test_release_train.py
 tests/test_release_tree.py
 tests/test_representable_second_moment.py
@@ -5405,7 +5400,6 @@ tests/test_soundness.py
 tests/test_spatial_pool_layout.py
 tests/test_sphere.py
 tests/test_sphere_scaling.py
-tests/test_sphere_step_rank.py
 tests/test_spread_attention.py
 tests/test_spread_attention_check.py
 tests/test_stated_hypotheses.py
@@ -5429,7 +5423,6 @@ tests/test_tp_claim_bridge.py
 tests/test_tp_clamped_norm.py
 tests/test_tp_compare_conventions.py
 tests/test_tp_exact_zeros.py
-tests/test_tp_finite_slopes.py
 tests/test_tp_grouped.py
 tests/test_tp_limit.py
 tests/test_tp_lora.py
