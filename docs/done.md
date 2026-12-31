@@ -1,4 +1,9 @@
 # Done
+- **Precision lint fixes (2026-12-31).** Weights are range-checked in the format autocast reads them in
+  (`Primitive.casts_param`, checked against torch), eps against the optimizer state format (`Precision.eps`, `state`,
+  replacing the dead `moments`), init loss-scale windows no longer mix trained backward rows (`at_regime`), core-free
+  rounding and batch laws report unchecked instead of raising, and `compounding.onsets` says `Holds.ALWAYS` /
+  `NEVER` for conditions no axis moves.
 - **Train flakes: derivation determinism (2026-12-29).** The replica derivations match their goldens across hash
   seeds 1-5, torch threads 1-3, a parallel Lean build's load and prior derivations in the process; no budget in a
   derivation reads wall time or load. Fixed: the Lean dump tests ran `lake env lean` on `PrimCheck.Parse` (and the other

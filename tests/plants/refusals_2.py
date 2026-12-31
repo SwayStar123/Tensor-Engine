@@ -23,9 +23,11 @@ from tensor_engine.claims.schedules import _filter_dc_gain
 from tensor_engine.counts import CountAnalysis, raw_scale
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
-from tensor_engine.formats import BF16
+from tensor_engine.formats import BF16, FP16
 from tensor_engine.graph import DENSE
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
+from tensor_engine.parameterization import MultiplierFree
+from tensor_engine.precision.lint import Precision
 from tensor_engine.precision.quantity import Quantity
 from tensor_engine.precision.rounding import RoundingNoise, neighbours
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -185,6 +187,12 @@ def _raw(count):
 def _rounding(step):
     return RoundingNoise("W", BF16, Quantity(Mono(), 1.0), step, Quantity(Mono(), 1e-4), Mono(), Mono(),
                          ()).variance({})
+
+
+def _accumulated_noise(memory):
+    noise = RoundingNoise("W", BF16, Quantity(Mono(), 1.0), Quantity(Mono(), 1e-3), Quantity(Mono(), 1e-4), Mono(),
+                          memory, ())
+    return noise.accumulated({}, lambda _: 1.0, 1.0, points=4)
 
 
 @cache
@@ -763,6 +771,11 @@ PLANTS = {
     "tensor_engine.precision.rounding:RoundingNoise.variance": Plant(
         lambda: _rounding(Undetermined("step RMS: open")), lambda: _rounding(Quantity(Mono(), 1e-3)),
         raises=DerivationError),
+    "tensor_engine.precision.rounding:RoundingNoise.accumulated": Plant(
+        lambda: _accumulated_noise(Undetermined("clock: open")), lambda: _accumulated_noise(Mono()),
+        raises=DerivationError),
+    "tensor_engine.precision.lint:Precision.__post_init__": guards(Precision, (BF16, FP16), [
+        (BF16, "fp16"), (BF16, FP16, None, "nearest", MultiplierFree(), None, -1.0)], (TypeError, ValueError)),
     "tensor_engine.precision.rounding:neighbours": Plant(
         lambda: neighbours(BF16, Fraction(2) * BF16.max), lambda: neighbours(BF16, Fraction(3, 7)), raises=ValueError),
     "tensor_engine.claims.schedules:_filter_dc_gain": Plant(

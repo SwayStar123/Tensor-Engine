@@ -16,7 +16,7 @@ import pytest
 
 from tensor_engine import lipschitz as L, lipschitz_growth as G
 from tensor_engine.calculus import Identity, MomentStatistic, _meeting
-from tensor_engine.compounding import Base, GroupExponents, flush_gradient, onsets
+from tensor_engine.compounding import Holds, Base, GroupExponents, flush_gradient, onsets
 from tensor_engine.crossover import BaseCount
 from tensor_engine.exponents import Mono
 from tensor_engine.formats import FP16, FP32
@@ -122,7 +122,7 @@ def test_second_moment_atoms_are_decided_exactly():
         e = GroupExponents(Mono(), Mono(), width, width, Mono(), statistic)
         base = Base(update=1e-3, micro_batches=1, one_minus_beta2=gain, gradient_rms=1e-3, eps=eps)
         found = onsets(e, base, {"width": 64.0}, FP32, 0.5)["flush"]["width"]
-        assert (found is None) == (Fraction(eps) > flush_squared), (gain, eps)
+        assert (found is Holds.NEVER) == (Fraction(eps) > flush_squared), (gain, eps)
     for _ in range(200):
         gain, power = rng.uniform(1e-4, 0.9), rng.choice([Fraction(-1), Fraction(-1, 2), Fraction(2, 3), Fraction(3)])
         eps, size = 10.0 ** rng.uniform(-30, -5), rng.uniform(1, 1e4)
