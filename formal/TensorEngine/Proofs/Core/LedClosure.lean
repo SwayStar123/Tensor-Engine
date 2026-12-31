@@ -13,12 +13,35 @@ def LeadTables (c : Cert) : Prop :=
   let (cache, av, leads) := Overlap.assessed ops c.streams
   c.averages = av.toArray ∧ c.leads = (ValueRows.supplement ops cache av leads).toArray
 
+/-- The overlap ops read a certificate only through its ops and variables. -/
+theorem overlapOps_congr {c d : Cert} (ho : c.ops = d.ops) (hv : c.vars = d.vars) :
+    d.ops.map (·.overlapOp d (Overlap.members (d.ops.map (·.out)))) =
+      c.ops.map (·.overlapOp c (Overlap.members (c.ops.map (·.out)))) := by
+  rw [← ho]
+  exact List.map_congr_left fun g _ => by simp [GOp.overlapOp, GOp.node, hv]
+
+/-- The tables read a certificate only through its ops, variables and streams. -/
+theorem LeadTables.of_congr {c d : Cert} (ho : c.ops = d.ops) (hv : c.vars = d.vars) (hs : c.streams = d.streams)
+    (ha : d.averages = c.averages) (hl : d.leads = c.leads) (h : LeadTables c) : LeadTables d := by
+  unfold LeadTables at h ⊢
+  rw [overlapOps_congr ho hv, ← hs, ha, hl]
+  exact h
+
+/-- `parse` ends in `analysed`, so the tables are its own whatever the lines read; no unfolding of the lines. -/
+theorem analysed_leadTables (c : Cert) : LeadTables (ready c.analysed) ∧ LeadTables (ready c.analysed).offMinima := by
+  have h : LeadTables c.analysed := by
+    unfold LeadTables
+    rw [overlapOps_congr (c := c) (d := c.analysed) rfl rfl]
+    exact ⟨rfl, rfl⟩
+  have hr : LeadTables (ready c.analysed) := .of_congr rfl rfl rfl rfl rfl h
+  exact ⟨hr, .of_congr rfl rfl rfl rfl rfl hr⟩
+
 theorem parse_leadTables {text : String} {c : Cert} (h : parse text = .ok c) :
     LeadTables (ready c) ∧ LeadTables (ready c).offMinima := by
   simp only [parse, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
   repeat' split at h
   all_goals cases h
-  all_goals exact ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩⟩
+  all_goals exact analysed_leadTables _
 
 open Overlap
 

@@ -1437,6 +1437,23 @@ def line (r : Trust.Reading) (c : Cert) (l : String) : Except String Cert := do
   | ["dim", d, m] => c.withDim l d m
   | ts => throw s!"bad certificate line {ts.take 3}"
 
+/-- The structural decisions of a parsed certificate, from its checked lines (`parse` ends here). -/
+def Cert.analysed (c : Cert) : Cert :=
+  let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
+  let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
+  let made := Overlap.members (c.ops.map (·.out))
+  let ops := c.ops.map (·.overlapOp c made)
+  let overlaps := Overlap.decide ops c.streams
+  let (cache, averages, leads) := Overlap.assessed ops c.streams
+  let leads := ValueRows.supplement ops cache averages leads
+  let freeCounts := Overlap.freeCounts ops
+  let product := Product.decide (c.ops.map (·.productOp c)) c.streams
+  let meanZero := DepthTie.decide (c.ops.map (·.node c)) c.streams
+  let tokenSites := if c.streams.isEmpty then tokenIndex c.ops indep c.decidedOps else #[]
+  { c with tokenSites, lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, freeCounts
+           averages := averages.toArray, leads := leads.toArray
+           product, meanZero }
+
 /-- The certificate's lines, read as `r` reads them (`Trust.Reading`; the other requests read the wire as sent). -/
 def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
   let empty : Cert := { graph := [], ops := [], vars := #[], axis := "",
@@ -1451,20 +1468,7 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
   if let some (k, _) := c.proofs.find? (·.1 ≥ c.lp.steps.length) then throw s!"a proof of no step {k}"
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.size) then throw s!"no variable {t}"
   if let some e := (c.ubs.flatMap (·.1)).find? (·.1 ≥ c.vars.size) then throw s!"no variable {e.1}"
-  let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
-  let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
-  let made := Overlap.members (c.ops.map (·.out))
-  let ops := c.ops.map (·.overlapOp c made)
-  let overlaps := Overlap.decide ops c.streams
-  let (cache, averages, leads) := Overlap.assessed ops c.streams
-  let leads := ValueRows.supplement ops cache averages leads
-  let freeCounts := Overlap.freeCounts ops
-  let product := Product.decide (c.ops.map (·.productOp c)) c.streams
-  let meanZero := DepthTie.decide (c.ops.map (·.node c)) c.streams
-  let tokenSites := if c.streams.isEmpty then tokenIndex c.ops indep c.decidedOps else #[]
-  pure { c with tokenSites, lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, freeCounts
-                averages := averages.toArray, leads := leads.toArray
-                product, meanZero }
+  pure c.analysed
 
 /-- Why every coefficient of the solve is uncertified: the first no-safe trusted value it carries (`Trust.opKeys` order),
     none where it carries none (or a what-if accepts each). -/
