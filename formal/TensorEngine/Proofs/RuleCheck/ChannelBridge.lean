@@ -200,14 +200,14 @@ theorem deltaHyp_lerp_sound {op : OpInfo} {σ mu gr : Option Exp} {ctx : Ctx} {q
         K fun N hN => (hid 3 N hN).trans_eq (by acted_simp; ring)
 
 /-- The linear map's node: its channels from `deltaChannels_linear_sound`. -/
-theorem deltaHyp_linear_sound {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ}
+theorem deltaHyp_linear_sound {op : OpInfo} {σ mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ}
     {rest : List ChangeQ} {qz : ChangeQ} {st : String} {rk : Option RankSetting} {gs : List Exp} {pg k : Exp}
     {qmu qG s2 kk Gq P : ℝ → ℝ}
     (hk : op.kind = "linear") (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : linearUpdateGains op st rk = pure gs) (hf : ctx.factor = some k)
     (hpg : propagationGain (fans op).1 (propFanOut op) (shareOf op ctx.assumptions) = pure pg) (hmu : OptScale A r qmu mu)
-    (hG : OptScale A r qG gr) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k) (hP : Upper A r P pg)
+    (hG : OptScale A r qG gr) (hs2 : OptScale A r s2 σ) (hkk : Upper A r kk k) (hP : Upper A r P pg)
     (hGq : UpperSum A r Gq gs)
     (hn : Nonneg q1.1 ∧ (∀ c, Nonneg (chq q1 c)) ∧ Nonneg qmu ∧ Nonneg qG ∧ Nonneg s2 ∧ Nonneg kk ∧ Nonneg Gq ∧
       Nonneg P) (K : ℝ)
@@ -217,7 +217,7 @@ theorem deltaHyp_linear_sound {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx
     (hidP : ∀ N : ℝ, 1 ≤ N → chq qz 2 N ≤ K * (kk N * s2 N * P N * (chq q1 2 N + chq q1 3 N)))
     (hidG : ∀ N : ℝ, 1 ≤ N → chq qz 3 N ≤ K * (Gq N * (kk N * qG N * (chq q1 2 N + chq q1 3 N))))
     (hplain : Plain op) :
-    DeltaChannelsSound A r op (some ⟨some σ, mu, gr⟩) ctx (q1 :: rest) qz := by
+    DeltaChannelsSound A r op (some ⟨σ, mu, gr⟩) ctx (q1 :: rest) qz := by
   intro vs hvs tS tL tP tG de h
   cases hvs with
   | @cons _ v1 _ vs' h1 _ =>
@@ -489,11 +489,12 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     simp only [List.map_cons] at h
     exact delta_mul_sound op hk _ _ _ _ _ _ _ _ s ts s' h _ _ _ _ _ h1.fwd h2.fwd (h1.ch c) (h2.ch c)
       ⟨hn.1, hn.2.1, (hn.2.2 c).1, (hn.2.2 c).2⟩ K (hid c)
-  | scale hk hf hkk hn hid =>
+  | scale hk hf hkk hn K hid =>
     refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 _ =>
     simp only [List.map_cons] at h
-    exact delta_scale_sound op hk _ { ctx with channel := chName c } hf _ _ _ _ _ s ts s' h _ _ _ (h1.ch c) hkk ⟨hn.2 c, hn.1⟩ (hid c)
+    exact delta_scale_sound op hk _ { ctx with channel := chName c } hf _ _ _ _ _ s ts s' h _ _ _ (h1.ch c) hkk
+      ⟨hn.2 c, hn.1⟩ K (hid c)
   | gain hk hw hmu hG hn K hid => exact deltaHyp_gain_sound hk hw hmu hG hn K hid
   | lerp hk hw hmu hG hn K hid => exact deltaHyp_lerp_sound hk hw hmu hG hn K hid
   | contract hk ho hf hag hG hkk hn K hid =>

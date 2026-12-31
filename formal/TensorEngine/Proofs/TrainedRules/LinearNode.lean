@@ -117,9 +117,11 @@ theorem fwdHyp_linearInit_theta {op : OpInfo} (hk : op.kind = "linear") {σ k : 
       _ ≤ cn * (C * N ^ (2 * val A r k)) := mul_le_mul_of_nonneg_left (hC N hN) hcn.le
       _ = _ := by ring
   refine FwdHypPrim.linearInit hk hf hcoh hs hkk (n := fun N => N ^ val A r (fans op).1) (fun N _ => rfl)
-    ⟨fun N _ => sq_nonneg _, EQ_nonneg nn X, fun N hN => ?_⟩ (fun N hN => ?_)
+    ⟨fun N _ => sq_nonneg _, EQ_nonneg nn X, fun N hN => ?_⟩ 1 (fun N hN => ?_)
   · exact mul_nonneg (sq_nonneg _) (div_nonneg (Nat.cast_nonneg _) (hpow N hN).le)
-  · rw [EQ_linear_init m nn kf sd W X N (by exact_mod_cast hm N) (hn.pos hN) (hW2 N) (hX2 N) (horth N) (hsd N)
+  · rw [one_mul]
+    refine le_of_eq ?_
+    rw [EQ_linear_init m nn kf sd W X N (by exact_mod_cast hm N) (hn.pos hN) (hW2 N) (hX2 N) (horth N) (hsd N)
       (hind N)]
     have := (hpow N hN).ne'
     field_simp

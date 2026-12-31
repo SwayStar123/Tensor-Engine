@@ -296,9 +296,10 @@ theorem bwdHyp_residual_of_claim {op : OpInfo} (hk : op.kind = "residual") (hn :
     {a : Assumptions} {xs : List Exp} {k : Exp} {p : Option ParamScales} (n : ℝ → ℕ) (Gy : ∀ N, Ω N → Fin (n N) → ℝ)
     (kf : ℝ → ℝ) (hkk : Upper A r (fun N => kf N ^ 2) k) :
     BwdHyp A r op xs p (some k) a (EQ Ω n Gy) [EQ Ω n Gy, EQ Ω n fun N ω i => Ops.scaleBy (Gy N ω i) (kf N)] :=
-  BwdHyp.residual hk hn hkk ⟨EQ_nonneg n Gy, fun N _ => sq_nonneg _⟩ (fun N _ => rfl) (fun N _ =>
-    EQ_eq_mul _ Gy (fun N => kf N ^ 2) N (fun ω =>
-      (residual_backward_identity_holds (n N) (kf N) (Gy N ω) 0 0 0 0).2.2))
+  BwdHyp.residual hk hn hkk ⟨EQ_nonneg n Gy, fun N _ => sq_nonneg _⟩ 1 (fun N _ => by rw [one_mul]) (fun N _ => by
+    rw [one_mul]
+    exact le_of_eq (EQ_eq_mul _ Gy (fun N => kf N ^ 2) N (fun ω =>
+      (residual_backward_identity_holds (n N) (kf N) (Gy N ω) 0 0 0 0).2.2)))
 
 /-- An injective selection's backward scatter has mean square diluted by the selected-support ratio.  The two
     `SizeTheta` hypotheses connect the concrete cardinalities to the logical sizes read by the executable rule. -/
@@ -375,6 +376,6 @@ theorem bwdHyp_mul_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N
     have : (n N : ℝ) ≠ 0 := by exact_mod_cast (hn N).ne'
     field_simp
   refine BwdHyp.mul hk hx hy ⟨fun N _ => (hsg N ⟨0, hn N⟩) ▸ integral_nonneg fun _ => sq_nonneg _, h0.1, h0.2⟩
-    (fun N _ => key Y sy hY2 hiY hsy N) (fun N _ => key X sx hX2 hiX hsx N)
+    1 (fun N _ => by rw [one_mul, key Y sy hY2 hiY hsy N]) (fun N _ => by rw [one_mul, key X sx hX2 hiX hsx N])
 
 end TensorEngine.Rules

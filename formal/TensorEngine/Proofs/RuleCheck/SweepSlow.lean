@@ -5,9 +5,8 @@
    the stream's change by width^1/8 (W_a's gain on a change, width^3/4, exceeds its gain on the stream, width^1/2)
    until the norm caps it; the fixed point of the stream's change through the init maps, depth^-1/2 width^-1/8, is
    an O(1) change in width (through the grown maps the change stays the embedding step's). With `MAX_STREAM_ITERATIONS` = 20 the loop
-   stops unconverged (`slowStream_unconverged_20`), which solve reports as "residual stream change grows without bound
-   over depth" although the iterates converge (`slowStream_converges_40`; the differential test checks solve's run of
-   the same parameterization equals the model's 20-sweep run). -/
+   stops unconverged (`slowStream_unconverged_20`) although the iterates converge (`slowStream_converges_40`; solve
+   does not stop at a cap: it solves the least fixed point). -/
 import TensorEngine.Proofs.RuleCheck.Sweep
 import TensorEngine.Rules.ExamplesMore
 
@@ -46,7 +45,7 @@ theorem slowStream_converges_80 :
 
 /-- **Two instances of the same graph structure needing 40 and 80 sweeps**: the same ops (`SlowStream.ops`, only the
     embedding's step exponent differs) reach a fixed point of the sweep after 40 and after 80 sweeps, and the first is
-    reported unconverged by `evaluate`'s 20-sweep loop. So no bound on the number of sweeps in terms of the graph
+    reported unconverged by the model's 20-sweep iteration. So no bound on the number of sweeps in terms of the graph
     structure alone can be below 80 for these ops; the computation suggests 8 (-start) for every start, which is not
     proved here. -/
 theorem slowStream_sweeps_40_80 :

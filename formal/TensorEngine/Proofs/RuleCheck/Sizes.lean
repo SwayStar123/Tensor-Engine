@@ -4,8 +4,7 @@
    continuous c N^v exactly (for v ≠ 0 there is no integer-valued function equal to c N^v on [1, ∞): the values would
    have to jump). The honest convention, used by every rule-level theorem, is the two-sided bound `SizeTheta`:
    c1 N^v ≤ n(N) ≤ c2 N^v for all N ≥ 1, with constants 0 < c1, c2. It is satisfiable on every growing ray
-   (`sizeTheta_ceil`) and implied by the exact law with a constant prefactor (`sizeTheta_of_exact`), so a fixed size
-   (v = 0, n = c) is still covered.
+   (`sizeTheta_ceil`), and a fixed size (v = 0) is covered (`sizeTheta_const`).
 
    The per-op theorems read sizes through `n_exact`-style real counts `N^v`; a Θ count enters a claim's hypothesis
    (a bound ms ≤ g² / n, a lower bound c n qx ≤ ...) and is converted by the bound that points the right way
@@ -43,11 +42,6 @@ theorem SizeTheta.upper' {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) : S
 theorem SizeTheta.lower' {n : ℝ → ℕ} {e : Exp} (h : SizeTheta A r n e) : SizeLower A r n e :=
   let ⟨c1, _, hc1, _, h⟩ := h
   ⟨c1, hc1, fun N hN => (h N hN).1⟩
-
-/-- The exact law with a constant prefactor implies the two-sided bound. -/
-theorem sizeTheta_of_exact {n : ℝ → ℕ} {e : Exp} {c : ℝ} (hc : 0 < c)
-    (hn : ∀ N : ℝ, 1 ≤ N → (n N : ℝ) = c * N ^ val A r e) : SizeTheta A r n e :=
-  ⟨c, c, hc, hc, fun N hN => by rw [hn N hN]; exact ⟨le_rfl, le_rfl⟩⟩
 
 /-- A count with a lower bound is positive. -/
 theorem SizeLower.pos {n : ℝ → ℕ} {e : Exp} (h : SizeLower A r n e) : ∀ N : ℝ, 1 ≤ N → (0 : ℝ) < n N := by

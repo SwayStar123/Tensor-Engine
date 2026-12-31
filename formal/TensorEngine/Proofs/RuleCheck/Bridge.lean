@@ -36,10 +36,10 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
       (∀ m', maxList ts = some m' → Upper A r qOut m') ∧ (op.kind ≠ "concat" → ∃ m, maxList ts = some m) :=
     fun m hm hU => ⟨fun m' hm' => by rw [hm] at hm'; cases hm'; exact hU, fun _ => ⟨m, hm⟩⟩
   cases hyp with
-  | linearInit hk hf hcoh hs2 hkk hn h0 hid =>
+  | linearInit hk hf hcoh hs2 hkk hn h0 K hid =>
     cases hes with | cons hx _ =>
     obtain ⟨m, hm, hU⟩ := forward_linear_init_sound hr op hk _ _ _ _ _ _ ctx hf hcoh {} ts eff hrun _ _ _ _ _ hs2 hx
-      hkk hn h0 hid
+      hkk hn h0 K hid
     exact fin m hm hU
   | linearCoherent hk hf hcoh hwhole hs2 hkk hn h0 K hid =>
     cases hes with | cons hx _ =>
@@ -72,9 +72,9 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     cases hes with | cons hx _ =>
     obtain ⟨m, hm, hU⟩ := forward_gain_sound hr op hk _ _ _ _ _ ctx {} ts eff hrun _ _ _ hx hw h0 K hid
     exact fin m hm hU
-  | scale hk hf hkk h0 hid =>
+  | scale hk hf hkk h0 K hid =>
     cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_scale_sound hr op hk _ _ _ _ ctx hf {} ts eff hrun _ _ _ hx hkk h0 hid
+    obtain ⟨m, hm, hU⟩ := forward_scale_sound hr op hk _ _ _ _ ctx hf {} ts eff hrun _ _ _ hx hkk h0 K hid
     exact fin m hm hU
   | mul hk h0 K hid =>
     cases hes with | cons hx hes => cases hes with | cons hy _ =>
@@ -96,18 +96,18 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     cases hes with | cons hx _ =>
     obtain ⟨m, hm, hU⟩ := forward_reshape_sound op hk _ _ _ ctx {} ts eff hrun _ _ hx h0 K hid
     exact fin m hm hU
-  | expand hk h0 hid =>
+  | expand hk h0 K hid =>
     cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_expand_sound op hk _ _ _ ctx {} ts eff hrun _ _ hx h0 hid
+    obtain ⟨m, hm, hU⟩ := forward_expand_sound op hk _ _ _ ctx {} ts eff hrun _ _ hx h0 K hid
     exact fin m hm hU
-  | rope hk h0 hid =>
+  | rope hk h0 K hid =>
     cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_rope_sound op hk _ _ _ ctx {} ts eff hrun _ _ hx h0 hid
+    obtain ⟨m, hm, hU⟩ := forward_rope_sound op hk _ _ _ ctx {} ts eff hrun _ _ hx h0 K hid
     exact fin m hm hU
-  | residual hk hn hu hf hd hkk hL h0 hid =>
+  | residual hk hn hu hf hd hkk hL h0 K hid =>
     cases hes with | cons hx hes => cases hes with | cons hy _ =>
     obtain ⟨m, hm, hU⟩ := forward_residual_sound hr op hk hn _ _ _ _ _ _ ctx hu hf hd ts eff hrun hreq _ _ _ _ _ hx hy hkk
-      hL h0 hid
+      hL h0 K hid
     exact fin m hm hU
   | residualTied hk hn ht hf hd hgs hkk hL h0 K hid =>
     cases hes with | cons hx hes => cases hes with | cons hy _ =>
@@ -118,10 +118,10 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     cases hes with | cons hx _ =>
     obtain ⟨m, hm, hU⟩ := forward_residual_normalized_sound op hk hn _ (by simp) _ ctx {} ts eff hrun _ K hid
     exact fin m hm hU
-  | contractInit hk hsame ho hf hcoh hkk hn h0 hid =>
+  | contractInit hk hsame ho hf hcoh hkk hn h0 K hid =>
     cases hes with | cons hx hes => cases hes with | cons hy _ =>
     obtain ⟨m, hm, hU⟩ := forward_contract_init_sound hr op hk hsame _ ho _ _ _ _ _ ctx hf hcoh {} ts eff hrun _ _ _ _ _
-      hx hy hkk hn h0 hid
+      hx hy hkk hn h0 K hid
     exact fin m hm hU
   | contractSelf hk hsame ho hf hkk hn h0 K hid =>
     cases hes with | cons hx hes => cases hes with | cons hy _ =>

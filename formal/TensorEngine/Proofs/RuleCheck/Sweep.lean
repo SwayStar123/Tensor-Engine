@@ -1,10 +1,10 @@
 /- Soundness of `solve.evaluate`'s whole propagation (`Rules/Sweep.lean`), residual streams included.
 
    * The stream iteration is monotone: a sweep only grows the streams (`sweep_grows`: every stream present keeps a
-     value at least as large on every axis), so the sequence the loop builds from `[]` is increasing
-     (`evaluateStreams_grows`); when the loop reports convergence its streams are a fixed point of the sweep, reached
-     in at most `fuel` sweeps (`evaluateStreams_fixed`). Convergence itself is not proved (solve reports the
-     non-converged case as an issue: a stream change growing without bound over depth).
+     value at least as large on every axis), so the sequence the plain iteration builds from `[]` is
+     increasing (`evaluateStreams_grows`); when the iteration reports convergence its streams are a fixed point of the sweep, reached
+     in at most `fuel` sweeps (`evaluateStreams_fixed`). Convergence itself is not proved (solve does not iterate to
+     convergence: it solves the least fixed point after `SOLVE_AFTER` sweeps).
    * At a fixed point the computed values are sound (`sweep_fixed_point_sound`), with no hypothesis on the streams:
      a stream op's value is its stream's fixed-point change S, which dominates every term of every op of the stream
      (it is their max, and the sweep only grows it); the real change of a stream op's output is bounded by the sum of
@@ -12,7 +12,7 @@
      those by the
      per-op delta theorems (`DeltaHyp`); the induction runs over the ops in order, so the stream's real change at an op
      is bounded from its inputs' real changes, which come before it.
-   * `evaluate_sound`: the same for `evaluate`'s own loop from the graph's inputs (20 sweeps).
+   * `evaluate_sound`: the same for the plain iteration (`evaluateStreams`) from the graph's inputs (20 sweeps).
    * `mlp2_relu_adam_sound`: the corollary for one concrete network (`Rules/Examples.lean`); with the exponents
      computed, `mlp2_relu_adam_bounds` (Concrete.lean), `attn_plain_adam_bounds` (ConcreteAttn.lean) and, with a
      residual stream at its fixed point, `deep_adam_bounds` (ConcreteDeep.lean). -/
@@ -271,7 +271,7 @@ theorem fold_sound (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (S : Streams) :
         simpa [List.length_append, Nat.add_assoc, Nat.add_comm 1 k] using this
 
 /-- **Soundness at the streams' fixed point.** If the sweep from the streams `S` gives back `S` (no stream changes:
-    the fixed point `evaluate` stops at) and every rule's checks hold, then every tensor's computed forward scale and
+    a fixed point, however it was found) and every rule's checks hold, then every tensor's computed forward scale and
     change per channel (stream ops: the stream's fixed-point change) bound the real quantities, given each op's
     per-op claims (`NodeHyp`) and the inputs'. The streams' values are computed, not assumed. -/
 theorem sweep_fixed_point_sound (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (ops : List GOp)
@@ -281,7 +281,7 @@ theorem sweep_fixed_point_sound (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (o
     ∀ i (hi : i < vals.length), ChangeR A r (q i) vals[i] :=
   fold_sound hr q S ops env S vals h henv hnode
 
-/-- **`evaluate`'s propagation is sound.** Run from the graph's `nIn` inputs (scale 1, no change), when the stream
+/-- **The model's propagation is sound.** Run from the graph's `nIn` inputs (scale 1, no change), when the stream
     iteration converges (within `MAX_STREAM_ITERATIONS` = 20 sweeps) and every rule's checks hold, the values of
     every tensor bound the real quantities given each op's claims; the streams are the sweep's fixed point. -/
 theorem evaluate_sound (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ) (ops : List GOp) (nIn : Nat)

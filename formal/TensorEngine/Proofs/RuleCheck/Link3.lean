@@ -94,9 +94,11 @@ theorem fwdHyp_scale_of_claim {op : OpInfo} (hk : op.kind = "scale") {p : Option
     (hf : ctx.factor = some k) {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (kf : ℝ → ℝ)
     (hkk : Upper A r (fun N => kf N ^ 2) k) :
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.scaleBy (X N ω i) (kf N)) :=
-  FwdHypPrim.scale hk hf hkk ⟨EQ_nonneg n X, fun N _ => sq_nonneg _⟩
-    (fun N _ => EQ_eq_mul _ X (fun N => kf N ^ 2) N
-      (fun ω => (gain_forward_identity_holds (n N) 0 0 (fun _ => 0) (X N ω)).2.1 (kf N)))
+  FwdHypPrim.scale hk hf hkk ⟨EQ_nonneg n X, fun N _ => sq_nonneg _⟩ 1
+    (fun N _ => by
+      rw [one_mul]
+      exact le_of_eq (EQ_eq_mul _ X (fun N => kf N ^ 2) N
+        (fun ω => (gain_forward_identity_holds (n N) 0 0 (fun _ => 0) (X N ω)).2.1 (kf N))))
 
 /-- A learned gain with squared entries ≤ hi (hi with the gain's scale σ), from claims.GAIN_FORWARD. -/
 theorem fwdHyp_gain_of_claim {op : OpInfo} (hk : op.kind = "gain") {σ : Exp} {μ g : Option Exp} {ctx : Ctx}
@@ -243,8 +245,10 @@ theorem fwdHyp_expand_of_claim {op : OpInfo} (hk : op.kind = "expand") {p : Opti
     {rest : List (ℝ → ℝ)} (n K : ℝ → ℕ) (hK : ∀ N, 0 < K N) (X : ∀ N, Ω N → Fin (n N) → ℝ) :
     FwdHypPrim A r op p ctx (EQ Ω n X :: rest)
       (fun N => ∫ ω, (∑ j, ∑ c, (Ops.expandCopies (K N) (X N ω) j c) ^ 2) / ((n N : ℝ) * K N)) :=
-  FwdHypPrim.expand hk (EQ_nonneg n X) (fun N _ => integral_congr_ae (ae_of_all _ fun ω =>
-    (expand_forward_identity_holds (n N) (K N) (X N ω)).2 (hK N)))
+  FwdHypPrim.expand hk (EQ_nonneg n X) 1 (fun N _ => by
+    rw [one_mul]
+    exact le_of_eq (integral_congr_ae (ae_of_all _ fun ω =>
+      (expand_forward_identity_holds (n N) (K N) (X N ω)).2 (hK N))))
 
 /-- RoPE at any position, from claims.ROPE_ROTATION: a rotation of each pair keeps the mean square. -/
 theorem fwdHyp_rope_of_claim {op : OpInfo} (hk : op.kind = "rope") {p : Option ParamScales} {ctx : Ctx}
@@ -252,12 +256,12 @@ theorem fwdHyp_rope_of_claim {op : OpInfo} (hk : op.kind = "rope") {p : Option P
     (t : ℝ → ℕ) (X : ∀ N, Ω N → Fin (h N + h N) → ℝ) :
     FwdHypPrim A r op p ctx (EQ Ω (fun N => h N + h N) X :: rest)
       (EQ Ω (fun N => h N + h N) fun N ω => Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (X N ω)) :=
-  FwdHypPrim.rope hk (EQ_nonneg _ X) (fun N _ => by
+  FwdHypPrim.rope hk (EQ_nonneg _ X) 1 (fun N _ => by
     have := EQ_eq_mul (Ω := Ω) (n := fun N => h N + h N) (m := fun N => h N + h N)
       (fun N ω => Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (X N ω)) X (fun _ => 1) N (fun ω => by
         rw [one_mul, Ops.meanSquare_eq, Ops.meanSquare_eq,
           (rope_rotation_identity_holds (h N) (freq N) (scale N) (inverse N) (t N) (X N ω) 0).1])
-    rw [this, one_mul])
+    rw [this])
 
 /-- A normalised residual (nGPT), from claims.NORMALIZED_RESIDUAL_FORWARD: the output's mean square is ≤ 1. -/
 theorem fwdHyp_residualNormalized_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}

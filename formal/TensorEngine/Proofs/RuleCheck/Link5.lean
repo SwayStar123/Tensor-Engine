@@ -112,8 +112,9 @@ theorem deltaHyp_scale_of_claim {op : OpInfo} (hk : op.kind = "scale") {p : Opti
     DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
       (CQ Ω n (fun N ω i => Ops.scaleBy (X N ω i) (kf N)) fun c N ω i =>
         Ops.scaleBy (X N ω i + DX c N ω i) (kf N) - Ops.scaleBy (X N ω i) (kf N)) :=
-  DeltaHyp.scale hk hf hkk ⟨fun N _ => sq_nonneg _, fun c => CQ_nonneg n X DX c⟩ (fun c N _ => by
-    simp only [chq_CQ]
+  DeltaHyp.scale hk hf hkk ⟨fun N _ => sq_nonneg _, fun c => CQ_nonneg n X DX c⟩ 1 (fun c N _ => by
+    simp only [chq_CQ, one_mul]
+    refine le_of_eq ?_
     refine EQ_eq_mul _ (DX c) (fun N => kf N ^ 2) N (fun ω => ?_)
     have he : (fun i => Ops.scaleBy (X N ω i + DX c N ω i) (kf N) - Ops.scaleBy (X N ω i) (kf N))
         = fun i => Ops.scaleBy (DX c N ω i) (kf N) := by

@@ -45,7 +45,9 @@ theorem fwdHyp_contractInit_of_claim {op : OpInfo} (hk : op.kind = "contract") (
     (upper_fmul (c := c2) (fun N hN => ⟨hρ0 N hN, (hb N hN).2⟩) (fun N _ => sq_nonneg _) hk2)
     (n := fun N => N ^ val A r o)
     (fun N _ => rfl) ⟨fun N _ => sq_nonneg _, fun N _ => sq_nonneg _, fun N hN => mul_nonneg (hρ0 N hN) (sq_nonneg _)⟩
-    (fun N hN => ?_)
+    1 (fun N hN => ?_)
+  rw [one_mul]
+  refine le_of_eq ?_
   rw [EQ_eq_sum Tk _ N (hS2 N)]
   have hrow : ∀ kk, ∫ ω, (Ops.contract (kf N) (fun q' c => a N q' c ω) (fun k' c => b N k' c ω) (q N) kk) ^ 2
       = kf N ^ 2 * ((d N : ℝ) * (sa N ^ 2 * sb N ^ 2)) := fun kk =>

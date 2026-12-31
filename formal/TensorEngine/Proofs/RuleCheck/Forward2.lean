@@ -87,21 +87,21 @@ theorem forward_reshape_sound (op : OpInfo) (hk : op.kind = "reshape") (x : Exp)
 theorem forward_expand_sound (op : OpInfo) (hk : op.kind = "expand") (x : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
-    (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (hid : ∀ N : ℝ, 1 ≤ N → qy N = qx N) :
+    (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
   simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, EXPAND_FORWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-  exact ⟨_, rfl, upper_of_val_eq (upper_of_single hx 1 (fun N hN => by rw [hid N hN, one_mul]) h0) (by simp)⟩
+  exact ⟨_, rfl, upper_of_val_eq (upper_of_single hx K hid h0) (by simp)⟩
 
 /-- `forward` of RoPE: claims.ROPE_ROTATION (a rotation: Σ_j rope(x)_j² = Σ_j x_j²). -/
 theorem forward_rope_sound (op : OpInfo) (hk : op.kind = "rope") (x : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
-    (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (hid : ∀ N : ℝ, 1 ≤ N → qy N = qx N) :
+    (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
   simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, ROPE_ROTATION] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-  exact ⟨_, rfl, upper_of_val_eq (upper_of_single hx 1 (fun N hN => by rw [hid N hN, one_mul]) h0) (by simp)⟩
+  exact ⟨_, rfl, upper_of_val_eq (upper_of_single hx K hid h0) (by simp)⟩
 
 /-! ### residual -/
 
@@ -117,8 +117,8 @@ theorem forward_residual_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
     (h : (forwardPrim op (x :: y :: rest) p ctx).run {} = .ok (ts, s'))
     (hreq : ∀ b ∈ s'.requires, b.1.le b.2 = true)
     (qz qx qy kk L : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (hkk : Upper A r kk k)
-    (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk)
-    (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N + L N * kk N * qy N) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
+    (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N + L N * kk N * qy N)) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
   simp [forwardPrim, hk, hn, hf, hd, hu, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD,
     RESIDUAL_DEPTH_BOUND, requireLe] at h
   norm_num at h
@@ -135,10 +135,13 @@ theorem forward_residual_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
   obtain ⟨Cx, hCx0, hCx⟩ := upper_nonneg_const hx
   obtain ⟨Cy, hCy0, hCy⟩ := upper_nonneg_const hy
   obtain ⟨Ck, hCk0, hCk⟩ := upper_nonneg_const hkk
+  have h0z : Nonneg fun N => qx N + L N * kk N * qy N := fun N hN =>
+    add_nonneg (h0.1 N hN) (mul_nonneg (mul_nonneg (count_nonneg hL N hN) (h0.2.2 N hN)) (h0.2.1 N hN))
+  refine upper_of_single (qx := fun N => qx N + L N * kk N * qy N) ?_ K hid h0z
   refine ⟨Cx + Ck * Cy, fun N hN => ?_⟩
   have hN0 : 0 < N := by linarith
   have hv : val A r (List.foldl Exp.max (one.add x) []) = val A r x := by simp
-  rw [hv, hid N hN]
+  rw [hv]
   have hb : L N * kk N * qy N ≤ Ck * Cy * N ^ (2 * val A r x) := by
     calc L N * kk N * qy N ≤ N ^ val A r d * (Ck * N ^ (2 * val A r k)) * (Cy * N ^ (2 * val A r y)) := by
           rw [hL N hN]

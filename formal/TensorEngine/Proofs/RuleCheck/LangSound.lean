@@ -19,12 +19,13 @@ variable {A : Finset String} {r : String → ℝ}
 theorem linear_init_forward_reads (op : OpInfo) (x σ k : Exp) (rest : List Exp)
     (μ g : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (qx qy s2 kk n : ℝ → ℝ) (hx : Upper A r qx x) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k)
-    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg qx ∧ Nonneg kk)
-    (hid : ∀ N : ℝ, 1 ≤ N → qy N = kk N * s2 N * (n N * qx N)) :
+    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg qx ∧ Nonneg kk) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (kk N * s2 N * (n N * qx N))) :
     Reads A r { op, xs := x :: rest, p := some ⟨some σ, μ, g⟩, ctx } Gen.linear.forward qy := by
   let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then s2 else if nm = "fan_in" then (fun N => n N ^ 2)
     else if nm = "x" then qx else kk
-  refine Reads.iteFalse ?_ (Reads.iteFalse ?_ (Reads.claim Q ?_ ?_ (fun h => by simp at h) (fun h => by simp at h) 1 ?_))
+  refine Reads.iteFalse ?_ (Reads.iteFalse ?_
+    (Reads.claim Q ?_ ?_ (fun h => by simp at h) (fun h => by simp at h) K ?_))
   · intro s v s' h
     simp [holds, eval, Env.var, need] at h
     exact (Prod.mk.inj (ok_pure_inj h)).1.symm
@@ -51,21 +52,23 @@ theorem linear_init_forward_reads (op : OpInfo) (x σ k : Exp) (rest : List Exp)
       all_goals first | exact hs2 | exact upper_count hn | exact hx | exact hkk
   · intro N hN
     have hn0 : 0 ≤ n N := count_nonneg hn N hN
-    simp [claimSum, termProd, LINEAR_INIT_FORWARD, Q, hid N hN]
+    refine (hid N hN).trans_eq ?_
+    congr 1
+    simp [claimSum, termProd, LINEAR_INIT_FORWARD, Q]
     rw [← Real.rpow_natCast, ← Real.rpow_mul hn0]
     norm_num
-    linarith
+    ring
 
 /-- **`GenFwdHyp` is inhabited for a linear op at init**, from the hypotheses of the hand-written per-op theorem. -/
 theorem genFwdHyp_linear_init (op : OpInfo) (ctx : Ctx) (σ k : Exp) (μ g : Option Exp) (hk : op.kind = "linear")
     (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false) (qx qy s2 kk n : ℝ → ℝ)
     (rest : List (ℝ → ℝ)) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k)
-    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg qx ∧ Nonneg kk)
-    (hid : ∀ N : ℝ, 1 ≤ N → qy N = kk N * s2 N * (n N * qx N)) :
+    (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg qx ∧ Nonneg kk) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (kk N * s2 N * (n N * qx N))) :
     GenFwdHyp A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest) qy := by
   refine ⟨Gen.linear, by simp [Gen.forwardRules, hk], fun es hes => ?_⟩
   cases hes with
-  | cons hx _ => exact linear_init_forward_reads op _ σ k _ μ g ctx hf hcoh qx qy s2 kk n hx hs2 hkk hn h0 hid
+  | cons hx _ => exact linear_init_forward_reads op _ σ k _ μ g ctx hf hcoh qx qy s2 kk n hx hs2 hkk hn h0 K hid
 
 /-- A contraction of distinct operands read coherent at init along some contracted dims (`coherentSizeOf`, of count
     `c = N^coh`) is read by its generated rule from claims.CONTRACT_SELF_DIAGONAL over those dims and
@@ -198,7 +201,7 @@ theorem exGraph_bounds : ∀ i (hi : i < 4),
       exact FwdHyp.gen (genFwdHyp_linear_init _ _ Exp.one Exp.one (some Exp.one) (some Exp.one) rfl rfl rfl
         (qx := exQ 0) (qy := exQ 1) (s2 := fun _ => 1) (kk := fun _ => 1) (n := fun _ => 1) [] ⟨1, fun N hN => by simp⟩
         ⟨1, fun N hN => by simp⟩ (fun N hN => by rw [exOps_fans0]; simp)
-        ⟨fun N hN => by simp, fun N hN => by simp [exQ], fun N hN => by simp⟩ (fun N hN => by simp [exQ])) rfl
+        ⟨fun N hN => by simp, fun N hN => by simp [exQ], fun N hN => by simp⟩ 1 (fun N hN => by simp [exQ])) rfl
     | 1, _ =>
       refine FwdHyp.gen (genFwdHyp_act_claim wr_nonneg rfl ACT_RELU_FORWARD exSel (fun N hN => by simp [exQ])
         fun _ => ⟨1, fun N hN => ?_⟩) rfl
@@ -209,7 +212,7 @@ theorem exGraph_bounds : ∀ i (hi : i < 4),
         (some (Mlp2.width (-1))) rfl rfl rfl (qx := exQ 2) (qy := exQ 3) (s2 := fun N => N ^ (-2 : ℝ))
         (kk := fun _ => 1) (n := fun N => N ^ (1 : ℝ)) [] ⟨1, fun N hN => ?_⟩ ⟨1, fun N hN => by simp⟩
         (fun N hN => by rw [exOps_fans2, val_width]; norm_num)
-        ⟨fun N hN => by positivity, fun N hN => by simp [exQ], fun N hN => by simp⟩ (fun N hN => ?_)) rfl
+        ⟨fun N hN => by positivity, fun N hN => by simp [exQ], fun N hN => by simp⟩ 1 (fun N hN => ?_)) rfl
       · rw [val_width]
         norm_num
       · simp [exQ]
