@@ -873,7 +873,7 @@ def sinkSoftmaxWeight : Expr :=
 
 /-- `zero` -/
 @[simp] def zero : RuleSet where
-  forward := (.input 0)
+  forward := (.saturate (.input 0) .unit)
   delta := .none
   backward := .inputs []
   paramActivation := none

@@ -113,6 +113,10 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
 <!-- END CREDIT ORDER -->
 
 ## Infrastructure
+- [x] Closed scalar substitutions (`Core/Closed.literals_sound`): each published slot is a positive rational over ℝ, even with opaque slots undefined. Their floating execution is the stated premise `CLOSED_ARITHMETIC`.
+- [x] Ordered prefixes use `Term.Canonical.equivalent_sound` for the real value and VJP of each evaluable step
+  result on common state and sample inputs, with cotangents on its labels. It does not prove a loop transformation
+  or floating-point kernel equivalence; execution keeps the ordered recurrence.
 - [x] Single-source claims, generated statements, freshness / sorry test (`test_claims.py`)
 - [x] Negative control: changing a coefficient breaks the proof
 - [x] Primitives as pure torch functions (`torch_ops.py`, bit-identical to the executor)
@@ -155,6 +159,9 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   accumulated sum acts like one update when the input direction varies (the alignment assumption), and anything
   about momentum / EMA steps (not rank one) or batch > 1 beyond linearity
 - [x] bias / add / offset: E[(X+Y)²] = E X² + E Y² (independent, one mean zero); (x+y)² ≤ 2(x²+y²) for deltas (`add_forward`, `add_bound`)
+- [x] Scalar regions: `Chart.Jet.slope_sound` certifies the derivative of `z g(z)` from the Euler derivative of
+  a continuous cofactor, including quotients with a removable kink such as `z / (1 + |z|)`. Unit moments and
+  distributional transfer remain separate checks and assumptions (`CHART_LAW`).
 - [x] act — relu: E[relu(z)²] = v/2 exactly (`act_relu_forward`; `constants.act_rms` reads it); tanh / silu / sigmoid /
   gelu: bounds and brackets. `act_lipschitz` / `act_backward`: one constant and conjunct per activation the rule routes
   to them, over its executed op / VJP (identity, relu, relu6, hardsigmoid, hardswish, tanh, gelu, gelu_tanh, silu,
@@ -180,6 +187,9 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   row-norm ratio (exact after qk-norm)
 - [x] softmax: constant scores give exactly 1/(q+1) on the q+1 unmasked keys, 0 ≤ p ≤ 1 for any scores
   (`softmax_uniform_init`; row sums to 1: `causalSoftmaxRow_sum`); forward and delta read it
+  `Core.Term.RowSlope.same_sound`: equal certified logit slopes modulo row constants give equal TermEval values
+  and VJPs over ℝ on a nonempty axis; `fixed_sound` gives a constant and zero VJP for fixed roots, including
+  the simplex sum (`simplex`).
 - [x] spread attention (P42, `SpreadAttention`): repeated keys with equal in-class scores and every class >= delta K give
   P_max <= 1/(delta K), K_eff >= delta K (sharp; `softmax_repeated_key_spread`, special case of SPREAD_ATTENTION); weights
   in [a/K, b/K] give a/K |v - mean v| <= |J v| <= b/K |v - mean v|, so the two-sided derivative needs noncancellation
@@ -203,6 +213,9 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   (pre-norm and normalized stream): its input (μP logits) is n^-1/2 at init but changes by Θ(1)
 
 ## L2 — backward rules (`rules.backward`)
+- Scalar charts (`Chart.profile_sound`): the real reverse tape agrees with forward selection everywhere
+  (pointwise max/min split ties equally), and with the derivative off a countable set of transverse ties.
+  The torch boundary is differential-tested; moment and secant transfer still require `CHART_LAW`.
 - [x] linear: `Ops.linearT` is the adjoint / VJP of `Ops.linear` (`linear_backward_adjoint`, HasDerivAt);
   E[(Wᵀg)_j²] = k² s² Σ g_i² for W independent of g (`linear_backward_random`, gradient-independence
   stated as an assumption); grown aligned part (a xᵀ)ᵀ g = x (a·g) (`linear_backward_aligned`; flat / sign

@@ -2120,9 +2120,16 @@ SPREAD_POOLING_DERIVATIVE = Stated(
     "Under spread pooling's weight bounds, each signal the pooling weights' derivative maps (the values, the logits' "
     "change, the positional bias's update) is not concentrated on its mean over the live slots (|v - mean v| >= eps "
     "|v|, eps fixed; not derived from the graph): then |J v| >= (a/n) |v - mean v|.")
+CLOSED_ARITHMETIC = Stated(
+    "closed scalar arithmetic",
+    "A closed exp/log composition of literals is computed finitely and within rounding of its proved exact value "
+    "(`Closed.literals_sound`), which replaces it; e.g. log(exp(20)) overflows in float16 and is still folded.")
 SPREAD_MEMBERS = Stated(
     "spread feature softmax",
     "Each of the N weights is in [a/N, b/N], a, b > 0 fixed.")
+ROW_SLOPE_ARITHMETIC = Stated(
+    "row-slope arithmetic",
+    "The lowered kernel evaluates the source in real arithmetic; source rounding, overflow and underflow are not reproduced.")
 SPREAD_MEMBERS_DERIVATIVE = Stated(
     "spread feature softmax derivative",
     "Under spread feature softmax's weight bounds, the weights' cotangent (the backward row's) is not concentrated on "

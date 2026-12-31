@@ -418,8 +418,8 @@ def _exp_mono(text: str, what: str) -> Mono:
 @verified(_no_rank)
 def update_rank(descriptor: str) -> Mono | str | None:
     """The update rank of a transform of ``descriptor`` (`Optimizer.rank_for`): a flat step's cap, `EXACT` for its
-    exact rank, None for no cap or no flat step (`Core/Rank.lean`, `Proofs/Core/Rank.lean`: `rank_sound`,
-    `RankSpec.deterministic`)."""
+    exact rank, None for no cap or no flat step. `Desc.rank_sound` and `RankSpec.deterministic` prove only that it is
+    the descriptor's table entry (`RankSpec`); what the cap means for the executed step rests on stated rank premises."""
     answer = _descriptor_reply("rank", descriptor)
     return None if answer == "_" else EXACT if answer == EXACT else _exp_mono(answer, "rank")
 
@@ -438,8 +438,9 @@ def _no_overlaps(lines: str) -> dict:
 def overlaps(lines: str) -> dict[str, tuple[Mono | None, Mono | None]]:
     """The overlap the core decides for each average and pairwise contraction of a bound graph's lines
     (`certificate.overlap_lines`): output name to the exponent of P^1/2 and the shared lookup's collision floor, None
-    where not derived; an op it cannot decide has no entry (`Core/Overlap.lean`, `Proofs/Core/Overlap.lean`:
-    `decide_sound`, `grams_sound`)."""
+    where not derived; an op it cannot decide has no entry. `decide_sound` and `grams_sound` prove only that each value
+    is the Gram and collision table of the shared input whose graph shape `shared_sound` / `pairShared_sound` give,
+    not an overlap of executed tensors."""
     def read(text: str) -> Mono | None:
         return None if text == "_" else _exp_mono(text, "overlap")
     return {_unname(name): (read(value), read(floor))
@@ -669,7 +670,7 @@ def _filter_report(clocks, betas, filt):
 @dataclass(frozen=True)
 class StepBound:
     """Whether a step's numerator is bounded by its denominator: (sum_k a_k x_k)^2 <= constant sum_k b_k x_k^2 for every
-    history. ``verdict``: ``bounded`` (with ``constant``), ``unsupported`` (a_lag != 0 = b_lag), ``growing`` (``ratios``:
+    history. ``verdict``: ``bounded`` (with ``constant``), ``unsupported`` (a_lag != 0 = b_lag, some b_j > 0), ``growing`` (``ratios``:
     a numerator ratio r and the denominator's rho with r^2 >= rho), ``undecided``, ``pole`` or ``unavailable`` (no
     compiled core)."""
     verdict: str
@@ -928,7 +929,10 @@ def _chart_nodes(expr):
                 wire.extend(("q", _fraction(Fraction(x.value))))
             except (ValueError, OverflowError):
                 return None
-        elif isinstance(x, Co) and x.attr is None and x.fn.isidentifier():
+        elif isinstance(x, Co) and x.fn.isidentifier():
+            # The tape uses only the larger-operand share; min swaps its arguments.
+            if (x.attr != "max" if x.fn == "share" else x.attr is not None):
+                return None
             wire.extend(("f", x.fn, str(len(x.args)), *(str(ids[a]) for a in x.args)))
         else:
             return None
@@ -989,7 +993,7 @@ def context_reads(ops, streams) -> list[frozenset[tuple[int, bool]]] | None:
 
 @verified(lambda out, positive, negative, rounded=None: None)
 def chart_profile(out, positive, negative, rounded=None):
-    """The certified profile and its reverse tape. Rounded arithmetic can only veto a reply."""
+    """Certified profile, analytic slope, and a separate reverse precision veto if needed."""
     from .defn.term import Const, co, walk
 
     value = _chart_nodes(out)
@@ -1006,19 +1010,29 @@ def chart_profile(out, positive, negative, rounded=None):
         return None if n == "_" else Fraction(int(n, 0), int(next(tokens), 0))
 
     result = Profile(next(tokens), _read_fraction(tokens), _read_fraction(tokens), outer(), outer())
-    slots = list(walk(out))
-    for _ in range(int(next(tokens))):
-        fn = next(tokens)
-        if fn == "q":
-            node = Const((), _read_fraction(tokens))
-        elif fn == "pow":
-            node = co(fn, slots[int(next(tokens))], Const((), _read_fraction(tokens)))
-        else:
-            node = co(fn, *(slots[int(next(tokens))] for _ in range(int(next(tokens)))))
-        slots.append(node)
-    if next(tokens, None) is not None:
+
+    def tape():
+        size = int(next(tokens))
+        if not size:
+            return None
+        slots = list(walk(out))
+        for _ in range(size):
+            fn = next(tokens)
+            if fn == "q":
+                node = Const((), _read_fraction(tokens))
+            elif fn == "pow":
+                node = co(fn, slots[int(next(tokens))], Const((), _read_fraction(tokens)))
+            else:
+                args = [slots[int(next(tokens))] for _ in range(int(next(tokens)))]
+                node = (co("slope", *args, attr=("abs", None)) if fn == "sign" else
+                        co(fn, *args, attr="max" if fn == "share" else None))
+            slots.append(node)
+        return slots[-1]
+
+    slope, reverse = tape(), tape()
+    if slope is None or next(tokens, None) is not None:
         raise CoreError("invalid scalar profile reply")
-    return result, slots[-1]
+    return result, slope, reverse
 
 
 @verified(lambda expr, s: None)
@@ -1061,7 +1075,7 @@ def replay(log: Path) -> int:
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
         if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ",
-                            "chart ", "chart.leaf ", "chart.action ", "chart.profile ")):
+                            "chart ", "chart.")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

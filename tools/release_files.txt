@@ -1571,6 +1571,7 @@ formal/TensorEngine/Proofs/Core/Chain.lean
 formal/TensorEngine/Proofs/Core/Chart.lean
 formal/TensorEngine/Proofs/Core/ChartDiff.lean
 formal/TensorEngine/Proofs/Core/ChartEval.lean
+formal/TensorEngine/Proofs/Core/ChartJet.lean
 formal/TensorEngine/Proofs/Core/ChartLeaves.lean
 formal/TensorEngine/Proofs/Core/ChartPoly.lean
 formal/TensorEngine/Proofs/Core/Coherence.lean

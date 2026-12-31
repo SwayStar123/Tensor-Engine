@@ -326,7 +326,9 @@ def stopped():
 
 @cache
 def zero():
-    return Transfer(r.X, r.NOTHING, lambda g: ())
+    # A shape-only zero is bounded both by its input and by one. It cannot
+    # transmit a growing scale to a fixed offset materialized on that shape.
+    return Transfer(r.Saturate(r.X, ONE_), r.NOTHING, lambda g: ())
 
 
 @cache
@@ -355,17 +357,18 @@ def softmax_parts(t):
 
 
 def _contraction(t, product, visit):
+    from .. import core
     from . import key_sum, matrix
     a, b = product.args
     scaled = product is not t
+    over = contractions.summed(product)
     if isinstance(b, term.Param):
         # A fresh declaration has no storage slots yet. Allocate the builder's output side first.
         weight = b
         if not b.slots:
-            read = contractions.summed(product)
             written = tuple(l for l in product.labels if l not in a.labels)
-            require(b.labels in (written + read, read + written), t, "a full input and output side for the matrix action")
-            weight = replace(b, labels=written + read, slots=matrix.slots(written, read))
+            require(b.labels in (written + over, over + written), t, "a full input and output side for the matrix action")
+            weight = replace(b, labels=written + over, slots=matrix.slots(written, over))
         # The local matrix theorem sees the operand as one input, not its producer's parameter axes.
         port = term.Input(a.labels, 0)
         local = replace(product, args=(port, weight))
@@ -378,22 +381,50 @@ def _contraction(t, product, visit):
         multiplied = term.co("mul", a, b)
         if product.labels == multiplied.labels:
             return visit(multiplied)
-        bound = contractions.summed(product)
-        reduced = term.red("sum", bound, multiplied)
+        reduced = term.red("sum", over, multiplied)
         require(reduced.labels == product.labels, t, "a supported output permutation for this contraction")
         return visit(reduced)
-    args = visit(a), visit(b)
+
+    # In a bilinear action only shared labels may be bound. A private query orients the two adjoints.
+    shared = set(a.labels) & set(b.labels)
+    missing = "a Gram law for this contraction and its two adjoint sums"
+    require(over and shared.issuperset(over), t, missing)
+    private = tuple(l for l in product.labels if l not in shared)
+    queries = [l for l in private if l.sort == term.POSITION]
+    if not queries:
+        end = 2 + len(over)
+        require(a.labels[:2] == b.labels[:2] == (term.B, term.P)
+                and a.labels[2:end] == b.labels[2:end] == over
+                and product.labels == (*a.labels[:2], *a.labels[end:], *b.labels[end:]), t, missing)
+        return Reading(t, (visit(a), visit(b)), lambda g, n, k, w, v: g.mix(
+            w, v, tuple(l.dim for l in over), n, scale=k if scaled else ONE))
+
+    require(len(queries) == 1, t, missing)
+    query, = queries
+    if query in b.labels:
+        a, b = b, a
+
     if not scaled and key_sum.over_keys(product, a, b):
-        return Reading(t, args, lambda g, n, k, p, v: g.attend(p, v, n),
-                       summary(key_sum.key_sum, 2), domain=lambda op: (
+        require(core.available() or product.args == (a, b), t,
+                core.UNAVAILABLE.name + ": cannot establish contraction correspondence")
+        return Reading(t, (visit(a), visit(b)), lambda g, n, k, p, v: g.attend(p, v, n),
+                       summary(key_sum.key_sum, 2), sequences=(None, term.KEY),
+                       domain=lambda op: (
                            a.labels[1].count == op.attrs["queries"] and a.labels[2].count == op.attrs["keys"]))
-    over = contractions.summed(product)
-    if (over and a.labels[:2] == b.labels[:2] == (term.B, term.P)
-            and a.labels[2:2 + len(over)] == b.labels[2:2 + len(over)] == over
-            and product.labels == (*a.labels[:2], *a.labels[2 + len(over):], *b.labels[2 + len(over):])):
-        return Reading(t, args, lambda g, n, k, w, v: g.mix(w, v, tuple(l.dim for l in over), n,
-                                                           scale=k if scaled else ONE))
-    require(False, t, "a Gram law for this contraction and its two adjoint sums")
+
+    # Each retained common coordinate selects its own inner product over the same ordered suffix.
+    require(len(private) == 2 and private[0] == query and private[1].sort == term.KEY, t, missing)
+    key = private[1]
+    batch = a.labels[0]
+    kept = tuple(l for l in product.labels if l in shared and l != batch)
+    features = kept + over
+    require(batch.sort == term.BATCH and all(l.sort == term.FEATURE and l.dim is not None for l in features)
+            and a.labels == (batch, query, *features) and b.labels == (batch, key, *features)
+            and product.labels == (batch, query, key, *kept), t, missing)
+    require(core.available(), t, core.UNAVAILABLE.name + ": cannot establish contraction correspondence")
+
+    return Reading(t, (visit(a), visit(b)), lambda g, n, f, q, k: g.contract(q, k, tuple(l.dim for l in over), n),
+                   sequences=(term.POSITION, term.KEY))
 
 
 def _fold(t, visit):
@@ -472,20 +503,30 @@ def _coordinate(t, visit, local, region):
 
 
 def _instruction(t, visit, local, region):
+    from .. import core
     match t:
         case term.Input():
             return Reading(t, transfer=_port(t.index))
         case term.Co():
             return _coordinate(t, visit, local, region)
         case term.Rec():
-            from .scan import rank_one, unroll
+            from .scan import rank_one, translation, unroll
+            if not local and (axis := translation(t)) is not None:
+                return Reading(t, tuple(map(visit, t.args)), program.prefix(t, axis))
             transition = rank_one(t)
-            require(transition, t, "a differentiated transition bound for this recurrence")
+            if transition is None:
+                from .. import core
+                require(core.available(), t, core.UNAVAILABLE.name + ": cannot certify the transition")
+                require(False, t, "a differentiated transition bound for this recurrence\n"
+                        "A prefix sum requires an inclusive translation by one precomputed write stream; "
+                        "there is no execution law for hoisting a step-local write.")
             return Reading(t, tuple(map(visit, t.args)), program.unroll(t, transition), summary(unroll, 0),
                            domain=lambda op: transition.matches(op, t))
         case term.Stop(arg=x):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.stop_gradient(a, n), stopped())
-        case term.Const(value=0, like=term.Input() as x):
+        case term.Const(value=0, like=term.Term() as x):
+            require(isinstance(x, term.Input) or core.available(), t,
+                    core.UNAVAILABLE.name + ": cannot bind a compound shape witness")
             return Reading(t, (visit(x),), lambda g, n, k, a: g.zero(a, n), zero())
         case term.Const() | term.Buf():
             if local:
@@ -503,7 +544,6 @@ def _instruction(t, visit, local, region):
         case term.Ein(args=(_, _)):
             return _contraction(t, t, visit)
         case term.Red(how="sum" | "mean", groups=1) if t.over:
-            from .. import core
             require(t.how == "sum" or core.available(), t,
                     core.UNAVAILABLE.name + ": cannot establish mean correspondence")
             return Reading(t, (visit(t.arg),), program.reduction(t))
@@ -562,14 +602,23 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     """A rule circuit. Summary cuts expose operand terms, so producers may themselves be compound."""
     from . import moment, regions
     regions.validate_inputs(t)
+    nodes = term.walk(t)
+    scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
+    premises = ()
+    if not local and not scoped and any(isinstance(x, term.Red) for x in nodes):
+        from ..assumptions import ROW_SLOPE_ARITHMETIC
+        from .row_slope import stable
+        proposal = stable(t)
+        if proposal is not t:
+            premises = (ROW_SLOPE_ARITHMETIC,)
+            t = proposal
+            nodes = term.walk(t)
     ports, paths = regions.registry_paths(t)
     ratios = moment.cuts(t)
     known, sources = {}, {}
     carriers = set()
     bounded = set()
     # The correspondence wire can name only one stored weight. Never reorder across allocations.
-    nodes = term.walk(t)
-    scoped = any(isinstance(x, (term.Fold, term.Rec, term.Sel)) for x in nodes)
     if not scoped:
         proposal = canonical(t, sources=sources, port=_peer_source)
         regions.validate_inputs(proposal)  # reassociation can deepen a balanced product
@@ -598,14 +647,21 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
         if original in ratios:
             return moment.reading(node, original, visit(ratios[original]))
         base = cuts.get(node)
-        on_join = not local and any(a in joins for a in node.args)
-        if not local and base in joins and node.fn in ("add", "sub", "mul", "sq"):
+        # The same joint-support obligation applies at any frontier with multiple graph operands.
+        from .. import core
+        joined = (not local and core.available() and base is not None and base is not node
+                  and len(visit(base).operands) > 1)
+        on_join = not local and (joined or any(a in joins for a in node.args))
+        if not local and (base in joins or joined) and node.fn in ("add", "sub", "mul", "sq"):
             return None     # graph arithmetic on graph operands; a square is the product of its operand with itself
         registered = on_join and structure.activation(replace(node, args=tuple(
             term.Input(a.labels, i) for i, a in enumerate(node.args))))
         if base in boundaries and not local and not registered:
-            require(node in boundaries and original in paths, original,
-                    "a support and cotangent transfer across a registry boundary")
+            from .. import core
+            missing = "a support and cotangent transfer across a registry boundary"
+            if not core.available():
+                missing += "\n" + core.UNAVAILABLE.name + ": cannot certify a scalar region"
+            require(node in boundaries and original in paths, original, missing)
         if (registered or structure.activation(original) or node in boundaries) and (not local or not use_chart):
             # Registry boundaries retain their own domain, alignment and no-core contracts.
             from ..primitives.act import executed
@@ -638,7 +694,17 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
                 cell = replace(cell, build=reflect)
             known[node] = cell if cell.node is original else replace(cell, original=original)
         return known[node]
-    result = visit(t)
+    try:
+        result = visit(t)
+    except DerivationError:
+        # Keep every existing graph expansion and its premises. A kink inside
+        # an otherwise refused region may disappear from the whole derivative.
+        original = sources.get(t, t)
+        port = regions.chart_port(original) if boundaries and use_chart else None
+        if port is None:
+            raise
+        operand = Reading(port, transfer=_port(port.index))
+        return Reading(t, (operand,), regions.builder(original, port), chart, original=original)
     if local and bounded:
         require(result.transfer is not None and result.transfer.stated is _fixed_stated, t,
                 "a multiplier contract for the whole fixed expression")
@@ -650,8 +716,8 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
     if not local and any(isinstance(v, term.Param) for v in nodes):
         # Only ports visited by the arithmetic reader are free to allocate; opaque cuts own their internals.
         carriers.update(program.scaled_shifts(term.walk(t)).intersection(known))
-    if carriers:
-        result = replace(result, carriers=frozenset(carriers))
+    if carriers or premises:
+        result = replace(result, carriers=frozenset(carriers), premises=premises)
     if local and result.build is None:
         ports = {x.index: cell for x, cell in known.items() if isinstance(x, term.Input)}
         result = replace(result, operands=tuple(ports[i] for i in sorted(ports)))
