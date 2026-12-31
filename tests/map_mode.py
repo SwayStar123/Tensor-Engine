@@ -16,6 +16,7 @@ map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the 
 - Forks: a unit or fixture whose process forked is marked ``*`` (its child's code and reads are lost).
 - Fixtures: the users of a wider fixture whose value can hold state (not an atom, nor an object bound at a module's
   top level, which the reset below covers) share their dependencies: one may compute lazily what another reads.
+  Installed packages' fixtures (pytest's config, its temporary-path factory) are assumed to carry no unit's results.
 - Imports: every module of `tensor_engine` is imported first, so its module-level code runs outside every unit.
 - No sharing between units, so each unit runs, and records, what it computes: before each unit every `tensor_engine`
   and test module's namespace (the run's machinery aside) is put back as it was after collection (names bound or
@@ -35,6 +36,7 @@ import linecache
 import os
 import pkgutil
 import sys
+import sysconfig
 import tempfile
 import weakref
 from collections.abc import Mapping
@@ -51,6 +53,7 @@ OWN = ("tensor_engine", "tests", "tools", "experiments")
 ROOT = str(read_stamp.REPO) + os.sep
 FORKED = "*"
 TOOL = sys.monitoring.COVERAGE_ID
+LIBRARY = tuple({os.path.realpath(sysconfig.get_paths()[key]) for key in ("stdlib", "platstdlib", "purelib", "platlib")})
 Code = tuple[str, str, int]     # a code object's file, ``co_qualname`` and first line (never ``id``: an audit event)
 _stack: list[tuple[str, set[Code]]] = []        # (bucket, the code it ran): the innermost records
 _codes: set[Code] = set()               # the innermost bucket's code
@@ -324,8 +327,9 @@ def pytest_fixture_setup(fixturedef, request):
         value = yield
     finally:
         _pop()
-    if not _inert(value):
-        _carriers.add(fixture)
+    code = getattr(fixturedef.func, "__code__", None)
+    if not _inert(value) and not (code and os.path.realpath(code.co_filename).startswith(LIBRARY)):
+        _carriers.add(fixture)      # (not pytest's or a plugin's own: those are assumed to hold no unit's results)
     return value
 
 
