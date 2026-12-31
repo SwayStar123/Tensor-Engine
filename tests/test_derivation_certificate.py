@@ -3560,3 +3560,16 @@ def test_a_route_reads_no_ranking_tensor_the_core_does_not_derive():
     verdicts = [v for r in reports for v in r.verdicts.values()]
     assert verdicts and all(v.startswith("uncertified") for v in verdicts)
     assert any("no recipe forward call for routed's regime reads" in v for v in verdicts), verdicts[:3]
+def test_a_later_solve_binds_its_terms_on_the_first_solves_witnesses():
+    """`TermBind.sharing` (read by `Chain.witnessBound`): the term witnesses are emitted once per derivation, in its
+    first solve; a later solve, with the same op lines, binds each term as the first does, and alone binds none."""
+    g = GRAPHS["prenorm_mlp_stack"]() if "prenorm_mlp_stack" in GRAPHS else M.prenorm_mlp_stack()
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    first, *later = (e.text for e in emitted)
+    assert later and not any(line.startswith("wit ") for text in later for line in text.split("\n"))
+    own = term_witness.bindings(first)
+    assert "ok" in own["vt"].values()
+    for text in later:
+        assert term_witness.bindings(first + "\nsolve\n" + text) == own
+        alone = term_witness.bindings(text)
+        assert alone["vt"] and all(why.startswith("no witness") for why in alone["vt"].values()), alone
