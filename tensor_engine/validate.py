@@ -3114,7 +3114,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
         return [self.values[name] for name in self.stream_nodes(prefix)]
 
     def rerun(self, output: str, replaced: Mapping[str, torch.Tensor]) -> torch.Tensor:
-        """Node ``output`` recomputed from the nodes ``replaced`` (name -> value): the nodes between them, and the
+        """Node ``output`` recomputed from the nodes ``replaced`` (name -> value): it, the nodes between them, and the
         parameter-only nodes those read, run again; every other node read is held at its recorded value, detached.
         Needs a recorder built with ``keep_values``."""
         graph = list(self.module.graph.nodes)
@@ -3135,7 +3135,7 @@ class _ModuleRecorder(torch.fx.Interpreter):
                     continue
                 if node.name in replaced:
                     self.env[node] = replaced[node.name]
-                elif node.name in between or node.name not in reads_data:
+                elif node.name in between or node.name not in reads_data or node.name == output:
                     self.env[node] = torch.fx.Interpreter.run_node(self, node)
                 else:
                     held = recorded[node]
@@ -3143,6 +3143,12 @@ class _ModuleRecorder(torch.fx.Interpreter):
             return self.env[next(node for node in graph if node.name == output)]
         finally:
             self.env = recorded
+
+    def fetch_args_kwargs_from_env(self, node) -> tuple:
+        args, kwargs = super().fetch_args_kwargs_from_env(node)
+        if node.meta.get("writes"):     # an in-place write runs on clones: recorded and held values keep theirs
+            args, kwargs = torch.utils._pytree.tree_map_only(torch.Tensor, torch.clone, (args, kwargs))
+        return args, kwargs
 
     def run_reference(self, node) -> object:
         run = reference(node).run
@@ -5369,6 +5375,11 @@ def law_free(graph, op) -> str | None:
     return None
 
 
+def _run_dtype(xs, ctx) -> torch.dtype:
+    """The dtype an execution ran in: the executor's ``ctx``'s, a module's (no ctx) its inputs'."""
+    return xs[0].dtype if ctx is None else ctx.dtype
+
+
 def _smallest_ratio(op, executions, side: bool | None = None, machine: bool = False) -> tuple[float, int, int] | str:
     """(the smallest ratio of a read row's normalising moment to its epsilon over ``executions`` of ``op``, inf for a
     zero epsilon; the rows sampled; those not read: a moment at most the statistic's rounding floor, exactly zero for
@@ -5388,7 +5399,7 @@ def _smallest_ratio(op, executions, side: bool | None = None, machine: bool = Fa
                                  "statistic (`Primitive.eps_statistic`)")
         moment, eps, floor = found
         if machine:
-            eps = max(eps, executed_eps(op, xs[0].dtype if ctx is None else ctx.dtype, eps))
+            eps = max(eps, executed_eps(op, _run_dtype(xs, ctx), eps))
         if not torch.isfinite(moment).all():
             raise FloatingPointError(f"{op.output.name}: a non-finite row moment at init")
         rows += moment.numel()
@@ -5425,8 +5436,8 @@ def _row_margins(model, stating: dict, seeds: int, first_seed: int, branch: bool
         for op in ops:
             found = executed[op]
             if branch and not isinstance(found, str):
-                found = next((why for *_, ctx in found
-                              if (why := other_eps(op, model.derivation, None if ctx is None else ctx.dtype))), found)
+                found = next((why for xs, _, ctx in found
+                              if (why := other_eps(op, model.derivation, _run_dtype(xs, ctx)))), found)
             reading = found if isinstance(found, str) else _smallest_ratio(op, found, stating[op], machine)
             if isinstance(reading, str):
                 unmeasured.setdefault(op.output.name, reading)
@@ -6359,7 +6370,8 @@ def _row_overlap(values, members: int, features: int) -> float | str:
             return "no executed row is nonzero"
         gram = x.T @ x if len(x) > features else x @ x.T        # equal squared Frobenius norms
         mean = (x.sum(dim=0).pow(2).sum() - norms.sum()) / max(pairs, 1)
-        found.append(((gram.pow(2).sum() - own - pairs * mean ** 2) / own).item())
+        # a sum of squares: below zero by rounding alone
+        found.append(max(((gram.pow(2).sum() - own - pairs * mean ** 2) / own).item(), 0.0))
     return max(found)
 
 
