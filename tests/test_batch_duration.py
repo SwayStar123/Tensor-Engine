@@ -870,7 +870,7 @@ def test_gaussian_innovations_state_what_is_proved_and_what_stays_assumed(scale,
     for gap in ("beta-clock exponents", "frozen model is indifferent to the clocks", "moving-parameter SDE limit",
                 "non-Gaussian innovations"):
         assert gap in scope.gaps, gap
-    window = "uniform over the window when beta2 > 0 (betas not given, so not checked)"
+    window = "uniform over the window when beta2 > 0 (betas not given: `param_groups` checks it at the rendered betas)"
     assert window in response.statement.lower()
     assert scope.window_why in response.statement and "adam_sde_ema_linear_response_efree" in scope.window_why
     assert not assumption(gaussian, "Gaussian response not derived")
