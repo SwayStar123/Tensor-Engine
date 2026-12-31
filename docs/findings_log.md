@@ -17,6 +17,16 @@ n = 128-1024 (theory sqrt(n / R): 1.41, 2, 2.83, 4). HyperP's Table 1 (no width 
 exponent (`HYPERP_TABLE1`; its rule still carries the onset its base lies off), the fixed-rank side a known
 disagreement. Open: a real run's R (tokens per step >> width) puts it on the full-rank side, which a trace at a small
 example batch does not read.
+## 2026-12-31 — The replica gate reads the open MoE lrs past their meeting; a release run's tokens put every release width before it
+
+The open lrs of the replicas' routed down maps (Kimi K3 `moe.w_out`, DeepSeek-V4.1 `moe.body.w_down`) meet at 3.11x
+the base width at the gate's P_eff (128 positions per step, `tests.coverage_replica.counted`), so the gate executes and
+reads their coherent (after) branch. Shrinking P_eff by 2 and 4 moves the meeting to 1.54x and 0.75x (slope 1.02 in
+log P_eff), so at the demos' 256 x 1024 positions per step it sits near 7.5e3x: every release width (4x .. 32x the
+replica base) is on the before branch, which the gate never measures. `finite_width.declare` refuses a release P_eff on
+the replica's trace (it exceeds the traced uses per step), so the side a release run reads is extrapolated, not derived.
+Open: measure the release side (a trace whose positions per step put the meeting past the measured widths, or the
+release config's own trace) before the gate can clear these lrs.
 ## 2026-12-25 — Along seq a use's count is a joint Gram statistic; a step whose cotangent mixes positions is not derived
 
 `context_count` (refereed corrections to F200-V13, `fleet/V13`). One sequence's gradient G = Σ_u g_u x_uᵀ has P_eff = T

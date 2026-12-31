@@ -146,6 +146,32 @@ HYPERP_TABLE1 = {("input", "lr"): ONE, ("hidden", "lr"): ONE, ("output", "lr"): 
 # 7,168; the pinned released configuration gives KDA head dimension 128. Neither states which fans the RMS multiplier reads.
 KIMI_K3_PER_HEAD_MUON = {"heads": 96, "head_dim": 128, "model_dim": 7168}
 
+# The release replicas' departures from their papers' recipes (neither paper states a scaling rule): (replica, what) ->
+# (the paper's recipe, the frozen derivation golden's row showing the replica's: golden file, parameter, field, value).
+# The release gate (`tests/coverage_replica.py`) runs every replica under Adam, its `adam` golden.
+REPLICA_DEPARTURES = {
+    ("deepseek_v41", "matrix optimizer"): (
+        "Muon with decoupled weight decay and Nesterov momentum on linear matrices, Q and K split per head; AdamW only "
+        "on norms and non-matrix parameters (`docs/papers/deepseek_v41_flash.md` [370-386])",
+        ("replica_deepseek_v41_adam.txt", "enc.0.attn.body.wq_b.weight", "struct", "sign")),
+    ("deepseek_v41", "embedding and head optimizer"): (
+        "Nesterov momentum, alternating row / column L2 normalisation, a sqrt(n) unit-RMS rescale and no weight decay on "
+        "token embeddings, Engram tables and the head (`docs/papers/deepseek_v41_flash.md` [377-380, 383-386, 389-430])",
+        ("replica_deepseek_v41_adam.txt", "head.weight", "struct", "sign")),
+    ("deepseek_v41_headwise", "balanced update decay"): (
+        "the balanced update of embeddings and head has no weight decay (`docs/papers/deepseek_v41_flash.md` "
+        "[383-386]); the engine's `DEEPSEEK_V41` descriptor derives one (its no-decay arm is unencoded)",
+        ("replica_deepseek_v41_headwise_deepseek_v41.txt", "head.weight", "wd", "n")),
+    ("kimi_k3", "optimizer"): (
+        "Per-Head Muon on Q, K, V, Muon elsewhere, Kimi K2's weight clipping, weight decay 0.1 "
+        "(`docs/papers/kimi_k3.md` [p10, Section 2.5; p11, Section 3.3])",
+        ("replica_kimi_k3_adam.txt", "blocks.0.layers.0.mixer.g_proj.weight", "struct", "sign")),
+    ("kimi_k3", "per-head Q, K, V under Moonlight"): (
+        "Q, K and V momentum orthogonalised per head block (`docs/papers/kimi_k3.md` [p10, Section 2.5]); `MOONLIGHT`'s "
+        "both-fans-grow arm fails on a fixed-dim head block, so the per-head stacks step under Adam",
+        ("replica_kimi_k3_moonlight.txt", "blocks.0.layers.0.mixer.wq", "struct", "sign")),
+}
+
 # Kimi K2, QK-Clip's MLA assignments (`docs/papers/kimi_k2.md:22-32`). Values are shares of
 # log(gamma_h); zero means the shared parameter is deliberately unchanged.
 KIMI_K2_MLA_QK_CLIP = {
