@@ -666,6 +666,8 @@ def checkedProfile (v : List Code) (sign : Option Bool) : Option (Profile × Lis
   let d ← derivative v
   let line := onSide sign d
   guard (admitted line && (table calculus line).all Option.isSome)
+  -- A factored jet is proved on the whole line only.
+  guard ((reverseSlope v false).isSome || (table calculus d).all Option.isSome)
   return (profile (onSide sign v) line sign, d)
 
 /-- Exact laws are independent of leading powers at zero and infinity. -/

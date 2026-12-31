@@ -151,6 +151,8 @@ theorem preparedInfo_eq (c : Cert) (varAt : String → String → Option Nat) (m
 def transferFrom (varAt : String → String → Option Nat) (g : GOp) (input : Option OpInfo) :
     Option (String × Move) := do
   let op ← input
+  -- a broadcast input's gradient is summed over its copies after the rule set (`Rules.pullback`)
+  guard (op.broadcastCopies.isEmpty && !op.broadcastUnbound)
   let rs ← Gen.backwardRules op.kind
   let .inputs es := rs.backward | none
   let i := Info.mk op.fn op.transpose (g.param.bind (varAt "sigma")).isSome g.factor.isSome

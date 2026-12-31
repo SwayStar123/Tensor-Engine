@@ -805,6 +805,8 @@ theorem ruleGrad_linear (hax : Exp.unknownKey c.axis = none) {j : ℕ} {g : GOp}
       ∀ G, ∃ E, contribution c j g t G = [E] ∧ Sound (envAt c g op a G) m E := by
   unfold transfer transferFrom at ht
   obtain ⟨op, ho, ht⟩ := Option.bind_eq_some_iff.mp ht
+  obtain ⟨_, hb, ht⟩ := Option.bind_eq_some_iff.mp ht
+  simp only [Option.guard_eq_some', Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at hb
   obtain ⟨rs, hrs, ht⟩ := Option.bind_eq_some_iff.mp ht
   split at ht
   · rename_i es hes
@@ -818,7 +820,8 @@ theorem ruleGrad_linear (hax : Exp.unknownKey c.axis = none) {j : ℕ} {g : GOp}
           ∀ u, portTerms u g.ins ((ruleOutputs c j G).getD []) = if t = u then [E] else [] := by
         obtain ⟨os, hos, hr⟩ := ports_ok (ha G) hv (by simp)
         have hout : ruleOutputs c j G = some os := by
-          simp only [heval, Rules.backward, hrs, RuleSet.runBackward, hes]
+          simp only [heval, Rules.backward_of_unbroadcast hb.1 hb.2, Rules.ruleBackward, hrs,
+            RuleSet.runBackward, hes]
           change ((es.mapM (readPort (envAt c g op a G))).run {}).toOption.map Prod.fst = _
           rw [hos]
           rfl
