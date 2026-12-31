@@ -10,12 +10,30 @@ namespace TensorEngine.Rules
 def helperEnv (bound : List (String × List Exp)) : Env :=
   { op := { kind := "" }, xs := [], p := none, ctx := {}, bound }
 
+/-- Arguments of one combination have at most one term each, so nothing is refused as negated. -/
+theorem refuseNegated_of_single (c : Claim) :
+    ∀ {args : List (String × List Exp)} {env : List (String × Exp)}, combinations args = [env] →
+      refuseNegated c args = pure ()
+  | [], _, _ => rfl
+  | (_, []) :: rest, _, h => by
+    simp only [combinations] at h
+    simpa using refuseNegated_of_single c h
+  | (_, [_]) :: rest, _, h => by
+    simp only [combinations, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.map_eq_singleton_iff] at h
+    obtain ⟨_, hr, _⟩ := h
+    simpa using refuseNegated_of_single c hr
+  | (_, _ :: _ :: _) :: rest, _, h => by
+    simp only [combinations] at h
+    have empty : ∀ l : List Exp, l.flatMap (fun _ => ([] : List (List (String × Exp)))) = [] := by
+      intro l; induction l <;> simp_all
+    cases hc : combinations rest <;> simp [hc, List.flatMap_cons, empty] at h
+
 /-- A claim read at one term per present argument is its single reading. -/
 theorem claimTerms_one {c : Claim} {args : List (String × List Exp)} {env : List (String × Exp)} {present : Bool}
     (h : combinations args = [env]) :
     claimTerms c args present = if present then c.present (env.map fun (n, v) => (n, some v)) else c.exponent env := by
   have nil : HAppend.hAppend ([] : List Exp) = id := funext List.nil_append
-  cases present <;> simp [claimTerms, h, nil]
+  cases present <;> simp [claimTerms, h, nil, refuseNegated_of_single c h]
 
 theorem present_no_cap (c : Claim) (a b e x : Option Exp) :
     c.present [("update", a), ("fan_in", b), ("rank", e), ("cap", none), ("x", x)] =
