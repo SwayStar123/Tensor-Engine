@@ -7437,6 +7437,10 @@ class _Builder:
             return replace(x, tensor=self.g.scale(x.tensor, None, name=name, free_axes=free_axes))
         primitive = _leaf_functions().get(t) if n1.op == "call_function" else None
         if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
+            for name in list(inspect.signature(t).parameters)[len(args):]:        # leading operands passed by keyword
+                if not isinstance(n1.kwargs.get(name), fx.Node):
+                    break
+                args.append(self.val(n1.kwargs[name]))
             return primitive.trace(self, n1, args)
         if t in ACTIVATION_FUNCTIONS:
             signature = inspect.signature(_testing_overrides().get(t, t))   # operator.abs: its own

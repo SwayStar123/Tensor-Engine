@@ -3,8 +3,8 @@ evaluations (`grouped_linear`) and the `route` primitive.
 
 A top-k over the scores' last axis (the members) gives each token t k slots s = t k + j: token t(s) = s // k, member
 e(s) = indices[t, j], weight w(s) = values[t, j] or the scores gathered there (over eps plus the selected weights' sum:
-normalize; times a constant: scale). The ranked tensor may be the scores plus a fixed selection bias, masked to -inf by
-a mask certified empty (`_Region.empty`, e.g. a group-limited selection over one group). Each tensor derived from the
+normalize; times a constant: scale). The ranked tensor may be the scores plus a fixed selection bias, masked by a mask
+certified empty (`_Region.empty`, e.g. a group-limited selection over one group). Each tensor derived from the
 selection is certified as a slot tensor: row r holds a slot quantity at slot p(r), p a composition of sort permutations
 and their inverses. Rows gathered from tokens through row-wise ops and member matrices W[e(p(r))] hold f(x_t; theta_e);
 weighted by w and summed over each token's k slots they are route(scores, f(x; theta) for every member, k), which the
@@ -13,7 +13,6 @@ certify rejects, an op with no known semantics on slot rows (e.g. a library's gr
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, replace
 
 import torch
@@ -245,16 +244,17 @@ class _Region:
 
     # ----- the selection: what the top-k ranks ----------------------------------------------------------------------
     def selection(self, ranked: fx.Node) -> tuple[fx.Node, fx.Node | None]:
-        """The scores the top-k ranks and their selection bias (None: none), through a -inf mask certified empty."""
+        """The scores the top-k ranks and their selection bias (None: none), through a mask certified empty (it fills
+        nothing, whatever the fill) and, where only the indices are read, a ``detach`` (`ranking`)."""
+        ranked = self.ranking(ranked, self.topk)
         if op_key(ranked) == "masked_fill":
-            fill = float(self.number(ranked, 2, "value"))
-            if not (math.isinf(fill) and fill < 0) or not self.empty(node_argument(ranked, "mask", 1)):
+            if not self.empty(node_argument(ranked, "mask", 1)):
                 raise self.reject(ranked, "a selection restricted to the members a mask allows has no route rule; a "
                                           "mask is read as allowing every member only where it is a top-k of literal "
                                           "k over an axis of that fixed extent, scattered into zeros (e.g. a "
                                           "group-limited top-k over every group)")
             self.owned.add(ranked)
-            ranked = tensor_input(ranked)
+            ranked = self.ranking(tensor_input(ranked), ranked)
         if op_key(ranked) != "add" or ranked.kwargs or len(ranked.args) != 2:
             return ranked, None
         for scores, bias in (ranked.args, ranked.args[::-1]):
@@ -266,8 +266,18 @@ class _Region:
                     raise self.reject(ranked, "a selection bias that is a module parameter: the route's bias is a "
                                               "buffer it loads and never trains")
                 self.owned.add(ranked)
-                return scores, bias
+                return self.ranking(scores, ranked), bias
         return ranked, None
+
+    def ranking(self, node: fx.Node, reader: fx.Node) -> fx.Node:
+        """``node`` past each ``detach`` only ``reader`` reads, where nothing reads the top-k values: indices carry no
+        gradient. Read values, or a detached tensor read elsewhere, keep the gradient-free router."""
+        values = any(user.users and op_key(user) in ("getitem", "getattr") and user.args[1] in (0, "values")
+                     for user in self.topk.users)
+        while not values and op_key(node) == "detach" and set(node.users) == {reader}:
+            self.owned.add(node)
+            node, reader = tensor_input(node), node
+        return node
 
     def empty(self, mask) -> bool:
         """Whether ``mask`` is false everywhere whatever the input and its shape: the negation of a `full` one, false
@@ -617,8 +627,12 @@ class _Region:
             if weight.scale == 0 or total.eps and weight.scale < 0:        # 0 / 0, or an eps of the wrong sign
                 raise self.reject(node, "routing weights scaled by zero, or by a negative constant under an eps, "
                                         "before their normaliser")
-            # (c s) / (c S + eps) = s / (S + eps / c)
-            return replace(value, quantity=Weight(normalize=True, eps=total.eps / weight.scale))
+            if not weight.normalize:                    # (c s) / (c S + eps) = s / (S + eps / c)
+                return replace(value, quantity=Weight(normalize=True, eps=total.eps / weight.scale))
+            # w = c s / (S + d) sums to c S / (S + d): w / (sum + eps) = c / (c + eps) s / (S + d eps / (c + eps))
+            shrunk = weight.scale + total.eps
+            return replace(value, quantity=Weight(normalize=True, scale=weight.scale / shrunk,
+                                                  eps=weight.eps * total.eps / shrunk))
         raise self.reject(node, f"{key} of the routing weights: they must be the top-k values, optionally over "
                                 "their sum over the selected members and times a constant")
 

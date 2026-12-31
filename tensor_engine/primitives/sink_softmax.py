@@ -198,20 +198,21 @@ class SinkSoftmax(Primitive):
     def trace(self, builder, node, args):
         from ..errors import FrontendError
         from ..frontend import Value
-        scores = args[0]
+        from ..fx_ops import node_argument
+        scores, scores_node = args[0], node_argument(node, "scores", 0)
         if [a.role for a in scores.axes[-2:]] != ["pos", "pos"]:
             raise FrontendError(f"{node.name}: sink_softmax needs (..., queries, keys) position axes last")
         sink = builder.argument(node, "sink", 1)
         if sink is None or sink.kind != "param":
             raise FrontendError(f"{node.name}: the sink must be a parameter used directly")
         weight = builder.params[0][sink.param]
-        feats = [s for s, a in zip(builder.shapes(node.args[0])[0], scores.axes) if a.role == "feat"]
+        feats = [s for s, a in zip(builder.shapes(scores_node)[0], scores.axes) if a.role == "feat"]
         if list(weight.shape) != feats:
             raise FrontendError(f"{node.name}: sink shape {tuple(weight.shape)} is not the scores' features {feats}")
         builder.record_param(sink.param, weight)
         causal = bool(builder.literal(node, 2, "causal", False)[0])
-        shown = builder.traced_pair_counts(visible_counts(scores.tensor, MASKED), builder.sizes(node.args[0], -2),
-                                           builder.sizes(node.args[0], -1))
+        shown = builder.traced_pair_counts(visible_counts(scores.tensor, MASKED), builder.sizes(scores_node, -2),
+                                           builder.sizes(scores_node, -1))
         out = builder.g.sink_softmax(scores.tensor, node.name, sink=sink.param, mask="causal" if causal else "none",
                                      keys=shown.keys, queries=shown.queries, zero_init=builder.is_zero(sink.param))
         feature_axes = tuple(i for i, axis in enumerate(scores.axes) if axis.role == "feat")

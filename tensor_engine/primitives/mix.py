@@ -480,6 +480,7 @@ class Mix(Primitive):
 
     def trace(self, builder, node, args):
         from ..errors import FrontendError
+        from ..fx_ops import node_argument
         from ..frontend import Value
         weights, values = args[:2]
         if weights.axes[-1].role != "feat":
@@ -491,7 +492,7 @@ class Mix(Primitive):
             raise FrontendError(f"{node.name}: mix weights (..., n) and values (..., n, *rest features) need the same "
                                 "leading axes, the summed axis at the same place")
         # a weight broadcast (size 1) over a position axis of the values: values per (query, key) pair
-        w_node, v_node = node.args[0], node.args[1]
+        w_node, v_node = node_argument(node, "weights", 0), node_argument(node, "values", 1)
         w_shape, v_shape = builder.shapes(w_node)[0], builder.shapes(v_node)[0]
         pairs = [k for k in range(lead) if w_shape[k] == 1 and v_shape[k] > 1]
         if any(values.axes[k].role == "feat" for k in pairs):

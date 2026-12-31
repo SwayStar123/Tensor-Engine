@@ -412,8 +412,8 @@ class Route(Primitive):
         while isinstance(root, fx.Node) and op_key(root) in ("reshape", "view"):        # one value per member
             root = identity_root(root.args[0])
         record = builder.records[0]
-        if bias is not None and not (module_buffer(builder.models[0], root)
-                                     and record[root.name].numel() == record[node.args[0].name].shape[-1]):
+        members = record[node_argument(node, "scores", 0).name].shape[-1]
+        if bias is not None and not (module_buffer(builder.models[0], root) and record[root.name].numel() == members):
             raise FrontendError(f"{node.name}: route's selection bias must be a module buffer of one value per member "
                                 "(read through casts and reshapes), which the graph loads from each target")
         y = builder.g.route(scores.tensor, values.tensor, over, top, node.name, normalize=bool(normalize[0]),
@@ -633,6 +633,12 @@ def _moves(reference, target, orders) -> bool:
     return core.sign_of_product(_moved(reference, target, orders)) != 0
 
 
+def _executed(reference, target) -> tuple[Fraction, Fraction] | str:
+    """The two builds' executed steps, or that one runs none."""
+    runs = Fraction(reference), Fraction(target)
+    return "a build's run executes no step" if 0 in runs else runs
+
+
 @dataclasses.dataclass(frozen=True)
 class SelectionTail:
     """The builds where routed use ``tensor``'s eps operand reads its base regime at every step of the run
@@ -679,7 +685,7 @@ class SelectionTail:
         if steps is None:
             return "the run's steps are not declared (base_steps)"
         if isinstance(steps, tuple):
-            return Fraction(steps[0]), Fraction(steps[1])
+            return _executed(*steps)
         if per_step := [axis for axis, order in self.positions[1] if order and axis not in dict(RUN_STEPS)
                         and _moves(reference, target, ((axis, Fraction(1)),))]:
             return (f"the run's steps at the target are not derived: its tokens per optimizer step move along "
@@ -688,10 +694,9 @@ class SelectionTail:
             if _moves(reference, target, RUN_STEPS):
                 return ("the run's executed steps at the target are not derived: its trainer's rule for them is not "
                         "declared (declare a Run, the floor or ceil of D / B, or each build's steps)")
-            return Fraction(steps), Fraction(steps)
+            return _executed(steps, steps)
         moved = certified.exact_product(_moved(reference, target, RUN_STEPS))
-        runs = Fraction(steps.steps()), Fraction(steps.steps(moved))
-        return "a build's run executes no step" if 0 in runs else runs
+        return _executed(steps.steps(), steps.steps(moved))
 
     def refusal(self, reference, target, steps: Steps) -> str | None:
         """Why its eps does not transfer from a build at ``reference`` to one at ``target`` (ratios to the base build;

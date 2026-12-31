@@ -64,9 +64,19 @@ class _MoE(nn.Module):
         else:
             logits = self.router(h if self.variant == "unflattened" else x)
         scores = torch.softmax(logits, dim=-1) if self.softmax else torch.sigmoid(logits)
-        if self.variant in ("biased", "nonzero_bias"):           # select on biased scores, weigh by the unbiased ones
+        if self.variant == "biased":            # select on biased scores, weigh by the unbiased ones
+            members = (scores + self.bias).detach().topk(self.k, dim=-1).indices
+            weights = scores.gather(-1, members)
+        elif self.variant == "nonzero_bias":
             members = torch.topk(scores + self.bias, self.k, dim=-1).indices
             weights = scores.gather(-1, members)
+        elif self.variant == "detached":
+            members = scores.detach().topk(self.k, dim=-1).indices
+            weights = scores.gather(-1, members)
+        elif self.variant == "detached_weights":    # one detached tensor ranked and gathered: a gradient-free router
+            ranked = scores.detach()
+            members = ranked.topk(self.k, dim=-1).indices
+            weights = ranked.gather(-1, members)
         elif self.variant == "biased_values":
             weights, members = torch.topk(scores + self.bias, self.k, dim=-1)
         elif self.variant == "grouped":
@@ -96,7 +106,8 @@ class _MoE(nn.Module):
         group_mask = torch.zeros_like(group_scores)
         group_mask.scatter_(1, chosen, 1)
         allowed = group_mask.unsqueeze(-1).expand(-1, self.groups, size).reshape(-1, self.members)
-        members = torch.topk(biased.masked_fill(~allowed.bool(), float("-inf")), k=self.k, dim=-1, sorted=False)[1]
+        fill = 0.0 if self.dispatch == "scattered" else float("-inf")        # a mask false everywhere fills nothing
+        members = torch.topk(biased.masked_fill(~allowed.bool(), fill), k=self.k, dim=-1, sorted=False)[1]
         return scores.gather(1, members), members
 
     def evaluate(self, ids, rows):
@@ -335,9 +346,9 @@ class _Routed(_MoE):
         h = self.embed(tokens)
         b, t, d = h.shape
         x = h.reshape(-1, d)
-        values = grouped_linear(self.expert(grouped_linear(x, self.up)), self.down, batched=True)
+        values = grouped_linear(x=self.expert(grouped_linear(x=x, weight=self.up)), weight=self.down, batched=True)
         scores = torch.sigmoid(F.linear(x.type(torch.float32), self.router.weight.type(torch.float32)))
-        routed = route(scores, values, self.k, scale=2.5, bias=self.selection_bias(), eps=1e-20)
+        routed = route(scores=scores, values=values, k=self.k, scale=2.5, bias=self.selection_bias(), eps=1e-20)
         return self.head(h + routed.reshape(b, t, d))
 
     def selection_bias(self):
@@ -381,13 +392,22 @@ def test_selection_within_one_group_derives_as_the_route_it_computes(dispatch):
     assert {"selection bias", "normaliser eps"} <= derived[2]
 
 
-@pytest.mark.parametrize("eps, k", [(1e-20, 2), (0.5, 2), (0.5, 1)])
-def test_routing_weights_over_eps_plus_their_sum_trace_with_that_eps(eps, k):
+def _renormalised(self, x, members, weights):
+    """The batched dispatch of weights normalised once more, over an eps of 0.25."""
+    return self.batched(x, members, weights / (weights.sum(-1, keepdim=True) + 0.25))
+
+
+@pytest.mark.parametrize("eps, k, again, expected", [
+    (0.5, 2, False, (0.5, 1.0)), (0.5, 1, False, (0.5, 1.0)),
+    # w = s / (S + 0.5) over its sum plus 0.25 is 0.8 s / (S + 0.1)
+    (0.5, 2, True, (0.1, 0.8))])
+def test_routing_weights_over_eps_plus_their_sum_trace_with_that_eps(eps, k, again, expected):
     """The graph executes the eps (0.5 moves every weight; one selected member's is s / (s + eps), not 1) and no rule
     reads the eps-free identities: the scores keep no scale invariance, the centred change is not stated."""
-    traced = _trace(variant="epsilon", eps=eps, k=k)
+    traced = _trace(variant="epsilon", eps=eps, k=k, dispatch=_renormalised if again else "batched")
     (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
-    assert routed.attrs["normalize"] and routed.attrs["eps"] == eps
+    assert routed.attrs["normalize"]
+    assert (routed.attrs["eps"], routed.attrs["base_scale"]) == pytest.approx(expected)
     scale = frozenset({SCALE})
     assert of(routed).invariance(routed, scale, None) == [frozenset(), scale]
     stated = _derived(traced)[2]
@@ -623,11 +643,14 @@ def test_routing_weights_divided_by_zero_reject():
     assert str(error.value) == "truediv_1: top-k dispatch from topk: a division of the routing weights by zero"
 
 
-def test_every_member_selected_traces():
-    traced = _trace(k=4)
+@pytest.mark.parametrize("variant, k, trains", [("detached", 4, True), ("detached_weights", 2, False)])
+def test_a_detach_read_only_to_rank_leaves_the_router_trained(variant, k, trains):
+    """Indices carry no gradient, so ``scores.detach().topk(k).indices`` then ``scores.gather`` (here every member) is
+    the route of the scores; weights gathered from the detached tensor itself are not."""
+    traced = _trace(variant=variant, k=k)
     (routed,) = [op for op in traced.graph.ops if op.kind == "route"]
-    assert routed.attrs["top_dim"].base_size == 4
-    assert set(parameterize(derive_for(traced.graph, ADAM), ADAM)) == set(traced.graph.params)
+    assert routed.attrs["top_dim"].base_size == k
+    assert (parameterize(derive_for(traced.graph, ADAM), ADAM)["router.weight"].lr is not None) is trains
 
 
 class _SharedExpert(_MoE):

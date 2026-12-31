@@ -966,6 +966,7 @@ def test_a_longer_run_at_the_same_counts_is_refused():
     assert tail.selected[0] == 64
     longer = {"tokens": 100}        # D x 100 at the same batch: T = 100
     assert tail.refusal({}, {}, (1, 1)) is None and tail.refusal({}, {}, None) is None
+    assert tail.refusal({}, {}, (0, 1)) == "a build's run executes no step"
     run = Run(Fraction(1), math.floor)
     assert tail.refusal({}, longer, run) == tail.refusal({}, {}, (1, 100)) == "the target build lies outside it"
     assert tail.refusal({}, longer, None) == "the run's steps are not declared (base_steps)"
