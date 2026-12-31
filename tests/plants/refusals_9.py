@@ -43,7 +43,7 @@ from tensor_engine.primitives import sinkhorn as sinkhorn_module
 from tensor_engine.primitives.act import Act, input_regime
 from tensor_engine.primitives.base import UndeclaredSums, UnsupportedFirstStepError, forward_accumulation
 from tensor_engine.primitives.contract import Contract
-from tensor_engine.primitives.feature_softmax import FeatureSoftmax, joint_growth, sharpness_deviation
+from tensor_engine.primitives.feature_softmax import FeatureSoftmax, joint_growth
 from tensor_engine.primitives.linear import Linear
 from tensor_engine.primitives.pool import Pool, pool
 from tensor_engine.primitives.route import moe_block
@@ -557,14 +557,6 @@ def _feature_softmax(over: str = "b", layout: str = "ab", joint: bool = False):
     return g.feature_softmax(x, dims[over], "p")
 
 
-def _input_softmax(ratios):
-    """`sharpness_deviation` of a softmax over members growing with the experts, its logits a graph input."""
-    g = Graph()
-    m = g.dim("members", experts=1)
-    g.loss(g.linear(g.feature_softmax(g.input("x", m, encoding="dense"), m, "p"), g.dim("vocab"), "out"), CROSS_ENTROPY)
-    return sharpness_deviation(g, ADAM, "p", "experts", base={"members": 2, "vocab": 16}, ratios=ratios, batch=2, seq=4)
-
-
 def _joint_growth(grows: bool):
     """`joint_growth` of logits read from a source whose fan-in grows with the members (``grows``) or stays fixed."""
     g = Graph()
@@ -670,10 +662,6 @@ FEATURE_SOFTMAX = {
         fired=bool),
     "tensor_engine.primitives.feature_softmax:joint_growth": Plant(lambda: _joint_growth(True),
                                                                    lambda: _joint_growth(False)),
-    # 2 members at ratio 1.25 round to 2: a slope would read the rounding as sharpness
-    "tensor_engine.primitives.feature_softmax:sharpness_deviation": Plant(lambda: _input_softmax((1, 1.25, 2)),
-                                                                          lambda: _input_softmax((1, 2, 4)),
-                                                                          raises=DerivationError),
     # a softmax declares its denominator once and no other forward sum
     "tensor_engine.primitives.base:forward_accumulation": Plant(
         lambda: forward_accumulation(_feature_softmax().producer, "forward", ONE),

@@ -1,11 +1,10 @@
 """Area Compression: the claims in tensor_engine/claims/compression.py (block softmax, convex pooling, sink, masking).
 
 (a) the claims' exponent readings;
-(b) the identities numerically (finite differences, exact enumeration, Monte Carlo with fixed seeds);
+(b) the executed feature_softmax op against the derivative bound (the claims' identities are Lean theorems);
 (c) the rules compute from the claims: patch a claim, the pool / keymask / sink_softmax rules change with it;
 (d) the Lean templates fill.
 """
-import itertools
 import math
 from dataclasses import replace
 import re
@@ -78,43 +77,7 @@ def test_readings():
     assert KEYMASK_ATTENDING_COUNTS.exponent(window=n, queries=k) == [n, k]
 
 
-# ---------------------------------------------------------------- (b) the identities
-
-def _softmax(z):
-    e = torch.exp(z - z.max())
-    return e / e.sum()
-
-
-def test_block_softmax_weights_bounds():
-    g = torch.Generator().manual_seed(0)
-    for n in (1, 2, 5, 17):
-        z = 1.5 * torch.randn(n, generator=g, dtype=DT)
-        p = _softmax(z)
-        M = float(z.max() - z.min()) / 2
-        assert (p > 0).all() and (p <= 1).all() and math.isclose(float(p.sum()), 1.0, rel_tol=1e-12)
-        assert (p >= math.exp(-2 * M) / n - 1e-15).all() and (p <= math.exp(2 * M) / n + 1e-15).all()
-        assert torch.allclose(_softmax(torch.full((n,), 0.7, dtype=DT)), torch.full((n,), 1 / n, dtype=DT))
-
-
-def test_block_softmax_derivative_by_finite_differences():
-    g = torch.Generator().manual_seed(1)
-    n, h = 6, 1e-6
-    z, v = torch.randn(n, generator=g, dtype=DT), torch.randn(n, generator=g, dtype=DT)
-    p = _softmax(z)
-    D = float((p * v).sum())
-    for k in range(n):
-        e = torch.zeros(n, dtype=DT)
-        e[k] = h
-        fd = float(((_softmax(z + e) * v).sum() - (_softmax(z - e) * v).sum()) / (2 * h))
-        assert math.isclose(fd, float(p[k]) * (float(v[k]) - D), abs_tol=1e-8)
-        fd_v = float(((p * (v + e)).sum() - (p * (v - e)).sum()) / (2 * h))
-        assert math.isclose(fd_v, float(p[k]), abs_tol=1e-8)
-    dz = p * (v - D)
-    assert abs(float(dz.sum())) < 1e-12
-    assert float((dz ** 2).sum()) <= float(p.max()) ** 2 * float((v ** 2).sum()) + 1e-15
-    u = torch.full((n,), 1 / n, dtype=DT)
-    assert torch.allclose(u * (v - (u * v).sum()), (v - v.mean()) / n)
-
+# ---------------------------------------------------------------- (b) the executed op
 
 def test_block_softmax_derivative_is_bounded_below_by_the_centred_signal_at_spread_weights():
     """The bound the conditional ATTAINS reading (`SPREAD_MEMBERS`, `SPREAD_POOLING`) rests on, through the shipped
@@ -313,72 +276,6 @@ def test_values_pooled_by_fixed_logits_rest_on_the_weight_bound_alone():
     found = parameterize(derive_for(g, ADAM), ADAM)
     for name in ("W_h", "W_v", "W_out"):
         assert SPREAD_POOLING in found[name].assumes and SPREAD_POOLING_DERIVATIVE not in found[name].assumes, name
-
-
-def test_convex_mean_plus_noise_exactly_on_a_finite_space():
-    """Rademacher noise (pairwise independent, mean 0, second moment s^2) over all sign patterns, exact rationals."""
-    w = [F(1, 2), F(1, 3), F(1, 6)]
-    m, s = F(3, 4), F(2)
-    total = F(0)
-    for signs in itertools.product((-1, 1), repeat=3):
-        total += sum(wj * (m + sj * s) for wj, sj in zip(w, signs)) ** 2
-    assert total / 8 == sum(w) ** 2 * m ** 2 + sum(x * x for x in w) * s ** 2
-    assert F(1, 3) <= sum(x * x for x in w) <= 1
-    assert sum(F(1, 4) ** 2 for _ in range(4)) == F(1, 4)
-
-
-def test_convex_bounds_and_sum_of_squares():
-    g = torch.Generator().manual_seed(2)
-    for n in (1, 3, 9):
-        w = torch.rand(n, generator=g, dtype=DT)
-        w = w / w.sum()
-        v = torch.randn(n, generator=g, dtype=DT)
-        out = float((w * v).sum())
-        assert float(v.min()) - 1e-12 <= out <= float(v.max()) + 1e-12
-        assert 1 / n - 1e-12 <= float((w ** 2).sum()) <= 1 + 1e-12
-
-
-def test_sink_normalisation_and_derivative():
-    g = torch.Generator().manual_seed(3)
-    s, v, b = torch.randn(5, generator=g, dtype=DT), torch.randn(5, generator=g, dtype=DT), 0.4
-    S = float(s.exp().sum()) + math.exp(b)
-    p, p_sink = s.exp() / S, math.exp(b) / S
-    assert math.isclose(float(p.sum()), 1 - p_sink, rel_tol=1e-12) and 0 < p_sink <= 1
-    assert abs(float((p * v).sum())) <= (1 - p_sink) * float(v.abs().max()) + 1e-15
-    h = 1e-6
-    for k in range(5):
-        fd = (math.exp(s[k]) / (float(s.exp().sum()) + math.exp(b + h))
-              - math.exp(s[k]) / (float(s.exp().sum()) + math.exp(b - h))) / (2 * h)
-        assert math.isclose(fd, -float(p[k]) * p_sink, abs_tol=1e-8)
-    assert math.isclose(math.exp(0.3) / (5 * math.exp(0.3) + math.exp(0.3)), 1 / 6)
-
-
-def test_masked_softmax_is_the_limit_of_large_negative_scores():
-    s = torch.tensor([0.3, -1.0, 2.0, 0.5], dtype=DT)
-    V = [0, 2]
-    restricted = torch.zeros(4, dtype=DT)
-    restricted[V] = torch.softmax(s[V], dim=0)
-    for L in (10.0, 40.0):
-        full = torch.softmax(torch.where(torch.tensor([k in V for k in range(4)]), s, torch.tensor(-L, dtype=DT)), 0)
-        assert torch.allclose(full, restricted, atol=4 * math.exp(-L) * math.exp(2))
-    assert math.isclose(float(restricted.sum()), 1.0)
-
-
-def test_visible_counts_by_brute_force():
-    for t, w in itertools.product(range(9), range(6)):
-        assert sum(1 for s in range(t + 1) if t < s + w) == min(t + 1, w)
-    for T, r in itertools.product(range(1, 20), range(1, 6)):
-        for t in range(T):
-            assert sum(1 for i in range(T // r) if i < t // r) == t // r
-
-
-def test_attending_counts_by_brute_force():
-    for T, w in itertools.product(range(1, 12), range(6)):
-        for s in range(T):
-            assert sum(1 for t in range(T) if s <= t < s + w) == min(w, T - s)
-    for T, r in itertools.product(range(1, 20), range(1, 6)):
-        for i in range(T // r):
-            assert sum(1 for t in range(T) if i < t // r) == T - r * (i + 1)
 
 
 # ---------------------------------------------------------------- (c) the rules compute from the claims

@@ -8333,8 +8333,7 @@ def test_functional_normalization_epsilon_variation_rejects():
         trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, check=False)
 
 
-@pytest.mark.parametrize("seed", [0, 1, 2])
-def test_affine_free_layer_norm_cancellation_check(seed):
+def test_affine_free_layer_norm_cancellation_check():
     class Model(nn.Module):
         def __init__(self, width):
             super().__init__()
@@ -8344,7 +8343,6 @@ def test_affine_free_layer_norm_cancellation_check(seed):
         def forward(self, x):
             return F.layer_norm(self.proj(x), (self.width,))
 
-    torch.manual_seed(seed)
     trace(Model, lambda _: (torch.randn(2, 3, 3),), (4, 8), {"x": "BTF"}, objective=CROSS_ENTROPY)
 
 

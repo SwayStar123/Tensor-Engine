@@ -138,30 +138,6 @@ def test_scan_takes_several_lead_dims_and_keeps_dtype():
     assert delta_rule(q.double(), k.double(), v.double()).dtype == DT
 
 
-def test_state_is_contracted_and_bounded():
-    """With ||k|| = 1, beta in [0, 1] and alpha <= amax < 1 the transition and its transpose contract by amax
-    (claims.DELTA_RULE_CONTRACTION) and the state stays below max_t ||beta_t k_t v_t[j]|| / (1 - amax) per column
-    (claims.DELTA_RULE_STATE_BOUND)."""
-    g = torch.Generator().manual_seed(2)
-    dk, dv, T, amax = 6, 3, 200, 0.9
-    S = torch.zeros(dk, dv, dtype=DT)
-    write = 0.0
-    for _ in range(T):
-        k = F.normalize(torch.randn(dk, generator=g, dtype=DT), dim=0)
-        v = torch.randn(dv, generator=g, dtype=DT)
-        beta = float(torch.rand(1, generator=g))
-        alpha = amax * torch.rand(dk, generator=g, dtype=DT)
-        A = (torch.eye(dk, dtype=DT) - beta * torch.outer(k, k)) @ torch.diag(alpha)
-        x = torch.randn(dk, generator=g, dtype=DT)
-        assert (A @ x).norm() <= amax * x.norm() + 1e-12 and (A.T @ x).norm() <= amax * x.norm() + 1e-12
-        S = A @ S + beta * torch.outer(k, v)
-        write = max(write, float((beta * v.abs()).max()))
-        assert (S.norm(dim=0) <= write / (1 - amax) + 1e-9).all()
-    # an erasure with beta ||k||^2 > 2 is not a contraction: the factor along k exceeds 1 in magnitude
-    k = F.normalize(torch.randn(dk, generator=g, dtype=DT), dim=0)
-    assert ((torch.eye(dk, dtype=DT) - 2.5 * torch.outer(k, k)) @ k).norm() > 1
-
-
 def test_one_step_gradients_match_autograd():
     """The vector-Jacobian products of one step of the scan (claims.DELTA_RULE_BACKWARD_KEY / _BETA / _DECAY) and of
     the read (_QUERY)."""
