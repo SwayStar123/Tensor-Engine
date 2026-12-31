@@ -18,6 +18,7 @@ from .memo import term_for
 from .stochastic import stored_axes
 
 ODD = frozenset({"identity", "neg"})        # unary instructions odd by definition
+FIXED = (term.Pred, term.Const, term.Fac, term.Buf)     # leaves no source flips
 
 
 class Zero(NamedTuple):
@@ -65,9 +66,8 @@ class _Reading:
         while True:
             if isinstance(t, term.Move) and len(t.args) == 1:
                 t = t.args[0]
-            elif isinstance(t, term.Co) and t.fn == "mul" and len(varying := [
-                    a for a in t.args if not isinstance(a, (term.Fac, term.Const))]) == 1:
-                t = varying[0]
+            elif isinstance(t, term.Co) and t.fn == "mul" and _gathers(t):
+                t = next(a for a in t.args if not isinstance(a, FIXED))
             else:
                 return id(t)
 
@@ -118,7 +118,7 @@ def _node(r, x, args):
             return _co(x, args)
         case term.Red() | term.Rec():
             return par_generic(*map(_merged, args))
-    return Parity()                         # Buf, Fac, Pred, Draw: fixed or independent of every source
+    return Parity()                         # `FIXED` or a fresh draw: independent of every source
 
 
 def _fills(ix) -> bool:
@@ -169,8 +169,8 @@ def _sum(args):
 
 
 def _gathers(x) -> bool:
-    """Whether product ``x`` has one varying operand, the rest fixed (`Pred`, `Const`, `Fac`, `Buf`)."""
-    return sum(not isinstance(a, (term.Pred, term.Const, term.Fac, term.Buf)) for a in x.args) == 1
+    """Whether product ``x`` has one operand not `FIXED`."""
+    return sum(not isinstance(a, FIXED) for a in x.args) == 1
 
 
 def _product(args, gathers):
