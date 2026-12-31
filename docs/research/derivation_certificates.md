@@ -397,7 +397,7 @@ attained where its backward or `param_activation` rule has stated premises for b
 attainment witnesses, and replays at unit scales on attained readings (`Attained.gradNode`). As in forward replay,
 a direct return needs a passthrough witness for that direction, variant and result slot: padding need not pass
 its output gradient back to the input. A decided choice needs all possible branches. The readings,
-`sends`, `live` and `loss` are trusted; the copy sums' cuts are the core's (`Core/Copies.lean`).
+`sends`, `live` and `loss` are trusted; the copy sums' cuts are decided by the core (trusted walk, `Core/Copies.lean`).
 A sum's premise (`Under.over`, `Generated.gradientCounts`) is unnecessary only where its count evaluates to
 exponent zero on this projection. Other decided facts have no core checker yet
 (a contraction's share in an upper-bound row);

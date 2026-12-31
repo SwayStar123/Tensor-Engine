@@ -91,8 +91,7 @@ def opKeys : List Entry :=
    derived "reads", derived "sums", derived "odd", derived "carry", derived "blocks", derived "regroup",
    derived "joint", derived "addends", derived "selects", derived "oname", derived "draw", derived "unk",
    derived "vd",                                  -- its term labels' sizes, each its dim's (CertData.withSizes)
-   derived "split",                               -- Split.decide
-   derived "csum", derived "osum",                -- GOp.decideCopies (Copies.inputs, Copies.own)
+   derived "split", derived "csum", derived "osum",   -- Cert.decideCuts (Split.decide, Copies.inputs, Copies.own)
    -- read only as a decided read the strict check refuses (Linear.lean), or where the core decides it (Cert.readShare,
    -- Cert.coreOverlap's collision, floorPremised); `adPowers` only where AdamCompile.checkGroup derives the same
    checked "read_share", checked "mean_collision", checked "stack_depth", checked "hidden_diagonal",
@@ -188,7 +187,7 @@ private def set (f : Protocol.Fields) (k v : String) : Protocol.Fields :=
   if f.any (·.1 == k) then f.map fun (k', w) => (k', if k' == k then v else w) else f ++ [(k, v)]
 
 /-- A dropped term leaves the op's gradient flow unknown: it sends to every input and its parameter (through bounded
-    copy sums: `GOp.decideCopies`). -/
+    copy sums: `Cert.decideCuts`). -/
 def unterm (f : Protocol.Fields) : Protocol.Fields :=
   let ins := (Protocol.str f "in" "-").splitOn ";"
   let sends := if Protocol.str f "in" "-" == "-" then "-" else ";".intercalate (ins.map fun _ => "1")

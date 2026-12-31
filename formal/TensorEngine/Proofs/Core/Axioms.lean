@@ -577,10 +577,10 @@ end TensorEngine.Core.Split
 
 namespace TensorEngine.Core.Copies
 
-#print axioms copies_card
-#print axioms inputs_false
-#print axioms own_false
-#print axioms single_copy
+#print axioms fibre_card
+#print axioms inputs_false_gate
+#print axioms own_false_gate
+#print axioms fibre_card_nil
 
 end TensorEngine.Core.Copies
 

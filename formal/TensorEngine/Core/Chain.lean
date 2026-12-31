@@ -239,4 +239,10 @@ def passesAnswer (text : String) : Except String String := do
   let c ← parse text
   pure ("\n".intercalate (c.ops.filterMap fun g => g.passes.map fun i => s!"{Protocol.pctEncode g.out} {i}"))
 
+/-- The core's cuts (`Cert.decideCuts`) of a certificate read as sent: `<output> <split><csum><osum>` per op. -/
+def cutsAnswer (text : String) : Except String String := do
+  let c ← parse text
+  let bit := fun (b : Bool) => if b then "1" else "0"
+  pure ("\n".intercalate (c.cuts.map fun (o, k) => s!"{Protocol.pctEncode o} {bit k.split}{bit k.csum}{bit k.osum}"))
+
 end TensorEngine.Core.Cert

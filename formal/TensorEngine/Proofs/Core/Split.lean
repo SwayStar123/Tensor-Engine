@@ -32,7 +32,19 @@ theorem decide_false (h : (decide ns cs mean coherent)[j]? = some false) (hn : n
   · simp only [hpar, Option.any_some, Bool.or_eq_false_iff] at hp
     obtain ⟨ts, hd, hi⟩ := readsOwn_false hp.1
     exact ⟨dependents_independent hd hi, hp.2⟩
-  · simp only [hc, Option.isSome_some, Bool.true_and, Bool.not_eq_false', List.getD_eq_getElem?_getD] at hm
+  · have hs : n.stream.any (· != n.out) = true := by
+      unfold DepthTie.carryOf at hc
+      cases hst : n.stream with
+      | none => simp [hst] at hc
+      | some s =>
+        simp only [hst, Option.bind_some] at hc
+        split at hc
+        · cases hc
+        · rename_i hne
+          simp only [Option.any_some, bne_iff_ne, ne_eq]
+          intro h
+          exact hne (by simp [h])
+    simp only [hs, Bool.true_and, Bool.not_eq_false', List.getD_eq_getElem?_getD] at hm
     cases hj : mean[j]? with
     | none => simp [hj] at hm
     | some b => simp_all
@@ -44,6 +56,7 @@ variable {c : Carry} {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {X : Ω
 theorem decide_false_flips (h : (decide ns cs (DepthTie.decide ns cs) coherent)[j]? = some false)
     (B : DepthTie.Block ns cs j n c) (bound : ∀ ω, DepthTie.Bound ns (X ω).f) (fresh : DepthTie.Fresh ns c μ X L)
     (a : List Nat) (l : Fin L) : DepthTie.Flips μ (fun m ω => DepthTie.branch B a (X ω) m) l :=
+  -- `Independent`'s universes are free in `decide_false`; this half reads none
   DepthTie.decide_flips B ((decide_false.{0, 0} h B.node).2 c B.stream) bound fresh a l
 
 end TensorEngine.Core.Split

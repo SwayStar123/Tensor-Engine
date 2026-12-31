@@ -35,7 +35,7 @@ structure RowLaws (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (r
   exact : ∀ {t fs ps q}, Feeds c rs root t → ex.lookup t = some (.ok (some (fs, ps))) →
     formsValue c fs = some q → q ≤ T t
   average : ∀ {j g v}, Feeds c rs root g.out → c.ops[j]? = some g → c.divisorAverage j = some true →
-    g.split = false → (g.node c).zero = false → g.overlap.valueInput g.ins = some v → T v ≤ T g.out
+    (c.cut g.out).split = false → (g.node c).zero = false → g.overlap.valueInput g.ins = some v → T v ≤ T g.out
 
 private theorem read_eq {x : ℕ → ℚ} {i : ℕ}
     (other : ∀ i, (∀ t, c.vars[i]? ≠ some ("F", t)) → x i = c.lp.at i)

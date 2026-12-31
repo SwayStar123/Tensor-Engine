@@ -308,8 +308,8 @@ def ZeroBias (c : Cert) (p : Prog) (D : String) (g g₀ : GOp) : Prop :=
     (g.loss = true → ∃ q, g.param = some q ∧ p.rbias = some q)
 
 /-- Op `g` is a plain forward op: no stream, mapped, split or unit op and no stopped gradient. -/
-def Guarded (g : GOp) : Prop :=
-  g.stream = none ∧ g.mapped = false ∧ g.split = false ∧ g.unit = false ∧ ∀ b ∈ g.sends, b = true
+def Guarded (c : Cert) (g : GOp) : Prop :=
+  g.stream = none ∧ g.mapped = false ∧ (c.cut g.out).split = false ∧ g.unit = false ∧ ∀ b ∈ g.sends, b = true
 
 /-! ### What `compile` checks -/
 

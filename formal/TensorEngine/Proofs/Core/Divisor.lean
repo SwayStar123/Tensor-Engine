@@ -272,7 +272,7 @@ end Congr
     the terms, so `ScaleAt.op.inputs` supplies its own recursive attainment proof. -/
 def ValueAtPeak (c : Cert) (j : ℕ) (g : GOp) (terms : List (Row × Row))
     (x : ℕ → ℚ) (kn : ℕ → Bool) (q : ℚ) : Prop :=
-  c.divisorAverage j = some true ∧ g.split = false ∧ (g.node c).zero = false ∧
+  c.divisorAverage j = some true ∧ (c.cut g.out).split = false ∧ (g.node c).zero = false ∧
   ∃ v, g.overlap.valueInput g.ins = some v ∧ ∃ p ∈ terms, ∃ e ∈ p.1.form ++ p.2.form,
     c.vars[e.1]? = some ("F", v) ∧ kn e.1 = true ∧ x e.1 = q
 

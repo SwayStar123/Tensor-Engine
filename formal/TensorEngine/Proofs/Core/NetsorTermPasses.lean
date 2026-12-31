@@ -314,7 +314,7 @@ end Vjp
     zero bias (`f` unchanged), or its term's nodes compile to `cs` with a row root (a forward row) or a readout root (the
     readout, its fields agreeing). -/
 def FwdStep (c : Cert) (p : Prog) (D : String) (f f' : Fwd) (g : GOp) (j : Nat) : Prop :=
-  Guarded g ∧ (∀ u ∈ g.ins, produced c u = true → ((c.ops.take j).any (·.out == u)) = true) ∧
+  Guarded c g ∧ (∀ u ∈ g.ins, produced c u = true → ((c.ops.take j).any (·.out == u)) = true) ∧
   ((∃ r o k e, f.readout = some (r, o, k, e) ∧ (termOf g).any (fun t => Valued.addsLeaf t (axOf c g D t)) = true ∧
       g.ins = [o] ∧ Protocol.str g.fields "law" "-" = "zero" ∧ g.factor = none ∧
       (g.loss = true → ∃ q, g.param = some q ∧ p.rbias = some q) ∧ f' = f) ∨
@@ -349,7 +349,7 @@ theorem fwdOp_ok {c : Cert} {p : Prog} {D : String} {f f' : Fwd} {g : GOp} {j : 
   obtain ⟨h1, h⟩ := ite_throw h
   obtain ⟨h2, h⟩ := ite_throw h
   obtain ⟨h3, h⟩ := ite_throw h
-  have hgd : Guarded g := by
+  have hgd : Guarded c g := by
     simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at h1
     obtain ⟨⟨⟨hs, hm⟩, hsp⟩, hu⟩ := h1
     refine ⟨by simpa using hs, hm, hsp, hu, fun b hb => ?_⟩
@@ -648,7 +648,7 @@ def RoOk (F : Fwd) (r : Nat) (o : String) (kk : Nat) (e : Expr) : Prop :=
 /-- What the forward pass `F` did with op `g` (index `k`), guarded and reading only earlier ops: the readout's zero
     bias, or its classes meet `ClsOk`, it reads no readout before it, and its root is a forward row or the readout. -/
 def OpDone (F : Fwd) (k : Nat) (g : GOp) : Prop :=
-  Guarded g ∧ (∀ u ∈ g.ins, produced c u = true → ∃ k' < k, ∃ g', c.ops[k']? = some g' ∧ g'.out = u) ∧
+  Guarded c g ∧ (∀ u ∈ g.ins, produced c u = true → ∃ k' < k, ∃ g', c.ops[k']? = some g' ∧ g'.out = u) ∧
   ((∃ r kk e g₀, r < k ∧ c.ops[r]? = some g₀ ∧ F.readout = some (r, g₀.out, kk, e) ∧ ZeroBias c p D g g₀ ∧
       F.fw.lookup g.out = none) ∨
     ∃ t cs, termOf g = some t ∧ F.cls.lookup g.out = some cs ∧ ClsOk c p μ y W D g t cs ∧

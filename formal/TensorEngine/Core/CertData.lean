@@ -52,6 +52,13 @@ inductive Why
   | desideratum (family : String)        -- a recipe desideratum, rebuilt from one op's calls
   | none (reason : Rejection)                -- the certificate holds no justification (the reason the emitter gives)
 
+/-- The core's cuts of an op's reads (`Cert.cut`): its forward reads split (`Split.decide`), a bounded copy sum
+    cutting its inputs' gradients or its parameter's own (`Copies.inputs`, `Copies.own`). -/
+structure Cut where
+  split : Bool
+  csum : Bool
+  osum : Bool
+
 /-- One op of the graph IR. -/
 structure GOp where
   ins : List String                       -- the tensors its rules read: its inputs, then its reads (`withReads`)
@@ -63,7 +70,6 @@ structure GOp where
   budget : Exp                            -- how far below its natural scale its own change may be (`solve._own_budget`)
   unit : Bool                             -- its output is exactly unit at init (`Graph.unit_tensors`)
   mapped : Bool                           -- its parameter is read through a value-changing map (`Graph.fixed_inits`)
-  split : Bool                            -- its forward reads may be split: `Split.decide` (set by `parse`)
   zero : Bool                             -- its output is exactly zero at init: `GOp.decideZero` (set by `parse`)
   prog : Option String                    -- its term's scalar program and labelling (`ScalarApi.guarded`;
                                           -- bound by a term witness: its encoding and input floors)
@@ -88,9 +94,6 @@ structure GOp where
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
   seed : Option Exp := none               -- a loss input's backward seed per entry (`objectives.seed`; trusted)
   sends : List Bool                       -- per input, it may send a gradient there: `GOp.decideLive` (set by `parse`)
-  csum : Bool                             -- a bounded copy sum cuts its inputs' gradients: `Copies.inputs` (set by
-                                          -- `parse`)
-  osum : Bool                             -- one cuts its parameter's own gradient: `Copies.own` (likewise)
   live : Bool                             -- it may pass its parameter a gradient: `GOp.decideLive` (set by `parse`)
   ignored : Bool                          -- the loss ignores its output (`onset.loss_ignored`; trusted, attainment only)
   cut : List (Option Nat)                 -- slots (none: the parameter's) whose gradient is zero beyond its term: flat,
@@ -186,6 +189,7 @@ structure Cert where
   freeCounts : List Bool := []            -- per op, whether all of an average's counts are width-free (`Overlap.freeCounts`)
   product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
   meanZero : List Bool := []              -- per op, whether its writes are mean zero over depth (`DepthTie.decide`)
+  cuts : List (String × Cut) := []        -- per op output, the core's cuts (`Cert.decideCuts`, set by `parse`)
   updated : List (String × List Source) := []  -- parameter and attained gradient path premises
   substituted : List (String × String) := []  -- (key, op output or parameter): read at its safe value (`Trust.read`)
   held : List (String × String × String) := []  -- (key, op output, value): a no-safe trusted value it carries
@@ -1194,18 +1198,22 @@ def GOp.valued (g : GOp) : Option (Term.Valued × List Term.Dims × Term.Dims) :
     | _ => none
   | .error _ => none
 
-/-- Its copy sums' cuts (`Copies.inputs`, `Copies.own`): its term's copy dims (`Copies.sums`; none without its program
-    or term), read coherent where the assumptions `a` declare it (everywhere where they do not parse), its parameter
-    grouped (`groups`) or shared by the layers of a stream `cs` holding it. -/
-def GOp.decideCopies (g : GOp) (cs : List Dependence.Carry) (a : Option Assumptions) : GOp :=
+/-- `Rules.initCoherent` of the op of output `out` (it reads only the output's name). -/
+private def coherentAt (a : Assumptions) (out : String) : Bool := initCoherent { kind := "", outputName := out } a
+
+/-- Its copy sums' cuts of its inputs' and its parameter's own gradients (`Copies.inputs`, `Copies.own`): its term's
+    copy dims (`Copies.sums`; none without its program or term), read coherent where the assumptions `a` declare it
+    (everywhere where they do not parse), its parameter grouped (`groups`) or shared by the layers of a stream `cs`. -/
+def GOp.copyCuts (g : GOp) (cs : List Dependence.Carry) (a : Option Assumptions) : Bool × Bool :=
   let name := Protocol.str g.fields "oname"
-  let coherent := a.all fun a => initCoherent { kind := "", outputName := g.out } a ||
+  let coherent := a.all fun a => coherentAt a g.out ||
     a.copyCommon.all (·.contains name) || a.broadcastMeans.any fun (n, m, t) => n == name && m.isSome && !t
+  let draws := g.draw && !g.mapped && !g.paramZero
   let f : Copies.Facts :=
-    { sums := if g.prog.isNone then none else g.valued.map fun (v, xs, y) => Copies.sums v xs.length y,
+    { sums := if g.prog.isNone then none else g.valued.map fun (v, xs, y) => Copies.sums v draws xs.length y,
       param := g.param.isSome, grouped := g.param.isSome && Protocol.str g.fields "groups" "_" != "0", coherent,
       shared := g.param.any fun p => cs.any fun c => c.block.contains g.out && !c.own.contains p }
-  { g with csum := Copies.inputs f, osum := Copies.own f }
+  (Copies.inputs f, Copies.own f)
 
 /-- Each op with its term labels' sizes (`labelSizes`) in its fields as `vd`. -/
 def withSizes (dims : List (String × String)) (ops : List GOp) : List GOp :=
@@ -1321,7 +1329,7 @@ def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust
         | "_" => pure none
         | s => some <$> Protocol.pctDecode s,
       factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
-      split := true, draw := store == "normal",
+      draw := store == "normal",
       zero := Protocol.str f "zero" "1" != "0",
       prog := program.map (·.1),
       unknown := param && !["zero", "const"].contains store,
@@ -1341,8 +1349,7 @@ def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust
       seed := ← match Protocol.str f "seed" "_" with
         | "_" => pure none
         | m => some <$> Protocol.parseMono m,
-      sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := true, osum := true,
-      live := Protocol.str f "live" "0" == "1",
+      sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), live := Protocol.str f "live" "0" == "1",
       ignored := Protocol.str f "ign" "0" == "1", cut, rank := ← nat (Protocol.str f "ord" "0"),
       trainable := Protocol.str f "tr" "1" == "1",
       noise := ← match f.lookup "noise" with
@@ -1463,12 +1470,14 @@ def line (r : Trust.Reading) (c : Cert) (l : String) : Except String Cert := do
   | ["dim", d, m] => c.withDim l d m
   | ts => throw s!"bad certificate line {ts.take 3}"
 
-/-- Its ops with the core's split reads (`Split.decide`) and copy cuts (`GOp.decideCopies`). -/
-def Cert.withCuts (c : Cert) : List GOp :=
+/-- Per op output, the core's cuts (`Cut`), `mean` its stream updates' writes shown mean zero (`DepthTie.decide`). -/
+def Cert.decideCuts (c : Cert) (mean : List Bool) : List (String × Cut) :=
   let a := (Protocol.assumptions c.assume).toOption
-  let split := Split.decide (c.ops.map (·.node c)) c.streams (DepthTie.decide (c.ops.map (·.node c)) c.streams)
-    fun out => a.all (initCoherent { kind := "", outputName := out })
-  List.zipWith (fun g s => { g.decideCopies c.streams a with split := s }) c.ops split
+  let split := Split.decide (c.ops.map (·.node c)) c.streams mean fun out => a.all (coherentAt · out)
+  List.zipWith (fun g s => let (i, o) := g.copyCuts c.streams a; (g.out, ⟨s, i, o⟩)) c.ops split
+
+/-- Op `out`'s cuts; all, refusing, where the core decided none. -/
+def Cert.cut (c : Cert) (out : String) : Cut := (c.cuts.lookup out).getD ⟨true, true, true⟩
 
 /-- The certificate's lines, read as `r` reads them (`Trust.Reading`; the other requests read the wire as sent). -/
 def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
@@ -1478,7 +1487,6 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
   let c ← (text.splitOn "\n").foldlM (line r) empty
   let c := { c with ops := decideLives (decideZeros (decideVisibles (withReads (withSizes c.dims c.ops)))) }
   let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
-  let c : Cert := { c with ops := c.withCuts }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   if let some why := c.varFault then throw why
   let targets := c.lp.steps.map (·.target)
@@ -1498,7 +1506,7 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
   let tokenSites := if c.streams.isEmpty then tokenIndex c.ops indep c.decidedOps else #[]
   pure { c with tokenSites, lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, freeCounts
                 averages := averages.toArray, leads := leads.toArray
-                product, meanZero }
+                product, meanZero, cuts := c.decideCuts meanZero }
 
 /-- Why every coefficient of the solve is uncertified: the first no-safe trusted value it carries (`Trust.opKeys` order),
     none where it carries none (or a what-if accepts each). -/

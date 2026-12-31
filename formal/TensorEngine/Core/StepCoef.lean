@@ -134,7 +134,7 @@ structure BackRow where
 
 /-- The row op `j` sends input `i`: its backward rule's terms there, each its output gradient times a gain. -/
 def backRow (c : Cert) (ss : Scales) (j : Nat) (g : GOp) (i : Nat) : Checked BackRow := do
-  if g.csum then throw (unbuilt s!"{g.out} sends its inputs' gradients through a bounded copy sum")
+  if (c.cut g.out).csum then throw (unbuilt s!"{g.out} sends its inputs' gradients through a bounded copy sum")
   let (env, own) ← backEnv c ss j g
   let some rs := Gen.backwardRules env.op.kind | throw (unbuilt s!"no backward rule for {env.op.kind}")
   let (env, e) ← match rs.backward with
@@ -149,7 +149,7 @@ def backRow (c : Cert) (ss : Scales) (j : Nat) (g : GOp) (i : Nat) : Checked Bac
 
 /-- The row op `j` sends its parameter: its `param_activation` terms, each a gain on its output gradient. -/
 def useRow (c : Cert) (ss : Scales) (j : Nat) (g : GOp) : Checked BackRow := do
-  if g.osum then throw (unbuilt s!"{g.out} sends its parameter's gradient through a bounded copy sum")
+  if (c.cut g.out).osum then throw (unbuilt s!"{g.out} sends its parameter's gradient through a bounded copy sum")
   let (env, own) ← backEnv c ss j g
   let some e := (Gen.paramActivationRules env.op.kind).bind (·.paramActivation)
     | throw (unbuilt s!"no parameter rule for {env.op.kind}")

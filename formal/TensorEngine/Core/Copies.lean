@@ -1,12 +1,8 @@
-/- Sums over copies in an op's gradients (`claims.BROADCAST_BACKWARD_SUM`). An operand's gradient sums the output
-   entries that read the same entries of it with no other factor telling them apart: along each output feature label
-   its term copies it along (`copied`: a label a node has that an operand depending on it lacks, unless, in a product,
-   another factor carries it, a weighted contraction; every label of a node read other than one to one); there are
-   as many as the product of those labels' sizes (`Proofs/Core/Copies.lean`). Its rule reads such a sum as a CLT
-   sum under its claim's premises, or coherent where declared (`ic`, `cc`, `bm`): an upper bound, not a reading
-   (`solve.copy_cut_sites`); so is one the term does not show, of a grouped parameter's members, or of a parameter
-   shared by a stream's layers. Trusted: the term's labelling (`vt`) and that `copied` over-approximates the labels
-   an operand is copied along (not proved against `TermEval`). Lean core only. -/
+/- Sums over copies in an op's gradients (`claims.BROADCAST_BACKWARD_SUM`): per operand, the output feature labels its
+   term copies it along (`copied`). A copy sum read coherent (declared `ic`, `cc`, `bm`) is a bound
+   (`solve.copy_cut_sites`); so is one without a term, of a grouped parameter's members or of a parameter shared by a
+   stream's layers. Trusted, not proved against `TermEval`: the term's labelling (`vt`), that `copied` over-approximates
+   the copy labels, and that a drawn parameter's entries differ along its labels. Lean core only. -/
 import TensorEngine.Core.TermEval
 
 namespace TensorEngine.Core.Copies
@@ -27,21 +23,39 @@ def oneToOne (es : List Movement) : Bool :=
     | .roll _ _ tile => !tile
     | _ => false
 
-/-- Per node in order, whether it depends on the nodes `src` picks and the labels it copies them along (see above;
-    a regroup's outputs of its operand's labels are none). -/
-def copied (t : Term) (src : Nat → Node → Bool) : Array (Bool × List Nat) :=
-  t.nodes.toList.zipIdx.foldl (init := #[]) fun st (n, k) =>
+/-- The labels a regroup edge of operand labels `ls` makes: its outputs where it regroups labels of `ls` alone. -/
+def regrouped (ls : List Nat) : Action → List Nat
+  | .radix ins outs => if ins.all ls.contains then outs else []
+  | _ => []
+
+/-- Per node, the labels its value varies along through the op's drawn parameter (`draws`: the parameter is a fresh
+    draw): a parameter leaf's, kept by products and by one-to-one moves (and regrouped), else none. -/
+def varying (v : Valued) (draws : Bool) : Array (List Nat) :=
+  v.term.nodes.toList.zipIdx.foldl (init := #[]) fun st (n, k) =>
+    let get := fun a => st.getD a []
+    st.push <| match n with
+      | .leaf ls => if draws && v.vals[k]? == some .param then ls else []
+      | .ein .. | .co .. => if product n then (n.operands.flatMap get).filter n.labels.contains else []
+      | .move ls es => if oneToOne es then (es.flatMap fun (a, _, x) => get a ++ regrouped (get a) x).filter ls.contains
+        else []
+      | _ => []
+
+/-- Per node in order, whether it depends on the nodes `src` picks and the labels it copies them along: a label it
+    has that a dependent operand lacks, unless (`weigh`) the node is a product whose other factors vary along it
+    (`varying`: a weighted contraction); every label of a node read other than one to one. -/
+def copied (v : Valued) (draws weigh : Bool) (src : Nat → Node → Bool) : Array (Bool × List Nat) :=
+  let w := varying v draws
+  v.term.nodes.toList.zipIdx.foldl (init := #[]) fun st (n, k) =>
     let get := fun a => st.getD a (false, [])
-    let labels := fun a => ((t.nodes[a]?).map Node.labels).getD []
+    let labels := fun a => ((v.term.nodes[a]?).map Node.labels).getD []
     let fresh := fun a (made : List Nat) => n.labels.filter fun l => !(labels a).contains l && !made.contains l
     st.push <| if src k n then (true, []) else if !n.refs.any fun a => (get a).1 then (false, []) else match n with
       | .ein .. | .co .. | .red .. | .stop .. =>
-        let others := fun i => if product n then (n.operands.eraseIdx i).flatMap labels else []
+        let others := fun i => if weigh && product n then (n.operands.eraseIdx i).flatMap (w.getD · []) else []
         (true, n.operands.zipIdx.flatMap fun (a, i) => if (get a).1 then (get a).2 ++ fresh a (others i) else [])
       | .move ls es => if !oneToOne es then (true, ls) else
-        (true, (es.filter fun (a, _, _) => (get a).1).flatMap fun (a, _, x) => (get a).2 ++ fresh a (match x with
-          | .radix ins outs => if ins.all (labels a).contains then outs else []
-          | _ => []))
+        (true, (es.filter fun (a, _, _) => (get a).1).flatMap fun (a, _, x) =>
+          (get a).2 ++ fresh a (regrouped (labels a) x))
       | _ => (true, n.labels)
 
 /-- The output feature dims (`y`: dim and label) along labels in `copies`. -/
@@ -53,15 +67,16 @@ def isParam (v : Valued) (k : Nat) : Node → Bool
   | .leaf _ => v.vals[k]? == some .param
   | _ => false
 
-/-- Per input, the dims its gradient sums copies along, and those of the parameter's own gradient. -/
-def sums (v : Valued) (arity : Nat) (y : Dims) : List (List String) × List String :=
-  let along := fun src => match (copied v.term src)[v.term.root]? with
+/-- Per input, the dims its gradient sums copies along (a drawn parameter's factors weigh them: `draws`), and those
+    of the parameter's own gradient (unweighed: `broadcast_axes`). -/
+def sums (v : Valued) (draws : Bool) (arity : Nat) (y : Dims) : List (List String) × List String :=
+  let along := fun weigh src => match (copied v draws weigh src)[v.term.root]? with
     | some (_, ls) => copyDims ls y
     | none => y.map (·.1)
-  ((List.range arity).map fun i => along fun _ n => match n with
+  ((List.range arity).map fun i => along true fun _ n => match n with
       | .input j _ => j == i
       | _ => false,
-   along (isParam v))
+   along false (isParam v))
 
 /-- What the decisions read beside the term's copy dims (`sums`; none without a parsed term). -/
 structure Facts where
@@ -85,5 +100,19 @@ def own (f : Facts) : Bool :=
   f.param && (f.shared || match f.sums with
     | none => true
     | some (_, ds) => bounded f ds)
+
+-- `copied` on small terms (labels 0, 1; output dim `h` on label 1): a broadcast, a tiled roll and a scan copy; an
+-- untiled roll does not; a contraction weighs only along a drawn parameter's varying labels
+private def lab : Label := { sort := .feature, base := 0, scale := 0, extent := .unknown }
+private def ex (nodes : Array Node) (vals : Array Val) (draws : Bool) : List String :=
+  ((sums ⟨⟨#[lab, lab], nodes, nodes.size - 1, []⟩, vals⟩ draws 1 [("h", 1)]).1.head?).getD []
+#guard ex #[.input 0 [0], .move [0, 1] [(0, [], .copy)]] #[.none, .none] true == ["h"]
+#guard ex #[.input 0 [1], .move [1] [(0, [1], .roll 1 (.lit 1) true)]] #[.none, .none] true == ["h"]
+#guard ex #[.input 0 [1], .move [1] [(0, [1], .roll 1 (.lit 1) false)]] #[.none, .none] true == []
+#guard ex #[.input 0 [1], .fold [1] 0 0] #[.none, .none] true == ["h"]
+#guard ex #[.input 0 [0], .leaf [0, 1], .ein [1] [0, 1]] #[.none, .param, .none] true == []
+#guard ex #[.input 0 [0], .leaf [0, 1], .ein [1] [0, 1]] #[.none, .param, .none] false == ["h"]
+#guard ex #[.input 0 [0], .leaf [0], .move [0, 1] [(1, [], .copy)], .ein [1] [0, 2]] #[.none, .param, .none, .none]
+  true == ["h"]
 
 end TensorEngine.Core.Copies

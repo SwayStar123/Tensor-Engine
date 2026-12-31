@@ -439,13 +439,13 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node Source :=
     let env : Env := { op, xs, g := some Exp.one, p, ctx := { assumptions := a, factor } }
     let tag := fun (pass : Pass) (ps : List Source) => ps.map fun s => { s with site := (j, pass) }
     let edge := fun (i : Nat) => tag .backward <$> do
-      guard (i < xs.length && !g.csum && g.attSends.getD i false)
+      guard (i < xs.length && !(c.cut g.out).csum && g.attSends.getD i false)
       let rs ← Gen.backwardRules op.kind
       match rs.backward with
       | .each e => attainedRun c j g own .backward "backward" (some i) { env with item := some i } e
       | .inputs es => attainedRun c j g own .backward "backward" (some i) env (← es[i]?)
     let use := tag .change <$> do
-      guard (g.attLive && !g.osum)
+      guard (g.attLive && !(c.cut g.out).osum)
       let rs ← Gen.paramActivationRules op.kind
       attainedRun c j g own .change "param_activation" Option.none
         { op, xs, p := Option.none, ctx := { assumptions := a, factor := some (factor.getD Exp.one) } }
