@@ -277,8 +277,8 @@ class Stated:
     premise on the user's model or data: a derivation records it in `Derivation.conventions`, never in ``stated``,
     and a rule never rests on it; not part of its identity. ``whole``: a premise on the whole model, stated for the
     whole derivation and never for one op (the core's `wholePremises`); not part of its identity. ``pins``: the Lean
-    type (its head constant) whose value it fixes along the scaling axes, for a claim resting on it to name the
-    variable (`Claim.settings`); not part of its identity."""
+    type whose value it fixes along the scaling axes (its head constant and explicit arguments, space-separated), for
+    a claim resting on it to name the variable (`Claim.settings`); not part of its identity."""
     name: str
     statement: str
     special_cases: tuple[str, ...] = ()
@@ -1571,15 +1571,18 @@ CHART_LAW = Stated(
     "scalar chart law",
     "Squared-multiplier weighted law: bounded 2*growth moment, fixed supported-annulus mass; unit second moments converge to positive Gaussian or signed-atom multiples with tail/inverse control. "
     "FTC holds; signed secant RMS tracks slopes at the larger scale; rounding preserves comparisons, with no extra onset cancellations.",
-    pins="MeasureTheory.Measure",
+    pins="MeasureTheory.Measure Real",
 )
 
 
 FIXED_PROGRAM = Stated(
     "fixed scalar program",
-    "The op's scalar program carries only literal constants, none derived from a size, count or scaling axis; a "
-    "program with a scaled, labelled or context-valued constant is refused where a chart is read.",
-    pins="List",
+    "Each constant of the op's scalar program has the same value at every scale. Decided along every traced axis: a "
+    "chart is read only on literals (a scaled, labelled or context-valued constant is refused), the engine's count "
+    "constants carry their scale, and the probe builds refuse a lowered literal whose count changes between them. "
+    "Stated: a literal from the count of a runtime-only axis (`Graph.blind_axes`) is fixed, and a hand-written literal "
+    "in a definition is the author's declaration that it does not depend on a size.",
+    pins="List TensorEngine.Core.Chart.Code",
 )
 
 

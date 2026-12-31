@@ -1,7 +1,8 @@
 """Planted faults of the claim-hypothesis check (`tools.formalization_map.check_hypotheses`): an untagged hypothesis
 beyond the ledger, an `hp_` key the claim does not declare or states not on every side its leaf serves, an unknown
 `hd_` key, a stale ledger entry, a theorem missing from the dump, a ledger entry of no theorem and a listed tag
-nothing uses; an unused index that is not known inhabited, a data-type bundle and a marked side outside the claim's."""
+nothing uses; an unused index that is not known inhabited, a data-type bundle and a marked side outside the claim's;
+a pinned variable with no single binder (`claims.sides.marked`)."""
 from __future__ import annotations
 
 from tensor_engine.claims import CLAIMS, sides
@@ -63,7 +64,6 @@ PLANTS = {
               lambda: _check([], {}, side="upper", target=UPPER_THEOREM)),
         Plant(lambda: _check([PREMISE], {}, listed=LISTED[1:]), lambda: _check([PREMISE], {}))),
 }
-# a pinned variable with no binder, or with two, has no single type to wrap
 PLANTS["tensor_engine.claims.sides:marked"] = guards(sides.marked, ("∀ (μ : M), ⟪μ⟫", (("μ", "p"),)),
                                                      [("∀ (ν : M), ⟪ν⟫", (("μ", "p"),)),
                                                       ("∀ (μ : M) (μ : M), ⟪μ⟫", (("μ", "p"),))])

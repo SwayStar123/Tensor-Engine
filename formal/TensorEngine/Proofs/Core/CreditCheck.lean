@@ -445,6 +445,18 @@ def relates (s : Scope) (t : Expr) : MetaM (Array Expr) := do
   return (conjuncts (← instantiateMVars t)).foldl (init := #[]) fun acc c =>
     if signs c then acc else acc ++ s.ctx.filter (c.containsFVar ·.fvarId!)
 
+/-- Whether type `t` is the one `names` spell: its head constant, then each explicit argument's (instances and
+    implicit arguments left to elaboration), e.g. `MeasureTheory.Measure Real`. -/
+def spells (t : Expr) : List String → MetaM Bool
+  | [] => return false
+  | head :: args => do
+    let t ← whnfR t
+    unless t.getAppFn.constName?.map toString == some head do return false
+    let info ← getFunInfoNArgs t.getAppFn t.getAppNumArgs
+    let explicit := (t.getAppArgs.zip info.paramInfo).filterMap fun (a, i) => if i.isExplicit then some a else none
+    return explicit.size == args.length &&
+      (explicit.toList.zip args).all fun (a, n) => a.getAppFn.constName?.map toString == some n && a.getAppNumArgs == 0
+
 /-- The premise and type of a `Pinned.setting` binder type. -/
 def pinning? (t : Expr) : Option (String × Expr) :=
   let t := t.consumeMData
@@ -458,7 +470,7 @@ def pinning? (t : Expr) : Option (String × Expr) :=
     binder type `relates` (the witness could empty it); a `∀ᶠ` variable is a threshold's (`∃ T, ∀ t ≥ T`), in a
     nonempty directed type without maximum. A `∀` binder of type `Pinned.setting premise α` is pinned when the claim's
     readings rest on `premise` (`Generated.rests`: the engine states it wherever it reads the claim, and the certificate
-    checker refuses a row where it is not stated) and `premise` pins values of `α`'s head (`Generated.pins`); any other
+    checker refuses a row where it is not stated) and `premise` pins values of `α` (`spells`, `Generated.pins`); any other
     is refused. -/
 partial def scan (e : Expr) (acc : Found) (s : Scope := {}) : MetaM Found := do
   match e.consumeMData.headBeta with
@@ -468,8 +480,7 @@ partial def scan (e : Expr) (acc : Found) (s : Scope := {}) : MetaM Found := do
       | some (premise, α) =>
         unless Generated.rests.contains (s.claim, premise) do
           throwError "{n} is pinned by {premise}, which the readings of {s.claim} do not rest on"
-        let head := (← whnfR α).getAppFn.constName?.map toString
-        unless head.isSome && Generated.pins.lookup premise == head do
+        unless (← spells α (((Generated.pins.lookup premise).getD "").splitOn " ")) do
           throwError "{n} is pinned by {premise}, which pins no value of {← ppExpr α}"
         pure true
     let witnessed ← mentions s.witnesses t

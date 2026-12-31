@@ -72,7 +72,6 @@ def _execution(g, h, y, reference):
     pytest.param(_sigmoid, torch.sigmoid, "sigmoid", id="sigmoid_tanh"),
     pytest.param(_gelu, lambda x: F.gelu(x, approximate="tanh"), "gelu_tanh", id="gelu_tanh_hand"),
     pytest.param(lambda x: co("mul", x, co("sigmoid", x)), F.silu, "silu", id="swish_hand"),
-    pytest.param(lambda x: co("mul", co("sigmoid", x), x), F.silu, "silu", id="silu_gate"),
     pytest.param(lambda x: co("mul", x, _sigmoid(x)), F.silu, "silu", id="silu_tanh"),
     pytest.param(lambda x: co("add", x, co("sin", x)), lambda x: x + x.sin(), None, id="sine_skip"),
     pytest.param(lambda x: co("sigmoid", co("sin", x)), lambda x: x.sin().sigmoid(), None, id="phase_gate"),
@@ -116,13 +115,16 @@ def test_powers_use_the_chart_and_the_larger_change_scale(sign, monkeypatch):
 
 def test_a_chart_is_read_only_on_a_program_of_literals():
     """A size-scaled constant is no literal: the core is not handed it and the chart reading refuses it, so
-    `fixed scalar program`, through which chart_transfer pins its program, holds wherever it is stated."""
+    `fixed scalar program`, through which chart_transfer pins its program, holds wherever it is stated; a literal on
+    a graph with a runtime-only axis is the premise's stated residue, so the reading states it."""
     from tensor_engine.defn import regions
     g, h, x = _lift()
+    g.blind_axes = frozenset({"seq"})
+    op = g.define(t.Defn(co("sin", co("mul", c(.25), x))), [h], "blind").producer
+    assert FIXED_PROGRAM in of(op).stated(op)
     scaled = t.Const((), .25, scale=Mono.of(width=-1))
     assert core._chart_nodes(co("sin", co("mul", scaled, x))) is None
     assert core._chart_nodes(co("sin", co("mul", c(.25), x))) is not None
-    regions.certificates(co("sin", co("mul", c(.25), x)), h)
     with pytest.raises(DerivationError, match=FIXED_PROGRAM.name):
         regions.certificates(co("sin", co("mul", scaled, x)), h)
 

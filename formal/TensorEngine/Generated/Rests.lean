@@ -259,8 +259,8 @@ def readingsAt : List (String × String) := [
 ]
 
 def pins : List (String × String) := [
-  ("fixed scalar program", "List"),
-  ("scalar chart law", "MeasureTheory.Measure")
+  ("fixed scalar program", "List TensorEngine.Core.Chart.Code"),
+  ("scalar chart law", "MeasureTheory.Measure Real")
 ]
 
 /-- (kind, direction, claim, premise) and the count whose growth needs that premise. -/
