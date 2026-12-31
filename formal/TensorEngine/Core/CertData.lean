@@ -13,9 +13,9 @@ import TensorEngine.Core.ValueRows
 import TensorEngine.Core.Product
 import TensorEngine.Core.Rank
 import TensorEngine.Core.ScalarApi
-import TensorEngine.Core.ScalarParity
 import TensorEngine.Core.ScalarInit
 import TensorEngine.Core.Selection
+import TensorEngine.Core.NormStatistic
 import TensorEngine.Core.Sums
 import TensorEngine.Core.SliceParity
 import TensorEngine.Core.TermEvalApi
@@ -69,7 +69,7 @@ structure GOp where
   hidden : Option String := some "undecided"  -- why its row may hide every key: `decideVisibles` (set by `parse`)
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`store`: normal)
   unknown : Bool                          -- its parameter's value is unknown at init (`store`: neither zero nor const)
-  psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
+  psum : Bool                             -- its parameter pairs each summed coordinate: `GOp.decideSums`
   odd : List (Option Nat)                 -- slots odd at init: `GOp.decideOdd` (set by `parse`; with `GOp.passes`)
   carry : List (Nat × Option (Nat × Nat)) -- slice carries (`Node.carry`): its valued term's (`Valued.carries`)
   blocks : List (Nat × Nat)               -- their output axes' class sizes (`Node.blocks`), the same
@@ -81,7 +81,9 @@ structure GOp where
   joins : Bool                            -- its terms may cancel (`Program.joins`; always without `prog`)
   noise : Option String := none           -- the noise channel it injects a fresh draw into (`Primitive.noise_channel`; `?`: not said)
   group : Option Exp := none              -- the size of the group its reduction runs over, on every axis (`over`)
-  moves : Option (List String) := none    -- the position maps its term applies (`position_moves`, `Core/Selection.lean`)
+  once : Bool := false                    -- its valued term's `Selection.once` (set by `gop`)
+  entries : Nat := 0                      -- its valued term's `NormStatistic.entries` (0: not decided; set by `gop`)
+  undeclared : Bool := false              -- its valued term's `NormStatistic.undeclared` (set by `gop`)
   overlap : Overlap.Data                  -- its overlap carries and sizes (`overlap.fields`, `Core/Overlap.lean`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
   seed : Option Exp := none               -- a loss input's backward seed per entry (`objectives.seed`; trusted)
@@ -483,12 +485,16 @@ def GOp.decideOdd (g : GOp) : GOp :=
     | none => []
     | some (p, _) => Scalar.oddSlots p g.param.isSome }
 
-/-- Its `sums`: its term's summed coordinates' input slots (`Scalar.summedSlots`, `decideSums_spec`); without a term,
-    `[[]]` (a summed coordinate nothing covers). -/
+/-- Its `sums`: its term's summed coordinates' input slots (`Scalar.summedSlots`), and its `psum`: whether its
+    parameter pairs each (`Scalar.paramSums`; `decideSums_spec`); without a term, `[[]]` (a summed coordinate nothing
+    covers), unpaired. -/
 def GOp.decideSums (g : GOp) (produced : String → Bool) : GOp :=
   { g with sums := match g.term with
-    | none => [[]]
-    | some (p, lab) => Scalar.summedSlots p lab (g.lookup produced) }
+             | none => [[]]
+             | some (p, lab) => Scalar.summedSlots p lab (g.lookup produced),
+           psum := match g.term with
+             | none => false
+             | some (p, lab) => g.param.isSome && Scalar.paramSums p lab (g.lookup produced) }
 
 /-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
 def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
@@ -766,7 +772,7 @@ def selectionPremise : String := "injective selection"
 
 /-- Op `g` shows `premise` itself: the selection premise where its term's moves read each entry once
     (`Selection.once`). -/
-def GOp.shows (g : GOp) (premise : String) : Bool := premise == selectionPremise && Selection.once g.moves
+def GOp.shows (g : GOp) (premise : String) : Bool := premise == selectionPremise && g.once
 
 def Cert.positions (c : Cert) : List String :=
   c.ops.flatMap fun o => (o.ins.zip o.encs).filterMap fun (t, e) =>
@@ -1188,10 +1194,11 @@ def withSizes (dims : List (String × String)) (ops : List GOp) : List GOp :=
     | none => g
 
 /-- Its additive Fold slots and slice carries from its valued term (`vt`: `Term.Valued.carries`,
-    `Proofs/Core/SliceParity.lean`), its parameter zero where it starts so (`paramZero`); without a term, none. -/
+    `Proofs/Core/SliceParity.lean`), its parameter zero where it starts so (`paramZero`), and the term; without a term,
+    none. -/
 private def termCarries (f : Protocol.Fields) (param mapped pz : Bool) (ov : Overlap.Data) :
-    Except String (Term.Valued.Carries × Overlap.Data) := do
-  if Protocol.str f "vt" "-" == "-" then return (⟨[], [], [], []⟩, ov)
+    Except String (Term.Valued.Carries × Overlap.Data × Option Term.Valued) := do
+  if Protocol.str f "vt" "-" == "-" then return (⟨[], [], [], []⟩, ov, none)
   match Protocol.tokens (← Protocol.pctDecode (Protocol.str f "vt")) with
   | "term" :: ts => match Term.Valued.parseDims.run ts with
     | .ok ((t, xs, y), []) =>
@@ -1202,7 +1209,7 @@ private def termCarries (f : Protocol.Fields) (param mapped pz : Bool) (ov : Ove
       let view := !param && ov.roles == [none] && rowAxis.any (ValueRows.view t)
       let column := param && !mapped && rowAxis == some 1 && ValueRows.column t
       let tableRank := if column then (t.labelsOf t.term.root).length - 1 else 0
-      pure (t.carries xs y param pz, { ov with fold := Overlap.additive t, rowAxis, view, column, tableRank })
+      pure (t.carries xs y param pz, { ov with fold := Overlap.additive t, rowAxis, view, column, tableRank }, some t)
     | _ => throw "a malformed valued term"
   | _ => throw "a malformed valued term"
 
@@ -1251,8 +1258,8 @@ def tokenIndex (ops : List GOp) (indep : List Bool)
 
 /-- An `op` line's tokens: `in=a;b enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 vmap=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- store=<law>|-
-    psum=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> [grpn=_|<n> grpu=0|1]
-    mv=?|-|k;.. loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|-|* csum=0|1 osum=0|1 ord=<rank>` and its op fields,
+    ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono>
+    loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|-|* csum=0|1 osum=0|1 ord=<rank>` and its op fields,
     all free of unknowns and read as `r` reads them (`Trust.read`); its `oname` is its output, its `draw` and `unk` its
     parameter's stored law's (`store`: `primitives.base.sign_symmetric_draw`, `unknown_value`), its `mapped` whether its
     parameter is one of `mapped` (`mappedParams`, by parameter token). -/
@@ -1306,7 +1313,7 @@ def gop (r : Trust.Reading) (tokens : List String) (mapped : List String) :
       zero := Protocol.str f "zero" "1" != "0",
       prog := program.map (·.1),
       unknown := param && !["zero", "const"].contains store,
-      psum := Protocol.str f "psum" "0" == "1", odd := [],
+      psum := false, odd := [],
       carry := [], blocks := [], regroup := [], sums := [[]],
       joint := [],
       addends := program.any (·.2.addends),
@@ -1314,10 +1321,6 @@ def gop (r : Trust.Reading) (tokens : List String) (mapped : List String) :
       group := ← match Protocol.str f "grp" "_" with
         | "_" => pure none
         | m => some <$> Protocol.parseMono m,
-      moves := match Protocol.str f "mv" "?" with
-        | "?" => none
-        | "-" => some []
-        | m => some (m.splitOn ";"),
       loss := Protocol.str f "loss" "0" == "1",
       seed := ← match Protocol.str f "seed" "_" with
         | "_" => pure none
@@ -1331,10 +1334,12 @@ def gop (r : Trust.Reading) (tokens : List String) (mapped : List String) :
         | some ch => if noiseChannels.contains ch then pure (some ch) else throw s!"no noise channel {ch}"
         | Option.none => pure (some "?"),     -- not said (the `overlap` request's lines): a source to the checker
       fields := ("oname", Protocol.pctEncode out) :: f.filter fun (k, _) => !["in", "enc", "out", "stream",
-        "factor", "budget", "unit", "vmap", "split", "zero", "prog", "psum", "ov", "ovc", "ovf", "ovs", "grp", "mv",
+        "factor", "budget", "unit", "vmap", "split", "zero", "prog", "ov", "ovc", "ovf", "ovs", "grp",
         "loss", "seed", "sends", "csum", "osum", "live", "ign", "cut", "ord", "tr", "noise"].contains k }
-  let (cs, overlap) ← termCarries f g.param.isSome g.mapped g.paramZero g.overlap
-  pure ({ g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint, overlap }, notes)
+  let (cs, overlap, vt) ← termCarries f g.param.isSome g.mapped g.paramZero g.overlap
+  pure ({ g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint, overlap,
+                 once := arity == 1 && vt.any Selection.once, entries := vt.elim 0 NormStatistic.entries,
+                 undeclared := vt.any NormStatistic.undeclared }, notes)
 
 /-- The certificate with a line's reading notes at `scope` (`Trust.read`). -/
 def Cert.noted (c : Cert) (scope : String) (n : Trust.Notes) : Cert :=

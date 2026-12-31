@@ -19,11 +19,11 @@ theorem discharged_iff (c : Cert) (op : Nat) (premise : String) :
         c.product.getD op false = true ∧ premise = "contraction forward product law" ∨
         ((c.coreAverage op).isSome = true ∧ c.freeCounts.getD op false = true ∧
           premise = "position-reduction initialization independence and trained-change coherence") ∨
-        (∃ g, c.ops[op]? = some g ∧ Selection.once g.moves = true ∧ premise = "injective selection") ∨
+        (∃ g, c.ops[op]? = some g ∧ g.once = true ∧ premise = "injective selection") ∨
         (premise ∈ ["orthogonal addends", "independent product factors", "nonzero norm rows"] ∧
           c.moment op = some premise) := by
   have shows : (c.ops[op]?).any (·.shows premise) = true ↔
-      ∃ g, c.ops[op]? = some g ∧ Selection.once g.moves = true ∧ premise = "injective selection" := by
+      ∃ g, c.ops[op]? = some g ∧ g.once = true ∧ premise = "injective selection" := by
     cases c.ops[op]? <;> simp [GOp.shows, selectionPremise, and_comm]
   simp only [Cert.discharged, productPremise, positionPremise, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq,
     List.contains_iff_mem, independentPremises, momentPremises, List.mem_cons, List.not_mem_nil, or_false, or_assoc, and_assoc, shows]

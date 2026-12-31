@@ -12,7 +12,8 @@
    cancellation the jet does not see, e.g. a one-slot softmax or `x - copy(x)` without a `cut`, gives `true` on an
    identically zero gradient), `sums` (`[[]]` without a term; else `decideSums_spec`, `Scalar.summedSlots_spec`:
    proved only of the classification code, not against the term's value; trusted: the label sorts and their placement
-   on the inputs' axes, the whole-axis selections and the declared lookup encodings),
+   on the inputs' axes, the whole-axis selections and the declared lookup encodings), `psum` (unpaired without a term;
+   else `decideSums_psum`, `Scalar.paramSums_spec`: the classification and the parity table's),
    `odd` (none without a term; else `decideOdd_spec`, `Scalar.mem_oddSlots_some`: the parity table's, not the
    term's value; its rules are `Interval.parity_sound`'s, over ℝ; trusted: that the kernels keep them),
    `carry`, `blocks`, `regroup`, `joint` (none without a term; else `Term.Valued.mem_carries`, `mem_found`,
@@ -1036,16 +1037,28 @@ theorem decideLives_spec (ops : List GOp) (j : Nat) :
     | zero => simp [step]
     | succ j => simpa [step] using ih j
 
-/-- A decided `sums`: with a term, `Scalar.summedSlots` of its program and labelling, an input of a lookup encoding no
-    op produces reading one entry (`GOp.lookup`; what it lists: `Scalar.summedSlots_spec`); without one, `[[]]`. -/
+/-- A decided `sums` and `psum`: with a term, `Scalar.summedSlots` of its program and labelling, an input of a lookup
+    encoding no op produces reading one entry (`GOp.lookup`; what it lists: `Scalar.summedSlots_spec`), and
+    `Scalar.paramSums` where it has a parameter; without one, `[[]]` and unpaired. -/
 theorem decideSums_spec (g : GOp) (produced : String → Bool) :
-    (g.term = none ∧ g.decideSums produced = { g with sums := [[]] }) ∨
+    (g.term = none ∧ g.decideSums produced = { g with sums := [[]], psum := false }) ∨
       ∃ p lab, g.term = some (p, lab) ∧
-        g.decideSums produced = { g with sums := Scalar.summedSlots p lab (g.lookup produced) } := by
+        g.decideSums produced = { g with sums := Scalar.summedSlots p lab (g.lookup produced),
+                                         psum := g.param.isSome && Scalar.paramSums p lab (g.lookup produced) } := by
   unfold GOp.decideSums
   cases e : g.term with
   | none => exact .inl ⟨rfl, rfl⟩
   | some t => exact .inr ⟨t.1, t.2, rfl, rfl⟩
+
+/-- A decided `psum`, which `Core/Coherence.lean` reads as a CLT of its sums: the op has a parameter and a term whose
+    program sums no count, each node summing a coordinate reading the parameter only along it and odd in it
+    (`Scalar.paramSums_spec`). -/
+theorem decideSums_psum {g : GOp} {produced : String → Bool} (h : (g.decideSums produced).psum = true) :
+    g.param.isSome = true ∧ ∃ p lab, g.term = some (p, lab) ∧ Scalar.paramSums p lab (g.lookup produced) = true := by
+  rcases decideSums_spec g produced with ⟨_, e⟩ | ⟨p, lab, ht, e⟩
+  · simp [e] at h
+  · simp only [e, Bool.and_eq_true] at h
+    exact ⟨h.1, p, lab, ht, h.2⟩
 
 /-- A decided `odd`: with a term, `Scalar.oddSlots` of its program (`Scalar.mem_oddSlots_some`, `_none`); without
     one, none. -/

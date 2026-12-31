@@ -1,11 +1,12 @@
 /- The coordinates a term's scalar program sums and the input slots indexing each: the certificate's `sums`
-   (`Core/CertData.lean`'s `GOp.decideSums`, read by `Core/Coherence.lean`, `Core/Slices.lean`, `Core/Product.lean`).
+   (`Core/CertData.lean`'s `GOp.decideSums`, read by `Core/Coherence.lean`, `Core/Slices.lean`, `Core/Product.lean`),
+   and whether its parameter pairs each such coordinate (`paramSums`, the node's `psum`).
    A `red` sum or mean, or an `ein`'s dropped labels, sums each of its labels: a feature label its summand does not
    select (`sel`) short of the whole axis is a coordinate; a selected label is a count (the selection's members), as
    is a label of another sort, a fold or a loop. A one-label sum of an operand reading one entry along it (a lookup
    input's column, an equality relation) sums nothing. Proved only about this classification (`summedSlots_spec`),
    not against the term's value; trusted: the labelling (`Labelling`) and the declared lookup encodings. -/
-import TensorEngine.Core.ScalarTerm
+import TensorEngine.Core.ScalarParity
 
 namespace TensorEngine.Core.Scalar
 
@@ -98,5 +99,48 @@ def slotsOf (lab : Labelling) (l : Nat) : List (Nat × Nat) :=
 def summedSlots (p : Program) (lab : Labelling) (lookup : Nat → Bool) : List (List (Nat × Nat)) :=
   let comps := (coordinates p lab lookup).map (slotsOf lab)
   if comps.any (·.isEmpty) || (!comps.isEmpty && counted p lab lookup) then [[]] else comps
+
+/-- A read of the parameter. -/
+def isParam : Op → Bool
+  | .param .. => true
+  | _ => false
+
+/-- Every read of its parameter (`param` node) lies along label `l`. -/
+def paramAlong (p : Program) (l : Nat) : Bool :=
+  p.nodes.zipIdx.all fun (n, j) => !isParam n.op || (p.labels[j]?.getD []).contains l
+
+/-- An operation that keeps its operands' coordinates: an elementwise function, a product or a reduction (no
+    selection, move, patch, concatenation, fold or loop, which may send one entry to several coordinates). -/
+def keepsCoordinates : Op → Bool
+  | .param .. | .co _ | .sharedMul | .clamp _ | .red .. | .ein => true
+  | _ => false
+
+/-- Per node, whether it reads the parameter (itself or through its operands). -/
+def paramFed (p : Program) : Array Bool :=
+  p.nodes.foldl (fun st n => st.push (isParam n.op || n.args.any fun a => st[a]?.getD false)) #[]
+
+/-- Per node, whether node `j` reads it: `j` and its operands' cone (operands precede their users, `Program.valid`). -/
+def cone (p : Program) (j : Nat) : Array Bool :=
+  (List.range (j + 1)).reverse.foldl (fun m k =>
+    if m[k]?.getD false then ((p.nodes[k]?.map (·.args)).getD []).foldl (fun m a => m.set! a true) m else m)
+    ((Array.replicate p.nodes.length false).set! j true)
+
+/-- Every node from a parameter read to node `j`, which sums the coordinates `ls`, keeps coordinates
+    (`keepsCoordinates`) and, before `j`, carries every one of `ls` (sums none of them away). -/
+def keptTo (p : Program) (j : Nat) (ls : List Nat) : Bool :=
+  let fed := paramFed p
+  let c := cone p j
+  (List.range p.nodes.length).all fun k =>
+    !(c[k]?.getD false && fed[k]?.getD false) ||
+      (p.nodes[k]?.any fun n => keepsCoordinates n.op) && (k == j || ls.all (p.labels[k]?.getD []).contains)
+
+/-- Its parameter pairs every coordinate it sums (`Core/Coherence.lean`'s CLT read): it sums no count, and a node
+    summing a coordinate reads its parameter only along it, through operations keeping coordinates (`keptTo`), and is
+    odd in it (`parities`), so negating the parameter's entries at one coordinate negates that coordinate's terms. -/
+def paramSums (p : Program) (lab : Labelling) (lookup : Nat → Bool) : Bool :=
+  let par := parities p.arity p.arity p.nodes
+  !counted p lab lookup && p.nodes.zipIdx.all fun (n, j) =>
+    let ls := (sumsAt p lab lookup j n).1
+    ls.isEmpty || (keptTo p j ls && par[j]? == some .odd && ls.all (paramAlong p))
 
 end TensorEngine.Core.Scalar

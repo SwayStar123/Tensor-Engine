@@ -87,6 +87,8 @@ namespace TensorEngine.Core.Cert
 #print axioms liveSlots_dead_param
 #print axioms decideLives_spec
 #print axioms decideSums_spec
+#print axioms decideSums_psum
+#print axioms Scalar.paramSums_spec
 #print axioms Scalar.summedSlots_spec
 #print axioms Scalar.mem_slotsOf
 #print axioms decideOdd_spec

@@ -53,6 +53,7 @@ import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.ScalarRows
 import TensorEngine.Proofs.Core.ScalarSeries
 import TensorEngine.Proofs.Core.Selection
+import TensorEngine.Proofs.Core.NormStatistic
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.Shift
@@ -814,9 +815,20 @@ namespace TensorEngine.Rules
 
 end TensorEngine.Rules
 
+namespace TensorEngine.Core.NormStatistic
+
+#print axioms over_spec
+#print axioms entries_sound
+#print axioms undeclared_sound
+
+end TensorEngine.Core.NormStatistic
+
 namespace TensorEngine.Core.Selection
 
+#print axioms once_sound
 #print axioms once_injective
+#print axioms slice_index_injective
+#print axioms crop_index_injective
 
 end TensorEngine.Core.Selection
 

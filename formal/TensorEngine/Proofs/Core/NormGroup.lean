@@ -1,6 +1,7 @@
 /- `normRoom` (`Core/NormGroup.lean`) grants a norm statistic room for a tangential gradient only on a growing group,
-   or on a fixed group with enough declared entries, or with no declared entries and an undeclared extent on the stated, undecided
-   `fixed norm group entries`, which it then names. -/
+   or on a fixed group with enough entries (`NormStatistic.entries_sound`), or with none decided and a fixed dim
+   without a traced size (`NormStatistic.undeclared_sound`) on the stated, undecided `fixed norm group entries`, which
+   it then names. -/
 import TensorEngine.Core.NormGroup
 import TensorEngine.Proofs.Core.Premises
 
@@ -11,8 +12,8 @@ open TensorEngine.Rules
 theorem normRoom_sound {c : Cert} {g : GOp} {centred : Bool} {ps : List String}
     (h : normRoom c g centred = some ps) :
     (∃ e, g.group = some e ∧ Gradient.grows e = true ∧ ps = []) ∨
-    (g.group = some [] ∧ 1 + (if centred then 1 else 0) < declaredEntries g ∧ ps = []) ∨
-    (g.group = some [] ∧ ps = [fixedGroupPremise] ∧ declaredEntries g = 0 ∧ Protocol.str g.fields "grpu" "0" = "1" ∧
+    (g.group = some [] ∧ 1 + (if centred then 1 else 0) < g.entries ∧ ps = []) ∨
+    (g.group = some [] ∧ ps = [fixedGroupPremise] ∧ g.entries = 0 ∧ g.undeclared = true ∧
       c.statedFor g.out fixedGroupPremise = true ∧ (c.decided.lookup fixedGroupPremise).isNone = true) := by
   unfold normRoom at h
   dsimp only at h

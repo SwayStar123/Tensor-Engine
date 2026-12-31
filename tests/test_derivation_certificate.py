@@ -754,43 +754,35 @@ def test_a_position_reduction_rests_on_the_position_premise_only_at_its_own_kind
 
 @needs_core
 def test_a_regroup_passes_a_gradient_where_its_term_reads_each_entry_once():
-    """The core shows `injective selection` at a regroup (the op line's `mv`: its term's position maps are digits), so the
-    update below it is attained; a term applying a pick table, or one the core does not read, is not shown it."""
+    """The core shows `injective selection` at a regroup off its bound term (`Selection.once`: its moves are digits), so
+    the update below it is attained; without the term it is not shown, and a sent `mv` is refused (the core decides
+    it)."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
     merged = g.reshape(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), (heads, head_dim), "W_v"), (d,), "merge")
     g.loss(g.linear(merged, vocab, "unembed"), CROSS_ENTROPY)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
-    lines = e.text.splitlines()
-    assert "mv=radix" in next(line for line in lines if "kind=reshape" in line).split()
     assert _unreached(e, certificate.check([e], certificate.TRUSTED)[0]) == set()
-    for moves in ("table", "radix;table", "?"):
-        planted = [line.replace("mv=radix", f"mv={moves}") if "kind=reshape" in line else line for line in lines]
-        assert _unreached(e, plants._checked(planted, frozenset(), rebound=True, of=lambda: e)) == {"W_v"}, moves
+    termless = [re.sub(r" vt=\S+", "", line) if "kind=reshape" in line else line for line in e.text.splitlines()]
+    assert _unreached(e, plants._checked(termless, frozenset(), rebound=True, of=lambda: e)) == {"W_v"}
+    sent = [line + " mv=radix" if "kind=reshape" in line else line for line in e.text.splitlines()]
+    with pytest.raises(core.CoreError, match="a sent mv field"):
+        plants._checked(sent, frozenset(), rebound=True, of=lambda: e)
 
 
 @needs_core
-@pytest.mark.parametrize("index, moves", [(slice(0, 2), "range;radix"), ((0, 1, 1), "table;radix")])
-def test_a_position_selection_reports_its_position_maps(index, moves):
-    """A slice or integer pick is a `range` move, a pick list (repeating or not) a `table` move the core does not read."""
+@pytest.mark.parametrize("index, shown", [(slice(0, 2), True), ((0, 1), False)])
+def test_a_slice_is_shown_injective_off_its_term_and_a_pick_list_is_not(index, shown):
+    """`Selection.once` on the emitted term: a slice's backward scatter rests on no `injective selection` left to the
+    engine; a pick list's does, even with distinct entries."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("din", width=1), encoding="dense"), d, "W")
     g.loss(g.linear(g.slice(h, (d,), "pick", position_index=(1, index)), g.dim("y"), "head"), CROSS_ENTROPY)
-    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
-    reshape, = (line.split() for line in e.text.splitlines() if "kind=reshape" in line)
-    assert f"mv={moves}" in reshape
-
-
-@pytest.mark.parametrize("mode, kind", [("zeros", "crop"), ("reflect", "pad"), ("replicate", "pad"),
-                                        ("circular", "pad")])
-def test_a_padding_that_rereads_entries_is_not_a_crop(mode, kind):
-    """Only a zero-filled shift reads each input entry at most once; the other padding modes read a border entry again."""
-    from tensor_engine.defn import structure, term
-
-    position = term.position()
-    assert structure._position_move(term.Aff(position, position, None, 1, 1, mode=mode)) == kind
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())), ADAM)
+    why = certificate.check([e], certificate.TRUSTED)[0].steps[("grad", "W")]
+    assert ("injective selection" not in why) == shown, why
 
 
 @needs_core
@@ -2722,23 +2714,43 @@ def _q_norm_grad(edit=lambda line: line) -> tuple:
     return report.step_blockers.get(("grad", "W_q"), ("certified",))
 
 
-def _q_norm(**fields):
-    return lambda line: _with_fields([line], "q_norm", **fields)[0]
-
-
 @needs_core
 @pytest.mark.parametrize("edit, room", [
     (lambda line: line, True),
     (lambda line: None if line == "stated fixed%20norm%20group%20entries" else line, False),
-    (_q_norm(grpu=0), False),
-    (_q_norm(grpu=0, grpn=2), True),
-    (_q_norm(grpn=1), False),
-], ids=["undeclared stated", "undeclared unstated", "unknown", "two entries", "one declared entry stated"])
-def test_a_fixed_norm_group_has_room_on_its_entries_or_its_stated_premise(edit, room):
-    """`Core/NormGroup.lean`: deep_transformer's q_norm runs over a fixed head dim of undeclared extent; its backward
-    is attained on the stated `fixed norm group entries`, or on two declared entries (an rms norm's), never on one, which
-    the premise does not override."""
+], ids=["undeclared stated", "undeclared unstated"])
+def test_a_fixed_norm_group_has_room_on_its_stated_premise(edit, room):
+    """`Core/NormGroup.lean`: deep_transformer's q_norm runs over a fixed head dim without a traced size, which the core
+    reads off its bound term (`Core/NormStatistic.lean`); its backward is attained on the stated `fixed norm group
+    entries` only. A sent group size is refused (the core decides it)."""
     assert (_q_norm_grad(edit)[0] != "unattained") == room
+    with pytest.raises(core.CoreError, match="a sent grpn field"):
+        _q_norm_grad(lambda line: line + " grpn=2" if line.startswith("op ") and " out=q_norm " in line else line)
+
+
+def _q_norm_grad_sized(size: int, edit=lambda line: line) -> tuple:
+    """`_q_norm_grad` with deep_transformer's head dim traced at ``size``."""
+    dim = Graph.dim
+
+    def sized(self, name, *args, **kwargs):
+        return dim(self, name, *args, **({"base_size": size} | kwargs if name == "head_dim" else kwargs))
+    with mock.patch.object(Graph, "dim", sized):
+        _, solves = certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)
+    emitted = plants._classes(solves)[0]
+    lines = [kept for line in emitted.text.split("\n") if (kept := edit(line)) is not None]
+    edited = certificate.rebound(emitted, lines)
+    return certificate.check([edited], certificate.TRUSTED)[0].step_blockers.get(("grad", "W_q"), ("certified",))
+
+
+@needs_core
+@pytest.mark.parametrize("size, edit, room", [
+    (2, lambda line: None if line == "stated fixed%20norm%20group%20entries" else line, True),
+    (1, lambda line: line, False),
+], ids=["two entries", "one entry stated"])
+def test_a_fixed_norm_group_has_room_on_two_traced_entries(size, edit, room):
+    """`Core/NormStatistic.lean` reads q_norm's entries off its bound term at the traced head size: two entries give an
+    rms statistic room without any premise, one never does, whatever is stated."""
+    assert (_q_norm_grad_sized(size, edit)[0] != "unattained") == room
 
 
 def _trainer(build, objective=CROSS_ENTROPY):

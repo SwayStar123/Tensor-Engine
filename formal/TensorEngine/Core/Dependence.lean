@@ -11,7 +11,7 @@ structure Node where
   param : Option String
   draw : Bool
   zero : Bool                 -- output exactly zero at init or parameter without a sigma variable
-  psum : Bool                 -- every summed coordinate has a parameter axis
+  psum : Bool                 -- its parameter pairs each summed coordinate (`Scalar.paramSums`)
   stream : Option String      -- the stream this op starts or updates
   odd : List (Option Nat) := []                  -- slots the output is odd in at init: an input, or its parameter
   carry : List (Nat × Option (Nat × Nat)) := []  -- output axis ← its parameter's slice (none) or input slot's axis

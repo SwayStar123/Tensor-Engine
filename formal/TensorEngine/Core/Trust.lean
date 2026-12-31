@@ -55,12 +55,8 @@ def opKeys : List Entry :=
    trusted "zero" (some "1") "1",
    -- a bounded copy sum: StepCoef.backRow / useRow refuse the edge, Attained.gradNode attains none
    trusted "csum" (some "1") "0", trusted "osum" (some "1") "0",
-   trusted "psum" (some "0") "0",                 -- Coherence.cltAt reads no CLT
-   trusted "mv" (some "?") "?",                   -- Selection.once: the injective selection premise stays stated
    trusted "ov" (some "-") "-",                   -- no declared carry: Overlap and ValueRows decide nothing
    trusted "ovf" (some "-") "-",                  -- Overlap.fixedInput: no dense input of fixed size
-   trusted "grpn" (some "_") "_",                 -- NormGroup.room: no fixed entries
-   trusted "grpu" (some "0") "0",                 -- NormGroup.room: nothing assumed
    trusted "ovs" (some "-") "-",                  -- the carries' sizes: no fixed average, pair volume or norm sizes
    -- what the loss zeroes beyond the term, read only where a gradient must be attained (GOp.attSends / attLive,
    -- AdamCompile's refusal): every gradient through the op zero, so nothing is attained through it
@@ -85,10 +81,12 @@ def opKeys : List Entry :=
    declared "peff" "_", declared "action_positions" "_", declared "backward_action_positions" "_",
    -- the graph's P_eff (`Graph.positions`): ONE unless the graph sets it, a modelling default, so always stated
    { declared "pgraph" "_" with quiet := fun _ => false },
-   -- decided by the core: GOp.decideSums / decideOdd / termCarries, Lookup.selects, the output, the stored law, the
-   -- reads past the inputs (CertData.withReads)
-   derived "reads", derived "sums", derived "odd", derived "carry", derived "blocks", derived "regroup",
-   derived "joint", derived "addends", derived "selects", derived "oname", derived "draw", derived "unk",
+   -- decided by the core: GOp.decideSums (`sums`, `psum`) / decideOdd / termCarries, off the bound term (`mv`:
+   -- Selection.once; `grpn`, `grpu`: NormStatistic), Lookup.selects, the output, the stored law, the reads past the
+   -- inputs (CertData.withReads)
+   derived "reads", derived "sums", derived "psum", derived "odd", derived "carry", derived "blocks",
+   derived "regroup", derived "joint", derived "mv", derived "addends", derived "selects", derived "oname",
+   derived "draw", derived "unk", derived "grpn", derived "grpu",
    derived "vd",                                  -- its term labels' sizes, each its dim's (CertData.withSizes)
    derived "mapped",                              -- some use's `vmap` (CertData.mappedParams)
    derived "weightRead",                          -- the bound step's (Optim.readsWeight)
