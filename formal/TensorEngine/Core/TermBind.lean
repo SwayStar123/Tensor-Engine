@@ -12,7 +12,7 @@
    it shares (`pm`; a data-free move, checked within its instruction's class, or leaf is the `vt` node it shares),
    and its input floors holding of the witnessed inputs; its key visibility is the core's (`Cert.decideVisibles`,
    reported per normalised row: `row`), not a wire claim. A mask (in `vt` or `prog`) is −∞ in this Float evaluation
-   only; `Num ℝ` and the proofs never see it.
+   only; `Num ℝ` and the proofs never see it. A fold is evaluated as its step (`evaluated`), as run.py executes it.
    This is a finite differential at one point (class 2): not a proof that the term is the kernel. Free witness data
    the core does not tie: the values of buffer and table leaves and of draws (a term reading one is bound relative to
    those values), and `prog`'s labelling. `pm` is the emitter's node correspondence, trusted as witness data: the core
@@ -295,6 +295,7 @@ def ofProgram (p : Scalar.Program) (count : Nat) (t : Valued) (pm : List (Option
       | some (.leaf _, .buffer) | some (.leaf _, .factor) => pure (.leaf ls, .buffer)
       | _ => throw "not evaluable: a leaf no shared vt node computes or supplies"
     | .draw => pure (.draw ls, .none)
+    | .fold => pure (.co ls "identity" [a], .none)     -- its step, as `evaluated` reads a `vt` fold
     | .co fn => pure (.co ls fn nd.args, .none)
     | .sharedMul => pure (.co ls "mul" nd.args, .none)
     | .ein => pure (.ein ls nd.args, .none)
@@ -364,10 +365,14 @@ def witnessed (g : GOp) (i : Nat) (ws : Array (Except String Witness)) : Except 
 /-- The `vt` context leaf of node `n`. -/
 def vtLeaf (w : Witness) (n : Nat) : Option (Array Float) := (w.vl.find? (·.1 == n)).map (·.2)
 
-/-- `t` with each mask a leaf the core gives −∞ (`Point.hidden`). -/
-def unmasked (t : Valued) : Valued :=
+/-- `t` as the Float evaluation reads it: each mask a leaf the core gives −∞ (`Point.hidden`), each fold its step
+    (`co identity`: run.py's value; its stream and repetition count are scaling data, not value). -/
+def evaluated (t : Valued) : Valued :=
   let hide := fun n => (t.nd n) matches .masked
-  { term := { t.term with nodes := t.term.nodes.map fun nd => if nd matches .masked then .leaf [] else nd },
+  { term := { t.term with nodes := t.term.nodes.map fun
+      | .masked => .leaf []
+      | .fold ls a _ => .co ls "identity" [a]
+      | nd => nd },
     vals := (Array.range t.term.nodes.size).map fun n => if hide n then .buffer else t.val n }
 
 /-- Per op with a valued term (`vt`): none where its witness binds it, else why not. The witnesses sit in a
@@ -378,7 +383,7 @@ def vtBinding (c : Cert) : List (Nat × Option String) :=
     | .error e => some e
     | .ok (t, w) => (extentFault t (w.ve.getD · 0)).orElse fun _ =>
       (factorFault g t (vtLeaf w)).orElse fun _ =>
-      mismatch (unmasked t) w ⟨w.ve, vtLeaf w, fun n => (t.nd n) matches .masked⟩)
+      mismatch (evaluated t) w ⟨w.ve, vtLeaf w, fun n => (t.nd n) matches .masked⟩)
 
 /-- Why the program's extents are not those of the `vt` nodes it shares (`pm`): the same labels' extents, or the same
     box where one holds a packed label. -/
