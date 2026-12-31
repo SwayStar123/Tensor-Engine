@@ -1604,13 +1604,13 @@ PLANTS = {
               fired=_step_names(("grad", "b_h1"), "b_h1 sends its parameter's gradient through a bounded copy sum"),
               silent=_step_certified(("grad", "b_h1")), core=True),
         # a grouped-query repeat's copies (its packed heads) read coherent (`cc`) cut its input's gradient; a stack's
-        # weight its block does not own sums its layers' gradients
+        # weight its block does not own sums its layers' gradients (its forward reads split too: the first refusal)
         Plant(lambda: _repeat(True), lambda: _repeat(False),
               fired=_steps_name("k_rep sends its inputs' gradients through a bounded copy sum"),
               silent=lambda r: not _steps_name("k_rep sends its inputs' gradients")(r), core=True),
         Plant(lambda: _shared("W_a"), lambda: _shared("W_a;W_b"),
-              fired=_steps_name("W_b sends its parameter's gradient through a bounded copy sum"),
-              silent=lambda r: not _steps_name("W_b sends its parameter's gradient")(r), core=True),
+              fired=_steps_name("W_b's forward reads are split"),
+              silent=lambda r: not _steps_name("W_b's forward reads are split")(r), core=True),
         # the recipe's calls read every operand the core derives: attend's scores past its inputs
         Plant(lambda: _attend_reads(True), lambda: _attend_reads(False), fired=_reads_unbound,
               silent=lambda r: not _reads_unbound(r), core=True),
