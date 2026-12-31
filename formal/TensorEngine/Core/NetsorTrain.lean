@@ -36,7 +36,7 @@ def Prog.firstUse (p : Prog) (k : Nat) : Bool := match p.instrs[k]? with
     matrix's only use in its orientation. The certificate's `plain` transform is momentum- and decay-free SGD (a trusted
     premise: the certificate carries no optimizer identity). -/
 def trainCheck (c : Cert) (p : Prog) : Except Refusal Unit := do
-  if !p.plain then throw "a norm's limit class is not yet decided"
+  if !p.plain then throw p.plainFault
   if let some k := (List.range p.instrs.length).find? (!p.firstUse ·) then throw s!"instruction {k}: shares its matrix"
   let some ro := p.params[p.scale]? | throw "no readout parameter"
   let own := fun q => p.mats.contains q || p.vecs.contains q || q == ro || p.rbias == some q
