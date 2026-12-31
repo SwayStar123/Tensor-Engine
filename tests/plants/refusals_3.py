@@ -542,7 +542,7 @@ def _traced_keymask(on_features: bool, count=2):
 
 
 def _kept(other: bool):
-    """`surface._kept` of a traced keymask, kept as its scores or (``other``) as its own output."""
+    """`surface._kept` of a traced keymask, kept as its scores or (``other``) as its output, which no leaf reads."""
     from tensor_engine.defn import surface
     primitive, op, node, value = calls(surface, "_kept", lambda: _traced_keymask(False))[0][0]
     return surface._kept(primitive, op, node, replace(value, tensor=op.output) if other else value)

@@ -15,33 +15,22 @@ ROLES = {term.BATCH: "batch", term.POSITION: "pos", term.KEY: "pos", term.ENTRIE
 
 @dataclass(frozen=True)
 class Surface:
-    """``function``: the torch function's dotted path. Its arguments named in ``tensors`` are the op's inputs (one
-    defaulting to None optional); ``param``: (argument, builder argument) of the parameter it reads directly; ``dims``:
-    (builder argument, axis) of a dim read off that parameter's shape; ``axes``: (builder argument, tensor, axis) of a
-    dim read off a traced tensor's feature axis; ``fixed``: builder arguments the call fixes;
-    ``leading``: the roles the function hard-codes on its tensors' first axes (a term reading the recorded layout
-    does not); ``numeric``: arguments read through their law over the builds (`_Builder.numeric`); ``held``: arguments
-    the op holds at their default (a call changing one is refused); ``sizes``: int arguments read as the dim of their
-    values over the builds (`_Builder.dim`), None where absent; ``counts``: int arguments kept where constant over the
-    builds, else read as ``sizes`` are; ``pairs``: the pairwise tensor whose visible pair counts,
-    else its traced (query, key) extents, are the builder's ``keys`` and ``queries``; ``trailing``: the roles the function
-    hard-codes on its tensors' last axes; ``keeps``: the tensor whose traced axes the output keeps (an op entrywise over
-    its layout: the term reads each tensor in its storage order);
-    every other argument is passed to the builder by its name, one value in every build."""
-    function: str
-    tensors: tuple[str, ...] = ()
-    param: tuple[str, str] | None = None
-    dims: tuple[tuple[str, int], ...] = ()
-    axes: tuple[tuple[str, str, int], ...] = ()
-    fixed: tuple[tuple[str, Any], ...] = ()
-    leading: tuple[str, ...] = ()
-    numeric: tuple[str, ...] = ()
-    held: tuple[str, ...] = ()
-    sizes: tuple[str, ...] = ()
-    counts: tuple[str, ...] = ()
-    pairs: str | None = None
-    trailing: tuple[str, ...] = ()
-    keeps: str | None = None
+    """A torch function bound to its kind's builder; every argument not named below is passed by its name, one value
+    in every build."""
+    function: str                                   # its dotted path
+    tensors: tuple[str, ...] = ()                   # the op's inputs (one defaulting to None optional)
+    param: tuple[str, str] | None = None            # (argument, builder argument) of the parameter it reads directly
+    dims: tuple[tuple[str, int], ...] = ()          # (builder argument, axis) of a dim off that parameter's shape
+    axes: tuple[tuple[str, str, int], ...] = ()     # (builder argument, tensor, axis) of a dim off a feature axis
+    fixed: tuple[tuple[str, Any], ...] = ()         # builder arguments the call fixes
+    leading: tuple[str, ...] = ()                   # roles the function hard-codes on its tensors' first axes
+    trailing: tuple[str, ...] = ()                  # ... and on their last axes
+    numeric: tuple[str, ...] = ()                   # read through their law over the builds (`_Builder.numeric`)
+    held: tuple[str, ...] = ()                      # held at their default: a call changing one is refused
+    sizes: tuple[str, ...] = ()                     # ints read as the dim of their values over the builds
+    counts: tuple[str, ...] = ()                    # ints kept where constant over the builds, else as `sizes`
+    pairs: str | None = None                        # pairwise tensor whose pair counts are the builder's keys, queries
+    keeps: str | None = None                        # tensor whose traced axes the output keeps (read in storage order)
 
     def resolve(self):
         return resolve(self.function)
