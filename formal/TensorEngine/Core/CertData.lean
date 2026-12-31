@@ -1399,6 +1399,13 @@ def line (r : Trust.Reading) (c : Cert) (l : String) : Except String Cert := do
     pure { c with graph := c.graph ++ [l], dims := c.dims ++ [(d, m)] }
   | ts => throw s!"bad certificate line {ts.take 3}"
 
+/-- Its ops with the core's split reads (`Split.decide`) and copy cuts (`GOp.decideCopies`). -/
+def Cert.withCuts (c : Cert) : Cert :=
+  let a := (Protocol.assumptions c.assume).toOption
+  let split := Split.decide (c.ops.map (·.node c)) c.streams (DepthTie.decide (c.ops.map (·.node c)) c.streams)
+    fun out => a.all (initCoherent { kind := "", outputName := out })
+  { c with ops := List.zipWith (fun g s => { g.decideCopies c.streams a with split := s }) c.ops split }
+
 /-- The certificate's lines, read as `r` reads them (`Trust.Reading`; the other requests read the wire as sent). -/
 def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
   let empty : Cert := { graph := [], ops := [], vars := #[], axis := "",
@@ -1406,18 +1413,13 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
                         calls := #[], whys := [], assume := [], stated := [], decided := [], decidedOps := [] }
   let c ← (text.splitOn "\n").foldlM (line r) empty
   let c := { c with ops := decideLives (decideZeros (withReads (withSizes c.dims c.ops))) }
-  let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
+  let c := Cert.withCuts { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   if let some why := c.varFault then throw why
   let targets := c.lp.steps.map (·.target)
   if let some (k, _) := c.proofs.find? (·.1 ≥ c.lp.steps.length) then throw s!"a proof of no step {k}"
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.size) then throw s!"no variable {t}"
   if let some e := (c.ubs.flatMap (·.1)).find? (·.1 ≥ c.vars.size) then throw s!"no variable {e.1}"
-  -- the core's split reads and copy cuts (`Split.decide`, `GOp.decideCopies`)
-  let a := (Protocol.assumptions c.assume).toOption
-  let split := Split.decide (c.ops.map (·.node c)) c.streams (DepthTie.decide (c.ops.map (·.node c)) c.streams)
-    fun out => a.all (initCoherent { kind := "", outputName := out })
-  let c : Cert := { c with ops := List.zipWith (fun g s => { g.decideCopies c.streams a with split := s }) c.ops split }
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
   let made := Overlap.members (c.ops.map (·.out))
