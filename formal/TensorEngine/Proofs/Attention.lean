@@ -245,6 +245,14 @@ theorem attend_backward_probs_identity_holds : attend_backward_probs_identity :=
   exact Gram.mean_noise_moment (fun c => g q c) (fun c => μ k c) (fun c ω => ξ k c ω) s
     hξ horth hmean hvar
 
+theorem attend_backward_probs_noise_identity_holds : attend_backward_probs_noise_identity := by
+  intro Ω _ _ Tq Tk d g μ ξ q k hξ horth hmean
+  have e : ∀ ω, Ops.attendBackP g (fun k' c => μ k' c + ξ k' c ω) q k
+      = ∑ c, g q c * (μ k c + ξ k c ω) := fun ω => by simp
+  simp_rw [e]
+  rw [Gram.expand_mean_noise (fun c => g q c) (fun c => μ k c) (fun c ω => ξ k c ω) hξ horth hmean]
+  exact le_add_of_nonneg_left (sq_nonneg _)
+
 /-! ### The round-1 (independent) statements, as corollaries of the uncorrelated ones -/
 
 theorem contract_backward_keys_independent {Ω : Type*} [MeasureSpace Ω]

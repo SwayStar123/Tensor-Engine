@@ -1038,8 +1038,9 @@ def why : List String → Except String Why
 def names (s : String) : Except String (List String) :=
   if s == "-" then pure [] else (s.splitOn ";").mapM Protocol.pctDecode
 
-/-- Compare the monomial slots of `Protocol.opInfo` and `Protocol.assumptions` modulo projection onto an axis.
-    Names, flags, exact-rank markers and the structure of lists must still match. -/
+/-- Compare the monomial slots of `Protocol.opInfo` and `Protocol.assumptions` modulo projection onto an axis (a
+    term label's size, `vd`, also where one ray has none). Names, flags, exact-rank markers and the structure of lists
+    must still match. -/
 def sameField (k v w : String) : Bool :=
   let mono := fun (x y : String) => x == y ||
     ((Protocol.parseMono x).toOption.isSome && (Protocol.parseMono y).toOption.isSome)
@@ -1061,7 +1062,8 @@ def sameField (k v w : String) : Bool :=
     | _, _ => false
   v == w || match k with
     | "pr" | "ao" | "bm" | "ur" | "ic" => parts "|" entry v w
-    | "insizes" | "infeat" | "vd" => parts ";" mono v w
+    | "insizes" | "infeat" => parts ";" mono v w
+    | "vd" => parts ";" (fun x y => x == "_" || y == "_" || mono x y) v w   -- `_`: a size not derived on this ray
     | "pin" | "pout" | "over" | "outsize" | "positions" | "action_positions" | "backward_action_positions"
     | "keys" | "queries" | "depth" | "size" | "top" | "rows" | "block" | "stack_depth" | "read_share"
     | "mean_collision" | "hidden_diagonal" | "targets" | "kernel" | "group" | "support" | "support_over"

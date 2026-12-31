@@ -8,8 +8,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Attention.lean`; 
 from __future__ import annotations
 
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW,
-                           CONTRACT_GRADIENT_INDEPENDENCE, SPREAD_ATTENTION_BEYOND_SAMPLE, VALUE_INDEPENDENCE,
-                           VALUES_GRADIENT_INDEPENDENCE)
+                           CONTRACT_GRADIENT_INDEPENDENCE, SPREAD_ATTENTION_BEYOND_SAMPLE,
+                           UNCORRELATED_SUMMED_COORDINATES, VALUE_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)
 from .core import Bounds, Claim, F, PROBABILITY, claim_exports
 
 AREA = "Attention"
@@ -550,9 +550,29 @@ ATTEND_BACKWARD_PROBS = Claim(
     rests=(COEFFICIENT_GRADIENT_INDEPENDENCE,),
 )
 
+ATTEND_BACKWARD_PROBS_NOISE = Claim(
+    name="attend_backward_probs_noise",
+    bounds=Bounds.LOWER,
+    used_by="positivity.ATTAINS (attend backward to the weights: its noise term, attained)",
+    statement=("`attend_backward_probs`' noise term from below: for values v_kc = mu_c + xi_c (row k) whose noise is "
+               "mean zero and pairwise uncorrelated over the summed dims c (`uncorrelated summed coordinates`) and a "
+               "fixed g, E[dp_qk^2] >= sum_c g_qc^2 E[xi_c^2], a nonnegative summand of the exact identity. "
+               "Exponent reading: `attend_backward_probs`' second term."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (Tq Tk d : ℕ) (g : Fin Tq → Fin d → ℝ) (μ : Fin Tk → Fin d → ℝ)
+  (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (k : Fin Tk),
+  ∀ (hr_memlp_two : ∀ c, MemLp (ξ k c) 2 volume)
+    (hp_uncorrelated_summed_coordinates : ∀ c c', c ≠ c' → ∫ ω, ξ k c ω * ξ k c' ω = 0)
+    (hp_uncorrelated_summed_coordinates : ∀ c, ∫ ω, ξ k c ω = 0),
+  ∑ c, g q c ^ 2 * ∫ ω, (ξ k c ω) ^ 2 ≤ ∫ ω, (Ops.attendBackP g (fun k' c => μ k' c + ξ k' c ω) q k) ^ 2
+""",
+    conditional_on=(UNCORRELATED_SUMMED_COORDINATES.name,),
+)
+
 CLAIMS = (ROPE_ROTATION, ATTEND_MEAN_PLUS_NOISE, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
           CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, SOFTMAX_UNIFORM_INIT, SOFTMAX_DERIVATIVE,
-          ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS)
+          ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_PROBS_NOISE)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check: the backward maps
 # are the adjoints of the forward ops' derivatives (and the softmax map its Jacobian-vector product)

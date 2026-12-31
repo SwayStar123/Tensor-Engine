@@ -38,9 +38,10 @@ def premises (s : Solved) : List String :=
   (List.range s.cert.lp.steps.length).flatMap fun k => (s.stepRead rs solve (s.gain rs solve) k).2.1
 
 /-- A stated premise's meaning on the compiled network (trusted). `Gaussian init draws` (`assumptions.py`): the draws
-    are `matsLaw`'s by construction, so it means nonzero base constants. Every other premise is `True`: in scope it is
-    an obligation the proof discharges, not an assumption; a premise with content beyond the compiled run gets its
-    meaning here, as a hypothesis. -/
+    are `matsLaw`'s by construction, so it means nonzero base constants; its loss clause (the certificate's declared
+    law) is `end_to_end`'s `μ.Proved c` hypothesis. Every other premise is `True`: in scope it is an obligation the
+    proof discharges, not an assumption; a premise with content beyond the compiled run gets its meaning here, as a
+    hypothesis. -/
 def Premise.holds (s : String) (p : Prog) (μ : Model) : Prop :=
   s = "Gaussian init draws" → ∀ q < p.params.length, μ.κ q ≠ 0
 

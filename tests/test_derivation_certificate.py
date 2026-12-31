@@ -917,6 +917,18 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     assert report.limit["forward"] == ((), None, "b_out: a drawn readout bias")
 
 
+@needs_core
+def test_the_term_compiler_refuses_positions_growing_along_the_ray():
+    """`mlp_with_positions` under Adam on its ray moving positions and width: each example's positions grow, so its
+    position labels' sizes (`vd`) move along the axis and the term compiler refuses the op (`Valued.oneExample`), not
+    compiled as the one-position network."""
+    _, es = certificate.emit(lambda: derive_for(M.mlp_with_positions(), ADAM))
+    e, = (e for e in es if "\naxis ray " in "\n" + e.text)
+    report, = certificate.check([e])
+    why = "W_in: a batch or position label growing along the axis, or a sum over one"
+    assert report.limit["forward"] == ((), None, why)
+
+
 def _norm_net(after_norm=None, kind="rms", gain=True):
     g = Graph()
     n = g.dim("hidden", width=1)

@@ -75,12 +75,13 @@ def product? (t : Term.Valued) : Option (Product t) := do
     | _ => none
   else none
 
+/-- Label roles: a batch, position or key label of constant size (`vd`) is a unit, one growing is none. -/
 private def axes (c : Cert) (g : GOp) (t : Term.Valued) : Nat → Option Netsor.Ax :=
   let sizes := (Netsor.labelSizes g).toArray
   fun j =>
     let l := Term.labelOf t.term j
     match l.sort with
-    | .batch | .position | .key => some .unit
+    | .batch | .position | .key => if (sizes.getD j none).any (Netsor.still c) then some .unit else none
     | .feature => do
       guard (0 < l.base)
       match sizes.getD j none, l.extent with
@@ -210,6 +211,7 @@ private def classify (hasFactor : Bool) (literalFloor : Option Rat) (t : Term.Va
   let mut cs := #[]
   for j in [:t.term.nodes.size] do cs := cs.push (inferNode literalFloor t ax cs j)
   unless panel t (t.labelsOf t.term.root) do throw "not a batch-position panel"
+  unless Netsor.units ax ((t.labelsOf t.term.root).take 2) do throw "a batch or position growing along the axis"
   -- Only a projection consumes a factor in the closed panel grammar.
   -- In particular a gain has no factor slot; heads check their own DAG.
   if hasFactor != (cs[t.term.root]? matches some .projection) then

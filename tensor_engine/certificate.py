@@ -36,7 +36,7 @@ from .defn import normalise, reads, term
 from .defn.memo import term_for
 from .defn.scalar import guarded, machine_epsilon
 from .defn.structure import op_position_moves
-from .exponents import Mono, Var, is_envelope
+from .exponents import Mono, Var, is_envelope, is_mono
 from .graph import Op, StorageOrder
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import cross_entropy_classes, seed as objective_seed
@@ -179,7 +179,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
             "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
-            **valued_fields(op, enc),
+            **valued_fields(graph, op, enc),
             "grp": group(op), **normalise.room_fields(op, graph), "mv": _moves(op), **overlap.fields(op, enc)}
 
 
@@ -191,23 +191,53 @@ def stream_lines(graph) -> list[str]:
 
 
 def _valued(op: Op) -> tuple | None:
-    """``op``'s valued term's wire and labels (`reads.valued`); none without a term or for one with storage labels,
-    which the wire has no sort for."""
+    """``op``'s valued term's wire and labels (`reads.valued`) and its output's labels; none without a term or for one
+    with storage labels, which the wire has no sort for."""
     defn = term_for(primitives.of(op), op)
     if defn is None or any(lab.sort == term.STORAGE for t in term.walk(defn.out) for lab in t.labels):
         return None
-    return reads.valued(op, defn)
+    return *reads.valued(op, defn), defn.out.labels
 
 
-def valued_fields(op: Op, enc: Along | None) -> dict[str, str]:
+def _label_size(graph, op: Op, lab: term.Label, out: tuple, enc: Along) -> Mono | None:
+    """A term label's size: a dim's; a batch label the graph's batch; a key or position label its count, else a key
+    label its op's key count (`keys`, the graph's `Graph.counts.seq` where the op names none), an output position label
+    its output's per-example position count (`index_maps.extents`); none where not derived. A sequence's count is
+    `Graph.counts.seq` where P_eff (`Graph.positions`, at most the count) grows no faster along ``enc``'s ray: else it
+    is not derived."""
+    if lab.dim is not None:
+        return lab.dim.size
+    if lab.sort == term.BATCH:
+        return graph.batch
+    if lab.sort not in (term.POSITION, term.KEY):
+        return None
+    if lab.count is not None:
+        return lab.count
+    if lab.sort == term.KEY:
+        keys = op.attrs.get("keys", graph.counts.seq)
+        return keys if is_mono(keys) else None
+    if lab not in out:
+        return None
+    from .counts import absolute
+    from .index_maps import extents
+    found = extents(graph)[op.output]
+    if found.sequence:
+        bounded = graph.positions.at(enc.weights) <= graph.counts.seq.at(enc.weights)
+        return graph.counts.seq if bounded else None
+    count = absolute(found.count)
+    return count.scale if count is not None and count.source is None else None
+
+
+def valued_fields(graph, op: Op, enc: Along | None) -> dict[str, str]:
     """``op``'s valued term (`vt`: `reads.valued`'s wire, the term `Core/NetsorTermCompile.lean` compiles and
     `Core/SliceParity.lean` reads its slice carries from, trusted like `law`) and, given ``enc``, its labels' sizes in
-    wire order (`vd`, `_`: no dim)."""
+    wire order (`vd`: `_label_size`, `_`: none), which the compilers read to keep a batch or position label one example
+    or position only where it does not grow along the ray."""
     valued = _valued(op)
     fields = {"vt": "-" if valued is None else token(valued[0])}
     if enc is not None:
         fields["vd"] = "-" if valued is None else ";".join(
-            "_" if lab.dim is None else mono(lab.dim.size, enc) for lab in valued[1])
+            "_" if (size := _label_size(graph, op, lab, valued[2], enc)) is None else mono(size, enc) for lab in valued[1])
     return fields
 
 

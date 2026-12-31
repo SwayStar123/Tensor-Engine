@@ -89,7 +89,7 @@ def readings : List Reading := [
   ⟨"add", "forward", "add_forward", "", 0, { factors := [(.input (.pos 0), 1)] }, .lower "add_forward", [], []⟩,
   ⟨"add", "forward", "add_forward", "", 1, { factors := [(.input (.pos 1), 1)] }, .lower "add_forward", [], []⟩,
   ⟨"attend", "backward", "attend_backward_probs", "", 0, { slot := some (.pos 0), factors := [(.grad, 1), (.input (.pos 1), 1)] }, .lower "attend_backward_probs", [], ["coefficient-gradient independence"]⟩,
-  ⟨"attend", "backward", "attend_backward_probs", "", 1, { slot := some (.pos 0), factors := [(.grad, 1), (.input (.pos 1), 1)] }, .lower "attend_backward_probs", [], []⟩,
+  ⟨"attend", "backward", "attend_backward_probs", "", 1, { slot := some (.pos 0), factors := [(.grad, 1), (.input (.pos 1), 1)] }, .lower "attend_backward_probs_noise", [], ["uncorrelated summed coordinates"]⟩,
   ⟨"attend", "backward", "attend_backward_values", "", 0, { slot := some (.pos 1), factors := [(.grad, 1), (.input (.pos 0), 1)] }, .lower "attend_backward_values", [], ["values-gradient independence"]⟩,
   ⟨"attend", "backward", "attend_backward_values", "", 1, { slot := some (.pos 1), factors := [(.grad, 1), (.input (.pos 0), 1)] }, .lower "attend_backward_values", [], []⟩,
   ⟨"attend", "backward", "equicorrelated_sum", "", 0, { slot := some (.pos 0), factors := [(.grad, 1), (.input (.pos 1), 1)] }, .lower "equicorrelated_sum", [], ["coefficient-gradient independence"]⟩,
