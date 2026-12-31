@@ -57,8 +57,8 @@ if TYPE_CHECKING:
 
 UNAVAILABLE = "uncertified (core unavailable)"
 PASSES = ("forward", "backward", "gradient")    # the master theorem routes: init rows per pass, init gradients
-BOUND = ("op ", "dim ", "stream ", "var ", "axis ", "assume ", "xf ", "sx ", "xw ", "sstated ", "pin ", "point ", "given ",
-         "stated ", "decided ", "wit ")
+BOUND = ("op ", "dim ", "stream ", "var ", "axis ", "assume ", "xf ", "sx ", "xw ", "sstated ", "pin ", "point ",
+         "given ", "stated ", "decided ", "wit ")
 STEP_KINDS = ("grad", "lr", "eps", "wd")     # the step coefficients a certificate states (`coef` lines, `Core/StepCoef.lean`)
 DECIDED = frozenset({"decided"})      # a what-if accepting every decision of the engine's Python
 TRUSTED = frozenset({"trusted"})      # a what-if accepting every Python analysis the core reads (`Core/Trust.lean`)
