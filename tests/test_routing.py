@@ -2372,12 +2372,12 @@ SOFTPLUS_GRADIENT = ("act", "backward", "act_softplus_backward", 0, "sqrt_softpl
 
 @pytest.mark.parametrize("opt", [MUON, HYPERP], ids=lambda o: o.name)
 def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
-    """Under scale-invariant updates the router's per-axis product reads its scores degenerately where width and the
-    experts grow together. At the sampled rule its change reaches Theta(1) only as a bound, as a fresh evaluation there
-    finds: unknown, not degenerate (its change rests on upper_only rows; one: the router's gradient passes
-    sqrt_softplus's backward, so its update is no attained alternative)."""
+    """Under scale-invariant updates the router's per-axis product (lr and init) reads its scores degenerately where
+    width and the experts grow together. At the sampled rule its change reaches Theta(1) only as a bound, as a fresh
+    evaluation there finds: unknown, not degenerate (its change rests on upper_only rows; one: the router's gradient
+    passes sqrt_softplus's backward, so its update is no attained alternative)."""
     d, _ = _moe_derived("sqrt_softplus", opt)
-    sampled = d.params["W_router"].mu
+    sampled, init = d.params["W_router"].mu, d.scales["W_router"].sigma
     assert "mu[W_router]" in d.coupled
     router_read = next(read for read in d.reads if read.tensor == "W_router")
     fresh = evaluate(d.graph, d.scales, d.assumptions, d.factors)
@@ -2385,8 +2385,9 @@ def test_the_routers_sampled_rule_avoids_the_products_joint_ray_degeneracy(opt):
     assert (router_read.forward is not None, router_read.change is not None) == (True, False)
     assert d.regimes()[router_read] == "unknown"
     assert {read.tensor: v for read, v in fresh.regimes().items() if not read.ratio}["W_router"] == "unknown"
-    product = Mono.from_dict({axis: sampled.get(axis) for axis in sampled.axes})
-    scales = {name: replace(s, mu=product, grown=product) if name == "W_router" else s for name, s in d.scales.items()}
+    product, init_product = (Mono.from_dict({axis: rule.get(axis) for axis in rule.axes}) for rule in (sampled, init))
+    scales = {name: replace(s, sigma=init_product, mu=product, grown=product) if name == "W_router" else s
+              for name, s in d.scales.items()}
     evaluated = evaluate(d.graph, scales, d.assumptions, d.factors)
     product_reads = {read.tensor: verdict for read, verdict in evaluated.regimes().items() if not read.ratio}
     assert product_reads["W_router"] == {"experts": Fraction(1, 2), "width": Fraction(1, 2)}
