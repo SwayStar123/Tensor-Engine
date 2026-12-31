@@ -3609,6 +3609,6 @@ def test_the_strict_reading_attains_nothing_through_pythons_zeros():
     _, (e,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM), ADAM)
     lines = e.text.split("\n")
     wire, strict = _lives(lines), _lives(lines, strict=True)
-    termed = [line.split(" out=")[1].split(" ")[0] for line in lines if line.startswith("op ") and " prog=-" not in line]
-    assert termed and all(strict[t][3] == "0" and set(strict[t][2].split(";")) <= {"0", "-"} for t in termed)
-    assert any(wire[t][3] == "1" for t in termed)
+    for out in ("W_h1", "b_h1"):        # terms their witnesses bind, read as sent in both
+        assert wire[out][:2] == strict[out][:2] and wire[out][3] == "1" and strict[out][3] == "0"
+        assert set(strict[out][2].split(";")) == {"0"}
