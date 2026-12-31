@@ -38,8 +38,7 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from . import softmax
 from ..index_maps import IndexMap, Map
-from .base import MASKED, Primitive, Sums, Dependence, PairCounts
-                   UnsupportedFirstStepError, gradient_formed, visible_counts,
+from .base import (MASKED, PairCounts, Primitive, Sums, UnsupportedFirstStepError, gradient_formed, visible_counts,
                    weight_gradient, use_positions)
 from .softmax import MASKS, Mask, RowLaw, row_visibility, softmax_pairs, softmax_sums
 from .attend import mean_cosine
