@@ -1,7 +1,7 @@
 /- Sums over copies in an op's gradients (`claims.BROADCAST_BACKWARD_SUM`). An operand's gradient sums the output
    entries that read the same entries of it with no other factor telling them apart: along each output feature label
    its term copies it along (`copied`: a label a node has that an operand depending on it lacks, unless, in a product,
-   another operand supplies it, a weighted contraction; every label of a node read other than one to one); there are
+   another factor carries it, a weighted contraction; every label of a node read other than one to one); there are
    as many as the product of those labels' sizes (`Proofs/Core/Copies.lean`). Over a growing count, or read
    coherent, such a sum is a bound, not a reading (`solve.copy_cut_sites`); so is one the term does not show, of a
    grouped parameter's members, or of a parameter shared by a stream's layers. Trusted: the term's labelling (`vt`).
@@ -33,8 +33,8 @@ def copied (t : Term) (src : Nat → Node → Bool) : Array (Bool × List Nat) :
     let fresh := fun a (made : List Nat) => n.labels.filter fun l => !(labels a).contains l && !made.contains l
     st.push <| if src k n then (true, []) else if !n.refs.any fun a => (get a).1 then (false, []) else match n with
       | .ein .. | .co .. | .red .. | .stop .. =>
-        let supplied := if product n then (n.operands.filter fun b => !(get b).1).flatMap labels else []
-        (true, (n.operands.filter fun a => (get a).1).flatMap fun a => (get a).2 ++ fresh a supplied)
+        let others := fun i => if product n then (n.operands.eraseIdx i).flatMap labels else []
+        (true, n.operands.zipIdx.flatMap fun (a, i) => if (get a).1 then (get a).2 ++ fresh a (others i) else [])
       | .move ls es => if !oneToOne es then (true, ls) else
         (true, (es.filter fun (a, _, _) => (get a).1).flatMap fun (a, _, x) => (get a).2 ++ fresh a (match x with
           | .radix ins outs => if ins.all (labels a).contains then outs else []
