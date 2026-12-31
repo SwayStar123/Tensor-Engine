@@ -769,21 +769,26 @@ private def check (text param : String) (supported want : Bool) (otherDY : Rat :
   let verdict := fun result => coefVerdict c (List.range c.vars.size)
     (fun _ => .other "unsettled") none (some (-1)) result cache
   let fault := fun result => (verdict result).any (·.family == "credit mul_backward")
+  -- drop the sample's other tight rows whose claims are proved from above only (here `rms_norm_backward`)
+  let own := fun (d : Derived) => {d with lower := d.lower.filter fun (name, out) =>
+    name == id || (creditFault c .lower [out] (d.premises.map (·.premise)) name).isNone}
   let .ok start := otherGrad c o.get param | return false
   let .ok train := gradOf c r.rs r.ss r.w param | return false
-  if otherDY == -1 && fault (.ok (train.least start)) == want then return false
+  if otherDY == -1 && (verdict (.ok (own (train.least start)))).isNone != want then return false
   return ["grad","eps"].all fun kind =>
     let result := derive c r.rs r.ss r.w o kind param
     match result with
     | .error _ => false
     | .ok d =>
-      d.value == -1 && d.rows.contains (id,"z") &&
+      d.value == -1 && d.rows.contains (id,"z") && d.lower.contains (id,"z") &&
       (creditFault c .upper ["z"] (d.premises.map (·.premise)) id).isSome &&
+      (creditFault c .lower ["z"] (d.premises.map (·.premise)) id).isSome &&
       if !want then fault result else
-        !fault result &&
-        fault (.ok {d with rows := [(id,"a")], lower := []}) &&
-        fault (.ok {d with claims := id :: d.claims, lower := []}) &&
-        (verdict (.ok {d with rows := [("unknown","z")]})).isSome
+        (verdict (.ok (own d))).isNone &&
+        fault (.ok {own d with rows := [(id,"a")]}) &&
+        fault (.ok {own d with rows := [], lower := [(id,"a")]}) &&
+        fault (.ok {own d with claims := id :: d.claims}) &&
+        (verdict (.ok {own d with rows := [("unknown","z")]})).isSome
 
 #guard check sample "V" true true
 #guard check sample "U" true true

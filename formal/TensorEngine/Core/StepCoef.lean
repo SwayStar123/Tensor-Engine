@@ -10,17 +10,19 @@
    gradient (`size_eps`) at the smaller of its gradients at both gradient scales, the second replayed with `gs`
    flipped (the other lines, the trained evaluation's, trusted to hold there).
 
-   A coefficient is certified where its rows give the stated value, every reading is attained with its premises stated,
-   every listed LP variable is settled (an exact minimum is cleared first: `Cert.offMinima`; a lookup-led sum's `F`
-   is re-checked against its replayed scale instead: `ledFault`), its step claims are
-   credited exact, its backward rows' from above and its tight ones' witness claims (`Witness.lowerBy`) from below, a tie resting on its
-   noncancellation premise (`coefVerdict`; `Proofs/Core/StepCoef.lean` proves the verdict's gate (`gradRows_fans`) and
-   that the lines do not depend on the minima's coordinates; `Proofs/Core/MaxPlusOrder.lean` that sizes realizing the
-   rows within their credited bounds, attained and passing where tight, have the swept orders (`sweep_order`,
-   `upTo_fan`, `atLeast_step`); not `rowRun`'s checks, nor that a credited claim's bound holds of its row's size). Trusted beside the checker's (`Core/Cert.lean`): the rows
-   are the generated rules' (the engine's refinements of them are not rebuilt: where one moves a value the coefficient
-   is uncertified), the `sx` readings' damping and flags are the transforms' (`readingOf` checks the entry against
-   `xf`), the seeds the objectives'. `Rules/Step.lean` is a hand-written second source of the optimizer's step rules.
+   A coefficient is certified (`coefVerdict`) where its rows give the stated value, every reading is attained with its
+   premises stated, every listed LP variable is settled (an exact minimum is cleared first: `Cert.offMinima`; a
+   lookup-led sum's `F` is re-checked against its replayed scale: `ledFault`), its step claims are credited exact, its
+   backward rows' from above, its tight rows' witness claims (`BackRow.lowerBy`) from below, and a tie rests on its
+   noncancellation premise.
+
+   Proved: the gate (`gradRows_fans`) and that the lines do not depend on the minima's coordinates
+   (`Proofs/Core/StepCoef.lean`); that sizes realizing the rows within their credited bounds, attained and passing
+   where tight, have the swept orders (`sweep_order`, `upTo_fan`, `atLeast_step`, `Proofs/Core/MaxPlusOrder.lean`).
+   Not proved: `rowRun`'s checks, and that a credited claim's bound holds of its row's size. Trusted beside the
+   checker's (`Core/Cert.lean`): the rows are the generated rules' (the engine's refinements of them are not rebuilt:
+   where one moves a value the coefficient is uncertified), the `sx` readings' damping and flags are the transforms'
+   (`readingOf` checks the entry against `xf`), the seeds the objectives'. `Rules/Step.lean` is a hand-written second source of the optimizer's step rules.
    Lean core only. -/
 import TensorEngine.Core.AdamCredit
 import TensorEngine.Core.Cert
@@ -102,8 +104,9 @@ def rowRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direction :
     | throw (Rejection.mk "unattained" s!"a {direction} reading of {g.out} is not shown attained")
   let sources := (ps.premises.map fun premise => ({ premise } : Source)) ++
     rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)
-  -- the witnesses' claims, reread as the terms' claims are (`Spectral.reading`, `tokenReading`)
-  let lowerBy := Spectral.tokenReading c j pass (Spectral.reading c j pass ps.lowerBy)
+  -- the witnesses' claims and those the table lists no row of, reread as the terms' claims are (`Spectral.reading`)
+  let unlisted := claims.filter fun claim => (claimRows g direction claim).isEmpty
+  let lowerBy := Spectral.tokenReading c j pass (Spectral.reading c j pass (ps.lowerBy ++ unlisted).eraseDups)
   pure (ts, read, sources.eraseDups.map fun s => { s with site := some (j, pass) }, lowerBy)
 
 /-- Op `j`'s rule environment at `x*`: its inputs at their forward scales, its parameter and factor at their variables'
@@ -306,13 +309,14 @@ def BackRow.top (r : BackRow) : Option Rat := r.gains.foldl (fun m q => MaxPlus.
 def BackRow.sends (r : BackRow) (v : Option Rat) : Option Rat := v.bind fun b => r.top.map (b + ·)
 
 /-- A gradient of value `a` summing `parts` (each a row and its source's value) and seed `seed`: the rows sending it `a`
-    (tight), and whether a tight part is the only one at `a`, so strictly above the rest (`passes_dominant`). -/
+    (tight), and whether one row or seed only is at `a`, so strictly above the rest (`passes_dominant`). Rows, not
+    terms: a row's witnesses attain its terms in the op's whole output, so its own terms cannot cancel. -/
 def tight (parts : List (BackRow × Option Rat)) (seed : Option Rat) (a : Rat) : List BackRow × Bool :=
   let rows := (parts.filter fun (r, v) => r.sends v == some a).map (·.1)
   (rows, rows.length + (if seed == some a then 1 else 0) ≤ 1)
 
-/-- A tie (no strictly dominant part) at a gradient read at `outs` rests on noncancellation premise `premise`, stated
-    there and not decided. -/
+/-- A tie (no strictly dominant row) at a gradient read at `outs` rests on noncancellation premise `premise`, stated
+    for each of `outs` (`Cert.premised`; a premise the derivation states without an op holds at every op). -/
 def tieFault (c : Cert) (premise what : String) (outs : List String) (single : Bool) : Option Rejection :=
   if single || outs.all (c.premised · premise) || c.accepts "noncancellation" then none else
     some ⟨"noncancellation", s!"{what} sums contributions at its order, none strictly above the rest: {premise} not stated"⟩

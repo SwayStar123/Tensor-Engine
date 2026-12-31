@@ -163,7 +163,7 @@ theorem mapM_zip_ok {α β ε : Type} {f : α → Except ε β} :
     the value) has its witnesses' lower claims (`BackRow.lowerBy`) read from below (`Derived.lower`) and there is one tight part only (strict dominance) or the
     consumer-sum noncancellation premise is stated undecided there; the value is the uses' largest output value plus
     gain, and likewise every tight use row is read from below and a tie at the parameter rests on use-sum
-    noncancellation. A row's witnesses are read for the whole row (`tight` counts rows, not their terms). -/
+    noncancellation (`tight` counts rows: a row's own terms are attained together, in its op's output). -/
 theorem gradRows_fans {c : Cert} {rs : List Replay} {ss : Scales} {w : Swept} {p : String} {d : Derived}
     (h : gradRows c rs ss w p = .ok d) :
     ∃ values rows own, w.values = some values ∧ d.ops = w.above ((c.usesOf p).map (·.1.out)) ∧
