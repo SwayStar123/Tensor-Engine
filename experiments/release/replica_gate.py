@@ -21,7 +21,8 @@ from pathlib import Path
 
 from tensor_engine import ADAM
 from tensor_engine.assumptions import BALANCED_EXPOSURE
-from tensor_engine.coverage import _outcome, coverage
+from tensor_engine import core
+from tensor_engine.coverage import CONSISTENCY, READS, _outcome, coverage
 from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, ISOTROPIC_ACTION_COTANGENTS, UNCORRELATED_INPUTS
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import joint
@@ -36,8 +37,10 @@ from tests.slope_null import Mean
 ROOT = Path(__file__).resolve().parents[2]
 RECORDS = ROOT / "results" / "replica_gate"     # gitignored: one verdict per model, on the tree it measured
 # the cells a powered check identifies (a listed failure included); the release requires at least this share of a
-# parameter's tested cells (those with a derived, applied coefficient) identified
+# parameter's identifiable cells (a derived coefficient some identifying quantity reads) identified
 IDENTIFIED = frozenset({Outcome.PASSED, Outcome.BOUNDED, Outcome.ONSET, Outcome.FAILED})
+IDENTIFYING = {coefficient: set(quantities) - set(CONSISTENCY) - {"signal"}
+               for coefficient, quantities in READS.items()}
 MIN_IDENTIFIED = 0.5
 SEED_CAP = 4096     # the most seeds an underpowered cell's count is searched to
 # what the sign reads' meetings rest on (`finite_width.counted`), which the replica's attention, token lookups and
@@ -114,8 +117,9 @@ def gate(model: str, name: str, cells, result) -> list[str]:
     """Why ``name``'s width cells break the gate: a listed cell missing, not failing or off its pinned slope (`_pin`),
     an unlisted failure, an underpowered cell (`_seeds`), a row measured but not read in either sweep (`Cell.lost`: its
     coverage lost, so no crossover, straddle or roundoff drop hides a row; it fails whatever the cell's status, so a
-    listed failure hides no other row), and fewer than `MIN_IDENTIFIED` of its tested cells identified (a cell the
-    theory leaves open, which no check reads, or whose rule the derivation refuses is not tested)."""
+    listed failure hides no other row), a coefficient the theory leaves open, and fewer than `MIN_IDENTIFIED` of its
+    identifiable cells identified (`IDENTIFYING`: one only consistency checks read, or whose rule the derivation
+    refuses, is not identifiable)."""
     pins, rows = listed_cells(model), _rows(result)
     problems = [f"listed cell {name} {coefficient} is not covered" for n, coefficient in sorted(pins)
                 if n == name and coefficient not in cells[name]]
@@ -131,11 +135,13 @@ def gate(model: str, name: str, cells, result) -> list[str]:
             problems.append(f"listed miss {name} {coefficient} does not fail ({cell.status.name}): {cell.reason}")
         elif cell.status is Outcome.UNDERPOWERED:
             problems.append(_seeds(name, coefficient, cell, rows, result.level))
-        if cell.status is not Outcome.NOT_DERIVED and (cell.status is not Outcome.UNDETERMINED or cell.checks):
+        if cell.status is Outcome.UNDETERMINED and not cell.checks:
+            problems.append(f"{name} {coefficient}: the theory leaves it open, so the release cannot apply it")
+        elif cell.status is not Outcome.NOT_DERIVED and IDENTIFYING[coefficient]:
             tested += 1
             identified += cell.status in IDENTIFIED
-    if tested and identified < MIN_IDENTIFIED * tested:
-        problems.append(f"{name}: {identified} of its {tested} tested cells identified, below {MIN_IDENTIFIED:g}")
+    if identified < MIN_IDENTIFIED * tested:
+        problems.append(f"{name}: {identified} of its {tested} identifiable cells identified, below {MIN_IDENTIFIED:g}")
     return problems
 
 
@@ -228,8 +234,11 @@ def _planted(model: str, result) -> list[str]:
 
 
 def problems(model: str, widest: float | None, seeds: int = 8) -> list[str]:
+    if not core.available():
+        return ["the verified core is not built: the derivation is the conservative one, not the shipped one"]
     result = measure(model, widest, seeds)
-    found = [p for name in derived(model)[2] for p in _parameter(model, name, result)]
+    found = [f"unresolved derivation issue: {issue}" for issue in derived(model)[1].unresolved]
+    found += [p for name in derived(model)[2] for p in _parameter(model, name, result)]
     names = set(derived(model)[2])
     found += [f"listed cell for unknown parameter {n}" for n, _ in listed_cells(model) if n not in names]
     return found + _open_lrs(model, result) + sweep_gate(result) + _planted(model, result)
@@ -272,6 +281,7 @@ def main(argv=None) -> int:
     at = tree()
     widest = None if math.isinf(args.widest) else args.widest
     found = problems(args.model, widest, args.seeds)
+    at = at if tree() == at else None      # the tree changed under the run: it measured no one tree
     print(*(found or [f"{args.model}: every width cell is as listed"]), sep="\n")
     print(f"recorded in {record(args.model, found, args.seeds, widest, at)}"
           + ("" if at else " (work tree off HEAD: it clears no release)"))

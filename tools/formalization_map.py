@@ -2835,6 +2835,10 @@ def release_rules() -> dict[str, dict]:
     from tensor_engine.verification import failed
     from tests.coverage_replica import derived
     from tests.known_misses import RELEASE_MODELS, model_misses
+    from experiments.demos.plan import VARIANTS
+    from tests.coverage_replica import REPLICAS
+    if {*(f"llama {variant}" for variant in VARIANTS), *REPLICAS} != set(RELEASE_MODELS):
+        raise SystemExit(f"the demos' variants and replicas are not the known-miss list's {RELEASE_MODELS}")
     out = {}
     for model in RELEASE_MODELS:
         out[model] = failed(derived.__wrapped__(model)[2], model_misses(model))

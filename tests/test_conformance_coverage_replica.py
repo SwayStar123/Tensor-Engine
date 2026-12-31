@@ -45,7 +45,8 @@ def test_a_past_row_unread_at_roundoff_beside_a_decided_base_row_is_lost_to_the_
 
 def test_the_gate_fails_an_unpowered_cell_and_a_listed_miss_off_its_pin(monkeypatch):
     """A decided update row moved +1.0 at standard error 1.0 (no power at 8 seeds) fires the gate on its lr cell as
-    underpowered, with the seeds that power it; a listed failed lr cell passes at its pinned slope and fails off it."""
+    underpowered, with the seeds that power it, and drops the parameter below the identified floor; a listed failed lr
+    cell passes at its pinned slope and fails off it."""
     from tensor_engine.coverage import READS
     from tensor_engine.validate import ModuleConformance, param_uses
     from tensor_engine.verification import Outcome
@@ -63,16 +64,16 @@ def test_the_gate_fails_an_unpowered_cell_and_a_listed_miss_off_its_pin(monkeypa
             DEFAULT_RATIOS, 0.01
         result.unchecked["width"] = {k: why for k, why in unread.items() if k != ("update", name)}
         cells = coverage(derivation, {name: rules[name]}, result, ("width",))
-        return cells[name]["lr"]["width"].status, [p for p in _gate(REPLICAS[0], name, cells, result)
-                                                     if p.startswith(("underpowered", "listed", "unlisted"))
-                                                     and f"{name} lr" in p]
+        problems = _gate(REPLICAS[0], name, cells, result)
+        floor = [p for p in problems if p.startswith(f"{name}: ") and "identifiable cells identified" in p]
+        return cells[name]["lr"]["width"].status, [p for p in problems if f"{name} lr" in p], floor
 
-    assert gated(-1.0, 0.01, {}) == (Outcome.ONSET, [])
-    status, problems = gated(0.0, 1.0, {})
-    assert status is Outcome.UNDERPOWERED and len(problems) == 1, problems
+    assert gated(-1.0, 0.01, {}) == (Outcome.ONSET, [], [])     # update identifies lr and multiplier: 2 of 4
+    status, problems, floor = gated(0.0, 1.0, {})
+    assert status is Outcome.UNDERPOWERED and len(problems) == 1 and floor, (problems, floor)
     assert problems[0].startswith(f"underpowered: {name} lr: powered at ") and "(--seeds " in problems[0]
-    assert gated(-1.5, 0.01, {(name, "lr"): Mean(-1.5, 0.01, 7)}) == (Outcome.FAILED, [])
-    status, problems = gated(-1.5, 0.01, {(name, "lr"): Mean(-1.3, 0.01, 7)})
+    assert gated(-1.5, 0.01, {(name, "lr"): Mean(-1.5, 0.01, 7)})[:2] == (Outcome.FAILED, [])
+    status, problems, _ = gated(-1.5, 0.01, {(name, "lr"): Mean(-1.3, 0.01, 7)})
     assert status is Outcome.FAILED and [p.split(" moved")[0] for p in problems] == [f"listed miss {name} lr"]
 
 
