@@ -1317,8 +1317,9 @@ def _evaluated_mlp(scales=None, optimizer=None):
 
 
 def _budgeted(budget):
+    d = _adam_transformer()
     with mock.patch.object(solve, "MAX_CASES", budget):
-        return solve._propose_ray(_adam_transformer(), (), (Mono.of(width=1),))
+        return solve._propose_ray(d, (), (Mono.of(width=1),))
 
 
 RAY_SCOPED = {
