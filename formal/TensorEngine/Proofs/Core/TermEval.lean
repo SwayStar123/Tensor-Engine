@@ -7,6 +7,7 @@
    the term compiler builds on and the torch differential tests check. -/
 import TensorEngine.Core.TermEval
 import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.Gelu.Pointwise
 
 open Finset
 
@@ -575,6 +576,9 @@ lemma Fn.hasDerivAt (f : Fn) (args : List Nat) (F : Nat → ℝ → ℝ) (F' : N
         simp [silu_real]
       · simp [siluVjp_real]
         ring
+    case gelu =>
+      convert (Gelu.hasDerivAt_gelu _).comp 0 ha using 1
+      all_goals first | rfl | rw [Gelu.geluVjp_one]
     case sin => exact (Real.hasDerivAt_sin _).comp 0 ha
     case cos => exact (Real.hasDerivAt_cos _).comp 0 ha
     case abs =>

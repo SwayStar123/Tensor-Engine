@@ -3707,18 +3707,19 @@ def test_an_op_with_a_fixed_dim_above_the_first_runs_is_witnessed_at_its_extent_
 
 
 def test_an_op_with_a_fixed_dim_above_the_second_runs_keeps_the_moved_refusal():
-    """A fixed dim of 200 (above `FIXED_MAX`) is moved in both runs: no witness data, the moved reason."""
-    assert term_witness.witnesses(_fixed_head(200))[0] == "its fixed dims ['f'] are witnessed at other extents"
+    """A fixed dim above `FIXED_MAX` gets no run of its own: no witness data, the moved reason."""
+    extent = term_witness.FIXED_MAX + 1
+    assert term_witness.witnesses(_fixed_head(extent))[0] == "its fixed dims ['f'] are witnessed at other extents"
 
 
 def test_a_second_run_that_fails_gives_its_reason_in_place_of_the_moved_one():
     """The second run failing replaces the first run's moved entry with its own reason."""
     run = term_witness._run
 
-    def failing(graph, buffers, fixed_max):
-        if fixed_max > term_witness.FIXED_SMALL:
+    def failing(graph, buffers, keep):
+        if keep:
             raise ValueError("planted")
-        return run(graph, buffers, fixed_max)
+        return run(graph, buffers, keep)
     with mock.patch.object(term_witness, "_run", failing):
         assert term_witness.witnesses(_fixed_head(64))[0] == "its graph does not run at the witness extents: planted"
 
