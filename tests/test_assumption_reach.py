@@ -790,18 +790,22 @@ def test_a_frozen_weight_rests_on_the_premises_of_its_forward_rows():
     assert GAUSSIAN_INIT_DRAWS in parameterize(d, ADAM)["W_h1"].assumes
 
 
-def test_a_certificate_discharges_a_reading_on_forward_rows_only(monkeypatch):
-    """`measurable` certificates are facts of the init forward pass: one an op holds for a reading leaves that reading
-    on the op's gradient rows (here W_out's backward to h1)."""
+def test_a_certificate_discharges_its_premise_on_every_row_reading_it(monkeypatch):
+    """A certificate discharges its premise wherever a row reads it (`measurable`), as the hooks' (`measurable.stated`)
+    and the derivation records it derived there (`measurable.decided`): no row of the op still states it. Planted on
+    W_out, whose change, gradient and own gradient rows log the reading."""
     from tensor_engine import measurable, solve
     from tensor_engine.provenance import scoped, zero_set
     d = derive_for(GRAPHS["mlp2_relu"](), ADAM)
     trained = replace(d.assumptions, gradient_scale=solve.GradientScale.TRAINING)
-    (op, reading), = {(op, r) for op in d.graph.ops for (at, row), regimes in solve._op_rows_logging(d, trained).items()
-                      if at == id(op) and op.output.name == "W_out" and row == ("grad", "h1")
-                      for r in regimes.values() if r.name == "trained random backward independence"}
+    logged = {(row, r) for (at, row), regimes in solve._op_rows_logging(d, trained).items()
+              for op in d.graph.ops if at == id(op) and op.output.name == "W_out"
+              for r in regimes.values() if r.name == "sum term moments"}
+    (reading,) = {r for _, r in logged}
+    assert {row[0] for row, _ in logged} == {"delta", "grad", "param"}
+    op = d.graph.tensors["W_out"].producer
     monkeypatch.setattr(measurable, "discharged", lambda o, facts: {reading} if o is op else set())
     with scoped(zero_set(d)):
         zero = {p for p, s in d.scales.items() if s.sigma is None}
         own, _ = solve._row_premises(d, solve._init_structure(d.graph, zero, d.assumptions), d.gradient_sized)
-    assert reading in own[("grad", "h1")]
+    assert all(reading not in own.get(row, ()) for row, _ in logged)

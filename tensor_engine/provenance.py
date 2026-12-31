@@ -1425,19 +1425,21 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
     trained parameter op, the regimes its own gradient reading (`rules.param_activation`) rests on; per op, the inputs
     whose forward scale its backward and its own gradient reading read; the tensors the loss's gradient reaches; per
     tensor, the trained parameters upstream of it along the flow). stop_gradient and frozen parameters cut it; a
-    repeated block is upstream of its own stream. At init, a regime the op's certificates discharge
-    (`measurable.discharged`) is not read, as its hooks' (`measurable.stated`) are not."""
+    repeated block is upstream of its own stream. A reading the op's certificates discharge
+    (`measurable.discharged`) is dropped at either scale, as its hooks' are (`measurable.stated`)."""
     from . import backward_scale, measurable, rules
     from .claims.core import claims_used, regimes_read
     from .primitives import of
     from .roles import blocks
     training = assumptions.gradient_scale == GradientScale.TRAINING
     certified = backward_scale.budgets(graph, assumptions)
-    facts = None if training else measurable.analyse(graph)
+    facts = measurable.analyse(graph)
 
-    def readings(regimes, use=None):
-        """At training gradient scale their trained readings; a certified ``use``'s backward its coefficient alone."""
-        read = [backward_scale.reading((r.trained or r) if training else r, use, certified) for r in regimes]
+    def readings(regimes, held, use=None):
+        """The readings of ``regimes`` not ``held``: at training gradient scale their trained readings; a certified
+        ``use``'s backward its coefficient alone."""
+        read = [backward_scale.reading(x, use, certified) for r in regimes
+                if (x := (r.trained or r) if training else r) not in held]
         return tuple(dict.fromkeys(read + [r.summed for r in read if r.summed is not None]))
 
     flows, own, reads = {}, {}, {}      # flows: op -> (input, the regimes its gradient rests on) per input reached
@@ -1448,14 +1450,13 @@ def _gradient_flow(graph: Graph, assumptions, scales: dict):
         with claims_used(), regimes_read(len(op.inputs)) as regimes:   # out of any enclosing log
             grads = rules.backward(op, unit, ONE, p, factor, assumptions)
         use = op.output.name if op.param is not None and of(op).applies_matrix(op) else None     # W0^T g reaches input 0
-        held = () if facts is None else measurable.discharged(op, facts)
-        flows[op] = [(t.name, readings((r for index, r in regimes if index == i and r not in held),
-                                       use if i == 0 else None))
+        held = measurable.discharged(op, facts)
+        flows[op] = [(t.name, readings((r for index, r in regimes if index == i), held, use if i == 0 else None))
                      for i, (t, grad) in enumerate(zip(op.inputs, grads)) if grad is not None]
         trained = op.param is not None and op.param.trainable
         if trained:
             activation, regimes = own_reading(op, assumptions)
-            own[op] = readings(r for r in regimes if r not in held)
+            own[op] = readings(regimes, held)
         backward, param = set(), set()
         for i in range(len(op.inputs)):
             xs = unit[:i] + [_PROBE] + unit[i + 1:]

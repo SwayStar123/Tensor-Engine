@@ -438,10 +438,14 @@ def test_transpose_after_matrix_is_a_z_dot_site():
 
 
 def test_an_own_component_read_through_a_z_dot_term_states_its_premise():
-    """W_back's own rows reach it through the Z-dot site W_dec: the Stein reading's premise is stated."""
+    """W_back's own rows reach it through the Z-dot site W_dec: the Stein reading's premise is stated, and on W_in's
+    rule (`Rule.assumes`), whose init reads it, not on the Z-dot site's own parameter."""
+    from tensor_engine import parameterize
     from tensor_engine.assumptions import SMOOTH_ZDOT_INPUT, ZDOT_OWN_TERM
-    stated = derive_for(mlp_autoencoder_tied_back(), ADAM).stated
-    assert SMOOTH_ZDOT_INPUT in stated and ZDOT_OWN_TERM not in stated
+    d = derive_for(mlp_autoencoder_tied_back(), ADAM)
+    assert SMOOTH_ZDOT_INPUT in d.stated and ZDOT_OWN_TERM not in d.stated
+    rules = parameterize(d, ADAM)
+    assert SMOOTH_ZDOT_INPUT in rules["W_in"].assumes and SMOOTH_ZDOT_INPUT not in rules["W_enc"].assumes
     assert SMOOTH_ZDOT_INPUT not in derive_for(mlp_autoencoder_tied(), ADAM).stated
 
 

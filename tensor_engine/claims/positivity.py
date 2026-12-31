@@ -1377,8 +1377,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
          'cancel'),
     ('residual', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
     ('residual', 'backward', 'normalized_residual_stream_backward', 0, 'in0: g'):
-        ("upper_only: through the stream's RMS norm: an incoming gradient parallel to the pre-norm mix gives a zero "
-         'stream gradient'),
+        ("upper_only: through the stream's RMS norm: an incoming gradient parallel to the pre-norm mix h is scaled "
+         'by eps / (ms(h) + eps), a zero stream gradient at eps = 0'),
     ('residual', 'backward', 'normalized_residual_backward', 0, 'in1: factor+g+sigma'):
         ("upper_only: through the stream's RMS norm (radial cancellation in training; at init the factor of"
          ' rms_norm_backward_lower_init, or radial_share_bound\'s where u is built from the output)'),

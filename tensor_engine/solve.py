@@ -3121,9 +3121,8 @@ def _row_premises(d: Derivation, structure: InitStructure, gradient_sized, decid
     held = {id(op): measurable.discharged(op, facts) for op in d.graph.ops}
     outputs = {id(op): op.output.name for op in d.graph.ops}
     for (at, row), regimes in logging.items():
-        # certificates are facts of the init forward pass: they discharge forward rows only
-        logged = tuple(r for r in regimes.values() if r.name not in HELD_KINDS and (at, r) not in decided
-                       and not (row[0] == "forward" and r in held.get(at, ())))
+        logged = tuple(r for r in regimes.values()
+                       if r.name not in HELD_KINDS and (at, r) not in decided and r not in held.get(at, ()))
         own[row] = _union(own.get(row, ()), logged)
         if placed is not None:
             placed.setdefault(at, []).extend(r for r in logged if r.name in premises_table.DERIVED
@@ -7826,10 +7825,8 @@ class _EvalContext(_Channels):
                 yield
             self.claim_reads[kept_as or quantity, op.output.name] = reads
             if logged:
-                # Discharge a forward read, before the row and the whole sweep collect its premises: the moment
-                # facts are of the init forward pass.
-                if quantity == "forward" and (moments := {r.name for _, r in logged
-                                                           if r.name in premises_table.MOMENTS}):
+                # Discharge at this read, before the row and the whole sweep collect its premises.
+                if moments := {r.name for _, r in logged if r.name in premises_table.MOMENTS}:
                     fact = measurable.analyse(self.graph).moments.get(op.output.name)
                     if fact in moments:
                         self.moment_decisions.add((fact, op.output.name))
@@ -8899,7 +8896,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    + _copies_stated(assumptions) + _grown_starts_stated(assumptions)
                    + tuple(coherent_copies_stated(c) for c in _stated_copy_sums(graph, assumptions))
                    + crossover.stated(c for cs in crossovers.values() for c in cs)
-                   + _zdot_stated(graph, own_fractions),
+                   + tuple(s for f in own_fractions.values() for s in f.premises),
+                   param_stated=_own_premises(graph, own_fractions),
                    conventions=crossover.conventions(c for cs in crossovers.values() for c in cs),
                    noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                           for t in graph.tensors.values()} if noise else {},
@@ -10230,6 +10228,7 @@ class Own:
     missing: str | None = None
     # the scales of paths whose coefficients' signs are certified (exact rules reading no random draw): attained
     attained: tuple[Mono | Affine, ...] = ()
+    premises: tuple[Stated, ...] = ()     # what its paths' readings rest on (a Z-dot term's, `_zdot_own`)
 
 
 def _own_scales(graph: Graph, target: Op, fwd: dict, algebra: OwnExponents) -> Own | None:
@@ -10277,9 +10276,10 @@ def _own_fixed_point(graph: Graph, target: Op, carriers: list[Op], fwd: dict, al
         written = {start: terms for start, terms in written.items() if start.name != fresh}
         if written == carried:
             found = own.get(target.inputs[0], {})
-            inexact = tuple(dict.fromkeys(why for whys in found.values() for why in whys))
-            return Own(tuple(found), inexact, None if found else "no op path carries it",
-                       tuple(term for term, whys in found.items() if not whys))
+            whys = tuple(dict.fromkeys(why for whys in found.values() for why in whys))
+            return Own(tuple(found), tuple(w for w in whys if isinstance(w, str)), None if found else
+                       "no op path carries it", tuple(term for term, whys in found.items() if not whys),
+                       tuple(w for w in whys if isinstance(w, Stated)))
         carried = written
     return Own((), (), "its stream's blocks feed their own writes back (no fixed point)")
 
@@ -10288,9 +10288,9 @@ def _own_walk(graph: Graph, target: Op, carriers: list[Op], fwd: dict, algebra: 
               carried: dict[Tensor, frozenset]):
     """One pass of `_own_component`, each stream start also carrying ``carried``: (by tensor, its own scales, each with
     what leaves its coefficient's sign uncertified on its path: inexact rules, a rule reading a parameter's random
-    draw; each stream start's blocks' writes), or why it is not derived. A stream's update
-    sums its blocks' writes of the rows aligned over its depth, or as a CLT sum where they are mean zero
-    (`OwnExponents.blocks`). An op with no own rule carries it only as a Z-dot term (`_zdot_own`)."""
+    draw, and the premises its readings rest on (`Stated`); each stream start's blocks' writes), or why it is not
+    derived. A stream's update sums its blocks' writes of the rows aligned over its depth, or as a CLT sum where they
+    are mean zero (`OwnExponents.blocks`). An op with no own rule carries it only as a Z-dot term (`_zdot_own`)."""
     own: dict[Tensor, dict] = {}
     written: dict[Tensor, frozenset] = {}
     for op in carriers:
@@ -10354,8 +10354,9 @@ def _zdot_own(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, own: dict)
         return f"{no_rule}: its Z-dot term's summed side is not read coherent along its dims"
     site = f"{op.kind} {op.output.name}: a Z-dot term, read on exponents ({SMOOTH_ZDOT_INPUT.name} premised)"
     uncovered = _zdot_uncovered(graph, op, fed)
-    why = frozenset(rows.inexact) | {site + (f"; {ZDOT_OWN_TERM.name} assumed ({uncovered}): each fed vector paired "
-                                             "with the rows' largest scale, an upper bound" if uncovered else "")}
+    why = frozenset(rows.inexact) | set(rows.premises) | {SMOOTH_ZDOT_INPUT, *([ZDOT_OWN_TERM] if uncovered else [])}
+    why |= {site + (f"; {ZDOT_OWN_TERM.name} assumed ({uncovered}): each fed vector paired with the rows' largest "
+                    "scale, an upper bound" if uncovered else "")}
     sigma, factor, fan_in = algebra.param(op), algebra.factor(op), algebra.size(dims)
     terms: dict = {}
     for u in map(graph.tensors.get, fed):
@@ -10370,22 +10371,13 @@ def _zdot_own(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, own: dict)
     return terms
 
 
-def _zdot_stated(graph: Graph, fractions: dict[str, OwnFraction]) -> tuple[Stated, ...]:
-    """What the own components read through a Z-dot term (`_zdot_own`) rest on: `SMOOTH_ZDOT_INPUT`, and
-    `ZDOT_OWN_TERM` where a site is outside claims.TRANSPOSE_REUSE_STEIN's case (`_zdot_uncovered`)."""
-    from .provenance import OWN, init_provenance      # cycle: provenance imports solve
-    found = init_provenance(graph)
-    out: list[Stated] = []
-    for target in graph.ops:
-        if target.output.name not in fractions:
-            continue
-        key = target.param.name + OWN
-        for op in Graph.upstream_ops(target.inputs):
-            fed = found.zdot.get(op.output.name)
-            if fed is None or key not in found.parity[op.output.name] or primitives.of(op).own_gains(op) is not None:
-                continue
-            out += [SMOOTH_ZDOT_INPUT, *([ZDOT_OWN_TERM] if _zdot_uncovered(graph, op, fed) else [])]
-    return tuple(dict.fromkeys(out))
+def _own_premises(graph: Graph, fractions: dict[str, OwnFraction]) -> dict[str, tuple[Stated, ...]]:
+    """By parameter, what its uses' own scales (`OwnFraction.premises`) rest on."""
+    found: dict[str, tuple[Stated, ...]] = {}
+    for name, f in fractions.items():
+        param = graph.tensors[name].producer.param.name
+        found[param] = tuple(dict.fromkeys(found.get(param, ()) + f.premises))
+    return {param: premises for param, premises in found.items() if premises}
 
 
 def _zdot_uncovered(graph: Graph, op: Op, fed: tuple[str, ...]) -> str | None:
@@ -10541,6 +10533,7 @@ class OwnFraction:
     coherent: Mono       # the coherent term at the own scale
     remainder: Mono      # the remainder's CLT term
     inexact: tuple[str, ...] = ()     # what leaves its own scale's coefficients uncertified (`Own`)
+    premises: tuple[Stated, ...] = ()     # what its own scale rests on (`Own`)
 
     def __str__(self) -> str:
         wins = (self.remainder.le(self.coherent), self.coherent.le(self.remainder))
@@ -10595,7 +10588,7 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
         coherent = mono_max(rule_forward(target, [o, *xs[1:]], p, ctx))
         remainder = mono_max(_remainder(target, xs, p, ctx))
         fractions[target.output.name] = OwnFraction(o - x, remainder - coherent + o - x, coherent, remainder,
-                                                    own.inexact)
+                                                    own.inexact, own.premises)
     return fractions, issues
 
 

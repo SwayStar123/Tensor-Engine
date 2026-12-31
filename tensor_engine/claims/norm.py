@@ -387,9 +387,11 @@ NORMALIZED_RESIDUAL_STREAM_BACKWARD = Claim(
                "c_i), u = `Ops.rmsnormVjp eps dy h` at the pre-norm mix h = x + c (branch - x), c_i = factor step_i; "
                "`normalized_residual_backward` proves it the vector-Jacobian product). With (1 - c_i)^2 <= hi, "
                "eps >= 0 and ms(h) >= lo > 0 (the normalised-stream transport premise: every pre-normalisation sum "
-               "has RMS bounded below): ms(dx) <= hi ms(dy) / (ms(h) + eps) <= (hi / lo) ms(dy). So the stream's "
-               "gradient is at most the incoming one's scale (exponent g). An upper bound: dy parallel to h gives "
-               "dx = 0, and without the premise a branch cancelling the stream (ms(h) -> 0) makes it unbounded."),
+               "has RMS bounded below): ms(dx) <= hi ms(dy) / (ms(h) + eps) <= (hi / lo) ms(dy). One block, hi and lo "
+               "constants: the product over depth rests on the premise's stream-Jacobian clause, not on this bound. "
+               "With hi = Theta(1) the stream's gradient is at most the incoming one's scale (exponent g). An upper "
+               "bound: dy parallel to h gives u = dy eps / r^3 (r^2 = ms(h) + eps), so dx = 0 at eps = 0; without "
+               "the premise ms(dx) <= hi ms(dy) / eps, unbounded as ms(h) -> 0 only at eps = 0."),
     terms=((("g", F(1)),),),
     lean_identity=f"""
 ∀ (n : ℕ) (eps factor lo hi : ℝ) (step x br dy : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
