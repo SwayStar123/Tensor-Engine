@@ -6739,8 +6739,8 @@ class _Builder:
         if self.targets:  # the probe table belongs to the trace, not to check_forward's replay
             return
         rows = []
-        for point, node, modules, record in zip(self.probe_points, self.groups[n.name], self.modules,
-                                                self.records, strict=True):
+        for build, (point, node, modules, record) in enumerate(zip(
+                self.probe_points, self.groups[n.name], self.modules, self.records, strict=True)):
             source = record[node_argument(node, "input", 0).name]
             if path is None:
                 eps = node_argument(node, "eps", 3)
@@ -6748,7 +6748,7 @@ class _Builder:
                 if isinstance(weight, fx.Node):
                     weight = record[weight.name]
             else:
-                eps, weight = modules[path].eps, modules[path].weight
+                eps, weight = self.read_log.unlogged(build, path, "eps"), modules[path].weight
             rows.append((tuple(point.values()), eps, source.dtype, None if weight is None else weight.dtype,
                          record[node.name].dtype, source.device.type))
         self.traced.rms_probes[y.name] = tuple(rows)
