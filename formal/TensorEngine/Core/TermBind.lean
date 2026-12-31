@@ -68,8 +68,8 @@ def tensor (s : String) : Except String (Array Float) := do
   if s == "-" then return #[]
   let b ← unbase64 s
   if b.size % 8 != 0 then throw "not a whole number of floats"
-  pure ((List.range (b.size / 8)).map fun k =>
-    Float.ofBits ((List.range 8).foldl (fun (acc : UInt64) j => acc * (256 : UInt64) + (b[8 * k + j]!).toUInt64) 0)).toArray
+  let word := fun k => (List.range 8).foldl (fun (acc : UInt64) j => acc * (256 : UInt64) + (b[8 * k + j]!).toUInt64) 0
+  pure ((List.range (b.size / 8)).map (Float.ofBits ∘ word)).toArray
 
 def items (s : String) : List String := if s == "-" then [] else s.splitOn ";"
 
