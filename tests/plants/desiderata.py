@@ -4,15 +4,17 @@ below its init scale alone is open, not failed. One whose whole change falls bel
 own change does not. An `exempt` tensor is reported (``reported``:
 `unmet`, `desiderata.violates`) where its whole change falls below its init scale, not where its own part alone does."""
 from dataclasses import replace
+from fractions import Fraction
 from functools import cache
 
 from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, solve
 from tensor_engine.assumptions import Decision, non_lazy_tensor
-from tensor_engine.desiderata import unwitnessed, violates
+from tensor_engine.desiderata import RayScale, unwitnessed, violates
+from tensor_engine.errors import DerivationError
 from tensor_engine.model_zoo import models as M
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.route import moe_block
-from tests.plants import Plant
+from tests.plants import Plant, guards
 
 
 def open_scores() -> Graph:
@@ -95,7 +97,13 @@ def _none(found) -> bool:
     return found == ()
 
 
-PLANTS = {"tensor_engine.desiderata:unwitnessed": Plant(lambda: _unwitnessed(False), lambda: _unwitnessed(True)),
+_RAY_SCALE = RayScale((("width", Fraction(1)),), Fraction(1))
+
+PLANTS = {"tensor_engine.desiderata:RayScale.at": guards(
+              _RAY_SCALE.at, ({"width": Fraction(2)},),
+              [({"depth": Fraction(1)},), ({"width": Fraction(1), "depth": Fraction(1)},), ({"width": Fraction(-1)},),
+               ({"width": 1.5},)], DerivationError),
+          "tensor_engine.desiderata:unwitnessed": Plant(lambda: _unwitnessed(False), lambda: _unwitnessed(True)),
           "tensor_engine.solve:Derivation._lazy_change": (
               *(Plant(lambda short=short: _attained_short(short), lambda: _attained_short(None), fired=_found,
                       silent=_none) for short in ("attained", "whole")),
