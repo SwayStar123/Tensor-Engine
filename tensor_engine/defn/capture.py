@@ -1,7 +1,7 @@
 """An op's output capture law (`capture.Law`) and the operands it rests on, folded over its term."""
 from __future__ import annotations
 
-import math
+from dataclasses import fields
 
 from ..activations import ACTIVATIONS
 from ..assumptions import JointLaw
@@ -54,6 +54,8 @@ class _Fold:
                 return law, inputs | self.law(stream)[1]
             case term.Co(fn="add" | "sub") | term.Fold():
                 return self._sum(t)
+            case term.Co(fn="mul") if any(_blank(a) for a in t.args):
+                return FIXED, set()             # exactly zero
             case term.Co(fn="mul"):
                 return self._sum(t) if _scaled(t, self) else self._product(t)
             case term.Co(fn="where", args=(condition, *branches)):
@@ -91,11 +93,10 @@ class _Fold:
         return None
 
     def _sum(self, t):
-        """A sum of atoms (up to `Stop`), each times fixed coefficients."""
+        """A sum of atoms (equal up to `Stop` and structure), each times fixed coefficients."""
         atoms = {}
         for atom, coefficients in _summands(t, self):
-            key = ("input", atom.index) if isinstance(atom, term.Input) else id(atom)
-            atoms.setdefault(key, (atom, []))[1].append(coefficients)
+            atoms.setdefault(_shapes(self.out)[id(atom)], (atom, []))[1].append(coefficients)
         return self._join(list(atoms.values()), self._leading_way)
 
     def _leading_way(self, atom, ways):
@@ -125,11 +126,13 @@ class _Fold:
         return shifted(law) if fixed else law, set().union(*(inputs for _, inputs, _, _ in data))
 
     def _where(self, condition, branches):
-        """The branches' join, a fixed branch filling a value (not `_blank`) shifting; a data condition only through a
-        selection, a coordinate one as a coordinate factor."""
-        if id(condition) in self.data and not isinstance(_unmoved(condition), term.Sel):
+        """The branches' join by energy, a fixed branch filling a value (not `_blank`) shifting; a data condition only
+        through a selection of inputs the branches do not read, a coordinate one as a coordinate factor."""
+        read = {n.index for b in branches for n in term.walk(b) if isinstance(n, term.Input)}
+        if id(condition) in self.data and not (isinstance(_unmoved(condition), term.Sel) and read.isdisjoint(
+                n.index for n in term.walk(condition) if isinstance(n, term.Input))):
             return Law.UNKNOWN, set()
-        law, inputs = self._join([(b, ((),)) for b in branches if not _blank(b)], lambda *_: ONE)
+        law, inputs = self._join([(b, ((),)) for b in branches if not _blank(b)], self._energy)
         if law is FIXED or id(condition) in self.varying and law is not Law.DIFFUSE:
             return Law.UNKNOWN, set()
         return law, inputs
@@ -296,9 +299,32 @@ def _unmoved(t):
 
 
 def _blank(fill) -> bool:
-    """A fill adding no value to the population: zero, or an infinite mask (only an exp or a max reads it, as absent)."""
+    """A fill adding no value to the population: exactly zero."""
     value = fill.value if isinstance(fill, term.Const) else fill
-    return isinstance(value, int | float) and (value == 0 or math.isinf(value))
+    return isinstance(value, int | float) and value == 0
+
+
+@fact
+def _shapes(out) -> dict[int, tuple]:
+    """A key per node of ``out``, equal for nodes computing the same value: an input by its index, `Stop` as its
+    operand, any other node by its fields and its operands' keys (a draw only as itself)."""
+    keys = {}
+
+    def key(v):
+        if isinstance(v, term.Term):
+            return keys.get(id(v), id(v))
+        return tuple(map(key, v)) if isinstance(v, tuple) else repr(v)
+    for n in term.walk(out):
+        match n:
+            case term.Input(index=i):
+                keys[id(n)] = ("input", i)
+            case term.Stop(arg=x):
+                keys[id(n)] = keys[id(x)]
+            case term.Draw():
+                keys[id(n)] = id(n)
+            case _:
+                keys[id(n)] = (type(n).__name__, *(key(getattr(n, f.name)) for f in fields(n)))
+    return keys
 
 
 def _features(t) -> set:

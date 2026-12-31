@@ -795,6 +795,11 @@ def test_capture_fold_claims_no_law_its_term_leaves_open():
     assert laws(grown, [(F, D)]) == [D]
     buffer = term.co("add", x, term.co("mul", term.Buf((), value=lambda ctx: None), y))
     assert laws(buffer, [(F, D)]) == [U]
+    rolled = [term.move(x.labels, term.Mod(f, f, shift=1), x) for _ in range(2)]     # two nodes, one value
+    top = term.Sel(x.labels, x, f, 1)
+    for expr in (term.co("sub", *rolled), term.co("where", top, x, zero), term.co("mul", zero, x)):
+        assert laws(expr, each) == [U, U, U]
+    assert laws(term.move(x.labels, term.Aff(f, f, lo=1, hi=1, fill=float("-inf")), x), each) == [F, M, U]
 
     width = g.dim("width", width=1)
     spatial = g.reshape(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), (width,), "spatial")
@@ -964,7 +969,7 @@ def test_irrelevant_selector_premise_and_unknown_result_do_not_propagate():
 
     assert laws[selector.name] is Law.MEAN
     assert stated[selector.name] == (BOUNDED_LOGITS,)
-    assert laws[masked.name] is Law.DIFFUSE
+    assert laws[masked.name] is Law.UNKNOWN          # an infinite fill is no value of the population
     assert stated[masked.name] == ()
     assert laws[unknown.name] is Law.UNKNOWN
     assert stated[unknown.name] == ()

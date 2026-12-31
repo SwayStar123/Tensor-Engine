@@ -144,8 +144,8 @@ class Residual(Primitive):
                          normalized=normalized is not None)
 
 
-    # normalised (nGPT): the walk folds the stream's two occurrences in x + a (y - x) into one atom, whose coefficient
-    # 1 - a can cancel; the difference y - x joins both laws whatever the scales
+    # normalised (nGPT): x + a (y - x) joins the stream and the difference y - x (both laws whatever the scales); where
+    # 1 - a cancels the stream the join still holds, since renormalising leaves a law only when every joined law agrees
     def capture(self, op, laws, scales):
         if not _normalized(op):
             return super().capture(op, laws, scales)
