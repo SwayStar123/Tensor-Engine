@@ -28,6 +28,7 @@ import torch
 
 from tensor_engine.objectives import CROSS_ENTROPY
 from tests import bands
+from tests import copy_deviation_audit as copy_audit
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, parameterize, primitives,
                            roles, rules, torch_ops)
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
@@ -382,6 +383,7 @@ def _floor_bound_norm(kind: str, gain: bool = True) -> Graph:
 GRAPHS += [partial(_floor_bound_norm, kind, gain) for kind in ("rms", "l2", "layer") for gain in (True, False)]
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
 GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised route weights
+GRAPHS.append(copy_audit.gained_mix)        # a mix of copies with fixed weight sums: its change reads the deviation
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
 GRAPHS.append(lambda: pretrained(score_bias_graph(), {"embed"}))          # a pretrained score bias
 GRAPHS.append(nonpositive_graph)                                          # exp read on a nonpositive input
