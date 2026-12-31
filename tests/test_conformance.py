@@ -1627,6 +1627,43 @@ def test_an_underpowered_check_is_reported_apart_with_the_seeds_it_needs():
             _check(0.0).seeds_needed(allowance, level)
 
 
+@pytest.mark.parametrize("se", [0.01, 0.05])
+def test_a_confirmation_is_sized_by_power_at_the_pilots_upper_spread_on_fresh_seeds(se):
+    """`pilot_confirm` runs the pilot, then a confirmation on the next seeds at the pilot's level, at the fewest seeds
+    (at least the pilot's) with `POWER` against `DEPARTURE` and k se within the allowance at the pilot spread's
+    chi-square upper bound (`variance_bound`)."""
+    allowance, calls = 0.15, []
+
+    def run(seeds, first_seed, level):
+        calls.append((seeds, first_seed, level))
+        return [replace(_check(0.0, se=se), seeds=seeds)]
+    pilot, seeds, capped, found = validate.pilot_confirm(run, lambda c: c, validate.case_level,
+                                                         validate.PILOT_SEEDS, validate.MAX_SEEDS, allowance)
+    level = validate.case_level(pilot)
+    spread = se * math.sqrt(validate.variance_bound(validate.PILOT_SEEDS - 1))
+    bound = replace(pilot[0], se=spread)
+    assert calls == [(validate.PILOT_SEEDS, 0, None), (seeds, validate.PILOT_SEEDS, level)] and found[0].seeds == seeds
+    assert seeds == min(max(validate.PILOT_SEEDS, bound.seeds_for(validate.DEPARTURE, validate.POWER, level, 10 ** 4),
+                            bound.seeds_least(allowance, level)), validate.MAX_SEEDS)
+    assert capped == set()
+    assert bound.power(validate.DEPARTURE, level, seeds) >= validate.POWER
+    assert bound.margin(level, seeds) <= allowance
+
+
+def test_a_row_needing_more_than_the_seed_cap_is_stated_capped_not_passed():
+    """A spread whose power rule asks more than the cap is listed (`pilot_confirm`'s ``capped``), the run left at the cap."""
+    def run(seeds, first_seed, level):
+        return [replace(_check(0.0, se=1.0), seeds=seeds)]
+    _, seeds, capped, _ = validate.pilot_confirm(run, lambda c: c, validate.case_level, validate.PILOT_SEEDS,
+                                                 validate.MAX_SEEDS, 0.15)
+    assert seeds == validate.MAX_SEEDS and capped == {("forward", "x")}
+
+
+@pytest.mark.parametrize("cap, pilot", [(4, 2), (12, 6), (64, validate.PILOT_SEEDS)])
+def test_the_default_pilot_leaves_the_confirmation_room_under_the_cap(cap, pilot):
+    assert validate.default_pilot(cap) == pilot
+
+
 def test_an_underpowered_check_beyond_its_margin_still_fails():
     """`gate` judges every check first: a deviation too large for even an underpowered margin fails, not reported as
     underpowered."""
