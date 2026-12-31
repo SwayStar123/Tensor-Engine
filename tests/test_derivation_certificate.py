@@ -1523,10 +1523,10 @@ def test_split_rotated_scores_read_clt_by_slices():
 
 
 @cache
-def _frozen_heads():
+def _frozen_heads(rotated=False):
     """Test the gradient at the same initialization without solving for updates.
     Block parity does not settle the independent attained-change rows."""
-    e = _heads_split_emitted(False)
+    e = _heads_split_emitted(rotated)
     keep = {i: v for i, v in enumerate(e.variables) if v.kind in ("F", "sigma")}
     slots = {i: k for k, i in enumerate(keep)}
     values = next(line for line in e.text.splitlines() if line.startswith("point ")).split()[1:]
@@ -1559,12 +1559,12 @@ def _head_gradient(e):
 
 
 @needs_core
-@pytest.mark.parametrize("rotated", [False, True])
-def test_two_sided_forward_scales(rotated):
-    e = _frozen_heads() if rotated else _heads_split_emitted(False)
+@pytest.mark.parametrize("frozen", [False, True])
+def test_two_sided_forward_scales(frozen):
+    e = _frozen_heads() if frozen else _heads_split_emitted(False)
     report, = certificate.check([e], certificate.TRUSTED)
     assert report.steps["grad", "W_q"] == "certified", report.steps
-    if rotated:
+    if frozen:
         assert "contraction forward moments" in report.step_reads["grad", "W_q"][1]
     with mock.patch.object(core, "available", lambda: False):
         assert _head_gradient(e) == certificate.UNAVAILABLE
@@ -1618,7 +1618,7 @@ def test_frozen_keys_cannot_bypass_the_softmax_regime(shift):
 def test_product_law_after_a_shared_use_cannot_be_substituted_by_a_statement():
     """Make the query path read the key draw too. The query draw still provides
     pair flips. Even stating the product law cannot restore the extra witness."""
-    e = _frozen_heads()
+    e = _frozen_heads(True)
     lines = e.text.splitlines()
     i = next(i for i, line in enumerate(lines) if " out=left " in line)
     slot = e.variables.index(Var("sigma", "W_k"))
