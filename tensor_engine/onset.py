@@ -432,7 +432,8 @@ def gradient_reach(graph: Graph) -> tuple[frozenset[str], frozenset[str]]:
     gradient is not identically zero, neither cut by the graph's structure (`Primitive.backward_zero`) nor ignored by
     the loss (`loss_ignored`); and the parameter uses (by output name) among them passing one to their parameter
     (`gets_gradient`) through no parameter cut (`gradient_cuts`: flat, detached or one the loss is invariant to in
-    it). The certificate's core decides both for an op with a term (`Cert.decideLives`, from `gradient_cuts`)."""
+    it). For an op with a term the certificate's core decides its own may-reach, without `gradient_cuts`, which only
+    its attainment reads (`Cert.decideLives`)."""
     def compute():
         ignored, cuts = gradient_cuts(graph)
         _, gzero = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False),

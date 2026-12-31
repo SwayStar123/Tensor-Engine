@@ -85,6 +85,13 @@ def pinWhy (prior : List Solved) (c : Cert) (i : Nat) : Option Rejection :=
 def encode (names : List String) : String :=
   if names.isEmpty then "-" else ",".intercalate (names.map Protocol.pctEncode)
 
+/-- The outputs of the ops whose normalised row the core reads visible (`decideVisibles`): each rests on
+    `finiteInputs`, echoed as a premise stated at it. -/
+def Cert.visibleRows (c : Cert) : List String :=
+  c.ops.filterMap fun g =>
+    if g.hidden.isNone && g.term.any fun (p, _) => (Scalar.normalized p.nodes.toArray p.labels).isSome then some g.out
+    else none
+
 /-- A blocker line: the family, and whether a what-if may accept it (`refusedFamilies`). -/
 def blocker (target : Nat) (family : String) : String :=
   s!"blocker {target} {Protocol.pctEncode family} {if refusedFamilies.contains family then "refused" else "open"}"
@@ -154,7 +161,8 @@ def Solved.lines (s : Solved) (covered : List String)
     | .ok how => [s!"pin {i} certified {c.lp.at i} {how}"]
     | .error e => [s!"pin {i} uncertified: {Protocol.pctEncode e.text}", blocker i e.family]
   head :: s!"assume {Protocol.pctEncode assume}" :: c.stated.map (s!"stated {Protocol.pctEncode ·}") ++
-    c.statedAt.map (fun (p, out) => s!"stated {Protocol.pctEncode p} {Protocol.pctEncode out}") ++
+    (c.statedAt ++ c.visibleRows.map (finiteInputs, ·)).map (fun (p, out) =>
+      s!"stated {Protocol.pctEncode p} {Protocol.pctEncode out}") ++
     c.declared.map (s!"stated {Protocol.pctEncode ·}") ++ s!"indep {encode indep}" :: limits ++
     s!"covered {encode covered}" :: rejected ++ steps ++ ubs ++ pins
 

@@ -934,19 +934,57 @@ theorem decideZeros_spec (ops : List GOp) :
 /-- A decided `sends` and `live`: with a term, each is its output `reached` through the later ops' `sends` and the slot
     read by its term's tangent (`GOp.liveSlots`, whose dead slots have a zero tangent: `liveSlots_dead_input`,
     `liveSlots_dead_param`), its parameter's not where detached (a graph attribute); neither reads Python's `ignored` or
-    `cut`, which only attainment's `attSends` and `attLive` read. Without a term, the sent fields for both. A `true` is a
-    may-reach. -/
+    `cut`. Attainment's `attSends` and `attLive` are those less its output `reached` through the later ops' `attSends`,
+    not `ignored`, and the slots not `cut`. Without a term, the sent fields for both. A `true` is a may-reach. -/
 theorem decideLive_spec (g : GOp) (later : List GOp) :
     (g.liveSlots = none ∧ g.decideLive later = { g with attSends := g.sends, attLive := g.live }) ∨
       ∃ ins own, g.liveSlots = some (ins, own) ∧
-        (g.decideLive later).sends = ins.map (g.reached later (·.sends) && ·) ∧
-        (g.decideLive later).live = (g.reached later (·.sends) && own && !Protocol.bool g.fields "detached") := by
+        let sends := ins.map (g.reached later (·.sends) && ·)
+        let live := g.reached later (·.sends) && own && !Protocol.bool g.fields "detached"
+        let a := !g.ignored && g.reached later (·.attSends)
+        g.decideLive later = { g with sends, live, attSends := sends.mapIdx fun i b => b && a && !g.cut.contains (some i),
+                                      attLive := live && a && !g.cut.contains none } := by
   unfold GOp.decideLive
   split
   · rename_i e
     exact .inl ⟨e, rfl⟩
   · rename_i ins own e
-    exact .inr ⟨ins, own, e, rfl, by simp [Bool.and_assoc]⟩
+    exact .inr ⟨ins, own, e, rfl⟩
+
+/-- What attainment reads is within what the bounds read: each `attSends` entry implies `sends`', `attLive` implies
+    `live`. -/
+def GOp.attWithin (g : GOp) : Prop :=
+  (∀ i, g.attSends.getD i false = true → g.sends.getD i false = true) ∧ (g.attLive = true → g.live = true)
+
+private theorem mapIdx_getD_within {s : List Bool} {f : Nat → Bool → Bool} (hf : ∀ i b, f i b = true → b = true)
+    (i : Nat) : (s.mapIdx f).getD i false = true → s.getD i false = true := by
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_mapIdx]
+  cases h : s[i]? with
+  | none => simp
+  | some b => simpa using hf i b
+
+theorem decideLive_within (g : GOp) (later : List GOp) : (g.decideLive later).attWithin := by
+  unfold GOp.attWithin GOp.decideLive
+  split
+  · exact ⟨fun _ h => h, fun h => h⟩
+  · refine ⟨mapIdx_getD_within (fun _ b h => ?_), fun h => ?_⟩
+    · simp only [Bool.and_eq_true] at h
+      exact h.1.1
+    · simp only [Bool.and_eq_true] at h ⊢
+      exact h.1.1
+
+/-- Every op `decideLives` decides has attainment's reads within the bounds' (`decideLive_within`). -/
+theorem decideLives_within (ops : List GOp) : ∀ g ∈ decideLives ops, g.attWithin := by
+  induction ops with
+  | nil => simp [decideLives]
+  | cons g gs ih =>
+    have step : decideLives (g :: gs) = g.decideLive (decideLives gs) :: decideLives gs := rfl
+    rw [step]
+    intro h hm
+    rcases List.mem_cons.mp hm with e | e
+    · rw [e]
+      exact decideLive_within g _
+    · exact ih h e
 
 /-- The step `GOp.liveSlots` reads: no slot assumed zero, none moved. -/
 def liveStep (g : GOp) (p : Scalar.Program) : Scalar.Step :=
@@ -1003,7 +1041,7 @@ theorem decideLives_spec (ops : List GOp) (j : Nat) :
 theorem decideSums_spec (g : GOp) (produced : String → Bool) :
     (g.term = none ∧ g.decideSums produced = { g with sums := [[]] }) ∨
       ∃ p lab, g.term = some (p, lab) ∧
-        g.decideSums produced = { g with sums := Scalar.summedSlots p.1 lab (g.lookup produced) } := by
+        g.decideSums produced = { g with sums := Scalar.summedSlots p lab (g.lookup produced) } := by
   unfold GOp.decideSums
   cases e : g.term with
   | none => exact .inl ⟨rfl, rfl⟩
