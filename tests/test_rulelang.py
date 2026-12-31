@@ -176,6 +176,7 @@ def two : Args := .cons "a" (.cat .unit .unit) .nil
 #guard run (regime false) == some [Exp.one]
 #guard run (regime false) (some Exp.one) == some [Exp.one]
 #guard run (regime true) (some Exp.one) == none
+#guard ((eval { op := { kind := "t" }, xs := [], p := none, ctx := {} } (regime false)).run' {}).toOption == none
 #guard run (.regime (.item .input (some "absent")) .unit false "gate") == none
 #guard run (.claim negating (.cons "a" .unit .nil) false) != none
 #guard run (.claim negating two false) == none
