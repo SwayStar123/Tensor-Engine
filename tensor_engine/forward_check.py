@@ -303,11 +303,8 @@ def check(base: tuple[Entry, ...], carried: Mapping[str, Mapping[int, tuple[Ref,
     first_block: dict[str, list[int]] = {}
     counterpart: dict[int, int] = {}             # a later block's operation -> its stack's first block's
     for (stack, block), indices in members.items():
-        first = first_block.setdefault(stack, indices)
-        if len(indices) != len(first):
-            refuse(f"block {block!r} of stack {stack!r} runs {len(indices)} operations, its first block "
-                   f"{len(first)}: each block runs once and repeats the first")
-        counterpart.update((k, f) for k, f in zip(indices, first) if k != f)
+        first = first_block.setdefault(stack, indices)    # equal lengths: `frontend.stream_positions` refuses others
+        counterpart.update((k, f) for k, f in zip(indices, first, strict=True) if k != f)
     kept = [k for k in range(len(target)) if k not in counterpart]
     folded = {k: position for position, k in enumerate(kept)}
     folded.update((k, folded[f]) for k, f in counterpart.items())

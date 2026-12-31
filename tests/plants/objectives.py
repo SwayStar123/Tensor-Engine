@@ -9,9 +9,9 @@ from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective, _count, at_shape, batch_scale, law, seed_attained
 from tensor_engine.sde import sums_batch
-from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.solve import _at_other_scale, reading_attained, unattained_readings
 from tests.plants import Plant, guards
+from tests.test_compression import T, _selector_boundary_graph
 
 
 def _head(objective: Objective, second: Objective | None = None) -> Graph:
@@ -34,18 +34,27 @@ def _gated(objective: Objective):
     return derive_for(g, ADAM)
 
 
-def _normed(entries: int):
-    """x -> embed -> a LayerNorm over a fixed ``entries`` -> a readout to two classes, cross-entropy: two entries have
-    no tangent, so embed's gradient is an upper bound by structure (P452 T5 B2)."""
-    g = Graph()
-    d = g.dim("d", base_size=entries)
-    h = g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d, "embed")
-    g.loss(g.linear(g.norm(h, "ln", kind="layer"), g.dim("classes", base_size=2), "head"), CROSS_ENTROPY)
-    return derive_for(g, ADAM)
-
-
 def _attained(d, name):
     return reading_attained(name, unattained_readings(d, _at_other_scale(d)))
+
+
+def _classes(count: int | None):
+    """`seed_attained` of a cross-entropy over ``count`` classes (None: a boundary without dims)."""
+    g = Graph()
+    out = g.dim("out", base_size=1)
+    y = g.linear(g.input("x", g.dim("in")), out, "W")
+    t = g.feature_reduce(y, out, (), "s", "sum", (-1,), False) if count is None \
+        else g.linear(y, g.dim("c", base_size=count), "U")
+    g.loss(t, CROSS_ENTROPY)
+    return seed_attained(g, t)
+
+
+def _keys(window: int | None):
+    """`seed_attained` of a pairwise cross-entropy over the keys a ``window`` shows (None: all, growing with the
+    sequence)."""
+    g, _ = _selector_boundary_graph(seq=T, window=window)
+    (t,) = [t for t in g.loss_inputs if t not in g.return_inputs]
+    return seed_attained(g, t)
 
 
 def _read(reader, objective: Objective, *args):
@@ -67,23 +76,28 @@ def _shifted(both: bool):
 
 
 UNDECLARED = Objective()
+
+
+def _counted(reduction, count):
+    return _count(reduction, count, _head(UNDECLARED).loss_inputs[0], "feature entries")
+VALUE = Objective("value", "mean", "mean", "mean")
 WIDE = Mono.of(width=1)
 
 PLANTS = {
-    "tensor_engine.objectives:seed_attained": Plant(lambda: _read(seed_attained, MSE),
-                                                     lambda: _read(seed_attained, CROSS_ENTROPY)),
-    "tensor_engine.solve:reading_attained": (
-        Plant(lambda: _attained(_gated(MSE), "alpha"), lambda: _attained(_gated(CROSS_ENTROPY), "alpha")),
-        Plant(lambda: _attained(_normed(2), "embed"), lambda: _attained(_normed(3), "embed")),
-        # by order alone: the qk-norm gains' attained path is below an unattained one's order, the stream's is not
-        Plant(lambda: _attained(derive_for(deep_transformer(), ADAM), "q_norm"),
-              lambda: _attained(derive_for(deep_transformer(), ADAM), "ln_attn"))),
+    "tensor_engine.objectives:seed_attained": (
+        # mse's seed vanishes as the output nears its target; a traced value's is one
+        Plant(lambda: _read(seed_attained, MSE), lambda: _read(seed_attained, VALUE)),
+        # p - onehot over one class is identically zero; a boundary without dims is one class
+        *(Plant(lambda count=count: _classes(count), lambda: _classes(2)) for count in (1, None)),
+        # a key-reading cross-entropy's classes are its visible keys: one key, or a count growing with the sequence
+        *(Plant(lambda window=window: _keys(window), lambda: _keys(2)) for window in (1, None))),
+    "tensor_engine.solve:reading_attained": Plant(lambda: _attained(_gated(MSE), "alpha"),
+                                                  lambda: _attained(_gated(CROSS_ENTROPY), "alpha")),
     "tensor_engine.objectives:Objective.__post_init__": guards(
         Objective, ("mse", "mean", "mean", "mean"), [("planted",), (None, "planted")]),
     "tensor_engine.objectives:law": guards(lambda o: _read(law, o), (CROSS_ENTROPY,), [(UNDECLARED,)]),
-    "tensor_engine.objectives:_count": guards(
-        lambda reduction, count: _count(reduction, count, _head(UNDECLARED).loss_inputs[0], "feature entries"),
-        ("sum", WIDE), [("sum", None), (None, WIDE)]),
+    "tensor_engine.objectives:_count": (*guards(_counted, ("mean", None), [("sum", None)]),
+                                        *guards(_counted, ("sum", WIDE), [(None, WIDE)])),
     "tensor_engine.objectives:at_shape": guards(lambda o: _read(at_shape, o, 4, 8, 2), (CROSS_ENTROPY,),
                                                 [(Objective("cross_entropy", "sum", "mean"),)]),
     "tensor_engine.objectives:batch_scale": guards(lambda o: _read(batch_scale, o, 4), (CROSS_ENTROPY,),

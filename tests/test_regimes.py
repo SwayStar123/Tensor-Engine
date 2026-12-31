@@ -644,3 +644,25 @@ def test_a_regime_read_only_at_a_blocks_earliest_layer_is_stated(monkeypatch):
     from tensor_engine.primitives.stream_map import conformance_graph
     planted = _planted_in(monkeypatch, lambda ctx: bool(ctx.assumptions.earliest))
     assert planted in derive_for(conformance_graph(), ADAM).stated
+
+
+def _normed(entries: int):
+    """x -> embed -> a LayerNorm over a fixed ``entries`` -> a readout to two classes, cross-entropy."""
+    g = Graph()
+    d = g.dim("d", base_size=entries)
+    h = g.linear(g.input("x", g.dim("din", base_size=8), encoding="dense"), d, "embed")
+    g.loss(g.linear(g.norm(h, "ln", kind="layer"), g.dim("classes", base_size=2), "head"), CROSS_ENTROPY)
+    return derive_for(g, ADAM)
+
+
+def test_a_reading_only_bounded_above_is_unattained():
+    """`solve.unattained_readings` (what `size_eps` may not size an undamped eps at): a LayerNorm over two fixed
+    entries has no tangent, so embed's gradient is an upper bound by structure (P452 T5 B2), over three it is not; by
+    order alone, the qk-norm gains' attained path lies below an unattained one's, the other gains' does not."""
+    from tensor_engine.model_zoo.models import deep_transformer
+    from tensor_engine.solve import _at_other_scale, unattained_readings
+
+    def unattained(d):
+        return unattained_readings(d, _at_other_scale(d))
+    assert unattained(_normed(2)) == {"embed"} and not unattained(_normed(3))
+    assert unattained(derive_for(deep_transformer(), ADAM)) == {"k_norm", "q_norm"}

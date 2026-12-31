@@ -11,7 +11,7 @@ from tensor_engine import Graph, aten_lowering
 from tensor_engine.defn import correspondence, term
 from tensor_engine.defn.bounds import CountRatio, NominalCount
 from tensor_engine.errors import FrontendError
-from tensor_engine.exponents import ONE
+from tensor_engine.exponents import ONE, Mono
 from tests.plants import Plant
 
 _GRAPH = Graph()
@@ -42,10 +42,14 @@ _W, _V = _GRAPH.dim("w", base_size=6, width=1), _GRAPH.dim("v", base_size=6, wid
 _F = term.feature(_W)
 
 
-def _unscale(how="sum", correction=CountRatio((_W,)), factor=-_W.size):
-    """`_checked_unscaled` on a reduction's ``how``, times its ``Fac`` and count ``correction``."""
-    body = term.red(how, (_F,), term.Input((*_X[:2], _F), 0))
-    emitted = term.co("mul", term.co("mul", body, term.Fac()), term.Const((), correction, scale=ONE))
+def _unscale(how="sum", correction=CountRatio((_W,)), factor=-_W.size, facs=1, groups=1, scale=ONE):
+    """`_checked_unscaled` on a reduction's ``how`` in ``groups``, times ``facs`` ``Fac``s and the count ``correction``
+    (None: none) growing as ``scale``."""
+    emitted = term.red(how, (_F,), term.Input((*_X[:2], _F), 0), groups=groups)
+    for _ in range(facs):
+        emitted = term.co("mul", emitted, term.Fac())
+    if correction is not None:
+        emitted = term.co("mul", emitted, term.Const((), correction, scale=scale))
     return correspondence._checked_unscaled(emitted, SimpleNamespace(factor=factor))
 
 
@@ -65,7 +69,13 @@ PLANTS = {
             (lambda: _unscale("mean"), _unscale),                     # mean / n executed is no mean
             (lambda: _unscale(factor=ONE), _unscale),
             (lambda: _unscale(correction=CountRatio((_V,))), _unscale),
-            (lambda: _unscale("sum", NominalCount(_W.size)), lambda: _unscale("mean", NominalCount(_W.size))))),
+            (lambda: _unscale("sum", NominalCount(_W.size)), lambda: _unscale("mean", NominalCount(_W.size))),
+            (lambda: _unscale(facs=2), _unscale),                     # two multipliers
+            # no count correction: only a unit multiplier leaves the mean as it is
+            (lambda: _unscale("mean", None), lambda: _unscale("mean", None, ONE)),
+            (lambda: _unscale(groups=2), _unscale),                   # a grouped sum's count is no mean's
+            # a correction growing, not nominal / executed: past the cases, against the last one matching
+            (lambda: _unscale(scale=Mono.of(width=1)), lambda: _unscale("mean", NominalCount(_W.size))))),
     "tensor_engine.aten_lowering:_expand": Plant(
         lambda: aten_lowering._expand(term.Input(_X[::2], 0), list(_X)),        # a position axis
         lambda: aten_lowering._expand(term.Input(_X[:2], 0), list(_X)), raises=FrontendError),
