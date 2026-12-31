@@ -3244,7 +3244,8 @@ def _zoo_emitted(name: str):
 
 
 def _bound_terms(edit=None, model: str = "mlp") -> dict:
-    """The core's term binding (`term-bind`) of ``model``'s first certificate, each line through ``edit(graph, line)``."""
+    """The core's term binding (`term-bind`) of ``model``'s first certificate, each line through
+    ``edit(graph, line)``."""
     derivation, emitted = _emitted() if model == "mlp" else _zoo_emitted(model)
     lines = emitted.text.split("\n")
     return term_witness.bindings("\n".join(lines if edit is None else (edit(derivation.graph, l) for l in lines)))
