@@ -88,6 +88,10 @@ def smoke := runProbe wire
 
 private def closed (text : String) := ((Cert.parse text).bind compile).toOption.isSome
 
+-- `CertData.extentSize`: E's literal vocabulary label is fixed; on a dim no `dim` line sizes it has no role.
+#guard closed wire
+#guard !closed (wire.replace "f 2 1 i 2" "f 2 1 d v")
+
 -- W bypasses the product. V still feeds z, but neither reaches the loss.
 #guard match (Cert.parse (wire.replace "in=z " "in=a ")).bind compile with
   | .error e => e == "op 3 (b): non-participating AdamW parameter: no path to loss"

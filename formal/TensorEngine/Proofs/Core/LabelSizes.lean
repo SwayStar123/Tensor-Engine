@@ -1,10 +1,11 @@
 /- The term labels' sizes the core derives (`CertData.withSizes`, the `vd` the compilers read). For an op whose valued
    term the compilers read (`Netsor.termOf g = some t`), entry `l` of its `vd` list is label `l`'s extent size: the
-   size of its dim's `dim` line, `_` otherwise (a literal or compound extent, or a dim no line sizes: no role), so two
-   labels of one extent read one entry. `Cert.withDim` admits a `dim` line only for a monomial free of `;` and a dim not already
+   size of its dim's `dim` line, `1` for a literal extent, `_` otherwise (a dim no line sizes too), so two labels of
+   one extent read one entry. `Cert.withDim` admits a `dim` line only for a monomial free of `;` and a dim not already
    sized otherwise (another spelling of one monomial is refused too), so each dim has one size and every entry is one.
-   What rests where: a dim's size on the trace (`dim` lines are graph data); which dim a label is on, on the term,
-   bound by its witness (`TermBind.extentFault`: a label on a dim at that dim's one extent). -/
+   What rests where: a dim's size on the trace (`dim` lines are graph data); which dim a label is on, and a literal
+   extent's value, on the term, bound by its witness (`TermBind.extentFault`: dims at their extents, literals at
+   theirs). -/
 import TensorEngine.Core.NetsorTermCompile
 
 namespace TensorEngine.Core.Cert
@@ -14,9 +15,11 @@ open TensorEngine.Rules
 theorem extentSize_dim (dims : List (String × String)) (d : String) :
     extentSize dims (.dim d) = (dims.lookup d).getD "_" := rfl
 
-theorem extentSize_off (dims : List (String × String)) (e : Term.Size) (hd : ∀ d, e ≠ .dim d) :
+theorem extentSize_lit (dims : List (String × String)) (n : Int) : extentSize dims (.lit n) = "1" := rfl
+
+theorem extentSize_off (dims : List (String × String)) (e : Term.Size) (hd : ∀ d, e ≠ .dim d) (hl : ∀ n, e ≠ .lit n) :
     extentSize dims e = "_" := by
-  cases e <;> first | rfl | exact absurd rfl (hd _)
+  cases e <;> first | rfl | exact absurd rfl (hd _) | exact absurd rfl (hl _)
 
 /-- `vd` is the `;`-join of `sizeList` of the term the compilers read. -/
 theorem labelSizes_termOf (dims : List (String × String)) (g : GOp) :
