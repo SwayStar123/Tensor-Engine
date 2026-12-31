@@ -9,6 +9,7 @@
    * `Proofs/RuleCheck/Graph.lean`: graph-level soundness (`graph_sound`);
    * `Proofs/RuleCheck/GenRules.lean`, `LangSound.lean`: the generated rules (`Rules/Gen.lean`) evaluated, and the rule
      language's soundness once for every rule written in it, lifted to graphs of generated forward rules;
+   * `Proofs/RuleCheck/Helpers.lean`: the hand-written gains and readers equal those generated from the Python source;
    * `Proofs/RuleCheck/Bridge*.lean`, `ChannelGraph.lean`, `ChannelBridge.lean`: the per-op theorems feeding whole
      graphs (forward, backward, change channels);
    * `Proofs/RuleCheck/Sweep.lean`: `solve.evaluate`'s whole propagation, residual streams at their fixed point;
@@ -46,6 +47,7 @@ import TensorEngine.Generated.RuleCheck
 import TensorEngine.Proofs.RuleCheck.Bridge3
 import TensorEngine.Proofs.RuleCheck.ConcreteCatNorm
 import TensorEngine.Proofs.RuleCheck.ConcreteMuon
+import TensorEngine.Proofs.RuleCheck.Helpers
 import TensorEngine.Proofs.RuleCheck.Link
 import TensorEngine.Proofs.RuleCheck.Link2
 import TensorEngine.Proofs.RuleCheck.LinkActions

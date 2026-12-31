@@ -339,6 +339,11 @@ class Str:
 
 
 @dataclass(frozen=True, eq=False)
+class Param:
+    name: str                   # a shared helper's string argument (`helpers`)
+
+
+@dataclass(frozen=True, eq=False)
 class Absent(Cond):
     e: Expr
 
@@ -550,9 +555,7 @@ class RuleSet:
 
     def claims(self, direction: str | None = None, lean: bool = False) -> tuple[str, ...]:
         """The names of the claims its rules (or the one rule ``direction``) read; ``lean``: those Lean reads."""
-        nodes = [n for d, roots in self.roots() if direction in (None, d) for r in roots for n in walk(r, lean)]
-        return tuple(sorted({n.name for n in nodes if isinstance(n, Claim)}
-                            | {n.claim for n in nodes if isinstance(n, Scale)}))
+        return tuple(sorted(claim_names([r for d, roots in self.roots() if direction in (None, d) for r in roots], lean)))
 
 
 # an input's gradient ``G`` summed over the copies of the axes the input is broadcast along, as its arithmetic
@@ -578,6 +581,12 @@ def linear_reduction(name: str, size, coherent: bool = False) -> RuleSet:
     init = Sum(X, SumGains(size, "independent"), K)
     return RuleSet(name, forward=If(INIT_COHERENT, Sum(X, coherent_split(size), K), init) if coherent else init,
                    delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(size, "aligned"), K)), backward=(Sum(G, K),))
+
+
+def claim_names(roots, lean: bool = False) -> set[str]:
+    """The claims the expressions read (``lean``: in what Lean runs)."""
+    return {n.name if isinstance(n, Claim) else n.claim
+            for r in roots for n in walk(r, lean) if isinstance(n, (Claim, Scale))}
 
 
 def walk(node, lean: bool = False):

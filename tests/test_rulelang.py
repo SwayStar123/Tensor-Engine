@@ -17,12 +17,12 @@ from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Ch
                                     Each, EffectiveCount, Emit, Fail, FixedSums, If, Input, Item, Le, Let, MaxOf,
                                     OnCopies, OnTestedInput, Prune, Ref, Regime, Require, RuleSet, Saturate, Scale, Str,
                                     Sub, Sum, SumGains, Term, Under, UpdateGains, Var, claim, present, walk)
-from tensor_engine.rulelang.lean import TARGET, arms, camel, check, cond, dispatch, expr, render
+from tensor_engine.rulelang.lean import TARGET, arms, camel, check, cond, dispatch, expr, files, stale
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
 from tensor_engine.rulelang.semantics import record_branches
 from tensor_engine.rulelang.vocabulary import ATTRS, FLAGS, ITEMS, STRS, VARS
-from tests import gen_rulecheck_claims as gen
+from tests.lean_model import model_source
 from tests.lean_runner import failure, lake, lean_file, requires_lean
 
 LANG = TARGET.with_name("Lang.lean")
@@ -30,9 +30,10 @@ W, L = Mono.of(width=1), Mono.of(depth=1)
 
 
 @pytest.mark.generated("rulelang")
-def test_generated_rules_are_fresh():
-    assert TARGET.read_text(encoding="utf-8") == render(), \
-        "formal/TensorEngine/Rules/Gen.lean is stale: run python -m tensor_engine.rulelang --write"
+def test_generated_rule_model_files_are_fresh():
+    old = [path.name for path, text in files().items()
+           if not path.exists() or path.read_text(encoding="utf-8") != text] + [path.name for path in stale()]
+    assert not old, f"formal/TensorEngine/Rules/ is stale ({old}): run python -m tensor_engine.rulelang --write"
 
 
 def _constructors(inductive: str) -> set[str]:
@@ -49,7 +50,7 @@ def test_the_lean_semantics_reads_the_same_vocabulary(inductive, names):
 
 def _model_function(name: str) -> str:
     """The hand-written rule ``name`` of the Lean rule model (comments removed)."""
-    return re.search(rf"\ndef {name} .*?(?=\n(?:def|theorem|end) )", gen.model_source(), flags=re.DOTALL).group(0)
+    return re.search(rf"\ndef {name} .*?(?=\n(?:def|theorem|end) )", model_source(), flags=re.DOTALL).group(0)
 
 
 LEAN_RULES = {"forward": "forwardPrim", "delta": "delta", "backward": "backward",

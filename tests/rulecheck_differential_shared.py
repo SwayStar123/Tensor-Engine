@@ -33,7 +33,7 @@ The rules' own branches are counted while the expected answers are computed (`te
 so `tests/test_rulecheck.py` can require that every branch of every modelled rule is reached by some query.
 
 What this test cannot see: the model reads the claims' coefficients from a file generated from tensor_engine/claims
-(tests/gen_rulecheck_claims.py), so a wrong coefficient inside a claim's own terms is copied into the model and both
+(tensor_engine/rulelang/lean.py), so a wrong coefficient inside a claim's own terms is copied into the model and both
 sides agree; only the claim's `<claim>_scaling_holds` proof (tests/test_claims.py) catches that. The test checks the
 wiring of claims to op inputs, branches, effects and helpers.
 """
