@@ -162,10 +162,12 @@ def _cells(model: str, name: str, result):
 
 def _parameter(model: str, name: str, result) -> list[str]:
     """Every cell of ``name`` gated; an open lr executed on a branch is a decided numerical check on the declared
-    premises."""
+    premises at the trace's P_eff, which does not clear a release run's branch."""
     cells = _cells(model, name, result)
     problems = gate(model, name, cells, result)
     if name in branched(result):
+        problems.append(f"{name}: its lr's branch is read at the trace's positions per step only; a release run's "
+                        "decide its side, which the gate does not measure (findings 2026-12-31)")
         reason = cells[name]["lr"]["width"].reason
         if "past every meeting its first sweep crosses" not in reason or "sit after" not in reason:
             problems.append(f"{name}: past-sweep lr reason does not read the branch: {reason}")

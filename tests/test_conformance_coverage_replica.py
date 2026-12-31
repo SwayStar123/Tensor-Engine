@@ -43,6 +43,39 @@ def test_a_past_row_unread_at_roundoff_beside_a_decided_base_row_is_lost_to_the_
     assert eps.lost == ((Unresolved.MIXED_ROUNDOFF, str(mixed)),) and str(mixed) not in eps.checks, eps
 
 
+def test_the_gate_fails_an_unpowered_cell_and_a_listed_miss_off_its_pin(monkeypatch):
+    """A decided update row moved +1.0 at standard error 1.0 (no power at 8 seeds) fires the gate on its lr cell as
+    underpowered, with the seeds that power it; a listed failed lr cell passes at its pinned slope and fails off it."""
+    from tensor_engine.coverage import READS
+    from tensor_engine.validate import ModuleConformance, param_uses
+    from tensor_engine.verification import Outcome
+    from tests import test_conformance_coverage as dense
+    from tests.slope_null import Mean
+    _, _, _, rules, _, derivation = dense._dense(2, 8)
+    name = "w.weight"
+    uses = [op.output.name for op in param_uses(derivation.graph, name)]
+    unread = {(q, y): "not measured here" for qs in READS.values() for q in qs for y in (*uses, name)}
+
+    def gated(measured, se, pins):
+        monkeypatch.setattr(replica_gate, "listed_cells", lambda model: pins)
+        result = ModuleConformance()
+        result["width"], result.ratios["width"], result.level = [Check("update", name, -1.0, measured, se, 8)], \
+            DEFAULT_RATIOS, 0.01
+        result.unchecked["width"] = {k: why for k, why in unread.items() if k != ("update", name)}
+        cells = coverage(derivation, {name: rules[name]}, result, ("width",))
+        return cells[name]["lr"]["width"].status, [p for p in _gate(REPLICAS[0], name, cells, result)
+                                                     if p.startswith(("underpowered", "listed", "unlisted"))
+                                                     and f"{name} lr" in p]
+
+    assert gated(-1.0, 0.01, {}) == (Outcome.ONSET, [])
+    status, problems = gated(0.0, 1.0, {})
+    assert status is Outcome.UNDERPOWERED and len(problems) == 1, problems
+    assert problems[0].startswith(f"underpowered: {name} lr: powered at ") and "(--seeds " in problems[0]
+    assert gated(-1.5, 0.01, {(name, "lr"): Mean(-1.5, 0.01, 7)}) == (Outcome.FAILED, [])
+    status, problems = gated(-1.5, 0.01, {(name, "lr"): Mean(-1.3, 0.01, 7)})
+    assert status is Outcome.FAILED and [p.split(" moved")[0] for p in problems] == [f"listed miss {name} lr"]
+
+
 class _Crossing:
     """A first-step crossing as `validate` renders one."""
     under = ()
