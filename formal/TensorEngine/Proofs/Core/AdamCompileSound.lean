@@ -88,9 +88,10 @@ def smoke := runProbe wire
 
 private def closed (text : String) := ((Cert.parse text).bind compile).toOption.isSome
 
--- `CertData.extentSize`: E's literal vocabulary label is fixed; on a dim no `dim` line sizes it has no role.
+-- `CertData.extentSize`: the literal vocabulary label (E's and R's) is fixed; on a dim no `dim` line sizes it has no
+-- role, and the plan does not compile.
 #guard closed wire
-#guard !closed (wire.replace "f 2 1 i 2" "f 2 1 d v")
+#guard (wire.splitOn "f%202%201%20i%202").length == 3 && !closed (wire.replace "f%202%201%20i%202" "f%202%201%20d%20v")
 
 -- W bypasses the product. V still feeds z, but neither reaches the loss.
 #guard match (Cert.parse (wire.replace "in=z " "in=a ")).bind compile with
