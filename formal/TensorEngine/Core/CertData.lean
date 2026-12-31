@@ -1407,7 +1407,7 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
   let c ← (text.splitOn "\n").foldlM (line r) empty
   let c := { c with ops := decideLives (decideZeros (withReads (withSizes c.dims c.ops))) }
   let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
-  -- split reads and copy cuts, before the decisions below read the ops (none reads them: `GOp.node` does not)
+  -- the core's split reads and copy cuts (`Split.decide`, `GOp.decideCopies`)
   let a := (Protocol.assumptions c.assume).toOption
   let split := Split.decide (c.ops.map (·.node c)) c.streams (DepthTie.decide (c.ops.map (·.node c)) c.streams)
     fun out => a.all (initCoherent { kind := "", outputName := out })
