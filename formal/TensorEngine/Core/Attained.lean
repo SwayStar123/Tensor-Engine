@@ -391,8 +391,8 @@ def routeGrad (c : Cert) (j : Nat) (g : GOp) : Option (List Source) :=
 
 /-- What the update-attainment decision reads of op `j` (`Gradient.Node`): its gradient edges and parameter use at unit
     scales, its parameter zero at init without a `sigma` variable, and its output gradient's `routeGrad`. An edge is
-    attained where the op sends a gradient there outside a bounded or broadcast copy sum and its backward rule gives one there on
-    attained claims (`attainedRun`); its use where it passes its parameter a gradient outside a bounded copy sum and its
+    attained where the op sends a gradient there outside a bounded or broadcast copy sum and its backward rule gives
+    one there on attained claims (`attainedRun`); its use where it passes its parameter a gradient outside a bounded copy sum and its
     `param_activation` rule does, neither reading a sum CLT where that is an upper bound only. What does not evaluate
     is not attained. Each premise carries this op, the pass that read it and the claim resting on it (`Source`). -/
 def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node Source :=

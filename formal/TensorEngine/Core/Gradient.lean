@@ -2,7 +2,7 @@
    proves a parameter it shows attained is reached along the nodes' edges). A parameter's update is attained
    (`solve.unattained_gradients`' strong set) where one of its uses lies on a chain of attained gradient edges from a
    loss input or an output the gradient route reads (`gradNode`'s `grad`): each edge an input the op sends a gradient
-   to, outside a bounded copy sum, whose backward rule reads only attained claims there. Trusted: the nodes' fields
+   to, outside a bounded or broadcast copy sum, whose backward rule reads only attained claims there. Trusted: the nodes' fields
    (`gradNode`) except `grad` (`gradNode_route_sound`). Lean core only. -/
 import TensorEngine.Rules.Exp
 
