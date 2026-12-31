@@ -6,6 +6,7 @@ import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.ContextReads
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.Fold
@@ -168,6 +169,7 @@ namespace TensorEngine.Core
 #print axioms ScalarMap.Series.compute_sound
 #print axioms Chart.compute_sound
 #print axioms Chart.action_sound
+#print axioms ContextReads.run_sound
 #print axioms Chart.profile_sound
 #print axioms Chart.derivative_sound
 #print axioms Chart.localSlope_sound
