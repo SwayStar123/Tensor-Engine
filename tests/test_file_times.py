@@ -16,9 +16,10 @@ from _pytest.reports import TestReport
 
 from tests import schedule, suite_budget, verdicts
 from tests.child_process import cores
-from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, READERS, ROOT, SUITE_SECONDS, WORKERS, projected_run, read,
-                            unit_of, weights)
+from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, READERS, ROOT, SUITE_SECONDS, WORKERS, file_of,
+                            projected_run, read, unit_of, weights)
 
+SHARD_FILE = "tests/test_rulecheck_differential_corpus.py"      # a `FIRST` file whose tests are scheduled one by one
 LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thirds of the run to balance the rest
 # a synthetic suite on two workers and a 12.25 GiB budget: (seconds, tests, increase, retained in GiB) per unit.
 # test_e.py starts a subprocess holding `HELD` GiB that lives as long as its worker: its retained memory. Counted in
@@ -106,7 +107,8 @@ class Suite:
         if report.failed:
             self.failed.append(report.nodeid)
     def pytest_collection_finish(self, session):
-        self.items = [(item.nodeid, "rulecheck_corpus" in item.fixturenames) for item in session.items]
+        self.items = [(item.nodeid, bool({"rulecheck_corpus", "primcheck_replays"} & set(item.fixturenames)))
+                      for item in session.items]
 suite = Suite()
 status = pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", "tests"], plugins=[suite])
 with open(sys.argv[1], "w") as out:
@@ -117,7 +119,7 @@ with open(sys.argv[1], "w") as out:
 @functools.cache
 def suite_items() -> list[tuple[str, bool]]:
     """The whole suite's items as its run collects them (a fresh pytest collecting `tests`, whatever this session
-    selected): node id, and whether the item requests conftest's `rulecheck_corpus`."""
+    selected): node id, and whether the item requests conftest's `rulecheck_corpus` or `primcheck_replays`."""
     with tempfile.TemporaryDirectory() as folder:
         out = Path(folder) / "items.json"
         env = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST_")}
@@ -136,9 +138,10 @@ def test_the_rows_are_the_units_the_suite_collects():
         assert (sorted(units - table.keys()), sorted(table.keys() - units)) == ([], [])
 
 
-def test_the_readers_are_the_units_requesting_the_corpus():
-    """`READERS`, held back by the scheduler, are exactly the units with an item requesting the corpus."""
-    assert {unit_of(nodeid) for nodeid, reads in suite_items() if reads} == READERS
+def test_the_readers_are_the_units_requesting_an_entry_and_building_none():
+    """`READERS`, held back by the scheduler, are exactly the units with an item requesting a shared entry that are no
+    `FIRST` (building) unit."""
+    assert {unit_of(nodeid) for nodeid, reads in suite_items() if reads and file_of(nodeid) not in FIRST} == READERS
 
 
 SHORT_LIVED = """
@@ -465,7 +468,7 @@ def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none
 
 def test_a_unit_building_an_entry_others_read_is_handed_out_before_longer_units():
     """`FIRST`: a corpus shard's unit starts before a longer unit, which would otherwise start first."""
-    shard = f"{next(iter(FIRST))}::test_shard"
+    shard = f"{SHARD_FILE}::test_shard"
     times = {"seconds": {shard: [1.0, 1], "tests/test_long.py": [5.0, 1], "tests/test_longer.py": [6.0, 1]}}
     memory = {"fresh": 0.5, "units": {unit: [0.1, 0.0] for unit in times["seconds"]}}
     _, decisions = projected_run(times, memory, 1, 10.0)
@@ -474,7 +477,7 @@ def test_a_unit_building_an_entry_others_read_is_handed_out_before_longer_units(
 
 def _replay(units, workers, budget, monkeypatch, readers=()):
     """Each unit's start in the replay of ``units`` (key: (seconds, increase, retained); an int key a `FIRST` shard)."""
-    name = {key: f"{next(iter(FIRST))}::test_shard[{key}]" if isinstance(key, int) else f"tests/test_{key}.py"
+    name = {key: f"{SHARD_FILE}::test_shard[{key}]" if isinstance(key, int) else f"tests/test_{key}.py"
             for key in units}
     monkeypatch.setattr(schedule, "READERS", frozenset(name[key] for key in readers))
     times = {"seconds": {name[key]: [seconds, 1] for key, (seconds, *_) in units.items()}}
