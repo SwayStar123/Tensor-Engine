@@ -821,7 +821,7 @@ unsafe def observableOps (runtime : UseTable) (ops : Array Name) (reached : Name
   let evaluate ← replayEvaluator `run
   let tB ← IO.monoMsNow
   let baselines := queries.map fun query => (query, evaluate query)
-  IO.eprintln s!"PROF baselines {baselines.size} in {(← IO.monoMsNow) - tB} ms"
+  IO.eprintln s!"PROF baselines {baselines.length} in {(← IO.monoMsNow) - tB} ms"
   let tCompile ← IO.mkRef 0
   let tEval ← IO.mkRef 0
   let nEval ← IO.mkRef 0
