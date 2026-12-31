@@ -85,7 +85,7 @@ def identified(check, moved: Mapping[int, float | None], level: float) -> set[st
     def seen(move: float) -> bool:
         if isinstance(check, Finding):
             return abs(move) >= SMALL_SIZES + DEPARTURE - SLOPE_ROUNDING
-        bias = 0.0 if check.unbiased is not None else SMALL_SIZES
+        bias = 0.0 if check.unbiased else SMALL_SIZES
         return check.power_against(abs(move) + SLOPE_ROUNDING, SMALL_SIZES, level, bias) >= POWER
     return {SIDES[0] if direction > 0 else SIDES[1] for direction, move in moved.items()
             if move is not None and seen(move) and check.side != (LOWER if move > 0 else UPPER)}

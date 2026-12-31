@@ -409,7 +409,7 @@ def test_a_side_counts_only_where_the_declared_alternative_separates():
     down); an upper bound (biased: its eps or retraction) closes only the larger side."""
     level = validate.ERROR_RATE
     biased = Check("forward", "y", 0.0, 0.0, 0.05, 8)
-    exact = replace(biased, quantity="update", unbiased="planted")
+    exact = replace(biased, quantity="update", unbiased=True)
     upper = Check("update", "w", 0.0, 0.0, 0.05, 8, Bound(UPPER, ""))
     assert identified(biased, {1: ALTERNATIVE, -1: -ALTERNATIVE}, level) == set()
     assert identified(biased, {1: 2 * ALTERNATIVE, -1: -2 * ALTERNATIVE}, level) == {"larger", "smaller"}

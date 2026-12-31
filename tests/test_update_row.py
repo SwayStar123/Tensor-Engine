@@ -166,8 +166,8 @@ def test_coverage_update_identifies_lr():
     moved = shifts.moved(MODULE_HIDDEN, "lr", "update", MODULE_HIDDEN)
     assert moved == pytest.approx({1: ALTERNATIVE, -1: -ALTERNATIVE})
     check = next(c for c in result["width"] if (c.quantity, c.name) == ("update", MODULE_HIDDEN))
-    assert check.unbiased is not None and identified(check, moved, result.level) == set(SIDES)
-    assert identified(replace(check, unbiased=None), moved, result.level) == set()   # the exemption is what credits it
+    assert check.unbiased and identified(check, moved, result.level) == set(SIDES)
+    assert identified(replace(check, unbiased=False), moved, result.level) == set()   # the exemption is what credits it
     assert _outcome(check, result.level) is Outcome.PASSED
 
 
