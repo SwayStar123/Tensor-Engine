@@ -19,6 +19,7 @@ from tests.primcheck_replay import OPS, ROOT, lean_build_fingerprint
 GROUPS = 4
 # These suite items use Lean #eval and record no checked primcheck queries.
 EVAL_ONLY = (
+    "tests/test_lean_differential_term.py::test_every_op_not_evaluated_is_pinned_with_its_reason",
     "tests/test_lean_differential_order_one.py::test_dyadic_and_elementary_ops_match_python",
     "tests/test_lean_differential_order_one.py::test_programs_and_their_evaluation_match_python",
     "tests/test_lean_differential_order_one.py::test_cell_enclosures_match_python",
