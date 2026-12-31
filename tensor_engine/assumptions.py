@@ -1607,9 +1607,15 @@ def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
         "which read no constant, still hold M = O(1).")
 
 
-def positive_input_floor(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
-    """A floored activation's input (`Activation.floored`) whose entries the graph bounds below by a positive constant
-    (`primitives.base.entry_floor`); ``claims``: its forward, Lipschitz and backward claims."""
+def positive_input_floor(op: str, fn: str, claims: tuple[str, ...], *, reduction: bool = False) -> Stated:
+    """A floored activation's domain, structural or assumed under the input law for a nonnegative reduction."""
+    if reduction:
+        return per_op(
+            "positive input floor", op,
+            f"For {fn} ({', '.join(claims)}), the graph certifies nonnegative summands only. Assume every "
+            "reduction is nonempty and the input law bounds every resulting entry below by one fixed m > 0 "
+            "across all sizes, draws and steps, including both endpoints of every change and after rounding. "
+            "Nonzero energy almost surely is not enough: a fixed number of Gaussian samples has no such floor.")
     return per_op(
         "positive input floor", op,
         f"Each {fn} activation's claims ({', '.join(claims)}) hold on inputs at least a positive m. The graph floors "
@@ -2624,6 +2630,12 @@ ATTAINED_GATE_CHANGE = Stated(
     "claims.act_lipschitz) up to a constant, uniformly along the ray: a fixed fraction of the input change's mean "
     "square sits on entries where x and x + dx lie in [-2, 2], where the gate's slope is at least 5 e^-5 / 11 "
     "(act_bounded_decay_backward_lower's bound; mean value theorem)")    # read on the gate's change row (READINGS)
+
+BOUNDED_INPUT_GRADIENT_MASS = Stated(
+    "gradient mass on bounded inputs",
+    "At every backward read, a fixed fraction ρ > 0 of the incoming gradient's squared mass lies on entries "
+    "whose activation input is at most M, with M > 0 fixed across sizes, draws and steps. For a square root "
+    "on positive inputs this retains at least ρ/(4 M) of the mean square without gradient independence.")
 
 ATTAINED_GATE_GRADIENT = Stated(
     "attained gate gradient",

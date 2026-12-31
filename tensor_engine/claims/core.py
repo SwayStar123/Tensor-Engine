@@ -324,8 +324,12 @@ class Bounds(Enum):
 @dataclass(frozen=True)
 class LowerCredit:
     """A lower bound a claim's Lean statements prove on named stated premises (`Claim.lower`); ``lean``: its Lean Prop."""
-    conditions: tuple[str, ...]
+    premises: tuple[Stated, ...]
     lean: str
+
+    @property
+    def conditions(self) -> tuple[str, ...]:
+        return tuple(p.name for p in self.premises)
 
 
 TERMS_BOUNDS = {"bound": Bounds.UPPER, "lower": Bounds.LOWER}     # the `bounds` a one-sided `terms_kind` declares
@@ -706,7 +710,7 @@ class Claim:
             out += (f"\n/-- Consequence `{fact}` of `{self.name}_identity`, read by the rules. -/\n"
                     f"def {self.name}_{fact} : Prop :=\n{indent(self._fill(template))}\n")
         if self.lower is not None:
-            out += (f"\n/-- A lower bound of `{self.name}_identity`'s change, on the premises "
+            out += (f"\n/-- A lower bound for `{self.name}_identity`, on the premises "
                     f"{', '.join(self.lower.conditions)}. -/\n"
                     f"def {self.name}_lower : Prop :=\n{indent(self._fill(self.lower.lean))}\n")
         return out

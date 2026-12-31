@@ -1,4 +1,3 @@
 mean_abs_norm: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 powermean4: Co(mul)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
-rms_pool: Co(sqrt)[b, d]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
 softmax_two_axes: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range

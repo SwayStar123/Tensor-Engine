@@ -150,15 +150,15 @@ def boundary(axis, fraction):
 VALUE_NODES = {term.Input, term.Param, term.Const, term.Fac, term.Buf, term.Draw, term.Sel,
                 term.Co, term.Red, term.Move, term.Ein, term.Stop}
 CONSTRUCTORS = VALUE_NODES | {term.Pred, term.Slot, term.Fold, term.Rec}
-_BUILTINS = ACTIVATIONS.copy()
+REGISTERED = ACTIVATIONS.copy()
 
 
 def _degree_kernel(fn) -> str | None:
-    """Use a validated family name; the degree theorem allows any fixed node-local slope."""
+    """The original scalar kernel, collapsing only genuine members to their registered family."""
     # Until torch_ops is loaded its table comes from the registry.
     table = getattr(sys.modules.get("tensor_engine.torch_ops"), "ACTIVATIONS", {})
     family, member, _ = fn.partition("@")
-    original = _BUILTINS.get(family)
+    original = REGISTERED.get(family)
     if original is None:
         return fn if family not in ACTIVATIONS and fn not in ACTIVATIONS and fn not in table else None
     current = ACTIVATIONS.get(family)
