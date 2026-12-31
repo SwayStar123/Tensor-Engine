@@ -12,13 +12,8 @@ from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
-from ..activations import ACTIVATIONS
 from . import term
 from .memo import dependent
-
-
-# A replacement executor under an old registry key does not inherit the original function's guarantees.
-_KERNELS = {name: act.torch for name, act in ACTIVATIONS.items()}
 
 
 def machine_epsilon(ctx):
@@ -28,12 +23,8 @@ def machine_epsilon(ctx):
 
 
 def _function(t):
-    # A family member (`fn@value`) is sent by its family's name: a core table keyed by name (`ScalarParity.fnParity`)
-    # must list no family.
-    name = t.fn.partition("@")[0]
-    if name in _KERNELS and ACTIVATIONS[name].torch is not _KERNELS[name]:
-        return "?"
-    return core._name(name)
+    from .reads import _degree_kernel
+    return core._name(_degree_kernel(t.fn) or "?")
 
 
 @dataclass(frozen=True)

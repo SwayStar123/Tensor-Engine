@@ -43,6 +43,7 @@ namespace TensorEngine
 #print axioms act_sqrt_lipschitz_scaling_holds
 #print axioms act_sqrt_backward_identity_holds
 #print axioms act_sqrt_backward_scaling_holds
+#print axioms act_sqrt_backward_lower_holds
 #print axioms act_gaussian_moments_identity_holds
 #print axioms act_lipschitz_identity_holds
 #print axioms act_lipschitz_scaling_holds

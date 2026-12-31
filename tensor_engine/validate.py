@@ -839,6 +839,13 @@ def _classes(graph, shape: Shape) -> int:
     return shape.size(graph, logits.dims[0].name)
 
 
+def _class_grid(reserved, prefix) -> tuple:
+    """Keep the original random stream for a logits prefix covered by the reserved label grid."""
+    if len(reserved) == len(prefix) and all(n >= k for n, k in zip(reserved, prefix)):
+        return reserved
+    return prefix
+
+
 def _objective(graph, t, y, targets, batch: int) -> torch.Tensor:
     """The loss of one loss input ``t`` (executed value ``y``) under its objective's law (`objectives.law`), summed over
     its feature entries and positions and averaged over the batch: cross-entropy over its classes (its one feature dim)
@@ -862,10 +869,10 @@ def _objective(graph, t, y, targets, batch: int) -> torch.Tensor:
         return F.cross_entropy(rows, torch.multinomial(finite.double(), 1).squeeze(1), reduction="sum") / batch
     if len(t.dims) != 1:
         raise UnsupportedMeasurementError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
-    if targets is None:
-        targets = torch.randint(0, y.shape[-1], y.shape[:2])
     expected = y.shape[:-1]
-    if targets.ndim != len(expected) or any(have < want for have, want in zip(targets.shape, expected)):
+    if targets is None:
+        targets = torch.randint(0, y.shape[-1], expected)
+    if _class_grid(targets.shape, expected) != targets.shape:
         raise ValueError(f"targets shape {tuple(targets.shape)} cannot label logits prefix {tuple(expected)}")
     targets = targets[tuple(slice(0, size) for size in expected)]
     return F.cross_entropy(y.reshape(-1, y.shape[-1]), targets.reshape(-1), reduction="sum") / batch
@@ -962,7 +969,7 @@ class _HeldObjective:
             return None
         if y.dim() == 3 + len(self.t.dims):
             return torch.multinomial(_visible_rows(y)[1].double(), 1, generator=self.generator).squeeze(1)
-        return torch.randint(0, y.shape[-1], y.shape[:2], generator=self.generator)
+        return torch.randint(0, y.shape[-1], y.shape[:-1], generator=self.generator)
 
 
 def _auxiliary(graph, traced, base_positions: Mapping, ratios, draw: int, data=None) -> dict:
@@ -1435,6 +1442,13 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                           for n, x in _inputs(graph, shape, batch, T).items()}
                 return inputs, torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
 
+            def on_grid(logits, targets) -> torch.Tensor | None:
+                if targets is not None:
+                    y, = logits
+                    if _class_grid(targets.shape, y.shape[:-1]) != targets.shape:
+                        return None   # draw from the actual prefix in _objective
+                return targets
+
             runs, measured, damped, widened = [torch.get_default_dtype()], {}, {}, []
             for again, dtype in enumerate(runs):    # a float64 rerun is appended when a unit reads at roundoff
                 update = 1
@@ -1451,6 +1465,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         if again or update not in live:     # the rerun takes the measured steps unmeasured
                             opt.zero_grad()
                             logits, _ = model(None, inputs=inputs)
+                            targets = on_grid(logits, targets)
                             mean_loss(graph, logits, targets, batch, shape.ratios).backward()
                             opt.step()
                             trained.append(damped_sizes(opt, _layer_name))
@@ -1463,6 +1478,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                             opt.zero_grad()
                             masks = generator_states()    # the after-step forward redraws the same random ops (dropout)
                             logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
+                            targets = on_grid(logits, targets)
                             mean_loss(graph, logits, targets, batch, shape.ratios).backward()
                             if uncounted := _verify_use_counts(
                                     graph, _expected_uses(step_counted, shape.ratios),
@@ -6613,9 +6629,8 @@ def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int,
 
 
 def draw_targets(graph, data, outputs: Sequence[torch.Tensor], batch: int, seq: int) -> dict:
-    """Each loss input's random targets under its law, drawn in order (``outputs``: their values): (batch, seq) classes
-    from ``data.targets`` (default uniform) for a cross-entropy, Gaussian ones of ``data``'s RMS for a squared error,
-    none for the value; a supplied law's are not drawn."""
+    """Draw targets in loss order: classes from ``data.targets`` (default uniform) per example or token for
+    cross-entropy, Gaussian ones of ``data``'s RMS for squared error, none for the value."""
     out = {}
     for t, logits in zip(graph.loss_inputs, outputs, strict=True):
         law = objective_law(graph, t)
@@ -6628,11 +6643,16 @@ def draw_targets(graph, data, outputs: Sequence[torch.Tensor], batch: int, seq: 
             out[t] = None
         elif law != "cross_entropy":
             raise UnsupportedMeasurementError(f"{t.name}: a supplied cotangent law's targets are not drawn")
-        elif data is None or data.targets is None:
-            out[t] = torch.randint(0, logits.shape[-1], (batch, seq))
         else:
-            law = torch.as_tensor(data.targets, dtype=torch.float64)
-            out[t] = torch.multinomial(law, batch * seq, True).view(batch, seq)
+            # Pairwise losses draw visible keys separately in _objective; retain their RNG reservation.
+            grid = (batch, seq)
+            if logits.dim() != 3 + len(t.dims):
+                grid = _class_grid(grid, logits.shape[:-1])
+            if data is None or data.targets is None:
+                out[t] = torch.randint(0, logits.shape[-1], grid)
+            else:
+                law = torch.as_tensor(data.targets, dtype=torch.float64)
+                out[t] = torch.multinomial(law, math.prod(grid), True).view(grid)
     return out
 
 

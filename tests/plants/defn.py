@@ -103,6 +103,15 @@ def _cycle(loop):
     return term.walk(x)
 
 
+def _reduction_floor(zero):
+    """A zero lift contradicts the assumed positive floor at the root."""
+    from tensor_engine.onset import zero_at_init
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), g.dim("d", width=1), "lift")
+    g.act(g.position_reduce(g.mul(h, h), "mean"), "sqrt")
+    return zero_at_init(g, zero=zero)
+
+
 def _direction(reverse):
     from dataclasses import replace
     g = Graph()
@@ -410,6 +419,8 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
           "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
           "tensor_engine.defn.pointwise:inputs": guards(_added, (slice(0, 1),), [(0,)], DerivationError),
           "tensor_engine.defn.term:_walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
+          "tensor_engine.primitives.act:Act.forward_value": guards(
+              _reduction_floor, ((),), [(("lift",),)], raises=DerivationError),
           "tensor_engine.defn.reads:_degree_kernel": Plant(
               lambda: reads._degree_kernel("leaky_relu@2"), lambda: reads._degree_kernel("leaky_relu@0.25"),
               fired=lambda name: name is None, silent=lambda name: name == "leaky_relu"),

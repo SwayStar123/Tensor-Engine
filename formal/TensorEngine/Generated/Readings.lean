@@ -40,7 +40,7 @@ def readings : List Reading := [
   ⟨"act", "backward", "act_exp_subgaussian_backward", "exp (subgaussian)", 0, "in0: g", "0", ["0"], true, [], ["activation gradient independence"]⟩,
   ⟨"act", "backward", "act_softplus_backward", "softplus", 0, "in0: g", "0", ["0"], false, [], []⟩,
   ⟨"act", "backward", "act_softplus_backward", "sqrt_softplus", 0, "in0: g", "0", ["0"], false, [], []⟩,
-  ⟨"act", "backward", "act_sqrt_backward", "sqrt", 0, "in0: g", "0", ["0"], false, [], []⟩,
+  ⟨"act", "backward", "act_sqrt_backward", "sqrt", 0, "in0: g", "0", ["0"], true, [], ["gradient mass on bounded inputs"]⟩,
   ⟨"act", "delta", "act_exp_lipschitz", "exp", 0, "dx0", "", ["0"], true, [], []⟩,
   ⟨"act", "delta", "act_exp_nonpositive_change", "exp (nonpositive)", 0, "dx0", "", ["0"], false, [], []⟩,
   ⟨"act", "delta", "act_exp_subgaussian_change", "exp (subgaussian)", 0, "dx0", "", ["0"], true, [], []⟩,

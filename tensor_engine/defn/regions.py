@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 import math
-import sys
 from fractions import Fraction
 from functools import lru_cache
 from types import SimpleNamespace
 
 from .. import core, gauss_quad, rulelang as r
-from ..activations import ACTIVATIONS, resolve
+from ..activations import ACTIVATIONS
 from ..assumptions import CHART_LAW, per_op
 from ..steps import STEPS
 from ..errors import DerivationError
@@ -16,13 +15,11 @@ from . import term
 from .canonical import number
 from .correspondence import _local
 from .program import require
-
-# Charts and quadrature contracts cover the shipped functions, not replacements under their names.
-_REGISTERED = dict(ACTIVATIONS)
+from .reads import REGISTERED, _degree_kernel
 
 
 _ARITY = {
-    **dict.fromkeys((*_REGISTERED, *STEPS, "identity", "sq", "sqrt", "sqrt0", "rsqrt", "neg", "reciprocal", "cos",
+    **dict.fromkeys((*REGISTERED, *STEPS, "identity", "sq", "sqrt", "sqrt0", "rsqrt", "neg", "reciprocal", "cos",
                     "abs", "exp", "log", "sin", "clamp", "slope", "zeros_like", "ones_like", "isfinite"), 1),
     **dict.fromkeys(("add", "sub", "mul", "div", "pow", "max", "min", "winner", "equal", "share", "mask_mul"), 2),
     "where": 3,
@@ -44,7 +41,7 @@ def validate_inputs(out):
             if n.fn in ("mul", "div", "neg", "reciprocal"):
                 literal_bits[n] = sum(literal_bits.get(a, 0) for a in n.args)
             key = n.fn.partition("@")[0]
-            if key in _REGISTERED and "@" in n.fn:
+            if key in REGISTERED and "@" in n.fn:
                 try:
                     ACTIVATIONS[n.fn]
                 except (KeyError, ValueError):
@@ -80,6 +77,12 @@ def _negates(fn, literals):
     return core.equivalent(wire(candidate), wire(term.co("neg", x)))
 
 
+def floored_leaf(fn):
+    """Only the registered implementation can claim its floor contract."""
+    leaf = REGISTERED.get(fn)
+    return leaf is not None and leaf.floored and core.available() and _original(fn, leaf)
+
+
 def registry_paths(out):
     """Pure registered chains; Chart.reflection preserves both magnitudes at a negated port."""
     ports, paths = set(), set()
@@ -91,7 +94,8 @@ def registry_paths(out):
                 ports.add(n)
             elif len(n.args) == 1 and n.fn.partition("@")[0] in ACTIVATIONS:
                 a, = n.args
-                if a in ports or core.available() and a in paths and not ACTIVATIONS[n.fn].flat:
+                if (a in ports or isinstance(a, term.Red) and floored_leaf(n.fn)
+                        or core.available() and a in paths and not ACTIVATIONS[n.fn].flat):
                     paths.add(n)
     return ports, paths
 
@@ -110,10 +114,10 @@ def cuts(out):
             source[x] = None
         elif isinstance(x, term.Co) and x.attr is None and x.fn not in STEPS:
             leaves = {source[a] for a in x.args if source[a] is not None}
-            # A registry-only partial is an instruction boundary, not a
-            # chart slope. Closed nodes still need exact quadrature programs.
+            # A reduction may supply a floored leaf's domain outside the all-real chart.
             if (leaves and x.fn.partition("@")[0] in ACTIVATIONS and
-                    (leaves & boundaries or core.chart_leaf(x.fn) != "slope")):
+                    (leaves & boundaries or core.chart_leaf(x.fn) != "slope" or
+                     any(isinstance(a, term.Red) for a in x.args) and floored_leaf(x.fn))):
                 boundaries.add(x)
             source[x] = x if x in boundaries or len(leaves) > 1 or leaves & shapes else next(iter(leaves), None)
         else:
@@ -299,31 +303,42 @@ def _premises(out, x, name):
     tail = entry_tail(x)
     regime = BOUNDED_RANGE if bounded(tail) else SUBGAUSSIAN_LAW
     for key in keys:
-        require(bounded(tail) or _REGISTERED[key].subgaussian_claims and subgaussian(tail),
+        require(bounded(tail) or REGISTERED[key].subgaussian_claims and subgaussian(tail),
                 out, f"a bounded range or sub-Gaussian input law for {key}")
     return (*[regime_premise(regime, name, key) for key in keys], *map(bounded_data, data_premises(x)))
 
 
-def action(out):
+def _coordinates(out):
     """Only dense same-place reads, fixed literals and the original scalar functions."""
     if not isinstance(out, term.Co) or not core.available():
-        return None, None
-    torch_ops = sys.modules.get("tensor_engine.torch_ops")
+        return False
     for n in term.walk(out):
         if isinstance(n, term.Input):
             if n.labels != out.labels:
-                return None, None
+                return False
         elif isinstance(n, term.Co):
-            if (leaf := _REGISTERED.get(n.fn)) is not None and not _original(n.fn, leaf, torch_ops):
-                return None, None
+            if (leaf := REGISTERED.get(n.fn)) is not None and not _original(n.fn, leaf):
+                return False
         elif number(n) is None:
-            return None, None
-    return core.chart_action(out)
+            return False
+    return True
 
 
-def _original(key, leaf, torch_ops):
-    return ACTIVATIONS.get(key) is leaf and (
-        torch_ops is None or torch_ops.ACTIVATIONS.get(key) is resolve(leaf.torch))
+def action(out):
+    return core.chart_action(out) if _coordinates(out) else (None, None)
+
+
+def nonnegative(out):
+    """Chart.compute_sound's Good.sign is global. Recheck the executed literals, not just the real DAG."""
+    def proved(expr):
+        witness = core.chart(expr, 1)
+        return witness is not None and witness.nonnegative
+    return (_coordinates(out) and proved(out) and
+            all(proved(rounded) for _, rounded, _ in _executed_constants(out, out)))
+
+
+def _original(key, leaf):
+    return ACTIVATIONS.get(key) is leaf and _degree_kernel(key) == key
 
 
 def _input_law(out, x):
@@ -340,7 +355,6 @@ def profile(out, x):
 
 
 def certificates(out, x):
-    torch_ops = sys.modules.get("tensor_engine.torch_ops")
     from ..param_geometry import is_lookup_input
     from ..primitives.base import NONNEGATIVE, NONPOSITIVE, POSITIVE, entry_floor, entry_ceiling
     require(core.available(), out, core.UNAVAILABLE.name + ": cannot certify a scalar region")
@@ -349,8 +363,8 @@ def certificates(out, x):
     negative = entry_ceiling(x) == NONPOSITIVE
     result, tangent, reverse, keys = _programs(out, positive, negative)
     for key in keys:
-        leaf = _REGISTERED[key]
-        require(_original(key, leaf, torch_ops), out, f"a chart certificate for the replacement of {key}")
+        leaf = REGISTERED[key]
+        require(_original(key, leaf), out, f"a chart certificate for the replacement of {key}")
         require(not leaf.program_excess, out, "an exact quadrature program for every leaf")
     _profile(out, result, tangent, reverse, positive, negative)
     _premises(out, x, x.name)
@@ -365,7 +379,7 @@ def _range_obligations(out):
         if isinstance(n, term.Input):
             ports.add(n)
         if isinstance(n, term.Co):
-            leaf = _REGISTERED.get(n.fn)
+            leaf = REGISTERED.get(n.fn)
             if leaf is not None and leaf.on_range is not None:
                 require(all(a in ports for a in n.args), n, "a bounded range law for a computed argument")
                 obligations.add(n.fn)
@@ -384,7 +398,7 @@ def _programs(out, positive, negative):
             "a value and derivative in the verified scalar chart calculus with certified domain and within the term budget")
     result, tangent, reverse = reply
     nodes = term.walk(term.Ein((), (out, tangent)))
-    return result, tangent, reverse, frozenset(n.fn for n in nodes if isinstance(n, term.Co) and n.fn in _REGISTERED)
+    return result, tangent, reverse, frozenset(n.fn for n in nodes if isinstance(n, term.Co) and n.fn in REGISTERED)
 
 
 def _executed_constants(out, tangent, atom=None):
@@ -589,10 +603,10 @@ def _instruction(b, n, x, y=None):
         return b.power(x, abs(q.numerator))
     if fn == "slope" and n.attr is not None:
         key, attr = n.attr
-        require(attr is None and key in _REGISTERED, n, "a registered scalar slope program")
+        require(attr is None and key in REGISTERED, n, "a registered scalar slope program")
         return b.derivative(gauss_quad._activation(key, b, x), x)
     if fn == "cos":
         return b.sin(b.add(x, b.scaled(Fraction(1, 2), b.pi())))
-    require(y is None and fn in _REGISTERED and core.chart_leaf(fn) != "_",
+    require(y is None and fn in REGISTERED and core.chart_leaf(fn) != "_",
             n, "a scalar chart and quadrature certificate")
     return gauss_quad._activation(fn, b, x)
