@@ -14,15 +14,20 @@ def _unit_slice(start, stop, step):
     return step in (None, 1) and isinstance(start, int) and start >= 0 and stop == start + 1
 
 
+def singleton_extent(extent):
+    return exact_count(extent) == 1 or (isinstance(extent, tuple) and extent[0] == "slice"
+                                       and _unit_slice(*extent[2:]))
+
+
 def _singleton(tensor, axis):
     """A recorded singleton or a unit slice along this physical axis, checked by Drop at execution."""
     layout = tensor.physical_layout
     if layout is not None and axis < len(layout):
         extent = layout[axis]
-        if exact_count(extent) == 1:
+        if singleton_extent(extent):
             return True
         if isinstance(extent, tuple) and extent[0] == "slice":
-            return _unit_slice(*extent[2:])
+            return False
     if tensor.producer is None:
         return False
     attrs = tensor.producer.attrs
@@ -36,7 +41,7 @@ def _singleton(tensor, axis):
     index = pick[1]
     if isinstance(index, slice):
         return _unit_slice(index.start, index.stop, index.step)
-    return isinstance(index, (tuple, list)) and len(index) == 1
+    return term.index_vector(index) and len(index) == 1
 
 
 def _rank(op) -> int:

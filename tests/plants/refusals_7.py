@@ -472,9 +472,17 @@ RESHAPE_PLANTS = {
         lambda attrs, layout=None, mask=None, kept=True: _limit(attrs, layout, mask, kept), ({},),
         [({}, ("batch", ("mul", A, B)), 1.0), ({"physical_index": (0, 0)},), ({"order": (0, 2, 1, 3)},),
          ({}, None, None, False)], LimitRefusal),
+    "tensor_engine.defn.term:Gat.__post_init__": guards(
+        lambda ids: term.Gat(term.P, term.P, ids), ((0, 1),), [(((0, 1),),), ((1.5,),)]),
     "tensor_engine.primitives.reshape:Reshape.slice": guards(_sliced, ((1, 0),), [
-        (0,), (slice(0, 1),), ([1],), ((1, True),), ((1, [True, False, True, False]),), ((1, [True, 2]),),
-        ((1, np.array([True, False, True, False])),), ((1, torch.tensor([True, False, True, False])),)]),
+        (0,), (slice(0, 1),), ([1],), ((1, ((0, 1),)),), ((1, [1.5]),), ((1, np.empty((0, 3), dtype=int)),),
+        ((1, torch.ones(3, dtype=torch.uint8)),), ((1, torch.empty(0)),),
+        ((1, True),), ((1, [True, False, True, False]),), ((1, [True, 2]),),
+        ((1, np.array([True, False, True, False])),), ((1, torch.tensor([True, False, True, False])),)])
+    + guards(_sliced, ((1, np.uint8(1)),), [((1, np.ones(3, dtype=np.uint8)),)])
+    + guards(_sliced, ((1, np.array([3, 1], np.int16)),), [((1, np.ones((1, 2), dtype=np.int16)),)])
+    + guards(_sliced, ((1, np.array([3, 1], np.uint16)),), [((1, np.empty((0, 3), dtype=np.uint16)),)])
+    + guards(_sliced, ((1, slice(None, None, -1)),), [((1, slice(1, 1, -1)),)]),
     "tensor_engine.primitives.reshape:Reshape.reshape": guards(_reshaped, (0, (1, 0)), [(1,), (0, (0, 0))]),
     "tensor_engine.primitives.reshape:_run": guards(_run, ({"physical_shape": (2, 2, 3)},), [
         ({"physical_shape": (2, 5)},), ({"position_index": (1, 0)}, (A,), (B,), (2, 4, 2)),

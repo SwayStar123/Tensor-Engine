@@ -18,6 +18,11 @@ def result_placement(op, defn):
     return tuple(axes)
 
 
+def _full_stride(s):
+    """A full-axis slice with unit absolute stride has the source extent."""
+    return s.start is None and s.stop is None and s.step in (None, 1, -1)
+
+
 def layout_map(op, defn, layout):
     """Image of a supplied layout, not necessarily the layout used at binding time."""
     from ..index_maps import position_map
@@ -35,7 +40,8 @@ def layout_map(op, defn, layout):
         for node in term.walk(defn.out):
             if isinstance(node, term.Move):
                 ix = node.ix
-                if isinstance(ix, term.Gat) and isinstance(ix.ids, slice) and ix.ids.step not in (None, 1):
+                if (isinstance(ix, term.Gat) and isinstance(ix.ids, slice)
+                        and ix.ids.step not in (None, 1) and not _full_stride(ix.ids)):
                     return None
                 if isinstance(ix, term.Aff) and ix.tap is None and not all(isinstance(n, int) for n in (ix.lo, ix.hi)):
                     return None
@@ -259,6 +265,9 @@ def _move(op, defn, layouts):
                 return None
             n, = axes[ix.axis]
             if isinstance(ix.ids, slice):
+                if _full_stride(ix.ids):
+                    axes[ix.out] = (n,)
+                    continue
                 if ix.ids.step not in (None, 1):
                     return None
                 axes[ix.out] = (fixed_extent(("slice", n, ix.ids.start, ix.ids.stop, ix.ids.step)),)

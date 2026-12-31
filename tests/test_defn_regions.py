@@ -141,6 +141,8 @@ def test_no_core_region_refuses_registered_still_derives(monkeypatch):
     g, h, x = _lift()
     monkeypatch.setattr(core, "_LIB", None)
     assert core.chart_profile(x, False, False) is None
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        g.define(t.Defn(co("mul", c(-.5), x)), [h], "opposite")
     with pytest.raises(DerivationError, match="core unavailable"):
         g.define(t.Defn(co("sq", x)), [h], "sq")
     for fn in ("max", "min"):
@@ -1379,8 +1381,9 @@ def test_cancelled_join(expr, scale):
     d = derive_for(g, ADAM)
     params = parameterize(d, ADAM)
     assert set(params) == {"lift", "last"}
-    for param in params.values():
-        assert any("identically zero" in reason for reason in param.refused)
+    # A proved zero pullback removes the step itself, not the downstream refusal.
+    assert "lift" in d.unstepped and params["lift"].lr is None and d.params["lift"].grad is None
+    assert any("identically zero" in reason for reason in params["last"].refused)
 
 
 @pytest.mark.parametrize("expr,power", [
@@ -1429,7 +1432,9 @@ def test_affine_join_keeps_the_intercept():
     _execution(g, h, y, lambda a: a - a)
     g.loss(g.linear(y, g.dim("out", base_size=3), "last"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
-    assert "identically zero" in " ".join(parameterize(d, ADAM)["lift"].refused)
+    params = parameterize(d, ADAM)
+    assert "lift" in d.unstepped and params["lift"].lr is None and d.params["lift"].grad is None
+    assert "identically zero" in " ".join(params["last"].refused)
 
 
 def test_chart_actions_are_not_leading_terms(monkeypatch):

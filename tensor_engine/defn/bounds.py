@@ -128,12 +128,12 @@ def fixed_gain(op):
 
 def fixed_scalar(value) -> Passed:
     """A literal must survive conversion through the narrowest supported exponent range."""
-    from struct import pack, unpack
+    from struct import error, pack, unpack
     try:
         if not known_scalar(value):
             return False
         rounded, = unpack("e", pack("e", value))
-    except OverflowError:
+    except (OverflowError, error):
         return False
     return known_scalar(rounded)
 

@@ -13,16 +13,17 @@ from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.attainment import (InitStructure, Key, Symbolic, Unattained, attains_table, gated,
                                              settled)
 from tensor_engine.claims.core import Bounds, shifted
+from tensor_engine.defn import memo
 from tensor_engine.exponents import carries_axis
 from tensor_engine.onset import zero_at_init
-from tests.test_claims_positivity import (GRAPHS, _calls, _default_assumptions, _param_variants, distinct_ops,
-                                          returned)  # noqa: F401  (`returned`: every key the rules return)
+from tests.test_claims_positivity import GRAPHS, _calls, _default_assumptions, _param_variants, distinct_ops
 
 
-def test_every_claim_a_rule_reads_declares_its_bounds(returned):
-    """The claims behind every term the rules return, over the positivity graphs and configurations, declare what
-    their Lean conclusion pins: a term's type starts from its claim's."""
-    read = {key[2] for key in returned} - {"passthrough"}
+def test_every_claim_a_rule_reads_declares_its_bounds():
+    """test_attains_covers_every_returned_term runs all rule configurations. Check the larger set of every
+    claim that table can admit, including Table.__missing__'s default, without rerunning the same sweep."""
+    read = {key[2] for key in attains_table()} - {"passthrough"}
+    read.update(name for name, claim in CLAIMS.items() if claim.unattained)
     assert not sorted(name for name in read if CLAIMS[name].bounds is None)
 
 
@@ -38,11 +39,11 @@ def _exposure(factor) -> str:
     return "upper_only row of an EXACT or LOWER claim"
 
 
-def _upper_terms(op, graph, a, table):
+@memo.scope()  # the same immutable op across all channels and parameter variants
+def _upper_terms(op, structure, a, table):
     """(call, role, exposure) of every term a rule call returns at op on symbolic inputs that rests on a factor every
     alternative of which is upper_only at op (`attainment.gated`), and whether the typed run tagged it."""
-    structure = InitStructure(graph, *zero_at_init(graph, set()), Assumptions())
-    unattained = Unattained(graph, lambda: structure)
+    unattained = Unattained(structure.graph, lambda: structure)
     found = []
     for params in _param_variants(op):
         for direction, channel, sign, present in _calls(op):
@@ -72,8 +73,11 @@ def _untagged() -> dict[str, frozenset]:
     table, defaults = attains_table(), {}
     ops = distinct_ops(((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops), defaults)
     found: dict[str, set] = {}
+    structure = None
     for op, graph in ops:
-        for call, role, exposure, tagged in _upper_terms(op, graph, _default_assumptions(graph, defaults), table):
+        if structure is None or structure.graph is not graph:
+            structure = InitStructure(graph, *zero_at_init(graph, set()), Assumptions())
+        for call, role, exposure, tagged in _upper_terms(op, structure, _default_assumptions(graph, defaults), table):
             if not tagged:
                 found.setdefault(exposure, set()).add((op.kind, call[0], role))
     return {exposure: frozenset(rows) for exposure, rows in found.items()}
@@ -101,24 +105,25 @@ def test_no_upper_only_term_is_read_witnessed():
 def test_a_gradient_summed_over_consumers_rests_on_a_witness_or_a_stated_noncancellation():
     """The transformer's first attention norm feeds W_q, W_k and W_v. At training scale nothing witnesses its gradient's
     sum, so `consumer-sum noncancellation` is stated on the parameters upstream of it and on no parameter only
-    downstream of it; at init each consumer passes its own fresh weight (`fresh_weight_conditioning_sum`): witnessed,
-    under `random backward independence`, charged on the parameters upstream of it."""
+    downstream of it. At init keep random backward independence, but until conditioning of the whole sum is
+    checked its noncancellation must be stated too."""
     from tensor_engine import ADAM, Assumptions, derive_for
     from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE
     from tensor_engine.model_zoo.models import transformer
     from tensor_engine.solve import upstream_params
 
-    def charged(a, name="consumer-sum noncancellation"):
-        d = derive_for(transformer(), ADAM, a)
+    def charged(d, name="consumer-sum noncancellation"):
         stated = next((s for s in d.stated if s.name == name), None)
-        return d, stated, {name for name, items in d.param_stated.items() if stated in items}
-    d, stated, params = charged(Assumptions())
+        return stated, {name for name, items in d.param_stated.items() if stated in items}
+    d = derive_for(transformer(), ADAM)
+    stated, params = charged(d)
     upstream = upstream_params([d.graph.tensors["ln_attn0"]]) & set(d.params)
     assert "ln_attn0: 3 consumers" in stated.reasons
     assert upstream <= params and "unembed" not in params
-    _, stated, _ = charged(Assumptions(gradient_scale="init"))
-    assert "ln_attn0" not in stated.at and "embed: 2 consumers" in stated.reasons
-    _, independence, params = charged(Assumptions(gradient_scale="init"), RANDOM_BACKWARD_INDEPENDENCE.name)
+    initial = derive_for(transformer(), ADAM, Assumptions(gradient_scale="init"))
+    stated, _ = charged(initial)
+    assert {"ln_attn0: 3 consumers", "embed: 2 consumers"} <= set(stated.reasons)
+    independence, params = charged(initial, RANDOM_BACKWARD_INDEPENDENCE.name)
     assert independence is RANDOM_BACKWARD_INDEPENDENCE and upstream <= params
 
 

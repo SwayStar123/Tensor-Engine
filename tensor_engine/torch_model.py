@@ -412,18 +412,7 @@ class GraphModel(torch.nn.Module):
         """The ops `predicted_rms` runs to predict the tensors ``names``: their producers and, recursively, every op an
         op reads from: its inputs' producers and, in a block, the block output (its stream at the next layer). A
         scalar map's and an own-row use's source are among an op's inputs' ancestors."""
-        needed: set[Op] = set()
-        stack = [self.graph.tensors[name].producer for name in names]
-        while stack:
-            op = stack.pop()
-            if op is None or op in needed:
-                continue
-            needed.add(op)
-            reads = list(op.inputs)
-            if op in self.in_block:
-                reads.append(self.blocks[self.in_block[op]].output)
-            stack.extend(t.producer for t in reads)
-        return needed
+        return roles.execution_upstream((self.graph.tensors[name] for name in names), self.blocks, self.in_block)
 
     @cached_property
     def _fact_producers(self) -> frozenset[Op]:

@@ -22,6 +22,7 @@ import TensorEngine.Core.AxisImage
 import TensorEngine.Core.Box
 import TensorEngine.Core.Canonical
 import TensorEngine.Core.Chart
+import TensorEngine.Core.Consumer
 import TensorEngine.Core.ContextReads
 import TensorEngine.Core.InitMoment
 import TensorEngine.Core.CopyApi
@@ -39,6 +40,7 @@ import TensorEngine.Core.ScalarKeysApi
 import TensorEngine.Core.ScalarSeries
 import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
+import TensorEngine.Core.SignedReads
 import TensorEngine.Core.SignLogApi
 import TensorEngine.Core.Slots
 import TensorEngine.Core.Step
@@ -60,6 +62,10 @@ def proved : List (String × List String) :=
   [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
    ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
    ("unit-shift", time ["sval_unitShift", "wf_unitShift"]),
+   ("consumer.dominates", ["TensorEngine.Core.Consumer.dominates_sound"]),
+   ("reads.domain", ["TensorEngine.Core.SignedReads.accepts_sound"]),
+   ("reads.values", ["TensorEngine.Core.SignedReads.value_sound"]),
+   ("reads.signed", ["TensorEngine.Core.SignedReads.cancelled_sound", "TensorEngine.Core.SignedReads.Binding.direct_sound"]),
    ("reads.pull", reads "pullAt_holds"), ("reads.pullev", reads "pullEventually_holds"),
    ("reads.flow", reads "flow_sound"), ("reads.demand", reads "demand_sound"),
    ("reads.join", reads "join_holds"), ("reads.combine", reads "combine_holds"),
@@ -200,6 +206,10 @@ def cells : Protocol.Parser String := do
 def query (request : String) : Except String String :=
   let tokens : List String := Protocol.tokens request
   match tokens.head? with
+    | some "consumer.dominates" => Consumer.run.run' tokens.tail
+    | some "reads.signed" => (SignedReads.run false).run' tokens.tail
+    | some "reads.values" => (SignedReads.run true).run' tokens.tail
+    | some "reads.domain" => SignedReads.domain.run' tokens.tail
     | some "transport.project" => Projection.run.run' tokens.tail
     | some "transport.axes" => AxisImage.run.run' tokens.tail
     | some "transport" => Transport.answer tokens.tail
