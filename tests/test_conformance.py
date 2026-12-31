@@ -27,8 +27,8 @@ from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameter
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine import measurable, solve, validate
-from tensor_engine.calculus import (ADAM, LION, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
-                                    executed_transforms)
+from tensor_engine.calculus import (ADAM, LION, MUON, SGD, Assignment, Chain, Elementwise, Manifold, Orthogonal,
+                                    Stiefel, executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.bounds import LOWER, UPPER, Bound, bounds, rank_one_lifts
 from tensor_engine import primitives
@@ -64,13 +64,14 @@ from tests.slope_null import LEVEL, POWER, SETS, Mean, log_slope, misses, planne
 
 from experiments.models import kimi
 from experiments.release.coord import fit_passes, law_fit, row_law, slope_check
-from tensor_engine.geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41
+from tensor_engine.geometry import BLOCK_UNIT_RMS, DEEPSEEK_V41, SYNTHESIS
 from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine.parameterization import UnitInit
+from tensor_engine.relative import Relative
 from tensor_engine.provenance import correlated_operands
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.update_norms import UnitRMS
+from tensor_engine.update_norms import Balanced, UnitRMS
 from tests import slope_checks
 from tests.derivation_grid import GRAPHS as DERIVATION_GRAPHS
 from tests.lipschitz_harness import OpCheck
@@ -692,6 +693,37 @@ def test_mlp_width_tangent_step(opt):
                and m.step == "tangent"}
     open_rows = {(c.quantity, c.name) for c in checks if c.undetermined is not None}
     assert open_rows == {("update", n) for n in tangent}
+    assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
+
+
+def _lookup_mlp() -> Graph:
+    g = Graph()
+    vocab, d, out = g.dim("vocab", vocab=1), g.dim("d", width=1), g.dim("out")
+    h = g.act(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), d, "W_h"), "relu", name="a")
+    g.loss(g.linear(h, out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def _everywhere(chain, manifold, name):
+    return Assignment([(lambda p, g: True, chain, manifold)], name)
+
+
+@pytest.mark.parametrize("opt", [SYNTHESIS, _everywhere(ADAM, Manifold(per="row"), "row_sphere"),
+                                 _everywhere(ADAM, Stiefel(), "stiefel"),
+                                 *(Chain(UnitRMS(gamma=0.2, by=by)) for by in ("actual", "shape")),
+                                 Chain(Relative(Elementwise(memory_class="fixed"))),
+                                 Chain(Elementwise(moment="rows")), Chain(Balanced()), NORMUON],
+                         ids=lambda o: o.name)
+def test_a_lookup_steps_size_over_its_stored_columns_spreads_onto_its_read_ones(opt):
+    """A step sized over every stored column of a lookup table (a normalised sphere or Stiefel step against ||W||, a
+    row sphere of fan-in vectors, an RMS or row mean over the stored entries, a full-rank RMS at the stored shape, unit
+    rows last) moves the columns a step reads by sqrt(vocab / read) more (`calculus.stored_entry`), and a row mean's
+    damped sqrt(V) is that much smaller (`Transform.stored_eps`): along a growing vocabulary every slope is the
+    engine's."""
+    checks = conformance(_lookup_mlp(), opt, "vocab", ratios=(1, 4, 16), base={"vocab": 256, "d": 32, "out": 8},
+                         batch=2, seq=4, seeds=powered_seeds(12))
+    assert {(c.quantity, c.name) for c in checks if c.undetermined is not None} == {("param", "embed"),
+                                                                                  ("update", "embed")}
     assert off([c for c in checks if c.undetermined is None], MLP_SIZES) == []
 
 

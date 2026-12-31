@@ -37,10 +37,11 @@ class Grade:
     """Exponents of c: ``first`` and ``second`` under g -> c g, counted on the first moment's scale (a linear filter of
     g) and on the root second moment's (a filter of g^2: v has second = 2); ``weight`` under W -> c W, so a step sized
     by the weight (`relative.Relative`, a normalized sphere step) is not read as a constant one (tests/test_grades.py
-    checks it on the executed step; the engine's lr reads `calculus.Transform.weight_relative`)."""
+    checks it on the executed step; the engine's lr reads `calculus.Transform.weight_relative`, a rescaling's
+    `rescaling.moved_rule` this grade)."""
     first: Fraction = Fraction(0)
     second: Fraction = Fraction(0)
-    weight: Fraction = Fraction(0)    # the engine reads none; it records a weight-relative step's |W| (|theta| u)
+    weight: Fraction = Fraction(0)    # a weight-relative step's |W| (|theta| u)
 
     def __post_init__(self):
         for name in ("first", "second", "weight"):

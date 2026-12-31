@@ -283,7 +283,7 @@ def _placed(derivation, optimizer, fixed: dict[str, Mono], traded: dict[str, lis
         for output in outputs:
             difference[FACTOR, output] += shift
             derived[output] = {**fixed, **derivation.factors}[output] - difference[FACTOR, output]
-    return _report(derivation, optimizer, fixed, derived, difference, ignored)
+    return _report(derivation, fixed, derived, difference, ignored)
 
 
 def _difference(derivation, free, optimizer, fixed: dict[str, Mono], derived: dict[str, Mono]) -> dict | NoPlacement:
@@ -323,12 +323,12 @@ def _difference(derivation, free, optimizer, fixed: dict[str, Mono], derived: di
 
 def moved_rule(rule, m: Mono, optimizer, r) -> dict:
     """``rule``'s coefficients for the parameter rescaled by ``m`` under ``optimizer``'s own step: the gradient moves by
-    m^-1, so a step ~ g^e (`Optimizer.noise_powers`) moves by m^-e, and by m more for a weight-relative step; the lr
-    makes up the rest to move the step by m, the damping (added to a quantity ~ g^p) moves by m^-p, and the coupled
-    weight decay keeps lr * wd."""
+    m^-1, so a step ~ g^e (`Optimizer.noise_powers`) moves by m^-e, and by m^w more for a step ~ |W|^w (its executed
+    record's weight grade: a weight-relative or normalised sphere step); the lr makes up the rest to move the step by
+    m, the damping (added to a quantity ~ g^p) moves by m^-p, and the coupled weight decay keeps lr * wd."""
     degree, damping = optimizer.noise_powers(r.param, r.geometry)
-    relative = optimizer.transform_for(r.param, r.geometry).weight_relative
-    lr = m * (1 + degree - (1 if relative else 0))
+    (weight,) = {grade.weight for grade in optimizer.records_for(r.param, r.geometry)[0].grades}
+    lr = m * (1 + degree - weight)
 
     def times(value, factor):
         return value if value is None or isinstance(value, Undetermined) else value + factor
@@ -339,13 +339,14 @@ def moved_rule(rule, m: Mono, optimizer, r) -> dict:
             "one_minus_beta2": rule.one_minus_beta2}
 
 
-def _report(derivation, optimizer, fixed: dict[str, Mono], derived: dict[str, Mono], difference: dict,
+def _report(derivation, fixed: dict[str, Mono], derived: dict[str, Mono], difference: dict,
             ignored: Iterable[str]) -> list[Placement] | NoPlacement:
-    """The difference's components along the loss's rescalings, each moving a fixed multiplier, as `Placement`s."""
+    """The difference's components along the loss's rescalings, each moving a fixed multiplier, as `Placement`s. A
+    fixed radius pins no scale here: it is its init's, which a placement moves with its rules (`moved_rule`)."""
     graph = derivation.graph
     coordinates = [op for op in graph.canonical_ops()
                    if (FACTOR, op.output.name) in difference and of(op).output_factor(op)]
-    names, constraints, forms, assumed = _sweep(graph, optimizer, coordinates)
+    names, constraints, forms, assumed = _sweep(graph, None, coordinates)
     reduced, projected_out = _projected(graph, names, constraints, ignored)
     difference = {key: m for key, m in difference.items() if m != ONE and key not in projected_out}
     axes = sorted({axis for m in difference.values() for axis in m.axes})
