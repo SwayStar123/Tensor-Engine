@@ -44,6 +44,6 @@ variable {c : Carry} {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} {X : Ω
 theorem decide_false_flips (h : (decide ns cs (DepthTie.decide ns cs) coherent)[j]? = some false)
     (B : DepthTie.Block ns cs j n c) (bound : ∀ ω, DepthTie.Bound ns (X ω).f) (fresh : DepthTie.Fresh ns c μ X L)
     (a : List Nat) (l : Fin L) : DepthTie.Flips μ (fun m ω => DepthTie.branch B a (X ω) m) l :=
-  DepthTie.decide_flips B ((decide_false h B.node).2 c B.stream) bound fresh a l
+  DepthTie.decide_flips B ((decide_false.{0, 0} h B.node).2 c B.stream) bound fresh a l
 
 end TensorEngine.Core.Split

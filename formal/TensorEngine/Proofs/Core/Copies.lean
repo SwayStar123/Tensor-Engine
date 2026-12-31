@@ -8,21 +8,19 @@ import TensorEngine.Core.Copies
 
 namespace TensorEngine.Core.Copies
 
-/-- The output coordinates that read operand coordinate `v` along the labels `fixed` holds: the product of the other
-    labels' sizes. -/
-theorem copies_card (y : Term.Dims) (fixed : List Nat) (n : Fin y.length → ℕ) (v : (k : Fin y.length) → Fin (n k)) :
-    Fintype.card {u : (k : Fin y.length) → Fin (n k) // ∀ k, y[k].2 ∈ fixed → u k = v k} =
-      ∏ k ∈ Finset.univ.filter (fun k : Fin y.length => y[k].2 ∉ fixed), n k := by
-  classical
-  let e : {u : (k : Fin y.length) → Fin (n k) // ∀ k, y[k].2 ∈ fixed → u k = v k} ≃
-      ((k : {k : Fin y.length // y[k].2 ∉ fixed}) → Fin (n k)) :=
+/-- The output coordinates (labels `ι`, sizes `n`) that read operand coordinate `v` along the labels `S` the operand
+    fixes: the product of the other labels' sizes. -/
+theorem copies_card {ι : Type*} [Fintype ι] [DecidableEq ι] (S : ι → Prop) [DecidablePred S] (n : ι → ℕ)
+    (v : (k : ι) → Fin (n k)) :
+    Fintype.card {u : (k : ι) → Fin (n k) // ∀ k, S k → u k = v k} = ∏ k ∈ Finset.univ.filter (¬ S ·), n k := by
+  let e : {u : (k : ι) → Fin (n k) // ∀ k, S k → u k = v k} ≃ ((k : {k : ι // ¬ S k}) → Fin (n k)) :=
     { toFun := fun u k => u.1 k
-      invFun := fun w => ⟨fun k => if h : y[k].2 ∈ fixed then v k else w ⟨k, h⟩, fun k hk => by simp [hk]⟩
+      invFun := fun w => ⟨fun k => if h : S k then v k else w ⟨k, h⟩, fun k hk => dif_pos hk⟩
       left_inv := fun u => Subtype.ext (funext fun k => by
-        by_cases h : y[k].2 ∈ fixed
-        · simp [h, u.2 k h]
-        · simp [h])
-      right_inv := fun w => funext fun k => by simp [k.2] }
+        by_cases h : S k
+        · exact (dif_pos h).trans (u.2 k h).symm
+        · exact dif_neg h)
+      right_inv := fun w => funext fun k => dif_neg k.2 }
   rw [Fintype.card_congr e, Fintype.card_pi]
   simp only [Fintype.card_fin]
   exact (Finset.prod_subtype _ (fun k => by simp) _).symm
@@ -67,9 +65,10 @@ theorem own_false (h : own f fixed = false) (hp : f.param = true) :
     rw [hs] at h2
     exact ⟨ins, ds, rfl, bounded_false h2⟩
 
-/-- Each label `copies_card` multiplies over, of copy dims `copyDims s y` the decision reads, has a dim of fixed size. -/
+/-- Each label `copies_card` multiplies over (an output dim of `y` whose label `s` leaves out), of copy dims
+    `copyDims s y` the decision reads, has a dim of fixed size. -/
 theorem copy_labels_fixed {s : List Nat} {y : Term.Dims} (h : ∀ d ∈ copyDims s y, fixed d = true)
-    (k : Fin y.length) (hk : y[k].2 ∉ s) : fixed y[k].1 = true :=
-  h _ (List.mem_map.mpr ⟨y[k], List.mem_filter.mpr ⟨List.getElem_mem _, by simpa using hk⟩, rfl⟩)
+    (k : Fin y.length) (hk : (y.get k).2 ∉ s) : fixed (y.get k).1 = true :=
+  h _ (List.mem_map.mpr ⟨y.get k, List.mem_filter.mpr ⟨by simp, by simpa using hk⟩, rfl⟩)
 
 end TensorEngine.Core.Copies

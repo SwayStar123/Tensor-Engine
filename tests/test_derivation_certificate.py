@@ -1390,7 +1390,8 @@ def test_the_nondegenerate_reads_are_rebuilt_at_exact_scales():
     missed = _members(smaller, certificate.DECIDED, add=(member,))
     assert any("violates a row the recipe imposes (the nondegenerate read of W_h1 at h1)" in v
                for v in _rejections(missed))
-    split = replace(e, text=e.text.replace(producer, producer.replace(" split=0 ", " split=1 ")))
+    # a producer whose sum is declared coherent at init reads split (`Split.decide`)
+    split = replace(e, text=re.sub(r"^(assume .*?) ic=\S+", r"\1 ic=W_h1>hidden~width:1", e.text, flags=re.M))
     missing = _members(split, certificate.DECIDED, drop=(member,))
     assert not missing.reads and any(f"needs {member}," in v for v in _rejections(missing))
     assert not any("nondegenerate" in v for v in _rejections(plants._checked(_stack().text.split("\n"), of=_stack)))
