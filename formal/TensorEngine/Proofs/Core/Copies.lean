@@ -1,15 +1,15 @@
-/- `Core/Copies.lean`'s counts. The output entries reading one entry of an operand agree with it along the output
-   labels the operand fixes and range freely along the rest, so there are as many as the product of the rest's sizes
-   (`copies_card`); the rest are the operand's copy dims (`copyDims`). A cut decided absent (`inputs_false`,
-   `own_false`) has every copy dim of fixed size (`copy_labels_fixed`) and none read coherent: each operand entry's
-   gradient sums a fixed count of copies, read as its rule reads them. -/
+/- `Core/Copies.lean`'s counts. The output entries that copy one entry of an operand agree along every output label
+   but those it is copied along and range freely along these, so there are as many as the product of their sizes
+   (`copies_card`); they are its copy dims (`copyDims`). A cut decided absent (`inputs_false`, `own_false`) has every
+   copy dim of fixed size (`copy_labels_fixed`) and none read coherent: each operand entry's gradient sums a fixed
+   count of copies, read as its rule reads them. -/
 import Mathlib.Data.Fintype.BigOperators
 import TensorEngine.Core.Copies
 
 namespace TensorEngine.Core.Copies
 
-/-- The output coordinates (labels `ι`, sizes `n`) that read operand coordinate `v` along the labels `S` the operand
-    fixes: the product of the other labels' sizes. -/
+/-- The output coordinates (labels `ι`, sizes `n`) that agree with `v` off the labels an operand is copied along (`S`
+    holds the others): the product of the copy labels' sizes. -/
 theorem copies_card {ι : Type*} [Fintype ι] [DecidableEq ι] (S : ι → Prop) [DecidablePred S] (n : ι → ℕ)
     (v : (k : ι) → Fin (n k)) :
     Fintype.card {u : (k : ι) → Fin (n k) // ∀ k, S k → u k = v k} = ∏ k ∈ Finset.univ.filter (¬ S ·), n k := by
@@ -65,10 +65,10 @@ theorem own_false (h : own f fixed = false) (hp : f.param = true) :
     rw [hs] at h2
     exact ⟨ins, ds, rfl, bounded_false h2⟩
 
-/-- Each label `copies_card` multiplies over (an output dim of `y` whose label `s` leaves out), of copy dims
-    `copyDims s y` the decision reads, has a dim of fixed size. -/
+/-- Each label `copies_card` multiplies over (an output dim of `y` whose label is among the copy labels `s`), of copy
+    dims `copyDims s y` the decision reads, has a dim of fixed size. -/
 theorem copy_labels_fixed {s : List Nat} {y : Term.Dims} (h : ∀ d ∈ copyDims s y, fixed d = true)
-    (k : Fin y.length) (hk : (y.get k).2 ∉ s) : fixed (y.get k).1 = true :=
+    (k : Fin y.length) (hk : (y.get k).2 ∈ s) : fixed (y.get k).1 = true :=
   h _ (List.mem_map.mpr ⟨y.get k, List.mem_filter.mpr ⟨by simp, by simpa using hk⟩, rfl⟩)
 
 end TensorEngine.Core.Copies

@@ -1,41 +1,49 @@
 /- Sums over copies in an op's gradients (`claims.BROADCAST_BACKWARD_SUM`). An operand's gradient sums the output
-   entries that read one entry of it (with one entry of the parameter, for an input: a weighted contraction is no
-   copy) along every output feature label its coordinates do not fix (`fixedLabels`: its nodes' labels and those a
-   regroup of fixed labels makes, read one to one); there are as many as the product of those labels' sizes
-   (`Proofs/Core/Copies.lean`). Over a growing count, or read coherent, such a sum is a bound, not a reading
-   (`solve.copy_cut_sites`); so is one the term does not show, of a grouped parameter's members, or of a parameter
-   shared by a stream's layers. Trusted: the term's labelling (`vt`). Lean core only. -/
+   entries that read the same entries of it with no other factor telling them apart: along each output feature label
+   its term copies it along (`copied`: a label a node has that an operand depending on it lacks, unless, in a product,
+   another operand supplies it, a weighted contraction; every label of a node read other than one to one); there are
+   as many as the product of those labels' sizes (`Proofs/Core/Copies.lean`). Over a growing count, or read
+   coherent, such a sum is a bound, not a reading (`solve.copy_cut_sites`); so is one the term does not show, of a
+   grouped parameter's members, or of a parameter shared by a stream's layers. Trusted: the term's labelling (`vt`).
+   Lean core only. -/
 import TensorEngine.Core.TermEval
 
 namespace TensorEngine.Core.Copies
 
 open Term
 
-/-- The labels some node may read other than one to one along: a move's by any action but `copy`, `radix` or `roll`,
-    a scan's, a selection's, a table's and an opaque node's. -/
-def reindexed (t : Term) : List Nat :=
-  t.nodes.toList.flatMap fun n => match n with
-    | .move ls es => if es.all fun (_, _, a) => match a with
-        | .copy | .radix .. | .roll .. => true
-        | _ => false
-      then [] else ls ++ es.flatMap (·.2.1)
-    | .fold .. | .recur .. | .sel .. | .table .. | .opaque .. => n.labels
-    | _ => []
+/-- A product of its operands: a contraction, or a multiplication or division. -/
+def product : Node → Bool
+  | .ein .. => true
+  | .co _ fn _ => [some Fn.mul, some Fn.div].contains (Fn.ofName fn)
+  | _ => false
 
-/-- The labels fixed by the coordinates of the nodes `src` picks (by index): theirs, and those a regroup (`radix`) of
-    fixed labels makes, in node order; none `reindexed` reads. -/
-def fixedLabels (t : Term) (src : Nat → Node → Bool) : List Nat :=
-  let unsure := reindexed t
-  (t.nodes.toList.zipIdx.foldl (init := []) fun acc (n, k) =>
-    if src k n then acc ++ n.labels else match n with
-      | .move _ es => acc ++ es.flatMap fun (_, _, a) => match a with
-        | .radix ins outs => if ins.all fun l => acc.contains l && !unsure.contains l then outs else []
-        | _ => []
-      | _ => acc).filter (!unsure.contains ·)
+/-- A move that reads each operand coordinate once: every edge copies, regroups or rolls. -/
+def oneToOne (es : List Movement) : Bool :=
+  es.all fun (_, _, a) => match a with
+    | .copy | .radix .. | .roll .. => true
+    | _ => false
 
-/-- The output feature dims (`y`: dim and label) whose labels `fixed` leaves out. -/
-def copyDims (fixed : List Nat) (y : Dims) : List String :=
-  (y.filter fun d => !fixed.contains d.2).map (·.1)
+/-- Per node in order, whether it depends on the nodes `src` picks and the labels it copies them along (see above;
+    a regroup's outputs of its operand's labels are none). -/
+def copied (t : Term) (src : Nat → Node → Bool) : Array (Bool × List Nat) :=
+  t.nodes.toList.zipIdx.foldl (init := #[]) fun st (n, k) =>
+    let get := fun a => st.getD a (false, [])
+    let labels := fun a => ((t.nodes[a]?).map Node.labels).getD []
+    let fresh := fun a (made : List Nat) => n.labels.filter fun l => !(labels a).contains l && !made.contains l
+    st.push <| if src k n then (true, []) else if !n.refs.any fun a => (get a).1 then (false, []) else match n with
+      | .ein .. | .co .. | .red .. | .stop .. =>
+        let supplied := if product n then (n.operands.filter fun b => !(get b).1).flatMap labels else []
+        (true, (n.operands.filter fun a => (get a).1).flatMap fun a => (get a).2 ++ fresh a supplied)
+      | .move ls es => if !oneToOne es then (true, ls) else
+        (true, (es.filter fun (a, _, _) => (get a).1).flatMap fun (a, _, x) => (get a).2 ++ fresh a (match x with
+          | .radix ins outs => if ins.all (labels a).contains then outs else []
+          | _ => []))
+      | _ => (true, n.labels)
+
+/-- The output feature dims (`y`: dim and label) along labels in `copies`. -/
+def copyDims (copies : List Nat) (y : Dims) : List String :=
+  (y.filter fun d => copies.contains d.2).map (·.1)
 
 /-- A parameter leaf of the valued term. -/
 def isParam (v : Valued) (k : Nat) : Node → Bool
@@ -44,11 +52,13 @@ def isParam (v : Valued) (k : Nat) : Node → Bool
 
 /-- Per input, the dims its gradient sums copies along, and those of the parameter's own gradient. -/
 def sums (v : Valued) (arity : Nat) (y : Dims) : List (List String) × List String :=
-  let input := fun i k n => isParam v k n || match n with
-    | .input j _ => j == i
-    | _ => false
-  ((List.range arity).map fun i => copyDims (fixedLabels v.term (input i)) y,
-   copyDims (fixedLabels v.term (isParam v)) y)
+  let along := fun src => match (copied v.term src)[v.term.root]? with
+    | some (_, ls) => copyDims ls y
+    | none => y.map (·.1)
+  ((List.range arity).map fun i => along fun _ n => match n with
+      | .input j _ => j == i
+      | _ => false,
+   along (isParam v))
 
 /-- What the decisions read beside the term's copy dims (`sums`; none without a parsed term). -/
 structure Facts where
