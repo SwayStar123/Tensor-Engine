@@ -5,30 +5,71 @@ from __future__ import annotations
 from itertools import combinations
 
 from .diff import tangent
-from .term import FEATURE, Co, Ein, Input, Move, Rec, Red, walk
+from .term import FEATURE, Co, Ein, Fold, Input, Move, Rec, Red, Sel, Stop, walk
 
 
 def _inputs(t, memo) -> frozenset:
     if id(t) not in memo:
         memo[id(t)] = (frozenset((t.index,)) if isinstance(t, Input)
-                       else frozenset().union(*(_inputs(x, memo) for x in t.operands)))
+                       else frozenset().union(*(_inputs(x, memo) for x in _read(t))))
     return memo[id(t)]
 
 
+def _read(t) -> tuple:
+    """The terms ``t``'s value reads: its operands and a masked max's eligibility."""
+    return (*t.operands, *((t.first,) if isinstance(t, Red) and t.first is not None else ()))
+
+
+def _statistic(t, memo) -> bool:
+    """Every input ``t`` reads is read through a sum or mean (a normaliser's statistic)."""
+    if id(t) not in memo:
+        memo[id(t)] = (not isinstance(t, Input) and (isinstance(t, Red) and t.how in ("sum", "mean")
+                                                     or all(_statistic(x, memo) for x in _read(t))))
+    return memo[id(t)]
+
+
+def _adds(t, k, inputs, stats) -> bool:
+    """Whether node ``t`` keeps a sum in its operand ``k`` a sum: linear in it (the rest input-free or a statistic) or
+    its square (whose mean adds the parts' second moments)."""
+    if isinstance(t, (Move, Stop, Fold)) or isinstance(t, Co) and t.fn in ("add", "sub", "neg", "identity", "sq"):
+        return True
+    if isinstance(t, Red):
+        return t.how in ("sum", "mean") and t.first is None
+    others = [x for j, x in enumerate(t.operands) if j != k]
+    return (isinstance(t, Ein) or isinstance(t, Co) and (t.fn == "mul" or t.fn == "div" and k == 0)) and all(
+        not _inputs(x, inputs) or _statistic(x, stats) for x in others)
+
+
 def meetings(defn) -> tuple[tuple[tuple[int, int], ...], bool]:
-    """The input pairs first meeting at one node (a move only places entries side by side), and whether every
-    meeting adds them."""
-    memo, met, products = {}, set(), set()
+    """The input pairs meeting in one entry, and whether every one of them is only added: met at an addition (or summed
+    side by side after a move placed them), every node above keeping the sum a sum (`_adds`) or reading it through a
+    statistic."""
+    inputs, stats = {}, {}
+    added, mixed, placed = {}, {}, {}
     for t in walk(defn.out, bodies=False):
+        kids = _read(t)
+        a = set().union(*(added.get(id(x), ()) for x in kids))
+        m = set().union(*(mixed.get(id(x), ()) for x in kids))
+        side = set().union(*(placed.get(id(x), ()) for x in kids))
+        for k, x in enumerate(kids):
+            if k < len(t.operands) and not (_adds(t, k, inputs, stats) or _statistic(x, stats)):
+                m |= added.get(id(x), set())
+                a -= added.get(id(x), set())
+        reached = [_inputs(x, inputs) for x in kids]
+        new = {(min(i, j), max(i, j)) for r, q in combinations(reached, 2) for i in r for j in q if i != j}
+        new -= a | m | side
         if isinstance(t, Move):
-            continue
-        reached = [_inputs(x, memo) for x in t.operands]
-        for a, b in combinations(reached, 2):
-            pairs = {(min(i, j), max(i, j)) for i in a for j in b if i != j and not any({i, j} <= r for r in reached)}
-            met |= pairs
-            if not (isinstance(t, Co) and t.fn in ("add", "sub")):
-                products |= pairs
-    return tuple(sorted(met)), bool(met) and not products
+            side |= new
+        elif isinstance(t, Co) and t.fn in ("add", "sub"):
+            a |= new
+        else:
+            m |= new
+        if side and isinstance(t, (Red, Ein, Rec, Sel)):     # entries placed side by side are read together
+            (a if isinstance(t, Red) and t.how in ("sum", "mean") else m).update(side - m)
+            side = set()
+        added[id(t)], mixed[id(t)], placed[id(t)] = a - m, m, side
+    a, m = added[id(defn.out)], mixed[id(defn.out)]
+    return tuple(sorted(a | m)), bool(a) and not m
 
 
 def _counts(t) -> dict:
@@ -103,8 +144,10 @@ def carried(op, defn, normalisation) -> tuple:
     that sums none of their own coordinates (a mixing's weighted operand excepted), broadcasts them over no other
     coordinate and is not an exponential normalisation's weight (its scores: ``normalisation``'s, where no quotient
     is found)."""
-    from .rows import row
+    from .rows import candidate, row
     found = row(op, defn)
+    if found is None and normalisation is None and candidate(defn.out):
+        return ()       # an exponential row not analysed (no verified core): its weights are not told from values
     weight = found.quotient[0] if found is not None and found.quotient else None
     scores = () if weight is not None or normalisation is None else normalisation[1]
     mixing = _mixing(defn.out)

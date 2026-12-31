@@ -9,9 +9,8 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (ALL, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Primitive, Tail, equal, heavier, pairwise_contractions, param_along,
-                   passes, rescaled, scaled_tail,
-                   sign_symmetric_draw)
+from .base import (ALL, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Primitive, Tail, equal, heavier,
+                   pairwise_contractions, param_along, passes, rescaled, scaled_tail, sign_symmetric_draw)
 from ..defn.extents import crop_bounds
 
 

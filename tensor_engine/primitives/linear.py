@@ -21,9 +21,9 @@ from ..defn.matrix import (
     DELTA, DENSE_POSITIONS as DENSE_POSITIONS, FAN_IN, FAN_OUT, FORWARD, GAINS as GAINS, OWN_GAINS as OWN_GAINS,
     PARAM_ACTIVATION, POSITIONS as POSITIONS, PREFIX as PREFIX, READS_M as READS_M, SPLIT_DELTA as SPLIT_DELTA,
     _USED_FAN_IN as _USED_FAN_IN)
-from .base import (MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
-                   gradient_formed, linked_slots, normalised_over, param_along, passes, rescaled,
-                   sign_symmetric_draw, stored_std, use_positions, weight_gradient, weight_std)
+from .base import (MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Primitive, Sums, Tail, UnsupportedFirstStepError,
+                   declared_positions, derived_factor, gradient_formed, linked_slots, normalised_over, param_along,
+                   passes, rescaled, sign_symmetric_draw, stored_std, use_positions, weight_gradient, weight_std)
 from .base import forward_accumulation
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError
