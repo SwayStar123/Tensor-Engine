@@ -110,14 +110,19 @@ def adam_damping_identity_sides : Prop :=
       ∀ t : ℕ, (∀ i, v' t i / (1 - b2 ^ t) = c ^ 2 * (v t i / (1 - b2 ^ t))) ∧
         (∀ j, w' t j / (1 - b2 ^ t) = c ^ 2 * (w t j / (1 - b2 ^ t)))) ∧
     (∀ (b1 b2 eps c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
-      Pinned.read (Ops.adamUpdate b1 b2 eps (fun k => c * a k) t) = Ops.adamUpdate b1 b2 (eps / c) a t) ∧
+      Ops.adamUpdate b1 b2 eps (fun k => c * a k) t = Ops.adamUpdate b1 b2 (eps / c) a t) ∧
     (∀ (b1 b2 epsBar etaBar c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
       (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
         c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧
     (∀ (b1 b2 eps c : ℝ), 0 < eps → ∀ (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
       |Ops.adamUpdate b1 b2 eps (fun k => c * a k) t - (c / eps) * ∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| ≤
         (c ^ 2 / eps ^ 2) * |∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| *
-          Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
+          Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2)) ∧
+    ∀ (K s : ℝ) (hd_bound_constant : 0 < K) (hd_bound_constant : 1 ≤ K) (b2 : ℝ)
+      (hf_optimizer_betas : 0 ≤ b2) (hf_optimizer_betas : b2 < 1) (g v : ℕ → ℝ) (hd_zero_state : v 0 = 0)
+      (hd_moment_update : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2)
+      (hd_norm_envelope : ∀ t, s ≤ |g t| ∧ |g t| ≤ K * s), ∀ n : ℕ,
+      s ≤ Pinned.read (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1)))) ∧ Pinned.read (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1)))) ≤ K * s
 
 /-- `graft_norm_identity` with the quantity its reading is about marked. -/
 def graft_norm_identity_sides : Prop :=

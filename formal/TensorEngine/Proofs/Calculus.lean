@@ -383,8 +383,28 @@ theorem sgd_momentum_scaling_holds : sgd_momentum_scaling := by
 /-! ### Adam -/
 
 
+/-- Gradients with s ≤ |g_t| ≤ K s keep Adam's bias-corrected second-moment root in [s, K s]. -/
+theorem adam_root_band (K s b2 : ℝ) (hK : 0 < K) (hb2 : 0 ≤ b2) (hb2' : b2 < 1) (g v : ℕ → ℝ) (hv0 : v 0 = 0)
+    (hv : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) (hg : ∀ t, s ≤ |g t| ∧ |g t| ≤ K * s) (n : ℕ) :
+    s ≤ Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) ∧ Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) ≤ K * s := by
+  have p2 := AttnCalc2.one_sub_pow_pos b2 hb2 hb2' n
+  have hKs : 0 ≤ K * s := (abs_nonneg _).trans (hg 0).2
+  have hs : 0 ≤ s := nonneg_of_mul_nonneg_right hKs hK
+  have hg2 : ∀ t, s ^ 2 ≤ g t ^ 2 ∧ g t ^ 2 ≤ (K * s) ^ 2 := fun t => by
+    rw [← sq_abs (g t)]
+    exact ⟨pow_le_pow_left₀ hs (hg t).1 2, pow_le_pow_left₀ (abs_nonneg _) (hg t).2 2⟩
+  have ev := AttnCalc2.ema_envelope b2 hb2 hb2'.le (fun t => g t ^ 2) v (s ^ 2) ((K * s) ^ 2) hv0 hv hg2 (n + 1)
+  have vlo : s ^ 2 ≤ v (n + 1) / (1 - b2 ^ (n + 1)) := by rw [le_div_iff₀ p2]; linarith [ev.1]
+  have vhi : v (n + 1) / (1 - b2 ^ (n + 1)) ≤ (K * s) ^ 2 := by rw [div_le_iff₀ p2]; linarith [ev.2]
+  constructor
+  · rw [← Real.sqrt_sq hs]
+    exact Real.sqrt_le_sqrt vlo
+  · rw [← Real.sqrt_sq hKs]
+    exact Real.sqrt_le_sqrt vhi
+
 theorem adam_damping_identity_holds : adam_damping_identity := by
-  refine ⟨?_, ?_, ?_, adamUpdate_scale_damping, adamStep_scale, adamUpdate_small_gradient⟩
+  refine ⟨?_, ?_, ?_, adamUpdate_scale_damping, adamStep_scale, adamUpdate_small_gradient,
+    fun K s hK _ b2 hb2 hb2' g v hv0 hv hg n => adam_root_band K s b2 hK hb2 hb2' g v hv0 hv hg n⟩
   · intro b2 c g v v' hv0 hv0' hv hv' t
     rw [second_moment_scale b2 c g v v' hv0 hv0' hv hv' t, mul_div_assoc]
   · intro b2 m n c e g R R' C C' hR0 hR0' hC0 hC0' hR hR' hC hC' t i j

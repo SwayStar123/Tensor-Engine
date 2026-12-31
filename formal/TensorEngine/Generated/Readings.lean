@@ -984,7 +984,6 @@ def upperClaims : List (String × Nat) := [
   ("act_sqrt_forward", 1),
   ("act_sqrt_lipschitz", 1),
   ("adam_actions", 0),
-  ("adam_damping", 1),
   ("adam_sde_ema_linear_response_efree", 0),
   ("adam_sde_ema_neg_moment", 0),
   ("adam_sde_limit_decay", 1),

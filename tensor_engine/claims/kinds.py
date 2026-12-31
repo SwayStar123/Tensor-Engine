@@ -19,7 +19,7 @@ KINDS = {
     'act_sigmoid_forward_identity': 'exact',
     'act_silu_lower_identity': 'exact',
     'act_softplus_forward_identity': 'exact',
-    'adam_damping_identity': 'upper',
+    'adam_damping_identity': 'exact',
     'adam_sde_limit_decay_identity': 'upper',
     'adam_step_bound_identity': 'exact',
     'add_bound_lower': 'lower',

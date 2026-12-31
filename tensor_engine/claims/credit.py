@@ -26,7 +26,7 @@ BRIDGES = {
     'act_sqrt_backward': 'conditional',
     'act_sqrt_forward': 'conditional',
     'act_sqrt_lipschitz': 'conditional',
-    'adam_damping': 'one-sided',
+    'adam_damping': 'rule',
     'adam_step_bound': 'conditional',
     'add_backward': 'one-sided',
     'add_bound': 'rule',

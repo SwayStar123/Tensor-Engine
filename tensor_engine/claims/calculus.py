@@ -762,7 +762,8 @@ ADAM_DAMPING = Claim(
                "`Elementwise.execute` runs) scaling every gradient by c > 0 is dividing eps by c, scaling lr and "
                "eps with c scales the step by c, and with eps fixed the update on gradients c g is (c / eps) m up "
                "to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the "
-               "gradient makes Adam momentum SGD with lr / eps."),
+               "gradient makes Adam momentum SGD with lr / eps. Two-sided: gradients with s <= |g_t| <= K s (K >= 1 "
+               "fixed) keep sqrt(v_t/(1 - b2^t)) in [s, K s], so it is Theta of the gradient's scale."),
     terms=((("grad", F(1)),),),
     betas=(B2_RANGE,),     # of the scaling reading; the factored conjuncts hold for every b2
     lean_identity="""
@@ -789,14 +790,19 @@ ADAM_DAMPING = Claim(
     ∀ t : ℕ, (∀ i, v' t i / (1 - b2 ^ t) = c ^ 2 * (v t i / (1 - b2 ^ t))) ∧
       (∀ j, w' t j / (1 - b2 ^ t) = c ^ 2 * (w t j / (1 - b2 ^ t)))) ∧
   (∀ (b1 b2 eps c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
-    ⟪Ops.adamUpdate b1 b2 eps (fun k => c * a k) t⟫ = Ops.adamUpdate b1 b2 (eps / c) a t) ∧
+    Ops.adamUpdate b1 b2 eps (fun k => c * a k) t = Ops.adamUpdate b1 b2 (eps / c) a t) ∧
   (∀ (b1 b2 epsBar etaBar c : ℝ) (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
     (etaBar * c) * Ops.adamUpdate b1 b2 (epsBar * c) (fun k => c * a k) t =
       c * (etaBar * Ops.adamUpdate b1 b2 epsBar a t)) ∧
   (∀ (b1 b2 eps c : ℝ), 0 < eps → ∀ (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
     |Ops.adamUpdate b1 b2 eps (fun k => c * a k) t - (c / eps) * ∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| ≤
       (c ^ 2 / eps ^ 2) * |∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| *
-        Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
+        Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2)) ∧
+  ∀ (K s : ℝ) (hd_bound_constant : 0 < K) (hd_bound_constant : 1 ≤ K) (b2 : ℝ)
+    (hf_optimizer_betas : 0 ≤ b2) (hf_optimizer_betas : b2 < 1) (g v : ℕ → ℝ) (hd_zero_state : v 0 = 0)
+    (hd_moment_update : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2)
+    (hd_norm_envelope : ∀ t, s ≤ |g t| ∧ |g t| ≤ K * s), ∀ n : ℕ,
+    s ≤ ⟪Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1)))⟫ ∧ ⟪Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1)))⟫ ≤ K * s
 """,
     lean_scaling=f"""
 ∀ (b2 : ℝ), {beta_hypotheses((B2_RANGE,))} →

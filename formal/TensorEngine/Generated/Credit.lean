@@ -52,7 +52,7 @@ def credits : List Credit := [
   ⟨"act_sqrt_forward", .upper, [], [("TensorEngine.act_sqrt_forward_identity_holds", "TensorEngine.act_sqrt_forward_identity"), ("TensorEngine.act_sqrt_forward_scaling_holds", "TensorEngine.act_sqrt_forward_scaling")]⟩,
   ⟨"act_sqrt_lipschitz", .upper, [], [("TensorEngine.act_sqrt_lipschitz_identity_holds", "TensorEngine.act_sqrt_lipschitz_identity"), ("TensorEngine.act_sqrt_lipschitz_scaling_holds", "TensorEngine.act_sqrt_lipschitz_scaling")]⟩,
   ⟨"adam_actions", .upper, ["independence across positions and weak correlation in a trained network"], [("TensorEngine.adam_actions_identity_holds", "TensorEngine.adam_actions_identity")]⟩,
-  ⟨"adam_damping", .upper, [], [("TensorEngine.adam_damping_identity_holds", "TensorEngine.adam_damping_identity"), ("TensorEngine.adam_damping_scaling_holds", "TensorEngine.adam_damping_scaling")]⟩,
+  ⟨"adam_damping", .exact, [], [("TensorEngine.adam_damping_identity_holds", "TensorEngine.adam_damping_identity"), ("TensorEngine.adam_damping_scaling_holds", "TensorEngine.adam_damping_scaling")]⟩,
   ⟨"adam_sde_ema_linear_response_efree", .upper, [], [("TensorEngine.adam_sde_ema_linear_response_efree_identity_holds", "TensorEngine.adam_sde_ema_linear_response_efree_identity")]⟩,
   ⟨"adam_sde_ema_neg_moment", .upper, [], [("TensorEngine.adam_sde_ema_neg_moment_identity_holds", "TensorEngine.adam_sde_ema_neg_moment_identity")]⟩,
   ⟨"adam_sde_limit_decay", .upper, [], [("TensorEngine.adam_sde_limit_decay_identity_holds", "TensorEngine.adam_sde_limit_decay_identity"), ("TensorEngine.adam_sde_limit_decay_scaling_holds", "TensorEngine.adam_sde_limit_decay_scaling")]⟩,
