@@ -243,6 +243,8 @@ def seen_scale(scale: TrainingScale, exposure: Exposure, summed: bool, unit: Mon
 def step_root_moment(graph: Graph, scale: TrainingScale, scheduled: ScheduleExponents
                      ) -> tuple[Mono | None, tuple[Stated, ...], str | None]:
     """The parameter's root second moment at its effective batch and tokens, in the rule's gradient units."""
+    if not core.available():
+        return None, (core.UNAVAILABLE,), core.UNAVAILABLE.statement
     exposure, unit = scheduled.exposure, scheduled.unit
     if isinstance(exposure, MixedExposure):
         return None, (), exposure.reason

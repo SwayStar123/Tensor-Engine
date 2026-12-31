@@ -7286,6 +7286,7 @@ class _Builder:
                                     param_name=bias_name, uses=self.parameter_uses(trace_nodes[i], -1),
                                     param_slice=(Fraction(i, 3), Fraction(i + 1, 3)) if separate else None,
                                     param_dims=(packed,) if separate else None)
+                    self.g.params[bias_name].kernel_bias = True     # the in-projection's own F.linear bias
             part = (self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice",
                                  {0: (Fraction(i, 3), Fraction(i + 1, 3))})
                     if not separate else y)
@@ -7489,9 +7490,18 @@ class _Builder:
             return y                                    # identically zero: adds nothing
         output = self.g.bias(y, self.use_name(name, f"{y.name}_bias"), dims=dims, zero_init=self.is_zero(name),
                              param_name=name, uses=self.parameter_uses(node, feature_axis), channel_axis=channel_axis)
+        self.mark_kernel_bias(y, name)
         if role := op_roles(n, usable_roles(n)[0]).get(y.producer.kind):
             self.traced.internal_nodes[y.name] = (n.name, role)
         return output
+
+    def mark_kernel_bias(self, y: Tensor, name: str) -> None:
+        """Whether the bias ``name`` added to ``y`` is fused into the kernel making ``y`` (`Param.kernel_bias`)."""
+        source = y.producer
+        while source.kind == "reshape":     # a grouped convolution's merged groups
+            source = source.inputs[0].producer
+        if of(source).casts_param(source):
+            self.g.params[name].kernel_bias = True
 
     def parameter_bias(self, n, y: Tensor, value: Value, node: str, feature_axis: int | tuple[int, ...],
                        dims: tuple[Dim, ...] | None = None, channel_axis: int | None = None) -> Tensor:
