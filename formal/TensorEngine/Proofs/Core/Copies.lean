@@ -15,12 +15,12 @@ theorem copies_card {ι : Type*} [Fintype ι] [DecidableEq ι] (S : ι → Prop)
     Fintype.card {u : (k : ι) → Fin (n k) // ∀ k, S k → u k = v k} = ∏ k ∈ Finset.univ.filter (¬ S ·), n k := by
   let e : {u : (k : ι) → Fin (n k) // ∀ k, S k → u k = v k} ≃ ((k : {k : ι // ¬ S k}) → Fin (n k)) :=
     { toFun := fun u k => u.1 k
-      invFun := fun w => ⟨fun k => if h : S k then v k else w ⟨k, h⟩, fun k hk => dif_pos hk⟩
+      invFun := fun w => ⟨fun k => if h : S k then v k else w ⟨k, h⟩, fun k hk => by simp [hk]⟩
       left_inv := fun u => Subtype.ext (funext fun k => by
         by_cases h : S k
-        · exact (dif_pos h).trans (u.2 k h).symm
-        · exact dif_neg h)
-      right_inv := fun w => funext fun k => dif_neg k.2 }
+        · simp [h, u.2 k h]
+        · simp [h])
+      right_inv := fun w => funext fun k => by simp [k.2] }
   rw [Fintype.card_congr e, Fintype.card_pi]
   simp only [Fintype.card_fin]
   exact (Finset.prod_subtype _ (fun k => by simp) _).symm
