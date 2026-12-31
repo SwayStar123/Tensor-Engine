@@ -3510,7 +3510,8 @@ def test_the_zoo_binds_every_term_but_the_pinned_ones(model):
 
 
 @needs_core
-@pytest.mark.parametrize("mode, reason", [(None, "ok"), ("window", "its input masked may hold a hidden key")])
+@pytest.mark.parametrize("mode, reason", [
+    (None, "ok"), ("window", "its input masked may hold a hidden key (masked's program may leave an entry non-finite)")])
 def test_a_softmax_row_reads_its_keys_visible_only_over_finite_inputs(mode, reason):
     """`Cert.decideVisibles` (`decideVisibles_sound`): a causal softmax over scores no mask touches reads every row's keys
     visible; one over scores a window keymask hides (−∞ entries: the core decides no upstream mask's rows nonempty)
