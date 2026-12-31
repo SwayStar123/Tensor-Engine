@@ -1,14 +1,16 @@
 """Plants of the ray restriction audit (`tests.ray_restriction_audit`): a stack whose stream starts at a readout of the
 outer level, on the ray where outer and depth grow together. Fault: a separate point whose readout takes the first
-layer's scales instead of its restriction to the ray (reverting `solve._built_writes` and `solve._role_gaps`, the earlier
-fault, no longer changes the shipped engine's separate rules)."""
+layer's scales instead of its restriction to the ray. Reverting `solve._built_writes` and `solve._role_gaps` (the
+earlier fault) no longer changes the shipped engine's separate rules, so the audit cannot see it; those fixes are held
+by `tests/test_depth_zero_init.py::test_zero_init_writes_read_as_a_clt_sum_exceed_their_stream` (`_built_writes`) and
+`tests/plants/certificate.py`'s `over_claimed` (`_role_gaps`)."""
 from __future__ import annotations
 
 from dataclasses import replace
 from fractions import Fraction
 from unittest import mock
 
-from tensor_engine import SGD, Mono, provenance
+from tensor_engine import SGD, Mono, derive_for, provenance
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY
 from tests import ray_restriction_audit as audit
@@ -34,6 +36,8 @@ def _audit():
 
 def _unrestricted_readout():
     restrict = provenance.along_ray
+    scales = restrict(derive_for(_stack(), SGD), RAY[0]).scales
+    assert scales["W_out"] != scales["W_in"], "the readout's scales equal the first layer's: the fault would be vacuous"
 
     def along_ray(d, rates):
         restricted = restrict(d, rates)

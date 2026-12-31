@@ -1311,7 +1311,7 @@ def _empty_axis_graph() -> Graph:
     return g
 
 
-def _evaluated_mlp(scales=None, optimizer=None):
+def _evaluated_mlp(scales=None, optimizer=ADAM):
     d = derive_for(mlp(2), ADAM)
     return solve.evaluate(d.source, d.scales if scales is None else scales, optimizer=optimizer)
 
