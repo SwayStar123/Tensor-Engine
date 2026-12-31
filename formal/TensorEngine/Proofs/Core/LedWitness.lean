@@ -9,9 +9,9 @@ open TensorEngine.Solver
 
 private def leaf : GOp :=
   { ins := ["x"], encs := ["dense"], out := "y", stream := none, param := none, factor := some none,
-    budget := [], unit := false, mapped := false, split := false, zero := false, prog := none, draw := false,
+    budget := [], unit := false, mapped := false, zero := false, prog := none, draw := false,
     unknown := false, psum := false, odd := [], carry := [], blocks := [], regroup := [], sums := [], joint := [],
-    addends := false, joins := false, overlap := {}, loss := false, sends := [false], csum := false, osum := false,
+    addends := false, joins := false, overlap := {}, loss := false, sends := [false],
     live := false, ignored := false, cut := [], fields := [("kind", "scale"), ("oname", "y"), ("insizes", "1")] }
 
 private def demo : Cert :=
