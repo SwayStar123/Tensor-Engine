@@ -77,8 +77,10 @@ def _error(op: str, s: Accumulation, fmt: Format, rounding: Rounding, base: int 
     return AccumulationError(op, s, fmt, rounding, error, worst, swamping, stated, rho, why)
 
 
-def _gain_fraction(gain: Scale, k: Mono) -> tuple[Fraction | None, str | None]:
+def _gain_fraction(gain: Scale, k: Scale) -> tuple[Fraction | None, str | None]:
     """rho with gain = rho K, which gives |result| / |term| = K0^rho at the base; else None and why."""
+    if not is_mono(k):
+        return None, f"a piecewise length {k}: no single power of K0"
     if not k.powers:
         return None, "a fixed-size sum: its gain's base value is not determined by exponents"
     if not is_mono(gain):
