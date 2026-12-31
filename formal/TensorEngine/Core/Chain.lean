@@ -143,30 +143,42 @@ def Cert.withOptim (c : Cert) : Cert := { c with optim := Optim.bindings c }
 def ready (c : Cert) : Cert := (prepare c).1.withOptim
 
 /-- The keys the wire's solve `c` binds by a check on witness data (`Trust.Reading.bound`), with its optimizer
-    bindings: each op's `vt` and `prog` its kernel's witness binds (`TermBind`), at its output, and each parameter's
-    `xf` (at its descriptor's `st` token) and `sx` its optimizer witness binds (`Optim.bindings`). -/
-def witnessBound (c : Cert) : List (String × String) × List (String × Option String × Option String) :=
+    bindings: each op's `vt` and `prog` its kernel's witness binds (`TermBind`; its own `wit` lines, else `shared`'s,
+    an earlier solve of the derivation with the same `op` lines), at its output, and each parameter's `xf` (at its
+    descriptor's `st` token) and `sx` its optimizer witness binds (`Optim.bindings`). -/
+def witnessBound (c : Cert) (shared : Option Cert := none) :
+    List (String × String) × List (String × Option String × Option String) :=
+  let lines := fun (k : String) (d : Cert) => d.graph.filter (·.startsWith s!"{k} ")
+  let t := match shared with
+    | some d =>
+      if lines "wit" c == [] && lines "op" c == lines "op" d then { c with graph := c.graph ++ lines "wit" d } else c
+    | none => c
   let ops := fun (key : String) (bs : List (Nat × Option String)) => bs.filterMap fun (i, why) =>
     if why.isNone then c.ops[i]?.map (·.out, key) else none
   let optim := Optim.bindings c
-  (ops "vt" (TermBind.vtBinding c) ++ ops "prog" (TermBind.progBinding c) ++ optim.flatMap fun (p, xf, sx) =>
+  (ops "vt" (TermBind.vtBinding t) ++ ops "prog" (TermBind.progBinding t) ++ optim.flatMap fun (p, xf, sx) =>
     (if xf.isNone then (Optim.descToken c p).toList.map (·, "xf") else []) ++ (if sx.isNone then [(p, "sx")] else []),
    optim)
 
-/-- Block `text` read as sent, then strictly (`Trust.Reading`) with what its witnesses bind (`witnessBound`) read as
-    sent too; both with the optimizer bindings. -/
-def readings (text : String) (whatIf : List String) : Except String (Cert × Cert) := do
+/-- Block `text` read as sent, then strictly (`Trust.Reading`) with what its witnesses bind (`witnessBound`, reading
+    `shared`'s where it has none) read as sent too; both with the optimizer bindings. -/
+def readings (text : String) (whatIf : List String) (shared : Option Cert := none) : Except String (Cert × Cert) := do
   let w ← parse text ⟨false, whatIf, []⟩
-  let (bound, optim) := witnessBound w
+  let (bound, optim) := witnessBound w shared
   pure ({ w with whatIf, optim }, { (← parse text ⟨true, whatIf, bound⟩) with whatIf, optim })
 
-/-- One request for a derivation. Both directions separate consecutive solves with a `solve` line. The strict solves
-    (`readings`) read each trusted or unbound key at its safe value; where that changed one, the solves read as sent
-    name it at each coefficient only the wire's values certify (`substituted`). -/
+/-- One request for a derivation. Both directions separate consecutive solves with a `solve` line; the first holds the
+    derivation's witnesses (`readings`' `shared`). The strict solves (`readings`) read each trusted or unbound key at
+    its safe value; where that changed one, the solves read as sent name it at each coefficient only the wire's values
+    certify (`substituted`). -/
 def answer (text : String) (whatIf : List String := []) : Except String String := do
   if let some f := whatIf.find? fun f => f.isEmpty || refusedFamilies.contains f then
     throw s!"cert-whatif: no what-if accepts family '{f}'"
-  let reads ← (text.splitOn "\nsolve\n").mapM (readings · whatIf)
+  let reads ← match text.splitOn "\nsolve\n" with
+    | [] => pure []
+    | first :: rest => do
+      let r ← readings first whatIf
+      pure (r :: (← rest.mapM (readings · whatIf (some r.1))))
   let strict := chain (reads.map (prepare ·.2))
   let reports := if strict.all (·.cert.substituted.isEmpty) then strict.map (report ·) else
     (strict.zip (chain (reads.map (prepare ·.1)))).map fun (s, w) => match s.cert.substitution with

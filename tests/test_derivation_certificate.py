@@ -2113,6 +2113,27 @@ def _zero_bias_cert(fault: str | None, drop: tuple[str, ...] = ()) -> certificat
 
 
 @needs_core
+def test_an_engine_zero_law_is_read_at_the_stored_law():
+    """`Trust.ops`: a zero law off a zero store is the engine's (`onset.zero_init_params`), read in the strict check at
+    its stored law (a draw here, which numbers no init exponent): what rests on the zero is uncertified `trusted law`,
+    certified with that family accepted. A drawn law on a zero store is refused."""
+    e = _zero_bias_emitted()
+
+    def bias(edit):
+        return certificate.rebound(e, [edit(line) if line.startswith("op ") and " kind=bias " in line else line
+                                       for line in e.text.split("\n")])
+    derived = bias(lambda line: re.sub(r" store=\S+", " store=normal", line, count=1))
+    assert derived.text != e.text
+    accept = plants._trusting([derived], "trusted law")
+    strict, = certificate.check([derived], accept)
+    assert "trusted law" in {f for f, _ in strict.blockers.values()}, strict.verdicts
+    read, = certificate.check([derived], accept | {"trusted law"})
+    assert "trusted law" not in {f for f, _ in read.blockers.values()} and "certified" in read.verdicts.values()
+    with pytest.raises(core.CoreError, match="not its stored law"):
+        certificate.check([bias(lambda line: line.replace(" law=zero ", " law=gaussian "))])
+
+
+@needs_core
 @pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
 def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
     """`GOp.passes`: x + 0 has x's exact scale at init, so the norm of the sum is no longer refused for want of exact

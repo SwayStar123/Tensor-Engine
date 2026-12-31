@@ -217,8 +217,9 @@ def storedLaw : String → String
 
 /-- What `read` leaves to an op line at `scope` (`wire` its fields as sent, `f` as read): its `law` the stored law's or
     `zero` (refused otherwise), a `zero` off a zero store the engine's, read at the stored law's where substituted; its
-    `sends` one per input; and a two-sided gradient-flow key held where read at its absent spelling (`sends`, `live` of
-    a term-less op with inputs or a parameter, `ign`, `cut` of a term the reading takes). -/
+    `sends` one per input; and a two-sided or refreshed key held where read at its absent spelling (`sends`, `live` of
+    a term-less op with inputs or a parameter, `ign`, `cut` of a term the reading takes; a parameter use's counts, whose
+    absence drops the terms they scale, and a routed use's support, whose absence picks the unrouted rule). -/
 def ops (r : Reading) (scope : String) (wire f : Protocol.Fields) : Except String (Protocol.Fields × Notes) := do
   let entry := fun k => (find opKeys k).getD (graph k)
   let law := Protocol.str f "law" "-"
@@ -230,10 +231,13 @@ def ops (r : Reading) (scope : String) (wire f : Protocol.Fields) : Except Strin
   let arity := if ins == "-" then 0 else (ins.splitOn ";").length
   let sends := Protocol.str wire "sends" "-"
   if sends != "-" && (sends.splitOn ";").length != arity then throw s!"sends of {arity} inputs: {sends}"
-  let termless := (wire.lookup "prog").isNone
+  let termless := Protocol.str wire "prog" "-" == "-"
+  -- a substituted term reads no `ign`, `cut`: `unterm` sends to every input and parameter, and refuses each
   let termRead := !termless && r.takes scope (entry "prog")
-  let read := [("sends", termless && arity > 0), ("live", termless && Protocol.str wire "pname" "_" != "_"),
-    ("ign", termRead), ("cut", termRead)]
+  let param := Protocol.str wire "pname" "_" != "_"
+  let read := [("sends", termless && arity > 0), ("live", termless && param), ("ign", termRead), ("cut", termRead),
+    ("positions", param), ("action_positions", param), ("backward_action_positions", param),
+    ("support", Protocol.str wire "support_over" "_" != "_")]
   let held := read.filterMap fun (k, applies) =>
     let e := entry k
     if applies && Protocol.str wire k e.absent == e.absent && !r.takes scope e then some (k, e.absent) else none
