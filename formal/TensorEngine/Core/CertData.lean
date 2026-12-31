@@ -3,6 +3,7 @@
    calls and channels a variable's rows read, and the parser. Free of the rule executor, which only the check replays.
    Lean core only. -/
 import TensorEngine.Core.Coherence
+import TensorEngine.Core.Copies
 import TensorEngine.Core.DepthRead
 import TensorEngine.Core.DepthTie
 import TensorEngine.Core.Linear
@@ -18,6 +19,7 @@ import TensorEngine.Core.Selection
 import TensorEngine.Core.NormStatistic
 import TensorEngine.Core.Sums
 import TensorEngine.Core.SliceParity
+import TensorEngine.Core.Split
 import TensorEngine.Core.TermEvalApi
 import TensorEngine.Core.Token
 import TensorEngine.Core.Trust
@@ -50,6 +52,13 @@ inductive Why
   | desideratum (family : String)        -- a recipe desideratum, rebuilt from one op's calls
   | none (reason : Rejection)                -- the certificate holds no justification (the reason the emitter gives)
 
+/-- The core's cuts of an op's reads (`Cert.cut`): its forward reads split (`Split.decide`), a bounded copy sum
+    cutting its inputs' gradients or its parameter's own (`Copies.inputs`, `Copies.own`). -/
+structure Cut where
+  split : Bool
+  csum : Bool
+  osum : Bool
+
 /-- One op of the graph IR. -/
 structure GOp where
   ins : List String                       -- the tensors its rules read: its inputs, then its reads (`withReads`)
@@ -61,7 +70,6 @@ structure GOp where
   budget : Exp                            -- how far below its natural scale its own change may be (`solve._own_budget`)
   unit : Bool                             -- its output is exactly unit at init (`Graph.unit_tensors`)
   mapped : Bool                           -- some use reads its parameter through a value map (`mappedParams`)
-  split : Bool                            -- its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`)
   zero : Bool                             -- its output is exactly zero at init: `GOp.decideZero` (set by `parse`)
   prog : Option String                    -- its term's scalar program and labelling (`ScalarApi.guarded`;
                                           -- bound by a term witness: its encoding and input floors)
@@ -88,8 +96,6 @@ structure GOp where
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
   seed : Option Exp := none               -- a loss input's backward seed per entry (`objectives.seed`; trusted)
   sends : List Bool                       -- per input, it may send a gradient there: `GOp.decideLive` (set by `parse`)
-  csum : Bool                             -- a bounded copy sum cuts its inputs' gradients (`solve.copy_cut_sites`)
-  osum : Bool                             -- a bounded copy sum cuts its parameter's own gradient (likewise)
   live : Bool                             -- it may pass its parameter a gradient: `GOp.decideLive` (set by `parse`)
   ignored : Bool                          -- the loss ignores its output (`onset.loss_ignored`; trusted, attainment only)
   cut : List (Option Nat)                 -- slots (none: the parameter's) whose gradient is zero beyond its term: flat,
@@ -185,6 +191,7 @@ structure Cert where
   freeCounts : List Bool := []            -- per op, whether all of an average's counts are width-free (`Overlap.freeCounts`)
   product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
   meanZero : List Bool := []              -- per op, whether its writes are mean zero over depth (`DepthTie.decide`)
+  cuts : List (String × Cut) := []        -- per op output, the core's cuts (`Cert.decideCuts`, set by `parse`)
   updated : List (String × List Source) := []  -- parameter and attained gradient path premises
   substituted : List (String × String) := []  -- (key, op output or parameter): read at its safe value (`Trust.read`)
   held : List (String × String × String) := []  -- (key, op output, value): a no-safe trusted value it carries
@@ -1187,6 +1194,33 @@ def labelSizes (dims : List (String × String)) (g : GOp) : Option String :=
     | _ => none
   | .error _ => none
 
+/-- Op `g`'s valued term with its inputs' and output's feature dims (`vt`); none without a parsed one. -/
+def GOp.valued (g : GOp) : Option (Term.Valued × List Term.Dims × Term.Dims) :=
+  match Protocol.pctDecode (Protocol.str g.fields "vt" "-") with
+  | .ok text => match Protocol.tokens text with
+    | "term" :: ts => match Term.Valued.parseDims.run ts with
+      | .ok (v, []) => some v
+      | _ => none
+    | _ => none
+  | .error _ => none
+
+/-- `Rules.initCoherent` of the op of output `out` (it reads only the output's name). -/
+private def coherentAt (a : Assumptions) (out : String) : Bool := initCoherent { kind := "", outputName := out } a
+
+/-- Its copy sums' cuts of its inputs' and its parameter's own gradients (`Copies.inputs`, `Copies.own`): its term's
+    copy dims (`Copies.sums`; none without its program or term), read coherent where the assumptions `a` declare it
+    (everywhere where they do not parse), its parameter grouped (`groups`) or shared by the layers of a stream `cs`. -/
+def GOp.copyCuts (g : GOp) (cs : List Dependence.Carry) (a : Option Assumptions) : Bool × Bool :=
+  let name := Protocol.str g.fields "oname"
+  let coherent := a.all fun a => coherentAt a g.out ||
+    a.copyCommon.all (·.contains name) || a.broadcastMeans.any fun (n, m, t) => n == name && m.isSome && !t
+  let draws := g.draw && !g.mapped && !g.paramZero
+  let f : Copies.Facts :=
+    { sums := if g.prog.isNone then none else g.valued.map fun (v, xs, y) => Copies.sums v draws xs.length y,
+      param := g.param.isSome, grouped := g.param.isSome && Protocol.str g.fields "groups" "_" != "0", coherent,
+      shared := g.param.any fun p => cs.any fun c => c.block.contains g.out && !c.own.contains p }
+  (Copies.inputs f, Copies.own f)
+
 /-- Each op with its term labels' sizes (`labelSizes`) in its fields as `vd`. -/
 def withSizes (dims : List (String × String)) (ops : List GOp) : List GOp :=
   ops.map fun g => match labelSizes dims g with
@@ -1257,9 +1291,9 @@ def tokenIndex (ops : List GOp) (indep : List Bool)
     if ok && fresh && (allSites || (hits.getD (Token.bucket size g.out) []).contains g.out) then some g else none
 
 /-- An `op` line's tokens: `in=a;b enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 vmap=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- store=<law>|-
+    unit=0|1 vmap=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- store=<law>|-
     ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono>
-    loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|-|* csum=0|1 osum=0|1 ord=<rank>` and its op fields,
+    loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|-|* ord=<rank>` and its op fields,
     all free of unknowns and read as `r` reads them (`Trust.read`); its `oname` is its output, its `draw` and `unk` its
     parameter's stored law's (`store`: `primitives.base.sign_symmetric_draw`, `unknown_value`), its `mapped` whether its
     parameter is one of `mapped` (`mappedParams`, by parameter token). -/
@@ -1309,7 +1343,7 @@ def gop (r : Trust.Reading) (tokens : List String) (mapped : List String) :
         | s => some <$> Protocol.pctDecode s,
       factor, budget, unit := Protocol.str f "unit" "0" == "1",
       mapped := param && mapped.contains (Protocol.str f "pname"),
-      split := Protocol.str f "split" "0" == "1", draw := store == "normal",
+      draw := store == "normal",
       zero := Protocol.str f "zero" "1" != "0",
       prog := program.map (·.1),
       unknown := param && !["zero", "const"].contains store,
@@ -1325,8 +1359,7 @@ def gop (r : Trust.Reading) (tokens : List String) (mapped : List String) :
       seed := ← match Protocol.str f "seed" "_" with
         | "_" => pure none
         | m => some <$> Protocol.parseMono m,
-      sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
-      osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
+      sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), live := Protocol.str f "live" "0" == "1",
       ignored := Protocol.str f "ign" "0" == "1", cut, rank := ← nat (Protocol.str f "ord" "0"),
       trainable := Protocol.str f "tr" "1" == "1",
       noise := ← match f.lookup "noise" with
@@ -1334,8 +1367,8 @@ def gop (r : Trust.Reading) (tokens : List String) (mapped : List String) :
         | some ch => if noiseChannels.contains ch then pure (some ch) else throw s!"no noise channel {ch}"
         | Option.none => pure (some "?"),     -- not said (the `overlap` request's lines): a source to the checker
       fields := ("oname", Protocol.pctEncode out) :: f.filter fun (k, _) => !["in", "enc", "out", "stream",
-        "factor", "budget", "unit", "vmap", "split", "zero", "prog", "ov", "ovc", "ovf", "ovs", "grp",
-        "loss", "seed", "sends", "csum", "osum", "live", "ign", "cut", "ord", "tr", "noise"].contains k }
+        "factor", "budget", "unit", "vmap", "zero", "prog", "ov", "ovc", "ovf", "ovs", "grp",
+        "loss", "seed", "sends", "live", "ign", "cut", "ord", "tr", "noise"].contains k }
   let (cs, overlap, vt) ← termCarries f g.param.isSome g.mapped g.paramZero g.overlap
   pure ({ g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint, overlap,
                  once := arity == 1 && vt.any Selection.once, entries := vt.elim 0 NormStatistic.entries,
@@ -1449,6 +1482,15 @@ def line (r : Trust.Reading) (mapped : List String) (c : Cert) (l : String) : Ex
   | ["dim", d, m] => c.withDim l d m
   | ts => throw s!"bad certificate line {ts.take 3}"
 
+/-- Per op output, the core's cuts (`Cut`), `mean` its stream updates' writes shown mean zero (`DepthTie.decide`). -/
+def Cert.decideCuts (c : Cert) (mean : List Bool) : List (String × Cut) :=
+  let a := (Protocol.assumptions c.assume).toOption
+  let split := Split.decide (c.ops.map (·.node c)) c.streams mean fun out => a.all (coherentAt · out)
+  List.zipWith (fun g s => let (i, o) := g.copyCuts c.streams a; (g.out, ⟨s, i, o⟩)) c.ops split
+
+/-- Op `out`'s cuts; all, refusing, where the core decided none. -/
+def Cert.cut (c : Cert) (out : String) : Cut := (c.cuts.lookup out).getD ⟨true, true, true⟩
+
 /-- The structural decisions of a parsed certificate, from its checked lines (`parse` ends here). -/
 def Cert.analysed (c : Cert) : Cert :=
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
@@ -1464,7 +1506,7 @@ def Cert.analysed (c : Cert) : Cert :=
   let tokenSites := if c.streams.isEmpty then tokenIndex c.ops indep c.decidedOps else #[]
   { c with tokenSites, lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, freeCounts
            averages := averages.toArray, leads := leads.toArray
-           product, meanZero }
+           product, meanZero, cuts := c.decideCuts meanZero }
 
 /-- An `op` line's fields, none for another line. -/
 def opFields (l : String) : Option Protocol.Fields :=

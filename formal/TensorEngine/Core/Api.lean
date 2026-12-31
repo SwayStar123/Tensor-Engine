@@ -8,6 +8,7 @@
    certificate (`Core/Witness.lean`), a `term-bind` request each op's term against its kernel's witness
    (`Core/TermBind.lean`). `adam-compile` diagnoses a single solve; only `cert` returns the graph
    digest for the emitter to check.
+   A `cuts` request returns a certificate's split reads and copy cuts (`Cert.decideCuts`).
    `cert-whatif <family>|...` accepts those blocker families (`decided`: the engine's decisions): never a verdict. -/
 import TensorEngine.Core.AdamOrder
 import TensorEngine.Core.NestApi
@@ -34,6 +35,7 @@ def call (request : String) : String :=
     | "cert-relaxed" :: certificate => Cert.relaxedAnswer ("\n".intercalate certificate)
     | "overlap" :: lines => Cert.overlapAnswer ("\n".intercalate lines)
     | "passes" :: lines => Cert.passesAnswer ("\n".intercalate lines)
+    | "cuts" :: certificate => Cert.cutsAnswer ("\n".intercalate certificate)
     | "lives" :: lines => Cert.livesAnswer ("\n".intercalate lines) false
     | "lives-strict" :: lines => Cert.livesAnswer ("\n".intercalate lines) true
     | "moments" :: lines => Cert.momentAnswer ("\n".intercalate lines)

@@ -7,7 +7,7 @@ from fractions import Fraction
 from functools import cache
 from types import SimpleNamespace
 from unittest import mock
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import torch
 
@@ -702,18 +702,83 @@ def _trusting(es: list[certificate.Emitted], but: str) -> frozenset:
 
 
 @cache
-def _tied_roundtrip() -> certificate.Emitted:
-    """tied_roundtrip's certificate under Adam: one op's forward reads are split (`split=1`, `solve.reads_own_row`)."""
-    return certificate.emit(lambda: derive_for(M.tied_roundtrip(), ADAM), ADAM)[1][0]
+def _tied_roundtrip(tied: bool) -> certificate.Emitted:
+    """tied_roundtrip's certificate under Adam: ``tied``, the input of its use `Wf` is built through `W`'s transpose."""
+    return certificate.emit(lambda: derive_for(M.tied_roundtrip(tied), ADAM), ADAM)[1][0]
 
 
-def _unsplit(forged: bool) -> certificate.Report:
-    """tied_roundtrip's certificate, its split reads ``forged`` unsplit (`split=0`, false), with every other trusted key
-    the forgery's checks name read as sent: the strict reading's `split=1` is its safe value."""
-    e = _tied_roundtrip()
-    forgery = certificate.rebound(e, [line.replace(" split=1 ", " split=0 ") for line in e.text.split("\n")])
-    assert forgery.text != e.text
-    return certificate.check([forgery if forged else e], _trusting([forgery], "trusted split"))[0]
+def _own_rows(tied: bool) -> certificate.Report:
+    """tied_roundtrip's certificate (``tied``: `Wf`'s input carries `W`'s own rows), every trusted key read as sent."""
+    e = _tied_roundtrip(tied)
+    return certificate.check([e], _trusting([e], ""))[0]
+
+
+def _reads_split(out: str):
+    """A reading: some coefficient uncertified because the core reads ``out``'s forward split (`Split.decide`)."""
+    return lambda r: any(f"{out}'s forward reads are split" in v for v in r.verdicts.values())
+
+
+def _coherent(entry: str | None) -> certificate.Report:
+    """mlp's certificate with ``entry`` declared read coherent at init (`ic`), checked as its bound lines."""
+    return _checked([re.sub(r" ic=\S+", f" ic={entry}", line) if entry and line.startswith("assume ") else line
+                     for line in _lines()], rebound=True)
+
+
+def _copies(op: int, edit=lambda line: line, common: str | None = None) -> certificate.Report:
+    """mlp's Adam certificate with op ``op``'s line edited by ``edit`` and the copies of ``common`` declared to share a
+    common part (`cc`), checked as its bound lines, Python's analyses and decisions read as sent."""
+    e = _stepped(ADAM)
+    lines = [edit(line) if line.startswith(f"op {op} ") else
+             re.sub(r" cc=\S+", f" cc={common}", line) if common and line.startswith("assume ") else line
+             for line in e.text.split("\n")]
+    return certificate.check([certificate.rebound(e, lines)], certificate.TRUSTED | certificate.DECIDED | CREDIT)[0]
+
+
+def _step_names(key: tuple[str, str], reason: str):
+    """A reading: step coefficient ``key`` uncertified, naming ``reason``."""
+    return lambda r: r.steps[key].startswith("uncertified") and reason in r.steps[key]
+
+
+def _steps_name(reason: str):
+    """A reading: some step coefficient uncertified, naming ``reason``."""
+    return lambda r: any(v.startswith("uncertified") and reason in v for v in r.steps.values())
+
+
+@cache
+def _adam(model) -> certificate.Emitted:
+    """``model``'s first certificate with Adam's step coefficients."""
+    return certificate.emit(lambda: derive_for(model(), ADAM), ADAM)[1][0]
+
+
+def _edited(e: certificate.Emitted, edit) -> certificate.Report:
+    """``e`` with its lines edited by ``edit``, checked as its bound lines, Python's analyses and decisions read as
+    sent."""
+    lines = [edit(line) for line in e.text.split("\n")]
+    return certificate.check([certificate.rebound(e, lines)], certificate.TRUSTED | certificate.DECIDED | CREDIT)[0]
+
+
+def _repeat(common: bool) -> certificate.Report:
+    """The grouped-query transformer's certificate, its repeats' copies declared to share a common part or not
+    (`cc`)."""
+    return _edited(_adam(lambda: M.deep_transformer(kv_groups=True)), lambda line: line if common or not
+                   line.startswith("assume ") else re.sub(r" cc=\S+", " cc=-", line))
+
+
+def _shared(own: str) -> certificate.Report:
+    """prenorm_mlp_stack's certificate, its block owning the parameters ``own``."""
+    return _edited(_adam(M.prenorm_mlp_stack), lambda line: re.sub(r"^(stream \S+ \S+) \S+", rf"\1 {own}", line))
+
+
+def _step_certified(key: tuple[str, str]):
+    return lambda r: r.steps[key] == "certified"
+
+
+def _vt(line: str, old: str, new: str) -> str:
+    """An op line with ``old`` replaced by ``new`` in its valued term (`vt`)."""
+    sent = re.search(r" vt=(\S+)", line)[1]
+    term = unquote(sent)
+    assert old in term
+    return line.replace(f" vt={sent}", f" vt={rulecheck_fields.token(term.replace(old, new))}")
 
 
 def _names(family: str):
@@ -1529,8 +1594,28 @@ PLANTS = {
         # ops whose rows the rebuild does not reach refuse every coefficient
         Plant(lambda: _op("unit", "1"), lambda: _op("unit", "0"), fired=_uncertified(CLEAN, "W_in is exactly unit"),
               silent=_certified(CLEAN), core=True),
-        Plant(lambda: _op("split", "1"), lambda: _op("split", "0"),
+        # `Split.decide`: a use whose sum is declared coherent at init, or whose input carries its weight's own rows
+        Plant(lambda: _coherent("W_in>in~1"), lambda: _coherent(None),
               fired=_uncertified(CLEAN, "W_in's forward reads are split"), silent=_certified(CLEAN), core=True),
+        Plant(lambda: _own_rows(True), lambda: _own_rows(False), fired=_reads_split("Wf"),
+              silent=lambda r: not _reads_split("Wf")(r), core=True),
+        # `Cert.decideCuts`: W_out's members (a grouped parameter) cut its input's gradient; b_h1's own gradient,
+        # its copies declared to share a common part, sums them along hidden (its term's leaf left unlabelled)
+        Plant(lambda: _copies(6, lambda line: line.replace(" groups=0 ", " groups=1 ")), lambda: _copies(6),
+              fired=_step_names(("grad", "b_h1"), "W_out sends its inputs' gradients through a bounded copy sum"),
+              silent=_step_certified(("grad", "b_h1")), core=True),
+        Plant(lambda: _copies(4, lambda line: _vt(line, " leaf 1 2 co ", " leaf 0 co "), "b_h1"),
+              lambda: _copies(4, common="b_h1"),
+              fired=_step_names(("grad", "b_h1"), "b_h1 sends its parameter's gradient through a bounded copy sum"),
+              silent=_step_certified(("grad", "b_h1")), core=True),
+        # a grouped-query repeat's copies (its packed heads) read coherent (`cc`) cut its input's gradient; a stack's
+        # weight its block does not own sums its layers' gradients (its forward reads split too: the first refusal)
+        Plant(lambda: _repeat(True), lambda: _repeat(False),
+              fired=_steps_name("k_rep sends its inputs' gradients through a bounded copy sum"),
+              silent=lambda r: not _steps_name("k_rep sends its inputs' gradients")(r), core=True),
+        Plant(lambda: _shared("W_a"), lambda: _shared("W_a;W_b"),
+              fired=_steps_name("W_b's forward reads are split"),
+              silent=lambda r: not _steps_name("W_b's forward reads are split")(r), core=True),
         # the recipe's calls read every operand the core derives: attend's scores past its inputs
         Plant(lambda: _attend_reads(True), lambda: _attend_reads(False), fired=_reads_unbound,
               silent=lambda r: not _reads_unbound(r), core=True),
@@ -1568,9 +1653,6 @@ PLANTS = {
         # an unknown of another tensor
         Plant(lambda: _calls(r"xs=\$(\d+):1", lambda m: f"xs=${_index('sigma[W_in]')}:1"), _clean,
               fired=_uncertified(CLEAN, "not read at its forward variable"), silent=_certified(CLEAN), core=True),
-        # `Core/Trust.lean`: a trusted key off its safe value, false, names the coefficients only it certifies
-        Plant(lambda: _unsplit(True), lambda: _unsplit(False), fired=_names("trusted split"),
-              silent=lambda r: not _names("trusted split")(r), core=True),
         # a no-safe trusted value (W_in's budget, false) leaves every coefficient uncertified, no use read past it
         Plant(lambda: _budgeted(True), lambda: _budgeted(False), fired=_every("trusted budget"),
               silent=_certified(CLEAN), core=True),

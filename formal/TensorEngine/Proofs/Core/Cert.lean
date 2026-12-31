@@ -812,7 +812,7 @@ theorem certified_ub (c : Cert) (j : ℕ) {why : Nat → Option Rejection}
 /-- For a two-sided candidate, `exactOf` takes the values operand's exact forms.
     This describes replay, not the physical lower bound. -/
 theorem exactOf_average (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) (hp : g.passes = none)
-    (ha : c.coreAverage j = some true) (hs : g.split = false) (hz : (g.node c).zero = false) :
+    (ha : c.coreAverage j = some true) (hs : (c.cut g.out).split = false) (hz : (g.node c).zero = false) :
     exactOf c known j g = (g.overlap.valueInput g.ins).elim (pure Option.none) (exactInput known) := by
   simp [exactOf, hp, ha, hs, hz]
 
@@ -1072,7 +1072,7 @@ theorem decideOdd_spec (g : GOp) :
 
 /-- Where the core decides an op equals its input at init (`passes_spec`), it has that input's exact scale, no replay. -/
 theorem exactOf_passes (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) {i : Nat}
-    (hp : g.passes = some i) (hz : g.zero = false) (hs : g.split = false)
+    (hp : g.passes = some i) (hz : g.zero = false) (hs : (c.cut g.out).split = false)
     (hv : g.param.any (fun p => !c.vars.contains ("sigma", p)) = true) :
     exactOf c known j g = (g.ins[i]?).elim (pure Option.none) (exactInput known) := by
   have hv' := hv

@@ -749,7 +749,9 @@ private def shifted : String :=
 -- Isolate the verdict boundary by treating the LP variables as settled.
 -- Use actual derivations, not a purported minimum of two hand-built reads.
 private def check (text param : String) (supported want : Bool) (otherDY : Rat := -1) : Bool := Id.run do
-  let .ok parsed := Cert.parse text | return false
+  let .ok decided := Cert.parse text | return false
+  -- the sample's ops carry no `vt` (term): the cuts, decided by `Cert.decideCuts`, are settled as none here
+  let parsed := { decided with cuts := decided.cuts.map fun (o, _) => (o, ⟨false, false, false⟩) }
   let c := parsed.offMinima
   let .ok _ := compile c | return false
   let r := c.primary

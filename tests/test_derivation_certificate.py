@@ -1403,7 +1403,8 @@ def test_the_nondegenerate_reads_are_rebuilt_at_exact_scales():
     missed = _members(smaller, certificate.DECIDED, add=(member,))
     assert any("violates a row the recipe imposes (the nondegenerate read of W_h1 at h1)" in v
                for v in _rejections(missed))
-    split = replace(e, text=e.text.replace(producer, producer.replace(" split=0 ", " split=1 ")))
+    # a producer whose sum is declared coherent at init reads split (`Split.decide`)
+    split = replace(e, text=re.sub(r"^(assume .*?) ic=\S+", r"\1 ic=W_h1>hidden~width:1", e.text, flags=re.M))
     missing = _members(split, certificate.DECIDED, drop=(member,))
     assert not missing.reads and any(f"needs {member}," in v for v in _rejections(missing))
     assert not any("nondegenerate" in v for v in _rejections(plants._checked(_stack().text.split("\n"), of=_stack)))
@@ -1622,7 +1623,7 @@ def test_product_law_after_a_shared_use_cannot_be_substituted_by_a_statement():
     lines = e.text.splitlines()
     i = next(i for i, line in enumerate(lines) if " out=left " in line)
     slot = e.variables.index(Var("sigma", "W_k"))
-    lines[i] = lines[i].replace("pname=_", "pname=W_k vmap=0 pview=0").replace("store=-", "store=normal").replace(
+    lines[i] = lines[i].replace("pname=_", "pname=W_k vmap=0 pview=0 groups=0").replace("store=-", "store=normal").replace(
         "law=-", "law=gaussian")
     lines = [line.replace(" p=0 ", f" p=1 sigma=${slot}:1 mu=_ grown=_ ") if line.startswith(f"call {i} forward ")
              else line for line in lines]

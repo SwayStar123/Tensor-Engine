@@ -513,7 +513,7 @@ def addGrad (bw : List (String × Expr)) (t : String) (e : Expr) : List (String 
     or (reading the readout) its zero bias, recorded (`Entries.bias`) with a base constant where the loss reads it. -/
 def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
   | (g, j) => do
-    if g.stream.isSome || g.mapped || g.split || g.unit then throw s!"{g.out}: a stream, mapped, split or unit op"
+    if g.stream.isSome || g.mapped || (c.cut g.out).split || g.unit then throw s!"{g.out}: a stream, mapped, split or unit op"
     if g.sends.any (!·) then throw s!"{g.out}: a stopped gradient"
     if g.ins.any fun u => produced c u && !(c.ops.take j).any (·.out == u) then throw s!"{g.out}: reads a later op"
     if f.readout.any (g.ins.contains ·.2.1) then

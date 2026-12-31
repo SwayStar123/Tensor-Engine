@@ -372,13 +372,13 @@ def inputExacts (known : List (String × Exact)) (g : GOp) : Checked (Option (Li
 def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Exact := do
   if let some i := g.passes then
     -- it equals its input at init (`GOp.passes`): the input's exact scale, no replay; its parameter has no init scale
-    if !g.zero && !g.split && g.param.any (fun p => !c.vars.contains ("sigma", p)) then
+    if !g.zero && !(c.cut g.out).split && g.param.any (fun p => !c.vars.contains ("sigma", p)) then
       return ← (g.ins[i]?).elim (pure Option.none) (exactInput known)
   -- an average decided from both sides has its values' scale (`Overlap.averageAt`): the values' exact scale, no replay
-  if c.coreAverage j == some true && !g.split && !(g.node c).zero then
+  if c.coreAverage j == some true && !(c.cut g.out).split && !(g.node c).zero then
     return ← (g.overlap.valueInput g.ins).elim (pure Option.none) (exactInput known)
   let some (choices, ps) ← inputExacts known g | return Option.none
-  if g.split || (g.node c).zero then return Option.none
+  if (c.cut g.out).split || (g.node c).zero then return Option.none
   let some k := (recipeCalls c "F" j "forward").head? |
     throw (Rejection.other s!"no forward call of {g.out} reads its inputs at their forward scales")
   let some call := c.calls[k]? | throw (Rejection.other s!"no call {k}")
@@ -457,7 +457,7 @@ def lazyData (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Na
   let xss := (inputs.map fun (cs, _) => cs.map some).getD [Option.none]
   xss.mapM fun xs => do
     let exactRuns ← match xs with
-      | some xs => if g.split then pure [] else (recipeCalls c "F" j "forward").mapM fun k => match c.calls[k]? with
+      | some xs => if (c.cut g.out).split then pure [] else (recipeCalls c "F" j "forward").mapM fun k => match c.calls[k]? with
         | some call => (replay c k call (some xs)).map (k, ·) |>.mapError
           fun e => e.prefixed s!"call {k} at its inputs' exact scales: "
         | Option.none => throw (Rejection.other s!"no call {k}")

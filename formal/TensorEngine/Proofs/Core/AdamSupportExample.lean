@@ -173,9 +173,9 @@ private def residualBlock (md : Cert.GOp) : Closed :=
 
 private def md : Cert.GOp :=
   { ins := [], encs := [], out := "", stream := none, param := none, factor := none,
-    budget := [], unit := false, mapped := false, split := false, zero := false, prog := none, draw := false,
+    budget := [], unit := false, mapped := false, zero := false, prog := none, draw := false,
     unknown := false, psum := false, odd := [], carry := [], blocks := [], regroup := [], sums := [], joint := [],
-    addends := false, joins := false, overlap := {}, loss := false, sends := [], csum := false, osum := false,
+    addends := false, joins := false, overlap := {}, loss := false, sends := [],
     live := false, ignored := false, cut := [], fields := [] }
 
 def trainedBlock : Closed := residualBlock md

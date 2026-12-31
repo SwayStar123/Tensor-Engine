@@ -135,7 +135,7 @@ def CompileSound : Prop :=
     (∀ g ∈ c.ops, ∀ i : Fin n, (p.rows.any fun r => r.tensor == g.out && !r.backward) = true →
       ∃ t, termOf g = some t ∧
         p.val p.zeroVec (modelAt c p μ y n) W g.out false i = t.eval (envOf c p μ y W g t) (outCoord c g t i)) ∧
-    ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ gauge c g₀ q₀ = .ok readoutGauge ∧ (∀ g ∈ c.ops, Guarded g) ∧
+    ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ gauge c g₀ q₀ = .ok readoutGauge ∧ (∀ g ∈ c.ops, Guarded c g) ∧
       (∀ g ∈ c.ops, g = g₀ ∨ (p.rows.any fun r => r.tensor == g.out && !r.backward) = true ∨
         ZeroBias c p ((widthDim c).getD "") g g₀) ∧
       (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias c p ((widthDim c).getD "") g g₀) ∧

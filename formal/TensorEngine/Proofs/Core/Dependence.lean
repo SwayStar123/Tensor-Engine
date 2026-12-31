@@ -180,8 +180,9 @@ def Independent (ns : List Node) (cs : List Carry) (n : Node) (p : String) : Pro
     ((∀ c ∈ cs, p ∉ c.own) → (∀ q m, q ≠ p → θ q m = θ' q m) →
       ∀ t ∈ n.ins, exec ns cs f θ pre s₀ t = exec ns cs f θ' pre s₀ t)
 
-theorem fresh_independent (h : (analyse ns cs).fresh n p = true) : Independent ns cs n p := by
-  obtain ⟨ts, hd, hi⟩ := (fresh_facts h).2.2
+/-- Inputs outside the tensors a copy of `p` can affect are invariant to it. -/
+theorem dependents_independent (hd : dependents ns cs p = some ts) (hi : ∀ t ∈ n.ins, t ∉ ts) :
+    Independent ns cs n p := by
   intro Θ α f θ θ' pre s₀
   constructor
   · rintro _ l ⟨before, after, rfl, hb, ha⟩ hθ t ht
@@ -193,6 +194,10 @@ theorem fresh_independent (h : (analyse ns cs).fresh n p = true) : Independent n
   · intro hshared hθ t ht
     have ha : NoCarry cs p pre := fun k _ c hk => hshared c (List.mem_iff_getElem?.mpr ⟨k, hk⟩)
     exact exec_off hd ha hθ (fun _ _ => rfl) t (hi t ht)
+
+theorem fresh_independent (h : (analyse ns cs).fresh n p = true) : Independent ns cs n p :=
+  have ⟨_, hd, hi⟩ := (fresh_facts h).2.2
+  dependents_independent hd hi
 
 /-- Before this layer's carry, the use's inputs are invariant to the value of its local copy. -/
 theorem independent_own (h : independentAt ns (analyse ns cs) j = true) (hn : ns[j]? = some n) (hp : n.param = some p)

@@ -201,7 +201,7 @@ def forwardRests (c : Cert) (g : GOp) (rp : Replayed) (decided := false) : List 
 /-- All recipe terms of a forward scale. An unattained reading needs the solve-level premise unless `decided`. -/
 def forwardTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (decided := false) :
     Checked (List (Row × Row)) := do
-  if g.split then throw (Rejection.mk "split reads" s!"{g.out}'s forward reads are split")
+  if (c.cut g.out).split then throw (Rejection.mk "split reads" s!"{g.out}'s forward reads are split")
   let ks := recipeCalls c "F" j "forward"
   if ks.isEmpty then throw (Rejection.other s!"no forward call of {g.out} reads its inputs at their forward scales")
   ks.flatMapM fun k => do
@@ -302,7 +302,7 @@ def formScale (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : 
 def averageScale (c : Cert) (rs : List Replay) (ss : Scales) (ups : Uppers) (j : Nat)
     (g : GOp) : Option (Rat × List String) := do
   let v ← g.overlap.valueInput g.ins
-  guard (c.divisorAverage j == some true && !g.split && !(g.node c).zero)
+  guard (c.divisorAverage j == some true && !(c.cut g.out).split && !(g.node c).zero)
   let terms ← (forwardTerms c rs j g true).toOption
   guard (terms.any fun p => (p.1.form ++ p.2.form).any fun e => c.vars[e.1]? == some ("F", v))
   let q ← (termsPeak c ss ups g terms).toOption
@@ -555,7 +555,7 @@ def refusedOp (c : Cert) (g : GOp) : Option Rejection :=
   if g.unit && !c.accepts "unit tensor" then
     some ⟨"unit tensor",
       s!"{g.out} is exactly unit at init: its rows read its exact scale, not rebuilt by the checker"⟩
-  else if g.split && !c.accepts "split reads" then
+  else if (c.cut g.out).split && !c.accepts "split reads" then
     some ⟨"split reads",
       s!"{g.out}'s forward reads are split (own rows, write means): not rebuilt by the checker"⟩
   else if !c.acceptsDecided "copy deviations" && Protocol.str g.fields "copy_axis" "-" != "-" then
