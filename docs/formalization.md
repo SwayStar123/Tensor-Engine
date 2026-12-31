@@ -1630,8 +1630,10 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   independent of each batch/position label's extent that is not a literal 1, and `compile_positions` makes each
   position's value and input VJPs the op's at extent 1 on that position's inputs. `Stream.forwardT_row` composes
   it through the decoded forward pass: on any T positions of one position axis, with shared parameters, a closed
-  slice's forward row at a position is the program's row at the model whose features are that position's inputs
-  (no VJP or readout). Fixed (pre-boundary) ops may sum a positive literal or
+  slice's forward row at a position is the program's row at the model whose features are that position's inputs.
+  `Stream.backwardT_row` reads one backward step per position: a gradient row at a position is the sum of its
+  readers' VJPs on T positions read there when each reader's inputs and output cotangent there are the one-position
+  ones (`vjpT_eval`; the readout's loss seed per position: `seedT_eval`); not composed end to end. Fixed (pre-boundary) ops may sum a positive literal or
   domain-slot band (`compile_band`). `compile_domains` requires matching physical domains across tensor operands;
   `Blocks.map_yRows` / `Inputs.Data.slices_law` give the joint law of one input table's projections at T slices
   (not yet used by the compiler).
@@ -2515,7 +2517,7 @@ wire. Distinct undeclared widths or unresolved fixed digits refuse. A common sym
 base may stand for m. `compile_layout` constructs simultaneous layouts for the accepted program
 at every m > 0 and proves its forward rows, readout and summed input VJPs. This uses the trusted
 valued terms, dimensions and init laws, one example and one position (on T positions only closed-slice forward
-rows, `Stream.forwardT_row`). Only emitted certificates
+rows, `Stream.forwardT_row`, and one backward step, `Stream.backwardT_row`). Only emitted certificates
 for compiled matrix programs request the Gaussian premise; the plain derivation does not. This
 is the square master theorem, not a result for unequal widths or within-block reductions.
 

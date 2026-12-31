@@ -418,6 +418,10 @@ namespace TensorEngine.Core.Netsor
 #print axioms compile_slices
 #print axioms compile_positions
 #print axioms Stream.forwardT_row
+#print axioms Stream.evalT_eval
+#print axioms Stream.vjpT_eval
+#print axioms Stream.seedT_eval
+#print axioms Stream.backwardT_row
 #print axioms Blocks.map_yRows
 #print axioms slices_law
 #print axioms Inputs.Data.slices_law

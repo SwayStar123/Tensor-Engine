@@ -3,8 +3,12 @@
    `envOf`'s, shared by every position by construction. At a successful compile, the forward row of an op in a closed
    slice (every produced input in its cone a row: no fixed-side or band output), read at any position `s` whose
    external inputs are the model's features, is the program's row (`forwardT_row`): `compile_positions` composed
-   through the forward pass. Not covered: VJPs, gradient rows, the readout, a second position axis, and the joint law
-   over positions (`slices_law`). -/
+   through the forward pass. In the width-body frame (`envTb`), one op on `T` positions read at `s` (`evalT_eval`),
+   one reader's input VJP (`vjpT_eval`), a readout-role op's loss seed (`seedT_eval`) and a gradient row as the sum of
+   its readers' VJPs (`backwardT_row`) are the one-position ones when the inputs and output cotangents at `s` are.
+   Not covered: the backward pass composed end to end (each reader's cotangent at `s` is a hypothesis), fixed-family
+   (band) cotangents beyond that hypothesis, a second position axis, ops that mix positions (refused:
+   `compile_positionLocal`), and the joint law over positions (`slices_law`). -/
 import TensorEngine.Proofs.Core.NetsorStream
 import TensorEngine.Proofs.Core.NetsorSlices
 
@@ -13,7 +17,7 @@ noncomputable section
 namespace TensorEngine.Core.Netsor.Stream
 
 open TensorEngine.Rules Cert TensorEngine.Programs
-open _root_.TensorEngine.Core.Term (Valued Env Coord labelOf)
+open _root_.TensorEngine.Core.Term (Valued Env Coord Tensor labelOf)
 
 variable {c : Cert} {p : Prog} {d : Depth} {n : ℕ} {μ : Model} {sl : Slice} {g : GOp}
 
@@ -206,5 +210,240 @@ theorem forwardT_row (hc : compile c = .ok p) (h : Closed c p sl) (hn : 0 < n) {
       obtain ⟨j, hj, b, hb, rfl⟩ := topological hc hi hu hp
       exact ih hb (by omega) hfu hru a l ha)
     rw [envT_eval y W hc (compile_row_body hc hg hr) ht' T hs, henv]
+
+
+/-! ### Gradient rows on positions -/
+
+/-- A term's cotangents read the environment only through its values and extents. -/
+theorem cotangents_congr {t : Valued} {e e' : Env ℝ} (hx : e.ext = e'.ext) (hv : t.values e = t.values e')
+    (dy : Tensor ℝ) : t.cotangents e dy = t.cotangents e' dy := by
+  unfold Valued.cotangents Valued.cotangentsWith
+  have hv' : t.valuesWith e (fun _ => 0) (fun _ f => f) (fun _ f => f) =
+      t.valuesWith e' (fun _ => 0) (fun _ f => f) (fun _ f => f) := hv
+  simp only [hv']
+  unfold Valued.send
+  simp only [hx]
+
+theorem vjpInput_congr {t : Valued} {e e' : Env ℝ} (hx : e.ext = e'.ext) (hv : t.values e = t.values e')
+    (dy : Tensor ℝ) (k : ℕ) (xs : List ℕ) : t.vjpInput e dy k xs = t.vjpInput e' dy k xs := by
+  unfold Valued.vjpInput
+  rw [cotangents_congr hx hv]
+
+variable (c μ) in
+/-- Op `a`'s environment on `T` positions in the width-body frame, read at output position `s`: its position label
+    has extent `T`; input `j` at position `s'` is `X s' j` (`posIn`); parameters and factors are `envOf`'s, shared. -/
+def envTb (V : Idx (p.matrices μ) n → ℝ) (T : ℕ) (X : ℕ → ℕ → List ℕ → ℝ) (a : GOp) (t : Valued) (s : ℕ) :
+    Env ℝ :=
+  let e := envOf (inputCut c).body p μ y V a t
+  { e with
+    ext := match posOf c a t with
+      | some l => Function.update e.ext l T
+      | none => e.ext
+    input := fun j xs => X (posIn c a t (inLabels t j) xs s) j xs }
+
+/-- The position a cotangent coordinate `x` of op `a`'s output is at: its position label's coordinate, else `s`. -/
+def posAt (c : Cert) (a : GOp) (t : Valued) (x : Coord) (s : ℕ) : ℕ := match posOf c a t with
+  | some l => x l
+  | none => s
+
+/-- Input coordinates `xs` of labels `ls` moved to position `s` of op `a`'s position label. -/
+def pinPos (c : Cert) (a : GOp) (t : Valued) (ls xs : List ℕ) (s : ℕ) : List ℕ := match posOf c a t with
+  | some l => pinAt ls l s xs
+  | none => xs
+
+/-- The one-position input reads do not read the position coordinate. -/
+private theorem envOf_input_set {V : Idx (p.matrices μ) n → ℝ} {t : Valued} {l : ℕ}
+    (h : axAt (inputCut c).body g t l = some .unit) (s j : ℕ) (x : Coord) {ls : List ℕ} (hls : inLabels t j = ls) :
+    (envOf (inputCut c).body p μ y V g t).input j (ls.map (x.set l s)) =
+      (envOf (inputCut c).body p μ y V g t).input j (ls.map x) := by
+  have hb : axAt (inputCut c).body g t l ≠ some .band := by simp [h]
+  have hw : axAt (inputCut c).body g t l ≠ some .width := by simp [h]
+  have hf : axAt (inputCut c).body g t l ≠ some .fixed := by simp [h]
+  dsimp only [envOf]
+  rw [hls]
+  split
+  · split
+    · split <;> first | rw [coordWith_set hb] | rw [coordWith_set hw]
+    · rw [coordWith_set hf]
+  · rfl
+
+/-- Op `g`'s environment on positions, pinned at position `s` of its position label `l` and read at extent 1, has the
+    one-position extents and values when its inputs at `s` are the one-position inputs. -/
+private theorem envTb_pin (hc : compile c = .ok p) {t : Valued} (hg : g ∈ (inputCut c).body.ops)
+    (ht : termOf g = some t) (V : Idx (p.matrices μ) n → ℝ) (T : ℕ) {X : ℕ → ℕ → List ℕ → ℝ} {s l : ℕ}
+    (hX : X s = (envOf (inputCut c).body p μ y V g t).input) (hp : posOf c g t = some l) :
+    (withExt (pinEnv t (envTb c μ y V T X g t s) l s) l 1).ext = (envOf (inputCut c).body p μ y V g t).ext ∧
+      t.values (withExt (pinEnv t (envTb c μ y V T X g t s) l s) l 1) =
+        t.values (envOf (inputCut c).body p μ y V g t) := by
+  have hunit := (Bool.and_eq_true _ _ ▸ List.find?_some hp).2
+  simp only [beq_iff_eq] at hunit
+  obtain ⟨hev, -⟩ := compile_bodyNodes hc hg ht
+  have hx : (withExt (pinEnv t (envTb c μ y V T X g t s) l s) l 1).ext =
+      (envOf (inputCut c).body p μ y V g t).ext := by
+    have h1 : (envOf (inputCut c).body p μ y V g t).ext l = 1 := by
+      simp [envOf, hunit]
+    simp only [withExt, pinEnv, envTb, hp, Function.update_idem]
+    rw [← h1]
+    exact Function.update_eq_self _ _
+  refine ⟨hx, values_congr hx ?_ ?_ ?_⟩
+  · intro m hm j ls hnd x
+    have hnod : ls.Nodup := by
+      simpa [Valued.labelsOf, hnd, Term.Node.labels] using (t.evaluable_node hev hm).2.2
+    have hpos : posIn c g t ls (ls.map (x.set l s)) s = s := by
+      simp only [posIn, hp]
+      split_ifs with hl
+      · rw [Term.Coord.put_map _ _ hnod hl, Term.Coord.set_same]
+      · rfl
+    simp only [withExt, pinEnv, envTb, inLabels_eq hev hm hnd, pinAt_map hnod, hpos, hX]
+    exact envOf_input_set y hunit s j x (inLabels_eq hev hm hnd)
+  · intro m hm ls hnd x
+    have hnod : ls.Nodup := by
+      simpa [Valued.labelsOf, hnd, Term.Node.labels] using (t.evaluable_node hev hm).2.2
+    have hlab : t.labelsOf m = ls := by simp [Valued.labelsOf, hnd, Term.Node.labels]
+    simp only [withExt, pinEnv, envTb, envOf, hlab, pinAt_map hnod]
+    split
+    · exact paramAt_set hunit s x ls
+    all_goals rfl
+  · intro m hm ls hnd x
+    rfl
+
+/-- Op `g`'s position label is a non-singleton position label of its output. -/
+private theorem posOf_spec {t : Valued} {l : ℕ} (hp : posOf c g t = some l) :
+    l ∈ t.labelsOf t.term.root ∧ (labelOf t.term l).sort = .position ∧ (labelOf t.term l).extent ≠ .lit 1 := by
+  have hpred := List.find?_some hp
+  simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at hpred
+  obtain ⟨⟨hsort, h1⟩, -⟩ := hpred
+  refine ⟨List.mem_of_find?_eq_some hp, ?_, h1⟩
+  revert hsort
+  cases (labelOf t.term l).sort <;> intro hsort <;> first | rfl | exact absurd hsort (by decide)
+
+/-- **One op on positions.** At a successful compile, a width-body op on `T` positions read at position `s` is the
+    op at one position when its inputs at `s` are the one-position inputs (other positions arbitrary). -/
+theorem evalT_eval (hc : compile c = .ok p) {t : Valued} (hg : g ∈ (inputCut c).body.ops) (ht : termOf g = some t)
+    (V : Idx (p.matrices μ) n → ℝ) (T : ℕ) {X : ℕ → ℕ → List ℕ → ℝ} {s : ℕ}
+    (hX : X s = (envOf (inputCut c).body p μ y V g t).input) (x : Coord) :
+    t.eval (envTb c μ y V T X g t s) (atPos c g t x s) = t.eval (envOf (inputCut c).body p μ y V g t) x := by
+  unfold atPos
+  cases hp : posOf c g t with
+  | none => simp only [envTb, posIn, hp, hX]
+  | some l =>
+    obtain ⟨hr, hkind, h1⟩ := posOf_spec hp
+    rw [(compile_positions hc hg ht (Or.inr hkind) h1 hr _ s).1 x]
+    unfold Valued.eval
+    rw [(envTb_pin y hc hg ht V T hX hp).2]
+
+/-- **One reader's VJP on positions.** At a successful compile, a width-body op's input VJP on `T` positions, read
+    at position `s`, is its one-position VJP when its inputs and output cotangent at `s` are the one-position ones
+    (other positions arbitrary). -/
+theorem vjpT_eval (hc : compile c = .ok p) {t : Valued} (hg : g ∈ (inputCut c).body.ops) (ht : termOf g = some t)
+    (V : Idx (p.matrices μ) n → ℝ) (T : ℕ) {X : ℕ → ℕ → List ℕ → ℝ} {s : ℕ}
+    (hX : X s = (envOf (inputCut c).body p μ y V g t).input) {D : ℕ → Tensor ℝ} {dy : Tensor ℝ}
+    (hD : ∀ x, D s (atPos c g t x s) = dy x) (k : ℕ) (xs : List ℕ) :
+    t.vjpInput (envTb c μ y V T X g t s) (fun x => D (posAt c g t x s) x) k (pinPos c g t (inLabels t k) xs s) =
+      t.vjpInput (envOf (inputCut c).body p μ y V g t) dy k xs := by
+  unfold pinPos
+  cases hp : posOf c g t with
+  | none =>
+    have hdy : (fun x => D (posAt c g t x s) x) = dy := by
+      funext x
+      have := hD x
+      simp only [atPos, hp] at this
+      simp only [posAt, hp, this]
+    have he : envTb c μ y V T X g t s = envOf (inputCut c).body p μ y V g t := by
+      simp only [envTb, posIn, hp, hX]
+    rw [hdy, he]
+  | some l =>
+    obtain ⟨hr, hkind, h1⟩ := posOf_spec hp
+    rw [(compile_positions hc hg ht (Or.inr hkind) h1 hr _ s).2]
+    have hdy : (fun x => (fun x => D (posAt c g t x s) x) (x.set l s)) = dy := by
+      funext x
+      have := hD x
+      simp only [atPos, hp] at this
+      simp only [posAt, hp, Term.Coord.set_same, this]
+    obtain ⟨hx, hv⟩ := envTb_pin y hc hg ht V T hX hp
+    rw [hdy]
+    exact vjpInput_congr hx hv dy k xs
+
+variable (c μ) in
+/-- The loss seed on `T` positions at a readout-role op `a`'s output: n^-ρ times the loss gradient `L s'` of position
+    `s'` at the op's outputs there (`dyOf`'s readout branch per position). -/
+def seedT (V : Idx (p.matrices μ) n → ℝ) (T : ℕ) (X : ℕ → ℕ → List ℕ → ℝ)
+    (L : ℕ → (Fin μ.dOut → ℝ) → Fin μ.dOut → ℝ) (ρ : ℚ) (a : GOp) (t : Valued) (s' : ℕ) : Tensor ℝ := fun x =>
+  (n : ℝ) ^ (-(ρ : ℝ)) * coord (L s' fun r => t.eval (envTb c μ y V T X a t s')
+    (atPos c a t (fixedAt (inputCut c).body a t r) s'))
+    (x (labelWith (axAt (inputCut c).body a t) Ax.fixed (t.labelsOf t.term.root)))
+
+/-- **The loss seed on positions.** At a successful compile, a readout-role body op's loss seed on `T` positions at
+    position `s` is its one-position cotangent (`dyOf`) when its inputs and loss gradient at `s` are the one-position
+    ones. -/
+theorem seedT_eval (hc : compile c = .ok p) {t : Valued} (hg : g ∈ (inputCut c).body.ops) (ht : termOf g = some t)
+    (hf : rootFixed (inputCut c).body g t = true) (V : Idx (p.matrices μ) n → ℝ) (T : ℕ)
+    {X : ℕ → ℕ → List ℕ → ℝ} {L : ℕ → (Fin μ.dOut → ℝ) → Fin μ.dOut → ℝ} {s : ℕ}
+    (hX : X s = (envOf (inputCut c).body p μ y V g t).input) (hL : L s = μ.loss) (ρ : ℚ) (x : Coord) :
+    seedT c μ y V T X L ρ g t s (atPos c g t x s) = dyOf (inputCut c).body p μ y V g t ρ x := by
+  have hy : (fun r : Fin μ.dOut => t.eval (envTb c μ y V T X g t s)
+      (atPos c g t (fixedAt (inputCut c).body g t r) s)) = yOf (inputCut c).body p μ y V g t :=
+    funext fun r => evalT_eval y hc hg ht V T hX _
+  have hlf : atPos c g t x s (labelWith (axAt (inputCut c).body g t) Ax.fixed (t.labelsOf t.term.root)) =
+      x (labelWith (axAt (inputCut c).body g t) Ax.fixed (t.labelsOf t.term.root)) := by
+    unfold atPos
+    cases hp : posOf c g t with
+    | none => rfl
+    | some l =>
+      have hunit := (Bool.and_eq_true _ _ ▸ List.find?_some hp).2
+      simp only [beq_iff_eq] at hunit
+      obtain ⟨w, hw⟩ : ∃ w, (t.labelsOf t.term.root).find? (axAt (inputCut c).body g t · == some Ax.fixed) =
+          some w := by
+        have h := (List.find?_isSome (p := (axAt (inputCut c).body g t · == some Ax.fixed))).2
+          (by simpa [rootFixed] using hf)
+        simpa [Option.isSome_iff_exists] using h
+      have hwf := List.find?_some hw
+      simp only [beq_iff_eq] at hwf
+      have hwl : w ≠ l := by
+        rintro rfl
+        rw [hunit] at hwf
+        exact absurd hwf (by decide)
+      simp only [labelWith, hw, Option.getD_some, Term.Coord.set_ne _ _ hwl]
+  simp only [seedT, dyOf, hf, ite_true, hy, hL, hlf]
+
+variable (c μ) in
+/-- Op `a`'s VJP into tensor `u` on `T` positions read at width coordinate `i`, finite coordinate `r` and position
+    `s`, with inputs `X` and output cotangent `D` per position (`vjpOf` on positions). -/
+def vjpT (V : Idx (p.matrices μ) n → ℝ) (T : ℕ) (X : ℕ → ℕ → List ℕ → ℝ) (D : ℕ → Tensor ℝ) (a : GOp) (u : String)
+    (i r s : ℕ) : ℝ := match termOf a with
+  | none => 0
+  | some t => (((List.range a.ins.length).filter (a.ins[·]? == some u)).map fun k =>
+      t.vjpInput (envTb c μ y V T X a t s) (fun x => D (posAt c a t x s) x) k
+        (pinPos c a t (inLabels t k) ((inLabels t k).map fun l =>
+          if axAt (inputCut c).body a t l = some Ax.width then i
+          else if axAt (inputCut c).body a t l = some Ax.band then r else 0) s)).sum
+
+/-- **Gradient rows on positions.** At a successful compile, on any number `T` of positions, a tensor's gradient row
+    at position `s` is the sum over its readers of their VJPs on `T` positions read at `s`, whenever each reader's
+    inputs and output cotangent at `s` are the one-position ones (the program's rows at the model whose features are
+    that position's inputs; other positions arbitrary): the one-position backward pass (`WidthSound`) read per
+    position. Seeding each reader's cotangent with these sums composes it through the backward pass. -/
+theorem backwardT_row (hc : compile c = .ok p) (hn : 0 < n) (V : Idx (p.matrices μ) n → ℝ) {u : String}
+    (hu : (p.rows.any fun r => r.tensor == u && r.backward) = true) (T : ℕ) (X : GOp → ℕ → ℕ → List ℕ → ℝ)
+    (D : GOp → ℕ → Tensor ℝ) {s : ℕ}
+    (hX : ∀ a t, termOf a = some t → X a s = (envOf (inputCut c).body p μ y V a t).input)
+    (hD : ∀ a t, termOf a = some t → ∀ x, D a s (atPos c a t x s) = dyOf (inputCut c).body p μ y V a t readoutGauge x)
+    (i : Fin n) :
+    p.val p.zeroVec (modelAt (inputCut c).body p μ y n) V u true i =
+      (((inputCut c).body.ops.filter (·.ins.contains u)).map fun a =>
+        vjpT c μ y V T (X a) (D a) a u i 0 s).sum := by
+  obtain ⟨-, g₀, q₀, -, hg₀, -, -, -, -, hbw⟩ := ((compile_sound hc).passes μ) y n hn V
+  have hρ : gaugeAt (inputCut c).body g₀ q₀ = readoutGauge := by
+    simp only [gaugeAt, hg₀]
+    rfl
+  rw [(hbw u hu).2 i, hρ]
+  refine congrArg List.sum (List.map_congr_left fun a ha => ?_)
+  have hga : a ∈ (inputCut c).body.ops := (List.mem_filter.1 ha).1
+  unfold vjpOf vjpT
+  cases ht : termOf a with
+  | none => rfl
+  | some t =>
+    refine congrArg List.sum (List.map_congr_left fun k _ => ?_)
+    exact (vjpT_eval y hc hga ht V T (hX a t ht) (hD a t ht) k _).symm
 
 end TensorEngine.Core.Netsor.Stream
