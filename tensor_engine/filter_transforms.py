@@ -52,6 +52,7 @@ class AdEMAMix(Wrapper):
         return (ADEMAMIX_CLOCK,) if self.alpha > 0 else ()   # alpha = 0: Adam's step, no slow term
 
     covariant = _inner("covariant")     # its numerator stays linear in the gradients
+    descriptor = _inner("descriptor")   # the inner's step on a numerator linear in the gradients
 
     def step_bounds(self, betas):
         # one combined numerator (`step_bound`: never above the two terms' separate bounds summed)

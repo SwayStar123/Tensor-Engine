@@ -211,16 +211,16 @@ lemma Dedup.event_le {n b : ℕ} (hb : b < c.B) {ε ε' : ℝ} (hεε : ∀ x, �
     Taking `F` to be an empirical pseudo-Lipschitz average of `BatchLimit.netH1`, `BatchLimit.netH2`, or `v` gives the corresponding
     non-output limits for a repeated batch. -/
 theorem Dedup.observable_toConst (F : ∀ n, Net n d → ℝ) {L : ℝ}
-    (hL : ToConst (M := K c'.B d T + 1) (fun n Ws => F n (run c' (init c' T Ws) t)) L) :
-    ToConst (M := K c.B d T + 1) (fun n Ws => F n (run c (init c T Ws) t)) L := by
+    (hL : CvP (matsLaw (K c'.B d T + 1)) (fun n Ws => F n (run c' (init c' T Ws) t)) L) :
+    CvP (matsLaw (K c.B d T + 1)) (fun n Ws => F n (run c (init c T Ws) t)) L := by
   intro ε hε
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hL ε hε) (fun n => zero_le)
     (fun n => h.observable_event_le hle T t F ε L)
 
 /-- Convergence of an observable of the whole finite training trajectory transfers through restriction. -/
 theorem Dedup.trajectory_toConst (F : ∀ n, (ℕ → Net n d) → ℝ) {L : ℝ}
-    (hL : ToConst (M := K c'.B d T + 1) (fun n Ws => F n (fun t => run c' (init c' T Ws) t)) L) :
-    ToConst (M := K c.B d T + 1) (fun n Ws => F n (fun t => run c (init c T Ws) t)) L := by
+    (hL : CvP (matsLaw (K c'.B d T + 1)) (fun n Ws => F n (fun t => run c' (init c' T Ws) t)) L) :
+    CvP (matsLaw (K c.B d T + 1)) (fun n Ws => F n (fun t => run c (init c T Ws) t)) L := by
   intro ε hε
   refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hL ε hε) (fun n => zero_le) (fun n => ?_)
   refine le_trans (measure_mono ?_) (matsLaw_restrict_le (K_mono d T hle) _)
@@ -234,9 +234,10 @@ theorem Dedup.trajectory_toConst (F : ∀ n, (ℕ → Net n d) → ℝ) {L : ℝ
     of c' on the input of the class of sample b converges in probability to L, the executed output of c on x_b converges
     to s_b L. -/
 theorem Dedup.toConst {b : ℕ} (hb : b < c.B) {L : ℝ}
-    (hL : ToConst (M := K c'.B d T + 1) (fun n Ws => BatchLimit.netOut c'.act (run c' (init c' T Ws) t).W
+    (hL : CvP (matsLaw (K c'.B d T + 1)) (fun n Ws => BatchLimit.netOut c'.act (run c' (init c' T Ws) t).W
         (run c' (init c' T Ws) t).U (run c' (init c' T Ws) t).v (c'.xs (σ b))) L) :
-    ToConst (M := K c.B d T + 1) (fun n Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+    CvP (matsLaw (K c.B d T + 1)) (fun n Ws =>
+      BatchLimit.netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
         (run c (init c T Ws) t).v (c.xs b)) (s b * L) := by
   intro ε hε
   obtain ⟨ε', hε', hεε⟩ := exists_eps_of_smul hε (s b)

@@ -256,7 +256,7 @@ def test_an_entrywise_post_moment_checks_its_inner_rank_once_it_is_read():
         graph = _graph(base_uses, uses)
         rank = ExactRank(uses)
         assert _read(param_geometry(graph)["W"]).rank == rank
-        with pytest.raises(DerivationError, match=f"rank {rank}: an entrywise division .* not derived"):
+        with pytest.raises(DerivationError, match="entrywise normalised flat step below full rank is not derived"):
             derive_for(graph, Chain(transform))
 
 

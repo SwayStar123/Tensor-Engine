@@ -74,20 +74,20 @@ def transformer_adam_spec_identity : Prop :=
 def transformer_adam_limit_program_identity : Prop :=
   ∀ {c : Programs.Transformer.Cfg}, Programs.Transformer.Reg c → ∀ (T : ℕ),
     (∀ t ≤ T,
-      (∀ (p : Fin c.S) (o : Fin c.O), Programs.InProb.ToConst (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => (Programs.Transformer.runW c T Ws t).f p o)
+      (∀ (p : Fin c.S) (o : Fin c.O), Programs.CvP (Programs.matsLaw _) (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => (Programs.Transformer.runW c T Ws t).f p o)
         (Programs.Transformer.momLim c T t (Programs.Transformer.FTag.f p o))) ∧
-      (∀ (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S), Programs.InProb.ToConst (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => ((Programs.Transformer.runW c T Ws t).fwd l).sc h p q)
+      (∀ (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S), Programs.CvP (Programs.matsLaw _) (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => ((Programs.Transformer.runW c T Ws t).fwd l).sc h p q)
         (Programs.Transformer.momLim c T t (Programs.Transformer.FTag.s l h p q))) ∧
-      (∀ (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S), Programs.InProb.ToConst (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => ((Programs.Transformer.runW c T Ws t).fwd l).P h p q)
+      (∀ (l : Fin c.L) (h : Fin c.H) (p q : Fin c.S), Programs.CvP (Programs.matsLaw _) (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => ((Programs.Transformer.runW c T Ws t).fwd l).P h p q)
         (Ops.causalSoftmaxRow p (fun j : Fin c.S => Programs.Transformer.momLim c T t (Programs.Transformer.FTag.s l h p j)) q)) ∧
-      (∀ (l : Fin (c.L + 1)) (p : Fin c.S), Programs.InProb.ToConst (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => Programs.Stab.ms ((Programs.Transformer.runW c T Ws t).x l p))
+      (∀ (l : Fin (c.L + 1)) (p : Fin c.S), Programs.CvP (Programs.matsLaw _) (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => Programs.Stab.ms ((Programs.Transformer.runW c T Ws t).x l p))
         (Programs.Transformer.momLim c T t (Programs.Transformer.FTag.msx l p))) ∧
-      (t + 1 ≤ T → ∀ (g : Programs.Transformer.Group c.L c.H) (p : Fin c.S), Programs.InProb.ToConst
+      (t + 1 ≤ T → ∀ (g : Programs.Transformer.Group c.L c.H) (p : Fin c.S), Programs.CvP (Programs.matsLaw _)
         (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => Programs.Stab.ms ((Programs.Transformer.runW c T Ws t).own (Programs.Transformer.runW c T Ws (t + 1)) g p))
         (Programs.Transformer.ownLim c T t g p))) ∧
     ∀ {D : ℕ} (sel : Fin D → Programs.Transformer.Fld c.L c.H c.S c.O × ℕ), (∀ d : Fin D, (sel d).2 ≤ T) →
       ∀ (F : (Fin D → ℝ) → ℝ) (K : ℝ), Limits.PseudoLipschitz F K 1 →
-        Programs.InProb.ToConst (fun (n : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) n → ℝ) =>
+        Programs.CvP (Programs.matsLaw _) (fun (n : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) n → ℝ) =>
           (∑ i : Fin n, F fun d : Fin D => (Programs.Transformer.runW c T Ws (sel d).2).fld (sel d).1 i) / n)
           (Programs.Transformer.fldLim c T sel F)
 
@@ -100,13 +100,13 @@ def transformer_adam_limit_identity : Prop :=
     Used by: the engine's ε rule for W_q / W_k of `deep_transformer(qk_norm=False, scale_heads=False)` under ADAM tracks the training-scale gradient (`gradient_scale = TRAINING`: the attention backward ⟨∂L/∂A, V⟩ adds coherently, `ATTEND_BACKWARD_PROBS`); at step 1 that gradient is at the init (incoherent) scale and → 0, so in the width limit at fixed ε₀ Adam damps the update. Heuristic estimate (not proved): the normalised update is ~ C/(ε₀√n) with C = O(1) (the L in ε cancels the residual factor c₀/L), so the limit binds only for n ≳ (C/ε₀)², astronomical at the default ε₀ = 1e-12; at practical widths the step-1 update is plausibly sign-like. A finding (docs/findings_log.md 2026-10-31). Instance of `adam_net_parity`. -/
 def transformer_adam_qk_step1_identity : Prop :=
   ∀ {c : Programs.Transformer.Cfg}, Programs.Transformer.Reg c → ∀ {T : ℕ}, 1 ≤ T → ∀ (l : Fin c.L) (h : Fin c.H),
-    Programs.InProb.ToConst (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => ∑ p : Fin c.S, Programs.Stab.ms
+    Programs.CvP (Programs.matsLaw _) (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => ∑ p : Fin c.S, Programs.Stab.ms
       (Programs.Transformer.own1 c T (Programs.Transformer.Mat.q l h) (Programs.AdamNet.RE.row ((Programs.Transformer.tfF c).fw (Programs.Transformer.FTag.a l p))) Ws)) 0 ∧
-    Programs.InProb.ToConst (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => ∑ p : Fin c.S, Programs.Stab.ms
+    Programs.CvP (Programs.matsLaw _) (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => ∑ p : Fin c.S, Programs.Stab.ms
       (Programs.Transformer.own1 c T (Programs.Transformer.Mat.k l h) (Programs.AdamNet.RE.row ((Programs.Transformer.tfF c).fw (Programs.Transformer.FTag.a l p))) Ws)) 0 ∧
     ∀ (p q : Fin c.S),
-      Programs.InProb.ToConst (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => (Programs.Transformer.tfF c).net.momW ((Programs.Transformer.tfF c).net.exRun T Ws 1).W ((Programs.Transformer.tfF c).net.exRun T Ws 1).w ((Programs.Transformer.tfF c).fw (Programs.Transformer.FTag.s l h p q))) 0 ∧
-      Programs.InProb.ToConst (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => Ops.causalSoftmaxRow p
+      Programs.CvP (Programs.matsLaw _) (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => (Programs.Transformer.tfF c).net.momW ((Programs.Transformer.tfF c).net.exRun T Ws 1).W ((Programs.Transformer.tfF c).net.exRun T Ws 1).w ((Programs.Transformer.tfF c).fw (Programs.Transformer.FTag.s l h p q))) 0 ∧
+      Programs.CvP (Programs.matsLaw _) (fun (x : ℕ) (Ws : Programs.Idx ((Programs.Transformer.tfF c).net.nMat T) x → ℝ) => Ops.causalSoftmaxRow p
         (fun r : Fin c.S => (Programs.Transformer.tfF c).net.momW ((Programs.Transformer.tfF c).net.exRun T Ws 1).W ((Programs.Transformer.tfF c).net.exRun T Ws 1).w ((Programs.Transformer.tfF c).fw (Programs.Transformer.FTag.s l h p r))) q) (if q ≤ p then 1 / ((p : ℝ) + 1) else 0)
 
 /-- Exact. Every configuration of the witness (`Witness`: orthonormal inputs, act gelu or tanh with act' its executed VJP, a loss whose derivative is Lipschitz and nonzero at f = 0 (squared or logistic with a nonzero label, softmax cross-entropy with y_po ≠ 1/O somewhere: `Loss.squared`, `Loss.logistic`, `Loss.ce`), c₀ ≠ 0, ε_norm > 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, every epsilon and every base lr positive; L and H arbitrary) satisfies `Reg`: every ℓ_p' Lipschitz, act Lipschitz, act' bounded and Lipschitz, ε_norm > 0, 0 < β₂ < 1 (β₁ any real: where β₁^t = 1 the update is 0, outside the shipped range), every group epsilon positive; the lrs and c₀ are arbitrary. It does not say that the witness's limits are nonzero.

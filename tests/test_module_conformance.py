@@ -28,7 +28,7 @@ from tensor_engine.markers import _tables, marker_scope
 from tensor_engine.setup_runtime import Scale, applied
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
-from tensor_engine.frontend import (Traced, _Builder, _symbolic_trace, canonical_graph, multiplier, stack_stream,
+from tensor_engine.frontend import (Traced, _Builder, _Recorder, _symbolic_trace, canonical_graph, multiplier, stack_stream,
                                     trace)
 from tensor_engine.fused_reference import (KEY_SHARED, MASKED, OPERAND_SHARED, PROBS, REFERENCES, SCORES, SUBTRAHEND,
                                            UNBIASED, VALUE_SHARED, linear, matmul, reverse_subtract, sdpa, subtract,
@@ -37,13 +37,14 @@ from tensor_engine.fx_ops import node_argument
 from tensor_engine.graph import Graph
 from tensor_engine.onset import init_reading
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
-from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, _HeldObjective, _auxiliary,
-                                    _change, _checks, _corresponds, _cotangent, _ModuleRecorder, _module_measure,
-                                    _node_layout, _node_positions, _rms, _structural_zeros, _visible_rows,
-                                    executed_extents, expected_quantities, fired, measured, module_conformance, off,
-                                    powered_seeds)
+from tensor_engine.validate import (BASE_EPS, Finding, HeldSelection, ModuleConformance, UserModule, _HeldObjective,
+                                    _auxiliary, _change, _checks, _corresponds, _cotangent, _ModuleRecorder,
+                                    _module_measure, _node_layout, _node_positions, _rms, _structural_zeros,
+                                    _visible_rows, executed_extents, expected_quantities, fired, measured,
+                                    module_conformance, off, powered_seeds)
 from tensor_engine.model_zoo.torch_models import GPT
-from tensor_engine.primitives.keymask import keymask, objective
+from tensor_engine.primitives.keymask import keymask
+from tensor_engine.frontend import objective
 
 
 
@@ -2288,6 +2289,26 @@ def test_a_marker_reads_the_values_of_the_model_running_it(marked_stacks):
     assert torch.equal(multiplier(x[0], "unmarked"), x[0])        # no set-up model declares it: identity
 
 
+def test_marker_scope_reads_the_set_up_model_a_part_or_a_wrapper_belongs_to(marked_stacks):
+    """`marker_scope` of a submodule or a wrapper of a set-up model ran its markers at identity: it reads that model's
+    values; modules of set-up models whose values differ, or a set-up model beside a plain one, are refused."""
+    setup, factor = marked_stacks
+    shallow, x = setup(2)
+    deep, _ = setup(8)
+    hidden = shallow.blocks[0](*x)
+    for part in (shallow.blocks[0], nn.Sequential(shallow), nn.ModuleList([shallow, deepcopy(shallow)])):
+        with marker_scope(part):
+            assert torch.equal(multiplier(hidden, "branch"), hidden * factor(2))
+    with pytest.raises(ValueError, match="set-up models with different marker values"):
+        with marker_scope(nn.ModuleList([shallow, deep])):
+            pass
+    user = type("Head", (nn.Linear,), {"__module__": __name__})
+    for plain in (user(16, 16), nn.utils.parametrizations.weight_norm(user(16, 16))):
+        with pytest.raises(ValueError, match="of no set-up model"):
+            with marker_scope(nn.ModuleList([shallow, plain])):
+                pass
+
+
 def test_a_set_up_copy_and_a_graph_traced_from_a_set_up_model_keep_its_markers(marked_stacks):
     """Review 2026-12-30: a copy of a set-up model (an EMA) still refuses a bypassing marker once its original is
     collected, and the engine's runs of a graph traced from a set-up model (`canonical_graph`) read its values."""
@@ -2303,6 +2324,16 @@ def test_a_set_up_copy_and_a_graph_traced_from_a_set_up_model_keep_its_markers(m
         ema.encode(*x)
 
 
+
+
+def test_an_engine_run_outside_every_scope_reads_markers_as_the_forward_does(marked_stacks):
+    """An engine interpreter run with no scope held pushed the identity: a marker a live set-up model declares ran
+    unscaled instead of being refused."""
+    setup, _ = marked_stacks
+    model, x = setup(2)
+    graph = canonical_graph(model, x)[0]
+    with pytest.raises(RuntimeError, match="call it through the model"):
+        _Recorder(graph).run(*x)
 
 
 def test_an_interrupted_forward_leaves_no_marker_scope(marked_stacks):
@@ -2870,3 +2901,58 @@ def test_a_pass_through_node_records_its_own_gradient_not_the_tensor_it_returns(
     recorder.run(*inputs).sum().backward()
     grads = {name: recorder.values[name].grad.unique().tolist() for name in ("up", "same", "drop")}
     assert grads == {"up": [7.0], "same": [2.0], "drop": [4.0]}
+
+
+class InPlaceReluMLP(BiaslessMLP):
+    """``up``'s output passes through an in-place ReLU."""
+
+    def __init__(self, width):
+        super().__init__(width)
+        self.act = nn.ReLU(inplace=True)
+
+    def forward(self, x):
+        return self.down(self.act(self.up(x) * 10))
+
+
+def _as_built(build, example, layout, **options):
+    """`UserModule` of ``build`` on ``example``."""
+    traced = trace(build, example, (16, 32), layout, **options)
+    d = derive_for(traced.graph, ADAM)
+    return UserModule(build, example, traced, d, parameterize(d, ADAM))
+
+
+def test_an_in_place_activation_keeps_the_recorded_pre_activation():
+    """Module conformance reads an activation's input as the module computed it, not as an in-place activation left it
+    (its forward and gradient rows could not fail); a rerun leaves it too."""
+    module = _as_built(InPlaceReluMLP, EXAMPLE, {"x": "BF"})
+    d = module.derivation
+    (op,) = [op for op in d.graph.ops if op.kind == "act"]
+    ((x,), _, _), = module.executions([op], 0)[op]
+    assert x.min() < 0
+    down, = [o for o in d.graph.ops if o.param is not None and o.param.name == "down.weight"]
+    found = module.gradients([op, down], ["down.weight"], 0)
+    (use,), (read,) = found.uses[op], found.uses[down]
+    before = use.inputs[0].clone(), read.inputs[0].clone()
+    torch.testing.assert_close(use.run(list(use.inputs)), read.inputs[0])
+    assert torch.equal(use.inputs[0], before[0]) and torch.equal(read.inputs[0], before[1])
+    assert (before[0] < 0).any()
+
+
+class UntiedLM(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.emb, self.head = nn.Embedding(32, width), nn.Linear(width, 32, bias=False)
+
+    def forward(self, idx):
+        return self.head(self.emb(idx))
+
+
+def test_an_untied_embeddings_use_contributes_its_gradient():
+    """`GradientPass.contribution` of a lookup, whose only input is ids, is its weight's gradient."""
+    example = lambda model: (torch.randint(0, 32, (2, 8)),)  # noqa: E731
+    module = _as_built(UntiedLM, example, {"idx": "BT"}, objective=CROSS_ENTROPY)
+    (op,) = [op for op in module.derivation.graph.ops if op.param is not None and op.param.name == "emb.weight"]
+    found = module.gradients([op], ["emb.weight"], 0)
+    (use,) = found.uses[op]
+    (contributed,) = found.contribution("emb.weight", use)
+    torch.testing.assert_close(contributed, found.stored["emb.weight"][0][1].grad)

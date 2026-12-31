@@ -14,7 +14,7 @@ from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
 from ..index_maps import IndexMap, Map
-from .base import first_order, MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled
+from .base import MAPS, Primitive, Sums, UnsupportedFirstStepError, own_first
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -32,7 +32,6 @@ class Rope(Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
 
     builders = ("rope",)
 
@@ -116,23 +115,11 @@ class Rope(Primitive):
         "rope", forward=claim("ROPE_ROTATION", x=X), delta=present("ROPE_ROTATION", x=DX), backward=(G,))
     claims = rule_set.claims()
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})  # a rotation
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # an orthogonal map of its one input at each position
-
     def own_gains(self, op):
         return own_first("a rotation mixes its coordinate pairs")
 
     def forward_zero(self, op, z, pz):
         return z[0]
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
 
     def lipschitz(self, op, xs, weight, ctx):
         # a fixed rotation of feature pairs at each position: linear and orthogonal per slot (an entry is at most its

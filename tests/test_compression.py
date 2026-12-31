@@ -27,8 +27,8 @@ from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, para
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import KEPT, MASKED, NARROWED, ZERO, KeyRestriction
 from tensor_engine.defn.selection import RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE
-from tensor_engine.primitives.keymask import (SELECTION_FIXED,
-                                              TYPICAL_MASK_COUNTS, Visibility, keymask, objective, visible)
+from tensor_engine.frontend import objective
+from tensor_engine.primitives.keymask import SELECTION_FIXED, TYPICAL_MASK_COUNTS, Visibility, keymask, visible
 from tensor_engine.primitives.pool import pool
 from tensor_engine.primitives.sink_softmax import sink_softmax
 from tensor_engine.primitives.softmax import noted_visibility
@@ -1511,7 +1511,7 @@ def test_sink_softmax_weights_sum_to_one_minus_the_sink():
     assert torch.allclose(p.sum(-1), 1 - p_sink)
     full = torch.softmax(torch.cat([s, b.view(1, 3, 1, 1).expand(2, 3, 5, 1)], -1), -1)
     assert torch.allclose(p, full[..., :-1])
-    pc = sink_softmax(s, b, causal=True)
+    pc = sink_softmax(s, b, "causal")
     assert (pc[..., 0, 1:] == 0).all() and torch.allclose(pc[..., 0, 0], 1 / (1 + (b.view(1, 3) - s[..., 0, 0]).exp()))
 
 

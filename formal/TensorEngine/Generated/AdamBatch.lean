@@ -248,16 +248,16 @@ def adam_batch_dedup_identity : Prop :=
   ∀ {d : ℕ} (c c' : Programs.AdamBatch.Cfg d) (σ : ℕ → ℕ) (s : ℕ → ℝ), Programs.AdamBatch.Dedup c c' σ s →
     (∀ {n : ℕ} (S0 : Programs.AdamBatch.Net n d) (t : ℕ), Programs.AdamBatch.run c' S0 t = Programs.AdamBatch.run c S0 t) ∧
     (c'.B ≤ c.B → ∀ (T t b : ℕ) (L : ℝ) (hd_batch_index : b < c.B),
-      Programs.InProb.ToConst (M := Programs.AdamBatch.K c'.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (Programs.AdamBatch.K c'.B d T + 1) n → ℝ) =>
+      Programs.CvP (Programs.matsLaw _) (fun (n : ℕ) (Ws : Programs.Idx (Programs.AdamBatch.K c'.B d T + 1) n → ℝ) =>
         BatchLimit.netOut c'.act (Programs.AdamBatch.run c' (Programs.AdamBatch.init c' T Ws) t).W (Programs.AdamBatch.run c' (Programs.AdamBatch.init c' T Ws) t).U
             (Programs.AdamBatch.run c' (Programs.AdamBatch.init c' T Ws) t).v (c'.xs (σ b))) L →
-      Programs.InProb.ToConst (M := Programs.AdamBatch.K c.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (Programs.AdamBatch.K c.B d T + 1) n → ℝ) =>
+      Programs.CvP (Programs.matsLaw _) (fun (n : ℕ) (Ws : Programs.Idx (Programs.AdamBatch.K c.B d T + 1) n → ℝ) =>
         BatchLimit.netOut c.act (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).W (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).U
             (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).v (c.xs b)) (s b * L)) ∧
     (c'.B ≤ c.B → ∀ (T t : ℕ) (F : ∀ n, Programs.AdamBatch.Net n d → ℝ) (L : ℝ),
-      Programs.InProb.ToConst (M := Programs.AdamBatch.K c'.B d T + 1)
+      Programs.CvP (Programs.matsLaw (Programs.AdamBatch.K c'.B d T + 1))
         (fun n Ws => F n (Programs.AdamBatch.run c' (Programs.AdamBatch.init c' T Ws) t)) L →
-      Programs.InProb.ToConst (M := Programs.AdamBatch.K c.B d T + 1)
+      Programs.CvP (Programs.matsLaw (Programs.AdamBatch.K c.B d T + 1))
         (fun n Ws => F n (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t)) L)
 
 /-- Exact, every width and network state: under `Dedup c c' σ s`, if sample b's loss derivative at s_b f is s_b r times its class's at f (s_b ≠ 0), each of the five quantities selected by `adam_batch_limit` (h1, act(h1), h2, v, δh2) of sample b is a fixed multiple (`qCoef`: s_b, s_b, s_b, 1, s_b r) of the same quantity of its class; for a zero sample (s_b = 0) h1, act(h1), h2 vanish and δh2 = ℓ'_b(0) act'(0) v (`qIdx` reads v). The finite-width identification behind the empirical averages of expanded batches.
@@ -302,7 +302,7 @@ def adam_batch_tanh_weighted_limit_identity : Prop :=
     let ce := Programs.AdamBatch.expCfg hr_at_least_one_term σ s ys xs η β₁ β₂ e0
     ∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < B) →
       ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
-      Programs.InProb.ToConst (M := Programs.AdamBatch.K B d T + 1)
+      Programs.CvP (Programs.matsLaw (Programs.AdamBatch.K B d T + 1))
         (fun n Ws => (∑ i, f fun e => Programs.AdamBatch.netQ ce T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n)
         (∫ ξ, f (fun e => Programs.AdamBatch.sCoef B B' σ mult s ys (sel e).2.2 (sel e).1
             * Programs.AdamBatch.trainQ c (Programs.AdamBatch.qIdx (s (sel e).2.2) (sel e).1) (sel e).2.1 (σ (sel e).2.2) (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ))

@@ -58,7 +58,7 @@ theorem null_h2 (H : PairHyp c (.step (.var 0)) Fs Gs) {t b : ℕ} (htT : t ≤ 
     change h2 c _ _ t b = 0 ↔ h2 c _ _ t b = 0
     rw [zStar_eq_top, uStar_eq_top]
   rw [e]
-  refine stdPi_zero_null_of_affine j (meas_sh2 H (K c.B d T) t b)
+  refine stdPi_zero_null_of_affine j (meas_sh2 H (K c.B d T) t hb)
     fun ξ => ⟨GenX.pg ((limP c T Fs Gs).star (K c.B d T)) 0 (fI c.B d t b) (fI c.B d t b),
       h2 c ((limP c T Fs Gs).pRow (K c.B d T) ξ) (sEv c T Fs Gs (K c.B d T) ξ) t b
         - GenX.pg ((limP c T Fs Gs).star (K c.B d T)) 0 (fI c.B d t b) (fI c.B d t b) * ξ j, hL, fun x => ?_⟩
@@ -106,7 +106,7 @@ lemma null_Fz {r s : ℕ} (hrs : r ≤ s) (hsT : s < T) (hp : (limP c T Fs Gs).p
     (M := fun _ => GenX.pg ((limP c T Fs Gs).star (K c.B d T)) 0 (bI c.B d r b) (bI c.B d r b) / c.B) ⟨bI c.B d r b, hjlt⟩
     (fun g C α L hL => AdamMlp.frz_null_w H.hc.ad R.β₁0 R.β₁lt R.η (c.xs b) (R.supp hb) g hrs C α L hL)
     (fun t => (AdamMlp.continuous_adSw H.hc.ad (c.xs b) t).measurable) (meas_sh1 H _ · b)
-    (fun i => (meas_sd1 H _ i b).div_const _) (meas_sh1 H _ · b) measurable_const
+    (fun i => (meas_sd1 H _ i hb).div_const _) (meas_sh1 H _ · b) measurable_const
     (fun i hi ξ x => sh1_update_ge ξ ⟨bI c.B d r b, hjlt⟩ x i b (hsI i hi))
     (fun ξ x => sh1_update_ge ξ ⟨bI c.B d r b, hjlt⟩ x r b (hsI r le_rfl))
     (fun i hi ξ x => by

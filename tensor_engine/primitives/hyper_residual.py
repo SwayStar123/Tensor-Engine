@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-from .. import provenance, rulelang, rules
+from .. import rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
                            STREAM_GRADIENT_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES,
                            Coherence, Stated)
@@ -21,8 +21,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Under, Var, activation_gain, claim, common_part, init_under, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import position_wise
-from .base import (first_order, ALL, Dependence, OwnGains, Primitive, Sums,
-                   backward_sum, gradient_formed, passes, rescaled, stream_depth_sums)
+from .base import (ALL, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, passes, stream_depth_sums)
 from .base import forward_accumulation
 
 FIXED_MIXING = Stated(
@@ -102,7 +101,6 @@ class HyperResidual(Primitive):
     kind = "hyper_residual"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
     stream_hint = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
@@ -250,13 +248,6 @@ class HyperResidual(Primitive):
         return grads, cen
 
     # ----- structure -----------------------------------------------------------------------------------------------
-    def rescaling(self, op):
-        # mixing x stream + factor * write x branch: bilinear terms, the two scaled alike
-        return rescaled(op, {0: 1, 1: 1, 2: 0, 3: 0}, ({0: 1, 1: 1, 2: -1, 3: -1},))
-
-    def carried(self, op):
-        return (op.inputs[0], op.inputs[3])     # the stream's and the branch's feature coordinates
-
     def dependence(self, op):
         # stream and branch: a sum of independent parts (FIXED_MIXING covers the mixing's dependence on the stream and
         # the writes across blocks, not a branch reading this block's stream through no fresh weight)
@@ -270,9 +261,6 @@ class HyperResidual(Primitive):
     def changes(self, op, d, z0, z1, dp, pz0):
         return ((d[1] and not z1[0]) or (not z0[1] and d[0])            # dM X1 + M0 dX
                 or (d[2] and not z1[3]) or (not z0[2] and d[3]))        # dc b1 + c0 db
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(provenance.par_mul(xs[1], xs[0]), provenance.par_mul(xs[2], xs[3]))
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):

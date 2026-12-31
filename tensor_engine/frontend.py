@@ -114,7 +114,7 @@ from .sde import B
 from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_members, routes_experts
 from . import setup_runtime
 from .setup_plan import Groups, Multipliers, setup_plan
-from .markers import TracedRun, marker_scope, marker_value, runs_unscaled, scope_markers, user_class
+from .markers import marker_scope, marker_value, runs_unscaled, scope_markers, user_class
 from .setup_runtime import APPLIED, is_setup, original_parameter_name, parameters, unique
 from .torch_bridge import param_groups
 
@@ -162,6 +162,13 @@ def multiplier(x: torch.Tensor, name: str) -> torch.Tensor:
         return x.tracer.create_proxy("call_function", multiplier, (x, name), {})
     value = marker_value(name)
     return x * (1.0 if value is None else value)
+
+
+def objective(x):
+    """Mark ``x`` as feeding an auxiliary objective with O(1) sensitivity per entry (the identity; the frontend adds it
+    to the graph's loss inputs, `Graph.loss`), e.g. a top-k selector's own training signal (DeepSeek-V3.2's indexer
+    KL loss), which the language-model loss cannot give it through the selection."""
+    return x
 
 
 @dataclass
@@ -706,7 +713,7 @@ def _validate_gqa_heads(name: str, query: int, key: int, value: int) -> None:
                             f"key/value heads, got {query} and {key}")
 
 
-class _Recorder(TracedRun):
+class _Recorder(fx.Interpreter):
     """Runs a module keeping every node's output, its in-place writes (``meta["writes"]``, `fx_ops.overwritten`) and
     the tables a ``max_norm`` lookup renormalises (restored by `restore`)."""
 
@@ -2715,10 +2722,11 @@ def _testing_overrides() -> dict:
 
 
 def _leaf_functions() -> dict:
-    """The plain Python functions the tracer keeps as single nodes: those a primitive traces (`Primitive.traced`) and
-    activations defined as Python functions (`activations.ACTIVATIONS`, e.g. a composite router score)."""
+    """The plain Python functions the tracer keeps as single nodes: those a primitive traces (`Primitive.traced`), the
+    `objective` marker and activations defined as Python functions (`activations.ACTIVATIONS`, e.g. a composite router
+    score)."""
     import types
-    leaves = dict(traced_functions())
+    leaves = dict(traced_functions()) | {objective: None}
     for fn in ACTIVATION_FUNCTIONS:
         if isinstance(fn, types.FunctionType):
             leaves.setdefault(fn, None)
@@ -3881,7 +3889,7 @@ def _rotate_half_sign(node, source, shape) -> tuple[int, set] | None:
     return None
 
 
-VIEW_READS = {*IDENTITY_METHODS, "unsqueeze", "expand", "double", "transpose", "permute"}
+VIEW_READS = {*IDENTITY_METHODS, "unsqueeze", "expand", "transpose", "permute"}
 
 
 _RATIONALS = sorted({Fraction(p, q) for q in range(1, EXPONENT_DENOMINATOR + 1) for p in range(-4 * q, 4 * q + 1) if p})
@@ -7289,6 +7297,7 @@ class _Builder:
                                     param_name=bias_name, uses=self.parameter_uses(trace_nodes[i], -1),
                                     param_slice=(Fraction(i, 3), Fraction(i + 1, 3)) if separate else None,
                                     param_dims=(packed,) if separate else None)
+                    self.g.params[bias_name].kernel_bias = True     # the in-projection's own F.linear bias
             part = (self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice",
                                  {0: (Fraction(i, 3), Fraction(i + 1, 3))})
                     if not separate else y)
@@ -7490,9 +7499,18 @@ class _Builder:
             return y                                    # identically zero: adds nothing
         output = self.g.bias(y, self.use_name(name, f"{y.name}_bias"), dims=dims, zero_init=self.is_zero(name),
                              param_name=name, uses=self.parameter_uses(node, feature_axis), channel_axis=channel_axis)
+        self.mark_kernel_bias(y, name)
         if role := op_roles(n, usable_roles(n)[0]).get(y.producer.kind):
             self.traced.internal_nodes[y.name] = (n.name, role)
         return output
+
+    def mark_kernel_bias(self, y: Tensor, name: str) -> None:
+        """Whether the bias ``name`` added to ``y`` is fused into the kernel making ``y`` (`Param.kernel_bias`)."""
+        source = y.producer
+        while source.kind == "reshape":     # a grouped convolution's merged groups
+            source = source.inputs[0].producer
+        if of(source).casts_param(source):
+            self.g.params[name].kernel_bias = True
 
     def parameter_bias(self, n, y: Tensor, value: Value, node: str, feature_axis: int | tuple[int, ...],
                        dims: tuple[Dim, ...] | None = None, channel_axis: int | None = None) -> Tensor:
@@ -7515,6 +7533,13 @@ class _Builder:
             # free along every traced axis: the width-like builds' and the stacks' depth axes
             free_axes = (*self.axes, *dict.fromkeys(self.stacks.values()))
             return replace(x, tensor=self.g.scale(x.tensor, None, name=name, free_axes=free_axes))
+        if t is objective:              # a cross-entropy over the keys per query row (`validate._objective`)
+            x = args[0]
+            self.g.loss(x.tensor, Objective("cross_entropy", "sum" if x.tensor.dims else None, "mean", "mean"))
+            self.traced.objective_tensors[n1.name] = x.tensor.name
+            if (roles := x.loss_roles()) is not None:
+                self.traced.loss_roles[n1.name] = roles
+            return x
         primitive = _leaf_functions().get(t) if n1.op == "call_function" else None
         if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
             return primitive.trace(self, n1, args)
@@ -7531,7 +7556,7 @@ class _Builder:
             return replace(args[0], tensor=self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name))
         if n1.op == "call_method" and t in IDENTITY_METHODS:
             dtype = self.records[0][n1.name].dtype
-            if args[0].kind == "float" and not dtype.is_floating_point:
+            if args[0].kind == "float" and not aten_lowering.identity_cast(self.records[0][n1.args[0].name].dtype, dtype):
                 raise FrontendError(f"{n1.name}: {t} casts a float tensor to {dtype}, which is not an identity")
             return args[0]
         if t in POOL_FUNCTIONS:
@@ -8513,6 +8538,9 @@ class _Builder:
 
     def add(self, n, args) -> Value:
         self.positional_operands(n)
+        output = self.records[0][n.name]
+        if isinstance(output, torch.Tensor) and output.dtype == torch.bool:
+            return self.lowered(n)          # torch's sum of bools is their logical or (`aten_lowering.SCALAR`)
         if all(node.kwargs.get("alpha", 1) == 1 for node in self.groups[n.name]):
             return self.addition(n, *args)
         return self.combination(n, args, 1)

@@ -25,7 +25,7 @@ from fractions import Fraction
 
 import torch
 
-from .series import (UNDETERMINED, Families, Floor, Origin, Saturated, Scalar, Series, Term,
+from .series import (UNDETERMINED, Families, Floor, Kink, Origin, Saturated, Scalar, Series, Term,
                      bilinear as series_bilinear, derivation_origin, merged, moment_floor, par_mul, product_floor,
                      linear_floor, product_origin, smooth as series_smooth, sum_origin)
 from .nulltest import Resolution
@@ -1193,9 +1193,9 @@ class Tape:
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
                name: str = "", linear: int | None = None, radial: tuple | None = None,
-               active: list[bool] | None = None, all_orders: bool = False) -> Node:
-        """Expand a smooth map and its VJP; ``radial`` supplies a normaliser's closed-form radial identity and
-        ``active`` (`series.smooth`) the inputs whose Gaussian families the result depends on."""
+               active: list[bool] | None = None, all_orders: bool = False, kink: Kink | None = None) -> Node:
+        """Expand a smooth map (``kink``: `series.smooth`) and its VJP; ``radial`` supplies a normaliser's closed-form
+        radial identity and ``active`` (`series.smooth`) the inputs whose Gaussian families the result depends on."""
         self._keeps_axes(inputs, axes, name)
         likes = [x.zeros(self.dtype) for x in inputs]
         roles = [None] * len(inputs)
@@ -1204,7 +1204,7 @@ class Tape:
         if linear is not None:
             roles[linear] = "linear"
         value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, like=likes, roles=roles,
-                              all_orders=all_orders or radial is not None, name=name, active=active)
+                              all_orders=all_orders or radial is not None, name=name, active=active, kink=kink)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
         node.set_noise(lambda: noises(inputs))
@@ -1239,7 +1239,7 @@ class Tape:
                 batch = series_smooth(pull, values + [stacked], derivative_degrees + [1], shift=shift,
                                       roles=derivative_roles, all_orders=True,
                                       like=likes + [stacked.terms[0].coef], name=f"{name} VJP input {i}",
-                                      active=active + [True])
+                                      active=active + [True], kink=None if kink is None else kink.derivative())
                 for k, (eg, _, pg, dg, source_origin) in enumerate(parts):
                     for e, term in batch.terms.items():
                         origin = source_origin if e == batch.lead else product_origin(source_origin, term.origin)

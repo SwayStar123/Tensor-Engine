@@ -1,7 +1,6 @@
 """`frontend.multiplier` markers' values: a marker reads the table of the innermost scope (a set-up model's scoped
 `forward`, `marker_scope`), so one model's setup never changes another's forward; outside every scope it is refused
 where a live set-up model declares it, else identity."""
-import contextlib
 import functools
 import threading
 import weakref
@@ -110,11 +109,29 @@ def marker_value(name):
     return None
 
 
+def _part_table(model):
+    """The marker table of the set-up models' modules `model` holds (None: it holds none). Refused where their tables
+    differ, or where it also holds a user module no setup scoped, which could read them."""
+    modules = [(path, user_class(module), _scoped(module)) for path, module in model.named_modules()]
+    tables = [scoped.marker_values for _, _, scoped in modules if scoped is not None]
+    if not tables:
+        return None
+    if any(table != tables[0] for table in tables):
+        raise ValueError("the module holds modules of set-up models with different marker values: wrap each model's "
+                         "code in its own `marker_scope`")
+    if plain := [path for path, cls, scoped in modules
+                 if scoped is None and not cls.__module__.startswith(("torch.", "tensor_engine."))]:
+        raise ValueError(f"modules {plain} are of no set-up model, yet would read one's markers here: wrap the set-up "
+                         "model in `marker_scope`, not its wrapper")
+    return tables[0]
+
+
 @contextmanager
 def marker_scope(model):
-    """Within it (innermost) markers read ``model``'s applied values; identity for a model no setup moved."""
-    found = applied(model)
-    with _scope(None if found is None else found.markers):
+    """Within it (innermost) markers read the applied values of the set-up model ``model`` is, is part of or wraps
+    (`_part_table`); identity where no setup moved any of its modules."""
+    found = applied(model)      # also a set-up model `scope_markers` did not scope (no markers to apply)
+    with _scope(found.markers if found is not None else _part_table(model)):
         yield
 
 
@@ -130,12 +147,3 @@ def runs_unscaled(fn):
         with unscaled():
             return fn(*args, **kwargs)
     return run
-
-
-class TracedRun(torch.fx.Interpreter):
-    """An engine run of a traced graph: markers read the scope its caller holds, identity where none is (the traced
-    build, which no setup moved)."""
-
-    def run(self, *args, **kwargs):
-        with contextlib.nullcontext() if _tables() else unscaled():
-            return super().run(*args, **kwargs)

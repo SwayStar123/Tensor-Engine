@@ -239,7 +239,7 @@ section Reg
 
 variable {ker : NonSmooth.PExpr 1 → Prop}
 
-lemma regH1 (b : Fin c.B) : (H1 (d := d) c b).RegWith ker (net c e).Bdd := fun _ => ⟨lip_const_mul _, trivial⟩
+lemma regH1 (b : ℕ) : (H1 (d := d) c b).RegWith ker (net c e).Bdd := fun _ => ⟨lip_const_mul _, trivial⟩
 
 variable (hc : RegA c) (hw : e.WF) (hk : ker e)
 include hc hw hk

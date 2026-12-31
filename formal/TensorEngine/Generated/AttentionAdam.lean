@@ -98,14 +98,14 @@ def attention_adam_outer_consistent_identity : Prop :=
 def attention_adam_limit_identity : Prop :=
   ∀ {S d : ℕ} (c : Programs.AttentionAdam.AsNet.Cfg S d) (T : ℕ), Programs.AttentionAdam.AsNet.Reg c →
     ∀ (t : ℕ) (hd_step_index : t ≤ T),
-      (∀ p, Programs.InProb.ToConst (M := (Programs.AttentionAdam.AsNet.net c).nMat T) (fun _ Ws => Programs.AttnNet.nF
+      (∀ p, Programs.CvP (Programs.matsLaw ((Programs.AttentionAdam.AsNet.net c).nMat T)) (fun _ Ws => Programs.AttnNet.nF
           (Programs.AttentionAdam.AsNet.exec c T Ws t).weights (Programs.AttentionAdam.AsNet.Htok c T Ws) p) (Programs.AttentionAdam.AsNet.momLim c T t (.f p))) ∧
-      (∀ p q, Programs.InProb.ToConst (M := (Programs.AttentionAdam.AsNet.net c).nMat T) (fun _ Ws => Programs.AttnNet.nSc
+      (∀ p q, Programs.CvP (Programs.matsLaw ((Programs.AttentionAdam.AsNet.net c).nMat T)) (fun _ Ws => Programs.AttnNet.nSc
           (Programs.AttentionAdam.AsNet.exec c T Ws t).weights (Programs.AttentionAdam.AsNet.Htok c T Ws) p q) (Programs.AttentionAdam.AsNet.momLim c T t (.s p q))) ∧
-      (∀ p q, Programs.InProb.ToConst (M := (Programs.AttentionAdam.AsNet.net c).nMat T) (fun _ Ws => Programs.AttnNet.nP
+      (∀ p q, Programs.CvP (Programs.matsLaw ((Programs.AttentionAdam.AsNet.net c).nMat T)) (fun _ Ws => Programs.AttnNet.nP
           (Programs.AttentionAdam.AsNet.exec c T Ws t).weights (Programs.AttentionAdam.AsNet.Htok c T Ws) p q)
         (Ops.causalSoftmaxRow p (fun k => Programs.AttentionAdam.AsNet.momLim c T t (.s p k)) q)) ∧
-      (∀ p q, Programs.InProb.ToConst (M := (Programs.AttentionAdam.AsNet.net c).nMat T) (fun _ Ws => Programs.AttnNet.bPm c.dl
+      (∀ p q, Programs.CvP (Programs.matsLaw ((Programs.AttentionAdam.AsNet.net c).nMat T)) (fun _ Ws => Programs.AttnNet.bPm c.dl
           (Programs.AttentionAdam.AsNet.exec c T Ws t).weights (Programs.AttentionAdam.AsNet.Htok c T Ws) p q) (Programs.AttentionAdam.AsNet.momLim c T t (.dp p q)))
 
 /-- Probabilistic. Under `AsNet.Reg` only (every ℓ_p' Lipschitz, 0 < β₂ < 1, ε > 0), for every S, d, T, tokens x_p and loss with Lipschitz ℓ': every degree-1 pseudo-Lipschitz average (1/n) Σ_i f(q_i) of the executed network's fields (`AsNet.fldW`: Q_tp, K_tp, V_tp, A_tp, Y_tp and v_t, and n times the backward signals ∂L/∂Y_tp, ∂L/∂A_tp, ∂L/∂V_tp, ∂L/∂Q_tp, ∂L/∂K_tp, for t ≤ T; same run as `attention_adam_limit`) converges in probability (n → ∞, the arrays iid N(0, 1)) to its expectation over the net's limit rows (`AsNet.fldLim`: `Net.reR` at `Net.uStar`, `Net.zStar` of `Net.Ostar`, ξ ~ N(0, I_K)), e.g. the feature change ms(Q_tp − Q_0p). No pivot or rank hypothesis. Not covered: test functions of degree > 1. Under the network's own iid initialization: `attention_adam_network_law`.
@@ -114,7 +114,7 @@ def attention_adam_avg_limit_identity : Prop :=
   ∀ {S d : ℕ} (c : Programs.AttentionAdam.AsNet.Cfg S d) (T : ℕ), Programs.AttentionAdam.AsNet.Reg c →
     ∀ {D : ℕ} (sel : Fin D → Programs.AttentionAdam.AsNet.Fld × ℕ × Fin S) (hd_step_index : ∀ k, (sel k).2.1 ≤ T),
     ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
-    Programs.InProb.ToConst (M := (Programs.AttentionAdam.AsNet.net c).nMat T)
+    Programs.CvP (Programs.matsLaw ((Programs.AttentionAdam.AsNet.net c).nMat T))
       (fun n Ws => (∑ i, f fun k => Programs.AttentionAdam.AsNet.fldW c (Programs.AttentionAdam.AsNet.exec c T Ws (sel k).2.1).weights (Programs.AttentionAdam.AsNet.Htok c T Ws)
         (sel k).1 (sel k).2.2 i) / n)
       (Programs.AttentionAdam.AsNet.fldLim c T sel f)

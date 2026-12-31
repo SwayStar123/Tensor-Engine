@@ -130,8 +130,8 @@ NETSOR_MOMENT_MASTER_JOINTPL = Claim(
              "matrix, conditioned only on its own family) and tp.gaussian.GaussianMatrix._zdot (Ż = zdot_coefficient "
              "x the inputs of the opposite family weighted by the regression of x on that family's Ẑ): the TP "
              "calculator's Gaussian-matrix limit, for square matrices (W^T's factor rho = n_out/n_in = 1), Gaussian "
-             "weights and jointly pseudo-Lipschitz programs, with no rank hypothesis; rectangular factors, "
-             "non-pseudo-Lipschitz classes and the Z-dot control variates stay unbridged (tp/claim_bridge.py "
+             "weights and jointly pseudo-Lipschitz programs, with no rank hypothesis; non-pseudo-Lipschitz "
+             "classes and the Z-dot control variates stay unbridged (tp/claim_bridge.py "
              "NOT_BRIDGED). Also closes the `MomBdd` gap of `netsor_moment_master_moments` and "
              "`netsor_moment_master_rank_opp`"),
     statement=(_PROGRAM + " Hypotheses: φ, ψ jointly pseudo-Lipschitz; NO rank, pivot, orientation or nondegeneracy "

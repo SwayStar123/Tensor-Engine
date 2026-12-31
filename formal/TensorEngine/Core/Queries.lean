@@ -1,5 +1,5 @@
 /- Protocol: a request is whitespace-separated tokens, the op name first; the reply is `ok <answer>` or
-   `error <message>`. Scales (`le`, `witness`, `max`, `add`, `unit-shift`): `Core/ScaleApi.lean`; read ops (`reads.*`):
+   `error <message>`. Scales (`le`, `witness`, `add`, `unit-shift`): `Core/ScaleApi.lean`; read ops (`reads.*`):
    `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian expectation (`quad`):
    `Core/GaussApi.lean`; the Mehler tail enclosure (`mehler`): `Core/MehlerApi.lean`; the Gaussian half-line moments
    (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`;
@@ -13,7 +13,7 @@
    `Core/ContextReads.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`.
    The scalar projection (`scalar`, `scalar.*`): `Core/ScalarApi.lean`; `scalar.affine <program>` answers two bits
    (`Core/ScalarAffine.lean`): the output is affine in the inputs at a fixed parameter, and its input Jacobian reads
-   no labelled constant.
+   no labelled constant; `scalar.additive <program>` one: the output is affine or one times its own radial.
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
@@ -58,7 +58,7 @@ def proved : List (String × List String) :=
   let time := fun (ts : List String) => ts.map ("TensorEngine.Core.Time." ++ ·)
   let interval := fun (ts : List String) => ts.map ("TensorEngine.Core.Interval." ++ ·)
   [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
-   ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
+   ("add", scale ["sval_add", "wf_add"]),
    ("unit-shift", time ["sval_unitShift", "wf_unitShift"]),
    ("reads.pull", reads "pullAt_holds"), ("reads.pullev", reads "pullEventually_holds"),
    ("reads.flow", reads "flow_sound"), ("reads.demand", reads "demand_sound"),
@@ -76,6 +76,7 @@ def proved : List (String × List String) :=
    ("degree.row", ["TensorEngine.Core.Degree.Row.read_sound"]),
    ("row.slope", ["TensorEngine.Core.Term.RowSlope.same_sound", "TensorEngine.Core.Term.RowSlope.fixed_sound"]),
    ("ray", ["TensorEngine.Core.Degree.ray_sound"]),
+   ("degrees.joint", ["TensorEngine.Core.Degree.joint_exact", "TensorEngine.Core.Degree.joint_sound"]),
    ("degrees", ["TensorEngine.Core.Degree.exact_sound", "TensorEngine.Core.Degree.floor_sound",
                 "TensorEngine.Core.Degree.eval_agrees"]),
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
@@ -98,6 +99,7 @@ def proved : List (String × List String) :=
    ("scalar.powers", ["TensorEngine.Core.Scalar.multiplicities_sound"]),
    ("scalar.jet", ["TensorEngine.Core.Scalar.Sample.jet_sound", "TensorEngine.Core.Scalar.Sample.still_sound"]),
    ("scalar.affine", ["TensorEngine.Core.Scalar.affinity_sound", "TensorEngine.Core.Scalar.plain_sound"]),
+   ("scalar.additive", ["TensorEngine.Core.Scalar.additive_sound"]),
    ("slots", [
      "TensorEngine.Core.Slots.Diagram.shift_sound",
      "TensorEngine.Core.Slots.Diagram.absorbs_sound",
@@ -162,8 +164,10 @@ def proved : List (String × List String) :=
    ("fold.history", ["TensorEngine.Core.Fold.history_sound"]),
    ("param.support", ["TensorEngine.Core.ParamUse.coverage", "TensorEngine.Core.ParamUse.orientation",
      "TensorEngine.Core.ParamUse.outer"]),
-   ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
-   ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
+   ("structure", ["TensorEngine.Core.Structure.Desc.parse_wf", "TensorEngine.Core.Structure.Desc.decide_sound",
+                  "TensorEngine.Core.Structure.Spec.deterministic"]),
+   ("rank", ["TensorEngine.Core.Structure.Desc.parse_wf", "TensorEngine.Core.Structure.Desc.rank_sound",
+             "TensorEngine.Core.Structure.RankSpec.deterministic"]),
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
    ("moments", ["TensorEngine.Core.Cert.moment_sound_mul", "TensorEngine.Core.Cert.moment_sound_add",
@@ -179,7 +183,9 @@ def proved : List (String × List String) :=
      "Program.schedule_regime", "Program.schedule_rows", "Program.schedule_unasserted", "Program.schedule_gain",
      "Program.schedule_size", "Program.schedule_readout", "Program.schedule_decay", "Program.schedule_per_step",
      "Program.schedule_coupled", "Program.schedule_update", "Program.schedule_diffusion", "Program.schedule_eps",
-     "Program.schedule_damping", "Program.schedule_premises", "Program.schedule_offset", "Program.offset_sound"]),
+     "Program.schedule_damping", "Program.schedule_premises", "Program.schedule_offset", "Program.offset_sound",
+     "Program.certified_clock_bound"]),
+   ("time.clip", time ["Program.clip_sound"]),
    ("box.corner", ["TensorEngine.Core.Box.corner_sound", "TensorEngine.Core.Box.corner_init"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]),
    ("time.round", time ["sval_stepOrder", "sval_compact", "sval_merge", "round_roundTrip"] ++
@@ -205,30 +211,37 @@ def cells : Protocol.Parser String := do
   let sums ← StateT.lift (Interval.cellsInt g [] prog ks (ks.map fun _ => Interval.Ival.zero) a rest)
   pure (" ".intercalate (sums.map fun i => s!"{GaussApi.showEnd i.lo} {GaussApi.showEnd i.hi}"))
 
+/-- `p`, refusing any token it leaves unread. -/
+def whole {α : Type} (p : Protocol.Parser α) : Protocol.Parser α := do
+  let a ← p
+  if !(← get).isEmpty then throw "trailing input"
+  pure a
+
 def query (request : String) : Except String String :=
   let tokens : List String := Protocol.tokens request
   match tokens.head? with
-    | some "transport.project" => (Protocol.whole Projection.run).run' tokens.tail
-    | some "transport.axes" => (Protocol.whole AxisImage.run).run' tokens.tail
+    | some "transport.project" => (whole Projection.run).run' tokens.tail
+    | some "transport.axes" => (whole AxisImage.run).run' tokens.tail
     | some "transport" => Transport.answer tokens.tail
-    | some "transport.fixes" => (Protocol.whole (do
+    | some "transport.fixes" => (whole (do
         let src ← Protocol.ids
         let dst ← Protocol.ids
         pure (toString (Transport.fixes src dst))) : Protocol.Parser String).run' tokens.tail
-    | some "separate" => (Protocol.whole (do
+    | some "separate" => (whole (do
         let n ← Protocol.nat
         let parts ← Protocol.ids
         pure (toString (Transport.separate n parts))) : Protocol.Parser String).run' tokens.tail
-    | some "fold" => (Protocol.whole Fold.reply).run' tokens.tail
-    | some "fold.history" => (Protocol.whole Fold.direction).run' tokens.tail
+    | some "fold" => (whole Fold.reply).run' tokens.tail
+    | some "fold.history" => (whole Fold.direction).run' tokens.tail
     | some "alternating" => Alternating.query.run' tokens.tail
-    | some "equivalent" => (Protocol.whole Term.Canonical.query).run' tokens.tail
+    | some "equivalent" => (whole Term.Canonical.query).run' tokens.tail
     | some "degree.bound" => Degree.rowBound.run' tokens.tail
-    | some "degree.cuts" => (Degree.run true true true).run' tokens.tail
-    | some "degree.row" => (Degree.run true true).run' tokens.tail
+    | some "degree.cuts" => (Degree.run .ray true true).run' tokens.tail
+    | some "degree.row" => (Degree.run .ray true).run' tokens.tail
     | some "row.slope" => Term.RowSlope.query.run' tokens.tail
-    | some "degrees" => (Degree.run false).run' tokens.tail
-    | some "ray" => (Degree.run true).run' tokens.tail
+    | some "degrees" => (Degree.run .slots).run' tokens.tail
+    | some "ray" => (Degree.run .ray).run' tokens.tail
+    | some "degrees.joint" => (Degree.run .joint).run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail
     | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
     | some "scalar.pass" => ScalarKeysApi.restrictions.run' tokens.tail
@@ -238,10 +251,11 @@ def query (request : String) : Except String String :=
     | some "scalar.powers" => ScalarApi.powers.run' tokens.tail
     | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
     | some "scalar.affine" => ScalarApi.affinity.run' tokens.tail
+    | some "scalar.additive" => ScalarApi.additive.run' tokens.tail
     | some "slots" => Slots.answer.run' tokens.tail
     | some "scalar.bounds" => ScalarApi.bounds.run' tokens.tail
     | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
-    | some "step.leaf" => (Protocol.whole Step.run).run' tokens.tail
+    | some "step.leaf" => (whole Step.run).run' tokens.tail
     | some "chart" => Chart.run.run' tokens.tail
     | some "chart.carrier" => Chart.runCarrier.run' tokens.tail
     | some "chart.joins" => Chart.runJoins.run' tokens.tail
@@ -263,7 +277,7 @@ def query (request : String) : Except String String :=
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "init.moment" => InitMoment.run.run' tokens.tail
-    | some "param.support" => (Protocol.whole ParamUse.run).run' tokens.tail
+    | some "param.support" => (whole ParamUse.run).run' tokens.tail
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
     | some "quad" => GaussApi.run.run' tokens

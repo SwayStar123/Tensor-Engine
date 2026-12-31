@@ -113,7 +113,7 @@ def answer (i : Input) : String :=
 def run : Parser String := do
   let reply ← match ← token with
     | "time.schedule" => answer <$> input
-    | "time.clip" => do return toString (clipBinds [] (← optional flag) (← optional mono))
+    | "time.clip" => do return toString (clipBinds (·.le []) (← optional flag) (← optional mono))
     | "time.dominant" => do
       let d ← demand
       let noise := Forms.moment_candidate (← mono) (← mono)

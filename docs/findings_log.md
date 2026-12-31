@@ -17,6 +17,16 @@ n = 128-1024 (theory sqrt(n / R): 1.41, 2, 2.83, 4). HyperP's Table 1 (no width 
 exponent (`HYPERP_TABLE1`; its rule still carries the onset its base lies off), the fixed-rank side a known
 disagreement. Open: a real run's R (tokens per step >> width) puts it on the full-rank side, which a trace at a small
 example batch does not read.
+## 2026-12-31 — The replica gate reads the open MoE lrs past their meeting; a release run's tokens put every release width before it
+
+The open lrs of the replicas' routed down maps (Kimi K3 `moe.w_out`, DeepSeek-V4.1 `moe.body.w_down`) meet at 3.11x
+the base width at the gate's P_eff (128 positions per step, `tests.coverage_replica.counted`), so the gate executes and
+reads their coherent (after) branch. Shrinking P_eff by 2 and 4 moves the meeting to 1.54x and 0.75x (slope 1.02 in
+log P_eff), so at the demos' 256 x 1024 positions per step it sits near 7.5e3x: every release width (4x .. 32x the
+replica base) is on the before branch, which the gate never measures. `finite_width.declare` refuses a release P_eff on
+the replica's trace (it exceeds the traced uses per step), so the side a release run reads is extrapolated, not derived.
+Open: measure the release side (a trace whose positions per step put the meeting past the measured widths, or the
+release config's own trace) before the gate can clear these lrs.
 ## 2026-12-25 — Along seq a use's count is a joint Gram statistic; a step whose cotangent mixes positions is not derived
 
 `context_count` (refereed corrections to F200-V13, `fleet/V13`). One sequence's gradient G = Σ_u g_u x_uᵀ has P_eff = T
@@ -34,6 +44,16 @@ later layers' reads; decided in the verified core, `ContextReads.run_sound`), th
 forward kept. Equal causal weighting is not decided from the graph (ALiBi gives an O(1) window, so Θ(T)), so no value
 map reads T^0. The others read the declared P_eff, stated with the in-batch 2φ/B omitted. Clocks and decay along seq are
 not derived. Position-row gradient T^−1 holds (V13 −0.99, −1.00).
+## 2026-12-31 — A noise-only run reads the SDE factors along tokens only with Gaussian labels and enough steps
+
+Executed duration conformance (`training_conformance`, axis "tokens"). Labels sampled from the init softmax give
+cross-entropy innovations a Bernoulli skew, which Adam turns into a drift: slope biases up to 0.2 against the stated
+`Innovations.GAUSSIAN`. Targets softmax plus a Gaussian of the label's covariance diag(p) - p p^T remove it (batch: bias
+<= 0.005, was up to 0.12). Two finite-size biases remain, both shrinking toward the limit: Adam's second moment over
+heavy-tailed per-example steps (W_in: 0.18 / 0.03 / -0.01 at 64 / 256 / 1024 base steps, batch 1; -0.01 at 64 steps,
+batch 16), and the fixed task's restoring force, which grows as lr K ~ D^1/2 where the iso-horizon family scales it away
+(rises with base lr). Adam's beta clocks are not read by the displacement (an EMA's unit gain, `sde_step_diffusion`);
+heavy ball's beta1 is, through its gain.
 
 ## 2026-12-28 — tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width
 

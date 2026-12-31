@@ -21,7 +21,7 @@ from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, pointwise, term
 from ..defn import rules as exponents
 from .base import (Accumulation, backward_sum, gradient_formed, ANY, FEATURES, MAPS, NORMALISED, POSITION, SCALE,
-                   Dependence, Primitive, Sums, Tail,
+                   Primitive, Sums, Tail, rescaled,
                    UnsupportedFirstStepError, couples_slots, floor_bound, init_value, passes, refuse_unknown_gain, term_for, undeclared, unknown_value,
                    use_positions, weight_gradient)
 
@@ -420,16 +420,8 @@ class Norm(Primitive):
         return core.ray(op, definition, x.index, keep)
 
     def rescaling(self, op):
-        return radial.rescaling(self, op)
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        # the gain's RMS by construction, eps's attenuation reading the centred moment as of uncorrelated entries; a
-        # layer norm passes its input's cross-position correlation, which centring changes
-        # (LAYER_NORM_UNCORRELATED, stated)
-        return Dependence()
+        # one centred entry: its kernel withholds the input's lineage, and neither 0/0 nor a zero divisor grants a gauge
+        return rescaled(op, {}) if _centred_single(op) else super().rescaling(op)
 
     def entry_tail(self, op, tails):
         # a per-position statistic over feature dims with a constant gain g bounds each group's mean square by g^2
@@ -441,9 +433,6 @@ class Norm(Primitive):
             return None
         return Tail(NORMALISED, over=frozenset(over))
 
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):

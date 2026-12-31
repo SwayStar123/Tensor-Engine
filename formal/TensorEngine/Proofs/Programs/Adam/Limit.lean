@@ -157,12 +157,12 @@ lemma measurable_dact (he : e.LipWF) (hde : ∀ x, e.eval ![x] = c.dact x) : Mea
   exact (NonSmooth.PExpr.measurable_eval e he.wf).comp (measurable_pi_iff.2 fun i => by fin_cases i; exact measurable_id)
 
 lemma out_of_batch (ha : Measurable c.act) (hd : Measurable c.dact) (hl : Measurable c.dl) {t : ℕ} (ht : t ≤ T)
-    (h : ToConst (M := AdamBatch.K 1 1 T + 1) (fun _ Ws => BatchLimit.netOut c.act
+    (h : CvP (matsLaw (AdamBatch.K 1 1 T + 1)) (fun _ Ws => BatchLimit.netOut c.act
         (AdamBatch.run (toBatch c) (AdamBatch.init (toBatch c) T Ws) t).W
         (AdamBatch.run (toBatch c) (AdamBatch.init (toBatch c) T Ws) t).U
         (AdamBatch.run (toBatch c) (AdamBatch.init (toBatch c) T Ws) t).v ((toBatch c).xs 0))
       (AdamBatch.outStar (toBatch c) T (AdamBatch.Fstar (toBatch c) T) (AdamBatch.Gstar (toBatch c) T) t 0)) :
-    ToConst (M := K T + 1) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+    CvP (matsLaw (K T + 1)) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
         (run c (init c T Ws) t).v x0) (outStar c T (Fstar c T) (Gstar c T) t) := by
   rw [outStar_b c T ht] at h
   refine toConst_reindex (ι := Fin.castLE (K_lt_batch T)) (fun x y h => by simpa using h)
@@ -175,12 +175,12 @@ lemma out_of_batch (ha : Measurable c.act) (hd : Measurable c.dact) (hl : Measur
 lemma avg_of_batch (ha : Measurable c.act) (hd : Measurable c.dact) (hl : Measurable c.dl) {D : ℕ}
     (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T) {f : (Fin D → ℝ) → ℝ} {L : ℝ}
     (hf : PseudoLipschitz f L 1)
-    (h : ToConst (M := AdamBatch.K 1 1 T + 1)
+    (h : CvP (matsLaw (AdamBatch.K 1 1 T + 1))
       (fun n Ws => (∑ i, f fun d => AdamBatch.netQ (toBatch c) T Ws (sel d).1 (sel d).2 0 i) / n) (∫ ξ, f (fun d => AdamBatch.trainQ (toBatch c) (sel d).1 (sel d).2 0
         (AdamBatch.uStar (toBatch c) T (AdamBatch.Fstar (toBatch c) T) (AdamBatch.Gstar (toBatch c) T) ξ)
         (AdamBatch.zStar (toBatch c) T (AdamBatch.Fstar (toBatch c) T) (AdamBatch.Gstar (toBatch c) T) ξ))
         ∂(stdPi (AdamBatch.K 1 1 T)))) :
-    ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
+    CvP (matsLaw (K T + 1)) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) := by
   let sel' : Fin D → Fin 5 × ℕ × ℕ := fun d => ((sel d).1, (sel d).2, 0)
@@ -204,7 +204,7 @@ lemma avg_of_batch (ha : Measurable c.act) (hd : Measurable c.dact) (hl : Measur
 
 theorem adam_pw_out_limit (hc : RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF)
     (hde : ∀ x, e.eval ![x] = c.dact x) (hk : KinkFree c T e (Fstar c T) (Gstar c T)) {t : ℕ} (ht : t ≤ T) :
-    ToConst (M := K T + 1) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+    CvP (matsLaw (K T + 1)) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
         (run c (init c T Ws) t).v x0)
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
@@ -218,7 +218,7 @@ theorem adam_pw_net_avg_limit (hc : RegA c) (hb : ∃ B, ∀ x, |c.dact x| ≤ B
     (hde : ∀ x, e.eval ![x] = c.dact x) (hk : KinkFree c T e (Fstar c T) (Gstar c T)) {D : ℕ}
     (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T) {f : (Fin D → ℝ) → ℝ} {L : ℝ}
     (hf : PseudoLipschitz f L 1) :
-    ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
+    CvP (matsLaw (K T + 1)) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) := by
   refine avg_of_batch (Lip.continuous hc.act).measurable (measurable_dact he hde) (Lip.continuous hc.dl).measurable
@@ -234,7 +234,7 @@ include hc hb hd
 
 /-- **A Lipschitz act'**: the executed output converges (act need not be bounded). -/
 theorem adam_out_limit {t : ℕ} (ht : t ≤ T) :
-    ToConst (M := K T + 1) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+    CvP (matsLaw (K T + 1)) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
         (run c (init c T Ws) t).v x0)
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
@@ -244,7 +244,7 @@ theorem adam_out_limit {t : ℕ} (ht : t ≤ T) :
 /-- **A Lipschitz act'**: every degree-1 pseudo-Lipschitz average of the network's trained quantities converges. -/
 theorem adam_net_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T) {f : (Fin D → ℝ) → ℝ}
     {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
+    CvP (matsLaw (K T + 1)) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) :=
   adam_pw_net_avg_limit hc hb (lipWF_fnE hd) (fun _ => rfl) (kinkFree_fnE _ _) sel hsel hf
@@ -253,7 +253,7 @@ omit hc hb hd
 
 /-- `adam_out_limit` under `Reg c`. -/
 theorem Reg.adam_out_limit (hc : Reg c) {t : ℕ} (ht : t ≤ T) :
-    ToConst (M := K T + 1) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+    CvP (matsLaw (K T + 1)) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
         (run c (init c T Ws) t).v x0)
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
@@ -263,7 +263,7 @@ theorem Reg.adam_out_limit (hc : Reg c) {t : ℕ} (ht : t ≤ T) :
 /-- `adam_net_avg_limit` under `Reg c`. -/
 theorem Reg.adam_net_avg_limit (hc : Reg c) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hsel : ∀ d, (sel d).2 ≤ T)
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
+    CvP (matsLaw (K T + 1)) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) :=
   AdamMlp.adam_net_avg_limit hc.regA hc.dactB hc.dact sel hsel hf

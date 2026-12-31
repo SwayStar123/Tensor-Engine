@@ -31,7 +31,7 @@ variable {d : ℕ}
     degree-1 pseudo-Lipschitz average of the network's trained quantities, converge in probability to their limits over
     the limit rows. -/
 def LimitConcl (c : Cfg d) (T : ℕ) : Prop :=
-  (∀ t ≤ T, ∀ b < c.B, ToConst (M := K c.B d T + 1)
+  (∀ t ≤ T, ∀ b < c.B, CvP (matsLaw (K c.B d T + 1))
       (fun _ Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
         (run c (init c T Ws) t).v (c.xs b))
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
@@ -39,7 +39,7 @@ def LimitConcl (c : Cfg d) (T : ℕ) : Prop :=
           ∂(stdPi (K c.B d T)))) ∧
   (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ), (∀ e, (sel e).2.1 ≤ T) → (∀ e, (sel e).2.2 < c.B) →
     ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), PseudoLipschitz f L 1 →
-    ToConst (M := K c.B d T + 1)
+    CvP (matsLaw (K c.B d T + 1))
       (fun n Ws => (∑ i, f fun e => netQ c T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n)
       (∫ ξ, f (fun e => trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K c.B d T))))

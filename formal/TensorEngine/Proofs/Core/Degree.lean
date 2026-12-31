@@ -38,12 +38,12 @@ def parameter (t : Diagram) (n : Nat) : Bool :=
   | .leaf _, .param => true
   | _, _ => false
 
+def factor (c : ℝ) (d : ℚ) : ℝ := c ^ (d : ℝ)
+
 def scale (t : Diagram) (i : Slot) (c : ℝ) (e : Env ℝ) : Env ℝ :=
   { e with
-    input := fun j xs => if i = some j then c * e.input j xs else e.input j xs
-    leaf := fun n xs => if i = none ∧ parameter t n then c * e.leaf n xs else e.leaf n xs }
-
-def factor (c : ℝ) (d : ℚ) : ℝ := c ^ (d : ℝ)
+    input := fun j xs => factor c (i.weight j) * e.input j xs
+    leaf := fun n xs => if parameter t n then factor c i.param * e.leaf n xs else e.leaf n xs }
 
 /-- Only additions can carry shifts. The unmodified program uses (0,0). -/
 def apply (ctx : Context) (n : Nat) (c : ℝ) (s : Shift) : Function → List ℝ → ℝ
@@ -100,6 +100,14 @@ structure Domain (t : Diagram) : Prop where
 
 @[simp] private lemma factor_zero (c : ℝ) : factor c 0 = 1 := by simp [factor]
 @[simp] private lemma factor_one (c : ℝ) : factor c 1 = c := by simp [factor]
+
+@[simp] lemma single_param (i : Nat) : (Slot.single (some i)).param = 0 := rfl
+
+@[simp] lemma single_weight (i j : Nat) : (Slot.single (some i)).weight j = if j = i then 1 else 0 := by
+  by_cases h : j < i + 1
+  · simp [Slot.single, Slot.weight, List.getD_eq_getElem?_getD, h]
+  · simp [Slot.single, Slot.weight, List.getD_eq_getElem?_getD, h]
+    omega
 
 private lemma pos {c : ℝ} (hc : 0 < c) (d : ℚ) : 0 < factor c d :=
   Real.rpow_pos_of_pos hc _
@@ -251,11 +259,34 @@ private lemma not_literal (dom : Bool) (f : Function) (ds : Nat → Fact) (args 
     unfold binary
     split <;> simp [known, plus, equal, fixed]
     all_goals split <;> first | rfl | split_ifs <;> rfl
+  have i (args : List Nat) : (invariant ds args).literal = none := by
+    unfold invariant
+    split <;> rfl
   unfold coordinate
   split
   · split <;> simp [u]
   · split <;> simp [b]
-  · split <;> rfl
+  · split
+    · unfold select
+      split_ifs <;> simp [known, equal]
+      split <;> rfl
+    · exact i _
+  · exact i _
+
+private lemma invariant_sound (ctx : Context) (n : Nat) {c : ℝ} (f : Function) (ds : Nat → Fact)
+    (v w : Nat → Tensor ℝ) (args : List Nat) (ih : ∀ a ∈ args, Valid c (ds a) (v a) (w a)) {d : ℚ}
+    (hd : (invariant ds args).degree = some d) (p : Coord) :
+    apply ctx n 1 (0,0) f (args.map (v · p)) =
+      factor c d * apply ctx n c (invariant ds args).shift f (args.map (w · p)) := by
+  unfold invariant at hd ⊢
+  split at hd <;> simp [known] at hd
+  rename_i h
+  subst d
+  have same : args.map (v · p) = args.map (w · p) := by
+    refine List.map_congr_left fun a ha => ?_
+    simpa using (ih a ha).1 0 (beq_iff_eq.mp (List.all_eq_true.mp h a ha)) p
+  simp only [same, factor_zero, one_mul, h, ite_true]
+  exact plain ctx n c f _
 
 private lemma coordinate_sound (ctx : Context) (n : Nat) {c : ℝ} (hc : 0 < c)
     (dom : Bool) (f : Function) (ds : Nat → Fact) (v w : Nat → Tensor ℝ) (args : List Nat)
@@ -292,15 +323,38 @@ private lemma coordinate_sound (ctx : Context) (n : Nat) {c : ℝ} (hc : 0 < c)
         · intro q hq
           rw [← hb.1 y hy p]
           exact hb.2 q hq p
-  · rename_i h₁ h₂
-    split at hd <;> simp [known] at hd
-    rename_i h
-    subst d
-    have same : args.map (v · p) = args.map (w · p) := by
-      refine List.map_congr_left fun a ha => ?_
-      simpa using (ih a ha).1 0 (beq_iff_eq.mp (List.all_eq_true.mp h a ha)) p
-    simp only [same, factor_zero, one_mul, h, ite_true]
-    exact plain ctx n c f _
+  · rename_i k a b
+    split at hd
+    · rename_i x y hk hx hy
+      have hK := (ih k (by simp)).1 0 hk p
+      have ha := ih a (by simp)
+      have hb := ih b (by simp)
+      simp only [factor_zero, one_mul] at hK
+      simp only [List.map, hK, ha.1 x hx p, hb.1 y hy p]
+      unfold select at hd ⊢
+      by_cases h1 : (ds b).literal = some 0
+      · simp only [h1, ite_true, known] at hd ⊢
+        obtain rfl := Option.some.inj hd
+        have := (hb.2 0 h1 p)
+        simp only [apply, Fn.apply, this.2]
+        split_ifs <;> simp
+      · by_cases h2 : (ds a).literal = some 0
+        · simp only [h1, h2, ite_true, ite_false, known] at hd ⊢
+          obtain rfl := Option.some.inj hd
+          have := (ha.2 0 h2 p)
+          simp only [apply, Fn.apply, this.2]
+          split_ifs <;> simp
+        · simp only [h1, h2, ite_false] at hd ⊢
+          unfold equal at hd ⊢
+          by_cases h3 : x = y
+          · subst h3
+            simp only [ite_true, known, Option.some.injEq] at hd ⊢
+            subst hd
+            simp only [apply, Fn.apply]
+            split_ifs <;> rfl
+          · simp [h3] at hd
+    · exact invariant_sound ctx n _ ds v w _ ih hd p
+  · exact invariant_sound ctx n _ ds v w _ ih hd p
 
 private lemma total_sound {c : ℝ} (hc : 0 < c) (ds : Nat → Fact) (v w : Nat → Tensor ℝ)
     (args : List Nat) (ih : ∀ a ∈ args, Valid c (ds a) (v a) (w a))
@@ -388,11 +442,10 @@ private lemma transfer_sound {t : Diagram} {e : Env ℝ}
     simp only [Valid, transfer, h, step, Valued.step]
     exact ⟨fun d hd => sum_scale _ _ _ _ _ (total_sound hc ds _ _ args alignedIH d hd), by simp⟩
   case input j ls =>
-    by_cases hj : i = some j <;> simp [Valid, transfer, step, Valued.step, scale, h, known, hj]
+    simp [Valid, transfer, step, Valued.step, scale, h, known]
   case leaf ls =>
     cases hv : t.val n <;>
       simp [Valid, transfer, step, Valued.step, h, hv, scale, known, literal_real, parameter]
-    cases i <;> simp
   case pred =>
     cases hv : t.val n <;> simp [Valid, transfer, step, h, known, Valued.step, hv]
   case stop ls a =>
@@ -455,18 +508,28 @@ private lemma transfer_congr (t : Diagram) (i : Slot) (dom : Bool) (n : Nat)
   unfold transfer
   split <;> simp_all [Node.operands]
   · rename_i args _
-    have same : (args.all fun a => (f a).degree == some 0) = (args.all fun a => (g a).degree == some 0) := by
-      rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
-      exact forall_congr' fun a => forall_congr' fun ha => by rw [h a ha]
+    have inv (as : List Nat) (sub : ∀ a ∈ as, a ∈ args) : invariant f as = invariant g as := by
+      have same : (as.all fun a => (f a).degree == some 0) = (as.all fun a => (g a).degree == some 0) := by
+        rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
+        exact forall_congr' fun a => forall_congr' fun ha => by rw [h a (sub a ha)]
+      simp only [invariant, same]
     unfold coordinate
-    split <;> simp_all
+    split
+    · simp_all
+    · simp_all
+    · rename_i k a b _
+      rw [inv [k, a, b] fun x hx => hx]
+      simp_all
+    · exact inv _ fun x hx => hx
   · rename_i args he
     clear he
     induction args with
     | nil => rfl
     | cons a as ih => simp [total, h a (by simp), ih (fun m hm => h m (by simp [hm]))]
-  · congr 3
-    exact List.map_congr_left fun (e : Movement) he => congrArg Fact.degree (h _ e.2.1 e.2.2 he)
+  · rename_i es _
+    have same : es.map (fun e => (f e.1).degree) = es.map (fun e => (g e.1).degree) :=
+      List.map_congr_left fun (e : Movement) he => congrArg Fact.degree (h _ e.2.1 e.2.2 he)
+    simp only [same]
 
 private lemma step_congr (t : Diagram) (ctx : Context) (e : Env ℝ) (c : ℝ) (s : Shift)
     (n : Nat) (f g : Nat → Tensor ℝ) (h : ∀ a ∈ (t.nd n).operands, f a = g a) :
@@ -575,7 +638,7 @@ theorem eval_agrees {t : Diagram} (ht : t.evaluable)
   exact congrArg (fun vs => vs.getD t.term.root (fun _ => 0))
     (same (List.range _) (fun _ h => List.mem_range.mp h) #[])
 
-/-- A free slot, all other inputs and all draws fixed. -/
+/-- A free ray (`Slot`), everything it does not scale and all draws fixed. -/
 theorem exact_sound {t : Diagram} {e : Env ℝ} (ht : Domain t)
     (ctx : Context) {i : Slot} {d : ℚ} (h : read t i = some (.exact d)) {c : ℝ} (hc : 0 < c) :
     eval t ctx (scale t i c e) = c ^ (d : ℝ) • eval t ctx e := by
@@ -642,13 +705,13 @@ theorem ray_sound {t : Diagram} {e : Env ℝ} (ht : Domain t) (ctx : Context)
     eval t ctx {e with input := fun j => if j = i then x else e.input j} p = eval t ctx e p := by
   simp only [ray, Bool.and_eq_true, List.all_eq_true, List.mem_range] at h
   obtain ⟨⟨_, localNodes⟩, hd⟩ := h
-  have hz : read t (some i) = some (.exact 0) := by
+  have hz : read t (.single (some i)) = some (.exact 0) := by
     split at hd <;> simp_all only [beq_iff_eq, Bool.false_eq_true]
   have he := exact_sound (e := e) ht ctx hz (inv_pos.mpr hr)
   simp only [Rat.cast_zero, Real.rpow_zero, one_smul] at he
   rw [← he]
   let u := {e with input := fun j => if j = i then x else e.input j}
-  let v := scale t (some i) r⁻¹ e
+  let v := scale t (.single (some i)) r⁻¹ e
   let values := fun z => build (fun _ => 0) (step t ctx z 1 (0,0)) t.term.nodes.size
   have same (n : Nat) (hn : n < t.term.nodes.size) (q : Coord) (hq : ∀ l ∈ keep, q l = p l) :
       values u n q = values v n q := by
@@ -667,7 +730,7 @@ theorem ray_sound {t : Diagram} {e : Env ℝ} (ht : Domain t) (ctx : Context)
         · subst j
           simp at ok
           simp [step, hnode, Valued.step, u, v, scale, ok, hx q hq, div_eq_inv_mul]
-        · simp [step, hnode, Valued.step, u, v, scale, hij, Ne.symm hij]
+        · simp [step, hnode, Valued.step, u, v, scale, hij]
       case co =>
         simp only [step, hnode]
         exact congrArg _ (List.map_congr_left fun a ha =>
@@ -959,4 +1022,28 @@ theorem bound_sound {p : Nat} {b eps r : ℚ} {lo hi lower upper : Bool}
     rwa [← Real.rpow_natCast_mul hb'.le, mul_div_cancel₀ _ hp'.ne', Real.rpow_natCast]
 
 end Row
+
+/-- Every joint ray is one `read` decides exact, at its degree. -/
+theorem joint_exact {t : Diagram} {arity : Nat} {allowed : List Nat} {s : Slot} {d : ℚ}
+    (h : (s, d) ∈ joint t arity allowed) : read t s = some (.exact d) := by
+  obtain ⟨s', -, hs⟩ := List.mem_filterMap.mp h
+  split at hs
+  · rename_i hr
+    simp only [Option.some.injEq, Prod.mk.injEq] at hs
+    obtain ⟨rfl, rfl⟩ := hs
+    exact hr
+  · simp at hs
+
+/-- Exact rays compose: scaling along each by its own factor multiplies the value by their powers. -/
+theorem joint_sound {t : Diagram} {e : Env ℝ} (ht : Domain t) (ctx : Context)
+    (rays : List (Slot × ℚ × ℝ)) (h : ∀ r ∈ rays, read t r.1 = some (.exact r.2.1) ∧ 0 < r.2.2) :
+    eval t ctx (rays.foldr (fun r e => scale t r.1 r.2.2 e) e) =
+      (rays.map fun r => r.2.2 ^ (r.2.1 : ℝ)).prod • eval t ctx e := by
+  induction rays with
+  | nil => simp
+  | cons r rs ih =>
+    obtain ⟨hr, hc⟩ := h r (by simp)
+    simp only [List.foldr_cons, List.map_cons, List.prod_cons]
+    rw [exact_sound ht ctx hr hc, ih fun r' hr' => h r' (by simp [hr']), smul_smul]
+
 end TensorEngine.Core.Degree

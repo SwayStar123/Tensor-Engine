@@ -50,9 +50,10 @@ from ..rulelang import (DX, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, A
 from ..rulelang import semantics
 from ..defn import term
 from ..defn import matrix
+from ..defn.surface import Surface
 from ..defn.rules import Transfer
 from ..index_maps import position_wise
-from .base import (first_order, Dependence, Primitive, Sums, backward_sum, gradient_formed, product_sum,
+from .base import (Dependence, Primitive, Sums, backward_sum, gradient_formed, product_sum,
                    weight_gradient, use_positions, declared_positions)
 from .base import forward_accumulation
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
@@ -196,7 +197,6 @@ class DepthRead(Primitive):
     kind = "depth_read"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_excluded = (
         "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
         "depth_stack), with a zero-initialised pseudo-query")
@@ -276,14 +276,12 @@ class DepthRead(Primitive):
     def capture_inputs(self, op, laws, scales):
         return leading_indices([scales[t.name] for t in op.inputs])
 
-    def carried(self, op):
-        return op.inputs                    # mixes the sources' coordinates
-
     def dependence(self, op):
         # `predict` sums the partial's and the stack's second moments: given E[stack . partial] = 0 at a zero query only
         return Dependence(((0, 1),), sum=provenance.zero_at_init(op.param)) if _partial(op) else Dependence()
 
     # ----- structural zeros: the weights are never zero; the query's gradient vanishes with the sources ---------------
+    # not the term's rule: its query, its own parameter, is no source of the logits (no key reads it)
     def init_parity(self, op, xs, sweep):
         # the logits w . u_s over the growing features, CLT: exactly zero at a zero query; a random one is the read's
         # own parameter (`Graph._param` refuses a reused name), which no key reads. The query gradient's feature sum
@@ -357,25 +355,8 @@ class DepthRead(Primitive):
         weights = tape.smooth(lambda z: torch.softmax(z, dim=2), [logits], [None], sources)
         return tape.bilinear(mix_sources, weights, values, model.act_axes(op.output), name=name)
 
-    # ----- the torch frontend ----------------------------------------------------------------------------------------
-    def traced(self):
-        return (depth_read,)
-
-    def trace(self, builder, node, args):
-        from ..errors import FrontendError
-        from ..frontend import Value
-        stack, query, partial = (list(args) + [None])[:3]
-        if not (isinstance(query, Value) and query.kind == "param"):
-            raise FrontendError(f"{node.name}: depth_read's query must be a parameter used directly")
-        if query.param in builder.g.params:
-            raise FrontendError(f"{node.name}: depth_read's query {query.param} is used twice")
-        builder.record_param(query.param, builder.params[0][query.param])
-        feature_axes = tuple(i for i, axis in enumerate(stack.axes[:2] + stack.axes[3:]) if axis.role == "feat")
-        counts = builder.use_counts(node.name, feature_axis=feature_axes)
-        t = builder.g.depth_read(stack.tensor, node.name, partial=None if partial is None else partial.tensor,
-                                 query=query.param, zero_init=builder.is_zero(query.param),
-                                 uses=builder.factor(*counts), base_uses=counts[0])
-        return Value(t, stack.axes[:2] + stack.axes[3:])
+    surface = Surface("tensor_engine.primitives.depth_read.depth_read", tensors=("stack", "partial"),
+                      param=("query", "query"), held=("eps",))
 
     def conformance_case(self):
         return attnres_case(axes=("width",))
