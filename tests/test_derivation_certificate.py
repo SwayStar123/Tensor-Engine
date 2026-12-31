@@ -3613,6 +3613,20 @@ def test_an_unrendered_optimizer_group_leaves_its_descriptor_unbound(renders):
     assert report.bindings and all((why == unrendered) != renders for why in report.bindings.values()), report.bindings
 
 
+def _term_named(emitted: list) -> list[set]:
+    """Per solve, the ops a `trusted vt` or `trusted prog` blocker names (`Cert.substitution`: the first op read at its
+    safe term), every other trusted and credit family the check names accepted (`DECIDED` too) until none is left."""
+    term, accept = ("trusted vt", "trusted prog"), certificate.DECIDED
+    while True:
+        reports = certificate.check(emitted, accept)
+        named = {f for r in reports for f, _ in (*r.blockers.values(), *r.step_blockers.values())
+                 if f.startswith(("trusted ", "credit ")) and f not in term}
+        if named <= accept:
+            return [{m.group(1) for v in r.verdicts.values()
+                     if (m := re.search(r"certified only reading (?:vt|prog) at (\S+) as sent", v))} for r in reports]
+        accept |= named
+
+
 @needs_core
 def test_a_route_reads_no_ranking_tensor_the_core_does_not_derive():
     """`CertData.readsPast`: the core derives no ranking tensor (`rules.ranking_tensor` walks order-preserving maps,
@@ -3712,14 +3726,80 @@ def test_a_second_run_that_fails_gives_its_reason_in_place_of_the_moved_one():
 def test_a_later_solve_binds_its_terms_on_the_first_solves_witnesses():
     """`TermBind.sharing` (read by `Chain.witnessBound`): the term witnesses are emitted once per derivation, in its
     first solve; a later solve (along another axis: its op lines differ in sizes only) binds each term as the first
-    does, and alone binds none."""
-    g = GRAPHS["prenorm_mlp_stack"]() if "prenorm_mlp_stack" in GRAPHS else M.prenorm_mlp_stack()
-    _, emitted = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
+    does, through the verdicts too (it names no op the first solve binds), and alone, or with an op's program
+    changed, binds none."""
+    derivation, emitted = certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM), ADAM)
     first, *later = (e.text for e in emitted)
     assert later and not any(line.startswith("wit ") for text in later for line in text.split("\n"))
     own = term_witness.bindings(first)
-    assert "ok" in own["vt"].values()
+    bound = {op.output.name for i, op in enumerate(derivation.graph.ops)
+             if own["vt"].get(i) == "ok" and own["prog"].get(i, "ok") == "ok"}
+    assert bound
     for text in later:
         assert term_witness.bindings(first + "\nsolve\n" + text) == own
-        alone = term_witness.bindings(text)
-        assert alone["vt"] and all(why.startswith("no witness") for why in alone["vt"].values()), alone
+        changed = re.sub(r"( prog=)\S+", r"\1-", text, count=1)
+        for alone in (text, first + "\nsolve\n" + changed):
+            vt = term_witness.bindings(alone)["vt"]
+            assert vt and all(why.startswith("no witness") for why in vt.values()), vt
+    named = _term_named(emitted)[1:]
+    assert all(not ops & bound for ops in named), named
+    assert any(ops & bound for ops in _term_named(emitted[1:])), _term_named(emitted[1:])
+
+
+def _lives(lines: list[str], strict: bool = False) -> dict[str, tuple]:
+    """The core's gradient flow on ``lines`` (`Cert.livesAnswer`): per op output, its sends, live, attainment's sends
+    and attainment's live."""
+    reply = core.ask(("lives-strict" if strict else "lives") + "\n" + "\n".join(lines))
+    return {out: rest for out, *rest in (row.split(" ") for row in reply.split("\n") if row)}
+
+
+def _planted(lines: list[str], out: str, old: str, new: str) -> list[str]:
+    edited = [line.replace(old, new) if line.startswith("op ") and f" out={out} " in line else line for line in lines]
+    assert edited != lines
+    return edited
+
+
+@needs_core
+def test_the_bounds_read_no_python_zero_and_attainment_reads_each():
+    """`GOp.decideLive`: Python's `ign` and `cut` move no bound (`sends`, `live` as without them) and zero attainment's
+    (`attSends`, `attLive`); the module's own detach (a graph attribute) zeroes the parameter's `live` for both."""
+    _, (e,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM), ADAM)
+    lines = e.text.split("\n")
+    clean = _lives(lines)
+    _, live, att_sends, att_live = clean["b_h1"]
+    assert live == att_live == "1" and "1" in att_sends.split(";")
+    ignored = _lives(_planted(lines, "b_h1", " ign=0 ", " ign=1 "))
+    assert ignored["b_h1"][:2] == clean["b_h1"][:2] and ignored["b_h1"][3] == "0"
+    assert set(ignored["b_h1"][2].split(";")) == {"0"}
+    cut = _lives(_planted(lines, "b_h1", " cut=- ", " cut=p "))
+    assert cut["b_h1"][:3] == clean["b_h1"][:3] and cut["b_h1"][3] == "0"
+    detached = _lives(_planted(lines, "W_h1", " detached=0 ", " detached=1 "))
+    assert detached["W_h1"][1] == detached["W_h1"][3] == "0" and detached["W_h1"][0] == clean["W_h1"][0]
+
+
+@needs_core
+def test_the_strict_reading_attains_nothing_through_pythons_zeros():
+    """`Trust`: the strict check reads `ign=1`, `cut=*` (no gradient attained through the op) where no what-if takes
+    them, and the bounds' liveness as without them."""
+    _, (e,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM), ADAM)
+    lines = e.text.split("\n")
+    wire, strict = _lives(lines), _lives(lines, strict=True)
+    for out in ("W_h1", "b_h1"):        # terms their witnesses bind, read as sent in both
+        assert wire[out][:2] == strict[out][:2] and wire[out][3] == "1" and strict[out][3] == "0"
+        assert set(strict[out][2].split(";")) == {"0"}
+
+
+@needs_core
+@pytest.mark.parametrize("planted", [True, False], ids=["planted", "clean"])
+def test_a_second_op_of_one_output_is_refused(planted):
+    """`CertData.line`: a binding is scoped by output, so the core refuses a second op of one output (op 1 given op 0's,
+    as the bound lines of a derivation); the clean certificate checks."""
+    lines = plants._lines()
+    first = re.search(r" out=(\S+) ", next(line for line in lines if line.startswith("op 0 "))).group(1)
+    edited = [re.sub(r" out=\S+ ", f" out={first} ", line, count=1) if planted and line.startswith("op 1 ") else line
+              for line in lines]
+    if planted:
+        with pytest.raises(core.CoreError, match=f"two ops of output {first}"):
+            plants._checked(edited, rebound=True)
+    else:
+        assert plants._checked(edited, rebound=True).verdicts
