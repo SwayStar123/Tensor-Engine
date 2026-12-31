@@ -54,10 +54,12 @@ theorem attend_mean_plus_noise_identity_holds : attend_mean_plus_noise_identity 
   intro Ω _ _ T p m s ξ hξ horth hmean hvar
   have e : ∀ ω, Ops.attend p (fun k => m + ξ k ω) = ∑ k, p k * (m + ξ k ω) := fun ω => by
     simp [Ops.attend_eq]
-  simp_rw [e]
-  rw [Gram.expand_mean_noise p (fun _ => m) ξ hξ horth hmean]
-  simp only [hvar]
-  rw [← Finset.sum_mul, ← Finset.sum_mul]; ring
+  have h : ∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2 = (∑ k, p k) ^ 2 * m ^ 2 + (∑ k, p k ^ 2) * s ^ 2 := by
+    simp_rw [e]
+    rw [Gram.expand_mean_noise p (fun _ => m) ξ hξ horth hmean]
+    simp only [hvar]
+    rw [← Finset.sum_mul, ← Finset.sum_mul]; ring
+  exact ⟨h, fun _ => h⟩
 
 /-- The round-1 statement (independent values) as a corollary. -/
 theorem attend_mean_plus_noise_independent {Ω : Type*} [MeasureSpace Ω]
@@ -65,7 +67,7 @@ theorem attend_mean_plus_noise_independent {Ω : Type*} [MeasureSpace Ω]
     (hL2 : ∀ k, MemLp (ξ k) 2) (hind : iIndepFun ξ) (hmean : ∀ k, ∫ ω, ξ k ω = 0)
     (hvar : ∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2) :
     ∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2 = (∑ k, p k) ^ 2 * m ^ 2 + (∑ k, p k ^ 2) * s ^ 2 :=
-  attend_mean_plus_noise_identity_holds T p m s ξ hL2 (uncorrelated_of_iIndepFun ξ hL2 hind hmean) hmean hvar
+  (attend_mean_plus_noise_identity_holds T p m s ξ hL2 (uncorrelated_of_iIndepFun ξ hL2 hind hmean) hmean hvar).1
 
 theorem contract_init_forward_scaling_holds : contract_init_forward_scaling := by
   intro N t α β κ hN

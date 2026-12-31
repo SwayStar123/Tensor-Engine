@@ -23,7 +23,9 @@ def convex_mean_plus_noise_identity_sides : Prop :=
     (hr_memlp_two : ∀ j, MemLp (ξ j) 2 volume)
     (hp_uncorrelated_copy_gradients : (∀ j j', j ≠ j' → ∫ ω, ξ j ω * ξ j' ω = 0) ∧ ∀ j, ∫ ω, ξ j ω = 0),
     (∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) →
-    Pinned.read (∫ ω, (∑ j, w j * (m + ξ j ω)) ^ 2) = (∑ j, w j) ^ 2 * m ^ 2 + (∑ j, w j ^ 2) * s ^ 2) ∧
+    ∫ ω, (∑ j, w j * (m + ξ j ω)) ^ 2 = (∑ j, w j) ^ 2 * m ^ 2 + (∑ j, w j ^ 2) * s ^ 2 ∧
+    ∀ (hd_nonnegative_weights : ∀ j, 0 ≤ w j),
+      Pinned.read (∫ ω, (∑ j, w j * (m + ξ j ω)) ^ 2) = (∑ j, w j) ^ 2 * m ^ 2 + (∑ j, w j ^ 2) * s ^ 2) ∧
     (∀ (n : ℕ) (w v : Fin n → ℝ) (lo hi : ℝ) (hd_nonnegative_weights : ∀ j, 0 ≤ w j)
         (hd_weights_sum_to_one : ∑ j, w j = 1),
       ∀ (hd_entry_envelope : ∀ j, lo ≤ v j ∧ v j ≤ hi), lo ≤ ∑ j, w j * v j ∧ ∑ j, w j * v j ≤ hi) ∧

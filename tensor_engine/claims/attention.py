@@ -51,7 +51,8 @@ ATTEND_MEAN_PLUS_NOISE = Claim(
                "L^2; independence is not needed: the independent case is the corollary "
                "`attend_mean_plus_noise_independent`) "
                "with fixed weights p: "
-               "E[out^2] = (sum_k p_k)^2 m^2 + (sum_k p_k^2) s^2. With K = N^k keys of uniform weight N^w: "
+               "E[out^2] = (sum_k p_k)^2 m^2 + (sum_k p_k^2) s^2, read as a scale for p >= 0. With K = N^k keys "
+               "of uniform weight N^w: "
                "the output's exponent is max(k + w + mean, k/2 + w + noise). Uniform softmax weights "
                "(w = -k) average independent values down by K^-1/2; the engine's value_independence beta "
                "sets the common part's relative size K^-beta/2 (an assumption, not part of this identity)."),
@@ -66,7 +67,9 @@ ATTEND_MEAN_PLUS_NOISE = Claim(
   ∀ (hp_value_independence : ∀ k k', k ≠ k' → ∫ ω, ξ k ω * ξ k' ω = 0),
   ∀ (hp_value_independence : ∀ k, ∫ ω, ξ k ω = 0),
   ∀ (hp_value_independence : ∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2),
-  ⟪∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2⟫ = (∑ k, p k) ^ 2 * m ^ 2 + (∑ k, p k ^ 2) * s ^ 2
+  ∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2 = (∑ k, p k) ^ 2 * m ^ 2 + (∑ k, p k ^ 2) * s ^ 2 ∧
+  ∀ (hd_nonnegative_weights : ∀ k, 0 ≤ p k),
+    ⟪∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2⟫ = (∑ k, p k) ^ 2 * m ^ 2 + (∑ k, p k ^ 2) * s ^ 2
 """,
     lean_scaling="""
 ∀ (N k w μ σ : ℝ), 0 < N →

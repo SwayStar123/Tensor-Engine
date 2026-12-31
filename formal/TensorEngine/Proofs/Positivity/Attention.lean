@@ -61,7 +61,7 @@ theorem attend_noise {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volum
     (∑ k, p k ^ 2) * s ^ 2 ≤ ∫ ω, (attend p fun k => m + ξ k ω) ^ 2 := by
   have h : attend_mean_plus_noise_identity := attend_mean_plus_noise_identity_holds
   unfold attend_mean_plus_noise_identity at h
-  rw [@h Ω _ _ T p m s ξ hL2 horth hmean hvar]
+  rw [(@h Ω _ _ T p m s ξ hL2 horth hmean hvar).1]
   nlinarith [sq_nonneg ((∑ k, p k) * m)]
 
 /-- At constant scores, for v with pairwise uncorrelated L² entries of second moment s²:

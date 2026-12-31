@@ -215,7 +215,7 @@ theorem convex_mean_plus_noise_identity_holds : convex_mean_plus_noise_identity 
   · intro Ω _ _ n w m s ξ hL2 ⟨horth, hmean⟩ hvar
     have h := (Gram.mean_noise_moment w (fun _ => m) ξ s hL2 horth hmean hvar).1
     rw [← Finset.sum_mul, mul_pow] at h
-    exact h
+    exact ⟨h, fun _ => h⟩
   · intro n w v lo hi hw hsum hv
     constructor
     · calc lo = ∑ j, w j * lo := by rw [← Finset.sum_mul, hsum, one_mul]

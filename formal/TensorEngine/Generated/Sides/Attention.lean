@@ -23,7 +23,9 @@ def attend_mean_plus_noise_identity_sides : Prop :=
     ∀ (hp_value_independence : ∀ k k', k ≠ k' → ∫ ω, ξ k ω * ξ k' ω = 0),
     ∀ (hp_value_independence : ∀ k, ∫ ω, ξ k ω = 0),
     ∀ (hp_value_independence : ∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2),
-    Pinned.read (∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2) = (∑ k, p k) ^ 2 * m ^ 2 + (∑ k, p k ^ 2) * s ^ 2
+    ∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2 = (∑ k, p k) ^ 2 * m ^ 2 + (∑ k, p k ^ 2) * s ^ 2 ∧
+    ∀ (hd_nonnegative_weights : ∀ k, 0 ≤ p k),
+      Pinned.read (∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2) = (∑ k, p k) ^ 2 * m ^ 2 + (∑ k, p k ^ 2) * s ^ 2
 
 /-- `contract_init_forward_identity` with the quantity its reading is about marked. -/
 def contract_init_forward_identity_sides : Prop :=

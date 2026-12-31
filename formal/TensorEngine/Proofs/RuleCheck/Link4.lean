@@ -103,8 +103,8 @@ theorem fwdHyp_attend_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx eff :
   have hc : ∀ c, ∫ ω, (Ops.attend (pw N) fun k => mv N + ξ N k c ω) ^ 2
       ≤ (T N : ℝ) ^ 2 * (P2 / T N) * mv N ^ 2 + T N * (P2 / T N) * (mv N ^ 2 + sv N ^ 2) := by
     intro c
-    rw [attend_mean_plus_noise_identity_holds (T N) (pw N) (mv N) (sv N) (fun k => ξ N k c) (fun k => hξ2 N k c)
-      (horth N c) (fun k => hξ0 N k c) (fun k => hξs N k c)]
+    rw [(attend_mean_plus_noise_identity_holds (T N) (pw N) (mv N) (sv N) (fun k => ξ N k c) (fun k => hξ2 N k c)
+      (horth N c) (fun k => hξ0 N k c) (fun k => hξs N k c)).1]
     have e1 : (∑ k, pw N k) ^ 2 * mv N ^ 2 ≤ (T N : ℝ) ^ 2 * (P2 / T N) * mv N ^ 2 := by
       rw [show (T N : ℝ) ^ 2 * (P2 / T N) = T N * P2 by field_simp]
       exact mul_le_mul_of_nonneg_right hcs hm
