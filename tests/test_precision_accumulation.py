@@ -35,8 +35,8 @@ from tensor_engine.primitives.score_bias import conformance_graph as score_bias_
 from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
 from tests import bands
-from tests.derivation_grid import GRAPHS
 from tests.cached import cache, copied
+from tests.derivation_grid import GRAPHS
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
 
@@ -848,17 +848,50 @@ def test_declared_sums_by_hand(case):
     assert [(s.what, s.length, s.gain, s.assumes) for s in of(op).accumulations(op, d)] == expected
 
 
-@pytest.mark.parametrize("name", sorted(GRAPHS))
-def test_term_read_gains_lie_between_independent_and_aligned(name):
-    """On the grid's graphs, at the training and the init gradient scale, every sum of a kind whose sums its term
-    declares (`Primitive.sum_rule`) has K / 2 <= gain <= K."""
+# grid graphs that together hold every (kind, sum, length, gain) context the grid's term-declared sums
+# (`Primitive.sum_rule`) take; the other grid graphs repeat them
+TERM_READ_GRAPHS = ("hdit", "mlp2_relu", "attnres", "attn_norm_unit", "transformer")
+
+# the contexts only the last two hold: the reads over n and the sequence sums, partially aligned ones included
+ATTENTION_CONTEXTS = {
+    ("attend", "input 0 gradient", "n", "n"), ("attend", "input 0 gradient", "n", "n^(1/2)"),
+    ("attend", "input 1 gradient", "seq", "seq"), ("attend", "input 1 gradient", "seq", "seq^(1/2)"),
+    ("attend", "values", "seq", "seq"), ("contract", "contraction", "n", "n"),
+    ("contract", "input 0 gradient", "seq", "seq"), ("contract", "input 0 gradient", "seq", "seq^(1/2)"),
+    ("contract", "input 1 gradient", "seq", "seq"), ("contract", "input 1 gradient", "seq", "seq^(1/2)"),
+    ("softmax", "denominator", "seq", "seq"), ("softmax", "denominator gradient", "seq", "seq"),
+    ("softmax", "denominator gradient", "seq", "seq^(1/2)")}
+
+
+def _term_read_kinds(graph) -> set[str]:
+    return {op.kind for op in graph.ops if of(op).sums is Sums.DECLARED and type(of(op)).sum_rule is Primitive.sum_rule}
+
+
+@cache
+def _term_reads(name: str) -> list:
+    """(scale, kind, output, sum) for every term-declared sum of grid graph ``name`` at both gradient scales."""
+    found = []
     for scale in ("training", "init"):
         d = _derived(GRAPHS[name](), scale)
-        for op in d.graph.ops:
-            if of(op).sums is not Sums.DECLARED or type(of(op)).sum_rule is not Primitive.sum_rule:
-                continue
-            for s in of(op).accumulations(op, d):
-                assert (s.length / 2).le(s.gain) and s.gain.le(s.length), (scale, op.output.name, s)
+        kinds = _term_read_kinds(d.graph)
+        found += [(scale, op.kind, op.output.name, s) for op in d.graph.ops if op.kind in kinds
+                  for s in of(op).accumulations(op, d)]
+    return found
+
+
+def test_the_term_read_gain_graphs_cover_every_context_the_grid_holds():
+    assert (set().union(*(_term_read_kinds(GRAPHS[n]()) for n in TERM_READ_GRAPHS))
+            == set().union(*(_term_read_kinds(graph()) for graph in GRAPHS.values())))
+    assert ATTENTION_CONTEXTS <= {(kind, s.what, str(s.length), str(s.gain))
+                                  for n in TERM_READ_GRAPHS for _, kind, _, s in _term_reads(n)}
+
+
+@pytest.mark.parametrize("name", TERM_READ_GRAPHS)
+def test_term_read_gains_lie_between_independent_and_aligned(name):
+    """At the training and the init gradient scale, every sum of a kind whose sums its term declares
+    (`Primitive.sum_rule`) has K / 2 <= gain <= K."""
+    for scale, _, output, s in _term_reads(name):
+        assert (s.length / 2).le(s.gain) and s.gain.le(s.length), (scale, output, s)
 
 
 @copied

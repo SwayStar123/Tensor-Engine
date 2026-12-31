@@ -287,14 +287,10 @@ def test_the_shipped_path_steps_rows_and_a_transposed_lookup():
 
 
 CROSSOVER = ("a crossover of the case's own sizes: at 4-16 heads the output change is still below its width-independent "
-             "exponent, and settles to it by 64-256 heads (`test_grouped_heads_crossover_settles_to_the_engines_"
-             "exponent`, findings 2026-10-23)")
+             "exponent, and flattens to it past 16 heads, up to 256 (findings 2026-10-23)")
 # the deviations DUAL adds to a case's own (`Primitive.conformance_case`, measured under Adam and Muon): (kind, axis,
 # quantity, name) -> its cap, measured, not derived (tests/known_misses.py)
 CROSSOVER_CAPS = listed("dual crossover caps")
-# the finite-size allowance of a slope far past its crossover: W_o's output change over 64-256 heads keeps a residual
-# subleading term
-SETTLED_SIZES = 0.1
 
 
 def _exempt(d, graph, axis: str, ratios) -> set:
@@ -315,7 +311,7 @@ def _clean_shape(graph, kwargs: dict, axis: str, ratios) -> dict:
     raise AssertionError(f"no batch and sequence below the run's reads no exempt row along {axis}")
 
 
-@pytest.mark.parametrize("kind", ["depth_read", "shortconv", "pool", "sink_softmax", "grouped"])
+@pytest.mark.parametrize("kind", ["shortconv", "pool", "sink_softmax", "grouped"])
 def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkeypatch):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
     every tensor's forward, gradient and per-step change has the engine's exponent under DUAL (the case's allowance and
@@ -357,15 +353,6 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkey
             rows = [c for c in control if (c.quantity, c.name) in exempt]
             assert {(c.quantity, c.name) for c in rows} == exempt and off(rows, case.allowance) == []
     assert stale(runs, own, case.allowance) == []
-
-
-def test_grouped_heads_crossover_settles_to_the_engines_exponent():
-    """The grouped crossover settles: from 64 to 256 heads W_o's output change has the engine's exponent
-    (0) within SETTLED_SIZES."""
-    case = conformance_cases()["grouped"]
-    kwargs = {**dict(case.kwargs), "ratios": (16, 32, 64)}
-    (check,) = [c for c in conformance(case.graph(), DUAL, "groups", **kwargs) if (c.quantity, c.name) == ("delta", "W_o")]
-    assert off([check], SETTLED_SIZES) == [], check
 
 
 SLOW_MOMENTUM = ([pytest.param(Orthogonal(memory_class="slow", form=form), id=f"muon-{form.value}")

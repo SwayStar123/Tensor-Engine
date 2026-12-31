@@ -1,8 +1,9 @@
 """What a cached result depends on: the repository files a process and its descendants have read, and the versions of
-the third-party modules they imported. `install` records, from then on, every file the process opens for reading, every
-directory it lists (not the import machinery's listings of a `sys.path` directory), every executable it starts and the
-`.so` it loads; with ``DISK_CACHE_JOURNAL`` set it appends them at exit to that file (`sitecustomize` in a build child's
-path installs it in every Python descendant). A stamp holds while those files and the distribution versions are as
+the third-party modules they imported. `install`, with ``DISK_CACHE_JOURNAL`` set, records from then on every file the
+process opens for reading, every directory it lists (not the import machinery's listings of a `sys.path` directory),
+every executable it starts and the `.so` it loads, and appends them at exit to that file (`sitecustomize` in a build
+child's path installs it in every Python descendant); elsewhere nothing reads them, and an audit hook would run on every
+`id()` of the process. A stamp holds while those files and the distribution versions are as
 recorded (compared without importing: a module without a distribution, not imported in the checking process, is not
 compared). Limits: stat-only probes (but the core's library, which `tests.disk_cache` stamps) are not seen, and a
 same-size edit within one clock tick of a digest taken (digests are memoised on mtime and size). A ``DISK_CACHE_ROOT``
@@ -73,15 +74,14 @@ def _record(event: str, args: tuple) -> None:
 
 
 def install() -> None:
-    """Record this process's reads from now on (idempotent); call it before anything is imported. With
-    ``DISK_CACHE_JOURNAL`` set the reads are appended to that file at exit."""
+    """Record this process's reads from now on and append them to ``DISK_CACHE_JOURNAL`` at exit, where it is set
+    (idempotent); call it before anything is imported."""
     global installed
-    if installed:
+    if installed or not (journal := os.environ.get(JOURNAL)):
         return
     installed = True
     sys.addaudithook(_record)
-    if journal := os.environ.get(JOURNAL):
-        atexit.register(_flush, journal)
+    atexit.register(_flush, journal)
 
 
 @functools.cache
@@ -121,8 +121,8 @@ def _third_party() -> dict[str, str]:
 
 
 def record() -> dict:
-    """What this process has read: {"files": absolute paths (opened, imported, listed), "versions": {module:
-    version}}."""
+    """What this process has read: {"files": absolute paths (imported, in the entries it read, and opened or listed
+    where `install` recorded them), "versions": {module: version}}."""
     modules = {getattr(module, "__file__", None) for module in list(sys.modules.values())}
     return {"files": sorted(_files | {os.path.abspath(file) for file in modules if file}),
             "versions": {**_third_party(), **_versions}}
