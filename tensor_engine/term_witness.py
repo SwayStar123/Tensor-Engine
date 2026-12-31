@@ -358,10 +358,10 @@ def lines(graph, buffers=None) -> list[str]:
 
 
 def bindings(text: str) -> dict[str, dict[int, str]]:
-    """The core's verdict on each op's `vt` and `prog` against its witness (`term-bind`): ``ok`` or why not, by op; of
-    the last solve of ``text`` (solves joined by ``\\nsolve\\n``), which reads the first's witnesses
-    (`TermBind.sharing`)."""
-    out = {"vt": {}, "prog": {}}
+    """The core's verdict on each op's `vt` and `prog` against its witness (`term-bind`), and on each normalised row's
+    key visibility (`row`): ``ok`` or why not, by op; of the last solve of ``text`` (solves joined by
+    ``\\nsolve\\n``), which reads the first's witnesses (`TermBind.sharing`)."""
+    out = {"vt": {}, "prog": {}, "row": {}}
     for row in core.ask("term-bind\n" + text).split("\n"):
         if row:
             key, i, verdict = row.split(" ", 2)

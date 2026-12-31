@@ -128,21 +128,19 @@ def placed (p : Program) (features : List Nat) (k : Nat) (axes : List Nat) : Boo
     | _ => false
   axes.isEmpty || node.any fun (_, j) => axes.isPerm ((p.labels[j]?.getD []).filter features.contains)
 
-/-- A program with its normaliser's key visibility (`masked`, `empty`) and its labelling (feature labels, whole-axis
-    selections, then per input its label at each logical axis), as an op line's `prog` field carries it. -/
-def guarded : Parser ((Program × Bool × Bool) × Labelling) := do
+/-- A program with its labelling (feature labels, whole-axis selections, then per input its label at each logical
+    axis), as an op line's `prog` field carries it; its key visibility is the core's (`Cert.decideVisibles`). -/
+def guarded : Parser (Program × Labelling) := do
   let p ← program
-  let masked ← flag
-  let empty ← flag
   let features ← ids
   let whole ← ids
   let axes ← repeatP ids p.arity
   if !(← get).isEmpty then throw "trailing input"
   if !(axes.zipIdx.all fun (ax, k) => placed p features k ax) then throw "an input's axes not its feature labels"
   if !(whole.all fun j => (p.nodes[j]?).any fun n => n.op matches .sel _) then throw "a whole selection not a sel"
-  return ((p, masked, empty), ⟨features, whole, axes⟩)
+  return (p, ⟨features, whole, axes⟩)
 
-def opProgram (text : String) : Except String ((Program × Bool × Bool) × Labelling) :=
+def opProgram (text : String) : Except String (Program × Labelling) :=
   guarded.run' (Protocol.tokens text)
 
 def powers : Parser String := do

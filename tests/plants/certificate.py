@@ -731,6 +731,21 @@ def _budgeted(planted: bool) -> certificate.Report:
     return certificate.check([certificate.rebound(e, lines)], _trusting([e], ""))[0]
 
 
+@cache
+def _relu_emitted() -> certificate.Emitted:
+    """The relu mlp's certificate under Adam with its loss law declared (`_classes`)."""
+    from tests.derivation_grid import GRAPHS
+    return _classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))[1])[0]
+
+
+def _relu_routes(dropped: str = "") -> certificate.Report:
+    """`_relu_emitted`'s check with its bound line ``dropped`` (none: as emitted), every Python analysis read as sent."""
+    e = _relu_emitted()
+    lines = [line for line in e.text.split("\n") if line != dropped]
+    assert not dropped or len(lines) < len(e.text.split("\n"))
+    return certificate.check([certificate.rebound(e, lines)], certificate.TRUSTED)[0]
+
+
 def _positioned(edit: str = "") -> certificate.Report:
     """mlp's certificate, W_h1's op line ``edit``ed (`peff`: its graph's P_eff growing; `positions`: a wire P_eff off
     the core's fixed one; both false), with each trusted key the clean one's checks name read as sent."""
@@ -1235,9 +1250,15 @@ PLANTS = {
               _clean, raises=core.CoreError, silent=_clean_chain, core=True),
         Plant(lambda: _checked(_lines() + ["unclassified 0"], rebound=True), _clean, raises=core.CoreError,
               silent=_clean_chain, core=True),
-        # `CertData.withSizes`: a term label's size is its dim's, one per dim; a second size of a dim is refused
-        Plant(lambda: _checked(_lines() + ["dim hidden 1"], rebound=True), _clean, raises=core.CoreError,
-              silent=_clean_chain, core=True),
+        # `CertData.withSizes`: a term label's size is its dim's, one per dim (`Cert.withDim`): a second size of a dim,
+        # a size that is no monomial or would split `vd`, and a sent `vd` are refused; a `dim` line edited without its
+        # digest is refused as a bound line (`BOUND`)
+        *(Plant(lambda bad=bad: _checked(_lines() + [bad], rebound=True), _clean, raises=core.CoreError,
+                silent=_clean_chain, core=True) for bad in ("dim hidden 1", "dim spare width:1;1", "dim spare x")),
+        Plant(lambda: _checked([line + " vd=_" if line.startswith("op 0 ") else line for line in _lines()],
+                               rebound=True), _clean, raises=core.CoreError, silent=_clean_chain, core=True),
+        Plant(lambda: _checked([line.replace("dim hidden width:1", "dim hidden 1") for line in _lines()]), _clean,
+              raises=core.CoreError, silent=_clean_chain, core=True),
         # the core decides an op's parameter pairing (`Scalar.paramSums`) and its injective moves (`Selection.once`)
         # off its bound term: a sent value is refused
         *(Plant(lambda field=field: _checked([line + field if " out=W_in " in line else line for line in _lines()],
@@ -1272,6 +1293,10 @@ PLANTS = {
               silent=lambda rs: all(v.startswith("uncertified") for v in rs[0].verdicts.values()), core=True),
     ),
     "tensor_engine.certificate:_report": (
+        # a label on a dim no `dim` line sizes has no role: the gradient route reads none of the relu chain's ops
+        Plant(lambda: _relu_routes("dim hidden width:1"), _relu_routes,
+              fired=lambda r: r.limit["gradient"] == ((), None, "no width label"),
+              silent=lambda r: bool(r.limit["gradient"][0]), core=True),
         Plant(_control, _strict_clean, fired=lambda r: CONTROL in r.rejected.values() and
               _uncertified(CLEAN, CONTROL)(r), silent=_certified(CLEAN), core=True),
         # the trust boundary: a later lex step never certifies past an uncertified earlier one (`verdict_prefix`); the

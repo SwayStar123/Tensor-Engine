@@ -687,20 +687,20 @@ open private normalized changeV from TensorEngine.Proofs.Core.AdamSupportExample
 private def gainData : String :=
   "grp=w:1 pin=1 pout=w:1 insizes=w:1 outsize=w:1 group=1 over=w:1 prog=" ++
   Protocol.pctEncode ("1 3 9 in 0 _ 0 0 0 co sq 1 0 red mean 1 2 1 0 1 1 1 1 eps 0 co add 2 2 3 co rsqrt 1 4 " ++
-    "co mul 2 0 5 param 1 1 0 co mul 2 6 7 3 0 1 2 3 0 1 2 2 0 1 0 2 0 1 2 0 1 3 0 1 2 1 2 3 0 1 2 0 0 1 2 0 1 2")
+    "co mul 2 0 5 param 1 1 0 co mul 2 6 7 3 0 1 2 3 0 1 2 2 0 1 0 2 0 1 2 0 1 3 0 1 2 1 2 3 0 1 2 1 2 0 1 2")
 
 private def binary (fn : String) :=
   "insizes=w:1;w:1 prog=" ++ Protocol.pctEncode ("2 3 3 in 0 _ 0 0 0 in 1 _ 0 0 0 co " ++ fn ++
-    " 2 0 1 3 0 1 2 3 0 1 2 3 0 1 2 0 0 1 2 0 1 2 1 2")
+    " 2 0 1 3 0 1 2 3 0 1 2 3 0 1 2 1 2 0 1 2 1 2")
 
 private def dense : String :=
   " group=1 positions=1 prog=" ++ Protocol.pctEncode ("1 4 5 in 0 _ 0 0 0 param 1 0 0 ein 2 0 1 leaf 0 0 0 0 1 0 co " ++
-    "mul 2 2 3 3 0 1 2 2 3 2 3 0 1 3 0 3 0 1 3 0 0 2 2 3 0 1 2")
+    "mul 2 2 3 3 0 1 2 2 3 2 3 0 1 3 0 3 0 1 3 2 2 3 0 1 2")
 
 private def extra : List String := [
   "insizes=1 pin=1 pout=w:1 outsize=w:1 fanRows=1;1~w:1 fanCols=1;2~1" ++ dense, gainData,
   "insizes=w:1 pin=w:1 pout=w:1 outsize=w:1 fanRows=1;2~w:1 fanCols=1;1~w:1" ++ dense,
-  "insizes=w:1 prog=" ++ Protocol.pctEncode "1 3 2 in 0 _ 0 0 0 co silu 1 0 3 0 1 2 3 0 1 2 0 0 1 2 0 1 2",
+  "insizes=w:1 prog=" ++ Protocol.pctEncode "1 3 2 in 0 _ 0 0 0 co silu 1 0 3 0 1 2 3 0 1 2 1 2 0 1 2",
   "insizes=w:1 pin=w:1 pout=w:1 outsize=w:1 fanRows=1;2~w:1 fanCols=1;1~w:1" ++ dense,
   binary "mul" ++ " joint_law=1",
   "insizes=w:1 pin=w:1 pout=w:1 fanRows=1;1~w:1 fanCols=1;2~w:1" ++ dense,
