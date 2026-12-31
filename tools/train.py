@@ -3,8 +3,9 @@ tips, checks master's copy of this file out under ~/train/N/runner (``TRAIN_HOME
 systemd unit (`--foreground`: in this shell) running `run N` through the phases, state in ~/train/N/state.json:
 
 - build: squash each branch alone onto master in its own tree (skipped: no review success at its head,
-  `tools/verdict.py`; a conflict; nothing added), then all in order into the train tree. Every phase's core build runs
-  once per digest of what it reads (`core_key`, kept under ~/train/N/cores), distinct ones in parallel.
+  `tools/verdict.py`; a conflict; nothing added), then all in order into the train tree. Trees of one digest of what the
+  core build reads (`core_key`) share one build (~/train/N/cores), in every phase; preflight builds distinct ones in
+  parallel.
 - preflight: the `generated` checks on each branch alone and on master, in parallel; a branch failing one master
   passes is skipped. On the train: rerun the generators of the failed checks (`tools/regen.py --stale`; never a
   golden), commit what they wrote; refuse if one still fails.
