@@ -554,9 +554,6 @@ def test_sharpness_deviation_is_empty_where_its_correction_is_fixed_and_reads_an
     frozen.freeze("W_logits")
     assert [d.quantity for d in sharpness_deviation(frozen, ADAM, "p", "width", ratios=(1, 2, 4), **SETTINGS)] == [
         "forward"]
-    with pytest.raises(DerivationError, match="rounds the counts of"):     # 2 members at 1.25: still 2
-        sharpness_deviation(fed_router(True, {"experts": 1}), ADAM, "p", "experts",
-                            base={"members": 2, "vocab": 16}, **{**settings, "ratios": (1, 1.25, 2)})
     zero = Graph()      # zero logits never reach it: the derivation refuses a softmax of a zero-init map's entries
     m = zero.dim("members", experts=1)
     logits = zero.linear(zero.input("x", zero.dim("source"), encoding="dense"), m, "W", zero_init=True)

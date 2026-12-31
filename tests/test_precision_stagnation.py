@@ -254,6 +254,11 @@ def test_crossings_at_supplied_base_only(law):
     assert STEP_SCALE in trained.assumes and set(scheduled) <= set(trained.assumes)
 
 
+def test_an_unknown_schedule_arc_is_refused():
+    with pytest.raises(ValueError, match="inverse sqrt"):
+        SchedulePiece(0, 1, 1, 0, "inverse sqrt")
+
+
 def test_nonpositive_base_is_rejected():
     with pytest.raises(ValueError):
         stagnation(derive(mlp()), ADAM, BF16, StepLaw.CONSTANT, 0.5, {"W_h1": (0.125, 0.0)}, {"width": 64})
