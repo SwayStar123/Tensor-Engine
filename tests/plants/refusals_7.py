@@ -194,7 +194,7 @@ def _stepped(fail_at: int):
 def _routed_measure():
     """`measure` of a MoE block whose routed expert's rules read its count (auto-rank Muon): no one step shows it."""
     from tensor_engine.primitives.route import moe_block
-    g = moe_block()
+    g = moe_block(router="softmax", shared_act=None, normalize=False)     # the cheapest block with a routed expert
     base = {name: dim.base_size or 16 for name, dim in g.dims.items()}
     d = derive_for(V.at_measurement(g, base, {}, batch=2, seq=8), AUTO_MUON)
     return V.measure(d.graph, AUTO_MUON, "width", (1, 2), base, {}, batch=2, seq=8, seeds=1, derivation=d)

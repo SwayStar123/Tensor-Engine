@@ -300,12 +300,13 @@ def _tokens(positions=6):
 MHC_BASE = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
 
 
-@pytest.mark.parametrize("optimizer, lr", [(SGD, 0.1), (ADAM, 0.02)], ids=["sgd", "adam"])
-def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero(optimizer, lr):
+def test_the_first_read_gate_of_copies_has_exactly_no_gradient_at_eps_zero():
     """mHC's first block reads n copies of the embedding, read = (sum A) x, into a norm with eps = 0: the read weights
     A, and the gates that make them, get exactly no gradient and no update at the first step, read from the closed-form
     radial moment (never sampled: no null test on A's sums), while the normaliser's input carries three orders whose
-    coefficients are not proportional (the leading-order derivative alone would leave a lower-order residue there)."""
+    coefficients are not proportional (the leading-order derivative alone would leave a lower-order residue there).
+    Under Adam, whose step would raise any residue to order 1."""
+    optimizer, lr = ADAM, 0.02
     graph = _mhc(0.0)
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
     tokens, targets = _tokens()
