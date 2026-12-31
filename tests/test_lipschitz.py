@@ -29,10 +29,9 @@ from tensor_engine.validate import draw_inputs
 from tests.cached import cache
 from tests.defn_corpus import coordinatewise
 
-from .lipschitz_harness import HEADS, SEQ, OpCheck, _adam_setup, _logits, build
+from .lipschitz_harness import HEADS, SEQ, TOL, OpCheck, _adam_setup, _logits, build, check_bounds
 from .patching import patch_claim
 
-TOL = 1 + 1e-9
 
 
 # ----- the bound algebra ------------------------------------------------------------------------------------------
@@ -636,33 +635,52 @@ def survey(name: str) -> list:
 # ----- which ops have no finite rule ---------------------------------------------------------------------------------------
 
 # the ops whose own rule is unbounded at their executed operands, by corpus model: the reasons they give
-SCAN_UNBOUNDED = ("no bound derived: its constant is a power of its axis's fixed extent (K for a sum, a power of the "
-                  "factors' bound for a product), which the certificate's context does not carry")
+TIES = "no finite bound: its top-k selection jumps where its scores tie"
+SLOT_SUM = "no bound derived: a sum over its p label: its constant is the label's count, which the certificate's " \
+    "context does not carry"
 UNBOUNDED = {
-    "conformance:route": {"route routed: no finite bound: the top-k selection jumps where the biased scores tie"},
-    "conformance:feature_softmax": {"route routed: no finite bound: the top-k selection jumps where the biased scores "
-                                    "tie"},
-    "conformance:keymask": {f"keymask {name}: no finite bound: the top-k selection jumps where the selector's scores tie"
-                            for name in ("far", "grouped")},
-    "position_reductions": {"position_reduce total: no bound derived: a sum's constant is its reduced position count, "
-                            "which the certificate's context does not carry"},
-    "conformance:scan": {f"scan {name}: {SCAN_UNBOUNDED}"
-                         for name in ("cumsum_positions", "cumprod_positions", "cumsum_state")},
+    "conformance:route": {f"route routed: {TIES}"},
+    "conformance:feature_softmax": {f"route routed: {TIES}"},
+    "conformance:keymask": {f"keymask {name}: {TIES}" for name in ("far", "grouped")},
+    "position_reductions": {f"position_reduce total: {SLOT_SUM}"},
+    "conformance:scan": {f"scan cumsum_positions: {SLOT_SUM}",
+                         "scan cumprod_positions: no bound derived: no Lipschitz rule for a prod reduction"},
     "conformance:step": {"step gate: no finite bound: the step leaf positive jumps at its breakpoints",
                          "step rounded: no finite bound: the step leaf round jumps at its breakpoints"},
-    "moe_normalized_every_member": {"route routed: no finite bound: s / sum(s) is unbounded where the scores sum to 0"},
+    "moe_normalized_every_member": {"route routed: no bound derived: its denominator has no floor"},
     "traced_batch_norm": {"norm bn.weight: no bound derived: its statistic sums over batch or position entries, coupling "
                           "the slots, whose count is not in the shape"},
     "traced_grouped_convolution": {
         "bias conv.bias: no bound derived: its term places features off the executed axes certify measures",
-        "grouped conv.weight: no bound derived: a grouped convolution's output holds its (group, out) dims in one "
-        "channel axis, which no layout places"},
+        "grouped conv.weight: no bound derived: its term places features off the executed axes certify measures"},
 }
 
 
 def test_exactly_these_rules_are_unbounded():
     found = {name: {reason for _, reasons in survey(name) for reason in reasons} for name in CASES}
     assert {name: reasons for name, reasons in found.items() if reasons} == UNBOUNDED
+
+
+# Primitive Lipschitz bounds hold at random points and at the worst points a gradient ascent on the ratio finds
+# (`lipschitz_harness.check_bounds`), skipping only ops whose own rule is unbounded: every op of an mlp, attention, a
+# non-trailing layout and nGPT's renormalised residual (dense, lookup, convolution and sphere matrices); the
+# activations, normalisers (every norm kind, grouped, clamped), fixed maps and tables, draws and parameters entrywise
+# and cropped of the others; and one model's ops of each other kind whose term has a node rule (contractions,
+# reductions, moves, softmax rows, fixed masks, an all-selecting top-k)
+@pytest.mark.parametrize("name, kinds", [
+    ("mlp", None), ("dropout_attention", None), ("traced_cnn", None), ("ngpt_stack", None),
+    ("acts", {"act", "add"}), ("norms", {"norm", "add"}), ("fixed_maps", {"scale", "offset", "gain", "lerp"}),
+    ("coordinatewise", {"gain", "bias", "lerp", "dropout"}),
+    ("conformance:keymask", {"concat", "keymask"}), ("conformance:hyper_residual", {"expand", "hyper_residual"}),
+    ("conformance:mix", {"mix"}), ("conformance:feature_softmax", {"feature_softmax", "grouped"}),
+    ("moe_every_member", {"route"}), ("conformance:depth_push", {"depth_push", "depth_stack"}),
+    ("conformance:scan", {"scan"}), ("conformance:shortconv", {"shortconv"}),
+    ("conformance:sink_softmax", {"sink_softmax"}), ("conformance:spatial_transform", {"spatial_transform"}),
+    ("conformance:unfold", {"unfold"})])     # feature_reduce: the clean case of `check_bounds`' plant
+def test_primitive_bounds_hold(name, kinds):
+    failures = check_bounds(made(name), [op for op, reasons in survey(name)
+                                         if not reasons and (kinds is None or op.kind in kinds)])
+    assert not failures, "\n".join(failures)
 
 
 def test_certify_composes_by_the_claim(monkeypatch):
@@ -715,21 +733,21 @@ def test_projected_norms_read_the_max_norm_of_a_traced_nn_embedding_through_its_
 
 
 def test_rules_reading_trailing_features_refuse_another_layout():
-    """An op whose rule reads features on the trailing axes gets no bound when its input's layout puts them elsewhere
-    (here channel-first), with the reason; an entrywise op keeps its bound."""
+    """An op whose hand rule reads features on the trailing axes gets no bound when its input's layout puts them
+    elsewhere (here channel-first), with the reason; a term-derived rule (a linear map, entrywise) keeps its bound."""
     from tensor_engine import Graph
     graph = Graph()
     channels, out = graph.dim("c", width=1), graph.dim("out")
     x = graph.input("x", channels, encoding="dense")
     x.layout = ("batch", channels, 4)
-    ops = [graph.rope(x, "rot", over=channels), graph.linear(x, out, "W")]
-    for t in (*ops, graph.act(x, "tanh", name="y")):
+    rot = graph.rope(x, "rot", over=channels)
+    derived = (graph.linear(x, out, "W"), graph.act(x, "tanh", name="y"))
+    for t in (rot, *derived):
         graph.loss(t, CROSS_ENTROPY)
     tensors = L.certify(build(graph, {"c": 4}), SEQ).tensors
-    for t in ops:
-        assert not tensors[t.name].size.bounded
-        assert any("trailing" in r or "feature axes" in r for r in tensors[t.name].size.reasons), t.name
-    assert tensors["y"].size.bounded
+    assert not tensors["rot"].size.bounded
+    assert any("trailing" in r for r in tensors["rot"].size.reasons)
+    assert all(tensors[t.name].size.bounded for t in derived)
 
 
 def test_a_normaliser_without_eps_is_bounded_only_under_its_premise():
@@ -1170,22 +1188,6 @@ def test_the_blocks_product_by_its_constant_part():
     assert "contract" in product(49.0 * L.least(1 / 49, L.const(5.0, Mono.of(width=1))) + per_block).why
     assert product(0.25 + L.const(0.25, Mono.of(width=1)) + L.const(0.5, Mono.of(width=2)) + per_block) == G.power(0)
     assert product(1 + L.symbol("v"), WIDTH) == G.power(4)
-
-
-def test_a_regroup_counts_its_touched_slots_with_their_growth():
-    """A physical reshape's touched-slot count is Theta(1) where its output slots grow no faster than its input's,
-    Theta(n_out / n_in) where they grow faster, and of no derived growth where neither holds."""
-    from tensor_engine.primitives.reshape import _touched
-    g = Graph()
-    a = g.dim("a", width=1)
-    x = g.input("x", a, encoding="dense")
-    y = g.reshape(x, x.dims, "regroup")              # the slot sizes compared are given below
-    y.producer.attrs.update(physical_shape=("batch", a), source_batch_axis=0)
-    n, m, k = Mono.of(width=1), Mono.of(width=2), Mono.of(depth=1)
-    assert _touched(y.producer, L.const(4, n), L.const(4, n)) is L.UNIT_BOUND                # equal slots: one each
-    assert _touched(y.producer, L.const(8, m), L.const(4, n)).scale == Mono()
-    assert _touched(y.producer, L.const(4, n), L.const(8, m)).scale == n
-    assert isinstance(_touched(y.producer, L.const(4, n), L.const(8, k)).scale, str)
 
 
 def _growth_exponents(certificate, d, ray, typical):

@@ -176,3 +176,18 @@ class OpCheck:
             (-r).backward()
             opt.step()
         return worst
+
+
+TOL = 1 + 1e-9
+
+
+def check_bounds(m, ops) -> list[str]:
+    """The ops of ``ops`` (of corpus model ``m``, `test_lipschitz.Made`) whose bound fails between their executed
+    inputs and perturbed ones (inputs and weight), at random points or at the worst points a gradient ascent on the
+    ratio finds, or whose magnitude bounds fail at either; [] where every bound holds."""
+    failures = []
+    for op in ops:
+        change, magnitude = OpCheck(m.model, op, m.values, m.certificate, m.seq).worst(trials=6, steps=25)
+        if change > TOL or magnitude > TOL:
+            failures.append(f"{op.kind} {op.output.name}: change ratio {change:.6g}, magnitude ratio {magnitude:.6g}")
+    return failures

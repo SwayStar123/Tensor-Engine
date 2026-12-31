@@ -77,12 +77,10 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.update_norms import UnitRMS
 from tests import slope_checks
 from tests.derivation_grid import GRAPHS as DERIVATION_GRAPHS
-from tests.lipschitz_harness import OpCheck
 from tests.references import KIMI_K2_MLA_QK_CLIP
 from tests.step_constants_cases import hashed_seeds, predict, sampling_sds
 from tests.test_exchange import points
 from tests.test_lineage import _coherent, _correlated, _mla
-from tests.test_lipschitz import TOL as LIPSCHITZ_TOL, made, survey
 from tests.test_recurrence import _ids_graph, _kda_graph
 from tests.test_routing import INIT as GRANULARITY_INIT, LEVEL as GRANULARITY_LEVEL, _row
 from tests.test_routing import _measured as _granularity_measured
@@ -2603,31 +2601,6 @@ def test_a_growing_memory_over_a_fixed_vocabularys_ids_reads_coherent_as_execute
     base = {"vocab": 4, "d": 16, "heads": 1, "dk": 8, "dv": 8, "hv": 8, "out": 3}
     check = _read_conformance(_ids_graph(own_values), "seq", base, "o", seq=16, positions=Mono.of(seq=1))
     assert validate.off([check], READ_SIZES) == []
-
-
-# Primitive Lipschitz bounds (`lipschitz`, `Primitive.bound`) hold at random points and at the worst points a gradient
-# ascent on the ratio finds, on a model of `test_lipschitz`'s corpus.
-def _broken(m, name: str) -> list[str]:
-    """The ops whose bound fails between their executed inputs and perturbed ones (inputs and weight), at random points
-    or at the worst points a gradient ascent on the ratio finds, or whose magnitude bounds fail at either; an op is
-    skipped only where its own rule is unbounded."""
-    failures = []
-    for op, reasons in survey(name):
-        if reasons:
-            continue
-        change, magnitude = OpCheck(m.model, op, m.values, m.certificate, m.seq).worst(trials=6, steps=25)
-        if change > LIPSCHITZ_TOL or magnitude > LIPSCHITZ_TOL:
-            failures.append(f"{op.kind} {op.output.name}: change ratio {change:.6g}, magnitude ratio {magnitude:.6g}")
-    return failures
-
-
-# the term-derived rules (`defn.lipschitz`): activations, fixed tables, parameters entrywise and cropped, draws, a
-# non-trailing layout, normalisers (every norm kind, grouped, clamped; nGPT's renormalised residual)
-@pytest.mark.parametrize("name", ["mlp", "acts", "fixed_maps", "coordinatewise", "dropout_attention", "traced_cnn",
-                                  "norms", "ngpt_stack"])
-def test_primitive_bounds_hold(name):
-    failures = _broken(made(name), name)
-    assert not failures, "\n".join(failures)
 
 
 # Granularity (fine-grained experts: N and k grow, each expert's hidden width shrinks) along the routed down projection

@@ -20,7 +20,7 @@ import tensor_engine
 from tensor_engine import core, lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
 from tensor_engine.assumptions import Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
-from tensor_engine.defn import lipschitz as lipschitz_term
+from tensor_engine.defn import lipschitz as lipschitz_term, term
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (DerivationError, EngineBug, FirstStepRefused, FrontendError, LimitRefusal,
                                   ScaleTooComplex, UnsupportedMeasurementError)
@@ -48,7 +48,7 @@ from tensor_engine.torch_ops import delta_rule, sinkhorn      # bare name: fx au
 from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Layout, Node, Tape
 from tensor_engine.unit_ball import UnitBall
-from tests.lipschitz_harness import SEQ, build
+from tests.lipschitz_harness import SEQ, build, check_bounds
 from tests.frontend_cases_heads import Scores
 from tests.plants import Plant, calls, guards, raiser
 from tests.test_compression import _window_graph
@@ -185,7 +185,34 @@ def _bias_bound(norm: str):
     return lipschitz_term._Walk(walk.op, walk.xs, walk.weight, walk.ctx, norm).bound(out)
 
 
+def _sum_bounds(gain: float | None = None) -> list[str]:
+    """`check_bounds` on conformance:feature_reduce's sum, its node rule's constants (`_Walk.reduce`) times ``gain``."""
+    from tests.test_lipschitz import made
+    m = made("conformance:feature_reduce")
+    ops = [op for op in m.model.graph.ops if op.kind == "feature_reduce"]
+    if gain is None:
+        return check_bounds(m, ops)
+    real = lipschitz_term._Walk.reduce
+
+    def scaled(walk, t):
+        return walk.scale(real(walk, t), dict.fromkeys(L.NORMS, L.const(gain)), L.const(gain))
+    with mock.patch.object(lipschitz_term._Walk, "reduce", scaled):
+        return check_bounds(m, ops)
+
+
+def _count(label):
+    """The entries of ``label`` at b_h1's walk's shape (no key counts)."""
+    walk = _bias_walk()[0]
+    fresh = lipschitz_term._Walk(walk.op, walk.xs, walk.weight, walk.ctx, "rms")
+    fresh.keys = {}
+    return fresh.count((label,))
+
+
 LIPSCHITZ = {
+    "tensor_engine.defn.lipschitz:_Walk.count": guards(_count, (term.Label("taps", term.FEATURE, extent=3),),
+                                                       [(term.Label("p", term.POSITION),)], lipschitz_term._Unsized),
+    "tests.lipschitz_harness:check_bounds": Plant(lambda: _sum_bounds(0.5), _sum_bounds, fired=bool,
+                                                  silent=lambda failures: not failures),
     "tensor_engine.defn.lipschitz:_Walk.bound": guards(_bias_bound, ("rms",), [("max",)], lipschitz_term._NoNorm),
     "tensor_engine.lipschitz:Bound.__pow__": guards(lambda b: b ** 2, (L.const(2.0),), [(L.symbol("s") + 1,)]),
     "tensor_engine.lipschitz:const": guards(L.const, (1.0,), [(-1.0,)]),
