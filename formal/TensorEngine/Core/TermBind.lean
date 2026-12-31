@@ -227,6 +227,14 @@ def renameSize (f : Nat → Option Nat) : Size → Option Size
   | .div a b => return .div (← renameSize f a) (← renameSize f b)
   | s => some s
 
+def renameIx (f : Nat → Option Nat) : Ix → Option Ix
+  | .coord l => (f l).map .coord
+  | .size l => (f l).map .size
+  | .table data i => (renameIx f i).map (.table data)
+  | .floor32 e q => (renameIx f e).map (.floor32 · q)
+  | .bin op a b => return .bin op (← renameIx f a) (← renameIx f b)
+  | e => some e
+
 /-- A move's action with its labels renamed by `f` (none: one it cannot rename). -/
 def renameAction (f : Nat → Option Nat) : Action → Option Action
   | .copy => some .copy
@@ -255,8 +263,9 @@ def labelMap (p : Scalar.Program) (t : Valued) (pm : List (Option Nat)) : Option
 
 /-- A scalar program as a valued term over `count` labels: each covered instruction the `Term` node it computes
     (`ScalarTerm.Op`), its root its last node; a data-free move the `vt` move node it shares (`pm`), checked to be
-    of the instruction's class (`standsFor`) on the operand it shares, its labels renamed to the program's; a mask
-    a leaf the core supplies at −∞ (`Point.hidden`); the instruction it does not cover otherwise. -/
+    of the instruction's class (`standsFor`) on the operand it shares, its labels renamed to the program's; a leaf
+    the shared `vt` predicate or constant where it is one, else its witnessed values; a mask a leaf the core
+    supplies at −∞ (`Point.hidden`); the instruction it does not cover otherwise. -/
 def ofProgram (p : Scalar.Program) (count : Nat) (t : Valued) (pm : List (Option Nat)) : Except String Valued := do
   let label : Label := { sort := .feature, base := 0, scale := 0, extent := .lit 0 }
   let some shared := labelMap p t pm | throw "its program's labels are not its term's"
@@ -269,7 +278,15 @@ def ofProgram (p : Scalar.Program) (count : Nat) (t : Valued) (pm : List (Option
     | .param .. => pure (.leaf ls, .param)
     | .const q => pure (.leaf ls, .lit q)
     | .epsilon => pure (.leaf ls, .lit (1 / 2 ^ 52))     -- float64's: the witness runs in float64
-    | .leaf .. | .mask => pure (.leaf ls, .buffer)
+    | .mask => pure (.leaf ls, .buffer)
+    -- a table or predicate leaf: the `vt` node it shares where that computes it, else the leaf's witnessed values
+    | .leaf .. => match (pm.getD i none).map fun m => (t.nd m, t.val m) with
+      | some (.pred vs _, .pred e) => match vs.mapM toProgram, renameIx toProgram e with
+        | some vs, some e =>
+          if vs == ls then pure (.pred ls .other, .pred e) else throw "not evaluable: a leaf not its term's"
+        | _, _ => throw "not evaluable: a leaf not its term's"
+      | some (.leaf _, .lit q) => pure (.leaf ls, .lit q)
+      | _ => pure (.leaf ls, .buffer)
     | .draw => pure (.draw ls, .none)
     | .co fn => pure (.co ls fn nd.args, .none)
     | .sharedMul => pure (.co ls "mul" nd.args, .none)
