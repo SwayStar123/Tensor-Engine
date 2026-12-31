@@ -260,7 +260,8 @@ def summed_forward(summed: dict) -> Expr:
     return Let("kept", Term(claim("RESIDUAL_FORWARD", **summed), 0, 2),
                Do(Require(If(Flag("depth_tied"), Sub(Sum(factor, SumGains(depth, "aligned"), branch), stream),
                              claim("RESIDUAL_DEPTH_BOUND", **summed)),
-                          "branches of {name} summed over depth stay within the stream's scale at init"),
+                          "branches of {name} summed over depth stay within the stream's scale at init",
+                          value_only=True),
                   Ref("kept")))
 
 

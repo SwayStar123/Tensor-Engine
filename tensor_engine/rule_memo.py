@@ -205,8 +205,8 @@ class _View:
         if _steps() != start:    # its replay runs the check: Logs.steps would charge this search twice
             self.complete = False
 
-    def require_le(self, expr, bound, why: str) -> None:
-        self._effect("require_le", expr, bound, why)
+    def require_le(self, expr, bound, why: str, value_only: bool = False) -> None:
+        self._effect("require_le", expr, bound, why, value_only)
 
     def issue(self, message: str) -> None:
         self._effect("issue", message)

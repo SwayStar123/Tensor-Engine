@@ -494,7 +494,7 @@ class _DepthReading:
     def factor(self, op):
         return self.fixed
 
-    def require_le(self, expr, bound, why):
+    def require_le(self, expr, bound, why, value_only=False):
         self.required.append(expr)
 
 

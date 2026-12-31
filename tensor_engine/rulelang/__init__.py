@@ -216,6 +216,9 @@ class Require(Expr):
     e: Expr
     why: str
     bound: Expr = Unit()        # one term
+    # a premise of the forward value alone, which no change or cotangent reading rests on: not re-imposed at a
+    # consumer's operands (`solve._EvalContext.domain`)
+    value_only: bool = False
 
 
 BOUNDED_CHANGE = "input change of {kind} {name} must be O(1)"      # a `Require` of an op's input change

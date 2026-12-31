@@ -346,13 +346,15 @@ def _eval_Ref(node, env) -> list:
 
 @_effect
 def _eval_Require(node, env) -> list:
+    if node.value_only and getattr(env.ctx, "in_domain", False):
+        return []
     with requiring():
         terms = evaluate(node.e, env)
     if terms:
         why = node.why.format(kind=env.op.kind, name=env.op.output.name)
         bound = _one(evaluate(node.bound, env), "requirement bound")
         for t in terms:
-            env.ctx.require_le(t, bound, why)
+            env.ctx.require_le(t, bound, why, *((True,) if node.value_only else ()))
     return []
 
 
