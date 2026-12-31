@@ -743,9 +743,10 @@ def _termless(forged: bool, spelled: str = "") -> certificate.Report:
 
 
 def _ignoring(planted: bool) -> certificate.Report:
-    """mlp's certificate with the loss ignoring b_h1's output where ``planted`` (`ign=1`, false), each trusted key the
-    clean one's checks name and `trusted ign` read as sent: attainment reads no gradient through b_h1."""
-    e = _emitted()
+    """mlp's Adam certificate with the loss ignoring b_h1's output where ``planted`` (`ign=1`, false), each trusted key the
+    clean one's checks name and `trusted ign` read as sent: attainment reads no gradient through b_h1, so W_in's
+    update is not shown attained."""
+    e = _stepped(ADAM)
     lines = [line.replace(" ign=0 ", " ign=1 ") if planted and " out=b_h1 " in line else line
              for line in e.text.split("\n")]
     assert not planted or lines != e.text.split("\n")
