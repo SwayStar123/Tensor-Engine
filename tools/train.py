@@ -17,9 +17,9 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
 - verify: the pre-merge selection (`tools/premerge.py`: the units the train's change can reach, else the whole
   suite), checkpointed (`tests/verdicts.py`). Excepted: master's `tests/known_reds.txt`, its baseline
   and what this train saw fail on master. Each other failure reruns, its node alone, on the train (passing there and
-  in its unit: flaky), each branch alone and master (failing alone: again with its unit; Lean items one at a time
-  across the trees): master failing it excepts it (reported, never blamed); a branch reproducing it is dropped;
-  else bisection over prefixes drops the branch ending the shortest failing one. A drop starts a new round.
+  in its unit: flaky), then on master, then on each branch alone (failing alone: again with its unit; Lean items one
+  at a time across the trees): master failing it excepts it (reported, never blamed); a branch reproducing it is
+  dropped; else bisection over prefixes drops the branch ending the shortest failing one. A drop starts a new round.
 - land: re-squash onto a moved master (`follow`); write the tables, drop the known reds that passed, check the tests
   reading the tables on that commit (master's failures excepted); push one commit per branch plus the runner's.
 - postmerge: the whole suite on the pushed master, once: a normal run, its tables (the suite budget ratcheted down
@@ -91,6 +91,7 @@ MOVES = 3       # re-squashes onto a moved master before the train gives up
 TEST_FILE = re.compile(r"tests/test_\w+\.py")
 BUDGET_GATE = "tests/test_file_times.py::test_the_tables_stay_within_the_suite_budget"
 BEHAVIOUR = "tests/test_behaviour_dump.py"      # the derivation golden's check, rerun after any re-squash that overlaps
+THREADS = ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS")     # torch's and numpy's intra-op threads
 # what the systemd unit's environment keeps from the start shell (~/train/N/env): never a secret
 ENV = re.compile(r"PATH|HOME|LANG|LC_\w+|VIRTUAL_ENV|ELAN_HOME|TRAIN_HOME")
 
@@ -437,20 +438,23 @@ class Train:
     def parallel(self, runs: dict[str, tuple[Path, list[str] | None]], tag: str,
                  cohorts: list[tuple[int, list[str]]] | None = None, *,
                  private_cache: bool = False) -> dict[str, dict | None]:
-        """Run node ids (None: the generated checks) in whole (width, labels) cohorts, default one equal split.
-        No reservation: a deferred wide cohort waits while narrower ones backfill. Multi-session runs split
-        memory by width and set TE_BOX_WORKERS. Logs: logs/<tag>-<label>.{log,jsonl}. Return each session's
-        summary or None if unfinished."""
+        """Run node ids (None: the generated checks) in (width, labels) cohorts, default each run alone at an equal
+        width: at most `workers` pytest workers at once, the rest queued. A cohort starts whole, unless wider than
+        that (its sessions then queue singly). No reservation: a deferred wide cohort waits while narrower ones
+        backfill. Every session's intra-op threads are capped at cores // `workers`; multi-session runs split memory
+        by width and set TE_BOX_WORKERS. Logs: logs/<tag>-<label>.{log,jsonl}. Return each session's summary or None
+        if unfinished."""
         slots = self.state["workers"]
         if cohorts is None:
-            cohorts = [(max(1, slots // len(runs)), list(runs))]
-            slots = max(slots, len(runs))
+            cohorts = [(max(1, slots // len(runs)), [label]) for label in runs]
+        cohorts = [(width, group) for width, labels in cohorts
+                   for group in ([labels] if width * len(labels) <= slots else [[label] for label in labels])]
         widths = {label: width for width, labels in cohorts for label in labels}
-        memory, env = None, {}
+        # in the session's environment: the conftest caps xdist workers only, after pytest's plugins are imported
+        memory, env = None, dict.fromkeys(THREADS, str(max(1, child_process.cores() // slots)))
         if len(runs) > 1:
-            workers = max(slots, max(width * len(labels) for width, labels in cohorts))
             memory = self.budget() / min(sum(widths.values()), slots)
-            env = {"TE_LEAN_LOCK": str(HOME / "lean.lock"), "TE_BOX_WORKERS": str(workers)}
+            env |= {"TE_LEAN_LOCK": str(HOME / "lean.lock"), "TE_BOX_WORKERS": str(slots)}
         jobs, results = {}, {}
         for label, (tree, nodes) in runs.items():
             verdicts, log = self.logs / f"{tag}-{label}.jsonl", self.logs / f"{tag}-{label}.log"
@@ -629,9 +633,10 @@ class Train:
             self.rebuild()
 
     def judge(self, summary: dict, nodes: list[str]) -> dict:
-        """Rerun ``nodes`` (failures not excepted) on the train tree, then at once on each branch alone on master and on
+        """Rerun ``nodes`` (failures not excepted) on the train tree, then on master, then on each branch alone on
         master: the flaky ones (a pass on the train), the red ones (a baseline's), the branches to drop. A node master
-        fails is never blamed on a branch (`on_master`).
+        fails is never blamed on a branch (`on_master`). Branches rerun `workers` at a time, each wave only the nodes no
+        earlier one reproduced (a branch not rerun on a node it also breaks fails the next round).
 
         A rerun selects the failing node ids only (a fixture or collection error is one: a bare file id selects its
         file). Alone, a node may miss what its unit sets up or leaves behind, so: one passing alone on the train reruns
@@ -687,16 +692,20 @@ class Train:
             return judged
         if not rest:
             return judged
-        alone = {branch: Path(self.state["alone"][branch][0]) for branch, _ in self.state["train"]}
-        trees = {tree.name: tree for tree in alone.values()} | {"master": self.master_tree()}
-        found = failing(trees, rest, tag)
-        masters = found["master"][0]
+        masters = failing({"master": self.master_tree()}, rest, tag)["master"][0]
         self.on_master(masters, sorted(with_units(masters)), tag)
         rest -= masters
-        for branch, tree in alone.items():
-            mine, log = found[tree.name]
-            if mine := rest & mine:
-                judged["drop"][branch] = f"fails alone on master: {', '.join(sorted(mine))} (see {log})"
+        alone = [(branch, Path(self.state["alone"][branch][0])) for branch, _ in self.state["train"]]
+        unattributed, slots = set(rest), self.state["workers"]
+        while unattributed and alone:
+            wave, alone = alone[:slots], alone[slots:]
+            found, reproduced = failing({tree.name: tree for _, tree in wave}, unattributed, tag), set()
+            for branch, tree in wave:
+                mine, log = found[tree.name]
+                if mine := unattributed & mine:
+                    reproduced |= mine
+                    judged["drop"][branch] = f"fails alone on master: {', '.join(sorted(mine))} (see {log})"
+            unattributed -= reproduced
         if rest and not judged["drop"]:     # (with a drop, the next round shows what remains)
             log = self.logs / f"{tag}{'-unit' if rest & ordered else ''}-train.log"
             branch, log = self.bisect(sorted(rest), failing, log)

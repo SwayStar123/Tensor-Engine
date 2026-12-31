@@ -3192,6 +3192,7 @@
   "tests/test_train.py::test_a_train_with_every_branch_red_is_refused_and_nothing_lands": [1.28, 0.0],
   "tests/test_train.py::test_a_verdict_is_posted_only_on_the_branchs_current_head[False]": [0.0, -0.0],
   "tests/test_train.py::test_a_verdict_is_posted_only_on_the_branchs_current_head[True]": [0.0, -0.0],
+  "tests/test_train.py::test_blame_reruns_master_first_and_each_wave_only_what_no_earlier_one_reproduced": [0.06, 0.02],
   "tests/test_train.py::test_cost_backfills_only_whole_cohorts": [-0.0, 0.0],
   "tests/test_train.py::test_cost_cohorts_share_only_live_mirrors_and_size_by_heaviest_side": [-0.0, 0.0],
   "tests/test_train.py::test_generated_files_regen_leaves_stale_refuse_the_train_before_the_full_run[False]": [1.89, -0.0],

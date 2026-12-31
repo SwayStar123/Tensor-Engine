@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -416,8 +417,8 @@ def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the
     """Reruns take the failing nodes alone: test_b of the order file passes so, and reruns with its unit, so it is not
     flaky; test_needs' test_b fails alone everywhere, so master's failing alone excuses nothing; a collection error is
     its file's node, and a known red of that file on master excuses nothing; the passing test of test_big reruns only
-    in b0, which fails others of its unit. The three trees beside the train (b0, b1, master) get 3 // 3 workers each;
-    their plain tests overlap, their Lean ones never do."""
+    in b0, which fails others of its unit. Master reruns alone on the 3 workers, then b0 and b1 beside each other on
+    3 // 2 each; their plain tests overlap, their Lean ones never do."""
     bare, clone, home = toy
     on_master(clone, {"tests/test_big.py": BIG, "tests/test_import.py": IMPORT, "tests/test_needs.py": NEEDS,
                       "tests/known_reds.txt": HEADER + "tests/test_import.py::test_red\n"})
@@ -435,11 +436,12 @@ def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the
     if not fault:
         return
     lines = [line.split(":") for line in runs(home) if ":" in line]
-    beside = {"b0", "b1", "master"}
+    beside = {"b0", "b1"}
     assert {(name, tree) for name, tree, _, _ in lines} == \
         {("passing", "tree"), ("passing", "b0")} | \
-        {(name, tree) for name in ("plain", "lean") for tree in {"tree"} | beside}
-    assert {(tree, workers) for _, tree, workers, _ in lines} == {("tree", "3")} | {(tree, "1") for tree in beside}
+        {(name, tree) for name in ("plain", "lean") for tree in {"tree", "master"} | beside}
+    assert {(tree, workers) for _, tree, workers, _ in lines} == \
+        {("tree", "3"), ("master", "3")} | {(tree, "1") for tree in beside}
 
     def at_once(test):
         running = [0]
@@ -535,16 +537,16 @@ def test_a_failure_of_masters_is_excepted_and_one_failing_twice_there_joins_its_
     bare, clone, home = toy
     earlier = "    runs = (home / 'runs.log').read_text().split() if (home / 'runs.log').exists() else []\n"
     broken = NOTED.replace("{name}", "broken").replace("    with open", earlier + "    with open") + \
-        ("\n    assert False\n" if fault else "\n    assert runs.count('broken') == 6\n")
+        ("\n    assert False\n" if fault else "\n    assert runs.count('broken') == 4\n")
     on_master(clone, {"tests/test_broken.py": broken})
     branch(clone, "one", {"a.txt": "a"})
     assert start(clone, home, "one", "--until", "verify").returncode == 0
-    first = runs(home).count("broken")      # full run, train, b0 and master alone, both in unit, master again
+    first = runs(home).count("broken")      # full run, train, master alone and in unit, master again (b0 never: master explains it)
     baseline = home / "baselines" / f"{git(bare, 'rev-parse', 'master')}.json"
     assert json.loads(baseline.read_text()) == ["tests/test_broken.py::test_broken"] if fault else not baseline.exists()
     branch(clone, "two", {"b.txt": "b"})
     assert start(clone, home, "two", n=2).returncode == 0
-    assert (first, runs(home).count("broken") - first) == (7, 1 if fault else 7)
+    assert (first, runs(home).count("broken") - first) == (5, 1 if fault else 5)
     assert "fails on master too, not listed: tests/test_broken.py::test_broken" in report(home, 2)
 
 
@@ -832,11 +834,12 @@ def test_trees_with_the_same_core_inputs_build_once(cost_train, tmp_path):
     assert built[-2:] == ["again", "again"]
 
 
-def test_cost_backfills_only_whole_cohorts(cost_train, monkeypatch):
-    """Two free slots take a small pair, never half of a waiting four-slot pair."""
+def test_cost_backfills_only_whole_cohorts(cost_train, monkeypatch, tmp_path):
+    """Two free slots take a small pair, never half of a waiting four-slot pair; live sessions never exceed the
+    workers or the memory budget, and each has its share of the cores as threads."""
     runner, train = cost_train
     train.budget = lambda: 16
-    starts = {}
+    starts, sessions = {}, []
     finishes = {"a": 2, "ma": 3, "mc": 2}
     clock = 0
 
@@ -846,27 +849,39 @@ def test_cost_backfills_only_whole_cohorts(cost_train, monkeypatch):
 
     def launch(tree, args, log, env):
         label = log.stem.removeprefix("probe-")
-        assert env["TE_BOX_WORKERS"] == box_workers
+        workers, width = train.state["workers"], int(args[1])
+        assert env["TE_BOX_WORKERS"] == str(workers)
+        assert {env[name] for name in runner.THREADS} == {str(max(1, 16 // workers))}
         Path(env["DISK_CACHE_ROOT"]).mkdir(parents=True)  # fails on a warm or shared cache
-        starts[label] = (clock, int(args[1]))
-        return SimpleNamespace(poll=lambda: 0 if clock >= finishes.get(label, 1) else None)
+        end = clock + finishes.get(label, 1)
+        sessions.append((width, float(args[2].removeprefix("--memory-budget=")), end))
+        live = [session for session in sessions if session[2] > clock]
+        assert sum(w for w, _, _ in live) <= workers and sum(memory for _, memory, _ in live) <= 16.01
+        starts[label] = (clock, width)
+        return SimpleNamespace(poll=lambda: 0 if clock >= end else None)
 
-    def run(cohorts):
-        runs = {label: (train.tree, None) for _, labels in cohorts for label in labels}
+    def run(cohorts, labels=None):
+        nonlocal clock
+        clock = 0
+        starts.clear()
+        sessions.clear()
+        shutil.rmtree(tmp_path / "1/cache", ignore_errors=True)
+        runs = {label: (train.tree, None) for label in labels or [x for _, group in cohorts for x in group]}
         train.parallel(runs, "probe", cohorts, private_cache=True)
 
     train.pytest = launch
     monkeypatch.setattr(runner, "time", SimpleNamespace(sleep=tick))
-    box_workers = "8"
+    monkeypatch.setattr(runner.child_process, "cores", lambda: 16)
     run([(3, ["a", "ma"]), (2, ["b", "mb"]), (1, ["c", "mc"])])
     assert starts == {"a": (0, 3), "ma": (0, 3), "c": (0, 1), "mc": (0, 1), "b": (2, 2), "mb": (2, 2)}
 
-    train.state["workers"] = 1
-    box_workers = "2"  # the pair starts together even on a one-slot box
-    starts.clear()
-    clock = 0
+    train.state["workers"], finishes = 4, {}      # ten runs on four workers queue, one each
+    run(None, [f"t{k}" for k in range(10)])
+    assert starts == {f"t{k}": (k // 4, 1) for k in range(10)}
+
+    train.state["workers"] = 1      # a pair wider than the box runs one session at a time
     run([(1, ["a", "ma"]), (1, ["b"])])
-    assert starts == {"a": (0, 1), "ma": (0, 1), "b": (3, 1)}
+    assert starts == {"a": (0, 1), "ma": (1, 1), "b": (2, 1)}
 
 
 def test_land_adjusts_only_survivors_against_their_own_mirror(cost_train):
@@ -908,6 +923,34 @@ def test_a_branch_changing_a_shared_helper_is_not_timed_and_one_changing_test_fi
     assert timed == [{"t": ["tests/test_a.py"]}]
     assert train.state["costs"] == {"h": "not timed (shared helper: judged post-merge)"}
     assert train.state["dropping"] == {"h": "raises tests/suite_budget.json: wall 1 -> 2"}
+
+
+def test_blame_reruns_master_first_and_each_wave_only_what_no_earlier_one_reproduced(cost_train, tmp_path):
+    _, train = cost_train
+    branches = ["a", "b", "c", "d", "e"]
+    train.state.update(workers=2, baseline=False, train=[[name, name] for name in branches],
+                       alone={name: [str(tmp_path / name), name] for name in branches})
+    broken = {"master": {"t::m"}, "a": {"t::x"}, "c": {"t::y"}, "e": {"t::x"}}
+    reruns = []
+
+    def parallel(runs, tag):
+        if not tag.endswith("-unit"):
+            reruns.append({label: nodes for label, (_, nodes) in runs.items()})
+        fails = {label: set(nodes) if label == "train" else broken.get(label, set()) & set(nodes)
+                 for label, (_, nodes) in runs.items()}
+        return {label: {"failed": sorted(fails[label]), "passed": sorted(set(nodes) - fails[label])}
+                for label, (_, nodes) in runs.items()}
+
+    train.parallel = parallel
+    train.master_tree = lambda: tmp_path / "master"
+    train.excepted = set
+    train.on_master = lambda *args: None
+    nodes = ["t::m", "t::x", "t::y"]
+    judged = train.judge({"units": {}}, nodes)
+    assert reruns == [{"train": nodes}, {"master": nodes}, {"a": nodes[1:], "b": nodes[1:]},
+                      {"c": nodes[2:], "d": nodes[2:]}]      # "e" is never rerun: nothing is left
+    assert {name: reason.split(" (")[0] for name, reason in judged["drop"].items()} == \
+        {"a": "fails alone on master: t::x", "c": "fails alone on master: t::y"}
 
 
 def test_the_unit_restarts_a_crashed_runner_and_keeps_it_past_an_oom_kill(tmp_path):
