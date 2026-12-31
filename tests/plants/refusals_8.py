@@ -20,9 +20,9 @@ from tensor_engine.along import Along
 from tensor_engine.assumptions import Stated
 from tensor_engine.buffers import BufferFamily
 from tensor_engine.calculus import MomentStatistic, Sphere
-from tensor_engine.claims import clt
+from tensor_engine.claims import clt, kinds, lean_credit
 from tensor_engine.claims.coefficients import _smooth_readout_bracket_claim
-from tensor_engine.claims.core import Claim, regimes_read
+from tensor_engine.claims.core import Claim, LowerCredit, regimes_read
 from tensor_engine.compounding import Base, GroupExponents
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
@@ -230,7 +230,15 @@ TWO = ((("x", Fraction(1)),), (("x", Fraction(2)),))
 PREMISE = Stated("premise", "said")
 CLAIM_FAULTS = ({"over": "y"}, {"terms": TWO}, {"terms": TWO, "counts": ()}, {"identity_under": PREMISE},
                 {"counts": ("y",)}, {"constant_terms": (("k", (0,)),)}, {"term_constants": (1.0, 2.0)},
-                {"terms_kind": "bound"}, {"regime": PREMISE, "discharges": ("premise",)})
+                {"terms_kind": "bound"}, {"regime": PREMISE, "discharges": ("premise",)},
+                {"lower": LowerCredit((), "True")}, {"terms_kind": "lower", "credit": True})
+CREDITED = replace(CLAIM, credit=True, lower=LowerCredit((), "⟪True⟫"))
+
+
+def _sided(sides: dict, read):
+    """``read(CREDITED)`` with Lean's derived ``sides`` for it (`kinds.KINDS`)."""
+    with mock.patch.dict(kinds.KINDS, sides):
+        return read(CREDITED)
 
 
 def _coef(gated: bool):
@@ -346,6 +354,10 @@ NUMERICS = {
         Plant(lambda: replace(CLAIM, term_constants=(1.0,)), lambda: replace(CLAIM, term_constants=(Fraction(1),)),
               raises=TypeError)),
     "tensor_engine.claims.core:Claim._read_regime": guards(_coef, (False,), [(True,)]),
+    "tensor_engine.claims.core:Claim.bounds": guards(
+        lambda side: _sided({"c_identity": side}, lambda c: c.bounds), ("upper",), [("none",)]),
+    "tensor_engine.claims.lean_credit:rows": guards(
+        lambda side: _sided({"c_lower": side}, lean_credit.rows), ("lower",), [("upper",)]),
     "tensor_engine.claims.core:Claim.evaluate": guards(
         lambda evaluator: replace(CLAIM, evaluator=evaluator).evaluate(), (lambda constants: 1,), [(None,)]),
 }

@@ -81,7 +81,8 @@ def _exempt_short(whole: bool):
     d, field = _moe(), "delta" if whole else "own"
     d = replace(d, **{field: {**getattr(d, field), "routed": Mono.of(width=-1)}})
     assert "routed" in d.lazy()
-    assert ("routed" in d.unmet().get("non_lazy", {})) == bool(violates(d, d.assumptions, {"width": 1})) == whole
+    reported = "non_lazy" in violates(d, d.assumptions, {"width": 1})
+    assert ("routed" in d.unmet().get("non_lazy", {})) == reported == whole
     return d._lazy_change("routed", reported=True)
 
 

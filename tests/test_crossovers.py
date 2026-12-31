@@ -115,14 +115,14 @@ def test_a_claim_not_an_identity_gives_crossovers_that_are_not_upper_bounds(kind
 
 def test_the_routed_positions_crossover_reads_the_constants_its_lean_identity_fixes():
     """P_eff is the harmonic count 1 / E[1 / M] = (n + 1) q / (1 - (1 - q)^(n + 1)), not E M: the Lean identity states
-    that binomial sum and max(1, (n + 1) q) <= P_eff <= 1 + n q, the terms' constants (1, 1) generated into both ends
-    (another value changes the statement). Along experts at P <= 64 uses, k = 2 of N = 8 members, the dropped term
+    that binomial sum and max(1, (n + 1) q) <= P_eff <= 1 + (n + 1) q, the terms' constants (1, 1) generated into both
+    ends (another value changes the statement). Along experts at P <= 64 uses, k = 2 of N = 8 members, the dropped term
     P k / N falls to 1 at 16x the base experts; P over-reads n, so an upper bound, with no unit constant stated."""
     lean = ROUTED_EFFECTIVE_POSITIONS.lean()
     assert "= (1 - (1 - q) ^ (n + 1)) / (((n : ℝ) + 1) * q)" in lean
-    assert "≤ (1 : ℝ) * 1 + (1 : ℝ) * (n * q)" in lean and "max ((1 : ℝ) * 1) ((1 : ℝ) *" in lean
+    assert "≤ (1 : ℝ) * 1 + (1 : ℝ) * (((n : ℝ) + 1) * q)" in lean and "max ((1 : ℝ) * 1) ((1 : ℝ) *" in lean
     two = replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=(Fraction(2), Fraction(1)))
-    assert "≤ (2 : ℝ) * 1 + (1 : ℝ) * (n * q)" in two.lean()
+    assert "≤ (2 : ℝ) * 1 + (1 : ℝ) * (((n : ℝ) + 1) * q)" in two.lean()
     with pytest.raises(KeyError, match=r"\{t0\}"):
         replace(ROUTED_EFFECTIVE_POSITIONS, term_constants=None).lean()
     experts = Mono.of(experts=1)
