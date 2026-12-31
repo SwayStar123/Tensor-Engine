@@ -5,7 +5,8 @@
    as many as the product of those labels' sizes (`Proofs/Core/Copies.lean`). Its rule reads such a sum as a CLT
    sum under its claim's premises, or coherent where declared (`ic`, `cc`, `bm`): an upper bound, not a reading
    (`solve.copy_cut_sites`); so is one the term does not show, of a grouped parameter's members, or of a parameter
-   shared by a stream's layers. Trusted: the term's labelling (`vt`). Lean core only. -/
+   shared by a stream's layers. Trusted: the term's labelling (`vt`) and that `copied` over-approximates the labels
+   an operand is copied along (not proved against `TermEval`). Lean core only. -/
 import TensorEngine.Core.TermEval
 
 namespace TensorEngine.Core.Copies
