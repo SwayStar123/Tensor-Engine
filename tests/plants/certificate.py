@@ -1238,6 +1238,11 @@ PLANTS = {
         # `CertData.withSizes`: a term label's size is its dim's, one per dim; a second size of a dim is refused
         Plant(lambda: _checked(_lines() + ["dim hidden 1"], rebound=True), _clean, raises=core.CoreError,
               silent=_clean_chain, core=True),
+        # the core decides an op's parameter pairing (`Scalar.paramSums`) and its injective moves (`Selection.once`)
+        # off its bound term: a sent value is refused
+        *(Plant(lambda field=field: _checked([line + field if " out=W_in " in line else line for line in _lines()],
+                                             rebound=True), _clean, raises=core.CoreError, silent=_clean_chain,
+                core=True) for field in (" psum=1", " mv=radix")),
         # a term-less op sends one slot per input; a law not its stored law's (nor an engine zero) is refused
         Plant(lambda: _checked([re.sub(r" prog=\S+", " sends=1;1 live=1", line) if " out=W_in " in line else line
                                 for line in _lines()], rebound=True),

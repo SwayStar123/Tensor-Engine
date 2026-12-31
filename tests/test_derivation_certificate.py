@@ -753,43 +753,31 @@ def test_a_position_reduction_rests_on_the_position_premise_only_at_its_own_kind
 
 @needs_core
 def test_a_regroup_passes_a_gradient_where_its_term_reads_each_entry_once():
-    """The core shows `injective selection` at a regroup (the op line's `mv`: its term's position maps are digits), so the
-    update below it is attained; a term applying a pick table, or one the core does not read, is not shown it."""
+    """The core shows `injective selection` at a regroup off its bound term (`Selection.once`: its moves are digits), so
+    the update below it is attained; a sent `mv` is refused (the core decides it)."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
     merged = g.reshape(g.linear(g.linear(g.input("tokens", vocab), d, "embed"), (heads, head_dim), "W_v"), (d,), "merge")
     g.loss(g.linear(merged, vocab, "unembed"), CROSS_ENTROPY)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
-    lines = e.text.splitlines()
-    assert "mv=radix" in next(line for line in lines if "kind=reshape" in line).split()
     assert _unreached(e, certificate.check([e], certificate.TRUSTED)[0]) == set()
-    for moves in ("table", "radix;table", "?"):
-        planted = [line.replace("mv=radix", f"mv={moves}") if "kind=reshape" in line else line for line in lines]
-        assert _unreached(e, plants._checked(planted, frozenset(), rebound=True, of=lambda: e)) == {"W_v"}, moves
+    sent = [line + " mv=radix" if "kind=reshape" in line else line for line in e.text.splitlines()]
+    with pytest.raises(core.CoreError, match="a sent mv field"):
+        plants._checked(sent, frozenset(), rebound=True, of=lambda: e)
 
 
 @needs_core
-@pytest.mark.parametrize("index, moves", [(slice(0, 2), "range;radix"), ((0, 1, 1), "table;radix")])
-def test_a_position_selection_reports_its_position_maps(index, moves):
-    """A slice or integer pick is a `range` move, a pick list (repeating or not) a `table` move the core does not read."""
+@pytest.mark.parametrize("index, shown", [(slice(0, 2), True), ((0, 1), False), ((0, 1, 1), False)])
+def test_a_position_selection_is_shown_injective_off_its_term(index, shown):
+    """A slice reads each position at most once, shown off the op's bound term; a pick list, repeating or not, is not
+    shown, and the update below it is not attained."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("x", g.dim("din", width=1), encoding="dense"), d, "W")
     g.loss(g.linear(g.slice(h, (d,), "pick", position_index=(1, index)), g.dim("y"), "head"), CROSS_ENTROPY)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
-    reshape, = (line.split() for line in e.text.splitlines() if "kind=reshape" in line)
-    assert f"mv={moves}" in reshape
-
-
-@pytest.mark.parametrize("mode, kind", [("zeros", "crop"), ("reflect", "pad"), ("replicate", "pad"),
-                                        ("circular", "pad")])
-def test_a_padding_that_rereads_entries_is_not_a_crop(mode, kind):
-    """Only a zero-filled shift reads each input entry at most once; the other padding modes read a border entry again."""
-    from tensor_engine.defn import structure, term
-
-    position = term.position()
-    assert structure._position_move(term.Aff(position, position, None, 1, 1, mode=mode)) == kind
+    assert (_unreached(e, certificate.check([e], certificate.TRUSTED)[0]) == set()) == shown
 
 
 @needs_core

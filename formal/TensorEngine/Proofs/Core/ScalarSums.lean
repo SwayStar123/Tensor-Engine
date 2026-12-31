@@ -1,8 +1,8 @@
 /- `Core/ScalarSums.lean`'s `summedSlots`, as its consumers read it (`Core/Coherence.lean`, `Core/Slices.lean`,
    `Core/Product.lean`): unless it is `[[]]`, which nothing covers, each component is one coordinate's input slots
    (`mem_slotsOf`), and every label a node sums outside a single-entry read has its slots listed, or is a count and
-   nothing is listed; a fold or a loop lists nothing. Structural: about the classification code, not the term's
-   value. -/
+   nothing is listed; a fold or a loop lists nothing. `paramSums` pairs each summed coordinate with the parameter
+   (`paramSums_spec`). Structural: about the classification code and the parity table, not the term's value. -/
 import TensorEngine.Core.ScalarSums
 
 namespace TensorEngine.Core.Scalar
@@ -60,5 +60,23 @@ theorem summedSlots_spec {p : Program} {lab : Labelling} {lookup : Nat → Bool}
     · refine .inl (List.mem_map.mpr ⟨l, ?_, rfl⟩)
       refine List.mem_eraseDups.mpr (List.mem_flatMap.mpr ⟨(n, j), List.mem_zipIdx_iff_getElem?.mpr hn, ?_⟩)
       simp [sumsAt, hp, hl, hco]
+
+/-- Where `paramSums` holds: the program sums no count, and every node `j` summing a coordinate `l` is odd in the
+    parameter (`parities`, slot `arity`) and reads it (every `param` node) along `l`, so the summand at one coordinate
+    of `l` reads only that coordinate's parameter entries and changes sign with them. -/
+theorem paramSums_spec {p : Program} {lab : Labelling} {lookup : Nat → Bool} (h : paramSums p lab lookup = true) :
+    counted p lab lookup = false ∧ ∀ (j : Nat) (n : Node) (l : Nat), p.nodes[j]? = some n →
+      l ∈ (sumsAt p lab lookup j n).1 → (parities p.arity p.arity p.nodes)[j]? = some .odd ∧
+        ∀ (i : Nat) (m : Node), p.nodes[i]? = some m → (m.op matches .param ..) = true →
+          (p.labels[i]?.getD []).contains l = true := by
+  simp only [paramSums, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at h
+  obtain ⟨hc, hall⟩ := h
+  refine ⟨hc, fun j n l hn hl => ?_⟩
+  have hj := hall (n, j) (List.mem_zipIdx_iff_getElem?.mpr hn) l hl
+  simp only [Bool.and_eq_true, beq_iff_eq, paramAlong, List.all_eq_true] at hj
+  obtain ⟨halong, hodd⟩ := hj
+  refine ⟨hodd, fun i m hm hp => ?_⟩
+  have hi := halong (m, i) (List.mem_zipIdx_iff_getElem?.mpr hm)
+  simpa [hp] using hi
 
 end TensorEngine.Core.Scalar

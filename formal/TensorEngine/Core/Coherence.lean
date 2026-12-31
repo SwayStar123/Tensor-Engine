@@ -1,7 +1,8 @@
 /- At init, if every summed coordinate has a parameter axis, flipping one coordinate's parameter entries negates
    those terms and fixes the inputs when the draw is fresh; or an input sliced along it (`Core/Slices.lean`) does the
-   same for a block of terms. Thus the blocks are pairwise orthogonal. Trusted: the bound graph, slice-flip symmetry
-   (`draw`), parameter pairing (`psum`) and the slice facts' per-op inputs. Soundness: Proofs/Core/Coherence.lean. -/
+   same for a block of terms. Thus the blocks are pairwise orthogonal. Parameter pairing (`psum`) is decided from the
+   bound program (`Scalar.paramSums`). Trusted: the bound graph, slice-flip symmetry (`draw`) and the slice facts'
+   per-op inputs. Soundness: Proofs/Core/Coherence.lean. -/
 import TensorEngine.Core.Slices
 
 namespace TensorEngine.Core.Coherence

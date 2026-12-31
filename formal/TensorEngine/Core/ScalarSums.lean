@@ -1,11 +1,12 @@
 /- The coordinates a term's scalar program sums and the input slots indexing each: the certificate's `sums`
-   (`Core/CertData.lean`'s `GOp.decideSums`, read by `Core/Coherence.lean`, `Core/Slices.lean`, `Core/Product.lean`).
+   (`Core/CertData.lean`'s `GOp.decideSums`, read by `Core/Coherence.lean`, `Core/Slices.lean`, `Core/Product.lean`),
+   and whether its parameter pairs each such coordinate (`paramSums`, the node's `psum`).
    A `red` sum or mean, or an `ein`'s dropped labels, sums each of its labels: a feature label its summand does not
    select (`sel`) short of the whole axis is a coordinate; a selected label is a count (the selection's members), as
    is a label of another sort, a fold or a loop. A one-label sum of an operand reading one entry along it (a lookup
    input's column, an equality relation) sums nothing. Proved only about this classification (`summedSlots_spec`),
    not against the term's value; trusted: the labelling (`Labelling`) and the declared lookup encodings. -/
-import TensorEngine.Core.ScalarTerm
+import TensorEngine.Core.ScalarParity
 
 namespace TensorEngine.Core.Scalar
 
@@ -98,5 +99,17 @@ def slotsOf (lab : Labelling) (l : Nat) : List (Nat × Nat) :=
 def summedSlots (p : Program) (lab : Labelling) (lookup : Nat → Bool) : List (List (Nat × Nat)) :=
   let comps := (coordinates p lab lookup).map (slotsOf lab)
   if comps.any (·.isEmpty) || (!comps.isEmpty && counted p lab lookup) then [[]] else comps
+
+/-- Every read of its parameter (`param` node) lies along label `l`. -/
+def paramAlong (p : Program) (l : Nat) : Bool :=
+  p.nodes.zipIdx.all fun (n, j) => !(n.op matches .param ..) || (p.labels[j]?.getD []).contains l
+
+/-- Its parameter pairs every coordinate it sums (`Core/Coherence.lean`'s CLT read): it sums no count, and a node
+    summing a coordinate reads its parameter only along it and is odd in it (`parities`), so negating the parameter's
+    entries at one coordinate negates that coordinate's terms. -/
+def paramSums (p : Program) (lab : Labelling) (lookup : Nat → Bool) : Bool :=
+  let par := parities p.arity p.arity p.nodes
+  !counted p lab lookup && p.nodes.zipIdx.all fun (n, j) =>
+    (sumsAt p lab lookup j n).1.all fun l => paramAlong p l && par[j]? == some .odd
 
 end TensorEngine.Core.Scalar

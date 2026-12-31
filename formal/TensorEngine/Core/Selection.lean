@@ -1,18 +1,29 @@
-/- Whether an op's selection names each input entry at most once, from the position maps its term applies
-   (`defn.structure.position_moves`, the op line's `mv`). A term that does more than move entries (`none`), or applies a
-   pick list or a padding that rereads entries, is not decided here: its `injective selection` stays the engine's. Trusted: the field, and that a `radix`,
-   `drop`, `crop` or `range` move maps output positions to input positions injectively
-   (`Proofs/Core/Selection.lean` composes them). Lean core only. -/
+/- Whether an op's selection names each input entry at most once, from its bound valued term (`vt`): the term only moves
+   its one input's entries (`defn.structure.position_moves`), each move one edge of an action that reads each operand
+   position at most once: digits (`radix`), one entry (`pick`, also a dropped singleton) or a slice of nonzero step.
+   A pick list, an affine window (the term does not say whether its padding rereads a border entry), a roll, a
+   broadcast or a part is not decided here: its `injective selection` stays the engine's premise.
+   `Proofs/Core/Selection.lean` composes the moves. Lean core only. -/
+import TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Selection
 
-/-- The move kinds that read each input position at most once (a pick list `table` and a reflecting, replicating or
-    wrapping `pad` may repeat one). -/
-def injectiveMove (kind : String) : Bool := ["radix", "drop", "crop", "range"].contains kind
+open Term
 
-/-- Every move of the term is of an injective kind (`none`: the term does more than move one input's entries). -/
-def once : Option (List String) → Bool
-  | some kinds => kinds.all injectiveMove
-  | none => false
+/-- An action reading each operand position at most once. -/
+def injectiveAction : Action → Bool
+  | .radix .. | .pick _ => true
+  | .slice _ _ _ step => step != some 0
+  | _ => false
+
+/-- Node `n` only moves input 0's entries, reading each at most once: the input, or a one-edge move of an
+    `injectiveAction`. -/
+def movesOnce : Node → Bool
+  | .input 0 _ => true
+  | .move _ [(_, _, a)] => injectiveAction a
+  | _ => false
+
+/-- Every node of the term only moves input 0's entries, reading each at most once. -/
+def once (t : Term.Term) : Bool := t.nodes.toList.all movesOnce
 
 end TensorEngine.Core.Selection

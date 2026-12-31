@@ -30,13 +30,12 @@ from fractions import Fraction
 from operator import index
 from typing import TYPE_CHECKING
 
-from . import core, measurable, overlap, primitives, rule_memo, rules, solve, term_witness
+from . import core, measurable, overlap, primitives, rule_memo, solve, term_witness
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .defn import normalise, reads, term
 from .defn.memo import term_for
 from .defn.scalar import guarded, machine_epsilon
-from .defn.structure import op_position_moves
 from .exponents import Mono, Var, is_envelope
 from .graph import Dim, Op, StorageOrder
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
@@ -122,12 +121,6 @@ def _deciders(reason: str) -> str:
     return ", ".join(dict.fromkeys(re.findall(r"`([^`]+)`", reason))) or reason
 
 
-def _param_sums(op) -> bool:
-    """Every coordinate ``op`` sums over has a parameter axis (`rules.summed_links`), and it sums over no count."""
-    return (all(any(end[0] == "param" for end in ends) for ends in rules.summed_links(op))
-            and not primitives.of(op).count_dims(op))
-
-
 def _law(op, zero_params: frozenset[str]) -> str:
     """How the op's parameter starts: `zero`; `const` (one known value: a constant start); `gaussian` (an i.i.d.
     zero-mean draw: the engine's default law, a stated premise of the certificate, not a fact it proves); `undrawn`
@@ -156,20 +149,13 @@ def _loss_law(graph, op) -> tuple[str, str]:
     return (law if isinstance(law, str) else "callable" if law is not None else "-"), str(width)
 
 
-def _moves(op: Op) -> str:
-    """The kinds of position map its term applies where it only moves its one input's entries (`?` otherwise, `-` for
-    none): the core's `GOp.moves`."""
-    moves = op_position_moves(op)
-    return "?" if moves is None else ";".join(moves) or "-"
-
-
 def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str, str]:
     """The fields of ``op`` the core's forward decisions read (`Core/Dependence.lean`'s `Node`, `Core/Overlap.lean`'s
     `Data`; `graph_lines` describes them): inputs and their declared encodings, output, stream (`-`: none), its term's
     program (`prog`: the core decides from it whether the output is exactly zero, the input it equals at init
-    (`Core/ScalarInit.lean`) and its summed coordinates' input slots (`Core/ScalarSums.lean`); without a term, whether
-    its output is exactly zero), its parameter's stored law (`store`: `parameter_law`, whose draw and unknown value the
-    core reads off it) and every coordinate it sums over parameter-indexed, its valued term (`vt`: `reads.valued`'s
+    (`Core/ScalarInit.lean`), its summed coordinates' input slots and whether its parameter pairs them
+    (`Core/ScalarSums.lean`); without a term, whether its output is exactly zero), its parameter's stored law (`store`:
+    `parameter_law`, whose draw and unknown value the core reads off it), its valued term (`vt`: `reads.valued`'s
     wire; the core derives its slice and joint carries, `Core/SliceParity.lean`, its labels' sizes from the `dim` lines,
     and checks it against its kernel's witness, `Core/TermBind.lean`) and its overlap carries."""
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
@@ -180,9 +166,8 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             **({"prog": token(guarded(op, defn))} if (defn := term_for(primitives.of(op), op)) is not None else
                dict(zero="1" if zero else "0")),
             "store": "-" if op.param is None else parameter_law(op),
-            "psum": "1" if op.param is not None and _param_sums(op) else "0",
             "vt": "-" if (valued := term_witness.valued(op)) is None else token(valued[0]),
-            "grp": group(op), **normalise.room_fields(op, graph), "mv": _moves(op), **overlap.fields(op, enc)}
+            "grp": group(op), **normalise.room_fields(op, graph), **overlap.fields(op, enc)}
 
 
 def stream_lines(graph) -> list[str]:
