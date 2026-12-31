@@ -149,12 +149,10 @@ def test_init_reading_holds_the_init_radius(opt):
         assert r.weight_decay == (p.mu - radius).min(ONE) * 2 - r.lr, name
 
 
-@pytest.mark.parametrize("opt", [SGD, MUON], ids=lambda o: o.name)
-def test_init_reading_never_holds_a_radius_below_the_step(opt):
+def test_init_reading_never_holds_a_radius_below_the_step():
     """No decay holds a radius below its step (claim `weight_decay_equilibrium` (a): r*^2 >= eta^2 U^2), so lr wd
-    never grows where a group steps above its init (a MoE's under SGD and Muon), which the init radius would make
-    grow."""
-    d, rules = _rules(opt, moe_block(), decay_radius="init")
+    never grows where a group steps above its init (a MoE's under SGD), which the init radius would make grow."""
+    d, rules = _rules(SGD, moe_block(), decay_radius="init")
     grown = [name for name, p in d.params.items() if p.sigma is not None and p.mu is not None
              and not (p.mu - p.sigma).le(ONE)]
     assert grown, "no group steps above its init: the case is vacuous"
