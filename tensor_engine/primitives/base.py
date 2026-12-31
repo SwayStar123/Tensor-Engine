@@ -369,7 +369,7 @@ class Accumulation:
     K/2 for independent terms, K for aligned ones; `rules.sum_gains`). `precision.accumulation` reads its rounding
     error."""
     what: str
-    length: Mono
+    length: Scale
     gain: Scale
     assumes: tuple[Stated, ...] = ()        # e.g. `TRAINED_GAIN_READING`
     forward: bool = field(kw_only=True)     # a forward sum (its length declared: `Primitive.forward_sums`)
@@ -1904,9 +1904,11 @@ class Primitive:
 
     # ----- parities and coherence (`provenance`) -----------------------------------------------------------------
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
-        """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
-        analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
-        raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
+        """Parity of the output at init from the inputs' (`provenance.init_provenance`), read off the term
+        (`defn.parity`); ``sweep`` holds the analysis state (its result, the vectors fed to each weight, the op's
+        transpose history)."""
+        from ..defn.parity import init_parity
+        return init_parity(self, op, xs, sweep)
 
     def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The sums the op computes (forward, backward, weight gradient), their gains read off the derivation ``d``
@@ -2341,7 +2343,8 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE,
         if not span.le(batch + sequence_uses(op)):
             raise ValueError(f"{op.output.name}: the weight gradient sums {batch + sequence_uses(op)} hard terms, "
                              f"fewer than the {span} batch / position slots its statistic spans; declare the uses")
-    count, pooled = batch + sequence_uses(op) + share, batch + effective
+    # a read row or selected member sums at least its one nonzero term, one independent group
+    count, pooled = (mono_max([n, ONE]) for n in (batch + sequence_uses(op) + share, batch + effective))
     # the fewer of the two on each ray: piecewise where they are incomparable (e.g. a lookup's growing copies and vocab)
     independent = count if d.assumptions.gradient_scale == GradientScale.INIT else mono_min([count, pooled])
     trained = independent != count
