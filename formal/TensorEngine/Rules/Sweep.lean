@@ -1,6 +1,7 @@
 /- `solve.evaluate`'s propagation over a whole graph: `solve._propagate` (one forward sweep: each op's forward scale
-   and its change per channel; a stream op's change is its stream's accumulated change S) and the loop around it that
-   iterates S to a fixed point (at most `MAX_STREAM_ITERATIONS` sweeps, passed in). The copies' deviations a
+   and its change per channel; a stream op's change is its stream's accumulated change S) and the plain iteration of
+   S from no change to a fixed point (at most `MAX_STREAM_ITERATIONS` sweeps, passed in; solve instead solves the
+   least fixed point after `SOLVE_AFTER` sweeps). The copies' deviations a
    hyper_residual reads are solve's, passed per op in the query, not derived here. Lean core only (run by `rulecheck`'s
    `sweep` query, compared with solve by `tests/test_rulecheck_differential.py`).
 
@@ -54,7 +55,7 @@ def sweep (strict : Bool) (ops : List GOp) (env : List ChangeVal) (S : Streams) 
     Option (List ChangeVal × Streams) :=
   ops.foldlM (sweepOp strict S) (env, S)
 
-/-- `evaluate`'s loop: sweep until the streams stop changing, at most `fuel` sweeps. Returns the last sweep's values,
+/-- The plain iteration: sweep until the streams stop changing, at most `fuel` sweeps. Returns the last sweep's values,
     the streams (the fixed point, or after `fuel` sweeps the last update), whether it converged, and the number of
     sweeps. -/
 def evaluateStreams (strict : Bool) (ops : List GOp) (env : List ChangeVal) : Nat → Streams → Nat →

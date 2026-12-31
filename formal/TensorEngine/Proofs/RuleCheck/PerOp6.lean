@@ -74,6 +74,13 @@ theorem backward_linear_nonaligned_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (
     (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (kk N * s2 N * n N * qg N + Gq N * (qg N * kk N * qG N))) :
     ∃ m, out = [some m] ∧ Upper A r qgx m := by
   obtain ⟨ng, ns2, nG, nkk, nGq⟩ := h0
+  have h2 : Upper A r (fun N => qg N * kk N * qG N) ((g.add k).add gr) :=
+    upper_mul (upper_mul hg hkk ng nkk) hG (nonneg_mul ng nkk) nG
+  have u2 := upperSum_map_add hGq h2 nGq (nonneg_mul (nonneg_mul ng nkk) nG) 1 (q := fun N =>
+    Gq N * (qg N * kk N * qG N)) (fun N _ => le_of_eq (by ring))
+  have u2' : UpperSum A r (fun N => Gq N * (qg N * kk N * qG N))
+      (gs.map fun gain => ((g.add k).add gr).add gain) :=
+    upperSum_congr u2 (by simp [List.map_map, Function.comp_def]; intros; ring)
   cases σ with
   | none =>
     have heq : (ruleBackward op xs g (some ⟨none, μ, some gr⟩) (some k) a).run s
@@ -81,13 +88,6 @@ theorem backward_linear_nonaligned_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (
       simp [ruleBackward, hk, hst, hna, hroute, hrank, hug, need]
     rw [heq] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
-    have h2 : Upper A r (fun N => qg N * kk N * qG N) ((g.add k).add gr) :=
-      upper_mul (upper_mul hg hkk ng nkk) hG (nonneg_mul ng nkk) nG
-    have u2 := upperSum_map_add hGq h2 nGq (nonneg_mul (nonneg_mul ng nkk) nG) 1 (q := fun N =>
-      Gq N * (qg N * kk N * qG N)) (fun N _ => le_of_eq (by ring))
-    have u2' : UpperSum A r (fun N => Gq N * (qg N * kk N * qG N))
-        (gs.map fun gain => ((g.add k).add gr).add gain) :=
-      upperSum_congr u2 (by simp [List.map_map, Function.comp_def]; intros; ring)
     have u := upperSum_of_le u2' K (fun N hN => (hid N hN).trans_eq (by
       rw [(hs2 : ∀ N : ℝ, 1 ≤ N → s2 N = 0) N hN]; ring)) (fun N hN =>
         mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (ng N hN) (nkk N hN)) (nG N hN)))
@@ -97,8 +97,8 @@ theorem backward_linear_nonaligned_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (
     replace htr : a.gradientScale = "training" := htr.resolve_right (by simp)
     replace hs2 : Upper A r s2 σ := hs2
     simp [ruleBackward, hk, htr, hst, hna, hroute, hrank, hug, need] at h
-    obtain ⟨ts, h1, rfl⟩ := run_map_ok' (fun ts => [maxList (ts ++ List.map (fun gain => ((g.add k).add gr).add gain) gs)])
-      _ _ _ _ h
+    obtain ⟨ts, h1, rfl⟩ := run_map_ok'
+      (fun ts => [maxList (ts ++ List.map (fun gain => ((g.add k).add gr).add gain) gs)]) _ _ _ _ h
     let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then s2 else if nm = "fan_out" then (fun N => n N ^ 2)
       else if nm = "g" then qg else kk
     have u1 : UpperSum A r (fun N => kk N * s2 N * n N * qg N) ts := by
@@ -113,13 +113,6 @@ theorem backward_linear_nonaligned_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (
         rw [← Real.rpow_natCast, ← Real.rpow_mul hn0]
         norm_num
         ring
-    have h2 : Upper A r (fun N => qg N * kk N * qG N) ((g.add k).add gr) :=
-      upper_mul (upper_mul hg hkk ng nkk) hG (nonneg_mul ng nkk) nG
-    have u2 := upperSum_map_add hGq h2 nGq (nonneg_mul (nonneg_mul ng nkk) nG) 1 (q := fun N =>
-      Gq N * (qg N * kk N * qG N)) (fun N _ => le_of_eq (by ring))
-    have u2' : UpperSum A r (fun N => Gq N * (qg N * kk N * qG N))
-        (gs.map fun gain => ((g.add k).add gr).add gain) :=
-      upperSum_congr u2 (by simp [List.map_map, Function.comp_def]; intros; ring)
     have u := upperSum_of_le (upperSum_append u1 u2' (q := fun N => kk N * s2 N * n N * qg N +
       Gq N * (qg N * kk N * qG N)) (fun N _ => le_refl _)) K hid (fun N hN => add_nonneg
         (mul_nonneg (mul_nonneg (mul_nonneg (nkk N hN) (ns2 N hN)) (count_nonneg hn N hN)) (ng N hN))

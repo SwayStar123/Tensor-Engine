@@ -666,10 +666,11 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `nodeHyp_linear_split`. Grouped ops (routed MoE experts) have no grown theorem (`withEmits_delta_ke`).
   AbsInt's step obligations `Pre.linearStepUpdate` / `Pre.linearStepOuter` require `supportOver = none`; the routed
   one is open (`tools/absint_queue.py` `linear_step_routed`).
-- [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and `evaluate`'s stream loop (cap a parameter);
+- [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and the plain stream iteration (cap a parameter;
+  solve solves the least fixed point instead, compared only through `sweep_fixed_point_sound`);
   the differential test compares every derivation's whole propagation (forward + four channels, final streams,
   convergence, sweep count) with solve, all equal. Proved: sweeps only grow the streams;
-  a converged loop is a fixed point; with the streams computed (not assumed) every value bounds the real quantities
+  a converged iteration is a fixed point; with the streams computed (not assumed) every value bounds the real quantities
   given per-op hypotheses (`rule_model_evaluate_sound`); per-channel delta bridges for every op except norm;
   the rms-norm delta bridge via lower-bound propagation (per-op attainment for linear init, zero-init bias, relu, rms
   norm, stream, residual, gain, add; `evaluate_sound_lower`). Exponents are kernel-computable (structural sort, proved
@@ -685,12 +686,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `gronwall_discrete`, `streamClaims_of_blocks`, `ngpt_sphere_bounds_blocks`, which assume the head's and the input's
   prop change zero, so they do not apply to the engine's nGPT prop value `depth^-1/2`); a concatenation feeding a norm
   with lower bounds carried through it (`cat_norm_adam_bounds`, `evaluate_sound_lowerC`)
-- [x] Round 3, the stream loop: converges iff an iterate within the cap is a fixed point (`evaluateStreams_converges_iff`);
+- [x] Round 3, the model's stream iteration: converges iff an iterate within the cap is a fixed point (`evaluateStreams_converges_iff`);
   stabilises within 2K(|V| + 1) + 1 sweeps when the values stay in a finite set (`iterFrom_reaches_fixed`); no
-  structural cap below 80 exists (`slowStream_sweeps_40_80`: same-structure graphs need 40 and 80 sweeps), so solve
-  reports a non-converged stream as an issue. The cap is a parameter: a converged run is unchanged by a larger cap
-  (`evaluateStreams_fuel_mono`, `evaluate_sound_cap`); the differential test passes `solve.MAX_STREAM_ITERATIONS` (20 in
-  solve) and is checked at 200 (engine finding 3). Runs past a violated require_le: sound upstream of every violation
+  structural cap below 80 exists (`slowStream_sweeps_40_80`: same-structure graphs need 40 and 80 sweeps). The cap is a parameter: a converged run is unchanged by a larger cap
+  (`evaluateStreams_fuel_mono`, `evaluate_sound_cap`); the differential test passes `solve.MAX_STREAM_ITERATIONS`. Runs past a violated require_le: sound upstream of every violation
   (`evaluate_lax_sound_upto`), not a bound downstream in general (`residual_violated_not_bound`)
 - [x] Round 3, per-op hypotheses derived from the proven claims (Link3-9, LinkNorm, LinkActions, LinkContract,
   LinkNode, LinkMlp2, LinkBundles: forward, delta, backward and lower for the executed ops): `rule_model_mlp2_real`, a
