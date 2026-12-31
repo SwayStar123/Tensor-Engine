@@ -14,9 +14,10 @@
    coordinates it contracts, the same read.
    What the decision's soundness is: structural. The shape it decided is present in the bound graph
    (`Proofs/Core/Overlap.lean`). That P^1/2 is the exponent read at that shape is the claims' law (P36 for the average,
-   `keymask_hidden_diagonal` for the contraction), not proved here. Trusted: the per-op declared carries, zero init law and
-   emitted `kind` (the link from `add_forward`'s shape to `x + b`, `GOp.passes`), the ids'
-   collision exponent (a fixed law of the ids' encoding), the dense inputs of fixed size and the dims' sizes.
+   `keymask_hidden_diagonal` for the contraction), not proved here. The carries are derived from each op's bound term
+   (`OverlapCarry.lean`). Trusted: the zero init law and emitted `kind` (the link from `add_forward`'s shape to
+   `x + b`, `GOp.passes`), the ids' collision exponent (a fixed law of the ids' declared encoding) and the traced
+   encodings and sizes.
 
    For softmax over m = Theta(1) keys per query (first count of three), convexity gives the upper
    bound whatever the values (`Orthogonal.convex_upper`). `bothSides` checks the shape for a lower read:
@@ -95,14 +96,16 @@ def keySlot (t : Term.Valued) (roles : List (Option Role)) : Option Nat := do
   guard (p == k && ws.contains k)
   return i
 
-/-- Per op: each input's carry (none: undeclared), a lookup's collision exponent (none: never), per input whether it is
-    a dense graph input of fixed size, the sizes of the dims its carry's axes index (a norm's output dims, a
-    pairwise contraction's first operand's, an average's counts: keys per query, queries per key, value coordinates) and the input it equals at init (`GOp.passes`). -/
+/-- Per op: each input's carry (none: none derived, `OverlapCarry.lean`), a lookup's collision exponent (none: never),
+    per input whether it is a dense graph input of fixed size, the sizes of the dims its carry's axes index (a norm's
+    output dims, a pairwise contraction's first operand's, an average's counts: keys per query, queries per key, value
+    coordinates; `sized` names the dims) and the input it equals at init (`GOp.passes`). -/
 structure Data where
   roles : List (Option Role) := []
   collision : Option Exp := none
   fixed : List Bool := []
   sizes : List Exp := []
+  sized : List String := []
   passes : Option Nat := none
   fold : Option (Nat × Option Nat) := none  -- Fold slots from the valued term (additive)
   view : Bool := false                    -- feature-only coordinate pullback, not Role.same

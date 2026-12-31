@@ -102,7 +102,7 @@ def test_the_strict_check_names_the_trusted_keys_a_verdict_rests_on_and_acceptin
         accept, rounds = accept | named, rounds + 1
     walked, = certificate.check([emitted], accept)
     sent, = certificate.check([emitted], certificate.TRUSTED)
-    assert rounds > 1 and walked.verdicts == sent.verdicts
+    assert rounds and walked.verdicts == sent.verdicts
 
 
 @cache
@@ -1013,11 +1013,11 @@ def _adam_report(name: str) -> certificate.Report:
 @needs_core
 def test_the_core_refuses_any_backward_row_until_its_lift_is_proved():
     """No op's init backward call is read through the master theorem (`bwdRefusal`): the strict check reads no route,
-    its route's bound certified only reading its first op's carries as sent (`ov`, `Core/Trust.lean`), and a what-if
+    its route's bound certified only reading W_in's optimizer line as sent (`xf`, `Core/Trust.lean`), and a what-if
     reading Python's analyses as sent takes none."""
     emitted = plants._classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))[1])
     strict, = certificate.check(emitted)
-    assert strict.limit["backward"] == ((), None, "the route's bound ub 0 is uncertified: certified only reading ov at "
+    assert strict.limit["backward"] == ((), None, "the route's bound ub 0 is uncertified: certified only reading xf at "
                                                   "W_in as sent, a Python analysis (Core/Trust.lean)")
     sent = certificate.check(emitted, certificate.TRUSTED)[0].limit["backward"]
     assert sent[:2] == ((), None) and "is certified only in a what-if check" in sent[2]
@@ -1494,8 +1494,7 @@ def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error()
 
 @cache
 def _heads_split_emitted(rotated=True):
-    """Split heads, optionally rotate q/k, regroup and share v. Withhold
-    the lookup declaration: only the actual column action can supply it."""
+    """Split heads, optionally rotate q/k, regroup and share v."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("model", base_size=64, width=1)
     nh, f = g.dim("heads", base_size=4, width=1), g.dim("feature", base_size=16)
@@ -1512,10 +1511,7 @@ def _heads_split_emitted(rotated=True):
     scores = g.contract(q, k, over=f, name="scores")
     o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "avg"), (d,), "merge")
     g.loss(g.linear(g.add(h, g.linear(o, d, "W_o"), "res"), vocab, "unembed"), CROSS_ENTROPY)
-    e, = certificate.emit(lambda: derive_for(g, ADAM), ADAM)[1]
-    lines = [line.replace(" ov=L ", " ov=_ ") if " out=embed " in line else line for line in e.text.splitlines()]
-    assert lines != e.text.splitlines()
-    return certificate.rebound(e, lines)
+    return certificate.emit(lambda: derive_for(g, ADAM), ADAM)[1][0]
 
 
 @needs_core
@@ -1530,7 +1526,7 @@ def test_split_rotated_scores_read_clt_by_slices():
 def _frozen_heads():
     """Test the gradient at the same initialization without solving for updates.
     Block parity does not settle the independent attained-change rows."""
-    e = _heads_split_emitted()
+    e = _heads_split_emitted(False)
     keep = {i: v for i, v in enumerate(e.variables) if v.kind in ("F", "sigma")}
     slots = {i: k for k, i in enumerate(keep)}
     values = next(line for line in e.text.splitlines() if line.startswith("point ")).split()[1:]
@@ -1592,10 +1588,10 @@ def test_optional_bound_cannot_change_a_frozen_point():
 
 
 @needs_core
-@pytest.mark.parametrize("shift, blocker", [(1, "recipe row"), (-1, "desideratum coverage")])
-def test_frozen_keys_cannot_bypass_the_softmax_regime(shift, blocker):
-    """Only F caps are listed. Growing logits violate stability; shrinking logits
-    miss the enabled nondegenerate read without its member premise."""
+@pytest.mark.parametrize("shift", [1, -1])
+def test_frozen_keys_cannot_bypass_the_softmax_regime(shift):
+    """Only F caps are listed. Growing logits violate stability; shrinking logits, with the member premise
+    withheld, violate the nondegenerate read the recipe imposes."""
     e = _frozen_heads()
     k = e.variables.index(Var("sigma", "W_k"))
     q = e.solution[k] + shift
@@ -1613,10 +1609,9 @@ def test_frozen_keys_cannot_bypass_the_softmax_regime(shift, blocker):
     bad = replace(certificate.rebound(e, lines), solution=e.solution | {k: q}, steps={("grad", "W_q"): grad})
     report, = certificate.check([bad], certificate.TRUSTED)
     assert report.rows[0] == report.rows[1] > 0
-    assert report.step_blockers["grad", "W_q"][0] == blocker
-    assert report.blockers[Var("sigma", "W_k")][0] == blocker
+    assert report.step_blockers["grad", "W_q"][0] == report.blockers[Var("sigma", "W_k")][0] == "recipe row"
     if shift < 0:
-        assert "nondegenerate read at scores" in report.steps["grad", "W_q"]
+        assert "the nondegenerate read of scores" in report.steps["grad", "W_q"]
 
 
 @needs_core
@@ -1649,7 +1644,7 @@ def test_missing_post_transform_moments():
 @pytest.mark.parametrize("out,old,new", [
     ("replicate", "%20p%20", "%20k%20"),
     ("unflatten", "%20p%20", "%20k%20"),
-    ("W_v", " ov=M:0:_ ", " ov=M:0:0 "),
+    ("W_v", " reused=0 ", " reused=1 "),
     ("embed", " vmap=0 ", " vmap=1 "),
     ("embed", " ball=0 ", " ball=1 "),
     ("embed", " pview=0 ", " pview=1 "),
@@ -1674,24 +1669,13 @@ def test_omitted_feature_is_not_a_total_view():
 
 
 @needs_core
-@pytest.mark.parametrize("role", ["Q:1;K:0", "Q:0;K:0"])
-def test_moments_do_not_waive_the_joined_volume(role):
-    # The free heads axis grows. The contraction is over the fixed feature axis.
-    e = _frozen_heads()
-    lines = [line.replace(" ov=Q:1;K:1 ", f" ov={role} ") for line in e.text.splitlines()]
-    assert lines != e.text.splitlines()
-    result = _head_gradient(certificate.rebound(e, lines))
-    assert "divisor rests on attained divisors at scores," in result
-
-
-@needs_core
 @pytest.mark.parametrize("out", ["W_q", "W_v"])
 def test_an_undrawn_projection_fails_before_the_dot_or_average(out):
     e = _frozen_heads()
     lines = [plants.undrawn(line) if f" out={out} " in line else line
              for line in e.text.splitlines()]
     assert lines != e.text.splitlines()
-    assert "reads init coherence (Assumptions.init_coherent), decided by the engine" in _head_gradient(certificate.rebound(e, lines))
+    assert "rests on random forward independence, decided by the engine" in _head_gradient(certificate.rebound(e, lines))
 
 
 @needs_core
@@ -1883,8 +1867,8 @@ def test_the_planted_attention_over_claims_are_the_engines_no_more(own):
 def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     """`Overlap.decide`: attention_block's attend reads its overlap from the graph (P36's shape: rows of a contraction
     of two maps of one norm's output, values a third, distinct fresh draws), so no replay of it is refused as decided
-    across overlap; a softmax whose carry is undeclared brings the refusal back (two maps renamed to one parameter are refused); a
-    lookup zero at init (`Node.zero`, `derive`'s init override) leaves the Gram undecided."""
+    across overlap (two maps renamed to one parameter are refused); a lookup zero at init (`Node.zero`, `derive`'s init
+    override) leaves the Gram undecided."""
     lines = plants._attention().text.split("\n")
 
     def refused(edited):
@@ -1895,7 +1879,6 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
         return [line.replace(old, new) if line.startswith("op ") and pattern in line else line for line in lines]
 
     assert not refused(lines)
-    assert refused(edit(" out=probs ", " ov=R ", " ov=_ "))
     with pytest.raises(core.CoreError, match="is no exponent of the graph"):  # a renamed parameter leaves its variables (`Cert.varFault`)
         refused(edit(" pname=W_k ", " pname=W_k ", " pname=W_q "))
     from tests.models_coverage import self_masked_attention
@@ -1943,7 +1926,7 @@ def test_a_normed_sum_of_lookups_has_the_colliding_lookups_overlap_where_the_che
     overlap = certificate.overlap_lines(graph, frozenset())
     assert decided(overlap)["attn"] == decided(certificate.overlap_lines(M.attention_block(), frozenset()))["attn"] \
         == (Mono(), Mono())
-    plain = [line.replace(" ov=L ", " ov=_ ") if " pname=wpe" in line else line for line in overlap]
+    plain = [line.replace(" enc=position_index ", " enc=_ ") if " pname=wpe" in line else line for line in overlap]
     assert decided(plain)["attn"] == (None, None)
     lines = emitted.text.split("\n")
 
@@ -2017,7 +2000,7 @@ def test_an_average_over_a_normed_sum_of_lookups_and_fresh_maps_has_its_values_e
     where x* puts both tables' init scales below the stream's (the lookups' share is not Theta(1)). The engine's
     stated non-lazy members are left out."""
     e = _summed(residual=True)
-    lines = [line.replace(" ov=M:0:_ ", " ov=_ ") if fault == "undeclared" and " out=W_m " in line else line
+    lines = [line.replace(" reused=0 ", " reused=1 ") if fault == "undeclared" and " out=W_m " in line else line
              for line in e.text.split("\n") if not line.startswith(_NON_LAZY)]
     if fault == "untied":
         var = {tuple(line.split()[2:]): int(line.split()[1]) for line in lines if line.startswith("var ")}

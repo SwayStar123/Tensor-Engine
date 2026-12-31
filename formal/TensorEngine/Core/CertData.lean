@@ -11,6 +11,7 @@ import TensorEngine.Core.Linear
 import TensorEngine.Core.Lookup
 import TensorEngine.Core.Lp
 import TensorEngine.Core.Overlap
+import TensorEngine.Core.OverlapCarry
 import TensorEngine.Core.ValueRows
 import TensorEngine.Core.Product
 import TensorEngine.Core.Rank
@@ -93,7 +94,7 @@ structure GOp where
   once : Bool := false                    -- its valued term's `Selection.once` (set by `gop`)
   entries : Nat := 0                      -- its valued term's `NormStatistic.entries` (0: not decided; set by `gop`)
   undeclared : Bool := false              -- its valued term's `NormStatistic.undeclared` (set by `gop`)
-  overlap : Overlap.Data                  -- its overlap carries and sizes (`overlap.fields`, `Core/Overlap.lean`)
+  overlap : Overlap.Data                  -- its overlap carries and sizes (`Core/OverlapCarry.lean`, `withCarries`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
   seed : Option Exp := none               -- a loss input's backward seed per entry (`objectives.seed`; trusted)
   sends : List Bool                       -- per input, it may send a gradient there: `GOp.decideLive` (set by `parse`)
@@ -1276,15 +1277,38 @@ def withSizes (dims : List (String × String)) (ops : List GOp) : List GOp :=
     | some v => { g with fields := g.fields ++ [("vd", v)] }
     | none => g
 
-/-- Its additive Fold slots and slice carries from its valued term (`vt`: `Term.Valued.carries`,
-    `Proofs/Core/SliceParity.lean`), its parameter zero where it starts so (`paramZero`), and the term; without a term,
-    none. -/
-private def termCarries (f : Protocol.Fields) (param mapped pz : Bool) (ov : Overlap.Data) :
-    Except String (Term.Valued.Carries × Overlap.Data × Option Term.Valued) := do
+/-- What an op's carries read off its traced fields (`Overlap.Traced`): a factor; a parameter stored as an unviewed,
+    unmapped, ungrouped, unshared draw used untransposed and unrouted; ids in (a lookup encoding); a constant start. -/
+private def traced (f : Protocol.Fields) (encs : List String) : Overlap.Traced :=
+  let is := fun k v => Protocol.str f k "-" == v
+  { factor := Protocol.str f "factor" "_" != "_",
+    iid := Protocol.str f "pname" "_" != "_" && is "store" "normal" && is "support_over" "_" &&
+      ["vmap", "pview", "ball", "groups", "reused", "transpose", "execTranspose", "batched"].all (is · "0"),
+    ids := encs.head?.any (["one_hot", "position_index"].contains ·),
+    gain := is "store" "const" }
+
+/-- An average's counts off its traced attributes: keys per query, queries per key, and its value coordinates (its
+    output's size over its weights'); none where one is not a monomial. -/
+private def averageSizes (f : Protocol.Fields) : List Exp :=
+  let mono := fun s => (Protocol.parseMono s).toOption
+  ((do
+    let w ← mono ((items (Protocol.str f "insizes" "-")).headD "_")
+    pure [← mono (Protocol.str f "keys" "_"), ← mono (Protocol.str f "queries" "_"),
+          (← mono (Protocol.str f "outsize" "_")) - w]) : Option (List Exp)).getD []
+
+/-- Its carries (`Overlap.carries`, off its valued term `vt` and traced fields), its additive Fold slots and slice
+    carries (`Term.Valued.carries`, `Proofs/Core/SliceParity.lean`), its parameter zero where it starts so (`paramZero`),
+    and the term; without a term, no carry. -/
+private def termCarries (f : Protocol.Fields) (arity : Nat) (encs : List String) (param mapped pz : Bool)
+    (ov : Overlap.Data) : Except String (Term.Valued.Carries × Overlap.Data × Option Term.Valued) := do
+  let ov := { ov with roles := List.replicate arity none }
   if Protocol.str f "vt" "-" == "-" then return (⟨[], [], [], []⟩, ov, none)
   match Protocol.tokens (← Protocol.pctDecode (Protocol.str f "vt")) with
   | "term" :: ts => match Term.Valued.parseDims.run ts with
     | .ok ((t, xs, y), []) =>
+      let (roles, sized) := Overlap.carries t arity xs y (traced f encs)
+      let ov := { ov with roles, sized := sized.map (·.1 : String × Nat → String),
+                          sizes := if roles == [some Overlap.Role.weights, some .values] then averageSizes f else [] }
       let rowAxis := match ov.roles with
         | [none] | [some .lookup] | [some (.map ..)] | [some (.norm ..)] => Overlap.keepsPosition t.term
         | [some .weights, some .values] => Overlap.keySlot t ov.roles
@@ -1296,33 +1320,22 @@ private def termCarries (f : Protocol.Fields) (param mapped pz : Bool) (ov : Ove
     | _ => throw "a malformed valued term"
   | _ => throw "a malformed valued term"
 
-/-- `S`, `L`, `R`, `W`, `V`, `A` (same, lookup, rows, weights, values, sum), `N:axes`, `Q:axes`, `K:axes`, `M:axes:kept` (kept: an
-    input axis or `_`), `_` undeclared. -/
-private def roleOf (s : String) : Except String (Option Overlap.Role) :=
-  match s.splitOn ":" with
-  | ["_"] => pure none
-  | ["S"] => pure (some .same)
-  | ["L"] => pure (some .lookup)
-  | ["R"] => pure (some .rows)
-  | ["W"] => pure (some .weights)
-  | ["V"] => pure (some .values)
-  | ["A"] => pure (some .sum)
-  | ["N", ax] => do pure (some (.norm (← nats ax)))
-  | ["Q", ax] => do pure (some (.queries (← nats ax)))
-  | ["K", ax] => do pure (some (.keys (← nats ax)))
-  | ["M", ax, kept] => do
-    let kept ← if kept == "-" then pure [] else
-      (kept.splitOn ",").mapM fun k => if k == "_" then pure none else some <$> nat k
-    pure (some (.map (← nats ax) kept))
-  | _ => throw s!"bad overlap carry {s}"
-
-private def overlapData (f : Protocol.Fields) : Except String Overlap.Data := do
-  pure { roles := ← (items (Protocol.str f "ov" "-")).mapM roleOf,
-         collision := ← match Protocol.str f "ovc" "_" with
+/-- A lookup's declared collision exponent (`ovc`) and, per input, whether it is declared dense at a fixed size. -/
+private def overlapData (f : Protocol.Fields) (encs : List String) : Except String Overlap.Data := do
+  pure { collision := ← match Protocol.str f "ovc" "_" with
            | "_" => pure none
            | m => some <$> Protocol.parseMono m,
-         fixed := (items (Protocol.str f "ovf" "-")).map (· == "1"),
-         sizes := ← (items (Protocol.str f "ovs" "-")).mapM Protocol.parseMono }
+         fixed := (encs.zip (items (Protocol.str f "insizes" "-"))).map fun (e, s) =>
+           e == "dense" && (Protocol.parseMono s).toOption == some Exp.one }
+
+/-- Its carries' sizes, by the dims they name (`Overlap.Data.sized`), from the `dim` lines; none where one is unsized. A
+    softmax's rows carry only where the core decides them finite and nonempty (`hidden`, `decideVisibles`). -/
+def GOp.withCarries (dims : List (String × String)) (g : GOp) : GOp :=
+  let ov := g.overlap
+  let sizes := if ov.sized.isEmpty then ov.sizes else
+    ((ov.sized.mapM fun d => (dims.lookup d).bind fun m => (Protocol.parseMono m).toOption).getD [])
+  let roles := if ov.roles == [some .rows] && g.hidden.isSome then [none] else ov.roles
+  { g with overlap := { ov with sizes, roles } }
 
 /-- Index the initial decision scope and zip the local suffix, operator
     and independent-input facts once. No linked-list search at each edge. -/
@@ -1338,7 +1351,7 @@ def tokenIndex (ops : List GOp) (indep : List Bool)
 
 /-- An `op` line's tokens: `in=a;b enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 vmap=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- store=<law>|-
-    ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono>
+    ovc=_|<mono> grp=_|<mono>
     loss=0|1 sends=0;1|- live=0|1 (without prog) ord=<rank>` and its op fields,
     all free of unknowns and read as `r` reads them (`Trust.read`); its `oname` is its output, its `draw` and `unk` its
     parameter's stored law's (`store`: `primitives.base.sign_symmetric_draw`, `unknown_value`), its `mapped` whether its
@@ -1391,7 +1404,7 @@ def gop (r : Trust.Reading) (tokens : List String) (mapped : List String) :
       carry := [], blocks := [], regroup := [], sums := [[]],
       joint := [],
       addends := program.any (·.2.addends),
-      joins := program.all (·.2.joins), overlap := ← overlapData f,
+      joins := program.all (·.2.joins), overlap := ← overlapData f (← names (Protocol.str f "enc" "-")),
       group := ← match Protocol.str f "grp" "_" with
         | "_" => pure none
         | m => some <$> Protocol.parseMono m,
@@ -1407,9 +1420,9 @@ def gop (r : Trust.Reading) (tokens : List String) (mapped : List String) :
         | some ch => if noiseChannels.contains ch then pure (some ch) else throw s!"no noise channel {ch}"
         | Option.none => pure (some "?"),     -- not said (the `overlap` request's lines): a source to the checker
       fields := ("oname", Protocol.pctEncode out) :: f.filter fun (k, _) => !["in", "enc", "out", "stream",
-        "factor", "budget", "unit", "vmap", "zero", "prog", "ov", "ovc", "ovf", "ovs", "grp",
+        "factor", "budget", "unit", "vmap", "zero", "prog", "ovc", "grp",
         "loss", "seed", "sends", "live", "ord", "tr", "noise"].contains k }
-  let (cs, overlap, vt) ← termCarries f g.param.isSome g.mapped g.paramZero g.overlap
+  let (cs, overlap, vt) ← termCarries f arity g.encs g.param.isSome g.mapped g.paramZero g.overlap
   pure ({ g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint, overlap,
                  once := arity == 1 && vt.any Selection.once, entries := vt.elim 0 NormStatistic.entries,
                  undeclared := vt.any NormStatistic.undeclared }, notes)
@@ -1566,7 +1579,8 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
                         lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
                         calls := #[], whys := [], assume := [], stated := [], decided := [], decidedOps := [] }
   let c ← (text.splitOn "\n").foldlM (line r (mappedParams text)) empty
-  let c := { c with ops := decideLives (decideZeros (decideVisibles (withReads (withSizes c.dims c.ops)))) }
+  let c := { c with ops := decideLives (decideZeros ((decideVisibles (withReads (withSizes c.dims c.ops))).map
+    (GOp.withCarries c.dims))) }
   let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
   let c : Cert := { c with ops := decideAttained c }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"

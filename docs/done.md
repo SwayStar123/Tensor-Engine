@@ -3329,3 +3329,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   of every replay of the op; `readShare_sound` proves it the largest read row's share up to constants, both sides.
   7 step coefficients certified (mlp, lookup_mlp, gpt). Engine finding: `vocabulary.read_share` reads `1 / uses` for
   position ids read by more uses than ids, and counts an input's prefix copies as ids.
+- **Overlap carries derived by the core (2026-12-31).** `ov`, `ovs`, `ovf` are no longer sent: `Overlap.carries`
+  (`Core/OverlapCarry.lean`, `carries_sound`) reads each carry off the op's bound valued term (sums, averages, pairwise
+  contractions, fresh i.i.d. maps and lookups, softmax rows, radial norms, copies), its sizes off the `dim` lines, fixed
+  inputs off `insizes`; only the ids' collision law (`ovc`) stays declared. A softmax's rows carry only where the core
+  shows them finite and nonempty (`hidden`). Strict Adam exponents: 42/355 → 275/355 (transformer, gpt,
+  deep_transformer, attention_block). Not regained: rope (`pow`, unsigned leaves: rows not shown finite).

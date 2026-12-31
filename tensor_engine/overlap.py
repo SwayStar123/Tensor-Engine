@@ -2,7 +2,8 @@
 (claims.attention_score_scale_moment) and the Gram behind a self-contraction's off-diagonal scores
 (claims.keymask_hidden_diagonal) are read only where every op from the shared input declares that it carries the
 input's values and positions exactly; an op that declares nothing refuses, and the read stays stated. Both are decided
-in the core from the carries `fields` writes (`Core/Overlap.lean`)."""
+in the core (`Core/Overlap.lean`), which derives the carries from each op's term (`Core/OverlapCarry.lean`); the
+engine's keymask walks read `Primitive.overlap_carry`."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -10,7 +11,7 @@ from enum import Enum, auto
 
 from . import core
 from .exponents import Mono
-from .graph import DENSE, Op, Tensor
+from .graph import Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, lookup_ids
 
 
@@ -32,7 +33,6 @@ class Carry:
     role: Role
     axes: tuple[int, ...] = ()
     kept: tuple[int | None, ...] = ()   # MAP: per output axis, the input axis it keeps (None: a new coordinate)
-    counts: tuple[Mono, ...] = ()       # WEIGHTS: what the average sums over: keys per query, queries per key, value coordinates
 
 
 def _declared(op: Op) -> tuple[Carry, ...] | None:
@@ -76,42 +76,12 @@ def _collision(ids: Tensor) -> Mono | None:
     return None if collision is None else collision(lookup_ids(ids))
 
 
-def _fixed(t: Tensor) -> bool:
-    """Whether ``t`` is a dense graph input of fixed size."""
-    return t.producer is None and t.encoding == DENSE and not any(t.size.get(axis) > 0 for axis in t.size.axes)
-
-
-_LETTERS = {Role.SAME: "S", Role.LOOKUP: "L", Role.ROWS: "R", Role.WEIGHTS: "W", Role.VALUES: "V", Role.SUM: "A",
-            Role.NORM: "N", Role.QUERIES: "Q", Role.KEYS: "K", Role.MAP: "M"}
-
-
-def _token(carry: Carry | None) -> str:
-    """One input's declared carry (`Core/CertData.lean`'s `roleOf`; `_`: undeclared)."""
-    if carry is None:
-        return "_"
-    letter, axes = _LETTERS[carry.role], ",".join(map(str, carry.axes)) or "-"
-    if carry.role is Role.MAP:
-        return f"{letter}:{axes}:{','.join('_' if k is None else str(k) for k in carry.kept) or '-'}"
-    return f"{letter}:{axes}" if carry.role in (Role.NORM, Role.QUERIES, Role.KEYS) else letter
-
-
 def fields(op: Op, enc=None) -> dict[str, str]:
-    """The overlap data of ``op``'s certificate line (`Core/Overlap.lean`'s `Data`): ``ov`` each input's carry; ``ovc``
-    a lookup's collision exponent (`_`: never); ``ovf`` the inputs that are dense graph inputs of fixed size; ``ovs`` the
-    sizes of the dims the carry's axes index: a norm's output dims, a pairwise contraction's first operand's, or an
-    average's counts."""
-    from .primitives import of
-    from .rulecheck_fields import mono, opt
-    carries = [of(op).overlap_carry(op, i) for i in range(len(op.inputs))]
-    roles = {c.role for c in carries if c is not None}
-    fixed = [_fixed(t) for t in op.inputs]
-    dims = op.inputs[0].dims if Role.QUERIES in roles else op.output.dims
-    sizes = [mono(d.size, enc) for d in dims] if {Role.NORM, Role.QUERIES} & roles else \
-        [mono(n, enc) for c in carries if c is not None for n in c.counts]
-    return {"ov": ";".join(map(_token, carries)) or "-",
-            "ovc": opt(_collision(op.inputs[0]), enc) if Role.LOOKUP in roles else "_",
-            "ovf": ";".join("1" if f else "0" for f in fixed) if any(fixed) else "-",
-            "ovs": ";".join(sizes) if sizes else "-"}
+    """``ovc``: the collision exponent of a lookup's ids (`_`: never, or no ids in), a law of their declared encoding; the
+    core derives the carries from the op's term (`Core/OverlapCarry.lean`)."""
+    from .rulecheck_fields import opt
+    ids = op.inputs[0] if op.inputs and op.param is not None else None
+    return {"ovc": opt(_collision(ids), enc) if ids is not None and ids.encoding in LOOKUP_ENCODINGS else "_"}
 
 
 def decide(graph, zero: frozenset[str]) -> dict[str, tuple[Mono | None, Mono | None]]:

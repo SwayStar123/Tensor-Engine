@@ -14,7 +14,8 @@ private def sameOp (g h : GOp) : Bool :=
   let fixed := fun (o : GOp) =>
     { o with fields := [], budget := [], factor := o.factor.map (fun (x : Option Exp) => x.map fun _ => []),
              overlap := { o.overlap with collision := o.overlap.collision.map (fun _ => []),
-                                         sizes := o.overlap.sizes.map (fun _ => []) } }
+                                         sizes := o.overlap.sizes.map (fun _ => []),
+                                         fixed := o.overlap.fixed.map (fun _ => false) } }
   fixed g == fixed h && sameFields g.fields h.fields
 
 /-- The same bound graph and assumptions on two axes or rays, apart from projected exponents. -/

@@ -255,7 +255,7 @@ def test_token_band_keeps_the_trained_signal_law():
     ("middle", " tokenPowers=1 ", " tokenPowers=width:30 "),
     ("middle", " tokenPowers=1 ", " tokenPowers=batch:1 "),     # off the ray, the count alone grows: `slopes`
     ("middle", " detached=0 ", " detached=1 "),
-    ("middle", " ov=M:0:_ ", " ov=M:0:0 "),
+    ("middle", " reused=0 ", " reused=1 "),
     ("smooth", "%20p%20", "%20k%20"),
     ("project", " lossLaw=mse ", " lossLaw=callable "),
 ])

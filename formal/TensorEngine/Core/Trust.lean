@@ -51,9 +51,6 @@ def opKeys : List Entry :=
    bound "vt" "term witness" (some "-"),          -- no carries, no compiled program, no token suffix
    -- a term-less op's output zero: no input fresh or grown-free (Dependence.zeros), no exact scale (Cert.exactOf)
    trusted "zero" (some "1") "1",
-   trusted "ov" (some "-") "-",                   -- no declared carry: Overlap and ValueRows decide nothing
-   trusted "ovf" (some "-") "-",                  -- Overlap.fixedInput: no dense input of fixed size
-   trusted "ovs" (some "-") "-",                  -- the carries' sizes: no fixed average, pair volume or norm sizes
    -- structural or two-sided (attainment and the gradient's maximum want opposite values): no safe value
    -- (`sends`, `live` also where read at their absent spelling: `ops`)
    trusted "budget" none "1", trusted "sends" none "-", trusted "live" none "0", trusted "member_values" none "0",
@@ -85,6 +82,9 @@ def opKeys : List Entry :=
    derived "weightRead",                          -- the bound step's (Optim.readsWeight)
    derived "familyAxes",                          -- the solve's ray (Spectral.familyAxes)
    derived "split", derived "csum", derived "osum",   -- Cert.decideCuts (Split.decide, Copies.inputs, Copies.own)
+   -- the overlap carries off the bound term (Overlap.carries), their sizes off the dims and attributes, the fixed
+   -- dense inputs off the encodings and sizes (CertData.termCarries, overlapData, GOp.withCarries)
+   derived "ov", derived "ovs", derived "ovf",
    -- read only as a decided read the strict check refuses (Linear.lean), or where the core decides it (Cert.readShare,
    -- Cert.coreOverlap's collision, floorPremised); `adPowers` only where AdamCompile.checkGroup derives the same
    checked "read_share", checked "mean_collision", checked "stack_depth", checked "hidden_diagonal",

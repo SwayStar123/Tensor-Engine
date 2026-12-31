@@ -157,7 +157,8 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
     (`Core/ScalarSums.lean`); without a term, whether its output is exactly zero), its parameter's stored law (`store`:
     `parameter_law`, whose draw and unknown value the core reads off it), its valued term (`vt`: `reads.valued`'s
     wire; the core derives its slice and joint carries, `Core/SliceParity.lean`, its labels' sizes from the `dim` lines,
-    and checks it against its kernel's witness, `Core/TermBind.lean`) and its overlap carries."""
+    and checks it against its kernel's witness, `Core/TermBind.lean`; the core derives its overlap carries from it,
+    `Core/OverlapCarry.lean`) and a lookup's collision law (`overlap.fields`)."""
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
     return {"in": ";".join(token(t.name) for t in op.inputs) or "-",
             "enc": ";".join(token(t.encoding) if t.encoding is not None else "_" for t in op.inputs) or "-",
@@ -412,15 +413,26 @@ def lookup_counts(op, enc) -> dict:
     return {"lookup_ids": mono(ids, enc), "lookup_uses": mono(sequence_uses(op), enc)}
 
 
+_CARRY_KEYS = ("insizes", "outsize", "keys", "queries", "transpose", "batched", "support_over")
+
+
+def _carry_fields(op: Op) -> dict[str, str]:
+    """The traced fields the core's carries read past `node_fields` (`CertData.traced`, `averageSizes`, `overlapData`),
+    as an op line sends them."""
+    fields = op_fields(op, Assumptions())
+    return {k: fields[k] for k in _CARRY_KEYS} | _storage_fields(op)
+
+
 def overlap_lines(graph, zero: frozenset[str]) -> list[str]:
     """The bound lines the core's overlap decision reads (`Core/Overlap.lean`, the `overlap` request) for a graph whose
-    parameters ``zero`` are zero at init (`onset.zero_at_init`): each op's `node_fields` and parameter, the repeated
-    blocks, and a `sigma` variable for every other parameter."""
+    parameters ``zero`` are zero at init (`onset.zero_at_init`): each op's `node_fields`, traced carry fields and
+    parameter, the dims, the repeated blocks, and a `sigma` variable for every other parameter."""
     zero_params, zeros = zero_at_init(graph, zero)
     lines = [f"op {i} " + " ".join(f"{k}={v}" for k, v in {
-        **node_fields(graph, op, zeros[op.output.name]), "kind": op.kind, "law": _law(op, zero_params), **_value_map(op),
+        **node_fields(graph, op, zeros[op.output.name]), **_carry_fields(op), "kind": op.kind,
+        "law": _law(op, zero_params), **_value_map(op),
         "pname": token(op.param.name) if op.param is not None else "_"}.items()) for i, op in enumerate(graph.ops)]
-    lines += stream_lines(graph)
+    lines += dim_lines(graph, None) + stream_lines(graph)
     kept = [p for p in graph.params if p not in zero]
     return lines + [f"var {i} sigma {token(p)}" for i, p in enumerate(kept)]
 
