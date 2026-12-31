@@ -3335,3 +3335,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   inputs off `insizes`; only the ids' collision law (`ovc`) stays declared. A softmax's rows carry only where the core
   shows them finite and nonempty (`hidden`). Strict Adam exponents: 42/355 → 275/355 (transformer, gpt,
   deep_transformer, attention_block). Not regained: rope (`pow`, unsigned leaves: rows not shown finite).
+- **Split reads past fresh maps (2026-12-31).** `Split.decide` reads a fresh map of another parameter (an i.i.d.
+  Gaussian draw summing all its input's features, no input depending on it: `Cert.freshMaps`) as carrying none of
+  that parameter's rows (`cut`; `decide_false`: invariance on the cut graph). A transposed tied use behind a random
+  layer (`test_transpose_swaps_base_sizes_even_when_both_powers_are_equal`) now reads `tall_backward_scale`.
