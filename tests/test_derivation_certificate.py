@@ -3536,7 +3536,8 @@ def test_a_route_reads_no_ranking_tensor_the_core_does_not_derive():
 @needs_core
 def test_a_later_solve_binds_its_terms_on_the_first_solves_witnesses():
     """`TermBind.sharing` (read by `Chain.witnessBound`): the term witnesses are emitted once per derivation, in its
-    first solve; a later solve, with the same op lines, binds each term as the first does, and alone binds none."""
+    first solve; a later solve (along another axis: its op lines differ in sizes only) binds each term as the first
+    does, and alone binds none."""
     g = GRAPHS["prenorm_mlp_stack"]() if "prenorm_mlp_stack" in GRAPHS else M.prenorm_mlp_stack()
     _, emitted = certificate.emit(lambda: derive_for(g, ADAM), ADAM)
     first, *later = (e.text for e in emitted)
