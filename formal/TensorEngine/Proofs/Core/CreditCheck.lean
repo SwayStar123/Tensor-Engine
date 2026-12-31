@@ -112,6 +112,8 @@ def isInput (e : Expr) : Bool := e.getAppFn.consumeMData.isFVar
     quotients and numeral powers of those (no sum: a sum of signed terms can cancel). -/
 partial def isInputMonomial (e : Expr) : MetaM Bool := do
   let e := e.consumeMData.headBeta
+  if let .fvar x := e then
+    if let some v ← x.getValue? then return ← isInputMonomial v
   if isInput e || (numeral? e).isSome then return true
   let some head := e.getAppFn.constName? | return false
   let args := e.getAppArgs
@@ -254,9 +256,10 @@ def mentions (xs : Array Expr) (e : Expr) : MetaM Bool := do
   return xs.any fun x => e.containsFVar x.fvarId!
 
 /-- The factors of `b` that are not positive constants (numerators, denominators), for a bound on `q`: a constant is
-    positive and mentions only `∃` variables and variables bound before every variable of `q` and of their types (the
-    parameters the bound's constants may depend on). -/
-def orderFactors (s : Scope) (q b : Expr) : MetaM (Array Expr × Array Expr) := do
+    positive and mentions only variables bound before every variable of `q` and of their types, and the `∃` variables
+    bound before one of them (`uniform`, also returned: a witness chosen after all of them may depend on them; a dummy
+    later variable of `q` passes this test, so a marked quantity mentions none). -/
+def orderFactors (s : Scope) (q b : Expr) : MetaM (Array Expr × Array Expr × Array Expr) := do
   let mut vars := #[]
   let mut todo := #[← instantiateMVars (← zetaReduce q)]
   while h : todo.size > 0 do
@@ -266,16 +269,18 @@ def orderFactors (s : Scope) (q b : Expr) : MetaM (Array Expr × Array Expr) := 
       if e.containsFVar x.fvarId! && !vars.contains x then
         vars := vars.push x
         todo := todo.push (← instantiateMVars (← inferType x))
-  let first := (vars.filterMap s.ctx.idxOf?).foldl min s.ctx.size
-  let parameters := s.witnesses ++ s.ctx.extract 0 first
+  let indices := vars.filterMap s.ctx.idxOf?
+  let first := indices.foldl min s.ctx.size
+  let uniform := s.witnesses.filter fun w => (s.ctx.idxOf? w).any fun i => indices.any (i < ·)
+  let parameters := uniform ++ s.ctx.extract 0 first
   let constant (x : Expr) : MetaM Bool := do
     return !(← instantiateMVars x).hasAnyFVar (fun v => !parameters.contains (.fvar v)) && (← positive chainDepth x)
   let (num, den) := factors b
-  return (← num.filterM (not <$> constant ·), ← den.filterM (not <$> constant ·))
+  return (← num.filterM (not <$> constant ·), ← den.filterM (not <$> constant ·), uniform)
 
 /-- `b` as a `Bound` on `q` (`orderFactors`). -/
 def bound (s : Scope) (q b : Expr) (positive := true) : MetaM Bound := do
-  let (num, den) ← orderFactors s q b
+  let (num, den, _) ← orderFactors s q b
   return { q := ← mkLambdaFVars s.ctx q, num := ← num.mapM (mkLambdaFVars s.ctx),
            den := ← den.mapM (mkLambdaFVars s.ctx), positive }
 
@@ -288,10 +293,12 @@ def read (s : Scope) (acc : Found) (q other : Expr) (upper equal : Bool) : MetaM
   let skip (why : String) := pure { acc with ignored := acc.ignored.push why }
   if (← instantiateMVars other).find? (· == q) |>.isSome then return ← skip "bounded by itself"
   if ← mentions s.witnesses q then return ← skip "about an ∃-bound variable"
+  let (num, den, uniform) ← orderFactors s q other
+  if ← (num ++ den).anyM (mentions (s.witnesses.filter (!uniform.contains ·))) then
+    return ← skip "bounded by a witness chosen after the quantity"
   if upper || equal then
     let acc := { acc with upper := acc.upper.push (← bound s q other) }
     if !equal then return acc
-    let (num, den) ← orderFactors s q other
     if ← (num ++ den).allM fun x => do
         return !(← mentions s.witnesses x) && ((← isInputMonomial x) || (← isForm .posynomial x)) then
       return { acc with exact := true }

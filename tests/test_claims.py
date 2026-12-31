@@ -154,8 +154,8 @@ _SHAPES = {     # a marked statement (in namespace TensorEngine, `x y : ℝ`) ->
     "x ^ 2 + y ^ 2 = Pinned.read ((x + y) ^ 2 - 2 * x * y)": "exact",        # equal to a posynomial
     "∀ (h : 0 < x ^ 2 + y ^ 2), x ^ 2 + y ^ 2 ≤ Pinned.read (3 * x ^ 2 + y ^ 2) ∧ "
     "Pinned.read (3 * x ^ 2 + y ^ 2) ≤ 3 * (x ^ 2 + y ^ 2)": "exact",        # both sides, one order, one context
-    "∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ (h : 0 < x ^ 2), "
-    "l * x ^ 2 ≤ Pinned.read (2 * x ^ 2) ∧ Pinned.read (2 * x ^ 2) ≤ u * x ^ 2": "exact",  # witness constants
+    "∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ (z : ℝ) (h : 0 < z ^ 2), "
+    "l * z ^ 2 ≤ Pinned.read (2 * z ^ 2) ∧ Pinned.read (2 * z ^ 2) ≤ u * z ^ 2": "exact",  # witness constants
     "∀ (f : ℕ → ℝ) (h : ∀ k, 0 < f k), f 1 ≤ Pinned.read (f 1 + x ^ 2)": "lower",   # a quantified hypothesis
     "∀ (M : ℝ) (h : 0 < M) (z : ℝ), M * z ^ 2 ≤ Pinned.read (2 * z ^ 2) ∧ "
     "Pinned.read (2 * z ^ 2) ≤ (M + 1) * z ^ 2": "exact",    # a positive parameter bound before the quantity
@@ -171,7 +171,11 @@ _SHAPES = {     # a marked statement (in namespace TensorEngine, `x y : ℝ`) ->
     "∀ (N : ℕ) (h : 0 < y), y ≤ Pinned.read ((N : ℝ) * y + y) ∧ Pinned.read ((N : ℝ) * y + y) ≤ (N + 1) * y": "upper",
     "(∀ z : ℝ, z ≤ 0 → 1 ≤ Pinned.read (y ^ 2 + 1)) ∧ ∀ z : ℝ, 0 < z → Pinned.read (y ^ 2 + 1) ≤ 2": "upper",  # planted:
     # bounds under different hypotheses do not pair
-    "∃ u : ℝ, Pinned.read (x ^ 2) ≤ u": "upper",             # an upper bound under an ∃ on a quantity free of it
+    "∃ u : ℝ, ∀ z : ℝ, Pinned.read (z ^ 2 / (z ^ 2 + 1)) ≤ u": "upper",  # a witness bound before the quantity
+    "∃ u : ℝ, Pinned.read (x ^ 2) ≤ u": "none",              # planted: a witness chosen after the quantity
+    "∀ n : ℕ, 0 < n → ∃ C c : ℝ, 0 < C ∧ 0 < c ∧ Pinned.read ((n : ℝ) ^ 2) ≤ C * n ∧ "
+    "c * n ≤ Pinned.read ((n : ℝ) ^ 2)": "none",             # planted: so are these, of any order
+    "let d := x - y; Pinned.read (x - y) = d": "upper",      # planted: a let is its value
     "0 ≤ Pinned.read (x ^ 2)": "none",                       # planted: bounded below by zero
     "∀ (h : 0 < y), 0 * y ≤ Pinned.read (y + y)": "none",    # planted: a product with zero
     "min y 0 ≤ Pinned.read (y ^ 2)": "none",                 # planted: a minimum
