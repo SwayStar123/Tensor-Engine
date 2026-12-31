@@ -12,7 +12,7 @@ from ..errors import DerivationError
 from . import contractions, diff, term
 from .memo import dependent, fact
 from .reads import feature_labels, interval
-from .scalar import _function, _list
+from .scalar import _function, _list, machine_epsilon
 
 UNKNOWN, COTANGENT, WEIGHT, INPUT = range(4)
 PACKED, SPLIT, PORT = range(3, 6)    # onset projection only (Core.Copy.regroup)
@@ -319,8 +319,8 @@ def _path_node(op, t, values, profiles):
         q = op.attrs.get("base_factor", 1.)
         return "lit " + core._fraction(Fraction(q)) if math.isfinite(q) else "scalar ? 0"
     if isinstance(t, term.Const) and not t.labels:
-        if isinstance(t.value, (CountRatio, NominalCount)):
-            return "lit 1 1"   # strictly positive count factors
+        if isinstance(t.value, (CountRatio, NominalCount)) or t.value is machine_epsilon:
+            return "lit 1 1"   # strictly positive factors resolved at execution
         if type(t.value) in (float, int, Fraction) and math.isfinite(t.value):
             return "lit " + core._fraction(Fraction(t.value))
     if isinstance(t, term.Ein):

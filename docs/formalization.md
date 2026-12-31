@@ -297,9 +297,10 @@ New area `StepConstants` (`Proofs/StepConstants.lean`, `Proofs/StepConstants/{Ga
 - [ ] The invariance sweep (`Primitive.invariance`, `onset.invariant_params`): the softmax shift invariance is tested against autograd; a Lean statement (a loss invariant to a key shift has gradient 0 there) is not written
 - Onset: `Core.Copy.support_sound` certifies constancy from absent dependencies, not variation from their presence.
   `covered_sound` handles copied shifts under the exact `JetShift` contract. For an accepted marked addition,
-  `route_sound` proves that its real sum is a nonzero constant on the probes or differs on two probes. This requires
-  `Models` and `Positioned` for both operands on the **same** assignments: zero and positive free entries, or two
-  coordinates on one nontrivial free-input axis. Positive values alone do not prove variation. Fixed totals use
+  `route_sound` proves a nonzero probe of its real sum: the meeting witness of the whole sum (`witnessed_sound`), or
+  two differing probes of a free-port contrast. This requires `Models` and `Positioned` for both operands on the
+  **same** assignments: zero and positive free entries, or two coordinates on one nontrivial free-input axis. A
+  witness at one coordinate only (a corner) leaves the sum a contrast, which a selection refuses. Fixed totals use
   certified whole fibres. At marked meetings, `product_meeting` and `contract_meeting` require a proved zero or
   a nonzero probe for the result. The corner probes put a unit impulse at the same end of each free dense port.
   Contractions using a corner require nonnegative products and a simultaneous hit on the contracted fibre.

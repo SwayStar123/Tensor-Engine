@@ -600,43 +600,6 @@ private theorem sum_models (hx : Models p x) (hy : Models q y) :
       cases s <;> simp at sx sy ⊢ <;> linarith
     · contradiction
 
-/-- An accepted marked addition of readings satisfying their local
-    certificates on common assignments is either a signed nonzero
-    constant or differs on two probes. In particular it cannot vanish
-    identically. The codec, DAG translation and common feasibility of
-    the port/kernel readings are hypotheses, not proved by this result. -/
-theorem route_sound {out : Path} {l r : List Axis}
-    (ok : route p q l r = some out) (mark : p.reduced || q.reduced)
-    (hx : Models p x) (hy : Models q y) (ax : Positioned p l x) (ay : Positioned q r y) :
-    Models out (x + y) ∧
-    ((∃ s, ConstantSign s (x + y)) ∨ ∃ i j, x i + y i ≠ x j + y j) := by
-  have sum := sum_models hx hy
-  have marked : (sumPath p q).reduced = true := by simpa [sumPath, inheritPaths] using mark
-  simp only [route] at ok
-  split at ok
-  · rw [← Option.some.inj ok]
-    refine ⟨sum, ?_⟩
-    rename_i cert
-    simp only [marked, Bool.not_true, Bool.false_or, Bool.or_eq_true, Option.isSome_iff_exists] at cert
-    rcases cert with ⟨s, h⟩ | ⟨d, h⟩
-    · exact Or.inl ⟨s, sum.factor s h⟩
-    · have change := sum.direction d h
-      right
-      refine ⟨.low, .high, ?_⟩
-      cases d
-      · exact ne_of_lt change
-      · exact ne_of_gt change
-  · split at ok
-    · rw [← Option.some.inj ok]
-      refine ⟨⟨sum.pos, sum.base, sum.zero, sum.direction, sum.factor⟩, Or.inr ?_⟩
-      rename_i cert
-      rcases Bool.or_eq_true_iff.mp cert with h | h
-      · obtain ⟨i, ne⟩ := variesApart_sound h ax ay
-        exact ⟨_, _, ne⟩
-      · obtain ⟨i, ne⟩ := variesApart_sound h ay ax
-        exact ⟨.axis i false, .axis i true, by simpa [add_comm] using ne⟩
-    · contradiction
-
 /- The endpoint witnesses in Models need not be at the same coordinate
    in two operands. Use separate, *common* experiments: free dense ports
    are unit impulses at the first (false) or last (true) corner. All
@@ -668,20 +631,12 @@ theorem meets_marked {xs : List Path} (two : 2 ≤ (xs.filter Path.reduced).leng
   exact (Bool.and_eq_true _ _).mpr ⟨List.any_eq_true.mpr ⟨x, List.mem_filter.mp hx⟩,
     decide_eq_true (two.trans count)⟩
 
-/-- The gate consumes an actual common-coordinate certificate, not a
-    contrast flag. On a marked meeting it proves a zero reading or
-    exhibits a nonzero probe, under the constructor's transfer laws. -/
-theorem checked_sound {args : List Path} {out : Path}
-    (ok : checked args p = some out) (marked : meets args)
-    (hx : Models p x) (corners : Corners p x) :
-    out = p ∧ ((p.zero = true ∧ ∀ i, x i = 0) ∨ ∃ i, x i ≠ 0) := by
-  simp only [checked, marked, Bool.true_and] at ok
-  split at ok
-  · contradiction
-  rename_i h
-  refine ⟨(Option.some.inj ok).symm, ?_⟩
-  have proof : witnessed p = true := by simpa using h
-  simp only [witnessed, Bool.or_eq_true, Option.isSome_iff_exists, decide_eq_true_eq] at proof
+/-- A meeting certificate proves a zero reading or exhibits a nonzero
+    probe, under the constructor's transfer laws. -/
+theorem witnessed_sound (proof : witnessed p) (hx : Models p x) (corners : Corners p x) :
+    (p.zero = true ∧ ∀ i, x i = 0) ∨ ∃ i, x i ≠ 0 := by
+  simp only [witnessed, everywhere, Bool.or_eq_true, Option.isSome_iff_exists,
+    decide_eq_true_eq] at proof
   rcases proof with ((((hz | hp) | ⟨s,hs⟩) | ⟨d,hd⟩) | first) | last
   · exact Or.inl ⟨hz, hx.zero hz⟩
   · exact Or.inr ⟨.high, (hx.pos hp).ne'⟩
@@ -700,6 +655,67 @@ theorem checked_sound {args : List Path} {out : Path}
   · have hit := corners true
     rw [last] at hit
     exact Or.inr ⟨.corner true, (hit.2 trivial).ne'⟩
+
+/-- The gate consumes an actual common-coordinate certificate, not a
+    contrast flag. On a marked meeting it proves a zero reading or
+    exhibits a nonzero probe, under the constructor's transfer laws. -/
+theorem checked_sound {args : List Path} {out : Path}
+    (ok : checked args p = some out) (marked : meets args)
+    (hx : Models p x) (corners : Corners p x) :
+    out = p ∧ ((p.zero = true ∧ ∀ i, x i = 0) ∨ ∃ i, x i ≠ 0) := by
+  simp only [checked, marked, Bool.true_and] at ok
+  split at ok
+  · contradiction
+  rename_i h
+  exact ⟨(Option.some.inj ok).symm, witnessed_sound (by simpa using h) hx corners⟩
+
+private theorem pulse_add {a b : Pulse} {e : Prop} {u v : ℝ}
+    (ha : a.Holds e u) (hb : b.Holds e v) : (a.add b).Holds e (u + v) := by
+  cases a <;> cases b <;> simp_all [Pulse.Holds, Pulse.add]
+  exact ⟨add_nonneg ha.1 hb.1, fun h => add_pos (ha.2 h) (hb.2 h)⟩
+
+/-- An accepted marked addition of readings satisfying their local
+    certificates on common assignments has a nonzero probe: the meeting
+    witness of the whole sum, or a free-port contrast differing on two
+    probes. It cannot vanish identically. A witness at one coordinate
+    only leaves the result a contrast (`move` refuses it). The codec,
+    DAG translation and common feasibility of the port/kernel readings
+    are hypotheses, not proved by this result. -/
+theorem route_sound {out : Path} {l r : List Axis}
+    (ok : route p q l r = some out) (mark : p.reduced || q.reduced)
+    (hx : Models p x) (hy : Models q y) (cx : Corners p x) (cy : Corners q y)
+    (ax : Positioned p l x) (ay : Positioned q r y) :
+    Models out (x + y) ∧ (∃ i, x i + y i ≠ 0) ∧
+      (everywhere (sumPath p q) = false → out.contrast = true) := by
+  have sum := sum_models hx hy
+  have marked : (sumPath p q).reduced = true := by simpa [sumPath, inheritPaths] using mark
+  have corners : Corners (sumPath p q) (x + y) := fun s => pulse_add (cx s) (cy s)
+  have nonzero (cert : witnessed (sumPath p q)) : ∃ i, x i + y i ≠ 0 := by
+    rcases witnessed_sound cert sum corners with ⟨zero, _⟩ | ⟨i, ne⟩
+    · simp [sumPath, inheritPaths] at zero
+    · exact ⟨i, ne⟩
+  have apart {i : Nat} {a b : Bool} (ne : x (.axis i a) + y (.axis i a) ≠ x (.axis i b) + y (.axis i b)) :
+      ∃ j, x j + y j ≠ 0 := by
+    by_cases z : x (.axis i a) + y (.axis i a) = 0
+    · exact ⟨.axis i b, fun h => ne (z.trans h.symm)⟩
+    · exact ⟨_, z⟩
+  simp only [route] at ok
+  split at ok
+  · rw [← Option.some.inj ok]
+    rename_i cert
+    simp only [marked, Bool.not_true, Bool.false_or] at cert
+    exact ⟨sum, nonzero (by simp [witnessed, cert]), fun h => by simp [h] at cert⟩
+  · split at ok
+    · rw [← Option.some.inj ok]
+      refine ⟨⟨sum.pos, sum.base, sum.zero, sum.direction, sum.factor⟩, ?_, fun _ => rfl⟩
+      rename_i cert
+      rcases Bool.or_eq_true_iff.mp cert with h | h
+      · rcases Bool.or_eq_true_iff.mp h with w | h
+        · exact nonzero w
+        · exact apart (variesApart_sound h ax ay).choose_spec
+      · obtain ⟨i, ne⟩ := variesApart_sound h ay ax
+        exact apart (a := false) (b := true) (by simpa [add_comm] using ne)
+    · contradiction
 
 theorem pulse_source (free pos data s : Bool) (edge : Prop) [Decidable edge]
     (c : ℝ) (positive : 0 < c) :
@@ -808,11 +824,6 @@ theorem pulse_reduce {out : Path} {deps : List Nat} {n axis : Nat} {s : Bool}
   cases h : p.pulse s <;> simp [h, Pulse.keepZero, Pulse.Holds] at read ⊢
   simp [read]
 
-private theorem pulse_add {a b : Pulse} {e : Prop} {u v : ℝ}
-    (ha : a.Holds e u) (hb : b.Holds e v) : (a.add b).Holds e (u + v) := by
-  cases a <;> cases b <;> simp_all [Pulse.Holds, Pulse.add]
-  exact ⟨add_nonneg ha.1 hb.1, fun h => add_pos (ha.2 h) (hb.2 h)⟩
-
 theorem pulse_route {out : Path} {l r : List Axis} {s : Bool} {e : Prop} {u v : ℝ}
     (ok : route p q l r = some out)
     (ha : (p.pulse s).Holds e u) (hb : (q.pulse s).Holds e v) :
@@ -912,9 +923,9 @@ theorem scalar_meeting {fn : Option Term.Fn} {ps : List Path} {out : Path}
   subst out
   match ps with
   | [] | [_] => simp at len
-  | a :: b :: c :: rest => simp [witnessed, scalar, inheritPaths] at cert
+  | a :: b :: c :: rest => simp [witnessed, everywhere, scalar, inheritPaths] at cert
   | [a,b] =>
-    simp [witnessed, scalar, inheritPaths] at cert
+    simp [witnessed, everywhere, scalar, inheritPaths] at cert
     have eq : fn = some .div := by
       have h := cert.1.1.1
       cases fn with

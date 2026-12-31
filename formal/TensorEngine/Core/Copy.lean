@@ -118,11 +118,13 @@ def inheritPaths (xs : List Path) : Path :=
 def meets (xs : List Path) :=
   xs.any Path.reduced && (xs.filter fun x => x.reduced || x.data).length ≥ 2
 
+/-- A certificate at every coordinate: a later selection keeps it. -/
+def everywhere (p : Path) := p.zero || p.pos || p.factor.isSome || p.direction.isSome
+
 /-- Neither a carried contrast nor equality of summaries is evidence.
     Require a result certificate at the meeting itself. -/
 def witnessed (p : Path) :=
-  p.zero || p.pos || p.factor.isSome || p.direction.isSome ||
-    decide (p.pulse false = .hit) || decide (p.pulse true = .hit)
+  everywhere p || decide (p.pulse false = .hit) || decide (p.pulse true = .hit)
 
 def checked (xs : List Path) (p : Path) : Option Path :=
   if meets xs && !witnessed p then none else some p
@@ -235,13 +237,14 @@ def sumPath (x y : Path) : Path :=
     direction := if fixed x then trend y else if fixed y then trend x
       else if trend x == trend y then trend x else none }
 
-/-- Only a proved nonzero constant, a strict change of every nonconstant
-    contribution in the same direction, or a free-port contrast against
-    a certified constant shift may discharge a marked sum. -/
+/-- A marked sum passes as is with a certificate at every coordinate.
+    A corner witness or a free-port contrast against a certified constant
+    shift leaves it a contrast: a selection may drop the witness. -/
 def route (x y : Path) (left right : List Axis) : Option Path :=
   let z := sumPath x y
-  if !z.reduced || z.factor.isSome || z.direction.isSome then some z
-  else if variesApart x left right || variesApart y right left then some { z with contrast := true }
+  if !z.reduced || everywhere z then some z
+  else if witnessed z || variesApart x left right || variesApart y right left then
+    some { z with contrast := true }
   else none
 
 /-- The verified alternating kernel is a single positive operation.
