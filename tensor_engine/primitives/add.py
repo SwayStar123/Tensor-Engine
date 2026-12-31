@@ -3,7 +3,6 @@ from __future__ import annotations
 
 
 from .. import provenance
-from ..capture import join_scaled, leading_indices
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from ..graph import Graph, Tensor
@@ -37,12 +36,6 @@ class Add(Primitive):
         # ||a + b||_psi2 <= ||a||_psi2 + ||b||_psi2; independent along a dim only for operands with disjoint random
         # sources (`heavier`)
         return scaled_tail(op, heavier(op, *tails))
-
-    def capture_law(self, op, laws, scales):
-        return join_scaled(laws, [scales[t.name] for t in op.inputs])
-
-    def capture_inputs(self, op, laws, scales):
-        return leading_indices([scales[t.name] for t in op.inputs])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = exponents.edge("add", None).rule_set(kind)

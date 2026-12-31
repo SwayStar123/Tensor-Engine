@@ -67,9 +67,6 @@ class Scale(Primitive):
         given = {} if base_factor is None else {"base_factor": base_factor}
         return graph._op(Scale.kind, (x,), x.dims, name, factor=factor, free_axes=free_axes, **given)
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
     entry_tail = loaded_table_tail
 
     def rescaling(self, op):

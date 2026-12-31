@@ -29,7 +29,6 @@ from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
                            UNCORRELATED_SUMMED_COORDINATES, VALUES_GRADIENT_INDEPENDENCE, Stated)
-from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, exact_count
@@ -269,13 +268,6 @@ class Mix(Primitive):
         return graph._op(Mix.kind, (weights, values), targets + values.dims[len(over):], name, over=over,
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),
                          **copies, **pair_map)
-
-    def capture_law(self, op, laws, scales):
-        # per position a mixture over a feature-like dim (streams, heads), or with ``keys`` an average over positions
-        return averaged(laws[1]) if op.attrs.get("keys") is not None else laws[1]
-
-    def capture_inputs(self, op, laws, scales):
-        return (1,)
 
     def invariance(self, op, out, copies):
         """sum_i w_ik x_i of values that are identical along the summed dims is (sum_i w_ik) x: a change of the weights

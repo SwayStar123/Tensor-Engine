@@ -111,7 +111,7 @@ class ScoreBias(AddedParameter):
         rows = extent(ctx, op.param.out_dims[:1]) ** 0.5
         return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + rows * weight, weight=rows)
 
-    # `capture_law`, `coherence_sign`: not derived for a table row shared by several pairs (Primitive's top)
+    # `coherence_sign`: not derived for a table row shared by several pairs (Primitive's top)
 
     def limit(self, op, model, xs, layer, name):
         from .. import torch_ops

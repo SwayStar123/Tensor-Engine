@@ -62,9 +62,6 @@ class Gain(Primitive):
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name), **attrs)
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
     def entry_tail(self, op, tails):
         # x * w, w at init a constant times a derived scale (`init`, a traced "const": `derived_scale_tail`) or a
         # Gaussian draw: a bounded x times Gaussian entries is sub-Gaussian (|x w| <= M |w|, whatever x's dependence

@@ -46,10 +46,6 @@ class Stream(Primitive):
         """
         return graph._op(Stream.kind, (x,), x.dims, name, depth=depth)
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]  # the blocks' writes join at `capture.input_laws`
-
-
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # the identity (`rescaling.gauges` ties the start to its block's output)
 

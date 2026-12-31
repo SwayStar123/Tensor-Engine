@@ -17,15 +17,17 @@ def _transfer(out):
     return rules.read(out).transfer
 
 
-def capture_stated(out, primitive, op, laws, scales):
-    if out is None:
-        return ()
+def joint_guard(out, primitive):
+    """When ``out``'s capture law uses `JOINT_CAPTURE_INDEPENDENCE` (`rules.JointCapture`), None if never."""
     if primitive.rule_set.source is not None:
-        guard = _transfer(out).joint
-    elif isinstance(out, term.Red) and contractions.mixture_axis(out):
-        guard = rules.JointCapture.KNOWN
-    else:
-        return ()
+        return _transfer(out).joint
+    if isinstance(out, term.Red) and contractions.mixture_axis(out):
+        return rules.JointCapture.KNOWN
+    return None
+
+
+def capture_stated(out, primitive, op, laws, scales):
+    guard = None if out is None else joint_guard(out, primitive)
     if guard is None:
         return ()
     law = primitive.capture_law(op, laws, scales)

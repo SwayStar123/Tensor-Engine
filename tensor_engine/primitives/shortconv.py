@@ -21,7 +21,6 @@ import math
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
-from ..capture import averaged
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
@@ -120,9 +119,6 @@ class ShortConv(Primitive):
         p = graph._param(name, x.dims + (kernel,), zero_init=zero_init)
         uses = graph._parameter_uses(x, x.dims, name=name)
         return graph._op(ShortConv.kind, (x,), x.dims, name, param=p, kernel=kernel, uses=uses)
-
-    def capture_law(self, op, laws, scales):
-        return averaged(laws[0])
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet("shortconv", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),

@@ -11,7 +11,6 @@ import numpy as np
 
 from .. import rulelang
 from ..assumptions import SCALED_REGROUP_DIVISIBLE
-from ..capture import Law
 from ..defn import movement, term
 from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
@@ -678,9 +677,6 @@ class Reshape(Gather, Primitive):
         if "physical_shape" in op.attrs and op.inputs[0].physical_layout is None:
             return None
         return self._feature_order(op)
-
-    def capture_law(self, op, laws, scales):
-        return Law.UNKNOWN if "position_index" in op.attrs else laws[0]
 
     def invariance(self, op, out, copies):
         # exact shift invariance (not a scale's): a shift the same at every position stays one under a selection of

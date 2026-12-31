@@ -4,7 +4,6 @@ from __future__ import annotations
 from fractions import Fraction
 
 from .. import provenance
-from ..capture import shifted
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
@@ -129,9 +128,6 @@ class Bias(AddedParameter):
             attrs["channel_axis"] = channel_axis
         return graph._op(Bias.kind, (x,), x.dims, name, param=p, param_slice=param_slice,
                          uses=graph._parameter_uses(x, expected, name=name) + uses, **attrs)
-
-    def capture_law(self, op, laws, scales):
-        return shifted(laws[0])
 
     rule_set = AddedParameter.rule_set      # owned here: its claims are Bias's (`claim_readers`, `rulelang.lean`)
     claims = rule_set.claims()

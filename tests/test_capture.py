@@ -599,81 +599,63 @@ def test_primitive_laws_on_a_lookup_stream():
 
 
 def test_primitive_capture_laws_by_branch():
-    """Representative propagation, join, normalization, product, and concatenation branches are checked directly."""
-    from types import SimpleNamespace
-
+    """The term fold's branches (`defn.capture`) on built ops: passes, shifts, sums and energy-weighted joins, products,
+    averaging contractions, position moves."""
+    from tensor_engine.capture import CaptureScales
     from tensor_engine.exponents import mono_max
     from tensor_engine.primitives import of
 
     F, M, D, U = Law.FRAME, Law.MEAN, Law.DIFFUSE, Law.UNKNOWN
+    g = Graph()
+    d, e, heads, head_dim = g.dim("d", width=1), g.dim("e", width=1), g.dim("heads"), g.dim("head_dim")
+    x, y = (g.input(name, d, encoding="dense") for name in ("x", "y"))
 
-    def tensor(name, size=Mono(), producer=None):
-        return SimpleNamespace(name=name, size=size, producer=producer)
+    def law(t, laws, scales=None, assumptions=Assumptions(), inputs=False):
+        op = t.producer
+        values = CaptureScales(scales or {s.name: Mono() for s in op.inputs})
+        values.assumptions, values.factors, values.params = assumptions, None, None
+        return (of(op).capture_inputs if inputs else of(op).capture_law)(op, laws, values)
 
-    class Scales(dict):
-        assumptions = Assumptions()
+    every = (F, M, D, U)
+    for t in (g.linear(x, e, "W"), g.gain(x, "gain", (d,)), g.scale(x, Mono(), "scale"), g.stop_gradient(x, "stop"),
+              g.reshape(x, (d,), "same"), g.stream(x, "s", depth=Mono.of(depth=1))):
+        assert [law(t, [a]) for a in every] == list(every)
+    for t in (g.bias(x, "b"), g.offset(x, "one", value=1.0)):
+        assert [law(t, [a]) for a in every] == [F, M, U, U]
+    dropped = g.dropout(x, name="drop")
+    assert [law(dropped, [a]) for a in every] == [M, M, D, U]
+    assert law(g.slice(x, (d,), "first", position_index=(1, 0)), [F]) is U
+    rotated = g.rope(g.input("q", (heads, head_dim), encoding="dense"), "rope", over=head_dim)
+    assert [law(rotated, [a]) for a in (D, F, M, U)] == [D, U, U, U]
 
-    def law(kind, laws, attrs=None, sizes=None, scales=None, assumptions=Assumptions()):
-        sizes = sizes or [Mono()] * len(laws)
-        inputs = [tensor(f"x{i}", size) for i, size in enumerate(sizes)]
-        op = SimpleNamespace(kind=kind, inputs=inputs, attrs=attrs or {})
-        values = Scales(scales or {x.name: Mono() for x in inputs})
-        values.assumptions = assumptions
-        return of(op).capture_law(op, laws, values)
+    added = g.add(x, y, "sum")
+    assert law(added, [F, D]) is M and law(added, [D, U]) is U
+    assert law(added, [D, M], {"x": Mono(), "y": Mono.of(width=-1)}) is D
 
-    passthrough = ("linear", "depth_stack", "expand", "gain", "grouped", "scale", "stop_gradient", "stream")
-    for kind in passthrough:
-        assert [law(kind, [x]) for x in (F, M, D, U)] == [F, M, D, U]
-    assert law("route", [U, F]) is U
-    assert [law("keymask", [x]) for x in (F, M, D, U)] == [F, M, D, U]
-    assert [law("sinkhorn", [x]) for x in (F, M, D, U)] == [M, M, M, M]
-    assert [law("delta_rule", [F, F, x]) for x in (F, M, D, U)] == [U, U, U, U]
+    product = g.mul(x, y, "product")
+    for laws, expected in (([U, F], U), ([F, F], F), ([F, M], M), ([D, D], U), ([D, F], U)):
+        assert law(product, laws) is expected
+    assert law(product, [D, D], assumptions=Assumptions(capture_joint_law="independent")) is D
+    assert law(g.mul(x, x, "square"), [D, D]) is M          # x * x >= 0: a mean whatever the joint law
 
-    for kind in ("dropout", "position_reduce", "shortconv"):
-        assert [law(kind, [x]) for x in (F, M, D, U)] == [M, M, D, U]
-    assert [law("pool", [x, F]) for x in (F, M, D, U)] == [U, U, U, U]
-    assert law("attend", [U, F]) is M
-    assert law("attend", [F, D]) is D
-    assert law("mix", [U, F], {"keys": Mono()}) is M
-    assert law("mix", [U, F], {"keys": None}) is F
-
-    for kind in ("add", "residual", "lerp", "depth_push", "depth_read"):
-        assert law(kind, [F, D]) is M
-        assert law(kind, [D, U]) is U
-    assert law("hyper_residual", [D, M, M, D]) is D
-
-    assert law("norm", [M], {"norm_kind": "layer"}) is U
-    assert law("norm", [M], {"norm_kind": "rms"}) is M
-    assert law("norm", [F], {"norm_kind": "layer"}) is F
-    assert [law("rope", [x]) for x in (D, F, M, U)] == [D, U, U, U]
-    assert law("reshape", [F]) is F
-    assert law("reshape", [F], {"position_index": 0}) is U
-    for kind in ("bias", "offset"):
-        assert [law(kind, [x]) for x in (F, M, D, U)] == [F, M, U, U]
-
-    for laws, expected in (([U, F], U), ([F, F], F), ([F, M], M)):
-        assert law("mul", laws) is expected
-    assert law("mul", [D, D]) is U
-    assert law("mul", [D, F]) is U
-    joint = Assumptions(capture_joint_law="independent")
-    assert law("mul", [D, D], assumptions=joint) is D
-    x = tensor("x")
-    square = SimpleNamespace(kind="mul", inputs=[x, x], attrs={})
-    assert of(square).capture_law(square, [D, D], Scales()) is M          # x * x >= 0: a mean whatever the joint law
-    assert law("route", [F, D], assumptions=joint) is D
-    assert law("pool", [D, F], assumptions=joint) is D
-    assert [law("delta_rule", [F, F, x], assumptions=joint) for x in (F, M, D, U)] == [M, M, D, U]
+    scores = g.contract(g.linear(x, e, "W_q"), g.linear(x, e, "W_k"), over=e, name="scores", scale=None)
+    attended = g.attend(g.softmax(scores, "probs"), g.linear(x, e, "W_v"), "att")
+    assert law(attended, [U, F]) is M and law(attended, [F, D]) is D
+    n = g.dim("n")
+    keyed = g.mix(g.input("w", n, encoding="dense"), g.input("v", n, encoding="dense"), n, "keyed", keys=g.counts.seq)
+    # no output feature: the values carry the key label, read at other positions
+    assert [law(keyed, [F, a]) for a in (F, D)] == [M, D] and law(keyed, [U, F], inputs=True) == (1,)
 
     big, small = Mono(), Mono.of(width=-1)
-    assert law("concat", [D, M], sizes=[Mono(), Mono()], scales={"x0": big, "x1": big}) is M
-    assert law("concat", [D, M], sizes=[Mono(), Mono()], scales={"x0": big, "x1": small}) is D
-    assert law("concat", [M, D], sizes=[Mono(), Mono()], scales={"x0": big, "x1": small}) is M
+    cat = g.concat([x, y], (g.dim("d2", width=1),), "cat")
+    assert law(cat, [D, M], {"x": big, "y": big}) is M
+    assert law(cat, [M, M], {"x": big, "y": big}) is M     # disjoint coordinates: the means cannot cancel
+    assert law(cat, [D, M], {"x": big, "y": small}) is D
+    assert law(cat, [M, D], {"x": big, "y": small}) is M
     envelope = mono_max([Mono.of(width=1), Mono.of(depth=1)])           # piecewise: no single power law
-    assert law("concat", [D, M], scales={"x0": envelope, "x1": small}) is D
-    # the input selection squares the envelope scale like the law does: 2*max(w, d) leads 2*w, while the raw max(w, d)
-    # would cross 2*w
-    cat = SimpleNamespace(kind="concat", inputs=[tensor("x0"), tensor("x1")], attrs={})
-    assert of(cat).capture_inputs(cat, [D, M], {"x0": envelope, "x1": Mono.of(width=1)}) == (0,)
+    assert law(cat, [D, M], {"x": envelope, "y": small}) is D
+    # the energy squares the envelope scale: 2*max(w, d) leads 2*w, while the raw max(w, d) would cross 2*w
+    assert law(cat, [D, M], {"x": envelope, "y": Mono.of(width=1)}, inputs=True) == (0,)
 
 
 def test_delta_rule_capture_requires_joint_score_value_independence():
@@ -704,12 +686,13 @@ def test_delta_rule_capture_requires_joint_score_value_independence():
 ])
 def test_activation_capture_metadata(fn, scale, input_law, expected):
     """Exact activation metadata determines zero versus nonzero Gaussian means."""
-    from types import SimpleNamespace
-
+    from tensor_engine.capture import CaptureScales
     from tensor_engine.primitives import of
-    x = SimpleNamespace(name="x")
-    op = SimpleNamespace(kind="act", inputs=[x], attrs={"fn": fn})
-    assert of(op).capture_law(op, [input_law], {"x": scale}) is expected
+    g = Graph()
+    op = g.act(g.input("x", g.dim("d", width=1), encoding="dense"), fn, name="y").producer
+    scales = CaptureScales({"x": scale})
+    scales.assumptions = Assumptions()
+    assert of(op).capture_law(op, [input_law], scales) is expected
 
     from tensor_engine.activations import ACTIVATIONS
     assert all(a.gaussian_mean_nonzero is None for a in ACTIVATIONS.values() if a.odd)

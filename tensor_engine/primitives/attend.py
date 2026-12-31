@@ -10,7 +10,6 @@ import numpy as np
 from .. import provenance, rulelang
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SPREAD_ATTENTION,
                            UNCORRELATED_SUMMED_COORDINATES, VALUE_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)
-from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import Mono
@@ -77,12 +76,6 @@ class Attend(Primitive):
         shown = pairs_of(graph, probs, keys, queries, ZERO)
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=shown.keys, queries=shown.queries,
                          **count_attrs(key_count))
-
-    def capture_law(self, op, laws, scales):
-        return averaged(laws[1])             # an average of the values over the keys
-
-    def capture_inputs(self, op, laws, scales):
-        return (1,)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(

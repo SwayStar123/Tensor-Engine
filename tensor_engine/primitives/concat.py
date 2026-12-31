@@ -12,7 +12,6 @@ from ..defn.memo import term_for
 from .. import provenance, rulelang
 from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
                            Stated)
-from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
@@ -197,13 +196,6 @@ class Concat(Gather, Primitive):
     def invariance(self, op, out, copies):
         # along features a shift of one part, the same at every position, is one of the output; along positions not
         return [passes(out, () if op.attrs.get("along") == "positions" else SHIFTS)] * len(op.inputs)
-
-    def capture_law(self, op, laws, scales):
-        # a part's energy share is its size times its squared scale
-        return join_scaled(laws, [t.size + scales[t.name] * 2 for t in op.inputs])
-
-    def capture_inputs(self, op, laws, scales):
-        return leading_indices([t.size + scales[t.name] * 2 for t in op.inputs])
 
     def rescaling(self, op):
         parts = range(len(op.inputs))

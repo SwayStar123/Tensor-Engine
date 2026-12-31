@@ -46,10 +46,9 @@ from .. import certified, claims as claim_set, core, provenance, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
                            LIMITING_MEMBER_TAIL, TAIL_CHANCE, TAIL_SHORTFALL, PRODUCT_CHANGE_MOMENTS,
                            RESONANT_BASE_CONSTANTS,
-                           ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, GradientScale, JointLaw,
+                           ROUTED_SELECTION, ROUTER_MAXIMALITY, ROUTER_OWN_DESCENT, GradientScale,
                            NORMALIZER_EPS, SELECTION_BIAS, SPREAD_ROUTING, Stated, UNCORRELATED_MEMBERS,
                            UNCORRELATED_OWN_CHANGES)
-from ..capture import Law, averaged
 from .. import crossover
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError, LimitRefusal
@@ -296,14 +295,6 @@ class Route(Primitive):
                         **_exposure(name, k, over, support_base))
         refresh_routed_support(graph)
         return out
-
-    def capture_law(self, op, laws, scales):
-        if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
-            return Law.UNKNOWN
-        return averaged(laws[1])
-
-    def capture_inputs(self, op, laws, scales):
-        return (1,)
 
     def rescaling(self, op):
         return rescaled(op, {1: 1})        # linear in the values; the scores pinned (a balancing bias may select)

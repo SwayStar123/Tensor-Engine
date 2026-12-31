@@ -55,9 +55,6 @@ class StreamMap(Primitive):
                          depth=of(start.producer).stream_depth(start.producer))
 
 
-    def capture_law(self, op, laws, scales):
-        return laws[1]
-
     def rescaling(self, op):
         return rescaled(op, {1: 1})
 

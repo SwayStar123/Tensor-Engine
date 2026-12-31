@@ -150,12 +150,6 @@ class Keymask(Primitive):
     def local_along(self, op, dim, index):
         return True                             # passes each visible score or masks it
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
-    def capture_inputs(self, op, laws, scales):
-        return (0,)
-
     @staticmethod
     def keymask(graph: Graph, scores: Tensor, name: str, mode: Mode, keys: Mono | None = None,
                 queries: Mono | None = None, selector: Tensor | None = None, count: int | Dim | None = None,

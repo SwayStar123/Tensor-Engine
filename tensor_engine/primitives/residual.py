@@ -11,7 +11,6 @@ import weakref
 
 from .. import provenance, rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_WRITES, Coherence
-from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..errors import UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
@@ -144,21 +143,6 @@ class Residual(Primitive):
                          normalized=normalized is not None)
 
 
-
-    def capture_law(self, op, laws, scales):
-        if _normalized(op):
-            difference = join(laws[1], laws[0])
-            write = self.capture_write_scale(op, scales)
-            before_norm = join_scaled([laws[0], difference], [scales[op.inputs[0].name], write])
-            return renormalized(before_norm)
-        exponents = [scales[op.inputs[0].name], scales[op.inputs[1].name] + factor_scale(scales, op)]
-        return join_scaled(laws, exponents)
-
-    def capture_inputs(self, op, laws, scales):
-        if _normalized(op):
-            return (0, 1)
-        exponents = [scales[op.inputs[0].name], scales[op.inputs[1].name] + factor_scale(scales, op)]
-        return leading_indices(exponents)
 
     def rescaling(self, op):
         # stream + factor * branch; a normalised one (nGPT) pinned

@@ -185,9 +185,6 @@ class MatrixUse(Primitive):
         return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx),
                          origins=() if p.zero_init else (0,))
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]  # W x carries its input's frame or mean (iid W at init)
-
     def entry_tail(self, op, tails):
         # given a bounded x independent of W (|x_i| <= M s_x, or a normalised one: |x|^2 <= M^2 fan_in s_x^2 over the
         # summed dims; x's entries may depend on each other), (W x)_i is

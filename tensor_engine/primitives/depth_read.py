@@ -38,7 +38,6 @@ from fractions import Fraction
 
 from .. import provenance, rulelang, rules
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, Stated
-from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
@@ -269,12 +268,6 @@ class DepthRead(Primitive):
         return graph._op(DepthRead.kind, inputs, stack.dims, name, param=p,
                          **declared_positions(graph, stack, positions),
                          uses=graph._parameter_uses(stack, stack.dims, uses, name, base_uses))
-
-    def capture_law(self, op, laws, scales):
-        return join_scaled(laws, [scales[t.name] for t in op.inputs])  # a mixture of the stack's sources
-
-    def capture_inputs(self, op, laws, scales):
-        return leading_indices([scales[t.name] for t in op.inputs])
 
     def carried(self, op):
         return op.inputs                    # mixes the sources' coordinates

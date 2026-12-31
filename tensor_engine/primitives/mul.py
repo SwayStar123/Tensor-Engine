@@ -4,11 +4,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .. import provenance
-from ..assumptions import JointLaw
-from ..capture import Law
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
-from ..defn.scalar import powers
 from ..defn import rules as exponents
 from .base import (Dependence, Primitive, Sums, heavier,
                    rescaled, scaled_tail, subgaussian)
@@ -54,21 +51,6 @@ class Mul(Primitive):
         # a bounded factor keeps the other's tail (`heavier`: independent where both are, if their random sources are
         # disjoint); two sub-Gaussian ones make a sub-exponential (h * h)
         return scaled_tail(op, heavier(op, *tails)) if sum(map(subgaussian, tails)) <= 1 else None
-
-    def capture_law(self, op, laws, scales):
-        if Law.UNKNOWN in laws:
-            return Law.UNKNOWN
-        counts = powers(op.inputs)
-        if Law.DIFFUSE in laws and counts is None:
-            return Law.UNKNOWN
-        if Law.DIFFUSE in laws and counts[0]:
-            # a product of powers of shared factors: of even powers it is >= 0 with a Theta(1) mean share (x * x has
-            # mean E x^2); else its law is not derived (x^3 of a symmetric x is centred, of a skewed one not)
-            return Law.MEAN if counts[1] else Law.UNKNOWN
-        if Law.DIFFUSE not in laws:
-            return Law.FRAME if laws == [Law.FRAME, Law.FRAME] else Law.MEAN
-        return Law.DIFFUSE if scales.assumptions.capture_joint_law is JointLaw.INDEPENDENT else Law.UNKNOWN
-
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})

@@ -914,8 +914,9 @@ class Primitive:
         return join(*(laws[i] for i in write.subjects))
 
     def capture_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
-        """Operands whose established laws are used to establish this op's capture law."""
-        return tuple(range(len(laws)))
+        """Operands whose established laws are used to establish this op's capture law (`defn.capture`)."""
+        from ..defn.capture import capture
+        return capture(self, op, laws, scales)[1]
 
     def capture_write_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
         """Operands whose established laws are used to establish this stream write's law."""
@@ -1842,8 +1843,9 @@ class Primitive:
 
     def capture_law(self, op: Op, laws: list, scales: dict) -> Law:
         """The output's population `capture.Law` from the inputs' (``scales``: trained scales by tensor name), for the
-        input capture of the updates that read it (`capture.input_laws`). Default: not determined."""
-        return Law.UNKNOWN
+        input capture of the updates that read it (`capture.input_laws`): its term's (`defn.capture`)."""
+        from ..defn.capture import capture
+        return capture(self, op, laws, scales)[0]
 
     def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:
         """For a nonzero output gradient: (is each input's gradient identically zero, is the parameter's; None

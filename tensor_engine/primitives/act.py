@@ -5,9 +5,7 @@ from .. import claims, provenance
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input,
                            positive_input_floor, subgaussian_input)
-from ..capture import Law
 from ..errors import DerivationError
-from ..exponents import ONE
 from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import term
@@ -221,21 +219,6 @@ class Act(Primitive):
         if ranged(fn) and range_premises(name, fn, x) is None:
             raise DerivationError(unranged(name, fn, x))
         return graph._op(Act.kind, (x,), x.dims, name, fn=fn, **params)
-
-    def capture_law(self, op, laws, scales):
-        """A frame or a mean passes; on a diffuse (centred, symmetric) law an odd phi keeps it centred, a homogeneous
-        one with a mean (`centred_mean`) gives every coordinate that mean at any input scale, and any other phi with a
-        nonzero Gaussian mean share (E phi)^2 / E phi^2 at its Theta(1) input does at that input."""
-        if laws[0] is not Law.DIFFUSE:
-            return laws[0]
-        a = ACTIVATIONS[op.attrs["fn"]]
-        if a.odd:
-            return Law.DIFFUSE
-        if a.scale == "homogeneous":
-            return Law.MEAN if self.centred_mean(op) else Law.DIFFUSE
-        if scales[op.inputs[0].name] != ONE:
-            return Law.UNKNOWN
-        return Law.MEAN if a.gaussian_mean_nonzero else Law.UNKNOWN
 
     def entry_tail(self, op, tails):
         # |phi(x)| <= cap is bounded, independent as the input is (one scalar function per entry), as is an on-range phi

@@ -38,9 +38,6 @@ class Expand(Gather, Primitive):
                 check_repeat(f"expand {name}", x.dims[i], dims[j], x.dims[i].base_size, dims[j].base_size)
         return graph._op(Expand.kind, (x,), dims, name, sources=sources)
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
     # ----- theory --------------------------------------------------------------------------------------------------
     # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where it is
     # read so at init (`Assumptions.init_coherent`: identical copies, or an upper bound, `provenance.CopySum.bound`) or

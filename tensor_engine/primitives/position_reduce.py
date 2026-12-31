@@ -6,7 +6,6 @@ from typing import Literal, get_args
 
 from .. import provenance
 from ..assumptions import INDEPENDENT_POSITIONS
-from ..capture import averaged
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
 from ..graph import count_value
@@ -91,9 +90,6 @@ class PositionReduce(Primitive):
         return graph._op(PositionReduce.kind, (x,), x.dims, name, reduce_axes=tuple(axes), keepdim=keepdim,
                          reduced_dims=reduced, size=size, operation=operation, factor=factor,
                          untracked_position_count=size, **extra)
-
-    def capture_law(self, op, laws, scales):
-        return averaged(laws[0])
 
     # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
     rule_set = linear_reduction("position_reduce", SIZE, coherent=True)

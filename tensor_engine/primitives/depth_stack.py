@@ -94,9 +94,6 @@ class DepthStack(Gather, Primitive):
         `depth_push`, are repeated ``depth`` times."""
         return graph._op(DepthStack.kind, (x,), x.dims, name, depth=depth)
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
     # ----- theory: the state's start; what it is read as is `depth_read`'s -------------------------------------------
     rule_set = rulelang.RuleSet(
         "depth_stack",

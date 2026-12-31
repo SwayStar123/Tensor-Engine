@@ -40,8 +40,7 @@ import numpy as np
 from .. import gram_softmax, provenance, rulelang, rules
 from ..assumptions import (PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING,
                            TRAINED_GAIN_READING,
-                           Coherence, JointLaw, Stated)
-from ..capture import Law, averaged
+                           Coherence, Stated)
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Absent, And, Cat, Change, Do, Expr, Flag, If, Not,
@@ -144,14 +143,6 @@ class Pool(Primitive):
                                  zero_init=zero_init)
         uses = graph._parameter_uses(logits, logits.dims, name=param.name) if param is not None else None
         return graph._op(Pool.kind, (values, logits), out, name, param=param, block=block, overlap=overlap, uses=uses)
-
-    def capture_law(self, op, laws, scales):
-        if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
-            return Law.UNKNOWN
-        return averaged(laws[0])
-
-    def capture_inputs(self, op, laws, scales):
-        return (0,)
 
     def sum_rule(self, op, d):
         """Over a block's n slots: the softmax's normaliser (positive terms: aligned), the weighted values (terms the
