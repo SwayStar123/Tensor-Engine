@@ -718,6 +718,14 @@ def traced_power_law(axis: str, values: tuple) -> Stated:
                   "(`Traced.check_forward`); not one in a branch taken only for other input shapes.")
 
 
+def traced_extent_guards(guards: tuple[str, ...]) -> Stated:
+    """The conditions on input extents Dynamo's export traced the forward's Python branches under
+    (`frontend._extent_guards`)."""
+    return Stated("traced extent guards",
+                  f"The forward's Python control flow on input extents was traced where {'; '.join(guards)} (Dynamo's "
+                  "guards on the exported builds): a branch taken outside them is not seen by the derivation.")
+
+
 def structural_depth(axis: str, witness: float | None = None) -> Stated:
     """What the frontend reads along a depth axis (`frontend.repeated_blocks`, ``stacks``); ``witness``: the deeper
     build the graph's repeated block was executed against (None: none, a declared stack or an unchecked trace)."""
