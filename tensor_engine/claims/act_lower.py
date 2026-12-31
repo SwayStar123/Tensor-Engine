@@ -221,6 +221,7 @@ ACT_GELU_LOWER = Claim(
 
 ACT_GELU_BACKWARD_LOWER = Claim(
     name="act_gelu_backward_lower",
+    bounds=Bounds.LOWER,
     used_by=("ATTAINS (act backward, gelu: the [g] term of `act_backward` is attained); coefficient certificates "
              "(`act_gaussian_brackets`, moment geluD)"),
     statement=("The executed GELU backward (`Ops.geluVjp` = dy gelu'(x), gelu' = Phi + x phi, `act_gelu_exact`). "

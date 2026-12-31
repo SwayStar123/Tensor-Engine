@@ -160,10 +160,10 @@ theorem mapM_zip_ok {α β ε : Type} {f : α → Except ε β} :
 /-- The gate behind a gradient read from both sides (`Proofs/Core/MaxPlusOrder.lean`), at the sweep's values: the
     tensors whose gradient reaches the parameter's uses (`d.ops`) are closed under the backward edges; each sent row
     into them is rebuilt; at each of them with a value, every tight row (its source's value plus its largest gain is
-    the value) is read from below (`Derived.lower`) and there is one tight part only (strict dominance) or the
+    the value) has its witnesses' lower claims (`BackRow.lowerBy`) read from below (`Derived.lower`) and there is one tight part only (strict dominance) or the
     consumer-sum noncancellation premise is stated undecided there; the value is the uses' largest output value plus
     gain, and likewise every tight use row is read from below and a tie at the parameter rests on use-sum
-    noncancellation. A row's claims are read for the whole row (`tight` counts rows, not their terms). -/
+    noncancellation. A row's witnesses are read for the whole row (`tight` counts rows, not their terms). -/
 theorem gradRows_fans {c : Cert} {rs : List Replay} {ss : Scales} {w : Swept} {p : String} {d : Derived}
     (h : gradRows c rs ss w p = .ok d) :
     ∃ values rows own, w.values = some values ∧ d.ops = w.above ((c.usesOf p).map (·.1.out)) ∧
@@ -171,9 +171,9 @@ theorem gradRows_fans {c : Cert} {rs : List Replay} {ss : Scales} {w : Swept} {p
       (w.into d.ops).mapM Sent.checked = .ok rows ∧ (c.usesOf p).mapM (paramRow c ss w values) = .ok own ∧
       useValue own = some d.value ∧
       (∀ t single tightRows, (t, tightRows, single) ∈ fanIns c w values d.ops ((w.into d.ops).zip rows) →
-        (∀ r ∈ tightRows, ∀ x ∈ r.claims, x ∈ d.lower) ∧
+        (∀ r ∈ tightRows, ∀ x ∈ r.lowerBy, x ∈ d.lower) ∧
         tieFault c Generated.consumerSumNoncancellation s!"the gradient of {t}" [t] single = none) ∧
-      (∀ r ∈ (tight own none d.value).1, ∀ x ∈ r.claims, x ∈ d.lower) ∧
+      (∀ r ∈ (tight own none d.value).1, ∀ x ∈ r.lowerBy, x ∈ d.lower) ∧
       tieFault c Generated.useSumNoncancellation s!"the gradient of {p}" ((c.usesOf p).map (·.1.out))
         (tight own none d.value).2 = none := by
   simp only [gradRows, bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h

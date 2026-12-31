@@ -13,7 +13,7 @@
    A coefficient is certified where its rows give the stated value, every reading is attained with its premises stated,
    every listed LP variable is settled (an exact minimum is cleared first: `Cert.offMinima`; a lookup-led sum's `F`
    is re-checked against its replayed scale instead: `ledFault`), its step claims are
-   credited exact, its backward rows' from above and its tight ones' from below too, a tie resting on its
+   credited exact, its backward rows' from above and its tight ones' witness claims (`Witness.lowerBy`) from below, a tie resting on its
    noncancellation premise (`coefVerdict`; `Proofs/Core/StepCoef.lean` proves the verdict's gate (`gradRows_fans`) and
    that the lines do not depend on the minima's coordinates; `Proofs/Core/MaxPlusOrder.lean` that sizes realizing the
    rows within their credited bounds, attained and passing where tight, have the swept orders (`sweep_order`,
@@ -73,9 +73,9 @@ def trainingMeanGap (axis : String) (env : Env) (e : Expr) : Option (Exp × Exp)
 
 /-- A rule expression's terms in `env`, the claims they read and the premises they rest on: every branch fixed by a
     bound field or a fact the core decides, every claim's premises stated (`restsOn`) and every reading attained
-    (`witnesses`), so the terms bound the result from both sides. No term: nothing read. -/
+    (`witnesses`, whose lower claims bound the terms from below). No term: nothing read. -/
 def rowRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direction : String) (slot : Option Nat)
-    (env : Env) (e : Expr) : Checked (List Exp × List String × List Source) := do
+    (env : Env) (e : Expr) : Checked (List Exp × List String × List Source × List String) := do
   let result ← (((e.specialize env own []).run ([], [])).run.run' {}).mapError .other
   let (taken, chosen, branches) ← result.mapError (Rejection.mk "symbolic branch")
   if !taken.linear [] then
@@ -97,12 +97,14 @@ def rowRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direction :
   let rests := gradientRests c j pass direction env bands read
   if let some why := unstated c j rests then throw why
   let rests := rests ++ (← termMomentRests c env.op.kind direction claims)
-  if ts.isEmpty then return ([], read, rests.map fun (claim, premise) => { premise, claim := some claim })
+  if ts.isEmpty then return ([], read, rests.map fun (claim, premise) => { premise, claim := some claim }, [])
   let some ps := witnesses c { g, channel := env.ctx.channel } direction [taken] claims slot
     | throw (Rejection.mk "unattained" s!"a {direction} reading of {g.out} is not shown attained")
   let sources := (ps.premises.map fun premise => ({ premise } : Source)) ++
     rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)
-  pure (ts, read, sources.eraseDups.map fun s => { s with site := some (j, pass) })
+  -- the witnesses' claims, reread as the terms' claims are (`Spectral.reading`, `tokenReading`)
+  let lowerBy := Spectral.tokenReading c j pass (Spectral.reading c j pass ps.lowerBy)
+  pure (ts, read, sources.eraseDups.map fun s => { s with site := some (j, pass) }, lowerBy)
 
 /-- Op `j`'s rule environment at `x*`: its inputs at their forward scales, its parameter and factor at their variables'
     values, its output gradient the stand-in axis. -/
@@ -131,6 +133,7 @@ structure BackRow where
   gains : List Rat
   claims : List (String × String)   -- claim, output of the op that read it
   premises : List Source
+  lowerBy : List (String × String) := []   -- claims bounding its terms from below (`Witness.lowerBy`), as `claims`
   inputs : List Exp := []    -- forward arguments of a sent row
 
 /-- The row op `j` sends input `i`: its backward rule's terms there, each its output gradient times a gain. -/
@@ -143,10 +146,10 @@ def backRow (c : Cert) (ss : Scales) (j : Nat) (g : GOp) (i : Nat) : Checked Bac
     | .inputs es => match es[i]? with
       | some e => pure (env, e)
       | none => throw (unbuilt s!"no backward rule for input {i} of {g.out}")
-  let (ts, claims, premises) ← rowRun c j g own .backward "backward" (some i) env e
+  let (ts, claims, premises, lowerBy) ← rowRun c j g own .backward "backward" (some i) env e
   let some gains := ts.mapM (c.gain 1)
     | throw (unbuilt s!"a backward term of {g.out} is not its output gradient times a gain along {c.axis}")
-  pure { gains, claims := claims.map (·, g.out), premises, inputs := env.xs }
+  pure { gains, claims := claims.map (·, g.out), premises, lowerBy := lowerBy.map (·, g.out), inputs := env.xs }
 
 /-- The row op `j` sends its parameter: its `param_activation` terms, each a gain on its output gradient. -/
 def useRow (c : Cert) (ss : Scales) (j : Nat) (g : GOp) : Checked BackRow := do
@@ -155,10 +158,10 @@ def useRow (c : Cert) (ss : Scales) (j : Nat) (g : GOp) : Checked BackRow := do
   let some e := (Gen.paramActivationRules env.op.kind).bind (·.paramActivation)
     | throw (unbuilt s!"no parameter rule for {env.op.kind}")
   let env := { env with g := none, p := none, ctx := { env.ctx with factor := some (env.ctx.factor.getD Exp.one) } }
-  let (ts, claims, premises) ← rowRun c j g own .change "param_activation" Option.none env e
+  let (ts, claims, premises, lowerBy) ← rowRun c j g own .change "param_activation" Option.none env e
   let some gains := ts.mapM (c.gain 0)
     | throw (unbuilt s!"a parameter term of {g.out} is not a gain along {c.axis}")
-  pure { gains, claims := claims.map (·, g.out), premises }
+  pure { gains, claims := claims.map (·, g.out), premises, lowerBy := lowerBy.map (·, g.out) }
 
 /-- A gradient edge of the graph: from an op's output to an input it sends a gradient (its rebuilt row), or between
     two ops of one stream, which share the stream's gradient (no row: gain 0 both ways). -/
@@ -265,7 +268,7 @@ structure Derived where
   premises : List Source := []
   vars : List Nat := []
   ops : List String := []
-  -- the rows read from below as well: those of the tight contributions (`tightRows`)
+  -- the claims read from below: the tight contributions' witnesses (`BackRow.lowerBy`)
   lower : List (String × String) := []
   -- the engine may size it at a reading not rebuilt (a step of its run): a stated value off it is open, not refuted
   runRead : Bool := false
@@ -324,7 +327,7 @@ def fanIns (c : Cert) (w : Swept) (values : MaxPlus.Values) (ts : List String) (
       ((seedsOf c w.names).at (w.names.idxOf t)) a)
 
 /-- Parameter `p`'s gradient exponent: the largest over its uses of the use's row on its output's gradient. The value is
-    read from both sides: every row from above, each tight contribution's from below too (`Derived.lower`), at every
+    read from both sides: every row from above, each tight contribution's witnesses from below (`Derived.lower`), at every
     tensor above `p`'s uses and at `p`, where a tie rests on its noncancellation premise (`gradRows_fans`; what that
     gives the sizes: `Proofs/Core/MaxPlusOrder.lean`). -/
 def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
@@ -356,7 +359,7 @@ def gradRows (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String
   let ex := exacts c
   let scaled := (scalePremises c rs ex above).map fun premise => ({ premise } : Source)
   pure { value, rows := (read.flatMap (·.claims)).eraseDups,
-         lower := ((fans.flatMap (·.2.1) ++ useRows).flatMap (·.claims)).eraseDups,
+         lower := ((fans.flatMap (·.2.1) ++ useRows).flatMap (·.lowerBy)).eraseDups,
          premises := (sources ++ scaled ++ ties.map fun premise => ({ premise } : Source)).eraseDups ++ w.leadPremises,
          vars := readUnion c (readVars c rs ex above w.leadReads) w.leadSupport, ops := above }
 
@@ -552,7 +555,7 @@ def Cert.sharedOrders (c : Cert) (w : Swept) (o : Thunk Rescaled)
     simp only [Cert.orderEvidence, hc, hw, Thunk.get, h]⟩
 
 /-- The first claim of `d` not credited for its ops on its premises (`creditFault`): a step claim exact, a backward
-    row's from above at its reading op, a tight one's (`Derived.lower`) from below too. A backward product row can
+    row's from above at its reading op, a tight one's witnesses (`Derived.lower`) from below. A backward product row can
     instead use the two-sided trained order proof. -/
 def Derived.uncredited (c : Cert) (d : Derived) (cache := c.orderCache) : Option Rejection :=
   let premises := d.premises.map (·.premise)
