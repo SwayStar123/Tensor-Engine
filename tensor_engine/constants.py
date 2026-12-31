@@ -144,6 +144,12 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     return math.sqrt(act_moment(fn, 2, input_rms))
 
 
+def act_mean(fn: str, input_rms: float = 1.0) -> float:
+    """E fn(x) / RMS of fn(x) for x ~ N(0, input_rms^2): exactly 0 for an odd fn (and a zero output)."""
+    second = act_moment(fn, 2, input_rms)
+    return 0.0 if REGISTRY[fn].odd or not second else act_moment(fn, 1, input_rms) / math.sqrt(second)
+
+
 MOMENT_TOLERANCE = 1e-4     # relative width of certified Gaussian moments read by the engine
 
 

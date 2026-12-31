@@ -101,7 +101,7 @@ def answer (fn : String) (f : Fields) : Except String String := do
     let xs ← list f "xs"
     return runRule ((fun e => [some e]) <$> paramActivation op xs a (ctx.factor.getD Exp.one))
   if fn == "sum_gains" then
-    return runRule (some' (sumGains (← mono f "size") (str f "how") (← mono f "diluted")))
+    return runRule (some' (sumGains (← mono f "size") (str f "how")))
   if fn == "update_gains" then
     return runRule (some' (updateGains (← mono f "fi") (← mono f "fo") (str f "how") (← mono f "positions")
       (← rankField f "rank")))
@@ -110,7 +110,7 @@ def answer (fn : String) (f : Fields) : Except String String := do
   if fn == "value_change_gains" then
     return runRule (some' (valueChangeGains (← mono f "size") a))
   if fn == "effective_count" then
-    return runRule ((fun e => [some e]) <$> effectiveCount (← mono f "size") (str f "how") (← mono f "diluted"))
+    return runRule ((fun e => [some e]) <$> effectiveCount (← mono f "size") (str f "how"))
   if fn == "init_gain" then
     return runRule (pure [some (initGain (← mono f "size"))])
   if fn == "eval_regime" then

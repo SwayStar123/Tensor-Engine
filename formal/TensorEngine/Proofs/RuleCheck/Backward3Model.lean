@@ -20,18 +20,18 @@ variable {A : Finset String} {r : String → ℝ}
 /-- A kind with a generated backward rule runs it. -/
 theorem backward_of_gen {op : OpInfo} {rs : RuleSet} (h : Gen.backwardRules op.kind = some rs) (xs : List Exp)
     (g : Exp) (p : Option ParamScales) (f : Option Exp) (a : Assumptions) :
-    backward op xs g p f a = rs.runBackward op xs g p f a := by
-  simp only [backward, h, bind_pure]
+    ruleBackward op xs g p f a = rs.runBackward op xs g p f a := by
+  simp only [ruleBackward, h, bind_pure]
 
 theorem backward_concat {op : OpInfo} (hk : op.kind = "concat") (xs : List Exp) (g : Exp) (p : Option ParamScales)
-    (f : Option Exp) (a : Assumptions) : backward op xs g p f a = Gen.concat.runBackward op xs g p f a :=
+    (f : Option Exp) (a : Assumptions) : ruleBackward op xs g p f a = Gen.concat.runBackward op xs g p f a :=
   backward_of_gen (by rw [hk]; rfl) xs g p f a
 
 /-- `backward` of `concat`, at "init" scale: every input gets its slice of g (claims.SELECT_FORWARD: g's scale when
     g's entries are alike over the parts). -/
 theorem backward_concat_init_sound (op : OpInfo) (hk : op.kind = "concat") (a : Assumptions)
     (htr : a.gradientScale ≠ "training") (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp)
-    (s : Effects) (out : List (Option Exp)) (s' : Effects) (h : (backward op xs g p f a).run s = .ok (out, s'))
+    (s : Effects) (out : List (Option Exp)) (s' : Effects) (h : (ruleBackward op xs g p f a).run s = .ok (out, s'))
     (qg : ℝ → ℝ) (hg : Upper A r qg g) (h0 : Nonneg qg) :
     ∀ o ∈ out, ∃ e, o = some e ∧ ∀ (qi : ℝ → ℝ) (K : ℝ), (∀ N : ℝ, 1 ≤ N → qi N ≤ K * qg N) → Upper A r qi e := by
   rw [backward_concat hk, concat_backward_init_eq op xs g p f a htr] at h
@@ -48,7 +48,7 @@ theorem backward_concat_training_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk
     (htr : a.gradientScale = "training") (xs : List Exp) (g cat : Exp) (cts : List Exp)
     (hconcat : concat op (xs.map some) = pure cts) (hcat : maxList cts = some cat)
     (p : Option ParamScales) (f : Option Exp) (s : Effects) (out : List (Option Exp)) (s' : Effects)
-    (h : (backward op xs g p f a).run s = .ok (out, s'))
+    (h : (ruleBackward op xs g p f a).run s = .ok (out, s'))
     (qg qc : ℝ → ℝ) (hg : Upper A r qg g) (hcatq : Lower A r qc cat) (h0 : Nonneg qg)
     (qs : List ((ℝ → ℝ) × (ℝ → ℝ))) (K : ℝ)
     (hqs : ∀ pq ∈ xs.zip qs, Upper A r pq.2.2 pq.1 ∧ Nonneg pq.2.2 ∧

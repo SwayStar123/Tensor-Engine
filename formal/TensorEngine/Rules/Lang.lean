@@ -6,7 +6,8 @@
    outermost), `cat` concatenates, and an absent quantity is the empty list. Effects (`require`, `emit`, `acting`'s
    routing) go through `RuleM` in evaluation order. Only `Mono` evaluation is modelled (the solver's symbolic pass is not:
    a factor that is one of its unknowns, `factorUnknown`, is never true here). `saturate` reads its operand at xs[0] =
-   `ctx.exact` (every Mono caller passes the exact input scale); `Regime.divisor` and `Regime.desideratum` are
+   `ctx.exact` (every Mono caller passes the exact input scale). A rule's own refusal (`fail`, a `case` with no
+   alternative: Python's `DerivationError`) throws `refused: ...`. `Regime.divisor` and `Regime.desideratum` are
    Python-only (they mark a regime read as a division and as a nondegeneracy desideratum, not an exponent).
    The vocabulary (`Var`, `Attr`, `StrVar`, `Flag`) reads `OpInfo`, `ParamScales`, `Ctx` and `Assumptions` as the
    Python resolvers (`rulelang.VARS`, ...) read the op; `tests/test_rulelang.py` checks the two lists agree.
@@ -31,7 +32,7 @@ inductive Attr
 /-- `rulelang.STRS`: string quantities. -/
 inductive StrVar
   | structure | depthHow | gradientScale | gradientCoherence | activationAlignment | valueIndependence | channel | fn | normKind
-  | per | slot | routeMarginExponent | chartMode | chartValue | chartSlope | chartValueOuter | chartSlopeOuter
+  | per | slot | routeMarginExponent | chartMode | chartValue | chartSlope | chartValueOuter | chartSlopeOuter | moment
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
@@ -42,7 +43,7 @@ inductive Flag
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
-  | input | change | size | featureSize
+  | input | change | size | featureSize | broadcastCopies
 
 inductive Str
   | var (v : StrVar)
@@ -91,6 +92,12 @@ inductive Expr
   | updateGains (fanIn fanOut : Expr) (how : Str) (positions rank : Expr) (part : String)
   | sumGains (size : Expr) (how : Str)
   | propagationGain (fanIn fanOut share : Expr) (part : String)
+  -- `rulelang.Under`: `e`, read resting on the named premises about a sum over `over` (`.none`: no count); `initOnly`:
+  -- at init only. The premises are no exponent: `Core/Attained.lean`'s `helperClaims` reads them for the checker
+  | under (premises : List String) (over : Expr) (initOnly : Bool) (e : Expr)
+  -- `rulelang.OnTestedInput`: `e`, an update of structure `how` acting on its tested input over `fanIn` (`positions`),
+  -- resting on what `rules.tested_use_stated` names (`Core.Linear.testedUsePremises`; `routed`: a routed member's positions)
+  | testedUse (how : Str) (fanIn positions : Expr) (routed : Cond) (e : Expr)
 
 /-- A claim's named arguments, in order. -/
 inductive Args
@@ -188,7 +195,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .stackDepth => pure env.op.stackDepth.toList
   | .rowsSize => do return [← need env.op.rows "attrs[rows].size"]
   | .copyAxisSize => do return [← need env.op.copyAxisSize "attrs[copy_axis].size"]
-  | .targetsSize => pure [env.op.targets.getD Exp.one]
+  | .targetsSize => do return [← need env.op.targets "attrs[targets]"]
   | .readShare => pure env.op.readShare.toList
   | .coherentSize => pure [coherentSizeOf env.op env.ctx.assumptions]
   | .hiddenDiagonal => pure env.op.hiddenDiagonal.toList
@@ -225,6 +232,9 @@ def Env.itemRead (env : Env) (i : Nat) : ItemRead → RuleM (List Exp)
   | .change => do return (← nth env.dxs i "dxs[i]").toList
   | .size => do return [← nth env.op.inputSizes i "inputs[i].size"]
   | .featureSize => do return (← nth env.op.inFeatures i "inputs[i].dims[-1].size").toList
+  | .broadcastCopies => do
+    if env.op.broadcastUnbound then throw "a bound extent for the peer broadcast"
+    return (env.op.broadcastCopies[i]?).join.toList
 
 def Env.attr (env : Env) : Attr → List Exp
   | .positions => env.op.positions.toList
@@ -258,6 +268,7 @@ def Env.str (env : Env) : Str → RuleM String
   | .var .chartValueOuter => pure env.op.chartValueOuter
   | .var .chartSlopeOuter => pure env.op.chartSlopeOuter
   | .var .routeMarginExponent => pure env.ctx.assumptions.routeMarginExponent
+  | .var .moment => pure env.ctx.moment
 
 def Env.flag (env : Env) : Flag → Bool
   | .hasParam => env.p.isSome
@@ -292,8 +303,19 @@ def combinations : List (String × List Exp) → List (List (String × Exp))
   | (_, []) :: rest => combinations rest
   | (name, ts) :: rest => ts.flatMap fun t => (combinations rest).map ((name, t) :: ·)
 
+/-- `rulelang._claim_combinations`' refusal: an argument of several terms that `c` reads negatively (term by term is
+    then no max). -/
+@[simp] def refuseNegated (c : Claim) : List (String × List Exp) → RuleM Unit
+  | [] => pure ()
+  | (name, _ :: _ :: _) :: rest =>
+    if c.terms.any (·.any fun (n, k) => n == name && decide (k < 0)) then
+      throw s!"claim {c.name}: argument {name} has several terms and a negative coefficient"
+    else refuseNegated c rest
+  | _ :: rest => refuseNegated c rest
+
 /-- A claim's terms for every combination of its arguments' terms (`rulelang._claim`). -/
-def claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) : RuleM (List Exp) :=
+def claimTerms (c : Claim) (args : List (String × List Exp)) (present : Bool) : RuleM (List Exp) := do
+  refuseNegated c args
   (combinations args).foldlM (init := []) fun acc env => do
     let ts ← if present then c.present (env.map fun (n, v) => (n, some v)) else c.exponent env
     return acc ++ ts
@@ -312,7 +334,8 @@ def presentEach (c : Claim) (inputs : List (String × Option Exp)) : Nat → Lis
 
 /-- `semantics._components` of a present claim: for every combination of its arguments' terms (first argument
     outermost), each claim term's index and its value if its inputs are all present. -/
-def claimComponents (c : Claim) (args : List (String × List Exp)) : RuleM (List (Nat × List Exp)) :=
+def claimComponents (c : Claim) (args : List (String × List Exp)) : RuleM (List (Nat × List Exp)) := do
+  refuseNegated c args
   (combinations args).foldlM (init := []) fun acc env => do
     return acc ++ (← presentEach c (env.map fun (n, v) => (n, some v)) 0 c.terms)
 
@@ -327,6 +350,11 @@ def Env.atExact (env : Env) : Env :=
     whole; any other rank argument is a cap. -/
 def Expr.readsRank : Expr → Bool
   | .var .rank => true
+  | _ => false
+
+/-- A `regime`'s operand when it is the parameter's (`rulelang.lean.PARAM_OPERAND`; an input's is `input` or `item`). -/
+def Expr.readsParam : Expr → Bool
+  | .orElse (.var .sigma) (.var .grown) => true
   | _ => false
 
 mutual
@@ -400,10 +428,13 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     let ts ← eval env e
     if !ts.isEmpty then requireAll (← oneTerm (← eval env bound)) ts
     return []
-  | .fail what => throw what
+  | .fail what => throw s!"refused: {what}"
   | .regime operand gain saturates _ => do
-    let x ← oneTerm (← eval env operand)
+    let xs ← eval env operand
     let g ← oneTerm (← eval env gain)
+    -- no init, accumulated value or live update to constrain (`semantics._eval_Regime`)
+    if operand.readsParam && xs.isEmpty && (!saturates || (env.p.bind (·.mu)).isNone) then return []
+    let x ← oneTerm xs
     if saturates then requireLe (x.add g) Exp.one
     return []
   | .emit channel e => do emitAll channel (← eval env e); return []
@@ -431,6 +462,8 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     let fo ← oneTerm (← eval env fo)
     let share ← optTerm (← eval env share)
     propagationGainPart fi fo share part
+  | .under _ _ _ e => eval env e
+  | .testedUse _ _ _ _ e => eval env e
 
 def evalArgs (env : Env) : Args → RuleM (List (String × List Exp))
   | .nil => pure []
@@ -447,7 +480,7 @@ def evalParts (env : Env) (i : Nat) : Parts → RuleM (List (Nat × List Exp))
 
 /-- The first alternative listing `v` (`rulelang.Case`). -/
 def evalCase (env : Env) (v : String) : Cases → RuleM (List Exp)
-  | .nil => throw s!"no rule for '{v}'"
+  | .nil => throw s!"refused: no rule for '{v}'"
   | .cons values e rest => if values.contains v then eval env e else evalCase env v rest
 
 def holds (env : Env) : Cond → RuleM Bool
