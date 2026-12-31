@@ -28,8 +28,12 @@ namespace TensorEngine
 #print axioms Gram.expand_affine_orth
 #print axioms Gram.expand_mean_noise
 #print axioms Gram.mean_noise_moment
-#print axioms uncorrelated_of_iIndepFun
-#print axioms second_moment_weighted_uncorr
+#print axioms Gram.integral_sum_mul_sum
+#print axioms Gram.orth_of_iIndepFun
+#print axioms Gram.second_moment_orth
+#print axioms Gram.expand_rows_var
+#print axioms Gram.expand_indep_orth
+#print axioms Gram.expand_equicorr
 #print axioms sum_of_mean_plus_noise_independent
 #print axioms equicorrelated_sum_uniform
 

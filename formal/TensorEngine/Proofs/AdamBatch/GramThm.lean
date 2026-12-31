@@ -69,7 +69,7 @@ include hc hF hG hK hact hη hdact hdact2 hdl hβ0 hβ1
 /-- **The pivots of all uses of W are nonzero for a batch with a nonsingular Gram matrix**: the forward and the
     transposed use of every slot (t ≤ T, b < B). Hypotheses: Reg c; K nonsingular (so d ≥ B); act differentiable with
     derivative act' never 0 and not constant; η ≠ 0; ℓ_b' nonzero at the limit outputs; 0 ≤ β₁ < 1. -/
-theorem gram_pivots : ∀ t ≤ T, ∀ b < c.B, pPiv c T Fs Gs (fI c.B d t b) ∧ pPiv c T Fs Gs (bI c.B d t b) :=
+theorem gram_pivots : ∀ t ≤ T, ∀ b < c.B, (limP c T Fs Gs).piv (fI c.B d t b) ∧ (limP c T Fs Gs).piv (bI c.B d t b) :=
   sep_pivots hc hF hG (ridgeSep_of_gram hK hdact) hact hη hdact hdact2 hdl hβ0 hβ1
 
 end Thm

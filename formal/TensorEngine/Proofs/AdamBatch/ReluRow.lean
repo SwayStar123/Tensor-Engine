@@ -8,7 +8,7 @@
    of the first layer, the G-vars bI(r,b) and the events eB(r,b), r < t (`h1_congr_disj`).
 
    The disjointness hypothesis is a PROOF DEVICE of unknown necessity; with nonzero inputs it forces B ≤ d. -/
-import TensorEngine.Proofs.AdamBatch.Congr
+import TensorEngine.Proofs.AdamBatch.Defs
 import TensorEngine.Proofs.Programs.Adam.Traj
 
 open Finset
@@ -25,6 +25,11 @@ variable {d : ℕ}
 def DisjSupp (c : Cfg d) : Prop := ∀ b < c.B, ∀ b' < c.B, b ≠ b' → ∀ j, c.xs b j * c.xs b' j = 0
 
 variable {c : Cfg d}
+
+lemma d1_congr (u u' z z' : ℕ → ℝ) (s b : ℕ) (hu : u (bI c.B d s b) = u' (bI c.B d s b))
+    (hz : z (eB c.B s b) = z' (eB c.B s b)) : d1 c u z s b = d1 c u' z' s b := by
+  unfold d1
+  rw [hu, hz]
 
 /-- **The one-row recursion** (disjoint supports, act' = heav). -/
 lemma h1_rec_disj (hdact : c.dact = heav) (hdisj : DisjSupp c) {b : ℕ} (hb : b < c.B) (u z : ℕ → ℝ) (t : ℕ) :

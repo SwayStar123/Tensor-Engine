@@ -2851,7 +2851,7 @@ forward-only reuse, one forward/backward pair per matrix and fresh matrices foll
   piecewise program, `netsorPW_master_frozen`; network law in the same claim, `adam_eps0_one_step_limit`).
   One hidden layer has an all-finite-T prediction limit under the first-gradient hypothesis above. At T ≥ 2
   a general two-hidden-layer criterion remains open. One missing step is an a.e. version of `Outer.outer_lln` /
-  `OuterClose` for the bounded 0-homogeneous Q = m̂/√v̂ (|ΔQ| ≤ C‖Δ‖/min‖a⊙b‖) with (ρ⊗ρ){a⊙b = 0} = 0.
+  `InProb.close_outer` for the bounded 0-homogeneous Q = m̂/√v̂ (|ΔQ| ≤ C‖Δ‖/min‖a⊙b‖) with (ρ⊗ρ){a⊙b = 0} = 0.
 - **Batch pivots**, now structural facts only: nonzero for sign-distinct tanh inputs (`adam_batch_tanh_dependent`),
   zero for a cancelling class (`adam_batch_cancel_pivot_zero`), nonzero for a non-cancelling inconsistent class when
   the aggregated ℓ' avoids 0 at every f*_(t,u) (witnessed for every T at small η). Open: that avoidance in general.
@@ -2925,13 +2925,12 @@ forward-only reuse, one forward/backward pair per matrix and fresh matrices foll
   coordinate, so earlier same-step forward inputs move along every candidate coordinate; missing is a no-atom argument
   for h2*_(t,b) that avoids a fresh Cholesky coordinate (cf. the ξ_d-section argument under Adam + ReLU above).
 - **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch`, `AttentionAdam` and
-  `NormAdam` ported to the net; `Programs/Adam`'s limit claims routed through `AdamBatch` at B = d = 1 (`Adam/Limit`,
-  `AdamNet/Horizon`; its Exist / Consistent / Pivots / Exec / Close / Eps0 chain stays, read by claims outside the
-  limits); still forked: the relu/pivot layer (the stage / slope / row lemmas are shared, `GenX/PivotRow`) of
-  AdamBatch, NormAdam and `Programs/Adam`: RowPW `KinksBelow` / `pw_idealZ` / `PairHyp` / `zV`, `kinkFree_step_iff` / `NullTop`, `piv_all`;
-  `genPW_rowF/G` and the rowF / rowG by-cases in `Programs/Adam`)
-  and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu work added
-  `RowPW` to each.
+  `NormAdam` ported to the net; `Programs/Adam`'s limit claims and limit outer functions routed through `AdamBatch` at
+  B = d = 1 (`Adam/Limit`, `Adam/NetBridge`, `AdamNet/Horizon`); its Pivots / Exec / Eps0 chain stays, read by claims
+  outside the limits); still forked: the relu/pivot layer (the stage / slope / row lemmas are shared,
+  `GenX/PivotRow`) of AdamBatch, NormAdam and `Programs/Adam`: RowPW `KinksBelow` / `PairHyp` (the ideal events' PW is
+  the net's `pw0_idealZ`), `kinkFree_step_iff` / `NullTop`, `piv_all`) and the `InProb` `ToZero` / `ToConst` / `SCl`
+  against the `CvP` algebra. Pre-existing forks; the relu work added `RowPW` to each.
 - **Universality beyond Gaussian init** (done: "L4 — universality"). Open, each with its first missing lemma there:
   relu² outside layered programs; arbitrary rectangular ratios and Stiefel; Lipschitz φ under finite moments; relu SGD;
   Adam, Muon, norm and attention training; a nonzero trained-output limit; Haar with transposes (free probability).
@@ -3318,8 +3317,7 @@ For rectangular programs, `VardimRate/Forward` inducts on empirical Cholesky fac
   still re-derived in `UniformInTime.gaussian_square_mean`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; the half-line
   second moments (relu, abs, leaky) are `Core.Moment.{relu,abs,leaky}_second`, decided by the core.
 - `Univ/Haar/Witness.isClosed_opNormLe` (per-block `DepthRay.isClosed_opNormLe`).
-- Near-duplicates: `CDC.Spec` vs `VardimReal.Spec`, `CDC.Backprop.Stacked` vs `StackedMLP`, `CLT.cvp_of_tendsto` vs
-  `Blocks.cvp_of_tendsto`.
+- Near-duplicates: `CDC.Spec` vs `VardimReal.Spec`, `CDC.Backprop.Stacked` vs `StackedMLP`.
 One copy each where the import cost allows.
 
 ### TorchLean / FloatLib (later)

@@ -212,8 +212,8 @@ theorem class_zdot_limit (hPL : BlockPL S) (hMF : BlockMomentFree S) {t k K : �
       simp only [binp_eq hMF m W hkK.le j]
     simp only [hL, hR]
     exact h
-  refine prob_limit_unique (fun m => denseLaw S m)
-    (fun m W => (∑ j, zLeft (S := S) t k htK.le hkK (bvars S m W K j)) / m) ?_ ?_
+  refine Programs.CvP.unique (μ := (fun m => denseLaw S m))
+    (X := fun m W => (∑ j, zLeft (S := S) t k htK.le hkK (bvars S m W K j)) / m) ?_ ?_
   · intro ε hε
     exact block_master_free S hPL hMF K _ (blockFlat_zLeft hPL hMF t k htK.le hkK) ε hε
   · intro ε hε

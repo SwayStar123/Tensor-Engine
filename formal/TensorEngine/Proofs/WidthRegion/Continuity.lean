@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.Limits.Gaussian
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.DepthRay.Flip
+import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal NNReal

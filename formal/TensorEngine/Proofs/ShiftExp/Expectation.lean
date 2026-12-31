@@ -1,5 +1,4 @@
 /- Expectation of the pointwise SGD shift inequality under the product Gaussian law. -/
-import TensorEngine.Proofs.GaussMoments
 import Mathlib.Analysis.Calculus.MeanValue
 import TensorEngine.Proofs.Coefficients.SmoothShift
 import TensorEngine.Proofs.ShiftExp.Gaussian

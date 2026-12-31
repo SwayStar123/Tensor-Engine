@@ -31,8 +31,7 @@ theorem convDeg_netLaw (hc : Reg c) {D : ℕ} (sel : Fin D → Fin 5 × ℕ) {p 
     same hypotheses (`Reg c`, nonzero limit pivots before every selected h2_t, t ≥ 1). -/
 theorem adam_net_avg_all_degrees_network_law (hc : Reg c) {D : ℕ} (sel : Fin D → Fin 5 × ℕ)
     (hsel : ∀ d, (sel d).2 ≤ T)
-    (hpiv : ∀ d, (sel d).1 = 2 → ∀ s < (sel d).2, cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1)
-        (idealPhi c (Fstar c T) (Gstar c T)) (bI s) (pTh c T (Fstar c T) (Gstar c T) (bI s))) (bI s) (bI s) ≠ 0)
+    (hpiv : ∀ d, (sel d).1 = 2 → ∀ s < (sel d).2, (limP c T (Fstar c T) (Gstar c T)).piv (bI s))
     (p : ℕ) (f : (Fin D → ℝ) → ℝ) (L : ℝ) (hf : PseudoLipschitz f L p) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD 2 n
       {θ | ε ≤ |(∑ i, f fun d => stateQ c (run c (networkState θ) (sel d).2) (sel d).1 i) / n

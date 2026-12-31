@@ -2,6 +2,7 @@
    are O_P(1) (hidden weights have operator norm O(1) after the 1/√n scaling, normalised steps have O(1) Frobenius
    gain), the init output tends to 0, and every weight's local action is O_P(1). -/
 import TensorEngine.Soundness.Blocks
+import TensorEngine.Soundness.RatesBasic
 import TensorEngine.Soundness.StableBasic
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -64,7 +65,7 @@ private lemma tight_hInit (hS : Hyp S) (m : ℕ) : Tight (law k d) fun _ z => rm
   obtain ⟨L, hL⟩ := hS.lip
   induction m with
   | zero =>
-    exact ((tight_of_cvP (cvP_rms_in (k := k) S.x)).const_mul (hS.consts (0, .sigma)).le).mono
+    exact ((Programs.Tight.of_tendsto _ (cvP_rms_in (k := k) S.x)).const_mul (hS.consts (0, .sigma)).le).mono
       (Eventually.of_forall fun n z => (S.rms_hInit_zero hp hS z).le)
   | succ m ih =>
     by_cases hm : m < k - 1
@@ -109,7 +110,7 @@ private lemma tight_bpR (hS : Hyp S) (r : ℕ) :
   have hp : ∀ l : Fin (k + 1), l ≠ Fin.last k → ∀ κ, xstar k (l, κ) = xstar k (l, κ) := fun _ _ _ => rfl
   induction r with
   | zero =>
-    refine ((tight_of_cvP (cvP_rms_out (k := k) (d := d))).const_mul
+    refine ((Programs.Tight.of_tendsto _ (cvP_rms_out (k := k) (d := d))).const_mul
       (a := L * S.c (Fin.last k, .sigma)) (mul_nonneg L.2 (hS.consts _).le)).mono
       (Eventually.of_forall fun n z => ?_)
     have h := S.rms_bpR_zero_le hS hL (xstar k) z
@@ -239,7 +240,7 @@ theorem stable_of_step (hS : Hyp S) {Δ : ∀ n, (Par k d n → ℝ) → Par k d
   · rcases t with (m | m | _)
     · exact hH m
     · exact tight_rms_phi S hS (hH m)
-    · exact (tight_of_cvP ((f0_cvP S hS).comp abs continuous_abs.continuousAt)).mono
+    · exact (Programs.Tight.of_tendsto _ ((f0_cvP S hS).comp abs continuous_abs.continuousAt)).mono
         (Eventually.of_forall fun n z => (rms_fin_one _).le)
   · rcases t with (m | m | _)
     · exact hD m
@@ -247,7 +248,7 @@ theorem stable_of_step (hS : Hyp S) {Δ : ∀ n, (Par k d n → ℝ) → Par k d
     · have hX1 := (hΔ (Fin.last k)).mul
         ((tight_const |S.φ 0|).add (((hH (k - 1)).add (hD (k - 1))).const_mul L.2))
         fun n z => add_nonneg (abs_nonneg _) (mul_nonneg L.2 (add_nonneg (rms_nonneg _) (rms_nonneg _)))
-      have hX2 := Tight.mul ((tight_of_cvP (cvP_rms_out (k := k) (d := d))).const_mul
+      have hX2 := Tight.mul ((Programs.Tight.of_tendsto _ (cvP_rms_out (k := k) (d := d))).const_mul
         (hS.consts (Fin.last k, .sigma)).le) ((hD (k - 1)).const_mul L.2)
         fun n z => mul_nonneg L.2 (rms_nonneg _)
       refine (hX1.add hX2).mono ?_

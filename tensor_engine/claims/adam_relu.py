@@ -47,8 +47,8 @@ ADAM_RELU_OUTER_PAIR = Claim(
     used_by=("makes `adam_relu_t_steps_limit_momentum` a statement about a program that exists: the limit outer functions of "
              "the relu Adam program"),
     statement=(_NET + " Hypotheses: ℓ' Lipschitz, 0 < β₂ < 1, ε > 0 (no condition on β₁, η, T). Then the pair of limit "
-               "outer functions (Fstar, Gstar) of `adam_outer_consistent` is Lipschitz (`OuterPL`) and CONSISTENT "
-               "(Fs_t(a) = E[Uf_t(a ⊙ X1_(<t)) X1_t], Gs_t(b) = E[Uf_t(Δ_(<t) ⊙ b) Δ_t] over the limit row): the "
+               "outer functions (Fstar, Gstar) of `adam_outer_consistent` is Lipschitz (`OuterPL`) and CONSISTENT at every "
+               "step t ≤ T (Fs_t(a) = E[Uf_t(a ⊙ X1_(<t)) X1_t], Gs_t(b) = E[Uf_t(Δ_(<t) ⊙ b) Δ_t] over the limit row): the "
                "instance of `adam_outer_consistent` with act' = relu' = step(var 0). The rows x1_r = relu(h1_r) and "
                "δh2_r = ℓ'(f) v_r relu'(h2_r) are unbounded and discontinuous but piecewise expressions of the limit "
                "row map (no atom condition), square integrable."),

@@ -248,7 +248,7 @@ private lemma supCvP_adam (hopt : S.opt = .adam) :
   have hLn := (CvP.const (Ld : ℝ)).mul (((cvP_invSu hS hm).comp abs continuous_abs.continuousAt).mul
     (cvP_layAvg4 hS hσ hm hL (pl_gE1 hS) (P := fun _ _ => 0) (CvP.const 0)))
   have hCn := cvP_layAvg4 hS hσ hm hL (pl_gE2 hS) (P := fun _ _ => 0) (CvP.const 0)
-  exact cvP_sup_randFun (F := fun _ Q => kFn S Q σ (m + 1)) hF (tight_of_cvP hLn) (tight_of_cvP hCn)
+  exact cvP_sup_randFun (F := fun _ Q => kFn S Q σ (m + 1)) hF (Programs.Tight.of_tendsto _ hLn) (Programs.Tight.of_tendsto _ hCn)
     (fun n Q s t => abs_stF_sub_le hσ1 hLd _ _ s t) (fun n Q t => abs_stF_le hS hopt _ _ t)
 
 /-- F_n → F in the weighted sup norm (SGD: `supCvP_linear`; Adam: `cvP_sup_randFun`, |dn| ≤ 1). -/

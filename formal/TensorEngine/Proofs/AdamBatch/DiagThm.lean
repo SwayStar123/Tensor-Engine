@@ -26,14 +26,14 @@ include hD hc hF hG hη hinj hdact hdact2 hdl hβ0 hβ1
     (t ≤ T, b < B). Hypotheses: Reg c; η ≠ 0; act injective; act' never 0 and not constant; ℓ_b' nonzero at the
     limit outputs;
     0 ≤ β₁ < 1; diagonal inputs. -/
-theorem diag_pivots : ∀ t ≤ T, ∀ b < c.B, pPiv c T Fs Gs (fI c.B d t b) ∧ pPiv c T Fs Gs (bI c.B d t b) := by
+theorem diag_pivots : ∀ t ≤ T, ∀ b < c.B, (limP c T Fs Gs).piv (fI c.B d t b) ∧ (limP c T Fs Gs).piv (bI c.B d t b) := by
   have key : ∀ p t b, t * c.B + b = p → t ≤ T → b < c.B →
-      pPiv c T Fs Gs (fI c.B d t b) ∧ pPiv c T Fs Gs (bI c.B d t b) := by
+      (limP c T Fs Gs).piv (fI c.B d t b) ∧ (limP c T Fs Gs).piv (bI c.B d t b) := by
     intro p
     induction p using Nat.strong_induction_on with
     | _ p ih =>
     intro t b hp htT hbB
-    have hf : pPiv c T Fs Gs (fI c.B d t b) :=
+    have hf : (limP c T Fs Gs).piv (fI c.B d t b) :=
       pivot_fI_step hD hc hF hG hη hinj hdact hβ0 hβ1 htT hbB
         (fun t' ht' b' hb' hlt => (ih _ (hp ▸ hlt) t' b' rfl ht' hb').1)
         (fun t0 ht0 => by

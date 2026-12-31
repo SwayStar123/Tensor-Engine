@@ -45,7 +45,7 @@
         ∀ ε > 0, Tendsto (fun n => P n {Ws | ε ≤ |(∑ i, f (G' n Ws i)) / n - (∑ i, f (G n Ws i)) / n|})
           atTop (nhds 0)`   (‖·‖ is the sup norm of Fin K → ℝ, as in `PseudoLipschitz`).
    * `pseudoLipschitz_normSq : Limits.PseudoLipschitz (fun u : Fin K → ℝ => ‖u‖ ^ 2) 1 1`;
-     `bddInProb_of_tendsto (c) (h : ∀ ε > 0, P(ε ≤ |Y n Ws − c|) → 0) : BddInProb Y`
+     `Tight.of_tendsto (c) (h : ∀ ε > 0, P(ε ≤ |Y n Ws − c|) → 0) : BddInProb Y`
      (with the master theorem applied to `pseudoLipschitz_normSq`, this gives `hb`).
    * `avg_limit_transfer hd (c2) (h2 : ∀ ε > 0, P(ε ≤ |(Σ ‖G_i‖²)/n − c2|) → 0) hf (c)
         (hc : ∀ ε > 0, P(ε ≤ |(Σ f(G_i))/n − c|) → 0) : ∀ ε > 0, P(ε ≤ |(Σ f(G'_i))/n − c|) → 0`
