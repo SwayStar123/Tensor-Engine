@@ -73,7 +73,8 @@ def opKeys : List Entry :=
    trusted "ign" (some "1") "0", trusted "cut" (some "*") "-",
    -- structural or two-sided (attainment and the gradient's maximum want opposite values): no safe value
    -- (`sends`, `live` also where read at their absent spelling: `ops`)
-   trusted "budget" none "1", trusted "sends" none "-", trusted "live" none "0", trusted "member_values" none "0", trusted "coherent_members" none "0",
+   trusted "budget" none "1", trusted "sends" none "-", trusted "live" none "0", trusted "member_values" none "0",
+   trusted "coherent_members" none "0",
    -- a use's P_eff after `refresh_use_attrs` divides it by the copy sums it reads coherent; a route's support
    trusted "positions" none "_", trusted "action_positions" none "_", trusted "backward_action_positions" none "_",
    trusted "support" none "_",

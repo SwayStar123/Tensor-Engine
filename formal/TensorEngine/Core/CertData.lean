@@ -90,8 +90,10 @@ structure GOp where
   ignored : Bool                          -- the loss ignores its output (`onset.loss_ignored`; trusted, attainment only)
   cut : List (Option Nat)                 -- slots (none: the parameter's) whose gradient is zero beyond its term: flat,
                                           -- detached or the loss invariant to it (`onset.gradient_cuts`; likewise)
-  attSends : List Bool := []              -- `sends` less what `ignored` and `cut` zero: what attainment reads
-  attLive : Bool := false                 -- `live` likewise
+  -- `sends` and `live` less what `ignored` and `cut` zero: what attainment reads; until `decideLive` sets them
+  -- (`parse`), none: fail-closed, nothing attained
+  attSends : List Bool := []
+  attLive : Bool := false
   trainable : Bool := true                -- its parameter is updated (`Parameter.trainable`; a frozen one has no `mu`)
   rank : Nat := 0                         -- its place in the lex order's op order (`Graph.canonical_ops`; trusted
                                           -- within one depth: `Cert.ranked` checks it against the core's depths)
@@ -413,12 +415,11 @@ def GOp.decideLive (g : GOp) (later : List GOp) : GOp :=
   match g.liveSlots with
   | none => { g with attSends := g.sends, attLive := g.live }
   | some (ins, own) =>
-    let own := own && !Protocol.bool g.fields "detached"
-    let r := g.reached later (·.sends)
+    let sends := ins.map (g.reached later (·.sends) && ·)
+    let live := g.reached later (·.sends) && own && !Protocol.bool g.fields "detached"
     let a := !g.ignored && g.reached later (·.attSends)
-    { g with sends := ins.map (r && ·), live := r && own,
-             attSends := ins.mapIdx fun i b => a && b && !g.cut.contains (some i),
-             attLive := a && own && !g.cut.contains none }
+    { g with sends, live, attSends := sends.mapIdx fun i b => b && a && !g.cut.contains (some i),
+             attLive := live && a && !g.cut.contains none }
 
 /-- Every op's `sends` and `live` (`GOp.decideLive`), from the loss backwards (`decideLives_spec`). -/
 def decideLives (ops : List GOp) : List GOp := ops.foldr (fun g later => g.decideLive later :: later) []
@@ -1174,7 +1175,7 @@ def tokenIndex (ops : List GOp) (indep : List Bool)
 /-- An `op` line's tokens: `in=a;b enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- store=<law>|-
     psum=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono> [grpn=_|<n> grpu=0|1]
-    mv=?|-|k;.. loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1 ord=<rank>` and its op fields,
+    mv=?|-|k;.. loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|-|* csum=0|1 osum=0|1 ord=<rank>` and its op fields,
     all free of unknowns and read as `r` reads them (`Trust.read`); its `oname` is its output, its `draw` and `unk` its
     parameter's stored law's (`store`: `primitives.base.sign_symmetric_draw`, `unknown_value`). -/
 def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust.Notes) := do
@@ -1191,7 +1192,7 @@ def gop (r : Trust.Reading) (tokens : List String) : Except String (GOp × Trust
     | "free" => pure (some Option.none)
     | m => do pure (some (some (← Protocol.parseMono m)))
   let arity := (← names (Protocol.str f "in" "-")).length
-  -- `*`: every slot (`Trust`'s safe value: attainment reads no gradient through the op)
+  -- `*`: every slot and the parameter (`Trust`'s safe value: attainment reads no gradient through the op)
   let cut ← match Protocol.str f "cut" "-" with
     | "*" => pure ((List.range arity).map some ++ if Protocol.str f "pname" "_" == "_" then [] else [none])
     | s => oddSlots s
