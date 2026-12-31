@@ -10,6 +10,7 @@ mapped `.olean`s, disk cache entries) are page cache the tree's readers share: `
 unused hold them.
 """
 import collections
+import contextlib
 import heapq
 import itertools
 import json
@@ -41,6 +42,7 @@ SUITE_SECONDS = 3600.0      # the full suite's budget on the reference box
 # box took 167 s from session start to the workers' first tests (a lone `--collect-only` there, loaded: 246 s)
 RESTART_SECONDS = 167.0
 EXIT_POLL_SECONDS = 1.0     # how often an ended worker's process is checked for its exit
+EXIT_SECONDS = 10.0         # how long it may take to exit before it is killed (xdist's own `EXIT_TIMEOUT`)
 ITEM = "\t"                         # the replay's item ids: unit, ITEM, index
 # (flag, option destination) of the selections that run part of a file; the cache options exist only with the
 # cacheprovider plugin
@@ -161,7 +163,7 @@ class Budgeted(LoadFileScheduling):
         self.live, self.refused, self.started, self.recycled = {}, {}, set(), set()     # refused: since when
         self.starting = set()       # replacements not yet added
         self.armed = None           # when the earliest wake armed and not yet handled is due
-        self.exiting = {}           # an ended worker whose process may live on: (process, its load, to be replaced)
+        self.exiting = {}           # an ended worker's process that may live on: (process, load, replace, ended at)
 
     def pytest_runtest_logreport(self, report):
         node = getattr(report, "node", None)
@@ -212,7 +214,7 @@ class Budgeted(LoadFileScheduling):
             return False
         self._plan()
         others = [self._load(other) for other in self.assigned_work if other is not node]
-        others += [self.memory["fresh"]] * len(self.starting) + [load for _, load, _ in self.exiting.values()]
+        others += [self.memory["fresh"]] * len(self.starting) + [load for _, load, _, _ in self.exiting.values()]
         peak, base = self._held(node)
         room = self.budget - math.fsum(others)
         limit = math.inf if not others else room - base if peak <= room else -math.inf    # the largest increase
@@ -253,28 +255,51 @@ class Budgeted(LoadFileScheduling):
 
     def pytest_testnodedown(self, node, error):
         """A worker that ended cleanly while units are queued has its gateway closed, so its process exits now rather
-        than at the session's end, and stays charged until it has; a recycled one is replaced then. A replacement
-        that never joined is charged no more."""
+        than at the session's end, and stays charged until it has; a recycled one is replaced then. If no other worker
+        is left (xdist ends the run once none is active), its exit is awaited here and the replacement started at once.
+        A replacement that never joined (or one that ended before it was added) is charged no more."""
         self.starting.discard(node)
         if error is None and self.workqueue:
-            self.exiting[node] = (self._close(node), self._load(node), node in self.recycled)
+            load = self._load(node) if node in self.assigned_work else self.memory["fresh"]
+            process = self._close(node)
+            self.exiting[node] = (process, load, node in self.recycled, self.clock())
+            if node in self.recycled and not self.starting and not self.assigned_work.keys() - {node}:
+                self._await(process)
             self._reap()
         self.recycled.discard(node)
 
     def _close(self, node):
         """Close ``node``'s gateway, as xdist's teardown does; its process (None if it reported none or is gone)."""
-        node.ensure_teardown()
+        try:
+            node.ensure_teardown()
+        except OSError:     # its process died first: the channel is already gone
+            pass
         try:
             return psutil.Process(node.workeroutput["pid"])
         except (KeyError, psutil.NoSuchProcess):
             return None
 
+    def _await(self, process):
+        """Wait up to `EXIT_SECONDS` for ``process`` to exit, then kill it."""
+        if process is None:
+            return
+        try:
+            process.wait(EXIT_SECONDS)
+        except psutil.TimeoutExpired:
+            with contextlib.suppress(psutil.Error):
+                process.kill()
+                process.wait(EXIT_SECONDS)
+        except psutil.NoSuchProcess:
+            pass
+
     def _reap(self):
-        """Drop the charge of each ended worker whose process has exited, starting its replacement then; poll again
-        while one has not."""
-        for node, (process, _, replace) in list(self.exiting.items()):
+        """Drop the charge of each ended worker whose process has exited (killed once `EXIT_SECONDS` have passed),
+        starting its replacement then; poll again while one has not."""
+        for node, (process, _, replace, ended) in list(self.exiting.items()):
             if not exited(process):
-                continue
+                if self.clock() - ended < EXIT_SECONDS:
+                    continue
+                self._await(process)
             del self.exiting[node]
             if replace and self.workqueue:
                 replacement = self._replace(node)

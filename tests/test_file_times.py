@@ -430,6 +430,18 @@ def test_a_refused_worker_holding_an_item_is_replaced_in_a_real_run(tmp_path):
     assert _real_run(tmp_path, times, memory, units=units, restart=RESTART) == by_worker(runs[0])
 
 
+def test_both_workers_recycled_at_once_leave_the_run_a_replacement(tmp_path):
+    """Both workers are refused holding one item each (test_c.py fits beside neither): test_a.py's is recycled at once
+    (nothing else would come), test_b.py's `RESTART` s on. test_b.py's ends while test_a.py's process may still be
+    exiting, with no other worker active: its exit is awaited and a replacement started before xdist would end the
+    run for want of an active worker; a replacement takes test_c.py, in the real run as in the replay."""
+    units = {"test_a.py": (1.5, 1, 5.0, 0.5), "test_b.py": (0.6, 1, 5.0, 0.5), "test_c.py": (0.3, 1, 6.1, 0.1)}
+    times, memory = _tables(units, fresh=0.5)
+    replayed = by_worker(projected_run(times, memory, 2, 12.25, restart=RESTART)[1])
+    assert replayed == [["test_a.py"], ["test_b.py"], ["test_c.py"]]
+    assert _real_run(tmp_path, times, memory, units=units, restart=RESTART) == replayed
+
+
 def test_the_xdist_session_has_what_a_recycle_uses():
     """`Budgeted` uses xdist's private `DSession`: `_clone_node` for a replacement, its event `queue` and the dispatch
     of an event ``name`` to ``worker_<name>`` for a wakeup, `shuttingdown` and `shouldstop` to stop replacing; a
