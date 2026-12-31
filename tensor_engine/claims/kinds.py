@@ -75,7 +75,7 @@ KINDS = {
     'reshape_backward_scatter_identity': 'exact',
     'reshape_forward_identity': 'exact',
     'residual_backward_identity': 'exact',
-    'residual_depth_bound_identity': 'upper',
+    'residual_depth_bound_identity': 'exact',
     'residual_forward_identity': 'exact',
     'rms_norm_output_identity': 'upper',
     'rope_rotation_identity': 'exact',

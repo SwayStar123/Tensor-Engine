@@ -181,7 +181,7 @@ theorem residual_depth_bound_identity_holds : residual_depth_bound_identity := b
     intro L t m hL h
     rw [le_div_iff₀ (Nat.cast_pos.mpr (by omega))]
     simpa [mul_comm] using Finset.card_nsmul_le_sum Finset.univ m t fun l _ => h l
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
   · intro Ω _ _ L c α x0 slo shi b hL2 horth hmean hband hL
     have hLpos : (0 : ℝ) < L := Nat.cast_pos.mpr (by omega)
     have hlo := hmid L _ _ hL fun l => (hband l).1
@@ -216,6 +216,20 @@ theorem residual_depth_bound_identity_holds : residual_depth_bound_identity := b
     simp only [Function.comp] at h
     rw [div_lt_iff₀ hcs2] at h
     linarith
+  · -- a band of fixed ratio K: two-sided within the factor K
+    intro K s _ hK1 Ω _ _ L c α x0 b hL2 horth hmean hband hL
+    have hLpos : (0 : ℝ) < L := Nat.cast_pos.mpr (by omega)
+    have hlo := hmid L _ _ hL fun l => (hband l).1
+    have hhi : (∑ l, ∫ ω, (b l ω) ^ 2) / L ≤ K * s ^ 2 := by
+      rw [div_le_iff₀ hLpos]
+      simpa [mul_comm] using Finset.sum_le_card_nsmul Finset.univ _ (K * s ^ 2) fun l _ => (hband l).2
+    have hp : 0 ≤ (L : ℝ) ^ (1 - 2 * α) := Real.rpow_nonneg hLpos.le _
+    have hc : 0 ≤ c ^ 2 := sq_nonneg c
+    rw [residual_depth_stack_eq L c α x0 b hL2 horth hmean hL]
+    have hup : x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * ((∑ l, ∫ ω, (b l ω) ^ 2) / L))
+        ≤ x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * (K * s ^ 2)) := by gcongr
+    refine ⟨by gcongr, hup.trans ?_⟩
+    nlinarith [mul_nonneg (sub_nonneg.2 hK1) (sq_nonneg x0)]
 
 theorem residual_stream_filtration_scaling_holds : residual_stream_filtration_scaling := by
   intro N ς φ D κ σ f g hN

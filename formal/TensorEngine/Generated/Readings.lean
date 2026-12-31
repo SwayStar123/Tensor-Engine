@@ -1092,7 +1092,6 @@ def upperClaims : List (String × Nat) := [
   ("rate_to_width", 0),
   ("residual_claims_last_matrix", 0),
   ("residual_claims_real", 0),
-  ("residual_depth_bound", 1),
   ("residual_init_rate", 0),
   ("residual_init_window", 0),
   ("rms_norm_output", 1),

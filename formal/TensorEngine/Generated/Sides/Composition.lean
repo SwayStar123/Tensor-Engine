@@ -23,13 +23,24 @@ def residual_depth_bound_identity_sides : Prop :=
           ≤ x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * shi ^ 2) ∧
         (1 / 2 ≤ α →
           Pinned.read (∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2) ≤ x0 ^ 2 + c ^ 2 * shi ^ 2)) ∧
-    ∀ (c α x0 slo M : ℝ), α < 1 / 2 → c * slo ≠ 0 → ∃ L0 : ℕ,
+    (∀ (c α x0 slo M : ℝ), α < 1 / 2 → c * slo ≠ 0 → ∃ L0 : ℕ,
       ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (L : ℕ) (b : Fin L → Ω → ℝ),
         (∀ l, MemLp (b l) 2) →
         (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
         (∀ l, ∫ ω, b l ω = 0) →
         (∀ l, slo ^ 2 ≤ ∫ ω, (b l ω) ^ 2) →
         L0 ≤ L →
-        M < ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2
+        M < ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2) ∧
+    ∀ (K s : ℝ) (hd_bound_constant : 0 < K) (hd_bound_constant : 1 ≤ K),
+      ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (L : ℕ) (c α x0 : ℝ) (b : Fin L → Ω → ℝ),
+      ∀ (hr_memlp_two : ∀ l, MemLp (b l) 2 volume),
+      ∀ (hp_writes_mean_zero_over_depth : ∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0),
+      ∀ (hp_writes_mean_zero_over_depth : ∀ l, ∫ ω, b l ω = 0),
+      ∀ (hd_norm_envelope : ∀ l, s ^ 2 ≤ ∫ ω, (b l ω) ^ 2 ∧ ∫ ω, (b l ω) ^ 2 ≤ K * s ^ 2),
+      ∀ (hr_at_least_one_term : 1 ≤ L),
+      x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * s ^ 2)
+          ≤ Pinned.read (∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2) ∧
+        Pinned.read (∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2)
+          ≤ K * (x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * s ^ 2))
 
 end TensorEngine

@@ -206,7 +206,7 @@ def credits : List Credit := [
   ⟨"residual_backward", .exact, [], [("TensorEngine.residual_backward_identity_holds", "TensorEngine.residual_backward_identity"), ("TensorEngine.residual_backward_scaling_holds", "TensorEngine.residual_backward_scaling")]⟩,
   ⟨"residual_claims_last_matrix", .upper, ["gradient independence: the init weights independent of the changes reaching them (GIA)"], [("TensorEngine.residual_claims_last_matrix_identity_holds", "TensorEngine.residual_claims_last_matrix_identity")]⟩,
   ⟨"residual_claims_real", .upper, ["gradient independence: the init weights independent of the changes reaching them (GIA)", "a zero witness history"], [("TensorEngine.residual_claims_real_identity_holds", "TensorEngine.residual_claims_real_identity")]⟩,
-  ⟨"residual_depth_bound", .upper, [], [("TensorEngine.residual_depth_bound_identity_holds", "TensorEngine.residual_depth_bound_identity"), ("TensorEngine.residual_depth_bound_scaling_holds", "TensorEngine.residual_depth_bound_scaling")]⟩,
+  ⟨"residual_depth_bound", .exact, [], [("TensorEngine.residual_depth_bound_identity_holds", "TensorEngine.residual_depth_bound_identity"), ("TensorEngine.residual_depth_bound_scaling_holds", "TensorEngine.residual_depth_bound_scaling")]⟩,
   ⟨"residual_forward", .exact, [], [("TensorEngine.residual_forward_identity_holds", "TensorEngine.residual_forward_identity"), ("TensorEngine.residual_forward_scaling_holds", "TensorEngine.residual_forward_scaling")]⟩,
   ⟨"residual_init_rate", .upper, [], [("TensorEngine.residual_init_rate_identity_holds", "TensorEngine.residual_init_rate_identity")]⟩,
   ⟨"residual_init_window", .upper, [], [("TensorEngine.residual_init_window_identity_holds", "TensorEngine.residual_init_window_identity")]⟩,
