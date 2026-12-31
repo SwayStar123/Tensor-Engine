@@ -19,7 +19,8 @@ import torch
 import torch.nn.functional as F
 from scipy import integrate, special, stats
 
-from tensor_engine import ADAM, SGD, Graph, derive_for
+from tensor_engine import ADAM, SGD, Graph, constants, derive_for
+from tensor_engine.along import Along
 from tensor_engine import step_constants
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
@@ -56,13 +57,13 @@ def projected_twice(monkeypatch):
     monkeypatch.setattr(Norm, "_radial_share", lambda self, op, g, whole: 1.0)
 
 
-def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS, eps=0.0, clamp=False, rms=1.0):
+def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS, eps=0.0, clamp=False, rms=1.0, along=None):
     """The rule's ms(dx) / ms(u) for input entries of RMS ``rms``."""
     graph = Graph()
     op = graph.norm(graph.input("x", graph.dim("d", width=1)), "norm", gain=False, kind=kind, eps=eps,
                     clamp=clamp).producer
     sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: n), state=stated.append)
-    return Norm().first_step(op, [Stat(rms, row=row)], None, sc).backward(Stat(1.0))[0].rms ** 2
+    return Norm().first_step(op, [Stat(rms, row=row, along=along)], None, sc).backward(Stat(1.0))[0].rms ** 2
 
 
 @pytest.mark.parametrize("kind", ["rms", "layer"])
@@ -82,6 +83,44 @@ def test_the_backward_averages_the_inverse_statistic_over_the_chi2_law(kind, mon
     assert stated == []                                 # the chi^2 law is derived, not assumed
     concentrated(monkeypatch)
     assert abs(backward_factor(kind, n, []) - per_row.mean()) > margin
+
+
+@pytest.mark.parametrize("fn", ["sigmoid", "gelu"])
+def test_a_layer_norm_divides_entries_with_a_mean_by_their_fluctuations(fn, monkeypatch):
+    """Entries with mean m of their RMS (an activation's output, `Along.mean`): a LayerNorm's statistic is their
+    fluctuations' rms^2 (1 - m^2)(1 - 1/n), so its backward keeps 1 / (1 - m^2) more than the full mean square gives
+    (sigmoid 6.8x, gelu 1.23x; measured through the shipped first step: W's gradient RMS 0.38 / 0.90 of torch's
+    before). Against torch's layer_norm backward on sigmoid / gelu rows of 512 entries, and the full-mean-square mutant."""
+    n, rows = 512, 4000
+    generator = torch.Generator().manual_seed(7)
+    x = getattr(torch.nn.functional, fn)(torch.randn(rows, n, dtype=torch.float64, generator=generator))
+    x.requires_grad_(True)
+    u = torch.randn(rows, n, dtype=torch.float64, generator=generator)
+    F.layer_norm(x, (n,), eps=0.0).backward(u)
+    measured = (x.grad.square().mean() * x.detach().square().mean()).item()     # per unit input mean square
+    along = Along(constants.act_mean(fn))
+    stated = []
+    assert backward_factor("layer", n, stated, row=None, along=along) == pytest.approx(measured, rel=0.02)
+    assert stated == [NORM_STATISTIC_AT_MEAN]           # the mean is derived: no uncorrelated-coordinates premise
+    monkeypatch.setattr(norm_module, "expected_statistic", lambda centred, rms, mean, n: rms ** 2 * (1 - 1 / n))
+    assert backward_factor("layer", n, [], row=None, along=along) != pytest.approx(measured, rel=0.1)
+
+
+@pytest.mark.parametrize("shift", [None, 1.0])
+def test_a_layer_norm_of_independent_positions_with_a_mean_is_uncorrelated(shift):
+    """The shared mean an activation's output (sigmoid's, shifted by 1 or not) carries across independent positions is
+    what a LayerNorm removes: the first step's forward statistics, from the activation's derived `Along.mean`, give its
+    output uncorrelated positions (read by its readout's gradient: over-stated 1.5x at 8 positions before, measured).
+    A shift's correlation keeps its cross term 2 c E x (without it the centred correlation read -0.74)."""
+    g = Graph()
+    h = g.act(g.linear(g.norm(g.input("x", g.dim("feats"), encoding="dense"), "in_norm", gain=False),
+                       g.dim("d", width=1), "W"), "sigmoid", name="a")
+    h = h if shift is None else g.offset(h, "shifted", value=shift)
+    g.loss(g.linear(g.norm(h, "ln", gain=False, kind="layer", eps=0.0), g.dim("out"), "readout"), CROSS_ENTROPY)
+    forward = predict(g, ADAM, BASE, {"width": 1.0}, BATCH, SEQ).forward
+    # two certified readings of m^2 (the correlation map at 0, the moments), each within `MOMENT_TOLERANCE`
+    assert forward["a"][0].rho == pytest.approx(constants.act_mean("sigmoid") ** 2, rel=constants.MOMENT_TOLERANCE)
+    assert forward["ln"][0].rho == pytest.approx(0.0, abs=constants.MOMENT_TOLERANCE)
 
 
 def test_rows_without_a_derived_law_read_the_statistic_at_its_mean_and_say_so():

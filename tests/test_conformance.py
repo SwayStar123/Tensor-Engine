@@ -56,7 +56,7 @@ from tests import bands, disk_cache
 from tests.cached import cache, copied
 from tests.test_conformance_cases import (ATTNRES_QUERIES, _at_measurement, _case_derivation, _cases,
                                           _counts, _deriving, _optimizer,
-                                          _shared_derivation, _structure, gate_rows, lr_miss)
+                                          _shared_derivation, _structure, gate_rows)
 from tests.diagnosed import DiagnosedMiss, expect_departure
 from tests.known_misses import listed
 from tests.rank_counts import first_step_crossed
@@ -93,7 +93,10 @@ TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 
 # finite-size allowances (`validate.off`): how far a slope at these sizes may sit from its asymptotic exponent
 MLP_SIZES = 0.15            # hidden widths 64-1024, fixed in / out: a one-hidden map's subleading 1/sqrt(n) terms
 TRANSFORMER_SIZES = 0.3     # d_model 32-256, two heads: a pre-norm block's subleading terms (norms, softmax rows)
-DEPTH_SIZES = 0.25          # 2-16 blocks: a residual stream's slopes over few blocks
+# 8-128 blocks at d_model 32: the correct rules' largest |slope - exponent| is 0.10 (held-out seeds 1000-1011, every
+# init law); at 2-16 blocks a residual stream's 1/L terms reached 0.28, so no allowance there could see 1/2 against them
+DEPTH_RUN = dict(ratios=(4, 16, 64), base=TRANSFORMER, base_depth={"stream": 2}, batch=2, seq=8)
+DEPTH_SIZES = 0.15
 # Growing channels read out linearly: the outputs' sum, a unit loss gradient per entry (a cross-entropy over them is
 # classes^-1/2 per entry, `assumptions.UNIT_LOSS_GRADIENT`)
 READOUT = Objective("value", "sum", "mean", "mean")
@@ -915,13 +918,20 @@ def test_exp_of_an_exp_is_refused():
 def test_a_diagnosed_miss_excuses_its_rows_alone():
     """`gate_rows`: a diagnosed row missing xfails; a miss on any other row is a hard failure beside it; a diagnosed row
     conforming fails as XPASS, one only underpowered or undetermined fails, so labelled."""
-    miss = lr_miss("planted", ("own", "W"))
+    miss = frozenset({("own", "W")})
     hit, wrong, ok = (Check("own", "W", 0.0, 1.0, 0.01, 4), Check("forward", "h", 0.0, 1.0, 0.01, 4),
                       Check("forward", "h", 0.0, 0.0, 0.01, 4))
-    with pytest.raises(pytest.xfail.Exception, match="planted"):
+    with pytest.raises(pytest.xfail.Exception, match="known_misses"):
         gate_rows([hit, ok], validate.SMALL_SIZES, miss)
     with pytest.raises(AssertionError, match="forward"):
         gate_rows([hit, wrong], validate.SMALL_SIZES, miss)
+    refuted = replace(hit, engine=math.nan, undetermined="premise refuted", refuted="premise refuted")
+    with pytest.raises(AssertionError, match="UNDETERMINED measured"):
+        gate_rows([refuted, ok], validate.SMALL_SIZES)
+    with pytest.raises(pytest.xfail.Exception, match="known_misses"):
+        gate_rows([refuted, ok], validate.SMALL_SIZES, refuted=miss)
+    with pytest.raises(pytest.fail.Exception, match="not refuted"):      # still missing, but not by refutation
+        gate_rows([hit, ok], validate.SMALL_SIZES, refuted=miss)
     with pytest.raises(pytest.fail.Exception, match=r"XPASS\(strict\): \[\('own', 'W'\)\]"):
         gate_rows([replace(hit, measured=0.0), ok], validate.SMALL_SIZES, miss)
     with pytest.raises(AssertionError, match="underpowered, the diagnosed miss not detected"):
@@ -950,15 +960,6 @@ def _transformer_width(opt, init_law):
     return tuple(expect(checks, HEAD, "width"))
 
 
-# the diagnosed first-step misses of `test_transformer_width`, by (optimizer, init law): under the uniform law W_down's
-# own row detects the same miss (-0.35 se 0.013, as when #476 listed these); under the others it stays in the allowance
-WIDTH_MISSES = {("adamuon", law): lr_miss("own rows -0.31 .. -0.66 vs 0: the polar of Sign(M), k=4 sign terms, is "
-                                          "unaligned below R_K(k), its gain ∝ n^-1/2 (SIGN_TERM_COUNT)",
-                                          *(("own", name) for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up",
-                                                                       *("W_down",) * (law == "uniform"))))
-                for law in INIT_LAWS}
-
-
 @pytest.mark.parametrize("init_law", INIT_LAWS)
 @pytest.mark.parametrize("opt", WIDTH_OPTIMIZERS)
 def test_transformer_width(opt, init_law):
@@ -970,7 +971,9 @@ def test_transformer_width(opt, init_law):
     assert all(c.quantity == "damped" and ("sign_term_count" in c.undetermined or "full_rank_gradient"
                                            in c.undetermined) for c in undetermined)
     assert bool(undetermined) == (opt == "adamuon")
-    gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, WIDTH_MISSES.get((opt, init_law)))
+    missed = frozenset((quantity, name) for o, law, quantity, name in listed("transformer width first step")
+                       if (o, law) == (opt, init_law))
+    gate_rows([c for c in checks if c.undetermined is None], TRANSFORMER_SIZES, missed)
 
 
 def test_transformer_width_head_change_is_seen():
@@ -1003,8 +1006,10 @@ def test_final_gain_gradient_mean_bends_its_width_slope(batch):
 
 @pytest.mark.parametrize("init_law", INIT_LAWS)
 def test_transformer_depth(init_law):
-    checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
-                         base_depth={"stream": 2}, batch=2, seq=8, seeds=DEPTH_SEEDS, init_law=init_law)
+    """Every gated row conforms, and its gate fails a 1/2 error in its exponent at `validate.POWER` with the finite-size
+    bias `DEPTH_SIZES` admits opposing it (`Check.power_against`)."""
+    checks = conformance(deep_transformer(modern=True), ADAM, "depth", **DEPTH_RUN, seeds=DEPTH_SEEDS,
+                         init_law=init_law)
     graph = deep_transformer(modern=True)
     assert measured(checks) == expected_quantities(graph, first_step=True)
     # a stream's change is its blocks' updates summed aligned over depth: an upper bound (`bounds`) the measurement
@@ -1014,7 +1019,45 @@ def test_transformer_depth(init_law):
     assert {(c.quantity, c.name) for c in checks if c.bound and c.bound.stated is GROWN_MAP_ATTAINMENT} == updates
     assert all(c.bound.side == UPPER for c in checks if c.bound)
     damped = one_sided_damped(checks)
-    assert off([c for c in checks if (c.quantity, c.name) not in damped], DEPTH_SIZES) == []
+    gated = [c for c in checks if (c.quantity, c.name) not in damped]
+    assert off(gated, DEPTH_SIZES) == []
+    level = validate.ERROR_RATE / validate.n_tests(gated)
+    assert {str(c): c.power_against(validate.SHIFT, DEPTH_SIZES, level) for c in gated if isinstance(c, Check)
+            and c.power_against(validate.SHIFT, DEPTH_SIZES, level) < validate.POWER} == {}
+
+
+def _repeated_reads_graph() -> Graph:
+    """An encoder stream every decoder block reads directly (W_read; no norm between), a conditioning vector c, computed
+    once, that every decoder block adds to its write through no per-block weight, and c2, which every block multiplies
+    by its own gate (W_g's output, mean zero over the blocks)."""
+    g = Graph()
+    vocab, d, d_ff = g.dim("vocab"), g.dim("d_model", width=1), g.dim("d_ff", width=1)
+    tokens = g.input("tokens", vocab)
+    e = g.stream(g.linear(tokens, d, "enc_embed"), "enc", depth=Mono.of(depth=1))
+    up = g.act(g.linear(g.norm(e, "enc_ln"), d_ff, "enc_up"), "gelu", name="enc_act")
+    e = g.residual(e, g.linear(up, d, "enc_down"), "enc_res", scale=Mono.of(depth=-1))
+    c, c2 = g.linear(tokens, d, "cond"), g.linear(tokens, d, "cond2")
+    h = g.stream(g.linear(tokens, d, "dec_embed"), "dec", depth=Mono.of(depth=1))
+    r = g.act(g.linear(e, d_ff, "W_read"), "gelu", name="read_act")
+    h = g.residual(h, g.linear(r, d, "W_o"), "res_x", scale=Mono.of(depth=-1))
+    m = g.act(g.linear(g.norm(h, "ln_mlp"), d_ff, "W_up"), "gelu", name="act")
+    h = g.residual(h, g.add(g.linear(m, d, "W_down"), c, "write"), "res_mlp", scale=Mono.of(depth=-1))
+    film = g.mul(c2, g.linear(g.norm(h, "ln_g"), d, "W_g"), "film")
+    h = g.residual(h, film, "res_g", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
+    return g
+
+
+def test_reads_every_block_repeats_sum_over_the_blocks():
+    """The encoder's stream and c are read by all L decoder blocks, so their gradients sum the blocks' terms
+    (`solve._block_reads`): independent at init through W_read's per-block weights and c2's gates, coherent through c's
+    identity path (`solve._free_reads`). At L 4-32 with the residual factor exactly 1/L (base depth 1: no base-constant bend), every
+    row conforms; one block's term alone (L^-1/2 too small for the encoder), c read independent or c2 aligned does not."""
+    graph = _repeated_reads_graph()
+    checks = conformance(graph, ADAM, "depth", ratios=(4, 8, 16, 32), base={"vocab": 64, "d_model": 32, "d_ff": 64},
+                         base_depth={"enc": 1, "dec": 1}, batch=4, seq=4, seeds=DEPTH_SEEDS)
+    assert measured(checks) == expected_quantities(graph, first_step=True)
+    assert off(checks, DEPTH_SIZES) == []
 
 
 @pytest.mark.parametrize("rank", [1, 2])
@@ -1267,7 +1310,11 @@ def test_attention_sequence_gradients():
     kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=ATTENTION_SEEDS, positions=Mono.of(seq=1),
                   base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
     checks = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
-    assert measured(list(checks.values())) == expected_quantities(attention_block())
+    d = derive_for(attention_block(), ADAM)
+    limited = validate._step_limited_rows(d, parameterize(d, ADAM), "seq")    # steps not derived along seq: unread
+    assert measured(list(checks.values())) == expected_quantities(attention_block()) | {
+        key for key in limited if key[0] in ("own", "update")}
+    assert limited and all(checks[key].undetermined == why for key, why in limited.items() if key in checks)
     trained = derive_for(attention_block(), ADAM, Assumptions()).grad
     coherent, independent = Bound(UPPER, "the keys' terms read coherent"), Bound(LOWER, "the keys' terms read CLT")
     bracket = [check for name in ("W_q", "W_k", "W_v") for check in (
@@ -1686,25 +1733,34 @@ def test_the_slope_is_the_seeds_mean_log_slope():
     assert validate.fit(x, seeds, 2, varying=False) == pytest.approx((*(v / 2 for v in whole), 1.0))
 
 
-def _fires(runs, allowance, shift=0.0) -> float:
+def _fires(runs, allowance, shift=0.0, level=validate.ERROR_RATE) -> float:
     """The fraction of ``runs`` (per-seed slopes, engine 0, fitted by `fit` over two ratios e apart) the gate at
-    ERROR_RATE fails, each shifted by ``shift`` (alternating in sign if a pair)."""
+    ``level`` fails, each shifted by ``shift`` (alternating in sign if a pair)."""
     shifts = np.resize(np.atleast_1d(shift), len(runs))
     def check(slopes):
         f = validate.fit(np.array([0.0, 1.0]), np.stack([np.ones_like(slopes), np.exp(slopes)]), 1, varying=False)
         return Check("delta", "x", 0.0, f.slope, f.se, len(slopes))
-    return float(np.mean([check(s + d).failure(allowance, validate.ERROR_RATE) is not None
-                          for s, d in zip(runs, shifts)]))
+    return float(np.mean([check(s + d).failure(allowance, level) is not None for s, d in zip(runs, shifts)]))
 
 
 def test_the_gate_holds_its_error_rate_and_sees_half_a_unit():
-    """Calibration of the gate on Gaussian per-seed slopes (sd 0.05): false alarms at ERROR_RATE (allowance 0), and
-    power against a +-0.5 shift at the MoE cases' allowance, at 16 and 48 seeds (4000 runs each)."""
+    """Calibration of the gate on Gaussian per-seed slopes: false alarms at ERROR_RATE (allowance 0, sd 0.05, 16 and 48
+    seeds); and at the operating point `Check.power_against` reports, a 1/100 split level, allowance 0.15 and the sd at
+    which its power against +-0.5 is `validate.POWER`, the gate fails a +-0.5 error the bias -+0.15 opposes at that
+    rate (4000 runs each)."""
     rng = np.random.default_rng(1)
     for seeds in (16, 48):
         runs = rng.normal(0.0, 0.05, (4000, seeds))
         assert 0.04 < _fires(runs, 0.0) < 0.06, seeds         # ERROR_RATE +- 2.9 binomial sd at 4000 runs
-        assert _fires(runs, validate.SMALL_SIZES, shift=(-0.5, 0.5)) > 0.97, seeds
+    level, allowance, seeds = validate.ERROR_RATE / 100, 0.15, 16
+    low, high = 1e-3, 1.0           # per-seed sd: power_against falls as it rises (bisected)
+    for _ in range(60):
+        sd = (low + high) / 2
+        at = Check("delta", "x", 0.0, 0.0, sd / math.sqrt(seeds), seeds).power_against(validate.SHIFT, allowance, level)
+        low, high = (sd, high) if at > validate.POWER else (low, sd)
+    runs = rng.normal(0.0, sd, (4000, seeds))
+    fired = _fires(runs, allowance, shift=(validate.SHIFT - allowance, allowance - validate.SHIFT), level=level)
+    assert abs(fired - validate.POWER) < 3 * math.sqrt(validate.POWER * (1 - validate.POWER) / 4000), fired
 
 
 def _shifted(changes, axis="width"):
@@ -1749,8 +1805,8 @@ def test_a_depth_sum_upper_bound_fires_on_its_closed_side():
     from tensor_engine.roles import blocks
     graph = deep_transformer(modern=True)
     block = {op.param.name for op in blocks(graph)["stream"].ops if op.param is not None}
-    checks = conformance(graph, ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER, base_depth={"stream": 2},
-                         batch=2, seq=8, seeds=DEPTH_SEEDS,
+    # a 1-unit move: seen at 2-16 blocks, so the cheaper sweep
+    checks = conformance(graph, ADAM, "depth", **{**DEPTH_RUN, "ratios": (1, 2, 4, 8)}, seeds=DEPTH_SEEDS,
                          edit_rules=_shifted({(name, "lr"): Fraction(1) for name in block}, "depth"))
     fired = _fired(checks, DEPTH_SIZES, "delta   res_mlp ")
     assert fired and "(upper bound)" in fired[0], validate.fired(checks, DEPTH_SIZES)

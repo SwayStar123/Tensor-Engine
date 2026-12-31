@@ -53,6 +53,8 @@ theorem forward_linear_zero_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk
   obtain ⟨nG, nx, nkk, nGq⟩ := h0
   simp [forwardPrim, hk, hst, hrank, hug, hf, nth, need, ctxFactor, ← List.map_eq_flatMap, List.map_map,
     Function.comp_def] at h
+  rw [refuseNegated_nonneg LINEAR_ZERO_INIT_GROWN (by decide +kernel)] at h
+  simp only [StateT.run_pure, pure_bind] at h
   rw [foldlM_exponent_run LINEAR_ZERO_INIT_GROWN gs (fun g => [("grown", gr), ("gain", g), ("x", x), ("factor", k)])
     (fun g => [(((one.add gr).add g).add x).add k]) (fun g _ => by
       simp [Claim.exponent, Claim.termValue, LINEAR_ZERO_INIT_GROWN]; rfl) [] s] at h

@@ -115,10 +115,6 @@ class DepthStack(Gather, Primitive):
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
 
-    # ----- structural zeros: the first entry is x --------------------------------------------------------------------
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
         return scaled(xs[0])                        # x as the stack's one entry (a slot per entry)

@@ -55,9 +55,6 @@ class StopGradient(Primitive):
     def dependence(self, op):
         return Dependence()     # the identity
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
     # ----- execution -------------------------------------------------------------------------------------------------
     limit_masked = True
 
