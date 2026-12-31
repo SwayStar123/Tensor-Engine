@@ -2331,7 +2331,7 @@ def _concats(form):
     return any(op.kind == "concat" for op in trace(lambda w: _Pieces(w, form), TOKENS, (8, 16), {"x": "BTF"}).graph.ops)
 
 
-@pytest.mark.parametrize("form", ["split", "slice", "chunk", "tensor_split", "keywords", "empty"])
+@pytest.mark.parametrize("form", ["split", "slice", "chunk", "tensor_split", "keywords", "empty", "promoted"])
 def test_a_concat_split_back_into_its_parts_gets_the_parts_rules(form):
     assert not _concats(form)
     rules = [parameterize(derive_for(trace(lambda w, f=f: _Pieces(w, f), TOKENS, (8, 16), {"x": "BTF"},
@@ -2345,13 +2345,12 @@ def test_a_concat_split_back_into_its_parts_gets_the_parts_rules(form):
                                            ("base_width_cut", "the slice keeps a different part of its axis"),
                                            ("in_place", "writes in place while another node reads it"),
                                            ("operand_written", "writes in place while another node reads it"),
-                                           ("promoted", "double lowered to Core ATen: aten._to_copy.default: no scalar law for these operands"),
                                            ("runtime_split", None)])
 def test_a_concat_piece_is_kept_unless_it_is_one_operand_in_every_build(form, refusal):
     """A piece straddling the operands, a cut of positions and a split at a runtime size (both fixed by the example,
     not the build) keep their concat;
-    a piece matching an operand at the base width only, a piece or an operand written in place, and a promoting concat
-    are refused, not rewritten."""
+    a piece matching an operand at the base width only and a piece or an operand written in place are refused, not
+    rewritten."""
     if refusal is None:
         assert _concats(form)
     else:
