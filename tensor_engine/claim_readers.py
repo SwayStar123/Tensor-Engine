@@ -818,9 +818,18 @@ def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]],
     and -> the functions whose reading of it only the relaxed search follows (`unresolved`)."""
     from . import claims, rulelang
     from .primitives import PRIMITIVES
-    read, named, flow, labels, unresolved = _function_readings(
-        {_label(path): ast.parse(path.read_text(encoding="utf-8")) for path in engine_sources()})
+    modules = {_label(path): ast.parse(path.read_text(encoding="utf-8")) for path in engine_sources()}
+    read, named, flow, labels, unresolved = _function_readings(modules)
     helpers = _evaluator_claims(read, flow, labels)
+    for prefix, tree in modules.items():      # a function running a module's rule outside any op (`bound_term`)
+        for label, function in _definitions(tree.body, prefix):
+            for call in (n for n in ast.walk(function) if isinstance(n, ast.Call)):
+                if ast.unparse(call.func).rpartition(".")[2] == "bound_term" and isinstance(call.args[0], ast.Name):
+                    rule = getattr(importlib.import_module(f"{__package__}.{prefix}"), call.args[0].id)
+                    nodes = list(rulelang.walk(rule))
+                    for claim in {n.name for n in nodes if isinstance(n, rulelang.Claim)}.union(
+                            *(helpers.get(type(n).__name__, ()) for n in nodes)):
+                        read.setdefault(claim, []).append(label)
     for primitive in PRIMITIVES.values():
         cls = type(primitive)
         prefix = cls.__module__.removeprefix("tensor_engine.")
