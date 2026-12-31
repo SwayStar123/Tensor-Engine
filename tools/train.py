@@ -3,10 +3,8 @@ tips, checks master's copy of this file out under ~/train/N/runner (``TRAIN_HOME
 systemd unit (`--foreground`: in this shell) running `run N` through the phases, state in ~/train/N/state.json:
 
 - build: squash each branch alone onto master in its own tree (skipped: no review success at its head,
-  `tools/verdict.py`; a conflict; nothing added), then all in order into the train tree.
-- cores: `tools/build_core.py` runs once per digest of what it reads (`core_key`; kept under ~/train/N/cores and
-  copied to each tree sharing it, the post-merge tree too), distinct ones in parallel; a tree with another builder than
-  the runner's builds its own.
+  `tools/verdict.py`; a conflict; nothing added), then all in order into the train tree. Every phase's core build runs
+  once per digest of what it reads (`core_key`, kept under ~/train/N/cores), distinct ones in parallel.
 - preflight: the `generated` checks on each branch alone and on master, in parallel; a branch failing one master
   passes is skipped. On the train: rerun the generators of the failed checks (`tools/regen.py --stale`; never a
   golden), commit what they wrote; refuse if one still fails.
@@ -130,7 +128,7 @@ def core_key(tree: Path) -> str | None:
             return None
         shim = formal / core_sources.SHIM.relative_to(core_sources.FORMAL)
         sources = core_sources.closure(core_sources.ENTRY, formal, shim, *package)
-    except FileNotFoundError:
+    except (FileNotFoundError, UnicodeDecodeError):
         return None
     names = [path.relative_to(formal).as_posix() for path in package]
     return hashlib.sha256("\0".join([sources, *names]).encode()).hexdigest()
@@ -226,6 +224,8 @@ class Train:
         if stored and stored.exists():
             shutil.rmtree(out, ignore_errors=True)
             shutil.copytree(stored, out)
+            with log.open("a", encoding="utf-8") as stream:
+                stream.write(f"reused the core {key}\n")
             return
         if self.python(tree, "tools/build_core.py", log=log).returncode:
             raise Refused(f"core build failed: see {log}")

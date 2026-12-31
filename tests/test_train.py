@@ -793,7 +793,7 @@ def cost_train(tmp_path, monkeypatch):
 
 
 def test_trees_with_the_same_core_inputs_build_once(cost_train, tmp_path):
-    """A changed core source, package file or builder forces its own build."""
+    """A changed core source, package file or builder forces its own build; a failed one is not reused."""
     runner, train = cost_train
     changes = {"same": None, "again": None, "source": "formal/TensorEngine/Core/Api.lean",
                "package": "formal/core/lakefile.lean", "builder": "tools/build_core.py"}
@@ -809,10 +809,12 @@ def test_trees_with_the_same_core_inputs_build_once(cost_train, tmp_path):
         for path, text in files.items():
             (tree / path).parent.mkdir(parents=True, exist_ok=True)
             (tree / path).write_text(text)
-    built = []
+    built, broken = [], set()
 
     def build(tree, script, *, log):
         built.append(tree.name)
+        if tree.name in broken:
+            return subprocess.CompletedProcess(script, 1)
         (tree / runner.CORE_OUT).mkdir(parents=True, exist_ok=True)
         (tree / runner.CORE_OUT / "lib").write_text(tree.name)
         return subprocess.CompletedProcess(script, 0)
@@ -823,8 +825,11 @@ def test_trees_with_the_same_core_inputs_build_once(cost_train, tmp_path):
     assert {tag: (tree / runner.CORE_OUT / "lib").read_text() for tag, tree in trees.items()} == \
         {tag: "same" if tag == "again" else tag for tag in trees}
     (trees["again"] / "formal/TensorEngine/Core/Ops.lean").write_text("moved")     # an import of the entry module
-    train.core(trees["again"], "rebuild")
-    assert built[-1] == "again"
+    broken.add("again")
+    for _ in range(2):      # a failed build stores nothing
+        with pytest.raises(runner.Refused):
+            train.core(trees["again"], "rebuild")
+    assert built[-2:] == ["again", "again"]
 
 
 def test_cost_backfills_only_whole_cohorts(cost_train, monkeypatch):
