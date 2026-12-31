@@ -22,11 +22,8 @@ theorem labelSizes_sound {dims : List (String × String)} {g : GOp} {v : String}
     ∃ t : Term.Valued, v = ";".intercalate ((List.range t.term.labels.size).map fun l =>
       extentSize dims (Term.labelOf t.term l).extent) := by
   unfold labelSizes at h
-  split at h <;> try contradiction
-  split at h <;> try contradiction
-  split at h <;> try contradiction
-  rename_i t _ _
-  exact ⟨t, (Option.some.inj h).symm⟩
+  obtain ⟨⟨t, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact ⟨t, rfl⟩
 
 theorem withSizes_mem {dims : List (String × String)} {ops : List GOp} {g' : GOp} (h : g' ∈ withSizes dims ops) :
     ∃ g ∈ ops, (labelSizes dims g = none ∧ g' = g) ∨

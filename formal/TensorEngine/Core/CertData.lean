@@ -1407,6 +1407,11 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
   let c ← (text.splitOn "\n").foldlM (line r) empty
   let c := { c with ops := decideLives (decideZeros (withReads (withSizes c.dims c.ops))) }
   let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
+  -- split reads and copy cuts, before the decisions below read the ops (none reads them: `GOp.node` does not)
+  let a := (Protocol.assumptions c.assume).toOption
+  let split := Split.decide (c.ops.map (·.node c)) c.streams (DepthTie.decide (c.ops.map (·.node c)) c.streams)
+    fun out => a.all (initCoherent { kind := "", outputName := out })
+  let c : Cert := { c with ops := (c.ops.zip split).map fun (g, s) => { g.decideCopies c.streams a with split := s } }
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   if let some why := c.varFault then throw why
   let targets := c.lp.steps.map (·.target)
@@ -1423,11 +1428,6 @@ def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
   let freeCounts := Overlap.freeCounts ops
   let product := Product.decide (c.ops.map (·.productOp c)) c.streams
   let meanZero := DepthTie.decide (c.ops.map (·.node c)) c.streams
-  let a := (Protocol.assumptions c.assume).toOption
-  let split := Split.decide (c.ops.map (·.node c)) c.streams meanZero
-    fun out => a.all (initCoherent { kind := "", outputName := out })
-  let c : Cert := { c with ops := (c.ops.zip split).map fun (g, s) =>
-    { g.decideCopies c.streams a with split := s } }
   let tokenSites := if c.streams.isEmpty then tokenIndex c.ops indep c.decidedOps else #[]
   pure { c with tokenSites, lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, freeCounts
                 averages := averages.toArray, leads := leads.toArray

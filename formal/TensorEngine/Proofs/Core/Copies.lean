@@ -61,9 +61,12 @@ theorem own_false (h : own f = false) (hp : f.param = true) :
 theorem single_copy {s : List Nat} {y : Term.Dims} (h : copyDims s y = []) (n : Fin y.length → ℕ)
     (v : (k : Fin y.length) → Fin (n k)) :
     Fintype.card {u : (k : Fin y.length) → Fin (n k) // ∀ k, (y.get k).2 ∉ s → u k = v k} = 1 := by
+  have none : ∀ k : Fin y.length, (y.get k).2 ∉ s := fun k hk => by
+    have : (y.get k).1 ∈ copyDims s y :=
+      List.mem_map.mpr ⟨y.get k, List.mem_filter.mpr ⟨by simp, by simpa using hk⟩, rfl⟩
+    simp [h] at this
   calc _ = ∏ k ∈ Finset.univ.filter (fun k : Fin y.length => ¬ (y.get k).2 ∉ s), n k := by
         convert copies_card (fun k : Fin y.length => (y.get k).2 ∉ s) n v
-    _ = 1 := Finset.prod_eq_one fun k hk => absurd (h ▸ List.mem_map.mpr
-        ⟨y.get k, List.mem_filter.mpr ⟨by simp, by simpa using hk⟩, rfl⟩) List.not_mem_nil
+    _ = 1 := Finset.prod_eq_one fun k hk => (none k (by simpa using hk)).elim
 
 end TensorEngine.Core.Copies
