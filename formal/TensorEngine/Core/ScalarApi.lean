@@ -1,6 +1,7 @@
 /- Wire format of the scalar projection. Node numbers are postorder offsets. -/
 import TensorEngine.Core.ScalarAffine
 import TensorEngine.Core.ScalarDirection
+import TensorEngine.Core.ScalarJet
 import TensorEngine.Core.ScalarRows
 import TensorEngine.Core.ScalarSums
 
@@ -119,6 +120,11 @@ def affinity : Parser String := do
   let (affine, plain) := Scalar.affinity p
   return bit affine ++ bit plain
 
+def additive : Parser String := do
+  let p ← program
+  if !(← get).isEmpty then throw "trailing input"
+  return bit (Scalar.additive p)
+
 /-- Input `k`'s logical axes are none or a permutation of its input node's feature labels. -/
 def placed (p : Program) (features : List Nat) (k : Nat) (axes : List Nat) : Bool :=
   let node := p.nodes.zipIdx.find? fun (n, _) => match n.op with
@@ -159,12 +165,14 @@ def uniform : Parser String := do
 
 /-- The extra layout facts used by the guard on weighted windows. -/
 def window : Parser String := do
+  let z ← boundedList flag
   let p ← program
   let masked ← boundedList flag
   let pieces ← repeatP (Prod.mk <$> nat <*> (Prod.mk <$> nat <*> nat)) (← nat)
   let pads ← boundedList flag
   if pads.length != p.nodes.length || masked.length != p.arity || !(← get).isEmpty then throw "invalid window evidence"
-  return (windowGuard ⟨masked.toArray, pieces, pads.toArray⟩ p).elim "_" bit
+  if !z.isEmpty && z.length != p.arity then throw "wrong input flags"
+  return (windowGuard z ⟨masked.toArray, pieces, pads.toArray⟩ p).elim "_" bit
 
 def rowDirection : Parser String := do
   let p ← program

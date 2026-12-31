@@ -7,7 +7,6 @@ from typing import Literal, get_args
 
 from .. import provenance, rules
 from ..assumptions import Stated
-from ..errors import UnlinkedAxes
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..defn import term
@@ -18,8 +17,7 @@ from ..rulelang import Var, linear_reduction
 from ..tp.claim_bridge import sum_power
 from ..index_maps import position_wise
 from .base import (NORMALISED, SUBGAUSSIAN, Dependence, Primitive, Sums, Tail, bounded, feature_sum_axis,
-                   independent_along, passes, rescaled, restricted, scaled_tail)
-from .base import PhysicalSumAxis
+                   independent_along, passes, restricted, scaled_tail)
 
 
 ALIGNED_CHANGES = Stated(
@@ -62,15 +60,6 @@ class FeatureReduce(Primitive):
         if (layout := x.physical_layout) is None:
             return {}
         return {i: feature_sum_axis(0, layout, x.dims, i, d) for i, d in enumerate(layout) if isinstance(d, Dim)}
-
-    def axis_links(self, op):
-        slots = self._layout_slots(op)
-        if not slots or any(isinstance(slot, PhysicalSumAxis) for slot in slots.values()):
-            raise UnlinkedAxes(f"{op.output.name}: feature reduction has no unique logical slots for its layout")
-        reduced = op.attrs["reduce_axes"]
-        kept = ([(i, axis) for i, axis in enumerate(slots) if axis not in reduced] if op.attrs["keepdim"]
-                else list(enumerate(axis for axis in slots if axis not in reduced)))
-        return [[("out", i), slots[axis]] for i, axis in kept] + list(self.reduction_links(op))
 
     sums = Sums.DECLARED
 
@@ -139,12 +128,6 @@ class FeatureReduce(Primitive):
         if bounded(kept) and op.factor is not None and op.factor.le(-total_size(over)):
             return kept
         return Tail(SUBGAUSSIAN, kept.along) if independent_along(tails[0], over) else None
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # a sum or a mean
-
-    def carried(self, op):
-        return ()
 
     def dependence(self, op):
         slots = self._layout_slots(op)

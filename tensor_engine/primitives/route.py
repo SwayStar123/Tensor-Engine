@@ -64,7 +64,7 @@ from ..rulelang import semantics
 from ..sde import Exposure
 from .base import term_for
 from .base import (ALL, LOCAL, SCALE, Dependence, Primitive,
-                   Sums, passes, rescaled)
+                   Sums, passes)
 
 def _centering(op: Op, size, uses: int, degrees) -> float:
     """`SELECTED_MEAN_CENTERING`'s factor in RMS: the root of the smaller of its proved mean-square factors, (k - 1) / k
@@ -305,9 +305,6 @@ class Route(Primitive):
     def capture_inputs(self, op, laws, scales):
         return (1,)
 
-    def rescaling(self, op):
-        return rescaled(op, {1: 1})        # linear in the values; the scores pinned (a balancing bias may select)
-
     def invariance(self, op, out, copies):
         # a small change keeps the selection: a per-position factor on the scores leaves normalised weights
         # s_e / sum s unchanged and scales unnormalised ones (so the output), one on the values scales the output.
@@ -318,9 +315,6 @@ class Route(Primitive):
         if op.attrs["eps"]:
             return [frozenset(), passes(out, {SCALE})]
         return [passes(out, {SCALE}) | ({SCALE} if op.attrs["normalize"] else set()), passes(out, {SCALE})]
-
-    def carried(self, op):
-        return op.inputs[1:]                # a weighted sum of the members' output coordinates
 
     def dependence(self, op):
         # claims.ROUTE_FORWARD: the selection and weights fixed given the members (and the input they share, as

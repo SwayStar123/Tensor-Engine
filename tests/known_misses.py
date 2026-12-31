@@ -233,7 +233,8 @@ MISSES += (
          "test's 5) and in the rest computes its r^-1 coefficient (~4e-3, agreeing) or zero to rounding (probed over "
          "8 draws), which the upstream refusals leave unreported in every draw",
          "undiagnosed: its r^-1/2 order cancels (copy exchangeability) and the limit decides the step-1 remainder on "
-         "the draw's sampled residue",
+         "the draw's sampled residue; since the relu mask-error floors (`tp.series.Kink`) every draw refuses it, so "
+         "the miss is masked, not fixed",
          "todo 'TP limit: the mHC head pre-gate's step-1 gradient'"),
 )
 

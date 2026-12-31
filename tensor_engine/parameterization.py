@@ -35,7 +35,7 @@ from .defn import memo as structural
 from .exponents import ONE, Envelope, Mono, is_envelope
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure,
-                  TrainingScale, Undetermined, base_of, parameter_exposures, parameter_schedules)
+                  MixedExposure, TrainingScale, Undetermined, base_of, parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, RayLimit, downstream, eps_mismatch,
@@ -351,7 +351,7 @@ class Rule:
     weight_decay: Mono | Envelope | Undetermined | None = ONE
     one_minus_beta1: Mono | Envelope | Undetermined | None = ONE
     one_minus_beta2: Mono | Envelope | Undetermined | None = ONE
-    exposure: Exposure = field(default_factory=Exposure, kw_only=True)
+    exposure: Exposure | MixedExposure = field(default_factory=Exposure, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     deduplicated: tuple[Deduplicated, ...] = field(default=(), kw_only=True)    # dropped beside a parent in ``assumes``
     decided: tuple[Decided, ...] = field(default=(), kw_only=True)    # obligations decided at this use, under a guard

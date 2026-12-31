@@ -214,7 +214,8 @@ def test_clt_provenance_crosses_explicit_optimizer_transforms():
                             mult=SimpleNamespace(coef=1.0, exp=Fraction(0)))
     parameter = SimpleNamespace(out_dims=(), in_dims=(), group_dims=())
     model = SimpleNamespace(graph=SimpleNamespace(params={"weight": parameter}),
-                            layout=SimpleNamespace(vsize=lambda dim: 1, grows=lambda dim: False))
+                            layout=SimpleNamespace(vsize=lambda dim: 1, grows=lambda dim: False),
+                            stored_order=lambda p: (0, 1))
 
     adam = ADAM_ENTRYWISE.explicit_step(model, "weight", None, gradient, 1, hyper,
                                         ADAM_ENTRYWISE.new_state())

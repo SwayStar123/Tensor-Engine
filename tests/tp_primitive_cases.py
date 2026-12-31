@@ -35,14 +35,17 @@ MHC_VIRTUAL = 32       # particles per base unit of the mHC comparisons: none of
 
 
 @cache
-def _mhc_compare(virtual: int = MHC_VIRTUAL):
-    """(derivation, `compare` rows) of the eps = 0 mHC graph after two Adam steps, shared by the tests that only read
-    them."""
+def _mhc_compare(virtual: int = MHC_VIRTUAL, fn: str = "relu"):
+    """(derivation, `compare` rows) of the eps = 0 mHC graph, its feed-forward act ``fn``, after two Adam steps, shared
+    by the tests that only read them."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.tp.compare import compare
 
     tokens, targets, _ = data(positions=4)
     graph = conformance_graph(eps=0.0)
+    for op in graph.ops:
+        if op.kind == "act" and op.attrs["fn"] == "relu":
+            op.attrs["fn"] = fn
     derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     rows = compare(
         graph, derivation, parameterize(derivation, ADAM), ADAM,

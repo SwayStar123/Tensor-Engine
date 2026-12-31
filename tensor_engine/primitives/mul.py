@@ -9,8 +9,7 @@ from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn.scalar import powers
 from ..defn import rules as exponents
-from .base import (Dependence, Primitive, Sums, heavier,
-                   rescaled, scaled_tail, subgaussian)
+from .base import Primitive, Sums, heavier, scaled_tail, subgaussian, term_for
 
 
 def _expression(a, b):
@@ -57,7 +56,7 @@ class Mul(Primitive):
     def capture_law(self, op, laws, scales):
         if Law.UNKNOWN in laws:
             return Law.UNKNOWN
-        counts = powers(op.inputs)
+        counts = powers(op, term_for(self, op).out)
         if Law.DIFFUSE in laws and counts is None:
             return Law.UNKNOWN
         if Law.DIFFUSE in laws and counts[0]:
@@ -69,14 +68,6 @@ class Mul(Primitive):
         return Law.DIFFUSE if scales.assumptions.capture_joint_law is JointLaw.INDEPENDENT else Law.UNKNOWN
 
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence(((0, 1),))   # claims.MUL_FORWARD, `predict`, the first step's products
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")

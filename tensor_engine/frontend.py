@@ -163,6 +163,13 @@ def multiplier(x: torch.Tensor, name: str) -> torch.Tensor:
     return x * float(_MULTIPLIERS.get(name, 1.0))
 
 
+def objective(x):
+    """Mark ``x`` as feeding an auxiliary objective with O(1) sensitivity per entry (the identity; the frontend adds it
+    to the graph's loss inputs, `Graph.loss`), e.g. a top-k selector's own training signal (DeepSeek-V3.2's indexer
+    KL loss), which the language-model loss cannot give it through the selection."""
+    return x
+
+
 def set_multiplier_values(values: Mapping[str, float], ratios: Mapping[str, Fraction]) -> None:
     """Set values read by public :func:`multiplier` markers, derived at ``ratios`` (`SetAt`)."""
     _MULTIPLIERS.update({name: SetAt(value, ratios) for name, value in values.items()})
@@ -2723,10 +2730,11 @@ def _testing_overrides() -> dict:
 
 
 def _leaf_functions() -> dict:
-    """The plain Python functions the tracer keeps as single nodes: those a primitive traces (`Primitive.traced`) and
-    activations defined as Python functions (`activations.ACTIVATIONS`, e.g. a composite router score)."""
+    """The plain Python functions the tracer keeps as single nodes: those a primitive traces (`Primitive.traced`), the
+    `objective` marker and activations defined as Python functions (`activations.ACTIVATIONS`, e.g. a composite router
+    score)."""
     import types
-    leaves = dict(traced_functions())
+    leaves = dict(traced_functions()) | {objective: None}
     for fn in ACTIVATION_FUNCTIONS:
         if isinstance(fn, types.FunctionType):
             leaves.setdefault(fn, None)
@@ -7286,6 +7294,7 @@ class _Builder:
                                     param_name=bias_name, uses=self.parameter_uses(trace_nodes[i], -1),
                                     param_slice=(Fraction(i, 3), Fraction(i + 1, 3)) if separate else None,
                                     param_dims=(packed,) if separate else None)
+                    self.g.params[bias_name].kernel_bias = True     # the in-projection's own F.linear bias
             part = (self.g.slice(y, (model_dim,), f"{n.name}_{label}_slice",
                                  {0: (Fraction(i, 3), Fraction(i + 1, 3))})
                     if not separate else y)
@@ -7489,9 +7498,18 @@ class _Builder:
             return y                                    # identically zero: adds nothing
         output = self.g.bias(y, self.use_name(name, f"{y.name}_bias"), dims=dims, zero_init=self.is_zero(name),
                              param_name=name, uses=self.parameter_uses(node, feature_axis), channel_axis=channel_axis)
+        self.mark_kernel_bias(y, name)
         if role := op_roles(n, usable_roles(n)[0]).get(y.producer.kind):
             self.traced.internal_nodes[y.name] = (n.name, role)
         return output
+
+    def mark_kernel_bias(self, y: Tensor, name: str) -> None:
+        """Whether the bias ``name`` added to ``y`` is fused into the kernel making ``y`` (`Param.kernel_bias`)."""
+        source = y.producer
+        while source.kind == "reshape":     # a grouped convolution's merged groups
+            source = source.inputs[0].producer
+        if of(source).casts_param(source):
+            self.g.params[name].kernel_bias = True
 
     def parameter_bias(self, n, y: Tensor, value: Value, node: str, feature_axis: int | tuple[int, ...],
                        dims: tuple[Dim, ...] | None = None, channel_axis: int | None = None) -> Tensor:
@@ -7514,6 +7532,13 @@ class _Builder:
             # free along every traced axis: the width-like builds' and the stacks' depth axes
             free_axes = (*self.axes, *dict.fromkeys(self.stacks.values()))
             return replace(x, tensor=self.g.scale(x.tensor, None, name=name, free_axes=free_axes))
+        if t is objective:              # a cross-entropy over the keys per query row (`validate._objective`)
+            x = args[0]
+            self.g.loss(x.tensor, Objective("cross_entropy", "sum" if x.tensor.dims else None, "mean", "mean"))
+            self.traced.objective_tensors[n1.name] = x.tensor.name
+            if (roles := x.loss_roles()) is not None:
+                self.traced.loss_roles[n1.name] = roles
+            return x
         primitive = _leaf_functions().get(t) if n1.op == "call_function" else None
         if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
             return primitive.trace(self, n1, args)

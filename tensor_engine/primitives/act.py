@@ -12,7 +12,7 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import term
 from .base import (ALL, BOUNDED, POSITIVE,
-                   Dependence, Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, rescaled,
+                   Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes,
                    subgaussian, NONPOSITIVE, entry_ceiling)
 
 BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`
@@ -254,19 +254,12 @@ class Act(Primitive):
         # an activation returning its input unchanged passes every change as it is
         return [passes(out, ALL if ACTIVATIONS[op.attrs["fn"]].preserves_values else ())]
 
-    def rescaling(self, op):
-        # a positively homogeneous activation (`activations.SCALE_CLASSES`): phi(c x) = c phi(x); the others pinned
-        return rescaled(op, {0: 1} if ACTIVATIONS[op.attrs["fn"]].scale == "homogeneous" else {})
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
-        return Dependence()
 
 
     def limit(self, op, model, xs, layer, name):
-        """The map expanded in r."""
-        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)
+        """The map expanded in r, floored where it is not smooth (the registry's breakpoints)."""
+        from ..tp.series import Kink      # the limit's side: a derivation runs without torch
+        breakpoints = ACTIVATIONS[op.attrs["fn"]].breakpoints
+        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name,
+                            kink=Kink(1, breakpoints) if breakpoints else None)
 

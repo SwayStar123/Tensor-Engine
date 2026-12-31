@@ -455,8 +455,9 @@ stopped early) and the rows it refused; the limit is never run by lint.
 
 `lint(..., precision=Precision(weights=BF16, tensors=FP16, accumulator=BF16))` (formats from `tensor_engine.formats`)
 adds the precision analyses' base-free findings: steps that stall against the weight, stored tensors drifting out of a
-fixed scale or a shared loss scale, growing sums in a low-precision accumulator, stochastic-rounding noise growing
-against the batch noise. They rank below every structural finding, and `Precision.gauge` must be the gauge the
+fixed scale or a shared loss scale (weights also in the format autocast reads them in), eps vanishing in the optimizer
+state (`state=`, `eps=`), growing sums in a low-precision accumulator, stochastic-rounding noise growing against the
+batch noise. They rank below every structural finding, and `Precision.gauge` must be the gauge the
 user's code stores weights in. Crossing sizes need base values, which lint does not take.
 
 **Demo** (`python -m experiments.lint_demo`, asserted by `tests/test_lint_demo.py`; small CPU traces at the versions of

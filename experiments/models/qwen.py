@@ -39,7 +39,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine.primitives.grouped import grouped_linear
-from tensor_engine.primitives.keymask import keymask, objective
+from tensor_engine.primitives.keymask import keymask
+from tensor_engine.frontend import objective
 from tensor_engine.primitives.pool import pool
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.route import route

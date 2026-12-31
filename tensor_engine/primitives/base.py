@@ -325,11 +325,6 @@ def slots(op: Op) -> tuple:
     return tuple(range(len(op.inputs))) + ((PARAM,) if op.param is not None else ())
 
 
-def equal(*group) -> tuple[dict, ...]:
-    """Ties scaling these slots alike."""
-    return tuple({group[0]: Fraction(1), s: Fraction(-1)} for s in group[1:])
-
-
 def rescaled(op: Op, degrees: Mapping, ties: tuple = (), stated: Mapping | None = None) -> Rescaling:
     """The op's `Rescaling` with these ``degrees`` (a sum's tied summands: one carries the degree, the others 0),
     ``ties`` and ``stated``; every slot without a degree is pinned."""
@@ -337,6 +332,36 @@ def rescaled(op: Op, degrees: Mapping, ties: tuple = (), stated: Mapping | None 
     pins = tuple({s: Fraction(1)} for s in present if s not in degrees)
     return Rescaling({s: Fraction(a) for s, a in degrees.items() if s in present}, pins + tuple(ties),
                      {s: beside(found) for s, found in (stated or {}).items()})
+
+
+def spanned(op: Op, rays) -> Rescaling:
+    """The op's `Rescaling` along exactly the span of ``rays`` (`core.joint`: weights over the inputs then the
+    parameter, each with its degree): ties are the span's annihilator in reduced echelon form pivoting on its last
+    slots (a slot in no ray: pinned), and the degrees extend the rays' with 0 at those pivots (a sum: the first
+    summand carries it)."""
+    from ..lp import rref, solve_exact
+    present = slots(op)
+    rows = [list(w[:len(present)]) for w, _ in rays]
+    basis, pivots = rref(rows, len(present))
+    free = [c for c in range(len(present)) if c not in pivots]
+    annihilator = [[Fraction(c == f) - sum((row[f] for row, p in zip(basis, pivots) if p == c), Fraction(0))
+                    for c in range(len(present))] for f in free]
+    reduced, last = rref([row[::-1] for row in annihilator], len(present))
+    ties = []
+    for row in reduced[:len(last)]:
+        lcm = math.lcm(*(x.denominator for x in row))
+        scale = Fraction(lcm, math.gcd(*(int(x * lcm) for x in row)))
+        sign = 1 if next(x for x in row[::-1] if x) > 0 else -1
+        ties.append({present[c]: x * scale * sign for c, x in enumerate(row[::-1]) if x})
+    pinned = [s for s in present if {s: 1} in ties]
+    tied = {len(present) - 1 - c for c in last}
+    unknowns = [c for c in range(len(present)) if c not in tied]
+    # Independent rays project one to one onto the unknowns: the solution exists and is unique.
+    found = solve_exact([({c: w[c] for c in unknowns if w[c]}, d) for w, (_, d) in zip(rows, rays)], unknowns)
+    degrees = {s: found.get(c, Fraction(0)) for c, s in enumerate(present) if s not in pinned}
+    return Rescaling(degrees, tuple({s: Fraction(1)} for s in pinned) +
+                     tuple(sorted((t for t in ties if len(t) > 1 or next(iter(t)) not in pinned),
+                                  key=lambda t: present.index(next(reversed(t))))))
 
 
 @dataclass(frozen=True)
@@ -558,6 +583,11 @@ class Primitive:
     def adds_param(self, op: Op) -> bool:
         """Input plus a linear parameter image: a zero-initialised parameter passes the input at init."""
         return slot_algebra.facts(self, op).adds
+
+    def casts_param(self, op: Op) -> bool:
+        """Whether torch autocast casts the parameter to the compute format where this op reads it: a matrix product or
+        convolution does; an index, elementwise or norm kernel keeps or promotes to the stored format."""
+        return False
 
     def normalisation(self, op):
         """Count and score slots of an exponential normalisation at this site."""
@@ -1088,8 +1118,10 @@ class Primitive:
     def rescaling(self, op: Op) -> Rescaling:
         """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
         (`rescaling.gauges`) and, through `Rescaling.homogeneous`, the score clip (`score_clip.scaling_param`).
-        Default: every slot pinned, so an op without a rule of its own can hide a gauge but never invent one."""
-        return rescaled(op, {})
+        From the term's joint rays (proved in `Degree.joint_sound`; their span's ties are computed by `spanned`, not
+        in Lean); without the core every slot is pinned, which can hide a gauge but never invent one."""
+        from ..defn import normalise
+        return normalise.rescaling(self, op)
 
     def linear_inputs(self, op: Op) -> tuple:
         """Where the output is linear (additive and homogeneous), the rest fixed: `Rescaling` slots (input indices,
@@ -1402,14 +1434,25 @@ class Primitive:
 
     def carried(self, op: Op) -> tuple:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
-        sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
-        raise NotImplementedError(f"{self.kind}: carried")
+        sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`.
+        Its term's (`defn.operands.carried`); a kind without one declares it."""
+        from ..defn.operands import carried
+        defn = term_for(self, op)
+        if defn is None:
+            raise NotImplementedError(f"{self.kind}: carried")
+        return carried(op, defn, self.normalisation(op))
 
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
-        those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
-        raise NotImplementedError(f"{self.kind}: dependence")
+        those constants reject. Its term's: the input pairs meeting in one entry, a sum where the verified core
+        certifies it (`defn.scalar.additive`); a kind whose rules read more declares it, as does one without a term."""
+        from ..defn.operands import meetings
+        defn = term_for(self, op)
+        if defn is None:
+            raise NotImplementedError(f"{self.kind}: dependence")
+        pairs, added = meetings(op, defn)
+        return Dependence(pairs, sum=added)
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
@@ -1675,9 +1718,19 @@ class Primitive:
             raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
         return self.divisor_nonzero(op, z) and jet(op, defn, z, pz).zero
 
+    def shift_free(self, op: Op, values: list) -> list:
+        """The inputs' one values (None: not known one), each read as zero where the op is exactly invariant to adding a
+        constant to that input (a shift of its own `invariance`): it is the same function there as at zero."""
+        if all(v is None or v.zero for v in values):
+            return values
+        own = self.invariance(op, frozenset(), [frozenset()] * len(op.inputs))
+        return [ZERO_VALUE if v is not None and kinds & (SHIFTS | {FEATURES, ANY}) and LOCAL not in kinds else v
+                for v, kinds in zip(values, own)]
+
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
-        not known one). Default: zero where `forward_zero` holds."""
+        not known one, `shift_free`). Default: zero where `forward_zero` holds."""
+        values = self.shift_free(op, values)
         if self.forward_zero(op, [v is not None and v.zero for v in values], pz):
             return ZERO_VALUE
         defn = term_for(self, op)
@@ -1875,8 +1928,17 @@ class Primitive:
         defn = term_for(self, op)
         return False if defn is None else divisor(op, defn, z)
 
+    def has_eps(self, op: Op) -> bool:
+        """Whether some normaliser in the op may be set by its epsilon: a clamp or reciprocal root anywhere in its term
+        (where `eps_dominated` can answer True)."""
+        defn = term_for(self, op)
+        if defn is None:
+            return self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
+        return any(isinstance(t, term.Co) and t.fn in ("clamp", "rsqrt") for t in term.walk(defn.out, auxiliary=True))
+
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
-        """Whether a zero input may leave a normaliser set by its epsilon (`onset.Onset.eps_dominated`)."""
+        """Whether a zero input may leave a normaliser set by its epsilon (`onset.Onset.eps_dominated`). False rests on
+        the core's zero-slice tracking (`ZERO_SLICES_TRACKED`, stated by the derivation via `onset.eps_unset`)."""
         defn = term_for(self, op)
         if defn is None:
             return any(z) and self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
