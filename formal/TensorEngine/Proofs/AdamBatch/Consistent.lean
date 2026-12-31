@@ -17,6 +17,45 @@ open GenX Limits
 
 variable {d : ℕ}
 
+/-! ### Regularity -/
+
+/-- Regularity of the configuration: act, act', ℓ'_b (b < B) Lipschitz, act and act' bounded, 0 < β₂ < 1, ε > 0. -/
+structure Reg (c : Cfg d) : Prop where
+  act : Lip c.act
+  dact : Lip c.dact
+  dl : ∀ b < c.B, Lip (c.dl b)
+  actB : ∃ B, ∀ x, |c.act x| ≤ B
+  dactB : ∃ B, ∀ x, |c.dact x| ≤ B
+  β₂pos : 0 < c.β₂
+  β₂lt : c.β₂ < 1
+  εpos : 0 < c.ε
+
+/-- The limit outer functions are Lipschitz (pseudo-Lipschitz of degree 0, sup norm), for the slots of the batch. -/
+def OuterPL {B : ℕ} (Fs : OuterFns B) : Prop := ∀ t b, b < B → ∃ L, PseudoLipschitz (Fs t b) L 0
+
+section Regularity
+
+variable {c : Cfg d}
+
+/-- Regularity of the act-generic limit: act, ℓ'_b (b < B) Lipschitz, 0 < β₂ < 1, ε > 0 (act' is a piecewise
+    expression). -/
+structure RegA (c : Cfg d) : Prop where
+  act : Lip c.act
+  dl : ∀ b < c.B, Lip (c.dl b)
+  β₂pos : 0 < c.β₂
+  β₂lt : c.β₂ < 1
+  εpos : 0 < c.ε
+
+lemma Reg.regA (hc : Reg c) : RegA c := ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εpos⟩
+
+lemma RegA.ad (hc : RegA c) : AdamMlp.RegA c.ad :=
+  ⟨hc.act, ⟨0, le_rfl, fun x y => by simp [Cfg.ad]⟩, hc.β₂pos, hc.β₂lt, hc.εpos⟩
+
+lemma adS_pl (hc : RegA c) (t : ℕ) : ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => adS c g) L 0 :=
+  AdamMlp.adS_pl hc.ad t
+
+end Regularity
+
 /-! ### The limit of the ideal program of a pair -/
 
 section Pair

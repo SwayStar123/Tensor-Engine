@@ -23,6 +23,11 @@ lemma card_vc : Fintype.card Vc = 3 := by simp [Vc]
 /-- The events of a net row, by the program's event index (slot minus the three vector inits). -/
 def zs (z : ℕ → ℝ) : ℕ → ℝ := fun x => z (3 + x)
 
+/-- A net row's events from the program's (0 on the vector inits). -/
+def liftZ (z : ℕ → ℝ) : ℕ → ℝ := fun i => if 3 ≤ i then z (i - 3) else 0
+
+lemma zs_liftZ (z : ℕ → ℝ) : zs (liftZ z) = z := funext fun x => by simp [zs, liftZ]
+
 /-- The instruction of the program's event x: x mod 5. -/
 def tg5 (x : ℕ) : Tg :=
   if x % 5 = 0 then .mu else if x % 5 = 1 then .h2 else if x % 5 = 2 then .f else if x % 5 = 3 then .d1 else .tau
@@ -139,6 +144,17 @@ lemma vOuterR_v : (net c e).vOuterR u z vP t = gV c u (zs z) t := by
 lemma vlr_u : (net c e).vlr uP = c.η := by simp [net, uP_ne_gP]
 lemma vlr_v : (net c e).vlr vP = c.η := by simp [net, vP_ne_gP]
 lemma vlr_g : (net c e).vlr gP = c.ηG := by simp [net]
+
+/-- The vector parameters at step t read the G-vars below `muI t` and the events below 5t. -/
+lemma vparR_congr_lt {u u' z z' : ℕ → ℝ} (hu : ∀ i < muI t, u i = u' i) (hz : ∀ x < 5 * t, z x = z' x) (w : Vc) :
+    (net c e).vparR u (liftZ z) w t = (net c e).vparR u' (liftZ z') w t :=
+  AdamNet.Net.vparR_congr hu (fun i hi => by
+      unfold liftZ
+      split_ifs
+      · exact hz _ (by unfold muI at hi; omega)
+      · rfl)
+    (fun w => (AdamNet.Net.vslot_lt_slot w .mu t).trans_eq (slot_mu t)) w t
+    fun b r hr => (AdamNet.Net.slot_lt_slot_step hr .mu b).trans_eq (slot_mu t)
 
 lemma vparR_v : (net c e).vparR u z vP t = vv c u (zs z) t := by
   rw [AdamNet.Net.vparR_eq, initR_v, vlr_v, accUpd_eq t vP, vv]
@@ -313,12 +329,8 @@ lemma evIdeal_eq (Fs Gs : OuterFns) (m : ℕ → ℝ) (x : ℕ) :
     omega
 
 lemma idealZ_ab (Fs Gs : OuterFns) (u m : ℕ → ℝ) (x : ℕ) :
-    (net c e).idealZ (ofPair Fs Gs) u m (3 + x) = idealZ c Fs Gs u m x := by
-  induction x using Nat.strong_induction_on with
-  | _ x ih =>
-  rw [AdamNet.Net.idealZ_eq, evIdeal_eq u _ he, idealZ_eq]
-  refine evIdeal_congr Fs Gs _ _ _ _ _ _ x (fun _ _ => rfl) (fun _ _ => rfl) fun e' he' => ?_
-  exact ih e' he'
+    (net c e).idealZ (ofPair Fs Gs) u m (3 + x) = idealZ c Fs Gs u m x :=
+  AdamNet.Net.idealZ_shift (fun _ => lab_lt) (fun u m z x => evIdeal_eq u z he Fs Gs m x) (idealZ_unfold c Fs Gs) u m x
 
 lemma idealPhi_ab (Fs Gs : OuterFns) (k : ℕ) :
     (net c e).idealPhi (ofPair Fs Gs) k = idealPhi c Fs Gs k := by
@@ -592,3 +604,76 @@ theorem noAtom_ab (T : ℕ) (Fs Gs : OuterFns) (hk : KinkFree c T e Fs Gs) :
       exact fun p => ⟨trivial, trivial⟩
 
 end TensorEngine.Programs.NormAdamExec.AsNet
+
+/-! ### Causality of the ideal program: the net's (act' = `fnE act' (var 0)`) -/
+
+namespace TensorEngine.Programs.NormAdamExec
+
+open AsNet GenX
+
+variable {c : Cfg} (Fs Gs : OuterFns)
+
+lemma idealZ_eq (u m : ℕ → ℝ) (e : ℕ) : idealZ c Fs Gs u m e = evIdeal c Fs Gs u m (idealZ c Fs Gs u m) e :=
+  AdamNet.Net.idealZ_eq_of_shift (net := net c (NonSmooth.fnE c.dact (.var 0))) (fun _ => lab_lt)
+    (fun u m z x => evIdeal_eq u z (fun _ => rfl) Fs Gs m x) (idealZ_unfold c Fs Gs) u m e
+
+/-- Event e of an ideal row reads the row below e + 3 and the moments below e + 4 only. -/
+lemma idealZ_congr (u u' m m' : ℕ → ℝ) :
+    ∀ e, (∀ b < e + 3, u b = u' b) → (∀ b < e + 4, m b = m' b) →
+      idealZ c Fs Gs u m e = idealZ c Fs Gs u' m' e := fun e hu hm =>
+  AdamNet.Net.idealZ_congr_of_shift (net := net c (NonSmooth.fnE c.dact (.var 0))) (fun _ => lab_lt)
+    (fun u m z x => evIdeal_eq u z (fun _ => rfl) Fs Gs m x) (idealZ_unfold c Fs Gs) e
+    (fun i hi => hu i (by omega)) fun i hi => hm i (by omega)
+
+/-! The trained first layer, gain and readout read what the net's vector parameters do. -/
+
+section Row
+
+variable (u u' z z' : ℕ → ℝ) (t : ℕ)
+
+lemma h1_congr (hu : ∀ i < muI t, u i = u' i) (hz : ∀ e < 5 * t, z e = z' e) : h1 c u z t = h1 c u' z' t := by
+  rw [← zs_liftZ z, ← zs_liftZ z', ← (vparR_ug (e := NonSmooth.fnE c.dact (.var 0)) u _ (fun _ => rfl) t).1,
+    ← (vparR_ug (e := NonSmooth.fnE c.dact (.var 0)) u' _ (fun _ => rfl) t).1]
+  exact vparR_congr_lt t hu hz _
+
+lemma gm_congr (hu : ∀ i < muI t, u i = u' i) (hz : ∀ e < 5 * t, z e = z' e) : gm c u z t = gm c u' z' t := by
+  rw [← zs_liftZ z, ← zs_liftZ z', ← (vparR_ug (e := NonSmooth.fnE c.dact (.var 0)) u _ (fun _ => rfl) t).2,
+    ← (vparR_ug (e := NonSmooth.fnE c.dact (.var 0)) u' _ (fun _ => rfl) t).2]
+  exact vparR_congr_lt t hu hz _
+
+lemma vv_congr (hu : ∀ i < muI t, u i = u' i) (hz : ∀ e < 5 * t, z e = z' e) : vv c u z t = vv c u' z' t := by
+  rw [← zs_liftZ z, ← zs_liftZ z', ← vparR_v (e := NonSmooth.fnE c.dact (.var 0)),
+    ← vparR_v (e := NonSmooth.fnE c.dact (.var 0))]
+  exact vparR_congr_lt t hu hz _
+
+lemma sc_congr (z z' : ℕ → ℝ) (t : ℕ) (hz : ∀ e < 5 * t + 1, z e = z' e) : sc c z t = sc c z' t := by
+  unfold sc
+  rw [hz _ (by omega)]
+
+lemma dx_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < tauI t, u i = u' i) (hz : ∀ e < 5 * t + 4, z e = z' e) :
+    dx c u z t = dx c u' z' t := by
+  unfold dx
+  rw [hu _ (by unfold bI tauI; omega), hz _ (by omega)]
+
+lemma aa_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < muI t, u i = u' i) (hz : ∀ e < 5 * t, z e = z' e) :
+    aa c u z t = aa c u' z' t := by
+  unfold aa
+  rw [h1_congr u u' z z' t hu hz]
+
+lemma dA_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < tauI t, u i = u' i) (hz : ∀ e < 5 * t + 5, z e = z' e) :
+    dA c u z t = dA c u' z' t := by
+  unfold dA
+  rw [dx_congr u u' z z' t hu (fun e he => hz e (by omega)), sc_congr z z' t (fun e he => hz e (by omega)),
+    aa_congr u u' z z' t (fun i hi => hu i (by unfold muI tauI at *; omega)) (fun e he => hz e (by omega)),
+    gm_congr u u' z z' t (fun i hi => hu i (by unfold muI tauI at *; omega)) (fun e he => hz e (by omega)),
+    hz _ (by omega)]
+
+lemma gG_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < tauI t, u i = u' i) (hz : ∀ e < 5 * t + 4, z e = z' e) :
+    gG c u z t = gG c u' z' t := by
+  unfold gG
+  rw [dx_congr u u' z z' t hu hz, sc_congr z z' t (fun e he => hz e (by omega)),
+    aa_congr u u' z z' t (fun i hi => hu i (by unfold muI tauI at *; omega)) (fun e he => hz e (by omega))]
+
+end Row
+
+end TensorEngine.Programs.NormAdamExec

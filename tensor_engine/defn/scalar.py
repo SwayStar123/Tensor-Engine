@@ -297,13 +297,15 @@ def powers(op, out):
     top = _operands(out)
     if not core.available() or not top:
         return None
-    seen = scoped_memo("pointwise powers")    # by tensor name: (leaf entries over its labels, those labels) or None
+    # by tensor, not name (`Graph.executed` keeps a name while redirecting its read): (leaf entries over its labels,
+    # those labels) or None
+    seen = scoped_memo("pointwise powers")
 
     def entries(x, labels, read):
         """``x``'s leaf entries at the coordinates of a product reading it as ``labels`` through ``read``."""
-        if seen[x.name] is None or not _same_axes(labels, seen[x.name][1]):
-            return Counter({(x.name, read): 1})       # a leaf, or a frame not matched axis for axis: one factor
-        counts, _ = seen[x.name]
+        if seen[x] is None or not _same_axes(labels, seen[x][1]):
+            return Counter({(x, read): 1})       # a leaf, or a frame not matched axis for axis: one factor
+        counts, _ = seen[x]
         return Counter({(leaf, tuple(None if a is None else read[a] for a in axes)): n
                         for (leaf, axes), n in counts.items()})
 
@@ -313,18 +315,18 @@ def powers(op, out):
     stack = [op.inputs[i] for i, _, _ in top]
     while stack:
         x = stack[-1]
-        if x.name in seen:
+        if x in seen:
             stack.pop()
             continue
         producer = x.producer
         defn = None if producer is None else term_for(of(producer), producer)
         reads = () if defn is None else _operands(defn.out)
         if not reads:
-            seen[x.name] = None
-        elif pending := [producer.inputs[i] for i, _, _ in reads if producer.inputs[i].name not in seen]:
+            seen[x] = None
+        elif pending := [producer.inputs[i] for i, _, _ in reads if producer.inputs[i] not in seen]:
             stack.extend(pending)
         else:
-            seen[x.name] = product(producer.inputs, reads), defn.out.labels
+            seen[x] = product(producer.inputs, reads), defn.out.labels
     counts = product(op.inputs, top)
     repeated, even = core.ask("scalar.powers " + _list(counts.values()))
     return repeated == "1", even == "1"

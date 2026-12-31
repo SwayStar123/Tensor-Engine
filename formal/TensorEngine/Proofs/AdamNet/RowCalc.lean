@@ -32,10 +32,11 @@ variable {C : RowFn → Prop} {Kk : PExpr 1 → RowFn → Prop}
 
 /-- A row expression of row functionals of the class is in the class: the rows it reads (those of P), the moments and
     the vector parameters are, and every kernel site is fine along its argument. -/
-lemma RowClass.eval (hC : RowClass C Kk) {bdd : Vec → Prop} {P : Tag → Prop} {ρ : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ}
-    {μ : (ℕ → ℝ) → Tag → ℝ} {ω : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ} (hρ : ∀ b, P b → C fun u z => ρ u z b)
+lemma RowClass.eval (hC : RowClass C Kk) {ker : PExpr 1 → Prop} {bdd : Vec → Prop} {P : Tag → Prop}
+    {ρ : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {μ : (ℕ → ℝ) → Tag → ℝ} {ω : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ}
+    (hρ : ∀ b, P b → C fun u z => ρ u z b)
     (hμ : ∀ b, C fun _ z => μ z b) (hω : ∀ v, C fun u z => ω u z v) :
-    ∀ e : RE Tag Vec, e.RegPW bdd → e.Reads P →
+    ∀ e : RE Tag Vec, e.RegWith ker bdd → e.Reads P →
       e.Sites (fun p e' => Kk p fun u z => e'.eval (ρ u z) (μ z) (ω u z)) →
       C fun u z => e.eval (ρ u z) (μ z) (ω u z) := by
   intro e
@@ -50,7 +51,7 @@ lemma RowClass.eval (hC : RowClass C Kk) {bdd : Vec → Prop} {P : Tag → Prop}
       exact hC.mul (hC.vec (Q := fun j _ z => μ z (ms j)) (fun j => hμ (ms j)) hσ) (ih he.2 hr.2 hs)
   | lip g e ih => exact fun he hr hs => hC.fn (ih he.2 hr hs) he.1
   | bmul p e e' ih ih' =>
-      exact fun he hr hs => hC.mul (hC.expr (ih he.2.2.2.1 hr.1 hs.2.1) he.2.1.wf hs.1) (ih' he.2.2.2.2 hr.2 hs.2.2)
+      exact fun he hr hs => hC.mul (hC.expr (ih he.2.2.1 hr.1 hs.2.1) he.1 hs.1) (ih' he.2.2.2 hr.2 hs.2.2)
   | vmul v e ih => exact fun he hr hs => hC.mul (hω v) (ih he.2 hr hs)
 
 /-- The accumulated Adam update of gradient histories in the class is. -/
@@ -76,11 +77,11 @@ lemma Ins.reads_true : ∀ i : Ins Tag Mat Vec, i.Reads fun _ => True
 
 variable [Fintype Tag] {net : Net Tag Mat Vec}
 
-lemma Net.RegPW.adS_lip (hreg : net.RegPW) {ε : ℝ} (hε : 0 < ε) (t : ℕ) :
+lemma Net.RegWith.adS_lip {ker : PExpr 1 → Prop} (hreg : net.RegWith ker) {ε : ℝ} (hε : 0 < ε) (t : ℕ) :
     ∃ L, 0 ≤ L ∧ ∀ g g' : Fin t → ℝ, |AdamMlp.adS (net.acfg ε) g - AdamMlp.adS (net.acfg ε) g'| ≤ L * ‖g - g'‖ :=
   AdamMlp.adS_lip (c := net.acfg ε) hreg.β₂pos hreg.β₂lt hε t
 
-lemma Net.RegPW.adS_pl (hreg : net.RegPW) {ε : ℝ} (hε : 0 < ε) (t : ℕ) :
+lemma Net.RegWith.adS_pl {ker : PExpr 1 → Prop} (hreg : net.RegWith ker) {ε : ℝ} (hε : 0 < ε) (t : ℕ) :
     ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => AdamMlp.adS (net.acfg ε) g) L 0 :=
   AdamMlp.adS_plip hreg.β₂pos hreg.β₂lt hε t
 
@@ -191,18 +192,17 @@ variable {net Kk lr}
 lemma PrevSites.mono {t t' : ℕ} (h : net.PrevSites Kk lr t) (ht : t' ≤ t) : net.PrevSites Kk lr t' :=
   fun r hr => h r (hr.trans_le ht)
 
-/-- The kernel sites of a regular net are fine when every Lipschitz-well-formed kernel in `ker` is, along any row
-    functional. -/
-lemma RowSites.of_reg {ker : PExpr 1 → Prop} (hreg : net.RegWith ker) (hS : ∀ p q, p.LipWF → ker p → Kk p q) (t : ℕ)
+/-- The kernel sites of a regular net are fine when every kernel in `ker` is, along any row functional. -/
+lemma RowSites.of_reg {ker : PExpr 1 → Prop} (hreg : net.RegWith ker) (hS : ∀ p q, ker p → Kk p q) (t : ℕ)
     (P : Tag → Prop) : net.RowSites Kk lr t P := fun a e _ hI =>
-  RE.RegWith.sites (fun p _ hp hk => hS p _ hp hk) e (by
+  RE.RegWith.sites (fun p _ hk => hS p _ hk) e (by
     have h := hreg.ins a
     rw [hI] at h
     exact h)
 
-lemma PrevSites.of_reg {ker : PExpr 1 → Prop} (hreg : net.RegWith ker) (hS : ∀ p q, p.LipWF → ker p → Kk p q) (t : ℕ) :
+lemma PrevSites.of_reg {ker : PExpr 1 → Prop} (hreg : net.RegWith ker) (hS : ∀ p q, ker p → Kk p q) (t : ℕ) :
     net.PrevSites Kk lr t := fun r _ =>
-  ⟨RowSites.of_reg hreg hS r _, Net.RegWith.gradSites (fun p _ hp hk => hS p _ hp hk) hreg⟩
+  ⟨RowSites.of_reg hreg hS r _, Net.RegWith.gradSites (fun p _ hk => hS p _ hk) hreg⟩
 
 /-- A row expression reading ranks below that of b, over the guarded rows, is the row expression of the scaled net. -/
 lemma eval_guard {b : Tag} {e' : RE Tag Vec} (hr : e'.Reads fun c => net.N.rk c < net.N.rk b) (c : ℝ) (u z : ℕ → ℝ)
@@ -247,10 +247,10 @@ def SlotSites (a : Tag) (t : ℕ) : Prop :=
 
 variable {net Kk Pa}
 
-lemma SlotSites.of_reg {ker : PExpr 1 → Prop} (hreg : net.RegWith ker) (hS : ∀ p q, p.LipWF → ker p → Kk p q) (a : Tag)
+lemma SlotSites.of_reg {ker : PExpr 1 → Prop} (hreg : net.RegWith ker) (hS : ∀ p q, ker p → Kk p q) (a : Tag)
     (t : ℕ) : net.SlotSites Kk Pa a t :=
   ⟨PrevSites.of_reg hreg hS t, RowSites.of_reg hreg hS t _,
-    Ins.RegWith.sites (fun p _ hp hk => hS p _ hp hk) _ (hreg.ins a)⟩
+    Ins.RegWith.sites (fun p _ hk => hS p _ hk) _ (hreg.ins a)⟩
 
 end Sites
 
@@ -258,7 +258,7 @@ lemma reR_scaleLr_one : (net.scaleLr 1).reR = net.reR := by rw [scaleLr_one]
 
 section Generic
 
-variable (hC : RowClass C Kk) (hev : ∀ e, C fun _ z => z e) {lr : (ℕ → ℝ) → ℝ}
+variable (hC : RowClass C Kk) (hev : ∀ e, C fun _ z => z e) {lr : (ℕ → ℝ) → ℝ} {ker : PExpr 1 → Prop}
 include hC hev
 
 lemma mom_c (t : ℕ) (b : Tag) : C fun _ z => net.momR z t b := by
@@ -285,7 +285,7 @@ lemma fb_c (hlr : C fun _ z => lr z) (t : ℕ) (b : Tag) : C fun u z => (net.sca
 omit [Fintype Vec] hev in
 /-- The rows of a coordinate of the instructions in P are in the class once the matrix-use outputs and vector
     parameters are and the kernel sites of their row expressions are fine. -/
-lemma rowVal_c (hreg : net.RegPW) {P : Tag → Prop} (hP : ∀ a b, P a → net.N.rk b < net.N.rk a → P b)
+lemma rowVal_c (hreg : net.RegWith ker) {P : Tag → Prop} (hP : ∀ a b, P a → net.N.rk b < net.N.rk a → P b)
     {fb : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {μ : (ℕ → ℝ) → Tag → ℝ} {w : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ}
     (hfb : ∀ b, C fun u z => fb u z b) (hμ : ∀ b, C fun _ z => μ z b) (hw : ∀ v, C fun u z => w u z v)
     (hs : ∀ a e, P a → net.ins a = .row e → e.Sites fun p e' => Kk p fun u z => e'.eval
@@ -313,9 +313,9 @@ lemma rowVal_c (hreg : net.RegPW) {P : Tag → Prop} (hP : ∀ a b, P a → net.
     exact hC.const 0
 
 /-- A row expression of instructions in P at step t is in the class, given its vector parameters. -/
-lemma reR_c (hlr : C fun _ z => lr z) (hreg : net.RegPW) (t : ℕ) {P : Tag → Prop}
+lemma reR_c (hlr : C fun _ z => lr z) (hreg : net.RegWith ker) (t : ℕ) {P : Tag → Prop}
     (hP : ∀ a b, P a → net.N.rk b < net.N.rk a → P b) (hw : ∀ v, C fun u z => (net.scaleLr (lr z)).vparR u z v t)
-    (hS : net.RowSites Kk lr t P) {e : RE Tag Vec} (he : e.RegPW net.Bdd) (hr : e.Reads P)
+    (hS : net.RowSites Kk lr t P) {e : RE Tag Vec} (he : e.RegWith ker net.Bdd) (hr : e.Reads P)
     (hse : e.Sites (net.SiteAt Kk lr t)) : C fun u z => (net.scaleLr (lr z)).reR u z t e := by
   simp only [reR_scaleLr]
   have hrow := rowVal_c hC hreg hP (fb := fun u z => (net.scaleLr (lr z)).fbR u z t) (μ := fun z => net.momR z t)
@@ -327,7 +327,7 @@ lemma reR_c (hlr : C fun _ z => lr z) (hreg : net.RegPW) (t : ℕ) {P : Tag → 
   simpa only [reR_scaleLr] using h
 
 /-- The vector parameters at step t are in the class, given the kernel sites of the earlier steps. -/
-theorem vpar_c (hlr : C fun _ z => lr z) (hreg : net.RegPW) :
+theorem vpar_c (hlr : C fun _ z => lr z) (hreg : net.RegWith ker) :
     ∀ t, net.PrevSites Kk lr t → ∀ v, C fun u z => (net.scaleLr (lr z)).vparR u z v t := by
   intro t
   induction t using Nat.strong_induction_on with
@@ -346,14 +346,14 @@ theorem vpar_c (hlr : C fun _ z => lr z) (hreg : net.RegPW) :
       (RE.reads_true _) ((hS r hr).2.2 v p).2
 
 /-- A row expression at step r is in the class, given the kernel sites of the steps before r and the row sites at r. -/
-lemma reR_all (hlr : C fun _ z => lr z) (hreg : net.RegPW) {r : ℕ} (hS : net.PrevSites Kk lr r)
-    (hrow : net.RowSites Kk lr r fun _ => True) {e : RE Tag Vec} (he : e.RegPW net.Bdd)
+lemma reR_all (hlr : C fun _ z => lr z) (hreg : net.RegWith ker) {r : ℕ} (hS : net.PrevSites Kk lr r)
+    (hrow : net.RowSites Kk lr r fun _ => True) {e : RE Tag Vec} (he : e.RegWith ker net.Bdd)
     (hse : e.Sites (net.SiteAt Kk lr r)) : C fun u z => (net.scaleLr (lr z)).reR u z r e :=
   reR_c hC hev hlr hreg r (P := fun _ => True) (fun _ _ _ _ => trivial) (vpar_c hC hev hlr hreg r hS) hrow he
     (RE.reads_true e) hse
 
 /-- The outer row of a use at step t is in the class, given its input row. -/
-theorem soRow_c (hlr : C fun _ z => lr z) (hreg : net.RegPW) (k : Mat) (tr : Bool) {e : RE Tag Vec} (t : ℕ)
+theorem soRow_c (hlr : C fun _ z => lr z) (hreg : net.RegWith ker) (k : Mat) (tr : Bool) {e : RE Tag Vec} (t : ℕ)
     (hS : net.PrevSites Kk lr t) (hin : C fun u z => (net.scaleLr (lr z)).reR u z t e)
     (c : Fin (t * net.oP k + t * net.oP k + 1)) : C fun u z => (net.scaleLr (lr z)).oRow k tr e t u z c := by
   have hfac : ∀ (left : Bool) (c : Fin (t * net.oP k)), C fun u z => (net.scaleLr (lr z)).reR u z
@@ -381,15 +381,15 @@ theorem soRow_c (hlr : C fun _ z => lr z) (hreg : net.RegPW) (k : Mat) (tr : Boo
       exact hin
 
 /-- A row expression of the plain net (learning rates as they are). -/
-lemma reR_c1 (hreg : net.RegPW) (t : ℕ) {P : Tag → Prop} (hP : ∀ a b, P a → net.N.rk b < net.N.rk a → P b)
+lemma reR_c1 (hreg : net.RegWith ker) (t : ℕ) {P : Tag → Prop} (hP : ∀ a b, P a → net.N.rk b < net.N.rk a → P b)
     (hS : net.PrevSites Kk (fun _ => 1) t) (hSrow : net.RowSites Kk (fun _ => 1) t P) {e : RE Tag Vec}
-    (he : e.RegPW net.Bdd) (hr : e.Reads P) (hse : e.Sites (net.SiteAt Kk (fun _ => 1) t)) :
+    (he : e.RegWith ker net.Bdd) (hr : e.Reads P) (hse : e.Sites (net.SiteAt Kk (fun _ => 1) t)) :
     C fun u z => net.reR u z t e := by
   simpa only [reR_scaleLr_one] using
     reR_c hC hev (hC.const 1) hreg t hP (vpar_c hC hev (hC.const 1) hreg t hS) hSrow he hr hse
 
 /-- The outer row of a use of the plain net, given its input row. -/
-lemma oRow_c1 (hreg : net.RegPW) (k : Mat) (tr : Bool) {e : RE Tag Vec} (t : ℕ) (hS : net.PrevSites Kk (fun _ => 1) t)
+lemma oRow_c1 (hreg : net.RegWith ker) (k : Mat) (tr : Bool) {e : RE Tag Vec} (t : ℕ) (hS : net.PrevSites Kk (fun _ => 1) t)
     (hin : C fun u z => net.reR u z t e) (c : Fin (t * net.oP k + t * net.oP k + 1)) :
     C fun u z => net.oRow k tr e t u z c := by
   simpa only [oRow, reR_scaleLr_one] using
@@ -430,7 +430,7 @@ lemma psiR_c (j : ℕ) (hre : ∀ a t e e', net.lab j = some (a, t) → net.ins 
       exact hC.mul (hre a t e e' hl hI).1 (hre a t e e' hl hI).2
 
 /-- The row expression of a use at step t is in the class, given the slot sites of its instruction. -/
-lemma use_c1 (hreg : net.RegPW) {Pa : Tag → Tag → Prop}
+lemma use_c1 (hreg : net.RegWith ker) {Pa : Tag → Tag → Prop}
     (hP : ∀ a b c, Pa a b → net.N.rk c < net.N.rk b → Pa a c) (hrd : ∀ a, (net.ins a).Reads (Pa a)) {a : Tag} {t : ℕ}
     {k : Mat} {e : RE Tag Vec} (hs : net.SlotSites Kk Pa a t) (hi : net.ins a = .fwd k e ∨ net.ins a = .bwd k e) :
     C fun u z => net.reR u z t e := by
@@ -440,7 +440,7 @@ lemma use_c1 (hreg : net.RegPW) {Pa : Tag → Tag → Prop}
   rcases hi with hi | hi <;> rw [hi] at he hr hse <;> exact reR_c1 hC hev hreg t (hP a) hs.1 hs.2.1 he hr hse
 
 /-- The two row expressions of a moment at step t are in the class, given the slot sites of its instruction. -/
-lemma mom_c1 (hreg : net.RegPW) {Pa : Tag → Tag → Prop}
+lemma mom_c1 (hreg : net.RegWith ker) {Pa : Tag → Tag → Prop}
     (hP : ∀ a b c, Pa a b → net.N.rk c < net.N.rk b → Pa a c) (hrd : ∀ a, (net.ins a).Reads (Pa a)) {a : Tag} {t : ℕ}
     {e e' : RE Tag Vec} (hs : net.SlotSites Kk Pa a t) (hi : net.ins a = .mom e e') :
     (C fun u z => net.reR u z t e) ∧ C fun u z => net.reR u z t e' := by
@@ -452,13 +452,13 @@ lemma mom_c1 (hreg : net.RegPW) {Pa : Tag → Tag → Prop}
     reR_c1 hC hev hreg t (hP a) hs.1 hs.2.1 he.2 hr.2 hse.2⟩
 
 /-- The input of slot j is in the class, given the slot sites of its instruction. -/
-lemma phiR_slot (hreg : net.RegPW) {Pa : Tag → Tag → Prop}
+lemma phiR_slot (hreg : net.RegWith ker) {Pa : Tag → Tag → Prop}
     (hP : ∀ a b c, Pa a b → net.N.rk c < net.N.rk b → Pa a c) (hrd : ∀ a, (net.ins a).Reads (Pa a)) (j : ℕ)
     (hS : ∀ a t, net.lab j = some (a, t) → net.SlotSites Kk Pa a t) : C fun u z => net.phiR u z j :=
   phiR_c hC j fun a t _ _ hl hI => use_c1 hC hev hreg hP hrd (hS a t hl) hI
 
 /-- The moment summand of slot j is in the class, given the slot sites of its instruction. -/
-lemma psiR_slot (hreg : net.RegPW) {Pa : Tag → Tag → Prop}
+lemma psiR_slot (hreg : net.RegWith ker) {Pa : Tag → Tag → Prop}
     (hP : ∀ a b c, Pa a b → net.N.rk c < net.N.rk b → Pa a c) (hrd : ∀ a, (net.ins a).Reads (Pa a)) (j : ℕ)
     (hS : ∀ a t, net.lab j = some (a, t) → net.SlotSites Kk Pa a t) : C fun u z => net.psiR u z j :=
   psiR_c hC j fun a t _ _ hl hI => mom_c1 hC hev hreg hP hrd (hS a t hl) hI
@@ -479,9 +479,9 @@ namespace Net
 
 theorem genPL_reR (hreg : net.Reg) (t : ℕ) {e : RE Tag Vec} (he : e.Reg net.Bdd) :
     GenPL fun u z => net.reR u z t e :=
-  reR_c1 genPLClass genPL_ev hreg.pw t (P := fun _ => True) (fun _ _ _ _ => trivial)
-    (PrevSites.of_reg hreg (fun _ _ => RE.ker_lip) t) (RowSites.of_reg hreg (fun _ _ => RE.ker_lip) t _) he.pw
-    (RE.reads_true e) (RE.RegWith.sites (fun _ _ h hs => RE.ker_lip h hs) e he)
+  reR_c1 genPLClass genPL_ev hreg t (P := fun _ => True) (fun _ _ _ _ => trivial)
+    (PrevSites.of_reg hreg (fun _ _ => RE.ker_lip) t) (RowSites.of_reg hreg (fun _ _ => RE.ker_lip) t _) he
+    (RE.reads_true e) (RE.RegWith.sites (fun _ _ => RE.ker_lip) e he)
 
 theorem genPL_phiR (hreg : net.Reg) (j : ℕ) : GenPL fun u z => net.phiR u z j :=
   phiR_c genPLClass j fun a t _ e _ hI => genPL_reR hreg t (by
@@ -490,7 +490,7 @@ theorem genPL_phiR (hreg : net.Reg) (j : ℕ) : GenPL fun u z => net.phiR u z j 
 
 theorem genPL_oRow (hreg : net.Reg) (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.Reg net.Bdd) (t : ℕ)
     (c : Fin (t * net.oP k + t * net.oP k + 1)) : GenPL fun u z => net.oRow k tr e t u z c :=
-  oRow_c1 genPLClass genPL_ev hreg.pw k tr t (PrevSites.of_reg hreg (fun _ _ => RE.ker_lip) t) (genPL_reR hreg t he) c
+  oRow_c1 genPLClass genPL_ev hreg k tr t (PrevSites.of_reg hreg (fun _ _ => RE.ker_lip) t) (genPL_reR hreg t he) c
 
 end Net
 
@@ -529,8 +529,8 @@ lemma close_eval (hK : CloseCls C Kk A Z A' Z' U Zs) {bdd : Vec → Prop} {P : T
     ∀ e : RE Tag Vec, e.RegPW bdd → e.Reads P →
       e.Sites (fun p e' => Kk p fun u z => e'.eval (ρ u z) (μ z) (ω u z)) →
       RowClose A Z A' Z' fun u z => e.eval (ρ u z) (μ z) (ω u z) := by
-  have hcP := fun (e : RE Tag Vec) he hs => hK.cls.eval (bdd := bdd) (P := fun _ => True) (fun b _ => hρP b) hμP hωP
-    e he (RE.reads_true e) hs
+  have hcP := fun (e : RE Tag Vec) (he : e.RegPW bdd) hs => hK.cls.eval (P := fun _ => True) (fun b _ => hρP b) hμP
+    hωP e he (RE.reads_true e) hs
   intro e
   induction e with
   | row a => exact fun _ hr _ => hρ a hr
@@ -547,10 +547,10 @@ lemma close_eval (hK : CloseCls C Kk A Z A' Z' U Zs) {bdd : Vec → Prop} {P : T
   | lip g e ih => exact fun he hr hs => rowClose_comp (ih he.2 hr hs) he.1
   | bmul p e e' ih ih' =>
       intro he hr hs
-      obtain ⟨B, hB⟩ := he.1
-      exact rowClose_mul_comm (hK.lln.rowClose_mul_bdd (ih' he.2.2.2.2 hr.2 hs.2.2)
-        (hK.expr (ih he.2.2.2.1 hr.1 hs.2.1) (hcP e he.2.2.2.1 hs.2.1) he.2.1 hs.1)
-        (hcP e' he.2.2.2.2 hs.2.2) ((abs_nonneg _).trans (hB 0)) fun u z => hB _)
+      obtain ⟨B, hB⟩ := he.2.1.1
+      exact rowClose_mul_comm (hK.lln.rowClose_mul_bdd (ih' he.2.2.2 hr.2 hs.2.2)
+        (hK.expr (ih he.2.2.1 hr.1 hs.2.1) (hcP e he.2.2.1 hs.2.1) he.2.1.2 hs.1)
+        (hcP e' he.2.2.2 hs.2.2) ((abs_nonneg _).trans (hB 0)) fun u z => hB _)
   | vmul v e ih =>
       intro he hr hs
       obtain ⟨B, hB⟩ := hωB v he.1

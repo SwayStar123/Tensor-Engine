@@ -151,6 +151,9 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   accumulated sum acts like one update when the input direction varies (the alignment assumption), and anything
   about momentum / EMA steps (not rank one) or batch > 1 beyond linearity
 - [x] bias / add / offset: E[(X+Y)²] = E X² + E Y² (independent, one mean zero); (x+y)² ≤ 2(x²+y²) for deltas (`add_forward`, `add_bound`)
+- [x] Scalar regions: `Chart.Jet.slope_sound` certifies the derivative of `z g(z)` from the Euler derivative of
+  a continuous cofactor, including quotients with a removable kink such as `z / (1 + |z|)`. Unit moments and
+  distributional transfer remain separate checks and assumptions (`CHART_LAW`).
 - [x] act — relu: E[relu(z)²] = v/2 exactly (`act_relu_forward`; `constants.act_rms` reads it); tanh / silu / sigmoid /
   gelu: bounds and brackets. `act_lipschitz` / `act_backward`: one constant and conjunct per activation the rule routes
   to them, over its executed op / VJP (identity, relu, relu6, hardsigmoid, hardswish, tanh, gelu, gelu_tanh, silu,
@@ -199,6 +202,9 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   (pre-norm and normalized stream): its input (μP logits) is n^-1/2 at init but changes by Θ(1)
 
 ## L2 — backward rules (`rules.backward`)
+- Scalar charts (`Chart.profile_sound`): the real reverse tape agrees with forward selection everywhere
+  (pointwise max/min split ties equally), and with the derivative off a countable set of transverse ties.
+  The torch boundary is differential-tested; moment and secant transfer still require `CHART_LAW`.
 - [x] linear: `Ops.linearT` is the adjoint / VJP of `Ops.linear` (`linear_backward_adjoint`, HasDerivAt);
   E[(Wᵀg)_j²] = k² s² Σ g_i² for W independent of g (`linear_backward_random`, gradient-independence
   stated as an assumption); grown aligned part (a xᵀ)ᵀ g = x (a·g) (`linear_backward_aligned`; flat / sign
@@ -616,7 +622,7 @@ Since done (`docs/done.md`):
 Both real engine bugs so far were rules.py applying a correct fact wrongly; the claims layer cannot catch that.
 - [x] Executable Lean model of the rules (`Rules/Model.lean` and the modules it names: forward, delta in all four
   change channels with requirements and emits, backward, param_activation and their helpers, every kind; claims'
-  coefficients generated from the Python claims by `tests/gen_rulecheck_claims.py`, one module per claim), evaluated
+  coefficients generated from the Python claims by `tensor_engine/rulelang/lean.py`, one module per claim), evaluated
   by the `rulecheck` exe
 - [x] One source for 44 of 44 kinds in the Lean model (P0.8.2): their rules are rule-language data
   (`tensor_engine/rulelang`, `Primitive.rule_set`) generated into `Rules/Gen.lean` (`python -m tensor_engine.rulelang
@@ -2851,7 +2857,7 @@ forward-only reuse, one forward/backward pair per matrix and fresh matrices foll
   piecewise program, `netsorPW_master_frozen`; network law in the same claim, `adam_eps0_one_step_limit`).
   One hidden layer has an all-finite-T prediction limit under the first-gradient hypothesis above. At T ≥ 2
   a general two-hidden-layer criterion remains open. One missing step is an a.e. version of `Outer.outer_lln` /
-  `OuterClose` for the bounded 0-homogeneous Q = m̂/√v̂ (|ΔQ| ≤ C‖Δ‖/min‖a⊙b‖) with (ρ⊗ρ){a⊙b = 0} = 0.
+  `InProb.close_outer` for the bounded 0-homogeneous Q = m̂/√v̂ (|ΔQ| ≤ C‖Δ‖/min‖a⊙b‖) with (ρ⊗ρ){a⊙b = 0} = 0.
 - **Batch pivots**, now structural facts only: nonzero for sign-distinct tanh inputs (`adam_batch_tanh_dependent`),
   zero for a cancelling class (`adam_batch_cancel_pivot_zero`), nonzero for a non-cancelling inconsistent class when
   the aggregated ℓ' avoids 0 at every f*_(t,u) (witnessed for every T at small η). Open: that avoidance in general.
@@ -2925,13 +2931,12 @@ forward-only reuse, one forward/backward pair per matrix and fresh matrices foll
   coordinate, so earlier same-step forward inputs move along every candidate coordinate; missing is a no-atom argument
   for h2*_(t,b) that avoids a fresh Cholesky coordinate (cf. the ξ_d-section argument under Adam + ReLU above).
 - **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch`, `AttentionAdam` and
-  `NormAdam` ported to the net; `Programs/Adam`'s limit claims routed through `AdamBatch` at B = d = 1 (`Adam/Limit`,
-  `AdamNet/Horizon`; its Exist / Consistent / Pivots / Exec / Close / Eps0 chain stays, read by claims outside the
-  limits); still forked: the relu/pivot layer (the stage / slope / row lemmas are shared, `GenX/PivotRow`) of
-  AdamBatch, NormAdam and `Programs/Adam`: RowPW `KinksBelow` / `pw_idealZ` / `PairHyp` / `zV`, `kinkFree_step_iff` / `NullTop`, `piv_all`;
-  `genPW_rowF/G` and the rowF / rowG by-cases in `Programs/Adam`)
-  and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu work added
-  `RowPW` to each.
+  `NormAdam` ported to the net; `Programs/Adam`'s limit claims and limit outer functions routed through `AdamBatch` at
+  B = d = 1 (`Adam/Limit`, `Adam/NetBridge`, `AdamNet/Horizon`); its Pivots / Exec / Eps0 chain stays, read by claims
+  outside the limits); still forked: the relu/pivot layer (the stage / slope / row lemmas are shared,
+  `GenX/PivotRow`) of AdamBatch, NormAdam and `Programs/Adam`: RowPW `KinksBelow` / `PairHyp` (the ideal events' PW is
+  the net's `pw0_idealZ`), `kinkFree_step_iff` / `NullTop`, `piv_all`) and the `InProb` `ToZero` / `ToConst` / `SCl`
+  against the `CvP` algebra. Pre-existing forks; the relu work added `RowPW` to each.
 - **Universality beyond Gaussian init** (done: "L4 — universality"). Open, each with its first missing lemma there:
   relu² outside layered programs; arbitrary rectangular ratios and Stiefel; Lipschitz φ under finite moments; relu SGD;
   Adam, Muon, norm and attention training; a nonzero trained-output limit; Haar with transposes (free probability).
@@ -3318,8 +3323,7 @@ For rectangular programs, `VardimRate/Forward` inducts on empirical Cholesky fac
   still re-derived in `UniformInTime.gaussian_square_mean`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; the half-line
   second moments (relu, abs, leaky) are `Core.Moment.{relu,abs,leaky}_second`, decided by the core.
 - `Univ/Haar/Witness.isClosed_opNormLe` (per-block `DepthRay.isClosed_opNormLe`).
-- Near-duplicates: `CDC.Spec` vs `VardimReal.Spec`, `CDC.Backprop.Stacked` vs `StackedMLP`, `CLT.cvp_of_tendsto` vs
-  `Blocks.cvp_of_tendsto`.
+- Near-duplicates: `CDC.Spec` vs `VardimReal.Spec`, `CDC.Backprop.Stacked` vs `StackedMLP`.
 One copy each where the import cost allows.
 
 ### TorchLean / FloatLib (later)

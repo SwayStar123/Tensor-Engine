@@ -125,6 +125,6 @@ lemma bddInProb_inv_empPivot (hφ : JointPL φ) (hψ : JointPL ψ) {K u : ℕ} (
     (hu0 : cholRec (cls mat tr) (GenX.gramG mat tr σ φ u (GenX.thetaStarG mat tr σ φ ψ K u)) u u ≠ 0 ∨
         Tendsto (fun n => matsLaw M n {Ws | GenX.empPivot mat tr σ φ ψ n u Ws ≠ 0}) atTop (𝓝 0)) :
     Stab.BddInProb fun n Ws => (GenX.empPivot mat tr σ φ ψ n u Ws)⁻¹ :=
-  Stab.bddInProb_of_tendsto _ (inv_pivot_cvp_deg (empPivot_cvp mat tr σ hφ hψ hu hB hOK) hu0)
+  Programs.Tight.of_tendsto _ (inv_pivot_cvp_deg (empPivot_cvp mat tr σ hφ hψ hu hB hOK) hu0)
 
 end TensorEngine.Programs.NoRank

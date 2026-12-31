@@ -26,19 +26,19 @@ def Reads (P : Tag → Prop) : FE Tag Vec → Prop
   | lip _ _ e => e.Reads P
   | vmul _ e => e.Reads P
 
-/-- The maps are regular: σ and its partials pseudo-Lipschitz, g Lipschitz with bounded Lipschitz derivative kernel p
-    in `ker`. -/
+/-- The maps are regular: σ and its partials pseudo-Lipschitz, g Lipschitz with well-formed derivative kernel p in
+    `ker`. -/
 def RegWith (ker : NonSmooth.PExpr 1 → Prop) (bdd : Vec → Prop) : FE Tag Vec → Prop
   | row _ => True
   | vpar _ => True
   | cst _ => True
   | sum es => ∀ i, (es i).RegWith ker bdd
   | scl σ dσ _ e => (∃ L p, PseudoLipschitz σ L p) ∧ (∀ j, ∃ L p, PseudoLipschitz (dσ j) L p) ∧ e.RegWith ker bdd
-  | lip g p e => Lip g ∧ (∃ B, ∀ x, |p.eval ![x]| ≤ B) ∧ p.LipWF ∧ ker p ∧ e.RegWith ker bdd
+  | lip g p e => Lip g ∧ p.WF ∧ ker p ∧ e.RegWith ker bdd
   | vmul v e => bdd v ∧ e.RegWith ker bdd
 
-/-- Regular with step-free derivative kernels. -/
-abbrev Reg (bdd : Vec → Prop) (e : FE Tag Vec) : Prop := e.RegWith NonSmooth.PExpr.StepFree bdd
+/-- Regular with bounded Lipschitz derivative kernels. -/
+abbrev Reg (bdd : Vec → Prop) (e : FE Tag Vec) : Prop := e.RegWith KerLip bdd
 
 lemma reads_mono {P Q : Tag → Prop} (hP : ∀ b, P b → Q b) : ∀ e : FE Tag Vec, e.Reads P → e.Reads Q
   | row a, h => hP a h
@@ -70,7 +70,7 @@ lemma toRE_reg {ker : NonSmooth.PExpr 1 → Prop} {bdd : Vec → Prop} :
   | cst _, _ => trivial
   | sum es, h => fun i => toRE_reg (es i) (h i)
   | scl _ _ _ e, h => ⟨h.1, toRE_reg e h.2.2⟩
-  | lip _ _ e, h => ⟨h.1, toRE_reg e h.2.2.2.2⟩
+  | lip _ _ e, h => ⟨h.1, toRE_reg e h.2.2.2⟩
   | vmul _ e, h => ⟨h.1, toRE_reg e h.2⟩
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
@@ -130,8 +130,8 @@ lemma vjpRow_reg {ker : NonSmooth.PExpr 1 → Prop} {bdd : Vec → Prop} (a : Ta
   | cst _, _, _, _ => trivial
   | sum es, ē, h, hē => fun i => vjpRow_reg a (es i) ē (h i) hē
   | scl σ _ ms e, ē, h, hē => vjpRow_reg a e (.scl σ (f ∘ ms) ē) h.2.2 ⟨h.1, hē⟩
-  | lip _ p e, ē, h, hē => vjpRow_reg a e (.bmul p (e.toRE f) ē) h.2.2.2.2
-      ⟨h.2.1, h.2.2.1, h.2.2.2.1, toRE_reg f e h.2.2.2.2, hē⟩
+  | lip _ p e, ē, h, hē => vjpRow_reg a e (.bmul p (e.toRE f) ē) h.2.2.2
+      ⟨h.2.1, h.2.2.1, toRE_reg f e h.2.2.2, hē⟩
   | vmul v e, ē, h, hē => vjpRow_reg a e (.vmul v ē) h.2 ⟨h.1, hē⟩
 
 omit [DecidableEq Tag] in
@@ -151,8 +151,8 @@ lemma vjpVec_reg {ker : NonSmooth.PExpr 1 → Prop} {bdd : Vec → Prop} (v : Ve
       obtain ⟨i, rfl⟩ := List.mem_ofFn.1 hl
       exact vjpVec_reg v (es i) ē (h i) hē q hq
   | scl σ _ ms e, ē, h, hē, q, hq => vjpVec_reg v e (.scl σ (f ∘ ms) ē) h.2.2 ⟨h.1, hē⟩ q hq
-  | lip _ p e, ē, h, hē, q, hq => vjpVec_reg v e (.bmul p (e.toRE f) ē) h.2.2.2.2
-      ⟨h.2.1, h.2.2.1, h.2.2.2.1, toRE_reg f e h.2.2.2.2, hē⟩ q hq
+  | lip _ p e, ē, h, hē, q, hq => vjpVec_reg v e (.bmul p (e.toRE f) ē) h.2.2.2
+      ⟨h.2.1, h.2.2.1, toRE_reg f e h.2.2.2, hē⟩ q hq
   | vmul v' e, ē, h, hē, q, hq => by
       rcases List.mem_append.1 hq with hq | hq
       · split_ifs at hq
@@ -214,8 +214,8 @@ lemma vjpMom_reg {ker : NonSmooth.PExpr 1 → Prop} {bdd : Vec → Prop} :
       · obtain ⟨j, rfl⟩ := List.mem_ofFn.1 ht
         exact ⟨h.2.1 j, toRE_reg f e h.2.2, hē⟩
       · exact vjpMom_reg e (.scl σ (f ∘ ms) ē) h.2.2 ⟨h.1, hē⟩ t ht
-  | lip _ p e, ē, h, hē, t, ht => vjpMom_reg e (.bmul p (e.toRE f) ē) h.2.2.2.2
-      ⟨h.2.1, h.2.2.1, h.2.2.2.1, toRE_reg f e h.2.2.2.2, hē⟩ t ht
+  | lip _ p e, ē, h, hē, t, ht => vjpMom_reg e (.bmul p (e.toRE f) ē) h.2.2.2
+      ⟨h.2.1, h.2.2.1, toRE_reg f e h.2.2.2, hē⟩ t ht
   | vmul v e, ē, h, hē, t, ht => vjpMom_reg e (.vmul v ē) h.2 ⟨h.1, hē⟩ t ht
 
 end FE
@@ -241,7 +241,7 @@ lemma reg_map {ker : NonSmooth.PExpr 1 → Prop} {bdd : Vec → Prop} (f : G →
   | .sum es, h => fun i => reg_map f (es i) (h i)
   | .scl _ _ e, h => ⟨h.1, reg_map f e h.2⟩
   | .lip _ e, h => ⟨h.1, reg_map f e h.2⟩
-  | .bmul _ e e', h => ⟨h.1, h.2.1, h.2.2.1, reg_map f e h.2.2.2.1, reg_map f e' h.2.2.2.2⟩
+  | .bmul _ e e', h => ⟨h.1, h.2.1, reg_map f e h.2.2.1, reg_map f e' h.2.2.2⟩
   | .vmul _ e, h => ⟨h.1, reg_map f e h.2⟩
 
 end RE
@@ -281,8 +281,8 @@ structure RegWith (ker : NonSmooth.PExpr 1 → Prop) : Prop where
   ins : ∀ a, (F.ins a).RegWith ker F.Bdd
   dℓ : ∀ i, ∃ L p, PseudoLipschitz (F.dℓ i) L p
 
-/-- Regular with step-free derivative kernels. -/
-abbrev Reg : Prop := F.RegWith NonSmooth.PExpr.StepFree
+/-- Regular with bounded Lipschitz derivative kernels. -/
+abbrev Reg : Prop := F.RegWith KerLip
 
 variable {F} {ker : NonSmooth.PExpr 1 → Prop}
 

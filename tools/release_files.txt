@@ -771,7 +771,6 @@ formal/TensorEngine/Proofs/ActLower/Moments.lean
 formal/TensorEngine/Proofs/ActLower/Pointwise.lean
 formal/TensorEngine/Proofs/AdamBatch.lean
 formal/TensorEngine/Proofs/AdamBatch/Cancel.lean
-formal/TensorEngine/Proofs/AdamBatch/Congr.lean
 formal/TensorEngine/Proofs/AdamBatch/Consistent.lean
 formal/TensorEngine/Proofs/AdamBatch/Dedup.lean
 formal/TensorEngine/Proofs/AdamBatch/DedupThm.lean
@@ -783,7 +782,6 @@ formal/TensorEngine/Proofs/AdamBatch/FwdRel.lean
 formal/TensorEngine/Proofs/AdamBatch/Grad.lean
 formal/TensorEngine/Proofs/AdamBatch/GramDefs.lean
 formal/TensorEngine/Proofs/AdamBatch/GramThm.lean
-formal/TensorEngine/Proofs/AdamBatch/IdealPL.lean
 formal/TensorEngine/Proofs/AdamBatch/Layout.lean
 formal/TensorEngine/Proofs/AdamBatch/LimOut.lean
 formal/TensorEngine/Proofs/AdamBatch/Net.lean
@@ -1491,7 +1489,6 @@ formal/TensorEngine/Proofs/CLT/LayeredPL.lean
 formal/TensorEngine/Proofs/CLT/LayeredVector.lean
 formal/TensorEngine/Proofs/CLT/LayeredWitness.lean
 formal/TensorEngine/Proofs/CLT/NetsorCLT.lean
-formal/TensorEngine/Proofs/CLT/NetsorCLTCvP.lean
 formal/TensorEngine/Proofs/CLT/NetsorCLTFresh.lean
 formal/TensorEngine/Proofs/CLT/NetsorCLTLaw.lean
 formal/TensorEngine/Proofs/CLT/NetsorCLTLinear.lean
@@ -1574,6 +1571,7 @@ formal/TensorEngine/Proofs/Core/Chain.lean
 formal/TensorEngine/Proofs/Core/Chart.lean
 formal/TensorEngine/Proofs/Core/ChartDiff.lean
 formal/TensorEngine/Proofs/Core/ChartEval.lean
+formal/TensorEngine/Proofs/Core/ChartJet.lean
 formal/TensorEngine/Proofs/Core/ChartLeaves.lean
 formal/TensorEngine/Proofs/Core/ChartPoly.lean
 formal/TensorEngine/Proofs/Core/Coherence.lean
@@ -1604,6 +1602,7 @@ formal/TensorEngine/Proofs/Core/Member.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean
 formal/TensorEngine/Proofs/Core/Moment.lean
 formal/TensorEngine/Proofs/Core/MomentActs.lean
+formal/TensorEngine/Proofs/Core/MomentApi.lean
 formal/TensorEngine/Proofs/Core/Moments.lean
 formal/TensorEngine/Proofs/Core/Nest.lean
 formal/TensorEngine/Proofs/Core/NestLine.lean
@@ -2241,12 +2240,10 @@ formal/TensorEngine/Proofs/Norm.lean
 formal/TensorEngine/Proofs/NormAdam.lean
 formal/TensorEngine/Proofs/NormAdam/AdamLimit.lean
 formal/TensorEngine/Proofs/NormAdam/Cfg.lean
-formal/TensorEngine/Proofs/NormAdam/Congr.lean
 formal/TensorEngine/Proofs/NormAdam/Consistent.lean
 formal/TensorEngine/Proofs/NormAdam/Construction.lean
 formal/TensorEngine/Proofs/NormAdam/Defs.lean
 formal/TensorEngine/Proofs/NormAdam/Eps0.lean
-formal/TensorEngine/Proofs/NormAdam/IdealPL.lean
 formal/TensorEngine/Proofs/NormAdam/Layout.lean
 formal/TensorEngine/Proofs/NormAdam/LimOut.lean
 formal/TensorEngine/Proofs/NormAdam/Moments.lean
@@ -2373,8 +2370,6 @@ formal/TensorEngine/Proofs/Precision/Defs.lean
 formal/TensorEngine/Proofs/Programs.lean
 formal/TensorEngine/Proofs/Programs/Adam/AdamMap.lean
 formal/TensorEngine/Proofs/Programs/Adam/BatchRows.lean
-formal/TensorEngine/Proofs/Programs/Adam/CloseBase.lean
-formal/TensorEngine/Proofs/Programs/Adam/CloseInd.lean
 formal/TensorEngine/Proofs/Programs/Adam/Congr.lean
 formal/TensorEngine/Proofs/Programs/Adam/Consistent.lean
 formal/TensorEngine/Proofs/Programs/Adam/Defs.lean
@@ -2386,7 +2381,6 @@ formal/TensorEngine/Proofs/Programs/Adam/Eps0SignLimit.lean
 formal/TensorEngine/Proofs/Programs/Adam/Eps0SignProg.lean
 formal/TensorEngine/Proofs/Programs/Adam/Eps0SignStab.lean
 formal/TensorEngine/Proofs/Programs/Adam/Exec.lean
-formal/TensorEngine/Proofs/Programs/Adam/Exist.lean
 formal/TensorEngine/Proofs/Programs/Adam/FrzNull.lean
 formal/TensorEngine/Proofs/Programs/Adam/IdealPL.lean
 formal/TensorEngine/Proofs/Programs/Adam/IdealPW.lean
@@ -2395,7 +2389,6 @@ formal/TensorEngine/Proofs/Programs/Adam/LimOut.lean
 formal/TensorEngine/Proofs/Programs/Adam/Limit.lean
 formal/TensorEngine/Proofs/Programs/Adam/Meas.lean
 formal/TensorEngine/Proofs/Programs/Adam/NetBridge.lean
-formal/TensorEngine/Proofs/Programs/Adam/OuterClose.lean
 formal/TensorEngine/Proofs/Programs/Adam/OuterDefs.lean
 formal/TensorEngine/Proofs/Programs/Adam/OuterRec.lean
 formal/TensorEngine/Proofs/Programs/Adam/Pivots.lean
@@ -2794,6 +2787,7 @@ formal/TensorEngine/Proofs/Programs/Resampling/RankRelations.lean
 formal/TensorEngine/Proofs/Programs/Resampling/Readouts.lean
 formal/TensorEngine/Proofs/Programs/Resampling/RowRegularity.lean
 formal/TensorEngine/Proofs/Programs/Resampling/Spec.lean
+formal/TensorEngine/Proofs/Programs/Resampling/SpecPiv.lean
 formal/TensorEngine/Proofs/Programs/Resampling/StageKernel.lean
 formal/TensorEngine/Proofs/Programs/Resampling/StageLaws.lean
 formal/TensorEngine/Proofs/Programs/Resampling/StageRegularity.lean
@@ -3262,6 +3256,7 @@ formal/TensorEngine/Proofs/RuleCheck/GenRules.lean
 formal/TensorEngine/Proofs/RuleCheck/GenRulesDelta.lean
 formal/TensorEngine/Proofs/RuleCheck/Graph.lean
 formal/TensorEngine/Proofs/RuleCheck/GrownBridge.lean
+formal/TensorEngine/Proofs/RuleCheck/Helpers.lean
 formal/TensorEngine/Proofs/RuleCheck/Homogeneity.lean
 formal/TensorEngine/Proofs/RuleCheck/LangAct.lean
 formal/TensorEngine/Proofs/RuleCheck/LangReads.lean
@@ -4303,6 +4298,7 @@ formal/TensorEngine/Rules/Fields.lean
 formal/TensorEngine/Rules/Forward.lean
 formal/TensorEngine/Rules/Gains.lean
 formal/TensorEngine/Rules/Gen.lean
+formal/TensorEngine/Rules/GenHelpers.lean
 formal/TensorEngine/Rules/Graph.lean
 formal/TensorEngine/Rules/Lang.lean
 formal/TensorEngine/Rules/Model.lean
@@ -4742,6 +4738,7 @@ tensor_engine/rule_memo.py
 tensor_engine/rulecheck_fields.py
 tensor_engine/rulelang/__init__.py
 tensor_engine/rulelang/__main__.py
+tensor_engine/rulelang/helpers.py
 tensor_engine/rulelang/lean.py
 tensor_engine/rulelang/semantics.py
 tensor_engine/rulelang/vocabulary.py
@@ -4834,7 +4831,6 @@ tests/frontend_cases_split.py
 tests/frontend_cases_stacks.py
 tests/frontend_cases_undet.py
 tests/gaussian_blocks.py
-tests/gen_rulecheck_claims.py
 tests/golden/derivation/attn_norm_unit.txt
 tests/golden/derivation/attn_plain.txt
 tests/golden/derivation/attn_scaled.txt
@@ -4880,6 +4876,7 @@ tests/inserted_ops.py
 tests/joint_router.py
 tests/known_misses.py
 tests/known_reds.txt
+tests/lean_model.py
 tests/lean_runner.py
 tests/lipschitz_harness.py
 tests/measurable_cases.py

@@ -70,9 +70,9 @@ abbrev pastLaw (k d n : ℕ) (m : Fin (k - 1)) : Measure (Past k d n m) :=
 lemma cvP_past {X : ∀ n, (HidRest k d n m → ℝ) → ℝ} (hX : ∀ n, Measurable (X n)) {c : ℝ}
     (h : CvP (law k d) (fun n z => X n (hidSplit m z).1) c) :
     CvP (fun n => pastLaw k d n m) (fun n q => X n q.1) c :=
-  (cvP_of_mp (μ := fun n => stdG (HidRest k d n m)) (μ' := fun n => law k d n)
-    (f := fun n z => (hidSplit m z).1) (fun n => measurePreserving_fst.comp (mp_hidSplit m n)) hX h).transport
-    (fun _ => measurable_fst) fun n => by rw [Measure.map_fst_prod, measure_univ, one_smul]
+  Programs.CvP.prod_fst (ν := fun n => stdG (Fin n)) (Rate.CvI.of_measurePreserving (I := Rate.ProbRate)
+    (μ := fun n => stdG (HidRest k d n m)) (μ' := fun n => law k d n) (f := fun n z => (hidSplit m z).1)
+    (fun n => measurePreserving_fst.comp (mp_hidSplit m n)) hX h)
 
 /-- Tightness of a function of the draw outside weight m, under the law of `(r, G, ζ)`. -/
 lemma tight_nu {X : ∀ n, (HidRest k d n m → ℝ) → ℝ} (hX : ∀ n, Measurable (X n))
@@ -164,7 +164,7 @@ theorem tight_kurt_hid (hS : Hyp S) (hp : ∀ l : Fin (k + 1), l.val ≤ m.val �
         C * ((∑ j, q.2 j ^ 4) / n + (rms q.1.2 + rms q.2) ^ 4 * (kurt (hidIn m S p q.1.1) + 1))) := by
     refine ((tight_zeta4 fun n => pastLaw k d n m).add ?_).const_mul (by positivity)
     refine Tight.mul ?_ (tight_kappa m hS hp) fun n q => ?_
-    · exact ((tight_of_cvP (cvP_rms_G m)).add (tight_of_cvP (cvP_rms_zeta fun n => pastLaw k d n m))).pow
+    · exact ((Programs.Tight.of_tendsto _ (cvP_rms_G m)).add (Programs.Tight.of_tendsto _ (cvP_rms_zeta fun n => pastLaw k d n m))).pow
         (fun n q => add_nonneg (rms_nonneg _) (rms_nonneg _)) 4
     · have := kurt_nonneg (hidIn m S p q.1.1)
       linarith
@@ -227,7 +227,7 @@ theorem tight_kurt_top (hS : Hyp S) (hp : ∀ l : Fin (k + 1), l.val ≤ k - 1 �
       (fun n r => (∑ j, topD S p r j ^ 2) / n) P := by
     obtain ⟨L', hL'⟩ := hS.lipDeriv
     have h := cvP_hInit S hS hk (F := fun t => deriv S.φ t ^ 2) (PL1.of_lipschitz hL').sq
-    exact cvP_of_mp (f := fun _ z => (splitOut k d _ z).1)
+    exact Rate.CvI.of_measurePreserving (I := Rate.ProbRate) (f := fun _ z => (splitOut k d _ z).1)
       (fun n => measurePreserving_fst.comp (mp_splitOut n))
       (fun n => (Finset.measurable_sum _ fun j _ => (measurable_topD hS j).pow_const 2).div_const _)
       (CvP.congr (fun n z => by simp only [topD_split, S.hInit_congr _ hp z]) h)
@@ -310,7 +310,7 @@ theorem aboveP_top (hS : Hyp S) :
       (fun n r => (∑ j, topD S p r j ^ 2) / n) P := by
     obtain ⟨L', hL'⟩ := hS.lipDeriv
     have h := cvP_hInit S hS hk (F := fun t => deriv S.φ t ^ 2) (PL1.of_lipschitz hL').sq
-    exact cvP_of_mp (f := fun _ z => (splitOut k d _ z).1)
+    exact Rate.CvI.of_measurePreserving (I := Rate.ProbRate) (f := fun _ z => (splitOut k d _ z).1)
       (fun n => measurePreserving_fst.comp (mp_splitOut n))
       (fun n => (Finset.measurable_sum _ fun j _ => (measurable_topD hS j).pow_const 2).div_const _)
       (CvP.congr (fun n z => by simp only [topD_split, hpdef]) h)

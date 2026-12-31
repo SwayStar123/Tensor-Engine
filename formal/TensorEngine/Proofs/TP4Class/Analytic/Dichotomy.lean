@@ -44,7 +44,7 @@ theorem gramChange_vanishes (N : Network k d) (hφ : Smooth N.act) (hp : N.param
       (fun n z => abs_gram_le_rms (v n z) (w n z))
   have left := gram_small (small ξ) (tight ζ)
   have right := gram_small (small ζ) (tight ξ)
-  have both := gram_small (small ξ) (Soundness.tight_of_cvP ((small ζ).comp abs continuous_abs.continuousAt))
+  have both := gram_small (small ξ) (Programs.Tight.of_tendsto _ ((small ζ).comp abs continuous_abs.continuousAt))
   have total := (left.add right).add both
   apply CvP.congr (h := total.congr_lim (by norm_num))
   intro n z

@@ -6,7 +6,6 @@ import TensorEngine.OpsReal.GeluTanh
 import TensorEngine.Proofs.ActLower.Pointwise
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.ElementwiseBasic
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory

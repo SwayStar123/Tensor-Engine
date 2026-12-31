@@ -75,8 +75,8 @@ lemma eventually_embed_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
       row0 c T (.bmul (kerFn fun _ => c.x q a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0 q)))) : GRE c) ξ :=
     Net.l2Vec_rows (T := T) hr0 hO 0
       (f := fun q => (.bmul (kerFn fun _ => c.x q a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0 q)))) : GRE c))
-      fun q => ⟨⟨|c.x q a|, fun _ => by simp [eval_kerFn]⟩, kerFn_lipWF ⟨0, le_rfl, fun x y => by simp⟩,
-          kerFn_stepFree _, trivial, trivial⟩
+      fun q => ⟨kerFn_wf ⟨0, le_rfl, fun x y => by simp⟩, ⟨⟨⟨|c.x q a|, fun _ => by simp [eval_kerFn]⟩,
+          kerFn_lipWF ⟨0, le_rfl, fun x y => by simp⟩⟩, kerFn_stepFree _⟩, trivial, trivial⟩
   have hL : L2Vec (stdPi ((tfZ c).net.K T)) fun ξ (q : Fin c.S) => row0 c T (.row (.inl (.ad (.x 0 q)))) ξ :=
     Net.l2Vec_rows (T := T) hr0 hO 0 (fun _ => trivial)
   have hG := integral_sq_pos_of_gram_const_right hLp (R := fun ξ (_ : Fin c.S) => row0 c T (RE.cst 1) ξ)

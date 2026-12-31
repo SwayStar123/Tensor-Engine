@@ -27,7 +27,7 @@ theorem backward_contract_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
     (heffK : effectiveCount kc (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure effK)
     (heffQ : effectiveCount qc (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure effQ)
     (xr : List Exp) (p : Option ParamScales) (s : Effects) (out : List (Option Exp)) (s' : Effects)
-    (h : (backward op (x :: y :: xr) g p (some k) a).run s = .ok (out, s'))
+    (h : (ruleBackward op (x :: y :: xr) g p (some k) a).run s = .ok (out, s'))
     (qga qgb qg kk nk nq qma qmb qx qy : ℝ → ℝ) (hg : Upper A r qg g) (hkk : Upper A r kk k)
     (hnk : ∀ N : ℝ, 1 ≤ N → nk N = N ^ val A r kc) (hnq : ∀ N : ℝ, 1 ≤ N → nq N = N ^ val A r qc)
     (hmb : Upper A r qmb (y.add ((effK.neg).smul (1 / 2)))) (hy : Upper A r qy y)
@@ -37,7 +37,7 @@ theorem backward_contract_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
     (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (kk N * nq N ^ 2 * qg N * qma N + kk N * nq N * qg N * qx N)) :
     ∃ ma mb, out = [some ma, some mb] ∧ Upper A r qga ma ∧ Upper A r qgb mb := by
   by_cases htr : a.gradientScale = "training" <;> simp only [htr, if_true, if_false] at heffK heffQ <;>
-  · simp [backward, hk, htr, heffK, heffQ, hkeys, hqueries, nth, need, maxOf, maxList, Claim.exponent,
+  · simp [ruleBackward, hk, htr, heffK, heffQ, hkeys, hqueries, nth, need, maxOf, maxList, Claim.exponent,
       Claim.termValue, CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, Gen.softmaxVisible, Claim.coef,
       EQUICORRELATED_SUM] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
@@ -81,7 +81,7 @@ theorem backward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
       = pure e1)
     (he2 : effectiveCount qc (if a.gradientScale = "training" then "aligned" else a.valueIndependence) = pure e2)
     (xr : List Exp) (p : Option ParamScales) (f : Option Exp) (s : Effects) (out : List (Option Exp)) (s' : Effects)
-    (h : (backward op (w :: v :: xr) g p f a).run s = .ok (out, s'))
+    (h : (ruleBackward op (w :: v :: xr) g p f a).run s = .ok (out, s'))
     (qgp qgv qg qv qvm qw qgm D T : ℝ → ℝ) (hg : Upper A r qg g) (hv : Upper A r qv v)
     (hvm : Upper A r qvm (v.add ((e1.neg).smul (1 / 2)))) (hw : Upper A r qw w)
     (hgm : Upper A r qgm (g.add ((e2.neg).smul (1 / 2))))
@@ -91,7 +91,7 @@ theorem backward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
     (hidv : ∀ N : ℝ, 1 ≤ N → qgv N ≤ K * (T N ^ 2 * qw N * qgm N + T N * qw N * qg N)) :
     ∃ mp mv, out = [some mp, some mv] ∧ Upper A r qgp mp ∧ Upper A r qgv mv := by
   by_cases htr : a.gradientScale = "training" <;> simp only [htr, if_true, if_false] at he1 he2 <;>
-  · simp [backward, hk, htr, he1, he2, hps, hqueries, nth, need, maxOf, maxList, Claim.exponent, Claim.termValue,
+  · simp [ruleBackward, hk, htr, he1, he2, hps, hqueries, nth, need, maxOf, maxList, Claim.exponent, Claim.termValue,
       ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, Gen.attendSummed, Claim.coef,
       EQUICORRELATED_SUM] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
@@ -128,7 +128,7 @@ theorem backward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
     init, or no common part: uncorrelated copies): ≤ K' n qg (`hid`, the picked case). -/
 theorem backward_expand_sound (op : OpInfo) (hk : op.kind = "expand") (a : Assumptions) (x xin : Exp)
     (hin : op.inputSizes = [xin]) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp) (s : Effects)
-    (out : List (Option Exp)) (s' : Effects) (h : (backward op xs g p f a).run s = .ok (out, s'))
+    (out : List (Option Exp)) (s' : Effects) (h : (ruleBackward op xs g p f a).run s = .ok (out, s'))
     (qgx qg n : ℝ → ℝ) (hg : Upper A r qg g) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (op.outputSize.sub xin))
     (h0 : Nonneg qg) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * ((if initCoherent op a = true ∨
@@ -136,17 +136,17 @@ theorem backward_expand_sound (op : OpInfo) (hk : op.kind = "expand") (a : Assum
     ∃ m, out = [some m] ∧ Upper A r qgx m := by
   have nn : Nonneg n := count_nonneg hn
   by_cases hi : initCoherent op a = true
-  · simp [backward, hk, hi, hin, nth, need, Claim.exponent, Claim.termValue, BROADCAST_BACKWARD_SUM] at h
+  · simp [ruleBackward, hk, hi, hin, nth, need, Claim.exponent, Claim.termValue, BROADCAST_BACKWARD_SUM] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     refine ⟨_, rfl, upper_of_val_eq (upper_of_single (upper_mul (upper_count hn) hg (fun N _ => sq_nonneg _) h0) K
       (fun N hN => by simpa [hi] using hid N hN) (nonneg_mul (fun N _ => sq_nonneg _) h0)) (by simp)⟩
   by_cases htr : copyCommonAt a op.outputName = true ∧ a.gradientScale = "training"
-  · simp [backward, hk, hi, htr.1, htr.2, hin, nth, need, Claim.exponent, Claim.termValue,
+  · simp [ruleBackward, hk, hi, htr.1, htr.2, hin, nth, need, Claim.exponent, Claim.termValue,
       BROADCAST_BACKWARD_SUM] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     refine ⟨_, rfl, upper_of_val_eq (upper_of_single (upper_mul (upper_count hn) hg (fun N _ => sq_nonneg _) h0) K
       (fun N hN => by simpa [hi, htr] using hid N hN) (nonneg_mul (fun N _ => sq_nonneg _) h0)) (by simp)⟩
-  · simp [backward, hk, hi, hin, nth, need, Claim.exponent, Claim.termValue, BROADCAST_BACKWARD_SUM] at h
+  · simp [ruleBackward, hk, hi, hin, nth, need, Claim.exponent, Claim.termValue, BROADCAST_BACKWARD_SUM] at h
     rw [show (if copyCommonAt a op.outputName = true then (pure (decide (a.gradientScale = "training")) : RuleM Bool)
       else pure false) = pure false by cases hc : copyCommonAt a op.outputName <;> simp_all] at h
     simp at h
@@ -157,10 +157,10 @@ theorem backward_expand_sound (op : OpInfo) (hk : op.kind = "expand") (a : Assum
 /-- `backward` of a gain: claims.GAIN_BACKWARD, ms(dy w) ≤ hi ms(dy) for w² ≤ hi. -/
 theorem backward_gain_sound (op : OpInfo) (hk : op.kind = "gain") (xs : List Exp) (g σ : Exp) (μ gr : Option Exp)
     (f : Option Exp) (a : Assumptions) (s : Effects) (out : List (Option Exp)) (s' : Effects)
-    (h : (backward op xs g (some ⟨some σ, μ, gr⟩) f a).run s = .ok (out, s'))
+    (h : (ruleBackward op xs g (some ⟨some σ, μ, gr⟩) f a).run s = .ok (out, s'))
     (qgx qg qw : ℝ → ℝ) (hg : Upper A r qg g) (hw : Upper A r qw σ) (h0 : Nonneg qg ∧ Nonneg qw) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (qg N * qw N)) : ∃ m, out = [some m] ∧ Upper A r qgx m := by
-  simp [backward, hk, nth, need, Claim.exponent, Claim.termValue, GAIN_BACKWARD] at h
+  simp [ruleBackward, hk, nth, need, Claim.exponent, Claim.termValue, GAIN_BACKWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact ⟨_, rfl, upper_of_val_eq (upper_of_single (upper_mul hg hw h0.1 h0.2) K hid (nonneg_mul h0.1 h0.2)) (by simp)⟩
 
@@ -168,11 +168,11 @@ theorem backward_gain_sound (op : OpInfo) (hk : op.kind = "gain") (xs : List Exp
     2 (qg + qg qw): the rule's max(g, g + sigma). -/
 theorem backward_lerp_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "lerp") (xs : List Exp) (g σ : Exp)
     (μ gr : Option Exp) (f : Option Exp) (a : Assumptions) (s : Effects) (out : List (Option Exp)) (s' : Effects)
-    (h : (backward op xs g (some ⟨some σ, μ, gr⟩) f a).run s = .ok (out, s'))
+    (h : (ruleBackward op xs g (some ⟨some σ, μ, gr⟩) f a).run s = .ok (out, s'))
     (qga qgb qg qw : ℝ → ℝ) (hg : Upper A r qg g) (hw : Upper A r qw σ) (h0 : Nonneg qg ∧ Nonneg qw) (K : ℝ)
     (hida : ∀ N : ℝ, 1 ≤ N → qga N ≤ K * (qg N + qg N * qw N)) (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * (qg N * qw N)) :
     ∃ ma mb, out = [some ma, some mb] ∧ Upper A r qga ma ∧ Upper A r qgb mb := by
-  simp [backward, hk, nth, need, Claim.exponent, Claim.termValue, GAIN_BACKWARD] at h
+  simp [ruleBackward, hk, nth, need, Claim.exponent, Claim.termValue, GAIN_BACKWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   have hgw := upper_mul hg hw h0.1 h0.2
   refine ⟨_, _, rfl, ?_, upper_of_val_eq (upper_of_single hgw K hidb (nonneg_mul h0.1 h0.2)) (by simp)⟩
@@ -189,11 +189,11 @@ theorem backward_norm_l2_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
     (hfb : op.floorBound = false) (hl : op.normKind = "l2")
     (o : Exp) (ho : op.over = some o) (x : Exp) (xr : List Exp) (g σ : Exp) (μ gr : Option Exp) (f : Option Exp)
     (a : Assumptions) (s : Effects) (out : List (Option Exp)) (s' : Effects)
-    (h : (backward op (x :: xr) g (some ⟨some σ, μ, gr⟩) f a).run s = .ok (out, s'))
+    (h : (ruleBackward op (x :: xr) g (some ⟨some σ, μ, gr⟩) f a).run s = .ok (out, s'))
     (qgx qg qw qx n : ℝ → ℝ) (hg : Upper A r qg g) (hw : Upper A r qw σ) (hx : Lower A r qx x)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (h0 : Nonneg qg ∧ Nonneg qw ∧ Nonneg qgx) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qgx N * (n N * qx N) ≤ K * (qg N * qw N)) : ∃ m, out = [some m] ∧ Upper A r qgx m := by
-  simp [backward, hk, hfb, hl, ho, nth, need, Claim.exponent, Claim.termValue, L2_NORM_BACKWARD] at h
+  simp [ruleBackward, hk, hfb, hl, ho, nth, need, Claim.exponent, Claim.termValue, L2_NORM_BACKWARD] at h
   norm_num at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   refine ⟨_, rfl, ?_⟩
@@ -226,11 +226,11 @@ theorem backward_norm_l2_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
     ACT_SOFTPLUS_BACKWARD, ACT_EXP_BACKWARD: the gradient times a bounded factor, ms ≤ K qg). -/
 theorem backward_passthrough_sound (op : OpInfo) (hk : op.kind = "bias" ∨ op.kind = "act" ∨ op.kind = "offset")
     (xs : List Exp) (g : Exp) (p : Option ParamScales) (f : Option Exp) (a : Assumptions) (s : Effects)
-    (out : List (Option Exp)) (s' : Effects) (h : (backward op xs g p f a).run s = .ok (out, s'))
+    (out : List (Option Exp)) (s' : Effects) (h : (ruleBackward op xs g p f a).run s = .ok (out, s'))
     (qgx qg : ℝ → ℝ) (hg : Upper A r qg g) (h0 : Nonneg qg) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * qg N) :
     ∃ m, out = [some m] ∧ Upper A r qgx m := by
   rcases hk with hk | hk | hk <;>
-  · simp [backward, hk, nth, need, Claim.exponent, Claim.termValue, ADD_BACKWARD, ACT_BACKWARD,
+  · simp [ruleBackward, hk, nth, need, Claim.exponent, Claim.termValue, ADD_BACKWARD, ACT_BACKWARD,
       ACT_SOFTPLUS_BACKWARD, ACT_EXP_BACKWARD] at h
     repeat' split at h
     all_goals first
@@ -241,10 +241,10 @@ theorem backward_passthrough_sound (op : OpInfo) (hk : op.kind = "bias" ∨ op.k
 /-- `backward` of `add`: claims.ADD_BACKWARD to both summands. -/
 theorem backward_add_sound (op : OpInfo) (hk : op.kind = "add") (xs : List Exp) (g : Exp) (p : Option ParamScales)
     (f : Option Exp) (a : Assumptions) (s : Effects) (out : List (Option Exp)) (s' : Effects)
-    (h : (backward op xs g p f a).run s = .ok (out, s')) (qga qgb qg : ℝ → ℝ) (hg : Upper A r qg g)
+    (h : (ruleBackward op xs g p f a).run s = .ok (out, s')) (qga qgb qg : ℝ → ℝ) (hg : Upper A r qg g)
     (h0 : Nonneg qg) (K : ℝ) (hida : ∀ N : ℝ, 1 ≤ N → qga N ≤ K * qg N) (hidb : ∀ N : ℝ, 1 ≤ N → qgb N ≤ K * qg N) :
     ∃ ma mb, out = [some ma, some mb] ∧ Upper A r qga ma ∧ Upper A r qgb mb := by
-  simp [backward, hk, nth, need, Claim.exponent, Claim.termValue, ADD_BACKWARD] at h
+  simp [ruleBackward, hk, nth, need, Claim.exponent, Claim.termValue, ADD_BACKWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact ⟨_, _, rfl, upper_of_val_eq (upper_of_single hg K hida h0) (by simp),
     upper_of_val_eq (upper_of_single hg K hidb h0) (by simp)⟩

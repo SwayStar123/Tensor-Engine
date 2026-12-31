@@ -13,7 +13,8 @@ import torch
 from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
                            SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            Graph, derive_for, parameterize)
-from tensor_engine import calculus, core, sde
+from tensor_engine import calculus, core, parameterization, sde
+from tensor_engine import training_conformance as conformance
 from tensor_engine.symbolic_betas import Gaps
 from tensor_engine.contract import update_contract
 from tensor_engine.param_geometry import param_geometry
@@ -26,11 +27,15 @@ from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MON
 from tensor_engine.claims import CLAIMS, JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
 from tensor_engine.exponents import ONE, is_mono
+from tensor_engine.graph import IdMap
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, MARK, Grade, State
 from tensor_engine.linear_filter import Filter
-from tensor_engine.model_zoo.models import mlp
+from tensor_engine.model_zoo.models import lookup_mlp, mlp
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
+from tensor_engine.errors import DerivationError
+from tensor_engine.formats import BF16
+from tensor_engine.precision.rounding import rounding_noise
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS,
                                COVARIANCE_BOUND, MEAN_STATE_NOISE_RESPONSE,
@@ -45,6 +50,7 @@ from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.update_norms import ADAFACTOR, Clipped, PostSecondMoment, SignOrthogonal
 from tensor_engine.torch_optim import DEFAULT_EPS
+from tensor_engine.validate import ERROR_RATE, POWER, fired, gate, n_tests
 from tests import bands
 from tests import references as ref
 from tests.summed_objective import objective_factor, reduce_batch, routed_graph
@@ -52,6 +58,39 @@ from tests.summed_objective import objective_factor, reduce_batch, routed_graph
 
 MATCHED = Fraction(-1, 2)       # the matched horizon's gamma_D for Adam and SGD
 WEAK = TrainingScale.noise_dominated(duration_exponent=MATCHED)    # A ~ D^-1/2, noise dominant: a = -D/2, b = -B/2
+TRAINING_RUNS = {"sgd": (SGD, 1e-3), "adam": (ADAM, 3e-4)}       # optimizer, base lr: `conformance.POINTS`' calibration
+DECAY_HORIZON = 0.25        # base lr wd K at ratio 1
+TRAINING_PARAMS = ("W_in", "W_out")
+READS = {"lr": "displacement", "one_minus_beta1": "displacement", "weight_decay": "decay"}
+# Per axis and optimizer, each coefficient the run reads (heavy ball's gain carries SGD's beta1) off by 1/2 on one
+# parameter: each parameter and sign is planted on each axis.
+TRAINING_PLANTS = {
+    ("batch", "sgd"): (("lr", "W_in", Fraction(1, 2)), ("one_minus_beta1", "W_out", Fraction(-1, 2)),
+                       ("weight_decay", "W_in", Fraction(-1, 2))),
+    ("batch", "adam"): (("lr", "W_out", Fraction(-1, 2)), ("weight_decay", "W_out", Fraction(1, 2))),
+    ("tokens", "sgd"): (("lr", "W_out", Fraction(-1, 2)), ("one_minus_beta1", "W_in", Fraction(1, 2)),
+                        ("weight_decay", "W_out", Fraction(1, 2))),
+    ("tokens", "adam"): (("lr", "W_in", Fraction(1, 2)), ("weight_decay", "W_in", Fraction(-1, 2))),
+}
+
+
+def training_run(name: str = "sgd", axis: str = "batch", plant: tuple | None = None, graph=None,
+                 training: TrainingScale = WEAK, optimizer=None, **kwargs) -> list:
+    """`training_conformance` of an MLP at decay horizon `DECAY_HORIZON` (``optimizer``: in place of ``name``'s, at
+    its base lr), ``plant`` (coefficient, parameter, shift) moving that coefficient's ``axis`` exponent."""
+    default, lr = TRAINING_RUNS[name]
+    optimizer = optimizer or default
+    d = derive_for(graph or mlp(depth=1, biases=False), optimizer, init_independent_of=("depth",))
+    rules = parameterize(d, optimizer, training=training)
+    if plant is not None:
+        field, param, shift = plant
+        rules[param] = replace(rules[param], **{field: getattr(rules[param], field) + Mono.of(**{axis: shift})})
+    point = conformance.POINTS[axis]
+    steps = point.steps * max(conformance.RATIOS) ** point.batch_power
+    kwargs = {"base": {"in": 128, "hidden": 128, "out": 32}, "base_lr": lr,
+              "base_weight_decay": DECAY_HORIZON / (lr * steps)} | kwargs
+    return conformance.training_conformance(d, rules, optimizer, training, axis, base_eps=1e-8, base_betas=(0.9, 0.999),
+                                            **kwargs)
 
 
 def ranged(A=Mono(), sigma=Mono(), duration_exponent=MATCHED, **kwargs):
@@ -256,6 +295,61 @@ def test_a_refused_routed_weight_gradient_refuses_only_its_own_schedule():
     assert all(isinstance(s.lr, Mono) and isinstance(s.eps, Mono) for name, s in schedules.items()
                if name != "E_routed")
 
+
+@pytest.mark.parametrize("grows", [True, False])
+def test_a_growing_tables_rows_refuse_their_schedule(grows):
+    """A token row of a vocab growing with width sees B x U / V of the step's tokens (the exposure a routed member's k
+    / N is): not derived, so its whole schedule is undetermined, naming the growing count; a fixed vocabulary's rows,
+    the other groups, keep theirs. Its rounding noise opens the step along the count's axis and refuses its memory."""
+    d = derive_for(lookup_mlp(vocab_grows=grows), ADAM)
+    schedules = parameter_schedules(d, ADAM, WEAK)
+    for name, s in schedules.items():
+        if grows and name == "embed":
+            assert isinstance(s.lr, Undetermined) and "rows read growing id counts n," in s.lr.reason
+            assert s.lr == s.eps == s.one_minus_beta2 == s.weight_decay
+            noise = rounding_noise(d, ADAM, WEAK, BF16)[name]
+            assert "width" in s.axes and "width" in noise.update.open.axes
+            with pytest.raises(DerivationError, match="rows read growing id counts"):
+                noise.accumulated({"width": 1.0}, lambda t: 1.0, 1.0)
+        else:
+            assert isinstance(s.lr, Mono), name
+
+
+
+def _table_read_twice(codes: Mono | None, top: dict) -> Graph:
+    """One table looked up at width-growing token ids; ``codes``: also at computed ids reaching that many rows;
+    ``top``: a top-2-of-8 route's extra dim scaling instead."""
+    g = Graph()
+    vocab, n, out = g.dim("vocab", width=1), g.dim("hidden", width=1), g.dim("out")
+    if codes is None:
+        experts = g.dim("experts", base_size=8, experts=1)
+        x = g.grouped(g.input("tokens", vocab), experts, n, "embed")
+        x = g.route(g.input("scores", experts, encoding="dense"), x, experts, g.dim("top", base_size=2, **top), "top")
+        g.loss(x, Objective("cross_entropy", "sum", "mean", "mean"))
+        return g
+    computed = g.input("codes", vocab)
+    computed.ids = IdMap(vocab, codes, 0, 4, 1, False, None, (), ())
+    x = g.add(g.linear(g.input("tokens", vocab), n, "embed"), g.linear(computed, n, "embed_codes", shared="embed"),
+              "sum")
+    g.loss(g.linear(g.act(g.linear(x, n, "W_h"), "relu", name="h"), out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def test_a_table_read_at_two_growing_counts_opens_along_both():
+    """A refused table's schedule moves along every growing count's axes, each named, not only the first count's."""
+    d = derive_for(_table_read_twice(Mono.of(width=1, codes=1), {}), ADAM)
+    s = parameter_schedules(d, ADAM, WEAK)["embed"]
+    assert {"width", "codes"} <= s.axes and "counts n, codes n" in s.lr.reason
+
+
+def test_a_refused_tables_opening_survives_an_exposure_on_its_axis():
+    """The growing count's axes are opened beside the exposure's, never cancelled against them: a positive exposure
+    power along width (planted on the derived exposures: a route's k / N has none) keeps width open."""
+    d = derive_for(_table_read_twice(None, {}), ADAM)
+    exposures, unit_errors = d.schedule_exposures
+    d.schedule_exposures = {**exposures, "embed": Exposure(Mono.of(width=1))}, unit_errors
+    s = parameter_schedules(d, ADAM, ROUTED)["embed"]
+    assert s.exposure.scale == Mono.of(width=1) and "width" in s.axes
 
 ROUTED = TrainingScale.noise_dominated("experts", duration_exponent=MATCHED)
 
@@ -2231,3 +2325,43 @@ def test_polar_steps_transmit_no_first_moment_gain():
         result = schedule(step, WEAK, eps=0)
         assert result.gain == -DRIFT and result.lr == Mono.of(batch=1, tokens="-1/2")
         assert matched_horizon(schedule(step, replace(WEAK, duration_exponent=None), eps=0).lr) == -1
+
+
+@pytest.mark.parametrize("axis, name", TRAINING_PLANTS)
+def test_emitted_training_factors_keep_the_run_iso_horizon(axis, name):
+    """Along batch over fixed data and along tokens at a fixed batch, each parameter moves as far and decays its init
+    as far at every ratio under the emitted factors, and each planted coefficient fails its row on its parameter only,
+    with power against what that run reads."""
+    checks = training_run(name, axis)
+    assert [(c.quantity, c.name, c.engine) for c in checks] == [
+        (quantity, param, 0) for param in TRAINING_PARAMS for quantity in ("displacement", "decay")]
+    allowance = conformance.POINTS[axis].allowance
+    assert gate(checks, allowance) == ([], []), [str(c) for c in checks]
+    level = ERROR_RATE / n_tests(checks)
+    for plant in TRAINING_PLANTS[axis, name]:
+        field, param, _ = plant
+        wrong = training_run(name, axis, plant)
+        row = next(c for c in wrong if (c.quantity, c.name) == (READS[field], param))
+        failing = fired(wrong, allowance)
+        assert str(row) in failing and set(failing) <= {str(c) for c in wrong if c.name == param}, (
+            plant, [str(c) for c in wrong])
+        assert row.power(abs(row.error) - allowance, level) >= POWER, (plant, str(row))
+
+
+def test_an_engine_side_schedule_error_fails_the_run(monkeypatch):
+    """A wrong schedule, the rules emitted from it, fails its rows rather than passing or being refused: the run's
+    predictions read the training scale and `sde.ISO_HORIZON`, not the schedule under test."""
+    faults = {"W_in": ("lr", Mono.of(batch=Fraction(1, 2))), "W_out": ("weight_decay", Mono.of(batch=Fraction(1, 2)))}
+    derived = sde.parameter_schedules
+
+    def wrong(*args, **kwargs):
+        schedules = derived(*args, **kwargs)
+        return schedules | {name: replace(schedules[name], **{field: getattr(schedules[name], field) + shift})
+                            for name, (field, shift) in faults.items()}
+
+    for module in (parameterization, conformance):
+        monkeypatch.setattr(module, "parameter_schedules", wrong)
+    checks = training_run("sgd", "batch")
+    failing = fired(checks, conformance.POINTS["batch"].allowance)
+    assert {(c.quantity, c.name) for c in checks if str(c) in failing} == {
+        ("displacement", "W_in"), ("decay", "W_in"), ("decay", "W_out")}, [str(c) for c in checks]

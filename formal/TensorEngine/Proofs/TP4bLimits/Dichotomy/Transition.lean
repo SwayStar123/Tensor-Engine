@@ -16,23 +16,6 @@ section Probability
 
 variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
 
-/-- A deterministic convergent sequence converges in probability. -/
-private theorem cvp_det {e : ℕ → ℝ} {c : ℝ} (h : Tendsto e atTop (𝓝 c)) :
-    CvP μ (fun n _ => e n) c := by
-  intro ε hε
-  refine tendsto_const_nhds.congr' ?_
-  filter_upwards [h.eventually (Metric.ball_mem_nhds c hε)] with n hn
-  have he : {_ω : Ω n | ε ≤ |e n - c|} = ∅ := by
-    ext ω
-    simpa [Real.dist_eq] using hn
-  simp [he]
-
-/-- Domination by a variable vanishing in probability. -/
-private theorem cvp_zero_of_le {Y Z : ∀ n, Ω n → ℝ} (hZ : CvP μ Z 0)
-    (h : ∀ n ω, |Y n ω| ≤ Z n ω) : CvP μ Y 0 :=
-  Programs.cvp_zero_of_le_on (G := fun _ => Set.univ) hZ (by simp)
-    (Eventually.of_forall fun n ω _ => h n ω)
-
 /-- Cancel a factor whose limit in probability is nonzero. -/
 private theorem cvp_of_mul {A X : ∀ n, Ω n → ℝ} {a x : ℝ} (hx : x ≠ 0)
     (hAX : CvP μ (fun n ω => A n ω * X n ω) (a * x)) (hX : CvP μ X x) : CvP μ A a := by
@@ -205,7 +188,7 @@ private theorem ms_add {e e' : ∀ n, Ω n → Fin n → ℝ}
     (h : CvP μ (fun n ω => (∑ i, e n ω i ^ 2) / n) 0)
     (h' : CvP μ (fun n ω => (∑ i, e' n ω i ^ 2) / n) 0) :
     CvP μ (fun n ω => (∑ i, (e n ω i + e' n ω i) ^ 2) / n) 0 := by
-  refine cvp_zero_of_le (((h.add h').comp (fun t => 2 * t) (by fun_prop)).congr_lim (by simp))
+  refine Rate.CvI.zero_of_abs_le Rate.rateClosed_probRate (((h.add h').comp (fun t => 2 * t) (by fun_prop)).congr_lim (d := 0) (by simp))
     fun n ω => ?_
   rw [abs_of_nonneg (by positivity), ← add_div, ← Finset.sum_add_distrib, mul_div_assoc',
     Finset.mul_sum]
@@ -389,7 +372,7 @@ private theorem drift_error (hW : CoordPL W) (hσ : σ ≠ 0)
         exact pow_le_one₀ h0 h1
       _ = _ := by rw [mul_one]
   have hA₂ : CvP μ (fun n ω => (∑ i, (η * ρ n * dev n ω i) ^ 2) / n) 0 := by
-    refine cvp_zero_of_le (((Programs.CvP.const (|η| ^ 2)).mul hdev2).congr_lim (mul_zero _))
+    refine Rate.CvI.zero_of_abs_le Rate.rateClosed_probRate (((Programs.CvP.const (|η| ^ 2)).mul hdev2).congr_lim (mul_zero _))
       fun n ω => ?_
     rw [abs_of_nonneg (by positivity)]
     simpa only [sq_abs] using hAle 2 n ω
@@ -413,7 +396,7 @@ private theorem drift_error (hW : CoordPL W) (hσ : σ ≠ 0)
       · have hρ0 : Tendsto ρ atTop (𝓝 0) :=
           (tendsto_rpow_neg_atTop (lt_of_le_of_ne hrad (Ne.symm h0))).comp tendsto_natCast_atTop_atTop
         simpa [ι, h0, hq] using (hρ0.abs.pow q).const_mul (|η| ^ q)
-    refine (((cvp_det hdet).mul (avgB (fun u => |lim u| ^ q) (plx_abs_pow hlim q))).congr
+    refine (((Programs.CvP.of_tendsto hdet).mul (avgB (fun u => |lim u| ^ q) (plx_abs_pow hlim q))).congr
       fun n ω => ?_).congr_lim (zero_mul _)
     rw [mul_div_assoc', Finset.mul_sum]
     refine congrArg (fun v : ℝ => v / n) (Finset.sum_congr rfl fun i _ => ?_)

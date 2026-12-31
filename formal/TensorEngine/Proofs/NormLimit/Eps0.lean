@@ -2,8 +2,8 @@
    with scale 1/sqrt(m) is outside the master theorems. At initialisation (T = 0) the only moment the scale reads is
    μ_0 = ms(act(h1_0)), which tends to μ* = E act(Z)² > 0 (positive for act continuous and not identically 0: the
    Gaussian charges open sets, `muStar_pos`). The program with the truncated scale s_δ(m) = 1/sqrt(max(m, δ)), δ = μ*/2
-   (Lipschitz) agrees with the executed eps = 0 network on the event {μ_0 ≥ δ}, whose probability tends to 1
-   (`cvp_of_good`), so the executed forward and backward quantities have the limits of the truncated program. -/
+   (Lipschitz) agrees with the executed eps = 0 network on the event {μ_0 ≥ δ}, whose probability tends to 1; the limits transfer by
+   `Rate.CvI.congr_off`, so the executed forward and backward quantities have the limits of the truncated program. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormLimit.InitScale
 import TensorEngine.Proofs.NormLimit.NetDefs
@@ -37,21 +37,6 @@ lemma sD_lip {δ : ℝ} (hδ : 0 < δ) : Lip (sD δ) := by
 
 lemma sD_of_le {δ m : ℝ} (h : δ ≤ m) : sD δ m = 1 / Real.sqrt (m + 0) := by
   simp [sD, max_eq_left h]
-
-/-- Probability of a bad event tending to 0: convergence in probability transfers across an event of probability → 1. -/
-lemma cvp_of_good {M : ℕ} {B : (n : ℕ) → Set (Idx M n → ℝ)} (hB : Tendsto (fun n => matsLaw M n (B n)) atTop (𝓝 0))
-    {X Y : (n : ℕ) → (Idx M n → ℝ) → ℝ} {c : ℝ} (hXY : ∀ n Ws, Ws ∉ B n → X n Ws = Y n Ws)
-    (hY : CvP (fun n => matsLaw M n) Y c) : CvP (fun n => matsLaw M n) X c := by
-  intro ζ hζ
-  have hsum := (hY ζ hζ).add hB
-  rw [add_zero] at hsum
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hsum (fun _ => zero_le) fun n => ?_
-  refine (measure_mono fun Ws hW => ?_).trans (measure_union_le _ _)
-  by_cases hb : Ws ∈ B n
-  · exact Or.inr hb
-  · left
-    simp only [Set.mem_setOf_eq] at hW ⊢
-    rwa [← hXY n Ws hb]
 
 /-- E act(Z)² > 0 when act is continuous (Lipschitz) and not identically 0. -/
 lemma muStar_pos {act : ℝ → ℝ} (ha : Lip act) (hne : ∃ x, act x ≠ 0) :

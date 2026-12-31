@@ -51,7 +51,7 @@ lemma bddInProb_ms_xin_stable {K : ℕ}
     (GenX.plx_sq ((GenX.plx_const (σ k)).mul (hφS k hk).plx))
   refine InProb.MsBdd.of_close hd ?_
   simpa only [InProb.MsBdd, Stab.ms, ProgramsAS.xin_self, GenX.phiFrozen, ite_eq_left hk] using
-    Stab.bddInProb_of_tendsto _ hF
+    Programs.Tight.of_tendsto _ hF
 
 /-- **The stable master theorem at every degree for programs using each matrix in one orientation**, with no rank
     and no moment hypothesis; the input map is assumed measurable (not implied by stability at one moment vector,

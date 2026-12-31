@@ -22,7 +22,7 @@ variable {A : Finset String} {r : String → ℝ}
 theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = true)
     (ctx : Ctx) (k d σs : Exp) (hf : ctx.factor = some k) (hd : op.depth = some d) (how : String)
     (hhow : how = opDepthCoherencePolicy op ctx.assumptions ctx.channel)
-    (ods : List Exp) (hsg : sumGains d how one = pure ods)
+    (ods : List Exp) (hsg : sumGains d how = pure ods)
     (x y : Exp) (dx dy mu gr : Option Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op [x, y] (dx :: dy :: dr) (some ⟨some σs, mu, gr⟩) ctx).run s = .ok (ts, s'))
     (qz qs qb qx qy qmu kk qa D : ℝ → ℝ) (hs : OptScale A r qs dx) (hb : OptScale A r qb dy)

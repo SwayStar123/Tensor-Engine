@@ -26,14 +26,6 @@ lemma width_preimage (n : ℕ) {T : Set (Idx M n → ℝ)} (hm : MeasurableSet T
     P (W.weights n ⁻¹' T) = matsLaw M n T := by
   rw [← Measure.map_apply (W.measurable n) hm, W.marginal n]
 
-lemma cvI_of_widths {Y : ∀ n, (Idx M n → ℝ) → ℝ} {c : ℝ}
-    (hm : ∀ n, Measurable (Y n)) (h : CvI ProbRate (fun _ => P) (fun n ω => Y n (W.weights n ω)) c) :
-    CvI ProbRate (matsLaw M) Y c := by
-  intro ε hε
-  have he (n : ℕ) : P {ω | ε ≤ |Y n (W.weights n ω) - c|} = matsLaw M n {X | ε ≤ |Y n X - c|} :=
-    width_preimage W n (measurableSet_le measurable_const ((hm n).sub_const _).abs)
-  simpa only [he] using h ε hε
-
 lemma tight_of_widths {Y : ∀ n, (Idx M n → ℝ) → ℝ} (hm : ∀ n, Measurable (Y n))
     (h : Tight (fun _ => P) (fun n ω => Y n (W.weights n ω))) : Tight (matsLaw M) Y := by
   intro ε hε

@@ -63,7 +63,7 @@ namespace TensorEngine
 #print axioms Blocks.measurable_bvars
 #print axioms Blocks.dense_event
 #print axioms Blocks.denseLaw_map_wblk
-#print axioms Blocks.prob_limit_unique
+#print axioms Programs.CvP.unique
 #print axioms Blocks.plx_headOut
 #print axioms Blocks.headOut_eq
 #print axioms Blocks.plx_rdc
@@ -156,7 +156,7 @@ namespace TensorEngine
 #print axioms Blocks.gramX_cvp
 #print axioms Blocks.cholX_cvp
 #print axioms Blocks.chol_idG
-#print axioms Blocks.CvP.comp_within
+#print axioms Rate.CvI.comp_pi_within
 #print axioms Programs.CvP.nonneg
 #print axioms Blocks.rg_joint_law
 #print axioms Blocks.rg_rows

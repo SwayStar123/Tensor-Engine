@@ -50,7 +50,7 @@ lemma weakTailUI_append {q : ℕ} (hG : StableDeg.WeakTailUI q G)
   have hδ' := ENNReal.half_pos hδ.ne'
   obtain ⟨R, hR⟩ := hG η hη _ hδ'
   have hc := GenX.cvp_comp_vec hm (c := fun v => ‖v‖ ^ q) (by fun_prop)
-  obtain ⟨B, hB⟩ := Stab.bddInProb_of_tendsto _ hc _ hδ'
+  obtain ⟨B, hB⟩ := Programs.Tight.of_tendsto _ hc _ hδ'
   refine ⟨max B R, ?_⟩
   filter_upwards [hB, hR] with n hn hr
   refine (measure_mono (t := {W | B < ‖m n W‖ ^ q} ∪ {W | η ≤ tailPow q R (G n W)}) ?_).trans
