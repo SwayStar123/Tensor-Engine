@@ -6732,7 +6732,7 @@ class _Builder:
         if self.targets:  # the probe table belongs to the trace, not to check_forward's replay
             return
         rows = []
-        for point, node, modules, record in zip(self.probe_points, self.groups[n.name], self.raw_modules,
+        for point, node, modules, record in zip(self.probe_points, self.groups[n.name], self.modules,
                                                 self.records, strict=True):
             source = record[node_argument(node, "input", 0).name]
             if path is None:
