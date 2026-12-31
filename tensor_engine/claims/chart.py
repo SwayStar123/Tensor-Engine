@@ -1,5 +1,5 @@
 """One weighted second-moment transfer for a value, a gradient and a finite change."""
-from ..assumptions import CHART_LAW
+from ..assumptions import CHART_LAW, FIXED_PROGRAM
 from .core import Claim, F, claim_exports
 
 AREA = "Chart"
@@ -14,8 +14,8 @@ CHART_TRANSFER = Claim(
                "At unit scale use positive moment convergence; changes require signed secant comparison."),
     parameterized=True,
     credit=True,
-    rests=(CHART_LAW,),
-    settings=(("μ", CHART_LAW),),
+    rests=(CHART_LAW, FIXED_PROGRAM),
+    settings=(("μ", CHART_LAW), ("code", FIXED_PROGRAM)),
     terms=((("factor", F(1)), ("profile", F(1))),),
     lean_identity="""
 ∀ (code : List Code) (s : Rat) (r : Reply), (s = 1 ∨ s = -1) → compute code s = some r →

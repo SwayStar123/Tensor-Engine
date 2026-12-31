@@ -1575,6 +1575,14 @@ CHART_LAW = Stated(
 )
 
 
+FIXED_PROGRAM = Stated(
+    "fixed scalar program",
+    "The op's scalar program carries only literal constants, none derived from a size, count or scaling axis; a "
+    "program with a scaled, labelled or context-valued constant is refused where a chart is read.",
+    pins="List",
+)
+
+
 PRODUCT_CHANGE_MOMENTS = Stated(
     "product change moments",
     "Each term of a product's change (da b, a db, da db) has mean square within constant factors of the product of its "

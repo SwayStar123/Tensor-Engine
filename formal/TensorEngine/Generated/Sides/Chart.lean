@@ -10,7 +10,7 @@ namespace TensorEngine
 
 /-- `chart_transfer_identity` with the quantity its reading is about marked. -/
 def chart_transfer_identity_sides : Prop :=
-  ∀ (code : List Code) (s : Rat) (r : Reply), (s = 1 ∨ s = -1) → compute code s = some r →
+  ∀ (code : Pinned.setting "fixed scalar program" (List Code)) (s : Rat) (r : Reply), (s = 1 ∨ s = -1) → compute code s = some r →
     (∃ f, eval reals code = some f) ∧ r.value = s * r.witness.degree ∧
     ∀ f (hd_chart_function : eval reals code = some f) (hr_measurable : Measurable f), ∀ ε A M p : ℝ, 0 < ε → 0 < A → 0 < M → 0 < p →
     ∃ T l u : ℝ, 0 < T ∧ 0 < l ∧ 0 < u ∧

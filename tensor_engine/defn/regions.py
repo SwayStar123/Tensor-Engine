@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from .. import core, gauss_quad, rulelang as r
 from ..activations import ACTIVATIONS, resolve
-from ..assumptions import CHART_LAW, per_op
+from ..assumptions import CHART_LAW, FIXED_PROGRAM, per_op
 from ..steps import STEPS
 from ..errors import DerivationError
 from . import term
@@ -167,7 +167,7 @@ def transfer(x):
     value = apply(r.ONE_, x.value, "chart_value")
     change = apply(x.change, r.Cat(x.value, x.change), "chart_slope")
     return Transfer(r.Do(regime, r.Do(pin, value)), r.Do(bound, change),
-                    lambda g: x.pull(apply(g, x.value, "chart_slope")), (CHART_LAW,), stated=_stated)
+                    lambda g: x.pull(apply(g, x.value, "chart_slope")), (CHART_LAW, FIXED_PROGRAM), stated=_stated)
 
 
 def _stated(self, op, assumptions=None):
@@ -254,6 +254,8 @@ def certificates(out, x):
     from ..primitives.base import NONNEGATIVE, NONPOSITIVE, POSITIVE, entry_floor, entry_ceiling
     require(core.available(), out, core.UNAVAILABLE.name + ": cannot certify a scalar region")
     require(not is_lookup_input(x), out, "a dense input law rather than lookup ids")
+    require(all(number(n) is not None for n in term.walk(out) if isinstance(n, term.Const)), out,
+            f"literal constants only ({FIXED_PROGRAM.name}), none derived from a size, count or axis")
     positive = entry_floor(x) in (POSITIVE, NONNEGATIVE)
     negative = entry_ceiling(x) == NONPOSITIVE
     result, tangent, keys = _programs(out, positive, negative)

@@ -45,6 +45,7 @@ def rests : List (String × String) := [
   ("capture_frame", "own-frame gap"),
   ("centred_mean_square", "LayerNorm uncorrelated coordinates"),
   ("certified_rejection_level", "Gaussian gate seeds"),
+  ("chart_transfer", "fixed scalar program"),
   ("chart_transfer", "scalar chart law"),
   ("coefficient_gradient", "coefficient-gradient independence"),
   ("contract_backward_keys", "gradient independence"),
@@ -258,6 +259,7 @@ def readingsAt : List (String × String) := [
 ]
 
 def pins : List (String × String) := [
+  ("fixed scalar program", "List"),
   ("scalar chart law", "MeasureTheory.Measure")
 ]
 

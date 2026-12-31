@@ -910,7 +910,8 @@ def chart_leaf(fn):
 
 
 def _chart_nodes(expr):
-    from .defn.term import Co, Const, Input, walk
+    from .defn.canonical import number
+    from .defn.term import Co, Input, walk
 
     nodes = walk(expr)
     ids = {x: i for i, x in enumerate(nodes)}
@@ -923,9 +924,9 @@ def _chart_nodes(expr):
                 return None
             source = key
             wire.append("x")
-        elif isinstance(x, Const) and x.table is None and type(x.value) in (float, int, Fraction):
+        elif (q := number(x)) is not None:      # a literal: no scaled, labelled or context-valued constant
             try:
-                wire.extend(("q", _fraction(Fraction(x.value))))
+                wire.extend(("q", _fraction(q)))
             except (ValueError, OverflowError):
                 return None
         elif isinstance(x, Co) and x.attr is None and x.fn.isidentifier():

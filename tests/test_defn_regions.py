@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, Assumptions, DerivationError, Graph, Mono, claims, core, derive_for, parameterize, rules
-from tensor_engine.assumptions import CHART_LAW
+from tensor_engine.assumptions import CHART_LAW, FIXED_PROGRAM
 from tensor_engine.defn import term as t
 from tensor_engine.defn.term import co
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -88,7 +88,7 @@ def test_region(expr, reference, named):
     g, h, x = _lift()
     y = g.define(t.Defn(expr(x)), [h], "region")
     assert y.producer.kind == "pointwise"
-    assert CHART_LAW in of(y.producer).stated(y.producer)
+    assert {CHART_LAW, FIXED_PROGRAM} <= set(of(y.producer).stated(y.producer))
     _execution(g, h, y, reference)
     actual = _coefficients(g, y)
     g, h, _ = _lift()
@@ -112,6 +112,19 @@ def test_powers_use_the_chart_and_the_larger_change_scale(sign, monkeypatch):
     patched = replace(claims.CHART_TRANSFER, terms=((("factor", Fraction(1)), ("profile", Fraction(2))),))
     patch_claim(monkeypatch, claims, "CHART_TRANSFER", patched)
     assert read() == ([s*6], [dx+s*4, dx*5], [grad+s*4])
+
+
+def test_a_chart_is_read_only_on_a_program_of_literals():
+    """A size-scaled constant is no literal: the core is not handed it and the chart reading refuses it, so
+    `fixed scalar program`, through which chart_transfer pins its program, holds wherever it is stated."""
+    from tensor_engine.defn import regions
+    g, h, x = _lift()
+    scaled = t.Const((), .25, scale=Mono.of(width=-1))
+    assert core._chart_nodes(co("sin", co("mul", scaled, x))) is None
+    assert core._chart_nodes(co("sin", co("mul", c(.25), x))) is not None
+    regions.certificates(co("sin", co("mul", c(.25), x)), h)
+    with pytest.raises(DerivationError, match=FIXED_PROGRAM.name):
+        regions.certificates(co("sin", co("mul", scaled, x)), h)
 
 
 def test_cancelled_observable_needs_a_positive_law_certificate():

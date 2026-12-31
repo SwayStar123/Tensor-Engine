@@ -204,7 +204,14 @@ _SHAPES = {     # a marked statement (in namespace TensorEngine, `x y : ℝ`) ->
 _PINNED = "Pinned.setting \"scalar chart law\" (MeasureTheory.Measure ℝ)"
 _PIN_SHAPE = ("∀ p : ℝ, 0 < p → ∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ (z : ℝ) (μ : {}), 0 < z → p ≤ μ.real Set.univ → "
               "l * z ^ 2 ≤ Pinned.read (μ.real Set.univ * z ^ 2) ∧ Pinned.read (μ.real Set.univ * z ^ 2) ≤ u * z ^ 2")
-_PINS = {     # (claim, marked statement): side, or the refusal; the claim's readings rest on `scalar chart law`
+_CODE = ("∀ code : {}, ∃ l u : ℝ, 0 < l ∧ 0 < u ∧ ∀ z : ℝ, 0 < z → l * z ^ 2 ≤ Pinned.read (((code.length : ℝ) + 1) * "
+         "z ^ 2) ∧ Pinned.read (((code.length : ℝ) + 1) * z ^ 2) ≤ u * z ^ 2")
+_PINS = {     # (claim, marked statement): side, or the refusal; the claim's readings rest on `scalar chart law` and
+    # `fixed scalar program`
+    ("chart_transfer", _CODE.format("Pinned.setting \"fixed scalar program\" (List ℚ)")): "exact",   # a fixed program
+    ("chart_transfer", _CODE.format("List ℚ")): "upper",              # planted: unpinned, a program may grow
+    ("chart_transfer", _CODE.format("Pinned.setting \"scalar chart law\" (List ℚ)")):   # planted: the law pins no program
+        "code is pinned by scalar chart law, which pins no value of List ℚ",
     ("chart_transfer", _PIN_SHAPE.format(_PINNED)): "exact",           # the law, so p, tied through it, is fixed
     ("chart_transfer", _PIN_SHAPE.format("MeasureTheory.Measure ℝ")): "upper",   # planted: unpinned, p may scale
     ("chart_transfer", _PIN_SHAPE.format(_PINNED.replace("scalar chart law", "orthogonal addends"))):   # planted

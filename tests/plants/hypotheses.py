@@ -4,9 +4,9 @@ beyond the ledger, an `hp_` key the claim does not declare or states not on ever
 nothing uses; an unused index that is not known inhabited, a data-type bundle and a marked side outside the claim's."""
 from __future__ import annotations
 
-from tensor_engine.claims import CLAIMS
+from tensor_engine.claims import CLAIMS, sides
 from tools import formalization_map as fm
-from tests.plants import Plant
+from tests.plants import Plant, guards
 
 THEOREM = "equicorrelated_sum_identity_holds"
 PREMISE = fm.Hypothesis("input", "hp_summed_terms_not_anticorrelated", (0,), "0 ≤ c")
@@ -63,3 +63,7 @@ PLANTS = {
               lambda: _check([], {}, side="upper", target=UPPER_THEOREM)),
         Plant(lambda: _check([PREMISE], {}, listed=LISTED[1:]), lambda: _check([PREMISE], {}))),
 }
+# a pinned variable with no binder, or with two, has no single type to wrap
+PLANTS["tensor_engine.claims.sides:marked"] = guards(sides.marked, ("∀ (μ : M), ⟪μ⟫", (("μ", "p"),)),
+                                                     [("∀ (ν : M), ⟪ν⟫", (("μ", "p"),)),
+                                                      ("∀ (μ : M) (μ : M), ⟪μ⟫", (("μ", "p"),))])
