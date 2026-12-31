@@ -628,7 +628,7 @@ def FInv (k : Nat) : Cls → Prop
         ((modelAt c p μ y n).κ kk * ((∑ j, p.readRows p.zeroVec μ W ⟨cc o, h⟩ j * p.ev p.zeroVec (modelAt c p μ y n) W e j) / n))
 
 /-- What the node lemmas assume of the op: a positive width, a well-formed program, a term in the value semantics
-    reducing over no unit label (`Valued.mixesUnits`) whose op is the certificate's, with distinct parameters and a
+    of one example (`Valued.oneExample`) whose op is the certificate's, with distinct parameters and a
     move its weights carry. -/
 structure Setup (n : ℕ) (D : String) : Prop where
   pos : 0 < n
@@ -637,7 +637,7 @@ structure Setup (n : ℕ) (D : String) : Prop where
   sh : sharedParam c = false
   wd : widthDim c = some D
   ev : t.evaluable
-  mix : Valued.mixesUnits t (axOf c g D t) = false
+  mix : Valued.oneExample t (axOf c g D t) = true
   move : factorMove c y g = 0 ∨ (weights t).isSome
 
 /-- The forward rows the node lemmas read: each a produced tensor's row in the program. -/
@@ -676,16 +676,26 @@ theorem axOf_unit {D : String} {l : Nat} (h : axOf c g D t l = some Ax.unit) :
   split at h
   · rename_i e hs _
     split_ifs at h with he
-    exact ⟨Or.inl hs, e, by assumption, by simpa using he⟩
+    exact ⟨Or.inl hs, e, by assumption, by simpa [still] using he⟩
   · rename_i e hs _
     split_ifs at h with he
-    exact ⟨Or.inr hs, e, by assumption, by simpa using he⟩
+    exact ⟨Or.inr hs, e, by assumption, by simpa [still] using he⟩
   · split_ifs at h <;> cases h
   · cases h
 
 theorem oneExample_of {D : String} (hD : widthDim c = some D)
-    (hmix : Valued.mixesUnits t (axOf c g D t) = false) : OneExample c g t :=
-  ⟨fun _ hl => axOf_unit (by rwa [axAt_eq hD] at hl), by rwa [axAt_eq hD]⟩
+    (h : Valued.oneExample t (axOf c g D t) = true) : OneExample c g t := by
+  intro n hn
+  have hn' := List.all_eq_true.1 h n (List.mem_range.2 hn)
+  simp only [Bool.and_eq_true, List.all_eq_true] at hn'
+  obtain ⟨hl, hs⟩ := hn'
+  refine ⟨fun l hl' hb => (axOf_unit (c := c) (g := g) (t := t) (D := D) ?_).2, fun ls over a b hnd l hlo => ?_,
+    fun ls args hnd l hls => ?_⟩
+  · simpa [hb] using hl l hl'
+  · rw [hnd] at hs
+    simpa using List.any_eq_false.1 (by simpa using hs) l hlo
+  · rw [hnd] at hs
+    simpa using List.any_eq_false.1 (by simpa using hs) l hls
 
 theorem inLabels_eq (ht : t.evaluable) {k i : Nat} {ls : List Nat} (hk : k < t.term.nodes.size)
     (h : t.nd k = .input i ls) : inLabels t i = ls := by
@@ -1693,10 +1703,11 @@ theorem inv_red (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Ar
   split at h
   · rename_i w e x hcl
     rw [hcl] at ha
-    by_cases hcond : (over.contains w && units (axOf c g D t) (over.erase w) && units (axOf c g D t) ls) = true
+    by_cases hcond : (over.contains w && (over.erase w).isEmpty && units (axOf c g D t) ls) = true
     · rw [if_pos hcond] at h
       simp only [Bool.and_eq_true, List.contains_iff_mem] at hcond
-      obtain ⟨⟨hwo, hun⟩, hul⟩ := hcond
+      obtain ⟨⟨hwo, hemp⟩, hul⟩ := hcond
+      have hun : units (axOf c g D t) (over.erase w) = true := by simp [List.isEmpty_iff.1 hemp, units]
       rw [Time.bind_ok] at h
       obtain ⟨bb, hbb, h⟩ := h
       obtain rfl := ((pure_ok_iff _ _).1 h).symm
@@ -1730,8 +1741,7 @@ theorem inv_red (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : Ar
     rw [hcl] at ha
     split_ifs at h with hun
     · refine inv_shaped S hls h fun cc i _ => ?_
-      have h1 : ∀ l ∈ over, env.ext l = 1 := fun l hl =>
-        envOf_ext_unit c p μ y W g t (by rw [axAt_eq S.wd]; exact units_mem hun hl)
+      have h1 : ∀ l ∈ over, env.ext l = 1 := fun l hl => absurd hl (by simp [List.isEmpty_iff.1 hun])
       have hbox : boxSum env.ext over (t.v env a) cc = (n : ℝ) ^ ((x : ℝ) - nodeMove c y g t a) *
           p.ev p.zeroVec (modelAt c p μ y n) W e i :=
         boxSum_ones env.ext h1 (P := fun _ => True) (fun c' _ => ha.2 c' i) (fun _ _ _ _ => trivial) cc trivial
@@ -1902,16 +1912,15 @@ theorem wit_node (S : Setup c p y g t n D) {fw : List (String × Expr)} {pre : A
     refine ⟨fun hv => hmax (by simp [Ctx.isMax, hv]), fun w e x hcl => ?_, fun e x hcl => ?_⟩ <;> beta_reduce at hcl
     · rw [hcl] at h
       simp only at h
-      by_cases hcond : (over.contains w && units (axOf c g D t) (over.erase w) && units (axOf c g D t) ls) = true
+      by_cases hcond : (over.contains w && (over.erase w).isEmpty && units (axOf c g D t) ls) = true
       · simp only [Bool.and_eq_true, List.contains_iff_mem] at hcond
-        exact ⟨hcond.1.1, by rw [axAt_eq S.wd]; exact hcond.1.2⟩
+        exact ⟨hcond.1.1, by simp [List.isEmpty_iff.1 hcond.1.2, units]⟩
       · rw [if_neg hcond] at h
         refuse h
     · rw [hcl] at h
       simp only at h
-      by_cases hcond : units (axOf c g D t) over = true
-      · rw [axAt_eq S.wd]
-        exact hcond
+      by_cases hcond : over.isEmpty = true
+      · simp [List.isEmpty_iff.1 hcond, units]
       · rw [if_neg hcond] at h
         refuse h
 

@@ -81,7 +81,7 @@ private def axes (c : Cert) (g : GOp) (t : Term.Valued) : Nat → Option Netsor.
   fun j =>
     let l := Term.labelOf t.term j
     match l.sort with
-    | .batch | .position | .key => if sizes.getD j none == some [] then some .unit else none
+    | .batch | .position | .key => if (sizes.getD j none).any (Netsor.still c) then some .unit else none
     | .feature => do
       guard (0 < l.base)
       match sizes.getD j none, l.extent with

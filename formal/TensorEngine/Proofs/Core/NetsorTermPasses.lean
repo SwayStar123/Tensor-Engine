@@ -318,7 +318,7 @@ def FwdStep (c : Cert) (p : Prog) (D : String) (f f' : Fwd) (g : GOp) (j : Nat) 
   ((∃ r o k e, f.readout = some (r, o, k, e) ∧ (termOf g).any (fun t => Valued.addsLeaf t (axOf c g D t)) = true ∧
       g.ins = [o] ∧ Protocol.str g.fields "law" "-" = "zero" ∧ g.factor = none ∧
       (g.loss = true → ∃ q, g.param = some q ∧ p.rbias = some q) ∧ f' = f) ∨
-    ∃ t cs, termOf g = some t ∧ (t.evaluable = true ∧ Valued.mixesUnits t (axOf c g D t) = false) ∧
+    ∃ t cs, termOf g = some t ∧ (t.evaluable = true ∧ Valued.oneExample t (axOf c g D t) = true) ∧
       (g.factor = some none → (weights t).bind (·[t.term.root]?) = some 0) ∧
       (ctxOf c g t D).nodes (Entries.lookup p) f.fw = .ok cs ∧
       (∀ a < cs.size, ∀ f0, cs.getD a default = .sel f0 →
@@ -1343,7 +1343,7 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
     exact hz
   refine ⟨fun g hg i hrow => ?_, g₀, q₀, ⟨List.mem_of_getElem? hg₀, hq, sizeAt_ok c g₀ "pin" hpin,
     sizeAt_ok c g₀ "pout" hpout⟩, hgauge, fun g hg => ?_, fun g hg => ?_, fun g hg hl => ?_,
-    ⟨t₀, u₀, ht₀, hins, fun r' => ?_, fun g hg hz hl => ?_⟩, fun u hu i => ?_⟩
+    ⟨t₀, u₀, ht₀, ?_, hins, fun r' => ?_, fun g hg hz hl => ?_⟩, fun u hu i => ?_⟩
   · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 hg
     rw [hany] at hrow
     obtain ⟨-, -, ⟨_, _, _, _, _, _, _, _, hnone⟩ | ⟨t, cs, ht, -, O, -, ⟨w, e, hre, hfwe⟩ | ⟨_, _, _, _, _, hnone⟩⟩⟩ :=
@@ -1381,6 +1381,9 @@ theorem compile_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) : CompileSo
     · by_cases hkr : k ≤ r
       · exact absurd hm (out_not_in hnd hdone hg₀ hk hkr)
       · exact absurd (hout ▸ hm) (hfree _ hro (by simp only; omega))
+  · obtain ⟨t, cs, ht, -, O, -⟩ := early_op hnd hdone hro hR le_rfl hg₀
+    obtain rfl := Option.some.inj (ht.symm.trans ht₀)
+    exact oneExample_of hD O.setup.mix
   · obtain ⟨t, cs, ht, hcs, O, -⟩ := early_op hnd hdone hro hR le_rfl hg₀
     obtain rfl := Option.some.inj (ht.symm.trans ht₀)
     rw [hout] at hcs

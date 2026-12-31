@@ -105,6 +105,9 @@ def Prog.atInit (p : Prog) : Prog :=
 def along (c : Cert) (e : Exp) : Option Rat :=
   if e.all fun (k, _) => k == c.axis then some ((e.filter (·.1 == c.axis)).foldl (· + ·.2) 0) else none
 
+/-- A size is constant along the axis. -/
+def still (c : Cert) (e : Exp) : Bool := along c e == some 0
+
 /-- A size field's exponent along the axis. -/
 def size (c : Cert) (g : GOp) (key : String) : Except Refusal Rat := do
   let e ← (Protocol.parseMono (Protocol.str g.fields key "_")).mapError fun _ => s!"{g.out}: no {key}"

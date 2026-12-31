@@ -36,7 +36,7 @@ from .defn import normalise, reads, term
 from .defn.memo import term_for
 from .defn.scalar import guarded, machine_epsilon
 from .defn.structure import op_position_moves
-from .exponents import Mono, Var, is_envelope
+from .exponents import Mono, Var, is_envelope, is_mono
 from .graph import Op, StorageOrder
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import seed as objective_seed
@@ -195,10 +195,12 @@ def _valued(op: Op) -> tuple | None:
     return *reads.valued(op, defn), defn.out.labels
 
 
-def _label_size(graph, op: Op, lab: term.Label, out: tuple) -> Mono | None:
+def _label_size(graph, op: Op, lab: term.Label, out: tuple, enc: Along) -> Mono | None:
     """A term label's size: a dim's; a batch label the graph's batch; a key or position label its count, else a key
-    label the graph's key positions (`Graph.counts.seq`), an output position label the output's per-example position
-    count (`index_maps.extents`: a sequence's grows as `Graph.counts.seq`); none else."""
+    label its op's key count (`keys`, the graph's `Graph.counts.seq` where the op names none), an output position label
+    its output's per-example position count (`index_maps.extents`); none where not derived. A sequence's count is
+    `Graph.counts.seq` only where neither it nor P_eff (`Graph.positions`, at most the count) moves along ``enc``'s
+    ray: else it is not derived."""
     if lab.dim is not None:
         return lab.dim.size
     if lab.sort == term.BATCH:
@@ -208,14 +210,18 @@ def _label_size(graph, op: Op, lab: term.Label, out: tuple) -> Mono | None:
     if lab.count is not None:
         return lab.count
     if lab.sort == term.KEY:
-        return graph.counts.seq
+        keys = op.attrs.get("keys", graph.counts.seq)
+        return keys if is_mono(keys) else None
     if lab not in out:
         return None
     from .counts import absolute
     from .index_maps import extents
     found = extents(graph)[op.output]
+    if found.sequence:
+        still = all(m.at(enc.weights) == 0 for m in (graph.counts.seq, graph.positions))
+        return graph.counts.seq if still else None
     count = absolute(found.count)
-    return graph.counts.seq if found.sequence else count.scale if count is not None and count.source is None else None
+    return count.scale if count is not None and count.source is None else None
 
 
 def valued_fields(graph, op: Op, enc: Along | None) -> dict[str, str]:
@@ -227,7 +233,7 @@ def valued_fields(graph, op: Op, enc: Along | None) -> dict[str, str]:
     fields = {"vt": "-" if valued is None else token(valued[0])}
     if enc is not None:
         fields["vd"] = "-" if valued is None else ";".join(
-            "_" if (size := _label_size(graph, op, lab, valued[2])) is None else mono(size, enc) for lab in valued[1])
+            "_" if (size := _label_size(graph, op, lab, valued[2], enc)) is None else mono(size, enc) for lab in valued[1])
     return fields
 
 

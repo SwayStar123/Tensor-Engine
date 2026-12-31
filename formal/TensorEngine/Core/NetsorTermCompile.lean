@@ -48,10 +48,10 @@ def widthDim (c : Cert) : Option String :=
 def axOf (c : Cert) (g : GOp) (D : String) (t : Valued) (l : Nat) : Option Ax :=
   let lab := labelOf t.term l
   match lab.sort, lab.extent, (labelSizes g).getD l none with
-  | .batch, _, some e | .position, _, some e => if along c e == some 0 then some .unit else none
+  | .batch, _, some e | .position, _, some e => if still c e then some .unit else none
   | .feature, .dim d, some e =>
     if d == D && e == [(c.axis, 1)] then some .width
-    else if along c e == some 0 then some .fixed else none
+    else if still c e then some .fixed else none
   | _, _, _ => none
 
 /-- The one label of `ls` with role `r`, the rest units. -/
@@ -62,12 +62,21 @@ def oneOf (ax : Nat → Option Ax) (r : Ax) (ls : List Nat) : Option Nat :=
 
 def units (ax : Nat → Option Ax) (ls : List Nat) : Bool := ls.all (ax · == some .unit)
 
-/-- Term `t` reduces over a unit label (`ax`): it mixes examples or positions, which the program's one of each does not
-    hold. -/
-def Valued.mixesUnits (t : Valued) (ax : Nat → Option Ax) : Bool :=
-  (List.range t.term.nodes.size).any fun n => match t.nd n with
-    | .red _ over _ _ => over.any (ax · == some .unit)
-    | _ => false
+/-- Label `l` of term `t` is a batch or position label: an example or a position. -/
+def Valued.exampleLabel (t : Valued) (l : Nat) : Bool := match (labelOf t.term l).sort with
+  | .batch | .position => true
+  | _ => false
+
+/-- Term `t` (label roles `ax`) is the program's one-example, one-position network's: every batch or position label of
+    every node is a unit (its size constant along the axis, `axOf`), and no node sums over one (a reduction, or a
+    contraction's summed labels). -/
+def Valued.oneExample (t : Valued) (ax : Nat → Option Ax) : Bool :=
+  (List.range t.term.nodes.size).all fun n =>
+    (t.labelsOf n).all (fun l => !Valued.exampleLabel t l || ax l == some .unit) &&
+    match t.nd n with
+    | .red _ over _ _ => !over.any (Valued.exampleLabel t)
+    | .ein _ args => !(t.summed (t.labelsOf n) args).any (Valued.exampleLabel t)
+    | _ => true
 
 /-- A compiled node: a row over width label `w` (value n^x · `e` at coordinate `c w`), a constant (n^x · `e`), a
     parameter leaf only a contraction reads, the selected input over fixed label `f`, or the readout over fixed label
@@ -355,11 +364,11 @@ def node (fw : List (String × Expr)) (cs : Array Cls) (n : Nat) : m Cls := do
     if C.isMax n then throw s!"{C.g.out}: a max reduction" else
     match cs.getD a default with
     | .row w e x =>
-      if over.contains w && units C.ax (over.erase w) && units C.ax ls then
+      if over.contains w && (over.erase w).isEmpty && units C.ax ls then
         let b ← E.emit (Instr.moment e)
         pure (.scal (.mom b) (if C.isMean n then x else x + 1))
       else throw s!"{C.g.out}: a reduction not over the width"
-    | .scal e x => if units C.ax over then liftE (C.shaped ls Option.none e x) else throw s!"{C.g.out}: a reduction of a constant"
+    | .scal e x => if over.isEmpty then liftE (C.shaped ls Option.none e x) else throw s!"{C.g.out}: a reduction of a constant"
     | _ => throw s!"{C.g.out}: a reduction of a parameter, the input or the readout"
   | _ => throw s!"{C.g.out}: a node outside the program"
 
@@ -536,7 +545,8 @@ def fwdOp (c : Cert) (D : String) (f : Fwd) : GOp × Nat → m Fwd
       return f
     let some t := termOf g | throw s!"{g.out}: no valued term"
     if !t.evaluable then throw s!"{g.out}: its term is outside the value semantics"
-    if Valued.mixesUnits t (axOf c g D t) then throw s!"{g.out}: a reduction over examples or positions"
+    if !Valued.oneExample t (axOf c g D t) then
+      throw s!"{g.out}: a batch or position label growing along the axis, or a sum over one"
     if g.factor == some Option.none && (weights t).bind (·[t.term.root]?) != some 0 then
       throw s!"{g.out}: a free factor its base constant cannot carry off x*"
     let C : Ctx := ⟨c, g, t, axOf c g D t⟩

@@ -123,22 +123,23 @@ def vjpOf (g : GOp) (u : String) (ρ : ℚ) (i : ℕ) : ℝ := match termOf g wi
       t.vjpInput (envOf c p μ y W g t) (dyOf c p μ y W g t ρ) k
         ((inLabels t k).map fun l => if axAt c g t l = some Ax.width then i else 0)).sum
 
-/-- Op `g`'s term `t` is the program's one-example, one-position network's: each unit label (`envOf`'s extent one) is a
-    batch or position label whose size (`vd`) is constant along the axis, and no node reduces over one. -/
+/-- Op `g`'s term `t` is the one-example, one-position network's: on every node each batch or position label has a size
+    (`vd`) constant along the axis, and no reduction or contraction sums over one. `envOf` evaluates these labels at
+    extent one; the tie to the network over B examples and P positions (constant along the axis) is not stated. -/
 def OneExample (g : GOp) (t : Valued) : Prop :=
-  (∀ l, axAt c g t l = some Ax.unit →
-    ((Term.labelOf t.term l).sort = .batch ∨ (Term.labelOf t.term l).sort = .position) ∧
+  ∀ n < t.term.nodes.size,
+    (∀ l ∈ t.labelsOf n, Valued.exampleLabel t l = true →
       ∃ e, (labelSizes g).getD l none = some e ∧ along c e = some 0) ∧
-  Valued.mixesUnits t (axAt c g t) = false
+    (∀ ls over a b, t.nd n = .red ls over a b → ∀ l ∈ over, Valued.exampleLabel t l = false) ∧
+    (∀ ls args, t.nd n = .ein ls args → ∀ l ∈ t.summed (t.labelsOf n) args, Valued.exampleLabel t l = false)
 
 /-- **The term compiler's soundness statement** (O34 handoff §3), at every LP point `y` (x* is `solved c`), width and
     draw, the program run at `modelAt` (its base constants carrying each parameter's gauge move): each forward row is
-    its op's term's value at the op's environment at `y`, multi-input ops included, the term the one-example network's
-    (`OneExample`: the rows are per example and position, which constant batch and positions do not move); every op
-    is a forward row, the readout `g₀` (on the μP gauge) or its zero bias, and only the latter two are loss ops; the
-    readout's term is the program's readout, and a loss-read bias's term is the readout's outputs plus the bias's
-    value (`Prog.biasAt`); each gradient row is the sum over its readers of their terms' VJPs, seeded at the readout by
-    the loss gradient at x*'s normalisation. -/
+    its op's term's value at the op's environment at `y`, multi-input ops included, its term and the readout's the
+    one-example network's (`OneExample`, evaluated at extent one); every op is a forward row, the readout `g₀` (on the
+    μP gauge) or its zero bias, and only the latter two are loss ops; the readout's term is the program's readout, and
+    a loss-read bias's term is the readout's outputs plus the bias's value (`Prog.biasAt`); each gradient row is the
+    sum over its readers of their terms' VJPs, seeded at the readout by the loss gradient at x*'s normalisation. -/
 def CompileSound : Prop :=
   ∀ (μ : Model) (y : ℕ → ℝ) (n : ℕ), 0 < n → ∀ W : Idx (p.matrices μ) n → ℝ,
     (∀ g ∈ c.ops, ∀ i : Fin n, (p.rows.any fun r => r.tensor == g.out && !r.backward) = true →
@@ -148,7 +149,7 @@ def CompileSound : Prop :=
       (∀ g ∈ c.ops, g = g₀ ∨ (p.rows.any fun r => r.tensor == g.out && !r.backward) = true ∨
         ZeroBias c p ((widthDim c).getD "") g g₀) ∧
       (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias c p ((widthDim c).getD "") g g₀) ∧
-      (∃ t₀ u₀, termOf g₀ = some t₀ ∧ g₀.ins = [u₀] ∧ (∀ r, yOf c p μ y W g₀ t₀ r =
+      (∃ t₀ u₀, termOf g₀ = some t₀ ∧ OneExample c g₀ t₀ ∧ g₀.ins = [u₀] ∧ (∀ r, yOf c p μ y W g₀ t₀ r =
         p.readoutAt p.zeroVec (modelAt c p μ y n) W (p.weight c (modelAt c p μ y n) n g₀ q₀) u₀ r) ∧
         ∀ g ∈ c.ops, ZeroBias c p ((widthDim c).getD "") g g₀ → g.loss = true →
           ∃ t, termOf g = some t ∧ ∀ r : Fin μ.dOut, t.eval (biasEnv c p μ y W g t (yOf c p μ y W g₀ t₀))
