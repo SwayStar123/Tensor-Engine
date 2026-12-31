@@ -731,6 +731,22 @@ def _budgeted(planted: bool) -> certificate.Report:
     return certificate.check([certificate.rebound(e, lines)], _trusting([e], ""))[0]
 
 
+@cache
+def _relu_emitted() -> certificate.Emitted:
+    """The relu mlp's certificate under Adam with its loss law declared (`_classes`)."""
+    from tests.derivation_grid import GRAPHS
+    return _classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))[1])[0]
+
+
+def _relu_routes(dropped: str = "") -> tuple:
+    """`_relu_emitted`'s gradient route (`limitOps .gradient`) with its bound line ``dropped`` (none: as emitted), every
+    Python analysis read as sent."""
+    e = _relu_emitted()
+    lines = [line for line in e.text.split("\n") if line != dropped]
+    assert not dropped or len(lines) < len(e.text.split("\n"))
+    return certificate.check([certificate.rebound(e, lines)], certificate.TRUSTED)[0].limit["gradient"]
+
+
 def _positioned(edit: str = "") -> certificate.Report:
     """mlp's certificate, W_h1's op line ``edit``ed (`peff`: its graph's P_eff growing; `positions`: a wire P_eff off
     the core's fixed one; both false), with each trusted key the clean one's checks name read as sent."""
@@ -1235,9 +1251,18 @@ PLANTS = {
               _clean, raises=core.CoreError, silent=_clean_chain, core=True),
         Plant(lambda: _checked(_lines() + ["unclassified 0"], rebound=True), _clean, raises=core.CoreError,
               silent=_clean_chain, core=True),
-        # `CertData.withSizes`: a term label's size is its dim's, one per dim; a second size of a dim is refused
-        Plant(lambda: _checked(_lines() + ["dim hidden 1"], rebound=True), _clean, raises=core.CoreError,
-              silent=_clean_chain, core=True),
+        # `CertData.withSizes`: a term label's size is its dim's, one per dim (`Cert.withDim`): a second size of a dim,
+        # a size that is no monomial or would split `vd`, and a sent `vd` are refused; a `dim` line edited without its
+        # digest is refused as a bound line (`BOUND`)
+        *(Plant(lambda bad=bad: _checked(_lines() + [bad], rebound=True), _clean, raises=core.CoreError,
+                silent=_clean_chain, core=True) for bad in ("dim hidden 1", "dim spare width:1;1", "dim spare x")),
+        Plant(lambda: _checked([line + " vd=_" if line.startswith("op 0 ") else line for line in _lines()],
+                               rebound=True), _clean, raises=core.CoreError, silent=_clean_chain, core=True),
+        Plant(lambda: _checked([line.replace("dim hidden width:1", "dim hidden 1") for line in _lines()]), _clean,
+              raises=core.CoreError, silent=_clean_chain, core=True),
+        # a label on a dim no `dim` line sizes has no role: the gradient route reads none of the relu chain's ops
+        Plant(lambda: _relu_routes("dim hidden width:1"), _relu_routes,
+              fired=lambda route: route[:2] == ((), None), silent=lambda route: bool(route[0]), core=True),
         # a term-less op sends one slot per input; a law not its stored law's (nor an engine zero) is refused
         Plant(lambda: _checked([re.sub(r" prog=\S+", " sends=1;1 live=1", line) if " out=W_in " in line else line
                                 for line in _lines()], rebound=True),

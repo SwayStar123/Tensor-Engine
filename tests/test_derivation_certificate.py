@@ -1020,10 +1020,11 @@ def _adam_report(name: str) -> certificate.Report:
 @needs_core
 def test_the_core_refuses_any_backward_row_until_its_lift_is_proved():
     """No op's init backward call is read through the master theorem (`bwdRefusal`): the strict check reads no route,
-    naming why, and a what-if reading Python's analyses as sent (`Core/Trust.lean`) takes none."""
+    its first op read split at its safe value (`Core/Trust.lean`), and a what-if reading Python's analyses as sent
+    takes none."""
     emitted = plants._classes(certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))[1])
     strict, = certificate.check(emitted)
-    assert strict.limit["backward"][:2] == ((), None) and strict.limit["backward"][2]
+    assert strict.limit["backward"] == ((), None, "W_in: a stream, mapped, split or unit op")
     sent = certificate.check(emitted, certificate.TRUSTED)[0].limit["backward"]
     assert sent[:2] == ((), None) and "is certified only in a what-if check" in sent[2]
 
