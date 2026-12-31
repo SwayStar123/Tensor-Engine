@@ -3591,15 +3591,15 @@ def test_the_bounds_read_no_python_zero_and_attainment_reads_each():
     _, (e,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM), ADAM)
     lines = e.text.split("\n")
     clean = _lives(lines)
-    sends, live, att_sends, att_live = clean["b_h1"]
+    _, live, att_sends, att_live = clean["b_h1"]
     assert live == att_live == "1" and "1" in att_sends.split(";")
     ignored = _lives(_planted(lines, "b_h1", " ign=0 ", " ign=1 "))
     assert ignored["b_h1"][:2] == clean["b_h1"][:2] and ignored["b_h1"][3] == "0"
     assert set(ignored["b_h1"][2].split(";")) == {"0"}
     cut = _lives(_planted(lines, "b_h1", " cut=- ", " cut=p "))
     assert cut["b_h1"][:3] == clean["b_h1"][:3] and cut["b_h1"][3] == "0"
-    detached = _lives(_planted(lines, "b_h1", " detached=0 ", " detached=1 "))
-    assert detached["b_h1"][1] == detached["b_h1"][3] == "0" and detached["b_h1"][0] == sends
+    detached = _lives(_planted(lines, "W_h1", " detached=0 ", " detached=1 "))
+    assert detached["W_h1"][1] == detached["W_h1"][3] == "0" and detached["W_h1"][0] == clean["W_h1"][0]
 
 
 @needs_core
