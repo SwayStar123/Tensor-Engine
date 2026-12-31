@@ -868,22 +868,16 @@ def _marked_applied(missing: bool):
 
 
 def _marker_read(case: str):
-    """A set-up marked MLP's marker read in its scope (``scoped``); in a frame holding it and an un-set-up MLP, under a
-    name its table lacks, or in a checkpointed plain function's recompute: inside its scope, outside every one, and in
-    a backward no frame shows."""
+    """A set-up marked MLP's marker read in its scope (``scoped``); outside every scope while it lives, under a name its
+    table lacks, or in a checkpointed plain function's recompute inside its scope or outside every one."""
     from torch.utils.checkpoint import checkpoint
     traced, d = _marked()
     model, (x,) = _Marked(64), MLP_INPUTS(None)
     traced.apply_multipliers(model, parameterize(d, ADAM), SCALE, d.factors, branches=factor_branches(d))
     plain = functools.partial(checkpoint, lambda h: frontend.multiplier(h, "planted_branch").sin(),
                               use_reentrant=False)
-    if case == "two":
-        return (lambda first, second: markers.marker_value("planted_branch"))(model, _Marked(64))
-    if case == "threaded":      # a backward entered where no frame shows it (a device thread's)
-        with mock.patch.object(markers, "_BACKWARD", None), markers.marker_scope(model):
-            out = plain(model.fc1(x))
-        with mock.patch.object(markers, "_BACKWARD", None):
-            return out.sum().backward()
+    if case == "outside":
+        return markers.marker_value("planted_branch")
     with markers.marker_scope(model):
         if case == "scoped":
             return markers.marker_value("planted_branch")
@@ -1239,8 +1233,8 @@ PLANTS = {
     "tensor_engine.markers:scope_markers": guards(_shared_scope, (False,), [(True,)]) + guards(_scope_apply, (False,),
                                                                                              [(True,)]),
     "tensor_engine.markers:marker_value": guards(
-        _marker_read, ("scoped",), [("two",), ("threaded",), ("unknown",)], raises=RuntimeError),
-    "tensor_engine.markers:_owner": guards(_marker_read, ("scoped",), [("inside",), ("plain",)], raises=RuntimeError),
+        _marker_read, ("scoped",), [(case,) for case in ("outside", "unknown", "inside", "plain")],
+        raises=RuntimeError),
     "tensor_engine.frontend:Traced.unit_factors": (
         Plant(lambda: _unit_factors(derivation=False), _unit_factors, raises=ValueError),
         *_faults((lambda: _unit_factors("twice", apart=True, unmapped=True),

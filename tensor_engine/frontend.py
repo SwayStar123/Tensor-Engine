@@ -113,7 +113,7 @@ from .sde import B
 from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_members, routes_experts
 from . import setup_runtime
 from .setup_plan import Groups, Multipliers, setup_plan
-from .markers import marker_scope, marker_value, scope_markers, user_class
+from .markers import TracedRun, marker_scope, marker_value, runs_unscaled, scope_markers, user_class
 from .setup_runtime import APPLIED, is_setup, original_parameter_name, parameters, unique
 from .torch_bridge import param_groups
 
@@ -154,9 +154,9 @@ def _expression(value) -> str:
 
 
 def multiplier(x: torch.Tensor, name: str) -> torch.Tensor:
-    """Mark a multiplier for the engine to derive: in code a model `Traced.apply_multipliers` set up owns, its derived
-    value there, else identity (`markers.marker_value`). It is one graph node under FX tracing, however the caller
-    references it, and under the engine's Dynamo export."""
+    """Mark a multiplier for the engine to derive: within a model `Traced.apply_multipliers` set up (its modules'
+    `forward` calls, `markers.marker_scope`), its derived value there (`markers.marker_value`). It is one graph node
+    under FX tracing, however the caller references it, and under the engine's Dynamo export."""
     if isinstance(x, fx.Proxy):
         return x.tracer.create_proxy("call_function", multiplier, (x, name), {})
     value = marker_value(name)
@@ -705,7 +705,7 @@ def _validate_gqa_heads(name: str, query: int, key: int, value: int) -> None:
                             f"key/value heads, got {query} and {key}")
 
 
-class _Recorder(fx.Interpreter):
+class _Recorder(TracedRun):
     """Runs a module keeping every node's output, its in-place writes (``meta["writes"]``, `fx_ops.overwritten`) and
     the tables a ``max_norm`` lookup renormalises (restored by `restore`)."""
 
@@ -1115,10 +1115,12 @@ class Traced:
         self.check_forward(model, scale)
         return built, ratios
 
+    @runs_unscaled
     def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
         """Raise unless ``model``'s forward, before setup, is the traced graph at ``scale`` (`forward_check.check`,
         `_check_folds`), on a copy (`_isolated`); rechecked when its state (`_forward_state`) or ``scale`` changes,
-        reusing a passed verdict (`passed`) for an equal trace, record and reads."""
+        reusing a passed verdict (`passed`) for an equal trace, record and reads; its runs are of copies no setup moved
+        (`markers.runs_unscaled`)."""
         if self.forward is None:
             raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
         self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
@@ -1633,6 +1635,7 @@ def _fixed_rng(seed: int):
 
 
 @_fixed_rng(0)
+@runs_unscaled
 def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
           layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
           stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
@@ -1692,7 +1695,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         A :class:`Traced` bridge containing the structural graph, base sizes, and
         methods that apply rendered rules. The trace assumes the builds differ
         only along the declared axes; unsupported or inconsistent operations raise
-        :class:`FrontendError` rather than being skipped.
+        :class:`FrontendError` rather than being skipped. Its builds run unscaled (`markers.runs_unscaled`).
     """
     if (widths is None) == (axes is None):
         raise TypeError("pass widths=(low, high) for one width axis, or widths=None and axes={axis: (low, high)}")

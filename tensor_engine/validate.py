@@ -100,7 +100,7 @@ from .lineage import WHOLE
 from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
 from .sde import Undetermined, row_premises
-from .markers import marker_scope, user_class
+from .markers import TracedRun, marker_scope, user_class
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved, excluded_axis,
                     Unsettled, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
@@ -3031,7 +3031,7 @@ def engine_slope(m, axis, ratios) -> float:
 _LAYOUTS = weakref.WeakKeyDictionary()     # graph module -> (Traced, its `_node_positions`, its `_stacks_of`)
 
 
-class _ModuleRecorder(torch.fx.Interpreter):
+class _ModuleRecorder(TracedRun):
     """Execute the user's canonical FX graph (`frontend.canonical_graph`), retaining every node's floating value
     (``values``) and other tensor (``ids``). Nodes at ``reference_positions`` execute their reference path (forward and
     backward; `fused_reference`), checked equal to the fused op in float64 at each pass, and their intermediates are
