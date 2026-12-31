@@ -1,6 +1,6 @@
-/- The norm group the core reads off an op's bound valued term (`Core/NormStatistic.lean`): decided entries are the count
-   every reduction of the term (each a sum or a mean, over the same labels) reduces at the traced sizes, the divisor
-   of a mean statistic (`Valued.count`, `TermEval`'s `red` value); an undeclared group's reduced dims are all fixed. -/
+/- The norm group the core reads off an op's bound valued term (`Core/NormStatistic.lean`): decided entries are the
+   count every reduction of the term (each a sum or a mean, over the same labels) reduces at the traced sizes, the
+   divisor of a mean statistic (`Valued.count`, `TermEval`'s `red` value); an undeclared group's dims are all fixed. -/
 import TensorEngine.Core.NormStatistic
 
 namespace TensorEngine.Core.NormStatistic
