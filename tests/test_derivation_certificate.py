@@ -1284,14 +1284,14 @@ def test_width_limit_checks_counts_after_renaming_a_mixed_ray(other):
     _limit_refusal(report, "sequence" if other == "seq" else "batch")
 
 
-def _free_stack(param: str = "W", edit=None):
+def _free_stack(param: str = "W", edit=None, head: str = "head"):
     """A stack whose residual `block` has a free multiplier (a genuine LP variable of the width solve) and no parameter
     in its term: each solve's certificate and report by axis, the width solve's lines edited by ``edit``."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.stream(g.linear(g.input("tokens", g.dim("in")), d, "embed"), "stack", depth=Mono.of(layers=1))
     h = g.residual(h, g.linear(g.act(h, "relu", name="a"), d, param), "block", scale=None)
-    g.loss(g.linear(h, g.dim("out"), "head"), CROSS_ENTROPY)
+    g.loss(g.linear(h, g.dim("out"), head), CROSS_ENTROPY)
     _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
     axes = [next(l for l in e.text.splitlines() if l.startswith("axis ")) for e in emitted]
     if edit is not None:
@@ -1308,19 +1308,40 @@ def test_width_limit_needs_the_actual_loop_count_even_on_a_joint_solve():
 
 
 @needs_core
+@pytest.mark.parametrize("dims", [True, False], ids=["row", "scalar"])
+def test_a_trainable_constant_gain_is_no_drawless_constant(dims):
+    """`Prog.drawless` admits only factors' own constants: a plain program reading a const-law gain (trained, so not a
+    scale the SGD gauge may hold fixed) is still refused by the plain shape check."""
+    g = Graph()
+    s = g.dim("d", width=1)
+    g.init_laws["mult"] = "const"
+    g.init_constants["mult"] = 1.0
+    x = g.act(g.linear(g.input("x", g.dim("in")), s, "start"), "relu", name="a")
+    y = g.linear(g.gain(x, "mult", dims=(s,) if dims else ()), s, "mid")
+    g.loss(g.linear(g.act(y, "relu", name="b"), g.dim("out"), "read"), CROSS_ENTROPY)
+    _, emitted = certificate.emit(lambda: derive_for(g, ADAM))
+    reports = {next(l for l in e.text.splitlines() if l.startswith("axis ")): r
+               for e, r in zip(emitted, certificate.check(emitted), strict=True)}
+    _limit_refusal(reports["axis width"], "a column, seed or matrix off its parameter's base constant")
+
+
+@needs_core
 def test_a_free_factor_without_a_parameter_moves_its_own_base_constant():
     """`ownsFactor`: `block`'s multiplier is an LP variable of the width solve with no parameter in its term to carry its
     move off x*, so the program gives it its own base constant (`factorKey`, gauge form its alpha: `factor_scale`,
-    `compile_sound` at every LP point) and the width solve compiles past it. A parameter named as that constant would
-    alias its gauge and is refused; a free factor whose term has a parameter that cannot carry it still refuses."""
+    `compile_sound` at every LP point) and the width solve compiles past it. A parameter named as a factor's constant
+    would alias its gauge and is refused, before the owner (`Ctx.param`) or after it (the owner's leaf); a free factor
+    whose term has a parameter that cannot carry it still refuses."""
     lines, reports = _free_stack()
     width = lines["axis width"].text.split("\n")
     assert any(l.startswith("op ") and " out=block " in l and " factor=free " in l for l in width)
     assert any(l.split()[2:] == ["alpha", "block"] for l in width if l.startswith("var "))
     # compiled: the width solve stops only in the decider, at the stream carry
     assert "no exact gauge across the stream carry" in reports["axis width"].limit["forward"][2]
-    _, collide = _free_stack("factor block")
-    _limit_refusal(collide["axis width"], "block: its factor's base constant has a parameter's name")
+    _, before = _free_stack("factor block")
+    _limit_refusal(before["axis width"], "its parameter factor block has a factor's base constant's name")
+    _, after = _free_stack(head="factor block")
+    _limit_refusal(after["axis width"], "block: its factor's base constant has a parameter's name")
 
     def uncarried(lines):  # W's multiplier free, its term the sum (not the product) of its matrix product and factor
         def edit(line):

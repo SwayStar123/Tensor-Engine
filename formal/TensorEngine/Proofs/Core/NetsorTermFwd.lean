@@ -91,8 +91,9 @@ theorem foldlM_push_ok {β : Type} (F : Array β → Nat → Except Refusal β) 
 /-- `weights`' fold, as `foldlM_push_ok`. -/
 theorem weights_ok {t : Valued} {ws : Array Int} (h : weights t = some ws) :
     ws.size = t.term.nodes.size ∧ ∀ k < t.term.nodes.size, ∃ pre : Array Int, pre.size = k ∧
-      (∀ a < k, pre.getD a 0 = ws.getD a 0) ∧ weightOf t pre k = some (ws.getD k 0) := by
+      (∀ a < k, pre.getD a 0 = ws.getD a 0) ∧ weightOf t t.hasParam pre k = some (ws.getD k 0) := by
   unfold weights at h
+  dsimp only at h
   generalize t.term.nodes.size = N at h ⊢
   induction N generalizing ws with
   | zero =>
@@ -102,14 +103,14 @@ theorem weights_ok {t : Valued} {ws : Array Int} (h : weights t = some ws) :
   | succ N ih =>
     rw [List.range_succ, List.foldlM_append] at h
     simp only [List.foldlM_cons, List.foldlM_nil] at h
-    cases hpre : (List.range N).foldlM (fun ws m => ws.push <$> weightOf t ws m) #[] with
+    cases hpre : (List.range N).foldlM (fun ws m => ws.push <$> weightOf t t.hasParam ws m) #[] with
     | none =>
-      have : (List.range N).foldlM (fun ws m => Option.map ws.push (weightOf t ws m)) #[] = none := hpre
+      have : (List.range N).foldlM (fun ws m => Option.map ws.push (weightOf t t.hasParam ws m)) #[] = none := hpre
       simp [this] at h
     | some pre =>
       obtain ⟨hs, hk⟩ := ih hpre
       rw [hpre] at h
-      cases hF : weightOf t pre N with
+      cases hF : weightOf t t.hasParam pre N with
       | none => simp [hF] at h
       | some b =>
         simp only [hF, Option.bind_eq_bind, Option.bind_some, Option.map_eq_map, Option.map_some,
@@ -342,7 +343,7 @@ theorem factorMove_fixed (hf : g.factor ≠ some none) : factorMove c y g = 0 :=
       Except.pure]
 
 theorem weightOf_congr {ws ws' : Array Int} {k : Nat} (h : ∀ a ∈ (t.nd k).operands, ws.getD a 0 = ws'.getD a 0) :
-    weightOf t ws k = weightOf t ws' k := by
+    weightOf t t.hasParam ws k = weightOf t t.hasParam ws' k := by
   have hm : ∀ l : List Nat, (∀ a ∈ l, ws.getD a 0 = ws'.getD a 0) → l.map (ws.getD · 0) = l.map (ws'.getD · 0) :=
     fun l hl => List.map_congr_left hl
   unfold weightOf
@@ -353,7 +354,7 @@ theorem weightOf_congr {ws ws' : Array Int} {k : Nat} (h : ∀ a ∈ (t.nd k).op
 /-- Where the move is not zero, every node has its weight, read from the others'. -/
 theorem move_cases (ht : t.evaluable) (H : factorMove c y g = 0 ∨ (weights t).isSome) {k : Nat}
     (hk : k < t.term.nodes.size) :
-    factorMove c y g = 0 ∨ ∃ ws : Array Int, (∀ j, wt t j = ws.getD j 0) ∧ weightOf t ws k = some (ws.getD k 0) := by
+    factorMove c y g = 0 ∨ ∃ ws : Array Int, (∀ j, wt t j = ws.getD j 0) ∧ weightOf t t.hasParam ws k = some (ws.getD k 0) := by
   refine H.imp id fun hs => ?_
   obtain ⟨ws, hws⟩ := Option.isSome_iff_exists.1 hs
   obtain ⟨-, hpre⟩ := weights_ok hws
@@ -369,7 +370,7 @@ theorem nodeMove_zero (h : factorMove c y g = 0) (k : Nat) : nodeMove c y g t k 
 
 theorem move_of (ht : t.evaluable) (H : factorMove c y g = 0 ∨ (weights t).isSome) {k : Nat}
     (hk : k < t.term.nodes.size) {P : (Nat → ℝ) → Prop} (h0 : factorMove c y g = 0 → P fun _ => 0)
-    (hw : ∀ ws : Array Int, weightOf t ws k = some (ws.getD k 0) →
+    (hw : ∀ ws : Array Int, weightOf t t.hasParam ws k = some (ws.getD k 0) →
       P fun j => factorMove c y g * (ws.getD j 0 : ℝ)) : P (nodeMove c y g t) := by
   rcases move_cases c y g t ht H hk with h | ⟨ws, hws, hk'⟩
   · have : nodeMove c y g t = fun _ => 0 := funext (nodeMove_zero h)
@@ -752,7 +753,11 @@ theorem v_lit {env : Env ℝ} (ht : t.evaluable) {k : Nat} (hk : k < t.term.node
 
 theorem param_ok {C : Ctx} {q : String} (h : C.param = .ok q) : C.g.param = some q := by
   unfold Ctx.param at h
-  cases hq : C.g.param <;> simp_all [Option.elim, throw, throwThe, MonadExceptOf.throw, pure, Except.pure]
+  split at h
+  · split_ifs at h
+    · simp at h
+    · simp_all
+  · simp at h
 
 theorem shaped_ok {C : Ctx} {ls : List Nat} {w : Option Nat} {e : Expr} {x : ℚ} {cl : Cls}
     (h : C.shaped ls w e x = .ok cl) :
@@ -1048,7 +1053,7 @@ theorem inv_leaf (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : N
     by_cases ho : ownsFactor g t = true
     · -- no parameter carries the move: the factor's own base constant does (`factor_scale`)
       simp only [ownsFactor, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at ho
-      rw [if_pos (by simp [ownsFactor, ho])] at h
+      rw [if_pos (by simp [Thunk.get, ownsFactor, ho])] at h
       split at h
       · refuse h
       rename_i hcol
@@ -1076,7 +1081,7 @@ theorem inv_leaf (S : Setup c p y g t n D) {fw : Wires} {pre : Array Cls} {k : N
           ite_true, sub_zero]
         rw [← mul_assoc, ← Real.rpow_add hn', show (x : ℝ) + (factorAt c y g - x) = factorAt c y g by ring]
         ring
-    · rw [if_neg (by simpa using ho)] at h
+    · rw [if_neg (by simpa [Thunk.get] using ho)] at h
       rcases shaped_ok h with ⟨v, hv', -, -⟩ | ⟨-, hu, rfl⟩
       · cases hv'
       · refine ⟨by rw [hls, axAt_eq S.wd]; exact hu, fun cc i => ?_⟩

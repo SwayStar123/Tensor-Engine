@@ -279,7 +279,11 @@ theorem registered {C : Ctx} {ls args : List ℕ} {lf f : ℕ} {cl : Cls} {q : S
     (h : C.einSel (Entries.lookup p) ls args lf f = .ok cl) :
     C.law = "gaussian" ∧ q ∈ p.params ∧ q ∈ p.vecs ∧ p.zeroVec (p.vecs.idxOf q) = false := by
   unfold Ctx.einSel at h
-  simp only [liftE_except, Ctx.param, hq, Option.elim, bind, Except.bind, pure, Except.pure] at h
+  simp only [liftE_except] at h
+  rw [Time.bind_ok] at h
+  obtain ⟨q', hq', h⟩ := h
+  obtain rfl : q' = q := Option.some.inj ((param_ok hq').symm.trans hq)
+  simp only [bind, Except.bind, pure, Except.pure] at h
   split at h <;> try contradiction
   rename_i hL
   split at h <;> try contradiction

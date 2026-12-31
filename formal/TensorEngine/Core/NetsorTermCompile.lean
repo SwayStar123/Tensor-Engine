@@ -715,18 +715,20 @@ def _root_.TensorEngine.Core.Term.Valued.hasParam (t : Valued) : Bool :=
     constant (`factorKey`), whose gauge form is the multiplier (`gaugeForm`). -/
 def ownsFactor (g : GOp) (t : Valued) : Bool := g.factor == some Option.none && !t.hasParam
 
-/-- What one op's term compiles in: its certificate, op, term and label roles. -/
+/-- What one op's term compiles in: its certificate, op, term, label roles, lazy source and `ownsFactor` (one term
+    scan per op). -/
 structure Ctx where
   c : Cert
   g : GOp
   t : Valued
   ax : Nat → Option Ax
   src : Thunk (Option String)
+  owns : Thunk Bool
   ports : {a : Array String // a = g.ins.toArray}
 
-/-- The two passes and the projection replay share the same ports, roles and lazy source lookup. -/
+/-- The two passes and the projection replay share the same ports, roles and lazy lookups. -/
 abbrev ctxOf (c : Cert) (g : GOp) (t : Valued) (D : String) (src : GOp → Option String := source c) : Ctx :=
-  ⟨c, g, t, axOf c g D t, Thunk.mk fun _ => src g, ⟨g.ins.toArray, rfl⟩⟩
+  ⟨c, g, t, axOf c g D t, Thunk.mk fun _ => src g, Thunk.mk fun _ => ownsFactor g t, ⟨g.ins.toArray, rfl⟩⟩
 
 def Ctx.read (C : Ctx) (k : Nat) := C.ports.val[k]?
 
@@ -739,7 +741,11 @@ variable (C : Ctx)
 
 def law : String := Protocol.str C.g.fields "law" "-"
 
-def param : Except Refusal String := C.g.param.elim (throw s!"{C.g.out}: a parameter leaf without a parameter") pure
+/-- The op's parameter; one named as a factor's base constant (`factorPrefix`) is refused. -/
+def param : Except Refusal String := match C.g.param with
+  | some q => if q.startsWith factorPrefix then throw s!"{C.g.out}: its parameter {q} has a factor's base constant's name"
+    else pure q
+  | Option.none => throw s!"{C.g.out}: a parameter leaf without a parameter"
 
 /-- A row (`w`) or a constant (none) of `e` at exponent `x`, if node labels `ls` are that shape. -/
 def shaped (ls : List Nat) (w : Option Nat) (e : Expr) (x : Rat) : Except Refusal Cls := match w with
@@ -969,7 +975,7 @@ def node (fw : Wires) (cs : Array Cls) (n : Nat) : m Cls := do
     | .lit q => liftE (C.shaped ls Option.none (.lit q) 0)
     | .factor => do
       let x ← liftE (factor C.c C.g)
-      if ownsFactor C.g C.t then
+      if C.owns.get then
         if C.c.ops.any (·.param == some (factorKey C.g)) then
           throw s!"{C.g.out}: its factor's base constant has a parameter's name"
         liftE (C.shaped ls Option.none (.c (← E.const (factorKey C.g))) x)
@@ -1124,13 +1130,13 @@ end Ctx
 /-- Node `m`'s weight under the move a point off x* makes on an op with a free factor: its parameter leaf times `a`,
     its factor leaf over `a` (the program moves the parameter's base constant instead) or, with no parameter, one
     (the factor's own base constant moves, `ownsFactor`); none where the node is not homogeneous. -/
-def weightOf (t : Valued) (ws : Array Int) (m : Nat) : Option Int :=
+def weightOf (t : Valued) (hp : Bool) (ws : Array Int) (m : Nat) : Option Int :=
   let w := fun a => ws.getD a 0
   match t.nd m with
   | .input .. => some 0
   | .leaf _ => match t.val m with
     | .param => some 1
-    | .factor => some (if t.hasParam then -1 else 0)
+    | .factor => some (if hp then -1 else 0)
     | .lit _ => some 0
     | _ => none
   | .stop _ a | .red _ _ a _ => some (w a)
@@ -1145,7 +1151,8 @@ def weightOf (t : Valued) (ws : Array Int) (m : Nat) : Option Int :=
 
 /-- Every node's weight (`weightOf`), in order. -/
 def weights (t : Valued) : Option (Array Int) :=
-  (List.range t.term.nodes.size).foldlM (fun ws m => ws.push <$> weightOf t ws m) #[]
+  let hp := t.hasParam
+  (List.range t.term.nodes.size).foldlM (fun ws m => ws.push <$> weightOf t hp ws m) #[]
 
 /-- The readout's gauge exponent: its init scale times its factor must make it the moment κ (1/n) Σ_j u_j x_j: μP's
     readout V = n^(-1/2) v, v ~ N(0, 1/n), entries n^-1 (`docs/papers/tp4.md`, 1-hidden-layer μP). -/
@@ -1203,7 +1210,8 @@ def fwdWith (c : Cert) (plan : Axes) (src : GOp → Option String) (f : Fwd) : G
     if !localReductions t then throw s!"{g.out}: a width program cannot reduce over positions or examples"
     if g.factor == some Option.none && (weights t).bind (·[t.term.root]?) != some 0 then
       throw s!"{g.out}: a free factor its parameter's base constant cannot carry off x*"
-    let C : Ctx := ⟨c, g, t, (plan g t).read, Thunk.mk fun _ => src g, ⟨g.ins.toArray, rfl⟩⟩
+    let C : Ctx := ⟨c, g, t, (plan g t).read, Thunk.mk fun _ => src g, Thunk.mk fun _ => ownsFactor g t,
+      ⟨g.ins.toArray, rfl⟩⟩
     let cs ← C.nodes E f.fw
     if (cs.any fun cl => match cl with | .sel _ => true | _ => false) &&
         (t.labelsOf t.term.root).any (C.ax · == some .fixed) then
@@ -1251,7 +1259,8 @@ def inputGrad (C : Ctx) (cs : Array Cls) (cots : Array Cot) (bw : Wires) (n : Na
 def bwdWithAxes (c : Cert) (plan : Axes) (f : Fwd) (bw : Wires) (g : GOp) : m Wires := do
   let some cs := List.lookup g.out f.cls | return bw
   let some t := termOf g | return bw
-  let C : Ctx := ⟨c, g, t, (plan g t).read, Thunk.mk fun _ => source c g, ⟨g.ins.toArray, rfl⟩⟩
+  let C : Ctx := ⟨c, g, t, (plan g t).read, Thunk.mk fun _ => source c g, Thunk.mk fun _ => ownsFactor g t,
+    ⟨g.ins.toArray, rfl⟩⟩
   let dy ← if f.readout.any (·.2.1 == g.out) then pure (Cot.ro (-readoutGauge))
     else match List.lookup g.out bw, cs.getD t.term.root default with
       | some (.row d), .row w _ _ => pure (Cot.row w d 0)
@@ -1566,10 +1575,12 @@ def Expr.shapeStep (P V : List String) (sc : Nat) (sd : Bool) (fixed : Nat → B
 def Expr.shape (P V : List String) (sc : Nat) (sd : Bool) (fixed : Nat → Bool) : Expr → Bool :=
   Expr.fold false (shapeStep P V sc sd fixed)
 
-/-- Base constant `q` scales no draw: its parameter is no matrix, vector, readout or readout bias (a free factor's own
-    constant, `factorKey`). -/
+/-- Base constant `q` is a free factor's own (`factorKey`): its name has `factorPrefix`, which `Ctx.param` refuses for
+    every parameter the passes read, and it is no matrix, vector, readout or readout bias (read without `Ctx.param`).
+    It scales no draw. -/
 def Prog.drawless (p : Prog) (q : Nat) : Bool :=
-  (p.params[q]?).any fun x => !p.mats.contains x && !p.vecs.contains x && q != p.scale && p.rbias != some x
+  (p.params[q]?).any fun x => x.startsWith factorPrefix && !p.mats.contains x && !p.vecs.contains x && q != p.scale &&
+    p.rbias != some x
 
 /-- A plain program's instructions apply one parameter's matrix at its base constant, and its maps are `Expr.shape`
     over its drawless constants. -/
@@ -1897,7 +1908,9 @@ def inputCut (c : Cert) : Cut :=
   let side := c.ops.filter fixed
   ⟨side, {c with ops := c.ops.filter (!fixed ·)}, side.find? (!s.stationary c · true)⟩
 
-/-- The two sides share neither a parameter draw, a factor's base constant nor a row name. -/
+/-- The two sides share neither a parameter draw, a factor's base constant nor a row name. The key conjunct cannot
+    fail on a cut that compiled (outputs are distinct, prefixed parameter names refused): it is `separate_key`'s
+    hypothesis. -/
 def Cut.separate (a : Cut) (p : Prog) : Bool :=
   let used := members (p.params ++ p.vecs ++ p.mats)
   let emitted := members (p.rows.map (·.tensor))

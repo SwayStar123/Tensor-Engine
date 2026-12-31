@@ -148,9 +148,12 @@ def factor (c : Cert) (g : GOp) : Except Refusal Rat := match g.factor with
     | some a => pure (c.lp.at a)
     | Option.none => throw s!"{g.out}: no multiplier variable"
 
+/-- The prefix of a factor's base constant's name; compile refuses a parameter named with it (`Ctx.param`). -/
+def factorPrefix : String := "factor "
+
 /-- The program base constant of op `g`'s free factor where no parameter of its term carries the factor's move
-    (`ownsFactor`); compile refuses a parameter of that name. -/
-def factorKey (g : GOp) : String := "factor " ++ g.out
+    (`ownsFactor`). -/
+def factorKey (g : GOp) : String := factorPrefix ++ g.out
 
 /-- The exponent at x* of a parameter's init scale times its op's factor. -/
 def gauge (c : Cert) (g : GOp) (p : String) : Except Refusal Rat := do
