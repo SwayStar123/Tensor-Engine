@@ -189,10 +189,10 @@ def companions (t : Valued) (raw : Nat → Option Ax) (uses : Array Incidence) :
     if raw w == some .width then a.modify (slot w) (w :: ·) else a) (Array.replicate n [])
   ⟨fun l => (tab.getD (slot l) []).find? fun w => uses[w]? == uses[l]?⟩
 
-/-- Digit `f` can split its growing mate `w` only if both fit in the common total `B`; a digit that would
-    overflow it is a separate coordinate, a band of rows. Undeclared sizes are left to `Packing.fault`. -/
+/-- A digit `f` of count above one next to a mate `w` already at the common total `B` is a separate coordinate, a
+    band of rows; otherwise it splits `w`, and `Packing.fault` checks the split. -/
 def splits (B : Nat) (t : Valued) (w f : Nat) : Bool :=
-  B == 0 || (labelOf t.term w).base * (labelOf t.term f).base ≤ B
+  B == 0 || (labelOf t.term w).base != B || (labelOf t.term f).base ≤ 1
 
 /-- Fixed digits packed with a width have canonical extent one: the growing digit carries the
     entire product. `Split` transports values and cotangents to arbitrary factorisations. -/
