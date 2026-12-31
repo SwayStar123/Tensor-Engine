@@ -3507,11 +3507,12 @@ TERM_FAMILIES = {"trusted vt", "trusted prog"}
 
 def _term_blocked(emitted: list) -> list[int]:
     """Per solve, how many coefficients the term bindings leave blocked (`trusted vt`, `trusted prog`), every other
-    family the check names accepted (`DECIDED`, `CREDIT` too) until none is left."""
+    trusted and credit family the check names accepted (`DECIDED` too) until none is left."""
     accept = certificate.DECIDED | plants.CREDIT
     while True:
         reports = certificate.check(emitted, accept)
-        named = {f for r in reports for f, _ in (*r.blockers.values(), *r.step_blockers.values())} - TERM_FAMILIES
+        named = {f for r in reports for f, _ in (*r.blockers.values(), *r.step_blockers.values())
+                 if f.startswith(("trusted ", "credit "))} - TERM_FAMILIES
         if named <= accept:
             return [sum(f in TERM_FAMILIES for f, _ in (*r.blockers.values(), *r.step_blockers.values()))
                     for r in reports]
