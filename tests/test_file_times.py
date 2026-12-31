@@ -49,6 +49,7 @@ if os.environ.get("PLANT_CHILDLESS"):      # the planted fault: a worker's own R
 
 
 def pytest_configure(config):
+    schedule.report_pid(config)
     config.stash[suite.FREEZING] = False
     verdicts.configure(config)
 """
@@ -58,17 +59,28 @@ import subprocess
 import sys
 import time
 
+import psutil
 import pytest
 
 HELD = []   # the child lives while this worker does: it reads its stdin until the worker's end closes it
+
+
+def live(pid):
+    try:
+        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
 
 
 @pytest.mark.parametrize("index", range({tests}))
 def test_part(index):
     start = time.monotonic()
     if index == 0:
-        with open(os.environ["SCHEDULE_LOG"], "a") as log:
-            log.write(os.environ["PYTEST_XDIST_WORKER"] + " " + os.path.basename(__file__) + "\\n")
+        with open(os.environ["SCHEDULE_LOG"], "a+") as log:   # a unit's worker, and how many logged workers live
+            log.seek(0)
+            pids = {int(line.split()[2]) for line in log.read().splitlines()} | {os.getpid()}
+            alive = sum(map(live, pids))
+            log.write(f"{os.environ['PYTEST_XDIST_WORKER']} {os.path.basename(__file__)} {os.getpid()} {alive}\\n")
         if {held}:
             child = subprocess.Popen([sys.executable, "-c", "import sys; held = b'x' * int({held} * 2**30); "
                                       "print(flush=True); sys.stdin.read()"], stdin=subprocess.PIPE,
@@ -351,7 +363,9 @@ def by_worker(decisions):
 
 
 def _real_run(tmp_path, times, memory, *options, units=SYNTHETIC, restart=NEVER, **env):
-    """A synthetic suite under xdist on two workers at the 12.25 GiB budget: each worker's units in order."""
+    """A synthetic suite under xdist on two workers at the 12.25 GiB budget: each worker's units in order. No more
+    worker processes live than workers at any unit's start: a replacement starts once its predecessor's process has
+    exited."""
     for name, table in (("times.json", times), ("memory.json", memory)):
         (tmp_path / name).write_text(json.dumps(table))
     suite = tmp_path / "suite"
@@ -371,10 +385,12 @@ def _real_run(tmp_path, times, memory, *options, units=SYNTHETIC, restart=NEVER,
                           "-p", "no:cacheprovider", "-q", *options, str(suite)], cwd=suite, env=env,
                          capture_output=True, text=True, timeout=600)
     assert run.returncode == 0, run.stdout + run.stderr
-    real = {}
+    real, alive = {}, []
     for line in log.read_text().splitlines():
-        worker, unit = line.split()
+        worker, unit, _, live = line.split()
         real.setdefault(worker, []).append(unit)
+        alive.append(int(live))
+    assert max(alive) <= 2, alive
     return sorted(real.values())
 
 
@@ -416,13 +432,19 @@ def test_a_refused_worker_holding_an_item_is_replaced_in_a_real_run(tmp_path):
 
 def test_the_xdist_session_has_what_a_recycle_uses():
     """`Budgeted` uses xdist's private `DSession`: `_clone_node` for a replacement, its event `queue` and the dispatch
-    of an event ``name`` to ``worker_<name>`` for a wakeup, `shuttingdown` and `shouldstop` to stop replacing."""
+    of an event ``name`` to ``worker_<name>`` for a wakeup, `shuttingdown` and `shouldstop` to stop replacing; a
+    worker's `ensure_teardown` to let its process exit; a worker's `workeroutput` set before its `pytest_configure`
+    (`schedule.report_pid`)."""
+    from xdist import remote
     from xdist.dsession import DSession
-    assert callable(DSession._clone_node)
+    from xdist.workermanage import WorkerController
+    assert callable(DSession._clone_node) and callable(WorkerController.ensure_teardown)
     assert "self.queue" in inspect.getsource(DSession.__init__)
     assert '"worker_" + callname' in inspect.getsource(DSession.loop_once)
     assert "self.shuttingdown" in inspect.getsource(DSession.__init__)
     assert "self.shouldstop" in inspect.getsource(DSession.pytest_runtestloop)
+    source = inspect.getsource(remote)
+    assert -1 < source.index("config.workeroutput = {}") < source.index("config.hook.pytest_cmdline_main(")
 
 
 @pytest.mark.parametrize("workers, suite", [(WORKERS, []), (WORKERS - 1, []), (WORKERS, ["tests/test_unrun.py"])],

@@ -102,6 +102,7 @@ def check_core_built() -> None:
 
 
 def pytest_configure(config):
+    schedule.report_pid(config)
     check_core_built()
     budget = config.getoption("memory_budget")
     if budget is not None and (not math.isfinite(budget) or budget <= 0):

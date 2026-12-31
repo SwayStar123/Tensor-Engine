@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import psutil
 import pytest
 from xdist.scheduler import LoadFileScheduling
 
@@ -39,6 +40,7 @@ SUITE_SECONDS = 3600.0      # the full suite's budget on the reference box
 # what a replacement worker costs before its first test: the baseline full run of b7a039b1a at -n 14 on the reference
 # box took 167 s from session start to the workers' first tests (a lone `--collect-only` there, loaded: 246 s)
 RESTART_SECONDS = 167.0
+EXIT_POLL_SECONDS = 1.0     # how often an ended worker's process is checked for its exit
 ITEM = "\t"                         # the replay's item ids: unit, ITEM, index
 # (flag, option destination) of the selections that run part of a file; the cache options exist only with the
 # cacheprovider plugin
@@ -126,6 +128,20 @@ def held(start, units, row):
     return peak, base
 
 
+def report_pid(config):
+    """An xdist worker reports its pid in its `workeroutput`, so the controller can see its process exit."""
+    if hasattr(config, "workeroutput"):
+        config.workeroutput["pid"] = os.getpid()
+
+
+def exited(process):
+    """Whether ``process`` (a `psutil.Process`, None for none) has exited: gone, or a zombie no one reaped yet."""
+    try:
+        return process is None or process.status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
+
+
 class Budgeted(LoadFileScheduling):
     """Hand out the units in `_order`, each when its worker's last item is pending and only while every worker's
     projected peak fits ``budget`` (`held` from its live `tree_gib`: its latest unit start or end report; a starting
@@ -133,7 +149,8 @@ class Budgeted(LoadFileScheduling):
     (xdist runs one once the next one or a shutdown arrives) still refused ``restart`` seconds on, woken then whether
     or not a test ends, is recycled: shut down, it runs the item admitted with its peak and frees its leftover, and a
     fresh worker replaces it, as xdist replaces a crashed one (ski rental: waiting past what a restart costs costs more
-    than restarting). When every worker waits and none is starting or shutting down (no event would come), the holder
+    than restarting). A worker ending while units are queued is charged until its process has exited, and only then
+    replaced. When every worker waits and none is starting, ending or shutting down (no event would come), the holder
     holding the most is recycled, else the fresh worker holding the most shut down. `READERS` wait for every `FIRST`
     unit to start, except on the worker holding every unstarted one. ``clock``: the time decisions read."""
 
@@ -144,6 +161,7 @@ class Budgeted(LoadFileScheduling):
         self.live, self.refused, self.started, self.recycled = {}, {}, set(), set()     # refused: since when
         self.starting = set()       # replacements not yet added
         self.armed = None           # when the earliest wake armed and not yet handled is due
+        self.exiting = {}           # an ended worker whose process may live on: (process, its load, to be replaced)
 
     def pytest_runtest_logreport(self, report):
         node = getattr(report, "node", None)
@@ -194,7 +212,7 @@ class Budgeted(LoadFileScheduling):
             return False
         self._plan()
         others = [self._load(other) for other in self.assigned_work if other is not node]
-        others += [self.memory["fresh"]] * len(self.starting)
+        others += [self.memory["fresh"]] * len(self.starting) + [load for _, load, _ in self.exiting.values()]
         peak, base = self._held(node)
         room = self.budget - math.fsum(others)
         limit = math.inf if not others else room - base if peak <= room else -math.inf    # the largest increase
@@ -208,7 +226,7 @@ class Budgeted(LoadFileScheduling):
                 self._arm(due)
             if holds and self.clock() >= due:
                 self._recycle(node)
-            elif self.refused.keys() >= set(self.assigned_work) and not self.starting and \
+            elif self.refused.keys() >= set(self.assigned_work) and not self.starting and not self.exiting and \
                     not any(other.shutting_down for other in self.assigned_work):
                 holders = [other for other in self.assigned_work if self._pending_of(self.assigned_work[other])]
                 most = max(holders or self.assigned_work, key=lambda other: self.live.get(other, self.memory["fresh"]))
@@ -227,23 +245,43 @@ class Budgeted(LoadFileScheduling):
         self.starting.discard(node)
 
     def add_node_collection(self, node, collection, group_names=None):
-        """As xdist; a replacement whose collection differs is not registered, so it is shut down and charged no more
-        (unregistered, it would never be offered work, nor let the run count as stuck)."""
+        """As xdist; a replacement whose collection differs is not registered, so it is shut down (unregistered, it
+        would never be offered work, nor let the run count as stuck): charged until its process exits."""
         super().add_node_collection(node, collection)
         if node not in self.registered_collections:
             node.shutdown()
-            del self.assigned_work[node]
-            self._admit_waiting()
 
     def pytest_testnodedown(self, node, error):
-        """A recycled worker that ended cleanly is replaced while units are queued; a replacement that never joined
-        is charged no more."""
+        """A worker that ended cleanly while units are queued has its gateway closed, so its process exits now rather
+        than at the session's end, and stays charged until it has; a recycled one is replaced then. A replacement
+        that never joined is charged no more."""
         self.starting.discard(node)
-        if node in self.recycled and error is None and self.workqueue:
-            replacement = self._replace(node)
-            if replacement is not None:
-                self.starting.add(replacement)
+        if error is None and self.workqueue:
+            self.exiting[node] = (self._close(node), self._load(node), node in self.recycled)
+            self._reap()
         self.recycled.discard(node)
+
+    def _close(self, node):
+        """Close ``node``'s gateway, as xdist's teardown does; its process (None if it reported none or is gone)."""
+        node.ensure_teardown()
+        try:
+            return psutil.Process(node.workeroutput["pid"])
+        except (KeyError, psutil.NoSuchProcess):
+            return None
+
+    def _reap(self):
+        """Drop the charge of each ended worker whose process has exited, starting its replacement then; poll again
+        while one has not."""
+        for node, (process, _, replace) in list(self.exiting.items()):
+            if not exited(process):
+                continue
+            del self.exiting[node]
+            if replace and self.workqueue:
+                replacement = self._replace(node)
+                if replacement is not None:
+                    self.starting.add(replacement)
+        if self.exiting:
+            self._arm(self.clock() + EXIT_POLL_SECONDS)
 
     def _recycle(self, node):
         self.recycled.add(node)
@@ -284,6 +322,7 @@ class Budgeted(LoadFileScheduling):
             node.shutdown()
 
     def _admit_waiting(self):
+        self._reap()
         for node, work in list(self.assigned_work.items()):
             if not node.shutting_down and self._pending_of(work) <= 1:
                 self._reschedule(node)
@@ -337,6 +376,9 @@ class _Replayed(Budgeted):
     def __init__(self, config, *, replace, wake, **options):
         super().__init__(config, **options)
         self._replace, self._wake = replace, wake
+
+    def _close(self, node):
+        return None     # a simulated worker exits as it ends
 
     def _split_scope(self, nodeid):
         return nodeid.split(ITEM, 1)[0]
