@@ -1384,7 +1384,6 @@ def line (r : Trust.Reading) (mapped : List String) (c : Cert) (l : String) : Ex
     pure { c with graph := c.graph ++ [l], dims := c.dims ++ [(d, m)] }
   | ts => throw s!"bad certificate line {ts.take 3}"
 
-/-- The certificate's lines, read as `r` reads them (`Trust.Reading`; the other requests read the wire as sent). -/
 /-- An `op` line's fields, none for another line. -/
 def opFields (l : String) : Option Protocol.Fields :=
   match (l.splitOn " ").filter (!·.isEmpty) with
@@ -1397,6 +1396,7 @@ def mappedParams (text : String) : List String :=
   (text.splitOn "\n").filterMap fun l => (opFields l).bind fun f =>
     if Protocol.str f "vmap" "0" == "1" then some (Protocol.str f "pname" "_") else none
 
+/-- The certificate's lines, read as `r` reads them (`Trust.Reading`; the other requests read the wire as sent). -/
 def parse (text : String) (r : Trust.Reading := {}) : Except String Cert := do
   let empty : Cert := { graph := [], ops := [], vars := #[], axis := "",
                         lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
