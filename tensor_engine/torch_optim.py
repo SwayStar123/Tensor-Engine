@@ -16,7 +16,7 @@ stream) dimension, which is the fan-in of W_q / W_up / the head but the fan-out 
 the polar factor; the group's parameters are projected onto it when the group is added, so the model starts on it) or
 "spectral_ball" (raw steps, singular values clipped at the init's spectral norm; weight decay allowed).
 `update_config` gives these from the engine descriptor (the side from the graph's structure,
-`torch_bridge.stream_sides`).
+`roles.stream_sides`).
 
 ``weight_decay`` (default 0): the engine's coupled decay (`calculus.Optimizer.weight_decay`: the step includes
 -lr * wd * theta), applied as ``theta <- theta (1 - lr wd)`` before the direction's step, as torch.optim.AdamW does and
@@ -91,17 +91,17 @@ def _polar(m: torch.Tensor) -> torch.Tensor:
     raise UnsupportedMeasurementError(f"stiefel retraction: Newton-Schulz did not converge in {steps} steps")
 
 
-def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> dict:
+def update_config(optimizer: Optimizer, param, geometry) -> dict:
     """How the engine descriptor updates one parameter (``param``: the engine Param; ``geometry``: its
-    `param_geometry.ParamGeometry`; ``side``: which of its vectors run along the residual stream, the unit vectors of a
-    per-row sphere, "in" or "out": `torch_bridge.stream_sides`): the transform it runs (read from the descriptor,
+    `param_geometry.ParamGeometry`, whose ``stream_side`` is the unit vectors of a per-row sphere, "in" by default):
+    the transform it runs (read from the descriptor,
     so the executed update is the one the rules were derived for) and its manifold, if any. ``direction``: the
     transform's name, by which experiments pick out groups (`EngineOptimizer` runs ``transform``)."""
     transform = optimizer.transform_for(param, geometry)
     if not transform.executable:
         raise UnsupportedMeasurementError(f"no torch execution for {optimizer.name} (transform {transform})")
     manifold = optimizer.manifold_for(param, geometry)
-    config = {"transform": transform, "direction": transform.name, "side": side}
+    config = {"transform": transform, "direction": transform.name, "side": geometry.stream_side or "in"}
     if manifold is None:
         return {**config, "sphere": False, "per": "matrix", "step": "raw"}
     config |= {"sphere": manifold.fixed_radius, "per": manifold.per.value, "step": manifold.step.value}
@@ -447,8 +447,9 @@ class EngineOptimizer(torch.optim.Optimizer):
             if sphere:
                 state["radius"] = self._norms(matrix, per, side).clone()
             elif group["constraint"] == "spectral_ball":
-                # the init's norm: `step` has already applied the decay factor
-                state["radius"] = torch.linalg.matrix_norm(matrix, ord=2) / (1 - group["lr"] * group["weight_decay"])
+                # the init's norm: `step` has already applied decoupled decay's factor
+                keep = 1 if group["gradient_coupled_l2"] else 1 - group["lr"] * group["weight_decay"]
+                state["radius"] = torch.linalg.matrix_norm(matrix, ord=2) / keep
         state["t"] += 1
         g = grad.reshape(matrix.shape)
         if group["step"] == ManifoldStep.TANGENT.value:

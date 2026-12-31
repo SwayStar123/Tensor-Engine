@@ -1957,7 +1957,7 @@ private theorem relaxIdentity_broadcast {out : Flat} {nOut : Nat} {ps : Set Nat}
   · intro ha _
     exact ⟨0, ex ((relaxIdentity_any out).symm.trans ha)⟩
 private def matchingSpans (C : Cmp Id) (extent outExtent : Span) (alone : Bool) : Bool :=
-  if alone then true else if extent == .none then false
+  if alone && outExtent == .none then true else if extent == .none then false
   else if extent == outExtent then true else C.atLeast extent.bound 2
 
 private def causalBase (C : Cmp Id) (extent outExtent : Span) (alone : Bool) (out : Flat) : Flat :=
@@ -1976,15 +1976,15 @@ private theorem positions_causal_compute (C : Cmp Id) (mp : Map) (out : Flat)
   have hpp : ((.pfx : Rel) == .pfx) = true := rfl
   rcases hr with hr | hr
   all_goals
-    cases alone
-    · by_cases hnone : (extent == .none) = true
-      · simp [positions, hr, hp, hi, hpp, hs, hd, hu, hnone, pure, bind, causalBase,
+    cases alone <;> by_cases ho : (outExtent == .none) = true <;> first
+    | simp [positions, hr, hp, hi, hpp, hs, hd, hu, ho, pure, bind, causalBase, matchingSpans]; done
+    | by_cases hnone : (extent == .none) = true
+      · simp [positions, hr, hp, hi, hpp, hs, hd, hu, ho, hnone, pure, bind, causalBase,
           matchingSpans, relaxIdentity, addBroadcast]; rfl
       · by_cases he : (extent == outExtent) = true
-        · simp [positions, hr, hp, hi, hpp, hs, hd, hu, hnone, he, pure, bind, causalBase, matchingSpans]
-        · simp [positions, hr, hp, hi, hpp, hs, hd, hu, hnone, he, pure, bind, causalBase,
+        · simp [positions, hr, hp, hi, hpp, hs, hd, hu, ho, hnone, he, pure, bind, causalBase, matchingSpans]
+        · simp [positions, hr, hp, hi, hpp, hs, hd, hu, ho, hnone, he, pure, bind, causalBase,
             matchingSpans, relaxIdentity, addBroadcast]; rfl
-    · simp [positions, hr, hp, hi, hpp, hs, hd, hu, pure, bind, causalBase, matchingSpans]
 
 
 private theorem posPull_eq_on_positions {R S : Nat → Nat → Prop} {ps : Set Nat} {n : Nat}
@@ -3161,8 +3161,10 @@ private theorem matchingSpans_sound {ev : Bool} {fl : Floors} {sh : Shape} {ins 
       n = nOut := by
   dsimp only
   intro hf hr hR hm
-  by_cases ha : ((ins.filter (·.span != .free)).length == 1) = true
-  · apply hx.alone (beq_iff_eq.mp ha) j hj _ hr
+  by_cases ha : ((ins.filter (·.span != .free)).length == 1 && outSpan == .none) = true
+  · obtain ⟨hl, ho⟩ := Bool.and_eq_true_iff.mp ha
+    have hn : outSpan = .none := by cases outSpan <;> simp_all [BEq.beq, Span.beq]
+    apply hx.alone (beq_iff_eq.mp hl) hn j hj _ hr
     intro he
     rw [he] at hf
     contradiction
@@ -3369,7 +3371,7 @@ private theorem concat_ready_of_extents {ev : Bool} {fl : Floors} {sh : Shape} {
     · obtain ⟨hs,hn⟩ := houtside j (Nat.le_of_not_gt hj)
       rw [hs] at hc
       rw [hn]
-      exact span_cmp (s := .none) (n := 0) hF trivial trivial hc
+      exact span_cmp (s := .none) (n := 0) hF trivial rfl hc
   have he : ∀ j e, (spans.getD j .none).exact = some e → e = (sizes j : Int) := by
     intro j e he
     by_cases hj : j < ns.length

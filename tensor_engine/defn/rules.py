@@ -3,8 +3,8 @@
 A Transfer reads the ports of one node. Reading holds those ports' producers, so an effect (Emit, Acting,
 Require, Regime) stays in its own scope. Only a single node can be exported as a single RuleSet.
 
-The registry declares the program for Lean replay. Instantiation must recover that program before
-selecting any alternative moment law. Compound programs are checked one wire at a time.
+The registry declares the program for Lean replay. A sum's or product's moment law is read where the core shows it,
+else the joint reading (`_moment_read`). Compound programs are checked one wire at a time.
 """
 from __future__ import annotations
 
@@ -56,7 +56,8 @@ class Transfer:
         program_type = SignedPaths if self.signed_paths else SumRules if self.sum_ports else r.RuleSet
         if self.joint is JointCapture.DIFFUSE_PRODUCT:
             program_type = ProductRules
-        return program_type(name, self.value, self.change, _backward(self.pull(G)), self.parameter,
+        value = self.value if program_type in (SignedPaths, r.RuleSet) else program_type.read(self.value)
+        return program_type(name, value, self.change, _backward(self.pull(G)), self.parameter,
                             forward_homogeneity=forward_homogeneity, reads_logits=self.reads_logits,
                             ranks=self.ranks, source=source, state_direction=self.state_direction)
 
@@ -646,8 +647,11 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
         registered = on_join and structure.activation(replace(node, args=tuple(
             term.Input(a.labels, i) for i, a in enumerate(node.args))))
         if base in boundaries and not local and not registered:
-            require(node in boundaries and original in paths, original,
-                    "a support and cotangent transfer across a registry boundary")
+            from .. import core
+            missing = "a support and cotangent transfer across a registry boundary"
+            if not core.available():
+                missing += "\n" + core.UNAVAILABLE.name + ": cannot certify a scalar region"
+            require(node in boundaries and original in paths, original, missing)
         if (registered or structure.activation(original) or node in boundaries) and (not local or not use_chart):
             # Registry boundaries retain their own domain, alignment and no-core contracts.
             from ..primitives.act import executed
@@ -680,7 +684,17 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
                 cell = replace(cell, build=reflect)
             known[node] = cell if cell.node is original else replace(cell, original=original)
         return known[node]
-    result = visit(t)
+    try:
+        result = visit(t)
+    except DerivationError:
+        # Keep every existing graph expansion and its premises. A kink inside
+        # an otherwise refused region may disappear from the whole derivative.
+        original = sources.get(t, t)
+        port = regions.chart_port(original) if boundaries and use_chart else None
+        if port is None:
+            raise
+        operand = Reading(port, transfer=_port(port.index))
+        return Reading(t, (operand,), regions.builder(original, port), chart, original=original)
     if local and bounded:
         require(result.transfer is not None and result.transfer.stated is _fixed_stated, t,
                 "a multiplier contract for the whole fixed expression")
@@ -748,17 +762,21 @@ def _replay_program(rules):
     return header, tuple(registers)
 
 
+def _moment_read(value, premise: Stated, joint):
+    """``value`` where the core shows ``premise`` at the op or the call evaluates no graph (`vocabulary._moment`), else
+    ``joint``, which needs no moment law."""
+    from ..rulelang.vocabulary import UNREAD
+    return r.If(r.StrIn(r.Str("moment"), (premise.name, UNREAD)), value, joint)
+
+
 class ProductRules(r.RuleSet):
-    """Two forward readings of the same ports. Static replay only knows the independence law."""
+    """Two forward readings of the same ports: the independence law, or the monomial where it is not shown."""
 
-    @property
-    def joint_value(self):
-        left, right = (value for _, value in self.forward.args)
-        return claim("MONOMIAL_EXPONENT", partial=left, factor=right)
-
-    def claims(self, direction=None, lean=False):
-        names = super().claims(direction, lean)
-        return names + (self.joint_value.name,) if not lean and direction in (None, "forward") else names
+    @staticmethod
+    def read(value):
+        from ..assumptions import INDEPENDENT_FACTORS
+        left, right = (v for _, v in value.args)
+        return _moment_read(value, INDEPENDENT_FACTORS, claim("MONOMIAL_EXPONENT", partial=left, factor=right))
 
 
 class SignedPaths(r.RuleSet):
@@ -768,50 +786,11 @@ class SignedPaths(r.RuleSet):
 class SumRules(r.RuleSet):
     """Two signed inputs: ADD_BOUND and NONCANCEL_CORRELATED give max under uniform separation."""
 
-    @property
-    def joint_value(self):
-        from ..assumptions import INIT_SUM_SEPARATION
-        return r.Under((INIT_SUM_SEPARATION,), Cat(*(value for _, value in self.forward.args)))
-
-
-@memo.dependent
-def _moment_reading(declared, op):
-    """Read the same constructor on hand-declared ports until all kernels export their term."""
-    from ..assumptions import INDEPENDENT_FACTORS, ORTHOGONAL_ADDENDS
-    from ..primitives import of
-    if declared.source is None:
-        definition = memo.term_for(of(op), op)
-        if (definition is None or not isinstance(definition.out, term.Co)
-                or not all(isinstance(_peer_source(a), term.Input) for a in definition.out.args)):
-            return None
-        cell = read(definition.out, local=True)
-        if cell.transfer is None or not (cell.transfer.sum_ports or cell.transfer.joint is JointCapture.DIFFUSE_PRODUCT):
-            return None
-        instantiate(op, definition.out, declared, requested=cell)
-        declared = cell.transfer.rule_set(declared.name)
-    if isinstance(declared, ProductRules):
-        return INDEPENDENT_FACTORS.name, replace(declared, forward=declared.joint_value)
-    if isinstance(declared, SumRules):
-        return ORTHOGONAL_ADDENDS.name, replace(declared, forward=declared.joint_value)
-
-
-def forward(declared, op, xs, p, ctx):
-    """Select the conditional rule-language reading on the graph being evaluated, outside op memoisation."""
-    from .. import core, measurable, provenance
-    from ..rulelang import semantics
-    if declared.forward_homogeneity is None and len(xs) > 1 and p is None and hasattr(ctx, "graph"):
-        choice = _moment_reading(declared, op)
-        if choice:
-            premise_name, alternative = choice
-            bound = (op.output.producer is op and ctx.graph.tensors.get(op.output.name) is op.output
-                     and all(ctx.graph.tensors.get(x.name) is x for x in op.inputs))
-            facts = {}
-            if bound and core.available():
-                facts = provenance.once_in_scope("arithmetic moments", id(ctx.graph), ctx.graph,
-                                                 lambda: measurable.analyse(ctx.graph)).moments
-            if facts.get(op.output.name) != premise_name:
-                declared = alternative
-    return semantics.forward(declared, op, xs, p, ctx)
+    @staticmethod
+    def read(value):
+        from ..assumptions import INIT_SUM_SEPARATION, ORTHOGONAL_ADDENDS
+        joint = r.Under((INIT_SUM_SEPARATION,), Cat(*(v for _, v in value.args)))
+        return _moment_read(value, ORTHOGONAL_ADDENDS, joint)
 
 
 def instantiate(op, out, declared, *, requested=None):

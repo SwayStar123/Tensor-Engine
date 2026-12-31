@@ -34,7 +34,7 @@ def test_every_named_generator_is_run_or_generated_elsewhere():
     named |= {identity(name) for path in (regen.ROOT / "tests").glob("test_*.py")
               for line in path.read_text(encoding="utf-8").splitlines() if "stale" in line
               for name in re.findall(MESSAGE, line)}
-    assert {"tensor_engine.rulelang", "tools.order_one_cert.generate", "tests.gen_rulecheck_claims"} <= named
+    assert {"tensor_engine.rulelang", "tools.order_one_cert.generate", "tensor_engine.claims"} <= named
     assert named - {identity(name) for name, _ in regen_names()} == set()
 
 

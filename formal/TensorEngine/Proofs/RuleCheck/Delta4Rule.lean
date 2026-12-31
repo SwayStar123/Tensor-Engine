@@ -14,12 +14,12 @@ variable {A : Finset String} {r : String → ℝ}
 
 /-- `sum_gains` (claims.EQUICORRELATED_SUM): K = N^size unit terms with correlation c = 1/K_eff sum to
     E[(Σ)²] ≤ K' (K²/K_eff + K) (`hid`; K_eff = N^eff the model's effective count, `heff`); the pruned terms bound it. -/
-theorem sumGains_sound (hr : ∀ a, 0 ≤ r a) (size eff dil : Exp) (how : String)
-    (heff : effectiveCount size how dil = pure eff) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (sumGains size how dil).run s = .ok (ts, s')) (D L Ke : ℝ → ℝ)
+theorem sumGains_sound (hr : ∀ a, 0 ≤ r a) (size eff : Exp) (how : String)
+    (heff : effectiveCount size how = pure eff) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (sumGains size how).run s = .ok (ts, s')) (D L Ke : ℝ → ℝ)
     (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r size) (hKe : ∀ N : ℝ, 1 ≤ N → Ke N = N ^ val A r eff) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → D N ≤ K * (L N ^ 2 / Ke N + L N)) : UpperSum A r D ts := by
-  have heq : (sumGains size how dil).run s
+  have heq : (sumGains size how).run s
       = (prune <$> EQUICORRELATED_SUM.exponent [("size", size), ("effective", eff)]).run s := by
     simp [sumGains, heff]
   rw [heq] at h
