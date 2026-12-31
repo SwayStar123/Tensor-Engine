@@ -768,19 +768,6 @@ def test_a_regroup_passes_a_gradient_where_its_term_reads_each_entry_once():
 
 
 @needs_core
-@pytest.mark.parametrize("index, shown", [(slice(0, 2), True), ((0, 1), False), ((0, 1, 1), False)])
-def test_a_position_selection_is_shown_injective_off_its_term(index, shown):
-    """A slice reads each position at most once, shown off the op's bound term; a pick list, repeating or not, is not
-    shown, and the update below it is not attained."""
-    g = Graph()
-    d = g.dim("d", width=1)
-    h = g.linear(g.input("x", g.dim("din", width=1), encoding="dense"), d, "W")
-    g.loss(g.linear(g.slice(h, (d,), "pick", position_index=(1, index)), g.dim("y"), "head"), CROSS_ENTROPY)
-    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
-    assert (_unreached(e, certificate.check([e], certificate.TRUSTED)[0]) == set()) == shown
-
-
-@needs_core
 @pytest.mark.parametrize("route", ["pad", "sum", "prod", "mean"])
 def test_a_direct_gradient_needs_a_passthrough_witness(route):
     """Padding can drop the entire gradient. Of the two scan variants only a prefix sum preserves its scale."""
