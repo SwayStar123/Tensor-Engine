@@ -34,7 +34,8 @@ there too: its routers float to the same init, router rows only. That init is an
 differently along width, so Kimi K3's width transfer refuses it (`exponents.joint`,
 `test_conformance_coverage_replica`'s kimi_k3 cases): with the theory's unit constants (forward RMS σ√n, selected
 built change σ n / √k) the √k / n branch binds wherever k < n (by 5.7x at the reduced base, n = 64, k = 2), but the
-engine resolves no init envelope at a base build yet (open). V4.1's router init stays held at n^-1 and its
+engine resolves no init envelope at a base build yet (open). The same holds for every model whose router init floats
+there (`moe` under every optimizer, where Adam's and SGD's had been the transferable n^-1). V4.1's router init stays held at n^-1 and its
 values do not move, but its router mu is now composed from samples on budget (dual, Muon, headwise: no longer
 certified), and under Muon one router's built share passes the tractability bound and is read whole (more `*` rows).
 Where the router's share had inflated the stream gradient to a max(..., n^-1) (`moe` under Muon and HyperP,
