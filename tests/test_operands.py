@@ -59,3 +59,33 @@ def test_a_nonlinearity_above_a_sum_or_a_partial_sum_reads_more_than_its_cross_m
 def test_a_masked_max_meets_its_eligibility():
     out = t.Red(LABELS[:2], "max", LABELS[2:], Z, first=t.co("add", X, Y))
     assert meetings(t.Defn(out))[0] == ((0, 1), (0, 2), (1, 2))
+
+
+def test_a_linear_contraction_over_placed_entries_adds_them():
+    part, whole = t.Label("part", t.KEY), t.Label("whole", t.KEY)
+    x, y = (t.Input((t.B, t.P, part), i) for i in (0, 1))
+    cat = t.move((t.B, t.P, whole), t.Cat(whole, (part, part)), x, y)
+    read = t.ein((t.B, t.P), cat, t.Param((whole,)))
+    for out in (read, t.co("mul", read, t.Param(()))):
+        assert meetings(t.Defn(out)) == (((0, 1),), True)
+
+
+def _sum(s):
+    return t.red("sum", LABELS[2:], s)
+
+
+@pytest.mark.parametrize("out, pairs", [
+    (t.co("mul", X, _sum(t.co("add", Y, Z))), ((0, 1), (0, 2), (1, 2))),
+    (t.co("div", X, _sum(t.co("add", Y, Z))), ((0, 1), (0, 2), (1, 2))),
+    (t.co("mul", Y, _sum(t.co("add", Y, Z))), ((1, 2),)),
+    (t.co("mul", t.co("add", X, Y), _sum(t.co("mul", X, Y))), ((0, 1),)),
+    (t.co("mul", t.co("add", X, Y), t.red("mean", LABELS[2:], X)), ((0, 1),))])
+def test_a_statistic_of_anything_but_the_scaled_sum_is_a_product(out, pairs):
+    assert meetings(t.Defn(out)) == (pairs, False)
+
+
+@pytest.mark.parametrize("scaled", [t.co("neg", t.co("add", X, Y)), t.co("mul", t.co("add", X, Y), t.Param(()))])
+def test_a_statistic_of_the_sum_a_linear_map_carries_keeps_it_a_sum(scaled):
+    s = scaled.operands[0]
+    out = t.co("mul", scaled, t.co("rsqrt", _sum(t.co("sq", s))))
+    assert meetings(t.Defn(out)) == (((0, 1),), True)
