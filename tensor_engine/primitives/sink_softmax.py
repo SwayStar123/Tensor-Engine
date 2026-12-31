@@ -189,7 +189,7 @@ class SinkSoftmax(Primitive):
                                kwargs=(("base", base), ("seq", 8), ("batch", 2), ("seeds", 44)))
 
     surface = Surface("tensor_engine.primitives.sink_softmax.sink_softmax", tensors=("scores",), param=("sink", "sink"),
-                      pairs="scores", trailing=("pos", "pos"), keeps="scores")
+                      pairs="scores", mask="mask", trailing=("pos", "pos"), keeps="scores", spans=(-1,))
 
 
 SINK_ROWS = Stated(

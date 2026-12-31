@@ -30,6 +30,8 @@ class Surface:
     sizes: tuple[str, ...] = ()                     # ints read as the dim of their values over the builds
     counts: tuple[str, ...] = ()                    # ints kept where constant over the builds, else as `sizes`
     pairs: str | None = None                        # pairwise tensor whose pair counts are the builder's keys, queries
+    mask: str | None = None                         # argument naming the mask law of those pairs (None: "none")
+    spans: tuple[int, ...] = ()                     # output axes one use of the parameter spans beside its features
     keeps: str | None = None                        # tensor whose traced axes the output keeps (read in storage order)
 
     def resolve(self):
@@ -54,7 +56,7 @@ def trace(primitive, builder, node):
     """The frontend's `Value` of traced call ``node`` of ``primitive.surface``'s function."""
     from ..errors import FrontendError
     from ..frontend import Value
-    from ..primitives.base import MASKED, visible_counts
+    from ..primitives.base import MASKED, PairCounts, visible_counts
     surface = primitive.surface
     function = surface.resolve()
     signature = _signature(function)
@@ -86,11 +88,6 @@ def trace(primitive, builder, node):
         if found is None or found.role != "feat":
             raise FrontendError(f"{node.name}: {function.__name__}'s {name} must have a feature axis at {axis}")
         kwargs[into] = found.dim
-    if surface.pairs is not None:
-        source = arguments.arguments[surface.pairs]
-        shown = builder.traced_pair_counts(visible_counts(values[surface.pairs].tensor, MASKED),
-                                           builder.sizes(source, -2), builder.sizes(source, -1))
-        kwargs |= {"keys": shown.keys, "queries": shown.queries}
     for index, (name, parameter) in enumerate(parameters.items()):
         if name in surface.numeric:
             kwargs[name] = builder.numeric(node, name)
@@ -111,6 +108,14 @@ def trace(primitive, builder, node):
                 kwargs[name] = found[0]
             elif found[0] != parameter.default:
                 raise FrontendError(f"{node.name}: {function.__name__}'s {name} is held at {parameter.default!r}")
+    if surface.pairs is not None:
+        # the masked pairs' visible counts, else every query (the first key's column) and the mask law's longest row
+        source = arguments.arguments[surface.pairs]
+        query_sizes, key_sizes = builder.sizes(source, -2), builder.sizes(source, -1)
+        mask = "none" if surface.mask is None else kwargs[surface.mask]
+        shown = visible_counts(values[surface.pairs].tensor, MASKED) or PairCounts(
+            builder.visible_keys(node, mask, query_sizes, key_sizes), builder.factor(*query_sizes))
+        kwargs |= {"keys": shown.keys, "queries": shown.queries}
     kwargs.setdefault("name", node.name)
     op = getattr(builder.g, primitive.kind)(**kwargs).producer
     reads = _reads(primitive, op, node, values)
@@ -119,7 +124,8 @@ def trace(primitive, builder, node):
     axes = _axes(term_for(primitive, op), reads, node.name) if surface.keeps is None else _kept(
         primitive, op, node, values[surface.keeps])
     if op.param is not None:        # the traced use count replaces the builder's estimate from the graph
-        counts = builder.use_counts(node.name, tuple(k for k, a in enumerate(axes) if a.role == "feat"))
+        spans = {k % len(axes) for k in surface.spans}
+        counts = builder.use_counts(node.name, tuple(k for k, a in enumerate(axes) if a.role == "feat" or k in spans))
         op.attrs["uses"] = builder.factor(*counts)
         builder.g.base_uses[op.output.name] = counts[0]
     return Value(op.output, axes)
