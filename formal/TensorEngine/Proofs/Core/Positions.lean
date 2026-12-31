@@ -2,7 +2,7 @@
    the traced count of the dims it is applied along (`pprefix`) are fixed (`Exp.one`, a size bounded along the ray);
    and a count of positions its weight gradient sums, at least one and at most their product (a common part or rank cap
    only lowers it), is then bounded along the ray: exponent zero, the `1` the rules read. -/
-import Mathlib.Data.Real.Basic
+import Mathlib.Basic.Real.Basic
 import TensorEngine.Core.Trust
 
 namespace TensorEngine.Core.Trust
