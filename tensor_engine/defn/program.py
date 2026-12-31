@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from .. import core
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Dim, conv_extent, parameter_axes
@@ -18,6 +19,7 @@ from .correspondence import agrees, labelled, placed, reduction_axes
 from .reads import CONSTRUCTORS
 
 if TYPE_CHECKING:
+    from ..assumptions import Stated
     from .rules import Transfer
 
 
@@ -26,6 +28,14 @@ def require(ok, node, missing):
         fn = f"({node.fn})" if isinstance(node, term.Co) else ""
         labels = ", ".join(l.name for l in node.labels)
         raise DerivationError(f"{type(node).__name__}{fn}[{labels}]: need {missing}")
+
+
+def validate_source(root):
+    for leaf in term.walk(root, auxiliary=True):
+        require(type(leaf) in CONSTRUCTORS, leaf, "an execution law for this constructor")
+        require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
+        if isinstance(leaf, term.Param):
+            require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
 
 
 def dims(t):
@@ -46,27 +56,27 @@ class Reading:
     materialize: bool = False
     carriers: frozenset = frozenset()
     domain: Callable | None = None
+    premises: tuple[Stated, ...] = ()
+    sequences: tuple[str | None, ...] = ()  # the role each operand's full sequence axis takes in the emitted op
 
     @property
     def source(self):
         return self.node if self.original is None else self.original
 
     def bind(self, graph, inputs, name, factor=ONE, *, storage=frozenset(), draws=frozenset()):
-        for leaf in term.walk(self.source, auxiliary=True):
-            require(type(leaf) in CONSTRUCTORS, leaf, "an execution law for this constructor")
-            require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
-            if isinstance(leaf, term.Param):
-                require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
+        validate_source(self.source)
         if not storage:
             expanded, lifted = _carriers(self.source, self.carriers)
             if lifted:
                 from .rules import read
-                return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
+                rebound = read(expanded)
+                rebound = replace(rebound, premises=self.premises + rebound.premises)
+                return rebound.bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
         values = {}
         resources = set()
         number = 0
 
-        def apply(cell):
+        def apply(cell, role=None):
             nonlocal number
             if cell in values:
                 return values[cell]
@@ -78,11 +88,19 @@ class Reading:
                 require(0 <= t.index < len(inputs), t, f"input {t.index}")
                 x = inputs[t.index]
                 require(graph.tensors.get(x.name) is x and x.dims == dims(t), t, "matching graph input dimensions")
-                require(placed(x, t), t, "one label per recorded physical input axis")
-                values[cell] = x
-                return x
+                position = term.P if role is None else term.Label("position", role, count=graph.counts.seq)
+                require(placed(x, t, position), t, "one label per recorded physical input axis")
+                return x  # not cached: each edge binds its own role
             require(cell.build is not None, t, "a tensor carrier or a registered table contract")
-            xs = tuple(apply(a) for a in cell.operands)
+            # A coordinatewise map passes its consumer's role on to its operand's sequence axis.
+            carried = (role,) if role == term.KEY and [a.node.labels for a in cell.operands] == [t.labels] else ()
+            roles = cell.sequences or carried or (None,) * len(cell.operands)
+            xs = tuple(apply(a, r) for a, r in zip(cell.operands, roles, strict=True))
+            for x, r in zip(xs, roles):
+                # The emitted op counts the graph's full sequence on this axis, as its builder's default does.
+                require(r is None or core.available() and x.physical_layout == ("batch", graph.counts.seq, *x.dims)
+                        and (x.name, 1) not in graph.counts.position_extents, t,
+                        "a verified full sequence position for this contraction")
             if cell.resource is not None:
                 require(cell.resource not in resources, t, "a joint action law for a repeated parameter or draw")
                 resources.add(cell.resource)
@@ -137,6 +155,7 @@ class Reading:
             # A chart checks its original execution first. Also certify any folded arithmetic
             # before committing the expanded graph.
             _source_scales(self.source)
+            graph.stated.extend(p for p in self.premises if p not in graph.stated)
             return y
         except Exception:
             del graph.ops[before:]
@@ -399,6 +418,15 @@ def selected(t, parts):
         base = k.base_size if isinstance(k, term.ScaledCount) else k if isinstance(k, int) else None
         return g.route(s, v, sel.along.dim, k if isinstance(k, Dim) else sel.k, name, normalize=normalize,
                        top_base_size=base, eps=eps, scale=factor, base_scale=scale)
+    return build
+
+
+def prefix(t, axis):
+    def build(g, name, factor, x):
+        layout = x.physical_layout
+        require(layout is not None and len(layout) == len(t.labels), t, "a verified physical layout")
+        local = replace(t, args=(term.Input(t.labels, 0),))
+        return g.scan(x, name, "sum", axis, program=local)
     return build
 
 

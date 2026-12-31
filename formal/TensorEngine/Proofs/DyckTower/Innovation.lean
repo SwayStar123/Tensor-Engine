@@ -1,6 +1,5 @@
 import Mathlib.Algebra.Order.Star.Real
 import TensorEngine.Proofs.BorelFeedback.Envelope
-import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Limits.EmpiricalMean
 import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Programs.GSMeas

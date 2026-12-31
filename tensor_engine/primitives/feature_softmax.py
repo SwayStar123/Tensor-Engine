@@ -22,7 +22,7 @@ from functools import cache, lru_cache, partial
 
 import numpy as np
 
-from .. import provenance, rulelang
+from .. import rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..defn import term
@@ -154,17 +154,11 @@ class FeatureSoftmax(Primitive):
         backward=(claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=OVER),))
     claims = rule_set.claims()
 
-    def carried(self, op):
-        return ()                           # weights over the entries, not the logits' coordinates
-
     def dependence(self, op):
         # `predict` reads the N logits along ``over`` as i.i.d. (`mean_sum_p2`, `correlation_map`)
         if "groups" in op.attrs:
             return Dependence()
         return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     def lipschitz(self, op, xs, weight, ctx):
         if "groups" in op.attrs:

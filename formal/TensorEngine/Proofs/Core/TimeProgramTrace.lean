@@ -29,7 +29,7 @@ def damping (i : Input) (r : Reading) : Result :=
   if i.dominant == some true then .ok []
   else if i.missingResponse || (i.unit.isNone && i.epsReadsUnit) then .error .unit
   else if i.damping.any (·.1 != 0) && i.separateDamping then .error .separateDamping
-  else (candidates i r).bind least
+  else (candidates i r).bind (least i.exposure)
 
 def charges (i : Input) (r : Reading) (x : Exp) (o : Output) : List Premise :=
   let eps := damping i r
@@ -79,8 +79,9 @@ structure Offer (i : Input) (r : Reading) (o : Output) (x : Exp) : Prop where
   mode : regime i r.b ≠ .off
   complete : i.declared → i.meanResponse.isSome ∧ r.cov.isSome
   duration : regime i r.b ≠ .weak → i.duration = none
-  relative : i.relative → i.delta.le []
-  clip : ∀ l, o.lr = .ok l → i.boundedClip = some false → ∃ u, o.update = .ok u ∧ (u - l).le []
+  relative : i.relative → ownLe i.exposure i.delta [] = true
+  clip : ∀ l, o.lr = .ok l → i.boundedClip = some false →
+    ∃ u, o.update = .ok u ∧ ownLe i.exposure (u - l) [] = true
   fields : Quoted i r x o
 
 def SourceOK (i : Input) (s : Source) := s = .derived →
@@ -127,8 +128,9 @@ private theorem clip_guard {d : Prop} [Decidable d] {u : Result} {l : Exp} {src 
   · cases u <;> exact halt (by trivial) hs hp
   · exact h (by assumption)
 
-private theorem clip_ok {u : Result} {l : Exp} (h : ¬clipBinds i.boundedClip (u.toOption.map (· - l))) :
-    i.boundedClip = some false → ∃ y, u = .ok y ∧ (y - l).le [] := by
+private theorem clip_ok {u : Result} {l : Exp}
+    (h : ¬clipBinds (ownLe i.exposure · []) i.boundedClip (u.toOption.map (· - l))) :
+    i.boundedClip = some false → ∃ y, u = .ok y ∧ ownLe i.exposure (y - l) [] = true := by
   intro hb
   cases u <;> simp_all [clipBinds, Except.toOption]
 
@@ -178,7 +180,7 @@ private theorem finish_spec (hr : ReadingSpec i r) {src : Source} {ps : List Pre
       split
       · exact halt (e := .relative) True.intro hs hp
       rename_i hrel
-      have rel : i.relative → i.delta.le [] := by simpa using hrel
+      have rel : i.relative → ownLe i.exposure i.delta [] = true := by simpa using hrel
       generalize hl : (if i.missingResponse then Except.error Reason.unit
         else if (regime i r.b == .weak && i.duration.isNone) = true then
           Except.error (Reason.unasserted (x + r.transmitted - i.delta)) else
@@ -352,5 +354,18 @@ theorem schedule_trace (i : Input) : Trace i (schedule i) := (schedule_spec i).2
 
 /-- Discharge conditions apply even to a partial or refused schedule. -/
 theorem schedule_certified (i : Input) : Authorized i (schedule i) := (schedule_spec i).1
+
+/-- `time.clip` answering false is sound: the step is not gradient-sized with an unbounded cap, or its RMS's ratio `r`
+    to the base's does not grow at sizes at least the base's (`w` the log size ratios). -/
+theorem clip_sound {bounded : Option Bool} {rms : Option Exp} (h : clipBinds (·.le []) bounded rms = false) :
+    bounded ≠ some false ∨
+      ∃ r, rms = some r ∧ ∀ (A : Finset String) (w : String → ℝ), (∀ a, 0 ≤ w a) → val A w r ≤ 0 := by
+  by_cases hb : bounded = some false
+  · right
+    simp only [clipBinds, hb, beq_self_eq_true, Bool.true_and, Bool.not_eq_false', Option.any_eq_true] at h
+    obtain ⟨r, rfl, hr⟩ := h
+    refine ⟨r, rfl, fun A w hw => ?_⟩
+    simpa [val, Exp.get] using val_mono A w hw ((le_true_iff r []).1 hr)
+  · exact Or.inl hb
 
 end TensorEngine.Core.Time.Program

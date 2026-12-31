@@ -57,26 +57,26 @@ theorem CQ_ev {e : ℕ} (he : e < net.K T) : net.CQ T (net.Ostar T) fun _ z => z
 /-- **The executed moments converge in probability** to the limit moments, for every instruction and every step
     t ≤ T. -/
 theorem mom_limit {t : ℕ} (ht : t ≤ T) (a : Tag) :
-    ToConst (M := net.nMat T) (fun _ Ws => net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a)
+    CvP (matsLaw (net.nMat T)) (fun _ Ws => net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a)
       (net.momR (net.mStar T (net.Ostar T)) t a) := by
   have hexec : ∀ n (hn : 0 < n) (Ws : Idx (net.nMat T) n → ℝ),
       net.momW (net.exRun T Ws t).W (net.exRun T Ws t).w a = net.momR (net.aZ T Ws ⟨0, hn⟩) t a :=
     fun n hn Ws => (exec_eq hwf ht Ws ⟨0, hn⟩).2.1 a
   rcases hi : net.ins a with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
-  · refine toConst_congr (X' := fun _ _ => 0) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
+  · refine CvP.congr_pos (X' := fun _ _ => 0) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
     · simp only [momR, hi]
-    · simpa [momR, hi] using toConst_const (M := net.nMat T) 0
-  · refine toConst_congr (X' := fun _ _ => 0) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
+    · simpa [momR, hi] using CvP.const (μ := matsLaw (net.nMat T)) 0
+  · refine CvP.congr_pos (X' := fun _ _ => 0) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
     · simp only [momR, hi]
-    · simpa [momR, hi] using toConst_const (M := net.nMat T) 0
-  · refine toConst_congr (X' := fun _ _ => 0) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
+    · simpa [momR, hi] using CvP.const (μ := matsLaw (net.nMat T)) 0
+  · refine CvP.congr_pos (X' := fun _ _ => 0) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
     · simp only [momR, hi]
-    · simpa [momR, hi] using toConst_const (M := net.nMat T) 0
-  · refine toConst_congr (X' := net.mE T (net.slot a t)) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
+    · simpa [momR, hi] using CvP.const (μ := matsLaw (net.nMat T)) 0
+  · refine CvP.congr_pos (X' := net.mE T (net.slot a t)) (fun n hn Ws => (hexec n hn Ws).trans ?_) ?_
     · simp only [momR, hi]
       exact aZ_mom T Ws hwf hi _
     · simp only [momR, hi]
-      exact of_scaleLr_one (P := fun N => ToConst (N.mE T (net.slot a t)) (N.mStar T (N.Ostar T) (net.slot a t)))
+      exact of_scaleLr_one (P := fun N => CvP (matsLaw _) (N.mE T (net.slot a t)) (N.mStar T (N.Ostar T) (net.slot a t)))
         (mE_seq (Λ := 1) hreg hwf (noAtom_scaleLr_one hno) tendsto_const_nhds (fun _ => abs_one_le) abs_one_le
             (slot_lt_K ht a))
 
@@ -85,46 +85,46 @@ theorem mom_limit {t : ℕ} (ht : t ≤ T) (a : Tag) :
 theorem avg_limit_sites {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (sel d).1.RegPW net.Bdd ∧ (sel d).2 ≤ T)
     (hsite : ∀ d, (sel d).1.Sites (net.SiteNA T (net.Ostar T) (sel d).2))
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := net.nMat T)
+    CvP (matsLaw (net.nMat T))
       (fun n Ws => (∑ i, f fun d =>
         net.reW (net.exRun T Ws (sel d).2).W (net.exRun T Ws (sel d).2).w (sel d).1 i) / n)
       (∫ ξ, f (fun d => net.reR (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ) (sel d).2 (sel d).1)
         ∂(stdPi (net.K T))) := by
-  have h := of_scaleLr_one (P := fun N => ToConst (M := N.nMat T)
+  have h := of_scaleLr_one (P := fun N => CvP (matsLaw (N.nMat T))
       (fun n Ws => (∑ i, f fun d => N.reR (N.aA T Ws i) (N.aZ T Ws i) (sel d).2 (sel d).1) / n)
       (∫ ξ, f (fun d => N.reR (N.uStar T (N.Ostar T) ξ) (N.zStar T (N.Ostar T) ξ) (sel d).2 (sel d).1)
         ∂(stdPi (N.K T))))
     (avg_seq (Λ := 1) hreg hwf (noAtom_scaleLr_one hno) tendsto_const_nhds (fun _ => abs_one_le) abs_one_le sel hsel
       ((congrArg (fun N : Net Tag Mat Vec => ∀ d, (sel d).1.Sites (N.SiteNA T (N.Ostar T) (sel d).2))
         scaleLr_one).mpr hsite) hf)
-  refine toConst_congr (fun n _ Ws => ?_) h
+  refine CvP.congr_pos (fun n _ Ws => ?_) h
   simp only [reW_exRun hwf (hsel _).2]
 
 /-- `avg_limit_sites` for step-free kernels. -/
 theorem avg_limit {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (sel d).1.Reg net.Bdd ∧ (sel d).2 ≤ T)
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := net.nMat T)
+    CvP (matsLaw (net.nMat T))
       (fun n Ws => (∑ i, f fun d =>
         net.reW (net.exRun T Ws (sel d).2).W (net.exRun T Ws (sel d).2).w (sel d).1 i) / n)
       (∫ ξ, f (fun d => net.reR (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ) (sel d).2 (sel d).1)
         ∂(stdPi (net.K T))) :=
   avg_limit_sites hreg hwf hno sel (fun d => ⟨(hsel d).1.pw, (hsel d).2⟩) (fun d => RE.RegWith.sites
-      (fun p _ _ hp => NonSmooth.PExpr.noKinkAtom_of_stepFree _ _ p hp) _ (hsel d).1) hf
+      (fun p _ hp => NonSmooth.PExpr.noKinkAtom_of_stepFree _ _ p hp.2) _ (hsel d).1) hf
 
 /-- **The own-update limit.** For a forward use e of matrix k (by instruction a), the mean square of the executed own
     update ΔW row_(t+1)(e)/√n of Adam step t + 1 converges in probability to `ownStar` (`own_seq` at η ≡ 1). -/
 theorem own_limit {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec} (ha : net.ins a = .fwd k e) :
-    ToConst (M := net.nMat T)
+    CvP (matsLaw (net.nMat T))
       (fun n Ws => (∑ i, (Ops.linear (1 / Real.sqrt n)
         (fun i j => (net.exRun T Ws (t + 1)).W k i j - (net.exRun T Ws t).W k i j)
         (net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w e) i) ^ 2) / n) (net.ownStar T k e t) := by
-  have h := of_scaleLr_one (P := fun N => ToConst (M := N.nMat T)
+  have h := of_scaleLr_one (P := fun N => CvP (matsLaw (N.nMat T))
       (fun n Ws => (∑ i, (net.mlr k * ((∑ j, N.oQL k t (N.oRow k false e (t + 1) (N.aA T Ws i) (N.aZ T Ws i))
         (N.oRow k false e (t + 1) (N.aA T Ws j) (N.aZ T Ws j))) / n)) ^ 2) / n)
       (∫ ξ, (net.mlr k * N.ownLim T k e t
         (N.oRow k false e (t + 1) (N.uStar T (N.Ostar T) ξ) (N.zStar T (N.Ostar T) ξ))) ^ 2 ∂(stdPi (N.K T))))
     (own_seq (Λ := 1) hreg hwf (noAtom_scaleLr_one hno) tendsto_const_nhds (fun _ => abs_one_le) abs_one_le ht ha)
-  refine toConst_congr (fun n hn Ws => ?_) h
+  refine CvP.congr_pos (fun n hn Ws => ?_) h
   refine congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => ?_)
   rw [own_eq hwf ht k e i]
   ring
@@ -132,26 +132,26 @@ theorem own_limit {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag V
 /-- The average of a degree-1 pseudo-Lipschitz function of a vector own update converges (`vdir_seq` at η ≡ 1). -/
 lemma vown_avg {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec}
     (hrs : ∀ d, (rs d).Reg net.Bdd) {f : (Fin 1 → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
-    ToConst (M := net.nMat T)
+    CvP (matsLaw (net.nMat T))
       (fun n Ws => (∑ i, f fun _ => ∑ d, ((net.exRun T Ws (t + 1)).w (vs d) i - (net.exRun T Ws t).w (vs d) i) *
         net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i) / n)
       (∫ ξ, f (fun _ => net.vownQ vs rs t (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ))
         ∂(stdPi (net.K T))) := by
-  have h := of_scaleLr_one (P := fun N => ToConst (M := N.nMat T)
+  have h := of_scaleLr_one (P := fun N => CvP (matsLaw (N.nMat T))
       (fun n Ws => (∑ i, f fun _ => N.vownQ vs rs t (N.aA T Ws i) (N.aZ T Ws i)) / n)
       (∫ ξ, f (fun _ => N.vownQ vs rs t (N.uStar T (N.Ostar T) ξ) (N.zStar T (N.Ostar T) ξ)) ∂(stdPi (N.K T))))
     (by
       simp only [vownQ_scaleLr, one_mul]
       exact vdir_seq (Λ := 1) hreg hwf (noAtom_scaleLr_one hno) tendsto_const_nhds (fun _ => abs_one_le) abs_one_le ht
           vs hrs hf)
-  refine toConst_congr (fun n _ Ws => ?_) h
+  refine CvP.congr_pos (fun n _ Ws => ?_) h
   simp only [vown_eq hwf ht vs rs Ws]
 
 /-- **The vector own-update limit (mean square).** The mean square over i of Σ_d Δw_(v_d) row_(t+1)(r_d), the change
     of Adam step t + 1 of the vector parameters v_d times regular rows at the step's input, converges to `vownStar`. -/
 theorem vown_limit {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec}
     (hrs : ∀ d, (rs d).Reg net.Bdd) :
-    ToConst (M := net.nMat T)
+    CvP (matsLaw (net.nMat T))
       (fun n Ws => (∑ i, (∑ d, ((net.exRun T Ws (t + 1)).w (vs d) i - (net.exRun T Ws t).w (vs d) i) *
         net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i) ^ 2) / n)
       (net.vownStar T vs rs t) :=
@@ -161,7 +161,7 @@ theorem vown_limit {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {
     (the readout's own update, an average over its input). -/
 theorem vown_mean_limit {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec}
     (hrs : ∀ d, (rs d).Reg net.Bdd) :
-    ToConst (M := net.nMat T)
+    CvP (matsLaw (net.nMat T))
       (fun n Ws => (∑ i, ∑ d, ((net.exRun T Ws (t + 1)).w (vs d) i - (net.exRun T Ws t).w (vs d) i) *
         net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i) / n)
       (net.vownMean T vs rs t) :=

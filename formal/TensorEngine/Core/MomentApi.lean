@@ -29,13 +29,17 @@ def term : Nat → Parser Term
     | "pow" => .pow <$> term fuel <*> nat
     | t => throw s!"expected a term, got '{t}'"
 
+/-- The answer for a term. -/
+def reply (t : Term) : String :=
+  let m := moments t
+  " ".intercalate ((if t.norm.mid then "1" else "0") :: toString m.length ::
+    m.flatMap fun q => [toString q.num, toString q.den])
+
 def run : Parser String := do
   let op ← token
   if op != "moment" then throw s!"unknown op '{op}'"
   let t ← term (← get).length.succ
   if !(← get).isEmpty then throw "trailing input"
-  let m := moments t
-  pure (" ".intercalate ((if t.norm.mid then "1" else "0") :: toString m.length ::
-    m.flatMap fun q => [toString q.num, toString q.den]))
+  pure (reply t)
 
 end TensorEngine.Core.MomentApi

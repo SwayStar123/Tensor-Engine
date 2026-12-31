@@ -23,7 +23,7 @@ from ..defn import term
 from ..defn.key_sum import score_stated
 from ..defn.laws import row_note
 from .base import (MAPS, ZERO, Dependence, Primitive, Sums,
-                   UnsupportedFirstStepError, count_attrs, first_step_keys, rescaled, weights_logits)
+                   UnsupportedFirstStepError, count_attrs, first_step_keys, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, row_law, visible_rows)
 
 
@@ -116,12 +116,6 @@ class Attend(Primitive):
     # the averaging's claims (`averaging`)
     claims = rule_set.claims() + (ATTENTION_VALUE_WEIGHT_GRADIENT.name.upper(), ATTENTION_AVERAGE_ENERGY.name.upper())
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear
-
-    def carried(self, op):
-        return op.inputs[1:]                # mixes the values' coordinates over positions
-
     def dependence(self, op):
         # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values (and, over a fixed count, the input they
         # share), averaged over the keys. Weights and values of one input meet across the keys through its Gram:
@@ -130,9 +124,6 @@ class Attend(Primitive):
         keys = op.attrs["keys"]
         return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),),
                           logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True, means=(1,))
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], xs[1])
 
     def lipschitz(self, op, xs, weight, ctx):
         # per query and head h, ||sum_k p_kh u_kh|| <= ||p_.h||_1 max_k ||u_kh|| (u: a value or its change), and

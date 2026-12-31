@@ -500,7 +500,7 @@ include hdf hCa ha hact0 hCd hd in
 /-- **One SGD step of the top-k MoE layer, block-local level: the step-1 output converges** (every hypothesis of the
     piecewise statistics theorem discharged). -/
 theorem moe_train_f1_limit :
-    BCvP (mtSpec ds df N hds) (fun m W => (∑ j, f1v (ds := ds) df N kk η ys act act'
+    CvP (denseLaw (mtSpec ds df N hds)) (fun m W => (∑ j, f1v (ds := ds) df N kk η ys act act'
         (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m (bvars (mtSpec ds df N hds) m W 4))
           (bvars (mtSpec ds df N hds) m W 4 j))) / m)
       (∫ ξ, f1v (ds := ds) df N kk η ys act act' (joint (mtMomLim (hds := hds) (df := df) (N := N) (kk := kk)
@@ -512,7 +512,7 @@ include hdf hCa ha hact0 in
 /-- **The step-1 selection frequency converges**: the fraction of groups in which expert e0 is among the top k of the
     TRAINED logits r1. -/
 theorem moe_train_sel_limit (e0 : Fin N) :
-    BCvP (mtSpec ds df N hds) (fun m W => (∑ j, selInd kk (r1v df N kk η ys act
+    CvP (denseLaw (mtSpec ds df N hds)) (fun m W => (∑ j, selInd kk (r1v df N kk η ys act
         (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m (bvars (mtSpec ds df N hds) m W 4))
           (bvars (mtSpec ds df N hds) m W 4 j))) e0) / m)
       (∫ ξ, selInd kk (r1v df N kk η ys act (joint (mtMomLim (hds := hds) (df := df) (N := N) (kk := kk)

@@ -111,7 +111,7 @@ theorem preEps0_out_limit (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| �
         (rState act dact dl (NormNet.sD δ) 0 c ηu ηW ηv γ s0 σv L T Ws t).1
         (rState act dact dl (NormNet.sD δ) 0 c ηu ηW ηv γ s0 σv L T Ws t).2.2)
       (momSD act dact dl c ηu ηW ηv γ s0 σv δ L T (iO L T t)) := by
-  refine NormNet.cvp_of_good (good_tendsto c ηu ηW ηv γ s0 σv L T ha hd hB hl hδ hpos)
+  refine Rate.CvI.congr_off Rate.rateClosed_probRate (good_tendsto c ηu ηW ηv γ s0 σv L T ha hd hB hl hδ hpos)
     (Y := fun n Ws => rMo act dact dl (NormNet.sD δ) c ηu ηW ηv γ s0 σv L T Ws (iO L T t)) ?_
     (moment_cvp c ηu ηW ηv γ s0 σv L T ha hd hB hl hδ (iO_lt_tK ht).le)
   intro n Ws hW
@@ -127,7 +127,7 @@ theorem preEps0_ms_limit (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| �
         (rState act dact dl (NormNet.sD δ) 0 c ηu ηW ηv γ s0 σv L T Ws t).2.1
         (rState act dact dl (NormNet.sD δ) 0 c ηu ηW ηv γ s0 σv L T Ws t).1 l))
       (momSD act dact dl c ηu ηW ηv γ s0 σv δ L T (iM L T l t)) := by
-  refine NormNet.cvp_of_good (good_tendsto c ηu ηW ηv γ s0 σv L T ha hd hB hl hδ hpos)
+  refine Rate.CvI.congr_off Rate.rateClosed_probRate (good_tendsto c ηu ηW ηv γ s0 σv L T ha hd hB hl hδ hpos)
     (Y := fun n Ws => rMo act dact dl (NormNet.sD δ) c ηu ηW ηv γ s0 σv L T Ws (iM L T l t)) ?_
     (moment_cvp c ηu ηW ηv γ s0 σv L T ha hd hB hl hδ (iM_lt_tK hlL ht).le)
   intro n Ws hW

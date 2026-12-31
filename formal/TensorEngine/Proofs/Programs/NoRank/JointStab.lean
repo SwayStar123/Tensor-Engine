@@ -50,7 +50,7 @@ lemma weakTailUI_append {q : ℕ} (hG : StableDeg.WeakTailUI q G)
   have hδ' := ENNReal.half_pos hδ.ne'
   obtain ⟨R, hR⟩ := hG η hη _ hδ'
   have hc := GenX.cvp_comp_vec hm (c := fun v => ‖v‖ ^ q) (by fun_prop)
-  obtain ⟨B, hB⟩ := Stab.bddInProb_of_tendsto _ hc _ hδ'
+  obtain ⟨B, hB⟩ := Programs.Tight.of_tendsto _ hc _ hδ'
   refine ⟨max B R, ?_⟩
   filter_upwards [hB, hR] with n hn hr
   refine (measure_mono (t := {W | B < ‖m n W‖ ^ q} ∪ {W | η ≤ tailPow q R (G n W)}) ?_).trans
@@ -109,7 +109,8 @@ theorem cvp_avg_jointPL {h : (Fin a → ℝ) → (Fin k → ℝ) → ℝ} {L : �
     (hG : StableDeg.WeakTailUI (2 * p + 2) G) (hG' : StableDeg.WeakTailUI (2 * p + 2) G') :
     CvP (fun n => matsLaw M n)
       (fun n Ws => (∑ i, h (m n Ws) (G' n Ws i)) / n - (∑ i, h m0 (G n Ws i)) / n) 0 := by
-  refine InProb.toZero_of_sq_le (InProb.msToZero_iff.mp (msToZero_jointPL hh hd hm hG hG')) fun n W => ?_
+  refine Rate.CvI.zero_of_sq_le Rate.rateClosed_probRate (InProb.msToZero_iff.mp (msToZero_jointPL hh hd hm hG hG'))
+    fun n W => ?_
   simp only [sub_zero, ← sub_div, ← sum_sub_distrib]
   exact InProb.avg_sq_le _
 

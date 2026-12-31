@@ -58,22 +58,6 @@ lemma admissible_prod_ignore {a q : ℕ} {S : Set ℕ}
     (h : Admissible S q f c z) :
     Admissible S q (fun (x : (Fin a → ℝ) × (Fin 0 → ℝ)) => f x.1) (c, 0) z := admissible_prod_ignore_dims h
 
-lemma cvI_of_product_marginals {F : ∀ n, (Idx M n → ℝ) → ℝ} {c : ℝ} (hm : ∀ n, Measurable (F n))
-      (h' : CvI ProbRate (fun _ => productLaw M) (fun n ω => F n (ω n)) c) :
-      CvI ProbRate (matsLaw M) F c := by
-    let Q := productCoupling M
-    intro ε hε
-    have heq (n : ℕ) : productLaw M {ω | ε ≤ |F n (Q.weights n ω) - c|} =
-        matsLaw M n {W | ε ≤ |F n W - c|} :=
-      have hmε := measurableSet_le measurable_const ((hm n).sub_const c).abs
-      calc
-        _ = ((productLaw M).map (Q.weights n)) {W | ε ≤ |F n W - c|} :=
-          (Measure.map_apply (Q.measurable n) hmε).symm
-        _ = _ := by rw [Q.marginal n]
-    have hh := h' ε hε
-    change ProbRate (fun n => productLaw M {ω | ε ≤ |F n (Q.weights n ω) - c|}) at hh
-    simpa only [heq] using hh
-
 /-- Remove the coupling from a statement about the marginal at each width. -/
 lemma mixedStage_of_noExternal (hA : ClassALoc p) {a : ℕ} {S : Set ℕ} (ha : a ≤ p.K)
     (h : DrivenStage p.noExternal (productCoupling M) (zeroExternal M) S a) :
@@ -102,8 +86,8 @@ lemma mixedStage_of_noExternal (hA : ClassALoc p) {a : ℕ} {S : Set ℕ} (ha : 
     measurable_gvarsX p.mat p.tr (meas_xM_of_meas p.σ hφf hψ) a
   refine ⟨?_, ?_, ?_⟩
   · intro b hb
-    exact cvI_of_product_marginals (fun n => (measurable_momF_of_meas hψ b).comp (hG n)) (h.1 b hb)
-  · refine cvI_of_product_marginals (fun n => (Finset.measurable_sum _ fun i _ => ?_).div_const _) h.2.1
+    exact (productCoupling M).cvI (fun n => (measurable_momF_of_meas hψ b).comp (hG n)) (h.1 b hb)
+  · refine (productCoupling M).cvI (fun n => (Finset.measurable_sum _ fun i _ => ?_).div_const _) h.2.1
     exact ((((measurable_pi_apply i).comp (hG n)).sub
       ((measurable_pi_apply i).comp (hF n))).norm).pow_const 2
   · intro j hj r ε hε

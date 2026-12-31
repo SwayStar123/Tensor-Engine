@@ -236,7 +236,7 @@ class Table:
 @dataclass(frozen=True, eq=False)
 class Const(Term):
     value: object = None        # fixed or ctx -> its value
-    like: Input | None = None   # shape only
+    like: Term | None = None    # shape only
     scale: Mono | None = None   # a ctx -> value's growth exponent (None: not stated)
     table: Table | None = None
 

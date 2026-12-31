@@ -104,17 +104,16 @@ def zeroWitness : Node WΩ :=
   { op := ⟨{ kind := "zero" }, [0], none, {}⟩, exec := fun _ _ _ _ => 0, κ := Pre.zeroκ, law := Pre.zeroLaw }
 
 /-- **`Pre.zeroTensor` is satisfiable** on `⌈N⌉` iid N(0, N²) entries (width¹): the run certifies the zero
-    output at the rule's exponent (the input's) with upper constant 0, no lower one. -/
+    output at the rule's exponent (the input's, capped at one) with upper constant 0, no lower one. -/
 theorem zero_pre_witness (asm : String → Prop) :
     Pre.zeroTensor wA (fun _ => 1) asm witnessSrc zeroWitness gaussianEntries ⟨[wdim], [gaussRow 0 fun N => N]⟩
         wdim ∧
       ConcF wA (fun _ => 1) asm witnessSrc gaussianEntries wdim (gaussRow 0 fun N => N)
           (gaussRowCert (Mlp2.width 1)) ∧
-      ∃ c, zeroWitness.certify [gaussRowCert (Mlp2.width 1)] = some c ∧ c.exp = Mlp2.width 1 ∧ c.hi = 0 ∧
+      ∃ c, zeroWitness.certify [gaussRowCert (Mlp2.width 1)] = some c ∧ c.exp = one ∧ c.hi = 0 ∧
         c.lo = none := by
   refine ⟨⟨_, _, rfl, rfl, rfl, rfl, rfl⟩, gaussWidth_conc asm fun _ hN => wdim_pos hN, ?_⟩
-  have hrule : zeroWitness.rule.rule [(gaussRowCert (Mlp2.width 1)).exp] =
-      some (Mlp2.width 1) := by decide +kernel
+  have hrule : zeroWitness.rule.rule [(gaussRowCert (Mlp2.width 1)).exp] = some one := by decide +kernel
   have hf : zeroWitness.fresh [gaussRowCert (Mlp2.width 1)] = true := rfl
   refine ⟨_, by rw [Node.certify]; simp only [hf, ↓reduceIte, List.map_cons, List.map_nil]; rw [hrule]; rfl, rfl,
       ?_⟩

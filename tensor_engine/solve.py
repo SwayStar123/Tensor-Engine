@@ -80,6 +80,7 @@ from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_ba
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
 from .defn.contractions import contracts_joined_axis
+from .defn.reads import rests_on_terms
 from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, gain_paths, refresh_use_attrs, term_for
 from .primitives.route import (coherence_bands, coherence_crossovers, refresh_routed_support, selection_crossovers,
                                support_stated)
@@ -98,9 +99,9 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           PROPAGATION_START,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
-                          SMOOTH_ZDOT_INPUT, TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT,
+                          SMOOTH_ZDOT_INPUT, TERM_READ_FIELDS, TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT,
                           UNREACHED_PARAMETER, USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION,
-                          ZDOT_OWN_TERM, ZERO_PRODUCTS, Beta,
+                          ZDOT_OWN_TERM, ZERO_GRADIENT_FULL_STEP, ZERO_PRODUCTS, ZERO_SLICES_TRACKED, Beta,
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
@@ -486,7 +487,7 @@ class Derivation(DesiderataReport):
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]] = field(default_factory=dict)
     # coupled rules, by variable: either certified on the cone or certificate-checked on sampled rays
     coupled: dict[str, Verdict] = field(default_factory=dict)
-    floated_inits: tuple[str, ...] = ()   # the crossed fans whose init a joint-ray solve floated (`_crossed_fans`)
+    floated_inits: tuple[str, ...] = ()   # the inits a joint-ray solve floats (`_couplings`), its held ones included
     held_inits: tuple[str, ...] = ()      # the other solved inits, held at their per-axis products on joint rays
     # (quantity, output) -> the regimes its forward or change rule logged (`claims.core.regimes_read`, gated by count)
     row_regimes: dict[tuple[str, str], tuple] = field(default_factory=dict, repr=False, compare=False)
@@ -4521,10 +4522,25 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + below))
 
 
+def _check_init(graph: Graph, init: dict | None) -> None:
+    """Refuses a given init the solver cannot pin exactly: neither a `Mono` nor "zero", or along an axis the graph does
+    not scale along (before `unstepped_graph` drops the cut parameters' entries)."""
+    init = init or {}
+    malformed = sorted(name for name, m in init.items() if not is_mono(m) and not (isinstance(m, str) and m == "zero"))
+    if malformed:
+        raise DerivationError(f"init given for {malformed} is neither a Mono nor \"zero\" (a piecewise Envelope "
+                              "included: one effective init per parameter)")
+    foreign = {name: sorted(m.axes - graph.scaling_axes) for name, m in init.items()
+               if is_mono(m) and m.axes - graph.scaling_axes}
+    if foreign:
+        raise DerivationError(f"init given along axes the graph does not scale along: {foreign}")
+
+
 def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
     if refused := _excluded_derivation(graph, assumptions):
         return refused
+    _check_init(graph, init)
     stepped = unstepped_graph(graph, init)              # `_for`'s entries name only what the derivation steps
     d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
     if d.outside_domain is not None:
@@ -4603,6 +4619,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     by_param = {name: optimizer.assumptions_for(p, geometry[name])
                 + ((EXACT_CANCELLATION,) if name in cancels and not optimizer.gradient_linear(p, geometry[name]) else ())
                 + ((ZERO_PRODUCTS,) if updates[name] is not None and updates[name] > 1 else ())
+                + ((ZERO_GRADIENT_FULL_STEP,) if optimizer.steps_at_zero_gradient(p, geometry[name]) else ())
                 for name, p in graph.params.items() if p.trainable}
     for name, assumptions in _primitive_param_stated(graph).items():
         if name in by_param:
@@ -5320,6 +5337,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     from .provenance import memoized     # cycle: provenance imports solve
     if refused := _excluded_derivation(graph, assumptions):
         return refused
+    _check_init(graph, init)
     stepped = unstepped_graph(graph, init)
     # one memo for the solve and the steps after it, at its own zero set (not an enclosing derive's: a pretraining
     # solve's)
@@ -6295,9 +6313,9 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
 
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
-    """`_fill_derived` in one provenance scope (outside a derive: the graph's declared zero set), so its reads share one
-    `init_provenance` per graph."""
-    with _scoped({}):
+    """Share structural terms and provenance across all assumption reads, even outside a derive
+    (the graph's declared zero set)."""
+    with _scoped({}), structural.scope():
         return _fill_derived(graph, assumptions)
 
 
@@ -7206,8 +7224,9 @@ def _admitted_faces(limits: tuple[RayLimit, ...], axes: list[str]) -> list[list[
 def _couplings(graph, rows, stability, mandatory, variables, order, axes, values, pins, evaluate_at,
                desiderata=None, violated=None, unmet=None, conflicts=None, describe=None, held=False, bound=None,
                *, limits=()):
-    """Return coupled envelopes, their certification notes, product rules left unchecked and the crossed fans whose
-    init a joint-ray solve floated (none if ``held``: every init is held at its per-axis product).
+    """Return coupled envelopes, their certification notes, product rules left unchecked and the inits a joint-ray solve
+    floats (none if ``held``: every init is held at its per-axis product; an uncertified component holds its own, the
+    owners of its `Checked.HELD` verdict).
 
     Fixed-support component atlases are exact; all fallback and cross-component compositions are labelled with the
     sampling boundary that was checked before they are returned. Face atlases of an excluded component are returned
@@ -7354,8 +7373,8 @@ def _couplings(graph, rows, stability, mandatory, variables, order, axes, values
                 del failed[key]
             held_axes.update(comp)
             discarded.append((frozenset(comp), hold))
-            crossing = tuple(name for name, gaps in _crossed_fans(graph).items() if _crosses(gaps, comp))
-            unchecked.append(Verdict(Checked.HELD, crossing, f"every sigma over ({', '.join(comp)}): held, its "
+            held_here = tuple(sorted({v.owner for v in order if v.kind == "sigma" and v not in interior}))
+            unchecked.append(Verdict(Checked.HELD, held_here, f"every sigma over ({', '.join(comp)}): held, its "
                                                              f"coupling is returned from a certified atlas only "
                                                              f"({fallback_reason})"))
             pending += [(part, True) for part in _components(comp, lambda w: solve(w, True), product, candidates,
@@ -9627,7 +9646,20 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
         stated.append(BLOCKS_FIT)
     if index_maps.rests_on_counts(graph, _branched(graph)):
         stated.append(EXTENTS_AT_LEAST_ONE)
+    if rests_on_terms(graph):
+        stated.append(TERM_READ_FIELDS)
+    if unset := _eps_unset(graph):
+        stated.append(replace(ZERO_SLICES_TRACKED, at=unset))
     return tuple(dict.fromkeys(stated))
+
+
+def _eps_unset(graph: Graph) -> tuple[str, ...]:
+    """`onset.eps_unset` at the enclosing derive's zero set."""
+    from .onset import eps_unset            # cycle: onset imports solve
+    from .provenance import memoized_state
+    state = memoized_state()
+    init = {} if state is None else state["init"]
+    return eps_unset(graph, [name for name, value in init.items() if value == "zero" and name in graph.params])
 
 
 def _growing_updates(graph: Graph) -> list[Op]:
@@ -9790,12 +9822,12 @@ def _intersected(found: list[dict[str, Interval]]) -> dict[str, Interval]:
     return out
 
 
-def _meets(eps: float | None, order: Fraction, up: bool) -> float | None:  # boundary: float — a crossover ratio
+def _meets(eps: float | Fraction | None, order: Fraction, up: bool) -> float | None:  # boundary: float — a crossover ratio
     """The ratio r with r^order = eps (eps over the moment's base value; None: unknown), rounded up or toward 0
     (`certified.bound`: past the float range a branch end the largest float, an onset inf); an eps of 0 is met at no
     positive ratio (inf for a falling moment, 0 for a growing one). A non-finite one (a base value whose square
     underflows) places none: None."""
-    if eps is None or not math.isfinite(eps):  # boundary: float — an underflowed moment's ratio
+    if eps is None or not isinstance(eps, Fraction) and not math.isfinite(eps):  # boundary: float — an underflowed ratio
         return None
     if eps == 0:
         return math.inf if order < 0 else 0.0  # boundary: float — a saturated crossover ratio
@@ -11453,8 +11485,11 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
     each block's own random weights), else that of their grown parts, which carry the stream's gradient (the init parts
     do not, an upper bound): the transpose of the grown maps acting on a change, so read as the forward reads those
     ("prop_grown", `rules.depth_coherence`). A read into a gate zero at init (`_built_repeated_reads`) reads at that
-    coherence at init too: its term is already the gate's grown part. Any other stream tensor is left out: a stream op's
-    output stands for the stream at one typical layer, read once per layer."""
+    coherence at init too: its term is already the gate's grown part. A read with a path to the stream on which no
+    per-block value gates it (`_free_reads`) is aligned at any scale: every copy maps the stream's common gradient
+    through a common part of that path's Jacobian. A tensor of a stream the block updates (its
+    own, or one it advances together with it) is left out: a stream op's output stands for the stream at one typical
+    layer, read once per layer."""
     found = _block_reads(graph)
     gains = _depth_sums(graph, a, found)
     return {key: (gains[key], block.stream.producer if history else None)
@@ -11465,6 +11500,7 @@ def _depth_sums(graph: Graph, a: Assumptions, found: list[tuple[Block, Iterable[
     """(id(op), input index) -> the gain terms of the sum over its block's copies of each read ``found`` lists per
     block, at the coherence `_repeated_reads` reads."""
     built = _built_repeated_reads(graph) if a.gradient_scale == GradientScale.INIT else None
+    free = _free_reads(graph)
     out = {}
     for block, keys in found:
         start = block.stream.producer
@@ -11472,7 +11508,8 @@ def _depth_sums(graph: Graph, a: Assumptions, found: list[tuple[Block, Iterable[
         grown = Coherence.ALIGNED if Coherence.ALIGNED in hows else hows.pop()
         depth = primitives.of(start).stream_depth(start)
         for key in keys:
-            how = Coherence.INDEPENDENT if built is not None and key not in built else grown
+            how = (grown if built is not None and key in built else Coherence.ALIGNED if key in free
+                   else Coherence.INDEPENDENT if built is not None else grown)
             out[key] = rules.sum_gains(depth, how)
     return out
 
@@ -11511,16 +11548,56 @@ def _block_reads(graph: Graph) -> list[tuple[Block, dict[tuple[int, int], bool]]
     for block in blocks(graph).values():
         history = primitives.of(block.stream.producer).keeps_writes
         inside = {op.output for op in block.ops}
+        updated = {graph.stream_of(op.output) for op in block.ops if op.stream_role == "update"}
         reads: dict[tuple[int, int], bool] = {}
         out.append((block, reads))
         for op in block.ops:
             for i, t in enumerate(op.inputs):
-                if t.producer is not None and _in_stream(t.producer):
+                if t.producer is not None and _in_stream(t.producer) and graph.stream_of(t) in updated:
                     if history and not _in_stream(op) and graph.stream_of(t) is block.stream:
                         reads[(id(op), i)] = True
-                elif t not in inside:
+                elif t not in inside:       # computed once outside the block, a stream it does not update included
                     reads[(id(op), i)] = False
     return out
+
+
+def _free_reads(graph: Graph) -> frozenset[tuple[int, int]]:
+    """The reads of `_block_reads` and `_branch_reads` with a forward path to a stream op (the block's write) passing
+    no per-block random parameter (`primitives.differs_at_init`, not depth-tied), no zero-init gate of it and no op
+    whose per-block operand (computed in a block) gates it (`Primitive.backward_zero` at that operand's zero: the
+    Jacobian is then proportional to it, whose common part over the copies is not derived, so read independent as a
+    read behind a random parameter is): each copy's term carries a part of that path's
+    Jacobian common to every block, acting on the stream's gradient at its layer, which all layers share through the
+    identity path."""
+    from .provenance import cached, zero_at_init     # cycle: provenance imports solve
+    from .roles import containing
+
+    def compute():
+        consumers, memo, per_block = _consumers(graph), {}, containing(graph)
+
+        def gated(op: Op, i: int) -> bool:
+            p, n = op.param, len(op.inputs)
+            if p is not None and zero_at_init(p):
+                return primitives.of(op).backward_zero(op, [False] * n, True)[0][i]
+            if p is not None and primitives.differs_at_init(op) and not p.depth_tied:
+                return True
+            pz = None if p is None else False
+            return any(primitives.of(op).backward_zero(op, [k == j for k in range(n)], pz)[0][i]
+                       for j, t in enumerate(op.inputs) if j != i and t.producer is not None
+                       and id(t.producer) in per_block)
+
+        def free(op: Op, i: int) -> bool:
+            if _in_stream(op):
+                return True
+            if gated(op, i):
+                return False
+            if id(op) not in memo:
+                memo[id(op)] = any(free(c, j) for c, j in consumers.get(id(op.output), ()))
+            return memo[id(op)]
+        ops = {id(op): op for op in graph.ops}
+        return frozenset(key for _, reads in [*_block_reads(graph), *_branch_reads(graph)] for key in reads
+                         if free(ops[key[0]], key[1]))
+    return cached(("free reads",), graph, compute)
 
 
 def _built_repeated_reads(graph: Graph) -> frozenset[tuple[int, int]]:

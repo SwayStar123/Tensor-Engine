@@ -131,11 +131,11 @@ def release() -> None:
     import tempfile
 
     from experiments.release import arms
-    from tests.frontier_replicas_shared import rules
+    from tests.coverage_replica import REPLICAS, derived
     from tests.test_release_train import _tiny_config
-    for model in ("deepseek_v41", "kimi_k3"):
+    for model in REPLICAS:
         start = perf_counter()
-        rules(model, "adam", "reduced")
+        derived(model)
         seconds[f"derive {model}"] += perf_counter() - start
     start = perf_counter()
     with tempfile.TemporaryDirectory() as root:

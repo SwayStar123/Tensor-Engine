@@ -1,6 +1,6 @@
 /- Evidence for a rule application, not for a primitive name. Ports, syntactic occurrences
    and source supports come from the compiler. Missing bindings never license a discharge. -/
-import TensorEngine.Core.Protocol
+import TensorEngine.Core.TermEvalApi
 
 namespace TensorEngine.Core.Premises
 
@@ -96,7 +96,35 @@ def contracted (ports : List (List Nat)) : Bool :=
 def consumed (value receipt : Nat) (explicit : Bool) : Bool :=
   explicit && value == receipt
 
+/- A single support law ranges over one dense arithmetic cone. No assertion
+   of positivity: a floor on the statistic is still an input-law premise. -/
+structure Stage where
+  program : Term.Valued
+  inputs : List (String ⊕ Nat)  -- external encoding or index of a preceding producer
+  dormant : Bool
+
+def unpartitioned (t : Term.Valued) (i : Nat) : Bool :=
+  match t.nd i, t.val i with
+  | .input .., _ | .co .., _ | .ein .., _ | .stop .., _ => true
+  | .red .., .how .sum | .red .., .how .mean => true
+  | .leaf _, .param | .leaf [], .factor | .leaf [], .lit _ => true
+  | _, _ => false
+
+def singleSupport (cone : List Stage) : Bool :=
+  !cone.isEmpty && cone.zipIdx.all fun (s, i) =>
+    !s.dormant && s.program.term.masks.isEmpty &&
+    (s.inputs.all fun
+      | .inl encoding => encoding == "dense"
+      | .inr j => j < i) &&
+    (List.range s.program.term.nodes.size).all (unpartitioned s.program)
+
 open Protocol
+
+private def stage : Parser Stage := do
+  let dormant ← flag
+  let (t, xs, _) ← Term.Valued.parseDims
+  let sources ← repeatP (do if ← flag then Sum.inr <$> nat else Sum.inl <$> token) xs.length
+  return ⟨t, sources, dormant⟩
 
 private def edge : Parser Edge := do return ⟨← nat, ← nat, ← flag⟩
 private def axis : Parser Axis := do return ⟨← nat, ← flag, ← flag, ← flag, ← flag⟩
@@ -107,6 +135,7 @@ private def powers : Parser (List Rat) := do repeatP rat (← nat)
 
 def run : Parser String := do
   let result ← match ← token with
+    | "single" => do pure (singleSupport (← repeatP stage (← nat)))
     | "spread" => do pure (spread (← powers) (← flag) (← flag) (← flag))
     | "contracted" => do pure (contracted (← repeatP ids (← nat)))
     | "consumed" => do pure (consumed (← nat) (← nat) (← flag))

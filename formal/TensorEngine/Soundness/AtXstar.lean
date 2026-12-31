@@ -266,7 +266,7 @@ theorem gradRms_xstar (hS : Hyp S) (hDI : DeepInit k) (hBI : BackpropInit k) :
   have hk := hS.depth
   have hx := rms_pos_of_ne hS.input
   have hAt : Tight (law k d) fun _ z => |deriv S.ℓ (S.f0 (xstar k) z)| :=
-    tight_of_cvP ((cvP_dloss S hS).comp abs continuous_abs.continuousAt)
+    Programs.Tight.of_tendsto _ ((cvP_dloss S hS).comp abs continuous_abs.continuousAt)
   have hAa : AboveP (law k d) (fun _ z => |deriv S.ℓ (S.f0 (xstar k) z)|) fun _ _ => 1 :=
     aboveP_abs_of_cvP hS.loss0 (cvP_dloss S hS)
   have hn0 : ∀ (n : ℕ) (a : ℝ), 0 ≤ a → 0 ≤ (n : ℝ) * a := fun n a ha => mul_nonneg (Nat.cast_nonneg n) ha

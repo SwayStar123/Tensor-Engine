@@ -4,12 +4,12 @@ import math
 
 from ..defn import movement, term
 
-from .. import provenance, rulelang
+from .. import rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors
 from ..index_maps import IndexMap, Map, keys_of
-from .base import Dependence, Primitive, Sums, passes, rescaled
+from .base import Primitive, Sums, passes, rescaled
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
 
@@ -183,9 +183,6 @@ class SpatialPool(Primitive):
         covered = "max" not in config["kind"] and covers(config, op.attrs["input_shape"][2:])
         return IndexMap((Map(("window", covered), keys_of(op), passes=True),), None)
 
-    def carried(self, op):
-        return op.inputs                    # per channel
-
     def local_along(self, op, dim, index):
         return dim in op.inputs[0].dims     # a channel's entries pool into that channel, over a fixed window
 
@@ -208,16 +205,10 @@ class SpatialPool(Primitive):
         return graph._op(SpatialPool.kind, (x,), x.dims, name, spatial_pool=dict(config),
                          reduced_dims=reduced, input_shape=tuple(input_shape), input_sizes=tuple(input_sizes or ()))
 
-    def dependence(self, op):
-        return Dependence()     # its moments are not predicted (`predict` raises); a mean over a fixed window
-
     rule_set = rulelang.identity("spatial_pool")
 
     def invariance(self, op, out, copies):
         return [passes(out)]
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0]) if "max" in op.attrs["spatial_pool"]["kind"] else xs[0]
 
     def lipschitz_layouts(self, op):
         return True                    # checks its channel axis

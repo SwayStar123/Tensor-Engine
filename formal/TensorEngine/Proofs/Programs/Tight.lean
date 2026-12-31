@@ -16,6 +16,16 @@ variable {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measu
 def Tight (μ : ∀ n, Measure (Ω n)) (Y : ∀ n, Ω n → ℝ) : Prop :=
   ∀ δ : ENNReal, 0 < δ → ∃ B : ℝ, ∀ᶠ n in atTop, μ n {ω | B < Y n ω} ≤ δ
 
+/-- Convergence in probability to a constant implies boundedness in probability. -/
+lemma Tight.of_tendsto {Y : ∀ n, Ω n → ℝ} (c : ℝ)
+    (h : ∀ ε : ℝ, 0 < ε → Tendsto (fun n => μ n {ω | ε ≤ |Y n ω - c|}) atTop (𝓝 0)) : Tight μ Y := by
+  intro δ hδ
+  refine ⟨c + 1, ?_⟩
+  filter_upwards [ENNReal.tendsto_nhds_zero.1 (h 1 one_pos) δ hδ] with n hn
+  refine (measure_mono fun ω (hω : c + 1 < Y n ω) => ?_).trans hn
+  show 1 ≤ |Y n ω - c|
+  linarith [le_abs_self (Y n ω - c)]
+
 lemma Tight.mono {Y Y' : ∀ n, Ω n → ℝ} (h : ∀ᶠ n in atTop, ∀ ω, Y n ω ≤ Y' n ω) (hY' : Tight μ Y') :
     Tight μ Y := by
   intro δ hδ

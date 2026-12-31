@@ -325,11 +325,6 @@ def slots(op: Op) -> tuple:
     return tuple(range(len(op.inputs))) + ((PARAM,) if op.param is not None else ())
 
 
-def equal(*group) -> tuple[dict, ...]:
-    """Ties scaling these slots alike."""
-    return tuple({group[0]: Fraction(1), s: Fraction(-1)} for s in group[1:])
-
-
 def rescaled(op: Op, degrees: Mapping, ties: tuple = (), stated: Mapping | None = None) -> Rescaling:
     """The op's `Rescaling` with these ``degrees`` (a sum's tied summands: one carries the degree, the others 0),
     ``ties`` and ``stated``; every slot without a degree is pinned."""
@@ -337,6 +332,36 @@ def rescaled(op: Op, degrees: Mapping, ties: tuple = (), stated: Mapping | None 
     pins = tuple({s: Fraction(1)} for s in present if s not in degrees)
     return Rescaling({s: Fraction(a) for s, a in degrees.items() if s in present}, pins + tuple(ties),
                      {s: beside(found) for s, found in (stated or {}).items()})
+
+
+def spanned(op: Op, rays) -> Rescaling:
+    """The op's `Rescaling` along exactly the span of ``rays`` (`core.joint`: weights over the inputs then the
+    parameter, each with its degree): ties are the span's annihilator in reduced echelon form pivoting on its last
+    slots (a slot in no ray: pinned), and the degrees extend the rays' with 0 at those pivots (a sum: the first
+    summand carries it)."""
+    from ..lp import rref, solve_exact
+    present = slots(op)
+    rows = [list(w[:len(present)]) for w, _ in rays]
+    basis, pivots = rref(rows, len(present))
+    free = [c for c in range(len(present)) if c not in pivots]
+    annihilator = [[Fraction(c == f) - sum((row[f] for row, p in zip(basis, pivots) if p == c), Fraction(0))
+                    for c in range(len(present))] for f in free]
+    reduced, last = rref([row[::-1] for row in annihilator], len(present))
+    ties = []
+    for row in reduced[:len(last)]:
+        lcm = math.lcm(*(x.denominator for x in row))
+        scale = Fraction(lcm, math.gcd(*(int(x * lcm) for x in row)))
+        sign = 1 if next(x for x in row[::-1] if x) > 0 else -1
+        ties.append({present[c]: x * scale * sign for c, x in enumerate(row[::-1]) if x})
+    pinned = [s for s in present if {s: 1} in ties]
+    tied = {len(present) - 1 - c for c in last}
+    unknowns = [c for c in range(len(present)) if c not in tied]
+    # Independent rays project one to one onto the unknowns: the solution exists and is unique.
+    found = solve_exact([({c: w[c] for c in unknowns if w[c]}, d) for w, (_, d) in zip(rows, rays)], unknowns)
+    degrees = {s: found.get(c, Fraction(0)) for c, s in enumerate(present) if s not in pinned}
+    return Rescaling(degrees, tuple({s: Fraction(1)} for s in pinned) +
+                     tuple(sorted((t for t in ties if len(t) > 1 or next(iter(t)) not in pinned),
+                                  key=lambda t: present.index(next(reversed(t))))))
 
 
 @dataclass(frozen=True)
@@ -369,7 +394,7 @@ class Accumulation:
     K/2 for independent terms, K for aligned ones; `rules.sum_gains`). `precision.accumulation` reads its rounding
     error."""
     what: str
-    length: Mono
+    length: Scale
     gain: Scale
     assumes: tuple[Stated, ...] = ()        # e.g. `TRAINED_GAIN_READING`
     forward: bool = field(kw_only=True)     # a forward sum (its length declared: `Primitive.forward_sums`)
@@ -558,6 +583,11 @@ class Primitive:
     def adds_param(self, op: Op) -> bool:
         """Input plus a linear parameter image: a zero-initialised parameter passes the input at init."""
         return slot_algebra.facts(self, op).adds
+
+    def casts_param(self, op: Op) -> bool:
+        """Whether torch autocast casts the parameter to the compute format where this op reads it: a matrix product or
+        convolution does; an index, elementwise or norm kernel keeps or promotes to the stored format."""
+        return False
 
     def normalisation(self, op):
         """Count and score slots of an exponential normalisation at this site."""
@@ -775,20 +805,31 @@ class Primitive:
         return positions_law(op, graph, ratios) if op.param is not None else None
 
     def eps_moment(self, op: Op, ins: list[Mono],
-                   bases: list[Base | None]) -> tuple[Mono, float, str] | None:
+                   bases: list[Base | None]) -> tuple[Mono, float | Fraction, str] | None:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
         over a base value of the quantity from ``bases`` (`declared_base`); how that value bounds the quantity's:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
-        from ..defn import laws, queries
+        from ..defn import laws, moment, queries
         from ..defn.normalise import divisor_term
         defn = divisor_term(self, op)
         if defn is None:
             return None
         if r := laws.radial(defn.out):
             return queries.eps_moment(r, op, ins, bases) if self.floored(op) else None
+        if ratio := moment.certified(op, defn.out):
+            return ratio.comparison(ins, bases)
         return queries.composed_moment(defn.out, op, ins)
 
+    def eps_power(self, op):
+        """Power relating the eps moment to the divisor, for the crossover attenuation diagnostic."""
+        from ..defn import moment
+        ratio = moment.at(self, op)
+        return ratio.power if ratio else 2
+
     def exactly_scale_free(self, op):
+        from ..defn import moment
+        if ratio := moment.at(self, op):
+            return ratio.eps is None
         return self.floored(op) is False
 
     def floor_rows(self, op):
@@ -804,7 +845,7 @@ class Primitive:
         return d is not None and multiple(op, d.out, over)
 
     def floored(self, op: Op, precision: str = "exact") -> bool | None:
-        """A positive norm floor (None: no norm). Where the core decides nothing a norm is floored unless proven not,
+        """A positive quadratic norm floor (None: no quadratic transfer). Where the core decides nothing a norm is floored unless proven not,
         so only a proven False reads as scale-free. Scale equations use exact constants, kernels their dtype."""
         from ..defn.normalise import divisor_term
         defn = divisor_term(self, op)
@@ -1012,8 +1053,7 @@ class Primitive:
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
         `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
-        from ..defn.rules import forward
-        return forward(self._rules(op), op, xs, p, ctx)
+        return semantics.forward(self._rules(op), op, xs, p, ctx)
 
     def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
         """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'
@@ -1023,10 +1063,7 @@ class Primitive:
     def backward(self, op: Op, xs: list, g, p, factor, a) -> list:
         """The gradient scale of each input, given the output's ``g``, the op's fused multiplier ``factor`` (None
         without one) and the `Assumptions` ``a``."""
-        grads = semantics.backward(self._rules(op), op, xs, g, p, factor, a)
-        if len(op.inputs) > 1 and (defn := term_for(self, op)) is not None:
-            return pointwise.pullback(op, defn, grads, a)
-        return grads
+        return semantics.pullback(op, semantics.backward(self._rules(op), op, xs, g, p, factor, a), a)
 
     def param_activation(self, op: Op, xs: list, a, factor=ONE):
         """The parameter's gradient entries are the output gradient's times this (`rules.param_activation`); only
@@ -1040,7 +1077,7 @@ class Primitive:
         if declared.source is None:
             return declared
         from ..defn.rules import instantiate
-        memo = scoped_memo("term exponent rules", declared)
+        memo = scoped_memo("term exponent rules", declared, core.available())
         if op not in memo:
             memo[op] = instantiate(op, None, declared)
         return memo[op]
@@ -1092,8 +1129,12 @@ class Primitive:
     def rescaling(self, op: Op) -> Rescaling:
         """How the output rescales with positive factors on the op's slots (`Rescaling`), read by the gauge analysis
         (`rescaling.gauges`) and, through `Rescaling.homogeneous`, the score clip (`score_clip.scaling_param`).
-        Default: every slot pinned, so an op without a rule of its own can hide a gauge but never invent one."""
-        return rescaled(op, {})
+        From a certified row ratio's degree-zero ray (`defn.moment`), else the term's joint rays (proved in
+        `Degree.joint_sound`; their span's ties are computed by `spanned`, not in Lean); without the core every slot is
+        pinned, which can hide a gauge but never invent one."""
+        from ..defn import moment, normalise
+        ratio = moment.at(self, op)
+        return ratio.action(op) if ratio else normalise.rescaling(self, op)
 
     def linear_inputs(self, op: Op) -> tuple:
         """Where the output is linear (additive and homogeneous), the rest fixed: `Rescaling` slots (input indices,
@@ -1391,12 +1432,12 @@ class Primitive:
         return defn is None or bounds.hazards(defn.out)[0]
 
     def projects_backward(self, op: Op) -> bool:
-        """Whether its backward subtracts its output's share of the output gradient over a group (a normalisation's
-        y <y, dy> / n), so an entry whose output gradient is exactly 0 gets one (CLT-scale over a growing group)
-        (`kernel_regularity`)."""
+        """Whether the backward subtracts a row-wide correction (possibly oblique), so an entry whose
+        output gradient is exactly zero can receive one (`kernel_regularity`)."""
+        from ..defn import moment
         from ..defn.normalise import projected
         defn = term_for(self, op)
-        return defn is not None and projected(defn.out) is not None
+        return defn is not None and (projected(defn.out) is not None or moment.certified(op, defn.out) is not None)
 
     def variant(self, op: Op) -> str | None:
         """Which of the primitive's variants the op is, where its claims differ by variant (an activation's
@@ -1406,14 +1447,25 @@ class Primitive:
 
     def carried(self, op: Op) -> tuple:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
-        sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
-        raise NotImplementedError(f"{self.kind}: carried")
+        sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`.
+        Its term's (`defn.operands.carried`); a kind without one declares it."""
+        from ..defn.operands import carried
+        defn = term_for(self, op)
+        if defn is None:
+            raise NotImplementedError(f"{self.kind}: carried")
+        return carried(op, defn, self.normalisation(op))
 
     def dependence(self, op: Op) -> Dependence:
         """What its init rules (moments, first-step statistics) read as independent (`Dependence`), unless a stated
         approximation covers the dependence: where the operands share a source there (`provenance.correlated_operands`)
-        those constants reject. Every primitive declares it (`Dependence()`: they read nothing as independent)."""
-        raise NotImplementedError(f"{self.kind}: dependence")
+        those constants reject. Its term's: the input pairs meeting in one entry, a sum where the verified core
+        certifies it (`defn.scalar.additive`); a kind whose rules read more declares it, as does one without a term."""
+        from ..defn.operands import meetings
+        defn = term_for(self, op)
+        if defn is None:
+            raise NotImplementedError(f"{self.kind}: dependence")
+        pairs, added = meetings(op, defn)
+        return Dependence(pairs, sum=added)
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
@@ -1679,10 +1731,25 @@ class Primitive:
             raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
         return self.divisor_nonzero(op, z) and jet(op, defn, z, pz).zero
 
+    def shift_free(self, op: Op, values: list) -> list:
+        """The inputs' one values (None: not known one), each read as zero where the op is exactly invariant to adding a
+        constant to that input (a shift of its own `invariance`): it is the same function there as at zero."""
+        if all(v is None or v.zero for v in values):
+            return values
+        own = self.invariance(op, frozenset(), [frozenset()] * len(op.inputs))
+        return [ZERO_VALUE if v is not None and kinds & (SHIFTS | {FEATURES, ANY}) and LOCAL not in kinds else v
+                for v, kinds in zip(values, own)]
+
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
-        not known one). Default: zero where `forward_zero` holds."""
-        if self.forward_zero(op, [v is not None and v.zero for v in values], pz):
+        not known one, `shift_free`). Default: zero where `forward_zero` holds."""
+        from ..defn import moment
+        values = self.shift_free(op, values)
+        zeros = [v is not None and v.zero for v in values]
+        if any(zeros):
+            from ..defn.program import require
+            require(not moment.at(self, op), _out(self, op), "a nonzero input for the homogeneous row law")
+        if self.forward_zero(op, zeros, pz):
             return ZERO_VALUE
         defn = term_for(self, op)
         return None if defn is None else uniform(op, defn, values)
@@ -1771,13 +1838,16 @@ class Primitive:
         those of the output (``out``, a subset of `ALL`; `FEATURES`: one value per position added at every feature) and
         the axes (positions) along which each input's slices are identical (``copies``): an operand whose every change is one of the output's invariances
         (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored
-        output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an
+        output's operands are ignored (`passes`); a certified row ratio ignores SCALE. Contract (`liveness`): a kind for an
         operand at out={o} means every change of that kind to it changes the output by an o-change (at out=∅: not at
         all; exactly, or for a rescaling kind under the slot's `Rescaling.stated`, which the readers carry), and the
         rule at ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this
         holds of small changes only (locally constant), which `liveness` and the gradient readers take and finite ones
         (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds
         what ``out`` carries."""
+        from ..defn import moment
+        if (ratio := moment.at(self, op)) and ratio.action(op).degrees:
+            return [passes(out) | {SCALE}]
         return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
     def derived_invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
@@ -1879,8 +1949,17 @@ class Primitive:
         defn = term_for(self, op)
         return False if defn is None else divisor(op, defn, z)
 
+    def has_eps(self, op: Op) -> bool:
+        """Whether some normaliser in the op may be set by its epsilon: a clamp or reciprocal root anywhere in its term
+        (where `eps_dominated` can answer True)."""
+        defn = term_for(self, op)
+        if defn is None:
+            return self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
+        return any(isinstance(t, term.Co) and t.fn in ("clamp", "rsqrt") for t in term.walk(defn.out, auxiliary=True))
+
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
-        """Whether a zero input may leave a normaliser set by its epsilon (`onset.Onset.eps_dominated`)."""
+        """Whether a zero input may leave a normaliser set by its epsilon (`onset.Onset.eps_dominated`). False rests on
+        the core's zero-slice tracking (`ZERO_SLICES_TRACKED`, stated by the derivation via `onset.eps_unset`)."""
         defn = term_for(self, op)
         if defn is None:
             return any(z) and self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
@@ -1908,9 +1987,11 @@ class Primitive:
 
     # ----- parities and coherence (`provenance`) -----------------------------------------------------------------
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
-        """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
-        analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
-        raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
+        """Parity of the output at init from the inputs' (`provenance.init_provenance`), read off the term
+        (`defn.parity`); ``sweep`` holds the analysis state (its result, the vectors fed to each weight, the op's
+        transpose history)."""
+        from ..defn.parity import init_parity
+        return init_parity(self, op, xs, sweep)
 
     def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The sums the op computes (forward, backward, weight gradient), their gains read off the derivation ``d``
@@ -1945,17 +2026,21 @@ class Primitive:
 
     def sum_rule(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The declared sums (`Sums.DECLARED`)."""
-        from ..defn import accumulate
+        from ..assumptions import MOMENT_SUM_DISPERSION
+        from ..defn import accumulate, moment
         defn = term_for(self, op)
         if defn is None:
             raise TypeError(f"accumulation: {self.kind} declares sums but has no sum rule (an engine bug)")
         forward, backward = accumulate.sites(self, op, d, defn, gradient_formed)
         stated = d.stated_at(op, measurable.analyse(d.graph))
         sums = []
+        ratio = moment.at(self, op)
         for t, site in forward:
-            law = accumulate.coherence(t)
+            statistic = ratio is not None and t is ratio.statistic
+            law = Coherence.ALIGNED if statistic else accumulate.coherence(t)
             if law is not None:
-                sums.append(Accumulation(site.what, site.length, rules.aligned_gain(site.length, law), (),
+                assumptions = (MOMENT_SUM_DISPERSION,) if statistic else ()
+                sums.append(Accumulation(site.what, site.length, rules.aligned_gain(site.length, law), assumptions,
                                          forward=True))
             elif (gain := accumulate.product_gain(defn.out, t, d.trained(op.output.name),
                                                   (read := _Reads(op, d)).leaf)) is not None:
@@ -2002,7 +2087,10 @@ class Primitive:
         0.0), None where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None; a statistic that needs ``w``
         then raises `errors.UnsupportedMeasurementError`.
         Top: `validate` raises where `eps_moment` declares an epsilon and this answers None."""
+        from ..defn import moment
         from ..defn.normalise import measure, row_statistic
+        if ratio := moment.at(self, op):
+            return ratio.measure(op, xs)
         if (d := term_for(self, op)) and (r := row_statistic(d.out)):
             return measure(r, op, xs, w, ctx)
 
@@ -2345,7 +2433,8 @@ def weight_gradient(op: Op, d: Derivation, effective: Mono, share: Mono = ONE,
         if not span.le(batch + sequence_uses(op)):
             raise ValueError(f"{op.output.name}: the weight gradient sums {batch + sequence_uses(op)} hard terms, "
                              f"fewer than the {span} batch / position slots its statistic spans; declare the uses")
-    count, pooled = batch + sequence_uses(op) + share, batch + effective
+    # a read row or selected member sums at least its one nonzero term, one independent group
+    count, pooled = (mono_max([n, ONE]) for n in (batch + sequence_uses(op) + share, batch + effective))
     # the fewer of the two on each ray: piecewise where they are incomparable (e.g. a lookup's growing copies and vocab)
     independent = count if d.assumptions.gradient_scale == GradientScale.INIT else mono_min([count, pooled])
     trained = independent != count
@@ -2444,8 +2533,18 @@ class Base(NamedTuple):
     mean_over: frozenset = frozenset()
     premises: frozenset = frozenset()       # what ``lower`` rests on
 
-    def scaled(self, factor: float) -> "Base":
-        return self._replace(value=factor * self.value, lower=None if self.lower is None else factor * self.lower)
+    # Exact square when the RMS itself has rounded (a radical, or a chain of declared multipliers).
+    square: Fraction | None = None
+
+    def scaled(self, factor: float, *, factor_square=None) -> "Base":
+        value = factor * self.value
+        square = None
+        if math.isfinite(value):
+            before = self.square if self.square is not None else Fraction(self.value) ** 2
+            exact = before * (Fraction(factor) ** 2 if factor_square is None else factor_square)
+            if exact != Fraction(value) ** 2:
+                square = exact
+        return self._replace(value=value, square=square, lower=None if self.lower is None else factor * self.lower)
 
     def premised(self) -> "Base | None":
         """Its reading under its premises. `AT_MOST` or `PREMISED`: its ``lower`` as `AT_LEAST`, resting on its
@@ -2567,7 +2666,7 @@ def _input_base(t: Tensor) -> Base | None:
     if not is_lookup_input(t):
         return Base(1.0, EXACT)
     sizes = [dim.base_size for dim in t.dims]
-    return None if None in sizes else Base(math.prod(sizes) ** -0.5, EXACT)
+    return None if None in sizes else Base(math.prod(sizes) ** -0.5, EXACT, square=Fraction(1, math.prod(sizes)))
 
 
 def floor_bound(op: Op) -> bool:

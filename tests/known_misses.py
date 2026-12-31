@@ -60,6 +60,10 @@ _ROUTER = ("not a refutation of the rule (findings 2026-12-02): the router's own
            "off by 2.6-8.9 SE) plus its input's change through the init weight (n^-1/2, no lr in it); listed until the "
            "own step's P_eff is derived and a check reads a row led by its input's change (todo O21)")
 _REPLICA_TODO = "todo O21 'The replica's lr misses along width'"
+_LR_TODO = "todo 'lr detection' (lr-conformance lead)"
+_QUERY_UPDATE = ("pooled own reads: QUERY_UPDATE's representative block l=L; the last block conforms (-1.006), early "
+                 "blocks dominate the pooled mean square")
+_ADAMUON = ("the polar of Sign(M), k=4 sign terms, is unaligned below R_K(k), its gain ~ n^-1/2 (SIGN_TERM_COUNT)")
 
 MISSES: tuple[Miss, ...] = (
     Miss("second moment rows offsets", "rows", "-0.0005 ± 0.000083 (held-out seed sets 5 + SETS .. 4 + 2 SETS)",
@@ -178,19 +182,35 @@ MISSES: tuple[Miss, ...] = (
           ("sgd", 2, 32, "ln_in", 0.418, 0.0882), ("sgd", 2, 32, "W_up", 0.371, 0.0778),
           ("sgd", 2, 32, "W_down", 0.463, 0.0727), ("sgd", 2, 32, "ln_f", 0.324, 0.0931),
           ("sgd", 2, 32, "head", 0.454, 0.0676))),
+    # test_primitive_case: (kind, axis, optimizer, quantity, name)
+    *(Miss("primitive first step", (kind, "depth", opt, "own", name), "own slope about -0.56", _QUERY_UPDATE, _LR_TODO)
+      for kind, opt in (("depth_push", "adam"), ("depth_stack", "muon")) for name in ("read_attn0", "read_mlp0")),
+    # (kind, axis, optimizer, name): own rows whose executed first steps refute `FIRST_STEP_ALIGNMENT`
+    Miss("primitive refuted alignment", ("pool", "compression", "adam", "W_out"),
+         "rows' overlaps (nu up to 12.16) move its action by -0.35 (se 0.006) along the axis, beyond the 0.25 "
+         "allowance (own slope -0.85)",
+         "the engine states `FIRST_STEP_ALIGNMENT` for the readout after a pool and its own execution refutes it",
+         "none (no todo item names it)"),
+    # test_transformer_width: (optimizer, init law, quantity, name); under the uniform law W_down's own row detects
+    # the same miss (-0.35, se 0.013), under the others it stays in the allowance
+    *(Miss("transformer width first step", ("adamuon", law, "own", name), "own rows -0.31 .. -0.66 vs 0", _ADAMUON,
+           _LR_TODO)
+      for law in ("gaussian", "uniform", "orthogonal")
+      for name in ("W_q", "W_k", "W_v", "W_o", "W_gate", "W_up", *("W_down",) * (law == "uniform"))),
     # experiments/release/replica_gate.py: the replica's failed coverage cells along width (8 seeds, widths
-    # 64 .. 256); measured: the use's one-step change's slope, derived: the engine's exponent
-    *(Miss(replica_group("deepseek_v41"), (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
-           model="deepseek_v41")
-      for name, measured, cause in (
-          ("enc.0.attn.hc.alpha_pre", "-0.49 ± 0.011", _ALPHA_PRE),
-          ("enc.0.attn.hc.alpha_post", "-0.40 ± 0.007", _ALPHA_POST),
-          ("enc.0.moe.hc.alpha_pre", "-0.51 ± 0.015", _ALPHA_PRE),
-          ("enc.0.moe.hc.alpha_post", "-0.40 ± 0.016", _ALPHA_POST),
-          ("dec.0.attn.hc.alpha_post", "-0.44 ± 0.010", _ALPHA_POST),
-          ("dec.0.moe.hc.alpha_pre", "-0.50 ± 0.023", _ALPHA_PRE),
-          ("dec.0.moe.hc.alpha_post", "-0.41 ± 0.014", _ALPHA_POST),
-          ("dec.0.moe.body.router.weight", "-0.43 ± 0.019", _ROUTER))),
+    # 64 .. 256); measured: the use's one-step change's slope ± its se over the seeds, derived: the engine's exponent;
+    # pinned: that slope (the gate fails a failing row off its band)
+    *(Miss(replica_group("deepseek_v41"), (name, "lr"), f"{slope:+.2f} ± {se:.3f} (derived 0)", cause, _REPLICA_TODO,
+           Mean(slope, se, 7), model="deepseek_v41")
+      for name, slope, se, cause in (
+          ("enc.0.attn.hc.alpha_pre", -0.49, 0.011, _ALPHA_PRE),
+          ("enc.0.attn.hc.alpha_post", -0.40, 0.007, _ALPHA_POST),
+          ("enc.0.moe.hc.alpha_pre", -0.51, 0.015, _ALPHA_PRE),
+          ("enc.0.moe.hc.alpha_post", -0.40, 0.016, _ALPHA_POST),
+          ("dec.0.attn.hc.alpha_post", -0.44, 0.010, _ALPHA_POST),
+          ("dec.0.moe.hc.alpha_pre", -0.50, 0.023, _ALPHA_PRE),
+          ("dec.0.moe.hc.alpha_post", -0.41, 0.014, _ALPHA_POST),
+          ("dec.0.moe.body.router.weight", -0.43, 0.019, _ROUTER))),
 )
 
 MISSES += (
@@ -214,7 +234,8 @@ MISSES += (
          "test's 5) and in the rest computes its r^-1 coefficient (~4e-3, agreeing) or zero to rounding (probed over "
          "8 draws), which the upstream refusals leave unreported in every draw",
          "undiagnosed: its r^-1/2 order cancels (copy exchangeability) and the limit decides the step-1 remainder on "
-         "the draw's sampled residue",
+         "the draw's sampled residue; since the relu mask-error floors (`tp.series.Kink`) every draw refuses it, so "
+         "the miss is masked, not fixed",
          "todo 'TP limit: the mHC head pre-gate's step-1 gradient'"),
 )
 

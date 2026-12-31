@@ -11,7 +11,7 @@ from typing import Literal, get_args
 
 import numpy as np
 
-from .. import core, provenance, rulelang, rules, softmax_moments
+from .. import core, rulelang, rules, softmax_moments
 from ..assumptions import SPREAD_ATTENTION, Coherence, Stated
 from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
@@ -21,7 +21,7 @@ from ..graph import Dim, Graph, Tensor, exact_count
 from ..lipschitz import OpBound, const, key_count
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from ..index_maps import IndexMap, Map, at_least
-from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
+from .base import (KEPT, KEYS, MASKED, ZERO, Accumulation, PairCounts,
                    Primitive, Sums, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs,
                    finite_keys, forward_accumulation,
                    passes, visible_counts, visible_keys)
@@ -140,23 +140,12 @@ class Softmax(Primitive):
         backward=(claim("SOFTMAX_DERIVATIVE", v=G, keys=VISIBLE),))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)       # its invariance reads the shift facts
 
-    def carried(self, op):
-        return ()                           # weights over positions, not the scores' coordinates
-
-    def dependence(self, op):
-        return Dependence()     # scores' rows read as independent: covered by its stated assumption
-
     def invariance(self, op, out, copies):
         # softmax(s + c) = softmax(s) for any c constant along the keys (claims.KEY_POSITION_NULL, per mask; a mask
         # without a proved fact gets none)
         shifts = _SHIFT_FACTS.get(_mask(op)) in KEY_POSITION_NULL.facts
         return [passes(out) | ({KEYS} if shifts else set())]
 
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), None
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     def lipschitz(self, op, xs, weight, ctx):
         # per (query, feature) row over its visible keys, dp = p (ds - <p, ds>): ||dp||_1 is ds's mean absolute

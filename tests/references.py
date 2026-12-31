@@ -132,9 +132,45 @@ NGPT_SCALARS = {
 }
 
 
+# HyperP (`docs/papers/hyperp.md`, §4 Table 1, [tex:372, 378, 384]): the width part of each HyperP row's LR mult.
+# (embedding/vector and unembedding 1/sqrt(d); hidden 1/(T^0.32 sqrt(d)), read off its denominator): none, the native
+# width transfer of its Frobenius-sphere steps (Theorem 2). Its "WD 0" is no coefficient: the radius replaces decay.
+HYPERP_TABLE1 = {("input", "lr"): ONE, ("hidden", "lr"): ONE, ("output", "lr"): ONE}
+
+# DeepSeek V4.1-Flash (`docs/papers/deepseek_v41_flash.md`, §4, [383-386]): its Sinkhorn-balanced update (token
+# embeddings, Engram tables, the head) has no weight decay. No coefficient claim, so no record: a base weight decay of
+# 0, an O(1) base constant the engine leaves to the user (`param_groups(base_weight_decay={<param>: 0, ...})`), which
+# the derived wd exponent (`geometry.DEEPSEEK_V41`: embedding 1, head n) renders as 0 at every width.
+
 # Kimi K3 dimensions and Per-Head Muon rule (`docs/papers/kimi_k3.md:36-43`): the report gives 96 heads and width
 # 7,168; the pinned released configuration gives KDA head dimension 128. Neither states which fans the RMS multiplier reads.
 KIMI_K3_PER_HEAD_MUON = {"heads": 96, "head_dim": 128, "model_dim": 7168}
+
+# The release replicas' departures from their papers' recipes (neither paper states a scaling rule): (replica, what) ->
+# (the paper's recipe, the frozen derivation golden's row showing the replica's: golden file, parameter, field, value).
+# The release gate (`tests/coverage_replica.py`) runs every replica under Adam, its `adam` golden.
+REPLICA_DEPARTURES = {
+    ("deepseek_v41", "matrix optimizer"): (
+        "Muon with decoupled weight decay and Nesterov momentum on linear matrices, Q and K split per head; AdamW only "
+        "on norms and non-matrix parameters (`docs/papers/deepseek_v41_flash.md` [370-386])",
+        ("replica_deepseek_v41_adam.txt", "enc.0.attn.body.wq_b.weight", "struct", "sign")),
+    ("deepseek_v41", "embedding and head optimizer"): (
+        "Nesterov momentum, alternating row / column L2 normalisation, a sqrt(n) unit-RMS rescale and no weight decay on "
+        "token embeddings, Engram tables and the head (`docs/papers/deepseek_v41_flash.md` [377-380, 383-386, 389-430])",
+        ("replica_deepseek_v41_adam.txt", "head.weight", "struct", "sign")),
+    ("deepseek_v41_headwise", "balanced update decay"): (
+        "the balanced update of embeddings and head has no weight decay (`docs/papers/deepseek_v41_flash.md` "
+        "[383-386]); the engine's `DEEPSEEK_V41` descriptor derives one (its no-decay arm is unencoded)",
+        ("replica_deepseek_v41_headwise_deepseek_v41.txt", "head.weight", "wd", "n")),
+    ("kimi_k3", "optimizer"): (
+        "Per-Head Muon on Q, K, V, Muon elsewhere, Kimi K2's weight clipping, weight decay 0.1 "
+        "(`docs/papers/kimi_k3.md` [p10, Section 2.5; p11, Section 3.3])",
+        ("replica_kimi_k3_adam.txt", "blocks.0.layers.0.mixer.g_proj.weight", "struct", "sign")),
+    ("kimi_k3", "per-head Q, K, V under Moonlight"): (
+        "Q, K and V momentum orthogonalised per head block (`docs/papers/kimi_k3.md` [p10, Section 2.5]); `MOONLIGHT`'s "
+        "both-fans-grow arm fails on a fixed-dim head block, so the per-head stacks step under Adam",
+        ("replica_kimi_k3_moonlight.txt", "blocks.0.layers.0.mixer.wq", "struct", "sign")),
+}
 
 # Kimi K2, QK-Clip's MLA assignments (`docs/papers/kimi_k2.md:22-32`). Values are shares of
 # log(gamma_h); zero means the shared parameter is deliberately unchanged.
@@ -272,6 +308,16 @@ for _reference in ("COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF", "COMPLETE_D_P_VECTOR_EP
     KNOWN_DISAGREEMENTS[(_reference, "ln_f", "eps")] = KNOWN_DISAGREEMENTS[
         ("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")]
     KNOWN_DISAGREEMENTS.update({(_reference, name, "eps"): _QK_NORM_EPS for name in ("q_norm", "k_norm")})
+
+KNOWN_DISAGREEMENTS[("HYPERP_TABLE1_FIXED_RANK", "hidden", "lr")] = (
+    "A differing regime, not a differing rule: a normalised sphere step's action reads its update's rank r "
+    "(||dW||_op = lr ||W||_F / sqrt(r)). Table 1 holds where r grows with the fans (tokens per step >= width), where "
+    "the engine's exponent agrees (its rule there still carries the onset its base lies off); with a per-step rank "
+    "R fixed below the fans (a trace's example batch) its limit reads r = R "
+    "and hidden lr n^-1/2, which holds only past width R: the rule carries that crossover (`rank_crossovers`) and "
+    "`param_groups` refuses a build off it. Measured one-step dW x RMS per unit lr is flat below width R and grows "
+    "n^1/2 above (findings_log 2026-12-30)."
+)
 
 # The engine's value at each CompleteP disagreement that is not a gauge fold (an unembedding cell agrees once the
 # multiplier is folded in) or lr * wd constant (a weight decay): pinned with the reason, so a disagreement pins both
@@ -727,7 +773,7 @@ PAPER_CLAIM_RECORDS = {
         "DEPTH_COHERENCE_CLAIMS", "ATTENTION_LOGIT_SCALE", "ATTENTION_LOGIT_SCALE_HEADS",
         "MOONLIGHT_MUON", "JORDAN_MUON", "SPECTRAL_PZN", "MODULA_LINEAR", "NGPT_SCALARS",
         "ADAM_MINI_OVER_ADAMW", "ADAMUON_LR", "NORMUON_LR", "LAMB_BATCH", "LARS_BATCH", "ADEMAMIX_CLOCKS",
-        "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX", "GRAFTING_LR", "QIU_DEPTH",
+        "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX", "GRAFTING_LR", "QIU_DEPTH", "HYPERP_TABLE1",
     )
 }
 PAPER_CLAIM_RECORDS.update({f"QIU_{name}": claims for name, claims in QIU_WIDTH.items()})
@@ -784,6 +830,7 @@ _MARS = "docs/papers/mars.md"
 _ADAFACTOR = "docs/papers/adafactor.md"
 _SCG = "docs/papers/scg_batch.md"
 _PRECOND = "docs/papers/precond_transfer.md"
+_HYPERP = "docs/papers/hyperp.md"
 _STEPS = Mono.of(tokens=1, batch=-1)  # a run's steps D / B
 
 # CompleteP Table 1 rows (three TeX lines each, first line given); cell 3 is the alpha column.
@@ -978,6 +1025,11 @@ PAPER_CLAIM_EVIDENCE = {
     },
     "MOONLIGHT_MUON": {
         ("hidden", "muon_lr"): Source(_MS, "2:80", term=r"\sqrt{\max(A,B)}", bind=(("A", "width"), ("B", "width"))),
+    },
+    "HYPERP_TABLE1": {
+        (role, "lr"): Source(_HYPERP, f"tex:{line}", 1, term=term, bind=(("T", None), ("d", None)))
+        for role, line, term in (("input", 372, r"1/\sqrt{d}"), ("output", 378, r"1/\sqrt{d}"),
+                                 ("hidden", 384, r"T^{0.32}\sqrt{d}"))
     },
     "JORDAN_MUON": {
         ("hidden", "muon_lr"): Source(_MS, "2:68", term=r"\sqrt{\max(1, A/B)}", bind=(("A", "width"), ("B", "width"))),

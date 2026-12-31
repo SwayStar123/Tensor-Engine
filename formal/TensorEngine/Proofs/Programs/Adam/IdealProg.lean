@@ -1,7 +1,5 @@
-/- The ideal program of a pair (Fs, Gs) at width n, frozen: its inputs read the limit moments m* (`mStar`) in place of
-   its own (`GenX.phiFrozen`), so it is moment-free and has the limit rows of the moment program (`uStar`, `zStar`;
-   its LLN: `IdealPW.lean`). Its rows and events (`idA`, `idZ`), its inputs in terms of the row functions
-   (`xin_ideal`), and the stored limit moments as expectations over the limit rows (`mStar_psi_of`). -/
+/- The stored limit moments of the ideal program of a pair (Fs, Gs) as expectations over its limit rows
+   (`mStar_psi_of`). -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import TensorEngine.Proofs.Programs.Adam.Consistent
 
@@ -11,7 +9,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.AdamMlp
 
-open GenX Limits Stab InProb
+open GenX Limits Stab
 
 lemma eg_castLE' {k K : ℕ} (h : k ≤ K) (w : Fin K → ℝ) {i : ℕ} (hi : i < k) :
     eg (fun c : Fin k => w (Fin.castLE h c)) i = eg w i := by
@@ -20,31 +18,6 @@ lemma eg_castLE' {k K : ℕ} (h : k ≤ K) (w : Fin K → ℝ) {i : ℕ} (hi : i
 
 lemma eg_fin {k : ℕ} (f : ℕ → ℝ) {b : ℕ} (hb : b < k) : eg (fun c : Fin k => f c) b = f b := by
   simp only [eg, dite_eq_left hb]
-
-section Prog
-
-variable (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) {n : ℕ} (Ws : Idx (K T + 1) n → ℝ)
-
-/-- The frozen inputs: the moments replaced by their limits m*. -/
-abbrev idPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ :=
-  GenX.phiFrozen (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T)
-
-/-- The ideal program's input map. -/
-abbrev idX : InMap := xM (fun _ => 1) (idPhi c T Fs Gs) (idealPsi c Fs Gs)
-
-/-- Its G-vars, rows and events (the events read m*). -/
-abbrev idG : Fin n → Fin (K T) → ℝ := GenX.gvarsT (aMat T) aTr (idX c T Fs Gs) n (K T) Ws
-abbrev idA (i : Fin n) : ℕ → ℝ := eg (idG c T Fs Gs Ws i)
-abbrev idZ (i : Fin n) : ℕ → ℝ := idealZ c Fs Gs (idA c T Fs Gs Ws i) (mStar c T Fs Gs)
-
-lemma xin_ideal {k : ℕ} (hk : k < K T) (j : Fin n) :
-    GenX.xin (idX c T Fs Gs) (GenX.gvarsT (aMat T) aTr (idX c T Fs Gs) n k Ws) k j
-      = phiRow c k (idA c T Fs Gs Ws j) (idZ c T Fs Gs Ws j) :=
-  (xin_frozen_rowPhi (aMat T) aTr (fun _ => 1) (idealPsi c Fs Gs) (phiRow c) (idealZ c Fs Gs) hk (fun _ _ => rfl)
-    (fun _ _ _ _ hu hm => phiRow_congr k _ _ _ _ hu fun e _ => idealZ_congr Fs Gs _ _ _ _ e
-      (fun b _ => hu b (by omega)) fun b _ => hm b (by omega)) Ws j).trans (one_mul _)
-
-end Prog
 
 /-! ### The limit moments -/
 

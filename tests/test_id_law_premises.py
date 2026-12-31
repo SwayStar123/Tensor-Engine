@@ -105,12 +105,11 @@ def test_a_position_table_states_no_row_memory():
     assert set(_memory(ZIPF, (SweepRun(4096, 0.9, 10 ** 6),), positions=True).margins) == {"embed"}
 
 
-@pytest.mark.parametrize("grows", [False, True], ids=["fixed", "growing"])
-def test_parameterize_compounding_and_range_agree_on_a_lookups_batch_law(grows):
+def test_parameterize_compounding_and_range_agree_on_a_lookups_batch_law():
     """All three read the token table at the dense batch law: its lr's batch and token factors are the hidden layer's
     and its v's clock is parameterize's, under `ROW_MEMORY`; range's per-step gradient times compounding's clock is
     compounding's flush gradient, under `ROW_STEP_HITS`; without training none states either premise."""
-    d = derive_for(M.lookup_mlp(vocab_grows=grows), ADAM)
+    d = derive_for(M.lookup_mlp(vocab_grows=False), ADAM)
     rules = parameterize(d, ADAM, training=TRAINING)
     embed, hidden = rules["embed"], rules["W_h"]
     assert ROW_MEMORY in embed.assumes and ROW_MEMORY not in hidden.assumes

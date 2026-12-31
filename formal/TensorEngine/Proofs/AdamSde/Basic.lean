@@ -3,7 +3,6 @@
    coordinate sign flips preserve ⊗ μ_k, so odd terms vanish (for a common μ: E[x_k β(x²)] = 0 and
    E[(Σ_k x_k β_k(x²)) (Σ_l x_l β'_l(x²))] = Σ_k E[x_k² β_k β'_k]); for μ = N(0, 1) (γ n), the moments E y^p,
    p ≤ 4 and E|y| = √(2/π). -/
-import TensorEngine.Proofs.GaussMoments
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Probability.HasLaw
 import Mathlib.Probability.Independence.Integration

@@ -198,8 +198,8 @@ theorem ea_blockLimit_zRight :
   have hPL := expActSpec_blockPL d hd act Ca hCa ha
   have hMF := expActSpec_momentFree d hd act
   obtain ⟨L, p, hg⟩ := plx_eaTest d act Ca hCa ha
-  refine prob_limit_unique (fun m => denseLaw (expActSpec d hd act) m)
-    (fun m W => (∑ j, zRight (S := expActSpec d hd act) 0 1 (by norm_num) (by norm_num)
+  refine Programs.CvP.unique (μ := (fun m => denseLaw (expActSpec d hd act) m))
+    (X := fun m W => (∑ j, zRight (S := expActSpec d hd act) 0 1 (by norm_num) (by norm_num)
       (bvars (expActSpec d hd act) m W 2 j)) / m) ?_ ?_
   · intro ε hε
     exact block_master_free _ hPL hMF 2 _ (blockFlat_zRight hPL hMF 0 1 (by norm_num) (by norm_num)) ε hε

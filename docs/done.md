@@ -1,4 +1,15 @@
 # Done
+- **Precision lint fixes (2026-12-31).** Weights are range-checked in the format autocast reads them in
+  (`Primitive.casts_param`, checked against torch), eps against the optimizer state format (`Precision.eps`, `state`,
+  replacing the dead `moments`), init loss-scale windows no longer mix trained backward rows (`at_regime`), core-free
+  rounding and batch laws report unchecked instead of raising, and `compounding.onsets` says `Holds.ALWAYS` /
+  `NEVER` for conditions no axis moves.
+- **Train flakes: derivation determinism (2026-12-29).** The replica derivations match their goldens across hash
+  seeds 1-5, torch threads 1-3, a parallel Lean build's load and prior derivations in the process; no budget in a
+  derivation reads wall time or load. Fixed: the Lean dump tests ran `lake env lean` on `PrimCheck.Parse` (and the other
+  libraries' axiom checks) without building them, reading whatever another worker had built (`lean_runner.lean_file`
+  now builds a file's project imports); a cached claim reading (`claims.core._reading`) charged a `search_budget` no
+  steps, so a budget's outcome depended on the process' cache (now `exponents.metered`).
 - **`param_geometry` read once per graph state (2026-12-25).** `parameterize` re-read it outside any memo scope. Kept on the
   graph, keyed on its whole state, logs replayed. Golden shards identical; DeepSeek-V4.1 1052 → 684 s, Kimi-K3 174 → 117 s (4-core VM).
 - **Train landing time (2026-12-27).** Train D0 spent 5 h after its 4:44 run re-running master files and scanning
@@ -3295,6 +3306,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Context axis (2026-12-25).** `context_count`: along a moving context (declared seq, P_eff and use counts, traced
+  position extents, key and query counts), a stepped parameter whose cotangent mixes positions on any path (stream
+  updates reaching later layers; decided in the verified core, `ContextReads.run_sound`) has its step refused where the
+  context grows or shrinks (`Rule.step_limits`, checked by `require_branch`); the others read the declared P_eff (joint
+  Gram count stated). Clocks and decay along the context are stated as not derived.
 - **Fixed-memory covariance at the dominant moment (T07 rule A).** `prepare` reads Gamma = 2(u - b + s) - v, so the
   mean-dominated rows match on the family: 740 golden refusals become lr = Delta B D^-1 rows (joint where the noise
   response is nonzero, drift-only under `COVARIANCE_BOUND` where it vanishes, diffusion refused there); the readout
@@ -3310,3 +3326,30 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   says whether its parameter is trained). The library carries its sources' digest (`core_sources`); `core` loads no
   other and the disk cache keys on it. What an op adds is read from its program (`Core/Sums.lean`), never sent.
   A noise source (the op line's `noise`) is refused, its draw and the trained scales required as variables.
+- **One pivot object for every Adam family (2026-12-30, R10 limit calculus).** The pivots of any NETSOR⊤+ layout
+  under any outer functions are `GenX.ParamControlled.Spec.{pRow,pMom,pInp,piv,mvRow}` (`Resampling/SpecPiv.lean`);
+  AdamBatch, NormAdam, `Programs/Adam` and `AdamNet.Net` are `limP … Fs Gs` instances, and their `pTh` / `pPiv` /
+  `piv_gram_one` / `piv_row_update_*` copies are deleted (net −75 Lean lines, −16 declarations).
+- **Traces from `Surface` (2026-12-31, calculus inventory task 3).** depth_push, depth_stack, depth_read, keymask and
+  sink_softmax declare a `Surface`; their hand `trace` / `traced` go (10 of 22 allowlisted overrides). `Surface` gains
+  `held` (arguments fixed at their default), `sizes` / `counts` (ints read as dims), `pairs` (keys and queries from a
+  pairwise tensor), `trailing` roles, `keeps` (an entrywise op keeps its tensor's traced axes), fresh axes for out
+  labels the op creates, and the traced base use count for every parameter use. `objective` is a frontend marker
+  beside `multiplier`; `sink_softmax` takes `mask` as `Graph.sink_softmax` does. Left: dropout (library drop-path
+  tables), grouped (reused / tied weights, op named by its parameter), mix (broadcast weights), pool (zero-logit
+  tables, block position lineage), rope (frequency tables), route (selection-bias buffer, configurations).
+- **Core boundary fixes (2026-12-30).** A wrapper's structure descriptor is its inner's only for a positive-scalar
+  multiple (`Wrapper.scalar_multiple`); `PostSecondMoment` per entry sends `entrywise <inner>`, which the core decides
+  sign for a plain gradient sum (RMSprop: Adam's lr, measured first step sign(G) / sqrt(1 - alpha)) and the inner's
+  structure otherwise (`Spec.entrywise*`; a flat one reads no cap, `RankSpec.entrywise`), stating Adam's coherence
+  premise where sign-like. Step leaves raise their flats and kinks as hazards
+  (h 1[h > 0] states relu's premises). Without the core `Balanced` claims no sign outer product. The unused
+  `core.scale_max` / `scale_add` and the core's `max` op are gone.
+- **Bounds items (2026-12-30).** `bounds.scaled` answers None, not an empty truthy `Scaled()`, where its table has no
+  statistics. `positive_floor`'s "always" says it holds in every executed dtype.
+- **Duration conformance (2026-12-31).** `training_conformance` (was `batch_conformance`) runs along tokens at a fixed
+  batch as well as along batch over fixed data: each parameter's displacement orthogonal to its init against Delta, and
+  each decayed init's lost share against ISO_HORIZON's fixed decay horizon, neither read from the schedule under
+  test. Targets are the init softmax plus a Gaussian of the label's covariance (zero mean gradient, Gaussian
+  innovations); a mean-dominated scale is refused. Planted +-1/2 on lr, heavy ball's beta1 and weight decay fire on each axis; null calibrated on held-out
+  seeds (|bias| <= 0.06 at 0.15). The run derives each step's loss seed once: 2.5x faster.

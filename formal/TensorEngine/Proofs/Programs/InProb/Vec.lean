@@ -6,6 +6,7 @@
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.InProb.Prob
+import TensorEngine.Proofs.Programs.Stability.Transfer
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 
@@ -67,7 +68,7 @@ end Det
 /-- A vector close to a mean-square bounded one is mean-square bounded. -/
 lemma MsBdd.of_close {X X' : RVec M} (hX : Close X X') (hX' : MsBdd X') : MsBdd X := by
   have hd : BddInProb (M := M) fun n Ws => ms (fun i => X n Ws i - X' n Ws i) :=
-    bddInProb_of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero]) (msToZero_iff.1 hX) ε hε
+    CvP.bdd (msToZero_iff.1 hX)
   refine Tight.mono (.of_forall fun n Ws => ?_)
     (Tight.add (Tight.const_mul hd (a := 2) zero_le_two) (Tight.const_mul hX' (a := 2) zero_le_two))
   have := ms_add_le (X n Ws - X' n Ws) (X' n Ws)
@@ -120,20 +121,23 @@ lemma close_lip {X X' : RVec M} (hX : Close X X') {g : ℝ → ℝ} {L : ℝ} (h
   rw [← ms_const_mul]
   exact ms_le_of_abs_le fun i => (hg _ _).trans (by rw [abs_mul]; exact mul_le_mul_of_nonneg_right (le_abs_self L) (abs_nonneg _))
 
-/-- ToZero of the summed mean squares of finitely many close pairs. -/
+/-- The summed mean squares of finitely many close pairs tend to 0. -/
 lemma toZero_sum_ms {t : ℕ} {X X' : Fin t → RVec M} (h : ∀ r, Close (X r) (X' r)) :
-    ToZero (M := M) fun n Ws => ∑ r, ms (fun i => X r n Ws i - X' r n Ws i) := by
+    CvP (matsLaw M) (fun n Ws => ∑ r, ms (fun i => X r n Ws i - X' r n Ws i)) 0 := by
   intro ε hε
-  refine tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ |∑ r, ms (fun i => X r n Ws i - X' r n Ws i)|) => ?_)
+  refine tendsto_measure_zero_of_subset'
+    (fun n Ws (hw : ε ≤ |∑ r, ms (fun i => X r n Ws i - X' r n Ws i) - 0|) => ?_)
     (sum_msToZero (V := fun r n Ws i => X r n Ws i - X' r n Ws i) h ε hε)
   show ε ≤ ∑ r, ms (fun i => X r n Ws i - X' r n Ws i)
-  rwa [abs_of_nonneg (sum_nonneg fun r _ => ms_nonneg _)] at hw
+  rwa [sub_zero, abs_of_nonneg (sum_nonneg fun r _ => ms_nonneg _)] at hw
 
 lemma close_vec_lip {t : ℕ} {X X' : Fin t → RVec M} (h : ∀ r, Close (X r) (X' r)) {g : (Fin t → ℝ) → ℝ} {L : ℝ}
     (hg : ∀ x y, |g x - g y| ≤ L * ‖x - y‖) :
     Close (fun n Ws i => g fun r => X r n Ws i) (fun n Ws i => g fun r => X' r n Ws i) := by
   rw [Close, msToZero_iff]
-  refine toZero_of_le (fun n Ws => ?_) (toZero_const_mul (toZero_sum_ms h) (L ^ 2))
+  refine Rate.CvI.zero_of_abs_le_abs Rate.rateClosed_probRate
+    (((CvP.const (L ^ 2)).mul (toZero_sum_ms h)).congr_lim (mul_zero _))
+    fun n Ws => ?_
   rw [abs_of_nonneg (ms_nonneg _)]
   refine le_trans ?_ (le_abs_self _)
   have hpt : ∀ i, (g (fun r => X r n Ws i) - g (fun r => X' r n Ws i)) ^ 2
@@ -181,10 +185,10 @@ lemma close_mul_bdd {X X' Y Y' : RVec M} (hX : Close X X') (hY : Close Y Y') {B 
   set P : RV M := fun n Ws => ms (fun i => X' n Ws i * (Y n Ws i - Y' n Ws i)) with hPdef
   have hdY := msToZero_iff.1 hY
   have hdX := msToZero_iff.1 hX
-  have hP : ToZero P := by
-    refine toZero_of_sq_le (W := fun n Ws => ms (fun i => Y n Ws i - Y' n Ws i)
+  have hP : CvP (matsLaw _) P 0 := by
+    refine Rate.CvI.zero_of_sq_le Rate.rateClosed_probRate (W := fun n Ws => ms (fun i => Y n Ws i - Y' n Ws i)
       * (4 * B ^ 2 * ((∑ i, X' n Ws i ^ 4) / n))) ?_ fun n Ws => ?_
-    · refine toZero_of_le_mul hdY (Tight.const_mul (a := 4 * B ^ 2) h4 (by positivity)) fun n Ws => ?_
+    · refine CvP.zero_of_le_mul hdY (Tight.const_mul (a := 4 * B ^ 2) h4 (by positivity)) fun n Ws => ?_
       have hA : 0 ≤ (∑ i, X' n Ws i ^ 4) / n :=
         div_nonneg (sum_nonneg fun i _ => by positivity) (Nat.cast_nonneg n)
       rw [abs_mul, abs_of_nonneg (by positivity : (0 : ℝ) ≤ 4 * B ^ 2 * ((∑ i, X' n Ws i ^ 4) / n))]
@@ -192,7 +196,8 @@ lemma close_mul_bdd {X X' Y Y' : RVec M} (hX : Close X X') (hY : Close Y Y') {B 
         (fun i => (abs_sub _ _).trans (by linarith [hYB n Ws i, hY'B n Ws i]))
       rw [hPdef]; linarith
   rw [Close, msToZero_iff]
-  refine toZero_of_le (fun n Ws => ?_) (toZero_add (toZero_const_mul hdX (2 * B ^ 2)) (toZero_const_mul hP 2))
+  refine Rate.CvI.zero_of_abs_le_abs Rate.rateClosed_probRate
+    ((((CvP.const (2 * B ^ 2)).mul hdX).add ((CvP.const 2).mul hP)).congr_lim (by simp)) fun n Ws => ?_
   rw [abs_of_nonneg (ms_nonneg _)]
   refine le_trans ?_ (le_abs_self _)
   have he : (fun i => X n Ws i * Y n Ws i - X' n Ws i * Y' n Ws i)
@@ -209,16 +214,16 @@ lemma close_mul_bdd {X X' Y Y' : RVec M} (hX : Close X X') (hY : Close Y Y') {B 
   linarith
 
 /-- A random scalar multiple. -/
-lemma close_smul {α α' : RV M} (hα : ToZero fun n Ws => α n Ws - α' n Ws)
+lemma close_smul {α α' : RV M} (hα : CvP (matsLaw _) (fun n Ws => α n Ws - α' n Ws) 0)
     (hα' : BddInProb fun n Ws => |α' n Ws|) {X X' : RVec M} (hX : Close X X') (hX' : MsBdd X') :
     Close (fun n Ws i => α n Ws * X n Ws i) (fun n Ws i => α' n Ws * X' n Ws i) := by
   have hdX := msToZero_iff.1 hX
   have hd : BddInProb (M := M) fun n Ws => |α n Ws - α' n Ws| :=
-    bddInProb_of_tendsto 0 fun ε hε => toZero_of_le (fun n Ws => by rw [sub_zero, abs_abs]) hα ε hε
+    (hα.comp _ continuous_abs.continuousAt).bdd
   have hZ1 : BddInProb (M := M) fun n Ws => 2 * (|α' n Ws| + |α n Ws - α' n Ws|) ^ 2 :=
     Tight.const_mul (Tight.pow (Tight.add hα' hd) (fun n Ws => by positivity) 2) (by norm_num)
-  have hT1 : ToZero (M := M) fun n Ws => 2 * α n Ws ^ 2 * ms (fun i => X n Ws i - X' n Ws i) := by
-    refine toZero_of_le_mul hdX hZ1 fun n Ws => ?_
+  have hT1 : CvP (matsLaw M) (fun n Ws => 2 * α n Ws ^ 2 * ms (fun i => X n Ws i - X' n Ws i)) 0 := by
+    refine CvP.zero_of_le_mul hdX hZ1 fun n Ws => ?_
     have h0 := ms_nonneg (fun i => X n Ws i - X' n Ws i)
     rw [abs_of_nonneg (by positivity), abs_of_nonneg h0]
     have : α n Ws ^ 2 ≤ (|α' n Ws| + |α n Ws - α' n Ws|) ^ 2 := by
@@ -227,13 +232,14 @@ lemma close_smul {α α' : RV M} (hα : ToZero fun n Ws => α n Ws - α' n Ws)
       have := abs_add_le (α' n Ws) (α n Ws - α' n Ws)
       simpa using this
     nlinarith
-  have hT2 : ToZero (M := M) fun n Ws => 2 * (α n Ws - α' n Ws) ^ 2 * ms (X' n Ws) := by
-    refine toZero_of_le_mul hα (Tight.const_mul (Tight.mul hd hX' fun n Ws => ms_nonneg _) (by norm_num : (0 : ℝ) ≤ 2)) fun n Ws => ?_
+  have hT2 : CvP (matsLaw M) (fun n Ws => 2 * (α n Ws - α' n Ws) ^ 2 * ms (X' n Ws)) 0 := by
+    refine CvP.zero_of_le_mul hα
+      (Tight.const_mul (Tight.mul hd hX' fun n Ws => ms_nonneg _) (by norm_num : (0 : ℝ) ≤ 2)) fun n Ws => ?_
     have h0 := ms_nonneg (X' n Ws)
     rw [abs_of_nonneg (by positivity), sq, ← abs_mul_abs_self (α n Ws - α' n Ws)]
     nlinarith [abs_nonneg (α n Ws - α' n Ws)]
   rw [Close, msToZero_iff]
-  refine toZero_of_le (fun n Ws => ?_) (toZero_add hT1 hT2)
+  refine Rate.CvI.zero_of_abs_le_abs Rate.rateClosed_probRate ((hT1.add hT2).congr_lim (add_zero 0)) fun n Ws => ?_
   rw [abs_of_nonneg (ms_nonneg _)]
   refine le_trans ?_ (le_abs_self _)
   have he : (fun i => α n Ws * X n Ws i - α' n Ws * X' n Ws i)

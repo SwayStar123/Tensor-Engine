@@ -6,6 +6,43 @@ import Mathlib.Tactic.Linarith
 
 namespace TensorEngine.Core.Premises
 
+inductive Arithmetic : Term.Node → Term.Val → Prop
+  | input {slot ls v} : Arithmetic (.input slot ls) v
+  | scalar {ls f args v} : Arithmetic (.co ls f args) v
+  | contract {ls args v} : Arithmetic (.ein ls args) v
+  | stop {ls arg v} : Arithmetic (.stop ls arg) v
+  | sum {ls axes arg b} : Arithmetic (.red ls axes arg b) (.how .sum)
+  | mean {ls axes arg b} : Arithmetic (.red ls axes arg b) (.how .mean)
+  | parameter {ls} : Arithmetic (.leaf ls) .param
+  | factor : Arithmetic (.leaf []) .factor
+  | literal {q} : Arithmetic (.leaf []) (.lit q)
+
+private theorem unpartitioned_sound {t n} (h : unpartitioned t n) :
+    Arithmetic (t.nd n) (t.val n) := by
+  unfold unpartitioned at h
+  generalize t.nd n = node, t.val n = value at *
+  split at h <;> first | contradiction | constructor
+
+/-- Every producer in the supplied cone is unmasked arithmetic, with no
+    dormant parameters. All external inputs are dense and every internal
+    edge leads strictly backwards. No lower-tail fact is inferred. -/
+theorem singleSupport_sound {cone} (h : singleSupport cone) :
+    cone ≠ [] ∧ ∀ s i, (s, i) ∈ cone.zipIdx →
+      s.dormant = false ∧ s.program.term.masks = [] ∧
+      (∀ e, Sum.inl e ∈ s.inputs → e = "dense") ∧
+      (∀ j, Sum.inr j ∈ s.inputs → j < i) ∧
+      ∀ n, n < s.program.term.nodes.size → Arithmetic (s.program.nd n) (s.program.val n) := by
+  simp only [singleSupport, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true] at h
+  refine ⟨by simpa using h.1, ?_⟩
+  intro s i hi
+  obtain ⟨⟨⟨live, masks⟩, ports⟩, nodes⟩ := h.2 (s,i) hi
+  refine ⟨live, by simpa using masks, ?_, ?_, fun n hn =>
+    unpartitioned_sound (nodes n (List.mem_range.mpr hn))⟩
+  · intro e he
+    simpa using ports (.inl e) he
+  · intro j hj
+    simpa using ports (.inr j) hj
+
 def DisjointSources (a b : List Nat) := ∀ x ∈ a, x ∉ b
 
 theorem apart_sound {a b} (h : apart a b) : DisjointSources a b := by

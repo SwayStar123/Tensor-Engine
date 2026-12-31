@@ -25,16 +25,16 @@ theorem transformer_adam_qk_step1_law : QKStep1Statement := by
   intro c hc l h
   have h1 := transformer_adam_qk_step1 hc (le_refl 1) l h
   have hown : ∀ m : Mat c.L c.H, (∀ p, matInRE m p = .row ((tfF c).fw (.a l p))) →
-      ToConst (M := (tfF c).net.nMat 1) (fun _ Ws => ∑ p, Stab.ms (own1 c 1 m (.row ((tfF c).fw (.a l p))) Ws)) 0 →
+      CvP (matsLaw ((tfF c).net.nMat 1)) (fun _ Ws => ∑ p, Stab.ms (own1 c 1 m (.row ((tfF c).fw (.a l p))) Ws)) 0 →
       CvP (law c) (ownMs c (.mat m) 0) 0 := fun m hm hz =>
     cvP_of_toConst c 1 (Φ := fun n Ws => ∑ p, Stab.ms ((runW c 1 Ws 0).own (runW c 1 Ws 1) (.mat m) p))
       (fun n => Finset.measurable_sum _ fun p _ => measurable_own hc (.mat m) p n (T := 1) (t := 0))
-      (fun _ _ => rfl) (toConst_congr (fun _ _ Ws => sum_congr rfl fun p _ => by
+      (fun _ _ => rfl) (CvP.congr_pos (fun _ _ Ws => sum_congr rfl fun p _ => by
         rw [ms_own_one, hm p]) hz)
   refine ⟨hown _ (fun _ => rfl) h1.1, hown _ (fun _ => rfl) h1.2.1, fun p q => ⟨?_, ?_⟩⟩
   · exact cvP_of_toConst c 1 (obs_sc hc (T := 1) (t := 1) l h p q).1 (fun _ _ => rfl)
-      (toConst_congr (fun _ _ Ws => (transformer_adam_executed c 1 Ws).2.2.1 l h p q) (h1.2.2 p q).1)
+      (CvP.congr_pos (fun _ _ Ws => (transformer_adam_executed c 1 Ws).2.2.1 l h p q) (h1.2.2 p q).1)
   · exact cvP_of_toConst c 1 (obs_P hc (T := 1) (t := 1) l h p q).1 (fun _ _ => rfl)
-      (toConst_congr (fun _ _ Ws => (transformer_adam_executed c 1 Ws).2.2.2.1 l h p q) (h1.2.2 p q).2)
+      (CvP.congr_pos (fun _ _ Ws => (transformer_adam_executed c 1 Ws).2.2.2.1 l h p q) (h1.2.2 p q).2)
 
 end TensorEngine.Programs.Transformer

@@ -128,7 +128,8 @@ def flat_at(op, defn, values, graph):
         i = out.args[0].index
         c = values[i]
         # The registry supplies the executed derivative certificate, including torch's breakpoint convention.
-        if c is not None and all(image.derivative_vanishes(x, dtype) for x, dtype in c.points()):
+        if c is not None and c.exact is not None and all(image.derivative_vanishes(x, dtype)
+                                                          for x, dtype in c.points()):
             return [j == i for j in range(len(values))], False
     if (r := row(op, defn, graph)) and any(r.flat) and divisor(op, defn, ()):
         return list(r.flat[:-1]), r.flat[-1]

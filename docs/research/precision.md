@@ -16,7 +16,8 @@ Built in `tensor_engine/precision/`, see `docs/done.md`. Open:
   instead of n^-1/2: lint misses the logits' init drift, `precision_lint.py`); a zero-init bias's trained RMS
   shrinks with width (-0.14 to -0.28) against `DOMINANT_PART` (findings 2026-10-30); the fraction check sees
   finite-size exponent corrections (up to ~15%) and is reported, not asserted. Adam's first moment m has no
-  stored-tensor row (`Precision.moments` covers v only). `precision_lint.py` covers MLPs only (no transformer).
+  stored-tensor row, and no v row has an entry law (`Precision.state` is read by the eps row only). Backward
+  tensors have no init reading, so an init loss-scale window reads gradients only. `precision_lint.py` covers MLPs only (no transformer).
 - Accumulation: sinkhorn's backward sums stay undeclared (they cancel beyond independent terms, against
   `BOUNDED_PARTIAL_SUMS`; the per-sweep rate is not derived), so `lint` reports its ops unchecked. Measure the
   trained gains (contract, attend, softmax / norm / residual gradients, expand, feature_reduce, pool, grouped,

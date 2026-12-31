@@ -9,7 +9,7 @@ import numpy as np
 
 from ..defn import movement, term
 from ..defn.memo import term_for
-from .. import provenance, rulelang
+from .. import rulelang
 from ..assumptions import (INPUT_PROPORTIONAL_UPDATE, REPRESENTATIVE_SELECTION, GradientScale,
                            Stated)
 from ..capture import join_scaled, leading_indices
@@ -19,8 +19,7 @@ from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from ..index_maps import IndexMap, Map
-from .base import (MAPS, MOVES_COORDINATES, SHIFTS, Dependence, Primitive, Sums, UnsupportedFirstStepError,
-                   attr_axes, equal, own_sum, laid_out_pairwise, passes, rescaled)
+from .base import (MAPS, SHIFTS, Primitive, Sums, UnsupportedFirstStepError, attr_axes, laid_out_pairwise, passes)
 from .dependence import FINITE, Gather, Known, copies, gather_constants
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -153,7 +152,7 @@ class Concat(Gather, Primitive):
             return IndexMap((Map(keys="part", passes=True, row_use="partition" if axis == 2 else ""),) * n, None)
         placed = _placed(self, op)
         if placed is None:
-            return IndexMap((Map(unsure=True),) * n)      # where each part sits is not known: no read is certain
+            return IndexMap((Map(unsure=True, blind=True),) * n)      # where each part sits is not known: no read is certain
         return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed), uniform=True,
                         origins=tuple(range(n)))
 
@@ -205,24 +204,6 @@ class Concat(Gather, Primitive):
     def capture_inputs(self, op, laws, scales):
         return leading_indices([t.size + scales[t.name] * 2 for t in op.inputs])
 
-    def rescaling(self, op):
-        parts = range(len(op.inputs))
-        return rescaled(op, {i: int(i == 0) for i in parts}, equal(*parts))
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # its inputs side by side: the mean of their second moments
-
-    def own_gains(self, op):
-        return own_sum(MOVES_COORDINATES)
-
-    def init_parity(self, op, xs, sweep):
-        out = xs[0]
-        for p in xs[1:]:
-            out = provenance.par_merge(out, p)
-        return out
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz_layouts(self, op):

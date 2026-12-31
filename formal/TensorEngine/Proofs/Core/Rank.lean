@@ -3,7 +3,8 @@
    Only "none off a flat update" is a fact about the rule model (`rank_unread`). A flat orthogonalised or SOAP step's
    rank is its declared cap, nothing more: what the cap means for the gradient rests on the stated `FULL_RANK_GRADIENT`
    / `CAPPED_RANK_GRADIENT` / `RANK_READING`. The balanced step's rank one rests on the trusted rank-one flag
-   (`RANK_ONE_GRADIENT`, stated) and the fact `balanced_diagonal_step_rank_at_most_gradient_rank`. -/
+   (`RANK_ONE_GRADIENT`, stated) and the fact `balanced_diagonal_step_rank_at_most_gradient_rank`. A flat entrywise
+   normalised step, of an uncapped flat step only (`Desc.wf`), reads no cap (`ENTRY_MOMENTS_SPREAD`, stated). -/
 import TensorEngine.Proofs.Core.Structure
 
 namespace TensorEngine.Core.Structure
@@ -19,7 +20,8 @@ theorem rank_unread (fi fo : Exp) (how : String) (pos : Exp) (r : Option RankSet
 
 /-- The rank table: none for a structure other than flat (the rule model's gain reads none there); for a flat
     orthogonalised or two-sided SOAP step its declared cap (a restatement of the descriptor, no link to the
-    gradient's rank); for a flat balanced step whose descriptor flags a rank-one gradient, one. -/
+    gradient's rank); for a flat balanced step whose descriptor flags a rank-one gradient, one; for a flat entrywise
+    normalised step of an uncapped flat step, none. -/
 inductive RankSpec : Desc → Cap → Prop
   | unread (d : Desc) (k : Kind) : Spec d k → k ≠ .flat →
       (∀ fi fo pos r part,
@@ -32,12 +34,15 @@ inductive RankSpec : Desc → Cap → Prop
       rank is at most the gradient's (the fact). -/
   | balanced (n : Nat) : Spec (.balanced true n) .flat → balanced_diagonal_step_rank_at_most_gradient_rank →
       RankSpec (.balanced true n) Cap.one
+  /-- A flat entrywise normalised step of an uncapped flat step reads none (full rank: the stated
+      `ENTRY_MOMENTS_SPREAD`). -/
+  | entrywise (d : Desc) : Spec (.entrywise d) .flat → d.cap = .none → RankSpec (.entrywise d) .none
 
 theorem Kind.str_flat {k : Kind} (h : k ≠ .flat) : k.str ≠ "flat" := by
   cases k <;> simp_all [Kind.str]
 
-theorem Desc.rank_sound (d : Desc) : RankSpec d d.rank := by
-  have hs := Desc.decide_sound d
+theorem Desc.rank_sound (d : Desc) (hw : d.wf = true) : RankSpec d d.rank := by
+  have hs := Desc.decide_sound d hw
   by_cases hf : d.decide = .flat
   · have hr : d.rank = d.cap := by simp [Desc.rank, hf]
     rw [hr]
@@ -57,6 +62,13 @@ theorem Desc.rank_sound (d : Desc) : RankSpec d d.rank := by
       cases one
       · simp [Desc.decide] at hf
       · exact .balanced n hs balanced_diagonal_step_rank_at_most_gradient_rank_holds
+    | entrywise e =>
+      simp only [Desc.wf, Bool.and_eq_true, Bool.not_eq_true'] at hw
+      have he : e ≠ .plain := by
+        rintro rfl
+        simp [Desc.decide] at hf
+      have hef : e.decide = .flat := by simpa [Desc.decide, he] using hf
+      exact .entrywise e hs (by simpa [cappedFlat, hef] using hw.2)
   · have hr : d.rank = .none := by simp [Desc.rank, hf]
     rw [hr]
     exact .unread d d.decide hs hf fun fi fo pos r part => rank_unread fi fo _ pos r part (Kind.str_flat hf)
@@ -68,6 +80,7 @@ theorem RankSpec.deterministic {d : Desc} {c : Cap} (h : RankSpec d c) : d.rank 
   | spectral c hs => simp [Desc.rank, Spec.deterministic hs, Desc.cap]
   | rotated sl sr b c hs => simp [Desc.rank, Spec.deterministic hs, Desc.cap]
   | balanced n hs _ => simp [Desc.rank, Spec.deterministic hs, Desc.cap]
+  | entrywise d hs _ => simp [Desc.rank, Spec.deterministic hs, Desc.cap]
 
 end TensorEngine.Core.Structure
 

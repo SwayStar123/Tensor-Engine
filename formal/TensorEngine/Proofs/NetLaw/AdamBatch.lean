@@ -84,10 +84,10 @@ lemma measurable_init_obs {F : ∀ n, Net n d → ℝ} (hF : ∀ n, Measurable f
 /-- A program-array limit of an observable of the run from `init` holds for the run from iid N(0, 1) weights. -/
 lemma netLawD_of {F : ∀ n, Net n d → ℝ} (hF : ∀ n, Measurable fun θ : (Fin n → Fin d → ℝ) × (Fin n → Fin n → ℝ) ×
       (Fin n → ℝ) => F n (networkStateD θ)) {Lim : ℝ}
-    (h : ToConst (M := K c.B d T + 1) (fun n Ws => F n (init c T Ws)) Lim) :
+    (h : CvP (matsLaw (K c.B d T + 1)) (fun n Ws => F n (init c T Ws)) Lim) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |F n (networkStateD θ) - Lim|}) atTop (𝓝 0) := by
   refine netLawD_tendsto_std (o_lt_K c T) (fun n θ => F n (networkStateD θ)) hF ?_
-  simpa only [init_eq, ToConst, InProb.ToZero] using h
+  simpa only [init_eq, CvP, gt_iff_lt] using h
 
 section Gen
 
@@ -106,7 +106,7 @@ lemma measurable_netOut (t b : ℕ) :
 /-- **iid network law from the program-array limit**: the executed output on a training input after t batch Adam
     steps converges in probability to the limit Lim of the output of the run from the program arrays. -/
 theorem adam_batch_out_netLaw_of {t b : ℕ} {Lim : ℝ}
-    (h : ToConst (M := K c.B d T + 1) (fun _ Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W
+    (h : CvP (matsLaw (K c.B d T + 1)) (fun _ Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W
         (run c (init c T Ws) t).U (run c (init c T Ws) t).v (c.xs b)) Lim) : ∀ ε : ℝ, 0 < ε →
     Tendsto (fun n => netLawD d n {θ | ε ≤ |BatchLimit.netOut c.act (run c (networkStateD θ) t).W
         (run c (networkStateD θ) t).U (run c (networkStateD θ) t).v (c.xs b) - Lim|}) atTop (𝓝 0) :=
@@ -132,7 +132,7 @@ lemma measurable_netAvg {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hselB :
     converges in probability to the limit Lim of the average from the program arrays. -/
 theorem adam_batch_avg_netLaw_of {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (hselB : ∀ e, (sel e).2.2 < c.B)
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) {Lim : ℝ}
-    (h : ToConst (M := K c.B d T + 1)
+    (h : CvP (matsLaw (K c.B d T + 1))
       (fun n Ws => (∑ i, f fun e => netQ c T Ws (sel e).1 (sel e).2.1 (sel e).2.2 i) / n) Lim) :
     ∀ ε : ℝ, 0 < ε → Tendsto (fun n => netLawD d n {θ | ε ≤ |(∑ i, f fun e =>
         netQState c (run c (networkStateD θ) (sel e).2.1) (sel e).1 (sel e).2.2 i) / n - Lim|}) atTop (𝓝 0) :=

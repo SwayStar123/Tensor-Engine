@@ -4,8 +4,8 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (PARAM, POSITION, SUBGAUSSIAN, Dependence, Primitive, Sums, Tail, bounded, derived_scale_tail,
-                   param_along, passes, rescaled, sign_symmetric_draw)
+from .base import (POSITION, SUBGAUSSIAN, Primitive, Sums, Tail, bounded, derived_scale_tail, param_along, passes,
+                   sign_symmetric_draw)
 
 
 def aligned(op, w):
@@ -78,22 +78,10 @@ class Gain(Primitive):
             return Tail(SUBGAUSSIAN, param_along(op, op.param.shape)) if bounded(tails[0]) else None
         return derived_scale_tail(tails[0])
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 1})  # x * w
-
-
-    def carried(self, op):
-        return op.inputs
-
-    def dependence(self, op):
-        return Dependence()     # its input times a parameter independent of it at init
 
     # ----- structural zeros: x * w ---------------------------------------------------------------------------------
     def invariance(self, op, out, copies):
         return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # w multiplies, independent of x: x's oddness holds
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),

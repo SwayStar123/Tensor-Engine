@@ -150,6 +150,11 @@ lemma CvP.congr_ae {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (h : ∀ᶠ n in atTop,
   (hX ε hε).congr' (h.mono fun n hn => measure_congr (Filter.eventuallyEq_set.2
     (hn.mono fun ω hω => by simp only [Set.mem_ofPred_eq, hω])))
 
+/-- Observables equal at all large n have the same limit in probability. -/
+lemma CvP.congr_ev {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (h : ∀ᶠ n in atTop, ∀ ω, X n ω = Y n ω) (hX : CvP μ X c) :
+    CvP μ Y c :=
+  hX.congr_ae (h.mono fun _ hn => ae_of_all _ hn)
+
 /-- A variable dominated on events of probability → 1 by one vanishing in probability vanishes in probability. -/
 lemma cvp_zero_of_le_on {Y Z : ∀ n, Ω n → ℝ} {G : ∀ n, Set (Ω n)} (hZ : CvP μ Z 0)
     (hG : Tendsto (fun n => μ n (G n)ᶜ) atTop (𝓝 0)) (h : ∀ᶠ n in atTop, ∀ ω ∈ G n, |Y n ω| ≤ Z n ω) :
@@ -174,6 +179,18 @@ lemma CvP.transport {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)] {μ' 
     (hmap : ∀ n, (μ' n).map (f n) = μ n) {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) :
     CvP μ' (fun n ω => X n (f n ω)) c :=
   Rate.CvI.transport Rate.rateClosed_probRate hf hmap h
+
+/-- A limit of the first factor holds under a product law. -/
+lemma CvP.prod_fst {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)] {ν : ∀ n, Measure (Ω' n)}
+    [∀ n, IsProbabilityMeasure (ν n)] {X : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ X c) :
+    CvP (fun n => (μ n).prod (ν n)) (fun n p => X n p.1) c :=
+  h.transport (fun _ => measurable_fst) fun n => by rw [Measure.map_fst_prod, measure_univ, one_smul]
+
+/-- A limit of the second factor holds under a product law. -/
+lemma CvP.prod_snd {Ω' : ℕ → Type*} [∀ n, MeasurableSpace (Ω' n)] {ν : ∀ n, Measure (Ω' n)}
+    [∀ n, IsProbabilityMeasure (ν n)] [∀ n, SFinite (μ n)] {Y : ∀ n, Ω n → ℝ} {c : ℝ} (h : CvP μ Y c) :
+    CvP (fun n => (ν n).prod (μ n)) (fun n p => Y n p.2) c :=
+  h.transport (fun _ => measurable_snd) fun n => by rw [Measure.map_snd_prod, measure_univ, one_smul]
 
 /-- Continuous mapping in two variables. -/
 lemma CvP.comp₂ {X Y : ∀ n, Ω n → ℝ} {a b : ℝ} (hX : CvP μ X a) (hY : CvP μ Y b) (F : ℝ → ℝ → ℝ)
@@ -212,6 +229,10 @@ lemma CvP.finset_sum {ι : Type*} (s : Finset ι) {X : ι → ∀ n, Ω n → �
   Rate.CvI.finset_sum Rate.rateClosed_probRate s h
 
 variable [∀ n, IsProbabilityMeasure (μ n)]
+
+/-- A deterministic convergent sequence converges in probability. -/
+lemma CvP.of_tendsto {e : ℕ → ℝ} {c : ℝ} (h : Tendsto e atTop (𝓝 c)) : CvP μ (fun n _ => e n) c :=
+  Rate.CvI.of_tendsto Rate.rateIdeal_probRate h
 
 /-- Two families of events that cover everything and whose probabilities tend to 0 are impossible. -/
 lemma CvP.false_of_cover {A B : ∀ n, Set (Ω n)}
