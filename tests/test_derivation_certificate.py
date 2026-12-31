@@ -3556,3 +3556,19 @@ def test_a_later_solve_binds_its_terms_on_the_first_solves_witnesses():
     named = _term_named(emitted)[1:]
     assert all(not ops & bound for ops in named), named
     assert any(ops & bound for ops in _term_named(emitted[1:])), _term_named(emitted[1:])
+
+
+@needs_core
+@pytest.mark.parametrize("planted", [True, False], ids=["planted", "clean"])
+def test_a_second_op_of_one_output_is_refused(planted):
+    """`CertData.line`: a binding is scoped by output, so the core refuses a second op of one output (op 1 given op 0's,
+    as the bound lines of a derivation); the clean certificate checks."""
+    lines = plants._lines()
+    first = re.search(r" out=(\S+) ", next(line for line in lines if line.startswith("op 0 "))).group(1)
+    edited = [re.sub(r" out=\S+ ", f" out={first} ", line, count=1) if planted and line.startswith("op 1 ") else line
+              for line in lines]
+    if planted:
+        with pytest.raises(core.CoreError, match=f"two ops of output {first}"):
+            plants._checked(edited, rebound=True)
+    else:
+        assert plants._checked(edited, rebound=True).verdicts

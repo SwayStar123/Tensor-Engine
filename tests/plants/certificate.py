@@ -530,15 +530,6 @@ def _graph_edited():
                      for line in lines])
 
 
-def _out_twice(planted: bool):
-    """mlp's certificate, op 1 given op 0's output where ``planted``, as the bound lines of a derivation: a binding is
-    scoped by output, so the core refuses a second op of one (`CertData.line`)."""
-    lines = _lines()
-    first = re.search(r" out=(\S+) ", next(l for l in lines if l.startswith("op 0 "))).group(1)
-    return _checked([re.sub(r" out=\S+ ", f" out={first} ", line, count=1) if planted and line.startswith("op 1 ")
-                     else line for line in lines], rebound=True)
-
-
 COHERENT = frozenset({"init coherence"})
 BELOW_ONE = "propagation share (provenance.derive_propagation: a share below 1 or none)"
 
@@ -1339,8 +1330,6 @@ PLANTS = {
               silent=_certified(CLEAN), core=True),
         # hole 7: the core digests the graph lines it read
         Plant(_graph_edited, _clean, raises=core.CoreError, silent=_certified(CLEAN), core=True),
-        Plant(lambda: _out_twice(True), lambda: _out_twice(False), raises=core.CoreError, silent=_certified(CLEAN),
-              core=True),
         # break-it: the axis, assumptions and premises are bound too; the assumptions set no call or op field
         Plant(lambda: _assume("ic=-", "ic=_", rebound=False), _clean, raises=core.CoreError, silent=_certified(CLEAN),
               core=True),
