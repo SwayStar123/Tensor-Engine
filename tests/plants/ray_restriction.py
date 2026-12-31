@@ -1,12 +1,14 @@
 """Plants of the ray restriction audit (`tests.ray_restriction_audit`): a stack whose stream starts at a readout of the
-outer level, on the ray where outer and depth grow together. Fault: the engine before `solve._built_writes` and
-`solve._role_gaps` (each alone makes the separate rules restrict to the ray), its per-axis product's statement dropped."""
+outer level, on the ray where outer and depth grow together. Fault: a separate point whose readout takes the first
+layer's scales instead of its restriction to the ray (reverting `solve._built_writes` and `solve._role_gaps`, the earlier
+fault, no longer changes the shipped engine's separate rules)."""
 from __future__ import annotations
 
+from dataclasses import replace
 from fractions import Fraction
 from unittest import mock
 
-from tensor_engine import SGD, Mono, solve
+from tensor_engine import SGD, Mono, provenance
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY
 from tests import ray_restriction_audit as audit
@@ -30,14 +32,18 @@ def _audit():
     return audit.check_ray_restriction(_stack(), SGD, RAY)
 
 
-def _unstated_before_the_fixes():
-    with (mock.patch.object(audit, "coefficient_premises", lambda d: {n: () for n in (*d.source.params, *d.factors)}),
-          mock.patch.object(solve, "_built_writes", lambda *args: {}),
-          mock.patch.object(solve, "_role_gaps", lambda readings: False)):
+def _unrestricted_readout():
+    restrict = provenance.along_ray
+
+    def along_ray(d, rates):
+        restricted = restrict(d, rates)
+        return replace(restricted, scales={**restricted.scales, "W_out": restricted.scales["W_in"]})
+
+    with mock.patch.object(provenance, "along_ray", along_ray):
         return _audit()
 
 
 PLANTS = {
     "tests.ray_restriction_audit:check_ray_restriction": (
-        Plant(_unstated_before_the_fixes, _audit, fired=bool, silent=lambda found: not found, core=True),),
+        Plant(_unrestricted_readout, _audit, fired=bool, silent=lambda found: not found, core=True),),
 }
