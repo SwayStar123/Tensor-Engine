@@ -11,7 +11,6 @@ noncomputable section
 
 namespace TensorEngine.Soundness
 
-open Programs (CvP)
 open Programs.GenX.NonSmooth (pl1_fin norm_fin1)
 
 /-! ### Pseudo-Lipschitz functions of one variable -/
