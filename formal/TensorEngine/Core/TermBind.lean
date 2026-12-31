@@ -152,7 +152,8 @@ def ratOf (s : String) : Option Rat :=
   | _ => none
 
 /-- Why a factor leaf of `t` is not the op line's fused literal (`adUse` with a parameter, else `adFactor`); a free
-    factor's leaf is witness data (the run's value of a multiplier the solve decides: no certificate value fixes it). -/
+    factor's leaf is witness data (the run's value of a multiplier the solve decides, at a generic relative value,
+    `term_witness.FREE`: no certificate value fixes it). -/
 def factorFault (g : GOp) (t : Valued) (leaf : Nat → Option (Array Float)) : Option String :=
   let key := if g.param.isSome then "adUse" else "adFactor"
   let factors := t.suppliedNodes.filter fun n => t.val n matches .factor

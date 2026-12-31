@@ -26,6 +26,8 @@ SIZE = 2        # the batch's witness extent (`liveness.executed`'s): the least 
 # run, at the largest such extent the first run's moved ops need (a head dim of 64), every other dim still small
 FIXED_SMALL, FIXED_MAX = 16, 128
 SEED = 0
+FREE = 0.75     # each free factor's value relative to its base (`GraphModel.factors`): generic, so a term reading it
+                # at another power differs (its leaf is witness data: `TermBind.factorFault`)
 
 
 @dataclass(frozen=True)
@@ -300,6 +302,7 @@ def _run(graph, buffers, fixed_max: int) -> tuple[list, object]:
     fixed = {name for op in small.ops for name in primitives.of(op).derived_extents(op, lambda d: extents[d.name])}
     model, inputs = executed(small, {n: k for n, k in extents.items() if n not in fixed}, depth=1, seq=seq,
                              buffers=buffers)
+    model.factors = dict.fromkeys(model.factors, FREE)
     gen = torch.Generator().manual_seed(SEED)
     with torch.no_grad():
         for key in model.params.keys():
