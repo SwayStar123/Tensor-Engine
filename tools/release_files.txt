@@ -1601,6 +1601,7 @@ formal/TensorEngine/Proofs/Core/Member.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean
 formal/TensorEngine/Proofs/Core/Moment.lean
 formal/TensorEngine/Proofs/Core/MomentActs.lean
+formal/TensorEngine/Proofs/Core/MomentApi.lean
 formal/TensorEngine/Proofs/Core/Moments.lean
 formal/TensorEngine/Proofs/Core/Nest.lean
 formal/TensorEngine/Proofs/Core/NestLine.lean
@@ -2785,6 +2786,7 @@ formal/TensorEngine/Proofs/Programs/Resampling/RankRelations.lean
 formal/TensorEngine/Proofs/Programs/Resampling/Readouts.lean
 formal/TensorEngine/Proofs/Programs/Resampling/RowRegularity.lean
 formal/TensorEngine/Proofs/Programs/Resampling/Spec.lean
+formal/TensorEngine/Proofs/Programs/Resampling/SpecPiv.lean
 formal/TensorEngine/Proofs/Programs/Resampling/StageKernel.lean
 formal/TensorEngine/Proofs/Programs/Resampling/StageLaws.lean
 formal/TensorEngine/Proofs/Programs/Resampling/StageRegularity.lean
