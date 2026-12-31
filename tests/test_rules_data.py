@@ -10,7 +10,7 @@ import torch
 
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
-                           Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
+                           Undetermined, derive, derive_for, export_rules, finite_width, load_rules, parameterize)
 from tensor_engine.frontend import trace
 from tensor_engine.solve import eps_sized_for, evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
@@ -1111,9 +1111,9 @@ def test_a_malformed_refusal_is_rejected(refused):
 
 
 def test_an_lr_envelope_names_its_crossovers_in_the_table_and_the_json():
-    """The zoo MoE's routed down-projection lr is the sign crossover's two-branch envelope: its rule
-    carries that crossover's claim, the JSON round-trips it, and `format_table` adds one declare-P_eff footnote line
-    for it (none for a parameter whose lr is one monomial)."""
+    """The zoo MoE's routed down-projection lr is the sign crossover's two-branch envelope, its router init the crossed
+    fans' (`finite_width.crossovers`): each rule carries its crossover, the JSON round-trips them, and `format_table`
+    adds one declare-P_eff footnote line per such lr (none for a parameter whose lr is one monomial) and the init's."""
     from tensor_engine.claims import SIGN_UPDATE_COHERENCE
     from tensor_engine.exponents import is_envelope
     from tensor_engine.parameterization import format_table
@@ -1121,13 +1121,16 @@ def test_an_lr_envelope_names_its_crossovers_in_the_table_and_the_json():
     derivation = derive_for(moe_block(), ADAM)
     rules = parameterize(derivation, ADAM)
     enveloped = {name for name, rule in rules.items() if rule.lr is not None and is_envelope(rule.lr)}
-    assert "W_down" in enveloped and SIGN_UPDATE_COHERENCE.name in rules["W_down"].lr_crossovers
-    assert all(not rule.lr_crossovers for name, rule in rules.items() if name not in enveloped)
+    assert "W_down" in enveloped and ("lr", SIGN_UPDATE_COHERENCE.name) in rules["W_down"].crossovers
+    assert all(c != "lr" for name, rule in rules.items() if name not in enveloped for c, _ in rule.crossovers)
     raw = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32, "experts": 4, "granularity": 1})))
-    assert load_rules(raw).rules["W_down"].lr_crossovers == rules["W_down"].lr_crossovers
+    assert all(load_rules(raw).rules[name].crossovers == rule.crossovers for name, rule in rules.items())
     notes = [line for line in format_table(rules).splitlines() if "finite_width.moving decides the branch" in line]
     assert [line.split(":")[0] for line in notes] == sorted(enveloped, key=list(rules).index)
     assert SIGN_UPDATE_COHERENCE.name in notes[0] and "declare P_eff (finite_width.declare)" in notes[0]
+    assert rules["W_router"].crossovers == (("init_std", finite_width.CROSSED_FANS),)
+    assert ("W_router: its init_std's branch depends on the build's sizes (crossed fans crossover); init_ executes it"
+            in format_table(rules))
 
 
 def test_a_crossovers_other_counts_round_trip():

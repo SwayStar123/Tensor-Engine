@@ -14,6 +14,7 @@ from .assumptions import Stated
 from .calculus import Optimizer
 from .errors import DerivationError, FrontendError
 from .exponents import Envelope, Mono, joint, moved
+from .finite_width import branch_stated
 from .init_law import InitLaw, plan_stated, stated
 from .parameterization import (Rule, qualified_stated, require_branch, require_factor_branch, rule_for, unit_rules,
                                unit_stated, unreached_stated)
@@ -118,9 +119,10 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             raise ValueError(f"the model's multiplier {problem}: call `Traced.set_multipliers` at this scale first")
     told = ()
     if init:
-        plan["init"] = tuple(traced.init_plan(model, rules, scale, init_law, confirmed))
+        branches = {}
+        plan["init"] = tuple(traced.init_plan(model, rules, scale, init_law, confirmed, branches))
         told = (stated(init_law, traced.graph) + plan_stated(plan["init"]) + unreached_stated(rules)
-                + qualified_stated(rules) + unit_stated(rules))
+                + qualified_stated(rules) + unit_stated(rules) + branch_stated(branches))
     if multipliers is not None:
         plan.update(_multipliers(traced, model, rules, scale, ratios, multipliers, init_law, confirmed))
     if groups is not None:

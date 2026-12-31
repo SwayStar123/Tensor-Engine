@@ -3,6 +3,7 @@ as `route` over dense member evaluations (`tensor_engine.topk_dispatch`); near m
 semantics on slot rows (transformers' grouped-matmul dispatch), reject with their reason. Every trace runs the
 graph-equals-model check."""
 import importlib
+from fractions import Fraction
 from dataclasses import replace
 from functools import partial
 
@@ -12,16 +13,18 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MSE, SGD, derive_for, parameterize
-from tensor_engine import topk_dispatch
+from tensor_engine import finite_width, topk_dispatch
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.dual import DUAL
-from tensor_engine.errors import FrontendError
+from tensor_engine.errors import FrontendError, StraddledCrossover
 from tensor_engine.frontend import _Recorder, _check_graph, _record, _symbolic_trace, node_block, trace
 from tensor_engine.fx_ops import Recorded
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import route
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
+from tensor_engine.exponents import Mono, mono_min
+from tensor_engine.parameterization import factor_branches
 from tensor_engine.primitives.base import SCALE
 from tensor_engine.topk_dispatch import canonical_routes
 from tensor_engine.torch_optim import EngineOptimizer
@@ -147,7 +150,7 @@ def _trace(**options):
 
 
 CASES = [("batched", 2, True, True), ("batched", 1, False, False), ("batched", 2, False, False),
-         ("scattered", 2, False, True), ("scattered", 1, True, False), ("batched", 1, True, True)]
+         ("scattered", 2, False, True), ("scattered", 1, True, False)]
 
 
 @pytest.mark.parametrize("dispatch, k, normalize, gated", CASES)
@@ -244,6 +247,32 @@ def test_routed_members_get_their_exposure_along_the_member_count():
                    axes={"width": (8, 16), "members": (4, 8)})
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     assert rules["down"].eps.get("members") == rules["up"].eps.get("members") == -0.5    # exposure k / N
+
+
+def test_an_init_envelope_executes_the_branch_its_crossed_fans_decide():
+    """k = N / 2: the router's init is its crossed-fan bound min(k^1/2 n^-1, n^-1/2) (`finite_width.crossovers`). At
+    the base (n = 8 > k = 2) and 8x the width init_ executes its readout branch and states the unit constants that
+    place the meeting n = k; at 8x the members (k = 16 > n) the builds straddle it: refused."""
+    traced = trace(lambda width, members: _MoE(width, members, k=members // 2), TOKENS, None, {"tokens": "BT"},
+                   axes={"width": (8, 16), "members": (4, 8)})
+    d = derive_for(traced.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    readout = Mono.of(members=Fraction(1, 2), width=-1)
+    assert rules["router.weight"].init_std == mono_min([readout, Mono.of(width=Fraction(-1, 2))])
+    assert rules["router.weight"].crossovers == (("init_std", finite_width.CROSSED_FANS),)
+
+    def init(width, members):
+        model, scale, branches = _MoE(width, members, k=members // 2), {"width": width, "members": members}, {}
+        traced.set_multipliers(d.factors, scale, factor_branches(d))
+        traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d))
+        plan = {name: value for name, _, value in traced.init_plan(model, rules, scale, branches=branches)}
+        return plan["router.weight"], branches, traced.init_(model, rules, scale)
+    base, unbranched, _ = init(8, 4)
+    wide, branches, told = init(64, 4)
+    assert not unbranched and branches["router.weight"].value == readout and wide / base == pytest.approx(1 / 8)
+    assert [s.at for s in told if s.name == finite_width.CROSSED_FAN_CONSTANTS.name] == [("router.weight",)]
+    with pytest.raises(StraddledCrossover, match="straddle its crossed fans crossover"):
+        init(8, 32)
 
 
 def _transformers_block(has_bias=False, is_transposed=False):

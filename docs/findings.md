@@ -736,6 +736,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A crossed fan's init envelope is decided at the base build](findings_log.md#2026-12-31--a-crossed-fans-init-envelope-is-decided-at-the-base-build)
 - [A flat router's grown backward is its operator norm; a routed output's built change sits on its selected rows](findings_log.md#2026-12-31--a-flat-routers-grown-backward-is-its-operator-norm-a-routed-outputs-built-change-sits-on-its-selected-rows)
 - [tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width](findings_log.md#2026-12-28--tied_roundtrips-w-init-is-n-1-its-tied-uses-are-non-lazy-along-width)
 - [AutoP differential defects fixed; a one-matrix branch's α is the non-lazy desideratum's](findings_log.md#2026-12-24--autop-differential-defects-fixed-a-one-matrix-branchs-α-is-the-non-lazy-desideratums)

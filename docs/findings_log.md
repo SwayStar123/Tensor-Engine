@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-31 — A crossed fan's init envelope is decided at the base build
+
+The open router-init envelope of the entry below, min(g^1/2 n^-1, n^-1/2), is its use's crossed-fan bound
+min(fan_in^-1/2, fan_out^1/2 / fan_in) (`solve._built_fans`, fan_out the k selected rows). Its branch is now decided as an
+open lr's is (`finite_width.decide`, one reader per coefficient: an lr's off its sign-coherence crossover, an init's off
+its crossed fans): the bounds' unit constants (`CROSSED_FAN_CONSTANTS`, stated, their ratio open) place the meeting at
+fan_in = fan_out at the base build's counts, and init_ executes the branch its builds sit on, refusing a straddle
+(`StraddledCrossover`). Kimi K3 at n = 64, k = 2 sits past it (fan_in / fan_out 32x), so its 8-32x width targets
+execute √k / n. `moe` (and hourglass's / readout_stack's merge and split) name the crossover; their untraced graphs have no
+base counts, so it stays unlocated there.
+
 ## 2026-12-31 — A flat router's grown backward is its operator norm; a routed output's built change sits on its selected rows
 
 On the DeepSeek V4.1 and Kimi K3 replicas the coupled (experts, granularity, width) evaluation diverged: the routed

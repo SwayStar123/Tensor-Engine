@@ -388,8 +388,8 @@ class Rule:
     # in c, or no run) and both readings with where each holds (`decay_reading.readings`)
     decay_reading: DecayReading | None = field(default=None, kw_only=True)
     decay_readings: tuple[Reading, ...] = field(default=(), kw_only=True)
-    # the claim of the step-one crossover its lr envelope's two branches meet at (`_lr_crossovers`; empty: none)
-    lr_crossovers: tuple[str, ...] = field(default=(), kw_only=True)
+    # (coefficient, crossover) per open envelope whose two branches meet at a crossover (`finite_width.crossovers`)
+    crossovers: tuple[tuple[str, str], ...] = field(default=(), kw_only=True)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -530,7 +530,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.ray_limits = d.ray_limits
-        rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
+        rule.crossovers = finite_width.crossovers(d, name, {c: getattr(rule, c) for c in BRANCHED})
         rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
@@ -679,13 +679,6 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     return {name: rules[name] for name in d.source.params if name in rules}
 
 
-def _lr_crossovers(d: Derivation, name: str, lr) -> tuple[str, ...]:
-    """The claim of the step-one crossover ``lr``'s branches meet at where it is structurally the min of that
-    crossover's two branches (`finite_width.sign_branches`: a declared P_eff decides its branch), else none."""
-    matched = is_envelope(lr) and finite_width.sign_branches(d, name, lr) is not None
-    return (SIGN_UPDATE_COHERENCE.name,) if matched else ()
-
-
 def one_pole(filt: Filter, betas) -> bool:
     """Whether the filter is m_t = beta m_{t-1} + c g_t (heavy ball, an EMA, or no memory): h_k = h_0 beta^k, with
     the pole beta one of ``betas`` (declared in [0, 1))."""
@@ -695,6 +688,22 @@ def one_pole(filt: Filter, betas) -> bool:
 
 def _shape(param) -> str:
     return " x ".join(dim.name for dim in param.shape)
+
+
+BRANCHED = ("init_std", "lr")    # the coefficients whose open envelope a crossover may decide (`finite_width.crossovers`)
+_REMEDIES = {SIGN_UPDATE_COHERENCE.name: "declare P_eff (finite_width.declare); finite_width.moving decides the branch "
+                                         "for given builds",
+             finite_width.CROSSED_FANS: f"init_ executes it at a given build (finite_width.init_branch), conditional "
+                                        f"on {finite_width.CROSSED_FAN_CONSTANTS.name}"}
+
+
+def _branch_line(rule: Rule, coefficient: str) -> str:
+    """`format_table`'s footnote on ``rule``'s open ``coefficient`` envelope: the crossover deciding its branch."""
+    found = [c for f, c in rule.crossovers if f == coefficient]
+    if not found:
+        return f"{rule.param}: its {coefficient}'s branch depends on the build's sizes, which no declared input decides"
+    return (f"{rule.param}: its {coefficient}'s branch depends on the build's sizes ({', '.join(found)} crossover); "
+            f"{'; '.join(_REMEDIES[c] for c in found)}")
 
 
 def format_table(rules: dict[str, Rule]) -> str:
@@ -732,8 +741,5 @@ def format_table(rules: dict[str, Rule]) -> str:
     if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
         lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
     lines += [f"! {r.param}: not derived, not to be applied: {reason}" for r in rules.values() for reason in r.refused]
-    lines += [f"{r.param}: its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers)} crossover); "
-              "declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"
-              if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which no declared "
-              "input decides" for r in rules.values() if is_envelope(r.lr)]
+    lines += [_branch_line(r, c) for r in rules.values() for c in BRANCHED if is_envelope(getattr(r, c))]
     return "\n".join(lines)

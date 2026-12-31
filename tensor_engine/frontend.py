@@ -69,7 +69,7 @@ from torch.nn.parameter import UninitializedTensorMixin
 from torch.nn.utils import parametrize
 
 
-from . import aten_lowering, certified
+from . import aten_lowering, certified, finite_width
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
@@ -79,11 +79,11 @@ from .checks import Fired
 from .defn import memo as structural
 from .defn import term
 from .defn.surface import numeric_args
-from .errors import DerivationError, FrontendError
+from .errors import DerivationError, FrontendError, OpenBranchConstants
 from .read_log import REGISTRIES, Reads, kind_of
 from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, Unscaled, check, entries, links, qualified,
                             rounds_power_law)
-from .exponents import ONE, Envelope, Mono, joint, moved
+from .exponents import ONE, Envelope, Mono, Scale, joint, moved
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
                      VARYING_READS, Recorded, Written, attribute, call_key, identity_root, node_argument, op_key,
@@ -1390,13 +1390,16 @@ class Traced:
         return plan.stated
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
-                  init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset()
+                  init_law: InitLaw | str = InitLaw.GAUSSIAN, confirmed: frozenset[str] = frozenset(),
+                  branches: dict[str, finite_width.Branch] | None = None
                   ) -> list[tuple[str, str, float | tuple[float, int, int]]]:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal`` ones
         carry (std, members, rows) (`setup_runtime.orthogonal_`), ``uniform`` ones the std (`setup_runtime.uniform_`),
         ``rescaled`` ones the RMS the module's own tensor is scaled to. Under a unit gauge's rules (`unit_rules`) every
         non-zero base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains).
-        ``scale`` must be the one the model is built at; ``confirmed`` as `torch_bridge.param_groups` takes it."""
+        ``scale`` must be the one the model is built at; ``confirmed`` as `torch_bridge.param_groups` takes it. An init
+        envelope whose branches move apart executes the branch its crossed fans decide (`finite_width.init_branch`),
+        recorded in ``branches`` by parameter."""
         law = InitLaw(init_law)
         unit = unit_rules(rules)
         built, ratios = self._check_built_at(model, scale, frozenset())
@@ -1419,7 +1422,8 @@ class Traced:
                 plan.append((name, "zero", 0.0))
                 continue
             require_branch(rule, ratios, ("init_std",), confirmed)
-            scaled = moved(rule.init_std, ratios, f"{engine}.init_std", 1.0 if unit else value)
+            scaled = self._scaled_init(rule.init_std, ratios, engine, 1.0 if unit else value,
+                                       {} if branches is None else branches)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 numel = functools.partial(self._numel, sizes=built[engine])
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
@@ -1432,6 +1436,18 @@ class Traced:
             else:
                 plan.append((name, kind, scaled))
         return plan
+
+    def _scaled_init(self, init: Scale, ratios: Mapping[str, float], engine: str, base: float,
+                     branches: dict[str, finite_width.Branch]) -> float:
+        """``base`` moved by ``init``'s factor (`exponents.joint`), or by its crossed fans' branch where its branches
+        move apart (`finite_width.init_branch`), recorded in ``branches``."""
+        what = f"{engine}.init_std"
+        try:
+            return moved(init, ratios, what, base)
+        except OpenBranchConstants:
+            found = finite_width.init_branch(self.graph, engine, init, ratios, what)
+            branches[engine] = found
+            return found.value.value(ratios, base)
 
     def check_multiplier(self, name: str, value: float) -> None:
         """Raise for a non-unit multiplier on a parameter the module must read as stored: a pretrained checkpoint, a
