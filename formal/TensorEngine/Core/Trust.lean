@@ -83,8 +83,11 @@ def opKeys : List Entry :=
    declared "ovc" "_",                            -- the ids' collision law of their declared encoding
    declared "adReduction" "-", declared "adBetas" "-", declared "adStep" "-", declared "adBase" "-",
    declared "adGauge" "-", declared "adGroup" "-", declared "adDecay" "-",
-   -- a use's declared P_eff (the builder's, else `Graph.positions`), and of its action and transposed action
-   declared "peff" "1", declared "action_positions" "_", declared "backward_action_positions" "_",
+   -- a use's P_eff as its builder declares it, and of its action and transposed action (set by no builder: a user's
+   -- graph attribute)
+   declared "peff" "_", declared "action_positions" "_", declared "backward_action_positions" "_",
+   -- the graph's P_eff (`Graph.positions`): ONE unless the graph sets it, a modelling default, so always stated
+   { declared "pgraph" "_" with quiet := fun _ => false },
    -- decided by the core: GOp.decideSums / decideOdd / termCarries, Lookup.selects, the output, the stored law, the
    -- reads past the inputs (CertData.withReads)
    derived "reads", derived "sums", derived "odd", derived "carry", derived "blocks", derived "regroup",
@@ -94,7 +97,7 @@ def opKeys : List Entry :=
    checked "read_share", checked "mean_collision", checked "stack_depth", checked "hidden_diagonal",
    checked "private_input", checked "subgaussian_input", checked "nonpositive_input", checked "fixed_sums",
    checked "floor_bound", checked "adPowers",
-   -- a use's P_eff: read only where it agrees with the core's (`positionsOf`), held otherwise (`ops`)
+   -- a use's P_eff: read only where it agrees with the core's (`fixedPositions`), held otherwise (`ops`)
    checked "positions",
    -- `certificate._law`: the stored law's (`store`, checked by `ops`), but `zero` off a zero store is the engine's
    -- (`onset.zero_init_params`), read in the strict check at the stored law's
@@ -219,18 +222,22 @@ def storedLaw : String → String
   | "zero" | "const" => "const"
   | _ => "undrawn"
 
-/-- A parameter use's P_eff where the core derives it from its declared P_eff (`peff`) and the traced count of the dims
-    it is applied along (`pprefix`): `1` where both are fixed, since P_eff counts positions its weight gradient sums,
-    at least one and at most their product, which no common part or rank cap moves off a fixed size
-    (`Proofs/Core/Positions.lean`); none otherwise. -/
-def positionsOf (f : Protocol.Fields) : Option String := do
-  let peff ← (Protocol.parseMono (Protocol.str f "peff" "_")).toOption
-  let along ← (Protocol.parseMono (Protocol.str f "pprefix" "_")).toOption
-  if peff.isEmpty && along.isEmpty then some "1" else none
+/-- A use's P_eff bound as declared: its builder's (`peff`), else the graph's (`pgraph`). -/
+def peffOf (f : Protocol.Fields) : String :=
+  match Protocol.str f "peff" "_" with
+  | "_" => Protocol.str f "pgraph" "_"
+  | s => s
+
+/-- Whether the core reads a parameter use's P_eff as fixed (`1`): its declared P_eff bound (`peffOf`) and the traced
+    count of the dims it is applied along (`pprefix`) are both fixed. P_eff counts the positions its weight gradient
+    sums, at least one; that it is at most their product rests on the declaration and the trace, and a common part or
+    rank cap only lowers it (`Proofs/Core/Positions.lean`). -/
+def fixedPositions (f : Protocol.Fields) : Bool :=
+  [peffOf f, Protocol.str f "pprefix" "_"].all fun m => (Protocol.parseMono m).toOption == some []
 
 /-- What `read` leaves to an op line at `scope` (`wire` its fields as sent, `f` as read): its `law` the stored law's or
     `zero` (refused otherwise), a `zero` off a zero store the engine's, read at the stored law's where substituted; its
-    `sends` one per input; a parameter use's `positions` the core's (`positionsOf`) where the wire's is absent or
+    `sends` one per input; a parameter use's `positions` the core's (`fixedPositions`) where the wire's is absent or
     agrees, held otherwise (and on an op without a parameter that sends one); and a two-sided key held where read at
     its absent spelling (`sends`, `live` of a term-less op with inputs or a parameter, `ign`, `cut` of a term the
     reading takes; a routed use's support, whose absence picks the unrouted rule). -/
@@ -251,16 +258,14 @@ def ops (r : Reading) (scope : String) (wire f : Protocol.Fields) : Except Strin
   let param := Protocol.str wire "pname" "_" != "_"
   let read := [("sends", termless && arity > 0), ("live", termless && param), ("ign", termRead), ("cut", termRead),
     ("support", Protocol.str wire "support_over" "_" != "_")]
-  let held := read.filterMap fun (k, applies) =>
+  let sent := Protocol.str wire "positions" "_"
+  let derived := param && fixedPositions f && (sent == "_" || (Protocol.parseMono sent).toOption == some [])
+  let positions := if !derived && (param || sent != "_") && !r.takes scope (entry "positions") then
+    [("positions", sent)] else []
+  let held := positions ++ read.filterMap fun (k, applies) =>
     let e := entry k
     if applies && Protocol.str wire k e.absent == e.absent && !r.takes scope e then some (k, e.absent) else none
-  let sent := Protocol.str wire "positions" "_"
-  let agrees := fun v => sent == "_" || (Protocol.parseMono sent).toOption == (Protocol.parseMono v).toOption
-  let derived := if param then (positionsOf f).filter agrees else none
-  let f := derived.elim f (set f "positions" ·)
-  let held := held ++ (if derived.isNone && (param || sent != "_") && !r.takes scope (entry "positions") then
-    [("positions", sent)] else [])
-  return (f, { changed := if substituted then ["law"] else [], held })
+  return (if derived then set f "positions" "1" else f, { changed := if substituted then ["law"] else [], held })
 
 -- no op key is an `assume` key: an op line cannot shadow an assumption its replay reads (`callFields`)
 #guard opKeys.all fun e => (find assumeKeys e.key).isNone

@@ -37,13 +37,13 @@ from .defn import normalise, reads, term
 from .defn.memo import term_for
 from .defn.scalar import guarded, machine_epsilon
 from .defn.structure import op_position_moves
-from .exponents import ONE, Mono, Var, is_envelope
+from .exponents import Mono, Var, is_envelope
 from .graph import Op, StorageOrder
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .objectives import seed as objective_seed
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .param_geometry import is_lookup_input, sequence_uses
-from .primitives.base import PARAM, backward_cuts, parameter_law, sign_symmetric_draw
+from .primitives.base import PARAM, backward_cuts, parameter_law, positions_fields, sign_symmetric_draw
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, opt, param_fields, token, untoken
@@ -391,7 +391,7 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
                 "noise": primitives.of(op).noise_channel(op) or "-"}
         # its declared depth, not `vocabulary.attr`'s earliest-layer read: the core checks that (`Core/DepthRead.lean`)
         fields = {**head, **op_fields(op, a, enc), "depth": opt(op.attrs.get("depth"), enc), **lookup_counts(op, enc),
-                  **positions_fields(graph, op, enc)}
+                  **positions_fields(op, graph, enc)}
         del fields["oname"], fields["selects"]     # the core's: its output, `Lookup.selects`
         if op.param is not None:
             # GraphModel.factor: the fused literal at this use, independent of
@@ -403,17 +403,6 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
     lines += stream_lines(graph)
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]
     return lines
-
-
-def positions_fields(graph, op, enc) -> dict:
-    """What the core derives a parameter use's `positions` from (`Trust.positionsOf`): its declared P_eff (`peff`: the
-    builder's declared one, its prefix included, else the graph's `Graph.positions`) and the traced count of the dims
-    its use is applied along (`pprefix`: `positions_prefix`)."""
-    if op.param is None:
-        return {}
-    if "positions" in op.attrs and "positions_prefix" not in op.attrs:
-        return {"peff": mono(op.attrs.get("builder_positions", op.attrs["positions"]), enc), "pprefix": "1"}
-    return {"peff": mono(graph.positions, enc), "pprefix": mono(op.attrs.get("positions_prefix", ONE), enc)}
 
 
 def lookup_counts(op, enc) -> dict:

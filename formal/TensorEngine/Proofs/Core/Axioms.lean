@@ -1253,7 +1253,6 @@ end TensorEngine.Core.AdamCompile
 
 namespace TensorEngine.Core.Trust
 
-#print axioms positionsOf_sound
-#print axioms count_bounded
+#print axioms fixedPositions_sound
 
 end TensorEngine.Core.Trust

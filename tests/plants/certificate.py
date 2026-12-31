@@ -731,14 +731,31 @@ def _budgeted(planted: bool) -> certificate.Report:
     return certificate.check([certificate.rebound(e, lines)], _trusting([e], ""))[0]
 
 
-def _prefixed(planted: bool) -> certificate.Report:
-    """mlp's certificate, W_h1's use ``planted`` applied along a growing prefix (`pprefix=width:1`, false): its P_eff is
-    then not the core's to derive (`Trust.positionsOf`), with each trusted key the clean one's checks name read as sent."""
+def _positioned(edit: str = "") -> certificate.Report:
+    """mlp's certificate, W_h1's op line ``edit``ed (`peff`: its graph's P_eff growing; `positions`: a wire P_eff off
+    the core's fixed one; both false), with each trusted key the clean one's checks name read as sent."""
     e = _emitted()
-    lines = [line.replace(" pprefix=1 ", " pprefix=width:1 ") if planted and " out=W_h1 " in line else line
-             for line in e.text.split("\n")]
-    assert not planted or lines != e.text.split("\n")
+    old, new = {"": ("", ""), "peff": (" pgraph=1 ", " pgraph=width:1 "),
+                "positions": (" positions=1 ", " positions=width:1 ")}[edit]
+    lines = [line.replace(old, new) if edit and " out=W_h1 " in line else line for line in e.text.split("\n")]
+    assert not edit or lines != e.text.split("\n")
     return certificate.check([certificate.rebound(e, lines)], _trusting([e], ""))[0]
+
+
+@cache
+def _prefix_emitted(growing: bool) -> certificate.Emitted:
+    """Linear uses applied along a prefix dim, ``growing`` with width or fixed at 4."""
+    g = Graph()
+    p, d, n = g.dim("p", base_size=4, **({"width": 1} if growing else {})), g.dim("d", width=1), g.dim("in")
+    h = g.act(g.linear(g.input("x", (p, n)), d, "W_in", over=(n,)), "relu", name="a")
+    g.loss(g.linear(g.linear(h, d, "W", over=(d,)), g.dim("out"), "head", over=(d,)), CROSS_ENTROPY)
+    return certificate.emit(lambda: derive_for(g, ADAM))[1][0]
+
+
+def _prefixed(growing: bool) -> certificate.Report:
+    """`_prefix_emitted`'s certificate, each other trusted key its checks name read as sent."""
+    e = _prefix_emitted(growing)
+    return certificate.check([e], _trusting([e], "trusted positions"))[0]
 
 
 def _termless(forged: bool, spelled: str = "") -> certificate.Report:
@@ -1514,8 +1531,11 @@ PLANTS = {
         Plant(lambda: _budgeted(True), lambda: _budgeted(False), fired=_every("trusted budget"),
               silent=_certified(CLEAN), core=True),
         # a use's P_eff the core does not derive (a growing prefix, false) is held like a no-safe trusted value
-        Plant(lambda: _prefixed(True), lambda: _prefixed(False), fired=_every("trusted positions"),
-              silent=_certified(CLEAN), core=True),
+        *(Plant(lambda k=edit: _positioned(k), _positioned, fired=_every("trusted positions"),
+                silent=_certified(CLEAN), core=True) for edit in ("peff", "positions")),
+        # a use applied along a growing prefix is held; along a fixed one the core derives its P_eff
+        Plant(lambda: _prefixed(True), lambda: _prefixed(False), fired=_names("trusted positions"),
+              silent=lambda r: not _names("trusted positions")(r), core=True),
         # a term-less op's gradient flow at its absent spelling (no edge, no use) is a claim too
         *(Plant(lambda s=spelled: _termless(True, s), lambda s=spelled: _termless(False, s),
                 fired=_every("trusted sends"), silent=lambda r: not _names("trusted sends")(r), core=True)

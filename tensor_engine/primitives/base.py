@@ -2211,6 +2211,19 @@ def _omitted_positions(graph: Graph, x: Tensor, extra: Mono) -> dict:
     return {"positions": found + extra, "positions_prefix": extra} | ({} if derived else {"positions_stated": True})
 
 
+def positions_fields(op: Op, graph: Graph, enc) -> dict[str, str]:
+    """A parameter use's certificate fields the core derives its `positions` from (`Trust.fixedPositions`): its
+    builder's declared P_eff, its prefix included (`peff`), else the graph's (`pgraph`: `Graph.positions`, ONE unless
+    the graph sets it) with the traced count of the dims it is applied along (`pprefix`); none where its P_eff rests on
+    `USE_EFFECTIVE_POSITIONS` (`positions_stated`), so the core holds the use."""
+    from ..rulecheck_fields import mono         # cycle: rulecheck_fields imports the primitives
+    if op.param is None or positions_stated(op, graph):
+        return {}
+    if "positions" in op.attrs and "positions_prefix" not in op.attrs:
+        return {"peff": mono(op.attrs.get("builder_positions", op.attrs["positions"]), enc), "pprefix": "1"}
+    return {"pgraph": mono(graph.positions, enc), "pprefix": mono(op.attrs.get("positions_prefix", ONE), enc)}
+
+
 REFRESHED = ("coherent_members", "common_part", "span_rank", "incomparable")     # `refresh_use_attrs`' flags
 
 

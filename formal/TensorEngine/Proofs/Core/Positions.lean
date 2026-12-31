@@ -1,7 +1,8 @@
-/- Soundness of the P_eff the core derives (`Trust.positionsOf`): `1` only where the use's declared P_eff (`peff`) and
-   the traced count of the dims it is applied along (`pprefix`) are fixed (`Exp.one`, a size bounded along the ray);
-   and a count of positions its weight gradient sums, at least one and at most their product (a common part or rank cap
-   only lowers it), is then bounded along the ray: exponent zero, the `1` the rules read. -/
+/- Soundness of the P_eff the core reads as fixed (`Trust.fixedPositions`, which `Trust.ops` puts in place of the
+   wire's `positions` as `1`). Premises, not proved here: a fixed monomial's size is bounded along the ray (the meaning
+   of `[]`), and the use's P_eff is a count at least one and at most its declared P_eff bound (`peffOf`: the builder's
+   declaration or `Graph.positions`, stated as `declared`) times its traced prefix count (`pprefix`, the trace's).
+   Under them a fixed reading bounds P_eff along the ray: exponent zero, the `1` the rules read. -/
 import Mathlib.Basic.Real.Basic
 import TensorEngine.Core.Trust
 
@@ -9,41 +10,18 @@ namespace TensorEngine.Core.Trust
 
 open TensorEngine.Rules
 
-theorem positionsOf_sound {f : Protocol.Fields} {v : String} (h : positionsOf f = some v) :
-    v = "1" ∧ Protocol.parseMono (Protocol.str f "peff" "_") = .ok [] ∧
-      Protocol.parseMono (Protocol.str f "pprefix" "_") = .ok [] := by
-  unfold positionsOf at h
-  cases hp : Protocol.parseMono (Protocol.str f "peff" "_") with
-  | error e => simp [hp, Except.toOption] at h
-  | ok peff =>
-    cases ha : Protocol.parseMono (Protocol.str f "pprefix" "_") with
-    | error e => simp [hp, ha, Except.toOption] at h
-    | ok along =>
-      simp only [hp, ha, Except.toOption, Option.bind_eq_bind, Option.bind_some] at h
-      split at h
-      · rename_i hz
-        simp only [Bool.and_eq_true, List.isEmpty_iff] at hz
-        exact ⟨(Option.some.inj h).symm, by rw [hz.1], by rw [hz.2]⟩
-      · exact absurd h (by simp)
-
-/-- A product of sizes each nonnegative and bounded along the ray is too. -/
-theorem prod_bounded (sizes : List (ℕ → ℝ)) (hs : ∀ s ∈ sizes, ∃ K, ∀ n, 0 ≤ s n ∧ s n ≤ K) :
-    ∃ K, ∀ n, 0 ≤ (sizes.map (· n)).prod ∧ (sizes.map (· n)).prod ≤ K := by
-  induction sizes with
-  | nil => exact ⟨1, fun n => by simp⟩
-  | cons s rest ih =>
-    obtain ⟨Ks, hKs⟩ := hs s (by simp)
-    obtain ⟨Kr, hKr⟩ := ih fun t ht => hs t (by simp [ht])
-    refine ⟨Ks * Kr, fun n => ?_⟩
-    obtain ⟨h0, h1⟩ := hKs n
-    obtain ⟨h2, h3⟩ := hKr n
-    simp only [List.map_cons, List.prod_cons]
-    exact ⟨mul_nonneg h0 h2, mul_le_mul h1 h3 h2 (h0.trans h1)⟩
-
-/-- A count `P` at least one and at most a product of bounded sizes is bounded along the ray, so `Θ(1)`. -/
-theorem count_bounded (P : ℕ → ℝ) (sizes : List (ℕ → ℝ)) (hs : ∀ s ∈ sizes, ∃ K, ∀ n, 0 ≤ s n ∧ s n ≤ K)
-    (hP : ∀ n, 1 ≤ P n ∧ P n ≤ (sizes.map (· n)).prod) : ∃ K, ∀ n, 1 ≤ P n ∧ P n ≤ K := by
-  obtain ⟨K, hK⟩ := prod_bounded sizes hs
-  exact ⟨K, fun n => ⟨(hP n).1, (hP n).2.trans (hK n).2⟩⟩
+theorem fixedPositions_sound {f : Protocol.Fields} (h : fixedPositions f = true) (size : Exp → ℕ → ℝ)
+    (hone : ∃ K, ∀ n, 0 ≤ size [] n ∧ size [] n ≤ K) (P : ℕ → ℝ)
+    (hP : ∀ peff along, Protocol.parseMono (peffOf f) = .ok peff →
+      Protocol.parseMono (Protocol.str f "pprefix" "_") = .ok along → ∀ n, 1 ≤ P n ∧ P n ≤ size peff n * size along n) :
+    ∃ K, ∀ n, 1 ≤ P n ∧ P n ≤ K := by
+  have hm : ∀ m, (Protocol.parseMono m).toOption = some [] → Protocol.parseMono m = .ok [] := by
+    intro m hm
+    cases hp : Protocol.parseMono m <;> simp_all [Except.toOption]
+  simp only [fixedPositions, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨K, hK⟩ := hone
+  refine ⟨K * K, fun n => ⟨(hP [] [] (hm _ h.1) (hm _ h.2) n).1, ?_⟩⟩
+  obtain ⟨h0, h1⟩ := hK n
+  exact (hP [] [] (hm _ h.1) (hm _ h.2) n).2.trans (mul_le_mul h1 h1 h0 (h0.trans h1))
 
 end TensorEngine.Core.Trust
