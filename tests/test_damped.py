@@ -453,10 +453,9 @@ def _implied_se(check, level: float) -> float:
 def _calibration(runs) -> dict[str, float]:
     """Per damped row, Stouffer's z over the families (independent seeds) of its seed sets' one-way F: the spread of the
     sets' slopes over the mean square of their margin-implied standard errors (`_implied_se`, at the gate's level).
-    The sets share the row's true slope, finite-size bias included, so where the implied standard error is the
-    slope's and the seeds are normal F is
-    exactly F(K - 1, K (n - 1)) at K sets of n seeds, and each z standard normal; a margin c times too wide divides F by
-    c^2."""
+    The sets share the row's true slope, finite-size bias included, so where the implied standard error is the slope's
+    and the seeds are normal, F is exactly F(K - 1, K (n - 1)) at K sets of n seeds and each z standard normal; a
+    margin c times too wide divides F by c^2."""
     sets = defaultdict(lambda: defaultdict(list))
     for family, checks in runs:
         level = ERROR_RATE / n_tests(checks)
