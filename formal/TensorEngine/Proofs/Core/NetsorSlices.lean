@@ -121,7 +121,8 @@ theorem not_mem_scatter {ls : List Nat} {a : Nat} (hl : l ∈ ls → l ∈ t.lab
   obtain ⟨hm, hn⟩ := List.mem_filter.1 hm
   simp [hl hm] at hn
 
-theorem send_agree (hU : Unsummed t l) (ht : t.evaluable) {n : Nat} (hn : n < t.term.nodes.size) (env : Env ℝ) (T : Nat)
+theorem send_agree (hU : Unsummed t l) (ht : t.evaluable) {n : Nat} (hn : n < t.term.nodes.size) (env : Env ℝ)
+    (T : Nat)
     {d d' : Tensor ℝ} (hd : ReadsInput t n → d = d') :
     List.Forall₂ (Agree Eq t) (t.send (withExt env l T) (t.v env) n d) (t.send env (t.v env) n d') := by
   have h := hU n hn
@@ -172,13 +173,15 @@ theorem foldr_range_rel {β : Type} (R : β → β → Prop) (G G' : Nat → β 
   rw [hpair] at this
   exact this
 
-theorem cotangents_ext (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (T : Nat) (dy : Tensor ℝ) {j : Nat} (hj : ReadsInput t j) :
+theorem cotangents_ext (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (T : Nat) (dy : Tensor ℝ) {j : Nat}
+    (hj : ReadsInput t j) :
     (t.cotangents (withExt env l T) dy).getD j (fun _ => 0) = (t.cotangents env dy).getD j fun _ => 0 := by
   let G := fun (e : Env ℝ) (n : Nat) (cs : Array (Tensor ℝ)) =>
     (t.send e (t.v env) n (cs.getD n fun _ => 0)).foldl (fun cs (x : Nat × Tensor ℝ) => Valued.addAt cs x.1 x.2) cs
   let init := (Array.replicate t.term.nodes.size fun _ => (0 : ℝ)).set! t.term.root dy
   have key := foldr_range_rel (SweepRel Eq t) (G (withExt env l T)) (G env) init init t.term.nodes.size
-    ⟨rfl, fun _ _ => rfl⟩ fun n hn a b hab => fold_rel addRel_eq (send_agree hU ht hn env T fun hn' => hab.2 n hn') hab
+    ⟨rfl, fun _ _ => rfl⟩ fun n hn a b hab =>
+      fold_rel addRel_eq (send_agree hU ht hn env T fun hn' => hab.2 n hn') hab
   have hc : ∀ e : Env ℝ, t.v e = t.v env → t.cotangents e dy = (List.range t.term.nodes.size).foldr (G e) init := by
     intro e he
     show (List.range t.term.nodes.size).foldr (fun n cs => (t.send e (t.v e) n (cs.getD n fun _ => 0)).foldl
@@ -187,7 +190,8 @@ theorem cotangents_ext (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (T
   rw [hc _ (v_ext hU env T), hc env rfl]
   exact key.2 j hj
 
-theorem vjpInput_ext (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (T : Nat) (dy : Tensor ℝ) (i : Nat) (xs : List Nat) :
+theorem vjpInput_ext (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (T : Nat) (dy : Tensor ℝ) (i : Nat)
+    (xs : List Nat) :
     t.vjpInput (withExt env l T) dy i xs = t.vjpInput env dy i xs := by
   unfold Valued.vjpInput
   refine List.foldl_ext _ _ _ fun acc m hm => ?_
@@ -209,7 +213,8 @@ theorem unsummed_of (hP : PositionLocal t) (hb : ∀ k < t.term.nodes.size, body
   have hP := hP k hk
   have hb := hb k hk
   revert hP hb
-  have hsc : ∀ {ls args}, SingletonScatter t ls args → ∀ a ∈ args, ReadsInput t a → l ∈ ls → l ∈ t.labelsOf a := by
+  have hsc : ∀ {ls args}, SingletonScatter t ls args → ∀ a ∈ args, ReadsInput t a → l ∈ ls →
+      l ∈ t.labelsOf a := by
     intro ls args hS a ha hr hl
     by_contra hn
     exact h1 (hS a ha hr l (List.mem_filter.2 ⟨hl, by simpa using hn⟩) hs)
@@ -442,8 +447,8 @@ theorem vjpInput_pin (hU : Unsummed t l) (ht : t.evaluable) (env : Env ℝ) (s :
 
 /-- **Positions.** At a successful compile, a width-body op read at position `s` of a batch or position label that is
     not a literal singleton and that its output carries, and every input's VJP read at `s`, are, in any environment,
-    the op's at extent 1 on the inputs at `s` (`pinEnv`), with the output cotangent read at `s`. Per op: composing
-    this through the network, and tying `withExt (pinEnv …) l 1` to an `envOf` instance, is not proved. -/
+    the op's at extent 1 on the inputs at `s` (`pinEnv`), with the output cotangent read at `s`. Per op;
+    `Stream.forwardT_row` composes the forward value through closed slices, the VJPs are not composed. -/
 theorem compile_positions {c : Cert} {p : Prog} (hc : compile c = .ok p) {g : GOp}
     (hg : g ∈ (inputCut c).body.ops) (ht : termOf g = some t)
     (hs : (labelOf t.term l).sort = .batch ∨ (labelOf t.term l).sort = .position)

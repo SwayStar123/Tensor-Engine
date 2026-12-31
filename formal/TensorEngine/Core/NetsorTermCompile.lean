@@ -316,7 +316,7 @@ def inputReads (t : Valued) : Array Bool :=
 def scatterAxes (t : Valued) (reads : Nat → Bool) (domain args : List Nat) : List Nat :=
   args.flatMap fun a => if reads a then domain.filter fun l => !(t.labelsOf a).contains l else []
 
-/-- All labels summed by a value or its tensor VJP, including reverse broadcasts. -/
+/-- All labels summed by a value or its input VJPs, including reverse broadcasts (not parameter cotangents). -/
 def sumAxes (t : Valued) (reads : Nat → Bool) : Node → List Nat
   | .red _ over .. => over
   | .ein ls args =>

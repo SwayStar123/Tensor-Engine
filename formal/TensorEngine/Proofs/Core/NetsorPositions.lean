@@ -1,8 +1,10 @@
-/- The decoded network on `T` positions (`forwardT`): each op's term at extent `T` of its position label, its inputs
-   read at their own position coordinate, its parameters `envOf`'s and shared by every position. At a successful
-   compile, a closed slice's row read at any position `s` whose external inputs are the model's features is the
-   program's row (`forwardT_row`): `compile_positions` composed through the network. Positions differ only in their
-   inputs; the joint law over positions (one input table under T features) is `slices_law`'s, not used here. -/
+/- The decoded network on `T` positions of one position axis (`forwardT`): each op's term at extent `T` (any `T`) of
+   its output's first non-singleton position label, its inputs read at their own position coordinate, its parameters
+   `envOf`'s, shared by every position by construction. At a successful compile, the forward row of an op in a closed
+   slice (every produced input in its cone a row: no fixed-side or band output), read at any position `s` whose
+   external inputs are the model's features, is the program's row (`forwardT_row`): `compile_positions` composed
+   through the forward pass. Not covered: VJPs, gradient rows, the readout, a second position axis, and the joint law
+   over positions (`slices_law`). -/
 import TensorEngine.Proofs.Core.NetsorStream
 import TensorEngine.Proofs.Core.NetsorSlices
 
@@ -19,9 +21,12 @@ variable {c : Cert} {p : Prog} {d : Depth} {n : ℕ} {μ : Model} {sl : Slice} {
 
 /-- A term's values read an environment only at its nodes' label coordinates. -/
 theorem values_congr {t : Valued} {e e' : Env ℝ} (hx : e.ext = e'.ext)
-    (hi : ∀ m < t.term.nodes.size, ∀ i ls, t.nd m = .input i ls → ∀ x : Coord, e.input i (ls.map x) = e'.input i (ls.map x))
-    (hl : ∀ m < t.term.nodes.size, ∀ ls, t.nd m = .leaf ls → ∀ x : Coord, e.leaf m (ls.map x) = e'.leaf m (ls.map x))
-    (hd : ∀ m < t.term.nodes.size, ∀ ls, t.nd m = .draw ls → ∀ x : Coord, e.draw m (ls.map x) = e'.draw m (ls.map x)) :
+    (hi : ∀ m < t.term.nodes.size, ∀ i ls, t.nd m = .input i ls → ∀ x : Coord,
+      e.input i (ls.map x) = e'.input i (ls.map x))
+    (hl : ∀ m < t.term.nodes.size, ∀ ls, t.nd m = .leaf ls → ∀ x : Coord,
+      e.leaf m (ls.map x) = e'.leaf m (ls.map x))
+    (hd : ∀ m < t.term.nodes.size, ∀ ls, t.nd m = .draw ls → ∀ x : Coord,
+      e.draw m (ls.map x) = e'.draw m (ls.map x)) :
     t.values e = t.values e' := by
   unfold Valued.values Valued.valuesWith
   refine List.foldl_ext _ _ _ fun vs m hm => ?_
@@ -64,7 +69,8 @@ variable (y : ℕ → ℝ) (W : Draw c p d μ n)
 
 /-- Op `a`'s environment on `T` positions, read at output position `s`: its position label has extent `T`; an input
     is its producer's value, or the feature `fs`, at the input's position (`posIn`). Parameters are `env`'s. -/
-def envT (T : ℕ) (fs : ℕ → String → Feature) (F : PosValues n) (a : GOp) (k : ℕ) (t : Valued) (s : ℕ) : Env ℝ :=
+def envT (T : ℕ) (fs : ℕ → String → Feature) (F : PosValues n) (a : GOp) (k : ℕ) (t : Valued) (s : ℕ) :
+    Env ℝ :=
   let e := env y W 0 a k t
   { e with
     ext := match posOf c a t with
@@ -117,12 +123,14 @@ private theorem filter_set {ax : ℕ → Option Ax} {l : ℕ} (h : ax l = some .
 /-- A parameter does not read a unit-role label's coordinate. -/
 private theorem paramAt_set {V : Idx (p.matrices μ) n → ℝ} {y : ℕ → ℝ} {t : Valued} {l : ℕ}
     (h : axAt (inputCut c).body g t l = some .unit) (s : ℕ) (x : Coord) (ls : List ℕ) :
-    paramAt (inputCut c).body p μ y V g t ls (ls.map (x.set l s)) = paramAt (inputCut c).body p μ y V g t ls (ls.map x) := by
+    paramAt (inputCut c).body p μ y V g t ls (ls.map (x.set l s)) =
+      paramAt (inputCut c).body p μ y V g t ls (ls.map x) := by
   simp only [paramAt, filter_set h]
 
 /-- Op `g` on `T` positions read at `s` is `env` on the position-`s` values. -/
 private theorem envT_eval (hc : compile c = .ok p) {t : Valued} (hg : g ∈ (inputCut c).body.ops)
-    (ht : termOf g = some t) (T : ℕ) {fs : ℕ → String → Feature} {s : ℕ} (hs : fs s = μ.feature) (F : PosValues n)
+    (ht : termOf g = some t) (T : ℕ) {fs : ℕ → String → Feature} {s : ℕ} (hs : fs s = μ.feature)
+    (F : PosValues n)
     (k : ℕ) (x : Coord) :
     t.eval (envT y W T fs F g k t s) (atPos c g t x s) = t.eval (env y W (fun key j => F key j s) g k t) x := by
   unfold atPos
