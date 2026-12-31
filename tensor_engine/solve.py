@@ -6296,9 +6296,9 @@ def _without_pruned(source: Graph, graph: Graph, assumptions: Assumptions) -> tu
 
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
-    """`_fill_derived` in one provenance scope (outside a derive: the graph's declared zero set), so its reads share one
-    `init_provenance` per graph."""
-    with _scoped({}):
+    """Share structural terms and provenance across all assumption reads, even outside a derive
+    (the graph's declared zero set)."""
+    with _scoped({}), structural.scope():
         return _fill_derived(graph, assumptions)
 
 
