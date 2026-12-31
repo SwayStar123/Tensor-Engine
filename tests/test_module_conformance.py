@@ -2296,9 +2296,11 @@ def test_marker_scope_reads_the_set_up_model_a_part_or_a_wrapper_belongs_to(mark
     with pytest.raises(ValueError, match="set-up models with different marker values"):
         with marker_scope(nn.ModuleList([shallow, deep])):
             pass
-    with pytest.raises(ValueError, match="of no set-up model"):
-        with marker_scope(nn.ModuleList([shallow, EncodingStack(16, 2, block=MarkedReluBlock)])):
-            pass
+    user = type("Head", (nn.Linear,), {"__module__": __name__})
+    for plain in (user(16, 16), nn.utils.parametrizations.weight_norm(user(16, 16))):
+        with pytest.raises(ValueError, match="of no set-up model"):
+            with marker_scope(nn.ModuleList([shallow, plain])):
+                pass
 
 
 def test_a_set_up_copy_and_a_graph_traced_from_a_set_up_model_keep_its_markers(marked_stacks):

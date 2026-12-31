@@ -113,7 +113,7 @@ def marker_value(name):
 def _part_table(model):
     """The marker table of the set-up models' modules `model` holds (None: it holds none). Refused where their tables
     differ, or where it also holds a user module no setup scoped, which could read them."""
-    modules = [(path, type(module), _scoped(module)) for path, module in model.named_modules()]
+    modules = [(path, user_class(module), _scoped(module)) for path, module in model.named_modules()]
     tables = [scoped.marker_values for _, _, scoped in modules if scoped is not None]
     if not tables:
         return None
