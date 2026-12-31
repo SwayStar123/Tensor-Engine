@@ -1577,6 +1577,25 @@ def test_visibility_moments_read_each_rows_visible_keys():
     assert joint.keys(8) == 8 + 4 and joint.mask(8)[5].sum() == 2 + 2
 
 
+def test_a_topk_part_over_declared_keys_is_laid_out_over_them():
+    """A top-k over T // 2 pooled keys, its selector not keymasked: `Keymask.predict` notes the scores' declared key
+    count, so the joint visibility lays the part over 4 keys, not T = 8 (its selections' row overlap), and refuses a
+    key count its parts do not sum to."""
+    g = Graph()
+    hd, block = g.dim("head_dim"), g.dim("block", base_size=2)
+    q, kv = g.input("q", hd), g.input("kv", hd)
+    pooled = g.contract(q, kv, over=hd, name="scores_far", key_count=("floordiv", None, block))
+    far = g.keymask(pooled, "far", "topk", selector=g.contract(g.input("qi", hd), g.input("ki", hd), over=hd,
+                                                               name="index"), count=2).producer
+    ctx = SimpleNamespace(notes={}, position_count=lambda expr: 8 // 2)
+    of(far).predict(far, [(1.0, 0.0), (1.0, 0.0)], ctx)
+    joint = Visibility.join([Visibility("window", count=4), ctx.notes[far.output]])
+    shown = joint.mask(8, 8 + 4)
+    assert shown.shape == (8, 12) and (shown[:, 8:].sum(axis=1) == 2).all()
+    with pytest.raises(ValueError, match=r"joint visibility over 16 keys: its parts have \[8, 4\]"):
+        joint.mask(8, 16)
+
+
 def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
     """Values = keys (V4's shared K = V head): the attention weights are not independent of the values, which the
     attend's init moment reads them as (claims.ATTEND_MEAN_PLUS_NOISE). The fixed-size input's norm also couples the
@@ -1633,10 +1652,14 @@ def _v4_graph(growing_input: bool, separate_values: bool = True) -> Graph:
                        "ki_pooled", bias=False), "ki", gain=False)
     selector = g.keymask(g.contract(qi, ki, over=di, name="index"), "selector", "blocks", block=block)
     g.loss(selector)
-    far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far"), "far", "topk", selector=selector, count=2)
-    probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none")
+    pooled_keys = ("floordiv", None, block)          # the executed key counts: T // block pooled, T + T // block joined
+    far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far", key_count=pooled_keys), "far", "topk",
+                    selector=selector, count=2)
+    keys = ("add", None, pooled_keys)
+    probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none",
+                      key_count=keys)
     values = g.concat(values, (heads, hd), "values", along="positions")
-    g.loss(g.linear(g.attend(probs, values, "attended"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.attend(probs, values, "attended", key_count=keys), g.dim("classes"), "W_out"))
     return g
 
 
