@@ -94,9 +94,13 @@ def test_a_statistic_of_one_joined_operand_is_not_one_of_the_whole():
     def over_part(s):
         return t.red("sum", (part,), s)
 
-    read = t.ein((t.B, t.P), cat(x, y), t.Param((whole,)))
+    joined, weight = cat(x, y), t.Param((whole,))
+    read = t.ein((t.B, t.P), joined, weight)
     summed = t.co("add", x, y)
+    block = cat(summed, t.red("sum", (t.P,), x))
     for out in (t.co("mul", read, over_part(x)), t.co("div", read, over_part(y)),
+                t.co("mul", read, t.red("sum", (whole,), joined)),
+                t.red("sum", (whole,), t.co("mul", block, over_part(summed))),
                 t.red("sum", (whole,), t.co("mul", cat(summed, t.co("sub", x, y)), over_part(summed)))):
         assert meetings(t.Defn(out)) == (((0, 1),), False)
 

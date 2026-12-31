@@ -44,9 +44,9 @@ def _additive(t) -> bool:
         t.first is None)
 
 
-def _same_sum(statistic, other, inputs, stats) -> bool:
+def _same_sum(statistic, other, inputs, stats, placed) -> bool:
     """``statistic`` reads its inputs only through ``other``, or through what ``other`` is a one-operand linear map
-    of."""
+    of, its entries summed there (none only ``placed`` side by side)."""
     def over(t, node, memo) -> bool:
         if id(t) not in memo:
             memo[id(t)] = t is node or not _inputs(t, inputs) or not isinstance(t, Input) and all(
@@ -56,11 +56,12 @@ def _same_sum(statistic, other, inputs, stats) -> bool:
     while not over(statistic, other, {}):
         if not _linear(other, inputs, stats):
             return False
-        reads = [x for x in _read(other) if _inputs(x, inputs) and not _statistic(x, stats)]
+        reads = [x for x in _read(other) if _inputs(x, inputs)     # a joined block is kept, a scaling factor not
+                 and not (isinstance(other, (Co, Ein)) and _statistic(x, stats))]
         if len(reads) != 1:      # several operands joined: none of them is the whole of ``other``
             return False
         other = reads[0]
-    return True
+    return not placed.get(id(other))
 
 
 def meetings(defn) -> tuple[tuple[tuple[int, int], ...], bool]:
@@ -89,7 +90,7 @@ def meetings(defn) -> tuple[tuple[tuple[int, int], ...], bool]:
         if isinstance(t, Co) and t.fn in ("mul", "div") and len(kids) == 2:
             for k, x in enumerate(kids):     # a normaliser's statistic of a sum the other operand carries
                 if _statistic(x, stats) and not _statistic(kids[1 - k], stats):
-                    if _same_sum(x, kids[1 - k], inputs, stats):
+                    if _same_sum(x, kids[1 - k], inputs, stats, placed):
                         m -= mixed.get(id(x), set()) & a[1 - k]
                     else:
                         m |= new
