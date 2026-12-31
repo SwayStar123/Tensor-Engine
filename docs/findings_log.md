@@ -26,6 +26,13 @@ The coupled solve now certifies the routers' mu, min(e^-1/2 n^-1/2, g^1/2 n^-1) 
 router init stays held at n^-1 (Kimi K3: that evaluation still diverges; V4.1: its atlas is sampled on budget);
 `moe`'s W_router init floats to min(e^1/2 g^1/2 n^-1, n^-1/2), amended in `test_propagation_prereg.AMENDED`.
 
+Objection checked: with dz k-sparse, a built change W0 Δx aligned with W0ᵀ dz would sit on the selected rows at
+σ n / √k, √(N/k) above the init's bound. Measured on `moe` (Muon, one step, k = 2, 3 seeds), it does not: the built
+change on the selected rows equals its RMS over all rows (ratio 0.99-1.09), Δx's cosine with W0ᵀ dz is 0.003-0.008,
+and per unit Δx it is σ√n, CLT: at the floated init and N = 32 it falls 0.99 → 0.55 from n = 256 to 1024 (√4 predicted;
+σ n / √k predicts flat), 0.37 → 0.18 at N = 4. Along experts at n = 256 it grows 0.37 → 0.99 (N = 4 → 32) with σ, and
+the n^-1/2 cap bounds it; at the init g^1/2 n^-1 it stays 0.35-0.38.
+
 ## 2026-12-28 — tied_roundtrip's W init is n^-1: its tied uses are non-lazy along width
 
 Since 8566d08bf5 (cl-autop-diff-bugs) the exact non-lazy check reads an attained-compared row's attained terms, as the
