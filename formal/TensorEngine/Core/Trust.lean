@@ -49,12 +49,8 @@ def opKeys : List Entry :=
   -- leaves the op's gradient flow unknown (`unterm`)
   [bound "prog" "term witness" (some "-"),
    bound "vt" "term witness" (some "-"),          -- no carries, no compiled program, no token suffix
-   -- Divisor.forwardTerms and refusedOp refuse split reads, Cert.exactOf and averageScale read none
-   trusted "split" (some "1") "0",
    -- a term-less op's output zero: no input fresh or grown-free (Dependence.zeros), no exact scale (Cert.exactOf)
    trusted "zero" (some "1") "1",
-   -- a bounded copy sum: StepCoef.backRow / useRow refuse the edge, Attained.gradNode attains none
-   trusted "csum" (some "1") "0", trusted "osum" (some "1") "0",
    trusted "psum" (some "0") "0",                 -- Coherence.cltAt reads no CLT
    trusted "mv" (some "?") "?",                   -- Selection.once: the injective selection premise stays stated
    trusted "ov" (some "-") "-",                   -- no declared carry: Overlap and ValueRows decide nothing
@@ -95,6 +91,8 @@ def opKeys : List Entry :=
    derived "reads", derived "sums", derived "odd", derived "carry", derived "blocks", derived "regroup",
    derived "joint", derived "addends", derived "selects", derived "oname", derived "draw", derived "unk",
    derived "vd",                                  -- its term labels' sizes, each its dim's (CertData.withSizes)
+   derived "split",                               -- Split.decide
+   derived "csum", derived "osum",                -- GOp.decideCopies (Copies.inputs, Copies.own)
    -- read only as a decided read the strict check refuses (Linear.lean), or where the core decides it (Cert.readShare,
    -- Cert.coreOverlap's collision, floorPremised); `adPowers` only where AdamCompile.checkGroup derives the same
    checked "read_share", checked "mean_collision", checked "stack_depth", checked "hidden_diagonal",
@@ -189,13 +187,13 @@ structure Notes where
 private def set (f : Protocol.Fields) (k v : String) : Protocol.Fields :=
   if f.any (·.1 == k) then f.map fun (k', w) => (k', if k' == k then v else w) else f ++ [(k, v)]
 
-/-- A dropped term leaves the op's gradient flow unknown: it sends to every input and its parameter, through a bounded
-    copy sum, which every gradient and attainment through it refuses (`csum`, `osum`). -/
+/-- A dropped term leaves the op's gradient flow unknown: it sends to every input and its parameter (through bounded
+    copy sums: `GOp.decideCopies`). -/
 def unterm (f : Protocol.Fields) : Protocol.Fields :=
   let ins := (Protocol.str f "in" "-").splitOn ";"
   let sends := if Protocol.str f "in" "-" == "-" then "-" else ";".intercalate (ins.map fun _ => "1")
   let live := if Protocol.str f "pname" "_" == "_" then "0" else "1"
-  [("sends", sends), ("live", live), ("csum", "1"), ("osum", "1")].foldl (fun f (k, v) => set f k v) f
+  [("sends", sends), ("live", live)].foldl (fun f (k, v) => set f k v) f
 
 /-- Fields `f` of a line at `scope` as `r` reads them, over `entries`: a key not listed or derived is refused, each
     substituted value put in place (a dropped term with `unterm`). -/

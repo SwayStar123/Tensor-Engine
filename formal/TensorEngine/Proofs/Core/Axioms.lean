@@ -13,6 +13,7 @@ import TensorEngine.Proofs.Core.Broadcast
 import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Copies
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.DepthCert
@@ -58,6 +59,7 @@ import TensorEngine.Proofs.Core.Shift
 import TensorEngine.Proofs.Core.SlotPolynomial
 import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
+import TensorEngine.Proofs.Core.Split
 import TensorEngine.Proofs.Core.Step
 import TensorEngine.Proofs.Core.StepCoef
 import TensorEngine.Proofs.Core.StepBound
@@ -557,8 +559,25 @@ namespace TensorEngine.Core.Dependence
 #print axioms independent_own
 #print axioms independent_shared
 #print axioms independent_draw
+#print axioms dependents_independent
 
 end TensorEngine.Core.Dependence
+
+namespace TensorEngine.Core.Split
+
+#print axioms decide_false
+#print axioms decide_false_flips
+
+end TensorEngine.Core.Split
+
+namespace TensorEngine.Core.Copies
+
+#print axioms copies_card
+#print axioms inputs_false
+#print axioms own_false
+#print axioms copy_labels_fixed
+
+end TensorEngine.Core.Copies
 
 namespace TensorEngine.Core.Product
 

@@ -11,8 +11,8 @@ values and premises, each stepped parameter's optimizer witness, `xw`) are bound
 refuses a report of other lines, of the other mode, of other exponents than the solve's or of a value other than the
 engine's. The lex order is the core's, from the graph (`Cert.objective`): no
 line states it, and a step certifies only with every earlier lex step at the one x* (`verdict_prefix`,
-`certified_unique`). The core rebuilds from the bound lines the rows the recipe imposes (`op` lines carry `unit`,
-`mapped` and `split` for it). Every rule call `solve.row_log` logs while the LP is
+`certified_unique`). The core rebuilds from the bound lines the rows the recipe imposes (`op` lines carry `unit`
+and `mapped` for it). Every rule call `solve.row_log` logs while the LP is
 built is written as the engine made it (its context snapshot at call time); the core takes the op fields, factor and unknowns from the graph lines, not from the call, and
 refuses a call that leaves out a change or sets what the engine decides. Rows are attributed as the log records them
 (`solve.RowSource`); a row the certificate cannot justify is written with the reason. The certificate states every
@@ -377,14 +377,12 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
     maps, mapped = stream_maps(graph), graph.fixed_inits
     gradients, live_uses = gradient_reach(graph)
     ignored, cuts = gradient_cuts(graph)
-    inputs, own = solve.copy_cut_sites(graph, a)
     losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
         head = {"factor": factor, "budget": enc(solve._own_budget(op, maps)),
                 "unit": "1" if op.output in graph.unit_tensors else "0",
                 "mapped": "1" if op.param is not None and op.param.name in mapped else "0",
-                "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
                 **node_fields(graph, op, zeros[op.output.name], enc),
                 "loss": "1" if op.output.name in losses else "0",
                 "seed": enc(objective_seed(graph, op.output)) if op.output.name in losses else "_",
@@ -394,8 +392,6 @@ def graph_lines(d, variables: list, enc: Along, zero_params: frozenset[str], zer
                    dict(sends=";".join("0" if stopped or op.output.name not in gradients else "1"
                                        for stopped in backward_cuts(op)[0]) or "-",
                         live="1" if op.output.name in live_uses else "0")),
-                "csum": "1" if op.output.name in inputs else "0",
-                "osum": "1" if op.output.name in own else "0",
                 "law": _law(op, zero_params), **_fan_fields(op, weight_reads, graph, axes),
                 **_storage_fields(op),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op))),
