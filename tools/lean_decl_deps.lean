@@ -805,6 +805,22 @@ def dependentDefinitions (runtime : UseTable) : UseTable := Id.run do
       dependents := dependents.insert dependency ((dependents.getD dependency #[]).push name)
   return dependents
 
+/-- The queries with one per dispatch head (first token) in front. A mutation is seen by the arms that reach it, so
+    the replay finds a witness after about one evaluation per head instead of a scan of the whole list; an op
+    nothing witnesses still meets every query. -/
+def representativesFirst (queries : Array (String × String)) : Array (String × String) := Id.run do
+  let mut heads : Std.HashSet String := {}
+  let mut first := #[]
+  let mut rest := #[]
+  for entry in queries do
+    let head := (entry.1.splitOn " ").head!
+    if heads.contains head then
+      rest := rest.push entry
+    else
+      heads := heads.insert head
+      first := first.push entry
+  return first ++ rest
+
 def validAnswer (answer : String) : Bool :=
   !answer.isEmpty && (answer.splitOn " ").all (fun word => word.toNat?.isSome)
 
@@ -820,7 +836,7 @@ unsafe def observableOps (runtime : UseTable) (ops : Array Name) (reached : Name
   if queries.isEmpty then throwError "missing_primcheck_queries"
   let evaluate ← replayEvaluator `run
   let baselines := queries.map fun query => (query, evaluate query)
-  let validBaselines := baselines.filter fun (_, answer) => validAnswer answer
+  let validBaselines := representativesFirst (baselines.filter fun (_, answer) => validAnswer answer)
   let dependents := dependentDefinitions runtime
   let mut observations := #[]
   let mut refusals := #[]
