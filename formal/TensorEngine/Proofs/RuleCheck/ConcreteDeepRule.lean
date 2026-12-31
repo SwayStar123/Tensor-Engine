@@ -24,22 +24,22 @@ theorem lowerOK_of_kind {op : OpInfo} {p : Option ParamScales} {xs : List Exp} (
 /-! ### the deep transformer -/
 
 theorem Deep.hsg13 : ∀ c, sumGains (Deep.depth 1) (chHow (Deep.ops[13]'(by decide)).op (Deep.ops[13]'(by decide)).ctx.assumptions c)
-    one = pure (Deep.ods c) := by
+    = pure (Deep.ods c) := by
   intro c
   match c with
-  | 0 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 1 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 2 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 3 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
+  | 0 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
+  | 1 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
+  | 2 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
+  | 3 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
 
 theorem Deep.hsg18 : ∀ c, sumGains (Deep.depth 1) (chHow (Deep.ops[18]'(by decide)).op (Deep.ops[18]'(by decide)).ctx.assumptions c)
-    one = pure (Deep.ods c) := by
+    = pure (Deep.ods c) := by
   intro c
   match c with
-  | 0 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 1 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 2 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
-  | 3 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
+  | 0 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
+  | 1 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
+  | 2 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
+  | 3 => exact eq_pure_of_run (pureLike_sumGains _ _) (by decide +kernel)
 
 theorem Deep.kinds : ∀ k (hk : k < Deep.ops.length),
     ((Deep.ops[k]).op.kind == "add") = false ∧ ((Deep.ops[k]).op.kind == "bias") = false ∧

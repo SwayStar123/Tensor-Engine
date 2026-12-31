@@ -1012,8 +1012,7 @@ class Primitive:
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
         `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
-        from ..defn.rules import forward
-        return forward(self._rules(op), op, xs, p, ctx)
+        return semantics.forward(self._rules(op), op, xs, p, ctx)
 
     def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
         """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'
@@ -1023,10 +1022,7 @@ class Primitive:
     def backward(self, op: Op, xs: list, g, p, factor, a) -> list:
         """The gradient scale of each input, given the output's ``g``, the op's fused multiplier ``factor`` (None
         without one) and the `Assumptions` ``a``."""
-        grads = semantics.backward(self._rules(op), op, xs, g, p, factor, a)
-        if len(op.inputs) > 1 and (defn := term_for(self, op)) is not None:
-            return pointwise.pullback(op, defn, grads, a)
-        return grads
+        return semantics.pullback(op, semantics.backward(self._rules(op), op, xs, g, p, factor, a), a)
 
     def param_activation(self, op: Op, xs: list, a, factor=ONE):
         """The parameter's gradient entries are the output gradient's times this (`rules.param_activation`); only

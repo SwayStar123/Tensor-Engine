@@ -17,10 +17,10 @@
                                                   prop, prop_grown), `_`-separated; req and emit are not reported)
      backward           xs g                   -> rules.backward(op, xs, g, p, factor, assumptions)
      param_activation   xs                     -> rules.param_activation(op, xs, assumptions, factor or ONE)
-     sum_gains          size how diluted       -> rules.sum_gains(size, how, diluted)
+     sum_gains          size how               -> rules.sum_gains(size, how)
      update_gains       fi fo how positions rank (rank)  -> rules.update_gains(fi, fo, how, positions, rank)
      propagation_gain   fi fo share (opt)      -> [rules.propagation_gain(fi, fo, share)]
-     effective_count    size how diluted       -> [rules._effective_count(size, how, diluted)]
+     effective_count    size how               -> [rules._effective_count(size, how)]
      init_gain          size                   -> [rules.init_gain(size)]
      eval_regime        xs saturates           -> evaluate Regime with xs[0] as operand and xs[1] as gain
      prune              terms                  -> rules._prune(terms)
@@ -85,7 +85,9 @@
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
      deviation_axis (`ctx.deviation_axis`, the axis a `deviation`-channel call propagates along, `-` none: read only by
      `DeviatingAlong`) and deviations (devList, sent for an op with a copy axis, `-` otherwise: per input i,
-     `ctx.deviation(inputs[i], attrs["copy_axis"])` in any channel: read by `Deviation` and `OnCopies`).
+     `ctx.deviation(inputs[i], attrs["copy_axis"])` in any channel: read by `Deviation` and `OnCopies`), moment
+     (a name, `vocabulary._moment`: the moment premise the core shows at the op, empty none, `unread` off a derivation's
+     graph).
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
