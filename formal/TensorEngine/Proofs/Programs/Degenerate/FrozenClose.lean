@@ -142,7 +142,8 @@ include h
 -- q is inferred from `hq`: unifying the expected type first loops on `?q (A' n Ws i) (Z' n Ws i)` (not a pattern)
 @[elab_without_expected_type]
 lemma avg {q : RowFn} (hq : P q) {f : ℝ → ℝ} (hf : Plx fun v : Fin 1 → ℝ => f (v 0)) :
-    CvP (matsLaw _) (fun n Ws => (∑ i, f (q (A' n Ws i) (Z' n Ws i))) / n) (∫ ξ, f (q (U ξ) (Zs ξ)) ∂(stdPi K)) := by
+    CvP (matsLaw _) (fun n Ws => (∑ i, f (q (A' n Ws i) (Z' n Ws i))) / n)
+      (∫ ξ, f (q (U ξ) (Zs ξ)) ∂(stdPi K)) := by
   obtain ⟨L, p, hpl⟩ := hf.pl
   exact h.lln (fun _ : Fin 1 => q) (fun _ => hq) (fun v => f (v 0)) hpl
 
@@ -182,11 +183,13 @@ lemma rowClose_mul_scl {q : RowFn} (hq : RowClose A Z A' Z' q) (hqPL : P q) {σ 
 /-- A close row times g of an event that is a random scalar on the first rows converging to its value on the second
     rows, g Lipschitz. -/
 lemma rowClose_mul_lip {q : RowFn} (hq : RowClose A Z A' Z' q) (hqPL : P q) {e : ℕ} {α : RV M} {a : ℝ}
-    (hα : CvP (matsLaw _) α a) (he : ∀ n Ws i, Z n Ws i e = α n Ws) (hi : ∀ n Ws i, Z' n Ws i e = a) {g : ℝ → ℝ}
+    (hα : CvP (matsLaw _) α a) (he : ∀ n Ws i, Z n Ws i e = α n Ws) (hi : ∀ n Ws i, Z' n Ws i e = a)
+    {g : ℝ → ℝ}
     (hg : Lip g) : RowClose A Z A' Z' fun u z => g (z e) * q u z := by
   obtain ⟨L, hL0, hL⟩ := hg
   exact h.rowClose_mul_scl hq hqPL
-    ((SCl.of_toConst ((hα.sub (CvP.const a)).congr_lim (sub_self a)) (CvP.const a)).lip hL0 hL) (fun n Ws i => by rw [he])
+    ((SCl.of_toConst ((hα.sub (CvP.const a)).congr_lim (sub_self a)) (CvP.const a)).lip hL0 hL)
+    (fun n Ws i => by rw [he])
     fun n Ws i => by rw [hi]
 
 /-- **Closeness through a step**: the unit step of a close row functional whose limit has no atom at 0 is close (the
@@ -213,7 +216,8 @@ lemma rowClose_heav {q : RowFn} (hq : RowClose A Z A' Z' q) (hqP : P q)
 /-- Averages of products of two close row functionals converge together (no boundedness). -/
 @[elab_without_expected_type]
 lemma avg_mul_close {q r : RowFn} (hq : RowClose A Z A' Z' q) (hr : RowClose A Z A' Z' r) (hqP : P q) (hrP : P r) :
-    CvP (matsLaw _) (fun n Ws => rowAvg A Z (fun u z => q u z * r u z) n Ws - rowAvg A' Z' (fun u z => q u z * r u z) n Ws) 0 :=
+    CvP (matsLaw _)
+      (fun n Ws => rowAvg A Z (fun u z => q u z * r u z) n Ws - rowAvg A' Z' (fun u z => q u z * r u z) n Ws) 0 :=
   InProb.avg_mul_close (X := rowVal A Z q) (X' := rowVal A' Z' q) (Y := rowVal A Z r) (Y' := rowVal A' Z' r) hq hr
     (h.msBdd hqP) (h.msBdd hrP)
 

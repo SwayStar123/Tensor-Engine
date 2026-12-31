@@ -316,7 +316,8 @@ theorem transformer_adam_limit_program (hc : Reg c) (T : ℕ) :
         (causalSoftmaxRow p (fun j => momLim c T t (.s l h p j)) q)) ∧
       (∀ l p, CvP (matsLaw ((tfF c).net.nMat T)) (fun _ Ws => Stab.ms ((runW c T Ws t).x l p))
         (momLim c T t (.msx l p))) ∧
-      (t + 1 ≤ T → ∀ g p, CvP (matsLaw ((tfF c).net.nMat T)) (fun _ Ws => Stab.ms ((runW c T Ws t).own (runW c T Ws (t + 1)) g p)) (ownLim c T t g p))) ∧
+      (t + 1 ≤ T → ∀ g p, CvP (matsLaw ((tfF c).net.nMat T))
+        (fun _ Ws => Stab.ms ((runW c T Ws t).own (runW c T Ws (t + 1)) g p)) (ownLim c T t g p))) ∧
     ∀ {D : ℕ} (sel : Fin D → Fld c.L c.H c.S c.O × ℕ), (∀ d, (sel d).2 ≤ T) →
       ∀ (F : (Fin D → ℝ) → ℝ) (K : ℝ), PseudoLipschitz F K 1 → CvP (matsLaw ((tfF c).net.nMat T))
         (fun n Ws => (∑ i, F fun d => (runW c T Ws (sel d).2).fld (sel d).1 i) / n) (fldLim c T sel F) :=

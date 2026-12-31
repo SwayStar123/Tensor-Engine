@@ -236,7 +236,8 @@ theorem Dedup.trajectory_toConst (F : ∀ n, (ℕ → Net n d) → ℝ) {L : ℝ
 theorem Dedup.toConst {b : ℕ} (hb : b < c.B) {L : ℝ}
     (hL : CvP (matsLaw (K c'.B d T + 1)) (fun n Ws => BatchLimit.netOut c'.act (run c' (init c' T Ws) t).W
         (run c' (init c' T Ws) t).U (run c' (init c' T Ws) t).v (c'.xs (σ b))) L) :
-    CvP (matsLaw (K c.B d T + 1)) (fun n Ws => BatchLimit.netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+    CvP (matsLaw (K c.B d T + 1)) (fun n Ws =>
+      BatchLimit.netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
         (run c (init c T Ws) t).v (c.xs b)) (s b * L) := by
   intro ε hε
   obtain ⟨ε', hε', hεε⟩ := exists_eps_of_smul hε (s b)

@@ -260,7 +260,8 @@ lemma blk_flipArr (Ws : Idx M n → ℝ) (w : Fin M) (i j : Fin n) :
   cases F w <;> simp
 
 /-- A limit in probability of variables that are odd under the flip is 0. -/
-lemma toConst_odd {X : RV M} {c : ℝ} (hX : CvP (matsLaw _) X c) (hodd : ∀ n Ws, X n (flipArr F Ws) = -X n Ws) : c = 0 :=
+lemma toConst_odd {X : RV M} {c : ℝ} (hX : CvP (matsLaw _) X c) (hodd : ∀ n Ws, X n (flipArr F Ws) = -X n Ws) :
+    c = 0 :=
   AttnNet.cvp_zero_of_odd (μ := fun n => matsLaw M n) (fun ε hε => hX ε hε) (fun n => flipArrE M n F)
     (fun _ => flipArrE_mp F) hodd
 

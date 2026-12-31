@@ -84,7 +84,7 @@ lemma abs_rdLr (hΛ : 0 ≤ Λ) (z : ℕ → ℝ) : |net.rdLr T Λ z| ≤ Λ :=
 lemma lrScl (hη : Tendsto η atTop (𝓝 η₀)) (hΛ : ∀ n, |η n| ≤ Λ) (hΛ₀ : |η₀| ≤ Λ) :
     LrScl (net.rdLr T Λ) (net.seqZ T η) (net.frzZ T η₀) :=
   ⟨fun n _ => η n, fun _ _ => η₀,
-    SCl.of_toConst (toZero_det (by simpa using hη.sub_const η₀)) (CvP.const η₀),
+    SCl.of_toConst (CvP.of_tendsto (by simpa using hη.sub_const η₀)) (CvP.const η₀),
     fun n Ws i => rdLr_putLr (hΛ n) _, fun n Ws i => rdLr_putLr hΛ₀ _⟩
 
 end Lr
