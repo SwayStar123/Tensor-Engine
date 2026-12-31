@@ -387,7 +387,7 @@ def join (a b : Reads) : Reads :=
   | [x] => .ofFlat x
   | x :: xs =>
       if blocks.length > maxBlocks then .ofFlat (xs.foldl common x)
-      else { xs.foldl product x with blocks := blocks }
+      else { xs.foldl product x with blocks := blocks, every := false }
 
 /-! ### The per-op transfer -/
 
@@ -404,6 +404,11 @@ def Span.beq : Span → Span → Bool
   | _, _ => false
 
 instance : BEq Span := ⟨Span.beq⟩
+
+/-- A span is an extent, never a max / min of bounds (the read ops' decoder refuses any other). -/
+def Span.plain : Span → Bool
+  | .expr (.max _) | .expr (.min _) => false
+  | _ => true
 
 /-- A span's extent where it reads no free count. -/
 def Span.exact : Span → Option Int | .expr e => if e.free then .none else e.exact | _ => .none
@@ -658,7 +663,7 @@ def positions (mp : Map) (out : Flat) (extent outExtent : Span) (parts : List Sp
     let causal := rel == .identity || rel == .pfx
     if extent == .free || causal && extent.one && !outExtent.one then return if out.anyRead then ALL else TOP
     if causal then
-      let matches_ ← if alone then pure true else if extent == .none then pure false
+      let matches_ ← if alone && outExtent == .none then pure true else if extent == .none then pure false
         else if extent == outExtent then pure true else C.atLeast extent.bound 2
       let found : Flat :=
         if matches_ then out else

@@ -5,6 +5,7 @@
    which is not their order. `linear` holds where no comparison reads a value that may hold an unknown: decided from the
    syntax of the branches an evaluation takes (`specialize`), every branch of an `each` body. `decided` lists the
    vocabulary items a replay reads whose value the engine's Python decided. Lean core only. -/
+import TensorEngine.Generated.Rests
 import TensorEngine.Rules.Lang
 
 namespace TensorEngine.Rules
@@ -17,7 +18,7 @@ def Var.unknown : Var → Bool
 
 def ItemRead.unknown : ItemRead → Bool
   | .input | .change => true
-  | .size | .featureSize => false
+  | .size | .featureSize | .broadcastCopies => false
 
 mutual
 /-- `e`'s terms may hold an unknown (`bound`: the let-names bound to such values). -/
@@ -26,8 +27,8 @@ def Expr.tainted (bound : List String) : Expr → Bool
   | .var v => v.unknown
   | .item r _ => r.unknown
   | .attr _ | .unit | .none | .fail _ | .require _ _ | .regime .. | .emit _ _ => false
-  | .each _ b | .scale _ _ _ b | .times b _ | .maxOf b | .prune b | .term b _ _ | .need b _ | .seq _ b =>
-    b.tainted bound
+  | .each _ b | .scale _ _ _ b | .times b _ | .maxOf b | .prune b | .term b _ _ | .need b _ | .seq _ b
+  | .under _ _ _ b | .testedUse _ _ _ _ b => b.tainted bound
   | .effectiveCount s _ | .sumGains s _ => s.tainted bound
   | .sum a b | .sub a b | .cat a b | .orElse a b | .saturate a b | .ite _ a b => a.tainted bound || b.tainted bound
   | .claim _ args _ | .actingClaim _ args _ _ _ => args.tainted bound
@@ -56,7 +57,8 @@ mutual
 def Expr.linear (bound : List String) : Expr → Bool
   | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .fail _ | .ref _ => true
   | .deviation _ _ o => o.linear bound
-  | .each _ b | .scale _ _ _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b => b.linear bound
+  | .each _ b | .scale _ _ _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .under _ _ _ b
+  | .testedUse _ _ _ _ b => b.linear bound
   | .maxOf b | .prune b => !b.tainted bound && b.linear bound
   | .effectiveCount s _ | .sumGains s _ => !s.tainted bound && s.linear bound
   | .saturate a b => a.linear bound && b.linear bound
@@ -94,6 +96,37 @@ def Cond.linear (bound : List String) : Cond → Bool
   | .and a b | .or a b => a.linear bound && b.linear bound
 end
 
+/-- The reading a premise `rulelang.Under` or `OnTestedInput` reads is keyed by (`Generated.rests` lists its premise). -/
+def statedReading (premise : String) : String := s!"stated {premise}"
+
+/-- Whether a count read in `env` grows (`claims.core.growing`): not the exponent 0; one that does not evaluate to one
+    term counts as growing. -/
+def grows (env : Env) (count : Expr) : Bool := ((eval env count).run' {}).toOption != some [Exp.one]
+
+/-- The premises `rulelang.Under` reads in `env` (`claims.core.read_under`): none at training's gradient scale when
+    `initOnly`; else `premises` where its count `over` grows (`.none`: no count, always), and, with a count, the sum's
+    term moments. -/
+def underPremises (env : Env) (premises : List String) (over : Expr) (initOnly : Bool) : List String :=
+  if initOnly && env.ctx.assumptions.gradientScale == "training" then [] else
+  match over with
+  | .none => premises
+  | count => (if grows env count then premises else []) ++ [Generated.sumTermMoments]
+
+/-- The premises `rulelang.OnTestedInput` reads in `env` (`rules.tested_use_stated`, whose premise names
+    `Generated.testedUse*` are): an aligned update's coherence with its tested input; a sign update's noncancellation
+    and declared P_eff where its fan-in grows, and its coherence over a routed member's positions where those grow too.
+    A tied copy run's pairing is not modelled (its aligned premise is read); an unread structure reads every premise. -/
+def testedUsePremises (env : Env) (how : Str) (fanIn positions : Expr) (routed : Cond) : List String :=
+  let sign := if grows env fanIn then Generated.testedUseSign ++
+      (if ((holds env routed).run' {}).toOption != some false && grows env positions then Generated.testedUseRouted
+       else [])
+    else []
+  match (env.str how).run' {} with
+  | .ok "aligned" => Generated.testedUseAligned
+  | .ok "sign" => sign
+  | .ok _ => []
+  | .error _ => Generated.testedUseAligned ++ Generated.testedUseSign ++ Generated.testedUseRouted
+
 /-- A gain's claim depends on the environment in which the rule evaluates it. -/
 inductive ClaimRead
   | named (name : String)
@@ -110,6 +143,7 @@ mutual
 def Expr.claims : Expr → List ClaimRead
   | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .fail _ | .ref _ => []
   | .deviation _ _ b | .each _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .maxOf b | .prune b => b.claims
+  | e@(.under _ _ _ b) | e@(.testedUse _ _ _ _ b) => .helper e :: b.claims
   | e@(.effectiveCount b _) | e@(.sumGains b _) => .helper e :: b.claims
   | .scale c _ _ b => .named c.name :: b.claims
   | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .saturate a b | .regime a b _ _
@@ -310,7 +344,7 @@ def Expr.refMono (n : String) (mono : Bool) : Expr → Bool
   | .sum a b | .cat a b | .seq a b => a.refMono n mono && b.refMono n mono
   | .ite c a b => c.refMono n && a.refMono n mono && b.refMono n mono
   | .letE m a b => a.refMono n (mono && b.refMono m mono) && (m == n || b.refMono n mono)
-  | .emit _ b | .need b _ => b.refMono n mono
+  | .emit _ b | .need b _ | .under _ _ _ b | .testedUse _ _ _ _ b => b.refMono n mono
   | .require a b => a.refMono n mono && b.refMono n false
   | .acting parts _ _ _ => parts.refMono n mono
   | .deviation _ _ b | .each _ b | .term b _ _ | .maxOf b | .prune b | .scale _ _ _ b | .times b _
@@ -358,7 +392,7 @@ def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List 
     (if mono then [] else (Flag.decided env own .floorBound).toList) ++ a.decided env own mono ++ b.decided env own mono
   | .ite c a b => c.decided env own ++ a.decided env own mono ++ b.decided env own mono
   | .letE n a b => a.decided env own (mono && b.refMono n mono) ++ b.decided env own mono
-  | .emit _ b | .need b _ => b.decided env own mono
+  | .emit _ b | .need b _ | .under _ _ _ b | .testedUse _ _ _ _ b => b.decided env own mono
   | .require a b => a.decided env own mono ++ b.decided env own
   | .acting parts _ _ _ => parts.decided env own mono
   | .case s cs => s.decided env own ++ cs.decided env own mono
@@ -416,7 +450,8 @@ def Expr.substFrag : Expr → Bool
   | .maxOf _ | .prune _ | .effectiveCount _ _ | .saturate _ _ | .updateGains .. | .sumGains _ _
   | .propagationGain .. => false
   | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .fail _ | .ref _ => true
-  | .each _ b | .scale _ _ _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .deviation _ _ b => b.substFrag
+  | .each _ b | .scale _ _ _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .deviation _ _ b | .under _ _ _ b
+  | .testedUse _ _ _ _ b => b.substFrag
   | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ _ | .letE _ a b =>
     a.substFrag && b.substFrag
   | .ite c a b => c.substFrag && a.substFrag && b.substFrag
@@ -449,7 +484,7 @@ mutual
 def Expr.has (p : Expr → Bool) (e : Expr) : Bool :=
   p e || match e with
   | .each _ b | .scale _ _ _ b | .times b _ | .maxOf b | .prune b | .term b _ _ | .need b _ | .emit _ b
-  | .deviation _ _ b | .effectiveCount b _ | .sumGains b _ => b.has p
+  | .deviation _ _ b | .effectiveCount b _ | .sumGains b _ | .under _ _ _ b | .testedUse _ _ _ _ b => b.has p
   | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .letE _ a b | .require a b | .regime a b _ _
   | .seq a b => a.has p || b.has p
   | .ite c a b => c.has p || a.has p || b.has p
@@ -585,6 +620,13 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
     return (pruneKept ts).foldr (fun i e => .cat (.term b i (some ts.length)) e) .none
   | .term b i n => return .term (← b.specialize env own tainted) i n
   | .need b w => return .need (← b.specialize env own tainted) w
+  -- the premises read here are noted as readings (`statedReading`), and the transparent wrapper dropped
+  | .under ps over initOnly b => do
+    noteClaims env ((underPremises env ps over initOnly).map (.named ∘ statedReading))
+    b.specialize env own tainted
+  | .testedUse how fanIn positions routed b => do
+    noteClaims env ((testedUsePremises env how fanIn positions routed).map (.named ∘ statedReading))
+    b.specialize env own tainted
   | .emit ch b => return .emit ch (← b.specialize env own tainted)
   | .deviation i ax o => return .deviation i ax (← o.specialize env own tainted)
   | .effectiveCount s how => return .effectiveCount (← s.specialize env own tainted) how

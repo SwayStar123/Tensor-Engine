@@ -17,7 +17,7 @@ import math
 from dataclasses import dataclass
 
 from .assumptions import Stated
-from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper, _inner, scaled_l2
+from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Wrapper, _inner, scaled_l2, spread
 from .exponents import ONE
 from .grades import Formed, Grade, Norm, State
 from .working_precision import working_dtype
@@ -110,6 +110,10 @@ class Relative(Wrapper):
 
     def entry(self, g, fi, fo):
         return ONE if self.normalised else self.inner.entry(g, fi, fo)
+
+    def concentration(self, g, read, fi, fo):
+        # normalised, RMS(Q) runs over every stored entry
+        return spread(read, fi) if self.normalised else self.inner.concentration(g, read, fi, fo)
 
     def below_damping_degree(self):
         inner = self.inner.below_damping_degree()
