@@ -257,6 +257,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `[]`). For `zero`, `passes`, `sends` and `live`, an op without a term keeps the sent field. Each decided field's
   Python decider and emitted field go in the same change. Next on the same wire: `addends` (still reads `adds_param`,
   which keeps bias and score_bias on the hook allowlist).
+  Open on `hidden` (`decideVisibles`, the key visibility `analyze` reads; no wire flags): llama-dense's rows stay hidden
+  because rope's angles are not `finiteOut` (coordinate and size leaves sent sign-less, no `pow` transfer, `cos` not in
+  `activation`); a row under an upstream key mask is never decided nonempty (needs the producer's `Ix` predicate, a
+  witness key affine in the query, and the key axis followed through the ops between).
   Open on `carry`: unknown on folds and loops (stream, stream_map, depth_stack, delta_rule), affine moves along the
   label (grouped conv) and a split reusing its input's label. Trust: `TermEval`'s step is the op's at `nodeOk` nodes,
   but the torch differential (`tests/test_lean_differential_term.py`) covers whole `evaluable` terms only; extend it

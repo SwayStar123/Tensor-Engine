@@ -1,11 +1,12 @@
 /- Soundness of the core's key visibility (`Cert.decideVisibles`): an op it reads with no hidden key reads only tensors
-   finite by construction, that is graph inputs or outputs of earlier ops whose own inputs are finite and whose
-   program's exact analysis is safe with a finite range (`finiteOut`), down to the graph inputs. Its row then reads
-   `masked = empty = false`, so `Scalar.rowSafe` holds and `analyze` gives the normalised row its [0, 1] fact
-   (`Scalar.row_execution_sound`, whose `plain` premise is: a row of finite logits under the program's own mask keeps
-   a key, `Scalar.plainLogits`). Proved: the closure, structurally. Not proved: that `finiteOut`'s analysis (over ℝ,
-   `analyze_sound`) means the executed kernel's floats hold no −∞, the presumption every op's analysis makes of its
-   inputs. -/
+   finite by construction, graph inputs or outputs of earlier ops whose own inputs are finite and whose program's exact
+   analysis is safe with a finite range (`finiteOut`), down to the graph inputs. Over ℝ a finite range excludes `none`,
+   the model's value of a mask (`Contains`), on any execution whose inputs are reals (`analyze_sound`). Its row then
+   reads `masked = empty = false`, so `Scalar.rowSafe` holds and `analyze` gives the normalised row its [0, 1] fact
+   (`Scalar.row_execution_sound`; its `plain` premise, a row of finite logits keeping a key under the program's own
+   mask, is `Scalar.plainLogits`' structural test: `k ≤ j` on the key axis keeps key 0). Proved: the closure.
+   Not proved: that the executed floats agree (no −∞ from overflow or a non-finite table entry), the presumption
+   every op's analysis makes of its inputs. -/
 import TensorEngine.Core.CertData
 
 namespace TensorEngine.Core.Cert
