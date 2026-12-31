@@ -218,9 +218,6 @@ class Pool(Primitive):
             return True
         return d[0] or ((d[1] or dp) and not z1[0])         # dw v1 + w0 dv
 
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], provenance.par_generic(xs[1]))
-
     def lipschitz(self, op, xs, weight, ctx):
         # per output channel: |sum_j p_j dv_j| <= max_j |dv_j| (p fixed), and a logit change moves it by
         # Cov_p(dz, v) <= max_j |dz_j| max_j |v_j| (Popoviciu); sum_c max_j u_j[c]^2 over the m pooled positions is at
