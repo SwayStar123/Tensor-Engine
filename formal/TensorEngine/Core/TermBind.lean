@@ -404,8 +404,8 @@ def progBinding (c : Cert) : List (Nat × Option String) :=
       | .error e => some e
       | .ok q => (factorFault g t (vtLeaf w)).orElse fun _ => mismatch q w ⟨w.pe, leaf, hidden⟩)
 
-/-- Per op whose program normalises a row (`Scalar.normalized`): none where the core reads every key of it visible
-    (`Cert.decideVisibles`), else why not. -/
+/-- Per op whose program normalises a row (`Scalar.normalized`): none where the core reads its keys visible
+    (`Cert.decideVisibles`), else why not; a diagnostic (`term_witness.bindings`), no check reads it. -/
 def rowVisibility (c : Cert) : List (Nat × Option String) :=
   c.ops.zipIdx.filterMap fun (g, i) => g.term.bind fun (p, _) =>
     (Scalar.normalized p.nodes.toArray p.labels).map fun _ => (i, g.hidden)

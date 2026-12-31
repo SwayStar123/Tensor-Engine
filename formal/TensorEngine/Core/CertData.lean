@@ -63,7 +63,8 @@ structure GOp where
   zero : Bool                             -- its output is exactly zero at init: `GOp.decideZero` (set by `parse`)
   prog : Option String                    -- its term's scalar program and labelling (`ScalarApi.guarded`;
                                           -- trusted: the term's encoding and its input floors)
-  hidden : Option String := some "undecided"  -- why an input may hold a hidden key: `decideVisibles` (set by `parse`)
+  arity : Nat := 0                        -- its inputs (`in`), the ones its program reads
+  hidden : Option String := some "undecided"  -- why its row may hide every key: `decideVisibles` (set by `parse`)
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
   unknown : Bool                          -- its parameter's value is unknown at init (`unknown_value`), absent: yes
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
@@ -309,10 +310,13 @@ def GOp.paramZero (g : GOp) : Bool := g.param.isSome && !g.mapped && Protocol.st
 def GOp.term (g : GOp) : Option (Scalar.Program × Scalar.Labelling) :=
   g.prog.bind fun t => (ScalarApi.opProgram t).toOption
 
-/-- Its term's program and the key visibility `analyze` reads (`masked`, `empty`): the core's (`decideVisibles`),
-    asserting nothing of a row where an input may hold a hidden key. -/
+/-- Its term's program and the key visibility `analyze` reads (`masked`, `empty`): the core's (`decideVisibles`);
+    a hidden row gives (1, 1), which asserts nothing of it (`Scalar.rowSafe`). -/
 def GOp.program (g : GOp) : Option (Scalar.Program × Bool × Bool) :=
   g.term.map fun (p, _) => (p, g.hidden.isSome, g.hidden.isSome)
+
+/-- The premise a row read visible rests on, echoed per such row (`Cert.visibleRows`): the base of `FiniteBefore`. -/
+def finiteInputs : String := "graph inputs, parameters, tables and buffers are finite reals"
 
 /-- Whether program `p` keeps finite inputs finite: its exact analysis (no input known zero, no key hidden) is safe with
     a finite range. -/
@@ -327,20 +331,31 @@ def unfinite (made : String → Bool) (fin : List (String × Option String)) (x 
   | some why => why
   | none => if made x then some s!"{x} is made after its reader" else none
 
+/-- Why its program's normalised row may lose every key to its own mask, none where it has no row or its row is the
+    root's over a direct input or one masked by `k ≤ j` on its key axis `k` (`Scalar.plainLogits`: key 0 stays). -/
+def GOp.maskFault (g : GOp) : Option String := do
+  let (p, _) ← g.term
+  let ns := p.nodes.toArray
+  guard (Scalar.normalized ns p.labels).isSome
+  if (Scalar.normalizedRow ns p.labels (ns.size - 1)).any fun r => Scalar.plainLogits ns r.1 r.2.1 then none
+  else some "its row's own mask is not shown to keep a key"
+
 /-- The ops' `hidden` in order, from the earlier ops' table `fin` (`unfinite`). -/
 def visibleSweep (made : String → Bool) : List (String × Option String) → List GOp → List GOp
   | _, [] => []
   | fin, g :: gs =>
-    let root := (g.ins.take g.encs.length).findSome? fun x => (unfinite made fin x).map (x, ·)
+    let root := (g.ins.take g.arity).findSome? fun x => (unfinite made fin x).map (x, ·)
     let own := match g.term with
       | some (p, _) => if finiteOut p then none else some s!"{g.out}'s program may leave an entry non-finite"
       | none => some s!"{g.out} has no program"
-    { g with hidden := root.map fun (x, why) => s!"its input {x} may hold a hidden key ({why})" } ::
-      visibleSweep made ((g.out, (root.map (·.2)).orElse fun _ => own) :: fin) gs
+    { g with hidden := (root.map fun (x, why) => s!"its input {x} may hold a hidden key ({why})").orElse
+        fun _ => g.maskFault } ::
+      visibleSweep made ((g.out, (((root.map (·.2)).orElse fun _ => g.maskFault).orElse fun _ => own)) :: fin) gs
 
-/-- Every op's `hidden`: none where each input it reads is finite, else why not (naming the first cause). A tensor is
-    finite where no op makes it (a graph input) or the last earlier op making it reads finite inputs and its program
-    keeps them finite (`finiteOut`); one only a later op makes is not (`decideVisibles_sound`). -/
+/-- Every op's `hidden`: none where each input its program reads is finite and its row's own mask keeps a key, else
+    why not (naming the first cause). A tensor is finite where no op makes it (a graph input, `finiteInputs`) or the
+    last earlier op making it reads finite inputs, keeps its row's keys and its program keeps them finite
+    (`finiteOut`); one only a later op makes is not (`decideVisibles_closure`). -/
 def decideVisibles (ops : List GOp) : List GOp := visibleSweep (fun x => ops.any (·.out == x)) [] ops
 
 /-- Its init value's facts (`Scalar.atInit`) with these inputs' zero flags and its parameter's (`paramZero`). -/
@@ -1196,7 +1211,7 @@ def gop (tokens : List String) : Except String GOp := do
       pure (some (text, p))
   let g : GOp :=
     { ins := (← names (Protocol.str f "in" "-")) ++ (← names (Protocol.str f "reads" "-")),
-      encs := ← names (Protocol.str f "enc" "-"),
+      encs := ← names (Protocol.str f "enc" "-"), arity,
       out := ← Protocol.pctDecode (Protocol.str f "out"),
       stream := ← match Protocol.str f "stream" "-" with
         | "-" => pure none
