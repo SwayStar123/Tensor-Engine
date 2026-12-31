@@ -143,6 +143,7 @@ class Budgeted(LoadFileScheduling):
         self.row, self.weights = rows(memory), None
         self.live, self.refused, self.started, self.recycled = {}, {}, set(), set()     # refused: since when
         self.starting = set()       # replacements not yet added
+        self.armed = None           # when the earliest wake armed and not yet handled is due
 
     def pytest_runtest_logreport(self, report):
         node = getattr(report, "node", None)
@@ -202,10 +203,10 @@ class Budgeted(LoadFileScheduling):
                       and not (elsewhere and unit in READERS)), None)
         if scope is None:
             holds = self._pending_of(self.assigned_work[node])
-            if holds and node not in self.refused:
-                self._wake(self.restart)
-            since = self.refused.setdefault(node, self.clock())
-            if holds and self.clock() - since >= self.restart:
+            due = self.refused.setdefault(node, self.clock()) + self.restart
+            if holds and self.clock() < due:
+                self._arm(due)
+            if holds and self.clock() >= due:
                 self._recycle(node)
             elif self.refused.keys() >= set(self.assigned_work) and not self.starting and \
                     not any(other.shutting_down for other in self.assigned_work):
@@ -255,11 +256,21 @@ class Budgeted(LoadFileScheduling):
             return None
         return dsession._clone_node(node)
 
+    def _arm(self, due):
+        """A wake at ``due`` unless one is armed by then (a wake handled early re-arms for the rest)."""
+        if self.armed is None or self.armed > due:
+            self.armed = due
+            self._wake(due - self.clock())
+
+    def _woken(self):
+        self.armed = None
+        self._admit_waiting()
+
     def _wake(self, delay):
         """Re-offer the waiting workers ``delay`` seconds on even if no test ends: an event on xdist's own queue, which
         its loop dispatches to ``worker_<name>``."""
         dsession = self.config.pluginmanager.getplugin("dsession")
-        dsession.worker_budget_wake = self._admit_waiting
+        dsession.worker_budget_wake = self._woken
         timer = threading.Timer(delay, dsession.queue.put, (("budget_wake", {}),))
         timer.daemon = True
         timer.start()
@@ -397,7 +408,7 @@ def projected_run(times, memory, workers, budget, restart=RESTART_SECONDS, join=
             scheduler.schedule()
         if kind != "end":
             if kind == "wake":
-                scheduler._admit_waiting()
+                scheduler._woken()
             settle()
             continue
         item = node.sent[ran[node]]
