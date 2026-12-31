@@ -23,7 +23,7 @@ from ..claims import ROUND_NEAREST_STALL, STOCHASTIC_ROUNDING_VARIANCE
 from ..compounding import vanishes
 from ..exponents import Scale, is_mono
 from ..findings import Finding, nearest_params
-from ..formats import FP32, Format
+from ..formats import FP32, FP64, Format
 from ..grades import Formed
 from ..parameterization import Gauge, MultiplierFree, parameterize
 from ..primitives import of
@@ -40,9 +40,9 @@ WEIGHT_KINDS = (Kind.WEIGHT, Kind.EFFECTIVE_WEIGHT, Kind.UPDATE)     # an update
 MAX_AXIS_BINADES = 63  # log2 of the largest int64 index: no axis grows further
 PIECEWISE = "no sizes: a crossing size needs one power law, and the scale is piecewise"
 AUTOCAST_CAST = Stated(
-    "autocast casts contraction weights", "A matrix product or convolution reads its weight, and the bias added to "
-    "its output (`nn.Linear`'s own), cast to the tensors' format (torch autocast); an index, elementwise or norm read "
-    "keeps the stored format.")
+    "autocast casts contraction weights", "A matrix product or convolution reads its weight, and the bias fused into "
+    "its kernel (`nn.Linear`), cast to the tensors' format (torch autocast); an index, elementwise or norm read keeps "
+    "the stored format.")
 
 
 @dataclass(frozen=True)
@@ -54,13 +54,13 @@ class Precision:
     accumulator: Format | None = None       # the sums', rounding to nearest; None: not checked (kernels: mostly fp32)
     rounding: Rounding = Rounding.NEAREST   # of the weight update
     gauge: Gauge = MultiplierFree()         # the multiplier placement the stored tensors follow
-    state: Format | None = None             # optimizer state (m, v; eps's sum); None: ``weights`` (torch's)
+    state: Format | None = None             # optimizer state, where eps is added; None: ``weights`` (torch's)
     eps: float | None = None                # the optimizer's eps at the base sizes; None: not checked
 
     def __post_init__(self):
         object.__setattr__(self, "rounding", Rounding(self.rounding))
-        if self.eps is not None and not self.eps >= 0:
-            raise ValueError(f"eps {self.eps} is not >= 0")
+        if self.eps is not None and not 0 <= self.eps < math.inf:
+            raise ValueError(f"eps {self.eps} is not finite and >= 0")
         for name in ("weights", "tensors", "accumulator", "state"):
             value = getattr(self, name)
             if not isinstance(value, Format) and not (value is None and name in ("accumulator", "state")):
@@ -190,7 +190,8 @@ def _rounding(d, optimizer, training, fmt: Format) -> list[tuple]:
 def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple]:
     tensors, _ = stored_tensors(d, optimizer, precision.gauge, training)
     stored = {t.key: t for t in tensors}
-    cast = cache(lambda: {op.param.name for op in d.graph.ops if op.param is not None and of(op).casts_param(op)})
+    cast = cache(lambda: {op.param.name for op in d.graph.ops if op.param is not None
+                          and (op.param.kernel_bias or of(op).casts_param(op))})
     items, rows = [], {}
     for t in tensors:
         params = (t.param,) if t.param else upstream(t.name)
@@ -213,7 +214,7 @@ def _range(d, optimizer, training, precision: Precision, upstream) -> list[tuple
         if t.kind is Kind.EFFECTIVE_WEIGHT:     # what the forward reads
             if stored[Kind.WEIGHT, t.name, t.regime].rms == t.rms:
                 reads = []      # a unit multiplier: the stored weight itself
-            if precision.tensors != precision.weights and t.param in cast():
+            if precision.weights not in (precision.tensors, FP64) and t.param in cast():     # fp64 is never cast
                 reads.append(("autocast weight copy", precision.tensors, (*t.assumes, AUTOCAST_CAST)))
         for label, fmt, assumes in reads:
             rows.setdefault((label, fmt, entries, assumes, t.name, t.param, params), set()).add(t.regime)
@@ -296,10 +297,14 @@ def _eps(d, optimizer, training, precision: Precision) -> list[tuple]:
             reach = {ray: margin / -p for ray, p in _rays(rule.eps).items()
                      if p < 0 and margin / -p <= MAX_AXIS_BINADES}
             if reach:
+                if not is_mono(rule.eps):
+                    bound_note = " (piecewise: past the kink)"
+                else:
+                    bound_note = ""
                 bound = ", ".join(f"2^{size:.1f} along {_label(ray)}" for ray, size in reach.items())
                 items.append(("range", (name,), f"eps = {precision.eps:g} shrinks to {floor}, where a zero "
                               "denominator stays zero (0 / 0)", f"eps like {rule.eps}: vanishes within a size ratio of "
-                              f"{bound}", "a wider optimizer state format or a larger eps", tuple(rule.assumes)))
+                              f"{bound}{bound_note}", "a wider optimizer state format or a larger eps", tuple(rule.assumes)))
     return items
 
 
@@ -309,10 +314,11 @@ def _loss_scale(tensors, fmt: Format, upstream) -> list[tuple]:
     width = _binades(fmt)
     items = []
     for regime in Regime:
-        rows = [t for t in at_regime(tensors, regime) if t.loss_scaled]
+        rows = [t for t in at_regime(tensors, regime) if t.loss_scaled and t.rms != ZERO_INIT]
         refused = {t.param for t in rows if t.range_law is not None or isinstance(t.rms, Undetermined)}
         scaled = [t for t in rows if t.param not in refused]
-        if regime is Regime.TRAINED or any(t.regime is regime for t in scaled):     # else: the trained rows again
+        # else the trained rows again
+        if regime is Regime.TRAINED or any(t.regime is regime and t.loss_scaled for t in tensors):
             missing = unread(tensors, regime)
             items += _shared_scale(scaled, regime, fmt, width, upstream, refused, missing)
             if missing:

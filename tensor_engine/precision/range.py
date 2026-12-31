@@ -20,7 +20,7 @@ from scipy.integrate import quad
 from ..assumptions import GAUSSIAN_ENTRIES, Stated
 from ..calculus import MomentStatistic, Optimizer
 from ..errors import DerivationError
-from ..exponents import ONE, Mono, Scale, is_mono
+from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..formats import BlockScaled, Format, floor_log2
 from ..param_geometry import support_premises
 from ..parameterization import Gauge, MultiplierFree
@@ -285,7 +285,10 @@ def _transient(name: str, trained: Scale, run: Orders | Undetermined) -> dict[Re
     first = run.grad[0].get(name)
     known = [g for g in (trained, first) if g is not None]
     readings = known + [g for out in (run, run.lower) for step in out.grad if (g := step.get(name)) is not None]
-    rows = {} if first is None or first == trained else {Regime.INIT: first}
+    if first is None:       # no order at step 1: an exact zero (upstream of a zero-init layer), or a name not run
+        rows = {Regime.INIT: ZERO_INIT if name in run.grad[0] else Undetermined(f"{name}: no init gradient order")}
+    else:
+        rows = {} if first == trained else {Regime.INIT: first}
     for regime, extreme in ((Regime.PEAK, lambda a, b: a.max(b)), (Regime.LOW, lambda a, b: a.min(b))):
         if (value := reduce(extreme, readings)) not in known:
             rows[regime] = value
@@ -309,8 +312,8 @@ def at_regime(tensors, regime: Regime) -> tuple[Stored, ...]:
             row = rows.get(Regime.TRAINED, rows.get(Regime.INIT))
             if regime in (Regime.PEAK, Regime.LOW) and Regime.INIT in rows and Regime.TRAINED in rows:
                 first, trained = rows[Regime.INIT].rms, row.rms
-                if is_mono(first) and is_mono(trained):
-                    if (first.max if regime is Regime.PEAK else first.min)(trained) == first:
+                if not isinstance(first, Undetermined) and not isinstance(trained, Undetermined):
+                    if (mono_max if regime is Regime.PEAK else mono_min)([first, trained]) == first:
                         row = rows[Regime.INIT]
         if row is not None:
             chosen.add(row.key)
@@ -469,8 +472,10 @@ def loss_scale(tensors, fmt: Format, base: Mapping[Key, float], ratios: Mapping[
     an axis (`Stored.open`) leaves the window None where ``ratios`` move that axis, and no closing size along it.
     An unproved entry law or support mixture refuses the entire group's window with ``why``."""
     members = [t for t in at_regime(tensors, regime) if t.loss_scaled and (group is None or t.param == group)]
+    empty = not members
+    members = [t for t in members if t.rms != ZERO_INIT]       # exact zeros are in every window
     missing = [t for t in unread(tensors, regime) if group is None or t.param == group]
-    if not members and not missing:
+    if empty and not missing:
         raise ValueError(f"no loss-scaled tensor in group {group}")
     if any(t.power != 1 for t in members):
         raise ValueError("a loss-scaled tensor is linear in the loss gradient: power 1")
@@ -485,8 +490,8 @@ def loss_scale(tensors, fmt: Format, base: Mapping[Key, float], ratios: Mapping[
     quantity = {t.key: Quantity(t.rms, base[t.key]) for t in members}
     low = high = None
     if all(ratios.get(axis, 1) == 1 for axis in opened):
-        low = max(bounds[t.key].subnormal / quantity[t.key].at(ratios) for t in members)
-        high = min(bounds[t.key].overflow / quantity[t.key].at(ratios) for t in members)
+        low = max((bounds[t.key].subnormal / quantity[t.key].at(ratios) for t in members), default=0.0)
+        high = min((bounds[t.key].overflow / quantity[t.key].at(ratios) for t in members), default=math.inf)
     closes = []
     for axis in base_sizes:
         if axis in opened:

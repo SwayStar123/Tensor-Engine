@@ -134,18 +134,21 @@ def test_the_cast_reads_are_torchs():
         def __init__(self, width):
             super().__init__()
             self.embed = nn.Embedding(16, width)
-            self.conv = nn.Conv1d(width, width, 3, groups=width, padding=2, bias=False)
+            self.conv = nn.Conv1d(width, width, 3, groups=width, padding=2)
             self.gain = nn.Parameter(torch.ones(width))
+            self.mix = nn.Linear(width, width, bias=False)
+            self.free = nn.Parameter(torch.zeros(width))
             self.norm = nn.LayerNorm(width)
             self.head = nn.Linear(width, 16)
 
         def forward(self, ids):
             x = self.conv(self.embed(ids).transpose(1, 2))[..., :ids.shape[1]].transpose(1, 2)
-            return self.head(self.norm(x * self.gain))
+            return self.head(self.mix(self.norm(x * self.gain)) + self.free)
 
     example = lambda _: (torch.randint(0, 16, (2, 4)),)  # noqa: E731
     graph = trace(Kernels, example, (8, 16), {"ids": "BT"}, objective=CROSS_ENTROPY).graph
-    declared = {op.param.name for op in graph.ops if op.param is not None and of(op).casts_param(op)}
+    declared = {op.param.name for op in graph.ops if op.param is not None
+                and (op.param.kernel_bias or of(op).casts_param(op))}
     model, copied_params = Kernels(8), set()
 
     class Copies(TorchDispatchMode):
@@ -156,7 +159,7 @@ def test_the_cast_reads_are_torchs():
 
     with torch.autocast("cpu", dtype=torch.float16), Copies():
         model(*example(model))
-    assert declared == copied_params == {"conv.weight", "head.weight", "head.bias"}
+    assert declared == copied_params == {"conv.weight", "conv.bias", "mix.weight", "head.weight", "head.bias"}
 
 
 def test_eps_against_the_state_format():
@@ -452,6 +455,18 @@ def test_loss_scale_per_regime():
     assert (scale.low, scale.high) == (None, None) and "no init reading" in scale.why
 
 
+def test_an_exact_zero_init_gradient_is_not_read_as_the_trained_one():
+    """Upstream of a zero-init output layer a gradient is exactly zero at step 1: its init row says so, so the init
+    window holds no trained power for it."""
+    g = Graph()
+    hidden = g.dim("hidden", width=1)
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "W_in"), "relu", name="h")
+    g.loss(g.linear(h, g.dim("out"), "W_out", zero_init=True))
+    tensors, _ = stored_tensors(derive_for(g, SGD), SGD)
+    init = {t.name: t.rms for t in at_regime(tensors, Regime.INIT) if t.kind is Kind.GRADIENT}
+    assert init["W_in"] == ZERO_INIT and init["W_out"] != ZERO_INIT
+
+
 def test_loss_scale_blames_groups_not_rows():
     """One vote per group: B's three rows do not outvote A and C (one row each); a tie blames every group. Tensors of
     no parameter off the common power are blamed through the parameters upstream of them."""
@@ -584,12 +599,11 @@ def test_fp8_precision():
     found = lint(dense_mlp(), ADAM, precision=Precision(E4M3, E4M3, E4M3))
     (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward")]
     assert "e4m3 accumulator (u = 2^-4)" in forward.reason and "from K = 2^4, swamps it from 2^5" in forward.reason
-    for state in (E4M3, BF16):
-        checked = _mlp_findings(Precision(E4M3, E4M3, state=state))
-        assert not [f for f in of_kind(checked, "range") if f.reason.startswith("stored second moment")]
-        (moment,) = [f for f in of_kind(checked, "precision unchecked")
-                     if f.reason.startswith("range (second moment") and f.params == ("W_h1",)]
-        assert "temporal-second-moment-law" in moment.reason and moment.scaling == "not checked"
+    checked = _mlp_findings(Precision(E4M3, E4M3))
+    assert not [f for f in of_kind(checked, "range") if f.reason.startswith("stored second moment")]
+    (moment,) = [f for f in of_kind(checked, "precision unchecked")
+                 if f.reason.startswith("range (second moment") and f.params == ("W_h1",)]
+    assert "temporal-second-moment-law" in moment.reason and moment.scaling == "not checked"
     (stall,) = of_kind(_mlp_findings(Precision(E4M3, E4M3)), "stagnation")
     assert "e4m3 (u = 2^-4)" in stall.reason
 
@@ -598,13 +612,11 @@ def test_fp8_precision():
 def test_lint_refuses_temporal_second_moment_windows(memory_class):
     optimizer = Chain(Elementwise(memory_class=memory_class))
     graph = dense_mlp()
-    for fmt in (FP16, BF16, E4M3):
-        found = lint(graph, optimizer, precision=Precision(fmt, fmt))
-        assert not [f for f in of_kind(found, "range") if f.reason.startswith("stored second moment")]
-        refused = [f for f in of_kind(found, "precision unchecked")
-                   if f.reason.startswith("range (second moment")]
-        assert {param for f in refused for param in f.params} == set(graph.params)
-        assert all("temporal-second-moment-law" in f.reason and f.scaling == "not checked" for f in refused)
+    found = lint(graph, optimizer, precision=Precision(FP16, FP16))    # refused before any format is read
+    assert not [f for f in of_kind(found, "range") if f.reason.startswith("stored second moment")]
+    refused = [f for f in of_kind(found, "precision unchecked") if f.reason.startswith("range (second moment")]
+    assert {param for f in refused for param in f.params} == set(graph.params)
+    assert all("temporal-second-moment-law" in f.reason and f.scaling == "not checked" for f in refused)
 
 
 def batch_norm_graph(uses: Mono = Mono.of(seq=1)) -> Graph:

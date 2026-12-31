@@ -72,12 +72,6 @@ class AddedParameter(Primitive):
 
 class Bias(AddedParameter):
     kind = "bias"
-
-    def casts_param(self, op):
-        # on a contraction's output it is that module's own bias (`nn.Linear`), which autocast casts with the weight
-        from . import of
-        source = op.inputs[0].producer
-        return source is not None and of(source).casts_param(source)
     sums_operands = False
     unit_constant = False
 
