@@ -430,6 +430,7 @@ def overlap_lines(graph, zero: frozenset[str]) -> list[str]:
     zero_params, zeros = zero_at_init(graph, zero)
     lines = [f"op {i} " + " ".join(f"{k}={v}" for k, v in {
         **node_fields(graph, op, zeros[op.output.name]), **_carry_fields(op), "kind": op.kind,
+        "factor": "_" if not op.has_factor else "free" if op.factor is None else mono(op.factor, None),
         "law": _law(op, zero_params), **_value_map(op),
         "pname": token(op.param.name) if op.param is not None else "_"}.items()) for i, op in enumerate(graph.ops)]
     lines += dim_lines(graph, None) + stream_lines(graph)

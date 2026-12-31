@@ -1277,15 +1277,17 @@ def withSizes (dims : List (String × String)) (ops : List GOp) : List GOp :=
     | some v => { g with fields := g.fields ++ [("vd", v)] }
     | none => g
 
-/-- What an op's carries read off its traced fields (`Overlap.Traced`): a factor; a parameter stored as an unviewed,
-    unmapped, ungrouped, unshared draw used untransposed and unrouted; ids in (a lookup encoding); a constant start. -/
-private def traced (f : Protocol.Fields) (encs : List String) : Overlap.Traced :=
+/-- What an op's carries read off its traced fields and program (`Overlap.Traced`): a factor; a parameter stored as an
+    unviewed, unmapped, ungrouped, unshared, unpadded draw used untransposed and unrouted; ids in (a lookup encoding); a
+    constant start; a machine epsilon in its program. -/
+private def traced (f : Protocol.Fields) (encs : List String) (term : Option (Scalar.Program × Scalar.Labelling)) : Overlap.Traced :=
   let is := fun k v => Protocol.str f k "-" == v
   { factor := Protocol.str f "factor" "_" != "_",
     iid := Protocol.str f "pname" "_" != "_" && is "store" "normal" && is "support_over" "_" &&
-      ["vmap", "pview", "ball", "groups", "reused", "transpose", "execTranspose", "batched"].all (is · "0"),
-    ids := encs.head?.any (["one_hot", "position_index"].contains ·),
-    gain := is "store" "const" }
+      ["vmap", "pview", "ball", "groups", "reused", "transpose", "execTranspose", "batched", "pad"].all (is · "0"),
+    ids := encs.head?.any fun e => (Generated.lookupLaws.lookup e).isSome,
+    gain := is "store" "const",
+    epsilon := term.any fun (p, _) => p.nodes.any (·.op matches .epsilon) }
 
 /-- An average's counts off its traced attributes: keys per query, queries per key, and its value coordinates (its
     output's size over its weights'); none where one is not a monomial. -/
@@ -1299,14 +1301,15 @@ private def averageSizes (f : Protocol.Fields) : List Exp :=
 /-- Its carries (`Overlap.carries`, off its valued term `vt` and traced fields), its additive Fold slots and slice
     carries (`Term.Valued.carries`, `Proofs/Core/SliceParity.lean`), its parameter zero where it starts so (`paramZero`),
     and the term; without a term, no carry. -/
-private def termCarries (f : Protocol.Fields) (arity : Nat) (encs : List String) (param mapped pz : Bool)
+private def termCarries (f : Protocol.Fields) (arity : Nat) (encs : List String) (term : Option (Scalar.Program × Scalar.Labelling))
+    (param mapped pz : Bool)
     (ov : Overlap.Data) : Except String (Term.Valued.Carries × Overlap.Data × Option Term.Valued) := do
   let ov := { ov with roles := List.replicate arity none }
   if Protocol.str f "vt" "-" == "-" then return (⟨[], [], [], []⟩, ov, none)
   match Protocol.tokens (← Protocol.pctDecode (Protocol.str f "vt")) with
   | "term" :: ts => match Term.Valued.parseDims.run ts with
     | .ok ((t, xs, y), []) =>
-      let (roles, sized) := Overlap.carries t arity xs y (traced f encs)
+      let (roles, sized) := Overlap.carries t arity xs y (traced f encs term)
       let ov := { ov with roles, sized := sized.map (·.1 : String × Nat → String),
                           sizes := if roles == [some Overlap.Role.weights, some .values] then averageSizes f else [] }
       let rowAxis := match ov.roles with
@@ -1422,7 +1425,7 @@ def gop (r : Trust.Reading) (tokens : List String) (mapped : List String) :
       fields := ("oname", Protocol.pctEncode out) :: f.filter fun (k, _) => !["in", "enc", "out", "stream",
         "factor", "budget", "unit", "vmap", "zero", "prog", "ovc", "grp",
         "loss", "seed", "sends", "live", "ord", "tr", "noise"].contains k }
-  let (cs, overlap, vt) ← termCarries f arity g.encs g.param.isSome g.mapped g.paramZero g.overlap
+  let (cs, overlap, vt) ← termCarries f arity g.encs g.term g.param.isSome g.mapped g.paramZero g.overlap
   pure ({ g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint, overlap,
                  once := arity == 1 && vt.any Selection.once, entries := vt.elim 0 NormStatistic.entries,
                  undeclared := vt.any NormStatistic.undeclared }, notes)
