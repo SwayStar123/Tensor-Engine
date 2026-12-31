@@ -116,10 +116,11 @@ def Witness.fits (w : Witness) (g : GOp) : Bool :=
 def cotangent (n : Nat) : Array Float :=
   (Array.range n).map fun k => Float.ofNat (2 * (k * 2654435761 % 2 ^ 32 / 2 ^ 16) + 1) / 65536 - 1
 
-/-- Each entry of `got` within `tol · max(m, tiny)` of `want`'s (NaN never is). -/
+/-- Each entry of `got` within `tol · max(m, tiny)` of `want`'s, every entry finite (NaN and ±∞, shared or not, never
+    match: an infinite entry would make the tolerance infinite). -/
 def close (got want : Array Float) : Bool :=
   let m := want.foldl (fun m v => if v.abs > m then v.abs else m) tiny
-  got.size == want.size && (got.zip want).all fun (g, v) => (g - v).abs ≤ tol * m
+  got.size == want.size && (got ++ want).all (·.isFinite) && (got.zip want).all fun (g, v) => (g - v).abs ≤ tol * m
 
 def anyNonzero (a : Array Float) : Bool := a.any (· != 0)
 
