@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import weakref
 
-from .. import provenance, rules
+from .. import rules
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_WRITES, Coherence
 from ..capture import factor_scale, join, join_scaled, leading_indices, renormalized
 from ..errors import UnsupportedMeasurementError
@@ -168,10 +168,6 @@ class Residual(Primitive):
     def invariance(self, op, out, copies):
         shift = () if _normalized(op) else {POSITION}        # s + f (b + c) = s + f b + f c
         return [passes(out, shift)] * 2 + [passes(out)] * (op.param is not None)
-
-    def init_parity(self, op, xs, sweep):
-        y = provenance.par_merge(xs[0], xs[1])
-        return provenance.par_merge(y, xs[0]) if _normalized(op) else y
 
     def limit(self, op, model, xs, layer, name):
         """x + f branch, or nGPT's h = x + f step (branch - x) renormalised as the executor does (its

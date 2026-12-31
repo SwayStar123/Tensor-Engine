@@ -49,9 +49,6 @@ class StopGradient(Primitive):
         return laws[0]
 
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
     # ----- execution -------------------------------------------------------------------------------------------------
     limit_masked = True
 

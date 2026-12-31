@@ -37,8 +37,6 @@ class Zero(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 0})        # zeros whatever x
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
 
     def limit(self, op, model, xs, layer, name):
         from ..tp.series import Scalar

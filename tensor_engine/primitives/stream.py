@@ -53,8 +53,6 @@ class Stream(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1})        # the identity (`rescaling.gauges` ties the start to its block's output)
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
 
     def limit(self, op, model, xs, layer, name):
         return xs[0]

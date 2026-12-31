@@ -1,7 +1,7 @@
 """act: an elementwise nonlinearity phi(x), named by ``fn`` in the activation registry (`activations.py`)."""
 from __future__ import annotations
 
-from .. import claims, provenance
+from .. import claims
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input,
                            positive_input_floor, subgaussian_input)
@@ -258,8 +258,6 @@ class Act(Primitive):
         # a positively homogeneous activation (`activations.SCALE_CLASSES`): phi(c x) = c phi(x); the others pinned
         return rescaled(op, {0: 1} if ACTIVATIONS[op.attrs["fn"]].scale == "homogeneous" else {})
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0] if ACTIVATIONS[op.attrs["fn"]].odd else provenance.par_generic(xs[0])
 
 
     def limit(self, op, model, xs, layer, name):

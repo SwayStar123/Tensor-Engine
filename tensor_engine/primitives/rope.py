@@ -124,9 +124,6 @@ class Rope(Primitive):
     def forward_zero(self, op, z, pz):
         return z[0]
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
     def lipschitz(self, op, xs, weight, ctx):
         # a fixed rotation of feature pairs at each position: linear and orthogonal per slot (an entry is at most its
         # pair's l2 norm, sqrt(2) max)

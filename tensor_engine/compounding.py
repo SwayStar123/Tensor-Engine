@@ -14,7 +14,7 @@ from scipy import special
 
 from .assumptions import GAUSSIAN_GRADIENT_ENTRIES, GAUSSIAN_WEIGHTS, STRUCTURED_STEP, Choice, Stated
 from . import certified
-from .calculus import MomentStatistic, Optimizer
+from .calculus import MomentStatistic, Optimizer, stored_entry
 from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
 from .formats import Format
@@ -272,7 +272,7 @@ def _update(name: str, rule, r, optimizer: Optimizer, gradient: Mono | Undetermi
     if isinstance(gradient, Undetermined):
         return gradient
     transform = optimizer.transform_for(r.param, r.geometry)
-    entry = transform.entry(gradient, r.geometry.read_fan_in, r.param.fan_out)
+    entry = stored_entry(transform, gradient, r.geometry.read_fan_in, r.geometry.fan_in, r.param.fan_out)
     if not transform.output.homogeneous:
         return Undetermined(f"{name}: its step is {transform.output.spread}")
     carried = gain if isinstance(gain, Undetermined) else gain * transform.output.grade.first

@@ -64,8 +64,6 @@ class StreamMap(Primitive):
     def entry_tail(self, op, tails):
         return tails[1]
 
-    def init_parity(self, op, xs, sweep):
-        return xs[1]
 
     def limit(self, op, model, xs, layer, name):
         return xs[1]

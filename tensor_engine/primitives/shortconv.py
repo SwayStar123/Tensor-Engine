@@ -19,7 +19,7 @@ from __future__ import annotations
 import math
 
 from ..objectives import CROSS_ENTROPY
-from .. import provenance, rulelang
+from .. import rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
 from ..capture import averaged
 from ..graph import DENSE, Dim, Graph, Tensor
@@ -136,10 +136,6 @@ class ShortConv(Primitive):
         # the current position's tap carries its own component
         return OwnGains(lambda xs, y, a: (a.param(op),), "its other taps mix positions, which hold other tokens' rows")
 
-    def init_parity(self, op, xs, sweep):
-        if op.param.name in sweep.out.zero:
-            return xs[0]
-        return provenance.par_mul(xs[0], provenance.source(op.param.name))   # odd in x and in the random taps
 
     def lipschitz(self, op, xs, weight, ctx):
         # R = max_c sqrt(K) ||w_c||_2 (the taps' rows norm): |y_t[c]| <= ||w_c|| ||x_{t-K+1..t}[c]|| <= R max |x|, and

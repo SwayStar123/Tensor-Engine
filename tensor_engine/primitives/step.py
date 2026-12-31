@@ -8,7 +8,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..defn import pointwise, rules, term
 from ..steps import STEPS
-from .. import core, provenance
+from .. import core
 from ..errors import DerivationError
 from .base import Primitive, Sums
 
@@ -39,8 +39,6 @@ class Step(Primitive):
             raise DerivationError(f"{name or fn}: step leaf {fn} needs its range from the verified core ({reason})")
         return graph._op(Step.kind, (x,), x.dims, name or f"{fn}({x.name})", fn=fn)
 
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

@@ -90,8 +90,6 @@ class Dropout(Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1})  # m x / q
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # odd in x; the mask is independent of every source
 
     def limit(self, op, model, xs, layer, name):
         """For fixed-batch per-example dropout with ``e < 0``, the no-drop path has mask ``1 + rho^2``; retain its

@@ -19,7 +19,7 @@ Modes (the key restriction of sliding-window, block-sparse and selected-key atte
 Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
 scores, nothing to the selector); where it alone hides a self-contraction's diagonal, x + P^1/2, a lower bound
 whose P is stated (claims.KEYMASK_HIDDEN_DIAGONAL, `hidden_diagonal`, provenance.GRAM_ACROSS_POSITIONS). The visible counts, the keys each query sees
-(claims.KEYMASK_VISIBLE_COUNTS for block causality: seq - ratio) and the queries that see each key (claims.KEYMASK_ATTENDING_COUNTS), are what the downstream
+(claims.KEYMASK_VISIBLE_COUNTS for block causality: the scores' queries - the block size) and the queries that see each key (claims.KEYMASK_ATTENDING_COUNTS), are what the downstream
 softmax / attend rules read (their ``keys`` / ``queries``, `base.visible_counts`), and what the contraction behind
 the mask sums its backward over when the mask's output is read (the masked entries' score gradient is zero;
 `base.read_pairs`). A joint softmax over two key sets (a window of raw keys and selected compressed keys) is a
@@ -31,7 +31,7 @@ Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `key
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, get_args
 
 from .. import provenance, rules, rulelang
@@ -166,7 +166,7 @@ class Keymask(Primitive):
         whose dims are a prefix of the scores': broadcast over the rest, e.g. one selection shared by every head; with a
         ``block`` dim of size r, the top ``count`` groups of r keys, the selector having one key per group). ``count``:
         an int (fixed) or a Dim (its size, growing as the Dim does). ``keys``: how the visible count grows (default:
-        from ``count``, or for "blocks" the graph's ``seq`` over the block size, claims.KEYMASK_VISIBLE_COUNTS; a
+        from ``count``, or for "blocks" the scores' query count over the block size, claims.KEYMASK_VISIBLE_COUNTS; a
         grouped top-k's count times r). ``queries``: how the number of queries seeing a key grows (default, from the
         input's query count Q: a window's min(w, Q) and block causality's Q, claims.KEYMASK_ATTENDING_COUNTS; top-k's
         max(1, Q k / K) under balanced exposure, claims.ROUTED_EFFECTIVE_POSITIONS, as a router's members). A read of
@@ -179,10 +179,16 @@ class Keymask(Primitive):
             raise ValueError(f"keymask {name}: selector dims {selector.dims} must prefix the scores' {scores.dims}")
         among = None if selector is None else visible_counts(selector, MASKED) or contracted_pairs(selector)
         selected = None             # top-k: the selected selector entries per query
+        before = (visible_counts(scores, MASKED) or contracted_pairs(scores)
+                  or PairCounts(graph.counts.seq, graph.counts.seq))
         if mode == "blocks":
             if not isinstance(block, Dim):
                 raise ValueError(f"keymask {name}: mode 'blocks' needs the block dim (its size r)")
-            default = KEYMASK_VISIBLE_COUNTS.exponent(seq=graph.counts.seq, ratio=block.size)[0]
+            if before.queries is None and keys is None:
+                raise DerivationError(f"keymask {name}: blocks show about Q / r entries, and the scores' query count "
+                                      "Q is not derived; give keys")
+            default = None if before.queries is None else KEYMASK_VISIBLE_COUNTS.exponent(
+                seq=before.queries, ratio=block.size)[0]
         else:
             if not isinstance(count, Dim) and (type(count) is not int or count < 1):
                 raise ValueError(f"keymask {name}: mode {mode!r} needs a count (a positive integer or Dim)")
@@ -194,8 +200,6 @@ class Keymask(Primitive):
             selected = default
             if block is not None:
                 default = default + block.size          # each selected group shows its r member keys (exponents add)
-        before = (visible_counts(scores, MASKED) or contracted_pairs(scores)
-                  or PairCounts(graph.counts.seq, graph.counts.seq))
         # top-k: a key is seen by 1 + Binomial(Q - 1, k / K) of the Q queries both the scores and the selector show it
         # to, under balanced exposure, k of the K selector entries a query sees selected; a window by min(w, Q),
         # block causality by Q (each attained by a constant fraction of keys); none exceeds the keys and queries it
@@ -233,9 +237,6 @@ class Keymask(Primitive):
     def own_gains(self, op):
         return own_first("it replaces the masked entries")
 
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(*xs)
-
     def lipschitz(self, op, xs, weight, ctx):
         if op.attrs["mode"] == "topk":
             return no_rule(op, "no finite bound: the top-k selection jumps where the selector's scores tie")
@@ -249,11 +250,13 @@ class Keymask(Primitive):
         block = op.attrs["block"]
         from .softmax import noted_visibility       # cycle: softmax imports this module
         # through ops keeping masked entries (a positive scale): the restrictions the selector and scores carry
+        declared = declared_key_extent(op)
         ctx.notes[op.output] = Visibility(op.attrs["mode"],
                                           count=ctx.size(count) if isinstance(count, Dim) else (count or 0),
                                           block=ctx.size(block) if block is not None else 1,
                                           within=noted_visibility(op.inputs[1], ctx) if len(op.inputs) > 1 else None,
-                                          extent=noted_visibility(op.inputs[0], ctx))
+                                          extent=noted_visibility(op.inputs[0], ctx),
+                                          key_count=None if declared is None else ctx.position_count(declared))
         return xs[0]
 
     def first_step(self, op, xs, y, sc):
@@ -566,7 +569,8 @@ class Visibility:
     ``mode`` "causal" / "none" (a plain softmax), "window" / "blocks" / "topk" (a keymask; a top-k selection drawn at
     random among the ``within`` restriction, the selector being independent of the scores at init, of groups of
     ``block`` keys among the scores' ``extent``, None: T), "joint" (the ``parts`` concatenated along keys); ``sink``:
-    the logit of a sink slot in the denominator (None: none)."""
+    the logit of a sink slot in the denominator (None: none); ``key_count``: the scores' declared key count at the
+    noting pass's shape (None: as the mode gives it from T)."""
     mode: str
     count: int = 0
     block: int = 1
@@ -574,21 +578,24 @@ class Visibility:
     parts: tuple = ()
     sink: float | None = None
     extent: "Visibility | None" = None
+    key_count: int | None = None
 
     @classmethod
     def join(cls, notes) -> "Visibility":
         return cls("joint", parts=tuple(notes))
 
     def with_sink(self, sink: float) -> "Visibility":
-        return Visibility(self.mode, self.count, self.block, self.within, self.parts, sink, self.extent)
+        return replace(self, sink=sink)
 
     def keys(self, T: int) -> int:
+        if self.key_count is not None:
+            return self.key_count
         if self.mode == "blocks":
             return T // self.block
-        if self.mode == "topk" and self.block > 1:      # the scores' own keys, a tail past the last group masked
-            return self.extent.keys(T) if self.extent is not None else T
+        if self.mode == "topk" and self.extent is not None:     # the scores' own keys (a tail past the last group masked)
+            return self.extent.keys(T)
         if self.mode == "topk":
-            return self.within.keys(T) if self.within is not None else T
+            return self.within.keys(T) if self.within is not None and self.block == 1 else T
         if self.mode == "joint":
             return sum(p.keys(T) for p in self.parts)
         return T
@@ -616,5 +623,8 @@ class Visibility:
                     out[t, group * self.block:(group + 1) * self.block] = True
             return out if self.extent is None else out & self.extent.mask(T, keys)   # the scores' own mask stands
         if self.mode == "joint":
-            return np.concatenate([p.mask(T) for p in self.parts], axis=1)
+            widths = [p.keys(T) for p in self.parts]
+            if sum(widths) != keys:
+                raise ValueError(f"joint visibility over {keys} keys: its parts have {widths}")
+            return np.concatenate([p.mask(T, w) for p, w in zip(self.parts, widths)], axis=1)
         raise ValueError(f"unknown visibility {self.mode!r}")

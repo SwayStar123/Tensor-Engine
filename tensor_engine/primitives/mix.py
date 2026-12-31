@@ -41,7 +41,7 @@ from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extents, position_wise
 from .base import (ALL, SCALE, Dependence, OwnGains, Primitive, Sums,
                    UnsupportedFirstStepError, attr_axes, grown_attr_axes, passes, rescaled, weights_logits)
-from .base import coherent_sum
+from .base import ZERO, coherent_sum, visible_counts
 
 
 STREAM_MOMENTS = Stated(
@@ -330,6 +330,7 @@ class Mix(Primitive):
                         "its weights' sum is not derived")
 
     # ----- parities and coherence --------------------------------------------------------------------------------
+    # not the term's rule: its sum reads sides that share sources only through a norm as independent
     def init_parity(self, op, xs, sweep):
         out = provenance.par_mul(xs[0], xs[1])                  # each term's parity
         axes = [grown_attr_axes(self, op, i, "over") for i in (0, 1)]     # linked pairwise (`axis_links`)
@@ -490,10 +491,15 @@ class Mix(Primitive):
         w_node, v_node = node.args[0], node.args[1]
         w_shape, v_shape = builder.shapes(w_node)[0], builder.shapes(v_node)[0]
         pairs = [k for k in range(lead) if w_shape[k] == 1 and v_shape[k] > 1]
-        if any(values.axes[k].role == "feat" for k in pairs):
-            raise FrontendError(f"{node.name}: mix weights broadcast over a feature axis of the values")
-        keys = builder.g.counts.seq if pairs else None
+        positions = [k for k in range(lead) if values.axes[k].role == "pos"]
+        if pairs and (len(pairs) > 1 or len(positions) != 2 or pairs[0] != positions[1]):
+            raise FrontendError(f"{node.name}: mix weights broadcast over the values' axes {pairs}; pair values need "
+                                "one query and one key position axis, the weights broadcast over the key axis only")
+        keys = None
         if pairs:
+            # the keys each query's sum reads: the values' visible pairs, else their traced key extent
+            sizes = [builder.sizes(v_node, k) for k in positions]
+            keys = builder.traced_pair_counts(visible_counts(values.tensor, ZERO), *sizes).keys
             kept = [k for k in range(len(weights.axes)) if k not in pairs]
             tensor = builder.g.reshape(weights.tensor, builder.feat_dims([weights.axes[k] for k in kept]),
                                        node.name + "_broadcast_source")

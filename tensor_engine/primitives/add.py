@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 
-from .. import provenance
 from ..capture import join_scaled, leading_indices
 from ..defn import pointwise, term
 from ..defn import rules as exponents
@@ -50,9 +49,6 @@ class Add(Primitive):
 
     def invariance(self, op, out, copies):
         return [passes(out, SHIFTS | {FEATURES})] * len(op.inputs)     # a summand's shift is the sum's
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], xs[1])
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)

@@ -212,8 +212,6 @@ class Pool(Primitive):
         return Dependence(((0, 1),), averaged=size, given_input=not provenance.count_grows(size), across=((0, 1),),
                           logits=op.inputs[1], across_moment=True, means=(0,))
 
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], provenance.par_generic(xs[1]))
 
     def lipschitz(self, op, xs, weight, ctx):
         # per output channel: |sum_j p_j dv_j| <= max_j |dv_j| (p fixed), and a logit change moves it by

@@ -4,7 +4,7 @@ from __future__ import annotations
 from fractions import Fraction
 
 from ..objectives import CROSS_ENTROPY
-from .. import provenance, rulelang
+from .. import rulelang
 from ..assumptions import Stated
 from ..exponents import ONE, is_mono
 from ..graph import Dim
@@ -107,10 +107,6 @@ class Scan(Primitive):
 
     def forward_zero(self, op, z, pz):
         return z[0]
-
-    def init_parity(self, op, xs, sweep):
-        # a product of q + 1 entries is odd or even by its row
-        return provenance.par_generic(xs[0]) if op.attrs["fn"] == "prod" else xs[0]
 
     def defn(self, op):
         axis, fn = op.attrs["axis"], op.attrs["fn"]

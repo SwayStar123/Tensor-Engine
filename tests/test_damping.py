@@ -184,6 +184,24 @@ def test_stream_memo_replays_only_when_its_search_steps_fit(monkeypatch):
     assert (memo.calls, memo.hits) == (3, 1)
 
 
+@exponents.unmetered()
+def test_a_claim_reading_charges_its_search_steps_whether_cached_or_not():
+    """A `search_budget` reads a shared claim reading (`claims.core._reading`) as its computation, so what an earlier
+    caller in the process cached changes no budget's outcome."""
+    from tensor_engine.claims import CLAIMS
+    from tensor_engine.claims.core import _evaluate
+    n, depth = Mono.of(width=1), Mono.of(depth=1)
+    inputs = {"update": ONE, "fan_in": n + depth, "rank": n.min(depth), "x": ONE, "cap": n}
+    claim = CLAIMS["flat_update_action"]
+
+    def charged(read) -> int:
+        start = exponents._steps()
+        read()
+        return exponents._steps() - start
+    computed = charged(lambda: _evaluate(claim, inputs))
+    assert computed > 0 and [charged(lambda: claim.exponent(**inputs)) for _ in range(2)] == [computed] * 2
+
+
 def test_stream_memo_accounts_for_solver_context():
     """Classify every module-level ContextVar in Tensor Engine for exact stream replay."""
     # The fixed-point solver receives the formed equations and uses scale arithmetic and cell feasibility.

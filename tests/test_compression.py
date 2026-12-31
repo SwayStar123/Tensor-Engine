@@ -1526,6 +1526,72 @@ def test_sink_gradient_is_minus_p_sink_times_the_weighted_mean():
     assert torch.allclose(b.grad, (-(p_sink * (p * g).sum(-1))).sum())
 
 
+@pytest.mark.parametrize("keys", [Mono.of(q=2), Mono.of(mem=1)], ids=["comparable", "incomparable"])
+def test_blocks_count_the_scores_queries(keys):
+    """Block causality shows a query about Q / r entries, Q the scores' own query count (their contraction's given
+    count, not the graph's seq); within the keys the scores show, else refused where the two are incomparable."""
+    g = Graph()
+    d, hd, r = g.dim("d", width=1), g.dim("hd"), g.dim("r", base_size=4)
+    x = g.linear(g.input("x", g.dim("f")), (d, hd), "W")
+    scores = g.contract(x, x, over=hd, name="s", keys=keys, queries=Mono.of(q=1))
+    if keys == Mono.of(mem=1):
+        with pytest.raises(DerivationError, match="give keys"):
+            g.keymask(scores, "m", "blocks", block=r)
+    else:
+        assert g.keymask(scores, "m", "blocks", block=r).producer.attrs["keys"] == Mono.of(q=1)
+
+
+class SinkHead(nn.Module):
+    """Two heads of sink attention over a growing sequence."""
+    def __init__(self, width, seq):
+        super().__init__()
+        self.width, self.seq = width, seq
+        self.q, self.k, self.v = (nn.Linear(width, 16, bias=False) for _ in range(3))
+        self.sink = nn.Parameter(torch.zeros(2))
+
+    def forward(self, x):
+        B, T, _ = x.shape
+        q, k, v = (w(x).view(B, T, 2, 8).transpose(1, 2) for w in (self.q, self.k, self.v))
+        probs = sink_softmax(q @ k.transpose(-1, -2) * 8 ** -0.5, self.sink, causal=True)
+        return (probs @ v).transpose(1, 2).reshape(B, T, 16)
+
+
+def test_a_traced_sink_is_used_once_per_row():
+    """The sink logit enters each (batch, query) row's normaliser once, as the Graph builder counts it: its uses grow
+    as the queries' projection's (per position), not with the keys too."""
+    from tensor_engine.frontend import trace
+    g = trace(SinkHead, lambda m: (torch.randn(2, m.seq, m.width),), widths=None,
+              axes={"width": (8, 16), "seq": (6, 12)}, layouts={"x": "BTF"}, objective=CROSS_ENTROPY).graph
+    sink, = (op for op in g.ops if op.kind == "sink_softmax")
+    query, = (op for op in g.ops if op.param is not None and op.param.name == "q.weight")
+    assert sink.attrs["uses"] == query.attrs["uses"] == Mono.of(seq=1)
+
+
+
+class RectangularSinkHead(SinkHead):
+    """`SinkHead`'s causal sink, its queries and keys from inputs of independently scaled lengths."""
+    def __init__(self, width, query, key):
+        super().__init__(width, key)
+        self.queries = query
+
+    def forward(self, query, memory):
+        (B, Q, _), K = query.shape, memory.shape[1]
+        q = self.q(query).view(B, Q, 2, 8).transpose(1, 2)
+        k, v = (w(memory).view(B, K, 2, 8).transpose(1, 2) for w in (self.k, self.v))
+        probs = sink_softmax(q @ k.transpose(-1, -2) * 8 ** -0.5, self.sink, causal=True)
+        return (probs @ v).transpose(1, 2).reshape(B, Q, 16)
+
+
+def test_a_traced_causal_sink_row_sees_the_fewer_queries_keys():
+    """A causal (top-left) row sees min(queries, keys) keys: the queries where every build has fewer, as on the other
+    traced attention routes."""
+    from tensor_engine.frontend import trace
+    g = trace(RectangularSinkHead, lambda m: (torch.randn(2, m.queries, m.width), torch.randn(2, m.seq, m.width)),
+              widths=None, axes={"width": (8, 16), "query": (2, 4), "key": (16, 32)}, layouts={"query": "BTF", "memory": "BTF"},
+              objective=CROSS_ENTROPY).graph
+    sink, = (op for op in g.ops if op.kind == "sink_softmax")
+    assert (sink.attrs["mask"], sink.attrs["keys"]) == ("causal", Mono.of(query=1))
+
 def test_sink_rules():
     g = Graph(seq=T)
     d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("hd")
@@ -1575,6 +1641,25 @@ def test_visibility_moments_read_each_rows_visible_keys():
     assert S[0] == 1.0 and abs(S[3] - 0.5) < 1e-12 and M[0, 3] == 0      # 1 then 2 equal keys; disjoint windows
     joint = Visibility.join([Visibility("window", count=2), Visibility("blocks", block=2)])
     assert joint.keys(8) == 8 + 4 and joint.mask(8)[5].sum() == 2 + 2
+
+
+def test_a_topk_part_over_declared_keys_is_laid_out_over_them():
+    """A top-k over T // 2 pooled keys, its selector not keymasked: `Keymask.predict` notes the scores' declared key
+    count, so the joint visibility lays the part over 4 keys, not T = 8 (its selections' row overlap), and refuses a
+    key count its parts do not sum to."""
+    g = Graph()
+    hd, block = g.dim("head_dim"), g.dim("block", base_size=2)
+    q, kv = g.input("q", hd), g.input("kv", hd)
+    pooled = g.contract(q, kv, over=hd, name="scores_far", key_count=("floordiv", None, block))
+    far = g.keymask(pooled, "far", "topk", selector=g.contract(g.input("qi", hd), g.input("ki", hd), over=hd,
+                                                               name="index"), count=2).producer
+    ctx = SimpleNamespace(notes={}, position_count=lambda expr: 8 // 2)
+    of(far).predict(far, [(1.0, 0.0), (1.0, 0.0)], ctx)
+    joint = Visibility.join([Visibility("window", count=4), ctx.notes[far.output]])
+    shown = joint.mask(8, 8 + 4)
+    assert shown.shape == (8, 12) and (shown[:, 8:].sum(axis=1) == 2).all()
+    with pytest.raises(ValueError, match=r"joint visibility over 16 keys: its parts have \[8, 4\]"):
+        joint.mask(8, 16)
 
 
 def test_predicted_rms_rejects_attention_whose_values_are_its_keys():
@@ -1633,10 +1718,14 @@ def _v4_graph(growing_input: bool, separate_values: bool = True) -> Graph:
                        "ki_pooled", bias=False), "ki", gain=False)
     selector = g.keymask(g.contract(qi, ki, over=di, name="index"), "selector", "blocks", block=block)
     g.loss(selector)
-    far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far"), "far", "topk", selector=selector, count=2)
-    probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none")
+    pooled_keys = ("floordiv", None, block)          # the executed key counts: T // block pooled, T + T // block joined
+    far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far", key_count=pooled_keys), "far", "topk",
+                    selector=selector, count=2)
+    keys = ("add", None, pooled_keys)
+    probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none",
+                      key_count=keys)
     values = g.concat(values, (heads, hd), "values", along="positions")
-    g.loss(g.linear(g.attend(probs, values, "attended"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.attend(probs, values, "attended", key_count=keys), g.dim("classes"), "W_out"))
     return g
 
 

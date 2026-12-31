@@ -14,7 +14,7 @@ single gradient).
 """
 from __future__ import annotations
 
-from .. import provenance, rules, rulelang
+from .. import rules, rulelang
 from ..assumptions import Stated
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
@@ -98,9 +98,6 @@ class DepthPush(Gather, Primitive):
         # moment; the executed concatenation's RMS (`predict`) needs none, so `GraphModel` skipping it is exact
         return Dependence(((0, 1),), sum=True)
 
-    # ----- structural zeros: the stack with one more entry -----------------------------------------------------------
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], xs[1])
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):

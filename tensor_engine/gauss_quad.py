@@ -283,13 +283,14 @@ def _block_line(block):
 
 
 def expectations(program: Program, slots, scale: float = 1.0, sizes=None, tolerance: float = TOLERANCE,
-                 box: tuple[Range, ...] = ()) -> tuple[tuple[Fraction, Fraction], ...]:
+                 box: tuple[Range, ...] = (), *, positive_only: bool = False) -> tuple[tuple[Fraction, Fraction], ...]:
     """Certified enclosures of E g_k(Z), g_k = slot k of ``program`` at var = Z, for each of ``slots``, valid for every
     parameter i in its range ``box[i]`` (`expectRat_sound`), in one core request per refinement (the program runs once
     per cell), its features ~1/``scale`` wide in z: refined until each width is at most ``tolerance`` times the larger
     of its endpoints' magnitudes and its size (``sizes`` of the enclosures, one per slot; 0 without), or the finest grid,
     `GRID` + `REFINEMENTS` - 1, is reached (the last enclosures, still certified). A looser tolerance starts on a
-    coarser grid (the width falls 4-fold per level). Refused without the compiled core (its conservative path has no
+    coarser grid (the width falls 4-fold per level). A positivity-only consumer can stop as soon as every
+    certified lower endpoint is positive. Refused without the compiled core (its conservative path has no
     enclosure to give), beyond `MAX_SHIFT`, and where the core refuses the program (no growth bound, a cell without an
     enclosure)."""
     if not core.available():
@@ -304,6 +305,8 @@ def expectations(program: Program, slots, scale: float = 1.0, sizes=None, tolera
             bounds = _request(instructions, slots, level, shift, 12.0 + 4 * max(0, level - GRID), tuple(box))
         except core.CoreError as error:
             raise DerivationError(f"no certified Gaussian expectation: {error}") from error
+        if positive_only and all(lo > 0 for lo, _ in bounds):
+            break
         floors = [0] * len(slots) if sizes is None else sizes(bounds)
         if all(hi - lo <= tolerance * max(abs(lo), abs(hi), s) for (lo, hi), s in zip(bounds, floors)):
             break
