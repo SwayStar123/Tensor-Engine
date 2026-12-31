@@ -39,7 +39,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         activation_gain, aligned_gain, claim, common_part, init_under, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extents, position_wise
-from .base import (first_order, ALL, SCALE, Dependence, OwnGains, Primitive, Sums,
+from .base import (ALL, SCALE, Dependence, OwnGains, Primitive, Sums,
                    UnsupportedFirstStepError, attr_axes, grown_attr_axes, passes, rescaled, weights_logits)
 from .base import coherent_sum
 
@@ -183,7 +183,6 @@ class Mix(Primitive):
     kind = "mix"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     equivariant = True                      # permuting copies jointly in the weights and values permutes the output
     assumes = (PRODUCT_CHANGE_MOMENTS,)
 

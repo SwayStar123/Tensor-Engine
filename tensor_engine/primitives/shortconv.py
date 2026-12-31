@@ -143,9 +143,6 @@ class ShortConv(Primitive):
         # the current position's tap carries its own component
         return OwnGains(lambda xs, y, a: (a.param(op),), "its other taps mix positions, which hold other tokens' rows")
 
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
-
     def init_parity(self, op, xs, sweep):
         if op.param.name in sweep.out.zero:
             return xs[0]

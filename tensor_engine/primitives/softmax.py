@@ -152,9 +152,6 @@ class Softmax(Primitive):
         shifts = _SHIFT_FACTS.get(_mask(op)) in KEY_POSITION_NULL.facts
         return [passes(out) | ({KEYS} if shifts else set())]
 
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), None
-
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
 

@@ -8,7 +8,7 @@ from ..defn import pointwise, term
 from ..defn import rules as exponents
 from ..graph import Graph, Tensor
 from .base import (FEATURES, SHIFTS, Dependence, Primitive,
-                   Sums, equal, heavier, passes, rescaled, same_axes, scaled_tail)
+                   Sums, equal, heavier, passes, rescaled, scaled_tail)
 
 
 class Add(Primitive):
@@ -17,9 +17,6 @@ class Add(Primitive):
     unit_constant = False
     equivariant = True
     sums_operands = True
-
-    def axis_links(self, op):
-        return same_axes(op, [0, 1])
 
     def defn(self, op):
         return term.Defn(term.co("add", *pointwise.inputs(op)), lambda xs, w, ctx: xs[0] + xs[1])

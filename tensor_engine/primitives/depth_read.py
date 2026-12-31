@@ -52,7 +52,7 @@ from ..defn import term
 from ..defn import matrix
 from ..defn.rules import Transfer
 from ..index_maps import position_wise
-from .base import (first_order, Dependence, Primitive, Sums, backward_sum, gradient_formed, product_sum,
+from .base import (Dependence, Primitive, Sums, backward_sum, gradient_formed, product_sum,
                    weight_gradient, use_positions, declared_positions)
 from .base import forward_accumulation
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
@@ -196,7 +196,6 @@ class DepthRead(Primitive):
     kind = "depth_read"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_excluded = (
         "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
         "depth_stack), with a zero-initialised pseudo-query")

@@ -28,7 +28,7 @@ from ..errors import DerivationError
 from ..rulelang import DX, G, X
 from ..defn import term
 from ..index_maps import position_wise
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
 from .dependence import Gather
 
 
@@ -72,7 +72,6 @@ class DepthStack(Gather, Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_excluded = (
         "the stack's entries (one per block) are an axis the first-step `Stat` does not carry: reads mix them "
         "with weights and parameters see batch x seq x entries uses")

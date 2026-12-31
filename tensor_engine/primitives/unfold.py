@@ -7,11 +7,10 @@ from .. import provenance, rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnlinkedAxes
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
-from ..physical_layout import PhysicalLayout, expanded
+from ..physical_layout import PhysicalLayout
 from ..index_maps import IndexMap, Map, keys_of
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import Dependence, Primitive, Sums, passes, rescaled
 from .dependence import Gather
-from .reshape import _linked
 from .spatial_pool import _pair, covers
 
 
@@ -37,9 +36,6 @@ class Unfold(Gather, Primitive):
     def rescaling(self, op):
         return rescaled(op, {0: 1})
 
-    def own_gains(self, op):
-        return own_first(MOVES_COORDINATES)
-
     @staticmethod
     def unfold(graph, x, dims, name, config):
         layout = x.physical_layout
@@ -54,16 +50,6 @@ class Unfold(Gather, Primitive):
         config, layout = op.attrs["unfold"], op.inputs[0].physical_layout
         spatial = config["kind"] == "spatial" and layout is not None and len(layout) == 4
         return IndexMap((Map(("window", spatial and covers(config, layout[2:])), keys_of(op), moves=True),), None)
-
-    def axis_links(self, op):
-        """Kept feature coordinates, including the channel factor of merged channel/tap storage."""
-        config = op.attrs["unfold"]
-        before, after = op.inputs[0].physical_layout, self.output_layout(op)
-        _require_layouts(op, before, after)
-        if config["kind"] == "tensor":
-            kept = [p for p in range(len(before)) if p != config["dimension"] % len(before)]
-            return _linked(op, tuple(before), tuple(after), [(p, p) for p in kept])
-        return _linked(op, expanded(before), expanded(after), [(0, 0), (1, 1)])
 
     def dependence(self, op):
         # its input's entries gathered into windows; its moments are not predicted (`predict` raises)
