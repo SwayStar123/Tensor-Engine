@@ -703,29 +703,6 @@ def _batched(self, x, members, weights, rows=None, ids=None, sink=None):
     return y.view(-1, k, d).sum(1) if sink is None else sink(y)
 
 
-def _scatter_at_members(self, x, members, weights):
-    ids = members.reshape(-1)
-    inverse = torch.zeros_like(ids)
-    inverse[ids] = torch.arange(ids.size(0))               # a permutation only when the ids are
-    return _batched(self, x, members, weights, rows=x.repeat_interleave(self.k, dim=0)[inverse], ids=ids[inverse])
-
-
-def _offset_target(self, x, members, weights):
-    ids = members.reshape(-1)
-    order = ids.argsort()
-    tokens = order // self.k
-    y = self.evaluate(ids[order], x[tokens]) * weights.reshape(-1)[order].unsqueeze(-1)
-    out = torch.zeros_like(x)
-    out.add_(self.offset)
-    return out.index_add(0, tokens, y)
-
-
-def _rows_as_weight(self, x, members, weights):
-    h = self.evaluate(members.reshape(-1), x.repeat_interleave(self.k, dim=0))
-    g = F.linear(h, h) * weights.reshape(-1).unsqueeze(-1)    # (slots, slots): mixes slots
-    return g.view(-1, self.k, g.shape[-1]).sum(1)[:, :x.shape[-1]]
-
-
 def _over_slots(op):
     """``op`` on each token's (k, d) rows before their weighting."""
     def dispatch(self, x, members, weights):
@@ -734,91 +711,17 @@ def _over_slots(op):
     return dispatch
 
 
-def _ranks_mixed(self, x, members, weights):
-    h = self.evaluate(members.reshape(-1), x.repeat_interleave(self.k, dim=0))
-    h = (h + h.unsqueeze(-2)).mean(-2)                  # (slots, slots, d): mixes slots
-    return (h * weights.reshape(-1).unsqueeze(-1)).view(-1, self.k, x.shape[-1]).sum(1)
-
-
-def _descending(self, x, members, weights):
-    ids = members.reshape(-1)
-    order = ids.argsort(descending=True)
-    y = self.evaluate(ids[order], x[order // self.k]) * weights.reshape(-1)[order].unsqueeze(-1)
-    return torch.zeros_like(x).index_add_(0, order // self.k, y)
-
-
-def _cloned_target(self, x, members, weights):
-    ids = members.reshape(-1)
-    order = ids.argsort()
-    inverse = order.clone()
-    inverse[order] = torch.arange(order.size(0))
-    y = self.evaluate(ids[order], x[order // self.k]) * weights.reshape(-1)[order].unsqueeze(-1)
-    return y[inverse].view(-1, self.k, x.shape[-1]).sum(1)
-
-
-def _rows_of_another_order(self, x, members, weights):
-    ids = members.reshape(-1)
-    order = ids.argsort()
-    return _batched(self, x, members, weights, ids=ids[order])
-
-
-def _weights_of_another_order(self, x, members, weights):
-    ids = members.reshape(-1)
-    order = ids.argsort()
-    y = self.evaluate(ids, x.repeat_interleave(self.k, dim=0)) * weights.reshape(-1)[order].unsqueeze(-1)
-    return y.view(-1, self.k, x.shape[-1]).sum(1)
-
-
-def _unrouted(self, x, members, weights):
-    y = x.repeat_interleave(self.k, dim=0) * weights.reshape(-1).unsqueeze(-1)
-    return y.view(-1, self.k, x.shape[-1]).sum(1) + 0 * self.evaluate(members.reshape(-1), x.repeat_interleave(
-        self.k, dim=0)).view(-1, self.k, x.shape[-1]).sum(1)
-
-
-def _shape_read_outside(self, x, members, weights):
-    rows = x.repeat_interleave(self.k, dim=0)
-    return _batched(self, x, members, weights, rows=rows).reshape(-1, rows.shape[-1])
-
-
-@pytest.mark.parametrize("dispatch, message", [
-    (_scatter_at_members, "setitem: top-k dispatch from topk: a scatter at member indices, not a slot permutation"),
-    (_offset_target, "index_add: top-k dispatch from topk: zeros_like is read before every entry is written"),
-    (_rows_as_weight, "linear: top-k dispatch from topk: linear has no known per-row semantics on slot rows"),
-    (_over_slots(lambda h: F.layer_norm(h, h.shape[-2:])),
-     "layer_norm: top-k dispatch from topk: layer_norm has no known per-row semantics on slot rows"),
-    (_over_slots(lambda h: F.rms_norm(h, h.shape[-2:])),
-     "rms_norm: top-k dispatch from topk: rms_norm has no known per-row semantics on slot rows"),
-    (_over_slots(lambda h: h[..., [1, 0], :]),
-     "getitem_8: top-k dispatch from topk: getitem has no known per-row semantics on slot rows"),
-    (_over_slots(lambda h: sum(h.chunk(2, dim=-2)).expand_as(h)),
-     "chunk: top-k dispatch from topk: chunk has no known per-row semantics on slot rows"),
-    (_ranks_mixed,
-     "add: top-k dispatch from topk: add broadcasts slot rows of different ranks against each other"),
-    (_over_slots(lambda h: h.unsqueeze(-4).squeeze(0)),
-     "unsqueeze_2: top-k dispatch from topk: unsqueeze has no known per-row semantics on slot rows"),
-    (_descending, "argsort: top-k dispatch from topk: a descending sort"),
-    (_cloned_target, "setitem: top-k dispatch from topk: a scatter into a tensor that is not a fresh one of the "
-                     "scattered shape"),
-    (lambda self, x, members, weights: _batched(self, x, members, (weights * 1000).to(torch.int64)),
-     "to: top-k dispatch from topk: a cast of floating slot values to integers"),
-    (_rows_of_another_order, "bmm: top-k dispatch from topk: gathered member matrices applied to rows of another "
-                             "slot order or rank"),
-    (_weights_of_another_order, "mul: top-k dispatch from topk: routing weights multiply rows of another slot "
-                                "order or layout"),
-    (_unrouted, "sum_2: top-k dispatch from topk: the routed rows do not depend on the member"),
-    (lambda self, x, members, weights: _batched(self, x, members, weights, sink=lambda y: y.view(
-        -1, self.k, x.shape[-1]).sum(1, keepdim=True).squeeze(1)),
-     "sum_2: top-k dispatch from topk: a slot sum keeping its axis"),
-    (lambda self, x, members, weights: _batched(self, x, members, weights, sink=lambda y: y.view(
-        -1, 1, self.k, x.shape[-1]).sum(2)),
-     "sum_2: top-k dispatch from topk: a slot sum in the token layout (8, 1), neither the scores' (8,) nor flat"),
-    (_shape_read_outside, "repeat_interleave: top-k dispatch from topk: repeat_interleave is also read outside the "
-                          "dispatch (e.g. by a shape query), which the rewrite to a route removes"),
+@pytest.mark.parametrize("op, key", [
+    (lambda h: F.layer_norm(h, h.shape[-2:]), "layer_norm"), (lambda h: F.rms_norm(h, h.shape[-2:]), "rms_norm"),
+    (lambda h: h[..., [1, 0], :], "getitem_8"), (lambda h: sum(h.chunk(2, dim=-2)).expand_as(h), "chunk"),
+    (lambda h: h.unsqueeze(-4).squeeze(0), "unsqueeze_2"),
 ])
-def test_dispatch_near_miss_rejects(dispatch, message):
+def test_an_op_over_each_tokens_slots_has_no_row_semantics(op, key):
+    """`_Region.certified_row_op` certifies none of them; the other near misses are `tests/plants/refusals_10.py`'s."""
     with pytest.raises(FrontendError) as error:
-        _trace(dispatch=dispatch, gated=False)
-    assert str(error.value) == message
+        _trace(dispatch=_over_slots(op), gated=False)
+    assert str(error.value) == f"{key}: top-k dispatch from topk: {key.rstrip('_0123456789')} has no known per-row " \
+                               "semantics on slot rows"
 
 
 def _offset_first(self, x, members, weights):

@@ -53,8 +53,9 @@ SCALARS = {
                                                   {(True,): TypeError, (0,): ValueError}),
     "tensor_engine._scalar:full_rank_rms_width": guards(full_rank_rms_width, (2, 3), [(0, 3)]),
     "tensor_engine._scalar:finite_real": guards(finite_real, (1.5,), {("1.5",): TypeError, (math.inf,): ValueError}),
-    "tensor_engine.certified:nearest": guards(_interval, (3, 3), [
-        (10 ** 400, 10 ** 400), (int(LARGEST), int(BEYOND), lambda middle: 1), (1, 2)]),
+    "tensor_engine.certified:nearest": (       # past the floats, never one float; a tie rounded up to a float, to inf
+        *guards(_interval, (3, 3), [(10 ** 400, 10 ** 400), (1, 2)]),
+        *guards(_interval, (2 ** 53, 2 ** 53 + 2, lambda middle: 1), [(int(LARGEST), int(BEYOND), lambda middle: 1)])),
     "tensor_engine.certified:directed": guards(lambda low, high: directed(_interval(low, high, run=False), True),
                                                (3, 3), [(1, 2)]),
     "tensor_engine.certified:sign": guards(lambda low, high: sign(_interval(low, high, run=False)), (1, 2),
@@ -171,10 +172,13 @@ def _partial_read():
     return derive_for(_unwritten_read(partial=True), ADAM, Assumptions(gradient_scale="init"))
 
 
-def _range(reading=DecayReading.HORIZON, ratios=None, lr=1e-2):
-    return _decay_range(SimpleNamespace(decay_reading=reading, step_share=Undetermined("not derived")),
-                        ratios or {"width": 1.0}, lr, 1e-2, 0.1, 100)
+def _range(reading=DecayReading.HORIZON, share=Mono.of(width=-1), width=2.0, lr=1e-2, steps=100):
+    """`_decay_range` of a group whose step share falls like 1 / width, at base lr 1e-2 and weight decay 0.1."""
+    rule = SimpleNamespace(decay_reading=reading, step_share=share)
+    return _decay_range(rule, {"width": width}, lr, 1e-2, 0.1, steps)
 
+
+UNDERIVED = Undetermined("not derived")
 
 DEPTH_READS = {
     "tensor_engine.key_share:key_share": guards(key_share, ([1.0, 1.0], 16), [([1.0, 1.0], 8)], DerivationError),
@@ -189,8 +193,9 @@ DEPTH_READS = {
         lambda: state_reads(_unwritten_read(), SimpleNamespace(assumptions=Assumptions())),
         lambda: state_reads(_partial_read().graph, _partial_read()), raises=DerivationError),
     "tensor_engine.torch_bridge:_decay_range": (
+        Plant(lambda: _range(steps=1000), _range),       # the horizon reading holds at share 1/2 for 100 steps only
         Plant(lambda: _range(None), _range), Plant(lambda: _range(lr=20.0), _range),
-        Plant(lambda: _range(ratios={"width": 2.0}), _range)),
+        Plant(lambda: _range(share=UNDERIVED), lambda: _range(share=UNDERIVED, width=1.0))),
 }
 
 PLANTS = SCALARS | FRONTEND | DEPTH_READS
