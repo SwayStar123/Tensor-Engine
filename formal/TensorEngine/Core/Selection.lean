@@ -1,9 +1,8 @@
 /- Whether an op's selection names each input entry at most once, from its bound valued term (`vt`): the term only moves
-   its one input's entries (`defn.structure.selects`), each move one edge reading each operand position at most once:
-   digits (`radix`), one entry (`pick`, also a dropped singleton), a slice of nonzero step, or a crop (a zero-filled
-   unit-stride shift, `Val.flip`). A pick list, a padding that rereads a border entry, a strided or windowed affine
-   move, a roll, a broadcast or a part is not decided here: its `injective selection` stays the engine's premise.
-   `Proofs/Core/Selection.lean` composes the moves. Lean core only. -/
+   its one input's entries (`defn.structure.selects`), each move one edge of digits (`radix`), one entry (`pick`, also
+   a dropped singleton), a slice of nonzero step, or a crop (a zero-filled unit-stride shift, `Val.flip`). Anything
+   else (a pick list, a rereading padding, a strided or windowed affine move, a roll, a broadcast, a part) leaves
+   `injective selection` the engine's premise. What is proved and trusted: `Proofs/Core/Selection.lean`. -/
 import TensorEngine.Core.TermEval
 
 namespace TensorEngine.Core.Selection
@@ -17,7 +16,8 @@ def injectiveAction : Action → Bool
   | _ => false
 
 /-- Node `n` (number `j` of `t`) only moves input 0's entries, reading each at most once: the input, a one-edge move
-    of an `injectiveAction`, or a crop. -/
+    of an `injectiveAction`, or a crop. The move's labels are not checked against its action's axes (a pick's axis
+    absent, a radix's outputs present): the term's construction, trusted with it. -/
 def movesOnce (t : Valued) (j : Nat) : Node → Bool
   | .input 0 _ => true
   | .move _ [(_, _, .affine _ none [f])] =>

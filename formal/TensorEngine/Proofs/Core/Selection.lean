@@ -1,7 +1,10 @@
-/- Soundness of the core's `injective selection` decision (`Core/Selection.lean`): a term it decides only moves its one
-   input's entries by one-edge moves, each reading distinct operand positions at distinct coordinates where its index
-   map is a slice or a crop (`slice_index_injective`, `crop_index_injective`; a pick reads none of its coordinates,
-   digits are the row-major bijection), and moves of injective maps compose to an injective map (`once_injective`). -/
+/- What the core's `injective selection` decision (`Core/Selection.lean`) proves: a term it decides only moves its one
+   input's entries by one-edge moves of the listed actions (`once_sound`); a slice of nonzero step and a crop read
+   distinct operand positions at distinct coordinates (`slice_index_injective`, `crop_index_injective`, against
+   `TermEval`'s `Action.index`); and moves of injective maps compose to an injective map (`once_injective`).
+   Trusted, not proved: that a radix move is injective (it needs the output extents' product at most the input's)
+   and a pick's (its picked axis absent from the move's labels), and that the term's composed read is the composition
+   `once_injective` takes (no theorem ties `once` to `TermEval`'s composed `pull`). -/
 import TensorEngine.Core.Selection
 
 namespace TensorEngine.Core.Selection
@@ -75,5 +78,19 @@ theorem crop_index_injective {ext : Nat → Nat} {flip : Bool} {axes : List Nat}
   obtain rfl : j = i := by simpa using e
   have := natOf?_inj hi hj
   cases flip <;> simp [Size.eval] at this <;> omega
+
+-- Plants: a crop (zero-filled, `Val.flip`), a slice and digits are decided; a padding that rereads a border entry (no
+-- fill value data), a pick list and a strided affine move are not.
+private def plantLabel : Label := { sort := .feature, base := 4, scale := 1, extent := .lit 4 }
+private def plantMove (a : Action) (v : Val) : Valued :=
+  ⟨⟨#[plantLabel, plantLabel], #[.input 0 [0], .move [1] [(0, [0], a)]], 1, []⟩, #[.none, v]⟩
+private def plantCrop (stride : Size) : Action := .affine 1 none [⟨.lit 1, .lit 0, stride, .lit 1, .lit 1⟩]
+#guard once (plantMove (plantCrop (.lit 1)) (.flip false))
+#guard once (plantMove (.slice 1 (some 1) none (some 2)) .none)
+#guard once (plantMove (.radix [0] [1]) .none)
+#guard !once (plantMove (plantCrop (.lit 1)) .none)
+#guard !once (plantMove (.gather 1 [0, 1]) .none)
+#guard !once (plantMove (plantCrop (.lit 2)) (.flip false))
+#guard !once (plantMove (.slice 1 none none (some 0)) .none)
 
 end TensorEngine.Core.Selection

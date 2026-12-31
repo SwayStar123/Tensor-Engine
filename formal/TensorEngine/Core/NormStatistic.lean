@@ -1,9 +1,8 @@
-/- A norm statistic's group from the op's bound valued term (`vt`), as `normalise.room_fields` reads it: every reduction
-   of the term a sum or mean of one group (`Val.how`) over one set of feature labels on dims; its entries per statistic
-   where each dim is fixed (`Label.scale` 1) with a traced size (`Label.base`), or whether its only unknown is a fixed
-   dim without one (then read on the stated `fixed norm group entries`, `Core/NormGroup.lean`).
-   `Proofs/Core/NormStatistic.lean`: the entries are the count a mean statistic divides by (`Valued.count`) at the
-   traced sizes. What a size is rests on the trace. Lean core only. -/
+/- A norm statistic's group from the op's bound valued term (`vt`), as `normalise.room_fields` read it: every summation
+   of the term a `red` sum or mean of one group (`Val.how`) over one set of feature labels on dims; its entries per
+   statistic where each dim is fixed (`Label.scale` 1) with a traced size (`Label.base`), or whether its only unknown
+   is a fixed dim without one. Read by `Core/NormGroup.lean`; proved in `Proofs/Core/NormStatistic.lean`. What a size
+   is rests on the trace. Lean core only. -/
 import TensorEngine.Core.TermEval
 
 namespace TensorEngine.Core.NormStatistic
@@ -16,9 +15,18 @@ def reductions (t : Valued) : List (List Nat × Option Val) :=
     | .red _ over _ _ => some (over, t.vals[j]?)
     | _ => none
 
-/-- Every reduction reduces a permutation of `ls` by a sum or mean of one group, and `ls` are feature labels on dims. -/
+/-- It sums outside its `red` nodes: a contraction summing labels away, a fold or a recurrence. -/
+def otherSums (t : Valued) : Bool :=
+  t.term.nodes.toList.any fun n => match n with
+    | .ein ls args => !(t.summed ls args).isEmpty
+    | .fold .. | .recur .. => true
+    | _ => false
+
+/-- Every summation is a reduction of a permutation of `ls` by a sum or mean of one group, and `ls` are feature labels
+    on dims. -/
 def oneGroup (t : Valued) (ls : List Nat) : Bool :=
-  (reductions t).all (fun (o, v) => o.isPerm ls && (v == some (.how .sum) || v == some (.how .mean))) &&
+  !otherSums t &&
+    (reductions t).all (fun (o, v) => o.isPerm ls && (v == some (.how .sum) || v == some (.how .mean))) &&
     ls.all fun l => (labelOf t.term l).sort == .feature && (labelOf t.term l).scale != 0
 
 /-- The labels its statistic reduces (`oneGroup`); none where it has no reduction or more than one group. -/
